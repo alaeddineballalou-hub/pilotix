@@ -154,10 +154,10 @@ P0-03).
 
 | Rule | Owner | Duplicates or bypasses found |
 |---|---|---|
-| Order statuses, and who may set them | `packages/shared/src/index.ts` (`CONF_*`, `FOLLOW_*`, `FOLLOW_BY_ROLE`, `canSetFollow`, `canSetConf`, `FOLLOW_FINAL`, `FOLLOW_LOCKED`). Writers: `modules/orders.ts` `setConf` ~L1489, `setFollow` ~L1829 | No transition graph. Direct `UPDATE orders SET follow_status` outside `setFollow`: `modules/suivi.ts` ~L526, `modules/swapwrite.ts` ~L45, `modules/undo.ts` ~L242, `modules/nostock.ts` ~L70 |
+| Order statuses, and who may set them | `packages/shared/src/index.ts` (`CONF_*`, `FOLLOW_*`, `FOLLOW_BY_ROLE`, `canSetFollow`, `canSetConf`, `FOLLOW_FINAL`, `FOLLOW_LOCKED`). Writers: `modules/orders.ts` `setConf` ~L1489, `setFollow` ~L1829 | No transition graph. Direct `UPDATE orders SET follow_status` outside `setFollow`: `modules/suivi.ts` ~L526, `modules/swapwrite.ts` ~L45, `modules/undo.ts` ~L242, `modules/nostock.ts` ~L70; also a direct `UPDATE` inside `modules/orders.ts` ~L1694 that is not `setFollow` (to check in P0-03) |
 | Stock reservation | Computed, not stored: the `RESERVED` CTE in `modules/stockquery.ts` | Inline copy in `modules/orders.ts` ~L2176 (`conf_status IN ('confirmed','no_stock') AND follow_status IN ('to_prepare','prepared')`). It is reported to miss the `is_service` exclusion and the `follow_status IS NULL` case; P0-03 should confirm |
 | Stock movements | `moveStock` / `brokenMove` in `modules/catalog.ts`, writing `stock` and `stock_movements` | Also written by `modules/stock.ts` and `modules/pos.ts` |
-| Customer delivery fee | The `delivery_fees` table; `customerFee` / `highestGridFee` in `modules/orders.ts`; grids imported in `modules/delivery.ts`; `newwilayas.ts` remaps wilayas | Raw `SELECT … FROM delivery_fees` in `modules/admin.ts`, `ads.ts`, `confirmation.ts`, `confirmcheck.ts`, `coverage.ts`, `suivi.ts`, `boutiquecopy.ts`, `orders.ts` ~L2137 |
+| Customer delivery fee | The `delivery_fees` table; `customerFee` / `highestGridFee` in `modules/orders.ts`; grids imported in `modules/delivery.ts`; `newwilayas.ts` remaps wilayas | Raw `SELECT … FROM delivery_fees` outside the owner files in `modules/admin.ts`, `ads.ts`, `confirmation.ts`, `confirmcheck.ts`, `coverage.ts`, `suivi.ts`, `boutiquecopy.ts`, `orders.ts` ~L2137 |
 | Courier cost and weight | `modules/courierfees.ts` | None found |
 | Commissions and management plans | `packages/shared/src/management-plans.ts` (`simulateManagementPlan`), `modules/managementplans.ts`, `modules/planledger.ts` | `modules/pay.ts` `planFee` / `upsellFee` re-implement the fee math, and they round where the shared version does not. `packages/shared/src/compensation.ts` (`calculateCompensation`) is a third model that only its own test uses |
 | Salaries and payroll | `modules/pay.ts` (`payRows`, `payLedger`, `recordPayment`, `takeBackDelivery`), tables in `migrations/098_pay.ts`; also `modules/bonusrules.ts`, `modules/agencystats.ts` | The same overlap as commissions |
@@ -260,7 +260,7 @@ way). There is **no lint step** and **no order-journey test** yet (that is P0-08
 2. Direct `follow_status` writers outside `setFollow` (§5). They risk skipping stock or money side effects.
 3. A second copy of the stock reservation SQL (`orders.ts` ~L2176) that may disagree with `stockquery.ts`.
 4. Three commission and pay models: `management-plans.ts`, `pay.ts`, and the unused `compensation.ts`.
-5. Delivery-fee grid reads scattered over 8 modules.
+5. Delivery-fee grid reads scattered over 9 modules (the 8 in §5 plus the owner `delivery.ts`).
 6. 85 `@Public` routes protected only by a URL key or token. Each one needs a check in Phase 1.
 7. AGENTS.md §1 still gives `130_<name>` as the example for the next shop step; the next one is `142_…` (the platform
    example, `p047_…`, is right). P0-04 should fix it.

@@ -19,7 +19,7 @@ Status: **not started.** All baselines are *Unmeasured* until Phase 0 is complet
 | Max data loss (RPO) | **15 minutes** | ✅ Set |
 | Time split: plan / merchant requests & fixes | **70 / 30**, reviewed after Phase 0 | ✅ Set |
 | High-risk reviewer | Different AI model from the builder, or the owner | ✅ Set |
-| Cost / time cap per autonomous run | Every 2 h, 07:00–23:00, max 90 min per run (D1) | ✅ Set |
+| Cost / time cap per autonomous run | Nonstop: a run every 30 min, 24/7, max 90 min of work per run (D1, 28 Nov 2026) | ✅ Set |
 | Thresholds for the 8 weekly indicators | _set after Phase 0 baselines_ | ☐ Open |
 | Legal advice on Algerian privacy (Law 18-07) | Privacy rows deferred for now; security and access-control work goes ahead (D4, 28 Nov 2026) | ⏸ Deferred |
 | Protect `main` (PR + required review) instead of direct push | Keep direct push to `main` after checks + review, as CLAUDE.md says (D5, 28 Nov 2026) | ✅ Set |
