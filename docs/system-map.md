@@ -1,0 +1,267 @@
+# Pilotix — system map
+
+Read-only discovery for ledger task **P0-01**, done at `origin/main` 8276ec4c on 28 Nov 2026. Nothing was run against
+production. Line numbers are approximate (`~L`). Later tasks (P0-03 issues, P0-04 owners) build on this file, so fix it
+when the code moves.
+
+Older references, kept as they are: [AUDIT_2026-10.md](AUDIT_2026-10.md) (the October fixes),
+[LEGACY_INVENTORY.md](LEGACY_INVENTORY.md) (pages, roles and statuses of the original app; still the best list of
+statuses and roles), [MULTI_STORE.md](MULTI_STORE.md), [BUILD.md](BUILD.md).
+
+---
+
+## 1. Repository at a glance
+
+| Part | Path | What it is |
+|---|---|---|
+| Shared | `packages/shared` | Pure TypeScript with no runtime dependencies: roles, statuses, rights, features and plans, pay and plan math, geography, the couriers list. Used by core, server and web. |
+| Core | `packages/core` | All the business logic: raw SQL on Postgres (no ORM, zod validation), about 129 modules, 141 shop steps, the platform schema, courier adapters, 217 test files. |
+| Server | `apps/server` | NestJS 11 on Fastify: 3 controllers, BullMQ jobs, Socket.IO at `/live`. Thin: it calls core actions. |
+| Web | `apps/web` | React 18 and Vite 5, a custom router, TanStack Query/Table. One app for shops, agencies, marketers and the platform control room. |
+| Extension | `apps/extension` | Chrome/Edge MV3 extension with no build step: AI Spy on the Facebook Ad Library, the WhatsApp Web helpers, numbers inside Ads Manager. It works only through the user's logged-in Pilotix tab. **There is no separate `wa-extension`** (the ROADMAP names one): the WhatsApp features live here. |
+| Phone app | `mobile/` | Capacitor 8 shell (`com.pilotix.app`) that loads the live site. Native push (FCM), self-update, WhatsApp share. |
+| Deploy | `deploy/` | Production compose file, Caddy, install, update and backup scripts. |
+| Scripts | `scripts/` | The smoke test and end-to-end suites used by CI, courier probes, the live check. |
+
+**Runtime versions:** Node 22 in CI and the Docker images (`node:22-alpine`), with `engines` set to `>=20`; Postgres
+16; Redis 7; Caddy 2; TypeScript 5.9; NestJS 11; Fastify 5.12 (pinned by `overrides`); React 18; Vite 5;
+Capacitor 8 in `mobile/` (7 in the legacy `apps/web` wrapper).
+
+**Scripts.** Root (`package.json`): `build`, `test` (builds shared and core, then runs the core tests), `typecheck`
+(server and web), `dev:server`, `dev:web`, `db:migrate`, `db:seed`. Server: `migrate`, `seed`, `seed:demo` (refused in
+production unless `ALLOW_DEMO_SEED=1`). **The server has no `test` script, the web app has no tests, and there is no
+lint script.**
+
+## 2. Server (`apps/server/src`)
+
+- **Entry**, `main.ts`: AppModule = `CoreModule, LiveModule, ApiModule, McpModule, JobsModule`. It sets the global
+  prefix `api`, CORS, the raw body, per-route body limits (Fastify `onRoute`) and octet-stream and image parsers.
+- **Controllers** (there are no per-feature route files):
+  - `api.ts` (`ApiController`, about 2500 lines):
+    - `auth/*`: login, phone, social, pick, switch, door, signup, forgot, reset, verify, add or delete a store, logout.
+    - **`POST rpc/:name` runs one core action.** Most of the product goes through this route.
+    - Shop domains: `shop/domain*`, `domain-check` and others.
+    - Landing pages: `lp/*`, `s/:store/:slug`, `site/book`.
+    - Media upload: `cm/video/:id/:key`.
+    - Webhooks: `hooks/orders/:channel`, `hooks/courier/:companyId`, `hooks/meta*`, `hooks/sms`, `hooks/tiktok`,
+      `hooks/cron`, `push/ack/:code`.
+    - OAuth callbacks for Meta and TikTok.
+    - Most routes also exist under `s/:shop/...`.
+  - `platform.ts` (`PlatformController`, prefix `platform`): the staff control room. Routes: `auth/login|totp|code`,
+    `rpc/:name` (the `p.*` actions), doctor, turnstile, otp, `backup/:action`, `couriers/test|check|checkAll|watch`.
+  - `mcp.ts` (`McpController`): links an AI assistant to a user account (OAuth-style `mcp/*` routes).
+- **Auth.** Shops use a JWT (`JWT_SECRET`, 12 h by default) sent as a Bearer token.
+  - `AuthGuard` (`api.ts` ~L137) rejects staff, picker and impersonation tokens, revoked jti, archived shops, inactive
+    profiles and a stale `token_version`. It caches its answer for 30 s.
+  - `@Public()` skips that guard on **73 routes in `api.ts`, 9 in `mcp.ts` and 3 in `platform.ts`**. These routes
+    rely on URL keys, tokens, tickets or random file names instead. Example: `hooks/courier` passes the key on to the
+    core action `delivery.hook`, and the key is checked in `modules/delivery.ts` ~L1613, not in the route.
+  - `PlatformGuard` (`platform.ts` ~L42) checks the staff JWT plus a TOTP or e-mail code. `PLATFORM_TWO_STEP=off` turns
+    the second step off in an emergency.
+- **Live updates**: Socket.IO at `/live` (`live.ts`), which rechecks sockets every 60 s.
+- **Config**, `config.ts`: in production the server refuses to start when `DATABASE_URL` or `JWT_SECRET` is missing,
+  or when the secret is the example value or too short. Environment variables read (names only):
+  - Server and database: `NODE_ENV PORT DATABASE_URL DB_POOL_MAX DB_PUBLIC_POOL_MAX DB_CONN_MAX_USES
+    DB_CONN_MAX_SECONDS`.
+  - Jobs and sessions: `JOB_SHOPS_PARALLEL JOB_SLEEP_DAYS REDIS_URL JWT_SECRET JWT_EXPIRES`.
+  - Network and files: `CORS_ORIGINS TRUST_PROXY BACKUPS_DIR PUBLIC_IP PLATFORM_TWO_STEP PUBLIC_URL MEDIA_DIR
+    LANDING_URL LANDING_CHECK_VIA`.
+  - Outside services: `GITHUB_TOKEN FIREBASE_SERVICE_ACCOUNT(_B64) SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS MAIL_FROM`.
+  - Other: `DATA_KEY APP_VERSION GIT_SHA BOARD_CACHE_MS`.
+  - Seeding only: `SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD ALLOW_DEMO_SEED DEMO_ORDERS`.
+
+### Background jobs (`apps/server/src/jobs.ts`)
+
+All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
+
+- Without `REDIS_URL` the jobs are off, and `POST /api/hooks/cron?key=` triggers them from outside.
+- Shops are processed in parallel (`JOB_SHOPS_PARALLEL`).
+- Demo shops, sleeping shops (`JOB_SLEEP_DAYS`) and shops whose plan lacks the job's feature are skipped (the
+  `FEATURE` map in `jobs.ts`).
+- Times marked `tz` in the code are Africa/Algiers time.
+
+| Every | Jobs |
+|---|---|
+| 30 s | `depot-push`, `conf-push` |
+| 1 min | `dellal-autoorders`, `cm-plan`, `notify-run`, `auto-run`, `assign-run`, `inbox-run`, `landing-run`, `campaigns-run` |
+| 2 min | `sheets-sync` |
+| 3 min | `dellal-catchup`, `cm-sweep` |
+| 5 min | **`courier-sync`** (`delivery.sync`, `modules/delivery.ts` ~L1639), `pilot-run` |
+| 10 min | `noanswer-sweep`, `leads-catchup`, `catalog-run`, `ready-sync`, `doctor-watch` (`watchers.ts`) |
+| 15 min | `dellal-followups`, `ads-pilot` |
+| 30 min | `spy-videos`, `turnstile-sync`, **`offsite-backup`** (`offsite.ts`, to Backblaze), `fraud-reputation` |
+| hourly | `desks-refresh` (:13), `spy-scan` (:07) |
+| daily | `coverage-refresh` 02:20, `pilot-ai-night` 02:30, `meta-sync` 04:30, `courier-watch` 07:20 (`courierWatch.ts`), `platform-reminders` 08:00, `pay-plan-alert` 09:10 |
+| monthly | `partitions` (day 1, 03:00) |
+
+Other timers: login counters are saved every 30 s (`limits.ts`), and `core.service.ts` sets a few one-shot timeouts.
+
+## 3. Core (`packages/core/src`)
+
+- `db.ts`: the `Db` interface, the `MIGRATIONS` list and `migrate()`, `TENANTIZE_SQL`, and helpers (`num`, `iso`,
+  `Where`).
+- `pglite.ts`: an in-memory PGlite as a `Db` (used by the tests and the single-shop demo).
+- `migrations/`: the shop steps, `001_schema.ts` to **`141_pay_takebacks.ts`**. The next one is `142_…`.
+- `platform/`:
+  - `schema.ts`: `PLATFORM_MIGRATIONS`, 43 entries whose ids have gaps. The last is **`p046_agency_alerts`**, so the
+    next is `p047_…`.
+  - Also `tenancy.ts`, `shared.ts` (row-level security), and the shops, accounts, sessions, signup, credits (AI
+    wallets), claims, totp, domains and reminders modules.
+- `modules/`: about 129 business modules (orders, confirmation, suivi, delivery, stock, catalog, cash, caisses,
+  courierpay, courierfees, pay, managementplans, planledger, bonusrules, rights, shopmodules, billing, agencies,
+  landing, ads, pos, rdv and others).
+- `couriers/`:
+  - Adapters: `zr`, `yalidine`, `ecotrack` (DHD, Conexlog and others), `procolis` (ZR legacy), `maystro`, `noest`,
+    `zimou`, `elogistia`, `mdm`, `ecom`, `custom`, `manual`, `demo`.
+  - Registry `adapters.ts`, plus `companies.ts`, `catalog.ts`, `kinds.ts`, `check.ts`, `watch.ts`, `alertstart.ts`.
+- `rpc.ts`: the action registry and its gates.
+  - `proc(roles, …)` declares an action, and `hasRole` checks roles.
+  - `dispatch()` calls `shopAllows` (locked shop, `FEATURE_OFF`, `FEATURE_SOON`), then the role check.
+  - `makeSession` builds the session.
+- `registry.ts`: role descriptions and the action list, also typed for the web client.
+- Side servers: `mcp-server.ts`, `mcp-tools.ts`, `dellal-server.ts`, `social-server.ts`, `spy-server.ts`.
+- Other files: `secretbox.ts` (seals stored secrets with `DATA_KEY`), `photostore.ts`, `settings.ts`, `privacy.ts`,
+  `net.ts`, `newwilayas.ts`, `seed.ts`, `seeds/`, `demo*.ts`.
+
+## 4. Database
+
+- **Engine**: PostgreSQL 16, through a `pg` Pool in `apps/server/src/core.service.ts` and `migrate.ts`. The tests use
+  PGlite.
+- **Tenancy**: one database for all shops.
+  - Shop tables are in `public`, and every row has a `shop_id`.
+  - **Row-level security** filters each table on `current_setting('app.shop_id')`. The app connects as the role
+    `px_app` (`platform/shared.ts`).
+  - Table keys are `(shop_id, old key)`.
+  - Shop "schema names" (`public` = shop #1, `shop_<id>`) survive only as identifiers (`tenancy.ts`).
+  - Old one-schema-per-shop databases are converted by `TENANTIZE_SQL`, which runs `px_tenantize()`.
+  - Platform-wide tables are in the `platform` schema.
+- **Database steps**:
+  - Shop steps are recorded in `schema_migrations(name, applied_at)`.
+  - Platform steps are recorded in `platform.migrations(name, applied_at)` by `migratePlatform()`.
+  - `npm run db:migrate` runs `core.migrateAll` for the platform and every shop, then removes the old demo shops.
+- **Pinned steps**: `packages/core/src/test/shopsteps.test.ts` and `platformsteps.test.ts` pin each old step's
+  sha256 (AGENTS.md §1). `deploy.yml` refuses a changed pin without a `db-step-fix:` line.
+- **Money columns** are `integer` dinars (DA) in `001_schema.ts`: `price`, `subtotal`, `delivery_fee`, `total`,
+  `unit_price`, `purchase_price`, `return_fee`, `fees`, some with `CHECK (>= 0)`.
+  - Exceptions: `fx_rates.rate numeric(10,2)` (DZD per USD), `087_pilot_ads.ts value numeric(10,2)`, and
+    `134_rdv.ts price numeric`.
+  - `num()` turns the rows into JS numbers.
+
+## 5. Where each business rule lives
+
+Owner = the place to change the rule. Duplicates = other code that re-implements it or goes around it (input for
+P0-03).
+
+| Rule | Owner | Duplicates or bypasses found |
+|---|---|---|
+| Order statuses, and who may set them | `packages/shared/src/index.ts` (`CONF_*`, `FOLLOW_*`, `FOLLOW_BY_ROLE`, `canSetFollow`, `canSetConf`, `FOLLOW_FINAL`, `FOLLOW_LOCKED`). Writers: `modules/orders.ts` `setConf` ~L1489, `setFollow` ~L1829 | No transition graph. Direct `UPDATE orders SET follow_status` outside `setFollow`: `modules/suivi.ts` ~L526, `modules/swapwrite.ts` ~L45, `modules/undo.ts` ~L242, `modules/nostock.ts` ~L70 |
+| Stock reservation | Computed, not stored: the `RESERVED` CTE in `modules/stockquery.ts` | Inline copy in `modules/orders.ts` ~L2176 (`conf_status IN ('confirmed','no_stock') AND follow_status IN ('to_prepare','prepared')`). It is reported to miss the `is_service` exclusion and the `follow_status IS NULL` case; P0-03 should confirm |
+| Stock movements | `moveStock` / `brokenMove` in `modules/catalog.ts`, writing `stock` and `stock_movements` | Also written by `modules/stock.ts` and `modules/pos.ts` |
+| Customer delivery fee | The `delivery_fees` table; `customerFee` / `highestGridFee` in `modules/orders.ts`; grids imported in `modules/delivery.ts`; `newwilayas.ts` remaps wilayas | Raw `SELECT … FROM delivery_fees` in `modules/admin.ts`, `ads.ts`, `confirmation.ts`, `confirmcheck.ts`, `coverage.ts`, `suivi.ts`, `boutiquecopy.ts`, `orders.ts` ~L2137 |
+| Courier cost and weight | `modules/courierfees.ts` | None found |
+| Commissions and management plans | `packages/shared/src/management-plans.ts` (`simulateManagementPlan`), `modules/managementplans.ts`, `modules/planledger.ts` | `modules/pay.ts` `planFee` / `upsellFee` re-implement the fee math, and they round where the shared version does not. `packages/shared/src/compensation.ts` (`calculateCompensation`) is a third model that only its own test uses |
+| Salaries and payroll | `modules/pay.ts` (`payRows`, `payLedger`, `recordPayment`, `takeBackDelivery`), tables in `migrations/098_pay.ts`; also `modules/bonusrules.ts`, `modules/agencystats.ts` | The same overlap as commissions |
+| COD cash, caisses, courier payouts | `modules/cash.ts` (`receive`, `livreursCash`, `feesToTake`), `modules/caisses.ts` (`cash_moves`), `modules/courierpay.ts` (`courier_balances`), `migrations/010_cash.ts` | None found. The only wallets are AI-credit wallets (`platform/credits.ts`, `platform.ai_wallets`) |
+| Roles and rights | `packages/shared/src/rights.ts` and `index.ts` (`ROLES`, `ROLE_INCLUDES`, `expandRoles`), enforced in `modules/rights.ts` (`can`, `needRight`, `rightsGate`) and `rpc.ts` | Ad-hoc `session.isAdmin` checks in `apps/server/src/api.ts` (~L841, ~L1284, ~L1406) and `mcp.ts` ~L364. Extra gates in `api.ts rpc()`: `NOT_IN_DEMO`, `teamRules`, `archive()`. `apps/web/src/lib/rights.ts` only wraps shared |
+| Feature flags and plans | `packages/shared/src/features.ts` (`FEATURES`, `effectiveFeatures`, `PROC_FEATURES`, `procFeature`, `featureOn`), enforced in `rpc.ts shopAllows`. Plans are applied in `platform/shops.ts`; shop modules in `shared/src/modules.ts` and `modules/shopmodules.ts` (`requireModule`); billing in `modules/billing.ts` | Also checked in `jobs.ts FEATURE`, `modules/adslaunch.ts`, `automations.ts`, `readiness.ts`. The web app's `lib/features.ts` imports shared (cosmetic only) |
+| Courier status sync | `couriers/*` adapters and `modules/delivery.ts` (`sync`, `hook`) | The platform `couriers/*` routes, `courierWatch.ts` (watches for courier API changes) |
+
+## 6. Web (`apps/web`)
+
+- **Stack**: React 18, Vite 5, TypeScript.
+  - A custom JSX runtime in `src/lib/jsx`.
+  - i18n in fr, ar and en (`src/lib/i18n*.ts`, `src/locales`).
+  - socket.io-client, zxing for the scanner, xlsx.
+- **Build modes**:
+  - Live: `VITE_DEMO=0`.
+  - GitHub Pages demo: `VITE_DEMO=1`.
+  - `--mode artifact`: builds into `dist-artifact`, an in-browser demo running PGlite with the core seed data. The
+    Preview workflow uses this mode.
+  - Outside demo builds, `src/lib/noDemo.ts` replaces the demo libraries.
+- **Router**, `src/lib/route.ts`: the live site uses paths `/<boutique>/<page>/<sub>`, preview builds use
+  `#/<page>/...`, and the valid page words come from `APP_PAGES` / `PUBLIC_ROOTS` in shared.
+- **Pages**: `src/pages/registry.tsx`, lazy-loaded.
+  - Store space: `home`, `dashboard`, `orders`, `confirmation`, `depot` (Dépôt, Scanner, Produits), `suivi`, `sav`,
+    `tournee`, `clients`, `messages`, `cm`, `social`, `createur`, `notify`, `comptes`, `ads` (Marketing, Spy,
+    Influenceurs), `landing`, `caisse` (finance, paie), `pos`, `rdv`, `livraison`, `admin` (Utilisateurs, Management,
+    Réglages), `agences`, `referral`, `profil`, `boutiques`.
+  - Others: `platform` (the control room), `doctor`, `faults`, `aide`, `ai`, `pro`, `marketer`, `agency`
+    (`AGENCY_PAGES`).
+  - The shell is in `src/layout/`.
+- **API client**, `src/lib/backend.ts`:
+  - A typed `rpc(name, input)`, keyed by the core `REGISTRY`, calls `fetch ${base}/api/rpc/...` with a Bearer token.
+    Other shops use `/api/s/<slug>`.
+  - Live updates use `/live`.
+  - The backup door uses `/api/auth/door/ticket` and `direct.<host>`.
+  - The base URL comes from `VITE_API_URL` or the server address saved on the login screen.
+- **Client gating** is cosmetic; the server decides. Files: `src/lib/rights.ts`, `features.ts` (`pageIsOn`,
+  `routeAllowed`, « Bientôt »), `modules.ts`, `allMode.ts`, `seller.ts`.
+- `apps/web/capacitor.config.json` and the Capacitor 7 dependencies are a legacy wrapper. The real phone app is
+  `mobile/`.
+
+## 7. Phone app (`mobile/`)
+
+- **Platform**: Capacitor 8, Android. iOS dependencies are present, but CI does not build iOS.
+- **It loads the live site**: `mobile/www/door.js` races `pilotix.online` against `direct.pilotix.online`, with
+  `offline.html` as the fallback. `allowNavigation` allows those two hosts only.
+- **Native code** (`mobile/android/app/src/main/java/com/pilotix/app/`): `AppUpdatePlugin`, `PilotixPushPlugin` and
+  `PilotixMessagingService` (FCM push), `RingActivity`, `WaSharePlugin`, `PushNotices`.
+- **APIs it depends on**: the whole web API, through the site; push registration and acknowledgement; and
+  `app-version.json` (the server reads the `app-test` release to offer updates). Any change to these needs the Android
+  smoke test (AGENTS.md).
+- **Publishing**: `mobile.yml` publishes the app on every push to `main` that touches `mobile/**`, so ask the owner
+  first (CLAUDE.md).
+
+## 8. CI and workflows (`.github/workflows`)
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `build.yml` « Pilotix CI » | push to `main`, PRs, manual | Jobs: `caddy` (validates the Caddyfile); `core` (core tests); `server` (Postgres 16 and Redis services, then build, migrate, `seed:demo`, `scripts/smoke-test.sh` and the shops, doctor, landing-host, secrets, totp, offsite, robot, mcp and door tests); `audit` (npm audit); `web` (the Pages build); `preview` (main only: artifact build pushed to the `artifact-build` branch); `pages` (only if `vars.PAGES == 'on'`) |
+| `deploy.yml` | manual only (`source=page\|urgent`, `sha`) | The `check` job requires main == the approved sha, CI green, and the sha not already live. Then: SSH `update <sha>`, Firebase secret, mail and server checks, `scripts/live-check.mjs`. **The autopilot never runs it.** |
+| `mobile.yml` « Pilotix app » | push touching `mobile/**` (not `*.md`), manual | `cap sync`, `assembleDebug`, the signing-certificate SHA-256 pin, an emulator upgrade test, then publishes the prerelease `app-test` |
+| `preview.yml` | push to `preview/**` | artifact build pushed to `artifact-<branch>` |
+| `payment-bonus-regression.yml` | PRs on pay paths, manual | Focused core pay and agency-plan tests |
+| `watch.yml` « Pilotix watcher » | cron every 5 min | Checks DNS, Cloudflare, the site, the direct server and SSH; logs to the `watch` branch; fails when an outage starts |
+| `courier-probe.yml` | manual, `probe/**` | Probes the courier APIs with made-up keys |
+| `deps.yml` / `lockfile.yml` | manual / `deps/**` | Offline package cache / lockfile regeneration |
+
+No branch protection is defined. The only hard gate is that `deploy.yml` needs CI green on the sha (D5 keeps it that
+way). There is **no lint step** and **no order-journey test** yet (that is P0-08).
+
+## 9. Environments
+
+| Environment | How it is defined |
+|---|---|
+| Local | Root `docker-compose.yml`: postgres:16 (dev-only password), redis:7, the server, all on 127.0.0.1. API at `localhost:3000`, Vite dev server for the web app, plus the in-browser demo mode |
+| CI | GitHub service containers, `PUBLIC_URL=http://localhost:3000`, mail domain `pilotix.test`, CI-only literal secrets in `build.yml` |
+| Preview | Demo-only artifact builds on the `artifact-build` / `artifact-preview-*` branches (no server, no real data) |
+| Staging | **None exists yet.** P0-05 creates a local one |
+| Production | One server (`DEPLOY_HOST`, Contabo according to `watch.yml`) in `/opt/pilotix`, with its settings in the server-only `deploy/.env`. Hosts: `pilotix.online` (through Cloudflare), `direct.pilotix.online` (the backup, which bypasses Cloudflare), `go.pilotix.online` (landing pages), and the shops' own domains (Caddy on-demand TLS, checked through `/api/domain-check`) |
+
+**Backups**, for P0-06 / D2:
+
+- `deploy/backup.sh` runs a nightly `pg_dump` at 03:15, keeps 14 days, and can add an encrypted Backblaze B2 copy.
+- The `offsite-backup` job runs every 30 min (`offsite.ts`).
+- `deploy/update.sh` takes a backup before each update.
+
+## 10. Tests
+
+- The runner is `node:test` on the compiled output (`packages/core`: `node --test "dist/test/*.test.js"`).
+- There are 217 files in `packages/core/src/test/`. Each one builds an in-memory PGlite (`test/harness.ts setup()`
+  migrates and runs `seedDemo`), so the unit and integration tests need no Docker.
+- End-to-end: `scripts/smoke-test.sh` and `scripts/*-test.mjs` run against a real server (the CI `server` job).
+- Gaps: no server unit tests, no web tests, no lint, and no Android test beyond the emulator upgrade test.
+
+## 11. Found while mapping (for P0-03 / P0-04; not fixed here)
+
+1. **Two Redis snapshot files are committed**: `dump.rdb` (~89 KB, at the root) and `apps/web/src/dump.rdb` (~53 KB).
+   Commits changed them up to 19 Nov 2026, and `.gitignore` does not cover `*.rdb`. Their contents were not opened.
+   They may hold sessions or queue data, so this needs the owner (decision D6).
+2. Direct `follow_status` writers outside `setFollow` (§5). They risk skipping stock or money side effects.
+3. A second copy of the stock reservation SQL (`orders.ts` ~L2176) that may disagree with `stockquery.ts`.
+4. Three commission and pay models: `management-plans.ts`, `pay.ts`, and the unused `compensation.ts`.
+5. Delivery-fee grid reads scattered over 8 modules.
+6. 85 `@Public` routes protected only by a URL key or token. Each one needs a check in Phase 1.
+7. AGENTS.md §1 still gives `130_<name>` as the example for the next shop step; the next one is `142_…` (the platform
+   example, `p047_…`, is right). P0-04 should fix it.
+8. `build.yml` holds CI-only literal `JWT_SECRET` / `DATA_KEY` values. Confirm they are never used in production.

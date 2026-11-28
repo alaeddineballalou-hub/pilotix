@@ -43,3 +43,10 @@ The next run applies it.
 - Why it needs you: changes how every agent pushes.
 - Options: A) keep direct push to `main` after checks + review, as CLAUDE.md says (recommended for now)  B) PR + required review
 - Answer: A — keep direct push to `main` after checks + review (28 Nov 2026).
+
+### D6 — Two Redis snapshot files are committed in git
+- Status: open
+- Holds: — (nothing waits; found by P0-01, see `docs/system-map.md` §11)
+- Why it needs you: `dump.rdb` (root) and `apps/web/src/dump.rdb` are Redis snapshots in the repo; only you know if they came from your PC (test data) or could hold real sessions or customer data. The autopilot did not open them.
+- Options: A) they are local test data: the autopilot removes them from git and adds `*.rdb` to `.gitignore` (recommended)  B) they may hold real data: same removal, and you also rotate `JWT_SECRET` on the server and decide whether to clean git history
+- Answer:
