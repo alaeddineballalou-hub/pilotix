@@ -29,8 +29,8 @@ moving rules to one place, not changing them. Scan stays on everywhere.
 | P0-03 | Ranked issue register → `docs/issues.md` (critical/high/medium/low, file, impact, fix). | P0-01 | — | normal | todo | |
 | P0-04 | Fill AGENTS.md §5 owners and §10 missing commands from the map. | P0-01 | — | normal | todo | |
 | P0-05 | Local staging script: compose + migrate + `seed:demo` + smoke test, one command → `scripts/staging-local.sh`, documented. | P0-02 | — | normal | todo | |
-| P0-06 | Restore rehearsal: restore a backup into an isolated local DB, counts + relationships + smoke test; measure vs RTO 2 h / RPO 15 min → `docs/recovery.md` + rollback runbook. | P0-05 | D2 | high | todo | |
-| P0-07 | Essential alerts (error spike, failed jobs, stalled courier sync, DB down): thresholds, window, owner, destination, runbook; tested on staging → `docs/alerts.md`. Production config only with owner yes. | P0-05 | D3 | normal | todo | |
+| P0-06 | Restore rehearsal: restore a backup into an isolated local DB, counts + relationships + smoke test; measure vs RTO 2 h / RPO 15 min → `docs/recovery.md` + rollback runbook. | P0-05 | D2 | high | held | Waits for D2: backup file + HOW-BACKUPS-ARE-MADE.txt in `C:Usersalaedpilotix-backups` (folder missing on 28 Nov 2026). |
+| P0-07 | Essential alerts (error spike, failed jobs, stalled courier sync, DB down): thresholds, window, owner, destination, runbook; tested on staging → `docs/alerts.md`. Destination: WhatsApp via Pilotix's existing sending if any; owner's number only from server config/env, never in the repo (D3 answer C). Production config only with owner yes. | P0-05 | D3 (closed) | normal | todo | |
 | P0-08 | CI: lint (if present) + first order journey test (create + confirm, persisted state) required in `build.yml`. | P0-02 | — | high | todo | |
 | P0-09 | Capture critical screens and behavior on local staging → `docs/baseline-screens/`. | P0-05 | — | normal | todo | |
 | P0-10 | Forecast: turn the findings into concrete Phase 1–4 rows in this ledger; propose indicator definitions + thresholds as decision. | P0-03, P0-08 | — | normal | todo | |
@@ -39,7 +39,7 @@ moving rules to one place, not changing them. Scan stays on everywhere.
 
 | ID | Task | Needs | Decisions | Risk | Status | Commit / evidence |
 |---|---|---|---|---|---|---|
-| P1-* | Expanded by P0-10 from ROADMAP Phase 1. Privacy rows need D4. | P0-10 | D4 (privacy rows) | high | todo | |
+| P1-* | Expanded by P0-10 from ROADMAP Phase 1. Privacy rows are `deferred` (D4 answer B, 28 Nov 2026); security and access-control rows go ahead. | P0-10 | — | high | todo | |
 
 ## Phase 2 — Orders, stock and money
 
@@ -51,7 +51,7 @@ moving rules to one place, not changing them. Scan stays on everywhere.
 
 | ID | Task | Needs | Decisions | Risk | Status | Commit / evidence |
 |---|---|---|---|---|---|---|
-| P3-* | Expanded by P0-10 from ROADMAP Phase 3. | P2 done | D5 (protect main) | high | todo | |
+| P3-* | Expanded by P0-10 from ROADMAP Phase 3. Branch protection: keep direct push to `main` after checks + review (D5 answer A, 28 Nov 2026). | P2 done | — | high | todo | |
 
 ## Phase 4 — Performance
 

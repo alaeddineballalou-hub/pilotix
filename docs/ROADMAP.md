@@ -19,10 +19,10 @@ Status: **not started.** All baselines are *Unmeasured* until Phase 0 is complet
 | Max data loss (RPO) | **15 minutes** | ✅ Set |
 | Time split: plan / merchant requests & fixes | **70 / 30**, reviewed after Phase 0 | ✅ Set |
 | High-risk reviewer | Different AI model from the builder, or the owner | ✅ Set |
-| Cost / time cap per autonomous run | _owner to set_ | ☐ Open |
+| Cost / time cap per autonomous run | Every 2 h, 07:00–23:00, max 90 min per run (D1) | ✅ Set |
 | Thresholds for the 8 weekly indicators | _set after Phase 0 baselines_ | ☐ Open |
-| Legal advice on Algerian privacy (Law 18-07) | Owner consults a qualified local advisor before Phase 1 privacy work | ☐ Open |
-| Protect `main` (PR + required review) instead of direct push | Decide during Phase 3; until then CLAUDE.md applies | ☐ Open |
+| Legal advice on Algerian privacy (Law 18-07) | Privacy rows deferred for now; security and access-control work goes ahead (D4, 28 Nov 2026) | ⏸ Deferred |
+| Protect `main` (PR + required review) instead of direct push | Keep direct push to `main` after checks + review, as CLAUDE.md says (D5, 28 Nov 2026) | ✅ Set |
 
 ---
 
@@ -68,7 +68,7 @@ Exit — all MUST exist:
    **Scan stays on for every real shop.** The Scan test below runs only on a synthetic test tenant on local staging — it checks the on/off switch works; it never changes a real tenant.
    **Scan test:** disable Scan for one tenant → direct access denied, stale grants revoked, in-flight work that uses Scan handled, other tenants unaffected, authorized history still readable; re-enable restores access. Same checklist for activation, change, deprecation, retirement.
 5. **Security quick wins**: session expiry, secrets, webhook authenticity, upload validation, public checkout rate limits.
-6. **Privacy**: inventory access to customer phone numbers and addresses, audit sensitive exports, define retention / export / deletion with the owner — after local legal advice.
+6. **Privacy** _(deferred — D4, 28 Nov 2026)_: inventory access to customer phone numbers and addresses, audit sensitive exports, define retention / export / deletion with the owner — after local legal advice.
 
 Exit:
 - [ ] Role and surface matrix
