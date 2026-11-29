@@ -318,6 +318,8 @@ export interface Order {
   agentId: number | null;
   attempts: number;
   lastCallAt: string | null;
+  /** Latest recorded customer call across Confirmation and Suivi, for display. */
+  lastRecordedCallAt: string | null;
   nextCallAt: string | null;
   confirmedAt: string | null;
   followStatus: FollowStatus | null;

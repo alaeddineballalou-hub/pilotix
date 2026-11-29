@@ -13,7 +13,8 @@ import { useAgentName } from '../../lib/agentName';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
 import type { PageProps } from '../registry';
-import { ConfirmModal, daysSince, productsText } from './common';
+import { LastCallCell } from '../../ui/LastCallCell';
+import { ConfirmModal, productsText } from './common';
 import { namesOf, variantsOf, trackOf } from '../../lib/items';
 import { NewClaimModal } from './Claims';
 import { Reclamation } from './Reclamation';
@@ -355,7 +356,7 @@ export function ParcelTable({ rows, actions, empty, extra = {} }: { rows: Parcel
   const [menu, setMenu] = useState(false);
   const label: Record<SCol, string> = {
     order: t('suivi.col.order'), name: t('suivi.col.client'), phone: t('suivi.col.phone'), wilaya: t('suivi.col.wilaya'), product: t('suivi.col.products'), variant: t('suivi.col.variant'),
-    tracking: t('suivi.col.tracking'), follow: t('suivi.col.delivery'), agent: t('suivi.col.agent'), fagent: t('suivi.col.fagent'), since: t('suivi.col.since'), passed: t('confirmation.col.passed'), status: t('suivi.col.status'),
+    tracking: t('suivi.col.tracking'), follow: t('suivi.col.delivery'), agent: t('suivi.col.agent'), fagent: t('suivi.col.fagent'), since: t('confirmation.col.time'), passed: t('confirmation.col.passed'), status: t('suivi.col.status'),
   };
   const { order, setOrder } = tc;
   // on a tablet: the 6 columns a suivi agent works with, « +N colonnes » shows the others (ui/tabletCols)
@@ -417,10 +418,9 @@ export function ParcelTable({ rows, actions, empty, extra = {} }: { rows: Parcel
           else unFollow.mutate({ id: o.id });
         } : undefined} />;
       case 'since': {
-        const d = daysSince(o.shippedAt);
         return (
           <>
-            {d === null ? '—' : <span className={`badge ${d >= 10 ? 't-bad' : d >= 5 ? 't-warn' : 't-info'} ltr`}>{t('suivi.days', { n: d })}</span>}
+            <LastCallCell at={o.lastRecordedCallAt} />
             {extraOf(o, extra)?.clock && <ClockChip c={extraOf(o, extra)!.clock} />}
             {extraOf(o, extra)?.tries && <TriesChip tr={extraOf(o, extra)!.tries} />}
             {o.followStatus === 'alert' && <RotateChip at={extraOf(o, extra)?.rotateAt} />}

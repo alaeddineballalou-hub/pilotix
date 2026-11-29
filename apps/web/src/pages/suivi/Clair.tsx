@@ -15,6 +15,7 @@ import { Sheet } from '../../ui/Sheet';
 import { AskCall, AskMsg, HistoryButton } from '../confirmation/History';
 import { rpc } from '../../lib/backend';
 import { useQueryClient } from '@tanstack/react-query';
+import { LastCallCell } from '../../ui/LastCallCell';
 import { eventText } from '../orders/OrderCard';
 import { AlertTodo, CoBadge, Journey, tipKey, type PExtra } from './PhoneSuivi';
 import { namesOf, variantsOf } from '../../lib/items';
@@ -145,14 +146,6 @@ function ClockText({ x }: { x?: ClairX }) {
     </b>
   );
 }
-/** « 2 h », « 1 j » since a moment. */
-function sinceText(t: (k: string, o?: any) => string, iso: string | null | undefined) {
-  if (!iso) return '—';
-  const m = Math.max(0, (Date.now() - Date.parse(iso)) / 60_000);
-  if (m < 60) return t('suivi.clock.m', { m: Math.max(1, Math.round(m)) });
-  if (m < 24 * 60) return t('suivi.clair.hours', { n: Math.floor(m / 60) });
-  return t('suivi.clair.days', { n: Math.floor(m / 1440) });
-}
 /** Résolu › « Livré »: « 10:12 » today, « Hier », else « 23/11 ». */
 function deliveredText(t: (k: string) => string, iso: string | null | undefined) {
   if (!iso) return '—';
@@ -243,12 +236,12 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
   const v = drawnAs(tab);
   const cols: { k: string; l: string; cls?: string }[] =
     v === 'alertes_new'
-      ? [{ k: 'order', l: t('suivi.col.order') }, { k: 'client', l: t('suivi.col.client') }, { k: 'wilaya', l: t('suivi.col.wilaya'), cls: 'svc-hide-tb' }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'time', l: t('suivi.clair.time'), cls: 'num' }, { k: 'act', l: '' }]
+      ? [{ k: 'order', l: t('suivi.col.order') }, { k: 'client', l: t('suivi.col.client') }, { k: 'wilaya', l: t('suivi.col.wilaya'), cls: 'svc-hide-tb' }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'time', l: t('suivi.clair.time'), cls: 'num' }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
       : tab === 'alertes_encours'
-        ? [{ k: 'order', l: t('suivi.col.order') }, { k: 'client', l: t('suivi.col.client') }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'tries', l: t('suivi.clair.triesCol') }, { k: 'since', l: t('suivi.clair.since'), cls: 'num svc-hide-tb' }, { k: 'act', l: '' }]
+        ? [{ k: 'order', l: t('suivi.col.order') }, { k: 'client', l: t('suivi.col.client') }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'tries', l: t('suivi.clair.triesCol') }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
         : tab === 'resolus'
-          ? [{ k: 'order', l: t('suivi.col.order') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num' }, { k: 'delivered', l: t('suivi.clair.delivered') }, { k: 'saved', l: t('suivi.clair.savedBy') }, { k: 'problem', l: t('suivi.clair.problem'), cls: 'svc-hide-tb' }]
-          : [{ k: 'order', l: t('suivi.col.order') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num' }, { k: 'why', l: t('suivi.clair.why') }, { k: 'since', l: t('suivi.clair.since'), cls: 'num svc-hide-tb' }, { k: 'act', l: '' }];
+          ? [{ k: 'order', l: t('suivi.col.order') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num' }, { k: 'delivered', l: t('suivi.clair.delivered') }, { k: 'saved', l: t('suivi.clair.savedBy') }, { k: 'problem', l: t('suivi.clair.problem'), cls: 'svc-hide-tb' }, { k: 'since', l: t('confirmation.col.time') }]
+          : [{ k: 'order', l: t('suivi.col.order') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num' }, { k: 'why', l: t('suivi.clair.why') }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }];
   const opens = v === 'alertes_new' || v === 'alertes_encours';
   const cell = (o: ClairRow, k: string): ReactNode => {
     const x = clairX(o, extra);
@@ -311,11 +304,7 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
       case 'tries':
         return <TriesCell x={x} />;
       case 'since':
-        return (
-          <span className="muted" dir="auto">
-            {sinceText(t, tab === 'swap' || tab === 'annules' ? o.updatedAt : x?.last?.at ?? o.updatedAt)}
-          </span>
-        );
+        return <LastCallCell at={o.lastRecordedCallAt} />;
       case 'delivered':
         return (
           <span className="svc-dlv">
@@ -513,13 +502,9 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
                 <b className="svc-name">{o.customerName}</b>
                 {v === 'alertes_new' && <ClockText x={x} />}
                 {tab === 'alertes_encours' && x?.bucket === 'call' && <b className="svc-recall">{t('suivi.clair.recall')}</b>}
-                {tab === 'alertes_encours' && x?.bucket !== 'call' && (
-                  <span className="muted small" dir="auto">
-                    {sinceText(t, x?.last?.at ?? o.updatedAt)}
-                  </span>
-                )}
                 {(tab === 'resolus' || tab === 'swap' || tab === 'annules') && <b className="svc-amt ltr">{da(o.total)}</b>}
               </div>
+              <div className="svc-card-s"><LastCallCell at={o.lastRecordedCallAt} labelled /></div>
               {v === 'alertes_new' && (
                 <div className="svc-card-s" onClick={(e) => e.stopPropagation()}>
                   <ZrStatus o={o} text={reason} />

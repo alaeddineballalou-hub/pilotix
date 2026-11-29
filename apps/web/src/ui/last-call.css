@@ -1,0 +1,12 @@
+.last-call {
+  display: inline-grid;
+  white-space: nowrap;
+  text-align: start;
+  line-height: 1.3;
+}
+
+.last-call-missing {
+  color: var(--c-bad-ink, #b91c1c);
+  font-weight: 600;
+  white-space: nowrap;
+}

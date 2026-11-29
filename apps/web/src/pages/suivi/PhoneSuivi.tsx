@@ -19,6 +19,7 @@ import { toast } from '../../ui/toast';
 import { eventText } from '../orders/OrderCard';
 import { ClaimRow, RemindApiModal, SendModal, useTarget } from './Claims';
 import { daysSince } from './common';
+import { LastCallCell } from '../../ui/LastCallCell';
 import { AskCall, AskMsg } from '../confirmation/History';
 import { RotateChip } from '../confirmation/Countdown';
 import '../confirmation/phone.css';
@@ -89,7 +90,6 @@ export function Journey({ o, label }: { o: Order; label: string | null }) {
   );
 }
 
-const dayTone = (d: number | null) => (d === null ? '' : d >= 10 ? 'bad' : d >= 5 ? 'warn' : 'info');
 
 /** The parcels as cards; a tap opens one. `act`: the buttons on a card itself (Réclamation on an alert, Swap on a parcel
  *  coming back), usable without opening it. */
@@ -100,7 +100,6 @@ export function ParcelCards({ rows, extra, reasonOf, empty, onOpen, act }: { row
     <ul className="pxp-list pxs-list">
       {rows.map((o) => {
         const x = o.seller ? o.extra ?? undefined : extra[o.id];
-        const d = daysSince(o.shippedAt);
         const buttons = act?.(o);
         return (
           <li key={parcelKey(o)}>
@@ -116,7 +115,7 @@ export function ParcelCards({ rows, extra, reasonOf, empty, onOpen, act }: { row
                 <span>
                   <span className="ltr">{o.tracking || o.ref}</span> · {o.seller && <>{o.seller.name} · </>}{o.items.map((i) => i.name).join(' + ')} · <b className="ltr">{da(o.total)}</b>
                 </span>
-                {d !== null && <span className={`pxs-days t-${dayTone(d)}`}>{t('suivi.days', { n: d })}</span>}
+                <LastCallCell at={o.lastRecordedCallAt} labelled />
               </div>
               {x?.motif && o.followStatus !== 'alert' && (
                 <div className="pxs-clk">

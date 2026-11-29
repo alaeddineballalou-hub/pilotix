@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { phoneIntl, type OrderEvent } from '@pilotix/shared';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -101,6 +102,7 @@ export function HistoryButton({ orderId, refLabel, className, children, title }:
 
 /** The phone number with two small icons beside it: call (logged on the order) and message (asks SMS or WhatsApp). */
 export function PhoneCell({ order }: { order: { id: number; ref: string; phone: string; customerName: string; phoneHidden?: boolean } }) {
+  const qc = useQueryClient();
   const { t } = useTranslation();
   const seller = useScope();
   const [btn, setBtn] = useState<HTMLButtonElement | null>(null);
@@ -111,7 +113,7 @@ export function PhoneCell({ order }: { order: { id: number; ref: string; phone: 
     <span className="px-ph" onClick={(e) => e.stopPropagation()}>
       <span className="qph ltr">{order.phone}</span>
       <span className="px-ph-acts">
-        <a className="px-ph-i" href={telHref(order.phone)} aria-label={t('confirmation.callNum', { p: order.phone })} title={t('confirmation.call')} onClick={() => rpc('orders.logCall', { id: order.id }, seller).catch(() => {})}>
+        <a className="px-ph-i" href={telHref(order.phone)} aria-label={t('confirmation.callNum', { p: order.phone })} title={t('confirmation.call')} onClick={() => rpc('orders.logCall', { id: order.id }, seller).then(() => qc.invalidateQueries(), () => {})}>
           <Icon name="phone" />
         </a>
         <button type="button" ref={setBtn} className={`px-ph-i ${open ? 'on' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label={t('confirmation.msgNum', { p: order.phone })} title={t('confirmation.message')} onClick={() => setOpen((v) => !v)}>

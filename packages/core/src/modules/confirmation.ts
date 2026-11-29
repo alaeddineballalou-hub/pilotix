@@ -260,7 +260,7 @@ const QueueInput = z.object({
   level: z.enum(CLIENT_LEVELS).optional(),
   /** deadline: the call countdown (most urgent first), only for Nouvelles and En cours · score: the best customers first
    *  (desc: a customer we know is good, then a new one, then the ones to watch; the countdown decides between equals) */
-  sort: z.enum(['created_at', 'confirmed_at', 'next_call_at', 'total', 'customer_name', 'deadline', 'score']).optional(),
+  sort: z.enum(['created_at', 'confirmed_at', 'next_call_at', 'total', 'customer_name', 'deadline', 'score', 'last_recorded_call_at']).optional(),
   dir: z.enum(['asc', 'desc']).optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(3000).default(50),

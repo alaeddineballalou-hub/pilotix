@@ -128,7 +128,7 @@ export function Focus({ initialId, onClose, onNext, seller, allSellers }: { init
             ) : (
               <>
                 <span className="phone-big ltr">{o.phone}</span>
-                <a className="btn primary big" href={telHref(o.phone)} onClick={() => rpc('orders.logCall', { id: o.id }).catch(() => {})}>
+                <a className="btn primary big" href={telHref(o.phone)} onClick={() => rpc('orders.logCall', { id: o.id }).then(() => qc.invalidateQueries(), () => {})}>
                   {t('confirmation.call')}
                 </a>
                 <a className="btn big" href={waText} target="_blank" rel="noopener">
