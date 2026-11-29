@@ -1,5 +1,5 @@
-// Courier payments (ZR first): « Demander le paiement » asks the company to pay (by hand; by itself only when the shop
-// switches it on, see PayCfg), and every payment the company makes is imported by itself — its details (parcels delivered / cancelled,
+// Courier payments (ZR first): only « Demander le paiement » asks the company to pay.
+// Every payment the company makes is imported by itself — its details (parcels delivered / cancelled,
 // refunds, labeling, office holding, storage) and its parcels — as one versement into a caisse: the parcels it pays are
 // marked « argent reçu », and the versement's net is the company's own amount. Runs with the courier sync (every 30 min).
 // A payment the company has not handed over yet waits as « à récupérer »: « Reçu » confirms it at ZR and imports it.
@@ -28,18 +28,14 @@ export function firstPayDay(now: number) {
 const firstDay = (now: number) => firstPayDay(now).date;
 
 export interface PayCfg {
-  /**
-   * Pilotix asks for the payment by itself (the 30-minute sync, when money is ready). Off unless the shop switches it on
-   * (the owner, 28 Nov 2026: « I want to cash out alone »): stored as « autoAsk », so the old « auto » (on by default)
-   * no longer counts and every shop starts off.
-   */
+  /** Retained for old clients; automatic payment requests are permanently disabled. */
   auto: boolean;
   /** caisse the payments go into */
   into: string;
 }
 const cfgOf = (config: unknown): PayCfg => {
   const p = (parse(config) as any).pay ?? {};
-  return { auto: p.autoAsk === true, into: typeof p.into === 'string' && CAISSE_KEY_RE.test(p.into) ? p.into : 'main' };
+  return { auto: false, into: typeof p.into === 'string' && CAISSE_KEY_RE.test(p.into) ? p.into : 'main' };
 };
 
 async function company(ctx: Ctx, id: number) {
@@ -55,7 +51,7 @@ export const paySupported = (ctx: Ctx, c: { kind: string; hasKeys: boolean; acti
 const courier = (ctx: Ctx, action: string, args: Record<string, unknown>) => ctx.server!.courier(action, args, ctx);
 
 // ---------------------------------------------------------------- browser preview: a ZR that pays
-async function demoRun(ctx: Ctx, c: Company, ask: boolean) {
+async function demoRun(ctx: Ctx, c: Company) {
   const del = await ctx.db.query(
     `SELECT o.id, o.tracking, o.customer_name, o.total, o.delivered_at FROM orders o
      WHERE o.company_id = $1 AND o.follow_status = 'delivered' AND NOT o.cashed AND o.tracking IS NOT NULL
@@ -82,10 +78,6 @@ async function demoRun(ctx: Ctx, c: Company, ask: boolean) {
     );
   }
   await saveBalance(ctx, c.id, { paid: num((await ctx.db.query('SELECT COALESCE(sum(amount),0) AS v FROM courier_payments WHERE company_id = $1 AND done', [c.id]))[0].v), ready: sum(pay), delivered: sum(del), notReady: sum(later) });
-  if (ask && c.cfg.auto && sum(pay) > 0 && !(await pendingRequest(ctx, c.id))) {
-    await ctx.db.query('INSERT INTO courier_pay_requests (company_id, ext_id, date, at, auto) VALUES ($1,$2,$3,now(),true) ON CONFLICT DO NOTHING', [c.id, `demo-req-${ctx.now()}`, firstDay(ctx.now())]);
-    return { requested: true };
-  }
   return { requested: false };
 }
 
@@ -101,16 +93,15 @@ const pendingRequest = async (ctx: Ctx, companyId: number) =>
   (await ctx.db.query(`SELECT id FROM courier_pay_requests WHERE company_id = $1 AND approved IS NULL AND (date IS NULL OR date >= (now() AT TIME ZONE 'Africa/Algiers')::date - 3) LIMIT 1`, [companyId]))[0];
 
 /**
- * One company: balance, requests, payments (new ones imported), and a payment request when money is ready: only from the
- * 30-minute sync, and only when the shop switched it on. « Actualiser » (↻) never asks (the owner, 28 Nov 2026).
+ * One company: read balance, existing requests and payments (new ones imported).
+ * No synchronization path may initiate a payment request, regardless of stored configuration.
  */
-export async function payRun(ctx: Ctx, companyId: number, opt: { ask?: boolean } = {}) {
-  const ask = opt.ask !== false;
+export async function payRun(ctx: Ctx, companyId: number) {
   const c = await company(ctx, companyId);
   if (!paySupported(ctx, c)) return { company: c.name, imported: 0, requested: false };
   let imported = 0;
   if (isDemo(ctx)) {
-    const r = await demoRun(ctx, c, ask);
+    const r = await demoRun(ctx, c);
     return { company: c.name, imported, requested: r.requested };
   }
   let bal: PayBalance;
@@ -159,15 +150,7 @@ export async function payRun(ctx: Ctx, companyId: number, opt: { ask?: boolean }
       throw e;
     }
   }
-  let requested = false;
-  const pending = reqs.some((r) => r.approved === null);
-  if (ask && c.cfg.auto && bal.ready > 0 && !pending) {
-    const date = firstDay(ctx.now());
-    const r = (await courier(ctx, 'payRequest', { companyId, date })) as { extId: string };
-    await ctx.db.query('INSERT INTO courier_pay_requests (company_id, ext_id, date, at, auto) VALUES ($1,$2,$3,now(),true) ON CONFLICT DO NOTHING', [companyId, r.extId, date]);
-    requested = true;
-  }
-  return { company: c.name, imported, requested };
+  return { company: c.name, imported, requested: false };
 }
 
 /** Every company that pays through its API (called by the courier sync). */
@@ -327,9 +310,8 @@ export const courierPayProcs = {
     };
   }),
 
-  /** « Actualiser » (↻): reads the company again (balance, requests, payments) and never asks for a payment, even when
-   *  the shop switched the automatic request on: only the 30-minute sync does that (the owner, 28 Nov 2026). */
-  'caisse.paySync': proc([], z.object({ companyId: id }), async (ctx, i) => payRun(ctx, i.companyId, { ask: false })),
+  /** « Actualiser » (↻): reads the company again and never asks for a payment. */
+  'caisse.paySync': proc([], z.object({ companyId: id }), async (ctx, i) => payRun(ctx, i.companyId)),
 
   /** « Demander le paiement » by hand (ZR: before 14:00 for the next day, from 14:00 for the day after). */
   'caisse.payRequest': proc([], z.object({ companyId: id, date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), async (ctx, i) => {
@@ -337,10 +319,16 @@ export const courierPayProcs = {
     if (!paySupported(ctx, c)) throw bad(`${c.name} : pas de demande de paiement par API`);
     const first = firstDay(ctx.now());
     const date = i.date && i.date >= first ? i.date : first;
-    if (await pendingRequest(ctx, c.id)) throw bad('Une demande de paiement est déjà en attente');
-    const extId = isDemo(ctx) ? `demo-req-${ctx.now()}` : ((await courier(ctx, 'payRequest', { companyId: c.id, date })) as { extId: string }).extId;
-    await ctx.db.query('INSERT INTO courier_pay_requests (company_id, ext_id, date, at) VALUES ($1,$2,$3,now())', [c.id, extId, date]);
-    return { ok: true, date };
+    return withActionLock(ctx.db, `payrequest:${c.id}`, ctx.session.profile.id, 'Une demande de paiement est déjà en cours', async () => {
+      if (await pendingRequest(ctx, c.id)) throw bad('Une demande de paiement est déjà en attente');
+      if (!isDemo(ctx)) {
+        const remote = (await courier(ctx, 'payRequests', { companyId: c.id })) as PayRequest[];
+        if (remote.some((r) => r.approved === null)) throw bad('Une demande de paiement est déjà en attente chez la société');
+      }
+      const extId = isDemo(ctx) ? `demo-req-${ctx.now()}` : ((await courier(ctx, 'payRequest', { companyId: c.id, date })) as { extId: string }).extId;
+      await ctx.db.query('INSERT INTO courier_pay_requests (company_id, ext_id, date, at, auto) VALUES ($1,$2,$3,now(),false) ON CONFLICT (company_id, ext_id) DO NOTHING', [c.id, extId, date]);
+      return { ok: true, date };
+    });
   }),
 
   /** A payment request still waiting: another date (ZR's first day or later), at the courier too. */
@@ -396,11 +384,11 @@ export const courierPayProcs = {
     });
   }),
 
-  /** Ask by itself + the caisse the payments go into. */
+  /** Configure the destination caisse; legacy automatic-request settings are ignored. */
   'caisse.payConfig': proc([], z.object({ companyId: id, auto: z.boolean(), into: CaisseKey }), async (ctx, i) => {
     await checkCaisse(ctx.db, i.into);
-    // « autoAsk », not « auto »: see PayCfg (the old key, on by default, no longer counts)
-    await ctx.db.query(`UPDATE delivery_companies SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{pay}', $2::jsonb) WHERE id = $1`, [i.companyId, JSON.stringify({ autoAsk: i.auto, into: i.into })]);
+    // Never persist an enabled automatic-request setting, even from an older client.
+    await ctx.db.query(`UPDATE delivery_companies SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{pay}', $2::jsonb) WHERE id = $1`, [i.companyId, JSON.stringify({ autoAsk: false, into: i.into })]);
     return { ok: true };
   }),
 };
