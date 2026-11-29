@@ -28,16 +28,20 @@ async function sendCapi(a: { pixelId: string; token: string; events: unknown[]; 
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
-    throw new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.');
+    throw new AppError('bad_request', 'Reçu CAPI incertain : Meta injoignable');
   }
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok || data?.error) {
     const e = data?.error;
+    if (res.status >= 500) throw new AppError('bad_request', `Reçu CAPI incertain : HTTP ${res.status}`);
     if (e?.code === 190) throw new AppError('bad_request', 'Jeton Conversions API expiré ou révoqué : changez-le dans Landing pages › Réglages.');
     if (e?.code === 4 || e?.code === 17 || e?.code === 613 || res.status === 429) throw new AppError('conflict', 'Meta limite les demandes pour l’instant.');
     throw new AppError('bad_request', `Meta : ${e?.error_user_msg ?? e?.message ?? res.statusText}`);
   }
-  return { received: Number(data?.events_received ?? 0), trace: data?.fbtrace_id ? String(data.fbtrace_id) : null };
+  return {
+    received: Number.isSafeInteger(data?.events_received) ? data.events_received : -1,
+    trace: typeof data?.fbtrace_id === 'string' ? data.fbtrace_id : null,
+  };
 }
 
 /** The dataset of each Page / Instagram account (Meta gives back the same one every time: kept for the server's life). */

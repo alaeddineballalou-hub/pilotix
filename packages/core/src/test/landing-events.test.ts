@@ -24,7 +24,7 @@ const at = (ctx: Ctx, ms: number): Ctx => ({ ...ctx, now: () => ms });
 
 /** what Meta received, as the server's hook saw it */
 const sent: { action: string; args: any }[] = [];
-const server: Ctx['server'] = { courier: async () => ({}), hashPassword: async (p) => p, meta: async (action: string, args: any) => (sent.push({ action, args }), { received: args.events.length }) };
+const server: Ctx['server'] = { courier: async () => ({}), hashPassword: async (p) => p, meta: async (action: string, args: any) => (sent.push({ action, args }), { received: args.events.length, trace: 'test-trace' }) };
 const received = () => sent.flatMap((x) => x.args.events as any[]);
 
 before(async () => {
@@ -555,4 +555,98 @@ test('Purchase: dated when the order came in, not when the agent confirmed it no
   const [late] = await events(`order_id = $1 AND event_name = 'Purchase' AND platform = 'meta'`, [o2.id]);
   assert.equal(late.status, 'skipped');
   assert.match(late.error, /7 jours/);
+});
+test('Meta order mode reports converted abandonment once, including after form replacement and confirmation', async () => {
+  const settings = { pixelId: '', testEventCode: 'TEST12345', purchaseAt: 'order', abandonAfterMin: 20, autoCreate: false, capiToken: '' };
+  const t0 = Date.now();
+  const capture = await human({ name: 'Baya Bensalem' }, testPhone(), t0);
+  try {
+    await call('landing.settings.save', admin, settings);
+    await call('landing.capture', at(admin, t0), capture);
+    assert.equal(await orderOf(capture.phone), undefined);
+    await run(t0 + 30 * MIN);
+    const abandoned = await orderOf(capture.phone);
+    assert.match(abandoned.source, /abandonnée/);
+    const [purchase] = await events(`order_id = $1 AND event_name = 'Purchase'`, [abandoned.id]);
+    assert.equal(purchase.status, 'sent');
+    const submitAt = t0 + 31 * MIN;
+    await call('landing.submit', at(await as(EMAILS.admin, server), submitAt), await human({}, capture.phone, submitAt));
+    const replacement = await orderOf(capture.phone);
+    assert.notEqual(replacement.id, abandoned.id);
+    await mine(replacement.id);
+    await call('orders.setConf', conf, { ids: [Number(replacement.id)], status: 'confirmed' });
+    await run(t0 + 32 * MIN);
+    const rows = await events(`order_id = $1 AND event_name = 'Purchase'`, [replacement.id]);
+    assert.deepEqual(rows.map((row) => [row.event_id, row.pixel_id, row.status]), [[purchase.event_id, PIXEL, 'sent']]);
+    const requests = sent.filter(({ args }) => args.events.some((event: any) => event.event_id === purchase.event_id));
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].args.testEventCode, undefined);
+    assert.ok((await events(`order_id = $1 AND event_name = 'Confirmed'`, [replacement.id])).length);
+
+    const later = t0 + 40 * MIN;
+    const second = await human({ name: 'Nesrine Bouziane' }, testPhone(), later);
+    await call('landing.capture', at(admin, later), second);
+    await run(later + 30 * MIN);
+    const alreadyConfirmed = await orderOf(second.phone);
+    await mine(alreadyConfirmed.id);
+    await call('orders.setConf', at(conf, later + 31 * MIN), { ids: [Number(alreadyConfirmed.id)], status: 'confirmed' });
+    await call('landing.submit', at(await as(EMAILS.admin, server), later + 32 * MIN),
+      await human({ name: second.name }, second.phone, later + 32 * MIN));
+    assert.equal((await orderOf(second.phone)).id, alreadyConfirmed.id);
+    assert.equal((await events(`order_id = $1 AND event_name = 'Purchase'`, [alreadyConfirmed.id])).length, 1);
+  } finally {
+    await call('landing.settings.save', admin, { ...settings, testEventCode: '', purchaseAt: 'confirmed' });
+  }
+});
+
+test('Meta receipt must account for each event and include a trace before rows are acknowledged', async () => {
+  const settings = { pixelId: '', testEventCode: '', purchaseAt: 'order', abandonAfterMin: 20, autoCreate: false, capiToken: '' };
+  const t0 = Date.now();
+  const requests: any[] = [];
+  const mock: Ctx['server'] = {
+    ...server,
+    meta: async (action, raw) => {
+      const args = raw as { events: Record<string, unknown>[] };
+      if (action !== 'capi') return {};
+      requests.push(args);
+      if (requests.length === 1) return { received: 1, trace: 'partial-trace' };
+      if (requests.length === 2) return { received: args.events.length };
+      return { received: args.events.length, trace: 'complete-trace' };
+    },
+  };
+  const ctx = at(await as(EMAILS.admin, mock), t0);
+  const form = await human({ name: 'Sabrina Belaid' }, testPhone(), t0);
+  try {
+    await call('landing.settings.save', admin, settings);
+    const failPurchase = (base: Db): Db => ({
+      query: (sql, params) => {
+        if (sql.includes('INSERT INTO meta_events') && sql.includes("'Purchase'")) throw new Error('test enqueue failure');
+        return base.query(sql, params);
+      },
+      tx: (fn) => base.tx((tx) => fn(failPurchase(tx))),
+    });
+    await assert.rejects(call('landing.submit', { ...ctx, db: failPurchase(ctx.db) }, { ...form }), /test enqueue failure/);
+    assert.equal(await orderOf(form.phone), undefined, 'the order and its Purchase must commit together');
+    await call('landing.submit', ctx, form);
+    const order = await orderOf(form.phone);
+    const otherForm = await human({ name: 'Soraya Bensaid' }, testPhone(), t0);
+    await call('landing.submit', ctx, otherForm);
+    const other = await orderOf(otherForm.phone);
+    const orderIds = [order.id, other.id];
+    // Only the two Purchase rows belong to this receipt experiment.
+    await db.query(`UPDATE meta_events SET status = 'sent' WHERE status = 'queued' AND NOT (event_name = 'Purchase' AND order_id = ANY($1) IS TRUE)`, [orderIds]);
+    const rows = () => events(`order_id = ANY($1) AND event_name = 'Purchase'`, [orderIds]);
+    await sendMetaEvents(at(ctx, t0 + MIN));
+    assert.deepEqual((await rows()).map((row) => row.status), ['queued', 'queued']);
+    assert.ok((await rows()).every((row) => row.error.includes('partial-trace')));
+    await sendMetaEvents(at(ctx, t0 + 12 * MIN));
+    assert.deepEqual((await rows()).map((row) => row.status).sort(), ['queued', 'sent']);
+    await sendMetaEvents(at(ctx, t0 + 23 * MIN));
+    assert.ok((await rows()).every((row) => row.status === 'sent'));
+    assert.deepEqual(requests.map(({ events }) => events.length), [2, 1, 1, 1]);
+    assert.deepEqual([...new Set(requests.flatMap(({ events }) => events.map((event: any) => event.event_id)))].sort(),
+      [`purchase-${order.ref}`, `purchase-${other.ref}`].sort());
+  } finally {
+    await call('landing.settings.save', admin, { ...settings, purchaseAt: 'confirmed' });
+  }
 });

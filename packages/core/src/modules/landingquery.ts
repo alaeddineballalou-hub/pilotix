@@ -137,8 +137,8 @@ export function orderAt(createdAt: unknown, now: number): string {
  * per order (its event id is the order's reference, the same Meta would see from any other source). Meta's is dated
  * when the order came in (orderAt); it leaves now.
  */
-export async function queuePurchase(db: Db, s: LandingSettings, orderId: number, now: number): Promise<void> {
-  await guarded(db, async (db) => {
+export async function queuePurchase(db: Db, s: LandingSettings, orderId: number, now: number, metaOnly = false): Promise<void> {
+  await db.tx(async (db) => {
     const o = (
       await db.query(
         `SELECT o.id, o.ref, o.total, o.landing_id, o.conf_status, o.is_exchange, o.created_at, l.pixel_id, l.meta_pixels, l.tiktok_pixels
@@ -151,7 +151,13 @@ export async function queuePurchase(db: Db, s: LandingSettings, orderId: number,
     const px = await pixelsOf(db, o, s.pixelId);
     const sendAt = new Date(now).toISOString();
     const metaAt = orderAt(o.created_at, now);
-    for (const [platform, pixel] of [...px.meta.map((x) => ['meta', x] as const), ...px.tiktok.map((x) => ['tiktok', x] as const)])
+    // A replaced abandoned order keeps its original Meta event and dataset.
+    const existing = await db.query(
+      `SELECT 1 FROM meta_events WHERE order_id = $1 AND platform = 'meta' AND event_name = 'Purchase' LIMIT 1`, [orderId],
+    );
+    const meta = existing.length ? [] : px.meta.map((x) => ['meta', x] as const);
+    const tiktok = metaOnly ? [] : px.tiktok.map((x) => ['tiktok', x] as const);
+    for (const [platform, pixel] of [...meta, ...tiktok])
       if (pixel)
         await db.query(
           `INSERT INTO meta_events (pixel_id, event_name, event_id, order_id, landing_id, value, at, send_after, platform) VALUES ($1,'Purchase',$2,$3,$4,$5,$6,$7,$8)
@@ -244,16 +250,16 @@ export async function queueLead(db: Db, s: LandingSettings, orderId: number, now
   await guarded(db, async (db) => {
     const o = (
       await db.query(
-        `SELECT o.id, o.ref, o.total, o.landing_id, o.conf_status, o.is_exchange, o.created_at, l.pixel_id, l.meta_pixels, l.tiktok_pixels,
-           EXISTS (SELECT 1 FROM landing_submits x WHERE x.order_id = o.id) AS sent
+        `SELECT o.id, o.ref, o.total, o.landing_id, o.conf_status, o.is_exchange, o.created_at, o.source, l.pixel_id, l.meta_pixels, l.tiktok_pixels,
+           (SELECT MIN(x.at) FROM landing_submits x WHERE x.order_id = o.id) AS submitted_at
          FROM orders o LEFT JOIN landing_pages l ON l.id = o.landing_id WHERE o.id = $1`,
         [orderId],
       )
     )[0];
-    if (!o || !o.landing_id || !o.sent || o.is_exchange || NOT_A_LEAD.includes(o.conf_status)) return;
+    if (!o || !o.landing_id || !o.submitted_at || o.is_exchange || NOT_A_LEAD.includes(o.conf_status)) return;
     // Meta's: when the form came in (orderAt), also for a borderline one that waited for the agent's confirmation
     const sendAt = new Date(now).toISOString();
-    const metaAt = orderAt(o.created_at, now);
+    const metaAt = orderAt(String(o.source).endsWith(' · abandonnée') ? o.submitted_at : o.created_at, now);
     // the page's Meta pixels and TikTok pixels (TikTok's « SubmitForm »)
     const px = await pixelsOf(db, o, s.pixelId);
     for (const [platform, pixel] of [...px.meta.map((x) => ['meta', x] as const), ...px.tiktok.map((x) => ['tiktok', x] as const)])
@@ -392,7 +398,7 @@ export async function onLandingConf(
   const confirmed = CONFIRMED.includes(to) && !CONFIRMED.includes(String(from));
   // « Lead »: a clean order's left when its form arrived; a borderline one counts now that a person accepted it
   if (confirmed) await queueLead(db, s, num(row.id), now);
-  // « at order »: clear orders were reported when received; borderline and abandoned ones count once confirmed
+  // « at order »: an accepted landing order already queued its Meta Purchase when created
   // (queuePurchase is once per order). « At delivery »: not yet.
   if (s.purchaseAt === 'delivered') return;
   if (confirmed) {

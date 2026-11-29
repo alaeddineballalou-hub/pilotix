@@ -939,11 +939,13 @@ export async function createOrder(
   ctx.emit({ type: 'orders', ...(byItself ? { id: order.id, data: { created: { ref: order.ref, channel: order.channel, agency: order.confAgencyId ?? null } } } : {}) });
   // Affectation automatique: an order to call gets its agent at once (when the shop turned it on) — not inside the
   // caller's own transaction (a page left open, a restored order): the job every minute gives that one
-  if (db === ctx.db && !input.isExchange) {
-    if (order.confAgencyId) await tellDelegated(ctx, order.confAgencyId, 'confirmation', order.id).catch(() => {});
-    if (order.followAgencyId) await tellDelegated(ctx, order.followAgencyId, 'suivi', order.id).catch(() => {});
-  }
-  if (db === ctx.db && !input.isExchange && !order.agentId && (CONF_TODO as string[]).includes(order.confStatus)) {
+  return db === ctx.db && !input.isExchange ? finishCreatedOrder(ctx, order) : order;
+}
+
+export async function finishCreatedOrder(ctx: Ctx, order: Order): Promise<Order> {
+  if (order.confAgencyId) await tellDelegated(ctx, order.confAgencyId, 'confirmation', order.id).catch(() => {});
+  if (order.followAgencyId) await tellDelegated(ctx, order.followAgencyId, 'suivi', order.id).catch(() => {});
+  if (!order.agentId && (CONF_TODO as string[]).includes(order.confStatus)) {
     const r = await assignNow(ctx, 'conf', order.id);
     if (r?.assigned) return getOrder(ctx, order.id);
   }

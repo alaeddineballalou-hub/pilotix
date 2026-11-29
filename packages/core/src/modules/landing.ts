@@ -57,7 +57,7 @@ import { checkPixels, listPixels, PixelList, pixelsJson, pixelsOf, pixelTestCode
 import { campaignSettings, giveConsent } from './campaigns';
 import { ABANDONED, abandonCutoff, addressTaken, APP_WORD, BLOCKED_FAKE_AFTER_MS, FAKE_EVENTS, freeLandingSlug, groupRowAt, keepFormerAddress, landingCounts, landingSettings, LandingSettings, landingStore, NOT_A_LEAD, pageRowAt, queueLead, queuePurchase, quickCreatePage, STORE_RESERVED } from './landingquery';
 import { sendInPreview } from './notify';
-import { addEvent, createOrder, noOrderAccess } from './orders';
+import { addEvent, createOrder, finishCreatedOrder, noOrderAccess } from './orders';
 import { shareBlacklist } from './sharedblacklist';
 import { ipPrefix } from '../net';
 import { sharedReputation } from '../platform/reputation';
@@ -1188,6 +1188,10 @@ async function replaceAbandonedOrder(db: Db, phone: string, productId: number, n
     if (!done.length) continue;
     await addEvent(db, num(r.id), null, 'conf_status', was, 'duplicate', `Le client a validé lui-même la commande ${newRef}`);
     await db.query(`UPDATE landing_leads SET order_id = $2 WHERE order_id = $1`, [r.id, newOrderId]);
+    await db.query(
+      `UPDATE meta_events SET order_id = $2 WHERE order_id = $1 AND platform = 'meta' AND event_name = 'Purchase'`,
+      [r.id, newOrderId],
+    );
   }
 }
 
@@ -1223,7 +1227,16 @@ async function linkSameCustomer(db: Db, phone: string, orderId: number, ref: str
 }
 
 export async function submitOrder(ctx: Ctx, i: z.infer<typeof SubmitInput>): Promise<{ ok: true; team?: true }> {
-  const db = ctx.db;
+  const result = await ctx.db.tx((db) => recordSubmission(ctx, db, i));
+  if (result.team) return { ok: true, team: true };
+  const order = result.order;
+  if (order) await finishCreatedOrder(ctx, order);
+  ctx.emit({ type: 'orders', ...(order ? { id: order.id, data: { created: { ref: order.ref, channel: 'landing', agency: order.confAgencyId ?? null } } } : {}) });
+  await afterChange(ctx);
+  return { ok: true };
+}
+
+async function recordSubmission(ctx: Ctx, db: Db, i: z.infer<typeof SubmitInput>) {
   // the ad it came from, its three ids whichever ones the link carried
   i.utm = await withAdIds(db, i.utm);
   // a page opened before its address changed still sends its order (its former address leads to it)
@@ -1235,6 +1248,7 @@ export async function submitOrder(ctx: Ctx, i: z.infer<typeof SubmitInput>): Pro
   const now = ctx.now();
   const phoneRaw = arDigits(i.phone);
   const phone = mobileOf(i.phone);
+  if (phone) await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`landing-lead:${phone}:${productId}`]);
   const wilayaId = i.wilaya && i.wilaya >= 1 && i.wilaya <= 69 ? i.wilaya : 0;
   // the pieces: one variant each when the page sent them (the same variant twice is one line ×2), else the old way
   const asked = pc.variants.length && i.items?.length ? i.items : [{ variant: i.variant, qty: i.qty ?? 1 }];
@@ -1273,7 +1287,7 @@ export async function submitOrder(ctx: Ctx, i: z.infer<typeof SubmitInput>): Pro
     );
     // what they typed before is no abandoned order either (and its start of checkout is never sent)
     await closeLeads(db, { phone, landingId: num(l.id), viewId: i.vid, device }, 'blocked', null, abandonCutoff(s, now));
-    return { ok: true, team: true };
+    return { team: true };
   }
   const servedMs = await checkChallenge(db, i.ch, i.slug, now);
   let pow: 'ok' | 'missing' | 'bad' | 'replay' = 'missing';
@@ -1282,16 +1296,27 @@ export async function submitOrder(ctx: Ctx, i: z.infer<typeof SubmitInput>): Pro
     if (pow === 'ok' && (await db.query('SELECT 1 FROM landing_submits WHERE challenge = $1 LIMIT 1', [i.ch])).length) pow = 'replay';
   } else if (i.pw) pow = 'bad';
 
+  // Confirmation must not change the decision to keep or replace an abandoned order mid-submit.
+  if (phone) await db.query(
+    `SELECT o.id FROM orders o WHERE o.phone = $1 AND o.created_at > $3 AND o.source LIKE '% · abandonnée'
+       AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.product_id = $2)
+       ORDER BY o.id FOR UPDATE`,
+    [phone, productId, isoAt(now - 86_400_000)],
+  );
+
   // the same customer sent this product again within 48 h and the first order is still waiting for its call: it is one
   // order, not two (the « duplicate » signal does not count then; an agent asks which quantity they want)
   const mergeInto = phone
     ? (
         await db.query(
-          `SELECT o.id, o.ref, i.qty, i.variant_id FROM orders o JOIN order_items i ON i.order_id = o.id AND i.product_id = $2
-           WHERE o.phone = $1 AND o.created_at > $3 AND o.conf_status = ANY($4) AND o.follow_status IS NULL AND NOT o.is_exchange
-             AND COALESCE(o.source, '') NOT LIKE '% · abandonnée'
+          `SELECT o.id, o.ref, o.source, i.qty, i.variant_id FROM orders o JOIN order_items i ON i.order_id = o.id AND i.product_id = $2
+           WHERE o.phone = $1 AND NOT o.is_exchange AND (
+             (o.created_at > $3 AND o.conf_status = ANY($4) AND o.follow_status IS NULL AND COALESCE(o.source, '') NOT LIKE '% · abandonnée')
+             OR (o.created_at > $5 AND o.source LIKE '% · abandonnée' AND NOT (o.conf_status = ANY($6))
+                 AND (o.follow_status IS NOT NULL OR NOT (o.conf_status = ANY($4))))
+           )
            ORDER BY o.id DESC LIMIT 1`,
-          [phone, productId, isoAt(now - 48 * 3600_000), CONF_TODO],
+          [phone, productId, isoAt(now - 48 * 3600_000), CONF_TODO, isoAt(now - 86_400_000), CONF_DONE_BAD],
         )
       )[0] ?? null
     : null;
@@ -1359,8 +1384,7 @@ export async function submitOrder(ctx: Ctx, i: z.infer<typeof SubmitInput>): Pro
 
   let orderId: number | null = null;
   let blockedId: number | null = null;
-  let ref: string | null = null;
-  let agency: number | null = null;
+  let order: Awaited<ReturnType<typeof createOrder>> | undefined;
   let merged = false;
   if (result.verdict === 'block') {
     blockedId = num(
@@ -1377,7 +1401,6 @@ export async function submitOrder(ctx: Ctx, i: z.infer<typeof SubmitInput>): Pro
   } else if (mergeInto) {
     // sent again: the first order stays the only one; what changed is written on it for the agent
     orderId = num(mergeInto.id);
-    ref = String(mergeInto.ref);
     merged = true;
     const changes = [
       num(mergeInto.qty) !== qty ? `quantité ${qty} (avant ${num(mergeInto.qty)})` : '',
@@ -1418,8 +1441,7 @@ export async function submitOrder(ctx: Ctx, i: z.infer<typeof SubmitInput>): Pro
       { landingId: num(l.id), adsetId: adsetOf(i.utm), device: device || null, promoSoft: true, came: 'form' },
     );
     orderId = o.id;
-    ref = o.ref;
-    agency = o.confAgencyId ?? null;
+    order = o;
     await closeLeads(db, keys, 'converted', o.id, abandonCutoff(s, now));
     await replaceAbandonedOrder(db, phone!, productId, o.id, o.ref, now);
     await linkSameCustomer(db, phone!, o.id, o.ref, now);
@@ -1433,15 +1455,12 @@ export async function submitOrder(ctx: Ctx, i: z.infer<typeof SubmitInput>): Pro
   );
   // the box « offers on WhatsApp » ticked, with an order taken (Marketing › Campagnes)
   if (i.wo && orderId && phone) await giveConsent(db, phone, 'form', isoAt(now));
-  // Meta Purchase « when the order is received »: only a clear order (a borderline one counts once a person confirms it);
-  // an order sent again is the same sale (queuePurchase is once per order anyway)
-  if (orderId && !merged && s.purchaseAt === 'order' && result.verdict === 'allow') await queuePurchase(db, s, orderId, now);
+  // Meta counts an accepted order at intake. The blocked branch never assigns an order id.
+  // Keep TikTok's existing timing for orders sent to fraud review.
+  if (orderId && !merged && s.purchaseAt === 'order') await queuePurchase(db, s, orderId, now, result.verdict !== 'allow');
   // Meta Lead: the form of a clear order, at once (a borderline one waits for the agent who confirms it)
-  if (orderId && !merged && result.verdict === 'allow') await queueLead(db, s, orderId, now);
-  // the agency it went to (its agents are told; the store's own team only of its own orders)
-  ctx.emit({ type: 'orders', ...(ref ? { id: orderId!, data: { created: { ref, channel: 'landing', agency } } } : {}) });
-  await afterChange(ctx);
-  return { ok: true };
+  if (orderId && (!merged || String(mergeInto?.source).endsWith(' · abandonnée')) && result.verdict === 'allow') await queueLead(db, s, orderId, now);
+  return { order };
 }
 
 export const OptinInput = z.object({ slug: z.string().min(2).max(60), ch: z.string().max(80), phone: z.string().max(30) });
@@ -1596,13 +1615,14 @@ async function leadVerdict(db: Db, a: any, now: number) {
 }
 
 /** An abandoned order becomes a real one (Commandes › Nouvelle), inside the caller's transaction: by Pilotix or by a person. */
-async function convertLead(ctx: Ctx, db: Db, a: any, auto: boolean, warn: string | null = null) {
+async function convertLead(ctx: Ctx, db: Db, a: any, auto: boolean, warn: string | null = null, eligibleForPurchase = false) {
   const phone = normalizePhone(a.phone);
   if (!phone) throw bad('Numéro de téléphone algérien invalide');
   const productId = num(a.product_id);
   if (!productId) throw bad('Produit de la landing page introuvable');
-  // Serialize conversions for the same phone and product, even when captured on different landing pages.
-  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`landing-lead:${phone}:${productId}`]);
+  // We already hold the lead row. Let a concurrent submit holding the customer lock proceed.
+  const [lock] = await db.query('SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS locked', [`landing-lead:${phone}:${productId}`]);
+  if (!lock.locked) throw bad('Une commande est en cours pour ce client. Réessayez.');
   const existing = (await db.query(
     `SELECT o.id, o.ref FROM orders o WHERE o.phone = $1 AND o.created_at >= $3::timestamptz - interval '24 hours'
        AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.product_id = $2)
@@ -1642,6 +1662,10 @@ async function convertLead(ctx: Ctx, db: Db, a: any, auto: boolean, warn: string
     `UPDATE landing_leads SET status = 'converted', order_id = $2, auto_order = $3, handled_by = $4, handled_at = now(), abandoned_at = COALESCE(abandoned_at, last_at), note = NULL WHERE id = $1`,
     [a.id, o.id, auto, auto ? null : ctx.session.profile.id],
   );
+  if (eligibleForPurchase) {
+    const settings = await landingSettings(db);
+    if (settings.purchaseAt === 'order') await queuePurchase(db, settings, o.id, ctx.now(), true);
+  }
   return { id: o.id, ref: o.ref, created: true };
 }
 
@@ -1691,7 +1715,7 @@ export async function sweepAbandoned(ctx: Ctx): Promise<{ abandoned: number; ord
       const warn = v.verdict === 'review' ? reviewNote(v) : null;
       await tx.query('SAVEPOINT px_lead');
       try {
-        const order = await convertLead(ctx, tx, a, true, warn);
+        const order = await convertLead(ctx, tx, a, true, warn, true);
         await tx.query('RELEASE SAVEPOINT px_lead');
         return order.created ? 'ordered' : 'linked';
       } catch (e: any) {
@@ -1926,11 +1950,13 @@ async function buildMetaEvent(db: Db, e: any, api: string, publicUrl: string, no
         `SELECT o.*, l.slug, COALESCE(s.ip, a.ip) AS v_ip, COALESCE(s.ua, a.ua) AS v_ua, COALESCE(s.fbp, a.fbp) AS v_fbp, COALESCE(s.fbc, a.fbc) AS v_fbc, COALESCE(s.ttp, a.ttp) AS v_ttp,
            COALESCE(s.url, a.url) AS v_url, a.customer_name AS a_name,
            (SELECT json_agg(json_build_object('id', i.product_id, 'quantity', i.qty, 'item_price', i.unit_price)) FROM order_items i WHERE i.order_id = o.id) AS items
-         FROM orders o LEFT JOIN landing_pages l ON l.id = o.landing_id
-         LEFT JOIN LATERAL (SELECT * FROM landing_submits x WHERE x.order_id = o.id ORDER BY x.id DESC LIMIT 1) s ON true
-         LEFT JOIN LATERAL (SELECT * FROM landing_leads y WHERE y.order_id = o.id ORDER BY y.id DESC LIMIT 1) a ON true
-         WHERE o.id = $1`,
-        [e.order_id],
+         FROM meta_events m JOIN orders o ON o.id = m.order_id LEFT JOIN landing_pages l ON l.id = m.landing_id
+         LEFT JOIN LATERAL (SELECT * FROM landing_submits x WHERE x.order_id = o.id AND x.landing_id = m.landing_id
+           AND (m.event_name <> 'Purchase' OR m.event_id = 'purchase-' || o.ref) ORDER BY x.id DESC LIMIT 1) s ON true
+         LEFT JOIN LATERAL (SELECT * FROM landing_leads y WHERE y.order_id = o.id AND y.landing_id = m.landing_id
+           ORDER BY y.id DESC LIMIT 1) a ON true
+         WHERE m.id = $1`,
+        [e.id],
       )
     )[0];
     if (!o) return { skip: 'Commande supprimée' };
@@ -2089,6 +2115,11 @@ export async function sweepBlockedFakes(ctx: Ctx): Promise<number> {
 }
 
 /** Meta's answer to a request, sorted: wait (no token, token refused, limits, network) or a real error of these events. */
+const uncertainCapi = 'Reçu CAPI incertain';
+const uncertainSince = (error: unknown): number => {
+  const timestamp = String(error ?? '').match(/^Reçu CAPI incertain \[(\d+)\]/)?.[1];
+  return timestamp ? Number(timestamp) : 0;
+};
 const metaWait = (msg: string) => /jeton|token|limite|injoignable|réessayez/i.test(msg);
 
 /**
@@ -2111,57 +2142,112 @@ export async function sendMetaEvents(ctx: Ctx, limit = 300): Promise<{ sent: num
   );
   const out = { sent: 0, failed: 0, skipped: 0, waiting: 0 };
   if (!claimed.length) return out;
-  const s = await landingSettings(db);
   const shopToken = await capiShopToken(db);
   // by platform and pixel: « meta|123… », « tiktok|CQ… »; a row may carry two events (a visit: PageView + ViewContent)
   const byPixel = new Map<string, { row: any; events: Record<string, unknown>[] }[]>();
   for (const e of claimed) {
     const b = await buildEvent(db, e, publicApi(ctx), ctx.server?.publicUrl ?? '', now);
     if (!b.event) {
-      await db.query(`UPDATE meta_events SET status = 'skipped', error = $2, claimed_at = NULL, payload = NULL WHERE id = $1`, [e.id, b.skip]);
-      out.skipped++;
+      const skipped = await db.query(`UPDATE meta_events SET status = 'skipped', error = $2, claimed_at = NULL, payload = NULL WHERE id = $1 AND status = 'sending' AND claimed_at = $3 RETURNING id`, [e.id, b.skip, isoAt(now)]);
+      out.skipped += skipped.length;
       continue;
     }
     const k = `${e.platform === 'tiktok' || e.platform === 'chat' ? e.platform : 'meta'}|${e.pixel_id}`;
     if (!byPixel.has(k)) byPixel.set(k, []);
     byPixel.get(k)!.push({ row: e, events: [b.event, ...(b.more ?? [])] });
   }
-  const wait = async (ids: number[], why: string, minutes: number) => {
-    await db.query(`UPDATE meta_events SET status = 'queued', error = $2, claimed_at = NULL, send_after = $3 WHERE id = ANY($1)`, [ids, why, isoAt(now + minutes * 60_000)]);
-    out.waiting += ids.length;
+  const wait = async (ids: number[], why: string, minutes: number, claimedAt = isoAt(now), preserveUncertain = true) => {
+    const queued = await db.query(
+      `UPDATE meta_events SET status = 'queued', error = CASE WHEN $6 AND error LIKE $4 THEN error ELSE $2 END, claimed_at = NULL, send_after = $3
+       WHERE id = ANY($1) AND status = 'sending' AND claimed_at = $5 RETURNING id`,
+      [ids, why, isoAt(ctx.now() + minutes * 60_000), `${uncertainCapi}%`, claimedAt, preserveUncertain],
+    );
+    out.waiting += queued.length;
   };
   const send = async (key: string, token: string, list: { row: any; events: Record<string, unknown>[] }[]): Promise<void> => {
-    const ids = list.map((x) => num(x.row.id));
-    const events = list.flatMap((x) => x.events);
+    const initialIds = list.map((x) => num(x.row.id));
     const [platform, pixelId] = key.split('|');
+    const claimedAt = isoAt(ctx.now());
+    const renewed = await db.query(
+      `UPDATE meta_events SET claimed_at = $3 WHERE id = ANY($1) AND status = 'sending' AND claimed_at = $2 RETURNING id`,
+      [initialIds, isoAt(now), claimedAt],
+    );
+    const owned = new Set(renewed.map((row) => num(row.id)));
+    list = list.filter(({ row }) => owned.has(num(row.id)));
+    if (!list.length) return;
+    const purchaseIds = list.filter(({ row }) => row.event_name === 'Purchase').map(({ row }) => num(row.id));
+    if (purchaseIds.length) {
+      const rejected = await db.query(
+        `UPDATE meta_events e SET status = 'skipped', error = 'Commande annulée, supprimée ou fausse : pas de Purchase', claimed_at = NULL, payload = NULL
+         WHERE e.id = ANY($1) AND e.status = 'sending' AND e.claimed_at = $3
+           AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.id = e.order_id AND NOT o.is_exchange AND NOT (o.conf_status = ANY($2)))
+         RETURNING e.id`, [purchaseIds, CONF_DONE_BAD, claimedAt],
+      );
+      const rejectedIds = new Set(rejected.map((row) => num(row.id)));
+      out.skipped += rejectedIds.size;
+      list = list.filter(({ row }) => !rejectedIds.has(num(row.id)));
+      if (!list.length) return;
+    }
+    const ids = list.map(({ row }) => num(row.id));
+    const events = list.flatMap((x) => x.events);
+    const firstAttempt = uncertainSince(list[0].row.error);
+    const marker = `${uncertainCapi} [${firstAttempt || ctx.now()}]`;
+    if (platform === 'meta') {
+      await db.query(`UPDATE meta_events SET error = $2 WHERE id = ANY($1) AND status = 'sending' AND claimed_at = $3`, [ids, `${marker} : envoi en cours`, claimedAt]);
+    }
     try {
       if (platform === 'chat') await ctx.server!.meta('chatCapi', { target: pixelId, token, events }, ctx);
       else if (platform === 'tiktok') await ctx.server!.meta('tiktok', { pixelCode: pixelId, token, events, testEventCode: (await pixelTestCode(db, 'tiktok', pixelId)) || undefined }, ctx);
-      else await ctx.server!.meta('capi', { pixelId, token, events, testEventCode: s.testEventCode || undefined }, ctx);
-      await db.query(`UPDATE meta_events SET status = 'sent', sent_at = now(), error = NULL, claimed_at = NULL, payload = NULL WHERE id = ANY($1)`, [ids]);
-      out.sent += ids.length;
+      else {
+        const receipt = await ctx.server!.meta('capi', { pixelId, token, events }, ctx) as { received?: unknown; trace?: unknown } | null;
+        const trace = typeof receipt?.trace === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(receipt.trace) ? receipt.trace : null;
+        if (receipt?.received !== events.length || !trace) {
+          const received = typeof receipt?.received === 'number' && Number.isSafeInteger(receipt.received) && receipt.received >= 0 ? receipt.received : '?';
+          throw new Error(`${uncertainCapi} : ${received}/${events.length} · trace ${trace ?? 'absente'}`);
+        }
+      }
     } catch (err: any) {
       const msg = String(err?.message ?? err ?? 'Erreur Meta').slice(0, 300);
-      if (metaWait(msg)) return wait(ids, msg, /jeton|token/i.test(msg) ? 60 : 15);
+      if (platform === 'meta' && (firstAttempt || msg.startsWith(uncertainCapi))) {
+        // The response cannot identify accepted rows. Keep their ids and retry separately on the next run.
+        const updated = await db.query(
+          `UPDATE meta_events SET attempts = attempts + 1, error = $2, claimed_at = NULL,
+             status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'queued' END, send_after = $3
+           WHERE id = ANY($1) AND status = 'sending' AND claimed_at = $4 RETURNING id`,
+          [ids, `${marker} : ${msg.replace(/^(Reçu CAPI incertain)\s*:\s*/, '')}`.slice(0, 300), isoAt(ctx.now() + 10 * 60_000), claimedAt],
+        );
+        out.failed += updated.length;
+        return;
+      }
+      if (metaWait(msg)) {
+        // Meta explicitly refused the initial request before accepting any events.
+        return wait(ids, msg, /jeton|token/i.test(msg) ? 60 : 15, claimedAt, false);
+      }
       // one bad event must not hold the others: the batch is sent again one by one
       if (list.length > 1) {
+        // Release this batch back to its original claim before isolating an explicitly rejected row.
+        await db.query(`UPDATE meta_events SET claimed_at = $3 WHERE id = ANY($1) AND status = 'sending' AND claimed_at = $2`, [ids, claimedAt, isoAt(now)]);
         for (const x of list) await send(key, token, [x]);
         return;
       }
       const tries = num(list[0].row.attempts) + 1;
-      await db.query(
-        `UPDATE meta_events SET attempts = $2, error = $3, claimed_at = NULL, status = CASE WHEN $2 >= 6 THEN 'failed' ELSE 'queued' END, send_after = $4 WHERE id = $1`,
-        [ids[0], tries, msg, isoAt(now + Math.min(24 * 60, 10 * 2 ** (tries - 1)) * 60_000)],
+      const updated = await db.query(
+        `UPDATE meta_events SET attempts = $2, error = $3, claimed_at = NULL, status = CASE WHEN $2 >= 6 THEN 'failed' ELSE 'queued' END, send_after = $4
+         WHERE id = $1 AND status = 'sending' AND claimed_at = $5 RETURNING id`,
+        [ids[0], tries, msg, isoAt(ctx.now() + Math.min(24 * 60, 10 * 2 ** (tries - 1)) * 60_000), claimedAt],
       );
-      out.failed++;
+      out.failed += updated.length;
+      return;
     }
+    const sent = await db.query(`UPDATE meta_events SET status = 'sent', sent_at = now(), error = NULL, claimed_at = NULL, payload = NULL WHERE id = ANY($1) AND status = 'sending' AND claimed_at = $2 RETURNING id`, [ids, claimedAt]);
+    out.sent += sent.length;
   };
   for (const [key, list] of byPixel) {
     const ids = list.map((x) => num(x.row.id));
     const [platform, pixelId] = key.split('|');
     if (simulated(ctx)) {
-      await db.query(`UPDATE meta_events SET status = 'simulated', sent_at = now(), error = NULL, claimed_at = NULL, payload = NULL WHERE id = ANY($1)`, [ids]);
-      out.sent += ids.length;
+      const sent = await db.query(`UPDATE meta_events SET status = 'simulated', sent_at = now(), error = NULL, claimed_at = NULL, payload = NULL WHERE id = ANY($1) AND status = 'sending' AND claimed_at = $2 RETURNING id`, [ids, isoAt(now)]);
+      out.sent += sent.length;
       continue;
     }
     // a chat's Purchase (Conversions API for Business Messaging): the shop's ads key first (« Publicité Meta », or a Meta
@@ -2181,7 +2267,16 @@ export async function sendMetaEvents(ctx: Ctx, limit = 300): Promise<{ sent: num
       await wait(ids, platform === 'tiktok' ? 'Jeton TikTok Events API manquant (Landing pages › Réglages › Pixels)' : 'Jeton Conversions API manquant (Landing pages › Réglages)', 30);
       continue;
     }
-    await send(key, token, list);
+    const fresh = list.filter(({ row }) => platform !== 'meta' || !String(row.error ?? '').startsWith(uncertainCapi));
+    if (fresh.length) await send(key, token, fresh);
+    for (const item of list) {
+      if (platform !== 'meta' || !String(item.row.error ?? '').startsWith(uncertainCapi)) continue;
+      if (uncertainSince(item.row.error) >= ctx.now() - 24 * 3600_000) await send(key, token, [item]);
+      else {
+        const expired = await db.query(`UPDATE meta_events SET status = 'failed', claimed_at = NULL WHERE id = $1 AND status = 'sending' AND claimed_at = $2 RETURNING id`, [item.row.id, isoAt(now)]);
+        out.failed += expired.length;
+      }
+    }
   }
   return out;
 }
@@ -2190,8 +2285,8 @@ export async function sendMetaEvents(ctx: Ctx, limit = 300): Promise<{ sent: num
 async function requeueMetaEvents(db: Db, now: number) {
   const r = await db.query(
     `UPDATE meta_events SET status = 'queued', attempts = 0, send_after = $1, claimed_at = NULL
-     WHERE (status = 'failed' OR (status = 'queued' AND error IS NOT NULL)) AND at > $2 RETURNING id`,
-    [isoAt(now), isoAt(now - (META_MAX_AGE - 3600) * 1000)],
+     WHERE (status = 'failed' OR (status = 'queued' AND error IS NOT NULL)) AND at > $2 AND COALESCE(error, '') NOT LIKE $3 RETURNING id`,
+    [isoAt(now), isoAt(now - (META_MAX_AGE - 3600) * 1000), `${uncertainCapi}%`],
   );
   return r.length;
 }
@@ -3268,7 +3363,8 @@ export const landingProcs = {
         }
         if (!['open', 'abandoned', 'dismissed'].includes(a.status)) throw bad(a.status === 'converted' ? 'Déjà dans les commandes' : 'Commande abandonnée bloquée comme fausse');
         if (i.wilayaId) Object.assign(a, { wilaya_id: i.wilayaId, commune: i.commune ?? '' });
-        return convertLead(ctx, tx, a, false);
+        const verdict = await leadVerdict(tx, a, ctx.now());
+        return convertLead(ctx, tx, a, false, null, verdict.verdict !== 'block');
       });
       ctx.emit({ type: 'orders' });
       await afterChange(ctx);

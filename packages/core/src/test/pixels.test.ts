@@ -73,7 +73,7 @@ test('pixels: a real order reaches the page’s Meta pixel and TikTok pixel from
     dellal: async () => ({}),
     meta: async (action, args) => {
       log.push({ action, args });
-      return { received: 1 };
+      return { received: 1, trace: 'test-trace' };
     },
   };
   const ctx = await as(EMAILS.admin, server);
