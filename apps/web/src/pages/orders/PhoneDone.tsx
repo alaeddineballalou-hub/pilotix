@@ -8,6 +8,7 @@ import { CONF_DONE_BAD, Order, SALES_CHANNELS, WILAYAS } from '@pilotix/shared';
 import { useQueries } from '@tanstack/react-query';
 import { ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LastCallCell } from '../../ui/LastCallCell';
 import { rpc, type Out } from '../../lib/backend';
 import { da, dayRange, n, pct, periodRange, when, wilaya, wilayaName } from '../../lib/format';
 import { namesOf } from '../../lib/items';
@@ -740,7 +741,7 @@ function BackStats({ r, label, f, show }: { r: CRep['returns']; label: string | 
  * `start`: the tab open first (the old « Retournées » page opens on the returns); otherwise the last one used, and the
  * first time the person's own part (a suivi or dépôt agent: the returns; the confirmation: its cancellations).
  */
-export function PhoneAnnule({ onTable, start }: { onTable?: () => void; start?: 'conf' | 'back' }) {
+export function PhoneAnnule({ onTable, start, showLastCall }: { onTable?: () => void; start?: 'conf' | 'back'; showLastCall?: boolean }) {
   const { t } = useTranslation();
   const { has } = useSession();
   const wide = !useIsPhone();
@@ -801,7 +802,7 @@ export function PhoneAnnule({ onTable, start }: { onTable?: () => void; start?: 
         )}
         </div>
         <div ref={ref} className="pxn-anchor pxn-main">
-          <PhoneList key={view} kind={view} title={view === 'conf' ? t('orders.cancelledConf') : t('orders.ph.listBack')} per={per} f={f} setF={setF} act={view === 'back' ? swap.button : undefined} />
+          <PhoneList key={view} kind={view} title={view === 'conf' ? t('orders.cancelledConf') : t('orders.ph.listBack')} per={per} f={f} setF={setF} act={view === 'back' ? swap.button : undefined} showLastCall={showLastCall} />
         </div>
       </div>
       {swap.dialogs}
@@ -816,7 +817,7 @@ type Agent = Out<'users.list'>[number];
 /** The seller of an order of a list over every seller (an agency's « Tous les vendeurs »). */
 const sellerOf = (o: Order) => (o as { seller?: { id: number; name: string } }).seller;
 
-function OrderRow({ o, kind, coKind, fee, why, act, resp }: { o: Order; kind: Kind; coKind: string | null; fee?: number; why?: string | null; act?: ReactNode; resp?: Shown }) {
+function OrderRow({ o, kind, coKind, fee, why, act, resp, showLastCall }: { o: Order; kind: Kind; coKind: string | null; fee?: number; why?: string | null; act?: ReactNode; resp?: Shown; showLastCall?: boolean }) {
   const { t } = useTranslation();
   // the seller sees his agency on its orders, never its agents
   const who = useAgentName();
@@ -852,6 +853,7 @@ function OrderRow({ o, kind, coKind, fee, why, act, resp }: { o: Order; kind: Ki
           </span>
         )}
         {resp && <RespLine s={resp} orderId={o.id} />}
+        {showLastCall && <LastCallCell at={o.lastRecordedCallAt} labelled />}
         <span className="pxn-o3">
           {status}
           <small>
@@ -900,7 +902,7 @@ function useReasons(rows: Order[], kind: Kind, together: boolean): (o: Order) =>
 }
 
 /** `act`: a card's own buttons (Annulé's returns: « Swap »). */
-function PhoneList({ kind, title, per, f, setF, act }: { kind: Kind; title: string; per: Period; f: PF; setF: (f: PF) => void; act?: (o: Order) => ReactNode }) {
+function PhoneList({ kind, title, per, f, setF, act, showLastCall }: { kind: Kind; title: string; per: Period; f: PF; setF: (f: PF) => void; act?: (o: Order) => ReactNode; showLastCall?: boolean }) {
   const { t } = useTranslation();
   const { has } = useSession();
   // an agency's « Tous les vendeurs »: every seller's orders together (no shop's own companies or people to filter by)
@@ -992,8 +994,8 @@ function PhoneList({ kind, title, per, f, setF, act }: { kind: Kind; title: stri
       ) : (
         <ul className={`pxn-cards${list.isFetching && list.isPlaceholderData ? ' busy' : ''}`}>
           {rows.map((o) => (
-            <li key={o.id}>
-              <OrderRow o={o} kind={kind} coKind={coKind(o.companyId)} fee={fees.data?.[String(o.id)]?.fee} why={why(o)} act={act?.(o)} resp={resp(o.id)} />
+            <li key={`${sellerOf(o)?.id ?? 0}:${o.id}`}>
+              <OrderRow o={o} kind={kind} coKind={coKind(o.companyId)} fee={fees.data?.[String(o.id)]?.fee} why={why(o)} act={act?.(o)} resp={resp(o.id)} showLastCall={showLastCall} />
             </li>
           ))}
         </ul>

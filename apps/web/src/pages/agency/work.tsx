@@ -257,7 +257,7 @@ export function AllSuivi({ sub, scope }: PageProps & { scope?: AllScope }) {
       </div>
       {statsActive ? <DeliveryStats scope={scope?.counts} /> : tab === 'annules' ? (
         // « Annulé » is the same screen everywhere (owner's choice, 24 Nov 2026), on its returns
-        <DoneScreen sub="annulees" start="back" />
+        <DoneScreen sub="annulees" start="back" showLastCall />
       ) : !scope && (tab === 'alertes' || tab === 'alertes_new' || tab === 'alertes_encours') ? (
         // the alerts in a store's « Clair » design (owner's choice, 27 Nov 2026): every seller in one list, « Alerte
         // suivante » takes the most urgent alert of any seller the agency follows
