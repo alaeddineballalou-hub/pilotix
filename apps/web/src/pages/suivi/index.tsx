@@ -117,7 +117,7 @@ function SuiviOne({ sub: asked0 }: PageProps) {
         <Reclamation />
       ) : tab === 'annules' && agency ? (
         // an agency: « Annulé » is the same screen as everywhere (owner's choice, 24 Nov 2026), on its returns
-        <DoneScreen sub="annulees" start="back" />
+        <DoneScreen sub="annulees" start="back" showLastCall />
       ) : tab === 'annules' ? (
         // a store's Suivi › Annulés (the owner, 25 Nov 2026): the parcels coming back and back, the ones a swap can take,
         // Client annulé · ZR annulé · Tous, « Swap » on a line when a swap is possible; then the swapped ones

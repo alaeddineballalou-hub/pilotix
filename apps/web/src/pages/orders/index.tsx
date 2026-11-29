@@ -24,6 +24,7 @@ import { useIsPhone } from '../../lib/useMedia';
 import { useViewMode, ViewSwitch } from '../../ui/ViewSwitch';
 import { AgentFilter, CashedFilter, ClearFilters, DateFilters, LivreurFilter, ProductFilter, ReasonFilter, TeamFilter } from '../../ui/filters';
 import { PhoneAnnule, PhoneLivre } from './PhoneDone';
+import { LastCallCell } from '../../ui/LastCallCell';
 import { useAllMode } from '../../layout/AllBoutiques';
 import { rightOn } from '../../lib/rights';
 import { type ConfStage, ConfirmedStages, StageTag } from '../confirmation/stages';
@@ -662,13 +663,13 @@ function CommandesOne({ sub }: PageProps) {
  * tabs, the big table. The one screen of Livré and of Annulé, wherever it opens (Commandes, Suivi › Annulés, an agency).
  * `start`: Annulé opens on its returns (Suivi). Every seller together (an agency's « Tous les vendeurs »): the cards.
  */
-export function DoneScreen({ sub, start }: { sub?: string; start?: 'conf' | 'back' }) {
+export function DoneScreen({ sub, start, showLastCall }: { sub?: string; start?: 'conf' | 'back'; showLastCall?: boolean }) {
   const phone = useIsPhone();
   const together = useScope() === 'all';
   const [mode, setMode] = useViewMode('orders-done');
   const done = sub === 'livrees' || sub === 'annulees';
   const toTable = together ? undefined : () => setMode('table');
-  if (done && (phone || mode === 'cards' || together)) return sub === 'livrees' ? <PhoneLivre onTable={toTable} /> : <PhoneAnnule onTable={toTable} start={start} />;
+  if (done && (phone || mode === 'cards' || together)) return sub === 'livrees' ? <PhoneLivre onTable={toTable} /> : <PhoneAnnule onTable={toTable} start={start} showLastCall={showLastCall} />;
   return (
     <>
       {done && (
@@ -676,12 +677,12 @@ export function DoneScreen({ sub, start }: { sub?: string; start?: 'conf' | 'bac
           <ViewSwitch mode="table" onChange={setMode} />
         </div>
       )}
-      <CommandesDesk sub={sub} />
+      <CommandesDesk sub={sub} showLastCall={showLastCall} />
     </>
   );
 }
 
-function CommandesDesk({ sub }: { sub?: string }) {
+function CommandesDesk({ sub, showLastCall }: { sub?: string; showLastCall?: boolean }) {
   const { t } = useTranslation();
   const { has, session } = useSession();
   const [q, setQ] = useState('');
@@ -753,11 +754,15 @@ function CommandesDesk({ sub }: { sub?: string }) {
       />
     );
 
+  const lastCall: ExtraColumn[] = showLastCall ? [{
+    key: 'lastCall', label: t('confirmation.col.time'), sort: 'last_recorded_call_at',
+    cell: (o) => <LastCallCell at={o.lastRecordedCallAt} />,
+  }] : [];
   if (sub === 'annulees')
     return (
       <>
         <HeaderKpis on="annulees" />
-        <OrderList id="annulees-conf" title={t('orders.cancelledConf')} base={{ conf: CONF_DONE_BAD }} show={['search', 'follow', 'company', 'wilaya', 'channel', 'agent', 'team', 'product', 'reason', 'dates']} reasonOf="conf" />
+        <OrderList id="annulees-conf" title={t('orders.cancelledConf')} base={{ conf: CONF_DONE_BAD }} show={['search', 'follow', 'company', 'wilaya', 'channel', 'agent', 'team', 'product', 'reason', 'dates']} reasonOf="conf" extra={showLastCall ? () => lastCall : undefined} />
         <OrderList
           id="annulees-ret"
           title={t('orders.cancelledReturns')}
@@ -765,7 +770,7 @@ function CommandesDesk({ sub }: { sub?: string }) {
           show={['search', 'conf', 'company', 'wilaya', 'channel', 'agent', 'team', 'product', 'livreur', 'reason', 'dates']}
           reasonOf="back"
           defaultSort="updated_at"
-          extra={swap.can ? () => [{ key: 'swap', label: t('suivi.act.swap'), cell: (o) => swap.button(o), fixed: true }] : undefined}
+          extra={() => [...lastCall, ...(swap.can ? [{ key: 'swap', label: t('suivi.act.swap'), cell: (o: Order) => swap.button(o), fixed: true }] : [])]}
         />
         {swap.dialogs}
       </>

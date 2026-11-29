@@ -25,7 +25,7 @@ export const DEFAULT_COLUMNS: OrderColumn[] = ['order', 'client', 'score', 'addr
 const SORT_KEY: Partial<Record<OrderColumn, OrderSort>> = {
   order: 'created_at', client: 'customer_name', score: 'score', address: 'wilaya_id', wilaya: 'wilaya_id', total: 'total', conf: 'conf_status', follow: 'follow_status', since: 'updated_at',
 };
-export type OrderSort = 'created_at' | 'confirmed_at' | 'next_call_at' | 'updated_at' | 'total' | 'customer_name' | 'wilaya_id' | 'shipped_at' | 'delivered_at' | 'ref' | 'conf_status' | 'follow_status' | 'score';
+export type OrderSort = 'created_at' | 'confirmed_at' | 'next_call_at' | 'updated_at' | 'total' | 'customer_name' | 'wilaya_id' | 'shipped_at' | 'delivered_at' | 'ref' | 'conf_status' | 'follow_status' | 'last_recorded_call_at' | 'score';
 
 /** A column given by the screen using the table (e.g. "Frais société"). */
 export interface ExtraColumn {
