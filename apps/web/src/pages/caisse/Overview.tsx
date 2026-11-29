@@ -448,7 +448,7 @@ const DETAILS = ['parcelsDelivered', 'parcelsCancelled', 'refundsCredited', 'ref
 export function CourierPayCard({ companyId }: { companyId: number }) {
   const { t } = useTranslation();
   const q = useRpc('caisse.pay', { companyId });
-  const sync = useAction('caisse.paySync', { success: (r) => (r.imported ? t('caisse.pay.imported', { count: r.imported }) : r.requested ? t('caisse.pay.requestedNow') : t('caisse.pay.upToDate')) });
+  const sync = useAction('caisse.paySync', { success: (r) => (r.imported ? t('caisse.pay.imported', { count: r.imported }) : t('caisse.pay.upToDate')) });
   const ask = useAction('caisse.payRequest', { success: (r) => t('caisse.pay.requestSent', { d: r.date }) });
   const [askDate, setAskDate] = useState('');
   const [open, setOpen] = useState<Pay | null>(null);
@@ -518,7 +518,7 @@ export function CourierPayCard({ companyId }: { companyId: number }) {
               </div>
             </>
           )}
-          <p className="muted small">{d.cfg.auto ? t('caisse.pay.autoOn', { caisse: d.cfgName }) : t('caisse.pay.autoOff', { caisse: d.cfgName })}</p>
+          <p className="muted small">{t('caisse.pay.autoOff', { caisse: d.cfgName })}</p>
         </div>
       </div>
 
@@ -681,7 +681,6 @@ function PayTake({ p, into: into0, onClose }: { p: Pay; into: string; onClose: (
 
 function PayConfig({ companyId, cfg, onClose }: { companyId: number; cfg: { auto: boolean; into: string }; onClose: () => void }) {
   const { t } = useTranslation();
-  const [auto, setAuto] = useState(cfg.auto);
   const [into, setInto] = useState(cfg.into);
   const save = useAction('caisse.payConfig', { success: t('common.saved', { defaultValue: 'OK' }), onDone: onClose });
   return (
@@ -693,19 +692,12 @@ function PayConfig({ companyId, cfg, onClose }: { companyId: number; cfg: { auto
           <button className="btn" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button className="btn primary" disabled={save.isPending} onClick={() => save.mutate({ companyId, auto, into: into as 'main' })}>
+          <button className="btn primary" disabled={save.isPending} onClick={() => save.mutate({ companyId, auto: false, into: into as 'main' })}>
             {t('caisse.pay.save')}
           </button>
         </>
       }
     >
-      <label className="pxc-tog">
-        <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
-        <span>
-          <b>{t('caisse.pay.autoLabel')}</b>
-          <small className="muted">{t('caisse.pay.autoHelp')}</small>
-        </span>
-      </label>
       <CaisseSelect value={into} onChange={setInto} label={t('caisse.pay.intoLabel')} />
     </Modal>
   );
