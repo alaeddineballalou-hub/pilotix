@@ -44,6 +44,7 @@ import { clientFee, getSetting } from '../settings';
 import { feeRowOf, feeWilayaSql, withNewWilayas } from '../newwilayas';
 import { getPrefs } from './prefs';
 import { channelGuard, guardNote, type GuardMode } from './guard';
+import { activeDuplicate, activeDuplicateSql, duplicateMessage, precedingDuplicate } from './orderduplicates';
 import { assignNow, getAssign } from './assign';
 import { tellAgencyOrderStatus, tellDelegated } from './agencybell';
 import { type FollowMove, tellFollow, tellGiven, tellTaken } from './inbox';
@@ -78,7 +79,7 @@ const ORDER_COLS = `o.*,
   (SELECT lk.phone FROM customers lk WHERE lk.id = o.looks_like_customer_id) AS looks_like_phone,
   CASE WHEN o.utm->>'ad_id' IS NOT NULL THEN (SELECT ad.name FROM ads ad WHERE ad.id = o.utm->>'ad_id') END AS ad_name,
   EXISTS (SELECT 1 FROM sales d WHERE d.phone = o.phone AND d.id <> o.id AND d.conf_status = ANY('{to_check,new,no_answer,busy,callback,postponed,confirmed,no_stock}')
-          AND (d.follow_status IS NULL OR d.follow_status IN ('to_prepare','prepared')) AND d.created_at > o.created_at - interval '15 days') AS possible_dup,
+          AND ((${activeDuplicateSql('d')}) OR ((d.follow_status IS NULL OR d.follow_status IN ('to_prepare','prepared')) AND d.created_at > o.created_at - interval '15 days'))) AS possible_dup,
   CASE WHEN o.locked_until > now() THEN o.locked_by END AS lock_id,
   CASE WHEN o.locked_until > now() THEN (SELECT lp.name FROM profiles lp WHERE lp.id = o.locked_by) END AS lock_name`;
 
@@ -863,7 +864,9 @@ export async function createOrder(
       ? await lookAlikeOf(tx, { phone, name: input.customerName, wilayaId: input.wilayaId, commune: String(input.commune ?? ''), device: opts.device ?? null })
       : null;
     if (guard?.verdict === 'block' && opts.guard === 'check') conf = 'to_check';
-    const trustNotes = [homeRefused ? STOPDESK_NOTE : '', look ? lookAlikeNote(look) : '', guard && guard.verdict !== 'allow' ? guardNote(guard, opts.guard!) : '', confWhy ? `Pas confirmée : ${confWhy}` : '', promoNote].filter(Boolean);
+    const twin = !input.isExchange ? await activeDuplicate(tx, phone, lines.map((l) => l.productId).filter((x): x is number => !!x)) : null;
+    if (twin && !opts.abandoned) conf = 'to_check';
+    const trustNotes = [twin ? duplicateMessage(twin) : '', homeRefused ? STOPDESK_NOTE : '', look ? lookAlikeNote(look) : '', guard && guard.verdict !== 'allow' ? guardNote(guard, opts.guard!) : '', confWhy ? `Pas confirmée : ${confWhy}` : '', promoNote].filter(Boolean);
     const internalNote = [input.internalNote ?? '', ...trustNotes].filter(Boolean).join('\n') || null;
     const confirmed = conf === 'confirmed';
     // « sans stock » is confirmed too (by this person, now): it only waits for stock before the depot
@@ -1610,8 +1613,12 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
       // the screen). Blocked: refused (one order) or left as it is (several: the others go on). A product with nothing
       // left: confirmed « sans stock », it waits.
       if ((status === 'confirmed' || status === 'no_stock') && cur.conf_status !== status) {
+        // Serialize against createOrder's customer upsert and other confirmations.
+        await tx.query('SELECT id FROM customers WHERE id = $1 FOR UPDATE', [cur.customer_id]);
+        const productIds = (await tx.query('SELECT product_id FROM order_items WHERE order_id = $1 AND product_id IS NOT NULL', [oid])).map((r: any) => num(r.product_id));
+        const twin = !cur.is_exchange ? await activeDuplicate(tx, cur.phone, productIds, oid) : null;
         const chk = await checkOrder(tx, oid, ctx);
-        let why = chk.blocker;
+        let why = twin ? duplicateMessage(twin) : chk.blocker;
         // refused 2 parcels: only at the desk (lifted once they receive and pay one)
         if (!why && !cur.is_stopdesk && !cur.is_exchange && (await tx.query('SELECT stopdesk_only FROM customers WHERE id = $1', [cur.customer_id]))[0]?.stopdesk_only)
           why = `${cur.ref} : ce client a refusé 2 colis, il est livré au bureau (stop-desk) uniquement. Choisissez un stop-desk avant de confirmer.`;
@@ -1896,6 +1903,10 @@ export async function setFollow(
       // Stock leaves the depot on the first status that means the parcel left (not only « Expédiée »: the courier
       // can report « En livraison » or « Livrée » straight from « Préparée »), and comes back when returned.
       const leaves = LEFT_DEPOT.includes(to) && !cur.shipped_at;
+      if (!opts.system && !cur.is_exchange && ((to === 'prepared' && from !== to) || leaves)) {
+        const twin = await precedingDuplicate(tx, oid);
+        if (twin) throw bad(duplicateMessage(twin));
+      }
       // (its old product already came back with an SAV exchange scanned at the depot: never put in stock twice)
       const back = to === 'returned' && cur.shipped_at && !cur.returned_at
         && !(await tx.query(`SELECT 1 FROM stock_movements WHERE order_id = $1 AND reason = 'exchange_in' LIMIT 1`, [oid]))[0];
