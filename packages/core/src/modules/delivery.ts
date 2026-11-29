@@ -1,3 +1,4 @@
+import { duplicateMessage, precedingDuplicate } from './orderduplicates';
 // Delivery companies (couriers with or without API), their tariffs and stop desks, sending parcels, status sync,
 // own livreurs and their round ("Ma tournée"). Courier APIs run on the server only (ctx.server.courier → couriers/index.ts);
 // in the browser preview every courier answer is simulated.
@@ -254,7 +255,11 @@ async function sendOrdersLocked(ctx: Ctx, orderIds: number[], forceCompanyId?: n
     else if (r.follow_status && !TO_SHIP.includes(r.follow_status) && r.follow_status !== 'shipped') fail('Colis déjà parti ou terminé');
     else if (!r.active) fail(`${r.company_name} est désactivée`);
     else if (!KINDS[r.kind as CourierKind]?.api) fail(`${r.company_name} n’a pas d’API : mettez le n° de suivi à la main`);
-    else byCompany.set(companyId, [...(byCompany.get(companyId) ?? []), r]);
+    else {
+      const twin = !r.is_exchange ? await precedingDuplicate(ctx.db, num(r.id)) : null;
+      if (twin) fail(duplicateMessage(twin));
+      else byCompany.set(companyId, [...(byCompany.get(companyId) ?? []), r]);
+    }
   }
   for (const [companyId, list] of byCompany) {
     const kind = list[0].kind as CourierKind;
