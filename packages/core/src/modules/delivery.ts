@@ -1668,7 +1668,7 @@ export const deliveryProcs = {
     const oldNotes = i.oldNotes && !i.companyId && ctx.session.isAdmin
       ? await step('Anciens statuts', async () => fillOldCourierNotes(ctx, (await companies(ctx.db)).filter((c) => c.active && KINDS[c.kind]?.api && c.hasKeys)), null)
       : null;
-    // the companies' payments (ZR): demande de paiement when money is ready, payments imported into the caisse
+    // the companies' payments (ZR): read existing requests and import paid statements; never request payment here
     // Suivi › Bloqués: a parcel still without news 2 days after it was « bloqué »: a claim to its company by itself
     if (!i.fast && !i.companyId && ctx.session.isAdmin) await step('Bloqués : réclamations', () => import('./suivi').then((m) => m.stuckAutoClaims(ctx)), null);
     const payments = i.companyId || !ctx.session.isAdmin ? [] : await step('Paiements des sociétés', () => import('./courierpay').then((m) => m.payRunAll(ctx)), [] as any[]);
