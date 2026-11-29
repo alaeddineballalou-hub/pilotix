@@ -720,7 +720,7 @@ export function MyCash() {
 function QuickPay({ companyId, kind, onOpen, full }: { companyId: number; kind: string; onOpen?: () => void; full?: boolean }) {
   const { t } = useTranslation();
   const q = useRpc('caisse.pay', { companyId });
-  const sync = useAction('caisse.paySync', { success: (r) => (r.imported ? t('caisse.pay.imported', { count: r.imported }) : r.requested ? t('caisse.pay.requestedNow') : t('caisse.pay.upToDate')) });
+  const sync = useAction('caisse.paySync', { success: (r) => (r.imported ? t('caisse.pay.imported', { count: r.imported }) : t('caisse.pay.upToDate')) });
   const ask = useAction('caisse.payRequest', { success: (r) => t('caisse.pay.requestSent', { d: dateOnly(r.date) }) });
   const [other, setOther] = useState(false);
   const [date, setDate] = useState('');
@@ -858,7 +858,7 @@ function QuickPay({ companyId, kind, onOpen, full }: { companyId: number; kind: 
       )}
       {open && <PayDetail p={open} onClose={() => setOpen(null)} />}
       {take && <PayTake p={take} into={d.cfg.into} onClose={() => setTake(null)} />}
-      {cfg && <PayConfig companyId={companyId} cfg={d.cfg} help={d.cfg.auto ? t('caisse.pay.autoOn', { caisse: d.cfgName }) : t('caisse.pay.autoOff', { caisse: d.cfgName })} onClose={() => setCfg(false)} />}
+      {cfg && <PayConfig companyId={companyId} cfg={d.cfg} help={t('caisse.pay.autoOff', { caisse: d.cfgName })} onClose={() => setCfg(false)} />}
     </section>
   );
 }
@@ -959,22 +959,14 @@ function PayTake({ p, into: into0, onClose }: { p: Pay; into: string; onClose: (
 
 function PayConfig({ companyId, cfg, help, onClose }: { companyId: number; cfg: { auto: boolean; into: string }; help: string; onClose: () => void }) {
   const { t } = useTranslation();
-  const [auto, setAuto] = useState(cfg.auto);
   const [into, setInto] = useState(cfg.into);
   const save = useAction('caisse.payConfig', { success: t('common.saved', { defaultValue: 'OK' }), onDone: onClose });
   return (
     <Sheet title={t('caisse.pay.settings')} onClose={onClose}>
       <p className="pxv-help">{help}</p>
-      <label className="pxk-tog">
-        <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
-        <span>
-          <b>{t('caisse.pay.autoLabel')}</b>
-          <small>{t('caisse.pay.autoHelp')}</small>
-        </span>
-      </label>
       <div className="pxv-lbl">{t('caisse.pay.intoLabel')}</div>
       <IntoChips value={into} onChange={setInto} />
-      <button type="button" className="pxv-btn nv big" disabled={save.isPending} onClick={() => save.mutate({ companyId, auto, into: into as 'main' })}>
+      <button type="button" className="pxv-btn nv big" disabled={save.isPending} onClick={() => save.mutate({ companyId, auto: false, into: into as 'main' })}>
         {t('caisse.pay.save')}
       </button>
     </Sheet>

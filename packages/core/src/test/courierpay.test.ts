@@ -1,6 +1,5 @@
 // ZR payments: each payment the company made is imported (its parcels marked « argent reçu », the versement's net = ZR's
-// amount) into a caisse — once. The payment is asked by hand (« Demander le paiement »); by itself only from the 30-minute
-// sync when the shop switched it on, never from « Actualiser » (↻), and never for a day ZR refuses (the owner, 28 Nov 2026).
+// amount) into a caisse — once. Only an explicit manual request may ask for money; refresh and scheduled sync never do.
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
@@ -23,7 +22,7 @@ test('ZR pays the next day when asked before 14:00 (Algiers), the day after from
   assert.deepEqual(firstPayDay(Date.parse('2026-11-27T23:30:00Z')), { date: '2026-11-29', days: 1 }); // 00:30, the 28th
 });
 
-test('↻ imports a paid statement into the caisse, once, and never asks; the 30-minute sync asks only when switched on', async () => {
+test('↻ imports a paid statement into the caisse, once, and never asks; scheduled sync never asks even with legacy automatic settings', async () => {
   const zr = Number((await db.query(`SELECT id FROM delivery_companies WHERE kind = 'zr' LIMIT 1`))[0].id);
   await db.query(`UPDATE delivery_companies SET credentials = '{"api_key":"k","tenant":"t"}', active = true WHERE id = $1`, [zr]);
   const del = await db.query(`SELECT id, tracking FROM orders WHERE company_id = $1 AND follow_status = 'delivered' AND NOT cashed AND tracking IS NOT NULL ORDER BY id LIMIT 2`, [zr]);
@@ -72,13 +71,26 @@ test('↻ imports a paid statement into the caisse, once, and never asks; the 30
   await db.query(`UPDATE delivery_companies SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{pay}', '{"auto": true, "into": "main"}'::jsonb) WHERE id = $1`, [zr]);
   await payRunAll(admin);
   assert.deepEqual(asked, []);
-  // switched on: the 30-minute sync asks, for ZR's first day (tomorrow before 14:00, the day after from 14:00)
+  // Even a previously enabled autoAsk setting cannot trigger a request.
+  await db.query(`UPDATE delivery_companies SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{pay}', '{"autoAsk": true, "into": "main"}'::jsonb) WHERE id = $1`, [zr]);
+  await call('caisse.pay', admin, { companyId: zr });
+  await call('caisse.paySync', admin, { companyId: zr });
+  assert.ok(!((await payRunAll(admin)) as any[]).some((x) => x.requested));
+  assert.deepEqual(asked, []);
+  // Old clients cannot re-enable automatic requests.
   await call('caisse.payConfig', admin, { companyId: zr, auto: true, into: 'main' });
-  assert.ok(((await payRunAll(admin)) as any[]).some((x) => x.requested));
+  await payRunAll(admin);
+  assert.deepEqual(asked, []);
+  // Only the explicit manual procedure can request a payment; concurrent clicks send it once.
+  const results = await Promise.allSettled([
+    call('caisse.payRequest', admin, { companyId: zr }),
+    call('caisse.payRequest', admin, { companyId: zr }),
+  ]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
   assert.deepEqual(asked, [firstPayDay(Date.now()).date]);
   const v1: any = await call('caisse.pay', admin, { companyId: zr });
-  assert.equal(v1.cfg.auto, true);
-  assert.equal(v1.requests[0].auto, true);
+  assert.equal(v1.cfg.auto, false);
+  assert.equal(v1.requests[0].auto, false);
   // a day ZR refuses is refused here first
   const today = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
   await assert.rejects(call('caisse.payRequestDate', admin, { id: v1.requests[0].id, date: today }), /Trop tôt pour ZR/);
@@ -87,6 +99,10 @@ test('↻ imports a paid statement into the caisse, once, and never asks; the 30
   assert.equal(r2.imported, 0);
   assert.equal(r2.requested, false);
   assert.ok(!((await payRunAll(admin)) as any[]).some((x) => x.requested));
+  assert.equal(asked.length, 1);
+  // Even without a local cached request, a pending remote request blocks a duplicate.
+  await db.query('DELETE FROM courier_pay_requests WHERE company_id = $1', [zr]);
+  await assert.rejects(call('caisse.payRequest', admin, { companyId: zr }), /déjà en attente/);
   assert.equal(asked.length, 1);
   assert.equal(await bal(admin, 'main'), m0 + 12_345);
   const lines: any = await call('caisse.payLines', admin, { id: v.payments[0].id });
