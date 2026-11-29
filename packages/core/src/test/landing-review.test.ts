@@ -239,7 +239,7 @@ test('Add to orders accepts phone and source product, then confirmation requires
 
 test('Meta: the Purchase of an abandoned order carries the browser it came from; without a token events wait, then leave', async () => {
   const sent: any[] = [];
-  const server: Ctx['server'] = { courier: async () => ({}), hashPassword: async (p) => p, meta: async (_a: string, args: any) => (sent.push(args), { received: args.events.length }) };
+  const server: Ctx['server'] = { courier: async () => ({}), hashPassword: async (p) => p, meta: async (_a: string, args: any) => (sent.push(args), { received: args.events.length, trace: 'test-trace' }) };
   await db.query(`DELETE FROM settings WHERE key IN ('secret_landing_capi_token', 'secret_meta_token')`);
   await db.query(`UPDATE meta_events SET status = 'skipped' WHERE status IN ('queued','sending')`);
   const t0 = Date.now() - 30 * MIN;
@@ -270,7 +270,7 @@ test('Meta: an event Meta refuses does not take the others down with it', async 
     hashPassword: async (p) => p,
     meta: async (_a: string, args: any) => {
       if (args.events.some((e: any) => e.custom_data?.value === 1)) throw new Error('Meta : Invalid parameter');
-      return { received: args.events.length };
+      return { received: args.events.length, trace: 'test-trace' };
     },
   };
   const conf = await as(EMAILS.conf);
@@ -290,7 +290,7 @@ test('Meta: an event Meta refuses does not take the others down with it', async 
   assert.equal(Number(x.attempts), 1);
 });
 
-test('« at order » mode: a borderline order counts once an agent confirms it', async () => {
+test('« at order » mode: an admitted review order counts at intake and confirmation does not duplicate it', async () => {
   await call('landing.settings.save', admin, { pixelId: '', testEventCode: '', purchaseAt: 'order', abandonAfterMin: 20, autoCreate: false, capiToken: '' });
   // borderline: a number on the blacklist (an order sent twice is merged into one, not borderline anymore)
   const f = await form();
@@ -298,7 +298,7 @@ test('« at order » mode: a borderline order counts once an agent confirms it',
   await call('landing.submit', admin, f);
   const second = (await orders(f.phone as string))[0];
   assert.match(second.internal_note, /anti-fraude/);
-  assert.equal((await db.query(`SELECT count(*)::int AS n FROM meta_events WHERE order_id = $1`, [second.id]))[0].n, 0);
+  assert.deepEqual((await db.query(`SELECT event_name FROM meta_events WHERE order_id = $1`, [second.id])).map((row) => row.event_name), ['Purchase']);
   const agent = await as(EMAILS.conf);
   await giveTo(agent, [second.id]);
   await call('orders.setConf', agent, { ids: [Number(second.id)], status: 'confirmed' });

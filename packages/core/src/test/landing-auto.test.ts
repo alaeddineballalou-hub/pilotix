@@ -100,7 +100,7 @@ test('Meta: a Purchase only when an agent confirms a landing order (never at sub
   assert.equal(ev.length, 1, 'once per order');
 });
 
-test('Meta: a blocked order is never a Purchase, even in « at order » mode; a borderline one waits for a person', async () => {
+test('Meta: a blocked order is never a Purchase, even in « at order » mode; an admitted review order queues Purchase', async () => {
   await call('landing.settings.save', admin, { pixelId: '', testEventCode: '', purchaseAt: 'order', abandonAfterMin: 20, autoCreate: false, capiToken: '' });
   const bot = { ...(await human()), hp: 'spam', pw: '', meta: { ip: '1.2.3.4', ua: 'curl/8.0' } };
   await call('landing.submit', admin, bot);
@@ -116,19 +116,19 @@ test('Meta: a blocked order is never a Purchase, even in « at order » mode; a 
   assert.equal(o2.id, o.id);
   assert.match(o2.internal_note, /renvoyé la commande/);
   assert.equal((await events(`order_id = $1 AND event_name = 'Purchase'`, [o.id])).length, 1);
-  // a borderline one (a number on the blacklist) waits for a person
+  // a manually blacklisted number can be admitted for review; its Lead still waits for confirmation
   const refuser = '0662003344';
   await db.query(`INSERT INTO customers (phone, name, blacklisted, blacklist_reason) VALUES ($1, 'R', true, 'test') ON CONFLICT (phone) DO UPDATE SET blacklisted = true`, [refuser]);
   await call('landing.submit', admin, await human({}, refuser));
   const o3 = await orderOf(refuser);
   assert.match(o3.internal_note, /score anti-fraude/);
-  assert.equal((await events(`order_id = $1`, [o3.id])).length, 0);
+  assert.deepEqual((await events(`order_id = $1`, [o3.id])).map((row: any) => row.event_name), ['Purchase']);
   await call('landing.settings.save', admin, { pixelId: '', testEventCode: '', purchaseAt: 'confirmed', abandonAfterMin: 20, autoCreate: false, capiToken: '' });
 });
 
 test('Meta: the outbox sends hashed customer data through the Conversions API, and skips an order marked fake meanwhile', async () => {
   const sent: any[] = [];
-  const server: Ctx['server'] = { courier: async () => ({}), hashPassword: async (p) => p, meta: async (action: string, args: any) => (sent.push({ action, args }), { received: args.events.length }) };
+  const server: Ctx['server'] = { courier: async () => ({}), hashPassword: async (p) => p, meta: async (action: string, args: any) => (sent.push({ action, args }), { received: args.events.length, trace: 'test-trace' }) };
   const real = await human();
   await call('landing.submit', admin, real);
   const fake = await human();
