@@ -272,3 +272,27 @@ test('Protection: the buyers’ quality day by day, and each ad with its real bu
   assert.ok(d5.buyers >= 4 && d5.good >= 2 && d5.bad >= 2);
   assert.ok(p.quality.previous && p.quality.previous.buyers >= 1);
 });
+
+test('active shipped manual sale still prevents same-product confirmation after 24h08, across landing and API', async () => {
+  const phone = '0697456781';
+  const cart = { customerName: 'Amine Rachidi', phone, wilayaId: 16, commune: 'Hydra', items: [{ productId, variantId, qty: 1 }] };
+  const first: any = await call('orders.create', admin, cart);
+  // Staging fixture: the first order has already left the depot, as in the incident.
+  await db.query(`UPDATE orders SET conf_status = 'confirmed', follow_status = 'out_for_delivery',
+    created_at = now() - interval '24 hours 8 minutes', confirmed_at = now() - interval '24 hours 8 minutes',
+    shipped_at = now() - interval '12 hours' WHERE id = $1`, [first.id]);
+  await call('landing.submit', admin, await human({ name: cart.customerName }, phone));
+  const landing = (await db.query('SELECT id, conf_status, internal_note FROM orders WHERE phone = $1 AND id <> $2 ORDER BY id DESC LIMIT 1', [phone, first.id]))[0];
+  assert.ok(landing, 'the repeat form is retained for review, not counted as fraud');
+  assert.equal(landing.conf_status, 'to_check');
+  assert.match(String(landing.internal_note), /Doublon possible/);
+  await assert.rejects(call('orders.setConf', admin, { ids: [Number(landing.id)], status: 'confirmed' }), /Doublon possible/);
+  const manual: any = await call('orders.create', admin, { ...cart, confirm: true });
+  assert.equal(manual.confStatus, 'to_check');
+  const api: any = await call('orders.create', admin, { ...cart, via: 'api' });
+  assert.equal(api.confStatus, 'to_check');
+  // Completed previous sales do not prevent a new purchase.
+  await db.query("UPDATE orders SET follow_status = 'delivered', delivered_at = now() WHERE id = $1", [first.id]);
+  const fresh: any = await call('orders.create', admin, cart);
+  assert.notEqual(fresh.confStatus, 'to_check', 'an ordinary manual repeat purchase is allowed after delivery');
+});
