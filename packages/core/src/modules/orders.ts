@@ -69,6 +69,8 @@ export const STOPDESK_NOTE = '🏬 Ce client a refusé 2 colis : livraison au bu
 
 // ---------------------------------------------------------------- reading
 const ORDER_COLS = `o.*,
+  GREATEST(o.last_call_at, (SELECT e.at FROM order_events e
+    WHERE e.order_id = o.id AND e.kind = 'call' ORDER BY e.at DESC LIMIT 1)) AS last_recorded_call_at,
   (SELECT coalesce(json_agg(json_build_object('id', i.id, 'productId', i.product_id, 'variantId', i.variant_id, 'name', i.name,
      'variantTitle', i.variant_title, 'qty', i.qty, 'unitPrice', i.unit_price, 'purchasePrice', i.purchase_price, 'isUpsell', i.is_upsell, 'forProductId', i.for_product_id) ORDER BY i.id), '[]')
    FROM order_items i WHERE i.order_id = o.id) AS items_json,
@@ -169,6 +171,7 @@ export function toOrder(r: any): Order {
     // « Swap »: through the company's API while it allows it (ZR), else by hand on a parcel coming back
     swapWay: r.company_kind === undefined ? undefined : swapWayOf({ followStatus: r.follow_status, extStatus: r.ext_status, shippedAt: isoOrNull(r.shipped_at) }, r.company_kind),
     lastCallAt: isoOrNull(r.last_call_at),
+    lastRecordedCallAt: isoOrNull(r.last_recorded_call_at),
     version: num(r.version),
     confAgencyId: numOrNull(r.conf_agency_id),
     followAgencyId: numOrNull(r.follow_agency_id),
@@ -377,7 +380,7 @@ export const ListInput = z.object({
   to: dateStr.optional(),
   sort: z
     /** score: the customer's score (best first in desc; the newest first between equals) */
-    .enum(['created_at', 'confirmed_at', 'next_call_at', 'updated_at', 'total', 'customer_name', 'wilaya_id', 'shipped_at', 'delivered_at', 'ref', 'conf_status', 'follow_status', 'score'])
+    .enum(['created_at', 'confirmed_at', 'next_call_at', 'updated_at', 'total', 'customer_name', 'wilaya_id', 'shipped_at', 'delivered_at', 'ref', 'conf_status', 'follow_status', 'last_recorded_call_at', 'score'])
     .default('created_at'),
   dir: z.enum(['asc', 'desc']).default('desc'),
   page: z.number().int().min(1).default(1),
@@ -459,7 +462,7 @@ export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: 'conf' 
     else if (!seesEverything(ctx) && isLookupCode(q)) w.add('(upper(o.ref) = upper(?) OR upper(o.tracking) = upper(?) OR upper(o.own_tracking) = upper(?))', q, q, q);
     else w.add("(upper(o.ref) = upper(?) OR o.tracking = ? OR upper(o.own_tracking) = upper(?) OR o.customer_name ILIKE '%' || ? || '%')", q, q, q, q);
   }
-  const nulls = f.sort === 'next_call_at' ? (f.dir === 'asc' ? 'NULLS FIRST' : 'NULLS LAST') : f.dir === 'desc' ? 'NULLS LAST' : 'NULLS FIRST';
+  const nulls = f.sort === 'last_recorded_call_at' ? 'NULLS LAST' : f.sort === 'next_call_at' ? (f.dir === 'asc' ? 'NULLS FIRST' : 'NULLS LAST') : f.dir === 'desc' ? 'NULLS LAST' : 'NULLS FIRST';
   // everyone but the seller and the admins: the finished orders (delivered, cancelled, back) of the last 30 days only
   // in the list; older ones by a search of 5 digits — a phone, a PX reference, a tracking number. Their numbers stay
   // whole: `totalAll` counts every order of the filter, whatever its age (owner's rules, 25 Nov 2026)
@@ -480,7 +483,7 @@ export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: 'conf' 
   const col = f.sort === 'score' ? 'created_at' : f.sort;
   // a column never empty sorts without « NULLS … », so its index gives the page without sorting the whole shop
   const never = col === 'created_at' || col === 'updated_at';
-  const rows = await ctx.db.query(`SELECT ${ORDER_COLS} ${ORDER_FROM} ${w.sql} ORDER BY o.${col} ${f.dir}${never ? '' : ` ${nulls}`}, o.id DESC LIMIT ${limit} OFFSET ${offset}`, w.params);
+  const rows = await ctx.db.query(`SELECT ${ORDER_COLS} ${ORDER_FROM} ${w.sql} ORDER BY ${col === 'last_recorded_call_at' ? col : `o.${col}`} ${f.dir}${never ? '' : ` ${nulls}`}, o.id DESC LIMIT ${limit} OFFSET ${offset}`, w.params);
   const list = rows.map(toOrder);
   return { rows: onlyOwnDeliveries(ctx) ? list.map(hideCustomer) : list, total, ...whole, page: f.page, pageSize: f.pageSize };
 }
@@ -2708,6 +2711,7 @@ export const ordersProcs = {
   'orders.logCall': proc(['confirmation', 'suivi', 'livreur'], z.object({ id }), async (ctx, { id }) => {
     await getOrder(ctx, id); // a livreur logs calls on his own parcels only
     await addEvent(ctx.db, id, ctx.session.profile.id, 'call', null, null);
+    ctx.emit({ type: 'order', id });
     return { ok: true };
   }),
 

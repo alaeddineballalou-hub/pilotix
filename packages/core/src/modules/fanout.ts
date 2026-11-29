@@ -38,13 +38,15 @@ export function sumDeep(vals: any[]): any {
 
 export type Key = (r: any) => number | string | null;
 /** Merges the rows of every shop in one order (nulls last), then cuts the page asked. */
-export function mergeRows(parts: Part[], key: Key, dir: 'asc' | 'desc', page: number, pageSize: number, add: (r: any, p: Part) => any = (r) => r) {
+type SellerRow = Order & { seller: Part['seller'] };
+
+export function mergeRows(parts: Part[], key: Key, dir: 'asc' | 'desc', page: number, pageSize: number, add: (r: any, p: Part) => any = (r) => r, tie?: (a: SellerRow, b: SellerRow) => number) {
   const rows = parts.flatMap((p) => (p.out?.rows ?? []).map((r: any) => ({ ...add(r, p), seller: { id: p.seller.id, name: p.seller.name } })));
   const s = dir === 'desc' ? -1 : 1;
   rows.sort((a, b) => {
     const x = key(a);
     const y = key(b);
-    if (x === y) return String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')) || a.id - b.id;
+    if (x === y) return tie?.(a, b) ?? (String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')) || a.id - b.id);
     if (x === null) return 1;
     if (y === null) return -1;
     return (typeof x === 'string' ? x.localeCompare(String(y)) : x - (y as number)) * s;
@@ -154,7 +156,11 @@ export const BANNER_FAN: Fan = {
   },
 };
 
+const lastCallKey: Key = (r) => r.lastRecordedCallAt ?? null;
+const lastCallTie = (a: SellerRow, b: SellerRow) => b.id - a.id || a.seller.id - b.seller.id;
+
 const CONF_KEY: Record<string, Key> = {
+  last_recorded_call_at: lastCallKey,
   deadline: (r) => {
     const d = r.deadline;
     return d ? (d.m === 'start' ? d.e ?? d.t : d.t) : null;
@@ -180,6 +186,7 @@ const SUIVI_SORT: Record<string, { key: Key; dir: 'asc' | 'desc' }> = {
 };
 /** Commandes: the columns the list sorts on. */
 const ORDER_KEY: Record<string, Key> = {
+  last_recorded_call_at: lastCallKey,
   created_at: (r) => r.createdAt ?? null,
   confirmed_at: (r) => r.confirmedAt ?? null,
   next_call_at: (r) => r.nextCallAt ?? null,
@@ -229,7 +236,7 @@ export const ORDERS_FAN: Fan = {
   paged: { defaultSize: 50, max: 3000 },
   input: (i) => ({ ...i, page: 1, pageSize: Math.min(3000, (i?.page ?? 1) * (i?.pageSize ?? 50)) }),
   merge: (parts, i) => {
-    const out = mergeRows(parts, ORDER_KEY[i?.sort ?? 'created_at'] ?? ORDER_KEY.created_at, i?.dir ?? 'desc', i?.page ?? 1, i?.pageSize ?? 50);
+    const out = mergeRows(parts, ORDER_KEY[i?.sort ?? 'created_at'] ?? ORDER_KEY.created_at, i?.dir ?? 'desc', i?.page ?? 1, i?.pageSize ?? 50, undefined, i?.sort === 'last_recorded_call_at' ? lastCallTie : undefined);
     // Terminé's whole number (`totalAll`: the old finished orders too, not only the 30 days the list shows; left out
     // until 27 Nov 2026): a shop that does not count it (the seller sees every order) gives its own total
     const whole = parts.some((p) => p.out?.totalAll !== undefined);
@@ -438,7 +445,7 @@ export const FANOUT: Record<string, Fan> = {
       // each row keeps its shop's number of tries (En cours' dots); the list's own is the first shop's (old pages)
       const tries = parts.find((p) => p.out?.tries)?.out.tries ?? null;
       return {
-        ...mergeRows(parts, CONF_KEY[sort] ?? CONF_KEY.created_at, dir, i?.page ?? 1, i?.pageSize ?? 50, (r, p) => ({ ...r, tries: r.tries ?? p.out?.tries ?? null })),
+        ...mergeRows(parts, CONF_KEY[sort] ?? CONF_KEY.created_at, dir, i?.page ?? 1, i?.pageSize ?? 50, (r, p) => ({ ...r, tries: r.tries ?? p.out?.tries ?? null }), sort === 'last_recorded_call_at' ? lastCallTie : undefined),
         assign: sumAssign(parts),
         buckets: sumBuckets(parts),
         tries,

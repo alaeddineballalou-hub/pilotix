@@ -20,7 +20,8 @@ import { TabletColsButton, useTabletCols } from '../../ui/tabletCols';
 import { HistoryButton, PhoneCell } from './History';
 import { namesOf, variantsOf, trackOf } from '../../lib/items';
 import type { PageProps } from '../registry';
-import { Countdown, RotateChip, useNow } from './Countdown';
+import { Countdown, RotateChip } from './Countdown';
+import { LastCallCell } from '../../ui/LastCallCell';
 import { Detail } from './Detail';
 import { Focus } from './Focus';
 import { HeldChip } from './hold';
@@ -50,7 +51,7 @@ export type CombinedConfirmation = {
   next: (onClose: () => void) => ReactNode;
   agency: boolean;
 };
-type SortKey = 'created_at' | 'confirmed_at' | 'next_call_at' | 'total' | 'customer_name' | 'deadline' | 'score';
+type SortKey = 'created_at' | 'confirmed_at' | 'next_call_at' | 'total' | 'customer_name' | 'deadline' | 'score' | 'last_recorded_call_at';
 type ColKey = 'order' | 'source' | 'tracking' | 'creator' | 'channel' | 'product' | 'variant' | 'sku' | 'chrono' | 'tries' | 'name' | 'score' | 'phone' | 'wilaya' | 'commune' | 'agent' | 'fagent' | 'total' | 'time' | 'created' | 'stock' | 'desk' | 'passed' | 'confirmed' | 'follow' | 'next' | 'status';
 interface Filters {
   wilayaId?: number;
@@ -96,7 +97,7 @@ const columnsOf = (sub: Sub): { k: ColKey; sort?: SortKey }[] => [
   { k: 'agent' },
   { k: 'fagent' },
   { k: 'total', sort: 'total' },
-  { k: 'time', sort: 'created_at' },
+  { k: 'time', sort: 'last_recorded_call_at' },
   { k: 'created', sort: 'created_at' },
   { k: 'stock' },
   { k: 'desk' },
@@ -111,9 +112,9 @@ const columnsOf = (sub: Sub): { k: ColKey; sort?: SortKey }[] => [
  * « Score client » sits right after the client (26 Nov 2026): the sixth column goes behind « +N colonnes » (Statut in
  * Nouvelles and Confirmées, « D'où vient » in En cours).
  */
-const CONF_USEFUL = ['chrono', 'name', 'score', 'phone', 'product', 'source', 'status', 'wilaya', 'order', 'total'];
+const CONF_USEFUL = ['chrono', 'time', 'name', 'score', 'phone', 'product', 'source', 'status', 'wilaya', 'order', 'total'];
 /** En cours on a tablet: the tries right after the chrono (its « Statut » is gone) */
-const CONF_USEFUL_WAIT = ['chrono', 'tries', 'name', 'score', 'phone', 'product', 'source', 'wilaya', 'order', 'total'];
+const CONF_USEFUL_WAIT = ['chrono', 'tries', 'time', 'name', 'score', 'phone', 'product', 'source', 'wilaya', 'order', 'total'];
 type Bucket = 'late' | 'soon' | 'ontime' | 'now' | 'later' | 'postponed';
 /** the counters of Nouvelles and En cours, in the order of the design, with their colour */
 const BUCKETS: Partial<Record<Sub, { k: Bucket; tone: CounterItem<Bucket>['tone'] }[]>> = {
@@ -517,7 +518,7 @@ export function Queue({
           </span>
         );
       case 'time':
-        return <Spent iso={r.createdAt} />;
+        return <LastCallCell at={r.lastRecordedCallAt} />;
       case 'created':
         return when(r.createdAt);
       case 'stock':
@@ -1073,15 +1074,6 @@ export function Queue({
 
 function ScopedRow({ seller, active = false, children }: { seller?: Source; active?: boolean; children: ReactNode }) {
   return seller ? <SellerScope seller={seller.id} ambient={active}>{children}</SellerScope> : <>{children}</>;
-}
-
-/** "Temps passé" badge (warn after 24 h), refreshed every minute. */
-function Spent({ iso }: { iso: string }) {
-  const now = useNow();
-  const m = Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000));
-  const h = Math.floor(m / 60);
-  const txt = m < 60 ? `${m} min` : h < 24 ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${Math.floor(h / 24)} j${h % 24 ? ` ${h % 24} h` : ''}`;
-  return <span className={`badge t-${m > 24 * 60 ? 'warn' : 'off'} ltr`}>{txt}</span>;
 }
 
 /** The ".qacts" toolbar above the list. */

@@ -2,6 +2,7 @@
 // a tap opens the whole order full screen, where every part of it can be changed (Detail in phone mode).
 import { CANCEL_REASONS, type Order } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
+import { LastCallCell } from '../../ui/LastCallCell';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HeldChip } from './hold';
@@ -39,6 +40,7 @@ const variantsLine = (o: Order) =>
 
 /** "Appeler": asks first, a normal phone call or WhatsApp (like the message button on computers); the call is counted. */
 function CallButton({ o, big }: { o: Order; big?: boolean }) {
+  const qc = useQueryClient();
   const { t } = useTranslation();
   const seller = useScope();
   // 3 days after the order is over its number is hidden (oldphones.ts): a grey lock in the button's place, nothing to call
@@ -49,7 +51,7 @@ function CallButton({ o, big }: { o: Order; big?: boolean }) {
       </span>
     );
   return (
-    <AskCall phone={o.phone} className={`pxp-call${big ? ' big' : ''}`} label={`${t('confirmation.call')} ${o.customerName} ${o.phone}`} onCall={() => rpc('orders.logCall', { id: o.id }, seller).catch(() => {})}>
+    <AskCall phone={o.phone} className={`pxp-call${big ? ' big' : ''}`} label={`${t('confirmation.call')} ${o.customerName} ${o.phone}`} onCall={() => rpc('orders.logCall', { id: o.id }, seller).then(() => qc.invalidateQueries(), () => {})}>
       <Icon name="phone" />
     </AskCall>
   );
@@ -217,6 +219,7 @@ export function PhoneCards({ rows, empty, onOpen, pick, showAgent, rowKey, edit,
                   </div>
                   {/* where it came from and who made it (the same chip as every list) */}
                   <OriginChip o={o} />
+                  <div className="pxp-meta"><LastCallCell at={o.lastRecordedCallAt} labelled /></div>
                   <div className="pxp-st">
                     {dots !== undefined ? (
                       <>
