@@ -5,6 +5,7 @@ import {
   CHAT_ORDER_CHANNEL,
   CM_CHANNELS,
   cmOnly,
+  CONF_CONFIRMED,
   CONF_DONE_BAD,
   CONF_NEEDS_DATE,
   CONF_NEEDS_REASON,
@@ -16,6 +17,7 @@ import {
   cameOf,
   FOLLOW_FINAL,
   FOLLOW_LOCKED,
+  FOLLOW_MOVES,
   FOLLOW_STATUSES,
   FollowStatus,
   messageTry,
@@ -1769,7 +1771,7 @@ const LEFT_DEPOT: FollowStatus[] = ['shipped', 'out_for_delivery', 'failed', 'al
 export function livreurFix(ctx: Ctx, cur: any, to: FollowStatus): boolean {
   const s = ctx.session;
   // (« alert »: what he said goes to Suivi › Alertes first, Préférences › livreurAlerts)
-  return cur.follow_status === 'delivered' && !cur.cashed && (to === 'failed' || to === 'returning' || to === 'alert') && s.roles.includes('livreur') && numOrNull(cur.livreur_id) === s.profile.id;
+  return cur.follow_status === 'delivered' && !cur.cashed && FOLLOW_MOVES.livreurFixTo.includes(to) && s.roles.includes('livreur') && numOrNull(cur.livreur_id) === s.profile.id;
 }
 
 export function followBlock(ctx: Ctx, cur: any, to: FollowStatus, hasReason: boolean): string | null {
@@ -1778,15 +1780,15 @@ export function followBlock(ctx: Ctx, cur: any, to: FollowStatus, hasReason: boo
   const s = ctx.session;
   const office = s.isAdmin || s.roles.includes('suivi');
   // (« Échangée » keeps the money: a cashed delivered order can become it)
-  if (from === 'delivered' && cur.cashed && to !== 'exchanged') return `${cur.ref} est livrée et déjà encaissée : annulez d’abord le versement`;
+  if (from === 'delivered' && cur.cashed && !FOLLOW_MOVES.cashedDeliveredTo.includes(to)) return `${cur.ref} est livrée et déjà encaissée : annulez d’abord le versement`;
   // the livreur carrying it corrects his own « Livrée » (a tap by mistake), until his versement (cashed, above): back
   // « Pas livrée » or « Retour au dépôt », always with a reason (the owner, 27 Nov 2026)
   if (livreurFix(ctx, cur, to)) return hasReason ? null : `${cur.ref} : indiquez pourquoi elle n’est pas livrée`;
-  if (FOLLOW_FINAL.includes(from) && from !== 'cancelled') {
+  if (FOLLOW_FINAL.includes(from) && !FOLLOW_MOVES.reopenFinalFreely.includes(from)) {
     if (!office) return `${cur.ref} est terminée (${from}) : seul le suivi ou un administrateur peut la changer`;
     if (!hasReason) return `${cur.ref} est terminée : indiquez la raison du changement`;
   }
-  if (cur.shipped_at && (to === 'to_prepare' || to === 'prepared') && !s.isAdmin) return `${cur.ref} est déjà partie du dépôt`;
+  if (cur.shipped_at && FOLLOW_MOVES.leftDepotNotTo.includes(to) && !s.isAdmin) return `${cur.ref} est déjà partie du dépôt`;
   return null;
 }
 
@@ -1878,7 +1880,7 @@ export async function setFollow(
       // (the courier's answer was for the status it had then: changed since by a person, it is not overwritten)
       if (opts.expect?.has(oid) && opts.expect.get(oid) !== (cur.follow_status ?? null)) continue;
       if (own && num(cur.livreur_id) !== me) throw forbidden();
-      if (!['confirmed', 'no_stock'].includes(cur.conf_status) && input.status !== 'cancelled') throw bad(`${cur.ref} n’est pas confirmée`);
+      if (!CONF_CONFIRMED.includes(cur.conf_status) && !FOLLOW_MOVES.unconfirmedTo.includes(input.status)) throw bad(`${cur.ref} n’est pas confirmée`);
       const from: FollowStatus | null = cur.follow_status;
       let to: FollowStatus = input.status;
       // in a livreur's hands: he alone moves it; the others only ask it back (« En retour ») and the depot scans it in
@@ -1902,7 +1904,7 @@ export async function setFollow(
       }
       // our own livreurs: a parcel goes « En livraison » only by the livreur's own scan (« Ma tournée » › Prendre), so the
       // shelf (« Dispatchées ») shows who took what — nobody else puts a parcel in his hands (an admin still can)
-      if (to === 'out_for_delivery' && !opts.system && !ctx.session.isAdmin && cur.company_id && ['to_prepare', 'prepared', 'shipped'].includes(String(from)))
+      if (to === 'out_for_delivery' && !opts.system && !ctx.session.isAdmin && cur.company_id && from && FOLLOW_MOVES.livreurScanFrom.includes(from))
         if ((await tx.query('SELECT kind FROM delivery_companies WHERE id = $1', [cur.company_id]))[0]?.kind === 'own')
           throw bad(`${cur.ref} : seul le livreur met le colis « En livraison », en le scannant dans « Ma tournée ».`);
       if (livreurId && cur.cashed) throw bad(`${cur.ref} est déjà encaissée : le livreur ne peut plus changer`);
@@ -1913,7 +1915,7 @@ export async function setFollow(
       // the depot receives back a parcel that is coming back (or failed): never one « en livraison » or « livrée », else a
       // delivered parcel's cash would stop being owed and its goods would come back into stock on paper only
       // (an « Annulée » parcel that had left — cancelled by the company — comes back too)
-      if (!opts.system && to === 'returned' && from !== to && !ctx.session.isAdmin && !ctx.session.roles.includes('suivi') && !['shipped', 'returning', 'failed', 'alert', 'in_exchange'].includes(from ?? '') && !(from === 'cancelled' && cur.shipped_at))
+      if (!opts.system && to === 'returned' && from !== to && !ctx.session.isAdmin && !ctx.session.roles.includes('suivi') && !(from && FOLLOW_MOVES.depotReceivesFrom.includes(from)) && !(from === 'cancelled' && cur.shipped_at))
         throw bad(`${cur.ref} n’est pas en retour : le livreur ou le suivi doit d’abord la marquer « En retour » ou « Échec »`);
       // Stock leaves the depot on the first status that means the parcel left (not only « Expédiée »: the courier
       // can report « En livraison » or « Livrée » straight from « Préparée »), and comes back when returned.

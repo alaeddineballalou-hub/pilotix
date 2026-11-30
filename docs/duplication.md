@@ -101,6 +101,17 @@ the same tabs. **Differs:** the web `attente` tab has no `busy` / `callback`.
 Canonical: `shared/index.ts` `FOLLOW_BY_ROLE` :91, `canSetFollow` :96, `canSetConf` :101; writers
 `core/modules/orders.ts` `setConf` (~:1497) and `setFollow` (~:1841). There is no from→to transition graph.
 
+**C-03b (30 Nov 2026).** The from→to rules of a delivery step now live next to `FOLLOW_BY_ROLE` in `shared/index.ts`:
+`FOLLOW_MOVES` (`unconfirmedTo`, `depotReceivesFrom`, `livreurScanFrom`, `leftDepotNotTo`, `cashedDeliveredTo`,
+`livreurFixTo`, `reopenFinalFreely`) and `FOLLOW_DEPOT_STEPS`. `setFollow`, `followBlock` and `livreurFix` read
+`FOLLOW_MOVES` (same values, same checks); `undo.ts` `DEPOT_STEPS` reads `FOLLOW_DEPOT_STEPS` (named variant: what the
+depot may set + `cancelled`, same values). `admin.ts` `STATUS_GROUPS` is left as it is: it groups statuses for the page
+Management › Statuts (which group a custom status belongs to), it does not decide who may set a status — a named
+display variant, not a permission. `core/src/test/transitions.test.ts` pins `canSetFollow` / `canSetConf` per role, the
+table and `followBlock` / `livreurFix` answers (written and passing before the move). Not moved: the conditions that need
+the database or the session (parcel in a livreur's hands, own-company check, cash, the order's history). Line numbers
+below are from 05f5ee2f.
+
 **Extra transition rules written inline**
 - `core/modules/orders.ts:1893` only the livreur may set `out_for_delivery`; `:1904` limits which statuses may go to
   `returned`.

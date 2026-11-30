@@ -111,6 +111,38 @@ export function canSetConf(roles: Role[]): boolean {
   return r.includes('admin') || r.includes('confirmation');
 }
 
+/**
+ * The from→to rules of a delivery step, in one place (ledger C-03b). Who may set a status at all: `FOLLOW_BY_ROLE` /
+ * `canSetFollow` above. Applied by `setFollow`, `followBlock` and `livreurFix` (core/modules/orders.ts).
+ */
+export const FOLLOW_MOVES: Readonly<{
+  /** an order not confirmed (`CONF_CONFIRMED`) only gets this delivery status */
+  unconfirmedTo: readonly FollowStatus[];
+  /** the depot receives a parcel back (« Retournée ») only from these (the suivi and the admin: from any; also an
+   *  « Annulée » parcel that had left the depot) */
+  depotReceivesFrom: readonly FollowStatus[];
+  /** from these, a parcel of our own livreurs goes « En livraison » only by his scan (« Ma tournée » › Prendre; admin: always) */
+  livreurScanFrom: readonly FollowStatus[];
+  /** a parcel that left the depot never goes back to these (admin only) */
+  leftDepotNotTo: readonly FollowStatus[];
+  /** a « Livrée » whose money is already in a caisse only becomes these */
+  cashedDeliveredTo: readonly FollowStatus[];
+  /** the livreur corrects his own « Livrée », not cashed yet, to these (always with a reason) */
+  livreurFixTo: readonly FollowStatus[];
+  /** the final statuses (`FOLLOW_FINAL`) anyone allowed may leave without the suivi and without a reason */
+  reopenFinalFreely: readonly FollowStatus[];
+}> = {
+  unconfirmedTo: ['cancelled'],
+  depotReceivesFrom: ['shipped', 'returning', 'failed', 'alert', 'in_exchange'],
+  livreurScanFrom: ['to_prepare', 'prepared', 'shipped'],
+  leftDepotNotTo: ['to_prepare', 'prepared'],
+  cashedDeliveredTo: ['exchanged'],
+  livreurFixTo: ['failed', 'returning', 'alert'],
+  reopenFinalFreely: ['cancelled'],
+};
+/** « ↶ Annuler »: the depot's own steps, its managers undo them — what the depot may set, and « Annulée ». */
+export const FOLLOW_DEPOT_STEPS: readonly FollowStatus[] = [...(FOLLOW_BY_ROLE.depot ?? []), 'cancelled'];
+
 /** Products can no longer be changed once the parcel has left. */
 export const FOLLOW_LOCKED: FollowStatus[] = ['shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange', 'delivered', 'returning', 'returned', 'exchanged', 'lost'];
 

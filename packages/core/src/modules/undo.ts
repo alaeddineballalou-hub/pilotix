@@ -7,7 +7,7 @@
 // managers for the depot's own steps) or the administrator.
 // Never: a status given by the delivery company (it would give it again), an SAV ticket parcel or a swap, money
 // already in a caisse, a confirmation change once the parcel has left the depot, a parcel already in a pickup bag.
-import { API_COURIER_KINDS, CONF_STATUSES, type ConfStatus } from '@pilotix/shared';
+import { API_COURIER_KINDS, CONF_STATUSES, FOLLOW_DEPOT_STEPS, type ConfStatus } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull } from '../db';
 import { bad, Ctx, hasRole, proc } from '../rpc';
@@ -20,8 +20,8 @@ const id = z.number().int().positive();
 export const UNDO_HOURS = 24;
 /** « ↶ » right after a change (the message at the bottom of the screen): the person's own changes this recent */
 const JUST_NOW_MS = 10 * 60_000;
-/** the depot's own steps (its managers undo them) */
-const DEPOT_STEPS = ['to_prepare', 'prepared', 'shipped', 'returned', 'cancelled'];
+/** the depot's own steps (its managers undo them): one list, in @pilotix/shared */
+const DEPOT_STEPS = FOLLOW_DEPOT_STEPS as readonly string[];
 /** steps that change the customer's record (refused, delivered) */
 const TRUST = ['returning', 'returned', 'delivered', 'exchanged'];
 const STAMPED = ['confirmed', 'no_stock'];
