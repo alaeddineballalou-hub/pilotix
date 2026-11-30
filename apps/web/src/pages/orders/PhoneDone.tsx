@@ -88,7 +88,7 @@ const activeCount = (f: PF) => (['company', 'wilaya', 'channel', 'agent', 'cashe
 
 function listInput(kind: Kind, range: { from: string; to: string }, f: PF, q: string, size: number): ListFilter {
   const x: ListFilter =
-    kind === 'livre' ? { follow: ['delivered'], dateField: 'delivered_at' } : kind === 'conf' ? { conf: [...CONF_DONE_BAD], dateField: 'updated_at' } : { follow: ['returning', 'returned'], dateField: 'back_at' };
+    kind === 'livre' ? { follow: ['delivered'], dateField: 'delivered_at' } : kind === 'conf' ? { conf: [...CONF_DONE_BAD], dateField: 'conf_at' } : { follow: ['returning', 'returned'], dateField: 'cancel_at' };
   // a search looks at every date
   if (q) x.q = q;
   else {

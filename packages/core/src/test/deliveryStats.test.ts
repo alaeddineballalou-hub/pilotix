@@ -8,21 +8,66 @@ let db:Db;
 let as:(email:string)=>Promise<Ctx>;
 before(async()=>{({db,as}=await setup(300));});
 const P={per:'30'} as const;
-test('delivery statistics partition the dispatch cohort and preserve totals for every grouping',async()=>{
+const iso=(t:number)=>new Date(t).toISOString();
+test('delivery statistics count each order on the day its status changed and preserve totals for every grouping',async()=>{
  const owner=await as(EMAILS.vendeur);
  const result=await call('suivi.stats',owner,P);
  const t=summarizeDeliveryRows(result.rows);
  const {a,b}=kfRange(owner.now(),P);
- const expected=await db.query('SELECT count(*)::int AS n FROM sales WHERE shipped_at >= $1 AND shipped_at < $2',[new Date(a).toISOString(),new Date(b).toISOString()]);
- assert.equal(t.sent,Number(expected[0].n));
+ const R=[iso(a),iso(b)];
+ const n=async(where:string)=>Number((await db.query(`SELECT count(*)::int AS n FROM sales WHERE ${where}`,R))[0].n);
+ assert.equal(t.sent,await n('shipped_at >= $1 AND shipped_at < $2'));
+ assert.equal(t.delivered,await n(`follow_status='delivered' AND delivered_at >= $1 AND delivered_at < $2`));
+ assert.equal(t.returns,await n(`follow_status IN ('returning','returned') AND coalesce(returning_at,returned_at,updated_at) >= $1 AND coalesce(returning_at,returned_at,updated_at) < $2`));
+ assert.ok(t.delivered>0,'the demo shop has deliveries in the last 30 days');
  assert.equal(t.delivered,t.with+t.without);
- assert.equal(t.sent,t.delivered+t.returns+t.exchanges+t.active+t.other);
+ assert.equal(t.done,t.delivered+t.returns+t.exchanges+t.other);
  for(const g of ['product','company','team'] as const){
    const list=groupDeliveryRows(result.rows,g);
    assert.equal(list.reduce((n,r)=>n+r.totals.sent,0),t.sent);
+   assert.equal(list.reduce((n,r)=>n+r.totals.done,0),t.done);
    assert.equal(list.reduce((n,r)=>n+r.totals.delayN,0),t.delayN);
    assert.equal(list.reduce((n,r)=>n+r.totals.attemptsN,0),t.attemptsN);
  }
+});
+// The bug (owner, 30 Nov 2026): « Aujourd'hui » took the parcels sent today, then counted how many of THOSE were
+// delivered — 1 livrée out of 37 sent, on a day with many deliveries of parcels sent earlier.
+test('a parcel sent days ago and delivered or cancelled today counts today; one sent today counts only as sent',async()=>{
+ const owner=await as(EMAILS.vendeur);
+ const T={per:'today'} as const;
+ const {a,b}=kfRange(owner.now(),T);
+ const today=iso(a+(b-a)/2), old=iso(a-10*86400000);
+ const ids=(await db.query(`SELECT id FROM orders WHERE NOT is_exchange ORDER BY id LIMIT 3`)).map((r:any)=>Number(r.id));
+ const [x,y,z]=ids;
+ // x and y on the road since 10 days, z not sent yet
+ await db.query(`UPDATE orders SET follow_status='out_for_delivery',sub_status=NULL,shipped_at=$2,delivered_at=NULL,returning_at=NULL,returned_at=NULL WHERE id = ANY($1::bigint[])`,[[x,y],old]);
+ await db.query(`UPDATE orders SET follow_status='to_prepare',sub_status=NULL,shipped_at=NULL,delivered_at=NULL,returning_at=NULL,returned_at=NULL WHERE id=$1`,[z]);
+ const before=summarizeDeliveryRows((await call('suivi.stats',owner,T)).rows);
+ await db.query(`UPDATE orders SET follow_status='delivered',delivered_at=$2 WHERE id=$1`,[x,today]);
+ await db.query(`UPDATE orders SET follow_status='returning',returning_at=$2 WHERE id=$1`,[y,today]);
+ await db.query(`UPDATE orders SET follow_status='out_for_delivery',shipped_at=$2 WHERE id=$1`,[z,today]);
+ const after=summarizeDeliveryRows((await call('suivi.stats',owner,T)).rows);
+ assert.equal(after.delivered-before.delivered,1,'delivered today, sent 10 days ago');
+ assert.equal(after.returns-before.returns,1,'cancelled today, sent 10 days ago');
+ assert.equal(after.done-before.done,2);
+ assert.equal(after.sent-before.sent,1,'only z left today');
+ // z is on the road: never finished, so no rate counts it
+ assert.equal(after.done,after.delivered+after.returns+after.exchanges+after.other);
+});
+test('Terminé › Annulées lists cancellations by the day they happened, not the day the order was created',async()=>{
+ const owner=await as(EMAILS.vendeur);
+ const {a,b}=kfRange(owner.now(),{per:'today'});
+ const today=iso(a+(b-a)/2), old=iso(a-20*86400000);
+ const [r,c]=(await db.query(`SELECT id FROM orders WHERE NOT is_exchange ORDER BY id DESC LIMIT 2`)).map((x:any)=>Number(x.id));
+ await db.query(`UPDATE orders SET created_at=$2,follow_status='returning',returning_at=$3,returned_at=NULL WHERE id=$1`,[r,old,today]);
+ await db.query(`UPDATE orders SET created_at=$2,conf_status='cancelled',follow_status=NULL WHERE id=$1`,[c,old]);
+ await db.query(`INSERT INTO order_events (order_id,at,kind,from_value,to_value) VALUES ($1,$2,'conf_status','new','cancelled')`,[c,today]);
+ const day={from:iso(a),to:iso(b)};
+ const shown=async(f:Record<string,unknown>)=>(await call('orders.list',owner,{...f,...day,pageSize:50})).rows.map((o:any)=>Number(o.id));
+ assert.ok((await shown({ids:[r],follow:['returning','returned'],dateField:'cancel_at'})).includes(r));
+ assert.ok(!(await shown({ids:[r],follow:['returning','returned']})).includes(r),'by creation date it is 20 days old');
+ assert.ok((await shown({ids:[c],conf:['cancelled'],dateField:'conf_at'})).includes(c));
+ assert.ok(!(await shown({ids:[c],conf:['cancelled']})).includes(c),'by creation date it is 20 days old');
 });
 test('ordinary agents cannot retrieve delivery statistics; manager is limited to their own assigned team',async()=>{
  const agent=await as(EMAILS.suivi);
@@ -35,6 +80,6 @@ test('ordinary agents cannot retrieve delivery statistics; manager is limited to
  await setSetting(db,'teams',[{id:'test-team',name:'Test team',managerId:m,agentIds:[a]}]);
  const result=await call('suivi.stats',manager,P);
  const range=kfRange(manager.now(),P);
- const expected=await db.query('SELECT count(*)::int AS n FROM sales WHERE shipped_at >= $1 AND shipped_at < $2 AND follow_agent_id=ANY($3::bigint[])',[new Date(range.a).toISOString(),new Date(range.b).toISOString(),[m,a]]);
+ const expected=await db.query('SELECT count(*)::int AS n FROM sales WHERE shipped_at >= $1 AND shipped_at < $2 AND follow_agent_id=ANY($3::bigint[])',[iso(range.a),iso(range.b),[m,a]]);
  assert.equal(summarizeDeliveryRows(result.rows).sent,Number(expected[0].n));
 });

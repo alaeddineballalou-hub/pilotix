@@ -762,11 +762,11 @@ function CommandesDesk({ sub, showLastCall }: { sub?: string; showLastCall?: boo
     return (
       <>
         <HeaderKpis on="annulees" />
-        <OrderList id="annulees-conf" title={t('orders.cancelledConf')} base={{ conf: CONF_DONE_BAD }} show={['search', 'follow', 'company', 'wilaya', 'channel', 'agent', 'team', 'product', 'reason', 'dates']} reasonOf="conf" extra={showLastCall ? () => lastCall : undefined} />
+        <OrderList id="annulees-conf" title={t('orders.cancelledConf')} base={{ conf: CONF_DONE_BAD, dateField: 'conf_at' }} show={['search', 'follow', 'company', 'wilaya', 'channel', 'agent', 'team', 'product', 'reason', 'dates']} reasonOf="conf" extra={showLastCall ? () => lastCall : undefined} />
         <OrderList
           id="annulees-ret"
           title={t('orders.cancelledReturns')}
-          base={{ follow: ['returning', 'returned'] }}
+          base={{ follow: ['returning', 'returned'], dateField: 'cancel_at' }}
           show={['search', 'conf', 'company', 'wilaya', 'channel', 'agent', 'team', 'product', 'livreur', 'reason', 'dates']}
           reasonOf="back"
           defaultSort="updated_at"

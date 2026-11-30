@@ -65,6 +65,7 @@ import { assignedProductIds, seesPurchaseCosts } from './productscope';
 import { followConfSide, LANDING_CAME, newOrderWork } from './routing';
 import { checkMontageLines, MONTAGE_SKU, montageProductId, readMontage, shopMontageWilayas } from './montage';
 import { daysAgo, isLookup, LIST_DAYS, phoneHiddenFor, recentSql, seesEverything } from './oldphones';
+import { cancelDaySql, confDaySql } from './statusday';
 
 export const STOPDESK_NOTE = '🏬 Ce client a refusé 2 colis : livraison au bureau (stop-desk) uniquement. Proposez-lui le stop-desk le plus proche.';
 
@@ -373,8 +374,9 @@ export const ListInput = z.object({
   subStatusNot: z.string().max(40).optional(),
   /** only these orders (selection export / print) */
   ids: z.array(id).max(3000).optional(),
-  /** back_at: when the parcel came back, or its last change while it is on its way back */
-  dateField: z.enum(['created_at', 'confirmed_at', 'shipped_at', 'delivered_at', 'returned_at', 'updated_at', 'back_at']).default('created_at'),
+  /** back_at: when the parcel came back, or its last change while it is on its way back · cancel_at: the day its delivery
+   *  was cancelled · conf_at: the day its confirmation status last changed (statusday.ts, the owner's rule, 30 Nov 2026) */
+  dateField: z.enum(['created_at', 'confirmed_at', 'shipped_at', 'delivered_at', 'returned_at', 'updated_at', 'back_at', 'cancel_at', 'conf_at']).default('created_at'),
   /** the reason given when it was cancelled at the confirmation (conf) or sent back (back); null: no reason given */
   reason: z.object({ of: z.enum(['conf', 'back']), text: z.string().max(200).nullable() }).optional(),
   from: dateStr.optional(),
@@ -443,7 +445,11 @@ export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: 'conf' 
   if (f.subStatus) w.add('o.sub_status = ?', f.subStatus);
   if (f.subStatusNot) w.add("COALESCE(o.sub_status, '') <> ?", f.subStatusNot);
   if (f.ids?.length) w.add('o.id = ANY(?)', f.ids);
-  const dcol = f.dateField === 'back_at' ? 'coalesce(o.returned_at, o.returning_at, o.updated_at)' : `o.${f.dateField}`;
+  const dcol =
+    f.dateField === 'back_at' ? 'coalesce(o.returned_at, o.returning_at, o.updated_at)'
+    : f.dateField === 'cancel_at' ? cancelDaySql('o')
+    : f.dateField === 'conf_at' ? confDaySql('o')
+    : `o.${f.dateField}`;
   if (f.from) w.add(`${dcol} >= ?`, f.from);
   if (f.to) w.add(`${dcol} < ?`, f.to);
   if (f.reason) {
