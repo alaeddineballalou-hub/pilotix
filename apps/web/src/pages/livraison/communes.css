@@ -46,3 +46,5 @@
   .pxcm-picker select { max-width: none; }
   .pxcm-picker .row .btn { flex: 1 1 auto; justify-content: center; min-height: 40px; }
 }
+/* a tablet: the buttons that go to their own line stay on the right */
+@media (min-width: 761px) { .pxcm-bar .pxcm-sp + .btn { margin-inline-start: auto; } }
