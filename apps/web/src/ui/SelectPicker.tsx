@@ -157,9 +157,12 @@ function List({ sel, anchor, mouse, onClose }: { sel: HTMLSelectElement; anchor:
   });
 
   const label = sel.getAttribute('aria-label') || (sel.labels?.[0]?.textContent ?? '').trim() || undefined;
+  // a list with icons or initials is wider: a person's whole name on one line (a phone: the whole width)
+  const rich = rows.some((r) => r.ic || r.av);
+  const minW = rich ? (window.innerWidth <= 600 ? window.innerWidth : 300) : 220;
   let lastGroup: string | null = null;
   return (
-    <Float anchor={anchor} onClose={onClose} className="pxs-pick" minWidth={Math.max(220, sel.getBoundingClientRect().width)} maxHeight={search ? 440 : 400}>
+    <Float anchor={anchor} onClose={onClose} className="pxs-pick" minWidth={Math.max(minW, sel.getBoundingClientRect().width)} maxHeight={search ? 440 : 400}>
       <div ref={box}>
         {search && (
           <div className="pxs-q">
