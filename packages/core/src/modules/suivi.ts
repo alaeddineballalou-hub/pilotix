@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
 import { getSetting, setSetting } from '../settings';
-import { addWorkMinutes, algiersDayStart, workMinutes } from '@pilotix/shared';
+import { addWorkMinutes, workMinutes } from '@pilotix/shared';
 import { getPrefs } from './prefs';
 import { rotateTimes } from './assign';
 import { cancelParcel, swapFees } from './delivery';
@@ -1304,7 +1304,7 @@ const ListSuivi = z.object({
   /** the managers' « Toutes / Non affectées / Affectées » on the alerts: nobody has it yet, or a suivi agent does */
   assigned: z.enum(['free', 'given']).optional(),
   /** « Suivi · Clair »: one counter only (late, soon, ok · call, later, zr · today, yesterday · client, zr; all: none) */
-  bucket: z.enum(['late', 'soon', 'ok', 'call', 'later', 'zr', 'today', 'yesterday', 'client', 'all']).optional(),
+  bucket: z.enum(['late', 'soon', 'ok', 'call', 'later', 'zr', 'reclamation', 'swap', 'client', 'all']).optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(500).default(300),
 });
@@ -1479,7 +1479,8 @@ export const SUIVI_BUCKETS: Record<ClairTab, readonly string[]> = {
   alertes_new: ['late', 'soon', 'ok'],
   alertes_encours: ['call', 'later', 'zr'],
   erreurs: ['late', 'soon', 'ok'],
-  resolus: ['today', 'yesterday', 'all'],
+  // « Commandes sauvées »: by réclamation (« Relivrer ») or by swap (the owner, 30 Nov 2026: « put tags on them »)
+  resolus: ['reclamation', 'swap', 'all'],
   swap: ['client', 'zr', 'all'],
   annules: ['client', 'zr', 'all'],
 };
@@ -1564,7 +1565,6 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
       if (r.name) saver.set(num(r.id), String(r.name));
       how.set(num(r.id), r.relivre ? { how: 'relivrer', from: null } : { how: 'swap', from: r.swap_from ? String(r.swap_from) : null });
     }
-  const today = algiersDayStart(now);
   for (const o of rows) {
     const x = ex[o.id];
     const since = alertAt.get(o.id) ?? 0;
@@ -1588,10 +1588,8 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
     else if (tab === 'alertes_encours')
       // « Attend ZR »: a réclamation sent and still open (the parcel stays an alert until the company delivers or returns it)
       bucket = last?.key === 'claim' ? 'zr' : callbackAt && Date.parse(callbackAt) > now ? 'later' : 'call';
-    else if (tab === 'resolus') {
-      const d = o.deliveredAt ? Date.parse(o.deliveredAt) : 0;
-      bucket = d >= today ? 'today' : d >= today - DAY ? 'yesterday' : 'older';
-    } else bucket = backBy.get(o.id) ? 'client' : 'zr';
+    else if (tab === 'resolus') bucket = how.get(o.id)?.how === 'swap' ? 'swap' : 'reclamation';
+    else bucket = backBy.get(o.id) ? 'client' : 'zr';
     out[o.id] = {
       last,
       callbackAt,

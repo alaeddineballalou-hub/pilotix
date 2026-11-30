@@ -826,9 +826,9 @@
         "zr": "Waiting for ZR"
       },
       "resolus": {
-        "today": "Today",
-        "yesterday": "Yesterday",
-        "all": "30 days"
+        "reclamation": "Claim",
+        "swap": "Swap",
+        "all": "All"
       },
       "swap": {
         "client": "Customer cancelled",
@@ -1013,10 +1013,12 @@
     "claimTip": "Where the « Deliver again » claim stands at the company, in its own words"
   },
   "saved": {
-    "relivrer": "Deliver again",
-    "swap": "Swap from {{ref}}",
-    "swapNoRef": "Swap",
+    "tagRec": "Claim",
+    "tagSwap": "Swap",
+    "tagRecTip": "Saved by a claim (« Deliver again »), then delivered",
+    "tagSwapTip": "Saved by a swap: another customer’s parcel, delivered to this order",
+    "from": "Parcel of {{ref}}",
     "by": "Saved by {{name}}",
-    "tip": "Saved by the team: delivered after « Deliver again » or after a swap (paid to this person)"
+    "tip": "Saved by the team, then delivered (paid to this person)"
   }
 }

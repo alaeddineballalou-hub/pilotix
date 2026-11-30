@@ -22,6 +22,13 @@
 .sv-clock.soon { background: var(--px-orange-soft); color: #9A4B00; }
 .sv-clock.late { background: var(--coral-soft, #FDE2DE); color: var(--coral, #C2410C); }
 td .sv-clock { margin-top: 4px; }
+/* « Commandes sauvées »: its tag — « Réclamation » (Pilotix orange) or « Swap » (navy, as the swap tag everywhere) */
+.px-savetag { display: inline-flex; align-items: center; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 800; line-height: 18px; letter-spacing: .02em; white-space: nowrap; vertical-align: middle; }
+.px-savetag.rec { background: var(--px-orange-soft, #FFF0DC); color: #9A4B00; border: 1px solid color-mix(in srgb, #F7A823 55%, transparent); }
+.px-savetag.swap { background: var(--sky-soft, #EEF2F8); color: var(--navy, #1B2A47); border: 1px solid color-mix(in srgb, var(--navy, #1B2A47) 35%, transparent); }
+[data-theme='dark'] .px-savetag.rec { background: rgba(247, 168, 35, .16); color: #FEC84B; }
+[data-theme='dark'] .px-savetag.swap { background: rgba(120, 150, 210, .16); color: #B7C8EE; }
+td .px-savetag { margin-inline-start: 4px; }
 /* in a table's narrow « Statut » cell a long chip (« Swap de PX2658 · Sauvée par Nadia ») goes on two lines, never cut */
 td .sv-clock { white-space: normal; border-radius: 10px; max-width: 100%; }
 .sv-late { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin: 4px 0; padding: 6px 12px; border-radius: 999px; background: var(--coral-soft, #FDE2DE); color: var(--coral, #C2410C); font-weight: 800; font-size: 13px; text-decoration: none; }

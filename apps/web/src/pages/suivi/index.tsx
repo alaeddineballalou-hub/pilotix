@@ -29,7 +29,7 @@ import { store } from '../../lib/store';
 import { CopyCode } from '../../ui/CopyCode';
 import { useIsPhone } from '../../lib/useMedia';
 import { useViewMode, ViewSwitch } from '../../ui/ViewSwitch';
-import { AlertClock, AlertTries, CancelSheet, ClaimAnswer, ClockChip, TriesChip, ParcelAction, ParcelCards, ParcelPage, MotifChip, SavedChip, type PClaim, type PSaved } from './PhoneSuivi';
+import { AlertClock, AlertTries, CancelSheet, ClaimAnswer, ClockChip, TriesChip, ParcelAction, ParcelCards, ParcelPage, MotifChip, SavedChip, SavedTag, type PClaim, type PSaved } from './PhoneSuivi';
 import { Traiter } from './Traiter';
 import { SuiviSettings } from './Settings';
 import { StuckChips, StuckDialog, type StuckInfo } from './Stuck';
@@ -454,6 +454,7 @@ export function ParcelTable({ rows, actions, empty, extra = {} }: { rows: Parcel
         return (
           <>
             <StatusBadge kind="follow" status={o.followStatus} sub={o.subStatus} />
+            <SavedTag x={extraOf(o, extra)} />
             {extraOf(o, extra)?.motif && <MotifChip m={extraOf(o, extra)!.motif} />}
             <ClaimAnswer o={o} c={extraOf(o, extra)?.claim} />
             <SavedChip x={extraOf(o, extra)} />
@@ -712,7 +713,13 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
     if (v !== 'all' && f.fagent) setFilter({ fagent: '' });
     setPage(1);
   };
-  const q = useRpc('suivi.list', { tab, page, pageSize: 100, ...suiviInput(agencyFilters, dq), ...(showAssign && assign !== 'all' ? { assigned: assign } : {}), ...combined?.input });
+  // « Commandes sauvées »: its counters Réclamation · Swap · Toutes, a tap shows only those (the owner, 30 Nov 2026)
+  const [saved, setSaved] = useState<'reclamation' | 'swap' | null>(null);
+  const pickSaved = (k: string | null) => {
+    setSaved(k === 'reclamation' || k === 'swap' ? k : null);
+    setPage(1);
+  };
+  const q = useRpc('suivi.list', { tab, page, pageSize: 100, ...suiviInput(agencyFilters, dq), ...(showAssign && assign !== 'all' ? { assigned: assign } : {}), ...(tab === 'traites' && saved ? { bucket: saved } : {}), ...combined?.input });
   const [dlg, setDlg] = useState<Dialog>(null);
   const act = useAction('suivi.act');
   // phones: journey cards; a tap opens the parcel full screen. Computers: the same cards, the parcel in a side panel
@@ -821,6 +828,7 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
       {!agency && !combined && tab === 'enlivraison' && <p className="muted small sv-help">{t('suivi.help.enlivraisonStore')}</p>}
       {combined?.bar}
       <SuiviFilters f={agencyFilters} set={setFilter} combined={!!combined} />
+      {tab === 'traites' && <ClairCounters tab="resolus" counts={q.data?.buckets} value={saved} onPick={pickSaved} />}
       {!agency && !combined && <DemoCourier rows={q.data?.rows ?? []} />}
       {q.isLoading ? (
         <Loading />

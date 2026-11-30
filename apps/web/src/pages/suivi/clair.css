@@ -38,6 +38,9 @@
 [data-theme='dark'] .svk-c.t-soon { background: rgba(247, 168, 35, .16); color: #FEC84B; }
 [data-theme='dark'] .svk-c.t-ok { background: rgba(18, 183, 106, .16); color: #6CE9A6; }
 [data-theme='dark'] .svk-c.t-off { background: rgba(255, 255, 255, .07); color: var(--ink); }
+/* « Commandes sauvées » › Swap: navy like the « Swap » tag (Réclamation: the orange tile) */
+.svk-c.t-navy { background: var(--sky-soft, #EEF2F8); color: var(--navy, #1B2A47); }
+[data-theme='dark'] .svk-c.t-navy { background: rgba(120, 150, 210, .16); color: #B7C8EE; }
 
 /* ---- the table ---- */
 .svc-tbl td { vertical-align: middle; }

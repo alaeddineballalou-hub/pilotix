@@ -826,9 +826,9 @@
         "zr": "Attend ZR"
       },
       "resolus": {
-        "today": "Aujourd’hui",
-        "yesterday": "Hier",
-        "all": "30 jours"
+        "reclamation": "Réclamation",
+        "swap": "Swap",
+        "all": "Toutes"
       },
       "swap": {
         "client": "Client annulé",
@@ -1013,10 +1013,12 @@
     "claimTip": "Où en est la réclamation « Relivrer » chez la société, avec ses propres mots"
   },
   "saved": {
-    "relivrer": "Relivrer",
-    "swap": "Swap de {{ref}}",
-    "swapNoRef": "Swap",
+    "tagRec": "Réclamation",
+    "tagSwap": "Swap",
+    "tagRecTip": "Sauvée par une réclamation (« Relivrer »), puis livrée",
+    "tagSwapTip": "Sauvée par un swap : le colis d’un autre client, livré à cette commande",
+    "from": "Colis de {{ref}}",
     "by": "Sauvée par {{name}}",
-    "tip": "Sauvée par l’équipe : livrée après « Relivrer » ou après un swap (payée à cette personne)"
+    "tip": "Sauvée par l’équipe, puis livrée (payée à cette personne)"
   }
 }

@@ -113,6 +113,7 @@ export function ParcelCards({ rows, extra, reasonOf, empty, onOpen, act }: { row
               <div className="pxs-top">
                 <b className="pxp-name">{o.customerName}</b>
                 <SwapTag sub={o.subStatus} />
+                <SavedTag x={x} />
                 {o.clientScore && <ScoreChip s={o.clientScore} short />}
                 <CoBadge o={o} x={x} />
               </div>
@@ -688,16 +689,28 @@ export function ClaimAnswer({ o, c }: { o: Order; c?: PClaim | null }) {
   );
 }
 
-/** « Commandes sauvées »: how the order was saved and by whom — « Relivrer · Sauvée par Rayan », « Swap de PX1445 · Sauvée
- *  par Rayan » (the owner, 30 Nov 2026: « either by swap or by réclamation », always delivered). */
-export function SavedChip({ x }: { x?: PSaved | null }) {
+/** « Commandes sauvées »: its tag — « Réclamation » (saved by « Relivrer ») or « Swap » (the parcel of another customer) —
+ *  the owner, 30 Nov 2026: « treat commande sauvée per swap or réclamation, put tags on them ». */
+export function SavedTag({ x }: { x?: PSaved | null }) {
   const { t } = useTranslation();
   if (!x?.savedHow) return null;
-  const how = x.savedHow === 'relivrer' ? t('suivi.saved.relivrer') : x.swapFrom ? t('suivi.saved.swap', { ref: x.swapFrom }) : t('suivi.saved.swapNoRef');
+  const swap = x.savedHow === 'swap';
+  return (
+    <span className={`px-savetag ${swap ? 'swap' : 'rec'}`} title={t(swap ? 'suivi.saved.tagSwapTip' : 'suivi.saved.tagRecTip')}>
+      {t(swap ? 'suivi.saved.tagSwap' : 'suivi.saved.tagRec')}
+    </span>
+  );
+}
+
+/** « Commandes sauvées »: who saved it (« Sauvée par Rayan », the one paid), and for a swap whose parcel it was. */
+export function SavedChip({ x }: { x?: PSaved | null }) {
+  const { t } = useTranslation();
+  if (!x?.savedHow || (!x.savedBy && !x.swapFrom)) return null;
+  const parts = [x.savedHow === 'swap' && x.swapFrom ? t('suivi.saved.from', { ref: x.swapFrom }) : '', x.savedBy ? t('suivi.saved.by', { name: x.savedBy }) : ''].filter(Boolean);
   return (
     <span className="sv-clock ok" title={t('suivi.saved.tip')}>
-      <Icon name={x.savedHow === 'relivrer' ? 'refresh' : 'swap'} />
-      <span dir="auto">{x.savedBy ? `${how} · ${t('suivi.saved.by', { name: x.savedBy })}` : how}</span>
+      <Icon name={x.savedHow === 'swap' ? 'swap' : 'refresh'} />
+      <span dir="auto">{parts.join(' · ')}</span>
     </span>
   );
 }

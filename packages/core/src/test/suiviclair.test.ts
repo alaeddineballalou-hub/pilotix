@@ -106,15 +106,16 @@ test('« Relivrer »: back on the road, out of En cours; delivered, it is in Ré
   // the two lists hold every alert, nothing else
   assert.equal(c.alertes_new + c.alertes_encours, c.alertes);
   assert.equal((await list('alertes_encours')).total, c.alertes_encours);
-  // the company delivers it: Résolu, today, saved by the suivi agent — nobody pressed anything
+  // the company delivers it: a « Commande sauvée » by réclamation (its counter since 30 Nov 2026: Réclamation · Swap ·
+  // Toutes), saved by the suivi agent — nobody pressed anything
   await db.query(`UPDATE orders SET follow_status = 'delivered', delivered_at = now(), sub_status = NULL WHERE id = $1`, [id]);
   await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, at) SELECT $1, NULL, 'follow_status', 'out_for_delivery', 'delivered', max(at) + interval '1 minute' FROM order_events WHERE order_id = $1`, [id]);
   const r = await list('resolus');
   assert.ok(r.rows.some((x: any) => x.id === id));
-  assert.equal(r.extra[id].bucket, 'today');
+  assert.equal(r.extra[id].bucket, 'reclamation');
   assert.equal(r.extra[id].savedBy, suivi.session.profile.name);
   assert.equal(r.buckets.all, r.total);
-  assert.ok((await ids('resolus', { bucket: 'today' })).includes(id));
+  assert.ok((await ids('resolus', { bucket: 'reclamation' })).includes(id));
   assert.ok(!(await ids('alertes_encours')).includes(id));
 });
 

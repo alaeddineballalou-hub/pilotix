@@ -30,7 +30,7 @@ export const CLAIR_BUCKETS: Record<ClairTab, readonly string[]> = {
   alertes_new: ['late', 'soon', 'ok'],
   alertes_encours: ['call', 'later', 'zr'],
   erreurs: ['late', 'soon', 'ok'],
-  resolus: ['today', 'yesterday', 'all'],
+  resolus: ['reclamation', 'swap', 'all'],
   swap: ['client', 'zr', 'all'],
   annules: ['client', 'zr', 'all'],
 };
@@ -38,7 +38,7 @@ const TONE: Record<ClairTab, Record<string, string>> = {
   alertes_new: { late: 'late', soon: 'soon', ok: 'ok' },
   alertes_encours: { call: 'late', later: 'soon', zr: 'off' },
   erreurs: { late: 'late', soon: 'soon', ok: 'ok' },
-  resolus: { today: 'ok', yesterday: 'ok', all: 'off' },
+  resolus: { reclamation: 'soon', swap: 'navy', all: 'off' },
   swap: { client: 'late', zr: 'late', all: 'off' },
   annules: { client: 'late', zr: 'late', all: 'off' },
 };

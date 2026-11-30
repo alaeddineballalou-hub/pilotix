@@ -140,3 +140,16 @@ test('a swap Pilotix saw alone in ZR’s space: saved by who closed the first or
   await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES ($1, $2, 'suivi_motif', 'lost', 'refused', 'Refus du client', now() - interval '2 hours')`, [a, suivi.session.profile.id]);
   assert.equal(Number((await saver(b)).who), suivi.session.profile.id, 'the one who closed its alert « Perdu »');
 });
+
+test('« Commandes sauvées » counters: Réclamation · Swap · Toutes — a tap shows only those, each line tagged', async () => {
+  const all = await sauvees();
+  assert.deepEqual(Object.keys(all.buckets).sort(), ['all', 'reclamation', 'swap']);
+  assert.equal(all.buckets.all, all.total);
+  assert.equal(all.buckets.reclamation + all.buckets.swap, all.total, 'every saved order is one or the other');
+  assert.ok(all.buckets.swap >= 1, 'the swaps saved above');
+  for (const k of ['reclamation', 'swap'] as const) {
+    const one = (await call('suivi.list', suivi, { tab: 'traites', pageSize: 500, bucket: k })) as any;
+    assert.equal(one.total, all.buckets[k], `${k}: the filter shows what its counter says`);
+    assert.ok(one.rows.every((o: any) => one.extra[o.id].savedHow === (k === 'swap' ? 'swap' : 'relivrer')), `${k}: only those`);
+  }
+});
