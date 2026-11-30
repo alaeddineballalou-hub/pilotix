@@ -28,9 +28,21 @@
 .pxcm-foot { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; font-size: 12.5px; }
 .pxcm-foot .bji { width: 14px; height: 14px; }
 @media (max-width: 760px) {
-  .pxcm-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pxcm-bar select, .pxcm-q { flex: 1 1 100%; max-width: none; }
+  /* the phone: the four numbers on one line, the filters two by two, the list in cards */
+  .pxcm-lead { font-size: 12.5px; }
+  .pxcm-counts { gap: 6px; }
+  .pxcm-n { flex-direction: column; align-items: flex-start; gap: 0; padding: 8px 9px; font-size: 11px; line-height: 1.2; }
+  .pxcm-n b { font-size: 17px; }
+  .pxcm-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pxcm-bar select { max-width: none; width: 100%; }
+  .pxcm-q { grid-column: 1 / -1; max-width: none; }
+  .pxcm-sp { display: none; }
+  .pxcm-bar .btn { grid-column: 1 / -1; justify-content: center; }
   .pxcm-list { max-height: none; }
-  .pxcm-acts { justify-content: flex-start; flex-wrap: wrap; }
+  .pxcm-acts { justify-content: stretch; flex-wrap: wrap; }
+  .pxcm-acts .btn { flex: 1 1 0; justify-content: center; min-height: 40px; }
   .pxcm-why { max-width: none; }
+  .pxcm-picker { margin-top: 10px; padding: 10px; border-radius: 12px; background: var(--raise); border: 1px solid var(--line); }
+  .pxcm-picker select { max-width: none; }
+  .pxcm-picker .row .btn { flex: 1 1 auto; justify-content: center; min-height: 40px; }
 }

@@ -596,13 +596,23 @@
   },
   "communes": {
     "title": "Communes · {{name}}",
-    "lead": "Each commune of the official list, linked to {{name}}’s own commune. Pilotix links alone when two proofs agree (same name and same Arabic name). You link the others here, once. Until a commune is linked, no order is confirmed for home delivery with {{name}} in that commune.",
+    "lead": "Pilotix links a commune alone when two proofs agree (same name and same Arabic name). Link the others here, once: until a commune is linked, no « Confirm » for home delivery with {{name}} in that commune.",
     "noList": "{{name}} does not give its list of communes: nothing to link.",
     "state": {
       "ok": "Linked",
       "check": "To check",
       "none": "Not at the company",
       "gone": "No longer there"
+    },
+    "count": {
+      "ok_one": "linked",
+      "ok_other": "linked",
+      "check_one": "to check",
+      "check_other": "to check",
+      "none_one": "not at the company",
+      "none_other": "not at the company",
+      "gone_one": "no longer there",
+      "gone_other": "no longer there"
     },
     "stateCol": "State",
     "ours": "Official commune",

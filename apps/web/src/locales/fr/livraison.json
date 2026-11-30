@@ -583,13 +583,23 @@
   },
   "communes": {
     "title": "Communes · {{name}}",
-    "lead": "Chaque commune de la liste officielle, reliée à la commune de {{name}}. Pilotix relie seul quand deux preuves sont d’accord (même nom et même nom arabe). Les autres, vous les reliez une fois ici. Tant qu’une commune n’est pas reliée, aucune commande n’est confirmée à domicile chez {{name}} dans cette commune.",
+    "lead": "Pilotix relie seul une commune quand deux preuves sont d’accord (même nom et même nom arabe). Reliez les autres une fois ici : tant qu’une commune n’est pas reliée, pas de « Confirmer » à domicile chez {{name}} dans cette commune.",
     "noList": "{{name}} ne donne pas sa liste de communes : rien à relier.",
     "state": {
       "ok": "Reliée",
       "check": "À vérifier",
       "none": "Pas chez eux",
       "gone": "N’existe plus"
+    },
+    "count": {
+      "ok_one": "reliée",
+      "ok_other": "reliées",
+      "check_one": "à vérifier",
+      "check_other": "à vérifier",
+      "none_one": "pas chez eux",
+      "none_other": "pas chez eux",
+      "gone_one": "n’existe plus",
+      "gone_other": "n’existent plus"
     },
     "stateCol": "État",
     "ours": "Commune officielle",

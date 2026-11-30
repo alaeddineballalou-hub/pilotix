@@ -11,6 +11,7 @@ import { dateTime, wilaya } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
+import { useIsPhone } from '../../lib/useMedia';
 import type { Company } from './forms';
 import './communes.css';
 
@@ -61,16 +62,16 @@ export function CommunesModal({ company, onClose }: { company: Company; onClose:
         <>
           <div className="pxcm-counts" role="group" aria-label={t('livraison.communes.title', { name: company.name })}>
             <span className="pxcm-n ok">
-              <b className="ltr">{d.counts.ok}</b> {t('livraison.communes.state.ok')}
+              <b className="ltr">{d.counts.ok}</b> <span>{t('livraison.communes.count.ok', { count: d.counts.ok })}</span>
             </span>
             <span className={`pxcm-n ${d.counts.check ? 'warn' : 'zero'}`}>
-              <b className="ltr">{d.counts.check}</b> {t('livraison.communes.state.check')}
+              <b className="ltr">{d.counts.check}</b> <span>{t('livraison.communes.count.check', { count: d.counts.check })}</span>
             </span>
             <span className={`pxcm-n ${d.counts.none ? 'off' : 'zero'}`}>
-              <b className="ltr">{d.counts.none}</b> {t('livraison.communes.state.none')}
+              <b className="ltr">{d.counts.none}</b> <span>{t('livraison.communes.count.none', { count: d.counts.none })}</span>
             </span>
             <span className={`pxcm-n ${d.counts.gone ? 'bad' : 'zero'}`}>
-              <b className="ltr">{d.counts.gone}</b> {t('livraison.communes.state.gone')}
+              <b className="ltr">{d.counts.gone}</b> <span>{t('livraison.communes.count.gone', { count: d.counts.gone })}</span>
             </span>
           </div>
           {d.failed.length > 0 && <p className="pxcm-warn">{t('livraison.communes.failed', { count: d.failed.length, list: d.failed.map((x) => String(x).padStart(2, '0')).join(', ') })}</p>}
@@ -88,7 +89,7 @@ export function CommunesModal({ company, onClose }: { company: Company; onClose:
               ))}
             </select>
             <input className="pxcm-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('livraison.communes.search')} aria-label={t('livraison.communes.search')} />
-            <span className="grow" />
+            <span className="grow pxcm-sp" />
             {sameCount > 0 && (
               <button className="btn" disabled={same.isPending} onClick={() => same.mutate({ companyId: company.id, wilayaId: w || null })}>
                 {t('livraison.communes.sameAll', { count: sameCount })}
@@ -130,8 +131,10 @@ export function CommunesModal({ company, onClose }: { company: Company; onClose:
 
 function CommuneRow({ r, ar, company, why, open, onOpen, onDone }: { r: Row; ar: boolean; company: Company; why: string | null; open: boolean; onOpen: () => void; onDone: () => void }) {
   const { t } = useTranslation();
+  const phone = useIsPhone();
   const link = useAction('communes.link', { success: t('livraison.communes.linked'), onDone });
   const state = (r.state ?? 'check') as State;
+  const picker = open && <Picker r={r} company={company} busy={link.isPending} onPick={(extId) => link.mutate({ companyId: company.id, code: r.code, extId })} onCancel={onDone} />;
   const name = ar ? r.ar || r.fr : r.fr;
   const before = ar ? r.beforeAr : r.before;
   return (
@@ -161,7 +164,7 @@ function CommuneRow({ r, ar, company, why, open, onOpen, onDone }: { r: Row; ar:
           {r.how === 'hand' && <small className="pxcm-how">{t('livraison.communes.byHand')}</small>}
           {state !== 'ok' && why && <small className="pxcm-why">{why}</small>}
         </td>
-        <td className="wide" data-l="">
+        <td className="wide px-act" data-l="">
           <div className="row pxcm-acts">
             {state === 'check' && r.extId && (
               <button className="btn small primary" disabled={link.isPending} onClick={() => link.mutate({ companyId: company.id, code: r.code, extId: r.extId })}>
@@ -172,13 +175,13 @@ function CommuneRow({ r, ar, company, why, open, onOpen, onDone }: { r: Row; ar:
               {state === 'ok' ? t('livraison.communes.change') : t('livraison.communes.choose')}
             </button>
           </div>
+          {/* the phone: the choice inside the commune's own card */}
+          {phone && picker}
         </td>
       </tr>
-      {open && (
+      {!phone && open && (
         <tr className="pxcm-pick">
-          <td colSpan={4}>
-            <Picker r={r} company={company} busy={link.isPending} onPick={(extId) => link.mutate({ companyId: company.id, code: r.code, extId })} onCancel={onDone} />
-          </td>
+          <td colSpan={4}>{picker}</td>
         </tr>
       )}
     </>
