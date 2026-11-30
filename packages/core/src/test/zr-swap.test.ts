@@ -380,3 +380,42 @@ test('a swap made in ZR › « Swaps »: the sync puts the parcel on its new cus
   const again: any = await call('delivery.syncOne', admin, { orderId: a2 });
   assert.deepEqual(again.swaps, []);
 });
+
+test('the extension’s bubble on ZR’s « Swaps »: the parcel by its tracking number, the orders that can take it as ZR’s window asks', async () => {
+  const admin = await as(EMAILS.admin);
+  const a = await cancelledAtZr(19);
+  const near = await waiting(19, a);
+  const far = await waiting(16, a);
+  await db.query(`UPDATE orders SET phone = '0550123456', phone2 = NULL, commune = 'Ain Arnat', address = 'Cité 5 Juillet' WHERE id = $1`, [near]);
+  const tracking = String((await db.query('SELECT tracking FROM orders WHERE id = $1', [a]))[0].tracking);
+  // typed the way ZR's window shows it, any case
+  const card: any = await call('suivi.zrSwapCard', admin, { tracking: ` ${tracking.toLowerCase()} ` });
+  assert.deepEqual([card.found, card.allowed, card.parcel.id], [true, true, a]);
+  const ids = card.cands.map((x: any) => x.id);
+  assert.ok(ids.indexOf(near) >= 0 && ids.indexOf(far) > ids.indexOf(near), 'the Swap window’s own list: the same wilaya first');
+  const c = card.cands.find((x: any) => x.id === near);
+  const total = Math.round(Number((await db.query('SELECT total FROM orders WHERE id = $1', [near]))[0].total));
+  assert.deepEqual(
+    { phone: c.phone, phone2: c.phone2, type: c.type, wilaya: c.wilaya, commune: c.commune, zrCommune: c.zrCommune, street: c.street, total: c.total, sameWilaya: c.sameWilaya },
+    { phone: '+213550123456', phone2: null, type: 'home', wilaya: 19, commune: 'Ain Arnat', zrCommune: 'Ain Arnat', street: 'Cité 5 Juillet', total, sameWilaya: true },
+  );
+  // only what ZR's window asks for: no note, no history, nothing else of the customer
+  assert.deepEqual(Object.keys(c).sort(), ['commune', 'desk', 'id', 'name', 'packed', 'phone', 'phone2', 'ref', 'sameWilaya', 'street', 'total', 'type', 'wilaya', 'wilayaName', 'zrCommune']);
+  // not one of this shop's parcels
+  assert.deepEqual(await call('suivi.zrSwapCard', admin, { tracking: '99-NOPE000000-ZR' }), { found: false });
+  // ZR does not let it swap now (as Pilotix last read it): said with ZR's words, and the bubble reads it again first
+  await db.query(`UPDATE orders SET ext_status = 'Sortie en livraison' WHERE id = $1`, [a]);
+  const no: any = await call('suivi.zrSwapCard', admin, { tracking });
+  assert.deepEqual([no.found, no.allowed, no.readAgain, no.cands], [true, false, true, undefined]);
+  assert.match(no.why, /Sortie en livraison/);
+  // a suivi agent: only the parcels given to him (his Suivi, like his Swap list)
+  const nadia = await as(EMAILS.suivi);
+  const b = await cancelledAtZr(19);
+  const tb = String((await db.query('SELECT tracking FROM orders WHERE id = $1', [b]))[0].tracking);
+  await db.query('UPDATE orders SET follow_agent_id = NULL WHERE id = $1', [b]);
+  assert.equal(((await call('suivi.zrSwapCard', nadia, { tracking: tb })) as any).found, false);
+  await db.query('UPDATE orders SET follow_agent_id = $2 WHERE id = $1', [b, Number(nadia.session.profile.id)]);
+  assert.equal(((await call('suivi.zrSwapCard', nadia, { tracking: tb })) as any).found, true);
+  // nobody else: a marketer never reads it
+  await assert.rejects(call('suivi.zrSwapCard', await as(EMAILS.marketer), { tracking: tb }));
+});

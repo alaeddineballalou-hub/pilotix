@@ -14,6 +14,7 @@ import { findOrders } from './sav';
 import { SWAP_FROM, writeSwap } from './swapwrite';
 import { applyTrust, DRIVER_CLAIMS } from './trust';
 import { KINDS } from '../couriers/kinds';
+import { type CommuneName, intl, matchCommune } from '../couriers/util';
 import { demoClaimFound, demoClaimState } from '../couriers/demo';
 import { SUB_ERREUR } from '../couriers/alertstart';
 import { actedAtSql, relivreSql, relivreurSql } from './alerttouch';
@@ -388,6 +389,85 @@ async function swapCandidates(ctx: Ctx, fromId: number, q?: string) {
     }
   }
   return { from, rows: list, viaApi: head.viaApi, company: head.companyName, sameWilayaOnly, courier };
+}
+
+// ---------------------------------------------------------------- the extension's bubble on ZR's « Swaps »
+/** A tracking number as ZR's site writes it (« 16-TAEOJX84OS-ZR »): letters, digits and dashes. */
+const TRACKING_TEXT = /^[A-Z0-9][A-Z0-9-]{4,58}$/;
+/** How long the bubble waits for the company's list of communes (the same wait as Confirmation's commune check). */
+const COMMUNES_WAIT_MS = 6000;
+
+/** The parcel's company's own name of a commune (ZR writes « Maalma » for Mahelma), found by Pilotix's one rule
+ *  (matchCommune); null: the company did not answer in time, or has no such commune (the agent picks it in ZR). */
+async function companyCommune(ctx: Ctx, companyId: number | null, wilayaId: number, commune: string, kept: Map<number, CommuneName[] | null>): Promise<string | null> {
+  if (!commune.trim()) return null;
+  const run = ctx.server?.courier;
+  // the demo (and the tests): no company to ask, its names are Pilotix's own
+  if (!run || !companyId) return commune;
+  if (!kept.has(wilayaId)) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const list = await Promise.race([
+      run('communes', { companyId, wilayaId }, ctx).catch(() => null),
+      new Promise<null>((ok) => {
+        timer = setTimeout(() => ok(null), COMMUNES_WAIT_MS);
+      }),
+    ]).finally(() => timer && clearTimeout(timer));
+    kept.set(wilayaId, Array.isArray(list) && list.length ? list.map((x: any): CommuneName => ({ name: String(x?.name ?? x ?? ''), ar: x?.ar ? String(x.ar) : null })).filter((x) => x.name) : null);
+  }
+  const list = kept.get(wilayaId);
+  return list ? (matchCommune(commune, list, wilayaId)?.name ?? null) : null;
+}
+
+/**
+ * The Pilotix extension's bubble on ZR's own « Swaps » page (apps/extension/zr.js), while its « Créer une demande de
+ * swap » window is open on a parcel: is it one of this person's parcels (the same ones as Suivi › Swap), does Pilotix let
+ * it swap now (swapWayOf, the one rule), and the orders that can take it — the Swap window's own list (swapCandidates:
+ * exactly the same products, the same wilaya first). Only what ZR's form asks for, written the way ZR writes it: phones
+ * +213…, its wilaya number (a new wilaya is its old one there), its own name of the commune. The extension shows them,
+ * copies them, and types them into ZR's form when asked; the agent checks and validates in ZR himself.
+ */
+export async function zrSwapCard(ctx: Ctx, tracking: string) {
+  const t = tracking.trim().toUpperCase();
+  if (!TRACKING_TEXT.test(t)) return { found: false as const };
+  const hit = (await ctx.db.query(`SELECT o.id FROM sales o WHERE upper(o.tracking) = $1 AND o.shipped_at IS NOT NULL${andSql(queueSql(ctx, readQueue(ctx)))} ORDER BY o.id DESC LIMIT 1`, [t]))[0];
+  if (!hit) return { found: false as const };
+  const from = await getOrder(ctx, num(hit.id));
+  const head = await swapHead(ctx.db, from.id);
+  const parcel = { id: from.id, ref: from.ref, customerName: from.customerName, items: itemsText(from), total: Math.round(from.total) };
+  const way = swapWayOf({ followStatus: from.followStatus, extStatus: from.extStatus, shippedAt: from.shippedAt }, head.kind);
+  if (way === null) {
+    // still with the company: its last status may just not be read yet (Pilotix reads them every 30 minutes) — the
+    // bubble reads this parcel again at once (delivery.syncOne) and asks once more
+    const onTheRoad = !!head.viaApi && ['shipped', 'out_for_delivery', 'failed', 'alert', 'returning'].includes(from.followStatus ?? '');
+    return { found: true as const, parcel, allowed: false as const, why: from.extStatus ? `${head.companyName ?? 'La société'} : ${from.extStatus}` : null, readAgain: onTheRoad };
+  }
+  const c = await swapCandidates(ctx, from.id);
+  const deskIds = [...new Set(c.rows.filter((x) => x.isStopdesk && x.stopdeskId).map((x) => x.stopdeskId!))];
+  const deskName = new Map<number, string>((deskIds.length ? await ctx.db.query('SELECT id, name FROM stopdesks WHERE id = ANY($1)', [deskIds]) : []).map((r: any) => [num(r.id), String(r.name ?? '')]));
+  const kept = new Map<number, CommuneName[] | null>();
+  const cands = [];
+  for (const x of c.rows.slice(0, 10)) {
+    const w = oldWilaya(x.wilayaId);
+    cands.push({
+      id: x.id,
+      ref: x.ref,
+      name: String(x.customerName || 'Client').slice(0, 100),
+      phone: intl(x.phone),
+      phone2: intl(x.phone2),
+      /** ZR's own words for its two kinds: « À domicile » (home), « Stopdesk » (pickup-point) */
+      type: x.isStopdesk ? ('pickup-point' as const) : ('home' as const),
+      wilaya: w,
+      wilayaName: WILAYAS[w - 1] ?? String(w),
+      commune: x.commune || '',
+      zrCommune: x.isStopdesk ? null : await companyCommune(ctx, head.companyId, x.wilayaId, x.commune || '', kept),
+      street: x.isStopdesk ? '' : String(x.address || x.commune || '').slice(0, 200),
+      desk: x.isStopdesk && x.stopdeskId ? (deskName.get(x.stopdeskId) ?? null) : null,
+      total: Math.round(x.total),
+      sameWilaya: x.sameWilaya,
+      packed: x.followStatus === 'prepared',
+    });
+  }
+  return { found: true as const, parcel, allowed: true as const, company: c.company, sameWilayaOnly: c.sameWilayaOnly, courier: c.courier, cands };
 }
 
 export async function swapParcel(ctx: Ctx, fromId: number, toId: number, note?: string | null) {
@@ -1914,6 +1994,9 @@ export const suiviProcs = {
   'suivi.swapCandidates': proc(['suivi', 'confirmation'], z.object({ fromId: id, q: z.string().max(100).optional() }), (ctx, i) => swapCandidates(ctx, i.fromId, i.q)),
   'suivi.swap': proc(['suivi', 'confirmation'], z.object({ fromId: id, toId: id, note: z.string().max(500).nullable().optional() }), (ctx, i) => swapParcel(ctx, i.fromId, i.toId, i.note)),
   'suivi.swapTarget': proc(['suivi', 'confirmation'], z.object({ id }), (ctx, i) => swapTarget(ctx, i.id)),
+  /** The Pilotix extension's bubble on ZR's « Swaps » page (apps/extension/zr.js): the parcel open in ZR's swap window
+   *  and the orders that can take it, as ZR's form asks for them. */
+  'suivi.zrSwapCard': proc(['suivi', 'confirmation'], z.object({ tracking: z.string().min(4).max(60) }), (ctx, i) => zrSwapCard(ctx, i.tracking)),
   /** « Annuler le swap »: a swap made in Pilotix alone goes back (one made at the company by API never does). */
   'suivi.unswap': proc(['suivi', 'confirmation'], z.object({ id }), (ctx, i) => unswapParcel(ctx, i.id)),
 

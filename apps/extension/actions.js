@@ -11,4 +11,8 @@ export const PILOTIX_ACTIONS = Object.freeze({
   'spy.libraryInfo': { from: ['www.facebook.com', 'web.facebook.com'] },
   // Pilotix's numbers in Meta's Ads Manager (adsmanager.js and its list, adspanel.js)
   'ads.extNumbers': { from: ['adsmanager.facebook.com', 'business.facebook.com'] },
+  // the bubble on ZR's own « Swaps » page (zr.js): the parcel open in ZR's swap window and the orders that can take it,
+  // then that parcel read again from ZR once the agent has clicked « Continuer » (a swap made there goes on its new order)
+  'suivi.zrSwapCard': { from: ['app.zrexpress.app'] },
+  'delivery.syncOne': { from: ['app.zrexpress.app'] },
 });

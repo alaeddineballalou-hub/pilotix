@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Pilotix",
-  "version": "2.0.0",
-  "description": "Pilotix dans votre Chrome : AI Spy (pubs Facebook des concurrents, prix de leurs sites), Envoyer photos et la fiche client sur WhatsApp Web, vos chiffres Pilotix dans le Gestionnaire de publicités.",
+  "version": "2.1.0",
+  "description": "Pilotix dans votre Chrome : AI Spy (pubs Facebook des concurrents, prix de leurs sites), Envoyer photos et la fiche client sur WhatsApp Web, vos chiffres Pilotix dans le Gestionnaire de publicités, et la bulle Pilotix dans les « Swaps » de ZR.",
   "minimum_chrome_version": "116",
   "background": {
     "service_worker": "background.js",
@@ -63,6 +63,16 @@
         "adsmanager.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://app.zrexpress.app/*"
+      ],
+      "js": [
+        "zrform.js",
+        "zr.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
@@ -97,6 +107,14 @@
         "https://adsmanager.facebook.com/*",
         "https://business.facebook.com/*"
       ]
+    },
+    {
+      "resources": [
+        "fonts/rubik-latin.woff2"
+      ],
+      "matches": [
+        "https://app.zrexpress.app/*"
+      ]
     }
   ],
   "permissions": [
@@ -110,6 +128,7 @@
     "https://web.facebook.com/*",
     "https://*.fbcdn.net/*",
     "https://web.whatsapp.com/*",
+    "https://app.zrexpress.app/*",
     "https://pilotix.online/*",
     "https://direct.pilotix.online/*"
   ],

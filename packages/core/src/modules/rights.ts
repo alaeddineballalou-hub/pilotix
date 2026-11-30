@@ -302,6 +302,8 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'suivi.claimUpdate': 'act:suivi.claim',
   'suivi.claimSync': 'act:suivi.claim',
   'suivi.swap': 'act:suivi.swap',
+  // the extension's bubble on ZR's own « Swaps » page: what to type there (the people who swap only)
+  'suivi.zrSwapCard': 'act:suivi.swap',
   'suivi.unswap': 'act:suivi.swap',
   // read one parcel again now (« J’ai fait le swap dans ZR »): may put a swap made at ZR on its order
   'delivery.syncOne': 'act:suivi.swap',

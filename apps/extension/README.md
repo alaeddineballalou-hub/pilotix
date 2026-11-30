@@ -31,6 +31,14 @@ anciennes, **Pilotix Spy** et **Pilotix WhatsApp** : retirez-les de `chrome://ex
   jours, le coût par commande confirmée et où il est par rapport au bid limit du produit (sous le bid limit, au-dessus,
   alert limit × 1,33, stop limit × 1,58) ; le bouton « Pilotix » en bas à droite ouvre la liste de toutes vos pubs (7,
   14 ou 30 jours). Une commande compte pour une pub quand elle est venue par son lien.
+- **Swaps de ZR** (`app.zrexpress.app/parcel-swap`) : quand la fenêtre « Créer une demande de swap » de ZR est ouverte
+  sur un colis, une bulle Pilotix (en bas à gauche) dit combien de commandes peuvent le prendre. Un clic ouvre la carte :
+  ces commandes (exactement les mêmes produits, la même wilaya d’abord : la liste du Swap de Pilotix) et, pour celle
+  choisie, chaque case que ZR demande : verte quand la case de ZR l’a déjà, rouge quand elle a encore autre chose (ZR
+  ouvre sa fenêtre avec le téléphone et l’adresse de l’ANCIEN client). Un bouton copier par ligne, et « Remplir dans
+  ZR » tape les cases rouges dans la fenêtre de ZR. L’agent vérifie et clique lui-même sur « Continuer » de ZR : Pilotix
+  ne crée jamais le swap. Quand la fenêtre se ferme après « Continuer », Pilotix relit le colis chez ZR tout de suite
+  et le met sur la commande du nouveau client.
 
 L’extension n’a pas de compte Pilotix à elle : tout ce qu’elle montre ou enregistre passe par **votre onglet Pilotix
 ouvert** dans ce Chrome, avec vos droits. Gardez Pilotix ouvert (et connecté).
@@ -51,6 +59,9 @@ ouvert** dans ce Chrome, avec vos droits. Gardez Pilotix ouvert (et connecté).
   « Suivre la boutique ». Gestionnaire de publicités : elle lit le nom et l’identifiant des pubs du tableau pour y
   mettre vos chiffres, et ne change rien dans le Gestionnaire. Les boutons et les chiffres sont dessinés dans un
   « shadow root » fermé ; la liste complète est une page de l’extension dans un cadre.
+- Swaps de ZR : elle lit seulement la fenêtre « Créer une demande de swap » ouverte (le numéro de suivi et les cases du
+  nouveau client), et n’y tape que sur « Remplir dans ZR ». Elle ne clique jamais sur « Continuer ». La carte est
+  dessinée dans un « shadow root » fermé : la page de ZR ne peut pas la lire.
 - Tout va **seulement à votre Pilotix** (pilotix.online, direct.pilotix.online, ou l’adresse de votre propre serveur
   que vous avez ajoutée). Aucun autre serveur. Elle ne publie, n’aime, ne commente et ne clique jamais rien.
 - Aucun code distant, aucune dépendance.
@@ -84,6 +95,8 @@ votre version est ancienne.
 L’extension cherche la zone de message et la fenêtre d’aperçu des photos de WhatsApp Web, et les pubs dans la page de
 la bibliothèque de Facebook. Si l’un d’eux change son site, Pilotix l’affiche (« WhatsApp Web n’a pas pris les
 photos », « Facebook n’a pas montré la bibliothèque de pubs ») : il faut alors mettre l’extension à jour.
+Si ZR change sa fenêtre de swap, la bulle ne la trouve plus (ou laisse des cases rouges après « Remplir dans ZR ») :
+copiez alors depuis Pilotix (Suivi › Swap), puis mettez l’extension à jour.
 
 ---
 
@@ -108,6 +121,10 @@ One free extension for Pilotix in Chrome (and Edge). Since 2.0.0 it replaces the
   « Suivre la boutique »; a tag or a follow keeps the ad in AI Spy.
 - **Ads Manager**: next to each ad, its confirmed and delivered orders of the last 7 days, the cost per confirmed order
   and where it stands against the product's bid limit; the « Pilotix » button lists every ad.
+- **ZR's Swaps**: while ZR's « Créer une demande de swap » window is open on a parcel, a Pilotix bubble lists the orders
+  that can take it (Pilotix's own Swap list) and, for the one chosen, each box ZR asks for: green when ZR's box already
+  has it, red when it still holds the old customer's. Copy buttons, and « Remplir dans ZR » types the red ones in. The
+  agent clicks ZR's « Continuer » himself; then Pilotix reads the parcel again at once.
 
 The extension has no Pilotix account of its own: everything goes through **your open Pilotix tab** in this Chrome,
 with your rights.
@@ -140,19 +157,20 @@ whatsapp.js (WhatsApp Web) ◀─ tabs.sendMessage 'attach' ── wa.js
 
 ## Files
 
-- `manifest.json`: Manifest V3, version 2.0.0.
+- `manifest.json`: Manifest V3, version 2.1.0.
 - `background.js`: the service worker (search queue, Facebook tab, reading, pictures, Pilotix addresses, asking the
   open Pilotix tab); imports `wa.js` (Envoyer photos) and `actions.js`.
 - `bridge.js`: on Pilotix pages. `whatsapp.js`: on WhatsApp Web (pastes the photos and the message). `wa-card.js` +
   `card.html/js/css`: the customer card on WhatsApp Web. `library.js`: the bar on each ad of Facebook's ad library.
-  `adsmanager.js` + `adspanel.html/js/css`: Pilotix's numbers in Ads Manager. `actions.js`: what those pieces may ask
-  Pilotix for.
+  `adsmanager.js` + `adspanel.html/js/css`: Pilotix's numbers in Ads Manager. `zrform.js` + `zr.js`: the bubble on
+  ZR's « Swaps » (`zrform.js`: how ZR's swap window reads, without the page). `actions.js`: what those pieces may ask
+  Pilotix for. `fonts/`: Rubik (Pilotix's letters, OFL licence), for the bubble.
 - `parse.js`: reading Facebook's page (`readAdLibrary`) and `fromLibrary`, a port of the one in
   `packages/core/src/modules/spy.ts` (change both together: the test compares them when `packages/core` is built).
 - `pictures.js`: small JPEG pictures. `price.js`: what an open page shows and its price in DA. `sites.js`: Pilotix
   addresses.
 - `popup.html`, `popup.js`, `popup.css`: the extension's window.
-- Tests: `npm test` (parse, price); syntax: `npm run check`.
+- Tests: `npm test` (parse, price, zrform); syntax: `npm run check`.
 - The website's build zips this folder (without `test/` and `package.json`) into `apps/web/public/pilotix.zip`, with
   `pilotix-whatsapp.zip` and `pilotix-spy.zip` as copies for the old links (`node scripts/extension-zips.mjs`). Change
   `version` in `manifest.json` (and `EXT_VERSION` in `apps/web/src/lib/spyExtension.ts`) with every change.

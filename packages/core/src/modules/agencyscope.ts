@@ -404,6 +404,9 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   'suivi.release': order('id'),
   // Swap: a parcel coming back given to another of the agency's orders
   'suivi.swapCandidates': order('fromId'),
+  // a tracking number, not an order: the action itself looks for it among the person's own parcels (queueSql), and its
+  // orders to swap with are the agency's own (swapCandidates)
+  'suivi.zrSwapCard': free,
   'suivi.swap': swapPair,
   'suivi.swapTarget': order('id'),
   'suivi.unswap': order('id'),

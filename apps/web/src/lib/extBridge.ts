@@ -4,7 +4,7 @@
 //                         what the user's Chrome read on a competitor's page (the popup's « Lire la page »)
 //                     { source: 'pilotix-ext', id, type: 'rpc', name, input }
 //                         an action for the extension's pieces on other sites (the customer card on WhatsApp Web,
-//                         buttons on Facebook's ad library, numbers in Ads Manager)
+//                         buttons on Facebook's ad library, numbers in Ads Manager, the bubble on ZR's « Swaps »)
 //   page → extension  { source: 'pilotix-page', id, type: 'site-price-done' | 'rpc-done', ok, … }
 // The extension checks the action and the site it comes from first (apps/extension/actions.js); this page checks the
 // action against its own list (EXT_ACTIONS), and the server the rights of whoever is logged in here.
@@ -44,6 +44,10 @@ export const EXT_ACTIONS: ReadonlySet<string> = new Set<string>([
   'spy.libraryAd',
   // Pilotix's numbers next to each ad in Meta's Ads Manager
   'ads.extNumbers',
+  // the bubble on ZR's own « Swaps » page: the parcel open in its swap window and the orders that can take it, then the
+  // parcel read again from ZR at once (a swap just made there goes on its new order)
+  'suivi.zrSwapCard',
+  'delivery.syncOne',
 ]);
 
 const num = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);
