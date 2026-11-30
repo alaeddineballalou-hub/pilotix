@@ -784,6 +784,8 @@ dialog.modal::backdrop { background: rgba(10, 15, 20, .55); }
 .kpi.carrier .badge { margin-top: auto; }
 .qtools { gap: 8px; }
 .qpanel { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--raise); }
+/* a phone: one filter per line (the bar's two columns, made for its « Filtres » button, put the fields on each other) */
+@media (max-width: 760px) { .filters.qpanel { grid-template-columns: minmax(0, 1fr); } }
 .qcols { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 14px; align-items: center; }
 .icon-btn.qic { width: 28px; height: 28px; font-size: 14px; color: var(--navy); text-decoration: none; flex: none; }
 .icon-btn.qrm { color: var(--coral); border-color: var(--coral-soft); font-weight: 900; }

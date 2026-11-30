@@ -1,7 +1,8 @@
 // Confirmation › « Filtres » (the owner, 30 Nov 2026). With « Toutes les boutiques », the list never loads one
 // boutique's agents and products (each boutique has its own ids), so its own « Agent » and « Produit » fields had
 // nothing to pick — while the same filters, each boutique's, stood in a second bar above the list. Now the list's
-// « Filtres » holds the boutiques' own fields, and there is no second bar. « Score client » is no filter there.
+// « Filtres » holds the boutiques' own fields, and there is no second bar. « Score client » is no filter there. On a
+// phone, its fields were drawn on each other (Wilaya under Agent, Équipe under Produit…): one per line now.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -29,6 +30,11 @@ test('« Toutes les boutiques » › Confirmation: the list’s « Filtres » li
   assert.doesNotMatch(all, /<AllBar/, 'a second filter bar over the Confirmation list');
   // and the list of every boutique passes them on
   assert.match(fn(read('pages/agency/work.tsx'), 'AllConfirmation'), /filters: scope\?\.filters/);
+});
+
+test('Confirmation › « Filtres » on a phone: one field per line (the bar’s two columns put them on each other)', () => {
+  const css = read('styles/legacy.css');
+  assert.match(css, /@media \(max-width: 760px\) \{ \.filters\.qpanel \{ grid-template-columns: minmax\(0, 1fr\); \} \}/);
 });
 
 test('Confirmation › « Filtres »: no « Score client »', () => {
