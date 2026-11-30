@@ -10,7 +10,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { store } from '../../lib/store';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Creative, firstLine, LandLine, useOwnTags, useTagLabel, type View } from './spyShared';
-import { AdState, destCounts, DestSeg, inDest, KeepButton, ShopMark, TousCard, useSorter, type Dest } from './SpyTous';
+import { AdState, daysRun, destCounts, DestSeg, inDest, KeepButton, ShopMark, TousCard, useSorter, type Dest } from './SpyTous';
 
 type Product = Out<'spy.products'>[number];
 const DAY = 86_400_000;
@@ -190,7 +190,7 @@ function Tiles({ ads, productId, onOpen }: { ads: SpyAd[]; productId: number; on
             </p>
             <p className="spy-tc-when">
               {a.startedAt ? t('spy.tous.launched', { date: dateOnly(a.startedAt) }) : t('spy.tous.seen', { date: dateOnly(a.firstSeen) })} ·{' '}
-              <b>{t(a.active ? 'spy.tous.daysOn' : 'spy.tous.daysRan', { count: a.days })}</b>
+              <b>{t(a.active ? 'spy.tous.daysOn' : 'spy.tous.daysRan', { count: daysRun(a) })}</b>
             </p>
             {a.changed && Date.now() - Date.parse(a.changed.at) < 7 * DAY && (
               <p className="spy-tile-chg">

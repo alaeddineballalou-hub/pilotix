@@ -20,6 +20,10 @@ import { Creative, LandLine, type View } from './spyShared';
 type Product = Out<'spy.products'>[number];
 const DAY = 86_400_000;
 
+/** Days online: until today, or until it stopped (the last time it was seen). */
+export const daysRun = (a: Pick<SpyAd, 'active' | 'days' | 'lastSeen' | 'startedAt' | 'firstSeen'>) =>
+  a.active ? a.days : Math.max(0, Math.round((Date.parse(a.lastSeen) - Date.parse(a.startedAt ?? a.firstSeen)) / DAY));
+
 // ---------------------------------------------------------------- destination (where the ad sends the customer)
 export type Dest = 'all' | 'chat' | 'site';
 const DESTS: Dest[] = ['all', 'chat', 'site'];
@@ -368,7 +372,7 @@ export function TousCard({ ad, productId, products, busy, locked, onSort, onOpen
           <b className="ltr">{ad.price ? da(ad.price) : t('spy.tous.noPrice')}</b>
         </p>
         <p className="spy-tc-when">
-          {ad.startedAt ? t('spy.tous.launched', { date: dateOnly(ad.startedAt) }) : t('spy.tous.seen', { date: dateOnly(ad.firstSeen) })} · <b>{t(ad.active ? 'spy.tous.daysOn' : 'spy.tous.daysRan', { count: ad.days })}</b>
+          {ad.startedAt ? t('spy.tous.launched', { date: dateOnly(ad.startedAt) }) : t('spy.tous.seen', { date: dateOnly(ad.firstSeen) })} · <b>{t(ad.active ? 'spy.tous.daysOn' : 'spy.tous.daysRan', { count: daysRun(ad) })}</b>
         </p>
         {ad.changed && <ChangeLine c={ad.changed} />}
         <LandLine ad={ad} />

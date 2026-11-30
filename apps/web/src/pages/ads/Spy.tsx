@@ -22,6 +22,7 @@ import type { PageProps } from '../registry';
 import { ExtensionCard, SpySettingsView } from './SpySettings';
 import { arLang, isAr, Rich, type View } from './spyShared';
 import { CompPanel } from './SpyComp';
+import { ShopsView } from './SpyShops';
 import { AdDrawer, CompTabs, NicheEdit, nichesOf, TousPanel, useNicheLabel, type Dest } from './SpyTous';
 import './spy.css';
 
@@ -31,6 +32,8 @@ type Product = Out<'spy.products'>[number];
 type FollowedEvent = Out<'spy.followed'>['events'][number];
 /** the product's tab: one of its competitors (its page key), or « Tous » */
 const TOUS = 'tous';
+/** « Par produit » (niche › product › its competitors) or « Par concurrent » (each competitor, all products together) */
+type Vue = 'produit' | 'concurrent';
 
 /** AI Spy, or its settings (rest: ['reglages']). */
 export function Spy({ rest }: { rest?: string[] }) {
@@ -215,6 +218,7 @@ function SpyMain() {
     if (productId !== null && cd && !chosen) setTabs((x) => ({ ...x, [productId]: tab }));
   }, [productId, cd, chosen, tab]);
   const [dest, setDest] = useState<Dest>('all');
+  const [vue, setVueState] = useState<Vue>(() => (store.get('spy-vue') === 'concurrent' ? 'concurrent' : 'produit'));
   // an ad opened over the page (its video starts at once)
   const [drawer, setDrawer] = useState<SpyAd | null>(null);
   const [want, setWant] = useState<Want | null>(null);
@@ -231,6 +235,18 @@ function SpyMain() {
     setPid(id);
     store.set('spy-product', String(id));
     setDrawer(null);
+  };
+  const setVue = (x: Vue) => {
+    setVueState(x);
+    store.set('spy-vue', x);
+    setDrawer(null);
+  };
+  /** « Concurrent de : » a product → that product, on this competitor's tab. */
+  const goComp = (pid: number, pageKey: string) => {
+    setVue('produit');
+    if (pid !== productId) pick(pid);
+    setTabs((x) => ({ ...x, [pid]: pageKey }));
+    requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
   const openAt = (w: Want) => {
     if (!list.some((p) => p.id === w.productId)) {
@@ -272,9 +288,11 @@ function SpyMain() {
 
   return (
     <div className="spy view">
-      <SearchCard products={list} loading={products.isLoading} productId={productId} onPick={pick} v={v} ext={ext} search={search} source={source} settings={settings.data ?? null} />
+      <SearchCard products={list} loading={products.isLoading} productId={productId} onPick={pick} v={v} ext={ext} search={search} source={source} settings={settings.data ?? null} vue={vue} onVue={setVue} />
       {search.needExt && <ExtensionCard onClose={search.closeExt} />}
-      {products.error ? (
+      {vue === 'concurrent' ? (
+        <ShopsView products={list} onGo={goComp} />
+      ) : products.error ? (
         <ErrorBox error={products.error} onRetry={() => products.refetch()} />
       ) : productId === null ? (
         products.isLoading ? <Loading /> : <Empty>{t('spy.noProducts')}</Empty>
@@ -312,7 +330,7 @@ function SpyMain() {
 }
 
 // ---------------------------------------------------------------- search card: niche › product, source, keywords
-function SearchCard({ products, loading, productId, onPick, v, ext, search, source, settings }: { products: Product[]; loading: boolean; productId: number | null; onPick: (id: number) => void; v: View | null; ext: ExtStatus | null; search: Search; source: string; settings: Out<'spy.settings.get'> | null }) {
+function SearchCard({ products, loading, productId, onPick, v, ext, search, source, settings, vue, onVue }: { products: Product[]; loading: boolean; productId: number | null; onPick: (id: number) => void; v: View | null; ext: ExtStatus | null; search: Search; source: string; settings: Out<'spy.settings.get'> | null; vue: Vue; onVue: (v: Vue) => void }) {
   const { t } = useTranslation();
   const p = v?.product ?? products.find((x) => x.id === productId) ?? null;
   const row = products.find((x) => x.id === productId) ?? null;
@@ -352,65 +370,83 @@ function SearchCard({ products, loading, productId, onPick, v, ext, search, sour
         </div>
       </div>
 
-      <div className="spy-ctrl">
-        <div className="field spy-niche">
-          <span className="lab">
-            <label htmlFor="spy-niche">{t('spy.niche.label')}</label>
-            {row && <NicheEdit product={row} niches={niches} disabled={busy} />}
+      <div className="spy-vue">
+        <span className="lab">{t('spy.vue.label')}</span>
+        <div className="px-seg" role="group" aria-label={t('spy.vue.label')}>
+          {(['produit', 'concurrent'] as const).map((x) => (
+            <button key={x} type="button" className={vue === x ? 'on' : ''} aria-pressed={vue === x} disabled={busy && x !== vue} onClick={() => onVue(x)}>
+              <Icon name={x === 'produit' ? 'package' : 'users'} /> {t(`spy.vue.${x}`)}
+            </button>
+          ))}
+        </div>
+        {vue === 'concurrent' && (
+          <span className="spy-vue-note">
+            <Icon name="check" /> {t('spy.vue.note')}
           </span>
-          <select
-            id="spy-niche"
-            value={row?.niche ?? ''}
-            disabled={busy || !products.length}
-            onChange={(e) => {
-              // the niche's first product (its best seller)
-              const first = products.find((x) => x.niche === e.target.value);
-              if (first) onPick(first.id);
-            }}
-          >
-            {!products.length && <option value="">{loading ? t('common.loading') : '—'}</option>}
-            {niches.map((x) => (
-              <option key={x} value={x}>
-                {nicheLabel(x)} · {n(products.filter((y) => y.niche === x).length)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <span className="spy-path-ar spy-flip" aria-hidden="true">
-          <Icon name="chevr" />
-        </span>
-        <label className="field spy-prod">
-          <span className="lab">{t('spy.product')}</span>
-          <select value={productId ?? ''} disabled={busy || !products.length} onChange={(e) => e.target.value && onPick(Number(e.target.value))}>
-            {!products.length && <option value="">{loading ? t('common.loading') : '—'}</option>}
-            {inNiche.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name} · {t('spy.orders30', { n: n(x.orders30) })}
-                {x.ads ? ` · ${t('spy.adsN', { n: n(x.ads) })}` : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="field">
-          <span className="lab">{t('spy.source')}</span>
-          <a className={`spy-srcpill ${srcState}`} href="#/spy/reglages" title={t('spy.sourceTip')}>
-            <i aria-hidden="true" />
-            <b>{t(`spy.set.src.${source}.name`)}</b>
-            <span>{srcText}</span>
-          </a>
-        </div>
-        <div className="spy-go">
-          {busy && search.prog?.k === 'kw' ? (
-            <button type="button" className="btn" onClick={search.stop}>
-              <Icon name="x" /> {t('spy.search.stop')}
-            </button>
-          ) : (
-            <button type="button" className="btn primary" disabled={!v || busy || (!paid && !v.keywords.length)} onClick={() => v && search.run(v, settings?.settings.maxPerKeyword ?? 30)}>
-              <Icon name="search" /> {busy ? t('spy.search.running') : t('spy.search.go')}
-            </button>
-          )}
-        </div>
+        )}
       </div>
+
+      {vue === 'produit' && (
+        <div className="spy-ctrl">
+          <div className="field spy-niche">
+            <span className="lab">
+              <label htmlFor="spy-niche">{t('spy.niche.label')}</label>
+              {row && <NicheEdit product={row} niches={niches} disabled={busy} />}
+            </span>
+            <select
+              id="spy-niche"
+              value={row?.niche ?? ''}
+              disabled={busy || !products.length}
+              onChange={(e) => {
+                // the niche's first product (its best seller)
+                const first = products.find((x) => x.niche === e.target.value);
+                if (first) onPick(first.id);
+              }}
+            >
+              {!products.length && <option value="">{loading ? t('common.loading') : '—'}</option>}
+              {niches.map((x) => (
+                <option key={x} value={x}>
+                  {nicheLabel(x)} · {n(products.filter((y) => y.niche === x).length)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <span className="spy-path-ar spy-flip" aria-hidden="true">
+            <Icon name="chevr" />
+          </span>
+          <label className="field spy-prod">
+            <span className="lab">{t('spy.product')}</span>
+            <select value={productId ?? ''} disabled={busy || !products.length} onChange={(e) => e.target.value && onPick(Number(e.target.value))}>
+              {!products.length && <option value="">{loading ? t('common.loading') : '—'}</option>}
+              {inNiche.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name} · {t('spy.orders30', { n: n(x.orders30) })}
+                  {x.ads ? ` · ${t('spy.adsN', { n: n(x.ads) })}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="field">
+            <span className="lab">{t('spy.source')}</span>
+            <a className={`spy-srcpill ${srcState}`} href="#/spy/reglages" title={t('spy.sourceTip')}>
+              <i aria-hidden="true" />
+              <b>{t(`spy.set.src.${source}.name`)}</b>
+              <span>{srcText}</span>
+            </a>
+          </div>
+          <div className="spy-go">
+            {busy && search.prog?.k === 'kw' ? (
+              <button type="button" className="btn" onClick={search.stop}>
+                <Icon name="x" /> {t('spy.search.stop')}
+              </button>
+            ) : (
+              <button type="button" className="btn primary" disabled={!v || busy || (!paid && !v.keywords.length)} onClick={() => v && search.run(v, settings?.settings.maxPerKeyword ?? 30)}>
+                <Icon name="search" /> {busy ? t('spy.search.running') : t('spy.search.go')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {demo && (
         <p className="spy-demo" role="note">
@@ -445,8 +481,8 @@ function SearchCard({ products, loading, productId, onPick, v, ext, search, sour
           <p className="note">{t('spy.search.partial')}</p>
         </div>
       )}
-      {v && <Keywords v={v} disabled={busy} />}
-      {v && paid && (
+      {v && vue === 'produit' && <Keywords v={v} disabled={busy} />}
+      {v && paid && vue === 'produit' && (
         <label className="spy-switch">
           <input type="checkbox" checked={v.product.watch} disabled={watch.isPending} onChange={(e) => watch.mutate({ productId: v.product.id, on: e.target.checked })} />
           <span>

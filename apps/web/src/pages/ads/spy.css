@@ -561,3 +561,51 @@ html[data-theme="dark"] .spy { --spy-or-3: #F7B955; --spy-fb: #6EA8FF; --spy-gol
 .spy .btn.spy-keep.wide { width: 100%; justify-content: center; }
 .spy .btn.spy-keep.on { background: var(--navy); border-color: var(--navy); color: var(--on-navy, #fff); }
 @media (max-width: 560px) { .spy-tile-b { padding: 8px 8px 9px; gap: 5px; } .spy-tile .spy-tc-price b { font-size: 15px; } .spy-tile .spy-tc-when { font-size: 11.5px; } }
+
+/* ===== « Par concurrent » (step 3): the view switch, my competitors, one competitor's ads on every product ===== */
+.spy-vue { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.spy-vue .lab { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.spy-vue .px-seg button { display: inline-flex; align-items: center; gap: 6px; }
+.spy-vue .px-seg .bji { width: 15px; height: 15px; }
+.spy-vue-note { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: var(--c-ok-tint); color: var(--c-ok-ink); font-size: 12.5px; font-weight: 700; line-height: 1.35; }
+.spy-vue-note .bji { width: 14px; height: 14px; flex: none; }
+@media (min-width: 901px) { .spy-vue-note { margin-inline-start: auto; } }
+.spy-shops { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .spy-shops { grid-template-columns: minmax(0, 1fr); } }
+.spy-shoplist { position: sticky; top: calc(var(--px-hdr, 60px) + 12px); gap: 10px; }
+.spy .spy-shoplist h2 { font-size: 16px; }
+.spy-shoplist-in { display: flex; flex-direction: column; gap: 6px; }
+.spy-shopbtn { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px; border: 1.5px solid transparent; border-radius: 14px; background: none; font: inherit; color: var(--ink); text-align: start; cursor: pointer; }
+.spy-shopbtn:hover { background: var(--sky-soft); }
+.spy-shopbtn.on { background: var(--c-accent-tint); border-color: color-mix(in srgb, var(--spy-or, #F7A823) 55%, transparent); }
+.spy-shopbtn .spy-mark { width: 34px; height: 34px; font-size: 11.5px; }
+.spy-shopbtn-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.spy-shopbtn-t bdi { font-weight: 800; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spy-shopbtn-t small { font-size: 12px; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .spy-shoplist { position: static; padding: 10px; }
+  .spy .spy-shoplist h2 { font-size: 15px; }
+  .spy-shoplist-in { flex-direction: row; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .spy-shopbtn { flex: none; width: auto; max-width: 240px; align-items: center; padding: 6px 12px 6px 6px; border-radius: 999px; border-color: var(--line); }
+  .spy-shopbtn-t small { display: none; }
+  .spy-shopbtn .spy-mark { width: 28px; height: 28px; font-size: 10px; }
+}
+.spy-shop { gap: 12px; }
+.spy-shop-of { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.spy-prodchip { border: 1px solid var(--line); background: var(--sky-soft); color: var(--navy); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+.spy-prodchip:hover { border-color: var(--spy-or-2); }
+.spy .spy-shop-bar { justify-content: flex-start; }
+.spy-shop-q { width: 100%; }
+.spy-shop-tiles { grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); }
+@media (max-width: 560px) { .spy-shop-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* where the ad belongs */
+.spy-lab { margin: 0; display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border-radius: 10px; font-size: 12px; font-weight: 800; line-height: 1.35; }
+.spy-lab .bji { width: 13px; height: 13px; flex: none; margin-top: 1px; }
+.spy-lab bdi { min-width: 0; overflow-wrap: anywhere; }
+.spy-lab-same { background: var(--c-ok-tint); color: var(--c-ok-ink); }
+.spy-lab-like { background: var(--c-warn-tint); color: var(--c-warn-ink); }
+.spy-lab-todo { background: var(--c-accent-tint); color: var(--c-accent-ink); }
+.spy-lab-nohave { background: var(--sky-soft); color: var(--muted); }
+.spy-lab-own { background: var(--c-info-tint); color: var(--c-info-ink); }
+.spy-tile-line { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+@container (max-width: 200px) { .spy-sb { font-size: 11px; height: 30px; padding: 0 3px; } }

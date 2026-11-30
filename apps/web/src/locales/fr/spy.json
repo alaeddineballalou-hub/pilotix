@@ -613,5 +613,42 @@
     "saved": "Pub gardée pour ce produit",
     "removed": "Pub retirée de vos pubs gardées",
     "filter": "Gardées"
+  },
+  "vue": {
+    "label": "Vue",
+    "produit": "Par produit",
+    "concurrent": "Par concurrent",
+    "note": "Ses pubs restent rangées par produit : Identique à…, Similaire, pas encore trié"
+  },
+  "shops": {
+    "title": "Mes concurrents",
+    "none": "Pas encore de concurrent.",
+    "noneHelp": "Triez les pubs de « Tous » (Identique, Similaire…) : la boutique devient un concurrent du produit.",
+    "noProduct": "Gardée avec « On ne l’a pas »",
+    "online_one": "{{count}} en ligne",
+    "online_other": "{{count}} en ligne",
+    "seen_one": "{{count}} pub vue",
+    "seen_other": "{{count}} pubs vues",
+    "oldest_one": "la plus vieille : {{count}} j",
+    "oldest_other": "la plus vieille : {{count}} j",
+    "compOf": "Concurrent de :",
+    "goTab": "Ouvrir son onglet dans « {{product}} »",
+    "fb": "Facebook",
+    "status": "Statut",
+    "st": {
+      "all": "Toutes",
+      "on": "En ligne",
+      "off": "Arrêtées"
+    },
+    "search": "Chercher dans ses pubs (ex. lit, هدية)…",
+    "noAds": "Aucune de ses pubs n’est dans AI Spy.",
+    "ran_one": "a tourné {{count}} j",
+    "ran_other": "a tourné {{count}} j",
+    "lab": {
+      "same": "Identique à {{product}}",
+      "like": "Similaire à {{product}} · vous ne le vendez pas",
+      "nohave": "On ne l’a pas · gardée chez lui",
+      "todo": "Pas encore trié · {{product}}"
+    }
   }
 }

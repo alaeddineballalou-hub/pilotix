@@ -139,3 +139,6 @@ export const adLibraryUrl = (q: string, country = 'DZ') =>
   `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=${country}&q=${encodeURIComponent(q)}&search_type=keyword_unordered&media_type=all`;
 /** One ad in Facebook's Ad Library. */
 export const adUrl = (adId: string) => `https://www.facebook.com/ads/library/?id=${encodeURIComponent(adId)}`;
+/** All the ads of one Facebook page in its Ad Library, running and stopped (« Par concurrent »). */
+export const pageLibraryUrl = (pageId: string, country = 'DZ') =>
+  `https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=${country}&view_all_page_id=${encodeURIComponent(pageId)}&media_type=all`;
