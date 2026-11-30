@@ -37,7 +37,11 @@ The next run applies it.
 - Options: A) create a private Backblaze B2 bucket + a key for that bucket only, then enter it in the control room
   (Sauvegardes › Copie hors du serveur) with a long passphrase you keep away from the server (recommended)
   B) another off-site place you already pay for (tell which)  C) accept the risk for now
-- Answer:
+- Answer: A — Backblaze B2 (30 Nov 2026). **The owner does the steps himself** (the autopilot never creates accounts or
+  types keys or passphrases): create the B2 account, a private bucket and an application key for that bucket only, then
+  enter bucket, keyID, applicationKey and a passphrase of 16+ characters in the control room (Sauvegardes › Copie hors du
+  serveur), and keep the passphrase away from the server. **Keep D7 open until `/var/log/pilotix-backup.log` or the
+  control room shows a copy sent off-site**; then close it (a check of the log is read-only).
 
 ### D3 — Where alerts go
 - Status: closed
