@@ -3,6 +3,23 @@
 Statuses: `todo` · `doing` · `held` (waits for a decision) · `blocked` (failed review / no safe path) · `done`.
 Runs take the first runnable `todo` from the top. Procedure: [RUNNER.md](RUNNER.md).
 
+## Owner priority (30 Nov 2026): clean duplication, then one place for each rule
+
+Runs after P0-01. Other agents also commit to `main` (e.g. 87b41d65 "shared active-order duplicate predicate"):
+check `git log` and build on their work, never redo or undo it. Behavior for merchants MUST stay the same — this is
+moving rules to one place, not changing them. Scan stays on everywhere.
+
+| ID | Task | Needs | Decisions | Risk | Status | Commit / evidence |
+|---|---|---|---|---|---|---|
+| C-01 | Duplication + unused-code register → `docs/duplication.md`: every business rule defined in more than one place (order statuses, transitions, permissions, feature flags, fees, API shapes, wilaya maps…) with all file:line locations; unused files/exports found with Knip (dev-only tool) and checked for dynamic imports, workers, config, extensions, mobile before listing as unused. | P0-01 | — | normal | todo | |
+| P0-02 | (moved up) Baseline — see Phase 0. | P0-01 | — | normal | todo | |
+| P0-08 | (moved up) CI order journey test — see Phase 0. Safety net before C-02…C-06. | P0-02 | — | high | todo | |
+| C-02 | Remove confirmed-unused code from C-01, small batches, one area per change. Typecheck, tests, build and smoke test unchanged. | C-01, P0-08 | — | normal | todo | |
+| C-03 | Order statuses + transitions: one canonical definition (status list, allowed from→to, who may do it) in `packages/core` or `packages/shared`; every server and web caller uses it; duplicates deleted. Same behavior as today. | C-01, P0-08 | — | high | todo | |
+| C-04 | Permissions: one canonical role × action definition; every server check reads it; the web reads the same definition to show/hide. Write `docs/access-matrix.md` from it. | C-01, P0-08 | — | high | todo | |
+| C-05 | Feature registry: stable feature IDs + per-tenant on/off in one place, enforced on the server, read by web, mobile, jobs. All features stay on as they are today. | C-04 | — | high | todo | |
+| C-06 | Shared API contracts: request/response Zod schemas in `packages/shared`, used by server and web; fix any mismatch found as its own change. | C-01, P0-08 | — | high | todo | |
+
 ## Phase 0 — Safety net and discovery
 
 | ID | Task | Needs | Decisions | Risk | Status | Commit / evidence |
