@@ -299,6 +299,14 @@ goes in its own commit.
 ### 10.3 Exports with no reference anywhere (36) — candidates for C-02
 The name appears nowhere else in the repo and only once (its declaration) in its own file:
 
+**C-02 (30 Nov 2026): 32 removed**, rechecked first with `git grep -w` on `origin/main` (still one reference each), plus
+the imports they left unused (`SettingsMap` in `admin.ts`, `useMemo`/`useSession` in `web/lib/rights.ts`, `i18n` in
+`web/pages/dashboard/util.tsx`, `assertPublicAddress` in `couriers/util.ts`). `assertPublicUrl` was removed after
+checking the « API personnalisée » path: `couriers/custom.ts` calls only `http()`, which sends every request through
+`publicFetch` (public IPs checked on connect, `publicOnly` = no redirects). **Kept on purpose:** the test hooks
+`_cuts`, `_watch`, `_roads` and `setSmartScorer` (seams for tests / the « Smart » scorer, not dead logic).
+The dependencies of §10.2 are a separate batch (C-02b).
+
 | Kind | Place |
 |---|---|
 | value | `server/cuts.ts:104` `_cuts`, `web/lib/watch.ts:198` `_watch`, `web/lib/roads.ts:77` `_roads` (test hooks with no test; intentional hooks, confirm before deleting) |
