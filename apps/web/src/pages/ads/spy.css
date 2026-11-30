@@ -609,3 +609,6 @@ html[data-theme="dark"] .spy { --spy-or-3: #F7B955; --spy-fb: #6EA8FF; --spy-gol
 .spy-lab-own { background: var(--c-info-tint); color: var(--c-info-ink); }
 .spy-tile-line { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 @container (max-width: 200px) { .spy-sb { font-size: 11px; height: 30px; padding: 0 3px; } }
+/* a narrow tile (two on a phone): the 4 buttons one under the other, never cut */
+.spy-tile-b { container-type: inline-size; }
+@container (max-width: 190px) { .spy-tile-b .spy-sbs { grid-template-columns: minmax(0, 1fr); } .spy-tile-b .spy-sb { height: 30px; } }
