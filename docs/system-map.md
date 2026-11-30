@@ -257,6 +257,7 @@ way). There is **no lint step** and **no order-journey test** yet (that is P0-08
 1. **Two Redis snapshot files are committed**: `dump.rdb` (~89 KB, at the root) and `apps/web/src/dump.rdb` (~53 KB).
    Commits changed them up to 19 Nov 2026, and `.gitignore` does not cover `*.rdb`. Their contents were not opened.
    They may hold sessions or queue data, so this needs the owner (decision D6).
+   **Done 30 Nov 2026** (D6 answer A): both removed from the tree and `*.rdb` added to `.gitignore`.
 2. Direct `follow_status` writers outside `setFollow` (§5). They risk skipping stock or money side effects.
 3. A second copy of the stock reservation SQL (`orders.ts` ~L2176) that may disagree with `stockquery.ts`.
 4. Three commission and pay models: `management-plans.ts`, `pay.ts`, and the unused `compensation.ts`.
