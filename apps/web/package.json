@@ -13,13 +13,13 @@
     "build:server": "node ../../scripts/extension-zips.mjs && vite build"
   },
   "dependencies": {
-    "@capacitor/android": "7.6.10",
-    "@capacitor/core": "7.6.10",
-    "@capacitor/ios": "7.6.10",
+    "@capacitor/android": "7.6.11",
+    "@capacitor/core": "7.6.11",
+    "@capacitor/ios": "7.6.11",
     "@pilotix/shared": "2.0.0",
-    "@tanstack/react-query": "5.108.0",
+    "@tanstack/react-query": "5.108.4",
     "@tanstack/react-table": "8.21.3",
-    "@tanstack/react-virtual": "3.14.26",
+    "@tanstack/react-virtual": "3.14.28",
     "i18next": "23.16.8",
     "idb-keyval": "6.3.0",
     "react": "18.3.1",
@@ -27,16 +27,16 @@
     "react-i18next": "15.7.4",
     "socket.io-client": "4.8.4",
     "@pilotix/core": "3.0.0",
-    "@electric-sql/pglite": "0.5.17",
+    "@electric-sql/pglite": "0.6.0",
     "bcryptjs": "2.4.3",
     "zod": "3.25.76",
     "@zxing/browser": "0.2.1",
     "@zxing/library": "0.23.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "mediabunny": "1.66.1"
+    "mediabunny": "1.66.5"
   },
   "devDependencies": {
-    "@capacitor/cli": "7.6.10",
+    "@capacitor/cli": "7.6.11",
     "@types/react": "18.3.12",
     "@types/react-dom": "18.3.1",
     "@vitejs/plugin-react": "4.7.0",
