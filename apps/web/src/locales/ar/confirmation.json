@@ -167,6 +167,7 @@
     "assign": "إسناد إلى وكيل",
     "agencyGroup": "وكالتك",
     "teamGroup": "فريقك",
+    "agencyHint": "هي تختار وكيلها",
     "status": "حالة التأكيد",
     "block": "حظر الزبون",
     "selected_zero": "{{count}} محدد",

@@ -17,7 +17,7 @@ import { reasonCode } from './pilotlearn';
 import { checkRules } from './pilotchecks';
 import { blackNumbers, shareBlacklist } from './sharedblacklist';
 import { withNewWilayas } from '../newwilayas';
-import { agencyNames, confirmationAgencies } from './agencies';
+import { agencyNames, confirmationAgencies, sideNameOf } from './agencies';
 
 // ---------------------------------------------------------------- sub-pages
 export const CONF_SUBS = {
@@ -1704,14 +1704,15 @@ export const confirmationProcs = {
   }),
   /** For every screen: names of users and delivery companies (to write order history in words), and the WhatsApp message. */
   'orders.uiMeta': proc(null, z.object({}), async (ctx) => {
-    const [shop, people, companies, calls] = await Promise.all([getSetting(ctx.db, 'shop'), ctx.db.query('SELECT id, name FROM profiles'), ctx.db.query('SELECT id, name FROM delivery_companies'), getSetting(ctx.db, 'calls')]);
+    const [shop, people, companies, calls, nameOf] = await Promise.all([getSetting(ctx.db, 'shop'), ctx.db.query('SELECT id, name, agency_id FROM profiles'), ctx.db.query('SELECT id, name FROM delivery_companies'), getSetting(ctx.db, 'calls'), sideNameOf(ctx)]);
     return {
       shopName: shop.name,
       whatsappTemplate: shop.whatsappTemplate,
       cancelAfterNoAnswer: calls.cancelAfterNoAnswer,
       /** the try at which the agent sends the shop's first message (Management › Statuts › « Messages client ») */
       messageAtTry: messageTry(calls),
-      names: Object.fromEntries([...people.map((p: any) => [String(p.id), p.name as string]), ...companies.map((c: any) => [`c${c.id}`, c.name as string])]) as Record<string, string>,
+      // (an agency's person: the agency, for the store's side — sideNameOf)
+      names: Object.fromEntries([...people.map((p: any) => [String(p.id), nameOf(numOrNull(p.agency_id), p.name as string)]), ...companies.map((c: any) => [`c${c.id}`, c.name as string])]) as Record<string, string>,
     };
   }),
   'confirmation.counts': proc(['confirmation'], z.object({}), async (ctx) => {

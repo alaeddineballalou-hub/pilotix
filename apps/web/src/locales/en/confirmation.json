@@ -169,6 +169,7 @@
     "assign": "Assign an agent",
     "agencyGroup": "Your agency",
     "teamGroup": "Your team",
+    "agencyHint": "It picks its own agent",
     "status": "Confirmation status",
     "block": "Block the customer",
     "delete": "Delete",

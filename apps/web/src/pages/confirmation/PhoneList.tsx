@@ -27,6 +27,7 @@ import { OriginChip } from '../orders/OrderPath';
 import { StageTag } from './stages';
 import { NextAction, TryDots } from './counters';
 import { useAgentName } from '../../lib/agentName';
+import { AssignOptions, type PickOption } from '../../ui/assignOptions';
 
 /** a queue row: the order with its call countdown */
 /** (`tries`: its own shop's number of tries, when the list holds several shops' orders) */
@@ -287,10 +288,6 @@ export function PickToggle(p: { on: boolean; allOn: boolean; onToggle: () => voi
  * « Assigner » on phones, several orders at once: the ticked orders to one agent (the phone's own list of names), or
  * back to nobody. Fixed at the bottom of the screen while ticking.
  */
-/** A choice of the phone's list: `group` puts it under a title (« Votre agence », « Votre équipe »), `ic` / `av` / `sub`
- *  draw an icon or a person's initials and a small line (ui/SelectPicker). */
-export type PickOption = { value: string; label: string; group?: string; ic?: string; av?: string; sub?: string };
-
 export function PickBar(p: { n: number; options: PickOption[]; anyAgent: boolean; onGive: (value: string | null) => Promise<unknown> | void; placeholderHidden?: boolean }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -468,30 +465,7 @@ function GivePick({ order }: { order: Order }) {
         <option value="">{t('confirmation.ph.nobody')}</option>
         {atAgency !== null && !agencies.some((a) => a.id === atAgency) && <option value={cur}>{who.conf(order) ?? '—'}</option>}
         {atAgency === null && order.agentId != null && !agents.some((a) => a.id === order.agentId) && <option value={cur}>{order.agentName ?? '—'}</option>}
-        {agencies.length > 0 && (
-          <optgroup label={t('confirmation.tb.agencyGroup')}>
-            {agencies.map((a) => (
-              <option key={`a${a.id}`} value={`a${a.id}`}>
-                {a.name}
-              </option>
-            ))}
-          </optgroup>
-        )}
-        {agencies.length > 0 ? (
-          <optgroup label={t('confirmation.tb.teamGroup')}>
-            {agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </optgroup>
-        ) : (
-          agents.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))
-        )}
+        <AssignOptions to={{ agencies, agents }} />
       </select>
     </label>
   );

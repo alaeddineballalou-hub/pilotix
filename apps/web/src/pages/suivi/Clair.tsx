@@ -12,6 +12,7 @@ import { callWhen, da, when, wilayaName } from '../../lib/format';
 import { useRpc } from '../../lib/query';
 import { AgencyChip, Empty, Icon, RemovableChip } from '../../ui/kit';
 import { useAgentName } from '../../lib/agentName';
+import { AssignOptions, type AssignTo } from '../../ui/assignOptions';
 import { Sheet } from '../../ui/Sheet';
 import { AskCall, AskMsg, HistoryButton } from '../confirmation/History';
 import { rpc } from '../../lib/backend';
@@ -411,53 +412,9 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
   );
 }
 
-/** A person's initials, for the lists of people (« Assigner un agent »): the first letter of the first two words —
- *  « Ali Mansouri » → « AM », « Riad (Suivi) » → « R », « Moh-streameur » → « M ». */
-export const initialsOf = (name: string) =>
-  name
-    .replace(/\(.*?\)/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .map((w) => Array.from(w).find((c) => /\p{L}/u.test(c)) ?? '')
-    .filter(Boolean)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-
-/** Who the ticked alerts can be given to: the seller's agency doing his Suivi (one line), then the giver's own people. */
-export interface GiveTo {
-  agencies: { id: number; name: string }[];
-  agents: { id: number; name: string }[];
-}
-
-/** « Assigner un agent »'s choices (the owner's design 3, 30 Nov 2026): « Votre agence » with its icon and « Elle choisit
- *  son agent », then « Votre équipe » with each person's initials (ui/SelectPicker draws them). An agency's value is
- *  « a<id> ». */
-export function GiveOptions({ to }: { to: GiveTo }) {
-  const { t } = useTranslation();
-  const people = to.agents.map((a) => (
-    <option key={a.id} value={a.id} data-av={initialsOf(a.name)}>
-      {a.name}
-    </option>
-  ));
-  if (!to.agencies.length) return <>{people}</>;
-  return (
-    <>
-      <optgroup label={t('confirmation.tb.agencyGroup')}>
-        {to.agencies.map((a) => (
-          <option key={`a${a.id}`} value={`a${a.id}`} data-ic="briefcase" data-sub={t('suivi.give.agencyHint')}>
-            {a.name}
-          </option>
-        ))}
-      </optgroup>
-      <optgroup label={t('confirmation.tb.teamGroup')}>{people}</optgroup>
-    </>
-  );
-}
-
 /** The computer's bar over a manager's alerts (the owner, 26 Nov 2026: like Confirmation's): the ticked alerts to the
  *  seller's agency or to someone of the giver's own team, or back to nobody (an agency's alerts stay with it). */
-export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onClear }: { rows: ClairRow[]; to: GiveTo; removable: boolean; onGive: (rows: ClairRow[], agentId: number | null) => void; onGiveAgency: (rows: ClairRow[], agencyId: number) => void; onClear: () => void }) {
+export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onClear }: { rows: ClairRow[]; to: AssignTo; removable: boolean; onGive: (rows: ClairRow[], agentId: number | null) => void; onGiveAgency: (rows: ClairRow[], agencyId: number) => void; onClear: () => void }) {
   const { t } = useTranslation();
   const n = rows.length;
   const none = n === 0;
@@ -496,7 +453,7 @@ export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onClear }: 
             <option value="" hidden>
               {t('confirmation.tb.assign')}
             </option>
-            <GiveOptions to={to} />
+            <AssignOptions to={to} />
           </select>
         </label>
         <button

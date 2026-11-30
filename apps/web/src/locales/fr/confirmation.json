@@ -169,6 +169,7 @@
     "assign": "Assigner un agent",
     "agencyGroup": "Votre agence",
     "teamGroup": "Votre équipe",
+    "agencyHint": "Elle choisit son agent",
     "status": "Statut de confirmation",
     "block": "Bloquer le client",
     "delete": "Supprimer",

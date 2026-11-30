@@ -113,6 +113,16 @@ test('Suivi › « Assigner un agent »: the seller gives alerts to his agency o
   await call('suivi.assign', chiefC, { ids: [s1, a1], agentId: ali });
   assert.deepEqual(await side(s1), { agency: ag, agent: ali });
   assert.deepEqual(await side(a1), { agency: ag, agent: ali });
+  // the history: the seller reads the agency where an agency's person acted or was given the alert, never the person
+  // (the owner, 30 Nov 2026); the agency's people still read their own names
+  const sellerNames: any = ((await call('orders.uiMeta', admin, {})) as any).names;
+  assert.equal(sellerNames[String(ali)], 'The Closer');
+  assert.equal(sellerNames[String(nadia)], 'Nadia');
+  const given = ((await call('orders.events', admin, { id: a1 })) as any[]).filter((e) => e.kind === 'assign').pop();
+  assert.equal(given.userName, 'The Closer');
+  assert.equal(sellerNames[String(given.toValue)], 'The Closer');
+  assert.equal((((await call('orders.uiMeta', chiefC, {})) as any).names)[String(ali)], 'Ali');
+  assert.equal(((await call('orders.events', chiefC, { id: a1 })) as any[]).filter((e) => e.kind === 'assign').pop().userName, 'Samir');
   // never to the store's team; a plain agency agent never gives
   await assert.rejects(call('suivi.assign', chiefC, { ids: [a2], agentId: nadia }), /pas un agent de suivi de votre agence/);
   await assert.rejects(call('suivi.assign', at(await as(t, ag, 'ali@closer.dz', PW)), { ids: [a2], agentId: ali }), /chef de l’agence ou un chef d’équipe/);

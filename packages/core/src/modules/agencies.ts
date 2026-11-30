@@ -46,7 +46,7 @@ import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
 import { can } from './rights';
 import { cleanPrices } from '../platform/shops';
-import { sellersOrNull } from './agencyscope';
+import { agencyOf, sellersOrNull } from './agencyscope';
 import { contractBill, contractTerms, decideTerms } from './planledger';
 import { sellerBonusTerms } from './bonusrules';
 import { marketerMonth } from './marketers';
@@ -306,6 +306,17 @@ export async function partnerAgencies(ctx: Ctx): Promise<{ id: number; name: str
   if (!ctx.t || !ctx.shop || ctx.shop.kind === 'agency' || ctx.shop.kind === 'marketer') return [];
   const links = (await ctx.t.platform.query(`${LINK_SQL} WHERE l.store_id = $1 AND l.status = 'active' AND a.kind = 'agency' ORDER BY a.name`, [ctx.shop.id])).map(toLink);
   return links.filter((L) => L.agencyOk).map((L) => ({ id: L.info.agency.id, name: L.info.agency.name, tasks: [...L.info.tasks] }));
+}
+
+/**
+ * How a person is named in an order's history (the owner's rule, 26 Nov 2026 — « the seller never sees the agency's
+ * agents » —, the history too since 30 Nov 2026): a person of an agency is shown as that agency, unless he is on the
+ * reader's own side (an agency's people see each other); the store's own people as they are.
+ */
+export async function sideNameOf(ctx: Ctx): Promise<(agencyId: number | null, name: string) => string> {
+  const mine = agencyOf(ctx);
+  const names = new Map((await agencyNames(ctx).catch(() => [])).map((a) => [a.id, a.name]));
+  return (agencyId, name) => (agencyId === null || agencyId === mine ? name : names.get(agencyId) || 'Agence');
 }
 
 /** The names of the store's agencies, for its screens (an agency's order shows the agency, never its agent). */

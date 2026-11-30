@@ -14,6 +14,7 @@ import { store } from '../../lib/store';
 import { AgencyChip, ErrorBox, Field, Help, Icon, Loading, Pager, RemovableChip, SortTh, StageBar, StatusBadge } from '../../ui/kit';
 import { AgentFilter, agencyPick } from '../../ui/filters';
 import { useAgentName } from '../../lib/agentName';
+import { AssignOptions, assignPicks } from '../../ui/assignOptions';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
 import { colDrag, ColumnMenu, DensitySwitch, useDensity, useResizable, useTableColumns } from '../../ui/ColumnMenu';
@@ -890,7 +891,8 @@ export function Queue({
                   <PickBar
                     n={selected.length}
                     // the seller's agency first (its orders go to the agency, never to one of its agents), then his team
-                    options={[...agencies.map((a) => ({ value: `a${a.id}`, label: a.name })), ...options.map((a) => ({ value: String(a.id), label: a.name }))]}
+                    options={assignPicks(t, { agencies, agents: options })}
+                    placeholderHidden
                     anyAgent={selected.some((r) => r.agentId && !who.confAgency(r))}
                     onGive={(v) => (v?.startsWith('a') ? giveAgency(selected, Number(v.slice(1))) : assign(selected, v ? Number(v) : null))}
                   />
@@ -1157,31 +1159,10 @@ function Toolbar(p: {
                 if (v) p.onAssign(p.rows, v);
               }}
             >
-              <option value="">{t('confirmation.tb.assign')}</option>
-              {p.agencies?.length ? (
-                <>
-                  <optgroup label={t('confirmation.tb.agencyGroup')}>
-                    {p.agencies.map((a) => (
-                      <option key={`a${a.id}`} value={`a${a.id}`}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label={t('confirmation.tb.teamGroup')}>
-                    {p.agents.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                </>
-              ) : (
-                p.agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))
-              )}
+              <option value="" hidden>
+                {t('confirmation.tb.assign')}
+              </option>
+              <AssignOptions to={{ agencies: p.agencies ?? [], agents: p.agents }} />
             </select>
           </label>
         )}

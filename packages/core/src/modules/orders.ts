@@ -2601,7 +2601,7 @@ export const ordersProcs = {
   'orders.events': proc(null, z.object({ id }), async (ctx, { id }) => {
     const o = await getOrder(ctx, id);
     let rows = await ctx.db.query(
-      'SELECT e.*, p.name AS user_name FROM order_events e LEFT JOIN profiles p ON p.id = e.user_id WHERE e.order_id = $1 ORDER BY e.at, e.id',
+      'SELECT e.*, p.name AS user_name, p.agency_id AS user_agency FROM order_events e LEFT JOIN profiles p ON p.id = e.user_id WHERE e.order_id = $1 ORDER BY e.at, e.id',
       [id],
     );
     // Affectation automatique › « réinitialiser l'historique »: an agent given an order again sees it from his turn
@@ -2634,6 +2634,9 @@ export const ordersProcs = {
       ? autoSourceOf({ landing: src.landing_id != null, chat: src.conversation_id != null, lead: !!utm?.leadgen_id, sheet: !!src.sheet, site: src.ext_order_id != null, source: src.source })
       : null;
     const createdAt = rows.find((r: any) => r.kind === 'created')?.at;
+    // who did it: an agency's person is the agency for the store's side (agencies.ts › sideNameOf; imported here, not at
+    // the top: agencies.ts imports this module)
+    const nameOf = await (await import('./agencies')).sideNameOf(ctx);
     return rows.map(
       (r: any): OrderEvent => {
         const data = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
@@ -2644,7 +2647,7 @@ export const ordersProcs = {
         const own = (r.kind === 'created' || r.kind === 'follow_status') && data?.by ? String(data.by) : null;
         const by = own ?? courierWho(r.kind, r.note, data, src?.company ?? null) ?? (withOrder ? made : null);
         return {
-          id: num(r.id), orderId: num(r.order_id), at: iso(r.at), userId: by ? null : numOrNull(r.user_id), userName: by ?? r.user_name, kind: r.kind, fromValue: r.from_value, toValue: r.to_value, note: r.note,
+          id: num(r.id), orderId: num(r.order_id), at: iso(r.at), userId: by ? null : numOrNull(r.user_id), userName: by ?? (r.user_name == null ? r.user_name : nameOf(numOrNull(r.user_agency), String(r.user_name))), kind: r.kind, fromValue: r.from_value, toValue: r.to_value, note: r.note,
           ...(d ? { undo: { area: d.area === 'follow' ? 'follow' : 'conf', by: d.by ?? null, at: d.at ? iso(d.at) : iso(r.at) } } : {}),
           ...(r.kind === 'conf_status' && data?.busy ? { busyTry: num(data.att) + 1 } : {}),
           // (a « Rappel »: its time and the try it stays on — « À rappeler · 18:00 · Tentative 02 »)

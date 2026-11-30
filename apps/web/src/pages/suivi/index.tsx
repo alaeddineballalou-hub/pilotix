@@ -42,8 +42,9 @@ import { DemoCourier } from './DemoCourier';
 import { rightOn, tabOn } from '../../lib/rights';
 import { AssignSwitch, type Assign } from '../../ui/AssignSwitch';
 import { DoneScreen } from '../orders';
-import { AlertPanel, ClairCards, ClairCounters, ClairTable, clairKey, GiveBar, HistorySheet, initialsOf, isClairTab, RappelSheet, StatusMenu, type ClairHandlers, type ClairPick, type ClairTab, type ClairX, type StatusKey } from './Clair';
-import { PickBar, PickToggle, type PickOption } from '../confirmation/PhoneList';
+import { AlertPanel, ClairCards, ClairCounters, ClairTable, clairKey, GiveBar, HistorySheet, isClairTab, RappelSheet, StatusMenu, type ClairHandlers, type ClairPick, type ClairTab, type ClairX, type StatusKey } from './Clair';
+import { assignPicks } from '../../ui/assignOptions';
+import { PickBar, PickToggle } from '../confirmation/PhoneList';
 import { FaultSheet } from '../faults/FaultSheet';
 
 const LIST_TABS = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'traites', 'bloques', 'livres', 'annules', 'swap'] as const;
@@ -986,10 +987,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   const scope = useScope();
   const giveList = useRpc('suivi.giveTo', {}, { enabled: showAssign && !allSellers && scope !== 'all', staleTime: 5 * 60_000, retry: false });
   const giveTo = { agencies: giveList.data?.agencies ?? [], agents: giveList.data?.agents ?? [] };
-  const giveOpts: PickOption[] = [
-    ...giveTo.agencies.map((a) => ({ value: `a${a.id}`, label: a.name, group: t('confirmation.tb.agencyGroup'), ic: 'briefcase', sub: t('suivi.give.agencyHint') })),
-    ...giveTo.agents.map((a) => ({ value: String(a.id), label: a.name, group: giveTo.agencies.length ? t('confirmation.tb.teamGroup') : undefined, av: initialsOf(a.name) })),
-  ];
+  const giveOpts = assignPicks(t, giveTo);
   // an agency's alert (the store's side) keeps the agency: « Désassigner » never takes it back
   const atAgency = (o: ParcelRow) => who.storeSide && !!o.followAgencyId;
   const [assign, setAssignState] = useState<Assign>('all');

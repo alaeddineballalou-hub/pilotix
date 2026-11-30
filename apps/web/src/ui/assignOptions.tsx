@@ -1,0 +1,59 @@
+// « Assigner un agent »'s choices, the same in Confirmation and in Suivi, on a computer and on a phone (the owner's
+// design 3, 30 Nov 2026): « Votre agence » with its briefcase and « Elle choisit son agent », then « Votre équipe » with
+// each person's initials. ui/SelectPicker draws them from the options' data-ic / data-av / data-sub. An agency's value is
+// « a<id> », a person's his id.
+import { useTranslation } from 'react-i18next';
+
+export interface AssignTo {
+  /** the seller's agency doing this work (one line: the agency, never one of its agents) */
+  agencies: { id: number; name: string }[];
+  /** the giver's own people */
+  agents: { id: number; name: string }[];
+}
+
+/** A choice of the phone's bar: `group` puts it under a title, `ic` / `av` / `sub` draw an icon or initials and a small line. */
+export type PickOption = { value: string; label: string; group?: string; ic?: string; av?: string; sub?: string };
+
+/** A person's initials: the first letter of the first two words — « Ali Mansouri » → « AM », « Riad (Suivi) » → « R »,
+ *  « Moh-streameur » → « M ». */
+export const initialsOf = (name: string) =>
+  name
+    .replace(/\(.*?\)/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .map((w) => Array.from(w).find((c) => /\p{L}/u.test(c)) ?? '')
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+
+/** The <option>s of a <select>: the agency's group, then the team's (no titles when there is no agency). */
+export function AssignOptions({ to }: { to: AssignTo }) {
+  const { t } = useTranslation();
+  const people = to.agents.map((a) => (
+    <option key={a.id} value={a.id} data-av={initialsOf(a.name)}>
+      {a.name}
+    </option>
+  ));
+  if (!to.agencies.length) return <>{people}</>;
+  return (
+    <>
+      <optgroup label={t('confirmation.tb.agencyGroup')}>
+        {to.agencies.map((a) => (
+          <option key={`a${a.id}`} value={`a${a.id}`} data-ic="briefcase" data-sub={t('confirmation.tb.agencyHint')}>
+            {a.name}
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label={t('confirmation.tb.teamGroup')}>{people}</optgroup>
+    </>
+  );
+}
+
+/** The same choices for the phone's bar (confirmation/PhoneList › PickBar). */
+export function assignPicks(t: (k: string) => string, to: AssignTo): PickOption[] {
+  return [
+    ...to.agencies.map((a) => ({ value: `a${a.id}`, label: a.name, group: t('confirmation.tb.agencyGroup'), ic: 'briefcase', sub: t('confirmation.tb.agencyHint') })),
+    ...to.agents.map((a) => ({ value: String(a.id), label: a.name, group: to.agencies.length ? t('confirmation.tb.teamGroup') : undefined, av: initialsOf(a.name) })),
+  ];
+}

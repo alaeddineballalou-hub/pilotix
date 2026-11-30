@@ -1003,7 +1003,6 @@
     "all": "Tick all",
     "one": "Tick {{ref}}",
     "nobody": "Not assigned",
-    "agencyHint": "It picks its own agent",
     "agencyKeeps": "These alerts are with your agency: to take them back, give them to one of your agents",
     "done_one": "{{count}} alert given to {{name}}",
     "done_other": "{{count}} alerts given to {{name}}",
