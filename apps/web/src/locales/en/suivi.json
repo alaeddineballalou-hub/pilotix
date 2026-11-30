@@ -347,6 +347,7 @@
       "fakeret": "Wrong return or cancellation (customer wants the parcel)",
       "address": "Change the customer's address or phone",
       "damaged": "Parcel damaged or opened",
+      "lost": "Parcel lost",
       "money": "Collected amount not paid yet",
       "noreturn": "Return not yet brought back to the depot",
       "other": "Other"

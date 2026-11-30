@@ -17,6 +17,7 @@ import { PhoneCaisse } from './PhoneCaisse';
 import { CaisseJournal, CaisseOverview } from './Overview';
 import { CompanyReceipt, GapChip, receiptOf, RowPrices } from './CompanyReceipt';
 import { PaieBoard } from './PaieBoard';
+import { Reclamation } from '../suivi/Reclamation';
 export { MaCaisse, MesGains } from './MaPaie';
 import { CopyCode } from '../../ui/CopyCode';
 import { ClearFilters, CompanyFilter, DateFilters, dayIso, LivreurFilter } from '../../ui/filters';
@@ -31,6 +32,19 @@ export function Caisse(p: PageProps) {
       <Suspense fallback={<Loading />}>
         <AllCaissePage {...p} />
       </Suspense>
+    );
+  // Caisse › Réclamation: the money collected and not paid yet (the owner, 30 Nov 2026: « encaissé in Caisse alone »)
+  if (p.sub === 'reclamation')
+    return phone ? (
+      <div className="pxk">
+        <PhonePayTabs current="reclamation" />
+        <Reclamation space="caisse" />
+      </div>
+    ) : (
+      <>
+        <CaisseHead current="reclamation" />
+        <Reclamation space="caisse" />
+      </>
     );
   // Caisse › Paie: the agents' pay (its own page, on phones as on computers)
   if (p.sub === 'paie' && payOn())
@@ -49,8 +63,8 @@ export function Caisse(p: PageProps) {
   return <CaisseWide sub={p.sub} />;
 }
 
-/** The phone's caisse tabs with « Paie » open (PhoneCaisse draws the same row on its own pages). */
-function PhonePayTabs() {
+/** The phone's caisse tabs with « Réclamation » or « Paie » open (PhoneCaisse draws the same row on its own pages). */
+function PhonePayTabs({ current = 'paie' }: { current?: 'paie' | 'reclamation' }) {
   const { t } = useTranslation();
   return (
     <div className="pxv-own" role="tablist">
@@ -60,9 +74,14 @@ function PhonePayTabs() {
       <a role="tab" aria-selected={false} href="#/caisse/done">
         {t('caisse.ph.journal')}
       </a>
-      <a role="tab" aria-selected className="on" href="#/caisse/paie">
-        {t('caisse.tabs.paie')}
+      <a role="tab" aria-selected={current === 'reclamation'} className={current === 'reclamation' ? 'on' : ''} href="#/caisse/reclamation">
+        {t('caisse.tabs.reclamation')}
       </a>
+      {payOn() && (
+        <a role="tab" aria-selected={current === 'paie'} className={current === 'paie' ? 'on' : ''} href="#/caisse/paie">
+          {t('caisse.tabs.paie')}
+        </a>
+      )}
     </div>
   );
 }
@@ -87,7 +106,8 @@ function CaisseWide({ sub }: PageProps) {
   );
 }
 
-/** The computer's caisse title and its tabs (Vue d'ensemble · À recevoir · Déjà reçu · Livreurs · Journal · Paie). */
+/** The computer's caisse title and its tabs (Vue d'ensemble · À recevoir · Déjà reçu · Livreurs · Journal · Réclamation ·
+ *  Paie). */
 function CaisseHead({ current }: { current: string }) {
   const { t } = useTranslation();
   const tabs = [
@@ -96,6 +116,7 @@ function CaisseHead({ current }: { current: string }) {
     { key: 'done', label: t('caisse.tabs.done') },
     { key: 'livreurs', label: t('caisse.tabs.livreurs') },
     { key: 'journal', label: t('caisse.ph.journal') },
+    { key: 'reclamation', label: t('caisse.tabs.reclamation') },
     { key: 'paie', label: t('caisse.tabs.paie') },
   ].filter((x) => (x.key === 'paie' ? payOn() : pageIsOn('caisse', x.key)));
   return (

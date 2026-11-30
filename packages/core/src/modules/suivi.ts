@@ -24,6 +24,7 @@ import { tellGiven, tellTaken } from './inbox';
 import type { ClaimCategory, ClaimFound, ClaimMessage, ClaimSent, ClaimState, ParcelInfo, SwapSent } from '../couriers/types';
 import type { CourierKind } from '@pilotix/shared';
 import { FOLLOW_ON_ROAD, itemsKey, oldWilaya, sameOldWilaya, SWAP_API_KINDS, SWAP_SAME_WILAYA_ONLY, swapWayOf, wilayaFamily, WILAYAS, zrSwapSituation } from '@pilotix/shared';
+import { CLAIM_REASONS, CLAIM_SPACES, claimReasonsOf } from '@pilotix/shared';
 import { withNewWilayas } from '../newwilayas';
 
 const id = z.number().int().positive();
@@ -46,7 +47,8 @@ export { SWAP_FROM };
 export const CLAIM_STATUSES = ['waiting', 'still_waiting', 'resolved', 'lost'] as const;
 /** a claim is over: « Résolue » (money or parcel back) or « Perdue » (refused, or never answered) */
 const CLAIM_DONE = `('resolved', 'lost')`;
-export const CLAIM_REASONS = ['relivrer', 'late', 'nocall', 'fakedeliv', 'fakeret', 'address', 'damaged', 'money', 'noreturn', 'other'] as const;
+/** the problems a réclamation can be about, and the part of Pilotix each one belongs to (packages/shared › claims.ts) */
+export { CLAIM_REASONS };
 export const TREAT_WHAT = ['date', 'adresse', 'injoignable', 'autre'] as const;
 
 const DAY = 86_400_000;
@@ -306,9 +308,10 @@ export async function suiviCounts(ctx: Ctx) {
       [d30],
     )
   )[0];
-  // an agency's agents: the open claims on the agency's orders
+  // an agency's agents: the open claims on the agency's orders; only the Suivi's (Dépôt and Caisse have their own tab,
+  // the owner, 30 Nov 2026)
   const ownClaims = rowScopeSql(ctx);
-  const claims = !hasRole(ctx.session, 'suivi') && agencyOf(ctx) === null ? 0 : num((await ctx.db.query(`SELECT count(*)::int AS n FROM claims c WHERE c.status NOT IN ${CLAIM_DONE}${ownClaims ? ` AND c.order_id IN (SELECT o.id FROM orders o WHERE ${ownClaims})` : ''}`))[0]?.n);
+  const claims = !hasRole(ctx.session, 'suivi') && agencyOf(ctx) === null ? 0 : num((await ctx.db.query(`SELECT count(*)::int AS n FROM claims c WHERE c.status NOT IN ${CLAIM_DONE} AND c.reason = ANY($1)${ownClaims ? ` AND c.order_id IN (SELECT o.id FROM orders o WHERE ${ownClaims})` : ''}`, [claimReasonsOf('suivi')]))[0]?.n);
   // the manager's red number: alerts nobody called in time
   const alertRows = await ctx.db.query(`SELECT o.id, o.sub_status FROM orders o WHERE o.follow_status = 'alert'${andSql(queueSql(ctx, readQueue(ctx)))}`);
   const alertIds = alertRows.map((x: any) => num(x.id));
@@ -853,7 +856,7 @@ function toClaim(r: any, now = Date.now()): Claim {
 // ---------------------------------------------------------------- claims through the courier API (ZR)
 const REASON_FR: Record<string, string> = {
   relivrer: 'Relivrer le colis', late: 'Retard de livraison', nocall: 'Le livreur n’a pas appelé le client', fakedeliv: 'Faux statut « livré »',
-  fakeret: 'Faux statut « retour »', address: 'Changement d’adresse', damaged: 'Colis endommagé', money: 'Problème de versement',
+  fakeret: 'Faux statut « retour »', address: 'Changement d’adresse', damaged: 'Colis endommagé', lost: 'Colis perdu', money: 'Problème de versement',
   noreturn: 'Retour non reçu', other: 'Autre',
 };
 
@@ -875,7 +878,7 @@ const DEMO_CATS: ClaimCategory[] = [
 /** The demo's ZR category for each of our reasons (as ZR's API chooses it when nobody picks one). */
 const DEMO_CAT_OF: Record<string, string> = {
   relivrer: 'demo-relancer', late: 'demo-retard', nocall: 'demo-relancer', fakedeliv: 'demo-situations', fakeret: 'demo-situations',
-  address: 'demo-autre', damaged: 'demo-endommage', money: 'demo-acc-encaissement', noreturn: 'demo-retour', other: 'demo-autre',
+  address: 'demo-autre', damaged: 'demo-endommage', lost: 'demo-perdu', money: 'demo-acc-encaissement', noreturn: 'demo-retour', other: 'demo-autre',
 };
 
 /**
@@ -1001,12 +1004,14 @@ async function writeJson(db: Db, key: string, value: unknown) {
 /** Our reason for a réclamation made in the courier's app, from its category (« Autre » when nothing fits). ZR's own 12,
  *  read in its app on 25 Nov 2026: Accélération de la commande → late, Accélération d'encaissement → money, Colis
  *  endommagé → damaged, Demande de retour → noreturn, Relancer / Reporter un colis → relivrer, Retard de livraison →
- *  late; Annulation de la commande, Colis perdu, Demande d'information, Mise à jour des situations, Autre → other (its
- *  own words stay on the réclamation). */
-function reasonOfCategory(words: string): (typeof CLAIM_REASONS)[number] {
+ *  late, Colis perdu → lost; Annulation de la commande, Demande d'information, Mise à jour des situations, Autre → other
+ *  (its own words stay on the réclamation). */
+export function reasonOfCategory(words: string): (typeof CLAIM_REASONS)[number] {
   const w = words.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const by: [(typeof CLAIM_REASONS)[number], RegExp][] = [
     ['money', /encaissement|paiement|versement|argent|montant/],
+    // « Colis perdu »: the Dépôt's (the owner, 30 Nov 2026)
+    ['lost', /perdu|egare/],
     ['late', /acceleration de la commande|retard|delai|bloque/],
     ['relivrer', /relancer|reporter|relivr|nouvelle tentative/],
     ['damaged', /endommag|casse|abim/],
@@ -1227,6 +1232,8 @@ const ClaimsInput = z.object({
   /** a team of Utilisateurs › Équipes (the seller's view, the owner, 30 Nov 2026): the réclamations its people made,
    *  or on the parcels they follow */
   teamId: z.string().max(40).optional(),
+  /** the part's own réclamations (Suivi, Dépôt, Caisse: the owner, 30 Nov 2026); none = all of them (an order's) */
+  space: z.enum(CLAIM_SPACES).optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(500).default(100),
 });
@@ -1236,6 +1243,7 @@ async function listClaims(ctx: Ctx, f: z.infer<typeof ClaimsInput>): Promise<Pag
   if (f.target === 'company') w.add('c.livreur_id IS NULL');
   if (f.target === 'livreur') w.add('c.livreur_id IS NOT NULL');
   if (f.orderId) w.add('c.order_id = ?', f.orderId);
+  if (f.space) w.add('c.reason = ANY(?)', claimReasonsOf(f.space));
   if (f.teamId) {
     // an unknown team matches nobody (teamMembers)
     const m = await teamMembers(ctx.db, f.teamId);
@@ -2174,7 +2182,8 @@ export const suiviProcs = {
   'suivi.claimsLate': proc(['suivi', 'agent_manager', 'vendeur'], z.object({}), async (ctx) => {
     // a confirmation agency: only the claims on its own orders
     const mine = rowScopeSql(ctx);
-    const rows = (await ctx.db.query(`${CLAIM_SELECT} WHERE c.status NOT IN ${CLAIM_DONE}${mine ? ` AND c.order_id IN (SELECT o.id FROM orders o WHERE ${mine})` : ''}`)).map((r: any) => toClaim(r, ctx.now()));
+    // the Suivi's réclamations (Dépôt and Caisse have their own, the owner, 30 Nov 2026)
+    const rows = (await ctx.db.query(`${CLAIM_SELECT} WHERE c.status NOT IN ${CLAIM_DONE} AND c.reason = ANY($1)${mine ? ` AND c.order_id IN (SELECT o.id FROM orders o WHERE ${mine})` : ''}`, [claimReasonsOf('suivi')])).map((r: any) => toClaim(r, ctx.now()));
     const by = new Map<string, { name: string; open: number; late: number; manager: number; oldest: string | null }>();
     for (const c of rows) {
       const name = c.livreurId ? c.livreurName ?? '—' : c.companyName ?? '—';

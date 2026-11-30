@@ -347,6 +347,7 @@
       "fakeret": "Retour ou annulation à tort (le client veut son colis)",
       "address": "Changer l’adresse ou le téléphone du client",
       "damaged": "Colis abîmé ou ouvert",
+      "lost": "Colis perdu",
       "money": "Montant encaissé pas encore versé",
       "noreturn": "Retour pas encore rendu au dépôt",
       "other": "Autre"

@@ -259,7 +259,8 @@ test('ZR’s categories give our reasons', async () => {
     ['Retard de livraison', 'late'],
     ['Reporter un colis ', 'relivrer'],
     ['Demande de retour', 'noreturn'],
-    ['Colis perdu', 'other'],
+    // « Colis perdu » has its own problem since 30 Nov 2026, worked in Dépôt › Réclamation (the owner's split)
+    ['Colis perdu', 'lost'],
     ['Mise à jour des situations ', 'other'],
   ];
   const list: ClaimFound[] = [];

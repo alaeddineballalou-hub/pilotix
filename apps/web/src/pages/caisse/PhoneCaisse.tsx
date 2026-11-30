@@ -145,6 +145,9 @@ export function PhoneCaisse({ sub }: { sub?: string }) {
         <a role="tab" aria-selected={tab === 'journal'} className={tab === 'journal' ? 'on' : ''} href="#/caisse/done">
           {t('caisse.ph.journal')}
         </a>
+        <a role="tab" aria-selected={false} href="#/caisse/reclamation">
+          {t('caisse.tabs.reclamation')}
+        </a>
         {payOn() && (
           <a role="tab" aria-selected={false} href="#/caisse/paie">
             {t('caisse.tabs.paie')}

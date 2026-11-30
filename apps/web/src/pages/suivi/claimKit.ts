@@ -1,6 +1,7 @@
 // Réclamations: what the computer dialogs and the phone sheets share — who receives the claim, the new-claim form,
 // the message to send (WhatsApp / e-mail / copy) and the claim rows.
-import type { Order } from '@pilotix/shared';
+import type { ClaimReason, ClaimSpace, Order } from '@pilotix/shared';
+import { CLAIM_REASONS, claimReasonsOf } from '@pilotix/shared';
 import { createElement, ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rpc, type In, type ProcName } from '../../lib/backend';
@@ -11,11 +12,14 @@ import { copyText } from '../../ui/kit';
 import { toast } from '../../ui/toast';
 import { claimText, ClaimCompany } from './common';
 
-export const CLAIM_REASONS = ['relivrer', 'late', 'nocall', 'fakedeliv', 'fakeret', 'address', 'damaged', 'money', 'noreturn', 'other'] as const;
-export type Reason = (typeof CLAIM_REASONS)[number];
+// the problems and the part each one belongs to: packages/shared › claims.ts (one list for the server and the screens)
+export { CLAIM_REASONS };
+export type Reason = ClaimReason;
+/** the first problem each part's form offers */
+const FIRST: Record<ClaimSpace, Reason> = { suivi: 'late', depot: 'noreturn', caisse: 'money' };
 export type Via = 'whatsapp' | 'email' | 'copy' | 'phone';
 export const STATUS_TONE: Record<string, string> = { waiting: 't-warn', still_waiting: 't-bad', resolved: 't-ok', lost: 't-bad' };
-export const REASON_ICON: Record<Reason, string> = { relivrer: 'refresh', late: 'clock', nocall: 'phoneoff', fakedeliv: 'package', fakeret: 'undo', address: 'navigation', damaged: 'boxminus', money: 'coins', noreturn: 'truck', other: 'chat' };
+export const REASON_ICON: Record<Reason, string> = { relivrer: 'refresh', late: 'clock', nocall: 'phoneoff', fakedeliv: 'package', fakeret: 'undo', address: 'navigation', damaged: 'boxminus', lost: 'search', money: 'coins', noreturn: 'truck', other: 'chat' };
 
 export interface Target {
   name: string;
@@ -88,12 +92,12 @@ type SellerCounts = { id: number; name: string; counts: Record<string, number> }
  * with its seller, and its buttons work in that seller's store (the owner, 30 Nov 2026). A filter by team in a store
  * (Utilisateurs › Équipes), by seller with every seller.
  */
-export function useClaimList(target: 'company' | 'livreur') {
+export function useClaimList(target: 'company' | 'livreur', space: ClaimSpace = 'suivi') {
   const all = useScope() === 'all';
   const [filt, setFilt] = useState<ClaimFilter>('open');
   const [team, setTeam] = useState('');
   const [seller, setSeller] = useState(0);
-  const q = useRpc('suivi.claims', { target, status: filt, ...(team && !all ? { teamId: team } : {}) });
+  const q = useRpc('suivi.claims', { target, space, status: filt, ...(team && !all ? { teamId: team } : {}) });
   const contacts = useRpc('suivi.contacts', {}).data;
   const sellers: SellerCounts[] = all ? ((q.data as { bySeller?: SellerCounts[] } | undefined)?.bySeller ?? []) : [];
   const rows = ((q.data?.rows ?? []) as ClaimRow[]).filter((c) => !seller || c.seller?.id === seller);
@@ -146,16 +150,19 @@ export interface ClaimFormProps {
   toLivreur?: boolean;
   reason?: Reason;
   details?: string;
+  /** the part it is made from (Suivi, Dépôt, Caisse): its form offers only that part's problems */
+  space?: ClaimSpace;
   onClose: () => void;
 }
 
 /** Step 1: the order and the problem → the claim is saved (and created at ZR through its API), or step 2: send it. */
-export function useClaimForm({ pre, toLivreur = false, reason = 'late', details = '', onClose }: ClaimFormProps) {
+export function useClaimForm({ pre, toLivreur = false, reason, details = '', space = 'suivi', onClose }: ClaimFormProps) {
   const { t } = useTranslation();
+  const reasons = claimReasonsOf(space);
   const [o, setO] = useState<Order | null>(pre ?? null);
   const [q, setQ] = useState(pre ? trackOf(pre) || pre.ref : '');
   const [deb, setDeb] = useState('');
-  const [mot, setMot] = useState<Reason>(reason);
+  const [mot, setMot] = useState<Reason>(reason && reasons.includes(reason) ? reason : FIRST[space]);
   const [det, setDet] = useState(details);
   const [err, setErr] = useState('');
   const [made, setMade] = useState<SentClaim | null>(null);
@@ -199,6 +206,8 @@ export function useClaimForm({ pre, toLivreur = false, reason = 'late', details 
     searching: res.isFetching && !res.data,
     mot,
     setMot,
+    /** the problems this part's form offers */
+    reasons,
     det,
     setDet,
     cat,

@@ -26,6 +26,7 @@ import { tabOn } from '../../lib/rights';
 import { useAllMode } from '../../layout/AllBoutiques';
 import { DepotErrors } from '../faults/DepotErrors';
 import { DepotStats } from './DepotStats';
+import { Reclamation } from '../suivi/Reclamation';
 
 /** « Dépôt »: this boutique's, or every boutique's with « Toutes les boutiques ». */
 export function Depot(p: PageProps) {
@@ -62,7 +63,7 @@ function DepotOne({ sub }: PageProps) {
     <>
       <DepotStageBar stage={stage} counts={counts.data} phone={phone} stats={stats} />
       {/* the first stage is always cards (picking by variant); the switch is for the other stages */}
-      {!phone && stage !== 'preparer' && stage !== 'erreurs' && stage !== 'stats' && (
+      {!phone && stage !== 'preparer' && stage !== 'erreurs' && stage !== 'reclamation' && stage !== 'stats' && (
         <div className="px-vsw-row">
           <ViewSwitch mode={mode} onChange={setMode} />
         </div>
@@ -74,6 +75,8 @@ function DepotOne({ sub }: PageProps) {
         {stage === 'dispatchees' && (cards ? <PhoneRoad stage="dispatchees" /> : <Dispatchees />)}
         {stage === 'retours' && (cards ? <PhoneReturns /> : <Retours />)}
         {stage === 'erreurs' && <DepotErrors />}
+        {/* the depot's own réclamations: returns not given back, parcels damaged or lost (the owner, 30 Nov 2026) */}
+        {stage === 'reclamation' && <Reclamation space="depot" />}
         {stage === 'stats' && <DepotStats />}
       </div>
     </>

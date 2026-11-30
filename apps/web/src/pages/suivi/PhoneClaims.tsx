@@ -1,7 +1,7 @@
 // Réclamations on a phone: the new claim as a sheet (the problem in one tap, « Envoyer à ZR » at the thumb), the message
 // to send for couriers without an API (WhatsApp first), the relance, the answer — and Suivi › Réclamation as an inbox
 // of cards with ZR's answers and one-tap actions.
-import type { Order } from '@pilotix/shared';
+import type { ClaimSpace, Order } from '@pilotix/shared';
 import { ClaimStage, DeleteClaim } from './Claims';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -15,7 +15,7 @@ import { Icon, Loading } from '../../ui/kit';
 import { CoChip } from '../../ui/CoIcon';
 import { Options, Seg, Sheet } from '../../ui/Sheet';
 import { toast } from '../../ui/toast';
-import { CLAIM_REASONS, ClaimFormProps, ClaimRow, REASON_ICON, SentClaim, stillOpenThere, Target, useClaimForm, useClaimList, useSendClaim } from './claimKit';
+import { ClaimFormProps, ClaimRow, REASON_ICON, SentClaim, stillOpenThere, Target, useClaimForm, useClaimList, useSendClaim } from './claimKit';
 import { ClaimFilters, ClaimWhat } from './ClaimBits';
 import { waLink } from './common';
 import { ChangeSheet, useParcelInfo } from './CourierPanel';
@@ -111,7 +111,7 @@ export function ClaimSheet(p: ClaimFormProps) {
         <>
           <fieldset className="pxk-q">
             <legend>{t('suivi.rec.ph.problemQ')}</legend>
-            <Options value={f.mot} onChange={f.setMot} label={t('suivi.rec.ph.problemQ')} items={CLAIM_REASONS.map((r) => ({ k: r, icon: REASON_ICON[r], label: t(`suivi.rec.reasons.${r}`) }))} />
+            <Options value={f.mot} onChange={f.setMot} label={t('suivi.rec.ph.problemQ')} items={f.reasons.map((r) => ({ k: r, icon: REASON_ICON[r], label: t(`suivi.rec.reasons.${r}`) }))} />
           </fieldset>
           {f.mot === 'address' && zrInfo?.supported && zrInfo.info && (zrInfo.info.canModify || zrInfo.info.canChangePhone) && (
             <div className="pxk-hint">
@@ -311,10 +311,10 @@ export function AnswerSheet({ c, name, onClose }: { c: ClaimRow; name: string; o
 type Filt = 'open' | 'todo' | 'manager' | 'resolved' | 'lost' | 'all';
 
 /** Suivi › Réclamation on a phone: the claims as cards — the problem, ZR's answer, and Relancer / Réglée / Réponse. */
-export function PhoneClaims({ target }: { target: 'company' | 'livreur' }) {
+export function PhoneClaims({ target, space = 'suivi' }: { target: 'company' | 'livreur'; space?: ClaimSpace }) {
   const { t } = useTranslation();
   // one seller's réclamations, or every seller's (`all`: « Tous les vendeurs », « Toutes les boutiques »)
-  const L = useClaimList(target);
+  const L = useClaimList(target, space);
   const { all, q, rows, counts, contacts, hasApi } = L;
   const filt = L.filt as Filt;
   const setFilt = L.setFilt;
@@ -467,7 +467,7 @@ export function PhoneClaims({ target }: { target: 'company' | 'livreur' }) {
           })}
         </ul>
       )}
-      {dlg?.kind === 'new' && <ClaimSheet toLivreur={target === 'livreur'} onClose={() => setDlg(null)} />}
+      {dlg?.kind === 'new' && <ClaimSheet toLivreur={target === 'livreur'} space={space} onClose={() => setDlg(null)} />}
       {/* a card's sheets work in its own seller's store */}
       {dlg?.kind === 'remindApi' && L.scoped(dlg.c, <RemindSheet c={dlg.c} onClose={() => setDlg(null)} />)}
       {dlg?.kind === 'answer' && L.scoped(dlg.c, <AnswerSheet c={dlg.c} name={nameOf(dlg.c)} onClose={() => setDlg(null)} />)}

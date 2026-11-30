@@ -1,7 +1,7 @@
 // Team boards (Dashboard › Confirmation, Suivi, Dépôt, Livreurs, SAV, and the Accueil): for a period, each member's
 // numbers next to the team's and to the period before, day by day, the reasons given, and what is late right now — so a
 // manager sees where the team stands, who needs help and on what; and an agent sees their own day next to the team's.
-import { addWorkMinutes, CONF_TODO, FOLLOW_ON_ROAD, nextDue } from '@pilotix/shared';
+import { addWorkMinutes, claimReasonsOf, CONF_TODO, FOLLOW_ON_ROAD, nextDue } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
 import { Ctx, proc } from '../rpc';
@@ -535,7 +535,8 @@ async function nowOf(ctx: Ctx, area: Area, ids: number[], team: Parts): Promise<
        FROM sales`,
       [new Date(ctx.now() - DAY).toISOString(), FOLLOW_ON_ROAD],
     );
-    const claims = num((await q1(`SELECT count(*)::int AS n FROM claims WHERE status NOT IN ('resolved', 'lost') AND created_at < $1`, [new Date(ctx.now() - 48 * H).toISOString()])).n);
+    // the Suivi's own réclamations (the Dépôt's and the Caisse's have their own tab, the owner, 30 Nov 2026)
+    const claims = num((await q1(`SELECT count(*)::int AS n FROM claims WHERE status NOT IN ('resolved', 'lost') AND created_at < $1 AND reason = ANY($2)`, [new Date(ctx.now() - 48 * H).toISOString(), claimReasonsOf('suivi')])).n);
     return [
       { key: 'alertsOld', n: num(r.old) },
       { key: 'alerts', n: num(r.alerts) },

@@ -16,8 +16,9 @@ export const MENU_TABS = {
   // « Réglages » (owner's choice, 24 Nov 2026: each page keeps its own settings, design 1 « Onglet »): the last tab, apart
   confirmation: ['nouvelles', 'attente', 'confirmees', 'terminees', 'reglages'],
   // « Erreurs de livraison »: the depot's errors (the problems report, owner's request 25 Nov 2026), apart after the steps;
-  // « Statistiques »: the whole depot on one page (owner's design, 28 Nov 2026), right after it, for its managers only
-  depot: ['preparer', 'prepares', 'dispatchees', 'retours', 'erreurs', 'stats', 'reglages'],
+  // « Statistiques »: the whole depot on one page (owner's design, 28 Nov 2026), right after it, for its managers only;
+  // « Réclamation »: the depot's own réclamations (returns, parcels damaged or lost — the owner, 30 Nov 2026), apart too
+  depot: ['preparer', 'prepares', 'dispatchees', 'retours', 'erreurs', 'reclamation', 'stats', 'reglages'],
   // « Messages »: the journal of the messages to the customer and the ones to send by hand (owner's choice, 25 Nov 2026: it
   // left Pilot Automations; the suivi agents by default)
   suivi: ['enlivraison', 'alertes', 'traites', 'bloques', 'livres', 'annules', 'reclamation', 'swap', 'messages', 'stats', 'reglages'],
@@ -27,7 +28,8 @@ export const MENU_TABS = {
   // Rendez-vous: the bookings to call, confirmed (and at the door), cancelled; the sessions
   rendezvous: ['attente', 'confirmes', 'annules', 'sessions'],
   marketing: ['publicite', 'strategies', 'formulaires', 'campagnes', 'catalogue', 'marketer'],
-  caisse: ['overview', 'due', 'done', 'livreurs', 'journal', 'paie'],
+  // « Réclamation »: the money collected and not paid yet (the owner, 30 Nov 2026: « encaissé in Caisse alone »)
+  caisse: ['overview', 'due', 'done', 'livreurs', 'journal', 'reclamation', 'paie'],
   livraison: ['societes', 'api', 'livreurs'],
   utilisateurs: ['roles', 'admins', 'agents', 'managers'],
   management: ['plans', 'statuts', 'affectation', 'prix', 'canaux', 'alertes', 'livreur', 'modules', 'archive'],

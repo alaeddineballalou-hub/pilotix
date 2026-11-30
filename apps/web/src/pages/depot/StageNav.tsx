@@ -19,7 +19,7 @@ export function depotStage(sub: string | undefined): DepotStage {
 }
 
 /** the tabs that are not steps of the parcels: after a line, without a count */
-const APART: DepotStage[] = ['erreurs', 'stats'];
+const APART: DepotStage[] = ['erreurs', 'reclamation', 'stats'];
 
 export type DepotStageCounts = Partial<Record<DepotStage, number>> & { prepAlerts?: number };
 
@@ -71,7 +71,8 @@ export function DepotStageBar({
     el.querySelectorAll('.bjm-p').forEach((x) => ro.observe(x));
     return () => ro.disconnect();
   }, [stage, !!counts, stats, gear]);
-  const shown = DEPOT_STAGES.filter((k) => tabOn('depot', k) && !(noErrors && k === 'erreurs') && (k !== 'stats' || stats));
+  // (« Toutes les boutiques »: no « Erreurs » nor « Réclamation », each boutique keeps its own)
+  const shown = DEPOT_STAGES.filter((k) => tabOn('depot', k) && !(noErrors && (k === 'erreurs' || k === 'reclamation')) && (k !== 'stats' || stats));
   // the steps and « Erreurs de livraison » slide; « Statistiques » is pinned with « Réglages » at the end
   const steps = shown.filter((k) => k !== 'stats');
   const statsOn = shown.includes('stats');

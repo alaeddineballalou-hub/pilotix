@@ -181,6 +181,7 @@ const REASON_HINTS: Record<string, string[]> = {
   fakeret: ['mise a jour des situations', 'situation', 'statut'],
   address: ['adresse', 'modification'],
   damaged: ['colis endommage', 'endommage'],
+  lost: ['colis perdu', 'perdu'],
   money: ["acceleration d'encaissement", 'encaissement', 'paiement'],
   noreturn: ['demande de retour', 'retour'],
   other: ['autre'],

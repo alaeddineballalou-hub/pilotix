@@ -1,4 +1,4 @@
-import { CONF_STATUSES, CONF_TODO, FOLLOW_STATUSES, SALES_CHANNELS, WILAYAS } from '@pilotix/shared';
+import { CONF_STATUSES, CONF_TODO, FOLLOW_STATUSES, SALES_CHANNELS, WILAYAS, type ClaimSpace } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { da, when, wilaya } from '../../lib/format';
@@ -20,13 +20,18 @@ import { useScope } from '../../lib/seller';
 
 type RTab = 'search' | 'companies' | 'livreurs';
 
-export function Reclamation() {
+/**
+ * A part's « Réclamation » tab (the owner, 30 Nov 2026: each part its own — Suivi the delivery problems, Dépôt the returns
+ * and the parcels damaged or lost, Caisse the money not paid yet; packages/shared › claims.ts): to the delivery companies,
+ * to our livreurs, and in the Suivi the search of an order.
+ */
+export function Reclamation({ space = 'suivi' }: { space?: ClaimSpace }) {
   const { t } = useTranslation();
   const phone = useIsPhone();
   // every seller together (« Tous les vendeurs », « Toutes les boutiques »): their réclamations in one list; the search
-  // of an order is made in one seller's store (choose the seller at the top)
+  // of an order is made in one seller's store (choose the seller at the top), and only in the Suivi
   const all = useScope() === 'all';
-  const tabs = (all ? ['companies', 'livreurs'] : ['companies', 'livreurs', 'search']) as RTab[];
+  const tabs = (all || space !== 'suivi' ? ['companies', 'livreurs'] : ['companies', 'livreurs', 'search']) as RTab[];
   // everyone but the seller and the admins: « Recherche » works like « Tous » (5 digits, no list; owner, 25 Nov 2026)
   const seesAllNow = useSeesAll();
   // every screen opens on the réclamations to the couriers (the tab's number counts them), the search last
@@ -47,9 +52,9 @@ export function Reclamation() {
     }
   };
   // (with every seller the search is not here: its saved tab opens the companies' réclamations)
-  const shown: RTab = all && tab === 'search' ? 'companies' : tab;
-  const comp = useRpc('suivi.claims', { target: 'company', status: 'open', pageSize: 1 }).data?.counts?.open;
-  const liv = useRpc('suivi.claims', { target: 'livreur', status: 'open', pageSize: 1 }).data?.counts?.open;
+  const shown: RTab = !tabs.includes(tab) ? 'companies' : tab;
+  const comp = useRpc('suivi.claims', { target: 'company', space, status: 'open', pageSize: 1 }).data?.counts?.open;
+  const liv = useRpc('suivi.claims', { target: 'livreur', space, status: 'open', pageSize: 1 }).data?.counts?.open;
   return (
     <>
       {phone ? (
@@ -75,7 +80,13 @@ export function Reclamation() {
           ))}
         </div>
       )}
-      {shown === 'search' ? seesAllNow ? <SearchOrders /> : <SearchLookup /> : phone ? <PhoneClaims target={shown === 'companies' ? 'company' : 'livreur'} /> : <ClaimsPanel target={shown === 'companies' ? 'company' : 'livreur'} />}
+      {shown === 'search' ? (
+        seesAllNow ? <SearchOrders /> : <SearchLookup />
+      ) : phone ? (
+        <PhoneClaims key={space} target={shown === 'companies' ? 'company' : 'livreur'} space={space} />
+      ) : (
+        <ClaimsPanel key={space} target={shown === 'companies' ? 'company' : 'livreur'} space={space} />
+      )}
     </>
   );
 }

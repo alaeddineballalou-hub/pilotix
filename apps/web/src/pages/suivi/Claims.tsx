@@ -1,4 +1,4 @@
-import type { Order } from '@pilotix/shared';
+import type { ClaimSpace, Order } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +14,7 @@ import { useSession } from '../../lib/session';
 import { ConfirmButton } from '../admin/bits';
 import { waLink } from './common';
 import { trackOf } from '../../lib/items';
-import { CLAIM_REASONS, ClaimFormProps, ClaimRow, Reason, SentClaim, STATUS_TONE, stillOpenThere, Target, useClaimForm, useClaimList, useSendClaim } from './claimKit';
+import { ClaimFormProps, ClaimRow, Reason, SentClaim, STATUS_TONE, stillOpenThere, Target, useClaimForm, useClaimList, useSendClaim } from './claimKit';
 import { ClaimFilters, ClaimWhat } from './ClaimBits';
 import { AnswerSheet, ClaimSheet, RemindSheet, SendSheet } from './PhoneClaims';
 
@@ -88,7 +88,7 @@ function NewClaimDesk(p: ClaimFormProps) {
         <label className="field">
           <span className="lab">{t('suivi.rec.problem')}</span>
           <select value={f.mot} onChange={(e) => f.setMot(e.target.value as Reason)}>
-            {CLAIM_REASONS.map((r) => (
+            {f.reasons.map((r) => (
               <option key={r} value={r}>
                 {t(`suivi.rec.reasons.${r}`)}
               </option>
@@ -322,10 +322,10 @@ export function ClaimStage({ c }: { c: ClaimRow }) {
   );
 }
 
-export function ClaimsPanel({ target }: { target: 'company' | 'livreur' }) {
+export function ClaimsPanel({ target, space = 'suivi' }: { target: 'company' | 'livreur'; space?: ClaimSpace }) {
   const { t } = useTranslation();
-  // one seller's réclamations, or every seller's (`all`: « Tous les vendeurs », « Toutes les boutiques »)
-  const L = useClaimList(target);
+  // one seller's réclamations, or every seller's (`all`: « Tous les vendeurs », « Toutes les boutiques »); the part's own
+  const L = useClaimList(target, space);
   const { all, filt, setFilt, q, rows, counts, contacts, hasApi } = L;
   const qc = useQueryClient();
   const [dlg, setDlg] = useState<{ kind: 'new' } | { kind: 'answer'; c: ClaimRow } | { kind: 'send'; c: ClaimRow; order: Order } | { kind: 'remindApi'; c: ClaimRow } | null>(null);
@@ -509,7 +509,7 @@ export function ClaimsPanel({ target }: { target: 'company' | 'livreur' }) {
           </div>
         )}
       </div>
-      {dlg?.kind === 'new' && <NewClaimModal toLivreur={target === 'livreur'} onClose={() => setDlg(null)} />}
+      {dlg?.kind === 'new' && <NewClaimModal toLivreur={target === 'livreur'} space={space} onClose={() => setDlg(null)} />}
       {/* a line's dialogs work in its own seller's store */}
       {dlg?.kind === 'remindApi' && L.scoped(dlg.c, <RemindApiModal c={dlg.c} onClose={() => setDlg(null)} />)}
       {dlg?.kind === 'answer' && L.scoped(dlg.c, <AnswerModal c={dlg.c} name={nameOf(dlg.c)} onClose={() => setDlg(null)} />)}

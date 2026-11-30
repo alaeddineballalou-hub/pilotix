@@ -599,3 +599,4 @@ export * from './adcircle';
 export * from './origin';
 export * from './faults';
 export * from './spy';
+export * from './claims';
