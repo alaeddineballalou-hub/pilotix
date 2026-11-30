@@ -2,7 +2,7 @@
 // the SMS it sent the customer, its livreur, the customer's return risk, and modification requests — price, home ↔
 // stop desk, address / commune, phone — sent to the courier, followed, and applied to the order once the courier
 // accepts. In the browser preview the courier is simulated from Pilotix's own data.
-import { CourierKind, FOLLOW_FINAL, FollowStatus, normalizePhone, origOf, WILAYAS } from '@pilotix/shared';
+import { CourierKind, FOLLOW_FINAL, FollowStatus, normalizePhone, origOf, WILAYAS, FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { word } from '../couriers/demo';
 import { KINDS } from '../couriers/kinds';
@@ -197,7 +197,7 @@ async function demoInfo(db: Db, o: any): Promise<ParcelInfo> {
  *  the new product is delivered. */
 async function returnLeg(ctx: Ctx, o: any, back: { tracking: string; ext_id: string | null }): Promise<ReturnLeg> {
   if (isDemo(ctx)) {
-    const done = ['delivered', 'exchanged'].includes(o.follow_status);
+    const done = (FOLLOW_DELIVERED as readonly string[]).includes(o.follow_status);
     return done
       ? { state: 'Retour vers vendeur', color: STEP_COLOR.returning!, situation: null, waiting: false }
       : { state: 'En attente', color: STEP_COLOR.prepared!, situation: null, waiting: true };

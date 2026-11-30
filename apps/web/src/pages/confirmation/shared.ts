@@ -1,4 +1,4 @@
-import { CONF_DONE_BAD, CONF_TONE, ConfStatus, MENU_TABS, phoneIntl, Tone } from '@pilotix/shared';
+import { CONF_DONE_BAD, CONF_TONE, ConfStatus, MENU_TABS, phoneIntl, Tone, CONF_CONFIRMED } from '@pilotix/shared';
 import type { TFunction } from 'i18next';
 import { store } from '../../lib/store';
 import { toLocalInput } from '../../lib/format';
@@ -33,7 +33,7 @@ export const SUB_STATUSES: Record<Sub, ConfStatus[]> = {
   nouvelles: ['new'],
   // (« Occupé » and « À rappeler » are actions since 25 Nov 2026: such orders are a « Tentative », never these statuses)
   attente: ['to_check', 'no_answer', 'postponed'],
-  confirmees: ['confirmed', 'no_stock'],
+  confirmees: [...CONF_CONFIRMED],
   terminees: ['duplicate', 'wrong_number', 'fake'],
   livrees: ['confirmed'],
 };

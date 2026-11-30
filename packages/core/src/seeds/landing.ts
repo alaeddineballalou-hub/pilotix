@@ -1,6 +1,7 @@
 import type { Db } from '../db';
 import { num } from '../db';
 import { getSetting, setSetting } from '../settings';
+import { CONF_CONFIRMED, CONF_DONE_BAD } from '@pilotix/shared';
 
 // Demo landing pages: the stroller (pictures drawn in SVG, one per colour) and the diaper bag, the orders their pages
 // brought, and a few orders the fake-order check held back. All people and numbers are invented.
@@ -113,8 +114,8 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
         `INSERT INTO meta_events (pixel_id, event_name, event_id, order_id, landing_id, at, send_after, status, sent_at) VALUES ('1234567890123456','FakeOrder',$1,$2,$3,$4,$4,'simulated',$4)`,
         [`fake-${o.ref}`, o.id, p1, o.confirmed_at ?? o.created_at],
       );
-    const fake = ['fake', 'duplicate', 'wrong_number', 'cancelled'].includes(o.conf_status);
-    const real = ['confirmed', 'no_stock'].includes(o.conf_status) || fake;
+    const fake = (CONF_DONE_BAD as readonly string[]).includes(o.conf_status);
+    const real = (CONF_CONFIRMED as readonly string[]).includes(o.conf_status) || fake;
     if (!real) continue;
     const t0 = o.confirmed_at ?? o.created_at;
     await db.query(

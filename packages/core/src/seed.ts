@@ -1,5 +1,5 @@
 // Base data (every install) and demo data (preview only). All demo people, phones and orders are invented.
-import { CONF_TODO, ConfStatus, FollowStatus, type Language, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { CONF_TODO, ConfStatus, FollowStatus, type Language, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE, FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { fakeTracking } from './couriers/demo';
 import { Db, num } from './db';
 import { UPSELL_BACKFILL } from './migrations/020_upsell';
@@ -292,7 +292,7 @@ export async function seedDemo(db: Db, opts: { orders?: number; now?: number; ex
     const tShip = tPrep + (1 + rnd() * 12) * 3_600_000;
     const tDone = tShip + (24 + rnd() * 72) * 3_600_000;
     const cap = (t: number) => Math.min(t, now - 60_000);
-    const shippedLike = follow && !['to_prepare', 'prepared'].includes(follow);
+    const shippedLike = follow && !(FOLLOW_TO_PREPARE as readonly string[]).includes(follow);
     const delivered = follow === 'delivered' || follow === 'exchanged';
     const returned = follow === 'returned';
     if (delivered) c.delivered++;

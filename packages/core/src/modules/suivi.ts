@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
 import { getSetting, setSetting } from '../settings';
-import { addWorkMinutes, workMinutes, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { addWorkMinutes, workMinutes, SQL_FOLLOW_TO_PREPARE, FOLLOW_TO_PREPARE, type FollowStatus } from '@pilotix/shared';
 import { getPrefs } from './prefs';
 import { assignNow, rotateTimes } from './assign';
 import { taskAgencies } from './agencies';
@@ -53,7 +53,7 @@ export const TREAT_WHAT = ['date', 'adresse', 'injoignable', 'autre'] as const;
 
 const DAY = 86_400_000;
 // The delivery overview includes every active parcel; Alertes remains its strict alert-only subset.
-const IN_DELIVERY = ['shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange'] as const;
+const IN_DELIVERY: readonly FollowStatus[] = FOLLOW_ON_ROAD;
 const readQueue = suiviQueue;
 
 /** Filters of each Suivi tab, expressed with the orders list. */
@@ -545,7 +545,7 @@ export async function swapParcel(ctx: Ctx, fromId: number, toId: number, note?: 
     const why = (await swapGate(ctx, [fromId])).get(fromId);
     if (why) throw bad(`${fa.ref} : ${why}`);
     if (fb.confStatus !== 'confirmed') throw bad(`${fb.ref} : la commande n’est pas confirmée`);
-    if (fb.shippedAt || !(fb.followStatus === null || ['to_prepare', 'prepared'].includes(fb.followStatus))) throw bad(`${fb.ref} : déjà expédiée`);
+    if (fb.shippedAt || !(fb.followStatus === null || (FOLLOW_TO_PREPARE as readonly string[]).includes(fb.followStatus))) throw bad(`${fb.ref} : déjà expédiée`);
     if (!sameParcel(fa, fb)) throw bad(`${fb.ref} ne demande pas exactement les mêmes produits que le colis de ${fa.ref} (${itemsText(fa)}) : choisissez une commande identique`);
     const head = await swapHead(ctx.db, fromId);
     // what the company takes to give its parcel to another customer (same wilaya or another): counted on the order whose
@@ -564,7 +564,7 @@ export async function swapParcel(ctx: Ctx, fromId: number, toId: number, note?: 
     const own = (await ctx.db.query('SELECT ref, tracking, shipped_at, conf_status, follow_status FROM orders WHERE id = $1', [toId]))[0];
     const from = (await ctx.db.query('SELECT shipped_at, follow_status FROM orders WHERE id = $1', [fromId]))[0];
     // (the swap's own checks first: nothing is cancelled at the company for a swap that cannot be made)
-    const canSwap = !!own && !!from?.shipped_at && (SWAP_FROM as readonly string[]).includes(from.follow_status ?? '') && own.conf_status === 'confirmed' && !own.shipped_at && (own.follow_status === null || ['to_prepare', 'prepared'].includes(own.follow_status));
+    const canSwap = !!own && !!from?.shipped_at && (SWAP_FROM as readonly string[]).includes(from.follow_status ?? '') && own.conf_status === 'confirmed' && !own.shipped_at && (own.follow_status === null || (FOLLOW_TO_PREPARE as readonly string[]).includes(own.follow_status));
     const live = head.viaApi && canSwap && !!ctx.server && !ctx.shop?.demo;
     // ZR asked first whether it still takes this swap: B's own parcel is never cancelled for a swap ZR would refuse
     if (live && own.tracking) {
@@ -600,7 +600,7 @@ export async function swapParcel(ctx: Ctx, fromId: number, toId: number, note?: 
       if (!sent) {
         if (!A.shipped_at || !(SWAP_FROM as readonly string[]).includes(A.follow_status ?? '')) throw bad(`${A.ref} : le colis n’est pas chez la société ou le livreur`);
         if (B.conf_status !== 'confirmed') throw bad(`${B.ref} : la commande n’est pas confirmée`);
-        if (B.shipped_at || !(B.follow_status === null || ['to_prepare', 'prepared'].includes(B.follow_status))) throw bad(`${B.ref} : déjà expédiée`);
+        if (B.shipped_at || !(B.follow_status === null || (FOLLOW_TO_PREPARE as readonly string[]).includes(B.follow_status))) throw bad(`${B.ref} : déjà expédiée`);
       }
       const viaApi = !!sent;
       await writeSwap(tx, A, B, { me, sent, how: sent ? ` · fait chez ${head.companyName} par API` : '', swapFee, sameWilaya, note, nowIso: new Date(ctx.now()).toISOString() });

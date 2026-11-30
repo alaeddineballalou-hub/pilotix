@@ -34,6 +34,7 @@ import { leadOf } from './leadkind';
 import { knownKg, ruleFee, swapFeeSql, weightRuleOf, type WeightRule } from './courierfees';
 import { checkRules } from './pilotchecks';
 import { adDaySpend, productShares } from './adlinks';
+import { CONF_NEEDS_REASON } from '@pilotix/shared';
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Ym = z.string().regex(/^\d{4}-\d{2}$/);
@@ -352,7 +353,7 @@ export async function moneyOf(db: Db, orders: any[], pubDzd: number, share = 1):
     } else if (fs === 'returned' || fs === 'lost') {
       r++;
       ret += num(o.return_fee);
-    } else if (fs === 'cancelled' || ['cancelled', 'fake', 'wrong_number'].includes(o.conf_status)) {
+    } else if (fs === 'cancelled' || (CONF_NEEDS_REASON as readonly string[]).includes(o.conf_status)) {
       x++;
       // its parcel given to another customer: the swap fee, like a return fee (the owner's rule, 25 Nov 2026)
       if (num(o.swap_fee) > 0) {

@@ -1,6 +1,6 @@
 // Landing pages, the parts other modules call (orders.ts for the menu counts and the Meta Purchase of a confirmed or
 // delivered order, catalog.ts for the page made with a new product). Imports no other module of ./modules: no cycle.
-import { CONF_DONE_BAD, isAppPage, LANDING_DEFAULT_COLOR, landingSlug } from '@pilotix/shared';
+import { CONF_DONE_BAD, isAppPage, LANDING_DEFAULT_COLOR, landingSlug, CONF_CONFIRMED, FOLLOW_DELIVERED } from '@pilotix/shared';
 import { Db, num } from '../db';
 import { bad, notFound } from '../rpc';
 import { getSetting, SettingsMap } from '../settings';
@@ -309,8 +309,8 @@ async function dropFake(db: Db, orderId: number) {
   );
 }
 
-const CONFIRMED = ['confirmed', 'no_stock'];
-const DELIVERED = ['delivered', 'exchanged'];
+const CONFIRMED: string[] = [...CONF_CONFIRMED];
+const DELIVERED: string[] = [...FOLLOW_DELIVERED];
 
 /** the agent's reason says « concurrent » (the 🕵️ chip, or typed in French, English or Arabic) */
 export const isCompetitorReason = (reason: string | null | undefined) => /🕵|concurren|competitor|منافس/i.test(String(reason ?? ''));

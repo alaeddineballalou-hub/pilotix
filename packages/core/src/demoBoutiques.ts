@@ -9,6 +9,7 @@ import { setShopLogo } from './modules/boutiques';
 import { ensureAccount } from './platform/accounts';
 import { loadShop, migrateAll, provisionShop } from './platform/shops';
 import type { Tenancy } from './platform/tenancy';
+import { FOLLOW_TO_PREPARE } from '@pilotix/shared';
 
 const OWNER = 'admin@demo.pilotix.dz';
 /** An SVG drawing as a logo (made by the seed, never sent by a visitor). */
@@ -135,7 +136,7 @@ async function seedBoutiqueData(db: Db, b: DemoBoutique, ownerId: number, passwo
     const f = rnd();
     const fs = cs !== 'confirmed' ? null : age < 1 ? 'to_prepare' : age < 2.5 ? (f < 0.4 ? 'prepared' : 'shipped') : age < 6 ? (f < 0.45 ? 'out_for_delivery' : f < 0.55 ? 'alert' : f < 0.85 ? 'delivered' : 'returning') : f < 0.8 ? 'delivered' : 'returned';
     const agent = cs === 'new' && rnd() < 0.5 ? null : pick(conf);
-    const shippedLike = !!fs && !['to_prepare', 'prepared'].includes(fs);
+    const shippedLike = !!fs && !(FOLLOW_TO_PREPARE as readonly string[]).includes(fs);
     const company = shippedLike || fs === 'prepared' ? pick(comps) : null;
     const lv = company && company.kind === 'own' && livreur ? people[livreur.email] : null;
     const fee = wilaya === 16 ? 400 : 650;

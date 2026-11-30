@@ -365,7 +365,7 @@ export function BoutiquesOrders({ sub }: PageProps) {
       <>
         <AllCounts on="annulees" />
         <AllOrderList id="annulees-conf" title={t('orders.cancelledConf')} base={{ conf: CONF_DONE_BAD, dateField: 'conf_at' }} show={['agent', 'team', 'product', 'wilaya', 'channel', 'reason', 'dates']} reasonOf="conf" />
-        <AllOrderList id="annulees-ret" title={t('orders.cancelledReturns')} base={{ follow: ['returning', 'returned'], dateField: 'cancel_at' }} show={[...base, 'reason']} reasonOf="back" defaultSort="updated_at" />
+        <AllOrderList id="annulees-ret" title={t('orders.cancelledReturns')} base={{ follow: [...FOLLOW_BACK], dateField: 'cancel_at' }} show={[...base, 'reason']} reasonOf="back" defaultSort="updated_at" />
       </>
     );
   // « Tous »: everyone but the seller and the admins searches it with 5 digits, no list (owner, 25 Nov 2026)

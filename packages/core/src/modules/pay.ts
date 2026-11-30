@@ -12,7 +12,7 @@
 //   - Acomptes: the agent asks, never more than what he earned in the open period (minus his acomptes) and the shop's
 //     monthly maximum, from the shop's day of the month. An acompte is taken off the pay of the period it was paid in.
 //   - Every payment waits for the agent's answer: « Reçu », or « Pas encore reçu » — the owners are told at once.
-import { agentPlanTask, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payTasksIn, planPriceBrackets } from '@pilotix/shared';
+import { agentPlanTask, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payTasksIn, planPriceBrackets, FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import type { Tenancy } from '../platform/tenancy';
@@ -30,7 +30,7 @@ export const PAY_CALENDAR_KEY = 'payCalendar';
 export const PAY_ACOMPTE_KEY = 'payAcompte';
 const Id = z.number().int().positive();
 const Money = z.number().int().min(1).max(10_000_000);
-const PAID = ['delivered', 'exchanged'];
+const PAID: string[] = [...FOLLOW_DELIVERED];
 /** Suivi pay on alerts (the owner, 26 Nov 2026): only an alert sent back on the road with « Relivrer », then delivered,
  *  is paid, to the person who pressed it — from the next pay month, so a month already worked is never counted again
  *  another way */

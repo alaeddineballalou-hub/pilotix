@@ -1,6 +1,6 @@
 import { OrderNotes } from './OrderNotes';
 // The order card of the original app: a drawer on the right with Client, Produits, Livraison, Historique and every action.
-import { API_COURIER_KINDS, canSetFollow, CANCEL_REASONS, CONF_DONE_BAD, CONF_TONE, FAKE_REASONS, CONF_NEEDS_DATE, CONF_NEEDS_REASON, ConfStatus, FAIL_REASONS, FOLLOW_FINAL, FOLLOW_STATUSES, FollowStatus, Order, OrderEvent, RETURN_REASONS } from '@pilotix/shared';
+import { API_COURIER_KINDS, canSetFollow, CANCEL_REASONS, CONF_DONE_BAD, CONF_TONE, FAKE_REASONS, CONF_NEEDS_DATE, CONF_NEEDS_REASON, ConfStatus, FAIL_REASONS, FOLLOW_FINAL, FOLLOW_STATUSES, FollowStatus, Order, OrderEvent, RETURN_REASONS, CONF_CONFIRMED, FOLLOW_DELIVERED } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -292,7 +292,7 @@ function Body({ o, events, onClose }: { o: Order; events?: OrderEvent[]; onClose
         </button>,
       );
   }
-  if (['confirmed', 'no_stock'].includes(o.confStatus) && followChoices.length && (has('suivi', 'depot') || roles.includes('livreur')))
+  if ((CONF_CONFIRMED as readonly string[]).includes(o.confStatus) && followChoices.length && (has('suivi', 'depot') || roles.includes('livreur')))
     actions.push(
       <select
         key="follow"
@@ -332,7 +332,7 @@ function Body({ o, events, onClose }: { o: Order; events?: OrderEvent[]; onClose
         {o.blacklisted ? t('orders.card.unblacklist') : t('orders.card.blacklist')}
       </button>,
     );
-  if (has('confirmation', 'suivi') && ['delivered', 'exchanged'].includes(o.followStatus ?? ''))
+  if (has('confirmation', 'suivi') && (FOLLOW_DELIVERED as readonly string[]).includes(o.followStatus ?? ''))
     actions.push(
       <button key="ex" className="btn small" onClick={() => (closeModal(), startTicketFor(o.id))}>
         {t('orders.card.exchange')}

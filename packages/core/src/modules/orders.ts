@@ -34,7 +34,7 @@ import {
   SALES_CHANNELS,
   slotStartOf,
   swapWayOf,
-  WILAYAS, SQL_CONF_CONFIRMED, SQL_CONF_DONE_BAD, SQL_FOLLOW_BACK, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE,
+  WILAYAS, FOLLOW_DELIVERED, FOLLOW_TO_PREPARE, SQL_CONF_CONFIRMED, SQL_CONF_DONE_BAD, SQL_FOLLOW_BACK, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE,
 } from '@pilotix/shared';
 import { officialCommune } from './coverage';
 import { setCommuneCode } from './communelinks';
@@ -1706,7 +1706,7 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
           WHERE order_id = $1 AND kind = 'no_answer' AND status IN ('queued', 'manual', 'failed')`, [oid]);
       // it leaves the depot: cancelled, back to be called again, or « sans stock » (it waits for stock outside the depot)
       const leavesDepot =
-        ['cancelled', 'duplicate', 'wrong_number', 'fake'].includes(status) || (((CONF_TODO as string[]).includes(status) || status === 'no_stock') && ['to_prepare', 'prepared'].includes(cur.follow_status));
+        (CONF_DONE_BAD as readonly string[]).includes(status) || (((CONF_TODO as string[]).includes(status) || status === 'no_stock') && (FOLLOW_TO_PREPARE as readonly string[]).includes(cur.follow_status));
       // left while the depot was picking it: what was already taken goes back to the depot (picking pool)
       if (leavesDepot && cur.follow_status === 'to_prepare') await releasePicked(tx, oid);
       // confirmed again after a cancel: back to the depot's « À préparer »
@@ -1716,7 +1716,7 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
       // a courier: its label may be printed)
       const earlyParcel = cur.follow_status === 'to_prepare' && !!cur.tracking && alertsDepot(ctx, 'prepared');
       if (leavesDepot && (alertsDepot(ctx, cur.follow_status) || earlyParcel)) await addDepotAlert(tx, ctx, oid, cur.follow_status, 'cancel', []);
-      if (!undo && ((CONF_TODO as string[]).includes(status) || status === 'no_stock') && ['to_prepare', 'prepared'].includes(cur.follow_status))
+      if (!undo && ((CONF_TODO as string[]).includes(status) || status === 'no_stock') && (FOLLOW_TO_PREPARE as readonly string[]).includes(cur.follow_status))
         await addEvent(tx, oid, me, 'follow_status', cur.follow_status, null);
       if (!undo) {
         // (an « Occupé », a « Rappel »: no message to the customer)
@@ -1736,7 +1736,7 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
         await addEvent(tx, oid, me, 'undo', undo.line.what, status, null, { area: 'conf', by: undo.line.by, at: undo.line.at });
       }
       if (cur.conf_status === 'confirmed' && !confirmed && !cur.shipped_at) freed.push(oid);
-      if (leavesDepot && ['to_prepare', 'prepared'].includes(cur.follow_status) && cur.tracking) ghosts.push(oid);
+      if (leavesDepot && (FOLLOW_TO_PREPARE as readonly string[]).includes(cur.follow_status) && cur.tracking) ghosts.push(oid);
       if (!undo && status === 'cancelled' && cur.conf_status !== 'cancelled') cancelledForAgency.push(oid);
       changed.push(oid);
     }
@@ -1767,7 +1767,7 @@ export const FollowInput = z.object({
 
 const MILESTONE: Partial<Record<FollowStatus, string>> = { prepared: 'prepared_at', shipped: 'shipped_at', delivered: 'delivered_at', returned: 'returned_at' };
 /** The statuses that pay the agents (pay.ts › PAID). */
-const PAID_FOLLOW: (FollowStatus | null)[] = ['delivered', 'exchanged'];
+const PAID_FOLLOW: (FollowStatus | null)[] = [...FOLLOW_DELIVERED];
 /** Statuses that mean the parcel has physically left the depot (stock goes out on the first of them). */
 const LEFT_DEPOT: FollowStatus[] = ['shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange', 'delivered', 'returning', 'exchanged', 'lost'];
 

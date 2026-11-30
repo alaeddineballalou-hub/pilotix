@@ -2,6 +2,8 @@
 // were written again in core and web now read them. This file pins their values as they were before the move, so a
 // change to a group is a deliberate change of this file too (behavior for merchants stays the same).
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import {
   CONF_CONFIRMED,
@@ -74,4 +76,35 @@ test('the duplicate predicate writes the same SQL as before', () => {
 
 test('the stock reservation writes the same SQL as before', () => {
   assert.ok(RESERVED.includes("o.conf_status IN ('confirmed','no_stock') AND (o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared'))"));
+});
+
+// C-03d2: the inline JS/TS lists inside functions read the groups too. A list typed again by hand, in the same order as
+// a group, fails here: use the group (or name a different list on purpose). Only exact copies are refused; a list with
+// other values or another order is a different list (`docs/duplication.md` §1, the « Differs » rows).
+test('no inline copy of a status group in core, server or web', () => {
+  const root = join(__dirname, '..', '..', '..', '..');
+  const groups: Record<string, readonly string[]> = {
+    CONF_CONFIRMED, CONF_DONE_BAD, CONF_NEEDS_REASON, FOLLOW_TO_PREPARE, FOLLOW_ON_ROAD, FOLLOW_DELIVERED, FOLLOW_BACK, FOLLOW_FINAL,
+  };
+  // carts.ts is a leaf module with no imports on purpose (its own header says why): its copy stays.
+  const allowed = new Set(['packages/core/src/modules/carts.ts']);
+  const found: string[] = [];
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) return ['node_modules', 'dist', 'migrations', 'test'].includes(e.name) ? [] : walk(p);
+      return /\.tsx?$/.test(e.name) && !/\.test\./.test(e.name) ? [p] : [];
+    });
+  for (const base of ['packages/core/src', 'packages/shared/src', 'apps/server/src', 'apps/web/src'])
+    for (const file of walk(join(root, base))) {
+      const rel = relative(root, file).split(sep).join('/');
+      if (allowed.has(rel) || rel === 'packages/shared/src/index.ts') continue;
+      const src = readFileSync(file, 'utf-8');
+      for (const m of src.matchAll(/\[\s*((?:'[a-z_]+'\s*,\s*)+'[a-z_]+')\s*,?\s*\]/g)) {
+        const vals = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+        for (const [name, g] of Object.entries(groups))
+          if (g.length === vals.length && g.every((x, i) => x === vals[i])) found.push(`${rel}: ${m[0]} → ${name}`);
+      }
+    }
+  assert.deepEqual(found, []);
 });

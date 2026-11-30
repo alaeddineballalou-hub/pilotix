@@ -1,4 +1,4 @@
-import { cmOnly, CONF_DONE_BAD, CONF_TODO, Language, LANGUAGES, LOOKUP_DIGITS, lookupDigits, lookupReady, normalizePhone } from '@pilotix/shared';
+import { cmOnly, CONF_DONE_BAD, CONF_TODO, Language, LANGUAGES, LOOKUP_DIGITS, lookupDigits, lookupReady, normalizePhone, CONF_CONFIRMED, FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { useSwipeMenu } from './swipeMenu';
 import { lazy, ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -63,8 +63,8 @@ export function useMenuCounts(seller: Seller | null = null, enabled = true) {
       conf: sum(c.conf, CONF_TODO),
       new: c.conf.new ?? 0,
       attente: sum(c.conf, CONF_TODO.filter((k) => k !== 'new')),
-      confirmees: sum(c.conf, ['confirmed', 'no_stock']),
-      depot: sum(c.follow, ['to_prepare', 'prepared']) + tk.toShip,
+      confirmees: sum(c.conf, [...CONF_CONFIRMED]),
+      depot: sum(c.follow, [...FOLLOW_TO_PREPARE]) + tk.toShip,
       // Suivi and SAV: what the person's own pages show — an agent only hers (a server older than `alerts`: the shop's)
       suivi: c.alerts ?? sum(c.follow, ['alert']),
       // Livré, Annulé: the orders their lists show this person (each one his own, an agent manager his team's); Annulé

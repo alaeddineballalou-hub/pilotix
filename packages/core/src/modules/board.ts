@@ -1,7 +1,7 @@
 // Team boards (Dashboard › Confirmation, Suivi, Dépôt, Livreurs, SAV, and the Accueil): for a period, each member's
 // numbers next to the team's and to the period before, day by day, the reasons given, and what is late right now — so a
 // manager sees where the team stands, who needs help and on what; and an agent sees their own day next to the team's.
-import { addWorkMinutes, claimReasonsOf, CONF_TODO, FOLLOW_ON_ROAD, nextDue } from '@pilotix/shared';
+import { addWorkMinutes, claimReasonsOf, CONF_TODO, FOLLOW_ON_ROAD, nextDue, CONF_CONFIRMED, FOLLOW_BACK, FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
 import { Ctx, proc } from '../rpc';
@@ -40,10 +40,10 @@ const median = (xs: number[]) => {
 };
 /** the Algiers day of a timestamp column */
 const dayOf = (col: string) => `to_char((${col}) + interval '1 hour', 'YYYY-MM-DD')`;
-const CONFIRMED = ['confirmed', 'no_stock'];
+const CONFIRMED: string[] = [...CONF_CONFIRMED];
 const INVALID = ['duplicate', 'wrong_number', 'fake'];
-const DONE = ['delivered', 'exchanged'];
-const BACK = ['returning', 'returned'];
+const DONE: string[] = [...FOLLOW_DELIVERED];
+const BACK: string[] = [...FOLLOW_BACK];
 /** a return the depot can learn from: the wrong product, or one that arrived broken */
 const WRONG = /correspond|erreur|mauvais|abîm|abim|cass|défect|defect|wrong|broken/i;
 

@@ -1,5 +1,5 @@
 // Effective-dated, immutable assignment copies. Editing a template never reprices past work.
-import { agentPlanTask, AgencyCounts, BillLine, ManagementPlanConfig, NO_COUNTS, partnerBill, simulateManagementPlan, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
+import { agentPlanTask, AgencyCounts, BillLine, ManagementPlanConfig, NO_COUNTS, partnerBill, simulateManagementPlan, SQL_FOLLOW_DELIVERED, FOLLOW_DELIVERED } from '@pilotix/shared';
 import { Db, iso, num } from '../db';
 import { bad, Ctx, forbidden, notFound } from '../rpc';
 import type { Tenancy } from '../platform/tenancy';
@@ -57,7 +57,7 @@ async function operations(db:Db, agency:number, from:string, to:string):Promise<
       if(e.originalQty<=0&&e.deliveredQty<=0)continue;
       result.push({price:e.price,product:e.product,primary,originalQty:e.originalQty,deliveredQty:e.deliveredQty,upsell:num(r.upsell_value),
         confirmed:r.confirmed_at?iso(r.confirmed_at):null,
-        delivered:r.delivered_at&&['delivered','exchanged'].includes(r.follow_status)?iso(r.delivered_at):null,row:r});
+        delivered:r.delivered_at&&(FOLLOW_DELIVERED as readonly string[]).includes(r.follow_status)?iso(r.delivered_at):null,row:r});
       primary=false;
     }
   }

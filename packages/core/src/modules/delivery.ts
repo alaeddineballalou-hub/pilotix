@@ -3,7 +3,7 @@ import { duplicateMessage, precedingDuplicate } from './orderduplicates';
 // own livreurs and their round ("Ma tournée"). Courier APIs run on the server only (ctx.server.courier → couriers/index.ts);
 // in the browser preview every courier answer is simulated.
 import { sealDeep, sealString } from '../secretbox';
-import { COURIER_KINDS, CourierKind, courierCardOf, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, itemsKey, normalizePhone, Order, Session, SUB_TAKEN_UNSCANNED, wilayaAndOld, WILAYAS, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { COURIER_KINDS, CourierKind, courierCardOf, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, itemsKey, normalizePhone, Order, Session, SUB_TAKEN_UNSCANNED, wilayaAndOld, WILAYAS, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { ADAPTERS } from '../couriers/adapters';
 import { DEFAULT_TEMPLATE, PLACEHOLDERS, checkTemplate, custom } from '../couriers/custom';
@@ -253,7 +253,7 @@ async function sendOrdersLocked(ctx: Ctx, orderIds: number[], forceCompanyId?: n
   for (const r of rows) {
     const companyId = forceCompanyId ?? numOrNull(r.company_id);
     const fail = (error: string) => results.push({ id: num(r.id), ref: r.ref, ok: false, error });
-    if (!['confirmed', 'no_stock'].includes(r.conf_status)) fail('Commande pas confirmée');
+    if (!(CONF_CONFIRMED as readonly string[]).includes(r.conf_status)) fail('Commande pas confirmée');
     else if (!companyId) fail('Choisissez d’abord une société de livraison');
     else if (r.tracking) fail(`Déjà envoyée (${r.tracking})`);
     else if (r.follow_status && !TO_SHIP.includes(r.follow_status) && r.follow_status !== 'shipped') fail('Colis déjà parti ou terminé');
@@ -844,7 +844,7 @@ export async function catchSwapSeen(ctx: Ctx, c: CompanyRow, aId: number, seen: 
     const B = (await tx.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [bId]))[0];
     // checked again under the lock: someone may have moved one of them meanwhile
     if (!A?.shipped_at || !(SWAP_FROM as readonly string[]).includes(A.follow_status ?? '')) return null;
-    if (!B || B.conf_status !== 'confirmed' || B.shipped_at || !(B.follow_status === null || ['to_prepare', 'prepared'].includes(B.follow_status))) return null;
+    if (!B || B.conf_status !== 'confirmed' || B.shipped_at || !(B.follow_status === null || (FOLLOW_TO_PREPARE as readonly string[]).includes(B.follow_status))) return null;
     const sameWilaya = num(A.wilaya_id) === num(B.wilaya_id);
     const total = Math.round(num(B.total));
     await writeSwap(tx, A, B, {

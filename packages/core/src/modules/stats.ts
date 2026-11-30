@@ -1,5 +1,5 @@
 // Stats: Accueil (home) counters and the Dashboard areas (Confirmation teams, Dépôt, Suivi, Livreurs, SAV).
-import { algiersDayStart, CONF_DONE_BAD, CONF_TODO, FOLLOW_ON_ROAD, nextDue, slotAt, SQL_CONF_CONFIRMED, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { algiersDayStart, CONF_DONE_BAD, CONF_TODO, FOLLOW_ON_ROAD, nextDue, slotAt, SQL_CONF_CONFIRMED, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
@@ -25,7 +25,7 @@ export function prevOf(r: RangeT, now: number): RangeT {
   return { from: new Date(a - len).toISOString(), to: new Date(a - len + (upTo > 0 ? upTo : len)).toISOString() };
 }
 
-const CONFIRMED = ['confirmed', 'no_stock'];
+const CONFIRMED: string[] = [...CONF_CONFIRMED];
 const FAKE = ['fake', 'wrong_number'];
 const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
 const median = (xs: number[]) => {

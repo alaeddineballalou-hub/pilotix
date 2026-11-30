@@ -1,7 +1,7 @@
 // SAV (after-sales tickets): the customer got the order and comes back with a problem.
 // A ticket is "En attente"; it is settled by an exchange (same item, other variant, other product, parts) or a refund.
 // The exchange order goes straight to the depot ("À préparer"); the ticket becomes "Livré" by itself once delivered.
-import { EXCHANGE_KINDS, SAV_STATUSES, SAV_TYPES, SAV_WISHES, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { EXCHANGE_KINDS, SAV_STATUSES, SAV_TYPES, SAV_WISHES, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, FOLLOW_DELIVERED, FOLLOW_FINAL } from '@pilotix/shared';
 import type { Order, Page } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
@@ -398,7 +398,7 @@ async function createExchangeLocked(ctx: Ctx, input: z.infer<typeof ExchangeInpu
   const o: Order = await getOrder(ctx, t.orderId, ctx.db, 'sav');
   // the customer has the article: delivered (or already exchanged once) — a parcel on the road, refused or returned is
   // not exchanged (a claim or a new order instead)
-  if (!['delivered', 'exchanged'].includes(o.followStatus ?? '')) throw bad(`${o.ref} n’est pas livrée : un échange se fait sur une commande que le client a reçue.`);
+  if (!(FOLLOW_DELIVERED as readonly string[]).includes(o.followStatus ?? '')) throw bad(`${o.ref} n’est pas livrée : un échange se fait sur une commande que le client a reçue.`);
   const me = ctx.session.profile.id;
   const byId = new Map(o.items.map((i) => [i.id, i]));
   const items: { productId: number; variantId: number | null; qty: number; unitPrice: number; part?: boolean }[] = [];
@@ -717,7 +717,7 @@ export const savProcs = {
     const me = ctx.session.profile.id;
     // closed by hand (« Livré », « Annulé ») while its exchange parcel still goes: the parcel would leave anyway (stock,
     // fees) — it is cancelled first, or the ticket closes by itself when it is delivered
-    if ((i.status === 'resolved' || i.status === 'closed') && i.status !== t.status && t.exchangeOrderId && t.exchangeFollow && !['delivered', 'exchanged', 'returned', 'cancelled', 'lost'].includes(t.exchangeFollow))
+    if ((i.status === 'resolved' || i.status === 'closed') && i.status !== t.status && t.exchangeOrderId && t.exchangeFollow && !(FOLLOW_FINAL as readonly string[]).includes(t.exchangeFollow))
       throw bad(`L’échange ${t.exchangeRef} est encore en cours : annulez-le d’abord (ou attendez sa livraison, le ticket se clôt alors tout seul).`);
     const parts: string[] = [];
     if (i.status && i.status !== t.status) parts.push(`Statut : ${SAV_STATUS_FR[i.status]}`);

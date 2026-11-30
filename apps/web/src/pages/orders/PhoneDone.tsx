@@ -4,7 +4,7 @@
 // list as cards, with a search and a sheet of filters that says how many orders it will show.
 // On a computer the same screen is laid out wide: the road and the period across, the numbers in a column on the left
 // (they stay in view), the cards in a grid on the right; « Tableau » goes back to the big table.
-import { CONF_DONE_BAD, Order, SALES_CHANNELS, WILAYAS } from '@pilotix/shared';
+import { CONF_DONE_BAD, Order, SALES_CHANNELS, WILAYAS, FOLLOW_BACK } from '@pilotix/shared';
 import { useQueries } from '@tanstack/react-query';
 import { ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -89,7 +89,7 @@ const activeCount = (f: PF) => (['company', 'wilaya', 'channel', 'agent', 'cashe
 
 function listInput(kind: Kind, range: { from: string; to: string }, f: PF, q: string, size: number): ListFilter {
   const x: ListFilter =
-    kind === 'livre' ? { follow: ['delivered'], dateField: 'delivered_at' } : kind === 'conf' ? { conf: [...CONF_DONE_BAD], dateField: 'conf_at' } : { follow: ['returning', 'returned'], dateField: 'cancel_at' };
+    kind === 'livre' ? { follow: ['delivered'], dateField: 'delivered_at' } : kind === 'conf' ? { conf: [...CONF_DONE_BAD], dateField: 'conf_at' } : { follow: [...FOLLOW_BACK], dateField: 'cancel_at' };
   // a search looks at every date
   if (q) x.q = q;
   else {

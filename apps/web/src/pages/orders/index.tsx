@@ -1,5 +1,5 @@
 // Commandes (all orders, Livré, Annulé) and the hidden Livrées / Retournées pages — as in the original app.
-import { canSetFollow, cmOnly, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, FOLLOW_ON_ROAD, FOLLOW_STATUSES, FollowStatus, isLookupCode, LOOKUP_DIGITS, lookupDigits, Order, SALES_CHANNELS, WILAYAS } from '@pilotix/shared';
+import { canSetFollow, cmOnly, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, FOLLOW_ON_ROAD, FOLLOW_STATUSES, FollowStatus, isLookupCode, LOOKUP_DIGITS, lookupDigits, Order, SALES_CHANNELS, WILAYAS, CONF_CONFIRMED, FOLLOW_BACK } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -617,12 +617,12 @@ function useDeliveredExtra() {
  * orders change — each one sees his own, an agent manager his team's, the owner all of them (the server decides).
  */
 /** Confirmées, all or one stage: the confirmed orders their company does not have yet (Confirmation › Confirmées' rule). */
-const CONFIRMED_BASE: Partial<ListFilter> = { conf: ['confirmed', 'no_stock'], follow: ['none', 'to_prepare', 'prepared', 'shipped'], taken: false };
+const CONFIRMED_BASE: Partial<ListFilter> = { conf: [...CONF_CONFIRMED], follow: ['none', 'to_prepare', 'prepared', 'shipped'], taken: false };
 const STAGE_BASE: Record<ConfStage, Partial<ListFilter>> = {
   nostock: { conf: ['no_stock'], follow: ['none'] },
   preparer: { conf: ['confirmed'], follow: ['to_prepare'] },
-  prepares: { conf: ['confirmed', 'no_stock'], follow: ['prepared'] },
-  dispatchees: { conf: ['confirmed', 'no_stock'], follow: ['shipped'], taken: false },
+  prepares: { conf: [...CONF_CONFIRMED], follow: ['prepared'] },
+  dispatchees: { conf: [...CONF_CONFIRMED], follow: ['shipped'], taken: false },
 };
 
 /** The Community manager's Confirmées: the stage bar of Confirmation › Confirmées over her own orders, read-only. */
@@ -766,7 +766,7 @@ function CommandesDesk({ sub, showLastCall }: { sub?: string; showLastCall?: boo
         <OrderList
           id="annulees-ret"
           title={t('orders.cancelledReturns')}
-          base={{ follow: ['returning', 'returned'], dateField: 'cancel_at' }}
+          base={{ follow: [...FOLLOW_BACK], dateField: 'cancel_at' }}
           show={['search', 'conf', 'company', 'wilaya', 'channel', 'agent', 'team', 'product', 'livreur', 'reason', 'dates']}
           reasonOf="back"
           defaultSort="updated_at"
@@ -869,7 +869,7 @@ export function Retournees(_: PageProps) {
   return (
     <>
       <DoneKpis />
-      <OrderList id="p-retournees" title={t('orders.returned')} base={{ follow: ['returning', 'returned'] }} show={['search', 'follow', 'company', 'wilaya', 'channel', 'agent', 'team', 'product', 'livreur', 'reason', 'dates']} reasonOf="back" defaultSort="updated_at" />
+      <OrderList id="p-retournees" title={t('orders.returned')} base={{ follow: [...FOLLOW_BACK] }} show={['search', 'follow', 'company', 'wilaya', 'channel', 'agent', 'team', 'product', 'livreur', 'reason', 'dates']} reasonOf="back" defaultSort="updated_at" />
     </>
   );
 }

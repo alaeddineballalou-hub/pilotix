@@ -7,7 +7,7 @@
 // managers for the depot's own steps) or the administrator.
 // Never: a status given by the delivery company (it would give it again), an SAV ticket parcel or a swap, money
 // already in a caisse, a confirmation change once the parcel has left the depot, a parcel already in a pickup bag.
-import { API_COURIER_KINDS, CONF_STATUSES, FOLLOW_DEPOT_STEPS, type ConfStatus } from '@pilotix/shared';
+import { API_COURIER_KINDS, CONF_STATUSES, FOLLOW_DEPOT_STEPS, type ConfStatus, CONF_CONFIRMED, FOLLOW_DELIVERED, FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull } from '../db';
 import { bad, Ctx, hasRole, proc } from '../rpc';
@@ -24,7 +24,7 @@ const JUST_NOW_MS = 10 * 60_000;
 const DEPOT_STEPS = FOLLOW_DEPOT_STEPS as readonly string[];
 /** steps that change the customer's record (refused, delivered) */
 const TRUST = ['returning', 'returned', 'delivered', 'exchanged'];
-const STAMPED = ['confirmed', 'no_stock'];
+const STAMPED: string[] = [...CONF_CONFIRMED];
 const API_COURIERS = API_COURIER_KINDS as readonly string[];
 
 /** The order, and whether its parcel is in a pickup bag made at the courier (the bag would keep it). */
@@ -161,7 +161,7 @@ async function effectsOf(db: Db, o: any, act: Action): Promise<UndoEffect[]> {
   if (ev.kind === 'conf_status') {
     const was = String(ev.to);
     const back = String(ev.from);
-    if (STAMPED.includes(was) && !STAMPED.includes(back) && ['to_prepare', 'prepared'].includes(o.follow_status)) {
+    if (STAMPED.includes(was) && !STAMPED.includes(back) && (FOLLOW_TO_PREPARE as readonly string[]).includes(o.follow_status)) {
       out.push({ k: 'leavesDepot' });
       if (o.tracking && API_COURIERS.includes(String(o.company_kind ?? ''))) out.push({ k: 'courierCancel' });
     }
@@ -235,7 +235,7 @@ async function undoFollow(ctx: Ctx, o: any, act: Action) {
     const f = (await tx.query('SELECT delivered_at = $2::timestamptz AS d, returned_at = $2::timestamptz AS r FROM orders WHERE id = $1', [o.id, at]))[0];
     // the pay: a « Livrée » undone is a delivery taken back (nobody paid yet: nothing); a « pas livrée » undone gives
     // back the line it wrote (the delivery counts as before)
-    const PAID = ['delivered', 'exchanged'];
+    const PAID: string[] = [...FOLLOW_DELIVERED];
     if (PAID.includes(was) && !PAID.includes(back)) await (await import('./pay')).takeBackDelivery(tx, num(o.id));
     if (!PAID.includes(was) && PAID.includes(back)) await tx.query('DELETE FROM pay_takebacks WHERE order_id = $1 AND at = $2::timestamptz', [o.id, at]);
     await tx.query(

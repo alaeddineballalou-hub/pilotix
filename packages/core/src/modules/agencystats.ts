@@ -7,7 +7,7 @@
 // - « Analyse & statistiques » (the chief and the agent managers): the results over a period per seller, product,
 //   wilaya and agent — confirmation (of the orders received in the period: confirmed, cancelled, refused, still to
 //   call), delivery (delivered and back in the period), upsells and the value delivered.
-import { CONF_TODO, FOLLOW_ON_ROAD, WILAYAS } from '@pilotix/shared';
+import { CONF_TODO, FOLLOW_ON_ROAD, WILAYAS, CONF_CONFIRMED, FOLLOW_BACK, FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, num } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
@@ -17,10 +17,10 @@ import { cartLeftOut } from './carts';
 import { payRows, paySpace, termsOf } from './pay';
 import { prevOf, Range } from './stats';
 
-const CONFIRMED = ['confirmed', 'no_stock'];
+const CONFIRMED: string[] = [...CONF_CONFIRMED];
 const INVALID = ['fake', 'wrong_number', 'duplicate'];
-const DONE = ['delivered', 'exchanged'];
-const BACK = ['returning', 'returned'];
+const DONE: string[] = [...FOLLOW_DELIVERED];
+const BACK: string[] = [...FOLLOW_BACK];
 const DAY = 86_400_000;
 
 type R = { from: string; to: string };

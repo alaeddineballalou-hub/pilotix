@@ -1,5 +1,5 @@
 // Helpers shared by the orders screens (table, card, form, pages).
-import { CONF_TODO, ConfStatus, FOLLOW_ON_ROAD, FollowStatus, Order, phoneIntl } from '@pilotix/shared';
+import { CONF_TODO, ConfStatus, FOLLOW_ON_ROAD, FollowStatus, Order, phoneIntl, FOLLOW_BACK, FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import type { TFunction } from 'i18next';
 import type { In } from '../../lib/backend';
 import { downloadCsv, escapeHtml, printHtml } from '../../lib/files';
@@ -57,9 +57,9 @@ export function toListInput(f: ListFilters, reasonOf?: 'conf' | 'back'): Partial
   if (f.conf === 'todo') out.conf = CONF_TODO;
   else if (f.conf === 'try1' || f.conf === 'try2') out.conf = ['no_answer', 'busy'];
   else if (f.conf) out.conf = [f.conf];
-  if (f.follow === 'prep') out.follow = ['to_prepare', 'prepared'];
+  if (f.follow === 'prep') out.follow = [...FOLLOW_TO_PREPARE];
   else if (f.follow === 'active') out.follow = [...FOLLOW_ON_ROAD];
-  else if (f.follow === 'back') out.follow = ['returning', 'returned'];
+  else if (f.follow === 'back') out.follow = [...FOLLOW_BACK];
   else if (f.follow) out.follow = [f.follow];
   if (f.company === 'none') out.companyId = 'none';
   else if (f.company) out.companyId = Number(f.company);

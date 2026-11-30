@@ -1,4 +1,4 @@
-import { CONF_STATUSES, CONF_TODO, FOLLOW_STATUSES, SALES_CHANNELS, WILAYAS, type ClaimSpace } from '@pilotix/shared';
+import { CONF_STATUSES, CONF_TODO, FOLLOW_STATUSES, SALES_CHANNELS, WILAYAS, type ClaimSpace, CONF_DONE_BAD, FOLLOW_BACK, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { da, when, wilaya } from '../../lib/format';
@@ -140,7 +140,7 @@ function SearchOrders() {
   const agents = useAgentPicks('conf', f.agent);
   const confF = f.conf === 'todo' ? CONF_TODO : f.conf ? [f.conf] : undefined;
   const followF =
-    f.follow === 'depot' ? ['to_prepare', 'prepared'] : f.follow === 'road' ? ['shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange'] : f.follow === 'returns' ? ['returning', 'returned'] : f.follow ? [f.follow] : undefined;
+    f.follow === 'depot' ? [...FOLLOW_TO_PREPARE] : f.follow === 'road' ? [...FOLLOW_ON_ROAD] : f.follow === 'returns' ? [...FOLLOW_BACK] : f.follow ? [f.follow] : undefined;
   const list = useRpc('orders.list', {
     q: deb || undefined,
     conf: confF as any,
@@ -285,7 +285,7 @@ function SearchOrders() {
                 </thead>
                 <tbody>
                   {rows.map((o) => (
-                    <tr key={o.id} className={`clickable${['cancelled', 'duplicate', 'fake', 'wrong_number'].includes(o.confStatus) ? ' muted' : ''}`} onClick={() => openOrder(o.id)}>
+                    <tr key={o.id} className={`clickable${(CONF_DONE_BAD as readonly string[]).includes(o.confStatus) ? ' muted' : ''}`} onClick={() => openOrder(o.id)}>
                       <td data-l={t('suivi.col.order')}>
                         <b className="ltr">{o.ref}</b>
                         <small>{when(o.createdAt)}</small>

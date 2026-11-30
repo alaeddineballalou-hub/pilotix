@@ -12,7 +12,7 @@
 // Management › Notifications (owner's ask, 22 Nov 2026) sets each kind: on or off, who gets it — the order's own person
 // in their words, the others (the manager, the owners, the depot, chosen people) in the third person, one line per kind
 // that grows while it is not read — and when the phones ring (notifyRules). The sounds stay Pilotix's own.
-import { algiersDayStart, CONF_TODO, Language, nextDue, slotAt } from '@pilotix/shared';
+import { algiersDayStart, CONF_TODO, Language, nextDue, slotAt, FOLLOW_BACK, FOLLOW_ON_ROAD } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull } from '../db';
 import { Ctx, proc } from '../rpc';
@@ -361,7 +361,7 @@ export async function tellFollow(ctx: Ctx, moves: FollowMove[], by: number | nul
   const rules = await notifyRules(ctx.db);
   const a = around(ctx);
   const bits = await orderBits(ctx.db, moves.map((m) => m.id));
-  const back = new Set(['returning', 'returned']);
+  const back = new Set<string>(FOLLOW_BACK);
   type K = 'delivered' | 'returned' | 'cancelled' | 'alert';
   /** person → kind → their orders: their own lines, and the others' (`team`, in the third person) */
   const own = new Map<number, Map<K, { o: Bits; to: string }[]>>();
@@ -431,7 +431,7 @@ export async function tellMessage(ctx: Ctx, m: { conversationId: number; phone: 
   const rule = (await notifyRules(ctx.db)).message;
   if (!rule.on) return;
   const confirming = (CONF_TODO as string[]).includes(String(o.conf_status));
-  const onRoad = ['shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange'].includes(String(o.follow_status ?? ''));
+  const onRoad = (FOLLOW_ON_ROAD as readonly string[]).includes(String(o.follow_status ?? ''));
   // the person who has the order now: its agent while it is being confirmed, its Suivi agent once on the road
   const follow = numOrNull(o.follow_agent_id);
   const who = confirming ? numOrNull(o.agent_id) : onRoad ? follow ?? numOrNull(o.agent_id) : null;

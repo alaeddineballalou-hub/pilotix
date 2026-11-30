@@ -7,7 +7,7 @@
 //    their agency's orders and products. A fresh item goes first to someone not already on a call.
 //  - A known customer goes back to the agent who has his other open order.
 //  - An agent not seen for « offlineMin » minutes gives back what he got automatically and never touched.
-import { addWorkMinutes, algiersHour, CONF_STATUSES, CONF_TODO, isWomanName } from '@pilotix/shared';
+import { addWorkMinutes, algiersHour, CONF_STATUSES, CONF_TODO, isWomanName, FOLLOW_ON_ROAD } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
@@ -797,7 +797,7 @@ export const assignProcs = {
     const shopsOf = (x: Agent) => (here ? [here, ...[...(sc.accounts.get(x.email) ?? []), ...(sf.accounts.get(x.email) ?? [])].map((o) => o.shop)] : []);
     const waitingNow = {
       conf: num((await ctx.db.query(`SELECT count(*)::int AS n FROM orders WHERE agent_id IS NULL AND conf_status = ANY($1) AND NOT is_exchange AND created_at > now() - interval '30 days'`, [CONF_TODO]))[0]?.n),
-      follow: num((await ctx.db.query(`SELECT count(*)::int AS n FROM orders WHERE follow_agent_id IS NULL AND follow_status = ANY($1)`, [cfg.follow.when === 'shipped' ? ['shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange'] : ['alert']]))[0]?.n),
+      follow: num((await ctx.db.query(`SELECT count(*)::int AS n FROM orders WHERE follow_agent_id IS NULL AND follow_status = ANY($1)`, [cfg.follow.when === 'shipped' ? [...FOLLOW_ON_ROAD] : ['alert']]))[0]?.n),
     };
     const pub = (x: Agent) => ({ id: x.id, name: x.name, online: x.online, free: x.free, presence: x.presence, load: x.load, agency: x.agencyId !== null, inHours: inHours(x.cfg, now), elsewhere: x.elsewhere, shops: [...new Set(shopsOf(x))] });
     return { cfg, conf: conf.map(pub), follow: follow.map(pub), waiting: waitingNow, shops: sisters.map((x) => ({ id: x.id, name: x.name, current: x.current })) };

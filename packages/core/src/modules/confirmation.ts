@@ -1,6 +1,6 @@
 // Confirmation queue: lists with call deadlines, the agent banner, and the KPI blocks of
 // Nouvelles / En cours / Confirmées. Order changes go through modules/orders.ts.
-import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, hasRole, proc } from '../rpc';
@@ -23,7 +23,7 @@ import { agencyNames, confirmationAgencies, sideNameOf } from './agencies';
 export const CONF_SUBS = {
   nouvelles: ['new'],
   attente: ['to_check', 'no_answer', 'busy', 'callback', 'postponed'],
-  confirmees: ['confirmed', 'no_stock'],
+  confirmees: [...CONF_CONFIRMED],
   terminees: ['duplicate', 'wrong_number', 'fake'],
   /** the agent's confirmed orders that reached the customer (admin and managers see the whole team's) */
   livrees: ['confirmed'],

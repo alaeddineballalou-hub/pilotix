@@ -15,7 +15,7 @@
 // so one store's strict settings do not spread. The latest result wins in each store: a parcel delivered after a
 // refusal takes that store's « bad » back.
 import { algeriaDay, QUALITY_OPEN_DAYS, QUALITY_SQL, qualityOf } from '../modules/quality';
-import { hmacSha256Hex } from '@pilotix/shared';
+import { hmacSha256Hex, FOLLOW_BACK, FOLLOW_DELIVERED } from '@pilotix/shared';
 import type { Db } from '../db';
 import { sealPlatformSetting } from '../secretbox';
 import type { Ctx } from '../rpc';
@@ -30,9 +30,9 @@ const PEPPER = 'fraud_reputation_pepper';
 /** an agent's verdict: the order was fake, or the number not the customer's */
 const FAKE_CONF = ['fake', 'wrong_number'];
 /** the parcel came back: refused at the door */
-const REFUSED = ['returned', 'returning'];
+const REFUSED: string[] = [...FOLLOW_BACK];
 /** received and paid */
-const DELIVERED = ['delivered', 'exchanged'];
+const DELIVERED: string[] = [...FOLLOW_DELIVERED];
 
 const peppers = new WeakMap<Tenancy, Promise<string>>();
 

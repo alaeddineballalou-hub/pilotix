@@ -41,6 +41,18 @@ another order (they are a different group or a **Differs** row), `e.to_value IN 
 (`stats.ts`, a history column) and every list in a single-quoted string other than `confirmation.ts NOT_SENT_SQL`.
 Still to do (C-03d2): the inline JS/TS lists inside functions (§1.4–1.7) and the **Differs** list for the owner.
 
+**C-03d2 (30 Nov 2026), inline JS/TS lists.** Every array literal in `packages/core/src`, `apps/server/src` and
+`apps/web/src` (not tests, not `migrations/`) that is **exactly** a shared group now reads it: 61 lists in 31 files
+(`[...GROUP]` where a list is built or passed, `(GROUP as readonly string[]).includes(…)` where it is only tested; four
+lists written in another order but only used for `includes` / `= ANY($n)` count as the same: `Reclamation.tsx` muted rows,
+`seeds/landing.ts` fake, `sav.ts` exchange closed, `platform/reputation.ts` `REFUSED`). Among them `leadkind.ts`
+`CONFIRMED_LIKE`, `undo.ts` `STAMPED` / `PAID`, `pay.ts` `PAID`, `orders.ts` `PAID_FOLLOW` and the `setConf` checks, `suivi.ts`
+`IN_DELIVERY`, `agencystats.ts` / `board.ts` / `landingquery.ts` constants, web `layout/Shell.tsx`, `orders/counts.ts`,
+`orders/shared.ts`, `orders/index.tsx`, `confirmation/shared.ts` `confirmees`. Kept on purpose: `carts.ts` `CONFIRMED` (a
+leaf module with no imports, its header says why). `statusgroups.test.ts` now fails on any new hand-typed copy of a
+group (same values, same order). Lists with other values (the **Differs** rows of §1.1–1.7 and every other local list)
+are unchanged; whether to unify them is decision D11. Line numbers below are still those of 05f5ee2f.
+
 ### 1.1 `CONF_DONE_BAD` (cancelled, duplicate, wrong_number, fake)
 | Place | Note | |
 |---|---|---|

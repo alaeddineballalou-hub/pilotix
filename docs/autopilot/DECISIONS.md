@@ -101,3 +101,16 @@ The next run applies it.
   if the depot already started on one, the undo is refused with a clear message (recommended)  B) refuse the undo of a
   return that already sent orders to the depot  C) keep as today
 - Answer:
+
+### D11 — Status lists that are almost a shared group but give a different answer
+- Status: open
+- Holds: — (nothing waits; found by C-03d2, `docs/duplication.md` §1.1–1.7 « Differs » rows)
+- Why it needs you: unifying any of them changes a count or a page merchants see. Examples: the « doubles » metric
+  (`server/watchers.ts`) leaves `wrong_number` in; the board's `INVALID` leaves `cancelled` out; « en route » counts
+  in `delivery.ts`, `ads.ts`, `archive.ts`, `users.ts` add `returning`; the sidebar's « En route » counts 3 statuses
+  only; the « attente » tab of the web has no `busy` / `callback` while the server's has; `orders.ts LEFT_DEPOT` has no
+  `returned`.
+- Options: A) keep each as it is, documented in `docs/duplication.md` (recommended: nothing changes for merchants)
+  B) the autopilot reviews them one by one and opens one decision per list it thinks is a bug, with the numbers each
+  way
+- Answer:
