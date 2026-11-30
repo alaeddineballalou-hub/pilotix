@@ -79,7 +79,7 @@ The next run applies it.
   (`nostock.ts`) still without one. An agent confirming the same order by hand would send it.
 - Options: A) send the « confirmed » message when stock comes back and the order goes to the depot, like a hand
   confirmation (recommended)  B) keep as today: no message for those orders
-- Answer:
+- Answer: A (1 Dec 2026, the owner in chat).
 
 ### D9 — Swap: message to the customer who receives the swapped parcel
 - Status: open
@@ -89,7 +89,7 @@ The next run applies it.
   one; the courier's next status is usually the same, so none follows).
 - Options: A) send B's customer the same message as any parcel going « En livraison » (recommended)  B) keep as today:
   no message on a swap
-- Answer:
+- Answer: A (1 Dec 2026, the owner in chat).
 
 ### D10 — « ↶ Annuler » of a « Retournée » that already sent « sans stock » orders to the depot
 - Status: open
@@ -100,7 +100,7 @@ The next run applies it.
 - Options: A) the undo also puts those orders back to « sans stock » when they are still « À préparer » and untouched;
   if the depot already started on one, the undo is refused with a clear message (recommended)  B) refuse the undo of a
   return that already sent orders to the depot  C) keep as today
-- Answer:
+- Answer: A (1 Dec 2026, the owner in chat).
 
 ### D11 — Status lists that are almost a shared group but give a different answer
 - Status: open
@@ -113,4 +113,4 @@ The next run applies it.
 - Options: A) keep each as it is, documented in `docs/duplication.md` (recommended: nothing changes for merchants)
   B) the autopilot reviews them one by one and opens one decision per list it thinks is a bug, with the numbers each
   way
-- Answer:
+- Answer: A (1 Dec 2026, the owner in chat).
