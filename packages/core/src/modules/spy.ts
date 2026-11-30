@@ -12,6 +12,7 @@
 // Claude (the Dellal key, or the page's Claude in the preview) reads them: relevance, hook, angle, offer, and a brief.
 // The browser preview has seeded ads (seeds/spy.ts) and no network.
 import { z } from 'zod';
+import { SPY_NICHE_OTHER, type SpyNiche } from '@pilotix/shared';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc, publicApi } from '../rpc';
 import { getRaw, setRaw } from './admin';
@@ -284,6 +285,8 @@ export interface SpyAi {
   offer: string;
   keep: string;
   weak: string;
+  /** the AI thinks the ad sells another of the shop's products (its id): « Autre produit » is its guess */
+  other?: number | null;
 }
 /**
  * Why Pilotix's server could not read a competitor's page: its « no robots » rule (robots.txt), a protection wall
@@ -366,13 +369,53 @@ export interface SpyAd {
   manual: SpyManualPrice | null;
   /** its page's offers, delivery and promises, read by a person's Chrome (the extension's « Lire la page ») */
   pageRead: SpyPageRead | null;
-  /** its tag: 'same' (Identique), 'like' (Ressemble), 'other' (Pas le même) or one of the shop's own tags ('t:…') */
+  /**
+   * its tag: 'same' (Identique), 'like' (Ressemble / Similaire), 'other' (Pas le même / Pas intéressé), 'nohave' (« On ne
+   * l'a pas »: kept on its shop's page, on no product) or one of the shop's own tags ('t:…')
+   */
   tag: string | null;
   /** who gave it: a person (kept), or the AI from its reading (null: not read yet) */
   tagBy: 'person' | 'ai' | null;
+  /** its shop is a competitor of this product (or a page followed with the extension's « Suivre ») */
   followed: boolean;
+  /** when a person sorted it in « Tous » (null: not yet) */
+  sortedAt: string | null;
+  /** what changed since Pilotix last saw it: its text, its link or its price (« Modifiée ») */
+  changed: SpyChange | null;
   score: number;
   scoreParts: ScorePart[];
+}
+/** What changed in an ad since Pilotix last saw it: the shop edited it (« Modifiée »). */
+export interface SpyChange {
+  at: string;
+  text?: boolean;
+  link?: boolean;
+  price?: { from: number | null; to: number | null };
+}
+/**
+ * How a person sorts a new ad in « Tous » (the owner's 4 buttons, 30 Nov 2026):
+ *  - 'same' Identique: this product; its shop becomes a competitor of this product
+ *  - 'like' Similaire: close to this product, kept on it as « similaire »; its shop becomes a competitor of this product
+ *  - 'move' Autre produit: one of the shop's other products (toProductId): the ad goes there, its shop becomes a
+ *    competitor of that product
+ *  - 'nohave' « On ne l'a pas »: a product the shop does not sell: the ad stays on its shop's page only (Par concurrent)
+ *  - 'no' Pas intéressé: gone for good, even when its shop edits it later
+ */
+export const SPY_SORTS = ['same', 'like', 'move', 'nohave', 'no'] as const;
+export type SpySort = (typeof SPY_SORTS)[number];
+/** A shop that is a competitor of one product (each product has its own list). */
+export interface SpyComp {
+  pageKey: string;
+  pageName: string;
+  /** how it became one: sorted as Identique / Similaire / Autre produit, a page followed before, or added by hand */
+  how: 'same' | 'like' | 'move' | 'follow' | 'manual';
+  /** its ads for this product (not « Pas intéressé ») */
+  ads: number;
+  /** of them, still online */
+  active: number;
+  /** of them, new or edited in the last 7 days */
+  fresh: number;
+  since: string;
 }
 export interface SpyBrief {
   summary: string;
@@ -394,6 +437,10 @@ export interface SpyProductRow {
   ownAds: number;
   watch: boolean;
   scannedAt: string | null;
+  /** its niche: the one the shop chose, else the one Pilotix reads from its name */
+  niche: string;
+  /** the shop chose it (false: Pilotix's guess) */
+  nicheSet: boolean;
 }
 export type SpyFinding =
   | { kind: 'scaling'; productId: number; product: string; gkey: string; page: string; copies: number; days: number; price: number | null }
@@ -434,10 +481,14 @@ async function setTag(ctx: Ctx, productId: number, gkey: string, tag: string): P
   const relevant = tag === 'other' ? false : true;
   const same = tag === 'same' ? true : tag === 'like' ? false : null;
   const r = await ctx.db.query(
-    `UPDATE spy_ads SET tag = $3, relevant = $4, same = CASE WHEN $5::boolean IS NULL THEN same ELSE $5::boolean END WHERE product_id = $1 AND gkey = $2 RETURNING gkey`,
-    [productId, gkey, tag, relevant, same],
+    `UPDATE spy_ads SET tag = $3, relevant = $4, same = CASE WHEN $5::boolean IS NULL THEN same ELSE $5::boolean END, sorted_at = $6, changed = NULL
+     WHERE product_id = $1 AND gkey = $2 RETURNING gkey, page_id, page_name, own`,
+    [productId, gkey, tag, relevant, same, new Date(ctx.now()).toISOString()],
   );
   if (!r.length) throw notFound('Pub introuvable');
+  // sorted by a person (30 Nov 2026): Identique, Similaire or one of the shop's own tags make its shop a competitor of
+  // this product, as the 4 buttons of « Tous » do
+  if (tag !== 'other' && !r[0].own) await addComp(ctx, productId, pageKeyOf(r[0]), str(r[0].page_name), tag === 'same' || tag === 'like' ? tag : 'manual');
   await ctx.db.query(`UPDATE spy_watch SET brief = NULL WHERE product_id = $1`, [productId]);
 }
 
@@ -504,20 +555,187 @@ function rowToAd(r: any, now: number, followed: Set<string>, others: number, api
     pageRead: (r.page_read as SpyPageRead | null) ?? null,
     ...tagOf(r),
     followed: followed.has(pageKey),
+    sortedAt: isoOrNull(r.sorted_at),
+    changed: (r.changed as SpyChange | null) ?? null,
     score: sc.total,
     scoreParts: sc.parts,
   };
 }
 
-async function followedKeys(db: Db): Promise<Set<string>> {
-  return new Set((await db.query(`SELECT page_key FROM spy_follow`)).map((r: any) => str(r.page_key)));
+// ---------------------------------------------------------------- competitors, one list per product
+/**
+ * The pages followed before (spy_follow: one product each, 22 Nov 2026) become competitors of their product, once per
+ * shop: in the app (each shop through its own connection), never in a database step, so no row can reach another shop.
+ */
+async function movedFollows(ctx: Ctx): Promise<void> {
+  if (await getRaw<boolean>(ctx.db, 'spy_comp_moved', false)) return;
+  await ctx.db.query(
+    `INSERT INTO spy_comp (product_id, page_key, page_name, how, created_by, created_at)
+     SELECT f.product_id, f.page_key, f.page_name, 'follow', f.created_by, f.created_at FROM spy_follow f JOIN products p ON p.id = f.product_id
+     ON CONFLICT (product_id, page_key) DO NOTHING`,
+  );
+  await setRaw(ctx.db, 'spy_comp_moved', true, ctx.session?.profile?.id);
+}
+
+/** The shops that are competitors of one product (its own list: never another product's). */
+async function followedKeys(ctx: Ctx, productId: number): Promise<Set<string>> {
+  await movedFollows(ctx);
+  return new Set((await ctx.db.query(`SELECT page_key FROM spy_comp WHERE product_id = $1`, [productId])).map((r: any) => str(r.page_key)));
+}
+
+/** Makes a shop a competitor of a product (kept as it was when it is one already). */
+async function addComp(ctx: Ctx, productId: number, pageKey: string, pageName: string, how: SpyComp['how']): Promise<void> {
+  await ctx.db.query(
+    `INSERT INTO spy_comp (product_id, page_key, page_name, how, created_by) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (product_id, page_key) DO UPDATE SET page_name = CASE WHEN EXCLUDED.page_name <> '' THEN EXCLUDED.page_name ELSE spy_comp.page_name END`,
+    [productId, pageKey, pageName.slice(0, 200), how, ctx.session?.profile?.id ?? null],
+  );
+}
+
+/** A product's competitors, with their ads for this product (never another product's). */
+async function compsOf(ctx: Ctx, productId: number): Promise<SpyComp[]> {
+  await movedFollows(ctx);
+  const comps = await ctx.db.query(`SELECT page_key, page_name, how, created_at FROM spy_comp WHERE product_id = $1 ORDER BY created_at`, [productId]);
+  if (!comps.length) return [];
+  const week = new Date(ctx.now() - 7 * DAY).toISOString();
+  const count = new Map<string, { ads: number; active: number; fresh: number; name: string }>();
+  for (const r of await ctx.db.query(
+    `SELECT page_id, page_name, active, first_seen, changed FROM spy_ads WHERE product_id = $1 AND NOT own AND relevant IS NOT FALSE`,
+    [productId],
+  )) {
+    const k = pageKeyOf(r);
+    const c = count.get(k) ?? { ads: 0, active: 0, fresh: 0, name: str(r.page_name) };
+    c.ads++;
+    if (r.active) c.active++;
+    if (iso(r.first_seen) >= week || (r.changed?.at && str(r.changed.at) >= week)) c.fresh++;
+    count.set(k, c);
+  }
+  return comps.map((r: any) => {
+    const c = count.get(str(r.page_key));
+    return {
+      pageKey: str(r.page_key),
+      pageName: str(r.page_name) || c?.name || '—',
+      how: str(r.how) as SpyComp['how'],
+      ads: c?.ads ?? 0,
+      active: c?.active ?? 0,
+      fresh: c?.fresh ?? 0,
+      since: iso(r.created_at),
+    };
+  });
+}
+
+/**
+ * « Tous » of a product: the ads of the shops that are not competitors of this product yet and that nobody sorted yet
+ * (the shop's own ads apart), newest first: what a search brought, to sort with the 4 buttons.
+ */
+async function toSort(ctx: Ctx, productId: number): Promise<SpyAd[]> {
+  const comps = await followedKeys(ctx, productId);
+  const rows = await ctx.db.query(`SELECT * FROM spy_ads WHERE product_id = $1 AND NOT own AND tag IS NULL ORDER BY first_seen DESC, last_seen DESC LIMIT 400`, [productId]);
+  const now = ctx.now();
+  const api = publicApi(ctx);
+  return rows
+    .filter((r: any) => !comps.has(pageKeyOf(r)))
+    .map((r: any) => rowToAd(r, now, comps, 0, api))
+    .sort((a: SpyAd, b: SpyAd) => Number(!!b.changed) - Number(!!a.changed) || Date.parse(b.firstSeen) - Date.parse(a.firstSeen) || b.score - a.score);
+}
+
+const SPY_AD_COLS =
+  'gkey, ad_id, ad_ids, source, page_id, page_name, page_url, body, title, link_url, link_type, platform, cta, platforms, is_video, media, media_url, copies, started_at, first_seen, last_seen, active, own, keyword, price, old_price, ai, site, manual, page_read, video_url, video_at, video_copy, video_tries';
+
+/**
+ * A person sorts ads of « Tous » (or of a competitor's tab) with the 4 buttons: Identique, Similaire, Autre produit (one of
+ * the shop's other products, or « On ne l'a pas »), Pas intéressé. Several at once (« Pas intéressé » on many ads).
+ */
+export async function sortAds(ctx: Ctx, i: { productId: number; gkeys: string[]; as: SpySort; toProductId?: number | null }): Promise<{ sorted: number; moved: number }> {
+  await productRow(ctx.db, i.productId, ctx.now());
+  if (i.as === 'move') {
+    if (!i.toProductId) throw bad('Choisissez le produit');
+    if (i.toProductId === i.productId) throw bad('C’est déjà ce produit : choisissez « Identique »');
+    await productRow(ctx.db, i.toProductId, ctx.now());
+  }
+  const rows = await ctx.db.query(`SELECT gkey, page_id, page_name FROM spy_ads WHERE product_id = $1 AND gkey = ANY($2) AND NOT own`, [i.productId, i.gkeys]);
+  if (!rows.length) throw notFound('Pub introuvable');
+  const at = new Date(ctx.now()).toISOString();
+  const gkeys = rows.map((r: any) => str(r.gkey));
+  const shops = new Map<string, string>();
+  for (const r of rows) shops.set(pageKeyOf(r), str(r.page_name));
+  let moved = 0;
+  if (i.as === 'same' || i.as === 'like') {
+    await ctx.db.query(`UPDATE spy_ads SET tag = $3, relevant = true, same = $4, sorted_at = $5, changed = NULL WHERE product_id = $1 AND gkey = ANY($2)`, [i.productId, gkeys, i.as, i.as === 'same', at]);
+    for (const [k, name] of shops) await addComp(ctx, i.productId, k, name, i.as);
+  } else if (i.as === 'no') {
+    await ctx.db.query(`UPDATE spy_ads SET tag = 'other', relevant = false, sorted_at = $3, changed = NULL WHERE product_id = $1 AND gkey = ANY($2)`, [i.productId, gkeys, at]);
+  } else if (i.as === 'nohave') {
+    await ctx.db.query(`UPDATE spy_ads SET tag = 'nohave', relevant = false, sorted_at = $3, changed = NULL WHERE product_id = $1 AND gkey = ANY($2)`, [i.productId, gkeys, at]);
+    for (const [k, name] of shops)
+      await ctx.db.query(`INSERT INTO spy_shop (page_key, page_name, created_by) VALUES ($1, $2, $3) ON CONFLICT (page_key) DO NOTHING`, [k, name.slice(0, 200), ctx.session?.profile?.id ?? null]);
+  } else {
+    // the ad goes to the product chosen (as Identique there), and leaves this one
+    const to = i.toProductId as number;
+    for (const g of gkeys) {
+      await ctx.db.query(
+        `INSERT INTO spy_ads (product_id, ${SPY_AD_COLS}, relevant, same, tag, sorted_at)
+         SELECT $3, ${SPY_AD_COLS}, true, true, 'same', $4::timestamptz FROM spy_ads WHERE product_id = $1 AND gkey = $2
+         ON CONFLICT (product_id, gkey) DO UPDATE SET tag = 'same', relevant = true, same = true, sorted_at = EXCLUDED.sorted_at, changed = NULL,
+           copies = GREATEST(spy_ads.copies, EXCLUDED.copies), last_seen = GREATEST(spy_ads.last_seen, EXCLUDED.last_seen), active = spy_ads.active OR EXCLUDED.active`,
+        [i.productId, g, to, at],
+      );
+      await ctx.db.query(`DELETE FROM spy_ads WHERE product_id = $1 AND gkey = $2`, [i.productId, g]);
+      moved++;
+    }
+    for (const [k, name] of shops) await addComp(ctx, to, k, name, 'move');
+  }
+  // the briefs read the lists again
+  await ctx.db.query(`UPDATE spy_watch SET brief = NULL WHERE product_id = ANY($1)`, [[i.productId, ...(i.toProductId ? [i.toProductId] : [])]]);
+  return { sorted: gkeys.length, moved };
+}
+
+/**
+ * A shop is no longer a competitor of this product: its ads of this product go back to « Tous », to sort again (« Pas
+ * intéressé » ones stay gone).
+ */
+async function removeComp(ctx: Ctx, productId: number, pageKey: string): Promise<void> {
+  await ctx.db.query(`DELETE FROM spy_comp WHERE product_id = $1 AND page_key = $2`, [productId, pageKey]);
+  const rows = await ctx.db.query(`SELECT gkey, page_id, page_name FROM spy_ads WHERE product_id = $1 AND NOT own AND tag IS DISTINCT FROM 'other' AND tag IS DISTINCT FROM 'nohave'`, [productId]);
+  const back = rows.filter((r: any) => pageKeyOf(r) === pageKey).map((r: any) => str(r.gkey));
+  // a person's sorting is undone (no guess left: the AI's was replaced by it); the AI's guess on ads nobody sorted stays
+  if (back.length)
+    await ctx.db.query(
+      `UPDATE spy_ads SET relevant = CASE WHEN tag IS NULL THEN relevant ELSE NULL END, same = CASE WHEN tag IS NULL THEN same ELSE NULL END, tag = NULL, sorted_at = NULL
+       WHERE product_id = $1 AND gkey = ANY($2)`,
+      [productId, back],
+    );
+}
+
+// ---------------------------------------------------------------- niches
+/**
+ * The niche of a product from its name, when the shop did not choose one (the owner, 30 Nov 2026: « Autre produit » lists
+ * the shop's products by niche). Simple words in French, Arabic and darija; anything else is « Autres ».
+ */
+const NICHE_RULES: [SpyNiche, RegExp][] = [
+  ['Poussettes', /poussette|landau|stroller|عرب[ةه]|كروس/i],
+  ['Sommeil', /\blits?\b|berceau|matelas|couverture|veilleuse|gigoteuse|سرير/i],
+  ['Repas', /chaise haute|biberon|gourde|st[ée]rilisateur|bavoir|assiette|t[ée]tine|رضاع|كرسي/i],
+  ['Bain & soins', /baignoire|\bbain\b|thermom|soin|couche|lingette|بانيو/i],
+  ['Portage & sorties', /porte[- ]?b[ée]b[ée]|[ée]charpe|sac à langer|organisateur|حامل/i],
+  ['Sécurité', /barri[eè]re|si[eè]ge auto|cache[- ]prise|babyphone/i],
+  ['Vêtements', /\bbod(y|ies)\b|ensemble|pyjama|chaussette|bonnet|robe|t-?shirt|pantalon|veste/i],
+  ['Éveil & jouets', /tapis d.?[ée]veil|jouet|[ée]veil|hochet|peluche|puzzle|ألعاب/i],
+  ['Beauté', /cr[eè]me|s[ée]rum|parfum|maquillage|shampo|cheveux|ongles?|rouge à l[eè]vres/i],
+  ['Cuisine & maison', /cuisine|po[eê]le|mixeur|blender|casserole|rangement|lampe/i],
+  ['Électronique', /[ée]couteur|montre|chargeur|c[âa]ble|enceinte|t[ée]l[ée]phone|cam[ée]ra|smart/i],
+];
+export const NICHE_OTHER = SPY_NICHE_OTHER;
+export function nicheOf(name: string): string {
+  for (const [n, re] of NICHE_RULES) if (re.test(name)) return n;
+  return NICHE_OTHER;
 }
 
 /** A product's stored ads (not the ones marked « pas pertinente »), with their score. */
 async function productAds(ctx: Ctx, productId: number, opts: { hidden?: boolean } = {}): Promise<SpyAd[]> {
   const rows = await ctx.db.query(`SELECT * FROM spy_ads WHERE product_id = $1 ${opts.hidden ? '' : 'AND relevant IS NOT FALSE'} ORDER BY last_seen DESC LIMIT 400`, [productId]);
   const now = ctx.now();
-  const followed = await followedKeys(ctx.db);
+  const followed = await followedKeys(ctx, productId);
   const api = publicApi(ctx);
   // other sellers: competitors' pages with an ad online for 30 days or more, for this product
   const longPages = new Set<string>();
@@ -541,7 +759,7 @@ async function productRow(db: Db, id: number, now: number): Promise<SpyProductRo
               (SELECT count(DISTINCT i.order_id) FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.product_id = p.id AND o.created_at >= $2) AS orders30,
               (SELECT count(*) FROM spy_ads a WHERE a.product_id = p.id AND a.relevant IS NOT FALSE AND NOT a.own) AS ads,
               (SELECT count(*) FROM spy_ads a WHERE a.product_id = p.id AND a.own AND a.active) AS own_ads,
-              w.watch, w.scanned_at
+              w.watch, w.scanned_at, w.niche
        FROM products p LEFT JOIN spy_watch w ON w.product_id = p.id WHERE p.id = $1`,
       [id, new Date(now - 30 * DAY).toISOString()],
     )
@@ -561,6 +779,8 @@ const toProductRow = (r: any): SpyProductRow => ({
   ownAds: num(r.own_ads),
   watch: r.watch === null || r.watch === undefined ? true : !!r.watch,
   scannedAt: isoOrNull(r.scanned_at),
+  niche: (typeof r.niche === 'string' && r.niche.trim()) || nicheOf(str(r.name)),
+  nicheSet: typeof r.niche === 'string' && !!r.niche.trim(),
 });
 
 async function keywordsOf(db: Db, productId: number): Promise<SpyKeyword[]> {
@@ -621,15 +841,20 @@ export async function ingestAds(ctx: Ctx, productId: number, source: string, key
       g.media = g.media ?? a.media ?? null;
     }
   }
-  const followed = await followedKeys(ctx.db);
+  const followed = await followedKeys(ctx, productId);
   const now = new Date(ctx.now()).toISOString();
   const out: Ingested = { added: 0, updated: 0, gkeys: [] };
-  for (const [gkey, g] of groups) {
+  for (const [newKey, g] of groups) {
     const a = g.ad;
     const text = `${a.body ?? ''}\n${a.title ?? ''}`;
     const pr = pricesIn(text);
     const linkType = linkTypeOf(a.linkUrl, a.cta);
-    const prev = (await ctx.db.query(`SELECT price, copies, ad_ids FROM spy_ads WHERE product_id = $1 AND gkey = $2`, [productId, gkey]))[0];
+    const COLS = 'gkey, price, copies, ad_ids, body, title, link_url';
+    const same = (await ctx.db.query(`SELECT ${COLS} FROM spy_ads WHERE product_id = $1 AND gkey = $2`, [productId, newKey]))[0];
+    // one of its Facebook ids is already here under another text: the shop edited that ad (« Modifiée »): the same row
+    const edited = same ? null : (await ctx.db.query(`SELECT ${COLS} FROM spy_ads WHERE product_id = $1 AND (ad_id = ANY($2::text[]) OR ad_ids && $2::text[]) LIMIT 1`, [productId, g.ids]))[0];
+    const prev = same ?? edited;
+    const gkey = prev ? str(prev.gkey) : newKey;
     const pageKey = a.pageId || `n:${norm(a.pageName)}`;
     const ids = [...new Set([...(prev?.ad_ids ?? []), ...g.ids])].slice(0, 60);
     await ctx.db.query(
@@ -677,6 +902,14 @@ export async function ingestAds(ctx: Ctx, productId: number, source: string, key
       ],
     );
     out.gkeys.push(gkey);
+    if (prev) {
+      // what the shop changed since the last time: its text, its link, its price
+      const change: SpyChange = { at: now };
+      if (edited && (str(prev.body) !== (a.body ?? '').slice(0, 6000) || str(prev.title) !== str(a.title))) change.text = true;
+      if (prev.link_url && a.linkUrl && str(prev.link_url) !== a.linkUrl) change.link = true;
+      if (pr.price && prev.price && num(prev.price) !== pr.price) change.price = { from: num(prev.price), to: pr.price };
+      if (change.text || change.link || change.price) await ctx.db.query(`UPDATE spy_ads SET changed = $3 WHERE product_id = $1 AND gkey = $2`, [productId, gkey, JSON.stringify(change)]);
+    }
     if (!prev) {
       out.added++;
       if (followed.has(pageKey)) await event(ctx.db, 'new_ad', a.pageName, productId, gkey, { price: pr.price });
@@ -695,7 +928,7 @@ async function event(db: Db, kind: 'new_ad' | 'stopped' | 'price', page: string,
 /** After a full search of a product: what was not seen again has stopped (Facebook drops stopped Algerian ads). */
 async function finishSearch(ctx: Ctx, productId: number, since: string): Promise<{ stopped: number }> {
   const gone = await ctx.db.query(`UPDATE spy_ads SET active = false WHERE product_id = $1 AND active AND last_seen < $2 RETURNING gkey, page_id, page_name`, [productId, since]);
-  const followed = await followedKeys(ctx.db);
+  const followed = await followedKeys(ctx, productId);
   for (const g of gone) if (followed.has(pageKeyOf(g))) await event(ctx.db, 'stopped', str(g.page_name), productId, str(g.gkey), {});
   await ctx.db.query(
     `INSERT INTO spy_watch (product_id, scanned_at) VALUES ($1, $2) ON CONFLICT (product_id) DO UPDATE SET scanned_at = EXCLUDED.scanned_at`,
@@ -714,14 +947,19 @@ async function keepVideos(ctx: Ctx, max = 6): Promise<{ kept: number; failed: nu
   const keep = ctx.server?.spyVideo;
   if (!keep) return { kept: 0, failed: 0 };
   const now = ctx.now();
-  const followed = await followedKeys(ctx.db);
+  await movedFollows(ctx);
+  // a competitor of the ad's own product (each product its own list)
+  const followed = new Set((await ctx.db.query(`SELECT product_id, page_key FROM spy_comp`)).map((r: any) => `${num(r.product_id)}|${str(r.page_key)}`));
   const rows = await ctx.db.query(
     `SELECT product_id, gkey, page_id, page_name, tag, video_url, video_at FROM spy_ads
-     WHERE is_video AND video_url IS NOT NULL AND video_copy IS NULL AND video_tries < 3 AND NOT own AND relevant IS NOT FALSE
+     WHERE is_video AND video_url IS NOT NULL AND video_copy IS NULL AND video_tries < 3 AND NOT own AND (relevant IS NOT FALSE OR tag = 'nohave')
      ORDER BY video_at DESC NULLS LAST LIMIT 400`,
   );
   const due = rows
-    .filter((r: any) => ((r.tag && r.tag !== 'other') || followed.has(pageKeyOf(r))) && !!fbVideoUrl(r.video_url) && linkFresh(str(r.video_url), r.video_at ? Date.parse(iso(r.video_at)) : null, now))
+    .filter(
+      (r: any) =>
+        ((r.tag && r.tag !== 'other') || followed.has(`${num(r.product_id)}|${pageKeyOf(r)}`)) && !!fbVideoUrl(r.video_url) && linkFresh(str(r.video_url), r.video_at ? Date.parse(iso(r.video_at)) : null, now),
+    )
     .slice(0, max);
   let kept = 0;
   let failed = 0;
@@ -781,9 +1019,10 @@ export function jsonIn<T>(text: string | null): T | null {
 const ANALYST = `Tu es analyste de publicités e-commerce en Algérie (vente avec paiement à la livraison, prix en DA, textes en arabe, darija et français).
 On te donne le produit d'une boutique et des pubs Facebook de concurrents trouvées par mot-clé.
 Réponds UNIQUEMENT avec un tableau JSON, un objet par pub, dans le même ordre :
-[{"id":"…","relevant":true|false,"same":true|false,"hook":"…","angle":"…","offer":"…","keep":"…","weak":"…","price":12900|null}]
+[{"id":"…","relevant":true|false,"same":true|false,"other":12|null,"hook":"…","angle":"…","offer":"…","keep":"…","weak":"…","price":12900|null}]
 - relevant : la pub vend-elle ce type de produit ? (false si elle parle d'autre chose : autre produit, recrutement, catalogue sans rapport)
 - same : même produit ou presque (même usage, même gamme) ; false si c'est un produit proche mais différent
+- other : si la pub vend plutôt un AUTRE produit de la boutique (liste « Autres produits de la boutique »), son id ; sinon null
 - hook (l'accroche), angle (l'argument principal), offer (prix, cadeau, livraison), keep (ce que la boutique peut reprendre), weak (le point faible) : une phrase courte en français simple, sans emoji
 - price : le prix en DA lu dans la pub, sinon null
 Ne parle jamais de dépenses publicitaires : Facebook ne les publie pas pour l'Algérie.`;
@@ -796,10 +1035,13 @@ async function analyze(ctx: Ctx, productId: number, max = 30): Promise<{ analyze
     `SELECT gkey, page_name, body, title, cta, link_url, price, own FROM spy_ads WHERE product_id = $1 AND ai IS NULL AND relevant IS NOT FALSE ORDER BY copies DESC, started_at LIMIT $2`,
     [productId, max],
   );
+  // the shop's other products: an ad may sell one of them (« Autre produit »)
+  const others = (await ctx.db.query(`SELECT id, name FROM products WHERE id <> $1 AND active AND NOT is_service ORDER BY name LIMIT 80`, [productId])).map((r: any) => ({ id: num(r.id), nom: str(r.name) }));
+  const otherIds = new Set(others.map((o: { id: number }) => o.id));
   let done = 0;
   for (let i = 0; i < todo.length; i += 10) {
     const batch = todo.slice(i, i + 10);
-    const user = `Produit de la boutique : « ${p.name} », vendu ${p.price} DA.\n\nPubs :\n${JSON.stringify(
+    const user = `Produit de la boutique : « ${p.name} », vendu ${p.price} DA.\nAutres produits de la boutique : ${JSON.stringify(others)}\n\nPubs :\n${JSON.stringify(
       batch.map((r: any) => ({ id: str(r.gkey), page: str(r.page_name), texte: `${str(r.title)}\n${str(r.body)}`.trim().slice(0, 900), bouton: r.cta, lien: r.link_url, prix_lu: numOrNull(r.price), notre_pub: !!r.own })),
     )}`;
     const out = jsonIn<any[]>(await ask(ctx, ANALYST, user, 2500));
@@ -807,7 +1049,15 @@ async function analyze(ctx: Ctx, productId: number, max = 30): Promise<{ analyze
     for (const o of out) {
       const g = batch.find((r: any) => str(r.gkey) === str(o?.id));
       if (!g) continue;
-      const ai: SpyAi = { hook: str(o.hook).slice(0, 300), angle: str(o.angle).slice(0, 300), offer: str(o.offer).slice(0, 300), keep: str(o.keep).slice(0, 400), weak: str(o.weak).slice(0, 400) };
+      const other = Number(o.other);
+      const ai: SpyAi = {
+        hook: str(o.hook).slice(0, 300),
+        angle: str(o.angle).slice(0, 300),
+        offer: str(o.offer).slice(0, 300),
+        keep: str(o.keep).slice(0, 400),
+        weak: str(o.weak).slice(0, 400),
+        other: !g.own && otherIds.has(other) ? other : null,
+      };
       const price = Number.isFinite(Number(o.price)) && Number(o.price) >= 300 ? Math.round(Number(o.price)) : null;
       // a person's tag stays as they put it
       await ctx.db.query(`UPDATE spy_ads SET ai = $3, relevant = CASE WHEN tag IS NULL THEN $4 ELSE relevant END, same = CASE WHEN tag IS NULL THEN $5 ELSE same END, price = COALESCE(price, $6) WHERE product_id = $1 AND gkey = $2`, [
@@ -1260,7 +1510,7 @@ export const spyProcs = {
               (SELECT count(DISTINCT i.order_id) FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.product_id = p.id AND o.created_at >= $1) AS orders30,
               (SELECT count(*) FROM spy_ads a WHERE a.product_id = p.id AND a.relevant IS NOT FALSE AND NOT a.own) AS ads,
               (SELECT count(*) FROM spy_ads a WHERE a.product_id = p.id AND a.own AND a.active) AS own_ads,
-              w.watch, w.scanned_at
+              w.watch, w.scanned_at, w.niche
        FROM products p LEFT JOIN spy_watch w ON w.product_id = p.id
        WHERE p.active AND NOT p.is_service
        ORDER BY orders30 DESC, p.name LIMIT 300`,
@@ -1297,7 +1547,41 @@ export const spyProcs = {
   'spy.findings': proc(['marketer'], z.object({}), (ctx) => findings(ctx)),
 
   /** The ads marked « pas pertinente » (to bring one back). */
-  'spy.hidden': proc(['marketer'], z.object({ productId: id }), async (ctx, { productId }) => (await productAds(ctx, productId, { hidden: true })).filter((a) => a.relevant === false)),
+  'spy.hidden': proc(['marketer'], z.object({ productId: id }), async (ctx, { productId }) =>
+    (await productAds(ctx, productId, { hidden: true })).filter((a) => a.relevant === false && a.tag !== 'nohave'),
+  ),
+
+  /** A product's competitors (its own list, never another product's), and how many new ads wait in « Tous ». */
+  'spy.comps': proc(['marketer'], z.object({ productId: id }), async (ctx, { productId }) => {
+    await productRow(ctx.db, productId, ctx.now());
+    return { comps: await compsOf(ctx, productId), tous: (await toSort(ctx, productId)).length };
+  }),
+
+  /** « Tous »: the ads of the shops that are not competitors of this product yet, still to sort (newest first). */
+  'spy.tous': proc(['marketer'], z.object({ productId: id }), async (ctx, { productId }) => {
+    await productRow(ctx.db, productId, ctx.now());
+    return { ads: await toSort(ctx, productId) };
+  }),
+
+  /** The 4 buttons: Identique, Similaire, Autre produit (a product, or « On ne l'a pas »), Pas intéressé; many at once. */
+  'spy.sort': proc(
+    ['marketer'],
+    z.object({ productId: id, gkeys: z.array(z.string().min(1).max(200)).min(1).max(200), as: z.enum(SPY_SORTS), toProductId: id.nullable().optional() }),
+    (ctx, i) => sortAds(ctx, i),
+  ),
+
+  /** « Retirer de ce produit »: the shop is no longer a competitor of this product; its ads go back to « Tous ». */
+  'spy.compRemove': proc(['marketer'], z.object({ productId: id, pageKey: z.string().min(1).max(200) }), async (ctx, i) => {
+    await removeComp(ctx, i.productId, i.pageKey);
+    return { ok: true };
+  }),
+
+  /** A product's niche as the shop chooses it (null: Pilotix puts it in a niche from its name again). */
+  'spy.niche': proc(['marketer'], z.object({ productId: id, niche: z.string().trim().min(1).max(40).nullable() }), async (ctx, i) => {
+    await productRow(ctx.db, i.productId, ctx.now());
+    await ctx.db.query(`INSERT INTO spy_watch (product_id, niche) VALUES ($1, $2) ON CONFLICT (product_id) DO UPDATE SET niche = EXCLUDED.niche`, [i.productId, i.niche]);
+    return productRow(ctx.db, i.productId, ctx.now());
+  }),
 
   'spy.keywords.save': proc(['marketer'], z.object({ productId: id, keywords: z.array(KeywordInput).max(12) }), async (ctx, i) => {
     const old = await keywordsOf(ctx.db, i.productId);
@@ -1356,7 +1640,12 @@ export const spyProcs = {
   /** « Pas pertinente » (or back): the ad leaves the list, the score and the brief. */
   'spy.hide': proc(['marketer'], z.object({ productId: id, gkey: z.string().max(200), hidden: z.boolean() }), async (ctx, i) => {
     // « Pas pertinente » is the tag « Pas le même »; brought back, the ad is in the list again with no tag of a person
-    await ctx.db.query(`UPDATE spy_ads SET relevant = $3, tag = CASE WHEN $3 THEN NULL ELSE 'other' END WHERE product_id = $1 AND gkey = $2`, [i.productId, i.gkey, !i.hidden]);
+    await ctx.db.query(`UPDATE spy_ads SET relevant = $3, tag = CASE WHEN $3 THEN NULL ELSE 'other' END, sorted_at = CASE WHEN $3 THEN NULL ELSE $4::timestamptz END WHERE product_id = $1 AND gkey = $2`, [
+      i.productId,
+      i.gkey,
+      !i.hidden,
+      new Date(ctx.now()).toISOString(),
+    ]);
     await ctx.db.query(`UPDATE spy_watch SET brief = NULL WHERE product_id = $1`, [i.productId]);
     return { ok: true };
   }),
@@ -1415,7 +1704,8 @@ export const spyProcs = {
       for (const adId of i.adIds.filter((x) => x === str(r.ad_id) || (Array.isArray(r.ad_ids) && r.ad_ids.includes(x))))
         ads.push({ adId, productId: num(r.product_id), product: str(r.product), gkey: str(r.gkey), pageKey: pageKeyOf(r), ...tagOf(r) });
     // the pages followed, by key (an ad kept here) and by name (an ad not kept yet: the library shows its page's name)
-    const followed = (await ctx.db.query(`SELECT page_key, page_name FROM spy_follow`)).map((r: any) => ({ key: str(r.page_key), name: str(r.page_name) }));
+    await movedFollows(ctx);
+    const followed = (await ctx.db.query(`SELECT page_key, page_name FROM spy_follow UNION SELECT page_key, page_name FROM spy_comp`)).map((r: any) => ({ key: str(r.page_key), name: str(r.page_name) }));
     return { products, tags: await ownTags(ctx.db), ads, followed };
   }),
 
@@ -1439,32 +1729,45 @@ export const spyProcs = {
           `INSERT INTO spy_follow (page_key, page_name, product_id, created_by) VALUES ($1, $2, $3, $4) ON CONFLICT (page_key) DO UPDATE SET page_name = EXCLUDED.page_name`,
           [pageKey, i.ad.pageName, i.productId, ctx.session.profile.id],
         );
-      if (i.follow === false) await ctx.db.query(`DELETE FROM spy_follow WHERE page_key = $1`, [pageKey]);
+      // a page followed from the library is a competitor of the product chosen there (each product its own list)
+      if (i.follow === true) await addComp(ctx, i.productId, pageKey, i.ad.pageName, 'manual');
+      if (i.follow === false) {
+        await ctx.db.query(`DELETE FROM spy_follow WHERE page_key = $1`, [pageKey]);
+        await removeComp(ctx, i.productId, pageKey);
+      }
       const row = (await ctx.db.query(`SELECT tag, relevant, same FROM spy_ads WHERE product_id = $1 AND gkey = $2`, [i.productId, gkey]))[0];
-      return { gkey, pageKey, added: r.added > 0, ...tagOf(row ?? {}), followed: (await followedKeys(ctx.db)).has(pageKey) };
+      return { gkey, pageKey, added: r.added > 0, ...tagOf(row ?? {}), followed: (await followedKeys(ctx, i.productId)).has(pageKey) };
     },
   ),
 
   /** Follow a competitor's page: alerts for its new ads, stopped ads and price changes. */
   'spy.follow': proc(['marketer'], z.object({ pageKey: z.string().min(1).max(200), pageName: z.string().max(200), productId: id.nullable(), on: z.boolean() }), async (ctx, i) => {
-    if (i.on)
+    if (i.on) {
       await ctx.db.query(
         `INSERT INTO spy_follow (page_key, page_name, product_id, created_by) VALUES ($1, $2, $3, $4) ON CONFLICT (page_key) DO UPDATE SET page_name = EXCLUDED.page_name`,
         [i.pageKey, i.pageName, i.productId, ctx.session.profile.id],
       );
-    else await ctx.db.query(`DELETE FROM spy_follow WHERE page_key = $1`, [i.pageKey]);
+      // a competitor of that product only (each product its own list)
+      if (i.productId) await addComp(ctx, i.productId, i.pageKey, i.pageName, 'manual');
+    } else {
+      await ctx.db.query(`DELETE FROM spy_follow WHERE page_key = $1`, [i.pageKey]);
+      if (i.productId) await removeComp(ctx, i.productId, i.pageKey);
+    }
     return { ok: true };
   }),
 
-  'spy.followed': proc(['marketer'], z.object({}), async (ctx) => {
+  'spy.followed': proc(['marketer'], z.object({ productId: id.optional() }), async (ctx, i) => {
     const rows = await ctx.db.query(
       `SELECT f.page_key, f.page_name, f.product_id, p.name AS product, (SELECT max(at) FROM spy_events e WHERE e.page_name = f.page_name) AS last_event
        FROM spy_follow f LEFT JOIN products p ON p.id = f.product_id ORDER BY f.created_at DESC`,
     );
     const active = new Map<string, number>();
     for (const a of await ctx.db.query(`SELECT page_id, page_name FROM spy_ads WHERE active AND NOT own AND relevant IS NOT FALSE`)) active.set(pageKeyOf(a), (active.get(pageKeyOf(a)) ?? 0) + 1);
+    // one product's alerts (each product its own competitors), or all of them
     const events = await ctx.db.query(
-      `SELECT e.id, e.at, e.kind, e.page_name, e.product_id, e.gkey, e.data, p.name AS product FROM spy_events e LEFT JOIN products p ON p.id = e.product_id ORDER BY e.at DESC LIMIT 30`,
+      `SELECT e.id, e.at, e.kind, e.page_name, e.product_id, e.gkey, e.data, p.name AS product FROM spy_events e LEFT JOIN products p ON p.id = e.product_id
+       ${i.productId ? 'WHERE e.product_id = $1' : ''} ORDER BY e.at DESC LIMIT 30`,
+      i.productId ? [i.productId] : [],
     );
     return {
       pages: rows.map((r: any) => ({ pageKey: str(r.page_key), pageName: str(r.page_name), productId: numOrNull(r.product_id), product: r.product ?? null, activeAds: active.get(str(r.page_key)) ?? 0, lastEvent: isoOrNull(r.last_event) })),

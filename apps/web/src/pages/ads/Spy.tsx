@@ -1,15 +1,17 @@
-// AI Pilot › AI Spy (#/spy; it was Marketing's tab): the competitors' Facebook ads in Algeria for the shop's own products — the
-// creative, the page, days online, copies, the site and its price, a 0–100 score, Claude's reading, a « Comment battre
-// la concurrence » brief, a price strip, followed pages and their alerts. Everything comes from core (spy.*): the free
+// AI Pilot › AI Spy (#/spy; it was Marketing's tab): the competitors' Facebook ads in Algeria for the shop's own products, one
+// product at a time (30 Nov 2026: niche › product, then the product's own competitors as tabs and « Tous », the other
+// shops' new ads to sort with 4 buttons; never mixed with another product) — the creative, the page, days online,
+// copies, the site and its price, a 0–100 score, Claude's reading, a « Comment battre la concurrence » brief, a price
+// strip and the competitors' alerts. Everything comes from core (spy.*): the free
 // Chrome extension reads Facebook's Ad Library in the user's own Chrome (one keyword at a time, then spy.ingest), or a
 // paid key searches on the server (spy.search). Facebook does not publish ad spend for Algeria: none is shown or guessed.
 // #/spy/reglages opens the settings (SpySettings.tsx).
-import type { RawAd, SpyAd, SpyFinding, SpyKeyword } from '@pilotix/core';
+import type { RawAd, SpyAd, SpyComp, SpyFinding, SpyKeyword } from '@pilotix/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rpc, type Out } from '../../lib/backend';
-import { da, n, when } from '../../lib/format';
+import { da, dateOnly, n, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { store } from '../../lib/store';
 import { adLibraryUrl, detectExtension, extensionSearch, type ExtStatus, type ExtStep } from '../../lib/spyExtension';
@@ -20,18 +22,21 @@ import type { PageProps } from '../registry';
 import { SpyDetail } from './SpyDetail';
 import { ExtensionCard, SpySettingsView } from './SpySettings';
 import { arLang, Creative, dayTone, firstLine, isAr, LandLine, Rich, TagChip, useOwnTags, useTagLabel, type OwnTag, type View } from './spyShared';
+import { AdDrawer, CompTabs, destCounts, DestSeg, inDest, NicheEdit, nichesOf, ShopMark, TousPanel, useNicheLabel, type Dest } from './SpyTous';
 import './spy.css';
 
-/** the switches, and one tag (Identique, Ressemble, or one of the shop's own) */
-type Filters = { site: boolean; chat: boolean; video: boolean; hideOwn: boolean; tag: string | null };
-const NO_FILTERS: Filters = { site: false, chat: false, video: false, hideOwn: false, tag: null };
-const FILTERS = ['site', 'chat', 'video', 'hideOwn'] as const;
+/** videos only, and one tag (Identique, Similaire, or one of the shop's own); where the ad sends is the destination */
+type Filters = { video: boolean; tag: string | null };
+const NO_FILTERS: Filters = { video: false, tag: null };
+const FILTERS = ['video'] as const;
 const SORTS = ['score', 'days', 'copies', 'recent'] as const;
 type Sort = (typeof SORTS)[number];
 /** an ad (or a page's ads) to open once its product is on screen */
 type Want = { productId: number; gkey?: string | null; pageKey?: string | null };
 type Product = Out<'spy.products'>[number];
 type FollowedEvent = Out<'spy.followed'>['events'][number];
+/** the product's tab: one of its competitors (its page key), or « Tous » */
+const TOUS = 'tous';
 
 /** AI Spy, or its settings (rest: ['reglages']). */
 export function Spy({ rest }: { rest?: string[] }) {
@@ -203,9 +208,24 @@ function SpyMain() {
   const view = useRpc('spy.view', { productId: productId ?? 0 }, { enabled: productId !== null });
   // the previous product's data stays on screen while the next one loads: never show it under the new product
   const v = view.data && view.data.product.id === productId ? view.data : null;
+  const compsQ = useRpc('spy.comps', { productId: productId ?? 0 }, { enabled: productId !== null });
+  const cd = compsQ.data && !compsQ.isPlaceholderData ? compsQ.data : null;
+  // each product its own tab (a competitor, or « Tous »): « Tous » first when new ads wait there
+  const [tabs, setTabs] = useState<Record<number, string>>({});
+  const chosen = productId !== null ? tabs[productId] : undefined;
+  const tab = chosen && (chosen === TOUS || !cd || cd.comps.some((c) => c.pageKey === chosen)) ? chosen : !cd ? TOUS : cd.tous > 0 || !cd.comps.length ? TOUS : cd.comps[0].pageKey;
+  const comp = cd?.comps.find((c) => c.pageKey === tab) ?? null;
+  const setTab = (k: string) => productId !== null && setTabs((x) => ({ ...x, [productId]: k }));
+  // the first tab shown stays (sorting the last ad of « Tous » does not jump to a competitor)
+  useEffect(() => {
+    if (productId !== null && cd && !chosen) setTabs((x) => ({ ...x, [productId]: tab }));
+  }, [productId, cd, chosen, tab]);
+  const [dest, setDest] = useState<Dest>('all');
   const [sel, setSel] = useState<string | null>(null);
   // the ad clicked in the list: its video starts at once (not the ad shown first, nor one opened from an alert)
   const [play, setPlay] = useState<string | null>(null);
+  // an ad of « Tous » or one of the shop's own, opened over the page
+  const [drawer, setDrawer] = useState<SpyAd | null>(null);
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const [sort, setSort] = useState<Sort>(() => {
     const s = store.get('spy-sort');
@@ -226,6 +246,7 @@ function SpyMain() {
     setPid(id);
     store.set('spy-product', String(id));
     setSel(null);
+    setDrawer(null);
   };
   const openAt = (w: Want) => {
     if (!list.some((p) => p.id === w.productId)) {
@@ -235,28 +256,32 @@ function SpyMain() {
     if (w.productId !== productId) pick(w.productId);
     setWant(w);
   };
-  // a finding, an alert or a followed page: once its product is loaded, select the ad and bring the detail into view
-  useEffect(() => {
-    if (!want || !v || v.product.id !== want.productId) return;
-    const target = v.ads.find((a) => (want.gkey ? a.gkey === want.gkey : !!want.pageKey && a.pageKey === want.pageKey));
-    if (target) {
+  /** An ad: in its competitor's tab, else over the page (« Tous », the shop's own). */
+  const openAd = (a: SpyAd, playIt = false) => {
+    if (!a.own && cd?.comps.some((c) => c.pageKey === a.pageKey)) {
+      setTab(a.pageKey);
       setF(NO_FILTERS);
-      setSel(target.gkey);
-    }
+      setDest('all');
+      setSel(a.gkey);
+      if (playIt) setPlay(a.gkey);
+      if (window.matchMedia('(max-width: 1180px)').matches) requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    } else setDrawer(a);
+  };
+  // a finding or an alert: once its product (and its competitors) are loaded, open the ad, or the competitor's tab
+  useEffect(() => {
+    if (!want || !v || !cd || v.product.id !== want.productId) return;
+    const target = want.gkey ? v.ads.find((a) => a.gkey === want.gkey) : null;
+    if (target) openAd(target);
+    else if (want.pageKey && cd.comps.some((c) => c.pageKey === want.pageKey)) setTab(want.pageKey);
     setWant(null);
-    requestAnimationFrame(() => (target ? detailRef.current : resultsRef.current)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  }, [want, v]);
+    if (!target || cd.comps.some((c) => c.pageKey === target.pageKey)) requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [want, v, cd]);
 
+  // the competitor's ads for this product
+  const mine = useMemo(() => (v && comp ? v.ads.filter((a) => !a.own && a.pageKey === comp.pageKey) : []), [v, comp]);
   const shown = useMemo(() => {
-    if (!v) return [];
-    const keep = v.ads.filter(
-      (a) =>
-        (!f.site || a.linkType === 'site') &&
-        (!f.chat || a.linkType === 'messenger' || a.linkType === 'whatsapp') &&
-        (!f.video || a.isVideo) &&
-        (!f.hideOwn || !a.own) &&
-        (!f.tag || a.tag === f.tag),
-    );
+    const keep = mine.filter((a) => inDest(a, dest) && (!f.video || a.isVideo) && (!f.tag || a.tag === f.tag));
     const by: Record<Sort, (a: SpyAd, b: SpyAd) => number> = {
       score: (a, b) => b.score - a.score || b.days - a.days,
       days: (a, b) => b.days - a.days || b.score - a.score,
@@ -264,12 +289,12 @@ function SpyMain() {
       recent: (a, b) => a.days - b.days || Date.parse(b.firstSeen) - Date.parse(a.firstSeen),
     };
     return [...keep].sort(by[sort]);
-  }, [v, f, sort]);
+  }, [mine, dest, f, sort]);
   const cur = shown.find((a) => a.gkey === sel) ?? shown[0] ?? null;
 
   // a competitor's page read by the user's Chrome (the extension's « Lire la page », ui/ExtBridgeHost): saved on the ads
   // of that page; the ad on screen is used when the page's address matches none (a redirect, a short link)
-  const screenGkey = cur?.gkey ?? null;
+  const screenGkey = drawer?.gkey ?? cur?.gkey ?? null;
   useEffect(() => {
     setSpyScreen(screenGkey && productId !== null ? { productId, gkey: screenGkey } : null);
     return () => setSpyScreen(null);
@@ -278,15 +303,17 @@ function SpyMain() {
   const select = (gkey: string) => {
     setSel(gkey);
     setPlay(gkey);
-    if (v && !shown.some((a) => a.gkey === gkey)) setF(NO_FILTERS);
     if (window.matchMedia('(max-width: 1180px)').matches) requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+  const openGkey = (gkey: string) => {
+    const a = v?.ads.find((x) => x.gkey === gkey);
+    if (a) openAd(a, true);
   };
 
   return (
     <div className="spy view">
       <SearchCard products={list} loading={products.isLoading} productId={productId} onPick={pick} v={v} ext={ext} search={search} source={source} settings={settings.data ?? null} />
       {search.needExt && <ExtensionCard onClose={search.closeExt} />}
-      <Findings q={findings} onOpen={(x) => openAt({ productId: x.productId, gkey: 'gkey' in x ? x.gkey : null })} />
       {products.error ? (
         <ErrorBox error={products.error} onRetry={() => products.refetch()} />
       ) : productId === null ? (
@@ -295,29 +322,48 @@ function SpyMain() {
         view.error ? <ErrorBox error={view.error} onRetry={() => view.refetch()} /> : <Loading />
       ) : (
         <>
-          <KpiRow v={v} />
-          <div className="spy-split">
-            <Results v={v} shown={shown} cur={cur} f={f} setF={setF} sort={sort} setSort={setSort} onSelect={select} innerRef={resultsRef} />
-            <div className="spy-detail" ref={detailRef}>
-              <SpyDetail ad={cur} v={v} autoPlay={!!cur && play === cur.gkey} />
-            </div>
+          <KpiRow v={v} comps={cd?.comps.length ?? null} />
+          <div className="spy-work" ref={resultsRef as RefObject<HTMLDivElement>}>
+            {compsQ.error ? (
+              <ErrorBox error={compsQ.error} onRetry={() => compsQ.refetch()} />
+            ) : !cd ? (
+              <Loading />
+            ) : (
+              <CompTabs productId={productId} comps={cd.comps} tous={cd.tous} tab={tab} onTab={(k) => (setTab(k), setSel(null))} />
+            )}
+            {tab === TOUS || !comp ? (
+              <TousPanel productId={productId} products={list} dest={dest} onDest={setDest} onOpen={(a) => setDrawer(a)} />
+            ) : (
+              <div className="spy-split">
+                <Results v={v} comp={comp} all={mine} shown={shown} cur={cur} f={f} setF={setF} sort={sort} setSort={setSort} dest={dest} setDest={setDest} onSelect={select} onLeft={() => setTab(TOUS)} />
+                <div className="spy-detail" ref={detailRef}>
+                  <SpyDetail ad={cur} v={v} autoPlay={!!cur && play === cur.gkey} />
+                </div>
+              </div>
+            )}
           </div>
           <div className="spy-two">
             <Brief v={v} busy={!!search.prog} />
-            <PriceStrip v={v} onOpen={select} />
+            <PriceStrip v={v} onOpen={openGkey} />
           </div>
+          <Findings q={findings} productId={productId} onOpen={(x) => openAt({ productId: x.productId, gkey: 'gkey' in x ? x.gkey : null })} />
+          <Alerts productId={productId} onOpen={openAt} />
         </>
       )}
-      <Followed v={v} onOpen={openAt} />
       <Sources v={v} source={source} />
+      {drawer && v && <AdDrawer key={drawer.gkey} ad={drawer} v={v} products={list} onClose={() => setDrawer(null)} />}
     </div>
   );
 }
 
-// ---------------------------------------------------------------- search card: product, source, keywords
+// ---------------------------------------------------------------- search card: niche › product, source, keywords
 function SearchCard({ products, loading, productId, onPick, v, ext, search, source, settings }: { products: Product[]; loading: boolean; productId: number | null; onPick: (id: number) => void; v: View | null; ext: ExtStatus | null; search: Search; source: string; settings: Out<'spy.settings.get'> | null }) {
   const { t } = useTranslation();
   const p = v?.product ?? products.find((x) => x.id === productId) ?? null;
+  const row = products.find((x) => x.id === productId) ?? null;
+  const niches = useMemo(() => nichesOf(products), [products]);
+  const nicheLabel = useNicheLabel();
+  const inNiche = row ? products.filter((x) => x.niche === row.niche) : products;
   const watch = useAction('spy.watch', { success: t('spy.watchSaved') });
   const paid = source !== 'extension';
   const demo = !!(v?.demo ?? settings?.demo);
@@ -352,11 +398,37 @@ function SearchCard({ products, loading, productId, onPick, v, ext, search, sour
       </div>
 
       <div className="spy-ctrl">
+        <div className="field spy-niche">
+          <span className="lab">
+            <label htmlFor="spy-niche">{t('spy.niche.label')}</label>
+            {row && <NicheEdit product={row} niches={niches} disabled={busy} />}
+          </span>
+          <select
+            id="spy-niche"
+            value={row?.niche ?? ''}
+            disabled={busy || !products.length}
+            onChange={(e) => {
+              // the niche's first product (its best seller)
+              const first = products.find((x) => x.niche === e.target.value);
+              if (first) onPick(first.id);
+            }}
+          >
+            {!products.length && <option value="">{loading ? t('common.loading') : '—'}</option>}
+            {niches.map((x) => (
+              <option key={x} value={x}>
+                {nicheLabel(x)} · {n(products.filter((y) => y.niche === x).length)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <span className="spy-path-ar spy-flip" aria-hidden="true">
+          <Icon name="chevr" />
+        </span>
         <label className="field spy-prod">
           <span className="lab">{t('spy.product')}</span>
           <select value={productId ?? ''} disabled={busy || !products.length} onChange={(e) => e.target.value && onPick(Number(e.target.value))}>
             {!products.length && <option value="">{loading ? t('common.loading') : '—'}</option>}
-            {products.map((x) => (
+            {inNiche.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.name} · {t('spy.orders30', { n: n(x.orders30) })}
                 {x.ads ? ` · ${t('spy.adsN', { n: n(x.ads) })}` : ''}
@@ -529,7 +601,7 @@ function Keywords({ v, disabled }: { v: View; disabled: boolean }) {
   );
 }
 
-// ---------------------------------------------------------------- what the scans found (all products)
+// ---------------------------------------------------------------- what the scans found (this product only)
 const FIND_ICON: Record<SpyFinding['kind'], string> = { scaling: 'trend', longest: 'clock', yourBest: 'trophy', cheaper: 'tag', noOwnAd: 'alert', newcomer: 'userplus' };
 
 function FindingText({ f }: { f: SpyFinding }) {
@@ -549,9 +621,10 @@ function FindingText({ f }: { f: SpyFinding }) {
   }
 }
 
-function Findings({ q, onOpen }: { q: ReturnType<typeof useRpc<'spy.findings'>>; onOpen: (f: SpyFinding) => void }) {
+function Findings({ q, productId, onOpen }: { q: ReturnType<typeof useRpc<'spy.findings'>>; productId: number; onOpen: (f: SpyFinding) => void }) {
   const { t } = useTranslation();
-  const list = q.data ?? [];
+  // never another product's (each product its own competitors)
+  const list = (q.data ?? []).filter((f) => f.productId === productId);
   return (
     <section className="card" aria-labelledby="spy-find-h">
       <div className="card-head">
@@ -583,12 +656,11 @@ function Findings({ q, onOpen }: { q: ReturnType<typeof useRpc<'spy.findings'>>;
 }
 
 // ---------------------------------------------------------------- KPIs of the product
-function KpiRow({ v }: { v: View }) {
+function KpiRow({ v, comps }: { v: View; comps: number | null }) {
   const { t } = useTranslation();
   const comp = v.ads.filter((a) => !a.own);
   const own = v.ads.filter((a) => a.own && a.active);
   const pages = new Set(comp.map((a) => a.pageKey)).size;
-  const sites = comp.filter((a) => a.linkType === 'site').length;
   const oldest = comp.reduce<SpyAd | null>((m, a) => (!m || a.days > m.days ? a : m), null);
   const prices = comp
     .filter((a) => a.same !== false && a.price)
@@ -598,7 +670,7 @@ function KpiRow({ v }: { v: View }) {
   return (
     <div className="kpis spy-kpis" aria-label={t('spy.k.title')}>
       <div className="kpi">
-        <KpiBody label={t('spy.k.pages')} value={n(pages)} sub={comp.length ? t('spy.k.pagesSub', { site: n(sites), chat: n(comp.length - sites) }) : t('spy.k.none')} icon="users" />
+        <KpiBody label={t('spy.k.comps')} value={comps === null ? '…' : n(comps)} sub={pages ? t('spy.k.compsSub', { count: pages }) : t('spy.k.none')} icon="users" />
       </div>
       <div className="kpi">
         <KpiBody label={t('spy.k.oldest')} value={oldest ? t('spy.daysN', { n: n(oldest.days) }) : '—'} sub={<bdi>{oldest?.pageName ?? t('spy.k.none')}</bdi>} icon="clock" />
@@ -633,35 +705,38 @@ function KpiRow({ v }: { v: View }) {
   );
 }
 
-// ---------------------------------------------------------------- the ads found
-function Results({ v, shown, cur, f, setF, sort, setSort, onSelect, innerRef }: { v: View; shown: SpyAd[]; cur: SpyAd | null; f: Filters; setF: Dispatch<SetStateAction<Filters>>; sort: Sort; setSort: (s: Sort) => void; onSelect: (gkey: string) => void; innerRef: RefObject<HTMLElement> }) {
+// ---------------------------------------------------------------- one competitor's ads for this product
+function Results({ v, comp, all, shown, cur, f, setF, sort, setSort, dest, setDest, onSelect, onLeft }: { v: View; comp: SpyComp; all: SpyAd[]; shown: SpyAd[]; cur: SpyAd | null; f: Filters; setF: Dispatch<SetStateAction<Filters>>; sort: Sort; setSort: (s: Sort) => void; dest: Dest; setDest: (d: Dest) => void; onSelect: (gkey: string) => void; onLeft: () => void }) {
   const { t } = useTranslation();
   const own = useOwnTags();
   const tagLabel = useTagLabel(own);
-  // the tags the ads here have (Identique, Ressemble, the shop's own), to filter by one
-  const tags = [...new Set(v.ads.map((a) => a.tag).filter((x): x is string => !!x && x !== 'other'))].sort((a, b) => order(a, own) - order(b, own));
-  const toggle = (k: (typeof FILTERS)[number]) =>
-    setF((x) => {
-      const on = !x[k];
-      // « avec site » and « Messenger / WhatsApp » exclude each other
-      return { ...x, [k]: on, ...(on && k === 'site' ? { chat: false } : {}), ...(on && k === 'chat' ? { site: false } : {}) };
-    });
+  const remove = useAction('spy.compRemove', { success: t('spy.comp.removed', { page: comp.pageName }), onDone: onLeft });
+  // the tags his ads have here (Identique, Similaire, the shop's own), to filter by one
+  const tags = [...new Set(all.map((a) => a.tag).filter((x): x is string => !!x && x !== 'other'))].sort((a, b) => order(a, own) - order(b, own));
+  const leave = () => window.confirm(t('spy.comp.removeAsk', { page: comp.pageName })) && remove.mutate({ productId: v.product.id, pageKey: comp.pageKey });
   return (
-    <section className="card spy-results" ref={innerRef} aria-labelledby="spy-res-h">
+    <section className="card spy-results" role="tabpanel" aria-labelledby="spy-res-h">
       <div className="card-head">
         <h2 id="spy-res-h">
-          {t('spy.res.title')}{' '}
+          <ShopMark name={comp.pageName} />
+          <bdi>{comp.pageName}</bdi>{' '}
           <span className="count ltr">
             {shown.length}
-            {shown.length !== v.ads.length ? ` / ${v.ads.length}` : ''}
+            {shown.length !== all.length ? ` / ${all.length}` : ''}
           </span>
         </h2>
-        <span className="note">{t(`spy.res.sorted.${sort}`)}</span>
+        <button type="button" className="btn small ghost" disabled={remove.isPending} onClick={leave}>
+          <Icon name="x" /> {t('spy.comp.remove')}
+        </button>
       </div>
+      <p className="note">
+        {t('spy.comp.since', { date: dateOnly(comp.since), how: t(`spy.comp.how.${comp.how}`) })} · {t('spy.comp.active', { count: comp.active })}
+      </p>
       <div className="spy-toolbar">
+        <DestSeg value={dest} onChange={setDest} counts={destCounts(all)} />
         <div className="spy-fchips" role="group" aria-label={t('spy.res.filters')}>
           {FILTERS.map((k) => (
-            <button key={k} type="button" className={`spy-fchip ${f[k] ? 'on' : ''}`} aria-pressed={f[k]} onClick={() => toggle(k)}>
+            <button key={k} type="button" className={`spy-fchip ${f[k] ? 'on' : ''}`} aria-pressed={f[k]} onClick={() => setF((x) => ({ ...x, [k]: !x[k] }))}>
               {t(`spy.f.${k}`)}
             </button>
           ))}
@@ -687,12 +762,19 @@ function Results({ v, shown, cur, f, setF, sort, setSort, onSelect, innerRef }: 
           ))}
         </select>
       </div>
-      {!v.ads.length ? (
-        <Empty>{v.demo ? t('spy.res.emptyDemo') : v.keywords.length ? t('spy.res.empty') : t('spy.res.emptyKw')}</Empty>
+      {!all.length ? (
+        <Empty>{t('spy.comp.empty')}</Empty>
       ) : !shown.length ? (
         <Empty>
           <p>{t('spy.res.noneFiltered')}</p>
-          <button type="button" className="btn small" onClick={() => setF(NO_FILTERS)}>
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => {
+              setF(NO_FILTERS);
+              setDest('all');
+            }}
+          >
             {t('spy.res.clear')}
           </button>
         </Empty>
@@ -703,7 +785,7 @@ function Results({ v, shown, cur, f, setF, sort, setSort, onSelect, innerRef }: 
           ))}
         </div>
       )}
-      <HiddenAds productId={v.product.id} />
+      <HiddenAds productId={v.product.id} pageKey={comp.pageKey} />
     </section>
   );
 }
@@ -739,13 +821,13 @@ function AdCard({ ad, own, sel, onClick }: { ad: SpyAd; own: OwnTag[]; sel: bool
   );
 }
 
-/** The ads marked « pas pertinente » (to bring one back). */
-function HiddenAds({ productId }: { productId: number }) {
+/** This competitor's ads taken out (« Pas intéressé », or the AI's « pas le même »), to bring one back. */
+function HiddenAds({ productId, pageKey }: { productId: number; pageKey: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const q = useRpc('spy.hidden', { productId }, { enabled: open });
   const back = useAction('spy.hide', { success: t('spy.hid.restored') });
-  const rows = q.data && open ? q.data : [];
+  const rows = q.data && open ? q.data.filter((a) => a.pageKey === pageKey) : [];
   return (
     <details className="spy-hidden" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>{t('spy.hid.title')}</summary>
@@ -967,7 +1049,7 @@ function PriceStrip({ v, onOpen }: { v: View; onOpen: (gkey: string) => void }) 
   );
 }
 
-// ---------------------------------------------------------------- followed pages and their alerts
+// ---------------------------------------------------------------- the competitors' alerts (this product)
 const EV_ICON: Record<FollowedEvent['kind'], string> = { new_ad: 'plus', stopped: 'ban', price: 'tag' };
 
 function EventText({ e }: { e: FollowedEvent }) {
@@ -976,125 +1058,43 @@ function EventText({ e }: { e: FollowedEvent }) {
   return <Rich k="spy.ev.stopped" v={{ page: e.page }} />;
 }
 
-function Followed({ v, onOpen }: { v: View | null; onOpen: (w: Want) => void }) {
+/** The alerts of this product's competitors (new ads, stopped ads, prices): never another product's. */
+function Alerts({ productId, onOpen }: { productId: number; onOpen: (w: Want) => void }) {
   const { t } = useTranslation();
-  const q = useRpc('spy.followed', {});
-  const follow = useAction('spy.follow');
-  const pages = q.data?.pages ?? [];
-  const events = q.data?.events ?? [];
-  // pages worth following for the product on screen: competitors whose ad lasts or is copied, not followed yet
-  const suggestions = useMemo(() => {
-    if (!v) return [];
-    const followed = new Set((q.data?.pages ?? []).map((p) => p.pageKey));
-    const best = new Map<string, SpyAd>();
-    for (const a of v.ads) {
-      if (a.own || !a.active || a.followed || followed.has(a.pageKey)) continue;
-      const b = best.get(a.pageKey);
-      if (!b || a.score > b.score) best.set(a.pageKey, a);
-    }
-    return [...best.values()]
-      .filter((a) => a.days >= 14 || a.copies >= 3)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 3);
-  }, [v, q.data]);
-  const setFollow = (x: { pageKey: string; pageName: string; productId: number | null }, on: boolean) =>
-    follow.mutate({ pageKey: x.pageKey, pageName: x.pageName, productId: x.productId, on }, { onSuccess: () => toast(on ? t('spy.d.followed') : t('spy.d.unfollowed'), 'ok') });
+  const q = useRpc('spy.followed', { productId });
+  const events = q.data && !q.isPlaceholderData ? q.data.events : null;
   return (
     <section className="card" aria-labelledby="spy-fol-h">
       <div className="card-head">
         <h2 id="spy-fol-h">
-          <Icon name="bell" /> {t('spy.fol.title')} {pages.length > 0 && <span className="count ltr">{pages.length}</span>}
+          <Icon name="bell" /> {t('spy.fol.alerts')} {events && events.length > 0 && <span className="count ltr">{events.length}</span>}
         </h2>
         <span className="note">{t('spy.fol.note')}</span>
       </div>
-      {q.isLoading ? (
-        <Loading />
-      ) : q.error ? (
+      {q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
+      ) : !events ? (
+        <Loading />
+      ) : events.length ? (
+        <ul className="spy-events">
+          {events.map((e) => (
+            <li key={e.id}>
+              <button type="button" className="spy-ev" onClick={() => onOpen({ productId, gkey: e.gkey })}>
+                <span className={`spy-ev-i ${e.kind}`} aria-hidden="true">
+                  <Icon name={EV_ICON[e.kind] ?? 'info'} />
+                </span>
+                <span className="spy-ev-t">
+                  <span>
+                    <EventText e={e} />
+                  </span>
+                  <small>{when(e.at)}</small>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
       ) : (
-        <>
-          {pages.length ? (
-            <div className="spy-watch">
-              {pages.map((p) => (
-                <div key={p.pageKey} className="spy-w">
-                  <div className="spy-w-top">
-                    <b dir="auto">{p.pageName}</b>
-                    {p.product && <span className="badge t-off">{p.product}</span>}
-                  </div>
-                  <p>
-                    {t('spy.fol.active', { count: p.activeAds })}
-                    {p.lastEvent ? ` · ${t('spy.fol.last', { when: when(p.lastEvent) })}` : ''}
-                  </p>
-                  <div className="spy-w-a">
-                    {p.productId !== null && (
-                      <button type="button" className="btn small" onClick={() => onOpen({ productId: p.productId as number, pageKey: p.pageKey })}>
-                        <Icon name="eye" /> {t('spy.fol.see')}
-                      </button>
-                    )}
-                    <button type="button" className="btn small ghost" disabled={follow.isPending} onClick={() => setFollow(p, false)}>
-                      {t('spy.fol.stop')}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="note">{t('spy.fol.none')}</p>
-          )}
-          {v && suggestions.length > 0 && (
-            <>
-              <h3 className="spy-sub-h">{t('spy.fol.suggest')}</h3>
-              <div className="spy-watch">
-                {suggestions.map((a) => (
-                  <div key={a.pageKey} className="spy-w">
-                    <div className="spy-w-top">
-                      <b dir="auto">{a.pageName}</b>
-                      <span className="badge t-off">{v.product.name}</span>
-                    </div>
-                    <p>{t('spy.fol.why', { days: n(a.days), copies: n(a.copies), score: a.score })}</p>
-                    <div className="spy-w-a">
-                      <button type="button" className="btn small" disabled={follow.isPending} onClick={() => setFollow({ pageKey: a.pageKey, pageName: a.pageName, productId: v.product.id }, true)}>
-                        <Icon name="bell" /> {t('spy.d.follow')}
-                      </button>
-                      <button type="button" className="btn small ghost" onClick={() => onOpen({ productId: v.product.id, gkey: a.gkey })}>
-                        <Icon name="eye" /> {t('spy.fol.seeAd')}
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-          <h3 className="spy-sub-h">{t('spy.fol.alerts')}</h3>
-          {events.length ? (
-            <ul className="spy-events">
-              {events.map((e) => (
-                <li key={e.id}>
-                  <button type="button" className="spy-ev" disabled={e.productId === null} onClick={() => e.productId !== null && onOpen({ productId: e.productId, gkey: e.gkey })}>
-                    <span className={`spy-ev-i ${e.kind}`} aria-hidden="true">
-                      <Icon name={EV_ICON[e.kind] ?? 'info'} />
-                    </span>
-                    <span className="spy-ev-t">
-                      <span>
-                        <EventText e={e} />
-                      </span>
-                      <small>
-                        {e.product ? (
-                          <>
-                            <bdi>{e.product}</bdi> ·{' '}
-                          </>
-                        ) : null}
-                        {when(e.at)}
-                      </small>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="note">{t('spy.fol.noAlerts')}</p>
-          )}
-        </>
+        <p className="note">{t('spy.fol.noAlerts')}</p>
       )}
     </section>
   );

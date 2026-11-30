@@ -93,7 +93,7 @@ const hueOf = (s: string) => {
  * The ad's picture with its score, copies and price. Without a picture (examples, or a picture not downloaded yet) a
  * mock is drawn: a gradient, the page's initial, the ad's first line and the price sticker.
  */
-export function Creative({ ad, big, noPlay }: { ad: SpyAd; big?: boolean; noPlay?: boolean }) {
+export function Creative({ ad, big, noPlay, top }: { ad: SpyAd; big?: boolean; noPlay?: boolean; top?: ReactNode }) {
   const { t } = useTranslation();
   const [broken, setBroken] = useState(false);
   const img = !!ad.media && !broken;
@@ -121,6 +121,9 @@ export function Creative({ ad, big, noPlay }: { ad: SpyAd; big?: boolean; noPlay
           </svg>
         </span>
       )}
+      {top ? (
+        <span className="spy-cr-top">{top}</span>
+      ) : (
       <span className="spy-cr-top">
         {ad.own ? (
           <span className="spy-src own">{t('spy.you')}</span>
@@ -132,6 +135,7 @@ export function Creative({ ad, big, noPlay }: { ad: SpyAd; big?: boolean; noPlay
         )}
         <ScoreRing v={ad.score} label={t('spy.scoreLabel')} />
       </span>
+      )}
       <span className="spy-cr-bot">
         <span className="spy-pill ltr">{t('spy.copies', { count: ad.copies })}</span>
         {ad.price ? (

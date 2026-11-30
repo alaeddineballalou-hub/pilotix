@@ -81,6 +81,9 @@ export const USER_REFS: readonly Ref[] = [
   ['mk_payments', 'paid_by', 'marketing'],
   ['mk_results', 'set_by', 'marketing'],
   ['spy_follow', 'created_by', 'marketing'],
+  // AI Spy per product (30 Nov 2026): who made a shop a competitor of a product, or kept an ad on a shop's page
+  ['spy_comp', 'created_by', 'marketing'],
+  ['spy_shop', 'created_by', 'marketing'],
   ['leads', 'handled_by', 'marketing'],
   ['wa_campaigns', 'created_by', 'marketing'],
   ['meta_catalog_lists', 'created_by', 'marketing'],
@@ -213,6 +216,8 @@ export const NOT_REFS: readonly string[] = [
   'spy_ads.product_id',
   'spy_follow.product_id',
   'spy_events.product_id',
+  // a product's competitors go with it
+  'spy_comp.product_id',
   // which agency gets this product (goes with the product: removed when it is deleted)
   'agency_routes.product_id',
   // « J'ai pris » kept a few seconds for « Annuler » (not history)
