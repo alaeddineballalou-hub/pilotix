@@ -11,7 +11,9 @@ import { Icon } from './kit';
 /** a list longer than this gets a search field */
 const SEARCH_FROM = 12;
 
-type Row = { i: number; label: string; disabled: boolean; group: string | null };
+/** `ic`, `av`, `sub`: an <option data-ic="briefcase" data-av="NA" data-sub="…"> draws an icon or a person's initials
+ *  before its name and a small line under it (Suivi › « Assigner un agent »: the agency, then the team's people). */
+type Row = { i: number; label: string; disabled: boolean; group: string | null; ic?: string; av?: string; sub?: string };
 
 /** the <select> a click or a key lands on, when it is one we open */
 function ours(t: EventTarget | null): HTMLSelectElement | null {
@@ -105,7 +107,7 @@ function List({ sel, anchor, mouse, onClose }: { sel: HTMLSelectElement; anchor:
       [...sel.options]
         .map((o, i) => ({ o, i }))
         .filter(({ o }) => !o.hidden)
-        .map(({ o, i }) => ({ i, label: (o.label || o.text).trim(), disabled: o.disabled || (o.parentElement instanceof HTMLOptGroupElement && o.parentElement.disabled), group: o.parentElement instanceof HTMLOptGroupElement ? o.parentElement.label : null })),
+        .map(({ o, i }) => ({ i, label: (o.label || o.text).trim(), disabled: o.disabled || (o.parentElement instanceof HTMLOptGroupElement && o.parentElement.disabled), group: o.parentElement instanceof HTMLOptGroupElement ? o.parentElement.label : null, ic: o.dataset.ic, av: o.dataset.av, sub: o.dataset.sub })),
     [sel],
   );
   const cur = sel.selectedIndex;
@@ -190,11 +192,20 @@ function List({ sel, anchor, mouse, onClose }: { sel: HTMLSelectElement; anchor:
                   aria-selected={r.i === cur}
                   disabled={r.disabled}
                   data-k={n}
-                  className={`pxs-it${r.i === cur ? ' cur' : ''}${n === k && n >= 0 ? ' on' : ''}`}
+                  className={`pxs-it${r.i === cur ? ' cur' : ''}${n === k && n >= 0 ? ' on' : ''}${r.ic || r.av ? ' pxs-rich' : ''}`}
                   onMouseEnter={() => n >= 0 && setK(n)}
                   onClick={() => pick(r)}
                 >
-                  <span>{r.label || '—'}</span>
+                  {r.ic && <Icon name={r.ic} className="pxs-lead" />}
+                  {r.av && (
+                    <span className="pxs-av" aria-hidden="true">
+                      {r.av}
+                    </span>
+                  )}
+                  <span>
+                    {r.label || '—'}
+                    {r.sub && <small className="pxs-sub">{r.sub}</small>}
+                  </span>
                   {r.i === cur && <Icon name="check" />}
                 </button>
               </div>

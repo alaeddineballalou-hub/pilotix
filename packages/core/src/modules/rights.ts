@@ -295,6 +295,9 @@ export const PROC_RIGHTS: Record<string, Need> = {
   // store's managers; an agency's chief and chefs d'équipe give their agency's alerts without it, and a plain agent never
   // gives (suivi.assign refuses him: it checks who and to whom)
   'suivi.assign': (_i, ctx) => (!agencyLead(ctx) && ctx.session.roles.some((r) => r === 'agent_manager' || r === 'vendeur') ? 'act:orders.give' : null),
+  // its list (the store's agency doing the Suivi, then the giver's own people) and the agency's line (the seller)
+  'suivi.giveTo': (_i, ctx) => (!agencyLead(ctx) && ctx.session.roles.some((r) => r === 'agent_manager' || r === 'vendeur') ? 'act:orders.give' : null),
+  'suivi.giveAgency': 'act:orders.give',
   'suivi.stuckDone': 'act:suivi.treat',
   'suivi.claimCreate': 'act:suivi.claim',
   'suivi.claimPush': 'act:suivi.claim',

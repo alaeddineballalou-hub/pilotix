@@ -6,7 +6,9 @@ import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '..
 import { getSetting, setSetting } from '../settings';
 import { addWorkMinutes, workMinutes, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { getPrefs } from './prefs';
-import { rotateTimes } from './assign';
+import { assignNow, rotateTimes } from './assign';
+import { taskAgencies } from './agencies';
+import { tellDelegated } from './agencybell';
 import { cancelParcel, swapFees } from './delivery';
 import { addEvent, FollowInput, getOrder, listOrders, ListInput, PICKED_UP_SQL, setFollow, teamMembers, withClientScores } from './orders';
 import { agencyLead, agencyOf, agencyRowSql, andSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
@@ -21,10 +23,15 @@ import { actedAtSql, relivreSql, saverSql, savedSql, swapFromSql } from './alert
 import { tellGiven, tellTaken } from './inbox';
 import type { ClaimCategory, ClaimFound, ClaimMessage, ClaimSent, ClaimState, ParcelInfo, SwapSent } from '../couriers/types';
 import type { CourierKind } from '@pilotix/shared';
-import { itemsKey, oldWilaya, sameOldWilaya, SWAP_API_KINDS, SWAP_SAME_WILAYA_ONLY, swapWayOf, wilayaFamily, WILAYAS, zrSwapSituation } from '@pilotix/shared';
+import { FOLLOW_ON_ROAD, itemsKey, oldWilaya, sameOldWilaya, SWAP_API_KINDS, SWAP_SAME_WILAYA_ONLY, swapWayOf, wilayaFamily, WILAYAS, zrSwapSituation } from '@pilotix/shared';
 import { withNewWilayas } from '../newwilayas';
 
 const id = z.number().int().positive();
+
+/** Who gives alerts to a suivi agent: the store's managers and administrators, an agency's chief and chefs d'équipe. */
+const followManager = (ctx: Ctx) => ctx.session.isAdmin || hasRole(ctx.session, 'agent_manager', 'vendeur') || agencyLead(ctx);
+/** The people an alert can be given to (on the giver's own side: the store's, or the agency's). */
+const FOLLOW_GIVE_ROLES = ['suivi', 'vendeur', 'admin'];
 
 // alertes_new / alertes_encours: the alerts nobody acted on yet, and those someone is working on (a call, a call back, a
 // réclamation…); resolus: the alerts the company then delivered (30 days) — the owner's way, 25 Nov 2026: Nouvelles
@@ -1969,27 +1976,57 @@ export const suiviProcs = {
     return { ok: true };
   }),
 
+  /**
+   * Suivi › « Assigner un agent », the list (the owner, 30 Nov 2026: « we can not assign order to not our agent, we can
+   * assign to the agency directly or our team agents »): the seller's agency doing his Suivi as one line (the seller and
+   * the administrators only, as in Confirmation), then the people of the manager's side who do the suivi — never an
+   * agency's agents on the store's side, never the store's people on an agency's side.
+   */
+  'suivi.giveTo': proc(['agent_manager', 'vendeur', 'suivi', 'confirmation'], z.object({}), async (ctx) => {
+    if (!followManager(ctx)) throw forbidden('Seul un manager donne les alertes à un agent');
+    const agency = agencyOf(ctx);
+    const agents = await ctx.db.query(
+      `SELECT id, name FROM profiles WHERE active AND roles && $1::text[] AND agency_id IS NOT DISTINCT FROM $2::integer ORDER BY name`,
+      [FOLLOW_GIVE_ROLES, agency],
+    );
+    return {
+      agencies: agency === null && hasRole(ctx.session, 'vendeur') ? await taskAgencies(ctx, 'suivi').catch(() => []) : [],
+      agents: agents.map((a: any) => ({ id: num(a.id), name: String(a.name) })),
+    };
+  }),
+
   /** « Attribuer » in Suivi (the owner, 26 Nov 2026: « like the one in Confirmation », in Nouvelles alertes and En cours):
    *  a manager gives the chosen alerts to a suivi agent of his team, or takes them back (null). Giving is not acting on
-   *  the alert: it stays where it is (« assign » is not one of the actions that move an alert to En cours). */
+   *  the alert: it stays where it is (« assign » is not one of the actions that move an alert to En cours).
+   *  The seller takes an alert back from his agency by giving it to one of his own people; « Désassigner » leaves the
+   *  agency's alerts with it (the owner, 30 Nov 2026, as in Confirmation). */
   'suivi.assign': proc(['agent_manager', 'vendeur', 'suivi', 'confirmation'], z.object({ ids: z.array(id).min(1).max(500), agentId: id.nullable() }), async (ctx, { ids, agentId }) => {
-    const manager = ctx.session.isAdmin || hasRole(ctx.session, 'agent_manager', 'vendeur') || agencyLead(ctx);
-    if (!manager) throw forbidden('Seul un manager donne les alertes à un agent');
+    if (!followManager(ctx)) throw forbidden('Seul un manager donne les alertes à un agent');
     const agency = agencyOf(ctx);
+    const takesBack = agency === null && hasRole(ctx.session, 'vendeur');
     if (agentId !== null) {
       const p = (await ctx.db.query('SELECT roles, agency_id, active FROM profiles WHERE id = $1', [agentId]))[0];
       if (!p || !p.active || numOrNull(p.agency_id) !== agency) throw forbidden('L’affectation est réservée à l’équipe qui gère le suivi');
       const roles: string[] = Array.isArray(p.roles) ? p.roles : String(p.roles ?? '').replace(/[{}]/g, '').split(',');
-      if (!roles.some((r) => ['suivi', 'vendeur', 'admin'].includes(r))) throw bad('Cette personne ne fait pas le suivi');
+      if (!roles.some((r) => FOLLOW_GIVE_ROLES.includes(r))) throw bad('Cette personne ne fait pas le suivi');
     }
     const given = new Map<number, number[]>();
     const taken = new Map<number, { id: number; to: number | null }[]>();
     const me = ctx.session.profile.id;
     await ctx.db.tx(async (tx) => {
       for (const oid of ids) {
-        const cur = (await tx.query('SELECT follow_agent_id, follow_agency_id FROM orders WHERE id = $1 FOR UPDATE', [oid]))[0];
+        const cur = (await tx.query('SELECT ref, follow_agent_id, follow_agency_id FROM orders WHERE id = $1 FOR UPDATE', [oid]))[0];
         if (!cur) continue;
-        if (numOrNull(cur.follow_agency_id) !== agency) throw forbidden('L’affectation est réservée à l’équipe qui gère le suivi');
+        const side = numOrNull(cur.follow_agency_id);
+        if (side !== agency) {
+          // an agency's people never touch another side's alerts
+          if (agency !== null || side === null) throw forbidden('L’affectation est réservée à l’équipe qui gère le suivi');
+          // the store's side, an alert of its agency: « Désassigner » leaves it there; only the seller takes it back
+          if (agentId === null) continue;
+          if (!takesBack) throw forbidden(`${cur.ref} est chez votre agence : seul le vendeur peut la reprendre`);
+          await tx.query('UPDATE orders SET follow_agency_id = NULL, locked_by = NULL, locked_until = NULL, version = version + 1 WHERE id = $1', [oid]);
+          await addEvent(tx, oid, me, 'note', String(side), null, 'Équipe responsable : suivi');
+        }
         const was = numOrNull(cur.follow_agent_id);
         if (was === agentId) continue;
         // the lock of « Alerte suivante » goes too: the new agent can work it at once
@@ -2003,6 +2040,48 @@ export const suiviProcs = {
     if (given.size) await tellGiven(ctx, 'follow', given, { by: me }).catch(() => {});
     if (taken.size) await tellTaken(ctx, taken, { by: me, area: 'follow' }).catch(() => {});
     return { ok: true, n: given.size ? [...given.values()].flat().length : [...taken.values()].flat().length };
+  }),
+
+  /**
+   * « Assigner un agent » › the agency (the owner, 30 Nov 2026, as in Confirmation): the seller gives parcels on the road
+   * to the agency doing his Suivi — the agency, never one of its agents (its chiefs or its Affectation give them out).
+   * He takes them back by giving them to one of his own people (suivi.assign).
+   */
+  'suivi.giveAgency': proc(['vendeur'], z.object({ ids: z.array(id).min(1).max(500), agencyId: id }), async (ctx, { ids, agencyId }) => {
+    if (agencyOf(ctx) !== null) throw forbidden();
+    if (!(await ctx.db.query(`SELECT 1 FROM agency_routes WHERE task = 'suivi' AND agency_id = $1 LIMIT 1`, [agencyId])).length)
+      throw bad('Cette agence ne fait pas le suivi de votre boutique');
+    const me = ctx.session.profile.id;
+    const moved: number[] = [];
+    const taken = new Map<number, { id: number; to: number | null }[]>();
+    await ctx.db.tx(async (tx) => {
+      for (const oid of ids) {
+        const cur = (await tx.query('SELECT ref, follow_agent_id, follow_agency_id, follow_status, is_exchange FROM orders WHERE id = $1 FOR UPDATE', [oid]))[0];
+        // a SAV's exchange parcel stays with the store's team (routing.ts)
+        if (!cur || cur.is_exchange || numOrNull(cur.follow_agency_id) === agencyId) continue;
+        if (!(FOLLOW_ON_ROAD as string[]).includes(cur.follow_status)) throw bad(`${cur.ref} n’est plus en livraison : elle reste à votre équipe`);
+        // its product: the agency's people given some products only see theirs (agencyscope.ts)
+        await tx.query(
+          `UPDATE orders SET follow_agency_id = $2, follow_agent_id = NULL, locked_by = NULL, locked_until = NULL,
+             route_product_id = COALESCE(route_product_id, (SELECT product_id FROM order_items WHERE order_id = $1 ORDER BY id LIMIT 1)),
+             updated_at = now(), version = version + 1 WHERE id = $1`,
+          [oid, agencyId],
+        );
+        await addEvent(tx, oid, me, 'note', cur.follow_agency_id == null ? null : String(cur.follow_agency_id), String(agencyId), 'Équipe responsable : suivi');
+        const was = numOrNull(cur.follow_agent_id);
+        if (was) taken.set(was, [...(taken.get(was) ?? []), { id: oid, to: null }]);
+        moved.push(oid);
+      }
+    });
+    if (!moved.length) return { given: 0 };
+    ctx.emit({ type: 'orders' });
+    if (taken.size) await tellTaken(ctx, taken, { by: me, area: 'follow' }).catch(() => {});
+    for (const oid of moved) {
+      await tellDelegated(ctx, agencyId, 'suivi', oid).catch(() => {});
+      // the agency's own Affectation, when it gives its alerts out by itself
+      await assignNow(ctx, 'follow', oid);
+    }
+    return { given: moved.length };
   }),
 
   'suivi.unassign': proc(['suivi'], z.object({ id }), async (ctx, { id: oid }) => {

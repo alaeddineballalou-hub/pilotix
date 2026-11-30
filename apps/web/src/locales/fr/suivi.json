@@ -1003,6 +1003,8 @@
     "all": "Tout cocher",
     "one": "Cocher {{ref}}",
     "nobody": "Non affectée",
+    "agencyHint": "Elle choisit son agent",
+    "agencyKeeps": "Ces alertes sont chez votre agence : pour les reprendre, donnez-les à un de vos agents",
     "done_one": "{{count}} alerte donnée à {{name}}",
     "done_other": "{{count}} alertes données à {{name}}",
     "undone_one": "Agent retiré de {{count}} alerte",

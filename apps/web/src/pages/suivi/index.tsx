@@ -7,7 +7,7 @@ import { when, wilayaName, syncProblems } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
 import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
-import { SellerScope } from '../../lib/seller';
+import { SellerScope, useScope } from '../../lib/seller';
 import { AgencyChip, Empty, ErrorBox, Icon, Loading, Pager, RemovableChip, StatusBadge } from '../../ui/kit';
 import { useAgentName } from '../../lib/agentName';
 import { Modal } from '../../ui/modal';
@@ -42,8 +42,8 @@ import { DemoCourier } from './DemoCourier';
 import { rightOn, tabOn } from '../../lib/rights';
 import { AssignSwitch, type Assign } from '../../ui/AssignSwitch';
 import { DoneScreen } from '../orders';
-import { AlertPanel, ClairCards, ClairCounters, ClairTable, clairKey, GiveBar, HistorySheet, isClairTab, RappelSheet, StatusMenu, type ClairHandlers, type ClairPick, type ClairTab, type ClairX, type StatusKey } from './Clair';
-import { PickBar, PickToggle } from '../confirmation/PhoneList';
+import { AlertPanel, ClairCards, ClairCounters, ClairTable, clairKey, GiveBar, HistorySheet, initialsOf, isClairTab, RappelSheet, StatusMenu, type ClairHandlers, type ClairPick, type ClairTab, type ClairX, type StatusKey } from './Clair';
+import { PickBar, PickToggle, type PickOption } from '../confirmation/PhoneList';
 import { FaultSheet } from '../faults/FaultSheet';
 
 const LIST_TABS = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'traites', 'bloques', 'livres', 'annules', 'swap'] as const;
@@ -979,8 +979,19 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   // alerts and give them to a suivi agent (a phone: « Sélectionner », then the bar at the bottom)
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [picking, setPicking] = useState(false);
-  const fo = useFilterOptions();
-  const giveTo = (fo?.agents ?? []).filter((a) => a.active && a.roles.some((r) => ['suivi', 'vendeur', 'admin'].includes(r))).map((a) => ({ id: a.id, name: a.name }));
+  // whom to give them to (the owner, 30 Nov 2026: « we can assign to the agency directly or our team agents »): the
+  // seller's agency doing his Suivi as one line, then the giver's own people — never an agency's agents (the server's
+  // list; « Toutes les boutiques » has none: each boutique has its own people)
+  const who = useAgentName();
+  const scope = useScope();
+  const giveList = useRpc('suivi.giveTo', {}, { enabled: showAssign && !allSellers && scope !== 'all', staleTime: 5 * 60_000, retry: false });
+  const giveTo = { agencies: giveList.data?.agencies ?? [], agents: giveList.data?.agents ?? [] };
+  const giveOpts: PickOption[] = [
+    ...giveTo.agencies.map((a) => ({ value: `a${a.id}`, label: a.name, group: t('confirmation.tb.agencyGroup'), ic: 'briefcase', sub: t('suivi.give.agencyHint') })),
+    ...giveTo.agents.map((a) => ({ value: String(a.id), label: a.name, group: giveTo.agencies.length ? t('confirmation.tb.teamGroup') : undefined, av: initialsOf(a.name) })),
+  ];
+  // an agency's alert (the store's side) keeps the agency: « Désassigner » never takes it back
+  const atAgency = (o: ParcelRow) => who.storeSide && !!o.followAgencyId;
   const [assign, setAssignState] = useState<Assign>('all');
   const [f, setF] = useState<SuiviF>(() => ({ ...NO_SF, ...store.json<Partial<SuiviF>>('suivi-f', {}), q: '' }));
   const setFilter = (patch: Partial<SuiviF>) => {
@@ -1007,13 +1018,19 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   // a line of « Tous les vendeurs » carries its own details (order numbers repeat from one seller to another)
   const xOf = (o: ParcelRow): ClairX | undefined => (o.seller ? ((o.extra ?? undefined) as ClairX | undefined) : extra[o.id]);
   const picked = rows.filter((o) => sel.has(clairKey(o)));
-  const give = async (rs: ParcelRow[], agentId: number | null) => {
+  const give = async (all: ParcelRow[], agentId: number | null) => {
+    // « Désassigner » leaves the agency's alerts with it: the seller takes one back by giving it to one of his people
+    const rs = agentId === null ? all.filter((o) => !atAgency(o)) : all;
+    if (!rs.length) {
+      toast(t('suivi.give.agencyKeeps'), 'bad');
+      return;
+    }
     try {
       // « Toutes les boutiques »: each boutique gives its own alerts
       const bySeller = new Map<number | undefined, number[]>();
       for (const o of rs) bySeller.set(o.seller?.id, [...(bySeller.get(o.seller?.id) ?? []), o.id]);
       for (const [seller, ids] of bySeller) await rpc('suivi.assign', { ids, agentId }, seller);
-      const name = giveTo.find((a) => a.id === agentId)?.name ?? '';
+      const name = giveTo.agents.find((a) => a.id === agentId)?.name ?? '';
       toast(agentId ? t('suivi.give.done', { count: rs.length, name }) : t('suivi.give.undone', { count: rs.length }), 'ok');
       setSel(new Set());
       setPicking(false);
@@ -1022,6 +1039,19 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       toast(e?.message ?? String(e), 'bad');
     }
   };
+  // « Assigner un agent » › the agency: the seller gives the alerts to his agency, never to one of its agents
+  const giveAgency = async (rs: ParcelRow[], agencyId: number) => {
+    try {
+      const r = await rpc('suivi.giveAgency', { ids: rs.map((o) => o.id), agencyId });
+      toast(t('suivi.give.done', { count: r.given, name: giveTo.agencies.find((a) => a.id === agencyId)?.name ?? '' }), 'ok');
+      setSel(new Set());
+      setPicking(false);
+      void qc.invalidateQueries();
+    } catch (e: any) {
+      toast(e?.message ?? String(e), 'bad');
+    }
+  };
+  const giveChoice = (rs: ParcelRow[], v: string | null) => (v?.startsWith('a') ? giveAgency(rs, Number(v.slice(1))) : give(rs, v ? Number(v) : null));
   // giving alerts out: one seller at a time (« Tous les vendeurs » shows how many are given, the seller chosen gives them)
   const pickOf: ClairPick | undefined = showAssign && !allSellers && (!phone || picking)
     ? {
@@ -1153,7 +1183,16 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
           />
         </div>
       )}
-      {!phone && showAssign && !allSellers && rows.length > 0 && <GiveBar rows={picked} agents={giveTo} onGive={(rs, id) => void give(rs as ParcelRow[], id)} onClear={() => setSel(new Set())} />}
+      {!phone && showAssign && !allSellers && rows.length > 0 && (
+        <GiveBar
+          rows={picked}
+          to={giveTo}
+          removable={picked.some((o) => o.followAgentId && !atAgency(o as ParcelRow))}
+          onGive={(rs, id) => void give(rs as ParcelRow[], id)}
+          onGiveAgency={(rs, id) => void giveAgency(rs as ParcelRow[], id)}
+          onClear={() => setSel(new Set())}
+        />
+      )}
       {q.isLoading ? (
         <Loading />
       ) : q.error ? (
@@ -1190,9 +1229,10 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       {phone && picking && (
         <PickBar
           n={picked.length}
-          options={giveTo.map((a) => ({ value: String(a.id), label: a.name }))}
-          anyAgent={picked.some((o) => o.followAgentId)}
-          onGive={(v) => give(picked, v ? Number(v) : null)}
+          options={giveOpts}
+          placeholderHidden
+          anyAgent={picked.some((o) => o.followAgentId && !atAgency(o))}
+          onGive={(v) => giveChoice(picked, v)}
         />
       )}
       {q.data && <Pager page={page} pageSize={100} total={q.data.total} onPage={setPage} />}

@@ -10,7 +10,8 @@ import { Fragment, type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callWhen, da, when, wilayaName } from '../../lib/format';
 import { useRpc } from '../../lib/query';
-import { Empty, Icon, RemovableChip } from '../../ui/kit';
+import { AgencyChip, Empty, Icon, RemovableChip } from '../../ui/kit';
+import { useAgentName } from '../../lib/agentName';
 import { Sheet } from '../../ui/Sheet';
 import { AskCall, AskMsg, HistoryButton } from '../confirmation/History';
 import { rpc } from '../../lib/backend';
@@ -230,6 +231,7 @@ export function CallMsg({ o }: { o: ClairRow }) {
 /** The table of the four lists (tablet, computer); a line opens under itself (`open` draws it). */
 export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick }: { tab: ClairTab; rows: ClairRow[]; extra: Record<number, ClairX>; reasonOf: (o: Order, x?: ClairX) => string | null; openKey: string | null; open: (o: ClairRow) => ReactNode; h: ClairHandlers; pick?: ClairPick }) {
   const { t } = useTranslation();
+  const who = useAgentName();
   if (!rows.length) return <ClairEmpty tab={tab} />;
   const key = (o: ClairRow) => `${o.seller?.id ?? 0}:${o.id}`;
   // an error (Erreurs) is drawn like a new alert: its fix button, its clock
@@ -267,7 +269,12 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
               // a manager's list: who has the alert, under the customer (✕ takes it back)
               <span className="svc-cli-t">
                 <b>{o.customerName}</b>
-                {o.followAgentName ? (
+                {who.storeSide && o.followAgencyId ? (
+                  // an alert of the store's agency: the agency, never its agent (owner's rule, 26 Nov 2026)
+                  <span className="svc-agent">
+                    <AgencyChip name={who.follow(o)!} />
+                  </span>
+                ) : o.followAgentName ? (
                   <span className="svc-agent" onClick={(e) => e.stopPropagation()}>
                     <RemovableChip name={o.followAgentName} removeLabel={t('suivi.removeAgent')} onRemove={pick.removeAgent ? () => pick.removeAgent!(o) : undefined} />
                   </span>
@@ -404,9 +411,53 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
   );
 }
 
-/** The computer's bar over a manager's alerts (the owner, 26 Nov 2026: like Confirmation's): the ticked alerts to a suivi
- *  agent, or back to nobody. */
-export function GiveBar({ rows, agents, onGive, onClear }: { rows: ClairRow[]; agents: { id: number; name: string }[]; onGive: (rows: ClairRow[], agentId: number | null) => void; onClear: () => void }) {
+/** A person's initials, for the lists of people (« Assigner un agent »): the first letter of the first two words —
+ *  « Ali Mansouri » → « AM », « Riad (Suivi) » → « R », « Moh-streameur » → « M ». */
+export const initialsOf = (name: string) =>
+  name
+    .replace(/\(.*?\)/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .map((w) => Array.from(w).find((c) => /\p{L}/u.test(c)) ?? '')
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+
+/** Who the ticked alerts can be given to: the seller's agency doing his Suivi (one line), then the giver's own people. */
+export interface GiveTo {
+  agencies: { id: number; name: string }[];
+  agents: { id: number; name: string }[];
+}
+
+/** « Assigner un agent »'s choices (the owner's design 3, 30 Nov 2026): « Votre agence » with its icon and « Elle choisit
+ *  son agent », then « Votre équipe » with each person's initials (ui/SelectPicker draws them). An agency's value is
+ *  « a<id> ». */
+export function GiveOptions({ to }: { to: GiveTo }) {
+  const { t } = useTranslation();
+  const people = to.agents.map((a) => (
+    <option key={a.id} value={a.id} data-av={initialsOf(a.name)}>
+      {a.name}
+    </option>
+  ));
+  if (!to.agencies.length) return <>{people}</>;
+  return (
+    <>
+      <optgroup label={t('confirmation.tb.agencyGroup')}>
+        {to.agencies.map((a) => (
+          <option key={`a${a.id}`} value={`a${a.id}`} data-ic="briefcase" data-sub={t('suivi.give.agencyHint')}>
+            {a.name}
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label={t('confirmation.tb.teamGroup')}>{people}</optgroup>
+    </>
+  );
+}
+
+/** The computer's bar over a manager's alerts (the owner, 26 Nov 2026: like Confirmation's): the ticked alerts to the
+ *  seller's agency or to someone of the giver's own team, or back to nobody (an agency's alerts stay with it). */
+export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onClear }: { rows: ClairRow[]; to: GiveTo; removable: boolean; onGive: (rows: ClairRow[], agentId: number | null) => void; onGiveAgency: (rows: ClairRow[], agencyId: number) => void; onClear: () => void }) {
   const { t } = useTranslation();
   const n = rows.length;
   const none = n === 0;
@@ -432,23 +483,27 @@ export function GiveBar({ rows, agents, onGive, onClear }: { rows: ClairRow[]; a
             disabled={none}
             value=""
             onChange={(e) => {
-              const v = Number(e.target.value);
+              const raw = e.target.value;
+              if (raw.startsWith('a')) {
+                const ag = Number(raw.slice(1));
+                if (ag) onGiveAgency(rows, ag);
+                return;
+              }
+              const v = Number(raw);
               if (v) onGive(rows, v);
             }}
           >
-            <option value="">{t('confirmation.tb.assign')}</option>
-            {agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
+            <option value="" hidden>
+              {t('confirmation.tb.assign')}
+            </option>
+            <GiveOptions to={to} />
           </select>
         </label>
         <button
           type="button"
           className="btn small qa-btn qa-danger"
           aria-label={t('confirmation.tb.removeAgent')}
-          disabled={none || !rows.some((o) => o.followAgentId)}
+          disabled={none || !removable}
           title={none ? tip : t('confirmation.tb.removeAgent')}
           onClick={() => onGive(rows, null)}
         >

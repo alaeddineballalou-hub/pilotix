@@ -289,11 +289,16 @@ async function clash(t: Tenancy, _db: Db, storeId: number, exceptId: number, tas
 }
 
 /**
- * The agencies doing the confirmation of the store (its « Assigner un agent » menu: the seller gives orders to the agency,
- * never to one of its agents). [] in a partner's space, the demo shop or a single-shop server.
+ * The agencies doing one task of the store (its « Assigner un agent » menus, Confirmation and Suivi: the seller gives
+ * orders to the agency, never to one of its agents). [] in a partner's space, the demo shop or a single-shop server.
  */
-export async function confirmationAgencies(ctx: Ctx): Promise<{ id: number; name: string }[]> {
-  return (await partnerAgencies(ctx)).filter((a) => a.tasks.includes('confirmation')).map(({ id, name }) => ({ id, name }));
+export async function taskAgencies(ctx: Ctx, task: 'confirmation' | 'suivi'): Promise<{ id: number; name: string }[]> {
+  return (await partnerAgencies(ctx)).filter((a) => a.tasks.includes(task)).map(({ id, name }) => ({ id, name }));
+}
+
+/** The agencies doing the confirmation of the store (Confirmation › « Assigner un agent »). */
+export function confirmationAgencies(ctx: Ctx): Promise<{ id: number; name: string }[]> {
+  return taskAgencies(ctx, 'confirmation');
 }
 
 /** The store's agencies at work for it now (active contracts), each with the tasks it does there (confirmation, suivi, sav). */
