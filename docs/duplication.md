@@ -41,6 +41,14 @@ SQL `CHECK` constraints on `conf_status` / `follow_status` in the migrations.
 | `core/settings.ts:334` | default `excluded` written as the complement of CONF_TODO | Agrees |
 | `core/modules/notify.ts:86` | `WAITING_CALL` | **Differs** (no `to_check`) |
 
+### 1.2b `CONF_NEEDS_REASON` (cancelled, fake, wrong_number) and other closed lists
+- Same 3 values inline: `web/pages/confirmation/StatusDialog.tsx:82`, `core/modules/ads.ts:355`,
+  `core/modules/confirmation.ts:1843` (SQL) (Agree).
+- `core/modules/confirmation.ts:774` `EC_CLOSED` (confirmed, no_stock + the 3) and `apps/extension/card.js:23` `BAD`
+  (follow + conf endings mixed) are further local lists.
+- "Waiting for a call" (no_answer, busy, callback, postponed): `web/pages/orders/OrderTable.tsx:222`; compare
+  `CONF_NEEDS_DATE` (callback, postponed) and `notify.ts:86` above.
+
 ### 1.3 Confirmation tabs
 `core/modules/confirmation.ts:23-29` (`CONF_SUBS`) and `web/pages/confirmation/shared.ts:33-39` (`SUB_STATUSES`) define
 the same tabs. **Differs:** the web `attente` tab has no `busy` / `callback`.
@@ -182,7 +190,7 @@ conflicting formula found).
 ## 6. Roles and permissions (for C-04)
 
 Canonical: `shared/index.ts` `ROLES` :30, `ROLE_INCLUDES` :34, `expandRoles` :41, `cmOnly` :127; `shared/rights.ts:20`
-`RIGHTS_ROLES`; `core/rpc.ts:178` `hasRole`, `:183` `makeSession`; `core/modules/rights.ts` (`can`, `needRight`,
+`RIGHTS_ROLES`; `core/rpc.ts:179` `hasRole`, `:184` `makeSession`; `core/modules/rights.ts` (`can`, `needRight`,
 `rightsGate`).
 
 **Hand-written role lists**
@@ -274,7 +282,7 @@ All 35 are false positives; **do not delete**:
 | `mobile/www/build.js`, `door.js`, `splash.js`, `mobile/scripts/app-key.mjs` | `mobile/www/index.html`, `offline.html`, `.github/workflows/mobile.yml` (and never touched by the autopilot) |
 | `scripts/live-check.mjs` | `.github/workflows/deploy.yml` |
 | `apps/server/src/migrate.ts`, `mailcheck.ts` | `apps/server/package.json` `migrate`/`seed`, `deploy/install.sh`, `deploy/set-email.sh` |
-| `apps/web/public/sw.js` | service worker registered by `web/layout/Bell.tsx`, served by `server/api.ts` |
+| `apps/web/public/sw.js` | service worker registered by `web/lib/door.ts:162` (`/sw.js?door=1`), served by `server/api.ts` (`web/layout/Bell.tsx` only names it in a comment) |
 | `apps/web/src/lib/noDemo.ts`, `lib/jsx/jsx-runtime.ts`, `jsx-dev-runtime.ts` | aliases in `apps/web/vite.config.ts` |
 | `apps/web/explainers/kit/iso-kit.mjs`, `explainers/dellal-learns/build.mjs` | explainer build scripts, run by hand (`node apps/web/explainers/dellal-learns/build.mjs`, see its header) |
 | `media/aide/installer-extension-whatsapp/*.cjs` | help-video scripts documented in their README |
@@ -293,8 +301,8 @@ The name appears nowhere else in the repo and only once (its declaration) in its
 
 | Kind | Place |
 |---|---|
-| value | `server/cuts.ts:104` `_cuts`, `web/lib/watch.ts:198` `_watch`, `web/lib/roads.ts:77` `_roads` (test hooks with no test) |
-| value | `core/mcp-server.ts:43` `MCP_KNOWN_HOSTS`, `core/modules/assign.ts:702` `setSmartScorer`, `core/modules/clientscore.ts:21` `CLIENT_BASE`, `core/couriers/util.ts:99` `assertPublicUrl`, `core/modules/guide.ts:144` `EMPTY_GUIDE`, `:463` `guideIds`, `core/modules/catalog.ts:82` `OPTION_SEP`, `core/modules/agencyscope.ts:187` `whereSql` |
+| value | `server/cuts.ts:104` `_cuts`, `web/lib/watch.ts:198` `_watch`, `web/lib/roads.ts:77` `_roads` (test hooks with no test; intentional hooks, confirm before deleting) |
+| value | `core/mcp-server.ts:43` `MCP_KNOWN_HOSTS`, `core/modules/assign.ts:702` `setSmartScorer` (a hook, confirm before deleting), `core/modules/clientscore.ts:21` `CLIENT_BASE`, `core/couriers/util.ts:99` `assertPublicUrl`, `core/modules/guide.ts:144` `EMPTY_GUIDE`, `:463` `guideIds`, `core/modules/catalog.ts:82` `OPTION_SEP`, `core/modules/agencyscope.ts:187` `whereSql` |
 | value | `web/layout/Accounts.tsx:252` `SwitchStoreModal`, `web/lib/backend.ts:36` `isNetworkError`, `web/lib/tryLink.ts:40` `tryLinkHash`, `web/lib/rights.ts:37` `useRight`, `web/lib/seller.ts:22` `getSeller`, `web/ui/kit.tsx:197` `StatusSelect`, `web/pages/suivi/index.tsx:1307` `TreatModal`, `web/pages/landing/index.tsx:37` `useStore`, `web/ui/ColumnMenu.tsx:335` `useColumnOrder`, `web/pages/dashboard/util.tsx:50` `rangeLabel`, `:75` `timeTone`, `web/pages/confirmation/shared.ts:45` `ROW_CHOICES`, `:50` `BULK_CHOICES`, `web/pages/depot/guide.tsx:222` `guideIsEmpty`, `web/pages/createur/mix.ts:298` `pieceLength` |
 | type | `core/modules/admin.ts:692` `PayrollResult`, `:693` `ShopSettings`, `core/modules/notify.ts:898` `NotifySettingsView`, `core/modules/guide.ts:141` `GuideInputT`, `core/modules/partners.ts:168` `PartnerView`, `core/modules/agencystats.ts:62` `Rated`, `core/modules/customers.ts:103` `ImportCustomerRow`, `core/modules/landinggroups.ts:230` `LandingGroupRow`, `web/pages/caisse/paieParts.tsx:15` `PayPlan`, `web/pages/depot/stockui.tsx:13` `ProductT` |
 
