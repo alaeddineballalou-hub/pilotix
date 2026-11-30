@@ -22,7 +22,7 @@ const input = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
-/** sent: left in the period · done: finished in the period = delivered + returns + exchanges + other (lost, cancelled by its company) */
+/** sent: left in the period · done: finished in the period = delivered + returns + exchanges (swapped or exchanged) + other (lost, cancelled by its company) */
 export type DeliveryTotals = { sent:number; done:number; delivered:number; without:number; with:number; returns:number; exchanges:number; other:number; damage:number; delayMs:number; delayN:number; attempts:number; attemptsN:number };
 export const blankDeliveryTotals = (): DeliveryTotals => ({sent:0,done:0,delivered:0,without:0,with:0,returns:0,exchanges:0,other:0,damage:0,delayMs:0,delayN:0,attempts:0,attemptsN:0});
 export function addDeliveryTotals(a: DeliveryTotals,b: DeliveryTotals): DeliveryTotals {
@@ -49,6 +49,7 @@ export const deliveryDoneSql = (o = 'o') => `CASE
     WHEN ${o}.follow_status = 'delivered' THEN ${o}.delivered_at
     WHEN ${o}.follow_status IN ('returning','returned') THEN ${cancelDaySql(o)}
     WHEN ${SWAPPED(o)} THEN coalesce(${swapAtSql(o)}, ${followDaySql(o)})
+    WHEN ${o}.follow_status = 'exchanged' THEN ${followDaySql(o)}
     WHEN ${o}.follow_status IN ('lost','cancelled') AND ${o}.shipped_at IS NOT NULL THEN ${followDaySql(o)}
   END`;
 const time = (v: unknown) => (v instanceof Date ? v.getTime() : v === null || v === undefined ? NaN : Date.parse(String(v)));
@@ -100,7 +101,7 @@ async function deliveryStats(ctx:Ctx,i:z.infer<typeof input>) {
       v.delivered++; if(o.acted)v.with++;else v.without++;
       const ms=time(o.delivered_at)-time(o.shipped_at);
       if(Number.isFinite(ms)&&ms>=0){v.delayMs+=ms;v.delayN++;}
-    }else if(status==='cancelled'&&o.sub_status==='annule_swappe')v.exchanges++;
+    }else if((status==='cancelled'&&o.sub_status==='annule_swappe')||status==='exchanged')v.exchanges++;
     else if(status==='returned'||status==='returning')v.returns++;
     else v.other++;
     if(o.damage||faultOfCourierWords(o.ext_status)==='broken')v.damage++;

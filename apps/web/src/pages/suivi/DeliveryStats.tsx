@@ -69,7 +69,7 @@ export function DeliveryStats({scope}:{scope?:Record<string,unknown>}={}){
         <Tile main label="Performance de livraison" help="Commandes livrées ÷ commandes terminées sur la période (livrées, retournées, échangées ou perdues). Chaque commande est comptée le jour où son statut a changé, pas le jour de son envoi." value={rate(t.delivered)} sub={count(t.delivered,'livrées')}/>
         <Tile label="Retours" help="Commandes devenues Annulées sur la période (le jour où le retour a commencé, pas le jour où le colis revient au dépôt) ÷ commandes terminées sur la période." value={rate(t.returns)} sub={count(t.returns)}/>
         <Tile label="Dispatchées" help="Colis partis du dépôt sur la période, comptés le jour de leur départ." value={n(t.sent)} sub="colis partis sur la période"/>
-        <Tile label="Échanges" help="Colis swappés vers un autre client sur la période (le jour du swap) ÷ commandes terminées sur la période." value={rate(t.exchanges)} sub={count(t.exchanges)}/>
+        <Tile label="Échanges" help="Colis swappés vers un autre client ou échangés sur la période (le jour du swap ou de l’échange) ÷ commandes terminées sur la période." value={rate(t.exchanges)} sub={count(t.exchanges)}/>
       </div>
       <div className="px-liv-grid two">
         <Tile label="Sans intervention" help="Livrées sans intervention humaine enregistrée après dispatch ÷ commandes terminées sur la période." value={rate(t.without)} sub={count(t.without,'livrées')}/>
