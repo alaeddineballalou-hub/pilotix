@@ -85,7 +85,7 @@ import { useSession } from '../../lib/session';          // { session, has('depo
 import { openOrder, openOrderForm } from '../../lib/modals';  // order card / order form (built by the orders feature)
 import { downloadCsv, printHtml, escapeHtml } from '../../lib/files';
 import { da, n, pct, when, dateOnly, dateTime, dur, since, wilaya, wilayaName, periodRange, toLocalInput, fromLocalInput } from '../../lib/format';
-import { Card, Kpi, Kpis, Tabs, StageBar, StatusBadge, StatusSelect, Pager, SortTh, BulkBar, Field, Help, Loading, Empty, ErrorBox, Icon, PeriodSelect, copyText } from '../../ui/kit';
+import { Card, Kpi, Kpis, Tabs, StageBar, StatusBadge, Pager, SortTh, BulkBar, Field, Help, Loading, Empty, ErrorBox, Icon, PeriodSelect, copyText } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
 ```
