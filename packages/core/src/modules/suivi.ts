@@ -607,13 +607,17 @@ export async function unswapParcel(ctx: Ctx, orderId: number) {
         [A.id, B.company_id, B.tracking, B.ext_id, B.label_url, B.ext_status, B.ext_status_at, aWas],
       );
       // B back at the depot, to be prepared again with its own products (its stock never left: the parcel was A's), with
-      // its own suivi agent again; a swap made before 25 Nov 2026 had its fee in B's cost: taken off
+      // its own suivi agent again; a swap made before 25 Nov 2026 had its fee in B's cost: taken off. Its own warehouse
+      // too (the swap gave it A's): its pieces leave from there when it ships (C-03c-fix2; a swap saved without it: kept)
       const fagentBack = prev && 'fagent' in prev;
+      const whBack = prev && 'warehouse' in prev;
       await tx.query(
         `UPDATE orders SET follow_status='to_prepare', sub_status=NULL, tracking=NULL, ext_id=NULL, label_url=NULL, ext_status=NULL, ext_status_at=NULL, taken_at=NULL,
            shipped_at=NULL, prepared_at=$2::timestamptz, company_id=COALESCE($3, company_id), delivery_cost=$4, livreur_id=$5,
-           follow_agent_id=CASE WHEN $6 THEN $7::bigint ELSE follow_agent_id END, updated_at=now(), version=version+1 WHERE id=$1`,
-        [B.id, prev && prev.follow === 'prepared' ? prev.prepared : null, prev ? prev.company : null, prev ? num(prev.cost) : Math.max(0, num(B.delivery_cost) - (got?.fee_on === 'from' ? 0 : num(got?.swap_fee))), prev ? prev.livreur : null, fagentBack, fagentBack ? numOrNull(prev.fagent) : null],
+           follow_agent_id=CASE WHEN $6 THEN $7::bigint ELSE follow_agent_id END, warehouse_id=CASE WHEN $8 THEN $9::bigint ELSE warehouse_id END,
+           updated_at=now(), version=version+1 WHERE id=$1`,
+        [B.id, prev && prev.follow === 'prepared' ? prev.prepared : null, prev ? prev.company : null, prev ? num(prev.cost) : Math.max(0, num(B.delivery_cost) - (got?.fee_on === 'from' ? 0 : num(got?.swap_fee))), prev ? prev.livreur : null, fagentBack, fagentBack ? numOrNull(prev.fagent) : null,
+         whBack, whBack ? numOrNull(prev.warehouse) : null],
       );
       await addEvent(tx, num(A.id), me, 'follow_status', 'cancelled', aWas, `Swap annulé : le colis ${B.tracking} revient à ${A.ref}`, { unswap: num(B.id) });
       await addEvent(tx, num(B.id), me, 'follow_status', B.follow_status, 'to_prepare', `Swap annulé : le colis de ${A.ref} n’est plus pour cette commande — à préparer avec son propre colis`, { unswap: num(A.id) });

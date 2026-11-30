@@ -247,6 +247,30 @@ test('a swap Pilotix made alone (no swap API) can be undone: the parcel back to 
   await assert.rejects(call('suivi.unswap', admin, { id: a }), /rien à annuler/);
 });
 
+test('« Annuler le swap » across two warehouses: B goes back to its own warehouse, and its stock leaves from there (C-03c-fix2)', async () => {
+  const admin = await as(EMAILS.admin);
+  const ya = await companyId('yalidine');
+  const r = (await db.query(`SELECT id FROM orders WHERE shipped_at IS NOT NULL AND tracking IS NOT NULL AND NOT is_exchange AND NOT (id = ANY($1)) ORDER BY id DESC LIMIT 1`, [[...used]]))[0];
+  const a = Number(r.id);
+  used.add(a);
+  const wa = Number((await db.query(`INSERT INTO warehouses (name, active, wilaya_id) VALUES ('Swap A depot', true, 16) RETURNING id`))[0].id);
+  const wb = Number((await db.query(`INSERT INTO warehouses (name, active, wilaya_id) VALUES ('Swap B depot', true, 31) RETURNING id`))[0].id);
+  await db.query(`UPDATE orders SET company_id = $2, follow_status = 'returning', sub_status = NULL, tracking = 'YAL-UNDO-WH', ext_id = NULL, cashed = false, warehouse_id = $3 WHERE id = $1`, [a, ya, wa]);
+  const b = await waiting(16, a);
+  await db.query('UPDATE orders SET warehouse_id = $2, shipped_at = NULL WHERE id = $1', [b, wb]);
+  const swapped: any = await call('suivi.swap', admin, { fromId: a, toId: b });
+  assert.equal(swapped.viaApi, false);
+  assert.equal(swapped.to.warehouseId, wa, 'during the swap B leaves with A’s parcel, from A’s warehouse');
+  const back: any = await call('suivi.unswap', admin, { id: b });
+  assert.equal(back.to.warehouseId, wb, 'B is back in its own warehouse');
+  assert.equal(back.from.warehouseId, wa, 'A keeps its own');
+  // B ships with its own parcel: its pieces leave B's warehouse, never A's
+  await call('orders.setFollow', admin, { ids: [b], status: 'shipped', tracking: `TRK-UNSWAP-${b}` });
+  const moves = await db.query(`SELECT warehouse_id, delta FROM stock_movements WHERE order_id = $1 AND reason = 'shipped'`, [b]);
+  assert.ok(moves.length > 0, 'its stock left the depot');
+  assert.ok(moves.every((m: any) => Number(m.warehouse_id) === wb), 'from B’s own warehouse');
+});
+
 test('ZR’s swap API: the new customer, phones, address and amount in one call; refused at once when ZR no longer takes it', async () => {
   const c: CourierCompany = { id: 1, name: 'ZR', kind: 'zr', secret: { api_key: 'k', tenant: 't' }, settings: {}, statusMap: {}, shop: { name: 'Test', fromWilayaId: 16, fromWilaya: 'Alger' }, cacheKey: 'swap-test' } as CourierCompany;
   const to = { id: 9, ref: 'PX9', customer_name: 'Islam', phone: '0558361171', phone2: null, wilaya_id: 40, wilaya: 'Khenchela', wilaya_ar: 'خنشلة', commune: 'Bouhmama', address: 'Bouhmama', is_stopdesk: false, stopdesk_ext_id: null, stopdesk_name: null, stopdesk_commune: null, stopdesk_wilaya_id: null, total: 3050, subtotal: 2300, delivery_fee: 950, products: '1 × Pouf (Beige)', items: [], pieces: 1, weight: 1, delivery_note: '', is_exchange: false, tracking: null, ext_id: null, retry: false } as Parcel;
