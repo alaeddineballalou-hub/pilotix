@@ -152,7 +152,8 @@ test('a team leader paid for his team\'s delivery gives it back too', async () =
 
 test('not paid yet, then no longer delivered: the order just leaves the pay (no minus line)', async () => {
   const yanis = await person('confirmation');
-  const b = await delivered(yanis, null, Math.min(open().from + H, Date.now() - H));
+  // delivered in the open period, before now (half-way in when the period began less than an hour ago)
+  const b = await delivered(yanis, null, open().from + Math.min(H, Math.floor((Date.now() - open().from) / 2)));
   assert.deepEqual(linesOf(await view(yanis), b), [{ kind: 'order', amount: 100 }]);
   await setFollow(admin, { ids: [b], status: 'failed', reason: 'Client absent' });
   const v = await view(yanis);

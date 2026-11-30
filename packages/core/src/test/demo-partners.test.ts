@@ -35,7 +35,22 @@ test('the demo store gets its agency and its marketer, each with work to show', 
   for (const l of home.links) assert.ok(l.agents.length >= 2, `${l.agency.name}: its people work here`);
   const agLink = home.links.find((l: any) => l.kind === 'agency');
   const mkLink = home.links.find((l: any) => l.kind === 'marketer');
-  assert.ok(home.counts[String(agLink.id)].received > 0, 'the agency has orders this month');
+  // the agency's orders: it has some since its contract, and « this month » counts exactly those made since the 1st
+  // (Algiers time). Just after midnight on the 1st the demo has none yet: the month's number is checked, not assumed.
+  const agencyOrders = async (from: string, to: string) =>
+    Number(
+      (
+        await t
+          .shop('public')
+          .query(`SELECT count(*)::int AS n FROM orders WHERE conf_agency_id = $1 AND NOT is_exchange AND created_at >= $2 AND created_at < $3`, [ids.agencyId, from, to])
+      )[0].n,
+    );
+  assert.ok((await agencyOrders('1970-01-01', '9999-12-31')) > 0, 'the agency has orders');
+  const algiers = new Date(Date.now() + 3_600_000); // Algiers is UTC+1 all year
+  const [y, m] = [algiers.getUTCFullYear(), algiers.getUTCMonth()];
+  assert.equal(home.month, `${y}-${String(m + 1).padStart(2, '0')}`);
+  const first = (yy: number, mm: number) => new Date(Date.UTC(yy, mm, 1) - 3_600_000).toISOString(); // the 1st, 00:00 Algiers
+  assert.equal(home.counts[String(agLink.id)].received, await agencyOrders(first(y, m), first(y, m + 1)), 'this month: its orders made since the 1st');
   assert.ok(home.counts[String(mkLink.id)].adsets > 0, 'the marketer has ad sets this month');
   const agBills: any = await call('partners.link', owner, { id: agLink.id });
   assert.deepEqual(agBills.bills.map((b: any) => b.status), ['paid']);
