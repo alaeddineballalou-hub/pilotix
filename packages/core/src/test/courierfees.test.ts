@@ -7,6 +7,7 @@ import { call, Ctx, Db } from '../index';
 import { ordersOf } from '../modules/ads';
 import { apiFees, ruleFee, saveCourierFees, weightFee, weightRuleOf, ZR_WEIGHT } from '../modules/courierfees';
 import { setCourierCost } from '../modules/orders';
+import { cancelDaySql } from '../modules/statusday';
 import { weighed, weightIn } from '../couriers/util';
 import { EMAILS, setup } from './harness';
 
@@ -73,8 +74,9 @@ test('« Frais société » and the Bilan: the courier’s own fees first; no we
   assert.deepEqual({ fee: fees[a].fee, extra: fees[a].extra, fromApi: fees[a].fromApi }, { fee: 530, extra: 100, fromApi: true });
   assert.equal(fees[b].extra, 0);
   assert.equal(fees[b].fromApi, false);
-  // a parcel coming back: ZR's return price + its weight fee in the report's return fees
-  const r = await one(`SELECT id, coalesce(returned_at, returning_at, updated_at) AS at FROM orders WHERE company_id = $1 AND follow_status = 'returned' ORDER BY id LIMIT 1`, [zr]);
+  // a parcel coming back: ZR's return price + its weight fee in the report's return fees (the Bilan counts a return on
+  // the day its delivery was cancelled, like Terminé: owner, 30 Nov 2026)
+  const r = await one(`SELECT id, ${cancelDaySql('o')} AS at FROM orders o WHERE company_id = $1 AND follow_status = 'returned' ORDER BY id LIMIT 1`, [zr]);
   const day = new Date(r.at).toISOString().slice(0, 10);
   const range = { from: `${day}T00:00:00.000Z`, to: new Date(Date.parse(`${day}T00:00:00.000Z`) + 86_400_000).toISOString() };
   const before = ((await call('orders.deliveredReport', suivi, range)) as any).companies.find((c: any) => c.companyId === zr);

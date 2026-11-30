@@ -76,6 +76,10 @@ test('a swapped parcel: its swap fee counts on the order whose customer did not 
      SELECT $2, product_id, variant_id, name, variant_title, qty, unit_price, purchase_price, is_upsell, for_product_id FROM order_items WHERE order_id = $1`,
     [a.id, b.id],
   );
+  // its delivery was cancelled 5 days ago: today it is not one of the day's returns, only its swap is (the Bilan counts a
+  // return on the day its delivery was cancelled: owner, 30 Nov 2026)
+  await db.query(`UPDATE orders SET returning_at = now() - interval '5 days' WHERE id = $1`, [a.id]);
+  await db.query(`UPDATE order_events SET at = now() - interval '5 days' WHERE order_id = $1 AND kind = 'follow_status' AND to_value IN ('returning','returned','cancelled')`, [a.id]);
   const day = { from: new Date(Date.now() - 86_400_000).toISOString(), to: new Date(Date.now() + 86_400_000).toISOString() };
   const before: any = await call('orders.deliveredReport', admin, day);
   const r: any = await call('suivi.swap', suivi, { fromId: Number(a.id), toId: Number(b.id) });
