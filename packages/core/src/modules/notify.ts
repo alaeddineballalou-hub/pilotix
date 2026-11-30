@@ -5,7 +5,7 @@
 // the preview, sending is simulated. The customer's answers land in Pilot Message, where Dellal knows the order.
 //
 // This module imports no other module of ./modules (orders.ts calls it): no import cycle.
-import { normalizePhone, phoneIntl, WILAYAS } from '@pilotix/shared';
+import { CONF_MOVES, normalizePhone, phoneIntl, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
@@ -769,7 +769,7 @@ export async function ordersForDellal(db: Db, phone: string | null, convId: numb
     const at = r.last_at ? dzTime(r.last_at) : '';
     return (
       `- ${r.ref} (${String(r.products ?? '').slice(0, 80)}) : ${status}, ${money(num(r.total))} DA à payer à la livraison` +
-      (r.company_name && r.follow_status && !['to_prepare', 'prepared', 'cancelled'].includes(r.follow_status) ? `, avec ${r.company_name}` : '') +
+      (r.company_name && r.follow_status && !(CONF_MOVES.openFollow as readonly string[]).includes(r.follow_status) ? `, avec ${r.company_name}` : '') +
       (r.tracking ? `, suivi ${r.tracking}` : '') +
       (kind ? ` — dernier message automatique : « ${KIND_FR[kind] ?? kind} » le ${at}` : '')
     );

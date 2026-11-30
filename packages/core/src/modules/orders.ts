@@ -7,8 +7,7 @@ import {
   cmOnly,
   CONF_CONFIRMED,
   CONF_DONE_BAD,
-  CONF_NEEDS_DATE,
-  CONF_NEEDS_REASON,
+  CONF_MOVES,
   CONF_STATUSES,
   CONF_TODO,
   ConfStatus,
@@ -34,7 +33,7 @@ import {
   SALES_CHANNELS,
   slotStartOf,
   swapWayOf,
-  WILAYAS, FOLLOW_DELIVERED, FOLLOW_TO_PREPARE, SQL_CONF_CONFIRMED, SQL_CONF_DONE_BAD, SQL_FOLLOW_BACK, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE,
+  WILAYAS, FOLLOW_DELIVERED, FOLLOW_TO_PREPARE, SQL_CONF_CONFIRMED, SQL_CONF_DONE_BAD, SQL_FOLLOW_BACK, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, SQL_CONF_OPEN_FOLLOW,
 } from '@pilotix/shared';
 import { officialCommune } from './coverage';
 import { setCommuneCode } from './communelinks';
@@ -1518,12 +1517,22 @@ export interface ConfUndo {
   line: { what: string; by: string | null; at: string };
 }
 
+/**
+ * Why a confirmation change is not allowed on this order (null = allowed), from `CONF_MOVES` (ledger C-03e): once the
+ * parcel has gone past the depot, only « Confirmée » is accepted — the rest is a delivery status change.
+ */
+export function confBlock(follow: string | null | undefined, to: ConfStatus): string | null {
+  if (follow && !(CONF_MOVES.openFollow as readonly string[]).includes(follow) && !CONF_MOVES.shippedTo.includes(to))
+    return 'Commande déjà expédiée : changez plutôt le statut de livraison';
+  return null;
+}
+
 export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: { undo?: ConfUndo } = {}) {
   const undo = opts.undo;
   if (undo && input.ids.length !== 1) throw bad('Une seule commande à la fois');
   await guardHands(ctx, input.ids);
-  if (!undo && CONF_NEEDS_DATE.includes(input.status) && !input.nextCallAt) throw bad('Choisissez la date du prochain appel');
-  if (!undo && CONF_NEEDS_REASON.includes(input.status) && !input.reason) throw bad('Indiquez la raison');
+  if (!undo && CONF_MOVES.needsDate.includes(input.status) && !input.nextCallAt) throw bad('Choisissez la date du prochain appel');
+  if (!undo && CONF_MOVES.needsReason.includes(input.status) && !input.reason) throw bad('Indiquez la raison');
   const me = ctx.session.profile.id;
   const calls = await getSetting(ctx.db, 'calls');
   /** the try at which the agent sends the customer the shop's first message (Management › Statuts, 3 at the start) */
@@ -1569,14 +1578,14 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
         blocked.push({ id: oid, ref: cur.ref, reason: why });
         continue;
       }
-      if (cur.follow_status && !['to_prepare', 'prepared', 'cancelled'].includes(cur.follow_status) && input.status !== 'confirmed')
-        throw bad('Commande déjà expédiée : changez plutôt le statut de livraison');
+      const moveBlock = confBlock(cur.follow_status, input.status);
+      if (moveBlock) throw bad(moveBlock);
       let status = input.status;
       // « Occupé » (the owner's rule, 25 Nov 2026): a « Nouvelle » or « À vérifier » order becomes « Tentative 01 » — it
       // counts as one call, so the next call is in the next slot — with no message to the customer and no cancel. An
       // order already tried (« Tentative 0N »…) keeps its try number: only the call is written. A call back whose time
       // came (« Rappel ») is a normal try again: its next call is in the next slot (a « Reportée » keeps its date).
-      const busyTry = !undo && status === 'busy' && (cur.conf_status === 'new' || cur.conf_status === 'to_check');
+      const busyTry = !undo && status === 'busy' && CONF_MOVES.firstCallFrom.includes(cur.conf_status);
       if (!undo && status === 'busy' && !busyTry) {
         await tx.query(
           `UPDATE orders SET last_call_at = $2,
@@ -1604,7 +1613,7 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
       if (callbackTry || oldBack) status = 'no_answer';
       // (an undo never counts a call: the attempts go back to what they were)
       const isCallFail = !undo && status === 'no_answer' && !callbackTry;
-      const untried = cur.conf_status === 'new' || cur.conf_status === 'to_check' || num(cur.attempts) === 0;
+      const untried = CONF_MOVES.firstCallFrom.includes(cur.conf_status) || num(cur.attempts) === 0;
       const attempts = undo
         ? oldBack ? Math.max(1, undo.attempts) : undo.attempts
         : callbackTry ? num(cur.attempts) + (untried ? 1 : 0) : num(cur.attempts) + (isCallFail ? 1 : 0);
@@ -1675,17 +1684,17 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
                                 WHEN $2 IN (${SQL_CONF_DONE_BAD}) AND follow_status IN (${SQL_FOLLOW_TO_PREPARE}) THEN 'cancelled'
                                 WHEN $2 = ANY($10) AND follow_status IN (${SQL_FOLLOW_TO_PREPARE}) THEN NULL
                                 -- « sans stock »: out of the depot until stock comes (« Sans stock » lists it, then it goes back by itself)
-                                WHEN $2 = 'no_stock' AND shipped_at IS NULL AND follow_status IN ('to_prepare','prepared','cancelled') THEN NULL
+                                WHEN $2 = 'no_stock' AND shipped_at IS NULL AND follow_status IN (${SQL_CONF_OPEN_FOLLOW}) THEN NULL
                                 ELSE follow_status END,
            updated_at=now(), version=version+1
          WHERE id=$1`,
         [
-          oid, status, attempts, !undo && (isCallFail || stamped || callbackTry || CONF_NEEDS_DATE.includes(status)), nowIso,
+          oid, status, attempts, !undo && (isCallFail || stamped || callbackTry || CONF_MOVES.needsDate.includes(status)), nowIso,
           // « Rappel »: the time the agent picked. (Undone back to « reportée »: to call now; back to a « Tentative »: the
           // call back it had before, if its time is still to come — or now for an « À rappeler » from before 26 Nov 2026.)
           callbackTry
             ? input.nextCallAt ?? null
-            : CONF_NEEDS_DATE.includes(status)
+            : CONF_MOVES.needsDate.includes(status)
               ? (input.nextCallAt ?? (undo ? nowIso : null))
               : undo && status === 'no_answer' ? (input.nextCallAt ?? backCallAt) : null,
           numOrNull(cur.conf_agency_id) === agencyOf(ctx) ? me : null, confirmed, stamped, CONF_TODO, !!undo?.clearConfirmedAt,
@@ -1727,7 +1736,7 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
         // the delivery status it had before (the depot's own steps are not lost: À préparer stays as it was)
         if (undo.follow !== undefined && status !== 'no_stock')
           await tx.query(
-            `UPDATE orders SET follow_status = $2 WHERE id = $1 AND shipped_at IS NULL AND (follow_status IS NULL OR follow_status IN ('to_prepare', 'prepared', 'cancelled'))`,
+            `UPDATE orders SET follow_status = $2 WHERE id = $1 AND shipped_at IS NULL AND (follow_status IS NULL OR follow_status IN (${SQL_CONF_OPEN_FOLLOW}))`,
             [oid, undo.follow],
           );
         // the change leaves the history; its messages still waiting are not sent; one line says who undid it
