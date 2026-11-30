@@ -22,6 +22,7 @@ The next run applies it.
 - Why it needs you: only you have production backups. The restore runs on your PC, in a local database; the data is never committed or sent anywhere.
 - Options: A) put the latest production backup file in `C:\Users\alaed\pilotix-backups\` and write how backups are made (recommended)  B) give the backup command/location used on the server
 - Answer: A (28 Nov 2026). **Keep this decision open until a backup file is in `C:\Users\alaed\pilotix-backups\`** — the folder does not exist yet. The owner also writes there, in `HOW-BACKUPS-ARE-MADE.txt`, how and how often backups are taken. When both are present, close D2 and run P0-06.
+  30 Nov 2026: the owner said « do it » (asked the autopilot to fetch the backup). The autopilot is not allowed to touch the production server, so it cannot: **the owner copies the file himself** (e.g. the latest `pg_dump` made by `deploy/backup.sh` in the server's backups folder). Still open.
 
 ### D3 — Where alerts go
 - Status: closed
@@ -45,8 +46,8 @@ The next run applies it.
 - Answer: A — keep direct push to `main` after checks + review (28 Nov 2026).
 
 ### D6 — Two Redis snapshot files are committed in git
-- Status: open
+- Status: closed
 - Holds: — (nothing waits; found by P0-01, see `docs/system-map.md` §11)
 - Why it needs you: `dump.rdb` (root) and `apps/web/src/dump.rdb` are Redis snapshots in the repo; only you know if they came from your PC (test data) or could hold real sessions or customer data. The autopilot did not open them.
 - Options: A) they are local test data: the autopilot removes them from git and adds `*.rdb` to `.gitignore` (recommended)  B) they may hold real data: same removal, and you also rotate `JWT_SECRET` on the server and decide whether to clean git history
-- Answer:
+- Answer: A — local test data, remove them (30 Nov 2026). Done by the autopilot: both files removed from git, `*.rdb` added to `.gitignore` (git history not rewritten).

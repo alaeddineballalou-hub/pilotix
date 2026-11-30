@@ -11,7 +11,7 @@ moving rules to one place, not changing them. Scan stays on everywhere.
 
 | ID | Task | Needs | Decisions | Risk | Status | Commit / evidence |
 |---|---|---|---|---|---|---|
-| C-01 | Duplication + unused-code register → `docs/duplication.md`: every business rule defined in more than one place (order statuses, transitions, permissions, feature flags, fees, API shapes, wilaya maps…) with all file:line locations; unused files/exports found with Knip (dev-only tool) and checked for dynamic imports, workers, config, extensions, mobile before listing as unused. | P0-01 | — | normal | todo | |
+| C-01 | Duplication + unused-code register → `docs/duplication.md`: every business rule defined in more than one place (order statuses, transitions, permissions, feature flags, fees, API shapes, wilaya maps…) with all file:line locations; unused files/exports found with Knip (dev-only tool) and checked for dynamic imports, workers, config, extensions, mobile before listing as unused. | P0-01 | — | normal | done | 67036b2f · `docs/duplication.md` · checks green (1456 pass, 1 skipped), reviewed by Sonnet (approved, fixes applied) |
 | P0-02 | (moved up) Baseline — see Phase 0. | P0-01 | — | normal | todo | |
 | P0-08 | (moved up) CI order journey test — see Phase 0. Safety net before C-02…C-06. | P0-02 | — | high | todo | |
 | C-02 | Remove confirmed-unused code from C-01, small batches, one area per change. Typecheck, tests, build and smoke test unchanged. | C-01, P0-08 | — | normal | todo | |
