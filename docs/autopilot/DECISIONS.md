@@ -70,3 +70,34 @@ The next run applies it.
 - Why it needs you: `dump.rdb` (root) and `apps/web/src/dump.rdb` are Redis snapshots in the repo; only you know if they came from your PC (test data) or could hold real sessions or customer data. The autopilot did not open them.
 - Options: A) they are local test data: the autopilot removes them from git and adds `*.rdb` to `.gitignore` (recommended)  B) they may hold real data: same removal, and you also rotate `JWT_SECRET` on the server and decide whether to clean git history
 - Answer: A — local test data, remove them (30 Nov 2026). Done by the autopilot: both files removed from git, `*.rdb` added to `.gitignore` (git history not rewritten).
+
+### D8 — « Sans stock » orders: the customer's « confirmed » message when stock comes back
+- Status: open
+- Holds: C-03c-fix (part D8)
+- Why it needs you: it changes what customers receive. Found by C-03c (`docs/duplication.md` §2): an order confirmed
+  « sans stock » gets no « confirmed » WhatsApp/SMS, and when stock comes back it goes to « À préparer » by itself
+  (`nostock.ts`) still without one. An agent confirming the same order by hand would send it.
+- Options: A) send the « confirmed » message when stock comes back and the order goes to the depot, like a hand
+  confirmation (recommended)  B) keep as today: no message for those orders
+- Answer:
+
+### D9 — Swap: message to the customer who receives the swapped parcel
+- Status: open
+- Holds: C-03c-fix (part D9)
+- Why it needs you: it changes what customers receive. Found by C-03c: after a « Swap », order B is « En livraison »
+  with A's parcel, but B's customer gets no « en livraison » / « stop-desk » message (a normal « En livraison » sends
+  one; the courier's next status is usually the same, so none follows).
+- Options: A) send B's customer the same message as any parcel going « En livraison » (recommended)  B) keep as today:
+  no message on a swap
+- Answer:
+
+### D10 — « ↶ Annuler » of a « Retournée » that already sent « sans stock » orders to the depot
+- Status: open
+- Holds: C-03c-fix (part D10)
+- Why it needs you: stock. Found by C-03c: a return puts its pieces back in stock and sends the oldest « sans stock »
+  orders that need them to « À préparer ». Undoing that return takes the pieces out of stock again, but those orders
+  stay at the depot: the depot may pack orders whose stock is gone (stock goes negative when they leave).
+- Options: A) the undo also puts those orders back to « sans stock » when they are still « À préparer » and untouched;
+  if the depot already started on one, the undo is refused with a clear message (recommended)  B) refuse the undo of a
+  return that already sent orders to the depot  C) keep as today
+- Answer:

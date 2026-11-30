@@ -120,22 +120,30 @@ below are from 05f5ee2f.
 - `canSetConf` is called only at `core/modules/orders.ts:2826`; web uses `canSetFollow` at
   `web/pages/orders/index.tsx:238` and `OrderCard.tsx:222`.
 
-**Direct status writes outside `setConf` / `setFollow`** (may skip stock, money or history side effects; each must be
-checked in C-03)
+**Direct status writes outside `setConf` / `setFollow`** — checked in C-03c (30 Nov 2026, at d6debf93; line numbers
+from that commit). Each write was compared with what `setConf` / `setFollow` do for the same move: history line,
+stock (`releasePicked`, `releaseNoStock`, shipped / returned movements), money (pay take-back, courier cost, cash),
+customer counters and trust, depot alerts, courier « ghost » cancel, customer messages (`onConfChange` /
+`onFollowChange`, stale ones dropped by `notify.ts › stillFits`), Meta / TikTok events (`onLandingConf` /
+`onLandingFollow`), agency bell. **No code changed by C-03c**; gaps that change what merchants or customers see wait
+for a decision.
 
-| Place | Writes |
-|---|---|
-| `core/modules/assign.ts:621` | `conf_status` (rotation) |
-| `core/modules/landing.ts:1187` | `conf_status = 'duplicate'` |
-| `core/modules/noanswer.ts:83` | auto `conf_status = 'cancelled'` |
-| `core/modules/nostock.ts:70` | `confirmed` + `to_prepare` |
-| `core/modules/orders.ts:1245` | `to_check` for a blacklisted customer |
-| `core/modules/orders.ts:1426` | reset to `new` |
-| `core/modules/orders.ts:1706` | `follow_status` from inside `setConf` |
-| `core/modules/sav.ts:478` | `confirmed` |
-| `core/modules/suivi.ts:518`, `:526` | swap set / revert |
-| `core/modules/swapwrite.ts:40`, `:45` | `out_for_delivery`, `cancelled` |
-| `core/modules/undo.ts:242` | revert `follow_status` |
+| Place | Move | Verdict |
+|---|---|---|
+| `core/modules/assign.ts:621` | rotation: a to-call status → another to-call status (`CONF_TODO` only) | **Same.** History line written (:633); no stock, money or message effect for to-call statuses. Note: a rotation to `callback` / `postponed` keeps the order's `next_call_at` as it is (no date asked): a settings choice, not a status bypass. |
+| `core/modules/landing.ts:1187` | abandoned draft (to-call, no delivery status) → `duplicate` | **Same.** History written; nothing at the depot, no stock reserved, no message for `duplicate` in `setConf` either (a queued « no answer » message is dropped at send time by `stillFits`). |
+| `core/modules/noanswer.ts:83` | to-call → `cancelled` after N calls (the sweep) | **Same.** History written with the call count; queued « no answer » messages skipped; agency bell sent. Never confirmed before (no `releaseNoStock`), no parcel (no ghost). |
+| `core/modules/nostock.ts:70` | `no_stock` → `confirmed` + `to_prepare` (stock came back) | **Gap — message (D8).** History written for both steps. `setConf` would queue the customer's « confirmed » message (`onConfChange`: to `confirmed`, from not `confirmed`); here none is queued, and none was queued when it became `no_stock` either: a « sans stock » customer never gets that message. Meta: none needed (`CONFIRMED` already counts `no_stock`). |
+| `core/modules/orders.ts:1259` | to-call → `to_check` (new number is blacklisted) | **Same.** History written; to-call → to-call; the edit itself bumps `version` / `updated_at` in the same transaction. |
+| `core/modules/orders.ts:1440` | `cancelled` → `new` (customer's reactivation link) | **Minor gap — history.** Only possible for an order cancelled before it left (`shipped_at` null). It also clears `follow_status` (a `cancelled` delivery status, if any) without a `follow_status` history line. No stock or money effect (nothing left the depot; the courier parcel was cancelled at the cancel). Left as is (history-only). |
+| `core/modules/orders.ts:1720` | `follow_status` put back inside `setConf`'s undo | **Same.** Part of `setConf` itself (undo path); its stock (`releasePicked`), alerts and notifications are handled there. |
+| `core/modules/sav.ts:478` | new SAV exchange → `confirmed` + `to_prepare` | **Intended difference.** Exchanges skip the call queue (comment there). No stock check (`setConf` would make it `no_stock`): the depot sees it even without stock. No « confirmed » message (exchange). Meta skipped for exchanges in `onLandingConf` too. Two history lines written. |
+| `core/modules/suivi.ts:525`, `:533` | « Annuler le swap »: A back to its old step, B back to `to_prepare` (`shipped_at` cleared) | **Same as the swap it reverses.** Both history lines; stock never moved for B (the parcel was A's), so nothing to put back; B's courier cost put back from the swap's `prev`. |
+| `core/modules/swapwrite.ts:40`, `:45` | swap: B → `out_for_delivery` with A's parcel, A → `cancelled` « Annulé · swappé » | **Gap — message (D9).** Stock: on purpose no movement (A's goods already left; B's never did; a later return of B puts B's items back). History, picked items (`releasePicked`) and the depot's view handled. `setFollow` would queue B's customer the « out for delivery » / « stop-desk » message (`onFollowChange`); the swap queues none. |
+| `core/modules/undo.ts:242` | « ↶ Annuler » of a delivery step | **Gaps — stock (D10) and two small ones.** Puts back fields, stock movements, pay take-back, customer counters, trust, depot alert, queued messages. Not put back: (1) undoing a « Retournée » does not undo the « sans stock » orders that its returned pieces sent to « À préparer » (`releaseNoStock` in `setFollow`): the pieces leave stock again but those orders stay at the depot — **D10**; (2) undoing a « Livrée »: a Meta / TikTok « Delivered » / « Purchase » event already queued is not skipped (only `notifications` are; usually already sent within minutes, cannot be taken back); (3) undoing a « Livrée » / « Retournée » of an SAV exchange leaves its ticket « résolu » / « annulé » (`tickets.ts › settleTickets`). (2) and (3): listed for P0-03 (issue register), no decision now. |
+
+Not in the table: `setConf` / `setFollow` themselves, `undo.ts › undoConf` (goes through `setConf`), seeds and tests.
+`apps/server` has no direct status write.
 
 ## 3. "Active order" / duplicate predicate (for C-03)
 
