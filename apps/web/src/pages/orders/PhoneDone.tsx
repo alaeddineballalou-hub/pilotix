@@ -160,7 +160,7 @@ function DoneTiles({ on, per }: { on: 'livrees' | 'annulees'; per: Period }) {
     ) : null;
   return (
     <nav className="pxn-ends" aria-label={t('nav.sub.termine')}>
-      {tile('livrees', 'checkcircle', t('orders.kpi.livre'), delivered, t('orders.kpi.livreRate', { pct: pct(r && done ? r.returns.delivered / done : null) }), 'ok')}
+      {tile('livrees', 'checkcircle', t('orders.kpi.livre'), delivered, t('orders.kpi.livreRate', { pct: pct(r && done ? r.returns.delivered / done : null, 1) }), 'ok')}
       {tile('annulees', 'xcircle', t('orders.kpi.annule'), r ? r.conf.n + r.returns.n : undefined, t('orders.kpi.annuleS', { conf: r?.conf.n ?? 0, ret: r?.returns.n ?? 0 }), 'bad')}
     </nav>
   );
@@ -773,7 +773,7 @@ export function PhoneAnnule({ onTable, start, showLastCall }: { onTable?: () => 
         <Icon name={icon} /> {label}
       </span>
       <b className="ltr">{count === undefined ? '…' : n(count)}</b>
-      <small>{rate !== undefined && rate !== null ? t(rateKey, { pct: pct(rate) }) : per.label ?? t('orders.ph.per.sinceStart')}</small>
+      <small>{rate !== undefined && rate !== null ? t(rateKey, { pct: pct(rate, 1) }) : per.label ?? t('orders.ph.per.sinceStart')}</small>
     </button>
   );
   return (

@@ -2315,8 +2315,10 @@ export async function deliveredReport(ctx: Ctx, i: { from: string; to: string },
   const base = `FROM ${view} o LEFT JOIN delivery_companies co ON co.id = o.company_id`;
   const scope = andSql(team ? listScopeSql(ctx) : rowScopeSql(ctx));
   const D = await ctx.db.query(`SELECT ${FEE_COLS} ${base} WHERE o.follow_status = 'delivered' AND o.delivered_at >= $1 AND o.delivered_at < $2${scope}`, [i.from, i.to]);
+  // the returns on the day their delivery was cancelled, like Terminé's Retours (the owner's rule, 30 Nov 2026: « same »)
   const B = await ctx.db.query(
-    `SELECT ${FEE_COLS} ${base} WHERE o.follow_status IN ('returning','returned') AND coalesce(o.returned_at, o.returning_at, o.updated_at) >= $1 AND coalesce(o.returned_at, o.returning_at, o.updated_at) < $2${scope}`,
+    `SELECT ${FEE_COLS} ${base} WHERE o.follow_status IN ('returning','returned') AND ${followChangedHintSql('o', '$1', '$2')}
+       AND ${cancelDaySql('o')} >= $1 AND ${cancelDaySql('o')} < $2${scope}`,
     [i.from, i.to],
   );
   // the parcels their company gave to another customer in the period: their swap fee, like a return fee (the owner's
