@@ -245,6 +245,8 @@ const QueueInput = z.object({
   q: z.string().max(100).optional(),
   wilayaId: z.number().int().min(1).max(69).optional(),
   agentId: z.union([id, z.literal('none'), z.literal('any')]).optional(),
+  /** the orders given to this agency (the seller's agency line of the « Agent » filter) */
+  confAgencyId: id.optional(),
   /** the managers' « Toutes / Non affectées / Affectées » (Nouvelles, En cours): no agent yet, or given to one */
   assigned: z.enum(['free', 'given']).optional(),
   /** one of the counters over the list (QUEUE_BUCKETS): only those orders */
@@ -332,6 +334,7 @@ async function queueList(ctx: Ctx, i: z.infer<typeof QueueInput>) {
     wilayaId: i.wilayaId,
     agentId: i.sub === 'livrees' && !ctx.session.isAdmin && !isManager(ctx) && !agencyLead(ctx) ? ctx.session.profile.id : i.agentId,
     agentIds: i.teamId ? await teamAgents(ctx, i.teamId) : undefined,
+    confAgencyId: i.confAgencyId,
     productId: i.productId,
     variantId: i.variantId,
     channel: i.channel,

@@ -3,6 +3,7 @@
   "agentFollow": "Follow-up agent",
   "owner": "Owner",
   "noAgent": "No agent",
+  "agencyLine": "{{name}} (agency)",
   "team": "Team",
   "product": "Product",
   "allProducts": "All products",

@@ -1,7 +1,7 @@
 // SAV's filters (Responsable, Produit, Du / Au): the same on the table and on the cards, kept in this browser.
 import { useState } from 'react';
 import { store } from '../../lib/store';
-import { AgentFilter, ClearFilters, DateFilters, dayIso, ProductFilter } from '../../ui/filters';
+import { AgentFilter, agencyPick, ClearFilters, DateFilters, dayIso, ProductFilter } from '../../ui/filters';
 
 const NO = { agent: '', product: '', variant: '', from: '', to: '' };
 type SavF = typeof NO;
@@ -16,7 +16,9 @@ export function useSavFilters() {
     });
   const on = (['agent', 'product', 'from', 'to'] as const).filter((k) => f[k]).length;
   const input = {
-    agentId: f.agent ? Number(f.agent) : undefined,
+    // (the seller's agency line: the tickets it handles)
+    agentId: f.agent && !agencyPick(f.agent) ? Number(f.agent) : undefined,
+    agencyId: agencyPick(f.agent) ?? undefined,
     productId: f.product ? Number(f.product) : undefined,
     variantId: f.product && f.variant ? Number(f.variant) : undefined,
     from: f.from ? dayIso(f.from) : undefined,

@@ -6,12 +6,65 @@ import { z } from 'zod';
 import { num } from '../db';
 import { Ctx, hasRole, proc } from '../rpc';
 import { getSetting } from '../settings';
-import { agencyOf } from './agencyscope';
+import { partnerAgencies } from './agencies';
+import { agencyLead, agencyOf } from './agencyscope';
 import { assignedProductIds } from './productscope';
 
+/** A person one may pick in an « Agent » filter (key: an agency's person, the same in each of its sellers' stores). */
+export interface AgentPick {
+  id: number;
+  name: string;
+  roles: string[];
+  active: boolean;
+  key?: string;
+}
+/** What a person may pick in the « Agent » filters (agentFilterOf); null: no « Agent » filter at all. */
+export interface AgentFilter {
+  agents: AgentPick[];
+  /** the store's agencies, one line each: the orders given to it (never its people) */
+  agencies: { id: number; name: string; tasks: string[] }[];
+}
+
+/** the roles of the people who work on orders (the filters keep those of their list: confirmation, suivi, SAV) */
+const WORK_ROLES = `'{admin,vendeur,agent_manager,confirmation,suivi,depot,cm,sav}'::text[]`;
+
+const pick = (p: any): AgentPick => ({ id: num(p.id), name: String(p.name), roles: (p.roles ?? []) as string[], active: !!p.active });
+
+/**
+ * Whom a person may pick in the « Agent » filter of every list (Confirmation, Commandes, Terminé, Suivi, SAV) — the
+ * same rule as the orders he sees (the owner, 30 Nov 2026):
+ * - the seller and the store's administrators: the store's own people, and each of its agencies as one line (« The
+ *   Closer »: the orders given to it), never the agency's people;
+ * - an agent manager: his team's people and himself;
+ * - a confirmation agency's chief and its chefs d'équipe: the agency's own people;
+ * - an agent (the store's or an agency's): no « Agent » filter — he sees his own orders only.
+ */
+export async function agentFilterOf(ctx: Ctx): Promise<AgentFilter | null> {
+  const agency = agencyOf(ctx);
+  if (agency !== null) {
+    if (!agencyLead(ctx)) return null;
+    const rows = await ctx.db.query(`SELECT id, name, roles, active, agency_profile_id FROM profiles WHERE roles && ${WORK_ROLES} AND agency_id = $1 ORDER BY active DESC, name`, [agency]);
+    return { agents: rows.map((p: any) => ({ ...pick(p), ...(p.agency_profile_id ? { key: `a${num(p.agency_profile_id)}` } : {}) })), agencies: [] };
+  }
+  if (ctx.session.isAdmin || ctx.session.roles.includes('vendeur')) {
+    const rows = await ctx.db.query(`SELECT id, name, roles, active FROM profiles WHERE roles && ${WORK_ROLES} AND agency_id IS NULL ORDER BY active DESC, name`);
+    return { agents: rows.map(pick), agencies: await partnerAgencies(ctx) };
+  }
+  if (ctx.session.roles.includes('agent_manager')) {
+    const me = Number(ctx.session.profile.id);
+    const team = (await getSetting(ctx.db, 'teams')).filter((t) => Number(t.managerId) === me).flatMap((t) => t.agentIds.map(Number));
+    const rows = await ctx.db.query(`SELECT id, name, roles, active FROM profiles WHERE id = ANY($1::bigint[]) AND agency_id IS NULL ORDER BY active DESC, name`, [[me, ...team]]);
+    return { agents: rows.map(pick), agencies: [] };
+  }
+  return null;
+}
+
 export interface FilterOptions {
-  /** the people who work on orders (confirmation, suivi, depot, managers, owner, admins), the active ones first */
+  /** the people who work on orders (confirmation, suivi, depot, managers, owner, admins), the active ones first — the
+   *  managers' « Attribuer » lists; the « Agent » filters read `agentFilter` */
   agents: { id: number; name: string; roles: string[]; active: boolean }[];
+  /** the « Agent » filters' choices (agentFilterOf); null: this person has no « Agent » filter */
+  agentFilter: AgentFilter | null;
   teams: { id: string; name: string }[];
   /** variants only when the product has colours or sizes */
   products: { id: number; name: string; active: boolean; variants: { id: number; title: string }[] }[];
@@ -21,7 +74,7 @@ export interface FilterOptions {
   reasons: { conf: { text: string; n: number }[]; back: { text: string; n: number }[] };
 }
 
-const EMPTY: FilterOptions = { agents: [], teams: [], products: [], companies: [], livreurs: [], reasons: { conf: [], back: [] } };
+const EMPTY: FilterOptions = { agents: [], agentFilter: null, teams: [], products: [], companies: [], livreurs: [], reasons: { conf: [], back: [] } };
 
 /** The most used reasons of the last year (the first words of the status change's note, as the lists match them). */
 async function reasonsOf(ctx: Ctx, kind: 'conf_status' | 'follow_status', to: string[]): Promise<{ text: string; n: number }[]> {
@@ -40,7 +93,7 @@ export async function filterOptions(ctx: Ctx): Promise<FilterOptions> {
   if (!hasRole(ctx.session, 'confirmation', 'suivi', 'depot', 'agent_manager', 'vendeur')) return EMPTY;
   const agency = agencyOf(ctx);
   const allowed = await assignedProductIds(ctx);
-  const [people, teams, prods, companies, livreurs] = await Promise.all([
+  const [people, teams, prods, companies, livreurs, agentFilter] = await Promise.all([
     // an agency's people see their own agency's team only
     ctx.db.query(
       `SELECT id, name, roles, active FROM profiles
@@ -56,6 +109,7 @@ export async function filterOptions(ctx: Ctx): Promise<FilterOptions> {
     ),
     ctx.db.query('SELECT id, name, kind, active FROM delivery_companies ORDER BY active DESC, name'),
     agency !== null ? Promise.resolve([]) : ctx.db.query(`SELECT id, name, active FROM profiles WHERE 'livreur' = ANY(roles) ORDER BY active DESC, name`),
+    agentFilterOf(ctx),
   ]);
   const pids = prods.map((p: any) => num(p.id));
   const vars = pids.length ? await ctx.db.query('SELECT id, product_id, title, sku FROM product_variants WHERE product_id = ANY($1) ORDER BY id', [pids]) : [];
@@ -65,7 +119,8 @@ export async function filterOptions(ctx: Ctx): Promise<FilterOptions> {
     byProduct.set(pid, [...(byProduct.get(pid) ?? []), { id: num(v.id), title: String(v.title || v.sku || '').trim() }]);
   }
   return {
-    agents: people.map((p: any) => ({ id: num(p.id), name: String(p.name), roles: (p.roles ?? []) as string[], active: !!p.active })),
+    agents: people.map(pick),
+    agentFilter,
     teams: (teams as { id: string; name: string }[]).map((t) => ({ id: t.id, name: t.name })),
     products: prods.map((p: any) => {
       const vs = byProduct.get(num(p.id)) ?? [];

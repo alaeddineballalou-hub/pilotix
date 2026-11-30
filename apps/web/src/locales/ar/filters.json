@@ -3,6 +3,7 @@
   "agentFollow": "موظف المتابعة",
   "owner": "المسؤول",
   "noAgent": "بدون موظف",
+  "agencyLine": "{{name}} (وكالة)",
   "team": "الفريق",
   "product": "المنتج",
   "allProducts": "كل المنتجات",

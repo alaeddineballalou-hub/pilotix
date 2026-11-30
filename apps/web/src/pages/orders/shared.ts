@@ -6,6 +6,7 @@ import { downloadCsv, escapeHtml, printHtml } from '../../lib/files';
 import { da, dateTime, when, wilaya, wilayaName } from '../../lib/format';
 import { trackOf } from '../../lib/items';
 import { logoImg } from '../depot/labelPrint';
+import { agencyPick } from '../../ui/filters';
 
 export type ListFilter = In<'orders.list'>;
 
@@ -64,7 +65,9 @@ export function toListInput(f: ListFilters, reasonOf?: 'conf' | 'back'): Partial
   else if (f.company) out.companyId = Number(f.company);
   if (f.wilaya) out.wilayaId = Number(f.wilaya);
   if (f.channel) out.channel = f.channel as ListFilter['channel'];
+  // (the seller's agency line: the orders given to it)
   if (f.agent === 'none') out.agentId = 'none';
+  else if (agencyPick(f.agent)) out.confAgencyId = agencyPick(f.agent)!;
   else if (f.agent) out.agentId = Number(f.agent);
   if (f.team) out.teamId = f.team;
   if (f.product) out.productId = Number(f.product);

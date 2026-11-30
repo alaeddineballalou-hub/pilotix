@@ -405,6 +405,28 @@ export const CF_FAN: Fan = {
 export const FANOUT: Record<string, Fan> = {
   // Commandes › Toutes les commandes, Livré, Annulé of an agency's « Tous les vendeurs »: every seller's orders in one list
   'orders.list': ORDERS_FAN,
+  // the « Agent » filters of an agency's « Tous les vendeurs » (the owner's rule, 30 Nov 2026: its chiefs pick in their
+  // own people): each person once, by their id in the agency (the same in every seller's store) — a list's request
+  // names them by it, and each store reads its own account of them (agencywork.ts › sellerCall); the other lists stay
+  // a seller's own
+  'filters.options': {
+    merge: (parts) => {
+      const people = new Map<string, any>();
+      let on = false;
+      for (const p of parts) {
+        const f = p.out?.agentFilter;
+        if (!f) continue;
+        on = true;
+        for (const a of f.agents ?? []) {
+          if (!a.key) continue;
+          const seen = people.get(a.key);
+          people.set(a.key, seen ? { ...seen, active: seen.active || a.active, roles: [...new Set([...seen.roles, ...a.roles])] } : { ...a, id: Number(String(a.key).slice(1)) });
+        }
+      }
+      const agents = [...people.values()].sort((a, b) => Number(b.active) - Number(a.active) || String(a.name).localeCompare(String(b.name)));
+      return { agents: [], agentFilter: on ? { agents, agencies: [] } : null, teams: [], products: [], companies: [], livreurs: [], reasons: { conf: [], back: [] } };
+    },
+  },
   // the delivery companies' badges (their own icons) on « Tous les vendeurs »
   'delivery.icons': ICONS_FAN,
   // Produits & stock › Guide de vente: every shop's products in one list, by name

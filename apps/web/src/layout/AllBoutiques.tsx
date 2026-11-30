@@ -109,8 +109,11 @@ export function AllBanner() {
 }
 
 // ---------------------------------------------------------------- the filters over several boutiques
+type Person = { id: number; name: string; roles: string[]; active: boolean; key?: string };
 type Opt = {
-  agents: { id: number; name: string; roles: string[]; active: boolean; key?: string }[];
+  agents: Person[];
+  /** the « Agent » filter's choices in this boutique (filters.ts › agentFilterOf); null: none for this person there */
+  agentFilter: { agents: Person[]; agencies: { id: number; name: string; tasks: string[] }[] } | null;
   teams: { id: string; name: string }[];
   products: { id: number; name: string; active: boolean; variants: { id: number; title: string }[] }[];
   companies: { id: number; name: string; kind: string; active: boolean }[];
@@ -154,17 +157,30 @@ function grouped(o: AllOptions | undefined, kept: number[] | null) {
     if (!g.where.includes(b.name)) g.where.push(b.name);
     m.set(k, g);
   };
+  const agencies = new Map<string, Group>();
   const bs = (o?.boutiques ?? []).filter((b) => !kept || kept.includes(b.id));
   for (const b of bs) {
-    for (const a of b.options.agents) add(people, a.key ?? `${b.id}:${a.id}`, b, a, a.roles);
+    // the « Agent » filter: whom this person may pick in each boutique (the owner's rule, 30 Nov 2026)
+    for (const a of b.options.agentFilter?.agents ?? []) add(people, a.key ?? `${b.id}:${a.id}`, b, a, a.roles);
+    // a seller's agency: one line (the same agency in every boutique it works for), its tasks as its « roles »
+    for (const x of b.options.agentFilter?.agencies ?? []) add(agencies, `agency:${x.id}`, b, { ...x, active: true }, x.tasks);
     for (const l of b.options.livreurs) add(livreurs, l.key ?? `${b.id}:${l.id}`, b, l);
     for (const c of b.options.companies) add(companies, `${c.kind}:${c.name.trim().toLowerCase()}`, b, c);
   }
   const sorted = (m: Map<string, Group>) => [...m.entries()].sort((a, b) => Number(b[1].active) - Number(a[1].active) || a[1].name.localeCompare(b[1].name));
-  return { bs, people: sorted(people), livreurs: sorted(livreurs), companies: sorted(companies), maps: { people, livreurs, companies } };
+  return {
+    bs,
+    people: sorted(people),
+    agencies: sorted(agencies),
+    livreurs: sorted(livreurs),
+    companies: sorted(companies),
+    maps: { people, agencies, livreurs, companies },
+    /** has this person an « Agent » filter in one of these boutiques at least (an agent has none) */
+    agentFilter: bs.some((b) => !!b.options.agentFilter),
+  };
 }
 
-const ROLES_OF = { conf: ['confirmation', 'agent_manager', 'vendeur', 'admin'], follow: ['suivi', 'vendeur', 'admin'] } as const;
+const ROLES_OF = { conf: ['confirmation', 'agent_manager', 'vendeur', 'admin', 'cm'], follow: ['suivi', 'vendeur', 'admin'] } as const;
 export type AllKey = 'agent' | 'team' | 'product' | 'company' | 'livreur' | 'wilaya' | 'channel' | 'reason' | 'dates';
 
 /**
@@ -174,14 +190,20 @@ export type AllKey = 'agent' | 'team' | 'product' | 'company' | 'livreur' | 'wil
 export function allScope(f: AllF, o: AllOptions | undefined, kept: number[] | null, agentField: 'agentId' | 'followAgentId' = 'agentId') {
   const g = grouped(o, kept);
   const out: { shops?: number[]; byShop?: Record<string, Record<string, unknown> | null> } = kept ? { shops: kept } : {};
-  if (!o || !(f.agent || f.team || f.product || f.company || f.livreur)) return out;
+  // (no « Agent » filter for this person: a choice kept in this browser from before counts for nothing)
+  const agent = g.agentFilter ? f.agent : '';
+  if (!o || !(agent || f.team || f.product || f.company || f.livreur)) return out;
   const byShop: Record<string, Record<string, unknown> | null> = {};
   for (const b of g.bs) {
     const x: Record<string, unknown> = {};
     let left = false;
-    if (f.agent === 'none') x[agentField] = 'none';
-    else if (f.agent) {
-      const id = g.maps.people.get(f.agent)?.ids[b.id];
+    if (agent === 'none') x[agentField] = 'none';
+    else if (agent.startsWith('agency:')) {
+      // a seller's agency: the orders given to it (confirmation or suivi), in the boutiques it works for
+      if (g.maps.agencies.get(agent)?.ids[b.id]) x[agentField === 'agentId' ? 'confAgencyId' : 'followAgencyId'] = Number(agent.slice(7));
+      else left = true;
+    } else if (agent) {
+      const id = g.maps.people.get(agent)?.ids[b.id];
       if (id) x[agentField] = id;
       else left = true;
     }
@@ -236,9 +258,18 @@ export function AllFields({ f, set, show, agentKind = 'conf', reasonOf }: { f: A
   return (
     <>
       {show.includes('agent') &&
+        g.agentFilter &&
         sel(t(agentKind === 'follow' ? 'filters.agentFollow' : 'filters.agent'), f.agent, (v) => set({ agent: v }), t('filters.all'), (
           <>
             <option value="none">{t('filters.noAgent')}</option>
+            {g.agencies
+              .filter(([k, x]) => x.roles.has(agentKind === 'follow' ? 'suivi' : 'confirmation') || k === f.agent)
+              .map(([k, x]) => (
+                <option key={k} value={k}>
+                  {t('filters.agencyLine', { name: x.name })}
+                  {where(x)}
+                </option>
+              ))}
             {g.people
               .filter(([k, x]) => [...x.roles].some((r) => (ROLES_OF[agentKind] as readonly string[]).includes(r)) || k === f.agent)
               .map(([k, x]) => (

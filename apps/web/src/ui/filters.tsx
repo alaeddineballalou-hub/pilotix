@@ -3,7 +3,7 @@
 // `field more-f` of a `.filters` grid (on a phone they fold under « Filtres »). Their lists come from one call
 // (filters.options), kept a few minutes.
 import { WILAYAS } from '@pilotix/shared';
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { wilaya } from '../lib/format';
 import { useRpc } from '../lib/query';
@@ -13,11 +13,16 @@ export const useFilterOptions = () => useRpc('filters.options', {}, { staleTime:
 
 /** Who an agent filter lists: confirmation agents, suivi agents, or anyone who works on SAV tickets. */
 export type AgentKind = 'conf' | 'follow' | 'sav';
-const KIND_ROLES: Record<AgentKind, string[]> = {
-  conf: ['confirmation', 'agent_manager', 'vendeur', 'admin'],
+export const KIND_ROLES: Record<AgentKind, string[]> = {
+  conf: ['confirmation', 'agent_manager', 'vendeur', 'admin', 'cm'],
   follow: ['suivi', 'vendeur', 'admin'],
-  sav: ['confirmation', 'suivi', 'depot', 'vendeur', 'admin'],
+  sav: ['confirmation', 'suivi', 'depot', 'vendeur', 'admin', 'sav'],
 };
+/** the task an agency does in each list (its line in the seller's « Agent » filter) */
+export const KIND_TASK: Record<AgentKind, string> = { conf: 'confirmation', follow: 'suivi', sav: 'sav' };
+
+/** A seller's agency picked in an « Agent » filter (« agency:<id> »): the list asks for the orders given to it. */
+export const agencyPick = (v: string | undefined): number | null => (v?.startsWith('agency:') ? Number(v.slice(7)) || null : null);
 
 function Sel({ label, value, onChange, all, children, disabled, title }: { label: string; value: string; onChange: (v: string) => void; all: string; children: ReactNode; disabled?: boolean; title?: string }) {
   return (
@@ -31,14 +36,31 @@ function Sel({ label, value, onChange, all, children, disabled, title }: { label
   );
 }
 
+/**
+ * « Agent » (the owner's rule, 30 Nov 2026 — the same as the orders each one sees): the seller and the admins pick in
+ * the store's own people and its agencies (one line each, never their people), an agent manager in his team and
+ * himself, an agency's chiefs in its people; an agent has none (filters.ts › agentFilterOf).
+ */
 export function AgentFilter({ value, onChange, kind, label, none = true }: { value: string; onChange: (v: string) => void; kind: AgentKind; label?: string; none?: boolean }) {
   const { t } = useTranslation();
   const o = useFilterOptions();
+  const af = o?.agentFilter;
+  // a choice kept in this browser from before, for someone who has no « Agent » filter: dropped
+  useEffect(() => {
+    if (o && !af && value) onChange('');
+  }, [o, af, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!af) return null;
   const roles = KIND_ROLES[kind];
-  const list = (o?.agents ?? []).filter((a) => a.roles.some((r) => roles.includes(r)) || String(a.id) === value);
+  const list = af.agents.filter((a) => a.roles.some((r) => roles.includes(r)) || String(a.id) === value);
+  const agencies = af.agencies.filter((a) => a.tasks.includes(KIND_TASK[kind]) || `agency:${a.id}` === value);
   return (
     <Sel label={label ?? t(kind === 'follow' ? 'filters.agentFollow' : kind === 'sav' ? 'filters.owner' : 'filters.agent')} value={value} onChange={onChange} all={t('filters.all')}>
       {none && <option value="none">{t('filters.noAgent')}</option>}
+      {agencies.map((a) => (
+        <option key={`agency:${a.id}`} value={`agency:${a.id}`}>
+          {t('filters.agencyLine', { name: a.name })}
+        </option>
+      ))}
       {list.map((a) => (
         <option key={a.id} value={a.id}>
           {a.active ? a.name : `${a.name} ${t('filters.off')}`}

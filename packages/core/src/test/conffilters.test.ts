@@ -37,6 +37,22 @@ test('Confirmation › « Filtres » on a phone: one field per line (the bar’s
   assert.match(css, /@media \(max-width: 760px\) \{ \.filters\.qpanel \{ grid-template-columns: minmax\(0, 1fr\); \} \}/);
 });
 
+test('« Agent » of every list reads the owner’s rule (filters.options › agentFilter, agentfilter.test.ts), never the whole team', () => {
+  const ui = read('ui/filters.tsx');
+  assert.match(ui, /const af = o\?\.agentFilter;/);
+  assert.match(ui, /if \(!af\) return null;/);
+  assert.match(read('layout/AllBoutiques.tsx'), /b\.options\.agentFilter\?\.agents/);
+  // Confirmation's own « Agent » is the shared one (it read the whole team from confirmation.meta)
+  const conf = read('pages/confirmation/index.tsx');
+  assert.match(conf, /<AgentFilter\s+kind="conf"/);
+  assert.doesNotMatch(conf, /meta\.data\?\.agents\.map/);
+  // the seller's agency line asks each list for the orders given to it
+  assert.match(read('pages/orders/shared.ts'), /out\.confAgencyId = agencyPick\(f\.agent\)/);
+  assert.match(read('pages/suivi/index.tsx'), /x\.followAgencyId = agencyPick\(f\.fagent\)/);
+  assert.match(read('pages/sav/filters.tsx'), /agencyId: agencyPick\(f\.agent\)/);
+  assert.match(conf, /confAgencyId: agencyPick\(v\)/);
+});
+
 test('Confirmation › « Filtres »: no « Score client »', () => {
   const conf = read('pages/confirmation/index.tsx');
   assert.doesNotMatch(conf, /clients\.score\.filterShort|level: \(e\.target\.value/);

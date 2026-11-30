@@ -1298,6 +1298,8 @@ const ListSuivi = z.object({
   q: z.string().max(100).optional(),
   // the list's filters: the suivi agent, the product (its variant), the company, the livreur, the wilaya, the period
   followAgentId: ListInput.shape.followAgentId,
+  /** the parcels this agency follows (the seller's agency line of « Agent suivi ») */
+  followAgencyId: ListInput.shape.followAgencyId,
   productId: ListInput.shape.productId,
   variantId: ListInput.shape.variantId,
   companyId: ListInput.shape.companyId,
@@ -1332,7 +1334,7 @@ const SUIVI_DATE: Record<SuiviTab, ListInput['dateField']> = {
 /** The filters chosen on the list, as orders.list reads them (the tab's own period stays unless a date is chosen). */
 function suiviFilters(i: z.infer<typeof ListSuivi>, base: Partial<ListInput>): Partial<ListInput> {
   const out: Partial<ListInput> = {};
-  for (const k of ['followAgentId', 'productId', 'variantId', 'companyId', 'livreurId', 'wilayaId'] as const) if (i[k] !== undefined) (out as any)[k] = i[k];
+  for (const k of ['followAgentId', 'followAgencyId', 'productId', 'variantId', 'companyId', 'livreurId', 'wilayaId'] as const) if (i[k] !== undefined) (out as any)[k] = i[k];
   if (i.from || i.to) {
     out.dateField = SUIVI_DATE[i.tab];
     out.from = i.from ?? (base.dateField === out.dateField ? base.from : undefined);

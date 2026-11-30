@@ -12,6 +12,7 @@ import { SellerScope } from '../../lib/seller';
 import { seesAll as seesEveryOrder, useConfView, useSession } from '../../lib/session';
 import { store } from '../../lib/store';
 import { AgencyChip, ErrorBox, Field, Help, Icon, Loading, Pager, RemovableChip, SortTh, StageBar, StatusBadge } from '../../ui/kit';
+import { AgentFilter, agencyPick } from '../../ui/filters';
 import { useAgentName } from '../../lib/agentName';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
@@ -62,6 +63,8 @@ type ColKey = 'order' | 'source' | 'tracking' | 'creator' | 'channel' | 'product
 interface Filters {
   wilayaId?: number;
   agentId?: number | 'none';
+  /** the seller's agency line of « Agent »: the orders given to it */
+  confAgencyId?: number;
   teamId?: string;
   productId?: number;
   variantId?: number;
@@ -309,7 +312,7 @@ export function Queue({
   const [side, setSideState] = useState<Assign>('all');
   const setSide = (v: Assign) => {
     setSideState(v);
-    if (v !== 'all') setF((cur) => (cur.agentId === undefined ? cur : { ...cur, agentId: undefined }));
+    if (v !== 'all') setF((cur) => (cur.agentId === undefined && cur.confAgencyId === undefined ? cur : { ...cur, agentId: undefined, confAgencyId: undefined }));
     setPage(1);
   };
   // the counters over Nouvelles and En cours: one on = only its orders (the server counts and filters the whole list)
@@ -741,8 +744,8 @@ export function Queue({
           </div>
         </div>
         {panel === 'f' && (
-          // (« open »: on a phone, the boutiques' filters — « more-f » fields — show only in an open bar)
-          <div className={`filters qpanel${combined?.filters ? ' open' : ''}`}>
+          // (« open »: on a phone, the shared filter fields — « more-f », as « Agent » — show only in an open bar)
+          <div className="filters qpanel open">
             {combined?.filters ? (
               // « Toutes les boutiques »: each boutique's agents, teams and products (wilayas and channels are the same)
               combined.filters.fields(['agent', 'team', 'product', 'wilaya', 'channel'])
@@ -758,23 +761,17 @@ export function Queue({
                     ))}
                   </select>
                 </Field>
-                <Field label={t('confirmation.col.agent')}>
-                  <select
-                    value={f.agentId ?? ''}
-                    onChange={(e) => {
-                      if (e.target.value) setSideState('all');
-                      setFilter({ agentId: e.target.value === 'none' ? 'none' : e.target.value ? Number(e.target.value) : undefined });
-                    }}
-                  >
-                    <option value="">{t('common.all')}</option>
-                    <option value="none">{t('confirmation.noAgent')}</option>
-                    {meta.data?.agents.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                {/* « Agent »: the owner's rule (30 Nov 2026) — the seller his people and his agency (one line), a manager
+                    his team and himself, an agency's chiefs its people (« Tous les vendeurs » too), an agent none */}
+                <AgentFilter
+                  kind="conf"
+                  label={t('confirmation.col.agent')}
+                  value={f.confAgencyId ? `agency:${f.confAgencyId}` : f.agentId !== undefined ? String(f.agentId) : ''}
+                  onChange={(v) => {
+                    if (v) setSideState('all');
+                    setFilter({ agentId: v === 'none' ? 'none' : v && !agencyPick(v) ? Number(v) : undefined, confAgencyId: agencyPick(v) ?? undefined });
+                  }}
+                />
                 {(meta.data?.teams.length ?? 0) > 0 && (
                   <Field label={t('confirmation.f.team')}>
                     <select value={f.teamId ?? ''} onChange={(e) => setFilter({ teamId: e.target.value || undefined })}>

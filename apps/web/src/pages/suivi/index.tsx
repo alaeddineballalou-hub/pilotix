@@ -34,7 +34,7 @@ import { Traiter } from './Traiter';
 import { SuiviSettings } from './Settings';
 import { StuckChips, StuckDialog, type StuckInfo } from './Stuck';
 import { ScoreChip } from '../../ui/clientScore';
-import { AgentFilter, ClearFilters, CompanyFilter, DateFilters, dayIso, LivreurFilter, ProductFilter, useFilterOptions, WilayaFilter } from '../../ui/filters';
+import { AgentFilter, agencyPick, ClearFilters, CompanyFilter, DateFilters, dayIso, LivreurFilter, ProductFilter, useFilterOptions, WilayaFilter } from '../../ui/filters';
 import { useDebounced } from '../depot/OrderList';
 import type { In } from '../../lib/backend';
 import { useAllMode } from '../../layout/AllBoutiques';
@@ -551,7 +551,9 @@ const NO_SF: SuiviF = { q: '', fagent: '', product: '', variant: '', company: ''
 function suiviInput(f: SuiviF, q: string): Partial<In<'suivi.list'>> {
   const x: Partial<In<'suivi.list'>> = {};
   if (q.trim()) x.q = q.trim();
-  if (f.fagent) x.followAgentId = f.fagent === 'none' ? 'none' : Number(f.fagent);
+  // (the seller's agency line: the parcels it follows)
+  if (agencyPick(f.fagent)) x.followAgencyId = agencyPick(f.fagent)!;
+  else if (f.fagent) x.followAgentId = f.fagent === 'none' ? 'none' : Number(f.fagent);
   if (f.product) x.productId = Number(f.product);
   if (f.product && f.variant) x.variantId = Number(f.variant);
   if (f.company) x.companyId = f.company === 'none' ? 'none' : Number(f.company);

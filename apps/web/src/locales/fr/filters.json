@@ -3,6 +3,7 @@
   "agentFollow": "Agent suivi",
   "owner": "Responsable",
   "noAgent": "Sans agent",
+  "agencyLine": "{{name}} (agence)",
   "team": "Équipe",
   "product": "Produit",
   "allProducts": "Tous les produits",

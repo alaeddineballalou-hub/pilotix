@@ -107,7 +107,35 @@ export async function sellerCall(name: string, ctx: Ctx, input: unknown, run: Ru
   if (name === 'orders.next') return nextAcross(targets, input, run);
   const fan = FANOUT[name];
   if (!fan) throw bad('Choisissez un vendeur en haut de la page pour cette action');
-  return fanOut(name, fan, input, targets, run);
+  return fanOut(name, fan, input, targets, async (c, n, i) => run(c, n, await localPeople(c, n, i)));
+}
+
+/** The lists whose « Agent » filters name a person (« Tous les vendeurs »: the agency's person, filters.options' key). */
+const PERSON_FIELDS: Record<string, readonly string[]> = {
+  'orders.list': ['agentId', 'followAgentId'],
+  'confirmation.list': ['agentId'],
+  'suivi.list': ['followAgentId'],
+  'sav.list': ['agentId'],
+};
+
+/**
+ * « Tous les vendeurs »: a person picked in a list's « Agent » filter comes by their id in the agency (fanout.ts ›
+ * filters.options); each seller's store has its own account for them. A seller they do not work for has none of their
+ * orders: it is left out of that list (fanOut leaves out a store that cannot answer).
+ */
+async function localPeople(c: Ctx, name: string, input: unknown): Promise<unknown> {
+  const fields = PERSON_FIELDS[name];
+  const i = (input ?? {}) as Record<string, unknown>;
+  if (!fields || !fields.some((k) => typeof i[k] === 'number')) return input;
+  const agency = Number(c.session.profile.agencyId);
+  const out: Record<string, unknown> = { ...i };
+  for (const k of fields) {
+    if (typeof i[k] !== 'number') continue;
+    const r = (await c.db.query('SELECT id FROM profiles WHERE agency_id = $1 AND agency_profile_id = $2 ORDER BY active DESC, id LIMIT 1', [agency, i[k]]))[0];
+    if (!r) throw forbidden('Cette personne ne travaille pas pour ce vendeur');
+    out[k] = num(r.id);
+  }
+  return out;
 }
 
 /** One of the agency's confirmation agents, and their account in each seller's store (« Attribuer », every seller). */

@@ -362,6 +362,9 @@ export const ListInput = z.object({
   teamId: z.string().max(40).optional(),
   /** the suivi agent of the order; none: nobody yet · any: someone has it */
   followAgentId: z.union([id, z.literal('none'), z.literal('any')]).optional(),
+  /** the orders given to this agency to confirm / to follow (the seller's agency line of the « Agent » filters) */
+  confAgencyId: id.optional(),
+  followAgencyId: id.optional(),
   /** orders that contain this product (and this variant of it) */
   productId: id.optional(),
   variantId: id.optional(),
@@ -435,6 +438,8 @@ export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: 'conf' 
   if (f.followAgentId === 'none') w.add('o.follow_agent_id IS NULL');
   else if (f.followAgentId === 'any') w.add('o.follow_agent_id IS NOT NULL');
   else if (f.followAgentId) w.add('o.follow_agent_id = ?', f.followAgentId);
+  if (f.confAgencyId) w.add('o.conf_agency_id = ?', f.confAgencyId);
+  if (f.followAgencyId) w.add('o.follow_agency_id = ?', f.followAgencyId);
   if (f.variantId) w.add('EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.variant_id = ?)', f.variantId);
   else if (f.productId) w.add('EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.product_id = ?)', f.productId);
   if (f.companyId === 'none') w.add('o.company_id IS NULL');

@@ -205,7 +205,7 @@ async function optionsAcross(targets: Target[], base: unknown, run: Runner) {
     targets.map(async (tg) => {
       const sc = await tg.ctx();
       const out = (await run(sc, 'filters.options', tg.input ?? base)) as FilterOptions;
-      const ids = [...out.agents.map((a) => a.id), ...out.livreurs.map((l) => l.id)];
+      const ids = [...out.agents.map((a) => a.id), ...(out.agentFilter?.agents ?? []).map((a) => a.id), ...out.livreurs.map((l) => l.id)];
       const mails = ids.length ? await sc.db.query('SELECT id, lower(email) AS e FROM profiles WHERE id = ANY($1)', [ids]) : [];
       return { tg, out, mail: new Map(mails.map((r: any) => [num(r.id), String(r.e ?? '')])) };
     }),
@@ -224,6 +224,8 @@ async function optionsAcross(targets: Target[], base: unknown, run: Runner) {
       options: {
         ...out,
         agents: out.agents.map((a) => ({ ...a, key: keyOf(tg.source.id, a.id, mail.get(a.id)) })),
+        // the « Agent » filters' people too: one person in several boutiques is one line
+        agentFilter: out.agentFilter && { ...out.agentFilter, agents: out.agentFilter.agents.map((a) => ({ ...a, key: keyOf(tg.source.id, a.id, mail.get(a.id)) })) },
         livreurs: out.livreurs.map((l) => ({ ...l, key: keyOf(tg.source.id, l.id, mail.get(l.id)) })),
       },
     })),

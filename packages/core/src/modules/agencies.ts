@@ -293,9 +293,14 @@ async function clash(t: Tenancy, _db: Db, storeId: number, exceptId: number, tas
  * never to one of its agents). [] in a partner's space, the demo shop or a single-shop server.
  */
 export async function confirmationAgencies(ctx: Ctx): Promise<{ id: number; name: string }[]> {
+  return (await partnerAgencies(ctx)).filter((a) => a.tasks.includes('confirmation')).map(({ id, name }) => ({ id, name }));
+}
+
+/** The store's agencies at work for it now (active contracts), each with the tasks it does there (confirmation, suivi, sav). */
+export async function partnerAgencies(ctx: Ctx): Promise<{ id: number; name: string; tasks: string[] }[]> {
   if (!ctx.t || !ctx.shop || ctx.shop.kind === 'agency' || ctx.shop.kind === 'marketer') return [];
   const links = (await ctx.t.platform.query(`${LINK_SQL} WHERE l.store_id = $1 AND l.status = 'active' AND a.kind = 'agency' ORDER BY a.name`, [ctx.shop.id])).map(toLink);
-  return links.filter((L) => L.agencyOk && L.info.tasks.includes('confirmation')).map((L) => ({ id: L.info.agency.id, name: L.info.agency.name }));
+  return links.filter((L) => L.agencyOk).map((L) => ({ id: L.info.agency.id, name: L.info.agency.name, tasks: [...L.info.tasks] }));
 }
 
 /** The names of the store's agencies, for its screens (an agency's order shows the agency, never its agent). */
