@@ -1138,7 +1138,6 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       return;
     }
     if (k === 'callback') return setDlg({ kind: 'rappel', o });
-    if (k === 'claim') return setDlg({ kind: 'claim', o, toLivreur: xOf(o)?.companyKind === 'own' });
     setDlg({ kind: 'fault', o });
   };
   // « Client annule »: the problems report first (who is responsible; no photo, the customer never had it), then Swap
@@ -1154,6 +1153,9 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   const menuFor = (o: ParcelRow) => <StatusMenu o={o} x={xOf(o)} onPick={(k) => void pick(o, k)} onClose={() => setMenu(false)} />;
   const relivrer = (o: ParcelRow) => (works && o.followStatus === 'alert' ? () => setDlg({ kind: 'treat', o, start: 'resolved' }) : undefined);
   const claimOf = (o: ParcelRow) => (agency || !canHandle || !rightOn('act:suivi.claim') ? undefined : () => setDlg({ kind: 'claim', o, toLivreur: xOf(o)?.companyKind === 'own' }));
+  // « Modifier » (the owner, 30 Nov 2026): address, home ↔ bureau, price, phone — requests to the parcel's delivery company
+  // (Utilisateurs › Rôles: « Modifier le colis »); an agency's requests go through the store, our own livreur has none
+  const modOf = (o: ParcelRow) => !agency && canFollow && rightOn('act:suivi.parcel') && !!o.tracking && !!o.companyId && xOf(o)?.companyKind !== 'own';
   const title = t(`suivi.clair.tab.${tab}`);
   return (
     <div className="card">
@@ -1218,6 +1220,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
                   menu={h.canWork(o) ? menuFor(o) : null}
                   onRelivrer={h.canWork(o) ? relivrer(o) : undefined}
                   onClaim={claimOf(o)}
+                  modify={modOf(o)}
                 />
               </ParcelScope>
             ) : null
@@ -1246,8 +1249,8 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
           onClose={() => (setOpenKey(null), setMenu(false))}
           clair={
             h.canWork(opened)
-              ? { statusLabel: t('suivi.clair.status'), menuOpen: menu, onStatus: () => setMenu((v) => !v), menu: menuFor(opened), onRelivrer: relivrer(opened), onHistory: () => setDlg({ kind: 'hist', o: opened }) }
-              : { statusLabel: t('suivi.clair.status'), menuOpen: false, onStatus: () => {}, menu: null, onHistory: () => setDlg({ kind: 'hist', o: opened }) }
+              ? { statusLabel: t('suivi.clair.status'), menuOpen: menu, onStatus: () => setMenu((v) => !v), menu: menuFor(opened), onRelivrer: relivrer(opened), onHistory: () => setDlg({ kind: 'hist', o: opened }), modify: modOf(opened) }
+              : { statusLabel: t('suivi.clair.status'), menuOpen: false, onStatus: () => {}, menu: null, onHistory: () => setDlg({ kind: 'hist', o: opened }), modify: modOf(opened) }
           }
         /></ParcelScope>
       )}

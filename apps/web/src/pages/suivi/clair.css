@@ -139,6 +139,9 @@
 .svc-tbl tr.svc-open > td { padding: 0 10px 14px; background: #FFF8EC; }
 [data-theme='dark'] .svc-tbl tr.svc-open > td { background: rgba(247, 168, 35, .06); }
 .svc-openin { width: 0; min-width: 100%; }
+/* a table wider than the screen scrolls sideways: the opened alert keeps to the part that shows (--svc-vis: the
+   table's visible width, Clair.tsx › useVisibleWidth), so its price is never cut */
+.svc-wrap .svc-openin { position: sticky; inset-inline-start: 10px; min-width: min(100%, calc(var(--svc-vis, 100vw) - 20px)); }
 .svc-panel { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; cursor: default; }
 .svc-pl, .svc-pr { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 .svc-pzr { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 800; background: #FCE7E5; }
@@ -157,6 +160,20 @@
 .svc-reliv.pc { background: var(--c-accent-grad, #F7A823); color: var(--c-on-accent, #1B2A47); }
 .svc-reliv .bji { width: 15px; height: 15px; }
 .svc-pinfo { color: var(--muted); font-size: 12px; }
+/* « Réclamation » and « Modifier », beside « Relivrer » (the owner, 30 Nov 2026: « beside Relivrer, not inside ») */
+.svc-sec { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 12px; background: var(--surface); border: 1.5px solid var(--line); color: var(--ink); font-size: 13.5px; font-weight: 800; white-space: nowrap; cursor: pointer; }
+.svc-sec:hover, .svc-sec[aria-expanded='true'] { border-color: var(--navy, #1B2A47); }
+.svc-sec:focus-visible { outline: 2px solid var(--navy, #1B2A47); outline-offset: 2px; }
+.svc-sec .bji { width: 15px; height: 15px; }
+.svc-modb > .bji:last-child { transform: rotate(180deg); transition: transform .15s; }
+.svc-modb[aria-expanded='true'] > .bji:last-child { transform: none; }
+/* « Modifier »'s menu opens over its own button (a phone: over the whole bar, like « Statut ») */
+.svc-modw { position: relative; display: inline-flex; }
+.svc-modw.ph { position: static; }
+.svc-modw .svc-modm { width: min(340px, calc(100vw - 24px)); }
+.svc-modm .svc-mi small { white-space: normal; text-align: end; max-width: 170px; }
+.svc-mi:disabled { cursor: default; opacity: .55; }
+.svc-mi:disabled:hover { background: none; }
 .svc-prod { display: flex; align-items: center; gap: 10px; }
 .svc-prod > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .svc-prod small { color: var(--muted); }
@@ -220,6 +237,12 @@
 .pxs-bar.svc-pbar .svc-stat { flex: 1; justify-content: center; height: 46px; border-radius: 14px; }
 .pxs-bar.svc-pbar .svc-reliv { flex: 1.3; height: 46px; border-radius: 14px; }
 .pxs-bar.svc-pbar .svc-menu { inset-inline-start: 12px; bottom: calc(100% + 8px); }
+/* three or four buttons: two rows (« Statut », « Relivrer » over « Réclamation », « Modifier »); three: the last one
+   takes the whole second row */
+.pxs-bar.svc-pbar.two { display: grid; grid-template-columns: 1fr 1.3fr; gap: 8px; }
+.pxs-bar.svc-pbar.two > .svc-sec, .pxs-bar.svc-pbar.two > .svc-modw > .svc-modb { width: 100%; height: 46px; border-radius: 14px; }
+.pxs-bar.svc-pbar.two > .svc-modw { display: flex; }
+.pxs-bar.svc-pbar.two.odd > :last-child { grid-column: 1 / -1; }
 
 /* ---- sizes ---- */
 @media (max-width: 1100px) {

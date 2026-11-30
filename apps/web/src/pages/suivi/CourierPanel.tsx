@@ -65,24 +65,31 @@ const riskLevel = (risk: NonNullable<Info['info']>['risk']) =>
   !risk ? null : risk.level && /high|élev|eleve|fort/i.test(risk.level) ? 'high' : risk.level && /med|moy/i.test(risk.level) ? 'medium' : risk.score >= 40 ? 'high' : risk.score >= 15 ? 'medium' : 'low';
 
 // ---------------------------------------------------------------- the request, shared by the dialog and the sheet
+/** Why this change can not be asked now (null: it can) — the request forms and Suivi's « Modifier » menu. */
+export function changeOff(t: T, o: Order, d: Info, k: ChangeKind): string | null {
+  const info = d.info;
+  const name = d.companyName ?? '';
+  if (!info) return t('suivi.courier.noChange', { name });
+  return k === 'phone'
+    ? info.canChangePhone
+      ? null
+      : t('suivi.courier.ph.offNo', { name })
+    : !info.canModify
+      ? t('suivi.courier.ph.offNo', { name })
+      : info.pendingChange
+        ? t('suivi.courier.ph.offPending')
+        : k === 'address' && o.isStopdesk
+          ? t('suivi.courier.ph.offDesk')
+          : null;
+}
+
 function useChangeForm(o: Order, d: Info, initial: ChangeKind | null | undefined, onDone: () => void, priceShown: boolean) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const info = d.info!;
   const name = d.companyName ?? '';
   /** why this can not be asked now (null: it can) */
-  const off = (k: ChangeKind): string | null =>
-    k === 'phone'
-      ? info.canChangePhone
-        ? null
-        : t('suivi.courier.ph.offNo', { name })
-      : !info.canModify
-        ? t('suivi.courier.ph.offNo', { name })
-        : info.pendingChange
-          ? t('suivi.courier.ph.offPending')
-          : k === 'address' && o.isStopdesk
-            ? t('suivi.courier.ph.offDesk')
-            : null;
+  const off = (k: ChangeKind): string | null => changeOff(t, o, d, k);
   const [kind, setKind] = useState<ChangeKind>(() => (initial && !off(initial) ? initial : KINDS.find((k) => !off(k)) ?? 'phone'));
   const [amount, setAmount] = useState(String(o.total));
   const [priceToo, setPriceToo] = useState(priceShown);
@@ -500,6 +507,22 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
         )}
       </div>
     </Sheet>
+  );
+}
+
+/** The request from Suivi's « Modifier » (the owner, 30 Nov 2026): the dialog on a computer, the sheet on a phone. */
+export function ChangeAsk({ o, kind, onClose }: { o: Order; kind?: ChangeKind | null; onClose: () => void }) {
+  const { t } = useTranslation();
+  const isPhone = useIsPhone();
+  const q = useParcelInfo(o);
+  const d = q.data;
+  if (isPhone) return <ChangeSheet o={o} kind={kind} onClose={onClose} />;
+  if (d?.info) return <ChangeDialog o={o} d={d} initial={kind} onClose={onClose} />;
+  const name = d?.companyName ?? o.companyName ?? '';
+  return (
+    <Modal title={t('suivi.courier.askTitle', { name })} onClose={onClose}>
+      {q.error || d?.error ? <p className="badbox">{q.error?.message ?? d?.error}</p> : d && !d.supported ? <p className="muted">{t('suivi.courier.noChange', { name })}</p> : <Loading />}
+    </Modal>
   );
 }
 

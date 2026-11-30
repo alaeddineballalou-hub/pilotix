@@ -25,6 +25,7 @@ import { RotateChip } from '../confirmation/Countdown';
 import '../confirmation/phone.css';
 import './phone.css';
 import { ChangeKind, ChangeSheet, CourierPanel, useParcelInfo } from './CourierPanel';
+import { ModifyMenu } from './ModifyMenu';
 import { useBackLayer } from '../../lib/backLayer';
 import { ScoreChip } from '../../ui/clientScore';
 import { PhoneOf } from '../../ui/PhoneOf';
@@ -221,8 +222,11 @@ export function AlertTodo({ o, x, reason, onClaim }: { o: Order; x?: PExtra; rea
   );
 }
 
+/** The phone's bottom bar: one row up to two buttons, two rows from three (three: the last one takes its whole row). */
+const barClass = (n: number) => (n >= 3 ? ` two${n === 3 ? ' odd' : ''}` : '');
+
 /** Suivi · Clair's way on the opened alert (phone): call and WhatsApp in the header, the chips with « Historique », and
- *  at the bottom « Statut » (its menu above it) and « Relivrer ». */
+ *  at the bottom « Statut » (its menu above it), « Relivrer », « Réclamation » and « Modifier » (the owner, 30 Nov 2026). */
 export interface ClairPage {
   statusLabel: string;
   menuOpen: boolean;
@@ -230,6 +234,8 @@ export interface ClairPage {
   menu: ReactNode;
   onRelivrer?: () => void;
   onHistory: () => void;
+  /** « Modifier »: address, home ↔ bureau, price, phone at the parcel's delivery company */
+  modify?: boolean;
 }
 
 export interface ParcelAction {
@@ -531,7 +537,8 @@ export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, cl
 
       {/* Suivi · Clair: « Statut » (its menu above) and « Relivrer »; else always there: the actions, then the note field */}
       {clair ? (
-        <div className="pxs-bar svc-pbar">
+        // more than two buttons: two rows (« Statut », « Relivrer » over « Réclamation », « Modifier »)
+        <div className={`pxs-bar svc-pbar${barClass(1 + [clair.onRelivrer, onClaim, clair.modify].filter(Boolean).length)}`}>
           {clair.menuOpen && clair.menu}
           <button type="button" className="svc-stat" aria-haspopup="menu" aria-expanded={clair.menuOpen} onClick={clair.onStatus}>
             {clair.statusLabel} <Icon name="chevron" />
@@ -541,6 +548,12 @@ export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, cl
               <Icon name="refresh" /> {t('suivi.clair.relivrer')}
             </button>
           )}
+          {onClaim && (
+            <button type="button" className="svc-sec" onClick={onClaim}>
+              <Icon name="copy" /> {t('suivi.clair.claim')}
+            </button>
+          )}
+          {clair.modify && <ModifyMenu o={o} phone />}
         </div>
       ) : (
       <div className="pxs-bar">

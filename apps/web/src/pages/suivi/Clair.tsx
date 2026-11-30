@@ -1,12 +1,12 @@
 // Suivi · « Clair » (the owner's design 1, 25 Nov 2026): the four lists of the alert bar — Nouvelles alertes, En cours,
 // Résolu, Swap — one line per parcel with its company's small icon, the company's status in colour (a tap opens the
 // history), three counters on top that are filters too, buttons only when there is something to do, and the alert
-// opened like Confirmation's order: « Statut » (Pas de réponse, Occupé, Rappel, Réclamation, Client annule) and
-// « Relivrer ». En cours shows the tries like Confirmation (dots, then what comes next); « Relivrer » puts the parcel
+// opened like Confirmation's order: « Statut » (Pas de réponse, Occupé, Rappel, Client annule), « Relivrer », and beside
+// it « Réclamation » and « Modifier » (the owner, 30 Nov 2026: « put it beside Relivrer, not inside »). En cours shows the tries like Confirmation (dots, then what comes next); « Relivrer » puts the parcel
 // back on the road (out of En cours), Résolu fills itself when the company delivers (no button), a cancelled parcel is
 // in Annulés (with « Swap »).
 import type { Order } from '@pilotix/shared';
-import { Fragment, type ReactNode, useEffect, useState } from 'react';
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callWhen, da, when, wilayaName } from '../../lib/format';
 import { useRpc } from '../../lib/query';
@@ -21,6 +21,7 @@ import { LastCallCell } from '../../ui/LastCallCell';
 import { eventText } from '../orders/OrderCard';
 import { AlertTodo, CoBadge, Journey, tipKey, type PExtra } from './PhoneSuivi';
 import { namesOf, variantsOf } from '../../lib/items';
+import { ModifyMenu } from './ModifyMenu';
 import './clair.css';
 
 // erreurs: the problems to fix on their own (« Quand une alerte commence », the owner, 26 Nov 2026), drawn like the new alerts
@@ -56,7 +57,7 @@ export type ClairX = PExtra & {
 export type ClairRow = Order & { seller?: { id: number; name: string }; extra?: ClairX | null };
 /** A line's details: its own on a line of « Tous les vendeurs » (order numbers repeat from one seller to another). */
 export const clairX = (o: ClairRow, extra: Record<number, ClairX>): ClairX | undefined => (o.seller ? (o.extra ?? undefined) : extra[o.id]);
-export type StatusKey = 'no_answer' | 'busy' | 'callback' | 'claim' | 'cancel';
+export type StatusKey = 'no_answer' | 'busy' | 'callback' | 'cancel';
 
 /** The three counters over a list: a tap shows only those parcels, a second tap (or « Tous ») all of them. */
 export function ClairCounters({ tab, counts, value, onPick }: { tab: ClairTab; counts?: Record<string, number> | null; value: string | null; onPick: (k: string | null) => void }) {
@@ -230,7 +231,25 @@ export function CallMsg({ o }: { o: ClairRow }) {
 }
 
 /** The table of the four lists (tablet, computer); a line opens under itself (`open` draws it). */
+/** The table can be wider than the screen (it scrolls sideways): the alert opened under a line keeps to the part that
+ *  shows, so its right side — the price — is never cut (it was hidden at 1440 px, 30 Nov 2026). */
+function useVisibleWidth() {
+  // a callback ref: the table shows up after the list loads (an empty list draws no table)
+  const ro = useRef<ResizeObserver | null>(null);
+  return useCallback((el: HTMLDivElement | null) => {
+    ro.current?.disconnect();
+    ro.current = null;
+    if (!el) return;
+    const set = () => el.style.setProperty('--svc-vis', `${el.clientWidth}px`);
+    set();
+    if (typeof ResizeObserver === 'undefined') return;
+    ro.current = new ResizeObserver(set);
+    ro.current.observe(el);
+  }, []);
+}
+
 export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick }: { tab: ClairTab; rows: ClairRow[]; extra: Record<number, ClairX>; reasonOf: (o: Order, x?: ClairX) => string | null; openKey: string | null; open: (o: ClairRow) => ReactNode; h: ClairHandlers; pick?: ClairPick }) {
+  const wrap = useVisibleWidth();
   const { t } = useTranslation();
   const who = useAgentName();
   if (!rows.length) return <ClairEmpty tab={tab} />;
@@ -357,7 +376,7 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
     return null;
   };
   return (
-    <div className="tbl-wrap svc-wrap">
+    <div ref={wrap} className="tbl-wrap svc-wrap">
       <table className={`tbl svc-tbl svt-${tab}`}>
         <thead>
           <tr>
@@ -567,9 +586,10 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
   );
 }
 
-/** The « Statut » menu: two calls that count, a call back, a réclamation, the customer cancels. */
+/** The « Statut » menu: two calls that count, a call back, the customer cancels. (« Réclamation » left it for its own
+ *  button beside « Relivrer », the owner, 30 Nov 2026.) */
 export function StatusMenu({ o, x, onPick, onClose }: { o: Order; x?: ClairX; onPick: (k: StatusKey) => void; onClose: () => void }) {
-  // a parcel treated and back on the road (« Attend ZR »): no more calls to count, a réclamation or the customer cancels
+  // a parcel treated and back on the road (« Attend ZR »): no more calls to count, only the customer cancels
   const { t } = useTranslation();
   const tr = x?.tries;
   const next = tr ? t('suivi.clair.menu.callN', { n: Math.min(tr.done + 1, tr.need), need: tr.need }) : '';
@@ -577,9 +597,8 @@ export function StatusMenu({ o, x, onPick, onClose }: { o: Order; x?: ClairX; on
     { k: 'no_answer', icon: 'phoneoff', tone: 'or', sub: next },
     { k: 'busy', icon: 'phone', tone: 'or', sub: next },
     { k: 'callback', icon: 'clock', tone: 'bl', sub: t('suivi.clair.menu.callbackSub') },
-    { k: 'claim', icon: 'copy', sub: t('suivi.clair.menu.claimSub', { co: o.companyName || t('suivi.zr') }) },
     { k: 'cancel', icon: 'xcircle', tone: 'rd', sub: t('suivi.clair.menu.cancelSub') },
-  ].filter((it) => o.followStatus === 'alert' || it.k === 'claim' || it.k === 'cancel') as { k: StatusKey; icon: string; tone?: string; sub: string }[];
+  ].filter((it) => o.followStatus === 'alert' || it.k === 'cancel') as { k: StatusKey; icon: string; tone?: string; sub: string }[];
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
@@ -687,9 +706,9 @@ export function HistorySheet({ o, onClose }: { o: Order; onClose: () => void }) 
   );
 }
 
-/** The alert opened under its line (tablet, computer): where the parcel is and what to do on the left, with « Statut »
- *  and « Relivrer »; the order, the customer and the history on the right. */
-export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivrer, onClaim }: { o: Order; x?: ClairX; reason: string | null; statusOpen: boolean; onStatus: () => void; menu: ReactNode; onRelivrer?: () => void; onClaim?: () => void }) {
+/** The alert opened under its line (tablet, computer): where the parcel is and what to do on the left, with « Statut »,
+ *  « Relivrer », « Réclamation » and « Modifier »; the order, the customer and the history on the right. */
+export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivrer, onClaim, modify }: { o: Order; x?: ClairX; reason: string | null; statusOpen: boolean; onStatus: () => void; menu: ReactNode; onRelivrer?: () => void; onClaim?: () => void; modify?: boolean }) {
   const { t } = useTranslation();
   const ev = useRpc('orders.events', { id: o.id }, { staleTime: 15_000 });
   const meta = useRpc('orders.uiMeta', {}, { staleTime: 5 * 60_000 });
@@ -767,6 +786,12 @@ export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivre
             <Icon name="refresh" /> {t('suivi.clair.relivrer')}
           </button>
         )}
+        {onClaim && (
+          <button type="button" className="svc-sec" onClick={onClaim}>
+            <Icon name="copy" /> {t('suivi.clair.claim')}
+          </button>
+        )}
+        {modify && <ModifyMenu o={o} />}
         <small className="svc-pinfo">
           {x?.tries ? t('suivi.tries.count', { done: x.tries.done, need: x.tries.need }) : ''}
           {late ? ` · ${t('suivi.clair.lateBy', { v: late })}` : ''}
