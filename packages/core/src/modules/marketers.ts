@@ -21,7 +21,7 @@
 //    account in the store (profiles.agency_id = the marketer); the store gives them ad sets as to its own marketers.
 //    Their price per ad set is the marketer's own (copied by agencies.ts), and they are paid by the marketer's
 //    monthly bill, never ad set by ad set here.
-import { AgencyCounts, NO_COUNTS } from '@pilotix/shared';
+import { AgencyCounts, CONF_CONFIRMED, CONF_DONE_BAD, FOLLOW_FINAL, NO_COUNTS } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, isoOrNull, num } from '../db';
 import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
@@ -41,9 +41,9 @@ export const getRules = async (ctx: { db: Db }) => ({ ...DEFAULT_RULES, ...(awai
 
 /** "BID CAP" / "COST CAP" copies of an ad set are tagged in the list. */
 const BID = /\b(bid|cost)\s*c[au]p\b/i;
-const CONF_CLOSED = ['cancelled', 'duplicate', 'wrong_number', 'fake'];
-const FOLLOW_CLOSED = ['delivered', 'exchanged', 'returned', 'lost', 'cancelled'];
-const CONF_DONE = ['confirmed', 'no_stock'];
+const CONF_CLOSED: readonly string[] = CONF_DONE_BAD;
+const FOLLOW_CLOSED: readonly string[] = FOLLOW_FINAL;
+const CONF_DONE: readonly string[] = CONF_CONFIRMED;
 export const STALE_DAYS = 15;
 /** Still open: not delivered / returned / cancelled yet, and not a confirmation forgotten for more than STALE_DAYS. */
 export const isOpen = (o: any, now: number) => {

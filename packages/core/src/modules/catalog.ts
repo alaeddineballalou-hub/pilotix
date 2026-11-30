@@ -1,5 +1,5 @@
 // Catalog, stock and depot: products & variants, stock per depot, movements, picking, returns and the parcel scanner.
-import { API_COURIER_KINDS, normalizePhone, Order, Page, Pack, StockRow, Warehouse } from '@pilotix/shared';
+import { API_COURIER_KINDS, FOLLOW_LOCKED, normalizePhone, Order, Page, Pack, StockRow, Warehouse } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
@@ -131,7 +131,7 @@ const label = (name: string, title: string | null | undefined) => (title ? `${na
 /** Courier kinds whose own label (tracking) must be on the parcel: the Pilotix label is not enough. */
 export const API_COURIERS = [...API_COURIER_KINDS];
 /** Orders with these statuses already left the depot. */
-const LEFT = ['shipped', 'out_for_delivery', 'delivered', 'failed', 'alert', 'in_exchange', 'returning', 'returned', 'exchanged', 'lost'];
+const LEFT: readonly string[] = FOLLOW_LOCKED;
 
 // ---------------------------------------------------------------- reading
 function toProduct(p: any, vars: any[]): CatalogProduct {

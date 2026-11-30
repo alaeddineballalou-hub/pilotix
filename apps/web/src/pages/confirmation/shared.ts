@@ -1,4 +1,4 @@
-import { CONF_TONE, ConfStatus, MENU_TABS, phoneIntl, Tone } from '@pilotix/shared';
+import { CONF_DONE_BAD, CONF_TONE, ConfStatus, MENU_TABS, phoneIntl, Tone } from '@pilotix/shared';
 import type { TFunction } from 'i18next';
 import { store } from '../../lib/store';
 import { toLocalInput } from '../../lib/format';
@@ -42,7 +42,7 @@ export const SUB_TONE: Record<Sub, Tone> = { nouvelles: 'info', attente: 'mid', 
 /** Values of the status pickers: real statuses plus "try1..3" (= no answer, attempt N). */
 export type StatusChoice = ConfStatus | `try${number}`;
 /** Utilisateurs › Rôles: the endings that cancel an order need « Annuler une commande ». */
-export const choiceAllowed = (c: StatusChoice) => rightOn('act:orders.cancel') || !['cancelled', 'duplicate', 'wrong_number', 'fake'].includes(c);
+export const choiceAllowed = (c: StatusChoice) => rightOn('act:orders.cancel') || !(CONF_DONE_BAD as readonly string[]).includes(c);
 
 /** Label of a choice; `pill` adds "…" for choices that ask something and ✓ for confirmed. */
 export function choiceLabel(t: TFunction, c: StatusChoice, pill = false): string {

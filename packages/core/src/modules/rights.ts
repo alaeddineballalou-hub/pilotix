@@ -4,6 +4,7 @@
 import {
   cleanCustomRoles,
   cleanRoleRights,
+  CONF_DONE_BAD,
   CUSTOM_BASES,
   CUSTOM_ID,
   type CustomBase,
@@ -246,7 +247,7 @@ type Need = string | readonly string[] | ((input: any, ctx: Ctx) => string | rea
  */
 const confStats: Need = (_i, ctx) => (ctx.session.isAdmin || ctx.session.roles.includes('agent_manager') || ctx.session.roles.includes('vendeur') ? 'tab:dashboard/confirmation' : null);
 
-const BAD_CONF = new Set(['cancelled', 'duplicate', 'wrong_number', 'fake']);
+const BAD_CONF = new Set<string>(CONF_DONE_BAD);
 /** Suivi's list tabs, as the menu names them ('alertes_new', 'alertes_encours': the « Alertes » tab); one it does not know
  *  is a right nobody has */
 const suiviTab = (t: unknown) => (typeof t === 'string' ? (tabRight('suivi', t) ?? `tab:suivi/${t}`) : null);

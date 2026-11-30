@@ -7,7 +7,7 @@
 // - Caisse: the money of every boutique added up, and boutique by boutique (its movements stay in its own caisse), and
 //   each livreur once with what they must hand over in each boutique.
 // The « Boutique » filter keeps some of them; Agent, Équipe, Produit, Société and Livreur list each boutique's own.
-import { CONF_DONE_BAD, CONF_TODO, FOLLOW_STATUSES, FollowStatus, Order } from '@pilotix/shared';
+import { CONF_DONE_BAD, CONF_TODO, FOLLOW_BACK, FOLLOW_ON_ROAD, FOLLOW_STATUSES, FOLLOW_TO_PREPARE, FollowStatus, Order } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { type CSSProperties, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -258,10 +258,10 @@ function AllCounts({ on }: { on?: 'livrees' | 'annulees' }) {
   const v = c
     ? {
         todo: sum(c.conf, CONF_TODO),
-        depot: sum(c.follow, ['to_prepare', 'prepared']),
-        suivi: sum(c.follow, ['shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange']),
+        depot: sum(c.follow, FOLLOW_TO_PREPARE),
+        suivi: sum(c.follow, FOLLOW_ON_ROAD),
         delivered: c.follow?.delivered ?? 0,
-        cancelled: sum(c.conf, CONF_DONE_BAD) + sum(c.follow, ['returning', 'returned']),
+        cancelled: sum(c.conf, CONF_DONE_BAD) + sum(c.follow, FOLLOW_BACK),
         all: c.all ?? 0,
       }
     : null;

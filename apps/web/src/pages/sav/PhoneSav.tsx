@@ -8,7 +8,7 @@ import { OrderNotes } from '../orders/OrderNotes';
 //                            follows it; once delivered, the customer is called back for the satisfaction.
 // SAV is after delivery (cash on delivery): an order not delivered yet goes to Suivi › Réclamation.
 // Pas content / Moyen always come with the reason.
-import { EXCHANGE_KINDS } from '@pilotix/shared';
+import { EXCHANGE_KINDS, FOLLOW_DELIVERED, FOLLOW_ON_ROAD } from '@pilotix/shared';
 import type { Order } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useEffect, useMemo, useState } from 'react';
@@ -40,8 +40,8 @@ const STAGES: Stage[] = ['todo', 'depot', 'livraison', 'satisfaction', 'termines
 const VIEW: Record<Stage, 'attente' | 'depot' | 'livraison' | 'satisfaction' | 'termines'> = { todo: 'attente', depot: 'depot', livraison: 'livraison', satisfaction: 'satisfaction', termines: 'termines' };
 const TYPE_ICON: Record<string, string> = { defect: 'wrench', missing: 'boxminus', wrong: 'shirt', late: 'timer', notdelivered: 'truck', refund: 'coins', exchange: 'swap', help: 'help', other: 'chat' };
 export const FACES = ['', 'frown', 'meh', 'smile', 'laugh'];
-const DELIVERED = ['delivered', 'exchanged'];
-const ON_ROAD = ['shipped', 'out_for_delivery', 'alert', 'failed', 'in_exchange'];
+const DELIVERED: readonly string[] = FOLLOW_DELIVERED;
+const ON_ROAD: readonly string[] = FOLLOW_ON_ROAD;
 const LATE_MS = 48 * 3_600_000;
 const store = {
   get: (k: string) => {

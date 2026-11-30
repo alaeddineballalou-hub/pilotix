@@ -86,6 +86,14 @@ export const FOLLOW_ON_ROAD: FollowStatus[] = ['shipped', 'out_for_delivery', 'f
  *  scan (the scan clears this mark), shown « … l’a déjà pris : scannez-le ». */
 export const SUB_TAKEN_UNSCANNED = 'pris_sans_scan';
 export const FOLLOW_FINAL: FollowStatus[] = ['delivered', 'returned', 'exchanged', 'lost', 'cancelled'];
+/** Confirmed by a call: the order goes on to the depot (« Rupture » = confirmed, waiting for stock). */
+export const CONF_CONFIRMED: ConfStatus[] = ['confirmed', 'no_stock'];
+/** Parcels at the depot, not left yet (« En préparation »). */
+export const FOLLOW_TO_PREPARE: FollowStatus[] = ['to_prepare', 'prepared'];
+/** Delivered: the customer has it (an exchange counts as delivered). */
+export const FOLLOW_DELIVERED: FollowStatus[] = ['delivered', 'exchanged'];
+/** Coming back or back at the depot. `lost` is not in it: a count that adds it says so. */
+export const FOLLOW_BACK: FollowStatus[] = ['returning', 'returned'];
 
 /** Which delivery statuses each role may set (admin and suivi: all). */
 export const FOLLOW_BY_ROLE: Partial<Record<Role, FollowStatus[]>> = {

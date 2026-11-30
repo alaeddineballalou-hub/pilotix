@@ -1,6 +1,6 @@
 // Confirmation queue: lists with call deadlines, the agent banner, and the KPI blocks of
 // Nouvelles / En cours / Confirmées. Order changes go through modules/orders.ts.
-import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_STATUSES, CONF_TODO, ConfStatus, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld } from '@pilotix/shared';
+import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, hasRole, proc } from '../rpc';
@@ -214,7 +214,7 @@ function needStats(ctx: Ctx) {
 }
 
 const MGR = ['agent_manager', 'vendeur'] as const;
-const CANCELLED_LIKE = ['cancelled', 'fake', 'wrong_number', 'duplicate'];
+const CANCELLED_LIKE: readonly string[] = CONF_DONE_BAD;
 
 // ---------------------------------------------------------------- list rows
 export interface QueueRow extends Order {
@@ -1064,16 +1064,17 @@ async function periodNew(ctx: Ctx, i: KfInput) {
   };
 }
 
-const PREP = ['to_prepare', 'prepared'];
-const ROUTE = ['shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange'];
-const OK = ['delivered', 'exchanged'];
-const BACK = ['returning', 'returned', 'lost'];
+const PREP: readonly string[] = FOLLOW_TO_PREPARE;
+const ROUTE: readonly string[] = FOLLOW_ON_ROAD;
+const OK: readonly string[] = FOLLOW_DELIVERED;
+/** back, counting a lost parcel too (this page's own count) */
+const BACK: readonly string[] = [...FOLLOW_BACK, 'lost'];
 
 async function deliveryPerf(ctx: Ctx, i: KfInput & { on: 'created' | 'confirmed' }) {
   const R = kfRange(ctx.now(), i);
   const col = i.on === 'confirmed' && i.basis === 'updated' ? 'confirmed_at' : 'created_at';
   const O = await ctx.db.query(`SELECT total, follow_status FROM sales WHERE conf_status = 'confirmed' AND ${col} >= $1 AND ${col} < $2${statsSql(ctx, 'sales')}`, [isoT(R.a), isoT(R.b)]);
-  const f = (L: string[]) => O.filter((o: any) => L.includes(o.follow_status));
+  const f = (L: readonly string[]) => O.filter((o: any) => L.includes(o.follow_status));
   const val = (L: any[]) => L.reduce((s: number, o: any) => s + num(o.total), 0);
   const ok = f(OK);
   const back = f(BACK);

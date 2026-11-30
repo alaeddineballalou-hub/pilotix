@@ -1,5 +1,6 @@
 // Management → Statuts: rename (fr / ar), recolour, enable, reorder per group; add statuses that behave like a base one.
 // Also the "Appels de confirmation" card (call timing, setting calls).
+import { CONF_TONE, FOLLOW_TONE, SAV_TONE } from '@pilotix/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAction, useRpc } from '../../lib/query';
@@ -42,9 +43,9 @@ export function Statuts({ only, skip = [], embedded = false, calls = true }: { o
 
   const baseName = (track: string, k: string) => (track === 'conf' ? t(`status.conf.${k}`) : track === 'follow' ? t(`status.follow.${k}`) : t(`sav.status.${k}`, { defaultValue: SAV_FR[k] ?? k }));
   const defTone = (track: string, k: string): Tone => {
-    const conf: Record<string, Tone> = { to_check: 'warn', new: 'info', no_answer: 'mid', busy: 'mid', callback: 'mid', postponed: 'mid', no_stock: 'warn', confirmed: 'ok', cancelled: 'bad', duplicate: 'off', wrong_number: 'bad', fake: 'bad' };
-    const follow: Record<string, Tone> = { to_prepare: 'info', prepared: 'info', shipped: 'mid', out_for_delivery: 'mid', failed: 'warn', alert: 'bad', in_exchange: 'mid', delivered: 'ok', returning: 'bad', returned: 'bad', exchanged: 'off', lost: 'bad', cancelled: 'off' };
-    const sav: Record<string, Tone> = { open: 'bad', progress: 'mid', resolved: 'ok', closed: 'off' };
+    const conf: Record<string, Tone> = CONF_TONE;
+    const follow: Record<string, Tone> = FOLLOW_TONE;
+    const sav: Record<string, Tone> = SAV_TONE;
     return (track === 'conf' ? conf : track === 'follow' ? follow : sav)[k] ?? 'off';
   };
 

@@ -79,7 +79,7 @@ export function useStatusChange() {
       const label = choiceLabel(t, choice);
       const message = rows.length === 1 ? `${rows[0].ref} → ${label}` : t('confirmation.bulkDone', { n: rows.length, label });
       if (choice === 'busy') toast(message, 'ok');
-      else toastUndo(message, changed, refresh, ['cancelled', 'fake', 'wrong_number'].includes(choice) ? 'bad' : 'ok');
+      else toastUndo(message, changed, refresh, (CONF_NEEDS_REASON as readonly string[]).includes(choice) ? 'bad' : 'ok');
       refresh();
       return true;
     } catch (e: any) {

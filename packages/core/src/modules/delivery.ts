@@ -3,7 +3,7 @@ import { duplicateMessage, precedingDuplicate } from './orderduplicates';
 // own livreurs and their round ("Ma tournée"). Courier APIs run on the server only (ctx.server.courier → couriers/index.ts);
 // in the browser preview every courier answer is simulated.
 import { sealDeep, sealString } from '../secretbox';
-import { COURIER_KINDS, CourierKind, courierCardOf, FOLLOW_ON_ROAD, FollowStatus, itemsKey, normalizePhone, Order, Session, SUB_TAKEN_UNSCANNED, wilayaAndOld, WILAYAS } from '@pilotix/shared';
+import { COURIER_KINDS, CourierKind, courierCardOf, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, itemsKey, normalizePhone, Order, Session, SUB_TAKEN_UNSCANNED, wilayaAndOld, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { ADAPTERS } from '../couriers/adapters';
 import { DEFAULT_TEMPLATE, PLACEHOLDERS, checkTemplate, custom } from '../couriers/custom';
@@ -37,7 +37,7 @@ const id = z.number().int().positive();
 const ids = z.array(id).min(1).max(500);
 
 /** Statuses where a parcel is waiting to leave with this company. */
-export const TO_SHIP: FollowStatus[] = ['to_prepare', 'prepared'];
+export const TO_SHIP: FollowStatus[] = FOLLOW_TO_PREPARE;
 /** Statuses the courier sync follows (parcels with a tracking number, not final). « En dispatch » only for the company's
  *  word and its ends: taken on the road, it waits for the depot's scan (syncCompany). « En retour » too: the Suivi may
  *  have marked it so (Perdu, client annule) while the company still delivers it — only its delivered / lost is taken. */
