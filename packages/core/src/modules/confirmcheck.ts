@@ -133,11 +133,12 @@ const COURIER_WAIT_MS = 6000;
 
 /**
  * The browser preview's stand-ins (its couriers are simulated): every company that keeps its own list of communes knows
- * Pilotix's list, except « Ait Chaffaa » (so a commune a company does not know can be tried there). ZR writes two its
- * own way: « Azeffoun » (found by its sound) and « Ait Zmenzer » for « Beni Zmenzer » (found by its Arabic name, أيت زمنزر).
+ * Pilotix's list (official names since 30 Nov 2026), except « Ait-Chafaa » (so a commune a company does not know can be
+ * tried there). ZR writes two its own way: « Azefoun » for Azeffoun (found by its sound) and « Ait Zmenzer » for « Beni
+ * Zmenzer » (found by its Arabic name).
  */
-const DEMO_ZR_NAMES: Record<string, string> = { Azzefoun: 'Azeffoun', 'Beni Zmenzer': 'Ait Zmenzer' };
-const DEMO_UNKNOWN = 'Ait Chaffaa';
+const DEMO_ZR_NAMES: Record<string, string> = { Azeffoun: 'Azefoun', 'Beni Zmenzer': 'Ait Zmenzer' };
+const DEMO_UNKNOWN = 'Ait-Chafaa';
 
 /**
  * Does the company's own list of communes know this commune? Every company Pilotix can read that list from (ZR,
@@ -157,7 +158,7 @@ export async function courierCommune(db: Db, ctx: Ctx, companyId: number, wilaya
     const own = ourCommunes(wilayaId);
     // a name outside Pilotix's list (typed by hand): the stand-in can't say
     if (!matchCommune(commune, own, wilayaId)) return null;
-    return answer(own.filter((x) => x.name !== DEMO_UNKNOWN).map((x) => (c.kind === 'zr' && DEMO_ZR_NAMES[x.name] ? { ...x, name: DEMO_ZR_NAMES[x.name] } : x)));
+    return answer(own.filter((x) => x.name !== DEMO_UNKNOWN).map((x) => ({ name: c.kind === 'zr' && DEMO_ZR_NAMES[x.name] ? DEMO_ZR_NAMES[x.name] : x.name, ar: x.ar })));
   }
   /** the company's list (the one kept in memory, or read again at once: `fresh`); null: no answer in time */
   const ask = async (fresh: boolean): Promise<CommuneName[] | null> => {

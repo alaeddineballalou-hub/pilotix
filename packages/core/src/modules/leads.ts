@@ -5,7 +5,7 @@
 // confirm it. What Pilotix cannot do alone waits on the page: a wilaya written another way (« Bordj »: which one?), a
 // number too short, a form without its product yet, a customer who already ordered these last days (a duplicate). A
 // safety net reads the forms' last leads every few minutes (a webhook Meta did not send).
-import { COMMUNES, normalizePhone, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
+import { COMMUNE_LIST, normalizePhone, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, makeSession, notFound, proc } from '../rpc';
@@ -174,7 +174,8 @@ function communeWilayas(text: string): { wilayaId: number; commune: string }[] {
 function sameName(text: string): number[] {
   const k = strip(words(text));
   if (!k) return [];
-  return [...new Set(COMMUNES.filter(([, fr, ar]) => strip(fr) === k || (!!ar && ar === text.trim())).map(([w]) => w))];
+  const t = text.trim();
+  return [...new Set(COMMUNE_LIST.filter((c) => [c.fr, c.ar, ...c.old].some((n) => strip(n) === k || n === t)).map((c) => c.wilaya))];
 }
 
 /** Where the customer lives: the wilaya (and commune) Pilotix understood, or the wilayas to choose from. */

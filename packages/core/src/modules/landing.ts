@@ -16,7 +16,7 @@ import { AD_KEY_SQL, algeriaDay, QUALITY_OPEN_DAYS, QUALITY_SQL } from './qualit
 import {
   CONF_DONE_BAD,
   CONF_TODO,
-  communesOf,
+  communeListOf,
   hmacSha256Hex,
   isAppPage,
   isHexColor,
@@ -659,8 +659,10 @@ export async function landingLlms(db: Db, site: string, pagesBase?: string): Pro
   return lines.join('\n');
 }
 
-/** communes of a wilaya for the page: [French name (kept on the order), Arabic name] */
-export const landingCommunes = (wilayaId: number): [string, string][] => communesOf(wilayaId).map((c) => [c[1], c[2]]);
+/** communes of a wilaya for the page: [French name (kept on the order), Arabic name, its old Arabic name when the name
+ *  changed a lot in 2026 (shown in brackets: the phone's own list cannot write it small)] */
+export const landingCommunes = (wilayaId: number): string[][] =>
+  communeListOf(wilayaId).map((c) => (c.before?.ar ? [c.fr, c.ar, c.before.ar] : [c.fr, c.ar]));
 
 // ---------------------------------------------------------------- what a page sends
 const str = (n: number) => z.any().transform((v) => (v === null || v === undefined || typeof v === 'object' ? '' : String(v)).slice(0, n));

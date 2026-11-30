@@ -72,6 +72,7 @@
   "dragCol": "Drag to move the column",
   "back": "Back",
   "noResults": "No results",
+  "communeBefore": "before: {{name}}",
   "resizeCol": "Drag to set the width · double-click: automatic width",
   "remove": "Remove",
   "view": "View",

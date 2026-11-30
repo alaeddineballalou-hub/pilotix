@@ -7,6 +7,8 @@
 //    the answer the seller gave when saving (« X gagne », or « À attribuer »).
 //  - Two rules clash when they can catch the same order with different companies and are both strict or both soft;
 //    products never keep two rules apart (an order can hold both products), only places do.
+import { communeKey } from './geo';
+
 export interface PilotRule {
   /** stable id ('r1', 'r2'…); the number shown is the rule's place in the list */
   id: string;
@@ -65,7 +67,8 @@ function reach(r: PilotRule, w: number): null | 'all' | Map<string, string> {
   if (!inW) return null;
   const cs = r.except ? [] : r.communes.filter((x) => x.w === w);
   if (!cs.length) return 'all';
-  return new Map(cs.map((x) => [normCommune(x.c), x.c]));
+  // by the commune's official number: a rule written « Mahelma » still covers « Maalma » (the official list, 30 Nov 2026)
+  return new Map(cs.map((x) => [communeKey(w, x.c), x.c]));
 }
 
 /** Does the rule cover this place? (a bureau order without commune counts on the wilaya) */
@@ -73,7 +76,7 @@ export function coversPlace(r: PilotRule, wilayaId: number, commune: string | nu
   const m = reach(r, wilayaId);
   if (!m) return false;
   if (m === 'all') return true;
-  return m.has(normCommune(commune));
+  return m.has(communeKey(wilayaId, commune));
 }
 
 export interface PilotOrder {

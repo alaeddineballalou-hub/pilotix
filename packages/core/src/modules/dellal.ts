@@ -7,7 +7,7 @@
 // number; and a customer who gave his number then went quiet (20 min) gets his order all the same, with that number and
 // the product he asked about, for the team to call (runAutoOrders). The same rules run on the server (Claude through ctx.server.dellal) and in
 // the browser preview (a small rule-based "demo brain" with the same tools, so the demo shows the whole flow).
-import { COMMUNES, CONF_TODO, META_AD_WINDOW_DAYS, normalizePhone, replyWindow, SalesChannel, staffWindow, UNSENT_BODY, WILAYAS } from '@pilotix/shared';
+import { COMMUNE_LIST, CONF_TODO, META_AD_WINDOW_DAYS, normalizePhone, replyWindow, SalesChannel, staffWindow, UNSENT_BODY, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { checkPromo, onlyAsksCode, promoForConversation, promoOnMessage, promoPromptLine, PROMO_REASON } from './promo';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -513,10 +513,13 @@ export function findPlace(text: string): { wilayaId: number; wilaya: string; com
   // longest names first, so "Bordj Bou Arréridj" wins over shorter matches
   const ws = WILAYAS.map((w, i) => ({ id: i + 1, w, k: strip(w) })).sort((a, b) => b.k.length - a.k.length);
   for (const w of ws) if (new RegExp(`(^|[^a-z])${w.k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z])`).test(t)) return { wilayaId: w.id, wilaya: w.w, commune: null };
-  const cs = COMMUNES.map(([wid, fr, ar]) => ({ wid, fr, ar, k: strip(fr) })).filter((c) => c.k.length >= 4).sort((a, b) => b.k.length - a.k.length);
+  // every name of a commune: official, Arabic, and the names it was known by (the official list, 30 Nov 2026)
+  const cs = COMMUNE_LIST.flatMap((c) => [c.fr, ...c.old].filter((n) => !/[\u0600-\u06FF]/.test(n)).map((n) => ({ wid: c.wilaya, fr: c.fr, ars: [c.ar, ...c.old].filter((a) => /[\u0600-\u06FF]/.test(a)), k: strip(n) })))
+    .filter((c) => c.k.length >= 4)
+    .sort((a, b) => b.k.length - a.k.length);
   for (const c of cs) {
     const re = new RegExp(`(^|[^a-z])${c.k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z])`);
-    if (re.test(t) || (c.ar && text.includes(c.ar))) return { wilayaId: c.wid, wilaya: WILAYAS[c.wid - 1], commune: c.fr };
+    if (re.test(t) || c.ars.some((a) => !!a && text.includes(a))) return { wilayaId: c.wid, wilaya: WILAYAS[c.wid - 1], commune: c.fr };
   }
   return null;
 }

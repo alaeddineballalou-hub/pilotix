@@ -1,6 +1,6 @@
 // The open row of the queue (".qdetail"): notes, products (variant / qty / price), add a product,
 // delivery price and total, packs and linked products, save bar. Saved with orders.update (version check).
-import { CANCEL_REASONS, communesOf, CONF_TODO, isAbandonedCheckout, normalizePhone, FOLLOW_LOCKED, Order, origOf, upsellOf, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
+import { CANCEL_REASONS, communeLabel, communeListOf, communeSearchText, CONF_TODO, findCommune, isAbandonedCheckout, normalizePhone, FOLLOW_LOCKED, Order, origOf, upsellOf, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { rpc } from '../../lib/backend';
 import { defaultNext, useBarSlot } from './shared';
@@ -860,9 +860,19 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
           anchor={comRef}
           title={t('confirmation.dl.comTitle', { w: wilayaName(wil) })}
           searchPh={t('confirmation.dl.searchCom')}
-          items={communesOf(wil).map((c) => ({ value: c[1], label: i18n.language === 'ar' ? c[2] || c[1] : c[1], hay: `${c[1]} ${c[2]}` }))}
-          current={com}
-          onPick={(v) => (setCom(String(v)), setGeoPick(null), setErr(''))}
+          items={communeListOf(wil).map((c) => {
+            // official names; the 69 that changed a lot show their old name small (« Mahelma » still finds Maalma)
+            const l = communeLabel(c, i18n.language === 'ar');
+            return { value: c.fr, label: l.name, sub: l.before ? t('common.communeBefore', { name: l.before }) : undefined, hay: communeSearchText(c) };
+          })}
+          current={findCommune(wil, com)?.fr ?? com}
+          // the same commune as the order's, written by an old name (« Mahelma » is Maalma): nothing changes
+          onPick={(v) => {
+            const was = findCommune(wil, com);
+            if (!was || findCommune(wil, String(v))?.code !== was.code) setCom(String(v));
+            setGeoPick(null);
+            setErr('');
+          }}
           onClose={() => setGeoPick(null)}
         />
       )}
@@ -1244,14 +1254,16 @@ function VariantMenu({ product, value, lines, lineIndex, disabled, onPick }: { p
 type Desk = { id: number; companyId: number; companyName: string; name: string; commune: string; address: string; served: boolean };
 
 /** The bureaus of the wilaya, in a menu right under the bureau box: search, grouped by company, green when it delivers, red when not. */
-/** A commune shown in the screen language (the order keeps its French name). */
+/** A commune shown in the screen language, by its official name (the order keeps the French name it was given: an
+ *  old one such as « Mahelma » shows as Maalma). */
 function communeName(wilayaId: number, fr: string) {
-  if (i18n.language !== 'ar') return fr;
-  return communesOf(wilayaId).find((c) => c[1] === fr)?.[2] || fr;
+  const c = findCommune(wilayaId, fr);
+  if (!c) return fr;
+  return i18n.language === 'ar' ? c.ar || c.fr : c.fr;
 }
 
 /** Our own list menu (wilaya, commune): search on top, the current one marked and brought into view. */
-function PickList({ anchor, title, searchPh, items, current, onPick, onClose }: { anchor: React.RefObject<HTMLElement>; title: string; searchPh: string; items: { value: string | number; label: string; hay: string }[]; current: string | number; onPick: (v: string | number) => void; onClose: () => void }) {
+function PickList({ anchor, title, searchPh, items, current, onPick, onClose }: { anchor: React.RefObject<HTMLElement>; title: string; searchPh: string; items: { value: string | number; label: string; sub?: string; hay: string }[]; current: string | number; onPick: (v: string | number) => void; onClose: () => void }) {
   const [q, setQ] = useState('');
   const box = useRef<HTMLDivElement>(null);
   const words = norm(q).trim().split(/\s+/).filter(Boolean);
@@ -1282,6 +1294,7 @@ function PickList({ anchor, title, searchPh, items, current, onPick, onClose }: 
           <button key={String(it.value)} type="button" role="option" aria-selected={it.value === current} className={`pxf-it ${it.value === current ? 'cur' : ''}`} onClick={() => onPick(it.value)}>
             <span className="pxf-main">
               <b>{it.label}</b>
+              {it.sub && <small>{it.sub}</small>}
             </span>
             {it.value === current && <Icon name="check" />}
           </button>

@@ -3,7 +3,7 @@
 // price, home ↔ stop desk, address, phone — sent to ZR and applied to the order once ZR accepts. Computer: a card in
 // the order and a dialog; phone: a block of the parcel page and a sheet with big tiles.
 import type { Order } from '@pilotix/shared';
-import { communesOf } from '@pilotix/shared';
+import { communeListOf } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -96,7 +96,7 @@ function useChangeForm(o: Order, d: Info, initial: ChangeKind | null | undefined
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const desks = useRpc('delivery.stopdesks', { companyId: d.companyId ?? 0, wilayaId: w }, { enabled: !!d.companyId && kind === 'delivery' && desk });
-  const communes = communesOf(w);
+  const communes = communeListOf(w);
   const amt = Number(amount);
   const amountOk = amount.trim() !== '' && Number.isFinite(amt) && amt >= 0;
   const priceChanges = (kind === 'amount' || priceToo) && amountOk && amt !== o.total;
@@ -217,7 +217,7 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
                 <input list="pxz-communes" value={f.commune} maxLength={120} onChange={(e) => f.setCommune(e.target.value)} />
                 <datalist id="pxz-communes">
                   {f.communes.map((c) => (
-                    <option key={c[1]} value={c[1]} />
+                    <option key={c.code} value={c.fr} label={c.before ? t('common.communeBefore', { name: c.before.fr }) : undefined} />
                   ))}
                 </datalist>
               </Field>
@@ -452,7 +452,7 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
       )}
       <datalist id="pxz-communes-ph">
         {f.communes.map((c) => (
-          <option key={c[1]} value={c[1]} />
+          <option key={c.code} value={c.fr} label={c.before ? t('common.communeBefore', { name: c.before.fr }) : undefined} />
         ))}
       </datalist>
 

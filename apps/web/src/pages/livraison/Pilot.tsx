@@ -6,7 +6,7 @@
 //    asks who wins each clash (or « À attribuer ») and remembers it, then offers to move the waiting orders.
 //  - « Tester une commande »: who gets an order, and why, with the rules on screen (saved or not).
 // Admins and the people ticked in Utilisateurs change the rules; others see them.
-import { ALL_WILAYAS, type Clash, CLASH_ASSIGN, clashesOf, communesOf, newRuleId, normCommune, type PilotRule, REGIONS, ruleNumber } from '@pilotix/shared';
+import { ALL_WILAYAS, type Clash, CLASH_ASSIGN, clashesOf, communeKey, communeListOf, communesOf, communeSearchText, findCommune, newRuleId, normCommune, type PilotRule, REGIONS, ruleNumber } from '@pilotix/shared';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../lib/i18n';
@@ -27,11 +27,12 @@ type Sample = Out<'pilot.preview'>['sample'];
 const REGION_KEYS = ['ouest', 'centre', 'est', 'sud'] as const;
 const blank = (rules: PilotRule[], to: number): PilotRule => ({ id: newRuleId(rules), wilayas: [], except: false, communes: [], products: [], to, strict: false, on: true });
 
-/** A commune's name in the language on screen (rules keep the French name). */
+/** A commune's official name in the language on screen (rules keep the French name they were written with: an old one
+ *  such as « Mahelma » shows as Maalma). */
 function communeLabel(w: number, c: string): string {
-  if (i18n.language !== 'ar') return c;
-  const n = normCommune(c);
-  return communesOf(w).find((x) => normCommune(x[1]) === n)?.[2] || c;
+  const x = findCommune(w, c);
+  if (!x) return c;
+  return i18n.language === 'ar' ? x.ar || x.fr : x.fr;
 }
 
 /**
@@ -493,8 +494,10 @@ function RuleEditor({ initial, index, cfg, data, onClose, onKeep }: { initial: P
   const dropW = (w: number) => setR({ ...r, wilayas: r.wilayas.filter((x) => x !== w), communes: r.communes.filter((c) => c.w !== w) });
   const region = (ids: number[]) => setR({ ...r, except: false, wilayas: [...new Set([...(r.except ? [] : r.wilayas), ...ids.filter((w) => serves.has(w))])].sort((a, b) => a - b) });
   const toggleC = (w: number, c: string) => {
-    const has = r.communes.some((x) => x.w === w && normCommune(x.c) === normCommune(c));
-    setR({ ...r, communes: has ? r.communes.filter((x) => !(x.w === w && normCommune(x.c) === normCommune(c))) : [...r.communes, { w, c }] });
+    // the same commune by its official number, whatever name the rule was written with
+    const same = (x: { w: number; c: string }) => x.w === w && communeKey(w, x.c) === communeKey(w, c);
+    const has = r.communes.some(same);
+    setR({ ...r, communes: has ? r.communes.filter((x) => !same(x)) : [...r.communes, { w, c }] });
   };
   const missing = (r.except ? ALL_WILAYAS.filter((w) => !r.wilayas.includes(w)) : r.wilayas.length ? r.wilayas : ALL_WILAYAS).filter((w) => !serves.has(w));
   const companies = [...data.companies.filter((c) => c.active && c.own), ...data.companies.filter((c) => c.active && !c.own)];
@@ -593,8 +596,8 @@ function RuleEditor({ initial, index, cfg, data, onClose, onKeep }: { initial: P
             <ul className="pl-wcs">
               {r.wilayas.slice(0, 12).map((w) => {
                 const cs = r.communes.filter((c) => c.w === w);
-                const all = communesOf(w);
-                const shown = open === w ? all.filter((x) => !cq.trim() || normCommune(`${x[1]} ${x[2]}`).includes(normCommune(cq))) : [];
+                const all = communeListOf(w);
+                const shown = open === w ? all.filter((x) => !cq.trim() || normCommune(communeSearchText(x)).includes(normCommune(cq))) : [];
                 return (
                   <li key={w}>
                     <button type="button" className="pl-wc" aria-expanded={open === w} onClick={() => (setOpen(open === w ? null : w), setCq(''))}>
@@ -607,11 +610,13 @@ function RuleEditor({ initial, index, cfg, data, onClose, onKeep }: { initial: P
                         <input type="search" value={cq} placeholder={t('livraison.pilot.searchC')} aria-label={t('livraison.pilot.searchC')} onChange={(e) => setCq(e.target.value)} />
                         <div className="pl-clist">
                           {shown.map((x) => {
-                            const on = cs.some((c) => normCommune(c.c) === normCommune(x[1]));
+                            const on = cs.some((c) => communeKey(w, c.c) === `#${x.code}`);
+                            const before = x.before ? (i18n.language === 'ar' ? x.before.ar : x.before.fr) : null;
                             return (
-                              <label key={x[1]} className={`pl-cc${on ? ' on' : ''}`}>
-                                <input type="checkbox" checked={on} onChange={() => toggleC(w, x[1])} />
-                                {i18n.language === 'ar' && x[2] ? x[2] : x[1]}
+                              <label key={x.code} className={`pl-cc${on ? ' on' : ''}`}>
+                                <input type="checkbox" checked={on} onChange={() => toggleC(w, x.fr)} />
+                                {i18n.language === 'ar' && x.ar ? x.ar : x.fr}
+                                {before && <small className="muted"> · {t('common.communeBefore', { name: before })}</small>}
                               </label>
                             );
                           })}

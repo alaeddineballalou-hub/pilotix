@@ -1,5 +1,5 @@
 // A depot's form (name, place, default, active): Réglages › Dépôts and Produits & stock › Dépôts.
-import { communesOf } from '@pilotix/shared';
+import { communeListOf } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pageIsOn } from '../../lib/features';
@@ -25,7 +25,7 @@ export function DepotForm({ w, onClose }: { w: Wh | null; onClose: () => void })
   const save = useAction('admin.warehouses.save', { success: t('admin.settings.saved'), onDone: onClose });
   // archived (out of the lists, kept for the orders and the stock history): deleted later from Management › Archives
   const archive = useAction('archive.set', { success: (r) => (r.done ? t('admin.settings.depotArchived') : t('admin.settings.depotArchiveStock')), onDone: (r) => r.done && onClose() });
-  const communes = communesOf(v.wilayaId);
+  const communes = communeListOf(v.wilayaId);
   return (
     <Modal
       title={w ? t('admin.settings.depotEdit', { name: w.name }) : t('admin.settings.depotNew')}
@@ -60,7 +60,7 @@ export function DepotForm({ w, onClose }: { w: Wh | null; onClose: () => void })
           <input list="px-wh-communes" value={v.commune} maxLength={120} onChange={(e) => setV({ ...v, commune: e.target.value })} />
           <datalist id="px-wh-communes">
             {communes.map((c) => (
-              <option key={c[1]} value={c[1]} />
+              <option key={c.code} value={c.fr} label={c.before ? t('common.communeBefore', { name: c.before.fr }) : undefined} />
             ))}
           </datalist>
         </Field>

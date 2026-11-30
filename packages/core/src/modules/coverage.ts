@@ -5,7 +5,7 @@
 //  - « À corriger »: a company with an API whose tariffs were never imported (Pilot cannot know where it delivers).
 //  - Where a company delivers comes from the company itself (its tariffs and bureaus), imported again every night and
 //    with « Mettre à jour maintenant ». Our own livreurs' zone is set when they are set up (Livreurs).
-import { ALL_WILAYAS, communesOf, normCommune } from '@pilotix/shared';
+import { ALL_WILAYAS, communeListOf, findCommune, normCommune } from '@pilotix/shared';
 import { z } from 'zod';
 import { KINDS } from '../couriers/kinds';
 import { Db, num } from '../db';
@@ -58,12 +58,14 @@ export function soundKey(s: string | null | undefined): string {
 export function autoCommune(wilayaId: number, text: string | null | undefined): string | null {
   const k = soundKey(text);
   if (!k || k.length < 2) return null;
-  const list = communesOf(wilayaId);
-  const same = [...new Set(list.filter((c) => soundKey(c[1]) === k || (c[2] && soundKey(c[2]) === k)).map((c) => c[1]))];
+  const list = communeListOf(wilayaId);
+  // its official name, Arabic name, or a name it was known by (the official list, 30 Nov 2026)
+  const names = (c: (typeof list)[number]) => [c.fr, c.ar, ...c.old];
+  const same = [...new Set(list.filter((c) => names(c).some((x) => soundKey(x) === k)).map((c) => c.fr))];
   if (same.length) return same.length === 1 ? same[0] : null;
   const n = normCommune(text);
   if (n.length < 6 || /[\u0600-\u06ff]/.test(n)) return null;
-  const near = [...new Set(list.filter((c) => dist(n, normCommune(c[1])) <= 1).map((c) => c[1]))];
+  const near = [...new Set(list.filter((c) => names(c).some((x) => !/[\u0600-\u06ff]/.test(x) && dist(n, normCommune(x)) <= 1)).map((c) => c.fr))];
   return near.length === 1 ? near[0] : null;
 }
 
@@ -72,8 +74,9 @@ export function autoCommune(wilayaId: number, text: string | null | undefined): 
 export function officialCommune(wilayaId: number | null | undefined, text: string | null | undefined): string | null {
   const n = normCommune(text);
   if (!wilayaId || !n) return null;
-  const hit = communesOf(wilayaId).find((c) => normCommune(c[1]) === n || (c[2] && normCommune(c[2]) === n));
-  return hit ? hit[1] : autoCommune(wilayaId, text);
+  // its name or a name it was known by (« Mahelma » is Maalma), in the wilaya or the one it was part of before 2026
+  const hit = findCommune(wilayaId, text);
+  return hit ? hit.fr : autoCommune(wilayaId, text);
 }
 
 /** Each company: whether it delivers everywhere by itself, and its prices. */

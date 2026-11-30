@@ -1,5 +1,5 @@
 // "Nouvelle commande" / "Modifier la commande X" / "Échange pour X" — the .pxo order form of the original app.
-import { CM_CHANNELS, cmOnly, CONF_TODO, isAbandonedCheckout, communesOf, FOLLOW_LOCKED, normalizePhone, Order, origOf, SALES_CHANNELS, upsellOf, wilayaAndOld, WILAYAS } from '@pilotix/shared';
+import { CM_CHANNELS, cmOnly, CONF_TODO, isAbandonedCheckout, communeLabel, communeListOf, findCommune, FOLLOW_LOCKED, normalizePhone, Order, origOf, SALES_CHANNELS, upsellOf, wilayaAndOld, WILAYAS } from '@pilotix/shared';
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PromoField, usePromoCheck } from './PromoField';
@@ -330,7 +330,10 @@ function Form({ data, order, original, title, onClose, onSaved, prefill }: Order
       : null;
   const over = maxD !== null && disN > maxD;
 
-  const communes = wil === '' ? [] : communesOf(wil);
+  const communes = wil === '' ? [] : communeListOf(wil);
+  // the order's commune on the list, even written by an old name (« Mahelma » is Maalma): it keeps its text unless the
+  // agent picks another one, so saving never counts it as a new address
+  const curCommune = wil === '' ? null : findCommune(wil, commune);
   const ar = i18n.language === 'ar';
 
   // ---- validate and save
@@ -548,12 +551,16 @@ function Form({ data, order, original, title, onClose, onSaved, prefill }: Order
                 <Field label={t('orders.form.commune')}>
                   <select value={commune} onChange={(e) => setCommune(e.target.value)}>
                     <option value="">{t('orders.form.communePh')}</option>
-                    {commune && !communes.some((c) => c[1] === commune) && <option value={commune}>{commune}</option>}
-                    {communes.map((c) => (
-                      <option key={c[1]} value={c[1]}>
-                        {ar ? c[2] || c[1] : c[1]}
-                      </option>
-                    ))}
+                    {commune && !curCommune && <option value={commune}>{commune}</option>}
+                    {communes.map((c) => {
+                      // the 69 that changed a lot: the old name after it (a phone's own list cannot write it small)
+                      const l = communeLabel(c, ar);
+                      return (
+                        <option key={c.code} value={curCommune?.code === c.code ? commune : c.fr}>
+                          {l.before ? `${l.name} (${t('common.communeBefore', { name: l.before })})` : l.name}
+                        </option>
+                      );
+                    })}
                   </select>
                 </Field>
               )}

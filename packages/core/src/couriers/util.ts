@@ -1,5 +1,5 @@
 // HTTP and text helpers for the courier adapters (server only: global fetch).
-import { communesOf } from '@pilotix/shared';
+import { communesFiledUnder } from '@pilotix/shared';
 import { AppError } from '../rpc';
 import { publicFetch } from '../publicfetch';
 
@@ -307,27 +307,33 @@ export const listClock = { now: () => Date.now() };
 export interface CommuneName {
   name: string;
   ar?: string | null;
+  /** names it was known by (our own communes: Pilotix's list before the official one, 30 Nov 2026) */
+  old?: string[] | null;
 }
 
-/** Pilotix's own communes of a wilaya (French and Arabic names: the landing page shows the Arabic one). */
-export const ourCommunes = (wilayaId: number): CommuneName[] => communesOf(wilayaId).map(([, name, ar]) => ({ name, ar }));
+/** Pilotix's own communes, as a company files them under this wilaya (a company that counts 58 wilayas: an old
+ *  wilaya with the communes that went to its new wilayas in 2026). Official names, with the names they were known by. */
+export const ourCommunes = (wilayaId: number): CommuneName[] => communesFiledUnder(wilayaId).map((c) => ({ name: c.fr, ar: c.ar, old: c.old }));
 
-/** Pilotix's commune for a name (the same name, or the same sound; an Arabic name: the same Arabic name). */
+/** All the names a commune is known by, Latin or Arabic (its name first). */
+const latinNames = (o: CommuneName) => [o.name, ...(o.old ?? []).filter((n) => !isArabic(n))];
+const arabicNames = (o: CommuneName) => [...(o.ar ? [o.ar] : []), ...(o.old ?? []).filter(isArabic)];
+
+/** Pilotix's commune for a name (its name or a name it was known by: the same letters, or the same sound; an Arabic
+ *  name: the same Arabic name). */
 function ourOne(name: string, ours: CommuneName[]): CommuneName | undefined {
-  if (isArabic(name)) return ours.find((o) => o.ar && arKey(o.ar) === arKey(name));
+  if (isArabic(name)) return ours.find((o) => arabicNames(o).some((n) => arKey(n) === arKey(name)));
   const a = squash(name);
   if (!a) return undefined;
-  return ours.find((o) => squash(o.name) === a) ?? ours.find((o) => soundKey(o.name) === soundKey(name));
+  return ours.find((o) => latinNames(o).some((n) => squash(n) === a)) ?? ours.find((o) => latinNames(o).some((n) => soundKey(n) === soundKey(name)));
 }
 
 /**
  * Other names a company uses for one of our communes that none of the rules below finds: by wilaya, our official name →
- * the company's names. The owner links them one by one (28 Nov 2026, PX1465: ZR writes « Maalma » for Mahelma, Alger:
- * « just link this for now », the whole list is reviewed later).
+ * the company's names. The owner links them one by one. Since the official list (30 Nov 2026) none is needed: ZR's
+ * « Maalma » (28 Nov, PX1465) is Mahelma's official name.
  */
-const OTHER_NAMES: Record<number, Record<string, string[]>> = {
-  16: { Mahelma: ['Maalma'] },
-};
+const OTHER_NAMES: Record<number, Record<string, string[]>> = {};
 
 /**
  * The delivery company's commune for ours, found by Pilotix alone, for every company (22 Nov 2026, the owner: nobody
@@ -347,9 +353,16 @@ export function matchCommune<T extends CommuneName>(name: string, list: T[], wil
   const self = ourOne(want, ours);
   const others = ours.filter((o) => o !== self);
   const ar = isArabic(want) ? want : (self?.ar ?? '');
-  /** this company name is another commune of ours */
+  /** this company name is another commune of ours (its name or a name it was known by) */
   const other = (x: T) =>
-    others.some((o) => squash(o.name) === squash(x.name) || soundKey(o.name) === soundKey(x.name) || (!!o.ar && !!x.ar && arKey(o.ar) === arKey(x.ar)));
+    others.some(
+      (o) =>
+        latinNames(o).some((n) => squash(n) === squash(x.name) || soundKey(n) === soundKey(x.name)) ||
+        (!!x.ar && arabicNames(o).some((n) => arKey(n) === arKey(x.ar))),
+    );
+  // the name asked, then our commune's official name and the names it was known by (« Mahelma » is found as ZR's
+  // « Maalma », its official name since 30 Nov 2026)
+  const tries = [...new Set([want, ...(self ? latinNames(self) : [])])].filter((n) => !isArabic(n));
   const one = (c: T[]) => {
     const u = [...new Set(c)];
     return u.length === 1 && !other(u[0]) ? u[0] : null;
@@ -358,23 +371,29 @@ export function matchCommune<T extends CommuneName>(name: string, list: T[], wil
   const linked = self && wilayaId ? (OTHER_NAMES[wilayaId]?.[self.name] ?? []) : [];
   const link = linked.length ? list.find((x) => linked.some((n) => squash(n) === squash(x.name))) : undefined;
   if (link) return link;
-  if (!isArabic(want)) {
-    const a = squash(want);
-    const same = list.find((x) => squash(x.name) === a);
-    if (same) return same;
-    const k = soundKey(want);
+  for (const n of tries) {
+    const a = squash(n);
+    const same = a ? list.find((x) => squash(x.name) === a) : undefined;
+    if (same && !other(same)) return same;
+  }
+  for (const n of tries) {
+    const k = soundKey(n);
     const s = k.length >= 3 ? one(list.filter((x) => soundKey(x.name) === k)) : null;
     if (s) return s;
   }
-  const k = arKey(ar);
-  if (k.length >= 2) {
+  for (const n of [...new Set([ar, ...(self ? arabicNames(self) : [])])]) {
+    const k = arKey(n);
+    if (k.length < 2) continue;
     const r = one(list.filter((x) => !!x.ar && arKey(x.ar) === k));
     if (r) return r;
   }
-  if (isArabic(want)) return null;
-  const close = bestMatch(want, list.map((x) => x.name));
-  const hit = close ? list.find((x) => x.name === close) : undefined;
-  return hit && !other(hit) ? hit : null;
+  if (isArabic(want) && !self) return null;
+  for (const n of tries) {
+    const close = bestMatch(n, list.map((x) => x.name));
+    const hit = close ? list.find((x) => x.name === close) : undefined;
+    if (hit && !other(hit)) return hit;
+  }
+  return null;
 }
 
 /** The names of `list` closest to `name` (fewest letters to change, at most a third of it): « did you mean ». */

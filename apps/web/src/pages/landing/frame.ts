@@ -1,6 +1,6 @@
 // A landing page shown inside Pilotix (editor preview, or the page itself in the demo) asks the window around it for
 // the communes of a wilaya and, in the demo, sends its order through it, as the real page does to the server.
-import { communesOf } from '@pilotix/shared';
+import { communeListOf } from '@pilotix/shared';
 import { RefObject, useEffect } from 'react';
 import { rpc } from '../../lib/backend';
 
@@ -19,7 +19,8 @@ export function useLandingFrame(
         return;
       }
       let r: unknown = null;
-      if (m.lp === 'geo') r = communesOf(Number(m.body)).map((c) => [c[1], c[2]]);
+      // as the server sends it: [French name, Arabic name, old Arabic name of the 69 big renames]
+      if (m.lp === 'geo') r = communeListOf(Number(m.body)).map((c) => (c.before?.ar ? [c.fr, c.ar, c.before.ar] : [c.fr, c.ar]));
       else if (m.lp === 'order' && onOrder) r = await onOrder(String(m.slug), m.body).catch(() => null);
       else if (m.lp === 'lead' && onOrder) r = await demoCapture(String(m.slug), m.body).catch(() => null);
       // Referral › Code promo: the page's code field, checked like the server does

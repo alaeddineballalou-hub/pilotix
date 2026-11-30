@@ -3,7 +3,7 @@
 // Pilot Message, where Dellal continues the sale — and hides spam, insults and phone numbers (competitors copy them).
 // The same rules run on the server (Claude through ctx.server.dellal), in the Pilotix preview opened in Claude
 // (ctx.dellalAi) and, without AI, with a small rule-based "demo brain", so the preview shows the whole flow.
-import { COMMUNES, normalizePhone, WILAYAS_AR } from '@pilotix/shared';
+import { findCommune, normalizePhone, WILAYAS_AR } from '@pilotix/shared';
 import { z } from 'zod';
 import { guideText, readGuide } from './guide';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -334,7 +334,7 @@ async function gatherFacts(ctx: Ctx, c: CommentLike): Promise<CmFacts> {
         wilaya: where.wilaya,
         commune: where.commune,
         wilayaAr: WILAYAS_AR[where.wilayaId] ?? where.wilaya,
-        communeAr: where.commune ? COMMUNES.find((x) => x[0] === where.wilayaId && x[1] === where.commune)?.[2] ?? null : null,
+        communeAr: where.commune ? findCommune(where.wilayaId, where.commune)?.ar ?? null : null,
         home: fee?.home_delivery ?? null,
         desk: fee?.stopdesk ?? null,
       }
