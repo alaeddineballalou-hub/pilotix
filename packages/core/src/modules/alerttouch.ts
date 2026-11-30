@@ -62,3 +62,25 @@ export const relivreSql = (o: string) => `EXISTS (SELECT 1 ${relivres(o)})`;
 export const relivreurSql = (o: string) => `(SELECT r.user_id ${relivres(o)} ORDER BY r.at DESC, r.id DESC LIMIT 1)`;
 /** when its first alert came */
 export const firstAlertSql = firstAlert;
+
+// « Commandes sauvées » (the owner, 30 Nov 2026: « we name it order sauvé, either by swap or by réclamation », « always
+// by delivered »): a delivered order saved by the team — its last alert sent back with « Relivrer » (the réclamation to
+// deliver again), or another customer's parcel it got by a swap instead of going back. Paid to the one who saved it.
+
+/** the line « Colis swappé depuis … » that gave the order its parcel, still true (no « Annuler le swap » since) */
+const swapIns = (o: string) => `FROM order_events s
+   WHERE s.order_id = ${o}.id AND s.kind = 'follow_status' AND s.data->>'swap_from' IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM order_events u WHERE u.order_id = ${o}.id AND u.kind = 'follow_status' AND u.data->>'unswap' IS NOT NULL AND u.at >= s.at)`;
+/** the order got its parcel by a swap: another customer's parcel, given to it instead of going back */
+export const swappedInSql = (o: string) => `EXISTS (SELECT 1 ${swapIns(o)})`;
+/** the order whose customer did not take the parcel (the swap's first order), its id */
+export const swapFromSql = (o: string) => `(SELECT (s.data->>'swap_from')::bigint ${swapIns(o)} ORDER BY s.at DESC, s.id DESC LIMIT 1)`;
+/** who made that swap: the person who pressed « Swap » (or « J’ai fait le swap dans ZR »); one Pilotix saw alone in the
+ *  company's space: the person who closed the first order's alert « Perdu » (he decided it); else nobody */
+export const swapperSql = (o: string) => `(SELECT coalesce(s.user_id, (SELECT l.user_id FROM order_events l
+     WHERE l.order_id = (s.data->>'swap_from')::bigint AND l.kind = 'suivi_motif' AND l.from_value = 'lost' AND l.user_id IS NOT NULL
+     ORDER BY l.at DESC, l.id DESC LIMIT 1)) ${swapIns(o)} ORDER BY s.at DESC, s.id DESC LIMIT 1)`;
+/** saved: « Relivrer » on its last alert, or a swap — a « Commande sauvée » once delivered */
+export const savedSql = (o: string) => `(${relivreSql(o)} OR ${swappedInSql(o)})`;
+/** who saved it (« Sauvée par », the one paid): the one who pressed « Relivrer », else the one who made the swap */
+export const saverSql = (o: string) => `coalesce(${relivreurSql(o)}, CASE WHEN ${swappedInSql(o)} THEN ${swapperSql(o)} END)`;

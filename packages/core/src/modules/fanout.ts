@@ -180,7 +180,9 @@ const SUIVI_SORT: Record<string, { key: Key; dir: 'asc' | 'desc' }> = {
   alertes: { key: (r) => r.updatedAt ?? null, dir: 'asc' },
   alertes_new: { key: (r) => r.updatedAt ?? null, dir: 'asc' },
   alertes_encours: { key: (r) => r.updatedAt ?? null, dir: 'asc' },
-  traites: { key: (r) => r.updatedAt ?? null, dir: 'desc' },
+  // « Commandes sauvées »: the last delivered first
+  traites: { key: (r) => r.deliveredAt ?? null, dir: 'desc' },
+  resolus: { key: (r) => r.deliveredAt ?? null, dir: 'desc' },
   livres: { key: (r) => r.deliveredAt ?? null, dir: 'desc' },
   annules: { key: (r) => r.updatedAt ?? null, dir: 'desc' },
   swap: { key: (r) => r.updatedAt ?? null, dir: 'desc' },

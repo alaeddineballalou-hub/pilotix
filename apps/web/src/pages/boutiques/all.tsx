@@ -462,7 +462,7 @@ export function BoutiquesSuivi(props: PageProps) {
     bar: <AllBar f={f} set={set} clear={clear} show={['agent', 'product', 'company', 'livreur', 'wilaya', 'dates']} agentKind="follow" />,
     input,
     counts: keptInput(kept),
-    // « Alertes » opens the alerts' row every user has (Nouvelles alertes · Alertes en cours · Alertes traitées ·
+    // « Alertes » opens the alerts' row every user has (Nouvelles alertes · Alertes en cours · Commandes sauvées ·
     // Réclamation, the owner, 30 Nov 2026), every boutique's réclamations in one list too
     tabs: ['enlivraison', 'alertes', 'livres', 'annules'],
   };

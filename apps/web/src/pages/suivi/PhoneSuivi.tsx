@@ -30,7 +30,11 @@ import { ScoreChip } from '../../ui/clientScore';
 import { PhoneOf } from '../../ui/PhoneOf';
 
 export type AlertClock = { kind: 'call' | 'solve'; dueAt: string; left: number; state: 'ok' | 'soon' | 'late' };
-export type PExtra = { rotateAt?: number | null; stuck?: import('./Stuck').StuckInfo | null; motif?: { outcome: 'resolved' | 'lost'; label: string } | null; clock?: AlertClock | null; tries?: AlertTries | null; companyKind: string | null; livreurPhone: string | null; alertReason: string | null; claim: PClaim | null };
+export type PExtra = { rotateAt?: number | null; stuck?: import('./Stuck').StuckInfo | null; motif?: { outcome: 'resolved' | 'lost'; label: string } | null; clock?: AlertClock | null; tries?: AlertTries | null; companyKind: string | null; livreurPhone: string | null; alertReason: string | null; claim: PClaim | null } & PSaved;
+/** « Commandes sauvées » (the owner, 30 Nov 2026): who saved the order and how (« Relivrer », or a swap from `swapFrom`);
+ *  `swapBlock`: ZR would take a swap of it, but the owner's rule says not yet (the customer did not cancel, the calls are
+ *  not all made) */
+export type PSaved = { savedBy?: string | null; savedHow?: 'relivrer' | 'swap' | null; swapFrom?: string | null; swapBlock?: string | null };
 /** the parcel's last réclamation; `extStatus`: the company's own words for where it stands (ZR: « Traitée »…) */
 export type PClaim = { id: number; status: string; createdAt: string; sentAt: string | null; reason?: string; extStatus?: string | null; company?: string | null };
 
@@ -123,6 +127,11 @@ export function ParcelCards({ rows, extra, reasonOf, empty, onOpen, act }: { row
                 <div className="pxs-clk">
                   <MotifChip m={x.motif} />
                   <ClaimAnswer o={o} c={x.claim} />
+                </div>
+              )}
+              {x?.savedHow && (
+                <div className="pxs-clk">
+                  <SavedChip x={x} />
                 </div>
               )}
               {x?.stuck && (
@@ -662,20 +671,33 @@ export function CancelSheet({ o, tries, busy, onOk, onClose }: { o: Order; tries
   );
 }
 
-/** « Traité · Résolu · Nouvelle date » on a treated parcel. */
 /**
- * « Alertes traitées » (the owner, 30 Nov 2026): a parcel sent back with « Relivrer » says where its réclamation stands
- * at the company, in the company's words (ZR: « En attente de traitement », « Réclamation en traitement », « Traitée »).
+ * A parcel sent back with « Relivrer », still on the road, says where its réclamation stands at the company, in the
+ * company's words (ZR: « En attente de traitement », « Réclamation en traitement », « Traitée ») — the owner, 30 Nov 2026.
  */
 export function ClaimAnswer({ o, c }: { o: Order; c?: PClaim | null }) {
   const { t } = useTranslation();
-  if (!c || o.subStatus !== 'alert_traitee') return null;
+  if (!c || o.subStatus !== 'alert_traitee' || !['out_for_delivery', 'shipped', 'failed'].includes(o.followStatus ?? '')) return null;
   const words = c.extStatus?.trim() || t(`suivi.rec.status.${c.status}`, { defaultValue: c.status });
   const tone = c.status === 'lost' ? 'late' : c.status === 'resolved' ? '' : 'soon';
   return (
     <span className={`sv-clock ${tone}`} title={t('suivi.traites.claimTip')}>
       <Icon name="refresh" />
       {c.company ? t('suivi.traites.claim', { co: c.company, v: words }) : words}
+    </span>
+  );
+}
+
+/** « Commandes sauvées »: how the order was saved and by whom — « Relivrer · Sauvée par Rayan », « Swap de PX1445 · Sauvée
+ *  par Rayan » (the owner, 30 Nov 2026: « either by swap or by réclamation », always delivered). */
+export function SavedChip({ x }: { x?: PSaved | null }) {
+  const { t } = useTranslation();
+  if (!x?.savedHow) return null;
+  const how = x.savedHow === 'relivrer' ? t('suivi.saved.relivrer') : x.swapFrom ? t('suivi.saved.swap', { ref: x.swapFrom }) : t('suivi.saved.swapNoRef');
+  return (
+    <span className="sv-clock ok" title={t('suivi.saved.tip')}>
+      <Icon name={x.savedHow === 'relivrer' ? 'refresh' : 'swap'} />
+      <span dir="auto">{x.savedBy ? `${how} · ${t('suivi.saved.by', { name: x.savedBy })}` : how}</span>
     </span>
   );
 }

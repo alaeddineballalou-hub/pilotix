@@ -1,7 +1,7 @@
-// One Suivi row for everyone, the agency's (the owner, 30 Nov 2026): Nouvelles alertes › Alertes en cours › Alertes
-// traitées › Réclamation. Its Réclamation shows which ones the « Relivrer » button made, filters by team in the seller's
-// view, and puts every seller's réclamations in one list on an agency's « Tous les vendeurs »; each line of « Alertes
-// traitées » says where its réclamation stands at the company (ZR's own words).
+// One Suivi row for everyone, the agency's (the owner, 30 Nov 2026): Nouvelles alertes › Alertes en cours › Commandes
+// sauvées › Réclamation. Its Réclamation shows which ones the « Relivrer » button made, filters by team in the seller's
+// view, and puts every seller's réclamations in one list on an agency's « Tous les vendeurs »; a parcel sent back with
+// « Relivrer » says where its réclamation stands at the company (ZR's own words) while on the road.
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db, setSetting } from '../index';
@@ -53,18 +53,29 @@ test('« Relivrer »: its réclamation is marked « Relivrer » (with the motif 
   assert.equal((await claimsOf(suivi)).find((c) => c.id === hand.id).byRelivrer, false, 'made with « Réclamation », by hand');
 });
 
-test('« Alertes traitées »: each line says where its réclamation stands at the company (ZR’s own words)', async () => {
+test('« Relivrer »: on the road its line says where its réclamation stands (ZR’s own words); delivered, a « Commande sauvée »', async () => {
   const id = await freshAlert();
   const motifs: any = await call('suivi.motifs', suivi, {});
   const m = motifs.resolved.find((x: any) => x.on && !x.date);
   await call('suivi.resolve', suivi, { id, outcome: 'resolved', motif: m.key, relance: true });
-  const l: any = await call('suivi.list', suivi, { tab: 'traites', pageSize: 500 });
-  assert.ok(l.rows.some((x: any) => x.id === id), 'relivrée: in « Alertes traitées »');
-  const c = l.extra[id].claim;
+  // back on the road: not saved yet (the owner, 30 Nov 2026: « only the alerts treated by the team and delivered »)
+  const sauvees = async () => (await call('suivi.list', suivi, { tab: 'traites', pageSize: 500 })) as any;
+  assert.ok(!(await sauvees()).rows.some((x: any) => x.id === id), 'on the road: not in « Commandes sauvées »');
+  const ref = (await db.query('SELECT ref FROM orders WHERE id = $1', [id]))[0].ref;
+  const road: any = await call('suivi.list', suivi, { tab: 'enlivraison', q: ref });
+  const c = road.extra[id].claim;
   assert.equal(c.reason, 'relivrer');
   // (the demo company answers as ZR does when a réclamation arrives)
   assert.equal(c.extStatus, 'En attente de traitement');
   assert.ok(c.company);
+  // delivered: saved by the one who pressed « Relivrer », in the row's number too
+  await db.query(`UPDATE orders SET follow_status = 'delivered', sub_status = NULL, delivered_at = now() WHERE id = $1`, [id]);
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES ($1, NULL, 'follow_status', 'out_for_delivery', 'delivered', 'ZR : Livré', now())`, [id]);
+  const l = await sauvees();
+  assert.ok(l.rows.some((x: any) => x.id === id), 'delivered: in « Commandes sauvées »');
+  assert.equal(l.extra[id].savedHow, 'relivrer');
+  assert.equal(l.extra[id].savedBy, suivi.session.profile.name);
+  assert.equal(((await call('suivi.counts', suivi, {})) as any).traites, l.total, 'the row’s number is the list’s');
 });
 
 test('Réclamation by team (the seller’s view): the réclamations its people made or on the parcels they follow', async () => {

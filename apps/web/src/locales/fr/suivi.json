@@ -15,7 +15,7 @@
     "alertes_encours": "Alertes en cours",
     "resolus": "Résolu",
     "traites": "Traités",
-    "traitesAlert": "Alertes traitées",
+    "traitesAlert": "Commandes sauvées",
     "livres": "Livrés",
     "annules": "Annulés",
     "reclamation": "Réclamation",
@@ -34,7 +34,7 @@
   "kpiSub": {
     "enlivraison": "tous les colis en cours",
     "alertes": "à traiter",
-    "traites": "en route après l’alerte",
+    "traites": "livrées après Relivrer ou un swap",
     "livres": "30 derniers jours",
     "annules": "en retour + swappés",
     "bloques": "sans nouvelles"
@@ -46,7 +46,7 @@
     "alertes": "Colis signalés par la société de livraison ou le livreur (les statuts choisis dans Préférences › Alertes du Suivi). Appelez le client, puis « Traiter » ou « Client annule ».",
     "alertes_new": "Les alertes que personne n’a encore traitées : appelez le client.",
     "alertes_encours": "Les alertes sur lesquelles quelqu’un travaille déjà (appel, note…). Finissez par « Traiter » ou « Client annule ».",
-    "traites": "Alertes déjà traitées : le colis est reparti. Il sort d’ici quand il est livré ou annulé.",
+    "traites": "Commandes sauvées par l’équipe ces 30 jours : livrées après « Relivrer » ou après un swap. Un colis relivré encore en route se suit dans Réclamation.",
     "livres": "Colis livrés ces 30 derniers jours.",
     "annules": "Colis annulés par le client, encore chez ZR ou le livreur, en route vers le dépôt. Pour en donner un directement à un autre client : menu Suivi → Swap.",
     "swap": "Les colis qu’un swap peut prendre maintenant. ZR : tant qu’il l’accepte (« Commande annulée » ou « Ne répond pas 3 », avant le retour), ZR le fait par API en un clic. Autres sociétés et nos livreurs : les colis en retour. En dessous : les colis déjà swappés.",
@@ -56,7 +56,7 @@
     "alertes": "Aucune alerte à traiter.",
     "alertes_new": "Aucune nouvelle alerte.",
     "alertes_encours": "Aucune alerte en cours.",
-    "traites": "Aucune alerte traitée en cours.",
+    "traites": "Aucune commande sauvée ces 30 jours.",
     "livres": "Aucun colis livré ces 30 derniers jours.",
     "annules": "Aucun colis annulé en retour.",
     "swap": "Aucun colis annulé chez ZR ou un livreur pour le moment.",
@@ -1011,5 +1011,12 @@
   "traites": {
     "claim": "Réclamation {{co}} : {{v}}",
     "claimTip": "Où en est la réclamation « Relivrer » chez la société, avec ses propres mots"
+  },
+  "saved": {
+    "relivrer": "Relivrer",
+    "swap": "Swap de {{ref}}",
+    "swapNoRef": "Swap",
+    "by": "Sauvée par {{name}}",
+    "tip": "Sauvée par l’équipe : livrée après « Relivrer » ou après un swap (payée à cette personne)"
   }
 }

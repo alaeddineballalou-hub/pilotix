@@ -455,7 +455,8 @@ async function watchedParcels(ctx: Ctx, c: CompanyRow, onlyIds?: number[]) {
 
 /** `full`: the sync every 30 minutes (not the fast one every 5): it also reads, in turn, the finished parcels the company
  *  has not paid yet (WATCH_SQL); a webhook or a single parcel (`onlyIds`) reads them at once. */
-async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario?: FollowStatus, full = false) {
+/** `by`: the person who asked this read (« J’ai fait le swap dans ZR »): a swap seen now is his (« Sauvée par », his pay) */
+async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario?: FollowStatus, full = false, by: number | null = null) {
   if (scenario && (ctx.server || (ctx.shop && !ctx.shop.demo))) throw forbidden('Simulation réservée à la démo');
   // by_courier: an « En retour » the company itself gave (not the Suivi's): the company may correct it
   const parcels = await ctx.db.query(
@@ -543,7 +544,7 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     // swapped in the company's own space (ZR › « Swaps »): the parcel goes to its new customer's order, its statuses and
     // prices are read there from now on (the next read)
     if (a.swapped && !endedIds.has(a.id) && !watchIds.has(a.id)) {
-      const moved = await catchSwapSeen(ctx, c, a.id, a.swapped);
+      const moved = await catchSwapSeen(ctx, c, a.id, a.swapped, by);
       if (moved) {
         swaps.push(moved);
         changed++;
@@ -793,7 +794,7 @@ async function courierTriesSeen(db: Db, ids: number[]): Promise<Map<number, numb
  * None found: said once on the order, looked for again at each read (an order made or fixed later is caught then).
  * Returns « PX1329 → PX1392 », or null.
  */
-export async function catchSwapSeen(ctx: Ctx, c: CompanyRow, aId: number, seen: CourierSwapSeen): Promise<string | null> {
+export async function catchSwapSeen(ctx: Ctx, c: CompanyRow, aId: number, seen: CourierSwapSeen, by: number | null = null): Promise<string | null> {
   const A0 = (await ctx.db.query('SELECT id, ref, phone, phone2, follow_status, shipped_at, wilaya_id FROM orders WHERE id = $1', [aId]))[0];
   if (!A0?.shipped_at || !(SWAP_FROM as readonly string[]).includes(A0.follow_status ?? '')) return null;
   const phones = [...new Set(seen.phones.map((x) => normalizePhone(x)).filter((x): x is string => !!x))];
@@ -847,7 +848,8 @@ export async function catchSwapSeen(ctx: Ctx, c: CompanyRow, aId: number, seen: 
     const sameWilaya = num(A.wilaya_id) === num(B.wilaya_id);
     const total = Math.round(num(B.total));
     await writeSwap(tx, A, B, {
-      me: null,
+      // the person who said « J’ai fait le swap dans ZR » made it (seen by Pilotix alone: nobody)
+      me: by,
       sent: { extId: null, parcelExtId: seen.extId ?? (A.ext_id as string | null) ?? null, tracking: seen.tracking ?? String(A.tracking) },
       how: ` · fait dans l’espace ${c.name}, vu par Pilotix`,
       swapFee: (sameWilaya ? sw.same : sw.other) ?? 0,
@@ -1708,7 +1710,7 @@ export const deliveryProcs = {
     if (!o.companyId || !o.tracking) throw bad(`${o.ref} : pas de colis chez une société`);
     const c = await companyOr404(ctx.db, o.companyId);
     if (!KINDS[c.kind]?.api || isDemo(ctx)) return { changed: 0, swaps: [] as string[] };
-    const r = (await syncCompany(ctx, c, [orderId])) as { changed: number; errors?: { ref: string; error: string }[]; swaps?: string[] };
+    const r = (await syncCompany(ctx, c, [orderId], undefined, false, ctx.session.profile.id)) as { changed: number; errors?: { ref: string; error: string }[]; swaps?: string[] };
     if (r.changed) ctx.emit({ type: 'orders' });
     if (r.errors?.[0]) throw bad(r.errors[0].error);
     return { changed: r.changed, swaps: r.swaps ?? [] };

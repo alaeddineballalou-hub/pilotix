@@ -15,7 +15,7 @@
     "alertes_encours": "Alerts in progress",
     "resolus": "Solved",
     "traites": "Handled",
-    "traitesAlert": "Handled alerts",
+    "traitesAlert": "Saved orders",
     "livres": "Delivered",
     "annules": "Cancelled",
     "reclamation": "Claims",
@@ -34,7 +34,7 @@
   "kpiSub": {
     "enlivraison": "all active parcels",
     "alertes": "to handle",
-    "traites": "back on the road after the alert",
+    "traites": "delivered after Deliver again or a swap",
     "livres": "last 30 days",
     "annules": "returning + swapped",
     "bloques": "no news"
@@ -46,7 +46,7 @@
     "alertes": "Parcels flagged by the delivery company or the livreur (the statuses chosen in Preferences › Suivi alerts). Call the customer, then “Treat” or “Customer cancels”.",
     "alertes_new": "Alerts nobody has worked on yet: call the customer.",
     "alertes_encours": "Alerts someone is already working on (a call, a note…). Finish with « Treat » or « Customer cancels ».",
-    "traites": "Alerts already handled: the parcel is back on the road. It leaves this list once delivered or cancelled.",
+    "traites": "Orders the team saved these 30 days: delivered after « Deliver again » or after a swap. A parcel sent again and still on the road is followed in Claims.",
     "livres": "Parcels delivered in the last 30 days.",
     "annules": "Parcels cancelled by the customer, still with the courier or the livreur, on their way back to the depot. To give one directly to another customer: Suivi → Swap.",
     "swap": "The parcels a swap can take now. ZR: while it accepts it (« Commande annulée » or « Ne répond pas 3 », before the return), ZR makes it through its API in one click. Other companies and our livreurs: the parcels coming back. Below: the parcels already swapped.",
@@ -56,7 +56,7 @@
     "alertes": "No alert to handle.",
     "alertes_new": "No new alerts.",
     "alertes_encours": "No alerts in progress.",
-    "traites": "No handled alert in progress.",
+    "traites": "No saved order these 30 days.",
     "livres": "No parcel delivered in the last 30 days.",
     "annules": "No cancelled parcel on its way back.",
     "swap": "No cancelled parcel with a courier or a livreur right now.",
@@ -1011,5 +1011,12 @@
   "traites": {
     "claim": "{{co}} claim: {{v}}",
     "claimTip": "Where the « Deliver again » claim stands at the company, in its own words"
+  },
+  "saved": {
+    "relivrer": "Deliver again",
+    "swap": "Swap from {{ref}}",
+    "swapNoRef": "Swap",
+    "by": "Saved by {{name}}",
+    "tip": "Saved by the team: delivered after « Deliver again » or after a swap (paid to this person)"
   }
 }

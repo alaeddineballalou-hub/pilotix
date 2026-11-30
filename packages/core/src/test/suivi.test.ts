@@ -95,8 +95,12 @@ test('suivi: treat an alert → back on the road with alert_traitee', async () =
   const o: any = await call('suivi.treat', ctx, { id: oid, what: 'date', date: '2026-10-25', note: 'après 17 h' });
   assert.equal(o.followStatus, 'out_for_delivery');
   assert.equal(o.subStatus, 'alert_traitee');
+  // back on the road: not a « Commande sauvée » until delivered (the owner, 30 Nov 2026) — followed in En livraison
   const traites: any = await call('suivi.list', ctx, { tab: 'traites' });
-  assert.ok(traites.rows.some((x: any) => x.id === oid));
+  assert.ok(!traites.rows.some((x: any) => x.id === oid), 'not saved while on the road');
+  const ref = (await db.query('SELECT ref FROM orders WHERE id = $1', [oid]))[0].ref;
+  const road: any = await call('suivi.list', ctx, { tab: 'enlivraison', q: ref });
+  assert.ok(road.rows.some((x: any) => x.id === oid), 'in En livraison');
   const again: any = await call('suivi.act', ctx, { id: oid, action: 'realert' });
   assert.equal(again.followStatus, 'alert');
 });

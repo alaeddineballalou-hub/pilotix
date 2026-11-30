@@ -233,7 +233,9 @@ test('« Traiter »: Résolu (back on the road, the livreur asked to deliver aga
   assert.ok(r.claim, r.claimError ?? 'a claim');
   assert.equal(r.claim.reason, 'relivrer');
   assert.ok(r.claim.livreurId, 'to our livreur');
-  const tl = (await call('suivi.list', suivi, { tab: 'traites', pageSize: 500 })) as any;
+  // on the road again (En livraison — « Commandes sauvées » once delivered), with its motif
+  const refA = (await db.query('SELECT ref FROM orders WHERE id = $1', [a]))[0].ref;
+  const tl = (await call('suivi.list', suivi, { tab: 'enlivraison', q: refA })) as any;
   assert.deepEqual(tl.extra[a].motif, { outcome: 'resolved', label: 'Nouvelle date de livraison' });
   // Perdu: the customer said it himself (no calls needed)
   const b = await mk();

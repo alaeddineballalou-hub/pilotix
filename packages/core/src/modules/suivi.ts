@@ -17,11 +17,11 @@ import { KINDS } from '../couriers/kinds';
 import { type CommuneName, intl, matchCommune } from '../couriers/util';
 import { demoClaimFound, demoClaimState } from '../couriers/demo';
 import { SUB_ERREUR } from '../couriers/alertstart';
-import { actedAtSql, relivreSql, relivreurSql } from './alerttouch';
+import { actedAtSql, relivreSql, saverSql, savedSql, swapFromSql } from './alerttouch';
 import { tellGiven, tellTaken } from './inbox';
 import type { ClaimCategory, ClaimFound, ClaimMessage, ClaimSent, ClaimState, ParcelInfo, SwapSent } from '../couriers/types';
 import type { CourierKind } from '@pilotix/shared';
-import { itemsKey, oldWilaya, sameOldWilaya, SWAP_API_KINDS, SWAP_SAME_WILAYA_ONLY, swapWayOf, wilayaFamily, WILAYAS } from '@pilotix/shared';
+import { itemsKey, oldWilaya, sameOldWilaya, SWAP_API_KINDS, SWAP_SAME_WILAYA_ONLY, swapWayOf, wilayaFamily, WILAYAS, zrSwapSituation } from '@pilotix/shared';
 import { withNewWilayas } from '../newwilayas';
 
 const id = z.number().int().positive();
@@ -69,10 +69,11 @@ function tabFilter(tab: SuiviTab, now: number, agency = false): Partial<ListInpu
       // the problems to fix (the ids come from alertSplit): an alert marked « erreur » by the company's words
       return { follow: ['alert'], sort: 'updated_at', dir: 'asc' };
     case 'resolus':
-      // the ids come from resolvedIds (suivi.list): delivered after an alert, these 30 days
-      return { follow: ['delivered'], dateField: 'delivered_at', from: new Date(now - 30 * DAY).toISOString(), sort: 'delivered_at', dir: 'desc' };
     case 'traites':
-      return { follow: ['out_for_delivery', 'shipped', 'failed'], subStatus: 'alert_traitee', sort: 'updated_at', dir: 'desc' };
+      // « Commandes sauvées » (the owner, 30 Nov 2026; it was « Alertes traitées », before that « Résolu »): the ids come
+      // from savedIds (suivi.list) — delivered after « Relivrer » or a swap, these 30 days. A parcel relivrée and still on
+      // the road is followed in Réclamation (its « Relivrer » réclamation) and in En livraison, no longer here
+      return { follow: ['delivered'], dateField: 'delivered_at', from: new Date(now - 30 * DAY).toISOString(), sort: 'delivered_at', dir: 'desc' };
     case 'livres':
       return { follow: ['delivered'], dateField: 'delivered_at', from: new Date(now - 30 * DAY).toISOString(), sort: 'delivered_at', dir: 'desc' };
     case 'annules':
@@ -174,6 +175,8 @@ export interface SuiviRowExtra {
   alertReason: string | null;
   /** when the alert goes to another agent if nobody acts (Affectation › rotation), ms; null: it will not move */
   rotateAt: number | null;
+  /** ZR would take a swap of it, but the owner's rule says not yet (swapGate): why, in plain words; null: no block */
+  swapBlock?: string | null;
 }
 
 async function extras(ctx: Ctx, orders: Order[], now = ctx.now()): Promise<Record<number, SuiviRowExtra>> {
@@ -213,6 +216,9 @@ async function extras(ctx: Ctx, orders: Order[], now = ctx.now()): Promise<Recor
       rotateAt: rot.get(num(r.id)) ?? null,
     };
   }
+  // « Swap »: shown only when the owner's rule lets it (swapGate)
+  const swappable = orders.filter((o) => o.swapWay === 'api').map((o) => o.id);
+  for (const [id, why] of await swapGate(ctx, swappable)) if (out[id]) out[id].swapBlock = why;
   return out;
 }
 
@@ -239,7 +245,42 @@ async function swappableIds(ctx: Ctx): Promise<number[]> {
      WHERE o.shipped_at IS NOT NULL AND o.follow_status IN ('shipped','out_for_delivery','failed','alert','returning')${andSql(queueSql(ctx, readQueue(ctx)))}
      ORDER BY o.updated_at DESC LIMIT 3000`,
   );
-  return rows.filter((r: any) => swapWayOf({ followStatus: r.follow_status, extStatus: r.ext_status, shippedAt: isoOrNull(r.shipped_at) }, r.kind)).map((r: any) => num(r.id));
+  const ids = rows.filter((r: any) => swapWayOf({ followStatus: r.follow_status, extStatus: r.ext_status, shippedAt: isoOrNull(r.shipped_at) }, r.kind)).map((r: any) => num(r.id));
+  const gate = await swapGate(ctx, ids);
+  return ids.filter((id: number) => !gate.get(id));
+}
+
+/**
+ * The owner's swap rule (30 Nov 2026, read with ZR's « Swaps » rules): « swap can happen only if annulé par le client, or
+ * client ne répond pas in En cours after all attempts ». A ZR parcel: ZR's « Commande annulée » (the customer cancelled)
+ * lets it at once, and so does a person's « Perdu » for a reason the customer gave himself (Refus du client…); ZR's « Ne
+ * répond pas 3 » is not enough: all the calls of its alert are made first, in Alertes en cours (Préférences › Appels du
+ * Suivi). null: the swap can be made; else why not, in plain words. A parcel of another company, coming back: unchanged.
+ */
+export async function swapGate(ctx: Ctx, ids: number[]): Promise<Map<number, string | null>> {
+  const out = new Map<number, string | null>();
+  if (!ids.length) return out;
+  const rows = await ctx.db.query(
+    `SELECT o.id, o.ext_status, c.kind,
+       (SELECT l.to_value FROM order_events l WHERE l.order_id = o.id AND l.kind = 'suivi_motif' AND l.from_value = 'lost' AND l.user_id IS NOT NULL
+          AND l.at >= coalesce((SELECT max(a.at) FROM order_events a WHERE a.order_id = o.id AND a.kind = 'follow_status' AND a.to_value = 'alert'), '-infinity'::timestamptz)
+        ORDER BY l.at DESC, l.id DESC LIMIT 1) AS lost_motif
+       FROM orders o LEFT JOIN delivery_companies c ON c.id = o.company_id WHERE o.id = ANY($1)`,
+    [ids],
+  );
+  const asked = rows.filter((r: any) => SWAP_API_KINDS.includes(r.kind) && zrSwapSituation(r.ext_status) === 'no_answer');
+  const client = new Set((await getSetting(ctx.db, 'suiviMotifs')).lost.filter((m) => m.client).map((m) => m.key));
+  const tries = await alertTries(ctx.db, asked.map((r: any) => num(r.id)), ctx.now());
+  for (const r of rows) {
+    const id = num(r.id);
+    if (!asked.includes(r) || (r.lost_motif && client.has(String(r.lost_motif)))) {
+      out.set(id, null);
+      continue;
+    }
+    const t = tries.get(id);
+    out.set(id, t && t.done >= t.need ? null : `Swap seulement si le client a annulé, ou après les ${t?.need ?? 3} appels dans Alertes en cours (${t?.done ?? 0} faits)`);
+  }
+  return out;
 }
 
 export async function suiviCounts(ctx: Ctx) {
@@ -251,7 +292,6 @@ export async function suiviCounts(ctx: Ctx) {
       `SELECT
          count(*) FILTER (WHERE follow_status IN (${onRoad}) AND ${PICKED_UP_SQL('o')})::int AS enlivraison,
          count(*) FILTER (WHERE follow_status = 'alert')::int AS alertes,
-         count(*) FILTER (WHERE sub_status = 'alert_traitee' AND follow_status IN ('out_for_delivery','shipped','failed'))::int AS traites,
          count(*) FILTER (WHERE follow_status = 'delivered' AND delivered_at >= $1)::int AS livres,
          count(*) FILTER (WHERE follow_status = 'returning')::int AS returning,
          count(*) FILTER (WHERE follow_status = 'cancelled' AND sub_status = 'annule_swappe')::int AS swapped
@@ -270,12 +310,13 @@ export async function suiviCounts(ctx: Ctx) {
   const lateSolve = [...clocks.values()].filter((c) => c.kind === 'solve' && c.state === 'late').length;
   // the problems to fix (« Commune erronée »…): marked apart when the shop chose so, but with the other alerts in
   // Nouvelles alertes and Alertes en cours — the owner, 30 Nov 2026: one Suivi row for everyone, the agency's
-  // (Nouvelles alertes › Alertes en cours › Alertes traitées › Réclamation), no tab « Erreurs »: nothing is hidden
+  // (Nouvelles alertes › Alertes en cours › Commandes sauvées › Réclamation), no tab « Erreurs »: nothing is hidden
   const problems = (await getPrefs(ctx.db)).suiviProblems;
   const errIds = new Set<number>(problems === 'errors' ? alertRows.filter((x: any) => x.sub_status === SUB_ERREUR).map((x: any) => num(x.id)) : []);
   const alertesNew = [...clocks.values()].filter((c) => c.kind === 'call').length;
   const stuckAll = await stuckParcels(ctx);
-  const resolus = (await resolvedIds(ctx)).length;
+  // « Commandes sauvées »: delivered after « Relivrer » or a swap, these 30 days
+  const resolus = (await savedIds(ctx)).length;
   // Suivi › Annulés (the parcels coming back, back these 30 days, and the ones a swap can take)
   const annulesClair = (await annulesIds(ctx)).length;
   return {
@@ -292,7 +333,8 @@ export async function suiviCounts(ctx: Ctx) {
     erreurs: errIds.size,
     /** 1 would show a tab « Erreurs »: never since 30 Nov 2026 (one row for everyone, the problems with the alerts) */
     erreursTab: 0,
-    traites: num(r.traites),
+    /** « Commandes sauvées » (Suivi's row; it was « Alertes traitées ») — the same list as « Résolu » before */
+    traites: resolus,
     resolus,
     annulesClair,
     livres: num(r.livres),
@@ -485,6 +527,9 @@ export async function swapParcel(ctx: Ctx, fromId: number, toId: number, note?: 
     // the parcel must still be with the company (or the livreur), the order confirmed and still at the depot — checked
     // before anything is asked to the company
     if (!fa.shippedAt || !(SWAP_FROM as readonly string[]).includes(fa.followStatus ?? '')) throw bad(`${fa.ref} : le colis n’est pas chez la société ou le livreur`);
+    // the owner's rule: the customer cancelled, or never answered all the team's calls (swapGate)
+    const why = (await swapGate(ctx, [fromId])).get(fromId);
+    if (why) throw bad(`${fa.ref} : ${why}`);
     if (fb.confStatus !== 'confirmed') throw bad(`${fb.ref} : la commande n’est pas confirmée`);
     if (fb.shippedAt || !(fb.followStatus === null || ['to_prepare', 'prepared'].includes(fb.followStatus))) throw bad(`${fb.ref} : déjà expédiée`);
     if (!sameParcel(fa, fb)) throw bad(`${fb.ref} ne demande pas exactement les mêmes produits que le colis de ${fa.ref} (${itemsText(fa)}) : choisissez une commande identique`);
@@ -1272,7 +1317,7 @@ const SUIVI_DATE: Record<SuiviTab, ListInput['dateField']> = {
   alertes_new: 'updated_at',
   alertes_encours: 'updated_at',
   erreurs: 'updated_at',
-  traites: 'updated_at',
+  traites: 'delivered_at',
   livres: 'delivered_at',
   annules: 'back_at',
   swap: 'back_at',
@@ -1446,8 +1491,12 @@ export interface ClairExtra {
   last: { key: 'no_answer' | 'busy' | 'called' | 'callback' | 'relivrer' | 'claim' | 'lost'; at: string; note: string | null } | null;
   /** the call back asked with « Rappel », when it is the last thing done */
   callbackAt: string | null;
-  /** Résolu: the person who last worked on the alert (« Sauvé par ») */
+  /** « Commandes sauvées »: who saved it (« Sauvée par », the one paid) */
   savedBy: string | null;
+  /** how: « Relivrer » (its réclamation to deliver again), or a swap — then `swapFrom`, the order whose customer did not
+   *  take the parcel */
+  savedHow?: 'relivrer' | 'swap' | null;
+  swapFrom?: string | null;
   /** Swap: the customer cancelled (« Client annule », someone in Pilotix) or the company did */
   cancelBy: 'client' | 'zr' | null;
   /** Annulés: what was said when the parcel turned back (the company's words, « Refusé par le client »…) */
@@ -1456,16 +1505,16 @@ export interface ClairExtra {
   bucket: string;
 }
 
-/** Résolu: the parcels the company delivered after a suivi agent sent their last alert back on the road with
- *  « Relivrer », these 30 days. Nobody presses anything here: it fills itself. An alert only worked on (kept « En
- *  cours »: calls, a réclamation) or nobody touched, then delivered, is a plain « Livré » (the owner, 26 Nov 2026: « if
- *  it kept on En cours then delivered, it means he did not solve it »; a réclamation does not count). */
-async function resolvedIds(ctx: Ctx): Promise<number[]> {
+/** « Commandes sauvées » (the owner, 30 Nov 2026 — « Résolu » before): the orders the company delivered after a suivi
+ *  agent sent their last alert back on the road with « Relivrer », or after a swap gave them another customer's parcel,
+ *  these 30 days. Nobody presses anything here: it fills itself. An alert only worked on (kept « En cours »: calls, a
+ *  réclamation) or nobody touched, then delivered, is a plain « Livré » (the owner, 26 Nov 2026: « if it kept on En
+ *  cours then delivered, it means he did not solve it »; a réclamation does not count). */
+async function savedIds(ctx: Ctx): Promise<number[]> {
   return (
     await ctx.db.query(
       `SELECT o.id FROM orders o WHERE o.follow_status = 'delivered' AND o.delivered_at >= $1
-         AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.to_value = 'alert')
-         AND ${relivreSql('o')}${andSql(queueSql(ctx, readQueue(ctx)))}
+         AND ${savedSql('o')}${andSql(queueSql(ctx, readQueue(ctx)))}
        ORDER BY o.delivered_at DESC LIMIT 500`,
       [new Date(ctx.now() - 30 * DAY).toISOString()],
     )
@@ -1503,11 +1552,18 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
       backBy.set(num(r.order_id), r.user_id != null);
       if (r.note) backWhy.set(num(r.order_id), String(r.note));
     }
-  // Résolu: who sent it back on the road (« Relivrer »), the one paid for it
+  // Commandes sauvées: who saved it (« Relivrer », else the swap), the one paid for it, and how
   const saver = new Map<number, string>();
+  const how = new Map<number, { how: 'relivrer' | 'swap'; from: string | null }>();
   if (tab === 'resolus')
-    for (const r of await ctx.db.query(`SELECT o.id, p.name FROM orders o JOIN profiles p ON p.id = ${relivreurSql('o')} WHERE o.id = ANY($1)`, [ids]))
-      saver.set(num(r.id), String(r.name));
+    for (const r of await ctx.db.query(
+      `SELECT o.id, p.name, ${relivreSql('o')} AS relivre, (SELECT a.ref FROM orders a WHERE a.id = ${swapFromSql('o')}) AS swap_from
+         FROM orders o LEFT JOIN profiles p ON p.id = ${saverSql('o')} WHERE o.id = ANY($1)`,
+      [ids],
+    )) {
+      if (r.name) saver.set(num(r.id), String(r.name));
+      how.set(num(r.id), r.relivre ? { how: 'relivrer', from: null } : { how: 'swap', from: r.swap_from ? String(r.swap_from) : null });
+    }
   const today = algiersDayStart(now);
   for (const o of rows) {
     const x = ex[o.id];
@@ -1541,6 +1597,8 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
       callbackAt,
       // the person who pressed « Relivrer » (only those alerts are in Résolu), never the agent's name by default
       savedBy: tab === 'resolus' ? (saver.get(o.id) ?? null) : null,
+      savedHow: tab === 'resolus' ? (how.get(o.id)?.how ?? null) : null,
+      swapFrom: tab === 'resolus' ? (how.get(o.id)?.from ?? null) : null,
       cancelBy: tab === 'swap' || tab === 'annules' ? (backBy.get(o.id) ? 'client' : 'zr') : null,
       backWhy: backWhy.get(o.id) ?? null,
       bucket,
@@ -1569,8 +1627,10 @@ export const suiviProcs = {
     const empty = { rows: [] as Order[], total: 0, page: 1, pageSize: i.pageSize ?? 50, extra: {} as Record<number, SuiviRowExtra & Partial<ClairExtra>>, assign: boss ? { free: 0, given: 0 } : null, buckets: null as Record<string, number> | null };
     // « Suivi · Clair »: the four lists of the alert bar, each with its counters over the whole list (search and filters
     // too), the line's last result, its counter, and the most urgent first
-    if (isClair(i.tab)) {
-      const tab = i.tab;
+    // « Commandes sauvées » (the row's « traites », the owner, 30 Nov 2026) is the saved list (« resolus »)
+    const clairTab = i.tab === 'traites' ? 'resolus' : i.tab;
+    if (isClair(clairTab)) {
+      const tab = clairTab;
       const zero = Object.fromEntries(SUIVI_BUCKETS[tab].map((k) => [k, 0]));
       const split = tab === 'alertes_new' || tab === 'alertes_encours' || tab === 'erreurs' ? await alertSplit(ctx) : null;
       const all =
@@ -1581,7 +1641,7 @@ export const suiviProcs = {
             : tab === 'erreurs'
               ? split!.errors
               : tab === 'resolus'
-                ? await resolvedIds(ctx)
+                ? await savedIds(ctx)
                 : tab === 'annules'
                   ? await annulesIds(ctx, i.from, i.to)
                   : await swappableIds(ctx);
@@ -1829,6 +1889,8 @@ export const suiviProcs = {
       const enough = !!tr && tr.done >= tr.need;
       const early = !enough && !m.client;
       if (early && (!i.early || !note)) throw bad(`${cur.ref} : faites d’abord ${tr?.need ?? 3} appels (${tr?.done ?? 0} faits), ou dites pourquoi vous annulez avant`);
+      // the owner's rule (30 Nov 2026): a swap only when the customer cancelled, or after all the calls
+      if (i.swapTo && early) throw bad(`${cur.ref} : swap seulement si le client a annulé, ou après les ${tr?.need ?? 3} appels (${tr?.done ?? 0} faits)`);
       if (i.swapTo) {
         await addEvent(ctx.db, i.id, me, 'suivi_motif', 'lost', m.key, m.fr);
         const swap = await swapParcel(ctx, i.id, i.swapTo, [`Traité · Perdu · ${m.fr}`, early ? 'annulé trop tôt' : '', note].filter(Boolean).join(' — '));

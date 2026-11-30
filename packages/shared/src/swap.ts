@@ -28,6 +28,14 @@ const SWAP_SITUATIONS = ['commandeannulee', 'nerepondpas3'];
  *  en livraison, disponible au bureau, en attente du client, échec de livraison. */
 const AT_DESTINATION = ['confirme', 'enlivraison', 'sortieenlivraison', 'disponible', 'enattente', 'echec'];
 
+/** Why ZR would take a swap of it, from its situation: the customer cancelled (« Commande annulée »), or did not answer
+ *  three times (« Ne répond pas 3 ») — the owner's rule (30 Nov 2026) asks the team's own calls first for the second. */
+export function zrSwapSituation(extStatus: string | null | undefined): 'cancelled' | 'no_answer' | null {
+  const [, ...rest] = String(extStatus ?? '').split(' · ');
+  const s = plain(rest.join(' '));
+  return s === 'commandeannulee' ? 'cancelled' : s === 'nerepondpas3' ? 'no_answer' : null;
+}
+
 /** A ZR status line as Pilotix keeps it (« Sortie en livraison · Commande annulée ») that ZR lets swap. */
 export function zrSwapStatus(extStatus: string | null | undefined): boolean {
   const [state, ...rest] = String(extStatus ?? '').split(' · ');

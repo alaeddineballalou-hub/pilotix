@@ -23,7 +23,7 @@ import { getRaw, setRaw } from './admin';
 import { caisseChoices } from './caisses';
 import { caisseLabelOf, CaisseKey, checkCaisse } from './cash';
 import { sendPush } from './push';
-import { hadAlertSql, relivreurSql } from './alerttouch';
+import { hadAlertSql, saverSql, swappedInSql } from './alerttouch';
 
 const STAFF = ['confirmation', 'suivi', 'depot', 'agent_manager'] as const;
 export const PAY_CALENDAR_KEY = 'payCalendar';
@@ -305,13 +305,15 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
   // suivi: the parcels he followed that were delivered (no follow-up agent: whoever set « Livré »). A parcel that was an
   // alert (delivered from ALERT_PAY_FROM): paid only when a suivi agent sent its last alert back on the road with
   // « Relivrer », to the person who pressed it; an alert kept « En cours » (calls, a réclamation) or nobody touched pays
-  // nobody (the owner, 26 Nov 2026: « paid only if he acts and sends it back to delivery, then delivered »)
+  // nobody (the owner, 26 Nov 2026: « paid only if he acts and sends it back to delivery, then delivered »). A parcel a
+  // swap gave to this order (another customer's, saved from going back) pays the one who made the swap — a « Commande
+  // sauvée » too (the owner, 30 Nov 2026: « yes, always by delivered »)
   if (tasks.has('suivi')) {
     const os = await src.db.query(
       `SELECT o.id, o.ref, o.delivered_at, o.orig_items, ${ITEMS}
          FROM sales o
         WHERE o.follow_status = ANY($4) AND o.delivered_at >= $2 AND o.delivered_at < $3 AND ($5::bigint IS NULL OR o.follow_agency_id = $5)
-          AND (CASE WHEN o.delivered_at >= $6::timestamptz AND ${hadAlertSql('o')} THEN ${relivreurSql('o')} = ANY($1)
+          AND (CASE WHEN o.delivered_at >= $6::timestamptz AND (${hadAlertSql('o')} OR ${swappedInSql('o')}) THEN ${saverSql('o')} = ANY($1)
                     ELSE (o.follow_agent_id = ANY($1) OR (o.follow_agent_id IS NULL AND (SELECT e.user_id FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.to_value = 'delivered' ORDER BY e.at DESC LIMIT 1) = ANY($1))) END)`,
       [src.ids, F, T, PAID, src.agency, ALERT_PAY_FROM],
     );
@@ -369,7 +371,7 @@ export async function takeBackDelivery(db: Db, orderId: number, at?: string) {
   await db.query(
     `INSERT INTO pay_takebacks (order_id, delivered_at, suivi_by, at)
      SELECT o.id, o.delivered_at,
-            CASE WHEN o.delivered_at >= $2::timestamptz AND ${hadAlertSql('o')} THEN ${relivreurSql('o')}
+            CASE WHEN o.delivered_at >= $2::timestamptz AND (${hadAlertSql('o')} OR ${swappedInSql('o')}) THEN ${saverSql('o')}
                  ELSE coalesce(o.follow_agent_id, (SELECT e.user_id FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.to_value = 'delivered' ORDER BY e.at DESC LIMIT 1)) END,
             coalesce($4::timestamptz, now())
        FROM orders o WHERE o.id = $1 AND o.delivered_at IS NOT NULL AND o.follow_status = ANY($3)`,

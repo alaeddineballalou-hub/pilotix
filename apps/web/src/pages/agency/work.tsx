@@ -234,7 +234,7 @@ function FocusAll({ onClose, scope }: { onClose: () => void; scope?: AllScope })
 type Tab = 'enlivraison' | 'alertes' | 'alertes_new' | 'alertes_encours' | 'traites' | 'reclamation' | 'livres' | 'annules';
 const TABS: Tab[] = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'traites', 'reclamation', 'livres', 'annules'];
 /** the step's links for the other steps of the agency's menu (En livraison · Livré · Annulé); Alertes has the row every
- *  user has (AlertRowBar: Nouvelles alertes · Alertes en cours · Alertes traitées · Réclamation, the owner, 30 Nov 2026) */
+ *  user has (AlertRowBar: Nouvelles alertes · Alertes en cours · Commandes sauvées · Réclamation, the owner, 30 Nov 2026) */
 const stepLinks = (tab: Tab): string[] => (isAlertRowTab(tab) || tab === 'alertes' ? [...ALERT_ROW] : [tab]);
 export function AllSuivi({ sub, scope }: PageProps & { scope?: AllScope }) {
   const { t } = useTranslation();

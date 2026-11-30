@@ -29,7 +29,7 @@ import { store } from '../../lib/store';
 import { CopyCode } from '../../ui/CopyCode';
 import { useIsPhone } from '../../lib/useMedia';
 import { useViewMode, ViewSwitch } from '../../ui/ViewSwitch';
-import { AlertClock, AlertTries, CancelSheet, ClaimAnswer, ClockChip, TriesChip, ParcelAction, ParcelCards, ParcelPage, MotifChip, type PClaim } from './PhoneSuivi';
+import { AlertClock, AlertTries, CancelSheet, ClaimAnswer, ClockChip, TriesChip, ParcelAction, ParcelCards, ParcelPage, MotifChip, SavedChip, type PClaim, type PSaved } from './PhoneSuivi';
 import { Traiter } from './Traiter';
 import { SuiviSettings } from './Settings';
 import { StuckChips, StuckDialog, type StuckInfo } from './Stuck';
@@ -56,7 +56,7 @@ const useInAgency = () => {
 const isAlertTab = (tab: string) => tab === 'alertes' || tab === 'alertes_new' || tab === 'alertes_encours' || tab === 'erreurs';
 /**
  * The Suivi row, the same for everyone (the owner, 30 Nov 2026: « follow the agency view… apply it to all users »):
- * Nouvelles alertes › Alertes en cours › Alertes traitées › Réclamation — a store, an agency (one seller or « Tous les
+ * Nouvelles alertes › Alertes en cours › Commandes sauvées › Réclamation — a store, an agency (one seller or « Tous les
  * vendeurs ») and « Toutes les boutiques ». Only the numbers change: each one his own parcels, a manager his team's.
  * (Erreurs, Résolu and Annulés left it: the problems are with the alerts, a parcel cancelled is in Terminé › Annulé where
  * its Swap is.)
@@ -121,7 +121,7 @@ function SuiviOne({ sub: asked0 }: PageProps) {
   // an agency's confirmation agent (no suivi): En livraison, Livré, Annulé — to watch its orders move (no alert, claim, swap)
   const tab0: ListSub = agency && !has('suivi') && !['enlivraison', 'livres', 'annules', 'alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'swap', 'reclamation'].includes(asked) ? 'enlivraison' : asked;
   // The old addresses (the owner, 30 Nov 2026: one row for everyone, the agency's): « Alertes » and « Erreurs » (the
-  // problems are with the alerts now) open Nouvelles alertes, « Résolu » Alertes traitées; a store's « Bloqués » En
+  // problems are with the alerts now) open Nouvelles alertes, « Résolu » Commandes sauvées; a store's « Bloqués » En
   // livraison. Its « Annulés » and « Swap » left Suivi: Terminé › Annulé holds them, with Swap on each parcel coming back.
   const OLD: Partial<Record<ListSub, ListSub>> = { alertes: 'alertes_new', erreurs: 'alertes_new', resolus: 'traites', ...(agency ? {} : { bloques: 'enlivraison' as const }) };
   if (!agency && (tab0 === 'annules' || tab0 === 'swap')) return <GoTo href="#/commandes/annulees" />;
@@ -175,7 +175,7 @@ function useActiveInView(bar: { current: HTMLElement | null }, deps: unknown[]) 
 }
 
 /**
- * The alerts' row (ALERT_ROW: Nouvelles alertes · Alertes en cours · Alertes traitées · Réclamation), drawn the same
+ * The alerts' row (ALERT_ROW: Nouvelles alertes · Alertes en cours · Commandes sauvées · Réclamation), drawn the same
  * everywhere (the owner, 30 Nov 2026): a store, an agency with one seller or « Tous les vendeurs », « Toutes les
  * boutiques ». `counts`: suivi.counts of what this screen shows; `end`: a store's gear « Réglages » (who may change them).
  */
@@ -333,7 +333,7 @@ function Head({ tab }: { tab: ListTab }) {
   );
 }
 
-type Extra = { rotateAt?: number | null; stuck?: StuckInfo | null; motif?: { outcome: 'resolved' | 'lost'; label: string } | null; clock?: AlertClock | null; tries?: AlertTries | null; companyKind: string | null; livreurPhone: string | null; alertReason: string | null; claim: PClaim | null };
+type Extra = { rotateAt?: number | null; stuck?: StuckInfo | null; motif?: { outcome: 'resolved' | 'lost'; label: string } | null; clock?: AlertClock | null; tries?: AlertTries | null; companyKind: string | null; livreurPhone: string | null; alertReason: string | null; claim: PClaim | null } & PSaved;
 
 /** What the courier or the livreur said: the alert note while in alert, else the courier's own status. */
 const reasonOf = (o: Order, x?: Extra) => (o.followStatus === 'alert' ? x?.alertReason || o.extStatus : o.extStatus);
@@ -456,6 +456,7 @@ export function ParcelTable({ rows, actions, empty, extra = {} }: { rows: Parcel
             <StatusBadge kind="follow" status={o.followStatus} sub={o.subStatus} />
             {extraOf(o, extra)?.motif && <MotifChip m={extraOf(o, extra)!.motif} />}
             <ClaimAnswer o={o} c={extraOf(o, extra)?.claim} />
+            <SavedChip x={extraOf(o, extra)} />
           </>
         );
     }
@@ -764,7 +765,7 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
             {t('suivi.act.treat')}
           </button>
         )}
-        <SwapButton o={o} onSwap={() => setDlg({ kind: 'swap', o })} />
+        <SwapButton o={o} x={extraOf(o, extra)} onSwap={() => setDlg({ kind: 'swap', o })} />
       </div>
     );
   if (tab === 'enlivraison')
@@ -772,7 +773,7 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
       <div className="row nowrap px-sv-acts">
         {!treats ? null : o.followStatus === 'alert' ? <button type="button" className="btn small primary" onClick={() => setDlg({ kind: 'treat', o })}>{t('suivi.act.treat')}</button> :
           <button type="button" className="btn small" disabled={act.isPending} onClick={() => run(o, 'realert')}><Icon name="alert" /> {t('suivi.act.toAlert')}</button>}
-        <SwapButton o={o} onSwap={() => setDlg({ kind: 'swap', o })} />
+        <SwapButton o={o} x={extraOf(o, extra)} onSwap={() => setDlg({ kind: 'swap', o })} />
       </div>
     );
   if (tab === 'bloques' && treats)
@@ -783,22 +784,9 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
         </button>
       </div>
     );
-  if (tab === 'traites')
-    actions = (o) => (
-      <div className="row nowrap px-sv-acts">
-        <button type="button" className="btn small ok" disabled={act.isPending} onClick={() => run(o, 'delivered')}>
-          {t('suivi.act.delivered')}
-        </button>
-        <button type="button" className="btn small ghost danger" disabled={act.isPending} onClick={() => run(o, 'cancel')}>
-          {t('suivi.act.cancelled')}
-        </button>
-        <button type="button" className="btn small" disabled={act.isPending} onClick={() => run(o, 'realert')}>
-          {t('suivi.act.realert')}
-        </button>
-      </div>
-    );
+  // « Commandes sauvées » (the row's « traites »): delivered orders, nothing to press (the owner, 30 Nov 2026)
   // Swap: every parcel a swap can take now; Annulés: a parcel the customer cancelled can be swapped from here too
-  if (tab === 'swap' || tab === 'annules') actions = (o) => <SwapButton o={o} onSwap={() => setDlg({ kind: 'swap', o })} />;
+  if (tab === 'swap' || tab === 'annules') actions = (o) => <SwapButton o={o} x={extraOf(o, extra)} onSwap={() => setDlg({ kind: 'swap', o })} />;
   // the same buttons on the cards (Réclamation on each alert, Swap on a parcel coming back), without opening them
   const cardAct = (o: ParcelRow): ReactNode => {
     if (!canHandle) return null;
@@ -806,10 +794,10 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
       return (
         <>
           {!agency && <AlertClaim o={o} x={extraOf(o, extra)} onClaim={(toLivreur) => setDlg({ kind: 'claim', o, toLivreur })} />}
-          <SwapButton o={o} onSwap={() => setDlg({ kind: 'swap', o })} />
+          <SwapButton o={o} x={extraOf(o, extra)} onSwap={() => setDlg({ kind: 'swap', o })} />
         </>
       );
-    if (tab === 'annules' || tab === 'swap') return <SwapButton o={o} onSwap={() => setDlg({ kind: 'swap', o })} />;
+    if (tab === 'annules' || tab === 'swap') return <SwapButton o={o} x={extraOf(o, extra)} onSwap={() => setDlg({ kind: 'swap', o })} />;
     return null;
   };
 
@@ -846,7 +834,7 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
             if (combined?.canWork && o.seller && !combined.canWork(o.seller.id)) return [];
             if (!canFollow) {
               if (!canHandle) return [];
-              const swapNow: ParcelAction[] = o.swapWay && rightOn('act:suivi.swap') ? [{ key: 'swap', label: t('suivi.act.swap'), run: () => setDlg({ kind: 'swap', o }) }] : [];
+              const swapNow: ParcelAction[] = o.swapWay && !extraOf(o, extra)?.swapBlock && rightOn('act:suivi.swap') ? [{ key: 'swap', label: t('suivi.act.swap'), run: () => setDlg({ kind: 'swap', o }) }] : [];
               if (isAlertTab(tab) && !agency && rightOn('act:suivi.claim')) return [{ key: 'claim', label: t('suivi.ph.claimBtn'), run: () => setDlg({ kind: 'claim', o, toLivreur: extraOf(o, extra)?.companyKind === 'own' }) }, ...swapNow];
               if (isAlertTab(tab) || tab === 'annules' || tab === 'swap') return swapNow;
               return [];
@@ -857,17 +845,11 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
               ? { key: 'treat', label: t('suivi.act.treat'), tone: 'main', run: () => setDlg({ kind: 'treat', o }) }
               : { key: 'realert', label: t('suivi.act.toAlert'), run: () => run(o, 'realert') }];
             // ZR still takes a swap of it (the customer cancelled): « Swap » next to « Traiter »
-            const swapIt: ParcelAction[] = o.swapWay && rightOn('act:suivi.swap') ? [{ key: 'swap', label: t('suivi.act.swap'), run: () => setDlg({ kind: 'swap', o }) }] : [];
+            const swapIt: ParcelAction[] = o.swapWay && !extraOf(o, extra)?.swapBlock && rightOn('act:suivi.swap') ? [{ key: 'swap', label: t('suivi.act.swap'), run: () => setDlg({ kind: 'swap', o }) }] : [];
             if (isAlertTab(tab))
               return [{ key: 'treat', label: t('suivi.ph.treat'), tone: 'main', run: () => setDlg({ kind: 'treat', o }) }, ...(!agency && rightOn('act:suivi.claim') ? [claim] : []), ...swapIt];
-            if (tab === 'traites')
-              return [
-                { key: 'deliv', label: t('suivi.ph.deliv'), tone: 'ok', run: () => run(o, 'delivered') },
-                { key: 'realert', label: t('suivi.ph.realert'), run: () => run(o, 'realert') },
-                { key: 'cancelled', label: t('suivi.ph.cancelled'), tone: 'bad', run: () => run(o, 'cancel') },
-              ];
             if (tab === 'bloques') return [{ key: 'stuck', label: t('suivi.stuck.btn'), tone: 'main', run: () => setDlg({ kind: 'stuck', o }) }];
-            if ((tab === 'swap' || tab === 'annules') && o.swapWay && rightOn('act:suivi.swap')) return [{ key: 'swap', label: t('suivi.act.swap'), tone: 'main', run: () => setDlg({ kind: 'swap', o }) }];
+            if ((tab === 'swap' || tab === 'annules') && o.swapWay && !extraOf(o, extra)?.swapBlock && rightOn('act:suivi.swap')) return [{ key: 'swap', label: t('suivi.act.swap'), tone: 'main', run: () => setDlg({ kind: 'swap', o }) }];
             return [];
           };
           return (
@@ -1308,10 +1290,11 @@ function AlertClaim({ o, x, onClaim }: { o: Order; x?: Extra; onClaim: (toLivreu
 }
 
 /** « Swap » on a parcel the customer cancelled: with ZR while ZR takes a swap (« Commande annulée » or « Ne répond pas 3 »,
- *  before its return — ZR makes it by API in one click), with the others on a parcel coming back. */
-function SwapButton({ o, onSwap }: { o: Order; onSwap: () => void }) {
+ *  before its return — ZR makes it by API in one click), with the others on a parcel coming back. Not while the owner's
+ *  rule says not yet (`swapBlock`: the customer did not cancel and the team's calls are not all made, 30 Nov 2026). */
+function SwapButton({ o, x, onSwap }: { o: Order; x?: PSaved | null; onSwap: () => void }) {
   const { t } = useTranslation();
-  if (!o.swapWay || !rightOn('act:suivi.swap')) return null;
+  if (!o.swapWay || x?.swapBlock || !rightOn('act:suivi.swap')) return null;
   return (
     <button type="button" className="btn small primary nowrap" style={{ whiteSpace: 'nowrap' }} onClick={onSwap}>
       {t('suivi.act.swap')}
