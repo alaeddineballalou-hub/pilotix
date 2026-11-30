@@ -35,7 +35,7 @@ the shared constants (same values): `confirmation.ts` `CANCELLED_LIKE`, `PREP`, 
 `SQL_FOLLOW_FINAL`, made by `sqlStatuses`). Every `conf_status` / `follow_status IN (…)` / `NOT IN (…)` in
 `packages/core/src` (modules, `seed.ts`, `seeds/`; not `migrations/`, not tests) whose list is **exactly** one group
 reads it: 138 lists in 48 files, among them `activeDuplicateSql` (§3) and `stockquery.ts RESERVED` (§4). Each changed
-line was checked to give the same SQL text once expanded; `statusgroups.test.ts` pins the SQL text, the duplicate
+line was checked to give the same SQL once expanded (only spaces after commas differ); `statusgroups.test.ts` pins the SQL text, the duplicate
 predicate and the reservation query. `apps/server` has no such list. Left as they are: lists with other values or in
 another order (they are a different group or a **Differs** row), `e.to_value IN ('returning','returned')`
 (`stats.ts`, a history column) and every list in a single-quoted string other than `confirmation.ts NOT_SENT_SQL`.

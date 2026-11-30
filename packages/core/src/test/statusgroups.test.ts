@@ -56,7 +56,7 @@ test("the depot's TO_SHIP is the shared « to prepare » group", () => {
   assert.equal(TO_SHIP, FOLLOW_TO_PREPARE);
 });
 
-// C-03d: the SQL `IN (…)` lists read the groups above. Pinned as the exact text the queries had before the move.
+// C-03d: the SQL `IN (…)` lists read the groups above. Pinned as the SQL the queries had before the move (spaces after commas aside).
 test('SQL lists are the groups, quoted', () => {
   assert.equal(SQL_CONF_CONFIRMED, "'confirmed','no_stock'");
   assert.equal(SQL_CONF_DONE_BAD, "'cancelled','duplicate','wrong_number','fake'");
