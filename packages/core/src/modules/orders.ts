@@ -67,7 +67,7 @@ import { assignedProductIds, seesPurchaseCosts } from './productscope';
 import { followConfSide, LANDING_CAME, newOrderWork } from './routing';
 import { checkMontageLines, MONTAGE_SKU, montageProductId, readMontage, shopMontageWilayas } from './montage';
 import { daysAgo, isLookup, LIST_DAYS, phoneHiddenFor, recentSql, seesEverything } from './oldphones';
-import { cancelDaySql, confChangedHintSql, confDaySql, followChangedHintSql } from './statusday';
+import { cancelDaySql, confChangedHintSql, confDaySql, deliveryDoneSql, deliveryOutcomeSql, followChangedHintSql } from './statusday';
 
 export const STOPDESK_NOTE = '🏬 Ce client a refusé 2 colis : livraison au bureau (stop-desk) uniquement. Proposez-lui le stop-desk le plus proche.';
 
@@ -2397,15 +2397,16 @@ function topReasons(rows: { reason: string | null }[]) {
 export const shopMoney = (ctx: Ctx) => agencyOf(ctx) === null && (ctx.session.isAdmin || ctx.session.roles.includes('vendeur'));
 
 /** What was lost over a period: orders cancelled at the confirmation (their status, the reason given, by which agent,
- *  out of every order decided) and parcels coming back (why, from which company, what that costs, out of the parcels
- *  that arrived). A cancelled order counts on its last change, a return on its return (or its last change). */
+ *  out of every order decided) and parcels coming back (why, from which company, what that costs). Each one on the day
+ *  its status changed, like their lists (statusday.ts), and the delivery rates are Suivi › Statistiques': out of every
+ *  parcel whose delivery ended in the period — delivered, returned, swapped or lost (the owner's rule, 30 Nov 2026). */
 /** `team`: Commandes › Annulé's numbers follow its lists (an agent manager: his team's orders, listScopeSql). */
 export async function cancelReport(ctx: Ctx, i: { from: string; to: string }, team = false) {
   const scope = andSql(team ? listScopeSql(ctx) : rowScopeSql(ctx));
   const C = await ctx.db.query(
     `SELECT o.conf_status AS s, o.total, o.agent_id, p.name AS agent, ${REASON_SQL.conf} AS reason
      FROM sales o LEFT JOIN profiles p ON p.id = o.agent_id
-     WHERE o.conf_status = ANY($1) AND o.updated_at >= $2 AND o.updated_at < $3${scope}`,
+     WHERE o.conf_status = ANY($1) AND ${confChangedHintSql('o', '$2', '$3')} AND ${confDaySql('o')} >= $2 AND ${confDaySql('o')} < $3${scope}`,
     [CONF_DONE_BAD, i.from, i.to],
   );
   const OK = await ctx.db.query<{ agent_id: unknown; agent: string | null; n: number }>(
@@ -2438,17 +2439,64 @@ export async function cancelReport(ctx: Ctx, i: { from: string; to: string }, te
     .filter((a) => a.n > 0)
     .sort((a, b) => b.n - a.n || (b.rate ?? 0) - (a.rate ?? 0));
 
-  // the parcels coming back, their reason, and per company out of what it delivered (with what the returns cost)
+  // the parcels coming back (on their cancel day), their reason, and what their return costs
+  const R = await companyRules(ctx.db);
   const B = await ctx.db.query(
-    `SELECT o.follow_status AS s, o.total, ${REASON_SQL.back} AS reason
-     FROM sales o WHERE o.follow_status IN ('returning','returned') AND coalesce(o.returned_at, o.returning_at, o.updated_at) >= $1 AND coalesce(o.returned_at, o.returning_at, o.updated_at) < $2${scope}`,
+    `SELECT o.follow_status AS s, ${REASON_SQL.back} AS reason, ${FEE_COLS}
+     FROM sales o LEFT JOIN delivery_companies co ON co.id = o.company_id
+     WHERE o.follow_status IN ('returning','returned') AND ${followChangedHintSql('o', '$1', '$2')}
+       AND ${cancelDaySql('o')} >= $1 AND ${cancelDaySql('o')} < $2${scope}`,
     [i.from, i.to],
   );
+  // how every parcel whose delivery ended in the period ended, per company (the rule of Suivi › Statistiques)
+  const E = await ctx.db.query(
+    `SELECT x.company_id, co.name AS company, co.kind AS company_kind, x.outcome, count(*)::int AS n
+     FROM (SELECT o.company_id, ${deliveryOutcomeSql('o')} AS outcome, ${deliveryDoneSql('o')} AS done_at FROM sales o
+       WHERE o.follow_status IS NOT NULL AND ${followChangedHintSql('o', '$1', '$2')}${scope} OFFSET 0) x
+     LEFT JOIN delivery_companies co ON co.id = x.company_id
+     WHERE x.done_at >= $1 AND x.done_at < $2 GROUP BY 1, 2, 3, 4`,
+    [i.from, i.to],
+  );
+  // (the swaps' fees: Bilan des livraisons, on the swap day)
   const d = await deliveredReport(ctx, i, 'sales', team);
-  // (what they cost: their return fees, and the swap fees of the parcels given to another customer, like a return)
-  const companies = d.companies
+  type Co = { companyId: number | null; name: string; kind: string | null; returns: number; delivered: number; done: number; fees: number; swaps: number; swapFees: number };
+  const CO = new Map<number, Co>();
+  const co = (id: unknown, name: string | null, kind: string | null) => {
+    const k = num(id);
+    if (!CO.has(k)) CO.set(k, { companyId: id ? k : null, name: name ?? 'Sans société', kind, returns: 0, delivered: 0, done: 0, fees: 0, swaps: 0, swapFees: 0 });
+    return CO.get(k)!;
+  };
+  let done = 0;
+  let delivered = 0;
+  for (const e of E) {
+    const c = co(e.company_id, e.company, e.company_kind);
+    const n = num(e.n);
+    c.done += n;
+    done += n;
+    if (e.outcome === 'delivered') {
+      c.delivered += n;
+      delivered += n;
+    }
+  }
+  let fees = 0;
+  for (const o of B) {
+    const x = parcelFees(o, R);
+    const c = co(o.company_id, o.company, o.company_kind);
+    c.returns++;
+    c.fees += x.ret + x.extraRet;
+    fees += x.ret + x.extraRet;
+  }
+  for (const s of d.companies) {
+    if (!s.swaps) continue;
+    const c = co(s.companyId, s.name, s.kind);
+    c.swaps += s.swaps;
+    c.swapFees += s.swapFees;
+    c.fees += s.swapFees;
+  }
+  const share = (part: number, all: number) => (all > 0 ? part / all : null);
+  const companies = [...CO.values()]
     .filter((c) => c.returns > 0 || c.swaps > 0)
-    .map((c) => ({ companyId: c.companyId, name: c.name, kind: c.kind, returns: c.returns, delivered: c.n, rate: rate(c.returns, c.n), fees: c.returnFees + c.returnOverweight + c.swapFees, swaps: c.swaps, swapFees: c.swapFees }))
+    .map((c) => ({ companyId: c.companyId, name: c.name, kind: c.kind, returns: c.returns, delivered: c.delivered, rate: share(c.returns, c.done), fees: c.fees, swaps: c.swaps, swapFees: c.swapFees }))
     .sort((a, b) => b.returns - a.returns);
   return {
     conf: { n: C.length, amount, confirmed, rate: rate(C.length, confirmed), byStatus, reasons: topReasons(C as any), agents },
@@ -2457,11 +2505,13 @@ export async function cancelReport(ctx: Ctx, i: { from: string; to: string }, te
       returning: B.filter((r: any) => r.s === 'returning').length,
       returned: B.filter((r: any) => r.s === 'returned').length,
       amount: B.reduce((s: number, r: any) => s + num(r.total), 0),
-      fees: d.total.returnFees + d.total.returnOverweight + d.total.swapFees,
+      fees: fees + d.total.swapFees,
       swaps: d.total.swaps,
       swapFees: d.total.swapFees,
-      delivered: d.total.n,
-      rate: rate(B.length, d.total.n),
+      delivered,
+      /** every parcel whose delivery ended in the period: delivered, returned, swapped or lost */
+      done,
+      rate: share(B.length, done),
       reasons: topReasons(B as any),
       companies,
     },

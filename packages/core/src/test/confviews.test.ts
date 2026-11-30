@@ -121,7 +121,7 @@ test('Terminé › Annulé: everyone reads « Raisons des annulations » on his 
 test('Terminé › Annulé over every shop: the reasons add up, the money only when every shop sent it', () => {
   const rep = (n: number, fees: number | null, reasons: [string, number][]) => ({
     conf: { n, amount: n * 1000, confirmed: 10, rate: null, byStatus: { cancelled: n }, reasons: { top: reasons.map(([reason, k]) => ({ reason, n: k })), others: 1, none: 2 }, agents: [{ id: 7, name: 'Samira', n, confirmed: 10, rate: 0.1 }] },
-    returns: { n: 2, returning: 1, returned: 1, amount: 5000, fees, swaps: 0, swapFees: fees === null ? null : 0, delivered: 20, rate: null, reasons: { top: [], others: 0, none: 2 }, companies: [] },
+    returns: { n: 2, returning: 1, returned: 1, amount: 5000, fees, swaps: 0, swapFees: fees === null ? null : 0, delivered: 20, done: 23, rate: null, reasons: { top: [], others: 0, none: 2 }, companies: [] },
   });
   const both = CANCEL_REPORT_FAN.merge([part(1, rep(3, 400, [['Prix trop cher', 2], ['Changé d’avis', 1]])), part(2, rep(2, 300, [['Prix trop cher', 1]]))], {});
   assert.equal(both.conf.n, 5);
@@ -132,7 +132,9 @@ test('Terminé › Annulé over every shop: the reasons add up, the money only w
   assert.equal(both.conf.byStatus.cancelled, 5);
   assert.deepEqual(both.conf.agents, [], 'the agents table stays one shop\'s');
   assert.equal(both.returns.fees, 700);
-  assert.equal(both.returns.rate, 4 / 44);
+  // out of every parcel finished in both shops (owner, 30 Nov 2026: like Suivi › Statistiques)
+  assert.equal(both.returns.done, 46);
+  assert.equal(both.returns.rate, 4 / 46);
   const noMoney = CANCEL_REPORT_FAN.merge([part(1, rep(3, null, [])), part(2, rep(2, null, []))], {});
   assert.equal(noMoney.returns.fees, null);
 });

@@ -145,7 +145,9 @@ function DoneTiles({ on, per }: { on: 'livrees' | 'annulees'; per: Period }) {
   const { t } = useTranslation();
   const r = useRpc('orders.cancelReport', per.range).data;
   const delivered = r?.returns.delivered;
-  const shipped = r ? r.returns.delivered + r.returns.n : 0;
+  // Suivi › Statistiques' delivery performance: out of every parcel whose delivery ended in the period — delivered,
+  // returned, swapped or lost (the owner's rule, 30 Nov 2026: « same »)
+  const done = r?.returns.done ?? 0;
   const tile = (key: 'livrees' | 'annulees', icon: string, label: string, v: number | undefined, s: string, tone: 'ok' | 'bad') =>
     tabOn('commandes', key) ? (
       <a key={key} className={`${tone}${on === key ? ' on' : ''}`} href={`#/commandes/${key}`} aria-current={on === key ? 'page' : undefined}>
@@ -158,7 +160,7 @@ function DoneTiles({ on, per }: { on: 'livrees' | 'annulees'; per: Period }) {
     ) : null;
   return (
     <nav className="pxn-ends" aria-label={t('nav.sub.termine')}>
-      {tile('livrees', 'checkcircle', t('orders.kpi.livre'), delivered, t('orders.kpi.livreRate', { pct: pct(r && shipped ? r.returns.delivered / shipped : null) }), 'ok')}
+      {tile('livrees', 'checkcircle', t('orders.kpi.livre'), delivered, t('orders.kpi.livreRate', { pct: pct(r && done ? r.returns.delivered / done : null) }), 'ok')}
       {tile('annulees', 'xcircle', t('orders.kpi.annule'), r ? r.conf.n + r.returns.n : undefined, t('orders.kpi.annuleS', { conf: r?.conf.n ?? 0, ret: r?.returns.n ?? 0 }), 'bad')}
     </nav>
   );

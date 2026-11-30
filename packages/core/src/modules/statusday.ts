@@ -4,6 +4,7 @@
 // its date columns, then on its last change.
 // A day read from the history costs a lookup per order, so a period [from, to) first narrows the orders with a « hint »:
 // a cheap condition that every order of the period meets (a date in the period, or a step of its history in it).
+import { swapAtSql } from './courierfees';
 
 const ANNULE = `('returning','returned','cancelled')`;
 /** `x` within [from, to): `from` / `to` are SQL placeholders or literals, either may be missing. */
@@ -38,3 +39,24 @@ export const followChangedHintSql = (o: string, from?: string, to?: string) =>
 /** Hint: every order whose confirmation status changed in [from, to) meets it. */
 export const confChangedHintSql = (o: string, from?: string, to?: string) =>
   `(${stepIn(o, 'conf_status', from, to)} OR (${betweenSql(`${o}.updated_at`, from, to)}))`;
+
+const SWAPPED = (o: string) => `(${o}.follow_status = 'cancelled' AND ${o}.sub_status = 'annule_swappe')`;
+/**
+ * How a parcel's delivery ended (null: not ended — on the road, or never sent): delivered; exchange (given to another
+ * customer, or exchanged); return (cancelled: on its way back or back); other (lost, cancelled by its company after it
+ * left). Suivi › Statistiques and Terminé count with it (the owner's rule, 30 Nov 2026: « same »).
+ */
+export const deliveryOutcomeSql = (o = 'o') => `CASE
+    WHEN ${o}.follow_status = 'delivered' THEN 'delivered'
+    WHEN ${SWAPPED(o)} OR ${o}.follow_status = 'exchanged' THEN 'exchange'
+    WHEN ${o}.follow_status IN ('returning','returned') THEN 'return'
+    WHEN ${o}.follow_status IN ('lost','cancelled') AND ${o}.shipped_at IS NOT NULL THEN 'other'
+  END`;
+/** The day that delivery ended (null: not ended), as deliveryOutcomeSql reads it. */
+export const deliveryDoneSql = (o = 'o') => `CASE
+    WHEN ${o}.follow_status = 'delivered' THEN ${o}.delivered_at
+    WHEN ${o}.follow_status IN ('returning','returned') THEN ${cancelDaySql(o)}
+    WHEN ${SWAPPED(o)} THEN coalesce(${swapAtSql(o)}, ${followDaySql(o)})
+    WHEN ${o}.follow_status = 'exchanged' THEN ${followDaySql(o)}
+    WHEN ${o}.follow_status IN ('lost','cancelled') AND ${o}.shipped_at IS NOT NULL THEN ${followDaySql(o)}
+  END`;

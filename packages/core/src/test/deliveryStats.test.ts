@@ -5,6 +5,7 @@ import { kfRange } from '@pilotix/shared';
 import { EMAILS, setup } from './harness';
 import { groupDeliveryRows, summarizeDeliveryRows } from '../modules/deliveryStats';
 import { cancelDaySql, confDaySql } from '../modules/statusday';
+import { CONF_DONE_BAD } from '@pilotix/shared';
 let db:Db;
 let as:(email:string)=>Promise<Ctx>;
 before(async()=>{({db,as}=await setup(300));});
@@ -104,6 +105,21 @@ test('Terminé › Annulées lists cancellations by the day they happened, not t
  const whole=Number((await db.query(`SELECT count(*)::int AS n FROM orders o WHERE NOT o.is_exchange AND o.conf_status='cancelled' AND ${confDaySql('o')} >= $1 AND ${confDaySql('o')} < $2`,[day.from,day.to]))[0].n);
  assert.equal((await call('orders.list',owner,{conf:['cancelled'],dateField:'conf_at',...day,pageSize:1})).total,whole,'the hint never drops an order');
  assert.ok(!(await shown({ids:[c],conf:['cancelled']})).includes(c),'by creation date it is 20 days old');
+});
+// Owner, 30 Nov 2026 (« YES SAME »): Terminé's tiles count like Suivi › Statistiques, and each tile matches its list.
+test('Terminé counts delivered, returns and finished parcels like the statistics; its tiles match its lists',async()=>{
+ const owner=await as(EMAILS.vendeur);
+ const {a,b}=kfRange(owner.now(),P);
+ const day={from:iso(a),to:iso(b)};
+ const t=summarizeDeliveryRows((await call('suivi.stats',owner,P)).rows);
+ const r:any=await call('orders.cancelReport',owner,day);
+ assert.equal(r.returns.delivered,t.delivered);
+ assert.equal(r.returns.n,t.returns);
+ assert.equal(r.returns.done,t.done,'the same finished parcels: the same delivery performance');
+ assert.ok(t.done>0);
+ const total=async(f:Record<string,unknown>)=>((await call('orders.list',owner,{...f,...day,pageSize:1})) as any).total;
+ assert.equal(r.conf.n,await total({conf:[...CONF_DONE_BAD],dateField:'conf_at'}));
+ assert.equal(r.returns.n,await total({follow:['returning','returned'],dateField:'cancel_at'}));
 });
 test('ordinary agents cannot retrieve delivery statistics; manager is limited to their own assigned team',async()=>{
  const agent=await as(EMAILS.suivi);

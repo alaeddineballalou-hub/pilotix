@@ -9,8 +9,7 @@ import { Ctx, forbidden, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { agencyLead, agencyOf, andSql, queueSql } from './agencyscope';
 import { actedAtSql } from './alerttouch';
-import { swapAtSql } from './courierfees';
-import { cancelDaySql, followChangedHintSql, followDaySql } from './statusday';
+import { deliveryDoneSql, deliveryOutcomeSql, followChangedHintSql } from './statusday';
 
 export const canDeliveryStats = (ctx: Ctx) => agencyOf(ctx) !== null
   ? agencyLead(ctx) && ctx.session.roles.includes('suivi')
@@ -43,15 +42,6 @@ export function groupDeliveryRows(rows:DeliveryStatsRow[], group:'product'|'comp
   }
   return [...map.values()];
 }
-const SWAPPED = (o: string) => `(${o}.follow_status = 'cancelled' AND ${o}.sub_status = 'annule_swappe')`;
-/** The day an order finished its delivery (null: not finished — on the road, or not sent yet). SQL on an orders row. */
-export const deliveryDoneSql = (o = 'o') => `CASE
-    WHEN ${o}.follow_status = 'delivered' THEN ${o}.delivered_at
-    WHEN ${o}.follow_status IN ('returning','returned') THEN ${cancelDaySql(o)}
-    WHEN ${SWAPPED(o)} THEN coalesce(${swapAtSql(o)}, ${followDaySql(o)})
-    WHEN ${o}.follow_status = 'exchanged' THEN ${followDaySql(o)}
-    WHEN ${o}.follow_status IN ('lost','cancelled') AND ${o}.shipped_at IS NOT NULL THEN ${followDaySql(o)}
-  END`;
 const time = (v: unknown) => (v instanceof Date ? v.getTime() : v === null || v === undefined ? NaN : Date.parse(String(v)));
 async function deliveryStats(ctx:Ctx,i:z.infer<typeof input>) {
   if (!canDeliveryStats(ctx)) throw forbidden();
@@ -66,14 +56,14 @@ async function deliveryStats(ctx:Ctx,i:z.infer<typeof input>) {
   // `o` = the orders that left or finished in the period, each with the day it finished. The inner query first keeps the
   // orders with a date or a history step in the period (a cheap hint), so the days read from the history and the costly
   // checks (intervention, damage) never run on the shop's whole history (OFFSET 0 keeps that order: review, 30 Nov 2026)
-  const rows=await ctx.db.query(`SELECT o.id,o.follow_status,o.sub_status,o.ext_status,o.shipped_at,o.delivered_at,o.delivery_attempts,o.done_at,
+  const rows=await ctx.db.query(`SELECT o.id,o.follow_status,o.sub_status,o.ext_status,o.shipped_at,o.delivered_at,o.delivery_attempts,o.done_at,o.outcome,
     o.follow_agent_id,o.follow_agency_id,o.company_id,co.name AS company_name,o.livreur_id,
     COALESCE(o.route_product_id, it.product_id) AS product_id,COALESCE(p.name,it.name) AS product_name,
     CASE WHEN o.follow_status='delivered' AND ${inRange('o.done_at')}
       THEN EXISTS(SELECT 1 FROM (${actedAtSql('o')}) a WHERE a.at>o.shipped_at AND a.at<=COALESCE(o.delivered_at,now())) ELSE false END AS acted,
     CASE WHEN ${inRange('o.done_at')} THEN (EXISTS(SELECT 1 FROM claims c WHERE c.order_id=o.id AND c.reason='damaged')
       OR EXISTS(SELECT 1 FROM order_faults f WHERE f.order_id=o.id AND f.reason='broken')) ELSE false END AS damage
-    FROM (SELECT o.*, ${deliveryDoneSql('o')} AS done_at FROM sales o
+    FROM (SELECT o.*, ${deliveryDoneSql('o')} AS done_at, ${deliveryOutcomeSql('o')} AS outcome FROM sales o
       WHERE o.follow_status IS NOT NULL AND (${inRange('o.shipped_at')} OR ${followChangedHintSql('o','$1','$2')})${andSql(scope)}${restricted?' AND o.follow_agent_id = ANY($3::bigint[])':''}
       OFFSET 0) o
     LEFT JOIN delivery_companies co ON co.id=o.company_id
@@ -98,13 +88,13 @@ async function deliveryStats(ctx:Ctx,i:z.infer<typeof input>) {
     if(sent)v.sent++;
     if(!done)continue;
     v.done++;
-    const status=String(o.follow_status??'');
-    if(status==='delivered'){
+    const status=String(o.follow_status??''), outcome=String(o.outcome??'');
+    if(outcome==='delivered'){
       v.delivered++; if(o.acted)v.with++;else v.without++;
       const ms=time(o.delivered_at)-time(o.shipped_at);
       if(Number.isFinite(ms)&&ms>=0){v.delayMs+=ms;v.delayN++;}
-    }else if((status==='cancelled'&&o.sub_status==='annule_swappe')||status==='exchanged')v.exchanges++;
-    else if(status==='returned'||status==='returning')v.returns++;
+    }else if(outcome==='exchange')v.exchanges++;
+    else if(outcome==='return')v.returns++;
     else v.other++;
     if(o.damage||faultOfCourierWords(o.ext_status)==='broken')v.damage++;
     // Pilotix's counter records failed attempts. A delivered order adds the successful attempt.

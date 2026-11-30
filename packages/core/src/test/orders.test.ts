@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
 import { EMAILS, setup } from './harness';
+import { cancelDaySql, confDaySql } from '../modules/statusday';
 
 let db: Db;
 let as: (email: string) => Promise<Ctx>;
@@ -114,8 +115,8 @@ test('orders.cancelReport: cancellations by status, reason and agent; returns by
   const from = new Date(Date.now() - 120 * 86_400_000).toISOString();
   const to = new Date(Date.now() + 86_400_000).toISOString();
   const r: any = await call('orders.cancelReport', ctx, { from, to });
-  // confirmation: every cancelled order of the period, once, by status and by agent
-  const n = (await db.query(`SELECT count(*)::int AS n FROM sales WHERE conf_status = ANY($1) AND updated_at >= $2 AND updated_at < $3`, [['cancelled', 'duplicate', 'wrong_number', 'fake'], from, to]))[0].n;
+  // confirmation: every order cancelled in the period (the day its confirmation status changed), once, by status and by agent
+  const n = (await db.query(`SELECT count(*)::int AS n FROM sales o WHERE conf_status = ANY($1) AND ${confDaySql('o')} >= $2 AND ${confDaySql('o')} < $3`, [['cancelled', 'duplicate', 'wrong_number', 'fake'], from, to]))[0].n;
   assert.ok(r.conf.n > 0);
   assert.equal(r.conf.n, Number(n));
   assert.equal(Object.values(r.conf.byStatus).reduce((s: number, x: any) => s + x, 0), r.conf.n);
@@ -125,13 +126,16 @@ test('orders.cancelReport: cancellations by status, reason and agent; returns by
   const R = r.conf.reasons;
   assert.equal(R.top.reduce((s: number, x: any) => s + x.n, 0) + R.others + R.none, r.conf.n);
   assert.ok(R.top.some((x: any) => x.reason === 'Prix trop cher'));
-  // returns: the parcels of the delivery report's returns, by company out of what it delivered
-  const d: any = await call('orders.deliveredReport', ctx, { from, to });
-  assert.equal(r.returns.n, d.total.returns);
+  // returns: the parcels cancelled in the period (the day the delivery was cancelled), by company out of the parcels
+  // finished there (owner, 30 Nov 2026: Terminé counts like Suivi › Statistiques)
+  const backN = (await db.query(`SELECT count(*)::int AS n FROM sales o WHERE follow_status IN ('returning','returned') AND ${cancelDaySql('o')} >= $1 AND ${cancelDaySql('o')} < $2`, [from, to]))[0].n;
+  assert.equal(r.returns.n, Number(backN));
   assert.equal(r.returns.returning + r.returns.returned, r.returns.n);
   assert.equal(r.returns.companies.reduce((s: number, c: any) => s + c.returns, 0), r.returns.n);
-  assert.equal(r.returns.fees, d.total.returnFees + d.total.returnOverweight);
-  for (const c of r.returns.companies) assert.equal(c.rate, c.returns / (c.returns + c.delivered));
+  assert.equal(r.returns.companies.reduce((s: number, c: any) => s + c.fees, 0), r.returns.fees);
+  assert.ok(r.returns.fees >= r.returns.swapFees);
+  assert.ok(r.returns.done >= r.returns.n + r.returns.delivered);
+  for (const c of r.returns.companies) assert.ok(c.rate > 0 && c.rate <= c.returns / (c.returns + c.delivered) + 1e-9, 'out of every parcel the company finished');
   assert.equal(r.returns.reasons.top[0].reason, 'Refusé par le client');
   // since 27 Nov 2026 (« Terminé »: the reasons in every view) a confirmation agent reads it too, his own orders, without
   // what the returns cost the shop

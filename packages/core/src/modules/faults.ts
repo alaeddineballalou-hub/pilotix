@@ -37,6 +37,7 @@ import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { agencyLead, andSql, listScopeSql, rowScopeSql } from './agencyscope';
 import { companyRules, FEE_COLS, noOrderAccess, parcelFees } from './orders';
+import { cancelDaySql, followChangedHintSql } from './statusday';
 
 const id = z.number().int().positive();
 const dateStr = z.string().min(10).max(40);
@@ -56,8 +57,9 @@ const Answers = z
   .default({});
 type Ans = z.infer<typeof Answers>;
 
-/** the parcels that came back, on the day the Retours count them (orders.ts › cancelReport) */
-const BACK_AT = 'coalesce(o.returned_at, o.returning_at, o.updated_at)';
+/** the parcels that came back, on the day the Retours count them (orders.ts › cancelReport): the day the delivery was
+ *  cancelled (statusday.ts, the owner's rule, 30 Nov 2026) */
+const BACK_AT = cancelDaySql('o');
 const RETURNS = `o.follow_status IN ('returning','returned')`;
 /** sent more than this after its confirmation: late at the depot */
 const LATE_MS = 48 * 3_600_000;
@@ -298,7 +300,7 @@ export async function ensureFaults(db: Db, ids: number[]) {
  *  agent manager: his team's, listScopeSql), so the card's numbers match the page's. */
 async function returnsOf(ctx: Ctx, from: string, to: string): Promise<number[]> {
   return (
-    await ctx.db.query(`SELECT o.id FROM sales o WHERE ${RETURNS} AND ${BACK_AT} >= $1 AND ${BACK_AT} < $2${andSql(listScopeSql(ctx))}`, [from, to])
+    await ctx.db.query(`SELECT o.id FROM sales o WHERE ${RETURNS} AND ${followChangedHintSql('o', '$1', '$2')} AND ${BACK_AT} >= $1 AND ${BACK_AT} < $2${andSql(listScopeSql(ctx))}`, [from, to])
   ).map((r: any) => num(r.id));
 }
 
@@ -591,7 +593,7 @@ export const faultsProcs = {
   /** An agent's own errors (his dashboard, the depot's « Mes erreurs »): never anyone else's. */
   'faults.mine': proc(null, Period, async (ctx, i) => {
     const me = ctx.session.profile.id;
-    await ensureFaults(ctx.db, (await ctx.db.query(`SELECT o.id FROM sales o WHERE ${RETURNS} AND ${BACK_AT} >= $1 AND ${BACK_AT} < $2`, [i.from, i.to])).map((r: any) => num(r.id)));
+    await ensureFaults(ctx.db, (await ctx.db.query(`SELECT o.id FROM sales o WHERE ${RETURNS} AND ${followChangedHintSql('o', '$1', '$2')} AND ${BACK_AT} >= $1 AND ${BACK_AT} < $2`, [i.from, i.to])).map((r: any) => num(r.id)));
     const rows = (await ctx.db.query('SELECT * FROM order_faults WHERE person_id = $1 AND at >= $2 AND at < $3 ORDER BY at DESC', [me, i.from, i.to])).map(toRow);
     const orders = await ordersOf(ctx.db, rows.map((r) => r.order_id));
     const handled = await handledBy(ctx.db, i.from, i.to);

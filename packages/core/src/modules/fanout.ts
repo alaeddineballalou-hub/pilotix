@@ -107,6 +107,7 @@ export const CANCEL_REPORT_FAN: Fan = {
     const confirmed = add(C, 'confirmed');
     const backN = add(R, 'n');
     const delivered = add(R, 'delivered');
+    const done = add(R, 'done');
     return {
       conf: { n: confN, amount: add(C, 'amount'), confirmed, rate: rate(confN, confirmed), byStatus: sumDeep(C.map((c) => c.byStatus)) ?? {}, reasons: mergeReasons(C.map((c) => c.reasons)), agents: [] },
       returns: {
@@ -118,7 +119,8 @@ export const CANCEL_REPORT_FAN: Fan = {
         swaps: add(R, 'swaps'),
         swapFees: money ? add(R, 'swapFees') : null,
         delivered,
-        rate: rate(backN, delivered),
+        done,
+        rate: done > 0 ? backN / done : null,
         reasons: mergeReasons(R.map((r) => r.reasons)),
         companies: [],
       },
