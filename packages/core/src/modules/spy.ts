@@ -845,7 +845,10 @@ export function nicheOf(name: string): string {
 
 /** A product's stored ads (not the ones marked « pas pertinente »), with their score. */
 async function productAds(ctx: Ctx, productId: number, opts: { hidden?: boolean } = {}): Promise<SpyAd[]> {
-  const rows = await ctx.db.query(`SELECT * FROM spy_ads WHERE product_id = $1 ${opts.hidden ? '' : 'AND relevant IS NOT FALSE'} ORDER BY last_seen DESC LIMIT 400`, [productId]);
+  const rows = await ctx.db.query(
+    `SELECT * FROM spy_ads WHERE product_id = $1 ${opts.hidden ? `AND tag IS DISTINCT FROM '${MOVED}'` : 'AND relevant IS NOT FALSE'} ORDER BY last_seen DESC LIMIT 400`,
+    [productId],
+  );
   const now = ctx.now();
   const followed = await followedKeys(ctx, productId);
   const api = publicApi(ctx);
