@@ -22,6 +22,8 @@
 .sv-clock.soon { background: var(--px-orange-soft); color: #9A4B00; }
 .sv-clock.late { background: var(--coral-soft, #FDE2DE); color: var(--coral, #C2410C); }
 td .sv-clock { margin-top: 4px; }
+/* in a table's narrow « Statut » cell a long chip (« Swap de PX2658 · Sauvée par Nadia ») goes on two lines, never cut */
+td .sv-clock { white-space: normal; border-radius: 10px; max-width: 100%; }
 .sv-late { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin: 4px 0; padding: 6px 12px; border-radius: 999px; background: var(--coral-soft, #FDE2DE); color: var(--coral, #C2410C); font-weight: 800; font-size: 13px; text-decoration: none; }
 .sv-late svg { width: 15px; height: 15px; }
 .sv-clock.tries { background: var(--sky-soft, #E6EEF9); color: var(--navy, #0F1A2E); }
