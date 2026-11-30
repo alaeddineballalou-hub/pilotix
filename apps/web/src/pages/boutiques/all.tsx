@@ -462,9 +462,11 @@ export function BoutiquesSuivi(props: PageProps) {
     bar: <AllBar f={f} set={set} clear={clear} show={['agent', 'product', 'company', 'livreur', 'wilaya', 'dates']} agentKind="follow" />,
     input,
     counts: keptInput(kept),
-    tabs: ['enlivraison', 'alertes', 'traites', 'livres', 'annules'],
+    // « Alertes » opens the alerts' row every user has (Nouvelles alertes · Alertes en cours · Alertes traitées ·
+    // Réclamation, the owner, 30 Nov 2026), every boutique's réclamations in one list too
+    tabs: ['enlivraison', 'alertes', 'livres', 'annules'],
   };
-  if (props.sub === 'reclamation' || props.sub === 'swap' || props.sub === 'bloques') return <OneBoutique what={t(`suivi.tabs.${props.sub}`)} hash={`#/suivi/${props.sub}`} />;
+  if (props.sub === 'swap' || props.sub === 'bloques') return <OneBoutique what={t(`suivi.tabs.${props.sub}`)} hash={`#/suivi/${props.sub}`} />;
   return (
     <SellerScope seller="all" ambient={false}>
       <AllSuivi {...props} scope={scope} />

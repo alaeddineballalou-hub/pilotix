@@ -1,10 +1,10 @@
 import type { Order } from '@pilotix/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { rpc } from '../../lib/backend';
 import { since, when } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
-import { useAction, useRpc } from '../../lib/query';
+import { useAction } from '../../lib/query';
 import { useIsPhone } from '../../lib/useMedia';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { PhoneOf } from '../../ui/PhoneOf';
@@ -12,9 +12,10 @@ import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
 import { useSession } from '../../lib/session';
 import { ConfirmButton } from '../admin/bits';
-import { ClaimCompany, waLink } from './common';
+import { waLink } from './common';
 import { trackOf } from '../../lib/items';
-import { CLAIM_REASONS, ClaimFormProps, ClaimRow, Reason, SentClaim, STATUS_TONE, stillOpenThere, Target, useClaimForm, useSendClaim } from './claimKit';
+import { CLAIM_REASONS, ClaimFormProps, ClaimRow, Reason, SentClaim, STATUS_TONE, stillOpenThere, Target, useClaimForm, useClaimList, useSendClaim } from './claimKit';
+import { ClaimFilters, ClaimWhat } from './ClaimBits';
 import { AnswerSheet, ClaimSheet, RemindSheet, SendSheet } from './PhoneClaims';
 
 export { CLAIM_REASONS, useTarget } from './claimKit';
@@ -323,34 +324,45 @@ export function ClaimStage({ c }: { c: ClaimRow }) {
 
 export function ClaimsPanel({ target }: { target: 'company' | 'livreur' }) {
   const { t } = useTranslation();
-  const [filt, setFilt] = useState<'open' | 'todo' | 'answered' | 'manager' | 'resolved' | 'lost' | 'all'>('open');
-  const q = useRpc('suivi.claims', { target, status: filt });
-  const contacts = useRpc('suivi.contacts', {}).data;
+  // one seller's réclamations, or every seller's (`all`: « Tous les vendeurs », « Toutes les boutiques »)
+  const L = useClaimList(target);
+  const { all, filt, setFilt, q, rows, counts, contacts, hasApi } = L;
+  const qc = useQueryClient();
   const [dlg, setDlg] = useState<{ kind: 'new' } | { kind: 'answer'; c: ClaimRow } | { kind: 'send'; c: ClaimRow; order: Order } | { kind: 'remindApi'; c: ClaimRow } | null>(null);
   const sync = useAction('suivi.claimSync', { silent: true });
-  const push = useAction('suivi.claimPush', { onDone: (c) => toast(c.extId ? t('suivi.rec.apiSent', { ref: c.ref, name: c.companyName ?? '', n: c.extRef ?? '' }) : c.extError ?? t('suivi.rec.apiFailed', { name: c.companyName ?? '' }), c.extId ? 'ok' : 'bad') });
-  const hasApi = target === 'company' && !!contacts?.companies.some((x: ClaimCompany) => x.api);
-  // read back ZR's answers once when the list opens
+  const [pushing, setPushing] = useState(false);
+  // sent again to the company's API, in the line's own store
+  const push = async (c: ClaimRow) => {
+    setPushing(true);
+    try {
+      const r = await L.call(c, 'suivi.claimPush', { id: c.id });
+      toast(r.extId ? t('suivi.rec.apiSent', { ref: r.ref, name: r.companyName ?? '', n: r.extRef ?? '' }) : r.extError ?? t('suivi.rec.apiFailed', { name: r.companyName ?? '' }), r.extId ? 'ok' : 'bad');
+      void qc.invalidateQueries();
+    } catch (e: any) {
+      toast(e?.message ?? String(e), 'bad');
+    } finally {
+      setPushing(false);
+    }
+  };
+  // read back ZR's answers once when the list opens (one seller's: each store reads its own)
   useEffect(() => {
-    if (hasApi) sync.mutate({});
+    if (hasApi && !all) sync.mutate({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasApi]);
-  const rows = (q.data?.rows ?? []) as ClaimRow[];
-  const counts = q.data?.counts ?? {};
+  }, [hasApi, all]);
   const late = (c: ClaimRow) => c.stage === 'relancer' || c.stage === 'manager';
   const nameOf = (c: ClaimRow) => (target === 'livreur' ? c.livreurName : c.companyName) ?? '—';
   const remind = async (c: ClaimRow) => {
     if (c.extId) return setDlg({ kind: 'remindApi', c });
     if (!c.orderId) return;
     try {
-      setDlg({ kind: 'send', c, order: await rpc('orders.get', { id: c.orderId }) });
+      setDlg({ kind: 'send', c, order: await L.call(c, 'orders.get', { id: c.orderId }) });
     } catch (e: any) {
       toast(e.message, 'bad');
     }
   };
   const targetOf = (c: ClaimRow): Target => {
     if (target === 'livreur') return { name: c.livreurName ?? '—', wa: c.livreurPhone, email: null, phone: c.livreurPhone };
-    const comp = contacts?.companies.find((x: ClaimCompany) => x.id === c.companyId);
+    const comp = L.companyOf(c);
     return { name: c.companyName ?? '—', wa: comp?.wa ?? null, email: comp?.email ?? null, phone: comp?.phone ?? null };
   };
   const wk = Date.now() - 7 * 86_400_000;
@@ -361,7 +373,7 @@ export function ClaimsPanel({ target }: { target: 'company' | 'livreur' }) {
         <div className="card-head">
           <h2>{t(target === 'company' ? 'suivi.rec.companiesTitle' : 'suivi.rec.livreursTitle')}</h2>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {hasApi && (
+            {hasApi && !all && (
               <button
                 className="btn"
                 disabled={sync.isPending}
@@ -371,9 +383,12 @@ export function ClaimsPanel({ target }: { target: 'company' | 'livreur' }) {
                 {sync.isPending ? t('suivi.rec.apiSyncing') : t('suivi.rec.apiSync')}
               </button>
             )}
-            <button className="btn primary" onClick={() => setDlg({ kind: 'new' })}>
-              {t('suivi.rec.new')}
-            </button>
+            {/* a new one is made in one seller's store: choose the seller at the top first */}
+            {!all && (
+              <button className="btn primary" onClick={() => setDlg({ kind: 'new' })}>
+                {t('suivi.rec.new')}
+              </button>
+            )}
           </div>
         </div>
         <p className="muted small">{t(target === 'company' ? 'suivi.rec.companiesHelp' : 'suivi.rec.livreursHelp')}</p>
@@ -396,12 +411,15 @@ export function ClaimsPanel({ target }: { target: 'company' | 'livreur' }) {
         </div>
       </div>
       <div className="card">
-        <div className="bjp-tabs">
-          {(['open', 'todo', 'answered', 'manager', 'resolved', 'lost', 'all'] as const).map((k) => (
-            <button key={k} type="button" className={`tab${filt === k ? ' on' : ''}${k === 'manager' && counts.manager ? ' bad' : ''}`} onClick={() => setFilt(k)}>
-              {t(`suivi.rec.filters.${k}`)} <b className="ltr">{counts[k] ?? 0}</b>
-            </button>
-          ))}
+        <div className="bjr-head">
+          <div className="bjp-tabs">
+            {(['open', 'todo', 'answered', 'manager', 'resolved', 'lost', 'all'] as const).map((k) => (
+              <button key={k} type="button" className={`tab${filt === k ? ' on' : ''}${k === 'manager' && counts.manager ? ' bad' : ''}`} onClick={() => setFilt(k)}>
+                {t(`suivi.rec.filters.${k}`)} <b className="ltr">{counts[k] ?? 0}</b>
+              </button>
+            ))}
+          </div>
+          <ClaimFilters L={L} />
         </div>
         {q.isLoading ? (
           <Loading />
@@ -427,7 +445,7 @@ export function ClaimsPanel({ target }: { target: 'company' | 'livreur' }) {
                 {rows.map((c) => {
                   const last = c.notes[c.notes.length - 1];
                   return (
-                    <tr key={c.id} className="clickable" onClick={() => c.orderId && openOrder(c.orderId)}>
+                    <tr key={`${c.seller?.id ?? 0}:${c.id}`} className="clickable" onClick={() => c.orderId && openOrder(c.orderId, c.seller?.id)}>
                       <td data-l={t('suivi.rec.col.claim')}>
                         <b className="ltr">{c.ref}</b>
                         <small>{when(c.createdAt)}</small>
@@ -435,10 +453,11 @@ export function ClaimsPanel({ target }: { target: 'company' | 'livreur' }) {
                       <td data-l={t('suivi.rec.col.order')}>
                         <b className="ltr">{c.orderRef ?? '—'}</b>
                         <small>{t('suivi.rec.tracking', { v: trackOf(c) || '—' })}</small>
+                        {c.seller && <small className="bjr-seller">{c.seller.name}</small>}
                       </td>
                       <td data-l={t(target === 'company' ? 'suivi.rec.col.company' : 'suivi.rec.col.livreur')}>{nameOf(c)}</td>
                       <td className="wide" data-l={t('suivi.rec.col.problem')}>
-                        {t(`suivi.rec.reasons.${c.reason}`, { defaultValue: c.reason })}
+                        <ClaimWhat c={c} />
                         {last?.text && <small>{last.text}</small>}
                       </td>
                       <td data-l={t('suivi.rec.col.sent')}>
@@ -464,7 +483,7 @@ export function ClaimsPanel({ target }: { target: 'company' | 'livreur' }) {
                       </td>
                       <td className="bjr-a" onClick={(e) => e.stopPropagation()}>
                         {c.viaApi && !c.extId && c.stage !== 'done' && (c.extError || !c.sentAt) && (
-                          <button type="button" className="bjp-ib" disabled={push.isPending} title={t(c.extError ? 'suivi.rec.apiRetry' : 'suivi.rec.apiSend', { name: c.companyName ?? '' })} aria-label={t(c.extError ? 'suivi.rec.apiRetry' : 'suivi.rec.apiSend', { name: c.companyName ?? '' })} onClick={() => push.mutate({ id: c.id })}>
+                          <button type="button" className="bjp-ib" disabled={pushing} title={t(c.extError ? 'suivi.rec.apiRetry' : 'suivi.rec.apiSend', { name: c.companyName ?? '' })} aria-label={t(c.extError ? 'suivi.rec.apiRetry' : 'suivi.rec.apiSend', { name: c.companyName ?? '' })} onClick={() => void push(c)}>
                             <Icon name="send" />
                           </button>
                         )}
@@ -491,9 +510,10 @@ export function ClaimsPanel({ target }: { target: 'company' | 'livreur' }) {
         )}
       </div>
       {dlg?.kind === 'new' && <NewClaimModal toLivreur={target === 'livreur'} onClose={() => setDlg(null)} />}
-      {dlg?.kind === 'remindApi' && <RemindApiModal c={dlg.c} onClose={() => setDlg(null)} />}
-      {dlg?.kind === 'answer' && <AnswerModal c={dlg.c} name={nameOf(dlg.c)} onClose={() => setDlg(null)} />}
-      {dlg?.kind === 'send' && <SendModal claim={dlg.c} order={dlg.order} target={targetOf(dlg.c)} shop={contacts?.shopName ?? ''} again={!!dlg.c.sentAt && dlg.c.channel !== 'note'} onClose={() => setDlg(null)} />}
+      {/* a line's dialogs work in its own seller's store */}
+      {dlg?.kind === 'remindApi' && L.scoped(dlg.c, <RemindApiModal c={dlg.c} onClose={() => setDlg(null)} />)}
+      {dlg?.kind === 'answer' && L.scoped(dlg.c, <AnswerModal c={dlg.c} name={nameOf(dlg.c)} onClose={() => setDlg(null)} />)}
+      {dlg?.kind === 'send' && L.scoped(dlg.c, <SendModal claim={dlg.c} order={dlg.order} target={targetOf(dlg.c)} shop={dlg.c.seller?.name ?? contacts?.shopName ?? ''} again={!!dlg.c.sentAt && dlg.c.channel !== 'note'} onClose={() => setDlg(null)} />)}
     </>
   );
 }

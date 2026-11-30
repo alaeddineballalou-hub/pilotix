@@ -8,7 +8,7 @@ import { addWorkMinutes, algiersDayStart, workMinutes } from '@pilotix/shared';
 import { getPrefs } from './prefs';
 import { rotateTimes } from './assign';
 import { cancelParcel, swapFees } from './delivery';
-import { addEvent, FollowInput, getOrder, listOrders, ListInput, PICKED_UP_SQL, setFollow, withClientScores } from './orders';
+import { addEvent, FollowInput, getOrder, listOrders, ListInput, PICKED_UP_SQL, setFollow, teamMembers, withClientScores } from './orders';
 import { agencyLead, agencyOf, agencyRowSql, andSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
 import { findOrders } from './sav';
 import { SWAP_FROM, writeSwap } from './swapwrite';
@@ -166,7 +166,9 @@ export interface SuiviRowExtra {
   tries: AlertTries | null;
   companyKind: string | null;
   livreurPhone: string | null;
-  claim: { id: number; status: string; createdAt: string; sentAt: string | null } | null;
+  /** its last réclamation; `extStatus`: the company's own words for where it stands (ZR: « En attente de traitement »,
+   *  « Réclamation en traitement », « Traitée »), shown on each line of « Alertes traitées » (the owner, 30 Nov 2026) */
+  claim: { id: number; status: string; createdAt: string; sentAt: string | null; reason: string; extStatus: string | null; company: string | null } | null;
   /** why the parcel is in alert (note of its last "alert" event), shown next to the tracking */
   alertReason: string | null;
   /** when the alert goes to another agent if nobody acts (Affectation › rotation), ms; null: it will not move */
@@ -183,8 +185,8 @@ async function extras(ctx: Ctx, orders: Order[], now = ctx.now()): Promise<Recor
   const rot = await rotateTimes(ctx, 'follow', alertIds);
   const rows = await db.query(
     `SELECT o.id, co.kind AS company_kind, lv.phone AS livreur_phone,
-       (SELECT json_build_object('id', c.id, 'status', c.status, 'createdAt', c.created_at, 'sentAt', c.sent_at)
-          FROM claims c WHERE c.order_id = o.id ORDER BY c.created_at DESC LIMIT 1) AS claim,
+       (SELECT json_build_object('id', c.id, 'status', c.status, 'createdAt', c.created_at, 'sentAt', c.sent_at, 'reason', c.reason, 'extStatus', c.ext_status, 'company', cc.name)
+          FROM claims c LEFT JOIN delivery_companies cc ON cc.id = c.company_id WHERE c.order_id = o.id ORDER BY c.created_at DESC LIMIT 1) AS claim,
        (SELECT e.note FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.to_value = 'alert' ORDER BY e.at DESC, e.id DESC LIMIT 1) AS alert_reason,
        (SELECT json_build_object('outcome', e.from_value, 'label', e.note) FROM order_events e WHERE e.order_id = o.id AND e.kind = 'suivi_motif' ORDER BY e.at DESC, e.id DESC LIMIT 1) AS motif
      FROM orders o LEFT JOIN delivery_companies co ON co.id = o.company_id LEFT JOIN profiles lv ON lv.id = o.livreur_id
@@ -203,7 +205,9 @@ async function extras(ctx: Ctx, orders: Order[], now = ctx.now()): Promise<Recor
       tries: tries.get(num(r.id)) ?? null,
       companyKind: r.company_kind ?? null,
       livreurPhone: r.livreur_phone ?? null,
-      claim: c ? { id: num(c.id), status: c.status, createdAt: iso(c.createdAt), sentAt: isoOrNull(c.sentAt) } : null,
+      claim: c
+        ? { id: num(c.id), status: c.status, createdAt: iso(c.createdAt), sentAt: isoOrNull(c.sentAt), reason: String(c.reason ?? ''), extStatus: c.extStatus ?? null, company: c.company ?? null }
+        : null,
       alertReason: r.alert_reason ?? null,
       rotateAt: rot.get(num(r.id)) ?? null,
     };
@@ -263,10 +267,12 @@ export async function suiviCounts(ctx: Ctx) {
   const clocks = await alertClocks(ctx.db, alertIds, ctx.now());
   const lateCall = [...clocks.values()].filter((c) => c.kind === 'call' && c.state === 'late').length;
   const lateSolve = [...clocks.values()].filter((c) => c.kind === 'solve' && c.state === 'late').length;
-  // the problems to fix on their own (Suivi › Erreurs), when the shop chose so: not in Nouvelles alertes or En cours
+  // the problems to fix (« Commune erronée »…): marked apart when the shop chose so, but with the other alerts in
+  // Nouvelles alertes and Alertes en cours — the owner, 30 Nov 2026: one Suivi row for everyone, the agency's
+  // (Nouvelles alertes › Alertes en cours › Alertes traitées › Réclamation), no tab « Erreurs »: nothing is hidden
   const problems = (await getPrefs(ctx.db)).suiviProblems;
   const errIds = new Set<number>(problems === 'errors' ? alertRows.filter((x: any) => x.sub_status === SUB_ERREUR).map((x: any) => num(x.id)) : []);
-  const alertesNew = [...clocks.entries()].filter(([id, c]) => c.kind === 'call' && !errIds.has(id)).length;
+  const alertesNew = [...clocks.values()].filter((c) => c.kind === 'call').length;
   const stuckAll = await stuckParcels(ctx);
   const resolus = (await resolvedIds(ctx)).length;
   // Suivi › Annulés (the parcels coming back, back these 30 days, and the ones a swap can take)
@@ -280,10 +286,11 @@ export async function suiviCounts(ctx: Ctx) {
     alertes: num(r.alertes),
     alertes_new: alertesNew,
     // in progress: an alert someone acted on (one relivrée is back on the road: En livraison, then Résolu when delivered)
-    alertes_encours: Math.max(0, num(r.alertes) - alertesNew - errIds.size),
+    alertes_encours: Math.max(0, num(r.alertes) - alertesNew),
+    /** the problems among the alerts (counted in Nouvelles alertes / Alertes en cours too) */
     erreurs: errIds.size,
-    /** 1: the problems have their own tab « Erreurs » (shown); 0: they are with the alerts (a number, like the counts) */
-    erreursTab: problems === 'errors' ? 1 : 0,
+    /** 1 would show a tab « Erreurs »: never since 30 Nov 2026 (one row for everyone, the problems with the alerts) */
+    erreursTab: 0,
     traites: num(r.traites),
     resolus,
     annulesClair,
@@ -618,6 +625,8 @@ export interface Claim {
   extClosed: boolean;
   /** the agent who follows the parcel: a réclamation made in the courier's app is his to follow */
   followAgentId: number | null;
+  /** made by the « Relivrer » button (its details are the motif chosen there), not by hand */
+  byRelivrer: boolean;
 }
 
 /** A line of a réclamation's history. `ext`: a message of the courier's conversation (its team's answers, or the shop's
@@ -636,7 +645,12 @@ const takesClaimNotes = (kind: unknown) => {
   const k = KINDS[kind as CourierKind];
   return !!k?.note && !k.claims;
 };
-const CLAIM_SELECT = `SELECT c.*, o.ref AS order_ref, o.tracking, o.customer_name, o.phone, o.follow_agent_id, co.name AS company_name, co.kind AS company_kind, lv.name AS livreur_name, lv.phone AS livreur_phone, cb.name AS created_by_name
+// `by_relivrer`: made by the « Relivrer » button (suivi.resolve sends it in the same moment as its « Résolu » motif):
+// marked « Relivrer » in the lists, apart from the ones made by hand (the owner, 30 Nov 2026: « I can see only
+// réclamations made not by the Relivrer button »)
+const CLAIM_SELECT = `SELECT c.*, o.ref AS order_ref, o.tracking, o.customer_name, o.phone, o.follow_agent_id, co.name AS company_name, co.kind AS company_kind, lv.name AS livreur_name, lv.phone AS livreur_phone, cb.name AS created_by_name,
+    (c.reason = 'relivrer' AND EXISTS (SELECT 1 FROM order_events re WHERE re.order_id = c.order_id AND re.kind = 'suivi_motif' AND re.from_value = 'resolved'
+       AND re.at BETWEEN c.created_at - interval '10 seconds' AND c.created_at + interval '10 seconds')) AS by_relivrer
   FROM claims c LEFT JOIN orders o ON o.id = c.order_id LEFT JOIN delivery_companies co ON co.id = c.company_id
   LEFT JOIN profiles lv ON lv.id = c.livreur_id LEFT JOIN profiles cb ON cb.id = c.created_by`;
 
@@ -692,6 +706,7 @@ function toClaim(r: any, now = Date.now()): Claim {
     extCategory: r.ext_category ?? null,
     extClosed: !!r.ext_closed,
     followAgentId: numOrNull(r.follow_agent_id),
+    byRelivrer: !!r.by_relivrer,
   };
 }
 
@@ -1069,6 +1084,9 @@ const ClaimsInput = z.object({
   target: z.enum(['company', 'livreur', 'all']).default('all'),
   status: z.enum([...CLAIM_STATUSES, 'open', 'all', 'todo', 'manager', 'answered']).default('all'),
   orderId: id.optional(),
+  /** a team of Utilisateurs › Équipes (the seller's view, the owner, 30 Nov 2026): the réclamations its people made,
+   *  or on the parcels they follow */
+  teamId: z.string().max(40).optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(500).default(100),
 });
@@ -1078,6 +1096,11 @@ async function listClaims(ctx: Ctx, f: z.infer<typeof ClaimsInput>): Promise<Pag
   if (f.target === 'company') w.add('c.livreur_id IS NULL');
   if (f.target === 'livreur') w.add('c.livreur_id IS NOT NULL');
   if (f.orderId) w.add('c.order_id = ?', f.orderId);
+  if (f.teamId) {
+    // an unknown team matches nobody (teamMembers)
+    const m = await teamMembers(ctx.db, f.teamId);
+    w.add('(c.created_by = ANY(?) OR c.order_id IN (SELECT o.id FROM orders o WHERE o.follow_agent_id = ANY(?)))', m, m);
+  }
   // an agency's agent: the claims on the agency's orders only
   const own = rowScopeSql(ctx);
   if (own) w.add(`c.order_id IN (SELECT o.id FROM orders o WHERE ${own})`);
@@ -1306,12 +1329,14 @@ async function notLockedByOther(ctx: Ctx, oid: number) {
 }
 
 /** The alerts in this person's reach: nobody acted on it since it came (new), or someone did (in progress); the problems
- *  to fix on their own (Erreurs) when the shop chose so (« Quand une alerte commence »). */
+ *  marked apart (Erreurs) when the shop chose so (« Quand une alerte commence »). Since 30 Nov 2026 the problems are in
+ *  new / in progress too (the owner: one Suivi row for everyone, the agency's, no tab « Erreurs »): nothing is hidden;
+ *  `errors` only keeps the old address #/suivi/erreurs working. */
 async function alertSplit(ctx: Ctx): Promise<{ fresh: number[]; working: number[]; errors: number[] }> {
   const rows = await ctx.db.query(`SELECT o.id, o.sub_status FROM orders o WHERE o.follow_status = 'alert'${andSql(queueSql(ctx, readQueue(ctx)))}`);
   const apart = (await getPrefs(ctx.db)).suiviProblems === 'errors';
   const errors = apart ? rows.filter((x: any) => x.sub_status === SUB_ERREUR).map((x: any) => num(x.id)) : [];
-  const ids = rows.map((x: any) => num(x.id)).filter((id: number) => !errors.includes(id));
+  const ids = rows.map((x: any) => num(x.id));
   const clocks = await alertClocks(ctx.db, ids, ctx.now());
   const fresh = ids.filter((id: number) => (clocks.get(id)?.kind ?? 'call') === 'call');
   return { fresh, working: ids.filter((id: number) => !fresh.includes(id)), errors };

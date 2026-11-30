@@ -29,7 +29,7 @@ import { store } from '../../lib/store';
 import { CopyCode } from '../../ui/CopyCode';
 import { useIsPhone } from '../../lib/useMedia';
 import { useViewMode, ViewSwitch } from '../../ui/ViewSwitch';
-import { AlertClock, AlertTries, CancelSheet, ClockChip, TriesChip, ParcelAction, ParcelCards, ParcelPage, MotifChip } from './PhoneSuivi';
+import { AlertClock, AlertTries, CancelSheet, ClaimAnswer, ClockChip, TriesChip, ParcelAction, ParcelCards, ParcelPage, MotifChip, type PClaim } from './PhoneSuivi';
 import { Traiter } from './Traiter';
 import { SuiviSettings } from './Settings';
 import { StuckChips, StuckDialog, type StuckInfo } from './Stuck';
@@ -54,8 +54,24 @@ const useInAgency = () => {
   return s?.shop?.kind === 'agency' || !!s?.profile.agencyId;
 };
 const isAlertTab = (tab: string) => tab === 'alertes' || tab === 'alertes_new' || tab === 'alertes_encours' || tab === 'erreurs';
-/** the menu « Suivi »'s row (Suivi · Clair): Nouvelles alertes · En cours · Résolu · Swap · Réclamation */
-const inAlertBar = (tab: string) => isAlertTab(tab) || ['resolus', 'reclamation', 'annules', 'swap'].includes(tab);
+/**
+ * The Suivi row, the same for everyone (the owner, 30 Nov 2026: « follow the agency view… apply it to all users »):
+ * Nouvelles alertes › Alertes en cours › Alertes traitées › Réclamation — a store, an agency (one seller or « Tous les
+ * vendeurs ») and « Toutes les boutiques ». Only the numbers change: each one his own parcels, a manager his team's.
+ * (Erreurs, Résolu and Annulés left it: the problems are with the alerts, a parcel cancelled is in Terminé › Annulé where
+ * its Swap is.)
+ */
+export const ALERT_ROW = ['alertes_new', 'alertes_encours', 'traites', 'reclamation'] as const;
+export type AlertRowTab = (typeof ALERT_ROW)[number];
+export const isAlertRowTab = (tab: string): tab is AlertRowTab => (ALERT_ROW as readonly string[]).includes(tab);
+/** each tab's name and number, the same everywhere */
+export const alertRowKey = (k: AlertRowTab) => (k === 'traites' ? 'suivi.tabs.traitesAlert' : `suivi.tabs.${k}`);
+export const alertRowCount = (c: object | null | undefined, k: AlertRowTab) => {
+  const n = c as Record<string, unknown> | null | undefined;
+  return Number((k === 'reclamation' ? n?.claims : n?.[k]) ?? 0);
+};
+/** the menu « Suivi »'s row: its tabs, and the old addresses that open one of them */
+const inAlertBar = (tab: string) => isAlertTab(tab) || isAlertRowTab(tab) || ['resolus', 'annules', 'swap'].includes(tab);
 type ListTab = (typeof LIST_TABS)[number];
 type Sub = ListTab | 'reclamation' | 'messages';
 /** the tabs that show orders (« Messages » shows the journal) */
@@ -84,7 +100,6 @@ function GoTo({ href }: { href: string }) {
 const AllSuiviPage = lazy(() => import('../boutiques/all').then((m) => ({ default: m.BoutiquesSuivi })));
 
 function SuiviOne({ sub: asked0 }: PageProps) {
-  const { t } = useTranslation();
   // « alertes-encours » is « alertes_encours » (the Deploy page's « Essayer » links carry dashes, never « _ »)
   const sub = asked0?.replace(/-/g, '_');
   const agency = useInAgency();
@@ -105,29 +120,20 @@ function SuiviOne({ sub: asked0 }: PageProps) {
   const asked: ListSub = tabs.includes(sub ?? '') ? (sub as ListSub) : 'enlivraison';
   // an agency's confirmation agent (no suivi): En livraison, Livré, Annulé — to watch its orders move (no alert, claim, swap)
   const tab0: ListSub = agency && !has('suivi') && !['enlivraison', 'livres', 'annules', 'alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'swap', 'reclamation'].includes(asked) ? 'enlivraison' : asked;
-  // « Alertes » opens « Nouvelles alertes » (Suivi · Clair: the owner's design 1, 25 Nov 2026). A store's old addresses
-  // (the owner, 25 Nov 2026): « Traités » (the handled alerts, now En cours › Attend ZR and Résolu) opens Résolu,
-  // « Bloqués » En livraison, « Swap » Annulés (the swaps are made there)
-  const OLD: Partial<Record<ListSub, ListSub>> = { alertes: 'alertes_new', traites: 'resolus', bloques: 'enlivraison', swap: 'annules' };
-  const tab: ListSub = tab0 === 'alertes' ? 'alertes_new' : agency ? tab0 : OLD[tab0] ?? tab0;
+  // The old addresses (the owner, 30 Nov 2026: one row for everyone, the agency's): « Alertes » and « Erreurs » (the
+  // problems are with the alerts now) open Nouvelles alertes, « Résolu » Alertes traitées; a store's « Bloqués » En
+  // livraison. Its « Annulés » and « Swap » left Suivi: Terminé › Annulé holds them, with Swap on each parcel coming back.
+  const OLD: Partial<Record<ListSub, ListSub>> = { alertes: 'alertes_new', erreurs: 'alertes_new', resolus: 'traites', ...(agency ? {} : { bloques: 'enlivraison' as const }) };
+  if (!agency && (tab0 === 'annules' || tab0 === 'swap')) return <GoTo href="#/commandes/annulees" />;
+  const tab: ListSub = OLD[tab0] ?? tab0;
   return (
     <>
       <SuiviBar tab={tab} />
       {tab === 'reclamation' ? (
         <Reclamation />
-      ) : tab === 'annules' && agency ? (
+      ) : tab === 'annules' ? (
         // an agency: « Annulé » is the same screen as everywhere (owner's choice, 24 Nov 2026), on its returns
         <DoneScreen sub="annulees" start="back" showLastCall />
-      ) : tab === 'annules' ? (
-        // a store's Suivi › Annulés (the owner, 25 Nov 2026): the parcels coming back and back, the ones a swap can take,
-        // Client annulé · ZR annulé · Tous, « Swap » on a line when a swap is possible; then the swapped ones
-        <>
-          <ClairList key={tab} tab="annules" />
-          <SwappedList />
-          <p className="svc-note">
-            <Icon name="info" /> {t('suivi.clair.confCancelled')} <a href="#/commandes/annulees">{t('suivi.clair.confCancelledGo')}</a>
-          </p>
-        </>
       ) : (
         isClairTab(tab) ? (
           <>
@@ -149,7 +155,52 @@ function SuiviOne({ sub: asked0 }: PageProps) {
   );
 }
 
-/** The menu « Suivi »'s one row (Nouvelles alertes · En cours · Résolu · Annulés · Réclamation); an agency's steps. */
+/** A phone shows a few tabs of a row at a time: the current one is brought into view (before the gear at the end). */
+function useActiveInView(bar: { current: HTMLElement | null }, deps: unknown[]) {
+  useEffect(() => {
+    const el = bar.current;
+    const on = el?.querySelector<HTMLElement>('.bjm-p.on');
+    if (!el || !on || el.scrollWidth <= el.clientWidth + 1) return;
+    const r = el.getBoundingClientRect();
+    const b = on.getBoundingClientRect();
+    // the gear « Réglages » stays at the end, over the steps: the step must show before it
+    const gear = el.querySelector<HTMLElement>('.bjm-cfg');
+    const right = r.right - (gear ? gear.getBoundingClientRect().width : 0) - 8;
+    if (b.left >= r.left + 8 && b.right <= right) return;
+    el.scrollBy({ left: b.left + b.width / 2 - (r.left + (right - r.left) / 2) });
+    // again once the counts are in: they widen the steps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+}
+
+/**
+ * The alerts' row (ALERT_ROW: Nouvelles alertes · Alertes en cours · Alertes traitées · Réclamation), drawn the same
+ * everywhere (the owner, 30 Nov 2026): a store, an agency with one seller or « Tous les vendeurs », « Toutes les
+ * boutiques ». `counts`: suivi.counts of what this screen shows; `end`: a store's gear « Réglages » (who may change them).
+ */
+export function AlertRowBar({ tab, counts, end }: { tab: string; counts: object | null | undefined; end?: ReactNode }) {
+  const { t } = useTranslation();
+  const { has } = useSession();
+  const bar = useRef<HTMLElement>(null);
+  useActiveInView(bar, [tab, counts]);
+  return (
+    <nav ref={bar} className="bjm-bar flow" aria-label={t('suivi.tabs.alertes')} data-g="suivi-alertes">
+      {ALERT_ROW.map((k) =>
+        // (a tab taken from the role in Utilisateurs › Rôles is not drawn; the réclamations: suivi and confirmation)
+        !tabOn('suivi', k) || (k === 'reclamation' && !has('suivi', 'confirmation')) ? null : (
+          <a key={k} className={`bjm-p ${tab === k ? 'on' : ''} ${k === 'reclamation' ? 'x' : ''}`} href={`#/suivi/${k}`} data-k={k} aria-current={tab === k ? 'page' : undefined}>
+            <span className="bjm-l">{t(alertRowKey(k))}</span>
+            <b className="bjm-n ltr">{alertRowCount(counts, k)}</b>
+          </a>
+        ),
+      )}
+      {end}
+    </nav>
+  );
+}
+
+/** The menu « Suivi »'s row (AlertRowBar), the same in a store and in an agency; an agency's other steps (En livraison,
+ *  Annulé), the menu « En livraison »'s statistics. */
 function SuiviBar({ tab, cfgOn = false, statsActive = false }: { tab: Sub; cfgOn?: boolean; statsActive?: boolean }) {
   const { t } = useTranslation();
   const agency = useInAgency();
@@ -161,47 +212,34 @@ function SuiviBar({ tab, cfgOn = false, statsActive = false }: { tab: Sub; cfgOn
   const deliveryTab = tab === 'enlivraison' || tab === 'bloques';
   const stats = useRpc('suivi.statsOn', {}, { enabled: deliveryTab && tabOn('suivi', 'stats'), retry: false, staleTime: 300000 }).data?.on;
   const chart = stats && <a className={`bjm-p bjm-ico${statsActive ? ' on' : ''}`} href="#/suivi/stats" aria-label={t('suivi.tabs.stats')} title={t('suivi.tabs.stats')} aria-current={statsActive?'page':undefined}><Icon name="chart"/></a>;
-  // a phone shows a few steps at a time: the current one is brought into view
   const bar = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const el = bar.current;
-    const on = el?.querySelector<HTMLElement>('.bjm-p.on');
-    if (!el || !on || el.scrollWidth <= el.clientWidth + 1) return;
-    const r = el.getBoundingClientRect();
-    const b = on.getBoundingClientRect();
-    // the gear « Réglages » stays at the end, over the steps: the step must show before it (« Messages », the last one)
-    const gear = el.querySelector<HTMLElement>('.bjm-cfg');
-    const right = r.right - (gear ? gear.getBoundingClientRect().width : 0) - 8;
-    if (b.left >= r.left + 8 && b.right <= right) return;
-    el.scrollBy({ left: b.left + b.width / 2 - (r.left + (right - r.left) / 2) });
-    // again once the counts are in: they widen the steps
-  }, [tab, c]);
-  const active = (k: Sub) => !cfgOn && !statsActive && (tab === k || (k === 'alertes' && ['alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'reclamation', 'annules', 'swap'].includes(tab)));
+  useActiveInView(bar, [tab, c]);
+  const active = (k: Sub) => !cfgOn && !statsActive && tab === k;
   // (a tab taken from the role in Utilisateurs › Rôles is not drawn)
-  const item = (k: Sub, count?: number, x = false, label?: string) => !tabOn('suivi', k) ? null : (
-    <a className={`bjm-p ${active(k) ? 'on' : ''} ${x ? 'x' : ''}`} href={`#/suivi/${k}`} data-k={k} aria-current={active(k) ? tab === k ? 'page' : 'location' : undefined}>
-      <span className="bjm-l">{label ?? t(agency && k === 'traites' ? 'suivi.tabs.traitesAlert' : `suivi.tabs.${k}`)}</span>
+  const item = (k: Sub, count?: number, x = false) => !tabOn('suivi', k) ? null : (
+    <a key={k} className={`bjm-p ${active(k) ? 'on' : ''} ${x ? 'x' : ''}`} href={`#/suivi/${k}`} data-k={k} aria-current={active(k) ? 'page' : undefined}>
+      <span className="bjm-l">{t(`suivi.tabs.${k}`)}</span>
       {count !== undefined && <b className="bjm-n ltr">{count}</b>}
     </a>
   );
   // a confirmation agency: the tabs of the step chosen in its menu (En livraison · Alertes · Livré · Annulé)
-  if (agency) {
-    const step = ['alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'traites', 'reclamation'].includes(tab) ? 'alert' : tab === 'bloques' || tab === 'enlivraison' ? 'road' : tab;
+  const step = !agency ? null : ['alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'traites', 'reclamation'].includes(tab) ? 'alert' : tab === 'bloques' || tab === 'enlivraison' ? 'road' : tab;
+  const gear = cfg && (
+    <a className={`bjm-p bjm-cfg ${cfgOn ? 'on' : ''}`} href="#/suivi/reglages" aria-label={t('suivi.tabs.reglages')} title={t('suivi.tabs.reglages')} aria-current={cfgOn ? 'page' : undefined}>
+      <Icon name="settings" />
+      <span className="bjm-l">{t('suivi.tabs.reglages')}</span>
+    </a>
+  );
+  // The owner (25 Nov 2026): the menu's « Suivi » shows only the alerts and the réclamations; the menu's « En livraison »
+  // everything about the delivery. One row each, never mixed. Since 30 Nov 2026 its row is the agency's (ALERT_ROW), for
+  // everyone. (« Messages » is Pilot Automations › Messages: its address still opens.)
+  if (step === 'alert' || (!agency && (inAlertBar(tab) || cfgOn)))
+    // « Réglages »: apart at the end, with a gear (Utilisateurs › Rôles: the owners and the agent managers by default)
+    return <AlertRowBar tab={cfgOn || statsActive ? '' : tab} counts={c} end={gear && <span className="bjm-end">{gear}</span>} />;
+  if (agency)
     return (
       <nav ref={bar} className="bjm-bar flow" aria-label="Étapes" data-g="suivi">
-        {step === 'alert' ? (
-          <>
-            {item('alertes_new', c?.alertes_new ?? 0)}
-            <span className="bjm-ar" aria-hidden="true">›</span>
-            {item('alertes_encours', c?.alertes_encours ?? 0)}
-            {!!c?.erreursTab && item('erreurs', c?.erreurs ?? 0)}
-            <span className="bjm-ar" aria-hidden="true">›</span>
-            {item('traites', c?.traites ?? 0)}
-            <span className="bjm-sep" aria-hidden="true" />
-            {(has('suivi') || has('confirmation')) && item('reclamation', c?.claims, true)}
-            {item('annules', c?.annules ?? 0)}
-          </>
-        ) : step === 'road' ? (
+        {step === 'road' ? (
           <>
             {item('enlivraison', c?.enlivraison ?? 0)}
             {has('suivi') && <span className="bjm-sep" aria-hidden="true" />}
@@ -217,30 +255,6 @@ function SuiviBar({ tab, cfgOn = false, statsActive = false }: { tab: Sub; cfgOn
           item(tab, c?.livres ?? 0)
         )}
         {deliveryTab && chart && <span className="bjm-end">{chart}</span>}
-      </nav>
-    );
-  }
-  const gear = cfg && (
-    <a className={`bjm-p bjm-cfg ${cfgOn ? 'on' : ''}`} href="#/suivi/reglages" aria-label={t('suivi.tabs.reglages')} title={t('suivi.tabs.reglages')} aria-current={cfgOn ? 'page' : undefined}>
-      <Icon name="settings" />
-      <span className="bjm-l">{t('suivi.tabs.reglages')}</span>
-    </a>
-  );
-  // The owner (25 Nov 2026): the menu's « Suivi » shows only the alerts, the swaps and the réclamations; the menu's « En
-  // livraison » everything about the delivery. One row each, never mixed. (« Traités » became En cours › Attend ZR and
-  // Résolu; « Messages » is Pilot Automations › Messages: their addresses still open.)
-  if (inAlertBar(tab) || cfgOn)
-    return (
-      <nav ref={bar} className="bjm-bar flow" aria-label={t('suivi.tabs.alertes')} data-g="suivi-alertes">
-        {item('alertes_new', c?.alertes_new ?? 0, false, t('suivi.clair.tab.alertes_new'))}
-        {item('alertes_encours', c?.alertes_encours ?? 0, false, t('suivi.clair.tab.alertes_encours'))}
-        {/* « Erreurs »: the problems to fix, on their own (Suivi › Réglages › « Quand une alerte commence ») */}
-        {!!c?.erreursTab && item('erreurs', c?.erreurs ?? 0, false, t('suivi.clair.tab.erreurs'))}
-        {item('resolus', c?.resolus ?? 0, false, t('suivi.clair.tab.resolus'))}
-        {item('annules', c?.annulesClair ?? 0, false, t('suivi.clair.tab.annules'))}
-        {(has('suivi') || has('confirmation')) && item('reclamation', c?.claims, true, t('suivi.clair.tab.reclamation'))}
-        {/* « Réglages »: apart at the end, with a gear (Utilisateurs › Rôles: the owners and the agent managers by default) */}
-        {gear && <span className="bjm-end">{gear}</span>}
       </nav>
     );
   if (deliveryTab && (chart || statsActive))
@@ -318,7 +332,7 @@ function Head({ tab }: { tab: ListTab }) {
   );
 }
 
-type Extra = { rotateAt?: number | null; stuck?: StuckInfo | null; motif?: { outcome: 'resolved' | 'lost'; label: string } | null; clock?: AlertClock | null; tries?: AlertTries | null; companyKind: string | null; livreurPhone: string | null; alertReason: string | null; claim: { id: number; status: string; createdAt: string; sentAt: string | null } | null };
+type Extra = { rotateAt?: number | null; stuck?: StuckInfo | null; motif?: { outcome: 'resolved' | 'lost'; label: string } | null; clock?: AlertClock | null; tries?: AlertTries | null; companyKind: string | null; livreurPhone: string | null; alertReason: string | null; claim: PClaim | null };
 
 /** What the courier or the livreur said: the alert note while in alert, else the courier's own status. */
 const reasonOf = (o: Order, x?: Extra) => (o.followStatus === 'alert' ? x?.alertReason || o.extStatus : o.extStatus);
@@ -440,6 +454,7 @@ export function ParcelTable({ rows, actions, empty, extra = {} }: { rows: Parcel
           <>
             <StatusBadge kind="follow" status={o.followStatus} sub={o.subStatus} />
             {extraOf(o, extra)?.motif && <MotifChip m={extraOf(o, extra)!.motif} />}
+            <ClaimAnswer o={o} c={extraOf(o, extra)?.claim} />
           </>
         );
     }

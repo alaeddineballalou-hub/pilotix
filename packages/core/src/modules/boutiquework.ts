@@ -107,6 +107,9 @@ export const BOUTIQUE_FANOUT: Record<string, Fan> = {
   'suivi.statsOn': FANOUT['suivi.statsOn'],
   'suivi.stats': FANOUT['suivi.stats'],
   'suivi.list': FANOUT['suivi.list'],
+  // Suivi › Réclamation of every boutique together (the owner, 30 Nov 2026: the agency's row for everyone)
+  'suivi.claims': FANOUT['suivi.claims'],
+  'suivi.contacts': FANOUT['suivi.contacts'],
   'catalog.guides': FANOUT['catalog.guides'],
   'catalog.assigned': FANOUT['catalog.assigned'],
   // Accueil › Maintenant: added up, and boutique by boutique

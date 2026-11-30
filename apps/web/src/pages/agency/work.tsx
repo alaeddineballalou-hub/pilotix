@@ -17,7 +17,8 @@ import { Focus } from '../confirmation/Focus';
 import type { PageProps } from '../registry';
 import { Commandes, DoneScreen } from '../orders';
 import { Sav } from '../sav';
-import { ClairList, List as SuiviList, Suivi } from '../suivi';
+import { ALERT_ROW, AlertRowBar, ClairList, isAlertRowTab, List as SuiviList, Suivi } from '../suivi';
+import { Reclamation } from '../suivi/Reclamation';
 import { DeliveryStats } from '../suivi/DeliveryStats';
 
 /** « Confirmation » of an agency: one seller's screen, or every seller's orders together. */
@@ -40,7 +41,7 @@ export function AgencySuivi(props: PageProps) {
     <SellerScope seller={seller}>
       <AgentView tasks={[...work.tasks]}>
         <NotGiven task="suivi">
-          {seller !== 'all' ? <Suivi key={seller} {...props} /> : props.sub === 'swap' || props.sub === 'reclamation' ? <PickSeller what={props.sub} /> : <AllSuivi {...props} />}
+          {seller !== 'all' ? <Suivi key={seller} {...props} /> : props.sub === 'swap' ? <PickSeller what={props.sub} /> : <AllSuivi {...props} />}
         </NotGiven>
       </AgentView>
     </SellerScope>
@@ -75,17 +76,18 @@ export function AgencySav(props: PageProps) {
   return <SellerScope seller={seller}><AgentView tasks={['sav']}><Sav key={seller} {...props} sub={props.sub === 'stats' ? 'tickets' : props.sub} /></AgentView></SellerScope>;
 }
 
-/** Réclamations and Swap are done in one seller's store at a time: choose it at the top. */
+/** Swap is done in one seller's store at a time: choose it at the top. (Réclamation shows every seller's since 30 Nov
+ *  2026: AllSuivi.) */
 function PickSeller({ what }: { what: string }) {
   const { t } = useTranslation();
   const w = useSellers();
   const c = useRpc('suivi.counts', {}, { refetchInterval: 60_000 }).data as Record<string, number> | undefined;
-  const links = what === 'reclamation' ? stepLinks('traites') : ['annules', 'swap'];
+  const links = ['annules', 'swap'];
   return (
     <>
       <StageBar
         flow={false}
-        items={links.map((k) => ({ key: k, label: t(k === 'traites' ? 'suivi.tabs.traitesAlert' : `suivi.tabs.${k}`), href: `#/suivi/${k}`, count: k === 'reclamation' || k === 'swap' ? undefined : c?.[k] }))}
+        items={links.map((k) => ({ key: k, label: t(`suivi.tabs.${k}`), href: `#/suivi/${k}`, count: k === 'swap' ? undefined : c?.[k] }))}
         current={what}
       />
       <Empty>
@@ -229,12 +231,11 @@ function FocusAll({ onClose, scope }: { onClose: () => void; scope?: AllScope })
 }
 
 // ---------------------------------------------------------------- Suivi, every seller
-type Tab = 'enlivraison' | 'alertes' | 'alertes_new' | 'alertes_encours' | 'traites' | 'livres' | 'annules';
-const TABS: Tab[] = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'traites', 'livres', 'annules'];
-/** the tabs of the step chosen in the agency's menu: En livraison · Alertes (new, in progress, handled) · Livré · Annulé */
-const stepTabs = (tab: Tab): Tab[] => (['alertes', 'alertes_new', 'alertes_encours', 'traites'].includes(tab) ? ['alertes_new', 'alertes_encours', 'traites'] : [tab]);
-/** the step's links: Alertes also has « Réclamation » (with one seller chosen) */
-const stepLinks = (tab: Tab): string[] => (stepTabs(tab).includes('traites') ? [...stepTabs(tab), 'reclamation'] : stepTabs(tab));
+type Tab = 'enlivraison' | 'alertes' | 'alertes_new' | 'alertes_encours' | 'traites' | 'reclamation' | 'livres' | 'annules';
+const TABS: Tab[] = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'traites', 'reclamation', 'livres', 'annules'];
+/** the step's links for the other steps of the agency's menu (En livraison · Livré · Annulé); Alertes has the row every
+ *  user has (AlertRowBar: Nouvelles alertes · Alertes en cours · Alertes traitées · Réclamation, the owner, 30 Nov 2026) */
+const stepLinks = (tab: Tab): string[] => (isAlertRowTab(tab) || tab === 'alertes' ? [...ALERT_ROW] : [tab]);
 export function AllSuivi({ sub, scope }: PageProps & { scope?: AllScope }) {
   const { t } = useTranslation();
   const { has } = useSession();
@@ -247,15 +248,27 @@ export function AllSuivi({ sub, scope }: PageProps & { scope?: AllScope }) {
   const statsActive = sub === 'stats';
   const deliveryTab = tab === 'enlivraison';
   const stats = useRpc('suivi.statsOn', (scope?.counts ?? {}) as never, { enabled: deliveryTab, retry: false, staleTime: 300000 }).data?.on;
+  const alertStep = !statsActive && (isAlertRowTab(tab) || tab === 'alertes');
   return (
     <>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <StageBar flow={false} items={(scope?.tabs ?? stepLinks(tab)).map((k) => ({ key: k, label: t(k === 'traites' && !scope ? 'suivi.tabs.traitesAlert' : `suivi.tabs.${k}`), href: `#/suivi/${k}`, count: k === 'reclamation' || k === 'swap' ? undefined : c?.[k as Tab] }))} current={statsActive ? 'stats' : tab === 'alertes' ? 'alertes_new' : tab} />
+      {alertStep ? (
+        // the alerts' row of every user (one seller, every seller, a store, « Toutes les boutiques »)
+        <>
+          {scope?.tabs && <StageBar flow={false} items={scope.tabs.map((k) => ({ key: k, label: t(`suivi.tabs.${k}`), href: `#/suivi/${k}`, count: (c as Record<string, number> | undefined)?.[k] }))} current="alertes" />}
+          <AlertRowBar tab={tab === 'alertes' ? 'alertes_new' : tab} counts={c} />
+        </>
+      ) : (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <StageBar flow={false} items={(scope?.tabs ?? stepLinks(tab)).map((k) => ({ key: k, label: t(`suivi.tabs.${k}`), href: `#/suivi/${k}`, count: k === 'swap' ? undefined : (c as Record<string, number> | undefined)?.[k] }))} current={statsActive ? 'stats' : tab} />
+          </div>
+          {deliveryTab && stats && <a className={`btn small${statsActive ? ' primary' : ''}`} href="#/suivi/stats" title={t('suivi.tabs.stats')} aria-label={t('suivi.tabs.stats')} aria-current={statsActive ? 'page' : undefined}><Icon name="chart" /></a>}
         </div>
-        {deliveryTab && stats && <a className={`btn small${statsActive ? ' primary' : ''}`} href="#/suivi/stats" title={t('suivi.tabs.stats')} aria-label={t('suivi.tabs.stats')} aria-current={statsActive ? 'page' : undefined}><Icon name="chart" /></a>}
-      </div>
-      {statsActive ? <DeliveryStats scope={scope?.counts} /> : tab === 'annules' ? (
+      )}
+      {statsActive ? <DeliveryStats scope={scope?.counts} /> : tab === 'reclamation' ? (
+        // every seller's réclamations in one list, each with its seller (the owner, 30 Nov 2026)
+        <Reclamation />
+      ) : tab === 'annules' ? (
         // « Annulé » is the same screen everywhere (owner's choice, 24 Nov 2026), on its returns
         <DoneScreen sub="annulees" start="back" showLastCall />
       ) : !scope && (tab === 'alertes' || tab === 'alertes_new' || tab === 'alertes_encours') ? (

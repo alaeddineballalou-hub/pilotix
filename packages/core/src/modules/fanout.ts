@@ -433,6 +433,30 @@ export const FANOUT: Record<string, Fan> = {
     },
   },
   'mk.overview': mkAll,
+  // Suivi › Réclamation of an agency's « Tous les vendeurs » (the owner, 30 Nov 2026): every seller's réclamations in
+  // one list, each line with its seller (its buttons then work in that seller's store), the filters' numbers added up
+  'suivi.claims': {
+    paged: { defaultSize: 100, max: 500 },
+    input: (i) => ({ ...i, page: 1, pageSize: Math.min(500, (i?.page ?? 1) * (i?.pageSize ?? 100)) }),
+    merge: (parts, i) => {
+      // « À relancer », « Réponse reçue », « Manager »: the oldest first, as each shop gives them; the others the newest first
+      const oldFirst = ['todo', 'manager', 'answered'].includes(i?.status);
+      return {
+        ...mergeRows(parts, (r) => String(r.createdAt ?? ''), oldFirst ? 'asc' : 'desc', i?.page ?? 1, i?.pageSize ?? 100),
+        counts: sumDeep(parts.map((p) => p.out?.counts)) ?? {},
+        // « Vendeur »: the list shows one seller's lines, with that seller's numbers
+        bySeller: parts.map((p) => ({ id: p.seller.id, name: p.seller.name, counts: p.out?.counts ?? {} })),
+      };
+    },
+  },
+  // its contacts: each seller's delivery companies and livreurs, with their seller (a company has its own id in each shop)
+  'suivi.contacts': {
+    merge: (parts) => ({
+      shopName: parts[0]?.out?.shopName ?? '',
+      companies: parts.flatMap((p) => (p.out?.companies ?? []).map((c: any) => ({ ...c, seller: { id: p.seller.id, name: p.seller.name } }))),
+      livreurs: parts.flatMap((p) => (p.out?.livreurs ?? []).map((l: any) => ({ ...l, seller: { id: p.seller.id, name: p.seller.name } }))),
+    }),
+  },
   'confirmation.list': {
     paged: { defaultSize: 50, max: 3000 },
     input: (i) => ({ ...i, page: 1, pageSize: Math.min(3000, (i?.page ?? 1) * (i?.pageSize ?? 50)) }),

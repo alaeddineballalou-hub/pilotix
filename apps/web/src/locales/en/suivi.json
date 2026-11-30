@@ -442,7 +442,15 @@
       "answered": "The company answered: mark Solved or Lost, or follow up.",
       "relancer": "No answer in 48 h: follow up (WhatsApp, call or API).",
       "manager": "2 follow-ups without an answer: the manager takes over."
-    }
+    },
+    "via": {
+      "relivrer": "Deliver again",
+      "relivrerTip": "Made by the « Deliver again » button: the reason chosen",
+      "hand": "Claim",
+      "handTip": "Made with the « Claim » button"
+    },
+    "seller": "Seller",
+    "allSellers": "All sellers"
   },
   "courier": {
     "title": "At {{name}}",
@@ -999,5 +1007,9 @@
     "done_other": "{{count}} alerts given to {{name}}",
     "undone_one": "Agent removed from {{count}} alert",
     "undone_other": "Agent removed from {{count}} alerts"
+  },
+  "traites": {
+    "claim": "{{co}} claim: {{v}}",
+    "claimTip": "Where the « Deliver again » claim stands at the company, in its own words"
   }
 }

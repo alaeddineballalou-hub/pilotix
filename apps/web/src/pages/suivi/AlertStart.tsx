@@ -1,7 +1,7 @@
 // Suivi › Réglages › « Quand une alerte commence » (the owner's design 1 « Cartes », 26 Nov 2026): one choice for every
 // delivery company — the 1st, the 2nd (advised: time to call before the last try) or the 3rd failed try, or only the
-// cancel; a cancel always makes an alert; the problems (« Commune erronée », « Bloqué »…) in their own tab « Erreurs » or
-// with the alerts. The table says what the choice means at each company, in its own words (Pilotix's code: only ZR's
+// cancel; a cancel always makes an alert; the problems (« Commune erronée », « Bloqué »…) are with the alerts (since 30
+// Nov 2026 there is no tab « Erreurs »: its choice left this page). The table says what the choice means at each company, in its own words (Pilotix's code: only ZR's
 // were read on a real account). Admin only; saved apart from the other Préférences.
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -182,20 +182,8 @@ export function AlertStart() {
         )}
       </section>
 
-      <section className="pf-group" aria-labelledby="as-pb-h">
-        <h3 id="as-pb-h">{t('suivi.as.pbT')}</h3>
-        <p className="pf-lead">{t('suivi.as.pbD')}</p>
-        <div className="as-opts as-opts-2" role="radiogroup" aria-label={t('suivi.as.pbT')}>
-          {(['alert', 'errors'] as const).map((k) => (
-            <label key={k} className={`as-opt ${v.problems === k ? 'on' : ''}`}>
-              <input type="radio" name="as-problems" checked={v.problems === k} onChange={() => set({ problems: k })} />
-              <span className="as-dot" aria-hidden="true" />
-              <b>{t(`suivi.as.pb.${k}.t`)}</b>
-              <small>{t(`suivi.as.pb.${k}.d`)}</small>
-            </label>
-          ))}
-        </div>
-      </section>
+      {/* « Problèmes » (in an alert or in « Erreurs ») left (the owner, 30 Nov 2026: one Suivi row for everyone, the
+          agency's, no tab « Erreurs »): the problems are always with the alerts; the saved choice stays as it is */}
 
       {dirty && (
         <div className="pf-foot" role="region" aria-label={t('livraison.prefs.unsaved')}>

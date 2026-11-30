@@ -3,20 +3,21 @@
 // of cards with ZR's answers and one-tap actions.
 import type { Order } from '@pilotix/shared';
 import { ClaimStage, DeleteClaim } from './Claims';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AskCall } from '../confirmation/History';
-import { rpc } from '../../lib/backend';
 import { since, when } from '../../lib/format';
 import { trackOf } from '../../lib/items';
 import { openOrder } from '../../lib/modals';
-import { useAction, useRpc } from '../../lib/query';
+import { useAction } from '../../lib/query';
 import { Icon, Loading } from '../../ui/kit';
 import { CoChip } from '../../ui/CoIcon';
 import { Options, Seg, Sheet } from '../../ui/Sheet';
 import { toast } from '../../ui/toast';
-import { CLAIM_REASONS, ClaimFormProps, ClaimRow, REASON_ICON, SentClaim, stillOpenThere, Target, useClaimForm, useSendClaim } from './claimKit';
-import { ClaimCompany, waLink } from './common';
+import { CLAIM_REASONS, ClaimFormProps, ClaimRow, REASON_ICON, SentClaim, stillOpenThere, Target, useClaimForm, useClaimList, useSendClaim } from './claimKit';
+import { ClaimFilters, ClaimWhat } from './ClaimBits';
+import { waLink } from './common';
 import { ChangeSheet, useParcelInfo } from './CourierPanel';
 
 const sub = (o: Order) => (
@@ -312,35 +313,54 @@ type Filt = 'open' | 'todo' | 'manager' | 'resolved' | 'lost' | 'all';
 /** Suivi › Réclamation on a phone: the claims as cards — the problem, ZR's answer, and Relancer / Réglée / Réponse. */
 export function PhoneClaims({ target }: { target: 'company' | 'livreur' }) {
   const { t } = useTranslation();
-  const [filt, setFilt] = useState<Filt>('open');
-  const q = useRpc('suivi.claims', { target, status: filt });
-  const contacts = useRpc('suivi.contacts', {}).data;
+  // one seller's réclamations, or every seller's (`all`: « Tous les vendeurs », « Toutes les boutiques »)
+  const L = useClaimList(target);
+  const { all, q, rows, counts, contacts, hasApi } = L;
+  const filt = L.filt as Filt;
+  const setFilt = L.setFilt;
+  const qc = useQueryClient();
   const [dlg, setDlg] = useState<{ kind: 'new' } | { kind: 'answer'; c: ClaimRow } | { kind: 'send'; c: ClaimRow; order: Order } | { kind: 'remindApi'; c: ClaimRow } | null>(null);
   const sync = useAction('suivi.claimSync', { silent: true });
-  const push = useAction('suivi.claimPush', { onDone: (c) => toast(c.extId ? t('suivi.rec.apiSent', { ref: c.ref, name: c.companyName ?? '', n: c.extRef ?? '' }) : c.extError ?? t('suivi.rec.apiFailed', { name: c.companyName ?? '' }), c.extId ? 'ok' : 'bad') });
-  const upd = useAction('suivi.claimUpdate', { success: t('suivi.rec.updated') });
-  const hasApi = target === 'company' && !!contacts?.companies.some((x: ClaimCompany) => x.api);
-  // ZR's answers, read once when the inbox opens
+  const [busy, setBusy] = useState(false);
+  /** a button of one card: in its seller's store */
+  const run = async (c: ClaimRow, go: () => Promise<string | null>) => {
+    setBusy(true);
+    try {
+      const msg = await go();
+      if (msg) toast(msg, 'ok');
+      void qc.invalidateQueries();
+    } catch (e: any) {
+      toast(e?.message ?? String(e), 'bad');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const push = (c: ClaimRow) =>
+    run(c, async () => {
+      const r = await L.call(c, 'suivi.claimPush', { id: c.id });
+      if (!r.extId) throw new Error(r.extError ?? t('suivi.rec.apiFailed', { name: r.companyName ?? '' }));
+      return t('suivi.rec.apiSent', { ref: r.ref, name: r.companyName ?? '', n: r.extRef ?? '' });
+    });
+  const resolve = (c: ClaimRow) => run(c, async () => (await L.call(c, 'suivi.claimUpdate', { id: c.id, status: 'resolved' }), t('suivi.rec.updated')));
+  // ZR's answers, read once when the inbox opens (one seller's: each store reads its own)
   useEffect(() => {
-    if (hasApi) sync.mutate({});
+    if (hasApi && !all) sync.mutate({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasApi]);
-  const rows = (q.data?.rows ?? []) as ClaimRow[];
-  const counts = (q.data?.counts ?? {}) as Record<string, number>;
+  }, [hasApi, all]);
   const late = (c: ClaimRow) => c.stage === 'relancer' || c.stage === 'manager';
   const nLate = rows.filter(late).length;
   const nameOf = (c: ClaimRow) => (target === 'livreur' ? c.livreurName : c.companyName) ?? '—';
-  const kindOf = (c: ClaimRow) => (target === 'livreur' ? 'own' : contacts?.companies.find((x: ClaimCompany) => x.id === c.companyId)?.kind ?? 'other');
+  const kindOf = (c: ClaimRow) => (target === 'livreur' ? 'own' : L.companyOf(c)?.kind ?? 'other');
   const targetOf = (c: ClaimRow): Target => {
     if (target === 'livreur') return { name: c.livreurName ?? '—', wa: c.livreurPhone, email: null, phone: c.livreurPhone };
-    const comp = contacts?.companies.find((x: ClaimCompany) => x.id === c.companyId);
+    const comp = L.companyOf(c);
     return { name: c.companyName ?? '—', wa: comp?.wa ?? null, email: comp?.email ?? null, phone: comp?.phone ?? null };
   };
   const remind = async (c: ClaimRow) => {
     if (c.extId) return setDlg({ kind: 'remindApi', c });
     if (!c.orderId) return;
     try {
-      setDlg({ kind: 'send', c, order: await rpc('orders.get', { id: c.orderId }) });
+      setDlg({ kind: 'send', c, order: await L.call(c, 'orders.get', { id: c.orderId }) });
     } catch (e: any) {
       toast(e.message, 'bad');
     }
@@ -348,10 +368,13 @@ export function PhoneClaims({ target }: { target: 'company' | 'livreur' }) {
   return (
     <div className="pxr">
       <div className="pxr-top">
-        <button type="button" className="pxk-go" onClick={() => setDlg({ kind: 'new' })}>
-          <Icon name="plus" /> {t('suivi.rec.ph.new')}
-        </button>
-        {hasApi && (
+        {/* a new one is made in one seller's store: choose the seller at the top first */}
+        {!all && (
+          <button type="button" className="pxk-go" onClick={() => setDlg({ kind: 'new' })}>
+            <Icon name="plus" /> {t('suivi.rec.ph.new')}
+          </button>
+        )}
+        {hasApi && !all && (
           <button
             type="button"
             className="pxr-sync"
@@ -371,6 +394,7 @@ export function PhoneClaims({ target }: { target: 'company' | 'livreur' }) {
           </button>
         ))}
       </div>
+      <ClaimFilters L={L} />
       {nLate > 0 && (
         <p className="pxr-late">
           <Icon name="clock" /> {t('suivi.rec.ph.late', { count: nLate })}
@@ -386,8 +410,8 @@ export function PhoneClaims({ target }: { target: 'company' | 'livreur' }) {
             const name = nameOf(c);
             const k = kindOf(c);
             return (
-              <li key={c.id} className={`pxr-c${late(c) ? ' late' : ''}${c.stage === 'done' ? ' done' : ''}`}>
-                <button type="button" className="pxr-cm" onClick={() => c.orderId && openOrder(c.orderId)}>
+              <li key={`${c.seller?.id ?? 0}:${c.id}`} className={`pxr-c${late(c) ? ' late' : ''}${c.stage === 'done' ? ' done' : ''}`}>
+                <button type="button" className="pxr-cm" onClick={() => c.orderId && openOrder(c.orderId, c.seller?.id)}>
                   <span className="pxr-h">
                     <CoChip companyId={k === 'own' ? null : c.companyId} kind={k} className={`pxs-co k-${k}`} aria-hidden="true">
                       {(k === 'own' ? name.slice(0, 2) : name.replace(/express|livraison/gi, '').trim().slice(0, 3)).toUpperCase()}
@@ -397,8 +421,11 @@ export function PhoneClaims({ target }: { target: 'company' | 'livreur' }) {
                     </b>
                     <span className={`pxr-age ltr${late(c) ? ' l' : ''}`}>{since(c.sentAt ?? c.createdAt)}</span>
                   </span>
-                  <span className="pxr-p">{t(`suivi.rec.reasons.${c.reason}`, { defaultValue: c.reason })}</span>
+                  <span className="pxr-p">
+                    <ClaimWhat c={c} />
+                  </span>
                   <small>
+                    {c.seller && <>{c.seller.name} · </>}
                     {name} · <span className="ltr">{trackOf(c) || '—'}</span>
                     {!c.sentAt && <> · {t('suivi.rec.notSent')}</>}
                   </small>
@@ -419,7 +446,7 @@ export function PhoneClaims({ target }: { target: 'company' | 'livreur' }) {
                 {c.stage !== 'done' && (
                   <div className="pxr-a">
                     {c.viaApi && !c.extId && (c.extError || !c.sentAt) ? (
-                      <button type="button" className="pxs-chip or" disabled={push.isPending} onClick={() => push.mutate({ id: c.id })}>
+                      <button type="button" className="pxs-chip or" disabled={busy} onClick={() => void push(c)}>
                         <Icon name="send" /> {t('suivi.rec.apiSend', { name })}
                       </button>
                     ) : (
@@ -427,7 +454,7 @@ export function PhoneClaims({ target }: { target: 'company' | 'livreur' }) {
                         <Icon name={c.extId ? 'chat' : 'whatsapp'} /> {t('suivi.rec.ph.remind')}
                       </button>
                     )}
-                    <button type="button" className="pxs-chip ok" disabled={upd.isPending} onClick={() => upd.mutate({ id: c.id, status: 'resolved' })}>
+                    <button type="button" className="pxs-chip ok" disabled={busy} onClick={() => void resolve(c)}>
                       <Icon name="check" /> {t('suivi.ph.resolved')}
                     </button>
                     <button type="button" className="pxs-chip" onClick={() => setDlg({ kind: 'answer', c })}>
@@ -441,9 +468,10 @@ export function PhoneClaims({ target }: { target: 'company' | 'livreur' }) {
         </ul>
       )}
       {dlg?.kind === 'new' && <ClaimSheet toLivreur={target === 'livreur'} onClose={() => setDlg(null)} />}
-      {dlg?.kind === 'remindApi' && <RemindSheet c={dlg.c} onClose={() => setDlg(null)} />}
-      {dlg?.kind === 'answer' && <AnswerSheet c={dlg.c} name={nameOf(dlg.c)} onClose={() => setDlg(null)} />}
-      {dlg?.kind === 'send' && <SendSheet claim={dlg.c} order={dlg.order} target={targetOf(dlg.c)} shop={contacts?.shopName ?? ''} again={!!dlg.c.sentAt && dlg.c.channel !== 'note'} onClose={() => setDlg(null)} />}
+      {/* a card's sheets work in its own seller's store */}
+      {dlg?.kind === 'remindApi' && L.scoped(dlg.c, <RemindSheet c={dlg.c} onClose={() => setDlg(null)} />)}
+      {dlg?.kind === 'answer' && L.scoped(dlg.c, <AnswerSheet c={dlg.c} name={nameOf(dlg.c)} onClose={() => setDlg(null)} />)}
+      {dlg?.kind === 'send' && L.scoped(dlg.c, <SendSheet claim={dlg.c} order={dlg.order} target={targetOf(dlg.c)} shop={dlg.c.seller?.name ?? contacts?.shopName ?? ''} again={!!dlg.c.sentAt && dlg.c.channel !== 'note'} onClose={() => setDlg(null)} />)}
     </div>
   );
 }

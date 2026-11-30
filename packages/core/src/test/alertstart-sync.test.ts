@@ -65,14 +65,16 @@ test('the advised start (2nd try): try 1 stays on the road, try 2 is an alert, �
   assert.deepEqual(await st(b), { follow_status: 'alert', sub_status: null });
   assert.deepEqual(await st(c), { follow_status: 'alert', sub_status: 'alert_erreur' });
   assert.equal((await st(d)).follow_status, 'out_for_delivery', 'the old tick no longer makes an alert');
-  // Suivi: the error on its own, never in Nouvelles alertes
+  // Suivi: the error is marked (its own address still lists it), and it is in Nouvelles alertes with the others — the
+  // owner, 30 Nov 2026: one row for everyone (the agency's), no tab « Erreurs », nothing hidden
   const counts: any = await call('suivi.counts', await as(EMAILS.suivi), {});
   assert.ok(counts.erreurs >= 1);
-  assert.equal(counts.erreursTab, 1);
+  assert.equal(counts.erreursTab, 0, 'no tab « Erreurs »');
   assert.ok((await listIds('erreurs')).includes(c));
   const fresh = await listIds('alertes_new');
   assert.ok(fresh.includes(b));
-  assert.ok(!fresh.includes(c));
+  assert.ok(fresh.includes(c), 'the problem is with the new alerts');
+  assert.equal(counts.alertes_new + counts.alertes_encours, counts.alertes, 'the two lists hold every alert');
   // the customer then cancels: no longer an error, an alert
   await sync([[c, 'sortie_en_livraison', 'Sortie en livraison · Commande annulée']]);
   assert.deepEqual(await st(c), { follow_status: 'alert', sub_status: null });

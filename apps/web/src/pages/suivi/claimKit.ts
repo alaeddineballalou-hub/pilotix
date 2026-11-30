@@ -1,10 +1,12 @@
 // Réclamations: what the computer dialogs and the phone sheets share — who receives the claim, the new-claim form,
 // the message to send (WhatsApp / e-mail / copy) and the claim rows.
 import type { Order } from '@pilotix/shared';
-import { useEffect, useState } from 'react';
+import { createElement, ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { rpc, type In, type ProcName } from '../../lib/backend';
 import { trackOf } from '../../lib/items';
 import { useAction, useRpc } from '../../lib/query';
+import { SellerScope, useScope } from '../../lib/seller';
 import { copyText } from '../../ui/kit';
 import { toast } from '../../ui/toast';
 import { claimText, ClaimCompany } from './common';
@@ -71,6 +73,54 @@ export interface ClaimRow {
   extCategory?: string | null;
   /** the courier's work on it is over (solved or refused) */
   extClosed?: boolean;
+  /** made by the « Relivrer » button (its details are the motif chosen there), not by hand */
+  byRelivrer?: boolean;
+  /** with every seller together (« Tous les vendeurs », « Toutes les boutiques »): the seller it belongs to */
+  seller?: { id: number; name: string };
+}
+
+export type ClaimFilter = 'open' | 'todo' | 'answered' | 'manager' | 'resolved' | 'lost' | 'all';
+type SellerCounts = { id: number; name: string; counts: Record<string, number> };
+
+/**
+ * The réclamation list, the same on a computer and a phone: one seller's (a store, an agency with one seller chosen),
+ * or every seller's together (an agency's « Tous les vendeurs », « Toutes les boutiques »: `all`) — each line then
+ * with its seller, and its buttons work in that seller's store (the owner, 30 Nov 2026). A filter by team in a store
+ * (Utilisateurs › Équipes), by seller with every seller.
+ */
+export function useClaimList(target: 'company' | 'livreur') {
+  const all = useScope() === 'all';
+  const [filt, setFilt] = useState<ClaimFilter>('open');
+  const [team, setTeam] = useState('');
+  const [seller, setSeller] = useState(0);
+  const q = useRpc('suivi.claims', { target, status: filt, ...(team && !all ? { teamId: team } : {}) });
+  const contacts = useRpc('suivi.contacts', {}).data;
+  const sellers: SellerCounts[] = all ? ((q.data as { bySeller?: SellerCounts[] } | undefined)?.bySeller ?? []) : [];
+  const rows = ((q.data?.rows ?? []) as ClaimRow[]).filter((c) => !seller || c.seller?.id === seller);
+  const counts = ((seller ? sellers.find((x) => x.id === seller)?.counts : q.data?.counts) ?? {}) as Record<string, number>;
+  /** the line's delivery company in its own seller's store (a company has its own id in each store) */
+  const companyOf = (c: ClaimRow) =>
+    (contacts?.companies as (ClaimCompany & { seller?: { id: number } })[] | undefined)?.find((x) => x.id === c.companyId && (!c.seller || x.seller?.id === c.seller.id));
+  return {
+    all,
+    filt,
+    setFilt,
+    team,
+    setTeam,
+    seller,
+    setSeller,
+    sellers,
+    q,
+    rows,
+    counts,
+    contacts,
+    companyOf,
+    hasApi: target === 'company' && !!contacts?.companies.some((x: ClaimCompany) => x.api),
+    /** a call about one line, in its seller's store */
+    call: <N extends ProcName>(c: ClaimRow, name: N, input: In<N>) => rpc(name, input, c.seller?.id),
+    /** a dialog about one line, in its seller's store */
+    scoped: (c: ClaimRow | null | undefined, node: ReactNode): ReactNode => (c?.seller ? createElement(SellerScope, { seller: c.seller.id, children: node }) : node),
+  };
 }
 
 /** Closed here (« Résolue » or « Perdue ») while the courier still works on it. */

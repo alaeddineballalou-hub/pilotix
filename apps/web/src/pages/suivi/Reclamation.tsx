@@ -15,12 +15,17 @@ import { useIsPhone } from '../../lib/useMedia';
 import { PhoneClaims } from './PhoneClaims';
 import { LookupOnly } from '../orders';
 import { useSeesAll } from '../../lib/session';
+import { useScope } from '../../lib/seller';
 
 type RTab = 'search' | 'companies' | 'livreurs';
 
 export function Reclamation() {
   const { t } = useTranslation();
   const phone = useIsPhone();
+  // every seller together (« Tous les vendeurs », « Toutes les boutiques »): their réclamations in one list; the search
+  // of an order is made in one seller's store (choose the seller at the top)
+  const all = useScope() === 'all';
+  const tabs = (all ? ['companies', 'livreurs'] : ['companies', 'livreurs', 'search']) as RTab[];
   // everyone but the seller and the admins: « Recherche » works like « Tous » (5 digits, no list; owner, 25 Nov 2026)
   const seesAllNow = useSeesAll();
   // every screen opens on the réclamations to the couriers (the tab's number counts them), the search last
@@ -40,16 +45,18 @@ export function Reclamation() {
       /* private mode */
     }
   };
+  // (with every seller the search is not here: its saved tab opens the companies' réclamations)
+  const shown: RTab = all && tab === 'search' ? 'companies' : tab;
   const comp = useRpc('suivi.claims', { target: 'company', status: 'open', pageSize: 1 }).data?.counts?.open;
   const liv = useRpc('suivi.claims', { target: 'livreur', status: 'open', pageSize: 1 }).data?.counts?.open;
   return (
     <>
       {phone ? (
         <div className="pxr-tabs" role="tablist">
-          {(['companies', 'livreurs', 'search'] as const).map((k) => {
+          {tabs.map((k) => {
             const n = k === 'companies' ? comp : k === 'livreurs' ? liv : 0;
             return (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => choose(k)}>
+              <button key={k} type="button" role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => choose(k)}>
                 {k === 'search' && <Icon name="search" />}
                 {t(`suivi.rec.ph.tabs.${k}`)}
                 {!!n && <b className="ltr">{n}</b>}
@@ -59,15 +66,15 @@ export function Reclamation() {
         </div>
       ) : (
         <div className="bjp-tabs bjr-tabs" role="tablist">
-          {(['companies', 'livreurs', 'search'] as const).map((k) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab${tab === k ? ' on' : ''}`} onClick={() => choose(k)}>
+          {tabs.map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={shown === k} className={`tab${shown === k ? ' on' : ''}`} onClick={() => choose(k)}>
               {t(`suivi.rec.tabs.${k}`)}
               {k !== 'search' && <b className="bjr-n ltr">{(k === 'companies' ? comp : liv) || ''}</b>}
             </button>
           ))}
         </div>
       )}
-      {tab === 'search' ? seesAllNow ? <SearchOrders /> : <SearchLookup /> : phone ? <PhoneClaims target={tab === 'companies' ? 'company' : 'livreur'} /> : <ClaimsPanel target={tab === 'companies' ? 'company' : 'livreur'} />}
+      {shown === 'search' ? seesAllNow ? <SearchOrders /> : <SearchLookup /> : phone ? <PhoneClaims target={shown === 'companies' ? 'company' : 'livreur'} /> : <ClaimsPanel target={shown === 'companies' ? 'company' : 'livreur'} />}
     </>
   );
 }
