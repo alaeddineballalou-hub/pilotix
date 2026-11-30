@@ -231,8 +231,9 @@ button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .card { animation: none; } .bub { transition: none; } }
 .hd { display: flex; align-items: center; gap: 9px; padding: 12px 8px 10px 14px; border-bottom: 1px solid #ECE6DE; }
 .hd svg.mk { width: 26px; height: 26px; }
+.hd .ti { flex: 1; min-width: 0; }
 .hd .t { font-weight: 600; font-size: 14.5px; }
-.hd .tr { font-size: 12px; color: #5F6673; }
+.hd .tr { font-size: 12px; color: #5F6673; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp { flex: 1; }
 .chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .chip.ok { background: #E3F3EA; color: #0F6B3A; } .chip.bad { background: #FCEAE8; color: #B0302A; } .chip.off { background: #F1EEEA; color: #4F5663; } .chip.mid { background: #FFF0D2; color: #7A4A00; }
@@ -257,7 +258,13 @@ button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
 .st svg { width: 11px; height: 11px; stroke-width: 3.2; }
 .st.ok { background: #17834A; } .st.bad { background: #C2372F; } .st.unk { background: #B7791F; }
 .l { width: 76px; font-size: 12px; color: #5F6673; flex: none; }
-.v { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding: 4px 0; }
+/* a narrow card (a small screen: ZR's window is close): each label above its value, nothing cut */
+.card.narrow .r { display: grid; grid-template-columns: 18px 1fr 32px; column-gap: 9px; padding: 3px 2px; min-height: 0; }
+.card.narrow .r .st { grid-row: 1 / span 2; align-self: center; }
+.card.narrow .r .cp { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+.card.narrow .r .l { grid-column: 2; width: auto; font-size: 11.5px; }
+.card.narrow .r .v { grid-column: 2; padding: 0; line-height: 1.25; }
 .cp { width: 32px; height: 32px; border-radius: 10px; border: 1px solid #ECE6DE; display: grid; place-items: center; color: #1B2A47; flex: none; }
 .cp:hover { border-color: #F28B1E; }
 .cp.done { background: #17834A; border-color: #17834A; color: #fff; }
@@ -272,7 +279,7 @@ button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
 .msg { padding: 16px 16px 18px; font-size: 14px; }
 .msg p { margin: 0 0 8px; } .msg .muted { color: #5F6673; font-size: 12.5px; }
 .again { margin-top: 6px; height: 38px; padding: 0 14px; border-radius: 12px; border: 1px solid #ECE6DE; display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: #1B2A47; }
-.toast { position: fixed; left: 92px; bottom: 30px; max-width: 360px; padding: 10px 14px; border-radius: 14px; background: #1B2A47; color: #fff; font-size: 13.5px;
+.toast { position: fixed; left: 22px; bottom: 26px; max-width: 380px; padding: 10px 14px; border-radius: 14px; background: #1B2A47; color: #fff; font-size: 13.5px;
   box-shadow: 0 10px 26px rgba(8,14,28,.35); animation: pop .22s cubic-bezier(.2,.8,.2,1); }
 .toast.ok { background: #17834A; } .toast.bad { background: #B0302A; }
 [hidden] { display: none !important; }
@@ -288,9 +295,11 @@ button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
   /** « Continuer » clicked in ZR's swap window: Pilotix reads the parcel again once the window closes */
   let pending = null;
 
-  async function load(t) {
+  async function load(t, readFirst = null) {
     Object.assign(S, { tracking: t, status: 'loading', out: null, error: '', pick: 0, note: null, sig: '' });
     paint();
+    // « Relire chez ZR »: the parcel read again at ZR first
+    if (readFirst) await ask('delivery.syncOne', { orderId: readFirst });
     let r = await ask('suivi.zrSwapCard', { tracking: t });
     // Pilotix may not have read ZR's last status yet (it reads them every 30 minutes): once at once, then again
     if (r?.ok && r.out?.found && !r.out.allowed && r.out.readAgain) {
@@ -342,7 +351,11 @@ button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
     if (sig === S.sig && !card.hidden) return;
     S.sig = sig;
     card.hidden = false;
-    const head = `<div class="hd">${MARK}<div><div class="t">Swap</div><div class="tr num">${esc(S.tracking)}</div></div><span class="sp"></span>${c ? (red ? `<span class="chip bad">${red} à changer</span>` : '<span class="chip ok">Tout est bon</span>') : ''}<button class="x" data-act="close" aria-label="Fermer">${I.x}</button></div>`;
+    const room = win ? Math.floor(win.el.getBoundingClientRect().left) - 28 : 330;
+    const wide = Math.max(280, Math.min(330, room));
+    card.style.width = `${wide}px`;
+    card.classList.toggle('narrow', wide < 310);
+    const head = `<div class="hd">${MARK}<div class="ti"><div class="t">Swap</div><div class="tr num" title="${esc(S.tracking)}">${esc(S.tracking)}</div></div>${c ? (red ? `<span class="chip bad">${red} à changer</span>` : '<span class="chip ok">Tout est bon</span>') : ''}<button class="x" data-act="close" aria-label="Fermer">${I.x}</button></div>`;
     let body;
     if (S.status === 'loading') body = '<div class="msg"><p>Pilotix cherche ce colis…</p></div>';
     else if (S.status === 'error') body = `<div class="msg"><p>${esc(S.error)}</p><button class="again" data-act="again">${I.redo}Réessayer</button></div>`;
@@ -407,7 +420,7 @@ button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
       S.note = null;
       return paint();
     }
-    if (act === 'again') return void load(S.tracking);
+    if (act === 'again') return void load(S.tracking, S.out?.found && !S.out.allowed ? S.out.parcel.id : null);
     if (act === 'fill') {
       const c = chosen();
       if (!c || S.filling) return;
@@ -418,7 +431,7 @@ button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
       S.filling = false;
       S.note = r.left.length
         ? { kind: 'bad', text: `À faire à la main dans ZR : ${r.left.join(', ')}.` }
-        : { kind: 'ok', text: `Rempli (${r.done} case${r.done > 1 ? 's' : ''}). Vérifiez, puis « Continuer ».` };
+        : { kind: 'ok', text: `Rempli : ${r.done} case${r.done > 1 ? 's' : ''}.` };
       return paint();
     }
     const key = b.dataset.copy;
