@@ -8,6 +8,7 @@ import { bad, forbidden, Ctx, proc } from '../rpc';
 import { getSetting, setSetting } from '../settings';
 import type { Role } from '@pilotix/shared';
 import { releaseWork } from './users';
+import { SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 
 export const ARCHIVE_KINDS = ['users', 'products', 'warehouses'] as const;
 export type ArchiveKind = (typeof ARCHIVE_KINDS)[number];
@@ -294,7 +295,7 @@ async function withParcels(db: Db, ids: number[]): Promise<Set<number>> {
   if (!ids.length) return new Set();
   const rows = await db.query(
     `SELECT DISTINCT livreur_id AS id FROM orders
-      WHERE livreur_id = ANY($1) AND (follow_status = ANY($2) OR (follow_status IN ('delivered', 'exchanged') AND NOT cashed))`,
+      WHERE livreur_id = ANY($1) AND (follow_status = ANY($2) OR (follow_status IN (${SQL_FOLLOW_DELIVERED}) AND NOT cashed))`,
     [ids, ['shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange', 'returning']],
   );
   return new Set(rows.map((r: any) => num(r.id)));

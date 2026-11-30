@@ -35,6 +35,7 @@ import {
   type RuleMode,
   type TagKind,
 } from './pilotads';
+import { SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 
 const KEY = 'pilot_ads';
 const ACCOUNTS_KEY = 'pilot_ads_accounts';
@@ -628,7 +629,7 @@ async function where(ctx: Ctx, from: string, to: string) {
 /** Each wilaya's share of delivered parcels (90 days, all the shop's orders): what the launcher keeps or leaves out. */
 export async function wilayaRates(db: Db, now: number): Promise<Map<number, { settled: number; delivered: number }>> {
   const rows = await db.query(
-    `SELECT wilaya_id, count(*) FILTER (WHERE follow_status IN ('delivered','exchanged')) AS d, count(*) FILTER (WHERE follow_status IN ('delivered','exchanged','returned','lost')) AS s
+    `SELECT wilaya_id, count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_DELIVERED})) AS d, count(*) FILTER (WHERE follow_status IN ('delivered','exchanged','returned','lost')) AS s
      FROM sales WHERE created_at >= $1 GROUP BY wilaya_id`,
     [new Date(now - 90 * 86_400_000).toISOString()],
   );
@@ -641,7 +642,7 @@ type ListKind = Exclude<AudienceKind, 'lookalike' | EventAudienceKind>;
 const AUDIENCE_SQL: Record<ListKind, string> = {
   returners: `follow_status IN ('returned','lost')`,
   fake: `conf_status IN ('fake','wrong_number')`,
-  buyers: `follow_status IN ('delivered','exchanged')`,
+  buyers: `follow_status IN (${SQL_FOLLOW_DELIVERED})`,
 };
 const AUDIENCE_NAME: Record<AudienceKind, string> = {
   returners: 'Pilotix · retours',

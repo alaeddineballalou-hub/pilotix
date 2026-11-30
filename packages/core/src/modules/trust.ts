@@ -8,6 +8,7 @@
 //   a look-alike (new number, same device or same name + commune as a refuser) who refuses → blacklisted at once
 //   a delivered parcel forgives everything Pilotix decided by itself (never a blacklist set by a person)
 import { Db, num } from '../db';
+import { SQL_FOLLOW_BACK } from '@pilotix/shared';
 
 /** claim reasons that prove the driver, not the customer, made the parcel fail */
 export const DRIVER_CLAIMS = ['nocall', 'fakeret', 'fakedeliv'];
@@ -32,7 +33,7 @@ export async function trustOf(db: Db, customerId: number): Promise<Trust> {
            EXISTS (SELECT 1 FROM claims k WHERE k.order_id = o.id AND k.reason = ANY($2)) AS drv
          FROM orders o, last
          WHERE o.customer_id = $1 AND NOT o.is_exchange AND o.delivered_at IS NULL
-           AND (o.follow_status IN ('returning','returned') OR o.returned_at IS NOT NULL)
+           AND (o.follow_status IN (${SQL_FOLLOW_BACK}) OR o.returned_at IS NOT NULL)
            AND (last.d IS NULL OR coalesce(o.returning_at, o.returned_at, o.updated_at) > last.d))
        SELECT count(*)::int AS n, count(*) FILTER (WHERE drv)::int AS d, bool_or(looks_like_customer_id IS NOT NULL AND NOT drv) AS look FROM ref`,
       [customerId, DRIVER_CLAIMS],

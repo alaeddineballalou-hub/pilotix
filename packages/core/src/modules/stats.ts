@@ -1,5 +1,5 @@
 // Stats: Accueil (home) counters and the Dashboard areas (Confirmation teams, Dépôt, Suivi, Livreurs, SAV).
-import { algiersDayStart, CONF_DONE_BAD, CONF_TODO, FOLLOW_ON_ROAD, nextDue, slotAt } from '@pilotix/shared';
+import { algiersDayStart, CONF_DONE_BAD, CONF_TODO, FOLLOW_ON_ROAD, nextDue, slotAt, SQL_CONF_CONFIRMED, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
@@ -317,19 +317,19 @@ export async function livreursStats(ctx: Ctx, i: z.infer<typeof LivInput>) {
         `WITH w AS (SELECT oi.order_id, sum(oi.qty * p.weight_kg) AS kg FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY oi.order_id)
          SELECT ${key} AS k,
            count(*) FILTER (WHERE ${scol} >= $1 AND ${scol} < $2 AND o.shipped_at IS NOT NULL)::int AS shipped,
-           count(*) FILTER (WHERE o.follow_status IN ('to_prepare','prepared'))::int AS pickup,
-           count(*) FILTER (WHERE o.follow_status IN ('to_prepare','prepared') AND COALESCE(o.prepared_at, o.updated_at) < $4)::int AS pickup_old,
-           COALESCE(sum(o.total) FILTER (WHERE o.follow_status IN ('to_prepare','prepared')),0)::bigint AS pickup_value,
+           count(*) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_TO_PREPARE}))::int AS pickup,
+           count(*) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_TO_PREPARE}) AND COALESCE(o.prepared_at, o.updated_at) < $4)::int AS pickup_old,
+           COALESCE(sum(o.total) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_TO_PREPARE})),0)::bigint AS pickup_value,
            count(*) FILTER (WHERE o.follow_status = ANY($5))::int AS in_hand,
            COALESCE(sum(o.total) FILTER (WHERE o.follow_status = ANY($5)),0)::bigint AS in_hand_value,
            count(*) FILTER (WHERE o.follow_status = ANY($5) AND COALESCE(o.shipped_at, o.updated_at) < $3)::int AS late,
-           count(*) FILTER (WHERE ${dcol} >= $1 AND ${dcol} < $2 AND o.follow_status IN ('delivered','exchanged'))::int AS delivered,
+           count(*) FILTER (WHERE ${dcol} >= $1 AND ${dcol} < $2 AND o.follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS delivered,
            count(*) FILTER (WHERE ${rcol} >= $1 AND ${rcol} < $2 AND o.follow_status = 'returned')::int AS returned,
            count(*) FILTER (WHERE o.follow_status = 'returning')::int AS to_bring,
            count(*) FILTER (WHERE o.follow_status = 'delivered' AND NOT o.cashed)::int AS uncashed_n,
            COALESCE(sum(o.total) FILTER (WHERE o.follow_status = 'delivered' AND NOT o.cashed),0)::bigint AS uncashed,
            count(*) FILTER (WHERE o.follow_status = 'delivered' AND NOT o.cashed AND COALESCE(w.kg,0) >= $6)::int AS uncashed_heavy,
-           count(*) FILTER (WHERE ${dcol} >= $1 AND ${dcol} < $2 AND o.follow_status IN ('delivered','exchanged') AND COALESCE(w.kg,0) >= $6)::int AS delivered_heavy,
+           count(*) FILTER (WHERE ${dcol} >= $1 AND ${dcol} < $2 AND o.follow_status IN (${SQL_FOLLOW_DELIVERED}) AND COALESCE(w.kg,0) >= $6)::int AS delivered_heavy,
            count(*) FILTER (WHERE o.cashed AND o.cashed_at >= $1 AND o.cashed_at < $2)::int AS cashed_n,
            COALESCE(sum(o.total) FILTER (WHERE o.cashed AND o.cashed_at >= $1 AND o.cashed_at < $2),0)::bigint AS cashed,
            COALESCE(sum(o.delivery_cost) FILTER (WHERE o.follow_status = 'delivered' AND NOT o.cashed),0)::bigint AS uncashed_cost
@@ -411,9 +411,9 @@ async function overview(ctx: Ctx, r: RangeT) {
     q1(
       `SELECT
         (SELECT count(*) FROM sales WHERE created_at >= $1 AND created_at < $2)::int AS received,
-        (SELECT COALESCE(sum(total),0) FROM sales WHERE follow_status IN ('delivered','exchanged') AND delivered_at >= $1 AND delivered_at < $2)::bigint AS revenue,
-        (SELECT count(*) FROM sales WHERE follow_status IN ('delivered','exchanged') AND delivered_at >= $1 AND delivered_at < $2)::int AS delivered,
-        (SELECT count(*) FROM sales WHERE follow_status IN ('returning','returned') AND coalesce(returned_at, returning_at, updated_at) >= $1 AND coalesce(returned_at, returning_at, updated_at) < $2)::int AS returned`,
+        (SELECT COALESCE(sum(total),0) FROM sales WHERE follow_status IN (${SQL_FOLLOW_DELIVERED}) AND delivered_at >= $1 AND delivered_at < $2)::bigint AS revenue,
+        (SELECT count(*) FROM sales WHERE follow_status IN (${SQL_FOLLOW_DELIVERED}) AND delivered_at >= $1 AND delivered_at < $2)::int AS delivered,
+        (SELECT count(*) FROM sales WHERE follow_status IN (${SQL_FOLLOW_BACK}) AND coalesce(returned_at, returning_at, updated_at) >= $1 AND coalesce(returned_at, returning_at, updated_at) < $2)::int AS returned`,
       [from, to],
     );
   const cur = await block(r.from, r.to);
@@ -426,7 +426,7 @@ async function overview(ctx: Ctx, r: RangeT) {
   const rec = await ctx.db.query(`SELECT to_char(created_at + interval '1 hour', 'YYYY-MM-DD') AS d, count(*)::int AS n FROM sales WHERE created_at >= $1 AND created_at < $2 GROUP BY 1`, [r.from, r.to]);
   const del = await ctx.db.query(
     `SELECT to_char(delivered_at + interval '1 hour', 'YYYY-MM-DD') AS d, count(*)::int AS n, COALESCE(sum(total),0)::bigint AS v FROM sales
-      WHERE follow_status IN ('delivered','exchanged') AND delivered_at >= $1 AND delivered_at < $2 GROUP BY 1`,
+      WHERE follow_status IN (${SQL_FOLLOW_DELIVERED}) AND delivered_at >= $1 AND delivered_at < $2 GROUP BY 1`,
     [r.from, r.to],
   );
   const R = new Map(rec.map((x: any) => [x.d as string, num(x.n)]));
@@ -438,8 +438,8 @@ async function overview(ctx: Ctx, r: RangeT) {
   const m0 = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 3_600_000).toISOString();
   const pm0 = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1) - 3_600_000).toISOString();
   const sameDayPrev = new Date(Date.parse(pm0) + (ctx.now() - Date.parse(m0))).toISOString();
-  const month = num((await q1(`SELECT COALESCE(sum(total),0)::bigint AS v FROM sales WHERE follow_status IN ('delivered','exchanged') AND delivered_at >= $1`, [m0])).v);
-  const monthPrev = num((await q1(`SELECT COALESCE(sum(total),0)::bigint AS v FROM sales WHERE follow_status IN ('delivered','exchanged') AND delivered_at >= $1 AND delivered_at < $2`, [pm0, sameDayPrev])).v);
+  const month = num((await q1(`SELECT COALESCE(sum(total),0)::bigint AS v FROM sales WHERE follow_status IN (${SQL_FOLLOW_DELIVERED}) AND delivered_at >= $1`, [m0])).v);
+  const monthPrev = num((await q1(`SELECT COALESCE(sum(total),0)::bigint AS v FROM sales WHERE follow_status IN (${SQL_FOLLOW_DELIVERED}) AND delivered_at >= $1 AND delivered_at < $2`, [pm0, sameDayPrev])).v);
   const goal = (await getSetting(ctx.db, 'goals')).monthlyRevenue;
 
   // top products (delivered value): one line per product under its name of today, whatever name each order wrote down
@@ -447,7 +447,7 @@ async function overview(ctx: Ctx, r: RangeT) {
   const prods = await ctx.db.query(
     `SELECT COALESCE(p.name, i.name) AS name, COALESCE(sum(i.qty * i.unit_price),0)::bigint AS v, COALESCE(sum(i.qty),0)::int AS q
        FROM order_items i JOIN sales o ON o.id = i.order_id LEFT JOIN products p ON p.id = i.product_id
-      WHERE o.follow_status IN ('delivered','exchanged') AND o.delivered_at >= $1 AND o.delivered_at < $2
+      WHERE o.follow_status IN (${SQL_FOLLOW_DELIVERED}) AND o.delivered_at >= $1 AND o.delivered_at < $2
       GROUP BY i.product_id, COALESCE(p.name, i.name) ORDER BY 2 DESC`,
     [r.from, r.to],
   );
@@ -463,7 +463,7 @@ async function overview(ctx: Ctx, r: RangeT) {
             count(*) FILTER (WHERE attempts > 0 OR conf_status NOT IN ('new','to_check'))::int AS called,
             count(*) FILTER (WHERE conf_status = 'confirmed')::int AS confirmed,
             count(*) FILTER (WHERE shipped_at IS NOT NULL)::int AS shipped,
-            count(*) FILTER (WHERE follow_status IN ('delivered','exchanged'))::int AS delivered
+            count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS delivered
        FROM sales WHERE created_at >= $1 AND created_at < $2`,
     [r.from, r.to],
   );
@@ -551,16 +551,16 @@ export const statsProcs = {
         `SELECT
           (SELECT count(*) FROM sales WHERE created_at >= $1 AND created_at < $2)::int AS received,
           (SELECT count(*) FROM sales WHERE created_at >= $1 AND created_at < $2 AND conf_status = ANY($3))::int AS received_todo,
-          (SELECT count(*) FROM sales WHERE confirmed_at >= $1 AND confirmed_at < $2 AND conf_status IN ('confirmed','no_stock'))::int AS confirmed,
+          (SELECT count(*) FROM sales WHERE confirmed_at >= $1 AND confirmed_at < $2 AND conf_status IN (${SQL_CONF_CONFIRMED}))::int AS confirmed,
           (SELECT count(DISTINCT e.order_id) FROM order_events e JOIN sales o ON o.id = e.order_id
              WHERE e.kind = 'conf_status' AND e.at >= $1 AND e.at < $2 AND e.to_value = ANY($4) AND o.conf_status = ANY($4) AND ${teamCountsSql('o.')})::int AS cancelled,
           (SELECT count(*) FROM sales WHERE shipped_at >= $1 AND shipped_at < $2)::int AS shipped,
           (SELECT count(*) FROM sales WHERE shipped_at >= $1 AND shipped_at < $2 AND follow_status = ANY($5))::int AS shipped_road,
-          (SELECT count(*) FROM sales WHERE delivered_at >= $1 AND delivered_at < $2 AND follow_status IN ('delivered','exchanged'))::int AS delivered,
+          (SELECT count(*) FROM sales WHERE delivered_at >= $1 AND delivered_at < $2 AND follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS delivered,
           (SELECT count(DISTINCT e.order_id) FROM order_events e WHERE e.kind = 'follow_status' AND e.at >= $1 AND e.at < $2 AND e.to_value IN ('returning','returned'))::int AS returns,
           (SELECT count(*) FROM sales WHERE returned_at >= $1 AND returned_at < $2)::int AS returned,
-          (SELECT COALESCE(sum(total),0) FROM sales WHERE delivered_at >= $1 AND delivered_at < $2 AND follow_status IN ('delivered','exchanged'))::bigint AS cash,
-          (SELECT COALESCE(sum(subtotal - discount),0) FROM sales WHERE delivered_at >= $1 AND delivered_at < $2 AND follow_status IN ('delivered','exchanged'))::bigint AS cash_products`,
+          (SELECT COALESCE(sum(total),0) FROM sales WHERE delivered_at >= $1 AND delivered_at < $2 AND follow_status IN (${SQL_FOLLOW_DELIVERED}))::bigint AS cash,
+          (SELECT COALESCE(sum(subtotal - discount),0) FROM sales WHERE delivered_at >= $1 AND delivered_at < $2 AND follow_status IN (${SQL_FOLLOW_DELIVERED}))::bigint AS cash_products`,
         [from, to, CONF_TODO, CONF_DONE_BAD, FOLLOW_ON_ROAD],
       )
     )[0];
@@ -596,7 +596,7 @@ export const statsProcs = {
                     count(*) FILTER (WHERE ev.to_value = ANY($4))::int AS lost
              FROM ev JOIN sales o ON o.id = ev.order_id WHERE ${teamCountsSql('o.', 'ev.to_value')} GROUP BY ev.user_id),
        d AS (SELECT agent_id AS user_id,
-                    count(*) FILTER (WHERE delivered_at >= $1 AND delivered_at < $2 AND follow_status IN ('delivered','exchanged'))::int AS delivered,
+                    count(*) FILTER (WHERE delivered_at >= $1 AND delivered_at < $2 AND follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS delivered,
                     count(*) FILTER (WHERE returned_at >= $1 AND returned_at < $2)::int AS returned
              FROM sales WHERE agent_id IS NOT NULL GROUP BY agent_id)
        SELECT p.id, p.name, COALESCE(t.treated,0) AS treated, COALESCE(t.confirmed,0) AS confirmed, COALESCE(t.lost,0) AS lost,
@@ -848,7 +848,7 @@ export const statsProcs = {
                 count(*) FILTER (WHERE follow_status = ANY($3))::int AS on_road,
                 count(*) FILTER (WHERE follow_status = 'returning' AND (conf_status = 'cancelled' OR sub_status = 'annule_swappe'))::int AS cancelled_back,
                 count(*) FILTER (WHERE follow_status = 'returning')::int AS returning,
-                count(*) FILTER (WHERE delivered_at >= $1 AND delivered_at < $2 AND follow_status IN ('delivered','exchanged'))::int AS delivered,
+                count(*) FILTER (WHERE delivered_at >= $1 AND delivered_at < $2 AND follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS delivered,
                 count(*) FILTER (WHERE returned_at >= $1 AND returned_at < $2 AND follow_status = 'returned')::int AS returned
          FROM sales`,
         [from, to, FOLLOW_ON_ROAD],
@@ -856,7 +856,7 @@ export const statsProcs = {
     )[0];
     const agents = await ctx.db.query(
       `SELECT o.follow_agent_id AS id, p.name,
-              count(*) FILTER (WHERE o.delivered_at >= $1 AND o.delivered_at < $2 AND o.follow_status IN ('delivered','exchanged'))::int AS delivered,
+              count(*) FILTER (WHERE o.delivered_at >= $1 AND o.delivered_at < $2 AND o.follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS delivered,
               count(*) FILTER (WHERE o.returned_at >= $1 AND o.returned_at < $2 AND o.follow_status = 'returned')::int AS returned
        FROM sales o LEFT JOIN profiles p ON p.id = o.follow_agent_id
        WHERE (o.delivered_at >= $1 AND o.delivered_at < $2) OR (o.returned_at >= $1 AND o.returned_at < $2)

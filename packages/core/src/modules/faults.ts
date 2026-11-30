@@ -29,7 +29,7 @@ import {
   kfRange,
   type FaultMoment,
   type FaultReason,
-  type FaultTeam,
+  type FaultTeam, SQL_FOLLOW_BACK,
 } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
@@ -60,7 +60,7 @@ type Ans = z.infer<typeof Answers>;
 /** the parcels that came back, on the day the Retours count them (orders.ts › cancelReport): the day the delivery was
  *  cancelled (statusday.ts, the owner's rule, 30 Nov 2026) */
 const BACK_AT = cancelDaySql('o');
-const RETURNS = `o.follow_status IN ('returning','returned')`;
+const RETURNS = `o.follow_status IN (${SQL_FOLLOW_BACK})`;
 /** sent more than this after its confirmation: late at the depot */
 const LATE_MS = 48 * 3_600_000;
 

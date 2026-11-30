@@ -13,6 +13,7 @@ import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { getRaw, setRaw } from './admin';
+import { SQL_CONF_CONFIRMED } from '@pilotix/shared';
 
 export type PromoLang = 'darija' | 'fr' | 'ar';
 export interface PromoSettings {
@@ -500,7 +501,7 @@ async function stats(db: Db, days: number, now: number) {
   const o = (
     await db.query(
       `SELECT count(*)::int AS orders, COALESCE(sum(total), 0)::bigint AS money, COALESCE(sum(promo_discount), 0)::bigint AS given,
-              count(*) FILTER (WHERE conf_status IN ('confirmed', 'no_stock'))::int AS confirmed
+              count(*) FILTER (WHERE conf_status IN (${SQL_CONF_CONFIRMED}))::int AS confirmed
          FROM orders WHERE awareness AND created_at > $1`,
       [since],
     )

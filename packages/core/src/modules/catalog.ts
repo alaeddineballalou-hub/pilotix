@@ -1,5 +1,5 @@
 // Catalog, stock and depot: products & variants, stock per depot, movements, picking, returns and the parcel scanner.
-import { API_COURIER_KINDS, FOLLOW_LOCKED, normalizePhone, Order, Page, Pack, StockRow, Warehouse } from '@pilotix/shared';
+import { API_COURIER_KINDS, FOLLOW_LOCKED, normalizePhone, Order, Page, Pack, StockRow, Warehouse, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
@@ -789,7 +789,7 @@ export async function picking(db: Db): Promise<PickingRow[]> {
             (SELECT COALESCE(sum(s.qty), 0)::int FROM stock s WHERE s.variant_id = i.variant_id) AS stock
      FROM order_items i JOIN orders o ON o.id = i.order_id JOIN products p ON p.id = i.product_id
      LEFT JOIN product_variants v ON v.id = i.variant_id
-     WHERE o.conf_status = 'confirmed' AND o.follow_status IN ('to_prepare','prepared') AND NOT p.is_service
+     WHERE o.conf_status = 'confirmed' AND o.follow_status IN (${SQL_FOLLOW_TO_PREPARE}) AND NOT p.is_service
      GROUP BY i.variant_id, p.id, p.name, COALESCE(v.title, i.variant_title)
      ORDER BY lower(p.name), lower(COALESCE(v.title, i.variant_title))`,
   );

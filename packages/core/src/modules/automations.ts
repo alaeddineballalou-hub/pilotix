@@ -13,7 +13,7 @@
 //  - Offre de retour: some days after a delivered order, a customer who said yes to offers and has not ordered again
 //    gets the shop's offer (a WhatsApp campaign Meta approved, Marketing › Campagnes), at the campaigns' own pace.
 // Every thing it did writes a line in auto_log, shown under its card. The job « auto-run » runs this every minute.
-import { algiersDayStart, algiersHour, CONF_TODO, featureOn, slotAt } from '@pilotix/shared';
+import { algiersDayStart, algiersHour, CONF_TODO, featureOn, slotAt, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import { bad, Ctx, proc } from '../rpc';
@@ -277,7 +277,7 @@ export async function dayReport(db: Db, day: string): Promise<DayReport> {
     await db.query(
       `SELECT count(*) FILTER (WHERE created_at >= $1 AND created_at < $2 AND conf_status <> 'duplicate')::int AS orders,
               count(*) FILTER (WHERE confirmed_at >= $1 AND confirmed_at < $2)::int AS confirmed,
-              count(*) FILTER (WHERE delivered_at >= $1 AND delivered_at < $2 AND follow_status IN ('delivered','exchanged'))::int AS delivered,
+              count(*) FILTER (WHERE delivered_at >= $1 AND delivered_at < $2 AND follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS delivered,
               count(*) FILTER (WHERE returned_at >= $1 AND returned_at < $2)::int AS returned
          FROM sales WHERE created_at >= $1 OR confirmed_at >= $1 OR delivered_at >= $1 OR returned_at >= $1`,
       [from, to],
@@ -285,7 +285,7 @@ export async function dayReport(db: Db, day: string): Promise<DayReport> {
   )[0];
   const rows = await moneyRows(
     db,
-    `(o.delivered_at >= $1 AND o.delivered_at < $2 AND o.follow_status IN ('delivered','exchanged')) OR (o.returned_at >= $1 AND o.returned_at < $2 AND o.follow_status IN ('returned','lost'))`,
+    `(o.delivered_at >= $1 AND o.delivered_at < $2 AND o.follow_status IN (${SQL_FOLLOW_DELIVERED})) OR (o.returned_at >= $1 AND o.returned_at < $2 AND o.follow_status IN ('returned','lost'))`,
     [from, to],
   );
   const spend = await spendOf(db, day);
@@ -404,7 +404,7 @@ async function runComeBack(ctx: Ctx, s: AutomationSettings, st: AutoState) {
     `INSERT INTO wa_campaign_sends (campaign_id, customer_id, phone, name)
      SELECT DISTINCT ON (c.phone) $1::bigint, c.id, c.phone, c.name
        FROM sales o JOIN customers c ON c.phone = o.phone
-      WHERE o.follow_status IN ('delivered','exchanged') AND o.delivered_at >= $2 AND o.delivered_at < $3 AND ${REACHABLE}
+      WHERE o.follow_status IN (${SQL_FOLLOW_DELIVERED}) AND o.delivered_at >= $2 AND o.delivered_at < $3 AND ${REACHABLE}
         AND NOT EXISTS (SELECT 1 FROM sales n WHERE n.phone = o.phone AND n.created_at > o.created_at AND n.conf_status <> 'duplicate')
         AND NOT EXISTS (SELECT 1 FROM sales x WHERE x.phone = o.phone AND x.follow_status IN ('returned','lost') AND x.created_at > $4)
       ORDER BY c.phone

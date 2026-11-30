@@ -39,7 +39,7 @@ import {
   followProduct,
   photoVersion,
   ProductHd,
-  ProductPhotoSet,
+  ProductPhotoSet, SQL_CONF_CONFIRMED, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED,
 } from '@pilotix/shared';
 import { z } from 'zod';
 import { getRaw, setRaw } from './admin';
@@ -951,8 +951,8 @@ export async function phoneHistory(db: Db, phone: string | null, look?: { name: 
   const h = (
     await db.query(
       `SELECT count(*)::int AS n,
-         count(*) FILTER (WHERE follow_status IN ('delivered','exchanged'))::int AS d,
-         count(*) FILTER (WHERE follow_status IN ('returning','returned'))::int AS r,
+         count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS d,
+         count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_BACK}))::int AS r,
          count(*) FILTER (WHERE conf_status = ANY($2))::int AS c
        FROM sales WHERE phone = $1`,
       [phone, CONF_DONE_BAD],
@@ -3008,7 +3008,7 @@ export const landingProcs = {
                 count(*) FILTER (WHERE verdict = 'block')::int AS blocked,
                 count(*) FILTER (WHERE merged)::int AS merged,
                 count(DISTINCT order_id) FILTER (WHERE verdict <> 'block' AND NOT merged AND EXISTS (
-                  SELECT 1 FROM orders o WHERE o.id = landing_submits.order_id AND (o.conf_status IN ('confirmed','no_stock') OR o.follow_status IN ('delivered','exchanged'))))::int AS confirmed
+                  SELECT 1 FROM orders o WHERE o.id = landing_submits.order_id AND (o.conf_status IN (${SQL_CONF_CONFIRMED}) OR o.follow_status IN (${SQL_FOLLOW_DELIVERED}))))::int AS confirmed
          FROM landing_submits WHERE at > $1`,
         [from],
       )
@@ -3306,10 +3306,10 @@ export const landingProcs = {
       const won = (
         await ctx.db.query(
           `SELECT count(*)::int AS orders,
-                  count(*) FILTER (WHERE conf_status IN ('confirmed','no_stock'))::int AS confirmed,
-                  COALESCE(sum(total) FILTER (WHERE conf_status IN ('confirmed','no_stock')), 0)::bigint AS confirmed_value,
-                  count(*) FILTER (WHERE follow_status IN ('delivered','exchanged'))::int AS delivered,
-                  COALESCE(sum(total) FILTER (WHERE follow_status IN ('delivered','exchanged')), 0)::bigint AS delivered_value
+                  count(*) FILTER (WHERE conf_status IN (${SQL_CONF_CONFIRMED}))::int AS confirmed,
+                  COALESCE(sum(total) FILTER (WHERE conf_status IN (${SQL_CONF_CONFIRMED})), 0)::bigint AS confirmed_value,
+                  count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS delivered,
+                  COALESCE(sum(total) FILTER (WHERE follow_status IN (${SQL_FOLLOW_DELIVERED})), 0)::bigint AS delivered_value
            FROM sales WHERE came IN ('abandoned','recovered')`,
         )
       )[0];

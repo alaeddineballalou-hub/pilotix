@@ -9,7 +9,7 @@
 //   - suivi agent: their own parcels (stuck, alerts, their delivery rate);
 //   - dépôt: stock and orders waiting to leave;  marketer: orders dropping, fake orders (the ads' quality).
 // Someone with several roles gets each part. Nobody else (livreur) gets any check.
-import { algiersDayStart, CONF_DONE_BAD, CONF_TODO, DoctorItem, DoctorLine, doctorScore, doctorSort, FOLLOW_ON_ROAD, payIsOn, ShopDoctorReport } from '@pilotix/shared';
+import { algiersDayStart, CONF_DONE_BAD, CONF_TODO, DoctorItem, DoctorLine, doctorScore, doctorSort, FOLLOW_ON_ROAD, payIsOn, ShopDoctorReport, SQL_CONF_CONFIRMED, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
 import { Ctx, proc } from '../rpc';
@@ -86,7 +86,7 @@ export async function shopDoctor(ctx: Ctx): Promise<ShopDoctorReport> {
     `WITH sold AS (
        SELECT i.variant_id, sum(i.qty)::numeric / 7 AS per_day
          FROM order_items i JOIN sales o ON o.id = i.order_id
-        WHERE o.confirmed_at >= $1 AND o.conf_status IN ('confirmed','no_stock') AND i.variant_id IS NOT NULL
+        WHERE o.confirmed_at >= $1 AND o.conf_status IN (${SQL_CONF_CONFIRMED}) AND i.variant_id IS NOT NULL
         GROUP BY i.variant_id),
      waiting AS (
        SELECT i.variant_id, sum(i.qty)::int AS qty
@@ -144,7 +144,7 @@ export async function shopDoctor(ctx: Ctx): Promise<ShopDoctorReport> {
   if (want('confRate')) {
   const rate = async (from: string, to: string) => {
     const r = await one(
-      `SELECT count(*) FILTER (WHERE conf_status IN ('confirmed','no_stock'))::int AS ok, count(*) FILTER (WHERE conf_status = ANY($3))::int AS ko
+      `SELECT count(*) FILTER (WHERE conf_status IN (${SQL_CONF_CONFIRMED}))::int AS ok, count(*) FILTER (WHERE conf_status = ANY($3))::int AS ko
          FROM sales WHERE created_at >= $1 AND created_at < $2 AND ${teamCountsSql()}${confMine}`,
       [from, to, CONF_DONE_BAD],
     );
@@ -175,7 +175,7 @@ export async function shopDoctor(ctx: Ctx): Promise<ShopDoctorReport> {
   // agents far below the team (7 days, at least 20 orders decided)
   if (want('weakAgents') || want('meVsTeam')) {
   const ag = await q(
-    `SELECT o.agent_id AS id, p.name, count(*) FILTER (WHERE o.conf_status IN ('confirmed','no_stock'))::int AS ok, count(*) FILTER (WHERE o.conf_status = ANY($2))::int AS ko
+    `SELECT o.agent_id AS id, p.name, count(*) FILTER (WHERE o.conf_status IN (${SQL_CONF_CONFIRMED}))::int AS ok, count(*) FILTER (WHERE o.conf_status = ANY($2))::int AS ko
        FROM sales o JOIN profiles p ON p.id = o.agent_id
       WHERE o.created_at >= $1 AND o.agent_id IS NOT NULL AND ${teamCountsSql('o.')} GROUP BY o.agent_id, p.name`,
     [at(7 * D), CONF_DONE_BAD],
@@ -213,7 +213,7 @@ export async function shopDoctor(ctx: Ctx): Promise<ShopDoctorReport> {
 
   // ------------------------------------------------------------ depot
   if (want('notShipped')) {
-  const st = await one(`SELECT count(*)::int AS n, min(confirmed_at) AS oldest FROM sales WHERE follow_status IN ('to_prepare','prepared') AND confirmed_at < $1`, [at(2 * D)]);
+  const st = await one(`SELECT count(*)::int AS n, min(confirmed_at) AS oldest FROM sales WHERE follow_status IN (${SQL_FOLLOW_TO_PREPARE}) AND confirmed_at < $1`, [at(2 * D)]);
   const stN = num(st.n);
   items.push(
     stN
@@ -239,8 +239,8 @@ export async function shopDoctor(ctx: Ctx): Promise<ShopDoctorReport> {
   if (want('returns')) {
   const dr = async (from: string, to: string) => {
     const r = await one(
-      `SELECT count(*) FILTER (WHERE follow_status IN ('delivered','exchanged') AND delivered_at >= $1 AND delivered_at < $2)::int AS d,
-              count(*) FILTER (WHERE follow_status IN ('returning','returned') AND COALESCE(returning_at, returned_at, updated_at) >= $1 AND COALESCE(returning_at, returned_at, updated_at) < $2)::int AS r
+      `SELECT count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_DELIVERED}) AND delivered_at >= $1 AND delivered_at < $2)::int AS d,
+              count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_BACK}) AND COALESCE(returning_at, returned_at, updated_at) >= $1 AND COALESCE(returning_at, returned_at, updated_at) < $2)::int AS r
          FROM sales WHERE TRUE${suiviMine}`,
       [from, to],
     );
@@ -261,8 +261,8 @@ export async function shopDoctor(ctx: Ctx): Promise<ShopDoctorReport> {
   if (want('badWilayas')) {
   const wl = await q(
     `SELECT wilaya_id AS w,
-            count(*) FILTER (WHERE follow_status IN ('delivered','exchanged'))::int AS d,
-            count(*) FILTER (WHERE follow_status IN ('returning','returned'))::int AS r
+            count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS d,
+            count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_BACK}))::int AS r
        FROM sales WHERE shipped_at >= $1 AND follow_status IN ('delivered','exchanged','returning','returned') GROUP BY 1`,
     [at(30 * D)],
   );

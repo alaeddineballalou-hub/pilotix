@@ -1,6 +1,6 @@
 // Caisse: money of delivered parcels not received yet (by company or livreur), versements (cash_handovers),
 // the livreurs' cash (their share per parcel, what they must hand over) and the chat between livreurs and the office.
-import { FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { FOLLOW_ON_ROAD, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
@@ -122,7 +122,7 @@ export interface FeeWait {
 const feeWaitSql = () => `SELECT ${FEE_COLS}, o.follow_status, o.sub_status, o.fee_taken_at, COALESCE(o.tracking, o.own_tracking) AS trk, ${swapFeeSql()} AS swap_fee
   FROM orders o LEFT JOIN delivery_companies co ON co.id = o.company_id
   WHERE o.company_id IS NOT NULL AND co.kind <> 'own' AND o.livreur_id IS NULL
-    AND (o.follow_status IN ('returning', 'returned') OR (o.follow_status = 'cancelled' AND o.sub_status = 'annule_swappe'))`;
+    AND (o.follow_status IN (${SQL_FOLLOW_BACK}) OR (o.follow_status = 'cancelled' AND o.sub_status = 'annule_swappe'))`;
 function feeWait(r: any, R: Awaited<ReturnType<typeof companyRules>>): FeeWait {
   const swap = r.follow_status === 'cancelled';
   const x = swap ? null : parcelFees(r, R);
@@ -198,7 +198,7 @@ export async function receive(ctx: Ctx, orderIds: number[], note: string | null,
     const bad_ = rows.find((r) => r.cashed);
     if (bad_) throw bad(`${bad_.ref} est déjà encaissée`);
     // (« Échangée »: delivered, then its old product came back with an SAV exchange — its money is owed as well)
-    const notDelivered = (await tx.query(`SELECT ref FROM orders WHERE id = ANY($1) AND follow_status NOT IN ('delivered', 'exchanged')`, [orderIds]))[0];
+    const notDelivered = (await tx.query(`SELECT ref FROM orders WHERE id = ANY($1) AND follow_status NOT IN (${SQL_FOLLOW_DELIVERED})`, [orderIds]))[0];
     if (notDelivered) throw bad(`${notDelivered.ref} n’est pas livrée`);
     const groups = new Map<string, CashOrder[]>();
     for (const r of rows) {
@@ -267,7 +267,7 @@ export async function livreursCash(ctx: Ctx, f: { livreurId?: number; from?: str
   const inHand = (await ctx.db.query(`SELECT ${COLS} ${FROM} WHERE o.livreur_id = ANY($1) AND o.follow_status = ANY($2) ORDER BY o.updated_at DESC`, [pIds, FOLLOW_ON_ROAD])).map((r: any) => toCash(r, pay));
   // not cashed: whatever the period (money still owed); cashed: in the period
   const delivered = (
-    await ctx.db.query(`SELECT ${COLS} ${FROM} WHERE o.livreur_id = ANY($1) AND o.follow_status IN ('delivered', 'exchanged') AND (NOT o.cashed OR (true ${period})) ORDER BY o.delivered_at DESC`, params)
+    await ctx.db.query(`SELECT ${COLS} ${FROM} WHERE o.livreur_id = ANY($1) AND o.follow_status IN (${SQL_FOLLOW_DELIVERED}) AND (NOT o.cashed OR (true ${period})) ORDER BY o.delivered_at DESC`, params)
   ).map((r: any) => toCash(r, pay));
   const returning = (await ctx.db.query(`SELECT ${COLS} ${FROM} WHERE o.livreur_id = ANY($1) AND o.follow_status = 'returning' ORDER BY o.updated_at DESC`, [pIds])).map((r: any) => toCash(r, pay));
   const handovers = await ctx.db.query(
@@ -279,7 +279,7 @@ export async function livreursCash(ctx: Ctx, f: { livreurId?: number; from?: str
   const rates = new Map<number, { d: number; r: number }>();
   for (const r of await ctx.db.query(
     `SELECT livreur_id, count(*) FILTER (WHERE follow_status = 'delivered' AND delivered_at >= $2) AS d,
-            count(*) FILTER (WHERE follow_status IN ('returning', 'returned') AND COALESCE(returned_at, updated_at) >= $2) AS r
+            count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_BACK}) AND COALESCE(returned_at, updated_at) >= $2) AS r
      FROM orders WHERE livreur_id = ANY($1) GROUP BY livreur_id`,
     [pIds, rateFrom],
   ))
@@ -369,7 +369,7 @@ export const cashProcs = {
   /** "À recevoir": delivered and not cashed, grouped by company (own livreurs by livreur). Net = paid by the customer − company fee. */
   'cash.due': proc([], z.object({}), async (ctx) => {
     const pay = await payOf(ctx.db);
-    const rows = (await ctx.db.query(`SELECT ${COLS} ${FROM} WHERE o.follow_status IN ('delivered', 'exchanged') AND NOT o.cashed ORDER BY o.delivered_at ASC NULLS FIRST, o.id`)).map((r: any) => toCash(r, pay));
+    const rows = (await ctx.db.query(`SELECT ${COLS} ${FROM} WHERE o.follow_status IN (${SQL_FOLLOW_DELIVERED}) AND NOT o.cashed ORDER BY o.delivered_at ASC NULLS FIRST, o.id`)).map((r: any) => toCash(r, pay));
     // A delivery company's card holds all the money it holds for us, as it counts it (the owner's request, 26 Nov 2026):
     // its delivered orders, its SAV exchange parcels (their money and its fees on them), and the fees it takes for its
     // returns and its swaps — each one once. Our own livreurs' SAV parcels stay apart (« Tickets SAV »).
@@ -505,7 +505,7 @@ export const cashProcs = {
   /** "Encaisser la sélection" / "Tout encaisser" (allIds of one livreur): money received from a livreur, his share kept. */
   'cash.livreurCollect': proc([], z.object({ livreurId: id, ids: z.array(id).max(3000).optional(), all: z.boolean().optional(), into: CaisseKey.default('main') }), async (ctx, i) => {
     let list = i.ids ?? [];
-    if (i.all) list = (await ctx.db.query(`SELECT id FROM orders WHERE livreur_id=$1 AND follow_status IN ('delivered', 'exchanged') AND NOT cashed`, [i.livreurId])).map((r: any) => num(r.id));
+    if (i.all) list = (await ctx.db.query(`SELECT id FROM orders WHERE livreur_id=$1 AND follow_status IN (${SQL_FOLLOW_DELIVERED}) AND NOT cashed`, [i.livreurId])).map((r: any) => num(r.id));
     if (!list.length) throw bad('Rien à encaisser');
     const other = (await ctx.db.query('SELECT ref FROM orders WHERE id = ANY($1) AND (livreur_id IS NULL OR livreur_id <> $2) LIMIT 1', [list, i.livreurId]))[0];
     if (other) throw bad(`${other.ref} n’est pas un colis de ce livreur`);

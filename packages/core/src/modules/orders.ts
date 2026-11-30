@@ -34,7 +34,7 @@ import {
   SALES_CHANNELS,
   slotStartOf,
   swapWayOf,
-  WILAYAS,
+  WILAYAS, SQL_CONF_CONFIRMED, SQL_CONF_DONE_BAD, SQL_FOLLOW_BACK, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE,
 } from '@pilotix/shared';
 import { officialCommune } from './coverage';
 import { setCommuneCode } from './communelinks';
@@ -85,7 +85,7 @@ const ORDER_COLS = `o.*,
   (SELECT lk.phone FROM customers lk WHERE lk.id = o.looks_like_customer_id) AS looks_like_phone,
   CASE WHEN o.utm->>'ad_id' IS NOT NULL THEN (SELECT ad.name FROM ads ad WHERE ad.id = o.utm->>'ad_id') END AS ad_name,
   EXISTS (SELECT 1 FROM sales d WHERE d.phone = o.phone AND d.id <> o.id AND d.conf_status = ANY('{to_check,new,no_answer,busy,callback,postponed,confirmed,no_stock}')
-          AND ((${activeDuplicateSql('d')}) OR ((d.follow_status IS NULL OR d.follow_status IN ('to_prepare','prepared')) AND d.created_at > o.created_at - interval '15 days'))) AS possible_dup,
+          AND ((${activeDuplicateSql('d')}) OR ((d.follow_status IS NULL OR d.follow_status IN (${SQL_FOLLOW_TO_PREPARE})) AND d.created_at > o.created_at - interval '15 days'))) AS possible_dup,
   CASE WHEN o.locked_until > now() THEN o.locked_by END AS lock_id,
   CASE WHEN o.locked_until > now() THEN (SELECT lp.name FROM profiles lp WHERE lp.id = o.locked_by) END AS lock_name`;
 
@@ -1667,8 +1667,8 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
            agent_id = COALESCE(agent_id, $7), assigned_at = CASE WHEN $7::bigint IS NOT NULL THEN COALESCE(assigned_at, $5::timestamptz) ELSE assigned_at END,
            confirmed_at = CASE WHEN $9 THEN COALESCE(confirmed_at, $5::timestamptz) WHEN $11 THEN NULL ELSE confirmed_at END,
            follow_status = CASE WHEN $8 AND (follow_status IS NULL OR (follow_status = 'cancelled' AND shipped_at IS NULL)) THEN 'to_prepare'
-                                WHEN $2 IN ('cancelled','duplicate','wrong_number','fake') AND follow_status IN ('to_prepare','prepared') THEN 'cancelled'
-                                WHEN $2 = ANY($10) AND follow_status IN ('to_prepare','prepared') THEN NULL
+                                WHEN $2 IN (${SQL_CONF_DONE_BAD}) AND follow_status IN (${SQL_FOLLOW_TO_PREPARE}) THEN 'cancelled'
+                                WHEN $2 = ANY($10) AND follow_status IN (${SQL_FOLLOW_TO_PREPARE}) THEN NULL
                                 -- « sans stock »: out of the depot until stock comes (« Sans stock » lists it, then it goes back by itself)
                                 WHEN $2 = 'no_stock' AND shipped_at IS NULL AND follow_status IN ('to_prepare','prepared','cancelled') THEN NULL
                                 ELSE follow_status END,
@@ -2034,13 +2034,13 @@ export async function orderCounts(ctx: Ctx) {
                 count(*) FILTER (WHERE o.conf_status = ANY($1))::int AS cancelled_conf,
                 count(*) FILTER (WHERE o.follow_status = 'returning')::int AS returning,
                 count(*) FILTER (WHERE o.follow_status = 'returned')::int AS returned,
-                count(*) FILTER (WHERE o.follow_status IN ('to_prepare','prepared') OR NOT ${PICKED_UP_SQL('o')})::int AS depot,
-                count(*) FILTER (WHERE o.follow_status IN ('shipped','out_for_delivery','failed','alert','in_exchange') AND ${PICKED_UP_SQL('o')})::int AS road,
-                count(*) FILTER (WHERE o.conf_status IN ('confirmed','no_stock') AND (o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared') OR NOT ${PICKED_UP_SQL('o')}))::int AS confirmees,
+                count(*) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_TO_PREPARE}) OR NOT ${PICKED_UP_SQL('o')})::int AS depot,
+                count(*) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_ON_ROAD}) AND ${PICKED_UP_SQL('o')})::int AS road,
+                count(*) FILTER (WHERE o.conf_status IN (${SQL_CONF_CONFIRMED}) AND (o.follow_status IS NULL OR o.follow_status IN (${SQL_FOLLOW_TO_PREPARE}) OR NOT ${PICKED_UP_SQL('o')}))::int AS confirmees,
                 count(*) FILTER (WHERE o.conf_status = 'no_stock' AND o.follow_status IS NULL)::int AS st_nostock,
                 count(*) FILTER (WHERE o.conf_status = 'confirmed' AND o.follow_status = 'to_prepare')::int AS st_preparer,
-                count(*) FILTER (WHERE o.conf_status IN ('confirmed','no_stock') AND o.follow_status = 'prepared')::int AS st_prepares,
-                count(*) FILTER (WHERE o.conf_status IN ('confirmed','no_stock') AND NOT ${PICKED_UP_SQL('o')})::int AS st_dispatchees
+                count(*) FILTER (WHERE o.conf_status IN (${SQL_CONF_CONFIRMED}) AND o.follow_status = 'prepared')::int AS st_prepares,
+                count(*) FILTER (WHERE o.conf_status IN (${SQL_CONF_CONFIRMED}) AND NOT ${PICKED_UP_SQL('o')})::int AS st_dispatchees
            FROM sales o WHERE true${andSql(cond)}${own ? ' AND o.livreur_id = $2' : ''}`,
         own ? [CONF_DONE_BAD, me] : [CONF_DONE_BAD],
       )
@@ -2116,9 +2116,9 @@ export async function orderCounts(ctx: Ctx) {
   // SAV ticket parcels have their own counts (depot work, on the road, money not yet cashed)
   const tk = (
     await ctx.db.query(
-      `SELECT count(*) FILTER (WHERE follow_status IN ('to_prepare','prepared'))::int AS to_ship,
+      `SELECT count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_TO_PREPARE}))::int AS to_ship,
               count(*) FILTER (WHERE follow_status = 'prepared')::int AS prepared,
-              count(*) FILTER (WHERE follow_status IN ('shipped','out_for_delivery','failed','alert','in_exchange'))::int AS on_road,
+              count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_ON_ROAD}))::int AS on_road,
               count(*) FILTER (WHERE follow_status = 'delivered' AND NOT cashed AND total > 0)::int AS uncashed
        FROM ticket_parcels ${own ? 'WHERE livreur_id = $1' : ''}`,
       own ? [me] : [],
@@ -2208,7 +2208,7 @@ function orderExtraProcs() {
         `SELECT v.id, v.product_id, v.title, v.sku, v.price, v.active,
            coalesce((SELECT sum(s.qty) FROM stock s WHERE s.variant_id = v.id), 0) AS qty,
            coalesce((SELECT sum(i.qty) FROM order_items i JOIN orders o ON o.id = i.order_id
-                     WHERE i.variant_id = v.id AND o.conf_status IN ('confirmed','no_stock') AND o.follow_status IN ('to_prepare','prepared')), 0) AS reserved
+                     WHERE i.variant_id = v.id AND o.conf_status IN (${SQL_CONF_CONFIRMED}) AND o.follow_status IN (${SQL_FOLLOW_TO_PREPARE})), 0) AS reserved
          FROM product_variants v WHERE v.product_id = ANY($1) ORDER BY v.product_id, v.id`, [prods.map((p) => num(p.id))],
       );
       const byP = new Map<number, any[]>();
@@ -2322,7 +2322,7 @@ export async function deliveredReport(ctx: Ctx, i: { from: string; to: string },
   const D = await ctx.db.query(`SELECT ${FEE_COLS} ${base} WHERE o.follow_status = 'delivered' AND o.delivered_at >= $1 AND o.delivered_at < $2${scope}`, [i.from, i.to]);
   // the returns on the day their delivery was cancelled, like Terminé's Retours (the owner's rule, 30 Nov 2026: « same »)
   const B = await ctx.db.query(
-    `SELECT ${FEE_COLS} ${base} WHERE o.follow_status IN ('returning','returned') AND ${followChangedHintSql('o', '$1', '$2')}
+    `SELECT ${FEE_COLS} ${base} WHERE o.follow_status IN (${SQL_FOLLOW_BACK}) AND ${followChangedHintSql('o', '$1', '$2')}
        AND ${cancelDaySql('o')} >= $1 AND ${cancelDaySql('o')} < $2${scope}`,
     [i.from, i.to],
   );
@@ -2451,7 +2451,7 @@ export async function cancelReport(ctx: Ctx, i: { from: string; to: string }, te
   const B = await ctx.db.query(
     `SELECT o.follow_status AS s, ${REASON_SQL.back} AS reason, ${FEE_COLS}
      FROM sales o LEFT JOIN delivery_companies co ON co.id = o.company_id
-     WHERE o.follow_status IN ('returning','returned') AND ${followChangedHintSql('o', '$1', '$2')}
+     WHERE o.follow_status IN (${SQL_FOLLOW_BACK}) AND ${followChangedHintSql('o', '$1', '$2')}
        AND ${cancelDaySql('o')} >= $1 AND ${cancelDaySql('o')} < $2${scope}`,
     [i.from, i.to],
   );

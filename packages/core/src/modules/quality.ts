@@ -1,3 +1,4 @@
+import { SQL_CONF_CONFIRMED, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 // The buyers' quality: of the orders received from the landing pages (a customer sending the same order again counts
 // once), how many came from real buyers — confirmed by an agent, or delivered — and how many were fake — blocked, or
 // « fausse » / « faux numéro » for the agent. The rest: waiting, cancelled, unreachable. One definition for the control
@@ -10,7 +11,7 @@ export const QUALITY_OPEN_DAYS = 3;
 export const algeriaDay = (ms: number) => new Date(ms + 3_600_000).toISOString().slice(0, 10);
 
 /** a real buyer, on `orders o` joined to `landing_submits s` (as a store's own Protection page counts it) */
-export const REAL_SQL = `(o.conf_status IN ('confirmed', 'no_stock') OR o.follow_status IN ('delivered', 'exchanged'))`;
+export const REAL_SQL = `(o.conf_status IN (${SQL_CONF_CONFIRMED}) OR o.follow_status IN (${SQL_FOLLOW_DELIVERED}))`;
 
 /** buyers, good (real), bad (fake): the three counts, on `landing_submits s LEFT JOIN orders o ON o.id = s.order_id` */
 export const QUALITY_SQL = `count(*) FILTER (WHERE NOT s.merged)::int AS buyers,

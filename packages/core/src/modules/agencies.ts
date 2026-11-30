@@ -34,7 +34,7 @@ import {
   NO_AGENCY_PRICES,
   NO_COUNTS,
   PartnerKind,
-  partnerBill,
+  partnerBill, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED,
 } from '@pilotix/shared';
 import { z } from 'zod';
 import { addEvent } from './orders';
@@ -511,9 +511,9 @@ async function countOrders(db: Db, agencyId: number, from: string, to: string) {
       `SELECT
          count(*) FILTER (WHERE conf_agency_id = $1 AND created_at >= $2 AND created_at < $3)::int AS received,
          count(*) FILTER (WHERE conf_agency_id = $1 AND confirmed_at >= $2 AND confirmed_at < $3)::int AS confirmed,
-         count(*) FILTER (WHERE follow_status IN ('delivered','exchanged') AND delivered_at >= $2 AND delivered_at < $3)::int AS delivered,
-         count(*) FILTER (WHERE follow_status IN ('returning','returned') AND coalesce(returning_at, returned_at, updated_at) >= $2 AND coalesce(returning_at, returned_at, updated_at) < $3)::int AS returned,
-         count(*) FILTER (WHERE has_upsell AND follow_status IN ('delivered','exchanged') AND delivered_at >= $2 AND delivered_at < $3)::int AS upsells
+         count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_DELIVERED}) AND delivered_at >= $2 AND delivered_at < $3)::int AS delivered,
+         count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_BACK}) AND coalesce(returning_at, returned_at, updated_at) >= $2 AND coalesce(returning_at, returned_at, updated_at) < $3)::int AS returned,
+         count(*) FILTER (WHERE has_upsell AND follow_status IN (${SQL_FOLLOW_DELIVERED}) AND delivered_at >= $2 AND delivered_at < $3)::int AS upsells
        FROM sales WHERE conf_agency_id = $1 OR follow_agency_id = $1`,
       [agencyId, from, to],
     )

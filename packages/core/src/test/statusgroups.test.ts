@@ -16,8 +16,17 @@ import {
   FOLLOW_ON_ROAD,
   FOLLOW_STATUSES,
   FOLLOW_TO_PREPARE,
+  SQL_CONF_CONFIRMED,
+  SQL_CONF_DONE_BAD,
+  SQL_FOLLOW_BACK,
+  SQL_FOLLOW_DELIVERED,
+  SQL_FOLLOW_FINAL,
+  SQL_FOLLOW_ON_ROAD,
+  SQL_FOLLOW_TO_PREPARE,
 } from '@pilotix/shared';
 import { TO_SHIP } from '../modules/delivery';
+import { activeDuplicateSql } from '../modules/orderduplicates';
+import { RESERVED } from '../modules/stockquery';
 
 const same = (a: readonly string[], b: string[]) => assert.deepEqual([...a].sort(), [...b].sort());
 
@@ -45,4 +54,24 @@ test('every group names real statuses, and the confirmation groups split the lis
 
 test("the depot's TO_SHIP is the shared « to prepare » group", () => {
   assert.equal(TO_SHIP, FOLLOW_TO_PREPARE);
+});
+
+// C-03d: the SQL `IN (…)` lists read the groups above. Pinned as the exact text the queries had before the move.
+test('SQL lists are the groups, quoted', () => {
+  assert.equal(SQL_CONF_CONFIRMED, "'confirmed','no_stock'");
+  assert.equal(SQL_CONF_DONE_BAD, "'cancelled','duplicate','wrong_number','fake'");
+  assert.equal(SQL_FOLLOW_TO_PREPARE, "'to_prepare','prepared'");
+  assert.equal(SQL_FOLLOW_DELIVERED, "'delivered','exchanged'");
+  assert.equal(SQL_FOLLOW_BACK, "'returning','returned'");
+  assert.equal(SQL_FOLLOW_ON_ROAD, "'shipped','out_for_delivery','failed','alert','in_exchange'");
+  assert.equal(SQL_FOLLOW_FINAL, "'delivered','returned','exchanged','lost','cancelled'");
+});
+
+test('the duplicate predicate writes the same SQL as before', () => {
+  assert.equal(activeDuplicateSql('d'), `d.conf_status IN ('confirmed','no_stock')
+  AND (d.follow_status IS NULL OR d.follow_status NOT IN ('delivered','returned','exchanged','lost','cancelled'))`);
+});
+
+test('the stock reservation writes the same SQL as before', () => {
+  assert.ok(RESERVED.includes("o.conf_status IN ('confirmed','no_stock') AND (o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared'))"));
 });

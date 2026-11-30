@@ -6,7 +6,7 @@
 // the business is verified, order messages included), never at night, never twice in 3 days to the same customer. Each
 // message keeps what became of it (received, read, a reply, a button) and the orders its customer made in the 7 days
 // after it.
-import { CONF_DONE_BAD, normalizePhone, phoneIntl, WILAYAS } from '@pilotix/shared';
+import { CONF_DONE_BAD, normalizePhone, phoneIntl, WILAYAS, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
@@ -84,8 +84,8 @@ export type Audience = z.infer<typeof AudienceInput>;
 function audienceWhere(a: Audience, now: number): Where {
   const w = new Where();
   w.add(REACHABLE);
-  if (a.delivered) w.add(`EXISTS (SELECT 1 FROM sales o WHERE o.customer_id = c.id AND o.follow_status IN ('delivered','exchanged'))`);
-  if (a.noReturns) w.add(`NOT EXISTS (SELECT 1 FROM sales o WHERE o.customer_id = c.id AND o.follow_status IN ('returning','returned'))`);
+  if (a.delivered) w.add(`EXISTS (SELECT 1 FROM sales o WHERE o.customer_id = c.id AND o.follow_status IN (${SQL_FOLLOW_DELIVERED}))`);
+  if (a.noReturns) w.add(`NOT EXISTS (SELECT 1 FROM sales o WHERE o.customer_id = c.id AND o.follow_status IN (${SQL_FOLLOW_BACK}))`);
   if (a.productIds.length) w.add(`EXISTS (SELECT 1 FROM sales o JOIN order_items i ON i.order_id = o.id WHERE o.customer_id = c.id AND i.product_id = ANY(?))`, a.productIds);
   if (a.wilayas.length) w.add(`EXISTS (SELECT 1 FROM sales o WHERE o.customer_id = c.id AND o.wilaya_id = ANY(?))`, a.wilayas);
   if (a.minDays !== null) w.add(`(SELECT max(o.created_at) FROM sales o WHERE o.customer_id = c.id) <= ?`, new Date(now - a.minDays * DAY).toISOString());

@@ -3,7 +3,7 @@ import { duplicateMessage, precedingDuplicate } from './orderduplicates';
 // own livreurs and their round ("Ma tournée"). Courier APIs run on the server only (ctx.server.courier → couriers/index.ts);
 // in the browser preview every courier answer is simulated.
 import { sealDeep, sealString } from '../secretbox';
-import { COURIER_KINDS, CourierKind, courierCardOf, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, itemsKey, normalizePhone, Order, Session, SUB_TAKEN_UNSCANNED, wilayaAndOld, WILAYAS } from '@pilotix/shared';
+import { COURIER_KINDS, CourierKind, courierCardOf, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, itemsKey, normalizePhone, Order, Session, SUB_TAKEN_UNSCANNED, wilayaAndOld, WILAYAS, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import { ADAPTERS } from '../couriers/adapters';
 import { DEFAULT_TEMPLATE, PLACEHOLDERS, checkTemplate, custom } from '../couriers/custom';
@@ -810,7 +810,7 @@ export async function catchSwapSeen(ctx: Ctx, c: CompanyRow, aId: number, seen: 
   // that customer's orders waiting at the depot: the same wilaya first, the oldest first
   const rows = await ctx.db.query(
     `SELECT o.id FROM sales o WHERE o.id <> $1 AND o.conf_status = 'confirmed' AND o.shipped_at IS NULL
-       AND (o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared')) AND (o.phone = ANY($2) OR o.phone2 = ANY($2))
+       AND (o.follow_status IS NULL OR o.follow_status IN (${SQL_FOLLOW_TO_PREPARE})) AND (o.phone = ANY($2) OR o.phone2 = ANY($2))
      ORDER BY (o.wilaya_id = $3) DESC, o.confirmed_at ASC NULLS LAST, o.id ASC LIMIT 20`,
     [aId, phones, num(A0.wilaya_id)],
   );
@@ -1385,7 +1385,7 @@ export const deliveryProcs = {
        FROM sales o JOIN delivery_companies co ON co.id = o.company_id
        WHERE (o.courier_fees->>'kg') IS NOT NULL
          AND ((o.follow_status = 'delivered' AND o.delivered_at >= $1 AND o.delivered_at < $2)
-           OR (o.follow_status IN ('returning','returned') AND coalesce(o.returned_at, o.returning_at, o.updated_at) >= $1 AND coalesce(o.returned_at, o.returning_at, o.updated_at) < $2))`,
+           OR (o.follow_status IN (${SQL_FOLLOW_BACK}) AND coalesce(o.returned_at, o.returning_at, o.updated_at) >= $1 AND coalesce(o.returned_at, o.returning_at, o.updated_at) < $2))`,
       [i.from, i.to],
     );
     const heavy = rows

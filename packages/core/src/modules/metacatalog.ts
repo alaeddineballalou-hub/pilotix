@@ -9,7 +9,7 @@
 // every list leaves the catalogs. TikTok's problems never stop Meta's sending: they show on the page.
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
-import { algiersDayStart, landingDescriptionText } from '@pilotix/shared';
+import { algiersDayStart, landingDescriptionText, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { bad, Ctx, notFound, proc, publicApi } from '../rpc';
 import { getSetting } from '../settings';
 import { getRaw, META_TOKEN_KEY } from './admin';
@@ -901,8 +901,8 @@ async function numbersOf(db: Db, start: number | null, productId?: number): Prom
   }
   for (const r of await db.query(
     `SELECT i.product_id, o.utm->>'px_cat' AS net, count(DISTINCT o.id)::int AS orders,
-       count(DISTINCT o.id) FILTER (WHERE o.follow_status IN ('delivered', 'exchanged'))::int AS delivered,
-       COALESCE(sum(i.qty * i.unit_price) FILTER (WHERE o.follow_status IN ('delivered', 'exchanged')), 0)::bigint AS cash
+       count(DISTINCT o.id) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS delivered,
+       COALESCE(sum(i.qty * i.unit_price) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_DELIVERED})), 0)::bigint AS cash
      FROM orders o JOIN order_items i ON i.order_id = o.id AND NOT i.is_upsell
      WHERE o.utm->>'px_cat' IN ('meta', 'tiktok') AND o.conf_status <> 'duplicate' AND ($1::timestamptz IS NULL OR o.created_at >= $1)
        ${productId ? 'AND i.product_id = $2' : ''}

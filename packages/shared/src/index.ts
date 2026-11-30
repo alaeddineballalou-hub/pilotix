@@ -95,6 +95,17 @@ export const FOLLOW_DELIVERED: FollowStatus[] = ['delivered', 'exchanged'];
 /** Coming back or back at the depot. `lost` is not in it: a count that adds it says so. */
 export const FOLLOW_BACK: FollowStatus[] = ['returning', 'returned'];
 
+/** A status group written for SQL `IN (…)`: `'a','b'` (ledger C-03d). Only for the constants of this file, never for
+ *  user input (the values are not escaped). */
+export const sqlStatuses = (xs: readonly (ConfStatus | FollowStatus)[]): string => xs.map((x) => `'${x}'`).join(',');
+export const SQL_CONF_CONFIRMED = sqlStatuses(CONF_CONFIRMED);
+export const SQL_CONF_DONE_BAD = sqlStatuses(CONF_DONE_BAD);
+export const SQL_FOLLOW_TO_PREPARE = sqlStatuses(FOLLOW_TO_PREPARE);
+export const SQL_FOLLOW_DELIVERED = sqlStatuses(FOLLOW_DELIVERED);
+export const SQL_FOLLOW_BACK = sqlStatuses(FOLLOW_BACK);
+export const SQL_FOLLOW_ON_ROAD = sqlStatuses(FOLLOW_ON_ROAD);
+export const SQL_FOLLOW_FINAL = sqlStatuses(FOLLOW_FINAL);
+
 /** Which delivery statuses each role may set (admin and suivi: all). */
 export const FOLLOW_BY_ROLE: Partial<Record<Role, FollowStatus[]>> = {
   depot: ['to_prepare', 'prepared', 'shipped', 'returned'],

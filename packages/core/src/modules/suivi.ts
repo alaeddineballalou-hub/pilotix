@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
 import { getSetting, setSetting } from '../settings';
-import { addWorkMinutes, workMinutes } from '@pilotix/shared';
+import { addWorkMinutes, workMinutes, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { getPrefs } from './prefs';
 import { rotateTimes } from './assign';
 import { cancelParcel, swapFees } from './delivery';
@@ -372,12 +372,12 @@ async function swapCandidates(ctx: Ctx, fromId: number, q?: string) {
   let rows: Order[];
   if (q?.trim()) {
     // an agency's agent: only the agency's own orders get its parcels
-    rows = await findOrders(ctx, q.trim(), 30, (w) => w.add(`o.conf_status = 'confirmed' AND (o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared')) AND o.shipped_at IS NULL${andSql(swapScopeSql(ctx))}`), undefined, swapAccess(ctx));
+    rows = await findOrders(ctx, q.trim(), 30, (w) => w.add(`o.conf_status = 'confirmed' AND (o.follow_status IS NULL OR o.follow_status IN (${SQL_FOLLOW_TO_PREPARE})) AND o.shipped_at IS NULL${andSql(swapScopeSql(ctx))}`), undefined, swapAccess(ctx));
   } else {
     // confirmed orders still at the depot with the parcel's products and nothing else: the same wilaya first
     const ids = await ctx.db.query(
       `SELECT o.id FROM sales o
-       WHERE o.conf_status = 'confirmed' AND (o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared')) AND o.shipped_at IS NULL AND o.id <> $1
+       WHERE o.conf_status = 'confirmed' AND (o.follow_status IS NULL OR o.follow_status IN (${SQL_FOLLOW_TO_PREPARE})) AND o.shipped_at IS NULL AND o.id <> $1
          AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.product_id = ANY($2))
          AND NOT EXISTS (SELECT 1 FROM order_items j WHERE j.order_id = o.id AND NOT (j.product_id = ANY($2)))${andSql(swapScopeSql(ctx))}
        ORDER BY (o.wilaya_id = ANY($3::int[])) DESC, o.confirmed_at ASC LIMIT 150`,

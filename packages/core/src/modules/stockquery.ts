@@ -1,11 +1,12 @@
 // The stock numbers several screens share: what confirmed orders already promised, and the products to reorder
 // (the menu's count on « Produits & stock » is the length of the « Alertes » list).
 import { Db, num } from '../db';
+import { SQL_CONF_CONFIRMED, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 
 /** Quantity promised to confirmed orders not shipped yet, per variant and depot. */
 export const RESERVED = `SELECT i.variant_id, COALESCE(o.warehouse_id, (SELECT id FROM warehouses WHERE active ORDER BY is_default DESC, id LIMIT 1)) AS wid, sum(i.qty)::int AS n
   FROM order_items i JOIN orders o ON o.id = i.order_id
-  WHERE i.variant_id IS NOT NULL AND o.conf_status IN ('confirmed','no_stock') AND (o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared'))
+  WHERE i.variant_id IS NOT NULL AND o.conf_status IN (${SQL_CONF_CONFIRMED}) AND (o.follow_status IS NULL OR o.follow_status IN (${SQL_FOLLOW_TO_PREPARE}))
     AND NOT EXISTS (SELECT 1 FROM products sp WHERE sp.id = i.product_id AND sp.is_service)
   GROUP BY 1, 2`;
 

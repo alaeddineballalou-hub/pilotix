@@ -1,6 +1,7 @@
 import type { Db } from '../db';
 import { num } from '../db';
 import { ensureFaults } from '../modules/faults';
+import { SQL_FOLLOW_BACK } from '@pilotix/shared';
 
 /**
  * Who is responsible (modules/faults.ts): the demo's returns get their line as Commandes › Annulé would on its first
@@ -8,7 +9,7 @@ import { ensureFaults } from '../modules/faults';
  * « Pas moi » waiting for the seller.
  */
 export async function seed(db: Db, users: Record<string, number>, now: number): Promise<void> {
-  const back = (await db.query(`SELECT id FROM orders WHERE follow_status IN ('returning','returned') AND NOT is_exchange ORDER BY id`)).map((r: any) => num(r.id));
+  const back = (await db.query(`SELECT id FROM orders WHERE follow_status IN (${SQL_FOLLOW_BACK}) AND NOT is_exchange ORDER BY id`)).map((r: any) => num(r.id));
   await ensureFaults(db, back);
   const depot = users.depot ?? null;
   // the depot sent another colour than the order's: the depot checked the parcel when it came back (the latest returns

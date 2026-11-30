@@ -1,7 +1,7 @@
 import type { Db } from '../db';
 import { num } from '../db';
 import { login } from '../modules/users';
-import { algiersDayStart, DEMO_PASSWORD } from '@pilotix/shared';
+import { algiersDayStart, DEMO_PASSWORD, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 
 const EXT = ['Client absent', 'Client injoignable (ne répond pas)', 'Refusé par le client', 'Adresse incorrecte', 'Reporté par le client', 'Numéro erroné', 'Client demande le bureau (stop desk)', 'Commune non desservie'];
 const iso = (t: number) => new Date(t).toISOString();
@@ -74,7 +74,7 @@ export async function seedSwaps(db: Db, now: number): Promise<void> {
       LEFT JOIN delivery_companies c ON c.id = a.company_id
       WHERE a.follow_status = '${status}' AND a.shipped_at IS NOT NULL AND a.tracking IS NOT NULL AND NOT a.is_exchange
         AND b.conf_status = 'confirmed' AND b.shipped_at IS NULL AND b.tracking IS NULL AND NOT b.is_exchange AND NOT b.is_stopdesk
-        AND b.follow_status IN ('to_prepare','prepared')
+        AND b.follow_status IN (${SQL_FOLLOW_TO_PREPARE})
         AND (SELECT count(*) FROM order_items WHERE order_id = a.id) = 1
         AND (SELECT count(*) FROM order_items WHERE order_id = b.id) = 1
         AND (a.wilaya_id = b.wilaya_id OR NOT (a.wilaya_id = ANY('{1,8,11,30,32,45,49,52,53,54,58}'::int[])))

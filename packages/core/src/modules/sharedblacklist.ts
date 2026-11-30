@@ -9,7 +9,7 @@
 // their open orders of that number. Taking a number off the list takes it off the others only where it came from this
 // boutique: another boutique's own decision stays. A boutique that cannot be reached is skipped: the action here is done
 // anyway.
-import { CONF_DONE_BAD } from '@pilotix/shared';
+import { CONF_DONE_BAD, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import type { Db } from '../db';
 import { num } from '../db';
@@ -46,7 +46,7 @@ export interface BlackNumber {
 /** The open orders of these customers (not shipped, not cancelled): they get a line in their history. */
 async function noteOpen(db: Db, customerIds: number[], note: string) {
   if (!customerIds.length) return;
-  const open = await db.query(`SELECT id FROM sales WHERE customer_id = ANY($1) AND (follow_status IS NULL OR follow_status IN ('to_prepare','prepared')) AND conf_status <> ALL($2)`, [customerIds, CONF_DONE_BAD]);
+  const open = await db.query(`SELECT id FROM sales WHERE customer_id = ANY($1) AND (follow_status IS NULL OR follow_status IN (${SQL_FOLLOW_TO_PREPARE})) AND conf_status <> ALL($2)`, [customerIds, CONF_DONE_BAD]);
   for (const o of open) await addEvent(db, num(o.id), null, 'note', null, 'event', note);
 }
 

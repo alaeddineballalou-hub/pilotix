@@ -7,7 +7,7 @@
 // number; and a customer who gave his number then went quiet (20 min) gets his order all the same, with that number and
 // the product he asked about, for the team to call (runAutoOrders). The same rules run on the server (Claude through ctx.server.dellal) and in
 // the browser preview (a small rule-based "demo brain" with the same tools, so the demo shows the whole flow).
-import { COMMUNE_LIST, CONF_TODO, META_AD_WINDOW_DAYS, normalizePhone, replyWindow, SalesChannel, staffWindow, UNSENT_BODY, WILAYAS } from '@pilotix/shared';
+import { COMMUNE_LIST, CONF_TODO, META_AD_WINDOW_DAYS, normalizePhone, replyWindow, SalesChannel, staffWindow, UNSENT_BODY, WILAYAS, SQL_CONF_CONFIRMED, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import { checkPromo, onlyAsksCode, promoForConversation, promoOnMessage, promoPromptLine, PROMO_REASON } from './promo';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -563,7 +563,7 @@ export async function searchProducts(db: Db, query?: string | null, limit = 8): 
   const vars = await db.query(
     `WITH r AS (
        SELECT i.variant_id, sum(i.qty)::int AS n FROM order_items i JOIN orders o ON o.id = i.order_id
-       WHERE i.variant_id IS NOT NULL AND o.conf_status IN ('confirmed','no_stock') AND (o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared'))
+       WHERE i.variant_id IS NOT NULL AND o.conf_status IN (${SQL_CONF_CONFIRMED}) AND (o.follow_status IS NULL OR o.follow_status IN (${SQL_FOLLOW_TO_PREPARE}))
        GROUP BY 1)
      SELECT v.id, v.product_id, v.title, v.price, COALESCE((SELECT sum(s.qty) FROM stock s WHERE s.variant_id = v.id), 0)::int - COALESCE(r.n, 0) AS available
      FROM product_variants v LEFT JOIN r ON r.variant_id = v.id

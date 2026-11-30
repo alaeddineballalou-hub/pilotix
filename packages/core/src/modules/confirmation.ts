@@ -1,6 +1,6 @@
 // Confirmation queue: lists with call deadlines, the agent banner, and the KPI blocks of
 // Nouvelles / En cours / Confirmées. Order changes go through modules/orders.ts.
-import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld } from '@pilotix/shared';
+import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, hasRole, proc } from '../rpc';
@@ -35,7 +35,7 @@ const SUB = z.enum(['nouvelles', 'attente', 'confirmees', 'terminees', 'livrees'
  *  taken yet). An agent can still cancel the ones not sent; the dépôt is alerted for a printed label. Once the company has
  *  the parcel (taken_at) it leaves this list: it is in Commandes › En livraison. */
 const NOT_SENT = ['none', 'to_prepare', 'prepared', 'shipped'] as const;
-const NOT_SENT_SQL = "(follow_status IS NULL OR follow_status IN ('to_prepare', 'prepared') OR (follow_status = 'shipped' AND taken_at IS NULL))";
+const NOT_SENT_SQL = `(follow_status IS NULL OR follow_status IN (${SQL_FOLLOW_TO_PREPARE}) OR (follow_status = 'shipped' AND taken_at IS NULL))`;
 /** Confirmées' stages, the Dépôt's words: sans stock › en préparation › en dispatch › dispatchées */
 export const CONF_STAGES = ['nostock', 'preparer', 'prepares', 'dispatchees'] as const;
 export type ConfStage = (typeof CONF_STAGES)[number];

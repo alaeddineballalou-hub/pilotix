@@ -6,7 +6,7 @@
 //
 // The rule itself (shared/clientscore.ts) is pure; here: the facts of each customer read from the store, the network
 // asked once, and the shop's own points (Réglages › Score client; the recommended ones until the seller changes them).
-import { DEFAULT_SCORE_RULES, normalizeScoreRules, scoreClient, type ClientFacts, type ClientLevel, type ClientScore, type ScoreRuleKey, type ScoreRules } from '@pilotix/shared';
+import { DEFAULT_SCORE_RULES, normalizeScoreRules, scoreClient, type ClientFacts, type ClientLevel, type ClientScore, type ScoreRuleKey, type ScoreRules, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { num, type Db } from '../db';
 import { proc, type Ctx } from '../rpc';
@@ -25,8 +25,8 @@ export async function scoreRules(db: Db): Promise<ScoreRules> {
 /** The facts of a customer row, as SQL columns on `customers c` (its orders, its landing orders of the last 180 days,
  *  the marks on its devices), plus the history brought from another app (Clients › « Importer des clients »: imp_*). */
 export const CLIENT_FACT_COLS = `
-  ((SELECT count(*)::int FROM sales o WHERE o.customer_id = c.id AND o.follow_status IN ('delivered','exchanged')) + coalesce(c.imp_delivered, 0)) AS f_delivered,
-  ((SELECT count(*)::int FROM sales o WHERE o.customer_id = c.id AND o.follow_status IN ('returning','returned')) + coalesce(c.imp_returned, 0)) AS f_returned,
+  ((SELECT count(*)::int FROM sales o WHERE o.customer_id = c.id AND o.follow_status IN (${SQL_FOLLOW_DELIVERED})) + coalesce(c.imp_delivered, 0)) AS f_delivered,
+  ((SELECT count(*)::int FROM sales o WHERE o.customer_id = c.id AND o.follow_status IN (${SQL_FOLLOW_BACK})) + coalesce(c.imp_returned, 0)) AS f_returned,
   ((SELECT count(*)::int FROM sales o WHERE o.customer_id = c.id AND o.conf_status IN ('fake','wrong_number')) + coalesce(c.imp_fake, 0)) AS f_fake,
   ((SELECT count(*)::int FROM sales o WHERE o.customer_id = c.id AND o.conf_status = 'cancelled') + coalesce(c.imp_cancelled, 0)) AS f_cancelled,
   (SELECT count(*)::int FROM landing_submits s WHERE s.phone = c.phone AND s.verdict = 'block' AND s.at > now() - interval '180 days') AS f_blocked,
@@ -43,8 +43,8 @@ const IMP = (col: string, k: 'delivered' | 'returned' | 'fake' | 'cancelled') =>
 const factsJoins = (cid: string) => `
   LEFT JOIN (
     SELECT customer_id,
-      count(*) FILTER (WHERE follow_status IN ('delivered','exchanged'))::int AS d,
-      count(*) FILTER (WHERE follow_status IN ('returning','returned'))::int AS r,
+      count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS d,
+      count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_BACK}))::int AS r,
       count(*) FILTER (WHERE conf_status IN ('fake','wrong_number'))::int AS fk,
       count(*) FILTER (WHERE conf_status = 'cancelled')::int AS cc
     FROM sales WHERE customer_id IS NOT NULL GROUP BY 1) so ON so.customer_id = ${cid}
@@ -210,8 +210,8 @@ export const clientScoreProcs = {
     const scope = andSql(queueSql(ctx, 'conf'));
     const rows = await ctx.db.query(
       `SELECT r.user_id, max(p.name) AS name, count(*)::int AS n,
-          count(*) FILTER (WHERE o.follow_status IN ('delivered','exchanged'))::int AS delivered,
-          count(*) FILTER (WHERE o.follow_status IN ('returning','returned'))::int AS returned,
+          count(*) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS delivered,
+          count(*) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_BACK}))::int AS returned,
           count(*) FILTER (WHERE (o.conf_status IN ('cancelled','fake','wrong_number','duplicate') OR o.follow_status IN ('cancelled','lost'))
                              AND coalesce(o.follow_status, '') NOT IN ('delivered','exchanged','returning','returned'))::int AS cancelled,
           round(avg(r.score))::int AS score
@@ -222,7 +222,7 @@ export const clientScoreProcs = {
     );
     const b = (
       await ctx.db.query(
-        `SELECT count(*) FILTER (WHERE o.follow_status IN ('delivered','exchanged'))::int AS d, count(*) FILTER (WHERE o.follow_status IN ('returning','returned'))::int AS r
+        `SELECT count(*) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS d, count(*) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_BACK}))::int AS r
            FROM sales o WHERE o.confirmed_at >= $1::timestamptz AND o.confirmed_at < $2::timestamptz${scope}`,
         [i.from, i.to],
       )

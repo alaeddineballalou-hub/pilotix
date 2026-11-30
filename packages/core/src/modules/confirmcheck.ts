@@ -12,7 +12,7 @@
 //     the depot). « No link, no confirm » (the owner's « 0 faute » plan, 30 Nov 2026): Pilotix links a commune alone when
 //     two proofs agree (modules/communelinks), a person links the others once in Sociétés de livraison › Communes.
 // The order card asks the same question (orders.confirmCheck) before the agent presses « Confirmer ».
-import { communeListOf, findCommune, isAbandonedCheckout, normalizePhone, wilayaAndOld, WILAYAS } from '@pilotix/shared';
+import { communeListOf, findCommune, isAbandonedCheckout, normalizePhone, wilayaAndOld, WILAYAS, SQL_CONF_CONFIRMED, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import { nearest } from '../couriers/util';
 import { Db, num, numOrNull } from '../db';
@@ -78,8 +78,8 @@ export async function checkLines(db: Db, lines: CheckLine[], orderId: number | n
     for (const s of st) left.set(num(s.variant_id), num(s.n));
     const promised = await db.query(
       `SELECT i.variant_id, sum(i.qty)::int AS n FROM order_items i JOIN orders o ON o.id = i.order_id
-        WHERE i.variant_id = ANY($1) AND o.id <> $2 AND o.conf_status IN ('confirmed','no_stock')
-          AND (o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared'))
+        WHERE i.variant_id = ANY($1) AND o.id <> $2 AND o.conf_status IN (${SQL_CONF_CONFIRMED})
+          AND (o.follow_status IS NULL OR o.follow_status IN (${SQL_FOLLOW_TO_PREPARE}))
         GROUP BY 1`,
       [vids, orderId ?? 0],
     );

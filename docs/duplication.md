@@ -30,6 +30,17 @@ the shared constants (same values): `confirmation.ts` `CANCELLED_LIKE`, `PREP`, 
 `core/src/test/statusgroups.test.ts` pins every group. Still to do: the **Differs** rows (left as they are), the SQL
 `IN (…)` literals and the inline lists inside functions (C-03d). Line numbers below are from 05f5ee2f.
 
+**C-03d (30 Nov 2026), SQL lists.** `@pilotix/shared` now also gives each group as SQL text (`SQL_CONF_CONFIRMED`,
+`SQL_CONF_DONE_BAD`, `SQL_FOLLOW_TO_PREPARE`, `SQL_FOLLOW_DELIVERED`, `SQL_FOLLOW_BACK`, `SQL_FOLLOW_ON_ROAD`,
+`SQL_FOLLOW_FINAL`, made by `sqlStatuses`). Every `conf_status` / `follow_status IN (…)` / `NOT IN (…)` in
+`packages/core/src` (modules, `seed.ts`, `seeds/`; not `migrations/`, not tests) whose list is **exactly** one group
+reads it: 138 lists in 48 files, among them `activeDuplicateSql` (§3) and `stockquery.ts RESERVED` (§4). Each changed
+line was checked to give the same SQL text once expanded; `statusgroups.test.ts` pins the SQL text, the duplicate
+predicate and the reservation query. `apps/server` has no such list. Left as they are: lists with other values or in
+another order (they are a different group or a **Differs** row), `e.to_value IN ('returning','returned')`
+(`stats.ts`, a history column) and every list in a single-quoted string other than `confirmation.ts NOT_SENT_SQL`.
+Still to do (C-03d2): the inline JS/TS lists inside functions (§1.4–1.7) and the **Differs** list for the owner.
+
 ### 1.1 `CONF_DONE_BAD` (cancelled, duplicate, wrong_number, fake)
 | Place | Note | |
 |---|---|---|

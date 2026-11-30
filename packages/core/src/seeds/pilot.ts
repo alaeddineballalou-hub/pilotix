@@ -1,6 +1,6 @@
 // Demo « Pilot Auto Assign » (the in-browser demo and the demo shop; not the tests' base data): five rules, two clashes
 // already answered, in « Pilot Auto Assign » mode.
-import { REGIONS } from '@pilotix/shared';
+import { REGIONS, SQL_FOLLOW_BACK } from '@pilotix/shared';
 import type { Db } from '../db';
 import { num } from '../db';
 import { setSetting } from '../settings';
@@ -45,7 +45,7 @@ export async function seedSuiviMotifsDemo(db: Db): Promise<void> {
   const pick = (rows: any[], n: number) => rows.slice(0, n);
   const del = pick(await db.query(`SELECT id, delivered_at FROM orders WHERE follow_status = 'delivered' AND delivered_at > now() - interval '7 days' ORDER BY id DESC LIMIT 40`), 22);
   const road = await db.query(`SELECT id FROM orders WHERE follow_status = 'out_for_delivery' AND sub_status = 'alert_traitee' ORDER BY id DESC LIMIT 10`);
-  const back = pick(await db.query(`SELECT id FROM orders WHERE follow_status IN ('returning', 'returned') AND updated_at > now() - interval '7 days' ORDER BY id DESC LIMIT 30`), 18);
+  const back = pick(await db.query(`SELECT id FROM orders WHERE follow_status IN (${SQL_FOLLOW_BACK}) AND updated_at > now() - interval '7 days' ORDER BY id DESC LIMIT 30`), 18);
   // the demo's suivi agents (one does better than the others)
   const agents = (await db.query(`SELECT id FROM profiles WHERE 'suivi' = ANY(roles) AND active ORDER BY id`)).map((r: any) => num(r.id));
   let turn = 0;

@@ -2,7 +2,7 @@
 // a new order, a callback whose time came, deliveries (the cash line), a return, a customer's message, an order that
 // went to someone else, an alert on a parcel, the depot's orders to prepare, the slow queue. Real demo orders: a line
 // opens its order. In the viewer's language (the preview passes it).
-import { algiersDayStart, type Language } from '@pilotix/shared';
+import { algiersDayStart, type Language, SQL_FOLLOW_BACK } from '@pilotix/shared';
 import type { Db } from '../db';
 import { num } from '../db';
 import { say } from '../modules/inbox';
@@ -31,7 +31,7 @@ export async function seed(db: Db, users: Record<string, number>, now: number, l
   const S = users.conf1;
   const toCall = await pick(`agent_id = ${num(S)} AND conf_status IN ('new', 'callback', 'no_answer')`, 3);
   const done = await pick(`agent_id = ${num(S)} AND follow_status = 'delivered'`, 6);
-  const back = await pick(`agent_id = ${num(S)} AND follow_status IN ('returning', 'returned')`, 1);
+  const back = await pick(`agent_id = ${num(S)} AND follow_status IN (${SQL_FOLLOW_BACK})`, 1);
   const gone = await pick(`agent_id = ${num(users.conf2)} AND conf_status IN ('new', 'no_answer')`, 1);
   const line = (o: { ref: string; name: string; total: number }) => [o.ref, o.name, o.total ? money(o.total) : ''].filter(Boolean).join(' · ');
   // Samira (Confirmation)

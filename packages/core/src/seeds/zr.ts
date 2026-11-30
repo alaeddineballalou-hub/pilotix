@@ -3,6 +3,7 @@
 import { fakeTracking } from '../couriers/demo';
 import type { Db } from '../db';
 import { num } from '../db';
+import { SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 
 export async function seed(db: Db, users: Record<string, number>, now: number): Promise<void> {
   const zr = num((await db.query(`SELECT id FROM delivery_companies WHERE kind = 'zr' ORDER BY id LIMIT 1`))[0]?.id);
@@ -49,7 +50,7 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
   if (today.length) await bag(today, now - 40 * 60_000, Math.min(2, today.length), 'En cours de traitement');
 
   // an SAV exchange waiting to leave whose original parcel ZR delivered: sent to ZR, it becomes ZR's own exchange
-  const x = (await db.query(`SELECT id, original_order_id FROM orders WHERE is_exchange AND original_order_id IS NOT NULL AND tracking IS NULL AND follow_status IN ('to_prepare','prepared') ORDER BY id LIMIT 1`))[0];
+  const x = (await db.query(`SELECT id, original_order_id FROM orders WHERE is_exchange AND original_order_id IS NOT NULL AND tracking IS NULL AND follow_status IN (${SQL_FOLLOW_TO_PREPARE}) ORDER BY id LIMIT 1`))[0];
   if (x) {
     const o = (await db.query(`SELECT ref FROM orders WHERE id = $1 AND follow_status IN ('delivered','exchanged','in_exchange')`, [x.original_order_id]))[0];
     if (o) {
@@ -61,7 +62,7 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
   // an SAV exchange already with ZR, out for delivery: ZR brings the new product and takes the old one back in its
   // return parcel (which leaves once the new one is delivered)
   const ex = (await db.query(`SELECT id, ref, original_order_id, shipped_at FROM orders WHERE is_exchange AND original_order_id IS NOT NULL AND follow_status = 'shipped' AND tracking IS NOT NULL ORDER BY id LIMIT 1`))[0];
-  const orig = ex ? (await db.query(`SELECT id, ref FROM orders WHERE id = $1 AND follow_status IN ('delivered','exchanged')`, [ex.original_order_id]))[0] : null;
+  const orig = ex ? (await db.query(`SELECT id, ref FROM orders WHERE id = $1 AND follow_status IN (${SQL_FOLLOW_DELIVERED})`, [ex.original_order_id]))[0] : null;
   if (ex && orig) {
     const at = (h: number) => new Date(now - h * 3_600_000).toISOString();
     await db.query(`UPDATE orders SET company_id = $2, tracking = $3, ext_status = 'Livré' WHERE id = $1`, [orig.id, zr, fakeTracking('zr', orig.ref, 0)]);

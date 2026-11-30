@@ -1,7 +1,7 @@
 // SAV (after-sales tickets): the customer got the order and comes back with a problem.
 // A ticket is "En attente"; it is settled by an exchange (same item, other variant, other product, parts) or a refund.
 // The exchange order goes straight to the depot ("À préparer"); the ticket becomes "Livré" by itself once delivered.
-import { EXCHANGE_KINDS, SAV_STATUSES, SAV_TYPES, SAV_WISHES } from '@pilotix/shared';
+import { EXCHANGE_KINDS, SAV_STATUSES, SAV_TYPES, SAV_WISHES, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import type { Order, Page } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
@@ -157,7 +157,7 @@ function toTicket(r: any): SavTicket {
 const ACTIVE = `c.status IN ('open','progress')`;
 // a parcel coming back ("Retour en cours") always goes back to the depot, where it is scanned
 const AT_DEPOT = `ex.follow_status IN ('to_prepare','prepared','returning')`;
-const ON_ROAD = `ex.follow_status IN ('shipped','out_for_delivery','failed','alert','in_exchange')`;
+const ON_ROAD = `ex.follow_status IN (${SQL_FOLLOW_ON_ROAD})`;
 
 // delivered tickets whose customer has not been asked yet how it went
 // (tickets finished more than 30 days ago are not asked any more)
@@ -533,10 +533,10 @@ export async function savStats(ctx: Ctx, from: string, to: string) {
     await ctx.db.query(
       `SELECT count(*) FILTER (WHERE shipped_at >= $1 AND shipped_at < $2)::int AS shipped,
               count(*) FILTER (WHERE follow_status = 'delivered' AND delivered_at >= $1 AND delivered_at < $2)::int AS delivered,
-              count(*) FILTER (WHERE follow_status IN ('returning','returned') AND COALESCE(returned_at, updated_at) >= $1 AND COALESCE(returned_at, updated_at) < $2)::int AS returned,
+              count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_BACK}) AND COALESCE(returned_at, updated_at) >= $1 AND COALESCE(returned_at, updated_at) < $2)::int AS returned,
               count(*) FILTER (WHERE follow_status = 'cancelled' AND updated_at >= $1 AND updated_at < $2)::int AS cancelled,
-              count(*) FILTER (WHERE follow_status IN ('to_prepare','prepared'))::int AS at_depot,
-              count(*) FILTER (WHERE follow_status IN ('shipped','out_for_delivery','failed','alert','in_exchange'))::int AS on_road,
+              count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_TO_PREPARE}))::int AS at_depot,
+              count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_ON_ROAD}))::int AS on_road,
               COALESCE(sum(delivery_fee) FILTER (WHERE follow_status = 'delivered' AND delivered_at >= $1 AND delivered_at < $2), 0)::bigint AS fees_paid,
               COALESCE(sum(subtotal) FILTER (WHERE follow_status = 'delivered' AND delivered_at >= $1 AND delivered_at < $2), 0)::bigint AS diff_paid,
               count(*) FILTER (WHERE follow_status = 'delivered' AND delivered_at >= $1 AND delivered_at < $2 AND total = 0)::int AS free
@@ -819,7 +819,7 @@ export const savProcs = {
   'sav.findOrder': proc([...SAV_ROLES], z.object({ q: z.string().min(2).max(100), deliveredFirst: z.boolean().default(false) }), (ctx, { q, deliveredFirst }) => {
     const agency = agencyOf(ctx);
     const scope = agency === null ? undefined : (w: Where) => w.add(`${routedSav('o.id')} = ?${savProductScope(ctx, 'o.id')}`, agency);
-    return deliveredFirst ? findOrders(ctx, q, 12, scope, `COALESCE(o.follow_status IN ('delivered','exchanged'), false) DESC, (o.shipped_at IS NOT NULL) DESC, o.created_at DESC`, 'sav') : findOrders(ctx, q, 8, scope, undefined, 'sav');
+    return deliveredFirst ? findOrders(ctx, q, 12, scope, `COALESCE(o.follow_status IN (${SQL_FOLLOW_DELIVERED}), false) DESC, (o.shipped_at IS NOT NULL) DESC, o.created_at DESC`, 'sav') : findOrders(ctx, q, 8, scope, undefined, 'sav');
   },
   ),
 };

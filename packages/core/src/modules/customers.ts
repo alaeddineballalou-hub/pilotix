@@ -1,4 +1,4 @@
-import { CLIENT_LEVELS, CONF_DONE_BAD, normalizePhone, WILAYAS } from '@pilotix/shared';
+import { CLIENT_LEVELS, CONF_DONE_BAD, normalizePhone, WILAYAS, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import { ownRowSql, rowScopeSql } from './agencyscope';
 import { iso, isoOrNull, num, numOrNull, Where } from '../db';
@@ -50,8 +50,8 @@ export interface ImportedHistory {
 // Counts come from the orders themselves (always right, even after edits / merges).
 const COLS = `c.*,
   (SELECT count(*)::int FROM sales o WHERE o.customer_id = c.id) AS n_orders,
-  (SELECT count(*)::int FROM sales o WHERE o.customer_id = c.id AND o.follow_status IN ('delivered','exchanged')) AS n_delivered,
-  (SELECT count(*)::int FROM sales o WHERE o.customer_id = c.id AND o.follow_status IN ('returning','returned')) AS n_returned,
+  (SELECT count(*)::int FROM sales o WHERE o.customer_id = c.id AND o.follow_status IN (${SQL_FOLLOW_DELIVERED})) AS n_delivered,
+  (SELECT count(*)::int FROM sales o WHERE o.customer_id = c.id AND o.follow_status IN (${SQL_FOLLOW_BACK})) AS n_returned,
   (SELECT count(*)::int FROM sales o WHERE o.customer_id = c.id AND o.conf_status = ANY('{${CONF_DONE_BAD.join(',')}}')) AS n_cancelled,
   (SELECT max(o.created_at) FROM sales o WHERE o.customer_id = c.id) AS last_at,
   ${CLIENT_FACT_COLS}`;
@@ -360,7 +360,7 @@ export const customersProcs = {
       )[0];
       if (!r) throw notFound('Client introuvable');
       // Leave a trace on their open orders (visible in the order history).
-      const open = await ctx.db.query(`SELECT id FROM sales WHERE customer_id = $1 AND (follow_status IS NULL OR follow_status IN ('to_prepare','prepared')) AND conf_status <> ALL($2)`, [r.id, CONF_DONE_BAD]);
+      const open = await ctx.db.query(`SELECT id FROM sales WHERE customer_id = $1 AND (follow_status IS NULL OR follow_status IN (${SQL_FOLLOW_TO_PREPARE})) AND conf_status <> ALL($2)`, [r.id, CONF_DONE_BAD]);
       for (const o of open) await addEvent(ctx.db, num(o.id), ctx.session.profile.id, 'note', null, 'event', i.on ? `Client mis en liste noire${i.reason ? ` : ${i.reason}` : ''}` : 'Client retiré de la liste noire');
       // the owner's other boutiques follow (« Liste noire partagée »)
       const shared = await shareBlacklist(ctx, [{ phone: String(r.phone), name: String(r.name ?? ''), wilayaId: numOrNull(r.wilaya_id) }], i.on, i.reason || null);

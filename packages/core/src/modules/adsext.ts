@@ -11,6 +11,7 @@ import { Ctx, proc } from '../rpc';
 import { getRaw } from './admin';
 import { addDays, dayStart, daySpend, fxTable, visibleAdsets } from './ads';
 import { BID_LIMITS_KEY } from './adslaunch';
+import { SQL_CONF_CONFIRMED, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 
 const algDay = (ms: number) => new Date(ms + 3_600_000).toISOString().slice(0, 10);
 
@@ -67,8 +68,8 @@ async function extNumbers(ctx: Ctx, i: { adIds: string[]; names: string[]; days:
   if (ids.length)
     for (const r of await ctx.db.query(
       `SELECT o.utm->>'ad_id' AS ad, count(*)::int AS n,
-              count(*) FILTER (WHERE o.conf_status IN ('confirmed', 'no_stock'))::int AS c,
-              count(*) FILTER (WHERE o.follow_status IN ('delivered', 'exchanged'))::int AS d
+              count(*) FILTER (WHERE o.conf_status IN (${SQL_CONF_CONFIRMED}))::int AS c,
+              count(*) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS d
          FROM sales o WHERE o.utm->>'ad_id' = ANY($1) AND o.conf_status <> 'duplicate' AND o.created_at >= $2 GROUP BY 1`,
       [ids, dayStart(from)],
     ))

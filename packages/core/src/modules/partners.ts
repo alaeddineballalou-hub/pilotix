@@ -17,6 +17,7 @@ import { Db, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
 import { daySpend, fxTable, isOwner } from './ads';
 import { linkedPage } from './social';
+import { SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 
 const ROLES = ['marketer'] as const;
 const me = (ctx: Ctx) => ctx.session.profile.id || null;
@@ -229,8 +230,8 @@ export async function partnerStats(db: Db, now: number, days: number): Promise<M
   if (ads.length || sets.length) {
     const orders = await db.query(
       `SELECT o.utm->>'ad_id' AS ad, o.utm->>'adset_id' AS adset, count(*)::int AS n,
-              count(*) FILTER (WHERE o.follow_status IN ('delivered', 'exchanged'))::int AS d,
-              COALESCE(sum(o.total) FILTER (WHERE o.follow_status IN ('delivered', 'exchanged')), 0)::bigint AS cash
+              count(*) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_DELIVERED}))::int AS d,
+              COALESCE(sum(o.total) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_DELIVERED})), 0)::bigint AS cash
        FROM sales o
        WHERE (o.utm->>'ad_id' = ANY($1) OR o.utm->>'adset_id' = ANY($2)) AND o.conf_status <> 'duplicate' AND ($3::timestamptz IS NULL OR o.created_at >= $3)
        GROUP BY 1, 2`,

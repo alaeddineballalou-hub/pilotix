@@ -9,6 +9,7 @@ import { proc } from '../rpc';
 import { autoSettings } from '../settings';
 import { getPrefs } from './prefs';
 import { ownRowSql } from './agencyscope';
+import { SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 
 const WAITING = `o.conf_status = 'no_stock' AND o.follow_status IS NULL`;
 
@@ -23,7 +24,7 @@ async function leftFor(db: Db, variantIds: number[]): Promise<Map<number, number
     left.set(num(s.variant_id), num(s.n));
   for (const r of await db.query(
     `SELECT i.variant_id, sum(i.qty)::int AS n FROM order_items i JOIN orders o ON o.id = i.order_id
-      WHERE i.variant_id = ANY($1) AND o.conf_status = 'confirmed' AND (o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared'))
+      WHERE i.variant_id = ANY($1) AND o.conf_status = 'confirmed' AND (o.follow_status IS NULL OR o.follow_status IN (${SQL_FOLLOW_TO_PREPARE}))
       GROUP BY 1`,
     [variantIds],
   ))

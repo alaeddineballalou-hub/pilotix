@@ -14,7 +14,7 @@
 //  - Who changes an order's company by hand: Préférences (agents, agency agents, depot, managers; admins always); with
 //    « Règles strictes verrouillées », an order placed by a strict rule only managers and admins.
 //  - Who writes the rules: admins, and the kinds of people ticked in Préférences (« Qui peut changer les règles Pilot »).
-import { clashesOf, type Clash, personIs, pickRule, type PilotBy, type PilotConfig, type PilotRule, ruleNumber, WILAYAS } from '@pilotix/shared';
+import { clashesOf, type Clash, personIs, pickRule, type PilotBy, type PilotConfig, type PilotRule, ruleNumber, WILAYAS, SQL_CONF_DONE_BAD } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
@@ -219,7 +219,7 @@ async function waitingMoves(db: Db, prev: PilotConfig, cfg: PilotConfig, limit =
     `SELECT o.id, o.ref, o.company_id, o.wilaya_id, o.commune, o.is_stopdesk, o.stopdesk_id, o.pilot_by,
             ARRAY(SELECT i.product_id FROM order_items i WHERE i.order_id = o.id AND i.product_id IS NOT NULL) AS pids
        FROM orders o
-      WHERE (o.follow_status IS NULL OR o.follow_status = 'to_prepare') AND o.conf_status NOT IN ('cancelled', 'duplicate', 'wrong_number', 'fake')
+      WHERE (o.follow_status IS NULL OR o.follow_status = 'to_prepare') AND o.conf_status NOT IN (${SQL_CONF_DONE_BAD})
         AND o.tracking IS NULL AND o.shipped_at IS NULL AND NOT o.is_exchange AND o.company_id IS NOT NULL
         AND NOT (o.is_stopdesk AND o.stopdesk_id IS NOT NULL)
         AND o.pilot_by IS DISTINCT FROM 'hand'

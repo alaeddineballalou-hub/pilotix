@@ -3,7 +3,7 @@
 // refunds, labeling, office holding, storage) and its parcels — as one versement into a caisse: the parcels it pays are
 // marked « argent reçu », and the versement's net is the company's own amount. Runs with the courier sync (every 30 min).
 // A payment the company has not handed over yet waits as « à récupérer »: « Reçu » confirms it at ZR and imports it.
-import { FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { FOLLOW_ON_ROAD, SQL_FOLLOW_BACK } from '@pilotix/shared';
 import { z } from 'zod';
 import { ADAPTERS } from '../couriers/adapters';
 import type { PayBalance, PayLine, PayRequest, PayStatement } from '../couriers/types';
@@ -212,7 +212,7 @@ async function importPaymentTx(ctx: Ctx, payId: number, into: string) {
         `SELECT o.id, o.follow_status, o.fee_taken_at, o.fee_taken, o.fee_payment_id, s.swap_to
          FROM orders o LEFT JOIN LATERAL (SELECT (e.data->>'swap_to')::bigint AS swap_to, e.data->>'tracking' AS swap_tracking FROM order_events e
              WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.data->>'swap_to' IS NOT NULL ORDER BY e.at DESC, e.id DESC LIMIT 1) s ON true
-         WHERE o.company_id = $1 AND ((o.follow_status IN ('returning', 'returned') AND o.tracking = ANY($2))
+         WHERE o.company_id = $1 AND ((o.follow_status IN (${SQL_FOLLOW_BACK}) AND o.tracking = ANY($2))
             OR (o.follow_status = 'cancelled' AND o.sub_status = 'annule_swappe' AND (s.swap_tracking = ANY($3) OR s.swap_to = ANY($4))))
          FOR UPDATE OF o`,
         [companyId, retTracks, allTracks, orders.map((o: any) => num(o.id))],

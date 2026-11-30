@@ -1,4 +1,4 @@
-import { FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { fakeTracking, word, zrWeighs } from '../couriers/demo';
 import { WILAYAS } from '@pilotix/shared';
 import type { Db } from '../db';
@@ -76,7 +76,7 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
   if (users.livreur3) await db.query('INSERT INTO livreur_routes (profile_id, end_wilaya_id, end_commune) VALUES ($1, 16, $2), ($3, 16, $4), ($5, 31, $6)', [users.livreur, 'Bab Ezzouar', users.livreur2, 'Kouba', users.livreur3, 'Oran']);
   else await db.query('INSERT INTO livreur_routes (profile_id, end_wilaya_id, end_commune) VALUES ($1, 16, $2), ($3, 16, $4)', [users.livreur, 'Bab Ezzouar', users.livreur2, 'Kouba']);
   const own = num((await db.query(`SELECT id FROM delivery_companies WHERE kind = 'own' LIMIT 1`))[0]?.id);
-  const pick = await db.query(`SELECT id FROM orders WHERE follow_status IN ('to_prepare','prepared') AND wilaya_id = 16 AND livreur_id IS NULL ORDER BY id DESC LIMIT 3`);
+  const pick = await db.query(`SELECT id FROM orders WHERE follow_status IN (${SQL_FOLLOW_TO_PREPARE}) AND wilaya_id = 16 AND livreur_id IS NULL ORDER BY id DESC LIMIT 3`);
   // (own livreurs keep the Pilotix number: a company's number from above goes)
   if (pick.length) await db.query('UPDATE orders SET company_id = $1, livreur_id = $2, tracking = NULL, ext_status = NULL WHERE id = ANY($3)', [own, users.livreur, pick.map((r: any) => num(r.id))]);
   const out = await db.query(`SELECT id FROM orders WHERE follow_status = 'out_for_delivery' AND livreur_id = $1`, [users.livreur]);

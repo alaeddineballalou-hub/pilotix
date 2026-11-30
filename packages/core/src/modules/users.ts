@@ -1,4 +1,4 @@
-import { CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, passwordProblem, Profile, ROLES, type Role } from '@pilotix/shared';
+import { CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, passwordProblem, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { Db, isoOrNull, num, numOrNull } from '../db';
@@ -577,7 +577,7 @@ export async function releaseWorkIn(db: Db, me: number | null, profileId: number
     const rows = await db.query(
       `UPDATE orders SET follow_agent_id = NULL, locked_by = CASE WHEN locked_by = $1 THEN NULL ELSE locked_by END,
           locked_until = CASE WHEN locked_by = $1 THEN NULL ELSE locked_until END, updated_at = now()
-        WHERE follow_agent_id = $1 AND follow_status IN ('shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange') RETURNING id`,
+        WHERE follow_agent_id = $1 AND follow_status IN (${SQL_FOLLOW_ON_ROAD}) RETURNING id`,
       [profileId],
     );
     for (const o of rows) await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note) VALUES ($1, $2, 'note', NULL, 'event', 'Rendue à la file : son agent de suivi ne travaille plus ici')`, [o.id, me]);

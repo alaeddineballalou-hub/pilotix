@@ -1,9 +1,10 @@
 // A duplicate shipment is an operational issue, not a fraud verdict. The same
 // normalized phone and physical product cannot have two active confirmed sales.
 import type { Db } from '../db';
+import { SQL_CONF_CONFIRMED, SQL_FOLLOW_FINAL } from '@pilotix/shared';
 
-export const activeDuplicateSql = (a: string) => `${a}.conf_status IN ('confirmed','no_stock')
-  AND (${a}.follow_status IS NULL OR ${a}.follow_status NOT IN ('delivered','returned','exchanged','lost','cancelled'))`;
+export const activeDuplicateSql = (a: string) => `${a}.conf_status IN (${SQL_CONF_CONFIRMED})
+  AND (${a}.follow_status IS NULL OR ${a}.follow_status NOT IN (${SQL_FOLLOW_FINAL}))`;
 
 /** Creation already holds the customer's row via its upsert. Confirmation must
  * hold the same row lock before calling this, so parallel confirmations serialize. */

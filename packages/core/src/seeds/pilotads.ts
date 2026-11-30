@@ -4,6 +4,7 @@ import { makeSession } from '../rpc';
 import { setRaw } from '../modules/admin';
 import { pilotRun } from '../modules/adsmgr';
 import { toProfile } from '../modules/users';
+import { SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 
 /**
  * Demo data for Pilot Ads (Marketing › Publicité): the campaigns of the demo ad sets with their daily budgets (one
@@ -197,7 +198,7 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
       ('competitor', true, '23851000000000004', 0, 'ready', $4),
       ('buyers', false, NULL, $3, 'off', NULL)
      ON CONFLICT (kind) DO NOTHING`,
-    [await count(`follow_status IN ('returned','lost')`), await count(`conf_status IN ('fake','wrong_number')`), await count(`follow_status IN ('delivered','exchanged')`), iso(5 * H)],
+    [await count(`follow_status IN ('returned','lost')`), await count(`conf_status IN ('fake','wrong_number')`), await count(`follow_status IN (${SQL_FOLLOW_DELIVERED})`), iso(5 * H)],
   );
 
   // « Pubs faites à la main »: two new ad sets made in Meta's Ads Manager that Pilotix gave the lists to, and two

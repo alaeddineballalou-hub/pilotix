@@ -9,7 +9,7 @@
 // page, the searches, a customer's history, a number typed in a note, the assistants connected to Pilotix. The same people
 // see the finished orders of the last 30 days only in their lists (LIST_DAYS); older ones only by a search of 5 digits
 // or a whole reference or tracking code (shared lookup.ts).
-import { CONF_DONE_BAD, lookupReady, normalizePhone } from '@pilotix/shared';
+import { CONF_DONE_BAD, lookupReady, normalizePhone, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import type { Ctx } from '../rpc';
 
 /** Days after an order is over before its customer's number is hidden. */
@@ -36,8 +36,8 @@ export const overSql = (a = 'o', follow: readonly string[] = OVER_FOLLOW) => `($
 
 /** SQL: when that order was over — its delivery, its coming back, else its last status change. */
 export const overAtSql = (a = 'o') =>
-  `coalesce(CASE WHEN ${a}.follow_status IN ('delivered','exchanged') THEN ${a}.delivered_at
-                 WHEN ${a}.follow_status IN ('returning','returned') THEN coalesce(${a}.returning_at, ${a}.returned_at) END,
+  `coalesce(CASE WHEN ${a}.follow_status IN (${SQL_FOLLOW_DELIVERED}) THEN ${a}.delivered_at
+                 WHEN ${a}.follow_status IN (${SQL_FOLLOW_BACK}) THEN coalesce(${a}.returning_at, ${a}.returned_at) END,
             (SELECT max(e.at) FROM order_events e WHERE e.order_id = ${a}.id AND e.kind IN ('conf_status','follow_status')),
             ${a}.updated_at)`;
 

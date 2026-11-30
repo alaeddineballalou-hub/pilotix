@@ -1,5 +1,6 @@
 import type { Db } from '../db';
 import { num } from '../db';
+import { SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 
 const iso = (t: number) => new Date(t).toISOString();
 const H = 3_600_000;
@@ -19,7 +20,7 @@ export async function seed(db: Db, _users: Record<string, number>, now: number):
   await db.query(`INSERT INTO settings (key, value) VALUES ('campaigns', $1) ON CONFLICT (key) DO NOTHING`, [JSON.stringify({ perDay: 200, formOptin: true })]);
   const delivered = await db.query(
     `SELECT c.id, c.phone, c.name, min(o.created_at) AS first_at FROM customers c JOIN orders o ON o.customer_id = c.id
-     WHERE o.follow_status IN ('delivered','exchanged') AND NOT c.blacklisted GROUP BY c.id ORDER BY c.id`,
+     WHERE o.follow_status IN (${SQL_FOLLOW_DELIVERED}) AND NOT c.blacklisted GROUP BY c.id ORDER BY c.id`,
   );
   for (const c of delivered) {
     const r = rnd();

@@ -5,6 +5,7 @@
 // A day read from the history costs a lookup per order, so a period [from, to) first narrows the orders with a « hint »:
 // a cheap condition that every order of the period meets (a date in the period, or a step of its history in it).
 import { swapAtSql } from './courierfees';
+import { SQL_FOLLOW_BACK } from '@pilotix/shared';
 
 const ANNULE = `('returning','returned','cancelled')`;
 /** `x` within [from, to): `from` / `to` are SQL placeholders or literals, either may be missing. */
@@ -56,13 +57,13 @@ const SWAPPED = (o: string) => `(${o}.follow_status = 'cancelled' AND ${o}.sub_s
 export const deliveryOutcomeSql = (o = 'o') => `CASE
     WHEN ${o}.follow_status = 'delivered' THEN 'delivered'
     WHEN ${SWAPPED(o)} OR ${o}.follow_status = 'exchanged' THEN 'exchange'
-    WHEN ${o}.follow_status IN ('returning','returned') THEN 'return'
+    WHEN ${o}.follow_status IN (${SQL_FOLLOW_BACK}) THEN 'return'
     WHEN ${o}.follow_status IN ('lost','cancelled') AND ${o}.shipped_at IS NOT NULL THEN 'other'
   END`;
 /** The day that delivery ended (null: not ended), as deliveryOutcomeSql reads it. */
 export const deliveryDoneSql = (o = 'o') => `CASE
     WHEN ${o}.follow_status = 'delivered' THEN ${o}.delivered_at
-    WHEN ${o}.follow_status IN ('returning','returned') THEN ${cancelDaySql(o)}
+    WHEN ${o}.follow_status IN (${SQL_FOLLOW_BACK}) THEN ${cancelDaySql(o)}
     WHEN ${SWAPPED(o)} THEN coalesce(${swapAtSql(o)}, ${followDaySql(o)})
     WHEN ${o}.follow_status = 'exchanged' THEN ${followDaySql(o)}
     WHEN ${o}.follow_status IN ('lost','cancelled') AND ${o}.shipped_at IS NOT NULL THEN ${followDaySql(o)}

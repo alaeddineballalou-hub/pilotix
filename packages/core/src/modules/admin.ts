@@ -1,7 +1,7 @@
 // Administration: users (via users.*), statuses, pay plans + monthly payslips, client delivery prices,
 // sales channels, shop settings, depots, website webhook and cron key (Meta's ad accounts: modules/social.ts).
 import { sealSetting } from '../secretbox';
-import { CONF_STATUSES, DEFAULT_CALL_SETTINGS, FOLLOW_STATUSES, SAV_STATUSES } from '@pilotix/shared';
+import { CONF_STATUSES, DEFAULT_CALL_SETTINGS, FOLLOW_STATUSES, SAV_STATUSES, SQL_CONF_CONFIRMED, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_FINAL } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num } from '../db';
 import { effectiveGrid, withNewWilayas } from '../newwilayas';
@@ -121,7 +121,7 @@ export async function computePayroll(db: Db, ym: string) {
             (SELECT e.user_id FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.to_value = 'delivered' ORDER BY e.at DESC LIMIT 1) AS deliverer,
             (SELECT COALESCE(sum(i.qty * p.weight_kg), 0) FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id) AS weight
      FROM orders o
-     WHERE o.delivered_at >= $1 AND o.delivered_at < $2 AND o.follow_status IN ('delivered','exchanged')`,
+     WHERE o.delivered_at >= $1 AND o.delivered_at < $2 AND o.follow_status IN (${SQL_FOLLOW_DELIVERED})`,
     [from, to],
   );
   // SAV ticket parcels are not sales: no commission for agents, managers or suivi (the depot and livreurs are still paid for the work)
@@ -639,7 +639,7 @@ export const adminProcs = {
           if (cur.is_default && !i.isDefault) throw bad('Choisissez un autre dépôt par défaut à la place');
           // turned off while orders still go through it: their departures and returns would move a hidden stock
           if (cur.active && !i.active) {
-            const busy = num((await tx.query(`SELECT count(*)::int AS n FROM orders WHERE warehouse_id = $1 AND conf_status IN ('confirmed', 'no_stock') AND (follow_status IS NULL OR follow_status NOT IN ('delivered', 'returned', 'exchanged', 'lost', 'cancelled'))`, [i.id]))[0]?.n);
+            const busy = num((await tx.query(`SELECT count(*)::int AS n FROM orders WHERE warehouse_id = $1 AND conf_status IN (${SQL_CONF_CONFIRMED}) AND (follow_status IS NULL OR follow_status NOT IN (${SQL_FOLLOW_FINAL}))`, [i.id]))[0]?.n);
             if (busy) throw bad(`${busy} commande(s) en cours passent encore par ce dépôt : attendez qu’elles soient finies (ou changez leur dépôt) avant de le désactiver.`);
           }
           r = (await tx.query('UPDATE warehouses SET name=$2, wilaya_id=$3, commune=$4, address=$5, is_default=$6, active=$7 WHERE id=$1 RETURNING *', [i.id, i.name, i.wilayaId, i.commune, i.address, i.isDefault, i.active]))[0];

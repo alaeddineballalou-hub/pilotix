@@ -1,5 +1,5 @@
 // Base data (every install) and demo data (preview only). All demo people, phones and orders are invented.
-import { CONF_TODO, ConfStatus, FollowStatus, type Language } from '@pilotix/shared';
+import { CONF_TODO, ConfStatus, FollowStatus, type Language, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { fakeTracking } from './couriers/demo';
 import { Db, num } from './db';
 import { UPSELL_BACKFILL } from './migrations/020_upsell';
@@ -125,8 +125,8 @@ async function seedCmOrders(db: Db, cm: number, now: number) {
   const ids = (
     await db.query(
       `(SELECT id FROM orders WHERE ${base} AND follow_status = 'delivered' ORDER BY created_at DESC, id DESC LIMIT 6)
-       UNION ALL (SELECT id FROM orders WHERE ${base} AND (conf_status = 'cancelled' OR follow_status IN ('returning', 'returned')) ORDER BY created_at DESC, id DESC LIMIT 3)
-       UNION ALL (SELECT id FROM orders WHERE ${base} AND follow_status IN ('to_prepare', 'prepared') ORDER BY created_at DESC, id DESC LIMIT 2)
+       UNION ALL (SELECT id FROM orders WHERE ${base} AND (conf_status = 'cancelled' OR follow_status IN (${SQL_FOLLOW_BACK})) ORDER BY created_at DESC, id DESC LIMIT 3)
+       UNION ALL (SELECT id FROM orders WHERE ${base} AND follow_status IN (${SQL_FOLLOW_TO_PREPARE}) ORDER BY created_at DESC, id DESC LIMIT 2)
        UNION ALL (SELECT id FROM orders WHERE ${base} AND follow_status = 'shipped' AND taken_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1)
        UNION ALL (SELECT id FROM orders WHERE ${base} AND follow_status IN ('shipped', 'out_for_delivery') AND taken_at IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 2)
        UNION ALL (SELECT id FROM orders WHERE ${base} AND follow_status IS NULL AND conf_status IN ('new', 'no_answer', 'busy', 'callback') ORDER BY created_at DESC, id DESC LIMIT 3)`,
