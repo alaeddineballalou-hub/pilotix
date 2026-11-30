@@ -475,6 +475,12 @@ const pageKeyOf = (r: { page_id?: unknown; page_name?: unknown }) => str(r.page_
 
 /** The three tags everyone has (the AI gives them too); a shop's own tags are 't:…'. */
 export const SPY_TAGS = ['same', 'like', 'other'] as const;
+/**
+ * An ad sent to another of the shop's products (« Autre produit »): its row stays on the product it came from with this
+ * tag, hidden everywhere (never in a list, a count, an alert or the AI's reading), so that the next search of that product
+ * does not bring it back to « Tous ».
+ */
+const MOVED = 'moved';
 /** A shop's own tag (AI Spy › Réglages › Mes tags). */
 export interface SpyOwnTag {
   id: string;
@@ -650,7 +656,13 @@ async function compsOf(ctx: Ctx, productId: number): Promise<SpyComp[]> {
  */
 async function toSort(ctx: Ctx, productId: number): Promise<SpyAd[]> {
   const comps = await followedKeys(ctx, productId);
-  const rows = await ctx.db.query(`SELECT * FROM spy_ads WHERE product_id = $1 AND NOT own AND tag IS NULL ORDER BY first_seen DESC, last_seen DESC LIMIT 400`, [productId]);
+  // the competitors' ads left out before the limit (those known by their page's name only, after it)
+  const compIds = [...comps].filter((k) => !k.startsWith('n:'));
+  const rows = await ctx.db.query(
+    `SELECT * FROM spy_ads WHERE product_id = $1 AND NOT own AND tag IS NULL AND (page_id IS NULL OR page_id = '' OR page_id <> ALL($2::text[]))
+     ORDER BY first_seen DESC, last_seen DESC LIMIT 400`,
+    [productId, compIds],
+  );
   const now = ctx.now();
   const api = publicApi(ctx);
   return rows
@@ -660,7 +672,7 @@ async function toSort(ctx: Ctx, productId: number): Promise<SpyAd[]> {
 }
 
 const SPY_AD_COLS =
-  'gkey, ad_id, ad_ids, source, page_id, page_name, page_url, body, title, link_url, link_type, platform, cta, platforms, is_video, media, media_url, copies, started_at, first_seen, last_seen, active, own, keyword, price, old_price, ai, site, manual, page_read, video_url, video_at, video_copy, video_tries';
+  'gkey, ad_id, ad_ids, source, page_id, page_name, page_url, body, title, link_url, link_type, platform, cta, platforms, is_video, media, media_url, copies, started_at, first_seen, last_seen, active, own, keyword, price, old_price, ai, site, manual, page_read, video_url, video_at, video_copy, video_tries, kept_at';
 
 /**
  * A person sorts ads of « Tous » (or of a competitor's tab) with the 4 buttons: Identique, Similaire, Autre produit (one of
@@ -673,7 +685,10 @@ export async function sortAds(ctx: Ctx, i: { productId: number; gkeys: string[];
     if (i.toProductId === i.productId) throw bad('C’est déjà ce produit : choisissez « Identique »');
     await productRow(ctx.db, i.toProductId, ctx.now());
   }
-  const rows = await ctx.db.query(`SELECT gkey, page_id, page_name FROM spy_ads WHERE product_id = $1 AND gkey = ANY($2) AND NOT own`, [i.productId, i.gkeys]);
+  const rows = await ctx.db.query(`SELECT gkey, page_id, page_name FROM spy_ads WHERE product_id = $1 AND gkey = ANY($2) AND NOT own AND tag IS DISTINCT FROM '${MOVED}'`, [
+    i.productId,
+    i.gkeys,
+  ]);
   if (!rows.length) throw notFound('Pub introuvable');
   const at = new Date(ctx.now()).toISOString();
   const gkeys = rows.map((r: any) => str(r.gkey));
@@ -690,20 +705,28 @@ export async function sortAds(ctx: Ctx, i: { productId: number; gkeys: string[];
     for (const [k, name] of shops)
       await ctx.db.query(`INSERT INTO spy_shop (page_key, page_name, created_by) VALUES ($1, $2, $3) ON CONFLICT (page_key) DO NOTHING`, [k, name.slice(0, 200), ctx.session?.profile?.id ?? null]);
   } else {
-    // the ad goes to the product chosen (as Identique there), and leaves this one
+    // the ad goes to the product chosen (as Identique there, « Garder » kept), and leaves this one: it stays here hidden
+    // (MOVED), so the next search of this product does not bring it back. All or nothing.
     const to = i.toProductId as number;
-    for (const g of gkeys) {
-      await ctx.db.query(
-        `INSERT INTO spy_ads (product_id, ${SPY_AD_COLS}, relevant, same, tag, sorted_at)
-         SELECT $3, ${SPY_AD_COLS}, true, true, 'same', $4::timestamptz FROM spy_ads WHERE product_id = $1 AND gkey = $2
-         ON CONFLICT (product_id, gkey) DO UPDATE SET tag = 'same', relevant = true, same = true, sorted_at = EXCLUDED.sorted_at, changed = NULL,
-           copies = GREATEST(spy_ads.copies, EXCLUDED.copies), last_seen = GREATEST(spy_ads.last_seen, EXCLUDED.last_seen), active = spy_ads.active OR EXCLUDED.active`,
-        [i.productId, g, to, at],
-      );
-      await ctx.db.query(`DELETE FROM spy_ads WHERE product_id = $1 AND gkey = $2`, [i.productId, g]);
-      moved++;
-    }
-    for (const [k, name] of shops) await addComp(ctx, to, k, name, 'move');
+    await ctx.db.tx(async (tx) => {
+      for (const g of gkeys) {
+        await tx.query(
+          `INSERT INTO spy_ads (product_id, ${SPY_AD_COLS}, relevant, same, tag, sorted_at)
+           SELECT $3, ${SPY_AD_COLS}, true, true, 'same', $4::timestamptz FROM spy_ads WHERE product_id = $1 AND gkey = $2
+           ON CONFLICT (product_id, gkey) DO UPDATE SET tag = 'same', relevant = true, same = true, sorted_at = EXCLUDED.sorted_at, changed = NULL,
+             copies = GREATEST(spy_ads.copies, EXCLUDED.copies), last_seen = GREATEST(spy_ads.last_seen, EXCLUDED.last_seen), active = spy_ads.active OR EXCLUDED.active,
+             kept_at = COALESCE(spy_ads.kept_at, EXCLUDED.kept_at)`,
+          [i.productId, g, to, at],
+        );
+        await tx.query(`UPDATE spy_ads SET tag = '${MOVED}', relevant = false, same = NULL, sorted_at = $3, changed = NULL, kept_at = NULL WHERE product_id = $1 AND gkey = $2`, [
+          i.productId,
+          g,
+          at,
+        ]);
+        moved++;
+      }
+      for (const [k, name] of shops) await addComp({ ...ctx, db: tx }, to, k, name, 'move');
+    });
   }
   // the briefs read the lists again
   await ctx.db.query(`UPDATE spy_watch SET brief = NULL WHERE product_id = ANY($1)`, [[i.productId, ...(i.toProductId ? [i.toProductId] : [])]]);
@@ -716,7 +739,9 @@ export async function sortAds(ctx: Ctx, i: { productId: number; gkeys: string[];
  */
 async function removeComp(ctx: Ctx, productId: number, pageKey: string): Promise<void> {
   await ctx.db.query(`DELETE FROM spy_comp WHERE product_id = $1 AND page_key = $2`, [productId, pageKey]);
-  const rows = await ctx.db.query(`SELECT gkey, page_id, page_name FROM spy_ads WHERE product_id = $1 AND NOT own AND tag IS DISTINCT FROM 'other' AND tag IS DISTINCT FROM 'nohave'`, [productId]);
+  const rows = await ctx.db.query(`SELECT gkey, page_id, page_name FROM spy_ads WHERE product_id = $1 AND NOT own AND (tag IS NULL OR tag NOT IN ('other', 'nohave', '${MOVED}'))`, [
+    productId,
+  ]);
   const back = rows.filter((r: any) => pageKeyOf(r) === pageKey).map((r: any) => str(r.gkey));
   // a person's sorting is undone (no guess left: the AI's was replaced by it); the AI's guess on ads nobody sorted stays
   if (back.length)
@@ -735,11 +760,13 @@ const sortRank = (r: { tag?: unknown; sorted_at?: unknown }) =>
 /** One shop's ads, all products together, each ad once (the row that says best where it belongs). */
 async function shopAds(ctx: Ctx, pageKey: string): Promise<SpyShopAd[]> {
   await movedFollows(ctx);
+  // a page's id finds its ads; a shop known by its page's name only: the ads with no page id, by their name below
+  const byName = pageKey.startsWith('n:');
   const rows = await ctx.db.query(
     `SELECT a.*, p.name AS product_name FROM spy_ads a JOIN products p ON p.id = a.product_id
-     WHERE NOT a.own AND a.tag IS DISTINCT FROM 'other' AND (a.page_id = $1 OR a.page_id IS NULL OR a.page_id = '')
+     WHERE NOT a.own AND (a.tag IS NULL OR a.tag NOT IN ('other', '${MOVED}')) AND ${byName ? "(a.page_id IS NULL OR a.page_id = '')" : 'a.page_id = $1'}
      ORDER BY a.last_seen DESC LIMIT 600`,
-    [pageKey.startsWith('n:') ? '' : pageKey],
+    byName ? [] : [pageKey],
   );
   const best = new Map<string, any>();
   for (const r of rows) {
@@ -776,9 +803,10 @@ async function shopsList(ctx: Ctx): Promise<SpyShop[]> {
   const now = ctx.now();
   const seen = new Set<string>();
   const ids = [...shops.keys()].filter((k) => !k.startsWith('n:'));
+  const byName = ids.length < shops.size;
   for (const r of await ctx.db.query(
     `SELECT gkey, page_id, page_name, active, started_at, first_seen FROM spy_ads
-     WHERE NOT own AND tag IS DISTINCT FROM 'other' AND (page_id = ANY($1::text[]) OR page_id IS NULL OR page_id = '')`,
+     WHERE NOT own AND (tag IS NULL OR tag NOT IN ('other', '${MOVED}')) AND (page_id = ANY($1::text[])${byName ? " OR page_id IS NULL OR page_id = ''" : ''})`,
     [ids],
   )) {
     const s = shops.get(pageKeyOf(r));
@@ -928,19 +956,34 @@ export async function ingestAds(ctx: Ctx, productId: number, source: string, key
   const followed = await followedKeys(ctx, productId);
   const now = new Date(ctx.now()).toISOString();
   const out: Ingested = { added: 0, updated: 0, gkeys: [] };
+  // each Facebook id of this search belongs to one creative (its text)
+  const groupOfId = new Map<string, string>();
+  for (const [k, g] of groups) for (const id of g.ids) groupOfId.set(id, k);
+  const batchKeys = [...groups.keys()];
   for (const [newKey, g] of groups) {
     const a = g.ad;
     const text = `${a.body ?? ''}\n${a.title ?? ''}`;
     const pr = pricesIn(text);
     const linkType = linkTypeOf(a.linkUrl, a.cta);
-    const COLS = 'gkey, price, copies, ad_ids, body, title, link_url';
+    const COLS = 'gkey, price, copies, ad_ids, body, title, link_url, tag';
     const same = (await ctx.db.query(`SELECT ${COLS} FROM spy_ads WHERE product_id = $1 AND gkey = $2`, [productId, newKey]))[0];
-    // one of its Facebook ids is already here under another text: the shop edited that ad (« Modifiée »): the same row
-    const edited = same ? null : (await ctx.db.query(`SELECT ${COLS} FROM spy_ads WHERE product_id = $1 AND (ad_id = ANY($2::text[]) OR ad_ids && $2::text[]) LIMIT 1`, [productId, g.ids]))[0];
+    // one of its Facebook ids is already here under another text: the shop edited that ad (« Modifiée »): the same row.
+    // Not a row this search finds as it is (another copy kept the old text: two ads now), nor one this search took already.
+    const edited = same
+      ? null
+      : (
+          await ctx.db.query(`SELECT ${COLS} FROM spy_ads WHERE product_id = $1 AND (ad_id = ANY($2::text[]) OR ad_ids && $2::text[]) AND gkey <> ALL($3::text[]) LIMIT 1`, [
+            productId,
+            g.ids,
+            [...batchKeys, ...out.gkeys],
+          ])
+        )[0];
     const prev = same ?? edited;
     const gkey = prev ? str(prev.gkey) : newKey;
     const pageKey = a.pageId || `n:${norm(a.pageName)}`;
-    const ids = [...new Set([...(prev?.ad_ids ?? []), ...g.ids])].slice(0, 60);
+    // its Facebook ids: the ones it had (but those this search finds under another text: another ad now) and this search's
+    const had = (Array.isArray(prev?.ad_ids) ? (prev.ad_ids as string[]) : []).filter((x) => (groupOfId.get(x) ?? newKey) === newKey);
+    const ids = [...new Set([...had, ...g.ids])].slice(0, 60);
     await ctx.db.query(
       `INSERT INTO spy_ads (product_id, gkey, ad_id, ad_ids, source, page_id, page_name, page_url, body, title, link_url, link_type, platform, cta, platforms,
                             is_video, media, media_url, copies, started_at, first_seen, last_seen, active, own, keyword, price, old_price, video_url, video_at)
@@ -986,7 +1029,9 @@ export async function ingestAds(ctx: Ctx, productId: number, source: string, key
       ],
     );
     out.gkeys.push(gkey);
-    if (prev) {
+    // an ad sent to another product (« Autre produit ») stays here hidden: no « Modifiée », no alert here
+    const movedAway = prev?.tag === MOVED;
+    if (prev && !movedAway) {
       // what the shop changed since the last time: its text, its link, its price
       const change: SpyChange = { at: now };
       if (edited && (str(prev.body) !== (a.body ?? '').slice(0, 6000) || str(prev.title) !== str(a.title))) change.text = true;
@@ -999,7 +1044,8 @@ export async function ingestAds(ctx: Ctx, productId: number, source: string, key
       if (followed.has(pageKey)) await event(ctx.db, 'new_ad', a.pageName, productId, gkey, { price: pr.price });
     } else {
       out.updated++;
-      if (followed.has(pageKey) && pr.price && prev.price && num(prev.price) !== pr.price) await event(ctx.db, 'price', a.pageName, productId, gkey, { from: num(prev.price), to: pr.price });
+      if (!movedAway && followed.has(pageKey) && pr.price && prev.price && num(prev.price) !== pr.price)
+        await event(ctx.db, 'price', a.pageName, productId, gkey, { from: num(prev.price), to: pr.price });
     }
   }
   return out;
@@ -1011,9 +1057,9 @@ async function event(db: Db, kind: 'new_ad' | 'stopped' | 'price', page: string,
 
 /** After a full search of a product: what was not seen again has stopped (Facebook drops stopped Algerian ads). */
 async function finishSearch(ctx: Ctx, productId: number, since: string): Promise<{ stopped: number }> {
-  const gone = await ctx.db.query(`UPDATE spy_ads SET active = false WHERE product_id = $1 AND active AND last_seen < $2 RETURNING gkey, page_id, page_name`, [productId, since]);
+  const gone = await ctx.db.query(`UPDATE spy_ads SET active = false WHERE product_id = $1 AND active AND last_seen < $2 RETURNING gkey, page_id, page_name, tag`, [productId, since]);
   const followed = await followedKeys(ctx, productId);
-  for (const g of gone) if (followed.has(pageKeyOf(g))) await event(ctx.db, 'stopped', str(g.page_name), productId, str(g.gkey), {});
+  for (const g of gone) if (g.tag !== MOVED && followed.has(pageKeyOf(g))) await event(ctx.db, 'stopped', str(g.page_name), productId, str(g.gkey), {});
   await ctx.db.query(
     `INSERT INTO spy_watch (product_id, scanned_at) VALUES ($1, $2) ON CONFLICT (product_id) DO UPDATE SET scanned_at = EXCLUDED.scanned_at`,
     [productId, new Date(ctx.now()).toISOString()],
@@ -1262,13 +1308,16 @@ const spyOf = (ctx: Ctx) => ctx.server?.spy as unknown as SpyServer | undefined;
 async function enrich(ctx: Ctx, productId: number): Promise<void> {
   const spy = spyOf(ctx);
   if (!spy) return;
-  const noMedia = await ctx.db.query(`SELECT gkey, media_url FROM spy_ads WHERE product_id = $1 AND media IS NULL AND media_url IS NOT NULL AND active ORDER BY copies DESC LIMIT 40`, [productId]);
+  const noMedia = await ctx.db.query(
+    `SELECT gkey, media_url FROM spy_ads WHERE product_id = $1 AND media IS NULL AND media_url IS NOT NULL AND active AND tag IS DISTINCT FROM '${MOVED}' ORDER BY copies DESC LIMIT 40`,
+    [productId],
+  );
   for (const r of noMedia) {
     const m = await spy('media', { url: str(r.media_url) }, ctx).catch(() => null);
     if (m) await ctx.db.query(`UPDATE spy_ads SET media = $3 WHERE product_id = $1 AND gkey = $2`, [productId, str(r.gkey), m]);
   }
   const sites = await ctx.db.query(
-    `SELECT gkey, link_url FROM spy_ads WHERE product_id = $1 AND link_type = 'site' AND active AND (site IS NULL OR (site->>'checkedAt')::timestamptz < $2) ORDER BY copies DESC LIMIT 15`,
+    `SELECT gkey, link_url FROM spy_ads WHERE product_id = $1 AND link_type = 'site' AND active AND tag IS DISTINCT FROM '${MOVED}' AND (site IS NULL OR (site->>'checkedAt')::timestamptz < $2) ORDER BY copies DESC LIMIT 15`,
     [productId, new Date(ctx.now() - 7 * DAY).toISOString()],
   );
   // one try per site and per round: a site whose protection wall turned the server away is not asked again for the
@@ -1632,7 +1681,7 @@ export const spyProcs = {
 
   /** The ads marked « pas pertinente » (to bring one back). */
   'spy.hidden': proc(['marketer'], z.object({ productId: id }), async (ctx, { productId }) =>
-    (await productAds(ctx, productId, { hidden: true })).filter((a) => a.relevant === false && a.tag !== 'nohave'),
+    (await productAds(ctx, productId, { hidden: true })).filter((a) => a.relevant === false && a.tag !== 'nohave' && a.tag !== MOVED),
   ),
 
   /** A product's competitors (its own list, never another product's), and how many new ads wait in « Tous ». */
@@ -1796,7 +1845,8 @@ export const spyProcs = {
     ).map((r: any) => ({ id: num(r.id), name: str(r.name) }));
     const rows = i.adIds.length
       ? await ctx.db.query(
-          `SELECT a.product_id, a.gkey, a.ad_id, a.ad_ids, a.page_id, a.page_name, a.tag, a.relevant, a.same, p.name AS product FROM spy_ads a JOIN products p ON p.id = a.product_id WHERE a.ad_ids && $1::text[] OR a.ad_id = ANY($1)`,
+          `SELECT a.product_id, a.gkey, a.ad_id, a.ad_ids, a.page_id, a.page_name, a.tag, a.relevant, a.same, p.name AS product FROM spy_ads a JOIN products p ON p.id = a.product_id
+           WHERE (a.ad_ids && $1::text[] OR a.ad_id = ANY($1)) AND a.tag IS DISTINCT FROM '${MOVED}'`,
           [i.adIds],
         )
       : [];
@@ -1822,9 +1872,18 @@ export const spyProcs = {
       const r = await ingestAds(ctx, i.productId, 'library', null, [i.ad]);
       const gkey = r.gkeys[0];
       if (!gkey) throw bad('Pub illisible');
-      if (i.tag) await setTag(ctx, i.productId, gkey, i.tag);
-      else await analyze(ctx, i.productId, 5);
       const pageKey = i.ad.pageId || `n:${norm(i.ad.pageName)}`;
+      // no longer followed first, so the tag given now stays
+      if (i.follow === false) {
+        await ctx.db.query(`DELETE FROM spy_follow WHERE page_key = $1`, [pageKey]);
+        await removeComp(ctx, i.productId, pageKey);
+      }
+      if (i.tag) await setTag(ctx, i.productId, gkey, i.tag);
+      else {
+        // kept for this product from the library: an ad sent to another product before comes back to its « Tous »
+        await ctx.db.query(`UPDATE spy_ads SET tag = NULL, relevant = NULL, same = NULL, sorted_at = NULL WHERE product_id = $1 AND gkey = $2 AND tag = '${MOVED}'`, [i.productId, gkey]);
+        await analyze(ctx, i.productId, 5);
+      }
       if (i.follow === true)
         await ctx.db.query(
           `INSERT INTO spy_follow (page_key, page_name, product_id, created_by) VALUES ($1, $2, $3, $4) ON CONFLICT (page_key) DO UPDATE SET page_name = EXCLUDED.page_name`,
@@ -1832,10 +1891,6 @@ export const spyProcs = {
         );
       // a page followed from the library is a competitor of the product chosen there (each product its own list)
       if (i.follow === true) await addComp(ctx, i.productId, pageKey, i.ad.pageName, 'manual');
-      if (i.follow === false) {
-        await ctx.db.query(`DELETE FROM spy_follow WHERE page_key = $1`, [pageKey]);
-        await removeComp(ctx, i.productId, pageKey);
-      }
       const row = (await ctx.db.query(`SELECT tag, relevant, same FROM spy_ads WHERE product_id = $1 AND gkey = $2`, [i.productId, gkey]))[0];
       return { gkey, pageKey, added: r.added > 0, ...tagOf(row ?? {}), followed: (await followedKeys(ctx, i.productId)).has(pageKey) };
     },
@@ -1843,6 +1898,7 @@ export const spyProcs = {
 
   /** Follow a competitor's page: alerts for its new ads, stopped ads and price changes. */
   'spy.follow': proc(['marketer'], z.object({ pageKey: z.string().min(1).max(200), pageName: z.string().max(200), productId: id.nullable(), on: z.boolean() }), async (ctx, i) => {
+    if (i.productId && !(await ctx.db.query(`SELECT 1 FROM products WHERE id = $1`, [i.productId])).length) throw notFound('Produit introuvable');
     if (i.on) {
       await ctx.db.query(
         `INSERT INTO spy_follow (page_key, page_name, product_id, created_by) VALUES ($1, $2, $3, $4) ON CONFLICT (page_key) DO UPDATE SET page_name = EXCLUDED.page_name`,

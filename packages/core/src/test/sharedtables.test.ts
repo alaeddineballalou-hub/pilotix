@@ -41,6 +41,24 @@ test('startup upgrades a shared database from before the notification inbox', as
       { definition: 'FOREIGN KEY (shop_id, order_id) REFERENCES orders(shop_id, id) ON DELETE CASCADE' },
       { definition: 'PRIMARY KEY (shop_id, hash)' },
     ]);
+    // AI Spy per product (142): a product's competitors, found with its shop; the shops kept without a product
+    const keys = async (table: string) =>
+      (
+        await pg.query<{ definition: string }>(
+          `SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = $1::regclass AND contype IN ('f', 'p') ORDER BY contype`,
+          [`public.${table}`],
+        )
+      ).rows.map((r) => r.definition);
+    assert.deepEqual(await keys('spy_comp'), [
+      'FOREIGN KEY (shop_id, product_id) REFERENCES products(shop_id, id) ON DELETE CASCADE',
+      'PRIMARY KEY (shop_id, product_id, page_key)',
+    ]);
+    assert.deepEqual(await keys('spy_shop'), ['PRIMARY KEY (shop_id, page_key)']);
+    const cols = await pg.query<{ c: string }>(
+      `SELECT table_name || '.' || column_name AS c FROM information_schema.columns
+       WHERE table_schema = 'public' AND (table_name, column_name) IN (('spy_ads', 'sorted_at'), ('spy_ads', 'changed'), ('spy_ads', 'kept_at'), ('spy_watch', 'niche')) ORDER BY 1`,
+    );
+    assert.deepEqual(cols.rows.map((r) => r.c), ['spy_ads.changed', 'spy_ads.kept_at', 'spy_ads.sorted_at', 'spy_watch.niche']);
   } finally {
     await pg.close();
   }

@@ -659,9 +659,10 @@ test('per product: each product its own competitors; « Tous » and its 4 button
   const gk = (page: string) => t.ads.filter((a) => a.pageName === page).map((a) => a.gkey);
   for (const p of ['ShopA', 'ShopB', 'ShopC', 'ShopD', 'ShopE']) assert.ok(gk(p).length, `${p} waits in « Tous »`);
   assert.ok(t.ads.every((a) => a.tagBy !== 'person' && !a.own), 'nobody sorted them yet (the AI’s guess shows)');
-  // the 4 buttons (« Pas intéressé » on two ads at once)
+  // the 4 buttons (« Pas intéressé » on two ads at once); the ad sent to another product was saved (« Garder ») before
   await c('spy.sort', mk, { productId: pou, gkeys: gk('ShopA'), as: 'same' });
   await c('spy.sort', mk, { productId: pou, gkeys: gk('ShopB'), as: 'like' });
+  await c('spy.keep', mk, { productId: pou, gkey: gk('ShopC')[0], on: true });
   const moved = await c('spy.sort', mk, { productId: pou, gkeys: gk('ShopC'), as: 'move', toProductId: lit });
   assert.deepEqual(moved, { sorted: 1, moved: 1 });
   await c('spy.sort', mk, { productId: pou, gkeys: gk('ShopD'), as: 'nohave' });
@@ -679,15 +680,32 @@ test('per product: each product its own competitors; « Tous » and its 4 button
   assert.deepEqual([ad(vp, 'ShopC'), ad(vp, 'ShopD'), ad(vp, 'ShopE')], [undefined, undefined, undefined], 'moved away, on the shop page only, gone');
   const vl = await c('spy.view', mk, { productId: lit });
   assert.deepEqual([ad(vl, 'ShopC')?.tag, ad(vl, 'ShopC')?.followed, ad(vl, 'ShopA')], ['same', true, undefined]);
+  assert.ok(vl.ads.find((a) => a.pageName === 'ShopC')?.keptAt, '« Garder » goes with the ad');
   const hidden = await c('spy.hidden', mk, { productId: pou });
-  assert.deepEqual([hidden.filter((a) => a.pageName === 'ShopE').length, hidden.some((a) => a.pageName === 'ShopD')], [2, false]);
+  assert.deepEqual([hidden.filter((a) => a.pageName === 'ShopE').length, hidden.some((a) => a.pageName === 'ShopD'), hidden.some((a) => a.pageName === 'ShopC')], [2, false, false]);
   assert.equal(Number((await db.query(`SELECT count(*) AS n FROM spy_shop WHERE page_key = 'p-ShopD'`))[0].n), 1, '« On ne l’a pas »: on its shop’s page');
 
-  // the next search: a « Pas intéressé » ad stays gone even edited; another shop's edited ad is « Modifiée », the same ad
-  await c('spy.ingest', mk, { productId: pou, keyword: 'poussette', count: 2, ads: [raw('850000005', 'ShopE', 'Jouet E nouveau 2900 دج'), raw('850000007', 'ShopF', 'Poussette F 9900 دج')] });
-  await c('spy.ingest', mk, { productId: pou, keyword: 'poussette', count: 1, ads: [raw('850000007', 'ShopF', 'Poussette F, prix cassé 8900 دج')] });
+  // the next search: a « Pas intéressé » ad stays gone even edited, an ad sent to another product does not come back
+  // (edited or not); another shop's edited ad is « Modifiée », the same ad
+  await c('spy.ingest', mk, {
+    productId: pou,
+    keyword: 'poussette',
+    count: 3,
+    ads: [raw('850000005', 'ShopE', 'Jouet E nouveau 2900 دج'), raw('850000007', 'ShopF', 'Poussette F 9900 دج'), raw('850000003', 'ShopC', 'Lit C')],
+  });
+  await c('spy.ingest', mk, { productId: pou, keyword: 'poussette', count: 2, ads: [raw('850000007', 'ShopF', 'Poussette F, prix cassé 8900 دج'), raw('850000003', 'ShopC', 'Lit C, nouveau')] });
   t = await c('spy.tous', mk, { productId: pou });
   assert.ok(!t.ads.some((a) => a.pageName === 'ShopE'), 'Pas intéressé: gone for good');
+  assert.ok(!t.ads.some((a) => a.pageName === 'ShopC'), 'Autre produit: it stays on the other product');
+  assert.ok(!(await c('spy.view', mk, { productId: pou })).ads.some((a) => a.pageName === 'ShopC'));
+  assert.ok(!(await c('spy.hidden', mk, { productId: pou })).some((a) => a.pageName === 'ShopC'));
+  await c('spy.compRemove', mk, { productId: pou, pageKey: 'p-ShopC' });
+  assert.ok(!(await c('spy.tous', mk, { productId: pou })).ads.some((a) => a.pageName === 'ShopC'), 'not back with « Retirer »');
+  assert.deepEqual(
+    (await c('spy.shop', mk, { pageKey: 'p-ShopC' })).ads.map((a) => [a.productId, a.tag]),
+    [[lit, 'same']],
+    '« Par concurrent »: once, on its new product',
+  );
   const f = t.ads.filter((a) => a.pageName === 'ShopF');
   assert.equal(f.length, 1, 'the edited ad is the same ad');
   assert.deepEqual([f[0].changed?.text, f[0].changed?.price, f[0].price], [true, { from: 9900, to: 8900 }, 8900]);
@@ -714,6 +732,39 @@ test('per product: each product its own competitors; « Tous » and its 4 button
   await assert.rejects(c('spy.sort', mk, { productId: pou, gkeys: [f[0].gkey], as: 'move' }), /Choisissez le produit/);
   await assert.rejects(c('spy.sort', mk, { productId: pou, gkeys: [f[0].gkey], as: 'move', toProductId: pou }), /déjà ce produit/);
   await assert.rejects(c('spy.sort', mk, { productId: pou, gkeys: ['nope#1'], as: 'same' }), /introuvable/);
+  await assert.rejects(c('spy.follow', mk, { pageKey: 'p-ShopX', pageName: 'ShopX', productId: 999999, on: true }), /Produit introuvable/);
+});
+
+test('an edited copy: one copy of two gets a new text → two ads, none « Modifiée » again and again', async () => {
+  const ech = Number((await db.query(`SELECT id FROM products WHERE sku = 'PX-ECH'`))[0].id);
+  const raw = (id: string, text: string) =>
+    fromLibrary(item(id, 'ShopG', text, { page_id: 'p-ShopG', snapshot: { page_name: 'ShopG', body: { text }, link_url: 'https://shopg.shop-test.dz/p', cards: [] } })) as RawAd;
+  const g = async () =>
+    (await c('spy.tous', mk, { productId: ech })).ads
+      .filter((a) => a.pageName === 'ShopG')
+      .map((a) => [a.body, [...a.adIds].sort(), !!a.changed?.text] as const)
+      .sort((x, y) => x[0].localeCompare(y[0]));
+  const search = (b: string) => c('spy.ingest', mk, { productId: ech, keyword: 'écharpe', count: 2, ads: [raw('870000001', 'Écharpe G 3500 دج'), raw('870000002', b)] });
+  await search('Écharpe G 3500 دج');
+  assert.deepEqual(await g(), [['Écharpe G 3500 دج', ['870000001', '870000002'], false]], 'two copies of one ad: one ad');
+  // the shop changes the text of its second copy only: two ads now, each with its own copy; again: nothing changes
+  for (const n of [1, 2]) {
+    await search('Écharpe G, livraison gratuite 3500 دج');
+    assert.deepEqual(
+      await g(),
+      [
+        ['Écharpe G 3500 دج', ['870000001'], false],
+        ['Écharpe G, livraison gratuite 3500 دج', ['870000002'], false],
+      ],
+      `search ${n}`,
+    );
+  }
+  // that copy edited again: that ad is « Modifiée », the other one is not
+  await search('Écharpe G, livraison 48h 3500 دج');
+  assert.deepEqual(await g(), [
+    ['Écharpe G 3500 دج', ['870000001'], false],
+    ['Écharpe G, livraison 48h 3500 دج', ['870000002'], true],
+  ]);
 });
 
 test('« Par concurrent »: each competitor once, all its ads, each product saying how it is sorted', async () => {
