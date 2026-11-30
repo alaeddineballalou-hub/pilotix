@@ -218,11 +218,15 @@ function Form({ p, productId }: { p: Page | null; productId?: number }) {
     const pagePrice = view.price === '' ? null : Math.round(Number(view.price) || 0);
     const shown = pagePrice ?? c.price;
     const hide = view.stockMode === 'hide';
-    // as the server draws them: the variant's own price when it is not the page's, sold out ones marked (when asked)
-    const variants = c.variants.map((x) => {
-      const price = pagePrice ?? x.price ?? c.price;
-      return { id: x.id, title: x.title, ...(price !== shown ? { price } : {}), ...(hide && x.available !== null && x.available <= 0 ? { out: true } : {}) };
-    });
+    // as the server draws them: the variant's own price when it is not the page's, sold out ones marked (when asked),
+    // the ones turned OFF always sold out, each in its place
+    const variants = [
+      ...c.variants.map((x) => {
+        const price = pagePrice ?? x.price ?? c.price;
+        return { id: x.id, title: x.title, ...(price !== shown ? { price } : {}), ...(hide && x.available !== null && x.available <= 0 ? { out: true } : {}) };
+      }),
+      ...(c.offVariants ?? []).map((x) => ({ id: x.id, title: x.title, out: true })),
+    ].sort((a, b) => a.id - b.id);
     const v: LandingView = {
       slug: view.slug || 'apercu',
       title: view.title.trim() || c.name,
@@ -233,7 +237,7 @@ function Form({ p, productId }: { p: Page | null; productId?: number }) {
       descImages: Object.fromEntries(landingDescriptionImageIds(view.description).flatMap((k) => (descImgs[k] ? [[k, { src: descImgs[k].src, srcset: `${descImgs[k].src} 480w`, thumb: descImgs[k].thumb, w: descImgs[k].w, h: descImgs[k].h }]] : []))),
       variantLabel: view.variantLabel.trim() || 'اللون',
       variants,
-      soldOut: hide && c.soldOut,
+      soldOut: (hide && c.soldOut) || !!c.allOff,
       images: (() => {
         const f = photoSet ? followProduct(view.images, photoSet) : { keep: view.images.map((_, i) => i), add: [] };
         return [

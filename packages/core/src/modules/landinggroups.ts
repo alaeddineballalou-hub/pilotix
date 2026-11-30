@@ -115,7 +115,7 @@ async function renderRow(ctx: Ctx, g: GroupRowIn, o: Pick<HtmlOpts, 'mode' | 'im
       price: numOrNull(l.price) ?? pc.price,
       oldPrice: numOrNull(l.old_price),
       image,
-      soldOut: (l.stock_mode === 'hide' || stopOut) && pc.soldOut,
+      soldOut: ((l.stock_mode === 'hide' || stopOut) && pc.soldOut) || pc.allOff,
       tab: it.tab,
       note: it.note,
       badge: it.badge,

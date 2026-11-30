@@ -307,6 +307,12 @@ export async function productContext(db: Db, productId: number) {
   const variants = vars
     .filter((v: any) => v.active && v.title !== '')
     .map((v: any) => ({ id: num(v.id), title: String(v.title), titleAr: String(v.title_ar ?? ''), price: numOrNull(v.price), available: service ? null : num(v.available), photo: (v.photo as string | null) || null }));
+  // turned OFF in Produits: the page still lists them, as sold out (the owner's choice, 30 Nov 2026); never ordered
+  const offVariants = vars
+    .filter((v: any) => !v.active && v.title !== '')
+    .map((v: any) => ({ id: num(v.id), title: String(v.title), titleAr: String(v.title_ar ?? '') }));
+  // every variant OFF: nothing left to sell, the page says so (as when everything is sold out)
+  const allOff = !variants.length && offVariants.length > 0;
   const plain = vars.find((v: any) => v.title === '');
   const fees = await clientHomeFees(db, p.fee_grid);
   // a size with its own delivery price list (Gestion › Prix de livraison, « par taille »): the page shows its prices
@@ -329,7 +335,10 @@ export async function productContext(db: Db, productId: number) {
     active: !!p.active,
     fixedPrice: !!p.fixed_price,
     variants,
-    options: splitOptions(p.options, variants),
+    offVariants,
+    allOff,
+    // the OFF variants' values listed too (greyed by the page) when they fit the options, else as before
+    options: (offVariants.length ? splitOptions(p.options, [...variants, ...offVariants]) : null) ?? splitOptions(p.options, variants),
     plainVariantId: plain ? num(plain.id) : null,
     soldOut,
     fees,
@@ -384,14 +393,19 @@ const pageLogo = (url: string | null) => (url && url.length <= 60_000 ? url : nu
 /** The price of one piece: the page's own price (a promotion) first, then the variant's, then the product's. */
 const unitPriceOf = (pagePrice: number | null, pc: ProductCtx, variantId: number | null) => pagePrice ?? pc.variants.find((v) => v.id === variantId)?.price ?? pc.price;
 
-/** The variants as the page shows them: their price when it is not the page's, sold out ones marked (when asked). */
+/**
+ * The variants as the page shows them: their price when it is not the page's, sold out ones marked (when asked), and
+ * the ones turned OFF always marked sold out, each in its place in the product's order.
+ */
 function viewVariants(l: any, pc: ProductCtx, hide: boolean): LandingView['variants'] {
   const page = numOrNull(l.price);
   const shown = page ?? pc.price;
-  return pc.variants.map((v) => {
+  const on = pc.variants.map((v) => {
     const price = unitPriceOf(page, pc, v.id);
     return { id: v.id, title: v.title, ...(v.titleAr ? { label: v.titleAr } : {}), ...(price !== shown ? { price } : {}), ...(hide && v.available !== null && v.available <= 0 ? { out: true } : {}) };
   });
+  const off = pc.offVariants.map((v) => ({ id: v.id, title: v.title, ...(v.titleAr ? { label: v.titleAr } : {}), out: true }));
+  return [...on, ...off].sort((a, b) => a.id - b.id);
 }
 
 // ---------------------------------------------------------------- challenge (signed; proves the page was served, and when)
@@ -596,7 +610,7 @@ export async function landingPage(ctx: Ctx, slug: string, o: HtmlOpts): Promise<
     variantLabel: l.variant_label || 'اللون',
     variants: viewVariants(l, pc, hide),
     ...(pc.options ? { options: pc.options } : {}),
-    soldOut: hide && pc.soldOut,
+    soldOut: (hide && pc.soldOut) || pc.allOff,
     images: viewImages(refs, await imageRows(ctx.db, refs, !o.imgBase), o.imgBase),
     fees: pc.fees,
     ...(Object.keys(pc.variantFee).length ? { feeSets: pc.feeSets, variantFee: pc.variantFee } : {}),
@@ -1359,9 +1373,10 @@ async function recordSubmission(ctx: Ctx, db: Db, i: z.infer<typeof SubmitInput>
     },
     (['relaxed', 'normal', 'strict'].includes(l.fraud_level) ? l.fraud_level : 'normal') as FraudLevel,
   );
-  // a form the page itself would never send (no wilaya, no commune, no variant when there are some): a script.
+  // a form the page itself would never send (no wilaya, no commune, no variant when there are some, a variant turned
+  // OFF, every variant OFF: the page shows them sold out): a script.
   // A variant sold out since the page opened is still a real customer: it is ordered (the agent sets « sans stock »).
-  if (!wilayaId || !i.commune.trim() || (pc.variants.length && pieces.some((p) => !p.variant))) {
+  if (!wilayaId || !i.commune.trim() || (pc.variants.length && pieces.some((p) => !p.variant)) || pc.allOff) {
     result.reasons.unshift({ code: 'form_invalid', points: 100 });
     result.score = 100;
     result.verdict = 'block';
@@ -2437,7 +2452,9 @@ export const landingProcs = {
     return {
       // the product's photos the page follows (with their HD photo: the editor shows its 320 px copy)
       photos: set ?? { photo: null, hd: null, variants: [] },
-      name: pc.name, price: pc.price, photo: pc.photo, fixedPrice: pc.fixedPrice, variants: pc.variants, soldOut: pc.soldOut, fees: pc.fees, feeSets: pc.feeSets, variantFee: pc.variantFee, shopName: pc.shopName, shopLogo: pc.shopLogo, bits: LANDING_POW_BITS };
+      name: pc.name, price: pc.price, photo: pc.photo, fixedPrice: pc.fixedPrice, variants: pc.variants, soldOut: pc.soldOut, fees: pc.fees, feeSets: pc.feeSets, variantFee: pc.variantFee, shopName: pc.shopName, shopLogo: pc.shopLogo, bits: LANDING_POW_BITS,
+      // the variants turned OFF: the preview lists them sold out, as the page does; all OFF: the page says sold out
+      offVariants: pc.offVariants, allOff: pc.allOff };
   }),
 
   'landing.freeSlug': proc([...WHO], z.object({ name: z.string().max(200), sku: z.string().max(120).optional(), id: id.optional() }), async (ctx, i) => ({
