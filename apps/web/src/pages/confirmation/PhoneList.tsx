@@ -3,7 +3,7 @@
 import { CANCEL_REASONS, type Order } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { LastCallCell } from '../../ui/LastCallCell';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HeldChip } from './hold';
 import { da, when, wilayaName } from '../../lib/format';
@@ -287,7 +287,11 @@ export function PickToggle(p: { on: boolean; allOn: boolean; onToggle: () => voi
  * « Assigner » on phones, several orders at once: the ticked orders to one agent (the phone's own list of names), or
  * back to nobody. Fixed at the bottom of the screen while ticking.
  */
-export function PickBar(p: { n: number; options: { value: string; label: string }[]; anyAgent: boolean; onGive: (value: string | null) => Promise<unknown> | void }) {
+/** A choice of the phone's list: `group` puts it under a title (« Votre agence », « Votre équipe »), `ic` / `av` / `sub`
+ *  draw an icon or a person's initials and a small line (ui/SelectPicker). */
+export type PickOption = { value: string; label: string; group?: string; ic?: string; av?: string; sub?: string };
+
+export function PickBar(p: { n: number; options: PickOption[]; anyAgent: boolean; onGive: (value: string | null) => Promise<unknown> | void; placeholderHidden?: boolean }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const run = async (v: string | null) => {
@@ -307,12 +311,23 @@ export function PickBar(p: { n: number; options: { value: string; label: string 
         <Icon name="userplus" />
         <span>{t('confirmation.ph.give')}</span>
         <select value="" disabled={none || busy} aria-label={t('confirmation.tb.assign')} onChange={(e) => e.target.value && void run(e.target.value)}>
-          <option value="">{t('confirmation.tb.assign')}</option>
-          {p.options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
+          <option value="" hidden={p.placeholderHidden}>
+            {t('confirmation.tb.assign')}
+          </option>
+          {pickGroups(p.options).map((g, gi) => {
+            const opts = g.items.map((o) => (
+              <option key={o.value} value={o.value} data-ic={o.ic} data-av={o.av} data-sub={o.sub}>
+                {o.label}
+              </option>
+            ));
+            return g.title ? (
+              <optgroup key={`g${gi}`} label={g.title}>
+                {opts}
+              </optgroup>
+            ) : (
+              <Fragment key={`g${gi}`}>{opts}</Fragment>
+            );
+          })}
         </select>
       </label>
       <button type="button" className="pxp-pb-rm" disabled={none || !p.anyAgent || busy} aria-label={t('confirmation.tb.removeAgent')} title={t('confirmation.tb.removeAgent')} onClick={() => void run(null)}>
@@ -320,6 +335,17 @@ export function PickBar(p: { n: number; options: { value: string; label: string 
       </button>
     </div>
   );
+}
+
+/** The choices one after the other, the ones of a same title together. */
+function pickGroups(options: PickOption[]): { title?: string; items: PickOption[] }[] {
+  const out: { title?: string; items: PickOption[] }[] = [];
+  for (const o of options) {
+    const last = out[out.length - 1];
+    if (last && last.title === o.group) last.items.push(o);
+    else out.push({ title: o.group, items: [o] });
+  }
+  return out;
 }
 
 /** The opened order, full screen: header with the customer and the call buttons, then everything editable (Detail, phone mode). */

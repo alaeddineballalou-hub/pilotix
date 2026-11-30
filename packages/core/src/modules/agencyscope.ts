@@ -254,20 +254,26 @@ const swapPair: Gate = (ctx, i) => ownOrders(ctx, [...nums(i?.fromId), ...nums(i
 
 /**
  * « Attribuer »: the agency's chief and its chefs d'équipe give the agency's orders to one of its own confirmation
- * agents here (one given the products of those orders), or take them back (nobody's). Never to the store's team.
+ * agents here (Confirmation), or its alerts to one of its own suivi agents (Suivi, the owner, 30 Nov 2026) — one given
+ * the products of those orders — or take them back (nobody's). Never to the store's team.
  */
-const give: Gate = async (ctx, i) => {
-  if (!agencyLead(ctx)) throw forbidden('Seul le chef de l’agence ou un chef d’équipe donne les commandes');
-  const ids = [...new Set(nums(i?.ids))];
-  await ownOrders(ctx, ids);
-  if (i?.agentId === null || i?.agentId === undefined) return;
-  const p = (await ctx.db.query(`SELECT name, agency_products FROM profiles WHERE id = $1 AND active AND agency_id = $2 AND 'confirmation' = ANY(roles)`, [i.agentId, agencyOf(ctx)]))[0];
-  if (!p) throw forbidden('Cette personne n’est pas un agent de confirmation de votre agence chez ce vendeur');
-  const products = idsOrNull(p.agency_products);
-  if (!products) return;
-  const out = (await ctx.db.query('SELECT ref FROM orders WHERE id = ANY($1) AND (route_product_id IS NULL OR NOT (route_product_id = ANY($2))) LIMIT 1', [ids, products]))[0];
-  if (out) throw bad(`${p.name} ne travaille pas sur le produit de ${out.ref}`);
-};
+const giveTo =
+  (role: 'confirmation' | 'suivi'): Gate =>
+  async (ctx, i) => {
+    const what = role === 'suivi' ? { them: 'les alertes', who: 'un agent de suivi' } : { them: 'les commandes', who: 'un agent de confirmation' };
+    if (!agencyLead(ctx)) throw forbidden(`Seul le chef de l’agence ou un chef d’équipe donne ${what.them}`);
+    const ids = [...new Set(nums(i?.ids))];
+    await ownOrders(ctx, ids);
+    if (i?.agentId === null || i?.agentId === undefined) return;
+    const p = (await ctx.db.query(`SELECT name, agency_products FROM profiles WHERE id = $1 AND active AND agency_id = $2 AND $3 = ANY(roles)`, [i.agentId, agencyOf(ctx), role]))[0];
+    if (!p) throw forbidden(`Cette personne n’est pas ${what.who} de votre agence chez ce vendeur`);
+    const products = idsOrNull(p.agency_products);
+    if (!products) return;
+    const out = (await ctx.db.query('SELECT ref FROM orders WHERE id = ANY($1) AND (route_product_id IS NULL OR NOT (route_product_id = ANY($2))) LIMIT 1', [ids, products]))[0];
+    if (out) throw bad(`${p.name} ne travaille pas sur le produit de ${out.ref}`);
+  };
+const give = giveTo('confirmation');
+const giveFollow = giveTo('suivi');
 
 /**
  * A customer the agency calls (one of its orders), or one of the store's confirmation agent's own customers. The id and
@@ -394,6 +400,9 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   'suivi.treat': order('id'),
   'suivi.callResult': order('id'),
   'suivi.unassign': order('id'),
+  // Suivi › « Assigner un agent »: the agency's chiefs give its alerts to its suivi agents (its list: its own people)
+  'suivi.giveTo': lead,
+  'suivi.assign': giveFollow,
   'suivi.act': order('id'),
   'suivi.resolve': order('id'),
   'suivi.stuckDone': order('id'),

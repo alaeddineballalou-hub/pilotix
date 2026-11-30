@@ -289,14 +289,17 @@ async function clash(t: Tenancy, _db: Db, storeId: number, exceptId: number, tas
 }
 
 /**
- * The agencies doing the confirmation of the store (its « Assigner un agent » menu: the seller gives orders to the agency,
- * never to one of its agents). [] in a partner's space, the demo shop or a single-shop server.
+ * The agencies doing one task of the store (its « Assigner un agent » menus, Confirmation and Suivi: the seller gives
+ * orders to the agency, never to one of its agents). [] in a partner's space, the demo shop or a single-shop server.
  */
-export async function confirmationAgencies(ctx: Ctx): Promise<{ id: number; name: string }[]> {
+export async function taskAgencies(ctx: Ctx, task: 'confirmation' | 'suivi'): Promise<{ id: number; name: string }[]> {
   if (!ctx.t || !ctx.shop || ctx.shop.kind === 'agency' || ctx.shop.kind === 'marketer') return [];
   const links = (await ctx.t.platform.query(`${LINK_SQL} WHERE l.store_id = $1 AND l.status = 'active' AND a.kind = 'agency' ORDER BY a.name`, [ctx.shop.id])).map(toLink);
-  return links.filter((L) => L.agencyOk && L.info.tasks.includes('confirmation')).map((L) => ({ id: L.info.agency.id, name: L.info.agency.name }));
+  return links.filter((L) => L.agencyOk && L.info.tasks.includes(task)).map((L) => ({ id: L.info.agency.id, name: L.info.agency.name }));
 }
+
+/** The agencies doing the confirmation of the store (Confirmation › « Assigner un agent »). */
+export const confirmationAgencies = (ctx: Ctx) => taskAgencies(ctx, 'confirmation');
 
 /** The names of the store's agencies, for its screens (an agency's order shows the agency, never its agent). */
 export async function agencyNames(ctx: Ctx): Promise<{ id: number; name: string }[]> {
