@@ -143,7 +143,7 @@ textarea.pxfa-in { min-height: 64px; resize: vertical; }
 .pxfa-rc p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; font-size: 13px; }
 .pxfa-rc p .bji { width: 15px; height: 15px; color: #C2410C; }
 .pxfa-rc p small { flex-basis: 100%; color: var(--muted); font-size: 12px; }
-.pxfa-rc.done { color: #12A150; font-weight: 700; }
-.pxfa-rc.done .bji { color: #12A150; }
+.pxfa-rc.done { margin: 0; flex-wrap: nowrap; align-items: flex-start; gap: 6px; color: #12A150; font-size: 13px; font-weight: 700; }
+.pxfa-rc.done .bji { width: 15px; height: 15px; flex: none; margin-top: 1px; color: #12A150; }
 .pxfa-rcf { display: inline-flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .pxfa-rcf input { width: 96px; height: 36px; padding: 0 10px; border: 1.5px solid var(--line); border-radius: 10px; font: inherit; font-weight: 700; background: var(--surface); color: var(--ink); }

@@ -930,7 +930,7 @@ function CourierBlock({ o, d, busy, refresh, withdraw, onModify }: { o: Order; d
                 </span>
                 <span className="pxz-rqt">
                   <span className="pxz-rqh">
-                    <b>{t(`suivi.courier.k.${c.kind}`)}</b>
+                    <b>{c.new.items?.length ? t('suivi.clair.mod.qty') : t(`suivi.courier.k.${c.kind}`)}</b>
                     <span className={`badge ${TONE[c.status]}`}>{t(`suivi.courier.st.${c.status}`, { name })}</span>
                   </span>
                   <span className="pxz-rqv">

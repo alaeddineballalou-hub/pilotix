@@ -150,7 +150,7 @@ function Recount({ r }: { r: RecountRow }) {
   if (r.counted !== null)
     return (
       <p className="pxfa-rc done">
-        <Icon name="check" /> {t('faults.recount.counted', { name: r.name, before: r.before ?? 0, counted: r.counted })}
+        <Icon name="check" /> <span>{t('faults.recount.counted', { name: r.name, before: r.before ?? 0, counted: r.counted })}</span>
       </p>
     );
   const can = rightOn('act:stock.move');

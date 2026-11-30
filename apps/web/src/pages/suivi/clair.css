@@ -309,7 +309,8 @@
 .svc-wq-sum > div { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; }
 .svc-wq-sum s { color: var(--muted); font-weight: 600; }
 .svc-wq-total { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 15.5px; font-weight: 800; }
-.svc-wq-amt { display: inline-flex; align-items: center; gap: 6px; }
+.svc-wq-amt { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.svc-wq-amt s { white-space: nowrap; }
 .svc-wq-amt input { width: 104px; height: 38px; padding: 0 10px; border: 1.5px solid #12A150; border-radius: 10px; font: inherit; font-weight: 800; color: #12A150; text-align: end; background: var(--surface); }
 .svc-wq-back { all: unset; align-self: flex-end; color: #2459D6; font-size: 12.5px; font-weight: 700; cursor: pointer; }
 .svc-wq-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
