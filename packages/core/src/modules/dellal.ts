@@ -513,13 +513,16 @@ export function findPlace(text: string): { wilayaId: number; wilaya: string; com
   // longest names first, so "Bordj Bou Arréridj" wins over shorter matches
   const ws = WILAYAS.map((w, i) => ({ id: i + 1, w, k: strip(w) })).sort((a, b) => b.k.length - a.k.length);
   for (const w of ws) if (new RegExp(`(^|[^a-z])${w.k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z])`).test(t)) return { wilayaId: w.id, wilaya: w.w, commune: null };
-  // every name of a commune: official, Arabic, and the names it was known by (the official list, 30 Nov 2026)
-  const cs = COMMUNE_LIST.flatMap((c) => [c.fr, ...c.old].filter((n) => !/[\u0600-\u06FF]/.test(n)).map((n) => ({ wid: c.wilaya, fr: c.fr, ars: [c.ar, ...c.old].filter((a) => /[\u0600-\u06FF]/.test(a)), k: strip(n) })))
+  // every name of a commune: official, Arabic, and the names it was known by (the official list, 30 Nov 2026); dashes
+  // read as spaces on both sides (« Ait-Chafaa » is « ait chafaa »)
+  const dash = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const td = dash(t);
+  const cs = COMMUNE_LIST.flatMap((c) => [c.fr, ...c.old].filter((n) => !/[\u0600-\u06FF]/.test(n)).map((n) => ({ wid: c.wilaya, fr: c.fr, ars: [c.ar, ...c.old].filter((a) => /[\u0600-\u06FF]/.test(a)), k: dash(strip(n)) })))
     .filter((c) => c.k.length >= 4)
     .sort((a, b) => b.k.length - a.k.length);
   for (const c of cs) {
     const re = new RegExp(`(^|[^a-z])${c.k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z])`);
-    if (re.test(t) || c.ars.some((a) => !!a && text.includes(a))) return { wilayaId: c.wid, wilaya: WILAYAS[c.wid - 1], commune: c.fr };
+    if (re.test(td) || c.ars.some((a) => !!a && text.includes(a))) return { wilayaId: c.wid, wilaya: WILAYAS[c.wid - 1], commune: c.fr };
   }
   return null;
 }

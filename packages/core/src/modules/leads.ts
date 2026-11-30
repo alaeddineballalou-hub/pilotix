@@ -175,7 +175,8 @@ function sameName(text: string): number[] {
   const k = strip(words(text));
   if (!k) return [];
   const t = text.trim();
-  return [...new Set(COMMUNE_LIST.filter((c) => [c.fr, c.ar, ...c.old].some((n) => strip(n) === k || n === t)).map((c) => c.wilaya))];
+  // both sides cleaned the same way: official names may have dashes (« Ain-Benian », Aïn Defla)
+  return [...new Set(COMMUNE_LIST.filter((c) => [c.fr, c.ar, ...c.old].some((n) => strip(words(n)) === k || n === t)).map((c) => c.wilaya))];
 }
 
 /** Where the customer lives: the wilaya (and commune) Pilotix understood, or the wilayas to choose from. */

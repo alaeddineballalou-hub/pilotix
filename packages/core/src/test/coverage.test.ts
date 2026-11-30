@@ -37,10 +37,11 @@ test('a company with an API whose tariffs were never imported goes on « À corr
 test('a commune written another way is matched by sound when only one commune fits; none fits: left empty for the agent', async () => {
   assert.equal(soundKey('Bab Ezzouar'), soundKey('Bab Azzouar'));
   for (const [text, to] of [
-    ['bab-azzouar', 'Bab Azzouar'],
-    ['باب الزوار', 'Bab Azzouar'],
-    ['Bab Ezzouar', 'Bab Azzouar'],
-    ['bab ezouar', 'Bab Azzouar'],
+    // the official name since 30 Nov 2026 (Pilotix wrote « Bab Azzouar » before; it is still found)
+    ['bab-azzouar', 'Bab Ezzouar'],
+    ['باب الزوار', 'Bab Ezzouar'],
+    ['Bab Azzouar', 'Bab Ezzouar'],
+    ['bab ezouar', 'Bab Ezzouar'],
     ['Bordj el Kifane', 'Bordj El Kiffan'],
     ['Kuba', 'Kouba'],
   ] as const)
@@ -53,7 +54,8 @@ test('a commune written another way is matched by sound when only one commune fi
   });
   const a = await order(16, 'Bab Ezouar');
   const ra = (await db.query('SELECT commune, company_id FROM orders WHERE id = $1', [a.id]))[0];
-  assert.deepEqual([ra.commune, Number(ra.company_id)], ['Bab Azzouar', own], 'the official name saved, Pilot follows the rule');
+  // the rule still written with Pilotix's old name « Bab Azzouar » covers it (by the commune's number)
+  assert.deepEqual([ra.commune, Number(ra.company_id)], ['Bab Ezzouar', own], 'the official name saved, Pilot follows the rule');
   const b = await order(16, 'Cité 1200 logements');
   assert.equal((await db.query('SELECT commune FROM orders WHERE id = $1', [b.id]))[0].commune, '', 'not matched: empty, the agent asks');
   await call('pilot.save', admin, { mode: 'manual', rules: [], clashes: [] });
