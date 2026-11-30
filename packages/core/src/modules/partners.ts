@@ -165,7 +165,6 @@ const partnerView = (r: any, s: PartnerStats, posts: number) => ({
   /** what one delivered order cost in ads ($) */
   perDeliveredUsd: s.delivered ? Math.round((s.spendUsd / s.delivered) * 100) / 100 : null,
 });
-export type PartnerView = ReturnType<typeof partnerView>;
 
 const contentView = (r: any) => ({
   id: String(r.content_id),

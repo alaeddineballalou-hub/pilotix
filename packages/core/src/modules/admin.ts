@@ -7,7 +7,7 @@ import { Db, iso, isoOrNull, num } from '../db';
 import { effectiveGrid, withNewWilayas } from '../newwilayas';
 import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
 import { can } from './rights';
-import { DEFAULT_SETTINGS, getSetting, setSetting, SettingsMap } from '../settings';
+import { DEFAULT_SETTINGS, getSetting, setSetting } from '../settings';
 import { sendInPreview } from './notify';
 import { createOrder } from './orders';
 import { usersProcs } from './users';
@@ -688,8 +688,5 @@ export const adminProcs = {
   }),
 };
 
-// keep the types handy for the web (pages/admin)
-export type PayrollResult = Awaited<ReturnType<typeof computePayroll>>;
-export type ShopSettings = SettingsMap['shop'];
 void iso;
 void forbidden;

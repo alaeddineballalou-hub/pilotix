@@ -17,9 +17,6 @@ import { sharedSellersMany } from '../platform/reputation';
 export type { ClientFacts, ClientLevel, ClientReasonCode, ClientScore, ScoreRules } from '@pilotix/shared';
 export { scoreClient } from '@pilotix/shared';
 
-/** where a customer starts (the recommended points) */
-export const CLIENT_BASE = DEFAULT_SCORE_RULES.base;
-
 /** The shop's points, whole (a missing one is the recommended one). */
 export async function scoreRules(db: Db): Promise<ScoreRules> {
   return normalizeScoreRules(await getSetting(db, 'clientScore'));

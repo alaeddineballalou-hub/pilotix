@@ -78,8 +78,6 @@ export interface ProductOption {
   name: string;
   values: string[];
 }
-/** Between the option values in a variant's name: « 12P / ROSE / Fille ». */
-export const OPTION_SEP = ' / ';
 export interface StockLine extends StockRow {
   productActive: boolean;
   variantActive: boolean;

@@ -100,7 +100,6 @@ const importRow = z.object({
   lastOrderAt: z.string().max(40).nullable().optional(),
   blacklisted: z.boolean().optional(),
 });
-export type ImportCustomerRow = z.input<typeof importRow>;
 /** the most lines one call takes (the page sends a big file in parts) */
 export const IMPORT_CUSTOMERS_MAX = 1000;
 const isoDay = (s: string | null | undefined) => {

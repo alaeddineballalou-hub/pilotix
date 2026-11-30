@@ -227,7 +227,6 @@ async function listGroups(db: Db, ids?: number[]) {
     };
   });
 }
-export type LandingGroupRow = Awaited<ReturnType<typeof listGroups>>[number];
 
 async function checkInput(db: Db, i: GroupIn) {
   // a page's or another group's address, now or before (its old links lead there): not this one's

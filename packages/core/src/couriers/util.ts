@@ -1,7 +1,7 @@
 // HTTP and text helpers for the courier adapters (server only: global fetch).
 import { communesOf } from '@pilotix/shared';
 import { AppError } from '../rpc';
-import { assertPublicAddress, publicFetch } from '../publicfetch';
+import { publicFetch } from '../publicfetch';
 
 export class CourierError extends AppError {
   /** the company refused the keys (401 / 403): its own answer, as it said it (shown as it is when it matters) */
@@ -92,16 +92,6 @@ export interface HttpOpts {
   timeout?: number;
   /** an address a shop typed itself (« API personnalisée »): never a redirect (every address is public-only anyway) */
   publicOnly?: boolean;
-}
-
-// ---------------------------------------------------------------- addresses a shop types (never the server's own network)
-/** Refuses an address that is not public http(s) (a shop's « API personnalisée » must never reach the server's network). */
-export async function assertPublicUrl(who: string, raw: string): Promise<void> {
-  try {
-    await assertPublicAddress(raw, who);
-  } catch (e: any) {
-    throw new CourierError(e?.message ?? `${who} : adresse de l’API refusée`, 400);
-  }
 }
 
 /**

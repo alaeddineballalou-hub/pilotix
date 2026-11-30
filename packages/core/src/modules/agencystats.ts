@@ -59,7 +59,6 @@ const line = (): Line => ({ received: 0, confirmed: 0, cancelled: 0, invalid: 0,
 const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
 /** The rates of a line: confirmation of what was decided, delivery of what came to an end. */
 const withRates = (l: Line) => ({ ...l, confRate: ratio(l.confirmed, l.confirmed + l.cancelled), deliveryRate: ratio(l.delivered, l.delivered + l.returned), upsellRate: ratio(l.upsells, l.delivered) });
-export type Rated = ReturnType<typeof withRates>;
 
 const inR = (v: unknown, r: R) => {
   if (!v) return false;

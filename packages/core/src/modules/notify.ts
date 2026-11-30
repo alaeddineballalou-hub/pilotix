@@ -895,7 +895,6 @@ async function settingsView(ctx: Ctx) {
     },
   };
 }
-export type NotifySettingsView = Awaited<ReturnType<typeof settingsView>>;
 
 // ---------------------------------------------------------------- actions
 const id = z.number().int().positive();

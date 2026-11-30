@@ -39,8 +39,6 @@ const KNOWN_ANSWERS = new Map<string, RegExp>([
   ['claude.com', /^\/api\/mcp\/auth_callback$/],
   ['chatgpt.com', /^\/(?:connector_platform_oauth_redirect|connector\/oauth\/[A-Za-z0-9_-]{1,128})$/],
 ]);
-/** The sites those addresses are on. */
-export const MCP_KNOWN_HOSTS = [...KNOWN_ANSWERS.keys()];
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 /** an access key lives one hour */
 export const ACCESS_SECONDS = 3600;

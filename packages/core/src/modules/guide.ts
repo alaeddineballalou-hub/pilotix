@@ -138,10 +138,8 @@ export const GuideInput = z.object({
   fit: z.object({ age: text().default(''), weight: text().default(''), measures: text().default('') }).default({}),
   lang: z.enum(GUIDE_LANGS).optional(),
 });
-export type GuideInputT = z.input<typeof GuideInput>;
 
 export const EMPTY_FIT: GuideFit = { age: '', weight: '', measures: '' };
-export const EMPTY_GUIDE: ProductGuide = { brief: '', strengths: [], faq: [], doubts: [], upsell: '', upsellIds: [], never: [], sizes: [], fit: EMPTY_FIT, lang: 'fr' };
 /** Is something written in the small size guide. */
 export const fitFilled = (f: GuideFit | null | undefined) => !!f && !!(f.age || f.weight || f.measures);
 
@@ -458,9 +456,3 @@ export const productDescription = async (db: Db, id: number): Promise<string> =>
 
 /** SQL: does this product (alias) have a guide. */
 export const HAS_GUIDE = (alias: string) => `EXISTS (SELECT 1 FROM product_guides g WHERE g.product_id = ${alias}.id)`;
-
-/** Ids of the products that have a guide, among these. */
-export async function guideIds(db: Db, ids: number[]): Promise<Set<number>> {
-  if (!ids.length) return new Set();
-  return new Set((await db.query('SELECT product_id FROM product_guides WHERE product_id = ANY($1)', [ids])).map((r) => num(r.product_id)));
-}

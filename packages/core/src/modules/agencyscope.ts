@@ -184,7 +184,6 @@ export const listScopeSql = (ctx: Ctx, alias = 'o') => rowScopeSql(ctx, alias) |
 
 /** `sql` with one more condition (WHERE … AND cond), for queries written with a WHERE already or none. */
 export const andSql = (cond: string) => (cond ? ` AND ${cond}` : '');
-export const whereSql = (cond: string) => (cond ? ` WHERE ${cond}` : '');
 
 // ---------------------------------------------------------------- what an agency's agent may call inside a store
 type Gate = (ctx: Ctx, input: any) => Promise<void> | void;
