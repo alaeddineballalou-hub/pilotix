@@ -19,7 +19,6 @@ export function SpyDetail({ ad, v, autoPlay = false, noTags = false }: { ad: Spy
   const { t } = useTranslation();
   const productId = v.product.id;
   const follow = useAction('spy.follow');
-  const hide = useAction('spy.hide', { success: t('spy.d.hiddenOk') });
   const analyze = useAction('spy.analyze', { success: (r) => (r.demo ? t('spy.ai.offToast') : t('spy.ai.done', { count: r.analyzed })) });
   if (!ad)
     return (
@@ -33,11 +32,8 @@ export function SpyDetail({ ad, v, autoPlay = false, noTags = false }: { ad: Spy
   const real = ad.source !== 'demo';
   const site = real && ad.linkType === 'site' ? webHref(ad.linkUrl) : null;
   const text = [ad.title, ad.body].filter(Boolean).join('\n');
-  const toggleFollow = () =>
-    follow.mutate(
-      { pageKey: ad.pageKey, pageName: ad.pageName, productId, on: !ad.followed },
-      { onSuccess: () => toast(ad.followed ? t('spy.d.unfollowed') : t('spy.d.followed'), 'ok') },
-    );
+  // a shop becomes a competitor of this product here; it stops being one from its tab (« Retirer de ce produit », asked first)
+  const addComp = () => follow.mutate({ pageKey: ad.pageKey, pageName: ad.pageName, productId, on: true }, { onSuccess: () => toast(t('spy.d.followed'), 'ok') });
   return (
     <section className="card spy-dcard" aria-live="polite" aria-labelledby="spy-d-t">
       <div className="spy-d-head">
@@ -56,11 +52,16 @@ export function SpyDetail({ ad, v, autoPlay = false, noTags = false }: { ad: Spy
           </div>
         </div>
         <div className="spy-d-actions">
-          {!ad.own && (
-            <button type="button" className={`btn small ${ad.followed ? 'spy-on' : ''}`} aria-pressed={ad.followed} disabled={follow.isPending} onClick={toggleFollow}>
-              <Icon name={ad.followed ? 'check' : 'bell'} /> {ad.followed ? t('spy.d.following') : t('spy.d.follow')}
-            </button>
-          )}
+          {!ad.own &&
+            (ad.followed ? (
+              <span className="badge t-ok spy-isc">
+                <Icon name="check" /> {t('spy.d.following')}
+              </span>
+            ) : (
+              <button type="button" className="btn small" disabled={follow.isPending} onClick={addComp}>
+                <Icon name="bell" /> {t('spy.d.follow')}
+              </button>
+            ))}
           {real && (
             <a className="btn small" href={adUrl(ad.adId)} target="_blank" rel="noopener noreferrer">
               <Icon name="external" /> {t('spy.d.fb')}
@@ -70,11 +71,6 @@ export function SpyDetail({ ad, v, autoPlay = false, noTags = false }: { ad: Spy
             <a className="btn small" href={site} target="_blank" rel="noopener noreferrer nofollow">
               <Icon name="globe" /> {t('spy.d.site')}
             </a>
-          )}
-          {!ad.own && !noTags && (
-            <button type="button" className="btn small ghost danger" disabled={hide.isPending} onClick={() => hide.mutate({ productId, gkey: ad.gkey, hidden: true })}>
-              <Icon name="eyeoff" /> {t('spy.d.hide')}
-            </button>
           )}
         </div>
       </div>

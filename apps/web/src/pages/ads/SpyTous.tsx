@@ -246,7 +246,7 @@ export function aiPick(a: SpyAd): Pick4 | null {
 }
 
 /** Sorts ads with the 4 buttons; says what happened. */
-function useSorter(productId: number, onDone?: () => void) {
+export function useSorter(productId: number, onDone?: () => void) {
   const { t } = useTranslation();
   const sort = useAction('spy.sort');
   const run = async (ads: SpyAd[], as: SpySort, to?: Product) => {
@@ -349,7 +349,7 @@ function ChangeLine({ c }: { c: NonNullable<SpyAd['changed']> }) {
   );
 }
 
-function TousCard({ ad, productId, products, busy, locked, onSort, onOpen }: { ad: SpyAd; productId: number; products: Product[]; busy: boolean; locked: boolean; onSort: (as: SpySort, to?: Product) => void; onOpen: () => void }) {
+export function TousCard({ ad, productId, products, busy, locked, onSort, onOpen }: { ad: SpyAd; productId: number; products: Product[]; busy: boolean; locked: boolean; onSort: (as: SpySort, to?: Product) => void; onOpen: () => void }) {
   const { t } = useTranslation();
   const ai = aiPick(ad);
   const fresh = !ad.changed && Date.now() - Date.parse(ad.firstSeen) < 7 * DAY;
@@ -378,12 +378,18 @@ function TousCard({ ad, productId, products, busy, locked, onSort, onOpen }: { a
   );
 }
 
-/** « Nouvelle » or « Modifiée », and « En ligne » or « Arrêtée », on the ad's picture. */
-function AdState({ ad, fresh }: { ad: SpyAd; fresh: boolean }) {
+/** « Nouvelle » or « Modifiée » (or the kind: image, video), and « En ligne » or « Arrêtée », on the ad's picture. */
+export function AdState({ ad, fresh, kind }: { ad: SpyAd; fresh: boolean; kind?: boolean }) {
   const { t } = useTranslation();
   return (
     <span className="spy-st">
-      {ad.changed ? <span className="spy-st-chg">{t('spy.st.changed')}</span> : fresh ? <span className="spy-st-new">{t('spy.st.new')}</span> : null}
+      {ad.changed ? (
+        <span className="spy-st-chg">{t('spy.st.changed')}</span>
+      ) : fresh ? (
+        <span className="spy-st-new">{t('spy.st.new')}</span>
+      ) : kind ? (
+        <span className="spy-st-kind">{t(ad.isVideo ? 'spy.video' : 'spy.image')}</span>
+      ) : null}
       <span className={ad.active ? 'spy-st-on' : 'spy-st-off'}>
         <i aria-hidden="true" />
         {t(ad.active ? 'spy.st.on' : 'spy.st.off')}
@@ -553,7 +559,29 @@ function Removed({ productId }: { productId: number }) {
   );
 }
 
-// ---------------------------------------------------------------- an ad in a drawer (« Tous », your own ads)
+// ---------------------------------------------------------------- « Garder »
+/** Saves an ad for this product (or not any more): « Garder » / « Gardée ». */
+export function KeepButton({ ad, productId, wide }: { ad: SpyAd; productId: number; wide?: boolean }) {
+  const { t } = useTranslation();
+  // the drawer's copy of the ad does not refresh: its state follows the click
+  const [on, setOn] = useState(!!ad.keptAt);
+  useEffect(() => setOn(!!ad.keptAt), [ad.keptAt]);
+  const keep = useAction('spy.keep', { onDone: (r) => (setOn(!!r.keptAt), toast(t(r.keptAt ? 'spy.keep.saved' : 'spy.keep.removed'), 'ok')) });
+  return (
+    <button
+      type="button"
+      className={`btn small spy-keep ${on ? 'on' : ''} ${wide ? 'wide' : ''}`}
+      aria-pressed={on}
+      disabled={keep.isPending}
+      title={t(on ? 'spy.keep.offTip' : 'spy.keep.onTip')}
+      onClick={() => keep.mutate({ productId, gkey: ad.gkey, on: !on })}
+    >
+      <Icon name="bookmark" /> {t(on ? 'spy.keep.on' : 'spy.keep.off')}
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------- an ad in a drawer (« Tous », a competitor's, your own)
 export function AdDrawer({ ad, v, products, onClose }: { ad: SpyAd; v: View; products: Product[]; onClose: () => void }) {
   const { t } = useTranslation();
   useBackLayer(onClose);
@@ -563,8 +591,8 @@ export function AdDrawer({ ad, v, products, onClose }: { ad: SpyAd; v: View; pro
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
   const { run, busy } = useSorter(v.product.id, onClose);
-  // an ad nobody sorted (« Tous »): the 4 buttons on top; a competitor's or the shop's own: the detail only
-  const toSort = !ad.own && ad.tagBy !== 'person' && !ad.followed;
+  // an ad nobody sorted (« Tous », a competitor's new one): the 4 buttons on top; a sorted one or the shop's own: the detail
+  const toSort = !ad.own && ad.tagBy !== 'person';
   return (
     <>
       <div className="drawer-scrim" onClick={onClose} />
@@ -574,6 +602,7 @@ export function AdDrawer({ ad, v, products, onClose }: { ad: SpyAd; v: View; pro
           <b className="grow" dir="auto">
             {ad.pageName}
           </b>
+          {!ad.own && <KeepButton ad={ad} productId={v.product.id} />}
           <button type="button" className="icon-btn" onClick={onClose} aria-label={t('common.close')}>
             <Icon name="x" />
           </button>

@@ -599,6 +599,14 @@ test('videos: Facebook’s link plays while it works; Pilotix keeps a copy of th
   // the browser preview (no server): Facebook's link, never the copy's address
   v = await c('spy.view', mk, { productId: lit });
   assert.deepEqual([by('Vid Other').video, by('Vid Other').videoKept], [again, true]);
+  // « Garder »: a saved ad's video is kept too, though nobody sorted it and its shop is no competitor
+  const saved = link(7, now + 5 * DAY);
+  await c('spy.ingest', mk, { productId: lit, keyword: 'lit vidéo', count: 1, ads: [fromLibrary(vid('850000015', 'Vid Saved', 'Lit parapluie vidéo E 9900 DA', saved))!] });
+  v = await c('spy.view', mk, { productId: lit });
+  assert.deepEqual(await c('spy.videos', a, {}), { kept: 0, failed: 0 });
+  assert.ok((await c('spy.keep', mk, { productId: lit, gkey: by('Vid Saved').gkey, on: true })).keptAt);
+  assert.deepEqual(await c('spy.videos', a, {}), { kept: 1, failed: 0 });
+  assert.equal(kept.at(-1), saved);
 });
 
 test('the demo: its video ads play the demo’s own films; each product keeps its own competitors’ ones', async () => {
@@ -606,9 +614,9 @@ test('the demo: its video ads play the demo’s own films; each product keeps it
   const videos = v.ads.filter((a) => a.isVideo && a.source === 'demo');
   assert.ok(videos.length >= 3);
   assert.ok(videos.every((a) => a.video === 'demo://spy-video/pou'));
-  // the stroller keeps its competitor Kids Store 213's; Bébé Confort DZ is the travel cot's competitor, not the stroller's:
-  // its stroller ads wait in « Tous », not kept
-  assert.deepEqual([...new Set(videos.filter((a) => a.videoKept).map((a) => a.pageName))], ['Kids Store 213']);
+  // the stroller keeps its competitors Kids Store 213's and Prix Choc Bébé's; Bébé Confort DZ is the travel cot's
+  // competitor, not the stroller's: its stroller ads wait in « Tous », not kept
+  assert.deepEqual([...new Set(videos.filter((a) => a.videoKept).map((a) => a.pageName))].sort(), ['Kids Store 213', 'Prix Choc Bébé']);
   assert.ok(videos.some((a) => a.pageName === 'Bébé Confort DZ' && !a.videoKept));
   const lit = Number((await db.query(`SELECT id FROM products WHERE sku = 'PX-LIT'`))[0].id);
   const lv = (await c('spy.view', mk, { productId: lit })).ads.filter((a) => a.isVideo && a.source === 'demo');
@@ -625,6 +633,13 @@ test('per product: each product its own competitors; « Tous » and its 4 button
   assert.deepEqual([how(pc, 'Prix Choc Bébé'), how(pc, 'Kids Store 213'), how(pc, 'Bébé Confort DZ')], ['follow', 'same', undefined]);
   let lc = await c('spy.comps', mk, { productId: lit });
   assert.deepEqual([how(lc, 'Bébé Confort DZ'), how(lc, 'Prix Choc Bébé')], ['follow', undefined]);
+  // a competitor's tab: his Identiques, his Similaires (not sold by the shop), one saved, the stopped one (earlier
+  // searches in these tests may have stopped others)
+  const pcb = (await c('spy.view', mk, { productId: pou })).ads.filter((a) => a.pageName === 'Prix Choc Bébé');
+  assert.deepEqual(
+    [pcb.filter((a) => a.tag === 'same').length, pcb.filter((a) => a.tag === 'like').length, pcb.filter((a) => a.keptAt).length, pcb.find((a) => a.price === 32900)?.active],
+    [3, 2, 1, false],
+  );
   // « Tous »: the other shops' ads, not the competitors' nor the shop's own; the edited one first
   let t = await c('spy.tous', mk, { productId: pou });
   assert.ok(t.ads.some((a) => a.pageName === 'Douceur Bébé') && t.ads.some((a) => a.pageName === 'Bébé Confort DZ'));
@@ -683,6 +698,11 @@ test('per product: each product its own competitors; « Tous » and its 4 button
   t = await c('spy.tous', mk, { productId: pou });
   assert.ok(t.ads.some((a) => a.pageName === 'ShopA' && a.tag === null));
   assert.equal(how(await c('spy.comps', mk, { productId: pou }), 'ShopA'), undefined);
+  // « Garder »: saved on its product, then taken back; an unknown ad is refused
+  assert.ok((await c('spy.keep', mk, { productId: pou, gkey: f[0].gkey, on: true })).keptAt);
+  assert.ok((await c('spy.tous', mk, { productId: pou })).ads.find((a) => a.gkey === f[0].gkey)?.keptAt);
+  assert.deepEqual(await c('spy.keep', mk, { productId: pou, gkey: f[0].gkey, on: false }), { keptAt: null });
+  await assert.rejects(c('spy.keep', mk, { productId: pou, gkey: 'nope#1', on: true }), /introuvable/);
   // a tag put from the ad's detail sorts it too: Identique makes its shop a competitor, the ad leaves « Tous »
   await c('spy.tag', mk, { productId: pou, gkey: f[0].gkey, tag: 'same' });
   assert.equal(how(await c('spy.comps', mk, { productId: pou }), 'ShopF'), 'same');

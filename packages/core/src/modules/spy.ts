@@ -382,6 +382,8 @@ export interface SpyAd {
   sortedAt: string | null;
   /** what changed since Pilotix last saw it: its text, its link or its price (« Modifiée ») */
   changed: SpyChange | null;
+  /** « Garder »: when a person saved it for this product (null: not saved) */
+  keptAt: string | null;
   score: number;
   scoreParts: ScorePart[];
 }
@@ -557,6 +559,7 @@ function rowToAd(r: any, now: number, followed: Set<string>, others: number, api
     followed: followed.has(pageKey),
     sortedAt: isoOrNull(r.sorted_at),
     changed: (r.changed as SpyChange | null) ?? null,
+    keptAt: isoOrNull(r.kept_at),
     score: sc.total,
     scoreParts: sc.parts,
   };
@@ -939,8 +942,8 @@ async function finishSearch(ctx: Ctx, productId: number, since: string): Promise
 
 // ---------------------------------------------------------------- videos
 /**
- * Pilotix's own copies of the videos the shop cares about: the ads of the shops it follows, and the ads a person tagged
- * (anything but « Pas le même »). Made while Facebook's link still works, a few at a time (the scheduled job, every half
+ * Pilotix's own copies of the videos the shop cares about: the ads of each product's competitors, the ads a person sorted
+ * or tagged (anything but « Pas intéressé ») and the ones a person saved (« Garder »). Made while Facebook's link still works, a few at a time (the scheduled job, every half
  * hour or so), 3 tries per link; a new link (the ad seen again) starts again. Server only: the copies are files on its disk.
  */
 async function keepVideos(ctx: Ctx, max = 6): Promise<{ kept: number; failed: number }> {
@@ -951,14 +954,14 @@ async function keepVideos(ctx: Ctx, max = 6): Promise<{ kept: number; failed: nu
   // a competitor of the ad's own product (each product its own list)
   const followed = new Set((await ctx.db.query(`SELECT product_id, page_key FROM spy_comp`)).map((r: any) => `${num(r.product_id)}|${str(r.page_key)}`));
   const rows = await ctx.db.query(
-    `SELECT product_id, gkey, page_id, page_name, tag, video_url, video_at FROM spy_ads
+    `SELECT product_id, gkey, page_id, page_name, tag, kept_at, video_url, video_at FROM spy_ads
      WHERE is_video AND video_url IS NOT NULL AND video_copy IS NULL AND video_tries < 3 AND NOT own AND (relevant IS NOT FALSE OR tag = 'nohave')
      ORDER BY video_at DESC NULLS LAST LIMIT 400`,
   );
   const due = rows
     .filter(
       (r: any) =>
-        ((r.tag && r.tag !== 'other') || followed.has(`${num(r.product_id)}|${pageKeyOf(r)}`)) && !!fbVideoUrl(r.video_url) && linkFresh(str(r.video_url), r.video_at ? Date.parse(iso(r.video_at)) : null, now),
+        ((r.tag && r.tag !== 'other') || !!r.kept_at || followed.has(`${num(r.product_id)}|${pageKeyOf(r)}`)) && !!fbVideoUrl(r.video_url) && linkFresh(str(r.video_url), r.video_at ? Date.parse(iso(r.video_at)) : null, now),
     )
     .slice(0, max);
   let kept = 0;
@@ -1569,6 +1572,17 @@ export const spyProcs = {
     z.object({ productId: id, gkeys: z.array(z.string().min(1).max(200)).min(1).max(200), as: z.enum(SPY_SORTS), toProductId: id.nullable().optional() }),
     (ctx, i) => sortAds(ctx, i),
   ),
+
+  /** « Garder »: a person saves an ad for this product (or not any more); its video is kept too. */
+  'spy.keep': proc(['marketer'], z.object({ productId: id, gkey: z.string().min(1).max(200), on: z.boolean() }), async (ctx, i) => {
+    const r = await ctx.db.query(`UPDATE spy_ads SET kept_at = $3 WHERE product_id = $1 AND gkey = $2 AND NOT own RETURNING kept_at`, [
+      i.productId,
+      i.gkey,
+      i.on ? new Date(ctx.now()).toISOString() : null,
+    ]);
+    if (!r.length) throw notFound('Pub introuvable');
+    return { keptAt: isoOrNull(r[0].kept_at) };
+  }),
 
   /** « Retirer de ce produit »: the shop is no longer a competitor of this product; its ads go back to « Tous ». */
   'spy.compRemove': proc(['marketer'], z.object({ productId: id, pageKey: z.string().min(1).max(200) }), async (ctx, i) => {

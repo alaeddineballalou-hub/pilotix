@@ -525,7 +525,11 @@
     "active_other": "{{count}} pubs en ligne",
     "empty": "Aucune pub de ce concurrent pour ce produit pour l’instant.",
     "ads_one": "{{count}} pub",
-    "ads_other": "{{count}} pubs"
+    "ads_other": "{{count}} pubs",
+    "sub_one": "Concurrent de ce produit · {{count}} pub en ligne",
+    "sub_other": "Concurrent de ce produit · {{count}} pubs en ligne",
+    "stopped_one": "{{count}} arrêtée",
+    "stopped_other": "{{count}} arrêtées"
   },
   "tous": {
     "title": "Tous · les boutiques que vous ne suivez pas encore",
@@ -594,5 +598,20 @@
     "none": "Aucun produit.",
     "nohave": "On ne l’a pas",
     "nohaveSub": "la pub reste chez ce concurrent"
+  },
+  "grp": {
+    "todo": "Nouvelles · à trier",
+    "todoNote": "Ses pubs que personne n’a encore triées : Identique, Similaire, Autre produit ou Pas intéressé.",
+    "same": "Identiques à {{product}}",
+    "like": "Similaires · vous ne les vendez pas"
+  },
+  "keep": {
+    "off": "Garder",
+    "on": "Gardée",
+    "onTip": "Garder cette pub pour ce produit (Pilotix garde aussi sa vidéo)",
+    "offTip": "Ne plus garder cette pub",
+    "saved": "Pub gardée pour ce produit",
+    "removed": "Pub retirée de vos pubs gardées",
+    "filter": "Gardées"
   }
 }
