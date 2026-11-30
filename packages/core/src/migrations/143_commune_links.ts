@@ -5,7 +5,8 @@
 //    sits beside it.
 //  - courier_communes: each delivery company's own commune for each official commune (a company that gives its list by
 //    API: ZR, Yalidine, Ecotrack…). One line per company and commune: the company's commune (its id and name), how it
-//    was linked (« auto »: Pilotix alone, two proofs agreeing; « hand »: a person, kept as it is) and its state (« ok »,
+//    was linked (« auto »: Pilotix alone, two proofs agreeing; « hand »: a person, kept as it is; « flag »: the company
+//    said the commune is wrong, a person links it again) and its state (« ok »,
 //    « check »: a person links it once, « none »: the company has no such commune, « gone »: it no longer has the one it
 //    was linked to). A parcel leaves only with an « ok » line's commune (couriers/load.ts).
 // Safe to run on any server (IF NOT EXISTS). On the live server delivery_companies already has its shop-scoped key

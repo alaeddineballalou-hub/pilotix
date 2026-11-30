@@ -9,6 +9,8 @@
 //           once (« Lier »); until then no order is confirmed to that company at home in that commune;
 //  - none:  the company has no commune like it (or a person said « Pas chez eux »);
 //  - gone:  the company no longer has the commune it was linked to (seen when its list is read again).
+// « how »: auto (Pilotix alone), hand (a person), flag (the company said the commune is wrong — « Commune erronée »
+// twice, or it saved another one: to check until a person links it again, whatever the next readings say).
 // Pilotix links alone only when two proofs agree: the same name (official or an old one) and, when the company gives
 // Arabic names, an Arabic name that agrees; or the same sound and the same Arabic name. One company commune is never
 // linked alone to two of ours. A person's link is never changed by Pilotix, only marked « gone » when the company drops
@@ -35,7 +37,7 @@ export type LinkState = 'ok' | 'check' | 'none' | 'gone';
 export interface LinkRow {
   code: number;
   wilaya: number;
-  how: 'auto' | 'hand';
+  how: 'auto' | 'hand' | 'flag';
   state: LinkState;
   extId: string | null;
   extName: string | null;
@@ -47,7 +49,7 @@ export interface LinkRow {
 const rowOf = (r: any): LinkRow => ({
   code: num(r.commune_code),
   wilaya: num(r.wilaya_id),
-  how: r.how === 'hand' ? 'hand' : 'auto',
+  how: r.how === 'hand' ? 'hand' : r.how === 'flag' ? 'flag' : 'auto',
   state: (['ok', 'check', 'none', 'gone'].includes(r.state) ? r.state : 'check') as LinkState,
   extId: r.ext_id ?? null,
   extName: r.ext_name ?? null,
@@ -207,9 +209,14 @@ export async function ensureLinks(
   if (!list.length) return rows;
   o.onList?.(list);
   const under = courierWilaya(co.kind as CourierKind, wilaya);
-  const next = new Map<number, { state: LinkState; ext: ExtCommune | null; why: string | null; how: 'auto' | 'hand' }>();
+  const next = new Map<number, { state: LinkState; ext: ExtCommune | null; why: string | null; how: LinkRow['how'] }>();
   for (const c of ours) {
     const r = rows.get(c.code);
+    if (r?.how === 'flag') {
+      // the company said it was wrong: to check until a person links it again
+      next.set(c.code, { state: 'check', ext: r.extId || r.extName ? { id: r.extId ?? '', name: r.extName ?? '', ar: r.extAr } : null, why: r.why, how: 'flag' });
+      continue;
+    }
     if (r?.how === 'hand') {
       // a person's link: kept as it is; only marked gone when the company dropped that commune (back when it returns)
       const state: LinkState = r.state === 'none' ? 'none' : onList(list, r.extId, r.extName) ? 'ok' : 'gone';
@@ -310,7 +317,7 @@ export async function flagLink(ctx: Ctx, companyId: number, wilayaId: number | n
   if (!c) return false;
   const r = (
     await ctx.db.query(
-      `UPDATE courier_communes SET state = 'check', how = 'auto', why = $3, changed_at = now() WHERE company_id = $1 AND commune_code = $2 AND state = 'ok' RETURNING commune_code`,
+      `UPDATE courier_communes SET state = 'check', how = 'flag', why = $3, changed_at = now() WHERE company_id = $1 AND commune_code = $2 AND state = 'ok' RETURNING commune_code`,
       [companyId, c.code, why.slice(0, 300)],
     )
   )[0];

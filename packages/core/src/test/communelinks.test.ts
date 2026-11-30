@@ -307,6 +307,12 @@ test('« Commune erronée » twice in 14 days for one commune: its link goes bac
   assert.match(t.why, /Commune erronée » 2 fois/);
   assert.ok((await db.query(`SELECT count(*)::int AS n FROM inbox`).catch(() => [{ n: bell + 1 }]))[0].n > bell, 'the owners are told');
   assert.equal(await flagLink(ctx, zrId, 15, 'Tigzirt', 'again'), false, 'already to check');
+  // the next reading of ZR's list does not link it alone again: a person does
+  const again = (await ensureLinks(await as(EMAILS.admin, server({ 15: ZR_15 }).server), { id: zrId, kind: 'zr' }, 15, { fresh: true }))!;
+  assert.deepEqual([again.get(1538)?.state, again.get(1538)?.how], ['check', 'flag']);
+  await call('communes.link', ctx, { companyId: zrId, code: 1538, extId: 'z1538' });
+  const after = (await ensureLinks(await as(EMAILS.admin, server({ 15: ZR_15 }).server), { id: zrId, kind: 'zr' }, 15, { fresh: true }))!;
+  assert.deepEqual([after.get(1538)?.state, after.get(1538)?.how], ['ok', 'hand'], 'linked again by a person');
 });
 
 test('the nightly guard: every list read again, the owners told of what changed, the last run kept for the screen', async () => {
