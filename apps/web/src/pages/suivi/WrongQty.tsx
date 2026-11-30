@@ -28,9 +28,9 @@ export function WrongQty({ o, company, onClose }: { o: Order; company: string; o
   const missingValue = lines.reduce((t2, l) => t2 + (l.qty - (got[l.id!] ?? l.qty)) * l.unitPrice, 0);
   const pieces = o.items.reduce((t2, i) => t2 + (i.id && got[i.id] !== undefined ? got[i.id] : i.qty), 0);
   // the server's limits (parcels.ts › wrongQty): never more than the pieces received + the delivery, never under the
-  // delivery (the discount is kept, up to the products' price)
+  // delivery (the discount is kept, up to the products' price) — unless the order already asked less than its delivery
   const newSub = o.subtotal - missingValue;
-  const floor = Math.min(o.deliveryFee, o.total);
+  const floor = o.total >= o.deliveryFee ? o.deliveryFee : 0;
   const ceil = newSub + o.deliveryFee;
   const proposed = Math.min(ceil, Math.max(floor, o.total - missingValue));
   const [typed, setTyped] = useState<string | null>(null);

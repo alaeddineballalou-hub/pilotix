@@ -488,11 +488,12 @@ async function wrongQty(ctx: Ctx, i: z.infer<typeof WrongQtyIn>) {
   const missingValue = changed.reduce((t: number, l: any) => t + (num(l.qty) - got.get(num(l.id))!) * num(l.unit_price), 0);
   if (i.amount === total && missingValue > 0) throw bad('Des pièces manquent : le montant à encaisser doit baisser');
   // the new price is the pieces received + the delivery, less a discount (applyChange): never more than that (the
-  // delivery fee is kept as it is), never under the delivery itself (the products at 0 at most)
+  // delivery fee is kept as it is), never under the delivery itself (the products at 0 at most) — unless the order
+  // already asked less than its delivery (a discount larger than the products): then any lower price
   const fee = num(o.delivery_fee);
   const newSub = lines.reduce((t: number, l: any) => t + (got.get(num(l.id)) ?? num(l.qty)) * num(l.unit_price), 0);
   if (i.amount > newSub + fee) throw bad(`Le montant ne peut pas dépasser les pièces reçues + la livraison (${da(newSub + fee)})`);
-  if (i.amount < Math.min(fee, total)) throw bad(`Le montant ne peut pas être plus bas que la livraison (${da(fee)})`);
+  if (total >= fee && i.amount < fee) throw bad(`Le montant ne peut pas être plus bas que la livraison (${da(fee)})`);
   const nameOf = (l: any) => (l.variant_title ? `${l.name} ${l.variant_title}` : String(l.name));
   const old: ChangeValues = { amount: total, items: changed.map((l: any) => ({ id: num(l.id), name: nameOf(l), qty: num(l.qty) })) };
   const next: ChangeValues = { amount: i.amount, items: changed.map((l: any) => ({ id: num(l.id), name: nameOf(l), qty: got.get(num(l.id))! })) };

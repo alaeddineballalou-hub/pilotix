@@ -226,3 +226,13 @@ test('one count of a product closes every line still open for it in that depot',
   await assert.rejects(call('depot.recount', depot, { id: rb, counted: shown + 5 }), /Déjà recompté/);
   assert.equal(await stockOf(a.variantId, a.wh), shown + 2, 'counted once');
 });
+
+test('an order that already asked less than its delivery can still go lower', async () => {
+  const p = await twoPieces();
+  // 2 × 2 350, delivery 600, discount 4 800: 500 to collect
+  await db.query(`UPDATE orders SET delivery_fee = 600, discount = 4800, total = 500 WHERE id = $1`, [p.id]);
+  const suivi = await as(EMAILS.suivi);
+  await assert.rejects(call('parcel.wrongQty', suivi, { orderId: p.id, items: [{ id: p.itemId, qty: 1 }], amount: 500 }), /doit baisser/);
+  const ch: any = await call('parcel.wrongQty', suivi, { orderId: p.id, items: [{ id: p.itemId, qty: 1 }], amount: 250 });
+  assert.equal(ch.status, 'pending');
+});
