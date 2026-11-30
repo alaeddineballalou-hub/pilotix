@@ -21,6 +21,15 @@ Canonical: `shared/index.ts` — `CONF_STATUSES` :53, `CONF_TODO` :66, `CONF_DON
 `FOLLOW_ON_ROAD` :84, `FOLLOW_FINAL` :88, `FOLLOW_LOCKED` :107, tones `CONF_TONE` :59 / `FOLLOW_TONE` :79. There are no
 SQL `CHECK` constraints on `conf_status` / `follow_status` in the migrations.
 
+**C-03a (30 Nov 2026).** New shared groups `CONF_CONFIRMED` (confirmed, no_stock), `FOLLOW_TO_PREPARE` (to_prepare,
+prepared), `FOLLOW_DELIVERED` (delivered, exchanged), `FOLLOW_BACK` (returning, returned). These JS/TS copies now read
+the shared constants (same values): `confirmation.ts` `CANCELLED_LIKE`, `PREP`, `ROUTE`, `OK`, `BACK` (= `FOLLOW_BACK` +
+`lost`, as before); `rights.ts` `BAD_CONF`; `marketers.ts` `CONF_CLOSED`, `FOLLOW_CLOSED`, `CONF_DONE`; `catalog.ts`
+`LEFT`; `delivery.ts` `TO_SHIP`; web `admin/Statuts.tsx` default tones, `confirmation/shared.ts` `choiceAllowed`,
+`confirmation/StatusDialog.tsx` toast tone, `sav/PhoneSav.tsx` `DELIVERED` / `ON_ROAD`, `boutiques/all.tsx` counts.
+`core/src/test/statusgroups.test.ts` pins every group. Still to do: the **Differs** rows (left as they are), the SQL
+`IN (…)` literals and the inline lists inside functions (C-03d). Line numbers below are from 05f5ee2f.
+
 ### 1.1 `CONF_DONE_BAD` (cancelled, duplicate, wrong_number, fake)
 | Place | Note | |
 |---|---|---|
