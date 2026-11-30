@@ -72,7 +72,7 @@ The next run applies it.
 - Answer: A — local test data, remove them (30 Nov 2026). Done by the autopilot: both files removed from git, `*.rdb` added to `.gitignore` (git history not rewritten).
 
 ### D8 — « Sans stock » orders: the customer's « confirmed » message when stock comes back
-- Status: open
+- Status: closed
 - Holds: C-03c-fix (part D8)
 - Why it needs you: it changes what customers receive. Found by C-03c (`docs/duplication.md` §2): an order confirmed
   « sans stock » gets no « confirmed » WhatsApp/SMS, and when stock comes back it goes to « À préparer » by itself
@@ -82,7 +82,7 @@ The next run applies it.
 - Answer: A (1 Dec 2026, the owner in chat).
 
 ### D9 — Swap: message to the customer who receives the swapped parcel
-- Status: open
+- Status: closed
 - Holds: C-03c-fix (part D9)
 - Why it needs you: it changes what customers receive. Found by C-03c: after a « Swap », order B is « En livraison »
   with A's parcel, but B's customer gets no « en livraison » / « stop-desk » message (a normal « En livraison » sends
@@ -92,7 +92,7 @@ The next run applies it.
 - Answer: A (1 Dec 2026, the owner in chat).
 
 ### D10 — « ↶ Annuler » of a « Retournée » that already sent « sans stock » orders to the depot
-- Status: open
+- Status: closed
 - Holds: C-03c-fix (part D10)
 - Why it needs you: stock. Found by C-03c: a return puts its pieces back in stock and sends the oldest « sans stock »
   orders that need them to « À préparer ». Undoing that return takes the pieces out of stock again, but those orders
@@ -103,7 +103,7 @@ The next run applies it.
 - Answer: A (1 Dec 2026, the owner in chat).
 
 ### D11 — Status lists that are almost a shared group but give a different answer
-- Status: open
+- Status: closed
 - Holds: — (nothing waits; found by C-03d2, `docs/duplication.md` §1.1–1.7 « Differs » rows)
 - Why it needs you: unifying any of them changes a count or a page merchants see. Examples: the « doubles » metric
   (`server/watchers.ts`) leaves `wrong_number` in; the board's `INVALID` leaves `cancelled` out; « en route » counts
