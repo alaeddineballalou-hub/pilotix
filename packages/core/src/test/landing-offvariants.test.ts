@@ -10,6 +10,7 @@ import { EMAILS, setup } from './harness';
 
 let db: Db;
 let admin: Ctx;
+let marketer: Ctx;
 let productId: number;
 let vids: number[];
 const SLUG = 'poussette-off';
@@ -19,14 +20,15 @@ before(async () => {
   const s = await setup(200);
   db = s.db;
   admin = await s.as(EMAILS.admin);
+  marketer = await s.as(EMAILS.marketer);
   const rows = await db.query(`SELECT p.id, v.id AS vid FROM products p JOIN product_variants v ON v.product_id = p.id WHERE p.sku = 'PX-POU' AND v.title <> '' ORDER BY v.id`);
   productId = Number(rows[0].id);
   vids = rows.map((r: any) => Number(r.vid));
   assert.ok(vids.length >= 2, 'the stroller has several colours');
-  await call('landing.save', await s.as(EMAILS.marketer), { productId, slug: SLUG, title: 'عربة أطفال', color: '#db2777', price: 9950, description: '- خفيفة' });
+  await call('landing.save', marketer, { productId, slug: SLUG, title: 'عربة أطفال', color: '#db2777', price: 9950, description: '- خفيفة' });
 });
 
-const html = async () => ((await call('landing.html', admin, { slug: SLUG, mode: 'live', post: '/o', geo: '/g/', imgBase: null })) as any).html as string;
+const html = async (slug = SLUG) => ((await call('landing.html', admin, { slug, mode: 'live', post: '/o', geo: '/g/', imgBase: null })) as any).html as string;
 const setActive = (ids: number[], on: boolean) => db.query('UPDATE product_variants SET active = $2 WHERE id = ANY($1)', [ids, on]);
 const solve = (ch: string) => {
   for (let n = 0; ; n++) if (zeroBits(sha256Hex(`${ch}:${n}`)) >= LANDING_POW_BITS) return String(n);
@@ -87,6 +89,11 @@ test('every variant OFF: the page says sold out and takes no order', async () =>
   assert.deepEqual(await call('landing.submit', admin, late), { ok: true });
   assert.equal(await ordersOf(late.phone), 0);
   assert.ok(JSON.stringify((await blockedOf(late.phone))?.reasons ?? []).includes('form_invalid'));
+  // a group page that holds it shows it sold out
+  const mine = Number((await db.query('SELECT id FROM landing_pages WHERE slug = $1', [SLUG]))[0].id);
+  const other = Number((await db.query('SELECT id FROM landing_pages WHERE active AND slug <> $1 ORDER BY id LIMIT 1', [SLUG]))[0].id);
+  await call('landing.groupSave', marketer, { slug: 'groupe-off', title: 'كل المنتجات', subtitle: 'اختر المنتج', theme: 'grid', items: [{ pageId: mine }, { pageId: other }] });
+  assert.match(await html('groupe-off'), new RegExp(`class="it out[^"]*"[^>]*href="${SLUG}\\?g=groupe-off"`));
   // ON again: the page sells again
   await setActive(vids, true);
   assert.ok((await html()).includes('<form id="f"'));
