@@ -12,7 +12,7 @@ moving rules to one place, not changing them. Scan stays on everywhere.
 | ID | Task | Needs | Decisions | Risk | Status | Commit / evidence |
 |---|---|---|---|---|---|---|
 | C-01 | Duplication + unused-code register → `docs/duplication.md`: every business rule defined in more than one place (order statuses, transitions, permissions, feature flags, fees, API shapes, wilaya maps…) with all file:line locations; unused files/exports found with Knip (dev-only tool) and checked for dynamic imports, workers, config, extensions, mobile before listing as unused. | P0-01 | — | normal | done | 67036b2f · `docs/duplication.md` · checks green (1456 pass, 1 skipped), reviewed by Sonnet (approved, fixes applied) |
-| P0-02 | (moved up) Baseline — see Phase 0. | P0-01 | — | normal | todo | |
+| P0-02 | (moved up) Baseline — see Phase 0. | P0-01 | — | normal | done | a5b3a058 · see Phase 0 row |
 | P0-08 | (moved up) CI order journey test — see Phase 0. Safety net before C-02…C-06. | P0-02 | — | high | todo | |
 | C-02 | Remove confirmed-unused code from C-01, small batches, one area per change. Typecheck, tests, build and smoke test unchanged. | C-01, P0-08 | — | normal | todo | |
 | C-03 | Order statuses + transitions: one canonical definition (status list, allowed from→to, who may do it) in `packages/core` or `packages/shared`; every server and web caller uses it; duplicates deleted. Same behavior as today. | C-01, P0-08 | — | high | todo | |
@@ -25,7 +25,7 @@ moving rules to one place, not changing them. Scan stays on everywhere.
 | ID | Task | Needs | Decisions | Risk | Status | Commit / evidence |
 |---|---|---|---|---|---|---|
 | P0-01 | Read-only discovery → `docs/system-map.md` (apps, packages, mobile, DB, migrations, jobs, routes, roles, feature flags, couriers, CI, environments; where each business rule lives + duplicates). Reuse `docs/AUDIT_2026-10.md`, `docs/LEGACY_INVENTORY.md`. | — | — | normal | done | c3f6149e · `docs/system-map.md` · checks green (1450 pass, 1 skipped), reviewed by Sonnet (approved round 2) |
-| P0-02 | Baseline at a pinned commit → `docs/baseline.md`: install, typecheck, test, build, CI scripts results; slowest critical pages/APIs on local staging. | P0-01 | — | normal | todo | |
+| P0-02 | Baseline at a pinned commit → `docs/baseline.md`: install, typecheck, test, build, CI scripts results; slowest critical pages/APIs on local staging. | P0-01 | — | normal | done | a5b3a058 · `docs/baseline.md` at 010e30b9 · checks green (1456 pass, 1 skipped), reviewed by Sonnet (approved, nits applied). Page/API timings Unmeasured (no Docker/PostgreSQL on the PC): measured after P0-05 |
 | P0-03 | Ranked issue register → `docs/issues.md` (critical/high/medium/low, file, impact, fix). | P0-01 | — | normal | todo | |
 | P0-04 | Fill AGENTS.md §5 owners and §10 missing commands from the map. | P0-01 | — | normal | todo | |
 | P0-05 | Local staging script: compose + migrate + `seed:demo` + smoke test, one command → `scripts/staging-local.sh`, documented. | P0-02 | — | normal | todo | |

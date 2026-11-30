@@ -12,7 +12,7 @@ Any later task that claims "faster", "fixed" or "no regression" compares against
 
 | Step | Command | Result | Time (wall) | Notes |
 |---|---|---|---|---|
-| Install | `npm ci` | ✅ pass | 9 s (warm npm cache) | 364 packages. Warnings: `cron-parser@4.9.0` deprecated; `esbuild@0.21.5` and `msgpackr-extract@3.0.6` install scripts not yet in `allowScripts`. Full audit: 4 vulnerabilities (2 moderate, 2 high), see §4. |
+| Install | `npm ci` | ✅ pass | 9 s (warm npm cache; cold install unmeasured) | 364 packages. Warnings: `cron-parser@4.9.0` deprecated; `esbuild@0.21.5` and `msgpackr-extract@3.0.6` install scripts not yet in `allowScripts`. Full audit: 4 vulnerabilities (2 moderate, 2 high), see §4. |
 | Typecheck | `npm run typecheck` | ✅ pass, 0 errors | 66 s | Builds `shared` + `core`, then `tsc --noEmit` for server and web. |
 | Tests | `npm test` | ✅ pass | 462 s (test runner: 440 s) | **1457 tests, 1456 pass, 0 fail, 1 skipped**, 7 suites, 218 test files in `packages/core/src/test/`. In-process PostgreSQL (`@electric-sql/pglite`). |
 | Build | `npm run build` | ✅ pass | 76 s | shared → core → server → web (extension zips, `tsc --noEmit`, `vite build`). Warnings in §3. |
@@ -25,7 +25,8 @@ The one skipped test is intentional: « attack simulator » runs only with `RUN_
 ## 2. CI at the pinned time
 
 `Pilotix CI` (`build.yml`) on `main`: the last 19 completed runs (28–30 Nov 2026, from `3f02330f` to `05f5ee2f`) all
-concluded **success**. The run for the pinned commit `010e30b9` was still in progress when measured.
+concluded **success** (query:
+`https://api.github.com/repos/alaeddineballalou-hub/pilotix/actions/workflows/build.yml/runs?branch=main&per_page=20`). The run for the pinned commit `010e30b9` was still in progress when measured.
 No known failing CI job to track at this commit.
 
 CI jobs: `caddy` (Caddyfile validate) · `core` (`npm test`) · `server` (PostgreSQL 16 + Redis 7, migrate, `seed:demo`,
@@ -69,7 +70,7 @@ Full `npm audit` (dev included): 4 (2 moderate, 2 high). Listed for the issue re
 1. **No lint** step anywhere (ROADMAP Phase 0 item 7 asks for one).
 2. **No order journey test required in CI** yet beyond the smoke test — that is P0-08.
 3. **`apps/extension` tests** exist but are not run by `npm test` or CI.
-4. **Node version gap**: CI and production images use Node 22 (`apps/server/Dockerfile`, `deploy/web.Dockerfile`:
+4. **Node version gap**: CI and the server and web images use Node 22 (`apps/server/Dockerfile`, `deploy/web.Dockerfile`:
    `node:22-alpine`); this PC runs Node 26; `engines` says `>=20`. The local numbers above may differ from CI.
 5. **Slow test suite**: 440 s. Slowest tests (local): « borders and rows to ignore » 128 s; « demo data includes every
    demo account… » 39 s; « returns: under 55 % delivered is urgent… » 36 s; « attack test… » 28 s; « the demo store
