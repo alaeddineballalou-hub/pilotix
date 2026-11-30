@@ -2,14 +2,15 @@
 // the SMS it sent the customer, its livreur, the customer's return risk, and modification requests — price, home ↔
 // stop desk, address / commune, phone — sent to the courier, followed, and applied to the order once the courier
 // accepts. In the browser preview the courier is simulated from Pilotix's own data.
-import { CourierKind, FOLLOW_FINAL, FollowStatus, normalizePhone, WILAYAS } from '@pilotix/shared';
+import { CourierKind, FOLLOW_FINAL, FollowStatus, normalizePhone, origOf, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { word } from '../couriers/demo';
 import { KINDS } from '../couriers/kinds';
 import type { ChangeInput, ChangeState, ParcelInfo } from '../couriers/types';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc, withActionLock } from '../rpc';
-import { addEvent, setCourierCost } from './orders';
+import { addEvent, readOrig, setCourierCost, upsellFor } from './orders';
+import { reportWrongQty } from './faults';
 
 const id = z.number().int().positive();
 const isDemo = (ctx: Ctx) => !ctx.server;
@@ -29,6 +30,9 @@ export interface ChangeValues {
   address?: string;
   phone?: string;
   phone2?: string | null;
+  /** « Mauvaise quantité »: the order's lines and their pieces (before: what was sent on the order; after: what the
+   *  customer got — 0 takes the line off) */
+  items?: { id: number; name: string; qty: number }[];
 }
 export interface ParcelChange {
   id: number;
@@ -226,16 +230,41 @@ async function applyChange(ctx: Ctx, ch: any) {
       vals.push(v);
       sets.push(`${col} = $${vals.length + 1}`);
     };
-    if (n.amount != null && n.amount !== num(o.total)) {
+    // « Mauvaise quantité »: the pieces the customer got (a line at 0 leaves the order), then the products' price again
+    let s = num(o.subtotal);
+    let oldLines: any[] = [];
+    if (n.items?.length) {
+      oldLines = await tx.query('SELECT id, product_id, variant_id, qty, unit_price, is_upsell FROM order_items WHERE order_id = $1 ORDER BY id', [o.id]);
+      for (const it of n.items) {
+        if (it.qty <= 0) await tx.query('DELETE FROM order_items WHERE id = $1 AND order_id = $2', [it.id, o.id]);
+        else await tx.query('UPDATE order_items SET qty = $3 WHERE id = $1 AND order_id = $2', [it.id, o.id, it.qty]);
+      }
+      s = num((await tx.query('SELECT coalesce(sum(qty * unit_price), 0)::int AS s FROM order_items WHERE order_id = $1', [o.id]))[0]?.s);
+      put('subtotal', s);
+    }
+    let discount = num(o.discount);
+    if (n.amount != null && (n.amount !== num(o.total) || n.items?.length)) {
       // a lower price is a discount; a higher one goes on the delivery fee
-      const s = num(o.subtotal);
       const fee = num(o.delivery_fee);
-      if (n.amount <= s + fee) put('discount', s + fee - n.amount);
+      if (n.amount <= s + fee) put('discount', (discount = s + fee - n.amount));
       else {
-        put('discount', 0);
+        put('discount', (discount = 0));
         put('delivery_fee', n.amount - s);
       }
       put('total', n.amount);
+    }
+    if (n.items?.length) {
+      // the upsell against what the customer first ordered: only the pieces delivered are paid (the owner's choice,
+      // 30 Nov 2026); what he first ordered is kept once (an older order: its lines as they were sent)
+      const nowLines = await tx.query('SELECT id, product_id, variant_id, qty, unit_price FROM order_items WHERE order_id = $1 ORDER BY id', [o.id]);
+      const line = (r: any) => ({ productId: num(r.product_id), variantId: numOrNull(r.variant_id), qty: num(r.qty), unitPrice: num(r.unit_price) });
+      const kept = readOrig(o.orig_items);
+      const orig = kept ?? origOf(oldLines.map((r) => ({ ...line(r), isUpsell: !!r.is_upsell })));
+      const up = upsellFor(!!o.is_exchange, orig, kept ? num(o.orig_discount) : num(o.discount), nowLines.map(line), discount);
+      put('has_upsell', up.value > 0);
+      put('upsell_value', up.value);
+      for (const [k, r] of nowLines.entries()) await tx.query('UPDATE order_items SET is_upsell = $2 WHERE id = $1', [r.id, up.flags[k] ?? false]);
+      if (!kept) await tx.query('UPDATE orders SET orig_items = $2::jsonb, orig_discount = $3 WHERE id = $1 AND orig_items IS NULL', [o.id, JSON.stringify(orig), num(o.discount)]);
     }
     if (ch.kind === 'delivery' || ch.kind === 'address') {
       if (n.stopdesk !== undefined) {
@@ -260,11 +289,15 @@ async function applyChange(ctx: Ctx, ch: any) {
 }
 
 const da = (v: number | undefined) => (v == null ? '—' : `${new Intl.NumberFormat('fr-FR').format(v)} DA`);
+/** "Thermomètre frontal 2 → 1" (each line whose pieces change) */
+const qtyText = (o: ChangeValues, n: ChangeValues) =>
+  (n.items ?? []).map((it) => `${it.name} ${o.items?.find((x) => x.id === it.id)?.qty ?? '?'} → ${it.qty}`).join(', ');
 /** "Prix 5 150 DA → 4 800 DA", "Domicile → Stop desk ZR Kouba"… (French: the order's history). */
 export function describe(kind: ChangeKind, o: ChangeValues, n: ChangeValues): string {
   const place = (v: ChangeValues) =>
     v.stopdesk ? `Stop desk ${v.stopdeskName ?? ''}`.trim() : `Domicile ${[wilayaName(v.wilayaId), v.commune, v.address].filter(Boolean).join(', ')}`.trim();
   const amount = n.amount != null && n.amount !== o.amount ? ` · prix ${da(o.amount)} → ${da(n.amount)}` : '';
+  if (n.items?.length) return `mauvaise quantité : ${qtyText(o, n)}${n.amount != null && n.amount !== o.amount ? ` · prix ${da(o.amount)} → ${da(n.amount)}` : ''}`;
   if (kind === 'amount') return `prix ${da(o.amount)} → ${da(n.amount)}`;
   if (kind === 'phone') return `téléphone ${o.phone ?? '—'} → ${n.phone ?? '—'}${n.phone2 ? ` (2e : ${n.phone2})` : ''}`;
   if (kind === 'delivery') return `${place(o)} → ${place(n)}${amount}`;
@@ -403,6 +436,99 @@ async function requestChange(ctx: Ctx, i: z.infer<typeof ChangeIn>) {
   return toChange((await ctx.db.query(`${CHANGES_SQL} WHERE ch.id = $1`, [row.id]))[0]);
 }
 
+const WrongQtyIn = z.object({
+  orderId: id,
+  /** the lines whose pieces the customer did not all get: how many he got (0: none of that line) */
+  items: z.array(z.object({ id, qty: z.number().int().min(0).max(100_000) })).min(1).max(100),
+  /** what the courier collects now (Pilotix proposes the total less the missing pieces; the agent can change it) */
+  amount: z.number().int().min(0).max(10_000_000),
+  note: z.string().trim().max(500).nullable().optional(),
+});
+
+/**
+ * « Mauvaise quantité » (Suivi › Modifier, the owner, 30 Nov 2026: « mark if something was sent with a wrong quantity:
+ * we minus the qty and the price so we do not mismatch the calculation in Pilotix »). The customer got fewer pieces than
+ * the order says:
+ *  1. the new amount goes to the delivery company as a price change (nothing is written if it refuses);
+ *  2. the fault (« Mauvaise quantité ») is written while the order still says what was sent: the rule then names the
+ *     Dépôt (who prepared it) — Dépôt › Erreurs de livraison;
+ *  3. the depot is asked to count each product again (the pieces never left, but the stock took them out when the
+ *     parcel left): Dépôt › Erreurs de livraison, « Recompter » (his choice: « it goes to errors and asks to
+ *     recalculate the qty »);
+ *  4. when the company accepts the new price, the order's pieces and price change together (applyChange): the caisse,
+ *     the stats and the pay (only the pieces delivered are paid: his choice) then match what was delivered.
+ * Only for a company that accepts changes from Pilotix once it has the parcel (ZR); our own livreur's parcel: not here.
+ */
+async function wrongQty(ctx: Ctx, i: z.infer<typeof WrongQtyIn>) {
+  const o = await parcelOf(ctx.db, i.orderId);
+  if (!servesFrom(o)) throw bad('Ce colis n’est pas chez une société qui accepte les demandes de modification depuis Pilotix');
+  if (!o.shipped_at) throw bad('Le colis n’est pas encore parti du dépôt : corrigez la commande avant son départ');
+  if (o.follow_status && FOLLOW_FINAL.includes(o.follow_status)) throw bad('Colis terminé : une mauvaise quantité se règle au SAV');
+  if ((await ctx.db.query(`SELECT 1 FROM parcel_changes WHERE order_id = $1 AND status = 'pending' AND kind <> 'phone'`, [o.id]))[0])
+    throw bad('Une demande attend déjà la réponse de la société pour ce colis');
+  const lines = await ctx.db.query(
+    `SELECT i.id, i.name, i.variant_title, i.variant_id, i.qty, i.unit_price, p.is_service FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY i.id`,
+    [o.id],
+  );
+  const got = new Map<number, number>();
+  for (const it of i.items) {
+    const l = lines.find((x: any) => num(x.id) === it.id);
+    if (!l) throw bad('Ce produit n’est pas dans la commande');
+    if (l.is_service) throw bad(`« ${l.name} » est un service : pas de pièce à compter`);
+    if (it.qty > num(l.qty)) throw bad(`« ${l.name} » : le client ne peut pas en avoir reçu plus que la commande (${num(l.qty)})`);
+    got.set(it.id, it.qty);
+  }
+  const changed = lines.filter((l: any) => got.has(num(l.id)) && got.get(num(l.id))! < num(l.qty));
+  if (!changed.length) throw bad('Rien ne manque : le client a reçu toutes les pièces de la commande');
+  const pieces = lines.reduce((t: number, l: any) => t + (got.get(num(l.id)) ?? num(l.qty)), 0);
+  if (pieces < 1) throw bad('Il doit rester au moins une pièce : un colis vide n’est pas une mauvaise quantité');
+  const total = num(o.total);
+  if (i.amount > total) throw bad('Moins de pièces : le montant à encaisser ne peut pas monter');
+  // pieces that cost something are missing: the price goes down (only a free piece, a gift, leaves it as it is)
+  const missingValue = changed.reduce((t: number, l: any) => t + (num(l.qty) - got.get(num(l.id))!) * num(l.unit_price), 0);
+  if (i.amount === total && missingValue > 0) throw bad('Des pièces manquent : le montant à encaisser doit baisser');
+  const nameOf = (l: any) => (l.variant_title ? `${l.name} ${l.variant_title}` : String(l.name));
+  const old: ChangeValues = { amount: total, items: changed.map((l: any) => ({ id: num(l.id), name: nameOf(l), qty: num(l.qty) })) };
+  const next: ChangeValues = { amount: i.amount, items: changed.map((l: any) => ({ id: num(l.id), name: nameOf(l), qty: got.get(num(l.id))! })) };
+  // 1. the company first: it collects the new amount (nothing written if it refuses)
+  let extId: string | null = null;
+  let approved: boolean | null = null;
+  let direct = false;
+  if (i.amount === total) approved = true;
+  else if (isDemo(ctx)) extId = `demo-change-${Date.now()}`;
+  else {
+    const input: ChangeInput = { item: { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null }, kind: 'amount', amount: i.amount };
+    const r = (await courier(ctx, 'change', { companyId: num(o.company_id), orderId: num(o.id), change: input })) as { extId: string; approved: boolean | null; direct?: boolean };
+    extId = r.extId;
+    approved = r.approved;
+    direct = !!r.direct;
+  }
+  const me = ctx.session.profile.id;
+  const wh = numOrNull((await ctx.db.query('SELECT warehouse_id FROM orders WHERE id = $1', [o.id]))[0]?.warehouse_id);
+  const row = await ctx.db.tx(async (tx) => {
+    const ins = (
+      await tx.query(
+        `INSERT INTO parcel_changes (order_id, company_id, ext_id, kind, old, new, status, note, created_by, decided_at) VALUES ($1,$2,$3,'amount',$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [o.id, o.company_id, extId, JSON.stringify(old), JSON.stringify(next), approved ? 'approved' : 'pending', i.note ?? null, me, approved ? new Date().toISOString() : null],
+      )
+    )[0];
+    // 2. the fault, while the order still says what was sent
+    await reportWrongQty(tx, me, num(o.id), pieces, i.note ?? null);
+    // 3. the depot counts each product again (a parcel whose depot is not known: nothing to count)
+    if (wh)
+      for (const l of changed)
+        if (l.variant_id) await tx.query('INSERT INTO stock_recounts (order_id, variant_id, warehouse_id, missing, created_by) VALUES ($1,$2,$3,$4,$5)', [o.id, l.variant_id, wh, num(l.qty) - got.get(num(l.id))!, me]);
+    const asked = i.amount === total ? 'prix inchangé' : `${direct ? `modifié directement chez ${o.company_name}` : `demande envoyée à ${o.company_name}`} : prix ${da(total)} → ${da(i.amount)}`;
+    // real work on an alert (alerttouch.ts: « En cours »)
+    await addEvent(tx, num(o.id), me, 'note', null, null, `Mauvaise quantité : ${qtyText(old, next)} · ${asked}${i.note ? ` (${i.note})` : ''} · dépôt prévenu (recompter)`.slice(0, 300), { acted: true });
+    return { ...ins, company_name: o.company_name };
+  });
+  // 4. the company already took it (or the price stays): the order changes now; else when it accepts (syncChanges)
+  if (approved) await applyChange(ctx, row);
+  ctx.emit({ type: 'order', id: num(o.id) });
+  return toChange((await ctx.db.query(`${CHANGES_SQL} WHERE ch.id = $1`, [row.id]))[0]);
+}
+
 export const parcelsProcs = {
   /** The parcel at its courier: journey, SMS, livreur, return risk, what can still change, and the requests made. */
   'parcel.info': proc(['suivi', 'depot', 'confirmation'], z.object({ orderId: id }), async (ctx, { orderId }) => {
@@ -425,6 +551,12 @@ export const parcelsProcs = {
   'parcel.change': proc(['suivi'], ChangeIn, (ctx, i) =>
     // one request at a time per parcel: a double click never sends (and pays) the same change twice
     withActionLock(ctx.db, `parcelchange:${i.orderId}`, ctx.session.profile.id, 'Une demande de modification est déjà en cours d’envoi pour ce colis', () => requestChange(ctx, i)),
+  ),
+
+  /** « Mauvaise quantité »: fewer pieces than the order says — the new price to the company, the fault, the depot's
+   *  recount; the order's pieces and price change when the company accepts. */
+  'parcel.wrongQty': proc(['suivi'], WrongQtyIn, (ctx, i) =>
+    withActionLock(ctx.db, `parcelchange:${i.orderId}`, ctx.session.profile.id, 'Une demande de modification est déjà en cours d’envoi pour ce colis', () => wrongQty(ctx, i)),
   ),
 
   /** The courier's answers to the requests still waiting (one order, or every one). */

@@ -476,6 +476,8 @@ const OWN_AGENT_GATES: Record<string, Gate> = {
   'customers.setBlacklist': customer,
   'parcel.info': order('orderId'),
   'parcel.changeSync': order('orderId'),
+  // « Mauvaise quantité »: only on his own parcels (the server decides, not the hidden button)
+  'parcel.wrongQty': order('orderId'),
   'suivi.act': order('id'),
   'suivi.treat': order('id'),
   'suivi.callResult': order('id'),

@@ -45,8 +45,14 @@ function fromTo(t: T, c: { kind: ChangeKind; old: Values; new: Values }): [strin
   const n = c.new;
   const amount = n.amount != null && n.amount !== o.amount ? ` · ${da(n.amount)}` : '';
   switch (c.kind) {
-    case 'amount':
+    case 'amount': {
+      // « Mauvaise quantité »: the pieces too (« Thermomètre frontal ×2 · 5 050 DA » → « ×1 · 2 700 DA »)
+      if (n.items?.length) {
+        const pcs = (v: Values) => (v.items ?? []).map((it) => `${it.name} ×${it.qty}`).join(', ');
+        return [`${pcs(o)} · ${da(o.amount ?? null)}`, `${pcs(n)} · ${da(n.amount ?? null)}`];
+      }
       return [da(o.amount ?? null), da(n.amount ?? null)];
+    }
     case 'phone':
       return [o.phone ?? '—', `${n.phone ?? '—'}${n.phone2 ? ` (${n.phone2})` : ''}`];
     case 'delivery':
@@ -58,7 +64,7 @@ function fromTo(t: T, c: { kind: ChangeKind; old: Values; new: Values }): [strin
 /** "Prix : 5 150 DA → 4 800 DA", "Livraison : Domicile → Stop desk ZR Kouba"… */
 const changeText = (t: T, c: { kind: ChangeKind; old: Values; new: Values }) => {
   const [a, b] = fromTo(t, c);
-  return `${t(`suivi.courier.k.${c.kind}`)} : ${a} → ${b}`;
+  return `${c.new.items?.length ? t('suivi.clair.mod.qty') : t(`suivi.courier.k.${c.kind}`)} : ${a} → ${b}`;
 };
 
 const riskLevel = (risk: NonNullable<Info['info']>['risk']) =>

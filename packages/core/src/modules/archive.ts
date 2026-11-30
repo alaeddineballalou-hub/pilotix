@@ -121,6 +121,9 @@ export const USER_REFS: readonly Ref[] = [
   ['pay_payments', 'paid_by', 'cash'],
   ['pay_payments', 'cancelled_by', 'cash'],
   ['pay_takebacks', 'suivi_by', 'cash'],
+  // « Mauvaise quantité »: who asked the depot to recount a product, who counted it
+  ['stock_recounts', 'created_by', 'stock'],
+  ['stock_recounts', 'counted_by', 'stock'],
   ['profiles', 'created_by', 'history'],
   // Pilot Checks: the change list of the owner's rules says who changed what
   ['pilot_check_log', 'user_id', 'history'],
@@ -161,6 +164,7 @@ export const VARIANT_REFS: readonly Ref[] = [
   ['depot_pick_pool', 'variant_id', 'stock'],
   ['depot_restock', 'variant_id', 'stock'],
   ['pos_lines', 'variant_id', 'cash'],
+  ['stock_recounts', 'variant_id', 'stock'],
 ];
 /** Columns that point to a depot (warehouses.id). */
 export const WAREHOUSE_REFS: readonly Ref[] = [
@@ -171,6 +175,7 @@ export const WAREHOUSE_REFS: readonly Ref[] = [
   ['productions', 'warehouse_id', 'stock'],
   ['inventories', 'warehouse_id', 'stock'],
   ['pos_sales', 'warehouse_id', 'cash'],
+  ['stock_recounts', 'warehouse_id', 'stock'],
 ];
 /**
  * Columns that look like links but are not history to keep: they go with the thing (its variants, its own change log,

@@ -3,13 +3,16 @@
 // managers and the chiefs see the names). Since Dépôt › Statistiques (28 Nov 2026, the owner's choice) the numbers live
 // there: this tab keeps the filters, the « Pas moi » waiting for a decision and the cards; a tap there opens this tab
 // with the same filters, the type or the person tapped, and « ‹ Statistiques ». A depot agent sees his own errors only
-// (« Mes erreurs », with his one line: how many and his rate), with « Pas moi ».
+// (« Mes erreurs », with his one line: how many and his rate), with « Pas moi ». A « Mauvaise quantité » sent from the
+// Suivi asks the depot to count the product again (the owner, 30 Nov 2026): « Recompter » on its card sets the stock to
+// what is on the shelf.
 import type { FaultReason } from '@pilotix/shared';
 import { useState } from 'react';
+import { rightOn } from '../../lib/rights';
 import { useTranslation } from 'react-i18next';
 import { da, dateOnly, n, pct, wilayaName } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
-import { useRpc } from '../../lib/query';
+import { useAction, useRpc } from '../../lib/query';
 import { CoChip } from '../../ui/CoIcon';
 import { ErrorBox, Icon, Loading, RemovableChip } from '../../ui/kit';
 import { DepotF, DepotFilters, depotIn, loadDepotF, saveDepotF, takeDepotTap } from '../depot/DepotStats';
@@ -82,6 +85,11 @@ export function DepotErrors() {
                   <span className="pxfa-note">{t('faults.depot.sentToSeller')}</span>
                 </div>
               ))}
+          {d.toCount > 0 && (
+            <p className="pxfa-tocount">
+              <Icon name="package" /> {t('faults.recount.toCount', { count: d.toCount })}
+            </p>
+          )}
           {d.n === 0 ? (
             <p className="pxn-empty">{t('faults.depot.noneP')}</p>
           ) : (
@@ -102,7 +110,7 @@ export function DepotErrors() {
                     « {t(`faults.reason.${x.reason}`)} »
                   </span>
                   <span className="l3">
-                    <span className={`pxfa-pill ${x.moment}`}>{t(`faults.moment.${x.moment}`)}</span>
+                    <span className={`pxfa-pill ${x.viaSuivi ? 'suivi' : x.moment}`}>{t(x.viaSuivi ? 'faults.moment.suivi' : `faults.moment.${x.moment}`)}</span>
                     {boss && x.who && (
                       <span className="pxfa-chip">
                         <Icon name="package" /> {t('faults.depot.preparedBy', { who: x.who })}
@@ -111,6 +119,14 @@ export function DepotErrors() {
                     <span>{dateOnly(x.at)}</span>
                     {x.mine && <ContestButton id={x.id} sent={x.contested} />}
                   </span>
+                  {x.recounts.length > 0 && (
+                    // (inside the card that opens the order: its own clicks stay here)
+                    <div className="pxfa-rcs" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                      {x.recounts.map((r) => (
+                        <Recount key={r.id} r={r} />
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -119,6 +135,45 @@ export function DepotErrors() {
             <Icon name="lock" /> {boss ? t('faults.depot.noteTeam') : t('faults.depot.noteMine')}
           </p>
         </>
+      )}
+    </div>
+  );
+}
+
+type RecountRow = { id: number; name: string; missing: number; counted: number | null; before: number | null; at: string | null };
+
+/** « Recompter »: the depot counts the product on its shelf; Pilotix sets its stock to that number (once). */
+function Recount({ r }: { r: RecountRow }) {
+  const { t } = useTranslation();
+  const [v, setV] = useState('');
+  const save = useAction('depot.recount', { success: t('faults.recount.done', { name: r.name }) });
+  if (r.counted !== null)
+    return (
+      <p className="pxfa-rc done">
+        <Icon name="check" /> {t('faults.recount.counted', { name: r.name, before: r.before ?? 0, counted: r.counted })}
+      </p>
+    );
+  const can = rightOn('act:stock.move');
+  const count = Number(v);
+  return (
+    <div className="pxfa-rc">
+      <p>
+        <Icon name="package" /> <b>{t('faults.recount.ask', { name: r.name })}</b>
+        <small>{t('faults.recount.why', { count: r.missing })}</small>
+      </p>
+      {can && (
+        <form
+          className="pxfa-rcf"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (v.trim() !== '' && Number.isInteger(count) && count >= 0) save.mutate({ id: r.id, counted: count });
+          }}
+        >
+          <input type="number" inputMode="numeric" min={0} value={v} placeholder={t('faults.recount.ph')} aria-label={t('faults.recount.ph')} onChange={(e) => setV(e.target.value)} />
+          <button type="submit" className="btn small primary" disabled={save.isPending || v.trim() === '' || !Number.isInteger(count) || count < 0}>
+            {t('faults.recount.ok')}
+          </button>
+        </form>
       )}
     </div>
   );

@@ -61,7 +61,8 @@
   "moment": {
     "return": "Return",
     "swap": "Swap",
-    "sav": "SAV ticket"
+    "sav": "SAV ticket",
+    "suivi": "Follow-up"
   },
   "card": {
     "title": "Who is responsible",
@@ -174,5 +175,16 @@
     "none": "No error in this period. Well done!",
     "all": "See all {{n}}",
     "less": "See less"
+  },
+  "recount": {
+    "toCount_one": "{{count}} product to count again (wrong quantity)",
+    "toCount_other": "{{count}} products to count again (wrong quantity)",
+    "ask": "Count again: {{name}}",
+    "why_one": "{{count}} piece never left (wrong quantity). How many are on the shelf?",
+    "why_other": "{{count}} pieces never left (wrong quantity). How many are on the shelf?",
+    "ph": "Counted",
+    "ok": "Save the count",
+    "done": "{{name}} stock updated",
+    "counted": "Counted again: {{name}} — {{before}} → {{counted}}"
   }
 }

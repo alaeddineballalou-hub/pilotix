@@ -917,7 +917,10 @@
       "amount": "Price",
       "amountSub": "amount to collect",
       "phone": "Phone",
-      "phoneSub": "new number"
+      "phoneSub": "new number",
+      "qty": "Wrong quantity",
+      "qtySub": "fewer pieces",
+      "qtyOne": "only 1 piece"
     },
     "relivrerTitle": "Deliver again · {{ref}}",
     "zrSays": "{{co}}: {{v}}",
@@ -1032,5 +1035,34 @@
     "from": "Parcel of {{ref}}",
     "by": "Saved by {{name}}",
     "tip": "Saved by the team, then delivered (paid to this person)"
+  },
+  "wq": {
+    "title": "Wrong quantity · {{ref}}",
+    "who": "the customer got fewer pieces",
+    "ordered": "Ordered: {{n}} · {{p}} each",
+    "got": "Customer got",
+    "products": "Products",
+    "fee": "Delivery",
+    "discount": "Discount",
+    "collect": "To collect",
+    "proposed": "Back to the proposed price ({{v}})",
+    "nSend": "The new price goes to {{name}} (change request).",
+    "nSame": "The price stays: the missing piece was free.",
+    "nApply_one": "When the company accepts, the order becomes {{count}} piece in Pilotix: cash, stats and pay follow.",
+    "nApply_other": "When the company accepts, the order becomes {{count}} pieces in Pilotix: cash, stats and pay follow.",
+    "nDepot_one": "The missing piece never left: the depot counts this product again (Depot › Delivery errors).",
+    "nDepot_other": "The {{count}} missing pieces never left: the depot counts this product again (Depot › Delivery errors).",
+    "nFault": "Fault noted: Depot (preparation).",
+    "note": "Why (for the history)",
+    "notePh": "E.g. the customer got only one piece",
+    "ok": "Send to {{name}}",
+    "okSame": "Confirm",
+    "sent": "Request sent to {{name}}: the order changes when it accepts",
+    "doneNow": "{{ref}}: quantity and price changed",
+    "noneMissing": "Choose how many pieces the customer got.",
+    "oneLeft": "At least one piece must stay.",
+    "amountBad": "Invalid amount.",
+    "amountUp": "The amount cannot go up.",
+    "amountSame": "Pieces are missing: the amount must go down."
   }
 }

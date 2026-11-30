@@ -133,3 +133,17 @@ textarea.pxfa-in { min-height: 64px; resize: vertical; }
   .pxfa-dp { grid-template-columns: 1fr; }
   .pxfa-ecs { grid-template-columns: 1fr; }
 }
+
+/* « Mauvaise quantité » from the Suivi (the owner, 30 Nov 2026): the depot counts the product again on its shelf */
+.pxfa-pill.suivi { background: #FFF1E0; color: #C2410C; }
+.pxfa-tocount { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 14px; border-radius: 14px; background: #FFF1E0; color: #9A3412; font-size: 13.5px; font-weight: 800; }
+.pxfa-tocount .bji { width: 16px; height: 16px; }
+.pxfa-rcs { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--line); cursor: default; }
+.pxfa-rc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pxfa-rc p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; font-size: 13px; }
+.pxfa-rc p .bji { width: 15px; height: 15px; color: #C2410C; }
+.pxfa-rc p small { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.pxfa-rc.done { color: #12A150; font-weight: 700; }
+.pxfa-rc.done .bji { color: #12A150; }
+.pxfa-rcf { display: inline-flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.pxfa-rcf input { width: 96px; height: 36px; padding: 0 10px; border: 1.5px solid var(--line); border-radius: 10px; font: inherit; font-weight: 700; background: var(--surface); color: var(--ink); }

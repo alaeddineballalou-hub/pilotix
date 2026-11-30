@@ -917,7 +917,10 @@
       "amount": "Prix",
       "amountSub": "montant à encaisser",
       "phone": "Téléphone",
-      "phoneSub": "nouveau numéro"
+      "phoneSub": "nouveau numéro",
+      "qty": "Mauvaise quantité",
+      "qtySub": "pièces en moins",
+      "qtyOne": "1 seule pièce"
     },
     "relivrerTitle": "Relivrer · {{ref}}",
     "zrSays": "{{co}} : {{v}}",
@@ -1032,5 +1035,34 @@
     "from": "Colis de {{ref}}",
     "by": "Sauvée par {{name}}",
     "tip": "Sauvée par l’équipe, puis livrée (payée à cette personne)"
+  },
+  "wq": {
+    "title": "Mauvaise quantité · {{ref}}",
+    "who": "le client a reçu moins de pièces",
+    "ordered": "Commandé : {{n}} · {{p}} la pièce",
+    "got": "Reçu par le client",
+    "products": "Produits",
+    "fee": "Livraison",
+    "discount": "Remise",
+    "collect": "À encaisser",
+    "proposed": "Revenir au prix proposé ({{v}})",
+    "nSend": "Le nouveau prix part à {{name}} (demande de modification).",
+    "nSame": "Le prix ne change pas : la pièce manquante était offerte.",
+    "nApply_one": "Quand la société accepte, la commande passe à {{count}} pièce dans Pilotix : caisse, stats et paie suivent.",
+    "nApply_other": "Quand la société accepte, la commande passe à {{count}} pièces dans Pilotix : caisse, stats et paie suivent.",
+    "nDepot_one": "La pièce manquante n’est jamais partie : le dépôt recompte ce produit (Dépôt › Erreurs de livraison).",
+    "nDepot_other": "Les {{count}} pièces manquantes ne sont jamais parties : le dépôt recompte ce produit (Dépôt › Erreurs de livraison).",
+    "nFault": "Faute notée : Dépôt (préparation).",
+    "note": "Pourquoi (pour l’historique)",
+    "notePh": "Ex. : le client a reçu une seule pièce",
+    "ok": "Envoyer à {{name}}",
+    "okSame": "Valider",
+    "sent": "Demande envoyée à {{name}} : la commande changera quand elle l’acceptera",
+    "doneNow": "{{ref}} : quantité et prix changés",
+    "noneMissing": "Choisissez combien de pièces le client a reçues.",
+    "oneLeft": "Il doit rester au moins une pièce.",
+    "amountBad": "Montant invalide.",
+    "amountUp": "Le montant ne peut pas monter.",
+    "amountSame": "Des pièces manquent : le montant doit baisser."
   }
 }

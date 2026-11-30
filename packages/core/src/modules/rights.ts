@@ -311,9 +311,13 @@ export const PROC_RIGHTS: Record<string, Need> = {
   // read one parcel again now (« J’ai fait le swap dans ZR »): may put a swap made at ZR on its order
   'delivery.syncOne': 'act:suivi.swap',
   'parcel.change': 'act:suivi.parcel',
+  // « Mauvaise quantité » (Suivi › Modifier): a price change to the company, the order's pieces when it accepts
+  'parcel.wrongQty': 'act:suivi.parcel',
   'parcel.changeCancel': 'act:suivi.parcel',
   'parcel.action': 'act:suivi.parcel',
   // Dépôt
+  // « Recompter » after a « Mauvaise quantité » (Dépôt › Erreurs de livraison): the stock set to what was counted
+  'depot.recount': 'act:stock.move',
   'depot.pick': 'act:depot.prepare',
   'depot.pickUndo': 'act:depot.prepare',
   'depot.pickDone': 'act:depot.prepare',

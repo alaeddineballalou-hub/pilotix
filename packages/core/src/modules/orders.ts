@@ -701,14 +701,14 @@ async function deliveryFeeFor(db: Db, wilayaId: number, stopdesk: boolean, grids
 }
 
 /** The copy of what the customer first ordered, as kept on the order (null for an order made before it was kept). */
-function readOrig(v: unknown): OrigLine[] | null {
+export function readOrig(v: unknown): OrigLine[] | null {
   const a = typeof v === 'string' ? JSON.parse(v) : v;
   if (!Array.isArray(a)) return null;
   return a.map((l: any) => ({ productId: num(l.productId), variantId: numOrNull(l.variantId), qty: num(l.qty), unitPrice: num(l.unitPrice) }));
 }
 
 /** The upsell of an order's lines against what the customer first ordered (never on an exchange parcel). */
-function upsellFor(isExchange: boolean, orig: OrigLine[], origDiscount: number, lines: OrigLine[], discount: number) {
+export function upsellFor(isExchange: boolean, orig: OrigLine[], origDiscount: number, lines: OrigLine[], discount: number) {
   return isExchange ? { value: 0, flags: lines.map(() => false) } : upsellOf(orig, origDiscount, lines, discount);
 }
 

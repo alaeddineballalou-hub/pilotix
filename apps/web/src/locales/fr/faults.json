@@ -61,7 +61,8 @@
   "moment": {
     "return": "Retour",
     "swap": "Swap",
-    "sav": "Ticket SAV"
+    "sav": "Ticket SAV",
+    "suivi": "Suivi"
   },
   "card": {
     "title": "Qui est responsable",
@@ -174,5 +175,16 @@
     "none": "Aucune erreur sur cette période. Bravo !",
     "all": "Voir les {{n}}",
     "less": "Voir moins"
+  },
+  "recount": {
+    "toCount_one": "{{count}} produit à recompter (mauvaise quantité)",
+    "toCount_other": "{{count}} produits à recompter (mauvaise quantité)",
+    "ask": "Recomptez : {{name}}",
+    "why_one": "{{count}} pièce n’est jamais partie (mauvaise quantité). Combien en avez-vous sur l’étagère ?",
+    "why_other": "{{count}} pièces ne sont jamais parties (mauvaise quantité). Combien en avez-vous sur l’étagère ?",
+    "ph": "Compté",
+    "ok": "Valider le compte",
+    "done": "Stock de {{name}} mis à jour",
+    "counted": "Recompté : {{name}} — {{before}} → {{counted}}"
   }
 }

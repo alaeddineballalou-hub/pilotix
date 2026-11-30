@@ -285,3 +285,36 @@
 .svc-card.sel { border-color: var(--px-orange); background: var(--px-orange-soft); }
 .svc-cli-t { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
 .svc-cli-t small { font-size: 12px; }
+
+/* ---- « Mauvaise quantité » (Modifier, the owner, 30 Nov 2026): the pieces the customer got, the new price ---- */
+.svc-msep { display: block; height: 1px; margin: 4px 8px; background: var(--line); }
+.svc-wq .modal-body, .svc-wq .pxk-body { display: flex; flex-direction: column; gap: 12px; }
+.svc-wq-who { margin: 0; color: var(--muted); font-size: 13px; }
+.svc-wq-item { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
+.svc-wq-item.on { border-color: #F2B36A; background: color-mix(in srgb, #FFF1E0 55%, transparent); }
+.svc-wq-pic { width: 44px; height: 44px; border-radius: 12px; background: var(--sky-soft, #EEF3FB); display: grid; place-items: center; color: var(--ink); }
+.svc-wq-pic .bji { width: 20px; height: 20px; }
+.svc-wq-name { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.svc-wq-name b { font-size: 14.5px; }
+.svc-wq-name small { color: var(--muted); font-size: 12.5px; }
+.svc-wq-got { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.svc-wq-got > small { color: var(--muted); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.svc-wq-step { display: inline-flex; align-items: center; border: 1.5px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.svc-wq-step button { all: unset; width: 38px; height: 38px; display: grid; place-items: center; cursor: pointer; color: var(--ink); }
+.svc-wq-step button:disabled { opacity: .35; cursor: default; }
+.svc-wq-step button:focus-visible { outline: 2px solid var(--navy, #1B2A47); outline-offset: -2px; }
+.svc-wq-step button .bji { width: 16px; height: 16px; }
+.svc-wq-step b { min-width: 32px; text-align: center; font-size: 17px; }
+.svc-wq-sum { border-radius: 14px; background: var(--field, #F6F8FC); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.svc-wq-sum > div { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; }
+.svc-wq-sum s { color: var(--muted); font-weight: 600; }
+.svc-wq-total { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 15.5px; font-weight: 800; }
+.svc-wq-amt { display: inline-flex; align-items: center; gap: 6px; }
+.svc-wq-amt input { width: 104px; height: 38px; padding: 0 10px; border: 1.5px solid #12A150; border-radius: 10px; font: inherit; font-weight: 800; color: #12A150; text-align: end; background: var(--surface); }
+.svc-wq-back { all: unset; align-self: flex-end; color: #2459D6; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.svc-wq-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.svc-wq-notes li { display: flex; gap: 9px; align-items: flex-start; font-size: 13px; }
+.svc-wq-notes .bji { width: 16px; height: 16px; flex: none; margin-top: 1px; }
+.svc-wq-notes .ok { color: #12A150; }
+.svc-wq-notes .or { color: #C2410C; }
+.svc-wq-notes .bl { color: #2459D6; }

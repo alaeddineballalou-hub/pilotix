@@ -37,6 +37,7 @@ import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { agencyLead, andSql, listScopeSql, rowScopeSql } from './agencyscope';
 import { companyRules, FEE_COLS, noOrderAccess, parcelFees } from './orders';
+import { moveStock } from './catalog';
 import { cancelDaySql, followChangedHintSql } from './statusday';
 
 const id = z.number().int().positive();
@@ -409,7 +410,49 @@ function shown(s: Scope, r: Row, names: Map<number, string>) {
     contested: pending(r),
     contestNote: pending(r) && named ? r.contest_note : null,
     at: r.at,
+    /** reported from the Suivi's « Modifier › Mauvaise quantité » (the alert, not an SAV ticket) */
+    viaSuivi: (r.answers as { via?: string } | null)?.via === 'suivi',
   };
+}
+
+/**
+ * « Mauvaise quantité » from Suivi's « Modifier » (the owner, 30 Nov 2026): the customer got `got` pieces of what the
+ * order says. Written before the order's pieces are lowered (when the company accepts the new price), so the rule —
+ * what the order says = what he got → Confirmation, else the Dépôt (who prepared it) — reads the order as it was sent.
+ * An admin's decision already there stands. Statistics only: nothing here touches the pay.
+ */
+export async function reportWrongQty(db: Db, by: number, orderId: number, got: number, note: string | null) {
+  const facts = (await loadFacts(db, [orderId])).get(orderId);
+  if (!facts) return;
+  if ((await db.query('SELECT decided_at FROM order_faults WHERE order_id = $1', [orderId]))[0]?.decided_at) return;
+  const d = decide('wrong_qty', facts, { qty: got });
+  // moment « sav »: a problem with what the customer got (no return fee); `via`: the alert, not an SAV ticket
+  await db.query(
+    `INSERT INTO order_faults (order_id, moment, reason, team, person_id, person_label, reported_by, answers, note, photo, ticket_id, cost, at)
+     VALUES ($1, 'sav', 'wrong_qty', $2, $3, $4, $5, $6, $7, NULL, NULL, 0, now())
+     ON CONFLICT (order_id) DO UPDATE SET moment = EXCLUDED.moment, reason = EXCLUDED.reason, team = EXCLUDED.team, person_id = EXCLUDED.person_id,
+       person_label = EXCLUDED.person_label, reported_by = EXCLUDED.reported_by, answers = EXCLUDED.answers, note = EXCLUDED.note, cost = 0,
+       contest_by = NULL, contest_note = NULL, contest_at = NULL, updated_at = now()`,
+    [orderId, d.team, d.personId, d.personLabel, by, JSON.stringify({ qty: got, via: 'suivi' }), note || null],
+  );
+}
+
+/** The depot's recounts of these orders (« Mauvaise quantité »): each product to count, and what was counted. */
+async function recountsOf(db: Db, orderIds: number[]) {
+  const by = new Map<number, { id: number; name: string; missing: number; counted: number | null; before: number | null; at: string | null }[]>();
+  if (!orderIds.length) return by;
+  const rows = await db.query(
+    `SELECT r.id, r.order_id, r.missing, r.counted, r.stock_before, r.counted_at, p.name, v.title
+       FROM stock_recounts r JOIN product_variants v ON v.id = r.variant_id JOIN products p ON p.id = v.product_id
+      WHERE r.order_id = ANY($1) ORDER BY r.id`,
+    [orderIds],
+  );
+  for (const r of rows)
+    by.set(num(r.order_id), [
+      ...(by.get(num(r.order_id)) ?? []),
+      { id: num(r.id), name: r.title ? `${r.name} ${r.title}` : String(r.name), missing: num(r.missing), counted: r.counted === null ? null : num(r.counted), before: r.stock_before === null ? null : num(r.stock_before), at: r.counted_at ? iso(r.counted_at) : null },
+    ]);
+  return by;
 }
 
 const ORDER_COLS = `o.id, o.ref, o.customer_name, o.total, o.wilaya_id, o.company_id, co.kind AS company_kind, co.name AS company,
@@ -642,6 +685,8 @@ export const faultsProcs = {
     );
     const names = await namesOf(ctx.db, rows.map((r) => r.person_id));
     const orders = await ordersOf(ctx.db, rows.slice(0, 300).map((r) => r.order_id));
+    // « Mauvaise quantité »: the products the depot is asked to count again
+    const recounts = await recountsOf(ctx.db, rows.slice(0, 300).map((r) => r.order_id));
     const handled = await handledBy(ctx.db, from, to);
     const people = boss
       ? count(rows.map((r) => (r.person_id ? String(r.person_id) : ''))).filter(([k]) => k).map(([k, n]) => ({ name: names.get(Number(k)) ?? '—', n, of: handled('depot', Number(k)) || null }))
@@ -658,9 +703,31 @@ export const faultsProcs = {
       // the filters' choices (the chiefs): the depot's people, the products of the period's errors
       agents: boss ? await depotPeople(ctx.db, [...new Set(all.map((r) => r.person_id).filter((x): x is number => x !== null))]) : null,
       products: boss ? productChoices(prods.names) : null,
-      list: rows.slice(0, 300).map((r) => ({ ...shown(s, r, names), order: orders.get(r.order_id) ?? null, contestNote: pending(r) && (boss || r.person_id === s.me) ? r.contest_note : null })),
+      list: rows.slice(0, 300).map((r) => ({ ...shown(s, r, names), order: orders.get(r.order_id) ?? null, contestNote: pending(r) && (boss || r.person_id === s.me) ? r.contest_note : null, recounts: recounts.get(r.order_id) ?? [] })),
+      /** products still to count (« Mauvaise quantité »), wherever their error is in the period */
+      toCount: num((await ctx.db.query('SELECT count(*)::int AS n FROM stock_recounts WHERE counted_at IS NULL'))[0]?.n),
     };
   }),
+
+  /**
+   * « Recompter » (Dépôt › Erreurs de livraison, the owner, 30 Nov 2026: « it goes to errors and asks to recalculate the
+   * quantity »): the depot counted the product on its shelf; its stock becomes that number (a « count » movement, like an
+   * inventory of one product), and the line says what Pilotix showed before. Once only.
+   */
+  'depot.recount': proc(['depot'], z.object({ id, counted: z.number().int().min(0).max(1_000_000) }), async (ctx, i) =>
+    ctx.db.tx(async (tx) => {
+      const r = (await tx.query('SELECT r.*, o.ref FROM stock_recounts r LEFT JOIN orders o ON o.id = r.order_id WHERE r.id = $1 FOR UPDATE OF r', [i.id]))[0];
+      if (!r) throw notFound('Introuvable');
+      if (r.counted_at) throw bad('Déjà recompté');
+      const variantId = num(r.variant_id);
+      const warehouseId = num(r.warehouse_id);
+      const before = num((await tx.query('SELECT qty FROM stock WHERE variant_id = $1 AND warehouse_id = $2 FOR UPDATE', [variantId, warehouseId]))[0]?.qty);
+      const me = ctx.session.profile.id;
+      await moveStock(tx, { variantId, warehouseId, delta: i.counted - before, reason: 'count', orderId: num(r.order_id), userId: me, note: `Recompte après « Mauvaise quantité » ${r.ref ?? ''}`.trim() });
+      await tx.query('UPDATE stock_recounts SET stock_before = $2, counted = $3, counted_by = $4, counted_at = now() WHERE id = $1', [i.id, before, i.counted, me]);
+      return { before, counted: i.counted, delta: i.counted - before };
+    }),
+  ),
 
   /** Does this person see Dépôt › Statistiques (its tab in the depot's bar)? The ones who see the depot's names. */
   'depot.statsOn': proc(['depot'], z.object({}), async (ctx) => {
