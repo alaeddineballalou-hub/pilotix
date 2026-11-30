@@ -104,8 +104,8 @@
   },
   "find": {
     "title": "Ce que le scan a trouvé",
-    "note": "Tous produits · cliquez pour ouvrir la pub",
-    "none": "Rien à signaler pour l’instant : lancez une recherche sur vos produits.",
+    "note": "Ce produit · cliquez pour ouvrir la pub",
+    "none": "Rien à signaler pour ce produit : lancez une recherche.",
     "scaling_one": "<b>{{page}}</b> a lancé <b>{{copies}} copies</b> de la même pub en {{days}} jour ({{product}})",
     "scaling_other": "<b>{{page}}</b> a lancé <b>{{copies}} copies</b> de la même pub en {{days}} jours ({{product}})",
     "scalingPrice_one": "<b>{{page}}</b> a lancé <b>{{copies}} copies</b> de la même pub en {{days}} jour, à {{price}} ({{product}})",
@@ -132,7 +132,10 @@
     "cost": "Coût d’achat {{cost}}",
     "noCost": "Coût d’achat non renseigné",
     "own": "Vos pubs actives",
-    "ownNone": "Aucune trouvée (vos pages se règlent dans Réglages)"
+    "ownNone": "Aucune trouvée (vos pages se règlent dans Réglages)",
+    "comps": "Concurrents de ce produit",
+    "compsSub_one": "{{count}} boutique vue dans les pubs",
+    "compsSub_other": "{{count}} boutiques vues dans les pubs"
   },
   "res": {
     "title": "Pubs trouvées",
@@ -163,7 +166,7 @@
     "recent": "Plus récentes"
   },
   "hid": {
-    "title": "Pubs marquées « pas pertinente »",
+    "title": "Pubs retirées de ce concurrent",
     "none": "Aucune.",
     "restore": "Remettre",
     "restored": "Pub remise dans la liste"
@@ -171,10 +174,10 @@
   "d": {
     "pick": "Choisissez une pub pour voir son détail.",
     "online": "{{n}} j en ligne · {{what}}",
-    "follow": "Suivre la page",
-    "following": "Page suivie",
-    "followed": "Page suivie : vous verrez ses nouvelles pubs, ses pubs arrêtées et ses changements de prix.",
-    "unfollowed": "Page retirée du suivi",
+    "follow": "Ajouter aux concurrents",
+    "following": "Concurrent de ce produit",
+    "followed": "Ajouté aux concurrents de ce produit : ses pubs ont leur onglet.",
+    "unfollowed": "Retiré des concurrents de ce produit",
     "fb": "Voir sur Facebook",
     "site": "Ouvrir le site",
     "hide": "Pas pertinente",
@@ -185,9 +188,9 @@
     "onFb": "Sur Facebook",
     "vid": {
       "kept": "Copie gardée dans Pilotix : elle reste même quand la pub s’arrête.",
-      "fb": "Vidéo lue depuis Facebook. Suivez la page ou taguez la pub : Pilotix en gardera une copie.",
+      "fb": "Vidéo lue depuis Facebook. Triez la pub (Identique, Similaire…) : Pilotix en gardera une copie.",
       "gone": "Cette vidéo ne se lit plus ici : le lien de Facebook a expiré.",
-      "keepNext": "Suivez la page ou taguez la pub : Pilotix gardera ses prochaines vidéos.",
+      "keepNext": "Triez ses pubs ou ajoutez la boutique aux concurrents : Pilotix gardera ses prochaines vidéos.",
       "error": "La vidéo ne se charge pas. Réessayez plus tard, ou regardez-la sur Facebook.",
       "demo": "vidéo de démonstration"
     },
@@ -233,8 +236,8 @@
   "tag": {
     "title": "Tag",
     "same": "Identique",
-    "like": "Ressemble",
-    "other": "Pas le même",
+    "like": "Similaire",
+    "other": "Pas intéressé",
     "byAi": "Mis par l’IA : vous pouvez le changer.",
     "byYou": "Mis par vous : l’IA ne le change plus.",
     "none": "Pas encore lu par l’IA : choisissez-le.",
@@ -353,8 +356,8 @@
     "suggest": "À suivre pour ce produit",
     "why": "{{days}} j en ligne · ×{{copies}} · score {{score}}",
     "seeAd": "Voir sa pub",
-    "alerts": "Dernières alertes",
-    "noAlerts": "Pas encore d’alerte : elles arrivent quand une page suivie lance ou arrête une pub, ou change son prix."
+    "alerts": "Alertes des concurrents de ce produit",
+    "noAlerts": "Pas encore d’alerte : elles arrivent quand un concurrent de ce produit lance ou arrête une pub, ou change son prix."
   },
   "src": {
     "title": "D’où viennent ces données",
@@ -466,5 +469,130 @@
   "quota": "{{used}} / {{max}} aujourd’hui",
   "pilotixOffShort": "pas encore prête",
   "pilotixOff": "La Recherche Pilotix n’est pas encore prête : utilisez l’extension Chrome en attendant.",
-  "limitToday": "Les {{max}} recherches Pilotix du jour sont faites : la suite demain matin. L’extension Chrome, elle, n’a pas de limite."
+  "limitToday": "Les {{max}} recherches Pilotix du jour sont faites : la suite demain matin. L’extension Chrome, elle, n’a pas de limite.",
+  "niche": {
+    "label": "Niche",
+    "edit": "Changer la niche de « {{name}} »",
+    "of": "Niche de « {{name}} »",
+    "yours": "Choisie par vous.",
+    "auto": "Choisie par Pilotix d’après le nom du produit : vous pouvez la changer.",
+    "save": "Enregistrer",
+    "reset": "Automatique",
+    "saved": "Niche enregistrée",
+    "n0": "Poussettes",
+    "n1": "Sommeil",
+    "n2": "Repas",
+    "n3": "Bain & soins",
+    "n4": "Portage & sorties",
+    "n5": "Sécurité",
+    "n6": "Vêtements",
+    "n7": "Éveil & jouets",
+    "n8": "Beauté",
+    "n9": "Cuisine & maison",
+    "n10": "Électronique",
+    "n11": "Autres"
+  },
+  "dest": {
+    "label": "Destination",
+    "all": "Tout",
+    "chat": "Message",
+    "site": "Site web"
+  },
+  "tabs": {
+    "label": "Concurrents de ce produit",
+    "tous": "Tous · nouveaux",
+    "add": "Ajouter"
+  },
+  "comp": {
+    "how": {
+      "same": "Ajouté avec « Identique »",
+      "like": "Ajouté avec « Similaire »",
+      "move": "Ajouté avec « Autre produit »",
+      "follow": "Page suivie avant",
+      "manual": "Ajouté à la main"
+    },
+    "fresh_one": "{{count}} pub nouvelle ou modifiée cette semaine",
+    "fresh_other": "{{count}} pubs nouvelles ou modifiées cette semaine",
+    "added": "{{page}} est maintenant un concurrent de ce produit",
+    "addTitle": "Ajouter un concurrent",
+    "addHelp": "Les boutiques vues dans « Tous » pour ce produit.",
+    "addNone": "Aucune autre boutique dans « Tous » : lancez une recherche.",
+    "remove": "Retirer de ce produit",
+    "removeAsk": "{{page}} ne sera plus un concurrent de ce produit. Ses pubs reviennent dans « Tous ». Continuer ?",
+    "removed": "{{page}} retiré de ce produit : ses pubs sont dans « Tous »",
+    "since": "Concurrent depuis le {{date}} · {{how}}",
+    "active_one": "{{count}} pub en ligne",
+    "active_other": "{{count}} pubs en ligne",
+    "empty": "Aucune pub de ce concurrent pour ce produit pour l’instant.",
+    "ads_one": "{{count}} pub",
+    "ads_other": "{{count}} pubs"
+  },
+  "tous": {
+    "title": "Tous · les boutiques que vous ne suivez pas encore",
+    "note": "Pour trouver de nouveaux concurrents de ce produit : les nouvelles pubs et celles qui ont changé, à trier.",
+    "legend": "Les 4 boutons",
+    "l": {
+      "same": "ce produit → la boutique devient un concurrent de ce produit",
+      "like": "proche de ce produit → rangée sur ce produit, « similaire »",
+      "move": "un de vos autres produits (par niche) → rangée sur lui · ou « On ne l’a pas » → chez le concurrent",
+      "no": "retirée pour toujours, même si elle change"
+    },
+    "empty": "Rien à trier pour ce produit.",
+    "emptyHelp": "Lancez une recherche : les nouvelles pubs des autres boutiques arrivent ici.",
+    "noneDest": "Aucune pub avec cette destination.",
+    "seeAll": "Tout voir",
+    "allAsk_one": "Retirer cette pub pour toujours ?",
+    "allAsk_other": "Retirer ces {{count}} pubs pour toujours ? Elles ne reviendront pas, même si elles changent.",
+    "removeAll_one": "Pas intéressé : retirer la pub",
+    "removeAll_other": "Pas intéressé : retirer les {{count}}",
+    "removeAllHelp": "Triez d’abord celles qui vous intéressent.",
+    "removed": "Pubs retirées (Pas intéressé)",
+    "open": "Voir la pub de {{page}}",
+    "noPrice": "Prix non affiché",
+    "launched": "Lancée le {{date}}",
+    "seen": "Vue le {{date}}",
+    "daysOn_one": "{{count}} j en ligne",
+    "daysOn_other": "{{count}} j en ligne",
+    "daysRan_one": "{{count}} j avant l’arrêt",
+    "daysRan_other": "{{count}} j avant l’arrêt",
+    "sortLabel": "Trier la pub de {{page}}",
+    "sortThis": "Trier cette pub"
+  },
+  "btn": {
+    "same": "Identique",
+    "like": "Similaire",
+    "move": "Autre produit",
+    "no": "Pas intéressé",
+    "ia": "IA",
+    "aiSays": "Le choix que l’IA propose"
+  },
+  "sorted": {
+    "same": "Identique : {{page}} devient un concurrent de ce produit",
+    "like": "Similaire : {{page}} devient un concurrent de ce produit",
+    "move": "Rangée sur « {{product}} » : {{page}} devient son concurrent",
+    "nohave": "Gardée chez {{page}} (vous n’avez pas ce produit)",
+    "no_one": "Pub retirée pour toujours",
+    "no_other": "{{count}} pubs retirées pour toujours"
+  },
+  "chg": {
+    "at": "Modifiée {{when}} :",
+    "price": "prix {{from}} → {{to}}",
+    "text": "nouveau texte",
+    "link": "nouveau lien"
+  },
+  "st": {
+    "changed": "Modifiée",
+    "new": "Nouvelle",
+    "on": "En ligne",
+    "off": "Arrêtée"
+  },
+  "mv": {
+    "title": "C’est quel produit ?",
+    "sub": "Choisissez un de vos produits, par niche ou en le cherchant",
+    "search": "Chercher un de vos produits…",
+    "this": "ce produit",
+    "none": "Aucun produit.",
+    "nohave": "On ne l’a pas",
+    "nohaveSub": "la pub reste chez ce concurrent"
+  }
 }

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db, fromLibrary } from '../index';
-import { builderOf, groupKey, jsonIn, linkExpiry, linkFresh, linkTypeOf, pageRules, pricesIn, RawAd, sitePageKey, SpySite, spyScore } from '../modules/spy';
+import { builderOf, groupKey, jsonIn, linkExpiry, linkFresh, linkTypeOf, nicheOf, pageRules, pricesIn, RawAd, sitePageKey, SpySite, spyScore } from '../modules/spy';
 import type { REGISTRY } from '../registry';
 import { libraryItems, readSite, robotsAllow, runSpy, wallIn } from '../spy-server';
 import { EMAILS, setup } from './harness';
@@ -601,10 +601,133 @@ test('videos: Facebook’s link plays while it works; Pilotix keeps a copy of th
   assert.deepEqual([by('Vid Other').video, by('Vid Other').videoKept], [again, true]);
 });
 
-test('the demo: its video ads play the demo’s own films; the followed pages’ ones are kept', async () => {
+test('the demo: its video ads play the demo’s own films; each product keeps its own competitors’ ones', async () => {
   const v = await c('spy.view', mk, { productId: pou });
   const videos = v.ads.filter((a) => a.isVideo && a.source === 'demo');
   assert.ok(videos.length >= 3);
   assert.ok(videos.every((a) => a.video === 'demo://spy-video/pou'));
-  assert.deepEqual([...new Set(videos.filter((a) => a.videoKept).map((a) => a.pageName))], ['Bébé Confort DZ']);
+  // the stroller keeps its competitor Kids Store 213's; Bébé Confort DZ is the travel cot's competitor, not the stroller's:
+  // its stroller ads wait in « Tous », not kept
+  assert.deepEqual([...new Set(videos.filter((a) => a.videoKept).map((a) => a.pageName))], ['Kids Store 213']);
+  assert.ok(videos.some((a) => a.pageName === 'Bébé Confort DZ' && !a.videoKept));
+  const lit = Number((await db.query(`SELECT id FROM products WHERE sku = 'PX-LIT'`))[0].id);
+  const lv = (await c('spy.view', mk, { productId: lit })).ads.filter((a) => a.isVideo && a.source === 'demo');
+  assert.deepEqual([...new Set(lv.filter((a) => a.videoKept).map((a) => a.pageName))], ['Bébé Confort DZ']);
+});
+
+// AI Spy per product (the owner, 30 Nov 2026: « what I save I save per product, do not mix products with each other, even
+// shops »): each product has its own competitors; « Tous » holds the new ads of the other shops, sorted with 4 buttons.
+test('per product: each product its own competitors; « Tous » and its 4 buttons; an edited ad is « Modifiée »', async () => {
+  const lit = Number((await db.query(`SELECT id FROM products WHERE sku = 'PX-LIT'`))[0].id);
+  const how = (r: { comps: { pageName: string; how: string }[] }, page: string) => r.comps.find((x) => x.pageName === page)?.how;
+  // the demo: the stroller's competitors are not the travel cot's
+  let pc = await c('spy.comps', mk, { productId: pou });
+  assert.deepEqual([how(pc, 'Prix Choc Bébé'), how(pc, 'Kids Store 213'), how(pc, 'Bébé Confort DZ')], ['follow', 'same', undefined]);
+  let lc = await c('spy.comps', mk, { productId: lit });
+  assert.deepEqual([how(lc, 'Bébé Confort DZ'), how(lc, 'Prix Choc Bébé')], ['follow', undefined]);
+  // « Tous »: the other shops' ads, not the competitors' nor the shop's own; the edited one first
+  let t = await c('spy.tous', mk, { productId: pou });
+  assert.ok(t.ads.some((a) => a.pageName === 'Douceur Bébé') && t.ads.some((a) => a.pageName === 'Bébé Confort DZ'));
+  assert.ok(!t.ads.some((a) => a.own || a.pageName === 'Prix Choc Bébé' || a.pageName === 'Kids Store 213'));
+  assert.deepEqual(t.ads[0].changed?.price, { from: 12900, to: 11900 });
+  assert.equal(pc.tous, t.ads.length);
+
+  const raw = (id: string, page: string, text: string) =>
+    fromLibrary(item(id, page, text, { page_id: `p-${page}`, snapshot: { page_name: page, body: { text }, link_url: `https://${page.toLowerCase()}.shop-test.dz/p`, cards: [] } })) as RawAd;
+  await c('spy.ingest', mk, {
+    productId: pou,
+    keyword: 'poussette',
+    count: 6,
+    ads: [raw('850000001', 'ShopA', 'Poussette A 9900 دج'), raw('850000002', 'ShopB', 'Poussette B'), raw('850000003', 'ShopC', 'Lit C'), raw('850000004', 'ShopD', 'Trotteur D'), raw('850000005', 'ShopE', 'Jouet E'), raw('850000006', 'ShopE', 'Jouet E2')],
+  });
+  t = await c('spy.tous', mk, { productId: pou });
+  const gk = (page: string) => t.ads.filter((a) => a.pageName === page).map((a) => a.gkey);
+  for (const p of ['ShopA', 'ShopB', 'ShopC', 'ShopD', 'ShopE']) assert.ok(gk(p).length, `${p} waits in « Tous »`);
+  assert.ok(t.ads.every((a) => a.tagBy !== 'person' && !a.own), 'nobody sorted them yet (the AI’s guess shows)');
+  // the 4 buttons (« Pas intéressé » on two ads at once)
+  await c('spy.sort', mk, { productId: pou, gkeys: gk('ShopA'), as: 'same' });
+  await c('spy.sort', mk, { productId: pou, gkeys: gk('ShopB'), as: 'like' });
+  const moved = await c('spy.sort', mk, { productId: pou, gkeys: gk('ShopC'), as: 'move', toProductId: lit });
+  assert.deepEqual(moved, { sorted: 1, moved: 1 });
+  await c('spy.sort', mk, { productId: pou, gkeys: gk('ShopD'), as: 'nohave' });
+  assert.deepEqual(await c('spy.sort', mk, { productId: pou, gkeys: gk('ShopE'), as: 'no' }), { sorted: 2, moved: 0 });
+  t = await c('spy.tous', mk, { productId: pou });
+  assert.ok(!t.ads.some((a) => ['ShopA', 'ShopB', 'ShopC', 'ShopD', 'ShopE'].includes(a.pageName)), 'sorted: out of « Tous »');
+  // Identique and Similaire: competitors of the stroller only; Autre produit: of the travel cot only
+  pc = await c('spy.comps', mk, { productId: pou });
+  lc = await c('spy.comps', mk, { productId: lit });
+  assert.deepEqual(['ShopA', 'ShopB', 'ShopC', 'ShopD', 'ShopE'].map((p) => how(pc, p)), ['same', 'like', undefined, undefined, undefined]);
+  assert.deepEqual(['ShopA', 'ShopB', 'ShopC'].map((p) => how(lc, p)), [undefined, undefined, 'move']);
+  const ad = (v: { ads: { pageName: string; tag: string | null; followed: boolean; sortedAt: string | null }[] }, page: string) => v.ads.find((a) => a.pageName === page);
+  const vp = await c('spy.view', mk, { productId: pou });
+  assert.deepEqual([ad(vp, 'ShopA')?.tag, ad(vp, 'ShopA')?.followed, !!ad(vp, 'ShopA')?.sortedAt, ad(vp, 'ShopB')?.tag], ['same', true, true, 'like']);
+  assert.deepEqual([ad(vp, 'ShopC'), ad(vp, 'ShopD'), ad(vp, 'ShopE')], [undefined, undefined, undefined], 'moved away, on the shop page only, gone');
+  const vl = await c('spy.view', mk, { productId: lit });
+  assert.deepEqual([ad(vl, 'ShopC')?.tag, ad(vl, 'ShopC')?.followed, ad(vl, 'ShopA')], ['same', true, undefined]);
+  const hidden = await c('spy.hidden', mk, { productId: pou });
+  assert.deepEqual([hidden.filter((a) => a.pageName === 'ShopE').length, hidden.some((a) => a.pageName === 'ShopD')], [2, false]);
+  assert.equal(Number((await db.query(`SELECT count(*) AS n FROM spy_shop WHERE page_key = 'p-ShopD'`))[0].n), 1, '« On ne l’a pas »: on its shop’s page');
+
+  // the next search: a « Pas intéressé » ad stays gone even edited; another shop's edited ad is « Modifiée », the same ad
+  await c('spy.ingest', mk, { productId: pou, keyword: 'poussette', count: 2, ads: [raw('850000005', 'ShopE', 'Jouet E nouveau 2900 دج'), raw('850000007', 'ShopF', 'Poussette F 9900 دج')] });
+  await c('spy.ingest', mk, { productId: pou, keyword: 'poussette', count: 1, ads: [raw('850000007', 'ShopF', 'Poussette F, prix cassé 8900 دج')] });
+  t = await c('spy.tous', mk, { productId: pou });
+  assert.ok(!t.ads.some((a) => a.pageName === 'ShopE'), 'Pas intéressé: gone for good');
+  const f = t.ads.filter((a) => a.pageName === 'ShopF');
+  assert.equal(f.length, 1, 'the edited ad is the same ad');
+  assert.deepEqual([f[0].changed?.text, f[0].changed?.price, f[0].price], [true, { from: 9900, to: 8900 }, 8900]);
+  const plain = t.ads.findIndex((a) => !a.changed);
+  assert.ok(plain === -1 || t.ads.indexOf(f[0]) < plain, 'the edited ones first');
+  // « Retirer de ce produit »: its ads go back to « Tous »
+  await c('spy.compRemove', mk, { productId: pou, pageKey: 'p-ShopA' });
+  t = await c('spy.tous', mk, { productId: pou });
+  assert.ok(t.ads.some((a) => a.pageName === 'ShopA' && a.tag === null));
+  assert.equal(how(await c('spy.comps', mk, { productId: pou }), 'ShopA'), undefined);
+  // a tag put from the ad's detail sorts it too: Identique makes its shop a competitor, the ad leaves « Tous »
+  await c('spy.tag', mk, { productId: pou, gkey: f[0].gkey, tag: 'same' });
+  assert.equal(how(await c('spy.comps', mk, { productId: pou }), 'ShopF'), 'same');
+  assert.ok(!(await c('spy.tous', mk, { productId: pou })).ads.some((a) => a.pageName === 'ShopF'));
+  // the alerts of one product only
+  const al = await c('spy.followed', mk, { productId: lit });
+  assert.ok(al.events.length > 0 && al.events.every((e) => e.productId === lit));
+  // what the buttons refuse
+  await assert.rejects(c('spy.sort', mk, { productId: pou, gkeys: [f[0].gkey], as: 'move' }), /Choisissez le produit/);
+  await assert.rejects(c('spy.sort', mk, { productId: pou, gkeys: [f[0].gkey], as: 'move', toProductId: pou }), /déjà ce produit/);
+  await assert.rejects(c('spy.sort', mk, { productId: pou, gkeys: ['nope#1'], as: 'same' }), /introuvable/);
+});
+
+test('the AI’s « Autre produit »: one of the shop’s other products, never an unknown one', async () => {
+  const ech = Number((await db.query(`SELECT id FROM products WHERE sku = 'PX-ECH'`))[0].id);
+  // the demo: the baby carrier ad of « Tous » is the AI's « Autre produit » (the baby wrap)
+  const demo = (await c('spy.tous', mk, { productId: pou })).ads.find((a) => a.pageName === 'Mama Store Oran');
+  assert.deepEqual([demo?.ai?.other, demo?.tagBy], [ech, 'ai']);
+  const raw = (id: string, page: string, text: string) =>
+    fromLibrary(item(id, page, text, { page_id: `p-${page}`, snapshot: { page_name: page, body: { text }, link_url: `https://${page.toLowerCase()}.shop-test.dz/p`, cards: [] } })) as RawAd;
+  await c('spy.ingest', mk, { productId: pou, keyword: 'poussette ia', count: 2, ads: [raw('860000001', 'ShopWrap', 'Écharpe de portage 3500 دج'), raw('860000002', 'ShopOdd', 'Poussette 9900 دج')] });
+  let asked = '';
+  const pageAi: Ctx['dellalAi'] = async (req) => {
+    asked = String(req.messages[0].content);
+    const list = JSON.parse(asked.split('Pubs :\n')[1]);
+    const out = list.map((x: any) => ({ id: x.id, relevant: x.page !== 'ShopWrap', same: true, other: x.page === 'ShopWrap' ? ech : x.page === 'ShopOdd' ? 999999 : null, hook: 'A', angle: 'A', offer: 'O', keep: 'K', weak: 'W', price: null }));
+    return { content: [{ type: 'text', text: JSON.stringify(out) }], stop_reason: 'end_turn' };
+  };
+  await c('spy.analyze', { ...mk, dellalAi: pageAi }, { productId: pou });
+  assert.ok(asked.includes('Autres produits de la boutique') && asked.includes('Écharpe de portage') && !asked.includes('"nom":"Poussette canne pliable"'));
+  const t = (await c('spy.tous', mk, { productId: pou })).ads;
+  assert.equal(t.find((a) => a.pageName === 'ShopWrap')?.ai?.other, ech);
+  assert.equal(t.find((a) => a.pageName === 'ShopOdd')?.ai?.other, null, 'not one of the shop’s products');
+});
+
+test('niches: Pilotix reads a product’s niche from its name; the shop can choose another one', async () => {
+  assert.deepEqual(
+    ['Poussette canne pliable', 'عربة أطفال', 'Lit parapluie', 'Chaise haute évolutive', 'Tapis d’éveil musical', 'Écharpe de portage', 'Lot de 6 bodies coton', 'Clé USB'].map(nicheOf),
+    ['Poussettes', 'Poussettes', 'Sommeil', 'Repas', 'Éveil & jouets', 'Portage & sorties', 'Vêtements', 'Autres'],
+  );
+  const lit = Number((await db.query(`SELECT id FROM products WHERE sku = 'PX-LIT'`))[0].id);
+  const p = (await c('spy.products', mk, {})).find((x) => x.id === lit)!;
+  assert.deepEqual([p.niche, p.nicheSet], ['Sommeil', false]);
+  const set = await c('spy.niche', mk, { productId: lit, niche: ' Voyage ' });
+  assert.deepEqual([set.niche, set.nicheSet], ['Voyage', true]);
+  const back = await c('spy.niche', mk, { productId: lit, niche: null });
+  assert.deepEqual([back.niche, back.nicheSet], ['Sommeil', false]);
 });

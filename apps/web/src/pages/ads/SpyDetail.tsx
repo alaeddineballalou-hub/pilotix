@@ -15,7 +15,7 @@ import { toast } from '../../ui/toast';
 import { arLang, BASE_TAGS, Creative, dayTone, linkIcon, platformsLabel, scoreTone, shortUrl, useOwnTags, type View } from './spyShared';
 import { AdVideo } from './SpyVideo';
 
-export function SpyDetail({ ad, v, autoPlay = false }: { ad: SpyAd | null; v: View; autoPlay?: boolean }) {
+export function SpyDetail({ ad, v, autoPlay = false, noTags = false }: { ad: SpyAd | null; v: View; autoPlay?: boolean; noTags?: boolean }) {
   const { t } = useTranslation();
   const productId = v.product.id;
   const follow = useAction('spy.follow');
@@ -71,7 +71,7 @@ export function SpyDetail({ ad, v, autoPlay = false }: { ad: SpyAd | null; v: Vi
               <Icon name="globe" /> {t('spy.d.site')}
             </a>
           )}
-          {!ad.own && (
+          {!ad.own && !noTags && (
             <button type="button" className="btn small ghost danger" disabled={hide.isPending} onClick={() => hide.mutate({ productId, gkey: ad.gkey, hidden: true })}>
               <Icon name="eyeoff" /> {t('spy.d.hide')}
             </button>
@@ -79,7 +79,7 @@ export function SpyDetail({ ad, v, autoPlay = false }: { ad: SpyAd | null; v: Vi
         </div>
       </div>
 
-      {!ad.own && <TagPicker ad={ad} productId={productId} />}
+      {!ad.own && !noTags && <TagPicker ad={ad} productId={productId} />}
 
       <div className="spy-pair">
         <div>

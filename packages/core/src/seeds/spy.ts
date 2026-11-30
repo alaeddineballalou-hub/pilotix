@@ -10,6 +10,7 @@ const GLYPH: Record<string, string> = {
   pou: '<path d="M12 12c11 0 20 9 20 20H10z"/><path d="M32 32h18l-5 12H19l-9-12"/><path d="M50 32l5-14h5"/><circle cx="21" cy="53" r="5"/><circle cx="44" cy="53" r="5"/>',
   lit: '<rect x="8" y="20" width="48" height="28" rx="3"/><path d="M8 29h48M16 29v19M24 29v19M32 29v19M40 29v19M48 29v19M12 48v8M52 48v8"/>',
   cha: '<path d="M23 6h18v22H23z"/><path d="M17 28h30v7H17z"/><path d="M22 35l-6 24M42 35l6 24M19 48h26"/>',
+  por: '<circle cx="32" cy="11" r="6"/><path d="M19 22h26l-4 26H23z"/><path d="M19 22l-7 22M45 22l7 22"/><path d="M24 34h16"/>',
 };
 /** A creative drawn in SVG: colours, the product, the headline, the price sticker, a play button for videos. */
 const creative = (c: [string, string], glyph: string, head: string, price: number | null, old: number | null, video: boolean) =>
@@ -30,7 +31,13 @@ const creative = (c: [string, string], glyph: string, head: string, price: numbe
 
 interface DemoAd {
   sku: string;
-  glyph: 'pou' | 'lit' | 'cha';
+  glyph: 'pou' | 'lit' | 'cha' | 'por';
+  /** false: the AI read another kind of product (« Pas intéressé » is its advice in « Tous ») */
+  relevant?: boolean;
+  /** the AI thinks it sells another of the shop's products (« Autre produit » is its advice in « Tous ») */
+  otherSku?: string;
+  /** what the shop changed since the search before (« Modifiée »), `days` ago */
+  changed?: { days: number; price?: { from: number; to: number }; text?: boolean };
   page: string;
   pageId: string;
   own?: boolean;
@@ -62,7 +69,7 @@ const ADS: DemoAd[] = [
   { sku: 'PX-POU', glyph: 'pou', page: 'Bébé Confort DZ', pageId: '900000000000101', days: 52, copies: 4, platforms: ['FACEBOOK', 'INSTAGRAM'], video: true, price: 11900, old: 16000, head: 'تتطوى بيد وحدة 💪',
     body: 'عربة الأطفال تتطوى بيد وحدة 💪 تدخل في صندوق الطوموبيل.\n11900 دج بدل 16000 دج والدفع عند الاستلام\n🚚 التوصيل لـ 58 ولاية', link: 'https://bebeconfort-dz.youcan.store/products/poussette', linkType: 'site', platform: 'YouCan', cta: 'Commander', same: true, colors: ['#F7A823', '#E8730C'],
     ai: { hook: 'Pliage à une main montré dès la première seconde', angle: 'Pratique en voiture', offer: '11 900 DA au lieu de 16 000, paiement à la livraison', keep: 'Le coffre de voiture dans la vidéo : le client voit le gain de place', weak: 'Parle encore de 58 wilayas' },
-    site: { price: 11900, oldPrice: 16000, wilayas: 58, stopdesk: true, whatsapp: true } },
+    site: { price: 11900, oldPrice: 16000, wilayas: 58, stopdesk: true, whatsapp: true }, changed: { days: 1, price: { from: 12900, to: 11900 } } },
   { sku: 'PX-POU', glyph: 'pou', page: 'Kids Store 213', pageId: '900000000000102', days: 45, copies: 3, platforms: ['FACEBOOK', 'INSTAGRAM', 'MESSENGER'], video: true, price: 12900, head: 'خفيفة وتطلع بيها في الطرامواي',
     body: 'Poussette t9der t’tla3 biha f tobis w tramway 🚋\nخفيفة 6 كيلو برك، livraison 58 wilaya', link: 'https://kidsstore213.mylightfunnels.com/poussette', linkType: 'site', platform: 'LightFunnels', cta: 'Acheter', same: true, colors: ['#3B3B98', '#1B1464'],
     ai: { hook: 'Montée dans le tramway avec la poussette', angle: 'Légère pour les transports', offer: '12 900 DA', keep: 'Une situation de vie réelle (bus, tramway)', weak: 'Le prix n’apparaît pas dans la vidéo' },
@@ -82,6 +89,17 @@ const ADS: DemoAd[] = [
   { sku: 'PX-POU', glyph: 'pou', page: 'Votre boutique (démo)', pageId: '900000000000199', own: true, days: 19, copies: 6, platforms: ['FACEBOOK', 'INSTAGRAM', 'WHATSAPP'], video: true, price: 12900, head: 'عربة خفيفة بـ 12900 دج',
     body: '🍼 عربة أطفال خفيفة وتتطوى بيد وحدة\nبسعر 12900 دج فقط 🔥\n📦 الدفع عند الاستلام · 🚚 69 ولاية', link: 'https://demo.pilotix.dz/p/poussette', linkType: 'site', platform: 'Pilotix', cta: 'Commander', same: true, colors: ['#1B2A47', '#304B7C'],
     ai: { hook: 'Le prix en première ligne', angle: 'Légère et pliable', offer: '12 900 DA, livraison 69 wilayas', keep: '6 copies en 19 jours : votre pub tient', weak: 'Pas de preuve (avis, vidéo d’usage)' } },
+
+  // shops that are not competitors of the stroller yet: their new ads wait in « Tous », to sort
+  { sku: 'PX-POU', glyph: 'pou', page: 'Douceur Bébé', pageId: '900000000000107', days: 1, copies: 1, platforms: ['FACEBOOK', 'MESSENGER'], video: true, price: 11500, head: 'ابعثلنا ميساج 📩',
+    body: 'عربة أطفال خفيفة 11500 دج 📩 ابعثلنا ميساج ونجاوبوك', link: null, linkType: 'messenger', cta: 'Envoyer un message', same: true, colors: ['#5A8F3E', '#2F5A1E'],
+    ai: { hook: 'Le prix en premier', angle: 'Petit prix', offer: '11 500 DA', keep: '—', weak: 'Commande seulement en message' } },
+  { sku: 'PX-POU', glyph: 'pou', page: 'Hanout Bébé', pageId: '900000000000108', days: 6, copies: 1, platforms: ['FACEBOOK'], video: true, price: 21900, head: 'عربة توأم 👶👶',
+    body: 'عربة توأم للبيبيات 👶👶 21900 دج\nكونتاكتينا واتساب', link: 'https://wa.me/213555000108', linkType: 'whatsapp', cta: 'WhatsApp', same: false, colors: ['#6B7A8F', '#3E4A5C'],
+    ai: { hook: 'Deux bébés dans la même poussette', angle: 'Les jumeaux', offer: '21 900 DA', keep: '—', weak: 'Une poussette double : un autre produit' } },
+  { sku: 'PX-POU', glyph: 'por', page: 'Mama Store Oran', pageId: '900000000000106', days: 3, copies: 2, platforms: ['FACEBOOK', 'MESSENGER'], video: true, price: 4900, head: 'حامل البيبي 🙌', relevant: false, otherSku: 'PX-ECH',
+    body: 'حامل البيبي 🙌 يديك حرين وانت تتمشاي\n4900 دج، ابعثي ميساج', link: null, linkType: 'messenger', cta: 'Envoyer un message', same: false, colors: ['#E5735A', '#A23E2A'],
+    ai: { hook: 'Les mains libres', angle: 'Le confort de la maman', offer: '4 900 DA', keep: '—', weak: 'Un porte-bébé, pas une poussette : proche de votre écharpe de portage' } },
 
   // ---------------- Lit parapluie (15 900 DA)
   { sku: 'PX-LIT', glyph: 'lit', page: 'Bébé Confort DZ', pageId: '900000000000101', days: 74, copies: 6, platforms: ['FACEBOOK', 'INSTAGRAM'], video: true, price: 12900, old: 18000, head: 'يتطوى في ثانية!',
@@ -182,6 +200,7 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
     if (id) ids.set(sku, id);
   }
   if (!ids.size) return;
+  const otherOf = async (sku: string | undefined) => (sku ? num((await db.query('SELECT id FROM products WHERE sku = $1', [sku]))[0]?.id) || null : null);
   const day = (d: number) => new Date(now - d * 86_400_000).toISOString();
   let n = 0;
   for (const a of ADS) {
@@ -196,8 +215,8 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
     const pageRead = a.pageRead ? { at: day(a.manual?.days ?? 1), ...a.pageRead, ai: true } : null;
     await db.query(
       `INSERT INTO spy_ads (product_id, gkey, ad_id, ad_ids, source, page_id, page_name, body, link_url, link_type, platform, cta, platforms, is_video, media,
-                            copies, started_at, first_seen, last_seen, active, own, keyword, price, old_price, relevant, same, ai, site, manual, page_read)
-       VALUES ($1,$2,$3,$4,'demo',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,true,$19,$20,$21,$22,true,$23,$24,$25,$26,$27) ON CONFLICT DO NOTHING`,
+                            copies, started_at, first_seen, last_seen, active, own, keyword, price, old_price, relevant, same, ai, site, manual, page_read, changed)
+       VALUES ($1,$2,$3,$4,'demo',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,true,$19,$20,$21,$22,$28,$23,$24,$25,$26,$27,$29) ON CONFLICT DO NOTHING`,
       [
         productId,
         `${a.pageId}#demo${n}`,
@@ -222,10 +241,12 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
         a.price,
         a.old ?? null,
         a.same,
-        JSON.stringify(a.ai),
+        JSON.stringify({ ...a.ai, other: await otherOf(a.otherSku) }),
         site ? JSON.stringify(site) : null,
         manual ? JSON.stringify(manual) : null,
         pageRead ? JSON.stringify(pageRead) : null,
+        a.relevant ?? true,
+        a.changed ? JSON.stringify({ at: day(a.changed.days), price: a.changed.price, text: a.changed.text }) : null,
       ],
     );
   }
@@ -245,6 +266,14 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
     `INSERT INTO spy_follow (page_key, page_name, product_id, created_by, created_at) VALUES ('900000000000104', 'Prix Choc Bébé', $1, $3, $4), ('900000000000101', 'Bébé Confort DZ', $2, $3, $4) ON CONFLICT DO NOTHING`,
     [pou, lit, users.marketer ?? null, day(9)],
   );
+  // each product its own competitors (30 Nov 2026): the stroller has Prix Choc Bébé and Kids Store 213, the travel cot
+  // Bébé Confort DZ; the other shops' new stroller ads wait in « Tous »
+  const comp = (productId: number | null, key: string, name: string, how: string, d: number) =>
+    productId ? db.query(`INSERT INTO spy_comp (product_id, page_key, page_name, how, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`, [productId, key, name, how, users.marketer ?? null, day(d)]) : null;
+  await comp(pou, '900000000000104', 'Prix Choc Bébé', 'follow', 9);
+  await comp(pou, '900000000000102', 'Kids Store 213', 'same', 5);
+  await comp(lit, '900000000000101', 'Bébé Confort DZ', 'follow', 9);
+  await db.query(`INSERT INTO settings (key, value) VALUES ('spy_comp_moved', 'true') ON CONFLICT (key) DO NOTHING`);
   await db.query(
     `INSERT INTO spy_events (at, kind, page_name, product_id, data) VALUES
        ($1, 'new_ad', 'Prix Choc Bébé', $4, '{"price":10900}'),
@@ -254,14 +283,17 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
   );
   // the shop's own tag, on a competitor it watches closely (the AI's Identique / Ressemble on the others)
   await db.query(`INSERT INTO settings (key, value) VALUES ('spy_tags', $1) ON CONFLICT (key) DO NOTHING`, [JSON.stringify([{ id: 't:demo1', label: 'Concurrent direct' }])]);
-  await db.query(`UPDATE spy_ads SET tag = 't:demo1' WHERE page_name = 'Prix Choc Bébé' AND tag IS NULL`);
-  // the videos: the demo's own short film of each product (it comes with the app), and Pilotix's copy for the ads of the
-  // followed pages and of the tagged ones, as the server keeps them
+  await db.query(`UPDATE spy_ads SET tag = 't:demo1', sorted_at = $2 WHERE page_name = 'Prix Choc Bébé' AND product_id = $1 AND tag IS NULL`, [pou, day(5)]);
+  // Kids Store 213 was sorted Identique on the stroller
+  await db.query(`UPDATE spy_ads SET tag = 'same', sorted_at = $2 WHERE page_name = 'Kids Store 213' AND product_id = $1 AND tag IS NULL`, [pou, day(5)]);
+  // the videos: the demo's own short film of each product (it comes with the app), and Pilotix's copy for the ads of each
+  // product's own competitors and of the sorted ones, as the server keeps them
   for (const [sku, productId] of ids) {
     const glyph = ADS.find((a) => a.sku === sku)?.glyph;
     if (glyph) await db.query(`UPDATE spy_ads SET video_url = $2, video_at = $3 WHERE product_id = $1 AND is_video AND source = 'demo'`, [productId, `demo://spy-video/${glyph}`, day(0)]);
   }
   await db.query(
-    `UPDATE spy_ads SET video_copy = 'demo' WHERE is_video AND source = 'demo' AND NOT own AND (page_id IN ('900000000000101', '900000000000104') OR (tag IS NOT NULL AND tag <> 'other'))`,
+    `UPDATE spy_ads a SET video_copy = 'demo' WHERE is_video AND source = 'demo' AND NOT own AND (relevant IS NOT FALSE OR tag = 'nohave')
+       AND ((tag IS NOT NULL AND tag <> 'other') OR EXISTS (SELECT 1 FROM spy_comp c WHERE c.product_id = a.product_id AND c.page_key = a.page_id))`,
   );
 }

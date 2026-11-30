@@ -104,8 +104,8 @@
   },
   "find": {
     "title": "What the scan found",
-    "note": "All products · click to open the ad",
-    "none": "Nothing to report yet: search your products.",
+    "note": "This product · click to open the ad",
+    "none": "Nothing to report for this product: run a search.",
     "scaling_one": "<b>{{page}}</b> launched <b>{{copies}} copies</b> of the same ad in {{days}} day ({{product}})",
     "scaling_other": "<b>{{page}}</b> launched <b>{{copies}} copies</b> of the same ad in {{days}} days ({{product}})",
     "scalingPrice_one": "<b>{{page}}</b> launched <b>{{copies}} copies</b> of the same ad in {{days}} day, at {{price}} ({{product}})",
@@ -132,7 +132,10 @@
     "cost": "Purchase cost {{cost}}",
     "noCost": "Purchase cost not set",
     "own": "Your active ads",
-    "ownNone": "None found (set your pages in Settings)"
+    "ownNone": "None found (set your pages in Settings)",
+    "comps": "This product’s competitors",
+    "compsSub_one": "{{count}} shop seen in the ads",
+    "compsSub_other": "{{count}} shops seen in the ads"
   },
   "res": {
     "title": "Ads found",
@@ -163,7 +166,7 @@
     "recent": "Most recent"
   },
   "hid": {
-    "title": "Ads marked “not relevant”",
+    "title": "Ads removed from this competitor",
     "none": "None.",
     "restore": "Restore",
     "restored": "Ad back in the list"
@@ -171,10 +174,10 @@
   "d": {
     "pick": "Choose an ad to see its detail.",
     "online": "{{n}} d online · {{what}}",
-    "follow": "Follow the page",
-    "following": "Page followed",
-    "followed": "Page followed: you will see its new ads, stopped ads and price changes.",
-    "unfollowed": "Page no longer followed",
+    "follow": "Add to competitors",
+    "following": "Competitor of this product",
+    "followed": "Added to this product’s competitors: its ads have their own tab.",
+    "unfollowed": "Removed from this product’s competitors",
     "fb": "See on Facebook",
     "site": "Open the site",
     "hide": "Not relevant",
@@ -185,9 +188,9 @@
     "onFb": "On Facebook",
     "vid": {
       "kept": "Copy kept in Pilotix: it stays even when the ad stops.",
-      "fb": "Video played from Facebook. Follow the page or tag the ad: Pilotix will keep a copy.",
+      "fb": "Video played from Facebook. Sort the ad (Same, Similar…): Pilotix will keep a copy.",
       "gone": "This video no longer plays here: Facebook’s link has expired.",
-      "keepNext": "Follow the page or tag the ad: Pilotix will keep its next videos.",
+      "keepNext": "Sort its ads or add the shop to the competitors: Pilotix will keep its next videos.",
       "error": "The video does not load. Try again later, or watch it on Facebook.",
       "demo": "demo video"
     },
@@ -233,8 +236,8 @@
   "tag": {
     "title": "Tag",
     "same": "Identical",
-    "like": "Looks like",
-    "other": "Not the same",
+    "like": "Similar",
+    "other": "Not interested",
     "byAi": "Set by the AI: you can change it.",
     "byYou": "Set by you: the AI no longer changes it.",
     "none": "Not read by the AI yet: choose it.",
@@ -353,8 +356,8 @@
     "suggest": "Worth following for this product",
     "why": "{{days}} d online · ×{{copies}} · score {{score}}",
     "seeAd": "See its ad",
-    "alerts": "Latest alerts",
-    "noAlerts": "No alert yet: they come when a followed page launches or stops an ad, or changes its price."
+    "alerts": "This product’s competitors’ alerts",
+    "noAlerts": "No alert yet: they come when a competitor of this product launches or stops an ad, or changes its price."
   },
   "src": {
     "title": "Where this data comes from",
@@ -466,5 +469,130 @@
   "quota": "{{used}} / {{max}} today",
   "pilotixOffShort": "not ready yet",
   "pilotixOff": "Pilotix search is not ready yet: use the Chrome extension in the meantime.",
-  "limitToday": "Today’s {{max}} Pilotix searches are done: more tomorrow morning. The Chrome extension has no limit."
+  "limitToday": "Today’s {{max}} Pilotix searches are done: more tomorrow morning. The Chrome extension has no limit.",
+  "niche": {
+    "label": "Niche",
+    "edit": "Change the niche of “{{name}}”",
+    "of": "Niche of “{{name}}”",
+    "yours": "Chosen by you.",
+    "auto": "Chosen by Pilotix from the product’s name: you can change it.",
+    "save": "Save",
+    "reset": "Automatic",
+    "saved": "Niche saved",
+    "n0": "Strollers",
+    "n1": "Sleep",
+    "n2": "Feeding",
+    "n3": "Bath & care",
+    "n4": "Carrying & outings",
+    "n5": "Safety",
+    "n6": "Clothes",
+    "n7": "Play & learning",
+    "n8": "Beauty",
+    "n9": "Kitchen & home",
+    "n10": "Electronics",
+    "n11": "Other"
+  },
+  "dest": {
+    "label": "Destination",
+    "all": "All",
+    "chat": "Message",
+    "site": "Website"
+  },
+  "tabs": {
+    "label": "This product’s competitors",
+    "tous": "All · new",
+    "add": "Add"
+  },
+  "comp": {
+    "how": {
+      "same": "Added with “Same”",
+      "like": "Added with “Similar”",
+      "move": "Added with “Other product”",
+      "follow": "Page followed before",
+      "manual": "Added by hand"
+    },
+    "fresh_one": "{{count}} new or changed ad this week",
+    "fresh_other": "{{count}} new or changed ads this week",
+    "added": "{{page}} is now a competitor of this product",
+    "addTitle": "Add a competitor",
+    "addHelp": "The shops seen in “All” for this product.",
+    "addNone": "No other shop in “All”: run a search.",
+    "remove": "Remove from this product",
+    "removeAsk": "{{page}} will no longer be a competitor of this product. Its ads go back to “All”. Continue?",
+    "removed": "{{page}} removed from this product: its ads are in “All”",
+    "since": "Competitor since {{date}} · {{how}}",
+    "active_one": "{{count}} ad online",
+    "active_other": "{{count}} ads online",
+    "empty": "No ad from this competitor for this product yet.",
+    "ads_one": "{{count}} ad",
+    "ads_other": "{{count}} ads"
+  },
+  "tous": {
+    "title": "All · the shops you don’t follow yet",
+    "note": "To find new competitors for this product: the new ads and the ones that changed, to sort.",
+    "legend": "The 4 buttons",
+    "l": {
+      "same": "this product → the shop becomes a competitor of this product",
+      "like": "close to this product → kept on this product as “similar”",
+      "move": "one of your other products (by niche) → kept on it · or “We don’t have it” → with the competitor",
+      "no": "removed for good, even if it changes"
+    },
+    "empty": "Nothing to sort for this product.",
+    "emptyHelp": "Run a search: the other shops’ new ads arrive here.",
+    "noneDest": "No ad with this destination.",
+    "seeAll": "See all",
+    "allAsk_one": "Remove this ad for good?",
+    "allAsk_other": "Remove these {{count}} ads for good? They won’t come back, even if they change.",
+    "removeAll_one": "Not interested: remove the ad",
+    "removeAll_other": "Not interested: remove all {{count}}",
+    "removeAllHelp": "Sort the ones you want first.",
+    "removed": "Removed ads (Not interested)",
+    "open": "See {{page}}’s ad",
+    "noPrice": "Price not shown",
+    "launched": "Launched {{date}}",
+    "seen": "Seen {{date}}",
+    "daysOn_one": "{{count}} day online",
+    "daysOn_other": "{{count}} days online",
+    "daysRan_one": "{{count}} day before it stopped",
+    "daysRan_other": "{{count}} days before it stopped",
+    "sortLabel": "Sort {{page}}’s ad",
+    "sortThis": "Sort this ad"
+  },
+  "btn": {
+    "same": "Same",
+    "like": "Similar",
+    "move": "Other product",
+    "no": "Not interested",
+    "ia": "AI",
+    "aiSays": "The AI’s suggestion"
+  },
+  "sorted": {
+    "same": "Same: {{page}} becomes a competitor of this product",
+    "like": "Similar: {{page}} becomes a competitor of this product",
+    "move": "Kept on “{{product}}”: {{page}} becomes its competitor",
+    "nohave": "Kept with {{page}} (you don’t sell this product)",
+    "no_one": "Ad removed for good",
+    "no_other": "{{count}} ads removed for good"
+  },
+  "chg": {
+    "at": "Changed {{when}}:",
+    "price": "price {{from}} → {{to}}",
+    "text": "new text",
+    "link": "new link"
+  },
+  "st": {
+    "changed": "Changed",
+    "new": "New",
+    "on": "Online",
+    "off": "Stopped"
+  },
+  "mv": {
+    "title": "Which product is it?",
+    "sub": "Pick one of your products, by niche or by searching",
+    "search": "Search your products…",
+    "this": "this product",
+    "none": "No product.",
+    "nohave": "We don’t have it",
+    "nohaveSub": "the ad stays with this competitor"
+  }
 }
