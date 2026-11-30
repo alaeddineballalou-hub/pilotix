@@ -39,8 +39,8 @@ test('Confirmation › « Filtres » on a phone: one field per line (the bar’s
 
 test('« Agent » of every list reads the owner’s rule (filters.options › agentFilter, agentfilter.test.ts), never the whole team', () => {
   const ui = read('ui/filters.tsx');
-  assert.match(ui, /const af = o\?\.agentFilter;/);
-  assert.match(ui, /if \(!af\) return null;/);
+  assert.match(ui, /const af = o\.agentFilter;\s*if \(!af\) return null;/);
+  assert.match(ui, /const picks = useAgentPicks\(kind, value\);/);
   assert.match(read('layout/AllBoutiques.tsx'), /b\.options\.agentFilter\?\.agents/);
   // Confirmation's own « Agent » is the shared one (it read the whole team from confirmation.meta)
   const conf = read('pages/confirmation/index.tsx');
@@ -51,6 +51,13 @@ test('« Agent » of every list reads the owner’s rule (filters.options › ag
   assert.match(read('pages/suivi/index.tsx'), /x\.followAgencyId = agencyPick\(f\.fagent\)/);
   assert.match(read('pages/sav/filters.tsx'), /agencyId: agencyPick\(f\.agent\)/);
   assert.match(conf, /confAgencyId: agencyPick\(v\)/);
+  // Terminé (cards) and Suivi › Réclamation read the same choices (they read the whole confirmation team)
+  for (const f of ['pages/orders/PhoneDone.tsx', 'pages/suivi/Reclamation.tsx']) {
+    const src = read(f);
+    assert.match(src, /const agents = useAgentPicks\('conf', f\.agent\);/, f);
+    assert.doesNotMatch(src, /useRpc\('users\.list', \{ role: 'confirmation' \}/, f);
+    assert.match(src, /confAgencyId/, f);
+  }
 });
 
 test('Confirmation › « Filtres »: no « Score client »', () => {

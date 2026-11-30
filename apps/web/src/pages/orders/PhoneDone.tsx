@@ -21,6 +21,7 @@ import { tabOn } from '../../lib/rights';
 import { store } from '../../lib/store';
 import { useIsPhone } from '../../lib/useMedia';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
+import { agencyPick, useAgentPicks } from '../../ui/filters';
 import { CoChip } from '../../ui/CoIcon';
 import { ViewSwitch } from '../../ui/ViewSwitch';
 import { Seg, Sheet } from '../../ui/Sheet';
@@ -98,7 +99,9 @@ function listInput(kind: Kind, range: { from: string; to: string }, f: PF, q: st
   if (f.company) x.companyId = f.company === 'none' ? 'none' : Number(f.company);
   if (f.wilaya) x.wilayaId = Number(f.wilaya);
   if (f.channel) x.channel = f.channel as ListFilter['channel'];
-  if (f.agent) x.agentId = f.agent === 'none' ? 'none' : Number(f.agent);
+  // (the seller's agency line: the orders given to it)
+  if (agencyPick(f.agent)) x.confAgencyId = agencyPick(f.agent)!;
+  else if (f.agent) x.agentId = f.agent === 'none' ? 'none' : Number(f.agent);
   if (kind === 'livre' && f.cashed) x.cashed = f.cashed === 'yes';
   if (kind === 'conf' && f.conf) x.conf = [f.conf as (typeof CONF_DONE_BAD)[number]];
   if (kind === 'back' && f.follow) x.follow = [f.follow];
@@ -814,7 +817,6 @@ export function PhoneAnnule({ onTable, start, showLastCall }: { onTable?: () => 
 
 // ---------------------------------------------------------------- the list
 type Company = Out<'orders.lookups'>['companies'][number];
-type Agent = Out<'users.list'>[number];
 
 /** The seller of an order of a list over every seller (an agency's « Tous les vendeurs »). */
 const sellerOf = (o: Order) => (o as { seller?: { id: number; name: string } }).seller;
@@ -918,7 +920,13 @@ function PhoneList({ kind, title, per, f, setF, act, showLastCall }: { kind: Kin
   const fk = JSON.stringify(f);
   useEffect(() => setSize(PAGE), [fk, dq, per.range.from, per.range.to, kind]);
   const look = useRpc('orders.lookups', {}, { staleTime: 5 * 60_000, enabled: !together });
-  const agents = useRpc('users.list', { role: 'confirmation' }, { staleTime: 5 * 60_000, enabled: !together });
+  // « Agent » (the owner's rule, 30 Nov 2026): the seller his people and his agency (one line), a manager his team and
+  // himself, an agency's chiefs its people; an agent none (ui/filters › useAgentPicks)
+  const agents = useAgentPicks('conf', f.agent);
+  // a choice kept from before, for someone who has no « Agent » filter: dropped
+  useEffect(() => {
+    if (agents === null && f.agent) setF({ ...f, agent: '' });
+  }, [agents === null, f.agent]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = useRpc('orders.list', listInput(kind, per.range, f, dq, size));
   const rows = list.data?.rows ?? [];
   const total = list.data?.total ?? 0;
@@ -940,7 +948,7 @@ function PhoneList({ kind, title, per, f, setF, act, showLastCall }: { kind: Kin
   if (f.follow) chips.push({ k: 'follow', label: t(`status.follow.${f.follow}`) });
   if (f.reason !== undefined) chips.push({ k: 'reason', label: f.reason === null ? t('orders.ph.none') : t('orders.ph.quote', { v: f.reason }) });
   if (f.company) chips.push({ k: 'company', label: f.company === 'none' ? t('orders.bilan.noCompanyName') : companies.find((c) => String(c.id) === f.company)?.name ?? '…' });
-  if (f.agent) chips.push({ k: 'agent', label: f.agent === 'none' ? t('orders.ph.noAgent') : (agents.data ?? []).find((u) => String(u.id) === f.agent)?.name ?? '…' });
+  if (f.agent) chips.push({ k: 'agent', label: f.agent === 'none' ? t('orders.ph.noAgent') : (agents ?? []).find((u) => u.value === f.agent)?.name ?? '…' });
   if (f.wilaya) chips.push({ k: 'wilaya', label: wilaya(Number(f.wilaya)) });
   if (f.channel) chips.push({ k: 'channel', label: t(`status.channel.${f.channel}`) });
   const drop = (k: keyof PF) => setF({ ...f, [k]: k === 'reason' ? undefined : '' });
@@ -1017,7 +1025,7 @@ function PhoneList({ kind, title, per, f, setF, act, showLastCall }: { kind: Kin
           f={f}
           oneShop={!together}
           companies={companies}
-          agents={agents.data ?? []}
+          agents={agents ?? null}
           onClose={() => setSheet(false)}
           onApply={(x) => {
             setF(x);
@@ -1030,7 +1038,7 @@ function PhoneList({ kind, title, per, f, setF, act, showLastCall }: { kind: Kin
 }
 
 /** `oneShop` false: every seller together — no shop's own companies or people to choose. */
-function FilterSheet({ kind, title, per, q, f, oneShop = true, companies, agents, onClose, onApply }: { kind: Kind; title: string; per: Period; q: string; f: PF; oneShop?: boolean; companies: Company[]; agents: Agent[]; onClose: () => void; onApply: (f: PF) => void }) {
+function FilterSheet({ kind, title, per, q, f, oneShop = true, companies, agents, onClose, onApply }: { kind: Kind; title: string; per: Period; q: string; f: PF; oneShop?: boolean; companies: Company[]; agents: { value: string; name: string }[] | null; onClose: () => void; onApply: (f: PF) => void }) {
   const { t } = useTranslation();
   const [d, setD] = useState<PF>(f);
   const set = (p: Partial<PF>) => setD({ ...d, ...p });
@@ -1119,13 +1127,13 @@ function FilterSheet({ kind, title, per, q, f, oneShop = true, companies, agents
         </fieldset>
       )}
       <div className="pxk-g2">
-        {oneShop && (
+        {oneShop && agents && (
         <label>
           {t('orders.f.agent')}
           <select className="pxk-in" value={d.agent} onChange={(e) => set({ agent: e.target.value })}>
             <option value="">{t('orders.f.allM')}</option>
             {agents.map((u) => (
-              <option key={u.id} value={String(u.id)}>
+              <option key={u.value} value={u.value}>
                 {u.name}
               </option>
             ))}

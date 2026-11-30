@@ -5,6 +5,7 @@ import { da, when, wilaya } from '../../lib/format';
 import { useAgentName } from '../../lib/agentName';
 import { openOrder, openOrderForm } from '../../lib/modals';
 import { useRpc } from '../../lib/query';
+import { agencyPick, useAgentPicks } from '../../ui/filters';
 import { Empty, ErrorBox, Icon, Loading, Pager, StatusBadge } from '../../ui/kit';
 import { PhoneOf } from '../../ui/PhoneOf';
 import { ClaimsPanel } from './Claims';
@@ -123,7 +124,9 @@ function SearchOrders() {
     return () => clearTimeout(h);
   }, [q]);
   const contacts = useRpc('suivi.contacts', {}).data;
-  const agents = useRpc('users.list', { role: 'confirmation' }).data ?? [];
+  // « Agent » (the owner's rule, 30 Nov 2026): the seller his people and his agency (one line), a manager his team and
+  // himself, an agency's chiefs its people; an agent none (ui/filters › useAgentPicks)
+  const agents = useAgentPicks('conf', f.agent);
   const confF = f.conf === 'todo' ? CONF_TODO : f.conf ? [f.conf] : undefined;
   const followF =
     f.follow === 'depot' ? ['to_prepare', 'prepared'] : f.follow === 'road' ? ['shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange'] : f.follow === 'returns' ? ['returning', 'returned'] : f.follow ? [f.follow] : undefined;
@@ -134,7 +137,8 @@ function SearchOrders() {
     companyId: f.company === 'none' ? 'none' : f.company ? Number(f.company) : undefined,
     wilayaId: f.wilaya ? Number(f.wilaya) : undefined,
     channel: (f.channel || undefined) as any,
-    agentId: f.agent ? Number(f.agent) : undefined,
+    agentId: f.agent && !agencyPick(f.agent) ? Number(f.agent) : undefined,
+    confAgencyId: agencyPick(f.agent) ?? undefined,
     from: f.from ? new Date(f.from).toISOString() : undefined,
     to: f.to ? new Date(Date.parse(f.to) + 86_400_000).toISOString() : undefined,
     page,
@@ -221,17 +225,19 @@ function SearchOrders() {
               ))}
             </select>
           </label>
-          <label className="field">
-            <span className="lab">{t('suivi.rec.f.agent')}</span>
-            <select value={f.agent} onChange={set('agent')}>
-              <option value="">{t('common.all')}</option>
-              {agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          {agents && (
+            <label className="field">
+              <span className="lab">{t('suivi.rec.f.agent')}</span>
+              <select value={f.agent} onChange={set('agent')}>
+                <option value="">{t('common.all')}</option>
+                {agents.map((a) => (
+                  <option key={a.value} value={a.value}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="field">
             <span className="lab">{t('common.from')}</span>
             <input type="date" value={f.from} onChange={set('from')} />

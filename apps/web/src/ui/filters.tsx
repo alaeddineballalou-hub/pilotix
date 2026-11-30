@@ -37,32 +37,40 @@ function Sel({ label, value, onChange, all, children, disabled, title }: { label
 }
 
 /**
- * « Agent » (the owner's rule, 30 Nov 2026 — the same as the orders each one sees): the seller and the admins pick in
- * the store's own people and its agencies (one line each, never their people), an agent manager in his team and
- * himself, an agency's chiefs in its people; an agent has none (filters.ts › agentFilterOf).
+ * The choices of an « Agent » filter of this kind (the owner's rule, 30 Nov 2026 — the same as the orders each one
+ * sees, filters.ts › agentFilterOf): the seller and the admins pick in the store's own people and its agencies (one line
+ * each, « agency:<id> », never their people), an agent manager in his team and himself, an agency's chiefs in its
+ * people. null: this person has no « Agent » filter (an agent); undefined: not known yet. `keep`: the value chosen now
+ * stays in the list.
  */
-export function AgentFilter({ value, onChange, kind, label, none = true }: { value: string; onChange: (v: string) => void; kind: AgentKind; label?: string; none?: boolean }) {
+export function useAgentPicks(kind: AgentKind, keep = ''): { value: string; name: string; active: boolean }[] | null | undefined {
   const { t } = useTranslation();
   const o = useFilterOptions();
-  const af = o?.agentFilter;
-  // a choice kept in this browser from before, for someone who has no « Agent » filter: dropped
-  useEffect(() => {
-    if (o && !af && value) onChange('');
-  }, [o, af, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (« Toutes les boutiques » answers boutique by boutique, without it: AllFields has its own)
+  if (!o || !('agentFilter' in o)) return undefined;
+  const af = o.agentFilter;
   if (!af) return null;
   const roles = KIND_ROLES[kind];
-  const list = af.agents.filter((a) => a.roles.some((r) => roles.includes(r)) || String(a.id) === value);
-  const agencies = af.agencies.filter((a) => a.tasks.includes(KIND_TASK[kind]) || `agency:${a.id}` === value);
+  return [
+    ...af.agencies.filter((a) => a.tasks.includes(KIND_TASK[kind]) || `agency:${a.id}` === keep).map((a) => ({ value: `agency:${a.id}`, name: t('filters.agencyLine', { name: a.name }), active: true })),
+    ...af.agents.filter((a) => a.roles.some((r) => roles.includes(r)) || String(a.id) === keep).map((a) => ({ value: String(a.id), name: a.name, active: a.active })),
+  ];
+}
+
+/** « Agent »: its choices follow the owner's rule (useAgentPicks); none for an agent. */
+export function AgentFilter({ value, onChange, kind, label, none = true }: { value: string; onChange: (v: string) => void; kind: AgentKind; label?: string; none?: boolean }) {
+  const { t } = useTranslation();
+  const picks = useAgentPicks(kind, value);
+  // a choice kept in this browser from before, for someone who has no « Agent » filter: dropped
+  useEffect(() => {
+    if (picks === null && value) onChange('');
+  }, [picks === null, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!picks) return null;
   return (
     <Sel label={label ?? t(kind === 'follow' ? 'filters.agentFollow' : kind === 'sav' ? 'filters.owner' : 'filters.agent')} value={value} onChange={onChange} all={t('filters.all')}>
       {none && <option value="none">{t('filters.noAgent')}</option>}
-      {agencies.map((a) => (
-        <option key={`agency:${a.id}`} value={`agency:${a.id}`}>
-          {t('filters.agencyLine', { name: a.name })}
-        </option>
-      ))}
-      {list.map((a) => (
-        <option key={a.id} value={a.id}>
+      {picks.map((a) => (
+        <option key={a.value} value={a.value}>
           {a.active ? a.name : `${a.name} ${t('filters.off')}`}
         </option>
       ))}
