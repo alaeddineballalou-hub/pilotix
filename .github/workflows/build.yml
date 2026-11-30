@@ -26,6 +26,10 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund
+      # the order journey on its own first (create by hand → confirm, the saved rows checked in the database): a change
+      # that breaks it fails this step by name; deploy.yml needs this run green (packages/core/src/test/orderjourney.test.ts)
+      - name: Order journey (create + confirm, saved state checked in the database)
+        run: npm run test:journey
       # a failing test shows as one annotation on the run (its name and the assertion), readable without the raw log
       - run: |
           set -o pipefail

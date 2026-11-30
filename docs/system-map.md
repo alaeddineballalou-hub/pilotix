@@ -216,7 +216,7 @@ P0-03).
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `build.yml` « Pilotix CI » | push to `main`, PRs, manual | Jobs: `caddy` (validates the Caddyfile); `core` (core tests); `server` (Postgres 16 and Redis services, then build, migrate, `seed:demo`, `scripts/smoke-test.sh` and the shops, doctor, landing-host, secrets, totp, offsite, robot, mcp and door tests); `audit` (npm audit); `web` (the Pages build); `preview` (main only: artifact build pushed to the `artifact-build` branch); `pages` (only if `vars.PAGES == 'on'`) |
+| `build.yml` « Pilotix CI » | push to `main`, PRs, manual | Jobs: `caddy` (validates the Caddyfile); `core` (the order journey `npm run test:journey` as its own step, then the core tests); `server` (Postgres 16 and Redis services, then build, migrate, `seed:demo`, `scripts/smoke-test.sh` and the shops, doctor, landing-host, secrets, totp, offsite, robot, mcp and door tests); `audit` (npm audit); `web` (the Pages build); `preview` (main only: artifact build pushed to the `artifact-build` branch); `pages` (only if `vars.PAGES == 'on'`) |
 | `deploy.yml` | manual only (`source=page\|urgent`, `sha`) | The `check` job requires main == the approved sha, CI green, and the sha not already live. Then: SSH `update <sha>`, Firebase secret, mail and server checks, `scripts/live-check.mjs`. **The autopilot never runs it.** |
 | `mobile.yml` « Pilotix app » | push touching `mobile/**` (not `*.md`), manual | `cap sync`, `assembleDebug`, the signing-certificate SHA-256 pin, an emulator upgrade test, then publishes the prerelease `app-test` |
 | `preview.yml` | push to `preview/**` | artifact build pushed to `artifact-<branch>` |
