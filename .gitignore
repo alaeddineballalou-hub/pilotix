@@ -11,3 +11,6 @@ apps/web/explainers/dellal-learns/out/
 apps/web/public/pilotix.zip
 apps/web/public/pilotix-whatsapp.zip
 apps/web/public/pilotix-spy.zip
+
+# Redis snapshots (D6, 30 Nov 2026): never commit
+*.rdb
