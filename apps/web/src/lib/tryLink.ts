@@ -35,8 +35,3 @@ export function readTryLink(hash: string = location.hash): TryLink | null {
     : null;
   return { email: acc.email, route: route || null, door: !!m[2] };
 }
-
-/** The link to put on the Deploy page for this account and page (« confirmation/attente »). */
-export function tryLinkHash(account: string, route?: string): string {
-  return `#essayer-${account}${route ? '---' + route.replace(/^[#/]+/, '').split('/').join('--') : ''}`;
-}

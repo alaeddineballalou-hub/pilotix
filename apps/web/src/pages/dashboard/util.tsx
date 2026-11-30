@@ -3,7 +3,6 @@ import type { Tone } from '@pilotix/shared';
 import { ReactNode, useState } from 'react';
 import { periodRange, Period } from '../../lib/format';
 import { store } from '../../lib/store';
-import i18n from '../../lib/i18n';
 import { Help, KpiBody } from '../../ui/kit';
 
 const DAY = 86_400_000;
@@ -46,16 +45,6 @@ export function prevRangeOf(r: { from: string; to: string }, now = Date.now()): 
 /** Inclusive date inputs for a range. */
 export const inputsOf = (r: { from: string; to: string }) => ({ from: ymd(Date.parse(r.from)), to: ymd(Date.parse(r.to) - 1) });
 
-/** "Du jeudi 15 octobre au mercredi 21 octobre 2026" */
-export function rangeLabel(r: { from: string; to: string }) {
-  const loc = i18n.language === 'ar' ? 'ar-DZ' : i18n.language === 'en' ? 'en-GB' : 'fr-FR';
-  const f = (t: number, year: boolean) => new Intl.DateTimeFormat(loc, { weekday: 'long', day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}), timeZone: 'Africa/Algiers', numberingSystem: 'latn' } as Intl.DateTimeFormatOptions).format(t);
-  const a = Date.parse(r.from);
-  const b = Date.parse(r.to) - 1;
-  if (ymd(a) === ymd(b)) return f(a, true);
-  return i18n.t('dashboard.range', { from: f(a, false), to: f(b, true) });
-}
-
 /** A value remembered in localStorage (per viewer). */
 export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
   const [v, setV] = useState<T>(() => store.json<T>(key, initial));
@@ -71,8 +60,6 @@ export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
 // ---------------------------------------------------------------- tones (same thresholds as the original)
 /** Confirmation rate: red under 50 %, yellow 50–59 %, green from 60 %. */
 export const confTone = (r: number | null | undefined, badge = false): Tone | undefined => (r === null || r === undefined ? undefined : r < 0.5 ? 'bad' : r < 0.6 ? (badge ? 'mid' : 'warn') : 'ok');
-/** On-time rates (1st call, tries): red under 70 %, yellow 70–79 %, green from 80 %. */
-export const timeTone = (r: number | null | undefined): Tone | undefined => (r === null || r === undefined ? undefined : r < 0.7 ? 'bad' : r < 0.8 ? 'warn' : 'ok');
 /** Delivery rate: red under 50 %, yellow 50–69 %, green from 70 %. */
 export const delivTone = (r: number | null | undefined, badge = false): Tone | undefined => (r === null || r === undefined ? undefined : r < 0.5 ? 'bad' : r < 0.7 ? (badge ? 'mid' : 'warn') : 'ok');
 

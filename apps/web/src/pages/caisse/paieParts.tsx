@@ -12,7 +12,6 @@ import { Sheet } from '../../ui/Sheet';
 
 export type PayMine = Out<'pay.mine'>;
 export type PayPayment = PayMine['payments'][number];
-export type PayPlan = PayMine['plans'][number];
 
 const loc = () => (i18n.language === 'ar' ? 'ar-DZ' : i18n.language === 'en' ? 'en-GB' : 'fr-FR');
 /** « lun. 16 nov. » (a pay day: the cut day at 00:00 in Algiers) */

@@ -248,37 +248,6 @@ export function StorePicker() {
   );
 }
 
-/** « Changer de boutique » from the account menu. */
-export function SwitchStoreModal({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
-  const { switchStore, session } = useSession();
-  const [stores, setStores] = useState<StoreChoice[] | null>(null);
-  const [busy, setBusy] = useState<number | null>(null);
-  useEffect(() => {
-    server
-      .stores()
-      .then(setStores)
-      .catch((e) => toast(e?.message ?? t('common.error'), 'bad'));
-  }, [t]);
-  const go = async (id: number) => {
-    if (id === session?.shop?.id) return onClose();
-    setBusy(id);
-    try {
-      await switchStore(id);
-      location.hash = '#/accueil';
-      onClose();
-    } catch (e: any) {
-      toast(e?.message ?? t('common.error'), 'bad');
-      setBusy(null);
-    }
-  };
-  return (
-    <Modal title={t('shop.acc.switch')} onClose={onClose}>
-      {stores ? <StoreList stores={stores} onPick={go} busy={busy} /> : <p className="muted">…</p>}
-    </Modal>
-  );
-}
-
 // ---------------------------------------------------------------- the name of a new store (checked while typed)
 function useStoreName(name: string, slug: string, slugTouched: boolean) {
   const [check, setCheck] = useState<{ slug: string; free: boolean; reason: string | null } | null>(null);

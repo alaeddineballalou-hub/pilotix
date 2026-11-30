@@ -193,19 +193,6 @@ export function StatusBadge({ kind, status, sub }: { kind: 'conf' | 'follow' | '
   );
 }
 
-/** The coloured status pill that is also a select (confirmation queue). */
-export function StatusSelect<T extends string>({ value, tone, options, onChange, label, disabled }: { value: T; tone: Tone; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string; disabled?: boolean }) {
-  return (
-    <select className={`qst qst-pill t-${tone}`} aria-label={label} title={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as T)} onClick={(e) => e.stopPropagation()}>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 // ---------------------------------------------------------------- layout blocks
 export function Card({ title, help, actions, children, className = '', badge }: { title?: ReactNode; help?: string; actions?: ReactNode; children?: ReactNode; className?: string; badge?: ReactNode }) {
   return (

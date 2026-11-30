@@ -219,7 +219,6 @@ const sizeOf = (g: Guide) =>
   g.fit.age.length +
   g.fit.weight.length +
   g.fit.measures.length;
-export const guideIsEmpty = (g: Guide) => !g.brief && !g.strengths.length && !g.faq.length && !g.doubts.length && !g.upsell && !g.upsellIds.length && !g.never.length && !g.sizes.length && !fitFilled(g.fit);
 
 /** The pictures picked in the form and not sent yet, each with the answer (its part, its question) it goes with. */
 export const guideWaiting = (f: GuideForm) =>

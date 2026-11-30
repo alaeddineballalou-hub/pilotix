@@ -33,8 +33,6 @@ const ICON: Record<Tab, string> = { pages: 'globe', groupes: 'grid', site: 'stor
 /** what agents (confirmation) see: the orders to handle and the attacks, not the pages */
 const AGENT_TABS: Tab[] = ['protection', 'abandons', 'bloquees'];
 
-/** the store's part of the pages' address (Réglages); undefined while it loads */
-export const useStore = () => useRpc('landing.store', {}, { staleTime: 60_000 }).data?.store;
 export { usePagesBase, usePagesPrefix, usePrefixOf } from '../../lib/pages';
 
 /**

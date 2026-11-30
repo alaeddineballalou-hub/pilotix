@@ -19,7 +19,6 @@ export function initSeller(agencyId: number) {
   key = k;
   chosen = parse(store.get(k));
 }
-export const getSeller = () => chosen;
 export function setSeller(v: Seller) {
   if (v === chosen) return;
   chosen = v;

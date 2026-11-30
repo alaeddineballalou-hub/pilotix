@@ -331,29 +331,6 @@ export function useTableColumns<K extends string>(table: string, all: K[], opts:
   };
 }
 
-/** Column order kept per list (new columns go at the end). */
-export function useColumnOrder<K extends string>(key: string, all: K[]): [K[], (o: K[]) => void] {
-  const fix = (o: K[] | null) => {
-    const out = (o ?? []).filter((k) => all.includes(k));
-    // a column added later goes before the column that follows it by default
-    all.forEach((k, i) => {
-      if (out.includes(k)) return;
-      const after = all.slice(i + 1).find((x) => out.includes(x));
-      out.splice(after ? out.indexOf(after) : out.length, 0, k);
-    });
-    return out;
-  };
-  const [order, setOrder] = useState<K[]>(() => fix(store.json<K[] | null>(key, null)));
-  const fixed = fix(order);
-  return [
-    fixed,
-    (o: K[]) => {
-      setOrder(o);
-      store.set(key, JSON.stringify(o));
-    },
-  ];
-}
-
 let dragging: string | null = null;
 /** Drag-and-drop props that move a column before the one it is dropped on (headers and the column list). */
 export function colDrag<K extends string>(order: K[], onOrder: (o: K[]) => void) {

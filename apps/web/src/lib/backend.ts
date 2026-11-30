@@ -32,8 +32,6 @@ export class ApiError extends Error {
     super(message);
   }
 }
-/** "Couldn't reach the server" (the action can be queued and retried). */
-export const isNetworkError = (e: unknown) => e instanceof ApiError && e.status === 0;
 
 /** One of the person's stores, as the picker shows it. */
 export interface StoreChoice {

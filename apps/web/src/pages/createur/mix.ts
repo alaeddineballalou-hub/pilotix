@@ -294,18 +294,6 @@ async function soundOf(at: InputAudioTrack | null, first: number, len: number, r
   return ctx.startRendering();
 }
 
-/** How long a piece lasts (its video track), in seconds. */
-export async function pieceLength(file: File): Promise<number> {
-  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
-  try {
-    const vt = await input.getPrimaryVideoTrack();
-    if (!vt) return 0;
-    return Math.max(0, (await vt.computeDuration()) - (await vt.getFirstTimestamp()));
-  } finally {
-    input.dispose?.();
-  }
-}
-
 /**
  * Makes the ad (hook, then body) into `target` (a file of pubs/). `stop()` true cuts it (the half-written file is the
  * caller's to delete). Throws a readable message when this computer cannot read a piece or make the video.

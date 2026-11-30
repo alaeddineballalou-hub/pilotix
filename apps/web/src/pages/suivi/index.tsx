@@ -1319,11 +1319,6 @@ function SwapButton({ o, onSwap }: { o: Order; onSwap: () => void }) {
   );
 }
 
-/** « Traiter » an alert (also used by a confirmation agency's « Suivi »). */
-export function TreatModal({ o, reason, onClose }: { o: Order; reason: string | null; onClose: () => void }) {
-  return <Traiter o={o} reason={reason} onClose={onClose} />;
-}
-
 /** Below the swap list: parcels already swapped, with « Copier pour ZR ». */
 function SwappedList() {
   const { t } = useTranslation();

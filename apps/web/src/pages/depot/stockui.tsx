@@ -10,7 +10,6 @@ import { Icon } from '../../ui/kit';
 import { SearchBox } from '../ai/agent';
 
 export type StockRowT = Out<'catalog.stock'>[number];
-export type ProductT = Out<'catalog.products'>[number];
 
 /** "Poussette canne pliable Gris" */
 export const nameOf = (r: { productName: string; variantTitle: string }) => (r.variantTitle ? `${r.productName} ${r.variantTitle}` : r.productName);
