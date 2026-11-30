@@ -15,7 +15,7 @@ statuses and roles), [MULTI_STORE.md](MULTI_STORE.md), [BUILD.md](BUILD.md).
 | Part | Path | What it is |
 |---|---|---|
 | Shared | `packages/shared` | Pure TypeScript with no runtime dependencies: roles, statuses, rights, features and plans, pay and plan math, geography, the couriers list. Used by core, server and web. |
-| Core | `packages/core` | All the business logic: raw SQL on Postgres (no ORM, zod validation), about 129 modules, 141 shop steps, the platform schema, courier adapters, 217 test files. |
+| Core | `packages/core` | All the business logic: raw SQL on Postgres (no ORM, zod validation), about 130 modules, 141 shop steps, the platform schema, courier adapters, 218 test files. |
 | Server | `apps/server` | NestJS 11 on Fastify: 3 controllers, BullMQ jobs, Socket.IO at `/live`. Thin: it calls core actions. |
 | Web | `apps/web` | React 18 and Vite 5, a custom router, TanStack Query/Table. One app for shops, agencies, marketers and the platform control room. |
 | Extension | `apps/extension` | Chrome/Edge MV3 extension with no build step: AI Spy on the Facebook Ad Library, the WhatsApp Web helpers, numbers inside Ads Manager. It works only through the user's logged-in Pilotix tab. **There is no separate `wa-extension`** (the ROADMAP names one): the WhatsApp features live here. |
@@ -247,7 +247,7 @@ way). There is **no lint step** and **no order-journey test** yet (that is P0-08
 ## 10. Tests
 
 - The runner is `node:test` on the compiled output (`packages/core`: `node --test "dist/test/*.test.js"`).
-- There are 217 files in `packages/core/src/test/`. Each one builds an in-memory PGlite (`test/harness.ts setup()`
+- There are 218 files in `packages/core/src/test/`. Each one builds an in-memory PGlite (`test/harness.ts setup()`
   migrates and runs `seedDemo`), so the unit and integration tests need no Docker.
 - End-to-end: `scripts/smoke-test.sh` and `scripts/*-test.mjs` run against a real server (the CI `server` job).
 - Gaps: no server unit tests, no web tests, no lint, and no Android test beyond the emulator upgrade test.

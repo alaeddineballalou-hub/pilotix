@@ -24,7 +24,7 @@ moving rules to one place, not changing them. Scan stays on everywhere.
 
 | ID | Task | Needs | Decisions | Risk | Status | Commit / evidence |
 |---|---|---|---|---|---|---|
-| P0-01 | Read-only discovery → `docs/system-map.md` (apps, packages, mobile, DB, migrations, jobs, routes, roles, feature flags, couriers, CI, environments; where each business rule lives + duplicates). Reuse `docs/AUDIT_2026-10.md`, `docs/LEGACY_INVENTORY.md`. | — | — | normal | done | 702b93c6 · `docs/system-map.md` · checks green (1450 pass, 1 skipped), reviewed by Sonnet (approved round 2) |
+| P0-01 | Read-only discovery → `docs/system-map.md` (apps, packages, mobile, DB, migrations, jobs, routes, roles, feature flags, couriers, CI, environments; where each business rule lives + duplicates). Reuse `docs/AUDIT_2026-10.md`, `docs/LEGACY_INVENTORY.md`. | — | — | normal | done | c3f6149e · `docs/system-map.md` · checks green (1450 pass, 1 skipped), reviewed by Sonnet (approved round 2) |
 | P0-02 | Baseline at a pinned commit → `docs/baseline.md`: install, typecheck, test, build, CI scripts results; slowest critical pages/APIs on local staging. | P0-01 | — | normal | todo | |
 | P0-03 | Ranked issue register → `docs/issues.md` (critical/high/medium/low, file, impact, fix). | P0-01 | — | normal | todo | |
 | P0-04 | Fill AGENTS.md §5 owners and §10 missing commands from the map. | P0-01 | — | normal | todo | |
