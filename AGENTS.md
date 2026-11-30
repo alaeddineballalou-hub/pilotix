@@ -85,7 +85,7 @@ Known layout: `apps/server`, `apps/web`, `apps/extension`, `apps/wa-extension`, 
 | Roles & permissions | _TBD_ | Matrix in `docs/access-matrix.md` |
 | Feature registry (e.g. Scan) | _TBD_ | Per-tenant on/off, server-enforced |
 | Courier adapters (ZR Express, Yalidine…) | _TBD_ | One adapter per courier |
-| Wilaya / commune mapping | _TBD_ | Single table |
+| Wilaya / commune mapping | `packages/shared/src/geo.ts` (official list, numbers, old names) · `packages/core/src/modules/communelinks.ts` (each company's communes: `courier_communes`) | Owner's « 0 faute » plan, 30 Nov 2026: a link only when two proofs agree or a person makes it |
 
 ## 6. Review rules
 

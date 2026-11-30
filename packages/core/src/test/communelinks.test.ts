@@ -145,11 +145,19 @@ test('a person’s link stays; the company drops a commune: « gone », back whe
   assert.equal(back.get(1516)?.state, 'ok');
   assert.equal(back.get(1516)?.extId, 'z1516');
   assert.equal(back.get(1538)?.state, 'ok');
-  // a company commune two of ours would take alone: neither is sure
-  const twice = (await ensureLinks(await as(EMAILS.admin, server({ 15: [...ZR_15.filter((x) => x.id !== 'z1538'), { id: 'z1501', name: 'Tigzirt', ar: 'تقزيرت' }] }).server), { id: zrId, kind: 'zr' }, 15, { fresh: true }))!;
-  assert.equal(twice.get(1538)?.state, 'check');
-  assert.equal(twice.get(1538)?.why, WHY.twice);
+  // one id with two names is two company communes (Ecotrack's postal codes): each of ours keeps its own
+  const sameId = (await ensureLinks(await as(EMAILS.admin, server({ 15: [...ZR_15.filter((x) => x.id !== 'z1538'), { id: 'z1501', name: 'Tigzirt', ar: 'تقزيرت' }] }).server), { id: zrId, kind: 'zr' }, 15, { fresh: true }))!;
+  assert.deepEqual([sameId.get(1538)?.state, sameId.get(1538)?.extName, sameId.get(1501)?.extName], ['ok', 'Tigzirt', 'Tizi-Ouzou']);
   await ensureLinks(await as(EMAILS.admin, server({ 15: ZR_15 }).server), { id: zrId, kind: 'zr' }, 15, { fresh: true });
+  // a company commune two of ours would take alone (here M'Sila 28 already holds the one Bou Saâda 68 finds): neither is sure
+  const msila = COMMUNE_LIST.find((c) => c.wilaya === 28)!;
+  await db.query(
+    `INSERT INTO courier_communes (company_id, commune_code, wilaya_id, how, state, ext_id, ext_name) VALUES ($1, $2, 28, 'auto', 'ok', 'b-1', 'Bou Saada')`,
+    [zrId, msila.code],
+  );
+  const twice = (await ensureLinks(await as(EMAILS.admin, server({ 68: [{ id: 'b-1', name: 'Bou Saada', ar: 'بوسعادة' }] }).server), { id: zrId, kind: 'zr' }, 68, { fresh: true }))!;
+  assert.deepEqual([twice.get(2820)?.state, twice.get(2820)?.why], ['check', WHY.twice]);
+  await db.query(`DELETE FROM courier_communes WHERE company_id = $1 AND wilaya_id IN (28, 68)`, [zrId]);
 });
 
 test('« Pas chez eux » by a person stays; « Lier les N au même nom » links the ones whose name is the same', async () => {
@@ -213,6 +221,39 @@ test('a company that gives a commune’s name as its id (Ecom, Elogistia): the s
   // read again (the nightly guard): still linked
   for (const c of ab) await ensureLinks(ctx, co, c.wilaya, { fresh: true });
   assert.deepEqual((await db.query(`SELECT DISTINCT state FROM courier_communes WHERE company_id = $1`, [id])).map((x: any) => x.state), ['ok']);
+  await db.query(`DELETE FROM delivery_companies WHERE id = $1`, [id]);
+});
+
+test('a company whose id is a postal code (Ecotrack): two communes sharing one, or none, are still two communes', async () => {
+  // the audit's open point: Ecotrack gives code_postal as the id; an empty one, or one two communes share, must never send
+  // a parcel to the other commune
+  await db.query(`INSERT INTO delivery_companies (name, kind) VALUES ('Ecotrack test', 'ecotrack')`);
+  const id = Number((await db.query(`SELECT id FROM delivery_companies WHERE kind = 'ecotrack' ORDER BY id DESC LIMIT 1`))[0].id);
+  const co = { id, kind: 'ecotrack' };
+  const ours = COMMUNE_LIST.filter((c) => c.wilaya === 15);
+  // the first two share a postal code, the next two have none
+  const list = ours.map((c, k) => ({ id: k < 2 ? '15000' : k < 4 ? '' : String(15100 + k), name: c.fr }));
+  const ctx = await as(EMAILS.admin, { courier: async () => list } as unknown as Ctx['server']);
+  const rows = (await ensureLinks(ctx, co, 15))!;
+  assert.ok([...rows.values()].every((r) => r.state === 'ok'), 'every commune linked alone');
+  assert.equal(rows.get(ours[0].code)?.extId, '15000');
+  assert.equal(rows.get(ours[1].code)?.extId, '15000');
+  assert.equal(rows.get(ours[2].code)?.extId, ours[2].fr, 'no id: its name');
+  // sending: the commune with that id AND that name, never the other one
+  const p = (c: (typeof ours)[number]) => ({ wilaya_id: 15, commune: c.fr, is_stopdesk: false, stopdesk_commune: null, link: { state: 'ok', extId: rows.get(c.code)!.extId, extName: rows.get(c.code)!.extName, code: c.code, fr: c.fr } }) as unknown as Parcel;
+  const load = async () => list.map((x) => ({ ...x }));
+  assert.equal((await helpers.communeName(p(ours[1]), load))?.name, ours[1].fr);
+  assert.equal((await helpers.communeName(p(ours[0]), load))?.name, ours[0].fr);
+  assert.equal((await helpers.communeName(p(ours[3]), load))?.name, ours[3].fr, 'an empty id: found by its name');
+  // by hand: the one with that id and that name
+  const r = await call('communes.link', ctx, { companyId: id, code: ours[1].code, extId: '15000', extName: ours[1].fr });
+  assert.deepEqual([r.state, r.extName], ['ok', ours[1].fr]);
+  const opts = await call('communes.options', ctx, { companyId: id, wilayaId: 15 });
+  assert.deepEqual(
+    opts.filter((o: any) => o.id === '15000').map((o: any) => o.takenBy).sort(),
+    [ours[0].fr, ours[1].fr].sort(),
+    'each with its own commune',
+  );
   await db.query(`DELETE FROM delivery_companies WHERE id = $1`, [id]);
 });
 

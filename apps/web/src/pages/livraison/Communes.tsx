@@ -134,7 +134,7 @@ function CommuneRow({ r, ar, company, why, open, onOpen, onDone }: { r: Row; ar:
   const phone = useIsPhone();
   const link = useAction('communes.link', { success: t('livraison.communes.linked'), onDone });
   const state = (r.state ?? 'check') as State;
-  const picker = open && <Picker r={r} company={company} busy={link.isPending} onPick={(extId) => link.mutate({ companyId: company.id, code: r.code, extId })} onCancel={onDone} />;
+  const picker = open && <Picker r={r} company={company} busy={link.isPending} onPick={(o) => link.mutate({ companyId: company.id, code: r.code, extId: o?.id ?? null, extName: o?.name ?? null })} onCancel={onDone} />;
   const name = ar ? r.ar || r.fr : r.fr;
   const before = ar ? r.beforeAr : r.before;
   return (
@@ -167,7 +167,7 @@ function CommuneRow({ r, ar, company, why, open, onOpen, onDone }: { r: Row; ar:
         <td className="wide px-act" data-l="">
           <div className="row pxcm-acts">
             {state === 'check' && r.extId && (
-              <button className="btn small primary" disabled={link.isPending} onClick={() => link.mutate({ companyId: company.id, code: r.code, extId: r.extId })}>
+              <button className="btn small primary" disabled={link.isPending} onClick={() => link.mutate({ companyId: company.id, code: r.code, extId: r.extId, extName: r.extName })}>
                 {t('livraison.communes.link')}
               </button>
             )}
@@ -189,20 +189,23 @@ function CommuneRow({ r, ar, company, why, open, onOpen, onDone }: { r: Row; ar:
 }
 
 /** The company's communes of that wilaya, to link one by hand (or « Pas chez eux »). */
-function Picker({ r, company, busy, onPick, onCancel }: { r: Row; company: Company; busy: boolean; onPick: (extId: string | null) => void; onCancel: () => void }) {
+function Picker({ r, company, busy, onPick, onCancel }: { r: Row; company: Company; busy: boolean; onPick: (o: { id: string; name: string } | null) => void; onCancel: () => void }) {
   const { t } = useTranslation();
   const opts = useRpc('communes.options', { companyId: company.id, wilayaId: r.wilayaId });
-  const [pick, setPick] = useState<string>(r.extId ?? '');
+  // by its place in the list: two communes of a company can share an id (Ecotrack's postal codes)
+  const [pick, setPick] = useState<number | null>(null);
+  const list = opts.data ?? [];
+  const cur = pick ?? list.findIndex((o) => o.id === r.extId && o.name === r.extName);
   if (opts.isLoading) return <Loading />;
   if (opts.error) return <ErrorBox error={opts.error} onRetry={() => opts.refetch()} />;
   return (
     <div className="pxcm-picker">
       <label>
         <span>{t('livraison.communes.pickLabel', { name: company.name, commune: r.fr })}</span>
-        <select value={pick} onChange={(e) => setPick(e.target.value)}>
-          <option value="">{t('livraison.communes.pickNone')}</option>
-          {(opts.data ?? []).map((o) => (
-            <option key={o.id} value={o.id} disabled={!!o.takenBy && o.takenBy !== r.fr}>
+        <select value={cur} onChange={(e) => setPick(Number(e.target.value))}>
+          <option value={-1}>{t('livraison.communes.pickNone')}</option>
+          {list.map((o, k) => (
+            <option key={`${k}-${o.id}`} value={k} disabled={!!o.takenBy && o.takenBy !== r.fr}>
               {o.name}
               {o.ar ? ` · ${o.ar}` : ''}
               {o.takenBy && o.takenBy !== r.fr ? ` (${t('livraison.communes.takenBy', { name: o.takenBy })})` : ''}
@@ -211,7 +214,7 @@ function Picker({ r, company, busy, onPick, onCancel }: { r: Row; company: Compa
         </select>
       </label>
       <div className="row">
-        <button className="btn small primary" disabled={busy || !pick} onClick={() => onPick(pick)}>
+        <button className="btn small primary" disabled={busy || cur < 0 || !list[cur]} onClick={() => list[cur] && onPick(list[cur])}>
           {t('livraison.communes.link')}
         </button>
         <button className="btn small" disabled={busy} onClick={() => onPick(null)}>

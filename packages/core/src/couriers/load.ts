@@ -116,9 +116,14 @@ export const helpers = {
     const l = p.link;
     if (l && !(p.is_stopdesk && p.stopdesk_commune) && (l.state === 'unknown' || findCommune(p.wilaya_id, p.commune)?.code === l.code)) {
       if (l.state !== 'ok') throw new CourierError(linkWhy(l.state, l.fr ?? p.commune));
-      const pick = (list: unknown[]) =>
-        (list as T[]).find((x) => l.extId != null && String((x as { id?: unknown }).id ?? '') === l.extId) ??
-        (list as T[]).find((x) => !!l.extName && squash(x.name) === squash(l.extName));
+      // its id and its name; an id alone only when no other commune has it (Ecotrack's id is a postal code, which two
+      // communes can share); else its name
+      const pick = (list: unknown[]) => {
+        const xs = list as T[];
+        const same = (x: T) => !!l.extName && squash(x.name) === squash(l.extName);
+        const byId = l.extId ? xs.filter((x) => String((x as { id?: unknown }).id ?? '').trim() === l.extId) : [];
+        return byId.find(same) ?? (byId.length === 1 ? byId[0] : undefined) ?? xs.find(same);
+      };
       // not in this list: a company that keeps it in another wilaya (ZR: a new wilaya's commune still in its old one)
       // looks there next; else the company has to say it no longer has it
       return pick(had.list) ?? (listClock.now() - had.at >= ASK_AGAIN_MS ? pick(await load(p.wilaya_id, true)) : undefined) ?? null;

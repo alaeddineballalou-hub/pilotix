@@ -107,7 +107,8 @@ async function listCommunes(c: CourierCompany, wilayaId: number, fresh: boolean)
   const key = `${cacheKeyOf(c)}:${c.kind}:${w}`;
   const had = COMMUNES_KEPT.get(key);
   if (had && listClock.now() - had.at < (fresh ? ASK_AGAIN_MS : LIST_KEPT_MS)) return had.list;
-  const list = (await ad.communes(c, w, fresh)).filter((x) => x.name).map((x) => ({ id: String(x.id ?? x.name), name: String(x.name), ar: x.ar ? String(x.ar) : null }));
+  // an empty id (a commune without its postal code at Ecotrack) is its name: never one id shared by many communes
+  const list = (await ad.communes(c, w, fresh)).filter((x) => x.name).map((x) => ({ id: String(x.id ?? '').trim() || String(x.name), name: String(x.name), ar: x.ar ? String(x.ar) : null }));
   if (list.length) COMMUNES_KEPT.set(key, { at: listClock.now(), list });
   return list;
 }
