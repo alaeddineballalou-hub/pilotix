@@ -379,19 +379,23 @@ await i18nReady;
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={qc}>
-      <SessionProvider>
-        <App />
-        <ModalHost />
-        <RiskAskHost />
-        <Toasts />
-        <AppUpdateHost />
-        {/* the Pilotix Chrome extension asks this page what needs Pilotix (lib/extBridge) */}
-        <ExtBridgeHost />
-        {/* every <select> opens our own list (ui/SelectPicker) */}
-        <SelectPicker />
-      </SessionProvider>
-    </QueryClientProvider>
+    {/* what no page's own guard catches (the control room, « Aide », a window, a banner whose file did not load): the
+        message and « Réessayer », never a blank screen (30 Nov 2026) */}
+    <PageGuard page="app">
+      <QueryClientProvider client={qc}>
+        <SessionProvider>
+          <App />
+          <ModalHost />
+          <RiskAskHost />
+          <Toasts />
+          <AppUpdateHost />
+          {/* the Pilotix Chrome extension asks this page what needs Pilotix (lib/extBridge) */}
+          <ExtBridgeHost />
+          {/* every <select> opens our own list (ui/SelectPicker) */}
+          <SelectPicker />
+        </SessionProvider>
+      </QueryClientProvider>
+    </PageGuard>
   </StrictMode>,
 );
 

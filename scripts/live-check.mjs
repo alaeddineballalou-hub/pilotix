@@ -110,6 +110,22 @@ const styles = [...new Set(r.text.match(/\/assets\/[A-Za-z0-9_.-]+\.css/g) ?? []
 let letters = false;
 for (const s of styles) if (!letters && (await get(`${SITE}${s}`)).text.includes('Pilotix Sans')) letters = true;
 check(/data-skin="doux"/.test(r.text) && letters, 'the website shows the new look (Doux, Rubik + Alexandria)', `${styles.length} style file(s), ${r.text.match(/<html[^>]*>/)?.[0]}`);
+// its files are themselves, a missing file is a 404 kept by nobody, the page is never kept (30 Nov 2026: a missing file
+// got the app's page « kept a year »; Cloudflare kept it under two Dépôt file names and Dépôt stopped opening)
+check(/no-cache/.test(r.headers.get('cache-control') ?? ''), 'the app page is checked again at every visit (no-cache)', r.headers.get('cache-control'));
+const wrong = [];
+for (const f of [...scripts, ...styles]) {
+  const x = await get(`${SITE}${f}`);
+  const type = (x.headers.get('content-type') ?? '').split(';')[0];
+  if (x.status !== 200 || !(f.endsWith('.css') ? type === 'text/css' : /javascript/.test(type)) || /<div id="root"/.test(x.text)) wrong.push(`${f} ${x.status} ${type}`);
+}
+check(!wrong.length, `every file the page names is itself, never the app page (${scripts.length + styles.length} files)`, wrong.join(', '));
+const ghost = await get(`${SITE}/assets/live-check-missing-${Date.now().toString(36)}.js`);
+check(
+  ghost.status === 404 && /no-store/.test(ghost.headers.get('cache-control') ?? '') && !/<div id="root"/.test(ghost.text),
+  'a file that is not there answers 404, kept by nobody (never the app page)',
+  `${ghost.status} ${ghost.headers.get('cache-control')}`,
+);
 
 if (blocked && process.env.GITHUB_ACTIONS) console.log(`::warning title=Live check::${blocked} check(s) not done: Cloudflare asked the checker « Just a moment… » (bot protection)`);
 console.log(

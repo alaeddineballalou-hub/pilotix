@@ -16,6 +16,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker run --rm -e DOMAIN=example.com -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # the real rules at work on a made-up website (30 Nov 2026): a missing file answers 404 kept by nobody, never the
+      # app's page « kept a year » (that page, kept by Cloudflare under two Dépôt file names, stopped Dépôt for everyone)
+      - name: Missing files answer 404, pages are never kept (scripts/caddy-test.mjs)
+        run: |
+          node scripts/caddy-test.mjs --make "$RUNNER_TEMP/caddytest"
+          docker run -d --name caddytest -e DOMAIN=example.com -p 8080:8080 \
+            -v "$RUNNER_TEMP/caddytest/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$RUNNER_TEMP/caddytest/srv:/srv:ro" \
+            caddy:2-alpine caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+          BASE=http://localhost:8080 node scripts/caddy-test.mjs || { docker logs caddytest 2>&1 | tail -40; exit 1; }
 
   core:
     name: Core rules (tests on PostgreSQL in-process)

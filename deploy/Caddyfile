@@ -112,11 +112,53 @@
 	handle {
 		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client https://challenges.cloudflare.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-src 'self' blob: https://accounts.google.com https://challenges.cloudflare.com https://*.facebook.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		root * /srv
-		@assets path /assets/*
-		header @assets Cache-Control "public, max-age=31536000, immutable"
-		header /index.html Cache-Control "no-cache"
-		try_files {path} /index.html
-		file_server
+
+		# A file of the app (/assets/…, the icons, the manifest, sw.js…) is sent only when it is really there. A file that
+		# is not there answers « 404 », kept by nobody (not the browsers, not Cloudflare): never the app's page in its
+		# place. On 22 Nov 2026 two file names were asked for before they were on the server: the app's page came back
+		# « 200, keep it a year », Cloudflare kept it under those names, and from the 29 Nov update (the version that uses
+		# them) Dépôt no longer opened, even after a reload (30 Nov 2026). scripts/caddy-test.mjs checks every case.
+		# The app's files: its folders (apps/web/public: a new folder there gets its name added here) and a name with a
+		# file type at the top. A page of the app can hold a dot deeper down (a product's SKU: /<store>/produits/…/BOX.ZIP).
+		@file path_regexp ^/(?:(?:assets|couriers|videos)/.*|[^/]+\.(?i:js|mjs|css|map|json|webmanifest|wasm|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|txt|xml|zip|mp3|mp4|webm|ogg|wav))$
+		handle @file {
+			# not there, or a folder: 404, kept by nobody
+			@missing not file
+			@folder path */
+			header @missing Cache-Control "no-store"
+			header @folder Cache-Control "no-store"
+			respond @missing 404
+			respond @folder 404
+			# its name changes with its content (Vite puts the content's fingerprint in it): kept a year, never asked again
+			@versioned {
+				path /assets/*
+				not path */
+				file
+			}
+			header @versioned Cache-Control "public, max-age=31536000, immutable"
+			# the service worker and the manifest: the browser checks them again each time
+			@renewed {
+				path /sw.js /manifest.webmanifest
+				file
+			}
+			header @renewed Cache-Control "no-cache"
+			# the other files that keep their name in every version (icons, couriers' pictures, videos, the extensions'
+			# zips): kept an hour, by the browsers and by Cloudflare
+			@named {
+				not path /assets/* /sw.js /manifest.webmanifest */
+				file
+			}
+			header @named Cache-Control "public, max-age=3600"
+			file_server
+		}
+
+		# a page of the app (any other address): index.html, which names the files of the version that is live. Checked
+		# again at every visit, so no browser keeps an old version's page that names files no longer on the server.
+		handle {
+			header Cache-Control "no-cache"
+			try_files {path} /index.html
+			file_server
+		}
 	}
 }
 

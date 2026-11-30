@@ -22,6 +22,33 @@ const WAITED = 3 * 60_000;
 const DONE = 'px:updated';
 /** A page whose files were gone already reloaded at this time: a second failure within 30 s is not a new version. */
 const STALE = 'px:stale-reload';
+/** The browsers' own words when a file of the page could not be loaded (Chrome, Firefox, Safari), and Vite's for a style file. */
+const NOT_LOADED = /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Failed to load module script|Unable to preload CSS/i;
+/** startFreshness ran: the real site, where a newer version can be loaded. */
+let started = false;
+
+/** This error is a file of the page that could not be loaded: an old version's file gone after an update, or no connection. */
+export function isNotLoaded(e: unknown): boolean {
+  const m = e !== null && typeof e === 'object' && 'message' in e ? (e as { message: unknown }).message : e;
+  return NOT_LOADED.test(String(m ?? ''));
+}
+
+/**
+ * A file of the page could not be loaded: the version that is live, at once (« Mise à jour de Pilotix… »). False, and
+ * nothing done, when that was just tried (no internet, or the server is down: the page says so) or on the preview in
+ * Claude (no other version to load).
+ */
+export function loadLiveVersion(): boolean {
+  if (!started) return false;
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(STALE) || 0) < 30_000) return false; // just tried
+    sessionStorage.setItem(STALE, String(Date.now()));
+  } catch {
+    /* private mode: one try per page */
+  }
+  moveOn();
+  return true;
+}
 
 /** This page's version, from its main file. */
 export function mainFile(src: string | null | undefined): string | null {
@@ -76,6 +103,7 @@ function moveOn() {
 export function startFreshness() {
   const mine = mainFile(document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/index-"]')?.src);
   if (!mine) return;
+  started = true;
 
   // just moved to a new version: say so once
   try {
@@ -87,18 +115,10 @@ export function startFreshness() {
     /* private mode */
   }
 
-  // a page whose files are gone (Vite could not load it): the new version, at once
+  // a page whose files are gone (Vite could not load it): the new version, at once (ui/PageGuard does the same for a
+  // file Vite's loader did not see)
   window.addEventListener('vite:preloadError', (e) => {
-    let last = 0;
-    try {
-      last = Number(sessionStorage.getItem(STALE) || 0);
-      if (Date.now() - last < 30_000) return; // just tried: no internet, or the server is down (the page says so)
-      sessionStorage.setItem(STALE, String(Date.now()));
-    } catch {
-      /* private mode: one try per page */
-    }
-    e.preventDefault();
-    moveOn();
+    if (loadLiveVersion()) e.preventDefault();
   });
 
   let waiting: number | null = null; // when a new version was first seen live

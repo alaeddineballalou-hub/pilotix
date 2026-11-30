@@ -14,6 +14,18 @@ const src = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 export default defineConfig(({ mode }) => {
   const demoBuild = mode === 'artifact' || loadEnv(mode, src('.'), 'VITE_').VITE_DEMO === '1';
   const noDemo = demoBuild ? [] : [{ find: /^(@electric-sql\/pglite|@pilotix\/core)$/, replacement: src('./src/lib/noDemo.ts') }];
+  // The files' names carry 10 characters of their content's fingerprint on the website (8 before 30 Nov 2026). Cloudflare
+  // and the browsers that opened Dépôt kept, « for a year », the app's page under two 8-character names (index-b1ZlSFhK.js,
+  // Users-D1WoJQ03.css: asked for before they were on the server, deploy/Caddyfile now answers that with a 404). Longer
+  // names are new names: nobody holds a wrong copy of them. Never go back to 8 characters: those copies would come back.
+  // The Pilotix artifact (hosted by Claude, not by Cloudflare) keeps its names.
+  const hash = mode === 'artifact' ? '[hash]' : '[hash:10]';
+  const names = {
+    entryFileNames: `assets/[name]-${hash}.js`,
+    chunkFileNames: `assets/[name]-${hash}.js`,
+    // The artifact host serves a fixed list of file types: PostgreSQL's data bundle ships as ".wasm" (bytes unchanged).
+    assetFileNames: (a: { name?: string }) => (a.name?.endsWith('.data') ? `assets/[name]-${hash}.pgdata.wasm` : `assets/[name]-${hash}[extname]`),
+  };
   return {
     base: mode === 'artifact' ? './' : process.env.VITE_BASE || './',
     define: mode === 'artifact' ? { 'import.meta.env.VITE_DEMO_ONLY': JSON.stringify('1'), 'import.meta.env.VITE_DEMO': JSON.stringify('1') } : {},
@@ -28,18 +40,13 @@ export default defineConfig(({ mode }) => {
       ],
     },
     optimizeDeps: { exclude: ['@electric-sql/pglite'] },
-    worker: { format: 'es' },
+    worker: { format: 'es', rollupOptions: { output: names } },
     build: {
       target: 'es2022',
       sourcemap: false,
       chunkSizeWarningLimit: 1500,
       outDir: mode === 'artifact' ? 'dist-artifact' : 'dist',
-      rollupOptions: {
-        output: {
-          // The artifact host serves a fixed list of file types: PostgreSQL's data bundle ships as ".wasm" (bytes unchanged).
-          assetFileNames: (a: { name?: string }) => (a.name?.endsWith('.data') ? 'assets/[name]-[hash].pgdata.wasm' : 'assets/[name]-[hash][extname]'),
-        },
-      },
+      rollupOptions: { output: names },
     },
   };
 });

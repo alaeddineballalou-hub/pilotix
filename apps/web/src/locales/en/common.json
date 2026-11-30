@@ -107,6 +107,7 @@
     "done": "Pilotix app up to date · version {{build}}"
   },
   "pageCrashed": "This page ran into a problem. The Pilotix team has been told automatically.",
+  "pageNotLoaded": "This page could not load. Check the internet connection, then try again.",
   "settingsWho": "Only admins and the roles you choose see this tab (Users › Roles).",
   "settingsNothing": "Nothing to set here for your role.",
   "assign": {
