@@ -483,6 +483,10 @@ export async function zrSwapCard(ctx: Ctx, tracking: string) {
     const onTheRoad = !!head.viaApi && ['shipped', 'out_for_delivery', 'failed', 'alert', 'returning'].includes(from.followStatus ?? '');
     return { found: true as const, parcel, allowed: false as const, why: from.extStatus ? `${head.companyName ?? 'La société'} : ${from.extStatus}` : null, readAgain: onTheRoad };
   }
+  // the owner's rule (30 Nov 2026), the same as Pilotix's Swap: the customer cancelled, or never answered all the team's
+  // calls in Alertes en cours — ZR's « Ne répond pas 3 » alone is not enough. The bubble shows no order then, and says why
+  const blocked = (await swapGate(ctx, [from.id])).get(from.id);
+  if (blocked) return { found: true as const, parcel, allowed: false as const, why: blocked, readAgain: false };
   const c = await swapCandidates(ctx, from.id);
   const deskIds = [...new Set(c.rows.filter((x) => x.isStopdesk && x.stopdeskId).map((x) => x.stopdeskId!))];
   const deskName = new Map<number, string>((deskIds.length ? await ctx.db.query('SELECT id, name FROM stopdesks WHERE id = ANY($1)', [deskIds]) : []).map((r: any) => [num(r.id), String(r.name ?? '')]));

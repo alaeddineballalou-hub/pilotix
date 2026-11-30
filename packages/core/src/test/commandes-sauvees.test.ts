@@ -153,3 +153,27 @@ test('« Commandes sauvées » counters: Réclamation · Swap · Toutes — a ta
     assert.ok(one.rows.every((o: any) => one.extra[o.id].savedHow === (k === 'swap' ? 'swap' : 'relivrer')), `${k}: only those`);
   }
 });
+
+test('the Pilotix bubble on ZR’s « Swaps »: the same rule — no order before all the calls, then the orders', async () => {
+  const a = await zrAlert('Sortie en livraison · Ne répond pas 3');
+  const b = await waitingLike(a);
+  const tracking = String((await db.query('SELECT tracking FROM orders WHERE id = $1', [a]))[0].tracking);
+  // ZR would take it (« Ne répond pas 3 »), the team never called: the bubble shows no order, and says why
+  const before: any = await call('suivi.zrSwapCard', suivi, { tracking });
+  assert.equal(before.found, true);
+  assert.equal(before.allowed, false);
+  assert.match(String(before.why), /après les 3 appels dans Alertes en cours \(0 faits\)/);
+  assert.equal(before.cands, undefined, 'no order to copy into ZR');
+  // the three calls made: the orders that can take it
+  await callAgo(a, 3);
+  await callAgo(a, 2);
+  await callAgo(a, 1);
+  const after: any = await call('suivi.zrSwapCard', suivi, { tracking });
+  assert.equal(after.allowed, true);
+  assert.ok(after.cands.some((x: any) => x.id === b), 'the waiting order with the same products');
+  // ZR « Commande annulée »: the customer cancelled — the orders at once
+  const c = await zrAlert('Sortie en livraison · Commande annulée');
+  await waitingLike(c);
+  const t2 = String((await db.query('SELECT tracking FROM orders WHERE id = $1', [c]))[0].tracking);
+  assert.equal(((await call('suivi.zrSwapCard', suivi, { tracking: t2 })) as any).allowed, true);
+});
