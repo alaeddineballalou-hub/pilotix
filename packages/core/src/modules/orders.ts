@@ -65,7 +65,7 @@ import { assignedProductIds, seesPurchaseCosts } from './productscope';
 import { followConfSide, LANDING_CAME, newOrderWork } from './routing';
 import { checkMontageLines, MONTAGE_SKU, montageProductId, readMontage, shopMontageWilayas } from './montage';
 import { daysAgo, isLookup, LIST_DAYS, phoneHiddenFor, recentSql, seesEverything } from './oldphones';
-import { cancelDaySql, confDaySql } from './statusday';
+import { cancelDaySql, confChangedHintSql, confDaySql, followChangedHintSql } from './statusday';
 
 export const STOPDESK_NOTE = '🏬 Ce client a refusé 2 colis : livraison au bureau (stop-desk) uniquement. Proposez-lui le stop-desk le plus proche.';
 
@@ -450,6 +450,12 @@ export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: 'conf' 
     : f.dateField === 'cancel_at' ? cancelDaySql('o')
     : f.dateField === 'conf_at' ? confDaySql('o')
     : `o.${f.dateField}`;
+  // a day read from the order's history: first the cheap hint, so the lookup only runs for orders with a step in the period
+  if ((f.from || f.to) && (f.dateField === 'cancel_at' || f.dateField === 'conf_at')) {
+    const a = f.from ? w.p(f.from) : undefined;
+    const b = f.to ? w.p(f.to) : undefined;
+    w.add(f.dateField === 'cancel_at' ? followChangedHintSql('o', a, b) : confChangedHintSql('o', a, b));
+  }
   if (f.from) w.add(`${dcol} >= ?`, f.from);
   if (f.to) w.add(`${dcol} < ?`, f.to);
   if (f.reason) {

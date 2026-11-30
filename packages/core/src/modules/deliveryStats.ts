@@ -10,7 +10,7 @@ import { getSetting } from '../settings';
 import { agencyLead, agencyOf, andSql, queueSql } from './agencyscope';
 import { actedAtSql } from './alerttouch';
 import { swapAtSql } from './courierfees';
-import { cancelDaySql, followDaySql } from './statusday';
+import { cancelDaySql, followChangedHintSql, followDaySql } from './statusday';
 
 export const canDeliveryStats = (ctx: Ctx) => agencyOf(ctx) !== null
   ? agencyLead(ctx) && ctx.session.roles.includes('suivi')
@@ -63,8 +63,9 @@ async function deliveryStats(ctx:Ctx,i:z.infer<typeof input>) {
   const restricted=manager||ctx.deliveryStatsRestricted===true;
   const managed=ctx.deliveryStatsRestricted ? [...new Set([ctx.session.profile.id,...(ctx.deliveryStatsTeams??[]).flatMap(t=>t.agentIds)])] : manager ? [...new Set([ctx.session.profile.id,...teams.filter(t=>t.managerId===ctx.session.profile.id).flatMap(t=>t.agentIds)])] : [];
   const inRange=(x:string)=>`(${x} >= $1 AND ${x} < $2)`;
-  // `o` = the orders that left or finished in the period, each with the day it finished; the costly checks (intervention,
-  // damage) only for the ones that finished in it
+  // `o` = the orders that left or finished in the period, each with the day it finished. The inner query first keeps the
+  // orders with a date or a history step in the period (a cheap hint), so the days read from the history and the costly
+  // checks (intervention, damage) never run on the shop's whole history (OFFSET 0 keeps that order: review, 30 Nov 2026)
   const rows=await ctx.db.query(`SELECT o.id,o.follow_status,o.sub_status,o.ext_status,o.shipped_at,o.delivered_at,o.delivery_attempts,o.done_at,
     o.follow_agent_id,o.follow_agency_id,o.company_id,co.name AS company_name,o.livreur_id,
     COALESCE(o.route_product_id, it.product_id) AS product_id,COALESCE(p.name,it.name) AS product_name,
@@ -73,7 +74,8 @@ async function deliveryStats(ctx:Ctx,i:z.infer<typeof input>) {
     CASE WHEN ${inRange('o.done_at')} THEN (EXISTS(SELECT 1 FROM claims c WHERE c.order_id=o.id AND c.reason='damaged')
       OR EXISTS(SELECT 1 FROM order_faults f WHERE f.order_id=o.id AND f.reason='broken')) ELSE false END AS damage
     FROM (SELECT o.*, ${deliveryDoneSql('o')} AS done_at FROM sales o
-      WHERE o.follow_status IS NOT NULL${andSql(scope)}${restricted?' AND o.follow_agent_id = ANY($3::bigint[])':''}) o
+      WHERE o.follow_status IS NOT NULL AND (${inRange('o.shipped_at')} OR ${followChangedHintSql('o','$1','$2')})${andSql(scope)}${restricted?' AND o.follow_agent_id = ANY($3::bigint[])':''}
+      OFFSET 0) o
     LEFT JOIN delivery_companies co ON co.id=o.company_id
     LEFT JOIN LATERAL (SELECT product_id,name FROM order_items WHERE order_id=o.id ORDER BY is_upsell,id LIMIT 1) it ON true
     LEFT JOIN products p ON p.id=COALESCE(o.route_product_id,it.product_id)

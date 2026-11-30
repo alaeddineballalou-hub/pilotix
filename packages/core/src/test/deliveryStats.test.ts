@@ -4,6 +4,7 @@ import { call, Ctx, Db, setSetting } from '../index';
 import { kfRange } from '@pilotix/shared';
 import { EMAILS, setup } from './harness';
 import { groupDeliveryRows, summarizeDeliveryRows } from '../modules/deliveryStats';
+import { cancelDaySql, confDaySql } from '../modules/statusday';
 let db:Db;
 let as:(email:string)=>Promise<Ctx>;
 before(async()=>{({db,as}=await setup(300));});
@@ -15,10 +16,11 @@ test('delivery statistics count each order on the day its status changed and pre
  const t=summarizeDeliveryRows(result.rows);
  const {a,b}=kfRange(owner.now(),P);
  const R=[iso(a),iso(b)];
- const n=async(where:string)=>Number((await db.query(`SELECT count(*)::int AS n FROM sales WHERE ${where}`,R))[0].n);
+ const n=async(where:string)=>Number((await db.query(`SELECT count(*)::int AS n FROM sales o WHERE ${where}`,R))[0].n);
  assert.equal(t.sent,await n('shipped_at >= $1 AND shipped_at < $2'));
  assert.equal(t.delivered,await n(`follow_status='delivered' AND delivered_at >= $1 AND delivered_at < $2`));
- assert.equal(t.returns,await n(`follow_status IN ('returning','returned') AND coalesce(returning_at,returned_at,updated_at) >= $1 AND coalesce(returning_at,returned_at,updated_at) < $2`));
+ // the whole history, without the period hint: the hint must never drop an order
+ assert.equal(t.returns,await n(`follow_status IN ('returning','returned') AND ${cancelDaySql('o')} >= $1 AND ${cancelDaySql('o')} < $2`));
  assert.ok(t.delivered>0,'the demo shop has deliveries in the last 30 days');
  assert.equal(t.delivered,t.with+t.without);
  assert.equal(t.done,t.delivered+t.returns+t.exchanges+t.other);
@@ -54,6 +56,38 @@ test('a parcel sent days ago and delivered or cancelled today counts today; one 
  // z is on the road: never finished, so no rate counts it
  assert.equal(after.done,after.delivered+after.returns+after.exchanges+after.other);
 });
+// Review, 30 Nov 2026: a parcel its company cancelled keeps its cancel day when the depot receives it later; a parcel
+// cancelled again after going back on the road counts on its new day (through the real status change).
+test('a company-cancelled parcel received at the depot today counts on its cancel day, not today',async()=>{
+ const owner=await as(EMAILS.vendeur);
+ const {a,b}=kfRange(owner.now(),{per:'today'});
+ const cancelDay=iso(a-5*86400000), left=iso(a-12*86400000);
+ const [x]=(await db.query(`SELECT id FROM orders WHERE NOT is_exchange AND follow_status IS NOT NULL ORDER BY id LIMIT 1 OFFSET 7`)).map((r:any)=>Number(r.id));
+ await db.query(`UPDATE orders SET follow_status='cancelled',sub_status=NULL,shipped_at=$2,delivered_at=NULL,returning_at=NULL,returned_at=NULL,updated_at=$3 WHERE id=$1`,[x,left,cancelDay]);
+ await db.query(`INSERT INTO order_events (order_id,at,kind,from_value,to_value) VALUES ($1,$2,'follow_status','shipped','cancelled')`,[x,cancelDay]);
+ const today0=summarizeDeliveryRows((await call('suivi.stats',owner,{per:'today'})).rows);
+ const week0=summarizeDeliveryRows((await call('suivi.stats',owner,{per:'7'})).rows);
+ await call('orders.setFollow',await as(EMAILS.admin),{ids:[x],status:'returned'});
+ const today1=summarizeDeliveryRows((await call('suivi.stats',owner,{per:'today'})).rows);
+ const week1=summarizeDeliveryRows((await call('suivi.stats',owner,{per:'7'})).rows);
+ assert.equal(today1.returns-today0.returns,0,'cancelled 5 days ago: not a return of today');
+ assert.equal(week1.done,week0.done,'still finished on its cancel day');
+ assert.equal(week1.returns-week0.returns,1);
+ const day={from:iso(a),to:iso(b)};
+ const listed=(await call('orders.list',owner,{ids:[x],follow:['returning','returned'],dateField:'cancel_at',...day,pageSize:50})).rows.map((o:any)=>Number(o.id));
+ assert.ok(!listed.includes(x),'not in today’s Annulées › Retours either');
+});
+test('a parcel cancelled again after going back on the road counts on its new cancel day',async()=>{
+ const owner=await as(EMAILS.vendeur), admin=await as(EMAILS.admin);
+ const {a}=kfRange(owner.now(),{per:'today'});
+ const [x]=(await db.query(`SELECT id FROM orders WHERE NOT is_exchange AND follow_status IS NOT NULL ORDER BY id LIMIT 1 OFFSET 8`)).map((r:any)=>Number(r.id));
+ await db.query(`UPDATE orders SET follow_status='returning',sub_status=NULL,shipped_at=$2,delivered_at=NULL,returning_at=$3,returned_at=NULL,cashed=false WHERE id=$1`,[x,iso(a-20*86400000),iso(a-15*86400000)]);
+ await call('orders.setFollow',admin,{ids:[x],status:'out_for_delivery'});
+ const before=summarizeDeliveryRows((await call('suivi.stats',owner,{per:'today'})).rows);
+ await call('orders.setFollow',admin,{ids:[x],status:'returning'});
+ const after=summarizeDeliveryRows((await call('suivi.stats',owner,{per:'today'})).rows);
+ assert.equal(after.returns-before.returns,1,'cancelled again today');
+});
 test('Terminé › Annulées lists cancellations by the day they happened, not the day the order was created',async()=>{
  const owner=await as(EMAILS.vendeur);
  const {a,b}=kfRange(owner.now(),{per:'today'});
@@ -67,6 +101,8 @@ test('Terminé › Annulées lists cancellations by the day they happened, not t
  assert.ok((await shown({ids:[r],follow:['returning','returned'],dateField:'cancel_at'})).includes(r));
  assert.ok(!(await shown({ids:[r],follow:['returning','returned']})).includes(r),'by creation date it is 20 days old');
  assert.ok((await shown({ids:[c],conf:['cancelled'],dateField:'conf_at'})).includes(c));
+ const whole=Number((await db.query(`SELECT count(*)::int AS n FROM orders o WHERE NOT o.is_exchange AND o.conf_status='cancelled' AND ${confDaySql('o')} >= $1 AND ${confDaySql('o')} < $2`,[day.from,day.to]))[0].n);
+ assert.equal((await call('orders.list',owner,{conf:['cancelled'],dateField:'conf_at',...day,pageSize:1})).total,whole,'the hint never drops an order');
  assert.ok(!(await shown({ids:[c],conf:['cancelled']})).includes(c),'by creation date it is 20 days old');
 });
 test('ordinary agents cannot retrieve delivery statistics; manager is limited to their own assigned team',async()=>{
