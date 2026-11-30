@@ -64,7 +64,7 @@ async function deliveryStats(ctx:Ctx,i:z.infer<typeof input>) {
     CASE WHEN ${inRange('o.done_at')} THEN (EXISTS(SELECT 1 FROM claims c WHERE c.order_id=o.id AND c.reason='damaged')
       OR EXISTS(SELECT 1 FROM order_faults f WHERE f.order_id=o.id AND f.reason='broken')) ELSE false END AS damage
     FROM (SELECT o.*, ${deliveryDoneSql('o')} AS done_at, ${deliveryOutcomeSql('o')} AS outcome FROM sales o
-      WHERE o.follow_status IS NOT NULL AND (${inRange('o.shipped_at')} OR ${followChangedHintSql('o','$1','$2')})${andSql(scope)}${restricted?' AND o.follow_agent_id = ANY($3::bigint[])':''}
+      WHERE o.follow_status IS NOT NULL AND ${followChangedHintSql('o','$1','$2',['shipped_at'])}${andSql(scope)}${restricted?' AND o.follow_agent_id = ANY($3::bigint[])':''}
       OFFSET 0) o
     LEFT JOIN delivery_companies co ON co.id=o.company_id
     LEFT JOIN LATERAL (SELECT product_id,name FROM order_items WHERE order_id=o.id ORDER BY is_upsell,id LIMIT 1) it ON true

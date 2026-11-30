@@ -10,8 +10,6 @@ const ANNULE = `('returning','returned','cancelled')`;
 /** `x` within [from, to): `from` / `to` are SQL placeholders or literals, either may be missing. */
 export const betweenSql = (x: string, from?: string, to?: string) =>
   [from && `${x} >= ${from}`, to && `${x} < ${to}`].filter(Boolean).join(' AND ') || 'true';
-const stepIn = (o: string, kind: string, from?: string, to?: string) =>
-  `${o}.id IN (SELECT e.order_id FROM order_events e WHERE e.kind = '${kind}' AND ${betweenSql('e.at', from, to)})`;
 
 /**
  * The day a parcel's delivery was cancelled (« Annulée »): the last time it went into returning, returned or cancelled
@@ -31,14 +29,23 @@ export const followDaySql = (o = 'o') =>
   `coalesce((SELECT max(e.at) FROM order_events e WHERE e.order_id = ${o}.id AND e.kind = 'follow_status' AND e.to_value = ${o}.follow_status
     AND e.at >= ${o}.created_at), ${o}.updated_at)`;
 
-/** Hint: every order whose delivery status changed in [from, to) (delivered, cancelled, swapped…) meets it. */
-export const followChangedHintSql = (o: string, from?: string, to?: string) =>
-  `(${stepIn(o, 'follow_status', from, to)} OR (${betweenSql(`${o}.delivered_at`, from, to)}) OR (${betweenSql(`${o}.returning_at`, from, to)})
-    OR (${betweenSql(`${o}.returned_at`, from, to)}) OR (${betweenSql(`${o}.updated_at`, from, to)}))`;
+/**
+ * Hint: every order whose delivery status changed in [from, to) (delivered, cancelled, swapped…) meets it; `also`: more
+ * date columns of the order (the stats add shipped_at). One semi-join Postgres can hash: never put it inside an OR —
+ * there a big list of steps is read again for every order (review, 30 Nov 2026). No start: no hint (the whole history).
+ */
+export const followChangedHintSql = (o: string, from?: string, to?: string, also: string[] = []) =>
+  !from
+    ? 'true'
+    : `${o}.id IN (SELECT e.order_id FROM order_events e WHERE e.kind = 'follow_status' AND ${betweenSql('e.at', from, to)}
+    UNION SELECT h.id FROM orders h WHERE ${['delivered_at', 'returning_at', 'returned_at', 'updated_at', ...also].map((c) => `(${betweenSql(`h.${c}`, from, to)})`).join(' OR ')})`;
 
-/** Hint: every order whose confirmation status changed in [from, to) meets it. */
+/** Hint: every order whose confirmation status changed in [from, to) meets it (a semi-join, like followChangedHintSql). */
 export const confChangedHintSql = (o: string, from?: string, to?: string) =>
-  `(${stepIn(o, 'conf_status', from, to)} OR (${betweenSql(`${o}.updated_at`, from, to)}))`;
+  !from
+    ? 'true'
+    : `${o}.id IN (SELECT e.order_id FROM order_events e WHERE e.kind = 'conf_status' AND ${betweenSql('e.at', from, to)}
+    UNION SELECT h.id FROM orders h WHERE ${betweenSql('h.updated_at', from, to)})`;
 
 const SWAPPED = (o: string) => `(${o}.follow_status = 'cancelled' AND ${o}.sub_status = 'annule_swappe')`;
 /**
