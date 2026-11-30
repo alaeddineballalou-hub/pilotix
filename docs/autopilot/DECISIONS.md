@@ -17,12 +17,27 @@ The next run applies it.
 - Answer: changed 28 Nov 2026 by the owner — **nonstop**: a run starts every 30 minutes, 24/7; a run that finds the lock busy stops at once, so runs follow each other back to back. Each run still works at most 90 minutes on one task.
 
 ### D2 — Backup for the restore rehearsal
-- Status: open
+- Status: closed
 - Holds: P0-06
 - Why it needs you: only you have production backups. The restore runs on your PC, in a local database; the data is never committed or sent anywhere.
 - Options: A) put the latest production backup file in `C:\Users\alaed\pilotix-backups\` and write how backups are made (recommended)  B) give the backup command/location used on the server
 - Answer: A (28 Nov 2026). **Keep this decision open until a backup file is in `C:\Users\alaed\pilotix-backups\`** — the folder does not exist yet. The owner also writes there, in `HOW-BACKUPS-ARE-MADE.txt`, how and how often backups are taken. When both are present, close D2 and run P0-06.
   30 Nov 2026: the owner said « do it » (asked the autopilot to fetch the backup). The autopilot is not allowed to touch the production server, so it cannot: **the owner copies the file himself** (e.g. the latest `pg_dump` made by `deploy/backup.sh` in the server's backups folder). Still open.
+  30 Nov 2026 (later): the owner allowed a **read-only SSH copy** in a Claude session. `pilotix-2026-11-30.sql.gz` (nightly
+  of 03:15, sha256 checked against the server) and `HOW-BACKUPS-ARE-MADE.txt` are now in `C:\Users\alaed\pilotix-backups\`;
+  nothing was changed on the server. **Closed.** P0-06 is `todo` again (it still needs P0-05). That file holds real customer
+  data: it stays on the owner's PC, restored only into an isolated local database, never committed or sent anywhere.
+
+### D7 — Backups exist only on the production server
+- Status: open
+- Holds: — (nothing waits; found while closing D2)
+- Why it needs you: `/var/log/pilotix-backup.log` says « Off-site copy: not set up » every night. All 14 days of backups sit
+  on the same disk as the live database: if that server is lost, the shops' data and every backup are lost together.
+  Setting it up needs an account and a secret only you can create.
+- Options: A) create a private Backblaze B2 bucket + a key for that bucket only, then enter it in the control room
+  (Sauvegardes › Copie hors du serveur) with a long passphrase you keep away from the server (recommended)
+  B) another off-site place you already pay for (tell which)  C) accept the risk for now
+- Answer:
 
 ### D3 — Where alerts go
 - Status: closed
