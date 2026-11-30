@@ -245,7 +245,20 @@ test('a company whose id is a postal code (Ecotrack): two communes sharing one, 
   assert.equal((await helpers.communeName(p(ours[1]), load))?.name, ours[1].fr);
   assert.equal((await helpers.communeName(p(ours[0]), load))?.name, ours[0].fr);
   assert.equal((await helpers.communeName(p(ours[3]), load))?.name, ours[3].fr, 'an empty id: found by its name');
-  // by hand: the one with that id and that name
+  // the audit's case: the linked commune leaves that id (dropped, or given its own code): the other commune keeping
+  // the id is never taken for it
+  const tizi = { ...p(ours[0]) } as Parcel;
+  assert.equal(await helpers.communeName(tizi, async () => list.filter((x) => x.name !== ours[0].fr)), null, 'dropped: refused');
+  assert.equal(
+    (await helpers.communeName(tizi, async () => list.map((x) => (x.name === ours[0].fr ? { ...x, id: '15010' } : x))))?.id,
+    '15010',
+    'its own code now: found by its name',
+  );
+  const dropped = (await ensureLinks(await as(EMAILS.admin, { courier: async () => list.filter((x) => x.name !== ours[0].fr) } as unknown as Ctx['server']), co, 15, { fresh: true }))!;
+  assert.equal(dropped.get(ours[0].code)?.state, 'gone', 'the night guard says it is gone');
+  await ensureLinks(ctx, co, 15, { fresh: true });
+  // by hand: the one with that id and that name; an id two communes share needs the name
+  await assert.rejects(call('communes.link', ctx, { companyId: id, code: ours[1].code, extId: '15000', extName: null }), /2 communes avec cet identifiant/);
   const r = await call('communes.link', ctx, { companyId: id, code: ours[1].code, extId: '15000', extName: ours[1].fr });
   assert.deepEqual([r.state, r.extName], ['ok', ours[1].fr]);
   const opts = await call('communes.options', ctx, { companyId: id, wilayaId: 15 });
@@ -263,8 +276,10 @@ test('sending: the linked commune and nothing else; not linked: refused with the
   const load = async () => ZR_15;
   const ok = { state: 'ok' as const, extId: 'z1516', extName: 'Ait Zmenzer', code: 1516, fr: 'Beni Zmenzer' };
   assert.equal((await helpers.communeName(p('Beni Zmenzer', ok), load))?.id, 'z1516');
-  // the link is by id: a company that renamed it is still right
+  // written another way by the company (accents, a dash): still found
   assert.equal((await helpers.communeName(p('Beni Zmenzer', ok), async () => ZR_15.map((x) => (x.id === 'z1516' ? { ...x, name: 'Aït-Zmenzer' } : x))))?.id, 'z1516');
+  // renamed by the company: not found, so refused until a person links it again — never sent by its id alone
+  assert.equal(await helpers.communeName(p('Beni Zmenzer', ok), async () => ZR_15.map((x) => (x.id === 'z1516' ? { ...x, name: 'Iboudrarene' } : x))), null);
   await assert.rejects(helpers.communeName(p('Beni Zmenzer', { ...ok, state: 'check' }), load), /pas encore reliée/);
   await assert.rejects(helpers.communeName(p('Ait Chaffaa', { state: 'none', extId: null, extName: null, code: 1513, fr: 'Ait-Chafaa' }), load), /ne l’a pas/);
   await assert.rejects(helpers.communeName(p('Somewhere', { state: 'unknown', extId: null, extName: null, code: null, fr: null }), load), /hors de la liste officielle/);

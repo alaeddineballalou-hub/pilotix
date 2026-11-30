@@ -181,13 +181,9 @@ export function linkOne(c: Commune, list: ExtCommune[], filedUnder: number): { s
  */
 const family = wilayaFamily;
 
-/** The company's commune is still on its list: its id and name; its id alone when no other commune has it (renamed);
- *  else its name (as the sending finds it: couriers/load › helpers.communeName). */
-const onList = (list: ExtCommune[], extId: string | null, extName: string | null) => {
-  const same = (x: ExtCommune) => !!extName && squash(x.name) === squash(extName);
-  const byId = extId ? list.filter((x) => x.id === extId) : [];
-  return byId.some(same) || byId.length === 1 || list.some(same);
-};
+/** The company's commune is still on its list: its name (with its id, or under a new id), as the sending finds it
+ *  (couriers/load › helpers.communeName). An id alone never: the one left with it can be another commune (Ecotrack). */
+const onList = (list: ExtCommune[], _extId: string | null, extName: string | null) => !!extName && list.some((x) => squash(x.name) === squash(extName));
 
 /** What changed when a company's list was read: the links that are no longer ok (for the guard's bell line). */
 export interface LinkChange {
@@ -502,9 +498,10 @@ export const communeLinkProcs = {
     let ext: ExtCommune | null = null;
     if (i.extId !== null) {
       const list = (await companyList(ctx, co, c.wilaya)) ?? [];
-      // its id, and its name when two communes share the id (Ecotrack's postal codes)
+      // its id, and its name when two communes share the id (Ecotrack's postal codes): never a guess between them
       const byId = list.filter((x) => x.id === i.extId);
-      ext = byId.find((x) => !!i.extName && squash(x.name) === squash(i.extName)) ?? (byId.length === 1 || !i.extName ? (byId[0] ?? null) : null);
+      if (!i.extName && byId.length > 1) throw bad(`${co.name} a ${byId.length} communes avec cet identifiant : choisissez-la dans la liste`);
+      ext = i.extName ? (byId.find((x) => squash(x.name) === squash(i.extName!)) ?? null) : (byId[0] ?? null);
       if (!ext) throw bad(`${co.name} n’a pas cette commune dans ${String(c.wilaya).padStart(2, '0')} ${WILAYAS[c.wilaya - 1]} : relisez sa liste`);
     }
     return linkByHand(ctx, co, c, ext);
