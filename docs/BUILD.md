@@ -31,9 +31,9 @@ PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers node /home/claude/ref/newshot.cjs http
 #   → logs in with a demo button (regex on its label) and screenshots #/<route>. Read the png to compare with ref/shots.
 ```
 
-Available libraries (only these): react 18, react-dom, @tanstack/react-query 5, @tanstack/react-table 8, @tanstack/react-virtual 3,
-i18next + react-i18next, zod, bcryptjs, socket.io-client, idb-keyval, @zxing/browser + @zxing/library (barcode), @capacitor/*,
-@electric-sql/pglite (core tests / demo). Node 22 has global fetch.
+Available libraries (only these): react 18, react-dom, @tanstack/react-query 5, i18next + react-i18next, zod,
+socket.io-client, @zxing/browser + @zxing/library (barcode), xlsx, mediabunny, @electric-sql/pglite (core tests / demo).
+Node 22 has global fetch. (The phone app's Capacitor lives in `mobile/`, with its own packages.)
 
 ## Ownership — edit ONLY your files
 

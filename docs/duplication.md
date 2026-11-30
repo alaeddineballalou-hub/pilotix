@@ -295,6 +295,11 @@ system-map §6; the phone app is `mobile/`), `@tanstack/react-table`, `@tanstack
 **Before removing in C-02:** run `npm run build` *and* the artifact build (`vite build --mode artifact`, which bundles
 core into the browser) and check `apps/web/capacitor.config.json` is not used by any workflow; the lockfile change
 goes in its own commit.
+**C-02b (30 Nov 2026): all removed** from `apps/web` (plus `@capacitor/cli`, the `cap:sync` script and the legacy
+`apps/web/capacitor.config.json`, used by no workflow: `mobile.yml` runs `cap sync` in `mobile/`) and `@types/bcryptjs`
+from `apps/server`; `packages/core` keeps its own `bcryptjs` + types (still bundled in the artifact build). Lockfile in
+its own commit. Left for the owner: `mobile/PROGRESS.md` still says `@capacitor/core` stays in the website (the
+autopilot does not push to `mobile/`).
 
 ### 10.3 Exports with no reference anywhere (36) — candidates for C-02
 The name appears nowhere else in the repo and only once (its declaration) in its own file:
