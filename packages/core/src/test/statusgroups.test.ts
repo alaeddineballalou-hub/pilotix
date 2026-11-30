@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import {
   CONF_CONFIRMED,
   CONF_DONE_BAD,
+  CONF_MOVES,
   CONF_NEEDS_REASON,
   CONF_STATUSES,
   CONF_TODO,
@@ -85,6 +86,7 @@ test('no inline copy of a status group in core, server or web', () => {
   const root = join(__dirname, '..', '..', '..', '..');
   const groups: Record<string, readonly string[]> = {
     CONF_CONFIRMED, CONF_DONE_BAD, CONF_NEEDS_REASON, FOLLOW_TO_PREPARE, FOLLOW_ON_ROAD, FOLLOW_DELIVERED, FOLLOW_BACK, FOLLOW_FINAL,
+    'CONF_MOVES.openFollow': CONF_MOVES.openFollow,
   };
   // carts.ts is a leaf module with no imports on purpose (its own header says why): its copy stays.
   const allowed = new Set(['packages/core/src/modules/carts.ts']);

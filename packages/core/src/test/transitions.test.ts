@@ -7,15 +7,20 @@ import { test } from 'node:test';
 import {
   canSetConf,
   canSetFollow,
+  CONF_MOVES,
+  CONF_NEEDS_DATE,
+  CONF_NEEDS_REASON,
   CONF_STATUSES,
+  type ConfStatus,
   FOLLOW_BY_ROLE,
   FOLLOW_DEPOT_STEPS,
   FOLLOW_MOVES,
   FOLLOW_STATUSES,
   type FollowStatus,
   type Role,
+  SQL_CONF_OPEN_FOLLOW,
 } from '@pilotix/shared';
-import { followBlock, livreurFix } from '../modules/orders';
+import { confBlock, followBlock, livreurFix } from '../modules/orders';
 
 const same = (a: readonly string[], b: string[]) => assert.deepEqual([...a].sort(), [...b].sort());
 
@@ -90,4 +95,30 @@ test('followBlock keeps its answers', () => {
     assert.equal(followBlock(depot, order({ follow_status: 'shipped', shipped_at: null }), to, false), null, to);
   }
   assert.equal(followBlock(suivi, order({ follow_status: 'shipped', shipped_at: '2026-11-30' }), 'returning', false), null);
+});
+
+// C-03e: the from→to rules of a confirmation change (`CONF_MOVES`, read by `setConf` and `confBlock`).
+test('the confirmation moves table keeps its values', () => {
+  same(CONF_MOVES.openFollow, ['to_prepare', 'prepared', 'cancelled']);
+  same(CONF_MOVES.shippedTo, ['confirmed']);
+  same(CONF_MOVES.firstCallFrom, ['new', 'to_check']);
+  same(CONF_MOVES.needsDate, ['callback', 'postponed']);
+  same(CONF_MOVES.needsReason, ['cancelled', 'fake', 'wrong_number']);
+  assert.equal(CONF_MOVES.needsDate, CONF_NEEDS_DATE);
+  assert.equal(CONF_MOVES.needsReason, CONF_NEEDS_REASON);
+  assert.equal(SQL_CONF_OPEN_FOLLOW, "'to_prepare','prepared','cancelled'");
+  for (const s of CONF_MOVES.openFollow) assert.ok((FOLLOW_STATUSES as readonly string[]).includes(s), s);
+  for (const k of ['shippedTo', 'firstCallFrom', 'needsDate', 'needsReason'] as const)
+    for (const s of CONF_MOVES[k]) assert.ok((CONF_STATUSES as readonly string[]).includes(s), `${k} ${s}`);
+});
+
+test('confBlock gives the same answer as the rule written in setConf before C-03e', () => {
+  // the rule as it was typed in setConf: a delivery status other than these three only lets « Confirmée » through
+  const before = (follow: string | null, to: ConfStatus) => !!follow && !['to_prepare', 'prepared', 'cancelled'].includes(follow) && to !== 'confirmed';
+  for (const follow of [null, undefined, ...FOLLOW_STATUSES])
+    for (const to of CONF_STATUSES) {
+      const why = confBlock(follow, to);
+      assert.equal(why !== null, before(follow ?? null, to), `${follow} → ${to}`);
+      if (why) assert.equal(why, 'Commande déjà expédiée : changez plutôt le statut de livraison');
+    }
 });

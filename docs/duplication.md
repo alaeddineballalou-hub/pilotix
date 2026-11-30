@@ -135,6 +135,18 @@ table and `followBlock` / `livreurFix` answers (written and passing before the m
 the database or the session (parcel in a livreur's hands, own-company check, cash, the order's history). Line numbers
 below are from 05f5ee2f.
 
+**C-03e (30 Nov 2026).** The from→to rules of a confirmation change live next to them: `CONF_MOVES` (`openFollow` =
+to_prepare, prepared, cancelled: the confirmation changes freely while the parcel has not gone past them; `shippedTo` =
+confirmed: the only change once it has; `firstCallFrom` = new, to_check: an « Occupé » there is « Tentative 01 », a
+« Rappel » counts one try; `needsDate` = `CONF_NEEDS_DATE`; `needsReason` = `CONF_NEEDS_REASON`) and
+`SQL_CONF_OPEN_FOLLOW`. `setConf` reads them (the « déjà expédiée » check is `confBlock` in `core/modules/orders.ts`; the
+« sans stock » and « ↶ Annuler » SQL read `SQL_CONF_OPEN_FOLLOW`); `notify.ts` (« avec <société> » in the customer's
+order summary) reads `openFollow` (same values). Same answers: `transitions.test.ts` checks `confBlock` against the old
+inline rule for every delivery × confirmation status; `statusgroups.test.ts` refuses a new inline copy of `openFollow`.
+Who may change a confirmation stays `canSetConf`. Not moved: the checks that need the database (agent's own order, hold,
+duplicate, product/stock, stop-desk only). Not touched: other `['new','to_check']` copies in stats and queues
+(`confirmation.ts`, `stats.ts`, `assign.ts`… mean « never called » in counts, not a move rule).
+
 **Extra transition rules written inline**
 - `core/modules/orders.ts:1893` only the livreur may set `out_for_delivery`; `:1904` limits which statuses may go to
   `returned`.

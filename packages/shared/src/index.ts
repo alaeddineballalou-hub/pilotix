@@ -151,6 +151,30 @@ export const FOLLOW_MOVES: Readonly<{
   livreurFixTo: ['failed', 'returning', 'alert'],
   reopenFinalFreely: ['cancelled'],
 };
+/**
+ * The from→to rules of a confirmation change, in one place (ledger C-03e). Who may change it at all: `canSetConf` above.
+ * Applied by `setConf` and `confBlock` (core/modules/orders.ts).
+ */
+export const CONF_MOVES: Readonly<{
+  /** while the delivery status is one of these (or none), the confirmation changes freely: the parcel has not gone past
+   *  the depot. Also the delivery statuses a « sans stock » takes out of the depot, and those « ↶ Annuler » puts back. */
+  openFollow: readonly FollowStatus[];
+  /** past `openFollow` (« Commande déjà expédiée »), the confirmation only becomes these */
+  shippedTo: readonly ConfStatus[];
+  /** never called yet: an « Occupé » on one is its first try (« Tentative 01 »), a « Rappel » counts one try */
+  firstCallFrom: readonly ConfStatus[];
+  /** these need the next call's time (`CONF_NEEDS_DATE`) */
+  needsDate: readonly ConfStatus[];
+  /** these need a reason (`CONF_NEEDS_REASON`) */
+  needsReason: readonly ConfStatus[];
+}> = {
+  openFollow: ['to_prepare', 'prepared', 'cancelled'],
+  shippedTo: ['confirmed'],
+  firstCallFrom: ['new', 'to_check'],
+  needsDate: CONF_NEEDS_DATE,
+  needsReason: CONF_NEEDS_REASON,
+};
+export const SQL_CONF_OPEN_FOLLOW = sqlStatuses(CONF_MOVES.openFollow);
 /** « ↶ Annuler »: the depot's own steps, its managers undo them — what the depot may set, and « Annulée ». */
 export const FOLLOW_DEPOT_STEPS: readonly FollowStatus[] = [...(FOLLOW_BY_ROLE.depot ?? []), 'cancelled'];
 
