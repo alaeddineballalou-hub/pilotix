@@ -140,9 +140,10 @@ function SuiviOne({ sub: asked0 }: PageProps) {
             <ClairList key={tab} tab={tab} />
             {tab === 'swap' && <SwappedList />}
           </>
-        ) : !agency && tab === 'enlivraison' ? (
+        ) : (!agency && tab === 'enlivraison') || isAlertRowTab(tab) ? (
           // the menu « En livraison »: one list of every parcel on the road, no Suivi tab or counter over it (the owner,
-          // 25 Nov 2026); its title, « Actualiser » and one sentence are in the list's own head
+          // 25 Nov 2026); its title, « Actualiser » and one sentence are in the list's own head. « Alertes traitées »: the
+          // list alone under the row, as the agency's (30 Nov 2026)
           <List key={tab} tab={tab} />
         ) : (
           <>
@@ -815,7 +816,7 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
   return (
     <div className={`card${cards && !phone ? ' px-wide' : ''}`}>
       <div className={`card-head${showAssign ? ' px-ahead' : ''}`}>
-        <h2>{tab === 'swap' ? t('suivi.toSwap') : t(`suivi.tabs.${tab}`)}</h2>
+        <h2>{tab === 'swap' ? t('suivi.toSwap') : isAlertRowTab(tab) ? t(alertRowKey(tab)) : t(`suivi.tabs.${tab}`)}</h2>
         {showAssign && <AssignSwitch value={assign} onChange={setAssign} counts={q.data?.assign} />}
         {combined?.chip}
         <span className="muted small">{q.data ? t('suivi.parcels', { count: q.data.rows.length }) : ''}</span>
