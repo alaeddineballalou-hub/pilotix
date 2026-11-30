@@ -140,7 +140,7 @@ export function DepotErrors() {
   );
 }
 
-type RecountRow = { id: number; name: string; missing: number; counted: number | null; before: number | null; at: string | null };
+type RecountRow = { id: number; name: string; why: string; missing: number; counted: number | null; before: number | null; at: string | null };
 
 /** « Recompter »: the depot counts the product on its shelf; Pilotix sets its stock to that number (once). */
 function Recount({ r }: { r: RecountRow }) {
@@ -159,7 +159,7 @@ function Recount({ r }: { r: RecountRow }) {
     <div className="pxfa-rc">
       <p>
         <Icon name="package" /> <b>{t('faults.recount.ask', { name: r.name })}</b>
-        <small>{t('faults.recount.why', { count: r.missing })}</small>
+        <small>{r.why === 'returned' ? t('faults.recount.whyBack') : t('faults.recount.why', { count: r.missing })}</small>
       </p>
       {can && (
         <form

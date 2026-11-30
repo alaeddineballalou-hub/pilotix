@@ -439,10 +439,10 @@ export async function reportWrongQty(db: Db, by: number, orderId: number, got: n
 
 /** The depot's recounts of these orders (« Mauvaise quantité »): each product to count, and what was counted. */
 async function recountsOf(db: Db, orderIds: number[]) {
-  const by = new Map<number, { id: number; name: string; missing: number; counted: number | null; before: number | null; at: string | null }[]>();
+  const by = new Map<number, { id: number; name: string; why: string; missing: number; counted: number | null; before: number | null; at: string | null }[]>();
   if (!orderIds.length) return by;
   const rows = await db.query(
-    `SELECT r.id, r.order_id, r.missing, r.counted, r.stock_before, r.counted_at, p.name, v.title
+    `SELECT r.id, r.order_id, r.why, r.missing, r.counted, r.stock_before, r.counted_at, p.name, v.title
        FROM stock_recounts r JOIN product_variants v ON v.id = r.variant_id JOIN products p ON p.id = v.product_id
       WHERE r.order_id = ANY($1) ORDER BY r.id`,
     [orderIds],
@@ -450,7 +450,7 @@ async function recountsOf(db: Db, orderIds: number[]) {
   for (const r of rows)
     by.set(num(r.order_id), [
       ...(by.get(num(r.order_id)) ?? []),
-      { id: num(r.id), name: r.title ? `${r.name} ${r.title}` : String(r.name), missing: num(r.missing), counted: r.counted === null ? null : num(r.counted), before: r.stock_before === null ? null : num(r.stock_before), at: r.counted_at ? iso(r.counted_at) : null },
+      { id: num(r.id), name: r.title ? `${r.name} ${r.title}` : String(r.name), why: String(r.why), missing: num(r.missing), counted: r.counted === null ? null : num(r.counted), before: r.stock_before === null ? null : num(r.stock_before), at: r.counted_at ? iso(r.counted_at) : null },
     ]);
   return by;
 }
@@ -705,7 +705,13 @@ export const faultsProcs = {
       products: boss ? productChoices(prods.names) : null,
       list: rows.slice(0, 300).map((r) => ({ ...shown(s, r, names), order: orders.get(r.order_id) ?? null, contestNote: pending(r) && (boss || r.person_id === s.me) ? r.contest_note : null, recounts: recounts.get(r.order_id) ?? [] })),
       /** products still to count (« Mauvaise quantité »), wherever their error is in the period */
-      toCount: num((await ctx.db.query('SELECT count(*)::int AS n FROM stock_recounts WHERE counted_at IS NULL'))[0]?.n),
+      toCount: num(
+        (
+          await ctx.db.query('SELECT count(DISTINCT (variant_id, warehouse_id))::int AS n FROM stock_recounts WHERE counted_at IS NULL AND order_id = ANY($1)', [
+            rows.slice(0, 300).map((r) => r.order_id),
+          ])
+        )[0]?.n,
+      ),
     };
   }),
 
@@ -724,7 +730,11 @@ export const faultsProcs = {
       const before = num((await tx.query('SELECT qty FROM stock WHERE variant_id = $1 AND warehouse_id = $2 FOR UPDATE', [variantId, warehouseId]))[0]?.qty);
       const me = ctx.session.profile.id;
       await moveStock(tx, { variantId, warehouseId, delta: i.counted - before, reason: 'count', orderId: num(r.order_id), userId: me, note: `Recompte après « Mauvaise quantité » ${r.ref ?? ''}`.trim() });
-      await tx.query('UPDATE stock_recounts SET stock_before = $2, counted = $3, counted_by = $4, counted_at = now() WHERE id = $1', [i.id, before, i.counted, me]);
+      // the shelf counted once: every line still open for this product in this depot (another order's too) is done
+      await tx.query(
+        'UPDATE stock_recounts SET stock_before = $2, counted = $3, counted_by = $4, counted_at = now() WHERE counted_at IS NULL AND (id = $1 OR (variant_id = $5 AND warehouse_id = $6))',
+        [i.id, before, i.counted, me, variantId, warehouseId],
+      );
       return { before, counted: i.counted, delta: i.counted - before };
     }),
   ),

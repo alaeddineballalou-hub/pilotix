@@ -1063,6 +1063,8 @@
     "oneLeft": "Il doit rester au moins une pièce.",
     "amountBad": "Montant invalide.",
     "amountUp": "Le montant ne peut pas monter.",
-    "amountSame": "Des pièces manquent : le montant doit baisser."
+    "amountSame": "Des pièces manquent : le montant doit baisser.",
+    "amountCeil": "Au plus les pièces reçues + la livraison : {{v}}.",
+    "amountFloor": "Au moins la livraison : {{v}}."
   }
 }

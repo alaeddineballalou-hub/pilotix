@@ -182,6 +182,7 @@
     "ask": "Count again: {{name}}",
     "why_one": "{{count}} piece never left (wrong quantity). How many are on the shelf?",
     "why_other": "{{count}} pieces never left (wrong quantity). How many are on the shelf?",
+    "whyBack": "The parcel came back: count this product on the shelf again.",
     "ph": "Counted",
     "ok": "Save the count",
     "done": "{{name}} stock updated",

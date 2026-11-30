@@ -1063,6 +1063,8 @@
     "oneLeft": "At least one piece must stay.",
     "amountBad": "Invalid amount.",
     "amountUp": "The amount cannot go up.",
-    "amountSame": "Pieces are missing: the amount must go down."
+    "amountSame": "Pieces are missing: the amount must go down.",
+    "amountCeil": "At most the pieces received + delivery: {{v}}.",
+    "amountFloor": "At least the delivery: {{v}}."
   }
 }

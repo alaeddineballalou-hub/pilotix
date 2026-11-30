@@ -141,3 +141,88 @@ test('pieces that cost something are missing: the price must go down', async () 
   await assert.rejects(call('parcel.wrongQty', suivi, { orderId: p.id, items: [{ id: p.itemId, qty: 1 }], amount: 4850 }), /doit baisser/);
   assert.deepEqual(await linesOf(p.id), [{ id: p.itemId, qty: 2 }]);
 });
+
+// ---------------------------------------------------------------- the review's cases (30 Nov 2026)
+/** A parcel that never came back before: the return puts its pieces back in the depot. */
+const notBack = (id: number) => db.query(`UPDATE orders SET returned_at = NULL, delivered_at = NULL, returning_at = NULL WHERE id = $1`, [id]);
+const returnedDelta = async (id: number) => Number((await db.query(`SELECT COALESCE(sum(delta), 0)::int AS d FROM stock_movements WHERE order_id = $1 AND reason = 'returned'`, [id]))[0].d);
+const accept = async (chId: number, orderId: number) => {
+  await db.query(`UPDATE parcel_changes SET created_at = now() - interval '1 minute' WHERE id = $1`, [chId]);
+  await call('parcel.changeSync', await as(EMAILS.suivi), { orderId });
+};
+
+test('the parcel comes back before ZR answers: only the piece that left comes back, then the depot counts again', async () => {
+  const p = await twoPieces();
+  await notBack(p.id);
+  const suivi = await as(EMAILS.suivi);
+  const shown = await stockOf(p.variantId, p.wh); // Pilotix: both pieces left
+  await call('parcel.wrongQty', suivi, { orderId: p.id, items: [{ id: p.itemId, qty: 1 }], amount: 2500 });
+  // the depot counts first: the piece that never left is on the shelf
+  const rc = (await db.query(`SELECT id FROM stock_recounts WHERE order_id = $1`, [p.id]))[0];
+  await call('depot.recount', await as(EMAILS.depot), { id: Number(rc.id), counted: shown + 1 });
+  // the customer refuses: the parcel comes back with its one piece, ZR never answered
+  await call('orders.setFollow', await as(EMAILS.admin), { ids: [p.id], status: 'returned', reason: 'test' });
+  assert.equal(await returnedDelta(p.id), 1, 'one piece came back, not the 2 the order still says');
+  assert.equal(await stockOf(p.variantId, p.wh), shown + 2, 'the shelf: the piece that never left + the one back');
+  // the depot is asked to count that product again (the shelf decides)
+  const again = (await db.query(`SELECT why, counted_at FROM stock_recounts WHERE id = $1`, [rc.id]))[0];
+  assert.deepEqual({ why: again.why, done: again.counted_at }, { why: 'returned', done: null });
+});
+
+test('ZR accepted, then the parcel comes back: the order’s one piece comes back', async () => {
+  const p = await twoPieces();
+  await notBack(p.id);
+  const ch: any = await call('parcel.wrongQty', await as(EMAILS.suivi), { orderId: p.id, items: [{ id: p.itemId, qty: 1 }], amount: 2500 });
+  await accept(Number(ch.id), p.id);
+  assert.deepEqual(await linesOf(p.id), [{ id: p.itemId, qty: 1 }]);
+  await call('orders.setFollow', await as(EMAILS.admin), { ids: [p.id], status: 'returned', reason: 'test' });
+  assert.equal(await returnedDelta(p.id), 1);
+  assert.equal((await db.query(`SELECT why FROM stock_recounts WHERE order_id = $1`, [p.id]))[0].why, 'wrong_qty', 'nothing more to count');
+});
+
+test('the price stays between the delivery and the pieces received + the delivery (the delivery fee never moves)', async () => {
+  const p = await twoPieces(); // 2 × 2 350, delivery 350, discount 200: 4 850
+  const suivi = await as(EMAILS.suivi);
+  const send = (amount: number) => call('parcel.wrongQty', suivi, { orderId: p.id, items: [{ id: p.itemId, qty: 1 }], amount });
+  await assert.rejects(send(4849), /pièces reçues \+ la livraison/);
+  await assert.rejects(send(2701), /pièces reçues \+ la livraison/);
+  await assert.rejects(send(0), /plus bas que la livraison/);
+  await assert.rejects(send(349), /plus bas que la livraison/);
+  assert.equal((await db.query(`SELECT count(*)::int n FROM parcel_changes WHERE order_id = $1`, [p.id]))[0].n, 0);
+  // 2 700: no discount left, the delivery as it was
+  const ch: any = await send(2700);
+  await accept(Number(ch.id), p.id);
+  const o = await orderOf(p.id);
+  assert.deepEqual({ sub: Number(o.subtotal), fee: Number(o.delivery_fee), disc: Number(o.discount), total: Number(o.total) }, { sub: 2350, fee: 350, disc: 0, total: 2700 });
+});
+
+test('withdrawn and sent again: the report stays, still one line to count', async () => {
+  const p = await twoPieces();
+  const suivi = await as(EMAILS.suivi);
+  const ch: any = await call('parcel.wrongQty', suivi, { orderId: p.id, items: [{ id: p.itemId, qty: 1 }], amount: 2500 });
+  await call('parcel.changeCancel', suivi, { id: Number(ch.id) });
+  // the piece still never left: the Dépôt's fault and its count stay
+  assert.equal((await db.query(`SELECT reason FROM order_faults WHERE order_id = $1`, [p.id]))[0]?.reason, 'wrong_qty');
+  await call('parcel.wrongQty', suivi, { orderId: p.id, items: [{ id: p.itemId, qty: 1 }], amount: 2400 });
+  const rows = await db.query(`SELECT missing, ordered FROM stock_recounts WHERE order_id = $1`, [p.id]);
+  assert.deepEqual(rows.map((r: any) => ({ missing: Number(r.missing), ordered: Number(r.ordered) })), [{ missing: 1, ordered: 2 }]);
+});
+
+test('one count of a product closes every line still open for it in that depot', async () => {
+  const a = await twoPieces();
+  const b = await twoPieces();
+  // the same product in both parcels
+  await db.query(`UPDATE order_items SET variant_id = $2, product_id = (SELECT product_id FROM order_items WHERE id = $3) WHERE id = $1`, [b.itemId, a.variantId, a.itemId]);
+  const suivi = await as(EMAILS.suivi);
+  await call('parcel.wrongQty', suivi, { orderId: a.id, items: [{ id: a.itemId, qty: 1 }], amount: 2500 });
+  await call('parcel.wrongQty', suivi, { orderId: b.id, items: [{ id: b.itemId, qty: 1 }], amount: 2500 });
+  const ra = Number((await db.query(`SELECT id FROM stock_recounts WHERE order_id = $1`, [a.id]))[0].id);
+  const rb = Number((await db.query(`SELECT id FROM stock_recounts WHERE order_id = $1`, [b.id]))[0].id);
+  const shown = await stockOf(a.variantId, a.wh);
+  const depot = await as(EMAILS.depot);
+  await call('depot.recount', depot, { id: ra, counted: shown + 2 });
+  assert.equal(await stockOf(a.variantId, a.wh), shown + 2);
+  assert.ok((await db.query(`SELECT counted_at FROM stock_recounts WHERE id = $1`, [rb]))[0].counted_at, 'the other parcel’s line is counted too');
+  await assert.rejects(call('depot.recount', depot, { id: rb, counted: shown + 5 }), /Déjà recompté/);
+  assert.equal(await stockOf(a.variantId, a.wh), shown + 2, 'counted once');
+});

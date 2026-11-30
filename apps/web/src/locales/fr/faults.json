@@ -182,6 +182,7 @@
     "ask": "Recomptez : {{name}}",
     "why_one": "{{count}} pièce n’est jamais partie (mauvaise quantité). Combien en avez-vous sur l’étagère ?",
     "why_other": "{{count}} pièces ne sont jamais parties (mauvaise quantité). Combien en avez-vous sur l’étagère ?",
+    "whyBack": "Le colis est revenu : comptez de nouveau ce produit sur l’étagère.",
     "ph": "Compté",
     "ok": "Valider le compte",
     "done": "Stock de {{name}} mis à jour",

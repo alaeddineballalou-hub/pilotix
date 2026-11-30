@@ -27,7 +27,12 @@ export function WrongQty({ o, company, onClose }: { o: Order; company: string; o
   const missing = lines.reduce((t2, l) => t2 + (l.qty - (got[l.id!] ?? l.qty)), 0);
   const missingValue = lines.reduce((t2, l) => t2 + (l.qty - (got[l.id!] ?? l.qty)) * l.unitPrice, 0);
   const pieces = o.items.reduce((t2, i) => t2 + (i.id && got[i.id] !== undefined ? got[i.id] : i.qty), 0);
-  const proposed = Math.max(0, o.total - missingValue);
+  // the server's limits (parcels.ts › wrongQty): never more than the pieces received + the delivery, never under the
+  // delivery (the discount is kept, up to the products' price)
+  const newSub = o.subtotal - missingValue;
+  const floor = Math.min(o.deliveryFee, o.total);
+  const ceil = newSub + o.deliveryFee;
+  const proposed = Math.min(ceil, Math.max(floor, o.total - missingValue));
   const [typed, setTyped] = useState<string | null>(null);
   const amount = typed === null ? proposed : Number(typed);
   const [note, setNote] = useState('');
@@ -43,7 +48,11 @@ export function WrongQty({ o, company, onClose }: { o: Order; company: string; o
             ? t('suivi.wq.amountUp')
             : amount === o.total && missingValue > 0
               ? t('suivi.wq.amountSame')
-              : null;
+              : amount > ceil
+                ? t('suivi.wq.amountCeil', { v: da(ceil) })
+                : amount < floor
+                  ? t('suivi.wq.amountFloor', { v: da(o.deliveryFee) })
+                  : null;
   const set = (id: number, max: number, v: number) => setGot((g) => ({ ...g, [id]: Math.max(0, Math.min(max, v)) }));
   const send = async () => {
     setBusy(true);
@@ -59,7 +68,6 @@ export function WrongQty({ o, company, onClose }: { o: Order; company: string; o
       setBusy(false);
     }
   };
-  const newSub = o.subtotal - missingValue;
   return (
     <Modal
       sheet

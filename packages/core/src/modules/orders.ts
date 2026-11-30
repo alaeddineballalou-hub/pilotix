@@ -1958,9 +1958,23 @@ export async function setFollow(
       );
       if ((leaves || back) && cur.warehouse_id) {
         // (a service — « Montage », « Garantie » — is no piece in the depot: never moved)
-        const items = await tx.query('SELECT i.variant_id, i.qty FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 AND i.variant_id IS NOT NULL AND NOT p.is_service', [oid]);
+        const items = await tx.query('SELECT i.id, i.variant_id, i.qty FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 AND i.variant_id IS NOT NULL AND NOT p.is_service', [oid]);
+        // « Mauvaise quantité » the company has not accepted (yet): the order still says pieces that never left the
+        // depot. Only the pieces that really left come back, and the depot counts that product again (the shelf decides:
+        // a report that was wrong is set right there)
+        const never = new Map<number, number>();
+        if (back) {
+          const qtyOf = new Map(items.map((it: any) => [num(it.id), num(it.qty)]));
+          for (const r of await tx.query('SELECT id, item_id, ordered, missing FROM stock_recounts WHERE order_id = $1 ORDER BY id', [oid]))
+            if (qtyOf.get(num(r.item_id)) === num(r.ordered)) {
+              never.set(num(r.item_id), (never.get(num(r.item_id)) ?? 0) + num(r.missing));
+              await tx.query(`UPDATE stock_recounts SET why = 'returned', stock_before = NULL, counted = NULL, counted_by = NULL, counted_at = NULL WHERE id = $1`, [r.id]);
+            }
+        }
         for (const it of items) {
-          const d = (leaves ? -1 : 1) * num(it.qty);
+          const q = leaves ? num(it.qty) : Math.max(0, num(it.qty) - (never.get(num(it.id)) ?? 0));
+          if (!q) continue;
+          const d = (leaves ? -1 : 1) * q;
           const left = await tx.query(
             `INSERT INTO stock (variant_id, warehouse_id, qty) VALUES ($1,$2,$3)
              ON CONFLICT (variant_id, warehouse_id) DO UPDATE SET qty = stock.qty + EXCLUDED.qty RETURNING qty`,

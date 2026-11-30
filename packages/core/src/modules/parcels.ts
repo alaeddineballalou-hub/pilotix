@@ -487,6 +487,12 @@ async function wrongQty(ctx: Ctx, i: z.infer<typeof WrongQtyIn>) {
   // pieces that cost something are missing: the price goes down (only a free piece, a gift, leaves it as it is)
   const missingValue = changed.reduce((t: number, l: any) => t + (num(l.qty) - got.get(num(l.id))!) * num(l.unit_price), 0);
   if (i.amount === total && missingValue > 0) throw bad('Des pièces manquent : le montant à encaisser doit baisser');
+  // the new price is the pieces received + the delivery, less a discount (applyChange): never more than that (the
+  // delivery fee is kept as it is), never under the delivery itself (the products at 0 at most)
+  const fee = num(o.delivery_fee);
+  const newSub = lines.reduce((t: number, l: any) => t + (got.get(num(l.id)) ?? num(l.qty)) * num(l.unit_price), 0);
+  if (i.amount > newSub + fee) throw bad(`Le montant ne peut pas dépasser les pièces reçues + la livraison (${da(newSub + fee)})`);
+  if (i.amount < Math.min(fee, total)) throw bad(`Le montant ne peut pas être plus bas que la livraison (${da(fee)})`);
   const nameOf = (l: any) => (l.variant_title ? `${l.name} ${l.variant_title}` : String(l.name));
   const old: ChangeValues = { amount: total, items: changed.map((l: any) => ({ id: num(l.id), name: nameOf(l), qty: num(l.qty) })) };
   const next: ChangeValues = { amount: i.amount, items: changed.map((l: any) => ({ id: num(l.id), name: nameOf(l), qty: got.get(num(l.id))! })) };
@@ -514,10 +520,19 @@ async function wrongQty(ctx: Ctx, i: z.infer<typeof WrongQtyIn>) {
     )[0];
     // 2. the fault, while the order still says what was sent
     await reportWrongQty(tx, me, num(o.id), pieces, i.note ?? null);
-    // 3. the depot counts each product again (a parcel whose depot is not known: nothing to count)
+    // 3. the depot counts each product again (a parcel whose depot is not known: nothing to count). One line per order
+    //    line: a new report on it (another price after a refusal or a withdrawal) updates it; a count already done stays
+    //    done (it is what the shelf had)
     if (wh)
-      for (const l of changed)
-        if (l.variant_id) await tx.query('INSERT INTO stock_recounts (order_id, variant_id, warehouse_id, missing, created_by) VALUES ($1,$2,$3,$4,$5)', [o.id, l.variant_id, wh, num(l.qty) - got.get(num(l.id))!, me]);
+      for (const l of changed) {
+        if (!l.variant_id) continue;
+        const miss = num(l.qty) - got.get(num(l.id))!;
+        const had = (await tx.query('SELECT id FROM stock_recounts WHERE order_id = $1 AND item_id = $2 ORDER BY id DESC LIMIT 1 FOR UPDATE', [o.id, l.id]))[0];
+        if (had)
+          await tx.query('UPDATE stock_recounts SET variant_id = $2, warehouse_id = $3, ordered = $4, missing = $5 WHERE id = $1', [had.id, l.variant_id, wh, num(l.qty), miss]);
+        else
+          await tx.query('INSERT INTO stock_recounts (order_id, item_id, variant_id, warehouse_id, ordered, missing, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)', [o.id, l.id, l.variant_id, wh, num(l.qty), miss, me]);
+      }
     const asked = i.amount === total ? 'prix inchangé' : `${direct ? `modifié directement chez ${o.company_name}` : `demande envoyée à ${o.company_name}`} : prix ${da(total)} → ${da(i.amount)}`;
     // real work on an alert (alerttouch.ts: « En cours »)
     await addEvent(tx, num(o.id), me, 'note', null, null, `Mauvaise quantité : ${qtyText(old, next)} · ${asked}${i.note ? ` (${i.note})` : ''} · dépôt prévenu (recompter)`.slice(0, 300), { acted: true });
@@ -586,6 +601,7 @@ export const parcelsProcs = {
     if (ch.status !== 'pending') throw bad('La société a déjà répondu à cette demande');
     if (!isDemo(ctx) && ch.ext_id) await courier(ctx, 'changeCancel', { companyId: num(ch.company_id), extId: ch.ext_id });
     await ctx.db.query(`UPDATE parcel_changes SET status = 'cancelled', decided_at = now() WHERE id = $1`, [ch.id]);
+    // (« Mauvaise quantité »: the report stays — the pieces still never left; the depot's count and « Pas moi » settle it)
     await addEvent(ctx.db, num(ch.order_id), ctx.session.profile.id, 'note', null, null, `Demande de modification retirée (${describe(ch.kind, parseJson(ch.old), parseJson(ch.new))})`);
     ctx.emit({ type: 'order', id: num(ch.order_id) });
     return { ok: true };
