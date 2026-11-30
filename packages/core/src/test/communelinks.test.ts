@@ -193,6 +193,29 @@ test('the screen: counts, the lines to check, the company’s communes to link; 
   assert.equal(own.list, false, 'own livreurs: no list');
 });
 
+test('a company that gives a commune’s name as its id (Ecom, Elogistia): the same name in two wilayas is two communes, both linked', async () => {
+  // the audit of 30 Nov 2026: « Ain Beida » (04 and 30), « Larbaa » (05, 09, 38)… stayed « à vérifier » for ever, and a
+  // person could not link them (« déjà reliée à Ain Beida »)
+  await db.query(`INSERT INTO delivery_companies (name, kind) VALUES ('Elogistia test', 'elogistia')`);
+  const id = Number((await db.query(`SELECT id FROM delivery_companies WHERE kind = 'elogistia' ORDER BY id DESC LIMIT 1`))[0].id);
+  const co = { id, kind: 'elogistia' };
+  const byName = (w: number) => COMMUNE_LIST.filter((c) => c.wilaya === w).map((c) => ({ id: c.fr, name: c.fr }));
+  const ctx = await as(EMAILS.admin, { courier: async (_a: string, args: any) => byName(args.wilayaId) } as unknown as Ctx['server']);
+  for (let w = 1; w <= 69; w++) await ensureLinks(ctx, co, w);
+  const states = await db.query(`SELECT state, count(*)::int AS n FROM courier_communes WHERE company_id = $1 GROUP BY state`, [id]);
+  assert.deepEqual(states.map((r: any) => [r.state, r.n]), [['ok', COMMUNE_LIST.length]], 'every commune linked alone');
+  const ab = COMMUNE_LIST.filter((c) => c.fr === 'Ain Beida');
+  assert.ok(ab.length >= 2, 'the same official name in two wilayas');
+  for (const c of ab) assert.equal((await linkFor(ctx, co, c.wilaya, c.fr))?.state, 'ok', `Ain Beida (${c.wilaya})`);
+  // by hand too: the same id in another wilaya family is another commune
+  const r = await call('communes.link', ctx, { companyId: id, code: ab[1].code, extId: 'Ain Beida' });
+  assert.equal(r.state, 'ok');
+  // read again (the nightly guard): still linked
+  for (const c of ab) await ensureLinks(ctx, co, c.wilaya, { fresh: true });
+  assert.deepEqual((await db.query(`SELECT DISTINCT state FROM courier_communes WHERE company_id = $1`, [id])).map((x: any) => x.state), ['ok']);
+  await db.query(`DELETE FROM delivery_companies WHERE id = $1`, [id]);
+});
+
 // ---------------------------------------------------------------- lock 4: no link, no sending elsewhere
 test('sending: the linked commune and nothing else; not linked: refused with the reason; a change to another commune is its own', async () => {
   const p = (commune: string, link: Parcel['link']) => ({ wilaya_id: 15, commune, is_stopdesk: false, stopdesk_commune: null, link }) as unknown as Parcel;

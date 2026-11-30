@@ -15,7 +15,7 @@
 // Arabic names, an Arabic name that agrees; or the same sound and the same Arabic name. One company commune is never
 // linked alone to two of ours. A person's link is never changed by Pilotix, only marked « gone » when the company drops
 // that commune (and back to ok when it comes back).
-import { COMMUNE_LIST, type Commune, communeLabel, communeListOf, communesFiledUnder, type CourierKind, findCommune, type Language, WILAYAS } from '@pilotix/shared';
+import { COMMUNE_LIST, type Commune, communeLabel, communeListOf, communesFiledUnder, type CourierKind, findCommune, type Language, wilayaFamily, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { ADAPTERS } from '../couriers/adapters';
 import { courierWilaya } from '../couriers/newwilayas';
@@ -168,6 +168,13 @@ export function linkOne(c: Commune, list: ExtCommune[], filedUnder: number): { s
   return { state: 'check', ext: hit, why: exact ? WHY.arabic : sound ? WHY.sound : ar ? WHY.arOnly : WHY.close };
 }
 
+/**
+ * A company commune is linked to one of our communes only inside a wilaya family (shared/geo › wilayaFamily: a wilaya
+ * and the new ones of 2026 made from it): some companies give a commune's name as its id (Ecom, Elogistia), and 35
+ * official names exist in several wilayas (Ain Beida 04 and 30, Larbaa 05, 09 and 38…) — not the same commune.
+ */
+const family = wilayaFamily;
+
 /** The company's commune is still on its list (by its id, else its name). */
 const onList = (list: ExtCommune[], extId: string | null, extName: string | null) =>
   list.some((x) => (extId != null && x.id === extId) || (!!extName && squash(x.name) === squash(extName)));
@@ -235,7 +242,10 @@ export async function ensureLinks(
   for (const [code, n] of next) if (n.state === 'ok' && n.ext?.id) taken.set(n.ext.id, [...(taken.get(n.ext.id) ?? []), code]);
   const ids = [...new Set(autoOk.map(([, n]) => n.ext!.id))];
   if (ids.length)
-    for (const r of await ctx.db.query("SELECT commune_code, ext_id FROM courier_communes WHERE company_id = $1 AND wilaya_id <> $2 AND state = 'ok' AND ext_id = ANY($3)", [co.id, wilaya, ids]))
+    for (const r of await ctx.db.query(
+      "SELECT commune_code, ext_id FROM courier_communes WHERE company_id = $1 AND wilaya_id <> $2 AND wilaya_id = ANY($4::int[]) AND state = 'ok' AND ext_id = ANY($3)",
+      [co.id, wilaya, ids, family(wilaya)],
+    ))
       taken.set(String(r.ext_id), [...(taken.get(String(r.ext_id)) ?? []), num(r.commune_code)]);
   for (const [code, n] of autoOk) if ((taken.get(n.ext!.id)?.length ?? 0) > 1) next.set(code, { ...n, state: 'check', why: WHY.twice });
   // written at once, one line per commune
@@ -420,8 +430,15 @@ const counts = (rows: Iterable<LinkRow>) => {
 /** A person's link (« Lier »), or « Pas chez eux » (ext null): kept until a person changes it. */
 async function linkByHand(ctx: Ctx, co: { id: number; name: string; kind: string }, c: Commune, ext: ExtCommune | null) {
   if (ext) {
-    // one company commune for one of ours: never two towns sent to the same place
-    const other = (await ctx.db.query("SELECT commune_code FROM courier_communes WHERE company_id = $1 AND ext_id = $2 AND state = 'ok' AND commune_code <> $3", [co.id, ext.id, c.code]))[0];
+    // one company commune for one of ours (in this wilaya and the one it was part of): never two towns sent to the same place
+    const other = (
+      await ctx.db.query("SELECT commune_code FROM courier_communes WHERE company_id = $1 AND ext_id = $2 AND state = 'ok' AND commune_code <> $3 AND wilaya_id = ANY($4::int[])", [
+        co.id,
+        ext.id,
+        c.code,
+        family(c.wilaya),
+      ])
+    )[0];
     if (other) throw bad(`« ${ext.name} » est déjà reliée à ${COMMUNE_LIST.find((x) => x.code === num(other.commune_code))?.fr ?? 'une autre commune'}`);
   }
   await ctx.db.query(
@@ -454,7 +471,12 @@ export const communeLinkProcs = {
     const co = await company(ctx, i.companyId);
     const list = (await companyList(ctx, co, i.wilayaId)) ?? [];
     const taken = new Map(
-      (await ctx.db.query("SELECT commune_code, ext_id FROM courier_communes WHERE company_id = $1 AND state = 'ok' AND ext_id IS NOT NULL", [co.id])).map((r: any) => [String(r.ext_id), num(r.commune_code)]),
+      (
+        await ctx.db.query("SELECT commune_code, ext_id FROM courier_communes WHERE company_id = $1 AND state = 'ok' AND ext_id IS NOT NULL AND wilaya_id = ANY($2::int[])", [
+          co.id,
+          family(i.wilayaId),
+        ])
+      ).map((r: any) => [String(r.ext_id), num(r.commune_code)]),
     );
     return list
       .map((x) => ({ id: x.id, name: x.name, ar: x.ar ?? null, takenBy: taken.has(x.id) ? (COMMUNE_LIST.find((c) => c.code === taken.get(x.id))?.fr ?? null) : null }))

@@ -14,9 +14,10 @@
 // which tenantization converts along with the rest (shop_id, the key, the indexes) like every other table.
 export default `
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS commune_code integer;
--- the two views keep exactly the columns of orders
-CREATE OR REPLACE VIEW sales AS SELECT * FROM orders WHERE NOT is_exchange;
-CREATE OR REPLACE VIEW ticket_parcels AS SELECT * FROM orders WHERE is_exchange;
+-- the two views keep exactly the columns of orders, read with the reader's own filter (as 128_agency_sav: never a
+-- moment where one shop's reading shows another's rows)
+CREATE OR REPLACE VIEW sales WITH (security_invoker = on) AS SELECT * FROM orders WHERE NOT is_exchange;
+CREATE OR REPLACE VIEW ticket_parcels WITH (security_invoker = on) AS SELECT * FROM orders WHERE is_exchange;
 CREATE TABLE IF NOT EXISTS courier_communes (
   company_id   bigint      NOT NULL,
   commune_code integer     NOT NULL,

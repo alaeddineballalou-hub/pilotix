@@ -685,7 +685,8 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     // « Commune erronée » again and again for one commune: its link to the company's commune may be wrong — back to
     // « to check » (a person links it again), the owners told
     const wrongCommune = communeProblems.filter((id) => moved.has(id));
-    if (wrongCommune.length) await communeErrors(ctx, c, wrongCommune).catch(() => 0);
+    if (wrongCommune.length)
+      await communeErrors(ctx, c, wrongCommune).catch((e) => console.warn(`[communes] shop ${ctx.shop?.id ?? '?'} ${c.name}: « Commune erronée » not checked — ${(e as Error)?.message ?? e}`));
   }
   // Suivi › Erreurs the company no longer says: back on their way, their mark goes (the parcel leaves the tab)
   const gone = [...errorGoneIds].filter((id) => moved.has(id));
