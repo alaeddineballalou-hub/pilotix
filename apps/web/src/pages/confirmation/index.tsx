@@ -1,5 +1,5 @@
 // Confirmation: Nouvelles › En cours › Confirmées (+ Terminées). Same screens as the original app.
-import { CLIENT_LEVELS, MENU_TABS, menuTabName, SALES_CHANNELS, SalesChannel, WILAYAS, type ClientLevel } from '@pilotix/shared';
+import { MENU_TABS, menuTabName, SALES_CHANNELS, SalesChannel, WILAYAS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, lazy, ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,7 +35,7 @@ import { ConfSettings } from './Settings';
 import { CopyCode } from '../../ui/CopyCode';
 import { ScoreChip } from '../../ui/clientScore';
 import { ScoreCell } from './ScoreCell';
-import { useAllMode } from '../../layout/AllBoutiques';
+import { type AllKey, useAllMode } from '../../layout/AllBoutiques';
 import { rightOn, tabOn } from '../../lib/rights';
 import { makerName, OriginChip } from '../orders/OrderPath';
 import { AssignSwitch, assignedInput, type Assign } from '../../ui/AssignSwitch';
@@ -50,6 +50,12 @@ export type CombinedConfirmation = {
   source?: (s: Source) => ReactNode;
   next: (onClose: () => void) => ReactNode;
   agency: boolean;
+  /**
+   * « Toutes les boutiques »: the filters over every boutique, shown in the list's « Filtres » in place of one
+   * boutique's — each boutique's own agents, teams and products (pages/boutiques/all.tsx). One boutique's lists are not
+   * loaded there, so its « Agent » and « Produit » had nothing to pick (the owner, 30 Nov 2026).
+   */
+  filters?: { fields: (show: AllKey[]) => ReactNode; count: number; clear: () => void };
 };
 type SortKey = 'created_at' | 'confirmed_at' | 'next_call_at' | 'total' | 'customer_name' | 'deadline' | 'score' | 'last_recorded_call_at';
 type ColKey = 'order' | 'source' | 'tracking' | 'creator' | 'channel' | 'product' | 'variant' | 'sku' | 'chrono' | 'tries' | 'name' | 'score' | 'phone' | 'wilaya' | 'commune' | 'agent' | 'fagent' | 'total' | 'time' | 'created' | 'stock' | 'desk' | 'passed' | 'confirmed' | 'follow' | 'next' | 'status';
@@ -61,8 +67,6 @@ interface Filters {
   variantId?: number;
   channel?: SalesChannel;
   status?: string;
-  /** the customer's score level */
-  level?: ClientLevel;
   from?: string;
   to?: string;
 }
@@ -350,7 +354,13 @@ export function Queue({
   const [dens, setDens] = useDensity();
   const rs = useResizable(tc.widths, tc.setWidths, t('common.resizeCol'), wkeys, dens);
   const selected = rows.filter((r) => sel.has(rowKey(r)));
-  const nFilters = Object.values(f).filter((v) => v !== undefined && v !== '').length;
+  // (« Toutes les boutiques »: its filters over every boutique count too)
+  const nFilters = Object.values(f).filter((v) => v !== undefined && v !== '').length + (combined?.filters?.count ?? 0);
+  const clearFilters = () => {
+    setF({});
+    setPage(1);
+    combined?.filters?.clear();
+  };
   const shop = meta.data?.shopName ?? 'Pilotix';
   const tpl = meta.data?.whatsappTemplate ?? 'Bonjour {nom}, ici {boutique} à propos de votre commande {ref}.';
   const wa = (r: Row) => waHref(r.phone, tpl, { nom: r.customerName, boutique: r.seller?.name ?? shop, ref: r.ref });
@@ -731,88 +741,87 @@ export function Queue({
           </div>
         </div>
         {panel === 'f' && (
-          <div className="filters qpanel">
-            <Field label={t('confirmation.f.wilaya')}>
-              <select value={f.wilayaId ?? ''} onChange={(e) => setFilter({ wilayaId: e.target.value ? Number(e.target.value) : undefined })}>
-                <option value="">{t('confirmation.f.allF')}</option>
-                {WILAYAS.map((_, i) => (
-                  <option key={i + 1} value={i + 1}>
-                    {wilaya(i + 1)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label={t('confirmation.col.agent')}>
-              <select
-                value={f.agentId ?? ''}
-                onChange={(e) => {
-                  if (e.target.value) setSideState('all');
-                  setFilter({ agentId: e.target.value === 'none' ? 'none' : e.target.value ? Number(e.target.value) : undefined });
-                }}
-              >
-                <option value="">{t('common.all')}</option>
-                <option value="none">{t('confirmation.noAgent')}</option>
-                {meta.data?.agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            {(meta.data?.teams.length ?? 0) > 0 && (
-              <Field label={t('confirmation.f.team')}>
-                <select value={f.teamId ?? ''} onChange={(e) => setFilter({ teamId: e.target.value || undefined })}>
-                  <option value="">{t('confirmation.f.allT')}</option>
-                  {meta.data?.teams.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.id === 'none' ? t('dashboard.tb.noManager') : x.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+          // (« open »: on a phone, the boutiques' filters — « more-f » fields — show only in an open bar)
+          <div className={`filters qpanel${combined?.filters ? ' open' : ''}`}>
+            {combined?.filters ? (
+              // « Toutes les boutiques »: each boutique's agents, teams and products (wilayas and channels are the same)
+              combined.filters.fields(['agent', 'team', 'product', 'wilaya', 'channel'])
+            ) : (
+              <>
+                <Field label={t('confirmation.f.wilaya')}>
+                  <select value={f.wilayaId ?? ''} onChange={(e) => setFilter({ wilayaId: e.target.value ? Number(e.target.value) : undefined })}>
+                    <option value="">{t('confirmation.f.allF')}</option>
+                    {WILAYAS.map((_, i) => (
+                      <option key={i + 1} value={i + 1}>
+                        {wilaya(i + 1)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={t('confirmation.col.agent')}>
+                  <select
+                    value={f.agentId ?? ''}
+                    onChange={(e) => {
+                      if (e.target.value) setSideState('all');
+                      setFilter({ agentId: e.target.value === 'none' ? 'none' : e.target.value ? Number(e.target.value) : undefined });
+                    }}
+                  >
+                    <option value="">{t('common.all')}</option>
+                    <option value="none">{t('confirmation.noAgent')}</option>
+                    {meta.data?.agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                {(meta.data?.teams.length ?? 0) > 0 && (
+                  <Field label={t('confirmation.f.team')}>
+                    <select value={f.teamId ?? ''} onChange={(e) => setFilter({ teamId: e.target.value || undefined })}>
+                      <option value="">{t('confirmation.f.allT')}</option>
+                      {meta.data?.teams.map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {x.id === 'none' ? t('dashboard.tb.noManager') : x.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+                <Field label={t('confirmation.f.product')}>
+                  <select value={f.productId ?? ''} onChange={(e) => setFilter({ productId: e.target.value ? Number(e.target.value) : undefined, variantId: undefined })}>
+                    <option value="">{t('confirmation.f.allP')}</option>
+                    {catalog.data?.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={t('confirmation.f.variant')}>
+                  <select value={f.variantId ?? ''} disabled={!f.productId} title={f.productId ? undefined : t('confirmation.f.pickP')} onChange={(e) => setFilter({ variantId: e.target.value ? Number(e.target.value) : undefined })}>
+                    <option value="">{f.productId ? t('confirmation.f.allV') : t('confirmation.f.pickP')}</option>
+                    {catalog.data
+                      ?.find((p) => p.id === f.productId)
+                      ?.variants.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.title || v.sku}
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+                <Field label={t('confirmation.col.channel')}>
+                  <select value={f.channel ?? ''} onChange={(e) => setFilter({ channel: (e.target.value || undefined) as SalesChannel | undefined })}>
+                    <option value="">{t('common.all')}</option>
+                    {SALES_CHANNELS.map((c) => (
+                      <option key={c} value={c}>
+                        {t(`status.channel.${c}`)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </>
             )}
-            <Field label={t('confirmation.f.product')}>
-              <select value={f.productId ?? ''} onChange={(e) => setFilter({ productId: e.target.value ? Number(e.target.value) : undefined, variantId: undefined })}>
-                <option value="">{t('confirmation.f.allP')}</option>
-                {catalog.data?.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label={t('confirmation.f.variant')}>
-              <select value={f.variantId ?? ''} disabled={!f.productId} title={f.productId ? undefined : t('confirmation.f.pickP')} onChange={(e) => setFilter({ variantId: e.target.value ? Number(e.target.value) : undefined })}>
-                <option value="">{f.productId ? t('confirmation.f.allV') : t('confirmation.f.pickP')}</option>
-                {catalog.data
-                  ?.find((p) => p.id === f.productId)
-                  ?.variants.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.title || v.sku}
-                    </option>
-                  ))}
-              </select>
-            </Field>
-            <Field label={t('confirmation.col.channel')}>
-              <select value={f.channel ?? ''} onChange={(e) => setFilter({ channel: (e.target.value || undefined) as SalesChannel | undefined })}>
-                <option value="">{t('common.all')}</option>
-                {SALES_CHANNELS.map((c) => (
-                  <option key={c} value={c}>
-                    {t(`status.channel.${c}`)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label={t('clients.score.filterShort')}>
-              <select value={f.level ?? ''} onChange={(e) => setFilter({ level: (e.target.value || undefined) as ClientLevel | undefined })}>
-                <option value="">{t('common.all')}</option>
-                {CLIENT_LEVELS.map((l) => (
-                  <option key={l} value={l}>
-                    {t(`clients.score.level.${l}`)}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            {/* no « Score client » filter (the owner, 30 Nov 2026: not needed; the « Score client » column stays) */}
             {sub !== 'nouvelles' && (
               <Field label={t('confirmation.col.status')}>
                 <select value={f.status ?? ''} onChange={(e) => setFilter({ status: e.target.value || undefined })}>
@@ -826,14 +835,20 @@ export function Queue({
                 </select>
               </Field>
             )}
-            <Field label={t('common.from')}>
-              <input type="date" value={f.from ?? ''} onChange={(e) => setFilter({ from: e.target.value || undefined })} />
-            </Field>
-            <Field label={t('common.to')}>
-              <input type="date" value={f.to ?? ''} onChange={(e) => setFilter({ to: e.target.value || undefined })} />
-            </Field>
+            {combined?.filters ? (
+              combined.filters.fields(['dates'])
+            ) : (
+              <>
+                <Field label={t('common.from')}>
+                  <input type="date" value={f.from ?? ''} onChange={(e) => setFilter({ from: e.target.value || undefined })} />
+                </Field>
+                <Field label={t('common.to')}>
+                  <input type="date" value={f.to ?? ''} onChange={(e) => setFilter({ to: e.target.value || undefined })} />
+                </Field>
+              </>
+            )}
             {nFilters > 0 && (
-              <button type="button" className="btn ghost" onClick={() => (setF({}), setPage(1))}>
+              <button type="button" className="btn ghost" onClick={clearFilters}>
                 {t('confirmation.f.clear')}
               </button>
             )}

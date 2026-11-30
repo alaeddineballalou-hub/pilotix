@@ -392,7 +392,14 @@ export function BoutiquesConfirmation(props: PageProps) {
   };
   const scope: AllScope = {
     ...useScopeBase(),
-    bar: <AllBar f={f} set={set} clear={clear} show={['agent', 'team', 'product', 'wilaya', 'channel', 'dates']} />,
+    // the boutiques' chips over the list; its filters in the list's « Filtres », the only ones (the owner, 30 Nov 2026:
+    // the list's « Filtres » listed no agent and no product, while the same filters stood above it)
+    bar: (
+      <div className="bq-allbar">
+        <BoutiqueChips />
+      </div>
+    ),
+    filters: { fields: (show) => <AllFields f={f} set={set} show={show} />, count: allCount(f), clear },
     input,
     counts: keptInput(kept),
   };

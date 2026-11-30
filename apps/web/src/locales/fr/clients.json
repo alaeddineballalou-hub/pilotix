@@ -70,7 +70,6 @@
       "new": "Nouveau client : pas encore d’historique"
     },
     "filter": "Filtrer par score",
-    "filterShort": "Score client",
     "allLevels": "Tous",
     "emptyLevel": "Aucun client « {{level}} » pour l’instant.",
     "ask": {

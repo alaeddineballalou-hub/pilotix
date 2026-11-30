@@ -70,7 +70,6 @@
       "new": "New customer: no history yet"
     },
     "filter": "Filter by score",
-    "filterShort": "Customer score",
     "allLevels": "All",
     "emptyLevel": "No “{{level}}” customer yet.",
     "ask": {

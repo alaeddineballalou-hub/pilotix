@@ -11,7 +11,7 @@ import { useSellers } from '../../lib/sellers';
 import { AgentView, useConfView, useSession } from '../../lib/session';
 import { Empty, Icon, Loading, StageBar } from '../../ui/kit';
 import { toast } from '../../ui/toast';
-import { Confirmation, ConfirmedView, Queue, useConfirmedView } from '../confirmation';
+import { type CombinedConfirmation, Confirmation, ConfirmedView, Queue, useConfirmedView } from '../confirmation';
 import { ConfirmedStatsPage, StatsSection } from '../confirmation/Stats';
 import { Focus } from '../confirmation/Focus';
 import type { PageProps } from '../registry';
@@ -135,6 +135,8 @@ export interface AllScope {
   /** the filters above the list, and what they add to its request */
   bar?: ReactNode;
   input?: Record<string, unknown>;
+  /** Confirmation: its filters are in the list's « Filtres » instead (confirmation/index.tsx › CombinedConfirmation) */
+  filters?: CombinedConfirmation['filters'];
   /** what the counts are asked (the boutiques kept) */
   counts?: Record<string, unknown>;
   /** a shop's name (« Commande suivante ») */
@@ -159,7 +161,7 @@ export function AllConfirmation({ sub: raw, scope }: PageProps & { scope?: AllSc
   const queue = (
     <Queue key={sub} sub={sub} focusId={null} combined={{
       agency: !scope, chip: scope?.chip ?? <span className="chip agx-all-chip"><Icon name="store" /> {t('agency.pick.allShort')}</span>,
-      bar: scope?.bar, input: scope?.input, source: scope?.tag,
+      bar: scope?.bar, input: scope?.input, filters: scope?.filters, source: scope?.tag,
       next: (onClose) => <FocusAll onClose={onClose} scope={scope} />,
     }} />
   );

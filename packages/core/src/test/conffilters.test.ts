@@ -1,0 +1,38 @@
+// Confirmation › « Filtres » (the owner, 30 Nov 2026). With « Toutes les boutiques », the list never loads one
+// boutique's agents and products (each boutique has its own ids), so its own « Agent » and « Produit » fields had
+// nothing to pick — while the same filters, each boutique's, stood in a second bar above the list. Now the list's
+// « Filtres » holds the boutiques' own fields, and there is no second bar. « Score client » is no filter there.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+const WEB = join(__dirname, '..', '..', '..', '..', 'apps/web/src');
+const read = (f: string) => readFileSync(join(WEB, f), 'utf-8');
+/** the text of `export function <name>` up to its closing brace at the start of a line */
+function fn(src: string, name: string): string {
+  const at = src.indexOf(`export function ${name}(`);
+  assert.notEqual(at, -1, `${name} not found`);
+  return src.slice(at, src.indexOf('\n}\n', at));
+}
+
+test('« Toutes les boutiques » › Confirmation: the list’s « Filtres » lists every boutique’s agents, teams and products', () => {
+  const conf = read('pages/confirmation/index.tsx');
+  // (why: one boutique's lists are not loaded over several boutiques)
+  assert.match(conf, /useRpc\('confirmation\.meta', \{\}, \{ enabled: !combined/);
+  assert.match(conf, /useRpc\('confirmation\.catalog', \{\}, \{ enabled: !combined/);
+  // so the « Filtres » panel shows the boutiques' own fields in place of one boutique's
+  assert.match(conf, /combined\?\.filters \? \(\s*(\/\/[^\n]*\n\s*)?combined\.filters\.fields\(\[[^\]]*'agent'[^\]]*'team'[^\]]*'product'/);
+  // the boutiques' page gives them, and nothing else stands over the list but the boutiques' chips
+  const all = fn(read('pages/boutiques/all.tsx'), 'BoutiquesConfirmation');
+  assert.match(all, /filters: \{ fields: \(show\) => <AllFields f=\{f\} set=\{set\} show=\{show\} \/>, count: allCount\(f\), clear \}/);
+  assert.doesNotMatch(all, /<AllBar/, 'a second filter bar over the Confirmation list');
+  // and the list of every boutique passes them on
+  assert.match(fn(read('pages/agency/work.tsx'), 'AllConfirmation'), /filters: scope\?\.filters/);
+});
+
+test('Confirmation › « Filtres »: no « Score client »', () => {
+  const conf = read('pages/confirmation/index.tsx');
+  assert.doesNotMatch(conf, /clients\.score\.filterShort|level: \(e\.target\.value/);
+  assert.doesNotMatch(conf, /CLIENT_LEVELS/);
+});
