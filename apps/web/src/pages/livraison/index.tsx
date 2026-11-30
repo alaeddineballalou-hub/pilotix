@@ -17,9 +17,10 @@ import { useIsPhone } from '../../lib/useMedia';
 import { PhoneLivraison } from './Phone';
 import { Card as CarrierCard, cardSub, cardTitle, companyCount, countOf, draftOf, searchCards } from './carriers';
 import { CompanyLogo, CourierLogo } from './CourierLogo';
+import { CommunesModal } from './Communes';
 import { courierCardOf } from '@pilotix/shared';
 
-type Dialog = { kind: 'form'; draft: CompanyDraft; keysSet?: string[] } | { kind: 'fees' | 'desks' | 'statuses' | 'alerts' | 'preview' | 'zr' | 'live'; company: Company } | null;
+type Dialog = { kind: 'form'; draft: CompanyDraft; keysSet?: string[] } | { kind: 'fees' | 'desks' | 'statuses' | 'alerts' | 'preview' | 'zr' | 'live' | 'communes'; company: Company } | null;
 
 export function Livraison({ sub }: PageProps) {
   const { t } = useTranslation();
@@ -47,6 +48,7 @@ export function Livraison({ sub }: PageProps) {
       {dialog?.kind === 'alerts' && <AlertsModal company={dialog.company} onClose={close} />}
       {dialog?.kind === 'zr' && <ZrModal company={dialog.company} onClose={close} />}
       {dialog?.kind === 'live' && <LiveModal company={dialog.company} onClose={close} />}
+      {dialog?.kind === 'communes' && <CommunesModal company={dialog.company} onClose={close} />}
     </>
   );
   if (phone)
@@ -178,7 +180,7 @@ function CompaniesCard({
   onlyApi?: boolean;
   title?: string;
   onEdit: (c: Company) => void;
-  onOpen: (k: 'fees' | 'desks' | 'statuses' | 'alerts' | 'preview' | 'zr' | 'live', c: Company) => void;
+  onOpen: (k: 'fees' | 'desks' | 'statuses' | 'alerts' | 'preview' | 'zr' | 'live' | 'communes', c: Company) => void;
 }) {
   const { t } = useTranslation();
   const test = useAction('delivery.test', { silent: true, onDone: (r) => toast(r.message, r.ok ? 'ok' : 'bad', 6000) });
@@ -259,6 +261,11 @@ function CompaniesCard({
                     {api && (
                       <button className="btn small" onClick={() => onOpen('desks', c)}>
                         {t('livraison.act.desks')}
+                      </button>
+                    )}
+                    {c.communeList && (
+                      <button className="btn small" onClick={() => onOpen('communes', c)}>
+                        {t('livraison.act.communes')}
                       </button>
                     )}
                     {api && (

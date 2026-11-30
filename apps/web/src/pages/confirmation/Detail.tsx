@@ -356,10 +356,17 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
                 : C.deliver.why === 'courierCommune'
                 ? {
                     tone: 'bad',
-                    text: [
-                      t('confirmation.chk.courierCommune', { co: C.deliver.companyName ?? '', c: C.deliver.commune ?? '' }),
-                      C.deliver.near?.length ? t('confirmation.chk.courierNear', { co: C.deliver.companyName ?? '', near: C.deliver.near.join(', ') }) : '',
-                    ].filter(Boolean).join(' '),
+                    // not linked yet to the company's commune (a manager links it once), no longer at the company, not an
+                    // official commune, or not at the company at all (modules/communelinks)
+                    text:
+                      C.deliver.link === 'unknown'
+                        ? [t('confirmation.chk.courierUnknown', { c: C.deliver.commune ?? '' }), C.deliver.near?.length ? t('confirmation.chk.courierUnknownNear', { near: C.deliver.near.join(', ') }) : ''].filter(Boolean).join(' ')
+                        : C.deliver.link === 'check'
+                          ? t(C.deliver.near?.length ? 'confirmation.chk.courierCheckNear' : 'confirmation.chk.courierCheck', { co: C.deliver.companyName ?? '', c: C.deliver.commune ?? '', near: C.deliver.near?.[0] ?? '' })
+                          : [
+                              t(C.deliver.link === 'gone' ? 'confirmation.chk.courierGone' : 'confirmation.chk.courierCommune', { co: C.deliver.companyName ?? '', c: C.deliver.commune ?? '' }),
+                              C.deliver.near?.length ? t('confirmation.chk.courierNear', { co: C.deliver.companyName ?? '', near: C.deliver.near.join(', ') }) : '',
+                            ].filter(Boolean).join(' '),
                     fix: () => setGeoPick('com'),
                   }
                 : C.deliver.why === 'company'

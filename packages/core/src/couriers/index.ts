@@ -5,8 +5,9 @@ import type { Ctx } from '../rpc';
 import { ADAPTERS } from './adapters';
 import { helpers, loadCompany, loadParcels } from './load';
 import { courierChange, courierCompany, courierParcel, courierWilaya } from './newwilayas';
-import { cacheKeyOf, type ChangeInput, type ClaimInput, type CourierApi, type CourierCompany, type TrackItem } from './types';
+import { cacheKeyOf, type ChangeInput, type ClaimInput, type CourierApi, type CourierCompany, type Parcel, type TrackItem } from './types';
 import { ASK_AGAIN_MS, CourierError, LIST_KEPT_MS, listClock, setDeadline } from './util';
+import { type Lister, linkFor, strip, withLinks } from '../modules/communelinks';
 
 export * from './types';
 export { ADAPTERS } from './adapters';
@@ -90,8 +91,26 @@ type Args = {
  * webhookOn {companyId, url, key} · webhookOff / webhookGet {companyId, extId} ·
  * askReturn / retry / note {companyId, item, text}.
  */
-/** Each company's communes of a wilaya, kept a few hours (the confirmation asks for them on every order card). */
-const COMMUNES_KEPT = new Map<string, { at: number; list: { name: string; ar: string | null }[] }>();
+/** Each company's communes of a wilaya, kept an hour (the confirmation asks for them on every order card). */
+const COMMUNES_KEPT = new Map<string, { at: number; list: { id: string; name: string; ar: string | null }[] }>();
+
+/**
+ * The company's own communes of one of our wilayas (its ids, names and Arabic names): the confirmation and the links
+ * (modules/communelinks) use them. Kept an hour, so an order card opened again and again does not ask the company each
+ * time (Yalidine counts every call); `fresh` (the commune was not on it: the company may have just added it): asked
+ * again at once, at most once a minute.
+ */
+async function listCommunes(c: CourierCompany, wilayaId: number, fresh: boolean): Promise<{ id: string; name: string; ar: string | null }[]> {
+  const ad = ADAPTERS[c.kind];
+  if (!ad.communes) return [];
+  const w = courierWilaya(c.kind, Number(wilayaId) || 0);
+  const key = `${cacheKeyOf(c)}:${c.kind}:${w}`;
+  const had = COMMUNES_KEPT.get(key);
+  if (had && listClock.now() - had.at < (fresh ? ASK_AGAIN_MS : LIST_KEPT_MS)) return had.list;
+  const list = (await ad.communes(c, w, fresh)).filter((x) => x.name).map((x) => ({ id: String(x.id ?? x.name), name: String(x.name), ar: x.ar ? String(x.ar) : null }));
+  if (list.length) COMMUNES_KEPT.set(key, { at: listClock.now(), list });
+  return list;
+}
 
 export async function runCourier(action: string, args: unknown, ctx: Ctx): Promise<unknown> {
   if (ctx.shop?.demo) throw new CourierError('Boutique démo : aucune action réelle chez un transporteur');
@@ -109,9 +128,13 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
   }
   const api = courierApi(c);
   setDeadline(action === 'track' || action === 'fees' ? 240_000 : 120_000);
+  // each parcel's commune as linked to the company's own (modules/communelinks), read from this very company: a parcel
+  // leaves with its link only (its own wilaya, before a company that counts 58 wilayas gets the old one)
+  const lister: Lister = (w, fresh) => listCommunes(c, w, fresh);
+  const linked = (ps: Parcel[]) => withLinks(ctx, c, ps, lister);
   switch (action) {
     case 'send':
-      return api.send((await loadParcels(ctx.db, a.ids ?? [])).map((p) => courierParcel(c.kind, p)));
+      return api.send((await linked(await loadParcels(ctx.db, a.ids ?? []))).map((p) => courierParcel(c.kind, p)));
     case 'track':
       return api.track(a.items ?? []);
     case 'label':
@@ -128,20 +151,9 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
       return api.fees();
     case 'stopdesks':
       return api.stopdesks();
-    case 'communes': {
-      // its names (and Arabic names): the confirmation matches the order's commune with them. Kept an hour, so an order
-      // card opened again and again does not ask the company each time (Yalidine counts every call); `fresh` (the
-      // commune was not on it: the company may have just added it): asked again at once, at most once a minute.
-      const ad = ADAPTERS[c.kind];
-      if (!ad.communes) return [];
-      const w = courierWilaya(c.kind, Number(a.wilayaId) || 0);
-      const key = `${cacheKeyOf(c)}:${c.kind}:${w}`;
-      const had = COMMUNES_KEPT.get(key);
-      if (had && listClock.now() - had.at < (a.fresh ? ASK_AGAIN_MS : LIST_KEPT_MS)) return had.list;
-      const list = (await ad.communes(c, w, !!a.fresh)).filter((x) => x.name).map((x) => ({ name: String(x.name), ar: x.ar ? String(x.ar) : null }));
-      if (list.length) COMMUNES_KEPT.set(key, { at: listClock.now(), list });
-      return list;
-    }
+    case 'communes':
+      // its ids, names and Arabic names: the links of its communes to the official list are made with them
+      return listCommunes(c, Number(a.wilayaId) || 0, !!a.fresh);
     case 'test':
       return api.test();
     case 'claim': {
@@ -170,6 +182,7 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
     case 'preview': {
       const p = (await loadParcels(ctx.db, [a.orderId!]))[0];
       const ad = ADAPTERS[c.kind];
+      if (p && ad.preview) await linked([p]);
       return ad.preview ? ad.preview(c, p ? courierParcel(c.kind, p) : p) : null;
     }
     case 'payBalance':
@@ -205,6 +218,7 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
       if (!ad.exchange) throw new CourierError(`${c.name} : pas d’échange par API`);
       const p = (await loadParcels(ctx.db, [a.orderId!]))[0];
       if (!p) throw new CourierError('Commande introuvable');
+      await linked([p]);
       return ad.exchange(c, courierParcel(c.kind, p), a.item!, helpers);
     }
     case 'bagCreate':
@@ -228,6 +242,7 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
       if (!ad.swap) throw new CourierError(`${c.name} : pas de swap par API`);
       const p = (await loadParcels(ctx.db, [a.orderId!]))[0];
       if (!p) throw new CourierError('Commande introuvable');
+      await linked([p]);
       return ad.swap(c, { item: a.item!, to: courierParcel(c.kind, p) }, helpers);
     }
     case 'parcel': {
@@ -244,7 +259,11 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
       const ad = ADAPTERS[c.kind];
       if (!ad.change) throw new CourierError(`${c.name} : pas de demande de modification par API`);
       const p = a.orderId ? ((await loadParcels(ctx.db, [a.orderId]))[0] ?? null) : null;
-      return ad.change(c, courierChange(c.kind, a.change!), helpers, p ? courierParcel(c.kind, p) : null);
+      // a new commune: its own link (the order's link stays for its own commune)
+      const ch = a.change!;
+      if (p && ch.commune && !(ch.kind === 'delivery' && ch.stopdesk)) p.link = strip(await linkFor(ctx, c, ch.wilayaId ?? p.wilaya_id, ch.commune, { lister }));
+      else if (p) await linked([p]);
+      return ad.change(c, courierChange(c.kind, ch), helpers, p ? courierParcel(c.kind, p) : null);
     }
     case 'changeStates': {
       const ad = ADAPTERS[c.kind];

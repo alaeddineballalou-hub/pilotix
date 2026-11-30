@@ -103,8 +103,9 @@ export const elogistia: CourierAdapter = {
       (w) => elogCommunes(c, w),
       `elogistia:${cacheKeyOf(c)}`,
     );
-    const commune = com?.name || (p.is_stopdesk ? p.stopdesk_commune : null) || p.commune;
-    if (!commune) throw new CourierError(`Commune manquante pour ${c.name}`);
+    const commune = com?.name || (p.is_stopdesk ? p.stopdesk_commune : null) || (p.link ? null : p.commune);
+    // a commune linked to the company's (modules/communelinks) leaves with that one only, never the name as typed
+    if (!commune) throw new CourierError(p.link ? `Commune « ${p.link.fr ?? p.commune} » introuvable chez ${c.name} : reliez-la de nouveau (Sociétés de livraison › Communes)` : `Commune manquante pour ${c.name}`);
     const phone = phoneOf(p.phone);
     if (!/^\d{9,10}$/.test(phone)) throw new CourierError(`${c.name} : numéro de téléphone invalide (${p.phone})`);
     const { first, last } = splitName(p.customer_name || 'Client');

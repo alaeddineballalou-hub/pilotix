@@ -52,7 +52,8 @@
     "preview": "Send preview",
     "zr": "{{name}} from Pilotix",
     "live": "Without leaving Pilotix",
-    "alerts": "Alerts"
+    "alerts": "Alerts",
+    "communes": "Communes"
   },
   "kinds": {
     "own": "My courier",
@@ -296,7 +297,8 @@
     "noEnd": "Tour end not set",
     "call": "Call",
     "tourEnd": "End of the tour",
-    "alertsSub": "The statuses that send the order to Alerts"
+    "alertsSub": "The statuses that send the order to Alerts",
+    "communesSub": "Each commune linked to the company’s own"
   },
   "live": {
     "title": "{{name}} from Pilotix",
@@ -591,5 +593,55 @@
     "none": "No status picked: {{name}} will send no order to Alerts.",
     "saved": "Alerts saved",
     "also": "Also in Preferences › Suivi alerts."
+  },
+  "communes": {
+    "title": "Communes · {{name}}",
+    "lead": "Each commune of the official list, linked to {{name}}’s own commune. Pilotix links alone when two proofs agree (same name and same Arabic name). You link the others here, once. Until a commune is linked, no order is confirmed for home delivery with {{name}} in that commune.",
+    "noList": "{{name}} does not give its list of communes: nothing to link.",
+    "state": {
+      "ok": "Linked",
+      "check": "To check",
+      "none": "Not at the company",
+      "gone": "No longer there"
+    },
+    "stateCol": "State",
+    "ours": "Official commune",
+    "theirs": "At {{name}}",
+    "show": "Show",
+    "todo": "To check ({{count}})",
+    "all": "All communes",
+    "search": "Search a commune",
+    "refresh": "Read the list again",
+    "refreshed_one": "List read again: {{count}} commune to check",
+    "refreshed_other": "List read again: {{count}} communes to check",
+    "sameAll_one": "Link {{count}} with the same name",
+    "sameAll_other": "Link the {{count}} with the same name",
+    "sameDone_one": "{{count}} commune linked",
+    "sameDone_other": "{{count}} communes linked",
+    "allOk": "Everything is linked at {{name}}.",
+    "empty": "No commune.",
+    "link": "Link",
+    "choose": "Choose",
+    "change": "Change",
+    "notThere": "Not at the company",
+    "linked": "Commune linked",
+    "byHand": "Linked by a person",
+    "pickLabel": "{{name}}’s commune for « {{commune}} »",
+    "pickNone": "— Choose —",
+    "takenBy": "already linked to {{name}}",
+    "failed_one": "The company did not answer for {{count}} wilaya ({{list}}): read the list again later.",
+    "failed_other": "The company did not answer for {{count}} wilayas ({{list}}): read the list again later.",
+    "guardAt": "Checked last night: {{at}}",
+    "guardNever": "Checked every night at 02:40",
+    "why": {
+      "none": "No commune of that name at the company",
+      "arabic": "Same name, but the Arabic name is different",
+      "sound": "Same sound only (one proof)",
+      "arOnly": "Same Arabic name only (one proof)",
+      "close": "Close name only",
+      "gone": "The company no longer has this commune",
+      "twice": "This company commune already goes to another commune",
+      "hand": "Not at the company (said by a person)"
+    }
   }
 }

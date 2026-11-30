@@ -30,6 +30,7 @@ import { agencyStatsProcs } from './modules/agencystats';
 import { undoProcs } from './modules/undo';
 import { originProcs } from './modules/origin';
 import { coverageProcs } from './modules/coverage';
+import { communeLinkProcs } from './modules/communelinks';
 import { pushProcs } from './modules/push';
 import { inboxProcs } from './modules/inbox';
 import { promoProcs } from './modules/promo';
@@ -149,6 +150,7 @@ export const REGISTRY = {
   ...originProcs,
   ...photoShareProcs,
   ...coverageProcs,
+  ...communeLinkProcs,
   ...pushProcs,
   // the bell at the top of every page
   ...inboxProcs,

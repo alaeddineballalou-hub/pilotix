@@ -55,6 +55,21 @@ export interface Parcel {
   ext_id: string | null;
   /** an earlier try failed (refused, or no answer in time): the courier may have made the parcel anyway */
   retry?: boolean;
+  /** the company's own commune this one is linked to (modules/communelinks, 30 Nov 2026): when it is here, the sending
+   *  uses it and nothing else — never a name found by guessing. Absent: a bureau parcel, or a company without a list. */
+  link?: ParcelLink | null;
+}
+
+/** An order's commune as the company knows it (modules/communelinks). */
+export interface ParcelLink {
+  /** ok: linked (sent with it); check: one proof only, a person links it once; none: the company has no such commune;
+   *  gone: the company no longer has the one it was linked to; unknown: the order's commune is not on the official list */
+  state: 'ok' | 'check' | 'none' | 'gone' | 'unknown';
+  extId: string | null;
+  extName: string | null;
+  /** the official commune (its number and name) */
+  code: number | null;
+  fr: string | null;
 }
 
 /** What the courier itself charges for one parcel, from its API (ZR): it counts instead of the price list. */

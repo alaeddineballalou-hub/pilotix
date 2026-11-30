@@ -37,6 +37,7 @@ import {
   WILAYAS,
 } from '@pilotix/shared';
 import { officialCommune } from './coverage';
+import { setCommuneCode } from './communelinks';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { CLIENT_FACT_COLS, ClientScore, orderIdsByScore, recordRiskConfirms, scoresOf } from './clientscore';
@@ -916,6 +917,8 @@ export async function createOrder(
       )
     )[0];
     const oid = num(row.id);
+    // its commune's number in the official list, beside its name (modules/communelinks, the « 0 faute » plan)
+    await setCommuneCode(tx, oid, input.wilayaId ?? null, input.commune ?? null);
     if (promo) {
       await takePromo(tx, promo.code, oid, promo.discount);
       await tx.query('UPDATE orders SET promo_code = $2, promo_discount = $3, awareness = true WHERE id = $1', [oid, promo.code, promo.discount]);
@@ -1242,6 +1245,8 @@ export async function updateOrder(ctx: Ctx, input: z.infer<typeof UpdateInput>):
         v('customerNote', 'customer_note'), v('deliveryNote', 'delivery_note'), v('internalNote', 'internal_note'),
         up.value, JSON.stringify(orig), origDiscount],
     );
+    // its commune's number in the official list, beside its name (modules/communelinks)
+    await setCommuneCode(tx, input.id, numOrNull(v('wilayaId', 'wilaya_id')), v<string | null>('commune', 'commune') ?? null);
     // a new number: the order belongs to that number's customer (its blacklist, its stop-desk rule, its refusals, its
     // score) — a blacklisted number is checked by a person first, as when an order comes in
     if (phone !== cur.phone) {

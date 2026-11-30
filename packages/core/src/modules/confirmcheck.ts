@@ -7,20 +7,19 @@
 //     delivery men, manual companies and companies without a tariff always do). No company yet: one of them must.
 //     An order whose customer never said his wilaya (Pilot Message, « Commande avec le numéro seul »: the shop's own
 //     wilaya put in for now, orders.wilaya_guess) waits until someone asks him: another wilaya, or a commune / bureau.
-//     At home with a company that keeps its own list of communes (ZR, Yalidine, Ecotrack…), that list must know the
-//     order's commune (22 Nov 2026: PX1226, « Azzefoun » unknown at ZR, was confirmed and refused only at the depot).
-//     Pilotix finds the company's name by itself (same name, sound or Arabic name: couriers/util matchCommune): nobody
-//     links a commune by hand (the owner, 22 Nov 2026).
+//     At home with a company that keeps its own list of communes (ZR, Yalidine, Ecotrack…), the order's commune must be
+//     linked to the company's own (22 Nov 2026: PX1226, « Azzefoun » unknown at ZR, was confirmed and refused only at
+//     the depot). « No link, no confirm » (the owner's « 0 faute » plan, 30 Nov 2026): Pilotix links a commune alone when
+//     two proofs agree (modules/communelinks), a person links the others once in Sociétés de livraison › Communes.
 // The order card asks the same question (orders.confirmCheck) before the agent presses « Confirmer ».
-import { isAbandonedCheckout, normalizePhone, wilayaAndOld, WILAYAS } from '@pilotix/shared';
-import type { CourierKind } from '@pilotix/shared';
+import { communeListOf, findCommune, isAbandonedCheckout, normalizePhone, wilayaAndOld, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
-import { ADAPTERS } from '../couriers/adapters';
-import { type CommuneName, matchCommune, nearest, ourCommunes } from '../couriers/util';
+import { nearest } from '../couriers/util';
 import { Db, num, numOrNull } from '../db';
 import { Ctx, proc } from '../rpc';
 import { feeRowOf } from '../newwilayas';
 import { getSetting } from '../settings';
+import { hasList, linkFor } from './communelinks';
 import { officialCommune } from './coverage';
 import { type Pick, pilotMayRun, pilotPick } from './pilot';
 
@@ -39,6 +38,9 @@ export interface LineCheck {
   available: number | null;
 }
 export type DeliverWhy = 'wilaya' | 'guess' | 'commune' | 'courierCommune' | 'desk' | 'deskGone' | 'company' | 'nobody';
+/** Why the company's commune is missing: not linked yet (a person links it once), not at the company, no longer there,
+ *  or the order's commune is not one of the official list. */
+export type CommuneLinkState = 'check' | 'none' | 'gone' | 'unknown';
 export interface DeliverCheck {
   ok: boolean;
   why: DeliverWhy | null;
@@ -48,9 +50,11 @@ export interface DeliverCheck {
   desk: boolean;
   /** deskGone: the bureau the company closed */
   deskName?: string | null;
-  /** courierCommune: the order's commune, and the company's closest names to it */
+  /** courierCommune: the order's commune, and the company's closest names to it (`unknown`: the official list's) */
   commune?: string | null;
   near?: string[];
+  /** courierCommune: why (missing: none) */
+  link?: CommuneLinkState;
 }
 
 /** Each cart line: off (product or variant switched off), ok, or empty (not enough left for it). */
@@ -132,57 +136,24 @@ async function deskMissing(db: Db, o: { wilayaId: number | null; isStopdesk: boo
 const COURIER_WAIT_MS = 6000;
 
 /**
- * The browser preview's stand-ins (its couriers are simulated): every company that keeps its own list of communes knows
- * Pilotix's list (official names since 30 Nov 2026), except « Ait-Chafaa » (so a commune a company does not know can be
- * tried there). ZR writes two its own way: « Azefoun » for Azeffoun (found by its sound) and « Ait Zmenzer » for « Beni
- * Zmenzer » (found by its Arabic name).
+ * Can this order go to the company at home in its commune? For a company that keeps its own list of communes (ZR,
+ * Yalidine, Ecotrack, Maystro…): the order's commune must be one of the official list, linked to the company's own
+ * (modules/communelinks: Pilotix alone when two proofs agree, else a person once). « No link, no confirm » (the owner,
+ * 30 Nov 2026): not linked yet (`check`), not at the company (`none`), no longer there (`gone`) or not an official
+ * commune (`unknown`) stops « Confirmer ». A commune the company may have just added: its list is read again at once.
+ * null: it cannot say (no list by API, missing keys, no answer in time, nothing linked yet) — the order goes on, and the
+ * sending links it then.
  */
-const DEMO_ZR_NAMES: Record<string, string> = { Azeffoun: 'Azefoun', 'Beni Zmenzer': 'Ait Zmenzer' };
-const DEMO_UNKNOWN = 'Ait-Chafaa';
-
-/**
- * Does the company's own list of communes know this commune? Every company Pilotix can read that list from (ZR,
- * Yalidine, Ecotrack, Maystro…), asked on the server (kept an hour there; a commune not on it: asked again at once, the
- * company may have just added it), matched as the sending matches it (the same name, sound or Arabic name, never another
- * commune's). null: it cannot say (no list by API, missing keys, no answer in time) — the order goes on, and the depot's
- * sending tells if the courier refuses it.
- */
-export async function courierCommune(db: Db, ctx: Ctx, companyId: number, wilayaId: number, commune: string): Promise<{ ok: boolean; near: string[] } | null> {
+export async function courierCommune(db: Db, ctx: Ctx, companyId: number, wilayaId: number, commune: string): Promise<{ ok: boolean; near: string[]; link?: CommuneLinkState } | null> {
   if (!commune.trim()) return null;
-  const c = (await db.query('SELECT kind FROM delivery_companies WHERE id = $1', [companyId]))[0];
-  if (!c || !ADAPTERS[c.kind as CourierKind]?.communes) return null;
-  const answer = (list: CommuneName[]) =>
-    matchCommune(commune, list, wilayaId) ? { ok: true, near: [] } : { ok: false, near: nearest(commune, list.map((x) => x.name), 3) };
-  const run = ctx.server?.courier;
-  if (!run) {
-    const own = ourCommunes(wilayaId);
-    // a name outside Pilotix's list (typed by hand): the stand-in can't say
-    if (!matchCommune(commune, own, wilayaId)) return null;
-    return answer(own.filter((x) => x.name !== DEMO_UNKNOWN).map((x) => ({ name: c.kind === 'zr' && DEMO_ZR_NAMES[x.name] ? DEMO_ZR_NAMES[x.name] : x.name, ar: x.ar })));
-  }
-  /** the company's list (the one kept in memory, or read again at once: `fresh`); null: no answer in time */
-  const ask = async (fresh: boolean): Promise<CommuneName[] | null> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const list = await Promise.race([
-        run('communes', { companyId, wilayaId, ...(fresh ? { fresh: true } : {}) }, ctx),
-        new Promise<null>((ok) => {
-          timer = setTimeout(() => ok(null), COURIER_WAIT_MS);
-        }),
-      ]);
-      if (!Array.isArray(list) || !list.length) return null;
-      return list.map((x: any): CommuneName => (typeof x === 'string' ? { name: x } : { name: String(x?.name ?? ''), ar: x?.ar ? String(x.ar) : null })).filter((x) => x.name);
-    } catch {
-      return null;
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-  };
-  const kept = await ask(false);
-  if (!kept) return null;
-  if (matchCommune(commune, kept, wilayaId)) return { ok: true, near: [] };
-  // not on it: the company may have just added it — asked again at once (the server asks at most once a minute)
-  return answer((await ask(true)) ?? kept);
+  const c = (await db.query('SELECT id, kind FROM delivery_companies WHERE id = $1', [companyId]))[0];
+  if (!c || !hasList(String(c.kind))) return null;
+  // not a commune of the official list: chosen in the list (the closest of this wilaya shown)
+  if (!findCommune(wilayaId, commune)) return { ok: false, link: 'unknown', near: nearest(commune, communeListOf(wilayaId).map((x) => x.fr), 3) };
+  // the database of the check (a confirmation runs it inside its own transaction)
+  const l = await linkFor({ ...ctx, db }, { id: num(c.id), kind: String(c.kind) }, wilayaId, commune, { wait: COURIER_WAIT_MS, again: true });
+  if (!l || l.state === 'unknown') return null;
+  return l.state === 'ok' ? { ok: true, near: [] } : { ok: false, link: l.state, near: l.near };
 }
 
 /** Can this order be delivered where it says? `ctx` (on the server): also asks a courier with its own list of communes. */
@@ -213,7 +184,7 @@ export async function deliverCheck(
     if (s.ok && ctx && !o.isStopdesk) {
       const commune = String(o.commune ?? '').trim();
       const k = await courierCommune(db, ctx, companyId, o.wilayaId, commune);
-      if (k && !k.ok) return { ...base, companyId, companyName: s.name, ok: false, why: 'courierCommune', commune, near: k.near };
+      if (k && !k.ok) return { ...base, companyId, companyName: s.name, ok: false, why: 'courierCommune', commune, near: k.near, ...(k.link && k.link !== 'none' ? { link: k.link } : {}) };
     }
     return { ...base, companyId, companyName: s.name, ok: s.ok, why: s.ok ? null : 'company' };
   }
@@ -243,6 +214,12 @@ export function blockerText(ref: string, lines: LineCheck[], d: DeliverCheck): s
     case 'courierCommune': {
       const co = d.companyName ?? 'La société';
       const near = d.near?.length ? ` Le plus proche chez ${co} : ${d.near.join(', ')}.` : '';
+      if (d.link === 'unknown')
+        return `${pre}« ${d.commune ?? ''} » n’est pas une commune de la liste officielle (${wilayaName(d.wilayaId)}). Choisissez la commune dans la liste.${d.near?.length ? ` La plus proche : ${d.near.join(', ')}.` : ''}`;
+      if (d.link === 'check')
+        return `${pre}la commune « ${d.commune ?? ''} » n’est pas encore reliée à celle de ${co}${d.near?.length ? ` (${co} propose « ${d.near[0]} »)` : ''}. Un responsable la relie une fois dans Sociétés de livraison › Communes ; sinon choisissez le bureau (stop-desk) ou une autre société.`;
+      if (d.link === 'gone')
+        return `${pre}${co} n’a plus la commune où « ${d.commune ?? ''} » était reliée (${wilayaName(d.wilayaId)}). Un responsable la relie de nouveau dans Sociétés de livraison › Communes ; sinon choisissez le bureau (stop-desk) ou une autre société.${near}`;
       return `${pre}${co} ne trouve pas la commune « ${d.commune ?? ''} » (${wilayaName(d.wilayaId)}). Choisissez une autre commune, le bureau (stop-desk) ou une autre société.${near}`;
     }
     case 'desk':

@@ -1,13 +1,13 @@
 // Reads companies and orders from the database in the shape the adapters need, and maps courier statuses to ours.
 // Runs on the server and in the browser preview (no network here).
-import { FOLLOW_STATUSES, FollowStatus, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
+import { findCommune, FOLLOW_STATUSES, FollowStatus, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
 import type { CourierKind } from '@pilotix/shared';
 import { Db, num } from '../db';
 import { notFound } from '../rpc';
 import { getSetting } from '../settings';
 import { requiredKeys } from './kinds';
 import type { CourierCompany, Parcel, TrackResult } from './types';
-import { ASK_AGAIN_MS, bestMatch, LIST_KEPT_MS, listClock, matchCommune, sameName } from './util';
+import { ASK_AGAIN_MS, bestMatch, CourierError, LIST_KEPT_MS, listClock, matchCommune, sameName, squash } from './util';
 
 export async function loadCompany(db: Db, id: number): Promise<CourierCompany> {
   const r = (await db.query('SELECT * FROM delivery_companies WHERE id = $1', [id]))[0];
@@ -92,6 +92,14 @@ export async function loadParcels(db: Db, ids: number[]): Promise<Parcel[]> {
   });
 }
 
+/** Why a parcel does not leave for a commune that is not linked to the company's (shown on the order, in plain words). */
+export function linkWhy(state: string, commune: string): string {
+  if (state === 'check') return `Commune « ${commune} » pas encore reliée à la commune de la société : un responsable la relie une fois (Sociétés de livraison › Communes)`;
+  if (state === 'gone') return `Commune « ${commune} » : la société n’a plus la commune où elle était reliée. Reliez-la de nouveau (Sociétés de livraison › Communes)`;
+  if (state === 'unknown') return `Commune « ${commune} » hors de la liste officielle : choisissez la commune dans la liste`;
+  return `Commune « ${commune} » : la société ne l’a pas dans sa liste (Sociétés de livraison › Communes)`;
+}
+
 /** Commune matching with a per-process cache: each company's list of a wilaya kept an hour, read again at once when the
  *  commune is not on it (the company may have just added it), at most once a minute. */
 const communeCache = new Map<string, { at: number; list: unknown[] }>();
@@ -102,6 +110,18 @@ export const helpers = {
     if (!had || listClock.now() - had.at >= LIST_KEPT_MS) {
       had = { at: listClock.now(), list: await load(p.wilaya_id) };
       if (cacheKey) communeCache.set(key, had);
+    }
+    // the order's commune linked to the company's own (modules/communelinks): that one and nothing else. Only for the
+    // very commune it was linked for (a change request to another commune brings that commune's own link).
+    const l = p.link;
+    if (l && !(p.is_stopdesk && p.stopdesk_commune) && (l.state === 'unknown' || findCommune(p.wilaya_id, p.commune)?.code === l.code)) {
+      if (l.state !== 'ok') throw new CourierError(linkWhy(l.state, l.fr ?? p.commune));
+      const pick = (list: unknown[]) =>
+        (list as T[]).find((x) => l.extId != null && String((x as { id?: unknown }).id ?? '') === l.extId) ??
+        (list as T[]).find((x) => !!l.extName && squash(x.name) === squash(l.extName));
+      // not in this list: a company that keeps it in another wilaya (ZR: a new wilaya's commune still in its old one)
+      // looks there next; else the company has to say it no longer has it
+      return pick(had.list) ?? (listClock.now() - had.at >= ASK_AGAIN_MS ? pick(await load(p.wilaya_id, true)) : undefined) ?? null;
     }
     // the same name, sound or Arabic name; never another commune's (couriers/util matchCommune)
     const want = p.is_stopdesk && p.stopdesk_commune ? p.stopdesk_commune : p.commune;

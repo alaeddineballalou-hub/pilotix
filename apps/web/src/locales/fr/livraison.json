@@ -52,7 +52,8 @@
     "preview": "Aperçu de l’envoi",
     "zr": "{{name}} depuis Pilotix",
     "live": "Sans quitter Pilotix",
-    "alerts": "Alertes"
+    "alerts": "Alertes",
+    "communes": "Communes"
   },
   "kinds": {
     "own": "Livreur à moi",
@@ -296,7 +297,8 @@
     "noEnd": "Fin de tournée non réglée",
     "call": "Appeler",
     "tourEnd": "Fin de tournée",
-    "alertsSub": "Les statuts qui envoient la commande dans Alertes"
+    "alertsSub": "Les statuts qui envoient la commande dans Alertes",
+    "communesSub": "Chaque commune reliée à celle de la société"
   },
   "live": {
     "title": "{{name}} depuis Pilotix",
@@ -578,5 +580,55 @@
     "none": "Aucun statut choisi : {{name}} n’enverra aucune commande dans Alertes.",
     "saved": "Alertes enregistrées",
     "also": "Aussi dans Préférences › Alertes du Suivi."
+  },
+  "communes": {
+    "title": "Communes · {{name}}",
+    "lead": "Chaque commune de la liste officielle, reliée à la commune de {{name}}. Pilotix relie seul quand deux preuves sont d’accord (même nom et même nom arabe). Les autres, vous les reliez une fois ici. Tant qu’une commune n’est pas reliée, aucune commande n’est confirmée à domicile chez {{name}} dans cette commune.",
+    "noList": "{{name}} ne donne pas sa liste de communes : rien à relier.",
+    "state": {
+      "ok": "Reliée",
+      "check": "À vérifier",
+      "none": "Pas chez eux",
+      "gone": "N’existe plus"
+    },
+    "stateCol": "État",
+    "ours": "Commune officielle",
+    "theirs": "Chez {{name}}",
+    "show": "Afficher",
+    "todo": "À vérifier ({{count}})",
+    "all": "Toutes les communes",
+    "search": "Chercher une commune",
+    "refresh": "Relire la liste",
+    "refreshed_one": "Liste relue : {{count}} commune à vérifier",
+    "refreshed_other": "Liste relue : {{count}} communes à vérifier",
+    "sameAll_one": "Relier {{count}} au même nom",
+    "sameAll_other": "Relier les {{count}} au même nom",
+    "sameDone_one": "{{count}} commune reliée",
+    "sameDone_other": "{{count}} communes reliées",
+    "allOk": "Tout est relié chez {{name}}.",
+    "empty": "Aucune commune.",
+    "link": "Lier",
+    "choose": "Choisir",
+    "change": "Changer",
+    "notThere": "Pas chez eux",
+    "linked": "Commune reliée",
+    "byHand": "Reliée par une personne",
+    "pickLabel": "La commune de {{name}} pour « {{commune}} »",
+    "pickNone": "— Choisir —",
+    "takenBy": "déjà reliée à {{name}}",
+    "failed_one": "La société n’a pas répondu pour {{count}} wilaya ({{list}}) : relisez la liste plus tard.",
+    "failed_other": "La société n’a pas répondu pour {{count}} wilayas ({{list}}) : relisez la liste plus tard.",
+    "guardAt": "Vérifié cette nuit : {{at}}",
+    "guardNever": "Vérifiée chaque nuit à 02:40",
+    "why": {
+      "none": "Aucune commune de ce nom chez la société",
+      "arabic": "Même nom, mais le nom arabe est différent",
+      "sound": "Même son seulement (une seule preuve)",
+      "arOnly": "Même nom arabe seulement (une seule preuve)",
+      "close": "Nom proche seulement",
+      "gone": "La société n’a plus cette commune",
+      "twice": "Cette commune de la société va déjà à une autre commune",
+      "hand": "Pas chez la société (dit par une personne)"
+    }
   }
 }

@@ -28,6 +28,7 @@ import { feeWilayaSql, fillNewWilayas, withNewWilayas } from '../newwilayas';
 import { courierParcel } from '../couriers/newwilayas';
 import { removedCouriers } from '../platform/courierWatch';
 import { addEvent, getOrder, listOrders, setFollow } from './orders';
+import { communeErrors } from './communelinks';
 import { recipients } from './depotalerts';
 import { sendPush } from './push';
 import { SWAP_FROM, writeSwap } from './swapwrite';
@@ -87,6 +88,8 @@ export interface CompanyRow {
   onRoad: number;
   livreurs: number;
   createdAt: string;
+  /** the company gives its list of communes by API: its communes are linked to the official list (Communes) */
+  communeList: boolean;
 }
 
 const isLivreurOnly = (s: Session) => !s.isAdmin && s.roles.includes('livreur') && !s.roles.some((r) => ['confirmation', 'suivi', 'depot'].includes(r));
@@ -122,6 +125,7 @@ async function companies(db: Db, onlyId?: number): Promise<CompanyRow[]> {
       onRoad: num(r.on_road),
       livreurs: num(r.livreurs),
       createdAt: iso(r.created_at),
+      communeList: !!ADAPTERS[kind]?.communes,
     };
   });
 }
@@ -521,6 +525,8 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
   const triesSeen = pr ? await courierTriesSeen(ctx.db, answers.map((x) => x.id)) : new Map<number, number>();
   /** new alerts that are problems to fix (Suivi › Erreurs) */
   const problemAlerts: number[] = [];
+  /** the problems that say the commune is wrong (ZR's « Commune erronée »): lock 5 of the communes (communelinks) */
+  const communeProblems: number[] = [];
   /** the company's corrections (a finished parcel, its own « En retour »): from → to, said in the history once moved */
   const corrections = new Map<number, [FollowStatus, FollowStatus]>();
   /** Suivi › Erreurs the company no longer says: they leave the tab once moved */
@@ -651,8 +657,10 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     if (returnFixed) corrections.set(a.id, ['returning', to!]);
     if (p.follow_status === 'returning' && to !== 'delivered' && to !== 'lost' && !returnFixed) continue;
     if (to && to !== p.follow_status) {
-      if (to === 'alert' && problem) problemAlerts.push(a.id);
-      else byStatus.set(to, [...(byStatus.get(to) ?? []), a.id]);
+      if (to === 'alert' && problem) {
+        problemAlerts.push(a.id);
+        if (/commune/i.test(a.status ?? '')) communeProblems.push(a.id);
+      } else byStatus.set(to, [...(byStatus.get(to) ?? []), a.id]);
       // the history line always says what the company said (« ZR : Sortie en livraison »), never « Statut ZR » alone
       courierNotes.set(a.id, courierNote(c.name, a.status || a.key));
     }
@@ -674,6 +682,10 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     const r = await setFollow(sys, { ids: problemAlerts, status: 'alert', note: courierNote(c.name, null), subStatus: SUB_ERREUR }, { system: true, courier: true, by: c.name, expect, courierNotes });
     changed += r.changed.length;
     for (const id of r.changed) moved.add(id);
+    // « Commune erronée » again and again for one commune: its link to the company's commune may be wrong — back to
+    // « to check » (a person links it again), the owners told
+    const wrongCommune = communeProblems.filter((id) => moved.has(id));
+    if (wrongCommune.length) await communeErrors(ctx, c, wrongCommune).catch(() => 0);
   }
   // Suivi › Erreurs the company no longer says: back on their way, their mark goes (the parcel leaves the tab)
   const gone = [...errorGoneIds].filter((id) => moved.has(id));

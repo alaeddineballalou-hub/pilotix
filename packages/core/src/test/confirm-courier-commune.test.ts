@@ -1,9 +1,11 @@
-// Each delivery company's own name for the order's commune is found by Pilotix alone, for every company (22 Nov 2026, the
-// owner: nobody fixes a commune by hand): the same name, the same sound (« Azzefoun » = « Azeffoun » = « azefoune »), the
-// same Arabic name — the one the customer picks on the landing page (« Beni Zmenzer » is أيت زمنزر: ZR's « Ait Zmenzer ») —
-// and never another commune's (a parcel sent to the wrong town is worse than one stopped). A commune the company really
-// does not know is stopped before « Confirmer » (PX1226, « Azzefoun », was refused only at the depot), for every company
-// whose list Pilotix can read; when it can't say (no answer), the order goes on.
+// Each delivery company's own name for the order's commune is found by Pilotix: the same name, the same sound (« Azzefoun »
+// = « Azeffoun » = « azefoune »), the same Arabic name — the one the customer picks on the landing page (« Beni Zmenzer » is
+// أيت زمنزر: ZR's « Ait Zmenzer ») — and never another commune's (a parcel sent to the wrong town is worse than one
+// stopped). A commune the company really does not know is stopped before « Confirmer » (PX1226, « Azzefoun », was refused
+// only at the depot), for every company whose list Pilotix can read; when it can't say (no answer), the order goes on.
+// Since the owner's « 0 faute » plan (30 Nov 2026) what is found is kept as a link (modules/communelinks): linked alone
+// when two proofs agree (the same name and Arabic name, the same sound and Arabic name); one proof only (« Beni Zmenzer »:
+// the Arabic name alone) waits for a person to link it once — no order is confirmed there until then.
 import assert from 'node:assert/strict';
 import { afterEach, before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
@@ -13,6 +15,7 @@ import { zr } from '../couriers/zr';
 import { listClock, matchCommune, ourCommunes, soundKey } from '../couriers/util';
 import type { CourierCompany, Parcel } from '../couriers/types';
 import { EMAILS, setup } from './harness';
+import { DEMO_UNKNOWN } from '../modules/communelinks';
 
 let db: Db;
 let as: (email: string, server?: Ctx['server']) => Promise<Ctx>;
@@ -125,18 +128,29 @@ const anItem = async () => {
 const check = async (ctx: Ctx, commune: string, kind = 'zr', isStopdesk = false) =>
   (await call('orders.confirmCheck', ctx, { items: [await anItem()], wilayaId: 15, commune, isStopdesk, companyId: await companyId(kind) })) as any;
 
-test('the order card, ZR at home: its name is found alone; a commune ZR does not know cannot be confirmed', async () => {
+test('the order card, ZR at home: linked alone when two proofs agree, once by a person when one does; a commune ZR does not know cannot be confirmed', async () => {
   const f = server(ZR_15);
   const samira = await as(EMAILS.conf, f.server);
-  assert.equal((await check(samira, 'Azzefoun')).canConfirm, true, 'the same sound');
-  assert.equal((await check(samira, 'Beni Zmenzer')).canConfirm, true, 'the same Arabic name');
+  assert.equal((await check(samira, 'Azzefoun')).canConfirm, true, 'Azeffoun: the same name and Arabic name');
   assert.deepEqual(f.calls[0], { action: 'communes', args: { companyId: await companyId('zr'), wilayaId: 15 } });
+  // « Beni Zmenzer » is ZR's « Ait Zmenzer » by its Arabic name only: one proof, a person links it once
+  const z = await check(samira, 'Beni Zmenzer');
+  assert.equal(z.canConfirm, false);
+  assert.equal(z.deliver.why, 'courierCommune');
+  assert.equal(z.deliver.link, 'check');
+  assert.deepEqual(z.deliver.near, ['Ait Zmenzer'], 'what ZR has for it, to link');
+  await assert.rejects(call('communes.link', samira, { companyId: await companyId('zr'), code: 1516, extId: 'Ait Zmenzer' }), 'an agent does not link communes');
+  await call('communes.link', await as(EMAILS.admin, f.server), { companyId: await companyId('zr'), code: 1516, extId: 'Ait Zmenzer' });
+  assert.equal((await check(samira, 'Beni Zmenzer')).canConfirm, true, 'linked by the owner: confirmed');
   const r = await check(samira, 'Ait Chaffaa');
   assert.equal(r.canConfirm, false);
   assert.equal(r.deliver.why, 'courierCommune');
   assert.equal(r.deliver.commune, 'Ait Chaffaa');
-  assert.equal(r.deliver.canLink, undefined, 'nobody links a commune by hand');
-  assert.deepEqual((await check(samira, 'Tizgirt')).deliver.near, ['Tigzirt'], 'the company’s closest names, to choose with the customer');
+  assert.equal(r.deliver.link, undefined, 'not at ZR at all');
+  // a name that is no commune of the official list: chosen in the list (its closest there)
+  const u = await check(samira, 'Tizgirt');
+  assert.equal(u.deliver.link, 'unknown');
+  assert.deepEqual(u.deliver.near, ['Tigzirt'], 'the closest commune of the official list, to choose with the customer');
   // at an office (stop desk): the company's office, not its list of communes
   const n = f.calls.length;
   assert.notEqual((await check(samira, 'Ait Chaffaa', 'zr', true)).deliver.why, 'courierCommune');
@@ -161,13 +175,15 @@ test('every company whose list Pilotix can read is checked (Yalidine too); own d
   assert.equal(f.calls.length, n, 'own delivery men have no list');
 });
 
-test('a commune the company just added is found at once: not on the list kept in memory → asked again', async () => {
+test('a commune the company just added is found at once: not linked → its list read again (at most once a minute)', async () => {
+  later(61_000);
   const f = server(ZR_15, [...ZR_15, { name: 'Ait Chaffaa', ar: 'آيت شفعة' }]);
   const r = await check(await as(EMAILS.conf, f.server), 'Ait Chaffaa');
   assert.equal(r.canConfirm, true);
   assert.deepEqual(
     f.calls.map((x) => x.args.fresh ?? false),
-    [false, true],
+    [true],
+    'its links were made a moment ago: only the fresh read',
   );
 });
 
@@ -193,19 +209,31 @@ test('sending: a commune not on the list kept in memory is asked again at once, 
   assert.deepEqual(asked, [false, true, false], 'read again after an hour');
 });
 
-test('the company does not answer: the order is not blocked (the depot’s sending still tells)', async () => {
+test('the company does not answer: the order is not blocked (the depot’s sending still tells); what was linked before stays', async () => {
+  await db.query('DELETE FROM courier_communes');
   assert.equal((await check(await as(EMAILS.conf, server('fail').server), 'Ait Chaffaa')).canConfirm, true);
   assert.equal((await check(await as(EMAILS.conf, server([]).server), 'Ait Chaffaa')).canConfirm, true, 'an empty list says nothing');
+  // linked once: a company that does not answer later changes nothing
+  assert.equal((await check(await as(EMAILS.conf, server(ZR_15).server), 'Ait Chaffaa')).canConfirm, false);
+  later(61_000);
+  assert.equal((await check(await as(EMAILS.conf, server('fail').server), 'Ait Chaffaa')).canConfirm, false, 'still not at ZR');
+  assert.equal((await check(await as(EMAILS.conf, server([]).server), 'Tigzirt')).canConfirm, true, 'still linked');
 });
 
 test('the browser preview (no server): its stand-ins know Pilotix’s list but « Ait Chaffaa », ZR writes two its own way', async () => {
+  await db.query('DELETE FROM courier_communes');
+  assert.equal(DEMO_UNKNOWN, 'Ait-Chafaa');
   const samira = await as(EMAILS.conf);
-  assert.equal((await check(samira, 'Azzefoun')).canConfirm, true, 'ZR’s « Azeffoun »: the same sound');
-  assert.equal((await check(samira, 'Beni Zmenzer')).canConfirm, true, 'ZR’s « Ait Zmenzer »: the same Arabic name');
+  assert.equal((await check(samira, 'Azzefoun')).canConfirm, true, 'ZR’s « Azefoun »: the same sound and Arabic name');
+  const z = await check(samira, 'Beni Zmenzer');
+  assert.equal(z.deliver.link, 'check', 'ZR’s « Ait Zmenzer »: the same Arabic name only, a person links it');
+  assert.deepEqual(z.deliver.near, ['Ait Zmenzer']);
   assert.equal((await check(samira, 'Tigzirt')).canConfirm, true);
   assert.equal((await check(samira, 'Ait Chaffaa')).deliver.why, 'courierCommune');
   assert.equal((await check(samira, 'Ait Chaffaa', 'yalidine')).deliver.why, 'courierCommune');
-  assert.equal((await check(samira, 'Ali Mendjeli')).canConfirm, true, 'a name outside Pilotix’s list: the stand-in can’t say');
+  const u = await check(samira, 'Ali Mendjeli');
+  assert.equal(u.deliver.why, 'courierCommune', 'a name outside the official list: chosen in the list');
+  assert.equal(u.deliver.link, 'unknown');
 });
 
 test('« Confirmer » on a saved order: refused with the reason in the agent’s words', async () => {
@@ -217,11 +245,18 @@ test('« Confirmer » on a saved order: refused with the reason in the agent’s
     call('orders.setConf', admin, { ids: [Number(o.id)], status: 'confirmed' }),
     (e: any) => {
       assert.match(e.message, /ne trouve pas la commune « Ait Chaffaa »/);
-      assert.doesNotMatch(e.message, /relie/, 'nobody links a commune by hand');
+      assert.doesNotMatch(e.message, /relie/, 'not at ZR at all: nothing to link');
       return true;
     },
   );
   assert.equal((await db.query('SELECT conf_status FROM orders WHERE id = $1', [o.id]))[0].conf_status, 'new');
+  // « Beni Zmenzer », found by its Arabic name only: not linked yet, a manager links it once
+  await db.query(`UPDATE orders SET commune = 'Beni Zmenzer' WHERE id = $1`, [o.id]);
+  await assert.rejects(call('orders.setConf', admin, { ids: [Number(o.id)], status: 'confirmed' }), (e: any) => {
+    assert.match(e.message, /« Beni Zmenzer » n’est pas encore reliée à celle de ZR/);
+    assert.match(e.message, /Sociétés de livraison › Communes/);
+    return true;
+  });
   // « Azzefoun » (Pilotix's spelling): ZR's « Azeffoun » is found alone, the order is confirmed
   await db.query(`UPDATE orders SET commune = 'Azzefoun' WHERE id = $1`, [o.id]);
   await call('orders.setConf', admin, { ids: [Number(o.id)], status: 'confirmed' });
@@ -244,8 +279,8 @@ test('each company’s list is kept an hour on the server, asked again at once w
     const admin = await as(EMAILS.admin);
     const one = await runCourier('communes', { companyId: yal, wilayaId: 15 }, admin);
     assert.deepEqual(one, [
-      { name: 'Tizi Ouzou', ar: null },
-      { name: 'Azeffoun', ar: null },
+      { id: '1501', name: 'Tizi Ouzou', ar: null },
+      { id: '1502', name: 'Azeffoun', ar: null },
     ]);
     assert.deepEqual(await runCourier('communes', { companyId: yal, wilayaId: 15 }, admin), one);
     assert.equal(calls, 1, 'asked once');

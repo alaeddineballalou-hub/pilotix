@@ -23,7 +23,7 @@ import '../caisse/phone.css';
 import './phone.css';
 
 type Kinds = Out<'delivery.kinds'>;
-type Open = 'fees' | 'desks' | 'statuses' | 'alerts' | 'preview' | 'zr' | 'live';
+type Open = 'fees' | 'desks' | 'statuses' | 'alerts' | 'preview' | 'zr' | 'live' | 'communes';
 type Livreur = Out<'delivery.livreurs'>[number];
 const isApi = (c: Company) => !['own', 'manual'].includes(c.kind);
 const short = (name: string) => name.replace(/express|livraison|coursier/gi, '').trim().slice(0, 3).toUpperCase() || name.slice(0, 2).toUpperCase();
@@ -246,6 +246,7 @@ function CompanyPage({ c, cards, onClose, onEdit, onOpen, onSheet }: { c: Compan
         {row('printer', t('livraison.act.sheet'), t('livraison.ph.sheetSub'), () => onSheet({ companyId: c.id }))}
         {row('coins', t('livraison.act.fees'), t('livraison.ph.feesSub'), () => onOpen('fees', c))}
         {api && row('home', t('livraison.act.desks'), t('livraison.ph.desksSub'), () => onOpen('desks', c))}
+        {c.communeList && row('link', t('livraison.act.communes'), t('livraison.ph.communesSub'), () => onOpen('communes', c))}
       </ul>
       {api && (
         <>

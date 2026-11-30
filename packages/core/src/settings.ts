@@ -204,6 +204,15 @@ export interface SettingsMap {
   /** Sociétés de livraison › Couverture: the last import of tariffs and bureaus from the companies' APIs */
   coverageRefresh: { at: string | null; results: { companyId: number; name: string; ok: boolean; error: string | null }[] };
   /**
+   * Sociétés de livraison › Communes: the nightly guard's last run (modules/communelinks.ts, lock 5 of the owner's
+   * « 0 faute » plan, 30 Nov 2026): each company with a list of communes, its links by state, and what it found.
+   */
+  communesGuard: {
+    at: string | null;
+    companies: { companyId: number; name: string; ok: number; check: number; none: number; gone: number; changes: number; wrongSaved: number; error: string | null }[];
+    codesFilled: number;
+  };
+  /**
    * Sociétés de livraison › Préférences: each seller's own choices (shown in « Mode avancé »).
    *  - manualDefault: in « Manuel », the default company counts as chosen when the agent confirms (otherwise the order
    *    waits in « À attribuer » for a manager);
@@ -330,6 +339,7 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   ],
   pilot: PILOT_DEFAULT,
   coverageRefresh: { at: null, results: [] },
+  communesGuard: { at: null, companies: [], codesFilled: 0 },
   autoAssign: {
     conf: { mode: 'manual', by: 'all', excluded: ['confirmed', 'no_stock', 'cancelled', 'duplicate', 'wrong_number', 'fake'], max: 30, offlineMin: 15, sameClient: true, respectAccess: true, hideHistory: false, speedFirst: true, womenToWomen: false, when: 'alert', toConfirmer: false, rotation: { on: false, statuses: ['new', 'no_answer', 'busy'], minutes: 30, noCall: true, toLeadAfter: 2, setStatus: '', target: null } },
     follow: { mode: 'manual', by: 'all', excluded: [], max: 15, offlineMin: 15, sameClient: true, respectAccess: true, hideHistory: false, speedFirst: true, womenToWomen: false, when: 'alert', toConfirmer: false, rotation: { on: false, statuses: [], minutes: 120, noCall: true, toLeadAfter: 2, setStatus: '', target: null } },
