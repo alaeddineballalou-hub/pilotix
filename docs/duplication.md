@@ -1,0 +1,309 @@
+# Pilotix — duplication and unused-code register
+
+Ledger task **C-01**, written at `origin/main` 05f5ee2f on 30 Nov 2026. Read-only: no code was changed. It feeds
+C-02 (remove unused code), C-03 (statuses and transitions), C-04 (permissions), C-05 (feature registry) and C-06 (API
+contracts). Builds on [system-map.md](system-map.md) §5 and §11.
+
+**How to read it.** For each rule: the canonical place (the one to keep), then every other place that defines the same
+rule again. **Agrees** = same values or logic as the canonical place today. **Differs** = the copy gives a different
+answer. A difference may be on purpose: the owner's rule for C-03…C-06 is *same behavior for merchants*, so a
+**Differs** row is never "fixed" silently while unifying. Either the copy keeps its own named variant in the owning
+module, or the change is a decision for the owner.
+
+Line numbers were checked with `grep -n` at 05f5ee2f; fix this file when the code moves. Paths: `shared/` =
+`packages/shared/src/`, `core/` = `packages/core/src/`, `server/` = `apps/server/src/`, `web/` = `apps/web/src/`.
+
+---
+
+## 1. Order statuses (for C-03)
+
+Canonical: `shared/index.ts` — `CONF_STATUSES` :53, `CONF_TODO` :66, `CONF_DONE_BAD` :67, `FOLLOW_STATUSES` :73,
+`FOLLOW_ON_ROAD` :84, `FOLLOW_FINAL` :88, `FOLLOW_LOCKED` :107, tones `CONF_TONE` :59 / `FOLLOW_TONE` :79. There are no
+SQL `CHECK` constraints on `conf_status` / `follow_status` in the migrations.
+
+### 1.1 `CONF_DONE_BAD` (cancelled, duplicate, wrong_number, fake)
+| Place | Note | |
+|---|---|---|
+| `core/modules/orders.ts:1685` | inline list in `setConf` | Agrees |
+| `core/modules/confirmation.ts:217` | `CANCELLED_LIKE` | Agrees |
+| `core/modules/rights.ts:249` | `BAD_CONF` Set | Agrees |
+| `core/modules/marketers.ts:44` | `CONF_CLOSED` | Agrees |
+| `core/modules/sheets.ts:260`, `core/modules/pilot.ts:222`, `core/modules/clientscore.ts:218` | SQL `IN` / `NOT IN` | Agree |
+| `web/pages/confirmation/shared.ts:49`, `web/pages/suivi/Reclamation.tsx:264` | inline lists | Agree |
+| `server/watchers.ts:311-312` | « doubles » metric excludes only cancelled, duplicate, fake | **Differs** (no `wrong_number`) |
+| `core/modules/board.ts:44` | `INVALID` | **Differs** (no `cancelled`) |
+
+### 1.2 `CONF_TODO` (to_check, new, no_answer, busy, callback, postponed)
+| Place | Note | |
+|---|---|---|
+| `core/modules/landing.ts:1181`, `core/modules/pilotlearn.ts:657` | SQL `IN` | Agree |
+| `core/modules/orders.ts:83` | Postgres array literal = CONF_TODO + confirmed + no_stock | Variant |
+| `core/settings.ts:334` | default `excluded` written as the complement of CONF_TODO | Agrees |
+| `core/modules/notify.ts:86` | `WAITING_CALL` | **Differs** (no `to_check`) |
+
+### 1.3 Confirmation tabs
+`core/modules/confirmation.ts:23-29` (`CONF_SUBS`) and `web/pages/confirmation/shared.ts:33-39` (`SUB_STATUSES`) define
+the same tabs. **Differs:** the web `attente` tab has no `busy` / `callback`.
+
+### 1.4 Status groups with no shared constant
+| Group | Copies |
+|---|---|
+| Confirmed = `confirmed, no_stock` | ~20 SQL `IN` lists, e.g. `core/modules/orderduplicates.ts:5`, `stockquery.ts:8`, `orders.ts:2020-2024`, `doctor.ts:89/147/178`, `landing.ts:2992/3290`, `quality.ts:13`, `promo.ts:503`, `adsext.ts:70`; constants `marketers.ts:46` `CONF_DONE`, `undo.ts:27` `STAMPED` |
+| To prepare = `to_prepare, prepared` | `core/modules/delivery.ts:40` exports `TO_SHIP`, yet ~25 inline copies: `stockquery.ts:8`, `orders.ts:84/1651/2018/2192`, `customers.ts:364`, `sharedblacklist.ts:49`, `confirmation.ts:38`, `suivi.ts:325/330`, `stats.ts:320-322`; web `layout/Shell.tsx:67`, `counts.ts:24`, `pages/orders/shared.ts:59` |
+| Delivered = `delivered, exchanged` | `agencystats.ts:22`, `board.ts:45`, `confirmation.ts:1069`, `landingquery.ts:313`, `pay.ts:33`, `orders.ts:1746`, `undo.ts:238`, `platform/reputation.ts:35`, `web/pages/sav/PhoneSav.tsx:43`, plus 60+ SQL `IN` lists |
+| Back = `returning, returned` | `agencystats.ts:23`, `board.ts:46`, `inbox.ts:364`, `platform/reputation.ts:33`; `confirmation.ts:1070` adds `lost` (**Differs**); plus SQL `IN` lists |
+
+### 1.5 `FOLLOW_ON_ROAD` (shipped, out_for_delivery, failed, alert, in_exchange)
+- Agree (same 5 values): `core/modules/orders.ts:2019/2102`, `sav.ts:160/539`, `users.ts:580`, `inbox.ts:434`,
+  `confirmation.ts:1068` (`ROUTE`), `suivi.ts:46` (`IN_DELIVERY`), `web/pages/sav/PhoneSav.tsx:44`,
+  `web/pages/boutiques/all.tsx:262`, `web/pages/suivi/Reclamation.tsx:122`.
+- **Differs:** `core/modules/delivery.ts:1154` `ON_ROAD` (adds `returning`, no `alert`); `suivi.ts:1239` `ROAD` (no
+  `alert`); `ads.ts:362`, `archive.ts:293`, `users.ts:313` (add `returning`); `web/layout/Shell.tsx:81` (3 values).
+- `core/modules/courierpay.ts:232` spreads the constant and appends values it already has (harmless).
+
+### 1.6 `FOLLOW_FINAL` (delivered, returned, exchanged, lost, cancelled)
+- Agree: `core/modules/orderduplicates.ts:6` (the canonical duplicate predicate itself writes the literal),
+  `admin.ts:642`, `archive.ts:484`, `marketers.ts:45` (`FOLLOW_CLOSED`), `sav.ts:717`.
+- **Differs:** `suivi.ts:511` (no `cancelled`), `oldphones.ts:23` `OVER_FOLLOW` and `ads.ts:324` `RUN_DONE` (add
+  `returning`).
+
+### 1.7 `FOLLOW_LOCKED`
+- Agrees: `core/modules/catalog.ts:136` `LEFT`.
+- **Differs:** `core/modules/orders.ts:1748` `LEFT_DEPOT` (no `returned`); `web/pages/orders/OrderCard.tsx:37`
+  `SHIPPED` (no `failed`, no `alert`).
+
+### 1.8 Tones and picker lists in the web
+- `web/pages/admin/Statuts.tsx:45-47` `defTone` hand-copies `CONF_TONE`, `FOLLOW_TONE`, `SAV_TONE` (Agrees today).
+- `web/pages/orders/OrderCard.tsx:133`, `OrderTable.tsx:221`, `PhoneList.tsx:230` re-add `no_answer → 'mid'`, already
+  in `CONF_TONE`.
+- `web/pages/confirmation/shared.ts:45` `ROW_CHOICES` and `:50` `BULK_CHOICES` (both unused, see §8) are further
+  hand-written status lists.
+
+## 2. Status transitions and who may set them (for C-03)
+
+Canonical: `shared/index.ts` `FOLLOW_BY_ROLE` :91, `canSetFollow` :96, `canSetConf` :101; writers
+`core/modules/orders.ts` `setConf` (~:1497) and `setFollow` (~:1841). There is no from→to transition graph.
+
+**Extra transition rules written inline**
+- `core/modules/orders.ts:1893` only the livreur may set `out_for_delivery`; `:1904` limits which statuses may go to
+  `returned`.
+- `core/modules/undo.ts:24` `DEPOT_STEPS` adds `cancelled` compared with `FOLLOW_BY_ROLE.depot` (**Differs**).
+- `core/modules/admin.ts:50-52` `STATUS_GROUPS`: depot has no `shipped`, livraison has no `returning` (**Differs**).
+- `canSetConf` is called only at `core/modules/orders.ts:2826`; web uses `canSetFollow` at
+  `web/pages/orders/index.tsx:238` and `OrderCard.tsx:222`.
+
+**Direct status writes outside `setConf` / `setFollow`** (may skip stock, money or history side effects; each must be
+checked in C-03)
+
+| Place | Writes |
+|---|---|
+| `core/modules/assign.ts:621` | `conf_status` (rotation) |
+| `core/modules/landing.ts:1187` | `conf_status = 'duplicate'` |
+| `core/modules/noanswer.ts:83` | auto `conf_status = 'cancelled'` |
+| `core/modules/nostock.ts:70` | `confirmed` + `to_prepare` |
+| `core/modules/orders.ts:1245` | `to_check` for a blacklisted customer |
+| `core/modules/orders.ts:1426` | reset to `new` |
+| `core/modules/orders.ts:1706` | `follow_status` from inside `setConf` |
+| `core/modules/sav.ts:478` | `confirmed` |
+| `core/modules/suivi.ts:518`, `:526` | swap set / revert |
+| `core/modules/swapwrite.ts:40`, `:45` | `out_for_delivery`, `cancelled` |
+| `core/modules/undo.ts:242` | revert `follow_status` |
+
+## 3. "Active order" / duplicate predicate (for C-03)
+
+Canonical: `core/modules/orderduplicates.ts:5-6` (`activeDuplicateSql`, `activeDuplicate`, `precedingDuplicate`;
+commits 87b41d65 and e9a3d765 by another agent — build on them).
+
+| Place | Note | |
+|---|---|---|
+| `core/modules/admin.ts:642` | same predicate inline (block deactivating a warehouse) | Agrees |
+| `core/modules/archive.ts:483-484` | "active order" before deleting a product: excludes only `conf_status 'cancelled'` | **Differs** |
+| `core/modules/orders.ts:83-84` | `possible_dup`: helper OR an open order of the same phone in the last 15 days, any product | **Differs** (on purpose?) |
+| `core/modules/landing.ts:1180-1182`, `:1214`, `:1313-1316` | abandoned-checkout replacement: same phone + CONF_TODO + 24 h / 48 h window | Variant |
+| `server/watchers.ts:309-312` | « doubles » metric: same phone + subtotal within 60 s | Variant (see 1.1) |
+
+## 4. Stock (for C-03 / Phase 2)
+
+**Reservation.** Canonical: the `RESERVED` CTE in `core/modules/stockquery.ts:6-10`, reused correctly at
+`automations.ts:105`, `catalog.ts:224/1132/1288`, `landing.ts:298`, `metacatalog.ts:76`. Copies:
+
+| Place | Difference |
+|---|---|
+| `core/modules/orders.ts:2190-2192` | `follow_status IN (…)` leaves out NULL, no `is_service` filter, all depots summed (**Differs**) |
+| `core/modules/confirmcheck.ts:76-78` | no service filter, excludes the current order, active depots only (`:71`) (**Differs**) |
+| `core/modules/dellal.ts:558-561` | no service filter, stock of all depots (**Differs**) |
+| `core/modules/nostock.ts:25-26` | counts only `conf_status = 'confirmed'`, not `no_stock` (**Differs**) |
+| `core/modules/catalog.ts:794` | picking list: only `confirmed` + to_prepare/prepared (Variant) |
+
+**Movements.** Canonical: `moveStock` (`core/modules/catalog.ts:290-307`) and `brokenMove` (`:343-357`). Bypasses:
+- `core/modules/orders.ts:1940-1950`: ship / return in `setFollow` writes `stock` and `stock_movements` itself and
+  skips `takeFromBatches`, so lots are not consumed (**Differs**).
+- `core/modules/undo.ts:259`, `:265`: `UPDATE stock` then `DELETE FROM stock_movements` (a reversal, no helper).
+- Also writers per system-map §5: `core/modules/stock.ts`, `core/modules/pos.ts`.
+
+## 5. Money (high-risk; for Phase 2)
+
+**Commission / plan fee math.** Canonical: `shared/management-plans.ts` (`simulateManagementPlan`),
+`core/modules/managementplans.ts`, `core/modules/planledger.ts`.
+- `core/modules/pay.ts:173` `planFee` and `:184` `upsellFee` re-implement it. **Differs:** pay.ts rounds per order
+  before multiplying (shared rounds after); for percent upsell pay.ts uses `round(price*rate/100) * extra units`, shared
+  v2 uses `productPrice*rate/100 × upsells`; no legacy `incrementalValue` path; no trigger/task validation.
+- `shared/compensation.ts:86` `calculateCompensation`: a third model, used only by `core/test/compensation.test.ts`.
+- `web/pages/admin/AgencyPaymentPlans.tsx:250-262` `getPlanError` repeats the server zod limits of
+  `core/modules/managementplans.ts:7-19` (Agrees).
+
+**Payable agent roles.** Canonical `shared/pay.ts:36` `payTasksOf` includes `depot`. **Differs** (no `depot`):
+`core/modules/bonusrules.ts:14`, `core/modules/managementplans.ts:110`, `core/modules/planledger.ts:226`.
+
+**Order total.** `core/modules/orders.ts:829` (`allDiscount = min(subtotal, discount + promo)`), total at `:1227` /
+`:1260`. Copies: `core/modules/dellal.ts:1074` (`sub - discount + fee`); `web/pages/confirmation/Detail.tsx:762`
+(`max(0, sub − promo) + fee − disc`: the manual discount is not capped at the subtotal — **Differs**, display only).
+
+**Customer delivery fee.** Canonical: `customerFee` (`core/modules/orders.ts:644`) and `highestGridFee` (`:626`), over
+the `clientFees` setting (`core/settings.ts:422` `clientFee`). `delivery_fees` is the courier tariff table, with helpers
+in `core/newwilayas.ts` (`feeWilayaSql` :18, `withNewWilayas` :25, `feeRowOf` :53). (system-map §5 lists
+`delivery_fees` as the customer-fee owner; this is the corrected picture.)
+- Weight surcharge written twice: `core/modules/orders.ts:669-670` and `:678-679` (Agree).
+- `clientFee` called directly, skipping per-product grid and weight surcharge (**Differs**):
+  `core/modules/dellal.ts:588-589`, `:1073`, `:2132`, `core/modules/pilotexam.ts:45-46` (`dellal.ts:859`, `:1093` use
+  `customerFee`).
+- Raw `delivery_fees` reads without the new-wilaya fallback: `core/modules/delivery.ts:146` (tariff editor),
+  `core/modules/boutiquecopy.ts:186` (shop copy); count-only: `confirmation.ts:1779`, `confirmcheck.ts:107`,
+  `orders.ts:2246`. With the fallback (fine): `admin.ts:281`, `confirmation.ts:1785`, `coverage.ts:83`,
+  `delivery.ts:299/430`, `orders.ts:1792/2153/2497`, `suivi.ts:344`, `ads.ts:247`.
+
+**Courier weight fee.** Canonical `core/modules/courierfees.ts:53` `weightFee`, `:61` `declaredKg`. Inline
+`max(1, round(weight))` in `couriers/demo.ts:77`, `ecotrack.ts:190`, `mdm.ts:133`, `noest.ts:161`, `yalidine.ts:221`,
+`zr.ts:366` (Agree). ZR rule hardcoded at `courierfees.ts:33`, `:37`.
+
+**COD cash.** `sum(o.total)` in `core/modules/cash.ts:226`, `stats.ts:322-334`, `partners.ts:234` (Agree; no
+conflicting formula found).
+
+## 6. Roles and permissions (for C-04)
+
+Canonical: `shared/index.ts` `ROLES` :30, `ROLE_INCLUDES` :34, `expandRoles` :41, `cmOnly` :127; `shared/rights.ts:20`
+`RIGHTS_ROLES`; `core/rpc.ts:178` `hasRole`, `:183` `makeSession`; `core/modules/rights.ts` (`can`, `needRight`,
+`rightsGate`).
+
+**Hand-written role lists**
+- `web/pages/admin/Users.tsx:53` `ROLE_ORDER`: copy of `ROLES` **without `sav`** (**Differs**).
+- `web/pages/sav/staff.ts:4` `STAFF` and `core/modules/stats.ts:76` (SQL): admin, vendeur, agent_manager, confirmation,
+  suivi, depot.
+- `core/modules/caisses.ts:10` and `core/modules/pay.ts:28` `STAFF`: confirmation, suivi, depot, agent_manager (two
+  identical copies).
+- `core/modules/agencyscope.ts:137` `WIDE_WORK`.
+- `web/pages/confirmation/shared.ts:49` `choiceAllowed`: the cancel endings need `act:orders.cancel` (web side of a
+  server right; also a CONF_DONE_BAD copy).
+
+**`hasRole` re-implemented**: `core/mcp-tools.ts:614`, `:628`.
+
+**"Owner sees everything" (`isAdmin || roles.includes('vendeur')`)** — no shared helper, ~17 copies:
+core `stats.ts:51`, `oldphones.ts:26`, `pos.ts:53`, `stock.ts:431/860`, `caisses.ts:62`, `confirmation.ts:583/833/1148`,
+`agencywork.ts:62`, `agencyscope.ts:115/125`, `doctor.ts:47`, `orders.ts:2383` (+ agency check); web
+`lib/session.tsx:49/67`, `pages/pos/index.tsx:22`, `pages/rdv/index.tsx:552`.
+
+**"Livreur only"**: `core/modules/delivery.ts:92` `isLivreurOnly` = `core/modules/orders.ts:189` `onlyOwnDeliveries`.
+
+**"Manager may override"**: `core/modules/orders.ts:1442`, `rights.ts:296`, `deliveryStats.ts:12`, `undo.ts:111`,
+`confblock.ts:48`.
+
+**Server checks outside `proc` roles / `rightsGate`**: `server/api.ts:841`, `:1284`, `:1406` (`req.session.isAdmin`),
+`server/api.ts:1389` (`core.hasRole(…, 'marketer')`), `server/mcp.ts:364`.
+
+## 7. Feature flags and plans (for C-05)
+
+Canonical: `shared/features.ts` `FEATURES` :20, `featureOn` :55, `effectiveFeatures` :67, `PROC_FEATURES` :138,
+`procFeature` :171; enforced in `core/rpc.ts:197` `shopAllows`. Shop modules (`shared/modules.ts`,
+`core/modules/shopmodules.ts`, `web/lib/modules.ts`) and default plans (`core/platform/shops.ts:822-846`) have no copy.
+
+- `server/jobs.ts:53` `FEATURE`: a second job→feature map, not derived from `PROC_FEATURES` (Agrees today;
+  `'pay-plan-alert': null`); `jobs.ts:396` hardcodes `'pilotai/messages'`.
+- Literal feature keys checked outside the RPC gate: `core/modules/adslaunch.ts:39`, `automations.ts:474-475`,
+  `readiness.ts:35/37`, `shared/pay.ts:16` `payIsOn`.
+- **Plan → features, two copies:** `core/platform/shops.ts:368` `shopFeatures` gives `['*']` for primary, system plan
+  **or `kind !== 'store'`**; `core/platform/procs.ts:574` `planFeatures` omits the kind check (**Differs** for agencies
+  and marketers; it is the display field next to `features: shopFeatures(s)`).
+
+## 8. API shapes (for C-06)
+
+The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places that cast to hand-written shapes instead:
+- `web/pages/ads/PhoneAds.tsx:491-493` `MonthRow` (`Out<'ads.months'>` cast `as unknown as`).
+- `web/layout/AllBoutiques.tsx:120`, `:124` `AllOptions` for `filters.options`.
+- `web/pages/boutiques/all.tsx:498`, `:883` `DepotAll`; `:702`/`:722` `PickRowAll`; `:1005` `CaisseAll`; `:601`
+  `depot.find` cast to `Row<Order>[]`.
+- `web/pages/admin/Users.tsx:337`, `web/pages/agency/work.tsx:82` cast `users.boutiques` / `suivi.counts` to Records.
+- Good examples to copy: `web/pages/platform/Dashboard.tsx:8`, `ShopDetail.tsx:16` (`POut<>`).
+
+## 9. Couriers and geography
+
+Couriers. Canonical: `shared/index.ts` `COURIER_KINDS` :130, `API_COURIER_KINDS` :134, `LABEL_COURIER_KINDS` :137;
+`core/couriers/kinds.ts:47` `KINDS` (flags `api`, `fees`, `desks`, `label_`); `core/couriers/companies.ts`.
+- `API_COURIER_KINDS` vs `KINDS.api`: the same set kept twice (Agrees).
+- `LABEL_COURIER_KINDS` vs `KINDS.label_`: **Differs** — shared includes `ecom` and `custom`, kinds.ts has
+  `label_: false` for ecom (:133) and custom (:171) (custom explained in a shared comment).
+- `web/pages/livraison/forms.tsx:673`: stop-desk API kinds hardcoded as zr / yalidine / noest; `KINDS` has
+  `desks: true` for 8 kinds (**Differs**).
+- `web/pages/livraison/carriers.ts:31` `PLATFORM`: small local copy of platform names from
+  `core/couriers/catalog.ts:194`.
+- `core/modules/dispatch.ts:22`, `undo.ts:28`, `catalog.ts:134`: aliases of shared (fine).
+
+Wilayas. One Latin list (`shared/index.ts:513` `WILAYAS`), one Arabic list (`shared/geo.json` via `geo.ts:4`), one
+new-wilaya parent map (`geo.ts:7`); no copy found. The count **69** is hardcoded instead of `WILAYAS.length` in
+`shared/pilot.ts:51`, `core/settings.ts:437`, `core/modules/admin.ts:283/455/472`, `delivery.ts:158/162`,
+`landing.ts:1252/1525`, `montage.ts:32/39`, couriers `ecotrack.ts:256`, `elogistia.ts:182`, `noest.ts:218`,
+`procolis.ts:80`, `zr.ts:142/973`, `web/pages/livraison/Phone.tsx:471`.
+
+---
+
+## 10. Unused code (for C-02)
+
+**Tool.** Knip 5.62.0 with TypeScript 5.9.3, installed in a temporary folder outside the repo (it is not a project
+dependency). Run from the repo root:
+`node <tmp>/node_modules/knip/bin/knip.js --no-progress --include files,exports,types,dependencies --no-exit-code`.
+(`npx knip` fails on Node 26: npx picks a TypeScript without `getDefaultLibFilePath`.)
+Raw result: 35 unused files, 7 unused dependencies, 2 unused devDependencies, 691 unused exports, 441 unused exported
+types. Each was then checked against every tracked file (`git grep` / word search, `docs/` excluded) for dynamic
+imports, workers, config, the extension manifest, mobile and CI workflows.
+
+### 10.1 Files — none confirmed unused
+All 35 are false positives; **do not delete**:
+
+| Files | Really used by |
+|---|---|
+| `apps/extension/*.js` (15 files), `apps/extension/test/*.test.mjs` | `apps/extension/manifest.json`, `popup.html`, `adspanel.html`, `background.js` imports, `apps/extension/package.json` test script |
+| `mobile/www/build.js`, `door.js`, `splash.js`, `mobile/scripts/app-key.mjs` | `mobile/www/index.html`, `offline.html`, `.github/workflows/mobile.yml` (and never touched by the autopilot) |
+| `scripts/live-check.mjs` | `.github/workflows/deploy.yml` |
+| `apps/server/src/migrate.ts`, `mailcheck.ts` | `apps/server/package.json` `migrate`/`seed`, `deploy/install.sh`, `deploy/set-email.sh` |
+| `apps/web/public/sw.js` | service worker registered by `web/layout/Bell.tsx`, served by `server/api.ts` |
+| `apps/web/src/lib/noDemo.ts`, `lib/jsx/jsx-runtime.ts`, `jsx-dev-runtime.ts` | aliases in `apps/web/vite.config.ts` |
+| `apps/web/explainers/kit/iso-kit.mjs`, `explainers/dellal-learns/build.mjs` | explainer build scripts, run by hand (`node apps/web/explainers/dellal-learns/build.mjs`, see its header) |
+| `media/aide/installer-extension-whatsapp/*.cjs` | help-video scripts documented in their README |
+| `.agents/skills/setup-ts-deep-modules/dependency-cruiser.config.cjs` | agent skill tooling |
+
+### 10.2 Dependencies (`apps/web/package.json`)
+No import found in `apps/web` for: `@capacitor/android`, `@capacitor/core`, `@capacitor/ios` (legacy wrapper, see
+system-map §6; the phone app is `mobile/`), `@tanstack/react-table`, `@tanstack/react-virtual`, `idb-keyval`,
+`bcryptjs` (core has its own `bcryptjs`). `@types/bcryptjs` is unused in `apps/server` and `apps/web`.
+**Before removing in C-02:** run `npm run build` *and* the artifact build (`vite build --mode artifact`, which bundles
+core into the browser) and check `apps/web/capacitor.config.json` is not used by any workflow; the lockfile change
+goes in its own commit.
+
+### 10.3 Exports with no reference anywhere (36) — candidates for C-02
+The name appears nowhere else in the repo and only once (its declaration) in its own file:
+
+| Kind | Place |
+|---|---|
+| value | `server/cuts.ts:104` `_cuts`, `web/lib/watch.ts:198` `_watch`, `web/lib/roads.ts:77` `_roads` (test hooks with no test) |
+| value | `core/mcp-server.ts:43` `MCP_KNOWN_HOSTS`, `core/modules/assign.ts:702` `setSmartScorer`, `core/modules/clientscore.ts:21` `CLIENT_BASE`, `core/couriers/util.ts:99` `assertPublicUrl`, `core/modules/guide.ts:144` `EMPTY_GUIDE`, `:463` `guideIds`, `core/modules/catalog.ts:82` `OPTION_SEP`, `core/modules/agencyscope.ts:187` `whereSql` |
+| value | `web/layout/Accounts.tsx:252` `SwitchStoreModal`, `web/lib/backend.ts:36` `isNetworkError`, `web/lib/tryLink.ts:40` `tryLinkHash`, `web/lib/rights.ts:37` `useRight`, `web/lib/seller.ts:22` `getSeller`, `web/ui/kit.tsx:197` `StatusSelect`, `web/pages/suivi/index.tsx:1307` `TreatModal`, `web/pages/landing/index.tsx:37` `useStore`, `web/ui/ColumnMenu.tsx:335` `useColumnOrder`, `web/pages/dashboard/util.tsx:50` `rangeLabel`, `:75` `timeTone`, `web/pages/confirmation/shared.ts:45` `ROW_CHOICES`, `:50` `BULK_CHOICES`, `web/pages/depot/guide.tsx:222` `guideIsEmpty`, `web/pages/createur/mix.ts:298` `pieceLength` |
+| type | `core/modules/admin.ts:692` `PayrollResult`, `:693` `ShopSettings`, `core/modules/notify.ts:898` `NotifySettingsView`, `core/modules/guide.ts:141` `GuideInputT`, `core/modules/partners.ts:168` `PartnerView`, `core/modules/agencystats.ts:62` `Rated`, `core/modules/customers.ts:103` `ImportCustomerRow`, `core/modules/landinggroups.ts:230` `LandingGroupRow`, `web/pages/caisse/paieParts.tsx:15` `PayPlan`, `web/pages/depot/stockui.tsx:13` `ProductT` |
+
+`core/couriers/util.ts:99` `assertPublicUrl` is a security helper (blocks private URLs): before deleting it, C-02 must
+confirm the « API personnalisée » path is still protected (e.g. by `publicFetch` in `core/publicfetch.ts`), or the
+finding becomes a Phase 1 security row instead.
+
+### 10.4 The other exports — not dead code
+- **752 exports used only inside their own file** (core 581, web 145, server 25, scripts 1): the code is used, only the
+  `export` keyword is unneeded. Low value; leave unless a module is being reworked.
+- **344 exports whose name appears in another file**: Knip found no import, but the name is used elsewhere (RPC names,
+  string lookups, tests, same-named locals). Treated as used.
