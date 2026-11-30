@@ -525,7 +525,11 @@
     "active_other": "{{count}} ads online",
     "empty": "No ad from this competitor for this product yet.",
     "ads_one": "{{count}} ad",
-    "ads_other": "{{count}} ads"
+    "ads_other": "{{count}} ads",
+    "sub_one": "Competitor of this product · {{count}} ad online",
+    "sub_other": "Competitor of this product · {{count}} ads online",
+    "stopped_one": "{{count}} stopped",
+    "stopped_other": "{{count}} stopped"
   },
   "tous": {
     "title": "All · the shops you don’t follow yet",
@@ -594,5 +598,20 @@
     "none": "No product.",
     "nohave": "We don’t have it",
     "nohaveSub": "the ad stays with this competitor"
+  },
+  "grp": {
+    "todo": "New · to sort",
+    "todoNote": "His ads nobody sorted yet: Same, Similar, Other product or Not interested.",
+    "same": "Same as {{product}}",
+    "like": "Similar · you don’t sell them"
+  },
+  "keep": {
+    "off": "Save",
+    "on": "Saved",
+    "onTip": "Save this ad for this product (Pilotix keeps its video too)",
+    "offTip": "Stop saving this ad",
+    "saved": "Ad saved for this product",
+    "removed": "Ad removed from your saved ads",
+    "filter": "Saved"
   }
 }

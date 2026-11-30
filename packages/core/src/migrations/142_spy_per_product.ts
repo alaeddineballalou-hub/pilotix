@@ -5,7 +5,8 @@
 //  - « On ne l'a pas »: the ad stays on the shop's own page (spy_shop), on no product of the shop;
 //  - « Pas intéressé »: the ad is gone for good (tag 'other'), even when its shop edits it later.
 // spy_ads.sorted_at: when a person sorted the ad (null: not yet). spy_ads.changed: what changed since Pilotix last saw the
-// ad (its text, link or price), shown as « Modifiée ». spy_watch.niche: the product's niche as the shop set it (null:
+// ad (its text, link or price), shown as « Modifiée ». spy_ads.kept_at: « Garder » (a person saved this ad for this
+// product; null: not saved). spy_watch.niche: the product's niche as the shop set it (null:
 // Pilotix puts the product in a niche from its name).
 // The pages followed before (spy_follow, one product each) become competitors of their product in the app itself, one
 // shop at a time (spy.ts › movedFollows): no data is moved here.
@@ -52,5 +53,6 @@ CREATE TABLE IF NOT EXISTS spy_shop (
 
 ALTER TABLE spy_ads ADD COLUMN IF NOT EXISTS sorted_at timestamptz;
 ALTER TABLE spy_ads ADD COLUMN IF NOT EXISTS changed jsonb;
+ALTER TABLE spy_ads ADD COLUMN IF NOT EXISTS kept_at timestamptz;
 ALTER TABLE spy_watch ADD COLUMN IF NOT EXISTS niche text;
 `;

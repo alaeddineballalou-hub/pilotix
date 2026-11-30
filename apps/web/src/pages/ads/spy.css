@@ -121,31 +121,18 @@ html[data-theme="dark"] .spy { --spy-or-3: #F7B955; --spy-fb: #6EA8FF; --spy-gol
 .spy .kpi.spy-net .l, .spy .kpi.spy-net .s, .spy .kpi.spy-net .v, .spy .kpi.spy-net .v small, .spy .kpi.spy-net .kpi-ic { color: var(--on-navy) !important; }
 .spy .kpi.spy-net .s { opacity: .85; }
 
-/* ---------- results + detail */
-.spy-split { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 1180px) { .spy-split { grid-template-columns: minmax(0, 1fr); } }
-.spy-results { scroll-margin-top: calc(var(--px-hdr, 60px) + 12px); }
+/* ---------- a competitor's tab: filters and sorting */
 .spy-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
 .spy-fchips { display: flex; gap: 6px; flex-wrap: wrap; }
 .spy-fchip { height: 30px; padding: 0 11px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); font: inherit; font-size: 13px; font-weight: 700; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .spy-fchip:hover { border-color: var(--spy-or-2); }
 .spy-fchip.on { border-color: var(--spy-or-2); color: var(--ink); background: var(--sky-soft); }
 .spy select.spy-sort { width: auto; height: 32px; padding: 0 8px; border-radius: 9px; font-size: 13px; font-weight: 700; }
-.spy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
-@media (max-width: 560px) { .spy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
-.spy-ad { border: 1.5px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; cursor: pointer; display: flex; flex-direction: column; text-align: start; padding: 0; font: inherit; color: var(--ink); min-width: 0; transition: border-color .15s, transform .15s; }
-.spy-ad:hover { border-color: var(--spy-or-2); transform: translateY(-1px); }
-.spy-ad.own { border-color: var(--navy); }
-.spy-ad.sel { border-color: var(--spy-or-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--spy-or) 30%, transparent); }
-.spy-ad-b { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 7px; width: 100%; min-width: 0; }
-.spy-ad-page { display: block; font-weight: 800; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.spy-ad-text { font-size: 13px; line-height: 1.5; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 39px; overflow-wrap: anywhere; }
-.spy-ad-meta { display: flex; flex-wrap: wrap; gap: 5px; }
 .spy-land { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); min-width: 0; border-top: 1px solid var(--line); padding-top: 7px; }
 .spy-land > .bji { width: 14px; height: 14px; }
 .spy-land > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .spy-land b { color: var(--ink); font-weight: 700; }
-@media (max-width: 560px) { .spy-ad-b { padding: 8px 9px 10px; gap: 6px; } .spy-ad-text { font-size: 12.5px; min-height: 37px; } .spy-land { font-size: 12px; } .spy-ad:hover { transform: none; } }
+@media (max-width: 560px) { .spy-land { font-size: 12px; } }
 
 /* creative (picture, or a mock when there is none) */
 .spy-cr { position: relative; display: block; width: 100%; aspect-ratio: 4 / 5; overflow: hidden; background: #1B2A47; }
@@ -191,9 +178,7 @@ html[data-theme="dark"] .spy { --spy-or-3: #F7B955; --spy-fb: #6EA8FF; --spy-gol
 .spy-tag s { display: block; font-size: 11.5px; font-weight: 600; opacity: .65; }
 @media (max-width: 560px) { .spy-ring { width: 32px; height: 32px; font-size: 12px; } .spy-src { height: 20px; font-size: 11px; padding: 0 6px; } .spy-tag { font-size: 12px; padding: 2px 6px; } .spy-pill { font-size: 11px; } .spy-mock { padding: 40px 8px 38px; } .spy-mock-t { font-size: 12px; } }
 
-/* detail panel */
-.spy-detail { position: sticky; top: calc(var(--px-hdr, 60px) + 12px); max-height: calc(100vh - var(--px-hdr, 60px) - 24px); overflow: auto; overscroll-behavior: contain; border-radius: var(--r, 16px); scroll-margin-top: calc(var(--px-hdr, 60px) + 12px); }
-@media (max-width: 1180px) { .spy-detail { position: static; max-height: none; overflow: visible; } }
+/* an ad's detail (in the drawer) */
 .spy-d-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
 .spy-d-title { min-width: 0; flex: 1 1 220px; }
 .spy .spy-d-head h2 { font-size: 18px; overflow-wrap: anywhere; }
@@ -538,3 +523,41 @@ html[data-theme="dark"] .spy { --spy-or-3: #F7B955; --spy-fb: #6EA8FF; --spy-gol
 .spy-nform > b { font-size: 14px; color: var(--navy); }
 .spy-nform input { height: 38px; padding: 0 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--field, var(--surface)); color: var(--ink); font: inherit; font-size: 14px; }
 .spy-nform-a { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* ===== a competitor's tab (step 2): new ones to sort, Identiques, Similaires, the shop's own tags; « Garder » ===== */
+.spy-comp { gap: 12px; }
+.spy-comp-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; }
+.spy-comp-head > .spy-mark { width: 52px; height: 52px; font-size: 17px; box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--spy-or, #F7A823); }
+.spy-comp-t { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.spy .spy-comp-t h2 { font-size: 19px; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .spy-comp-head { grid-template-columns: auto minmax(0, 1fr); } .spy-comp-head > .btn { grid-column: 1 / -1; justify-self: start; } }
+.spy-grp { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 18px; border: 1px solid var(--line); min-width: 0; }
+.spy-grp h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 15.5px; font-weight: 800; }
+.spy-grp h3 .bji { width: 17px; height: 17px; flex: none; }
+.spy-grp h3 > span { font-size: 13px; opacity: .8; }
+.spy-grp-todo { background: color-mix(in srgb, var(--c-accent-tint) 70%, var(--surface)); border-color: color-mix(in srgb, var(--spy-or, #F7A823) 35%, var(--line)); }
+.spy-grp-todo h3 { color: var(--c-accent-ink); }
+.spy-grp-same { background: color-mix(in srgb, var(--c-ok-tint) 45%, var(--surface)); border-color: color-mix(in srgb, var(--c-ok-line) 25%, var(--line)); }
+.spy-grp-same h3 { color: var(--c-ok-ink); }
+.spy-grp-like { background: color-mix(in srgb, var(--c-warn-tint) 55%, var(--surface)); border-color: color-mix(in srgb, var(--c-warn-line) 35%, var(--line)); }
+.spy-grp-like h3 { color: var(--c-warn-ink); }
+.spy-grp-own { background: color-mix(in srgb, var(--c-info-tint) 55%, var(--surface)); }
+.spy-grp-own h3 { color: var(--c-info-ink); }
+@media (max-width: 560px) { .spy-grp { padding: 10px; border-radius: 14px; } }
+/* a sorted ad: picture, price, since when, where it sends, « Garder » */
+.spy-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+@media (max-width: 560px) { .spy-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
+.spy-tile { display: flex; flex-direction: column; border: 1.5px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; min-width: 0; }
+.spy-tile.kept { border-color: var(--navy); }
+.spy-tile-media { display: block; padding: 0; border: 0; background: #1B2A47; cursor: pointer; }
+.spy-tile-media:focus-visible { outline: 2px solid var(--spy-or-2); outline-offset: -2px; }
+.spy-tile-media .spy-cr-bot .spy-tag { display: none; }
+.spy-tile-b { padding: 10px 11px 11px; display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.spy-tile-b .spy-keep { margin-top: auto; }
+.spy-tile-chg { margin: 0; display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; padding: 2px 8px; border-radius: 999px; background: var(--c-info-tint); color: var(--c-info-ink); font-size: 11.5px; font-weight: 800; }
+.spy-tile-chg .bji { width: 12px; height: 12px; }
+.spy-st-kind { background: rgba(255, 255, 255, .95); color: #1B2A47; }
+.spy .btn.spy-keep .bji { width: 14px; height: 14px; }
+.spy .btn.spy-keep.wide { width: 100%; justify-content: center; }
+.spy .btn.spy-keep.on { background: var(--navy); border-color: var(--navy); color: var(--on-navy, #fff); }
+@media (max-width: 560px) { .spy-tile-b { padding: 8px 8px 9px; gap: 5px; } .spy-tile .spy-tc-price b { font-size: 15px; } .spy-tile .spy-tc-when { font-size: 11.5px; } }

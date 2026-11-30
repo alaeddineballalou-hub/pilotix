@@ -36,6 +36,12 @@ interface DemoAd {
   relevant?: boolean;
   /** the AI thinks it sells another of the shop's products (« Autre produit » is its advice in « Tous ») */
   otherSku?: string;
+  /** sorted by a person: Identique or Similaire on its product (its shop is then a competitor of that product) */
+  sorted?: 'same' | 'like';
+  /** « Garder »: saved by a person, `days` ago */
+  kept?: number;
+  /** stopped on Facebook (not seen in the last search) */
+  stopped?: boolean;
   /** what the shop changed since the search before (« Modifiée »), `days` ago */
   changed?: { days: number; price?: { from: number; to: number }; text?: boolean };
   page: string;
@@ -74,7 +80,7 @@ const ADS: DemoAd[] = [
     body: 'Poussette t9der t’tla3 biha f tobis w tramway 🚋\nخفيفة 6 كيلو برك، livraison 58 wilaya', link: 'https://kidsstore213.mylightfunnels.com/poussette', linkType: 'site', platform: 'LightFunnels', cta: 'Acheter', same: true, colors: ['#3B3B98', '#1B1464'],
     ai: { hook: 'Montée dans le tramway avec la poussette', angle: 'Légère pour les transports', offer: '12 900 DA', keep: 'Une situation de vie réelle (bus, tramway)', weak: 'Le prix n’apparaît pas dans la vidéo' },
     site: { price: null, oldPrice: null, wilayas: null, stopdesk: false, whatsapp: false, blocked: 'wall' }, manual: { price: 12900, oldPrice: null, via: 'chrome', days: 1 },
-    pageRead: { offers: ['2e poussette à -20 %', 'Ombrelle offerte'], delivery: 0, deliveryNote: 'Gratuite à Alger, 48 h', whyUs: ['Garantie 6 mois', 'Paiement à la livraison', 'Échange sous 7 jours'] } },
+    pageRead: { offers: ['2e poussette à -20 %', 'Ombrelle offerte'], delivery: 0, deliveryNote: 'Gratuite à Alger, 48 h', whyUs: ['Garantie 6 mois', 'Paiement à la livraison', 'Échange sous 7 jours'] }, sorted: 'same' },
   { sku: 'PX-POU', glyph: 'pou', page: 'Maison Bébé Algérie', pageId: '900000000000103', days: 38, copies: 2, platforms: ['FACEBOOK', 'INSTAGRAM'], video: false, price: 13900, head: 'Poussette canne 6,2 kg',
     body: 'Poussette canne ultra-légère 6,2 kg, pliage compact ✅\n13 900 DA, livraison 58 wilayas, paiement à la livraison', link: 'https://maisonbebe-dz.myshopify.com/products/poussette-canne', linkType: 'site', platform: 'Shopify', cta: 'Voir l’offre', same: true, colors: ['#C05C7E', '#7A2E4C'],
     ai: { hook: 'Le poids précis (6,2 kg) en titre', angle: 'Légèreté en ville', offer: '13 900 DA', keep: 'Un chiffre précis rassure plus que « légère »', weak: 'Texte seulement en français' },
@@ -82,7 +88,19 @@ const ADS: DemoAd[] = [
   { sku: 'PX-POU', glyph: 'pou', page: 'Prix Choc Bébé', pageId: '900000000000104', days: 6, copies: 7, platforms: ['FACEBOOK', 'INSTAGRAM', 'MESSENGER'], video: false, price: 10900, old: 14900, head: 'تخفيض كبير 🔥',
     body: 'تخفيض كبير 🔥 عربة أطفال 10900 دج بدل 14900 دج\nالكمية محدودة، التوصيل لجميع الولايات', link: 'https://prixchoc.foorweb.store/poussette', linkType: 'site', platform: 'Foorweb', cta: 'Commander', same: true, colors: ['#2E7D6B', '#174F45'],
     ai: { hook: 'Grosse réduction en titre', angle: 'Le prix le plus bas', offer: '10 900 DA au lieu de 14 900', keep: 'Le prix barré bien visible', weak: 'Guerre des prix : marge très faible' },
-    site: { price: 10900, oldPrice: 14900, wilayas: 69, stopdesk: true, whatsapp: true } },
+    site: { price: 10900, oldPrice: 14900, wilayas: 69, stopdesk: true, whatsapp: true }, sorted: 'same', kept: 4 },
+  { sku: 'PX-POU', glyph: 'pou', page: 'Prix Choc Bébé', pageId: '900000000000104', days: 3, copies: 2, platforms: ['FACEBOOK', 'INSTAGRAM'], video: true, price: 10900, head: 'عربة + غطاء هدية 🎁',
+    body: 'عربة أطفال + غطاء المطر هدية 🎁 10900 دج\nالتوصيل لجميع الولايات والدفع عند الاستلام', link: 'https://prixchoc.foorweb.store/poussette-cadeau', linkType: 'site', platform: 'Foorweb', cta: 'Commander', same: true, colors: ['#2E7D6B', '#174F45'],
+    ai: { hook: 'Un cadeau dès la première ligne', angle: 'Plus pour le même prix', offer: '10 900 DA + protection pluie', keep: 'Le cadeau plutôt qu’une baisse de prix', weak: 'Pas de preuve d’usage' }, sorted: 'same' },
+  { sku: 'PX-POU', glyph: 'pou', page: 'Prix Choc Bébé', pageId: '900000000000104', days: 2, copies: 1, platforms: ['FACEBOOK', 'MESSENGER'], video: true, price: 11500, head: 'ابعثلنا ميساج 📩',
+    body: 'عربة خفيفة 11500 دج 📩 ابعثلنا ميساج نجاوبوك في الحين', link: null, linkType: 'messenger', cta: 'Envoyer un message', same: true, colors: ['#2E7D6B', '#174F45'],
+    ai: { hook: 'Réponse rapide promise', angle: 'Commander en message', offer: '11 500 DA', keep: '—', weak: 'Le prix plus haut que sa pub à 10 900' }, sorted: 'same' },
+  { sku: 'PX-POU', glyph: 'pou', page: 'Prix Choc Bébé', pageId: '900000000000104', days: 9, copies: 3, platforms: ['FACEBOOK', 'INSTAGRAM'], video: true, price: 19900, head: 'عربة توأم 👶👶',
+    body: 'عربة توأم 👶👶 19900 دج فقط\nالتوصيل لجميع الولايات', link: 'https://prixchoc.foorweb.store/poussette-double', linkType: 'site', platform: 'Foorweb', cta: 'Commander', same: false, colors: ['#2E7D6B', '#174F45'],
+    ai: { hook: 'Deux bébés, une poussette', angle: 'Les jumeaux', offer: '19 900 DA', keep: 'Un produit proche que vous ne vendez pas', weak: 'Une poussette double : un autre produit' }, sorted: 'like' },
+  { sku: 'PX-POU', glyph: 'pou', page: 'Prix Choc Bébé', pageId: '900000000000104', days: 14, copies: 1, platforms: ['FACEBOOK'], video: false, price: 32900, head: 'عربة + كرسي السيارة', stopped: true,
+    body: 'عربة + كرسي السيارة 3 في 1 بـ 32900 دج', link: 'https://prixchoc.foorweb.store/trio', linkType: 'site', platform: 'Foorweb', cta: 'Commander', same: false, colors: ['#3F5F57', '#22352F'],
+    ai: { hook: 'Trois en un', angle: 'Tout pour sortir', offer: '32 900 DA', keep: '—', weak: 'Arrêtée après 14 jours' }, sorted: 'like' },
   { sku: 'PX-POU', glyph: 'pou', page: 'Baby Shop Sétif', pageId: '900000000000105', days: 21, copies: 1, platforms: ['FACEBOOK'], video: true, price: 12500, head: 'خفيفة بزاف 🪶',
     body: 'poussette khfifa bezzaf 🪶 12500 دج\nكونتاكتينا واتساب', link: 'https://wa.me/213555000105', linkType: 'whatsapp', cta: 'WhatsApp', same: true, colors: ['#6D28D9', '#3B1580'],
     ai: { hook: 'Le poids montré sur une balance', angle: 'Légèreté', offer: '12 500 DA', keep: 'La balance comme preuve', weak: 'Commande seulement par WhatsApp' } },
@@ -215,8 +233,9 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
     const pageRead = a.pageRead ? { at: day(a.manual?.days ?? 1), ...a.pageRead, ai: true } : null;
     await db.query(
       `INSERT INTO spy_ads (product_id, gkey, ad_id, ad_ids, source, page_id, page_name, body, link_url, link_type, platform, cta, platforms, is_video, media,
-                            copies, started_at, first_seen, last_seen, active, own, keyword, price, old_price, relevant, same, ai, site, manual, page_read, changed)
-       VALUES ($1,$2,$3,$4,'demo',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,true,$19,$20,$21,$22,$28,$23,$24,$25,$26,$27,$29) ON CONFLICT DO NOTHING`,
+                            copies, started_at, first_seen, last_seen, active, own, keyword, price, old_price, relevant, same, ai, site, manual, page_read, changed,
+                            tag, sorted_at, kept_at)
+       VALUES ($1,$2,$3,$4,'demo',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$30,$19,$20,$21,$22,$28,$23,$24,$25,$26,$27,$29,$31,$32,$33) ON CONFLICT DO NOTHING`,
       [
         productId,
         `${a.pageId}#demo${n}`,
@@ -235,7 +254,7 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
         a.copies,
         day(a.days),
         day(Math.min(a.days, 3)),
-        day(0),
+        day(a.stopped ? 2 : 0),
         !!a.own,
         KEYWORDS[a.sku][0].q,
         a.price,
@@ -247,6 +266,10 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
         pageRead ? JSON.stringify(pageRead) : null,
         a.relevant ?? true,
         a.changed ? JSON.stringify({ at: day(a.changed.days), price: a.changed.price, text: a.changed.text }) : null,
+        !a.stopped,
+        a.sorted ?? null,
+        a.sorted ? day(5) : null,
+        a.kept !== undefined ? day(a.kept) : null,
       ],
     );
   }
@@ -281,11 +304,9 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
        ($3, 'stopped', 'Prix Choc Bébé', $5, '{}')`,
     [day(6), day(1), day(3), pou, lit],
   );
-  // the shop's own tag, on a competitor it watches closely (the AI's Identique / Ressemble on the others)
+  // the shop's own tag, on a competitor it watches closely (Identique / Similaire on the others)
   await db.query(`INSERT INTO settings (key, value) VALUES ('spy_tags', $1) ON CONFLICT (key) DO NOTHING`, [JSON.stringify([{ id: 't:demo1', label: 'Concurrent direct' }])]);
-  await db.query(`UPDATE spy_ads SET tag = 't:demo1', sorted_at = $2 WHERE page_name = 'Prix Choc Bébé' AND product_id = $1 AND tag IS NULL`, [pou, day(5)]);
-  // Kids Store 213 was sorted Identique on the stroller
-  await db.query(`UPDATE spy_ads SET tag = 'same', sorted_at = $2 WHERE page_name = 'Kids Store 213' AND product_id = $1 AND tag IS NULL`, [pou, day(5)]);
+  await db.query(`UPDATE spy_ads SET tag = 't:demo1', sorted_at = $2 WHERE page_name = 'Bébé Confort DZ' AND product_id = $1 AND tag IS NULL`, [lit, day(5)]);
   // the videos: the demo's own short film of each product (it comes with the app), and Pilotix's copy for the ads of each
   // product's own competitors and of the sorted ones, as the server keeps them
   for (const [sku, productId] of ids) {
@@ -294,6 +315,6 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
   }
   await db.query(
     `UPDATE spy_ads a SET video_copy = 'demo' WHERE is_video AND source = 'demo' AND NOT own AND (relevant IS NOT FALSE OR tag = 'nohave')
-       AND ((tag IS NOT NULL AND tag <> 'other') OR EXISTS (SELECT 1 FROM spy_comp c WHERE c.product_id = a.product_id AND c.page_key = a.page_id))`,
+       AND ((tag IS NOT NULL AND tag <> 'other') OR kept_at IS NOT NULL OR EXISTS (SELECT 1 FROM spy_comp c WHERE c.product_id = a.product_id AND c.page_key = a.page_id))`,
   );
 }
