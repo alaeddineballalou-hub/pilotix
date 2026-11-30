@@ -419,6 +419,23 @@ export interface SpyComp {
   fresh: number;
   since: string;
 }
+/** « Par concurrent » (30 Nov 2026): a shop that is a competitor of at least one product, or kept with « On ne l'a pas ». */
+export interface SpyShop {
+  pageKey: string;
+  pageName: string;
+  /** the products it is a competitor of */
+  products: { id: number; name: string; how: SpyComp['how'] }[];
+  /** its ads seen in AI Spy, all products together (each ad once; « Pas intéressé » ones apart) */
+  online: number;
+  stopped: number;
+  /** days online of its oldest ad */
+  oldest: number;
+}
+/** One of a shop's ads, with the product it is on (« Par concurrent »). */
+export interface SpyShopAd extends SpyAd {
+  productId: number;
+  product: string;
+}
 export interface SpyBrief {
   summary: string;
   hooks: { ar: string; fr: string }[];
@@ -708,6 +725,70 @@ async function removeComp(ctx: Ctx, productId: number, pageKey: string): Promise
        WHERE product_id = $1 AND gkey = ANY($2)`,
       [productId, back],
     );
+}
+
+// ---------------------------------------------------------------- « Par concurrent »
+/** How sure a row says where an ad belongs: a person's Identique, Similaire, own tag, « On ne l'a pas », then not sorted. */
+const sortRank = (r: { tag?: unknown; sorted_at?: unknown }) =>
+  r.tag === 'same' ? 0 : r.tag === 'like' ? 1 : typeof r.tag === 'string' && r.tag.startsWith('t:') ? 2 : r.tag === 'nohave' ? 3 : 4;
+
+/** One shop's ads, all products together, each ad once (the row that says best where it belongs). */
+async function shopAds(ctx: Ctx, pageKey: string): Promise<SpyShopAd[]> {
+  await movedFollows(ctx);
+  const rows = await ctx.db.query(
+    `SELECT a.*, p.name AS product_name FROM spy_ads a JOIN products p ON p.id = a.product_id
+     WHERE NOT a.own AND a.tag IS DISTINCT FROM 'other' AND (a.page_id = $1 OR a.page_id IS NULL OR a.page_id = '')
+     ORDER BY a.last_seen DESC LIMIT 600`,
+    [pageKey.startsWith('n:') ? '' : pageKey],
+  );
+  const best = new Map<string, any>();
+  for (const r of rows) {
+    if (pageKeyOf(r) !== pageKey) continue;
+    const b = best.get(str(r.gkey));
+    if (!b || sortRank(r) < sortRank(b)) best.set(str(r.gkey), r);
+  }
+  const comps = await ctx.db.query(`SELECT product_id FROM spy_comp WHERE page_key = $1`, [pageKey]);
+  const compOf = new Set(comps.map((c: any) => num(c.product_id)));
+  const now = ctx.now();
+  const api = publicApi(ctx);
+  return [...best.values()]
+    .map((r: any) => ({ ...rowToAd(r, now, compOf.has(num(r.product_id)) ? new Set([pageKey]) : new Set<string>(), 0, api), productId: num(r.product_id), product: str(r.product_name) }))
+    .sort((a, b) => Number(b.active) - Number(a.active) || Date.parse(b.lastSeen) - Date.parse(a.lastSeen) || b.days - a.days);
+}
+
+/** The shops of « Par concurrent »: competitors of a product, or kept with « On ne l'a pas ». */
+async function shopsList(ctx: Ctx): Promise<SpyShop[]> {
+  await movedFollows(ctx);
+  const shops = new Map<string, SpyShop>();
+  const get = (key: string, name: string) => {
+    let s = shops.get(key);
+    if (!s) shops.set(key, (s = { pageKey: key, pageName: name, products: [], online: 0, stopped: 0, oldest: 0 }));
+    if (!s.pageName && name) s.pageName = name;
+    return s;
+  };
+  for (const c of await ctx.db.query(
+    `SELECT c.page_key, c.page_name, c.product_id, c.how, p.name AS product FROM spy_comp c JOIN products p ON p.id = c.product_id ORDER BY c.created_at`,
+  ))
+    get(str(c.page_key), str(c.page_name)).products.push({ id: num(c.product_id), name: str(c.product), how: str(c.how) as SpyComp['how'] });
+  for (const k of await ctx.db.query(`SELECT page_key, page_name FROM spy_shop`)) get(str(k.page_key), str(k.page_name));
+  if (!shops.size) return [];
+  // its ads, each once (a creative found for two products is one ad)
+  const now = ctx.now();
+  const seen = new Set<string>();
+  const ids = [...shops.keys()].filter((k) => !k.startsWith('n:'));
+  for (const r of await ctx.db.query(
+    `SELECT gkey, page_id, page_name, active, started_at, first_seen FROM spy_ads
+     WHERE NOT own AND tag IS DISTINCT FROM 'other' AND (page_id = ANY($1::text[]) OR page_id IS NULL OR page_id = '')`,
+    [ids],
+  )) {
+    const s = shops.get(pageKeyOf(r));
+    if (!s || seen.has(`${s.pageKey}|${str(r.gkey)}`)) continue;
+    seen.add(`${s.pageKey}|${str(r.gkey)}`);
+    if (r.active) s.online++;
+    else s.stopped++;
+    s.oldest = Math.max(s.oldest, Math.round((now - Date.parse(isoOrNull(r.started_at) ?? iso(r.first_seen))) / DAY));
+  }
+  return [...shops.values()].sort((a, b) => b.online - a.online || b.products.length - a.products.length || a.pageName.localeCompare(b.pageName));
 }
 
 // ---------------------------------------------------------------- niches
@@ -1583,6 +1664,12 @@ export const spyProcs = {
     if (!r.length) throw notFound('Pub introuvable');
     return { keptAt: isoOrNull(r[0].kept_at) };
   }),
+
+  /** « Par concurrent »: the shops that are competitors of a product (or kept with « On ne l'a pas »), all products together. */
+  'spy.shops': proc(['marketer'], z.object({}), async (ctx) => shopsList(ctx)),
+
+  /** « Par concurrent »: all of one shop's ads, running and stopped, each with the product it is on and how it is sorted. */
+  'spy.shop': proc(['marketer'], z.object({ pageKey: z.string().min(1).max(200) }), async (ctx, { pageKey }) => ({ ads: await shopAds(ctx, pageKey) })),
 
   /** « Retirer de ce produit »: the shop is no longer a competitor of this product; its ads go back to « Tous ». */
   'spy.compRemove': proc(['marketer'], z.object({ productId: id, pageKey: z.string().min(1).max(200) }), async (ctx, i) => {

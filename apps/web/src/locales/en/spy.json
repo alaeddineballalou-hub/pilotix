@@ -613,5 +613,42 @@
     "saved": "Ad saved for this product",
     "removed": "Ad removed from your saved ads",
     "filter": "Saved"
+  },
+  "vue": {
+    "label": "View",
+    "produit": "By product",
+    "concurrent": "By competitor",
+    "note": "His ads stay sorted by product: Same as…, Similar, not sorted yet"
+  },
+  "shops": {
+    "title": "My competitors",
+    "none": "No competitor yet.",
+    "noneHelp": "Sort the ads of “All” (Same, Similar…): the shop becomes a competitor of the product.",
+    "noProduct": "Kept with “We don’t have it”",
+    "online_one": "{{count}} online",
+    "online_other": "{{count}} online",
+    "seen_one": "{{count}} ad seen",
+    "seen_other": "{{count}} ads seen",
+    "oldest_one": "oldest: {{count}} day",
+    "oldest_other": "oldest: {{count}} days",
+    "compOf": "Competitor of:",
+    "goTab": "Open his tab in “{{product}}”",
+    "fb": "Facebook",
+    "status": "Status",
+    "st": {
+      "all": "All",
+      "on": "Online",
+      "off": "Stopped"
+    },
+    "search": "Search his ads (e.g. bed, هدية)…",
+    "noAds": "None of his ads is in AI Spy.",
+    "ran_one": "ran {{count}} day",
+    "ran_other": "ran {{count}} days",
+    "lab": {
+      "same": "Same as {{product}}",
+      "like": "Similar to {{product}} · you don’t sell it",
+      "nohave": "We don’t have it · kept with him",
+      "todo": "Not sorted yet · {{product}}"
+    }
   }
 }

@@ -38,7 +38,7 @@ export { findBySku } from './modules/catalog';
 export { HD_MIN_WIDTH, READY_CHECKS, readinessOf, syncReadiness, type ReadyCheck } from './modules/readiness';
 export { photoPageHtml } from './modules/photoshare';
 export { fromLibrary, NICHE_OTHER, SPY_SORTS } from './modules/spy';
-export type { RawAd, SpyAd, SpyBrief, SpyChange, SpyComp, SpyFinding, SpyKeyword, SpyProductRow, SpySettings, SpySite, SpySort, SpySource, SpyPageRead, ScorePart } from './modules/spy';
+export type { RawAd, SpyAd, SpyBrief, SpyChange, SpyComp, SpyFinding, SpyShop, SpyShopAd, SpyKeyword, SpyProductRow, SpySettings, SpySite, SpySort, SpySource, SpyPageRead, ScorePart } from './modules/spy';
 export { demoSnapshot, demoRestore } from './demoKeep';
 export type { DemoKeep } from './demoKeep';
 export type { PGliteLike } from './pglite';
