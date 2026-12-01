@@ -1094,6 +1094,12 @@ html body .qtbl td.px-c-status { text-align: center !important; }
 .qd6-reasons button.on { border-color: var(--c-bad-line); background: var(--c-bad-tint); color: var(--c-bad-ink); }
 .qd6-in { height: 36px !important; border: 1px solid var(--line) !important; border-radius: 9px !important; padding: 0 10px !important; font: inherit; font-size: 13px !important; }
 .qd6-acts { display: flex; gap: 8px; justify-content: flex-end; }
+/* « Pourquoi il annule ? » (the owner, 1 Dec 2026): two lines, its counter, red while too short */
+.qd6-why { display: flex; flex-direction: column; gap: 5px; }
+.qd6-in.qd6-wta { height: auto !important; min-height: 56px; padding: 8px 10px !important; resize: vertical; line-height: 1.4; }
+.qd6-in.qd6-wta:focus { border-color: #F28B1E !important; outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, #F7A823 25%, transparent); }
+.qd6-in.qd6-wta.bad { border-color: var(--c-bad-line) !important; }
+.qd6-cnt { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--muted); }
 .qd6-red { background: var(--c-bad-fill) !important; border-color: var(--c-bad-line) !important; color: #fff !important; }
 .qd6-reasons { gap: 5px; }
 .qd6-reasons button { padding: 3px 9px; font-size: 12px; }

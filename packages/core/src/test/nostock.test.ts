@@ -46,9 +46,9 @@ test('stock comes back: the oldest that can be served whole goes to « À prépa
   assert.deepEqual(await state(a), { conf_status: 'confirmed', follow_status: 'to_prepare' }, 'the oldest first');
   assert.equal((await state(b)).conf_status, 'no_stock');
   // a confirmed order cancelled gives its piece back: the next waiting one gets it
-  await call('orders.setConf', admin, { ids: [a], status: 'cancelled', reason: 'test' });
+  await call('orders.setConf', admin, { ids: [a], status: 'cancelled', reason: 'test', note: 'le client a dit non merci' });
   assert.deepEqual(await state(b), { conf_status: 'confirmed', follow_status: 'to_prepare' });
-  await call('orders.setConf', admin, { ids: [b], status: 'cancelled', reason: 'test' });
+  await call('orders.setConf', admin, { ids: [b], status: 'cancelled', reason: 'test', note: 'le client a dit non merci' });
 });
 
 test('an older order the stock cannot serve whole does not hold the newer ones back', async () => {
@@ -60,7 +60,7 @@ test('an older order the stock cannot serve whole does not hold the newer ones b
   assert.equal((await state(small)).conf_status, 'confirmed');
   await entry(2);
   assert.equal((await state(big)).conf_status, 'confirmed', '1 + 2 more: served whole');
-  for (const id of [big, small]) await call('orders.setConf', admin, { ids: [id], status: 'cancelled', reason: 'test' });
+  for (const id of [big, small]) await call('orders.setConf', admin, { ids: [id], status: 'cancelled', reason: 'test', note: 'le client a dit non merci' });
 });
 
 test('the « Sans stock » list: oldest first, days waited, late after the shop’s number of days', async () => {
@@ -109,6 +109,6 @@ test('stock comes back: the customer gets the « confirmed » message, like a co
   // the depot looks again: still one
   await call('depot.counts', karim, {});
   assert.deepEqual((await kinds()).filter((k) => k === 'confirmed'), ['confirmed']);
-  await call('orders.setConf', admin, { ids: [a], status: 'cancelled', reason: 'test' });
+  await call('orders.setConf', admin, { ids: [a], status: 'cancelled', reason: 'test', note: 'le client a dit non merci' });
   await call('notify.settings.save', admin, g.settings);
 });

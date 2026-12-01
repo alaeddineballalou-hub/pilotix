@@ -56,8 +56,8 @@ test('Confirmation › Statistiques, the Accueil and Landing pages › Abandonn�
   await db.query(`UPDATE orders SET came = 'recovered' WHERE id = $1`, [c]);
   await db.query(`UPDATE orders SET came = 'form' WHERE id = $1`, [d]);
   await call('orders.setConf', admin, { ids: [a], status: 'confirmed' });
-  await call('orders.setConf', admin, { ids: [b, d], status: 'cancelled', reason: 'price' });
-  await call('orders.setConf', admin, { ids: [c], status: 'fake', reason: 'test' });
+  await call('orders.setConf', admin, { ids: [b, d], status: 'cancelled', reason: 'price', note: 'le client a dit non merci' });
+  await call('orders.setConf', admin, { ids: [c], status: 'fake', reason: 'test', note: 'le client a dit non merci' });
   const aTotal = Number((await db.query('SELECT total FROM orders WHERE id = $1', [a]))[0].total);
 
   // Confirmation › Statistiques: the confirmed cart counts like any order, the 2 others are on their own line only

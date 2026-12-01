@@ -68,7 +68,7 @@ test('a role made here: from a role its maker has, never more than its maker, se
   assert.ok(!(await call('me.get', samira, {})).rights?.includes('act:orders.cancel'));
   const order = num((await db.query(`SELECT id FROM orders WHERE conf_status = 'new' AND NOT is_exchange ORDER BY id LIMIT 1`))[0].id);
   await db.query('UPDATE orders SET agent_id = $2 WHERE id = $1', [order, S]);
-  await assert.rejects(call('orders.setConf', samira, { ids: [order], status: 'cancelled', reason: 'price' }), /Utilisateurs › Rôles/);
+  await assert.rejects(call('orders.setConf', samira, { ids: [order], status: 'cancelled', reason: 'price', note: 'le client a dit non merci' }), /Utilisateurs › Rôles/);
   await call('orders.setConf', samira, { ids: [order], status: 'callback', nextCallAt: new Date(Date.now() + 3_600_000).toISOString() });
 
   // the cap follows its maker today: Yacine loses « Changer les produits », so does his role; plain Confirmation keeps it

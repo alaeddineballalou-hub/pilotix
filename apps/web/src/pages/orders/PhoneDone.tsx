@@ -934,11 +934,13 @@ function OrderRow({ o, kind, coKind, fee, why, lost, act, resp, showLastCall }: 
                 {t('orders.ph.quote', { v: lostLabel(t, lost.type, lost.reason) })}
               </span>
             )}
-            {/* what the team wrote when it cancelled (the owner, 1 Dec 2026) */}
-            {lost.note && (
+            {/* what the team wrote when it cancelled (the owner, 1 Dec 2026); asked and missing: said so (older orders) */}
+            {lost.note ? (
               <span className="pxn-tn" dir="auto">
                 {lost.note}
               </span>
+            ) : (
+              lost.asked && <span className="pxn-tn none">{t('orders.ph.noDesc')}</span>
             )}
           </>
         ) : (
@@ -998,7 +1000,7 @@ function useReasons(rows: Order[], kind: Kind, together: boolean): (o: Order) =>
   };
 }
 
-type LostWhy = { type: string; reason: string; note: string | null };
+type LostWhy = { type: string; reason: string; note: string | null; asked?: boolean };
 /**
  * Why each order of Annulé › À la confirmation was lost (the owner's type, its reason) and what the team wrote. Asked of
  * the shop of the list; with every seller together, of each seller for its own orders (ids repeat between shops).

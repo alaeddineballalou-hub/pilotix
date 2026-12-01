@@ -97,7 +97,7 @@ test('cancelled by mistake: reopened as it was (confirmed, back to « À prépar
   const o = await order();
   await call('orders.setConf', samira, { ids: [o.id], status: 'confirmed' });
   const before = await row(o.id);
-  await call('orders.setConf', samira, { ids: [o.id], status: 'cancelled', reason: 'price' });
+  await call('orders.setConf', samira, { ids: [o.id], status: 'cancelled', reason: 'price', note: 'le client a dit non merci' });
   assert.equal((await row(o.id)).conf_status, 'cancelled');
   const lc = await last(samira, o.id);
   assert.equal(lc.from, before.conf_status);

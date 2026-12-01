@@ -253,7 +253,7 @@ test('attack simulator: robots, pranks, competitors, refusers — and real custo
       return r;
     }));
     // the agents mark what they called as fake (« 🕵️ Concurrent »)
-    for (const oid of reached.slice(0, 10)) await call('orders.setConf', admin, { ids: [oid], status: 'fake', reason: '🕵️ Concurrent' });
+    for (const oid of reached.slice(0, 10)) await call('orders.setConf', admin, { ids: [oid], status: 'fake', reason: '🕵️ Concurrent', note: 'le client a dit non merci' });
     await run('Concurrent à la main', 'Équipe intelligente — après « 🕵️ Concurrent »', 'la même équipe continue après que les agents ont marqué 10 de leurs commandes', true, times(30, (k) => async () => {
       clock += int(30, 90) * 60_000;
       const m = team[k % 10];

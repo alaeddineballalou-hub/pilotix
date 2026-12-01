@@ -160,7 +160,7 @@ test('the server follows the boutique’s rights: buttons, tabs, pages, « en pl
     people: { [String(rania.session.profile.id)]: { on: ['act:orders.cancel'] } },
   });
   const s2 = await as(EMAILS.conf);
-  await assert.rejects(call('orders.setConf', s2, { ids: [order[0]], status: 'cancelled', reason: 'price' }), /Utilisateurs › Rôles/);
+  await assert.rejects(call('orders.setConf', s2, { ids: [order[0]], status: 'cancelled', reason: 'price', note: 'le client a dit non merci' }), /Utilisateurs › Rôles/);
   await call('orders.setConf', s2, { ids: [order[0]], status: 'callback', nextCallAt: new Date(Date.now() + 3_600_000).toISOString() });
   await assert.rejects(call('suivi.list', s2, { tab: 'swap' }), /Utilisateurs › Rôles/);
   await call('suivi.list', s2, { tab: 'enlivraison' });
@@ -172,7 +172,7 @@ test('the server follows the boutique’s rights: buttons, tabs, pages, « en pl
   await assert.rejects(call('orders.update', s2, { id: o.id, items: items.map((l: any, i: number) => (i === 0 ? { ...l, qty: l.qty + 1 } : l)) }), /produits/);
   // one person apart: Rania has « Annuler » back
   await db.query('UPDATE orders SET agent_id = $2 WHERE id = $1', [order[1], rania.session.profile.id]);
-  await call('orders.setConf', await as(EMAILS.conf2), { ids: [order[1]], status: 'cancelled', reason: 'price' });
+  await call('orders.setConf', await as(EMAILS.conf2), { ids: [order[1]], status: 'cancelled', reason: 'price', note: 'le client a dit non merci' });
   // the depot was given « Changer la société de livraison » en plus
   const kr = rightsOf({ id: karim.session.profile.id, roles: ['depot'] }, await boutiqueRights(db));
   assert.ok(kr.has('act:orders.company'));

@@ -63,7 +63,7 @@ test('an order « à préparer » (not picked yet) just changes: no alert', asyn
   const karim = await as(EMAILS.depot);
   const o = (await db.query(`SELECT id FROM orders WHERE follow_status = 'to_prepare' ORDER BY id LIMIT 2`));
   await call('orders.update', admin, { id: Number(o[0].id), address: 'Nouvelle adresse' });
-  await call('orders.setConf', admin, { ids: [Number(o[1].id)], status: 'cancelled', reason: 'Client a annulé' });
+  await call('orders.setConf', admin, { ids: [Number(o[1].id)], status: 'cancelled', reason: 'Client a annulé', note: 'le client a dit non merci' });
   assert.equal((await mine(karim, Number(o[0].id))).length, 0);
   assert.equal((await mine(karim, Number(o[1].id))).length, 0);
 });
@@ -74,7 +74,7 @@ test('a cancelled order: one scan of its label; only the chosen people get the a
   const t = await take('own');
   const o = { code: t.ownTracking };
   const id = t.id;
-  await call('orders.setConf', admin, { ids: [id], status: 'cancelled', reason: 'Client a annulé' });
+  await call('orders.setConf', admin, { ids: [id], status: 'cancelled', reason: 'Client a annulé', note: 'le client a dit non merci' });
   const a = (await mine(karim, id))[0];
   assert.ok(a);
   assert.equal(a.kind, 'cancel');
@@ -205,7 +205,7 @@ test('a cancelled parcel that never had a label: nothing to scan, « Colis retir
   const admin = await as(EMAILS.admin);
   const karim = await as(EMAILS.depot);
   const t = await take('zr');
-  await call('orders.setConf', admin, { ids: [t.id], status: 'cancelled', reason: 'Client a annulé' });
+  await call('orders.setConf', admin, { ids: [t.id], status: 'cancelled', reason: 'Client a annulé', note: 'le client a dit non merci' });
   const a = (await mine(karim, t.id))[0];
   assert.ok(a);
   assert.equal(a.kind, 'cancel');
@@ -216,7 +216,7 @@ test('a cancelled parcel that never had a label: nothing to scan, « Colis retir
   assert.equal((await mine(karim, t.id)).length, 0);
   // a parcel with a label is never closed without its scan
   const u = await take('own');
-  await call('orders.setConf', admin, { ids: [u.id], status: 'cancelled', reason: 'Client a annulé' });
+  await call('orders.setConf', admin, { ids: [u.id], status: 'cancelled', reason: 'Client a annulé', note: 'le client a dit non merci' });
   const b = (await mine(karim, u.id))[0];
   await assert.rejects(call('depot.alertNoLabel', karim, { id: b.id }), /en scannant/);
   assert.equal(((await call('depot.alertScan', karim, { id: b.id, code: u.ownTracking })) as any).step, 'done');

@@ -1,7 +1,8 @@
 // Changing the confirmation status of one or more orders, with the small questions of the original:
 // callback / postponed → date (+2 h / tomorrow 10:00) + note; cancelled / fake / wrong number → reason + note.
 // Confirmed / confirmed without stock → the order form opens instead (check the order, then confirm).
-import { CANCEL_REASONS, CONF_NEEDS_REASON, ConfStatus, FAKE_REASONS } from '@pilotix/shared';
+import { CANCEL_REASONS, CONF_NEEDS_REASON, CONF_NEEDS_WHY, ConfStatus, FAKE_REASONS, WHY_MIN_WORDS, whyOk } from '@pilotix/shared';
+import { WhyBox } from './WhyBox';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -151,10 +152,13 @@ function AskDialog({ ask, onClose, onSubmit }: { ask: Ask; onClose: () => void; 
   /** a fake order: its own reasons (« concurrent » blocks the landing page's device for good) */
   const fake = ask.choice === 'fake';
   const reasons: readonly string[] = fake ? FAKE_REASONS : CANCEL_REASONS;
+  // a cancel or a fake says why, in a few words (the owner, 1 Dec 2026)
+  const needsWhy = (CONF_NEEDS_WHY as readonly string[]).includes(ask.choice);
   const title = ask.rows.length === 1 ? `${label} — ${ask.rows[0].ref}` : t('confirmation.askTitleMany', { label, n: ask.rows.length });
   const submit = async () => {
     if (isDate && !when) return setErr(t('confirmation.ask.needDate'));
     if (!isDate && !reason) return setErr(t('confirmation.ask.needReason'));
+    if (needsWhy && !whyOk(note)) return setErr(t('confirmation.d6.whyNeed', { n: WHY_MIN_WORDS }));
     setBusy(true);
     const reasonText = reason ? t(`status.${fake ? 'fakeReason' : 'cancelReason'}.${reason}`) : null;
     await onSubmit(isDate ? { nextCallAt: fromLocalInput(when), note: note.trim() || null } : { reason: reasonText, note: note.trim() || null });
@@ -207,9 +211,13 @@ function AskDialog({ ask, onClose, onSubmit }: { ask: Ask; onClose: () => void; 
             </select>
           </Field>
         )}
-        <Field label={t('common.note')}>
-          <input value={note} maxLength={1000} placeholder={t(isDate ? 'confirmation.ask.notePh' : 'confirmation.ask.detailPh')} onChange={(e) => setNote(e.target.value)} />
-        </Field>
+        {needsWhy ? (
+          <WhyBox fake={fake} note={note} onNote={(v) => (setNote(v), setErr(''))} max={1000} />
+        ) : (
+          <Field label={t('common.note')}>
+            <input value={note} maxLength={1000} placeholder={t(isDate ? 'confirmation.ask.notePh' : 'confirmation.ask.detailPh')} onChange={(e) => setNote(e.target.value)} />
+          </Field>
+        )}
         {err && <p className="form-err">{err}</p>}
         <button type="submit" hidden />
       </form>

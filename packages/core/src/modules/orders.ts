@@ -11,6 +11,9 @@ import {
   CONF_MOVES,
   CONF_STATUSES,
   LOST_TYPES,
+  WHY_MIN_WORDS,
+  whyOk,
+  CONF_NEEDS_WHY,
   CONF_TODO,
   ConfStatus,
   isAbandonedCheckout,
@@ -70,7 +73,7 @@ import { followConfSide, LANDING_CAME, newOrderWork } from './routing';
 import { checkMontageLines, MONTAGE_SKU, montageProductId, readMontage, shopMontageWilayas } from './montage';
 import { daysAgo, isLookup, LIST_DAYS, phoneHiddenFor, recentSql, seesEverything } from './oldphones';
 import { cancelDaySql, confChangedHintSql, confDaySql, deliveryDoneSql, deliveryOutcomeSql, followChangedHintSql } from './statusday';
-import { lostKind, teamNote } from './leadkind';
+import { AUTO_NO_ANSWER, lostKind, teamNote } from './leadkind';
 
 export const STOPDESK_NOTE = '🏬 Ce client a refusé 2 colis : livraison au bureau (stop-desk) uniquement. Proposez-lui le stop-desk le plus proche.';
 
@@ -1558,6 +1561,8 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
   await guardHands(ctx, input.ids);
   if (!undo && CONF_MOVES.needsDate.includes(input.status) && !input.nextCallAt) throw bad('Choisissez la date du prochain appel');
   if (!undo && CONF_MOVES.needsReason.includes(input.status) && !input.reason) throw bad('Indiquez la raison');
+  // the owner's rule (1 Dec 2026): a cancel by a person or a fake says why, so Terminé › Annulé always shows it
+  if (!undo && CONF_MOVES.needsWhy.includes(input.status) && !whyOk(input.note)) throw bad(`Écrivez pourquoi, en ${WHY_MIN_WORDS} mots au moins`);
   const me = ctx.session.profile.id;
   const calls = await getSetting(ctx.db, 'calls');
   /** the try at which the agent sends the customer the shop's first message (Management › Statuts, 3 at the start) */
@@ -2358,7 +2363,7 @@ function orderExtraProcs() {
      * (lostKind), and what the team wrote when it cancelled. Only orders the person may read in his lists.
      */
     'orders.lostWhy': proc([...ORDER_STAFF], z.object({ ids: z.array(id).max(500) }), async (ctx, i) => {
-      const out: Record<string, { type: string; reason: string; note: string | null }> = {};
+      const out: Record<string, { type: string; reason: string; note: string | null; asked: boolean }> = {};
       if (!i.ids.length || noOrderAccess(ctx)) return out;
       const own = onlyOwnDeliveries(ctx);
       const rows = await ctx.db.query(
@@ -2366,7 +2371,9 @@ function orderExtraProcs() {
           WHERE o.id = ANY($1) AND o.conf_status = ANY($2)${own ? ' AND o.livreur_id = $3' : ''}${andSql(listScopeSql(ctx))}`,
         own ? [i.ids, CONF_DONE_BAD, ctx.session.profile.id] : [i.ids, CONF_DONE_BAD],
       );
-      for (const r of rows) out[String(num(r.id))] = { ...lostKind(String(r.s), r.note, r.came), note: teamNote(r.note) };
+      // `asked`: a person cancelled it or marked it a fake (CONF_NEEDS_WHY), not Pilotix after the calls with no answer
+      for (const r of rows)
+        out[String(num(r.id))] = { ...lostKind(String(r.s), r.note, r.came), note: teamNote(r.note), asked: CONF_NEEDS_WHY.includes(r.s) && !AUTO_NO_ANSWER.test(r.note ?? '') };
       return out;
     }),
     /** The reason given for these orders: why they were cancelled at the confirmation (conf) or came back (back). */

@@ -495,6 +495,7 @@
     "others": "Autres motifs",
     "none": "Sans motif",
     "whyConf": "Raisons des annulations",
+    "noDesc": "Pas de description",
     "lost": {
       "noAnswer": "Client ne répond pas",
       "fake": "Fake",

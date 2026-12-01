@@ -3,7 +3,7 @@
 // same reason counts once whatever the language it was picked in (« Fake order » and « Fausse commande » were two lines).
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
-import { LOST_CLIENT, LOST_FAKE, LOST_TYPES } from '@pilotix/shared';
+import { LOST_CLIENT, LOST_FAKE, LOST_TYPES, whyOk, whyWords } from '@pilotix/shared';
 import { call, Ctx, Db } from '../index';
 import { lostKind, teamNote } from '../modules/leadkind';
 import { EMAILS, setup } from './harness';
@@ -65,9 +65,9 @@ test('orders.cancelReport: the 4 types add up to every order lost; each line’s
   const [a, b, c, d] = fresh.map((r: any) => Number(r.id));
   // « Autre » with what the client said; the same reason picked in English; an abandoned cart; a wrong number
   await call('orders.setConf', admin, { ids: [a], status: 'cancelled', reason: 'Autre', note: 'il a trouvé moins cher au marché' });
-  await call('orders.setConf', admin, { ids: [b], status: 'cancelled', reason: 'Other' });
+  await call('orders.setConf', admin, { ids: [b], status: 'cancelled', reason: 'Other', note: 'le client a dit non merci' });
   await db.query(`UPDATE orders SET came = 'abandoned' WHERE id = $1`, [c]);
-  await call('orders.setConf', admin, { ids: [c], status: 'cancelled', reason: 'Prix trop cher' });
+  await call('orders.setConf', admin, { ids: [c], status: 'cancelled', reason: 'Prix trop cher', note: 'le client a dit non merci' });
   await call('orders.setConf', admin, { ids: [d], status: 'wrong_number', reason: 'Faux numéro' });
 
   const from = new Date(Date.now() - 120 * 86_400_000).toISOString();
@@ -98,15 +98,55 @@ test('orders.cancelReport: the 4 types add up to every order lost; each line’s
   assert.ok((await list({ type: 'cart' })).rows.some((o: any) => o.id === c));
 
   // why each one was lost, and what the team wrote
+  // (`asked`: a person had to write why — not for a wrong number)
   const why: any = await call('orders.lostWhy', admin, { ids: [a, b, c, d] });
-  assert.deepEqual(why[String(a)], { type: 'client', reason: 'other', note: 'il a trouvé moins cher au marché' });
-  assert.deepEqual(why[String(b)], { type: 'client', reason: 'other', note: null });
+  assert.deepEqual(why[String(a)], { type: 'client', reason: 'other', note: 'il a trouvé moins cher au marché', asked: true });
+  assert.deepEqual(why[String(b)], { type: 'client', reason: 'other', note: 'le client a dit non merci', asked: true });
   assert.equal(why[String(c)].type, 'cart');
-  assert.deepEqual(why[String(d)], { type: 'fake', reason: 'wrong_number', note: null });
+  assert.deepEqual(why[String(d)], { type: 'fake', reason: 'wrong_number', note: null, asked: false });
   // an order not lost has no « why »; the people of Terminé only (like its report)
   const open = Number((await db.query(`SELECT id FROM orders WHERE conf_status = 'new' LIMIT 1`))[0].id);
   assert.deepEqual(await call('orders.lostWhy', admin, { ids: [open] }), {});
   await assert.rejects(call('orders.lostWhy', await as(EMAILS.livreur), { ids: [a, b] }), /Accès refusé/);
   // a store's confirmation agent: only his own orders (these were nobody's)
   await assert.rejects(call('orders.lostWhy', await as(EMAILS.conf), { ids: [a] }));
+});
+
+test('a person who cancels or marks a fake writes why, in 3 words at least (the owner, 1 Dec 2026)', async () => {
+  // words in any language; signs alone are no words
+  assert.equal(whyWords('Il a trouvé moins cher'), 5);
+  assert.equal(whyWords('  ok  ... !! '), 1);
+  assert.equal(whyWords('السعر غالي بزاف'), 3);
+  assert.ok(whyOk('trop cher pour lui') && !whyOk('trop cher') && !whyOk(null));
+
+  const admin = await as(EMAILS.admin);
+  const fresh = await db.query(`SELECT id FROM orders WHERE conf_status = 'new' AND agent_id IS NULL AND follow_status IS NULL AND NOT is_exchange ORDER BY id DESC LIMIT 5`);
+  const [a, b, c, d, e] = fresh.map((r: any) => Number(r.id));
+  const st = async (id: number) => (await db.query('SELECT conf_status FROM orders WHERE id = $1', [id]))[0].conf_status;
+  // « Client annule », « Panier abandonné », a fake: refused without it, or with too few words
+  await assert.rejects(call('orders.setConf', admin, { ids: [a], status: 'cancelled', reason: 'Prix trop cher' }), /Écrivez pourquoi/);
+  await assert.rejects(call('orders.setConf', admin, { ids: [a], status: 'cancelled', reason: 'Panier abandonné', note: 'trop cher' }), /Écrivez pourquoi/);
+  await assert.rejects(call('orders.setConf', admin, { ids: [b], status: 'fake', reason: 'Fausse commande', note: '   ' }), /Écrivez pourquoi/);
+  assert.equal(await st(a), 'new');
+  assert.equal(await st(b), 'new');
+  // the offline queue of the phones follows the same rule
+  const r: any = await call('orders.sync', admin, { actions: [{ clientId: 'why-sync-a', kind: 'conf', id: a, status: 'cancelled', reason: 'Prix trop cher' }] });
+  assert.equal(r.results[0].ok, false);
+  assert.equal(await st(a), 'new');
+  // with it: done
+  await call('orders.setConf', admin, { ids: [a], status: 'cancelled', reason: 'Prix trop cher', note: 'il le veut à 3000 DA' });
+  await call('orders.setConf', admin, { ids: [b], status: 'fake', reason: 'Fausse commande', note: 'le numéro est celui d’un voisin' });
+  assert.equal(await st(a), 'cancelled');
+  assert.equal(await st(b), 'fake');
+  // a wrong number and a duplicate need none
+  await call('orders.setConf', admin, { ids: [c], status: 'wrong_number', reason: 'Faux numéro' });
+  await call('orders.setConf', admin, { ids: [d], status: 'duplicate' });
+  assert.equal(await st(c), 'wrong_number');
+  assert.equal(await st(d), 'duplicate');
+  // « ↶ Annuler » of a cancel asks nothing
+  await call('orders.setConf', admin, { ids: [e], status: 'cancelled', reason: 'Autre', note: 'il ne veut plus du tout' });
+  const last: any = await call('orders.lastChange', admin, { id: e });
+  assert.ok(last);
+  await call('orders.undo', admin, { id: e });
+  assert.notEqual(await st(e), 'cancelled');
 });

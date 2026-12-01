@@ -60,7 +60,7 @@ test('trust: 1 refusal, 2 → stop-desk only, 3 → blacklisted by Pilotix, a pa
   assert.equal(home.customerStopdeskOnly, true);
   assert.match(home.internalNote ?? '', /stop-desk/);
   await assert.rejects(call('orders.setConf', admin, { ids: [home.id], status: 'confirmed' }), /stop-desk/);
-  await call('orders.setConf', admin, { ids: [home.id], status: 'cancelled', reason: 'test' });
+  await call('orders.setConf', admin, { ids: [home.id], status: 'cancelled', reason: 'test', note: 'le client a dit non merci' });
 
   // at the desk it goes; refused a 3rd time → blacklisted, automatically
   // at a bureau (chosen before confirming: the courier needs it)

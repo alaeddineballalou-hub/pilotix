@@ -46,7 +46,7 @@ test('an order « Commande suivante » gave is kept for its agent; another agent
   assert.equal(o.lockedBy?.id, samira.session.profile.id);
   // Rania's click is refused, the order does not move
   const before = (await db.query('SELECT conf_status FROM orders WHERE id = $1', [id]))[0].conf_status;
-  await assert.rejects(call('orders.setConf', rania, { ids: [id], status: 'cancelled', reason: 'Prix' }), /autre agent/);
+  await assert.rejects(call('orders.setConf', rania, { ids: [id], status: 'cancelled', reason: 'Prix', note: 'le client a dit non merci' }), /autre agent/);
   assert.equal((await db.query('SELECT conf_status FROM orders WHERE id = $1', [id]))[0].conf_status, before);
   // « Commande suivante » does not give it to Rania either
   for (let k = 0; k < 5; k++) {

@@ -175,7 +175,7 @@ test('statistics overview: a refusal is counted with its reason; « annulée aut
   const before: any = await call('confirmation.overview', mgr, range);
   const fee0 = before.refused.reasons.find((r: any) => r.code === 'fee')?.n ?? 0;
   // a real client: « Frais de livraison trop chers »
-  await call('orders.setConf', admin, { ids: [Number(two[0].id)], status: 'cancelled', reason: 'Frais de livraison trop chers' });
+  await call('orders.setConf', admin, { ids: [Number(two[0].id)], status: 'cancelled', reason: 'Frais de livraison trop chers', note: 'le client a dit non merci' });
   // no answer twice with « Annuler après 2 appels sans réponse »: cancelled by itself = an attack
   await db.query(`INSERT INTO settings (key, value) VALUES ('calls', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify({ ...DEFAULT_CALL_SETTINGS, cancelAfterNoAnswer: 2 })]);
   const noAnswerId = Number(two[1].id);
@@ -183,7 +183,7 @@ test('statistics overview: a refusal is counted with its reason; « annulée aut
   const reopen = await call('orders.reorderLink', admin, { id: noAnswerId }) as { token: string; path: string };
   await call('orders.setConf', admin, { ids: [noAnswerId], status: 'no_answer', messageSentVia: 'sms', reorderToken: reopen.token, note: `https://pilotix.online${reopen.path}` });
   // « N'a pas commandé »: the client never ordered = a fake
-  await call('orders.setConf', admin, { ids: [Number(two[2].id)], status: 'cancelled', reason: "N'a pas commandé" });
+  await call('orders.setConf', admin, { ids: [Number(two[2].id)], status: 'cancelled', reason: "N'a pas commandé", note: 'le client a dit non merci' });
   assert.equal((await db.query('SELECT conf_status FROM orders WHERE id = $1', [two[1].id]))[0].conf_status, 'cancelled');
   await db.query(`DELETE FROM settings WHERE key = 'calls'`);
   const after: any = await call('confirmation.overview', mgr, range);

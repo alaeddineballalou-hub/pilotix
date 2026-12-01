@@ -1,10 +1,11 @@
 // The open row of the queue (".qdetail"): notes, products (variant / qty / price), add a product,
 // delivery price and total, packs and linked products, save bar. Saved with orders.update (version check).
-import { CANCEL_REASONS, communeLabel, communeListOf, communeSearchText, CONF_TODO, findCommune, isAbandonedCheckout, normalizePhone, FOLLOW_LOCKED, Order, origOf, upsellOf, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
+import { CANCEL_REASONS, whyOk, communeLabel, communeListOf, communeSearchText, CONF_TODO, findCommune, isAbandonedCheckout, normalizePhone, FOLLOW_LOCKED, Order, origOf, upsellOf, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { rpc } from '../../lib/backend';
 import { defaultNext, useBarSlot } from './shared';
 import { AttemptMessageLock, finalAttempt, messageAttempt, type OpenedMessage } from './AttemptMessage';
+import { WhyBox } from './WhyBox';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -912,7 +913,7 @@ function BarPlace({ phone, children }: { phone?: boolean; children: ReactNode })
   return slot ? createPortal(<div className="qd6 qd6-ph">{children}</div>, slot) : null;
 }
 
-type Step = null | 'menu' | 'cancelled' | 'postponed' | 'callback' | 'try';
+type Step = null | 'menu' | 'cancelled' | 'fake' | 'competitor' | 'postponed' | 'callback' | 'try';
 /** "Changer le statut": a small menu opening upwards; Annulée asks the reason, Reportée the date, Rappel the date and hour. */
 /** A status picked in the menu, waiting for Enregistrer. */
 /** « Occupé » makes this order « Tentative 01 » (a « Nouvelle » or « À vérifier » one); on the others it only writes the call. */
@@ -952,18 +953,13 @@ function StatusMenu({ order, busy, error, pending, onPick, onConfirmAttempt }: {
   const shortDate = (d: string) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
   const nextTry = Math.min(30, (order.attempts || 0) + 1);
   const done = (p: Pend) => (onPick(p), setStep(null), setReason(''), setNote(''));
-  const pickAsk = (s: 'cancelled' | 'postponed' | 'callback') => {
+  const pickAsk = (s: 'cancelled' | 'fake' | 'competitor' | 'postponed' | 'callback') => {
     setStep(s);
     setReason('');
     setNote('');
     setWhen(s === 'callback' ? defaultNext('callback') : defaultNext('postponed').slice(0, 10));
   };
-  const direct = (status: 'busy' | 'duplicate' | 'wrong_number' | 'fake' | 'competitor' | 'try', message?: OpenedMessage) => {
-    if (status === 'competitor') {
-      // a fake order placed by a competitor: the device that sent it is blocked for good (landing pages)
-      const txt = t('status.fakeReason.competitor');
-      return done({ status: 'fake', label: `${label('fake')} · ${txt}`, tone: 'bad', cls: 'c-off', fn: () => rpc('orders.setConf', { ids: [order.id], status: 'fake', reason: txt }), ok: `${order.ref} → ${txt}` });
-    }
+  const direct = (status: 'busy' | 'duplicate' | 'wrong_number' | 'try', message?: OpenedMessage) => {
     if (status === 'try') {
       if (needsMessage && !message) {
         if (!order.phone) {
@@ -986,11 +982,18 @@ function StatusMenu({ order, busy, error, pending, onPick, onConfirmAttempt }: {
     // « Occupé » on a « Nouvelle » / « À vérifier » order: it becomes « Tentative 01 » (it counts as one call). The
     // status button keeps « Occupé » (the menu said « tentative 1 »); the message once saved says both.
     const shown = status === 'busy' && freshTry(order) ? `${label('busy')} · ${t('confirmation.try', { n: String(nextTry).padStart(2, '0') })}` : label(status);
-    done({ status, label: label(status), tone: soft ? 'ok' : 'bad', cls: status === 'busy' ? 'c-mid' : 'c-off', fn: () => rpc('orders.setConf', { ids: [order.id], status, reason: status === 'wrong_number' || status === 'fake' ? label(status) : null }), ok: `${order.ref} → ${shown}` });
+    done({ status, label: label(status), tone: soft ? 'ok' : 'bad', cls: status === 'busy' ? 'c-mid' : 'c-off', fn: () => rpc('orders.setConf', { ids: [order.id], status, reason: status === 'wrong_number' ? label(status) : null }), ok: `${order.ref} → ${shown}` });
   };
   const submitAsk = async () => {
+    if (step === 'fake' || step === 'competitor') {
+      // a fake says why too (the owner, 1 Dec 2026); a competitor's device is blocked for good (landing pages)
+      if (!whyOk(note)) return;
+      const txt = step === 'competitor' ? t('status.fakeReason.competitor') : label('fake');
+      const n = note.trim();
+      return done({ status: 'fake', label: step === 'competitor' ? `${label('fake')} · ${txt}` : txt, tone: 'bad', cls: 'c-off', fn: () => rpc('orders.setConf', { ids: [order.id], status: 'fake', reason: txt, note: n }), ok: `${order.ref} → ${txt}` });
+    }
     if (step === 'cancelled') {
-      if (!reason) return;
+      if (!reason || !whyOk(note)) return;
       const r = t(`status.cancelReason.${reason}`);
       const n = note.trim() || null;
       done({ status: 'cancelled', label: `${label('cancelled')} · ${r}`, tone: 'bad', cls: 'c-bad', fn: () => rpc('orders.setConf', { ids: [order.id], status: 'cancelled', reason: r, note: n }), ok: `${order.ref} → ${label('cancelled')}` });
@@ -1026,15 +1029,15 @@ function StatusMenu({ order, busy, error, pending, onPick, onConfirmAttempt }: {
               {item('cart', 'c-bad', t('status.cancelReason.abandoned_cart'), null, () => { pickAsk('cancelled'); setReason('abandoned_cart'); })}
               {item('xcircle', 'c-off', label('wrong_number'), null, () => direct('wrong_number'))}
               {item('copy', 'c-off', label('duplicate'), null, () => direct('duplicate'))}
-              {item('alert', 'c-off', label('fake'), null, () => direct('fake'))}
-              {item('flag', 'c-off', t('status.fakeReason.competitor'), t('confirmation.d6.competitorHint'), () => direct('competitor'))}
+              {item('alert', 'c-off', label('fake'), null, () => pickAsk('fake'))}
+              {item('flag', 'c-off', t('status.fakeReason.competitor'), t('confirmation.d6.competitorHint'), () => pickAsk('competitor'))}
             </>
           )}
         </div>
       )}
       {step === 'try' && <AttemptMessageLock phone={order.phone} orderId={order.id} message={note} onMessage={setNote}
         cancelling={cancelling} busy={busy} error={error} onFinish={(message) => direct('try', message)} />}
-      {(step === 'cancelled' || step === 'postponed' || step === 'callback') && (
+      {(step === 'cancelled' || step === 'fake' || step === 'competitor' || step === 'postponed' || step === 'callback') && (
         <form
           className="qd6-ask"
           onSubmit={(e) => {
@@ -1042,9 +1045,9 @@ function StatusMenu({ order, busy, error, pending, onPick, onConfirmAttempt }: {
             submitAsk();
           }}
         >
-          <div className={`qd6-askh ${step === 'cancelled' ? 'c-bad' : 'c-info'}`}>
-            <Icon name={step === 'cancelled' ? 'ban' : step === 'callback' ? 'timer' : 'calendar'} />
-            {t(`confirmation.d6.ask.${step}`)}
+          <div className={`qd6-askh ${step === 'cancelled' || step === 'fake' || step === 'competitor' ? 'c-bad' : 'c-info'}`}>
+            <Icon name={step === 'cancelled' ? 'ban' : step === 'fake' ? 'alert' : step === 'competitor' ? 'flag' : step === 'callback' ? 'timer' : 'calendar'} />
+            {step === 'fake' ? label('fake') : step === 'competitor' ? t('status.fakeReason.competitor') : t(`confirmation.d6.ask.${step}`)}
             <button type="button" className="linkish" onClick={() => setStep('menu')}>
               ‹ {t('common.back')}
             </button>
@@ -1060,20 +1063,25 @@ function StatusMenu({ order, busy, error, pending, onPick, onConfirmAttempt }: {
                 ))}
               </div>
             </>
-          ) : (
+          ) : step === 'fake' || step === 'competitor' ? null : (
             <>
               <span className="qd6-lab">{step === 'callback' ? t('confirmation.d6.callWhen') : t('confirmation.d6.postWhen')}</span>
               <input type={step === 'callback' ? 'datetime-local' : 'date'} className="qd6-in ltr" value={when} required onChange={(e) => setWhen(e.target.value)} aria-label={t(`confirmation.d6.ask.${step}`)} />
             </>
           )}
-          <input className="qd6-in" value={note} maxLength={300} placeholder={step === 'cancelled' ? t('confirmation.d6.detail') : t('confirmation.d6.noteOpt')} onChange={(e) => setNote(e.target.value)} />
+          {step === 'cancelled' || step === 'fake' || step === 'competitor' ? (
+            // why, in the client's words: always asked (the owner, 1 Dec 2026), Terminé › Annulé shows it
+            <WhyBox fake={step !== 'cancelled'} note={note} onNote={setNote} />
+          ) : (
+            <input className="qd6-in" value={note} maxLength={300} placeholder={t('confirmation.d6.noteOpt')} onChange={(e) => setNote(e.target.value)} />
+          )}
           <div className="qd6-acts">
             <button type="button" className="btn small" onClick={() => setStep('menu')}>
               {t('common.back')}
             </button>
-            {step === 'cancelled' ? (
-              <button type="submit" className="btn small danger qd6-red" disabled={busy || !reason}>
-                {t('confirmation.d6.ask.cancelled')}
+            {step === 'cancelled' || step === 'fake' || step === 'competitor' ? (
+              <button type="submit" className="btn small danger qd6-red" disabled={busy || (step === 'cancelled' && !reason) || !whyOk(note)}>
+                {step === 'cancelled' ? t('confirmation.d6.ask.cancelled') : t('confirmation.d6.markFake')}
               </button>
             ) : (
               <button type="submit" className="btn small primary" disabled={busy || !when}>

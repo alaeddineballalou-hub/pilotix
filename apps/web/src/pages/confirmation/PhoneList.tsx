@@ -1,6 +1,7 @@
 // Phones: the queue as compact cards (name, chrono, product, status, call button — in Confirmées ✏️ and ✕ instead);
 // a tap opens the whole order full screen, where every part of it can be changed (Detail in phone mode).
-import { CANCEL_REASONS, type Order } from '@pilotix/shared';
+import { CANCEL_REASONS, type Order, WHY_MIN_WORDS, whyOk } from '@pilotix/shared';
+import { WhyBox } from './WhyBox';
 import { useQueryClient } from '@tanstack/react-query';
 import { LastCallCell } from '../../ui/LastCallCell';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
@@ -113,10 +114,12 @@ function CancelAsk({ o, onClose }: { o: PRow; onClose: () => void }) {
   const submit = async () => {
     if (busy) return;
     if (!reason) return setErr(t('confirmation.ask.needReason'));
+    // why, in the client's words (the owner, 1 Dec 2026)
+    if (!whyOk(note)) return setErr(t('confirmation.d6.whyNeed', { n: WHY_MIN_WORDS }));
     setBusy(true);
     setErr('');
     try {
-      const r = await rpc('orders.setConf', { ids: [o.id], status: 'cancelled', reason: t(`status.cancelReason.${reason}`), note: note.trim() || null }, seller);
+      const r = await rpc('orders.setConf', { ids: [o.id], status: 'cancelled', reason: t(`status.cancelReason.${reason}`), note: note.trim() }, seller);
       const refresh = () => void qc.invalidateQueries();
       const said = `${o.ref} → ${t('status.conf.cancelled')}`;
       // « ↶ Annuler » goes to the store's own orders only (an order of another seller: no undo here)
@@ -141,7 +144,7 @@ function CancelAsk({ o, onClose }: { o: PRow; onClose: () => void }) {
           <button type="button" className="btn" onClick={onClose}>
             {t('confirmation.ask.back')}
           </button>
-          <button type="button" className="btn danger" disabled={busy || !reason} onClick={() => void submit()}>
+          <button type="button" className="btn danger" disabled={busy || !reason || !whyOk(note)} onClick={() => void submit()}>
             {t('confirmation.d6.ask.cancelled')}
           </button>
         </>
@@ -162,7 +165,7 @@ function CancelAsk({ o, onClose }: { o: PRow; onClose: () => void }) {
             </button>
           ))}
         </div>
-        <input className="qd6-in" value={note} maxLength={300} placeholder={t('confirmation.d6.detail')} aria-label={t('common.note')} onChange={(e) => setNote(e.target.value)} />
+        <WhyBox note={note} onNote={(v) => (setNote(v), setErr(''))} />
         {err && <p className="form-err">{err}</p>}
         <button type="submit" hidden />
       </form>

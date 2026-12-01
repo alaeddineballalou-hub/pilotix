@@ -1,6 +1,7 @@
 import { OrderNotes } from './OrderNotes';
 // The order card of the original app: a drawer on the right with Client, Produits, Livraison, Historique and every action.
-import { API_COURIER_KINDS, canSetFollow, CANCEL_REASONS, CONF_DONE_BAD, CONF_TONE, FAKE_REASONS, CONF_NEEDS_DATE, CONF_NEEDS_REASON, ConfStatus, FAIL_REASONS, FOLLOW_FINAL, FOLLOW_STATUSES, FollowStatus, Order, OrderEvent, RETURN_REASONS, CONF_CONFIRMED, FOLLOW_DELIVERED } from '@pilotix/shared';
+import { API_COURIER_KINDS, canSetFollow, CANCEL_REASONS, CONF_NEEDS_WHY, WHY_MIN_WORDS, whyOk, CONF_DONE_BAD, CONF_TONE, FAKE_REASONS, CONF_NEEDS_DATE, CONF_NEEDS_REASON, ConfStatus, FAIL_REASONS, FOLLOW_FINAL, FOLLOW_STATUSES, FollowStatus, Order, OrderEvent, RETURN_REASONS, CONF_CONFIRMED, FOLLOW_DELIVERED } from '@pilotix/shared';
+import { WhyBox } from '../confirmation/WhyBox';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -768,6 +769,7 @@ function ActionPanel({ o, panel, busy, companies, onCancel, run, onSendAfter }: 
   if (panel.kind === 'conf') {
     title = `${t(`status.conf.${panel.status}`)} — ${o.ref}`;
     const needsDate = CONF_NEEDS_DATE.includes(panel.status);
+    const needsWhy = CONF_NEEDS_WHY.includes(panel.status);
     const cancelling = panel.status === 'no_answer' && finalAttempt(o.attempts, limits.data?.cancelAfterNoAnswer ?? 0);
     const needsMessage = panel.status === 'no_answer' && (messageAttempt(o.attempts, limits.data?.messageAtTry ?? 3) || cancelling);
     if (needsMessage && o.phone) return <AttemptMessageLock
@@ -800,15 +802,21 @@ function ActionPanel({ o, panel, busy, companies, onCancel, run, onSendAfter }: 
             </select>
           </Field>
         )}
-        <Field label={t('common.note')}>
-          <input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder={needsDate ? t('orders.card.notePh') : t('orders.card.detail')} />
-        </Field>
+        {needsWhy ? (
+          // a cancel or a fake says why, in a few words (the owner, 1 Dec 2026)
+          <WhyBox fake={panel.status === 'fake'} note={note} onNote={setNote} max={1000} />
+        ) : (
+          <Field label={t('common.note')}>
+            <input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder={needsDate ? t('orders.card.notePh') : t('orders.card.detail')} />
+          </Field>
+        )}
       </>
     );
     danger = !needsDate && !needsMessage;
     okLabel = needsDate ? t('common.save') : t(`status.conf.${panel.status}`);
     submit = () => {
       if (reasons.length && !reason) return toast(t('orders.card.cancelReason'), 'bad');
+      if (needsWhy && !whyOk(note)) return toast(t('confirmation.d6.whyNeed', { n: WHY_MIN_WORDS }), 'bad');
       if (needsMessage) return toast(t('confirmation.attemptMessageOneOrder'), 'bad');
       const r = reason || (CONF_NEEDS_REASON.includes(panel.status) ? note.trim() || t(`status.conf.${panel.status}`) : null);
       run(() => rpc('orders.setConf', { ids: [o.id], status: panel.status, nextCallAt: needsDate ? fromLocalInput(date) : null, reason: r, note: reason ? note.trim() || null : null }), t(`status.conf.${panel.status}`), true);

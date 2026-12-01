@@ -32,7 +32,7 @@ test('orders.sync: a livreur or a marketer cannot change a confirmation status, 
   const o = await newOrder(conf);
   for (const email of [EMAILS.livreur, EMAILS.marketer]) {
     const ctx = await as(email);
-    const r: any = await call('orders.sync', ctx, { actions: [{ clientId: `audit-sync-${email}`, kind: 'conf', id: o.id, status: 'cancelled', reason: 'test' }] });
+    const r: any = await call('orders.sync', ctx, { actions: [{ clientId: `audit-sync-${email}`, kind: 'conf', id: o.id, status: 'cancelled', reason: 'test', note: 'le client a dit non merci' }] });
     assert.equal(r.results[0].ok, false, email);
   }
   assert.equal((await one('SELECT conf_status FROM orders WHERE id = $1', [o.id])).conf_status, 'new');
@@ -101,7 +101,7 @@ test('a cancelled order confirmed again goes back to the depot’s « À prépar
   const conf = await as(EMAILS.conf);
   const o = await newOrder(conf, { confirm: true });
   assert.equal(o.followStatus, 'to_prepare');
-  await call('orders.setConf', conf, { ids: [o.id], status: 'cancelled', reason: 'price' });
+  await call('orders.setConf', conf, { ids: [o.id], status: 'cancelled', reason: 'price', note: 'le client a dit non merci' });
   assert.equal((await one('SELECT follow_status FROM orders WHERE id = $1', [o.id])).follow_status, 'cancelled');
   await call('orders.setConf', conf, { ids: [o.id], status: 'confirmed' });
   assert.equal((await one('SELECT follow_status FROM orders WHERE id = $1', [o.id])).follow_status, 'to_prepare');

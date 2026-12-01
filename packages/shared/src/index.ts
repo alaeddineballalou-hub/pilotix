@@ -141,6 +141,16 @@ export const CONF_DONE_BAD: ConfStatus[] = ['cancelled', 'duplicate', 'wrong_num
 export const CONF_NEEDS_DATE: ConfStatus[] = ['callback', 'postponed'];
 /** Statuses that need a reason. */
 export const CONF_NEEDS_REASON: ConfStatus[] = ['cancelled', 'fake', 'wrong_number'];
+/**
+ * The owner's rule (1 Dec 2026): a person who cancels an order (« Client annule », « Panier abandonné ») or marks it a
+ * fake writes why, in at least WHY_MIN_WORDS words, so Terminé › Annulé always shows it. Never a wrong number, a
+ * duplicate, nor Pilotix's own cancel after the calls with no answer.
+ */
+export const CONF_NEEDS_WHY: ConfStatus[] = ['cancelled', 'fake'];
+export const WHY_MIN_WORDS = 3;
+/** the words of what a person wrote (letters or digits, in any language) */
+export const whyWords = (s: string | null | undefined): number => String(s ?? '').trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+export const whyOk = (s: string | null | undefined): boolean => whyWords(s) >= WHY_MIN_WORDS;
 
 export const FOLLOW_STATUSES = [
   'to_prepare', 'prepared', 'shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange',
@@ -239,12 +249,15 @@ export const CONF_MOVES: Readonly<{
   needsDate: readonly ConfStatus[];
   /** these need a reason (`CONF_NEEDS_REASON`) */
   needsReason: readonly ConfStatus[];
+  /** these need, from the person, why in a few words (`CONF_NEEDS_WHY`, `whyOk`) */
+  needsWhy: readonly ConfStatus[];
 }> = {
   openFollow: ['to_prepare', 'prepared', 'cancelled'],
   shippedTo: ['confirmed'],
   firstCallFrom: ['new', 'to_check'],
   needsDate: CONF_NEEDS_DATE,
   needsReason: CONF_NEEDS_REASON,
+  needsWhy: CONF_NEEDS_WHY,
 };
 export const SQL_CONF_OPEN_FOLLOW = sqlStatuses(CONF_MOVES.openFollow);
 /** « ↶ Annuler »: the depot's own steps, its managers undo them — what the depot may set, and « Annulée ». */

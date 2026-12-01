@@ -192,7 +192,7 @@ test('FakeOrder: an agent marks the order fake; Meta is told the browser, never 
   const o = await orderOf(f.phone);
   await mine(o.id);
   await db.query(`UPDATE meta_events SET status = 'sent' WHERE order_id = $1`, [o.id]); // its Lead left already
-  await call('orders.setConf', at(conf, t0 + MIN), { ids: [Number(o.id)], status: 'fake', reason: 'N’a pas commandé' });
+  await call('orders.setConf', at(conf, t0 + MIN), { ids: [Number(o.id)], status: 'fake', reason: 'N’a pas commandé', note: 'le client a dit non merci' });
   let ev = await events(`order_id = $1 AND event_name = 'FakeOrder'`, [o.id]);
   assert.equal(ev.length, 1);
   assert.equal(ev[0].event_id, `fake-${o.ref}`);
@@ -220,14 +220,14 @@ test('FakeOrder: a wrong click put right in time never reaches Meta; marked agai
   await call('landing.submit', at(admin, t0), f);
   const o = await orderOf(f.phone);
   await mine(o.id);
-  await call('orders.setConf', at(conf, t0), { ids: [Number(o.id)], status: 'fake', reason: 'Autre' });
+  await call('orders.setConf', at(conf, t0), { ids: [Number(o.id)], status: 'fake', reason: 'Autre', note: 'le client a dit non merci' });
   await call('orders.setConf', at(conf, t0 + 2 * MIN), { ids: [Number(o.id)], status: 'callback', nextCallAt: new Date(t0 + 3600_000).toISOString() });
   let ev = (await events(`order_id = $1 AND event_name = 'FakeOrder'`, [o.id]))[0];
   assert.deepEqual([ev.status, ev.error], ['skipped', 'Plus marquée fausse']);
   await run(t0 + FAKE_EVENT_DELAY_MS + 5 * MIN);
   assert.ok(!received().some((e) => e.event_id === `fake-${o.ref}`));
   // fake after all
-  await call('orders.setConf', at(conf, t0 + 30 * MIN), { ids: [Number(o.id)], status: 'fake', reason: 'Autre' });
+  await call('orders.setConf', at(conf, t0 + 30 * MIN), { ids: [Number(o.id)], status: 'fake', reason: 'Autre', note: 'le client a dit non merci' });
   ev = (await events(`order_id = $1 AND event_name = 'FakeOrder'`, [o.id]))[0];
   assert.equal(ev.status, 'queued');
   assert.equal(new Date(ev.send_after).getTime(), t0 + 30 * MIN + FAKE_EVENT_DELAY_MS);
@@ -245,8 +245,8 @@ test('Competitor: the reason « concurrent » names it; a browser Meta cannot re
   const [o, ob] = [await orderOf(f.phone), await orderOf(blind.phone)];
   await mine(o.id);
   await mine(ob.id);
-  await call('orders.setConf', at(conf, t0), { ids: [Number(o.id)], status: 'fake', reason: '🕵️ Concurrent' });
-  await call('orders.setConf', at(conf, t0), { ids: [Number(ob.id)], status: 'fake', reason: 'Autre' });
+  await call('orders.setConf', at(conf, t0), { ids: [Number(o.id)], status: 'fake', reason: '🕵️ Concurrent', note: 'le client a dit non merci' });
+  await call('orders.setConf', at(conf, t0), { ids: [Number(ob.id)], status: 'fake', reason: 'Autre', note: 'le client a dit non merci' });
   assert.deepEqual((await events(`order_id = $1 AND event_name IN ('FakeOrder','Competitor')`, [o.id])).map((e: any) => [e.event_name, e.event_id]), [['Competitor', `competitor-${o.ref}`]]);
   await run(t0 + FAKE_EVENT_DELAY_MS + MIN);
   const comp = received().find((e) => e.event_id === `competitor-${o.ref}`);
@@ -269,7 +269,7 @@ test('a blocked order nobody restored in a day: FakeOrder for its browser, once;
   await call('landing.submit', at(admin, t0), first);
   const fo = await orderOf(first.phone);
   await mine(fo.id);
-  await call('orders.setConf', at(conf, t0), { ids: [Number(fo.id)], status: 'fake', reason: '🕵️ Concurrent' });
+  await call('orders.setConf', at(conf, t0), { ids: [Number(fo.id)], status: 'fake', reason: '🕵️ Concurrent', note: 'le client a dit non merci' });
   const again = await human({ did }, testPhone(), t0);
   for (const x of [odd, bot, again]) await call('landing.submit', at(admin, t0 + MIN), x);
   const blocked = async (phone: string) => (await db.query(`SELECT * FROM landing_blocked WHERE phone = $1`, [phone]))[0];
@@ -370,13 +370,13 @@ test('TikTok too: the form (SubmitForm) and the delivered parcel (a custom « De
   const o2 = await orderOf(g.phone);
   await mine(o2.id);
   const t0 = Date.now();
-  await call('orders.setConf', at(conf, t0), { ids: [Number(o2.id)], status: 'fake', reason: 'faux numéro' } as any);
+  await call('orders.setConf', at(conf, t0), { ids: [Number(o2.id)], status: 'fake', reason: 'faux numéro', note: 'le client a dit non merci' } as any);
   assert.deepEqual((await events(`order_id = $1 AND event_name = 'FakeOrder'`, [o2.id])).map((e: any) => e.platform).sort(), ['meta', 'tiktok']);
   const h = await human(); // no TikTok cookie
   await call('landing.submit', admin, h);
   const o3 = await orderOf(h.phone);
   await mine(o3.id);
-  await call('orders.setConf', at(conf, t0), { ids: [Number(o3.id)], status: 'fake', reason: 'faux numéro' } as any);
+  await call('orders.setConf', at(conf, t0), { ids: [Number(o3.id)], status: 'fake', reason: 'faux numéro', note: 'le client a dit non merci' } as any);
   sent.length = 0;
   await run(t0 + FAKE_EVENT_DELAY_MS + MIN);
   const fakes = sent.filter((x) => x.action === 'tiktok').flatMap((x) => x.args.events).filter((e: any) => e.event === 'FakeOrder');
@@ -394,7 +394,7 @@ test('TikTok too: the form (SubmitForm) and the delivered parcel (a custom « De
   await call('landing.submit', admin, k);
   const o4 = await orderOf(k.phone);
   await mine(o4.id);
-  await call('orders.setConf', conf, { ids: [Number(o4.id)], status: 'fake', reason: 'faux numéro' } as any);
+  await call('orders.setConf', conf, { ids: [Number(o4.id)], status: 'fake', reason: 'faux numéro', note: 'le client a dit non merci' } as any);
   await call('orders.setConf', conf, { ids: [Number(o4.id)], status: 'new' } as any);
   assert.ok((await events(`order_id = $1 AND event_name = 'FakeOrder'`, [o4.id])).every((e: any) => e.status === 'skipped'));
   // a blocked order nobody restored in a day: TikTok is told when the browser carries its cookie; Meta's rule is unchanged

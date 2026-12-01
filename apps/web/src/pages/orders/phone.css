@@ -149,6 +149,7 @@ button.pxn-tr:focus-visible { outline: 2px solid #F7A823; outline-offset: -2px; 
 .pxn-dup .pxn-bl > span { color: var(--muted); }
 /* what the team wrote when it cancelled, under the reason (two lines at most) */
 .pxn-tn { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12.5px; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
+.pxn-tn.none { font-style: italic; color: color-mix(in srgb, var(--muted) 75%, var(--surface)); }
 .pxn-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--muted); }
 .pxn-foot b { font-size: 15px; color: var(--ink); white-space: nowrap; }
 
