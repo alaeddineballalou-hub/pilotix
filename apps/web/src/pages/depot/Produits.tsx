@@ -76,8 +76,9 @@ function DepotProduits({ sub, rest }: PageProps) {
 type Dialog = { kind: 'entry' | 'count' | 'loss' | 'alert' | 'transfer' | 'broken'; row: StockRowT } | null;
 type StockFilter = 'all' | 'low' | 'out' | 'hidden' | 'broken';
 const isHidden = (r: StockRowT) => !r.productActive || !r.variantActive;
-/** shown in « Tout »: on sale, or still physically in a depot, or promised to an order */
-const isListed = (r: StockRowT) => !isHidden(r) || r.qty !== 0 || r.reserved !== 0 || r.broken !== 0;
+/** shown in « Tout »: on sale, or still physically in a depot, promised to an order, with the company or coming back
+ *  (all of the line's « Total ») */
+const isListed = (r: StockRowT) => !isHidden(r) || r.qty !== 0 || r.reserved !== 0 || r.broken !== 0 || (r.onRoad ?? 0) !== 0 || (r.returning ?? 0) !== 0;
 const isLow = (r: StockRowT) => !isHidden(r) && r.available <= r.alertQty;
 const isOut = (r: StockRowT) => !isHidden(r) && r.available <= 0;
 /** pieces that came back broken, kept apart (never sold) */
@@ -85,9 +86,13 @@ const isBroken = (r: StockRowT) => r.broken > 0;
 
 type StockSort = 'name' | 'new' | 'value' | 'soon' | 'sleep';
 const STOCK_SORTS: StockSort[] = ['name', 'new', 'value', 'soon', 'sleep'];
-/** a product's line in « Stock »: what is left, what it is worth at the purchase price, what sold in 30 days, and how
- *  long what is left lasts at that speed — « out » (nothing left), « sleep » (none sold in 30 days), « low » (2 weeks
- *  or less), « ok » */
+/** « Total » of a line (the owner's Stock columns, 1 Dec 2026): all its stock — at the depot (Disponible + Réservé), with
+ *  the company or the livreur (« En cours ») and on the way back (« Retour ») */
+const totalOf = (r: StockRowT) => r.qty + (r.onRoad ?? 0) + (r.returning ?? 0);
+/** a product's line in « Stock »: where its pieces are (Disponible · Réservé · En cours · Retour, and their Total), what was
+ *  delivered since the start (Vendu), what the depot's pieces are worth at the purchase price — and, kept for the colour of
+ *  Disponible and the sorting, how long what is left lasts at the last 30 days' speed: « out » (nothing left), « sleep »
+ *  (none sold in 30 days), « low » (2 weeks or less), « ok » */
 function groupStats(productId: number, productName: string, rows: StockRowT[]) {
   const sum = (fn: (r: StockRowT) => number) => rows.reduce((v, r) => v + fn(r), 0);
   const available = sum((r) => r.available);
@@ -100,6 +105,10 @@ function groupStats(productId: number, productName: string, rows: StockRowT[]) {
     rows,
     available,
     reserved: sum((r) => r.reserved),
+    onRoad: sum((r) => r.onRoad ?? 0),
+    returning: sum((r) => r.returning ?? 0),
+    total: sum(totalOf),
+    delivered: sum((r) => r.delivered ?? 0),
     broken: sum((r) => r.broken),
     value: sum((r) => Math.max(0, r.qty) * r.cost),
     sold30,
@@ -190,9 +199,12 @@ function StockTab() {
             <div className="pd-ghead" aria-hidden="true">
               <span>{t('produits.stock.product')}</span>
               <span className="num">{t('produits.stock.available')}</span>
+              <span className="num">{t('produits.stock.reserved')}</span>
+              <span className="num">{t('produits.stock.onRoad')}</span>
+              <span className="num">{t('produits.stock.returning')}</span>
+              <span className="num">{t('produits.stock.total')}</span>
+              <span className="num">{t('produits.stock.sold')}</span>
               <span className="num">{t('produits.stock.value')}</span>
-              <span className="num">{t('produits.stock.sold30')}</span>
-              <span className="num">{t('produits.stock.lasts')}</span>
             </div>
             <div className="pd-rows pd-grows">
               {groups.map((group) => (
@@ -220,7 +232,6 @@ function StockTab() {
                             <b className="pd-gname">{group.productName}</b>
                             <small className="pd-gcount">
                               {t('produits.stock.groupVariants', { count: group.rows.length })}
-                              {group.reserved > 0 && <> · {t('produits.stock.reservedN', { n: n(group.reserved) })}</>}
                               {group.broken > 0 && <span className="bk"> · {t('produits.stock.brokenChip', { n: n(group.broken) })}</span>}
                             </small>
                           </span>
@@ -228,39 +239,43 @@ function StockTab() {
                         <span className={`pd-gq num ${group.state}`} data-l={t('produits.stock.available')}>
                           <b className="ltr">{n(group.available)}</b>
                         </span>
+                        <span className="pd-gr num" data-l={t('produits.stock.reserved')}>
+                          <span className="ltr">{n(group.reserved)}</span>
+                        </span>
+                        <span className="pd-go num" data-l={t('produits.stock.onRoad')}>
+                          <span className="ltr">{n(group.onRoad)}</span>
+                        </span>
+                        <span className="pd-gb num" data-l={t('produits.stock.returning')}>
+                          <span className="ltr">{n(group.returning)}</span>
+                        </span>
+                        <span className="pd-gt num" data-l={t('produits.stock.total')}>
+                          <b className="ltr">{n(group.total)}</b>
+                        </span>
+                        <span className="pd-gs num" data-l={t('produits.stock.sold')}>
+                          <span className="ltr">{n(group.delivered)}</span>
+                        </span>
                         <span className="pd-gv num" data-l={t('produits.stock.value')}>
                           <span className="ltr">{da(group.value)}</span>
-                        </span>
-                        <span className="pd-gs num" data-l={t('produits.stock.sold30')}>
-                          <span className="ltr">{n(group.sold30)}</span>
-                        </span>
-                        <span className="pd-gd num">
-                          <span className={`pd-pill ${group.state}`}>
-                            {group.state === 'out'
-                              ? t('produits.stock.dOut')
-                              : group.state === 'sleep'
-                                ? t('produits.stock.dSleep')
-                                : (group.days ?? 0) <= 60
-                                  ? t('produits.stock.dDays', { n: group.days })
-                                  : t('produits.stock.dMonths', { n: Math.round((group.days ?? 0) / 30) })}
-                          </span>
                         </span>
                       </button>
                     );
                   })()}
                   {expanded.has(group.productId) && (
-                    <div className={`pd-row pd-head pd-stock pd-vhead ${many ? 'many' : ''}`} aria-hidden="true">
+                    <div className={`pd-row pd-head pd-stock pd-s7 pd-vhead ${many ? 'many' : ''}`} aria-hidden="true">
                       <span>{t('produits.stock.variant')}</span>
                       {many && <span>{t('produits.stock.depot')}</span>}
-                      <span className="num">{t('produits.stock.inStock')}</span>
-                      <span className="num">{t('produits.stock.reserved')}</span>
                       <span className="num">{t('produits.stock.available')}</span>
-                      <span className="num">{t('produits.stock.cost')}</span>
+                      <span className="num">{t('produits.stock.reserved')}</span>
+                      <span className="num">{t('produits.stock.onRoad')}</span>
+                      <span className="num">{t('produits.stock.returning')}</span>
+                      <span className="num">{t('produits.stock.total')}</span>
+                      <span className="num">{t('produits.stock.sold')}</span>
+                      <span className="num">{t('produits.stock.value')}</span>
                       <span />
                     </div>
                   )}
                   {expanded.has(group.productId) && group.rows.map((r) => (
-                <div key={`${r.variantId}-${r.warehouseId}`} className={`pd-row pd-stock ${many ? 'many' : ''} ${isHidden(r) ? 'dim' : ''}`}>
+                <div key={`${r.variantId}-${r.warehouseId}`} className={`pd-row pd-stock pd-s7 ${many ? 'many' : ''} ${isHidden(r) ? 'dim' : ''}`}>
                   <span className="pd-name">
                     <b>{nameOf(r)}</b>
                     <small>
@@ -274,19 +289,28 @@ function StockTab() {
                     </small>
                   </span>
                   {many && <span className="pd-depot">{r.warehouseName}</span>}
-                  <span className="num pd-c pd-q" data-l={t('produits.stock.inStock')}>
-                    <span className="ltr">{n(r.qty)}</span>
-                  </span>
-                  <span className="num pd-c pd-r" data-l={t('produits.stock.reserved')}>
-                    <span className="ltr">{n(r.reserved)}</span>
-                  </span>
                   <span className="num pd-avail" data-l={t('produits.stock.available')}>
                     <b className={`ltr ${r.available <= 0 ? 'out' : r.available <= r.alertQty ? 'low' : ''}`}>{n(r.available)}</b>
                     <LevelBar available={r.available} alert={r.alertQty} />
                     {r.alertQty > 0 && <small>{t('produits.stock.alertAt', { n: r.alertQty })}</small>}
                   </span>
-                  <span className="num pd-c pd-cost" data-l={t('produits.stock.cost')}>
-                    <span className="ltr">{da(r.cost)}</span>
+                  <span className="num pd-c pd-r" data-l={t('produits.stock.reserved')}>
+                    <span className="ltr">{n(r.reserved)}</span>
+                  </span>
+                  <span className="num pd-c pd-o" data-l={t('produits.stock.onRoad')}>
+                    <span className="ltr">{n(r.onRoad ?? 0)}</span>
+                  </span>
+                  <span className="num pd-c pd-b" data-l={t('produits.stock.returning')}>
+                    <span className="ltr">{n(r.returning ?? 0)}</span>
+                  </span>
+                  <span className="num pd-c pd-t" data-l={t('produits.stock.total')}>
+                    <b className="ltr">{n(totalOf(r))}</b>
+                  </span>
+                  <span className="num pd-c pd-s" data-l={t('produits.stock.sold')}>
+                    <span className="ltr">{n(r.delivered ?? 0)}</span>
+                  </span>
+                  <span className="num pd-c pd-v" data-l={t('produits.stock.value')}>
+                    <span className="ltr">{da(Math.max(0, r.qty) * r.cost)}</span>
                   </span>
                   <span className="pd-acts">
 

@@ -1,5 +1,5 @@
 // Catalog, stock and depot: products & variants, stock per depot, movements, picking, returns and the parcel scanner.
-import { API_COURIER_KINDS, CALL_TEAM, FOLLOW_LOCKED, normalizePhone, Order, Pack, Page, SQL_FOLLOW_TO_PREPARE, StockRow, Warehouse } from '@pilotix/shared';
+import { API_COURIER_KINDS, CALL_TEAM, FOLLOW_LOCKED, normalizePhone, Order, Pack, Page, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, StockRow, Warehouse } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
@@ -229,23 +229,34 @@ export async function stockRows(db: Db, f: z.infer<typeof StockInput>): Promise<
      ORDER BY lower(p.name), lower(v.title), v.id, wh.is_default DESC, wh.id LIMIT 5000`,
     w.params,
   );
-  // how fast each line sells: pieces shipped to customers in the last 30 days, from its depot (the default one when the
-  // order has none), as « Alertes » counts them
+  // per line and depot (the default one when the order has none): how fast it sells — pieces shipped to customers in the
+  // last 30 days, as « Alertes » counts them — and where the pieces that left are now (the owner's Stock columns, 1 Dec
+  // 2026): « En cours » with the company or the livreur, « Retour » on the way back, « Vendu » delivered since the start
   const vids = [...new Set(rows.map((r: any) => num(r.variant_id)))];
-  const sold = vids.length
+  const out = vids.length
     ? await db.query(
-        `SELECT i.variant_id, COALESCE(o.warehouse_id, (SELECT id FROM warehouses WHERE active ORDER BY is_default DESC, id LIMIT 1)) AS wid, sum(i.qty)::int AS n
+        `SELECT i.variant_id, COALESCE(o.warehouse_id, (SELECT id FROM warehouses WHERE active ORDER BY is_default DESC, id LIMIT 1)) AS wid,
+                COALESCE(sum(i.qty) FILTER (WHERE o.shipped_at >= now() - interval '30 days'), 0)::int AS sold30,
+                COALESCE(sum(i.qty) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_ON_ROAD})), 0)::int AS on_road,
+                COALESCE(sum(i.qty) FILTER (WHERE o.follow_status = 'returning'), 0)::int AS returning,
+                COALESCE(sum(i.qty) FILTER (WHERE o.follow_status IN (${SQL_FOLLOW_DELIVERED})), 0)::int AS delivered
          FROM order_items i JOIN orders o ON o.id = i.order_id
-         WHERE i.variant_id = ANY($1) AND o.shipped_at >= now() - interval '30 days' GROUP BY 1, 2`,
+         WHERE i.variant_id = ANY($1)
+           AND (o.shipped_at >= now() - interval '30 days' OR o.follow_status IN (${SQL_FOLLOW_ON_ROAD}, 'returning', ${SQL_FOLLOW_DELIVERED}))
+         GROUP BY 1, 2`,
         [vids],
       )
     : [];
-  const S = new Map(sold.map((r: any) => [`${num(r.variant_id)}-${num(r.wid)}`, num(r.n)]));
+  const S = new Map(out.map((r: any) => [`${num(r.variant_id)}-${num(r.wid)}`, r]));
   return rows.map((r: any) => {
     const qty = num(r.qty);
     const reserved = num(r.reserved);
+    const o: any = S.get(`${num(r.variant_id)}-${num(r.wid)}`);
     return {
-      sold30: S.get(`${num(r.variant_id)}-${num(r.wid)}`) ?? 0,
+      sold30: num(o?.sold30),
+      onRoad: num(o?.on_road),
+      returning: num(o?.returning),
+      delivered: num(o?.delivered),
       variantId: num(r.variant_id),
       productId: num(r.product_id),
       productName: r.name,

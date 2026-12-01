@@ -652,6 +652,12 @@ export interface StockRow {
   broken: number;
   /** pieces shipped to customers from this depot in the last 30 days (how fast it sells) */
   sold30?: number;
+  /** « En cours »: pieces with the delivery company or the livreur now (FOLLOW_ON_ROAD) */
+  onRoad?: number;
+  /** « Retour »: pieces on their way back to the depot, not received yet (follow status `returning`) */
+  returning?: number;
+  /** « Vendu »: pieces delivered to customers, since the start (FOLLOW_DELIVERED) */
+  delivered?: number;
 }
 
 export interface Complaint {

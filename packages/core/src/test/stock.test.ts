@@ -374,3 +374,30 @@ test('making: off by default; a recipe takes its parts out of the depot and puts
   await call('stock.makingConfigSet', admin, { on: false });
   await call('making.saveRecipe', depot, { productId: fin.pid, parts: [] });
 });
+
+test('stock: where the pieces that left are — « En cours », « Retour », « Vendu » since the start (owner, 1 Dec 2026)', async () => {
+  const admin = await as(EMAILS.admin);
+  const wid = await mainDepot();
+  const [x] = await someVariants(1);
+  const row = async () => ((await call('catalog.stock', admin, { variantIds: [x.vid], warehouseId: wid })) as any[])[0];
+  const before = await row();
+  const o: any = await call('orders.create', admin, { customerName: 'Client stock', phone: '0661009901', wilayaId: 16, commune: 'Kouba', address: 'Rue', items: [{ productId: x.pid, variantId: x.vid, qty: 3 }] });
+  const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+  const at = async (follow: string | null, shippedAt: string | null) => {
+    await db.query('UPDATE orders SET warehouse_id = $2, follow_status = $3, shipped_at = $4 WHERE id = $1', [o.id, wid, follow, shippedAt]);
+    const r = await row();
+    return { onRoad: r.onRoad - before.onRoad, returning: r.returning - before.returning, delivered: r.delivered - before.delivered, sold30: r.sold30 - before.sold30, qty: r.qty - before.qty };
+  };
+  // with the company or the livreur (an alert too): « En cours », whenever it left
+  assert.deepEqual(await at('out_for_delivery', daysAgo(40)), { onRoad: 3, returning: 0, delivered: 0, sold30: 0, qty: 0 });
+  assert.deepEqual(await at('alert', daysAgo(2)), { onRoad: 3, returning: 0, delivered: 0, sold30: 3, qty: 0 });
+  // on its way back: « Retour », until the depot receives it
+  assert.deepEqual(await at('returning', daysAgo(40)), { onRoad: 0, returning: 3, delivered: 0, sold30: 0, qty: 0 });
+  // back at the depot: none of the three (the depot's stock counts it once received)
+  assert.deepEqual(await at('returned', daysAgo(40)), { onRoad: 0, returning: 0, delivered: 0, sold30: 0, qty: 0 });
+  // delivered: « Vendu » counts it even when it left more than 30 days ago
+  assert.deepEqual(await at('delivered', daysAgo(40)), { onRoad: 0, returning: 0, delivered: 3, sold30: 0, qty: 0 });
+  assert.deepEqual(await at('exchanged', daysAgo(1)), { onRoad: 0, returning: 0, delivered: 3, sold30: 3, qty: 0 });
+  // not shipped: nothing
+  assert.deepEqual(await at(null, null), { onRoad: 0, returning: 0, delivered: 0, sold30: 0, qty: 0 });
+});

@@ -776,13 +776,18 @@ a.chip.lp-nolp:hover { text-decoration: underline; }
 .pd-agrp-t small { font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .pd-agrp-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; padding: 4px 6px 6px; }
 
-/* « Stock »: one line per product — photo, what is left, its value at the purchase price, what sold in 30 days and how
-   long it lasts (a table on a computer, a card with its numbers under the name on a phone). */
-.pd-ghead, .pd-group.pd-g2 { display: grid; grid-template-columns: minmax(0, 1fr) 84px 130px 84px 104px; align-items: center; gap: 12px; }
-/* a middle width (tablet, a computer with the menu open): narrower numbers, the name keeps its room */
+/* « Stock »: one line per product — photo, where its pieces are (Disponible · Réservé · En cours · Retour), their Total,
+   what was delivered since the start (Vendu) and the depot's value at the purchase price (the owner's columns, 1 Dec
+   2026): a table on a computer, a card with its numbers under the name on a phone. */
+.pd-ghead, .pd-group.pd-g2 { display: grid; grid-template-columns: minmax(0, 1fr) 92px 80px 84px 80px 76px 76px 124px; align-items: center; gap: 12px; }
+/* a middle width (tablet, a computer with the menu open): narrower numbers, the name keeps its room, the column names
+   may take two lines */
 @container (min-width: 720px) and (max-width: 979px) {
-  .pd-ghead, .pd-group.pd-g2 { grid-template-columns: minmax(0, 1fr) 70px 112px 70px 92px; gap: 10px; }
+  .pd-ghead, .pd-group.pd-g2 { grid-template-columns: minmax(0, 1fr) 72px 58px 62px 58px 56px 56px 100px; gap: 8px; }
+  .pd-ghead > span.num { white-space: normal; overflow: visible; font-size: 11px; line-height: 1.2; }
 }
+.pd-gr, .pd-go, .pd-gb, .pd-gt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pd-gt b, .pd-s7 > .pd-t b { font-weight: 700; color: var(--ink); }
 .pd-ghead { padding: 9px 16px; color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: var(--raise); }
 .pd-ghead .num, .pd-g2 > .num { text-align: end; }
 .pd-gwho { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -814,22 +819,64 @@ a.chip.lp-nolp:hover { text-decoration: underline; }
 /* the stock list stays one product per line at every width (the tablet's two-card grid is for the variant rows) */
 .pd-rows.pd-grows { display: block; }
 .pd-rows.pd-grows > div > .pd-row:nth-child(odd) { border-inline-end: 0; }
-/* a card per product when the list itself is narrow (phone, tablet, a computer with the menu open) */
+/* a card per product when the list itself is narrow (phone, tablet, a computer with the menu open): the name, then where
+   the pieces are (4 numbers), then Total, Vendu and the value */
 @container (max-width: 719px) {
   .pd-ghead { display: none; }
-  .pd-group.pd-g2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr) auto; gap: 6px 10px; padding: 12px; }
-  .pd-g2 > .pd-gwho { grid-column: 1 / -1; }
-  .pd-g2 > .num { text-align: start; }
+  .pd-group.pd-g2 { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-areas: "who who who who" "q r o b" "t s v v"; gap: 8px 10px; padding: 12px; }
+  .pd-g2 > .pd-gwho { grid-area: who; }
+  .pd-g2 > .pd-gq { grid-area: q; }
+  .pd-g2 > .pd-gr { grid-area: r; }
+  .pd-g2 > .pd-go { grid-area: o; }
+  .pd-g2 > .pd-gb { grid-area: b; }
+  .pd-g2 > .pd-gt { grid-area: t; }
+  .pd-g2 > .pd-gs { grid-area: s; }
+  .pd-g2 > .pd-gv { grid-area: v; }
+  .pd-g2 > .num { text-align: start; min-width: 0; }
   .pd-g2 > .num[data-l]::before { display: block; color: var(--muted); font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pd-g2 > .pd-gd { align-self: center; }
   .pd-vhead { display: none; }
 }
 
-/* a small phone: the duration goes up next to the name, the three numbers share the line under it */
+/* a small phone: the same card, a little tighter */
 @container (max-width: 459px) {
-  .pd-group.pd-g2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr); }
-  .pd-g2 > .pd-gwho { grid-column: 1 / 3; grid-row: 1; }
-  .pd-g2 > .pd-gd { grid-column: 3; grid-row: 1; justify-self: end; }
+  .pd-group.pd-g2 { gap: 8px 6px; padding: 12px 10px; }
+}
+
+/* a variant's line under its product: the same columns (Disponible with its level bar), then « Entrée » and ⋯ */
+.pd-stock.pd-s7 { grid-template-columns: minmax(150px, 1fr) 96px repeat(5, 66px) 110px 124px; }
+.pd-stock.pd-s7.many { grid-template-columns: minmax(150px, 1fr) 100px 96px repeat(5, 66px) 110px 124px; }
+@container (min-width: 900px) and (max-width: 1099px) {
+  .pd-stock.pd-s7 { grid-template-columns: minmax(100px, 1fr) 80px repeat(5, 54px) 92px 124px; column-gap: 10px; }
+  .pd-stock.pd-s7.many { grid-template-columns: minmax(100px, 1fr) 86px 80px repeat(5, 54px) 92px 124px; column-gap: 10px; }
+  .pd-head.pd-s7 { font-size: 11px; }
+}
+/* a narrower list: a card per variant — name and Disponible, then Réservé · En cours · Retour · Total, then Vendu and the
+   value, then the buttons */
+@container (max-width: 899px) {
+  .pd-head.pd-s7 { display: none; }
+  .pd-stock.pd-s7, .pd-stock.pd-s7.many { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-areas: "name name name avail" "r o b t" "s s v v" "acts acts acts acts"; gap: 10px; padding-block: 14px; }
+  .pd-stock.pd-s7.many { grid-template-areas: "name name name avail" "depot depot depot depot" "r o b t" "s s v v" "acts acts acts acts"; }
+  .pd-s7 > .pd-name { grid-area: name; }
+  .pd-s7 > .pd-depot { grid-area: depot; margin-top: -6px; font-size: 12.5px; }
+  .pd-s7 > .pd-avail { grid-area: avail; align-self: start; }
+  .pd-s7 > .pd-avail > b { font-size: 22px; }
+  .pd-s7 > .pd-r { grid-area: r; }
+  .pd-s7 > .pd-o { grid-area: o; }
+  .pd-s7 > .pd-b { grid-area: b; }
+  .pd-s7 > .pd-t { grid-area: t; }
+  .pd-s7 > .pd-s { grid-area: s; }
+  .pd-s7 > .pd-v { grid-area: v; }
+  .pd-s7 > .pd-acts { grid-area: acts; justify-content: stretch; }
+  .pd-s7 > .pd-acts > .btn:not(.pd-more) { flex: 1; height: 40px; }
+  .pd-s7 > .pd-acts > .pd-more { width: 44px; height: 40px; }
+  .pd-s7 > .pd-c { display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: start !important; padding: 7px 10px; border-radius: 10px; background: var(--raise); }
+  .pd-s7 > .pd-c[data-l]::before { display: block; color: var(--muted); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+@container (max-width: 459px) {
+  .pd-stock.pd-s7, .pd-stock.pd-s7.many { gap: 8px 6px; }
+  .pd-s7 > .pd-c { padding: 6px 7px; }
+  /* a long name (« قيد التوصيل ») takes two lines rather than being cut */
+  .pd-s7 > .pd-c[data-l]::before { white-space: normal; overflow: visible; letter-spacing: 0; }
 }
 
 /* Montage: the switch, price/cost, where (Montage.tsx) */
