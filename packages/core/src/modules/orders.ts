@@ -426,8 +426,9 @@ export async function teamMembers(db: Db, teamId: string): Promise<number[]> {
 /**
  * `team`: the order lists people read (Commandes › Toutes les commandes, Livré, Annulé, the search): an agent manager
  * sees his team's orders there (listScopeSql). The work lists (Suivi, Confirmation) keep their queues.
+ * `countOnly`: only how many orders the list shows (`total`), no row read — a menu's number counted by its list itself.
  */
-export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: 'conf' | 'follow'; team?: boolean } = {}): Promise<Page<Order>> {
+export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: 'conf' | 'follow'; team?: boolean; countOnly?: boolean } = {}): Promise<Page<Order>> {
   if (noOrderAccess(ctx)) return { rows: [], total: 0, page: f.page, pageSize: f.pageSize };
   const w = new Where();
   if (onlyOwnDeliveries(ctx)) w.add('o.livreur_id = ?', ctx.session.profile.id);
@@ -518,6 +519,7 @@ export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: 'conf' 
   const all = recent ? { sql: w.sql, params: [...w.params] } : null;
   if (recent) w.add(recentSql(), daysAgo(ctx, LIST_DAYS));
   const total = num((await ctx.db.query(`SELECT count(*)::int AS n FROM orders o ${w.sql}`, w.params))[0]?.n);
+  if (opts.countOnly) return { rows: [], total, page: f.page, pageSize: f.pageSize };
   const whole = all ? { totalAll: num((await ctx.db.query(`SELECT count(*)::int AS n FROM orders o ${all.sql}`, all.params))[0]?.n) } : {};
   if (f.sort === 'score' && !onlyOwnDeliveries(ctx)) {
     // the score is not a column: the page's ids sorted by it in the database, then the orders read
@@ -2085,6 +2087,8 @@ async function menuAlerts(ctx: Ctx) {
 }
 /** The menu's SAV number: the open tickets this person's SAV page shows (sav.ts, which needs this file: read when used). */
 const menuSav = async (ctx: Ctx) => (await import('./sav')).savMenuCount(ctx);
+/** The menu's « En livraison » number: the parcels this person's En livraison page lists (suivi.ts › roadCount). */
+const menuRoad = async (ctx: Ctx) => (await import('./suivi')).roadCount(ctx);
 
 export async function orderCounts(ctx: Ctx) {
   const own = onlyOwnDeliveries(ctx);
@@ -2147,9 +2151,10 @@ export async function orderCounts(ctx: Ctx) {
       follow: obj(follow),
       sub: obj(subs),
       lateCalls: late,
-      // the menu's Suivi and SAV numbers: what the person's own pages show
+      // the menu's Suivi, SAV and En livraison numbers: what the person's own pages show
       alerts: await menuAlerts(ctx),
       sav: await menuSav(ctx),
+      enlivraison: await menuRoad(ctx),
       uncashed: 0,
       tickets: { toShip: 0, prepared: 0, onRoad: 0, uncashed: 0 },
       lowStock: 0,
@@ -2173,9 +2178,11 @@ export async function orderCounts(ctx: Ctx) {
   const lateCalls = num(
     (await ctx.db.query(`SELECT count(*)::int AS n FROM sales o WHERE conf_status = ANY($1) AND next_call_at IS NOT NULL AND next_call_at <= now()${andSql(q)}`, [CONF_TODO]))[0]?.n,
   );
-  // the menu's Suivi and SAV numbers: what the person's own pages show (an agent only hers, never the whole shop's)
+  // the menu's Suivi, SAV and En livraison numbers: what the person's own pages show (an agent only hers, never the whole
+  // shop's)
   const alerts = await menuAlerts(ctx);
   const sav = await menuSav(ctx);
+  const enlivraison = await menuRoad(ctx);
   const uncashed = num((await ctx.db.query(`SELECT count(*)::int AS n FROM sales WHERE follow_status='delivered' AND NOT cashed`))[0]?.n);
   const subs = await ctx.db.query<{ k: string; n: number }>(`SELECT sub_status AS k, count(*)::int AS n FROM sales WHERE sub_status IS NOT NULL GROUP BY 1`);
   const lowStock = seesPurchaseCosts(ctx) ? await lowStockCount(ctx.db) : 0;
@@ -2210,7 +2217,7 @@ export async function orderCounts(ctx: Ctx) {
   if (landing && !hasRole(ctx.session, 'marketer')) landing.noPage = 0;
   // Rendez-vous (a module): the bookings still to call, for the people who see the page
   const rdv = await rdvMenuCount(ctx);
-  return { conf: toObj(conf), follow: toObj(follow), sub: toObj(subs), lateCalls, alerts, sav, uncashed, tickets, lowStock, ai, landing, ...(rdv === undefined ? {} : { rdv }), all: num((await ctx.db.query('SELECT count(*)::int n FROM sales'))[0]?.n), lists: await listsOf(listScopeSql(ctx)) };
+  return { conf: toObj(conf), follow: toObj(follow), sub: toObj(subs), lateCalls, alerts, sav, enlivraison, uncashed, tickets, lowStock, ai, landing, ...(rdv === undefined ? {} : { rdv }), all: num((await ctx.db.query('SELECT count(*)::int n FROM sales'))[0]?.n), lists: await listsOf(listScopeSql(ctx)) };
 }
 
 // ---------------------------------------------------------------- order form, fees and the delivered report

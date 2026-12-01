@@ -11,7 +11,7 @@ import { assignNow, rotateTimes } from './assign';
 import { taskAgencies } from './agencies';
 import { tellDelegated } from './agencybell';
 import { cancelParcel, swapFees } from './delivery';
-import { addEvent, FollowInput, getOrder, listOrders, ListInput, PICKED_UP_SQL, setFollow, teamMembers, withClientScores } from './orders';
+import { addEvent, FollowInput, getOrder, listOrders, ListInput, setFollow, teamMembers, withClientScores } from './orders';
 import { agencyLead, agencyOf, agencyRowSql, andSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
 import { findOrders } from './sav';
 import { SWAP_FROM, writeSwap } from './swapwrite';
@@ -396,14 +396,22 @@ async function customerSaidNo(ctx: Ctx, ids: number[]): Promise<Set<number>> {
   return new Set(rows.filter(said).map((r: any) => num(r.id)));
 }
 
+/**
+ * « En livraison »'s number, in the menu and on the Suivi page (the owner's ask, 1 Dec 2026: « each user sees the number
+ * of orders he is allowed to see »): the parcels this person's En livraison list shows — an agent the ones he works on,
+ * an agent manager his team's and the free ones, an agency's people its own, the owner every one. Counted by the list
+ * itself (its tab, its queue), so the number and the list never differ.
+ */
+export async function roadCount(ctx: Ctx): Promise<number> {
+  const tf = tabFilter('enlivraison', ctx.now(), agencyOf(ctx) !== null && hasRole(ctx.session, 'suivi'));
+  return (await listOrders(ctx, ListInput.parse({ ...tf, page: 1, pageSize: 1 }), { queue: readQueue(ctx), countOnly: true })).total;
+}
+
 export async function suiviCounts(ctx: Ctx) {
   const d30 = new Date(ctx.now() - 30 * DAY).toISOString();
-  // an agency's suivi agent: « En livraison » without the alerts (they are its « Alertes »); a confirmation agent: all
-  const onRoad = agencyOf(ctx) !== null && hasRole(ctx.session, 'suivi') ? `'shipped','out_for_delivery','failed','in_exchange'` : `'shipped','out_for_delivery','failed','alert','in_exchange'`;
   const r = (
     await ctx.db.query(
       `SELECT
-         count(*) FILTER (WHERE follow_status IN (${onRoad}) AND ${PICKED_UP_SQL('o')})::int AS enlivraison,
          count(*) FILTER (WHERE follow_status = 'alert')::int AS alertes,
          count(*) FILTER (WHERE follow_status = 'delivered' AND delivered_at >= $1)::int AS livres,
          count(*) FILTER (WHERE follow_status = 'returning')::int AS returning,
@@ -441,7 +449,8 @@ export async function suiviCounts(ctx: Ctx) {
     bloquesTodo: [...stuckAll.values()].filter((x) => !x.handled).length,
     lateCall,
     lateSolve,
-    enlivraison: num(r.enlivraison),
+    // (an agency's suivi agent: without the alerts, they are its « Alertes »; everyone else: every parcel on the road)
+    enlivraison: await roadCount(ctx),
     alertes: num(r.alertes),
     alertes_new: alertesNew,
     // in progress: an alert someone acted on (one relivrée is back on the road: En livraison, then Résolu when delivered)

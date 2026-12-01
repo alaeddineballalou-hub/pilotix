@@ -67,6 +67,9 @@ export function useMenuCounts(seller: Seller | null = null, enabled = true) {
       depot: sum(c.follow, [...FOLLOW_TO_PREPARE]) + tk.toShip,
       // Suivi and SAV: what the person's own pages show — an agent only hers (a server older than `alerts`: the shop's)
       suivi: c.alerts ?? sum(c.follow, ['alert']),
+      // En livraison: the parcels the person's En livraison page lists — an agent his own, an agent manager his team's,
+      // the owner every one (the owner, 1 Dec 2026); none from a server that does not count it yet
+      ...(typeof c.enlivraison === 'number' ? { enlivraison: c.enlivraison } : {}),
       // Livré, Annulé: the orders their lists show this person (each one his own, an agent manager his team's); Annulé
       // counts what its screen counts: cancelled at the confirmation, and the parcels coming back or back
       // the Community manager's Confirmées and En livraison (her own orders: the lists' numbers)
