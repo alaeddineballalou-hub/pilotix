@@ -2,7 +2,8 @@
 // the user added in the popup), in the content script's own world. A page cannot talk to an extension itself: this
 // script carries the messages between the Pilotix page and the service worker.
 //   page → bridge   window message { source: 'pilotix-page', id, type: 'ping' | 'search' | 'wa-send', … }
-//                     search  { query, country, max }: one keyword in Facebook's Ad Library (AI Spy)
+//                     search  { query, country, max }: one keyword in Facebook's Ad Library (AI Spy), or
+//                             { pageId, country, max }: all the ads of one Facebook page (a profile clicked in AI Spy)
 //                     wa-send { phone, text, photos }: Envoyer photos on WhatsApp Web
 //   bridge → page   window message { source: 'pilotix-ext', type: 'ready' | 'pong' | 'progress' | 'result' | 'error' |
 //                   'wa-result', id… }
@@ -76,7 +77,7 @@
       done = true;
       post({ id, type: 'error', message: 'L’extension s’est arrêtée pendant la recherche. Réessayez.' });
     });
-    port.postMessage({ type: 'search', query: d.query, country: d.country, max: d.max });
+    port.postMessage({ type: 'search', query: d.query, pageId: d.pageId, country: d.country, max: d.max });
   }
 
   // ---------------------------------------------------------------- Envoyer photos on WhatsApp Web

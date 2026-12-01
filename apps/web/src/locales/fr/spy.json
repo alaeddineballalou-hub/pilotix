@@ -190,9 +190,9 @@
     "onFb": "Sur Facebook",
     "vid": {
       "kept": "Copie gardée dans Pilotix : elle reste même quand la pub s’arrête.",
-      "fb": "Vidéo lue depuis Facebook. Triez la pub (Identique, Similaire…) : Pilotix en gardera une copie.",
+      "fb": "Vidéo lue depuis Facebook : rien n’est gardé sur notre serveur.",
       "gone": "Cette vidéo ne se lit plus ici : le lien de Facebook a expiré.",
-      "keepNext": "Triez ses pubs ou ajoutez la boutique aux concurrents : Pilotix gardera ses prochaines vidéos.",
+      "keepNext": "Cliquez sur la photo de la boutique : Pilotix relit toutes ses pubs sur Facebook.",
       "error": "La vidéo ne se charge pas. Réessayez plus tard, ou regardez-la sur Facebook.",
       "demo": "vidéo de démonstration"
     },
@@ -665,5 +665,33 @@
       "nohave": "On ne l’a pas · gardée chez lui",
       "todo": "Pas encore trié · {{product}}"
     }
+  },
+  "live": {
+    "open": "Toutes les pubs de {{page}} sur Facebook",
+    "btn": "Toutes ses pubs",
+    "title": "Toutes les pubs de {{page}}",
+    "step": {
+      "check": "Recherche de l’extension Pilotix…",
+      "open": "Ouverture de sa page sur Facebook…",
+      "read": "Lecture de ses pubs…",
+      "pictures": "Lecture de ses pubs…",
+      "shape": "Presque fini…"
+    },
+    "fromFb": "En direct de Facebook",
+    "demo": "Aperçu : pubs d’exemple",
+    "count_one": "{{count}} pub",
+    "count_other": "{{count}} pubs",
+    "at": "lues à {{time}}",
+    "nothing": "rien n’est gardé sur notre serveur",
+    "need": {
+      "install": "Il faut l’extension Pilotix dans Chrome, sur ordinateur, pour lire ses pubs ici. Sur téléphone : ouvrez sa page sur Facebook.",
+      "update": "Mettez à jour l’extension Pilotix (version {{v}}) pour lire ses pubs ici."
+    },
+    "download": "Télécharger l’extension",
+    "again": "Relire",
+    "more": "Les {{shown}} premières sur {{total}} : le reste est sur Facebook.",
+    "none": "Aucune pub sur sa page en ce moment.",
+    "gone": "Cette vidéo ne se lit plus : Facebook l’a enlevée.",
+    "onFb": "Voir sur Facebook"
   }
 }

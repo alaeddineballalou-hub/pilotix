@@ -45,8 +45,36 @@ export function usePageLook(pageKey: string): SpyPageLook | null {
 
 /**
  * Facebook's own public link to a page's profile photo, by its id: shown while Pilotix has no copy of it yet (a page no
- * search has brought since the extension 2.2.0), the initials when it does not load. Never in the demo: its pages are
+ * search has brought since the extension 2.3.0), the initials when it does not load. Never in the demo: its pages are
  * invented.
  */
 export const fbPagePhoto = (pageKey: string): string | null =>
   !DEMO_BUILD && /^\d{5,30}$/.test(pageKey) ? `https://graph.facebook.com/${pageKey}/picture?type=normal` : null;
+
+// ---------------------------------------------------------------- « Toutes ses pubs » (1 Dec 2026)
+/** The competitor whose ads are read now on Facebook (his profile pressed): one at a time, shown over the page (SpyLive). */
+export interface LiveShop {
+  pageKey: string;
+  pageName: string;
+}
+let live: LiveShop | null = null;
+const liveSubs = new Set<() => void>();
+const subscribeLive = (f: () => void) => {
+  liveSubs.add(f);
+  return () => {
+    liveSubs.delete(f);
+  };
+};
+const currentLive = () => live;
+const setLive = (s: LiveShop | null) => {
+  live = s;
+  for (const f of liveSubs) f();
+};
+/** Opens « Toutes ses pubs » for a Facebook page (its id): its ads are read at once. */
+export const openShopLive = (s: LiveShop) => setLive({ ...s });
+export const closeShopLive = () => setLive(null);
+export function useShopLive(): LiveShop | null {
+  return useSyncExternalStore(subscribeLive, currentLive, currentLive);
+}
+/** Only a Facebook page (its digits) can be read; a page known by its name only cannot. */
+export const isFbPage = (pageKey: string) => /^\d{5,30}$/.test(pageKey);

@@ -5,9 +5,8 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { checkSearch, fromLibrary, libraryUrl, readAdLibrary } from '../parse.js';
-import { squareOf } from '../pictures.js';
-import { fitSize, toBase64 } from '../pictures.js';
+import { checkSearch, fromLibrary, libraryUrl, pageLibraryUrl, readAdLibrary } from '../parse.js';
+import { fitSize, squareOf, toBase64 } from '../pictures.js';
 import { originPattern, pilotixOrigin, scriptId } from '../sites.js';
 
 // ---------------------------------------------------------------- a fake Ad Library page
@@ -267,6 +266,18 @@ test('fromLibrary matches packages/core and RawAdSchema', (t) => {
 });
 
 // ---------------------------------------------------------------- the search, the addresses, the pictures
+// The owner, 1 Dec 2026: a competitor's profile clicked in AI Spy shows all his ads (one Facebook page, not a keyword).
+test('checkSearch: one Facebook page (its id) instead of a keyword; its library address', () => {
+  assert.deepEqual(checkSearch({ pageId: ' 550859318113845 ', max: 60 }), { pageId: '550859318113845', country: 'DZ', max: 60 });
+  assert.deepEqual(checkSearch({ pageId: '550859318113845', query: 'ignored', country: 'tn' }), { pageId: '550859318113845', country: 'TN', max: 30 });
+  assert.throws(() => checkSearch({ pageId: 'n:prix choc' }), /page Facebook est inconnue/);
+  assert.throws(() => checkSearch({ pageId: '12' }), /page Facebook est inconnue/);
+  assert.equal(
+    pageLibraryUrl('550859318113845'),
+    'https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=DZ&view_all_page_id=550859318113845&search_type=page&media_type=all',
+  );
+});
+
 test('checkSearch validates the query, the country and max', () => {
   assert.deepEqual(checkSearch({ query: '  poussette  ' }), { query: 'poussette', country: 'DZ', max: 30 });
   assert.deepEqual(checkSearch({ query: 'x', country: 'ma', max: 100 }), { query: 'x', country: 'MA', max: 60 });

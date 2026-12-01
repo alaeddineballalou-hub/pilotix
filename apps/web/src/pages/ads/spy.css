@@ -542,6 +542,37 @@ html[data-theme="dark"] .spy { --spy-or-3: #F7B955; --spy-fb: #6EA8FF; --spy-gol
 /* the likes next to the name: on its own line when the name is long (a phone), at the start of that line */
 .spy .spy-comp-t h2:has(.spy-likes) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .spy .spy-comp-t h2 .spy-likes { margin-inline-start: 0; }
+/* a competitor's photo can be pressed: « Toutes ses pubs », read now on Facebook (SpyLive, 1 Dec 2026) */
+.spy-pp { flex: none; display: inline-grid; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
+.spy-pp:hover .spy-mark, .spy-pp:focus-visible .spy-mark { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--spy-or, #F7A823); }
+.spy-pp:focus-visible { outline: none; }
+.spy-comp-head > .spy-pp > .spy-mark { width: 52px; height: 52px; font-size: 17px; box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--spy-or, #F7A823); }
+.spy-comp-head > .spy-pp:hover > .spy-mark { box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--spy-or-2, #E08A00); }
+.spy-comp-acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+@media (max-width: 560px) { .spy-comp-head > .spy-comp-acts { grid-column: 1 / -1; justify-content: flex-start; } }
+.spy-sl-btn .bji { width: 13px; height: 13px; }
+.spy-sl-h { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; min-width: 0; }
+.spy .spy-shoplive .spy-sl-h b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.spy-sl-h .spy-likes { margin-inline-start: 0; }
+.spy-sl-bar { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.spy-sl-st { margin: 0; display: flex; align-items: flex-start; gap: 7px; font-size: 13px; line-height: 1.45; color: var(--ink); }
+.spy-sl-st.ok { display: block; }
+.spy-sl-st.ok i { display: inline-block; vertical-align: 1px; width: 9px; height: 9px; margin-inline: 2px 7px; border-radius: 50%; background: #137A3B; box-shadow: 0 0 0 3px color-mix(in srgb, #137A3B 20%, transparent); }
+.spy-sl-st.ok b { color: #137A3B; white-space: nowrap; }
+.spy-sl-st.ok span { color: var(--muted); }
+.spy-sl-st.bad { color: var(--c-bad-ink); font-weight: 700; }
+.spy-sl-st .bji { width: 15px; height: 15px; flex: none; margin-top: 1px; }
+.spy-sl-spin { flex: none; width: 14px; height: 14px; margin-top: 2px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--spy-or, #F7A823) 30%, transparent); border-top-color: var(--spy-or, #F7A823); animation: spy-sl-turn .8s linear infinite; }
+@keyframes spy-sl-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spy-sl-spin { animation: none; } }
+.spy-sl-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.spy-sl-tiles { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.spy-sl-media { cursor: default; position: relative; }
+.spy-sl-media .spy-video { border-radius: 0; aspect-ratio: 4 / 5; }
+.spy-sl-media .spy-vid-play { border-radius: 0; }
+.spy-sl-gone { position: absolute; inset-inline: 10px; bottom: 40px; padding: 6px 8px; border-radius: 10px; background: rgba(0, 0, 0, .72); color: #fff; font-size: 12px; font-weight: 700; line-height: 1.35; text-align: center; }
+.spy-sl-fb { align-self: flex-start; margin-top: auto; }
+.spy-sl-fb .bji { width: 13px; height: 13px; }
 @media (max-width: 560px) { .spy-comp-head { grid-template-columns: auto minmax(0, 1fr); } .spy-comp-head > .btn { grid-column: 1 / -1; justify-self: start; } }
 .spy-grp { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 18px; border: 1px solid var(--line); min-width: 0; }
 .spy-grp h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 15.5px; font-weight: 800; }

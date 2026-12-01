@@ -6,17 +6,28 @@ export const libraryUrl = (query, country = 'DZ') =>
   `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=${country}&q=${encodeURIComponent(query)}&search_type=keyword_unordered&media_type=all`;
 
 /**
- * Checks a search sent by the Pilotix page or the popup: query 1–60 characters, country 2 letters (DZ by default),
- * max 1–60 ads (30 by default). Throws an Error with a French message when the search cannot run.
+ * All the ads of one Facebook page in the Ad Library, running and recently stopped, one country (AI Spy: a competitor's
+ * profile clicked, « toutes ses pubs », 1 Dec 2026). The page's data holds them like a search's (search_results_connection).
+ */
+export const pageLibraryUrl = (pageId, country = 'DZ') =>
+  `https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=${country}&view_all_page_id=${encodeURIComponent(pageId)}&search_type=page&media_type=all`;
+
+/**
+ * Checks a search sent by the Pilotix page or the popup: a keyword (query, 1–60 characters) or one Facebook page (pageId,
+ * its digits: all its ads), country 2 letters (DZ by default), max 1–60 ads (30 by default). Throws an Error with a
+ * French message when the search cannot run.
  */
 export function checkSearch(input) {
+  const pageId = typeof input?.pageId === 'string' ? input.pageId.trim() : '';
   const query = typeof input?.query === 'string' ? input.query.trim() : '';
-  if (query.length < 1 || query.length > 60) throw new Error('Le mot-clé doit faire entre 1 et 60 caractères.');
+  if (pageId) {
+    if (!/^\d{5,30}$/.test(pageId)) throw new Error('Cette page Facebook est inconnue.');
+  } else if (query.length < 1 || query.length > 60) throw new Error('Le mot-clé doit faire entre 1 et 60 caractères.');
   const rawCountry = input?.country === undefined || input?.country === null || input?.country === '' ? 'DZ' : input.country;
   if (typeof rawCountry !== 'string' || !/^[A-Za-z]{2}$/.test(rawCountry)) throw new Error('Le pays doit être un code de 2 lettres (ex. DZ).');
   const n = Number(input?.max);
   const max = Number.isFinite(n) ? Math.max(1, Math.min(60, Math.round(n))) : 30;
-  return { query, country: rawCountry.toUpperCase(), max };
+  return pageId ? { pageId, country: rawCountry.toUpperCase(), max } : { query, country: rawCountry.toUpperCase(), max };
 }
 
 /**

@@ -153,7 +153,7 @@ const LINK_ICON: Record<LinkType, string> = { site: 'globe', messenger: 'message
 export const linkIcon = (l: LinkType) => LINK_ICON[l] ?? 'unlink';
 
 /** Where the ad sends the customer: the site (and its builder), or a conversation. */
-export function LandLine({ ad }: { ad: SpyAd }) {
+export function LandLine({ ad }: { ad: Pick<SpyAd, 'linkType' | 'linkUrl' | 'platform'> }) {
   const { t } = useTranslation();
   return (
     <span className="spy-land">

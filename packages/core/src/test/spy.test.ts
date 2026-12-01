@@ -525,7 +525,7 @@ test('Facebook’s ad library with the extension: an ad kept from there, with it
   assert.deepEqual([r2.tag, r2.followed], [null, false]);
 });
 
-test('videos: Facebook’s link plays while it works; Pilotix keeps a copy of the followed pages’ and the tagged ads’ videos', async () => {
+test('videos: Facebook’s link plays while it works; Pilotix keeps no copy of them (1 Dec 2026)', async () => {
   const now = Date.now();
   const DAY = 86_400_000;
   const hex = (ms: number) => Math.floor(ms / 1000).toString(16).toUpperCase();
@@ -558,57 +558,32 @@ test('videos: Facebook’s link plays while it works; Pilotix keeps a copy of th
   assert.deepEqual([by('Vid Tagged').video, by('Vid Tagged').videoKept], [L.tagged, false]);
   assert.deepEqual([by('Vid Old').isVideo, by('Vid Old').video], [true, null]);
 
-  // a person tags one, follows another page; the server's job copies those two videos, never the others
+  // no copies on the server any more (the owner, 1 Dec 2026, his choice 3: « no need to save it on our server »): the job
+  // copies nothing, not even a tagged ad's or a followed page's video; they play from Facebook's link while it works
   await c('spy.tag', mk, { productId: lit, gkey: by('Vid Tagged').gkey, tag: 'same' });
-  await c('spy.tag', mk, { productId: lit, gkey: by('Vid Old').gkey, tag: 'same' });
   await c('spy.follow', mk, { pageKey: by('Vid Followed').pageKey, pageName: 'Vid Followed', productId: lit, on: true });
+  assert.ok((await c('spy.keep', mk, { productId: lit, gkey: by('Vid Other').gkey, on: true })).keptAt);
   const kept: string[] = [];
-  let refuse = false;
   const server: Ctx['server'] = {
     courier: async () => null,
     meta: async () => null,
     hashPassword: async (p) => p,
     publicApi: 'https://pilotix.test/api',
-    spyVideo: async (action, a) => {
-      assert.equal(action, 'keep');
-      if (refuse) throw new Error('Vidéo indisponible (403)');
+    spyVideo: async (_action, a) => {
       kept.push(a.url);
-      return { key: String(kept.length).padStart(24, 'a'), bytes: 123_456 };
+      return { key: 'a'.repeat(24), bytes: 1 };
     },
   };
   const a = await as(EMAILS.admin, server);
-  assert.deepEqual(await c('spy.videos', a, {}), { kept: 2, failed: 0 });
-  assert.deepEqual([...kept].sort(), [L.followed, L.tagged].sort());
+  assert.deepEqual(await c('spy.videos', a, {}), { kept: 0, failed: 0 });
+  assert.deepEqual(kept, [], 'nothing downloaded');
   v = await c('spy.view', a, { productId: lit });
-  assert.match(by('Vid Tagged').video ?? '', /^https:\/\/pilotix\.test\/api\/lp\/spyvid\/a{23}[12]\.mp4$/);
-  assert.deepEqual([by('Vid Tagged').videoKept, by('Vid Followed').videoKept, by('Vid Other').videoKept], [true, true, false]);
-  assert.equal(by('Vid Other').video, L.other);
-  // nothing more to copy: the expired link is not tried
-  assert.deepEqual(await c('spy.videos', a, {}), { kept: 0, failed: 0 });
-
-  // a link the server cannot download: 3 tries, then left alone until the ad is seen again with a new link
-  await c('spy.tag', mk, { productId: lit, gkey: by('Vid Other').gkey, tag: 'like' });
-  refuse = true;
-  for (let i = 0; i < 4; i++) await c('spy.videos', a, {});
-  const row = async (page: string) => (await db.query(`SELECT video_tries, video_copy FROM spy_ads WHERE product_id = $1 AND page_name = $2`, [lit, page]))[0];
-  assert.deepEqual([Number((await row('Vid Other')).video_tries), (await row('Vid Other')).video_copy], [3, null]);
-  assert.equal(Number((await row('Vid Old')).video_tries), 0);
-  refuse = false;
-  const again = link(6, now + 4 * DAY);
-  await c('spy.ingest', mk, { productId: lit, keyword: 'lit vidéo', count: 1, ads: [fromLibrary(vid('850000013', 'Vid Other', 'Lit parapluie vidéo C 9900 DA', again))!] });
-  assert.deepEqual(await c('spy.videos', a, {}), { kept: 1, failed: 0 });
-  assert.equal(kept.at(-1), again);
-  // the browser preview (no server): Facebook's link, never the copy's address
-  v = await c('spy.view', mk, { productId: lit });
-  assert.deepEqual([by('Vid Other').video, by('Vid Other').videoKept], [again, true]);
-  // « Garder »: a saved ad's video is kept too, though nobody sorted it and its shop is no competitor
-  const saved = link(7, now + 5 * DAY);
-  await c('spy.ingest', mk, { productId: lit, keyword: 'lit vidéo', count: 1, ads: [fromLibrary(vid('850000015', 'Vid Saved', 'Lit parapluie vidéo E 9900 DA', saved))!] });
-  v = await c('spy.view', mk, { productId: lit });
-  assert.deepEqual(await c('spy.videos', a, {}), { kept: 0, failed: 0 });
-  assert.ok((await c('spy.keep', mk, { productId: lit, gkey: by('Vid Saved').gkey, on: true })).keptAt);
-  assert.deepEqual(await c('spy.videos', a, {}), { kept: 1, failed: 0 });
-  assert.equal(kept.at(-1), saved);
+  assert.deepEqual([by('Vid Tagged').video, by('Vid Tagged').videoKept], [L.tagged, false]);
+  assert.deepEqual([by('Vid Followed').video, by('Vid Other').video], [L.followed, L.other]);
+  // a copy made before still plays (until the owner decides what to do with the old copies)
+  await db.query(`UPDATE spy_ads SET video_copy = $2 WHERE product_id = $1 AND page_name = 'Vid Other'`, [lit, 'b'.repeat(24)]);
+  v = await c('spy.view', a, { productId: lit });
+  assert.deepEqual([by('Vid Other').video, by('Vid Other').videoKept], [`https://pilotix.test/api/lp/spyvid/${'b'.repeat(24)}.mp4`, true]);
 });
 
 test('the demo: its video ads play the demo’s own films; each product keeps its own competitors’ ones', async () => {
@@ -983,4 +958,53 @@ test('the extension’s ads reach Pilotix whole: the video’s link, the page’
   const v = await c('spy.view', mk, { productId: pou });
   assert.equal(v.ads.find((a) => a.adId === '890000001')?.video, VID);
   assert.deepEqual(v.pages['p-Clean Shop'], { pic: JPG, likes: 3300 });
+});
+
+// The owner, 1 Dec 2026: « when I press a profile it automatically shows me all his ads, and I watch the video from
+// Pilotix directly, no need to save it on our server ».
+test('« Toutes ses pubs »: his ads read now on his page, copies together, where AI Spy has them, nothing written', async () => {
+  const page = '777000111222';
+  const VID = 'https://video.xx.fbcdn.net/v/t42/live.mp4?oe=FFFFFFFF';
+  const raw = (id: string, body: string, over: Record<string, unknown> = {}) => fromLibrary(item(id, 'Live Shop', body, { page_id: page, ...over }))!;
+  const known = raw('881000001', 'Poussette live 12900 دج');
+  await c('spy.ingest', mk, { productId: pou, keyword: 'poussette live', count: 1, ads: [known] });
+  const gkey = (await c('spy.tous', mk, { productId: pou })).ads.find((x) => x.adId === '881000001')!.gkey;
+  await c('spy.tag', mk, { productId: pou, gkey, tag: 'same' });
+  const count = async () => (await db.query(`SELECT (SELECT count(*) FROM spy_ads) AS ads, (SELECT count(*) FROM spy_page) AS pages, (SELECT count(*) FROM spy_events) AS ev`))[0];
+  const before = await count();
+
+  const start = Math.floor(Date.now() / 1000);
+  const ads = [
+    known,
+    raw('881000002', 'Poussette double 21900 دج', { start_date: start - 10 * 86_400 }),
+    raw('881000003', 'Poussette double 21900 دج', { start_date: start - 12 * 86_400, collation_count: 2 }),
+    raw('881000004', 'Ancienne pub 9900 DA', { is_active: false, start_date: start - 90 * 86_400 }),
+    raw('881000005', 'Vidéo poussette 13500 دج', {
+      start_date: start - 2 * 86_400,
+      snapshot: { page_name: 'Live Shop', body: { text: 'Vidéo poussette 13500 دج' }, link_url: 'https://m.me/liveshop', videos: [{ video_sd_url: VID, video_preview_image_url: 'https://scontent.fbcdn.net/v.jpg' }], cards: [] },
+    }),
+    fromLibrary(item('881000006', 'Someone Else', 'Pas sa pub 5000 DA', { page_id: '999000111222' }))!,
+  ];
+  const r = await c('spy.shopLive', mk, { pageKey: page, ads });
+  assert.deepEqual(
+    r.ads.map((a) => [a.id, a.active]),
+    [
+      ['881000005', true],
+      ['881000002', true],
+      ['881000001', true],
+      ['881000004', false],
+    ],
+    'his ads only, running first, the newest first; two copies of one text are one ad',
+  );
+  const [vid, dbl, kn, old] = r.ads;
+  assert.deepEqual([vid.isVideo, vid.video, vid.picture, vid.price, vid.linkType], [true, VID, 'https://scontent.fbcdn.net/v.jpg', 13500, 'messenger']);
+  assert.deepEqual([dbl.adIds, dbl.copies, dbl.days, dbl.price], [['881000002', '881000003'], 3, 12, 21900]);
+  assert.deepEqual(kn.inSpy, { productId: pou, product: kn.inSpy?.product, gkey, tag: 'same', tagBy: 'person' });
+  assert.ok(kn.inSpy?.product);
+  assert.deepEqual([dbl.inSpy, old.inSpy, old.price], [null, null, 9900]);
+  // nothing kept: no ad, no page, no alert written
+  assert.deepEqual(await count(), before);
+  // a page known only by its name cannot be read; only people who use AI Spy can ask
+  await assert.rejects(c('spy.shopLive', mk, { pageKey: 'n:live shop', ads: [] }));
+  await assert.rejects(c('spy.shopLive', await as(EMAILS.conf), { pageKey: page, ads: [] }), /Accès refusé/);
 });

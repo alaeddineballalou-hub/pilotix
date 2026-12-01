@@ -24,6 +24,7 @@ import { ExtensionCard, SpySettingsView } from './SpySettings';
 import { arLang, isAr, Rich, type View } from './spyShared';
 import { CompPanel } from './SpyComp';
 import { ShopsView } from './SpyShops';
+import { ShopLiveHost } from './SpyLive';
 import { useRememberLooks } from './spyLooks';
 import { AdDrawer, CompTabs, NicheEdit, nichesOf, TousPanel, useNicheLabel, type Dest } from './SpyTous';
 import './spy.css';
@@ -270,6 +271,7 @@ function SpyMain() {
   return (
     <div className="spy view">
       <SearchCard products={list} loading={products.isLoading} productId={productId} onPick={pick} v={v} ext={ext} search={search} source={source} settings={settings.data ?? null} vue={vue} onVue={setVue} />
+      <ShopLiveHost market={settings.data?.settings.market} />
       {search.needExt && <ExtensionCard onClose={search.closeExt} />}
       {vue === 'concurrent' ? (
         <ShopsView products={list} onGo={goComp} />

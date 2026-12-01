@@ -15,7 +15,7 @@ import { Float } from '../../ui/Float';
 import { Sheet } from '../../ui/Sheet';
 import { toast } from '../../ui/toast';
 import { SpyDetail } from './SpyDetail';
-import { fbPagePhoto, usePageLook, useRememberLooks } from './spyLooks';
+import { fbPagePhoto, isFbPage, openShopLive, usePageLook, useRememberLooks } from './spyLooks';
 import { Creative, LandLine, type View } from './spyShared';
 
 type Product = Out<'spy.products'>[number];
@@ -149,6 +149,43 @@ export function ShopMark({ name, pageKey, pic }: { name: string; pageKey: string
     <span className={`spy-mark ${photo ? 'pic' : ''}`} aria-hidden="true" style={{ ['--h' as string]: hueOf(name) }}>
       {photo ? <img src={photo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(photo)} /> : ini || '?'}
     </span>
+  );
+}
+
+/**
+ * A competitor's photo that can be pressed (the owner, 1 Dec 2026: « when I press a profile it shows me all his ads »):
+ * « Toutes ses pubs », read now on his Facebook page (SpyLive). A page known by its name only: just its mark.
+ * `before`: what to close first (an ad's drawer).
+ */
+export function ShopPhoto({ name, pageKey, pic, before }: { name: string; pageKey: string; pic?: string | null; before?: () => void }) {
+  const { t } = useTranslation();
+  if (!isFbPage(pageKey)) return <ShopMark name={name} pageKey={pageKey} pic={pic} />;
+  const label = t('spy.live.open', { page: name });
+  return (
+    <button
+      type="button"
+      className="spy-pp"
+      title={label}
+      aria-label={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        before?.();
+        openShopLive({ pageKey, pageName: name });
+      }}
+    >
+      <ShopMark name={name} pageKey={pageKey} pic={pic} />
+    </button>
+  );
+}
+
+/** « Toutes ses pubs »: the button next to a competitor's name (the same as pressing his photo). */
+export function LiveButton({ name, pageKey }: { name: string; pageKey: string }) {
+  const { t } = useTranslation();
+  if (!isFbPage(pageKey)) return null;
+  return (
+    <button type="button" className="btn small spy-sl-btn" onClick={() => openShopLive({ pageKey, pageName: name })}>
+      <Icon name="play" /> {t('spy.live.btn')}
+    </button>
   );
 }
 
@@ -390,7 +427,7 @@ export function TousCard({ ad, productId, products, busy, locked, onSort, onOpen
       </button>
       <div className="spy-tc-b">
         <div className="spy-tc-shop">
-          <ShopMark name={ad.pageName} pageKey={ad.pageKey} />
+          <ShopPhoto name={ad.pageName} pageKey={ad.pageKey} />
           <bdi>{ad.pageName}</bdi>
         </div>
         <p className="spy-tc-price">
@@ -628,7 +665,7 @@ export function AdDrawer({ ad, v, products, onClose }: { ad: SpyAd; v: View; pro
       <div className="drawer-scrim" onClick={onClose} />
       <aside className="drawer spy-drawer" role="dialog" aria-modal="true" aria-label={ad.pageName}>
         <div className="drawer-head">
-          <ShopMark name={ad.pageName} pageKey={ad.pageKey} />
+          <ShopPhoto name={ad.pageName} pageKey={ad.pageKey} before={onClose} />
           <b className="grow" dir="auto">
             {ad.pageName}
           </b>

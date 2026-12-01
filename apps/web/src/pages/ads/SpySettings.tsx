@@ -11,7 +11,7 @@ import type { Out } from '../../lib/backend';
 import { dateOnly, n } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
-import { detectExtension, EXT_VERSION, EXT_ZIP, type ExtStatus } from '../../lib/spyExtension';
+import { detectExtension, EXT_VERSION, EXT_ZIP, olderThan, type ExtStatus } from '../../lib/spyExtension';
 import { copyText, ErrorBox, Field, Icon, Loading } from '../../ui/kit';
 import { toast } from '../../ui/toast';
 import { SaveBar } from '../ai/agent';
@@ -338,15 +338,8 @@ function TestResult({ r }: { r: Out<'spy.settings.test'> }) {
   );
 }
 
-/** « 1.0.0 » older than « 1.1.0 » (numbers compared part by part). */
 /** Pilotix's own addresses: the extension knows them already (apps/extension/sites.js BUILT_IN). */
 const BUILT_IN = ['https://pilotix.online', 'https://direct.pilotix.online'];
-const olderThan = (v: string, than: string) => {
-  const a = v.split('.').map((x) => Number(x) || 0);
-  const b = than.split('.').map((x) => Number(x) || 0);
-  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
-  return false;
-};
 
 /** Is the extension on this page, and how to install it (shown in the settings and when a search needs it). */
 export function ExtensionCard({ onClose }: { onClose?: () => void }) {

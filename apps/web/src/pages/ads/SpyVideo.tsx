@@ -10,7 +10,7 @@ import { Icon } from '../../ui/kit';
 import { Creative } from './spyShared';
 
 /** The demo's own videos (demo://spy-video/<product>): a separate file, loaded only when one plays (demo builds only). */
-async function demoVideo(src: string): Promise<string | null> {
+export async function demoVideo(src: string): Promise<string | null> {
   if (!DEMO_BUILD) return null;
   const k = /^demo:\/\/spy-video\/([a-z]+)$/.exec(src)?.[1];
   if (!k) return null;
