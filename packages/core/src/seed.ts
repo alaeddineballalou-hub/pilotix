@@ -141,6 +141,16 @@ async function seedCmOrders(db: Db, cm: number, now: number) {
 }
 
 /** Fills an empty database with a realistic shop: team, catalog, couriers, ~1,500 orders over 60 days. */
+/** What the demo's team wrote when it cancelled, after the reason picked (one cancel in three): Annulé shows it. */
+const DEMO_TEAM_NOTE: Record<string, string> = {
+  'Prix trop cher': 'il a vu moins cher sur une autre page',
+  'Frais de livraison trop chers': 'il habite loin, la livraison est trop chère pour lui',
+  'A commandé ailleurs': 'sa sœur l’a déjà acheté au magasin',
+  'Changé d’avis': 'le bébé est déjà trop grand pour ce produit',
+};
+/** no random draw of its own: the demo's other orders stay the same */
+const demoCancelNote = (reason: string, i: number) => (i % 3 === 0 && DEMO_TEAM_NOTE[reason] ? `${reason} — ${DEMO_TEAM_NOTE[reason]}` : reason);
+
 export async function seedDemo(db: Db, opts: { orders?: number; now?: number; expanded?: boolean; lang?: Language } = {}) {
   const now = opts.now ?? Date.now();
   const N = opts.orders ?? 1500;
@@ -321,7 +331,7 @@ export async function seedDemo(db: Db, opts: { orders?: number; now?: number; ex
     if (action === 'busy') ev.push([iso(cap(created + 3_600_000)), agent, 'call', null, 'busy', null]);
     else if (action === 'callback')
       ev.push([iso(cap(created + 3_600_000)), agent, 'conf_status', attempts0 ? 'no_answer' : 'new', 'no_answer', null, JSON.stringify({ att: attempts0, nca: null, callback: nextCall, tries: attempts })]);
-    else if (conf !== 'new') ev.push([iso(cap(conf === 'confirmed' ? tConfirm : created + 3_600_000)), agent, 'conf_status', attempts ? 'no_answer' : 'new', conf, conf === 'cancelled' ? pick(['Prix trop cher', 'Frais de livraison trop chers', 'A commandé ailleurs', 'Changé d’avis']) : null]);
+    else if (conf !== 'new') ev.push([iso(cap(conf === 'confirmed' ? tConfirm : created + 3_600_000)), agent, 'conf_status', attempts ? 'no_answer' : 'new', conf, conf === 'cancelled' ? demoCancelNote(pick(['Prix trop cher', 'Frais de livraison trop chers', 'A commandé ailleurs', 'Changé d’avis']), i) : null]);
     const path: FollowStatus[] = [];
     if (follow) {
       const seq: FollowStatus[] = ['to_prepare', 'prepared', 'shipped', 'out_for_delivery'];
