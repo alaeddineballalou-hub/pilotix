@@ -8,6 +8,8 @@
 // the new customer's order.
 // What Pilotix knows comes from the open Pilotix tab (background.js › askPilotix, with the agent's own rights). The card is
 // drawn in a closed shadow root: ZR's page cannot read it. Only ZR's swap window is read or typed into.
+// The bubble is Pilotix's face (zrface.js): it laughs once when Pilotix finds orders for the parcel, and gets angry (red,
+// steaming) when Pilotix refuses the swap or does not know the parcel. Each plays once, 1.4 s.
 (() => {
   const alive = () => {
     try {
@@ -21,6 +23,8 @@
   globalThis.__pilotixZr?.remove?.();
   const F = globalThis.__pilotixZrForm;
   if (!F) return;
+  /** the bubble's face (zrface.js); without it the bubble is the still icon */
+  const FACE = globalThis.__pilotixZrFace ?? null;
 
   const TRACKING = /^[A-Z0-9][A-Z0-9-]{4,58}$/i;
   const FONT = chrome.runtime.getURL('fonts/rubik-latin.woff2');
@@ -206,6 +210,19 @@
   // Pilotix's app icon (navy tile, orange wave, the winking face), drawn here: nothing is loaded from elsewhere
   const MARK =
     '<svg viewBox="0 0 512 512" class="mk" aria-hidden="true"><clipPath id="pxt"><rect width="512" height="512" rx="112"/></clipPath><g clip-path="url(#pxt)"><rect width="512" height="512" fill="#1B2A47"/><path d="M0,250 C120,200 200,320 300,280 C380,248 440,230 512,250 V512 H0 Z" fill="#F7A823"/><path d="M146,296 C217.4,372 324.5,364.4 384,272 C324.5,329.82 217.4,337.42 146,296 Z" fill="#1B2A47"/><circle cx="186" cy="186" r="40" fill="#F7A823"/><path d="M290,186 H364" stroke="#F7A823" stroke-width="30" stroke-linecap="round" fill="none"/></g></svg>';
+  // the bubble's icon, drawn from its face at rest (the same picture as MARK), each part ready to move
+  const rest = FACE?.paths(FACE.frame('', 0));
+  const LIVE = rest
+    ? `<svg viewBox="0 0 512 512" class="mk" aria-hidden="true"><clipPath id="pxf"><rect width="512" height="512" rx="112"/></clipPath><g clip-path="url(#pxf)"><rect class="f-bg" width="512" height="512" fill="${rest.bg}"/><path class="f-wave" d="${rest.wave.d}" fill="${rest.wave.fill}"/><path class="f-mouth" d="${rest.mouth.d}" fill="${rest.mouth.fill}"/>${['le', 're', 'bl', 'br']
+        .map((k) => `<path class="f-${k}" d="${rest[k].d}" fill="none" stroke="${FACE.ORANGE}" stroke-width="${rest[k].w}" stroke-linecap="round"${rest[k].op === undefined ? '' : ` opacity="${rest[k].op}"`}/>`)
+        .join('')}</g></svg>`
+    : MARK;
+  // the steam of the angry face: puffs around the bubble (three times its size, behind it and behind the card)
+  const STEAM = FACE
+    ? `<svg class="steam" viewBox="-512 -512 1536 1536" aria-hidden="true">${FACE.STEAM.map(
+        () => `<g class="pf" opacity="0">${FACE.PUFF.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r + 6}" fill="#8F98A8"/>`).join('')}${FACE.PUFF.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#E6E9EE"/>`).join('')}</g>`,
+      ).join('')}</svg>`
+    : '';
 
   root.innerHTML = `<style>
 :host { all: initial; }
@@ -221,6 +238,7 @@ button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
   box-shadow: 0 10px 24px rgba(8,14,28,.38), 0 2px 6px rgba(8,14,28,.22); transition: transform .18s cubic-bezier(.2,.8,.2,1); }
 .bub:hover { transform: translateY(-2px); }
 .bub svg.mk { width: 56px; height: 56px; display: block; }
+.steam { position: fixed; left: -34px; bottom: -34px; width: 168px; height: 168px; overflow: visible; pointer-events: none; stroke: none; }
 .bub .bd { position: absolute; top: -7px; right: -7px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #C2372F; color: #fff;
   font-size: 12.5px; font-weight: 700; display: grid; place-items: center; border: 2px solid #fff; }
 .bub .bd.ok { background: #17834A; }
@@ -284,7 +302,7 @@ button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
   box-shadow: 0 10px 26px rgba(8,14,28,.35); animation: pop .22s cubic-bezier(.2,.8,.2,1); }
 .toast.ok { background: #17834A; } .toast.bad { background: #B0302A; }
 [hidden] { display: none !important; }
-</style><div class="w"><div class="card" hidden></div><button class="bub" hidden aria-label="Pilotix : swap de ce colis">${MARK}<span class="bd"></span></button><div class="toast" hidden role="status"></div></div>`;
+</style><div class="w">${STEAM}<div class="card" hidden></div><button class="bub" hidden aria-label="Pilotix : swap de ce colis">${LIVE}<span class="bd"></span></button><div class="toast" hidden role="status"></div></div>`;
   const $ = (s) => root.querySelector(s);
   const bub = $('.bub');
   const card = $('.card');
@@ -311,6 +329,7 @@ button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
     if (r?.ok) Object.assign(S, { status: 'ready', out: r.out });
     else Object.assign(S, { status: 'error', error: r?.message || 'Pilotix ne répond pas.' });
     paint();
+    feel(t);
   }
 
   const cands = () => (S.status === 'ready' && S.out?.found && S.out.allowed ? (S.out.cands ?? []) : []);
@@ -324,6 +343,62 @@ button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
     if (S.status === 'error' || (S.status === 'ready' && (!S.out?.found || !S.out.allowed))) return (bd.textContent = '!');
     if (!n) return ((bd.className = 'bd wait'), (bd.textContent = '0'));
     bd.textContent = String(n);
+  }
+
+  // ---------------------------------------------------------------- the bubble's face: it laughs, it gets angry
+  const faceEl = Object.fromEntries(['bg', 'wave', 'mouth', 'le', 're', 'bl', 'br'].map((k) => [k, $(`.f-${k}`)]));
+  const puffEls = [...root.querySelectorAll('.steam .pf')];
+  function drawFace(st) {
+    const p = FACE.paths(st);
+    faceEl.bg.setAttribute('fill', p.bg);
+    for (const k of ['wave', 'mouth']) {
+      faceEl[k].setAttribute('d', p[k].d);
+      faceEl[k].setAttribute('fill', p[k].fill);
+    }
+    for (const k of ['le', 're', 'bl', 'br']) {
+      faceEl[k].setAttribute('d', p[k].d);
+      faceEl[k].setAttribute('stroke-width', p[k].w);
+      if (p[k].op !== undefined) faceEl[k].setAttribute('opacity', p[k].op);
+    }
+    // no steam behind the open card (it would peek out at its corner)
+    p.steam.forEach((s, i) => {
+      puffEls[i]?.setAttribute('opacity', s && !S.open ? s.op : 0);
+      if (s) puffEls[i]?.setAttribute('transform', s.transform);
+    });
+  }
+  let moodFrame = 0;
+  /** plays one mood once ('laugh' or 'angry'), on the clock: a late frame skips ahead, the end is always the icon */
+  function mood(kind) {
+    if (!FACE || !faceEl.bg) return;
+    cancelAnimationFrame(moodFrame);
+    let calm = false;
+    try {
+      calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      /* moves */
+    }
+    const t0 = performance.now();
+    const step = (now) => {
+      const u = (now - t0) / 1000;
+      if (!alive() || u >= FACE.DUR[kind]) {
+        moodFrame = 0;
+        return drawFace(FACE.frame('', 0));
+      }
+      drawFace(FACE.frame(kind, u, calm));
+      moodFrame = requestAnimationFrame(step);
+    };
+    moodFrame = requestAnimationFrame(step);
+  }
+  /** what this parcel made the face do last (one laugh, one anger per parcel: not again when its window opens again) */
+  let felt = '';
+  /** Pilotix's answer for the parcel `t`: a laugh when it has orders for it, anger when it refuses the swap (or does not know
+   *  the parcel). Nothing for no order, or when Pilotix does not answer (that is not a refusal). */
+  function feel(t) {
+    if (S.status !== 'ready' || !S.out) return;
+    const kind = !S.out.found || !S.out.allowed ? 'angry' : cands().length ? 'laugh' : '';
+    if (!kind || felt === `${t}|${kind}`) return;
+    felt = `${t}|${kind}`;
+    mood(kind);
   }
 
   function rowsHtml(c, ls) {
@@ -513,6 +588,7 @@ button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
     obs.disconnect();
     clearInterval(every);
     clearTimeout(timer);
+    cancelAnimationFrame(moodFrame);
     document.removeEventListener('click', onClick, true);
     host.remove();
   }
