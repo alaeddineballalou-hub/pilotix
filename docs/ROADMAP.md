@@ -25,6 +25,7 @@ Status: **not started.** All baselines are *Unmeasured* until Phase 0 is complet
 | Protect `main` (PR + required review) instead of direct push | Keep direct push to `main` after checks + review, as CLAUDE.md says (D5, 28 Nov 2026) | ✅ Set |
 | The 15 system-design ideas (scale and stay up) | All 15 in the plan as the [Systems track](#systems-track--the-15-ideas-no-ai-inside), plain systems with **no AI inside** (owner, 1 Dec 2026) | ✅ Set |
 | How to reach the 15-minute data-loss limit | WAL copied off the server every 5 min to Backblaze + the nightly full copy, no new server (D16 answer A, 1 Dec 2026) | ✅ Set |
+| Close a security hole during the day without a deploy | A « Pilotix shield » in the control room: switch off one route in 1 minute, no restart, until the 00:00 fix (Phase 1 item 7, ledger P1-00; owner, 1 Dec 2026) | ✅ Set |
 
 ---
 
@@ -71,12 +72,14 @@ Exit — all MUST exist:
    **Scan test:** disable Scan for one tenant → direct access denied, stale grants revoked, in-flight work that uses Scan handled, other tenants unaffected, authorized history still readable; re-enable restores access. Same checklist for activation, change, deprecation, retirement.
 5. **Security quick wins**: session expiry, secrets, webhook authenticity, upload validation, public checkout rate limits.
 6. **Privacy** _(deferred — D4, 28 Nov 2026)_: inventory access to customer phone numbers and addresses, audit sensitive exports, define retention / export / deletion with the owner — after local legal advice.
+7. **Pilotix shield** _(owner, 1 Dec 2026 — ledger P1-00, already written: P0-10 expands the other items)_: switch off one dangerous route of the server in 1 minute from the control room, with no deploy and no restart, until the real fix goes live at 00:00. « Surveiller » (count only) before « Bloquer » (503), an end time of 24 h at most, both doors covered, never `/api/health`, the Pilotix team's login or the shield pages. The idea of Shirudo's temporary shields, as a plain system with no AI inside.
 
 Exit:
 - [ ] Role and surface matrix
 - [ ] Automated cross-tenant denial + permitted-access tests in CI
 - [ ] Scan lifecycle evidence
 - [ ] Remediation register; zero unresolved critical security findings; no material gap in critical access coverage
+- [ ] A shield blocks a chosen route on both doors within 10 s, with no restart, and lifts itself at its end time
 
 ---
 
