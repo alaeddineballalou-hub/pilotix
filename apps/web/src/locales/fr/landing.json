@@ -320,16 +320,16 @@
     "purchaseAt": "Quand une commande compte comme « Purchase » pour Meta",
     "pa": {
       "order": "À la commande",
-      "confirmed": "À la confirmation",
-      "delivered": "À la livraison"
+      "confirmed": "À la confirmation"
     },
     "paHelp": {
       "order": "Tout de suite, si le contrôle anti-fraude est sûr. Le plus rapide pour Meta, mais compte aussi les clients qui annulent ensuite.",
-      "confirmed": "Quand un agent confirme au téléphone : Meta apprend sur de vrais acheteurs.",
-      "delivered": "Quand le colis est livré et payé : le plus juste, mais Meta l’apprend des jours plus tard."
+      "confirmed": "Quand un agent confirme au téléphone : Meta apprend sur de vrais acheteurs."
     },
     "recommended": "conseillé",
     "never": "Jamais de Purchase pour une commande bloquée, ni pour une commande marquée fausse, doublon, faux numéro ou annulée avant l’envoi.",
+    "abandonedCount": "Compter aussi les commandes abandonnées",
+    "abandonedCountOff": "Éteint : une commande abandonnée ne compte jamais.",
     "chats": "Les commandes prises dans Pilot Message (Messenger, Instagram) suivent le même choix : Meta apprend quelle conversation est devenue un vrai acheteur.",
     "urlParams": "Paramètres d’URL pour vos publicités",
     "urlParamsHelp": "Chaque commande garde sa campagne, son ensemble de publicités et sa publicité. Pilotix les met tout seul (voir plus bas) ; sinon, collez-les dans la pub : Meta › Publicité › Suivi › Paramètres d’URL.",
@@ -505,6 +505,15 @@
     "back": "Revenir à l’adresse par défaut",
     "down": "{{domain}} n’arrive plus à Pilotix pour le moment : le lien de cette page utilise {{pilotix}} jusqu’à ce qu’il remarche.",
     "note": "L’adresse par défaut se choisit dans {{where}}. Une page sur « par défaut » la suit si vous la changez."
+  },
+  "pm": {
+    "abTitle": "Commandes abandonnées et Meta",
+    "count": "Comptent comme « Purchase »",
+    "countHelp": "Comme les autres commandes, au moment choisi.",
+    "skip": "Ne comptent pas",
+    "skipHelp": "Meta apprend seulement sur les clients qui ont validé le formulaire.",
+    "back": "Revenir au choix par défaut",
+    "note": "Le choix par défaut se fait dans {{where}}. Une page sur « par défaut » le suit si vous le changez."
   },
   "pr": {
     "kQuality": "Qualité des commandes",
@@ -838,8 +847,7 @@
         "why": "Le plus important : vos publicités « ventes » apprennent dessus.",
         "at": {
           "order": "dès la commande, si le contrôle anti-fraude est sûr.",
-          "confirmed": "quand un agent confirme au téléphone.",
-          "delivered": "quand le colis est livré."
+          "confirmed": "quand un agent confirme au téléphone."
         }
       },
       "confirmed": {

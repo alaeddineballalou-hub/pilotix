@@ -192,6 +192,17 @@
 .lp-set h3 { margin: 6px 0 0; font-size: 14px; }
 .lp-level b { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .lp-level b .chip { margin: 0; height: 20px; font-size: 12px; }
+/* « Quand une commande compte comme Purchase »: each card holds its choice and, chosen, the abandoned-orders switch */
+.lp-levels.lp-pa2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 640px) { .lp-levels.lp-pa2 { grid-template-columns: minmax(0, 1fr); } }
+.lp-level.lp-pa { padding: 0; gap: 0; cursor: default; }
+.lp-pa-pick { flex: 1 1 auto; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; cursor: pointer; }
+.lp-pa-ab { display: flex; align-items: center; gap: 10px; margin: 0 12px; padding: 9px 0 11px; border-top: 1px dashed var(--line); cursor: pointer; }
+.lp-pa-ab-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; font-weight: 700; color: var(--ink); line-height: 1.35; }
+.lp-pa-ab-t small { font-weight: 500; }
+.lp-pa-ab:has(input:focus-visible) .pa-switch i { outline: 2px solid var(--navy); outline-offset: 2px; }
+/* a page's two Meta choices: a little air between them */
+.lp-pm .lp-addr-list + .lp-addr-h, .lp-pm .lp-where-back + .lp-addr-h { margin-top: 8px; }
 .lp-never { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 10px; background: var(--coral-soft); color: var(--coral); font-size: 13px; font-weight: 600; }
 .lp-never .bji { flex: none; width: 16px; height: 16px; }
 .lp-copy { display: flex; align-items: center; gap: 8px; min-width: 0; }

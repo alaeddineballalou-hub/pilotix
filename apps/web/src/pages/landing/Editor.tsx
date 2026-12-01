@@ -15,6 +15,7 @@ import { DescImages, DescImg } from './DescImages';
 import { useLandingFrame } from './frame';
 import { LinkUse, usePrefixOf, useShownPrefix } from '../../lib/pages';
 import { PageAddress } from './Domain';
+import { AbandonedPurchase, PagePurchase, PagePurchaseAt } from './PagePurchase';
 import { publicUrl } from './index';
 import { Img, Photos } from './Photos';
 import { PixelSelects } from './Pixels';
@@ -52,6 +53,9 @@ const draftOf = (p: Page | null, productId?: number) => ({
   stockMode: (p?.stockMode ?? 'off') as 'off' | 'hide',
   /** « Où vit cette page »: 'default' = as the boutique chose (Réglages › « Lien des pages ») */
   linkUse: (p?.linkUse ?? 'default') as LinkUse,
+  /** when its orders count as Meta's Purchase, and its abandoned orders: 'default' = as the boutique chose (Réglages) */
+  purchaseAt: (p?.purchaseAt ?? 'default') as PagePurchaseAt,
+  abandonedPurchase: (p?.abandonedPurchase ?? 'default') as AbandonedPurchase,
   images: (p?.images ?? []) as Img[],
 });
 type Draft = ReturnType<typeof draftOf>;
@@ -200,6 +204,8 @@ function Form({ p, productId }: { p: Page | null; productId?: number }) {
       whatsapp: d.waMode === 'shop' ? null : d.waMode === 'off' ? { on: false, number: '', label: '', message: '' } : { on: true, number: d.waNumber.trim(), label: d.waLabel.trim(), message: d.waMessage.trim() },
       stockMode: d.stockMode,
       linkUse: d.linkUse,
+      purchaseAt: d.purchaseAt,
+      abandonedPurchase: d.abandonedPurchase,
       images: d.images.map((i) => (i.id ? { id: i.id, v: i.v ?? null } : { url: i.url!, w: i.w, h: i.h, v: i.v ?? null })),
     });
   };
@@ -428,6 +434,7 @@ function Form({ p, productId }: { p: Page | null; productId?: number }) {
             <h2>{t('landing.ed.sMore')}</h2>
             <PixelSelects meta={d.metaPixels} tiktok={d.tiktokPixels} onChange={(k, v) => setD((x) => ({ ...x, [k]: v, ...(k === 'metaPixels' ? { pixelId: '' } : {}) }))} />
             {d.metaPixels === null && !!d.pixelId && <p className="pd-note">{t('landing.px.legacy', { id: d.pixelId })}</p>}
+            <PagePurchase at={d.purchaseAt} abandoned={d.abandonedPurchase} onAt={(v) => set('purchaseAt', v)} onAbandoned={(v) => set('abandonedPurchase', v)} />
             <Field label={t('landing.wa.page')} hint={t('landing.wa.pageHint')}>
               <select value={d.waMode} onChange={(e) => set('waMode', e.target.value as Draft['waMode'])}>
                 <option value="shop">{t('landing.wa.mode.shop')}</option>

@@ -59,7 +59,7 @@ import { LINK_USE, LinkUse, linkUseDb, pageLinks, readLinkUse } from './pagelink
 import { runAttackTest } from './attacktest';
 import { checkPixels, listPixels, PixelList, pixelsJson, pixelsOf, pixelTestCode, pixelToken, readPixels } from './pixels';
 import { campaignSettings, giveConsent } from './campaigns';
-import { ABANDONED, abandonCutoff, addressTaken, APP_WORD, BLOCKED_FAKE_AFTER_MS, FAKE_EVENTS, freeLandingSlug, groupRowAt, keepFormerAddress, landingCounts, landingSettings, LandingSettings, landingStore, NOT_A_LEAD, pageRowAt, queueLead, queuePurchase, quickCreatePage, STORE_RESERVED } from './landingquery';
+import { ABANDONED, ABANDONED_PURCHASE, AbandonedPurchase, abandonCutoff, abandonedPurchaseDb, addressTaken, PagePurchaseAt, PURCHASE_AT, purchaseAtDb, purchaseMoment, purchaseMomentOf, readPurchaseAt, APP_WORD, BLOCKED_FAKE_AFTER_MS, FAKE_EVENTS, freeLandingSlug, groupRowAt, keepFormerAddress, landingCounts, landingSettings, LandingSettings, landingStore, NOT_A_LEAD, pageRowAt, queueLead, queuePurchase, quickCreatePage, readAbandonedPurchase, STORE_RESERVED } from './landingquery';
 import { sendInPreview } from './notify';
 import { addEvent, createOrder, finishCreatedOrder, noOrderAccess } from './orders';
 import { shareBlacklist } from './sharedblacklist';
@@ -179,6 +179,10 @@ export interface LandingRow {
   stockMode: 'off' | 'hide';
   /** the address its links use: 'default' = as the boutique chose (Réglages › « Liens des pages »), else its own choice */
   linkUse: LinkUse;
+  /** when its orders count as Meta's Purchase: 'default' = as the boutique chose (Réglages › Pixel Meta), else its own */
+  purchaseAt: PagePurchaseAt;
+  /** its abandoned orders count as Meta's Purchase: 'default' = as the boutique chose (Réglages › Pixel Meta), else its own choice */
+  abandonedPurchase: AbandonedPurchase;
   views: number;
   orders: number;
   unique: number;
@@ -274,6 +278,8 @@ async function listPages(db: Db, now: number, ids?: number[]): Promise<LandingRo
       whatsapp: readJson<{ on: boolean; number?: string; label?: string; message?: string }>(r.whatsapp),
       stockMode: r.stock_mode === 'hide' ? 'hide' : 'off',
       linkUse: readLinkUse(r.link_use),
+      purchaseAt: readPurchaseAt(r.purchase_at),
+      abandonedPurchase: readAbandonedPurchase(r.abandoned_purchase),
       views: num(r.views),
       orders: num(r.n_orders),
       /** unique visitors (a browser once a day) since uniqueSince; conversion = convOrders ÷ unique (null: none yet) */
@@ -1476,7 +1482,7 @@ async function recordSubmission(ctx: Ctx, db: Db, i: z.infer<typeof SubmitInput>
   if (i.wo && orderId && phone) await giveConsent(db, phone, 'form', isoAt(now));
   // Meta counts an accepted order at intake. The blocked branch never assigns an order id.
   // Keep TikTok's existing timing for orders sent to fraud review.
-  if (orderId && !merged && s.purchaseAt === 'order') await queuePurchase(db, s, orderId, now, result.verdict !== 'allow');
+  if (orderId && !merged && purchaseMoment(s, l.purchase_at) === 'order') await queuePurchase(db, s, orderId, now, result.verdict !== 'allow');
   // Meta Lead: the form of a clear order, at once (a borderline one waits for the agent who confirms it)
   if (orderId && (!merged || String(mergeInto?.source).endsWith(' · abandonnée')) && result.verdict === 'allow') await queueLead(db, s, orderId, now);
   return { order };
@@ -1652,7 +1658,8 @@ async function convertLead(ctx: Ctx, db: Db, a: any, auto: boolean, warn: string
     await db.query(`UPDATE landing_leads SET status = 'converted', order_id = $2, handled_at = now(), note = NULL WHERE id = $1`, [a.id, existing.id]);
     return { id: num(existing.id), ref: String(existing.ref), created: false };
   }
-  const slug = a.landing_id ? (await db.query('SELECT slug FROM landing_pages WHERE id = $1', [a.landing_id]))[0]?.slug : null;
+  const page = a.landing_id ? (await db.query('SELECT slug, purchase_at FROM landing_pages WHERE id = $1', [a.landing_id]))[0] : null;
+  const slug = page?.slug ?? null;
   const utm = readJson<Record<string, string>>(a.utm);
   const chosen = a.variant_id ? (await db.query('SELECT id FROM product_variants WHERE id = $1 AND product_id = $2', [a.variant_id, productId]))[0] : null;
   const o = await createOrder(
@@ -1683,7 +1690,7 @@ async function convertLead(ctx: Ctx, db: Db, a: any, auto: boolean, warn: string
   );
   if (eligibleForPurchase) {
     const settings = await landingSettings(db);
-    if (settings.purchaseAt === 'order') await queuePurchase(db, settings, o.id, ctx.now(), true);
+    if (purchaseMoment(settings, page?.purchase_at) === 'order') await queuePurchase(db, settings, o.id, ctx.now(), true);
   }
   return { id: o.id, ref: o.ref, created: true };
 }
@@ -2375,13 +2382,20 @@ export const PageInput = z.object({
   stockMode: z.enum(['off', 'hide']).default('off'),
   /** the address its links use (« Où vit cette page »): 'default' = as the boutique chose */
   linkUse: z.enum(LINK_USE).default('default'),
+  /** when its orders count as Meta's Purchase: 'default' = as the boutique chose */
+  purchaseAt: z.enum(PURCHASE_AT).default('default'),
+  /** its abandoned orders as Meta's Purchase (« Commandes abandonnées et Meta »): 'default' = as the boutique chose */
+  abandonedPurchase: z.enum(ABANDONED_PURCHASE).default('default'),
   images: z.array(ImgInput).max(12).default([]),
 });
 
 const SettingsInput = z.object({
   pixelId: PixelId,
   testEventCode: z.string().trim().max(40).regex(/^[A-Za-z0-9]*$/, 'Code de test : lettres et chiffres (TEST12345)'),
-  purchaseAt: z.enum(['order', 'confirmed', 'delivered']),
+  /** « à la livraison » left on 1 Dec 2026: a page of the app from before that still sends it saves « à la confirmation » */
+  purchaseAt: z.preprocess((v) => (v === 'delivered' ? 'confirmed' : v), z.enum(['order', 'confirmed'])),
+  /** an order made from an abandoned form counts as a Purchase (« à la commande », « à la confirmation »); absent: unchanged */
+  abandonedPurchase: z.boolean().optional(),
   abandonAfterMin: z.number().int().min(5).max(24 * 60),
   autoCreate: z.boolean(),
   /** the store's part of the pages' address; '' = made from the shop's name */
@@ -2472,12 +2486,12 @@ export const landingProcs = {
     if (landingDescriptionImageIds(i.description).length > LANDING_DESC_IMAGES_MAX) throw bad(`${LANDING_DESC_IMAGES_MAX} images au plus dans la description`);
     await checkPixels(ctx.db, 'meta', i.metaPixels);
     await checkPixels(ctx.db, 'tiktok', i.tiktokPixels);
-    const vals = [i.productId, i.slug, i.active, i.title, i.color.toLowerCase(), i.price, i.oldPrice, i.description, i.variantLabel || 'اللون', i.fraudLevel, JSON.stringify(i.images), i.pixelId, i.stockMode, pixelsJson(i.metaPixels), pixelsJson(i.tiktokPixels), i.whatsapp ? JSON.stringify(i.whatsapp) : null, linkUseDb(i.linkUse)];
+    const vals = [i.productId, i.slug, i.active, i.title, i.color.toLowerCase(), i.price, i.oldPrice, i.description, i.variantLabel || 'اللون', i.fraudLevel, JSON.stringify(i.images), i.pixelId, i.stockMode, pixelsJson(i.metaPixels), pixelsJson(i.tiktokPixels), i.whatsapp ? JSON.stringify(i.whatsapp) : null, linkUseDb(i.linkUse), abandonedPurchaseDb(i.abandonedPurchase), purchaseAtDb(i.purchaseAt)];
     let pid: number;
     if (i.id) {
       const r = await ctx.db.query(
         `UPDATE landing_pages SET product_id=$2, slug=$3, active=$4, title=$5, color=$6, price=$7, old_price=$8, description=$9, variant_label=$10, fraud_level=$11, images=$12,
-           pixel_id=$13, stock_mode=$14, meta_pixels=$15, tiktok_pixels=$16, whatsapp=$17, link_use=$18, updated_at=now() WHERE id=$1 RETURNING id`,
+           pixel_id=$13, stock_mode=$14, meta_pixels=$15, tiktok_pixels=$16, whatsapp=$17, link_use=$18, abandoned_purchase=$19, purchase_at=$20, updated_at=now() WHERE id=$1 RETURNING id`,
         [i.id, ...vals],
       );
       if (!r.length) throw notFound('Page introuvable');
@@ -2488,8 +2502,8 @@ export const landingProcs = {
       pid = num(
         (
           await ctx.db.query(
-            `INSERT INTO landing_pages (product_id, slug, active, title, color, price, old_price, description, variant_label, fraud_level, images, pixel_id, stock_mode, meta_pixels, tiktok_pixels, whatsapp, link_use, created_by)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+            `INSERT INTO landing_pages (product_id, slug, active, title, color, price, old_price, description, variant_label, fraud_level, images, pixel_id, stock_mode, meta_pixels, tiktok_pixels, whatsapp, link_use, abandoned_purchase, purchase_at, created_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
             [...vals, ctx.session.profile.id],
           )
         )[0].id,
@@ -2506,8 +2520,8 @@ export const landingProcs = {
     const slug = await freeLandingSlug(ctx.db, String(src.slug));
     const title = `${String(src.title ?? '').slice(0, 180)} (copie)`.trim();
     const r = await ctx.db.query(
-      `INSERT INTO landing_pages (product_id, slug, active, title, color, price, old_price, description, variant_label, fraud_level, images, pixel_id, stock_mode, meta_pixels, tiktok_pixels, whatsapp, meta_pixel_ref, tiktok_pixel_ref, link_use, created_by)
-       SELECT product_id, $2, false, $3, color, price, old_price, description, variant_label, fraud_level, images, pixel_id, stock_mode, meta_pixels, tiktok_pixels, whatsapp, meta_pixel_ref, tiktok_pixel_ref, link_use, $4
+      `INSERT INTO landing_pages (product_id, slug, active, title, color, price, old_price, description, variant_label, fraud_level, images, pixel_id, stock_mode, meta_pixels, tiktok_pixels, whatsapp, meta_pixel_ref, tiktok_pixel_ref, link_use, abandoned_purchase, purchase_at, created_by)
+       SELECT product_id, $2, false, $3, color, price, old_price, description, variant_label, fraud_level, images, pixel_id, stock_mode, meta_pixels, tiktok_pixels, whatsapp, meta_pixel_ref, tiktok_pixel_ref, link_use, abandoned_purchase, purchase_at, $4
          FROM landing_pages WHERE id = $1 RETURNING id`,
       [id, slug, title, ctx.session.profile.id],
     );
@@ -2633,7 +2647,7 @@ export const landingProcs = {
     const ads = !!String((await ctx.db.query(`SELECT value FROM settings WHERE key = 'secret_meta_token'`))[0]?.value ?? '');
     return {
       settings: {
-        pixelId: s.pixelId, testEventCode: s.testEventCode, purchaseAt: s.purchaseAt, abandonAfterMin: s.abandonAfterMin, autoCreate: s.autoCreate, storeSlug: s.storeSlug ?? '', turnstileSiteKey: s.turnstileSiteKey ?? '',
+        pixelId: s.pixelId, testEventCode: s.testEventCode, purchaseAt: s.purchaseAt, abandonedPurchase: s.abandonedPurchase !== false, abandonAfterMin: s.abandonAfterMin, autoCreate: s.autoCreate, storeSlug: s.storeSlug ?? '', turnstileSiteKey: s.turnstileSiteKey ?? '',
         whatsapp: s.whatsapp ?? { on: false, number: '', label: WHATSAPP_DEFAULT.label, message: WHATSAPP_DEFAULT.message },
       },
       /** Cloudflare Turnstile's secret key is saved (it never leaves the server either) */
@@ -2676,6 +2690,8 @@ export const landingProcs = {
 
   'landing.settings.save': proc(['marketer'], SettingsInput, async (ctx, i) => {
     const { capiToken, turnstileSecret, ...rest } = i;
+    // a page of the app from before the switch (no field): the shop's choice stays as it is
+    if (rest.abandonedPurchase === undefined) delete rest.abandonedPurchase;
     if (capiToken !== '' && !ctx.session.isAdmin) throw forbidden('Seul l’administrateur modifie le jeton Meta');
     if (turnstileSecret !== '' && !ctx.session.isAdmin) throw forbidden('Seul l’administrateur modifie la clé secrète Cloudflare');
     const cur = await landingSettings(ctx.db);
@@ -3242,7 +3258,7 @@ export const landingProcs = {
       // a person decided it is real: with « Purchase when received », it counts now; its form is a Lead; and the fake
       // event Meta was not told yet never leaves
       const s = await landingSettings(tx);
-      if (s.purchaseAt === 'order') await queuePurchase(tx, s, order.id, ctx.now());
+      if ((await purchaseMomentOf(tx, s, b.landing_id)) === 'order') await queuePurchase(tx, s, order.id, ctx.now());
       await queueLead(tx, s, order.id, ctx.now());
       await tx.query(`UPDATE meta_events SET status = 'skipped', error = 'Commande restaurée', claimed_at = NULL WHERE blocked_id = $1 AND status = 'queued'`, [id]);
       return order;

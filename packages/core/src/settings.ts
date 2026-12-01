@@ -117,7 +117,16 @@ export interface SettingsMap {
   landing: {
     pixelId: string;
     testEventCode: string;
-    purchaseAt: 'order' | 'confirmed' | 'delivered';
+    /**
+     * when a landing page's order counts as Meta's Purchase; a page may choose its own (landingquery › purchaseMoment).
+     * « À la livraison » ('delivered') left on 1 Dec 2026: a shop saved with it reads « À la confirmation » (landingSettings).
+     */
+    purchaseAt: 'order' | 'confirmed';
+    /**
+     * an order made from an abandoned form counts as a Purchase (the switch in the chosen card); undefined = yes, as
+     * before 1 Dec 2026. A page may choose its own (landingquery › abandonedCounts).
+     */
+    abandonedPurchase?: boolean;
     abandonAfterMin: number;
     /** a landing page is made for every new product */
     autoCreate: boolean;

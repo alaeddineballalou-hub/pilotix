@@ -21,7 +21,8 @@ import { SaveBar } from '../ai/agent';
 const WA_EX: Record<string, string> = { nom: 'أمينة بوضياف', produit: 'عربة أطفال قابلة للطي', quantite: '1', total: '10450.00 دج', telephone: '0661234567', wilaya: 'الجزائر', commune: 'باب الزوار' };
 const waExample = (m: string) => m.replace(/\{(\w+)\}/g, (x, k) => WA_EX[k] ?? x);
 
-type PurchaseAt = 'order' | 'confirmed' | 'delivered';
+/** « à la livraison » left on 1 Dec 2026: the delivered parcel is its own « Delivered » event */
+type PurchaseAt = 'order' | 'confirmed';
 
 export function Settings() {
   const { t } = useTranslation();
@@ -62,6 +63,7 @@ function Form({ data }: { data: Out<'landing.settings.get'> }) {
     pixelId: f.pixelId.trim(),
     testEventCode: f.testEventCode.trim(),
     purchaseAt: f.purchaseAt,
+    abandonedPurchase: f.abandonedPurchase,
     abandonAfterMin: Math.max(5, Math.min(1440, Math.round(Number(f.abandonAfterMin) || 20))),
     autoCreate: f.autoCreate,
     storeSlug: f.storeSlug.trim().replace(/^-+|-+$/g, ''),
@@ -110,17 +112,33 @@ function Form({ data }: { data: Out<'landing.settings.get'> }) {
             )}
           </div>
         </Field>
-        <h3>{t('landing.set.purchaseAt')}</h3>
-        <div className="lp-levels" role="radiogroup">
-          {(['order', 'confirmed', 'delivered'] as PurchaseAt[]).map((k) => (
-            <label key={k} className={`lp-level ${f.purchaseAt === k ? 'on' : ''}`}>
-              <input type="radio" name="pa" checked={f.purchaseAt === k} onChange={() => set('purchaseAt', k)} />
-              <b>
-                {t(`landing.set.pa.${k}`)}
-                {k === 'confirmed' && <span className="chip lp-on">{t('landing.set.recommended')}</span>}
-              </b>
-              <small>{t(`landing.set.paHelp.${k}`)}</small>
-            </label>
+        <h3 id="lp-pa-h">{t('landing.set.purchaseAt')}</h3>
+        <div className="lp-levels lp-pa2" role="radiogroup" aria-labelledby="lp-pa-h">
+          {(['order', 'confirmed'] as PurchaseAt[]).map((k) => (
+            <div key={k} className={`lp-level lp-pa ${f.purchaseAt === k ? 'on' : ''}`}>
+              <label className="lp-pa-pick">
+                <input type="radio" name="pa" checked={f.purchaseAt === k} onChange={() => set('purchaseAt', k)} />
+                <b>
+                  {t(`landing.set.pa.${k}`)}
+                  {k === 'confirmed' && <span className="chip lp-on">{t('landing.set.recommended')}</span>}
+                </b>
+                <small>{t(`landing.set.paHelp.${k}`)}</small>
+              </label>
+              {/* abandoned orders (a number left without sending the form) count or not; each page may choose its own,
+                  and its own moment too (Landing pages › a page) */}
+              {f.purchaseAt === k && (
+                <label className="lp-pa-ab">
+                  <span className="pa-switch">
+                    <input type="checkbox" role="switch" checked={f.abandonedPurchase} onChange={(e) => set('abandonedPurchase', e.target.checked)} />
+                    <i aria-hidden />
+                  </span>
+                  <span className="lp-pa-ab-t">
+                    {t('landing.set.abandonedCount')}
+                    <small>{t('landing.set.abandonedCountOff')}</small>
+                  </span>
+                </label>
+              )}
+            </div>
           ))}
         </div>
         <div className="lp-never">

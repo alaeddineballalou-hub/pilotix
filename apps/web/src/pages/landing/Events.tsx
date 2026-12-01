@@ -403,8 +403,8 @@ const GUIDE = [
 function Guide() {
   const { t } = useTranslation();
   const at = useRpc('landing.settings.get', {}, { staleTime: 60_000 }).data?.settings.purchaseAt ?? 'confirmed';
-  // « Confirmed » only exists when Purchase leaves at the order; « Delivered » not when Purchase itself waits for the delivery
-  const list = GUIDE.filter((g) => (g.key === 'confirmed' ? at === 'order' : g.key === 'delivered' ? at !== 'delivered' : true));
+  // « Confirmed » only exists when Purchase leaves at the order (« Delivered » always: Purchase never waits for the delivery)
+  const list = GUIDE.filter((g) => (g.key === 'confirmed' ? at === 'order' : true));
   return (
     <details className="card pd-card lp-evs-guide" open>
       <summary>

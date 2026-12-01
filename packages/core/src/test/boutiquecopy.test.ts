@@ -83,7 +83,7 @@ async function setup() {
   await a.query(`INSERT INTO settings (key, value) VALUES ('notify', $1)`, [JSON.stringify({ enabled: true, texts: { shipped: { dz: 'Colis ra7 🚚' } }, hookKey: 'HOOK-A', wabaId: 'WABA-A' })]);
   await a.query(`INSERT INTO settings (key, value) VALUES ('dellal', $1)`, [JSON.stringify({ enabled: true, name: 'Lina', tone: 'Douce', whatsappPhoneId: 'PHONE-A', verifyToken: 'VT-A' })]);
   await a.query(`INSERT INTO settings (key, value) VALUES ('cm', $1)`, [JSON.stringify({ enabled: true, tone: 'Très court', delaySec: 30 })]);
-  await setSetting(a, 'landing', { ...(await getSetting(a, 'landing')), purchaseAt: 'delivered', pixelId: 'PIX-A', abandonAfterMin: 45 });
+  await setSetting(a, 'landing', { ...(await getSetting(a, 'landing')), purchaseAt: 'order', abandonedPurchase: false, pixelId: 'PIX-A', abandonAfterMin: 45 });
 
   // the second boutique has its own status, its own landing link and an order on a bureau
   await setSetting(b, 'customStatuses', [{ key: 'c_vip', track: 'conf', label: 'Client VIP', tone: 'ok', behavesLike: 'confirmed' }]);
@@ -168,8 +168,14 @@ test('the owner copies one boutique’s settings into another: companies with ke
   assert.equal(notify.wabaId, undefined);
   // the landing pages: how they work, not their pixel
   const landing = await getSetting(b, 'landing');
-  assert.equal(landing.purchaseAt, 'delivered');
+  assert.equal(landing.purchaseAt, 'order');
+  assert.equal(landing.abandonedPurchase, false);
   assert.equal(landing.abandonAfterMin, 45);
+  // a boutique that never touched the abandoned-orders switch has it on: copied as on, not left as the other's « off »
+  const { abandonedPurchase: _off, ...untouched } = await getSetting(a, 'landing');
+  await setSetting(a, 'landing', untouched);
+  await call('boutiques.copy', k, { from: s1.id, to: s2.id, parts: ['pages'], keys: false });
+  assert.equal((await getSetting(b, 'landing')).abandonedPurchase, true);
   assert.equal(landing.pixelId, 'PIX-B');
   // the agents: how they talk, never on by itself, never the other boutique's WhatsApp
   const dellal = (await b.query(`SELECT value FROM settings WHERE key = 'dellal'`))[0].value;

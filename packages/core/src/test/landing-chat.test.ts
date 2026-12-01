@@ -128,14 +128,18 @@ test('never a Purchase for an order found fake before the job, nor for a WhatsAp
   assert.equal((await events(fake.id))[0].status, 'skipped');
 });
 
-test('« at delivery »: the chat order is a Purchase only once delivered', async () => {
+test('« à la livraison » is gone: a chat order is a Purchase at its confirmation, its delivery only « Delivered »', async () => {
+  // a page of the app from before 1 Dec 2026 that still asks for it saves « à la confirmation »
   await call('landing.settings.save', admin, { pixelId: '', testEventCode: '', purchaseAt: 'delivered', abandonAfterMin: 20, autoCreate: false, capiToken: '' });
+  assert.equal((await call('landing.settings.get', admin, {})).settings.purchaseAt, 'confirmed');
   const o = await chatOrder('messenger', PAGE);
+  const named = async (n: string) => (await events(o.id)).filter((e: any) => e.event_name === n).length;
   await confirm([o.id]);
-  assert.equal((await events(o.id)).length, 0, 'confirmed is not enough');
+  assert.equal(await named('Purchase'), 1, 'at the confirmation');
   await db.query(`UPDATE orders SET follow_status = 'with_livreur', shipped_at = now() WHERE id = $1`, [o.id]);
   await call('orders.setFollow', await as(EMAILS.suivi), { ids: [o.id], status: 'delivered' });
-  assert.equal((await events(o.id)).length, 1);
+  assert.equal(await named('Purchase'), 1, 'the delivery is no second Purchase');
+  assert.equal(await named('Delivered'), 1);
   await call('landing.settings.save', admin, { pixelId: '', testEventCode: '', purchaseAt: 'confirmed', abandonAfterMin: 20, autoCreate: false, capiToken: '' });
 });
 

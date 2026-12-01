@@ -1,6 +1,6 @@
 // Landing pages, the parts other modules call (orders.ts for the menu counts and the Meta Purchase of a confirmed or
 // delivered order, catalog.ts for the page made with a new product). Imports no other module of ./modules: no cycle.
-import { CONF_DONE_BAD, isAppPage, LANDING_DEFAULT_COLOR, landingSlug, CONF_CONFIRMED, FOLLOW_DELIVERED } from '@pilotix/shared';
+import { CONF_DONE_BAD, isAbandonedCheckout, isAppPage, LANDING_DEFAULT_COLOR, landingSlug, CONF_CONFIRMED, FOLLOW_DELIVERED } from '@pilotix/shared';
 import { Db, num } from '../db';
 import { bad, notFound } from '../rpc';
 import { getSetting, SettingsMap } from '../settings';
@@ -8,7 +8,11 @@ import { pixelsOf } from './pixels';
 import { WORKED_ON } from './readiness';
 
 export type LandingSettings = SettingsMap['landing'];
-export const landingSettings = (db: Db): Promise<LandingSettings> => getSetting(db, 'landing');
+/** The shop's landing settings. « À la livraison » left on 1 Dec 2026: a shop saved with it reads « À la confirmation ». */
+export async function landingSettings(db: Db): Promise<LandingSettings> {
+  const s = await getSetting(db, 'landing');
+  return (s.purchaseAt as string) === 'delivered' ? { ...s, purchaseAt: 'confirmed' } : s;
+}
 
 /** A lead is abandoned when nothing moved on its form for this long and the number did not order since. */
 /** first parts of an address that belong to the app or its server: never a store's name */
@@ -21,6 +25,43 @@ export async function landingStore(db: Db, s?: LandingSettings): Promise<string>
   if (chosen) return chosen;
   const made = landingSlug(String((await getSetting(db, 'shop')).name ?? '')).slice(0, 40).replace(/-+$/, '');
   return made === 'produit' || made.length < 2 || STORE_RESERVED.includes(made) ? 'boutique' : made;
+}
+
+/**
+ * When an order of a landing page counts as Meta's Purchase (1 Dec 2026): « à la commande » or « à la confirmation »
+ * (« à la livraison » is gone: the delivered parcel is its own « Delivered » event). Réglages › Pixel Meta holds the
+ * shop's choice; a page may have its own (Landing pages › a page, like « Où vit cette page »): 'default' = the shop's.
+ */
+export const PURCHASE_AT = ['default', 'order', 'confirmed'] as const;
+export type PagePurchaseAt = (typeof PURCHASE_AT)[number];
+export const readPurchaseAt = (v: unknown): PagePurchaseAt => (v === 'order' || v === 'confirmed' ? v : 'default');
+/** what the column landing_pages.purchase_at holds for a choice (NULL: as the shop chose) */
+export const purchaseAtDb = (v: PagePurchaseAt): 'order' | 'confirmed' | null => (v === 'default' ? null : v);
+/** the moment of a page: its own, else the shop's */
+export function purchaseMoment(s: Pick<LandingSettings, 'purchaseAt'>, page: unknown): 'order' | 'confirmed' {
+  const own = readPurchaseAt(page);
+  return own === 'default' ? s.purchaseAt : own;
+}
+/** the moment of the page of this order (landing_id) */
+export async function purchaseMomentOf(db: Db, s: Pick<LandingSettings, 'purchaseAt'>, landingId: unknown): Promise<'order' | 'confirmed'> {
+  const page = landingId ? (await db.query('SELECT purchase_at FROM landing_pages WHERE id = $1', [landingId]))[0]?.purchase_at : null;
+  return purchaseMoment(s, page);
+}
+
+/**
+ * Abandoned orders and Meta (1 Dec 2026): does an order made from an abandoned form (the customer left his number
+ * without sending it, `isAbandonedCheckout`) count as a Purchase? Réglages › Pixel Meta holds the shop's choice (the
+ * switch in the chosen card, on by default); a page may have its own (Landing pages › a page › « Commandes abandonnées
+ * et Meta »): 'default' = as the shop chose.
+ */
+export const ABANDONED_PURCHASE = ['default', 'count', 'skip'] as const;
+export type AbandonedPurchase = (typeof ABANDONED_PURCHASE)[number];
+export const readAbandonedPurchase = (v: unknown): AbandonedPurchase => (v === 'count' || v === 'skip' ? v : 'default');
+/** what the column landing_pages.abandoned_purchase holds for a choice (NULL: as the shop chose) */
+export const abandonedPurchaseDb = (v: AbandonedPurchase): 'count' | 'skip' | null => (v === 'default' ? null : v);
+export function abandonedCounts(s: Pick<LandingSettings, 'abandonedPurchase'>, page: unknown): boolean {
+  const own = readAbandonedPurchase(page);
+  return own === 'default' ? s.abandonedPurchase !== false : own === 'count';
 }
 
 export const abandonCutoff = (s: Pick<LandingSettings, 'abandonAfterMin'>, now: number) => new Date(now - Math.max(5, num(s.abandonAfterMin) || 20) * 60_000).toISOString();
@@ -141,12 +182,15 @@ export async function queuePurchase(db: Db, s: LandingSettings, orderId: number,
   await db.tx(async (db) => {
     const o = (
       await db.query(
-        `SELECT o.id, o.ref, o.total, o.landing_id, o.conf_status, o.is_exchange, o.created_at, l.pixel_id, l.meta_pixels, l.tiktok_pixels
+        `SELECT o.id, o.ref, o.total, o.landing_id, o.conf_status, o.is_exchange, o.created_at, o.source, l.pixel_id, l.meta_pixels, l.tiktok_pixels, l.abandoned_purchase
          FROM orders o LEFT JOIN landing_pages l ON l.id = o.landing_id WHERE o.id = $1`,
         [orderId],
       )
     )[0];
     if (!o || !o.landing_id || o.is_exchange || (CONF_DONE_BAD as string[]).includes(o.conf_status)) return;
+    // an order made from an abandoned form: never a Purchase (Meta, TikTok) when its page, else the shop, says so —
+    // not when Pilotix adds it, nor when an agent confirms it
+    if (isAbandonedCheckout(o.source) && !abandonedCounts(s, o.abandoned_purchase)) return;
     // the page's Meta pixel and TikTok pixel (TikTok's « CompletePayment »)
     const px = await pixelsOf(db, o, s.pixelId);
     const sendAt = new Date(now).toISOString();
@@ -384,7 +428,7 @@ export async function onLandingConf(
   if (row.is_exchange) return;
   // an order taken in a Messenger / Instagram chat: its Purchase at the same moment the shop chose for its pages
   if (!row.landing_id && row.conversation_id) {
-    if (s.purchaseAt !== 'delivered' && CONFIRMED.includes(to) && !CONFIRMED.includes(String(from))) await queueChatPurchase(db, num(row.id), now);
+    if (CONFIRMED.includes(to) && !CONFIRMED.includes(String(from))) await queueChatPurchase(db, num(row.id), now);
     return;
   }
   if (!row.landing_id) return;
@@ -398,20 +442,19 @@ export async function onLandingConf(
   const confirmed = CONFIRMED.includes(to) && !CONFIRMED.includes(String(from));
   // « Lead »: a clean order's left when its form arrived; a borderline one counts now that a person accepted it
   if (confirmed) await queueLead(db, s, num(row.id), now);
-  // « at order »: an accepted landing order already queued its Meta Purchase when created
-  // (queuePurchase is once per order). « At delivery »: not yet.
-  if (s.purchaseAt === 'delivered') return;
+  // « at order » (the page's moment, else the shop's): an accepted landing order already queued its Meta Purchase when
+  // created (queuePurchase is once per order); a « Confirmed » event says a person confirmed it
   if (confirmed) {
     await queuePurchase(db, s, num(row.id), now);
-    if (s.purchaseAt === 'order') await queueConfirmed(db, s, num(row.id), now);
+    if ((await purchaseMomentOf(db, s, row.landing_id)) === 'order') await queueConfirmed(db, s, num(row.id), now);
   }
 }
 
 /**
  * « Delivered »: the parcel of an order from a landing page reached its customer (the real sale of a cash-on-delivery
  * shop). An event of its own beside Purchase, for audiences and reports; Meta and TikTok (a custom event there), once
- * per order and pixel. Not queued when
- * Purchase itself is sent « at delivery » (it would say the same thing twice).
+ * per order and pixel. (Purchase « à la livraison » is gone since 1 Dec 2026: Purchase leaves at the order or the
+ * confirmation, the delivered parcel is always this event.)
  */
 async function queueDelivered(db: Db, s: LandingSettings, orderId: number, now: number) {
   await guarded(db, async (db) => {
@@ -429,17 +472,12 @@ async function queueDelivered(db: Db, s: LandingSettings, orderId: number, now: 
   });
 }
 
-/** setFollow: an order from a landing page was delivered (Purchase « at delivery », else its own « Delivered » event). */
+/** setFollow: an order from a landing page was delivered: its own « Delivered » event (never a Purchase). */
 export async function onLandingFollow(db: Db, s: LandingSettings, row: { id: number; landing_id?: unknown; conversation_id?: unknown; is_exchange?: boolean }, from: string | null, to: string, now: number) {
   if (row.is_exchange || !(DELIVERED.includes(to) && !DELIVERED.includes(String(from)))) return;
-  if (s.purchaseAt !== 'delivered') {
-    if (row.landing_id) await queueDelivered(db, s, num(row.id), now);
-    // an order taken in a Messenger / Instagram chat: the same « Delivered » (Meta's OrderDelivered)
-    else if (row.conversation_id) await queueChatEvent(db, num(row.id), 'Delivered', now);
-    return;
-  }
-  if (row.landing_id) await queuePurchase(db, s, num(row.id), now);
-  else if (row.conversation_id) await queueChatPurchase(db, num(row.id), now);
+  if (row.landing_id) await queueDelivered(db, s, num(row.id), now);
+  // an order taken in a Messenger / Instagram chat: the same « Delivered » (Meta's OrderDelivered)
+  else if (row.conversation_id) await queueChatEvent(db, num(row.id), 'Delivered', now);
 }
 
 /** A free page address from a name (or the SKU when the name has no Latin letters, e.g. an Arabic name). */

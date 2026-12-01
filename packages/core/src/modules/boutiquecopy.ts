@@ -47,7 +47,7 @@ const DELLAL_FIELDS = ['version', 'name', 'tone', 'languages', 'ordersTo', 'mode
 /** Messages to customers: the texts and when they leave (not the WhatsApp account, its approved templates, the SMS phone). */
 const NOTIFY_FIELDS = ['enabled', 'lang', 'cases', 'texts', 'whatsapp', 'sms', 'quietFrom', 'quietTo'];
 /** Landing pages: how they work (not their link, pixel, robot check or the products left without a page). */
-const LANDING_FIELDS = ['purchaseAt', 'abandonAfterMin', 'autoCreate', 'whatsapp'] as const;
+const LANDING_FIELDS = ['purchaseAt', 'abandonedPurchase', 'abandonAfterMin', 'autoCreate', 'whatsapp'] as const;
 
 const parseJson = (v: unknown): any => (typeof v === 'string' ? JSON.parse(v) : (v ?? {}));
 const companyKey = (kind: string, name: string) => `${kind}|${String(name).trim().toLowerCase()}`;
@@ -349,7 +349,8 @@ export async function copyBoutique(from: Db, to: Db, parts: readonly CopyPart[],
     // ------------------------------------------------ landing pages
     if (want.has('pages')) {
       const landing = src('landing');
-      if (landing) await put('landing', { ...(await getSetting(tx, 'landing')), ...pick(landing as any, LANDING_FIELDS) });
+      // a boutique that never touched the abandoned-orders switch has it on: the copy says so too
+      if (landing) await put('landing', { ...(await getSetting(tx, 'landing')), ...pick(landing as any, LANDING_FIELDS), abandonedPurchase: (landing as any).abandonedPurchase !== false });
     }
 
     // ------------------------------------------------ AI agents (on or off stays as it is here)

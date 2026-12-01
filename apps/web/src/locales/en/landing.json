@@ -320,16 +320,16 @@
     "purchaseAt": "When an order counts as a \"Purchase\" for Meta",
     "pa": {
       "order": "When ordered",
-      "confirmed": "When confirmed",
-      "delivered": "When delivered"
+      "confirmed": "When confirmed"
     },
     "paHelp": {
       "order": "At once, when the fake-order check is sure. Fastest for Meta, but also counts customers who cancel later.",
-      "confirmed": "When an agent confirms by phone: Meta learns from real buyers.",
-      "delivered": "When the parcel is delivered and paid: the most accurate, but Meta learns it days later."
+      "confirmed": "When an agent confirms by phone: Meta learns from real buyers."
     },
     "recommended": "recommended",
     "never": "Never a Purchase for a blocked order, nor for one marked fake, duplicate, wrong number or cancelled before sending.",
+    "abandonedCount": "Also count abandoned orders",
+    "abandonedCountOff": "Off: an abandoned order never counts.",
     "chats": "Orders taken in Pilot Message (Messenger, Instagram) follow the same choice: Meta learns which chat became a real buyer.",
     "urlParams": "URL parameters for your ads",
     "urlParamsHelp": "Each order keeps its campaign, ad set and ad. Pilotix adds them by itself (see below); otherwise, paste them in the ad: Meta › Ad › Tracking › URL parameters.",
@@ -505,6 +505,15 @@
     "back": "Back to the default address",
     "down": "{{domain}} does not reach Pilotix right now: this page’s link uses {{pilotix}} until it works again.",
     "note": "The default address is chosen in {{where}}. A page on « default » follows it if you change it."
+  },
+  "pm": {
+    "abTitle": "Abandoned orders and Meta",
+    "count": "Count as a \"Purchase\"",
+    "countHelp": "Like other orders, at the chosen moment.",
+    "skip": "Don’t count",
+    "skipHelp": "Meta learns only from customers who sent the form.",
+    "back": "Back to the default choice",
+    "note": "The default choice is made in {{where}}. A page on « default » follows it if you change it."
   },
   "pr": {
     "kQuality": "Order quality",
@@ -838,8 +847,7 @@
         "why": "The most important one: your “sales” ads learn on it.",
         "at": {
           "order": "at the order, if the anti-fraud check is sure.",
-          "confirmed": "when an agent confirms by phone.",
-          "delivered": "when the parcel is delivered."
+          "confirmed": "when an agent confirms by phone."
         }
       },
       "confirmed": {

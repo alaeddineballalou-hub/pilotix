@@ -117,15 +117,17 @@ test('Lead: a borderline order waits for the agent who confirms it; a blocked on
   await call('orders.setConf', conf, { ids: [Number(o.id)], status: 'confirmed' });
   assert.deepEqual((await events(`order_id = $1`, [o.id])).map((e: any) => e.event_name).sort(), ['Lead', 'Purchase']);
 
-  // « Purchase at delivery »: the Lead still leaves at the confirmation
+  // « à la livraison » is gone (1 Dec 2026): a page of the app from before that still sends it saves « à la
+  // confirmation », so the Purchase leaves with the Lead when the agent confirms
   await call('landing.settings.save', admin, { pixelId: '', testEventCode: '', purchaseAt: 'delivered', abandonAfterMin: 20, autoCreate: false, capiToken: '' });
+  assert.equal((await call('landing.settings.get', admin, {})).settings.purchaseAt, 'confirmed');
   const refuser2 = '0662003366';
   await db.query(`INSERT INTO customers (phone, name, blacklisted, blacklist_reason) VALUES ($1, 'R', true, 'test') ON CONFLICT (phone) DO UPDATE SET blacklisted = true`, [refuser2]);
   await call('landing.submit', admin, await human({}, refuser2));
   const o2 = await orderOf(refuser2);
   await mine(o2.id);
   await call('orders.setConf', conf, { ids: [Number(o2.id)], status: 'confirmed' });
-  assert.deepEqual((await events(`order_id = $1`, [o2.id])).map((e: any) => e.event_name), ['Lead']);
+  assert.deepEqual((await events(`order_id = $1`, [o2.id])).map((e: any) => e.event_name).sort(), ['Lead', 'Purchase']);
   await call('landing.settings.save', admin, { pixelId: '', testEventCode: '', purchaseAt: 'confirmed', abandonAfterMin: 20, autoCreate: false, capiToken: '' });
 
   // blocked (sent too fast), then a person says it is real: its Lead, and no fake event later
@@ -301,7 +303,7 @@ test('a blocked order nobody restored in a day: FakeOrder for its browser, once;
   assert.ok(full.rows.some((x: any) => x.name === 'FakeOrder' && x.customer === odd.name), 'a blocked order’s event shows who it was');
 });
 
-test('Delivered: the parcel reached its customer — an event of its own beside Purchase, once, with the customer hashed; not when Purchase itself waits for the delivery', async () => {
+test('Delivered: the parcel reached its customer — an event of its own beside Purchase, once, with the customer hashed; never a Purchase at the delivery', async () => {
   const f = await human();
   await call('landing.submit', admin, f);
   const o = await orderOf(f.phone);
@@ -326,12 +328,18 @@ test('Delivered: the parcel reached its customer — an event of its own beside 
   await onLandingFollow(db, s, { id: Number(o.id), landing_id: o.landing_id, is_exchange: true }, 'shipped', 'delivered', Date.now());
   await onLandingFollow(db, s, { id: Number(o.id), landing_id: o.landing_id }, 'shipped', 'returned', Date.now());
   assert.equal((await events(`order_id = $1 AND event_name = 'Delivered'`, [o.id])).length, 1);
-  // Purchase « at delivery »: the delivery is the Purchase, no second event saying the same
+  // « à la livraison » is gone (1 Dec 2026): a shop saved with it reads « à la confirmation », and a delivery is never a
+  // Purchase, only its « Delivered »
+  const { getSetting, setSetting } = await import('../settings');
+  await setSetting(db, 'landing', { ...(await getSetting(db, 'landing')), purchaseAt: 'delivered' as 'confirmed' });
+  assert.equal((await landingSettings(db)).purchaseAt, 'confirmed');
   const g = await human();
   await call('landing.submit', admin, g);
   const o2 = await orderOf(g.phone);
-  await onLandingFollow(db, { ...s, purchaseAt: 'delivered' }, { id: Number(o2.id), landing_id: o2.landing_id }, 'shipped', 'delivered', Date.now());
-  assert.ok(!(await events(`order_id = $1`, [o2.id])).some((e: any) => e.event_name === 'Delivered'));
+  await onLandingFollow(db, await landingSettings(db), { id: Number(o2.id), landing_id: o2.landing_id }, 'shipped', 'delivered', Date.now());
+  const names = (await events(`order_id = $1`, [o2.id])).map((e: any) => e.event_name);
+  assert.ok(names.includes('Delivered') && !names.includes('Purchase'), names.join(', '));
+  await setSetting(db, 'landing', { ...(await getSetting(db, 'landing')), purchaseAt: 'confirmed' });
 });
 
 test('TikTok too: the form (SubmitForm) and the delivered parcel (a custom « Delivered ») go to the page’s TikTok pixel, hashed; a fake order tells TikTok the browser it can recognise', async () => {

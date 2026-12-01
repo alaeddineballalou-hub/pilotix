@@ -309,3 +309,100 @@ test('old pages: the update adds the product photos missing (main first, then ea
   const again = (await db.query(`SELECT images FROM landing_pages WHERE id = $1`, [pg.id]))[0].images;
   assert.equal(JSON.stringify(typeof again === 'string' ? JSON.parse(again) : again), JSON.stringify(list));
 });
+
+test('Meta: each page sends Purchase at its moment (its own, else the shop’s); an abandoned order counts unless the shop (or its page) says no', async () => {
+  const conf = await as(EMAILS.conf);
+  const marketer = await as(EMAILS.marketer);
+  const pageId = Number((await db.query(`SELECT id FROM landing_pages WHERE slug = $1`, [SLUG]))[0].id);
+  const shop = (o: Record<string, unknown>) => call('landing.settings.save', admin, { pixelId: '', testEventCode: '', purchaseAt: 'confirmed', abandonAfterMin: 20, autoCreate: false, capiToken: '', ...o });
+  /** the editor sends every field: what is not given is « par défaut » */
+  const page = (o: { purchaseAt?: string; abandonedPurchase?: string }) => call('landing.save', marketer, { id: pageId, productId, slug: SLUG, title: 'Test', price: 9950, pixelId: PIXEL, ...o });
+  /** a number typed without ordering: an order made by Pilotix 25 minutes later */
+  const abandon = async () => {
+    const t0 = Date.now();
+    const phone = rndPhone();
+    await call('landing.capture', at(admin, t0), await human({}, phone));
+    await call('landing.run', at(admin, t0 + 25 * 60_000), {});
+    const o = await orderOf(phone);
+    assert.match(o.source, /abandonnée/);
+    return o;
+  };
+  /** a customer who sends the form himself */
+  const sent = async () => {
+    const f = await human();
+    await call('landing.submit', admin, f);
+    return orderOf(f.phone as string);
+  };
+  const confirm = async (o: any) => {
+    await db.query('UPDATE orders SET agent_id = $2 WHERE id = $1', [o.id, conf.session.profile.id]);
+    await call('orders.setConf', conf, { ids: [Number(o.id)], status: 'confirmed' });
+    assert.equal((await orderOf(o.phone)).conf_status, 'confirmed');
+  };
+  const named = async (o: any, name: string) => (await events(`order_id = $1 AND event_name = $2`, [o.id, name])).length;
+  const purchases = (o: any) => named(o, 'Purchase');
+
+  // as before 1 Dec 2026, on by default: « at order », an abandoned order counts when Pilotix adds it
+  await shop({ purchaseAt: 'order' });
+  assert.equal((await call('landing.settings.get', admin, {})).settings.abandonedPurchase, true);
+  assert.equal(await purchases(await abandon()), 1);
+
+  // the shop's switch off, « at order »: never — not when Pilotix adds it, nor when an agent confirms it
+  await shop({ purchaseAt: 'order', abandonedPurchase: false });
+  const a = await abandon();
+  assert.equal(await purchases(a), 0);
+  await confirm(a);
+  assert.equal(await purchases(a), 0);
+  // a customer who sent the form himself still counts at once
+  assert.equal(await purchases(await sent()), 1);
+
+  // « at confirmation », off: not when confirmed either
+  await shop({ purchaseAt: 'confirmed', abandonedPurchase: false });
+  const b = await abandon();
+  await confirm(b);
+  assert.equal(await purchases(b), 0);
+  // a save from a page of the app without the switch keeps the shop's choice
+  await call('landing.settings.save', admin, { pixelId: '', testEventCode: '', purchaseAt: 'confirmed', abandonAfterMin: 20, autoCreate: false, capiToken: '' });
+  assert.equal((await call('landing.settings.get', admin, {})).settings.abandonedPurchase, false);
+
+  // the page's own choice for its abandoned orders wins: « count » while the shop says no…
+  await page({ abandonedPurchase: 'count' });
+  assert.equal((await call('landing.get', marketer, { id: pageId })).abandonedPurchase, 'count');
+  const c = await abandon();
+  await confirm(c);
+  assert.equal(await purchases(c), 1);
+  // …and « skip » while the shop counts them
+  await shop({ purchaseAt: 'confirmed', abandonedPurchase: true });
+  await page({ abandonedPurchase: 'skip' });
+  const d = await abandon();
+  await confirm(d);
+  assert.equal(await purchases(d), 0);
+
+  // the page's own moment wins too: « à la commande » on the page while the shop says « à la confirmation »…
+  await page({ purchaseAt: 'order' });
+  assert.equal((await call('landing.get', marketer, { id: pageId })).purchaseAt, 'order');
+  const e = await sent();
+  assert.equal(await purchases(e), 1, 'at once');
+  assert.equal(await purchases(await abandon()), 1, 'and its abandoned order when Pilotix adds it (the shop counts them)');
+  await confirm(e);
+  assert.equal(await named(e, 'Confirmed'), 1, '« Confirmed » goes with « à la commande »');
+  // …and « à la confirmation » on the page while the shop says « à la commande »
+  await shop({ purchaseAt: 'order', abandonedPurchase: true });
+  await page({ purchaseAt: 'confirmed' });
+  const f = await sent();
+  assert.equal(await purchases(f), 0, 'not at the order');
+  await confirm(f);
+  assert.equal(await purchases(f), 1);
+  assert.equal(await named(f, 'Confirmed'), 0);
+
+  // a copy of the page keeps both choices
+  await page({ purchaseAt: 'order', abandonedPurchase: 'skip' });
+  const copy = await call('landing.duplicate', marketer, { id: pageId });
+  assert.deepEqual([copy.purchaseAt, copy.abandonedPurchase], ['order', 'skip']);
+  await call('landing.remove', marketer, { id: copy.id });
+
+  // back as the other tests expect
+  await page({});
+  const back = await call('landing.get', marketer, { id: pageId });
+  assert.deepEqual([back.purchaseAt, back.abandonedPurchase], ['default', 'default']);
+  await shop({ purchaseAt: 'confirmed', abandonedPurchase: true });
+});
