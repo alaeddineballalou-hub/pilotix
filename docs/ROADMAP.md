@@ -26,6 +26,7 @@ Status: **not started.** All baselines are *Unmeasured* until Phase 0 is complet
 | The 15 system-design ideas (scale and stay up) | All 15 in the plan as the [Systems track](#systems-track--the-15-ideas-no-ai-inside), plain systems with **no AI inside** (owner, 1 Dec 2026) | ✅ Set |
 | How to reach the 15-minute data-loss limit | WAL copied off the server every 5 min to Backblaze + the nightly full copy, no new server (D16 answer A, 1 Dec 2026) | ✅ Set |
 | Close a security hole during the day without a deploy | A « Pilotix shield » in the control room: switch off one route in 1 minute, no restart, until the 00:00 fix (Phase 1 item 7, ledger P1-00; owner, 1 Dec 2026) | ✅ Set |
+| Error tracking: Sentry or Doctor | Doctor, made better than Sentry inside idea 15 (S-15): errors kept 30 days with the live version, private source maps, last steps, « Copier pour Claude »; no customer data leaves Pilotix's server (owner, 1 Dec 2026) | ✅ Set |
 
 ---
 
@@ -185,7 +186,7 @@ Rules for every S row:
 | 12 | Idempotency | Meta messages taken once, store orders unique, same phone + product in 24 h flagged, orders carry a version | A replay test for every outside door and every stock or money action: twice in = one effect; each gap fixed as its own change | Phase 2 · S-12 |
 | 13 | Microservices | One app (web, server, jobs) | Keep one app: module borders written down, a test that a module never writes another module's tables; a separate service only for a measured need, with a decision | Phase 5 · S-13 |
 | 14 | Circuit breakers | 25 s time limit, one retry on 429; no breaker | One breaker per outside service: after repeated failures calls stop for a while, screens say so, then one test call | Phase 2 · S-14 |
-| 15 | Observability | Doctor (machine, database, jobs, errors for 24 h, kept in memory); watcher every 5 min from GitHub | Counters and errors kept across restarts; API p95 and error rate per day; one request id per request in the logs; thresholds for backlog and sync delay; P0-07's alerts | Phase 0 · S-15 |
+| 15 | Observability | Doctor (machine, database, jobs, errors for 24 h, kept in memory); watcher every 5 min from GitHub | Counters and errors kept across restarts; API p95 and error rate per day; one request id per request in the logs; thresholds for backlog and sync delay; P0-07's alerts; **Doctor better than Sentry** (owner, 1 Dec 2026): errors kept 30 days with the live version, « new since the deploy » and « came back » alerts, real file and line from private source maps, the last steps before the error, a « Copier pour Claude » button — all on Pilotix's own server | Phase 0 · S-15 |
 
 ---
 
