@@ -1,4 +1,4 @@
-import { isShopOwner } from '@pilotix/shared';
+import { isShopManager, isShopOwner } from '@pilotix/shared';
 import type { Role, Session } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -49,6 +49,13 @@ export const useSession = () => useContext(Ctx);
  */
 export const seesAll = (s: Session | null | undefined) => !!s && isShopOwner(s);
 export const useSeesAll = () => seesAll(useContext(Ctx).session);
+
+/**
+ * Above the agents: the shop's owner, an administrator or an « agent_manager » (`isShopManager`). Same answer as
+ * `has('agent_manager', 'vendeur')`, also in an agency's « view-as » space (`AgentView`: never an admin, never these
+ * roles there).
+ */
+export const managesAgents = (s: Session | null | undefined) => !!s && isShopManager(s);
 
 /**
  * The three views of Confirmation (owner's choice, 27 Nov 2026). The look of the page follows the view; which orders each

@@ -9,7 +9,7 @@ import { da, dayRange, n, pct } from '../../lib/format';
 import { featureIsOn, pageIsOn } from '../../lib/features';
 import { rightOn } from '../../lib/rights';
 import { useRpc } from '../../lib/query';
-import { useSession } from '../../lib/session';
+import { managesAgents, useSession } from '../../lib/session';
 import { ErrorBox, Kpis, Loading, Trend } from '../../ui/kit';
 import type { PageProps } from '../registry';
 import { ShopDoctor } from '../dashboard/Doctor';
@@ -80,7 +80,7 @@ function HomeStats() {
   const { t } = useTranslation();
   const { session, has } = useSession();
   const per = useBoardPeriod('home', 'today');
-  const lead = has('agent_manager', 'vendeur');
+  const lead = managesAgents(session);
   const meta = useRpc('stats.dashMeta', {}, { enabled: lead });
   const prev = prevRangeOf(per.range);
   const copilot = featureIsOn('dashboard/doctor');

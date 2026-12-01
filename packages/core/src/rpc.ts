@@ -1,4 +1,4 @@
-import { expandRoles, featureOn, procFeature, Role, Session, soonHas } from '@pilotix/shared';
+import { expandRoles, featureOn, hasAnyRole, procFeature, Role, Session, soonHas } from '@pilotix/shared';
 import { z, ZodTypeAny } from 'zod';
 import type { Db } from './db';
 import type { Tenancy } from './platform/tenancy';
@@ -177,8 +177,7 @@ export const proc = <S extends ZodTypeAny, R>(roles: Role[] | null, input: S, ru
 });
 
 export function hasRole(s: Session, ...roles: Role[]): boolean {
-  if (s.isAdmin) return true;
-  return roles.some((r) => s.roles.includes(r));
+  return hasAnyRole(s, roles);
 }
 
 export function makeSession(profile: Session['profile']): Session {

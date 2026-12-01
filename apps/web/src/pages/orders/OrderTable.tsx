@@ -7,7 +7,7 @@ import { openOrder } from '../../lib/modals';
 import { AgencyChip, BulkBar, Empty, Loading, Pager, RemovableChip, SortTh, StatusBadge } from '../../ui/kit';
 import { useAgentName } from '../../lib/agentName';
 import { useAction } from '../../lib/query';
-import { useSession } from '../../lib/session';
+import { managesAgents, useSession } from '../../lib/session';
 import { confLabel } from './shared';
 import { namesOf, variantsOf, trackOf } from '../../lib/items';
 import { CopyCode } from '../../ui/CopyCode';
@@ -72,8 +72,8 @@ export function OrderTable(p: OrderTableProps) {
   const { t } = useTranslation();
   // the seller sees his agency on its orders, never its agents
   const who = useAgentName();
-  const { has } = useSession();
-  const canAgent = has('agent_manager', 'vendeur');
+  const { has, session } = useSession();
+  const canAgent = managesAgents(session);
   const canFollow = has('suivi');
   const unAgent = useAction('orders.assignAgent', { success: t('confirmation.unassigned', { n: 1 }) });
   const unFollow = useAction('suivi.unassign', { success: (o) => t('suivi.agentRemoved', { ref: o.ref }) });

@@ -1,4 +1,4 @@
-import { isShopManager, isShopOwner } from '@pilotix/shared';
+import { isLivreurOnly, isShopManager, isShopOwner } from '@pilotix/shared';
 import {
   API_COURIER_KINDS,
   canSetConf,
@@ -188,10 +188,7 @@ export function toOrder(r: any): Order {
   };
 }
 
-const onlyOwnDeliveries = (ctx: Ctx) => {
-  const s = ctx.session;
-  return !s.isAdmin && s.roles.includes('livreur') && !s.roles.some((r) => ['confirmation', 'suivi', 'depot'].includes(r));
-};
+const onlyOwnDeliveries = (ctx: Ctx) => isLivreurOnly(ctx.session);
 
 /** Accounts with no order work at all (a marketer): they never read customers' names, phones or addresses. A Community
  *  manager opens the orders she typed (agencyscope.ts: ownRowSql keeps her to them). */

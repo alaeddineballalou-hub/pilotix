@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
-import { isShopManager, isShopOwner, ROLES, type Role } from '@pilotix/shared';
+import { hasAnyRole, isLivreurOnly, isShopManager, isShopOwner, PAID_STAFF, ROLES, type Role } from '@pilotix/shared';
 import { hasRole, makeSession } from '../rpc';
 
 type Session = ReturnType<typeof makeSession>;
@@ -55,6 +55,81 @@ test('no new inline copy of the owner / manager check in core, server or web', (
     /hasRole\(\s*[\w.]+\s*,\s*'agent_manager',\s*'vendeur'\s*\)/,
     /isAdmin\s*\|\|\s*[\w.?]*roles\??\.some\(\(?r\)?\s*=>\s*r\s*===\s*'agent_manager'\s*\|\|\s*r\s*===\s*'vendeur'\)/,
     /!\s*isAdmin\s*&&.*!\s*[\w.?]*roles\??\.some\(\(?r\)?\s*=>\s*r\s*===\s*'agent_manager'\s*\|\|\s*r\s*===\s*'vendeur'\)/,
+  ];
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) return ['node_modules', 'dist', 'migrations', 'test'].includes(e.name) ? [] : walk(p);
+      return /\.tsx?$/.test(e.name) && !/\.test\./.test(e.name) ? [p] : [];
+    });
+  const found: string[] = [];
+  for (const base of ['packages/core/src', 'packages/shared/src', 'apps/server/src', 'apps/web/src'])
+    for (const file of walk(join(root, base))) {
+      const rel = relative(root, file).split(sep).join('/');
+      if (rel === 'packages/shared/src/index.ts') continue;
+      readFileSync(file, 'utf-8').split(/\r?\n/).forEach((line, i) => {
+        if (copies.some((re) => re.test(line))) found.push(`${rel}:${i + 1}: ${line.trim()}`);
+      });
+    }
+  assert.deepEqual(found, []);
+});
+
+// ---- C-04b (1 Dec 2026): the other role copies of docs/duplication.md §6
+
+test('hasRole / hasAnyRole give what the inline « isAdmin || roles.some(…) » gave (core hasRole, MCP tools)', () => {
+  for (const s of everySession())
+    for (let mask = 0; mask < 1 << ROLES.length; mask++) {
+      const want = ROLES.filter((_, i) => mask & (1 << i)) as Role[];
+      const was = s.isAdmin || want.some((r) => s.roles.includes(r));
+      if (hasRole(s, ...want) !== was || hasAnyRole(s, want) !== was) assert.fail(`${s.roles.join(',')} / ${want.join(',')}: expected ${was}`);
+    }
+  // the MCP link's person: roles as plain strings, isAdmin given apart
+  assert.equal(hasAnyRole({ isAdmin: true, roles: [] }, ['livreur']), true);
+  assert.equal(hasAnyRole({ isAdmin: false, roles: ['suivi'] }, []), false);
+  assert.equal(hasAnyRole({ isAdmin: false, roles: ['suivi'] }, ['confirmation', 'suivi']), true);
+});
+
+test('isLivreurOnly gives what delivery.ts isLivreurOnly and orders.ts onlyOwnDeliveries gave, for every set of roles', () => {
+  const was = (s: { isAdmin: boolean; roles: readonly string[] }) =>
+    !s.isAdmin && s.roles.includes('livreur') && !s.roles.some((r) => ['confirmation', 'suivi', 'depot'].includes(r));
+  for (const s of everySession()) assert.equal(isLivreurOnly(s), was(s), s.roles.join(','));
+  assert.equal(isLivreurOnly({ isAdmin: false, roles: ['livreur'] }), true);
+  assert.equal(isLivreurOnly({ isAdmin: false, roles: ['livreur', 'marketer', 'sav'] }), true);
+  assert.equal(isLivreurOnly({ isAdmin: true, roles: ['livreur'] }), false);
+  assert.equal(isLivreurOnly({ isAdmin: false, roles: ['livreur', 'depot'] }), false);
+});
+
+test('PAID_STAFF is the list caisses.ts and pay.ts each wrote', () => {
+  assert.deepEqual([...PAID_STAFF], ['confirmation', 'suivi', 'depot', 'agent_manager']);
+});
+
+test('web managesAgents (isShopManager) gives what has("agent_manager", "vendeur") gave, also in an agency view-as', () => {
+  // lib/session.tsx: has = isAdmin || roles.some(want), and AgentView replaces it by roles.some(want) with isAdmin false
+  for (const s of everySession()) {
+    assert.equal(isShopManager(s), s.isAdmin || ['agent_manager', 'vendeur'].some((r) => s.roles.includes(r as Role)), s.roles.join(','));
+    for (const tasks of [undefined, ['confirmation'], ['suivi'], ['marketer']])
+      for (const kind of ['agency', 'marketer']) {
+        // the roles AgentView gives (lib/session.tsx)
+        const lead = s.isAdmin || s.roles.includes('agent_manager');
+        const roles = (kind === 'marketer' ? (lead || s.roles.includes('marketer') ? ['marketer'] : []) : lead ? ['confirmation', 'suivi', 'sav'] : s.roles.filter((r) => r === 'confirmation' || r === 'suivi' || r === 'sav')).filter(
+          (r) => !tasks || tasks.includes(r),
+        );
+        const view = { isAdmin: false, roles };
+        assert.equal(isShopManager(view), ['agent_manager', 'vendeur'].some((r) => roles.includes(r)), s.roles.join(','));
+      }
+  }
+});
+
+test('no new inline copy of the C-04b role checks in core, server or web', () => {
+  const root = join(__dirname, '..', '..', '..', '..');
+  const copies = [
+    // web manager checks: has('agent_manager', 'vendeur') in either order (read managesAgents)
+    /\bhas\(\s*'(agent_manager',\s*'vendeur|vendeur',\s*'agent_manager)'\s*\)/,
+    // « livreur only » written again (read isLivreurOnly)
+    /roles\??\.includes\('livreur'\)\s*&&\s*!\s*[\w.?]*roles\??\.some\(/,
+    // the caisse / pay staff list written again as a constant (read PAID_STAFF); the same roles as a `proc([…])` gate
+    // (faults.ts) or a menu / rights line (shared menu.ts, rights.ts: they cannot import index.ts) are other rules, kept
+    /=\s*\['confirmation',\s*'suivi',\s*'depot',\s*'agent_manager'\]/,
   ];
   const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

@@ -14,7 +14,7 @@ import { Board } from './board/Board';
 import { LivreursArea } from './Livreurs';
 import { Overview } from './Overview';
 import { MyDashboard } from './Mine';
-import { useSession } from '../../lib/session';
+import { managesAgents, useSession } from '../../lib/session';
 import './dashboard.css';
 import { useAllMode } from '../../layout/AllBoutiques';
 import { tabOn } from '../../lib/rights';
@@ -29,7 +29,7 @@ type Meta = Out<'stats.dashMeta'>;
 
 /** Owners, administrators and agent managers: the teams' boards; everyone else: their own numbers (Mine.tsx). */
 export function Dashboard(p: PageProps) {
-  const { has } = useSession();
+  const { session } = useSession();
   const all = useAllMode();
   // « Toutes les boutiques »: the numbers of every boutique, added up and boutique by boutique
   if (all.on)
@@ -38,7 +38,7 @@ export function Dashboard(p: PageProps) {
         <AllDash />
       </Suspense>
     );
-  return has('agent_manager', 'vendeur') ? <TeamDashboard {...p} /> : <MyDashboard />;
+  return managesAgents(session) ? <TeamDashboard {...p} /> : <MyDashboard />;
 }
 const AllDash = lazy(() => import('../boutiques/all').then((m) => ({ default: () => <m.BoutiquesHome dash /> })));
 

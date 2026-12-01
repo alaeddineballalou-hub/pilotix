@@ -12,7 +12,7 @@
 //   - Acomptes: the agent asks, never more than what he earned in the open period (minus his acomptes) and the shop's
 //     monthly maximum, from the shop's day of the month. An acompte is taken off the pay of the period it was paid in.
 //   - Every payment waits for the agent's answer: « Reçu », or « Pas encore reçu » — the owners are told at once.
-import { agentPlanTask, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payTasksIn, planPriceBrackets, FOLLOW_DELIVERED } from '@pilotix/shared';
+import { agentPlanTask, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payTasksIn, planPriceBrackets, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import type { Tenancy } from '../platform/tenancy';
@@ -25,7 +25,7 @@ import { caisseLabelOf, CaisseKey, checkCaisse } from './cash';
 import { sendPush } from './push';
 import { hadAlertSql, saverSql, swappedInSql } from './alerttouch';
 
-const STAFF = ['confirmation', 'suivi', 'depot', 'agent_manager'] as const;
+const STAFF = PAID_STAFF;
 export const PAY_CALENDAR_KEY = 'payCalendar';
 export const PAY_ACOMPTE_KEY = 'payAcompte';
 const Id = z.number().int().positive();

@@ -6,7 +6,7 @@ import { rpc } from '../../lib/backend';
 import { when, wilayaName, syncProblems } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
 import { useAction, useRpc } from '../../lib/query';
-import { useSession } from '../../lib/session';
+import { managesAgents, useSession } from '../../lib/session';
 import { SellerScope, useScope } from '../../lib/seller';
 import { AgencyChip, Empty, ErrorBox, Icon, Loading, Pager, RemovableChip, StatusBadge } from '../../ui/kit';
 import { useAgentName } from '../../lib/agentName';
@@ -570,7 +570,7 @@ function SuiviFilters({ f, set, combined }: { f: SuiviF; set: (patch: Partial<Su
   const { t } = useTranslation();
   const { session, has } = useSession();
   const [open, setOpen] = useState(false);
-  const boss = !!session?.isAdmin || has('vendeur', 'agent_manager');
+  const boss = managesAgents(session);
   const on = (Object.keys(NO_SF) as (keyof SuiviF)[]).filter((k) => k !== 'q' && f[k]).length;
   return (
     <div className={`filters px-sv-f${open ? ' open' : ''}`}>
@@ -604,7 +604,7 @@ function ClairFilters({ f, set, phone, all }: { f: SuiviF; set: (patch: Partial<
   const { t } = useTranslation();
   const { session, has } = useSession();
   const [open, setOpen] = useState(false);
-  const boss = !!session?.isAdmin || has('vendeur', 'agent_manager');
+  const boss = managesAgents(session);
   const opts = useFilterOptions();
   // « Tous les vendeurs » (an agency): the search, the wilaya and the dates only — each seller has its own products,
   // companies, livreurs and agents
@@ -694,7 +694,7 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
   const [page, setPage] = useState(1);
   // « Toutes / Non affectées / Affectées » on the alerts (ui/AssignSwitch): the owner, the agent managers, an agency's
   // chiefs; never a suivi agent. It starts on « Toutes »; the « Agent suivi » filter and it never fight
-  const showAssign = isAlertTab(tab) && (has('vendeur', 'agent_manager') || !!session?.profile.agencyLead);
+  const showAssign = isAlertTab(tab) && (managesAgents(session) || !!session?.profile.agencyLead);
   const [assign, setAssignState] = useState<Assign>('all');
   const [f, setF] = useState<SuiviF>(() => ({ ...NO_SF, ...store.json<Partial<SuiviF>>('suivi-f', {}), q: '' }));
   const setFilter = (patch: Partial<SuiviF>) => {
@@ -975,7 +975,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   const [bucket, setBucketState] = useState<string | null>(null);
   const setBucket = (k: string | null) => (setBucketState(k), setPage(1));
   const working = tab === 'alertes_new' || tab === 'alertes_encours' || tab === 'erreurs';
-  const showAssign = working && (has('vendeur', 'agent_manager') || !!session?.profile.agencyLead);
+  const showAssign = working && (managesAgents(session) || !!session?.profile.agencyLead);
   // « Attribuer » (the owner, 26 Nov 2026: like Confirmation's, in Nouvelles alertes and En cours): the managers tick
   // alerts and give them to a suivi agent (a phone: « Sélectionner », then the bar at the bottom)
   const [sel, setSel] = useState<Set<string>>(new Set());

@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next';
 import { store } from '../../lib/store';
 import { toLocalInput } from '../../lib/format';
 import { rightOn } from '../../lib/rights';
-import { useSession } from '../../lib/session';
+import { managesAgents, useSession } from '../../lib/session';
 import { createContext, useContext } from 'react';
 
 /**
@@ -21,7 +21,7 @@ export const useBarSlot = () => useContext(BarSlot);
  */
 export function useCanGive(): boolean {
   const { has, session } = useSession();
-  return has('agent_manager', 'vendeur') || !!session?.profile.agencyLead;
+  return managesAgents(session) || !!session?.profile.agencyLead;
 }
 
 export type Sub = 'nouvelles' | 'attente' | 'confirmees' | 'livrees' | 'terminees';

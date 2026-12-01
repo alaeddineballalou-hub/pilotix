@@ -56,6 +56,19 @@ export const isShopOwner = (s: RoleHolder): boolean => s.isAdmin || s.roles.incl
 /** A manager of the shop's agents: the shop's owner (`isShopOwner`) or an « agent_manager ». */
 export const isShopManager = (s: RoleHolder): boolean => isShopOwner(s) || s.roles.includes('agent_manager');
 
+/** Has one of these roles, or is an administrator (core `hasRole`, the MCP tools' role check: ledger C-04b). */
+export const hasAnyRole = (s: RoleHolder, roles: readonly string[]): boolean => s.isAdmin || roles.some((r) => s.roles.includes(r));
+
+/**
+ * A « livreur » and nothing else of the order work (no confirmation, suivi or depot), never an administrator: sees and
+ * handles only his own deliveries (ledger C-04b: `delivery.ts › isLivreurOnly` and `orders.ts › onlyOwnDeliveries`).
+ */
+export const isLivreurOnly = (s: RoleHolder): boolean =>
+  !s.isAdmin && s.roles.includes('livreur') && !s.roles.some((r) => ['confirmation', 'suivi', 'depot'].includes(r));
+
+/** The shop's employees who have a caisse and a pay (core `caisses.ts`, `pay.ts`: ledger C-04b). */
+export const PAID_STAFF = ['confirmation', 'suivi', 'depot', 'agent_manager'] as const;
+
 export const LANGUAGES = ['fr', 'en', 'ar'] as const;
 export type Language = (typeof LANGUAGES)[number];
 

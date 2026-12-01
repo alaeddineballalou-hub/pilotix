@@ -3,7 +3,7 @@
 import { useTranslation } from 'react-i18next';
 import { da, n, pct } from '../../lib/format';
 import { useRpc } from '../../lib/query';
-import { useSession } from '../../lib/session';
+import { managesAgents, useSession } from '../../lib/session';
 import { Card, ErrorBox, Kpis, Loading } from '../../ui/kit';
 import { LivreursTable } from '../dashboard/Livreurs';
 import { delivTone, KpiBox } from '../dashboard/util';
@@ -44,13 +44,13 @@ export function Now() {
 /** The livreurs' parcels over the period: in their rounds, delivered, returned, their rate, the money they hold. */
 export function LivCard({ range }: { range: R }) {
   const { t } = useTranslation();
-  const { has } = useSession();
+  const { session } = useSession();
   const q = useRpc('stats.livreurs', { ...range, by: 'livreur' });
   return (
     <Card
       title={t('home.livreurs')}
       actions={
-        has('agent_manager', 'vendeur') ? (
+        managesAgents(session) ? (
           <a className="btn small" href="#/dashboard/livreurs">
             {t('home.livDash')}
           </a>

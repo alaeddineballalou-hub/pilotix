@@ -272,13 +272,17 @@ Canonical: `shared/index.ts` `ROLES` :30, `ROLE_INCLUDES` :34, `expandRoles` :41
 - `web/pages/admin/Users.tsx:53` `ROLE_ORDER`: copy of `ROLES` **without `sav`** (**Differs**).
 - `web/pages/sav/staff.ts:4` `STAFF` and `core/modules/stats.ts:76` (SQL): admin, vendeur, agent_manager, confirmation,
   suivi, depot.
-- `core/modules/caisses.ts:10` and `core/modules/pay.ts:28` `STAFF`: confirmation, suivi, depot, agent_manager (two
-  identical copies).
+- `core/modules/caisses.ts:10` and `core/modules/pay.ts:28` `STAFF`: confirmation, suivi, depot, agent_manager. **C-04b:**
+  both, and `core/modules/users.ts` `staffRoles` (« money still in his caisse »), read `PAID_STAFF` (`shared/index.ts`).
+  Same four roles kept as they are: `faults.ts` `faults.summary` / `faults.forOrders` `proc([…])` gates (who reads the
+  returns' faults: another rule), shared `menu.ts` « macaisse » and `rights.ts` « pay.ask » lines (`index.ts` re-exports
+  them, so they cannot import a value from it without an import cycle).
 - `core/modules/agencyscope.ts:137` `WIDE_WORK`.
 - `web/pages/confirmation/shared.ts:49` `choiceAllowed`: the cancel endings need `act:orders.cancel` (web side of a
   server right; also a CONF_DONE_BAD copy).
 
-**`hasRole` re-implemented**: `core/mcp-tools.ts:614`, `:628`.
+**`hasRole` re-implemented**: `core/mcp-tools.ts:614`, `:628`. **C-04b:** both, and core `rpc.ts › hasRole`, read
+`hasAnyRole` (`shared/index.ts`; the MCP link's person has plain-string roles).
 
 **C-04a (1 Dec 2026): "Owner sees everything" and "Manager" now read `isShopOwner` / `isShopManager`**
 (`shared/index.ts`, next to `ROLES`): `isAdmin || roles.includes('vendeur')` and `isAdmin || agent_manager || vendeur`
@@ -295,14 +299,19 @@ vendeur)` without the admin), `adslaunch.ts:832` (reads a roles list, not a sess
 `agencyscope.ts` `WIDE_WORK` check, web `Users.tsx` `has('vendeur')`, `OrderPath.tsx` (`marketer` too), `nav.ts:174`,
 `Shell.tsx:477`, `users.ts:507` / `caisses.ts:39` (a profile's own roles, no `isAdmin`).
 
-Not converted yet (**C-04b**): the web manager checks written with `has(…)` — `has('agent_manager', 'vendeur')` in
+**C-04b (1 Dec 2026):** the web manager checks written with `has(…)` — `has('agent_manager', 'vendeur')` in
 `pages/confirmation/hold.tsx:56`, `confirmation/shared.ts:24`, `orders/OrderTable.tsx:76`, `home/index.tsx:83`,
-`home/cards.tsx:53`, `dashboard/index.tsx:41`, and `isAdmin || has('vendeur', 'agent_manager')` in `suivi/index.tsx:573/607`.
-`has` lets the admin in, except in an agency's « view-as » session (`lib/session.tsx`), which overrides it: each needs that
-checked before it reads `isShopManager`. The refusal test catches the literal shapes it lists only (not a reordered
+`home/cards.tsx:53`, `dashboard/index.tsx:41`, `isAdmin || has('vendeur', 'agent_manager')` in `suivi/index.tsx:573/607`
+and `has('vendeur', 'agent_manager')` in `suivi/index.tsx:697/978` — read `managesAgents(session)` (`lib/session.tsx`,
+`!!s && isShopManager(s)`). Checked in the agency « view-as » session (`AgentView`): `isAdmin` is false and its roles are
+only confirmation / suivi / sav / marketer, so both answers are « no » there too (`rolechecks.test.ts` replays
+`AgentView` for every set of roles). The refusal test catches the literal shapes it lists only (not a reordered
 `roles.includes('vendeur') || isAdmin`, reversed `hasRole` arguments or web `has(…)`).
 
 **"Livreur only"**: `core/modules/delivery.ts:92` `isLivreurOnly` = `core/modules/orders.ts:189` `onlyOwnDeliveries`.
+**C-04b:** both read `isLivreurOnly` (`shared/index.ts`); `delivery.ts › livreurOnly` (read by `cash.ts`) is the same function.
+`core/src/test/rolechecks.test.ts` pins `hasAnyRole`, `isLivreurOnly`, `PAID_STAFF` and `managesAgents` against the
+old inline checks for every set of roles, and refuses a new inline copy of these shapes.
 
 **Server checks outside `proc` roles / `rightsGate`**: `server/api.ts:841`, `:1284`, `:1406` (`req.session.isAdmin`),
 `server/api.ts:1389` (`core.hasRole(…, 'marketer')`), `server/mcp.ts:364`.

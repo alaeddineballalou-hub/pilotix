@@ -4,7 +4,7 @@
 // courier's settings or a purchase price), in short lines an assistant reads well. The tools that change something
 // (`writes`) work only for the parts the person turned on for that link (Mon profil › Assistants IA › « Peut modifier »);
 // none of them deletes anything. The only one so far: add_product_photo.
-import { CONF_STATUSES, FOLLOW_STATUSES, isPersonCame, WILAYAS } from '@pilotix/shared';
+import { CONF_STATUSES, FOLLOW_STATUSES, hasAnyRole, isPersonCame, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { AppError, bad } from './rpc';
 
@@ -611,7 +611,7 @@ export const MCP_TOOLS: McpTool[] = [
 export const canChange = (env: McpEnv): McpPart[] => MCP_PARTS.filter((p) => (env.write ?? []).includes(p) && MCP_TOOLS.some((t) => t.writes === p));
 
 /** The tools this person's roles may use (an administrator: all of them). */
-export const toolsFor = (who: McpEnv['who']): McpTool[] => MCP_TOOLS.filter((t) => t.roles === null || who.isAdmin || t.roles.some((r) => who.roles.includes(r)));
+export const toolsFor = (who: McpEnv['who']): McpTool[] => MCP_TOOLS.filter((t) => t.roles === null || hasAnyRole(who, t.roles));
 
 /** What an assistant is told of a tool (tools/list). */
 export const describeTool = (t: McpTool) => ({
@@ -625,7 +625,7 @@ export const describeTool = (t: McpTool) => ({
 
 /** Runs a tool: what was sent is checked, then the tool reads as the person. Errors the person can read are AppErrors. */
 export async function runTool(t: McpTool, args: unknown, env: McpEnv): Promise<unknown> {
-  if (t.roles !== null && !env.who.isAdmin && !t.roles.some((r) => env.who.roles.includes(r))) throw new AppError('forbidden', 'Accès refusé : votre rôle dans Pilotix ne donne pas accès à cela');
+  if (t.roles !== null && !hasAnyRole(env.who, t.roles)) throw new AppError('forbidden', 'Accès refusé : votre rôle dans Pilotix ne donne pas accès à cela');
   if (!env.scope.includes('read')) throw new AppError('forbidden', 'Accès refusé : ce lien ne permet pas de lire');
   // what changes something: only what the link's person turned on, in Pilotix (never from the assistant's side)
   if (t.writes && !(env.write ?? []).includes(t.writes))

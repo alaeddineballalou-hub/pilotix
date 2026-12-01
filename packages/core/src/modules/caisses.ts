@@ -1,14 +1,14 @@
 // Caisses: the owner's main caisse, the bank, and one caisse per employee — and all the money still outside
 // (what the delivery companies owe, the cash the livreurs hold). A caisse's balance = the versements received into it
 // (cash_handovers.received_into, NULL = main) + its moves (expenses, manual entries, transfers).
-import { isShopOwner } from '@pilotix/shared';
+import { isShopOwner, PAID_STAFF } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
 import { bad, Ctx, forbidden, notFound, proc, withActionLock } from '../rpc';
 import { getSetting, setSetting } from '../settings';
 import { caisseLabelOf, cashProcs, CaisseKey, checkCaisse, livreursCash } from './cash';
 
-const STAFF = ['confirmation', 'suivi', 'depot', 'agent_manager'] as const;
+const STAFF = PAID_STAFF;
 export const EXPENSE_CATS = ['fuel', 'packing', 'salary', 'rent', 'ads', 'repair', 'supplier', 'other'] as const;
 const Amount = z.number().int().min(1).max(1_000_000_000);
 

@@ -1,4 +1,4 @@
-import { CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, passwordProblem, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { Db, isoOrNull, num, numOrNull } from '../db';
@@ -502,7 +502,7 @@ export const usersProcs = {
     const willBeActive = b.active ?? !!before?.active;
     const wasDriver = !!before?.active && (before?.roles as string[] | undefined)?.includes('livreur');
     // money still in his caisse: it would leave every caisse screen — moved to another caisse first
-    const staffRoles = ['confirmation', 'suivi', 'depot', 'agent_manager'];
+    const staffRoles: readonly string[] = PAID_STAFF;
     const nextRoles = (b.roles ?? (before?.roles as string[] | undefined) ?? []) as string[];
     const keepsCaisse = willBeActive && !nextRoles.includes('admin') && !nextRoles.includes('vendeur') && nextRoles.some((x) => staffRoles.includes(x));
     if (before?.active && !keepsCaisse) {

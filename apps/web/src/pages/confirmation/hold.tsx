@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useAgentName } from '../../lib/agentName';
 import { rpc } from '../../lib/backend';
 import { useScope } from '../../lib/seller';
-import { useSession } from '../../lib/session';
+import { managesAgents, useSession } from '../../lib/session';
 
 const RENEW_MS = 4 * 60_000;
 
@@ -53,7 +53,7 @@ export function useHold(order: Order): string | null {
  */
 export function useMayOverrideHold(): boolean {
   const { session, has } = useSession();
-  return has('agent_manager', 'vendeur') || !!session?.profile.agencyLead;
+  return managesAgents(session) || !!session?.profile.agencyLead;
 }
 
 /** In a list: « 🔒 Samira » next to the customer, when another agent has the order open (the store's side: the agency's
