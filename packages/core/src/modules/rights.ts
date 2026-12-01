@@ -285,6 +285,8 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'suivi.list': (i) => suiviTab(i.tab),
   'suivi.statsOn': (_i, ctx) => canDeliveryStats(ctx) ? 'tab:suivi/stats' : null,
   'suivi.stats': (_i, ctx) => canDeliveryStats(ctx) ? 'tab:suivi/stats' : null,
+  // each Suivi tab's own statistics: the right of that tab
+  'suivi.tabStats': (i) => suiviTab(i.tab),
   'suivi.treat': 'act:suivi.treat',
   'suivi.callResult': 'act:suivi.treat',
   'suivi.customerMessage': 'act:suivi.treat',

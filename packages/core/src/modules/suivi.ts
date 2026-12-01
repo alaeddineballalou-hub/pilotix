@@ -2009,9 +2009,11 @@ function countBuckets(tab: ClairTab, rows: Order[], cx: Record<number, ClairExtr
 }
 
 import { deliveryStatsProcs } from './deliveryStats';
+import { suiviTabStatsProcs } from './suiviTabStats';
 
 export const suiviProcs = {
   ...deliveryStatsProcs,
+  ...suiviTabStatsProcs,
   'suivi.counts': proc([...CALL_TEAM], z.object({}), (ctx) => suiviCounts(ctx)),
 
   'suivi.list': proc([...CALL_TEAM], ListSuivi, async (ctx, i) => {

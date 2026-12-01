@@ -11,7 +11,7 @@ import { useSellers } from '../../lib/sellers';
 import { AgentView, useConfView, useSession } from '../../lib/session';
 import { Empty, Icon, Loading, StageBar } from '../../ui/kit';
 import { toast } from '../../ui/toast';
-import { type CombinedConfirmation, Confirmation, ConfirmedView, Queue, useConfirmedView } from '../confirmation';
+import { type CombinedConfirmation, Confirmation, Queue } from '../confirmation';
 import { ConfirmedStatsPage, StatsSection } from '../confirmation/Stats';
 import { Focus } from '../confirmation/Focus';
 import type { PageProps } from '../registry';
@@ -149,7 +149,7 @@ export interface AllScope {
 type Sub = 'nouvelles' | 'attente' | 'confirmees';
 const SUBS: Sub[] = ['nouvelles', 'attente', 'confirmees'];
 
-export function AllConfirmation({ sub: raw, scope }: PageProps & { scope?: AllScope }) {
+export function AllConfirmation({ sub: raw, rest, scope }: PageProps & { scope?: AllScope }) {
   const { t } = useTranslation();
   const sub: Sub = SUBS.includes(raw as Sub) ? (raw as Sub) : 'nouvelles';
   const c = useRpc('confirmation.counts', (scope?.counts ?? {}) as never, { refetchInterval: 60_000 }).data;
@@ -157,7 +157,9 @@ export function AllConfirmation({ sub: raw, scope }: PageProps & { scope?: AllSc
   // vendeur » (owner's choice, 28 Nov 2026: every view); the agents only have the list
   const view = useConfView();
   const stats = !scope && view !== 'agent';
-  const [cview, setCview] = useConfirmedView();
+  // « Statistiques » of the tab: the chart next to the gear (#/confirmation/<tab>/stats), never over the list (1 Dec 2026)
+  const statsOpen = stats && rest?.[0] === 'stats';
+  const chart = stats ? { on: statsOpen, href: statsOpen ? `#/confirmation/${sub}` : `#/confirmation/${sub}/stats`, label: t('confirmation.cview.stats') } : null;
   const queue = (
     <Queue key={sub} sub={sub} focusId={null} combined={{
       agency: !scope, chip: scope?.chip ?? <span className="chip agx-all-chip"><Icon name="store" /> {t('agency.pick.allShort')}</span>,
@@ -167,18 +169,8 @@ export function AllConfirmation({ sub: raw, scope }: PageProps & { scope?: AllSc
   );
   return (
     <>
-      <StageBar items={SUBS.map((k) => ({ key: k, label: t(`confirmation.sub.${k}`), href: `#/confirmation/${k}`, count: c?.[k] }))} current={sub} />
-      {stats && sub === 'confirmees' ? (
-        <>
-          <ConfirmedView view={cview} onChange={setCview} />
-          {cview === 'stats' ? <ConfirmedStatsPage /> : queue}
-        </>
-      ) : (
-        <>
-          {stats && <StatsSection sub={sub} />}
-          {queue}
-        </>
-      )}
+      <StageBar items={SUBS.map((k) => ({ key: k, label: t(`confirmation.sub.${k}`), href: `#/confirmation/${k}`, count: c?.[k] }))} current={sub} chart={chart} />
+      {statsOpen ? (sub === 'confirmees' ? <ConfirmedStatsPage /> : <StatsSection sub={sub} shown onClose={() => (location.hash = `#/confirmation/${sub}`)} />) : queue}
     </>
   );
 }

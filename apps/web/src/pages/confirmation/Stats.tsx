@@ -17,16 +17,18 @@ import './confirmation.css';
 const tone3 = (p: number | null, ok: number, warn: number): Tone | undefined => (p === null ? undefined : p >= ok ? 'ok' : p >= warn ? 'warn' : 'bad');
 const pctTxt = (p: number | null) => (p === null ? '—' : `${p} %`);
 
-export function StatsSection({ sub }: { sub: Sub }) {
+export function StatsSection({ sub, shown, onClose }: { sub: Sub; /** opened from the chart of the bar: always open, its head closes it */ shown?: boolean; onClose?: () => void }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(() => store.get('px-kff') !== '0');
+  const [open0, setOpen0] = useState(() => store.get('px-kff') !== '0');
+  const open = shown ? true : open0;
+  const setOpen = shown ? (o: boolean) => !o && onClose?.() : setOpen0;
   const [kf, setKfState] = useState<Kf>(loadKf);
   const setKf = (k: Kf) => {
     setKfState(k);
     saveKf(k);
   };
   if (sub === 'terminees' || sub === 'livrees') return null;
-  const fold = (o: boolean) => (setOpen(o), store.set('px-kff', o ? '1' : '0'));
+  const fold = (o: boolean) => (setOpen(o), !shown && store.set('px-kff', o ? '1' : '0'));
   if (sub === 'nouvelles') return <NouvellesStats open={open} setOpen={fold} />;
   if (sub === 'attente') return <EnCoursStats open={open} setOpen={fold} />;
   return (

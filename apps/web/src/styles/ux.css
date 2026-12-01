@@ -202,6 +202,16 @@ html body .pager select.qsz { min-width: 112px; }
 [dir="rtl"] .bjm-bar[data-fade~="e"] .bjm-p.bjm-cfg::before { background: linear-gradient(90deg, var(--surface) 25%, transparent); }
 @media (max-width: 600px) { .bjm-bar .bjm-p.bjm-cfg .bjm-l { display: none; } .bjm-bar .bjm-p.bjm-cfg { padding-inline: 11px; } }
 .bjm-bar .bjm-p.bjm-cfg .bji { width: 17px; height: 17px; }
+/* « Statistiques » (a chart) and « Réglages » (a gear) pinned together at the end of every part's bar (1 Dec 2026) */
+.bjm-bar .bjm-end { flex: none; display: flex; align-items: center; gap: 6px; margin-inline-start: auto; position: sticky; inset-inline-end: 0; z-index: 3; background: var(--surface); }
+.bjm-bar[data-fade~="e"] .bjm-end::before { content: ''; position: absolute; top: -7px; bottom: -7px; inset-inline-end: 100%; width: 44px; pointer-events: none; background: linear-gradient(270deg, var(--surface) 25%, transparent); }
+[dir="rtl"] .bjm-bar[data-fade~="e"] .bjm-end::before { background: linear-gradient(90deg, var(--surface) 25%, transparent); }
+.bjm-bar .bjm-end .bjm-p.bjm-cfg { position: static; margin-inline-start: 0; }
+.bjm-bar[data-fade~="e"] .bjm-end .bjm-p.bjm-cfg::before { content: none; }
+.bjm-bar .bjm-p.bjm-ico { padding-inline: 11px; border: 1px solid var(--line); }
+.bjm-bar .bjm-p.bjm-ico .bji { width: 17px; height: 17px; }
+.bjm-bar .bjm-p.bjm-ico.on { background: var(--navy, #1B2A47); border-color: var(--navy, #1B2A47); color: #FFFFFF; }
+
 .bjm-bar .bjm-p.bjm-cfg.on, html[data-skin][data-theme] .bjm-bar .bjm-p.bjm-cfg.on, html[data-theme] .bjm-bar .bjm-p.bjm-cfg.on { background: var(--navy, #1B2A47) !important; border-color: var(--navy, #1B2A47) !important; color: #FFFFFF !important; }
 
 

@@ -22,6 +22,7 @@ import { SwapModal, SwapResult, SwapSheetModal } from './Swap';
 import { SwapInZr } from './SwapZrSpace';
 import './suivi.css';
 import { DeliveryStats } from './DeliveryStats';
+import { SuiviTabStats, type StatsTab } from './TabStats';
 import { colDrag, ColumnMenu, DensitySwitch, useDensity, useResizable, useTableColumns } from '../../ui/ColumnMenu';
 import { TabletColsButton, useTabletCols } from '../../ui/tabletCols';
 import { AttemptMessageLock, type OpenedMessage } from '../confirmation/AttemptMessage';
@@ -103,7 +104,7 @@ function GoTo({ href }: { href: string }) {
 }
 const AllSuiviPage = lazy(() => import('../boutiques/all').then((m) => ({ default: m.BoutiquesSuivi })));
 
-function SuiviOne({ sub: asked0 }: PageProps) {
+function SuiviOne({ sub: asked0, rest }: PageProps) {
   // « alertes-encours » is « alertes_encours » (the Deploy page's « Essayer » links carry dashes, never « _ »)
   const sub = asked0?.replace(/-/g, '_');
   const agency = useInAgency();
@@ -131,6 +132,14 @@ function SuiviOne({ sub: asked0 }: PageProps) {
   // (Swap is Suivi's again since 1 Dec 2026: the parcels ZR can still swap, in the alerts' row)
   if (!agency && tab0 === 'annules') return <GoTo href="#/commandes/annulees" />;
   const tab: ListSub = OLD[tab0] ?? tab0;
+  // each tab's own « Statistiques » (#/suivi/<tab>/stats), the chart next to the gear (the owner, 1 Dec 2026)
+  if (rest?.[0] === 'stats' && isAlertRowTab(tab))
+    return (
+      <>
+        <SuiviBar tab={tab} statsTab />
+        <SuiviTabStats key={tab} tab={tab as StatsTab} />
+      </>
+    );
   return (
     <>
       <SuiviBar tab={tab} />
@@ -183,7 +192,7 @@ function useActiveInView(bar: { current: HTMLElement | null }, deps: unknown[]) 
  * everywhere (the owner, 30 Nov 2026): a store, an agency with one seller or « Tous les vendeurs », « Toutes les
  * boutiques ». `counts`: suivi.counts of what this screen shows; `end`: a store's gear « Réglages » (who may change them).
  */
-export function AlertRowBar({ tab, counts, end }: { tab: string; counts: object | null | undefined; end?: ReactNode }) {
+export function AlertRowBar({ tab, counts, end, statsOn = false }: { tab: string; counts: object | null | undefined; end?: ReactNode; /** this tab's statistics are shown */ statsOn?: boolean }) {
   const { t } = useTranslation();
   const { has } = useSession();
   const bar = useRef<HTMLElement>(null);
@@ -194,7 +203,7 @@ export function AlertRowBar({ tab, counts, end }: { tab: string; counts: object 
         // (a tab taken from the role in Utilisateurs › Rôles is not drawn; the réclamations: suivi and confirmation; Swap:
         // who may swap, Utilisateurs › Rôles « Swap »)
         !tabOn('suivi', k) || (k === 'reclamation' && !has('suivi', 'confirmation')) || (k === 'swap' && !(has('suivi', 'confirmation') && rightOn('act:suivi.swap'))) ? null : (
-          <a key={k} className={`bjm-p ${tab === k ? 'on' : ''} ${k === 'reclamation' ? 'x' : ''}`} href={`#/suivi/${k}`} data-k={k} aria-current={tab === k ? 'page' : undefined}>
+          <a key={k} className={`bjm-p ${tab === k ? 'on' : ''} ${k === 'reclamation' ? 'x' : ''}`} href={`#/suivi/${k}${statsOn ? '/stats' : ''}`} data-k={k} aria-current={tab === k ? 'page' : undefined}>
             <span className="bjm-l">{t(alertRowKey(k))}</span>
             <b className="bjm-n ltr">{alertRowCount(counts, k)}</b>
           </a>
@@ -207,7 +216,7 @@ export function AlertRowBar({ tab, counts, end }: { tab: string; counts: object 
 
 /** The menu « Suivi »'s row (AlertRowBar), the same in a store and in an agency; an agency's other steps (En livraison,
  *  Annulé), the menu « En livraison »'s statistics. */
-function SuiviBar({ tab, cfgOn = false, statsActive = false }: { tab: Sub; cfgOn?: boolean; statsActive?: boolean }) {
+function SuiviBar({ tab, cfgOn = false, statsActive = false, statsTab = false }: { tab: Sub; cfgOn?: boolean; statsActive?: boolean; /** the alerts' row: this tab's statistics shown */ statsTab?: boolean }) {
   const { t } = useTranslation();
   const agency = useInAgency();
   const { has, session } = useSession();
@@ -241,7 +250,17 @@ function SuiviBar({ tab, cfgOn = false, statsActive = false }: { tab: Sub; cfgOn
   // everyone. (« Messages » is Pilot Automations › Messages: its address still opens.)
   if (step === 'alert' || (!agency && (inAlertBar(tab) || cfgOn)))
     // « Réglages »: apart at the end, with a gear (Utilisateurs › Rôles: the owners and the agent managers by default)
-    return <AlertRowBar tab={cfgOn || statsActive ? '' : tab} counts={c} end={gear && <span className="bjm-end">{gear}</span>} />;
+  {
+    // « Statistiques » of the tab shown, a chart pinned with the gear at the end (the owner, 1 Dec 2026: « statistique
+    // beside paramètre… all the tab should be there to be pressed »)
+    const st = isAlertRowTab(tab) && !cfgOn ? tab : null;
+    const tabChart = st && (
+      <a className={`bjm-p bjm-ico${statsTab ? ' on' : ''}`} href={statsTab ? `#/suivi/${st}` : `#/suivi/${st}/stats`} aria-label={t('suivi.tabs.stats')} title={t('suivi.tabs.stats')} aria-current={statsTab ? 'page' : undefined}>
+        <Icon name="chart" />
+      </a>
+    );
+    return <AlertRowBar tab={cfgOn || statsActive ? '' : tab} statsOn={statsTab} counts={c} end={(tabChart || gear) && <span className="bjm-end">{tabChart}{gear}</span>} />;
+  }
   if (agency)
     return (
       <nav ref={bar} className="bjm-bar flow" aria-label="Étapes" data-g="suivi">

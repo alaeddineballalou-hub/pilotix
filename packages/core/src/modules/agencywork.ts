@@ -58,7 +58,7 @@ async function storeCtx(ctx: Ctx, w: Work, action?: string): Promise<Ctx> {
   const c = await storeCtxOf(ctx, w);
   if (ctx.shop?.kind !== 'agency') return c;
   const next = { ...c, session: { ...c.session, profile: { ...c.session.profile, agencyLead: hasRole(ctx.session, 'agent_manager') } } };
-  if (action === 'suivi.stats' || action === 'suivi.statsOn') {
+  if (action === 'suivi.stats' || action === 'suivi.statsOn' || action === 'suivi.tabStats') {
     const teams = await getSetting(ctx.db,'teams');
     const admin = isShopOwner(ctx.session);
     const own = admin ? teams : teams.filter(t=>t.managerId===ctx.session.profile.id);

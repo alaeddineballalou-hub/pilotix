@@ -409,6 +409,8 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   'suivi.counts': free,
   'suivi.statsOn': free,
   'suivi.stats': lead,
+  // each Suivi tab's own statistics (1 Dec 2026): everyone sees his own numbers, the chiefs their agency's
+  'suivi.tabStats': free,
   'suivi.list': free,
   'suivi.treat': order('id'),
   'suivi.callResult': order('id'),

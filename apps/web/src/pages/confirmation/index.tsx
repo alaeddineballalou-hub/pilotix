@@ -158,30 +158,6 @@ export function Confirmation(p: PageProps) {
 }
 const AllConf = lazy(() => import('../boutiques/all').then((m) => ({ default: m.BoutiquesConfirmation })));
 
-/** « Liste » / « Statistiques » of Confirmées, the choice kept on this device. */
-export function useConfirmedView() {
-  const [cview, setCviewState] = useState<'list' | 'stats'>(() => (store.get('conf-confirmees-view') === 'stats' ? 'stats' : 'list'));
-  const setCview = (v: 'list' | 'stats') => {
-    setCviewState(v);
-    store.set('conf-confirmees-view', v === 'stats' ? v : null);
-  };
-  return [cview, setCview] as const;
-}
-
-/** « Liste » / « Statistiques » at the top of Confirmées, for managers (the agents only have the list) */
-export function ConfirmedView({ view, onChange }: { view: 'list' | 'stats'; onChange: (v: 'list' | 'stats') => void }) {
-  const { t } = useTranslation();
-  return (
-    <div className="px-vsw cf-view" role="radiogroup" aria-label={t('confirmation.cview.label')}>
-      {(['list', 'stats'] as const).map((k) => (
-        <button key={k} type="button" role="radio" aria-checked={view === k} className={view === k ? 'on' : ''} onClick={() => onChange(k)}>
-          <Icon name={k === 'list' ? 'list' : 'chart'} /> {t(`confirmation.cview.${k}`)}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function ConfirmationOne({ sub: rawSub, rest }: PageProps) {
   const { t } = useTranslation();
   const sub: Sub = SUBS.includes(rawSub as Sub) ? (rawSub as Sub) : 'nouvelles';
@@ -200,9 +176,11 @@ function ConfirmationOne({ sub: rawSub, rest }: PageProps) {
   // store's own managers and owners (« Bloquer jusqu'à l'appel »; not a confirmation agency's people))
   const mine = !!session?.isAdmin || !!session?.profile.canAffect || manager;
   const cfg = tabOn('confirmation', 'reglages') && mine ? { key: 'reglages', label: t(menuTabName('confirmation', 'reglages')), href: '#/confirmation/reglages' } : null;
-  const focusId = rest?.[0] ? Number(rest[0]) : null;
-  // (phones too, since 28 Nov 2026: the owner's « all devices »; before, they stayed on tablets and computers)
-  const [cview, setCview] = useConfirmedView();
+  // « Statistiques » of this tab (#/confirmation/<tab>/stats): behind the chart next to the gear, never over the list (the
+  // owner, 1 Dec 2026: the box above the list and the « Liste / Statistiques » switch of Confirmées left for it)
+  const statsOpen = stats && rest?.[0] === 'stats';
+  const chart = stats ? { on: statsOpen, href: statsOpen ? `#/confirmation/${sub}` : `#/confirmation/${sub}/stats`, label: t('confirmation.cview.stats') } : null;
+  const focusId = rest?.[0] && rest[0] !== 'stats' ? Number(rest[0]) : null;
   // Confirmées: one stage of the dépôt at a time (all when none) — its counters over the list (Queue › stageCtl)
   const [stage, setStage] = useState<ConfStage | null>(null);
   const stageCtl = { counts: c?.stages, onChange: setStage };
@@ -210,28 +188,17 @@ function ConfirmationOne({ sub: rawSub, rest }: PageProps) {
   if (rawSub === 'reglages' && cfg)
     return (
       <>
-        <StageBar items={items} current="reglages" end={cfg} />
+        <StageBar items={items} current="reglages" end={cfg} chart={chart && { ...chart, on: false }} />
         <ConfSettings />
       </>
     );
   return (
     <>
-      <StageBar items={items} current={sub} end={cfg} />
-      {sub === 'confirmees' && stats ? (
-        // managers: « Confirmées » is the list (as for the agents) or its statistics, the choice kept on this device
-        <>
-          <ConfirmedView view={cview} onChange={setCview} />
-          {cview === 'stats' ? (
-            <ConfirmedStatsPage />
-          ) : (
-            <Queue key={sub} sub={sub} focusId={focusId} stage={stage} stageCtl={stageCtl} />
-          )}
-        </>
+      <StageBar items={items} current={sub} end={cfg} chart={chart} />
+      {statsOpen ? (
+        sub === 'confirmees' ? <ConfirmedStatsPage /> : <StatsSection sub={sub} shown onClose={() => (location.hash = `#/confirmation/${sub}`)} />
       ) : (
-        <>
-          {stats && <StatsSection sub={sub} />}
-          <Queue key={sub} sub={sub} focusId={focusId} stage={sub === 'confirmees' ? stage : null} stageCtl={sub === 'confirmees' ? stageCtl : undefined} />
-        </>
+        <Queue key={sub} sub={sub} focusId={focusId} stage={sub === 'confirmees' ? stage : null} stageCtl={sub === 'confirmees' ? stageCtl : undefined} />
       )}
     </>
   );

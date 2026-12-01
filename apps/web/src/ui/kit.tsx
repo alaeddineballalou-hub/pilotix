@@ -402,7 +402,21 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
  * are left out. `end`: the page's own settings (« Réglages », a gear), set apart at the end of the bar and kept in view
  * when the bar scrolls (a phone).
  */
-export function StageBar({ items: all, current: shown, flow = true, end }: { items: { key: string; label: string; href: string; count?: number }[]; current: string; flow?: boolean; end?: { key: string; label: string; href: string } | null }) {
+export function StageBar({
+  items: all,
+  current: shown,
+  flow = true,
+  end,
+  chart,
+}: {
+  items: { key: string; label: string; href: string; count?: number }[];
+  current: string;
+  flow?: boolean;
+  end?: { key: string; label: string; href: string } | null;
+  /** « Statistiques » of the tab shown (a chart), pinned with « Réglages » at the end of the bar (the owner, 1 Dec 2026:
+   *  « statistique beside paramètre in all of them… all the tab should be there to be pressed ») */
+  chart?: { on: boolean; href: string; label: string } | null;
+}) {
   const items = all.filter((it) => hrefIsOn(it.href));
   const cfg = end && hrefIsOn(end.href) ? end : null;
   const bar = useRef<HTMLElement>(null);
@@ -431,17 +445,26 @@ export function StageBar({ items: all, current: shown, flow = true, end }: { ite
               ›
             </span>
           )}
-          <a className={`bjm-p ${current === it.key ? 'on' : ''}`} href={it.href} aria-current={current === it.key ? 'page' : undefined} onClick={() => it.key !== shown && setPicked(it.key)}>
+          <a className={`bjm-p ${current === it.key ? 'on' : ''}`} href={chart?.on ? `${it.href}/stats` : it.href} aria-current={current === it.key ? 'page' : undefined} onClick={() => it.key !== shown && setPicked(it.key)}>
             <span className="bjm-l">{it.label}</span>
             {it.count !== undefined && <b className="bjm-n ltr">{it.count}</b>}
           </a>
         </span>
       ))}
-      {cfg && (
-        <a className={`bjm-p bjm-cfg ${current === cfg.key ? 'on' : ''}`} href={cfg.href} aria-label={cfg.label} title={cfg.label} aria-current={current === cfg.key ? 'page' : undefined} onClick={() => cfg.key !== shown && setPicked(cfg.key)}>
-          <Icon name="settings" />
-          <span className="bjm-l">{cfg.label}</span>
-        </a>
+      {(cfg || chart) && (
+        <span className="bjm-end">
+          {chart && (
+            <a className={`bjm-p bjm-ico ${chart.on ? 'on' : ''}`} href={chart.href} aria-label={chart.label} title={chart.label} aria-current={chart.on ? 'page' : undefined}>
+              <Icon name="chart" />
+            </a>
+          )}
+          {cfg && (
+            <a className={`bjm-p bjm-cfg ${current === cfg.key ? 'on' : ''}`} href={cfg.href} aria-label={cfg.label} title={cfg.label} aria-current={current === cfg.key ? 'page' : undefined} onClick={() => cfg.key !== shown && setPicked(cfg.key)}>
+              <Icon name="settings" />
+              <span className="bjm-l">{cfg.label}</span>
+            </a>
+          )}
+        </span>
       )}
     </nav>
   );

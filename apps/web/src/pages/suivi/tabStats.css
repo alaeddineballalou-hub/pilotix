@@ -1,0 +1,17 @@
+/* Suivi › each tab's « Statistiques » (1 Dec 2026): the Pilotix tiles of En livraison's statistics, with tones */
+.pxts .pxts-g6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.pxts .pxts-g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .pxts .pxts-g6, .pxts .pxts-g5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .pxts .pxts-g6, .pxts .pxts-g5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pxts .pxts-t .gl { display: none; } }
+.pxts .pxts-t.bad { background: #FDEDEC; } .pxts .pxts-t.bad .v { color: #C0392B; }
+.pxts .pxts-t.warn .v { color: #E8731A; }
+.pxts .pxts-t.good { background: #E8F6EF; } .pxts .pxts-t.good .v { color: #1E8E5A; }
+.pxts .pxts-t.dark { background: var(--px-navy, #1B2A47); } .pxts .pxts-t.dark .lb, .pxts .pxts-t.dark .gl { color: #C9D1E0; } .pxts .pxts-t.dark .v { color: var(--px-orange, #F7A823); }
+.pxts .pxts-basis { margin-inline-start: 4px; }
+.pxts .pxts-tbl td.pxts-bad { color: #C0392B; font-weight: 500; }
+.pxts .pxts-tbl tr.pxts-none td { background: #FDEDEC; color: #A32D2D; }
+.pxts .pxts-tbl tr.pxts-agency td { background: #FFF4E6; }
+@media (max-width: 900px) { .pxts .pxts-tbl .pxts-wide { display: none; } }
+.pxts .pxts-motifs { display: grid; gap: 6px; }
+.pxts .pxts-mo { display: grid; grid-template-columns: minmax(90px, 160px) 1fr auto; align-items: center; gap: 10px; font-size: 13px; }
+.pxts .pxts-mo i { display: block; height: 8px; border-radius: 99px; background: var(--px-navy, #1B2A47); }
