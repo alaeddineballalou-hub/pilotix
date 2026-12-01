@@ -250,12 +250,12 @@ const PayPlans = z.object({
 const Hour = z.number().int().min(0).max(ADMIN_LIMITS.callHourMax);
 const CallsInput = z.object({
   slots: z.array(z.object({ key: z.string().min(1).max(20), from: Hour, to: Hour })).min(1).max(6),
-  tries: z.number().int().min(1).max(10),
+  tries: z.number().int().min(1).max(ADMIN_LIMITS.calls.triesMax),
   firstMinutes: z.number().int().min(1).max(1440),
   paceMinutes: z.number().int().min(0).max(600),
-  cancelAfterNoAnswer: z.number().int().min(0).max(30),
+  cancelAfterNoAnswer: z.number().int().min(0).max(ADMIN_LIMITS.calls.cancelAfterNoAnswerMax),
   /** the try of the shop's first message to the customer (an older screen does not send it: kept as it was) */
-  messageAtTry: z.number().int().min(1).max(30).optional(),
+  messageAtTry: z.number().int().min(1).max(ADMIN_LIMITS.calls.messageAtTryMax).optional(),
 });
 const FeeRow = z.object({ home: z.number().int().min(0).max(100_000), desk: z.number().int().min(0).max(100_000) });
 const GridName = z.string().trim().min(1).max(ADMIN_LIMITS.feeGridNameMax);

@@ -20,6 +20,7 @@ test('ADMIN_LIMITS keeps the limits the server always had', () => {
     assign: { maxPerAgent: 500, offlineMin: 5, offlineMax: 240, rotationMinutesMin: 5, rotationMinutesMax: 10080, toLeadAfterMax: 10 },
     statusNameMax: 60,
     callHourMax: 24,
+    calls: { triesMax: 10, messageAtTryMax: 30, cancelAfterNoAnswerMax: 30 },
     channelNameMin: 2,
     channelNameMax: 80,
     shopNameMax: 80,
@@ -70,6 +71,12 @@ test('Statuts: names and call hours', () => {
   const call = (to: number) => calls.safeParse({ slots: [{ key: 'm', from: 0, to }], tries: 3, firstMinutes: 5, paceMinutes: 30, cancelAfterNoAnswer: 0 }).success;
   assert.equal(call(L.callHourMax), true);
   assert.equal(call(L.callHourMax + 1), false);
+  const C = L.calls;
+  const plan = (over: object) => calls.safeParse({ slots: [{ key: 'm', from: 0, to: 24 }], tries: 3, firstMinutes: 5, paceMinutes: 30, cancelAfterNoAnswer: 0, ...over }).success;
+  assert.equal(plan({ tries: C.triesMax, messageAtTry: C.messageAtTryMax, cancelAfterNoAnswer: C.cancelAfterNoAnswerMax }), true);
+  assert.equal(plan({ tries: C.triesMax + 1 }), false);
+  assert.equal(plan({ messageAtTry: C.messageAtTryMax + 1 }), false);
+  assert.equal(plan({ cancelAfterNoAnswer: C.cancelAfterNoAnswerMax + 1 }), false);
 });
 
 test('Canaux, Réglages, dépôts and fee grids: names', () => {

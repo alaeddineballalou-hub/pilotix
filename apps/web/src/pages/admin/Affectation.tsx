@@ -353,7 +353,7 @@ export function Affectation({ agency = false, areas = ['conf', 'follow'], embedd
                       inputMode="numeric"
                       aria-label={t('admin.aa.rot.lead')}
                       value={r.toLeadAfter}
-                      onChange={(e) => setRot(k, { toLeadAfter: Math.max(0, Math.min(10, Math.round(Number(e.target.value) || 0))) })}
+                      onChange={(e) => setRot(k, { toLeadAfter: Math.max(0, Math.min(ADMIN_LIMITS.assign.toLeadAfterMax, Math.round(Number(e.target.value) || 0))) })}
                     />
                     <span>{t('admin.aa.rot.moves')}</span>
                   </label>

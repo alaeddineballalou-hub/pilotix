@@ -631,7 +631,7 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="ltr" autoComplete="off" />
           </Field>
           <Field label={t('admin.users.password')} hint={user ? t('admin.users.passwordKeep') : `${t('admin.users.passwordHint')} ${t('admin.users.passwordAccount')}`}>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required={!user} minLength={8} autoComplete="new-password" />
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required={!user} minLength={ACCOUNT_LIMITS.passwordMin} autoComplete="new-password" />
           </Field>
         </div>
         <Field label={t('admin.users.roles')} hint={t('admin.users.rolesHint')}>

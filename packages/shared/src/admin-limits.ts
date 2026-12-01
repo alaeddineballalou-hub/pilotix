@@ -21,6 +21,8 @@ export const ADMIN_LIMITS = {
   statusNameMax: 60,
   /** a call slot's hour (`admin.ts › CallsInput`): 0…24 */
   callHourMax: 24,
+  /** the call plan (`admin.ts › CallsInput`): tries, the try of the first message, cancel after N no-answers */
+  calls: { triesMax: 10, messageAtTryMax: 30, cancelAfterNoAnswerMax: 30 },
   /** a sales channel's name (`admin.channels.save`) */
   channelNameMin: 2,
   channelNameMax: 80,

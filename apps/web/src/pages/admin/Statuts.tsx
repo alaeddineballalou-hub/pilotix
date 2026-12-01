@@ -330,9 +330,9 @@ export function CallsForm() {
             save.mutate({
               firstMinutes: Math.max(1, intOf(v.first)),
               paceMinutes: intOf(v.pace),
-              cancelAfterNoAnswer: Math.min(30, intOf(v.cancel)),
-              messageAtTry: Math.min(30, Math.max(1, intOf(v.message))),
-              tries: Math.min(10, Math.max(1, intOf(v.tries))),
+              cancelAfterNoAnswer: Math.min(ADMIN_LIMITS.calls.cancelAfterNoAnswerMax, intOf(v.cancel)),
+              messageAtTry: Math.min(ADMIN_LIMITS.calls.messageAtTryMax, Math.max(1, intOf(v.message))),
+              tries: Math.min(ADMIN_LIMITS.calls.triesMax, Math.max(1, intOf(v.tries))),
               slots: v.slots.map((s) => ({ key: s.key, from: Math.min(ADMIN_LIMITS.callHourMax, intOf(s.from)), to: Math.min(ADMIN_LIMITS.callHourMax, intOf(s.to)) })),
             })
           }
