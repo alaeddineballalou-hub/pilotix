@@ -529,7 +529,9 @@
     "sub_one": "Competitor of this product · {{count}} ad online",
     "sub_other": "Competitor of this product · {{count}} ads online",
     "stopped_one": "{{count}} stopped",
-    "stopped_other": "{{count}} stopped"
+    "stopped_other": "{{count}} stopped",
+    "likes": "{{n}} likes",
+    "likesTitle": "Its Facebook page’s likes, as the Ad Library shows them"
   },
   "tous": {
     "title": "All · the shops you don’t follow yet",

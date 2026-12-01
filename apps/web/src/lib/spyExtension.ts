@@ -21,7 +21,7 @@ const OLD = { page: 'pilotix-spy-page', ext: 'pilotix-spy-ext' } as const;
 type Proto = typeof NEW | typeof OLD;
 
 /** The extension's newest version (apps/extension/manifest.json). */
-export const EXT_VERSION = '2.1.0';
+export const EXT_VERSION = '2.2.0';
 /** Its download, made by the website's build (scripts/extension-zips.mjs). */
 export const EXT_ZIP = '/pilotix.zip';
 

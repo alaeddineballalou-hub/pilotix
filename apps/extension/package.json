@@ -1,6 +1,6 @@
 {
   "name": "pilotix-extension",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "private": true,
   "description": "Pilotix Chrome extension (Manifest V3): AI Spy, Envoyer photos on WhatsApp Web, « Lire la page » and the bubble on ZR's « Swaps ». No build step: load this folder in chrome://extensions.",
   "type": "module",

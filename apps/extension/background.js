@@ -15,7 +15,7 @@
 //  - Envoyer photos on WhatsApp Web: wa.js. The customer card on WhatsApp Web: wa-card.js puts card.html beside the
 //    chat; its quick replies come back here ('wa-insert') to go into that chat's message box.
 import { checkSearch, fbVideoUrl, fromLibrary, libraryUrl, readAdLibrary } from './parse.js';
-import { addPictures } from './pictures.js';
+import { addPagePhotos, addPictures } from './pictures.js';
 import { BUILT_IN, SITES_KEY, originPattern, pilotixOrigin, scriptId } from './sites.js';
 import { PILOTIX_ACTIONS } from './actions.js';
 import './wa.js';
@@ -112,10 +112,12 @@ async function runSearch(job) {
 
     // Every item becomes a RawAd; Pilotix groups the copies itself.
     const ads = page.items.map(fromLibrary).filter(Boolean);
-    if (ads.some((a) => a.mediaUrl)) {
+    if (ads.some((a) => a.mediaUrl || a.pagePicUrl)) {
       ctl.signal.throwIfAborted();
       clearTimeout(timer); // from here the pictures stop on their own before the deadline
       job.send({ type: 'progress', step: 'pictures' });
+      // the pages' profile photos first (small and few: a few seconds at most), then the ads' pictures
+      await addPagePhotos(ads, Math.min(deadline - 2_000, Date.now() + 8_000), () => job.cancelled);
       await addPictures(ads, deadline - 2_000, () => job.cancelled);
     }
     if (job.cancelled) return;
@@ -450,6 +452,7 @@ async function libraryAd(tabId, adId, dom) {
       active: true,
     };
   }
+  if (ad.pagePicUrl && !ad.pagePic) await addPagePhotos([ad], Date.now() + 8_000, () => false).catch(() => {});
   if (ad.mediaUrl && !ad.media) await addPictures([ad], Date.now() + 15_000, () => false).catch(() => {});
   return ad;
 }

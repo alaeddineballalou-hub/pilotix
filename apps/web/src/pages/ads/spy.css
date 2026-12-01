@@ -398,6 +398,12 @@ html[data-theme="dark"] .spy { --spy-or-3: #F7B955; --spy-fb: #6EA8FF; --spy-gol
 .spy-tab-n { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spy-fresh { position: absolute; top: 5px; inset-inline-end: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--spy-or, #F7A823); box-shadow: 0 0 0 2px var(--surface); }
 .spy-mark { --h: 210; flex: none; width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10px; font-weight: 800; letter-spacing: -.01em; color: #fff; background: hsl(var(--h) 45% 38%); line-height: 1; }
+/* the page's profile photo instead of the initials (1 Dec 2026) */
+.spy-mark.pic { background: var(--surface); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+.spy-mark > img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+/* its likes next to its name */
+.spy-likes { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 8px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--sky-soft); color: var(--navy); font-size: 12px; font-weight: 800; line-height: 1.4; vertical-align: middle; white-space: nowrap; }
+.spy .card h2 .spy-likes .bji, .spy-likes .bji { width: 13px; height: 13px; }
 @media (max-width: 760px) { .spy-tab-n { max-width: 120px; } }
 
 /* destination: Tout · Message · Site web */
@@ -530,6 +536,9 @@ html[data-theme="dark"] .spy { --spy-or-3: #F7B955; --spy-fb: #6EA8FF; --spy-gol
 .spy-comp-head > .spy-mark { width: 52px; height: 52px; font-size: 17px; box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--spy-or, #F7A823); }
 .spy-comp-t { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .spy .spy-comp-t h2 { font-size: 19px; overflow-wrap: anywhere; }
+/* the likes next to the name: on its own line when the name is long (a phone), at the start of that line */
+.spy .spy-comp-t h2:has(.spy-likes) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.spy .spy-comp-t h2 .spy-likes { margin-inline-start: 0; }
 @media (max-width: 560px) { .spy-comp-head { grid-template-columns: auto minmax(0, 1fr); } .spy-comp-head > .btn { grid-column: 1 / -1; justify-self: start; } }
 .spy-grp { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 18px; border: 1px solid var(--line); min-width: 0; }
 .spy-grp h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 15.5px; font-weight: 800; }

@@ -529,7 +529,9 @@
     "sub_one": "Concurrent de ce produit · {{count}} pub en ligne",
     "sub_other": "Concurrent de ce produit · {{count}} pubs en ligne",
     "stopped_one": "{{count}} arrêtée",
-    "stopped_other": "{{count}} arrêtées"
+    "stopped_other": "{{count}} arrêtées",
+    "likes": "{{n}} J’aime",
+    "likesTitle": "Les J’aime de sa page Facebook, comme la bibliothèque publicitaire les montre"
   },
   "tous": {
     "title": "Tous · les boutiques que vous ne suivez pas encore",

@@ -820,3 +820,78 @@ test('niches: Pilotix reads a product’s niche from its name; the shop can choo
   const back = await c('spy.niche', mk, { productId: lit, niche: null });
   assert.deepEqual([back.niche, back.nicheSet], ['Sommeil', false]);
 });
+
+// The owner, 1 Dec 2026: « can I bring the photos of the profile of the competitors », and their likes next to the name.
+test('the competitors’ pages: their profile photo (the extension’s copy, else the server’s) and their likes', async () => {
+  const PP = 'https://scontent.falg7-1.fna.fbcdn.net/v/t39.30808-1/pp.jpg?stp=dst-jpg_s60x60&oe=FFFFFFFF';
+  const withPage = (id: string, page: string, text: string, snap: Record<string, unknown>) => {
+    const x = item(id, page, text);
+    return { ...x, snapshot: { ...x.snapshot, ...snap } };
+  };
+  // the library gives them in each ad's snapshot: only Facebook's own links, a count of 0 is no count
+  const a = fromLibrary(withPage('870000001', 'Photo Shop', 'Poussette 12900 دج', { page_like_count: 15200, page_profile_picture_url: PP }))!;
+  assert.deepEqual([a.pageLikes, a.pagePicUrl, a.pagePic], [15200, PP, null]);
+  const odd = fromLibrary(withPage('870000009', 'Odd', 'x', { page_like_count: 0, page_profile_picture_url: 'https://evil.example/pp.jpg' }))!;
+  assert.deepEqual([odd.pageLikes, odd.pagePicUrl], [null, null]);
+
+  // the extension's search: its copy of the photo comes with the first ad of each page
+  const JPG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
+  const ads: RawAd[] = [
+    { ...a, pagePic: JPG },
+    fromLibrary(withPage('870000002', 'Photo Shop', 'Poussette double 21900 دج', { page_like_count: 15200, page_profile_picture_url: PP }))!,
+    fromLibrary(withPage('870000003', 'Link Only', 'Poussette 9900 دج', { page_like_count: 900, page_profile_picture_url: PP }))!,
+    { ...fromLibrary(withPage('870000004', 'Bad Pic', 'Poussette 8900 دج', { page_like_count: 40 }))!, pagePic: 'data:text/html;base64,PHNjcmlwdD4=' },
+    fromLibrary(item('870000005', 'No Page Data', 'Poussette 7900 دج'))!,
+  ];
+  await c('spy.ingest', mk, { productId: pou, keyword: 'poussette photo', count: 5, ads });
+  let v = await c('spy.view', mk, { productId: pou });
+  assert.deepEqual(v.pages['p-Photo Shop'], { pic: JPG, likes: 15200 });
+  assert.deepEqual(v.pages['p-Link Only'], { pic: null, likes: 900 }, 'no server here: the photo waits for a copy');
+  assert.deepEqual(v.pages['p-Bad Pic'], { pic: null, likes: 40 }, 'anything but a small picture is never kept');
+  assert.equal(v.pages['p-No Page Data'], undefined, 'a page the library said nothing about is left out');
+  assert.equal(Object.keys(v.pages).length, new Set(Object.keys(v.pages)).size);
+
+  // the server makes the copy the search did not bring, while Facebook's link works
+  const asked: string[] = [];
+  const server: Ctx['server'] = {
+    courier: async () => null,
+    meta: async () => null,
+    hashPassword: async (p) => p,
+    spy: async (action, args: any) => {
+      if (action === 'media') {
+        asked.push(String(args.url));
+        return String(args.url) === PP ? 'data:image/jpeg;base64,BBBB' : null;
+      }
+      if (action === 'site') return { checkedAt: new Date().toISOString(), ok: false, blocked: 'down' };
+      throw new Error(action);
+    },
+  };
+  const mks = await as(EMAILS.marketer, server);
+  await c('spy.finish', mks, { productId: pou, since: new Date(Date.now() - 60_000).toISOString() });
+  assert.ok(asked.includes(PP));
+  v = await c('spy.view', mk, { productId: pou });
+  assert.deepEqual(v.pages['p-Link Only'], { pic: 'data:image/jpeg;base64,BBBB', likes: 900 });
+  assert.equal(v.pages['p-Photo Shop'].pic, JPG, 'a fresh copy of the extension is not downloaded again');
+
+  // a later search with no photo keeps the copy; new likes replace the old ones
+  await c('spy.ingest', mk, { productId: pou, keyword: 'poussette photo', count: 1, ads: [{ ...ads[1], pageLikes: 15300, pagePicUrl: null }] });
+  v = await c('spy.view', mk, { productId: pou });
+  assert.deepEqual(v.pages['p-Photo Shop'], { pic: JPG, likes: 15300 });
+
+  // a competitor and a shop carry their own; « Tous » and a shop's ads carry the pages of their ads
+  await c('spy.follow', mk, { pageKey: 'p-Photo Shop', pageName: 'Photo Shop', productId: pou, on: true });
+  const comp = (await c('spy.comps', mk, { productId: pou })).comps.find((x) => x.pageKey === 'p-Photo Shop')!;
+  assert.deepEqual([comp.pic, comp.likes], [JPG, 15300]);
+  const shop = (await c('spy.shops', mk, {})).find((x) => x.pageKey === 'p-Photo Shop')!;
+  assert.deepEqual([shop.pic, shop.likes], [JPG, 15300]);
+  assert.deepEqual((await c('spy.shop', mk, { pageKey: 'p-Photo Shop' })).pages, { 'p-Photo Shop': { pic: JPG, likes: 15300 } });
+  const tous = await c('spy.tous', mk, { productId: pou });
+  for (const ad of tous.ads) if (tous.pages[ad.pageKey]) assert.ok(tous.pages[ad.pageKey].pic || tous.pages[ad.pageKey].likes);
+  assert.equal(tous.pages['p-Link Only']?.likes, 900);
+
+  // the demo's pages have a drawn photo and likes; Baby Shop Sétif has none (its initials)
+  const demo = (await c('spy.comps', mk, { productId: pou })).comps.find((x) => x.pageName === 'Prix Choc Bébé')!;
+  assert.ok(demo.pic?.startsWith('data:image/svg+xml,'));
+  assert.equal(demo.likes, 231000);
+  await c('spy.follow', mk, { pageKey: 'p-Photo Shop', pageName: 'Photo Shop', productId: pou, on: false });
+});

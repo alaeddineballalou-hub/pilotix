@@ -91,6 +91,9 @@ async function quotaOf(ctx: Ctx): Promise<{ used: number; max: number; ready: bo
 }
 
 // ---------------------------------------------------------------- what the sources hand over
+/** A page's profile photo kept by Pilotix (a small JPEG as a data URL): at most this many characters. */
+export const PAGE_PIC_MAX = 40_000;
+
 /** One ad as a source gives it (the extension, ScrapeCreators, SearchAPI.io all mirror Facebook's own library data). */
 export const RawAdSchema = z.object({
   id: z.string().min(3).max(40),
@@ -113,6 +116,12 @@ export const RawAdSchema = z.object({
   videoUrl: z.string().max(4000).nullish(),
   /** a small picture the extension already made (data:image/jpeg;base64,…) */
   media: z.string().max(600_000).nullish(),
+  /** its page's likes as the library shows them (null: not given, or 0: a page with no count shown) */
+  pageLikes: z.number().int().min(1).max(2_000_000_000).nullish(),
+  /** Facebook's link to its page's profile photo (its own servers, *.fbcdn.net): it stops working after some days */
+  pagePicUrl: z.string().max(4000).nullish(),
+  /** a small copy of its page's profile photo the extension already made (data:image/jpeg;base64,…) */
+  pagePic: z.string().max(PAGE_PIC_MAX).nullish(),
 });
 export type RawAd = z.infer<typeof RawAdSchema>;
 
@@ -123,6 +132,15 @@ export function fbVideoUrl(v: unknown): string | null {
   const s = str(v).trim();
   if (s.length > 4000 || !/^https:\/\/[a-z0-9.-]+\.fbcdn\.net\//i.test(s)) return null;
   return s;
+}
+
+/** A link to a picture on Facebook's own servers (a page's profile photo), else null: the same rule as a video's link. */
+export const fbPictureUrl = (v: unknown): string | null => fbVideoUrl(v);
+
+/** A page's likes as the library gives them (a number, or digits); 0 or anything else: null (no count shown). */
+export function likesOf(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d{1,10}$/.test(v.trim()) ? Number(v.trim()) : NaN;
+  return Number.isInteger(n) && n >= 1 && n <= 2_000_000_000 ? n : null;
 }
 
 /** When Facebook's link to a file stops working: its « oe » part (seconds, written in hexadecimal); null when it has none. */
@@ -178,6 +196,10 @@ export function fromLibrary(r: any): RawAd | null {
     media: null,
     // the lighter file first (it starts faster on a phone, and a copy takes less room)
     videoUrl: fbVideoUrl(vid.video_sd_url) ?? fbVideoUrl(vid.video_hd_url) ?? fbVideoUrl(c0.video_sd_url) ?? fbVideoUrl(c0.video_hd_url),
+    // its page as the library shows it: its likes and its profile photo
+    pageLikes: likesOf(s.page_like_count ?? r.page_like_count),
+    pagePicUrl: fbPictureUrl(s.page_profile_picture_url ?? r.page_profile_picture_url),
+    pagePic: null,
   };
 }
 
@@ -418,6 +440,9 @@ export interface SpyComp {
   /** of them, new or edited in the last 7 days */
   fresh: number;
   since: string;
+  /** its Facebook page's profile photo (Pilotix's copy) and likes; null: not known yet */
+  pic: string | null;
+  likes: number | null;
 }
 /** « Par concurrent » (30 Nov 2026): a shop that is a competitor of at least one product, or kept with « On ne l'a pas ». */
 export interface SpyShop {
@@ -430,7 +455,21 @@ export interface SpyShop {
   stopped: number;
   /** days online of its oldest ad */
   oldest: number;
+  /** its Facebook page's profile photo (Pilotix's copy) and likes; null: not known yet */
+  pic: string | null;
+  likes: number | null;
 }
+/**
+ * A competitor's Facebook page as Pilotix last saw it in the library (the owner, 1 Dec 2026): its profile photo (Pilotix's
+ * own small copy) and its likes. The lists of AI Spy carry them in `pages`, by page key, each page once.
+ */
+export interface SpyPageLook {
+  /** Pilotix's copy of its profile photo (a data URL); null: none yet (its initials are shown) */
+  pic: string | null;
+  /** its likes as the library showed them; null: not known */
+  likes: number | null;
+}
+export type SpyPageLooks = Record<string, SpyPageLook>;
 /** One of a shop's ads, with the product it is on (« Par concurrent »). */
 export interface SpyShopAd extends SpyAd {
   productId: number;
@@ -636,8 +675,10 @@ async function compsOf(ctx: Ctx, productId: number): Promise<SpyComp[]> {
     if (iso(r.first_seen) >= week || (r.changed?.at && str(r.changed.at) >= week)) c.fresh++;
     count.set(k, c);
   }
+  const looks = await pageLooks(ctx.db, comps.map((r: any) => str(r.page_key)));
   return comps.map((r: any) => {
     const c = count.get(str(r.page_key));
+    const look = looks.get(str(r.page_key));
     return {
       pageKey: str(r.page_key),
       pageName: str(r.page_name) || c?.name || '—',
@@ -646,6 +687,8 @@ async function compsOf(ctx: Ctx, productId: number): Promise<SpyComp[]> {
       active: c?.active ?? 0,
       fresh: c?.fresh ?? 0,
       since: iso(r.created_at),
+      pic: look?.pic ?? null,
+      likes: look?.likes ?? null,
     };
   });
 }
@@ -789,7 +832,7 @@ async function shopsList(ctx: Ctx): Promise<SpyShop[]> {
   const shops = new Map<string, SpyShop>();
   const get = (key: string, name: string) => {
     let s = shops.get(key);
-    if (!s) shops.set(key, (s = { pageKey: key, pageName: name, products: [], online: 0, stopped: 0, oldest: 0 }));
+    if (!s) shops.set(key, (s = { pageKey: key, pageName: name, products: [], online: 0, stopped: 0, oldest: 0, pic: null, likes: null }));
     if (!s.pageName && name) s.pageName = name;
     return s;
   };
@@ -815,6 +858,10 @@ async function shopsList(ctx: Ctx): Promise<SpyShop[]> {
     if (r.active) s.online++;
     else s.stopped++;
     s.oldest = Math.max(s.oldest, Math.round((now - Date.parse(isoOrNull(r.started_at) ?? iso(r.first_seen))) / DAY));
+  }
+  for (const [key, look] of await pageLooks(ctx.db, [...shops.keys()])) {
+    const s = shops.get(key);
+    if (s) Object.assign(s, look);
   }
   return [...shops.values()].sort((a, b) => b.online - a.online || b.products.length - a.products.length || a.pageName.localeCompare(b.pageName));
 }
@@ -1051,7 +1098,60 @@ export async function ingestAds(ctx: Ctx, productId: number, source: string, key
         await event(ctx.db, 'price', a.pageName, productId, gkey, { from: num(prev.price), to: pr.price });
     }
   }
+  await savePages(ctx, raw);
   return out;
+}
+
+/** A picture Pilotix keeps for a page: a small JPEG, PNG, WebP or GIF as a data URL, within PAGE_PIC_MAX. */
+export const isPagePic = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= PAGE_PIC_MAX && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(v);
+
+/**
+ * Each page of a search as the library showed it (the owner, 1 Dec 2026: the competitors' profile photos, and their
+ * likes next to the name): its likes, Facebook's link to its profile photo, and the small copy of that photo the
+ * extension made (when none came, the server downloads it after the search: enrich). A page keeps what it had when a
+ * search brings nothing new about it.
+ */
+async function savePages(ctx: Ctx, raw: RawAd[]): Promise<void> {
+  const pages = new Map<string, { name: string; likes: number | null; picUrl: string | null; pic: string | null }>();
+  for (const a of raw.slice(0, 400)) {
+    const key = (a.pageId || `n:${norm(a.pageName)}`).slice(0, 200);
+    if (key === 'n:') continue;
+    const p = pages.get(key) ?? { name: a.pageName === '—' ? '' : a.pageName, likes: null, picUrl: null, pic: null };
+    p.likes = p.likes ?? likesOf(a.pageLikes);
+    p.picUrl = p.picUrl ?? fbPictureUrl(a.pagePicUrl);
+    p.pic = p.pic ?? (isPagePic(a.pagePic) ? a.pagePic : null);
+    pages.set(key, p);
+  }
+  const now = new Date(ctx.now()).toISOString();
+  for (const [key, p] of pages) {
+    if (p.likes === null && !p.picUrl && !p.pic) continue;
+    await ctx.db.query(
+      `INSERT INTO spy_page (page_key, page_name, pic, pic_at, pic_url, likes, seen_at)
+       VALUES ($1, $2, $3, CASE WHEN $3::text IS NULL THEN NULL ELSE $6::timestamptz END, $4, $5, $6)
+       ON CONFLICT (page_key) DO UPDATE SET
+         page_name = CASE WHEN EXCLUDED.page_name <> '' THEN EXCLUDED.page_name ELSE spy_page.page_name END,
+         pic = COALESCE(EXCLUDED.pic, spy_page.pic), pic_at = COALESCE(EXCLUDED.pic_at, spy_page.pic_at),
+         pic_url = COALESCE(EXCLUDED.pic_url, spy_page.pic_url), likes = COALESCE(EXCLUDED.likes, spy_page.likes),
+         seen_at = EXCLUDED.seen_at`,
+      [key, p.name.slice(0, 200), p.pic, p.picUrl, p.likes, now],
+    );
+  }
+}
+
+/** What Pilotix knows of some pages (their profile photo and likes), by page key: a page it knows nothing of is left out. */
+export async function pageLooks(db: Db, keys: string[]): Promise<Map<string, SpyPageLook>> {
+  const out = new Map<string, SpyPageLook>();
+  const want = [...new Set(keys.filter((k) => k && k !== 'n:'))].slice(0, 500);
+  if (!want.length) return out;
+  const rows = await db.query(`SELECT page_key, pic, likes FROM spy_page WHERE page_key = ANY($1::text[]) AND (pic IS NOT NULL OR likes IS NOT NULL)`, [want]);
+  // a picture is checked when it is kept (savePages, pagePhotos); the demo's are drawn in SVG (seeds/spy.ts)
+  for (const r of rows) out.set(str(r.page_key), { pic: typeof r.pic === 'string' && r.pic.startsWith('data:image/') ? r.pic : null, likes: numOrNull(r.likes) });
+  return out;
+}
+/** The `pages` of a list of ads: each of their pages once, by page key (a page Pilotix knows nothing of is left out). */
+async function looksOf(ctx: Ctx, ads: { pageKey: string }[]): Promise<SpyPageLooks> {
+  return Object.fromEntries(await pageLooks(ctx.db, ads.map((a) => a.pageKey)));
 }
 
 async function event(db: Db, kind: 'new_ad' | 'stopped' | 'price', page: string, productId: number, gkey: string, data: unknown) {
@@ -1319,6 +1419,9 @@ async function enrich(ctx: Ctx, productId: number): Promise<void> {
     const m = await spy('media', { url: str(r.media_url) }, ctx).catch(() => null);
     if (m) await ctx.db.query(`UPDATE spy_ads SET media = $3 WHERE product_id = $1 AND gkey = $2`, [productId, str(r.gkey), m]);
   }
+  // the pages' profile photos no search brought a copy of (the server's searches; an extension that did not make one),
+  // or whose copy is a week old (a shop changes its photo), while Facebook's link still works
+  await pagePhotos(ctx, spy);
   const sites = await ctx.db.query(
     `SELECT gkey, link_url FROM spy_ads WHERE product_id = $1 AND link_type = 'site' AND active AND tag IS DISTINCT FROM '${MOVED}' AND (site IS NULL OR (site->>'checkedAt')::timestamptz < $2) ORDER BY copies DESC LIMIT 15`,
     [productId, new Date(ctx.now() - 7 * DAY).toISOString()],
@@ -1352,6 +1455,31 @@ async function enrich(ctx: Ctx, productId: number): Promise<void> {
        WHERE product_id = $1 AND gkey = $2`,
       [productId, str(r.gkey), JSON.stringify({ ...site, readAt: null }), site.checkedAt, site.blocked ?? 'down'],
     );
+  }
+}
+
+/**
+ * The server's copies of the pages' profile photos (enrich): at most 20 a round, newest pages first; a picture too big for
+ * PAGE_PIC_MAX is left out, and after 3 failures in a row the round stops (Facebook does not answer: the next search tries).
+ */
+async function pagePhotos(ctx: Ctx, spy: SpyServer): Promise<void> {
+  const now = ctx.now();
+  const rows = await ctx.db.query(
+    `SELECT page_key, pic_url, seen_at FROM spy_page WHERE pic_url IS NOT NULL AND (pic IS NULL OR pic_at < $1) AND seen_at > $2 ORDER BY seen_at DESC LIMIT 20`,
+    [new Date(now - 7 * DAY).toISOString(), new Date(now - 5 * DAY).toISOString()],
+  );
+  let fails = 0;
+  for (const r of rows) {
+    if (fails >= 3) break;
+    const url = str(r.pic_url);
+    if (!linkFresh(url, Date.parse(iso(r.seen_at)), now)) continue;
+    const pic = await spy('media', { url }, ctx).catch(() => null);
+    if (!isPagePic(pic)) {
+      fails++;
+      continue;
+    }
+    fails = 0;
+    await ctx.db.query(`UPDATE spy_page SET pic = $2, pic_at = $3 WHERE page_key = $1`, [str(r.page_key), pic, new Date(now).toISOString()]);
   }
 }
 
@@ -1662,10 +1790,13 @@ export const spyProcs = {
     const w = (await ctx.db.query(`SELECT brief FROM spy_watch WHERE product_id = $1`, [productId]))[0];
     const events = await ctx.db.query(`SELECT id, at, kind, page_name, gkey, data FROM spy_events WHERE product_id = $1 ORDER BY at DESC LIMIT 20`, [productId]);
     const quota = await quotaOf(ctx);
+    const ads = await productAds(ctx, productId);
     return {
       product,
       keywords: await keywordsOf(ctx.db, productId),
-      ads: await productAds(ctx, productId),
+      ads,
+      /** the profile photo and likes of the pages of these ads, each page once */
+      pages: await looksOf(ctx, ads),
       brief: (w?.brief as SpyBrief | null) ?? null,
       events: events.map((e: any) => ({ id: num(e.id), at: iso(e.at), kind: str(e.kind) as 'new_ad' | 'stopped' | 'price', page: str(e.page_name), gkey: e.gkey ?? null, data: e.data ?? {} })),
       source: s.source,
@@ -1696,7 +1827,8 @@ export const spyProcs = {
   /** « Tous »: the ads of the shops that are not competitors of this product yet, still to sort (newest first). */
   'spy.tous': proc(['marketer'], z.object({ productId: id }), async (ctx, { productId }) => {
     await productRow(ctx.db, productId, ctx.now());
-    return { ads: await toSort(ctx, productId) };
+    const ads = await toSort(ctx, productId);
+    return { ads, pages: await looksOf(ctx, ads) };
   }),
 
   /** The 4 buttons: Identique, Similaire, Autre produit (a product, or « On ne l'a pas »), Pas intéressé; many at once. */
@@ -1721,7 +1853,10 @@ export const spyProcs = {
   'spy.shops': proc(['marketer'], z.object({}), async (ctx) => shopsList(ctx)),
 
   /** « Par concurrent »: all of one shop's ads, running and stopped, each with the product it is on and how it is sorted. */
-  'spy.shop': proc(['marketer'], z.object({ pageKey: z.string().min(1).max(200) }), async (ctx, { pageKey }) => ({ ads: await shopAds(ctx, pageKey) })),
+  'spy.shop': proc(['marketer'], z.object({ pageKey: z.string().min(1).max(200) }), async (ctx, { pageKey }) => {
+    const ads = await shopAds(ctx, pageKey);
+    return { ads, pages: await looksOf(ctx, ads) };
+  }),
 
   /** « Retirer de ce produit »: the shop is no longer a competitor of this product; its ads go back to « Tous ». */
   'spy.compRemove': proc(['marketer'], z.object({ productId: id, pageKey: z.string().min(1).max(200) }), async (ctx, i) => {

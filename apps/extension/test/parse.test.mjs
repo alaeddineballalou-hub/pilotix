@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { checkSearch, fromLibrary, libraryUrl, readAdLibrary } from '../parse.js';
+import { squareOf } from '../pictures.js';
 import { fitSize, toBase64 } from '../pictures.js';
 import { originPattern, pilotixOrigin, scriptId } from '../sites.js';
 
@@ -157,6 +158,9 @@ test('fromLibrary: video ad', () => {
     mediaUrl: 'https://scontent.xx.fbcdn.net/v/t15/preview.jpg?x=1',
     media: null,
     videoUrl: 'https://video.xx.fbcdn.net/v/sd.mp4',
+    pageLikes: null,
+    pagePicUrl: null,
+    pagePic: null,
   });
 });
 
@@ -188,7 +192,32 @@ test('fromLibrary: image ad', () => {
     mediaUrl: 'https://scontent.xx.fbcdn.net/v/t39/resized.jpg',
     media: null,
     videoUrl: null,
+    pageLikes: null,
+    pagePicUrl: null,
+    pagePic: null,
   });
+});
+
+// The owner, 1 Dec 2026: the competitors' profile photos and their likes, as the library shows them.
+test('fromLibrary: the page’s likes and profile photo link (only on Facebook’s servers)', () => {
+  const at = (snap) => fromLibrary({ ...imageItem, snapshot: { ...imageItem.snapshot, ...snap } });
+  const a = at({ page_like_count: 12345, page_profile_picture_url: 'https://scontent.falg7-1.fna.fbcdn.net/v/t39.30808-1/pp.jpg?stp=dst-jpg_s60x60&oe=6750A1B2' });
+  assert.equal(a.pageLikes, 12345);
+  assert.equal(a.pagePicUrl, 'https://scontent.falg7-1.fna.fbcdn.net/v/t39.30808-1/pp.jpg?stp=dst-jpg_s60x60&oe=6750A1B2');
+  assert.equal(a.pagePic, null); // the copy is made by pictures.js
+  assert.equal(at({ page_like_count: '987' }).pageLikes, 987);
+  assert.equal(at({ page_like_count: 0 }).pageLikes, null); // no count shown (an Instagram account, say)
+  assert.equal(at({ page_like_count: -3 }).pageLikes, null);
+  assert.equal(at({ page_like_count: '12k' }).pageLikes, null);
+  assert.equal(at({ page_profile_picture_url: 'https://evil.example/pp.jpg' }).pagePicUrl, null);
+  assert.equal(at({ page_profile_picture_url: 'http://scontent.xx.fbcdn.net/pp.jpg' }).pagePicUrl, null);
+});
+
+test('squareOf: the middle square of a profile photo, never enlarged', () => {
+  assert.deepEqual(squareOf(200, 100), { sx: 50, sy: 0, side: 100, out: 96 });
+  assert.deepEqual(squareOf(60, 60), { sx: 0, sy: 0, side: 60, out: 60 });
+  assert.deepEqual(squareOf(100, 300), { sx: 0, sy: 100, side: 100, out: 96 });
+  assert.equal(squareOf(0, 10), null);
 });
 
 test('fromLibrary: dynamic (DCO) ad with {{product.name}} templates', () => {
@@ -224,12 +253,17 @@ test('fromLibrary matches packages/core and RawAdSchema', (t) => {
     t.skip('packages/core is not built (npm run build -w @pilotix/core)');
     return;
   }
-  for (const item of [videoItem, imageItem, dcoItem, badItem]) assert.deepEqual(fromLibrary(item), core.fromLibrary(item));
+  const pageItem = { ...imageItem, snapshot: { ...imageItem.snapshot, page_like_count: 4200, page_profile_picture_url: 'https://scontent.xx.fbcdn.net/v/t39/pp.jpg?oe=6750A1B2' } };
+  for (const item of [videoItem, imageItem, dcoItem, badItem, pageItem]) assert.deepEqual(fromLibrary(item), core.fromLibrary(item));
   for (const item of [videoItem, imageItem, dcoItem]) {
     const ad = { ...fromLibrary(item), media: `data:image/jpeg;base64,${'A'.repeat(1000)}` };
     const r = core.RawAdSchema.safeParse(ad);
     assert.ok(r.success, JSON.stringify(r.error?.issues));
   }
+  // the page's photo as pictures.js makes it fits; one bigger than PAGE_PHOTO.limit does not
+  const withPic = { ...fromLibrary(pageItem), pagePic: `data:image/jpeg;base64,${'A'.repeat(1000)}` };
+  assert.ok(core.RawAdSchema.safeParse(withPic).success);
+  assert.ok(!core.RawAdSchema.safeParse({ ...withPic, pagePic: `data:image/jpeg;base64,${'A'.repeat(40_000)}` }).success);
 });
 
 // ---------------------------------------------------------------- the search, the addresses, the pictures

@@ -23,6 +23,7 @@ import { ExtensionCard, SpySettingsView } from './SpySettings';
 import { arLang, isAr, Rich, type View } from './spyShared';
 import { CompPanel } from './SpyComp';
 import { ShopsView } from './SpyShops';
+import { useRememberLooks } from './spyLooks';
 import { AdDrawer, CompTabs, NicheEdit, nichesOf, TousPanel, useNicheLabel, type Dest } from './SpyTous';
 import './spy.css';
 
@@ -203,6 +204,7 @@ function SpyMain() {
   const list = products.data ?? [];
   const productId = pid !== null && list.some((p) => p.id === pid) ? pid : list[0]?.id ?? null;
   const view = useRpc('spy.view', { productId: productId ?? 0 }, { enabled: productId !== null });
+  useRememberLooks(view.data?.pages);
   // the previous product's data stays on screen while the next one loads: never show it under the new product
   const v = view.data && view.data.product.id === productId ? view.data : null;
   const compsQ = useRpc('spy.comps', { productId: productId ?? 0 }, { enabled: productId !== null });

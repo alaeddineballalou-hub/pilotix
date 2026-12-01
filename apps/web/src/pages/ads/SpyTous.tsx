@@ -8,13 +8,14 @@ import { useEffect, useMemo, useRef, useState, type Ref, type RefObject } from '
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
 import { useBackLayer } from '../../lib/backLayer';
-import { da, dateOnly, n, when } from '../../lib/format';
+import { da, dateOnly, n, nShort, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Float } from '../../ui/Float';
 import { Sheet } from '../../ui/Sheet';
 import { toast } from '../../ui/toast';
 import { SpyDetail } from './SpyDetail';
+import { fbPagePhoto, usePageLook, useRememberLooks } from './spyLooks';
 import { Creative, LandLine, type View } from './spyShared';
 
 type Product = Out<'spy.products'>[number];
@@ -131,13 +132,36 @@ const hueOf = (s: string) => {
   for (const ch of s) h = (h * 31 + (ch.codePointAt(0) ?? 0)) % 360;
   return h;
 };
-/** A shop's round mark: its initials on its own colour. */
-export function ShopMark({ name }: { name: string }) {
+/**
+ * A shop's round mark: the profile photo of its Facebook page (Pilotix's copy, else Facebook's own link while Pilotix has
+ * none: spyLooks), else its initials on its own colour (the owner, 1 Dec 2026). `pic`: the photo a competitor or a shop
+ * already carries.
+ */
+export function ShopMark({ name, pageKey, pic }: { name: string; pageKey: string; pic?: string | null }) {
+  const look = usePageLook(pageKey);
+  const src = pic ?? look?.pic ?? fbPagePhoto(pageKey);
+  // a photo that does not load (Facebook's link refused, say): the initials, until another photo comes
+  const [broken, setBroken] = useState<string | null>(null);
+  const photo = src && src !== broken ? src : null;
   const words = name.replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean);
   const ini = (words.length > 1 ? (Array.from(words[0])[0] ?? '') + (Array.from(words[1])[0] ?? '') : Array.from(words[0] ?? '?').slice(0, 2).join('')).toUpperCase();
   return (
-    <span className="spy-mark" aria-hidden="true" style={{ ['--h' as string]: hueOf(name) }}>
-      {ini || '?'}
+    <span className={`spy-mark ${photo ? 'pic' : ''}`} aria-hidden="true" style={{ ['--h' as string]: hueOf(name) }}>
+      {photo ? <img src={photo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(photo)} /> : ini || '?'}
+    </span>
+  );
+}
+
+/** A page's likes next to its name (« 12,3 k J'aime »), when the library showed them (the owner, 1 Dec 2026). */
+export function PageLikes({ pageKey, likes }: { pageKey: string; likes?: number | null }) {
+  const { t } = useTranslation();
+  const look = usePageLook(pageKey);
+  const v = likes ?? look?.likes ?? null;
+  if (!v) return null;
+  return (
+    <span className="spy-likes" title={t('spy.comp.likesTitle')}>
+      <Icon name="thumbsup" />
+      <bdi>{t('spy.comp.likes', { n: nShort(v) })}</bdi>
     </span>
   );
 }
@@ -163,7 +187,7 @@ export function CompTabs({ productId, comps, tous, tab, onTab }: { productId: nu
           title={t(`spy.comp.how.${c.how}`)}
           onClick={() => onTab(c.pageKey)}
         >
-          <ShopMark name={c.pageName} />
+          <ShopMark name={c.pageName} pageKey={c.pageKey} pic={c.pic} />
           <bdi className="spy-tab-n">{c.pageName}</bdi>
           <span className="bjm-n ltr">{n(c.ads)}</span>
           {c.fresh > 0 && <i className="spy-fresh" title={t('spy.comp.fresh', { count: c.fresh })} />}
@@ -183,6 +207,7 @@ function AddComp({ productId, onAdded }: { productId: number; onAdded: (k: strin
   const btn = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const q = useRpc('spy.tous', { productId }, { enabled: open });
+  useRememberLooks(q.data?.pages);
   const follow = useAction('spy.follow');
   const shops = useMemo(() => {
     const m = new Map<string, { pageKey: string; pageName: string; ads: number }>();
@@ -225,7 +250,7 @@ function AddComp({ productId, onAdded }: { productId: number; onAdded: (k: strin
                 {shops.map((s) => (
                   <li key={s.pageKey}>
                     <button type="button" disabled={follow.isPending} onClick={() => add(s)}>
-                      <ShopMark name={s.pageName} />
+                      <ShopMark name={s.pageName} pageKey={s.pageKey} />
                       <bdi>{s.pageName}</bdi>
                       <small>{t('spy.comp.ads', { count: s.ads })}</small>
                     </button>
@@ -278,6 +303,7 @@ export function useSorter(productId: number, onDone?: () => void) {
 export function TousPanel({ productId, products, dest, onDest, onOpen }: { productId: number; products: Product[]; dest: Dest; onDest: (d: Dest) => void; onOpen: (a: SpyAd) => void }) {
   const { t } = useTranslation();
   const q = useRpc('spy.tous', { productId });
+  useRememberLooks(q.data?.pages);
   const ads = q.data && !q.isPlaceholderData ? q.data.ads : null;
   const all = ads ?? [];
   const shown = all.filter((a) => inDest(a, dest));
@@ -364,7 +390,7 @@ export function TousCard({ ad, productId, products, busy, locked, onSort, onOpen
       </button>
       <div className="spy-tc-b">
         <div className="spy-tc-shop">
-          <ShopMark name={ad.pageName} />
+          <ShopMark name={ad.pageName} pageKey={ad.pageKey} />
           <bdi>{ad.pageName}</bdi>
         </div>
         <p className="spy-tc-price">
@@ -602,7 +628,7 @@ export function AdDrawer({ ad, v, products, onClose }: { ad: SpyAd; v: View; pro
       <div className="drawer-scrim" onClick={onClose} />
       <aside className="drawer spy-drawer" role="dialog" aria-modal="true" aria-label={ad.pageName}>
         <div className="drawer-head">
-          <ShopMark name={ad.pageName} />
+          <ShopMark name={ad.pageName} pageKey={ad.pageKey} />
           <b className="grow" dir="auto">
             {ad.pageName}
           </b>
