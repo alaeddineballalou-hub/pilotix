@@ -150,11 +150,11 @@ The next run applies it.
 - Answer: B — keep it as it is (1 Dec 2026, the owner in chat). Not a bug for him: « Livreurs » in Caisse are each seller's own private livreurs (not the courier companies), one boutique at a time; no change to that line.
 
 ### D15 — Agency prices: the volume-bonus threshold above 1 000 000 orders
-- Status: open
+- Status: closed
 - Holds: — (nothing waits; found by C-06d, `docs/duplication.md` §5)
 - Why it needs you: in an agency's or marketer's price editor, « Bonus volume › au-delà de … commandes » lets you type
   up to 10 000 000, but the server refuses anything above 1 000 000, so saving shows an input error instead of
   stopping the number in the box. Only someone typing more than a million orders sees it.
 - Options: A) the box stops at 1 000 000 too (one-line web change, reads `AGENCY_PRICE_LIMITS.volumeAboveMax`)
   (recommended)  B) keep it as it is
-- Answer:
+- Answer: A — the box stops at 1 000 000 too (1 Dec 2026, the owner in chat). Done in the same commit: `agency/parts.tsx` clamps « au-delà de … commandes » to `AGENCY_PRICE_LIMITS.volumeAboveMax`.

@@ -242,8 +242,8 @@ and product checks for every confirmation × delivery status pair (same results 
 - ~~The agency / marketer link's price limits: `core/modules/agencies.ts` `Money`, `PricesIn`, `Products` vs
   `web/pages/agency/parts.tsx` `MONEY_MAX` and the `Math.min(100, …)` percent clamps~~ **done (C-06d)**: they live once
   in `shared/agency.ts › AGENCY_PRICE_LIMITS` (amount 10 000 000 DA, percent 100, volume-bonus threshold 1 000 000,
-  2000 products); pinned by `core/test/agencylimits.test.ts`. **Differs (kept, D15):** the web price editor clamps the
-  volume-bonus threshold (« au-delà de … commandes ») at 10 000 000 like an amount, the server refuses above 1 000 000.
+  2000 products); pinned by `core/test/agencylimits.test.ts`. ~~**Differs (D15):** the web price editor clamped the
+  volume-bonus threshold at 10 000 000~~ **fixed (D15 answer A)**: it stops at `volumeAboveMax` (1 000 000), like the server.
 
 **Payable agent roles.** Canonical `shared/pay.ts:36` `payTasksOf` includes `depot`. **Differs** (no `depot`):
 `core/modules/bonusrules.ts:14`, `core/modules/managementplans.ts:110`, `core/modules/planledger.ts:226`.

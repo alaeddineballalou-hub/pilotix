@@ -158,7 +158,7 @@ export function PriceEditor({ value, onChange, kind }: { value: AgencyPrices; on
         <legend>
           <Icon name="medal" /> {t('agency.p.bonusVolume')}
         </legend>
-        <Money label={t('agency.p.volAbove')} unit={t('agency.orders')} value={value.bonusVolume.above} onChange={(v) => onChange({ ...value, bonusVolume: { ...value.bonusVolume, above: v } })} />
+        <Money label={t('agency.p.volAbove')} unit={t('agency.orders')} value={value.bonusVolume.above} onChange={(v) => onChange({ ...value, bonusVolume: { ...value.bonusVolume, above: Math.min(AGENCY_PRICE_LIMITS.volumeAboveMax, v) } })} />
         <Money label={t('agency.p.volAmount')} value={value.bonusVolume.amount} onChange={(v) => onChange({ ...value, bonusVolume: { ...value.bonusVolume, amount: v } })} />
       </fieldset>
     </div>
