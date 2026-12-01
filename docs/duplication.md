@@ -380,11 +380,14 @@ Canonical: `shared/features.ts` `FEATURES` :20, `featureOn` :55, `effectiveFeatu
 ## 8. API shapes (for C-06)
 
 The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places that cast to hand-written shapes instead:
-- `web/pages/ads/PhoneAds.tsx:491-493` `MonthRow` (`Out<'ads.months'>` cast `as unknown as`).
-- `web/layout/AllBoutiques.tsx:120`, `:124` `AllOptions` for `filters.options`.
-- `web/pages/boutiques/all.tsx:498`, `:883` `DepotAll`; `:702`/`:722` `PickRowAll`; `:1005` `CaisseAll`; `:601`
-  `depot.find` cast to `Row<Order>[]`.
-- `web/pages/admin/Users.tsx:337`, `web/pages/agency/work.tsx:82` cast `users.boutiques` / `suivi.counts` to Records.
+- ~~`web/pages/ads/PhoneAds.tsx` `MonthRow`~~, ~~`web/pages/admin/Users.tsx` `users.boutiques`~~,
+  ~~`web/pages/agency/work.tsx` `suivi.counts`~~: **done (C-06a)** — they read `Out<…>`; `ads.months` is typed in core
+  (`ads.ts › months`, the frozen row of `ads.closeMonth` is `MonthRow`). Types only, same answers.
+- Left for C-06b — the « all boutiques » answers: `useRpcFor('all', …)` is typed `Out<N>` (one boutique's shape) but
+  `fanout.ts › FANOUT` merges the boutiques into another shape, so the web keeps hand-written copies:
+  `web/layout/AllBoutiques.tsx` `AllOptions` (`filters.options`); `web/pages/boutiques/all.tsx` `DepotAll`,
+  `PickRowAll`, `CaisseAll`, `depot.find` cast to `Row<Order>[]`. Fix: a typed « all » output next to each `FANOUT`
+  merge, read by the web.
 - Good examples to copy: `web/pages/platform/Dashboard.tsx:8`, `ShopDetail.tsx:16` (`POut<>`).
 
 ## 9. Couriers and geography

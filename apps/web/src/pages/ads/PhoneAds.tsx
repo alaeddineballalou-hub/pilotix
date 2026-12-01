@@ -488,9 +488,7 @@ function DaysChart({ d }: { d: Ov }) {
   );
 }
 
-type MonthRow = { ym: string; spendUsd: number; delivered: number; cpd: number | null; profit: number };
-function Months({ rows: raw }: { rows: Out<'ads.months'> | null }) {
-  const rows = raw as unknown as MonthRow[] | null;
+function Months({ rows }: { rows: Out<'ads.months'> | null }) {
   const { t, i18n } = useTranslation();
   const shown = (rows ?? []).filter((r) => r.spendUsd > 0 || r.profit !== 0 || r.delivered > 0);
   if (!shown.length) return null;

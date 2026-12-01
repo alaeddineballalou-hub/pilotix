@@ -749,14 +749,16 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
 async function months(ctx: Ctx, to: string, marketerId: number | null) {
   const scope = isOwner(ctx) && !marketerId ? 'all' : `m${isOwner(ctx) ? marketerId : ctx.session.profile.id}`;
   const closes = new Map((await ctx.db.query('SELECT ym, data, closed_at FROM ad_month_closes WHERE scope = $1', [scope])).map((r: any) => [String(r.ym), { data: r.data, at: isoOrNull(r.closed_at) }]));
-  const out = [];
+  const out: ({ ym: string; closed: boolean; closedAt: string | null } & MonthRow)[] = [];
   const end = new Date(Date.parse(to.slice(0, 7) + '-01T00:00:00Z'));
   for (let k = 5; k >= 0; k--) {
     const d = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - k, 1));
     const ym = d.toISOString().slice(0, 7);
     const closed = closes.get(ym);
     if (closed) {
-      out.push({ ym, closed: true, closedAt: closed.at, ...(closed.data as object) });
+      // the row ads.closeMonth froze (JSON of monthRow(o)); typed so the web reads Out<'ads.months'> without its own copy
+      // (C-06a). A month frozen by older code may lack a newer field: the page shows « — » for it (unchecked, as before).
+      out.push({ ym, closed: true, closedAt: closed.at, ...(closed.data as MonthRow) });
       continue;
     }
     const from = `${ym}-01`;
@@ -766,6 +768,7 @@ async function months(ctx: Ctx, to: string, marketerId: number | null) {
   }
   return out.reverse();
 }
+type MonthRow = ReturnType<typeof monthRow>;
 const monthRow = (o: Awaited<ReturnType<typeof overview>>) => {
   const t = o.totals;
   const pur = o.adsets.reduce((s, a) => s + a.purchases, 0);

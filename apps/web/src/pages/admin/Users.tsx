@@ -334,7 +334,7 @@ function RoleList({ role, onNew, onEdit, agency }: { role: Role | null; onNew: (
   const payCol = payOn() && (!!session?.isAdmin || !!session?.canManageUsers);
   const payQ = useRpc('pay.teamPlans', {}, { enabled: payCol });
   const payOf = new Map((payQ.data ?? []).map((x) => [x.id, x]));
-  const where = useRpc('users.boutiques', {}, { enabled: showWhere, staleTime: 60_000 }).data as Record<string, number[]> | undefined;
+  const where = useRpc('users.boutiques', {}, { enabled: showWhere, staleTime: 60_000 }).data;
   const archives = !agency && !!session?.isAdmin && pageIsOn('management', 'archive');
   // each person's role made in the boutique (« + Nouveau rôle »), by name
   const customOf = useRpc('roles.custom.list', {}, { enabled: !agency && (!!session?.isAdmin || !!session?.canManageUsers) }).data?.of;

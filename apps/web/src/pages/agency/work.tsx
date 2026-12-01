@@ -81,8 +81,8 @@ export function AgencySav(props: PageProps) {
 function PickSeller({ what }: { what: string }) {
   const { t } = useTranslation();
   const w = useSellers();
-  const c = useRpc('suivi.counts', {}, { refetchInterval: 60_000 }).data as Record<string, number> | undefined;
-  const links = ['annules', 'swap'];
+  const c = useRpc('suivi.counts', {}, { refetchInterval: 60_000 }).data;
+  const links = ['annules', 'swap'] as const;
   return (
     <>
       <StageBar
