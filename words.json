@@ -266,6 +266,10 @@
   "P1-00": {
    "hash": "3f73b722fba4",
    "words": "A shield: switch off one dangerous part of Pilotix in 1 minute, without a deploy"
+  },
+  "P1-01": {
+   "hash": "9685db75dba0",
+   "words": "A trap alarm: tells you when someone takes your app apart to copy it"
   }
  },
  "decisions": {
