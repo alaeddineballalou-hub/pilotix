@@ -3,6 +3,7 @@
 // answers window messages:
 //   page → extension  { source: 'pilotix-page', id, type: 'ping' }
 //                     { source: 'pilotix-page', id, type: 'search', query, country, max }
+//                     { source: 'pilotix-page', id, type: 'search', pageId, country, max }   (2.4.0: one page's ads)
 //   extension → page  { source: 'pilotix-ext', type: 'ready', version }            (when the page loads)
 //                     { source: 'pilotix-ext', id, type: 'pong', version }
 //                     { source: 'pilotix-ext', id, type: 'progress', step }        (step: 'open' | 'read' | 'pictures')
@@ -21,7 +22,9 @@ const OLD = { page: 'pilotix-spy-page', ext: 'pilotix-spy-ext' } as const;
 type Proto = typeof NEW | typeof OLD;
 
 /** The extension's newest version (apps/extension/manifest.json). */
-export const EXT_VERSION = '2.3.0';
+export const EXT_VERSION = '2.4.0';
+/** The first version that reads all the ads of one page (a competitor's profile clicked in AI Spy). */
+export const EXT_SHOP_VERSION = '2.4.0';
 /** Its download, made by the website's build (scripts/extension-zips.mjs). */
 export const EXT_ZIP = '/pilotix.zip';
 
@@ -98,8 +101,30 @@ export function detectExtension(timeoutMs = 700): Promise<ExtStatus> {
   });
 }
 
+/** « 1.0.0 » older than « 1.1.0 » (numbers compared part by part). */
+export const olderThan = (v: string, than: string) => {
+  const a = v.split('.').map((x) => Number(x) || 0);
+  const b = than.split('.').map((x) => Number(x) || 0);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
+  return false;
+};
+
+type ExtOpts = { country?: string; max?: number; onProgress?: (step: ExtStep) => void; signal?: AbortSignal; timeoutMs?: number };
+
 /** One keyword searched in Facebook's Ad Library by the user's Chrome (≈ 5–15 s with the pictures). */
-export function extensionSearch(query: string, opts: { country?: string; max?: number; onProgress?: (step: ExtStep) => void; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<ExtResult> {
+export function extensionSearch(query: string, opts: ExtOpts = {}): Promise<ExtResult> {
+  return askExtension({ query }, opts);
+}
+
+/**
+ * All the ads of one Facebook page, read now in its Ad Library by the user's Chrome (≈ 5–10 s, no pictures made: the
+ * page shows Facebook's own links). Extension 2.4.0 or newer (EXT_SHOP_VERSION).
+ */
+export function extensionShop(pageId: string, opts: ExtOpts = {}): Promise<ExtResult> {
+  return askExtension({ pageId }, { max: 60, ...opts });
+}
+
+function askExtension(what: { query: string } | { pageId: string }, opts: ExtOpts): Promise<ExtResult> {
   const p = proto();
   return new Promise((resolve, reject) => {
     const id = nextId();
@@ -130,7 +155,7 @@ export function extensionSearch(query: string, opts: { country?: string; max?: n
     }, opts.timeoutMs ?? 90_000);
     window.addEventListener('message', on);
     opts.signal?.addEventListener('abort', abort);
-    window.postMessage({ source: p.page, id, type: 'search', query, country: opts.country ?? 'DZ', max: opts.max ?? 30 }, window.location.origin);
+    window.postMessage({ source: p.page, id, type: 'search', ...what, country: opts.country ?? 'DZ', max: opts.max ?? 30 }, window.location.origin);
   });
 }
 

@@ -1,6 +1,8 @@
 // Pilotix extension — the service worker.
 //  - AI Spy searches: the bridge on a Pilotix page (bridge.js) or the popup opens a port named 'pilotix-search' and sends
-//    { type: 'search', query, country, max }. Searches run one at a time: Facebook's public Ad Library opens in a
+//    { type: 'search', query, country, max }, or { type: 'search', pageId, country, max } for all the ads of one page (a
+//    competitor's profile clicked in AI Spy: nothing is kept, so no pictures are made; the page shows Facebook's own
+//    links while they work). Searches run one at a time: Facebook's public Ad Library opens in a
 //    background tab, the ads are read from the page, the tab is closed, small pictures are made, and the port gets
 //    { type: 'progress', step } messages ('open' | 'read' | 'pictures'), then { type: 'result', count, ads } or
 //    { type: 'error', message }.
@@ -14,7 +16,7 @@
 //  - Meta's Ads Manager (adsmanager.js, adspanel.html): Pilotix's numbers of each ad, asked like any other action.
 //  - Envoyer photos on WhatsApp Web: wa.js. The customer card on WhatsApp Web: wa-card.js puts card.html beside the
 //    chat; its quick replies come back here ('wa-insert') to go into that chat's message box.
-import { checkSearch, fbVideoUrl, fromLibrary, libraryUrl, readAdLibrary } from './parse.js';
+import { checkSearch, fbVideoUrl, fromLibrary, libraryUrl, pageLibraryUrl, readAdLibrary } from './parse.js';
 import { addPagePhotos, addPictures } from './pictures.js';
 import { BUILT_IN, SITES_KEY, originPattern, pilotixOrigin, scriptId } from './sites.js';
 import { PILOTIX_ACTIONS } from './actions.js';
@@ -100,7 +102,8 @@ async function runSearch(job) {
   let tabId = null;
   try {
     job.send({ type: 'progress', step: 'open' });
-    const tab = await chrome.tabs.create({ url: libraryUrl(job.query, job.country), active: false });
+    const url = job.pageId ? pageLibraryUrl(job.pageId, job.country) : libraryUrl(job.query, job.country);
+    const tab = await chrome.tabs.create({ url, active: false });
     tabId = tab.id;
     chrome.tabs.update(tabId, { muted: true }).catch(() => {});
     await waitForLoad(tabId, ctl.signal);
@@ -112,7 +115,8 @@ async function runSearch(job) {
 
     // Every item becomes a RawAd; Pilotix groups the copies itself.
     const ads = page.items.map(fromLibrary).filter(Boolean);
-    if (ads.some((a) => a.mediaUrl || a.pagePicUrl)) {
+    // one page's ads are only shown (never kept): Facebook's links, no copies
+    if (!job.pageId && ads.some((a) => a.mediaUrl || a.pagePicUrl)) {
       ctl.signal.throwIfAborted();
       clearTimeout(timer); // from here the pictures stop on their own before the deadline
       job.send({ type: 'progress', step: 'pictures' });

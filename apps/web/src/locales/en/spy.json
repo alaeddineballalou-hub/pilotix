@@ -190,9 +190,9 @@
     "onFb": "On Facebook",
     "vid": {
       "kept": "Copy kept in Pilotix: it stays even when the ad stops.",
-      "fb": "Video played from Facebook. Sort the ad (Same, Similar…): Pilotix will keep a copy.",
+      "fb": "Video played from Facebook: nothing is kept on our server.",
       "gone": "This video no longer plays here: Facebook’s link has expired.",
-      "keepNext": "Sort its ads or add the shop to the competitors: Pilotix will keep its next videos.",
+      "keepNext": "Click the shop’s photo: Pilotix reads all its ads again on Facebook.",
       "error": "The video does not load. Try again later, or watch it on Facebook.",
       "demo": "demo video"
     },
@@ -665,5 +665,33 @@
       "nohave": "We don’t have it · kept with him",
       "todo": "Not sorted yet · {{product}}"
     }
+  },
+  "live": {
+    "open": "All of {{page}}’s ads on Facebook",
+    "btn": "All his ads",
+    "title": "All of {{page}}’s ads",
+    "step": {
+      "check": "Looking for the Pilotix extension…",
+      "open": "Opening his page on Facebook…",
+      "read": "Reading his ads…",
+      "pictures": "Reading his ads…",
+      "shape": "Almost done…"
+    },
+    "fromFb": "Live from Facebook",
+    "demo": "Preview: example ads",
+    "count_one": "{{count}} ad",
+    "count_other": "{{count}} ads",
+    "at": "read at {{time}}",
+    "nothing": "nothing is kept on our server",
+    "need": {
+      "install": "You need the Pilotix Chrome extension, on a computer, to read his ads here. On a phone: open his Facebook page.",
+      "update": "Update the Pilotix extension (version {{v}}) to read his ads here."
+    },
+    "download": "Download the extension",
+    "again": "Read again",
+    "more": "The first {{shown}} of {{total}}: the rest is on Facebook.",
+    "none": "No ads on his page right now.",
+    "gone": "This video no longer plays: Facebook removed it.",
+    "onFb": "See on Facebook"
   }
 }

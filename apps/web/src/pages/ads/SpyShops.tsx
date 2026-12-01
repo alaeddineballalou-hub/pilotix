@@ -8,12 +8,11 @@ import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
 import { da, dateOnly, n } from '../../lib/format';
 import { useRpc } from '../../lib/query';
-import { pageLibraryUrl } from '../../lib/spyExtension';
 import { store } from '../../lib/store';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { arLang, Creative, firstLine, LandLine, useOwnTags, useTagLabel } from './spyShared';
 import { useRememberLooks } from './spyLooks';
-import { AdDrawer, AdState, aiPick, daysRun, destCounts, DestSeg, inDest, KeepButton, PageLikes, ShopMark, SortButtons, useSorter, type Dest } from './SpyTous';
+import { AdDrawer, AdState, aiPick, daysRun, destCounts, DestSeg, inDest, KeepButton, LiveButton, PageLikes, ShopMark, ShopPhoto, SortButtons, useSorter, type Dest } from './SpyTous';
 
 type Product = Out<'spy.products'>[number];
 type Status = 'all' | 'on' | 'off';
@@ -103,7 +102,7 @@ function ShopSheet({ shop, products, onGo }: { shop: SpyShop; products: Product[
   return (
     <section className="card spy-shop" aria-labelledby="spy-shop-h">
       <div className="spy-comp-head">
-        <ShopMark name={shop.pageName} pageKey={shop.pageKey} pic={shop.pic} />
+        <ShopPhoto name={shop.pageName} pageKey={shop.pageKey} pic={shop.pic} />
         <div className="spy-comp-t">
           <h2 id="spy-shop-h">
             <bdi>{shop.pageName}</bdi>
@@ -122,11 +121,7 @@ function ShopSheet({ shop, products, onGo }: { shop: SpyShop; products: Product[
             ))}
           </div>
         </div>
-        {fb && (
-          <a className="btn small" href={pageLibraryUrl(shop.pageKey)} target="_blank" rel="noopener noreferrer">
-            <Icon name="external" /> {t('spy.shops.fb')}
-          </a>
-        )}
+        {fb && <LiveButton name={shop.pageName} pageKey={shop.pageKey} />}
       </div>
 
       <div className="spy-toolbar spy-shop-bar">

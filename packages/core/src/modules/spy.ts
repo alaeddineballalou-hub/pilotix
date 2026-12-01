@@ -481,6 +481,36 @@ export interface SpyPageLook {
   likes: number | null;
 }
 export type SpyPageLooks = Record<string, SpyPageLook>;
+/**
+ * « Toutes ses pubs » (the owner, 1 Dec 2026): one of a competitor's ads as his Facebook page shows it now in the library,
+ * read by the user's Chrome a moment ago (copies of one creative together). Nothing of it is kept: its picture and video
+ * are Facebook's own links (fresh), shown while the panel is open.
+ */
+export interface SpyLiveAd {
+  /** its first Facebook id (« Voir sur Facebook »), and every id of its copies */
+  id: string;
+  adIds: string[];
+  copies: number;
+  active: boolean;
+  startedAt: string | null;
+  /** days since it started */
+  days: number;
+  body: string;
+  title: string | null;
+  linkUrl: string | null;
+  linkType: LinkType;
+  platform: string | null;
+  cta: string | null;
+  platforms: string[];
+  isVideo: boolean;
+  /** Facebook's link to its picture and to its video (its own servers only) */
+  picture: string | null;
+  video: string | null;
+  price: number | null;
+  oldPrice: number | null;
+  /** where AI Spy already has it: its product and how it is sorted (null: not in AI Spy) */
+  inSpy: { productId: number; product: string; gkey: string; tag: string | null; tagBy: 'person' | 'ai' | null } | null;
+}
 /** One of a shop's ads, with the product it is on (« Par concurrent »). */
 export interface SpyShopAd extends SpyAd {
   productId: number;
@@ -1196,6 +1226,72 @@ async function looksOf(ctx: Ctx, ads: { pageKey: string }[]): Promise<SpyPageLoo
   return Object.fromEntries(await pageLooks(ctx.db, ads.map((a) => a.pageKey)));
 }
 
+/**
+ * « Toutes ses pubs »: the ads the extension just read on one Facebook page, as AI Spy shows them (copies of one creative
+ * together, running ones first, newest first), each with where AI Spy already has it. Reads the shop's ads, writes nothing.
+ */
+export async function liveAds(ctx: Ctx, pageKey: string, raw: RawAd[]): Promise<SpyLiveAd[]> {
+  const now = ctx.now();
+  const groups = new Map<string, { a: RawAd; ids: string[]; copies: number; start: number | null; active: boolean; picture: string | null; video: string | null }>();
+  for (const a of raw.slice(0, 120)) {
+    if (a.pageId !== pageKey) continue; // another page's ad in the answer: never shown as his
+    const k = groupKey(a);
+    const g = groups.get(k);
+    const start = a.startedAt ?? null;
+    const picture = fbPictureUrl(a.mediaUrl);
+    const video = fbVideoUrl(a.videoUrl);
+    if (!g) {
+      groups.set(k, { a, ids: [a.id], copies: a.copies ?? 1, start, active: a.active !== false, picture, video });
+      continue;
+    }
+    if (!g.ids.includes(a.id)) {
+      g.ids.push(a.id);
+      g.copies += a.copies ?? 1;
+    }
+    if (start !== null && (g.start === null || start < g.start)) g.start = start;
+    g.active = g.active || a.active !== false;
+    g.picture = g.picture ?? picture;
+    g.video = g.video ?? video;
+  }
+  // where AI Spy has them (by Facebook id): a row a person sorted first, then the newest
+  const known = new Map<string, any>();
+  const rows = await ctx.db.query(
+    `SELECT a.gkey, a.ad_id, a.ad_ids, a.product_id, a.tag, a.relevant, a.same, p.name AS product
+     FROM spy_ads a JOIN products p ON p.id = a.product_id
+     WHERE a.page_id = $1 AND NOT a.own AND a.tag IS DISTINCT FROM '${MOVED}'
+     ORDER BY (a.tag IS NOT NULL) DESC, a.last_seen DESC`,
+    [pageKey],
+  );
+  for (const r of rows) for (const id of [str(r.ad_id), ...((r.ad_ids as string[] | null) ?? [])]) if (id && !known.has(id)) known.set(id, r);
+  return [...groups.values()]
+    .map(({ a, ids, copies, start, active, picture, video }) => {
+      const pr = pricesIn(`${a.body ?? ''}\n${a.title ?? ''}`);
+      const hit = ids.map((id) => known.get(id)).find(Boolean);
+      return {
+        id: ids[0],
+        adIds: ids.slice(0, 60),
+        copies: Math.max(copies, ids.length),
+        active,
+        startedAt: start ? new Date(start * 1000).toISOString() : null,
+        days: start ? Math.max(0, Math.round((now - start * 1000) / DAY)) : 0,
+        body: (a.body ?? '').slice(0, 6000),
+        title: a.title ?? null,
+        linkUrl: a.linkUrl ?? null,
+        linkType: linkTypeOf(a.linkUrl, a.cta),
+        platform: builderOf(a.linkUrl),
+        cta: a.cta ?? null,
+        platforms: a.platforms ?? [],
+        isVideo: !!a.isVideo,
+        picture,
+        video,
+        price: pr.price,
+        oldPrice: pr.old,
+        inSpy: hit ? { productId: num(hit.product_id), product: str(hit.product), gkey: str(hit.gkey), ...tagOf(hit) } : null,
+      };
+    })
+    .sort((x, y) => Number(y.active) - Number(x.active) || (y.startedAt ?? '').localeCompare(x.startedAt ?? ''));
+}
+
 async function event(db: Db, kind: 'new_ad' | 'stopped' | 'price', page: string, productId: number, gkey: string, data: unknown) {
   await db.query(`INSERT INTO spy_events (kind, page_name, product_id, gkey, data) VALUES ($1, $2, $3, $4, $5)`, [kind, page, productId, gkey, JSON.stringify(data ?? {})]);
 }
@@ -1214,42 +1310,15 @@ async function finishSearch(ctx: Ctx, productId: number, since: string): Promise
 
 // ---------------------------------------------------------------- videos
 /**
- * Pilotix's own copies of the videos the shop cares about: the ads of each product's competitors, the ads a person sorted
- * or tagged (anything but « Pas intéressé ») and the ones a person saved (« Garder »). Made while Facebook's link still works, a few at a time (the scheduled job, every half
- * hour or so), 3 tries per link; a new link (the ad seen again) starts again. Server only: the copies are files on its disk.
+ * No more copies of the competitors' videos on the server (the owner, 1 Dec 2026, his choice 3 of 3: « no need to save it
+ * on our server »): their videos play from Facebook's links while they work, and a competitor's profile clicked in AI
+ * Spy reads all his ads again (fresh links). The scheduled job ('spy-videos') still runs and copies nothing; the copies
+ * made before keep playing until the owner decides what to do with them. Before (to bring back: revert this change): the
+ * ads of each product's competitors, the ads a person sorted or tagged and the ones saved (« Garder ») were copied while
+ * Facebook's link worked, 3 tries per link, through ctx.server.spyVideo.
  */
-async function keepVideos(ctx: Ctx, max = 6): Promise<{ kept: number; failed: number }> {
-  const keep = ctx.server?.spyVideo;
-  if (!keep) return { kept: 0, failed: 0 };
-  const now = ctx.now();
-  await movedFollows(ctx);
-  // a competitor of the ad's own product (each product its own list)
-  const followed = new Set((await ctx.db.query(`SELECT product_id, page_key FROM spy_comp`)).map((r: any) => `${num(r.product_id)}|${str(r.page_key)}`));
-  const rows = await ctx.db.query(
-    `SELECT product_id, gkey, page_id, page_name, tag, kept_at, video_url, video_at FROM spy_ads
-     WHERE is_video AND video_url IS NOT NULL AND video_copy IS NULL AND video_tries < 3 AND NOT own AND (relevant IS NOT FALSE OR tag = 'nohave')
-     ORDER BY video_at DESC NULLS LAST LIMIT 400`,
-  );
-  const due = rows
-    .filter(
-      (r: any) =>
-        ((r.tag && r.tag !== 'other') || !!r.kept_at || followed.has(`${num(r.product_id)}|${pageKeyOf(r)}`)) && !!fbVideoUrl(r.video_url) && linkFresh(str(r.video_url), r.video_at ? Date.parse(iso(r.video_at)) : null, now),
-    )
-    .slice(0, max);
-  let kept = 0;
-  let failed = 0;
-  for (const r of due) {
-    try {
-      const v = await keep('keep', { url: str(r.video_url) });
-      if (!/^[a-f0-9]{24}$/.test(v.key)) throw new Error('bad key');
-      await ctx.db.query(`UPDATE spy_ads SET video_copy = $3, video_tries = video_tries + 1 WHERE product_id = $1 AND gkey = $2`, [r.product_id, r.gkey, v.key]);
-      kept++;
-    } catch {
-      await ctx.db.query(`UPDATE spy_ads SET video_tries = video_tries + 1 WHERE product_id = $1 AND gkey = $2`, [r.product_id, r.gkey]);
-      failed++;
-    }
-  }
-  return { kept, failed };
+async function keepVideos(_ctx: Ctx): Promise<{ kept: number; failed: number }> {
+  return { kept: 0, failed: 0 };
 }
 
 // ---------------------------------------------------------------- Claude
@@ -1887,7 +1956,7 @@ export const spyProcs = {
     (ctx, i) => sortAds(ctx, i),
   ),
 
-  /** « Garder »: a person saves an ad for this product (or not any more); its video is kept too. */
+  /** « Garder »: a person saves an ad for this product (or not any more). Its video is not copied (1 Dec 2026). */
   'spy.keep': proc(['marketer'], z.object({ productId: id, gkey: z.string().min(1).max(200), on: z.boolean() }), async (ctx, i) => {
     const r = await ctx.db.query(`UPDATE spy_ads SET kept_at = $3 WHERE product_id = $1 AND gkey = $2 AND NOT own RETURNING kept_at`, [
       i.productId,
@@ -1906,6 +1975,14 @@ export const spyProcs = {
     const ads = await shopAds(ctx, pageKey);
     return { ads, pages: await looksOf(ctx, ads) };
   }),
+
+  /**
+   * « Toutes ses pubs » (1 Dec 2026): a competitor's ads the user's Chrome just read on his Facebook page (the extension),
+   * shaped like AI Spy shows them, with where AI Spy has each one. Nothing is written: closing the panel forgets them.
+   */
+  'spy.shopLive': proc(['marketer'], z.object({ pageKey: z.string().regex(/^\d{5,30}$/), ads: z.array(RawAdSchema).max(120) }), async (ctx, i) => ({
+    ads: await liveAds(ctx, i.pageKey, i.ads),
+  })),
 
   /** « Retirer de ce produit »: the shop is no longer a competitor of this product; its ads go back to « Tous ». */
   'spy.compRemove': proc(['marketer'], z.object({ productId: id, pageKey: z.string().min(1).max(200) }), async (ctx, i) => {
