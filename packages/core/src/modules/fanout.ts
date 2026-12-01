@@ -25,6 +25,17 @@ export interface Target {
   input?: unknown;
 }
 
+/**
+ * The shops a list over several of them keeps, and what is each shop's own (a product, a company, a livreur: each shop
+ * has its own ids) — a seller's « Toutes les boutiques » and a partner's « Tous les vendeurs » alike.
+ */
+export const FanScope = z.object({
+  /** these shops only */
+  shops: z.array(z.number().int().positive()).max(100).optional(),
+  /** each shop's own values (its person, product, company…); null: it has none, left out */
+  byShop: z.record(z.string().regex(/^\d{1,10}$/), z.record(z.string(), z.unknown()).nullable()).optional(),
+});
+
 /** Numbers add up, objects key by key (counts of every shop). */
 export function sumDeep(vals: any[]): any {
   const first = vals.find((v) => v !== undefined && v !== null);
@@ -424,7 +435,19 @@ export const FANOUT: Record<string, Fan> = {
         }
       }
       const agents = [...people.values()].sort((a, b) => Number(b.active) - Number(a.active) || String(a.name).localeCompare(String(b.name)));
-      return { agents: [], agentFilter: on ? { agents, agencies: [] } : null, teams: [], products: [], companies: [], livreurs: [], reasons: { conf: [], back: [] } };
+      return {
+        agents: [],
+        agentFilter: on ? { agents, agencies: [] } : null,
+        teams: [],
+        products: [],
+        companies: [],
+        livreurs: [],
+        reasons: { conf: [], back: [] },
+        // each seller's own lists (products, companies, livreurs: each store has its own ids), for the filters that pick
+        // them seller by seller (`byShop`, agencywork.ts › sellerCall) — Suivi's alerts (the owner, 1 Dec 2026: « same
+        // as admin »), as a seller's « Toutes les boutiques » (layout/AllBoutiques.tsx)
+        boutiques: parts.map((p) => ({ id: p.seller.id, name: p.seller.name, options: p.out })),
+      };
     },
   },
   // the delivery companies' badges (their own icons) on « Tous les vendeurs »

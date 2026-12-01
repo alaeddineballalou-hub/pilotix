@@ -48,6 +48,8 @@
 [data-theme='dark'] .svc-tbl tr.svc-on > td { background: rgba(247, 168, 35, .08); }
 .svc-ord { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .svc-ord small { display: block; color: var(--muted); }
+.svc-ord-s { display: grid; grid-template-columns: max-content; line-height: 1.25; }
+.svc-ord-s small { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; max-width: 130px; }
 .svc-chev { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--muted); transition: transform .15s; }
 .svc-chev .bji { width: 14px; height: 14px; transform: rotate(-90deg); }
 .svc-chev.on { background: var(--c-accent-grad, #F7A823); color: #fff; }

@@ -11,7 +11,7 @@ import { bad, Ctx, forbidden, makeSession, notFound, proc } from '../rpc';
 import { can } from './rights';
 import { attachProfile } from '../platform/accounts';
 import { loadShop, platformSettings, shopCtx, shopStatus } from '../platform/shops';
-import { FANOUT, Fan, fanOut, nextAcross, ORDERS_FAN, Part, Runner, sum, sumDeep, Target } from './fanout';
+import { FANOUT, Fan, FanScope, fanOut, nextAcross, ORDERS_FAN, Part, Runner, sum, sumDeep, Target } from './fanout';
 import type { FilterOptions } from './filters';
 import { profileById } from './users';
 
@@ -179,12 +179,8 @@ function caisseAcross(parts: Part[]) {
 }
 export const BOUTIQUE_FANOUT_PROCS = new Set([...Object.keys(BOUTIQUE_FANOUT), 'orders.next']);
 
-const Scope = z.object({
-  /** the « Boutique » filter: these boutiques only */
-  shops: z.array(z.number().int().positive()).max(100).optional(),
-  /** each boutique's own values (its person, product, company…); null: it has none, left out */
-  byShop: z.record(z.string().regex(/^\d{1,10}$/), z.record(z.string(), z.unknown()).nullable()).optional(),
-});
+/** the « Boutique » filter (shops) and each boutique's own values (byShop): fanout.ts, shared with « Tous les vendeurs » */
+const Scope = FanScope;
 
 /** Numbers to zero, lists emptied: the answer when the filters leave no boutique. */
 function nothing(out: any): any {

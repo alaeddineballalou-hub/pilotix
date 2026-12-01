@@ -142,3 +142,80 @@ test('Suivi › « Assigner un agent »: the seller gives alerts to his agency o
   await sdb.query(`UPDATE orders SET follow_status = 'delivered' WHERE id = $1`, [s1]);
   await assert.rejects(call('suivi.giveAgency', admin, { ids: [s1], agencyId: ag }), /n’est plus en livraison/);
 });
+
+test('« Tous les vendeurs » of an agency: Suivi like the store’s admin — its suivi agents to give alerts to, filters seller by seller, « Modifier » its own parcels (1 Dec 2026)', async () => {
+  // the owner, 1 Dec 2026 (« same as admin »): an agency's manager on « Tous les vendeurs » had no ticks, no « Assigner
+  // un agent », three filters only, and an opened alert without « Réclamation » nor « Modifier » (Pilotix refused
+  // « Modifier » to every agency: « Réservé à l’équipe de la boutique »). Only the orders are different.
+  const { t, p } = await server();
+  const biz = (await p('p.plans.list')).find((x: any) => x.code === 'business');
+  const made = await p('p.shops.create', { name: 'Boutique Blida', ownerName: 'Karim', ownerEmail: 'karim@blida.dz', planId: biz.id, trialDays: 14 });
+  await passwordFromLink(t, made.mail.token, PW);
+  const shopId = made.id as number;
+  const sdb = t.shop((await loadShop(t, { id: shopId }))!.schema);
+  await sdb.query(`INSERT INTO products (name, sku, price) VALUES ('Vélo', 'VELO', 9000), ('Poussette', 'POUS', 12000)`);
+  const pid = async (sku: string) => Number((await sdb.query('SELECT id FROM products WHERE sku = $1', [sku]))[0].id);
+  const [velo, pous] = [await pid('VELO'), await pid('POUS')];
+
+  const mail = await startSignup(t, { name: 'Samir', email: 'samir@closer2.dz', phone: tph(), password: PW, storeName: 'The Closer 2', language: 'fr', terms: true, kind: 'agency' }, null);
+  const ag = ((await confirmSignup(t, (mail as any).token)) as any).shop.id as number;
+  await p('p.agencies.verify', { id: ag, verified: true });
+  const chief = await as(t, ag, 'samir@closer2.dz', PW);
+  await call('agency.prices', chief, { prices: PRICES });
+  const admin = await as(t, shopId, 'karim@blida.dz', PW);
+  const { id: linkId } = (await call('partners.request', admin, { agencyId: ag, tasks: ['confirmation', 'suivi'], products: null })) as any;
+  await call('agency.answer', chief, { id: linkId, accept: true });
+  await call('users.create', chief, { phone: tph(), name: 'Ali', email: 'ali@closer2.dz', password: PW, roles: ['suivi'] });
+  await call('users.create', admin, { phone: tph(), name: 'Nadia', email: 'nadia@blida.dz', password: PW, roles: ['suivi'] });
+  const here = async (email: string) => Number((await sdb.query('SELECT id FROM profiles WHERE email = $1', [email]))[0].id);
+  const ali = await here('ali@closer2.dz');
+
+  // two alerts the agency follows, one the store's own team follows
+  const [a1, a2, s1] = [await order(admin, velo, '0663000001'), await order(admin, velo, '0663000002'), await order(admin, velo, '0663000003')].map((o) => o.id as number);
+  await sdb.query('UPDATE orders SET conf_agency_id = NULL, follow_agency_id = NULL WHERE id = $1', [s1]);
+  await sdb.query(`UPDATE orders SET conf_status = 'confirmed', follow_status = 'alert', shipped_at = now() - interval '1 day' WHERE id = ANY($1)`, [[a1, a2, s1]]);
+
+  // « Assigner un agent »: the agency's suivi agents, each with their account in the seller's store — never the store's
+  const people: any[] = (await call('agency.givePeople', chief, { task: 'suivi' })) as any[];
+  const aliP = people.find((x) => x.name === 'Ali');
+  assert.equal(aliP?.at[shopId], ali);
+  assert.ok(!people.some((x) => x.name === 'Nadia'), 'never the store’s people');
+  // Confirmation's list stays its confirmation agents (no task: as before)
+  assert.ok(!((await call('agency.givePeople', chief, {})) as any[]).some((x) => x.name === 'Ali'), 'Ali does the Suivi only');
+  // a plain agent has no list
+  await assert.rejects(call('agency.givePeople', await as(t, ag, 'ali@closer2.dz', PW), { task: 'suivi' }), /Accès refusé|refusé|forbidden/i);
+  // an alert of « Tous les vendeurs » is given inside its own seller's store, to the person's account there
+  await call('suivi.assign', { ...chief, seller: shopId }, { ids: [a1], agentId: aliP.at[shopId] });
+
+  // the list over every seller: the agency's alerts only
+  const all: Ctx = { ...chief, seller: 'all' };
+  const listAll = async (i: Record<string, unknown> = {}) => ((await call('suivi.list', all, { tab: 'alertes_new', pageSize: 100, ...i })) as any).rows.map((o: any) => o.id).sort();
+  assert.deepEqual(await listAll(), [a1, a2].sort());
+  // a product is the seller's own: it goes to that seller only (byShop), the others are left out
+  assert.deepEqual(await listAll({ byShop: { [String(shopId)]: { productId: velo } } }), [a1, a2].sort());
+  assert.deepEqual(await listAll({ byShop: { [String(shopId)]: { productId: pous } } }), []);
+  assert.deepEqual(await listAll({ byShop: { [String(shopId)]: null } }), []);
+  // « Agent »: the person once for every seller, by their id in the agency (never a store's id seller by seller)
+  assert.deepEqual(await listAll({ followAgentId: Number(aliP.key) }), [a1]);
+  await assert.rejects(listAll({ byShop: { [String(shopId)]: { followAgentId: ali } } }), /un seul choix pour tous les vendeurs/);
+  // each seller's own lists come with the agency's « Agent » list
+  const opts: any = await call('filters.options', all, {});
+  assert.deepEqual(opts.boutiques.map((b: any) => b.id), [shopId]);
+  assert.ok(opts.boutiques[0].options.products.some((x: any) => x.id === pous));
+
+  // « Modifier » on the agency's own parcel (given to Ali): past the agency's gate — this parcel has no delivery company,
+  // and the action itself says so (before: « Réservé à l’équipe de la boutique » for every agency)
+  const aliC: Ctx = { ...(await as(t, ag, 'ali@closer2.dz', PW)), seller: shopId };
+  await assert.rejects(call('parcel.change', aliC, { orderId: a1, kind: 'phone', phone: '0661000000' }), /n’est pas chez une société/);
+  // never on a parcel the agency does not follow, nor on the agency's alert given to nobody (a plain agent: his own)
+  await assert.rejects(call('parcel.change', aliC, { orderId: s1, kind: 'phone', phone: '0661000000' }), /pas confiée à votre agence/);
+  await assert.rejects(call('parcel.change', aliC, { orderId: a2, kind: 'phone', phone: '0661000000' }), /pas confiée à votre agence/);
+  // withdrawing a request: its own parcel's only
+  const zr = Number((await sdb.query(`INSERT INTO delivery_companies (name, kind, active, config) VALUES ('ZR', 'zr', true, '{}') RETURNING id`))[0].id);
+  const ask = async (oid: number) => Number((await sdb.query(`INSERT INTO parcel_changes (order_id, company_id, kind) VALUES ($1, $2, 'phone') RETURNING id`, [oid, zr]))[0].id);
+  const [c1, c3] = [await ask(a1), await ask(s1)];
+  await assert.rejects(call('parcel.changeCancel', aliC, { id: c3 }), /pas confiée à votre agence/);
+  await assert.rejects(call('parcel.changeCancel', aliC, { id: 999999 }), /pas confiée à votre agence/);
+  await call('parcel.changeCancel', aliC, { id: c1 });
+  assert.equal((await sdb.query('SELECT status FROM parcel_changes WHERE id = $1', [c1]))[0].status, 'cancelled');
+});
