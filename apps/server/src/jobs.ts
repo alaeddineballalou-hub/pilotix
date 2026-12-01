@@ -1,6 +1,6 @@
 import { Injectable, Logger, Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import * as core from '@pilotix/core';
-import { featureOn } from '@pilotix/shared';
+import { featureOn, JOB_FEATURES, jobFeature } from '@pilotix/shared';
 import { Queue, Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import { config } from './config';
@@ -48,47 +48,8 @@ import { runWatch } from './watchers';
  *  - the bell: a callback whose time came is told to its agent, the depot its new orders to prepare, every minute
  *  - Couverture: the tariffs and bureaus of the companies with an API imported again, every night
  *  - Pilot AI: every night, the chats of the shops that share them (personal data removed) teach Dellal (one Message Batch)
- * A job whose feature is not in a shop's plan is skipped for that shop.
+ * A job whose feature is not in a shop's plan is skipped for that shop (`JOB_FEATURES`, @pilotix/shared features.ts).
  */
-const FEATURE: Record<string, string | null> = {
-  'courier-sync': null,
-  'meta-sync': 'marketing/publicite',
-  'landing-run': 'landing',
-  'dellal-followups': 'pilotai/messages',
-  'dellal-autoorders': 'pilotai/messages',
-  'dellal-catchup': 'pilotai/messages',
-  'cm-sweep': 'pilotai/cm',
-  'cm-plan': 'pilotai/social',
-  'notify-run': 'pilotai/notify',
-  'auto-run': 'pilotai/notify',
-  'depot-push': null,
-  // Confirmation › « Bloquer jusqu'à l'appel »: the agents away from Pilotix with a new order waiting get a notification
-  'conf-push': null,
-  'pilot-run': null,
-  'assign-run': null,
-  // the bell: callbacks whose time came, the depot's orders to prepare
-  'inbox-run': null,
-  'coverage-refresh': null,
-  // Sociétés de livraison › Communes (the « 0 faute » plan, lock 5): each company's communes read again and linked, the
-  // orders' commune numbers filled, what ZR saved for the last parcels compared; the owners told of what to check
-  'communes-guard': null,
-  // ZR pickup points, checked hourly.
-  'desks-refresh': null,
-  'spy-scan': 'marketing/spy',
-  'spy-videos': 'marketing/spy',
-  'leads-catchup': 'marketing/formulaires',
-  'campaigns-run': 'marketing/campagnes',
-  'catalog-run': 'marketing/catalogue',
-  // Produits › « Prêt »: every shop (what it can give is asked: readiness.ts)
-  'ready-sync': null,
-  'ads-pilot': 'marketing/publicite',
-  'sheets-sync': 'management/canaux',
-  // agent pay: the people still without a pay plan, told to the admins and to whoever added them (a store with
-  // Caisse › Paie, an agency; the proc answers « nothing » elsewhere)
-  'pay-plan-alert': null,
-  // Confirmation: the orders at the shop's « Annuler après N appels sans réponse » or more, cancelled with no message
-  'noanswer-sweep': null,
-};
 
 @Injectable()
 export class JobsService implements OnModuleInit, OnModuleDestroy {
@@ -254,7 +215,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
         if (this.running.has(job.name)) return { skipped: 'still running' };
         this.running.add(job.name);
         try {
-          const f = FEATURE[job.name];
+          const f = jobFeature(job.name);
           const shops = (await this.core.jobShops(false, job.name === 'inbox-run')).filter(
             // the demo shop only simulates: nothing to run in the background
             (ref) => !ref.shop.demo && f !== undefined && (!f || featureOn(ref.rules.features, f)),
@@ -403,7 +364,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       let shops = 0;
       for (const ref of await this.core.jobShops()) {
         // only the shops chosen in the control room (super admin) teach Dellal
-        if (ref.shop.demo || !conf.shops.includes(ref.shop.id) || !featureOn(ref.rules.features, 'pilotai/messages')) continue;
+        if (ref.shop.demo || !conf.shops.includes(ref.shop.id) || !featureOn(ref.rules.features, JOB_FEATURES['pilot-ai-night'])) continue;
         try {
           const since = await core.pilotLearn.pilotSince(pdb, ref.shop.id);
           const cases = await core.pilotLearn.collectCases(ref.db, { shopId: ref.shop.id, since, now, limit: 2000 });

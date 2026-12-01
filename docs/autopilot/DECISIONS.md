@@ -127,3 +127,13 @@ The next run applies it.
 - Options: A) keep both as they are, documented in `docs/duplication.md` §3 (recommended: nothing changes for
   merchants)  B) make both read the shared rule
 - Answer:
+
+### D13 — Control room « Menus » of an agency or a marketer: the plan column
+- Status: open
+- Holds: — (nothing waits; found by C-05, `docs/duplication.md` §7)
+- Why it needs you: for a partner (confirmation agency, marketer) the server gives every menu (`shopFeatures`: no plan
+  for partners), but the control room's « Menus » tree of that shop starts from its plan's list (`planFeatures`), so it
+  can show menus as off that the partner has. Merchants see nothing either way; only the control room changes.
+- Options: A) make the control room read the same rule as the server (partners: everything), one change with a test
+  (recommended: the screen then tells the truth)  B) keep both as they are, documented in `docs/duplication.md` §7
+- Answer:

@@ -362,13 +362,20 @@ Canonical: `shared/features.ts` `FEATURES` :20, `featureOn` :55, `effectiveFeatu
 `procFeature` :171; enforced in `core/rpc.ts:197` `shopAllows`. Shop modules (`shared/modules.ts`,
 `core/modules/shopmodules.ts`, `web/lib/modules.ts`) and default plans (`core/platform/shops.ts:822-846`) have no copy.
 
-- `server/jobs.ts:53` `FEATURE`: a second job→feature map, not derived from `PROC_FEATURES` (Agrees today;
-  `'pay-plan-alert': null`); `jobs.ts:396` hardcodes `'pilotai/messages'`.
+- ~~`server/jobs.ts:53` `FEATURE`: a second job→feature map~~ **Done (C-05):** moved to `shared/features.ts`
+  `JOB_FEATURES` / `jobFeature` with the same values; the Pilot AI night's inline `'pilotai/messages'` is its
+  `'pilot-ai-night'` entry. `core/test/featurekeys.test.ts` pins the map, checks that every job queued in `jobs.ts` is
+  in it or handled before the gate, and refuses a feature key written by hand in `jobs.ts`.
 - Literal feature keys checked outside the RPC gate: `core/modules/adslaunch.ts:39`, `automations.ts:474-475`,
-  `readiness.ts:35/37`, `shared/pay.ts:16` `payIsOn`.
+  `readiness.ts:35/37`, `shared/pay.ts:16` `payIsOn`, web `featureIsOn('…')`. Kept where they are (each is that
+  module's own rule); since C-05 `featurekeys.test.ts` fails when one of them (or any `featureOn(…, '…')`,
+  `featureIsOn('…')`, `soonHas(…, '…')`, `PROC_FEATURES` / `JOB_FEATURES` value) is not a key of `FEATURES`.
 - **Plan → features, two copies:** `core/platform/shops.ts:368` `shopFeatures` gives `['*']` for primary, system plan
   **or `kind !== 'store'`**; `core/platform/procs.ts:574` `planFeatures` omits the kind check (**Differs** for agencies
-  and marketers; it is the display field next to `features: shopFeatures(s)`).
+  and marketers; it is the display field next to `features: shopFeatures(s)`, read by the control room's « Menus » tree,
+  `web/pages/platform/ShopDetail.tsx:243`). Kept as it is: D13.
+- Mobile (`mobile/`) reads no feature today; the web hides menus with `lib/features.ts` (shared `featureOn` /
+  `routeAllowed`), the server refuses actions (`rpc.ts shopAllows`) and jobs (`JOB_FEATURES`).
 
 ## 8. API shapes (for C-06)
 

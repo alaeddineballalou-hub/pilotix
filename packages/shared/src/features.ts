@@ -174,6 +174,57 @@ export function procFeature(name: string): string | null {
 }
 
 /**
+ * Background jobs (apps/server/src/jobs.ts) that belong to a feature: a job is skipped for a shop whose plan does not
+ * include it. null = every shop. A job missing here runs for no shop (the jobs handled before the gate — partitions,
+ * reminders, backups… — are not shops' work and are not listed).
+ */
+export const JOB_FEATURES = {
+  'courier-sync': null,
+  'meta-sync': 'marketing/publicite',
+  'landing-run': 'landing',
+  'dellal-followups': 'pilotai/messages',
+  'dellal-autoorders': 'pilotai/messages',
+  'dellal-catchup': 'pilotai/messages',
+  'cm-sweep': 'pilotai/cm',
+  'cm-plan': 'pilotai/social',
+  'notify-run': 'pilotai/notify',
+  'auto-run': 'pilotai/notify',
+  'depot-push': null,
+  // Confirmation › « Bloquer jusqu'à l'appel »: the agents away from Pilotix with a new order waiting get a notification
+  'conf-push': null,
+  'pilot-run': null,
+  'assign-run': null,
+  // the bell: callbacks whose time came, the depot's orders to prepare
+  'inbox-run': null,
+  'coverage-refresh': null,
+  // Sociétés de livraison › Communes (the « 0 faute » plan, lock 5): each company's communes read again and linked, the
+  // orders' commune numbers filled, what ZR saved for the last parcels compared; the owners told of what to check
+  'communes-guard': null,
+  // ZR pickup points, checked hourly.
+  'desks-refresh': null,
+  'spy-scan': 'marketing/spy',
+  'spy-videos': 'marketing/spy',
+  'leads-catchup': 'marketing/formulaires',
+  'campaigns-run': 'marketing/campagnes',
+  'catalog-run': 'marketing/catalogue',
+  // Produits › « Prêt »: every shop (what it can give is asked: readiness.ts)
+  'ready-sync': null,
+  'ads-pilot': 'marketing/publicite',
+  'sheets-sync': 'management/canaux',
+  // agent pay: the people still without a pay plan, told to the admins and to whoever added them (a store with
+  // Caisse › Paie, an agency; the proc answers « nothing » elsewhere)
+  'pay-plan-alert': null,
+  // Confirmation: the orders at the shop's « Annuler après N appels sans réponse » or more, cancelled with no message
+  'noanswer-sweep': null,
+  // Pilot AI, every night (`pilotNight`, started before the gate): the shops it reads must have Pilot AI › Messages
+  'pilot-ai-night': 'pilotai/messages',
+} as const satisfies Readonly<Record<string, string | null>>;
+
+/** The feature a job needs (null = none; undefined = a job that runs for no shop). */
+export const jobFeature = (name: string): string | null | undefined =>
+  Object.prototype.hasOwnProperty.call(JOB_FEATURES, name) ? (JOB_FEATURES as Readonly<Record<string, string | null>>)[name] : undefined;
+
+/**
  * « Bientôt » (Control Room › Réglages): a menu item or sub-menu Pilotix is still finishing. Every boutique's menu
  * shows it greyed with « Bientôt », nobody can open it, and the server refuses its actions. Known keys only, never one
  * a shop cannot work without.
