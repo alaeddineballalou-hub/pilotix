@@ -705,6 +705,7 @@
     "clientTip": "Le client annule lui-même : l’agent peut le choisir avant ses appels.",
     "on": "{{name}} actif",
     "remove": "Retirer",
+    "kept": "Toujours là pour « Relivrer » : éteignez-le plutôt",
     "add": "Ajouter un motif",
     "needOne": "Un nom pour chaque motif, et au moins un motif actif de chaque côté.",
     "saved": "Motifs enregistrés",

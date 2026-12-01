@@ -358,12 +358,14 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   },
   autoAssignTurn: {},
   suiviMotifs: {
+    // « Relivrer » (the owner, 1 Dec 2026): the driver's three added; an address, a phone or a desk is « Modifier »'s
+    // (suivi.ts › suiviMotifsOf does the same for the lists shops saved before)
     resolved: [
       { key: 'new_date', fr: 'Nouvelle date de livraison', ar: 'موعد توصيل جديد', on: true, date: true },
-      { key: 'address', fr: 'Adresse corrigée', ar: 'تصحيح العنوان', on: true },
-      { key: 'phone', fr: 'Téléphone corrigé', ar: 'تصحيح الهاتف', on: true },
       { key: 'reached', fr: 'Client joint, il attend', ar: 'تم الاتصال بالزبون، ينتظر', on: true },
-      { key: 'desk', fr: 'Livraison au bureau', ar: 'التوصيل إلى المكتب', on: true },
+      { key: 'driver_rude', fr: 'Livreur impoli', ar: 'عامل التوصيل غير مهذب', on: true },
+      { key: 'driver_cancelled', fr: 'Livreur a annulé', ar: 'عامل التوصيل ألغى الطلب', on: true },
+      { key: 'driver_no_call', fr: 'Livreur n’appelle pas', ar: 'عامل التوصيل لا يتصل', on: true },
       { key: 'other', fr: 'Autre', ar: 'أخرى', on: true },
     ],
     lost: [

@@ -40,7 +40,7 @@ export async function seedPilotDemo(db: Db): Promise<void> {
  */
 export async function seedSuiviMotifsDemo(db: Db): Promise<void> {
   if ((await db.query(`SELECT 1 FROM order_events WHERE kind = 'suivi_motif' LIMIT 1`)).length) return;
-  const resolved: [string, string][] = [['new_date', 'Nouvelle date de livraison'], ['reached', 'Client joint, il attend'], ['address', 'Adresse corrigée'], ['phone', 'Téléphone corrigé'], ['desk', 'Livraison au bureau']];
+  const resolved: [string, string][] = [['new_date', 'Nouvelle date de livraison'], ['reached', 'Client joint, il attend'], ['driver_no_call', 'Livreur n’appelle pas'], ['driver_cancelled', 'Livreur a annulé'], ['driver_rude', 'Livreur impoli']];
   const lost: [string, string][] = [['refused', 'Refus du client'], ['unreachable', 'Injoignable après les appels'], ['price', 'Prix ou frais trop chers'], ['elsewhere', 'A acheté ailleurs'], ['not_ordered', 'N’a pas commandé']];
   const pick = (rows: any[], n: number) => rows.slice(0, n);
   const del = pick(await db.query(`SELECT id, delivered_at FROM orders WHERE follow_status = 'delivered' AND delivered_at > now() - interval '7 days' ORDER BY id DESC LIMIT 40`), 22);

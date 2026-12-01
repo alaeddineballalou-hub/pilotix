@@ -10,7 +10,7 @@ import { DEFAULT_TEMPLATE, PLACEHOLDERS, checkTemplate, custom } from '../courie
 import { fakeTracking, nextStep, word, zrWeighs } from '../couriers/demo';
 import { CARDS, KINDS } from '../couriers/kinds';
 import { keysOk, loadCompany, loadParcels, resolveStatus } from '../couriers/load';
-import { courierEvent, decideAlert, ordinalFr, SUB_ERREUR } from '../couriers/alertstart';
+import { courierEvent, decideAlert, ordinalFr, SUB_ERREUR, SUB_MODIFIED } from '../couriers/alertstart';
 import { getPrefs } from './prefs';
 import { checkedInToday } from './livreur';
 import type { CourierCosts, CourierStep, CourierSwapSeen, Desk, ExchangeResult, FeeRow, LabelResult, PreviewResult, SendResult, TrackItem, TrackResult } from '../couriers/types';
@@ -647,10 +647,12 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     // Suivi's own work (an alert raised or handled, an exchange in progress) is not undone by the courier's
     // « en livraison » / « vers wilaya »: only an end (livré, retour, perdu…) moves such a parcel.
     if (MANUAL_HOLD.includes(p.follow_status) && to && !SYNC_ENDS.includes(to) && !errorGone) continue;
-    // a treated alert is not put back to « en route » by the courier, but a new failed attempt or alert still comes in —
-    // a new word from the company, not the same status read again (it would raise the treated alert again and again)
-    if (p.sub_status === 'alert_traitee' && (to === 'shipped' || to === 'out_for_delivery')) continue;
-    if (p.sub_status === 'alert_traitee' && to && !SYNC_ENDS.includes(to) && a.status === p.ext_status) continue;
+    // a treated alert (« Relivrer », or « Modifier »: SUB_MODIFIED) is not put back to « en route » by the courier, but a
+    // new failed attempt or alert still comes in — a new word from the company, not the same status read again (it would
+    // raise the treated alert again and again)
+    const treated = p.sub_status === 'alert_traitee' || p.sub_status === SUB_MODIFIED;
+    if (treated && (to === 'shipped' || to === 'out_for_delivery')) continue;
+    if (treated && to && !SYNC_ENDS.includes(to) && a.status === p.ext_status) continue;
     // marked « En retour » by the Suivi: only the company's delivered or lost moves it (the depot receives the returns);
     // one the company gave itself, it may correct: its new word puts the parcel back on its way (the owner, 27 Nov 2026)
     const returnFixed = p.follow_status === 'returning' && p.by_courier === true && fresh && !!to && BACK_ON_ROAD.includes(to);

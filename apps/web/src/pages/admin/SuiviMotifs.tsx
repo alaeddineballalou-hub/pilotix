@@ -9,6 +9,9 @@ import { Card, Icon, Loading } from '../../ui/kit';
 import { IconBtn, Switch } from './bits';
 
 type Motifs = Out<'suivi.motifs'>;
+/** « Relivrer »'s driver reasons (the owner, 1 Dec 2026): every shop has them — switched off, never removed (the server
+ *  adds them back: suivi.ts › suiviMotifsOf) */
+const KEPT = ['driver_rude', 'driver_cancelled', 'driver_no_call'];
 type Motif = Motifs['resolved'][number];
 type Side = 'resolved' | 'lost';
 
@@ -54,7 +57,7 @@ export function SuiviMotifsCard() {
                       </label>
                     )}
                     <Switch checked={m.on} label={t('admin.motifs.on', { name: m.fr })} onChange={(on) => put(side, i, { on })} />
-                    <IconBtn kind="d" title={t('admin.motifs.remove')} onClick={() => drop(side, i)} />
+                    <IconBtn kind="d" title={KEPT.includes(m.key) ? t('admin.motifs.kept') : t('admin.motifs.remove')} disabled={KEPT.includes(m.key)} onClick={() => drop(side, i)} />
                   </span>
                 </li>
               ))}

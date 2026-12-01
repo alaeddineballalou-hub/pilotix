@@ -151,6 +151,18 @@ function useChangeForm(o: Order, d: Info, initial: ChangeKind | null | undefined
   return { info, name, off, kind, setKind, amount, setAmount, amt, amountOk, priceToo, setPriceToo, priceChanges, desk, setDesk, w, setW, commune, setCommune, address, setAddress, sd, setSd, deskName, phone, setPhone, phone2, setPhone2, note, setNote, busy, desks, communes, send, ready };
 }
 
+/** « Modifier » on an alert (the owner, 1 Dec 2026): once the company has the request, the parcel is back « En
+ *  livraison », without a réclamation (parcels.ts › backOnRoad) — said before sending. */
+export function BackOnRoad({ o, name }: { o: Order; name: string }) {
+  const { t } = useTranslation();
+  if (o.followStatus !== 'alert') return null;
+  return (
+    <p className="pxk-info pxz-road">
+      <Icon name="truck" /> {t('suivi.courier.backOnRoad', { name })}
+    </p>
+  );
+}
+
 /** The request form on a computer: what to change, the new values, a note for the history. */
 function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?: ChangeKind | null; onClose: () => void }) {
   const { t } = useTranslation();
@@ -162,8 +174,9 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
       onClose={onClose}
       footer={
         <>
+          {/* « Fermer »: « Annuler » is Suivi's button for the customer cancelling (1 Dec 2026) */}
           <button type="button" className="btn" onClick={onClose}>
-            {t('common.cancel')}
+            {t('common.close')}
           </button>
           <button type="button" className="btn primary" disabled={f.busy || !f.ready || !!f.off(kind)} onClick={f.send}>
             <Icon name="send" /> {t('suivi.courier.sendTo', { name })}
@@ -265,6 +278,7 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
       <Field label={t('suivi.courier.note')}>
         <input value={f.note} maxLength={500} placeholder={t('suivi.courier.notePh')} onChange={(e) => f.setNote(e.target.value)} />
       </Field>
+      <BackOnRoad o={o} name={name} />
     </Modal>
   );
 }
@@ -362,6 +376,8 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
       onClose={onClose}
       foot={
         <>
+          {/* on an alert: always in sight, above the button */}
+          <BackOnRoad o={o} name={name} />
           <button type="button" className="pxk-go" disabled={f.busy || !f.ready || !!f.off(kind)} onClick={f.send}>
             <Icon name="send" className="flip" /> {f.busy ? t('suivi.courier.ph.sending', { name }) : t('suivi.courier.sendTo', { name })}
           </button>

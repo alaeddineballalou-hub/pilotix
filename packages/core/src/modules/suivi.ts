@@ -4,7 +4,7 @@ import type { Order, Page } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
-import { getSetting, setSetting } from '../settings';
+import { getSetting, setSetting, type SuiviMotif } from '../settings';
 import { addWorkMinutes, workMinutes, SQL_FOLLOW_TO_PREPARE, FOLLOW_TO_PREPARE, type FollowStatus } from '@pilotix/shared';
 import { getPrefs } from './prefs';
 import { assignNow, rotateTimes } from './assign';
@@ -1473,6 +1473,70 @@ async function createClaim(ctx: Ctx, i: z.infer<typeof ClaimCreate>): Promise<Cl
   return made;
 }
 
+/**
+ * « Relivrer »'s réclamation (the owner, 1 Dec 2026): it reaches the company before the parcel goes back on the road. A
+ * relance still open for the parcel is used again, never a second one: refused before or never sent, it goes again with
+ * today's motif; already at the company (an alert again since), a relance on it there. A company with a réclamation API
+ * that does not take it: an error (the alert stays); the others get the note on their parcel and/or the message to send.
+ */
+async function relanceClaim(ctx: Ctx, cur: Order, what: string, note: string): Promise<Claim> {
+  const own = (await ctx.db.query('SELECT kind FROM delivery_companies WHERE id = $1', [cur.companyId]))[0]?.kind === 'own';
+  const shop = (await getSetting(ctx.db, 'shop')).name;
+  const details = `${what}${note ? ` — ${note}` : ''}`.slice(0, 1000);
+  const message = `Bonjour, merci de relivrer le colis ${cur.tracking ?? cur.ref} — ${cur.customerName} ${cur.phone}${cur.commune ? `, ${cur.commune}` : ''} : ${what}${note ? ` (${note})` : ''}. ${shop}`;
+  const open = (await ctx.db.query(`SELECT id FROM claims WHERE order_id = $1 AND reason = 'relivrer' AND status NOT IN ${CLAIM_DONE} ORDER BY id DESC LIMIT 1`, [cur.id]))[0];
+  let c: Claim;
+  if (!open) c = await createClaim(ctx, ClaimCreate.parse({ orderId: cur.id, reason: 'relivrer', details, message, toLivreur: own && !!cur.livreurId, viaApi: true }));
+  else {
+    const was = await getClaim(ctx.db, num(open.id));
+    if (was.extId) c = await remindClaim(ctx, was.id, message);
+    else {
+      await ctx.db.query('UPDATE claims SET details = $2, message = $3, updated_at = now() WHERE id = $1', [was.id, details, message]);
+      c = was.viaApi && cur.tracking ? await pushClaim(ctx, was.id, null) : was.noteApi && cur.tracking ? await noteClaim(ctx, was.id) : await getClaim(ctx.db, was.id);
+    }
+  }
+  // (« already an open claim » there is no refusal: the relance is already at the company — the owner, 1 Dec 2026)
+  if (c.viaApi && cur.tracking && !c.extId && !OPEN_CLAIM.test(c.extError ?? '')) throw bad(`${c.companyName ?? 'La société'} n’a pas pris la réclamation${c.extError ? ` : ${c.extError}` : ''}. Le colis reste en alerte.`);
+  return c;
+}
+
+/** A relance on a claim the company has (its API): the text goes there as a comment, the claim waits again. */
+async function remindClaim(ctx: Ctx, id: number, textIn: string): Promise<Claim> {
+  const cur = await getClaim(ctx.db, id);
+  if (!cur.extId || !cur.companyId) throw bad(`${cur.ref} n’a pas été créée chez la société par l’API`);
+  // ZR's id for the message: read back with the conversation, it is known as the shop's own (never as ZR's answer)
+  const sent = ctx.server ? ((await ctx.server.courier('claimComment', { companyId: cur.companyId, extId: cur.extId, text: textIn }, ctx)) as { extId?: string | null } | null) : null;
+  const me = ctx.session.profile.id;
+  const nowIso = new Date(ctx.now()).toISOString();
+  const status = cur.status === 'waiting' ? 'still_waiting' : cur.status;
+  const text = `Relance envoyée à ${cur.companyName ?? 'la société'} (API) : ${textIn}`.slice(0, 1000);
+  await ctx.db.query(`UPDATE claims SET notes = $2, status = $3, updated_at = $4::timestamptz WHERE id = $1`, [id, JSON.stringify([...cur.notes, { at: nowIso, userId: me, text, status: status !== cur.status ? status : null, ext: { id: sent?.extId ?? null, mine: true } }]), status, nowIso]);
+  if (cur.orderId) await addEvent(ctx.db, cur.orderId, me, 'note', null, 'event', `Réclamation ${cur.ref} : ${text}`.slice(0, 300));
+  ctx.emit({ type: 'order', id: cur.orderId ?? undefined });
+  return getClaim(ctx.db, id);
+}
+
+/**
+ * « Relivrer »'s motifs (the owner, 1 Dec 2026: « add livreur impoli, livreur annuler, livreur n'appelle pas to motif »;
+ * « Adresse corrigée », « Téléphone corrigé », « Livraison au bureau » leave it: « Modifier » sends those changes to the
+ * company itself) — for every shop, those that saved their own list too: the driver's three are added when missing (before
+ * « Autre »), the three moved ones are taken out. Their past lines keep their own words (order_events' note).
+ */
+export const DRIVER_MOTIFS: readonly SuiviMotif[] = [
+  { key: 'driver_rude', fr: 'Livreur impoli', ar: 'عامل التوصيل غير مهذب', on: true },
+  { key: 'driver_cancelled', fr: 'Livreur a annulé', ar: 'عامل التوصيل ألغى الطلب', on: true },
+  { key: 'driver_no_call', fr: 'Livreur n’appelle pas', ar: 'عامل التوصيل لا يتصل', on: true },
+];
+export const MOVED_TO_MODIFY: readonly string[] = ['address', 'phone', 'desk'];
+export async function suiviMotifsOf(db: Db): Promise<{ resolved: SuiviMotif[]; lost: SuiviMotif[] }> {
+  const m = await getSetting(db, 'suiviMotifs');
+  const kept = m.resolved.filter((x) => !MOVED_TO_MODIFY.includes(x.key));
+  const missing = DRIVER_MOTIFS.filter((d) => !kept.some((x) => x.key === d.key)).map((d) => ({ ...d }));
+  const at = kept.findIndex((x) => x.key === 'other');
+  const resolved = at < 0 ? [...kept, ...missing] : [...kept.slice(0, at), ...missing, ...kept.slice(at)];
+  return { ...m, resolved };
+}
+
 const MotifIn = z.object({ key: z.string().regex(/^[a-z0-9_]{1,40}$/), fr: z.string().trim().min(1).max(80), ar: z.string().trim().max(80).default(''), on: z.boolean(), client: z.boolean().optional(), date: z.boolean().optional() });
 const cleanMotif = (m: z.infer<typeof MotifIn>) => ({ key: m.key, fr: m.fr, ar: m.ar, on: m.on, ...(m.client ? { client: true } : {}), ...(m.date ? { date: true } : {}) });
 
@@ -1921,7 +1985,7 @@ export const suiviProcs = {
         GROUP BY 1, 2 ORDER BY n DESC`,
       [i.from, i.to],
     );
-    const motifs = await getSetting(ctx.db, 'suiviMotifs');
+    const motifs = await suiviMotifsOf(ctx.db);
     const name = (out: string, k: string, fallback: string) => (out === 'resolved' ? motifs.resolved : motifs.lost).find((m) => m.key === k)?.fr ?? fallback;
     const side = (out: 'resolved' | 'lost') => rows.filter((r: any) => r.outcome === out).map((r: any) => ({ key: String(r.key), label: name(out, String(r.key), String(r.label ?? r.key)), count: num(r.n), delivered: num(r.delivered) }));
     const resolved = side('resolved');
@@ -1984,7 +2048,7 @@ export const suiviProcs = {
   }),
 
   /** Management › Motifs du Suivi: everyone reads them (the « Traiter » window), an admin changes them. */
-  'suivi.motifs': proc(null, z.object({}), async (ctx) => getSetting(ctx.db, 'suiviMotifs')),
+  'suivi.motifs': proc(null, z.object({}), async (ctx) => suiviMotifsOf(ctx.db)),
   'suivi.motifsSet': proc(
     [],
     z.object({
@@ -2000,9 +2064,10 @@ export const suiviProcs = {
   ),
 
   /**
-   * « Traiter » an alert, after calling the customer: « Résolu » (relancé: back on the road, and the delivery company
-   * asked to deliver again — through its API, or a message to write, or our livreur) or « Perdu » (after the seller's
-   * calls, or the customer said it himself, or « annulé trop tôt » with a reason) — always with a motif.
+   * « Traiter » an alert, after calling the customer: « Résolu » (« Relivrer »: the delivery company asked to deliver
+   * again first — through its API, a note on its parcel, or a message to write, or our livreur — then back on the road)
+   * or « Perdu » (after the seller's calls, or the customer said it himself, or « annulé trop tôt » with a reason) —
+   * always with a motif.
    */
   'suivi.resolve': proc(
     ['suivi'],
@@ -2014,8 +2079,8 @@ export const suiviProcs = {
       note: z.string().max(1000).nullable().optional(),
       /** « Perdu » before the calls, with a reason (the note) */
       early: z.boolean().optional(),
-      /** « Résolu »: ask the delivery company (or our livreur) to deliver again */
-      relance: z.boolean().default(false),
+      /** (before 1 Dec 2026: « Résolu » could skip the réclamation; now it always goes first — kept for older pages) */
+      relance: z.boolean().optional(),
       /** « Perdu »: before the return, the parcel goes to this waiting order instead (swap) */
       swapTo: id.nullable().optional(),
     }),
@@ -2023,7 +2088,7 @@ export const suiviProcs = {
       const cur = await getOrder(ctx, i.id);
       if (cur.followStatus !== 'alert') throw bad(`${cur.ref} n’est pas en alerte`);
       await notLockedByOther(ctx, i.id);
-      const all = await getSetting(ctx.db, 'suiviMotifs');
+      const all = await suiviMotifsOf(ctx.db);
       const m = (i.outcome === 'resolved' ? all.resolved : all.lost).find((x) => x.key === i.motif && x.on);
       if (!m) throw bad('Choisissez un motif');
       if (i.outcome === 'resolved' && m.date && !i.date) throw bad(`« ${m.fr} » : choisissez la nouvelle date`);
@@ -2031,29 +2096,25 @@ export const suiviProcs = {
       const note = i.note?.trim() ?? '';
       const me = ctx.session.profile.id;
       if (i.outcome === 'resolved') {
-        await setFollow(ctx, FollowInput.parse({ ids: [i.id], status: 'out_for_delivery', subStatus: 'alert_traitee', note: ['Traité · Résolu · ' + m.fr + day, note].filter(Boolean).join(' — ') }));
+        // « Relivrer » (the owner, 1 Dec 2026: « relance always open réclamation… only after that it goes back to en
+        // livraison »): the réclamation to deliver again always goes first — to the company's API, as a note on its
+        // parcel, or the message for our livreur / a company with neither — and only then is the parcel back on the road.
+        // Refused, or not sent: an error, nothing moves, the alert stays (the claim and its answer in its history).
+        const claim = cur.companyId ? await relanceClaim(ctx, cur, `${m.fr}${day}`, note) : null;
+        const said = ['Traité · Résolu · ' + m.fr + day, note].filter(Boolean).join(' — ');
+        // the company already has a réclamation open and the message could not go into it (not found there): back on the
+        // road all the same (the relance is there), as Pilotix's line — never « Sauvé » (the owner, 1 Dec 2026: only when
+        // the message really reached the company)
+        if (claim?.viaApi && !claim.extId && OPEN_CLAIM.test(claim.extError ?? ''))
+          await setFollow(
+            ctx,
+            FollowInput.parse({ ids: [i.id], status: 'out_for_delivery', subStatus: 'alert_traitee', note: `${said} — ${claim.companyName ?? 'La société'} a déjà une réclamation ouverte sur ce colis, mais le message n’y est pas (à renvoyer depuis ${claim.ref})`.slice(0, 1000) }),
+            { system: true, courier: true, by: 'Pilotix', expect: new Map([[i.id, 'alert']]) },
+          );
+        else await setFollow(ctx, FollowInput.parse({ ids: [i.id], status: 'out_for_delivery', subStatus: 'alert_traitee', note: said }));
         await addEvent(ctx.db, i.id, me, 'suivi_motif', 'resolved', m.key, m.fr);
-        let claim: Claim | null = null;
-        let claimError: string | null = null;
-        let back = false;
-        if (i.relance && cur.companyId) {
-          try {
-            const own = (await ctx.db.query('SELECT kind FROM delivery_companies WHERE id = $1', [cur.companyId]))[0]?.kind === 'own';
-            const shop = (await getSetting(ctx.db, 'shop')).name;
-            const message = `Bonjour, merci de relivrer le colis ${cur.tracking ?? cur.ref} — ${cur.customerName} ${cur.phone}${cur.commune ? `, ${cur.commune}` : ''} : ${m.fr}${day}${note ? ` (${note})` : ''}. ${shop}`;
-            claim = await createClaim(ctx, ClaimCreate.parse({ orderId: i.id, reason: 'relivrer', details: `${m.fr}${day}${note ? ` — ${note}` : ''}`.slice(0, 1000), message, toLivreur: own && !!cur.livreurId, viaApi: true }));
-          } catch (e) {
-            claimError = (e as Error).message ?? 'Erreur';
-          }
-          // the company refused the relance at once: the parcel is already an alert again (Nouvelles alertes); a
-          // réclamation already open there is no refusal (the parcel stays on the road)
-          if (claim?.extError && !OPEN_CLAIM.test(claim.extError)) {
-            claimError = claim.extError;
-            back = (await getOrder(ctx, i.id)).followStatus === 'alert';
-          }
-        }
         ctx.emit({ type: 'order', id: i.id });
-        return { order: await getOrder(ctx, i.id), claim, claimError, swap: null, back };
+        return { order: await getOrder(ctx, i.id), claim, claimError: null as string | null, swap: null, back: false };
       }
       const tr = (await alertTries(ctx.db, [i.id], ctx.now())).get(i.id);
       const enough = !!tr && tr.done >= tr.need;
@@ -2372,20 +2433,7 @@ export const suiviProcs = {
   }),
 
   /** Relance of a claim sent through the API: the text goes to the courier as a comment on its claim. */
-  'suivi.claimRemind': proc([...ORDER_TEAM], z.object({ id, text: z.string().trim().min(1).max(2000) }), async (ctx, i) => {
-    const cur = await getClaim(ctx.db, i.id);
-    if (!cur.extId || !cur.companyId) throw bad(`${cur.ref} n’a pas été créée chez la société par l’API`);
-    // ZR's id for the message: read back with the conversation, it is known as the shop's own (never as ZR's answer)
-    const sent = ctx.server ? ((await ctx.server.courier('claimComment', { companyId: cur.companyId, extId: cur.extId, text: i.text }, ctx)) as { extId?: string | null } | null) : null;
-    const me = ctx.session.profile.id;
-    const nowIso = new Date(ctx.now()).toISOString();
-    const status = cur.status === 'waiting' ? 'still_waiting' : cur.status;
-    const text = `Relance envoyée à ${cur.companyName ?? 'la société'} (API) : ${i.text}`.slice(0, 1000);
-    await ctx.db.query(`UPDATE claims SET notes = $2, status = $3, updated_at = $4::timestamptz WHERE id = $1`, [i.id, JSON.stringify([...cur.notes, { at: nowIso, userId: me, text, status: status !== cur.status ? status : null, ext: { id: sent?.extId ?? null, mine: true } }]), status, nowIso]);
-    if (cur.orderId) await addEvent(ctx.db, cur.orderId, me, 'note', null, 'event', `Réclamation ${cur.ref} : ${text}`.slice(0, 300));
-    ctx.emit({ type: 'order', id: cur.orderId ?? undefined });
-    return getClaim(ctx.db, i.id);
-  }),
+  'suivi.claimRemind': proc([...ORDER_TEAM], z.object({ id, text: z.string().trim().min(1).max(2000) }), (ctx, i) => remindClaim(ctx, i.id, i.text)),
 
   /** Reads back from the courier the state of the claims sent through its API. */
   'suivi.claimSync': proc([...ORDER_TEAM], z.object({ id: id.optional() }), (ctx, i) => {

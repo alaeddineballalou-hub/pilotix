@@ -1187,10 +1187,11 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       }
       return;
     }
-    if (k === 'callback') return setDlg({ kind: 'rappel', o });
-    setDlg({ kind: 'fault', o });
+    if (k === 'callback') setDlg({ kind: 'rappel', o });
   };
-  // « Client annule »: the problems report first (who is responsible; no photo, the customer never had it), then Swap
+  // « Annuler » (the owner, 1 Dec 2026: its own button, it was « Client annule » in the « Statut » menu): the problems
+  // report first (who is responsible; no photo, the customer never had it), then Annulés (a swap can still take it)
+  const cancelOf = (o: ParcelRow) => (h.canWork(o) ? () => (setMenu(false), setDlg({ kind: 'fault', o })) : undefined);
   const cancelClient = (o: ParcelRow) =>
     rpc('suivi.act', { id: o.id, action: 'cancel', by: 'client' }, o.seller?.id).then(
       () => {
@@ -1204,11 +1205,11 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   const relivrer = (o: ParcelRow) => (works && o.followStatus === 'alert' ? () => setDlg({ kind: 'treat', o, start: 'resolved' }) : undefined);
   // an agency's « Tous les vendeurs »: the sellers that give it their Suivi (as « Relivrer »)
   const sellerWorks = (o: ParcelRow) => !o.seller || !allSellers?.canWork || allSellers.canWork(o.seller.id);
-  // « Réclamation » and « Modifier »: an agency's people too, on its own alerts (the owner, 1 Dec 2026: « same as admin »;
-  // the server keeps them to the agency's parcels: agencyscope.ts)
-  const claimOf = (o: ParcelRow) => (!canHandle || !rightOn('act:suivi.claim') || !sellerWorks(o) ? undefined : () => setDlg({ kind: 'claim', o, toLivreur: xOf(o)?.companyKind === 'own' }));
+  // (« Réclamation » has no button of its own since 1 Dec 2026: « Relivrer » always sends it first)
   // « Modifier » (the owner, 30 Nov 2026): address, home ↔ bureau, price, phone — requests to the parcel's delivery company
-  // (Utilisateurs › Rôles: « Modifier le colis »); our own livreur has none
+  // (Utilisateurs › Rôles: « Modifier le colis »); our own livreur has none. An agency's people too, on its own alerts (the
+  // owner, 1 Dec 2026: « same as admin »; the server keeps them to the agency's parcels: agencyscope.ts). On an alert, the
+  // company taking it sends the parcel back « En livraison » (parcels.ts › backOnRoad)
   const modOf = (o: ParcelRow) => canFollow && rightOn('act:suivi.parcel') && sellerWorks(o) && !!o.tracking && !!o.companyId && xOf(o)?.companyKind !== 'own';
   const title = t(`suivi.clair.tab.${tab}`);
   return (
@@ -1273,7 +1274,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
                   onStatus={() => setMenu((v) => !v)}
                   menu={h.canWork(o) ? menuFor(o) : null}
                   onRelivrer={h.canWork(o) ? relivrer(o) : undefined}
-                  onClaim={claimOf(o)}
+                  onCancel={cancelOf(o)}
                   modify={modOf(o)}
                 />
               </ParcelScope>
@@ -1299,11 +1300,10 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
           x={xOf(opened)}
           reason={reasonOf(opened, xOf(opened))}
           actions={[]}
-          onClaim={claimOf(opened)}
           onClose={() => (setOpenKey(null), setMenu(false))}
           clair={
             h.canWork(opened)
-              ? { statusLabel: t('suivi.clair.status'), menuOpen: menu, onStatus: () => setMenu((v) => !v), menu: menuFor(opened), onRelivrer: relivrer(opened), onHistory: () => setDlg({ kind: 'hist', o: opened }), modify: modOf(opened) }
+              ? { statusLabel: t('suivi.clair.status'), menuOpen: menu, onStatus: () => setMenu((v) => !v), menu: menuFor(opened), onRelivrer: relivrer(opened), onCancel: cancelOf(opened), onHistory: () => setDlg({ kind: 'hist', o: opened }), modify: modOf(opened) }
               : { statusLabel: t('suivi.clair.status'), menuOpen: false, onStatus: () => {}, menu: null, onHistory: () => setDlg({ kind: 'hist', o: opened }), modify: modOf(opened) }
           }
         /></ParcelScope>
