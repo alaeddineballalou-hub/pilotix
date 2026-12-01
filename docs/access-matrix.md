@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-894 actions: 91 for every logged-in person, 283 for the administrator only, 520 for some roles; 409 ask a right.
+895 actions: 91 for every logged-in person, 283 for the administrator only, 521 for some roles; 410 ask a right.
 
 ## Actions
 
@@ -833,6 +833,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `spy.settings.save` |  |  |  |  |  |  |  |  |  | `page:spy` |
 | `spy.settings.test` |  |  |  |  |  |  |  |  |  | `page:spy` |
 | `spy.shop` | ✓ |  |  |  |  |  | ✓ |  |  | `page:spy` |
+| `spy.shopLive` | ✓ |  |  |  |  |  | ✓ |  |  | `page:spy` |
 | `spy.shops` | ✓ |  |  |  |  |  | ✓ |  |  | `page:spy` |
 | `spy.sitePrice` | ✓ |  |  |  |  |  | ✓ |  |  | `page:spy` |
 | `spy.sort` | ✓ |  |  |  |  |  | ✓ |  |  | `page:spy` |
