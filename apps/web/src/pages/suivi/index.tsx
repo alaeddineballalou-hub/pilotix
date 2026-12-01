@@ -817,7 +817,8 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
         <h2>{tab === 'swap' ? t('suivi.toSwap') : isAlertRowTab(tab) ? t(alertRowKey(tab)) : t(`suivi.tabs.${tab}`)}</h2>
         {showAssign && <AssignSwitch value={assign} onChange={setAssign} counts={q.data?.assign} />}
         {combined?.chip}
-        <span className="muted small">{q.data ? t('suivi.parcels', { count: q.data.rows.length }) : ''}</span>
+        {/* all the parcels of the list, not the page's (« 100 colis » with 154: the owner, 1 Dec 2026) */}
+        <span className="muted small">{q.data ? t('suivi.parcels', { count: q.data.total }) : ''}</span>
         {/* no « Alerte suivante » button (the owner, 27 Nov 2026): the alerts are opened from the list; « Bloqué
             suivant » stays */}
         {!combined && canFollow && tab === 'bloques' && !cards && !!q.data?.rows.length && (
@@ -1371,7 +1372,7 @@ function SwappedList() {
     <div className="card">
       <div className="card-head">
         <h2>{t('suivi.swapped')}</h2>
-        <span className="muted small">{t('suivi.parcels', { count: q.data.rows.length })}</span>
+        <span className="muted small">{t('suivi.parcels', { count: q.data.total })}</span>
       </div>
       <ParcelTable
         rows={q.data.rows}
