@@ -1,8 +1,10 @@
 // What became of a lead: confirmed, refused by a real client, an attack, a duplicate, or still to call. One rule for
 // Confirmation › Statistiques (confirmation.ts) and Publicité's « Qualité des leads » (ads.ts). A leaf module (only
-// pilotlearn's reason words): ads.ts is loaded while orders.ts is still loading, so it cannot read confirmation.ts.
+// pilotlearn's reason words and carts' leaf): ads.ts is loaded while orders.ts is still loading, so it cannot read
+// confirmation.ts. Also why an order was lost at the confirmation (Terminé › Annulé, lostKind).
 import { reasonCode } from './pilotlearn';
-import { CONF_CONFIRMED } from '@pilotix/shared';
+import { CART_CAME } from './carts';
+import { CONF_CONFIRMED, type LostType } from '@pilotix/shared';
 
 /** written by setConf (orders.ts) when the shop cancels after N calls with no answer: the same French words everywhere */
 export const AUTO_NO_ANSWER = /Annulée automatiquement après \d+ appels sans réponse/;
@@ -29,4 +31,45 @@ export function leadOf(status: string, note: string | null | undefined): Lead {
   if (attackOf(status, note)) return 'attack';
   if (status === 'cancelled') return 'refused';
   return 'pending';
+}
+
+/** pilotlearn's reason codes → the cancel reasons agents pick (CANCEL_REASONS); none → 'none' (no reason written) */
+const REASON_OF: Record<string, string> = { price: 'price', fee: 'fee', elsewhere: 'elsewhere', not_ordered: 'not_ordered', slow: 'too_long', mind: 'changed_mind' };
+/** The cancel reason an agent picked (CANCEL_REASONS, in any language: the label is the note's first words), or 'none'. */
+export function cancelReason(note: string | null | undefined): string {
+  const label = note?.split(' — ', 1)[0].trim();
+  if (label && /^(panier abandonné|abandoned cart|سلة متروكة)$/iu.test(label)) return 'abandoned_cart';
+  const code = reasonCode(note);
+  return code === null ? 'none' : REASON_OF[code] ?? 'other';
+}
+
+/**
+ * Why an order was lost at the confirmation, the owner's 4 types (1 Dec 2026), each with its reason (LOST_FAKE,
+ * LOST_CLIENT): a duplicate stays a duplicate (its client's other order goes on); an abandoned cart is always
+ * « Panier abandonné », whatever happened to it; a wrong number, « n'a pas commandé » and a competitor are « Fake »; an
+ * order cancelled after the calls with no answer is « Client ne répond pas »; every other cancel is a real client who
+ * said no (« Client annule »), with the reason he gave. Read from the order's status, the note of the change that put
+ * it there (its first words are the reason picked, in any language) and where the order came from (`came`).
+ */
+export function lostKind(status: string, note: string | null | undefined, came: string | null | undefined): { type: LostType; reason: string } {
+  if (status === 'duplicate') return { type: 'duplicate', reason: 'duplicate' };
+  if (CART_CAME.includes(String(came ?? '')) || cancelReason(note) === 'abandoned_cart') return { type: 'cart', reason: 'abandoned_cart' };
+  if (status === 'wrong_number') return { type: 'fake', reason: 'wrong_number' };
+  // « 🕵️ Concurrent » starts with the spy in every language (FAKE_REASONS)
+  const code = /^\s*🕵/u.test(note ?? '') ? 'competitor' : reasonCode(note);
+  if (status === 'fake') return { type: 'fake', reason: code === 'competitor' || code === 'not_ordered' ? code : 'fake' };
+  if (AUTO_NO_ANSWER.test(note ?? '')) return { type: 'noAnswer', reason: 'no_answer' };
+  if (code === 'competitor' || code === 'not_ordered') return { type: 'fake', reason: code };
+  return { type: 'client', reason: cancelReason(note) };
+}
+
+/**
+ * What the team wrote when it cancelled: the note after the reason picked (« Autre — il a trouvé moins cher » → « il a
+ * trouvé moins cher »). Nothing for a cancel after the calls with no answer: its words are Pilotix's (and the message
+ * sent to the client), not the team's.
+ */
+export function teamNote(note: string | null | undefined): string | null {
+  if (!note || AUTO_NO_ANSWER.test(note)) return null;
+  const rest = note.split(' — ').slice(1).join(' — ').trim();
+  return rest || null;
 }

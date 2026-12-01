@@ -495,6 +495,12 @@
     "others": "Autres motifs",
     "none": "Sans motif",
     "whyConf": "Raisons des annulations",
+    "lost": {
+      "noAnswer": "Client ne répond pas",
+      "fake": "Fake",
+      "cart": "Panier abandonné",
+      "client": "Client annule"
+    },
     "noneConf": "Aucune commande annulée à la confirmation sur cette période.",
     "byStatus": "Statut",
     "reasons": "Motifs donnés",

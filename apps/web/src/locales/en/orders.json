@@ -495,6 +495,12 @@
     "others": "Other reasons",
     "none": "No reason given",
     "whyConf": "Why they were cancelled",
+    "lost": {
+      "noAnswer": "No answer",
+      "fake": "Fake",
+      "cart": "Abandoned cart",
+      "client": "Client cancelled"
+    },
     "noneConf": "No order cancelled at confirmation in this period.",
     "byStatus": "Status",
     "reasons": "Reasons given",

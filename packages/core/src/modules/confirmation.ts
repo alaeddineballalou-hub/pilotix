@@ -13,7 +13,7 @@ import { assignedProductIds } from './productscope';
 import { readMontage } from './montage';
 import { rotateTimes } from './assign';
 import { CART_CAME, cartLeftOut, teamCountsSql } from './carts';
-import { attackOf, AUTO_NO_ANSWER, CONFIRMED_LIKE, type Lead, leadOf } from './leadkind';
+import { attackOf, AUTO_NO_ANSWER, cancelReason, CONFIRMED_LIKE, type Lead, leadOf } from './leadkind';
 import { reasonCode } from './pilotlearn';
 import { checkRules } from './pilotchecks';
 import { blackNumbers, shareBlacklist } from './sharedblacklist';
@@ -1346,16 +1346,9 @@ async function confirmedKpis(ctx: Ctx, i: KfInput) {
 }
 
 // ---------------------------------------------------------------- Confirmation › Statistiques (one page)
-/** pilotlearn's reason codes → the cancel reasons agents pick (CANCEL_REASONS); none → 'none' (no reason written) */
-const REASON_OF: Record<string, string> = { price: 'price', fee: 'fee', elsewhere: 'elsewhere', not_ordered: 'not_ordered', slow: 'too_long', mind: 'changed_mind' };
-export function cancelReason(note: string | null | undefined): string {
-  const label = note?.split(' — ', 1)[0].trim();
-  if (label && /^(panier abandonné|abandoned cart|سلة متروكة)$/iu.test(label)) return 'abandoned_cart';
-  const code = reasonCode(note);
-  return code === null ? 'none' : REASON_OF[code] ?? 'other';
-}
-// what became of a lead (confirmed, refused, an attack…): leadkind.ts, shared with Publicité's « Qualité des leads »
-export { attackOf, leadOf };
+// the cancel reason an agent picked (in any language), and what became of a lead (confirmed, refused, an attack…):
+// leadkind.ts, shared with Publicité's « Qualité des leads » and Terminé › Annulé
+export { attackOf, cancelReason, leadOf };
 
 /**
  * Confirmation › Statistiques: everything about the leads of the period on one page.

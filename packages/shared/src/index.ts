@@ -257,6 +257,18 @@ export const FOLLOW_LOCKED: FollowStatus[] = ['shipped', 'out_for_delivery', 'fa
 export const CANCEL_REASONS = ['price', 'fee', 'elsewhere', 'not_ordered', 'too_long', 'changed_mind', 'abandoned_cart', 'other'] as const;
 /** why an order is fake: « concurrent » (its label starts with 🕵️ in every language) marks the landing page's device for good */
 export const FAKE_REASONS = ['competitor', 'not_ordered', 'other'] as const;
+/**
+ * Why an order was lost at the confirmation (Terminé › Annulé, the owner's 4 types, 1 Dec 2026): the client never
+ * answered, a fake (also a wrong number, « n'a pas commandé », a competitor), an abandoned cart (always, whatever
+ * happened to it), or a real client who said no (with his reason). A duplicate is a small line of its own. The rule
+ * that sorts an order: core › leadkind.ts › lostKind.
+ */
+export const LOST_TYPES = ['noAnswer', 'fake', 'cart', 'client'] as const;
+export type LostType = (typeof LOST_TYPES)[number] | 'duplicate';
+/** the reasons inside « Fake » */
+export const LOST_FAKE = ['fake', 'wrong_number', 'not_ordered', 'competitor'] as const;
+/** the reasons inside « Client annule »: what the client said (CANCEL_REASONS but the cart and « n'a pas commandé »), or none */
+export const LOST_CLIENT = ['price', 'fee', 'elsewhere', 'too_long', 'changed_mind', 'other', 'none'] as const;
 export const FAIL_REASONS = ['absent', 'no_answer', 'postponed_by_client', 'address', 'no_money', 'other'] as const;
 export const RETURN_REASONS = ['refused', 'unreachable', 'mismatch', 'wrong_address', 'cancelled_by_client', 'other'] as const;
 export const SALES_CHANNELS = ['site', 'facebook', 'instagram', 'tiktok', 'appel', 'whatsapp', 'autre', 'landing'] as const;

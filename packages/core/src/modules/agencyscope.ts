@@ -338,6 +338,7 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   'orders.undo': order('id'),
   'orders.undoMany': order('ids'),
   'orders.reasons': order('ids'),
+  'orders.lostWhy': order('ids'),
   'orders.companyFees': order('ids'),
   // Terminé › Annulé's « Raisons des annulations » on the agency's own orders (the report keeps to them; no money)
   'orders.cancelReport': free,
@@ -460,6 +461,7 @@ const OWN_AGENT_GATES: Record<string, Gate> = {
   'orders.logCall': order('id'),
   'orders.setConf': order('ids'),
   'orders.reasons': order('ids'),
+  'orders.lostWhy': order('ids'),
   'orders.companyFees': order('ids'),
   'orders.duplicate': order('ids'),
   'orders.confirmCheck': order('id'),

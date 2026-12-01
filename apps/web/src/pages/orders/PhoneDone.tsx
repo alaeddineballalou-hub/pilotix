@@ -4,10 +4,11 @@
 // list as cards, with a search and a sheet of filters that says how many orders it will show.
 // On a computer the same screen is laid out wide: the road and the period across, the numbers in a column on the left
 // (they stay in view), the cards in a grid on the right; « Tableau » goes back to the big table.
-import { CONF_DONE_BAD, Order, SALES_CHANNELS, WILAYAS, FOLLOW_BACK } from '@pilotix/shared';
+import { CONF_DONE_BAD, LOST_TYPES, Order, SALES_CHANNELS, WILAYAS, FOLLOW_BACK } from '@pilotix/shared';
 import { useQueries } from '@tanstack/react-query';
 import { ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { LastCallCell } from '../../ui/LastCallCell';
 import { rpc, type Out } from '../../lib/backend';
 import { da, dayRange, n, pct, periodRange, when, wilaya, wilayaName } from '../../lib/format';
@@ -81,11 +82,14 @@ interface PF {
   follow: '' | 'returning' | 'returned';
   /** the reason given; null: none given */
   reason?: string | null;
+  /** Annulé › À la confirmation: why it was lost, one of the owner's 4 types (or the duplicates) and one of its reasons */
+  lt: string;
+  lr: string;
   sort: 'new' | 'old' | 'amount';
 }
-const NO_F: PF = { company: '', wilaya: '', channel: '', agent: '', cashed: '', conf: '', follow: '', sort: 'new' };
+const NO_F: PF = { company: '', wilaya: '', channel: '', agent: '', cashed: '', conf: '', follow: '', lt: '', lr: '', sort: 'new' };
 const PAGE = 30;
-const activeCount = (f: PF) => (['company', 'wilaya', 'channel', 'agent', 'cashed', 'conf', 'follow'] as const).filter((k) => f[k]).length + (f.reason !== undefined ? 1 : 0);
+const activeCount = (f: PF) => (['company', 'wilaya', 'channel', 'agent', 'cashed', 'conf', 'follow', 'lt'] as const).filter((k) => f[k]).length + (f.reason !== undefined ? 1 : 0);
 
 function listInput(kind: Kind, range: { from: string; to: string }, f: PF, q: string, size: number): ListFilter {
   const x: ListFilter =
@@ -106,6 +110,7 @@ function listInput(kind: Kind, range: { from: string; to: string }, f: PF, q: st
   if (kind === 'conf' && f.conf) x.conf = [f.conf as (typeof CONF_DONE_BAD)[number]];
   if (kind === 'back' && f.follow) x.follow = [f.follow];
   if (kind !== 'livre' && f.reason !== undefined) x.reason = { of: kind, text: f.reason };
+  if (kind === 'conf' && f.lt) x.lost = { type: f.lt as NonNullable<ListFilter['lost']>['type'], ...(f.lr ? { reason: f.lr } : {}) };
   x.sort = f.sort === 'amount' ? 'total' : kind === 'livre' ? 'delivered_at' : 'updated_at';
   x.dir = f.sort === 'old' ? 'asc' : 'desc';
   x.page = 1;
@@ -572,16 +577,30 @@ export function PhoneLivre({ onTable }: { onTable?: () => void }) {
 // ---------------------------------------------------------------- Annulé
 const rateTone = (r: number | null) => (r === null ? '' : r >= 0.3 ? 'bad' : r >= 0.2 ? 'wn' : 'ok');
 
+/** the reasons inside a type of Annulé › À la confirmation (« Fake », « Client annule ») */
+const LOST_OPEN = ['fake', 'client'];
+/** A type of loss (leadkind.ts › lostKind), or one of its reasons, in the reader's language. */
+function lostLabel(t: TFunction, type: string, reason?: string): string {
+  if (!reason || type === 'noAnswer' || type === 'cart' || type === 'duplicate') return type === 'duplicate' ? t('status.conf.duplicate') : t(`orders.ph.lost.${type}`);
+  if (type === 'fake') {
+    if (reason === 'fake' || reason === 'wrong_number') return t(`status.conf.${reason}`);
+    return reason === 'competitor' ? t('status.fakeReason.competitor') : t('status.cancelReason.not_ordered');
+  }
+  return reason === 'none' ? t('orders.ph.none') : t(`status.cancelReason.${reason}`, { defaultValue: reason });
+}
+
+/**
+ * Why the orders were lost at the confirmation (the owner's design 4 « Accordéon », 1 Dec 2026): his 4 types, each a
+ * line to tap that shows its orders in the list; « Fake » and « Client annule » open on their reasons, each one a tap
+ * too. The duplicates on a small line of their own, then what these orders were worth.
+ */
 function ConfStats({ r, label, f, show }: { r: CRep['conf']; label: string | null; f: PF; show: (p: Partial<PF>) => void }) {
   const { t } = useTranslation();
-  const statuses = CONF_DONE_BAD.map((s) => ({ s, n: r.byStatus[s] ?? 0 }))
-    .filter((x) => x.n > 0)
-    .sort((a, b) => b.n - a.n);
-  const reasons: BarItem[] = [
-    ...r.reasons.top.map((x) => ({ key: `r-${x.reason}`, label: x.reason, n: x.n, on: f.reason === x.reason, tap: () => show({ reason: x.reason }) })),
-    ...(r.reasons.others ? [{ key: '_o', label: t('orders.ph.others'), n: r.reasons.others }] : []),
-    ...(r.reasons.none ? [{ key: '_n', label: t('orders.ph.none'), n: r.reasons.none, on: f.reason === null, tap: () => show({ reason: null }) }] : []),
-  ];
+  const kinds = r.kinds ?? [];
+  const of = (type: string) => kinds.find((k) => k.type === type) ?? { type, n: 0, reasons: [] };
+  const main = LOST_TYPES.map(of);
+  const dup = of('duplicate');
+  const max = Math.max(1, ...main.map((k) => k.n));
   return (
     <>
       <section className="pxn-card" aria-labelledby="pxn-why-h">
@@ -590,10 +609,66 @@ function ConfStats({ r, label, f, show }: { r: CRep['conf']; label: string | nul
           <p className="pxn-empty">{t('orders.ph.noneConf')}</p>
         ) : (
           <>
-            <h4 className="pxn-sub">{t('orders.ph.byStatus')}</h4>
-            <Bars total={r.n} items={statuses.map((x) => ({ key: x.s, label: t(`status.conf.${x.s}`), n: x.n, on: f.conf === x.s, tap: () => show({ conf: x.s }) }))} />
-            <h4 className="pxn-sub">{t('orders.ph.reasons')}</h4>
-            <Bars soft total={r.n} items={reasons} />
+            <ul className="pxn-bars pxn-acc">
+              {main.map((k) => {
+                const opens = LOST_OPEN.includes(k.type) && k.reasons.length > 0;
+                // the line of the type shown in the list is open (its reasons under it)
+                const open = opens && f.lt === k.type;
+                const on = f.lt === k.type && !f.lr;
+                const sub = k.reasons.length ? Math.max(1, ...k.reasons.map((x) => x.n)) : 1;
+                return (
+                  <li key={k.type}>
+                    <button type="button" className={on ? 'on' : ''} aria-pressed={on} aria-expanded={opens ? open : undefined} disabled={k.n === 0} onClick={() => show({ lt: k.type })}>
+                      <span className="pxn-bl">
+                        <span className="pxn-acc-i" aria-hidden="true">{opens ? <Icon name={open ? 'chevron' : 'chevr'} /> : <i />}</span>
+                        <span dir="auto">{lostLabel(t, k.type)}</span>
+                        <b className="ltr">{n(k.n)}</b>
+                        <small className="ltr">{pct(r.n ? k.n / r.n : null)}</small>
+                      </span>
+                      <span className="pxn-bt" aria-hidden="true">
+                        <i style={{ width: `${k.n ? Math.max(2, (k.n / max) * 100) : 0}%` }} />
+                      </span>
+                    </button>
+                    {open && (
+                      <ul className="pxn-bars soft pxn-acc-sub">
+                        {k.reasons.map((x) => {
+                          const pick = f.lt === k.type && f.lr === x.reason;
+                          return (
+                            <li key={x.reason}>
+                              <button type="button" className={pick ? 'on' : ''} aria-pressed={pick} onClick={() => show({ lt: k.type, lr: x.reason })}>
+                                <span className="pxn-bl">
+                                  <span dir="auto">{lostLabel(t, k.type, x.reason)}</span>
+                                  <b className="ltr">{n(x.n)}</b>
+                                </span>
+                                <span className="pxn-bt" aria-hidden="true">
+                                  <i style={{ width: `${Math.max(2, (x.n / sub) * 100)}%` }} />
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {dup.n > 0 && (
+              <ul className="pxn-bars pxn-dup">
+                <li>
+                  <button type="button" className={f.lt === 'duplicate' ? 'on' : ''} aria-pressed={f.lt === 'duplicate'} onClick={() => show({ lt: 'duplicate' })}>
+                    <span className="pxn-bl">
+                      <span className="pxn-acc-i" aria-hidden="true">
+                        <Icon name="copy" />
+                      </span>
+                      <span dir="auto">{lostLabel(t, 'duplicate')}</span>
+                      <b className="ltr">{n(dup.n)}</b>
+                      <small className="ltr">{pct(r.n ? dup.n / r.n : null)}</small>
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            )}
             <p className="pxn-foot">
               <span>{t('orders.ph.lostValue')}</span>
               <b className="ltr">{da(r.amount)}</b>
@@ -821,7 +896,7 @@ type Company = Out<'orders.lookups'>['companies'][number];
 /** The seller of an order of a list over every seller (an agency's « Tous les vendeurs »). */
 const sellerOf = (o: Order) => (o as { seller?: { id: number; name: string } }).seller;
 
-function OrderRow({ o, kind, coKind, fee, why, act, resp, showLastCall }: { o: Order; kind: Kind; coKind: string | null; fee?: number; why?: string | null; act?: ReactNode; resp?: Shown; showLastCall?: boolean }) {
+function OrderRow({ o, kind, coKind, fee, why, lost, act, resp, showLastCall }: { o: Order; kind: Kind; coKind: string | null; fee?: number; why?: string | null; lost?: LostWhy; act?: ReactNode; resp?: Shown; showLastCall?: boolean }) {
   const { t } = useTranslation();
   // the seller sees his agency on its orders, never its agents
   const who = useAgentName();
@@ -851,10 +926,24 @@ function OrderRow({ o, kind, coKind, fee, why, act, resp, showLastCall }: { o: O
           </span>
           {fee ? <small>{t('orders.ph.fee', { v: da(fee) })}</small> : null}
         </span>
-        {why && (
-          <span className="pxn-why" dir="auto">
-            {t('orders.ph.quote', { v: why })}
-          </span>
+        {lost ? (
+          <>
+            <span className="pxn-why" dir="auto">
+              {t('orders.ph.quote', { v: lostLabel(t, lost.type, lost.reason) })}
+            </span>
+            {/* what the team wrote when it cancelled (the owner, 1 Dec 2026) */}
+            {lost.note && (
+              <span className="pxn-tn" dir="auto">
+                {lost.note}
+              </span>
+            )}
+          </>
+        ) : (
+          why && (
+            <span className="pxn-why" dir="auto">
+              {t('orders.ph.quote', { v: why })}
+            </span>
+          )
         )}
         {resp && <RespLine s={resp} orderId={o.id} />}
         {showLastCall && <LastCallCell at={o.lastRecordedCallAt} labelled />}
@@ -881,7 +970,8 @@ function OrderRow({ o, kind, coKind, fee, why, act, resp, showLastCall }: { o: O
  */
 function useReasons(rows: Order[], kind: Kind, together: boolean): (o: Order) => string | null | undefined {
   const of = kind === 'conf' ? ('conf' as const) : ('back' as const);
-  const on = kind !== 'livre' && rows.length > 0;
+  // À la confirmation: useLostWhy
+  const on = kind === 'back' && rows.length > 0;
   const one = useRpc('orders.reasons', { ids: rows.map((o) => o.id), of }, { enabled: on && !together });
   const groups = new Map<number, number[]>();
   if (together)
@@ -894,6 +984,36 @@ function useReasons(rows: Order[], kind: Kind, together: boolean): (o: Order) =>
     queries: sellers.map((seller) => ({
       queryKey: ['orders.reasons', { ids: groups.get(seller)!, of }, { seller }],
       queryFn: () => rpc('orders.reasons', { ids: groups.get(seller)!, of }, seller),
+      enabled: on && together,
+      staleTime: 60_000,
+    })),
+  });
+  return (o) => {
+    if (!together) return one.data?.[String(o.id)];
+    const i = sellers.indexOf(sellerOf(o)?.id ?? -1);
+    return i < 0 ? undefined : each[i]?.data?.[String(o.id)];
+  };
+}
+
+type LostWhy = { type: string; reason: string; note: string | null };
+/**
+ * Why each order of Annulé › À la confirmation was lost (the owner's type, its reason) and what the team wrote. Asked of
+ * the shop of the list; with every seller together, of each seller for its own orders (ids repeat between shops).
+ */
+function useLostWhy(rows: Order[], on: boolean, together: boolean): (o: Order) => LostWhy | undefined {
+  const ids = rows.map((o) => o.id);
+  const one = useRpc('orders.lostWhy', { ids }, { enabled: on && ids.length > 0 && !together });
+  const groups = new Map<number, number[]>();
+  if (together)
+    for (const o of rows) {
+      const s = sellerOf(o)?.id;
+      if (s) groups.set(s, [...(groups.get(s) ?? []), o.id]);
+    }
+  const sellers = [...groups.keys()];
+  const each = useQueries({
+    queries: sellers.map((seller) => ({
+      queryKey: ['orders.lostWhy', { ids: groups.get(seller)! }, { seller }],
+      queryFn: () => rpc('orders.lostWhy', { ids: groups.get(seller)! }, seller),
       enabled: on && together,
       staleTime: 60_000,
     })),
@@ -936,6 +1056,7 @@ function PhoneList({ kind, title, per, f, setF, act, showLastCall }: { kind: Kin
   // the courier's fee of each parcel: the store's own team (the seller's money), one shop at a time
   const fees = useRpc('orders.companyFees', { ids }, { enabled: kind === 'livre' && ids.length > 0 && has('confirmation', 'suivi', 'depot') && !agency && !together });
   const why = useReasons(rows, kind, together);
+  const lost = useLostWhy(rows, kind === 'conf', together);
   // the responsible of each return (one seller at a time)
   const resp = useFaults(rows.map((o) => o.id), kind === 'back' && !together);
   const companies: Company[] = look.data?.companies ?? [];
@@ -947,11 +1068,12 @@ function PhoneList({ kind, title, per, f, setF, act, showLastCall }: { kind: Kin
   if (f.conf) chips.push({ k: 'conf', label: t(`status.conf.${f.conf}`) });
   if (f.follow) chips.push({ k: 'follow', label: t(`status.follow.${f.follow}`) });
   if (f.reason !== undefined) chips.push({ k: 'reason', label: f.reason === null ? t('orders.ph.none') : t('orders.ph.quote', { v: f.reason }) });
+  if (f.lt) chips.push({ k: 'lt', label: lostLabel(t, f.lt, f.lr || undefined) });
   if (f.company) chips.push({ k: 'company', label: f.company === 'none' ? t('orders.bilan.noCompanyName') : companies.find((c) => String(c.id) === f.company)?.name ?? '…' });
   if (f.agent) chips.push({ k: 'agent', label: f.agent === 'none' ? t('orders.ph.noAgent') : (agents ?? []).find((u) => u.value === f.agent)?.name ?? '…' });
   if (f.wilaya) chips.push({ k: 'wilaya', label: wilaya(Number(f.wilaya)) });
   if (f.channel) chips.push({ k: 'channel', label: t(`status.channel.${f.channel}`) });
-  const drop = (k: keyof PF) => setF({ ...f, [k]: k === 'reason' ? undefined : '' });
+  const drop = (k: keyof PF) => setF({ ...f, [k]: k === 'reason' ? undefined : '', ...(k === 'lt' ? { lr: '' } : {}) });
 
   return (
     <section className="pxn-list" aria-labelledby={hid}>
@@ -1005,7 +1127,7 @@ function PhoneList({ kind, title, per, f, setF, act, showLastCall }: { kind: Kin
         <ul className={`pxn-cards${list.isFetching && list.isPlaceholderData ? ' busy' : ''}`}>
           {rows.map((o) => (
             <li key={`${sellerOf(o)?.id ?? 0}:${o.id}`}>
-              <OrderRow o={o} kind={kind} coKind={coKind(o.companyId)} fee={fees.data?.[String(o.id)]?.fee} why={why(o)} act={act?.(o)} resp={resp(o.id)} showLastCall={showLastCall} />
+              <OrderRow o={o} kind={kind} coKind={coKind(o.companyId)} fee={fees.data?.[String(o.id)]?.fee} why={why(o)} lost={kind === 'conf' ? lost(o) : undefined} act={act?.(o)} resp={resp(o.id)} showLastCall={showLastCall} />
             </li>
           ))}
         </ul>
@@ -1111,6 +1233,17 @@ function FilterSheet({ kind, title, per, q, f, oneShop = true, companies, agents
           <div className="pxk-chips">
             <button type="button" className="pxk-chip on" aria-label={t('orders.ph.removeF', { f: d.reason ?? t('orders.ph.none') })} onClick={() => set({ reason: undefined })}>
               <span dir="auto">{d.reason === null ? t('orders.ph.none') : t('orders.ph.quote', { v: d.reason })}</span>
+              <Icon name="x" />
+            </button>
+          </div>
+        </fieldset>
+      )}
+      {d.lt && (
+        <fieldset className="pxk-q">
+          <legend>{t('orders.ph.fReason')}</legend>
+          <div className="pxk-chips">
+            <button type="button" className="pxk-chip on" aria-label={t('orders.ph.removeF', { f: lostLabel(t, d.lt, d.lr || undefined) })} onClick={() => set({ lt: '', lr: '' })}>
+              <span dir="auto">{lostLabel(t, d.lt, d.lr || undefined)}</span>
               <Icon name="x" />
             </button>
           </div>

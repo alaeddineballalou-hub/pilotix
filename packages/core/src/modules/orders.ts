@@ -10,6 +10,7 @@ import {
   CONF_DONE_BAD,
   CONF_MOVES,
   CONF_STATUSES,
+  LOST_TYPES,
   CONF_TODO,
   ConfStatus,
   isAbandonedCheckout,
@@ -69,6 +70,7 @@ import { followConfSide, LANDING_CAME, newOrderWork } from './routing';
 import { checkMontageLines, MONTAGE_SKU, montageProductId, readMontage, shopMontageWilayas } from './montage';
 import { daysAgo, isLookup, LIST_DAYS, phoneHiddenFor, recentSql, seesEverything } from './oldphones';
 import { cancelDaySql, confChangedHintSql, confDaySql, deliveryDoneSql, deliveryOutcomeSql, followChangedHintSql } from './statusday';
+import { lostKind, teamNote } from './leadkind';
 
 export const STOPDESK_NOTE = '🏬 Ce client a refusé 2 colis : livraison au bureau (stop-desk) uniquement. Proposez-lui le stop-desk le plus proche.';
 
@@ -332,10 +334,26 @@ const dateStr = z.string().min(10).max(40);
 /** The first words of the note of the status change that put the order where it is: the reason given (« Prix trop
  *  cher », « Refusé par le client »…), as it was typed or chosen. */
 // an order's events never come before it (a week's margin): its older months are skipped
-const reasonOf = (kind: 'conf_status' | 'follow_status', to: string) =>
-  `nullif(split_part(coalesce((SELECT e.note FROM order_events e WHERE e.order_id = o.id AND e.kind = '${kind}' AND e.to_value = ${to} AND e.at >= o.created_at - interval '7 days' ORDER BY e.at DESC, e.id DESC LIMIT 1), ''), ' — ', 1), '')`;
+const noteOf = (kind: 'conf_status' | 'follow_status', to: string) =>
+  `(SELECT e.note FROM order_events e WHERE e.order_id = o.id AND e.kind = '${kind}' AND e.to_value = ${to} AND e.at >= o.created_at - interval '7 days' ORDER BY e.at DESC, e.id DESC LIMIT 1)`;
+const reasonOf = (kind: 'conf_status' | 'follow_status', to: string) => `nullif(split_part(coalesce(${noteOf(kind, to)}, ''), ' — ', 1), '')`;
 /** why an order was cancelled at the confirmation (its current status) / why its parcel came back */
 export const REASON_SQL = { conf: reasonOf('conf_status', 'o.conf_status'), back: reasonOf('follow_status', "'returning'") };
+/** the whole note of the change that cancelled it at the confirmation: the reason picked, then what the team wrote */
+const CONF_NOTE_SQL = noteOf('conf_status', 'o.conf_status');
+
+/**
+ * The orders lost at the confirmation (cancelled, fake, wrong number, duplicate) over a period, each with why
+ * (leadkind.ts › lostKind: the owner's 4 types and their reasons): the report counts them, the list keeps one type.
+ */
+async function lostRows(ctx: Ctx, i: { from?: string; to?: string }) {
+  const at = i.from && i.to ? ` AND ${confChangedHintSql('o', '$2', '$3')} AND ${confDaySql('o')} >= $2 AND ${confDaySql('o')} < $3` : '';
+  const rows = await ctx.db.query(
+    `SELECT o.id, o.conf_status AS s, o.came, ${CONF_NOTE_SQL} AS note FROM sales o WHERE o.conf_status = ANY($1)${at}`,
+    at ? [CONF_DONE_BAD, i.from, i.to] : [CONF_DONE_BAD],
+  );
+  return rows.map((r: any) => ({ id: num(r.id), ...lostKind(String(r.s), r.note, r.came) }));
+}
 
 /** A parcel its delivery company has, or not handed over at all: not « handed over and not taken yet » (Dispatchées). */
 export const PICKED_UP_SQL = (alias = 'o') => `NOT (COALESCE(${alias}.follow_status, '') = 'shipped' AND ${alias}.taken_at IS NULL)`;
@@ -382,6 +400,8 @@ export const ListInput = z.object({
   dateField: z.enum(['created_at', 'confirmed_at', 'shipped_at', 'delivered_at', 'returned_at', 'updated_at', 'back_at', 'cancel_at', 'conf_at']).default('created_at'),
   /** the reason given when it was cancelled at the confirmation (conf) or sent back (back); null: no reason given */
   reason: z.object({ of: z.enum(['conf', 'back']), text: z.string().max(200).nullable() }).optional(),
+  /** Annulé › À la confirmation: one of the owner's 4 types (or the duplicates), and one of its reasons (leadkind.ts › lostKind) */
+  lost: z.object({ type: z.enum([...LOST_TYPES, 'duplicate']), reason: z.string().max(40).optional() }).optional(),
   from: dateStr.optional(),
   to: dateStr.optional(),
   sort: z
@@ -466,6 +486,13 @@ export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: 'conf' 
   if (f.reason) {
     if (f.reason.text === null) w.add(`${REASON_SQL[f.reason.of]} IS NULL`);
     else w.add(`${REASON_SQL[f.reason.of]} = ?`, f.reason.text);
+  }
+  if (f.lost) {
+    // the same rule as the report's (lostKind, read in code): the lost orders of the period of that type and reason
+    const lost = f.lost;
+    const day = f.dateField === 'conf_at' && !f.q?.trim() ? { from: f.from, to: f.to } : {};
+    const ids = (await lostRows(ctx, day)).filter((r) => r.type === lost.type && (!lost.reason || r.reason === lost.reason)).map((r) => r.id);
+    w.add('o.id = ANY(?)', ids);
   }
   if (f.q?.trim()) {
     const q = f.q.trim();
@@ -2326,6 +2353,22 @@ function orderExtraProcs() {
         returns: { ...r.returns, fees: null, swapFees: null, companies: r.returns.companies.map((c) => ({ ...c, fees: null, swapFees: null })) },
       };
     }),
+    /**
+     * Why these orders were lost at the confirmation (Annulé › À la confirmation): the owner's type and its reason
+     * (lostKind), and what the team wrote when it cancelled. Only orders the person may read in his lists.
+     */
+    'orders.lostWhy': proc([...ORDER_STAFF], z.object({ ids: z.array(id).max(500) }), async (ctx, i) => {
+      const out: Record<string, { type: string; reason: string; note: string | null }> = {};
+      if (!i.ids.length || noOrderAccess(ctx)) return out;
+      const own = onlyOwnDeliveries(ctx);
+      const rows = await ctx.db.query(
+        `SELECT o.id, o.conf_status AS s, o.came, ${CONF_NOTE_SQL} AS note FROM orders o
+          WHERE o.id = ANY($1) AND o.conf_status = ANY($2)${own ? ' AND o.livreur_id = $3' : ''}${andSql(listScopeSql(ctx))}`,
+        own ? [i.ids, CONF_DONE_BAD, ctx.session.profile.id] : [i.ids, CONF_DONE_BAD],
+      );
+      for (const r of rows) out[String(num(r.id))] = { ...lostKind(String(r.s), r.note, r.came), note: teamNote(r.note) };
+      return out;
+    }),
     /** The reason given for these orders: why they were cancelled at the confirmation (conf) or came back (back). */
     'orders.reasons': proc(null, z.object({ ids: z.array(id).max(500), of: z.enum(['conf', 'back']) }), async (ctx, i) => {
       const out: Record<string, string | null> = {};
@@ -2410,6 +2453,25 @@ export async function deliveredReport(ctx: Ctx, i: { from: string; to: string },
   return { total: T, companies: [...M.values()].sort((a, b) => b.amount - a.amount), noOverweightRule: [...noRule] };
 }
 
+/**
+ * Why the orders were lost at the confirmation, the owner's 4 types in his order then the duplicates, each with its
+ * reasons (« Fake » and « Client annule »: the most given first). Every type is there, even at 0, so the card stays still.
+ */
+export function lostKinds(rows: { s: unknown; note?: unknown; came?: unknown }[]) {
+  const K = new Map<string, { n: number; reasons: Map<string, number> }>([...LOST_TYPES, 'duplicate'].map((t) => [t, { n: 0, reasons: new Map() }]));
+  for (const r of rows) {
+    const k = lostKind(String(r.s), r.note == null ? null : String(r.note), r.came == null ? null : String(r.came));
+    const x = K.get(k.type)!;
+    x.n++;
+    if (k.type === 'fake' || k.type === 'client') x.reasons.set(k.reason, (x.reasons.get(k.reason) ?? 0) + 1);
+  }
+  return [...K.entries()].map(([type, x]) => ({
+    type,
+    n: x.n,
+    reasons: [...x.reasons.entries()].map(([reason, n]) => ({ reason, n })).sort((a, b) => b.n - a.n || a.reason.localeCompare(b.reason)),
+  }));
+}
+
 /** The reasons given, most frequent first; beyond the first six they are « others ». */
 function topReasons(rows: { reason: string | null }[]) {
   const m = new Map<string, number>();
@@ -2437,7 +2499,7 @@ export const shopMoney = (ctx: Ctx) => agencyOf(ctx) === null && isShopOwner(ctx
 export async function cancelReport(ctx: Ctx, i: { from: string; to: string }, team = false) {
   const scope = andSql(team ? listScopeSql(ctx) : rowScopeSql(ctx));
   const C = await ctx.db.query(
-    `SELECT o.conf_status AS s, o.total, o.agent_id, p.name AS agent, ${REASON_SQL.conf} AS reason
+    `SELECT o.conf_status AS s, o.total, o.agent_id, p.name AS agent, ${REASON_SQL.conf} AS reason, o.came, ${CONF_NOTE_SQL} AS note
      FROM sales o LEFT JOIN profiles p ON p.id = o.agent_id
      WHERE o.conf_status = ANY($1) AND ${confChangedHintSql('o', '$2', '$3')} AND ${confDaySql('o')} >= $2 AND ${confDaySql('o')} < $3${scope}`,
     [CONF_DONE_BAD, i.from, i.to],
@@ -2532,7 +2594,7 @@ export async function cancelReport(ctx: Ctx, i: { from: string; to: string }, te
     .map((c) => ({ companyId: c.companyId, name: c.name, kind: c.kind, returns: c.returns, delivered: c.delivered, rate: share(c.returns, c.done), fees: c.fees, swaps: c.swaps, swapFees: c.swapFees }))
     .sort((a, b) => b.returns - a.returns);
   return {
-    conf: { n: C.length, amount, confirmed, rate: rate(C.length, confirmed), byStatus, reasons: topReasons(C as any), agents },
+    conf: { n: C.length, amount, confirmed, rate: rate(C.length, confirmed), byStatus, reasons: topReasons(C as any), kinds: lostKinds(C), agents },
     returns: {
       n: B.length,
       returning: B.filter((r: any) => r.s === 'returning').length,

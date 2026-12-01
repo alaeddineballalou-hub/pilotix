@@ -89,6 +89,23 @@ function mergeReasons(list: any[]): { top: { reason: string; n: number }[]; othe
   return { top: all.slice(0, 6), others: others + all.slice(6).reduce((s, x) => s + x.n, 0), none };
 }
 
+/** Why the orders were lost at the confirmation (orders.ts › lostKinds) over several shops: each type and reason adds up. */
+function mergeKinds(list: any[]): { type: string; n: number; reasons: { reason: string; n: number }[] }[] {
+  const K = new Map<string, { n: number; reasons: Map<string, number> }>();
+  for (const kinds of list)
+    for (const k of Array.isArray(kinds) ? kinds : []) {
+      const x = K.get(String(k.type)) ?? { n: 0, reasons: new Map<string, number>() };
+      x.n += num(k.n);
+      for (const r of k.reasons ?? []) x.reasons.set(String(r.reason), (x.reasons.get(String(r.reason)) ?? 0) + num(r.n));
+      K.set(String(k.type), x);
+    }
+  return [...K.entries()].map(([type, x]) => ({
+    type,
+    n: x.n,
+    reasons: [...x.reasons.entries()].map(([reason, n]) => ({ reason, n })).sort((a, b) => b.n - a.n || a.reason.localeCompare(b.reason)),
+  }));
+}
+
 /**
  * Terminé › Annulé's report over every shop (an agency's « Tous les vendeurs », a seller's « Toutes les boutiques »):
  * the numbers and the reasons add up, the rates are made again from the totals. The tables by agent and by company stay
@@ -109,7 +126,7 @@ export const CANCEL_REPORT_FAN: Fan = {
     const delivered = add(R, 'delivered');
     const done = add(R, 'done');
     return {
-      conf: { n: confN, amount: add(C, 'amount'), confirmed, rate: rate(confN, confirmed), byStatus: sumDeep(C.map((c) => c.byStatus)) ?? {}, reasons: mergeReasons(C.map((c) => c.reasons)), agents: [] },
+      conf: { n: confN, amount: add(C, 'amount'), confirmed, rate: rate(confN, confirmed), byStatus: sumDeep(C.map((c) => c.byStatus)) ?? {}, reasons: mergeReasons(C.map((c) => c.reasons)), kinds: mergeKinds(C.map((c) => c.kinds)), agents: [] },
       returns: {
         n: backN,
         returning: add(R, 'returning'),
