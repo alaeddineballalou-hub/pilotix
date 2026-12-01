@@ -6,6 +6,8 @@ import { publicFetch } from '../publicfetch';
 export class CourierError extends AppError {
   /** the company refused the keys (401 / 403): its own answer, as it said it (shown as it is when it matters) */
   refused?: { status: number; words: string };
+  /** the HTTP status of the company's answer when it said no (404: what was asked for is not there) */
+  httpStatus?: number;
   constructor(message: string, public status = 400) {
     super('bad_request', message);
   }
@@ -156,7 +158,9 @@ export async function http(who: string, url: string, o: HttpOpts = {}, retried =
   if (!res.ok) {
     // the courier's whole answer goes to the server log: what the user sees is short, this shows everything
     console.warn(`[courier ${who}] ${o.method ?? (body ? 'POST' : 'GET')} ${url.replace(/[?#].*$/, '')} → ${res.status} ${(typeof data === 'string' ? data : JSON.stringify(data)).slice(0, 2000)}`);
-    throw new CourierError(`${who} : ${errText(data) || `erreur ${res.status}`}`);
+    const err = new CourierError(`${who} : ${errText(data) || `erreur ${res.status}`}`);
+    err.httpStatus = res.status;
+    throw err;
   }
   const watcher = answerWatchers.get(who);
   if (watcher && data && typeof data === 'object') {

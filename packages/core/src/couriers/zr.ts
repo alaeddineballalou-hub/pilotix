@@ -5,7 +5,8 @@
 // DELETE /parcels/bulk/by-tracking-number, POST /parcels/labels/individual/pdf, GET /delivery-pricing/rates,
 // Réclamations (from ZR's API documentation): POST /claim-categories/search → {items:[{id,name}]},
 // POST /claims {categoryId, title, description, parcelId (ZR parcel UUID)} → {id}, POST /claims/{id} {claimId} → claim with
-// state {name, description, isLocked}, PATCH /claim-comments/{id} {claimId, comment}, POST /claim-comments/{id}/search → {items:[{content, createdAt}]}.
+// state {name, description, isLocked}, PATCH /claim-comments/{id} {claimId, comment}, POST /claim-comments/{id}/search → {items:[{content, createdAt}]},
+// DELETE /claims/{id}, POST /claims/search (its claims, each with its parcel {id, trackingNumber}).
 // Also (ZR's API reference): POST /parcels/labels/multiple/pdf (one PDF for many parcels), /parcels/exchange, pickup bags
 // (POST /pickup-bags, PATCH /pickup-bags/{id}/add-parcel | remove-parcel, POST /pickup-bags/search, /pickup-bags/labels/pdf),
 // GET /parcels/{id}/state-history and /sms-history, modification requests (POST /parcel-modification-requests, …/phone,
@@ -330,6 +331,21 @@ async function claimMessages(c: CourierCompany, id: string): Promise<ClaimMessag
 
 /** A short number for a ZR claim with no parcel number (ZR gives no number of its own: the start of its id). */
 const claimNo = (id: string) => String(id).slice(0, 8).toUpperCase();
+
+/** One of ZR's claims (an item of its search) as Pilotix reads it. */
+function foundOf(x: any): ClaimFound {
+  return {
+    extId: String(x.id),
+    extRef: x.parcel?.trackingNumber ? String(x.parcel.trackingNumber) : claimNo(String(x.id)),
+    category: String(x.category?.name || x.category?.nameEnglish || x.category?.nameArabic || '').trim() || null,
+    title: x.title ? String(x.title) : null,
+    description: x.description ? String(x.description) : null,
+    tracking: x.parcel?.trackingNumber ? String(x.parcel.trackingNumber) : null,
+    parcelExtId: x.parcel?.id ? String(x.parcel.id) : null,
+    createdAt: x.createdAt ?? null,
+    ...claimEnd(x.state),
+  };
+}
 
 // ---------------------------------------------------------------- parcels: body, ids, addresses
 /** Where ZR delivers: a stop desk (its hub) or a home address (wilaya and commune as ZR territories). */
@@ -1068,22 +1084,56 @@ export const zr: CourierAdapter = {
           older = true;
           continue;
         }
-        const end = claimEnd(x.state);
-        out.push({
-          extId: String(x.id),
-          extRef: x.parcel?.trackingNumber ? String(x.parcel.trackingNumber) : claimNo(String(x.id)),
-          category: String(x.category?.name || x.category?.nameEnglish || x.category?.nameArabic || '').trim() || null,
-          title: x.title ? String(x.title) : null,
-          description: x.description ? String(x.description) : null,
-          tracking: x.parcel?.trackingNumber ? String(x.parcel.trackingNumber) : null,
-          parcelExtId: x.parcel?.id ? String(x.parcel.id) : null,
-          createdAt: x.createdAt ?? null,
-          ...end,
-        });
+        out.push(foundOf(x));
       }
       if (older || !r?.hasNext || !items.length) break;
     }
     return out;
+  },
+  async claimOpen(c, item) {
+    needKeys(c, 'api_key', 'tenant');
+    const onParcel = (x: any) => !!x?.id && ((!!item.extId && String(x.parcel?.id ?? '') === String(item.extId)) || (!!item.tracking && String(x.parcel?.trackingNumber ?? '') === item.tracking));
+    const pick = (items: any[]) => {
+      const on = items.filter(onParcel);
+      // ZR's own word for « open » is « not locked »: one Pilotix reads as finished (« Traitée ») only when nothing else is there
+      const x = on.find((y) => !claimEnd(y.state).closed) ?? on.find((y) => !y.state?.isLocked);
+      return x ? foundOf(x) : null;
+    };
+    // ZR's search with the parcel's number first; then its newest claims (5 pages of 100), as claimList reads them
+    if (item.tracking)
+      try {
+        const r = await http(c.name, url(c, '/claims/search'), { method: 'POST', headers: h(c), json: { keyword: item.tracking, pageNumber: 1, pageSize: 100, orderBy: ['createdAt desc'] } });
+        const hit = pick((r?.items ?? []) as any[]);
+        if (hit) return hit;
+      } catch (e: any) {
+        if (String(e?.message).includes('refuse les clés') || e?.status === 429) throw e;
+      }
+    for (let n = 1; n <= 5; n++) {
+      if (timeUp()) break;
+      const r = await http(c.name, url(c, '/claims/search'), { method: 'POST', headers: h(c), json: { keyword: '', pageNumber: n, pageSize: 100, orderBy: ['createdAt desc'] } });
+      const items = (r?.items ?? []) as any[];
+      const hit = pick(items);
+      if (hit) return hit;
+      if (!r?.hasNext || !items.length) break;
+    }
+    return null;
+  },
+  async claimDelete(c, extId) {
+    needKeys(c, 'api_key', 'tenant');
+    const path = url(c, `/claims/${encodeURIComponent(extId)}`);
+    try {
+      await http(c.name, path, { method: 'DELETE', headers: h(c) });
+    } catch (e: any) {
+      if (!(e instanceof CourierError) || e.httpStatus !== 404) throw e;
+      // « not found »: deleted already (in ZR's app) only when ZR does not know the claim itself either — a wrong
+      // address also answers 404, and the claim would stay open at ZR
+      try {
+        await http(c.name, path, { method: 'POST', headers: h(c), json: { claimId: extId } });
+      } catch (g: any) {
+        if (g instanceof CourierError && g.httpStatus === 404) return;
+      }
+      throw e;
+    }
   },
   async stopdesks(c) {
     needKeys(c, 'api_key', 'tenant');

@@ -443,6 +443,11 @@ export interface CourierAdapter {
   claimList?(c: CourierCompany, since: string | null): Promise<ClaimFound[]>;
   /** adds a message (follow-up) to a claim at the courier; the courier's id for that message when it gives one */
   claimComment?(c: CourierCompany, extId: string, text: string): Promise<string | null>;
+  /** deletes a claim at the courier (« Supprimer la réclamation »); one already gone there counts as deleted */
+  claimDelete?(c: CourierCompany, extId: string): Promise<void>;
+  /** the claim still open at the courier on this parcel, or null (ZR keeps one open claim per parcel and refuses a
+   *  second: « The parcel … has already an open claim ») */
+  claimOpen?(c: CourierCompany, item: TrackItem): Promise<ClaimFound | null>;
   /** Payments through the courier API (balance, payment requests, payments and their parcels). */
   payments?: CourierPayments;
   /** Pickup bags (sacs de ramassage) through the courier API. */

@@ -80,7 +80,8 @@ type Args = {
  * Actions: send {companyId, ids} · track {companyId, items} · label {companyId, item} · cancel {companyId, item} ·
  * fees {companyId} · stopdesks {companyId} · test {companyId} · preview {companyId, orderId} ·
  * claim {companyId, claim} · claimCategories {companyId} · claimStates {companyId, extIds} · claimComment {companyId, extId, text} ·
- * claimList {companyId, since} (the courier's claims, also those made in its own app) ·
+ * claimList {companyId, since} (the courier's claims, also those made in its own app) · claimDelete {companyId, extId} ·
+ * claimOpen {companyId, item} (the claim still open at the courier on that parcel, or null) ·
  * payBalance / payRequests / payments {companyId} · payRequest {companyId, date} · payLines / payAccept {companyId, extId} ·
  * payRequestDate {companyId, extId, date} · payRequestCancel {companyId, extId} ·
  * labels {companyId, items} (one file) · exchange {companyId, orderId, item: the original parcel} ·
@@ -179,6 +180,16 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
     case 'claimList': {
       const ad = ADAPTERS[c.kind];
       return ad.claimList ? ad.claimList(c, a.since ?? null) : [];
+    }
+    case 'claimDelete': {
+      const ad = ADAPTERS[c.kind];
+      if (!ad.claimDelete) throw new CourierError(`${c.name} : pas de suppression de réclamation par API`);
+      await ad.claimDelete(c, a.extId!);
+      return { ok: true };
+    }
+    case 'claimOpen': {
+      const ad = ADAPTERS[c.kind];
+      return ad.claimOpen && a.item ? ad.claimOpen(c, a.item) : null;
     }
     case 'preview': {
       const p = (await loadParcels(ctx.db, [a.orderId!]))[0];

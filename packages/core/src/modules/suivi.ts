@@ -22,7 +22,7 @@ import { demoClaimFound, demoClaimState } from '../couriers/demo';
 import { SUB_ERREUR } from '../couriers/alertstart';
 import { actedAtSql, relivreSql, saverSql, savedSql, swapFromSql } from './alerttouch';
 import { tellGiven, tellTaken } from './inbox';
-import type { ClaimCategory, ClaimFound, ClaimMessage, ClaimSent, ClaimState, ParcelInfo, SwapSent } from '../couriers/types';
+import type { ClaimCategory, ClaimFound, ClaimMessage, ClaimSent, ClaimState, ParcelInfo, SwapSent, TrackItem } from '../couriers/types';
 import type { CourierKind } from '@pilotix/shared';
 import { FOLLOW_ON_ROAD, itemsKey, oldWilaya, sameOldWilaya, SWAP_API_KINDS, SWAP_SAME_WILAYA_ONLY, swapWayOf, wilayaFamily, WILAYAS, zrSwapSituation } from '@pilotix/shared';
 import { CLAIM_REASONS, CLAIM_SPACES, claimReasonsOf } from '@pilotix/shared';
@@ -900,6 +900,58 @@ async function relanceRefused(ctx: Ctx, orderId: number | null, why: string | nu
   return true;
 }
 
+/** The courier's answer when the parcel already has a réclamation open there (ZR: « The parcel with the identifier …
+ *  has already an open claim »; its words in French too, should it answer in French). */
+const OPEN_CLAIM = /already[^.]*\bopen claim|d[ée]j[àa][^.]*r[ée]clamation[^.]*ouverte/i;
+
+/**
+ * The courier refused a new réclamation because the parcel already has one open there (ZR: one at a time). That one is
+ * found at the courier and `text` goes into it as a message (a relance). When Pilotix follows it, it keeps the message
+ * and `cur` (refused, never sent) is removed: one réclamation here, as at the courier. When Pilotix does not (made in
+ * ZR's app and not brought in yet, or deleted here while ZR kept it, before 1 Dec 2026), `cur` becomes that one.
+ * null: not found at the courier, or the message did not go — the refusal then stays as it was.
+ */
+async function joinOpenClaim(ctx: Ctx, cur: Claim, item: TrackItem, text: string): Promise<Claim | null> {
+  if (!ctx.server || !cur.companyId) return null;
+  let open: ClaimFound | null = null;
+  let msgId: string | null = null;
+  try {
+    open = (await ctx.server.courier('claimOpen', { companyId: cur.companyId, item }, ctx)) as ClaimFound | null;
+    if (!open?.extId) return null;
+    // the courier's id for the message: read back with its conversation, it is the shop's own (never its answer)
+    msgId = ((await ctx.server.courier('claimComment', { companyId: cur.companyId, extId: open.extId, text }, ctx)) as { extId?: string | null } | null)?.extId ?? null;
+  } catch {
+    return null;
+  }
+  const me = ctx.session.profile.id;
+  const nowIso = new Date(ctx.now()).toISOString();
+  const name = cur.companyName ?? 'La société';
+  const relance: ClaimNote = { at: nowIso, userId: me, text: `Relance envoyée à ${name} (API) : ${text}`.slice(0, 1000), status: null, ext: { id: msgId, mine: true } };
+  const held = (await ctx.db.query('SELECT id FROM claims WHERE company_id = $1 AND ext_id = $2 AND id <> $3 ORDER BY id LIMIT 1', [cur.companyId, open.extId, cur.id]))[0];
+  if (held) {
+    const r = await getClaim(ctx.db, num(held.id));
+    // it waits for the courier again (one closed here while the courier still has it open: open again)
+    await ctx.db.query(`UPDATE claims SET notes = $2, status = 'still_waiting', resolved_at = NULL, updated_at = $3::timestamptz WHERE id = $1`, [r.id, JSON.stringify([...r.notes, relance]), nowIso]);
+    await ctx.db.query('DELETE FROM claims WHERE id = $1', [cur.id]);
+    if (cur.orderId) await addEvent(ctx.db, cur.orderId, me, 'note', null, 'event', `Réclamation ${cur.ref} : ${name} a déjà la réclamation ${r.ref} ouverte sur ce colis, le message y est ajouté (API)`.slice(0, 300));
+    ctx.emit({ type: 'order', id: cur.orderId ?? undefined });
+    return getClaim(ctx.db, r.id);
+  }
+  const why = `${name} a déjà une réclamation ouverte sur ce colis${open.category ? ` (${open.category})` : ''} : le message y est ajouté, elle est suivie ici`;
+  await ctx.db.query(
+    `UPDATE claims SET notes = $2, ext_id = $3, ext_ref = $4, ext_status = $5, ext_category = COALESCE($6, ext_category), ext_error = NULL, ext_closed = false,
+       channel = 'api', sent_at = COALESCE(sent_at, $7::timestamptz), updated_at = $7::timestamptz WHERE id = $1`,
+    [cur.id, JSON.stringify([...cur.notes, { at: nowIso, userId: null, text: why, status: null }, relance]), open.extId, open.extRef ?? item.tracking, open.status || null, open.category, nowIso],
+  );
+  // deleted here before while the courier kept it: followed again
+  const key = `${cur.companyId}:${open.extId}`;
+  const gone: string[] = (await readJson(ctx.db, GONE_KEY)) ?? [];
+  if (gone.includes(key)) await writeJson(ctx.db, GONE_KEY, gone.filter((x) => x !== key));
+  if (cur.orderId) await addEvent(ctx.db, cur.orderId, me, 'note', null, 'event', `Réclamation ${cur.ref} : ${name} a déjà une réclamation ouverte sur ce colis, le message y est ajouté (API)`.slice(0, 300));
+  ctx.emit({ type: 'order', id: cur.orderId ?? undefined });
+  return getClaim(ctx.db, cur.id);
+}
+
 /** Sends a saved claim to the courier's API. Never throws: a refusal is kept on the claim (ext_error) and in its history. */
 async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null): Promise<Claim> {
   const cur = await getClaim(ctx.db, cid);
@@ -922,6 +974,13 @@ async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null): Prom
       sent = (await ctx.server.courier('claim', { companyId: cur.companyId, claim: { ref: cur.ref, item: { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null }, reason: cur.reason, reasonText, categoryId, description } }, ctx)) as ClaimSent;
   } catch (e: any) {
     error = String(e?.message ?? 'Erreur').slice(0, 300);
+  }
+  // the courier already has a réclamation open on this parcel (ZR keeps one at a time): what was asked goes into that
+  // one as a message, never a refusal (the owner, 1 Dec 2026: « Relance refusée — … has already an open claim »)
+  if (error && OPEN_CLAIM.test(error)) {
+    const head = cur.details.trim() && cur.details.trim() !== reasonText ? `${reasonText} : ${cur.details.trim()}` : reasonText;
+    const joined = await joinOpenClaim(ctx, cur, { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null }, [head, ...description.split('\n').slice(1)].join('\n'));
+    if (joined) return joined;
   }
   const text = sent ? `Envoyée à ${cur.companyName ?? 'la société'} (API)${sent.extRef ? ` · n° ${sent.extRef}` : ''}` : `${cur.companyName ?? 'La société'} refuse : ${error}`;
   const notes = [...cur.notes, { at: nowIso, userId: me, text, status: null }];
@@ -2270,17 +2329,31 @@ export const suiviProcs = {
     return getClaim(ctx.db, i.id);
   }),
 
-  /** « Supprimer la réclamation » (admin only): removes it from Pilotix only — nothing is sent to the company. */
+  /**
+   * « Supprimer la réclamation » (admin only). One the courier holds through its API (ZR) is deleted there first: kept
+   * there, it stayed open and ZR refused every new réclamation on the parcel, « Relivrer » too (« already an open
+   * claim », the owner, 1 Dec 2026: « the delete button does not delete réclamation in ZR, that's the problem »). The
+   * courier says no: nothing is deleted, and its answer is shown. Any other réclamation: in Pilotix only, as before.
+   */
   'suivi.claimDelete': proc([], z.object({ id }), async (ctx, i) => {
     if (!ctx.session.isAdmin) throw bad('Seul un administrateur peut supprimer une réclamation');
     const cur = await getClaim(ctx.db, i.id);
+    const atCourier = !!(cur.viaApi && cur.extId && cur.companyId);
+    const name = cur.companyName ?? 'la société';
+    // the demo has no courier: its fake ZR réclamation goes with it
+    if (atCourier && ctx.server)
+      try {
+        await ctx.server.courier('claimDelete', { companyId: cur.companyId, extId: cur.extId }, ctx);
+      } catch (e: any) {
+        throw bad(`${cur.ref} : rien n’est supprimé. ${String(e?.message ?? 'Erreur')}`.slice(0, 400));
+      }
     await ctx.db.query('DELETE FROM claims WHERE id = $1', [i.id]);
-    // still at the courier: never brought back in from there
+    // never brought back in from the courier (one it still lists after its delete, or kept there before 1 Dec 2026)
     if (cur.extId && cur.companyId) {
       const gone: string[] = (await readJson(ctx.db, GONE_KEY)) ?? [];
       await writeJson(ctx.db, GONE_KEY, [...gone, `${cur.companyId}:${cur.extId}`].slice(-5000));
     }
-    if (cur.orderId) await addEvent(ctx.db, cur.orderId, ctx.session.profile.id, 'note', null, 'event', `Réclamation ${cur.ref} supprimée (dans Pilotix seulement)`);
+    if (cur.orderId) await addEvent(ctx.db, cur.orderId, ctx.session.profile.id, 'note', null, 'event', `Réclamation ${cur.ref} supprimée (${atCourier ? `dans Pilotix et chez ${name}` : 'dans Pilotix seulement'})`);
     ctx.emit({ type: 'order', id: cur.orderId ?? undefined });
     return { ok: true };
   }),

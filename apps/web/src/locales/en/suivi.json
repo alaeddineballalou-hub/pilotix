@@ -309,6 +309,7 @@
     "empty": "Nothing here.",
     "delete": "Delete the claim",
     "deleteAsk": "Delete {{ref}} in Pilotix? Nothing changes at the company.",
+    "deleteAskApi": "Delete {{ref}} in Pilotix and at {{name}}? If {{name}} says no, nothing is deleted.",
     "deleted": "Claim {{ref}} deleted",
     "remind": "Remind",
     "answer": "Write the answer / change the status",

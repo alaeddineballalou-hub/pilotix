@@ -309,6 +309,7 @@
     "empty": "Rien ici.",
     "delete": "Supprimer la réclamation",
     "deleteAsk": "Supprimer {{ref}} dans Pilotix ? Rien n'est changé chez la société.",
+    "deleteAskApi": "Supprimer {{ref}} dans Pilotix et chez {{name}} ? Si {{name}} refuse, rien n'est supprimé.",
     "deleted": "Réclamation {{ref}} supprimée",
     "remind": "Relancer",
     "answer": "Noter la réponse / changer le statut",
