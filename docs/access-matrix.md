@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-900 actions: 91 for every logged-in person, 286 for the administrator only, 523 for some roles; 411 ask a right.
+901 actions: 91 for every logged-in person, 286 for the administrator only, 524 for some roles; 412 ask a right.
 
 ## Actions
 
@@ -909,6 +909,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `suivi.swap` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | `act:suivi.swap` |
 | `suivi.swapCandidates` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | — |
 | `suivi.swapTarget` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | — |
+| `suivi.tabStats` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | depends on the call |
 | `suivi.treat` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
 | `suivi.unassign` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
 | `suivi.unswap` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | `act:suivi.swap` |
