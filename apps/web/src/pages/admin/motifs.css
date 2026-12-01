@@ -10,6 +10,8 @@
 .mo-side li.dim input { opacity: .55; }
 .mo-side li input[type="text"], .mo-side li > input { min-height: 38px; min-width: 0; }
 .mo-tools { display: inline-flex; align-items: center; gap: 6px; }
+/* « Relivrer »'s driver reasons: switched off, never removed (1 Dec 2026) */
+.mo-tools .bjp-ib:disabled { opacity: .3; cursor: not-allowed; }
 .mo-client { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; cursor: pointer; }
 .mo-side > .btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
 .mo-foot { margin-top: 12px; align-items: center; }
