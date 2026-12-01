@@ -1,5 +1,6 @@
 // Management → Canaux de vente: channel tiles, the channels table (search, switches, edit, delete, pager),
 // and each channel's webhook URL (server address + /api/hooks/orders/<id>?key=<webhook_key>) with a sample JSON.
+import { ADMIN_LIMITS } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { backend, serverUrl, shopApi } from '../../lib/backend';
@@ -364,7 +365,7 @@ function ChannelForm({ kind, ch, onClose, onSheetSaved }: { kind: Kind; ch: Chan
     >
       <div className="grid2">
         <Field label={t('admin.channels.name')}>
-          <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+          <input value={name} maxLength={ADMIN_LIMITS.channelNameMax} onChange={(e) => setName(e.target.value)} />
         </Field>
         <Field label={t('admin.channels.creator')}>
           <select value={creator ?? ''} onChange={(e) => setCreator(e.target.value ? Number(e.target.value) : null)}>

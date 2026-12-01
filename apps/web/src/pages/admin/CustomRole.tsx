@@ -3,7 +3,7 @@
 // server rules, an agent sees only his orders…), and what it sees and does on top of it — never more than its maker
 // has: what the maker does not have stays off here, and goes off by itself the day the maker loses it. A maker sees only
 // the roles they made; an administrator sees them all. Saved with roles.custom.save, given from a person's card.
-import { byDefault, type CustomBase, customSetFrom, type RightDef, type Profile, RIGHTS } from '@pilotix/shared';
+import { ADMIN_LIMITS, byDefault, type CustomBase, customSetFrom, type RightDef, type Profile, RIGHTS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -68,7 +68,7 @@ export function NewRoleModal({ bases, onClose }: { bases: readonly CustomBase[];
     >
       <form id="px-role-form" onSubmit={submit}>
         <Field label={t('rights.custom.name')} hint={t('rights.custom.nameHint')}>
-          <input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={40} autoFocus autoComplete="off" placeholder={t('rights.custom.namePh')} />
+          <input value={name} onChange={(e) => setName(e.target.value)} required minLength={ADMIN_LIMITS.customRoleNameMin} maxLength={ADMIN_LIMITS.customRoleNameMax} autoFocus autoComplete="off" placeholder={t('rights.custom.namePh')} />
         </Field>
         <Field label={t('rights.custom.base')} hint={t('rights.custom.baseHint')}>
           <div className="rr-bases" role="radiogroup" aria-label={t('rights.custom.base')}>
@@ -207,7 +207,7 @@ export function CustomRolePage({ id, onEditPerson }: { id: string; onEditPerson:
           </a>
           <label className="rr-namel">
             <span className="sr-only">{t('rights.custom.name')}</span>
-            <input className="rr-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={40} aria-invalid={name.length < 2} />
+            <input className="rr-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={ADMIN_LIMITS.customRoleNameMax} aria-invalid={name.length < ADMIN_LIMITS.customRoleNameMin} />
           </label>
           <p>{t('rights.custom.sub', { base: t(`roles.${base}`), who: maker })}</p>
         </div>

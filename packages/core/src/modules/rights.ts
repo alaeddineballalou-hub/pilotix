@@ -1,7 +1,7 @@
 // Utilisateurs › Rôles: what each role of the boutique sees and does (packages/shared/src/rights.ts holds the list).
 // Here: the boutique's saved rights (made once from the old ticks), the person's rights for a call, the check of every
 // call against them (`rightsGate`, before it runs), and the editor's two actions.
-import { isShopManager } from '@pilotix/shared';
+import { ADMIN_LIMITS, isShopManager } from '@pilotix/shared';
 import {
   cleanCustomRoles,
   cleanRoleRights,
@@ -634,7 +634,7 @@ export const rightsProcs = {
     null,
     z.object({
       id: z.string().regex(CUSTOM_ID).optional(),
-      name: z.string().trim().min(2).max(40),
+      name: z.string().trim().min(ADMIN_LIMITS.customRoleNameMin).max(ADMIN_LIMITS.customRoleNameMax),
       base: z.enum(CUSTOM_BASES),
       off: z.array(z.string().max(80)).max(400).default([]),
       on: z.array(z.string().max(80)).max(400).default([]),

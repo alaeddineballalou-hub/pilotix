@@ -1,4 +1,4 @@
-import { CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, ADMIN_LIMITS, CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { Db, isoOrNull, num, numOrNull } from '../db';
@@ -166,10 +166,10 @@ async function freshEmail(ctx: Ctx, email: string): Promise<void> {
 }
 
 const NewUser = z.object({
-  name: z.string().trim().min(2).max(120),
+  name: z.string().trim().min(ADMIN_LIMITS.teamNameMin).max(ADMIN_LIMITS.teamNameMax),
   email: z.string().email().max(200),
   /** required (checked by teamPhone, after the rights): one number = one person */
-  phone: z.string().trim().max(30).nullable().optional(),
+  phone: z.string().trim().max(ACCOUNT_LIMITS.phoneMax).nullable().optional(),
   password: z.string().min(8).max(200),
   roles: z.array(z.enum(ROLES)).min(1).max(20),
   language: z.enum(LANGUAGES).default('fr'),

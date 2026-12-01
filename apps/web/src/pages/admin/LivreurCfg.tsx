@@ -1,6 +1,7 @@
 // Management › Livreur: the messages a livreur sends a customer in one tap from « Ma tournée » (« Message », then
 // WhatsApp or SMS). Each has a short name and its words; {nom} {ref} {montant} {commune} {livreur} {boutique} are
 // filled with the order's details. Shown filled with an example under each one.
+import { ADMIN_LIMITS } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
@@ -44,7 +45,7 @@ export function LivreurCfg() {
               <input
                 className="lv-name"
                 value={m.label}
-                maxLength={40}
+                maxLength={ADMIN_LIMITS.livreurMessage.labelMax}
                 aria-label={t('admin.lv.name')}
                 placeholder={t('admin.lv.namePh')}
                 onFocus={() => setFocus(i)}
@@ -56,7 +57,7 @@ export function LivreurCfg() {
             </div>
             <textarea
               rows={3}
-              maxLength={700}
+              maxLength={ADMIN_LIMITS.livreurMessage.textMax}
               value={m.text}
               aria-label={t('admin.lv.text')}
               onFocus={() => setFocus(i)}

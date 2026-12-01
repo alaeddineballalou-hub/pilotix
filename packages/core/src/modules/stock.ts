@@ -1,7 +1,7 @@
 // Products & stock, beyond the catalog: the prices table (sale price, purchase price, maximum discount), inventories
 // (a whole depot counted and validated in one go), low-stock alerts, transfers between depots (one or many products),
 // suppliers, and purchases — stock that comes in at a purchase price, paid to the supplier now or later.
-import { isShopOwner } from '@pilotix/shared';
+import { ADMIN_LIMITS, isShopOwner } from '@pilotix/shared';
 import { Page } from '@pilotix/shared';
 import { getSetting, setSetting } from '../settings';
 import { z } from 'zod';
@@ -716,7 +716,7 @@ export const stockProcs = {
 
   /** Management › Stock: « Lots et dates d'expiration » on or off, and the days before a lot's date it is « bientôt périmé ». */
   'stock.batchConfig': proc(['depot'], z.object({}), async (ctx) => getSetting(ctx.db, 'stockBatches')),
-  'stock.batchConfigSet': proc(['admin'], z.object({ on: z.boolean(), warnDays: z.number().int().min(1).max(365) }), async (ctx, i) => {
+  'stock.batchConfigSet': proc(['admin'], z.object({ on: z.boolean(), warnDays: z.number().int().min(ADMIN_LIMITS.batchWarnDaysMin).max(ADMIN_LIMITS.batchWarnDaysMax) }), async (ctx, i) => {
     await setSetting(ctx.db, 'stockBatches', i);
     ctx.emit({ type: 'stock' });
     return i;

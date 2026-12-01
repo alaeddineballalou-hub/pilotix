@@ -6,6 +6,7 @@
 //    still « En dispatch » can be taken too: its history says the depot had not scanned it. Taking another livreur's
 //    parcel makes it his, and the managers get a note.
 //  - Before his scan he sees no customer (name, phones, address): only the parcel.
+import { ADMIN_LIMITS } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import { bad, Ctx, proc } from '../rpc';
@@ -86,7 +87,7 @@ export async function tellLivreur(ctx: Ctx, livreurId: number, count: number) {
   });
 }
 
-const MessageIn = z.object({ id: z.string().trim().min(1).max(40), label: z.string().trim().min(1).max(40), text: z.string().trim().min(1).max(700) });
+const MessageIn = z.object({ id: z.string().trim().min(1).max(40), label: z.string().trim().min(1).max(ADMIN_LIMITS.livreurMessage.labelMax), text: z.string().trim().min(1).max(ADMIN_LIMITS.livreurMessage.textMax) });
 
 export const livreurProcs = {
   /** Management › Livreur: the one-tap messages (everyone reads them: the livreurs send them). */

@@ -1,6 +1,7 @@
 // Management › Statuts › Suivi: the motifs of « Traiter » — why an alert ends « Résolu » (relancé) or « Perdu ».
 // Renamed (fr / ar), switched on or off, added; on the « Perdu » side, « le client l'a dit » lets the agent close it
 // before his calls (Préférences › Alertes du Suivi).
+import { ADMIN_LIMITS } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
@@ -41,8 +42,8 @@ export function SuiviMotifsCard() {
             <ul>
               {cur[side].map((m, i) => (
                 <li key={m.key} className={m.on ? '' : 'dim'}>
-                  <input value={m.fr} maxLength={80} placeholder={t('admin.motifs.fr')} aria-label={t('admin.motifs.fr')} onChange={(e) => put(side, i, { fr: e.target.value })} />
-                  <input value={m.ar} maxLength={80} dir="rtl" placeholder={t('admin.motifs.ar')} aria-label={t('admin.motifs.ar')} onChange={(e) => put(side, i, { ar: e.target.value })} />
+                  <input value={m.fr} maxLength={ADMIN_LIMITS.suiviMotifMax} placeholder={t('admin.motifs.fr')} aria-label={t('admin.motifs.fr')} onChange={(e) => put(side, i, { fr: e.target.value })} />
+                  <input value={m.ar} maxLength={ADMIN_LIMITS.suiviMotifMax} dir="rtl" placeholder={t('admin.motifs.ar')} aria-label={t('admin.motifs.ar')} onChange={(e) => put(side, i, { ar: e.target.value })} />
                   <span className="mo-tools">
                     {side === 'resolved' && (
                       <label className="mo-client" title={t('admin.motifs.dateTip')}>

@@ -1,5 +1,5 @@
 // Utilisateurs: the Rôles table and one list per role, with the create / edit form (users.create / users.update).
-import { AgencySellerWork, CUSTOM_ID, expandRoles, LANGUAGES, payTasksIn, Profile, RIGHTS, RIGHTS_ROLES, type RightsRole, Role, type RoleRights, roleRightsSet, ROLES, roleSummary, type PayTask } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, ADMIN_LIMITS, AgencySellerWork, CUSTOM_ID, expandRoles, LANGUAGES, payTasksIn, Profile, RIGHTS, RIGHTS_ROLES, type RightsRole, Role, type RoleRights, roleRightsSet, ROLES, roleSummary, type PayTask } from '@pilotix/shared';
 import { FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { canSee, NAV } from '../../layout/nav';
@@ -622,10 +622,10 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
       <form id="px-user-form" onSubmit={submit}>
         <div className="grid2">
           <Field label={t('admin.users.name')}>
-            <input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={120} autoComplete="off" />
+            <input value={name} onChange={(e) => setName(e.target.value)} required minLength={ADMIN_LIMITS.teamNameMin} maxLength={ADMIN_LIMITS.teamNameMax} autoComplete="off" />
           </Field>
           <Field label={t('admin.users.phone')} hint={phoneBad.problem ? <span className="form-err">{t(`auth.phoneErr.${phoneBad.problem}`)}</span> : t('admin.users.phoneHint')}>
-            <input required minLength={9} aria-invalid={!!phoneBad.problem} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" maxLength={30} className="ltr" placeholder="0550 00 00 00" />
+            <input required minLength={9} aria-invalid={!!phoneBad.problem} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" maxLength={ACCOUNT_LIMITS.phoneMax} className="ltr" placeholder="0550 00 00 00" />
           </Field>
           <Field label={t('admin.users.email')}>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="ltr" autoComplete="off" />

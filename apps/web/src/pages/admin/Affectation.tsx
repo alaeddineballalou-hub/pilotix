@@ -1,7 +1,7 @@
 // Management › Affectation automatique: who gets a new order (Confirmation) and a new alert (Suivi), without anyone
 // choosing — the way (Manuel, Tour de rôle, Moins chargé), the rules, and each agent's own settings (in or out of the
 // split, ×2, his hours, his channels and products). « Répartir maintenant » gives what is waiting at once.
-import { CONF_STATUSES, CONF_TODO, SALES_CHANNELS } from '@pilotix/shared';
+import { ADMIN_LIMITS, CONF_STATUSES, CONF_TODO, SALES_CHANNELS } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
@@ -197,13 +197,13 @@ export function Affectation({ agency = false, areas = ['conf', 'follow'], embedd
                 <input
                   type="number"
                   min={0}
-                  max={500}
+                  max={ADMIN_LIMITS.assign.maxPerAgent}
                   inputMode="numeric"
                   aria-label={t('admin.aa.max')}
                   value={a.max}
                   onChange={(e) =>
                     setArea(k, {
-                      max: Math.max(0, Math.min(500, Math.round(Number(e.target.value) || 0))),
+                      max: Math.max(0, Math.min(ADMIN_LIMITS.assign.maxPerAgent, Math.round(Number(e.target.value) || 0))),
                     })
                   }
                 />
@@ -242,14 +242,14 @@ export function Affectation({ agency = false, areas = ['conf', 'follow'], embedd
               <label className="pf-num">
                 <input
                   type="number"
-                  min={5}
-                  max={240}
+                  min={ADMIN_LIMITS.assign.offlineMin}
+                  max={ADMIN_LIMITS.assign.offlineMax}
                   inputMode="numeric"
                   aria-label={t('admin.aa.offline')}
                   value={a.offlineMin}
                   onChange={(e) =>
                     setArea(k, {
-                      offlineMin: Math.max(5, Math.min(240, Math.round(Number(e.target.value) || 15))),
+                      offlineMin: Math.max(ADMIN_LIMITS.assign.offlineMin, Math.min(ADMIN_LIMITS.assign.offlineMax, Math.round(Number(e.target.value) || 15))),
                     })
                   }
                 />
@@ -278,12 +278,12 @@ export function Affectation({ agency = false, areas = ['conf', 'follow'], embedd
                   <label className="pf-num">
                     <input
                       type="number"
-                      min={5}
-                      max={10080}
+                      min={ADMIN_LIMITS.assign.rotationMinutesMin}
+                      max={ADMIN_LIMITS.assign.rotationMinutesMax}
                       inputMode="numeric"
                       aria-label={t('admin.aa.rot.minutes')}
                       value={r.minutes}
-                      onChange={(e) => setRot(k, { minutes: Math.max(5, Math.min(10080, Math.round(Number(e.target.value) || 30))) })}
+                      onChange={(e) => setRot(k, { minutes: Math.max(ADMIN_LIMITS.assign.rotationMinutesMin, Math.min(ADMIN_LIMITS.assign.rotationMinutesMax, Math.round(Number(e.target.value) || 30))) })}
                     />
                     <span>{t('admin.aa.min')}</span>
                   </label>
@@ -349,7 +349,7 @@ export function Affectation({ agency = false, areas = ['conf', 'follow'], embedd
                     <input
                       type="number"
                       min={0}
-                      max={10}
+                      max={ADMIN_LIMITS.assign.toLeadAfterMax}
                       inputMode="numeric"
                       aria-label={t('admin.aa.rot.lead')}
                       value={r.toLeadAfter}

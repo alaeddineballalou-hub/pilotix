@@ -1,6 +1,6 @@
 // Management → Prix de livraison: named client price grids per wilaya (Domicile / Bureau), default grid, products per grid.
 // The price of a SAV exchange left for SAV › Réglages (owner's choice, 25 Nov 2026, step 6 of his table): `SavFees`.
-import { WILAYAS } from '@pilotix/shared';
+import { ADMIN_LIMITS, WILAYAS } from '@pilotix/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { wilaya } from '../../lib/format';
@@ -223,7 +223,7 @@ function GridForm({ mode, name, names, onClose, onDone }: { mode: 'new' | 'renam
       }
     >
       <Field label={t('admin.fees.name')}>
-        <input value={v} maxLength={60} placeholder={t('admin.fees.namePh')} onChange={(e) => setV(e.target.value)} />
+        <input value={v} maxLength={ADMIN_LIMITS.feeGridNameMax} placeholder={t('admin.fees.namePh')} onChange={(e) => setV(e.target.value)} />
       </Field>
       {mode === 'new' && (
         <Field label={t('admin.fees.copyFrom')}>

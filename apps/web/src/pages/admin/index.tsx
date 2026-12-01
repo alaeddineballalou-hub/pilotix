@@ -1,4 +1,5 @@
 // Admin pages: Utilisateurs, Management (Plans de paiement, Affectation, Prix de livraison, Canaux de vente, Notifications, Livreur, Modules, Archives), Réglages. The agents' pay is in Caisse › Paie; the statuses, the depot's alerts and the stock's lots are in each page's « Réglages ».
+import { ADMIN_LIMITS } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '../../lib/session';
@@ -134,7 +135,7 @@ export function StockCfg({ embedded = false }: { embedded?: boolean } = {}) {
       {cur.on && (
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 260, margin: '0 0 12px' }}>
           <span className="muted small">{t('admin.stockCfg.warnDays')}</span>
-          <input type="number" min={1} max={365} value={cur.warnDays} onChange={(e) => setV({ ...cur, warnDays: Math.max(1, Math.min(365, Number(e.target.value) || 1)) })} />
+          <input type="number" min={ADMIN_LIMITS.batchWarnDaysMin} max={ADMIN_LIMITS.batchWarnDaysMax} value={cur.warnDays} onChange={(e) => setV({ ...cur, warnDays: Math.max(ADMIN_LIMITS.batchWarnDaysMin, Math.min(ADMIN_LIMITS.batchWarnDaysMax, Number(e.target.value) || ADMIN_LIMITS.batchWarnDaysMin)) })} />
         </label>
       )}
       <button className="btn primary" disabled={save.isPending || v === null} onClick={() => save.mutate(cur, { onSuccess: () => setV(null) })}>

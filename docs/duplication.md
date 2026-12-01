@@ -414,7 +414,16 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   check, sign-up code), `shared/passwords.ts › passwordProblem` (default minimum) and the web forms
   (`layout/Accounts.tsx`, `layout/ResetPassword.tsx`). Same limits; pinned by `core/test/accountlimits.test.ts`.
   Web-only, no server twin (kept): the phone box's `minLength={9}` (the server checks the number itself).
-- Still hand-written (≈250 attributes, task C-06f): `admin/*`, `ads/*`, `caisse/*`, `confirmation/*`, `depot/*` and
+- ~~Management (`web/pages/admin/*`)~~ **done (C-06f1)**: Affectation (max per agent 500, offline 5–240 min, rotation
+  5–10 080 min, lead after 10), status names 60, call hours 24, channel name 2–80, store name 80, depot (name 2–80,
+  commune 120, address 300), fee-grid name 60, custom role 2–40, livreur message (label 40, text 700), Suivi motif 80,
+  team member name 2–120 (+ phone `ACCOUNT_LIMITS.phoneMax`), stock-lot warning 1–365 days live once in
+  `shared/admin-limits.ts › ADMIN_LIMITS`; read by `core/modules/assign.ts › AreaIn`, `admin.ts` (`StatusLabel`,
+  `CustomStatus`, `CallsInput`, `GridName`, `admin.channels.save`, `admin.shop.save`, `admin.warehouses.save`),
+  `rights.ts › roles.custom.save`, `livreur.ts › MessageIn`, `suivi.ts › MotifIn`, `users.ts › NewUser`,
+  `stock.ts › stock.batchConfigSet` and the 11 admin pages (attributes and their `Math.min` clamps). Same limits, no
+  mismatch found; pinned by `core/test/adminlimits.test.ts`.
+- Still hand-written (≈220 attributes, task C-06f2): `ads/*`, `caisse/*`, `confirmation/*`, `depot/*`, `platform/*` and
   other pages; each is checked against its procedure's zod schema page by page.
 
 ## 9. Couriers and geography

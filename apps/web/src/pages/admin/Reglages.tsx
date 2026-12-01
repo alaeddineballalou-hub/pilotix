@@ -1,5 +1,6 @@
 // Réglages: Boutique · Dépôts (a line to Produits › Dépôts) · Commandes du site web (webhook) · Mise à jour automatique des colis (cron) · Meta Ads · Score client ·
 // and for the store's owner only (a multi-shop server): delete the store and all its data.
+import { ADMIN_LIMITS } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { server, shopApi } from '../../lib/backend';
@@ -139,7 +140,7 @@ function ShopCard({ s }: { s: S }) {
           {t('admin.settings.shopName')}
           <Help text={t('admin.settings.shopNameHelp')} />
         </span>
-        <input value={v.name} maxLength={80} onChange={(e) => setV({ ...v, name: e.target.value })} />
+        <input value={v.name} maxLength={ADMIN_LIMITS.shopNameMax} onChange={(e) => setV({ ...v, name: e.target.value })} />
       </label>
       <Field label={t('admin.settings.fromWilaya')}>
         <select value={v.from} onChange={(e) => setV({ ...v, from: Number(e.target.value) })}>

@@ -7,7 +7,7 @@
 //    their agency's orders and products. A fresh item goes first to someone not already on a call.
 //  - A known customer goes back to the agent who has his other open order.
 //  - An agent not seen for « offlineMin » minutes gives back what he got automatically and never touched.
-import { addWorkMinutes, algiersHour, CONF_STATUSES, CONF_TODO, isWomanName, FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { addWorkMinutes, ADMIN_LIMITS, algiersHour, CONF_STATUSES, CONF_TODO, isWomanName, FOLLOW_ON_ROAD } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
@@ -740,8 +740,8 @@ export const AreaIn = z.object({
   mode: z.enum(['manual', 'turn', 'load', 'smart']),
   by: z.enum(['all', 'channel', 'product']),
   excluded: z.array(z.string().max(40)).max(40),
-  max: z.number().int().min(0).max(500),
-  offlineMin: z.number().int().min(5).max(240),
+  max: z.number().int().min(0).max(ADMIN_LIMITS.assign.maxPerAgent),
+  offlineMin: z.number().int().min(ADMIN_LIMITS.assign.offlineMin).max(ADMIN_LIMITS.assign.offlineMax),
   sameClient: z.boolean(),
   respectAccess: z.boolean(),
   hideHistory: z.boolean(),
@@ -757,9 +757,9 @@ export const AreaIn = z.object({
         .array(z.enum(CONF_STATUSES))
         .max(20)
         .transform((a) => a.filter((x) => CONF_TODO.includes(x))),
-      minutes: z.number().int().min(5).max(7 * 24 * 60),
+      minutes: z.number().int().min(ADMIN_LIMITS.assign.rotationMinutesMin).max(ADMIN_LIMITS.assign.rotationMinutesMax),
       noCall: z.boolean(),
-      toLeadAfter: z.number().int().min(0).max(10),
+      toLeadAfter: z.number().int().min(0).max(ADMIN_LIMITS.assign.toLeadAfterMax),
       setStatus: z.union([z.literal(''), z.enum(CONF_STATUSES)]).transform((x) => (x && CONF_TODO.includes(x) ? x : '')),
       target: z.number().int().positive().nullable(),
     })

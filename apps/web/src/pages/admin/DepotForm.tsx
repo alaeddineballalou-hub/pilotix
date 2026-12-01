@@ -1,5 +1,5 @@
 // A depot's form (name, place, default, active): Réglages › Dépôts and Produits & stock › Dépôts.
-import { communeListOf } from '@pilotix/shared';
+import { ADMIN_LIMITS, communeListOf } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pageIsOn } from '../../lib/features';
@@ -49,7 +49,7 @@ export function DepotForm({ w, onClose }: { w: Wh | null; onClose: () => void })
     >
       <div className="grid2">
         <Field label={t('admin.settings.depotName')}>
-          <input value={v.name} maxLength={80} onChange={(e) => setV({ ...v, name: e.target.value })} />
+          <input value={v.name} maxLength={ADMIN_LIMITS.warehouse.nameMax} onChange={(e) => setV({ ...v, name: e.target.value })} />
         </Field>
         <Field label={t('admin.settings.wilaya')}>
           <select value={v.wilayaId} onChange={(e) => setV({ ...v, wilayaId: Number(e.target.value), commune: '' })}>
@@ -57,7 +57,7 @@ export function DepotForm({ w, onClose }: { w: Wh | null; onClose: () => void })
           </select>
         </Field>
         <Field label={t('admin.settings.commune')}>
-          <input list="px-wh-communes" value={v.commune} maxLength={120} onChange={(e) => setV({ ...v, commune: e.target.value })} />
+          <input list="px-wh-communes" value={v.commune} maxLength={ADMIN_LIMITS.warehouse.communeMax} onChange={(e) => setV({ ...v, commune: e.target.value })} />
           <datalist id="px-wh-communes">
             {communes.map((c) => (
               <option key={c.code} value={c.fr} label={c.before ? t('common.communeBefore', { name: c.before.fr }) : undefined} />
@@ -65,7 +65,7 @@ export function DepotForm({ w, onClose }: { w: Wh | null; onClose: () => void })
           </datalist>
         </Field>
         <Field label={t('admin.settings.address')}>
-          <input value={v.address} maxLength={300} onChange={(e) => setV({ ...v, address: e.target.value })} />
+          <input value={v.address} maxLength={ADMIN_LIMITS.warehouse.addressMax} onChange={(e) => setV({ ...v, address: e.target.value })} />
         </Field>
       </div>
       <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>

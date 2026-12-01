@@ -1,5 +1,5 @@
 // Suivi des livraisons: alerts, treated alerts, delivered, cancelled parcels, swaps and claims (réclamations) to couriers / livreurs.
-import { CALL_TEAM, isShopManager, ORDER_TEAM, SUIVI_MANAGERS } from '@pilotix/shared';
+import { ADMIN_LIMITS, CALL_TEAM, isShopManager, ORDER_TEAM, SUIVI_MANAGERS } from '@pilotix/shared';
 import type { Order, Page } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
@@ -1687,7 +1687,7 @@ export async function suiviMotifsOf(db: Db): Promise<{ resolved: SuiviMotif[]; l
   return { ...m, resolved };
 }
 
-const MotifIn = z.object({ key: z.string().regex(/^[a-z0-9_]{1,40}$/), fr: z.string().trim().min(1).max(80), ar: z.string().trim().max(80).default(''), on: z.boolean(), client: z.boolean().optional(), date: z.boolean().optional() });
+const MotifIn = z.object({ key: z.string().regex(/^[a-z0-9_]{1,40}$/), fr: z.string().trim().min(1).max(ADMIN_LIMITS.suiviMotifMax), ar: z.string().trim().max(ADMIN_LIMITS.suiviMotifMax).default(''), on: z.boolean(), client: z.boolean().optional(), date: z.boolean().optional() });
 const cleanMotif = (m: z.infer<typeof MotifIn>) => ({ key: m.key, fr: m.fr, ar: m.ar, on: m.on, ...(m.client ? { client: true } : {}), ...(m.date ? { date: true } : {}) });
 
 // ---------------------------------------------------------------- Bloqués

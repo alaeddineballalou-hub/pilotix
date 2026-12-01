@@ -1,7 +1,7 @@
 // Administration: users (via users.*), statuses, pay plans + monthly payslips, client delivery prices,
 // sales channels, shop settings, depots, website webhook and cron key (Meta's ad accounts: modules/social.ts).
 import { sealSetting } from '../secretbox';
-import { CONF_STATUSES, DEFAULT_CALL_SETTINGS, FOLLOW_STATUSES, SAV_STATUSES, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
+import { ADMIN_LIMITS, CONF_STATUSES, DEFAULT_CALL_SETTINGS, FOLLOW_STATUSES, SAV_STATUSES, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num } from '../db';
 import { effectiveGrid, withNewWilayas } from '../newwilayas';
@@ -62,12 +62,12 @@ export function groupOfStatus(track: 'conf' | 'follow' | 'sav', key: string): St
   return GROUP_KEYS.find((g) => STATUS_GROUPS[g].track === track && STATUS_GROUPS[g].base.includes(key)) ?? null;
 }
 
-const StatusLabel = z.object({ fr: z.string().trim().max(60).optional(), ar: z.string().trim().max(60).optional(), tone: z.enum(TONES).optional(), hidden: z.boolean().optional() });
+const StatusLabel = z.object({ fr: z.string().trim().max(ADMIN_LIMITS.statusNameMax).optional(), ar: z.string().trim().max(ADMIN_LIMITS.statusNameMax).optional(), tone: z.enum(TONES).optional(), hidden: z.boolean().optional() });
 const CustomStatus = z.object({
   key: z.string().regex(/^c_[a-z0-9_]{2,40}$/),
   track: z.enum(['conf', 'follow', 'sav']),
-  label: z.string().trim().min(1).max(60),
-  ar: z.string().trim().max(60).optional(),
+  label: z.string().trim().min(1).max(ADMIN_LIMITS.statusNameMax),
+  ar: z.string().trim().max(ADMIN_LIMITS.statusNameMax).optional(),
   tone: z.enum(TONES),
   behavesLike: z.string().min(2).max(40),
 });
@@ -247,7 +247,7 @@ const PayPlans = z.object({
   depot: z.object({ perPrepared: z.number().int().min(0) }),
   livreur: z.object({ light: z.number().int().min(0), heavy: z.number().int().min(0), heavyFromKg: z.number().min(0).max(1000) }),
 });
-const Hour = z.number().int().min(0).max(24);
+const Hour = z.number().int().min(0).max(ADMIN_LIMITS.callHourMax);
 const CallsInput = z.object({
   slots: z.array(z.object({ key: z.string().min(1).max(20), from: Hour, to: Hour })).min(1).max(6),
   tries: z.number().int().min(1).max(10),
@@ -258,7 +258,7 @@ const CallsInput = z.object({
   messageAtTry: z.number().int().min(1).max(30).optional(),
 });
 const FeeRow = z.object({ home: z.number().int().min(0).max(100_000), desk: z.number().int().min(0).max(100_000) });
-const GridName = z.string().trim().min(1).max(60);
+const GridName = z.string().trim().min(1).max(ADMIN_LIMITS.feeGridNameMax);
 export const CHANNEL_KINDS = ['sheets', 'woocommerce', 'shopify', 'youcan', 'lightfunnels', 'api', 'connector'] as const;
 const id = z.number().int().positive();
 
@@ -522,7 +522,7 @@ export const adminProcs = {
     z.object({
       id: id.optional(),
       kind: z.enum(CHANNEL_KINDS),
-      name: z.string().trim().min(2).max(80),
+      name: z.string().trim().min(ADMIN_LIMITS.channelNameMin).max(ADMIN_LIMITS.channelNameMax),
       creatorId: id.nullable().optional(),
       skuRequired: z.boolean().default(false),
       active: z.boolean().default(true),
@@ -590,7 +590,7 @@ export const adminProcs = {
   'admin.shop.save': proc(
     [],
     z.object({
-      name: z.string().trim().min(1).max(80),
+      name: z.string().trim().min(1).max(ADMIN_LIMITS.shopNameMax),
       fromWilayaId: z.number().int().min(1).max(69),
       defaultCompanyId: id.nullable(),
       // Confirmation's two (Confirmation › Réglages since 24 Nov 2026): kept as they are when left out
@@ -628,7 +628,7 @@ export const adminProcs = {
   'admin.warehouses.list': proc([], z.object({}), async (ctx) => (await ctx.db.query('SELECT * FROM warehouses WHERE archived_at IS NULL ORDER BY is_default DESC, name')).map(toWarehouse)),
   'admin.warehouses.save': proc(
     [],
-    z.object({ id: id.optional(), name: z.string().trim().min(2).max(80), wilayaId: z.number().int().min(1).max(69), commune: z.string().trim().max(120).default(''), address: z.string().trim().max(300).default(''), isDefault: z.boolean().default(false), active: z.boolean().default(true) }),
+    z.object({ id: id.optional(), name: z.string().trim().min(ADMIN_LIMITS.warehouse.nameMin).max(ADMIN_LIMITS.warehouse.nameMax), wilayaId: z.number().int().min(1).max(69), commune: z.string().trim().max(ADMIN_LIMITS.warehouse.communeMax).default(''), address: z.string().trim().max(ADMIN_LIMITS.warehouse.addressMax).default(''), isDefault: z.boolean().default(false), active: z.boolean().default(true) }),
     async (ctx, i) => {
       if (i.isDefault && !i.active) throw bad('Le dépôt par défaut doit rester actif');
       return ctx.db.tx(async (tx) => {

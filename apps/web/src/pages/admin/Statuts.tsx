@@ -1,6 +1,6 @@
 // Management → Statuts: rename (fr / ar), recolour, enable, reorder per group; add statuses that behave like a base one.
 // Also the "Appels de confirmation" card (call timing, setting calls).
-import { CONF_TONE, FOLLOW_TONE, SAV_TONE } from '@pilotix/shared';
+import { ADMIN_LIMITS, CONF_TONE, FOLLOW_TONE, SAV_TONE } from '@pilotix/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAction, useRpc } from '../../lib/query';
@@ -235,10 +235,10 @@ function StatusForm({ group, row, baseOptions, track, onClose }: { group: Group;
     >
       <div className="grid2">
         <Field label={t('admin.status.name')} hint={row?.base && row.name !== row.original ? t('admin.status.original', { name: row.original }) : undefined}>
-          <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+          <input value={name} maxLength={ADMIN_LIMITS.statusNameMax} onChange={(e) => setName(e.target.value)} />
         </Field>
         <Field label={t('admin.status.nameAr')}>
-          <input value={ar} maxLength={60} dir="rtl" onChange={(e) => setAr(e.target.value)} />
+          <input value={ar} maxLength={ADMIN_LIMITS.statusNameMax} dir="rtl" onChange={(e) => setAr(e.target.value)} />
         </Field>
       </div>
       <Field label={t('admin.status.tone')}>
@@ -314,9 +314,9 @@ export function CallsForm() {
             <div key={s.key} className="field">
               <span className="lab">{t('admin.calls.slot', { name })}</span>
               <div className="bjp-slot">
-                <input type="number" min={0} max={24} step={1} inputMode="numeric" value={s.from} aria-label={t('admin.calls.start', { name })} onChange={(e) => set('from', e.target.value)} />
+                <input type="number" min={0} max={ADMIN_LIMITS.callHourMax} step={1} inputMode="numeric" value={s.from} aria-label={t('admin.calls.start', { name })} onChange={(e) => set('from', e.target.value)} />
                 <span>{t('admin.calls.to')}</span>
-                <input type="number" min={0} max={24} step={1} inputMode="numeric" value={s.to} aria-label={t('admin.calls.end', { name })} onChange={(e) => set('to', e.target.value)} />
+                <input type="number" min={0} max={ADMIN_LIMITS.callHourMax} step={1} inputMode="numeric" value={s.to} aria-label={t('admin.calls.end', { name })} onChange={(e) => set('to', e.target.value)} />
               </div>
             </div>
           );
@@ -333,7 +333,7 @@ export function CallsForm() {
               cancelAfterNoAnswer: Math.min(30, intOf(v.cancel)),
               messageAtTry: Math.min(30, Math.max(1, intOf(v.message))),
               tries: Math.min(10, Math.max(1, intOf(v.tries))),
-              slots: v.slots.map((s) => ({ key: s.key, from: Math.min(24, intOf(s.from)), to: Math.min(24, intOf(s.to)) })),
+              slots: v.slots.map((s) => ({ key: s.key, from: Math.min(ADMIN_LIMITS.callHourMax, intOf(s.from)), to: Math.min(ADMIN_LIMITS.callHourMax, intOf(s.to)) })),
             })
           }
         >
