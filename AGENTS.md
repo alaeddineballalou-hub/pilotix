@@ -46,6 +46,7 @@ Deploy » page. During the day only if he asks, and then with the version you ch
 8. **Never hide failures.** Do not skip, delete or weaken tests, checks, logs or audit trails to make something pass. A failing check stays visible with an owner and a reason.
 9. **Measure before optimizing.** No new framework, language, service, cache or queue without a measured problem, a tested benefit, a rollback path and the owner's approval.
 10. **No engineering AI inside the product.** Pilotix runs with zero runtime dependency on development agents. Existing product AI features are preserved as they are.
+11. **New packages: check them yourself, drop any doubt** (owner, 1 Dec 2026). Before adding a package or moving one to a newer version, check: it exists on npm under that exact name (a made-up name is the « slopsquatting » trap), that version is at least 7 days old and the package at least 30 days old, at least 10,000 downloads a week, a public code page, no install script. Anything doubtful: drop it and do the work without it, one line in the change's notes. Never ask the owner about a package; the build checks the same (ledger P1-02).
 
 ## 4. Change checklist
 
