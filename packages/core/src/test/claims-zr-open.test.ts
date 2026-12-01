@@ -2,13 +2,16 @@
 // kept it open, and every « Relivrer » after came back « Relance refusée — ZR : The parcel … has already an open claim »
 // (« the delete button does not delete réclamation in ZR, that's the problem »). Now « Supprimer la réclamation »
 // deletes it at ZR too (or nothing, when ZR says no), and a new réclamation — « Relivrer » too — on a parcel ZR already
-// has one open on goes into that one as a message, never a refusal.
+// has one open on goes into that one as a message, never a refusal. And the double check (« Pilotix should always double
+// check, nothing should stuck »): a parcel already back in Nouvelles alertes for that answer goes back on the road.
 import assert from 'node:assert/strict';
 import { afterEach, before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
 import type { ClaimFound, CourierCompany } from '../couriers/types';
 import { CourierError } from '../couriers/util';
 import { zr } from '../couriers/zr';
+import { relivreSql } from '../modules/alerttouch';
+import { healOpenClaims } from '../modules/suivi';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -98,7 +101,7 @@ test('ZR’s API: the réclamation still open on a parcel — by its number, els
 
 /** A fake ZR: one réclamation open per parcel, as ZR keeps them (its ids never repeat, from one fake to the next too). */
 let n = 0;
-function fakeZr(o: { refuseDelete?: string; findOpen?: boolean; openClosed?: boolean } = {}) {
+function fakeZr(o: { refuseDelete?: string; findOpen?: boolean; openClosed?: boolean; refuseClaim?: string } = {}) {
   const open = new Map<string, ClaimFound>();
   const calls: { action: string; args: any }[] = [];
   const server = {
@@ -106,6 +109,7 @@ function fakeZr(o: { refuseDelete?: string; findOpen?: boolean; openClosed?: boo
       calls.push({ action, args });
       if (action === 'claim') {
         const item = args.claim.item;
+        if (o.refuseClaim) throw new CourierError(`ZR : ${o.refuseClaim}`);
         if (open.has(item.tracking)) throw new CourierError(openErr(item.extId));
         const extId = `zr-open-${++n}`;
         open.set(item.tracking, { extId, extRef: item.tracking, category: 'Autre', title: null, description: null, tracking: item.tracking, parcelExtId: item.extId, createdAt: new Date().toISOString(), status: 'En attente de traitement', closed: false, resolved: false, refused: false });
@@ -220,18 +224,93 @@ test('a driver’s fault made while ZR has a réclamation open keeps its own rea
   assert.deepEqual((await claimsOf(id)).map((x: any) => x.reason).sort(), ['fakeret', 'relivrer']);
 });
 
-test('ZR’s open réclamation is not found (or only a finished one): the refusal stays and the parcel is an alert again, as before', async () => {
+test('ZR’s open réclamation is not found (or only a finished one): still no refusal — the parcel stays on the road, the réclamation keeps ZR’s words', async () => {
   for (const o of [{ findOpen: false }, { openClosed: true }]) {
     const zrFake = fakeZr(o);
     const suivi = await as(EMAILS.suivi, zrFake.server);
     const id = await zrAlert();
     await call('suivi.claimCreate', suivi, { orderId: id, reason: 'late', message: 'Bonjour…' });
     const r = await relivrer(suivi, id);
-    assert.equal(r.back, true, JSON.stringify(o));
-    assert.match(r.claimError, /already an open claim/);
-    assert.equal(await followOf(id), 'alert');
+    assert.equal(r.back, false, JSON.stringify(o));
+    assert.equal(r.claimError, null, 'not « the relance did not go »');
+    assert.equal(await followOf(id), 'out_for_delivery');
+    assert.deepEqual({ ext: r.claim.extId, reason: r.claim.reason }, { ext: null, reason: 'relivrer' });
+    assert.match(r.claim.extError, /already an open claim/, 'kept, to send it again or by WhatsApp');
+    assert.ok(r.claim.notes.some((n: any) => /ZR Express a déjà une réclamation ouverte sur ce colis \(pas retrouvée/.test(n.text)));
     assert.equal(zrFake.calls.filter((c) => c.action === 'claimComment').length, 0, 'nothing written into a finished one');
   }
+});
+
+/** The state the old version left on PX1403 (1 Dec 2026, 12:20): « Relivrer » pressed by `by`, its réclamation refused
+ *  with `words`, the parcel an alert again. */
+async function oldRefusal(id: number, by: number, words: string) {
+  const co = await zrCompany();
+  await db.query(`UPDATE order_events SET at = now() - interval '20 minutes' WHERE order_id = $1 AND kind = 'follow_status' AND to_value = 'alert'`, [id]);
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES ($1, $2, 'suivi_motif', 'resolved', 'autre', 'Autre', now() - interval '10 minutes')`, [id, by]);
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES ($1, $2, 'follow_status', 'alert', 'out_for_delivery', 'Traité · Résolu · Autre', now() - interval '10 minutes' + interval '1 second')`, [id, by]);
+  await db.query(
+    `INSERT INTO claims (order_id, company_id, livreur_id, reason, details, message, channel, status, created_by, notes, created_at, updated_at, ext_error)
+     VALUES ($1, $2, NULL, 'relivrer', 'Autre — livreur impoli', 'Bonjour, merci de relivrer le colis', 'copy', 'waiting', $3, '[]', now() - interval '10 minutes', now() - interval '10 minutes', $4)`,
+    [id, co, by, words],
+  );
+  await db.query(
+    `INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, data, at) VALUES ($1, NULL, 'follow_status', 'out_for_delivery', 'alert', $2, '{"courier":"true"}', now() - interval '9 minutes')`,
+    [id, `ZR Express : Relance refusée — ${words}`],
+  );
+  await db.query(`UPDATE orders SET follow_status = 'alert', sub_status = NULL WHERE id = $1`, [id]);
+}
+
+test('the double check: a parcel already back in Nouvelles alertes for « already an open claim » goes back on the road by itself — still its agent’s save', async () => {
+  const zrFake = fakeZr();
+  const suivi = await as(EMAILS.suivi, zrFake.server);
+  const admin = await as(EMAILS.admin, zrFake.server);
+  const id = await zrAlert();
+  // ZR's open réclamation, deleted in Pilotix only before 1 Dec 2026 (REC-0412)
+  const first: any = await call('suivi.claimCreate', suivi, { orderId: id, reason: 'other', details: 'livreur impoli', message: 'Bonjour…' });
+  const co = await zrCompany();
+  await db.query('DELETE FROM claims WHERE id = $1', [first.id]);
+  await db.query(`INSERT INTO settings (key, value) VALUES ('claims_ext_gone', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify([`${co}:${first.extId}`])]);
+  await oldRefusal(id, suiviId, openErr(`zr-parcel-${id}`));
+  const ref = String((await db.query('SELECT ref FROM orders WHERE id = $1', [id]))[0].ref);
+  const r = await healOpenClaims(admin);
+  assert.ok(r.healed.includes(ref), JSON.stringify(r));
+  assert.equal(await followOf(id), 'out_for_delivery');
+  assert.equal((await db.query('SELECT sub_status FROM orders WHERE id = $1', [id]))[0].sub_status, 'alert_traitee');
+  const back = (await db.query(`SELECT user_id, from_value, note FROM order_events WHERE order_id = $1 AND kind = 'follow_status' ORDER BY at DESC, id DESC LIMIT 1`, [id]))[0];
+  assert.deepEqual({ by: Number(back.user_id), from: back.from_value }, { by: suiviId, from: 'alert' }, 'in the name of who pressed « Relivrer »');
+  assert.match(String(back.note), /Pilotix a revérifié : ZR Express a déjà une réclamation ouverte sur ce colis/);
+  assert.equal((await db.query(`SELECT ${relivreSql('o')} AS ok FROM orders o WHERE o.id = $1`, [id]))[0].ok, true, 'it counts as his « Relivrer » once delivered');
+  // its réclamation follows ZR's open one again, the message in it
+  const rows = await claimsOf(id);
+  assert.deepEqual(rows.map((c: any) => [c.reason, c.ext_id]), [['relivrer', first.extId]]);
+  assert.equal(zrFake.calls.filter((c) => c.action === 'claimComment').at(-1)?.args.extId, first.extId);
+  assert.deepEqual(await gone(), []);
+  // once is enough
+  assert.ok(!(await healOpenClaims(admin)).healed.includes(ref));
+});
+
+test('the double check leaves real alerts alone: a real refusal, an alert worked on since, and ZR saying no again', async () => {
+  const zrFake = fakeZr();
+  const admin = await as(EMAILS.admin, zrFake.server);
+  // a real refusal
+  const real = await zrAlert();
+  await oldRefusal(real, suiviId, 'ZR : Colis déjà clôturé');
+  // « already an open claim », but the agent called the customer since: his alert to work
+  const worked = await zrAlert();
+  await oldRefusal(worked, suiviId, openErr(`zr-parcel-${worked}`));
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES ($1, $2, 'call', NULL, 'no_answer', NULL, now() - interval '1 minute')`, [worked, suiviId]);
+  const r = await healOpenClaims(admin);
+  assert.deepEqual([await followOf(real), await followOf(worked)], ['alert', 'alert']);
+  assert.equal(r.healed.length, 0);
+  // nothing open at ZR any more, and ZR says no to the new one: a real refusal, the alert stays
+  const refusing = fakeZr({ refuseClaim: 'Colis déjà clôturé' });
+  const admin2 = await as(EMAILS.admin, refusing.server);
+  const again = await zrAlert();
+  await oldRefusal(again, suiviId, openErr(`zr-parcel-${again}`));
+  const ref = String((await db.query('SELECT ref FROM orders WHERE id = $1', [again]))[0].ref);
+  const r2 = await healOpenClaims(admin2);
+  assert.ok(r2.refused.includes(ref));
+  assert.equal(await followOf(again), 'alert');
 });
 
 test('« Supprimer la réclamation »: deleted at ZR too, then « Relivrer » works; ZR says no: nothing deleted; never sent to ZR: Pilotix only', async () => {

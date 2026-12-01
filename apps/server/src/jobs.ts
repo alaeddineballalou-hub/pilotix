@@ -74,6 +74,9 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       if (bad.length) new Logger('Courier sync').warn(`${tag} ${bad.length} problem(s): ${bad.slice(0, 20).join(' | ')}`);
       const on = r?.oldNotes;
       if (on?.filled || on?.notFound) new Logger('Courier sync').log(`${tag} old « Statut » history lines: ${on.filled} given the courier's words, ${on.notFound} not found at the courier`);
+      // the double check: parcels back in alerts only because the courier already had a réclamation open on them
+      const re = r?.reopened;
+      if (re?.healed?.length || re?.refused?.length) new Logger('Courier sync').log(`${tag} « already an open claim » alerts: back on the road ${re.healed.join(', ') || '—'}; really refused ${re.refused.join(', ') || '—'}`);
       return r;
     }
     // the last 3 days (Algeria time): yesterday's results are final only the next day

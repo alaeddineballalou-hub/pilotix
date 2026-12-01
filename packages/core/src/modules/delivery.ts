@@ -1690,6 +1690,9 @@ export const deliveryProcs = {
     // the companies' payments (ZR): read existing requests and import paid statements; never request payment here
     // Suivi › Bloqués: a parcel still without news 2 days after it was « bloqué »: a claim to its company by itself
     if (!i.fast && !i.companyId && ctx.session.isAdmin) await step('Bloqués : réclamations', () => import('./suivi').then((m) => m.stuckAutoClaims(ctx)), null);
+    // the double check: a parcel sent back to Nouvelles alertes only because the company already had a réclamation open
+    // on it (« already an open claim ») was never refused — back on the road (the owner, 1 Dec 2026)
+    const reopened = !i.fast && !i.companyId && ctx.session.isAdmin ? await step('Relances déjà chez la société', () => import('./suivi').then((m) => m.healOpenClaims(ctx)), null) : null;
     const payments = i.companyId || !ctx.session.isAdmin ? [] : await step('Paiements des sociétés', () => import('./courierpay').then((m) => m.payRunAll(ctx)), [] as any[]);
     return {
       companies: out,
@@ -1699,6 +1702,7 @@ export const deliveryProcs = {
       payments,
       steps,
       ...(oldNotes ? { oldNotes } : {}),
+      ...(reopened?.healed.length || reopened?.refused.length ? { reopened } : {}),
     };
   }),
 
