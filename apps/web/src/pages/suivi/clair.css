@@ -54,6 +54,13 @@
 .svc-trk { font-variant-numeric: tabular-nums; letter-spacing: .01em; }
 .svc-trkl { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .svc-trkl span:first-child { color: var(--ink); font-weight: 600; }
+/* « Commune, Wilaya » under the customer (the owner, 1 Dec 2026); the commune alone red when the company asks to fix it */
+.svc-place { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; font-size: 12px; font-weight: 600; color: var(--muted); }
+.svc-place > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.svc-place .bji { flex: none; width: 13px; height: 13px; }
+.svc-place .svc-bad { color: #D92D20; font-weight: 700; }
+[data-theme='dark'] .svc-place .svc-bad { color: #FDA29B; }
+.svc-tbl .svc-place { max-width: 190px; }
 .svc-chev { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--muted); transition: transform .15s; }
 .svc-chev .bji { width: 14px; height: 14px; transform: rotate(-90deg); }
 .svc-chev.on { background: var(--c-accent-grad, #F7A823); color: #fff; }

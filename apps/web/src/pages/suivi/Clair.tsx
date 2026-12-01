@@ -217,6 +217,28 @@ export interface ClairHandlers {
   canWork: (o: ClairRow) => boolean;
 }
 
+/** Where the parcel goes, on every card and line: « Commune, Wilaya » (the owner, 1 Dec 2026: « the card should show
+ *  commune and wilaya »); a bureau says so first. `bad`: the company asks to fix the commune — the commune alone in red,
+ *  the wilaya stays as it is (the owner, 1 Dec 2026: « show only in red the commune »). */
+export function Place({ o, bad }: { o: ClairRow; bad?: boolean }) {
+  const { t } = useTranslation();
+  const c = o.commune?.trim() ?? '';
+  const w = o.wilayaId ? wilayaName(o.wilayaId) : '';
+  if (!c && !w) return null;
+  const desk = o.isStopdesk ? t('suivi.courier.desk') : '';
+  return (
+    <span className="svc-place" title={[desk, [c, w].filter(Boolean).join(', '), o.address].filter(Boolean).join(' · ')}>
+      <Icon name="mappin" />
+      <span dir="auto">
+        {desk && `${desk} · `}
+        {c && <span className={bad ? 'svc-bad' : undefined}>{c}</span>}
+        {c && w ? ', ' : ''}
+        {w}
+      </span>
+    </span>
+  );
+}
+
 /** Call and WhatsApp, round (they ask how, like Confirmation; a call is written on the order). */
 export function CallMsg({ o }: { o: ClairRow }) {
   const { t } = useTranslation();
@@ -262,7 +284,8 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
   const v = drawnAs(tab);
   const cols: { k: string; l: string; cls?: string }[] =
     v === 'alertes_new'
-      ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'wilaya', l: t('suivi.col.wilaya'), cls: 'svc-hide-tb' }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'time', l: t('suivi.clair.time'), cls: 'num' }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
+      ? // (no « Wilaya » column: « Commune, Wilaya » is under the customer on every list, the owner, 1 Dec 2026)
+        [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'time', l: t('suivi.clair.time'), cls: 'num' }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
       : tab === 'alertes_encours'
         ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'tries', l: t('suivi.clair.triesCol') }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
         : tab === 'resolus'
@@ -304,6 +327,7 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
               // a manager's list: who has the alert, under the customer (✕ takes it back)
               <span className="svc-cli-t">
                 <b>{o.customerName}</b>
+                <Place o={o} bad={v === 'alertes_new' && fixOf(reason) === 'commune'} />
                 {who.storeSide && o.followAgencyId ? (
                   // an alert of the store's agency: the agency, never its agent (owner's rule, 26 Nov 2026)
                   <span className="svc-agent">
@@ -318,12 +342,13 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
                 )}
               </span>
             ) : (
-              <b>{o.customerName}</b>
+              <span className="svc-cli-t">
+                <b>{o.customerName}</b>
+                <Place o={o} bad={v === 'alertes_new' && fixOf(reason) === 'commune'} />
+              </span>
             )}
           </span>
         );
-      case 'wilaya':
-        return wilayaName(o.wilayaId);
       case 'product':
         return <span className="svc-clamp">{namesOf(o.items)}</span>;
       case 'amount':
@@ -564,6 +589,9 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
               <div className="svc-card-s svc-trkl" title={o.ref}>
                 <span className="ltr">{trackOf(o) || o.ref}</span>
                 <span className="ltr">{o.phone}</span>
+              </div>
+              <div className="svc-card-s">
+                <Place o={o} bad={fx === 'commune'} />
               </div>
               <div className="svc-card-s"><LastCallCell at={o.lastRecordedCallAt} labelled /></div>
               {v === 'alertes_new' && (
