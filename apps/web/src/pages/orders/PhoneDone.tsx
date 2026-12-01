@@ -928,9 +928,12 @@ function OrderRow({ o, kind, coKind, fee, why, lost, act, resp, showLastCall }: 
         </span>
         {lost ? (
           <>
-            <span className="pxn-why" dir="auto">
-              {t('orders.ph.quote', { v: lostLabel(t, lost.type, lost.reason) })}
-            </span>
+            {/* the reason, unless the status already says it (« Faux numéro », « Doublon »…) */}
+            {lostLabel(t, lost.type, lost.reason) !== t(`status.conf.${o.confStatus}`) && (
+              <span className="pxn-why" dir="auto">
+                {t('orders.ph.quote', { v: lostLabel(t, lost.type, lost.reason) })}
+              </span>
+            )}
             {/* what the team wrote when it cancelled (the owner, 1 Dec 2026) */}
             {lost.note && (
               <span className="pxn-tn" dir="auto">

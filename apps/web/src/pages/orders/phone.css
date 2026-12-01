@@ -138,7 +138,7 @@ button.pxn-tr:focus-visible { outline: 2px solid #F7A823; outline-offset: -2px; 
 .pxn-bars li > div .pxn-bt i { background: var(--muted); opacity: .4; }
 .pxn-bars li > div .pxn-bl > span { color: var(--muted); }
 /* Annulé › À la confirmation: the owner's 4 types as an accordion (design 4 « Accordéon », 1 Dec 2026) */
-.pxn-acc-i { flex: none; align-self: center; width: 16px; height: 16px; display: inline-grid; place-items: center; color: var(--muted); }
+.pxn-bl > .pxn-acc-i { flex: none; align-self: center; width: 16px; height: 16px; display: inline-grid; place-items: center; color: var(--muted); overflow: visible; }
 .pxn-acc-i .bji, .pxn-acc-i svg { width: 16px; height: 16px; display: block; }
 .pxn-acc-i > i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
 .pxn-acc-sub { margin: 0 0 4px; padding-inline-start: 24px; }
