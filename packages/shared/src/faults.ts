@@ -28,7 +28,8 @@ export type FaultMoment = (typeof FAULT_MOMENTS)[number];
 
 /** What an agent picks, by subject (never by team: who is responsible is Pilotix's job). */
 export const FAULT_GROUPS = [
-  { key: 'client', icon: 'user', reasons: ['changed_mind', 'no_money', 'elsewhere', 'fake', 'absent', 'refuses_fee'] },
+  // duplicate: the same order twice (the owner, 1 Dec 2026: « in Annuler we mark doublon as a reason »)
+  { key: 'client', icon: 'user', reasons: ['duplicate', 'changed_mind', 'no_money', 'elsewhere', 'fake', 'absent', 'refuses_fee'] },
   { key: 'address', icon: 'map-pin', reasons: ['wrong_commune', 'wrong_address', 'wrong_phone', 'home_desk'] },
   { key: 'article', icon: 'package', reasons: ['wrong_variant', 'wrong_qty', 'wrong_item', 'missing_part', 'broken'] },
   { key: 'price', icon: 'wallet', reasons: ['price_ad', 'price_call'] },
@@ -60,6 +61,8 @@ export const FAULT_FIXED: Partial<Record<FaultReason, FaultTeam>> = {
   wrong_item: 'depot',
   price_ad: 'pub',
   price_call: 'confirmation',
+  // the same order confirmed twice: Confirmation's (the owner's choice, 1 Dec 2026)
+  duplicate: 'confirmation',
   livreur_no_call: 'livreur',
   fake_absent: 'livreur',
   lost: 'societe',
@@ -78,7 +81,7 @@ export const FAULT_FIXED: Partial<Record<FaultReason, FaultTeam>> = {
 export const FAULT_SEEN = new Set<FaultReason>(['wrong_variant', 'wrong_qty', 'wrong_item', 'missing_part', 'broken', 'not_working', 'bad_quality', 'size_wrong']);
 
 /** The reasons agents pick most, shown first: a parcel not taken (Suivi, a return)… */
-export const FAULT_FREQUENT: FaultPickReason[] = ['changed_mind', 'no_money', 'wrong_commune', 'wrong_variant', 'fake_absent', 'elsewhere'];
+export const FAULT_FREQUENT: FaultPickReason[] = ['duplicate', 'changed_mind', 'no_money', 'wrong_commune', 'wrong_variant', 'fake_absent', 'elsewhere'];
 /** …and after delivery (SAV): the parcel is in the customer's hands */
 export const FAULT_FREQUENT_SAV: FaultPickReason[] = ['wrong_variant', 'missing_part', 'broken', 'bad_quality', 'not_working', 'wrong_qty'];
 

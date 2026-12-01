@@ -56,7 +56,8 @@
     "alert_ignored": "Alert not handled in time",
     "not_matching": "« Does not match »",
     "pilotix_bug": "Pilotix error",
-    "other": "Other"
+    "other": "Other",
+    "duplicate": "Duplicate (ordered twice)"
   },
   "moment": {
     "return": "Return",

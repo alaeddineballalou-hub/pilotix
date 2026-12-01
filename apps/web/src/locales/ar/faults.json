@@ -56,7 +56,8 @@
     "alert_ignored": "لم يُعالَج التنبيه في الوقت",
     "not_matching": "« غير مطابق »",
     "pilotix_bug": "خطأ من بيلوتيكس",
-    "other": "أخرى"
+    "other": "أخرى",
+    "duplicate": "طلب مكرر (طلب مرتين)"
   },
   "moment": {
     "return": "مرتجع",

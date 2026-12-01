@@ -22,6 +22,7 @@ import { eventText } from '../orders/OrderCard';
 import { AlertTodo, CoBadge, Journey, tipKey, type PExtra } from './PhoneSuivi';
 import { namesOf, trackOf, variantsOf } from '../../lib/items';
 import { ModifyMenu } from './ModifyMenu';
+import { OrderNotes } from '../orders/OrderNotes';
 import { SwapInZr } from './SwapZrSpace';
 import './clair.css';
 
@@ -799,6 +800,9 @@ export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivre
         </span>
         <Journey o={o} label={reason} />
         <AlertTodo o={o} x={x} reason={reason} onAgain={onRelivrer} />
+        {/* the notes for the team and the livreur, saved with « Enregistrer la note », as in Confirmation (the owner, 1 Dec
+            2026; the phone's parcel page has them too) */}
+        <OrderNotes key={o.id} order={o} />
       </section>
       <section className="svc-pr">
         <div className="svc-prod">

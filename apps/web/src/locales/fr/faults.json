@@ -56,7 +56,8 @@
     "alert_ignored": "Alerte pas traitée à temps",
     "not_matching": "« Ne correspond pas »",
     "pilotix_bug": "Erreur de Pilotix",
-    "other": "Autre"
+    "other": "Autre",
+    "duplicate": "Doublon (commande en double)"
   },
   "moment": {
     "return": "Retour",

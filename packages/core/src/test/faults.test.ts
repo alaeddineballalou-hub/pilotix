@@ -52,6 +52,10 @@ test('commune, address, phone: whoever wrote it last (the depot after the confir
   assert.equal(decide('wrong_address', facts({ last: { address: { user: 12, depot: false, at: 12 * DAY } } })).team, 'confirmation');
 });
 
+test('« Doublon » (the same order twice, Suivi › Annuler): Confirmation, the agent who confirmed it (the owner, 1 Dec 2026)', () => {
+  assert.deepEqual(decide('duplicate', facts()), { team: 'confirmation', personId: 11, personLabel: null });
+});
+
 test('wrong colour: the order says what the customer got → Confirmation; something else → Dépôt (who prepared it)', () => {
   assert.deepEqual(decide('wrong_variant', facts(), { variant: 'gris' }), { team: 'confirmation', personId: 11, personLabel: null });
   assert.deepEqual(decide('wrong_variant', facts(), { variant: 'Bleu' }), { team: 'depot', personId: 21, personLabel: null });
