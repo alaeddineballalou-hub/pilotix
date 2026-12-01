@@ -317,6 +317,14 @@ old inline checks for every set of roles, and refuses a new inline copy of these
 **Server checks outside `proc` roles / `rightsGate`**: `server/api.ts:841`, `:1284`, `:1406` (`req.session.isAdmin`),
 `server/api.ts:1389` (`core.hasRole(…, 'marketer')`), `server/mcp.ts:364`.
 
+**C-04c1 (1 Dec 2026): who may run each action, in one file written by the code.** `docs/access-matrix.md` comes from
+`core/accessmatrix.ts`: every action of `REGISTRY` with the roles that pass `rpc.ts › dispatch`'s role check alone
+(what a role includes counted), the rights `rightsGate` asks (`PAGE_PROCS` + `PROC_RIGHTS`, « depends on the call » for
+the rules that read the call), and `RIGHTS`' default roles. `core/src/test/accessmatrix.test.ts` fails when the file
+differs from the code, checks each cell against `dispatch`'s own test (`hasAnyRole`) for every action × role, and the
+rights against `rightsNeeded`. No check moved yet: the 716 hand-written `proc([…])` lists → C-04c2, the checks above
+and the web → C-04c3.
+
 ## 7. Feature flags and plans (for C-05)
 
 Canonical: `shared/features.ts` `FEATURES` :20, `featureOn` :55, `effectiveFeatures` :67, `PROC_FEATURES` :138,

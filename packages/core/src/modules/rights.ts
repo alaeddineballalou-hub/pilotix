@@ -481,7 +481,7 @@ export const PROC_RIGHTS: Record<string, Need> = {
  * Whole pages whose actions are their own: the page's right (or one of the pages that use them) for every one of them.
  * The first prefix that matches decides.
  */
-const PAGE_PROCS: readonly (readonly [prefix: string, right: string | readonly string[], except?: readonly string[]])[] = [
+export const PAGE_PROCS: readonly (readonly [prefix: string, right: string | readonly string[], except?: readonly string[]])[] = [
   ['sav.', 'page:sav'],
   ['pos.', 'page:pos'],
   ['rdv.', 'page:rendezvous'],
