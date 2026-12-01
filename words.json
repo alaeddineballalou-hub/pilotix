@@ -1,0 +1,333 @@
+{
+ "note": "Plain words for the « Development Pilotix » page (owner's artifact). Written by Claude for the owner; the hourly task « Pilotix — page Développement » adds a line for every new or changed task or question. hash = the plan text the line was written for (scripts/devpage-state.mjs).",
+ "sections": {
+  "C": "Clean-up: one place for each rule",
+  "P0": "Phase 0 · Safety net",
+  "S": "Systems track · the 15 ideas",
+  "P1": "Phase 1 · Security, who sees what",
+  "P2": "Phase 2 · Orders, stock and money",
+  "P3": "Phase 3 · Make the checks permanent",
+  "P4": "Phase 4 · Speed",
+  "P5": "Phase 5 · Growth"
+ },
+ "tasks": {
+  "C-01": {
+   "hash": "48c3835aa0b7",
+   "words": "List every rule written in more than one place, and the code nobody uses"
+  },
+  "C-02": {
+   "hash": "b6f67a8b9ac7",
+   "words": "Remove the code nobody uses"
+  },
+  "C-02b": {
+   "hash": "b1f9f51edb9f",
+   "words": "Remove the add-on packages nobody uses"
+  },
+  "C-03": {
+   "hash": "07670bf4a096",
+   "words": "Order statuses: one place for the list and the moves"
+  },
+  "C-03a": {
+   "hash": "8b9ddac4dbc7",
+   "words": "Status groups read from one shared list"
+  },
+  "C-03b": {
+   "hash": "b8a1a535c83e",
+   "words": "Delivery moves (from → to, and who may do it) in one table"
+  },
+  "C-03c": {
+   "hash": "e2c128d70ab1",
+   "words": "Check status changes made outside the normal path"
+  },
+  "C-03c-fix": {
+   "hash": "28dfe6905fbd",
+   "words": "Fix what that check found: messages when stock comes back, on a swap, and undoing a return"
+  },
+  "C-03c-fix2": {
+   "hash": "df6871c6e103",
+   "words": "« Annuler le swap » puts the parcel back in the right warehouse"
+  },
+  "C-03d": {
+   "hash": "692759c72f9f",
+   "words": "Status lists inside the database queries read the shared list"
+  },
+  "C-03d2": {
+   "hash": "0cc4c287aa2c",
+   "words": "Status lists inside the code read the shared list"
+  },
+  "C-03e": {
+   "hash": "1b0538153754",
+   "words": "Confirmation moves (from → to, and who may do it) in one table"
+  },
+  "T-01": {
+   "hash": "9e4cb7cd9c68",
+   "words": "Fix two tests that failed on the 1st of the month"
+  },
+  "C-03f": {
+   "hash": "780319c8364d",
+   "words": "The « active order » and double-order check in one place"
+  },
+  "C-04": {
+   "hash": "89259149fd1e",
+   "words": "Permissions: who may do what, in one place"
+  },
+  "C-04a": {
+   "hash": "fe5376b72218",
+   "words": "« Shop owner » and « manager » checks use one helper"
+  },
+  "C-04b": {
+   "hash": "424d031fe3e1",
+   "words": "The other role checks use the same helpers"
+  },
+  "C-04c": {
+   "hash": "e2a76e3a82b9",
+   "words": "One « role × action » list for the server and the screens"
+  },
+  "C-04c1": {
+   "hash": "141682076b2c",
+   "words": "The « who may do what » list, written by the code itself"
+  },
+  "C-04c2": {
+   "hash": "5a7b81ba5a70",
+   "words": "Role lists named once and shared"
+  },
+  "C-04c3": {
+   "hash": "71a93ad3c900",
+   "words": "Server checks outside the actions read the same list"
+  },
+  "C-05": {
+   "hash": "ab2ce0c45a5e",
+   "words": "Features on/off per shop in one place"
+  },
+  "C-05b": {
+   "hash": "b5561313c156",
+   "words": "Control room « Menus » of agencies and marketers follow the server's rule"
+  },
+  "C-06": {
+   "hash": "10a043d8de20",
+   "words": "Same request shapes for the server and the screens"
+  },
+  "C-06a": {
+   "hash": "b984be3c4bec",
+   "words": "One boutique's answers typed once"
+  },
+  "C-06b": {
+   "hash": "fdf1e08494d4",
+   "words": "« Toutes les boutiques » answers typed once"
+  },
+  "C-06c": {
+   "hash": "83e79bdc236b",
+   "words": "Plan form limits read from one place"
+  },
+  "C-06d": {
+   "hash": "e1b3776b7f9a",
+   "words": "Agency price limits in one place"
+  },
+  "C-06e": {
+   "hash": "6efc122fd7c4",
+   "words": "Sign-up and login form limits in one place"
+  },
+  "C-06f": {
+   "hash": "e8220e4e1711",
+   "words": "Form limits on the other pages in one place"
+  },
+  "C-07": {
+   "hash": "de3a8e379c19",
+   "words": "Reserved stock counted in one place"
+  },
+  "C-08": {
+   "hash": "20345882ecac",
+   "words": "Commissions and plan fees: one formula"
+  },
+  "C-09": {
+   "hash": "3506ca91f6aa",
+   "words": "Delivery companies: one list of what each one can do"
+  },
+  "P0-01": {
+   "hash": "b621113d0ca8",
+   "words": "Map of the whole system"
+  },
+  "P0-02": {
+   "hash": "dc581e8f0ba5",
+   "words": "First measures of how things are today"
+  },
+  "P0-03": {
+   "hash": "2a4651385441",
+   "words": "Ranked list of the problems found"
+  },
+  "P0-04": {
+   "hash": "5e24370397c1",
+   "words": "Write who owns each rule, and the missing commands"
+  },
+  "P0-05": {
+   "hash": "edbd85dd5a57",
+   "words": "One command that starts a test copy of Pilotix on the PC"
+  },
+  "P0-06": {
+   "hash": "5a17f03377f5",
+   "words": "Restore test: bring a backup back and time it (goal: back in 2 h, lose 15 min at most)"
+  },
+  "P0-07": {
+   "hash": "db3da33f8a77",
+   "words": "Alerts to your WhatsApp: errors, failed jobs, courier sync stuck, database down"
+  },
+  "P0-08": {
+   "hash": "0db83ac05c20",
+   "words": "Automatic test of an order's journey on every change"
+  },
+  "P0-09": {
+   "hash": "e9638d97427a",
+   "words": "Pictures of the main screens before big changes"
+  },
+  "P0-10": {
+   "hash": "24ece65724d5",
+   "words": "Turn what was found into the next phases' tasks"
+  },
+  "S-07a": {
+   "hash": "3c90aaad49e8",
+   "words": "Replication 1: copy the database's changes to Backblaze every 5 minutes"
+  },
+  "S-07b": {
+   "hash": "f8558d3270d1",
+   "words": "Replication 2: a live copy on a second server (not chosen for now)"
+  },
+  "S-15": {
+   "hash": "6b7b628ada96",
+   "words": "Observability: numbers and errors that survive a restart"
+  },
+  "S-04": {
+   "hash": "b891ec246f5c",
+   "words": "Rate limiting: hard limits so bots cannot flood the order form"
+  },
+  "S-12": {
+   "hash": "e0859cb1e6ec",
+   "words": "Idempotency: the same request twice does one thing only"
+  },
+  "S-11": {
+   "hash": "39505114b531",
+   "words": "Message queues: background jobs in their own program"
+  },
+  "S-14": {
+   "hash": "80a115977e90",
+   "words": "Circuit breakers: stop calling a service that is down"
+  },
+  "S-06": {
+   "hash": "19e4728fd7f4",
+   "words": "Indexing: find and fix slow searches"
+  },
+  "S-03": {
+   "hash": "b38b4460a12e",
+   "words": "Caching: measure the caches we already have"
+  },
+  "S-02": {
+   "hash": "3bf0d87edcae",
+   "words": "CDN: measure Cloudflare and page speed"
+  },
+  "S-10": {
+   "hash": "2e6cd0822f88",
+   "words": "Eventual consistency: show which numbers can be a little late"
+  },
+  "S-05": {
+   "hash": "23470c710052",
+   "words": "Horizontal scaling: able to run 2 copies of Pilotix"
+  },
+  "S-01": {
+   "hash": "f3db7350edb0",
+   "words": "Load balancing: share the work between the copies"
+  },
+  "S-08": {
+   "hash": "5dc0f2e192f1",
+   "words": "Sharding: a written design only"
+  },
+  "S-09": {
+   "hash": "0cfbd03bb944",
+   "words": "Consistent hashing: a written design only"
+  },
+  "S-13": {
+   "hash": "a91d3a78baf7",
+   "words": "Microservices: keep one app, on purpose"
+  },
+  "P1-*": {
+   "hash": "82ddfc2349c4",
+   "words": "Phase 1 tasks (security, who sees what) — written after Phase 0"
+  },
+  "P2-*": {
+   "hash": "d9dac63153e9",
+   "words": "Phase 2 tasks (orders, stock, money) — written after Phase 0"
+  },
+  "P3-*": {
+   "hash": "fe66d74ecdbb",
+   "words": "Phase 3 tasks (make the checks permanent) — written after Phase 0"
+  },
+  "P4-*": {
+   "hash": "f75272331576",
+   "words": "Phase 4 tasks (speed) — written after Phase 0"
+  }
+ },
+ "decisions": {
+  "D1": {
+   "hash": "26e2c944f9ed",
+   "words": "How often the autopilot works. You chose: nonstop, a run every 30 minutes, 90 minutes max per task."
+  },
+  "D2": {
+   "hash": "50ceaa929f53",
+   "words": "A real backup file for the restore test. Done: a copy is on your PC, never sent anywhere."
+  },
+  "D3": {
+   "hash": "b85e10f0b2f5",
+   "words": "Where alerts go. You chose WhatsApp."
+  },
+  "D4": {
+   "hash": "7fbc6107ba54",
+   "words": "The Algerian privacy law (18-07). You chose: skip the privacy tasks for now."
+  },
+  "D5": {
+   "hash": "1693cb993ca0",
+   "words": "Lock main behind reviews? You chose: keep pushing to main after checks and review."
+  },
+  "D6": {
+   "hash": "d0185156c8b2",
+   "words": "Two Redis test files were in the code. You said they were test data: removed."
+  },
+  "D7": {
+   "hash": "4779fbff10ae",
+   "words": "Backups were only on the server. You set up Backblaze: the copy is outside the server since 1 Dec 2026."
+  },
+  "D8": {
+   "hash": "b74e752d8ddd",
+   "words": "Send « confirmed » when stock comes back for a « sans stock » order. Done."
+  },
+  "D9": {
+   "hash": "1762986b8ee3",
+   "words": "Message the customer who receives a swapped parcel. Done."
+  },
+  "D10": {
+   "hash": "f3787ea0f268",
+   "words": "Undoing a return that already released « sans stock » orders. Done, safely."
+  },
+  "D11": {
+   "hash": "e6b31feb928c",
+   "words": "Status lists that look the same but answer differently. Kept as they are, no change for shops."
+  },
+  "D12": {
+   "hash": "e5f0112fb7d1",
+   "words": "« Active order » checks wider than the double-order check. Kept as they are."
+  },
+  "D13": {
+   "hash": "1e441d5f7790",
+   "words": "Control room « Menus » for agencies and marketers. You chose A: follow the server's rule."
+  },
+  "D14": {
+   "hash": "b8649ae0c738",
+   "words": "Caisse › Toutes les boutiques « Livreurs » total. You chose: keep it as it is."
+  },
+  "D15": {
+   "hash": "faea4eb97c15",
+   "words": "Agency bonus box above 1 000 000 orders. You chose A: the box stops at 1 000 000."
+  },
+  "D16": {
+   "hash": "b422c779e431",
+   "words": "Your « lose 15 minutes at most » limit. You chose A: changes copied to Backblaze every 5 minutes, no new server."
+  }
+ }
+}
