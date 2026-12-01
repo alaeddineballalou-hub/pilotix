@@ -963,7 +963,10 @@ async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null): Prom
   const me = ctx.session.profile.id;
   const nowIso = new Date(ctx.now()).toISOString();
   const reasonText = REASON_FR[cur.reason] ?? cur.reason;
-  const description = [cur.details.trim() || reasonText, `Commande ${o.ref} · suivi ${o.tracking}`, `Client : ${o.customer_name ?? ''} ${o.phone ?? ''}`.trim()].join('\n');
+  const orderLine = `Commande ${o.ref} · suivi ${o.tracking}`;
+  const clientLine = `Client : ${o.customer_name ?? ''} ${o.phone ?? ''}`.trim();
+  // never over what the courier takes (ZR: 500 characters, Pilotix sent up to 2000 before 1 Dec 2026)
+  const description = claimApiText(cur.details.trim() || reasonText, orderLine, clientLine);
   let sent: ClaimSent | null = null;
   let error: string | null = null;
   try {
@@ -983,7 +986,8 @@ async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null): Prom
   const openThere = !!error && OPEN_CLAIM.test(error);
   if (openThere) {
     const head = cur.details.trim() && cur.details.trim() !== reasonText ? `${reasonText} : ${cur.details.trim()}` : reasonText;
-    const joined = await joinOpenClaim(ctx, cur, { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null }, [head, ...description.split('\n').slice(1)].join('\n'));
+    // the order and client lines once (details written on several lines were repeated before)
+    const joined = await joinOpenClaim(ctx, cur, { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null }, claimApiText(head, orderLine, clientLine));
     if (joined) return joined;
   }
   const name = cur.companyName ?? 'La société';
@@ -1004,6 +1008,25 @@ async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null): Prom
   if (error && !openThere && cur.reason === 'relivrer') await relanceRefused(ctx, cur.orderId, error);
   ctx.emit({ type: 'order', id: cur.orderId ?? undefined });
   return getClaim(ctx.db, cid);
+}
+
+/** ZR's API takes 2 to 500 characters for a réclamation's text (its documentation, checked 1 Dec 2026); ZR is the only
+ *  courier with a réclamation API. */
+export const CLAIM_API_MAX = 500;
+
+/** The text of a réclamation sent through a courier's API: what is asked, then the order and client lines, at most
+ *  CLAIM_API_MAX characters. A longer ask is cut to fit (« … »), never the order and client lines after it. */
+export function claimApiText(what: string, ...lines: string[]): string {
+  // never half of a character written with two (an emoji)
+  const clip = (s: string, n: number) => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+  const tail = lines.map((l) => l.trim()).filter(Boolean).join('\n');
+  const ask = what.trim();
+  const all = [ask, tail].filter(Boolean).join('\n');
+  if (all.length <= CLAIM_API_MAX) return all;
+  // the line break and « … » take 2
+  const room = CLAIM_API_MAX - tail.length - 2;
+  if (room < 20) return `${clip(all, CLAIM_API_MAX - 1)}…`;
+  return `${clip(ask, room)}…\n${tail}`;
 }
 
 // ---------------------------------------------------------------- claims as a note (EcoTrack, NOEST, Zimou)
@@ -1243,13 +1266,16 @@ async function syncClaims(ctx: Ctx, onlyId?: number) {
       const parts: string[] = [];
       // the conversation: each message once, in its own time; ours are kept apart from the courier's answers
       let answer: string | null = null;
+      // a message's id at the courier, never the réclamation's own: ZR gives that one back for a message it gets, and it
+      // was kept as the message's before 1 Dec 2026 (the message read back then showed a second time)
+      const idOf = (n: ClaimNote) => (n.ext?.id && n.ext.id.toLowerCase() !== String(r.ext_id).toLowerCase() ? n.ext.id : null);
       for (const m of st.messages ?? []) {
         const ours = mine(m);
         if (!ours) answer = `${m.by ? `${m.by} : ` : ''}${m.text}`;
         // already in the history: read before, or one Pilotix sent itself (its relance line)
-        const had = notes.find((n) => (n.ext?.id && n.ext.id === m.id) || (ours && n.userId != null && !n.ext?.id && /^Relance/.test(n.text ?? '') && n.text.trim().endsWith(m.text.trim())));
+        const had = notes.find((n) => (idOf(n) !== null && idOf(n) === m.id) || (ours && n.userId != null && !idOf(n) && /^Relance/.test(n.text ?? '') && n.text.trim().endsWith(m.text.trim())));
         if (had) {
-          if (!had.ext?.id) had.ext = { ...(had.ext ?? { mine: true }), id: m.id, mine: true };
+          if (!idOf(had)) had.ext = { ...(had.ext ?? { mine: true }), id: m.id, mine: true };
           continue;
         }
         notes.push({

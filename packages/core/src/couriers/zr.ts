@@ -29,6 +29,8 @@ const STATUSES: CourierAdapter['statuses'] = {
 
 const h = (c: CourierCompany) => ({ 'X-Api-Key': String(c.secret.api_key ?? '').trim(), 'X-Tenant': String(c.secret.tenant ?? '').trim() });
 const url = (c: CourierCompany, path: string) => baseUrl(c, 'https://api.zrexpress.app', '/api/v1') + path;
+/** ZR takes at most 500 characters for a réclamation's text (its API documentation, checked 1 Dec 2026). */
+const CLAIM_TEXT_MAX = 500;
 /** ZR's label format: a6 (one 10 × 15 cm label per page) or a4 (four per page) */
 const labelFormat = (c: CourierCompany) => (/^a4$/i.test(String(c.settings.label_format ?? '').trim()) ? 'a4' : 'a6');
 
@@ -1023,7 +1025,9 @@ export const zr: CourierAdapter = {
     const r = await http(c.name, url(c, '/claims'), {
       method: 'POST',
       headers: h(c),
-      json: { categoryId, title: cut(`${i.reasonText} · ${i.item.tracking}`, 100), description: cut(i.description, 2000), parcelId },
+      // ZR takes 2 to 100 characters for the title, 2 to 500 for the text (its API documentation, checked 1 Dec 2026;
+      // Pilotix fits its text before, see claimApiText — this cut is only the last guard)
+      json: { categoryId, title: cut(`${i.reasonText} · ${i.item.tracking}`, 100), description: cut(i.description, CLAIM_TEXT_MAX), parcelId },
     });
     const id = r?.id || (typeof r === 'string' ? r : null);
     if (!id) throw new CourierError('ZR n’a pas renvoyé de numéro de réclamation');
@@ -1040,8 +1044,11 @@ export const zr: CourierAdapter = {
   async claimComment(c, extId, text) {
     needKeys(c, 'api_key', 'tenant');
     const r = await http(c.name, url(c, `/claim-comments/${encodeURIComponent(extId)}`), { method: 'PATCH', headers: h(c), json: { claimId: extId, comment: cut(text, 2000) } });
-    // ZR's id for the comment: Pilotix knows it as its own when it reads the conversation back
-    return r?.id ? String(r.id) : typeof r === 'string' && r.trim() ? r.trim() : null;
+    // ZR's id for the comment: Pilotix knows it as its own when it reads the conversation back. ZR answers with the
+    // réclamation's own id (checked 1 Dec 2026), never kept as the message's: then none, and the message is known by its
+    // words when it comes back (with that id it showed a second time, and counted as a second relance)
+    const id = r?.id ? String(r.id) : typeof r === 'string' && r.trim() ? r.trim() : null;
+    return id && id.toLowerCase() !== String(extId).toLowerCase() ? id : null;
   },
   async claimStates(c, ids) {
     needKeys(c, 'api_key', 'tenant');

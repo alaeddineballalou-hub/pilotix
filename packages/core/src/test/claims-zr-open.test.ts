@@ -11,7 +11,7 @@ import type { ClaimFound, CourierCompany } from '../couriers/types';
 import { CourierError } from '../couriers/util';
 import { zr } from '../couriers/zr';
 import { relivreSql } from '../modules/alerttouch';
-import { healOpenClaims } from '../modules/suivi';
+import { CLAIM_API_MAX, claimApiText, healOpenClaims } from '../modules/suivi';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -403,4 +403,64 @@ test('« Supprimer la réclamation »: deleted at ZR too, then « Relivrer » wo
   assert.equal(zrFake.calls.filter((x) => x.action === 'claimDelete').length, before);
   const ev3 = await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND note LIKE '%supprimée%'`, [id3]);
   assert.match(String(ev3[0]?.note), /dans Pilotix seulement/);
+});
+
+test('a réclamation’s text fits what ZR takes (500 characters): what is asked is cut, never the order and the client', () => {
+  const order = 'Commande PX1403 · suivi 34-SCA578QCLW-ZR';
+  const client = 'Client : ساحلي إلياس 0550759950';
+  assert.equal(claimApiText('Relivrer le colis', order, client), `Relivrer le colis\n${order}\n${client}`);
+  const long = 'Le client est là demain matin, merci de le rappeler avant de passer. '.repeat(20);
+  const t = claimApiText(long, order, client);
+  assert.ok(t.length <= CLAIM_API_MAX, `${t.length} characters`);
+  assert.ok(t.endsWith(`…\n${order}\n${client}`), t);
+  assert.ok(long.startsWith(t.split('\n')[0].slice(0, -1)), 'the start of what is asked');
+  // written on several lines: the order and the client once, at the end
+  const lines = claimApiText(`${long}\n${long}`, order, client);
+  assert.ok(lines.length <= CLAIM_API_MAX && lines.endsWith(`…\n${order}\n${client}`));
+  assert.equal(lines.split(order).length, 2);
+  // never half of an emoji
+  const emoji = claimApiText('🙂'.repeat(400), order, client);
+  assert.ok(emoji.length <= CLAIM_API_MAX);
+  assert.doesNotMatch(emoji, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+});
+
+test('ZR’s API: a réclamation’s text is never over 500 characters; ZR’s answer to a message (the réclamation’s own id) is never taken for the message’s', async () => {
+  const bodies: any[] = [];
+  globalThis.fetch = (async (u: string, o: any = {}) => {
+    const path = String(u).replace(/^.*\/api\/v1/, '');
+    const body = o.body ? JSON.parse(o.body) : null;
+    if (path === '/claim-categories/search') return json({ items: [{ id: 'cat-autre', name: 'Autre' }], hasNext: false });
+    if (path === '/claims' && o.method === 'POST') return bodies.push(body), json({ id: 'c-77' });
+    if (path === '/claims/c-77') return json({ id: 'c-77', state: { name: 'en_attente_de_traitement', description: 'En attente de traitement', isLocked: false } });
+    // ZR's answer to a new comment (1 Dec 2026): the réclamation's own id
+    if (path === '/claim-comments/c-77' && o.method === 'PATCH') return json({ id: 'C-77' });
+    if (path === '/claim-comments/c-78' && o.method === 'PATCH') return json({ id: 'msg-5' });
+    return json({}, 404);
+  }) as typeof fetch;
+  const c = { ...company, cacheKey: 'claims-text-test' } as CourierCompany;
+  await zr.claim!(c, { ref: 'REC-1', item: { id: 1, tracking: '16-ABC-ZR', extId: 'parcel-1' }, reason: 'other', reasonText: 'Autre', categoryId: null, description: 'x'.repeat(2000) });
+  assert.equal(bodies[0].description.length, 500);
+  assert.equal(await zr.claimComment!(c, 'c-77', 'Merci'), null);
+  assert.equal(await zr.claimComment!(c, 'c-78', 'Merci'), 'msg-5', 'a real id of its own is kept');
+});
+
+test('a long réclamation goes to ZR cut to fit, its order and client lines whole; written into ZR’s open one, its lines come once', async () => {
+  const zrFake = fakeZr();
+  const suivi = await as(EMAILS.suivi, zrFake.server);
+  const id = await zrAlert();
+  const ref = String((await db.query('SELECT ref FROM orders WHERE id = $1', [id]))[0].ref);
+  const long = 'Le client est disponible demain matin après 10 h, merci de le rappeler avant de passer. '.repeat(10).trim();
+  const c: any = await call('suivi.claimCreate', suivi, { orderId: id, reason: 'late', details: long, message: 'Bonjour…' });
+  assert.ok(c.extId, 'sent, not refused for its length');
+  const sent = String(zrFake.calls.find((x) => x.action === 'claim')?.args.claim.description);
+  assert.ok(sent.length <= CLAIM_API_MAX, `${sent.length} characters`);
+  assert.ok(sent.includes(`…\nCommande ${ref} · suivi 34-OPEN${id}-ZR\nClient : `), sent);
+  // ZR has that one open: « Relivrer » written on two lines goes into it as a message, each line once
+  const r: any = await call('suivi.claimCreate', suivi, { orderId: id, reason: 'relivrer', details: 'livreur impoli\nchanger de livreur sinon annuler', message: 'Bonjour…' });
+  assert.equal(r.extId, c.extId);
+  const text = String(zrFake.calls.filter((x) => x.action === 'claimComment').at(-1)?.args.text);
+  assert.ok(text.length <= CLAIM_API_MAX);
+  assert.equal(text, `Relivrer le colis : livreur impoli\nchanger de livreur sinon annuler\nCommande ${ref} · suivi 34-OPEN${id}-ZR\n${text.split('\n').at(-1)}`);
+  assert.equal(text.split('changer de livreur').length, 2, text);
+  assert.match(text.split('\n').at(-1)!, /^Client : /);
 });

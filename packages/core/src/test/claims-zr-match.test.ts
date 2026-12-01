@@ -127,13 +127,14 @@ test('a réclamation sent to ZR: ZR’s own category for our reason, its parcel 
 
 /** A fake server: ZR's réclamations and their conversations, as the test sets them (ZR's ids never repeat). */
 let n = 0;
-function fakeZr() {
+function fakeZr(o: { noMessageId?: boolean } = {}) {
   const states = new Map<string, ClaimState>();
   let list: ClaimFound[] = [];
   const server = {
     courier: async (action: string, args: any) => {
       if (action === 'claim') return { extId: `zr-claim-${++n}`, extRef: args.claim.item.tracking, status: 'En attente de traitement', category: 'Relancer un colis' };
-      if (action === 'claimComment') return { ok: true, extId: `msg-ours-${++n}` };
+      // ZR's real answer gives no id of the message's own (1 Dec 2026): none then
+      if (action === 'claimComment') return { ok: true, extId: o.noMessageId ? null : `msg-ours-${++n}` };
       if (action === 'claimList') return list;
       if (action === 'claimStates') return (args.extIds as string[]).map((x) => states.get(x) ?? { extId: x, status: 'Nouvelle', resolved: false, closed: false, messages: [] });
       if (action === 'claimCategories') return [{ id: 'cat-1', name: 'Retard de livraison' }];
@@ -211,6 +212,34 @@ test('a relance sent before ZR’s ids were kept is still known as ours (the old
   const now: any = (await call('suivi.claims', admin, { orderId: oid })).rows[0];
   assert.equal(now.extAnswer, null);
   assert.notEqual(now.stage, 'answered');
+});
+
+test('a relance read back from ZR stays one line and one relance, also when ZR gave back the réclamation’s own id for it (before 1 Dec 2026)', async () => {
+  const zrFake = fakeZr({ noMessageId: true });
+  const admin = await as(EMAILS.admin, zrFake.server);
+  const oid = await zrParcel();
+  const c: any = await call('suivi.claimCreate', admin, { orderId: oid, reason: 'late', details: 'Bloqué', message: 'Bonjour…', categoryId: 'cat-1' });
+  // a relance sent before 1 Dec 2026: ZR's answer (the réclamation's own id) was kept as the message's
+  const old = { at: new Date(Date.now() - 120_000).toISOString(), userId: 1, text: 'Relance envoyée à ZR Express (API) : Merci de nous répondre.', status: null, ext: { id: c.extId, mine: true } };
+  await db.query('UPDATE claims SET notes = $2 WHERE id = $1', [c.id, JSON.stringify([...c.notes, old])]);
+  // one sent now: no id
+  const rem: any = await call('suivi.claimRemind', admin, { id: c.id, text: 'Toujours pas de solution, merci.' });
+  assert.equal(rem.notes.at(-1).ext.id, null);
+  zrFake.states.set(c.extId, {
+    extId: c.extId,
+    status: 'En cours',
+    resolved: false,
+    closed: false,
+    messages: [msg('cm-0', 'shop-account', 'Merci de nous répondre.', new Date(Date.now() - 100_000).toISOString()), msg('cm-1', 'shop-account', 'Toujours pas de solution, merci.', new Date(Date.now() - 1_000).toISOString())],
+  });
+  await call('suivi.claimSync', admin, {});
+  const now: any = (await call('suivi.claims', admin, { orderId: oid })).rows[0];
+  assert.equal(now.notes.filter((x: any) => /^Vous, dans l’espace/.test(x.text)).length, 0, JSON.stringify(now.notes.map((x: any) => x.text)));
+  assert.deepEqual(now.notes.filter((x: any) => /^Relance envoyée/.test(x.text)).map((x: any) => x.ext?.id), ['cm-0', 'cm-1'], 'ZR’s own ids for them, from now on');
+  assert.equal(now.pushes, 2, 'two relances, not four');
+  // read again: still the same
+  await call('suivi.claimSync', admin, {});
+  assert.equal(((await call('suivi.claims', admin, { orderId: oid })).rows[0] as any).notes.length, now.notes.length);
 });
 
 test('réclamations made in ZR’s app come into Pilotix when their parcel is a Pilotix parcel, with ZR’s category, only once', async () => {
