@@ -7,6 +7,7 @@ import { num } from '../db';
 import { bad, Ctx } from '../rpc';
 import { DEFAULT_SORT } from './confirmation';
 import { peekNext } from './orders';
+import { addNums as addSuiviNums } from './suiviTabStats';
 
 /** Runs one action in a shop's ctx (index.ts: the registry, the gates). */
 export type Runner = (ctx: Ctx, name: string, input: unknown) => Promise<unknown>;
@@ -501,6 +502,23 @@ export const FANOUT: Record<string, Fan> = {
     const tag=(p:any,r:any)=>({...r,product:{key:p.seller.id+':'+r.product.key,name:r.product.name+' · '+p.seller.name},company:{...r.company,key:p.seller.id+':'+r.company.key,name:r.company.name+' · '+p.seller.name},team:{key:p.seller.id+':'+r.team.key,name:r.team.name+' · '+p.seller.name}});
     const money=parts.filter(p=>Array.isArray(p.out?.out));
     return {rows:parts.flatMap(p=>(p.out?.rows??[]).map((r:any)=>tag(p,r))),out:money.length?money.flatMap(p=>p.out.out.map((r:any)=>tag(p,r))):null};
+  } },
+  // Suivi › each tab's statistics of « Tous les vendeurs » / « Toutes les boutiques » (the owner, 1 Dec 2026): each line
+  // (an agent: his id in the agency, the same in every store) added up once, the companies by name, the money added
+  'suivi.tabStats': { merge: (parts) => {
+    const outs = parts.map((p) => p.out).filter(Boolean);
+    const lines = new Map<string, any>();
+    for (const o of outs) for (const l of o.lines ?? []) { const old = lines.get(l.key); lines.set(l.key, old ? { ...old, n: addSuiviNums(old.n, l.n) } : l); }
+    const byName = (rows: any[], addRow: (a: any, b: any) => any) => { const m = new Map<string, any>(); for (const r of rows) { const old = m.get(r.name); m.set(r.name, old ? addRow(old, r) : { ...r, key: r.name }); } return [...m.values()]; };
+    const claimsAll = outs.filter((o) => Array.isArray(o.claims)).flatMap((o) => o.claims);
+    const money = outs.filter((o) => o.money).map((o) => o.money);
+    return {
+      tab: outs[0]?.tab, firstMinutes: outs[0]?.firstMinutes, solveHours: outs[0]?.solveHours,
+      lines: [...lines.values()],
+      claims: outs.some((o) => Array.isArray(o.claims)) ? byName(claimsAll, (a, b) => ({ ...a, total: a.total + b.total, open: a.open + b.open, silent48: a.silent48 + b.silent48, answerMin: [...a.answerMin, ...b.answerMin], delivered: a.delivered + b.delivered, closed: a.closed + b.closed, reasons: sumDeep([a.reasons, b.reasons]) })) : null,
+      money: money.length ? sumDeep(money) : null,
+      courier: byName(outs.flatMap((o) => o.courier ?? []), (a, b) => ({ ...a, min: [...a.min, ...b.min] })),
+    };
   } },
   'sav.kpis': {
     merge: (parts) => ({ ...sumDeep(parts.map((p) => p.out)), avgMs: null }),

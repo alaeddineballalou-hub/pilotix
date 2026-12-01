@@ -579,10 +579,15 @@ function teamView(T: Teams, key: string | undefined) {
  * administrators get all the teams together and each team side by side — his own teams, and each confirmation agency as
  * one line whose agents stay private — and the load per agent; `team` (one of his teams): that team's manager view.
  */
-async function nouvellesStats(ctx: Ctx, i: { team?: string } = {}) {
+async function nouvellesStats(ctx: Ctx, i: { team?: string; per?: z.infer<typeof KfInput>['per']; from?: string; to?: string } = {}) {
   const now = ctx.now();
   const calls = await getSetting(ctx.db, 'calls');
   const day = algiersDayStart(now);
+  // the period (the owner, 1 Dec 2026: « with dates… even confirmation, so we can track »): today by default, compared
+  // with yesterday at the same hour; another period is compared with the one just before it, of the same length
+  const dated = !!i.per && i.per !== 'today';
+  const R = dated ? kfRange(now, { per: i.per!, from: i.from, to: i.to }) : { a: day, b: now + 1 };
+  const span = Math.max(1, R.b - R.a);
   const director = isShopOwner(ctx.session) && agencyOf(ctx) === null;
   const T = director ? await getSetting(ctx.db, 'teams') : [];
   const { opened, membersOf, inView } = teamView(T, director ? i.team : undefined);
@@ -593,7 +598,7 @@ async function nouvellesStats(ctx: Ctx, i: { team?: string } = {}) {
   const rows = await ctx.db.query(
     `SELECT id, created_at, assigned_at, agent_id, conf_status, conf_agency_id FROM sales
       WHERE (created_at >= $1 OR conf_status IN ('new','to_check'))${statsSql(ctx, 'sales')}`,
-    [isoT(day - 3 * DAY)],
+    [isoT(Math.min(day - 3 * DAY, R.a - span - DAY))],
   );
   const all = rows
     .map((r: any) => {
@@ -633,8 +638,8 @@ async function nouvellesStats(ctx: Ctx, i: { team?: string } = {}) {
       made.push({ at: f.at, by: f.by, d: Math.max(0, (f.at - x.s) / MIN), ok: f.at <= due, reached: REACHED_FIRST.includes(f.to), converted: f.to === 'confirmed', agencyId: x.agencyId });
     }
   type Ord = (typeof all)[number];
-  const W0 = { a: day, b: now + 1 };
-  const W1 = { a: day - DAY, b: now - DAY + 1 };
+  const W0 = { a: R.a, b: Math.min(R.b, now + 1) };
+  const W1 = dated ? { a: R.a - span, b: R.a } : { a: day - DAY, b: now - DAY + 1 };
   const sumOf = (cs: Call[], received: number): NvSum => {
     const ds = cs.map((c) => c.d);
     return {
@@ -1852,7 +1857,7 @@ export const confirmationProcs = {
   'confirmation.firstCall': proc([...SHOP_MANAGERS], KfInput, (ctx, i) => firstCall(ctx, i)),
   /** Nouvelles › Statistiques: today only, live, no filters (the owner's design, 27 Nov 2026). */
   // (an agency's chief and chefs d'équipe too, on its orders: its people have the confirmation role there — 28 Nov 2026)
-  'confirmation.nouvelles': proc([...CONF_MANAGERS], z.object({ team: z.string().max(40).optional() }), async (ctx, i) => {
+  'confirmation.nouvelles': proc([...CONF_MANAGERS], z.object({ team: z.string().max(40).optional(), per: KfInput.shape.per.optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), async (ctx, i) => {
     needStats(ctx);
     return nouvellesStats(ctx, i);
   }),

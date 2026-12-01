@@ -15,3 +15,7 @@
 .pxts .pxts-motifs { display: grid; gap: 6px; }
 .pxts .pxts-mo { display: grid; grid-template-columns: minmax(90px, 160px) 1fr auto; align-items: center; gap: 10px; font-size: 13px; }
 .pxts .pxts-mo i { display: block; height: 8px; border-radius: 99px; background: var(--px-navy, #1B2A47); }
+.pxts .pxts-courier { margin-top: 8px; border-style: dashed; }
+.pxts .pxts-cr { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; margin-top: 6px; }
+.pxts .pxts-cr span { display: inline-flex; align-items: center; gap: 6px; }
+.pxts .pxts-cr .pxts-bad b { color: #C0392B; }

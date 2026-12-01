@@ -389,7 +389,8 @@ export const DEFAULT_SETTINGS: SettingsMap = {
     privateBackup: { on: false, hours: 24, companyId: null },
     noStockDays: 3,
     livreurAlerts: ['failed:no_answer', 'failed:absent', 'returning:refused', 'returning:unreachable'],
-    suiviClock: { firstHours: 2, solveHours: 24 },
+    // the first call within 15 minutes (the owner, 1 Dec 2026: « Appelées à temps » = 15 min, one clock for everything)
+    suiviClock: { firstHours: 0.25, solveHours: 24 },
     suiviTries: { calls: 3, gapMinutes: 60 },
     suiviStuck: { days: 3 },
     // the owner's advised start (26 Nov 2026): the 2nd failed try leaves time to call before the last one

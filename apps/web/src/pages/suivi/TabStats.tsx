@@ -24,6 +24,7 @@ type Nums = {
 };
 type Line = { key: string; kind: 'agent' | 'agency' | 'none'; name: string; team: { key: string; name: string } | null; n: Nums };
 type ClaimLine = { key: string; name: string; kind: string | null; total: number; open: number; silent48: number; answerMin: number[]; delivered: number; closed: number; reasons: Record<string, number> };
+type CourierLine = { key: string; name: string; kind: string | null; min: number[] };
 type Money = { total: number; margin: number; returnFees: number; swapNet: number; unknown: number; rate: { shipped: number; delivered: number; saved: number } };
 
 function add(a: Nums, b: Nums): Nums {
@@ -97,15 +98,15 @@ const COLS: Record<Exclude<StatsTab, 'reclamation'>, Col[]> = {
 
 const PERIOD_DEFAULT: Record<StatsTab, Kf['per']> = { alertes_new: 'today', alertes_encours: 'today', swap: '30', traites: '30', reclamation: '30' };
 
-export function SuiviTabStats({ tab }: { tab: StatsTab }) {
+export function SuiviTabStats({ tab, scope }: { tab: StatsTab; /** « Toutes les boutiques »: the boutiques kept */ scope?: Record<string, unknown> }) {
   const { session } = useSession();
   const [kf, setKf] = useState<Kf>({ per: PERIOD_DEFAULT[tab], basis: 'created', from: algToday(), to: algToday(), view: 'deliv' });
   // an agency's chief sees his teams side by side (the owner, 1 Dec 2026); the seller his agents, each agency one line
   const agency = !!session?.profile.agencyId || session?.shop?.kind === 'agency';
   const [by, setBy] = useState<'team' | 'agent'>(agency ? 'team' : 'agent');
-  const q = useRpc('suivi.tabStats', { tab, per: kf.per, from: kf.from, to: kf.to } as never, { refetchInterval: 120_000 });
-  const live = useRpc('suivi.counts', {}, { refetchInterval: 60_000 }).data as Record<string, number> | undefined;
-  const D = q.data as unknown as { firstMinutes: number; solveHours: number; lines: Line[]; claims: ClaimLine[] | null; money: Money | null } | undefined;
+  const q = useRpc('suivi.tabStats', { ...scope, tab, per: kf.per, from: kf.from, to: kf.to } as never, { refetchInterval: 120_000 });
+  const live = useRpc('suivi.counts', (scope ?? {}) as never, { refetchInterval: 60_000 }).data as Record<string, number> | undefined;
+  const D = q.data as unknown as { firstMinutes: number; solveHours: number; lines: Line[]; claims: ClaimLine[] | null; money: Money | null; courier?: CourierLine[] } | undefined;
   return (
     <section className="card px-st px-cf px-ds pxts">
       <div className="px-sx">
@@ -119,7 +120,7 @@ export function SuiviTabStats({ tab }: { tab: StatsTab }) {
   );
 }
 
-function Body({ tab, D, live, by, setBy }: { tab: Exclude<StatsTab, 'reclamation'>; D: { firstMinutes: number; solveHours: number; lines: Line[]; money: Money | null }; live?: Record<string, number>; by: 'team' | 'agent'; setBy: (v: 'team' | 'agent') => void }) {
+function Body({ tab, D, live, by, setBy }: { tab: Exclude<StatsTab, 'reclamation'>; D: { firstMinutes: number; solveHours: number; lines: Line[]; money: Money | null; courier?: CourierLine[] }; live?: Record<string, number>; by: 'team' | 'agent'; setBy: (v: 'team' | 'agent') => void }) {
   const zero = D.lines[0]?.n ? Object.fromEntries(Object.entries(D.lines[0].n).map(([k, v]) => [k, Array.isArray(v) ? [] : 0])) as unknown as Nums : null;
   const T = zero ? D.lines.reduce((s, l) => add(s, l.n), zero) : null;
   const teams = D.lines.some((l) => l.team);
@@ -136,6 +137,25 @@ function Body({ tab, D, live, by, setBy }: { tab: Exclude<StatsTab, 'reclamation
   return (
     <>
       <Cards tab={tab} T={T} D={D} live={live} />
+      {tab === 'alertes_encours' && !!D.courier?.length && (
+        <div className="px-sx-tile pxts-courier">
+          <div className="lb">
+            Délai courier (pas dans le score agent)
+            <Help label="Délai courier" text="Le temps du milieu entre la réclamation de « Relivrer » et le colis remis en livraison par la société. C'est la vitesse de la société, pas celle de l'agent." />
+          </div>
+          <div className="pxts-cr">
+            {D.courier.map((c) => {
+              const m = median(c.min);
+              return (
+                <span key={c.key} className={m !== null && m > 24 * 60 ? 'pxts-bad' : ''}>
+                  <CoChip companyId={c.key === 'own' ? null : Number(c.key)} kind={c.kind} className={`pxs-co k-${c.kind || 'other'} px-liv-co`} aria-hidden="true">{c.name.slice(0, 3).toUpperCase()}</CoChip>
+                  {c.name} · <b className="ltr">{dur(m)}</b>
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {tab === 'traites' && T.saved > 0 && (
         <>
           <div className="px-liv-bar" aria-label="Sauvées par">

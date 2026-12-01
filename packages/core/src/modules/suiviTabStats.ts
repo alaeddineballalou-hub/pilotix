@@ -4,7 +4,7 @@
 // agency as one line (its agents stay private), an agency's chief one line per team.
 // The owner's words for each number are in docs/suivi-stats.md. Money (« Argent sauvé ») only in Sauvé, only for the
 // seller (store owner, administrators) — and the agency's chief on its own orders.
-import { isShopManager, isShopOwner, kfRange } from '@pilotix/shared';
+import { isShopManager, isShopOwner, kfRange, SHOP_MANAGERS } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num, numOrNull } from '../db';
 import { Ctx, forbidden, hasRole, proc } from '../rpc';
@@ -106,6 +106,14 @@ export interface ClaimLine {
   reasons: Record<string, number>;
 }
 
+/** En cours › « Délai courier »: minutes from the réclamation to the parcel back on the road, one company. */
+export interface CourierLine {
+  key: string;
+  name: string;
+  kind: string | null;
+  min: number[];
+}
+
 /** Argent sauvé (Commandes sauvées only): margin + return fee for Relivrer/Modifier, return fee − swap fee for a swap. */
 export interface SavedMoney {
   total: number;
@@ -149,6 +157,7 @@ async function suiviTabStats(ctx: Ctx, i: z.infer<typeof input>) {
       : null;
   const names = new Map<number, string>((await ctx.db.query('SELECT id, name FROM profiles')).map((r: any) => [num(r.id), String(r.name ?? '')]));
   const agencies = agencyId === null ? new Map((await agencyNames(ctx)).map((x) => [x.id, x.name])) : new Map<number, string>();
+  const inAgency = agencyId !== null ? new Map<number, number>((await ctx.db.query('SELECT id, agency_profile_id FROM profiles WHERE agency_id = $1', [agencyId])).map((r: any) => [num(r.id), r.agency_profile_id === null || r.agency_profile_id === undefined ? num(r.id) : num(r.agency_profile_id)])) : null;
   const teamOf = (agent: number | null) => {
     if (agent === null) return null;
     const at = ctx.deliveryStatsTeams?.find((x) => x.agentIds.includes(agent));
@@ -160,7 +169,7 @@ async function suiviTabStats(ctx: Ctx, i: z.infer<typeof input>) {
   const lineOf = (agent: number | null, agency: number | null): Omit<SuiviStatsLine, 'n'> => {
     if (agencyId === null && agency !== null) return { key: `agency:${agency}`, kind: 'agency', name: agencies.get(agency) ?? '', team: null };
     if (agent === null) return { key: 'none', kind: 'none', name: '', team: null };
-    return { key: `agent:${agent}`, kind: 'agent', name: names.get(agent) ?? '—', team: teamOf(agent) };
+    return { key: `agent:${inAgency?.get(agent) ?? agent}`, kind: 'agent', name: names.get(agent) ?? '—', team: teamOf(agent) };
   };
   const lines = new Map<string, SuiviStatsLine>();
   const bump = (agent: number | null, agency: number | null, f: (n: SuiviNums) => void) => {
@@ -172,13 +181,14 @@ async function suiviTabStats(ctx: Ctx, i: z.infer<typeof input>) {
     f(row.n);
   };
 
-  if (i.tab === 'reclamation') return { tab: i.tab, firstMinutes, solveHours, lines: [] as SuiviStatsLine[], claims: await claimStats(ctx, scope, a, b, now, mineOnly ? me : null, managed), money: null as SavedMoney | null };
+  if (i.tab === 'reclamation') return { tab: i.tab, firstMinutes, solveHours, lines: [] as SuiviStatsLine[], claims: await claimStats(ctx, scope, a, b, now, mineOnly ? me : null, managed), money: null as SavedMoney | null, courier: [] as CourierLine[] };
 
   // the parcels whose alert came in the period (the alert's day: « date de création de l'alerte »)
   const rows = await ctx.db.query(
-    `SELECT o.id, o.follow_status, o.follow_agent_id, o.follow_agency_id, o.company_id, o.wilaya_id, o.shipped_at,
+    `SELECT o.id, o.follow_status, o.follow_agent_id, o.follow_agency_id, o.company_id, o.wilaya_id, o.shipped_at, co.name AS company_name, co.kind AS company_kind,
+            (SELECT count(*) FROM order_events w WHERE w.order_id = o.id AND w.kind = 'follow_status' AND w.data->>'swap_from' IS NOT NULL)::int AS swaps_in,
             (SELECT min(e.at) FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.to_value = 'alert' AND e.at >= $1 AND e.at < $2) AS alert_at
-       FROM sales o
+       FROM sales o LEFT JOIN delivery_companies co ON co.id = o.company_id
       WHERE EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.to_value = 'alert' AND e.at >= $1 AND e.at < $2)${andSql(scope)}`,
     [new Date(a).toISOString(), new Date(b).toISOString()],
   );
@@ -223,6 +233,9 @@ async function suiviTabStats(ctx: Ctx, i: z.infer<typeof input>) {
   const showMoney = i.tab === 'traites' && (owner || (agencyLead(ctx) && !ctx.deliveryStatsRestricted));
   const money: SavedMoney | null = showMoney ? { total: 0, margin: 0, returnFees: 0, swapNet: 0, unknown: 0, rate: { shipped: 0, delivered: 0, saved: 0 } } : null;
   const savedRelOrMod: number[] = [];
+  // En cours › « Délai courier » (not in the agent's score): from the réclamation of « Relivrer » to the parcel back on
+  // the road, by delivery company
+  const courier = new Map<string, CourierLine>();
   const savedSwap: { id: number; fee: number }[] = [];
 
   for (const r of rows) {
@@ -282,7 +295,18 @@ async function suiviTabStats(ctx: Ctx, i: z.infer<typeof input>) {
       });
     }
     // Swap: a parcel cancelled by its customer, or never reached after the tries (the owner, 30 Nov 2026)
-    if (lost) {
+    if (back && !modified) {
+      const claimAt = (claimsOf.get(id) ?? []).filter((x) => x >= alertAt && x <= back.at).sort((x, y) => x - y)[0];
+      if (claimAt !== undefined && (!mineOnly || agent === me) && (!managed || agent === null || managed.has(agent))) {
+        const key = r.company_id === null || r.company_id === undefined ? 'own' : String(r.company_id);
+        let c = courier.get(key);
+        if (!c) courier.set(key, (c = { key, name: String(r.company_name ?? 'Livreurs internes'), kind: r.company_kind ?? null, min: [] }));
+        c.min.push(Math.max(0, (back.at - claimAt) / MIN));
+      }
+    }
+    // Swap only where the company swaps (ZR), a parcel cancelled by its customer or never reached, fewer than 2 swaps
+    // already (ZR's rule, the owner 30 Nov 2026)
+    if (lost && String(r.company_kind ?? '').startsWith('zr') && num(r.swaps_in) < 2) {
       bump(swap ? doer(swap.by) : doer(lost.user), agency, (n) => {
         n.swappable++;
         if (swap) {
@@ -334,7 +358,7 @@ async function suiviTabStats(ctx: Ctx, i: z.infer<typeof input>) {
     const fees = new Map<number, number | null>();
     if (all.length)
       for (const f of await ctx.db.query(
-        `SELECT o.id, df.return_fee FROM orders o LEFT JOIN delivery_fees df ON df.company_id = o.company_id AND df.wilaya_id = o.wilaya_id WHERE o.id = ANY($1)`,
+        `SELECT o.id, COALESCE((o.courier_fees->>'ret')::numeric, NULLIF(df.return_fee, 0)) AS return_fee FROM orders o LEFT JOIN delivery_fees df ON df.company_id = o.company_id AND df.wilaya_id = o.wilaya_id WHERE o.id = ANY($1)`,
         [all],
       ))
         fees.set(num(f.id), f.return_fee === null || f.return_fee === undefined || num(f.return_fee) <= 0 ? null : num(f.return_fee));
@@ -359,7 +383,7 @@ async function suiviTabStats(ctx: Ctx, i: z.infer<typeof input>) {
     }
     money.total = money.margin + money.returnFees + money.swapNet;
   }
-  return { tab: i.tab, firstMinutes, solveHours, lines: [...lines.values()], claims: null as ClaimLine[] | null, money };
+  return { tab: i.tab, firstMinutes, solveHours, lines: [...lines.values()], claims: null as ClaimLine[] | null, money, courier: [...courier.values()].sort((x, y) => y.min.length - x.min.length) };
 }
 
 /** Réclamation: the réclamations sent in the period, by delivery company — how fast it answers, how many end delivered. */
@@ -397,5 +421,6 @@ async function claimStats(ctx: Ctx, scope: string, a: number, b: number, now: nu
 }
 
 export const suiviTabStatsProcs = {
-  'suivi.tabStats': proc(null, input, suiviTabStats),
+  // the suivi and confirmation people (their own numbers), the store's managers and owner (the administrators always)
+  'suivi.tabStats': proc(['suivi', 'confirmation', ...SHOP_MANAGERS], input, suiviTabStats),
 };

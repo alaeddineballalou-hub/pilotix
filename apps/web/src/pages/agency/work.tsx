@@ -18,6 +18,7 @@ import type { PageProps } from '../registry';
 import { Commandes, DoneScreen } from '../orders';
 import { Sav } from '../sav';
 import { ALERT_ROW, AlertRowBar, ClairList, isAlertRowTab, List as SuiviList, Suivi } from '../suivi';
+import { SuiviTabStats, type StatsTab } from '../suivi/TabStats';
 import { Reclamation } from '../suivi/Reclamation';
 import { DeliveryStats } from '../suivi/DeliveryStats';
 
@@ -230,7 +231,7 @@ const TABS: Tab[] = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours',
 /** the step's links for the other steps of the agency's menu (En livraison · Livré · Annulé); Alertes has the row every
  *  user has (AlertRowBar: Nouvelles alertes · Alertes en cours · Commandes sauvées · Réclamation, the owner, 30 Nov 2026) */
 const stepLinks = (tab: Tab): string[] => (isAlertRowTab(tab) || tab === 'alertes' ? [...ALERT_ROW] : [tab]);
-export function AllSuivi({ sub, scope }: PageProps & { scope?: AllScope }) {
+export function AllSuivi({ sub, rest, scope }: PageProps & { scope?: AllScope }) {
   const { t } = useTranslation();
   const { has } = useSession();
   const work = useSellers(!scope);
@@ -244,13 +245,31 @@ export function AllSuivi({ sub, scope }: PageProps & { scope?: AllScope }) {
   const deliveryTab = tab === 'enlivraison';
   const stats = useRpc('suivi.statsOn', (scope?.counts ?? {}) as never, { enabled: deliveryTab, retry: false, staleTime: 300000 }).data?.on;
   const alertStep = !statsActive && (isAlertRowTab(tab) || tab === 'alertes');
+  // each tab's own statistics, every seller (or every boutique) together: the chart next to the row (1 Dec 2026)
+  const rowTab = tab === 'alertes' ? 'alertes_new' : tab;
+  const tabStats = alertStep && rest?.[0] === 'stats' && isAlertRowTab(rowTab);
+  const tabChart = alertStep && isAlertRowTab(rowTab) && (
+    <span className="bjm-end">
+      <a className={`bjm-p bjm-ico${tabStats ? ' on' : ''}`} href={tabStats ? `#/suivi/${rowTab}` : `#/suivi/${rowTab}/stats`} aria-label={t('suivi.tabs.stats')} title={t('suivi.tabs.stats')} aria-current={tabStats ? 'page' : undefined}>
+        <Icon name="chart" />
+      </a>
+    </span>
+  );
+  if (tabStats)
+    return (
+      <>
+        {scope?.tabs && <StageBar flow={false} items={scope.tabs.map((k) => ({ key: k, label: t(`suivi.tabs.${k}`), href: `#/suivi/${k}`, count: (c as Record<string, number> | undefined)?.[k] }))} current="alertes" />}
+        <AlertRowBar tab={rowTab} counts={c} statsOn end={tabChart} />
+        <SuiviTabStats key={rowTab} tab={rowTab as StatsTab} scope={scope?.counts} />
+      </>
+    );
   return (
     <>
       {alertStep ? (
         // the alerts' row of every user (one seller, every seller, a store, « Toutes les boutiques »)
         <>
           {scope?.tabs && <StageBar flow={false} items={scope.tabs.map((k) => ({ key: k, label: t(`suivi.tabs.${k}`), href: `#/suivi/${k}`, count: (c as Record<string, number> | undefined)?.[k] }))} current="alertes" />}
-          <AlertRowBar tab={tab === 'alertes' ? 'alertes_new' : tab} counts={c} />
+          <AlertRowBar tab={rowTab} counts={c} end={tabChart} />
         </>
       ) : (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

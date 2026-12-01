@@ -26,10 +26,11 @@ before(async () => {
 
 /** an order of the shop, given to the suivi agent, its alert `hoursAgo` hours ago */
 async function alert(hoursAgo: number, status = 'alert'): Promise<number> {
+  const zr = Number((await db.query(`SELECT id FROM delivery_companies WHERE kind = 'zr' ORDER BY id LIMIT 1`))[0].id);
   const r = (await db.query(`SELECT id FROM orders WHERE conf_status = 'confirmed' AND NOT is_exchange AND NOT (id = ANY($1)) ORDER BY id LIMIT 1`, [[...used]]))[0];
   const id = Number(r.id);
   used.add(id);
-  await db.query(`UPDATE orders SET follow_status = $2, follow_agent_id = $3, follow_agency_id = NULL, shipped_at = now() - interval '3 days' WHERE id = $1`, [id, status, agentId]);
+  await db.query(`UPDATE orders SET follow_status = $2, follow_agent_id = $3, follow_agency_id = NULL, company_id = $4, shipped_at = now() - interval '3 days' WHERE id = $1`, [id, status, agentId, zr]);
   await db.query(`DELETE FROM order_events WHERE order_id = $1 AND kind IN ('call','suivi_motif','follow_status')`, [id]);
   await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, at) VALUES ($1, NULL, 'follow_status', 'out_for_delivery', 'alert', now() - ($2 || ' hours')::interval)`, [id, String(hoursAgo)]);
   return id;
@@ -68,7 +69,7 @@ test('Nouvelles, En cours, Sauvé: called in time, decided, saved only once deli
   assert.equal(N.received, 4);
   assert.equal(N.waiting, 1, 'one alert nobody called yet');
   assert.equal(N.missed, 1, 'one went back without a call');
-  assert.equal(N.onTime, 2, 'the default clock is 2 h: 10 and 30 minutes are in time');
+  assert.equal(N.onTime, 1, 'the default clock is 15 min: 10 minutes in time, 30 minutes late');
   assert.equal(N.firstMin.length, 2);
   const E = (await nums(owner, 'alertes_encours')).n;
   assert.equal(E.relivrer, 1);
@@ -77,6 +78,11 @@ test('Nouvelles, En cours, Sauvé: called in time, decided, saved only once deli
   const S = await nums(owner, 'traites');
   assert.equal(S.n.saved, 1);
   assert.equal(S.n.savedRelivrer, 1);
+  // En cours › « Délai courier »: the réclamation of « Relivrer » 35 min after the alert, back on the road at 40 min
+  await db.query(`INSERT INTO claims (order_id, company_id, reason, message, created_by, created_at) VALUES ($1, NULL, 'relivrer', 'x', $2, now() - interval '5 hours' + interval '35 minutes')`, [a, agentId]);
+  const C = (await nums(owner, 'alertes_encours')).r;
+  assert.equal(C.courier.length, 1);
+  assert.equal(Math.round(C.courier[0].min[0]), 5, 'five minutes from the réclamation to the road');
   assert.ok(S.r.money, 'the seller sees the money');
   const W = (await nums(owner, 'swap')).n;
   assert.equal(W.swappable, 1);

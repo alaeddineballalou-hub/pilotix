@@ -135,7 +135,7 @@ test('« Alerte suivante »: the oldest alert, locked 15 minutes to the agent; h
   if (r7.id) await call('suivi.release', suivi, { id: r7.id });
 });
 
-test('the clock of an alert: the first call within 2 working hours, then solved within 24; late alerts counted for the manager', async () => {
+test('the clock of an alert: the first call within 15 working minutes, then solved within 24; late alerts counted for the manager', async () => {
   const suivi = await as(EMAILS.suivi);
   const fresh = await onRoad();
   const old = await onRoad();
@@ -150,7 +150,7 @@ test('the clock of an alert: the first call within 2 working hours, then solved 
   const co = list.extra[old].clock;
   assert.equal(cf.kind, 'call');
   assert.equal(cf.state, 'ok');
-  assert.ok(cf.left > 100 && cf.left <= 120, 'two working hours');
+  assert.ok(cf.left > 10 && cf.left <= 15, 'fifteen working minutes (the owner, 1 Dec 2026)');
   assert.equal(co.kind, 'call');
   assert.equal(co.state, 'late');
   assert.ok(before.lateCall >= 1);
@@ -162,7 +162,7 @@ test('the clock of an alert: the first call within 2 working hours, then solved 
   assert.equal(c2.lateCall, before.lateCall - 1);
   // the seller sets the times (Préférences)
   const base = ((await call('prefs.get', admin, {})) as any).prefs;
-  assert.deepEqual(base.suiviClock, { firstHours: 2, solveHours: 24 });
+  assert.deepEqual(base.suiviClock, { firstHours: 0.25, solveHours: 24 });
   await call('prefs.set', admin, { ...base, suiviClock: { firstHours: 1, solveHours: 8 } });
   const l3 = (await call('suivi.list', suivi, { tab: 'alertes', pageSize: 500 })) as any;
   assert.ok(l3.extra[fresh].clock.left <= 60);

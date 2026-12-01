@@ -95,7 +95,8 @@ const perLabel = (t: (k: string) => string, kf: Kf) => periodLabel(t, i18n.langu
  * yesterday at the same hour, what waits right now, then one line per agent; the store's owner and administrators get one
  * line per team instead (an agency is one line: its agents stay private), and a team opens its manager view.
  */
-const useNv = (open: boolean, team: string | null) => useRpc('confirmation.nouvelles', team ? { team } : {}, { refetchInterval: 30_000, enabled: open });
+const useNv = (open: boolean, team: string | null, kf?: Pick<Kf, 'per' | 'from' | 'to'>) =>
+  useRpc('confirmation.nouvelles', { ...(team ? { team } : {}), ...(kf && kf.per !== 'today' ? { per: kf.per, from: kf.from, to: kf.to } : {}) } as never, { refetchInterval: 30_000, enabled: open });
 type Nv = NonNullable<ReturnType<typeof useNv>['data']>;
 type NvRow = Omit<Nv['today'], 'received'> & { late: number };
 const pOf = (a: number, b: number) => (b > 0 ? Math.round((a * 100) / b) : null);
@@ -146,8 +147,10 @@ function Group({ title, size, min = 140, children }: { title: string; size: numb
 function NouvellesStats({ open, setOpen }: { open: boolean; setOpen: (o: boolean) => void }) {
   const { t } = useTranslation();
   const [team, setTeam] = useState<string | null>(null);
-  const q = useNv(open, team);
-  const D = q.data;
+  // the dates (the owner, 1 Dec 2026): today by default
+  const [kf, setKf] = useState<Kf>(() => ({ ...loadKf(), per: 'today' }));
+  const q = useNv(open, team, kf);
+  const D = q.data as Nv | undefined;
   return (
     <section className={`card px-st px-nv ${open ? '' : 'folded'}`}>
       <button type="button" className="px-st-head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -156,6 +159,11 @@ function NouvellesStats({ open, setOpen }: { open: boolean; setOpen: (o: boolean
           <path d={open ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'} />
         </svg>
       </button>
+      {open && (
+        <div className="px-sx-fb px-nv-dates">
+          <DateRange custom kf={kf} onChange={(p: Pick<Kf, 'per' | 'from' | 'to'>) => setKf((v) => ({ ...v, ...p }))} />
+        </div>
+      )}
       {open && (q.error ? <ErrorBox error={q.error} onRetry={() => q.refetch()} /> : !D ? <Loading /> : <NvBody D={D} onTeam={setTeam} />)}
     </section>
   );
