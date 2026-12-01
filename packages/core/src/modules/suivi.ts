@@ -791,12 +791,13 @@ const takesClaimNotes = (kind: unknown) => {
   const k = KINDS[kind as CourierKind];
   return !!k?.note && !k.claims;
 };
-// `by_relivrer`: made by the « Relivrer » button (suivi.resolve sends it in the same moment as its « Résolu » motif):
-// marked « Relivrer » in the lists, apart from the ones made by hand (the owner, 30 Nov 2026: « I can see only
-// réclamations made not by the Relivrer button »)
+// `by_relivrer`: made by the « Relivrer » button (its note marked `relivrer`, since 1 Dec 2026 when the réclamation goes
+// first; before, suivi.resolve sent it in the same moment as its « Résolu » motif): marked « Relivrer » in the lists,
+// apart from the ones made by hand (the owner, 30 Nov 2026: « I can see only réclamations made not by the Relivrer
+// button »)
 const CLAIM_SELECT = `SELECT c.*, o.ref AS order_ref, o.tracking, o.customer_name, o.phone, o.follow_agent_id, co.name AS company_name, co.kind AS company_kind, lv.name AS livreur_name, lv.phone AS livreur_phone, cb.name AS created_by_name,
-    (c.reason = 'relivrer' AND EXISTS (SELECT 1 FROM order_events re WHERE re.order_id = c.order_id AND re.kind = 'suivi_motif' AND re.from_value = 'resolved'
-       AND re.at BETWEEN c.created_at - interval '10 seconds' AND c.created_at + interval '10 seconds')) AS by_relivrer,
+    (c.reason = 'relivrer' AND (c.notes @> '[{"relivrer": true}]'::jsonb OR EXISTS (SELECT 1 FROM order_events re WHERE re.order_id = c.order_id AND re.kind = 'suivi_motif' AND re.from_value = 'resolved'
+       AND re.at BETWEEN c.created_at - interval '10 seconds' AND c.created_at + interval '10 seconds'))) AS by_relivrer,
     (SELECT min(s.id) FROM claims s WHERE c.ext_id IS NOT NULL AND s.company_id = c.company_id AND s.ext_id = c.ext_id AND s.id <> c.id) AS shared_id
   FROM claims c LEFT JOIN orders o ON o.id = c.order_id LEFT JOIN delivery_companies co ON co.id = c.company_id
   LEFT JOIN profiles lv ON lv.id = c.livreur_id LEFT JOIN profiles cb ON cb.id = c.created_by`;
@@ -1497,7 +1498,10 @@ async function relanceClaim(ctx: Ctx, cur: Order, what: string, note: string): P
   }
   // (« already an open claim » there is no refusal: the relance is already at the company — the owner, 1 Dec 2026)
   if (c.viaApi && cur.tracking && !c.extId && !OPEN_CLAIM.test(c.extError ?? '')) throw bad(`${c.companyName ?? 'La société'} n’a pas pris la réclamation${c.extError ? ` : ${c.extError}` : ''}. Le colis reste en alerte.`);
-  return c;
+  // marked « Relivrer » for the lists (CLAIM_SELECT › by_relivrer) on its first line, its history unchanged: it may have
+  // been made at an earlier try, or its company may have been slow to answer
+  await ctx.db.query(`UPDATE claims SET notes = jsonb_set(notes, '{0,relivrer}', 'true'::jsonb) WHERE id = $1 AND jsonb_array_length(notes) > 0`, [c.id]);
+  return getClaim(ctx.db, c.id);
 }
 
 /** A relance on a claim the company has (its API): the text goes there as a comment, the claim waits again. */
