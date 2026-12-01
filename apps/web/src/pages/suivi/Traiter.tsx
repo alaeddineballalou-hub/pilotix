@@ -71,6 +71,7 @@ export function Traiter({ o, reason, tries, own, onClose, start }: { o: Order; r
   return (
     <Modal
       sheet
+      className="tr-modal"
       title={start === 'resolved' ? t('suivi.clair.relivrerTitle', { ref: o.ref }) : t('suivi.tr.title', { ref: o.ref })}
       onClose={onClose}
       footer={

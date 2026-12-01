@@ -45,3 +45,8 @@
 .tr-fee small { color: var(--ok); font-weight: 800; }
 .tr-fee.up small { color: var(--coral, #C2410C); }
 .tr-fee small.tr-swfee { color: var(--muted); font-weight: 700; }
+/* a phone: « Envoyer la réclamation à ZR Express » is long — « Fermer » as small as it can be, the send button on two
+   lines if it needs them (never words spilling out of the button) */
+.pxk-sheet.tr-modal .pxk-foot { flex-wrap: nowrap; }
+.pxk-sheet.tr-modal .pxk-foot .btn.ghost { flex: 0 0 auto; padding: 0 18px; }
+.pxk-sheet.tr-modal .pxk-foot .btn.primary { flex: 1 1 auto; height: auto; min-height: 48px; padding: 8px 14px; white-space: normal; line-height: 1.2; text-align: center; }
