@@ -274,6 +274,10 @@
   "P1-02": {
    "hash": "c253a0791a67",
    "words": "A package guard: no fake or freshly hacked package gets into Pilotix"
+  },
+  "P1-03": {
+   "hash": "0854e9b447b6",
+   "words": "A security exam: 27 checks every night, with a score in Doctor"
   }
  },
  "decisions": {
