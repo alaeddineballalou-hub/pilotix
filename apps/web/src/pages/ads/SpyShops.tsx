@@ -12,7 +12,8 @@ import { pageLibraryUrl } from '../../lib/spyExtension';
 import { store } from '../../lib/store';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { arLang, Creative, firstLine, LandLine, useOwnTags, useTagLabel } from './spyShared';
-import { AdDrawer, AdState, aiPick, daysRun, destCounts, DestSeg, inDest, KeepButton, ShopMark, SortButtons, useSorter, type Dest } from './SpyTous';
+import { useRememberLooks } from './spyLooks';
+import { AdDrawer, AdState, aiPick, daysRun, destCounts, DestSeg, inDest, KeepButton, PageLikes, ShopMark, SortButtons, useSorter, type Dest } from './SpyTous';
 
 type Product = Out<'spy.products'>[number];
 type Status = 'all' | 'on' | 'off';
@@ -66,7 +67,7 @@ function ShopList({ shops, cur, onPick }: { shops: SpyShop[]; cur: string | null
       <div ref={row} className="spy-shoplist-in" role="list">
         {shops.map((s) => (
           <button key={s.pageKey} type="button" role="listitem" className={`spy-shopbtn ${s.pageKey === cur ? 'on' : ''}`} aria-current={s.pageKey === cur} onClick={() => onPick(s.pageKey)}>
-            <ShopMark name={s.pageName} />
+            <ShopMark name={s.pageName} pageKey={s.pageKey} pic={s.pic} />
             <span className="spy-shopbtn-t">
               <bdi>{s.pageName}</bdi>
               <small>{s.products.length ? s.products.map((p) => p.name).join(' · ') : t('spy.shops.noProduct')}</small>
@@ -84,6 +85,7 @@ function ShopList({ shops, cur, onPick }: { shops: SpyShop[]; cur: string | null
 function ShopSheet({ shop, products, onGo }: { shop: SpyShop; products: Product[]; onGo: (productId: number, pageKey: string) => void }) {
   const { t } = useTranslation();
   const q = useRpc('spy.shop', { pageKey: shop.pageKey });
+  useRememberLooks(q.data?.pages);
   const ads = q.data && !q.isPlaceholderData ? q.data.ads : null;
   const [status, setStatus] = useState<Status>('all');
   const [dest, setDest] = useState<Dest>('all');
@@ -101,10 +103,11 @@ function ShopSheet({ shop, products, onGo }: { shop: SpyShop; products: Product[
   return (
     <section className="card spy-shop" aria-labelledby="spy-shop-h">
       <div className="spy-comp-head">
-        <ShopMark name={shop.pageName} />
+        <ShopMark name={shop.pageName} pageKey={shop.pageKey} pic={shop.pic} />
         <div className="spy-comp-t">
           <h2 id="spy-shop-h">
             <bdi>{shop.pageName}</bdi>
+            <PageLikes pageKey={shop.pageKey} likes={shop.likes} />
           </h2>
           <p className="note">
             {t('spy.shops.seen', { count: shop.online + shop.stopped })} : {t('spy.shops.online', { count: shop.online })} · {t('spy.comp.stopped', { count: shop.stopped })}
@@ -237,6 +240,7 @@ function ShopTile({ ad, products, onOpen }: { ad: SpyShopAd; products: Product[]
 /** An ad opened over the page: its own product's view (the detail needs it), then the drawer. */
 function ShopAdDrawer({ ad, products, onClose }: { ad: SpyShopAd; products: Product[]; onClose: () => void }) {
   const v = useRpc('spy.view', { productId: ad.productId });
+  useRememberLooks(v.data?.pages);
   const view = v.data && v.data.product.id === ad.productId ? v.data : null;
   if (!view) return null;
   return <AdDrawer ad={ad} v={view} products={products} onClose={onClose} />;

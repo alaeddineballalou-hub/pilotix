@@ -24,6 +24,8 @@ export const dec2 = (v: number | null | undefined) => (v === null || v === undef
 export const pct = (v: number | null | undefined, digits = 0) => (v === null || v === undefined || !isFinite(v) ? '—' : `${nf({ maximumFractionDigits: digits }).format(v * 100)} %`);
 /** 1234 → 1,2k (menu counts) */
 export const compact = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1).replace('.', ',')}k` : String(v));
+/** A big count in short, in the person's language: 12,3 k / 12.3K / 12.3 ألف (a Facebook page's likes). */
+export const nShort = (v: number | null | undefined) => (v === null || v === undefined ? '—' : nf({ notation: 'compact', maximumFractionDigits: 1 }).format(v));
 
 const TZ = 'Africa/Algiers';
 const df = (o: Intl.DateTimeFormatOptions) => {

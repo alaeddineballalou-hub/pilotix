@@ -10,7 +10,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { store } from '../../lib/store';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Creative, firstLine, LandLine, useOwnTags, useTagLabel, type View } from './spyShared';
-import { AdState, daysRun, destCounts, DestSeg, inDest, KeepButton, ShopMark, TousCard, useSorter, type Dest } from './SpyTous';
+import { AdState, daysRun, destCounts, DestSeg, inDest, KeepButton, PageLikes, ShopMark, TousCard, useSorter, type Dest } from './SpyTous';
 
 type Product = Out<'spy.products'>[number];
 const DAY = 86_400_000;
@@ -52,10 +52,11 @@ export function CompPanel({ v, comp, products, dest, onDest, onOpen, onLeft }: {
   return (
     <section className="card spy-comp" role="tabpanel" aria-labelledby="spy-comp-h">
       <div className="spy-comp-head">
-        <ShopMark name={comp.pageName} />
+        <ShopMark name={comp.pageName} pageKey={comp.pageKey} pic={comp.pic} />
         <div className="spy-comp-t">
           <h2 id="spy-comp-h">
             <bdi>{comp.pageName}</bdi>
+            <PageLikes pageKey={comp.pageKey} likes={comp.likes} />
           </h2>
           <p className="note">
             {t('spy.comp.sub', { count: online })}
