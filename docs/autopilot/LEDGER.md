@@ -5,6 +5,8 @@ Runs take the first runnable `todo` from the top. Procedure: [RUNNER.md](RUNNER.
 
 ## Owner priority (30 Nov 2026): clean duplication, then one place for each rule
 
+**Owner, 1 Dec 2026 17:30:** finish every C row left (C-06f, C-05b, C-07, C-08, C-09) AND every Phase 0 row today, in the ledger's order. Keep each task small (split rather than stall); a task that needs him → decision, `held`, next task.
+
 **Owner, 30 Nov 2026 evening:** do every C row (C-03c … C-09) before going back to the other Phase 0 rows; never stop until all are done. Where copies **Differ**, merchants must see no change: keep the copy, write a decision, move on.
 
 Runs after P0-01. Other agents also commit to `main` (e.g. 87b41d65 "shared active-order duplicate predicate"):
