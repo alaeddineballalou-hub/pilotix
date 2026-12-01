@@ -29,6 +29,26 @@ const creative = (c: [string, string], glyph: string, head: string, price: numbe
       `<rect y="466" width="400" height="34" fill="#000" opacity=".55"/><text x="200" y="489" text-anchor="middle" direction="rtl" font-family="Cairo,Tahoma,Arial,sans-serif" font-size="15" fill="#fff">التوصيل لكل الولايات · الدفع عند الاستلام</text></svg>`,
   );
 
+/** A page's profile photo drawn in SVG (a logo: its colours and its kind of product), where Facebook's is a picture. */
+const avatar = (c: [string, string], glyph: string) =>
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c[0]}"/><stop offset="1" stop-color="${c[1]}"/></linearGradient></defs>` +
+      `<rect width="96" height="96" fill="url(#a)"/><g fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(18 18) scale(.94)">${GLYPH[glyph]}</g></svg>`,
+  );
+/** The demo pages as the library shows them (1 Dec 2026): a profile photo and likes; Baby Shop Sétif has none (its initials). */
+const PAGES: { key: string; name: string; colors?: [string, string]; glyph?: string; likes: number | null }[] = [
+  { key: '900000000000101', name: 'Bébé Confort DZ', colors: ['#3E7BFA', '#1F4FC9'], glyph: 'lit', likes: 48300 },
+  { key: '900000000000102', name: 'Kids Store 213', colors: ['#16A085', '#0E6E5C'], glyph: 'pou', likes: 12900 },
+  { key: '900000000000103', name: 'Maison Bébé Algérie', colors: ['#E86A92', '#B93E6B'], glyph: 'cha', likes: 86700 },
+  { key: '900000000000104', name: 'Prix Choc Bébé', colors: ['#FF8A3D', '#E8590C'], glyph: 'pou', likes: 231000 },
+  { key: '900000000000105', name: 'Baby Shop Sétif', likes: null },
+  { key: '900000000000106', name: 'Mama Store Oran', colors: ['#8E5CF7', '#5B2FC9'], glyph: 'por', likes: 7450 },
+  { key: '900000000000107', name: 'Douceur Bébé', colors: ['#F4B400', '#D48E00'], glyph: 'lit', likes: 3120 },
+  { key: '900000000000108', name: 'Hanout Bébé', colors: ['#2D3A8C', '#1B2563'], glyph: 'cha', likes: 1870 },
+  { key: '900000000000199', name: 'Votre boutique (démo)', colors: ['#F7A823', '#E08A00'], glyph: 'pou', likes: 25400 },
+];
+
 interface DemoAd {
   sku: string;
   glyph: 'pou' | 'lit' | 'cha' | 'por';
@@ -297,6 +317,14 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
   await comp(pou, '900000000000102', 'Kids Store 213', 'same', 5);
   await comp(lit, '900000000000101', 'Bébé Confort DZ', 'follow', 9);
   await db.query(`INSERT INTO settings (key, value) VALUES ('spy_comp_moved', 'true') ON CONFLICT (key) DO NOTHING`);
+  for (const p of PAGES)
+    await db.query(`INSERT INTO spy_page (page_key, page_name, pic, pic_at, likes, seen_at) VALUES ($1, $2, $3, $4, $5, $4) ON CONFLICT DO NOTHING`, [
+      p.key,
+      p.name,
+      p.colors && p.glyph ? avatar(p.colors, p.glyph) : null,
+      day(1),
+      p.likes,
+    ]);
   await db.query(
     `INSERT INTO spy_events (at, kind, page_name, product_id, data) VALUES
        ($1, 'new_ad', 'Prix Choc Bébé', $4, '{"price":10900}'),

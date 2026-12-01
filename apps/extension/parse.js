@@ -102,6 +102,13 @@ export const fbVideoUrl = (v) => {
   const s = str(v).trim();
   return s.length <= 4000 && /^https:\/\/[a-z0-9.-]+\.fbcdn\.net\//i.test(s) ? s : null;
 };
+/** A link to a picture on Facebook's own servers (a page's profile photo), else null (same rule as fbPictureUrl in the core). */
+export const fbPictureUrl = (v) => fbVideoUrl(v);
+/** A page's likes (a number, or digits); 0 or anything else: null (same rule as likesOf in the core). */
+export const likesOf = (v) => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d{1,10}$/.test(v.trim()) ? Number(v.trim()) : NaN;
+  return Number.isInteger(n) && n >= 1 && n <= 2_000_000_000 ? n : null;
+};
 
 /**
  * One item of Facebook's library data (ad_archive_id, collation_count, start_date, snapshot{ body, link_url, images,
@@ -147,5 +154,9 @@ export function fromLibrary(r) {
     media: null,
     // the lighter file first (it starts faster on a phone, and Pilotix's copy takes less room)
     videoUrl: fbVideoUrl(vid.video_sd_url) ?? fbVideoUrl(vid.video_hd_url) ?? fbVideoUrl(c0.video_sd_url) ?? fbVideoUrl(c0.video_hd_url),
+    // its page as the library shows it: its likes and its profile photo (pictures.js makes the small copy, pagePic)
+    pageLikes: likesOf(s.page_like_count ?? r.page_like_count),
+    pagePicUrl: fbPictureUrl(s.page_profile_picture_url ?? r.page_profile_picture_url),
+    pagePic: null,
   };
 }

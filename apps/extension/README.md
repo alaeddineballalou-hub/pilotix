@@ -11,7 +11,9 @@ anciennes, **Pilotix Spy** et **Pilotix WhatsApp** : retirez-les de `chrome://ex
   navigateur, mais Facebook la refuse aux serveurs. L’extension ouvre donc la recherche dans un onglet en arrière-plan
   de **votre** Chrome, lit les pubs affichées (jusqu’à 30 environ), ferme l’onglet, prépare une petite image de chaque
   pub et les donne à votre page Pilotix, avec le lien de la vidéo d’une pub vidéo (sur les serveurs de Facebook : elle se
-  lit dans AI Spy). Une seule recherche à la fois, avec une courte pause entre deux.
+  lit dans AI Spy). Depuis la version 2.3.0, elle prépare aussi une petite copie de la photo de profil de chaque page
+  et donne son nombre de J’aime : AI Spy les montre à la place des initiales. Une seule recherche à la fois, avec une
+  courte pause entre deux.
 - **Envoyer photos** (Confirmation › une commande › **Envoyer sur WhatsApp**, sur un ordinateur) : elle ouvre WhatsApp
   Web sur la discussion du client, y colle les vraies photos des produits et met le message dessous. L’agent appuie sur
   **Entrée** : c’est lui qui envoie. Un site seul ne peut pas mettre de photos dans WhatsApp Web.
@@ -109,7 +111,8 @@ One free extension for Pilotix in Chrome (and Edge). Since 2.0.0 it replaces the
 
 - **AI Spy**: Facebook’s public Ad Library works in a browser but refuses servers, so the search runs in a background
   tab of **your** Chrome; the ads (about 30 at most), a small picture of each and a video ad's link to its video (on
-  Facebook's servers: it plays in AI Spy) go to your Pilotix page.
+  Facebook's servers: it plays in AI Spy) go to your Pilotix page; since 2.3.0, also a small copy of each page's
+  profile photo and its likes (AI Spy shows them instead of the initials).
 - **Send photos** (on a computer): opens WhatsApp Web on the customer’s chat, pastes the products’ real photos and puts
   the message under them; the agent presses Enter.
 - **Lire la page** (the Pilotix icon on a competitor’s site): Pilotix’s server follows a site’s “no robots” rule and
@@ -161,7 +164,7 @@ whatsapp.js (WhatsApp Web) ◀─ tabs.sendMessage 'attach' ── wa.js
 
 ## Files
 
-- `manifest.json`: Manifest V3, version 2.2.2.
+- `manifest.json`: Manifest V3, version 2.3.0.
 - `background.js`: the service worker (search queue, Facebook tab, reading, pictures, Pilotix addresses, asking the
   open Pilotix tab); imports `wa.js` (Envoyer photos) and `actions.js`.
 - `bridge.js`: on Pilotix pages. `whatsapp.js`: on WhatsApp Web (pastes the photos and the message). `wa-card.js` +
@@ -172,7 +175,7 @@ whatsapp.js (WhatsApp Web) ◀─ tabs.sendMessage 'attach' ── wa.js
   Pilotix for. `fonts/`: Rubik (Pilotix's letters, OFL licence), for the bubble.
 - `parse.js`: reading Facebook's page (`readAdLibrary`) and `fromLibrary`, a port of the one in
   `packages/core/src/modules/spy.ts` (change both together: the test compares them when `packages/core` is built).
-- `pictures.js`: small JPEG pictures. `price.js`: what an open page shows and its price in DA. `sites.js`: Pilotix
+- `pictures.js`: small JPEG pictures (the ads', and each page's profile photo as a small square). `price.js`: what an open page shows and its price in DA. `sites.js`: Pilotix
   addresses.
 - `popup.html`, `popup.js`, `popup.css`: the extension's window.
 - Tests: `npm test` (parse, price, zrform, zrface, manifest, and library: the bar on the ad library run in a headless Google Chrome,
