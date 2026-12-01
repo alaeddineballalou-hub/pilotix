@@ -295,6 +295,13 @@ vendeur)` without the admin), `adslaunch.ts:832` (reads a roles list, not a sess
 `agencyscope.ts` `WIDE_WORK` check, web `Users.tsx` `has('vendeur')`, `OrderPath.tsx` (`marketer` too), `nav.ts:174`,
 `Shell.tsx:477`, `users.ts:507` / `caisses.ts:39` (a profile's own roles, no `isAdmin`).
 
+Not converted yet (**C-04b**): the web manager checks written with `has(…)` — `has('agent_manager', 'vendeur')` in
+`pages/confirmation/hold.tsx:56`, `confirmation/shared.ts:24`, `orders/OrderTable.tsx:76`, `home/index.tsx:83`,
+`home/cards.tsx:53`, `dashboard/index.tsx:41`, and `isAdmin || has('vendeur', 'agent_manager')` in `suivi/index.tsx:573/607`.
+`has` lets the admin in, except in an agency's « view-as » session (`lib/session.tsx`), which overrides it: each needs that
+checked before it reads `isShopManager`. The refusal test catches the literal shapes it lists only (not a reordered
+`roles.includes('vendeur') || isAdmin`, reversed `hasRole` arguments or web `has(…)`).
+
 **"Livreur only"**: `core/modules/delivery.ts:92` `isLivreurOnly` = `core/modules/orders.ts:189` `onlyOwnDeliveries`.
 
 **Server checks outside `proc` roles / `rightsGate`**: `server/api.ts:841`, `:1284`, `:1406` (`req.session.isAdmin`),
