@@ -40,7 +40,7 @@ const ev = (id: number, user: number | null, kind: string, from: string | null, 
     id, user, kind, from, to, String(hoursAgo), String(minutesAfterAlert),
   ]);
 const nums = async (ctx: Ctx, tab: string) => {
-  const r: any = await call('suivi.tabStats', ctx, { tab, per: 'today' });
+  const r: any = await call('suivi.tabStats', ctx, { tab, per: '7' });
   const all = (r.lines as { n: SuiviNums }[]).reduce(
     (s, l) => {
       for (const k of Object.keys(l.n) as (keyof SuiviNums)[]) (s as any)[k] = Array.isArray(l.n[k]) ? [...((s as any)[k] ?? []), ...(l.n[k] as number[])] : ((s as any)[k] ?? 0) + (l.n[k] as number);
