@@ -27,7 +27,6 @@ import {
   PLAN_CHANNELS,
   PLAN_LANGS,
   PLAN_LIMITS,
-  PLAN_ROLES,
   PlanLang,
   planAccounts,
   planned,
@@ -287,7 +286,7 @@ const SettingsInput = z.object({
 });
 
 export const cmSocialProcs = {
-  'cm.plan.settings': proc([...PLAN_ROLES], z.object({}), (ctx) => socialSettings(ctx.db)),
+  'cm.plan.settings': proc(['marketer'], z.object({}), (ctx) => socialSettings(ctx.db)),
 
   /** Réglages (administrator): the fixed times, the yes before a marketer's post goes out, the first comment. */
   'cm.plan.saveSettings': proc([], SettingsInput, async (ctx, i) => {
@@ -298,7 +297,7 @@ export const cmSocialProcs = {
   }),
 
   /** A post dragged to another day on the calendar (its hour stays): a post that did not go out is planned again. */
-  'cm.plan.move': proc([...PLAN_ROLES], z.object({ id, publishAt: z.string().datetime({ offset: true }) }), async (ctx, i) => {
+  'cm.plan.move': proc(['marketer'], z.object({ id, publishAt: z.string().datetime({ offset: true }) }), async (ctx, i) => {
     const r = await getRow(ctx.db, i.id);
     if (!['draft', 'review', 'scheduled', 'failed'].includes(r.status)) throw bad('Ce post est déjà sorti, ou il part en ce moment.');
     const at = Date.parse(i.publishAt);
@@ -329,7 +328,7 @@ export const cmSocialProcs = {
   }),
 
   /** Plans several drafts at once (« Fill my week »): each one checked as when it is planned alone. */
-  'cm.plan.planMany': proc([...PLAN_ROLES], z.object({ ids: z.array(id).min(1).max(30) }), async (ctx, i) => {
+  'cm.plan.planMany': proc(['marketer'], z.object({ ids: z.array(id).min(1).max(30) }), async (ctx, i) => {
     const yes = !(await needsYes(ctx));
     let done = 0;
     const skipped: { id: number; problem: string }[] = [];
@@ -352,7 +351,7 @@ export const cmSocialProcs = {
   }),
 
   /** « Post again »: a post that sold comes back as a draft, with the same photos (while Pilotix has them) and new words. */
-  'cm.plan.again': proc([...PLAN_ROLES], z.object({ id, lang: z.enum(PLAN_LANGS).optional() }), async (ctx, i) => {
+  'cm.plan.again': proc(['marketer'], z.object({ id, lang: z.enum(PLAN_LANGS).optional() }), async (ctx, i) => {
     const r = await getRow(ctx.db, i.id);
     if (!r.fb_id && !r.ig_id) throw bad('Seul un post sorti peut repartir.');
     const ids = ((r.media ?? []) as unknown[]).map(num);
@@ -382,7 +381,7 @@ export const cmSocialProcs = {
    * Algerian calendar coming; the AI writes each caption, the photos of the product's last post come along when Pilotix
    * still has them. The person checks them, then plans them (cm.plan.planMany).
    */
-  'cm.plan.fillWeek': proc([...PLAN_ROLES], z.object({ count: z.number().int().min(1).max(7).default(5), lang: z.enum(PLAN_LANGS).default('darija') }), async (ctx, i) => {
+  'cm.plan.fillWeek': proc(['marketer'], z.object({ count: z.number().int().min(1).max(7).default(5), lang: z.enum(PLAN_LANGS).default('darija') }), async (ctx, i) => {
     const acc = await planAccounts(ctx);
     const channels = PLAN_CHANNELS.filter((c) => (c === 'facebook' ? acc.facebook : acc.instagram));
     if (!channels.length) throw bad('Liez d’abord une Page Facebook ou un compte Instagram (Pilot AI › Comptes).');
@@ -465,7 +464,7 @@ export const cmSocialProcs = {
    * Results: the posts that went out in the period with what each one did, the totals, the followers, the best posts,
    * the best hours, days and kinds, and this week against the one before with what to do next.
    */
-  'cm.plan.stats': proc([...PLAN_ROLES], z.object({ days: z.union([z.literal(1), z.literal(7), z.literal(30), z.literal(90)]).default(30) }), async (ctx, i) => {
+  'cm.plan.stats': proc(['marketer'], z.object({ days: z.union([z.literal(1), z.literal(7), z.literal(30), z.literal(90)]).default(30) }), async (ctx, i) => {
     const now = ctx.now();
     const from = now - i.days * DAY;
     const posts = await outPosts(ctx, from, now + DAY);
@@ -531,7 +530,7 @@ export const cmSocialProcs = {
    * The numbers of posts open on the screen, asked from Meta now: `ids` (a post open in the calendar), or the posts of
    * the last 2 days (Results). Each answer is the post's results and when Meta's numbers came.
    */
-  'cm.plan.fresh': proc([...PLAN_ROLES], z.object({ ids: z.array(id).min(1).max(10).optional() }), (ctx, i) => freshStats(ctx, i.ids ?? null)),
+  'cm.plan.fresh': proc(['marketer'], z.object({ ids: z.array(id).min(1).max(10).optional() }), (ctx, i) => freshStats(ctx, i.ids ?? null)),
 
   /** The job (every minute): the posts whose time has come go out, then Meta's numbers come again when they are due. */
   'cm.plan.run': proc([], z.object({}), async (ctx) => {

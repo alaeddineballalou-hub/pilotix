@@ -1,5 +1,5 @@
 // Catalog, stock and depot: products & variants, stock per depot, movements, picking, returns and the parcel scanner.
-import { API_COURIER_KINDS, FOLLOW_LOCKED, normalizePhone, Order, Page, Pack, StockRow, Warehouse, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { API_COURIER_KINDS, CALL_TEAM, FOLLOW_LOCKED, normalizePhone, Order, Pack, Page, SQL_FOLLOW_TO_PREPARE, StockRow, Warehouse } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
@@ -1103,19 +1103,18 @@ export async function makeTestParcels(db: Db, userId: number | null) {
 }
 
 // ---------------------------------------------------------------- procedures
-const DEPOT = ['depot'] as const;
 export const catalogProcs = {
   'catalog.ping': proc(null, z.object({}), async () => ({ ok: true })),
 
-  'catalog.warehouses': proc([...DEPOT], z.object({ all: z.boolean().default(false) }), async (ctx, i): Promise<Warehouse[]> => {
+  'catalog.warehouses': proc(['depot'], z.object({ all: z.boolean().default(false) }), async (ctx, i): Promise<Warehouse[]> => {
     const rows = await ctx.db.query(`SELECT * FROM warehouses ${i.all ? 'WHERE archived_at IS NULL' : 'WHERE active'} ORDER BY is_default DESC, id`);
     return rows.map((r: any) => ({ id: num(r.id), name: r.name, wilayaId: num(r.wilaya_id), commune: r.commune, address: r.address, isDefault: !!r.is_default, active: !!r.active }));
   }),
 
-  'catalog.products': proc([...DEPOT], z.object({ q: z.string().max(100).optional(), activeOnly: z.boolean().default(false) }), (ctx, i) => listProducts(ctx.db, i)),
+  'catalog.products': proc(['depot'], z.object({ q: z.string().max(100).optional(), activeOnly: z.boolean().default(false) }), (ctx, i) => listProducts(ctx.db, i)),
 
   /** Read-only working catalog. No costs, physical totals, reservations, depots or movements. */
-  'catalog.assigned': proc(['confirmation', 'suivi'], z.object({ q: z.string().max(100).default(''), page: id.default(1), pageSize: id.max(3000).default(50) }), async (ctx, i) => {
+  'catalog.assigned': proc([...CALL_TEAM], z.object({ q: z.string().max(100).default(''), page: id.default(1), pageSize: id.max(3000).default(50) }), async (ctx, i) => {
     const allowed = await assignedProductIds(ctx);
     const w = new Where();
     w.add('p.archived_at IS NULL');
@@ -1143,7 +1142,7 @@ export const catalogProcs = {
     })) };
   }),
 
-  'catalog.product': proc([...DEPOT], z.object({ id }), async (ctx, { id }) => {
+  'catalog.product': proc(['depot'], z.object({ id }), async (ctx, { id }) => {
     const p = (await listProducts(ctx.db, { ids: [id] }))[0];
     if (!p) throw notFound('Produit introuvable');
     // the product form also edits its sales guide (tab « Guide de vente »)
@@ -1154,7 +1153,7 @@ export const catalogProcs = {
   }),
 
   /** Names of the delivery price grids (product form, "Grille de prix de livraison"). */
-  'catalog.feeGrids': proc([...DEPOT], z.object({}), async (ctx) => ({
+  'catalog.feeGrids': proc(['depot'], z.object({}), async (ctx) => ({
     grids: Object.keys(await getSetting(ctx.db, 'clientFees')),
     defaultGrid: await getSetting(ctx.db, 'defaultFeeGrid'),
     /** the product form's « Société par défaut » and « Vendeur » lists */
@@ -1162,7 +1161,7 @@ export const catalogProcs = {
     sellers: (await ctx.db.query(`SELECT id, name FROM profiles WHERE active AND ('vendeur' = ANY(roles) OR 'admin' = ANY(roles)) ORDER BY name`)).map((r: any) => ({ id: num(r.id), name: r.name as string })),
   })),
 
-  'catalog.saveProduct': proc([...DEPOT], ProductInput, async (ctx, i) => {
+  'catalog.saveProduct': proc(['depot'], ProductInput, async (ctx, i) => {
     const p = await saveProduct(ctx, i);
     if (i.hasBatches === undefined || p.isService) return p;
     await ctx.db.query('UPDATE products SET has_batches = $2 WHERE id = $1', [p.id, i.hasBatches]);
@@ -1170,7 +1169,7 @@ export const catalogProcs = {
   }),
 
   /** Fast availability switch: physically available stock stays recorded when an item is switched off. */
-  'catalog.setAvailability': proc([...DEPOT], z.object({
+  'catalog.setAvailability': proc(['depot'], z.object({
     productId: id.optional(),
     variantId: id.optional(),
     active: z.boolean(),
@@ -1207,18 +1206,18 @@ export const catalogProcs = {
     return { ok: true };
   }),
 
-  'catalog.stock': proc([...DEPOT], StockInput, (ctx, i) => stockRows(ctx.db, i)),
-  'catalog.move': proc([...DEPOT], MoveInput, (ctx, i) => stockMove(ctx, i)),
+  'catalog.stock': proc(['depot'], StockInput, (ctx, i) => stockRows(ctx.db, i)),
+  'catalog.move': proc(['depot'], MoveInput, (ctx, i) => stockMove(ctx, i)),
   /** « Cassé » after a return (or an exchange's old product) was received: what it put back goes to the broken stock. */
-  'stock.markBroken': proc([...DEPOT], z.object({ orderId: id }), (ctx, i) => markBroken(ctx, i.orderId)),
+  'stock.markBroken': proc(['depot'], z.object({ orderId: id }), (ctx, i) => markBroken(ctx, i.orderId)),
   /** The broken stock of a product: repaired (back on sale) or thrown away. */
   'stock.fixBroken': proc(
-    [...DEPOT],
+    ['depot'],
     z.object({ variantId: id, warehouseId: id, qty: z.number().int().min(1).max(1_000_000), to: z.enum(['sell', 'scrap']), note: z.string().max(300).nullable().optional() }),
     (ctx, i) => fixBroken(ctx, i),
   ),
-  'catalog.transfer': proc([...DEPOT], TransferInput, (ctx, i) => stockTransfer(ctx, i)),
-  'catalog.setAlert': proc([...DEPOT], z.object({ variantId: id, warehouseId: id, alertQty: z.number().int().min(0).max(1_000_000) }), async (ctx, i) => {
+  'catalog.transfer': proc(['depot'], TransferInput, (ctx, i) => stockTransfer(ctx, i)),
+  'catalog.setAlert': proc(['depot'], z.object({ variantId: id, warehouseId: id, alertQty: z.number().int().min(0).max(1_000_000) }), async (ctx, i) => {
     await ensureVariantAndDepot(ctx.db, i.variantId, i.warehouseId);
     await ctx.db.query(
       `INSERT INTO stock (variant_id, warehouse_id, qty, alert_qty) VALUES ($1,$2,0,$3)
@@ -1230,7 +1229,7 @@ export const catalogProcs = {
   }),
 
   'catalog.movements': proc(
-    [...DEPOT],
+    ['depot'],
     z.object({
       q: z.string().max(100).optional(),
       reason: z.string().max(40).optional(),
@@ -1304,23 +1303,23 @@ export const catalogProcs = {
     }));
   }),
 
-  'catalog.picking': proc([...DEPOT], z.object({}), (ctx) => picking(ctx.db)),
+  'catalog.picking': proc(['depot'], z.object({}), (ctx) => picking(ctx.db)),
 
   /** Couriers and livreurs for the depot filters and the "Société…" bulk action. */
-  'depot.companies': proc([...DEPOT], z.object({}), async (ctx) =>
+  'depot.companies': proc(['depot'], z.object({}), async (ctx) =>
     (await ctx.db.query('SELECT id, name, kind FROM delivery_companies WHERE active ORDER BY lower(name)')).map((r: any) => ({ id: num(r.id), name: r.name as string, kind: r.kind as string })),
   ),
 
-  'depot.counts': proc([...DEPOT], z.object({}), async (ctx) => {
+  'depot.counts': proc(['depot'], z.object({}), async (ctx) => {
     // the depot looks every minute: « sans stock » orders the stock can now serve go to « À préparer » first
     await releaseNoStock(ctx.db, null, undefined, { now: ctx.now() });
     return depotCounts(ctx.db, ctx.now());
   }),
 
-  'depot.find': proc([...DEPOT], z.object({ code: z.string().min(1).max(100) }), (ctx, i) => findByCode(ctx, i.code)),
+  'depot.find': proc(['depot'], z.object({ code: z.string().min(1).max(100) }), (ctx, i) => findByCode(ctx, i.code)),
 
   /** "Reçu au dépôt": the returned parcel is back, stock comes back (orders.setFollow moves it). */
-  'depot.receiveReturn': proc([...DEPOT], z.object({ id }), async (ctx, { id }) => {
+  'depot.receiveReturn': proc(['depot'], z.object({ id }), async (ctx, { id }) => {
     const o = await getOrder(ctx, id);
     if (o.followStatus === 'returned') throw bad(`${o.ref} : retour déjà reçu`);
     if (!o.shippedAt) throw bad(`${o.ref} n’est jamais partie du dépôt`);
@@ -1331,7 +1330,7 @@ export const catalogProcs = {
 
   /** "Retirer": takes the courier off a prepared order; it goes back to "À préparer". A parcel already at a company
    *  with an API is cancelled there first (refused when the company already has it). */
-  'depot.unassign': proc([...DEPOT], z.object({ id }), async (ctx, { id }) => {
+  'depot.unassign': proc(['depot'], z.object({ id }), async (ctx, { id }) => {
     const o = await getOrder(ctx, id);
     if (o.followStatus !== 'prepared') throw bad(`${o.ref} n’est pas en dispatch`);
     const kind = await companyKind(ctx.db, o.companyId);
@@ -1347,26 +1346,26 @@ export const catalogProcs = {
    * can be printed from then on. A parcel moving to another company is cancelled at the old one first. A parcel the
    * company refuses stays in « En dispatch », waiting for its number (send it again from there); the others go on.
    */
-  'depot.dispatch': proc([...DEPOT], z.object({ ids: z.array(id).min(1).max(500), companyId: id.optional() }), async (ctx, i) => {
+  'depot.dispatch': proc(['depot'], z.object({ ids: z.array(id).min(1).max(500), companyId: id.optional() }), async (ctx, i) => {
     await checkDispatch(ctx, i.ids, i.companyId);
     return dispatchOrders(ctx, i.ids, i.companyId);
   }),
 
   'depot.scan': proc(
-    [...DEPOT],
+    ['depot'],
     // lang: the answer in the worker's language (French, English, Arabic)
     z.object({ code: z.string().max(100).optional(), orderId: id.optional(), mode: z.enum(['dispatch', 'back', 'return', 'exchange']), lang: z.enum(['fr', 'en', 'ar']).optional() }),
     (ctx, i) => scan(ctx, i),
   ),
 
   /** Demo only: the list of scanner test parcels. */
-  'depot.testParcels': proc([...DEPOT], z.object({}), async (ctx) => {
+  'depot.testParcels': proc(['depot'], z.object({}), async (ctx) => {
     if (ctx.server) return [];
     const have = await ctx.db.query(`SELECT 1 FROM orders WHERE ref = 'PX90001'`);
     if (!have.length) await makeTestParcels(ctx.db, ctx.session.profile.id);
     return TEST_PARCELS;
   }),
-  'depot.resetTestParcels': proc([...DEPOT], z.object({}), async (ctx) => {
+  'depot.resetTestParcels': proc(['depot'], z.object({}), async (ctx) => {
     if (ctx.server) throw forbidden('Seulement dans la démo');
     const n = await makeTestParcels(ctx.db, ctx.session.profile.id);
     ctx.emit({ type: 'orders' });

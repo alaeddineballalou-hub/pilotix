@@ -17,7 +17,6 @@ import { LinkUse, pageLinks, prefixFor, readLinkUse } from './pagelinks';
 import { SOCIAL_KEYS } from './social';
 import { RESERVED } from './stockquery';
 
-const ROLES = ['marketer'] as const;
 const id = z.number().int().positive();
 const me = (ctx: Ctx) => ctx.session.profile.id;
 /** the browser preview has no server: nothing goes to Meta, every send succeeds at once */
@@ -1040,10 +1039,10 @@ async function listOf(db: Db, listId: number) {
 
 export const metacatalogProcs = {
   /** The products (with what stops them from going to Meta and TikTok), the lists and the catalogs. */
-  'metacatalog.board': proc([...ROLES], z.object({}), (ctx) => board(ctx)),
+  'metacatalog.board': proc(['marketer'], z.object({}), (ctx) => board(ctx)),
 
   /** A new list, or its new name. */
-  'metacatalog.listSave': proc([...ROLES], z.object({ id: id.optional(), name: z.string().trim().min(2, 'Donnez un nom à la liste').max(80) }), async (ctx, i) => {
+  'metacatalog.listSave': proc(['marketer'], z.object({ id: id.optional(), name: z.string().trim().min(2, 'Donnez un nom à la liste').max(80) }), async (ctx, i) => {
     const db = ctx.db;
     if (i.id) {
       await listOf(db, i.id);
@@ -1062,7 +1061,7 @@ export const metacatalogProcs = {
    * A list goes away (and its product sets at Meta and TikTok; its products leave the catalogs if no other sent list
    * has them).
    */
-  'metacatalog.listRemove': proc([...ROLES], z.object({ id }), async (ctx, i) => {
+  'metacatalog.listRemove': proc(['marketer'], z.object({ id }), async (ctx, i) => {
     const db = ctx.db;
     const l = await listOf(db, i.id);
     const pids = (await db.query(`SELECT product_id FROM meta_catalog_list_products WHERE list_id = $1`, [i.id])).map((r: any) => num(r.product_id));
@@ -1080,14 +1079,14 @@ export const metacatalogProcs = {
   }),
 
   /** « Mettre à jour tout seul » on or off. */
-  'metacatalog.listAuto': proc([...ROLES], z.object({ id, on: z.boolean() }), async (ctx, i) => {
+  'metacatalog.listAuto': proc(['marketer'], z.object({ id, on: z.boolean() }), async (ctx, i) => {
     await listOf(ctx.db, i.id);
     await ctx.db.query(`UPDATE meta_catalog_lists SET auto_update = $2, updated_at = now() WHERE id = $1`, [i.id, i.on]);
     return { on: i.on };
   }),
 
   /** A product dropped in a list (from the products, or moved from another list). */
-  'metacatalog.add': proc([...ROLES], z.object({ listId: id, productId: id, fromListId: id.optional() }), async (ctx, i) => {
+  'metacatalog.add': proc(['marketer'], z.object({ listId: id, productId: id, fromListId: id.optional() }), async (ctx, i) => {
     const db = ctx.db;
     await listOf(db, i.listId);
     const p = (await db.query(`SELECT id FROM products WHERE id = $1 AND active AND NOT is_service AND archived_at IS NULL`, [i.productId]))[0];
@@ -1110,7 +1109,7 @@ export const metacatalogProcs = {
   }),
 
   /** A product taken out of a list. */
-  'metacatalog.remove': proc([...ROLES], z.object({ listId: id, productId: id }), async (ctx, i) => {
+  'metacatalog.remove': proc(['marketer'], z.object({ listId: id, productId: id }), async (ctx, i) => {
     const d = await ctx.db.query(`DELETE FROM meta_catalog_list_products WHERE list_id = $1 AND product_id = $2 RETURNING list_id`, [i.listId, i.productId]);
     await touch(ctx.db, d.length ? [i.listId] : [], ctx.now());
     if (simulated(ctx)) await runCatalog(ctx);
@@ -1121,7 +1120,7 @@ export const metacatalogProcs = {
    * « Envoyer »: the list's products (what changed), then the list as a product set, at Meta and, when « Envoyer aussi
    * à TikTok » is on, at TikTok (what TikTok refuses is written on the page; Meta's sending goes on).
    */
-  'metacatalog.send': proc([...ROLES], z.object({ id }), async (ctx, i) => {
+  'metacatalog.send': proc(['marketer'], z.object({ id }), async (ctx, i) => {
     const db = ctx.db;
     await listOf(db, i.id);
     const meta = await metaReady(ctx);
@@ -1162,7 +1161,7 @@ export const metacatalogProcs = {
    * stays on the page); the switch stays off when there is no catalog. Off: nothing more goes to TikTok (what is there
    * stays, for the ads that use it).
    */
-  'metacatalog.tiktok': proc([...ROLES], z.object({ on: z.boolean() }), async (ctx, i) => {
+  'metacatalog.tiktok': proc(['marketer'], z.object({ on: z.boolean() }), async (ctx, i) => {
     const db = ctx.db;
     if (!i.on) {
       await ttPatch(db, { on: false, error: null });
@@ -1187,13 +1186,13 @@ export const metacatalogProcs = {
   }),
 
   /** « Résultats »: what the catalog ads brought these last days (0: since the start), product by product. */
-  'metacatalog.results': proc([...ROLES], z.object({ days: z.union([z.literal(7), z.literal(30), z.literal(0)]).default(7) }), (ctx, i) => results(ctx, i.days)),
+  'metacatalog.results': proc(['marketer'], z.object({ days: z.union([z.literal(7), z.literal(30), z.literal(0)]).default(7) }), (ctx, i) => results(ctx, i.days)),
 
   /** One product of « Résultats »: its numbers, its orders day by day, its colours / sizes and its « stock bas » level. */
-  'metacatalog.product': proc([...ROLES], z.object({ id, days: z.union([z.literal(7), z.literal(30), z.literal(0)]).default(7) }), (ctx, i) => productStats(ctx, i.id, i.days)),
+  'metacatalog.product': proc(['marketer'], z.object({ id, days: z.union([z.literal(7), z.literal(30), z.literal(0)]).default(7) }), (ctx, i) => productStats(ctx, i.id, i.days)),
 
   /** The shop's « stock bas » rule: on or off, and how many left (or fewer) takes a colour / size out of the ads. */
-  'metacatalog.guard': proc([...ROLES], z.object({ on: z.boolean(), min: z.number().int().min(0).max(999) }), async (ctx, i) => {
+  'metacatalog.guard': proc(['marketer'], z.object({ on: z.boolean(), min: z.number().int().min(0).max(999) }), async (ctx, i) => {
     await ctx.db.query(`INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [GUARD_KEY, JSON.stringify({ on: i.on, min: i.min })]);
     // the preview has no background job: what moved goes at once (the server sends it within a few minutes)
     if (simulated(ctx)) await runCatalog(ctx);
@@ -1201,7 +1200,7 @@ export const metacatalogProcs = {
   }),
 
   /** A product's own « stock bas » level (null: the shop's). */
-  'metacatalog.productGuard': proc([...ROLES], z.object({ id, level: z.number().int().min(0).max(999).nullable() }), async (ctx, i) => {
+  'metacatalog.productGuard': proc(['marketer'], z.object({ id, level: z.number().int().min(0).max(999).nullable() }), async (ctx, i) => {
     const p = (await ctx.db.query(`SELECT id FROM products WHERE id = $1`, [i.id]))[0];
     if (!p) throw notFound('Produit introuvable');
     if (i.level === null) await ctx.db.query(`DELETE FROM catalog_guard WHERE product_id = $1`, [i.id]);
@@ -1211,7 +1210,7 @@ export const metacatalogProcs = {
   }),
 
   /** A JPEG copy of a page's picture, made by the browser (Meta and TikTok take no WebP). */
-  'metacatalog.photo': proc([...ROLES], z.object({ imageId: id, jpeg: z.string().min(100).max(4_800_000) }), async (ctx, i) => {
+  'metacatalog.photo': proc(['marketer'], z.object({ imageId: id, jpeg: z.string().min(100).max(4_800_000) }), async (ctx, i) => {
     if (!i.jpeg.startsWith('/9j/')) throw bad('Ce n’est pas une photo JPEG');
     const r = await ctx.db.query(`UPDATE landing_images SET jpg = $2 WHERE id = $1 RETURNING id`, [i.imageId, i.jpeg]);
     if (!r.length) throw notFound('Photo introuvable');

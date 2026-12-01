@@ -19,7 +19,6 @@ import { daySpend, fxTable, isOwner } from './ads';
 import { linkedPage } from './social';
 import { SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 
-const ROLES = ['marketer'] as const;
 const me = (ctx: Ctx) => ctx.session.profile.id || null;
 /** a marketer partner's person (an agency's): the shop's creators are the shop's business, not theirs */
 const agency = (ctx: Ctx) => ctx.session.profile.agencyId !== null && ctx.session.profile.agencyId !== undefined;
@@ -555,20 +554,20 @@ export function demoThumb(seed: string): string {
 const Id = z.number().int().positive();
 export const partnersProcs = {
   /** the creators, what their ads brought (`days`: 0 = since the start), their posts that tag the shop */
-  'partners.board': proc([...ROLES], z.object({ days: z.union([z.literal(0), z.literal(7), z.literal(30), z.literal(90)]).default(30) }), (ctx, i) => board(ctx, i.days)),
-  'partners.refresh': proc([...ROLES], z.object({}), (ctx) => refresh(ctx)),
-  'partners.add': proc([...ROLES], AddIn, (ctx, i) => add(ctx, i)),
-  'partners.lookup': proc([...ROLES], z.object({ code: z.string().max(200).nullable().default(null), link: z.string().max(500).nullable().default(null) }), (ctx, i) => lookup(ctx, i)),
-  'partners.note': proc([...ROLES], z.object({ id: Id, note: z.string().trim().max(300) }), async (ctx, i) => {
+  'partners.board': proc(['marketer'], z.object({ days: z.union([z.literal(0), z.literal(7), z.literal(30), z.literal(90)]).default(30) }), (ctx, i) => board(ctx, i.days)),
+  'partners.refresh': proc(['marketer'], z.object({}), (ctx) => refresh(ctx)),
+  'partners.add': proc(['marketer'], AddIn, (ctx, i) => add(ctx, i)),
+  'partners.lookup': proc(['marketer'], z.object({ code: z.string().max(200).nullable().default(null), link: z.string().max(500).nullable().default(null) }), (ctx, i) => lookup(ctx, i)),
+  'partners.note': proc(['marketer'], z.object({ id: Id, note: z.string().trim().max(300) }), async (ctx, i) => {
     await partnerRow(ctx.db, i.id);
     await ctx.db.query(`UPDATE ad_partners SET note = $2, updated_at = now() WHERE id = $1`, [i.id, i.note]);
     return { ok: true };
   }),
   /** asks again (a request refused, removed, or that the creator did not see) */
-  'partners.ask': proc([...ROLES], z.object({ id: Id }), async (ctx, i) => {
+  'partners.ask': proc(['marketer'], z.object({ id: Id }), async (ctx, i) => {
     const r = await partnerRow(ctx.db, i.id);
     if (!r.ig_username) throw bad('Cet influenceur n’a pas de compte Instagram dans la liste.');
     return add(ctx, { ig: String(r.ig_username), page: null, name: '', note: '' }, true);
   }),
-  'partners.revoke': proc([...ROLES], z.object({ id: Id, remove: z.boolean().default(false) }), (ctx, i) => revoke(ctx, i.id, i.remove)),
+  'partners.revoke': proc(['marketer'], z.object({ id: Id, remove: z.boolean().default(false) }), (ctx, i) => revoke(ctx, i.id, i.remove)),
 };

@@ -38,7 +38,6 @@ export const VIDEO_TYPES = ['video/mp4', 'video/quicktime'] as const;
 const extOf = (mime: string | null | undefined) => (mime === 'video/quicktime' ? 'mov' : 'mp4');
 
 /** who plans posts (an admin always can) */
-export const PLAN_ROLES = ['marketer'] as const;
 const id = z.number().int().positive();
 /** a picked file's name, as the device gave it (only its last part, never a folder path) */
 export const FILE_NAME = z
@@ -690,7 +689,7 @@ const PlanInput = z.object({
 
 export const cmPlanProcs = {
   /** The posts of a period of the calendar, the drafts without a day, and what the editor needs. */
-  'cm.plan.list': proc([...PLAN_ROLES], z.object({ from: z.string().datetime({ offset: true }), to: z.string().datetime({ offset: true }) }), async (ctx, i) => {
+  'cm.plan.list': proc(['marketer'], z.object({ from: z.string().datetime({ offset: true }), to: z.string().datetime({ offset: true }) }), async (ctx, i) => {
     const sel = `SELECT p.*, pr.name AS product_name FROM cm_planned p LEFT JOIN products pr ON pr.id = p.product_id`;
     const rows = await ctx.db.query(`${sel} WHERE p.publish_at >= $1 AND p.publish_at < $2 ORDER BY p.publish_at, p.id LIMIT 500`, [i.from, i.to]);
     const drafts = await ctx.db.query(`${sel} WHERE p.publish_at IS NULL ORDER BY p.updated_at DESC LIMIT 50`);
@@ -723,14 +722,14 @@ export const cmPlanProcs = {
     };
   }),
 
-  'cm.plan.get': proc([...PLAN_ROLES], z.object({ id }), (ctx, i) => planned(ctx, i.id)),
+  'cm.plan.get': proc(['marketer'], z.object({ id }), (ctx, i) => planned(ctx, i.id)),
 
   /**
    * One photo, already JPEG and cropped by the browser at the highest quality that fits in one upload (pages/cm/jpeg.ts):
    * kept exactly as it is until its post goes out (then that very file goes to Meta).
    */
   'cm.plan.photo': proc(
-    [...PLAN_ROLES],
+    ['marketer'],
     z.object({ jpeg: B64(4_850_000), thumb: B64(200_000), w: z.number().int().min(320).max(1440), h: z.number().int().min(160).max(2560), story: z.boolean().default(false), name: FILE_NAME }),
     async (ctx, i) => {
       if (!i.jpeg.startsWith('/9j/') || !i.thumb.startsWith('/9j/')) throw bad('Envoyez une photo JPEG.');
@@ -762,7 +761,7 @@ export const cmPlanProcs = {
    * cm.plan.videoDone; in the preview nothing is sent (the browser keeps the video for the editor).
    */
   'cm.plan.videoStart': proc(
-    [...PLAN_ROLES],
+    ['marketer'],
     z.object({
       mime: z.enum(VIDEO_TYPES),
       size: z.number().int().min(1).max(PLAN_LIMITS.videoBytes),
@@ -799,7 +798,7 @@ export const cmPlanProcs = {
   ),
 
   /** The video's last piece arrived: the server checks it is whole, and it is ready to go out. */
-  'cm.plan.videoDone': proc([...PLAN_ROLES], z.object({ id }), async (ctx, i) => {
+  'cm.plan.videoDone': proc(['marketer'], z.object({ id }), async (ctx, i) => {
     const r = (await ctx.db.query(`SELECT key, kind, mime, bytes, ready FROM cm_media WHERE id = $1`, [i.id]))[0];
     if (!r || r.kind !== 'video') throw notFound('Vidéo introuvable');
     if (!r.ready) {
@@ -825,7 +824,7 @@ export const cmPlanProcs = {
   }),
 
   /** Saves a post: a draft, or planned for its day and hour (checked as Meta will check it). */
-  'cm.plan.save': proc([...PLAN_ROLES], PlanInput, async (ctx, i) => {
+  'cm.plan.save': proc(['marketer'], PlanInput, async (ctx, i) => {
     const channels = PLAN_CHANNELS.filter((c) => i.channels.includes(c));
     const photos = [...new Set(i.photos)];
     const kinds = photos.length ? await ctx.db.query(`SELECT kind, ready, w, h, duration FROM cm_media WHERE id = ANY($1)`, [photos]) : [];
@@ -882,7 +881,7 @@ export const cmPlanProcs = {
   }),
 
   /** « Publier maintenant » (also « Réessayer » after a failure): it goes out at once, on the networks it has not reached. */
-  'cm.plan.publishNow': proc([...PLAN_ROLES], z.object({ id }), async (ctx, i) => {
+  'cm.plan.publishNow': proc(['marketer'], z.object({ id }), async (ctx, i) => {
     const r = await getRow(ctx.db, i.id);
     if (r.status === 'published') throw bad('Ce post est déjà sorti.');
     if (r.status === 'publishing') throw bad('Il part déjà : attendez une minute.');
@@ -914,7 +913,7 @@ export const cmPlanProcs = {
   }),
 
   /** The text of a post already out on Facebook (Instagram lets no app change a posted caption). */
-  'cm.plan.editPosted': proc([...PLAN_ROLES], z.object({ id, caption: z.string().trim().min(1).max(PLAN_LIMITS.fbCaption) }), async (ctx, i) => {
+  'cm.plan.editPosted': proc(['marketer'], z.object({ id, caption: z.string().trim().min(1).max(PLAN_LIMITS.fbCaption) }), async (ctx, i) => {
     const r = await getRow(ctx.db, i.id);
     if (!r.fb_id) throw bad('Seul le texte d’un post sorti sur Facebook peut changer : Instagram ne le permet à aucune application.');
     if (ctx.server?.dellal) {
@@ -931,7 +930,7 @@ export const cmPlanProcs = {
   }),
 
   /** Deletes a post: from Pilotix, and from Facebook and Instagram when it went out there. */
-  'cm.plan.delete': proc([...PLAN_ROLES], z.object({ id }), async (ctx, i) => {
+  'cm.plan.delete': proc(['marketer'], z.object({ id }), async (ctx, i) => {
     const r = await getRow(ctx.db, i.id);
     if (r.status === 'publishing') throw bad('Il part en ce moment : attendez une minute, puis supprimez-le.');
     const fails: string[] = [];
@@ -956,5 +955,5 @@ export const cmPlanProcs = {
   }),
 
   /** « Écrire avec l’IA »: a caption from the product, the idea and the shop's CM settings (its tone, what never to say). */
-  'cm.plan.caption': proc([...PLAN_ROLES], CaptionInput, (ctx, i) => writeCaption(ctx, i)),
+  'cm.plan.caption': proc(['marketer'], CaptionInput, (ctx, i) => writeCaption(ctx, i)),
 };

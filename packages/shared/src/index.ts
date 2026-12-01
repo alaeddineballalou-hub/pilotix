@@ -64,10 +64,35 @@ export const hasAnyRole = (s: RoleHolder, roles: readonly string[]): boolean => 
  * handles only his own deliveries (ledger C-04b: `delivery.ts › isLivreurOnly` and `orders.ts › onlyOwnDeliveries`).
  */
 export const isLivreurOnly = (s: RoleHolder): boolean =>
-  !s.isAdmin && s.roles.includes('livreur') && !s.roles.some((r) => ['confirmation', 'suivi', 'depot'].includes(r));
+  !s.isAdmin && s.roles.includes('livreur') && !s.roles.some((r) => (ORDER_TEAM as readonly string[]).includes(r));
 
 /** The shop's employees who have a caisse and a pay (core `caisses.ts`, `pay.ts`: ledger C-04b). */
 export const PAID_STAFF = ['confirmation', 'suivi', 'depot', 'agent_manager'] as const;
+
+// Named role groups that the actions' role lists read (core `proc([...GROUP], …)`, ledger C-04c2, 1 Dec 2026): one
+// group per list written in more than one module, same values as the lists they replaced. The administrator passes
+// every list; what a role includes counts (`ROLE_INCLUDES`). A list of one role is written as that role (`['depot']`).
+// Who may run each action is in `docs/access-matrix.md`, written by the code: a change here shows in its diff.
+/** The order work: confirmation, suivi (delivery follow-up) and depot. */
+export const ORDER_TEAM = ['confirmation', 'suivi', 'depot'] as const;
+/** The agents who call customers: confirmation and suivi. */
+export const CALL_TEAM = ['confirmation', 'suivi'] as const;
+/** The parcels once confirmed: suivi and depot. */
+export const PARCEL_TEAM = ['suivi', 'depot'] as const;
+/** The managers of the shop's agents (with the administrator: `isShopManager`). */
+export const SHOP_MANAGERS = ['agent_manager', 'vendeur'] as const;
+/** Confirmation and the shop's managers. */
+export const CONF_MANAGERS = ['confirmation', 'agent_manager', 'vendeur'] as const;
+/** Suivi and the shop's managers. */
+export const SUIVI_MANAGERS = ['suivi', 'agent_manager', 'vendeur'] as const;
+/** The deliveries: suivi, depot and the shop's own livreurs. */
+export const DELIVERY_TEAM = ['suivi', 'depot', 'livreur'] as const;
+/** The order work and the agents' manager (same people as `PAID_STAFF` today, a different rule: kept apart). */
+export const ORDER_STAFF = ['confirmation', 'suivi', 'depot', 'agent_manager'] as const;
+/** The marketer, and confirmation who watches the landing pages' orders. */
+export const MARKETING_WATCH = ['marketer', 'confirmation'] as const;
+/** The marketer and the shop's owner. */
+export const MARKETING_OWNER = ['marketer', 'vendeur'] as const;
 
 export const LANGUAGES = ['fr', 'en', 'ar'] as const;
 export type Language = (typeof LANGUAGES)[number];

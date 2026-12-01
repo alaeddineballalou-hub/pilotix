@@ -357,7 +357,6 @@ export async function onCampaignReply(ctx: Ctx, i: { phone: string; payload?: st
 }
 
 // ---------------------------------------------------------------- actions
-const ROLES = ['marketer'] as const;
 const id = z.number().int().positive();
 const me = (ctx: Ctx) => ctx.session.profile.id;
 
@@ -381,7 +380,7 @@ const CampaignInput = z.object({
 
 export const campaignsProcs = {
   /** The campaigns with their results, the customers who say yes, the pace, and what WhatsApp still needs. */
-  'campaigns.list': proc([...ROLES], z.object({}), async (ctx) => {
+  'campaigns.list': proc(['marketer'], z.object({}), async (ctx) => {
     const db = ctx.db;
     const rows = await db.query(`SELECT k.*, p.name AS product_name FROM wa_campaigns k LEFT JOIN products p ON p.id = k.product_id ORDER BY k.created_at DESC, k.id DESC LIMIT 100`);
     const stats = await statsOf(db, rows.map((r: any) => num(r.id)));
@@ -408,7 +407,7 @@ export const campaignsProcs = {
   }),
 
   /** One campaign: its results and each message (the last 300). */
-  'campaigns.get': proc([...ROLES], z.object({ id }), async (ctx, i) => {
+  'campaigns.get': proc(['marketer'], z.object({ id }), async (ctx, i) => {
     const c = await campaignOf(ctx.db, i.id);
     const sends = await ctx.db.query(
       `SELECT s.*, (SELECT o.ref FROM sales o WHERE o.phone = s.phone AND o.created_at > s.sent_at AND o.created_at <= s.sent_at + interval '${ORDER_DAYS} days' ORDER BY o.created_at LIMIT 1) AS order_ref
@@ -433,10 +432,10 @@ export const campaignsProcs = {
   }),
 
   /** How many customers a choice reaches (and a few of their names). */
-  'campaigns.audience': proc([...ROLES], z.object({ audience: AudienceInput }), (ctx, i) => audienceCount(ctx.db, i.audience, ctx.now())),
+  'campaigns.audience': proc(['marketer'], z.object({ audience: AudienceInput }), (ctx, i) => audienceCount(ctx.db, i.audience, ctx.now())),
 
   /** The products and the landing pages a campaign can point to. */
-  'campaigns.options': proc([...ROLES], z.object({}), async (ctx) => {
+  'campaigns.options': proc(['marketer'], z.object({}), async (ctx) => {
     const products = await ctx.db.query(`SELECT id, name FROM products WHERE active AND NOT is_service AND archived_at IS NULL ORDER BY lower(name), id LIMIT 500`);
     const pages = await ctx.db.query(`SELECT slug, title, product_id, link_use FROM landing_pages WHERE active ORDER BY id DESC LIMIT 200`).catch(() => []);
     // at the shop's own domain by default once it is ready (Réglages › « Liens des pages »: modules/pagelinks.ts), or
@@ -453,7 +452,7 @@ export const campaignsProcs = {
   }),
 
   /** A campaign written or changed (a draft; a refused one comes back to a draft). */
-  'campaigns.save': proc([...ROLES], CampaignInput, async (ctx, i) => {
+  'campaigns.save': proc(['marketer'], CampaignInput, async (ctx, i) => {
     const db = ctx.db;
     if (i.id) {
       const cur = (await db.query(`SELECT status FROM wa_campaigns WHERE id = $1`, [i.id]))[0];
@@ -481,7 +480,7 @@ export const campaignsProcs = {
   }),
 
   /** « Envoyer à Meta »: the text and its buttons go for approval (a Marketing template). */
-  'campaigns.submit': proc([...ROLES], z.object({ id }), async (ctx, i) => {
+  'campaigns.submit': proc(['marketer'], z.object({ id }), async (ctx, i) => {
     const db = ctx.db;
     const c = (await db.query(`SELECT * FROM wa_campaigns WHERE id = $1`, [i.id]))[0];
     if (!c) throw notFound('Campagne introuvable');
@@ -507,10 +506,10 @@ export const campaignsProcs = {
   }),
 
   /** « Actualiser »: Meta's answer about the campaigns waiting for approval. */
-  'campaigns.check': proc([...ROLES], z.object({}), async (ctx) => ({ changed: await checkTemplates(ctx) })),
+  'campaigns.check': proc(['marketer'], z.object({}), async (ctx) => ({ changed: await checkTemplates(ctx) })),
 
   /** « Lancer »: the customers chosen now are the list (said yes, no « Stop »); the messages leave at the shop's pace. */
-  'campaigns.start': proc([...ROLES], z.object({ id }), async (ctx, i) => {
+  'campaigns.start': proc(['marketer'], z.object({ id }), async (ctx, i) => {
     const db = ctx.db;
     const c = (await db.query(`SELECT * FROM wa_campaigns WHERE id = $1`, [i.id]))[0];
     if (!c) throw notFound('Campagne introuvable');
@@ -529,7 +528,7 @@ export const campaignsProcs = {
   }),
 
   /** « Pause », « Reprendre », « Arrêter ». */
-  'campaigns.state': proc([...ROLES], z.object({ id, action: z.enum(['pause', 'resume', 'cancel']) }), async (ctx, i) => {
+  'campaigns.state': proc(['marketer'], z.object({ id, action: z.enum(['pause', 'resume', 'cancel']) }), async (ctx, i) => {
     const db = ctx.db;
     const from = i.action === 'pause' ? ['sending'] : i.action === 'resume' ? ['paused'] : ['sending', 'paused', 'ready', 'pending'];
     const to = i.action === 'pause' ? 'paused' : i.action === 'resume' ? 'sending' : 'canceled';
@@ -546,7 +545,7 @@ export const campaignsProcs = {
   }),
 
   /** A campaign that sent nothing yet goes away. */
-  'campaigns.remove': proc([...ROLES], z.object({ id }), async (ctx, i) => {
+  'campaigns.remove': proc(['marketer'], z.object({ id }), async (ctx, i) => {
     const sent = (await ctx.db.query(`SELECT 1 FROM wa_campaign_sends WHERE campaign_id = $1 AND sent_at IS NOT NULL LIMIT 1`, [i.id])).length;
     if (sent) throw bad('Cette campagne a envoyé des messages : elle reste dans l’historique (arrêtez-la si besoin)');
     await ctx.db.query(`DELETE FROM wa_campaigns WHERE id = $1`, [i.id]);
@@ -554,7 +553,7 @@ export const campaignsProcs = {
   }),
 
   /** The pace (messages a day) and the box on the landing pages. */
-  'campaigns.settings': proc([...ROLES], z.object({ perDay: z.number().int().min(10).max(100_000), formOptin: z.boolean() }), async (ctx, i) => {
+  'campaigns.settings': proc(['marketer'], z.object({ perDay: z.number().int().min(10).max(100_000), formOptin: z.boolean() }), async (ctx, i) => {
     await ctx.db.query(`INSERT INTO settings (key, value) VALUES ('campaigns', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify(i)]);
     return campaignSettings(ctx.db);
   }),
@@ -570,7 +569,7 @@ export const campaignsProcs = {
   }),
 
   /** « Ajouter des numéros »: customers who said yes elsewhere (the shop's own list); unknown numbers are only counted. */
-  'campaigns.import': proc([...ROLES], z.object({ phones: z.string().max(100_000) }), async (ctx, i) => {
+  'campaigns.import': proc(['marketer'], z.object({ phones: z.string().max(100_000) }), async (ctx, i) => {
     const at = new Date(ctx.now()).toISOString();
     // one number per line (or comma), written any way: « 0555 12 34 56 », « +213 555-12-34-56 »
     const phones = new Set<string>();

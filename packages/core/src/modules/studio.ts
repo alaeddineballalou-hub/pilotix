@@ -19,7 +19,6 @@ import { mimeOf } from './dellalphotos';
 import { WORKED_ON } from './readiness';
 import { productDescription } from './guide';
 
-const M = ['marketer'] as const;
 const Id = z.number().int().positive();
 const KEY_ROW = 'secret_studio_key';
 export const STUDIO = { backgrounds: 8, photos: 5, bgMax: 1_800_000, photoMax: 700_000, thumbMax: 120_000, smallMax: 60_000 } as const;
@@ -211,7 +210,7 @@ async function backgrounds(ctx: Ctx) {
 
 export const studioProcs = {
   /** The page: the backgrounds, how the AI is paid, the tool's price, and the products with their colours / sizes. */
-  'createur.studio': proc([...M], z.object({}), async (ctx) => {
+  'createur.studio': proc(['marketer'], z.object({}), async (ctx) => {
     const cfg = ctx.t && ctx.shop ? await creditsConfig(ctx.t) : DEFAULT_CREDITS;
     const tool = cfg.tools.find((x) => x.key === TOOL_PHOTO);
     const k = await ownKey(ctx);
@@ -239,14 +238,14 @@ export const studioProcs = {
   }),
 
   /** A background's full picture (the page draws on it: the example photo of the preview). */
-  'createur.studioBg': proc([...M], z.object({ id: Id }), async (ctx, i) => {
+  'createur.studioBg': proc(['marketer'], z.object({ id: Id }), async (ctx, i) => {
     const r = (await ctx.db.query(`SELECT data FROM studio_backgrounds WHERE id = $1`, [i.id]))[0];
     if (!r) throw notFound('Fond introuvable');
     return { data: String(r.data) };
   }),
 
   'createur.studioAddBg': proc(
-    [...M],
+    ['marketer'],
     z.object({
       name: z.string().trim().min(1).max(60),
       /** JPEG, base64 (no data: prefix), already blurred by the page */
@@ -278,7 +277,7 @@ export const studioProcs = {
     },
   ),
 
-  'createur.studioEditBg': proc([...M], z.object({ id: Id, name: z.string().trim().min(1).max(60).optional(), logo: LogoIn, surface: z.enum(['table', 'floor']).optional() }), async (ctx, i) => {
+  'createur.studioEditBg': proc(['marketer'], z.object({ id: Id, name: z.string().trim().min(1).max(60).optional(), logo: LogoIn, surface: z.enum(['table', 'floor']).optional() }), async (ctx, i) => {
     const r = (await ctx.db.query(`SELECT id FROM studio_backgrounds WHERE id = $1`, [i.id]))[0];
     if (!r) throw notFound('Fond introuvable');
     await ctx.db.query(
@@ -288,7 +287,7 @@ export const studioProcs = {
     return { backgrounds: await backgrounds(ctx) };
   }),
 
-  'createur.studioRemoveBg': proc([...M], z.object({ id: Id }), async (ctx, i) => {
+  'createur.studioRemoveBg': proc(['marketer'], z.object({ id: Id }), async (ctx, i) => {
     await ctx.db.query(`DELETE FROM studio_backgrounds WHERE id = $1`, [i.id]);
     return { backgrounds: await backgrounds(ctx) };
   }),
@@ -313,7 +312,7 @@ export const studioProcs = {
    * In the browser preview (no server): { demo: true }, the page draws an example itself.
    */
   'createur.studioMake': proc(
-    [...M],
+    ['marketer'],
     z.object({
       productId: Id,
       variantId: Id.nullable().optional(),
@@ -393,7 +392,7 @@ export const studioProcs = {
    * copy becomes the variant's picture (or the product's main picture: the poster, or a product without variants).
    */
   'createur.studioSave': proc(
-    [...M],
+    ['marketer'],
     AddInput.omit({ kind: true }).extend({
       /** the small picture kept with the product / variant (WebP or JPEG, 320 px) */
       small: z.string().min(40).max(STUDIO.smallMax),
@@ -409,7 +408,7 @@ export const studioProcs = {
   ),
 
   /** The poster's words, suggested by the AI (the shop edits them; prices, phone and colours are never the AI's). */
-  'createur.studioTexts': proc([...M], z.object({ productId: Id, lang: z.enum(['ar', 'darija', 'fr']).default('ar') }), async (ctx, i) => {
+  'createur.studioTexts': proc(['marketer'], z.object({ productId: Id, lang: z.enum(['ar', 'darija', 'fr']).default('ar') }), async (ctx, i) => {
     const pr = (await ctx.db.query(`SELECT name FROM products WHERE id = $1`, [i.productId]))[0];
     if (!pr) throw notFound('Produit introuvable');
     // its description is its sales guide (one text since 20 Nov 2026)
@@ -444,7 +443,7 @@ export const studioProcs = {
   }),
 
   /** A kind's words for the AI: the shop's own (text), or back to Pilotix's (null). */
-  'createur.studioPrompt': proc([...M], z.object({ kind: z.enum(STUDIO_KINDS), text: z.string().max(RULES_MAX).nullable() }), async (ctx, i) => {
+  'createur.studioPrompt': proc(['marketer'], z.object({ kind: z.enum(STUDIO_KINDS), text: z.string().max(RULES_MAX).nullable() }), async (ctx, i) => {
     const v = { ...((await getRaw<any>(ctx.db, PROMPTS_ROW, null)) ?? {}) };
     const text = (i.text ?? '').trim();
     if (!text || text === DEFAULT_RULES[i.kind].trim()) delete v[i.kind];
@@ -455,7 +454,7 @@ export const studioProcs = {
   }),
 
   /** Texte pub: a post and 3 marketing angles (1 credit, as the other texts). The preview: an example. */
-  'createur.studioCopy': proc([...M], z.object({ productId: Id, lang: z.enum(['ar', 'darija', 'fr']).default('darija') }), async (ctx, i) => {
+  'createur.studioCopy': proc(['marketer'], z.object({ productId: Id, lang: z.enum(['ar', 'darija', 'fr']).default('darija') }), async (ctx, i) => {
     const pr = (await ctx.db.query(`SELECT name FROM products WHERE id = $1`, [i.productId]))[0];
     if (!pr) throw notFound('Produit introuvable');
     // its description is its sales guide (one text since 20 Nov 2026)
@@ -489,7 +488,7 @@ export const studioProcs = {
   }),
 
   /** Image landing page: the long image's words (1 credit). The images and the drawing are the page's. */
-  'createur.studioLanding': proc([...M], z.object({ productId: Id, lang: z.enum(['ar', 'darija', 'fr']).default('ar') }), async (ctx, i) => {
+  'createur.studioLanding': proc(['marketer'], z.object({ productId: Id, lang: z.enum(['ar', 'darija', 'fr']).default('ar') }), async (ctx, i) => {
     const pr = (await ctx.db.query(`SELECT name FROM products WHERE id = $1`, [i.productId]))[0];
     if (!pr) throw notFound('Produit introuvable');
     // its description is its sales guide (one text since 20 Nov 2026)
@@ -525,7 +524,7 @@ export const studioProcs = {
   }),
 
   /** Générer un fond: the AI draws an empty shop from the words alone (credits per image, as the photos). */
-  'createur.studioMakeBg': proc([...M], z.object({ note: z.string().trim().max(400).optional() }), async (ctx, i) => {
+  'createur.studioMakeBg': proc(['marketer'], z.object({ note: z.string().trim().max(400).optional() }), async (ctx, i) => {
     if (!ctx.server?.dellal) return { demo: true as const };
     const cfg = ctx.t && ctx.shop ? await creditsConfig(ctx.t) : DEFAULT_CREDITS;
     const tool = cfg.tools.find((x) => x.key === TOOL_PHOTO);

@@ -27,7 +27,7 @@ import { Db, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { getRaw, setRaw } from './admin';
-import { b64, followedRefs, landingIconUrl, productPhotoSets, readImgs, WHO } from './landing';
+import { b64, followedRefs, landingIconUrl, productPhotoSets, readImgs } from './landing';
 import { landingSettings } from './landingquery';
 import { pageLinks } from './pagelinks';
 import { rdvTicket, siteSessions } from './rdv';
@@ -168,7 +168,7 @@ const readLive = async (db: Db) => stored(await getRaw<unknown>(db, LIVE, null))
 
 export const siteProcs = {
   /** the site being edited, what customers see now, the designs to start from, and what the preview shows */
-  'site.get': proc([...WHO], z.object({}), async (ctx) => {
+  'site.get': proc(['marketer'], z.object({}), async (ctx) => {
     const draft = await readDraft(ctx.db);
     const live = await readLive(ctx.db);
     const l = await pageLinks(ctx);
@@ -185,7 +185,7 @@ export const siteProcs = {
 
   /** a new site from a design (an existing one is replaced only when asked) */
   'site.start': proc(
-    [...WHO],
+    ['marketer'],
     z.object({ design: z.string().max(40), langs: z.array(Lang).min(1).max(3), replace: z.boolean().default(false) }),
     async (ctx, i) => {
       if (!SITE_DESIGNS.some((d) => d.key === i.design)) throw notFound('Design introuvable');
@@ -198,14 +198,14 @@ export const siteProcs = {
   ),
 
   /** the editor's copy (saved as the shop types: customers see nothing until « Publier ») */
-  'site.save': proc([...WHO], z.object({ doc: SiteDocInput }), async (ctx, i) => {
+  'site.save': proc(['marketer'], z.object({ doc: SiteDocInput }), async (ctx, i) => {
     const at = new Date(ctx.now()).toISOString();
     await setRaw(ctx.db, DRAFT, { doc: i.doc as SiteDoc, at, by: ctx.session.profile.id } satisfies Stored, ctx.session.profile.id);
     return { savedAt: at };
   }),
 
   /** the editor's copy becomes what customers see */
-  'site.publish': proc([...WHO], z.object({}), async (ctx) => {
+  'site.publish': proc(['marketer'], z.object({}), async (ctx) => {
     const draft = await readDraft(ctx.db);
     if (!draft) throw bad('Choisissez d’abord un design');
     const at = new Date(ctx.now()).toISOString();
@@ -215,7 +215,7 @@ export const siteProcs = {
   }),
 
   /** customers see the simple list of pages again (the editor's copy stays) */
-  'site.unpublish': proc([...WHO], z.object({}), async (ctx) => {
+  'site.unpublish': proc(['marketer'], z.object({}), async (ctx) => {
     await ctx.db.query('DELETE FROM settings WHERE key = $1', [LIVE]);
     ctx.emit({ type: 'settings' });
     return { ok: true as const };

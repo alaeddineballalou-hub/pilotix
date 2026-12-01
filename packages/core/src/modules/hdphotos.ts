@@ -14,7 +14,6 @@ import { deleteObjects, OBJECT_KEY, presign, putObject, readStore, StoreConf } f
 import { bad, Ctx, notFound, proc } from '../rpc';
 import { fromDataUrl, mimeOf } from './dellalphotos';
 
-const DEPOT = ['depot'] as const;
 const Id = z.number().int().positive();
 
 /** how many photos, and how big: a photo of 2048 px weighs 0.3 to 1.5 MB; its small copy 15 to 40 KB. A product with many
@@ -254,18 +253,18 @@ export async function picSrc(ctx: Ctx, r: { store: unknown; key: unknown; data: 
 }
 
 export const hdPhotoProcs = {
-  'photos.list': proc([...DEPOT], z.object({ productId: Id }), async (ctx, i) => {
+  'photos.list': proc(['depot'], z.object({ productId: Id }), async (ctx, i) => {
     if (!(await product(ctx.db, i.productId))) throw notFound('Produit introuvable');
     const s = await photoStore(ctx);
     await purgeTrash(ctx.db, s).catch(() => undefined);
     return view(ctx, i.productId, s);
   }),
 
-  'photos.add': proc([...DEPOT], AddInput, (ctx, i) => addHdPhoto(ctx, i)),
+  'photos.add': proc(['depot'], AddInput, (ctx, i) => addHdPhoto(ctx, i)),
 
   /** another colour / size, the size chart or a photo, or its place (0 = first) */
   'photos.update': proc(
-    [...DEPOT],
+    ['depot'],
     z.object({ id: Id, variantId: Id.nullable().optional(), kind: z.enum(['photo', 'sizes']).optional(), position: z.number().int().min(0).max(999).optional() }),
     async (ctx, i) => {
       const r = (await ctx.db.query(`SELECT id, product_id, kind, variant_id FROM product_photos WHERE id = $1 AND kind <> 'guide'`, [i.id]))[0];
@@ -288,7 +287,7 @@ export const hdPhotoProcs = {
     },
   ),
 
-  'photos.remove': proc([...DEPOT], z.object({ id: Id }), async (ctx, i) => {
+  'photos.remove': proc(['depot'], z.object({ id: Id }), async (ctx, i) => {
     // (a guide's picture leaves with its answer: the guide's save)
     const r = (await ctx.db.query(`SELECT product_id FROM product_photos WHERE id = $1 AND kind <> 'guide'`, [i.id]))[0];
     if (!r) throw notFound('Photo introuvable');

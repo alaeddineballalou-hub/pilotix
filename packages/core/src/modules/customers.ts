@@ -1,4 +1,4 @@
-import { CLIENT_LEVELS, CONF_DONE_BAD, normalizePhone, WILAYAS, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { CALL_TEAM, CLIENT_LEVELS, CONF_DONE_BAD, normalizePhone, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { ownRowSql, rowScopeSql } from './agencyscope';
 import { iso, isoOrNull, num, numOrNull, Where } from '../db';
@@ -107,7 +107,6 @@ const isoDay = (s: string | null | undefined) => {
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
 };
 
-const WHO = ['confirmation', 'suivi'] as const;
 
 /** A customer's order, as the history lists it. */
 export interface CustomerOrder {
@@ -225,7 +224,7 @@ export const customersProcs = {
   'customers.ping': proc(null, z.object({}), async () => ({ ok: true })),
 
   'customers.list': proc(
-    [...WHO],
+    [...CALL_TEAM],
     z.object({
       q: z.string().max(100).optional(),
       blacklisted: z.boolean().optional(),
@@ -265,14 +264,14 @@ export const customersProcs = {
   ),
 
   /** A customer (by id or phone) with their orders, newest first. */
-  'customers.history': proc([...WHO], z.object({ id: id.optional(), phone: z.string().max(20).optional() }), async (ctx, i) => {
+  'customers.history': proc([...CALL_TEAM], z.object({ id: id.optional(), phone: z.string().max(20).optional() }), async (ctx, i) => {
     const h = await historyOf(ctx, i);
     if (!h) throw notFound('Client introuvable');
     return h;
   }),
 
   /** The Pilotix extension's card on WhatsApp Web: the customer of the chat open there, and quick replies. */
-  'customers.waCard': proc([...WHO], z.object({ phone: z.string().max(40), productId: id.optional() }), (ctx, i) => waCard(ctx, i)),
+  'customers.waCard': proc([...CALL_TEAM], z.object({ phone: z.string().max(40), productId: id.optional() }), (ctx, i) => waCard(ctx, i)),
 
   /**
    * Clients › « Importer des clients » (admin): customers from another app WITH their history there (orders, delivered,
@@ -346,7 +345,7 @@ export const customersProcs = {
 
   /** Put a phone number on (or off) the blacklist. New orders from it then arrive as "À vérifier". */
   'customers.setBlacklist': proc(
-    [...WHO],
+    [...CALL_TEAM],
     z.object({ id: id.optional(), phone: z.string().max(20).optional(), on: z.boolean(), reason: z.string().trim().max(300).nullable().optional() }),
     async (ctx, i) => {
       const phone = i.phone ? normalizePhone(i.phone) : null;

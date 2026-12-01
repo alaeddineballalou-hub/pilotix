@@ -2,7 +2,7 @@
 // competitor's), and Pilotix recommends the video formats that fit it best, from the control room's strategies library
 // (platform/credits.ts: each format says the types and the funnel stages it fits). « Envoyer à l'Espace créateur »
 // opens Espace créateur with the product, the stage and the formats chosen (in the browser: nothing is kept here).
-import { CIRCLE_FROM_SETTINGS, CIRCLE_SETTING, CIRCLE_STEPS, CircleChecks, CircleFromSetting, circleBad, circleField, circleTestAdsBad, circleValues } from '@pilotix/shared';
+import { CIRCLE_FROM_SETTINGS, CIRCLE_SETTING, CIRCLE_STEPS, circleBad, CircleChecks, circleField, CircleFromSetting, circleTestAdsBad, circleValues, MARKETING_OWNER } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, num, numOrNull } from '../db';
 import { bad, Ctx, proc } from '../rpc';
@@ -76,7 +76,7 @@ export async function circleChecks(db: Db): Promise<CircleChecks> {
 
 export const strategiesProcs = {
   /** The shop's products with their type, the formats library, and the recommended formats for each type. */
-  'strat.state': proc(['vendeur', 'marketer'], z.object({}), async (ctx) => {
+  'strat.state': proc([...MARKETING_OWNER], z.object({}), async (ctx) => {
     const rows = await ctx.db.query(
       `SELECT id, name, price, photo, product_type FROM products WHERE active AND NOT is_service AND archived_at IS NULL ORDER BY lower(name) LIMIT 500`,
     );
@@ -100,7 +100,7 @@ export const strategiesProcs = {
   }),
 
   /** Sets (or clears) a product's type. */
-  'strat.setType': proc(['vendeur', 'marketer'], z.object({ id: z.number().int().positive(), type: Type.nullable() }), async (ctx, i) => {
+  'strat.setType': proc([...MARKETING_OWNER], z.object({ id: z.number().int().positive(), type: Type.nullable() }), async (ctx, i) => {
     const r = await ctx.db.query('UPDATE products SET product_type = $2 WHERE id = $1 AND archived_at IS NULL RETURNING id', [i.id, i.type]);
     if (!r[0]) throw bad('Produit introuvable');
     return { ok: true };
@@ -110,13 +110,13 @@ export const strategiesProcs = {
    * « Life ad circle »: the five steps, the shop's value for every setting of the circle (its own, else the default),
    * and the numbers its rules take from Pilot Checks.
    */
-  'strat.circle': proc(['vendeur', 'marketer'], z.object({}), async (ctx) => {
+  'strat.circle': proc([...MARKETING_OWNER], z.object({}), async (ctx) => {
     return { steps: [...CIRCLE_STEPS], values: circleValues(await circleSaved(ctx)), checks: await circleChecks(ctx.db) };
   }),
 
   /** Changes one setting of the circle. An empty value is kept only where the setting may stay « not chosen ». */
   'strat.circleSet': proc(
-    ['vendeur', 'marketer'],
+    [...MARKETING_OWNER],
     z.object({ key: z.string().max(40), value: z.union([z.number(), z.boolean(), z.null()]) }),
     async (ctx, i) => {
       const f = circleField(i.key);

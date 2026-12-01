@@ -1,5 +1,5 @@
 // Stats: Accueil (home) counters and the Dashboard areas (Confirmation teams, Dépôt, Suivi, Livreurs, SAV).
-import { isShopOwner } from '@pilotix/shared';
+import { isShopOwner, ORDER_TEAM, SHOP_MANAGERS, SUIVI_MANAGERS } from '@pilotix/shared';
 import { algiersDayStart, CONF_DONE_BAD, CONF_TODO, FOLLOW_ON_ROAD, nextDue, slotAt, SQL_CONF_CONFIRMED, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
@@ -513,7 +513,7 @@ export const statsProcs = {
     return { ok: true };
   }),
   /** Live counters of the "Maintenant" card. */
-  'stats.now': proc(['confirmation', 'suivi', 'depot'], z.object({}), async (ctx) => {
+  'stats.now': proc([...ORDER_TEAM], z.object({}), async (ctx) => {
     const now = isoNow(ctx);
     const r = (
       await ctx.db.query(
@@ -546,7 +546,7 @@ export const statsProcs = {
   }),
 
   /** The 7 KPIs of the "Période" card. */
-  'stats.overview': proc(['confirmation', 'suivi', 'depot'], PeriodOnly, async (ctx, { from, to }) => {
+  'stats.overview': proc([...ORDER_TEAM], PeriodOnly, async (ctx, { from, to }) => {
     const r = (
       await ctx.db.query(
         `SELECT
@@ -588,7 +588,7 @@ export const statsProcs = {
   }),
 
   /** "Agents de confirmation" table of the Accueil. */
-  'stats.agents': proc(['confirmation', 'suivi', 'depot'], PeriodOnly, async (ctx, { from, to }) => {
+  'stats.agents': proc([...ORDER_TEAM], PeriodOnly, async (ctx, { from, to }) => {
     const rows = await ctx.db.query(
       `WITH ev AS (
          SELECT DISTINCT ON (order_id, user_id) order_id, user_id, to_value FROM order_events
@@ -625,13 +625,13 @@ export const statsProcs = {
   }),
 
   /** Livreurs (own couriers) or delivery companies: parcels, deliveries, cash. Used by the Accueil card and the Livreurs dashboard. */
-  'stats.livreurs': proc(['suivi', 'vendeur', 'agent_manager'], LivInput, async (ctx, i) => {
+  'stats.livreurs': proc([...SUIVI_MANAGERS], LivInput, async (ctx, i) => {
     if (!seesAll(ctx) && !ctx.session.roles.includes('suivi')) await needArea(ctx, 'livreurs');
     return livreursStats(ctx, i);
   }),
 
   /** Who is on line: confirmation agents with their presence (heartbeat), calls today and current order. */
-  'stats.presence': proc(['agent_manager', 'vendeur'], z.object({}), async (ctx) => {
+  'stats.presence': proc([...SHOP_MANAGERS], z.object({}), async (ctx) => {
     const teams = await visibleTeams(ctx);
     const teamOf = new Map<number, string>();
     for (const t of teams) for (const id of t.agentIds) teamOf.set(id, t.name);
@@ -685,7 +685,7 @@ export const statsProcs = {
   }),
 
   /** What the dashboard may show to this user, and the data the team / scope editors need. */
-  'stats.dashMeta': proc(['agent_manager', 'vendeur'], z.object({}), async (ctx) => {
+  'stats.dashMeta': proc([...SHOP_MANAGERS], z.object({}), async (ctx) => {
     const areas = await allowedAreas(ctx);
     const all = seesAll(ctx);
     const managers = (await ctx.db.query(`SELECT id, name FROM profiles WHERE active AND 'agent_manager' = ANY(roles) ORDER BY name`)).map((r: any) => ({ id: num(r.id), name: r.name as string }));
@@ -705,7 +705,7 @@ export const statsProcs = {
   }),
 
   /** Confirmation teams: filters, KPIs per team, ranking of agents, chart, comparison, delays and tries. */
-  'stats.teams': proc(['agent_manager', 'vendeur'], TeamsInput, async (ctx, input) => {
+  'stats.teams': proc([...SHOP_MANAGERS], TeamsInput, async (ctx, input) => {
     await needArea(ctx, 'confirmation');
     const { per, evs, counted, unassigned, now } = await confirmationStats(ctx, input);
     let teams = await visibleTeams(ctx, seesAll(ctx) ? [...per.keys()].filter((id) => per.get(id)!.orders + per.get(id)!.calls > 0) : []);
@@ -801,7 +801,7 @@ export const statsProcs = {
   }),
 
   /** Dépôt: stages now, shipped in the period, confirmation → shipping delay, per person. */
-  'stats.dashDepot': proc(['agent_manager', 'vendeur'], PeriodOnly, async (ctx, { from, to }) => {
+  'stats.dashDepot': proc([...SHOP_MANAGERS], PeriodOnly, async (ctx, { from, to }) => {
     await needArea(ctx, 'depot');
     const r = (
       await ctx.db.query(
@@ -841,7 +841,7 @@ export const statsProcs = {
   }),
 
   /** Suivi: alerts, parcels on the road, delivered / returned in the period, per follow-up agent. */
-  'stats.dashSuivi': proc(['agent_manager', 'vendeur'], PeriodOnly, async (ctx, { from, to }) => {
+  'stats.dashSuivi': proc([...SHOP_MANAGERS], PeriodOnly, async (ctx, { from, to }) => {
     await needArea(ctx, 'suivi');
     const r = (
       await ctx.db.query(
@@ -887,13 +887,13 @@ export const statsProcs = {
   }),
 
   /** Livreurs dashboard (same numbers as stats.livreurs, checked against the manager's areas). */
-  'stats.dashLivreurs': proc(['agent_manager', 'vendeur'], LivInput, async (ctx, i) => {
+  'stats.dashLivreurs': proc([...SHOP_MANAGERS], LivInput, async (ctx, i) => {
     await needArea(ctx, 'livreurs');
     return livreursStats(ctx, i);
   }),
 
   /** SAV: tickets waiting, in progress, older than 48 h, new and settled in the period, per person in charge. */
-  'stats.dashSav': proc(['agent_manager', 'vendeur'], PeriodOnly, async (ctx, { from, to }) => {
+  'stats.dashSav': proc([...SHOP_MANAGERS], PeriodOnly, async (ctx, { from, to }) => {
     await needArea(ctx, 'sav');
     const old = new Date(ctx.now() - 48 * 3_600_000).toISOString();
     const r = (

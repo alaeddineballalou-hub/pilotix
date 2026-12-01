@@ -13,7 +13,7 @@ import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { getRaw, setRaw } from './admin';
-import { SQL_CONF_CONFIRMED } from '@pilotix/shared';
+import { MARKETING_OWNER, SQL_CONF_CONFIRMED } from '@pilotix/shared';
 
 export type PromoLang = 'darija' | 'fr' | 'ar';
 export interface PromoSettings {
@@ -473,7 +473,6 @@ export async function takePromo(db: Db, code: string, orderId: number, discount:
 }
 
 // ---------------------------------------------------------------- the app
-const WHO = ['marketer', 'vendeur'] as const;
 const id = z.number().int().positive();
 
 async function listCodes(db: Db, i: { status?: string; q?: string; limit: number }, now: number) {
@@ -527,18 +526,18 @@ async function stats(db: Db, days: number, now: number) {
 }
 
 export const promoProcs = {
-  'promo.settings.get': proc([...WHO], z.object({}), async (ctx) => {
+  'promo.settings.get': proc([...MARKETING_OWNER], z.object({}), async (ctx) => {
     const s = await promoSettings(ctx.db);
     return { ...s, prefixShown: await prefixOf(ctx.db, s) };
   }),
-  'promo.settings.save': proc([...WHO], PromoInput, async (ctx, i) => {
+  'promo.settings.save': proc([...MARKETING_OWNER], PromoInput, async (ctx, i) => {
     if (i.kind === 'pct' && i.value > 90) throw bad('Remise en % : 90 % au plus');
     for (const l of ['darija', 'fr', 'ar'] as const) if (!i.message[l].includes('{code}')) throw bad('Le message doit contenir {code} (le code de la personne)');
     await setRaw(ctx.db, 'promo', i, ctx.session.profile.id);
     return { ok: true };
   }),
   /** The marked ads and ?ref= links, and the ads Pilotix knows (Marketing › Publicité) to mark one. */
-  'promo.marks': proc([...WHO], z.object({}), async (ctx) => {
+  'promo.marks': proc([...MARKETING_OWNER], z.object({}), async (ctx) => {
     const marks = await ctx.db.query(`SELECT m.kind, m.ref_id, COALESCE(m.label, a.name) AS label, m.created_at FROM promo_marks m LEFT JOIN ads a ON m.kind = 'ad' AND a.id = m.ref_id ORDER BY m.created_at DESC`);
     const ads = await ctx.db.query(`SELECT id, name, status FROM ads ORDER BY updated_at DESC LIMIT 200`);
     const on = new Set(marks.filter((m: any) => m.kind === 'ad').map((m: any) => String(m.ref_id)));
@@ -551,7 +550,7 @@ export const promoProcs = {
   }),
   /** « 🎁 Awareness: gives a code » on an ad (its Meta id) or an m.me ?ref= value. */
   'promo.mark': proc(
-    [...WHO],
+    [...MARKETING_OWNER],
     z.object({
       kind: z.enum(['ad', 'ref']),
       id: z.string().trim().min(1).max(120),
@@ -568,17 +567,17 @@ export const promoProcs = {
     },
   ),
   /** Pilot Comments › Publications: « 🎁 Awareness: gives a code » on a post. */
-  'promo.markPost': proc([...WHO], z.object({ id, on: z.boolean() }), async (ctx, i) => {
+  'promo.markPost': proc([...MARKETING_OWNER], z.object({ id, on: z.boolean() }), async (ctx, i) => {
     const r = await ctx.db.query('UPDATE cm_posts SET awareness = $2 WHERE id = $1 RETURNING id', [i.id, i.on]);
     if (!r.length) throw bad('Publication introuvable');
     return { ok: true };
   }),
   'promo.codes': proc(
-    [...WHO, 'confirmation'],
+    [...MARKETING_OWNER, 'confirmation'],
     z.object({ status: z.enum(['waiting_follow', 'sent', 'used', 'expired']).optional(), q: z.string().max(60).optional(), limit: z.number().int().min(1).max(500).default(200) }),
     async (ctx, i) => ({ rows: await listCodes(ctx.db, i, ctx.now()) }),
   ),
-  'promo.stats': proc([...WHO], z.object({ days: z.number().int().min(1).max(365).default(30) }), async (ctx, i) => stats(ctx.db, i.days, ctx.now())),
+  'promo.stats': proc([...MARKETING_OWNER], z.object({ days: z.number().int().min(1).max(365).default(30) }), async (ctx, i) => stats(ctx.db, i.days, ctx.now())),
   /** The order screen / Confirmation: the badge of a code typed (✅ valid / ❌ used / ❌ expired / ❌ order too small). */
   'promo.check': proc(null, z.object({ code: z.string().max(30), subtotal: z.number().int().min(0).max(100_000_000), orderId: id.optional() }), async (ctx, i) => {
     const r = await checkPromo(ctx.db, i.code, i.subtotal, ctx.now(), i.orderId ?? null);

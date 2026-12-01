@@ -18,7 +18,7 @@
 // Who sees what: the admins, the seller and an agency's chiefs every name; a manager every team, but the names of his
 // own team only (agent managers: Confirmation and Suivi; the depot's managers — Management › Alertes dépôt — the Dépôt);
 // an agent his own errors only. Statistics only: nothing here touches the pay.
-import { isShopOwner } from '@pilotix/shared';
+import { isShopOwner, ORDER_STAFF } from '@pilotix/shared';
 import {
   FAULT_ASK,
   FAULT_FIXED,
@@ -575,7 +575,7 @@ const late = (o: { wait: number | null }) => o.wait !== null && o.wait > LATE_MS
 
 export const faultsProcs = {
   /** Commandes › Annulé › Retours: who is responsible for the parcels that came back in the period, team by team. */
-  'faults.summary': proc(['confirmation', 'suivi', 'depot', 'agent_manager'], Period, async (ctx, i) => {
+  'faults.summary': proc([...ORDER_STAFF], Period, async (ctx, i) => {
     const s = await scopeOf(ctx);
     if (!manages(s)) return { scope: 'mine' as const };
     const ids = await returnsOf(ctx, i.from, i.to);
@@ -621,7 +621,7 @@ export const faultsProcs = {
   }),
 
   /** The responsible of each order of a list (Commandes › Annulé): the team, and a name only where the user may see it. */
-  'faults.forOrders': proc(['confirmation', 'suivi', 'depot', 'agent_manager'], z.object({ ids: z.array(id).max(500) }), async (ctx, i) => {
+  'faults.forOrders': proc([...ORDER_STAFF], z.object({ ids: z.array(id).max(500) }), async (ctx, i) => {
     const out: Record<string, ReturnType<typeof shown>> = {};
     if (!i.ids.length || noOrderAccess(ctx)) return out;
     const ok = (await ctx.db.query(`SELECT o.id FROM orders o WHERE o.id = ANY($1)${andSql(rowScopeSql(ctx))}`, [i.ids])).map((r: any) => num(r.id));

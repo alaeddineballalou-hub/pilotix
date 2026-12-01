@@ -9,6 +9,7 @@ import type { BagAdded, BagInfo, LabelResult, TrackItem } from '../couriers/type
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc, withActionLock } from '../rpc';
 import { addEvent } from './orders';
+import { PARCEL_TEAM } from '@pilotix/shared';
 
 const id = z.number().int().positive();
 const isDemo = (ctx: Ctx) => !ctx.server;
@@ -169,7 +170,7 @@ export async function syncBags(ctx: Ctx, companyId?: number) {
 
 export const pickupProcs = {
   /** For each company whose bags are made from Pilotix: the parcels waiting for a bag, and the recent bags. */
-  'pickup.overview': proc(['depot', 'suivi'], z.object({}), async (ctx) => {
+  'pickup.overview': proc([...PARCEL_TEAM], z.object({}), async (ctx) => {
     const out = [];
     for (const c of await bagCompanies(ctx)) {
       const waiting = await ctx.db.query(`SELECT count(*)::int AS n FROM orders o WHERE o.company_id = $1 AND ${WAITING}`, [c.id]);
@@ -184,7 +185,7 @@ export const pickupProcs = {
   }),
 
   /** The parcels waiting for a bag at one company (handed over, not in a bag, not taken in by the company yet). */
-  'pickup.waiting': proc(['depot', 'suivi'], z.object({ companyId: id }), async (ctx, { companyId }) => {
+  'pickup.waiting': proc([...PARCEL_TEAM], z.object({ companyId: id }), async (ctx, { companyId }) => {
     const rows = await ctx.db.query(
       `SELECT o.id, o.ref, o.tracking, o.customer_name, o.wilaya_id, o.commune, o.total, o.follow_status FROM orders o WHERE o.company_id = $1 AND ${WAITING} ORDER BY o.shipped_at, o.id`,
       [companyId],
@@ -226,7 +227,7 @@ export const pickupProcs = {
   }),
 
   /** The bag's label (the company's A4 PDF). In the preview: a stand-in printed by Pilotix. */
-  'pickup.label': proc(['depot', 'suivi'], z.object({ bagId: id }), async (ctx, { bagId }): Promise<LabelResult | null> => {
+  'pickup.label': proc([...PARCEL_TEAM], z.object({ bagId: id }), async (ctx, { bagId }): Promise<LabelResult | null> => {
     const { bag } = await bagOr404(ctx.db, bagId);
     if (isDemo(ctx)) return { demo: true };
     if (!bag.tracking) throw bad('Ce sac n’a pas encore de numéro chez la société');
@@ -234,7 +235,7 @@ export const pickupProcs = {
   }),
 
   /** The parcels of a bag. */
-  'pickup.parcels': proc(['depot', 'suivi'], z.object({ bagId: id }), async (ctx, { bagId }) => {
+  'pickup.parcels': proc([...PARCEL_TEAM], z.object({ bagId: id }), async (ctx, { bagId }) => {
     const { bag } = await bagOr404(ctx.db, bagId);
     const rows = await ctx.db.query(
       `SELECT o.id, o.ref, o.tracking, o.customer_name, o.wilaya_id, o.commune, o.total, o.follow_status FROM orders o JOIN pickup_bag_parcels bp ON bp.order_id = o.id
@@ -256,5 +257,5 @@ export const pickupProcs = {
   }),
 
   /** Asks the company how far it is with each bag. */
-  'pickup.sync': proc(['depot', 'suivi'], z.object({ companyId: id.optional() }), async (ctx, i) => syncBags(ctx, i.companyId)),
+  'pickup.sync': proc([...PARCEL_TEAM], z.object({ companyId: id.optional() }), async (ctx, i) => syncBags(ctx, i.companyId)),
 };

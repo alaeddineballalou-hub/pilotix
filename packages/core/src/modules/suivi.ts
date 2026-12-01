@@ -1,5 +1,5 @@
 // Suivi des livraisons: alerts, treated alerts, delivered, cancelled parcels, swaps and claims (réclamations) to couriers / livreurs.
-import { isShopManager } from '@pilotix/shared';
+import { CALL_TEAM, isShopManager, ORDER_TEAM, SUIVI_MANAGERS } from '@pilotix/shared';
 import type { Order, Page } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
@@ -1638,9 +1638,9 @@ import { deliveryStatsProcs } from './deliveryStats';
 
 export const suiviProcs = {
   ...deliveryStatsProcs,
-  'suivi.counts': proc(['suivi', 'confirmation'], z.object({}), (ctx) => suiviCounts(ctx)),
+  'suivi.counts': proc([...CALL_TEAM], z.object({}), (ctx) => suiviCounts(ctx)),
 
-  'suivi.list': proc(['suivi', 'confirmation'], ListSuivi, async (ctx, i) => {
+  'suivi.list': proc([...CALL_TEAM], ListSuivi, async (ctx, i) => {
     // « Toutes / Non affectées / Affectées » on the alerts (the owner's ask, 25 Nov 2026), with its numbers: for the
     // owner, the agent managers and a confirmation agency's chiefs — never a suivi agent
     const boss = (i.tab === 'alertes' || i.tab === 'alertes_new' || i.tab === 'alertes_encours' || i.tab === 'erreurs') && (isShopManager(ctx.session) || agencyLead(ctx));
@@ -1763,7 +1763,7 @@ export const suiviProcs = {
    * Dashboard › Suivi › « Motifs du Suivi »: what the alerts of the period ended with — each « Résolu » motif and how
    * many of those parcels were then delivered, each « Perdu » motif and its share of the lost parcels.
    */
-  'suivi.motifStats': proc(['suivi', 'agent_manager', 'vendeur'], z.object({ from: z.string().max(40), to: z.string().max(40) }), async (ctx, i) => {
+  'suivi.motifStats': proc([...SUIVI_MANAGERS], z.object({ from: z.string().max(40), to: z.string().max(40) }), async (ctx, i) => {
     const rows = await ctx.db.query(
       `SELECT e.from_value AS outcome, e.to_value AS key, max(e.note) AS label, count(DISTINCT e.order_id)::int AS n,
               count(DISTINCT e.order_id) FILTER (WHERE o.follow_status = 'delivered')::int AS delivered
@@ -2149,17 +2149,17 @@ export const suiviProcs = {
     },
   ),
 
-  'suivi.swapCandidates': proc(['suivi', 'confirmation'], z.object({ fromId: id, q: z.string().max(100).optional() }), (ctx, i) => swapCandidates(ctx, i.fromId, i.q)),
-  'suivi.swap': proc(['suivi', 'confirmation'], z.object({ fromId: id, toId: id, note: z.string().max(500).nullable().optional() }), (ctx, i) => swapParcel(ctx, i.fromId, i.toId, i.note)),
-  'suivi.swapTarget': proc(['suivi', 'confirmation'], z.object({ id }), (ctx, i) => swapTarget(ctx, i.id)),
+  'suivi.swapCandidates': proc([...CALL_TEAM], z.object({ fromId: id, q: z.string().max(100).optional() }), (ctx, i) => swapCandidates(ctx, i.fromId, i.q)),
+  'suivi.swap': proc([...CALL_TEAM], z.object({ fromId: id, toId: id, note: z.string().max(500).nullable().optional() }), (ctx, i) => swapParcel(ctx, i.fromId, i.toId, i.note)),
+  'suivi.swapTarget': proc([...CALL_TEAM], z.object({ id }), (ctx, i) => swapTarget(ctx, i.id)),
   /** The Pilotix extension's bubble on ZR's « Swaps » page (apps/extension/zr.js): the parcel open in ZR's swap window
    *  and the orders that can take it, as ZR's form asks for them. */
-  'suivi.zrSwapCard': proc(['suivi', 'confirmation'], z.object({ tracking: z.string().min(4).max(60) }), (ctx, i) => zrSwapCard(ctx, i.tracking)),
+  'suivi.zrSwapCard': proc([...CALL_TEAM], z.object({ tracking: z.string().min(4).max(60) }), (ctx, i) => zrSwapCard(ctx, i.tracking)),
   /** « Annuler le swap »: a swap made in Pilotix alone goes back (one made at the company by API never does). */
-  'suivi.unswap': proc(['suivi', 'confirmation'], z.object({ id }), (ctx, i) => unswapParcel(ctx, i.id)),
+  'suivi.unswap': proc([...CALL_TEAM], z.object({ id }), (ctx, i) => unswapParcel(ctx, i.id)),
 
   /** Couriers and livreurs that can receive a claim, with their claim contacts. */
-  'suivi.contacts': proc(['suivi', 'confirmation', 'depot'], z.object({}), async (ctx) => {
+  'suivi.contacts': proc([...ORDER_TEAM], z.object({}), async (ctx) => {
     const shop = await getSetting(ctx.db, 'shop');
     const comps = await ctx.db.query(`SELECT id, name, kind, active, config FROM delivery_companies WHERE active ORDER BY name`);
     const livreurs = await ctx.db.query(`SELECT id, name, phone, livreur_company_id FROM profiles WHERE active AND 'livreur' = ANY(roles) ORDER BY name`);
@@ -2175,12 +2175,12 @@ export const suiviProcs = {
   }),
 
   /** Orders that can get a claim: sent to a courier or given to a livreur. */
-  'suivi.findOrders': proc(['suivi', 'confirmation', 'depot'], z.object({ q: z.string().min(2).max(100) }), (ctx, { q }) =>
+  'suivi.findOrders': proc([...ORDER_TEAM], z.object({ q: z.string().min(2).max(100) }), (ctx, { q }) =>
     findOrders(ctx, q, 8, (w) => w.add(`(o.company_id IS NOT NULL AND (o.tracking IS NOT NULL OR o.livreur_id IS NOT NULL))${andSql(rowScopeSql(ctx))}`)),
   ),
 
   /** Dashboard › Suivi: per delivery company (and our livreurs), the open claims, those without an answer after 48 h, and those at the manager. */
-  'suivi.claimsLate': proc(['suivi', 'agent_manager', 'vendeur'], z.object({}), async (ctx) => {
+  'suivi.claimsLate': proc([...SUIVI_MANAGERS], z.object({}), async (ctx) => {
     // a confirmation agency: only the claims on its own orders
     const mine = rowScopeSql(ctx);
     // the Suivi's réclamations (Dépôt and Caisse have their own, the owner, 30 Nov 2026)
@@ -2198,19 +2198,19 @@ export const suiviProcs = {
     return [...by.values()].sort((a, b) => b.late - a.late || b.open - a.open);
   }),
 
-  'suivi.claims': proc(['suivi', 'confirmation', 'depot'], ClaimsInput, (ctx, f) => listClaims(ctx, f)),
+  'suivi.claims': proc([...ORDER_TEAM], ClaimsInput, (ctx, f) => listClaims(ctx, f)),
 
-  'suivi.claimCreate': proc(['suivi', 'confirmation', 'depot'], ClaimCreate, (ctx, i) =>
+  'suivi.claimCreate': proc([...ORDER_TEAM], ClaimCreate, (ctx, i) =>
     withActionLock(ctx.db, `claim:order:${i.orderId}`, ctx.session.profile.id, 'Réclamation déjà en cours d’envoi pour cette commande', () => createClaim(ctx, i)),
   ),
 
   /** Sends (again) a saved claim to the courier's API, e.g. after a refusal. */
-  'suivi.claimPush': proc(['suivi', 'confirmation', 'depot'], z.object({ id, categoryId: z.string().max(100).nullable().optional() }), (ctx, i) =>
+  'suivi.claimPush': proc([...ORDER_TEAM], z.object({ id, categoryId: z.string().max(100).nullable().optional() }), (ctx, i) =>
     withActionLock(ctx.db, `claim:${i.id}`, ctx.session.profile.id, 'Réclamation déjà en cours d’envoi', () => pushClaim(ctx, i.id, i.categoryId ?? null)),
   ),
 
   /** The courier's claim categories (ZR), to choose one in the form. */
-  'suivi.claimCategories': proc(['suivi', 'confirmation', 'depot'], z.object({ companyId: id }), async (ctx, { companyId }): Promise<ClaimCategory[]> => {
+  'suivi.claimCategories': proc([...ORDER_TEAM], z.object({ companyId: id }), async (ctx, { companyId }): Promise<ClaimCategory[]> => {
     const k = (await ctx.db.query('SELECT kind FROM delivery_companies WHERE id = $1', [companyId]))[0]?.kind as CourierKind | undefined;
     if (!k || !KINDS[k]?.claims) return [];
     if (!ctx.server) return DEMO_CATS;
@@ -2222,7 +2222,7 @@ export const suiviProcs = {
   }),
 
   /** Relance of a claim sent through the API: the text goes to the courier as a comment on its claim. */
-  'suivi.claimRemind': proc(['suivi', 'confirmation', 'depot'], z.object({ id, text: z.string().trim().min(1).max(2000) }), async (ctx, i) => {
+  'suivi.claimRemind': proc([...ORDER_TEAM], z.object({ id, text: z.string().trim().min(1).max(2000) }), async (ctx, i) => {
     const cur = await getClaim(ctx.db, i.id);
     if (!cur.extId || !cur.companyId) throw bad(`${cur.ref} n’a pas été créée chez la société par l’API`);
     // ZR's id for the message: read back with the conversation, it is known as the shop's own (never as ZR's answer)
@@ -2238,13 +2238,13 @@ export const suiviProcs = {
   }),
 
   /** Reads back from the courier the state of the claims sent through its API. */
-  'suivi.claimSync': proc(['suivi', 'confirmation', 'depot'], z.object({ id: id.optional() }), (ctx, i) => {
+  'suivi.claimSync': proc([...ORDER_TEAM], z.object({ id: id.optional() }), (ctx, i) => {
     // a confirmation agency asks one claim of its own (all the store's claims are not its business)
     if (agencyOf(ctx) !== null && !i.id) throw bad('Choisissez la réclamation');
     return syncClaims(ctx, i.id);
   }),
 
-  'suivi.claimUpdate': proc(['suivi', 'confirmation', 'depot'], ClaimUpdate, async (ctx, i) => {
+  'suivi.claimUpdate': proc([...ORDER_TEAM], ClaimUpdate, async (ctx, i) => {
     const cur = await getClaim(ctx.db, i.id);
     const me = ctx.session.profile.id;
     const nowIso = new Date(ctx.now()).toISOString();

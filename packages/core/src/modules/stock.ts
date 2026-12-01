@@ -13,7 +13,6 @@ import { CaisseKey, checkCaisse } from './cash';
 const id = z.number().int().positive();
 const money = z.number().int().min(0).max(100_000_000);
 const qty = z.number().int().min(1).max(1_000_000);
-const DEPOT = ['depot'] as const;
 const label = (name: string, title: string | null | undefined) => (title ? `${name} ${title}` : name);
 const pad = (n: number) => String(n).padStart(4, '0');
 const me = (ctx: Ctx) => ctx.session.profile.id;
@@ -653,12 +652,12 @@ export async function makeProduct(ctx: Ctx, i: { variantId: number; warehouseId:
 
 export const stockProcs = {
   /** "Prix": sale price, purchase price and maximum discount of many products at once. */
-  'catalog.setPrices': proc([...DEPOT], PricesInput, (ctx, i) => setPrices(ctx, i)),
+  'catalog.setPrices': proc(['depot'], PricesInput, (ctx, i) => setPrices(ctx, i)),
 
   /** "Inventaire": the counted quantities of a depot, validated in one go. */
-  'catalog.inventory': proc([...DEPOT], InventoryInput, (ctx, i) => applyInventory(ctx, i)),
+  'catalog.inventory': proc(['depot'], InventoryInput, (ctx, i) => applyInventory(ctx, i)),
 
-  'catalog.inventories': proc([...DEPOT], z.object({ limit: z.number().int().min(1).max(100).default(20) }), async (ctx, i) => {
+  'catalog.inventories': proc(['depot'], z.object({ limit: z.number().int().min(1).max(100).default(20) }), async (ctx, i) => {
     const rows = await ctx.db.query(
       `SELECT inv.*, wh.name AS wname, u.name AS uname FROM inventories inv JOIN warehouses wh ON wh.id = inv.warehouse_id LEFT JOIN profiles u ON u.id = inv.created_by
        ORDER BY inv.created_at DESC, inv.id DESC LIMIT ${Number(i.limit)}`,
@@ -671,7 +670,7 @@ export const stockProcs = {
 
   /** "Alertes": products out of stock or under their alert level, with what sold in 30 days, the last purchase, and how
    *  many to buy (30 days of sales plus the alert level, less what is left). */
-  'catalog.alerts': proc([...DEPOT], z.object({ warehouseId: id.optional() }), async (ctx, i) => {
+  'catalog.alerts': proc(['depot'], z.object({ warehouseId: id.optional() }), async (ctx, i) => {
     const rows = (await stockRows(ctx.db, { missingOnly: true, withHidden: false, warehouseId: i.warehouseId })).filter((r) => r.productActive && r.variantActive);
     const vids = [...new Set(rows.map((r) => r.variantId))];
     const since = new Date(ctx.now() - 30 * 86_400_000).toISOString();
@@ -713,17 +712,17 @@ export const stockProcs = {
    * what is left (stock − reserved) runs out, and how many to buy now to last the supplier's delay plus the days of
    * stock wanted. « now »: it runs out before a purchase made today arrives; « soon »: within two weeks after that.
    */
-  'catalog.forecast': proc([...DEPOT], ForecastInput, (ctx, i) => forecast(ctx, i)),
+  'catalog.forecast': proc(['depot'], ForecastInput, (ctx, i) => forecast(ctx, i)),
 
   /** Management › Stock: « Lots et dates d'expiration » on or off, and the days before a lot's date it is « bientôt périmé ». */
-  'stock.batchConfig': proc([...DEPOT], z.object({}), async (ctx) => getSetting(ctx.db, 'stockBatches')),
+  'stock.batchConfig': proc(['depot'], z.object({}), async (ctx) => getSetting(ctx.db, 'stockBatches')),
   'stock.batchConfigSet': proc(['admin'], z.object({ on: z.boolean(), warnDays: z.number().int().min(1).max(365) }), async (ctx, i) => {
     await setSetting(ctx.db, 'stockBatches', i);
     ctx.emit({ type: 'stock' });
     return i;
   }),
   /** A product « a des lots » or not (its next purchases say each lot and its date). */
-  'catalog.setBatches': proc([...DEPOT], z.object({ productId: id, on: z.boolean() }), async (ctx, i) => {
+  'catalog.setBatches': proc(['depot'], z.object({ productId: id, on: z.boolean() }), async (ctx, i) => {
     const r = await ctx.db.query('UPDATE products SET has_batches = $2 WHERE id = $1 AND NOT is_service RETURNING id', [i.productId, i.on]);
     if (!r.length) throw notFound('Produit introuvable');
     ctx.emit({ type: 'stock' });
@@ -733,19 +732,19 @@ export const stockProcs = {
    * « Lots »: what is left of each lot, the one to send first per product and depot (it expires first), and the lots
    * past their date (« périmé ») or within the warning days (« bientôt »).
    */
-  'stock.batches': proc([...DEPOT], z.object({ warehouseId: id.optional(), filter: z.enum(['all', 'expired', 'soon']).default('all') }), (ctx, i) => batchList(ctx, i)),
+  'stock.batches': proc(['depot'], z.object({ warehouseId: id.optional(), filter: z.enum(['all', 'expired', 'soon']).default('all') }), (ctx, i) => batchList(ctx, i)),
 
   /** Management › Stock › « Fabrication » on or off. */
-  'stock.makingConfig': proc([...DEPOT], z.object({}), async (ctx) => getSetting(ctx.db, 'stockMaking')),
+  'stock.makingConfig': proc(['depot'], z.object({}), async (ctx) => getSetting(ctx.db, 'stockMaking')),
   'stock.makingConfigSet': proc(['admin'], z.object({ on: z.boolean() }), async (ctx, i) => {
     await setSetting(ctx.db, 'stockMaking', i);
     ctx.emit({ type: 'stock' });
     return i;
   }),
   /** « Fabrication »: the products with a recipe (their parts, what one piece costs in parts, how many the stock of parts allows) and the last makings. */
-  'making.list': proc([...DEPOT], z.object({ warehouseId: id.optional() }), (ctx, i) => makingList(ctx, i.warehouseId)),
+  'making.list': proc(['depot'], z.object({ warehouseId: id.optional() }), (ctx, i) => makingList(ctx, i.warehouseId)),
   /** A product's recipe: the parts one piece uses ([] = no recipe). */
-  'making.saveRecipe': proc([...DEPOT], z.object({ productId: id, parts: z.array(z.object({ variantId: id, qty: z.number().int().min(1).max(10000) })).max(50) }), async (ctx, i) => {
+  'making.saveRecipe': proc(['depot'], z.object({ productId: id, parts: z.array(z.object({ variantId: id, qty: z.number().int().min(1).max(10000) })).max(50) }), async (ctx, i) => {
     await ctx.db.tx(async (tx) => {
       const p = (await tx.query('SELECT id, is_service FROM products WHERE id = $1', [i.productId]))[0];
       if (!p) throw notFound('Produit introuvable');
@@ -760,10 +759,10 @@ export const stockProcs = {
     return { ok: true };
   }),
   /** « Fabriquer »: the parts leave the depot, the finished pieces come in at the cost of their parts. */
-  'making.make': proc([...DEPOT], z.object({ variantId: id, warehouseId: id, qty: z.number().int().min(1).max(100000), note: z.string().trim().max(300).default('') }), (ctx, i) => makeProduct(ctx, i)),
+  'making.make': proc(['depot'], z.object({ variantId: id, warehouseId: id, qty: z.number().int().min(1).max(100000), note: z.string().trim().max(300).default('') }), (ctx, i) => makeProduct(ctx, i)),
 
   /** "Dépôts & transferts": the depots with their stock, and the transfers between them. */
-  'catalog.depots': proc([...DEPOT], z.object({}), async (ctx) => {
+  'catalog.depots': proc(['depot'], z.object({}), async (ctx) => {
     const rows = await ctx.db.query(
       `SELECT wh.*, COALESCE(sum(s.qty) FILTER (WHERE s.qty > 0), 0)::bigint AS pieces, count(s.variant_id) FILTER (WHERE s.qty > 0)::int AS products,
               COALESCE(sum(s.qty::bigint * COALESCE(v.cost, p.cost)) FILTER (WHERE s.qty > 0), 0)::bigint AS value
@@ -778,7 +777,7 @@ export const stockProcs = {
   }),
 
   'catalog.transfers': proc(
-    [...DEPOT],
+    ['depot'],
     z.object({ page: z.number().int().min(1).default(1), pageSize: z.number().int().min(1).max(200).default(30) }),
     async (ctx, f): Promise<Page<TransferRow>> => {
       // a transfer is two movements written together: out of one depot, into the other
@@ -802,14 +801,14 @@ export const stockProcs = {
     },
   ),
 
-  'catalog.transferMany': proc([...DEPOT], TransferManyInput, (ctx, i) => transferMany(ctx, i)),
+  'catalog.transferMany': proc(['depot'], TransferManyInput, (ctx, i) => transferMany(ctx, i)),
 
   // ---- suppliers and purchases
-  'suppliers.list': proc([...DEPOT], z.object({ all: z.boolean().default(false) }), (ctx, i) => listSuppliers(ctx.db, i.all)),
-  'suppliers.save': proc([...DEPOT], SupplierInput, (ctx, i) => saveSupplier(ctx, i)),
+  'suppliers.list': proc(['depot'], z.object({ all: z.boolean().default(false) }), (ctx, i) => listSuppliers(ctx.db, i.all)),
+  'suppliers.save': proc(['depot'], SupplierInput, (ctx, i) => saveSupplier(ctx, i)),
 
   'purchases.list': proc(
-    [...DEPOT],
+    ['depot'],
     z.object({
       supplierId: id.optional(),
       q: z.string().max(100).optional(),
@@ -845,11 +844,11 @@ export const stockProcs = {
     },
   ),
 
-  'purchases.get': proc([...DEPOT], z.object({ id }), (ctx, i) => getPurchase(ctx.db, i.id)),
-  'purchases.create': proc([...DEPOT], PurchaseInput, (ctx, i) => createPurchase(ctx, i)),
+  'purchases.get': proc(['depot'], z.object({ id }), (ctx, i) => getPurchase(ctx.db, i.id)),
+  'purchases.create': proc(['depot'], PurchaseInput, (ctx, i) => createPurchase(ctx, i)),
 
   /** What has been paid to the supplier for this purchase, in total. */
-  'purchases.pay': proc([...DEPOT], z.object({ id, paid: money, caisse: CaisseKey.optional() }), async (ctx, i) => {
+  'purchases.pay': proc(['depot'], z.object({ id, paid: money, caisse: CaisseKey.optional() }), async (ctx, i) => {
     const k = supplierCaisse(ctx, i.caisse);
     await checkCaisse(ctx.db, k);
     await ctx.db.tx(async (tx) => {

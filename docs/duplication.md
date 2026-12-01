@@ -325,6 +325,25 @@ differs from the code, checks each cell against `dispatch`'s own test (`hasAnyRo
 rights against `rightsNeeded`. No check moved yet: the 716 hand-written `proc([…])` lists → C-04c2, the checks above
 and the web → C-04c3.
 
+**C-04c2 (1 Dec 2026): the actions' role lists read named groups.** A role set written in more than one module is one
+group of `shared/index.ts` (next to `PAID_STAFF`), same values: `ORDER_TEAM` (confirmation, suivi, depot — also read by
+`isLivreurOnly`), `CALL_TEAM` (confirmation, suivi), `PARCEL_TEAM` (suivi, depot), `SHOP_MANAGERS` (agent_manager,
+vendeur), `CONF_MANAGERS`, `SUIVI_MANAGERS` (confirmation / suivi + the managers), `DELIVERY_TEAM` (suivi, depot,
+livreur), `ORDER_STAFF` (the order work + agent_manager: `faults.ts` / `orders.cancelReport`; same people as
+`PAID_STAFF`, another rule, kept apart), `MARKETING_WATCH` (marketer, confirmation), `MARKETING_OWNER` (marketer,
+vendeur). 35 core files read them: the local aliases `WRITERS` (`guidedraft.ts`), `WHO` (`customers.ts`), `ROLES`
+(`notify.ts`), `MGR` (`confirmation.ts`), `WATCH` (`landing.ts`), `WHO` (`promo.ts`) are gone, and so are the literal
+copies in any order (`['suivi', 'confirmation', 'depot']`…). A one-role alias is written as its role (`DEPOT`, `M`,
+`ROLES`, `WHO`, `LEAD_ROLES`, `PLAN_ROLES` = `['depot']` / `['marketer']` in `campaigns`, `catalog`, `cmplan`,
+`cmsocial`, `hdphotos`, `landing`, `landinggroups`, `landingtitle`, `leads`, `metacatalog`, `partners`, `picking`,
+`pixels`, `site`, `stock`, `studio`). Kept in their one module (written nowhere else): `cm.ts` `CM_ROLES`,
+`dellal.ts` `SELLERS`, `sav.ts` `SAV_ROLES`, `caisses.ts` `STAFF` (= `PAID_STAFF`), and the sets used in one file only
+(`orders.ts` `cm` + order work, `faults.ts` + `sav`, `cash.ts` livreur + suivi + agent_manager, `suivi.ts`
+confirmation + suivi + managers…). Proof: `docs/access-matrix.md` is the same file before and after.
+`core/src/test/rolegroups.test.ts` pins the groups and refuses a role list that copies a group or spreads a name that is
+neither a group nor a kept local list. Platform control-room lists (`platform/procs.ts` `ALL` / `MANAGERS` / `OWNER`,
+staff roles, not shop roles) are not shop actions: unchanged.
+
 ## 7. Feature flags and plans (for C-05)
 
 Canonical: `shared/features.ts` `FEATURES` :20, `featureOn` :55, `effectiveFeatures` :67, `PROC_FEATURES` :138,

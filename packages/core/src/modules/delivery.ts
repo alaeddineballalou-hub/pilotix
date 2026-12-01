@@ -3,7 +3,7 @@ import { duplicateMessage, precedingDuplicate } from './orderduplicates';
 // own livreurs and their round ("Ma tournée"). Courier APIs run on the server only (ctx.server.courier → couriers/index.ts);
 // in the browser preview every courier answer is simulated.
 import { sealDeep, sealString } from '../secretbox';
-import { COURIER_KINDS, CourierKind, courierCardOf, FOLLOW_ON_ROAD, isLivreurOnly, FOLLOW_TO_PREPARE, FollowStatus, itemsKey, normalizePhone, Order, Session, SUB_TAKEN_UNSCANNED, wilayaAndOld, WILAYAS, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
+import { CALL_TEAM, CONF_CONFIRMED, COURIER_KINDS, courierCardOf, CourierKind, DELIVERY_TEAM, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, isLivreurOnly, itemsKey, normalizePhone, Order, ORDER_TEAM, PARCEL_TEAM, Session, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE, SUB_TAKEN_UNSCANNED, SUIVI_MANAGERS, wilayaAndOld, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { ADAPTERS } from '../couriers/adapters';
 import { DEFAULT_TEMPLATE, PLACEHOLDERS, checkTemplate, custom } from '../couriers/custom';
@@ -1211,7 +1211,7 @@ function weightOf(kind: string, cfg: unknown) {
 
 export const deliveryProcs = {
   /** Deterministic fake courier response, using the normal tracking rules. Never available in a real shop. */
-  'delivery.demoScenario': proc(['suivi', 'depot'], z.object({ orderId: id, status: z.enum(['out_for_delivery', 'alert', 'delivered', 'returning', 'lost', 'error']) }), async (ctx, i) => {
+  'delivery.demoScenario': proc([...PARCEL_TEAM], z.object({ orderId: id, status: z.enum(['out_for_delivery', 'alert', 'delivered', 'returning', 'lost', 'error']) }), async (ctx, i) => {
     // Check before reading or changing orders; a production context without hooks must also fail closed.
     if (ctx.server || (ctx.shop && !ctx.shop.demo)) throw forbidden('Simulation réservée à la démo');
     const o = await getOrder(ctx, i.orderId);
@@ -1308,7 +1308,7 @@ export const deliveryProcs = {
   }),
 
   /** What the company charges per wilaya (home / stop desk / return). All 69 wilayas, null = not set. */
-  'delivery.fees': proc(['depot', 'suivi', 'confirmation'], z.object({ companyId: id }), async (ctx, { companyId }) => feesOf(ctx.db, companyId)),
+  'delivery.fees': proc([...ORDER_TEAM], z.object({ companyId: id }), async (ctx, { companyId }) => feesOf(ctx.db, companyId)),
 
   /** Prices typed by hand: only for a company without prices by API (those of an API company are its own, see importFeesNow). */
   'delivery.saveFees': proc([], z.object({ companyId: id, rows: z.array(FeeInput).max(69) }), async (ctx, i) => {
@@ -1323,7 +1323,7 @@ export const deliveryProcs = {
   'delivery.importFees': proc([], z.object({ companyId: id }), async (ctx, { companyId }) => importFeesNow(ctx, companyId)),
 
   /** The « Tarifs » window: whether the prices come from the API (locked) and their last update, the swap fees, the « Surpoids ». */
-  'delivery.feesInfo': proc(['depot', 'suivi', 'confirmation'], z.object({ companyId: id }), async (ctx, { companyId }) => {
+  'delivery.feesInfo': proc([...ORDER_TEAM], z.object({ companyId: id }), async (ctx, { companyId }) => {
     const c = await companyOr404(ctx.db, companyId);
     const cfg = parseJson((await ctx.db.query('SELECT config FROM delivery_companies WHERE id=$1', [companyId]))[0]?.config);
     const s: Partial<FeesSync> = cfg.feesSync ?? {};
@@ -1377,7 +1377,7 @@ export const deliveryProcs = {
    * Dashboard › Suivi › « Surpoids » : the period's parcels a company weighed heavier than Pilotix declared and took a
    * weight fee for (ZR by its API; another company that says the weight it found, by its « Surpoids ») — per product (the heaviest one of each parcel), how many, the weights, what it cost.
    */
-  'delivery.overweight': proc(['suivi', 'agent_manager', 'vendeur'], z.object({ from: z.string().max(40), to: z.string().max(40) }), async (ctx, i) => {
+  'delivery.overweight': proc([...SUIVI_MANAGERS], z.object({ from: z.string().max(40), to: z.string().max(40) }), async (ctx, i) => {
     const rows = await ctx.db.query(
       `SELECT o.id, o.ref, o.follow_status, o.courier_fees, co.name AS company, co.kind, co.config,
          (SELECT coalesce(sum(p.weight_kg * it.qty), 0) FROM order_items it JOIN products p ON p.id = it.product_id WHERE it.order_id = o.id) AS kg
@@ -1652,10 +1652,10 @@ export const deliveryProcs = {
   }),
 
   /** Creates the parcels at the couriers: gives each order its tracking number. The delivery status does not change. */
-  'delivery.send': proc(['depot', 'suivi'], z.object({ ids, companyId: id.optional() }), async (ctx, i) => sendOrders(ctx, i.ids, i.companyId ?? null)),
+  'delivery.send': proc([...PARCEL_TEAM], z.object({ ids, companyId: id.optional() }), async (ctx, i) => sendOrders(ctx, i.ids, i.companyId ?? null)),
 
   /** Asks every courier with an API for the status of its parcels on the road and updates them. */
-  'delivery.sync': proc(['suivi', 'depot'], z.object({ companyId: id.optional(), fast: z.boolean().optional(), oldNotes: z.boolean().optional() }), async (ctx, i) => {
+  'delivery.sync': proc([...PARCEL_TEAM], z.object({ companyId: id.optional(), fast: z.boolean().optional(), oldNotes: z.boolean().optional() }), async (ctx, i) => {
     // fast (every 5 minutes): the companies that tell Pilotix themselves (webhook on) are left to their webhook and
     // checked only in the full sync (every 30 minutes), in case a call was lost
     const list = (await companies(ctx.db)).filter(
@@ -1704,7 +1704,7 @@ export const deliveryProcs = {
 
   /** One parcel read again from its company now (« J’ai fait le swap dans ZR »): its status, and a swap made in the
    *  company's own space put on its new customer's order at once (`swaps`: « PX1329 → PX1392 »). */
-  'delivery.syncOne': proc(['suivi', 'confirmation'], z.object({ orderId: id }), async (ctx, { orderId }) => {
+  'delivery.syncOne': proc([...CALL_TEAM], z.object({ orderId: id }), async (ctx, { orderId }) => {
     const o = await getOrder(ctx, orderId);
     if (!o.companyId || !o.tracking) throw bad(`${o.ref} : pas de colis chez une société`);
     const c = await companyOr404(ctx.db, o.companyId);
@@ -1716,14 +1716,14 @@ export const deliveryProcs = {
   }),
 
   /** The courier's label for one parcel: a link or a PDF (base64). null = print our own slip. */
-  'delivery.label': proc(['depot', 'suivi'], z.object({ orderId: id }), async (ctx, { orderId }): Promise<LabelResult | null> => companyLabel(ctx, orderId)),
+  'delivery.label': proc([...PARCEL_TEAM], z.object({ orderId: id }), async (ctx, { orderId }): Promise<LabelResult | null> => companyLabel(ctx, orderId)),
 
   /** The couriers' labels of several parcels (En dispatch), one entry per file: ZR gives one file for all its parcels,
    *  the others one per parcel. label null without error = the courier gives none (Pilotix prints its own). */
-  'delivery.labels': proc(['depot', 'suivi'], z.object({ ids: z.array(id).min(1).max(300) }), async (ctx, { ids }) => companyLabels(ctx, ids)),
+  'delivery.labels': proc([...PARCEL_TEAM], z.object({ ids: z.array(id).min(1).max(300) }), async (ctx, { ids }) => companyLabels(ctx, ids)),
 
   /** Cancels the parcel at the courier (before pickup) and removes the tracking number. */
-  'delivery.cancel': proc(['depot', 'suivi'], z.object({ orderId: id }), async (ctx, { orderId }) => {
+  'delivery.cancel': proc([...PARCEL_TEAM], z.object({ orderId: id }), async (ctx, { orderId }) => {
     await cancelParcel(ctx, orderId);
     return { ok: true };
   }),
@@ -1767,7 +1767,7 @@ export const deliveryProcs = {
   }),
 
   /** Own livreurs (accounts with the Livreur role): Livreur, Compte, Fin de tournée, À expédier, En livraison. */
-  'delivery.livreurs': proc(['suivi', 'depot'], z.object({}), async (ctx) => livreursList(ctx.db, ctx.now())),
+  'delivery.livreurs': proc([...PARCEL_TEAM], z.object({}), async (ctx) => livreursList(ctx.db, ctx.now())),
 
   'delivery.saveLivreur': proc([], z.object({ profileId: id, companyId: id.nullable().optional(), endWilayaId: z.number().int().min(1).max(69).nullable(), endCommune: z.string().max(120).nullable() }), async (ctx, i) => {
     const p = (await ctx.db.query(`SELECT id FROM profiles WHERE id=$1 AND 'livreur' = ANY(roles)`, [i.profileId]))[0];
@@ -1782,10 +1782,10 @@ export const deliveryProcs = {
   }),
 
   /** "Ma tournée": the livreur's parcels (to deliver, sorted for the round; to pick up at the depot) and today's numbers. */
-  'delivery.tournee': proc(['livreur', 'suivi', 'depot'], z.object({ livreurId: id.optional() }), async (ctx, i) => tournee(ctx, livreurTarget(ctx, i.livreurId))),
+  'delivery.tournee': proc([...DELIVERY_TEAM], z.object({ livreurId: id.optional() }), async (ctx, i) => tournee(ctx, livreurTarget(ctx, i.livreurId))),
 
   /** Route sheet to print: a livreur's round, or the parcels to hand over to a company. */
-  'delivery.routeSheet': proc(['livreur', 'suivi', 'depot'], z.object({ livreurId: id.optional(), companyId: id.optional() }), async (ctx, i) => {
+  'delivery.routeSheet': proc([...DELIVERY_TEAM], z.object({ livreurId: id.optional(), companyId: id.optional() }), async (ctx, i) => {
     const shop = await getSetting(ctx.db, 'shop');
     const logo = (await getSetting(ctx.db, 'logo')).url ?? null;
     if (i.companyId && !isLivreurOnly(ctx.session)) {

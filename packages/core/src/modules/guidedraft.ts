@@ -13,7 +13,7 @@
 //   made by rules from the same facts. The team reads and corrects it; nothing is saved before « Enregistrer »;
 // - catalog.translateGuide: after a save, Pilot AI translates the lines still without a translation into the other
 //   reading languages (French, Arabic, English); the team's corrections stay. Without the AI they wait for the next save.
-import { landingDescriptionText } from '@pilotix/shared';
+import { landingDescriptionText, ORDER_TEAM } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
@@ -56,7 +56,6 @@ import { vocabBlock, vocabFor } from './vocab';
 
 const id = z.number().int().positive();
 /** the people who may write a guide (the procs check guideWriter): the depot side, and the agencies' people */
-const WRITERS = ['depot', 'confirmation', 'suivi'] as const;
 
 /**
  * May this person write guides, and on which products: the owner, the administrators and the depot team on every
@@ -442,7 +441,7 @@ export const guideProcs = {
    * One product's sales guide (read only), within the products this person's work gives them. lang: the reader's
    * language; tr: the guide's lines in it (null: the guide is written in it), trMissing: the lines not translated yet.
    */
-  'catalog.guide': proc(['confirmation', 'suivi', 'depot'], z.object({ id, lang: z.enum(READ_LANGS).optional() }), async (ctx, { id, lang }) => {
+  'catalog.guide': proc([...ORDER_TEAM], z.object({ id, lang: z.enum(READ_LANGS).optional() }), async (ctx, { id, lang }) => {
     await requireAssignedProducts(ctx, [id]);
     const p = (await ctx.db.query('SELECT id, name, photo FROM products WHERE id = $1', [id]))[0];
     if (!p) throw notFound('Produit introuvable');
@@ -464,13 +463,13 @@ export const guideProcs = {
   }),
 
   /** « Écrire avec l'IA » (the product form, the Guide de vente tab): a first guide to correct (nothing saved). */
-  'catalog.guideDraft': proc([...WRITERS], DraftInput, (ctx, i) => draftGuide(ctx, i)),
+  'catalog.guideDraft': proc([...ORDER_TEAM], DraftInput, (ctx, i) => draftGuide(ctx, i)),
 
   /**
    * What the shop knows of a product, for its guide's writer (« Écrire avec l'IA », the fixed questions' answers, the
    * sizes of the size guide): no price paid, no stock.
    */
-  'catalog.guideFacts': proc([...WRITERS], z.object({ id }), async (ctx, { id }) => {
+  'catalog.guideFacts': proc([...ORDER_TEAM], z.object({ id }), async (ctx, { id }) => {
     const allowed = await writerOf(ctx, id);
     // not the old « Description »: the guide IS the description now (20 Nov 2026), its old texts are read by nothing
     const p = (await ctx.db.query('SELECT id, name, brand, price, packs, linked, services, options FROM products WHERE id = $1', [id]))[0];
@@ -498,7 +497,7 @@ export const guideProcs = {
   }),
 
   /** Produits & stock › Guide de vente: the products (not the services) and where each one's guide stands. */
-  'catalog.guides': proc(['confirmation', 'suivi', 'depot'], z.object({}), async (ctx) => {
+  'catalog.guides': proc([...ORDER_TEAM], z.object({}), async (ctx) => {
     const allowed = await assignedProductIds(ctx);
     const rows = await ctx.db.query(
       `SELECT p.id, p.name, p.sku, p.photo, p.active, g.guide, g.updated_at, u.name AS by_name
@@ -533,7 +532,7 @@ export const guideProcs = {
    * Produits & stock › Guide de vente › Modifier: only the guide (the rest of the product is the product form's). The
    * depot side on every product, an agency's people on the agency's products (and Vente en plus among them).
    */
-  'catalog.saveGuide': proc([...WRITERS], z.object({ id, guide: GuideInput, tr: TrInput.optional() }), async (ctx, i) => {
+  'catalog.saveGuide': proc([...ORDER_TEAM], z.object({ id, guide: GuideInput, tr: TrInput.optional() }), async (ctx, i) => {
     const allowed = await writerOf(ctx, i.id);
     const p = (await ctx.db.query('SELECT id FROM products WHERE id = $1', [i.id]))[0];
     if (!p) throw notFound('Produit introuvable');
@@ -562,7 +561,7 @@ export const guideProcs = {
    * gives that answer, the agents see it in the guide. The answer is the one of that question, as saved: the page
    * saves the guide first, then sends its new pictures one by one.
    */
-  'catalog.guidePhotoAdd': proc([...WRITERS], z.object({ id, part: z.enum(['faq', 'doubts']), q: z.string().trim().min(1).max(GUIDE_ROOM.total) }).merge(PicInput), async (ctx, i) => {
+  'catalog.guidePhotoAdd': proc([...ORDER_TEAM], z.object({ id, part: z.enum(['faq', 'doubts']), q: z.string().trim().min(1).max(GUIDE_ROOM.total) }).merge(PicInput), async (ctx, i) => {
     await writerOf(ctx, i.id);
     const place = async (db: Db, lock = '') => {
       const cur = (await db.query(`SELECT guide FROM product_guides WHERE product_id = $1${lock}`, [i.id]))[0];
@@ -584,7 +583,7 @@ export const guideProcs = {
   }),
 
   /** One picture of a guide's answer, whole (the reader opens it), for whoever may read that product's guide. */
-  'catalog.guidePhoto': proc(['confirmation', 'suivi', 'depot'], z.object({ id }), async (ctx, { id: photoId }) => {
+  'catalog.guidePhoto': proc([...ORDER_TEAM], z.object({ id }), async (ctx, { id: photoId }) => {
     const r = (await ctx.db.query(`SELECT product_id, store, key, data, thumb, w, h FROM product_photos WHERE id = $1 AND kind = 'guide'`, [photoId]))[0];
     if (!r) throw notFound('Image introuvable');
     await requireAssignedProducts(ctx, [num(r.product_id)]);
@@ -592,7 +591,7 @@ export const guideProcs = {
   }),
 
   /** After a save (the tab, the product form): Pilot AI translates the lines still without a translation. */
-  'catalog.translateGuide': proc([...WRITERS], z.object({ id }), async (ctx, { id }) => {
+  'catalog.translateGuide': proc([...ORDER_TEAM], z.object({ id }), async (ctx, { id }) => {
     await writerOf(ctx, id);
     return translateGuide(ctx, id);
   }),

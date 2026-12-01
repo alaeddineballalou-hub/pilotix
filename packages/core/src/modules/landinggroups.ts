@@ -10,7 +10,6 @@ import { autoSettings, getSetting } from '../settings';
 // (landing.ts imports this file too: only functions from it here, used once both are loaded)
 import { b64, followedRefs, HtmlOpts, imageRows, ImgRef, landingIconUrl, productContext, productPhotoSets, randomId, readImgs, viewImages } from './landing';
 
-const WHO = ['marketer'] as const;
 import { addressOwner, addressTaken, APP_WORD, groupRowAt, keepFormerAddress, landingSettings, landingStore } from './landingquery';
 import { LINK_USE, linkUseDb, readLinkUse } from './pagelinks';
 import { checkPixels, PixelList, pixelsJson, pixelsOf, readPixels } from './pixels';
@@ -310,9 +309,9 @@ async function freeGroupSlug(db: Db, title: string, selfId?: number): Promise<st
 }
 
 export const landingGroupProcs = {
-  'landing.groups': proc([...WHO], z.object({}), (ctx) => listGroups(ctx.db)),
+  'landing.groups': proc(['marketer'], z.object({}), (ctx) => listGroups(ctx.db)),
 
-  'landing.groupSave': proc([...WHO], GroupInput, async (ctx, input) => {
+  'landing.groupSave': proc(['marketer'], GroupInput, async (ctx, input) => {
     const i = await withoutGone(ctx.db, input);
     await checkInput(ctx.db, i);
     await checkPixels(ctx.db, 'meta', i.metaPixels);
@@ -344,7 +343,7 @@ export const landingGroupProcs = {
   }),
 
   /** A copy of a group (same products, design, colour, pixels), « (copie) » in its name, a new free address, offline. */
-  'landing.groupDuplicate': proc([...WHO], z.object({ id }), async (ctx, { id: gid }) => {
+  'landing.groupDuplicate': proc(['marketer'], z.object({ id }), async (ctx, { id: gid }) => {
     const src = (await ctx.db.query('SELECT slug, title FROM landing_groups WHERE id = $1', [gid]))[0];
     if (!src) throw notFound('Groupe introuvable');
     const slug = await freeGroupSlug(ctx.db, String(src.slug));
@@ -357,16 +356,16 @@ export const landingGroupProcs = {
     return (await listGroups(ctx.db, [num(r[0].id)]))[0];
   }),
 
-  'landing.groupRemove': proc([...WHO], z.object({ id }), async (ctx, { id: gid }) => {
+  'landing.groupRemove': proc(['marketer'], z.object({ id }), async (ctx, { id: gid }) => {
     await ctx.db.query('DELETE FROM landing_groups WHERE id = $1', [gid]);
     return { ok: true };
   }),
 
   /** the group as the customer will see it, from what the editor holds (not saved yet) */
-  'landing.groupDraft': proc([...WHO], GroupInput.extend({ slug: z.string().max(60).default('groupe') }), async (ctx, i) => ({
+  'landing.groupDraft': proc(['marketer'], GroupInput.extend({ slug: z.string().max(60).default('groupe') }), async (ctx, i) => ({
     html: await renderRow(ctx, rowOf({ ...i, slug: /^[a-z0-9-]{2,60}$/.test(i.slug) ? i.slug : 'groupe' }), { mode: 'preview', imgBase: null }),
   })),
 
   /** a free address for a new group, from its title */
-  'landing.groupSlug': proc([...WHO], z.object({ title: z.string().max(200), id: id.optional() }), async (ctx, i) => ({ slug: await freeGroupSlug(ctx.db, i.title, i.id) })),
+  'landing.groupSlug': proc(['marketer'], z.object({ title: z.string().max(200), id: id.optional() }), async (ctx, i) => ({ slug: await freeGroupSlug(ctx.db, i.title, i.id) })),
 };

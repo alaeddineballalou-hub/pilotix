@@ -14,7 +14,7 @@
 //  - Who changes an order's company by hand: Préférences (agents, agency agents, depot, managers; admins always); with
 //    « Règles strictes verrouillées », an order placed by a strict rule only managers and admins.
 //  - Who writes the rules: admins, and the kinds of people ticked in Préférences (« Qui peut changer les règles Pilot »).
-import { clashesOf, type Clash, personIs, pickRule, type PilotBy, type PilotConfig, type PilotRule, ruleNumber, WILAYAS, SQL_CONF_DONE_BAD } from '@pilotix/shared';
+import { type Clash, clashesOf, ORDER_TEAM, personIs, pickRule, type PilotBy, type PilotConfig, type PilotRule, ruleNumber, SQL_CONF_DONE_BAD, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
@@ -291,7 +291,7 @@ const wName = (id: number) => `${String(id).padStart(2, '0')} ${WILAYAS[id - 1] 
 export const pilotProcs = {
   /** The mode, the rules and their clashes, the companies (where each delivers at home), the products, the default. */
   // (the office's screens: a livreur or a marketer has no business with the routing rules and the whole catalogue)
-  'pilot.get': proc(['confirmation', 'suivi', 'depot'], z.object({}), async (ctx) => {
+  'pilot.get': proc([...ORDER_TEAM], z.object({}), async (ctx) => {
     const cfg = await pilotConfig(ctx.db);
     const companies = await ctx.db.query(`SELECT c.id, c.name, c.kind, c.active FROM delivery_companies c ORDER BY c.active DESC, c.id`);
     const served = await servedWilayas(ctx.db);

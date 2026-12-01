@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { Db, num } from '../db';
 import { bad, proc } from '../rpc';
 import { getRaw, setRaw } from './admin';
+import { ORDER_TEAM } from '@pilotix/shared';
 
 export const MONTAGE_SKU = 'SERVICE-MONTAGE';
 const ROW = 'montage';
@@ -86,7 +87,7 @@ export async function checkMontageLines(db: Db, lines: { productId: number; forP
 
 export const montageProcs = {
   /** Réglages › Montage: the shop's montage wilayas (empty: every wilaya). */
-  'catalog.montage': proc(['depot', 'confirmation', 'suivi'], z.object({}), async (ctx) => {
+  'catalog.montage': proc([...ORDER_TEAM], z.object({}), async (ctx) => {
     // the shared service and its line's variant (null until a product gets montage), for the « + Montage » lines
     const productId = await montageProductId(ctx.db, false);
     const variantId = productId ? (await ctx.db.query('SELECT id FROM product_variants WHERE product_id = $1 ORDER BY id LIMIT 1', [productId])).map((r: any) => num(r.id))[0] ?? null : null;

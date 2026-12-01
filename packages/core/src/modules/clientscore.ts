@@ -6,7 +6,7 @@
 //
 // The rule itself (shared/clientscore.ts) is pure; here: the facts of each customer read from the store, the network
 // asked once, and the shop's own points (Réglages › Score client; the recommended ones until the seller changes them).
-import { DEFAULT_SCORE_RULES, normalizeScoreRules, scoreClient, type ClientFacts, type ClientLevel, type ClientScore, type ScoreRuleKey, type ScoreRules, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
+import { type ClientFacts, type ClientLevel, type ClientScore, DEFAULT_SCORE_RULES, normalizeScoreRules, scoreClient, type ScoreRuleKey, type ScoreRules, SHOP_MANAGERS, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { num, type Db } from '../db';
 import { proc, type Ctx } from '../rpc';
@@ -206,7 +206,7 @@ export const clientScoreProcs = {
    * Dashboard › Confirmation: each agent's orders confirmed while the customer was « Risqué » in the period, and what
    * became of them — next to the returns of every parcel confirmed in the same period (the baseline).
    */
-  'confirmation.riskStats': proc(['agent_manager', 'vendeur'], z.object({ from: z.string().max(40), to: z.string().max(40) }), async (ctx, i) => {
+  'confirmation.riskStats': proc([...SHOP_MANAGERS], z.object({ from: z.string().max(40), to: z.string().max(40) }), async (ctx, i) => {
     const scope = andSql(queueSql(ctx, 'conf'));
     const rows = await ctx.db.query(
       `SELECT r.user_id, max(p.name) AS name, count(*)::int AS n,

@@ -5,7 +5,7 @@
 // the preview, sending is simulated. The customer's answers land in Pilot Message, where Dellal knows the order.
 //
 // This module imports no other module of ./modules (orders.ts calls it): no import cycle.
-import { CONF_MOVES, normalizePhone, phoneIntl, WILAYAS } from '@pilotix/shared';
+import { CALL_TEAM, CONF_MOVES, normalizePhone, phoneIntl, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
@@ -899,7 +899,6 @@ async function settingsView(ctx: Ctx) {
 // ---------------------------------------------------------------- actions
 const id = z.number().int().positive();
 /** The delivery follow-up team, and the sellers who confirm the orders. */
-const ROLES = ['suivi', 'confirmation'] as const;
 const me = (ctx: Ctx) => ctx.session.profile.id;
 
 const SettingsInput = z.object({
@@ -930,7 +929,7 @@ function randomKey() {
 export const notifyProcs = {
   /** The messages, newest first, with the counts of the tabs. */
   'notify.feed': proc(
-    [...ROLES],
+    [...CALL_TEAM],
     z.object({
       tab: z.enum(['all', 'todo', 'waiting', 'whatsapp', 'sms', 'problems', 'replies']).default('all'),
       kind: z.enum(NOTIFY_KINDS).optional(),
@@ -977,7 +976,7 @@ export const notifyProcs = {
   ),
 
   /** A message sent by hand (from the "to send" list): done. */
-  'notify.markSent': proc([...ROLES], z.object({ id, via: z.enum(['whatsapp', 'sms']).default('sms') }), async (ctx, i) => {
+  'notify.markSent': proc([...CALL_TEAM], z.object({ id, via: z.enum(['whatsapp', 'sms']).default('sms') }), async (ctx, i) => {
     const n = (await ctx.db.query(`UPDATE notifications SET status = 'done', channel = 'manual', sent_at = now(), sent_by = $2, error = NULL, claimed_at = NULL WHERE id = $1 AND status IN ('manual','failed','queued') RETURNING *`, [i.id, me(ctx)]))[0];
     if (!n) throw notFound('Message introuvable ou déjà envoyé');
     await addHistory(ctx.db, num(n.order_id), `manual_${i.via}`, n.kind, n.body, me(ctx));
@@ -986,7 +985,7 @@ export const notifyProcs = {
   }),
 
   /** Send now (a message waiting for the morning), or again (a failed or skipped one). */
-  'notify.sendNow': proc([...ROLES], z.object({ id }), async (ctx, i) => {
+  'notify.sendNow': proc([...CALL_TEAM], z.object({ id }), async (ctx, i) => {
     const n = (
       await ctx.db.query(
         `UPDATE notifications SET status = 'sending', send_after = now(), attempts = 0, claimed_at = to_timestamp($2 / 1000.0), sending_at = NULL WHERE id = $1 AND status IN ('queued','failed','skipped','manual') RETURNING *`,
@@ -1000,7 +999,7 @@ export const notifyProcs = {
   }),
 
   /** Do not send this one. */
-  'notify.skip': proc([...ROLES], z.object({ id }), async (ctx, i) => {
+  'notify.skip': proc([...CALL_TEAM], z.object({ id }), async (ctx, i) => {
     await ctx.db.query(`UPDATE notifications SET status = 'skipped', error = 'Annulé par une personne', sent_by = $2 WHERE id = $1 AND status IN ('queued','manual','failed')`, [i.id, me(ctx)]);
     ctx.emit({ type: 'chat', data: { notify: true } });
     return { ok: true };
@@ -1008,7 +1007,7 @@ export const notifyProcs = {
 
   /** A text for an order (or the example), as the customer would read it, with its WhatsApp template form. */
   'notify.preview': proc(
-    [...ROLES],
+    [...CALL_TEAM],
     z.object({ kind: z.enum(NOTIFY_KINDS), ref: z.string().trim().max(40).optional(), lang: z.enum(NOTIFY_LANGS).optional(), text: z.string().max(700).optional() }),
     async (ctx, i) => {
       const s = await notifySettings(ctx.db);
@@ -1057,7 +1056,7 @@ export const notifyProcs = {
   }),
 
   /** Results over the last N days. */
-  'notify.stats': proc([...ROLES], z.object({ days: z.number().int().min(1).max(365).default(7) }), async (ctx, i) => {
+  'notify.stats': proc([...CALL_TEAM], z.object({ days: z.number().int().min(1).max(365).default(7) }), async (ctx, i) => {
     const k = (
       await ctx.db.query(
         `SELECT count(*) FILTER (WHERE status IN ('whatsapp','sms','done'))::int AS sent,
@@ -1106,7 +1105,7 @@ export const notifyProcs = {
   }),
 
   /** The cases and their texts, for everyone who sees the agent (the settings themselves are for admins). */
-  'notify.cases': proc([...ROLES], z.object({}), async (ctx) => {
+  'notify.cases': proc([...CALL_TEAM], z.object({}), async (ctx) => {
     const v = await settingsView(ctx);
     return { enabled: v.settings.enabled, lang: v.settings.lang, sms: v.settings.sms, whatsapp: v.settings.whatsapp, quietFrom: v.settings.quietFrom, quietTo: v.settings.quietTo, cases: v.cases, vars: v.vars, meta: v.meta };
   }),

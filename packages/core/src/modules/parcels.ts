@@ -2,7 +2,7 @@
 // the SMS it sent the customer, its livreur, the customer's return risk, and modification requests — price, home ↔
 // stop desk, address / commune, phone — sent to the courier, followed, and applied to the order once the courier
 // accepts. In the browser preview the courier is simulated from Pilotix's own data.
-import { CourierKind, FOLLOW_FINAL, FollowStatus, normalizePhone, origOf, WILAYAS, FOLLOW_DELIVERED } from '@pilotix/shared';
+import { CourierKind, FOLLOW_DELIVERED, FOLLOW_FINAL, FollowStatus, normalizePhone, ORDER_TEAM, origOf, PARCEL_TEAM, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { word } from '../couriers/demo';
 import { KINDS } from '../couriers/kinds';
@@ -547,7 +547,7 @@ async function wrongQty(ctx: Ctx, i: z.infer<typeof WrongQtyIn>) {
 
 export const parcelsProcs = {
   /** The parcel at its courier: journey, SMS, livreur, return risk, what can still change, and the requests made. */
-  'parcel.info': proc(['suivi', 'depot', 'confirmation'], z.object({ orderId: id }), async (ctx, { orderId }) => {
+  'parcel.info': proc([...ORDER_TEAM], z.object({ orderId: id }), async (ctx, { orderId }) => {
     const o = await parcelOf(ctx.db, orderId);
     const changes = (await ctx.db.query(`${CHANGES_SQL} WHERE ch.order_id = $1 ORDER BY ch.created_at DESC`, [orderId])).map(toChange);
     const back = (await ctx.db.query('SELECT tracking, ext_id FROM parcel_returns WHERE order_id = $1', [orderId]))[0];
@@ -576,7 +576,7 @@ export const parcelsProcs = {
   ),
 
   /** The courier's answers to the requests still waiting (one order, or every one). */
-  'parcel.changeSync': proc(['suivi', 'depot'], z.object({ orderId: id.optional() }), async (ctx, i) => syncChanges(ctx, i.orderId)),
+  'parcel.changeSync': proc([...PARCEL_TEAM], z.object({ orderId: id.optional() }), async (ctx, i) => syncChanges(ctx, i.orderId)),
 
   /** Asks the courier for a return, a new delivery try, or leaves a note for its agents (from Pilotix, no courier site). */
   'parcel.action': proc(['suivi'], z.object({ orderId: id, action: z.enum(['askReturn', 'retry', 'note']), text: z.string().trim().max(250).default('') }), async (ctx, i) =>

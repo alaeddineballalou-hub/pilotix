@@ -253,7 +253,6 @@ export function metaTime(v: unknown): string | null {
 const isTestLead = (l: MetaLead) => l.fieldData.some((f) => f.values.some((v) => /test lead|dummy data/i.test(String(v))));
 
 // ---------------------------------------------------------------- forms
-const LEAD_ROLES = ['marketer'] as const;
 const id = z.number().int().positive();
 const me = (ctx: Ctx) => ctx.session.profile.id;
 
@@ -557,7 +556,7 @@ async function leadOf(db: Db, leadId: number) {
 export const leadsProcs = {
   /** The leads, newest first, with the counts of the chips, today's result and the forms (Marketing › Formulaires). */
   'leads.feed': proc(
-    [...LEAD_ROLES],
+    ['marketer'],
     z.object({ filter: z.enum(LEAD_FILTERS).default('all'), formId: z.string().max(40).optional(), limit: z.number().int().min(1).max(500).default(40) }),
     async (ctx, i) => {
       const db = ctx.db;
@@ -614,7 +613,7 @@ export const leadsProcs = {
   ),
 
   /** The products a form can sell (the « Choisir le produit » window). */
-  'leads.products': proc([...LEAD_ROLES], z.object({}), async (ctx) => {
+  'leads.products': proc(['marketer'], z.object({}), async (ctx) => {
     const prods = await ctx.db.query(`SELECT id, name, price FROM products WHERE active AND NOT is_service AND archived_at IS NULL ORDER BY lower(name), id LIMIT 500`);
     const vars = prods.length
       ? await ctx.db.query(`SELECT id, product_id, title FROM product_variants WHERE product_id = ANY($1) AND active ORDER BY id`, [prods.map((p: any) => num(p.id))])
@@ -628,11 +627,11 @@ export const leadsProcs = {
   }),
 
   /** « Actualiser »: the Page's forms, read from Meta again. */
-  'leads.syncForms': proc([...LEAD_ROLES], z.object({}), (ctx) => syncForms(ctx)),
+  'leads.syncForms': proc(['marketer'], z.object({}), (ctx) => syncForms(ctx)),
 
   /** A form's settings: its product (and colour or size), on or off, « Créer la commande » or « Garder à vérifier », duplicates. */
   'leads.formSave': proc(
-    [...LEAD_ROLES],
+    ['marketer'],
     z.object({ id, productId: id.nullable(), variantId: id.nullable().default(null), active: z.boolean(), mode: z.enum(FORM_MODES).default('order'), dupDays: z.number().int().min(0).max(60).default(7) }),
     async (ctx, i) => {
       const db = ctx.db;
@@ -661,7 +660,7 @@ export const leadsProcs = {
 
   /** « Corriger »: the wilaya (and commune) or the number the customer wrote, then the order. */
   'leads.fix': proc(
-    [...LEAD_ROLES],
+    ['marketer'],
     z.object({ id, wilayaId: z.number().int().min(1).max(WILAYAS.length).optional(), commune: z.string().trim().max(120).optional(), phone: z.string().trim().max(30).optional() }),
     async (ctx, i) => {
       const db = ctx.db;
@@ -681,20 +680,20 @@ export const leadsProcs = {
   ),
 
   /** « Créer quand même »: a duplicate, a lead of a form « Garder à vérifier », an ignored lead or one that failed. */
-  'leads.create': proc([...LEAD_ROLES], z.object({ id }), async (ctx, i) => {
+  'leads.create': proc(['marketer'], z.object({ id }), async (ctx, i) => {
     await processLead(ctx, i.id, { force: true, by: me(ctx) });
     return leadOf(ctx.db, i.id);
   }),
 
   /** « Ignorer »: no order (a test, a joke, someone who already called). */
-  'leads.ignore': proc([...LEAD_ROLES], z.object({ id }), async (ctx, i) => {
+  'leads.ignore': proc(['marketer'], z.object({ id }), async (ctx, i) => {
     const r = await ctx.db.query(`UPDATE leads SET status = 'ignored', problem = NULL, handled_by = $2, handled_at = now() WHERE id = $1 AND status NOT IN ('created', 'busy') RETURNING id`, [i.id, me(ctx)]);
     if (!r[0]) throw bad('Ce lead est déjà une commande');
     return leadOf(ctx.db, i.id);
   }),
 
   /** « Réessayer »: a lead Facebook would not give (read again), or one whose order was refused. */
-  'leads.retry': proc([...LEAD_ROLES], z.object({ id }), async (ctx, i) => {
+  'leads.retry': proc(['marketer'], z.object({ id }), async (ctx, i) => {
     const db = ctx.db;
     const l = (await db.query(`SELECT * FROM leads WHERE id = $1`, [i.id]))[0];
     if (!l) throw notFound('Lead introuvable');

@@ -1,4 +1,4 @@
-import { isLivreurOnly, isShopManager, isShopOwner } from '@pilotix/shared';
+import { CONF_MANAGERS, DELIVERY_TEAM, isLivreurOnly, isShopManager, isShopOwner, ORDER_STAFF, ORDER_TEAM, PARCEL_TEAM } from '@pilotix/shared';
 import {
   API_COURIER_KINDS,
   canSetConf,
@@ -2298,7 +2298,7 @@ function orderExtraProcs() {
     ),
 
     /** What the courier charges for these parcels (column "Frais société"). */
-    'orders.companyFees': proc(['confirmation', 'suivi', 'depot'], z.object({ ids: z.array(id).max(500) }), async (ctx, { ids }) => {
+    'orders.companyFees': proc([...ORDER_TEAM], z.object({ ids: z.array(id).max(500) }), async (ctx, { ids }) => {
       if (!ids.length) return {} as Record<string, { fee: number; extra: number; kg: number; fromTariff: boolean; fromApi: boolean }>;
       const R = await companyRules(ctx.db);
       const rows = await ctx.db.query(`SELECT ${FEE_COLS} FROM orders o LEFT JOIN delivery_companies co ON co.id = o.company_id WHERE o.id = ANY($1)`, [ids]);
@@ -2311,14 +2311,14 @@ function orderExtraProcs() {
     }),
 
     /** "Bilan des livraisons": delivered in the period, cashed or not, courier fees, returns, net to receive — total and per company. */
-    'orders.deliveredReport': proc(['suivi', 'depot'], z.object({ from: dateStr, to: dateStr }), (ctx, i) => deliveredReport(ctx, i, 'sales', true)),
+    'orders.deliveredReport': proc([...PARCEL_TEAM], z.object({ from: dateStr, to: dateStr }), (ctx, i) => deliveredReport(ctx, i, 'sales', true)),
     /**
      * Cancelled at the confirmation and returned parcels of a period: why, by whom, from which company, the cost.
      * Everyone who works the orders reads it on his own ones (owner's choice, 27 Nov 2026: « Raisons des annulations »
      * in the three views of Terminé — a confirmation agent and a community manager too, an agency on its orders); what
      * the returns cost is the shop's money: the Super admin view only (the Administrateur and the Vendeur).
      */
-    'orders.cancelReport': proc(['suivi', 'depot', 'agent_manager', 'confirmation'], z.object({ from: dateStr, to: dateStr }), async (ctx, i) => {
+    'orders.cancelReport': proc([...ORDER_STAFF], z.object({ from: dateStr, to: dateStr }), async (ctx, i) => {
       const r = await cancelReport(ctx, i, true);
       if (shopMoney(ctx)) return r;
       return {
@@ -2709,7 +2709,7 @@ export const ordersProcs = {
     await sendInPreview(ctx);
     return o;
   }),
-  'orders.update': proc(['confirmation', 'suivi', 'depot'], UpdateInput, async (ctx, i) => {
+  'orders.update': proc([...ORDER_TEAM], UpdateInput, async (ctx, i) => {
     // a number hidden from this person (3 days after the order is over: oldphones.ts) comes back empty from the screen:
     // the order keeps its own numbers, never wiped by a form saved without them
     if (i.phone !== undefined || i.phone2 !== undefined) {
@@ -2724,9 +2724,9 @@ export const ordersProcs = {
     const token = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
     return { token, path: `/api${ctx.shop?.slug ? `/s/${ctx.shop.slug}` : ''}/reorder/${id}/${token}` };
   }),
-  'orders.setFollow': proc(['suivi', 'depot', 'livreur'], FollowInput, (ctx, i) => setFollow(ctx, i)),
+  'orders.setFollow': proc([...DELIVERY_TEAM], FollowInput, (ctx, i) => setFollow(ctx, i)),
 
-  'orders.assignAgent': proc(['agent_manager', 'vendeur', 'confirmation'], z.object({ ids, agentId: id.nullable() }), async (ctx, { ids, agentId }) => {
+  'orders.assignAgent': proc([...CONF_MANAGERS], z.object({ ids, agentId: id.nullable() }), async (ctx, { ids, agentId }) => {
     // a confirmation agency's chief and its chefs d'équipe: the managers of the agency's orders (agencyscope.ts: give)
     const manager = isShopManager(ctx.session) || agencyLead(ctx);
     if (!manager && agentId !== ctx.session.profile.id) throw forbidden('Seul un manager peut assigner à quelqu’un d’autre');
@@ -2817,7 +2817,7 @@ export const ordersProcs = {
     return { given: moved.length };
   }),
 
-  'orders.assignCompany': proc(['depot', 'suivi', 'confirmation'], z.object({ ids, companyId: id.nullable(), livreurId: id.nullable().optional() }), (ctx, i) => assignCompanies(ctx, i)),
+  'orders.assignCompany': proc([...ORDER_TEAM], z.object({ ids, companyId: id.nullable(), livreurId: id.nullable().optional() }), (ctx, i) => assignCompanies(ctx, i)),
 
   'orders.note': proc(null, OrderNoteInput.extend({ id }), (ctx, i) => saveOrderNote(ctx, i.id, i)),
 
@@ -2828,7 +2828,7 @@ export const ordersProcs = {
     return { ok: true };
   }),
 
-  'orders.setTracking': proc(['depot', 'suivi'], z.object({ id, tracking: z.string().max(80).nullable() }), async (ctx, i) => {
+  'orders.setTracking': proc([...PARCEL_TEAM], z.object({ id, tracking: z.string().max(80).nullable() }), async (ctx, i) => {
     await guardHands(ctx, [i.id]);
     // removing the tracking of a parcel that left would unfreeze its amount (see updateOrder)
     const cur = (await ctx.db.query('SELECT tracking, shipped_at FROM orders WHERE id = $1', [i.id]))[0];

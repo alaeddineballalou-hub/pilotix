@@ -10,7 +10,6 @@ import { getSetting } from '../settings';
 
 export const PIXEL_PLATFORMS = ['meta', 'tiktok'] as const;
 export type PixelPlatform = (typeof PIXEL_PLATFORMS)[number];
-const WHO = ['marketer'] as const;
 const id = z.number().int().positive();
 const secretKey = (pixelRowId: number) => `secret_pixel_${pixelRowId}`;
 const META_ID = /^\d{5,20}$/;
@@ -117,14 +116,14 @@ const PixelInput = z.object({
 const SYNC_EVERY_MS = 10 * 60_000;
 
 export const pixelProcs = {
-  'landing.pixels': proc([...WHO], z.object({}), (ctx) => listPixels(ctx.db)),
+  'landing.pixels': proc(['marketer'], z.object({}), (ctx) => listPixels(ctx.db)),
 
   /**
    * « Récupérer depuis Meta »: the pixels of the ad accounts this boutique is connected to (Pilot AI › Comptes) join
    * Réglages › Pixels. One already there is left as it is (its name, its token); none is ever removed, so they stay when
    * Meta is disconnected. Without `force`, at most every 10 minutes (the pixel lists ask by themselves when they open).
    */
-  'landing.pixelsSync': proc([...WHO], z.object({ force: z.boolean().default(false) }), async (ctx, i) => {
+  'landing.pixelsSync': proc(['marketer'], z.object({ force: z.boolean().default(false) }), async (ctx, i) => {
     const meta = await getSetting(ctx.db, 'meta');
     const acts = meta.adAccountIds?.length ? meta.adAccountIds : meta.adAccountId ? [meta.adAccountId] : [];
     if (!ctx.server?.meta || !acts.length || !meta.hasToken) return { connected: false, found: 0, added: 0, madeDefault: null as string | null };
@@ -148,7 +147,7 @@ export const pixelProcs = {
     return { connected: true, found: new Set(got.map((p) => p.id)).size, added, madeDefault };
   }),
 
-  'landing.pixelSave': proc([...WHO], PixelInput, async (ctx: Ctx, i) => {
+  'landing.pixelSave': proc(['marketer'], PixelInput, async (ctx: Ctx, i) => {
     const pixelId = i.platform === 'tiktok' ? i.pixelId.toUpperCase() : i.pixelId.replace(/\s/g, '');
     if (i.platform === 'meta' && !META_ID.test(pixelId)) throw bad('Pixel Meta : 5 à 20 chiffres (Gestionnaire d’événements › Paramètres)');
     if (i.platform === 'tiktok' && !TIKTOK_ID.test(pixelId)) throw bad('Pixel TikTok : son code (lettres et chiffres, ex. CQ1AB2C3D4E5F6G7H8I9), dans TikTok Ads › Outils › Événements');
@@ -184,7 +183,7 @@ export const pixelProcs = {
     return (await listPixels(ctx.db)).find((p) => p.id === rowId)!;
   }),
 
-  'landing.pixelRemove': proc([...WHO], z.object({ id }), async (ctx, { id: rid }) => {
+  'landing.pixelRemove': proc(['marketer'], z.object({ id }), async (ctx, { id: rid }) => {
     const p = (await ctx.db.query('SELECT platform, is_default FROM tracking_pixels WHERE id = $1', [rid]))[0];
     if (!p) throw notFound('Pixel introuvable');
     await ctx.db.tx(async (tx) => {

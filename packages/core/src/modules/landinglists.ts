@@ -9,7 +9,7 @@
 //    blocked without them knowing (« Commandes bloquées », reason « fournisseur »), and they join the « faux numéros »
 //    list that the ads launched from Pilotix leave out.
 // Each list has its own switch, off by default. A number in both lists is Team: the shop's own people come first.
-import { normalizePhone } from '@pilotix/shared';
+import { MARKETING_WATCH, normalizePhone } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, isoOrNull, num, numOrNull } from '../db';
 import { bad, proc } from '../rpc';
@@ -164,7 +164,7 @@ export const landingListsProcs = {
   }),
 
   /** Protection › « Tests de l'équipe »: the last tests (newest first), with their page and product. */
-  'landing.tests': proc(['marketer', 'confirmation'], z.object({ limit: z.number().int().min(1).max(TESTS_KEPT).default(50) }), async (ctx, i) => {
+  'landing.tests': proc([...MARKETING_WATCH], z.object({ limit: z.number().int().min(1).max(TESTS_KEPT).default(50) }), async (ctx, i) => {
     const sw = await listSwitches(ctx.db);
     const rows = await ctx.db.query(
       `SELECT t.*, l.slug, COALESCE(NULLIF(l.title, ''), p.name) AS title, v.title AS variant

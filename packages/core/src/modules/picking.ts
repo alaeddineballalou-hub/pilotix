@@ -15,7 +15,6 @@ import { autoDispatch } from './dispatch';
 import { getOrder } from './orders';
 
 const id = z.number().int().positive();
-const DEPOT = ['depot'] as const;
 const key = (productId: number, variantId: number | null) => `${productId}:${variantId ?? 0}`;
 
 export interface PickRow {
@@ -183,14 +182,14 @@ async function pickSweep(ctx: Ctx) {
 
 export const pickingProcs = {
   /** The products to take (phones, "À préparer"). */
-  'depot.pickList': proc([...DEPOT], z.object({}), async (ctx) => {
+  'depot.pickList': proc(['depot'], z.object({}), async (ctx) => {
     await pickSweep(ctx);
     return pickList(ctx.db);
   }),
 
   /** "J'ai pris n" for one product; rupture: what is still missing goes on "À ramener au dépôt". */
   'depot.pick': proc(
-    [...DEPOT],
+    ['depot'],
     // undo: the phone shows « Annuler » a few seconds; the orders picked whole go on with « depot.pickDone » after it
     z.object({ productId: id, variantId: id.nullable(), qty: z.number().int().min(0).max(100_000), rupture: z.boolean().default(false), undo: z.boolean().default(false) }),
     async (ctx, i) => {
@@ -204,15 +203,15 @@ export const pickingProcs = {
   ),
 
   /** « Annuler » right after « J'ai pris ». */
-  'depot.pickUndo': proc([...DEPOT], z.object({ id }), (ctx, i) => unpick(ctx, i.id)),
+  'depot.pickUndo': proc(['depot'], z.object({ id }), (ctx, i) => unpick(ctx, i.id)),
   /** The « Annuler » time is over: the orders picked whole go on. */
-  'depot.pickDone': proc([...DEPOT], z.object({ id }), (ctx, i) => pickDone(ctx, i.id)),
+  'depot.pickDone': proc(['depot'], z.object({ id }), (ctx, i) => pickDone(ctx, i.id)),
 
   /** The orders that have all their products (phones, "En préparation"). */
-  'depot.ready': proc([...DEPOT], z.object({}), async (ctx) => Promise.all((await readyIds(ctx.db)).slice(0, 200).map((oid) => getOrder(ctx, oid)))),
+  'depot.ready': proc(['depot'], z.object({}), async (ctx) => Promise.all((await readyIds(ctx.db)).slice(0, 200).map((oid) => getOrder(ctx, oid)))),
 
   /** "À ramener au dépôt": the products missing at the depot. */
-  'depot.restock': proc([...DEPOT], z.object({}), async (ctx) =>
+  'depot.restock': proc(['depot'], z.object({}), async (ctx) =>
     (
       await ctx.db.query(
         `SELECT r.product_id, r.variant_id, r.qty, r.updated_at, p.name, COALESCE(v.title, '') AS title
@@ -223,7 +222,7 @@ export const pickingProcs = {
   ),
 
   /** "Reçu": the product came back, it leaves the list. */
-  'depot.restockDone': proc([...DEPOT], z.object({ productId: id, variantId: id.nullable() }), async (ctx, i) => {
+  'depot.restockDone': proc(['depot'], z.object({ productId: id, variantId: id.nullable() }), async (ctx, i) => {
     await ctx.db.query('DELETE FROM depot_restock WHERE product_id = $1 AND variant_id IS NOT DISTINCT FROM $2', [i.productId, i.variantId ?? null]);
     ctx.emit({ type: 'orders' });
     return { ok: true };

@@ -9,7 +9,7 @@
 // their open orders of that number. Taking a number off the list takes it off the others only where it came from this
 // boutique: another boutique's own decision stays. A boutique that cannot be reached is skipped: the action here is done
 // anyway.
-import { CONF_DONE_BAD, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { CALL_TEAM, CONF_DONE_BAD, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import type { Db } from '../db';
 import { num } from '../db';
@@ -115,7 +115,7 @@ export async function blackNumbers(db: Db, customerIds: number[]): Promise<Black
 
 export const sharedBlacklistProcs = {
   /** « Liste noire partagée avec … »: the owner's other boutiques, and how many numbers this boutique blocked itself. */
-  'customers.shareInfo': proc(['confirmation', 'suivi'], z.object({}), async (ctx) => {
+  'customers.shareInfo': proc([...CALL_TEAM], z.object({}), async (ctx) => {
     const { sisters } = await sisterShops(ctx).catch(() => ({ sisters: [] as SisterShop[] }));
     const own = sisters.length ? num((await ctx.db.query('SELECT count(*)::int AS n FROM customers WHERE blacklisted AND NOT blacklist_auto AND blacklist_shop IS NULL'))[0]?.n) : 0;
     return { shops: sisters.map((s) => s.name), own };

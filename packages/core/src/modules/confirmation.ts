@@ -1,6 +1,6 @@
 // Confirmation queue: lists with call deadlines, the agent banner, and the KPI blocks of
 // Nouvelles / En cours / Confirmées. Order changes go through modules/orders.ts.
-import { isShopManager, isShopOwner } from '@pilotix/shared';
+import { CONF_MANAGERS, isShopManager, isShopOwner, SHOP_MANAGERS } from '@pilotix/shared';
 import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -211,10 +211,9 @@ async function agencyPeople(ctx: Ctx): Promise<Map<number, number> | null> {
 
 /** The statistics: the owner, the administrators and the agent managers — and an agency's chief and chefs d'équipe. */
 function needStats(ctx: Ctx) {
-  if (!ctx.session.isAdmin && !hasRole(ctx.session, ...MGR) && !agencyLead(ctx)) throw forbidden();
+  if (!ctx.session.isAdmin && !hasRole(ctx.session, ...SHOP_MANAGERS) && !agencyLead(ctx)) throw forbidden();
 }
 
-const MGR = ['agent_manager', 'vendeur'] as const;
 const CANCELLED_LIKE: readonly string[] = CONF_DONE_BAD;
 
 // ---------------------------------------------------------------- list rows
@@ -1857,23 +1856,23 @@ export const confirmationProcs = {
   'confirmation.banner': proc(['confirmation'], z.object({}), (ctx) => banner(ctx)),
 
   // ---- statistics (managers)
-  'confirmation.firstCall': proc([...MGR], KfInput, (ctx, i) => firstCall(ctx, i)),
+  'confirmation.firstCall': proc([...SHOP_MANAGERS], KfInput, (ctx, i) => firstCall(ctx, i)),
   /** Nouvelles › Statistiques: today only, live, no filters (the owner's design, 27 Nov 2026). */
   // (an agency's chief and chefs d'équipe too, on its orders: its people have the confirmation role there — 28 Nov 2026)
-  'confirmation.nouvelles': proc([...MGR, 'confirmation'], z.object({ team: z.string().max(40).optional() }), async (ctx, i) => {
+  'confirmation.nouvelles': proc([...CONF_MANAGERS], z.object({ team: z.string().max(40).optional() }), async (ctx, i) => {
     needStats(ctx);
     return nouvellesStats(ctx, i);
   }),
-  'confirmation.period': proc([...MGR], KfInput, (ctx, i) => periodNew(ctx, i)),
-  'confirmation.delivery': proc([...MGR], KfInput.extend({ on: z.enum(['created', 'confirmed']).default('created') }), (ctx, i) => deliveryPerf(ctx, i)),
-  'confirmation.enCours': proc([...MGR, 'confirmation'], z.object({ team: z.string().max(40).optional() }), async (ctx, i) => {
+  'confirmation.period': proc([...SHOP_MANAGERS], KfInput, (ctx, i) => periodNew(ctx, i)),
+  'confirmation.delivery': proc([...SHOP_MANAGERS], KfInput.extend({ on: z.enum(['created', 'confirmed']).default('created') }), (ctx, i) => deliveryPerf(ctx, i)),
+  'confirmation.enCours': proc([...CONF_MANAGERS], z.object({ team: z.string().max(40).optional() }), async (ctx, i) => {
     needStats(ctx);
     return enCoursStats(ctx, i);
   }),
-  'confirmation.confirmed': proc([...MGR], KfInput, (ctx, i) => confirmedKpis(ctx, i)),
+  'confirmation.confirmed': proc([...SHOP_MANAGERS], KfInput, (ctx, i) => confirmedKpis(ctx, i)),
   /** Confirmation › Statistiques: leads, Leads quality, why we lose them, upsell, speed, agents and products. */
-  'confirmation.overview': proc([...MGR], KfInput, (ctx, i) => overview(ctx, i)),
-  'confirmation.confirmees': proc([...MGR, 'confirmation'], CfInput, async (ctx, i) => {
+  'confirmation.overview': proc([...SHOP_MANAGERS], KfInput, (ctx, i) => overview(ctx, i)),
+  'confirmation.confirmees': proc([...CONF_MANAGERS], CfInput, async (ctx, i) => {
     needStats(ctx);
     return confirmeesStats(ctx, i);
   }),

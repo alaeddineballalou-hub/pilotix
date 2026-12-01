@@ -14,32 +14,36 @@
 import { sealString } from '../secretbox';
 import { AD_KEY_SQL, algeriaDay, QUALITY_OPEN_DAYS, QUALITY_SQL } from './quality';
 import {
+  communeListOf,
   CONF_DONE_BAD,
   CONF_TODO,
-  communeListOf,
+  followProduct,
   hmacSha256Hex,
   isAppPage,
   isHexColor,
   LANDING_DEFAULT_COLOR,
-  LandingImage,
-  LandingRender,
-  LandingView,
-  normalizePhone,
   LANDING_DESC_IMAGES_MAX,
   landingDescriptionImageIds,
+  LandingImage,
   landingMetaDescription,
   landingPreloadLink,
   landingPrice,
+  LandingRender,
+  LandingView,
+  MARKETING_WATCH,
+  normalizePhone,
+  photoVersion,
+  ProductHd,
+  ProductPhotoSet,
   renderLanding,
   sha256Hex,
+  SQL_CONF_CONFIRMED,
+  SQL_FOLLOW_BACK,
+  SQL_FOLLOW_DELIVERED,
   WHATSAPP_DEFAULT,
   whatsappNumber,
   WILAYAS,
   zeroBits,
-  followProduct,
-  photoVersion,
-  ProductHd,
-  ProductPhotoSet, SQL_CONF_CONFIRMED, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED,
 } from '@pilotix/shared';
 import { z } from 'zod';
 import { getRaw, setRaw } from './admin';
@@ -66,7 +70,6 @@ import { WORKED_ON } from './readiness';
 import { HAND_URL_TAGS } from './pilotads';
 
 const id = z.number().int().positive();
-export const WHO = ['marketer'] as const;
 
 /** which events a screen asks for: the last N days, one platform, one page (0 = the events that have no page) */
 const EventScope = {
@@ -136,7 +139,6 @@ const eventCard = (id: number, pg: any, series: { day: string; visits: number; p
   visitsLost: 0,
   series,
 });
-const WATCH = ['marketer', 'confirmation'] as const;
 /** A marketer-only account sees the leads and blocked orders as numbers, never who the customer is (name, phone). */
 const PII_HIDDEN = '•••';
 const needOrders = (ctx: Ctx) => {
@@ -2422,9 +2424,9 @@ const ImageInfo = z.object({
 const LEAD_STATUS = ['abandoned', 'converted', 'dismissed', 'all'] as const;
 
 export const landingProcs = {
-  'landing.list': proc([...WHO], z.object({}), (ctx) => listPages(ctx.db, ctx.now())),
+  'landing.list': proc(['marketer'], z.object({}), (ctx) => listPages(ctx.db, ctx.now())),
 
-  'landing.get': proc([...WHO], z.object({ id }), async (ctx, { id }) => {
+  'landing.get': proc(['marketer'], z.object({ id }), async (ctx, { id }) => {
     const l = (await ctx.db.query('SELECT images, description FROM landing_pages WHERE id = $1', [id]))[0];
     if (!l) throw notFound('Page introuvable');
     const refs = readImgs(l.images);
@@ -2446,7 +2448,7 @@ export const landingProcs = {
   }),
 
   /** price, variants (own price, stock), delivery prices and shop name of a product (the editor's preview) */
-  'landing.context': proc([...WHO], z.object({ productId: id }), async (ctx, { productId }) => {
+  'landing.context': proc(['marketer'], z.object({ productId: id }), async (ctx, { productId }) => {
     const pc = await productContext(ctx.db, productId);
     const set = (await productPhotoSets(ctx.db, [productId])).get(productId);
     return {
@@ -2457,11 +2459,11 @@ export const landingProcs = {
       offVariants: pc.offVariants, allOff: pc.allOff };
   }),
 
-  'landing.freeSlug': proc([...WHO], z.object({ name: z.string().max(200), sku: z.string().max(120).optional(), id: id.optional() }), async (ctx, i) => ({
+  'landing.freeSlug': proc(['marketer'], z.object({ name: z.string().max(200), sku: z.string().max(120).optional(), id: id.optional() }), async (ctx, i) => ({
     slug: await freeLandingSlug(ctx.db, i.name, i.sku ?? '', i.id),
   })),
 
-  'landing.save': proc([...WHO], PageInput, async (ctx, i) => {
+  'landing.save': proc(['marketer'], PageInput, async (ctx, i) => {
     // another page's or a group's address, now or before (its old links lead there): not this one's
     const taken = await addressTaken(ctx.db, i.slug, { page: i.id });
     if (taken) throw bad(taken);
@@ -2498,7 +2500,7 @@ export const landingProcs = {
   }),
 
   /** A copy of a page (same product, photos, text, prices, pixels…), « (copie) » in its name, a new free address, offline. */
-  'landing.duplicate': proc([...WHO], z.object({ id }), async (ctx, { id }) => {
+  'landing.duplicate': proc(['marketer'], z.object({ id }), async (ctx, { id }) => {
     const src = (await ctx.db.query('SELECT slug, title FROM landing_pages WHERE id = $1', [id]))[0];
     if (!src) throw notFound('Page introuvable');
     const slug = await freeLandingSlug(ctx.db, String(src.slug));
@@ -2514,7 +2516,7 @@ export const landingProcs = {
     return (await listPages(ctx.db, ctx.now(), [pid]))[0];
   }),
 
-  'landing.remove': proc([...WHO], z.object({ id }), async (ctx, { id }) => {
+  'landing.remove': proc(['marketer'], z.object({ id }), async (ctx, { id }) => {
     await ctx.db.query('DELETE FROM landing_pages WHERE id = $1', [id]);
     await ctx.db.query('DELETE FROM landing_visits WHERE landing_id = $1', [id]);
     ctx.emit({ type: 'stock' });
@@ -2526,7 +2528,7 @@ export const landingProcs = {
    * 960 px wide, the 720 width and the tiny placeholder when the compressor made them, and what it did (info)
    */
   'landing.addImage': proc(
-    [...WHO],
+    ['marketer'],
     z.object({
       w: z.number().int().min(1).max(10000),
       h: z.number().int().min(1).max(10000),
@@ -2558,7 +2560,7 @@ export const landingProcs = {
   ),
 
   /** the 320 width of a picture stored before it existed (made by the editor from the 480 file); kept only once */
-  'landing.addW320': proc([...WHO], z.object({ id, w320: B64(200_000), bytes: Bytes, ssim: Ssim }), async (ctx, i) => {
+  'landing.addW320': proc(['marketer'], z.object({ id, w320: B64(200_000), bytes: Bytes, ssim: Ssim }), async (ctx, i) => {
     const r = await ctx.db.query(
       `UPDATE landing_images SET w320 = $2,
          info = CASE WHEN info IS NULL THEN NULL ELSE jsonb_set(jsonb_set(info, '{bytes,w320}', to_jsonb($3::int)), '{ssim,w320}', to_jsonb($4::float8)) END
@@ -2570,7 +2572,7 @@ export const landingProcs = {
 
   /** products a page can be made for (with their SKU, for an address when the name is in Arabic): those on sale, and
    *  those « À faire » (a page is one of the things they wait for) */
-  'landing.products': proc([...WHO], z.object({}), async (ctx) =>
+  'landing.products': proc(['marketer'], z.object({}), async (ctx) =>
     (await ctx.db.query(`SELECT id, name, sku, price FROM products p WHERE ${WORKED_ON('p')} AND NOT is_service ORDER BY lower(name)`)).map((r: any) => ({
       id: num(r.id),
       name: String(r.name),
@@ -2580,13 +2582,13 @@ export const landingProcs = {
   ),
 
   /** the saved page as the customer sees it, inside Pilotix (the order goes to the window around it) */
-  'landing.preview': proc([...WHO], z.object({ slug: z.string().max(80), group: z.string().max(80).optional() }), async (ctx, i) => ({
+  'landing.preview': proc(['marketer'], z.object({ slug: z.string().max(80), group: z.string().max(80).optional() }), async (ctx, i) => ({
     html: await landingHtml(ctx, i.slug, { mode: 'parent', post: '', geo: '', lead: 'parent', imgBase: null, group: i.group }),
   })),
 
   // ---------------------------------------------------------------- products without a page
   /** products on sale or « À faire » (not services) with no page yet, newest first, except those set aside */
-  'landing.missing': proc([...WHO], z.object({}), async (ctx) => {
+  'landing.missing': proc(['marketer'], z.object({}), async (ctx) => {
     const s = await landingSettings(ctx.db);
     const rows = await ctx.db.query(
       `SELECT p.id, p.name, p.sku, p.price, p.photo, p.created_at,
@@ -2600,14 +2602,14 @@ export const landingProcs = {
   }),
 
   /** One click: a page for a product from what Pilotix knows of it (the product's page when it already has one). */
-  'landing.quickCreate': proc([...WHO], z.object({ productId: id }), async (ctx, i) => {
+  'landing.quickCreate': proc(['marketer'], z.object({ productId: id }), async (ctx, i) => {
     const r = await quickCreatePage(ctx.db, i.productId, ctx.session.profile.id);
     ctx.emit({ type: 'stock' });
     return { ...r, page: (await listPages(ctx.db, ctx.now(), [r.id]))[0] };
   }),
 
   /** A product that will never get a page (an accessory…): no alert for it any more (or again). */
-  'landing.ignore': proc([...WHO], z.object({ productId: id, on: z.boolean() }), async (ctx, i) => {
+  'landing.ignore': proc(['marketer'], z.object({ productId: id, on: z.boolean() }), async (ctx, i) => {
     const s = await landingSettings(ctx.db);
     const set = new Set((s.ignored ?? []).map(Number));
     if (i.on) set.add(i.productId);
@@ -2625,7 +2627,7 @@ export const landingProcs = {
   }),
 
   // ---------------------------------------------------------------- settings: Meta pixel, abandoned orders, automations
-  'landing.settings.get': proc([...WHO], z.object({}), async (ctx) => {
+  'landing.settings.get': proc(['marketer'], z.object({}), async (ctx) => {
     const s = await landingSettings(ctx.db);
     const own = !!String((await ctx.db.query(`SELECT value FROM settings WHERE key = $1`, [LANDING_CAPI_SECRET]))[0]?.value ?? '');
     const ads = !!String((await ctx.db.query(`SELECT value FROM settings WHERE key = 'secret_meta_token'`))[0]?.value ?? '');
@@ -2660,19 +2662,19 @@ export const landingProcs = {
    * « Pourquoi nous »: one picture for the whole shop (stored like a description picture: landing.addImage), shown on
    * every landing page before or after the product's description. imageId null takes it off every page.
    */
-  'landing.why.get': proc([...WHO], z.object({}), async (ctx) => {
+  'landing.why.get': proc(['marketer'], z.object({}), async (ctx) => {
     const w = (await landingSettings(ctx.db)).why ?? { imageId: null, first: false };
     const row = w.imageId ? (await ctx.db.query(`SELECT id, w, h, t160, w480 FROM landing_images WHERE id = $1`, [w.imageId]))[0] : null;
     return { imageId: row ? num(row.id) : null, first: !!w.first, image: row ? { id: num(row.id), w: num(row.w), h: num(row.h), thumb: `data:image/webp;base64,${row.t160}`, src: `data:image/webp;base64,${row.w480}` } : null, pages: num((await ctx.db.query(`SELECT count(*) AS n FROM landing_pages WHERE active`))[0]?.n) };
   }),
-  'landing.why.save': proc([...WHO], z.object({ imageId: id.nullable(), first: z.boolean() }), async (ctx, i) => {
+  'landing.why.save': proc(['marketer'], z.object({ imageId: id.nullable(), first: z.boolean() }), async (ctx, i) => {
     if (i.imageId && !(await ctx.db.query(`SELECT 1 FROM landing_images WHERE id = $1`, [i.imageId])).length) throw bad('Image introuvable : envoyez-la de nouveau.');
     await setSetting(ctx.db, 'landing', { ...(await landingSettings(ctx.db)), why: { imageId: i.imageId, first: i.first } }, ctx.session.profile.id);
     ctx.emit({ type: 'settings' });
     return { ok: true };
   }),
 
-  'landing.settings.save': proc([...WHO], SettingsInput, async (ctx, i) => {
+  'landing.settings.save': proc(['marketer'], SettingsInput, async (ctx, i) => {
     const { capiToken, turnstileSecret, ...rest } = i;
     if (capiToken !== '' && !ctx.session.isAdmin) throw forbidden('Seul l’administrateur modifie le jeton Meta');
     if (turnstileSecret !== '' && !ctx.session.isAdmin) throw forbidden('Seul l’administrateur modifie la clé secrète Cloudflare');
@@ -2703,14 +2705,14 @@ export const landingProcs = {
   }),
 
   /** « Renvoyer »: events that could not leave are tried again (the ones Meta still takes: 7 days). */
-  'landing.retryEvents': proc([...WHO], z.object({}), async (ctx) => {
+  'landing.retryEvents': proc(['marketer'], z.object({}), async (ctx) => {
     const n = await requeueMetaEvents(ctx.db, ctx.now());
     await afterChange(ctx);
     return { requeued: n };
   }),
 
   /** What was sent to Meta (or not, and why), newest first. */
-  'landing.events': proc([...WHO], z.object({ limit: z.number().int().min(1).max(200).default(60), ...EventScope }), async (ctx, i) => {
+  'landing.events': proc(['marketer'], z.object({ limit: z.number().int().min(1).max(200).default(60), ...EventScope }), async (ctx, i) => {
     await afterChange(ctx);
     const hide = noOrderAccess(ctx);
     const w = eventWhere(ctx.now(), i);
@@ -2749,7 +2751,7 @@ export const landingProcs = {
   }),
 
   /** Landing pages › Événements: what the server sent, page by page (one card per page), over the last days. */
-  'landing.eventStats': proc([...WHO], z.object(EventScope), async (ctx, i) => {
+  'landing.eventStats': proc(['marketer'], z.object(EventScope), async (ctx, i) => {
     const days = i.days ?? 14;
     const w = eventWhere(ctx.now(), { ...i, days });
     const rows = await ctx.db.query(
@@ -2822,7 +2824,7 @@ export const landingProcs = {
    * and how many browser events the server also sent. Asked from Meta at most once every 6 hours (kept in the
    * settings), or at once with `refresh`. A pixel Meta refuses says why. In the demo: an example, said as such.
    */
-  'landing.eventQuality': proc([...WHO], z.object({ refresh: z.boolean().default(false) }), async (ctx, i) => {
+  'landing.eventQuality': proc(['marketer'], z.object({ refresh: z.boolean().default(false) }), async (ctx, i) => {
     const pixels = (await listPixels(ctx.db)).filter((p) => p.platform === 'meta');
     const kept = await getRaw<{ at: number; sets: QualitySet[] } | null>(ctx.db, QUALITY_KEY, null);
     const same = kept && kept.sets.length === pixels.length && kept.sets.every((x) => pixels.some((p) => p.pixelId === x.pixelId));
@@ -2926,13 +2928,13 @@ export const landingProcs = {
   'landing.run': proc([], z.object({}), (ctx) => landingRun(ctx)),
 
   // ---------------------------------------------------------------- « Commandes bloquées » and « Abandonnées »
-  'landing.counts': proc([...WATCH], z.object({}), async (ctx) => {
+  'landing.counts': proc([...MARKETING_WATCH], z.object({}), async (ctx) => {
     await afterChange(ctx);
     return landingCounts(ctx.db, ctx.now());
   }),
 
   'landing.blocked': proc(
-    [...WATCH],
+    [...MARKETING_WATCH],
     z.object({ status: z.enum(['blocked', 'restored', 'dismissed', 'all']).default('blocked'), q: z.string().max(100).optional(), page: z.number().int().min(1).default(1), pageSize: z.number().int().min(1).max(200).default(50) }),
     async (ctx, f) => {
       const params: unknown[] = [];
@@ -2995,7 +2997,7 @@ export const landingProcs = {
    * merged (sent again); day by day; the reasons that weigh most; per page; the attacks (one device sending many
    * numbers, numbers in a row) and the devices agents marked. Marketer-only accounts see no customer.
    */
-  'landing.protection': proc([...WATCH], z.object({ days: z.number().int().min(1).max(90).default(7) }), async (ctx, i) => {
+  'landing.protection': proc([...MARKETING_WATCH], z.object({ days: z.number().int().min(1).max(90).default(7) }), async (ctx, i) => {
     const db = ctx.db;
     const now = ctx.now();
     const from = isoAt(now - i.days * 86_400_000);
@@ -3188,12 +3190,12 @@ export const landingProcs = {
 
   /** From « Protection »: a device seen attacking is marked « concurrent » by hand (all its next orders blocked), or freed again. */
   'landing.attackTest': proc(
-    [...WHO],
+    ['marketer'],
     z.object({ slug: z.string().max(80).optional(), level: z.enum(['relaxed', 'normal', 'strict']).optional(), turnstile: z.enum(['auto', 'on', 'off']).default('auto') }),
     (ctx, i) => runAttackTest(ctx, i.slug ?? null, (i.level ?? null) as any, i.turnstile),
   ),
 
-  'landing.markDevice': proc([...WATCH], z.object({ device: z.string().min(1).max(200), on: z.boolean() }), async (ctx, i) => {
+  'landing.markDevice': proc([...MARKETING_WATCH], z.object({ device: z.string().min(1).max(200), on: z.boolean() }), async (ctx, i) => {
     if (i.on) {
       const had = (await ctx.db.query(`SELECT 1 FROM fraud_marks WHERE kind = 'device' AND value = $1 AND reason = 'competitor' AND NOT lifted LIMIT 1`, [i.device])).length;
       if (!had) await ctx.db.query(`INSERT INTO fraud_marks (kind, value, reason, device, by_user) VALUES ('device', $1, 'competitor', $1, $2)`, [i.device, ctx.session.profile.id]);
@@ -3202,7 +3204,7 @@ export const landingProcs = {
   }),
 
   /** a real customer after all: the order is created as if it had passed (« Nouvelle », to confirm by phone), once */
-  'landing.restore': proc([...WATCH], z.object({ id }), async (ctx, { id }) => {
+  'landing.restore': proc([...MARKETING_WATCH], z.object({ id }), async (ctx, { id }) => {
     needOrders(ctx);
     const o = await ctx.db.tx(async (tx) => {
       const b = (await tx.query('SELECT * FROM landing_blocked WHERE id = $1 FOR UPDATE', [id]))[0];
@@ -3251,7 +3253,7 @@ export const landingProcs = {
   }),
 
   /** really fake: kept out of the list (and the number blacklisted when asked) */
-  'landing.dismiss': proc([...WATCH], z.object({ id, blacklist: z.boolean().default(false) }), async (ctx, i) => {
+  'landing.dismiss': proc([...MARKETING_WATCH], z.object({ id, blacklist: z.boolean().default(false) }), async (ctx, i) => {
     if (i.blacklist) needOrders(ctx);
     const b = (await ctx.db.query(`UPDATE landing_blocked SET status = 'dismissed', handled_by = $2, handled_at = now() WHERE id = $1 AND status = 'blocked' RETURNING phone, customer_name, wilaya_id`, [i.id, ctx.session.profile.id]))[0];
     if (!b) throw notFound('Commande bloquée introuvable');
@@ -3273,7 +3275,7 @@ export const landingProcs = {
 
   /** « Abandonnées »: the numbers that did not order (to call), the ones turned into orders, the ones set aside. */
   'landing.leads': proc(
-    [...WATCH],
+    [...MARKETING_WATCH],
     z.object({ status: z.enum(LEAD_STATUS).default('abandoned'), q: z.string().max(100).optional(), page: z.number().int().min(1).default(1), pageSize: z.number().int().min(1).max(200).default(50) }),
     async (ctx, f) => {
       await afterChange(ctx);
@@ -3369,7 +3371,7 @@ export const landingProcs = {
    * Add a draft to « Nouvelle » without messaging the customer. The agent can supply delivery details later.
    */
   'landing.convertLead': proc(
-    [...WATCH],
+    [...MARKETING_WATCH],
     z.object({ id, wilayaId: z.number().int().min(1).max(69).optional(), commune: z.string().trim().max(120).optional() }),
     async (ctx, i) => {
       needOrders(ctx);
@@ -3392,7 +3394,7 @@ export const landingProcs = {
   ),
 
   /** Not interested / wrong number: out of the list. */
-  'landing.dismissLead': proc([...WATCH], z.object({ id }), async (ctx, { id }) => {
+  'landing.dismissLead': proc([...MARKETING_WATCH], z.object({ id }), async (ctx, { id }) => {
     const r = await ctx.db.query(`UPDATE landing_leads SET status = 'dismissed', handled_by = $2, handled_at = now() WHERE id = $1 AND status IN ('open','abandoned') RETURNING id`, [id, ctx.session.profile.id]);
     if (!r.length) throw notFound('Commande abandonnée introuvable');
     await ctx.db.query(`UPDATE meta_events SET status = 'skipped', error = 'Écartée par une personne' WHERE lead_id = $1 AND status = 'queued'`, [id]);

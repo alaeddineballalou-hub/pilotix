@@ -20,7 +20,7 @@ import { darijaGuide } from './darijabook';
 import { aiKeyed, pilotOn } from './dellal';
 import { readGuide, toFill } from './guide';
 import { lahjaAvoid, lahjaBlocks, lahjaFor } from './lahja';
-import { splitOptions, WHO } from './landing';
+import { splitOptions } from './landing';
 
 export const TITLE_MODEL = 'claude-sonnet-5-5';
 /** max: the length asked for (2 lines on a phone); hard: longer is refused; ask: titles per answer; avoid: shown ones sent back; rounds: tries */
@@ -396,5 +396,5 @@ export async function aiTitles(ctx: Ctx, i: TitleIn): Promise<{ titles: string[]
 
 export const landingTitleProcs = {
   /** « Écrire avec l'IA » next to « Titre affiché »: 1 to 3 titles, the best first (nothing saved) */
-  'landing.aiTitle': proc([...WHO], TitleInput, aiTitles),
+  'landing.aiTitle': proc(['marketer'], TitleInput, aiTitles),
 };

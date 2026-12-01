@@ -1,7 +1,7 @@
 // Team boards (Dashboard › Confirmation, Suivi, Dépôt, Livreurs, SAV, and the Accueil): for a period, each member's
 // numbers next to the team's and to the period before, day by day, the reasons given, and what is late right now — so a
 // manager sees where the team stands, who needs help and on what; and an agent sees their own day next to the team's.
-import { addWorkMinutes, claimReasonsOf, CONF_TODO, FOLLOW_ON_ROAD, nextDue, CONF_CONFIRMED, FOLLOW_BACK, FOLLOW_DELIVERED } from '@pilotix/shared';
+import { addWorkMinutes, claimReasonsOf, CONF_CONFIRMED, CONF_TODO, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, nextDue, ORDER_TEAM, SHOP_MANAGERS } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
 import { Ctx, proc } from '../rpc';
@@ -667,11 +667,11 @@ function cachedBoard<T>(ctx: Ctx, i: unknown, make: () => Promise<T>): Promise<T
 
 export const boardProcs = {
   /** A team's board for one area and a period: members, team, period before, days, reasons, what is late now. */
-  'stats.board': proc(['agent_manager', 'vendeur'], BoardInput, async (ctx, i) => {
+  'stats.board': proc([...SHOP_MANAGERS], BoardInput, async (ctx, i) => {
     await needArea(ctx, i.area);
     // all its reads on one connection (one wait in the queue, not thirty) and from the same moment
     return cachedBoard(ctx, i, () => ctx.db.tx((db) => board({ ...ctx, db }, i)));
   }),
   /** The user's own day in each area they work in, next to their team's (Accueil of an agent). */
-  'stats.me': proc(['confirmation', 'suivi', 'depot'], Range, (ctx, r) => myDay(ctx, r)),
+  'stats.me': proc([...ORDER_TEAM], Range, (ctx, r) => myDay(ctx, r)),
 };
