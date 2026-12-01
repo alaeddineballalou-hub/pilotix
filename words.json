@@ -192,8 +192,8 @@
    "words": "Replication 2: a live copy on a second server (not chosen for now)"
   },
   "S-15": {
-   "hash": "6b7b628ada96",
-   "words": "Observability: numbers and errors that survive a restart"
+   "hash": "6efd982117ab",
+   "words": "Doctor better than Sentry: errors kept 30 days with the version, not lost at restart"
   },
   "S-04": {
    "hash": "b891ec246f5c",
