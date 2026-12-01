@@ -2,6 +2,7 @@
 // by the team (design « A », owner's choice 24 Nov 2026: « MIX »), and the sessions the website shows (their day, place,
 // seats and price). Tabs: À confirmer, Confirmés (then at the door: there or not), Annulés, Sessions.
 // The actions: @pilotix/core modules/rdv.ts.
+import { isShopOwner } from '@pilotix/shared';
 import { algiersParts, MENU_TABS, menuTabName, phoneIntl, RDV_MAX_SEATS, siteDay, type SiteLang } from '@pilotix/shared';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -549,7 +550,7 @@ function Sessions() {
   const { t } = useTranslation();
   const { session } = useSession();
   const q = useRpc('rdv.sessions', {});
-  const manage = !!session && (session.isAdmin || session.roles.includes('vendeur')) && rightOn('act:rdv.sessions');
+  const manage = !!session && isShopOwner(session) && rightOn('act:rdv.sessions');
   const [edit, setEdit] = useState<Editing | null>(null);
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loading />;

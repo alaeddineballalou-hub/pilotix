@@ -1,3 +1,4 @@
+import { isShopManager, isShopOwner } from '@pilotix/shared';
 import {
   API_COURIER_KINDS,
   canSetConf,
@@ -1462,7 +1463,7 @@ async function alreadyApplied(db: Db, clientId: string | undefined, userId: numb
 }
 
 /** An admin or a manager may change an order another agent holds (to unblock it); an agent may not. */
-export const mayOverrideHold = (ctx: Ctx) => ctx.session.isAdmin || ctx.session.roles.some((r) => r === 'agent_manager' || r === 'vendeur');
+export const mayOverrideHold = (ctx: Ctx) => isShopManager(ctx.session);
 
 /** Keeps an order for this agent 10 minutes (opened from a list): his other held orders are given back. Held by another
  *  agent: nothing changes, and the answer says who has it. */
@@ -2429,7 +2430,7 @@ function topReasons(rows: { reason: string | null }[]) {
  * The shop's money (what it cashed, what it paid, what the returns cost): its Administrateur and its Vendeur — the Super
  * admin view (owner's choice, 27 Nov 2026); never an agency's people, a manager or an agent.
  */
-export const shopMoney = (ctx: Ctx) => agencyOf(ctx) === null && (ctx.session.isAdmin || ctx.session.roles.includes('vendeur'));
+export const shopMoney = (ctx: Ctx) => agencyOf(ctx) === null && isShopOwner(ctx.session);
 
 /** What was lost over a period: orders cancelled at the confirmation (their status, the reason given, by which agent,
  *  out of every order decided) and parcels coming back (why, from which company, what that costs). Each one on the day
@@ -2630,7 +2631,7 @@ export const ordersProcs = {
     // Affectation automatique › « réinitialiser l'historique »: an agent given an order again sees it from his turn
     // (its creation and its notes stay); managers see everything
     const me = ctx.session.profile.id;
-    if (!ctx.session.isAdmin && !hasRole(ctx.session, 'agent_manager', 'vendeur')) {
+    if (!isShopManager(ctx.session)) {
       const cfg = await getAssign(ctx.db);
       const mine = o.agentId === me && cfg.conf.hideHistory ? 'conf' : o.followAgentId === me && cfg.follow.hideHistory ? 'follow' : null;
       if (mine) {
@@ -2730,7 +2731,7 @@ export const ordersProcs = {
 
   'orders.assignAgent': proc(['agent_manager', 'vendeur', 'confirmation'], z.object({ ids, agentId: id.nullable() }), async (ctx, { ids, agentId }) => {
     // a confirmation agency's chief and its chefs d'équipe: the managers of the agency's orders (agencyscope.ts: give)
-    const manager = hasRole(ctx.session, 'agent_manager', 'vendeur') || agencyLead(ctx);
+    const manager = isShopManager(ctx.session) || agencyLead(ctx);
     if (!manager && agentId !== ctx.session.profile.id) throw forbidden('Seul un manager peut assigner à quelqu’un d’autre');
     // the bell: the new agent is told, and the one it was taken from (never the person who did it: inbox.ts)
     const given = new Map<number, number[]>();

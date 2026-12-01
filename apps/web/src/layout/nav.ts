@@ -1,4 +1,4 @@
-import { cmOnly, type MenuCond, menuRight, onSpace, type Role, SPACE_ALWAYS, SPACES, type SpaceId, STORE_MENU } from '@pilotix/shared';
+import { cmOnly, isShopManager, type MenuCond, menuRight, onSpace, type Role, SPACE_ALWAYS, SPACES, type SpaceId, STORE_MENU } from '@pilotix/shared';
 import { backend } from '../lib/backend';
 import { currentShop, pageIsOn, pageIsSoon } from '../lib/features';
 import { moduleOn } from '../lib/modules';
@@ -72,7 +72,7 @@ export interface NavItem {
  * Accueil, his Dashboard is his home (his Co-Pilot folded, what waits now, his numbers next to his team's, with his rank).
  */
 export function isPlainAgent(roles: Role[], isAdmin: boolean): boolean {
-  return !isAdmin && roles.some((r) => r === 'confirmation' || r === 'suivi' || r === 'depot') && !roles.some((r) => r === 'agent_manager' || r === 'vendeur');
+  return roles.some((r) => r === 'confirmation' || r === 'suivi' || r === 'depot') && !isShopManager({ isAdmin, roles });
 }
 
 /** When a line is shown, beyond its roles (the store's menu says which: packages/shared/src/menu.ts). */

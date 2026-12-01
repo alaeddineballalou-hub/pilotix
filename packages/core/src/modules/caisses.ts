@@ -1,6 +1,7 @@
 // Caisses: the owner's main caisse, the bank, and one caisse per employee — and all the money still outside
 // (what the delivery companies owe, the cash the livreurs hold). A caisse's balance = the versements received into it
 // (cash_handovers.received_into, NULL = main) + its moves (expenses, manual entries, transfers).
+import { isShopOwner } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
 import { bad, Ctx, forbidden, notFound, proc, withActionLock } from '../rpc';
@@ -59,7 +60,7 @@ export async function caisseChoices(ctx: Ctx) {
   return out;
 }
 
-const isStaffOnly = (ctx: Ctx) => !ctx.session.isAdmin && !ctx.session.roles.includes('vendeur');
+const isStaffOnly = (ctx: Ctx) => !isShopOwner(ctx.session);
 const mine = (ctx: Ctx) => `u${ctx.session.profile.id}`;
 /** An employee only touches his own caisse. */
 function canUse(ctx: Ctx, key: string) {

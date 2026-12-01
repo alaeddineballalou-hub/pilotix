@@ -18,6 +18,7 @@
 // Who sees what: the admins, the seller and an agency's chiefs every name; a manager every team, but the names of his
 // own team only (agent managers: Confirmation and Suivi; the depot's managers — Management › Alertes dépôt — the Dépôt);
 // an agent his own errors only. Statistics only: nothing here touches the pay.
+import { isShopOwner } from '@pilotix/shared';
 import {
   FAULT_ASK,
   FAULT_FIXED,
@@ -314,7 +315,7 @@ interface Scope {
 }
 async function scopeOf(ctx: Ctx): Promise<Scope> {
   const me = ctx.session.profile.id;
-  const all = ctx.session.isAdmin || ctx.session.roles.includes('vendeur') || agencyLead(ctx);
+  const all = isShopOwner(ctx.session) || agencyLead(ctx);
   const teams = new Set<FaultTeam>();
   if (!all) {
     if (ctx.session.roles.includes('agent_manager')) {

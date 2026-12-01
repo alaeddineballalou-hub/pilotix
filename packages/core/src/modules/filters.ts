@@ -1,6 +1,7 @@
 // The lists every filter bar picks from (Commandes, Suivi, SAV, Dépôt, Caisse): the people with their roles, the teams,
 // the products with their variants, the delivery companies, the livreurs, and the reasons given when orders were
 // cancelled at the confirmation or came back. One call, kept a few minutes by the app.
+import { isShopOwner } from '@pilotix/shared';
 import { CONF_DONE_BAD } from '@pilotix/shared';
 import { z } from 'zod';
 import { num } from '../db';
@@ -46,7 +47,7 @@ export async function agentFilterOf(ctx: Ctx): Promise<AgentFilter | null> {
     const rows = await ctx.db.query(`SELECT id, name, roles, active, agency_profile_id FROM profiles WHERE roles && ${WORK_ROLES} AND agency_id = $1 ORDER BY active DESC, name`, [agency]);
     return { agents: rows.map((p: any) => ({ ...pick(p), ...(p.agency_profile_id ? { key: `a${num(p.agency_profile_id)}` } : {}) })), agencies: [] };
   }
-  if (ctx.session.isAdmin || ctx.session.roles.includes('vendeur')) {
+  if (isShopOwner(ctx.session)) {
     const rows = await ctx.db.query(`SELECT id, name, roles, active FROM profiles WHERE roles && ${WORK_ROLES} AND agency_id IS NULL ORDER BY active DESC, name`);
     return { agents: rows.map(pick), agencies: await partnerAgencies(ctx) };
   }

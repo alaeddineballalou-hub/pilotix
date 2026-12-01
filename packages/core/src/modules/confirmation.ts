@@ -1,5 +1,6 @@
 // Confirmation queue: lists with call deadlines, the agent banner, and the KPI blocks of
 // Nouvelles / En cours / Confirmées. Order changes go through modules/orders.ts.
+import { isShopManager, isShopOwner } from '@pilotix/shared';
 import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -51,7 +52,7 @@ const MIN = 60_000;
 const DAY = 86_400_000;
 
 /** Managers see the team: statistics, assign / remove agents. */
-export const isManager = (ctx: Ctx) => hasRole(ctx.session, 'agent_manager', 'vendeur');
+export const isManager = (ctx: Ctx) => isShopManager(ctx.session);
 
 /**
  * Who saves, deletes and puts in use the column presets of his team: a store's administrator, for the store's team; in
@@ -583,7 +584,7 @@ async function nouvellesStats(ctx: Ctx, i: { team?: string } = {}) {
   const now = ctx.now();
   const calls = await getSetting(ctx.db, 'calls');
   const day = algiersDayStart(now);
-  const director = (ctx.session.isAdmin || ctx.session.roles.includes('vendeur')) && agencyOf(ctx) === null;
+  const director = isShopOwner(ctx.session) && agencyOf(ctx) === null;
   const T = director ? await getSetting(ctx.db, 'teams') : [];
   const { opened, membersOf, inView } = teamView(T, director ? i.team : undefined);
   // an agency's chief or chef d'équipe: his agency's orders and people are his team's (AP: their ids in the agency)
@@ -833,7 +834,7 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
   const now = ctx.now();
   const calls = await getSetting(ctx.db, 'calls');
   const day = algiersDayStart(now);
-  const director = (ctx.session.isAdmin || ctx.session.roles.includes('vendeur')) && agencyOf(ctx) === null;
+  const director = isShopOwner(ctx.session) && agencyOf(ctx) === null;
   const T = director ? await getSetting(ctx.db, 'teams') : [];
   const { opened, membersOf, inView } = teamView(T, director ? i.team : undefined);
   // an agency's chief or chef d'équipe: his agency's orders and people are his team's (AP: their ids in the agency)
@@ -1149,7 +1150,7 @@ export const CfInput = KfInput.extend({
  */
 async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
   const R = kfRange(ctx.now(), i);
-  const director = (ctx.session.isAdmin || ctx.session.roles.includes('vendeur')) && agencyOf(ctx) === null;
+  const director = isShopOwner(ctx.session) && agencyOf(ctx) === null;
   const T = director ? await getSetting(ctx.db, 'teams') : [];
   const A = director ? await agencyNames(ctx) : [];
   const agency = director && i.team?.startsWith('a') ? A.find((a) => `a${a.id}` === i.team) ?? null : null;

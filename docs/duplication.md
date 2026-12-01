@@ -280,15 +280,22 @@ Canonical: `shared/index.ts` `ROLES` :30, `ROLE_INCLUDES` :34, `expandRoles` :41
 
 **`hasRole` re-implemented**: `core/mcp-tools.ts:614`, `:628`.
 
-**"Owner sees everything" (`isAdmin || roles.includes('vendeur')`)** — no shared helper, ~17 copies:
-core `stats.ts:51`, `oldphones.ts:26`, `pos.ts:53`, `stock.ts:431/860`, `caisses.ts:62`, `confirmation.ts:583/833/1148`,
-`agencywork.ts:62`, `agencyscope.ts:115/125`, `doctor.ts:47`, `orders.ts:2383` (+ agency check); web
-`lib/session.tsx:49/67`, `pages/pos/index.tsx:22`, `pages/rdv/index.tsx:552`.
+**C-04a (1 Dec 2026): "Owner sees everything" and "Manager" now read `isShopOwner` / `isShopManager`**
+(`shared/index.ts`, next to `ROLES`): `isAdmin || roles.includes('vendeur')` and `isAdmin || agent_manager || vendeur`
+(`hasRole(s, 'agent_manager', 'vendeur')` lets the admin in too). Same answer for every set of roles
+(`core/src/test/rolechecks.test.ts` checks all 1024, and refuses a new inline copy). Callers that read them: core
+`agencyscope.ts`, `agencywork.ts`, `caisses.ts`, `confblock.ts`, `confirmation.ts` (`isManager` + 3 « director »),
+`deliveryStats.ts`, `doctor.ts`, `faults.ts`, `filters.ts`, `oldphones.ts`, `orders.ts` (`mayOverrideHold`,
+`shopMoney`, 2 more), `pos.ts`, `rights.ts` (`confStats`), `stats.ts`, `stock.ts`, `suivi.ts`, `undo.ts`; web
+`lib/session.tsx` (`seesAll`, `confViewOf`), `layout/nav.ts` (`isPlainAgent`), `pages/pos`, `pages/rdv`. « Not in an
+agency » and « or an agency lead » stay with each caller.
+
+Not the same rule, kept as they are (**Differs**): `rights.ts` `suivi.assign` / `suivi.giveTo` (`roles.some(agent_manager |
+vendeur)` without the admin), `adslaunch.ts:832` (reads a roles list, not a session), `catalog.ts` cost (`depot` too),
+`agencyscope.ts` `WIDE_WORK` check, web `Users.tsx` `has('vendeur')`, `OrderPath.tsx` (`marketer` too), `nav.ts:174`,
+`Shell.tsx:477`, `users.ts:507` / `caisses.ts:39` (a profile's own roles, no `isAdmin`).
 
 **"Livreur only"**: `core/modules/delivery.ts:92` `isLivreurOnly` = `core/modules/orders.ts:189` `onlyOwnDeliveries`.
-
-**"Manager may override"**: `core/modules/orders.ts:1442`, `rights.ts:296`, `deliveryStats.ts:12`, `undo.ts:111`,
-`confblock.ts:48`.
 
 **Server checks outside `proc` roles / `rightsGate`**: `server/api.ts:841`, `:1284`, `:1406` (`req.session.isAdmin`),
 `server/api.ts:1389` (`core.hasRole(…, 'marketer')`), `server/mcp.ts:364`.

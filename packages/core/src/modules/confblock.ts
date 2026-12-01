@@ -20,10 +20,11 @@
 //  - the managers (agent managers, the owner, the administrators) switch it on or off for the whole shop; off in a new
 //    shop; they are never blocked themselves; a confirmation agency's people are not blocked (not yet). Under their
 //    switch: each agent's shift and whether his phone is ready.
+import { isShopManager } from '@pilotix/shared';
 import { algiersDayStart, CONF_TODO, Order, slotAt, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, num } from '../db';
-import { bad, Ctx, forbidden, hasRole, proc } from '../rpc';
+import { bad, Ctx, forbidden, proc } from '../rpc';
 import { getSetting, setSetting, SettingsMap } from '../settings';
 import { agencyLead, agencyOf, andSql, queueSql } from './agencyscope';
 import { getOrder, withClientScores } from './orders';
@@ -50,7 +51,7 @@ export function plainAgent(ctx: Ctx): boolean {
 }
 
 /** The people who switch it on or off: the shop's managers (agent managers, the owner) and its administrators. */
-const canSwitch = (ctx: Ctx) => agencyOf(ctx) === null && (ctx.session.isAdmin || hasRole(ctx.session, 'agent_manager', 'vendeur'));
+const canSwitch = (ctx: Ctx) => agencyOf(ctx) === null && isShopManager(ctx.session);
 
 type Shift = { from: number; to: number };
 type Calls = SettingsMap['calls'];

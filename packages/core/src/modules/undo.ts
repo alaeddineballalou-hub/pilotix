@@ -7,10 +7,10 @@
 // managers for the depot's own steps) or the administrator.
 // Never: a status given by the delivery company (it would give it again), an SAV ticket parcel or a swap, money
 // already in a caisse, a confirmation change once the parcel has left the depot, a parcel already in a pickup bag.
-import { API_COURIER_KINDS, CONF_STATUSES, FOLLOW_DEPOT_STEPS, type ConfStatus, CONF_CONFIRMED, FOLLOW_DELIVERED, FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { API_COURIER_KINDS, CONF_STATUSES, FOLLOW_DEPOT_STEPS, type ConfStatus, CONF_CONFIRMED, FOLLOW_DELIVERED, FOLLOW_TO_PREPARE, isShopManager } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull } from '../db';
-import { bad, Ctx, hasRole, proc } from '../rpc';
+import { bad, Ctx, proc } from '../rpc';
 import { asDepot, canAssign, dispatchOrders } from './dispatch';
 import { addEvent, getOrder, releasePicked, setConf } from './orders';
 import { applyTrust } from './trust';
@@ -108,7 +108,7 @@ function whyNot(ctx: Ctx, o: any, act: Action, now: number, assigns: boolean): U
   const s = ctx.session;
   if (s.isAdmin) return null;
   const office =
-    hasRole(s, 'agent_manager', 'vendeur') || (ev.kind === 'follow_status' && (s.roles.includes('suivi') || (DEPOT_STEPS.includes(String(ev.to)) && assigns)));
+    isShopManager(s) || (ev.kind === 'follow_status' && (s.roles.includes('suivi') || (DEPOT_STEPS.includes(String(ev.to)) && assigns)));
   if (office) return null;
   // another agent has the order open now (« Commande suivante »)
   if (o.locked_until && Date.parse(iso(o.locked_until)) > now && numOrNull(o.locked_by) !== s.profile.id) return 'held';

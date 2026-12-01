@@ -9,6 +9,7 @@
 // page, the searches, a customer's history, a number typed in a note, the assistants connected to Pilotix. The same people
 // see the finished orders of the last 30 days only in their lists (LIST_DAYS); older ones only by a search of 5 digits
 // or a whole reference or tracking code (shared lookup.ts).
+import { isShopOwner } from '@pilotix/shared';
 import { CONF_DONE_BAD, lookupReady, normalizePhone, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import type { Ctx } from '../rpc';
 
@@ -23,7 +24,7 @@ const SAT_TRIES = 3;
 export const OVER_FOLLOW = ['delivered', 'exchanged', 'returning', 'returned', 'lost', 'cancelled'] as const;
 
 /** The seller and the administrators see every number and every list, and export (the owner's rule, 25 Nov 2026). */
-export const seesEverything = (ctx: Ctx) => !ctx.session?.profile || ctx.session.isAdmin || ctx.session.roles.includes('vendeur');
+export const seesEverything = (ctx: Ctx) => !ctx.session?.profile || isShopOwner(ctx.session);
 
 /** A search the 30 days do not limit: 5 digits of a phone, or a whole reference or tracking code (PX1374,
  *  43-PCLONZDMHK-ZR) — orders.ts finds a code only typed exactly, never a name. */

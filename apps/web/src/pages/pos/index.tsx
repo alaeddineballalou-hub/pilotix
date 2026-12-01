@@ -1,5 +1,6 @@
 // Point de vente: the boutique's counter — Vendre (the products and the ticket), Ventes du jour, Clôture (the drawer
 // counted) and Réglages (the owner). Shown once an administrator turns it on (Management › Modules).
+import { isShopOwner } from '@pilotix/shared';
 import { MENU_TABS, menuTabName } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '../../lib/session';
@@ -19,7 +20,7 @@ type Tab = (typeof TABS)[number];
 export function Pos({ sub }: PageProps) {
   const { t } = useTranslation();
   const { session } = useSession();
-  const manage = !!session && (session.isAdmin || session.roles.includes('vendeur'));
+  const manage = !!session && isShopOwner(session);
   const tabs = TABS.filter((k) => (k !== 'reglages' || manage) && tabOn('pos', k));
   const view: Tab = (tabs as readonly string[]).includes(sub ?? '') ? (sub as Tab) : 'vendre';
   return (

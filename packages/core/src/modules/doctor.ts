@@ -9,6 +9,7 @@
 //   - suivi agent: their own parcels (stuck, alerts, their delivery rate);
 //   - dépôt: stock and orders waiting to leave;  marketer: orders dropping, fake orders (the ads' quality).
 // Someone with several roles gets each part. Nobody else (livreur) gets any check.
+import { isShopOwner } from '@pilotix/shared';
 import { algiersDayStart, CONF_DONE_BAD, CONF_TODO, DoctorItem, DoctorLine, doctorScore, doctorSort, FOLLOW_ON_ROAD, payIsOn, ShopDoctorReport, SQL_CONF_CONFIRMED, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
@@ -44,7 +45,7 @@ export interface DoctorScope {
 /** What this person's Co-Pilot looks at (see the top of the file). */
 export async function doctorScope(ctx: Ctx): Promise<DoctorScope> {
   const s = ctx.session;
-  if (s.isAdmin || s.roles.includes('vendeur')) return { checks: new Set(ALL), whole: true, mineConf: false, mineSuivi: false };
+  if (isShopOwner(s)) return { checks: new Set(ALL), whole: true, mineConf: false, mineSuivi: false };
   const checks = new Set<CheckId>();
   let mineConf = false;
   let mineSuivi = false;

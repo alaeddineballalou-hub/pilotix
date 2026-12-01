@@ -1,6 +1,7 @@
 // Utilisateurs › Rôles: what each role of the boutique sees and does (packages/shared/src/rights.ts holds the list).
 // Here: the boutique's saved rights (made once from the old ticks), the person's rights for a call, the check of every
 // call against them (`rightsGate`, before it runs), and the editor's two actions.
+import { isShopManager } from '@pilotix/shared';
 import {
   cleanCustomRoles,
   cleanRoleRights,
@@ -245,7 +246,7 @@ type Need = string | readonly string[] | ((input: any, ctx: Ctx) => string | rea
  * rightsGate leaves partners alone): a store's plain agent passes the role check that way, and the action itself
  * refuses him (confirmation.ts › needStats), so no right is asked of him.
  */
-const confStats: Need = (_i, ctx) => (ctx.session.isAdmin || ctx.session.roles.includes('agent_manager') || ctx.session.roles.includes('vendeur') ? 'tab:dashboard/confirmation' : null);
+const confStats: Need = (_i, ctx) => (isShopManager(ctx.session) ? 'tab:dashboard/confirmation' : null);
 
 const BAD_CONF = new Set<string>(CONF_DONE_BAD);
 /** Suivi's list tabs, as the menu names them ('alertes_new', 'alertes_encours': the « Alertes » tab); one it does not know

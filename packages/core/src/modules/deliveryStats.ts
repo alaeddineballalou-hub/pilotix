@@ -3,6 +3,7 @@
 // started), Échanges the day it was swapped, Dispatchées the day it left. Never a dispatch cohort (until 30 Nov: the
 // parcels sent in the period, then how many of THOSE were delivered — « today » showed 1 livrée out of 37 sent).
 // Additive quantities only, never averaged percentages; every rate is ÷ the orders finished in the period (`done`).
+import { isShopManager, isShopOwner } from '@pilotix/shared';
 import { kfRange, faultOfCourierWords } from '@pilotix/shared';
 import { z } from 'zod';
 import { Ctx, forbidden, proc } from '../rpc';
@@ -14,7 +15,7 @@ import { deliveryDoneSql, deliveryOutcomeSql, followChangedHintSql } from './sta
 export const canDeliveryStats = (ctx: Ctx) => agencyOf(ctx) !== null
   ? agencyLead(ctx) && ctx.session.roles.includes('suivi')
   : ctx.shop?.kind !== 'agency' && ctx.shop?.kind !== 'marketer' &&
-    (ctx.session.isAdmin || ctx.session.roles.includes('vendeur') || ctx.session.roles.includes('agent_manager'));
+    isShopManager(ctx.session);
 
 const input = z.object({
   per: z.enum(['today','yesterday','7','30','month','custom']).default('30'),
@@ -49,7 +50,7 @@ async function deliveryStats(ctx:Ctx,i:z.infer<typeof input>) {
   const teams=await getSetting(ctx.db,'teams');
   const scope=queueSql(ctx,'follow');
   // A manager's statistics contain only assigned orders in their follow-up teams, not the free queue.
-  const manager=agencyOf(ctx)===null&&!ctx.session.isAdmin&&!ctx.session.roles.includes('vendeur');
+  const manager=agencyOf(ctx)===null&&!isShopOwner(ctx.session);
   const restricted=manager||ctx.deliveryStatsRestricted===true;
   const managed=ctx.deliveryStatsRestricted ? [...new Set([ctx.session.profile.id,...(ctx.deliveryStatsTeams??[]).flatMap(t=>t.agentIds)])] : manager ? [...new Set([ctx.session.profile.id,...teams.filter(t=>t.managerId===ctx.session.profile.id).flatMap(t=>t.agentIds)])] : [];
   const inRange=(x:string)=>`(${x} >= $1 AND ${x} < $2)`;

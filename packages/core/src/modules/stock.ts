@@ -1,6 +1,7 @@
 // Products & stock, beyond the catalog: the prices table (sale price, purchase price, maximum discount), inventories
 // (a whole depot counted and validated in one go), low-stock alerts, transfers between depots (one or many products),
 // suppliers, and purchases — stock that comes in at a purchase price, paid to the supplier now or later.
+import { isShopOwner } from '@pilotix/shared';
 import { Page } from '@pilotix/shared';
 import { getSetting, setSetting } from '../settings';
 import { z } from 'zod';
@@ -428,7 +429,7 @@ export async function createPurchase(ctx: Ctx, i: z.infer<typeof PurchaseInput>)
 // ---------------------------------------------------------------- procedures
 /** Which caisse pays a supplier: the owner / an admin choose (main by default); an employee pays from his own caisse. */
 function supplierCaisse(ctx: Ctx, asked: string | undefined): string {
-  const owner = ctx.session.isAdmin || ctx.session.roles.includes('vendeur');
+  const owner = isShopOwner(ctx.session);
   const own = `u${ctx.session.profile.id}`;
   const k = asked ?? (owner ? 'main' : own);
   if (!owner && k !== own) throw forbidden('Vous ne pouvez payer un fournisseur qu’avec votre caisse');
@@ -857,7 +858,7 @@ export const stockProcs = {
       if (i.paid > num(r.total)) throw bad('Le montant payé dépasse le total de l’achat');
       if (i.paid === num(r.paid)) return;
       // an employee pays only his own purchases, and never « un-pays » one (that would put the money back in his caisse)
-      if (!ctx.session.isAdmin && !ctx.session.roles.includes('vendeur')) {
+      if (!isShopOwner(ctx.session)) {
         if (num(r.created_by) !== me(ctx)) throw forbidden('Seul celui qui a saisi cet achat (ou l’administrateur) change ce qui est payé');
         if (i.paid < num(r.paid)) throw forbidden('Seul l’administrateur diminue un montant déjà payé');
       }

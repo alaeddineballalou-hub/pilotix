@@ -4,6 +4,7 @@
 // the confirmation and suivi work only; a marketer's ad sets only, the ads work only. « Tous les vendeurs » asks every
 // store and puts the answers together (counts added up, lists merged in their order, the next order to call taken
 // from the store whose customer waits the most, every ad set of every seller).
+import { isShopOwner } from '@pilotix/shared';
 import type { AgencySeller } from '@pilotix/shared';
 import { z } from 'zod';
 import { num } from '../db';
@@ -59,7 +60,7 @@ async function storeCtx(ctx: Ctx, w: Work, action?: string): Promise<Ctx> {
   const next = { ...c, session: { ...c.session, profile: { ...c.session.profile, agencyLead: hasRole(ctx.session, 'agent_manager') } } };
   if (action === 'suivi.stats' || action === 'suivi.statsOn') {
     const teams = await getSetting(ctx.db,'teams');
-    const admin = ctx.session.isAdmin || ctx.session.roles.includes('vendeur');
+    const admin = isShopOwner(ctx.session);
     const own = admin ? teams : teams.filter(t=>t.managerId===ctx.session.profile.id);
     const members = await c.db.query('SELECT id,agency_profile_id FROM profiles WHERE agency_id=$1 AND active',[ctx.shop.id]);
     const mapped = own.map(t=>({id:t.id,name:t.name,agentIds:members.filter(m=>t.agentIds.includes(Number(m.agency_profile_id))||t.managerId===Number(m.agency_profile_id)).map(m=>num(m.id))}));

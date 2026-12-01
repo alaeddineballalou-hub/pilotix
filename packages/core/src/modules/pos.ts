@@ -4,6 +4,7 @@
 // day ends with the clôture: the cash counted against what the drawer should hold (the opening float + the cash sales).
 // Prices are the catalogue's, quantity packs included (the best price for each line, @pilotix/shared packTotal), counted
 // here again whatever the page sent. Its tables: migrations/096_pos.ts.
+import { isShopOwner } from '@pilotix/shared';
 import { normalizePhone, packTotal, POS_METHODS, PosMethod, PosPack } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num } from '../db';
@@ -50,7 +51,7 @@ function dayStart(now: number, date?: string) {
   const d = date ? new Date(`${date}T00:00:00Z`) : new Date(now + 3_600_000);
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 3_600_000;
 }
-const canManage = (ctx: Ctx) => ctx.session.isAdmin || ctx.session.roles.includes('vendeur');
+const canManage = (ctx: Ctx) => isShopOwner(ctx.session);
 
 /** The dépôt of the counter: the one chosen in Réglages while it is active, else the default dépôt. */
 async function depotOf(db: Db, s: PosSettings): Promise<{ id: number; name: string }> {

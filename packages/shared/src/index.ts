@@ -44,6 +44,18 @@ export function expandRoles(roles: Role[]): Role[] {
   return [...out];
 }
 
+/** What the role checks below read from a session (core `Session`, web `Session`). */
+export type RoleHolder = { readonly isAdmin: boolean; readonly roles: readonly string[] };
+
+/**
+ * The shop's owner sees and runs everything: an administrator or a « vendeur » (ledger C-04a: one place for the
+ * `isAdmin || roles.includes('vendeur')` copies). Whether it also needs « not inside an agency » stays with each caller.
+ */
+export const isShopOwner = (s: RoleHolder): boolean => s.isAdmin || s.roles.includes('vendeur');
+
+/** A manager of the shop's agents: the shop's owner (`isShopOwner`) or an « agent_manager ». */
+export const isShopManager = (s: RoleHolder): boolean => isShopOwner(s) || s.roles.includes('agent_manager');
+
 export const LANGUAGES = ['fr', 'en', 'ar'] as const;
 export type Language = (typeof LANGUAGES)[number];
 

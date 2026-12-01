@@ -1,4 +1,5 @@
 // Stats: Accueil (home) counters and the Dashboard areas (Confirmation teams, Dépôt, Suivi, Livreurs, SAV).
+import { isShopOwner } from '@pilotix/shared';
 import { algiersDayStart, CONF_DONE_BAD, CONF_TODO, FOLLOW_ON_ROAD, nextDue, slotAt, SQL_CONF_CONFIRMED, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
@@ -39,7 +40,7 @@ const isoNow = (ctx: Ctx) => new Date(ctx.now()).toISOString();
 /** Admin and vendeur see every dashboard area; an agent manager only the areas the admin gave them (Confirmation by default). */
 export async function allowedAreas(ctx: Ctx): Promise<Area[]> {
   const s = ctx.session;
-  if (s.isAdmin || s.roles.includes('vendeur')) return [...AREAS];
+  if (isShopOwner(s)) return [...AREAS];
   if (!s.roles.includes('agent_manager')) return [];
   const scope = await getSetting(ctx.db, 'mgrScope');
   const mine = (scope[String(s.profile.id)] ?? []).filter((a): a is Area => (AREAS as readonly string[]).includes(a));
@@ -48,7 +49,7 @@ export async function allowedAreas(ctx: Ctx): Promise<Area[]> {
 export async function needArea(ctx: Ctx, area: Area) {
   if (!(await allowedAreas(ctx)).includes(area)) throw forbidden('Ce tableau de bord ne vous est pas ouvert');
 }
-export const seesAll = (ctx: Ctx) => ctx.session.isAdmin || ctx.session.roles.includes('vendeur');
+export const seesAll = (ctx: Ctx) => isShopOwner(ctx.session);
 
 async function names(ctx: Ctx): Promise<Map<number, string>> {
   const rows = await ctx.db.query('SELECT id, name FROM profiles');

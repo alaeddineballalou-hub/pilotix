@@ -1,4 +1,5 @@
 // Suivi des livraisons: alerts, treated alerts, delivered, cancelled parcels, swaps and claims (réclamations) to couriers / livreurs.
+import { isShopManager } from '@pilotix/shared';
 import type { Order, Page } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
@@ -30,7 +31,7 @@ import { withNewWilayas } from '../newwilayas';
 const id = z.number().int().positive();
 
 /** Who gives alerts to a suivi agent: the store's managers and administrators, an agency's chief and chefs d'équipe. */
-const followManager = (ctx: Ctx) => ctx.session.isAdmin || hasRole(ctx.session, 'agent_manager', 'vendeur') || agencyLead(ctx);
+const followManager = (ctx: Ctx) => isShopManager(ctx.session) || agencyLead(ctx);
 /** The people an alert can be given to (on the giver's own side: the store's, or the agency's). */
 const FOLLOW_GIVE_ROLES = ['suivi', 'vendeur', 'admin'];
 
@@ -1642,7 +1643,7 @@ export const suiviProcs = {
   'suivi.list': proc(['suivi', 'confirmation'], ListSuivi, async (ctx, i) => {
     // « Toutes / Non affectées / Affectées » on the alerts (the owner's ask, 25 Nov 2026), with its numbers: for the
     // owner, the agent managers and a confirmation agency's chiefs — never a suivi agent
-    const boss = (i.tab === 'alertes' || i.tab === 'alertes_new' || i.tab === 'alertes_encours' || i.tab === 'erreurs') && (ctx.session.isAdmin || hasRole(ctx.session, 'agent_manager', 'vendeur') || agencyLead(ctx));
+    const boss = (i.tab === 'alertes' || i.tab === 'alertes_new' || i.tab === 'alertes_encours' || i.tab === 'erreurs') && (isShopManager(ctx.session) || agencyLead(ctx));
     const empty = { rows: [] as Order[], total: 0, page: 1, pageSize: i.pageSize ?? 50, extra: {} as Record<number, SuiviRowExtra & Partial<ClairExtra>>, assign: boss ? { free: 0, given: 0 } : null, buckets: null as Record<string, number> | null };
     // « Suivi · Clair »: the four lists of the alert bar, each with its counters over the whole list (search and filters
     // too), the line's last result, its counter, and the most urgent first

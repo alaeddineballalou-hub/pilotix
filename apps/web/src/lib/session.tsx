@@ -1,3 +1,4 @@
+import { isShopOwner } from '@pilotix/shared';
 import type { Role, Session } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -46,7 +47,7 @@ export const useSession = () => useContext(Ctx);
  * 5 digits, see the finished orders of the last 30 days and no number 3 days after an order is over (owner, 25 Nov 2026;
  * the server's own rule: packages/core/src/modules/oldphones.ts).
  */
-export const seesAll = (s: Session | null | undefined) => !!s && (s.isAdmin || s.roles.includes('vendeur'));
+export const seesAll = (s: Session | null | undefined) => !!s && isShopOwner(s);
 export const useSeesAll = () => seesAll(useContext(Ctx).session);
 
 /**
@@ -64,7 +65,7 @@ export function confViewOf(s: Session | null | undefined): ConfView {
   if (!s) return 'agent';
   // an agency's own space, or a seller's screens opened from there (AgentView): never the store's Super admin
   const inAgency = s.shop?.kind === 'agency' || !!s.profile.agencyId;
-  if (!inAgency && (s.isAdmin || s.roles.includes('vendeur'))) return 'super';
+  if (!inAgency && isShopOwner(s)) return 'super';
   if (s.roles.includes('agent_manager') || !!s.profile.agencyLead || (inAgency && s.isAdmin)) return 'admin';
   return 'agent';
 }

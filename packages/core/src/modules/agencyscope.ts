@@ -6,6 +6,7 @@
 // - The store's own team works on the orders no agency handles; its administrators see every order, its managers too —
 //   but their order lists (Commandes › Toutes les commandes, Livré, Annulé) show their team's orders (teamListSql).
 // - A partner's own space (its team, prices, sellers, payments) answers only the partner's own actions.
+import { isShopManager, isShopOwner } from '@pilotix/shared';
 import { AgencySellerWork, normalizePhone } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx, forbidden, hasRole } from '../rpc';
@@ -93,7 +94,7 @@ export function queueSql(ctx: Ctx, task: 'conf' | 'follow', alias = 'o', opts: {
   if (a !== null) return ctx.session.roles.includes(ROLE[task]) ? `${alias}.${COL[task]} = ${a}${agencyMineSql(ctx, alias, task, !!opts.free)}${productSql(ctx, alias)}` : 'false';
   const who = task === 'conf' ? confSeeSql(ctx, alias, !!opts.free) : followMineSql(ctx, alias, !!opts.free);
   const join = (x: string) => [x, who].filter(Boolean).join(' AND ');
-  if (ctx.session.isAdmin || hasRole(ctx.session, 'agent_manager', 'vendeur')) return who;
+  if (isShopManager(ctx.session)) return who;
   return join(`${alias}.${COL[task]} IS NULL`);
 }
 
@@ -112,7 +113,7 @@ export const suiviQueue = (ctx: Ctx) => (hasRole(ctx.session, 'suivi') ? ('follo
  *   nobody has yet (`free` is for the managers: « Commande suivante » may give them one).
  */
 export function confSeeSql(ctx: Ctx, alias = 'o', free = false): string {
-  if (ctx.session.isAdmin || ctx.session.roles.includes('vendeur')) return '';
+  if (isShopOwner(ctx.session)) return '';
   const me = Number(ctx.session.profile.id);
   // built into SQL: only a whole positive number goes there
   if (!Number.isSafeInteger(me) || me <= 0) throw forbidden();
@@ -122,7 +123,7 @@ export function confSeeSql(ctx: Ctx, alias = 'o', free = false): string {
 }
 
 function followMineSql(ctx: Ctx, alias: string, free = false): string {
-  if (ctx.session.isAdmin || ctx.session.roles.includes('vendeur')) return '';
+  if (isShopOwner(ctx.session)) return '';
   const me = Number(ctx.session.profile.id);
   if (!Number.isSafeInteger(me) || me <= 0) throw forbidden();
   const assigned = `${alias}.follow_agent_id`;
