@@ -1074,7 +1074,7 @@
     "go": "Continuer dans ZR",
     "goTip": "Ouvre la page « Swaps » de ZR, le numéro du colis copié. Connecté à ZR avec l’extension Pilotix, la bulle vous aide.",
     "copied": "{{n}} copié. Dans ZR : « Créer une demande de swap », collez-le : la bulle Pilotix montre les commandes qui peuvent le prendre.",
-    "waitingCol": "Commandes qui attendent",
+    "waitingCol": "En attente",
     "waiting": "{{count}} en attente",
     "noneWaiting": "Aucune commande en attente",
     "whyClient": "Le client a annulé",

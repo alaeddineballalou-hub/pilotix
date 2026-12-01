@@ -384,7 +384,8 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
         );
       case 'act':
         // Suivi › Swap: for now in ZR (Pilotix's own swap « bientôt »); Annulés: nothing to do any more (Terminé's rule)
-        if (tab === 'swap') return h.canSwap(o) ? <SwapInZr o={o} /> : null;
+        // (one under the other: the row keeps the screen's width, 1440 px cut them)
+        if (tab === 'swap') return h.canSwap(o) ? <SwapInZr o={o} stack /> : null;
         if (tab === 'annules') return null;
         if (tab === 'alertes_encours' && x?.bucket === 'zr')
           return (
@@ -540,10 +541,9 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
         const x = clairX(o, extra);
         const reason = reasonOf(o, x);
         const fx = v === 'alertes_new' ? fixOf(reason) : null;
+        // Suivi › Swap: its two buttons under the card, side by side (on the right they squeezed the customer's name)
         const right =
-          tab === 'swap' ? (
-            h.canSwap(o) ? <SwapInZr o={o} stack /> : null
-          ) : tab === 'annules' || tab === 'resolus' ? null : tab === 'alertes_encours' && x?.bucket === 'zr' ? (
+          tab === 'swap' || tab === 'annules' || tab === 'resolus' ? null : tab === 'alertes_encours' && x?.bucket === 'zr' ? (
             <span className="svc-wait">
               <Icon name="hourglass" /> {t('suivi.clair.waitZrShort')}
             </span>
@@ -611,6 +611,11 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
                 <button type="button" className="svc-fixb" onClick={(e) => (e.stopPropagation(), h.onOpen(o))}>
                   <Icon name="pencil" /> {t(`suivi.clair.fix.${fx}`)}
                 </button>
+              )}
+              {tab === 'swap' && h.canSwap(o) && (
+                <div className="svc-card-f" onClick={(e) => e.stopPropagation()}>
+                  <SwapInZr o={o} />
+                </div>
               )}
             </div>
             {right && (

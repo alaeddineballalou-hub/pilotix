@@ -132,6 +132,10 @@
 /* Suivi › Swap (1 Dec 2026): Pilotix's own swap greyed « bientôt », « Continuer dans ZR » opens ZR's « Swaps » page */
 .svc-swz { display: inline-flex; align-items: center; gap: 6px; }
 .svc-swz.stack { flex-direction: column; align-items: stretch; }
+/* a phone's Swap card: the two buttons under it, side by side, the whole width */
+.svc-card-f { margin-top: 8px; }
+.svc-card-f .svc-swz { display: flex; width: 100%; }
+.svc-card-f .svc-swap { flex: 1 1 0; justify-content: center; height: 40px; }
 .svc-swz a.svc-swap { text-decoration: none; }
 .svc-swap.off { background: #F1EEE9; color: #8a8f9c; cursor: not-allowed; font-weight: 700; }
 [data-theme='dark'] .svc-swap.off { background: rgba(255, 255, 255, .06); color: #9aa1b2; }
@@ -152,6 +156,9 @@
 /* the company's words get room (a short status reads whole) */
 .svc-tbl td.svc-c-zr { min-width: 230px; }
 .svc-tbl td.svc-c-why { min-width: 170px; }
+/* Suivi › Swap on a computer: ZR's words on two lines if needed, so the buttons stay on the screen */
+.svc-tbl td.svc-c-swapwhy { min-width: 200px; max-width: 280px; }
+.svc-tbl td.svc-c-swapwhy .svc-zr span { white-space: normal; }
 
 /* ---- the opened alert under its line ---- */
 .svc-tbl tr.svc-open > td { padding: 0 10px 14px; background: #FFF8EC; }

@@ -1074,7 +1074,7 @@
     "go": "Continue in ZR",
     "goTip": "Opens ZR’s « Swaps » page, the parcel’s number copied. Logged in to ZR with the Pilotix extension, the bubble helps you.",
     "copied": "{{n}} copied. In ZR: « Create a swap request », paste it: the Pilotix bubble shows the orders that can take it.",
-    "waitingCol": "Waiting orders",
+    "waitingCol": "Waiting",
     "waiting": "{{count}} waiting",
     "noneWaiting": "No order waiting",
     "whyClient": "The customer cancelled",
