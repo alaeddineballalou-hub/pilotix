@@ -68,6 +68,8 @@ export function accessMatrixMarkdown(): string {
     return `| \`${row.name}\` | ${cells.join(' | ')} | ${rightsText(row.rights)} |`;
   });
   const count = (f: (r: AccessRow) => boolean) => rows.filter(f).length;
+  // `proc(['admin'], …)` is the administrator only too
+  const adminOnly = (r: AccessRow) => !!r.roles && r.roles.every((x) => x === 'admin');
   const rights = RIGHTS.map(
     (d) =>
       `| \`${d.id}\` | ${d.roles === null ? 'everyone' : d.roles.length ? d.roles.join(', ') : '— (administrator only)'} | ${d.noAgence ? 'no' : ''} | ${d.extraFor?.join(', ') ?? ''}${d.person ? (d.extraFor ? ' · one person' : 'one person') : ''} | ${d.locked ? 'locked' : d.hideOnly ? 'hidden only' : ''} |`,
@@ -93,7 +95,7 @@ export function accessMatrixMarkdown(): string {
     '',
     `Columns: ${MATRIX_ROLES.map((r) => `${ROLE_SHORT[r]} = ${r}`).join(', ')}. ✓ = a person with only that role passes the role check.`,
     '',
-    `${rows.length} actions: ${count((r) => r.roles === null)} for every logged-in person, ${count((r) => r.roles?.length === 0)} for the administrator only, ${count((r) => !!r.roles?.length)} for some roles; ${count((r) => r.rights.length > 0)} ask a right.`,
+    `${rows.length} actions: ${count((r) => r.roles === null)} for every logged-in person, ${count(adminOnly)} for the administrator only, ${count((r) => !!r.roles && !adminOnly(r))} for some roles; ${count((r) => r.rights.length > 0)} ask a right.`,
     '',
     '## Actions',
     '',
