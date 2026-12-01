@@ -228,7 +228,7 @@ async function putBackReleased(tx: Db, orderId: number, at: string, variantIds: 
   const sent = await tx.query(
     `SELECT o.id, o.ref, o.conf_status, o.follow_status, o.tracking, o.updated_at = $2::timestamptz AS same,
             EXISTS (SELECT 1 FROM order_items x WHERE x.order_id = o.id AND x.picked_qty > 0) AS picked,
-            EXISTS (SELECT 1 FROM order_events x WHERE x.order_id = o.id AND x.at > $2::timestamptz) AS later
+            EXISTS (SELECT 1 FROM order_events x WHERE x.order_id = o.id AND x.at > $2::timestamptz AND x.kind NOT IN ('chat', 'note')) AS later
        FROM orders o
       WHERE o.id <> $1
         AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.kind = 'conf_status' AND e.from_value = 'no_stock' AND e.to_value = 'confirmed'
@@ -245,7 +245,8 @@ async function putBackReleased(tx: Db, orderId: number, at: string, variantIds: 
   for (const s of sent) {
     await tx.query(`UPDATE orders SET conf_status = 'no_stock', follow_status = NULL, updated_at = now(), version = version + 1 WHERE id = $1`, [s.id]);
     await tx.query(`DELETE FROM order_events WHERE order_id = $1 AND kind IN ('conf_status', 'follow_status') AND at = $2::timestamptz`, [s.id, at]);
-    await tx.query(`UPDATE notifications SET status = 'skipped', error = 'Changement annulé' WHERE order_id = $1 AND kind = 'confirmed' AND status = 'queued'`, [s.id]);
+    // deleted, not skipped: « confirmed » goes once per order (notify.ts › queue), the next « stock revenu » queues it again
+    await tx.query(`DELETE FROM notifications WHERE order_id = $1 AND kind = 'confirmed' AND status = 'queued'`, [s.id]);
     await addEvent(tx, num(s.id), me, 'undo', 'confirmed', 'no_stock', 'Retour annulé : remise « sans stock » (ses pièces ne sont plus là)', { area: 'conf', by: null, at, from_order: orderId });
   }
 }

@@ -321,20 +321,39 @@ test('a « Retournée » that sent « sans stock » orders to the depot, undone:
   await call('orders.setConf', admin, { ids: [w.id], status: 'confirmed' });
   assert.equal((await row(w.id)).conf_status, 'no_stock');
 
-  // the return brings the pieces back: the waiting order goes to the depot
+  // the customer's messages on (the demo has them off), in quiet hours now: they wait in the queue (the preview sends at once)
+  const g: any = await call('notify.settings.get', admin, {});
+  const h = (new Date().getUTCHours() + 1) % 24; // the Algeria clock
+  await call('notify.settings.save', admin, { ...g.settings, enabled: true, quietFrom: (h + 23) % 24, quietTo: (h + 2) % 24, cases: { ...g.settings.cases, confirmed: true } });
+  const confirmedMsgs = async () => (await db.query(`SELECT status FROM notifications WHERE order_id = $1 AND kind = 'confirmed' ORDER BY id`, [w.id])).map((x: any) => x.status);
+
+  // the return brings the pieces back: the waiting order goes to the depot, its « confirmed » message waits to go
   await setFollow(depot, { ids: [id], status: 'returned', note: 'reçu au dépôt (scan)' });
   assert.equal(await stockOf(V.variantId, wh), Number(p.qty));
   let r = await row(w.id);
   assert.deepEqual([r.conf_status, r.follow_status], ['confirmed', 'to_prepare']);
-  // undone: the pieces leave the stock again, and the order they served goes back to « sans stock »
+  assert.deepEqual(await confirmedMsgs(), ['queued']);
+  // undone: the pieces leave the stock again, the order they served goes back to « sans stock », its message is not sent
   await undo(depot, id);
   assert.equal((await row(id)).follow_status, 'returning');
   assert.equal(await stockOf(V.variantId, wh), 0);
   r = await row(w.id);
   assert.deepEqual([r.conf_status, r.follow_status], ['no_stock', null], 'back to « sans stock »');
+  assert.deepEqual(await confirmedMsgs(), [], 'its message never goes');
   const k = await kinds(w.id);
   assert.equal(k[k.length - 1], 'undo:confirmed>no_stock');
   assert.ok(!k.includes('follow_status:>to_prepare'), 'the release left its history');
+
+  // returned again: sent to the depot again, with its « confirmed » message again (once)
+  await setFollow(depot, { ids: [id], status: 'returned', note: 'reçu au dépôt (scan)' });
+  assert.equal((await row(w.id)).follow_status, 'to_prepare');
+  assert.deepEqual(await confirmedMsgs(), ['queued'], 'queued again after the undo');
+  // the message goes (its « chat » line in the order's history): the depot did nothing, the undo still puts it back
+  await db.query(`UPDATE notifications SET status = 'whatsapp', sent_at = now() WHERE order_id = $1 AND kind = 'confirmed'`, [w.id]);
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note) VALUES ($1, NULL, 'chat', 'whatsapp', 'confirmed', 'Message envoyé')`, [w.id]);
+  await undo(depot, id);
+  r = await row(w.id);
+  assert.deepEqual([r.conf_status, r.follow_status], ['no_stock', null], 'a message sent is not depot work');
 
   // again, but the depot already started on it (a piece taken): the undo is refused, nothing changes
   await setFollow(depot, { ids: [id], status: 'returned', note: 'reçu au dépôt (scan)' });
@@ -345,4 +364,5 @@ test('a « Retournée » that sent « sans stock » orders to the depot, undone:
   assert.equal(await stockOf(V.variantId, wh), Number(p.qty), 'its pieces stay in stock');
   r = await row(w.id);
   assert.deepEqual([r.conf_status, r.follow_status], ['confirmed', 'to_prepare']);
+  await call('notify.settings.save', admin, g.settings);
 });

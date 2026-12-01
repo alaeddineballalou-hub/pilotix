@@ -177,6 +177,15 @@ for a decision.
 | `core/modules/swapwrite.ts:40`, `:45` | swap: B → `out_for_delivery` with A's parcel, A → `cancelled` « Annulé · swappé » | **Gap — message (D9).** Stock: on purpose no movement (A's goods already left; B's never did; a later return of B puts B's items back). History, picked items (`releasePicked`) and the depot's view handled. `setFollow` would queue B's customer the « out for delivery » / « stop-desk » message (`onFollowChange`); the swap queues none. |
 | `core/modules/undo.ts:242` | « ↶ Annuler » of a delivery step | **Gaps — stock (D10) and a small one.** Puts back fields, stock movements, pay take-back, customer counters, trust, depot alert, queued messages. Not put back: (1) undoing a « Retournée » does not undo the « sans stock » orders that its returned pieces sent to « À préparer » (`releaseNoStock` in `setFollow`): the pieces leave stock again but those orders stay at the depot — **D10**; (2) undoing a « Livrée »: a Meta / TikTok « Delivered » / « Purchase » event already queued is not skipped (only `notifications` are; usually already sent within minutes, cannot be taken back) — listed for P0-03 (issue register), no decision now. (An SAV exchange's step is never undone: `undo.ts:95` refuses it, so its ticket cannot be left settled.) |
 
+**C-03c-fix (1 Dec 2026, owner answers D8, D9, D10 = A).** Three gaps above closed, each its own commit with a regression
+test: (D8) `nostock.ts › releaseNoStock` queues the « confirmed » message (`onConfChange`, as `setConf`) for each order it
+sends to the depot — `nostock.test.ts`; (D9) `swapwrite.ts › writeSwap` queues B's customer the « En livraison » /
+« stop-desk » message (`onFollowChange`, as `setFollow`), dropped at send time if « Annuler le swap » comes first —
+`zr-swap.test.ts`; (D10) `undo.ts › undoFollow` of a change that brought pieces back puts the « sans stock » orders
+`releaseNoStock` sent to the depot in that same transaction back to « sans stock » when still « À préparer » and untouched,
+else refuses the undo with their refs — `undo.test.ts`. Still open: the reactivation link's missing `follow_status` line
+(history only) and the queued Meta event after undoing a « Livrée » (P0-03).
+
 Not in the table: `setConf` / `setFollow` themselves, `undo.ts › undoConf` (goes through `setConf`), seeds and tests.
 `apps/server` has no direct status write.
 
