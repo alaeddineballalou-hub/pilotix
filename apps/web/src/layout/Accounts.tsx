@@ -12,13 +12,14 @@ import { addressShop, go, leaveAddress } from '../lib/route';
 import { useSession } from '../lib/session';
 import { Icon } from '../ui/kit';
 
-/** the WhatsApp code's box: exactly its digits */
-const CODE_PATTERN = `[0-9]{${ACCOUNT_LIMITS.phoneCodeDigits}}`;
 import { Modal } from '../ui/modal';
 import { toast } from '../ui/toast';
 import { AuthShell, AuthTabs, AuthTitle, PasswordInput } from './AuthShell';
 import { SOCIAL_KIND, SocialButtons } from './SocialButtons';
 import { BrandBig } from './PxWordmark';
+
+/** the WhatsApp code's box: exactly its digits */
+const CODE_PATTERN = `[0-9]{${ACCOUNT_LIMITS.phoneCodeDigits}}`;
 
 /** Leaves a page opened from an e-mail (its secret leaves the address bar and the history). */
 const home = (to = '') => leaveAddress(to);
@@ -639,7 +640,7 @@ export function Signup({ referral, kind: chosen }: { referral?: string; kind?: '
         <label className="field">
           <span className="lab">{t('login.password')}</span>
           <PasswordInput required minLength={ACCOUNT_LIMITS.passwordMin} maxLength={ACCOUNT_LIMITS.passwordMax} autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
-          <span className={`pxa-hint${f.password.length >= 8 ? ' ok' : ''}`}>
+          <span className={`pxa-hint${f.password.length >= ACCOUNT_LIMITS.passwordMin ? ' ok' : ''}`}>
             <i /> {t('auth.pwMin')}
           </span>
         </label>

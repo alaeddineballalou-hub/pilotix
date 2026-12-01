@@ -138,7 +138,7 @@ export async function checkPhoneCode(t: Tenancy, acc: Account, raw: string, code
   )[0];
   if (!row) throw bad('Ce code a expiré : demandez un nouveau code');
   if (Number(row.attempts) >= PHONE_CODE.tries) throw bad('Trop d’essais : demandez un nouveau code');
-  if (typed.length !== 6 || (await codeHash(acc.id, phone, typed)) !== row.code_hash) {
+  if (typed.length !== ACCOUNT_LIMITS.phoneCodeDigits || (await codeHash(acc.id, phone, typed)) !== row.code_hash) {
     const left = PHONE_CODE.tries - Number(row.attempts) - 1;
     await t.platform.query('UPDATE platform.phone_codes SET attempts = attempts + 1 WHERE id = $1', [row.id]);
     throw bad(left > 0 ? `Code incorrect (encore ${left} essai${left > 1 ? 's' : ''})` : 'Code incorrect : demandez un nouveau code');
@@ -180,7 +180,7 @@ export async function checkSignupCode(t: Tenancy, phone: string, code: string, n
   )[0];
   if (!row) throw bad(typed ? 'Ce code a expiré : demandez un nouveau code' : 'Recevez le code WhatsApp et tapez-le pour vérifier votre numéro');
   if (Number(row.attempts) >= PHONE_CODE.tries) throw bad('Trop d’essais : demandez un nouveau code');
-  if (typed.length !== 6 || (await codeHash(0, phone, typed)) !== row.code_hash) {
+  if (typed.length !== ACCOUNT_LIMITS.phoneCodeDigits || (await codeHash(0, phone, typed)) !== row.code_hash) {
     const left = PHONE_CODE.tries - Number(row.attempts) - 1;
     await t.platform.query('UPDATE platform.phone_codes SET attempts = attempts + 1 WHERE id = $1', [row.id]);
     throw bad(left > 0 ? `Code incorrect (encore ${left} essai${left > 1 ? 's' : ''})` : 'Code incorrect : demandez un nouveau code');
