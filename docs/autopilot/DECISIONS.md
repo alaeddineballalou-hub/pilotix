@@ -114,3 +114,16 @@ The next run applies it.
   B) the autopilot reviews them one by one and opens one decision per list it thinks is a bug, with the numbers each
   way
 - Answer: A (1 Dec 2026, the owner in chat).
+
+### D12 — « Active order » checks that are wider than the duplicate guard
+- Status: open
+- Holds: — (nothing waits; found by C-03f, `docs/duplication.md` §3 « Differs » rows)
+- Why it needs you: making them read the one shared rule (« confirmed or sans stock, not finished ») changes what
+  merchants see. « Supprimer un produit » (`archive.ts`) also counts « fake », « doublon » and not-yet-confirmed orders
+  not sent: with the shared rule those would give the message « lié à des commandes » instead of « lié à une commande
+  active (ref) » (the product is not deleted either way). The « Doublon possible » flag (`orders.ts possible_dup`) also
+  shows when the same phone has any open order of the last 15 days, any product: with the shared rule fewer orders
+  would show it.
+- Options: A) keep both as they are, documented in `docs/duplication.md` §3 (recommended: nothing changes for
+  merchants)  B) make both read the shared rule
+- Answer:
