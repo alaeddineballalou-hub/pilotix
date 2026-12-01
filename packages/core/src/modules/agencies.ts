@@ -21,6 +21,7 @@
 // - Pilotix checks an agency before it can work (verified), and can suspend it: its agents then stop at once and the
 //   orders it had not finished go back to each store's own team.
 import {
+  AGENCY_PRICE_LIMITS,
   AGENCY_TASKS,
   AgencyBillInfo,
   AgencyCounts,
@@ -74,21 +75,22 @@ function tasksFor(kind: PartnerKind, v: readonly AgencyTask[]): AgencyTask[] {
   if (!out.length) throw bad('Choisissez au moins une tâche');
   return out;
 }
-const Money = z.number().int().min(0).max(10_000_000);
+const Money = z.number().int().min(0).max(AGENCY_PRICE_LIMITS.moneyMax);
+const Percent = z.number().int().min(0).max(AGENCY_PRICE_LIMITS.percentMax);
 const PricesIn = z.object({
   perConfirmed: Money,
   perDelivered: Money,
   perUpsell: Money,
   monthly: Money,
-  bonusRate: z.object({ min: z.number().int().min(0).max(100), amount: Money }),
-  bonusVolume: z.object({ above: z.number().int().min(0).max(1_000_000), amount: Money }),
+  bonusRate: z.object({ min: Percent, amount: Money }),
+  bonusVolume: z.object({ above: z.number().int().min(0).max(AGENCY_PRICE_LIMITS.volumeAboveMax), amount: Money }),
   /** marketers: per ad set « réussi » */
   perSuccess: Money.default(0),
   /** marketers: % of the net profit */
-  profitRate: z.number().int().min(0).max(100).default(0),
+  profitRate: Percent.default(0),
 });
 /** null: every product (also the new ones) */
-const Products = z.array(Id).max(2000).nullable();
+const Products = z.array(Id).max(AGENCY_PRICE_LIMITS.productsMax).nullable();
 const Month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois invalide (AAAA-MM)');
 
 // ---------------------------------------------------------------- months (Algeria: UTC+1 all year)

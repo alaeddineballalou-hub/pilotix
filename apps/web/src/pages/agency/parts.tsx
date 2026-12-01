@@ -1,6 +1,6 @@
 // Pieces both sides of a partner use (a confirmation agency, a marketer): its prices (edited by the partner, read by
 // the store), the tasks, the status of a link, a month's numbers and bill, the payment requests.
-import { AgencyBillInfo, AgencyCounts, AgencyLinkInfo, AgencyPrices, AgencyTask, BillLine, confirmRate, deliveryRate, NO_AGENCY_PRICES, partnerBill, PartnerKind } from '@pilotix/shared';
+import { AGENCY_PRICE_LIMITS, AgencyBillInfo, AgencyCounts, AgencyLinkInfo, AgencyPrices, AgencyTask, BillLine, confirmRate, deliveryRate, NO_AGENCY_PRICES, partnerBill, PartnerKind } from '@pilotix/shared';
 import { ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { da, dateOnly, n } from '../../lib/format';
@@ -106,8 +106,7 @@ export function LinkStatus({ l, side }: { l: AgencyLinkInfo; side: 'agency' | 's
 }
 
 // ---------------------------------------------------------------- prices
-const MONEY_MAX = 10_000_000;
-const int = (v: string, max = MONEY_MAX) => Math.max(0, Math.min(max, Math.round(Number(v.replace(/\s/g, '')) || 0)));
+const int = (v: string, max: number = AGENCY_PRICE_LIMITS.moneyMax) => Math.max(0, Math.min(max, Math.round(Number(v.replace(/\s/g, '')) || 0)));
 
 function Money({ label, help, value, onChange, unit }: { label: string; help?: string; value: number; onChange: (v: number) => void; unit?: string }) {
   const { t } = useTranslation();
@@ -135,7 +134,7 @@ export function PriceEditor({ value, onChange, kind }: { value: AgencyPrices; on
         <div className="agx-pe-grid">
           <Money label={tp('p.perDelivered')} help={tp('ph.perDelivered')} value={value.perDelivered} onChange={(v) => set('perDelivered', v)} />
           <Money label={tp('p.perSuccess')} help={tp('ph.perSuccess')} value={value.perSuccess} onChange={(v) => set('perSuccess', v)} />
-          <Money label={tp('p.profitRate')} help={tp('ph.profitRate')} unit="%" value={value.profitRate} onChange={(v) => set('profitRate', Math.min(100, v))} />
+          <Money label={tp('p.profitRate')} help={tp('ph.profitRate')} unit="%" value={value.profitRate} onChange={(v) => set('profitRate', Math.min(AGENCY_PRICE_LIMITS.percentMax, v))} />
           <Money label={tp('p.monthly')} help={tp('ph.monthly')} value={value.monthly} onChange={(v) => set('monthly', v)} />
         </div>
       </div>
@@ -152,7 +151,7 @@ export function PriceEditor({ value, onChange, kind }: { value: AgencyPrices; on
         <legend>
           <Icon name="trophy" /> {t('agency.p.bonusRate')}
         </legend>
-        <Money label={t('agency.p.rateMin')} unit="%" value={value.bonusRate.min} onChange={(v) => onChange({ ...value, bonusRate: { ...value.bonusRate, min: Math.min(100, v) } })} />
+        <Money label={t('agency.p.rateMin')} unit="%" value={value.bonusRate.min} onChange={(v) => onChange({ ...value, bonusRate: { ...value.bonusRate, min: Math.min(AGENCY_PRICE_LIMITS.percentMax, v) } })} />
         <Money label={t('agency.p.rateAmount')} value={value.bonusRate.amount} onChange={(v) => onChange({ ...value, bonusRate: { ...value.bonusRate, amount: v } })} />
       </fieldset>
       <fieldset className="agx-bonus">

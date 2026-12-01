@@ -32,6 +32,21 @@ export interface AgencyPrices {
   profitRate: number;
 }
 
+/**
+ * The limits of a partner's prices, checked by the server (`core/modules/agencies.ts › PricesIn`, `Products`) and
+ * applied by the web price editor (`web/pages/agency/parts.tsx › PriceEditor`). One place: change them here only.
+ */
+export const AGENCY_PRICE_LIMITS = {
+  /** any amount in DA (per order, per upsell, monthly, bonus amounts, per ad set) */
+  moneyMax: 10_000_000,
+  /** a percent: the bonus delivery rate, a marketer's profit share */
+  percentMax: 100,
+  /** orders above which the volume bonus counts */
+  volumeAboveMax: 1_000_000,
+  /** products a marketer can be given (null: every product) */
+  productsMax: 2000,
+} as const;
+
 export const NO_AGENCY_PRICES: AgencyPrices = { perConfirmed: 0, perDelivered: 0, perUpsell: 0, monthly: 0, bonusRate: { min: 0, amount: 0 }, bonusVolume: { above: 0, amount: 0 }, perSuccess: 0, profitRate: 0 };
 
 /** What a partner does for a store: an agency confirms and / or follows its orders, a marketer runs its ads. */
