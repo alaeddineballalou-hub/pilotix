@@ -42,6 +42,7 @@ The next run applies it.
   enter bucket, keyID, applicationKey and a passphrase of 16+ characters in the control room (Sauvegardes › Copie hors du
   serveur), and keep the passphrase away from the server. **Keep D7 open until `/var/log/pilotix-backup.log` or the
   control room shows a copy sent off-site**; then close it (a check of the log is read-only).
+  1 Dec 2026: the owner confirms he will do the B2 steps himself. Still open until the off-site copy shows.
 
 ### D3 — Where alerts go
 - Status: closed
@@ -136,7 +137,7 @@ The next run applies it.
   can show menus as off that the partner has. Merchants see nothing either way; only the control room changes.
 - Options: A) make the control room read the same rule as the server (partners: everything), one change with a test
   (recommended: the screen then tells the truth)  B) keep both as they are, documented in `docs/duplication.md` §7
-- Answer:
+- Answer: A — the control room reads the same rule as the server (partners: everything) (1 Dec 2026, the owner in chat).
 
 ### D14 — Caisse › Toutes les boutiques: the « Livreurs » total shows « NaN DA »
 - Status: open
@@ -146,4 +147,4 @@ The next run applies it.
   livreur owes money). Each boutique's own line is right. Fixing it changes what merchants see on that line.
 - Options: A) the « Total » line adds up the boutiques' « Livreurs » money, one small web change with a test
   (recommended)  B) keep it as it is
-- Answer:
+- Answer: B — keep it as it is (1 Dec 2026, the owner in chat). Not a bug for him: « Livreurs » in Caisse are each seller's own private livreurs (not the courier companies), one boutique at a time; no change to that line.
