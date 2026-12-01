@@ -47,6 +47,7 @@ Deploy » page. During the day only if he asks, and then with the version you ch
 9. **Measure before optimizing.** No new framework, language, service, cache or queue without a measured problem, a tested benefit, a rollback path and the owner's approval.
 10. **No engineering AI inside the product.** Pilotix runs with zero runtime dependency on development agents. Existing product AI features are preserved as they are.
 11. **New packages: check them yourself, drop any doubt** (owner, 1 Dec 2026). Before adding a package or moving one to a newer version, check: it exists on npm under that exact name (a made-up name is the « slopsquatting » trap), that version is at least 7 days old and the package at least 30 days old, at least 10,000 downloads a week, a public code page, no install script. Anything doubtful: drop it and do the work without it, one line in the change's notes. Never ask the owner about a package; the build checks the same (ledger P1-02).
+12. **The owner's locked rules** (CLAUDE.md › « Locked rules »): never change them, or the `owner-rules-*.test.ts` that pins them, without the owner's own words quoted in a commit message (`owner-rule: <his words, date>`). The deploy refuses a changed or removed line of those tests without it.
 
 ## 4. Change checklist
 

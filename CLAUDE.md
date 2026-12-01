@@ -36,3 +36,24 @@ and the agency's alerts answered « Erreur du serveur » on 23–24 Nov 2026 (p0
   line at the end of its list; never change an old line to make the test pass.
 - The only exception: a step whose update **stopped the server** (so it was never done there). Fix it, change its line,
   and write `db-step-fix: <step name>` in the commit message: the deploy refuses a changed line without it.
+
+## Locked rules: Suivi (the owner, 1 Dec 2026)
+
+« Make sure no other chat can override the logic we did here. » Change none of these without the owner's own words in
+the chat, quoted in a commit message as `owner-rule: <his words, date>`. Their test is
+`packages/core/src/test/owner-rules-suivi.test.ts`: never edit or remove a line of it to make a change pass (adding a
+check is fine); the deploy refuses a changed or removed line without `owner-rule:`.
+
+- The opened alert: « Changer le statut » (Pas de réponse · Occupé · Rappel) · « Relivrer » · « Annuler » · « Modifier ».
+- « Relivrer » always sends the réclamation first; the parcel goes back « En livraison » only once the company took it
+  (refused: the alert stays). « Sauvé » (and paid) only once delivered, and only if the message reached the company.
+- « Modifier » sends the parcel back « En livraison » at once, without a réclamation; delivered = « Sauvé », paid like
+  « Relivrer ».
+- Each « Pas de réponse » is the next try at once; the last one (Préférences, 3) cancels the alert by itself (« Perdu ·
+  Injoignable », in the agent's name). « Occupé » and the phone button alone keep the try.
+- The Suivi lists' first column: the parcel's tracking and the customer's number, not the order's number.
+- Suivi › Swap lists only what ZR can still swap (« Commande annulée », or « Ne répond pas 3 » after the team's 3 calls;
+  still at its destination; fewer than 2 swaps; not sent back on the road by the team), and only there — never in
+  Nouvelles alertes / En cours. Pilotix's own swap button stays greyed « bientôt », « Continuer dans ZR » opens ZR.
+  Swapped: « En livraison » on its new order; « Sauvé » only once delivered. Terminé shows no Swap.
+- An agency's « Tous les vendeurs » has the store admin's Suivi, with its own orders only.

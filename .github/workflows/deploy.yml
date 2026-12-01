@@ -93,6 +93,23 @@ jobs:
               fi
             fi
           fi
+          # the owner's locked rules (CLAUDE.md › « Locked rules »; 1 Dec 2026: « make sure no other chat can override the
+          # logic we did here »): a line of their test (test/owner-rules-*.test.ts) changed or removed between live and main
+          # = refused, unless a commit carries his words: « owner-rule: <his words, date> ». A new rules file, or a check
+          # added to one, goes through.
+          if [ -n "$LIVE" ] && [ "$LIVE" != "$MAIN" ]; then
+            RULES=$(gh api "repos/$REPO/compare/$LIVE...$MAIN" --jq '.files[] | select(.filename | test("^packages/core/src/test/owner-rules-[a-z0-9-]+\\.test\\.ts$")) | select(.status != "added") | (.patch // "NO PATCH")' | grep -E '^-|NO PATCH' || true)
+            if [ -n "$RULES" ]; then
+              if gh api "repos/$REPO/compare/$LIVE...$MAIN" --jq '.commits[].commit.message' | grep -q 'owner-rule:'; then
+                echo "::warning title=Owner's rule changed::a locked rule's test changed, with « owner-rule: » in a commit message: allowed."
+              else
+                echo "::error title=Owner's rule changed::a locked rule's test (CLAUDE.md › Locked rules) was changed or removed between the live version and main without the owner's words (« owner-rule: » in a commit message). Nothing goes live."
+                printf '%s\n' "$RULES" | head -n 10
+                echo "go=no" >> "$GITHUB_OUTPUT"
+                exit 1
+              fi
+            fi
+          fi
           if [ "$SOURCE" = urgent ]; then
             [ "$CI" = "completed success" ] || echo "::warning title=Tests not finished::Pilotix CI on ${MAIN:0:8}: ${CI:-no run}. Urgent: it goes live anyway."
             echo "Urgent deploy (asked by the owner): ${MAIN:0:8} goes live."

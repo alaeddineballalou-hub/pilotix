@@ -1,0 +1,163 @@
+// LOCKED — the owner's Suivi rules (1 Dec 2026: « make sure no other chat can override the logic we did here »).
+// Do not change or remove what this file checks to make another change pass. Changing one of these rules needs the
+// owner's own words, quoted in a commit message as « owner-rule: <his words, date> »: the night deploy refuses a line
+// of this file changed or removed without it (.github/workflows/deploy.yml). Adding a new check here is fine.
+// The list in words: CLAUDE.md › « Locked rules: Suivi ».
+import assert from 'node:assert/strict';
+import { before, test } from 'node:test';
+import { call, Ctx, Db } from '../index';
+import { relivreSql, relivreurSql } from '../modules/alerttouch';
+import { EMAILS, setup } from './harness';
+
+let db: Db;
+let as: (email: string, server?: Ctx['server']) => Promise<Ctx>;
+let suivi: Ctx;
+const used = new Set<number>();
+
+before(async () => {
+  ({ db, as } = await setup(400));
+  suivi = await as(EMAILS.suivi);
+});
+
+const companyOf = async (kind: string) => Number((await db.query('SELECT id FROM delivery_companies WHERE kind = $1 ORDER BY id LIMIT 1', [kind]))[0].id);
+const st = async (id: number) => (await db.query('SELECT follow_status, sub_status FROM orders WHERE id = $1', [id]))[0];
+
+/** A parcel at its destination that became an alert 4 hours ago, its company (ZR by default) saying `status`, followed
+ *  by the suivi agent; no call, motif, réclamation or change yet. */
+async function alertAt(status: string, kind = 'zr'): Promise<number> {
+  const r = (
+    await db.query(
+      `SELECT o.id FROM orders o WHERE o.shipped_at IS NOT NULL AND o.tracking IS NOT NULL AND NOT o.is_exchange AND o.follow_status IN ('shipped', 'out_for_delivery', 'failed')
+         AND NOT (o.id = ANY($1)) AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.order_id = o.id) AND NOT EXISTS (SELECT 1 FROM parcel_changes p WHERE p.order_id = o.id)
+       ORDER BY o.id LIMIT 1`,
+      [[...used]],
+    )
+  )[0];
+  const id = Number(r.id);
+  used.add(id);
+  await db.query(
+    `UPDATE orders SET company_id = $2, follow_status = 'alert', sub_status = NULL, ext_status = $3, ext_id = $4, tracking = $5, cashed = false,
+       is_stopdesk = false, stopdesk_id = NULL, livreur_id = NULL, delivered_at = NULL, follow_agent_id = $6, locked_by = NULL, locked_until = NULL WHERE id = $1`,
+    [id, await companyOf(kind), status, `zr-uuid-${id}`, `16-OWN${id}-ZR`, suivi.session.profile.id],
+  );
+  await db.query(`DELETE FROM order_events WHERE order_id = $1 AND (kind IN ('call', 'suivi_motif') OR (kind = 'follow_status' AND to_value = 'alert'))`, [id]);
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES ($1, NULL, 'follow_status', 'out_for_delivery', 'alert', $2, now() - interval '4 hours')`, [id, `ZR : ${status}`]);
+  return id;
+}
+/** ZR delivered it (its own news) */
+async function deliver(id: number) {
+  await db.query(`UPDATE orders SET follow_status = 'delivered', sub_status = NULL, delivered_at = now() WHERE id = $1`, [id]);
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES ($1, NULL, 'follow_status', 'out_for_delivery', 'delivered', 'ZR : Livré', now() + interval '1 second')`, [id]);
+}
+/** the suivi agent, with ZR answering as told */
+const withZr = (answer: (action: string, args: any) => unknown) =>
+  as(EMAILS.suivi, { courier: async (action: string, args: any) => answer(action, args), meta: async () => null, hashPassword: async (v: string) => v, publicUrl: 'https://pilotix.example' } as any);
+const list = async (tab: string, extra: Record<string, unknown> = {}) => (await call('suivi.list', suivi, { tab, pageSize: 500, ...extra })) as any;
+const idsOf = async (tab: string) => ((await list(tab)).rows as any[]).map((r) => r.id as number);
+const card = async (id: number) => (await call('suivi.zrSwapCard', suivi, { tracking: String((await db.query('SELECT tracking FROM orders WHERE id = $1', [id]))[0].tracking) })) as any;
+
+test('LOCKED « Relivrer »: the réclamation first, then « En livraison »; ZR not taking it keeps the alert', async () => {
+  const id = await alertAt('Sortie en livraison · Ne répond pas 2');
+  const refuses = await withZr((action) => {
+    if (action === 'claim') throw new Error('Colis déjà en retour');
+    return null;
+  });
+  await assert.rejects(call('suivi.resolve', refuses, { id, outcome: 'resolved', motif: 'driver_rude' }), /Le colis reste en alerte/);
+  assert.deepEqual(await st(id), { follow_status: 'alert', sub_status: null });
+  const takes = await withZr((action) => (action === 'claim' ? { extId: 'zr-claim-own', extRef: '16-OWN-R', status: 'En attente de traitement', category: null } : null));
+  await call('suivi.resolve', takes, { id, outcome: 'resolved', motif: 'driver_rude' });
+  assert.deepEqual(await st(id), { follow_status: 'out_for_delivery', sub_status: 'alert_traitee' });
+  // the driver's three reasons are « Relivrer »'s; an address, a phone or a desk is « Modifier »'s
+  const motifs: any = await call('suivi.motifs', suivi, {});
+  const keys = (motifs.resolved as any[]).filter((m) => m.on).map((m) => m.key);
+  for (const k of ['driver_rude', 'driver_cancelled', 'driver_no_call']) assert.ok(keys.includes(k), k);
+});
+
+test('LOCKED « Modifier »: back « En livraison » at once, no réclamation; delivered: « Sauvé », paid to who asked', async () => {
+  const id = await alertAt('Sortie en livraison · Ne répond pas 2');
+  const total = Number((await db.query('SELECT total FROM orders WHERE id = $1', [id]))[0].total);
+  await call('parcel.change', suivi, { orderId: id, kind: 'amount', amount: total - 300, note: 'remise' });
+  assert.deepEqual(await st(id), { follow_status: 'out_for_delivery', sub_status: 'alert_modifiee' });
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM claims WHERE order_id = $1', [id]))[0].n, 0);
+  await deliver(id);
+  const w = (await db.query(`SELECT ${relivreSql('o')} AS back, ${relivreurSql('o')} AS paid FROM orders o WHERE o.id = $1`, [id]))[0];
+  assert.equal(w.back, true, '« Sauvé »');
+  assert.equal(Number(w.paid), suivi.session.profile.id, 'paid like « Relivrer »');
+});
+
+test('LOCKED « Pas de réponse »: the next try at once; « Occupé » and the phone button keep it; the last one cancels the alert', async () => {
+  const kind = (await db.query(`SELECT kind FROM delivery_companies WHERE kind NOT IN ('zr', 'own') ORDER BY id LIMIT 1`))[0].kind;
+  const id = await alertAt('Client injoignable', kind);
+  const tries = async () => (await list('alertes_encours')).extra[id]?.tries;
+  await call('suivi.callResult', suivi, { id, result: 'no_answer' });
+  assert.equal((await tries()).done, 1);
+  await call('suivi.callResult', suivi, { id, result: 'busy' });
+  await call('orders.logCall', suivi, { id });
+  assert.equal((await tries()).done, 1, '« Occupé » and the phone button: the same try');
+  await call('suivi.callResult', suivi, { id, result: 'no_answer' });
+  assert.equal((await tries()).done, 2, 'tentative 2 at once');
+  const r: any = await call('suivi.callResult', suivi, { id, result: 'no_answer' });
+  assert.equal(r.cancelled?.tries, 3, 'the 3rd cancels it by itself');
+  assert.equal((await st(id)).follow_status, 'returning');
+  const m = (await db.query(`SELECT user_id, from_value, to_value FROM order_events WHERE order_id = $1 AND kind = 'suivi_motif' ORDER BY id DESC LIMIT 1`, [id]))[0];
+  assert.deepEqual([m.from_value, m.to_value, Number(m.user_id)], ['lost', 'unreachable', suivi.session.profile.id], '« Perdu · Injoignable », the agent’s');
+});
+
+test('LOCKED Suivi › Swap: only what ZR can still swap, and only there; swapped: « En livraison », « Sauvé » once delivered', async () => {
+  // ZR « Commande annulée »: in Swap, never in Nouvelles alertes / En cours; the bubble on ZR's « Swaps » the same
+  const a = await alertAt('Sortie en livraison · Commande annulée');
+  assert.ok((await idsOf('swap')).includes(a));
+  assert.ok(!(await idsOf('alertes_new')).includes(a) && !(await idsOf('alertes_encours')).includes(a));
+  assert.equal((await card(a)).allowed, true);
+  // ZR « Ne répond pas 3 »: only after the team's 3 « Pas de réponse » (then the alert cancels itself, into Swap)
+  const b = await alertAt('Sortie en livraison · Ne répond pas 3');
+  assert.ok(!(await idsOf('swap')).includes(b));
+  for (let n = 0; n < 3; n++) await call('suivi.callResult', suivi, { id: b, result: 'no_answer' });
+  assert.ok((await idsOf('swap')).includes(b));
+  // never: on its way back, sent back on the road by the team, a 3rd swap, another company
+  const back = await alertAt('Dispatch dans une autre wilaya · Commande annulée');
+  const relivre = await alertAt('Sortie en livraison · Commande annulée');
+  await db.query(`UPDATE orders SET follow_status = 'out_for_delivery', sub_status = 'alert_traitee' WHERE id = $1`, [relivre]);
+  const [x, y, z] = [await alertAt('Sortie en livraison · Commande annulée'), await alertAt('Sortie en livraison · Commande annulée'), await alertAt('Sortie en livraison · Commande annulée')];
+  const swapped = (to: number, from: number) =>
+    db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, data, at) VALUES ($1, NULL, 'follow_status', 'to_prepare', 'out_for_delivery', 'Swap', jsonb_build_object('swap_from', $2::bigint), now() - interval '1 day')`, [to, from]);
+  await swapped(y, x);
+  await swapped(z, y);
+  const kind = (await db.query(`SELECT kind FROM delivery_companies WHERE kind NOT IN ('zr', 'own') ORDER BY id LIMIT 1`))[0].kind;
+  const other = await alertAt('Sortie en livraison · Commande annulée', kind);
+  await db.query(`UPDATE orders SET follow_status = 'returning' WHERE id = $1`, [other]);
+  const ids = await idsOf('swap');
+  for (const [n, id] of Object.entries({ back, relivre, z, other })) assert.ok(!ids.includes(id), n);
+  // a swap made in ZR (the bubble): the parcel on its new order « En livraison », out of Swap; delivered: « Sauvé »
+  const to = Number(
+    (await db.query(`SELECT id FROM orders WHERE conf_status = 'confirmed' AND NOT is_exchange AND NOT (id = ANY($1)) ORDER BY id DESC LIMIT 1`, [[...used]]))[0].id,
+  );
+  used.add(to);
+  const w = (await db.query('SELECT wilaya_id FROM orders WHERE id = $1', [a]))[0].wilaya_id;
+  await db.query(
+    `UPDATE orders SET wilaya_id = $2, is_stopdesk = false, stopdesk_id = NULL, follow_status = 'to_prepare', sub_status = NULL, shipped_at = NULL, prepared_at = NULL,
+       delivered_at = NULL, tracking = NULL, ext_id = NULL, ext_status = NULL, phone = '0661000555', phone2 = NULL, cashed = false WHERE id = $1`,
+    [to, w],
+  );
+  await db.query('DELETE FROM order_items WHERE order_id = $1', [to]);
+  await db.query(
+    `INSERT INTO order_items (order_id, product_id, variant_id, name, variant_title, qty, unit_price, purchase_price, is_upsell, for_product_id)
+     SELECT $2, product_id, variant_id, name, variant_title, qty, unit_price, purchase_price, is_upsell, for_product_id FROM order_items WHERE order_id = $1`,
+    [a, to],
+  );
+  const amount = Math.round(Number((await db.query('SELECT total FROM orders WHERE id = $1', [to]))[0].total));
+  const live = await withZr((action, args) => {
+    if (action === 'track')
+      return args.items.map((it: any) => ({ id: it.id, key: 'sortie_en_livraison', status: 'Sortie en livraison · Commande annulée', at: null, swapped: { count: 1, at: null, name: 'Nouveau', phones: ['+213661000555'], amount, tracking: '19-OWN-NEW-ZR', extId: it.extId } }));
+    if (action === 'services') return [{ key: 'swapSameCity', price: 50 }, { key: 'swapOtherCity', price: 100 }];
+    return null;
+  });
+  await call('delivery.syncOne', live, { orderId: a });
+  assert.deepEqual(await st(to), { follow_status: 'out_for_delivery', sub_status: 'livraison_swappe' });
+  assert.ok(!(await idsOf('swap')).includes(a), 'out of Swap');
+  assert.ok(!(await idsOf('traites')).includes(to), 'not saved before it is delivered');
+  await deliver(to);
+  const saved = await list('traites');
+  assert.ok(saved.rows.some((o: any) => o.id === to), '« Sauvé » once delivered');
+  assert.equal(saved.extra[to].savedBy, suivi.session.profile.name, 'for the agent who made it');
+});
