@@ -5,6 +5,7 @@
 import { Db, iso, num, numOrNull } from '../db';
 import type { SwapSent } from '../couriers/types';
 import { addEvent, releasePicked } from './orders';
+import { notifyContext, onFollowChange } from './notify';
 
 /** Where a parcel can be swapped from: it is still with the courier or the livreur. */
 export const SWAP_FROM = ['returning', 'failed', 'alert', 'out_for_delivery', 'shipped'] as const;
@@ -77,4 +78,8 @@ export async function writeSwap(tx: Db, A: any, B: any, w: SwapWrite) {
     ...(w.extra ?? {}),
   });
   await addEvent(tx, num(B.id), me, 'sub_status', B.sub_status, 'livraison_swappe', null);
+  // B's customer: the message of any parcel going « En livraison » (or « stop-desk »), as setFollow queues it (D9, 1 Dec
+  // 2026). « Annuler le swap » before it is sent: dropped at send time (notify.ts › stillFits)
+  const row = (await tx.query('SELECT * FROM orders WHERE id = $1', [B.id]))[0];
+  if (row) await onFollowChange(tx, await notifyContext(tx), row, B.follow_status ?? null, 'out_for_delivery', Date.parse(w.nowIso));
 }

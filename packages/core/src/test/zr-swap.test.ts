@@ -9,6 +9,7 @@ import { call, Ctx, Db } from '../index';
 import { helpers, resolveStatus } from '../couriers/load';
 import type { CourierCompany, Parcel } from '../couriers/types';
 import { zr } from '../couriers/zr';
+import { stillFits } from '../modules/notify';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -269,6 +270,29 @@ test('« Annuler le swap » across two warehouses: B goes back to its own wareho
   const moves = await db.query(`SELECT warehouse_id, delta FROM stock_movements WHERE order_id = $1 AND reason = 'shipped'`, [b]);
   assert.ok(moves.length > 0, 'its stock left the depot');
   assert.ok(moves.every((m: any) => Number(m.warehouse_id) === wb), 'from B’s own warehouse');
+});
+
+test('a swap: B’s customer gets the « En livraison » message like any parcel going out; « Annuler le swap » drops it if not sent yet (D9)', async () => {
+  const admin = await as(EMAILS.admin);
+  const g: any = await call('notify.settings.get', admin, {});
+  await call('notify.settings.save', admin, { ...g.settings, enabled: true, quietFrom: 0, quietTo: 0, cases: { ...g.settings.cases, out_for_delivery: true, stopdesk: true } });
+  const ya = await companyId('yalidine');
+  const r = (await db.query(`SELECT id FROM orders WHERE shipped_at IS NOT NULL AND tracking IS NOT NULL AND NOT is_exchange AND NOT (id = ANY($1)) ORDER BY id DESC LIMIT 1`, [[...used]]))[0];
+  const a = Number(r.id);
+  used.add(a);
+  await db.query(`UPDATE orders SET company_id = $2, follow_status = 'returning', sub_status = NULL, tracking = 'YAL-MSG-1', ext_id = NULL, cashed = false WHERE id = $1`, [a, ya]);
+  const b = await waiting(16, a);
+  const notes = async () => db.query(`SELECT kind, status FROM notifications WHERE order_id = $1 AND kind IN ('out_for_delivery','stopdesk') ORDER BY id`, [b]);
+  assert.equal((await notes()).length, 0);
+  await call('suivi.swap', admin, { fromId: a, toId: b });
+  const stop = (await db.query('SELECT is_stopdesk FROM orders WHERE id = $1', [b]))[0].is_stopdesk;
+  const after = await notes();
+  assert.deepEqual(after.map((n: any) => n.kind), [stop ? 'stopdesk' : 'out_for_delivery'], 'one message, like setFollow « En livraison »');
+  // undone before it is sent: never sent (B waits « À préparer » again)
+  await call('suivi.unswap', admin, { id: b });
+  const row = (await db.query('SELECT conf_status, follow_status, is_stopdesk FROM orders WHERE id = $1', [b]))[0];
+  assert.equal(stillFits(after[0].kind, row), false, 'dropped at send time');
+  await call('notify.settings.save', admin, g.settings);
 });
 
 test('ZR’s swap API: the new customer, phones, address and amount in one call; refused at once when ZR no longer takes it', async () => {
