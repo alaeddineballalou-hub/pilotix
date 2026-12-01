@@ -127,7 +127,7 @@ The next run applies it.
   would show it.
 - Options: A) keep both as they are, documented in `docs/duplication.md` §3 (recommended: nothing changes for
   merchants)  B) make both read the shared rule
-- Answer:
+- Answer: A — keep both as they are, documented in `docs/duplication.md` §3 (1 Dec 2026, the owner in chat).
 
 ### D13 — Control room « Menus » of an agency or a marketer: the plan column
 - Status: open
