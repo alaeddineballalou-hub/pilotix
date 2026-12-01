@@ -11,7 +11,9 @@ import { bad, Ctx, forbidden, makeSession, notFound, proc } from '../rpc';
 import { can } from './rights';
 import { attachProfile } from '../platform/accounts';
 import { loadShop, platformSettings, shopCtx, shopStatus } from '../platform/shops';
-import { FANOUT, Fan, fanOut, nextAcross, ORDERS_FAN, Part, Runner, sum, sumDeep, Target } from './fanout';
+import { FANOUT, Fan, fanOut, nextAcross, ORDERS_FAN, Part, Runner, Source, sum, sumDeep, Target } from './fanout';
+import type { catalogProcs } from './catalog';
+import type { pickingProcs } from './picking';
 import type { FilterOptions } from './filters';
 import { profileById } from './users';
 
@@ -89,6 +91,35 @@ export const OTHER_BOUTIQUE = new Set(
 );
 
 const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
+
+/** What one action answers in one boutique. */
+type Answer<P> = P extends { run: (...a: any[]) => Promise<infer R> } ? R : never;
+/** A row of several boutiques' lists: with the boutique it comes from. */
+type WithShop<T> = T & { seller: Source };
+type DepotCounts = Answer<(typeof catalogProcs)['depot.counts']>;
+type FoundOrder = Answer<(typeof catalogProcs)['depot.find']>[number];
+type PickRow = Answer<(typeof pickingProcs)['depot.pickList']>[number];
+
+/**
+ * What « Toutes les boutiques » answers (boutiqueCall, scope 'all') when it is not one boutique's shape: the web reads
+ * these through `AllOut<N>` / `useRpcAll` instead of its own copies (C-06b, 1 Dec 2026). Types only.
+ */
+export interface BoutiqueAllOut {
+  'filters.options': Awaited<ReturnType<typeof optionsAcross>>;
+  /** `byBoutique` is missing when the filters leave no boutique (`nothing`: this boutique's answer, zeroed) */
+  'depot.counts': DepotCounts & { byBoutique?: (DepotCounts & Source)[] };
+  'depot.find': WithShop<FoundOrder>[];
+  'depot.pickList': WithShop<PickRow>[];
+  /**
+   * caisseOverviewAcross: the totals of caisseAcross, but `livreurs` is each livreur once (its list), not the livreurs'
+   * total (a number, kept boutique by boutique in `byBoutique`). `livreurs` and `byBoutique` are missing when the
+   * filters leave no boutique (`nothing`: this boutique's answer, zeroed)
+   */
+  'caisse.overview': Omit<ReturnType<typeof caisseAcross>, 'livreurs' | 'byBoutique'> & {
+    byBoutique?: ReturnType<typeof caisseAcross>['byBoutique'];
+    livreurs?: LivreurAcross[];
+  };
+}
 /** each boutique's own answer next to the total (the « Par boutique » table) */
 const byBoutique = (parts: Part[]) => parts.map((p) => ({ id: p.seller.id, name: p.seller.name, ...p.out }));
 
@@ -129,19 +160,19 @@ export const BOUTIQUE_FANOUT: Record<string, Fan> = {
   // the lists of the filter bars, boutique by boutique
   'filters.options': { merge: (parts) => ({ boutiques: parts.map((p) => ({ id: p.seller.id, name: p.seller.name, options: p.out })) }) },
   // Dépôt: what waits at each stage, added up, and boutique by boutique
-  'depot.counts': { merge: (parts, i) => ({ ...sum.merge(parts, i), byBoutique: byBoutique(parts) }) },
+  'depot.counts': { merge: (parts, i): BoutiqueAllOut['depot.counts'] => ({ ...sum.merge(parts, i), byBoutique: byBoutique(parts) }) },
   // Dépôt › a code scanned or typed: the orders of every boutique that have it, each with its boutique
-  'depot.find': { merge: (parts) => withSeller(parts) },
+  'depot.find': { merge: (parts): BoutiqueAllOut['depot.find'] => withSeller<FoundOrder>(parts) },
   // Dépôt › À prendre: the products every boutique's orders still need, each with its boutique (the screen puts the
   // same product of several boutiques together: the depot takes them all at once)
-  'depot.pickList': { merge: (parts) => withSeller(parts) },
+  'depot.pickList': { merge: (parts): BoutiqueAllOut['depot.pickList'] => withSeller<PickRow>(parts) },
   // Caisse › Vue d'ensemble: the money of every boutique, added up, and boutique by boutique
   'caisse.overview': { merge: (parts) => caisseAcross(parts) },
 };
 
 /** Each boutique's list in one, every row with its boutique. */
-function withSeller(parts: Part[]) {
-  return parts.flatMap((p) => ((p.out ?? []) as any[]).map((o) => ({ ...o, seller: { id: p.seller.id, name: p.seller.name } })));
+function withSeller<T>(parts: Part[]): WithShop<T>[] {
+  return parts.flatMap((p) => ((p.out ?? []) as T[]).map((o) => ({ ...o, seller: { id: p.seller.id, name: p.seller.name } })));
 }
 
 /** The caisses of several boutiques: each one's money in short (its caisses, what is outside), and the totals. */
@@ -252,7 +283,7 @@ interface LivreurAcross {
  * Caisse › Vue d'ensemble over the boutiques: the money of each and the totals (caisseAcross), and each livreur once —
  * the same person in several boutiques (their e-mail, which stays here) with what they must hand over in each.
  */
-async function caisseOverviewAcross(targets: Target[], base: unknown, run: Runner) {
+async function caisseOverviewAcross(targets: Target[], base: unknown, run: Runner): Promise<BoutiqueAllOut['caisse.overview']> {
   const done = await Promise.allSettled(
     targets.map(async (tg) => {
       const sc = await tg.ctx();

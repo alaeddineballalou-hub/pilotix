@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, UseQueryOptions } from '@tanstack/react-query';
-import { In, Out, ProcName, rpc } from './backend';
+import { AllIn, AllName, AllOut, In, Out, ProcName, rpc, rpcAll } from './backend';
 import { Seller, useScope } from './seller';
 import { toast } from '../ui/toast';
 
@@ -14,6 +14,16 @@ export function useRpcFor<N extends ProcName>(seller: Seller | null, name: N, in
     // each seller's answers are kept apart
     queryKey: seller === null ? [name, input] : [name, input, { seller }],
     queryFn: () => rpc(name, input, seller),
+    placeholderData: keepPreviousData,
+    ...opts,
+  });
+}
+
+/** The same over every boutique (seller 'all'), typed with what the server puts together (AllOut); same cache key. */
+export function useRpcAll<N extends AllName>(name: N, input: AllIn<N>, opts: Partial<UseQueryOptions<AllOut<N>, Error>> = {}) {
+  return useQuery<AllOut<N>, Error>({
+    queryKey: [name, input, { seller: 'all' }],
+    queryFn: () => rpcAll(name, input),
     placeholderData: keepPreviousData,
     ...opts,
   });

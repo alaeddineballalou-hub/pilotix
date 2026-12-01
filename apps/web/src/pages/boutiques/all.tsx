@@ -11,11 +11,11 @@ import { CONF_DONE_BAD, CONF_TODO, FOLLOW_BACK, FOLLOW_ON_ROAD, FOLLOW_STATUSES,
 import { useQueryClient } from '@tanstack/react-query';
 import { type CSSProperties, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { rpc, type Out } from '../../lib/backend';
+import { rpc, rpcAll, type AllOut, type Out } from '../../lib/backend';
 import { da, dayRange, n, pct } from '../../lib/format';
 import { trackOf } from '../../lib/items';
 import { openOrder } from '../../lib/modals';
-import { useRpcFor } from '../../lib/query';
+import { useRpcAll, useRpcFor } from '../../lib/query';
 import { SellerScope } from '../../lib/seller';
 import { useSeesAll, useSession } from '../../lib/session';
 import { useIsPhone } from '../../lib/useMedia';
@@ -503,8 +503,8 @@ function ByName({ id, name }: { id: number; name: string }) {
 }
 
 // ---------------------------------------------------------------- Dépôt
-type DepotN = { preparer: number; prepares: number; dispatchees: number; retours: number; noStock: number; noStockLate: number; prepAlerts: number };
-type DepotAll = DepotN & { byBoutique?: (DepotN & { id: number; name: string })[] };
+type DepotN = Out<'depot.counts'>;
+type DepotAll = AllOut<'depot.counts'>;
 type DepotCol = Exclude<DepotStage, 'erreurs' | 'reclamation' | 'stats'> | 'noStock';
 
 /** « Par boutique »: what waits at each stage in each boutique; « Ouvrir » goes to that boutique's Dépôt. */
@@ -599,7 +599,7 @@ function AllReceive() {
   const qc = useQueryClient();
   const kept = useShopFilter();
   const [code, setCode] = useState('');
-  const [found, setFound] = useState<Row<Order>[] | null>(null);
+  const [found, setFound] = useState<AllOut<'depot.find'> | null>(null);
   const [busy, setBusy] = useState(false);
   const [doing, setDoing] = useState<string | null>(null);
   const search = async () => {
@@ -607,7 +607,7 @@ function AllReceive() {
     if (!c) return;
     setBusy(true);
     try {
-      setFound((await rpc('depot.find', { code: c, ...keptInput(kept) } as never, 'all')) as unknown as Row<Order>[]);
+      setFound(await rpcAll('depot.find', { code: c, ...keptInput(kept) }));
     } catch (e: any) {
       toast(e.message, 'bad');
     } finally {
@@ -708,7 +708,7 @@ function AllReceive() {
   );
 }
 
-type PickRowAll = Out<'depot.pickList'>[number] & { seller: { id: number; name: string } };
+type PickRowAll = AllOut<'depot.pickList'>[number];
 /** One product to take: the same name and variant in every boutique kept, with what each boutique's orders need. */
 type PickGroup = { key: string; name: string; variant: string; look: PickRowAll['look']; photo: string | null; need: number; rows: PickRowAll[] };
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
@@ -724,11 +724,11 @@ function AllPick() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const kept = useShopFilter();
-  const q = useRpcFor('all', 'depot.pickList', keptInput(kept) as never, { refetchInterval: 60_000 });
+  const q = useRpcAll('depot.pickList', keptInput(kept), { refetchInterval: 60_000 });
   const [open, setOpen] = useState<string | null>(null);
   const [sure, setSure] = useState<{ g: PickGroup; rows: PickRowAll[] } | null>(null);
   const [busy, setBusy] = useState(false);
-  const rows = q.data as unknown as PickRowAll[] | undefined;
+  const rows = q.data;
   const groups = useMemo(() => {
     const by = new Map<string, PickGroup>();
     for (const r of rows ?? []) {
@@ -888,8 +888,8 @@ export function BoutiquesDepot({ sub }: PageProps) {
   const stage = depotStage(sub);
   const phone = useIsPhone();
   const kept = useShopFilter();
-  const q = useRpcFor('all', 'depot.counts', keptInput(kept) as never, { refetchInterval: 60_000 });
-  const c = q.data as unknown as DepotAll | undefined;
+  const q = useRpcAll('depot.counts', keptInput(kept), { refetchInterval: 60_000 });
+  const c = q.data;
   const show: AllKey[] = ['product', 'company', 'livreur', 'wilaya', 'dates'];
   return (
     <>
@@ -918,18 +918,10 @@ export function BoutiquesDepot({ sub }: PageProps) {
 }
 
 // ---------------------------------------------------------------- Caisse
-type CaisseN = { main: number; today: number; bank: number | null; own: number; companies: number; livreurs: number; employees: number; outside: number; tickets: number };
-type LivreurAll = {
-  key: string;
-  name: string;
-  phone: string | null;
-  net: number;
-  notCashed: number;
-  inHand: number;
-  last: string | null;
-  boutiques: { id: number; name: string; livreurId: number; net: number; notCashed: number; inHand: number; last: string | null }[];
-};
-type CaisseAll = CaisseN & { byBoutique: (CaisseN & { id: number; name: string })[]; livreurs?: LivreurAll[] };
+type CaisseAll = AllOut<'caisse.overview'>;
+/** one boutique's money in short (a line of « Par boutique ») */
+type CaisseN = Omit<NonNullable<CaisseAll['byBoutique']>[number], 'id' | 'name'>;
+type LivreurAll = NonNullable<CaisseAll['livreurs']>[number];
 const daysSince = (iso: string | null) => (iso ? Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000)) : null);
 
 /**
@@ -1010,8 +1002,8 @@ export function BoutiquesCaisse({ sub }: PageProps) {
   const kept = useShopFilter();
   const ob = useOpenBoutique();
   const one = sub ? CAISSE_ONE[sub] : undefined;
-  const q = useRpcFor('all', 'caisse.overview', keptInput(kept) as never, { refetchInterval: 60_000, enabled: !one });
-  const d = q.data as unknown as CaisseAll | undefined;
+  const q = useRpcAll('caisse.overview', keptInput(kept), { refetchInterval: 60_000, enabled: !one });
+  const d = q.data;
   const rows = d?.byBoutique ?? [];
   const left = useLeftOut(d ? rows : undefined);
   if (one) return <OneBoutique what={t(one)} hash={`#/caisse/${sub}`} />;
@@ -1101,7 +1093,8 @@ export function BoutiquesCaisse({ sub }: PageProps) {
                     </td>
                     {cols.map((x) => (
                       <td key={x.k} className="num" data-l={x.label}>
-                        {cell(d, x.k)}
+                        {/* kept as before C-06b: `d.livreurs` is the list of livreurs here, not their total (decision D14) */}
+                        {cell(d as unknown as CaisseN, x.k)}
                       </td>
                     ))}
                     <td data-l="" />

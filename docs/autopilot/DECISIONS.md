@@ -137,3 +137,13 @@ The next run applies it.
 - Options: A) make the control room read the same rule as the server (partners: everything), one change with a test
   (recommended: the screen then tells the truth)  B) keep both as they are, documented in `docs/duplication.md` §7
 - Answer:
+
+### D14 — Caisse › Toutes les boutiques: the « Livreurs » total shows « NaN DA »
+- Status: open
+- Holds: — (nothing waits; found by C-06b, `docs/duplication.md` §8)
+- Why it needs you: in Caisse › Vue d'ensemble of « Toutes les boutiques », the « Total » line under « Livreurs » reads
+  the list of livreurs instead of their money, so with 2 or more boutiques it shows « NaN DA » (or « 0 DA » when no
+  livreur owes money). Each boutique's own line is right. Fixing it changes what merchants see on that line.
+- Options: A) the « Total » line adds up the boutiques' « Livreurs » money, one small web change with a test
+  (recommended)  B) keep it as it is
+- Answer:

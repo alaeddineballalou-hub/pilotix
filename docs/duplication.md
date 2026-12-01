@@ -383,11 +383,17 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
 - ~~`web/pages/ads/PhoneAds.tsx` `MonthRow`~~, ~~`web/pages/admin/Users.tsx` `users.boutiques`~~,
   ~~`web/pages/agency/work.tsx` `suivi.counts`~~: **done (C-06a)** — they read `Out<…>`; `ads.months` is typed in core
   (`ads.ts › months`, the frozen row of `ads.closeMonth` is `MonthRow`). Types only, same answers.
-- Left for C-06b — the « all boutiques » answers: `useRpcFor('all', …)` is typed `Out<N>` (one boutique's shape) but
-  `fanout.ts › FANOUT` merges the boutiques into another shape, so the web keeps hand-written copies:
-  `web/layout/AllBoutiques.tsx` `AllOptions` (`filters.options`); `web/pages/boutiques/all.tsx` `DepotAll`,
-  `PickRowAll`, `CaisseAll`, `depot.find` cast to `Row<Order>[]`. Fix: a typed « all » output next to each `FANOUT`
-  merge, read by the web.
+- ~~« All boutiques » answers~~ **done (C-06b)**: `useRpcFor('all', …)` is typed `Out<N>` (one boutique's shape) but
+  `boutiquework.ts › BOUTIQUE_FANOUT` merges the boutiques into another shape. Now `boutiquework.ts › BoutiqueAllOut`
+  types `filters.options`, `depot.counts`, `depot.find`, `depot.pickList`, `caisse.overview` next to their merges; the
+  web reads them with `AllOut<N>` / `rpcAll` / `useRpcAll` (`web/lib/backend.ts`, `web/lib/query.ts`, same cache key):
+  the hand-written `AllOptions`, `DepotAll`, `PickRowAll`, `CaisseAll`/`LivreurAll` and the `depot.find` cast are gone.
+  Types only, same answers.
+  - Found: the merged `caisse.overview`'s `livreurs` is the list of livreurs (each once), not their total; the
+    « Total » line of Caisse › Toutes les boutiques reads it as a number (« NaN DA » / « 0 DA » under « Livreurs » with
+    2+ boutiques). Kept as it was (explicit cast, `all.tsx`): decision **D14**.
+  - Still read as `as never` / `as any` (same-shape sums + `byBoutique`, not in C-06b): `stats.now`, `stats.overview`,
+    `orders.counts`, `orders.list` on `web/pages/boutiques/all.tsx`; they can move to `BoutiqueAllOut` the same way.
 - Good examples to copy: `web/pages/platform/Dashboard.tsx:8`, `ShopDetail.tsx:16` (`POut<>`).
 
 ## 9. Couriers and geography

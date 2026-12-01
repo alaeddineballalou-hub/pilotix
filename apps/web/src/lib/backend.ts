@@ -1,5 +1,5 @@
 import { noteCall, noteNetFail, noteNetOk, type ClientReport } from './watch';
-import type { REGISTRY } from '@pilotix/core';
+import type { BoutiqueAllOut, REGISTRY } from '@pilotix/core';
 import { withRobotCheck } from './robot';
 import type { Session, AppInfo } from '@pilotix/shared';
 import type { z } from 'zod';
@@ -13,6 +13,14 @@ type Reg = typeof REGISTRY;
 export type ProcName = keyof Reg;
 export type In<N extends ProcName> = z.input<Reg[N]['input']>;
 export type Out<N extends ProcName> = Awaited<ReturnType<Reg[N]['run']>>;
+/**
+ * « Toutes les boutiques » (seller 'all'): the actions whose answer is not one boutique's shape but every boutique's
+ * put together (core: boutiquework.ts › BoutiqueAllOut, next to BOUTIQUE_FANOUT). Read them with `rpcAll` / `useRpcAll`.
+ */
+export type AllName = keyof BoutiqueAllOut & ProcName;
+export type AllOut<N extends AllName> = BoutiqueAllOut[N];
+/** their input: the action's own, and the « Boutique » filter (boutiquework.ts › Scope) */
+export type AllIn<N extends AllName> = In<N> & { shops?: number[]; byShop?: Record<string, Record<string, unknown> | null> };
 
 export interface LiveEvent {
   type: string;
@@ -713,6 +721,11 @@ export function rpc<N extends ProcName>(name: N, input: In<N>, seller?: Seller |
     () => noteCall(name, 0),
   );
   return p;
+}
+
+/** The same over every boutique (seller 'all'): the server puts the boutiques' answers together (AllOut). */
+export function rpcAll<N extends AllName>(name: N, input: AllIn<N>): Promise<AllOut<N>> {
+  return rpc(name, input, 'all') as Promise<unknown> as Promise<AllOut<N>>;
 }
 
 /** The browser watcher's door on the server (Control room › Doctor). Never in the demo. */

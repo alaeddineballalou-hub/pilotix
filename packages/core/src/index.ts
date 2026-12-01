@@ -53,6 +53,7 @@ export { syncAgency, syncLink, agencyCounts, monthBounds, monthNow } from './mod
 export { agencyGate, AGENCY_AGENT_PROCS, MARKETER_AGENT_PROCS, MARKETER_SELLER_PROCS, SELLER_PROCS, sellerProcsOf } from './modules/agencyscope';
 export { FANOUT_PROCS } from './modules/agencywork';
 export { BOUTIQUE_FANOUT_PROCS, boutiqueWork, OTHER_BOUTIQUE } from './modules/boutiquework';
+export type { BoutiqueAllOut } from './modules/boutiquework';
 export { listPros, proByCode, computeProStats, STATS_HOURS } from './modules/pro';
 export * as pilotLearn from './modules/pilotlearn';
 export { boardCache } from './modules/board';

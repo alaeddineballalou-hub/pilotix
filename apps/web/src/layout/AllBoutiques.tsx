@@ -8,7 +8,8 @@ import { ReactNode, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { WILAYAS, SALES_CHANNELS } from '@pilotix/shared';
 import { wilaya } from '../lib/format';
-import { useRpcFor } from '../lib/query';
+import type { AllOut } from '../lib/backend';
+import { useRpcAll } from '../lib/query';
 import { useSession } from '../lib/session';
 import { allOnRaw, initAll, keptShops, pingAll, setAllOn, setShopFilter, subscribeAll } from '../lib/allMode';
 import { store } from '../lib/store';
@@ -109,22 +110,12 @@ export function AllBanner() {
 }
 
 // ---------------------------------------------------------------- the filters over several boutiques
-type Person = { id: number; name: string; roles: string[]; active: boolean; key?: string };
-type Opt = {
-  agents: Person[];
-  /** the « Agent » filter's choices in this boutique (filters.ts › agentFilterOf); null: none for this person there */
-  agentFilter: { agents: Person[]; agencies: { id: number; name: string; tasks: string[] }[] } | null;
-  teams: { id: string; name: string }[];
-  products: { id: number; name: string; active: boolean; variants: { id: number; title: string }[] }[];
-  companies: { id: number; name: string; kind: string; active: boolean }[];
-  livreurs: { id: number; name: string; active: boolean; key?: string }[];
-  reasons: { conf: { text: string; n: number }[]; back: { text: string; n: number }[] };
-};
-export type AllOptions = { boutiques: { id: number; name: string; options: Opt }[] };
+/** Every boutique's lists, boutique by boutique (boutiquework.ts › optionsAcross: one person in several is one key). */
+type AllOptions = AllOut<'filters.options'>;
 
 /** Every boutique's lists (filters.options, boutique by boutique). */
 export function useAllOptions(): AllOptions | undefined {
-  return useRpcFor('all', 'filters.options', {}, { staleTime: 5 * 60_000 }).data as unknown as AllOptions | undefined;
+  return useRpcAll('filters.options', {}, { staleTime: 5 * 60_000 }).data;
 }
 
 /** What the filters hold: a person and a company by their key (the same in every boutique), a team and a product as « boutique:id ». */
