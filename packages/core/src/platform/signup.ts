@@ -2,7 +2,7 @@
 // (confirmed by e-mail before anything is made), « Ajouter une boutique », « Mot de passe oublié » for an account,
 // invitations made from the control room, and a store deleted by its owner (the only one who can).
 import { z } from 'zod';
-import { passwordProblem } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, passwordProblem } from '@pilotix/shared';
 import { RESETS_PER_MONTH } from '../passwordReset';
 import { hashPassword } from '../modules/users';
 import { AppError, bad, forbidden, notFound } from '../rpc';
@@ -102,23 +102,23 @@ async function startPlan(t: Tenancy, set: PlatformSettings) {
 
 // ---------------------------------------------------------------- « Créer ma boutique »
 export const SignupInput = z.object({
-  name: z.string().trim().min(2, 'Votre nom : au moins 2 lettres').max(80),
-  email: z.string().trim().email('E-mail invalide').max(200),
+  name: z.string().trim().min(ACCOUNT_LIMITS.nameMin, 'Votre nom : au moins 2 lettres').max(ACCOUNT_LIMITS.nameMax),
+  email: z.string().trim().email('E-mail invalide').max(ACCOUNT_LIMITS.emailMax),
   password: z
     .string()
-    .max(200)
+    .max(ACCOUNT_LIMITS.passwordMax)
     .superRefine((p, c) => {
       // too short, or one guessed in a few tries (shared/passwords.ts)
       const weak = passwordProblem(p);
       if (weak) c.addIssue({ code: 'custom', message: weak });
     }),
   /** the person's own mobile (required: one number = one account) */
-  phone: z.string().trim().min(1, 'Votre numéro de téléphone est obligatoire').max(30),
+  phone: z.string().trim().min(1, 'Votre numéro de téléphone est obligatoire').max(ACCOUNT_LIMITS.phoneMax),
   /** the WhatsApp code sent to it (when Pilotix asks the code) */
   phoneCode: z.string().trim().max(12).optional(),
   /** empty (a store only): just the account; the person adds their first store once inside. A partner always gives its name. */
-  storeName: z.string().trim().max(80).default(''),
-  slug: z.string().trim().toLowerCase().max(40).optional(),
+  storeName: z.string().trim().max(ACCOUNT_LIMITS.storeNameMax).default(''),
+  slug: z.string().trim().toLowerCase().max(ACCOUNT_LIMITS.slugMax).optional(),
   language: z.enum(['fr', 'en', 'ar']).default('fr'),
   referral: z.string().trim().toUpperCase().max(12).optional(),
   /** the terms of use and the privacy policy, accepted */
@@ -289,8 +289,8 @@ export async function socialAccount(t: Tenancy, p: { email: string; name: string
 
 // ---------------------------------------------------------------- « Ajouter une boutique »
 export const AddStoreInput = z.object({
-  name: z.string().trim().min(2, 'Nom de la boutique : au moins 2 lettres').max(80),
-  slug: z.string().trim().toLowerCase().max(40).optional(),
+  name: z.string().trim().min(ACCOUNT_LIMITS.storeNameMin, 'Nom de la boutique : au moins 2 lettres').max(ACCOUNT_LIMITS.storeNameMax),
+  slug: z.string().trim().toLowerCase().max(ACCOUNT_LIMITS.slugMax).optional(),
   /**
    * « Créer mon agence » / « Créer mon espace marketer » from the account menu: a partner's space (one of each per
    * person)

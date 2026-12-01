@@ -1,4 +1,5 @@
 import { FormEvent, useState } from 'react';
+import { ACCOUNT_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { resetPasswordWithLink } from '../lib/backend';
 import { leaveAddress } from '../lib/route';
@@ -19,7 +20,7 @@ export function ResetPassword({ token, invite }: { token: string; invite?: boole
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError('');
-    if (password.length < 8) return setError(t('login.resetShort'));
+    if (password.length < ACCOUNT_LIMITS.passwordMin) return setError(t('login.resetShort'));
     if (password !== again) return setError(t('login.resetMismatch'));
     setBusy(true);
     try {
@@ -47,7 +48,7 @@ export function ResetPassword({ token, invite }: { token: string; invite?: boole
           <>
             <label className="field">
               <span className="lab">{t('login.resetNew')}</span>
-              <PasswordInput id="reset-password" autoComplete="new-password" required minLength={8} autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+              <PasswordInput id="reset-password" autoComplete="new-password" required minLength={ACCOUNT_LIMITS.passwordMin} autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
               <span className="hint">{t('login.resetHint')}</span>
             </label>
             <label className="field">

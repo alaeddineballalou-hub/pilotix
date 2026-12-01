@@ -7,7 +7,7 @@
 //     asking); code on, the number and its code.
 //   - An account that has its number: never asked anything.
 // The codes are kept hashed, live 10 minutes, allow 5 tries; one code a minute and 5 an hour per account.
-import { normalizeAccountPhone } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, normalizeAccountPhone } from '@pilotix/shared';
 import { bad } from '../rpc';
 import { Account, accountById, NO_ACCOUNT, schemasOf, sha256Hex } from './accounts';
 import type { Tenancy } from './tenancy';
@@ -92,10 +92,11 @@ export async function phoneStep(t: Tenancy, acc: Account, otp: boolean): Promise
   return { current: known, otp };
 }
 
-/** Six random digits. */
+/** Six random digits (`ACCOUNT_LIMITS.phoneCodeDigits`). */
 function sixDigits(): string {
-  const a = globalThis.crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
-  return String(a).padStart(6, '0');
+  const n = ACCOUNT_LIMITS.phoneCodeDigits;
+  const a = globalThis.crypto.getRandomValues(new Uint32Array(1))[0] % 10 ** n;
+  return String(a).padStart(n, '0');
 }
 const codeHash = (accountId: number, phone: string, code: string) => sha256Hex(`${accountId}:${phone}:${code}`);
 

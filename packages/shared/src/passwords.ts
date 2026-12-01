@@ -1,6 +1,8 @@
 // A new password is refused when it is too short or one that is guessed first (the most used passwords, a row of the
 // keyboard, the same character, a run of digits): such a password falls in a few tries, whatever the login limits.
 
+import { ACCOUNT_LIMITS } from './account-limits';
+
 const COMMON = new Set(
   `password password1 password12 password123 passw0rd p@ssw0rd p@ssword motdepasse motdepasse1 motdepasse123 azerty azertyuiop azerty123
   azerty1234 qwerty qwertyuiop qwerty123 qwerty1234 qwertyui 1q2w3e4r 1q2w3e4r5t 1qaz2wsx qazwsxedc zaq12wsx iloveyou iloveyou1 jetaime
@@ -14,7 +16,7 @@ const COMMON = new Set(
 const ROWS = ['azertyuiop', 'qsdfghjklm', 'wxcvbn', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm', '0123456789', 'abcdefghijklmnopqrstuvwxyz'];
 
 /** Why this new password is refused (a sentence to show), or null when it is fine. */
-export function passwordProblem(pw: string, min = 8): string | null {
+export function passwordProblem(pw: string, min: number = ACCOUNT_LIMITS.passwordMin): string | null {
   if (typeof pw !== 'string' || pw.length < min) return `Le mot de passe doit contenir au moins ${min} caractères`;
   const p = pw.toLowerCase();
   const plain = p.replace(/[\s._-]+/g, '');

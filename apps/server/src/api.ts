@@ -27,7 +27,7 @@ import {
 import { APP_FILTER, Reflector, REQUEST } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import * as core from '@pilotix/core';
-import { maskPhone, normalizePhone, mayUseRoute, ProCard, Session } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, maskPhone, normalizePhone, mayUseRoute, ProCard, Session } from '@pilotix/shared';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { brotliCompressSync, constants as zlibConst, gzipSync } from 'node:zlib';
 import { z } from 'zod';
@@ -363,12 +363,12 @@ const queryOf = (req: { url?: string }) => {
  */
 const intake = (ref: ShopRef): ShopRef => (ref.status.state === 'expired' ? { ...ref, rules: { ...ref.rules, locked: false } } : ref);
 
-const LoginBody = z.object({ email: z.string().email().max(200), password: z.string().min(1).max(200), shop: z.number().int().positive().optional(), turnstile: z.string().max(4000).optional() });
+const LoginBody = z.object({ email: z.string().email().max(ACCOUNT_LIMITS.emailMax), password: z.string().min(1).max(ACCOUNT_LIMITS.passwordMax), shop: z.number().int().positive().optional(), turnstile: z.string().max(4000).optional() });
 const PickBody = z.object({ ticket: z.string().max(4000), shop: z.number().int().positive() });
 /** « Vérifiez votre numéro »: the number (and the WhatsApp code when it is asked), with the login's ticket */
-const PhoneBody = z.object({ ticket: z.string().max(4000), phone: z.string().trim().min(1).max(30), code: z.string().trim().max(12).optional(), shop: z.number().int().positive().optional() });
-const ForgotBody = z.object({ email: z.string().email().max(200) });
-const ResetBody = z.object({ token: z.string().max(220), password: z.string().max(200) });
+const PhoneBody = z.object({ ticket: z.string().max(4000), phone: z.string().trim().min(1).max(ACCOUNT_LIMITS.phoneMax), code: z.string().trim().max(12).optional(), shop: z.number().int().positive().optional() });
+const ForgotBody = z.object({ email: z.string().email().max(ACCOUNT_LIMITS.emailMax) });
+const ResetBody = z.object({ token: z.string().max(220), password: z.string().max(ACCOUNT_LIMITS.passwordMax) });
 const TokenBody = z.object({ token: z.string().max(220) });
 /** `kind`: 'access' from Pilotix's own plain button (Google's window), 'id' (or none) from Google's old button */
 const SocialBody = z.object({ provider: z.enum(['google']), token: z.string().min(20).max(4000), kind: z.enum(['id', 'access']).optional(), language: z.enum(['fr', 'en', 'ar']).optional() });
@@ -1182,7 +1182,7 @@ class ApiController {
       checkLogin(accKey, 30);
       failedLogin(accKey);
     }
-    const r = await core.phoneProblem(this.core.t, String(body?.phone ?? '').slice(0, 30), acc?.id ?? null);
+    const r = await core.phoneProblem(this.core.t, String(body?.phone ?? '').slice(0, ACCOUNT_LIMITS.phoneMax), acc?.id ?? null);
     // « another account's » only to a person who logged in (the ticket): to anyone else, the same answer as a free
     // number (the sign-up form cannot be used to learn which numbers have a Pilotix account)
     return acc ? r : { ...r, problem: r.problem === 'taken' ? null : r.problem };
@@ -1199,7 +1199,7 @@ class ApiController {
     checkLogin(ipKey, 10);
     failedLogin(ipKey);
     if (!(await otpOn(this.core))) throw new core.AppError('bad_request', 'Pas de code à recevoir : continuez');
-    const c = await core.newSignupCode(this.core.t, String(body?.phone ?? '').slice(0, 30));
+    const c = await core.newSignupCode(this.core.t, String(body?.phone ?? '').slice(0, ACCOUNT_LIMITS.phoneMax));
     try {
       await sendOtp(this.core, c.phone, c.code);
     } catch (e) {

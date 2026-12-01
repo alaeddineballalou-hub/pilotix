@@ -406,6 +406,17 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
     `orders.counts`, `orders.list` on `web/pages/boutiques/all.tsx`; they can move to `BoutiqueAllOut` the same way.
 - Good examples to copy: `web/pages/platform/Dashboard.tsx:8`, `ShopDetail.tsx:16` (`POut<>`).
 
+**Form limits that repeat a server zod limit (web `maxLength` / `minLength` / `max`).**
+- ~~Sign-up, login, « Ajouter une boutique », new password~~ **done (C-06e)**: name 2–80, e-mail 200, password 8–200,
+  phone 30, store name 2–80, address (slug) 40 and the 6-digit WhatsApp code live once in
+  `shared/account-limits.ts › ACCOUNT_LIMITS`; read by `core/platform/signup.ts` (`SignupInput`, `AddStoreInput`),
+  `core/platform/phone.ts` (the code), `server/api.ts` (`LoginBody`, `PhoneBody`, `ForgotBody`, `ResetBody`, phone
+  check, sign-up code), `shared/passwords.ts › passwordProblem` (default minimum) and the web forms
+  (`layout/Accounts.tsx`, `layout/ResetPassword.tsx`). Same limits; pinned by `core/test/accountlimits.test.ts`.
+  Web-only, no server twin (kept): the phone box's `minLength={9}` (the server checks the number itself).
+- Still hand-written (≈250 attributes, task C-06f): `admin/*`, `ads/*`, `caisse/*`, `confirmation/*`, `depot/*` and
+  other pages; each is checked against its procedure's zod schema page by page.
+
 ## 9. Couriers and geography
 
 Couriers. Canonical: `shared/index.ts` `COURIER_KINDS` :130, `API_COURIER_KINDS` :134, `LABEL_COURIER_KINDS` :137;

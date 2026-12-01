@@ -3,6 +3,7 @@
 // confirmation agency or a marketer: confirmed by e-mail before anything is made), the sign-up e-mail's link, the
 // e-mail check link, and the terms of use and privacy page.
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
+import { ACCOUNT_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { ApiError, DEMO_ONLY, isPhone, LegalInfo, legalText, phoneCheck, publisherName, publisherOf, PhoneSent, requestPasswordReset, server, signup, signupCode, SignupInfo, signupInfo, StoreChoice, storeNameCheck, verifyEmail } from '../lib/backend';
 import { usePhoneProblem } from '../lib/phoneCheck';
@@ -10,6 +11,9 @@ import { useRpcFor } from '../lib/query';
 import { addressShop, go, leaveAddress } from '../lib/route';
 import { useSession } from '../lib/session';
 import { Icon } from '../ui/kit';
+
+/** the WhatsApp code's box: exactly its digits */
+const CODE_PATTERN = `[0-9]{${ACCOUNT_LIMITS.phoneCodeDigits}}`;
 import { Modal } from '../ui/modal';
 import { toast } from '../ui/toast';
 import { AuthShell, AuthTabs, AuthTitle, PasswordInput } from './AuthShell';
@@ -118,7 +122,7 @@ export function PhoneStep() {
         {!sent ? (
           <label className="field">
             <span className="lab">{t('auth.phone')}</span>
-            <input dir="ltr" inputMode="tel" required minLength={9} maxLength={30} autoComplete="tel" autoFocus aria-invalid={!!check.problem} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0555 12 34 56" />
+            <input dir="ltr" inputMode="tel" required minLength={9} maxLength={ACCOUNT_LIMITS.phoneMax} autoComplete="tel" autoFocus aria-invalid={!!check.problem} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0555 12 34 56" />
             {check.problem ? <span className="form-err">{t(`auth.phoneErr.${check.problem}`)}</span> : <span className="hint">{info.otp ? t('auth.phoneOtpHint') : t('auth.phoneUnique')}</span>}
           </label>
         ) : (
@@ -135,10 +139,10 @@ export function PhoneStep() {
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 required
-                pattern="[0-9]{6}"
-                maxLength={6}
+                pattern={CODE_PATTERN}
+                maxLength={ACCOUNT_LIMITS.phoneCodeDigits}
                 value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, ACCOUNT_LIMITS.phoneCodeDigits))}
                 placeholder="••••••"
               />
               <span className="hint">{t('auth.codeHint', { min: Math.round(sent.ttl / 60) })}</span>
@@ -146,7 +150,7 @@ export function PhoneStep() {
           </>
         )}
         {error && <p className="form-err">{error}</p>}
-        <button className="pxa-submit" disabled={busy || (!!sent && code.length !== 6) || (!sent && !!check.problem)}>
+        <button className="pxa-submit" disabled={busy || (!!sent && code.length !== ACCOUNT_LIMITS.phoneCodeDigits) || (!sent && !!check.problem)}>
           {busy ? '…' : sent ? t('auth.codeCheck') : info.otp ? t('auth.codeSend') : t('auth.phoneSave')}
         </button>
         {sent && (
@@ -286,13 +290,13 @@ function StoreNameFields({ name, setName, link, label, placeholder, linkLabel }:
     <>
       <label className="field">
         <span className="lab">{label ?? t('shop.acc.storeName')}</span>
-        <input required minLength={2} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder={placeholder ?? t('shop.acc.storeNamePh')} />
+        <input required minLength={ACCOUNT_LIMITS.storeNameMin} maxLength={ACCOUNT_LIMITS.storeNameMax} value={name} onChange={(e) => setName(e.target.value)} placeholder={placeholder ?? t('shop.acc.storeNamePh')} />
       </label>
       <label className="field">
         <span className="lab">{linkLabel ?? t('shop.acc.storeLink')}</span>
         <div className="px-slug" dir="ltr">
           <span className="ltr">{site}/</span>
-          <input className="ltr" maxLength={40} value={touched ? slug : link.shown} onChange={(e) => (link.setTouched(true), link.setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-')))} />
+          <input className="ltr" maxLength={ACCOUNT_LIMITS.slugMax} value={touched ? slug : link.shown} onChange={(e) => (link.setTouched(true), link.setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-')))} />
         </div>
         <span className={`hint ${check && !check.free ? 'px-bad' : ''}`}>{check ? (check.free ? t('shop.acc.linkFree') : check.reason) : t('shop.acc.linkHint')}</span>
         <span className="hint px-slug-forever">
@@ -581,11 +585,11 @@ export function Signup({ referral, kind: chosen }: { referral?: string; kind?: '
         {partner && <StoreNameFields name={storeName} setName={setStoreName} link={link} label={tk('name')} placeholder={tk('namePh')} linkLabel={tk('link')} />}
         <label className="field">
           <span className="lab">{t('auth.fullName')}</span>
-          <input required minLength={2} maxLength={80} autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={t('auth.fullNamePh')} />
+          <input required minLength={ACCOUNT_LIMITS.nameMin} maxLength={ACCOUNT_LIMITS.nameMax} autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={t('auth.fullNamePh')} />
         </label>
         <label className="field">
           <span className="lab">{t('login.email')}</span>
-          <input type="email" dir="ltr" required maxLength={200} autoComplete="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="vous@exemple.com" />
+          <input type="email" dir="ltr" required maxLength={ACCOUNT_LIMITS.emailMax} autoComplete="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="vous@exemple.com" />
         </label>
         <label className="field">
           <span className="lab">{t('auth.phone')}</span>
@@ -594,7 +598,7 @@ export function Signup({ referral, kind: chosen }: { referral?: string; kind?: '
             inputMode="tel"
             required
             minLength={9}
-            maxLength={30}
+            maxLength={ACCOUNT_LIMITS.phoneMax}
             autoComplete="tel"
             value={f.phone}
             onChange={(e) => {
@@ -621,10 +625,10 @@ export function Signup({ referral, kind: chosen }: { referral?: string; kind?: '
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   required
-                  pattern="[0-9]{6}"
-                  maxLength={6}
+                  pattern={CODE_PATTERN}
+                  maxLength={ACCOUNT_LIMITS.phoneCodeDigits}
                   value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, ACCOUNT_LIMITS.phoneCodeDigits))}
                   placeholder="••••••"
                 />
                 <span className="hint">{t('auth.codeHint', { min: Math.round(codeSent.ttl / 60) })}</span>
@@ -634,13 +638,13 @@ export function Signup({ referral, kind: chosen }: { referral?: string; kind?: '
         )}
         <label className="field">
           <span className="lab">{t('login.password')}</span>
-          <PasswordInput required minLength={8} maxLength={200} autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+          <PasswordInput required minLength={ACCOUNT_LIMITS.passwordMin} maxLength={ACCOUNT_LIMITS.passwordMax} autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
           <span className={`pxa-hint${f.password.length >= 8 ? ' ok' : ''}`}>
             <i /> {t('auth.pwMin')}
           </span>
         </label>
         {error && <p className="form-err">{error}</p>}
-        <button className="pxa-submit" disabled={busy || !!check.problem || (partner && link.taken) || (!!info?.phoneCode && (!codeSent || code.length !== 6))}>
+        <button className="pxa-submit" disabled={busy || !!check.problem || (partner && link.taken) || (!!info?.phoneCode && (!codeSent || code.length !== ACCOUNT_LIMITS.phoneCodeDigits))}>
           {busy ? '…' : partner ? tk('signupSubmit') : t('auth.createAccount')}
         </button>
         <p className="pxa-legalnote">
