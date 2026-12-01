@@ -1025,8 +1025,8 @@ function StatusMenu({ order, busy, error, pending, onPick, onConfirmAttempt }: {
           {rightOn('act:orders.cancel') && (
             <>
               <div className="qd6-msep" />
+              {/* « Panier abandonné » is only a reason inside « Annulée », never its own line here (the owner, 1 Dec 2026) */}
               {item('ban', 'c-bad', label('cancelled'), t('confirmation.d6.reason'), () => pickAsk('cancelled'))}
-              {item('cart', 'c-bad', t('status.cancelReason.abandoned_cart'), null, () => { pickAsk('cancelled'); setReason('abandoned_cart'); })}
               {item('xcircle', 'c-off', label('wrong_number'), null, () => direct('wrong_number'))}
               {item('copy', 'c-off', label('duplicate'), null, () => direct('duplicate'))}
               {item('alert', 'c-off', label('fake'), null, () => pickAsk('fake'))}
