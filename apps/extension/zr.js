@@ -216,11 +216,12 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 svg.mk { stroke: none; }
 button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
 button:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
-.bub { position: fixed; left: 22px; bottom: 22px; width: 58px; height: 58px; border-radius: 50%; background: #fff; display: grid; place-items: center;
-  box-shadow: 0 10px 26px rgba(8,14,28,.38), 0 2px 6px rgba(8,14,28,.2); transition: transform .18s cubic-bezier(.2,.8,.2,1); }
+/* the bubble is Pilotix's app icon itself (the owner's ask, 1 Dec 2026: no white circle, just the logo) */
+.bub { position: fixed; left: 22px; bottom: 22px; width: 56px; height: 56px; border-radius: 12px; display: block;
+  box-shadow: 0 10px 24px rgba(8,14,28,.38), 0 2px 6px rgba(8,14,28,.22); transition: transform .18s cubic-bezier(.2,.8,.2,1); }
 .bub:hover { transform: translateY(-2px); }
-.bub svg.mk { width: 40px; height: 40px; }
-.bub .bd { position: absolute; top: -3px; right: -3px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #C2372F; color: #fff;
+.bub svg.mk { width: 56px; height: 56px; display: block; }
+.bub .bd { position: absolute; top: -7px; right: -7px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #C2372F; color: #fff;
   font-size: 12.5px; font-weight: 700; display: grid; place-items: center; border: 2px solid #fff; }
 .bub .bd.ok { background: #17834A; }
 .bub .bd.wait { background: #5F6673; }

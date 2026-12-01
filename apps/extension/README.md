@@ -157,7 +157,7 @@ whatsapp.js (WhatsApp Web) ◀─ tabs.sendMessage 'attach' ── wa.js
 
 ## Files
 
-- `manifest.json`: Manifest V3, version 2.1.0.
+- `manifest.json`: Manifest V3, version 2.1.1.
 - `background.js`: the service worker (search queue, Facebook tab, reading, pictures, Pilotix addresses, asking the
   open Pilotix tab); imports `wa.js` (Envoyer photos) and `actions.js`.
 - `bridge.js`: on Pilotix pages. `whatsapp.js`: on WhatsApp Web (pastes the photos and the message). `wa-card.js` +
