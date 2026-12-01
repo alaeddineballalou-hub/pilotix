@@ -73,7 +73,9 @@
     "errors_other": "{{count}} steps failed",
     "partial": "Ads not seen again were not marked “stopped”: search again when every step goes through.",
     "limited_one": "Daily limit reached after {{count}} keyword: {{found}} ads read. The other keywords go tomorrow ({{max}} searches a day).",
-    "limited_other": "Daily limit reached after {{count}} keywords: {{found}} ads read. The other keywords go tomorrow ({{max}} searches a day)."
+    "limited_other": "Daily limit reached after {{count}} keywords: {{found}} ads read. The other keywords go tomorrow ({{max}} searches a day).",
+    "skipped_one": "{{n}} ad from another country left out (market: {{market}}).",
+    "skipped_other": "{{n}} ads from other countries left out (market: {{market}})."
   },
   "prog": {
     "kw": "Keyword {{i}}/{{n}} · <b>{{q}}</b> — {{step}}",
@@ -445,7 +447,18 @@
     "pilotixFull": "Today’s {{max}} searches are done: more tomorrow.",
     "pilotixToday": "Today: {{used}} / {{max}} searches",
     "pilotixOff": "Pilotix search is not ready yet: use the Chrome extension (free) in the meantime.",
-    "dailyHelpPilotix": "Pilotix search: the server searches the included products’ keywords once a day and tells you what changed. The scan counts in your {{max}} searches of the day."
+    "dailyHelpPilotix": "Pilotix search: the server searches the included products’ keywords once a day and tells you what changed. The scan counts in your {{max}} searches of the day.",
+    "market": "Market spied on",
+    "marketHint": "Pilotix searches this country’s ads and leaves out the ones that plainly sell elsewhere (prices in DH or €, a .ma site, a +212 number…). An ad that says nothing of its country is kept.",
+    "markets": {
+      "DZ": "Algeria",
+      "MA": "Morocco",
+      "TN": "Tunisia",
+      "EG": "Egypt",
+      "SA": "Saudi Arabia",
+      "AE": "United Arab Emirates",
+      "FR": "France"
+    }
   },
   "ext": {
     "title": "Pilotix Chrome extension",

@@ -12,12 +12,13 @@
 // Claude (the Dellal key, or the page's Claude in the preview) reads them: relevance, hook, angle, offer, and a brief.
 // The browser preview has seeded ads (seeds/spy.ts) and no network.
 import { z } from 'zod';
-import { SPY_NICHE_OTHER, type SpyNiche } from '@pilotix/shared';
+import { isSpyMarket, SPY_MARKET_DEFAULT, SPY_MARKETS, SPY_NICHE_OTHER, type SpyMarket, type SpyNiche } from '@pilotix/shared';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc, publicApi } from '../rpc';
 import { getRaw, setRaw } from './admin';
 import { AiRequest, AiResponse, aiKeyed, dellalSettings, PILOT_CHEAP_MODEL, pilotOn } from './dellal';
 import { spyPlatformConfig, spyPlatformTools, spySearchesToday, takeSpySearch } from '../platform/spykey';
+import { outsideMarket } from './spymarket';
 
 // ---------------------------------------------------------------- settings and secrets
 export const SPY_SOURCES = ['extension', 'pilotix', 'scrapecreators', 'searchapi'] as const;
@@ -41,12 +42,22 @@ export interface SpySettings {
   ownPages: string;
   /** most ads kept per keyword and search */
   maxPerKeyword: number;
+  /**
+   * the country AI Spy looks at (Algeria by default, 1 Dec 2026): Facebook's library is searched there, and an ad that
+   * plainly sells to another country is left out of the searches and of the lists (spymarket.ts)
+   */
+  market: SpyMarket;
 }
-export const DEFAULT_SPY: SpySettings = { source: 'extension', dailyScan: false, scanHour: 6, ownPages: '', maxPerKeyword: 30 };
+export const DEFAULT_SPY: SpySettings = { source: 'extension', dailyScan: false, scanHour: 6, ownPages: '', maxPerKeyword: 30, market: SPY_MARKET_DEFAULT };
 
 export async function spySettings(db: Db): Promise<SpySettings> {
-  return { ...DEFAULT_SPY, ...(await getRaw<Partial<SpySettings>>(db, 'spy', {})) };
+  const s = { ...DEFAULT_SPY, ...(await getRaw<Partial<SpySettings>>(db, 'spy', {})) };
+  return isSpyMarket(s.market) ? s : { ...s, market: SPY_MARKET_DEFAULT };
 }
+
+/** An ad nobody sorted that plainly sells to another country than the shop's market: not shown (a person's sorting stays). */
+const outside = (r: any, market: SpyMarket) =>
+  !r.own && (r.tag === null || r.tag === undefined) && outsideMarket({ body: r.body, title: r.title, linkUrl: r.link_url, pageName: r.page_name }, market);
 const spyKey = async (db: Db, s: SpyPaidSource) => (await getRaw<string>(db, SPY_SECRETS[s], '')) || '';
 
 /**
@@ -665,8 +676,9 @@ async function toSort(ctx: Ctx, productId: number): Promise<SpyAd[]> {
   );
   const now = ctx.now();
   const api = publicApi(ctx);
+  const { market } = await spySettings(ctx.db);
   return rows
-    .filter((r: any) => !comps.has(pageKeyOf(r)))
+    .filter((r: any) => !comps.has(pageKeyOf(r)) && !outside(r, market))
     .map((r: any) => rowToAd(r, now, comps, 0, api))
     .sort((a: SpyAd, b: SpyAd) => Number(!!b.changed) - Number(!!a.changed) || Date.parse(b.firstSeen) - Date.parse(a.firstSeen) || b.score - a.score);
 }
@@ -731,6 +743,25 @@ export async function sortAds(ctx: Ctx, i: { productId: number; gkeys: string[];
   // the briefs read the lists again
   await ctx.db.query(`UPDATE spy_watch SET brief = NULL WHERE product_id = ANY($1)`, [[i.productId, ...(i.toProductId ? [i.toProductId] : [])]]);
   return { sorted: gkeys.length, moved };
+}
+
+/**
+ * An ad kept on the wrong product from Facebook's library changes product (the bar's product menu, 1 Dec 2026): it stays
+ * on the old product hidden (MOVED, so that product's next search does not bring it back), its shop stays a competitor
+ * of the old product only while another of its ads is sorted there, and a follow made for the old product goes to the new.
+ */
+async function leaveProduct(ctx: Ctx, from: number, to: number, old: { gkey: unknown; page_id?: unknown; page_name?: unknown }): Promise<void> {
+  const at = new Date(ctx.now()).toISOString();
+  const pk = pageKeyOf(old);
+  // all or nothing (asked again, the ad is MOVED already: nothing more happens)
+  await ctx.db.tx(async (tx) => {
+    await tx.query(`UPDATE spy_ads SET tag = '${MOVED}', relevant = false, same = NULL, sorted_at = $3, changed = NULL, kept_at = NULL WHERE product_id = $1 AND gkey = $2`, [from, str(old.gkey), at]);
+    const sorted = await tx.query(`SELECT page_id, page_name FROM spy_ads WHERE product_id = $1 AND NOT own AND tag IS NOT NULL AND tag NOT IN ('other', 'nohave', '${MOVED}')`, [from]);
+    if (!sorted.some((r: any) => pageKeyOf(r) === pk)) await tx.query(`DELETE FROM spy_comp WHERE product_id = $1 AND page_key = $2`, [from, pk]);
+    const moved = await tx.query(`UPDATE spy_follow SET product_id = $3 WHERE page_key = $1 AND product_id = $2 RETURNING page_name`, [pk, from, to]);
+    if (moved.length) await addComp({ ...ctx, db: tx }, to, pk, str(moved[0].page_name), 'manual');
+    await tx.query(`UPDATE spy_watch SET brief = NULL WHERE product_id = ANY($1)`, [[from, to]]);
+  });
 }
 
 /**
@@ -848,7 +879,12 @@ async function productAds(ctx: Ctx, productId: number, opts: { hidden?: boolean 
   const rows = await ctx.db.query(
     `SELECT * FROM spy_ads WHERE product_id = $1 ${opts.hidden ? `AND tag IS DISTINCT FROM '${MOVED}'` : 'AND relevant IS NOT FALSE'} ORDER BY last_seen DESC LIMIT 400`,
     [productId],
-  );
+  ).then(async (all) => {
+    if (opts.hidden) return all;
+    // an ad of another country found before the market was chosen: out of the lists, the score and the AI's reading
+    const { market } = await spySettings(ctx.db);
+    return all.filter((r: any) => !outside(r, market));
+  });
   const now = ctx.now();
   const followed = await followedKeys(ctx, productId);
   const api = publicApi(ctx);
@@ -911,6 +947,8 @@ interface Ingested {
   added: number;
   updated: number;
   gkeys: string[];
+  /** left out: they plainly sell to another country than the shop's market (a search only) */
+  skipped: number;
 }
 
 /** The shop's own pages and sites (Réglages), and the landing pages' address. */
@@ -936,8 +974,12 @@ function ownMatcher(s: SpySettings, publicUrl?: string) {
 export async function ingestAds(ctx: Ctx, productId: number, source: string, keyword: string | null, raw: RawAd[]): Promise<Ingested> {
   const s = await spySettings(ctx.db);
   const isOwn = ownMatcher(s, ctx.server?.publicUrl);
+  // a search keeps the ads of the shop's market only (Algeria by default): one that plainly sells to another country is
+  // left out. An ad a person keeps from Facebook's library itself (the extension's bar) is never left out: they chose it.
+  const all = raw.slice(0, 400);
+  const list = source === 'library' ? all : all.filter((a) => isOwn(a) || !outsideMarket(a, s.market));
   const groups = new Map<string, { ad: RawAd; ids: string[]; copies: number; start: number | null; media: string | null; video: string | null }>();
-  for (const a of raw.slice(0, 400)) {
+  for (const a of list) {
     const k = groupKey(a);
     const g = groups.get(k);
     const start = a.startedAt ?? null;
@@ -958,7 +1000,7 @@ export async function ingestAds(ctx: Ctx, productId: number, source: string, key
   }
   const followed = await followedKeys(ctx, productId);
   const now = new Date(ctx.now()).toISOString();
-  const out: Ingested = { added: 0, updated: 0, gkeys: [] };
+  const out: Ingested = { added: 0, updated: 0, gkeys: [], skipped: all.length - list.length };
   // each Facebook id of this search belongs to one creative (its text)
   const groupOfId = new Map<string, string>();
   for (const [k, g] of groups) for (const id of g.ids) groupOfId.set(id, k);
@@ -1485,11 +1527,11 @@ async function sitePrice(ctx: Ctx, i: z.output<typeof SitePriceInput>): Promise<
 }
 
 /** One keyword with the first tool that answers: Pilotix's backup takes over when its main tool fails. */
-async function searchOne(spy: SpyServer, tools: Tool[], a: { query: string; max: number }, ctx: Ctx): Promise<SpySearchResult & { tool: SpyPaidSource }> {
+async function searchOne(spy: SpyServer, tools: Tool[], a: { query: string; max: number; country: SpyMarket }, ctx: Ctx): Promise<SpySearchResult & { tool: SpyPaidSource }> {
   let last: unknown = null;
   for (const t of tools) {
     try {
-      return { ...(await spy('search', { source: t.tool, key: t.key, query: a.query, country: 'DZ', max: a.max }, ctx)), tool: t.tool };
+      return { ...(await spy('search', { source: t.tool, key: t.key, query: a.query, country: a.country, max: a.max }, ctx)), tool: t.tool };
     } catch (e) {
       last = e;
     }
@@ -1505,6 +1547,8 @@ export interface SpyPaidResult {
   analyzed: number;
   /** Pilotix's key: the shop's daily limit stopped the search before its last keyword (null: no limit here) */
   limited: boolean;
+  /** ads left out: they plainly sell to another country than the shop's market */
+  skipped: number;
   quota: { used: number; max: number } | null;
 }
 
@@ -1529,6 +1573,7 @@ async function searchPaid(ctx: Ctx, productId: number): Promise<SpyPaidResult> {
   const since = new Date(ctx.now()).toISOString();
   let found = 0;
   let added = 0;
+  let skipped = 0;
   let limited = false;
   const done: SpyKeyword[] = [];
   for (const k of kws.slice(0, 10)) {
@@ -1536,21 +1581,22 @@ async function searchPaid(ctx: Ctx, productId: number): Promise<SpyPaidResult> {
       limited = true;
       break;
     }
-    const r = await searchOne(spy, tools, { query: k.q, max: s.maxPerKeyword }, ctx);
+    const r = await searchOne(spy, tools, { query: k.q, max: s.maxPerKeyword, country: s.market }, ctx);
     const ing = await ingestAds(ctx, productId, r.tool, k.q, r.ads);
-    found += r.ads.length;
+    found += r.ads.length - ing.skipped;
     added += ing.added;
+    skipped += ing.skipped;
     done.push({ ...k, count: r.count ?? r.ads.length, at: since });
   }
   const quota = conf && ctx.shop ? { used: (await spySearchesToday(ctx.t!, ctx.now(), ctx.shop.id)).searches, max: conf.perShopDay } : null;
-  if (!done.length) return { keywords: 0, found: 0, added: 0, stopped: 0, analyzed: 0, limited, quota };
+  if (!done.length) return { keywords: 0, found: 0, added: 0, stopped: 0, analyzed: 0, limited, skipped, quota };
   // each searched keyword gets its new count; the others stay as they were, in their place
   await saveKeywords(ctx.db, productId, kws.map((k) => done.find((d) => d.q.toLowerCase() === k.q.toLowerCase()) ?? k));
   const fin = limited ? { stopped: 0 } : await finishSearch(ctx, productId, since);
   await enrich(ctx, productId);
   const an = await analyze(ctx, productId);
   await ctx.db.query(`UPDATE spy_watch SET brief = NULL WHERE product_id = $1`, [productId]);
-  return { keywords: done.length, found, added, stopped: fin.stopped, analyzed: an.analyzed, limited, quota };
+  return { keywords: done.length, found, added, stopped: fin.stopped, analyzed: an.analyzed, limited, skipped, quota };
 }
 
 // ---------------------------------------------------------------- findings (all products)
@@ -1634,6 +1680,7 @@ const SettingsInput = z.object({
   scanHour: z.number().int().min(0).max(23),
   ownPages: z.string().max(2000),
   maxPerKeyword: z.number().int().min(5).max(100).default(30),
+  market: z.enum(SPY_MARKETS).default(SPY_MARKET_DEFAULT),
   /** a new key ('' = keep the stored one, null = remove it) */
   keys: z.object({ scrapecreators: z.string().max(400).nullish(), searchapi: z.string().max(400).nullish() }).default({}),
 });
@@ -1669,6 +1716,8 @@ export const spyProcs = {
       brief: (w?.brief as SpyBrief | null) ?? null,
       events: events.map((e: any) => ({ id: num(e.id), at: iso(e.at), kind: str(e.kind) as 'new_ad' | 'stopped' | 'price', page: str(e.page_name), gkey: e.gkey ?? null, data: e.data ?? {} })),
       source: s.source,
+      /** the country searched (the extension's search in the person's Chrome too) */
+      market: s.market,
       /** the search can run: Pilotix's search is ready, or the shop's own key is there (the extension: always) */
       hasKey: s.source === 'pilotix' ? !!quota?.ready : isPaid(s.source) ? (await toolsOf(ctx, s)).length > 0 : true,
       /** Pilotix's key: this shop's searches today and its daily limit (null: no control room) */
@@ -1764,7 +1813,7 @@ export const spyProcs = {
     const at = new Date(ctx.now()).toISOString();
     const k = list.find((x) => x.q.toLowerCase() === i.keyword.toLowerCase());
     await saveKeywords(ctx.db, i.productId, k ? list.map((x) => (x === k ? { ...x, count: i.count ?? i.ads.length, at } : x)) : [...list, { q: i.keyword, lang: 'fr', count: i.count ?? i.ads.length, at }]);
-    return { added: r.added, updated: r.updated };
+    return { added: r.added, updated: r.updated, skipped: r.skipped };
   }),
 
   /** Extension: the search of every keyword is over (what was not seen again has stopped; pictures, sites and Claude). */
@@ -1866,12 +1915,24 @@ export const spyProcs = {
   /**
    * One ad of Facebook's ad library kept in AI Spy from the library itself (the extension's buttons): for the product
    * chosen, with the person's tag (else the AI reads it now, when the shop has AI), and its page followed when asked.
+   * With fromProductId (1 Dec 2026: the bar's product menu on an ad already kept): the ad changes product, as « Autre
+   * produit » does in AI Spy: kept on the new one with the tag chosen, hidden on the old one (MOVED).
    */
   'spy.libraryAd': proc(
     ['marketer'],
-    z.object({ productId: id, ad: RawAdSchema, tag: z.string().min(1).max(40).nullable().default(null), follow: z.boolean().optional() }),
+    z.object({ productId: id, ad: RawAdSchema, tag: z.string().min(1).max(40).nullable().default(null), follow: z.boolean().optional(), fromProductId: id.nullable().optional() }),
     async (ctx, i) => {
       await productRow(ctx.db, i.productId, ctx.now());
+      // the ad on the product it leaves, read before anything changes (none: it is simply kept on the new product)
+      const from = i.fromProductId && i.fromProductId !== i.productId ? i.fromProductId : null;
+      const old = from
+        ? ((
+            await ctx.db.query(
+              `SELECT gkey, page_id, page_name FROM spy_ads WHERE product_id = $1 AND (ad_id = $2 OR ad_ids && ARRAY[$2]::text[]) AND NOT own AND tag IS DISTINCT FROM '${MOVED}' LIMIT 1`,
+              [from, i.ad.id],
+            )
+          )[0] ?? null)
+        : null;
       const r = await ingestAds(ctx, i.productId, 'library', null, [i.ad]);
       const gkey = r.gkeys[0];
       if (!gkey) throw bad('Pub illisible');
@@ -1894,8 +1955,9 @@ export const spyProcs = {
         );
       // a page followed from the library is a competitor of the product chosen there (each product its own list)
       if (i.follow === true) await addComp(ctx, i.productId, pageKey, i.ad.pageName, 'manual');
+      if (from && old) await leaveProduct(ctx, from, i.productId, old);
       const row = (await ctx.db.query(`SELECT tag, relevant, same FROM spy_ads WHERE product_id = $1 AND gkey = $2`, [i.productId, gkey]))[0];
-      return { gkey, pageKey, added: r.added > 0, ...tagOf(row ?? {}), followed: (await followedKeys(ctx, i.productId)).has(pageKey) };
+      return { gkey, pageKey, added: r.added > 0, ...tagOf(row ?? {}), followed: (await followedKeys(ctx, i.productId)).has(pageKey), moved: !!(from && old) };
     },
   ),
 

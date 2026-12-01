@@ -89,6 +89,9 @@ function useSearch() {
   useEffect(() => () => ctrl.current?.abort(), []);
 
   /** Extension: each keyword in the user's Chrome, then spy.ingest; at the end spy.finish, Claude and the brief. */
+  /** the ads of other countries left out (the shop's market, AI Spy › Réglages): said after the search */
+  const skippedNote = (skipped: number, market: View['market']) => (skipped > 0 ? ` ${t('spy.search.skipped', { count: skipped, n: n(skipped), market: t(`spy.set.markets.${market}`) })}` : '');
+
   const viaExtension = async (v: View, max: number) => {
     const productId = v.product.id;
     const ext = await detectExtension();
@@ -108,19 +111,21 @@ function useSearch() {
     const errs: KwError[] = [];
     let found = 0;
     let added = 0;
+    let skipped = 0;
     let done = 0;
     for (let i = 0; i < kws.length && !ac.signal.aborted; i++) {
       const q = kws[i].q;
       const at = (step: ExtStep | 'save') => setProg({ k: 'kw', i: i + 1, n: kws.length, q, step });
       at('open');
       try {
-        const r = await extensionSearch(q, { country: 'DZ', max, signal: ac.signal, onProgress: at });
+        const r = await extensionSearch(q, { country: v.market, max, signal: ac.signal, onProgress: at });
         at('save');
         const ads = r.ads.map(cleanAd).filter((a): a is RawAd => a !== null).slice(0, 200);
         const count = r.count === null || !isFinite(r.count) ? null : Math.max(0, Math.round(r.count));
         const ing = await rpc('spy.ingest', { productId, keyword: q, count, ads });
-        found += ads.length;
+        found += ads.length - ing.skipped;
         added += ing.added;
+        skipped += ing.skipped;
         done++;
         void qc.invalidateQueries({ queryKey: ['spy.view'] });
       } catch (e) {
@@ -145,7 +150,7 @@ function useSearch() {
       await rpc('spy.brief', { productId, refresh: true }).catch((e: Error) => errs.push({ q: t('spy.prog.brief'), message: e.message }));
     }
     setErrors(errs);
-    if (done) toast(t('spy.search.done', { found: n(found), added: n(added), count: done }), errs.length ? 'info' : 'ok', 6000);
+    if (done) toast(t('spy.search.done', { found: n(found), added: n(added), count: done }) + skippedNote(skipped, v.market), errs.length ? 'info' : 'ok', 6000);
     else toast(t('spy.search.failed'), 'bad', 6000);
   };
 
@@ -168,7 +173,7 @@ function useSearch() {
     setProg({ k: 'brief' });
     await rpc('spy.brief', { productId, refresh: true }).catch(() => null);
     if (r.limited) toast(t('spy.search.limited', { count: r.keywords, found: n(r.found), max: n(r.quota?.max ?? 0) }), 'info', 9000);
-    else toast(t('spy.search.donePaid', { found: n(r.found), added: n(r.added), stopped: n(r.stopped) }), 'ok', 6000);
+    else toast(t('spy.search.donePaid', { found: n(r.found), added: n(r.added), stopped: n(r.stopped) }) + skippedNote(r.skipped, v.market), 'ok', 6000);
   };
 
   const run = async (v: View, max: number) => {

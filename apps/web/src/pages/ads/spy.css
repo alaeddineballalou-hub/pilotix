@@ -312,6 +312,9 @@ html[data-theme="dark"] .spy { --spy-or-3: #F7B955; --spy-fb: #6EA8FF; --spy-gol
 .spy-set { display: flex; flex-direction: column; gap: 16px; }
 .spy-sources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .spy-sources.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* « Marché espionné »: the country searched, under the sources */
+.spy-market { margin-top: 14px; max-width: 420px; }
+.spy-market select { width: 100%; }
 @media (max-width: 1000px) { .spy-sources, .spy-sources.two { grid-template-columns: minmax(0, 1fr); } }
 .spy-scard { border: 1.5px solid var(--line); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--raise); min-width: 0; }
 .spy-scard.on { border-color: var(--spy-or-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--spy-or) 22%, transparent); }

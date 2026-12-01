@@ -134,7 +134,8 @@ test('extension: copies are grouped, own ads recognised, stopped ads and followe
   ];
   await c('spy.follow', mk, { pageKey: 'p-Other', pageName: 'Other', productId: bib, on: true });
   const r = await c('spy.ingest', mk, { productId: bib, keyword: 'biberon', count: 41, ads });
-  assert.deepEqual(r, { added: 3, updated: 0 });
+  // all of them Algerian (DA, دج, maboutique.dz) or saying nothing of their country: none left out
+  assert.deepEqual(r, { added: 3, updated: 0, skipped: 0 });
   await c('spy.finish', mk, { productId: bib, since: since1 });
   let v = await c('spy.view', mk, { productId: bib });
   const rival = v.ads.find((a) => a.pageName === 'Rival')!;
@@ -819,4 +820,66 @@ test('niches: Pilotix reads a product’s niche from its name; the shop can choo
   assert.deepEqual([set.niche, set.nicheSet], ['Voyage', true]);
   const back = await c('spy.niche', mk, { productId: lit, niche: null });
   assert.deepEqual([back.niche, back.nicheSet], ['Sommeil', false]);
+});
+
+test('the library bar: an ad kept on the wrong product changes product (hidden on the old one, its follow goes with it)', async () => {
+  const lit = Number((await db.query(`SELECT id FROM products WHERE sku = 'PX-LIT'`))[0].id);
+  const text = 'Poussette double sens 15900 DA';
+  const raw = fromLibrary(item('880000001', 'Wrong Shop', text, { page_id: 'p-wrong-1', snapshot: { page_name: 'Wrong Shop', body: { text }, link_url: 'https://wrong.shop-test.dz/p', cards: [] } })) as RawAd;
+  // kept on the wrong product as « Ressemble », its shop followed (1 Dec 2026: « Pouf bébé ourson » for a poussette)
+  const r1 = await c('spy.libraryAd', mk, { productId: lit, ad: raw, tag: 'like', follow: true });
+  assert.equal(r1.followed, true);
+  assert.ok((await c('spy.comps', mk, { productId: lit })).comps.some((x) => x.pageKey === r1.pageKey));
+  // the bar's product menu: the right product, then a tag
+  const r2 = await c('spy.libraryAd', mk, { productId: pou, ad: raw, tag: 'same', fromProductId: lit });
+  assert.deepEqual([r2.tag, r2.tagBy, r2.moved, r2.followed], ['same', 'person', true, true]);
+  const info = await c('spy.libraryInfo', mk, { adIds: ['880000001'] });
+  assert.deepEqual(
+    info.ads.map((a) => [a.productId, a.tag]),
+    [[pou, 'same']],
+  );
+  // gone from the old product (its list, its competitors), a competitor of the new one, its follow with it
+  assert.ok(!(await c('spy.view', mk, { productId: lit })).ads.some((a) => a.adId === '880000001'));
+  assert.ok(!(await c('spy.comps', mk, { productId: lit })).comps.some((x) => x.pageKey === r1.pageKey));
+  assert.ok((await c('spy.comps', mk, { productId: pou })).comps.some((x) => x.pageKey === r1.pageKey));
+  assert.equal((await c('spy.followed', mk, {})).pages.find((p) => p.pageKey === r1.pageKey)?.productId, pou);
+  // the old product's next search does not bring it back
+  await c('spy.ingest', mk, { productId: lit, keyword: 'lit wrong', count: 1, ads: [raw] });
+  assert.ok(!(await c('spy.view', mk, { productId: lit })).ads.some((a) => a.adId === '880000001'));
+  // the same product again, or an ad never kept on the old one: simply kept, nothing moved
+  const r3 = await c('spy.libraryAd', mk, { productId: pou, ad: raw, tag: 'like', fromProductId: pou });
+  assert.deepEqual([r3.tag, r3.moved], ['like', false]);
+  const r4 = await c('spy.libraryAd', mk, { productId: pou, ad: { ...raw, id: '880000002', body: 'Autre poussette 9900 DA' }, tag: 'same', fromProductId: lit });
+  assert.deepEqual([r4.added, r4.moved], [true, false]);
+});
+
+test('the market (Algeria by default): a search leaves out the ads that plainly sell to another country, the lists too', async () => {
+  const before = (await c('spy.settings.get', admin, {})).settings;
+  assert.equal(before.market, 'DZ');
+  const ad = (id: string, page: string, text: string, link: string) =>
+    fromLibrary(item(id, page, text, { page_id: `p-${page}`, snapshot: { page_name: page, body: { text }, link_url: link, cards: [] } })) as RawAd;
+  const ads = [
+    ad('890000001', 'Alger Shop', 'Biberon anti-colique 1900 DA, livraison 58 wilayas', 'https://alger.shop-test.dz/b'),
+    ad('890000002', 'Casa Shop', 'Biberon anti-colique 59 DH livraison gratuite', 'https://casa-shop.ma/b'),
+    ad('890000003', 'Calme Shop', 'Biberon anti-colique, commandez maintenant', 'https://calme.example.app/b'),
+  ];
+  const mine = (v: { ads: { pageName: string }[] }) => v.ads.map((a) => a.pageName).filter((n) => ads.some((x) => x.pageName === n)).sort();
+  const r = await c('spy.ingest', mk, { productId: bib, keyword: 'biberon marché', count: 3, ads });
+  assert.deepEqual([r.added, r.skipped], [2, 1]);
+  assert.deepEqual(mine(await c('spy.view', mk, { productId: bib })), ['Alger Shop', 'Calme Shop']);
+  // a person keeps the Moroccan ad from Facebook's library itself: they chose it, it is kept
+  const kept = await c('spy.libraryAd', mk, { productId: bib, ad: ads[1], tag: 'like' });
+  assert.equal(kept.added, true);
+  assert.deepEqual(mine(await c('spy.view', mk, { productId: bib })), ['Alger Shop', 'Calme Shop', 'Casa Shop']);
+  // the shop chooses Morocco: the Algerian ad is left out of the search and of the lists (nobody sorted it)
+  await c('spy.settings.save', admin, { ...before, market: 'MA', keys: {} });
+  assert.equal((await c('spy.settings.get', admin, {})).settings.market, 'MA');
+  const r2 = await c('spy.ingest', mk, { productId: bib, keyword: 'biberon marché', count: 3, ads });
+  assert.equal(r2.skipped, 1);
+  assert.deepEqual(mine(await c('spy.view', mk, { productId: bib })), ['Calme Shop', 'Casa Shop']);
+  assert.ok(!(await c('spy.tous', mk, { productId: bib })).ads.some((a) => a.pageName === 'Alger Shop'));
+  // only a country of the list
+  await assert.rejects(c('spy.settings.save', admin, { ...before, market: 'US' as never, keys: {} }));
+  await c('spy.settings.save', admin, { ...before, keys: {} });
+  assert.deepEqual(mine(await c('spy.view', mk, { productId: bib })), ['Alger Shop', 'Calme Shop', 'Casa Shop']);
 });

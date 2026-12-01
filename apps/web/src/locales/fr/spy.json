@@ -73,7 +73,9 @@
     "errors_other": "{{count}} étapes n’ont pas abouti",
     "partial": "Les pubs non revues n’ont pas été marquées « arrêtées » : relancez la recherche quand tout passe.",
     "limited_one": "Limite du jour atteinte après {{count}} mot-clé : {{found}} pubs lues. Les autres mots-clés passent demain ({{max}} recherches par jour).",
-    "limited_other": "Limite du jour atteinte après {{count}} mots-clés : {{found}} pubs lues. Les autres mots-clés passent demain ({{max}} recherches par jour)."
+    "limited_other": "Limite du jour atteinte après {{count}} mots-clés : {{found}} pubs lues. Les autres mots-clés passent demain ({{max}} recherches par jour).",
+    "skipped_one": "{{n}} pub d’un autre pays laissée de côté (marché : {{market}}).",
+    "skipped_other": "{{n}} pubs d’autres pays laissées de côté (marché : {{market}})."
   },
   "prog": {
     "kw": "Mot-clé {{i}}/{{n}} · <b>{{q}}</b> — {{step}}",
@@ -445,7 +447,18 @@
     "pilotixFull": "Les {{max}} recherches du jour sont faites : la suite demain.",
     "pilotixToday": "Aujourd’hui : {{used}} / {{max}} recherches",
     "pilotixOff": "La Recherche Pilotix n’est pas encore prête : en attendant, utilisez l’extension Chrome (gratuite).",
-    "dailyHelpPilotix": "Recherche Pilotix : le serveur cherche les mots-clés des produits inclus une fois par jour et vous prévient des changements. Le scan compte dans vos {{max}} recherches du jour."
+    "dailyHelpPilotix": "Recherche Pilotix : le serveur cherche les mots-clés des produits inclus une fois par jour et vous prévient des changements. Le scan compte dans vos {{max}} recherches du jour.",
+    "market": "Marché espionné",
+    "marketHint": "Pilotix cherche les pubs de ce pays et laisse de côté celles qui vendent clairement ailleurs (prix en DH ou en €, site .ma, numéro +212…). Une pub qui ne dit rien de son pays est gardée.",
+    "markets": {
+      "DZ": "Algérie",
+      "MA": "Maroc",
+      "TN": "Tunisie",
+      "EG": "Égypte",
+      "SA": "Arabie saoudite",
+      "AE": "Émirats arabes unis",
+      "FR": "France"
+    }
   },
   "ext": {
     "title": "Extension Chrome Pilotix",

@@ -473,7 +473,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       askPilotix({
         type: 'rpc',
         name: 'spy.libraryAd',
-        input: { productId: Number(msg.productId), ad, tag: typeof msg.tag === 'string' ? msg.tag : null, ...(typeof msg.follow === 'boolean' ? { follow: msg.follow } : {}) },
+        input: {
+          productId: Number(msg.productId),
+          ad,
+          tag: typeof msg.tag === 'string' ? msg.tag : null,
+          ...(typeof msg.follow === 'boolean' ? { follow: msg.follow } : {}),
+          // an ad kept on another product changes product (the bar's menu on an ad already in AI Spy)
+          ...(Number.isInteger(msg.fromProductId) && msg.fromProductId > 0 ? { fromProductId: msg.fromProductId } : {}),
+        },
       }),
     )
     .then(

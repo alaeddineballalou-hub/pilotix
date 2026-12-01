@@ -4,6 +4,7 @@
 // the daily scan, the shop's own pages, how many ads per keyword, whether Claude reads the ads, and how to install the
 // extension. Only admins save.
 import type { SpySource } from '@pilotix/core';
+import { SPY_MARKETS, type SpyMarket } from '@pilotix/shared';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
@@ -129,6 +130,7 @@ function Form({ data }: { data: Out<'spy.settings.get'> }) {
     scanHour: f.scanHour,
     ownPages: f.ownPages.slice(0, 2000),
     maxPerKeyword: Math.max(5, Math.min(100, Math.round(Number(f.maxPerKeyword) || 30))),
+    market: f.market,
   });
   // '' keeps the stored key, null removes it
   const submit = () => save.mutate({ ...values(), keys: { scrapecreators: keys.scrapecreators.trim(), searchapi: keys.searchapi.trim() } });
@@ -173,6 +175,17 @@ function Form({ data }: { data: Out<'spy.settings.get'> }) {
         </div>
         {missingKey && <div className="warnbox">{t('spy.set.missingKey', { name: t(`spy.set.src.${f.source}.name`) })}</div>}
         {pilotixOff && <div className="warnbox">{t('spy.set.pilotixOff')}</div>}
+        <div className="spy-market">
+          <Field label={t('spy.set.market')} hint={t('spy.set.marketHint')}>
+            <select value={f.market} disabled={!admin} onChange={(e) => set('market', e.target.value as SpyMarket)}>
+              {SPY_MARKETS.map((m) => (
+                <option key={m} value={m}>
+                  {t(`spy.set.markets.${m}`)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
       </section>
 
       <div className="spy-setgrid">
