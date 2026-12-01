@@ -13,6 +13,20 @@
     "t": "What we keep",
     "p": "We keep what the service needs: your name, e-mail, phone, your store’s data and a log of logins. A backup is made every night."
   },
+  "sext": {
+    "t": "The Pilotix Chrome extension",
+    "p": "The Pilotix extension for Google Chrome is a tool of your Pilotix store. It has no account of its own: it works only with your Pilotix open in the same Chrome, with your rights. It sends what it reads only to your Pilotix (pilotix.online, direct.pilotix.online or your own Pilotix server’s address), to no other server, and it never sells or shares any data. It loads no code from elsewhere. What it reads, and when:",
+    "steps": [
+      "AI Spy: the public ads of Facebook’s Ad Library and their pictures, when your Pilotix asks or when you click a tag or “Suivre la boutique”.",
+      "Meta Ads Manager: the name and ID of the ads in the table, to show your Pilotix numbers there. It changes nothing there.",
+      "WhatsApp Web: the number of the open chat, to show the customer’s card, never the text of the messages. “Envoyer photos” pastes your products’ photos into the chat; you press send yourself.",
+      "“Lire la page”: the text of the open tab, only when you click, so Pilotix can find the offers and the delivery in it (with Pilotix’s AI when it is on).",
+      "ZR Express Swaps: the tracking number and the boxes of the “Créer une demande de swap” window. “Remplir dans ZR” types in it the name, phone and address of the customer you chose; it never clicks “Continuer”."
+    ],
+    "notes": [
+      "In Chrome it keeps only its settings (for example your Pilotix’s address). What it sends to your store follows the rules of this page; to erase it, see “Deleting your store”. To stop it at once: remove the extension in chrome://extensions."
+    ]
+  },
   "s4": {
     "t": "Free trial and subscription",
     "p": "Each new store gets a free trial. After that, the subscription is paid according to the chosen plan. Without payment, access is locked after a grace period; orders keep coming in and are kept."

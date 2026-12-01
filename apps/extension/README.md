@@ -161,7 +161,7 @@ whatsapp.js (WhatsApp Web) ◀─ tabs.sendMessage 'attach' ── wa.js
 
 ## Files
 
-- `manifest.json`: Manifest V3, version 2.2.1.
+- `manifest.json`: Manifest V3, version 2.2.2.
 - `background.js`: the service worker (search queue, Facebook tab, reading, pictures, Pilotix addresses, asking the
   open Pilotix tab); imports `wa.js` (Envoyer photos) and `actions.js`.
 - `bridge.js`: on Pilotix pages. `whatsapp.js`: on WhatsApp Web (pastes the photos and the message). `wa-card.js` +
@@ -175,7 +175,7 @@ whatsapp.js (WhatsApp Web) ◀─ tabs.sendMessage 'attach' ── wa.js
 - `pictures.js`: small JPEG pictures. `price.js`: what an open page shows and its price in DA. `sites.js`: Pilotix
   addresses.
 - `popup.html`, `popup.js`, `popup.css`: the extension's window.
-- Tests: `npm test` (parse, price, zrform, zrface, and library: the bar on the ad library run in a headless Google Chrome,
+- Tests: `npm test` (parse, price, zrform, zrface, manifest, and library: the bar on the ad library run in a headless Google Chrome,
   skipped without one; `PILOTIX_SHOTS=<folder>` saves its pictures); syntax: `npm run check`.
 - The website's build zips this folder (without `test/` and `package.json`) into `apps/web/public/pilotix.zip`, with
   `pilotix-whatsapp.zip` and `pilotix-spy.zip` as copies for the old links (`node scripts/extension-zips.mjs`). Change
