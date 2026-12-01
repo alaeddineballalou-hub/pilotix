@@ -75,8 +75,9 @@ export function Traiter({ o, reason, tries, own, onClose, start }: { o: Order; r
       onClose={onClose}
       footer={
         <>
+          {/* « Fermer », never « Annuler »: « Annuler » is the alert's button for the customer cancelling (1 Dec 2026) */}
           <button type="button" className="btn ghost" onClick={out && !start ? () => (setOut(null), setMotif('')) : onClose}>
-            {out && !start ? t('common.back') : t('common.cancel')}
+            {out && !start ? t('common.back') : t('common.close')}
           </button>
           {out && (
             <button type="button" className={`btn ${out === 'lost' ? 'danger' : 'primary'}`} disabled={!ready || busy} onClick={go}>
@@ -152,7 +153,7 @@ export function Traiter({ o, reason, tries, own, onClose, start }: { o: Order; r
             <div className="tr-relance on">
               <Icon name={how === 'api' ? 'send' : 'message'} />
               <span>
-                <b>{t(`suivi.tr.relance_${how}`, { name: target?.name ?? o.companyName ?? '' })}</b>
+                <b>{t('suivi.tr.sendFirst', { name: target?.name ?? o.companyName ?? '' })}</b>
                 <small>{t(`suivi.tr.after_${how === 'api' ? 'api' : 'direct'}`, { name: target?.name ?? o.companyName ?? '' })}</small>
               </span>
             </div>
