@@ -1526,7 +1526,8 @@ export async function stuckParcels(ctx: Ctx, ids?: number[], free = false): Prom
  * Left alone: a new alert from the company since, a person's work on the alert (checked again just before), an alert
  * with no « Relivrer » réclamation or nobody who pressed it, one the company really refused (never sent again: no
  * loop). One that cannot be found open at the company still leaves the alerts (it is open there), saying its message
- * is not in it: the réclamation keeps « à renvoyer ». `healed` / `refused`: the orders' numbers; `errors`: per order.
+ * is not in it, as Pilotix's line, never counted « Sauvé » (the relance did not reach the company); the réclamation
+ * keeps « à renvoyer ». `healed` / `refused`: the orders' numbers; `errors`: per order.
  */
 export async function healOpenClaims(ctx: Ctx): Promise<{ healed: string[]; refused: string[]; errors: string[] }> {
   const out = { healed: [] as string[], refused: [] as string[], errors: [] as string[] };
@@ -1573,8 +1574,15 @@ export async function healOpenClaims(ctx: Ctx): Promise<{ healed: string[]; refu
         const note = claim.extId
           ? `Pilotix a revérifié : ${company} a déjà une réclamation ouverte sur ce colis, la relance y est — retour en livraison`
           : `Pilotix a revérifié : ${company} a déjà une réclamation ouverte sur ce colis, mais le message n’y est pas (à renvoyer depuis ${claim.ref}) — retour en livraison`;
-        const as: Ctx = { ...ctx, session: { ...ctx.session, profile: { ...ctx.session.profile, id: who } } };
-        await setFollow(as, FollowInput.parse({ ids: [id], status: 'out_for_delivery', subStatus: 'alert_traitee', note }), { system: true, expect: new Map([[id, 'alert']]), mark: { healed: true } });
+        const back = FollowInput.parse({ ids: [id], status: 'out_for_delivery', subStatus: 'alert_traitee', note });
+        if (claim.extId) {
+          // the relance is at the company: the « Relivrer » of the person who pressed it (his « Commandes sauvées »)
+          const as: Ctx = { ...ctx, session: { ...ctx.session, profile: { ...ctx.session.profile, id: who } } };
+          await setFollow(as, back, { system: true, expect: new Map([[id, 'alert']]), mark: { healed: true } });
+        }
+        // its message is not at the company: back on the road as Pilotix's news, nobody's « Relivrer » — « Sauvé » only
+        // when the relance really reached the company (the owner, 1 Dec 2026: « yes, as you said »)
+        else await setFollow(ctx, back, { system: true, courier: true, by: 'Pilotix', expect: new Map([[id, 'alert']]) });
         const now = (await ctx.db.query('SELECT follow_status, sub_status FROM orders WHERE id = $1', [id]))[0];
         if (now?.follow_status === 'out_for_delivery' && now.sub_status === 'alert_traitee') {
           out.healed.push(ref);

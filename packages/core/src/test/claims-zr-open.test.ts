@@ -327,7 +327,7 @@ test('the double check leaves real alerts alone: a real refusal, an alert worked
   assert.equal(r4.healed.length, 0);
 });
 
-test('the double check, ZR’s open réclamation not found: back on the road all the same, saying its message is not in it (to send again)', async () => {
+test('the double check, ZR’s open réclamation not found: back on the road all the same, saying its message is not in it (to send again), never « Sauvé »', async () => {
   const zrFake = fakeZr({ findOpen: false });
   const suivi = await as(EMAILS.suivi, zrFake.server);
   const admin = await as(EMAILS.admin, zrFake.server);
@@ -340,8 +340,12 @@ test('the double check, ZR’s open réclamation not found: back on the road all
   const r = await healOpenClaims(admin);
   assert.equal(r.healed.length, 1);
   assert.equal(await followOf(id), 'out_for_delivery');
-  const back = (await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND kind = 'follow_status' ORDER BY at DESC, id DESC LIMIT 1`, [id]))[0];
+  const back = (await db.query(`SELECT note, data FROM order_events WHERE order_id = $1 AND kind = 'follow_status' ORDER BY at DESC, id DESC LIMIT 1`, [id]))[0];
   assert.match(String(back.note), new RegExp(`mais le message n’y est pas \\(à renvoyer depuis REC-${String(c.id).padStart(4, '0')}\\)`));
+  // the relance did not reach ZR: Pilotix's line, never « Sauvé » (the owner, 1 Dec 2026)
+  const data = typeof back.data === 'string' ? JSON.parse(back.data) : back.data;
+  assert.deepEqual({ courier: data?.courier, by: data?.by }, { courier: true, by: 'Pilotix' });
+  assert.equal((await db.query(`SELECT ${relivreSql('o')} AS ok FROM orders o WHERE o.id = $1`, [id]))[0].ok, false);
   const left = (await db.query('SELECT ext_id, ext_error FROM claims WHERE id = $1', [c.id]))[0];
   assert.equal(left.ext_id, null);
   assert.match(String(left.ext_error), /already an open claim/, 'still « à renvoyer » in the réclamation list');
