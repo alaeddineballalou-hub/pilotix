@@ -9,8 +9,9 @@ import { KINDS } from '../couriers/kinds';
 import type { ChangeInput, ChangeState, ParcelInfo } from '../couriers/types';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc, withActionLock } from '../rpc';
-import { addEvent, readOrig, setCourierCost, upsellFor } from './orders';
+import { addEvent, FollowInput, readOrig, setCourierCost, setFollow, upsellFor } from './orders';
 import { reportWrongQty } from './faults';
+import { SUB_MODIFIED } from '../couriers/alertstart';
 
 const id = z.number().int().positive();
 const isDemo = (ctx: Ctx) => !ctx.server;
@@ -304,6 +305,31 @@ export function describe(kind: ChangeKind, o: ChangeValues, n: ChangeValues): st
   return `adresse ${[wilayaName(o.wilayaId), o.commune, o.address].filter(Boolean).join(', ')} → ${[wilayaName(n.wilayaId), n.commune, n.address].filter(Boolean).join(', ')}${amount}`;
 }
 
+/**
+ * « Modifier » on an alert (the owner, 1 Dec 2026: « if we modify it goes directly back to en livraison without
+ * réclamation; if delivered we put as sauvé »): once the company took the request, the parcel is back on the road, by the
+ * person who asked — alerttouch.ts reads that line as « Relivrer »: « Sauvé », and the suivi pay, once delivered.
+ */
+async function backOnRoad(ctx: Ctx, orderId: number, what: string) {
+  const o = (await ctx.db.query('SELECT follow_status FROM orders WHERE id = $1', [orderId]))[0];
+  if (o?.follow_status !== 'alert') return;
+  try {
+    await setFollow(ctx, FollowInput.parse({ ids: [orderId], status: 'out_for_delivery', subStatus: SUB_MODIFIED, note: `Modifié · ${what}`.slice(0, 1000) }));
+  } catch (e) {
+    // the request already reached the company: never an error for it — said in the parcel's history, the alert stays
+    await addEvent(ctx.db, orderId, ctx.session.profile.id, 'note', null, null, `Modification envoyée, mais le colis reste en alerte : ${(e as Error)?.message ?? e}`.slice(0, 300));
+  }
+}
+
+/** The company refused the change that sent the alert back on the road: an alert again (its own words, not a person's). */
+async function modifyRefused(ctx: Ctx, orderId: number, company: string, why: string | null) {
+  const o = (await ctx.db.query('SELECT follow_status, sub_status FROM orders WHERE id = $1', [orderId]))[0];
+  if (!o || o.sub_status !== SUB_MODIFIED || !['out_for_delivery', 'shipped', 'failed'].includes(o.follow_status)) return;
+  const note = `${company} : Modification refusée${why?.trim() ? ` — ${why.trim()}` : ''}`.slice(0, 300);
+  const sys: Ctx = { ...ctx, session: { ...ctx.session, roles: [...ctx.session.roles, 'admin'], isAdmin: true } };
+  await setFollow(sys, FollowInput.parse({ ids: [orderId], status: 'alert', subStatus: null, note }), { system: true, courier: true, by: company, expect: new Map([[orderId, o.follow_status]]) });
+}
+
 /** The courier's answers to the requests still waiting (one order, or all); accepted ones are applied to the order.
  *  The preview accepts a request half a minute after it was sent. */
 async function syncChanges(ctx: Ctx, orderId?: number) {
@@ -333,7 +359,10 @@ async function syncChanges(ctx: Ctx, orderId?: number) {
       changed++;
       await ctx.db.query(`UPDATE parcel_changes SET status = $2, answer = $3, decided_at = COALESCE($4::timestamptz, now()) WHERE id = $1`, [p.id, s.approved ? 'approved' : 'refused', s.answer, s.at]);
       if (s.approved) await applyChange(ctx, p);
-      else await addEvent(ctx.db, num(p.order_id), ctx.session.profile.id, 'note', null, null, `Modification refusée par ${p.company_name}${s.answer ? ` : ${s.answer}` : ''} (${describe(p.kind, parseJson(p.old), parseJson(p.new))})`);
+      else {
+        await addEvent(ctx.db, num(p.order_id), ctx.session.profile.id, 'note', null, null, `Modification refusée par ${p.company_name}${s.answer ? ` : ${s.answer}` : ''} (${describe(p.kind, parseJson(p.old), parseJson(p.new))})`);
+        await modifyRefused(ctx, num(p.order_id), String(p.company_name ?? 'La société'), s.answer);
+      }
     }
   }
   return { changed };
@@ -432,6 +461,7 @@ async function requestChange(ctx: Ctx, i: z.infer<typeof ChangeIn>) {
   const row = { ...ins[0], company_name: o.company_name };
   await addEvent(ctx.db, num(o.id), ctx.session.profile.id, 'note', null, null, `${direct ? `Modifié directement chez ${o.company_name} (colis pas encore enlevé)` : `Demande de modification envoyée à ${o.company_name}`} : ${describe(kind, old, next)}${i.note ? ` (${i.note})` : ''}`);
   if (approved) await applyChange(ctx, row);
+  await backOnRoad(ctx, num(o.id), describe(kind, old, next));
   ctx.emit({ type: 'order', id: num(o.id) });
   return toChange((await ctx.db.query(`${CHANGES_SQL} WHERE ch.id = $1`, [row.id]))[0]);
 }
@@ -541,6 +571,7 @@ async function wrongQty(ctx: Ctx, i: z.infer<typeof WrongQtyIn>) {
   });
   // 4. the company already took it (or the price stays): the order changes now; else when it accepts (syncChanges)
   if (approved) await applyChange(ctx, row);
+  await backOnRoad(ctx, num(o.id), `Mauvaise quantité : ${qtyText(old, next)}`);
   ctx.emit({ type: 'order', id: num(o.id) });
   return toChange((await ctx.db.query(`${CHANGES_SQL} WHERE ch.id = $1`, [row.id]))[0]);
 }

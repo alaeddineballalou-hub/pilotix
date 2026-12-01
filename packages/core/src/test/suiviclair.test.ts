@@ -138,7 +138,9 @@ test('relivrée, then the company cancels it again: a new alert to do (Nouvelles
   assert.ok(!(await ids('alertes_encours')).includes(id));
 });
 
-test('ZR refuses « Relivrer » at once (its API says no): the parcel is an alert again, in Nouvelles alertes', async () => {
+test('ZR refuses « Relivrer » at once (its API says no): an error, and the parcel never left its alert (calls kept)', async () => {
+  // (the owner, 1 Dec 2026: « the réclamation goes from here, only after that it goes back to en livraison » — before,
+  // the parcel left first and came back to Nouvelles alertes, its calls counted again)
   const id = await freshAlert('zr');
   await db.query(`UPDATE orders SET tracking = coalesce(tracking, 'ZR-REFUS-' || id) WHERE id = $1`, [id]);
   await call('suivi.callResult', suivi, { id, result: 'no_answer' });
@@ -147,15 +149,16 @@ test('ZR refuses « Relivrer » at once (its API says no): the parcel is an aler
   const motifs: any = await call('suivi.motifs', suivi, {});
   const m = motifs.resolved.find((x: any) => x.on && !x.date) ?? motifs.resolved.find((x: any) => x.on);
   const date = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-  const r: any = await call('suivi.resolve', refusing, { id, outcome: 'resolved', motif: m.key, date: m.date ? date : null, relance: true });
-  assert.equal(r.back, true, 'the screen is told it came back');
-  assert.match(r.claimError, /clôturé/);
+  await assert.rejects(call('suivi.resolve', refusing, { id, outcome: 'resolved', motif: m.key, date: m.date ? date : null }), /n’a pas pris la réclamation : Colis déjà clôturé chez ZR\. Le colis reste en alerte/);
   assert.equal((await db.query('SELECT follow_status FROM orders WHERE id = $1', [id]))[0].follow_status, 'alert');
-  const l = await list('alertes_new');
-  assert.ok(l.rows.some((x: any) => x.id === id), 'a new alert to do');
-  assert.match(l.extra[id].alertReason, /Relance refusée — Colis déjà clôturé/);
-  assert.equal(l.extra[id].tries.done, 0, 'its calls start again');
-  assert.ok(!(await ids('alertes_encours')).includes(id));
+  const l = await list('alertes_encours');
+  assert.ok(l.rows.some((x: any) => x.id === id), 'still in Alertes en cours');
+  assert.equal(l.extra[id].tries.done, 1, 'its call still counts');
+  assert.ok(!(await ids('alertes_new')).includes(id));
+  // ZR's answer is kept on the réclamation (the history says it)
+  const c = (await db.query(`SELECT ext_id, ext_error FROM claims WHERE order_id = $1 AND reason = 'relivrer'`, [id]))[0];
+  assert.equal(c.ext_id, null);
+  assert.match(String(c.ext_error), /clôturé/);
 });
 
 test('a « Relivrer » réclamation marked « Perdue » (the company said no): the parcel is an alert again', async () => {
@@ -165,10 +168,11 @@ test('a « Relivrer » réclamation marked « Perdue » (the company said no): t
   const motifs: any = await call('suivi.motifs', suivi, {});
   const m = motifs.resolved.find((x: any) => x.on && !x.date) ?? motifs.resolved.find((x: any) => x.on);
   const date = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-  await call('suivi.resolve', suivi, { id, outcome: 'resolved', motif: m.key, date: m.date ? date : null, relance: false });
+  // « Relivrer » made its réclamation itself (since 1 Dec 2026: always)
+  const r: any = await call('suivi.resolve', suivi, { id, outcome: 'resolved', motif: m.key, date: m.date ? date : null });
   assert.equal((await db.query('SELECT follow_status FROM orders WHERE id = $1', [id]))[0].follow_status, 'out_for_delivery');
-  const c: any = await call('suivi.claimCreate', suivi, { orderId: id, reason: 'relivrer', message: 'Merci de relivrer le colis', viaApi: false });
-  await call('suivi.claimUpdate', suivi, { id: c.id, status: 'lost', note: 'La société refuse de relivrer' });
+  assert.ok(r.claim?.id, 'its réclamation');
+  await call('suivi.claimUpdate', suivi, { id: r.claim.id, status: 'lost', note: 'La société refuse de relivrer' });
   assert.equal((await db.query('SELECT follow_status FROM orders WHERE id = $1', [id]))[0].follow_status, 'alert');
   const l = await list('alertes_new');
   assert.ok(l.rows.some((x: any) => x.id === id), 'a new alert to do');

@@ -167,6 +167,10 @@
 .svc-sec:hover, .svc-sec[aria-expanded='true'] { border-color: var(--navy, #1B2A47); }
 .svc-sec:focus-visible { outline: 2px solid var(--navy, #1B2A47); outline-offset: 2px; }
 .svc-sec .bji { width: 15px; height: 15px; }
+/* « Annuler » (1 Dec 2026): red words and border, like « Client annule » in the old menu */
+.svc-sec.rd { color: #D92D20; border-color: #D92D20; }
+.svc-sec.rd:hover { background: rgba(217, 45, 32, .06); border-color: #D92D20; }
+[data-theme='dark'] .svc-sec.rd { color: #F97066; border-color: #F97066; }
 .svc-modb > .bji:last-child { transform: rotate(180deg); transition: transform .15s; }
 .svc-modb[aria-expanded='true'] > .bji:last-child { transform: none; }
 /* « Modifier »'s menu opens over its own button (a phone: over the whole bar, like « Statut ») */
@@ -239,8 +243,8 @@
 .pxs-bar.svc-pbar .svc-stat { flex: 1; justify-content: center; height: 46px; border-radius: 14px; }
 .pxs-bar.svc-pbar .svc-reliv { flex: 1.3; height: 46px; border-radius: 14px; }
 .pxs-bar.svc-pbar .svc-menu { inset-inline-start: 12px; bottom: calc(100% + 8px); }
-/* three or four buttons: two rows (« Statut », « Relivrer » over « Réclamation », « Modifier »); three: the last one
-   takes the whole second row */
+/* three or four buttons: two rows (« Statut », « Relivrer » over « Annuler », « Modifier »); three: the last one takes
+   the whole second row */
 .pxs-bar.svc-pbar.two { display: grid; grid-template-columns: 1fr 1.3fr; gap: 8px; }
 .pxs-bar.svc-pbar.two > .svc-sec, .pxs-bar.svc-pbar.two > .svc-modw > .svc-modb { width: 100%; height: 46px; border-radius: 14px; }
 .pxs-bar.svc-pbar.two > .svc-modw { display: flex; }

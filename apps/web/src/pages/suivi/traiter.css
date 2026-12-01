@@ -25,6 +25,10 @@
 .tr-relance input { margin-top: 3px; width: 18px; height: 18px; }
 .tr-relance span { display: flex; flex-direction: column; gap: 2px; }
 .tr-relance small { color: var(--muted); font-size: 12.5px; }
+/* « Relivrer » (1 Dec 2026): the réclamation always goes — a line saying how, no box to tick */
+.tr-relance.on { cursor: default; border-color: #F7A823; background: rgba(247, 168, 35, .08); }
+.tr-relance.on > .bji { flex: none; width: 18px; height: 18px; margin-top: 2px; color: #B26A00; }
+[data-theme='dark'] .tr-relance.on > .bji { color: #F7A823; }
 @media (max-width: 420px) { .tr-two { grid-template-columns: 1fr; } }
 .tr-swap { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin: 12px 0 0; display: flex; flex-direction: column; gap: 6px; }
 .tr-swap legend { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; font-weight: 800; font-size: 14px; }

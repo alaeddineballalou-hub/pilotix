@@ -17,6 +17,9 @@ export type ProblemsGo = (typeof PROBLEMS_GO)[number];
 export const START_TRY: Record<AlertStart, number | null> = { t1: 1, t2: 2, t3: 3, cancel: null };
 /** an alert that is a problem to fix (Suivi › Erreurs) */
 export const SUB_ERREUR = 'alert_erreur';
+/** an alert sent back on the road by « Modifier » (parcels.ts › backOnRoad, the owner, 1 Dec 2026): like a treated one
+ *  (« alert_traitee »), the company's same status read again never makes it an alert again */
+export const SUB_MODIFIED = 'alert_modifiee';
 
 export type CourierEvent = { kind: 'try'; n: number | null } | { kind: 'cancel' } | { kind: 'problem' };
 

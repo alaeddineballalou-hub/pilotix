@@ -190,12 +190,13 @@ export function tipKey(reason: string | null): string {
   return 'other';
 }
 
-/** At ZR the fix is one tap: the alert's tip opens the right request (or the réclamation to deliver again). */
+/** At ZR the fix is one tap: the alert's tip opens the right request (or « Relivrer »: the réclamation to deliver again). */
 export const TIP_FIX: Record<string, { change?: ChangeKind; claim?: boolean }> = { number: { change: 'phone' }, desk: { change: 'delivery' }, zone: { change: 'delivery' }, address: { change: 'address' }, absent: { claim: true } };
 
 /** « À faire »: what to do for this alert, from the courier's words, and at ZR the fix in one tap (a modification
- *  request, or the réclamation to deliver again). Used by the phone's parcel page and by Suivi · Clair's opened alert. */
-export function AlertTodo({ o, x, reason, onClaim }: { o: Order; x?: PExtra; reason: string | null; onClaim?: () => void }) {
+ *  request, or `onAgain`: « Relivrer » in Suivi · Clair, the réclamation elsewhere). Used by the phone's parcel page and
+ *  by Suivi · Clair's opened alert. */
+export function AlertTodo({ o, x, reason, onAgain }: { o: Order; x?: PExtra; reason: string | null; onAgain?: () => void }) {
   const { t } = useTranslation();
   const [change, setChange] = useState<ChangeKind | null | false>(false);
   const zr = useParcelInfo(o, x?.companyKind === 'zr').data;
@@ -210,8 +211,8 @@ export function AlertTodo({ o, x, reason, onClaim }: { o: Order; x?: PExtra; rea
         <p>
           <span aria-hidden="true">💡</span> <b>{t('suivi.ph.todo')}</b> {t(`suivi.ph.tip.${tk}`, { co })}
         </p>
-        {fix && fixOk && (!fix.claim || onClaim) && (
-          <button type="button" className="pxs-fix" onClick={() => (fix.claim ? onClaim?.() : setChange(fix.change!))}>
+        {fix && fixOk && (!fix.claim || onAgain) && (
+          <button type="button" className="pxs-fix" onClick={() => (fix.claim ? onAgain?.() : setChange(fix.change!))}>
             <Icon name={fix.claim ? 'send' : fix.change === 'phone' ? 'phone' : fix.change === 'address' ? 'navigation' : 'building'} />
             {t(`suivi.ph.fix.${tk}`, { co })}
           </button>
@@ -226,13 +227,16 @@ export function AlertTodo({ o, x, reason, onClaim }: { o: Order; x?: PExtra; rea
 const barClass = (n: number) => (n >= 3 ? ` two${n === 3 ? ' odd' : ''}` : '');
 
 /** Suivi · Clair's way on the opened alert (phone): call and WhatsApp in the header, the chips with « Historique », and
- *  at the bottom « Statut » (its menu above it), « Relivrer », « Réclamation » and « Modifier » (the owner, 30 Nov 2026). */
+ *  at the bottom « Statut » (an alert only, its menu above it), « Relivrer », « Annuler » and « Modifier » (the owner,
+ *  1 Dec 2026: the réclamation always goes with « Relivrer », no button of its own). */
 export interface ClairPage {
   statusLabel: string;
   menuOpen: boolean;
   onStatus: () => void;
   menu: ReactNode;
   onRelivrer?: () => void;
+  /** « Annuler » (it was « Client annule » in the « Statut » menu): who is at fault, then Annulés */
+  onCancel?: () => void;
   onHistory: () => void;
   /** « Modifier »: address, home ↔ bureau, price, phone at the parcel's delivery company */
   modify?: boolean;
@@ -380,7 +384,7 @@ export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, cl
             </span>
           )}
           <Journey o={o} label={reason} />
-          <AlertTodo o={o} x={x} reason={reason} onClaim={onClaim} />
+          <AlertTodo o={o} x={x} reason={reason} onAgain={clair ? clair.onRelivrer : onClaim} />
         </section>
 
         {/* 3 days after the order is over its number is hidden (only the seller and the admins): no call, no message */}
@@ -447,7 +451,7 @@ export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, cl
               </button>
             </div>
           </section>
-        ) : !onClaim ? null : (
+        ) : !onClaim || clair ? null : (
           <button type="button" className="pxs-rc pxs-rc0" onClick={onClaim}>
             <Icon name="copy" />
             <span>
@@ -535,22 +539,25 @@ export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, cl
         )}
       </div>
 
-      {/* Suivi · Clair: « Statut » (its menu above) and « Relivrer »; else always there: the actions, then the note field */}
+      {/* Suivi · Clair: « Statut » (its menu above), « Relivrer », « Annuler », « Modifier »; else always there: the actions,
+          then the note field */}
       {clair ? (
-        // more than two buttons: two rows (« Statut », « Relivrer » over « Réclamation », « Modifier »)
-        <div className={`pxs-bar svc-pbar${barClass(1 + [clair.onRelivrer, onClaim, clair.modify].filter(Boolean).length)}`}>
+        // more than two buttons: two rows (« Statut », « Relivrer » over « Annuler », « Modifier »)
+        <div className={`pxs-bar svc-pbar${barClass([o.followStatus === 'alert', clair.onRelivrer, clair.onCancel, clair.modify].filter(Boolean).length)}`}>
           {clair.menuOpen && clair.menu}
-          <button type="button" className="svc-stat" aria-haspopup="menu" aria-expanded={clair.menuOpen} onClick={clair.onStatus}>
-            {clair.statusLabel} <Icon name="chevron" />
-          </button>
+          {o.followStatus === 'alert' && (
+            <button type="button" className="svc-stat" aria-haspopup="menu" aria-expanded={clair.menuOpen} onClick={clair.onStatus}>
+              {clair.statusLabel} <Icon name="chevron" />
+            </button>
+          )}
           {clair.onRelivrer && (
             <button type="button" className="svc-reliv" onClick={clair.onRelivrer}>
               <Icon name="refresh" /> {t('suivi.clair.relivrer')}
             </button>
           )}
-          {onClaim && (
-            <button type="button" className="svc-sec" onClick={onClaim}>
-              <Icon name="copy" /> {t('suivi.clair.claim')}
+          {clair.onCancel && (
+            <button type="button" className="svc-sec rd" onClick={clair.onCancel}>
+              <Icon name="xcircle" /> {t('suivi.clair.cancel')}
             </button>
           )}
           {clair.modify && <ModifyMenu o={o} phone />}

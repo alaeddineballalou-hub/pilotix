@@ -57,7 +57,7 @@ export type ClairX = PExtra & {
 export type ClairRow = Order & { seller?: { id: number; name: string }; extra?: ClairX | null };
 /** A line's details: its own on a line of « Tous les vendeurs » (order numbers repeat from one seller to another). */
 export const clairX = (o: ClairRow, extra: Record<number, ClairX>): ClairX | undefined => (o.seller ? (o.extra ?? undefined) : extra[o.id]);
-export type StatusKey = 'no_answer' | 'busy' | 'callback' | 'cancel';
+export type StatusKey = 'no_answer' | 'busy' | 'callback';
 
 /** The three counters over a list: a tap shows only those parcels, a second tap (or « Tous ») all of them. */
 export function ClairCounters({ tab, counts, value, onPick }: { tab: ClairTab; counts?: Record<string, number> | null; value: string | null; onPick: (k: string | null) => void }) {
@@ -594,10 +594,9 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
   );
 }
 
-/** The « Statut » menu: two calls that count, a call back, the customer cancels. (« Réclamation » left it for its own
- *  button beside « Relivrer », the owner, 30 Nov 2026.) */
-export function StatusMenu({ o, x, onPick, onClose }: { o: Order; x?: ClairX; onPick: (k: StatusKey) => void; onClose: () => void }) {
-  // a parcel treated and back on the road (« Attend ZR »): no more calls to count, only the customer cancels
+/** The « Statut » menu of an alert: two calls that count and a call back. (« Réclamation » left it for « Relivrer », the
+ *  owner, 30 Nov 2026; « Client annule » for its own button « Annuler », 1 Dec 2026.) */
+export function StatusMenu({ x, onPick, onClose }: { o: Order; x?: ClairX; onPick: (k: StatusKey) => void; onClose: () => void }) {
   const { t } = useTranslation();
   const tr = x?.tries;
   const next = tr ? t('suivi.clair.menu.callN', { n: Math.min(tr.done + 1, tr.need), need: tr.need }) : '';
@@ -605,8 +604,7 @@ export function StatusMenu({ o, x, onPick, onClose }: { o: Order; x?: ClairX; on
     { k: 'no_answer', icon: 'phoneoff', tone: 'or', sub: next },
     { k: 'busy', icon: 'phone', tone: 'or', sub: next },
     { k: 'callback', icon: 'clock', tone: 'bl', sub: t('suivi.clair.menu.callbackSub') },
-    { k: 'cancel', icon: 'xcircle', tone: 'rd', sub: t('suivi.clair.menu.cancelSub') },
-  ].filter((it) => o.followStatus === 'alert' || it.k === 'cancel') as { k: StatusKey; icon: string; tone?: string; sub: string }[];
+  ];
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
@@ -714,9 +712,10 @@ export function HistorySheet({ o, onClose }: { o: Order; onClose: () => void }) 
   );
 }
 
-/** The alert opened under its line (tablet, computer): where the parcel is and what to do on the left, with « Statut »,
- *  « Relivrer », « Réclamation » and « Modifier »; the order, the customer and the history on the right. */
-export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivrer, onClaim, modify }: { o: Order; x?: ClairX; reason: string | null; statusOpen: boolean; onStatus: () => void; menu: ReactNode; onRelivrer?: () => void; onClaim?: () => void; modify?: boolean }) {
+/** The alert opened under its line (tablet, computer): where the parcel is and what to do on the left, with « Statut »
+ *  (an alert only), « Relivrer », « Annuler » and « Modifier » (the owner, 1 Dec 2026: « Réclamation » always goes with
+ *  « Relivrer », no button of its own); the order, the customer and the history on the right. */
+export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivrer, onCancel, modify }: { o: Order; x?: ClairX; reason: string | null; statusOpen: boolean; onStatus: () => void; menu: ReactNode; onRelivrer?: () => void; onCancel?: () => void; modify?: boolean }) {
   const { t } = useTranslation();
   const ev = useRpc('orders.events', { id: o.id }, { staleTime: 15_000 });
   const meta = useRpc('orders.uiMeta', {}, { staleTime: 5 * 60_000 });
@@ -732,7 +731,7 @@ export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivre
           <Icon name="alert" /> {!reason ? t('suivi.clair.noNews') : coSays(t, o, reason)}
         </span>
         <Journey o={o} label={reason} />
-        <AlertTodo o={o} x={x} reason={reason} onClaim={onClaim} />
+        <AlertTodo o={o} x={x} reason={reason} onAgain={onRelivrer} />
       </section>
       <section className="svc-pr">
         <div className="svc-prod">
@@ -784,19 +783,21 @@ export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivre
       </section>
       <div className="svc-pbar">
         {statusOpen && menu}
-        <button type="button" className="svc-stat" aria-haspopup="menu" aria-expanded={statusOpen} onClick={onStatus}>
-          <Icon name="menu" /> {t('suivi.clair.change')}
-          <span className="svc-cur">{t(o.followStatus === 'alert' ? (x?.last ? 'suivi.clair.curWork' : 'suivi.clair.curNew') : 'suivi.clair.curWait')}</span>
-          <Icon name="chevron" />
-        </button>
+        {o.followStatus === 'alert' && (
+          <button type="button" className="svc-stat" aria-haspopup="menu" aria-expanded={statusOpen} onClick={onStatus}>
+            <Icon name="menu" /> {t('suivi.clair.change')}
+            <span className="svc-cur">{t(x?.last ? 'suivi.clair.curWork' : 'suivi.clair.curNew')}</span>
+            <Icon name="chevron" />
+          </button>
+        )}
         {onRelivrer && (
           <button type="button" className="svc-reliv pc" onClick={onRelivrer}>
             <Icon name="refresh" /> {t('suivi.clair.relivrer')}
           </button>
         )}
-        {onClaim && (
-          <button type="button" className="svc-sec" onClick={onClaim}>
-            <Icon name="copy" /> {t('suivi.clair.claim')}
+        {onCancel && (
+          <button type="button" className="svc-sec rd" onClick={onCancel}>
+            <Icon name="xcircle" /> {t('suivi.clair.cancel')}
           </button>
         )}
         {modify && <ModifyMenu o={o} />}

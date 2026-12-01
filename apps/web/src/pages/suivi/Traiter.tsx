@@ -1,6 +1,9 @@
 // « Traiter » an alert, after calling the customer: « Résolu » (the delivery company — or our livreur — is asked to
 // deliver again: through its API, or a message to send) or « Perdu » (after the seller's calls, or the customer said it
 // himself, or « annulé trop tôt » with a reason). Always with a motif from Management › Statuts › Suivi.
+// « Relivrer » (the owner, 1 Dec 2026: « relance always open réclamation… only after that it goes back to en
+// livraison »): the réclamation always goes first, no box to skip it; the company not taking it keeps the alert (the
+// server says why).
 import type { Order } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,7 +32,6 @@ export function Traiter({ o, reason, tries, own, onClose, start }: { o: Order; r
   const [motif, setMotif] = useState('');
   const [date, setDate] = useState('');
   const [note, setNote] = useState('');
-  const [relance, setRelance] = useState(start === 'resolved');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<SentClaim | null>(null);
   const list = (out && motifs ? motifs[out] : []).filter((m) => m.on);
@@ -45,18 +47,13 @@ export function Traiter({ o, reason, tries, own, onClose, start }: { o: Order; r
     if (!out || !chosen) return;
     setBusy(true);
     try {
-      const r = await rpc('suivi.resolve', { id: o.id, outcome: out, motif: chosen.key, date: date || null, note: note.trim() || null, early, relance: out === 'resolved' && relance, swapTo: null });
+      const r = await rpc('suivi.resolve', { id: o.id, outcome: out, motif: chosen.key, date: date || null, note: note.trim() || null, early, swapTo: null });
       qc.invalidateQueries();
       if (out === 'lost') {
         toast(t('suivi.tr.lostDone', { ref: o.ref }), 'ok');
         return onClose();
       }
-      // the company refused the relance at once: the parcel is an alert again, in Nouvelles alertes
-      if (r.back) {
-        toast(t('suivi.tr.relanceBack', { co: o.companyName || t('suivi.zr'), msg: r.claimError ?? '' }), 'bad');
-        return onClose();
-      }
-      if (r.claimError) toast(t('suivi.tr.claimFail', { msg: r.claimError }), 'bad');
+      // (the company not taking the réclamation is an error above: nothing moved, the alert stays)
       const c = r.claim as SentClaim | null;
       if (c && !c.extId && target) return setSent(c);
       toast(c?.extId ? t('suivi.tr.sentApi', { name: c.companyName ?? '', n: c.extRef ?? '' }) : t('suivi.tr.resolvedDone', { ref: o.ref }), 'ok');
@@ -83,7 +80,7 @@ export function Traiter({ o, reason, tries, own, onClose, start }: { o: Order; r
           </button>
           {out && (
             <button type="button" className={`btn ${out === 'lost' ? 'danger' : 'primary'}`} disabled={!ready || busy} onClick={go}>
-              {busy ? '…' : out === 'resolved' ? (relance && o.companyId ? t('suivi.tr.okResolved') : t('suivi.tr.okSolved')) : early ? t('suivi.tries.cancelAnyway') : t('suivi.tr.okLost')}
+              {busy ? '…' : out === 'resolved' ? (o.companyId ? t('suivi.tr.okRelivrer', { name: target?.name ?? o.companyName ?? '' }) : t('suivi.tr.okSolved')) : early ? t('suivi.tries.cancelAnyway') : t('suivi.tr.okLost')}
             </button>
           )}
         </>
@@ -150,14 +147,15 @@ export function Traiter({ o, reason, tries, own, onClose, start }: { o: Order; r
             <textarea rows={2} maxLength={1000} value={note} placeholder={early ? t('suivi.tries.whyPh') : ''} onChange={(e) => setNote(e.target.value)} />
             {early && <small className="muted">{t('suivi.tries.earlyNote')}</small>}
           </label>
+          {/* the réclamation always goes (no box to skip it), and how: its API, the message to send, our livreur */}
           {out === 'resolved' && o.companyId && (
-            <label className="tr-relance">
-              <input type="checkbox" checked={relance} onChange={(e) => setRelance(e.target.checked)} />
+            <div className="tr-relance on">
+              <Icon name={how === 'api' ? 'send' : 'message'} />
               <span>
                 <b>{t(`suivi.tr.relance_${how}`, { name: target?.name ?? o.companyName ?? '' })}</b>
-                <small>{t(`suivi.tr.relanceHint_${how}`)}</small>
+                <small>{t(`suivi.tr.after_${how === 'api' ? 'api' : 'direct'}`, { name: target?.name ?? o.companyName ?? '' })}</small>
               </span>
-            </label>
+            </div>
           )}
         </>
       )}
