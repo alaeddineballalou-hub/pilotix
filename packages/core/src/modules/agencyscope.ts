@@ -224,6 +224,17 @@ const claim =
     await ownOrders(ctx, rows.map((r: any) => num(r.order_id)));
   };
 
+/** A modification request (Suivi › « Modifier ») on one of the agency's parcels (an unknown id counts as not theirs). */
+const change =
+  (key: string): Gate =>
+  async (ctx, i) => {
+    const ids = [...new Set(nums(i?.[key]))];
+    if (!ids.length || !rowScopeSql(ctx)) return;
+    const rows = await ctx.db.query('SELECT order_id FROM parcel_changes WHERE id = ANY($1)', [ids]);
+    if (rows.length !== ids.length) throw forbidden(notOursText(ctx));
+    await ownOrders(ctx, rows.map((r: any) => num(r.order_id)));
+  };
+
 /** The SAV tickets of a store's confirmation agent: on one of his orders, given to him, or made by him ('' for others). */
 export function ownTicketSql(ctx: Ctx, alias = 'c'): string {
   const own = ownRowSql(ctx);
@@ -433,6 +444,11 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   'suivi.claimUpdate': claim('id'),
   'parcel.info': order('orderId'),
   'parcel.changeSync': order('orderId'),
+  // Suivi › an opened alert's « Modifier » (address, home ↔ bureau, price, phone, « Mauvaise quantité »), on the agency's
+  // parcels: the same as the store's admin (the owner, 1 Dec 2026: « same as admin »); the actions keep their roles
+  'parcel.change': order('orderId'),
+  'parcel.wrongQty': order('orderId'),
+  'parcel.changeCancel': change('id'),
   // the problems report (modules/faults.ts): each one sees what his place lets him see (the procedure decides)
   'faults.summary': free,
   'faults.forOrders': order('ids'),

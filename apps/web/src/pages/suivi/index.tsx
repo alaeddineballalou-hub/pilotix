@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { rpc } from '../../lib/backend';
 import { when, wilayaName, syncProblems } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
-import { useAction, useRpc } from '../../lib/query';
+import { useAction, useRpc, useRpcFor } from '../../lib/query';
 import { managesAgents, useSession } from '../../lib/session';
 import { SellerScope, useScope } from '../../lib/seller';
 import { AgencyChip, Empty, ErrorBox, Icon, Loading, Pager, RemovableChip, StatusBadge } from '../../ui/kit';
@@ -37,13 +37,13 @@ import { ScoreChip } from '../../ui/clientScore';
 import { AgentFilter, agencyPick, ClearFilters, CompanyFilter, DateFilters, dayIso, LivreurFilter, ProductFilter, useFilterOptions, WilayaFilter } from '../../ui/filters';
 import { useDebounced } from '../depot/OrderList';
 import type { In } from '../../lib/backend';
-import { useAllMode } from '../../layout/AllBoutiques';
+import { AllFields, type AllF, type AllOptions, allScope, NO_ALLF, useAllMode } from '../../layout/AllBoutiques';
 import { DemoCourier } from './DemoCourier';
 import { rightOn, tabOn } from '../../lib/rights';
 import { AssignSwitch, type Assign } from '../../ui/AssignSwitch';
 import { DoneScreen } from '../orders';
 import { AlertPanel, ClairCards, ClairCounters, ClairTable, clairKey, GiveBar, HistorySheet, isClairTab, RappelSheet, StatusMenu, type ClairHandlers, type ClairPick, type ClairTab, type ClairX, type StatusKey } from './Clair';
-import { assignPicks } from '../../ui/assignOptions';
+import { assignPicks, type AssignTo } from '../../ui/assignOptions';
 import { PickBar, PickToggle } from '../confirmation/PhoneList';
 import { FaultSheet } from '../faults/FaultSheet';
 
@@ -595,23 +595,36 @@ function SuiviFilters({ f, set, combined }: { f: SuiviF; set: (patch: Partial<Su
   );
 }
 
+/** An agency's « Tous les vendeurs »: each seller's own lists (filters.options › boutiques, fanout.ts). */
+const useSellersOptions = (on: boolean) => useRpcFor('all', 'filters.options', {}, { enabled: on, staleTime: 5 * 60_000 }).data as unknown as AllOptions | undefined;
+
+/** The product, company and livreur of a « Tous les vendeurs » filter, seller by seller (allScope › byShop). */
+const sellersF = (f: SuiviF): AllF => ({ ...NO_ALLF, product: f.product, variant: f.variant, company: f.company, livreur: f.livreur });
+
 /**
  * « Suivi · Clair » filters (the owner's design): on a computer one line without labels — a wide search, the wilaya, the
  * product, the period — and « Filtres » (a small panel) for the agent, the company and the livreur; on a phone the
- * search and « Filtres » only.
+ * search and « Filtres » only. An agency's « Tous les vendeurs » has the same ones (the owner, 1 Dec 2026: « same as
+ * admin »): each seller's products, companies and livreurs (« seller:id », sent seller by seller), and the agency's own
+ * people for « Agent » (their id in the agency, the same for every seller).
  */
 function ClairFilters({ f, set, phone, all }: { f: SuiviF; set: (patch: Partial<SuiviF>) => void; phone: boolean; all?: boolean }) {
   const { t } = useTranslation();
-  const { session, has } = useSession();
+  const { session } = useSession();
   const [open, setOpen] = useState(false);
-  const boss = managesAgents(session);
+  // who has an « Agent » filter: the managers who give alerts (as « Toutes / Non affectées / Affectées »), an agency's
+  // chief and chefs d'équipe too — its choices follow the owner's rule (30 Nov 2026: an agency its own people)
+  const boss = managesAgents(session) || !!session?.profile.agencyLead;
   const opts = useFilterOptions();
-  // « Tous les vendeurs » (an agency): the search, the wilaya and the dates only — each seller has its own products,
-  // companies, livreurs and agents
-  const inPanel: (keyof SuiviF)[] = all ? (phone ? ['wilaya', 'from', 'to'] : []) : phone ? ['fagent', 'product', 'variant', 'company', 'livreur', 'wilaya', 'from', 'to'] : ['fagent', 'variant', 'company', 'livreur'];
+  const sellers = useSellersOptions(!!all)?.boutiques ?? [];
+  const inPanel: (keyof SuiviF)[] = phone ? ['fagent', 'product', 'variant', 'company', 'livreur', 'wilaya', 'from', 'to'] : ['fagent', 'variant', 'company', 'livreur'];
   const on = inPanel.filter((k) => f[k]).length;
   const anyOn = (Object.keys(NO_SF) as (keyof SuiviF)[]).some((k) => k !== 'q' && f[k]);
-  const variants = opts?.products.find((p) => String(p.id) === f.product)?.variants ?? [];
+  const [pSeller, pId] = f.product.split(':');
+  const variants = (all ? sellers.find((b) => String(b.id) === pSeller)?.options.products.find((p) => String(p.id) === pId) : opts?.products.find((p) => String(p.id) === f.product))?.variants ?? [];
+  // the fields of « Tous les vendeurs » that are each seller's own (layout/AllBoutiques.tsx)
+  const setSellers = (p: Partial<AllF>) =>
+    set({ ...(p.product !== undefined ? { product: p.product } : {}), ...(p.variant !== undefined ? { variant: p.variant } : {}), ...(p.company !== undefined ? { company: p.company } : {}), ...(p.livreur !== undefined ? { livreur: p.livreur } : {}) });
   return (
     <div className="svc-fbar">
       <label className="svc-fs">
@@ -628,16 +641,24 @@ function ClairFilters({ f, set, phone, all }: { f: SuiviF; set: (patch: Partial<
               </option>
             ))}
           </select>
-          {!all && (
-            <select className="svc-fsel" aria-label={t('filters.product')} value={f.product} onChange={(e) => set({ product: e.target.value, variant: '' })}>
-              <option value="">{t('filters.allProducts')}</option>
-              {(opts?.products ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.active ? p.name : `${p.name} ${t('filters.off')}`}
-                </option>
-              ))}
-            </select>
-          )}
+          <select className="svc-fsel" aria-label={t('filters.product')} value={f.product} onChange={(e) => set({ product: e.target.value, variant: '' })}>
+            <option value="">{t('filters.allProducts')}</option>
+            {all
+              ? sellers.map((b) => (
+                  <optgroup key={b.id} label={b.name}>
+                    {b.options.products.map((p) => (
+                      <option key={p.id} value={`${b.id}:${p.id}`}>
+                        {p.active ? p.name : `${p.name} ${t('filters.off')}`}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
+              : (opts?.products ?? []).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.active ? p.name : `${p.name} ${t('filters.off')}`}
+                  </option>
+                ))}
+          </select>
           <span className="svc-fd">
             <Icon name="calendar" />
             <input type="date" aria-label={t('filters.from')} title={t('filters.from')} value={f.from} max={f.to || undefined} onChange={(e) => set({ from: e.target.value })} />
@@ -646,7 +667,7 @@ function ClairFilters({ f, set, phone, all }: { f: SuiviF; set: (patch: Partial<
           </span>
         </>
       )}
-      {(!all || phone) && <span className="svc-fmore">
+      <span className="svc-fmore">
         <button type="button" className={`px-fbtn svc-fbtn${on ? ' on' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>
           <Icon name="sliders" /> {t('filters.toggle')}
           {on > 0 && <b className="ltr">{on}</b>}
@@ -654,9 +675,9 @@ function ClairFilters({ f, set, phone, all }: { f: SuiviF; set: (patch: Partial<
         {open && (
           <div className="filters open svc-fpanel">
             {phone && <WilayaFilter value={f.wilaya} onChange={(v) => set({ wilaya: v })} />}
-            {phone && !all && <ProductFilter product={f.product} variant={f.variant} onChange={(v) => set(v)} />}
+            {phone && (all ? <AllFields f={sellersF(f)} set={setSellers} show={['product']} /> : <ProductFilter product={f.product} variant={f.variant} onChange={(v) => set(v)} />)}
             {phone && <DateFilters from={f.from} to={f.to} onChange={(v) => set(v)} />}
-            {!phone && !all && !!variants.length && (
+            {!phone && !!variants.length && (
               <label className="field more-f">
                 <span className="lab">{t('filters.variant')}</span>
                 <select value={f.variant} onChange={(e) => set({ variant: e.target.value })}>
@@ -669,13 +690,20 @@ function ClairFilters({ f, set, phone, all }: { f: SuiviF; set: (patch: Partial<
                 </select>
               </label>
             )}
-            {!all && boss && <AgentFilter kind="follow" value={f.fagent} onChange={(v) => set({ fagent: v })} />}
-            {!all && <CompanyFilter value={f.company} onChange={(v) => set({ company: v })} />}
-            {!all && <LivreurFilter value={f.livreur} onChange={(v) => set({ livreur: v })} />}
+            {/* « Tous les vendeurs »: the agency's own people, once each (filters.options over the sellers) */}
+            {boss && <AgentFilter kind="follow" value={f.fagent} onChange={(v) => set({ fagent: v })} />}
+            {all ? (
+              <AllFields f={sellersF(f)} set={setSellers} show={['company', 'livreur']} />
+            ) : (
+              <>
+                <CompanyFilter value={f.company} onChange={(v) => set({ company: v })} />
+                <LivreurFilter value={f.livreur} onChange={(v) => set({ livreur: v })} />
+              </>
+            )}
             <ClearFilters on={anyOn} onClear={() => set({ ...NO_SF, q: f.q })} />
           </div>
         )}
-      </span>}
+      </span>
     </div>
   );
 }
@@ -987,31 +1015,40 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   const who = useAgentName();
   const scope = useScope();
   const giveList = useRpc('suivi.giveTo', {}, { enabled: showAssign && !allSellers && scope !== 'all', staleTime: 5 * 60_000, retry: false });
-  const giveTo = { agencies: giveList.data?.agencies ?? [], agents: giveList.data?.agents ?? [] };
+  // an agency's « Tous les vendeurs » (the owner, 1 Dec 2026: « same as admin »): its own suivi agents, each with their
+  // account in every seller's store — an alert goes to the one of its own seller's store (as Confirmation's)
+  const agencyPeople = useRpcFor(null, 'agency.givePeople', { task: 'suivi' }, { enabled: showAssign && !!allSellers, staleTime: 5 * 60_000, retry: false });
+  const giveTo: AssignTo = allSellers
+    ? { agencies: [], agents: (agencyPeople.data ?? []).map((p, i) => ({ id: i + 1, name: p.name })) }
+    : { agencies: giveList.data?.agencies ?? [], agents: giveList.data?.agents ?? [] };
   const giveOpts = assignPicks(t, giveTo);
   // an agency's alert (the store's side) keeps the agency: « Désassigner » never takes it back
   const atAgency = (o: ParcelRow) => who.storeSide && !!o.followAgencyId;
   const [assign, setAssignState] = useState<Assign>('all');
-  const [f, setF] = useState<SuiviF>(() => ({ ...NO_SF, ...store.json<Partial<SuiviF>>('suivi-f', {}), q: '' }));
+  // « Tous les vendeurs » keeps its own filters: there a product, a company or a livreur is the seller's own (« seller:id »)
+  const fKey = allSellers ? 'suivi-f-all' : 'suivi-f';
+  const [f, setF] = useState<SuiviF>(() => ({ ...NO_SF, ...store.json<Partial<SuiviF>>(fKey, {}), q: '' }));
   const setFilter = (patch: Partial<SuiviF>) => {
     if (patch.fagent) setAssignState('all');
     setF((x) => {
       const nx = { ...x, ...patch };
       const { q: _q, ...keep } = nx;
-      store.set('suivi-f', JSON.stringify(keep));
+      store.set(fKey, JSON.stringify(keep));
       return nx;
     });
     setPage(1);
   };
   const dq = useDebounced(f.q);
-  // « Tous les vendeurs »: the search, the wilaya and the dates (each seller has its own products, companies, agents)
-  const fIn: SuiviF = allSellers ? { ...NO_SF, q: f.q, wilaya: f.wilaya, from: f.from, to: f.to } : f;
+  // « Tous les vendeurs »: the product, the company and the livreur go seller by seller (byShop: a seller without them is
+  // left out), the rest to every seller — the « Agent » too, by the person's id in the agency (agencywork.ts)
+  const sellersOpts = useSellersOptions(!!allSellers);
+  const listIn = allSellers ? { ...suiviInput({ ...f, product: '', variant: '', company: '', livreur: '' }, dq), ...allScope(sellersF(f), sellersOpts, null, 'followAgentId') } : suiviInput(f, dq);
   const setAssign = (v: Assign) => {
     setAssignState(v);
     if (v !== 'all' && f.fagent) setFilter({ fagent: '' });
     setPage(1);
   };
-  const q = useRpc('suivi.list', { tab, page, pageSize: 100, ...suiviInput(fIn, dq), ...(showAssign && assign !== 'all' ? { assigned: assign } : {}), ...(bucket ? { bucket: bucket as any } : {}) });
+  const q = useRpc('suivi.list', { tab, page, pageSize: 100, ...listIn, ...(showAssign && assign !== 'all' ? { assigned: assign } : {}), ...(bucket ? { bucket: bucket as any } : {}) });
   const rows = (q.data?.rows ?? []) as ParcelRow[];
   const extra = (q.data?.extra ?? {}) as Record<number, ClairX>;
   // a line of « Tous les vendeurs » carries its own details (order numbers repeat from one seller to another)
@@ -1025,12 +1062,24 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       return;
     }
     try {
-      // « Toutes les boutiques »: each boutique gives its own alerts
+      // « Toutes les boutiques », « Tous les vendeurs »: each boutique (seller) gives its own alerts
       const bySeller = new Map<number | undefined, number[]>();
       for (const o of rs) bySeller.set(o.seller?.id, [...(bySeller.get(o.seller?.id) ?? []), o.id]);
-      for (const [seller, ids] of bySeller) await rpc('suivi.assign', { ids, agentId }, seller);
+      // an agency's « Tous les vendeurs »: the person's own account in that seller's store
+      const person = allSellers && agentId !== null ? agencyPeople.data?.[agentId - 1] : undefined;
+      let n = 0;
+      for (const [seller, ids] of bySeller) {
+        const to = allSellers && agentId !== null ? (seller === undefined ? undefined : person?.at[seller]) : agentId;
+        if (to === undefined) {
+          toast(t('agency.work.giveNotThere', { name: person?.name ?? '', sellers: rs.find((o) => o.seller?.id === seller)?.seller?.name ?? '' }), 'bad');
+          continue;
+        }
+        await rpc('suivi.assign', { ids, agentId: to }, seller);
+        n += ids.length;
+      }
+      if (!n) return;
       const name = giveTo.agents.find((a) => a.id === agentId)?.name ?? '';
-      toast(agentId ? t('suivi.give.done', { count: rs.length, name }) : t('suivi.give.undone', { count: rs.length }), 'ok');
+      toast(agentId ? t('suivi.give.done', { count: n, name }) : t('suivi.give.undone', { count: n }), 'ok');
       setSel(new Set());
       setPicking(false);
       void qc.invalidateQueries();
@@ -1051,8 +1100,8 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
     }
   };
   const giveChoice = (rs: ParcelRow[], v: string | null) => (v?.startsWith('a') ? giveAgency(rs, Number(v.slice(1))) : give(rs, v ? Number(v) : null));
-  // giving alerts out: one seller at a time (« Tous les vendeurs » shows how many are given, the seller chosen gives them)
-  const pickOf: ClairPick | undefined = showAssign && !allSellers && (!phone || picking)
+  // giving alerts out, « Tous les vendeurs » too (the owner, 1 Dec 2026: « same as admin »): each one in its own seller
+  const pickOf: ClairPick | undefined = showAssign && (!phone || picking)
     ? {
         picked: sel,
         toggle: (o) => setSel((s0) => {
@@ -1153,10 +1202,14 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
     );
   const menuFor = (o: ParcelRow) => <StatusMenu o={o} x={xOf(o)} onPick={(k) => void pick(o, k)} onClose={() => setMenu(false)} />;
   const relivrer = (o: ParcelRow) => (works && o.followStatus === 'alert' ? () => setDlg({ kind: 'treat', o, start: 'resolved' }) : undefined);
-  const claimOf = (o: ParcelRow) => (agency || !canHandle || !rightOn('act:suivi.claim') ? undefined : () => setDlg({ kind: 'claim', o, toLivreur: xOf(o)?.companyKind === 'own' }));
+  // an agency's « Tous les vendeurs »: the sellers that give it their Suivi (as « Relivrer »)
+  const sellerWorks = (o: ParcelRow) => !o.seller || !allSellers?.canWork || allSellers.canWork(o.seller.id);
+  // « Réclamation » and « Modifier »: an agency's people too, on its own alerts (the owner, 1 Dec 2026: « same as admin »;
+  // the server keeps them to the agency's parcels: agencyscope.ts)
+  const claimOf = (o: ParcelRow) => (!canHandle || !rightOn('act:suivi.claim') || !sellerWorks(o) ? undefined : () => setDlg({ kind: 'claim', o, toLivreur: xOf(o)?.companyKind === 'own' }));
   // « Modifier » (the owner, 30 Nov 2026): address, home ↔ bureau, price, phone — requests to the parcel's delivery company
-  // (Utilisateurs › Rôles: « Modifier le colis »); an agency's requests go through the store, our own livreur has none
-  const modOf = (o: ParcelRow) => !agency && canFollow && rightOn('act:suivi.parcel') && !!o.tracking && !!o.companyId && xOf(o)?.companyKind !== 'own';
+  // (Utilisateurs › Rôles: « Modifier le colis »); our own livreur has none
+  const modOf = (o: ParcelRow) => canFollow && rightOn('act:suivi.parcel') && sellerWorks(o) && !!o.tracking && !!o.companyId && xOf(o)?.companyKind !== 'own';
   const title = t(`suivi.clair.tab.${tab}`);
   return (
     <div className="card">
@@ -1169,9 +1222,9 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       </div>
       {/* a phone: the counters first, under the title (seen without scrolling); a computer: as the design, under the filters */}
       {phone && <ClairCounters tab={tab} counts={q.data?.buckets} value={bucket} onPick={setBucket} />}
-      <ClairFilters f={fIn} set={setFilter} phone={phone} all={!!allSellers} />
+      <ClairFilters f={f} set={setFilter} phone={phone} all={!!allSellers} />
       {!phone && <ClairCounters tab={tab} counts={q.data?.buckets} value={bucket} onPick={setBucket} />}
-      {phone && showAssign && !allSellers && (picking || rows.length > 0) && (
+      {phone && showAssign && (picking || rows.length > 0) && (
         <div className="pxp-sum">
           <PickToggle
             on={picking}
@@ -1184,7 +1237,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
           />
         </div>
       )}
-      {!phone && showAssign && !allSellers && rows.length > 0 && (
+      {!phone && showAssign && rows.length > 0 && (
         <GiveBar
           rows={picked}
           to={giveTo}
@@ -1263,7 +1316,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
           onLeft={nextAlert}
           onClose={closeFocus}
           actions={(o) => (treats ? [{ key: 'treat', label: t('suivi.ph.treat'), tone: 'main', run: () => setDlg({ kind: 'treat', o: o as ParcelRow }) }] : []) as ParcelAction[]}
-          onClaim={agency || !rightOn('act:suivi.claim') ? undefined : (o) => setDlg({ kind: 'claim', o: o as ParcelRow, toLivreur: focus.x?.companyKind === 'own' })}
+          onClaim={!rightOn('act:suivi.claim') ? undefined : (o) => setDlg({ kind: 'claim', o: o as ParcelRow, toLivreur: focus.x?.companyKind === 'own' })}
         /></FocusScope>
       )}
       {dlg?.kind === 'treat' && (

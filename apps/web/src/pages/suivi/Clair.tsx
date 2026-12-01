@@ -277,8 +277,16 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
                 <Icon name="chevron" />
               </span>
             )}
-            <b className="ltr">{o.ref}</b>
-            {o.seller && <small>{o.seller.name}</small>}
+            {o.seller ? (
+              // « Tous les vendeurs », « Toutes les boutiques »: the seller under the order, so the row keeps room for the
+              // ticks' column (the owner, 1 Dec 2026: « same as admin ») and its call buttons stay on the screen
+              <span className="svc-ord-s">
+                <b className="ltr">{o.ref}</b>
+                <small>{o.seller.name}</small>
+              </span>
+            ) : (
+              <b className="ltr">{o.ref}</b>
+            )}
           </span>
         );
       case 'client':

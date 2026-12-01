@@ -11,7 +11,7 @@ import { num } from '../db';
 import { bad, Ctx, forbidden, hasRole, makeSession, proc } from '../rpc';
 import { loadShop, platformSettings, shopCtx, shopStatus } from '../platform/shops';
 import { LINK_SQL, Link, toLink } from './agencies';
-import { FANOUT, fanOut, nextAcross, Runner } from './fanout';
+import { FANOUT, FanScope, fanOut, nextAcross, Runner } from './fanout';
 import { profileById } from './users';
 import { getSetting } from '../settings';
 
@@ -104,11 +104,24 @@ export async function sellerCall(name: string, ctx: Ctx, input: unknown, run: Ru
     if (!w) throw forbidden('Vous ne travaillez pas pour ce vendeur');
     return run(await storeCtx(ctx, w, name), name, input);
   }
-  const targets = (await sellerWork(ctx)).map((w) => ({ source: { id: w.L.info.store.id, name: w.L.info.store.name }, ctx: () => storeCtx(ctx, w, name) }));
-  if (name === 'orders.next') return nextAcross(targets, input, run);
+  // what is each seller's own (a product, a company, a livreur: each store has its own ids) comes seller by seller
+  // (`byShop`; null: that seller has none, it is left out), as in a seller's « Toutes les boutiques » (boutiquework.ts)
+  const raw = (input ?? {}) as Record<string, unknown>;
+  const sc = FanScope.safeParse({ shops: raw.shops, byShop: raw.byShop });
+  if (!sc.success) throw bad('Filtre « Vendeur » invalide');
+  const { shops: _s, byShop: _b, ...base } = raw;
+  const { shops, byShop } = sc.data;
+  // a person of the agency comes by their id in the agency, once for every seller (localPeople below): never a store's id
+  const people = PERSON_FIELDS[name] ?? [];
+  if (byShop && Object.values(byShop).some((x) => !!x && people.some((k) => k in x))) throw bad('« Agent » : un seul choix pour tous les vendeurs');
+  const left = (id: number) => !!byShop && String(id) in byShop && byShop[String(id)] === null;
+  const targets = (await sellerWork(ctx))
+    .filter((w) => (!shops || shops.includes(w.L.info.store.id)) && !left(w.L.info.store.id))
+    .map((w) => ({ source: { id: w.L.info.store.id, name: w.L.info.store.name }, ctx: () => storeCtx(ctx, w, name), input: { ...base, ...(byShop?.[String(w.L.info.store.id)] ?? {}) } }));
+  if (name === 'orders.next') return nextAcross(targets, base, run);
   const fan = FANOUT[name];
   if (!fan) throw bad('Choisissez un vendeur en haut de la page pour cette action');
-  return fanOut(name, fan, input, targets, async (c, n, i) => run(c, n, await localPeople(c, n, i)));
+  return fanOut(name, fan, base, targets, async (c, n, i) => run(c, n, await localPeople(c, n, i)));
 }
 
 /** The lists whose « Agent » filters name a person (« Tous les vendeurs »: the agency's person, filters.options' key). */
@@ -139,7 +152,7 @@ async function localPeople(c: Ctx, name: string, input: unknown): Promise<unknow
   return out;
 }
 
-/** One of the agency's confirmation agents, and their account in each seller's store (« Attribuer », every seller). */
+/** One of the agency's confirmation (or suivi) agents, and their account in each seller's store (« Attribuer », every seller). */
 export interface GivePerson {
   /** the person in the agency (their id there; the e-mail when the store does not know it yet) */
   key: string;
@@ -154,17 +167,19 @@ export const agencyWorkProcs = {
 
   /**
    * « Attribuer » in « Tous les vendeurs » (the agency's chief and its chefs d'équipe): the agency's confirmation
-   * agents, each with their account in every seller's store the chief works for — an order goes to that store's one.
+   * agents (Confirmation) or its suivi agents (Suivi's alerts, the owner, 1 Dec 2026: « same as admin »), each with
+   * their account in every seller's store the chief works for that job — an order goes to that store's one.
    */
-  'agency.givePeople': proc(['agent_manager'], z.object({}), async (ctx) => {
+  'agency.givePeople': proc(['agent_manager'], z.object({ task: z.enum(['confirmation', 'suivi']).default('confirmation') }), async (ctx, { task }) => {
     if (ctx.shop?.kind !== 'agency') throw forbidden('Réservé aux agences de confirmation');
     // one person, one e-mail: the agency keeps it the same in every store (agencies.ts: syncLink)
     const people = new Map<string, GivePerson>();
     for (const w of await sellerWork(ctx)) {
-      if (!w.L.info.tasks.includes('confirmation')) continue;
+      if (!w.L.info.tasks.includes(task)) continue;
+      // the people agencyscope.ts › giveTo lets that store give it to: the agency's own, with that role there
       const rows = await ctx.t!.shop(w.L.storeSchema).query(
-        `SELECT id, name, agency_profile_id, lower(email) AS email FROM profiles WHERE active AND agency_id = $1 AND 'confirmation' = ANY(roles) ORDER BY name, id`,
-        [ctx.shop.id],
+        `SELECT id, name, agency_profile_id, lower(email) AS email FROM profiles WHERE active AND agency_id = $1 AND $2 = ANY(roles) ORDER BY name, id`,
+        [ctx.shop.id, task],
       );
       for (const r of rows as any[]) {
         const email = String(r.email);
