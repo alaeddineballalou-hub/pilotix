@@ -370,7 +370,7 @@ Canonical: `shared/features.ts` `FEATURES` :20, `featureOn` :55, `effectiveFeatu
   `readiness.ts:35/37`, `shared/pay.ts:16` `payIsOn`, web `featureIsOn('…')`. Kept where they are (each is that
   module's own rule); since C-05 `featurekeys.test.ts` fails when one of them (or any `featureOn(…, '…')`,
   `featureIsOn('…')`, `soonHas(…, '…')`, `PROC_FEATURES` / `JOB_FEATURES` value) is not a key of `FEATURES`.
-- **Plan → features, two copies:** `core/platform/shops.ts:368` `shopFeatures` gives `['*']` for primary, system plan
+- **Plan → features, two copies:** `core/platform/shops.ts:366` `shopFeatures` gives `['*']` for primary, system plan
   **or `kind !== 'store'`**; `core/platform/procs.ts:574` `planFeatures` omits the kind check (**Differs** for agencies
   and marketers; it is the display field next to `features: shopFeatures(s)`, read by the control room's « Menus » tree,
   `web/pages/platform/ShopDetail.tsx:243`). Kept as it is: D13.
