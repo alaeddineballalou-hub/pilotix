@@ -51,19 +51,28 @@ test('Nouvelles alertes: three counters over the whole list, and each one filter
   assert.deepEqual(only.buckets, l.buckets);
 });
 
+/** the parcel's calls moved back in time, as if Préférences › « Rappeler après » (60 min) had passed since */
+const waited = (id: number, minutes = 61) => db.query(`UPDATE order_events SET at = at - make_interval(mins => $2) WHERE order_id = $1 AND kind = 'call'`, [id, minutes]);
+
 test('« Pas de réponse » and « Occupé » are one call each; the alert moves to En cours with its last result', async () => {
   const id = await freshAlert();
   assert.ok((await ids('alertes_new')).includes(id));
+  // (its alert started an hour and a half ago: the calls moved back below stay after it)
+  await db.query(`UPDATE order_events SET at = now() - interval '90 minutes' WHERE order_id = $1 AND kind = 'follow_status' AND to_value = 'alert'`, [id]);
   await call('suivi.callResult', suivi, { id, result: 'no_answer' });
   assert.ok(!(await ids('alertes_new')).includes(id));
   const l = await list('alertes_encours');
   const x = l.extra[id];
   assert.ok(x, 'in progress');
   assert.equal(x.last.key, 'no_answer');
-  assert.equal(x.bucket, 'call');
-  assert.ok(x.tries.done >= 1, 'the call counts as a try');
+  assert.equal(x.tries.done, 1, 'the call counts as a try');
+  // the next call waits « Rappeler après »: « Plus tard », with its hour (the owner, 1 Dec 2026)
+  assert.equal(x.bucket, 'later');
+  assert.equal(x.nextTryAt, x.tries.nextAt);
   const calls = (await db.query(`SELECT count(*)::int AS n FROM order_events WHERE order_id = $1 AND kind = 'call'`, [id]))[0].n;
   assert.equal(calls, 1);
+  await waited(id);
+  assert.equal((await list('alertes_encours')).extra[id].bucket, 'call', 'its hour came: to call again, by itself');
   await call('suivi.callResult', suivi, { id, result: 'busy' });
   assert.equal((await list('alertes_encours')).extra[id].last.key, 'busy');
 });
@@ -73,10 +82,19 @@ test('« Pas de réponse » is the next try at once; the last one cancels the al
   // auto, and it should be canceled after 3 calls auto as well »)
   const kind = (await db.query(`SELECT kind FROM delivery_companies WHERE kind NOT IN ('zr', 'own') ORDER BY id LIMIT 1`))[0].kind;
   const id = await freshAlert(kind);
+  await db.query(`UPDATE order_events SET at = now() - interval '5 hours' WHERE order_id = $1 AND kind = 'follow_status' AND to_value = 'alert'`, [id]);
   const tries = async () => (await list('alertes_encours')).extra[id]?.tries;
   const r1: any = await call('suivi.callResult', suivi, { id, result: 'no_answer' });
   assert.equal(r1.cancelled, null);
   assert.equal((await tries()).done, 1);
+  assert.deepEqual([r1.tries.done, r1.tries.need], [1, 3], 'the screen is told the try and the next call\'s hour');
+  assert.ok(Date.parse(r1.tries.nextAt) > Date.now() + 55 * 60_000);
+  // « count now + wait 60 min » (the owner's choice, 1 Dec 2026): pressed again at once, refused with the hour — three
+  // presses in a minute never cancel a parcel
+  await assert.rejects(call('suivi.callResult', suivi, { id, result: 'no_answer' }), /trop tôt — l’appel 2 se fait à partir de \d\d:\d\d/);
+  await assert.rejects(call('suivi.callResult', suivi, { id, result: 'busy' }), /trop tôt/);
+  assert.equal((await tries()).done, 1);
+  await waited(id);
   // « Occupé »: the customer is there — the same try (call back), as in Confirmation
   await call('suivi.callResult', suivi, { id, result: 'busy' });
   assert.equal((await tries()).done, 1);
@@ -85,8 +103,9 @@ test('« Pas de réponse » is the next try at once; the last one cancels the al
   assert.equal((await tries()).done, 1);
   await call('suivi.callResult', suivi, { id, result: 'no_answer' });
   const t2 = await tries();
-  assert.equal(t2.done, 2, 'tentative 2 at once, a minute after the first');
+  assert.equal(t2.done, 2, 'tentative 2 at once, once the wait is over');
   assert.ok(t2.nextAt, 'when to call again (Préférences › « Rappeler après »)');
+  await waited(id);
   // the third: the alert cancelled by itself, « Perdu · Injoignable après les appels » in the agent's name
   const r3: any = await call('suivi.callResult', suivi, { id, result: 'no_answer' });
   assert.deepEqual(r3.cancelled, { tries: 3, swap: false });

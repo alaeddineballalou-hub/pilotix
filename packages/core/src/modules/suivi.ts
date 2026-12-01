@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
 import { getSetting, setSetting, type SuiviMotif } from '../settings';
-import { addWorkMinutes, workMinutes, SQL_FOLLOW_TO_PREPARE, FOLLOW_TO_PREPARE, type FollowStatus } from '@pilotix/shared';
+import { addWorkMinutes, algiersParts, workMinutes, SQL_FOLLOW_TO_PREPARE, FOLLOW_TO_PREPARE, type FollowStatus } from '@pilotix/shared';
 import { getPrefs } from './prefs';
 import { assignNow, rotateTimes } from './assign';
 import { taskAgencies } from './agencies';
@@ -143,7 +143,9 @@ export async function alertClocks(db: Db, ids: number[], now: number): Promise<M
 export interface AlertTries {
   done: number;
   need: number;
-  /** when to call again (Préférences › « Rappeler après »), from the last « Pas de réponse »; null: now, or all done */
+  /** when to call again (Préférences › « Rappeler après »), from the last « Pas de réponse »; null: now, or all done.
+   *  Until then the alert waits in « Plus tard » and the next call can't be written (the owner, 1 Dec 2026: « count now
+   *  + wait 60 min »: three presses in a minute must not cancel a parcel) */
   nextAt: string | null;
 }
 
@@ -1853,6 +1855,8 @@ export interface ClairExtra {
   backWhy: string | null;
   /** which counter the line is in */
   bucket: string;
+  /** after a « Pas de réponse »: when the next call can be made (« Plus tard » until then; alertTries) */
+  nextTryAt?: string | null;
   /** Suivi › Swap: the confirmed orders at the depot that could take the parcel (swapWaiting) */
   waiting?: number;
 }
@@ -1936,11 +1940,14 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
     const c = x?.claim;
     if (c && !['resolved', 'lost'].includes(c.status) && Date.parse(c.createdAt) >= since && (!last || Date.parse(c.createdAt) > Date.parse(last.at)))
       last = { key: 'claim', at: c.createdAt, note: null };
+    // a « Pas de réponse » written: the next call waits Préférences › « Rappeler après » — « Plus tard » until then, and
+    // the next result can't be written before (« Occupé » keeps the try and its wait; the owner, 1 Dec 2026)
+    const nextTryAt = x?.tries?.nextAt && Date.parse(x.tries.nextAt) > now ? x.tries.nextAt : null;
     let bucket = 'all';
     if (tab === 'alertes_new' || tab === 'erreurs') bucket = x?.clock?.state ?? 'ok';
     else if (tab === 'alertes_encours')
       // « Attend ZR »: a réclamation sent and still open (the parcel stays an alert until the company delivers or returns it)
-      bucket = last?.key === 'claim' ? 'zr' : callbackAt && Date.parse(callbackAt) > now ? 'later' : 'call';
+      bucket = last?.key === 'claim' ? 'zr' : (callbackAt && Date.parse(callbackAt) > now) || nextTryAt ? 'later' : 'call';
     else if (tab === 'resolus') bucket = how.get(o.id)?.how === 'swap' ? 'swap' : 'reclamation';
     // Suivi › Swap: why it can be swapped — the customer said no (ZR « Commande annulée », or « Perdu » for his own
     // reason), or never answered all the team's calls
@@ -1949,6 +1956,7 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
     out[o.id] = {
       last,
       callbackAt,
+      nextTryAt,
       // the person who pressed « Relivrer » (only those alerts are in Résolu), never the agent's name by default
       savedBy: tab === 'resolus' ? (saver.get(o.id) ?? null) : null,
       savedHow: tab === 'resolus' ? (how.get(o.id)?.how ?? null) : null,
@@ -2022,7 +2030,10 @@ export const suiviProcs = {
       if (tab === 'alertes_new' || tab === 'erreurs') rows = [...rows].sort((a, b) => (ex[a.id]?.clock?.left ?? 1e9) - (ex[b.id]?.clock?.left ?? 1e9) || a.id - b.id);
       if (tab === 'alertes_encours') {
         const rank = (o: Order) => ['call', 'later', 'zr'].indexOf(cx[o.id]?.bucket ?? 'zr');
-        const when = (o: Order) => (cx[o.id]?.callbackAt ? Date.parse(cx[o.id]!.callbackAt!) : Date.parse(o.updatedAt));
+        const when = (o: Order) => {
+          const at = cx[o.id]?.callbackAt ?? cx[o.id]?.nextTryAt;
+          return at ? Date.parse(at) : Date.parse(o.updatedAt);
+        };
         rows = [...rows].sort((a, b) => rank(a) - rank(b) || when(a) - when(b) || a.id - b.id);
       }
       const total = rows.length;
@@ -2054,9 +2065,10 @@ export const suiviProcs = {
   }),
 
   /**
-   * « Statut » on an alert (Suivi · Clair): « Pas de réponse » and « Occupé » are one call each (they count as a try, as
-   * Préférences › Appels du Suivi says), « Rappel » is a call back at a day and hour (« Plus tard » until then). The alert
-   * moves to En cours (someone acted on it).
+   * « Statut » on an alert (Suivi · Clair): « Pas de réponse » is the next try at once, « Occupé » keeps the try
+   * (alertTries); after a « Pas de réponse » the next call waits Préférences › « Rappeler après » — refused before, with
+   * its hour (the owner, 1 Dec 2026: « count now + wait 60 min »). « Rappel » is a call back at a day and hour (« Plus
+   * tard » until then). The alert moves to En cours (someone acted on it).
    */
   'suivi.callResult': proc(
     ['suivi'],
@@ -2073,7 +2085,11 @@ export const suiviProcs = {
         const p2 = (n: number) => String(n).padStart(2, '0');
         const txt = `Rappel le ${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)} à ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
         await addEvent(ctx.db, i.id, me, 'note', null, 'suivi_rappel', txt, { at: new Date(at).toISOString() });
-      } else await addEvent(ctx.db, i.id, me, 'call', null, i.result, i.result === 'busy' ? 'Occupé' : 'Pas de réponse', { result: i.result });
+      } else {
+        const was = (await alertTries(ctx.db, [i.id], ctx.now())).get(i.id);
+        if (was?.nextAt) throw bad(`${cur.ref} : trop tôt — l’appel ${was.done + 1} se fait à partir de ${algiersParts(was.nextAt).time}`);
+        await addEvent(ctx.db, i.id, me, 'call', null, i.result, i.result === 'busy' ? 'Occupé' : 'Pas de réponse', { result: i.result });
+      }
       // the last try without an answer (the owner, 1 Dec 2026: « it should be canceled after 3 calls auto »): the alert is
       // cancelled by itself, « Perdu · Injoignable après les appels » in the agent's name — the parcel goes back, or to
       // Suivi › Swap while ZR still takes it
@@ -2087,11 +2103,13 @@ export const suiviProcs = {
           const after = await getOrder(ctx, i.id);
           const swap = after.swapWay === 'api' && !(await swapNotNow(ctx, [i.id])).get(i.id);
           ctx.emit({ type: 'order', id: i.id });
-          return { ok: true, cancelled: { tries: tr.done, swap } };
+          return { ok: true, cancelled: { tries: tr.done, swap }, tries: tr as AlertTries | null };
         }
       }
       ctx.emit({ type: 'order', id: i.id });
-      return { ok: true, cancelled: null as { tries: number; swap: boolean } | null };
+      // the screen says the try and the next call's hour (« appel 2 / 3, le prochain à 18:17 »)
+      const tries = i.result === 'callback' ? null : ((await alertTries(ctx.db, [i.id], ctx.now())).get(i.id) ?? null);
+      return { ok: true, cancelled: null as { tries: number; swap: boolean } | null, tries };
     },
   ),
 

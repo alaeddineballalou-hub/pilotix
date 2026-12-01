@@ -51,6 +51,8 @@ const TONE: Record<ClairTab, Record<string, string>> = {
 export type ClairX = PExtra & {
   last?: { key: 'no_answer' | 'busy' | 'called' | 'callback' | 'relivrer' | 'claim' | 'lost'; at: string; note: string | null } | null;
   callbackAt?: string | null;
+  /** after a « Pas de réponse »: when the next call can be made (« Plus tard » until then; the owner, 1 Dec 2026) */
+  nextTryAt?: string | null;
   savedBy?: string | null;
   cancelBy?: 'client' | 'zr' | null;
   backWhy?: string | null;
@@ -180,6 +182,13 @@ export function TriesCell({ x }: { x?: ClairX }) {
     chip = (
       <span className={`svc-next ${late ? 'late' : 'soon'}`} title={late ? t('suivi.clair.next.late') : when(x.callbackAt)}>
         {t('suivi.clair.next.callback', { when: callWhen(x.callbackAt) })}
+      </span>
+    );
+  } else if (x?.nextTryAt && x.tries) {
+    // the next call waits Préférences › « Rappeler après »: « Appel 2 · 18:17 », then « Rappeler » by itself
+    chip = (
+      <span className="svc-next soon" title={l ? t(`suivi.clair.last.${l.key}`) : undefined}>
+        {t('suivi.clair.next.try', { n: Math.min(x.tries.done + 1, x.tries.need), at: callWhen(x.nextTryAt) })}
       </span>
     );
   } else if (l) chip = <span className={`svc-next ${l.key === 'claim' ? 'info' : 'off'}`}>{t(`suivi.clair.last.${l.key}`)}</span>;
@@ -638,10 +647,14 @@ export function StatusMenu({ x, onPick, onClose }: { o: Order; x?: ClairX; onPic
   // « Pas de réponse »: the next try at once, the last one cancels the alert by itself; « Occupé » keeps the try (the
   // owner, 1 Dec 2026)
   const n = tr ? Math.min(tr.done + 1, tr.need) : 0;
-  const next = tr ? t(n >= tr.need ? 'suivi.clair.menu.callLast' : 'suivi.clair.menu.callN', { n, need: tr.need }) : '';
-  const items: { k: StatusKey; icon: string; tone?: string; sub: string }[] = [
-    { k: 'no_answer', icon: 'phoneoff', tone: 'or', sub: next },
-    { k: 'busy', icon: 'phone', tone: 'or', sub: t('suivi.clair.menu.busySub') },
+  // until the hour of the next call (« count now + wait 60 min », the owner, 1 Dec 2026) the two results are greyed with
+  // that hour, and the server says no too: three presses in a minute never cancel a parcel
+  const wait = tr?.nextAt && Date.parse(tr.nextAt) > Date.now() ? tr.nextAt : null;
+  const waitSub = wait ? t('suivi.clair.menu.callAt', { n, at: callWhen(wait) }) : '';
+  const next = wait ? waitSub : tr ? t(n >= tr.need ? 'suivi.clair.menu.callLast' : 'suivi.clair.menu.callN', { n, need: tr.need }) : '';
+  const items: { k: StatusKey; icon: string; tone?: string; sub: string; off?: boolean }[] = [
+    { k: 'no_answer', icon: 'phoneoff', tone: 'or', sub: next, off: !!wait },
+    { k: 'busy', icon: 'phone', tone: 'or', sub: wait ? waitSub : t('suivi.clair.menu.busySub'), off: !!wait },
     { k: 'callback', icon: 'clock', tone: 'bl', sub: t('suivi.clair.menu.callbackSub') },
   ];
   useEffect(() => {
@@ -654,7 +667,7 @@ export function StatusMenu({ x, onPick, onClose }: { o: Order; x?: ClairX; onPic
       <div className="svc-menu-bg" onClick={onClose} />
       <div className="svc-menu" role="menu" aria-label={t('suivi.clair.status')}>
         {items.map((it) => (
-          <button key={it.k} type="button" role="menuitem" className={`svc-mi ${it.tone ?? ''}`} onClick={() => (onClose(), onPick(it.k))}>
+          <button key={it.k} type="button" role="menuitem" className={`svc-mi ${it.tone ?? ''}${it.off ? ' off' : ''}`} disabled={it.off} aria-disabled={it.off} onClick={() => (onClose(), onPick(it.k))}>
             <Icon name={it.icon} />
             <b>{t(`suivi.clair.menu.${it.k}`)}</b>
             <small>{it.sub}</small>
@@ -842,6 +855,7 @@ export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivre
         {modify && <ModifyMenu o={o} />}
         <small className="svc-pinfo">
           {x?.tries ? t('suivi.tries.count', { done: x.tries.done, need: x.tries.need }) : ''}
+          {x?.tries?.nextAt && Date.parse(x.tries.nextAt) > Date.now() ? ` · ${t('suivi.clair.nextIn', { at: callWhen(x.tries.nextAt) })}` : ''}
           {late ? ` · ${t('suivi.clair.lateBy', { v: late })}` : ''}
         </small>
       </div>

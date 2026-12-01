@@ -155,6 +155,8 @@ test('ZR « Ne répond pas 3 », the team’s 3 « Pas de réponse »: the alert
     const r: any = await call('suivi.callResult', suivi, { id: a, result: 'no_answer' });
     assert.equal(r.cancelled, null, `try ${n}`);
     assert.ok((await idsOf('alertes_encours')).includes(a), 'still an alert to call');
+    // the next call waits Préférences › « Rappeler après » (60 min): as if it had passed
+    await db.query(`UPDATE order_events SET at = at - interval '61 minutes' WHERE order_id = $1 AND kind = 'call'`, [a]);
   }
   const r: any = await call('suivi.callResult', suivi, { id: a, result: 'no_answer' });
   assert.deepEqual(r.cancelled, { tries: 3, swap: true }, 'cancelled, and ZR still takes a swap');

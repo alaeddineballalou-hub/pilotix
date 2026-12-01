@@ -669,7 +669,7 @@
     "earlyNote": "Les managers le verront comme « annulé trop tôt ».",
     "cancelAnyway": "Annuler quand même",
     "calls": "Appels sans réponse avant d’annuler",
-    "callsHint": "Chaque « Pas de réponse » compte pour un appel, tout de suite. Au dernier, l’alerte s’annule toute seule : le colis revient, ou part dans Swap si ZR peut encore le swapper. « Occupé » ne compte pas : rappelez.",
+    "callsHint": "Chaque « Pas de réponse » compte pour un appel, tout de suite. Ensuite l’alerte attend « Plus tard » : l’appel suivant se fait seulement après ce délai. Au dernier, l’alerte s’annule toute seule : le colis revient, ou part dans Swap si ZR peut encore le swapper. « Occupé » ne compte pas : rappelez.",
     "n": "Appels",
     "gap": "Rappeler après",
     "min": "min",
@@ -877,7 +877,8 @@
     "triesCol": "Statut interne",
     "next": {
       "callback": "Rappel {{when}}",
-      "late": "L’heure du rappel est passée : à appeler maintenant"
+      "late": "L’heure du rappel est passée : à appeler maintenant",
+      "try": "Appel {{n}} · {{at}}"
     },
     "since": "Depuis",
     "delivered": "Livré",
@@ -898,7 +899,8 @@
       "callN": "appel {{n}} / {{need}}",
       "callbackSub": "date et heure",
       "callLast": "appel {{n}} / {{need}} : l’alerte s’annule",
-      "busySub": "ne compte pas : rappelez"
+      "busySub": "ne compte pas : rappelez",
+      "callAt": "appel {{n}} à partir de {{at}}"
     },
     "status": "Statut",
     "change": "Changer le statut",
@@ -934,9 +936,11 @@
       "busy": "{{ref}} : occupé, rappelez plus tard",
       "cancel": "{{ref}} : le client annule, il part dans Annulés",
       "autoCancel": "{{ref}} : {{n}} appels sans réponse, alerte annulée — le colis revient (Annulés)",
-      "autoSwap": "{{ref}} : {{n}} appels sans réponse, alerte annulée — ZR peut encore le swapper : il est dans Swap"
+      "autoSwap": "{{ref}} : {{n}} appels sans réponse, alerte annulée — ZR peut encore le swapper : il est dans Swap",
+      "noAnswerAt": "{{ref}} : pas de réponse — appel {{done}} / {{need}}, le prochain à {{at}}"
     },
-    "trackCol": "Tracking"
+    "trackCol": "Tracking",
+    "nextIn": "prochain à {{at}}"
   },
   "as": {
     "becomes": "Un colis devient une alerte…",

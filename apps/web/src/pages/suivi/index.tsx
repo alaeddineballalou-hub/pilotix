@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rpc } from '../../lib/backend';
-import { when, wilayaName, syncProblems } from '../../lib/format';
+import { callWhen, when, wilayaName, syncProblems } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
 import { useAction, useRpc, useRpcFor } from '../../lib/query';
 import { managesAgents, useSession } from '../../lib/session';
@@ -1178,7 +1178,8 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
         if (r.cancelled) {
           toast(t(r.cancelled.swap ? 'suivi.clair.done.autoSwap' : 'suivi.clair.done.autoCancel', { ref: o.ref, n: r.cancelled.tries }), 'ok', 8000);
           setOpenKey(null);
-        } else toast(t(`suivi.clair.done.${k}`, { ref: o.ref }), 'ok');
+        } else if (k === 'no_answer' && r.tries?.nextAt) toast(t('suivi.clair.done.noAnswerAt', { ref: o.ref, done: r.tries.done, need: r.tries.need, at: callWhen(r.tries.nextAt) }), 'ok');
+        else toast(t(`suivi.clair.done.${k}`, { ref: o.ref }), 'ok');
         void qc.invalidateQueries();
       } catch (e: any) {
         toast(e?.message ?? String(e), 'bad');

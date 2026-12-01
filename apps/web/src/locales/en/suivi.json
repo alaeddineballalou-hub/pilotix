@@ -669,7 +669,7 @@
     "earlyNote": "Managers will see it as “cancelled too early”.",
     "cancelAnyway": "Cancel anyway",
     "calls": "Unanswered calls before cancelling",
-    "callsHint": "Each “No answer” counts as one call, at once. At the last one the alert cancels itself: the parcel comes back, or goes to Swap if ZR can still swap it. “Busy” does not count: call back.",
+    "callsHint": "Each « No answer » counts as one call, at once. Then the alert waits in « Later »: the next call can only be made after this delay. At the last one the alert cancels by itself: the parcel comes back, or goes to Swap if ZR can still swap it. « Busy » does not count: call back.",
     "n": "Calls",
     "gap": "Call again after",
     "min": "min",
@@ -877,7 +877,8 @@
     "triesCol": "Internal status",
     "next": {
       "callback": "Call back {{when}}",
-      "late": "The call-back time has passed: call now"
+      "late": "The call-back time has passed: call now",
+      "try": "Call {{n}} · {{at}}"
     },
     "since": "Since",
     "delivered": "Delivered",
@@ -898,7 +899,8 @@
       "callN": "call {{n}} / {{need}}",
       "callbackSub": "day and time",
       "callLast": "call {{n}} / {{need}}: the alert cancels",
-      "busySub": "does not count: call back"
+      "busySub": "does not count: call back",
+      "callAt": "call {{n}} from {{at}}"
     },
     "status": "Status",
     "change": "Change the status",
@@ -934,9 +936,11 @@
       "busy": "{{ref}}: busy, call back later",
       "cancel": "{{ref}}: the customer cancels, it goes to Cancelled",
       "autoCancel": "{{ref}}: {{n}} calls with no answer, alert cancelled — the parcel comes back (Cancelled)",
-      "autoSwap": "{{ref}}: {{n}} calls with no answer, alert cancelled — ZR can still swap it: it is in Swap"
+      "autoSwap": "{{ref}}: {{n}} calls with no answer, alert cancelled — ZR can still swap it: it is in Swap",
+      "noAnswerAt": "{{ref}}: no answer — call {{done}} / {{need}}, the next one at {{at}}"
     },
-    "trackCol": "Tracking"
+    "trackCol": "Tracking",
+    "nextIn": "next at {{at}}"
   },
   "as": {
     "becomes": "A parcel becomes an alert…",
