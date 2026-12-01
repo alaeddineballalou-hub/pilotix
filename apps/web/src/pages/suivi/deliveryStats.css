@@ -8,4 +8,22 @@
 .px-liv-legend span{display:inline-flex;gap:5px;align-items:center}
 .px-liv-legend i{width:9px;height:9px;border-radius:2px}
 .px-liv-table{min-width:1050px}
-@media(max-width:760px){.px-liv-grid.four,.px-liv-grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}.px-liv-table{min-width:0}}
+/* « Argent dehors » (choice 3, 1 Dec 2026): the total, then one line per company — icon and name, bar, amount, parcels */
+.px-liv-out{padding:12px 16px}
+.px-liv-out-top{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;margin:6px 0 8px}
+.px-liv-out-top .v{font-size:26px}
+.px-liv-out-top .gl{font-size:13px}
+.px-liv-out-row{display:grid;grid-template-columns:minmax(150px,220px) minmax(0,1fr) 120px 80px;align-items:center;gap:14px;padding:7px 0;border-top:1px solid var(--line)}
+.px-liv-out-name{display:flex;align-items:center;gap:8px;min-width:0;font-size:13.5px;color:var(--ink)}
+.px-liv-out-name>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.px-liv-out-bar{height:10px;border-radius:999px;background:var(--raise);overflow:hidden}
+.px-liv-out-bar i{display:block;height:100%;min-width:4px;border-radius:999px;background:var(--px-orange)}
+.px-liv-out-row b{text-align:end;font-weight:500;font-size:13.5px;color:var(--ink);white-space:nowrap}
+.px-liv-out-row small{text-align:end;font-size:12.5px;color:var(--muted);white-space:nowrap}
+/* the company's own icon (CoChip), else its letters; complete here, the Suivi badge styles may not be loaded */
+.px-liv-out .px-liv-co{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;min-width:24px;padding:0;border-radius:7px;font-size:8.5px;font-weight:900;letter-spacing:.02em;color:#fff;background:#1B2A47}
+.px-liv-out .px-liv-co.k-own{background:var(--c-accent-2)}
+@media(max-width:760px){.px-liv-grid.four,.px-liv-grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}.px-liv-table{min-width:0}
+  .px-liv-out{padding:12px}
+  .px-liv-out-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name da" "bar n";gap:6px 12px}
+  .px-liv-out-name{grid-area:name}.px-liv-out-bar{grid-area:bar}.px-liv-out-row b{grid-area:da}.px-liv-out-row small{grid-area:n}}

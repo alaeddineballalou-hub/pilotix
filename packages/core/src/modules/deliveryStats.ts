@@ -3,13 +3,15 @@
 // started), Échanges the day it was swapped, Dispatchées the day it left. Never a dispatch cohort (until 30 Nov: the
 // parcels sent in the period, then how many of THOSE were delivered — « today » showed 1 livrée out of 37 sent).
 // Additive quantities only, never averaged percentages; every rate is ÷ the orders finished in the period (`done`).
-import { isShopManager, isShopOwner } from '@pilotix/shared';
+import { isShopManager, isShopOwner, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
 import { kfRange, faultOfCourierWords } from '@pilotix/shared';
 import { z } from 'zod';
+import { num } from '../db';
 import { Ctx, forbidden, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { agencyLead, agencyOf, andSql, queueSql } from './agencyscope';
 import { actedAtSql } from './alerttouch';
+import { PICKED_UP_SQL } from './orders';
 import { deliveryDoneSql, deliveryOutcomeSql, followChangedHintSql } from './statusday';
 
 export const canDeliveryStats = (ctx: Ctx) => agencyOf(ctx) !== null
@@ -32,6 +34,20 @@ export function addDeliveryTotals(a: DeliveryTotals,b: DeliveryTotals): Delivery
 }
 export type DeliveryGroup = {key:string;name:string;totals:DeliveryTotals};
 export type DeliveryStatsRow = {product: {key:string;name:string}; company:{key:string;name:string}; team:{key:string;name:string}; totals:DeliveryTotals};
+/** « Argent dehors » now, by product × company × team: `n` parcels its company has (not delivered, not cancelled, alerts
+ *  included) and `da` the money they bring back (outMoney). Not a period's: it never follows the dates. */
+export type DeliveryOutRow = {product:{key:string;name:string}; company:{key:string;name:string;id:number|null;kind:string|null}; team:{key:string;name:string}; n:number; da:number};
+/**
+ * What a parcel on the road brings back (the owner, 1 Dec 2026: « money outside in en cours, not delivered, not cancel »,
+ * then « do not count the delivery fees for company »): what its client pays, less its company's fee — the cost kept on
+ * the parcel, else its delivery price. The shop's own livreurs hand back the whole amount (their pay is apart), as in
+ * Caisse. Never below 0 (an exchange its client pays nothing for).
+ */
+export function outMoney(o:{total:unknown;delivery_cost:unknown;delivery_fee:unknown;livreur_id:unknown;company_kind:unknown}): number {
+  const own=o.company_kind==='own'||!!o.livreur_id;
+  const fee=own?0:num(o.delivery_cost)||num(o.delivery_fee);
+  return Math.max(0,num(o.total)-fee);
+}
 export function summarizeDeliveryRows(rows:DeliveryStatsRow[]) {
   return rows.reduce((a,r)=>addDeliveryTotals(a,r.totals),blankDeliveryTotals());
 }
@@ -74,14 +90,19 @@ async function deliveryStats(ctx:Ctx,i:z.infer<typeof input>) {
     [new Date(a).toISOString(),new Date(b).toISOString(),...(restricted?[managed]:[])]);
   const grouped=new Map<string,DeliveryStatsRow>();
   const within=(v:unknown)=>{const t=time(v);return t>=a&&t<b;};
-  for(const o of rows) {
-    const sent=within(o.shipped_at), done=within(o.done_at);
-    if(!sent&&!done)continue;
+  // an order's product, company and team: the same three keys for the period's rows and for « Argent dehors »
+  const keysOf=(o:any)=>{
     const product={key:String(o.product_id??'none'),name:String(o.product_name??'Sans produit')};
     const company={key:String(o.company_id??(o.livreur_id?'own':'none')),name:String(o.company_name??(o.livreur_id?'Livreurs internes':'Sans société'))};
     const t=teams.find(t=>t.agentIds.includes(Number(o.follow_agent_id))||t.managerId===Number(o.follow_agent_id));
     const agencyTeam=ctx.deliveryStatsTeams?.find(t=>t.agentIds.includes(Number(o.follow_agent_id)));
     const team=agencyTeam ? {key:agencyTeam.id,name:agencyTeam.name} : o.follow_agency_id ? {key:'agency:'+o.follow_agency_id,name:'Agence #'+o.follow_agency_id} : t ? {key:t.id,name:t.name} : {key:'none',name:'Non assigné'};
+    return {product,company,team};
+  };
+  for(const o of rows) {
+    const sent=within(o.shipped_at), done=within(o.done_at);
+    if(!sent&&!done)continue;
+    const {product,company,team}=keysOf(o);
     const k=JSON.stringify([product.key,company.key,team.key]);
     let row=grouped.get(k);
     if(!row){row={product,company,team,totals:blankDeliveryTotals()};grouped.set(k,row);}
@@ -103,7 +124,26 @@ async function deliveryStats(ctx:Ctx,i:z.infer<typeof input>) {
     const failed=Number(o.delivery_attempts);
     if(Number.isFinite(failed)&&failed>=0&&(failed>0||status==='delivered')){v.attempts+=failed+(status==='delivered'?1:0);v.attemptsN++;}
   }
-  return {rows:[...grouped.values()]};
+  // « Argent dehors » (the owner's choice 3, 1 Dec 2026): every parcel its company has right now — Suivi › En livraison's
+  // parcels (one handed over and not taken yet is still in Dispatchées), whatever day it left. Money: « only for super
+  // admin [and] seller » (the owner, 1 Dec 2026) — never an agent manager nor an agency, so `null` for them (not sent)
+  if(agencyOf(ctx)!==null||!isShopOwner(ctx.session))return {rows:[...grouped.values()],out:null as DeliveryOutRow[]|null};
+  const road=await ctx.db.query(`SELECT o.total,o.delivery_fee,o.delivery_cost,o.livreur_id,o.company_id,co.name AS company_name,co.kind AS company_kind,
+    o.follow_agent_id,o.follow_agency_id,COALESCE(o.route_product_id, it.product_id) AS product_id,COALESCE(p.name,it.name) AS product_name
+    FROM sales o
+    LEFT JOIN delivery_companies co ON co.id=o.company_id
+    LEFT JOIN LATERAL (SELECT product_id,name FROM order_items WHERE order_id=o.id ORDER BY is_upsell,id LIMIT 1) it ON true
+    LEFT JOIN products p ON p.id=COALESCE(o.route_product_id,it.product_id)
+    WHERE o.follow_status IN (${SQL_FOLLOW_ON_ROAD}) AND ${PICKED_UP_SQL('o')}${andSql(scope)}`);
+  const out=new Map<string,DeliveryOutRow>();
+  for(const o of road){
+    const {product,company,team}=keysOf(o);
+    const k=JSON.stringify([product.key,company.key,team.key]);
+    let row=out.get(k);
+    if(!row){row={product,company:{...company,id:o.company_id==null?null:num(o.company_id),kind:o.company_kind??(o.livreur_id?'own':null)},team,n:0,da:0};out.set(k,row);}
+    row.n++;row.da+=outMoney(o);
+  }
+  return {rows:[...grouped.values()],out:[...out.values()] as DeliveryOutRow[]|null};
 }
 export const deliveryStatsProcs={
   'suivi.statsOn':proc(null,z.object({}),async(ctx)=>({on:canDeliveryStats(ctx)})),

@@ -458,7 +458,13 @@ export const FANOUT: Record<string, Fan> = {
   'confirmation.mine': sum,
   'suivi.counts': sum,
   'suivi.statsOn': { merge: (parts) => ({on:parts.some(p=>p.out?.on===true)}) },
-  'suivi.stats': { merge: (parts) => ({rows:parts.flatMap(p=>(p.out?.rows??[]).map((r:any)=>({...r,product:{key:p.seller.id+':'+r.product.key,name:r.product.name+' · '+p.seller.name},company:{key:p.seller.id+':'+r.company.key,name:r.company.name+' · '+p.seller.name},team:{key:p.seller.id+':'+r.team.key,name:r.team.name+' · '+p.seller.name}})))}) },
+  // each seller's products, companies and teams apart (« · seller » after the name), the period's rows and « Argent dehors »
+  // (the boutiques that sent it: only where the person is the seller or the administrator; none of them: null, hidden)
+  'suivi.stats': { merge: (parts) => {
+    const tag=(p:any,r:any)=>({...r,product:{key:p.seller.id+':'+r.product.key,name:r.product.name+' · '+p.seller.name},company:{...r.company,key:p.seller.id+':'+r.company.key,name:r.company.name+' · '+p.seller.name},team:{key:p.seller.id+':'+r.team.key,name:r.team.name+' · '+p.seller.name}});
+    const money=parts.filter(p=>Array.isArray(p.out?.out));
+    return {rows:parts.flatMap(p=>(p.out?.rows??[]).map((r:any)=>tag(p,r))),out:money.length?money.flatMap(p=>p.out.out.map((r:any)=>tag(p,r))):null};
+  } },
   'sav.kpis': {
     merge: (parts) => ({ ...sumDeep(parts.map((p) => p.out)), avgMs: null }),
   },

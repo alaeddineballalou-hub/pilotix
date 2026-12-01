@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useRpc } from '../../lib/query';
-import { n, pct } from '../../lib/format';
+import { da, n, pct } from '../../lib/format';
+import { CoChip } from '../../ui/CoIcon';
 import { ErrorBox, Help, Loading } from '../../ui/kit';
 import { DateRange, algToday } from '../confirmation/DateRange';
 import type { Kf } from '../confirmation/shared';
@@ -12,6 +13,9 @@ type Totals = {sent:number;done:number;delivered:number;without:number;with:numb
 type Group = 'product'|'company'|'team';
 type Choice = {key:string;name:string};
 type Row = Record<Group,Choice> & {totals:Totals};
+/** « Argent dehors » now: `n` parcels their company has, `da` the money they bring back (company fees left out) */
+type OutRow = {product:Choice;company:Choice&{id:number|null;kind:string|null};team:Choice;n:number;da:number};
+const coShort=(name:string)=>name.replace(/express|livraison/gi,'').trim().slice(0,3).toUpperCase();
 const zero=():Totals=>({sent:0,done:0,delivered:0,without:0,with:0,returns:0,exchanges:0,other:0,damage:0,delayMs:0,delayN:0,attempts:0,attemptsN:0});
 function sum(rows:Row[]):Totals {
   const out=zero();for(const row of rows)for(const k of Object.keys(out) as (keyof Totals)[])out[k]+=row.totals[k];return out;
@@ -45,9 +49,20 @@ export function DeliveryStats({scope}:{scope?:Record<string,unknown>}={}){
   const [asc,setAsc]=useState(false);
   const q=useRpc('suivi.stats',{...scope,per:kf.per,from:kf.from,to:kf.to},{refetchInterval:120000,placeholderData:undefined});
   const raw:Row[]=q.data?.rows??[];
-  const choices=(g:Group)=>[...new Map(raw.map(r=>[r[g].key,r[g]])).values()].sort((a,b)=>a.name.localeCompare(b.name));
+  // the money: only the seller and the administrator get it (the owner, 1 Dec 2026); anyone else gets null, no section
+  const money=Array.isArray(q.data?.out);
+  const outRaw:OutRow[]=q.data?.out??[];
+  // the filters' choices: what left or finished in the period, and what is on the road now
+  const choices=(g:Group)=>[...new Map([...raw,...outRaw].map(r=>[r[g].key,{key:r[g].key,name:r[g].name}])).values()].sort((a,b)=>a.name.localeCompare(b.name));
   const rows=raw.filter(r=>groups.every(g=>!filters[g]||filters[g]===r[g].key));
   const t=sum(rows);
+  // « Argent dehors » (the owner's choice 3, 1 Dec 2026): the total now, then each company's part, the biggest first
+  const outRows=outRaw.filter(r=>groups.every(g=>!filters[g]||filters[g]===r[g].key));
+  const outT=outRows.reduce((s,r)=>({n:s.n+r.n,da:s.da+r.da}),{n:0,da:0});
+  const byCo=new Map<string,OutRow['company']&{n:number;da:number}>();
+  for(const r of outRows){const old=byCo.get(r.company.key);if(old){old.n+=r.n;old.da+=r.da;}else byCo.set(r.company.key,{...r.company,n:r.n,da:r.da});}
+  const cos=[...byCo.values()].sort((a,b)=>b.da-a.da||a.name.localeCompare(b.name));
+  const coMax=Math.max(1,...cos.map(c=>c.da));
   const by=new Map<string,{name:string;key:string;rows:Row[]}>();
   for(const r of rows){const x=r[group];const old=by.get(x.key);if(old)old.rows.push(r);else by.set(x.key,{...x,rows:[r]});}
   const col=columns.find(x=>x.k===sort)??columns[0];
@@ -82,6 +97,17 @@ export function DeliveryStats({scope}:{scope?:Record<string,unknown>}={}){
       </div>
       {t.done>0&&<><div className="px-liv-bar" aria-label="Répartition des commandes terminées">{parts.filter(p=>p[1]>0).map(p=><div key={p[0]} title={p[0]+' : '+rate(p[1])} style={{width:(p[1]/t.done*100)+'%',background:p[2]}}/>)}</div>
       <div className="px-liv-legend">{parts.filter(p=>p[1]>0||p[0]!=='Autres').map(p=><span key={p[0]}><i style={{background:p[2]}}/>{p[0]} {rate(p[1])}</span>)}</div></>}
+      {money&&<><div className="px-sx-sec">Argent dehors · maintenant</div>
+      <div className="px-sx-tile px-liv-out">
+        <div className="lb">Total chez les sociétés<Help label="Argent dehors" text="Ce que les sociétés vont vous rendre pour les colis qu’elles ont maintenant : pas encore livrés, pas annulés, alertes comprises. Pour chaque colis : ce que le client paie, moins les frais de livraison de la société. Vos propres livreurs rendent tout, comme dans Caisse. Ne change pas avec la période ; suit les filtres produit, société et équipe."/></div>
+        <div className="px-liv-out-top"><span className="v ltr">{da(outT.da)}</span><span className="gl">{outT.n?`${n(outT.n)} colis en route · sans les frais de livraison`:'Aucun colis en route'}</span></div>
+        {cos.map(c=><div key={c.key} className="px-liv-out-row">
+          <span className="px-liv-out-name"><CoChip companyId={c.id} kind={c.kind} className={`pxs-co k-${c.kind||'other'} px-liv-co`} aria-hidden="true">{coShort(c.name)||'—'}</CoChip><span title={c.name}>{c.name}</span></span>
+          <span className="px-liv-out-bar" aria-hidden="true"><i style={{width:(c.da/coMax*100)+'%'}}/></span>
+          <b className="ltr">{da(c.da)}</b>
+          <small>{n(c.n)} colis</small>
+        </div>)}
+      </div></>}
       <div className="px-sx-sec row"><span>Statistiques de livraison</span></div>
       <div className="px-sx-fb"><span className="muted small">Regrouper par</span><div className="px-sx-seg">{groups.map(g=><button type="button" key={g} className={group===g?'on':''} onClick={()=>setGroup(g)}>{labels[g]}</button>)}</div>
       <span className="muted small">Trier par</span><select className="px-sx-pill" value={sort} aria-label="Trier par" onChange={e=>setSort(e.target.value)}>{columns.map(c=><option key={c.k} value={c.k}>{c.label}</option>)}</select><button className="btn small" type="button" aria-label={asc?'Tri croissant':'Tri décroissant'} onClick={()=>setAsc(!asc)}>{asc?'↑':'↓'}</button></div>

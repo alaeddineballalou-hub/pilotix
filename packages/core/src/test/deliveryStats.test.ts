@@ -3,7 +3,7 @@ import { before,test } from 'node:test';
 import { call, Ctx, Db, setSetting } from '../index';
 import { kfRange } from '@pilotix/shared';
 import { EMAILS, setup } from './harness';
-import { groupDeliveryRows, summarizeDeliveryRows } from '../modules/deliveryStats';
+import { groupDeliveryRows, outMoney, summarizeDeliveryRows } from '../modules/deliveryStats';
 import { cancelDaySql, confDaySql } from '../modules/statusday';
 import { CONF_DONE_BAD } from '@pilotix/shared';
 let db:Db;
@@ -134,4 +134,46 @@ test('ordinary agents cannot retrieve delivery statistics; manager is limited to
  const range=kfRange(manager.now(),P);
  const expected=await db.query('SELECT count(*)::int AS n FROM sales WHERE shipped_at >= $1 AND shipped_at < $2 AND follow_agent_id=ANY($3::bigint[])',[iso(range.a),iso(range.b),[m,a]]);
  assert.equal(summarizeDeliveryRows(result.rows).sent,Number(expected[0].n));
+});
+// « Argent dehors » (the owner, 1 Dec 2026: « money outside in en cours, not delivered, not cancel », then « do not count
+// the delivery fees for company »): the parcels their company has now, each less its company's fee.
+test('outMoney: what the client pays less the company fee; the shop’s own livreurs hand back everything',()=>{
+ const o={total:4600,delivery_cost:500,delivery_fee:600,livreur_id:null,company_kind:'zr'};
+ assert.equal(outMoney(o),4100,'the company keeps its own fee');
+ assert.equal(outMoney({...o,delivery_cost:0}),4000,'no fee kept on the parcel: its delivery price');
+ assert.equal(outMoney({...o,livreur_id:7,company_kind:null}),4600,'own livreur');
+ assert.equal(outMoney({...o,company_kind:'own'}),4600,'own company');
+ assert.equal(outMoney({...o,total:0}),0,'never below 0');
+});
+test('« Argent dehors » counts every parcel its company has now, whatever day it left, never the period',async()=>{
+ const owner=await as(EMAILS.vendeur);
+ const sumOut=(r:{out:{n:number;da:number}[]})=>r.out.reduce((s,x)=>({n:s.n+x.n,da:s.da+x.da}),{n:0,da:0});
+ const [co]=await db.query(`SELECT id FROM delivery_companies WHERE kind <> 'own' ORDER BY id LIMIT 1`);
+ const [x,y,z]=(await db.query(`SELECT id FROM orders WHERE NOT is_exchange ORDER BY id DESC LIMIT 3`)).map((r:any)=>Number(r.id));
+ const long=iso(Date.now()-40*86400000);
+ // x: with its company for 40 days · y: handed over, not taken yet (Dispatchées) · z: delivered
+ await db.query(`UPDATE orders SET follow_status='to_prepare',sub_status=NULL,shipped_at=NULL,taken_at=NULL,delivered_at=NULL,returning_at=NULL,returned_at=NULL WHERE id = ANY($1::bigint[])`,[[x,y,z]]);
+ const before=sumOut(await call('suivi.stats',owner,P));
+ await db.query(`UPDATE orders SET follow_status='out_for_delivery',shipped_at=$2,taken_at=$2,company_id=$3,livreur_id=NULL,total=4600,delivery_fee=600,delivery_cost=500 WHERE id=$1`,[x,long,co.id]);
+ await db.query(`UPDATE orders SET follow_status='shipped',shipped_at=now(),taken_at=NULL,company_id=$2,livreur_id=NULL WHERE id=$1`,[y,co.id]);
+ await db.query(`UPDATE orders SET follow_status='delivered',shipped_at=$2,taken_at=$2,delivered_at=now(),company_id=$3 WHERE id=$1`,[z,long,co.id]);
+ const month=await call('suivi.stats',owner,P);
+ const after=sumOut(month);
+ assert.deepEqual({n:after.n-before.n,da:after.da-before.da},{n:1,da:4100},'only x, less its company fee');
+ assert.deepEqual(sumOut(await call('suivi.stats',owner,{per:'today'})),after,'the same whatever the period');
+ // an alert is still with its company
+ await db.query(`UPDATE orders SET follow_status='alert' WHERE id=$1`,[x]);
+ assert.deepEqual(sumOut(await call('suivi.stats',owner,P)),after);
+ // the same number as the orders themselves, and each company's part adds up to it
+ const [all]=await db.query(`SELECT count(*)::int AS n,COALESCE(sum(GREATEST(0,o.total-CASE WHEN co.kind='own' OR o.livreur_id IS NOT NULL THEN 0 ELSE COALESCE(NULLIF(o.delivery_cost,0),o.delivery_fee) END)),0)::bigint AS da
+   FROM sales o LEFT JOIN delivery_companies co ON co.id=o.company_id
+   WHERE o.follow_status IN ('shipped','out_for_delivery','failed','alert','in_exchange') AND NOT (o.follow_status='shipped' AND o.taken_at IS NULL)`);
+ assert.deepEqual(after,{n:Number(all.n),da:Number(all.da)});
+ const byCompany=new Map<string,number>();
+ for(const r of month.out)byCompany.set(r.company.key,(byCompany.get(r.company.key)??0)+r.da);
+ assert.equal([...byCompany.values()].reduce((s,v)=>s+v,0),after.da);
+ assert.ok(month.out.some((r:any)=>r.company.key===String(co.id)&&r.company.id===Number(co.id)),'the company’s id for its icon');
+ // the money: the seller and the administrator only (the owner, 1 Dec 2026), an agent manager never gets it
+ assert.equal((await call('suivi.stats',await as(EMAILS.manager),P)).out,null);
+ assert.deepEqual(sumOut(await call('suivi.stats',await as(EMAILS.admin),P)),after);
 });

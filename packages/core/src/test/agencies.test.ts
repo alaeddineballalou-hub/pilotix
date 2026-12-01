@@ -593,6 +593,7 @@ test('an agency works on several sellers: one at a time or all together, its peo
   assert.deepEqual(await call('suivi.statsOn', lb1, {}), { on: false });
   await assert.rejects(call('suivi.stats', lb1, { per: '30' }));
   const delivery = await call('suivi.stats', chiefAll, { per: '30' });
+  assert.equal(delivery.out, null, '« Argent dehors »: the seller and the administrator only, never an agency');
   assert.deepEqual(delivery.rows.map((row: { product: { key: string }; totals: { sent: number } }) => [row.product.key, row.totals.sent]), [[b.id + ':' + b.products.CASQ, 1]]);
   await b.db.query('UPDATE orders SET follow_status=NULL, shipped_at=NULL WHERE id=$1', [cb.id]);
   assert.equal(((await call('suivi.list', await ctxOf('nora@centre.dz', 'all'), { tab: 'alertes' })) as any).total, 0);
