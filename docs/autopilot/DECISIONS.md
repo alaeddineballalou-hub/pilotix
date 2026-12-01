@@ -117,7 +117,7 @@ The next run applies it.
 - Answer: A (1 Dec 2026, the owner in chat).
 
 ### D12 — « Active order » checks that are wider than the duplicate guard
-- Status: open
+- Status: closed
 - Holds: — (nothing waits; found by C-03f, `docs/duplication.md` §3 « Differs » rows)
 - Why it needs you: making them read the one shared rule (« confirmed or sans stock, not finished ») changes what
   merchants see. « Supprimer un produit » (`archive.ts`) also counts « fake », « doublon » and not-yet-confirmed orders
@@ -130,17 +130,17 @@ The next run applies it.
 - Answer: A — keep both as they are, documented in `docs/duplication.md` §3 (1 Dec 2026, the owner in chat).
 
 ### D13 — Control room « Menus » of an agency or a marketer: the plan column
-- Status: open
+- Status: closed
 - Holds: — (nothing waits; found by C-05, `docs/duplication.md` §7)
 - Why it needs you: for a partner (confirmation agency, marketer) the server gives every menu (`shopFeatures`: no plan
   for partners), but the control room's « Menus » tree of that shop starts from its plan's list (`planFeatures`), so it
   can show menus as off that the partner has. Merchants see nothing either way; only the control room changes.
 - Options: A) make the control room read the same rule as the server (partners: everything), one change with a test
   (recommended: the screen then tells the truth)  B) keep both as they are, documented in `docs/duplication.md` §7
-- Answer: A — the control room reads the same rule as the server (partners: everything) (1 Dec 2026, the owner in chat).
+- Answer: A — the control room reads the same rule as the server (partners: everything) (1 Dec 2026, the owner in chat). → task C-05b.
 
 ### D14 — Caisse › Toutes les boutiques: the « Livreurs » total shows « NaN DA »
-- Status: open
+- Status: closed
 - Holds: — (nothing waits; found by C-06b, `docs/duplication.md` §8)
 - Why it needs you: in Caisse › Vue d'ensemble of « Toutes les boutiques », the « Total » line under « Livreurs » reads
   the list of livreurs instead of their money, so with 2 or more boutiques it shows « NaN DA » (or « 0 DA » when no
