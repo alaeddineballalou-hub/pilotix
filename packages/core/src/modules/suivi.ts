@@ -771,6 +771,8 @@ export interface Claim {
   followAgentId: number | null;
   /** made by the « Relivrer » button (its details are the motif chosen there), not by hand */
   byRelivrer: boolean;
+  /** another réclamation here follows the same one at the courier (joinOpenClaim): deleting this one leaves it there */
+  sharedRef?: string | null;
 }
 
 /** A line of a réclamation's history. `ext`: a message of the courier's conversation (its team's answers, or the shop's
@@ -794,7 +796,8 @@ const takesClaimNotes = (kind: unknown) => {
 // réclamations made not by the Relivrer button »)
 const CLAIM_SELECT = `SELECT c.*, o.ref AS order_ref, o.tracking, o.customer_name, o.phone, o.follow_agent_id, co.name AS company_name, co.kind AS company_kind, lv.name AS livreur_name, lv.phone AS livreur_phone, cb.name AS created_by_name,
     (c.reason = 'relivrer' AND EXISTS (SELECT 1 FROM order_events re WHERE re.order_id = c.order_id AND re.kind = 'suivi_motif' AND re.from_value = 'resolved'
-       AND re.at BETWEEN c.created_at - interval '10 seconds' AND c.created_at + interval '10 seconds')) AS by_relivrer
+       AND re.at BETWEEN c.created_at - interval '10 seconds' AND c.created_at + interval '10 seconds')) AS by_relivrer,
+    (SELECT min(s.id) FROM claims s WHERE c.ext_id IS NOT NULL AND s.company_id = c.company_id AND s.ext_id = c.ext_id AND s.id <> c.id) AS shared_id
   FROM claims c LEFT JOIN orders o ON o.id = c.order_id LEFT JOIN delivery_companies co ON co.id = c.company_id
   LEFT JOIN profiles lv ON lv.id = c.livreur_id LEFT JOIN profiles cb ON cb.id = c.created_by`;
 
@@ -851,6 +854,7 @@ function toClaim(r: any, now = Date.now()): Claim {
     extClosed: !!r.ext_closed,
     followAgentId: numOrNull(r.follow_agent_id),
     byRelivrer: !!r.by_relivrer,
+    sharedRef: r.shared_id != null ? claimRef(num(r.shared_id)) : null,
   };
 }
 
@@ -901,15 +905,16 @@ async function relanceRefused(ctx: Ctx, orderId: number | null, why: string | nu
 }
 
 /** The courier's answer when the parcel already has a réclamation open there (ZR: « The parcel with the identifier …
- *  has already an open claim »; its words in French too, should it answer in French). */
-const OPEN_CLAIM = /already[^.]*\bopen claim|d[ée]j[àa][^.]*r[ée]clamation[^.]*ouverte/i;
+ *  has already an open claim »; its words in French too, should it answer in French). Any other answer is a refusal. */
+const OPEN_CLAIM = /\balready (?:has |have )?an open claim\b|d[ée]j[àa] une r[ée]clamation ouverte/i;
 
 /**
  * The courier refused a new réclamation because the parcel already has one open there (ZR: one at a time). That one is
- * found at the courier and `text` goes into it as a message (a relance). When Pilotix follows it, it keeps the message
- * and `cur` (refused, never sent) is removed: one réclamation here, as at the courier. When Pilotix does not (made in
- * ZR's app and not brought in yet, or deleted here while ZR kept it, before 1 Dec 2026), `cur` becomes that one.
- * null: not found at the courier, or the message did not go — the refusal then stays as it was.
+ * found at the courier, `text` goes into it as a message (a relance), and `cur` follows it: `cur` keeps its own reason,
+ * author and part (« Relivrer », a driver's fault, Dépôt…), so the parcel, the customer's trust and the lists stay
+ * right. Another réclamation here may follow the same one at the courier (the one it was made with): both are kept,
+ * never merged — the reviewer, 1 Dec 2026, on a merge that lost them. One deleted here while the courier kept it
+ * (before 1 Dec 2026) is followed again. null: not found open there, or the message did not go — the refusal stays.
  */
 async function joinOpenClaim(ctx: Ctx, cur: Claim, item: TrackItem, text: string): Promise<Claim | null> {
   if (!ctx.server || !cur.companyId) return null;
@@ -917,7 +922,7 @@ async function joinOpenClaim(ctx: Ctx, cur: Claim, item: TrackItem, text: string
   let msgId: string | null = null;
   try {
     open = (await ctx.server.courier('claimOpen', { companyId: cur.companyId, item }, ctx)) as ClaimFound | null;
-    if (!open?.extId) return null;
+    if (!open?.extId || open.closed) return null;
     // the courier's id for the message: read back with its conversation, it is the shop's own (never its answer)
     msgId = ((await ctx.server.courier('claimComment', { companyId: cur.companyId, extId: open.extId, text }, ctx)) as { extId?: string | null } | null)?.extId ?? null;
   } catch {
@@ -926,28 +931,24 @@ async function joinOpenClaim(ctx: Ctx, cur: Claim, item: TrackItem, text: string
   const me = ctx.session.profile.id;
   const nowIso = new Date(ctx.now()).toISOString();
   const name = cur.companyName ?? 'La société';
-  const relance: ClaimNote = { at: nowIso, userId: me, text: `Relance envoyée à ${name} (API) : ${text}`.slice(0, 1000), status: null, ext: { id: msgId, mine: true } };
-  const held = (await ctx.db.query('SELECT id FROM claims WHERE company_id = $1 AND ext_id = $2 AND id <> $3 ORDER BY id LIMIT 1', [cur.companyId, open.extId, cur.id]))[0];
-  if (held) {
-    const r = await getClaim(ctx.db, num(held.id));
-    // it waits for the courier again (one closed here while the courier still has it open: open again)
-    await ctx.db.query(`UPDATE claims SET notes = $2, status = 'still_waiting', resolved_at = NULL, updated_at = $3::timestamptz WHERE id = $1`, [r.id, JSON.stringify([...r.notes, relance]), nowIso]);
-    await ctx.db.query('DELETE FROM claims WHERE id = $1', [cur.id]);
-    if (cur.orderId) await addEvent(ctx.db, cur.orderId, me, 'note', null, 'event', `Réclamation ${cur.ref} : ${name} a déjà la réclamation ${r.ref} ouverte sur ce colis, le message y est ajouté (API)`.slice(0, 300));
-    ctx.emit({ type: 'order', id: cur.orderId ?? undefined });
-    return getClaim(ctx.db, r.id);
-  }
-  const why = `${name} a déjà une réclamation ouverte sur ce colis${open.category ? ` (${open.category})` : ''} : le message y est ajouté, elle est suivie ici`;
+  // its number when it is one of this order's (never another order's: after a swap the parcel had another customer)
+  const other = (await ctx.db.query('SELECT id FROM claims WHERE company_id = $1 AND ext_id = $2 AND id <> $3 AND order_id IS NOT DISTINCT FROM $4 ORDER BY id LIMIT 1', [cur.companyId, open.extId, cur.id, cur.orderId]))[0];
+  const already = `${name} a déjà une réclamation ouverte sur ce colis${other ? ` (${claimRef(num(other.id))})` : open.category ? ` (${open.category})` : ''}`;
+  const notes: ClaimNote[] = [
+    ...cur.notes,
+    { at: nowIso, userId: null, text: `${already} : le message y est ajouté, celle-ci la suit`, status: null },
+    { at: nowIso, userId: me, text: `Relance envoyée à ${name} (API) : ${text}`.slice(0, 1000), status: null, ext: { id: msgId, mine: true } },
+  ];
   await ctx.db.query(
     `UPDATE claims SET notes = $2, ext_id = $3, ext_ref = $4, ext_status = $5, ext_category = COALESCE($6, ext_category), ext_error = NULL, ext_closed = false,
        channel = 'api', sent_at = COALESCE(sent_at, $7::timestamptz), updated_at = $7::timestamptz WHERE id = $1`,
-    [cur.id, JSON.stringify([...cur.notes, { at: nowIso, userId: null, text: why, status: null }, relance]), open.extId, open.extRef ?? item.tracking, open.status || null, open.category, nowIso],
+    [cur.id, JSON.stringify(notes), open.extId, open.extRef ?? item.tracking, open.status || null, open.category, nowIso],
   );
   // deleted here before while the courier kept it: followed again
   const key = `${cur.companyId}:${open.extId}`;
   const gone: string[] = (await readJson(ctx.db, GONE_KEY)) ?? [];
   if (gone.includes(key)) await writeJson(ctx.db, GONE_KEY, gone.filter((x) => x !== key));
-  if (cur.orderId) await addEvent(ctx.db, cur.orderId, me, 'note', null, 'event', `Réclamation ${cur.ref} : ${name} a déjà une réclamation ouverte sur ce colis, le message y est ajouté (API)`.slice(0, 300));
+  if (cur.orderId) await addEvent(ctx.db, cur.orderId, me, 'note', null, 'event', `Réclamation ${cur.ref} : ${already}, le message y est ajouté (API)`.slice(0, 300));
   ctx.emit({ type: 'order', id: cur.orderId ?? undefined });
   return getClaim(ctx.db, cur.id);
 }
@@ -2333,12 +2334,14 @@ export const suiviProcs = {
    * « Supprimer la réclamation » (admin only). One the courier holds through its API (ZR) is deleted there first: kept
    * there, it stayed open and ZR refused every new réclamation on the parcel, « Relivrer » too (« already an open
    * claim », the owner, 1 Dec 2026: « the delete button does not delete réclamation in ZR, that's the problem »). The
-   * courier says no: nothing is deleted, and its answer is shown. Any other réclamation: in Pilotix only, as before.
+   * courier says no: nothing is deleted, and its answer is shown. Another réclamation here still follows the same one
+   * at the courier (joinOpenClaim): in Pilotix only, the courier keeps it for that one (never open there unseen here).
+   * Any other réclamation: in Pilotix only, as before.
    */
   'suivi.claimDelete': proc([], z.object({ id }), async (ctx, i) => {
     if (!ctx.session.isAdmin) throw bad('Seul un administrateur peut supprimer une réclamation');
     const cur = await getClaim(ctx.db, i.id);
-    const atCourier = !!(cur.viaApi && cur.extId && cur.companyId);
+    const atCourier = !!(cur.viaApi && cur.extId && cur.companyId && !cur.sharedRef);
     const name = cur.companyName ?? 'la société';
     // the demo has no courier: its fake ZR réclamation goes with it
     if (atCourier && ctx.server)
@@ -2348,12 +2351,14 @@ export const suiviProcs = {
         throw bad(`${cur.ref} : rien n’est supprimé. ${String(e?.message ?? 'Erreur')}`.slice(0, 400));
       }
     await ctx.db.query('DELETE FROM claims WHERE id = $1', [i.id]);
-    // never brought back in from the courier (one it still lists after its delete, or kept there before 1 Dec 2026)
-    if (cur.extId && cur.companyId) {
+    // never brought back in from the courier (one it still lists after its delete, or kept there before 1 Dec 2026);
+    // one another réclamation here follows is already here
+    if (cur.extId && cur.companyId && !cur.sharedRef) {
       const gone: string[] = (await readJson(ctx.db, GONE_KEY)) ?? [];
       await writeJson(ctx.db, GONE_KEY, [...gone, `${cur.companyId}:${cur.extId}`].slice(-5000));
     }
-    if (cur.orderId) await addEvent(ctx.db, cur.orderId, ctx.session.profile.id, 'note', null, 'event', `Réclamation ${cur.ref} supprimée (${atCourier ? `dans Pilotix et chez ${name}` : 'dans Pilotix seulement'})`);
+    const where = atCourier ? `dans Pilotix et chez ${name}` : cur.sharedRef ? `dans Pilotix seulement : ${name} la garde pour ${cur.sharedRef}` : 'dans Pilotix seulement';
+    if (cur.orderId) await addEvent(ctx.db, cur.orderId, ctx.session.profile.id, 'note', null, 'event', `Réclamation ${cur.ref} supprimée (${where})`.slice(0, 300));
     ctx.emit({ type: 'order', id: cur.orderId ?? undefined });
     return { ok: true };
   }),

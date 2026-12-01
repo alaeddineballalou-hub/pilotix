@@ -310,6 +310,7 @@
     "delete": "حذف الشكوى",
     "deleteAsk": "حذف {{ref}} من Pilotix؟ لا يتغير شيء عند شركة التوصيل.",
     "deleteAskApi": "حذف {{ref}} من Pilotix ومن {{name}}؟ إذا رفضت {{name}}، لا يُحذف أي شيء.",
+    "deleteAskShared": "حذف {{ref}} من Pilotix؟ تبقى مفتوحة عند {{name}} من أجل {{other}}.",
     "deleted": "تم حذف الشكوى {{ref}}",
     "remind": "تذكير",
     "answer": "تسجيل الرد / تغيير الحالة",

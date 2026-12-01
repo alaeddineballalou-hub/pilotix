@@ -79,6 +79,8 @@ export interface ClaimRow {
   extClosed?: boolean;
   /** made by the « Relivrer » button (its details are the motif chosen there), not by hand */
   byRelivrer?: boolean;
+  /** another réclamation here follows the same one at the courier: deleting this one leaves it open there for that one */
+  sharedRef?: string | null;
   /** with every seller together (« Tous les vendeurs », « Toutes les boutiques »): the seller it belongs to */
   seller?: { id: number; name: string };
 }

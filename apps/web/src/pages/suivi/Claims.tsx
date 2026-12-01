@@ -238,16 +238,18 @@ function RemindDesk({ c, onClose }: { c: ClaimRow; onClose: () => void }) {
 }
 
 /** « Supprimer la réclamation » (admin only): one sent through the courier's API (ZR) is deleted there too — if the
- *  courier says no, nothing is deleted (the server says why); any other one in Pilotix only. */
+ *  courier says no, nothing is deleted (the server says why) — unless another réclamation here follows the same one
+ *  there (it stays open there for that one); any other one in Pilotix only. */
 export function DeleteClaim({ c, onDone }: { c: ClaimRow; onDone: () => void }) {
   const { t } = useTranslation();
   const { session } = useSession();
   const del = useAction('suivi.claimDelete', { success: t('suivi.rec.deleted', { ref: c.ref }), onDone });
   if (!session?.isAdmin) return null;
   const atCourier = c.viaApi && !!c.extId;
+  const ask = atCourier ? (c.sharedRef ? 'suivi.rec.deleteAskShared' : 'suivi.rec.deleteAskApi') : 'suivi.rec.deleteAsk';
   return (
     <div style={{ marginTop: 12 }}>
-      <ConfirmButton className="btn small danger" disabled={del.isPending} question={t(atCourier ? 'suivi.rec.deleteAskApi' : 'suivi.rec.deleteAsk', { ref: c.ref, name: c.companyName ?? '' })} onConfirm={() => del.mutate({ id: c.id })}>
+      <ConfirmButton className="btn small danger" disabled={del.isPending} question={t(ask, { ref: c.ref, name: c.companyName ?? '', other: c.sharedRef ?? '' })} onConfirm={() => del.mutate({ id: c.id })}>
         <Icon name="trash" /> {t('suivi.rec.delete')}
       </ConfirmButton>
     </div>

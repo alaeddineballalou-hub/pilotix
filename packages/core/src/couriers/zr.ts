@@ -1093,10 +1093,10 @@ export const zr: CourierAdapter = {
   async claimOpen(c, item) {
     needKeys(c, 'api_key', 'tenant');
     const onParcel = (x: any) => !!x?.id && ((!!item.extId && String(x.parcel?.id ?? '') === String(item.extId)) || (!!item.tracking && String(x.parcel?.trackingNumber ?? '') === item.tracking));
+    // only one still open as Pilotix reads ZR's states: a « Traitée » one (even not locked) is never written into, its
+    // next reading would close it again while the parcel waits (the reviewer, 1 Dec 2026); then nothing is found
     const pick = (items: any[]) => {
-      const on = items.filter(onParcel);
-      // ZR's own word for « open » is « not locked »: one Pilotix reads as finished (« Traitée ») only when nothing else is there
-      const x = on.find((y) => !claimEnd(y.state).closed) ?? on.find((y) => !y.state?.isLocked);
+      const x = items.find((y) => onParcel(y) && !claimEnd(y.state).closed);
       return x ? foundOf(x) : null;
     };
     // ZR's search with the parcel's number first; then its newest claims (5 pages of 100), as claimList reads them

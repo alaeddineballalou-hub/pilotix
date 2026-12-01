@@ -16,7 +16,7 @@ let as: (email: string, server?: Ctx['server']) => Promise<Ctx>;
 let suiviId: number;
 
 before(async () => {
-  ({ db, as } = await setup(240));
+  ({ db, as } = await setup(400));
   suiviId = (await as(EMAILS.suivi)).session.profile.id;
 });
 
@@ -65,6 +65,8 @@ test('ZR’s API: the réclamation still open on a parcel — by its number, els
   const items = [
     { id: 'other', parcel: { id: 'p-other', trackingNumber: '16-OTHER-ZR' }, state: { name: 'nouvelle', description: 'Nouvelle', isLocked: false }, category: { name: 'Autre' } },
     { id: 'done', parcel: { id: 'p1', trackingNumber: '34-SCA578QCLW-ZR' }, state: { name: 'traitee', description: 'Traitée', isLocked: true }, category: { name: 'Autre' } },
+    // ZR's « Traitée » is not always locked: never written into (its next reading would close it again)
+    { id: 'treated', parcel: { id: 'p1', trackingNumber: '34-SCA578QCLW-ZR' }, state: { name: 'traitee', description: 'Traitée', isLocked: false }, category: { name: 'Autre' } },
     { id: 'open-1', parcel: { id: 'p1', trackingNumber: '34-SCA578QCLW-ZR' }, state: { name: 'en_attente_de_traitement', description: 'En attente de traitement', isLocked: false }, category: { name: 'Autre ' }, createdAt: '2026-12-01T11:15:00Z' },
   ];
   globalThis.fetch = (async (u: string, o: any = {}) => {
@@ -88,11 +90,15 @@ test('ZR’s API: the réclamation still open on a parcel — by its number, els
   assert.equal((await zr.claimOpen!(company, { id: 1403, tracking: '', extId: 'p1' }))?.extId, 'open-1');
   // nothing open on that parcel
   assert.equal(await zr.claimOpen!(company, { id: 1, tracking: '16-NONE-ZR', extId: 'p-none' }), null);
+  // only « Traitée » ones there: nothing open
+  items.splice(items.findIndex((x) => x.id === 'open-1'), 1);
+  byNumber = true;
+  assert.equal(await zr.claimOpen!(company, parcel), null);
 });
 
 /** A fake ZR: one réclamation open per parcel, as ZR keeps them (its ids never repeat, from one fake to the next too). */
 let n = 0;
-function fakeZr(o: { refuseDelete?: string; findOpen?: boolean } = {}) {
+function fakeZr(o: { refuseDelete?: string; findOpen?: boolean; openClosed?: boolean } = {}) {
   const open = new Map<string, ClaimFound>();
   const calls: { action: string; args: any }[] = [];
   const server = {
@@ -105,7 +111,10 @@ function fakeZr(o: { refuseDelete?: string; findOpen?: boolean } = {}) {
         open.set(item.tracking, { extId, extRef: item.tracking, category: 'Autre', title: null, description: null, tracking: item.tracking, parcelExtId: item.extId, createdAt: new Date().toISOString(), status: 'En attente de traitement', closed: false, resolved: false, refused: false });
         return { extId, extRef: item.tracking, status: 'En attente de traitement', category: 'Autre' };
       }
-      if (action === 'claimOpen') return o.findOpen === false ? null : open.get(args.item.tracking) ?? null;
+      if (action === 'claimOpen') {
+        const f = o.findOpen === false ? null : open.get(args.item.tracking) ?? null;
+        return f && o.openClosed ? { ...f, status: 'Traitée', closed: true, resolved: true } : f;
+      }
       if (action === 'claimComment') return { ok: true, extId: `zr-msg-${++n}` };
       if (action === 'claimDelete') {
         if (o.refuseDelete) throw new CourierError(`ZR : ${o.refuseDelete}`);
@@ -178,34 +187,51 @@ test('PX1403: a réclamation deleted in Pilotix only while ZR kept it open no lo
   assert.equal((await claimsOf(id)).length, 1);
 });
 
-test('« Relivrer » on a parcel whose open ZR réclamation Pilotix follows: the message goes into it, one réclamation as at ZR', async () => {
+test('« Relivrer » on a parcel whose open ZR réclamation Pilotix follows: the message goes into it, both réclamations kept with their own reason', async () => {
   const zrFake = fakeZr();
   const suivi = await as(EMAILS.suivi, zrFake.server);
   const id = await zrAlert();
   const first: any = await call('suivi.claimCreate', suivi, { orderId: id, reason: 'late', details: 'Bloqué au hub', message: 'Bonjour…' });
   const r = await relivrer(suivi, id);
   assert.equal(r.back, false);
+  assert.equal(r.claimError, null);
   assert.equal(await followOf(id), 'out_for_delivery');
-  assert.equal(r.claim.id, first.id, 'the open one');
-  assert.equal(r.claim.status, 'still_waiting');
+  assert.notEqual(r.claim.id, first.id, 'the « Relivrer » one is kept, never merged away');
+  assert.deepEqual({ reason: r.claim.reason, ext: r.claim.extId, error: r.claim.extError, shared: r.claim.sharedRef, relivrer: r.claim.byRelivrer }, { reason: 'relivrer', ext: first.extId, error: null, shared: first.ref, relivrer: true });
   const last = r.claim.notes[r.claim.notes.length - 1];
   assert.match(last.text, /^Relance envoyée à ZR Express \(API\) : Relivrer le colis : /);
   assert.ok(last.ext?.mine && last.ext.id);
+  assert.ok(r.claim.notes.some((n: any) => n.text.includes(`ZR Express a déjà une réclamation ouverte sur ce colis (${first.ref})`)));
   assert.equal(zrFake.calls.filter((c) => c.action === 'claimComment')[0]?.args.extId, first.extId);
-  assert.deepEqual((await claimsOf(id)).map((c: any) => c.id), [first.id], 'the refused one is not kept');
-  const ev = await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND note LIKE '%a déjà la réclamation%'`, [id]);
-  assert.match(String(ev[0]?.note), new RegExp(`a déjà la réclamation ${first.ref} ouverte sur ce colis, le message y est ajouté`));
+  // the first one is left as it was
+  const rows = await claimsOf(id);
+  assert.deepEqual(rows.map((c: any) => [Number(c.id), c.ext_id, c.reason, c.status]), [[first.id, first.extId, 'late', 'waiting'], [r.claim.id, first.extId, 'relivrer', 'waiting']]);
+  const ev = await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND note LIKE '%a déjà une réclamation ouverte%'`, [id]);
+  assert.match(String(ev[0]?.note), new RegExp(`${r.claim.ref} : ZR Express a déjà une réclamation ouverte sur ce colis \\(${first.ref}\\), le message y est ajouté`));
 });
 
-test('ZR’s open réclamation is not found: the refusal stays and the parcel is an alert again, as before', async () => {
-  const zrFake = fakeZr({ findOpen: false });
+test('a driver’s fault made while ZR has a réclamation open keeps its own reason (the customer’s trust counts it)', async () => {
+  const zrFake = fakeZr();
   const suivi = await as(EMAILS.suivi, zrFake.server);
   const id = await zrAlert();
-  await call('suivi.claimCreate', suivi, { orderId: id, reason: 'late', message: 'Bonjour…' });
-  const r = await relivrer(suivi, id);
-  assert.equal(r.back, true);
-  assert.match(r.claimError, /already an open claim/);
-  assert.equal(await followOf(id), 'alert');
+  await relivrer(suivi, id);
+  const c: any = await call('suivi.claimCreate', suivi, { orderId: id, reason: 'fakeret', details: 'Le client n’a jamais été appelé', message: 'Bonjour…' });
+  assert.deepEqual({ reason: c.reason, ext: !!c.extId, error: c.extError }, { reason: 'fakeret', ext: true, error: null });
+  assert.deepEqual((await claimsOf(id)).map((x: any) => x.reason).sort(), ['fakeret', 'relivrer']);
+});
+
+test('ZR’s open réclamation is not found (or only a finished one): the refusal stays and the parcel is an alert again, as before', async () => {
+  for (const o of [{ findOpen: false }, { openClosed: true }]) {
+    const zrFake = fakeZr(o);
+    const suivi = await as(EMAILS.suivi, zrFake.server);
+    const id = await zrAlert();
+    await call('suivi.claimCreate', suivi, { orderId: id, reason: 'late', message: 'Bonjour…' });
+    const r = await relivrer(suivi, id);
+    assert.equal(r.back, true, JSON.stringify(o));
+    assert.match(r.claimError, /already an open claim/);
+    assert.equal(await followOf(id), 'alert');
+    assert.equal(zrFake.calls.filter((c) => c.action === 'claimComment').length, 0, 'nothing written into a finished one');
+  }
 });
 
 test('« Supprimer la réclamation »: deleted at ZR too, then « Relivrer » works; ZR says no: nothing deleted; never sent to ZR: Pilotix only', async () => {
@@ -234,6 +260,22 @@ test('« Supprimer la réclamation »: deleted at ZR too, then « Relivrer » wo
   await assert.rejects(call('suivi.claimDelete', admin2, { id: c2.id }), /rien n’est supprimé\. ZR : The claim is being processed/);
   assert.equal((await claimsOf(id2)).length, 1);
   assert.equal(refusing.open.size, 1);
+
+  // two réclamations here follow the same one at ZR: deleting one leaves it open at ZR for the other; the last one goes
+  const id4 = await zrAlert();
+  const a: any = await call('suivi.claimCreate', admin, { orderId: id4, reason: 'late', message: 'Bonjour…' });
+  const b = (await relivrer(suivi, id4)).claim;
+  assert.equal(b.extId, a.extId);
+  const deletes = () => zrFake.calls.filter((x) => x.action === 'claimDelete').length;
+  const n0 = deletes();
+  await call('suivi.claimDelete', admin, { id: b.id });
+  assert.equal(deletes(), n0, 'ZR keeps it for the other one');
+  const ev4 = await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND note LIKE '%supprimée%'`, [id4]);
+  assert.match(String(ev4[0]?.note), new RegExp(`dans Pilotix seulement : ZR Express la garde pour ${a.ref}`));
+  const left: any = (await call('suivi.claims', admin, { orderId: id4 })).rows[0];
+  assert.deepEqual({ id: left.id, shared: left.sharedRef }, { id: a.id, shared: null });
+  await call('suivi.claimDelete', admin, { id: a.id });
+  assert.equal(deletes(), n0 + 1, 'the last one: deleted at ZR');
 
   // never sent to ZR (written by WhatsApp): in Pilotix only, ZR is not asked
   const id3 = await zrAlert();
