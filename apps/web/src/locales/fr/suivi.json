@@ -582,7 +582,8 @@
       "done_askReturn": "Retour demandé à {{name}}",
       "done_retry": "Nouvelle tentative demandée à {{name}}",
       "done_note": "Note envoyée à {{name}}"
-    }
+    },
+    "backOnRoad": "C’est une alerte : dès que {{name}} a la demande, le colis repart « En livraison », sans réclamation."
   },
   "removeAgent": "Retirer l’agent suivi",
   "agentRemoved": "{{ref}} : agent suivi retiré",

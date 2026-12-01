@@ -582,7 +582,8 @@
       "done_askReturn": "Return asked to {{name}}",
       "done_retry": "New try asked to {{name}}",
       "done_note": "Note sent to {{name}}"
-    }
+    },
+    "backOnRoad": "This is an alert: once {{name}} has the request, the parcel goes back « Out for delivery », with no claim."
   },
   "removeAgent": "Remove the follow-up agent",
   "agentRemoved": "{{ref}}: follow-up agent removed",

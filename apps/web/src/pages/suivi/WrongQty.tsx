@@ -77,7 +77,7 @@ export function WrongQty({ o, company, onClose }: { o: Order; company: string; o
       footer={
         <>
           <button type="button" className="btn ghost" onClick={onClose}>
-            {t('common.cancel')}
+            {t('common.close')}
           </button>
           <button type="button" className="btn primary" disabled={busy || !!bad} onClick={send}>
             <Icon name="send" /> {busy ? '…' : amount === o.total ? t('suivi.wq.okSame') : t('suivi.wq.ok', { name: company })}
@@ -173,6 +173,15 @@ export function WrongQty({ o, company, onClose }: { o: Order; company: string; o
           </span>
           <span>{t('suivi.wq.nFault')}</span>
         </li>
+        {/* « Modifier » on an alert: back « En livraison » (the owner, 1 Dec 2026) */}
+        {o.followStatus === 'alert' && (
+          <li>
+            <span className="ok">
+              <Icon name="truck" />
+            </span>
+            <span>{t('suivi.courier.backOnRoad', { name: company })}</span>
+          </li>
+        )}
       </ul>
       <label className="field">
         <span className="lab">{t('suivi.wq.note')}</span>
