@@ -1269,11 +1269,13 @@ async function syncClaims(ctx: Ctx, onlyId?: number) {
       // a message's id at the courier, never the réclamation's own: ZR gives that one back for a message it gets, and it
       // was kept as the message's before 1 Dec 2026 (the message read back then showed a second time)
       const idOf = (n: ClaimNote) => (n.ext?.id && n.ext.id.toLowerCase() !== String(r.ext_id).toLowerCase() ? n.ext.id : null);
+      const flat = (t: string | null | undefined) => String(t ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
       for (const m of st.messages ?? []) {
         const ours = mine(m);
         if (!ours) answer = `${m.by ? `${m.by} : ` : ''}${m.text}`;
         // already in the history: read before, or one Pilotix sent itself (its relance line)
-        const had = notes.find((n) => (idOf(n) !== null && idOf(n) === m.id) || (ours && n.userId != null && !idOf(n) && /^Relance/.test(n.text ?? '') && n.text.trim().endsWith(m.text.trim())));
+        // (its words, spaces and line breaks aside: they are all Pilotix has for it now that ZR gives no id)
+        const had = notes.find((n) => (idOf(n) !== null && idOf(n) === m.id) || (ours && n.userId != null && !idOf(n) && /^Relance/.test(n.text ?? '') && !!flat(m.text) && flat(n.text).endsWith(flat(m.text))));
         if (had) {
           if (!idOf(had)) had.ext = { ...(had.ext ?? { mine: true }), id: m.id, mine: true };
           continue;
@@ -2406,7 +2408,8 @@ export const suiviProcs = {
     const me = ctx.session.profile.id;
     const nowIso = new Date(ctx.now()).toISOString();
     const status = cur.status === 'waiting' ? 'still_waiting' : cur.status;
-    const text = `Relance envoyée à ${cur.companyName ?? 'la société'} (API) : ${i.text}`.slice(0, 1000);
+    // the whole message (2000 at most): its words are how Pilotix knows it as its own when ZR's conversation is read back
+    const text = `Relance envoyée à ${cur.companyName ?? 'la société'} (API) : ${i.text}`.slice(0, 2100);
     await ctx.db.query(`UPDATE claims SET notes = $2, status = $3, updated_at = $4::timestamptz WHERE id = $1`, [i.id, JSON.stringify([...cur.notes, { at: nowIso, userId: me, text, status: status !== cur.status ? status : null, ext: { id: sent?.extId ?? null, mine: true } }]), status, nowIso]);
     if (cur.orderId) await addEvent(ctx.db, cur.orderId, me, 'note', null, 'event', `Réclamation ${cur.ref} : ${text}`.slice(0, 300));
     ctx.emit({ type: 'order', id: cur.orderId ?? undefined });

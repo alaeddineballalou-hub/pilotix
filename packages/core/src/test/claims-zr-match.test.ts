@@ -240,6 +240,14 @@ test('a relance read back from ZR stays one line and one relance, also when ZR g
   // read again: still the same
   await call('suivi.claimSync', admin, {});
   assert.equal(((await call('suivi.claims', admin, { orderId: oid })).rows[0] as any).notes.length, now.notes.length);
+  // a long relance on several lines, given back by ZR with its own line breaks: still one line, one relance
+  const long = `Bonjour,\n${'Le client attend son colis depuis une semaine et rappelle chaque jour. '.repeat(20).trim()}\nMerci.`;
+  await call('suivi.claimRemind', admin, { id: c.id, text: long });
+  zrFake.states.get(c.extId)!.messages!.push(msg('cm-2', 'shop-account', long.replace(/\n/g, '\r\n'), new Date().toISOString()));
+  await call('suivi.claimSync', admin, {});
+  const last: any = (await call('suivi.claims', admin, { orderId: oid })).rows[0];
+  assert.equal(last.notes.filter((x: any) => /^Vous, dans l’espace/.test(x.text)).length, 0, 'not shown a second time');
+  assert.equal(last.pushes, 3);
 });
 
 test('réclamations made in ZR’s app come into Pilotix when their parcel is a Pilotix parcel, with ZR’s category, only once', async () => {
