@@ -7,6 +7,7 @@
 // paid key searches on the server (spy.search). Facebook does not publish ad spend for Algeria: none is shown or guessed.
 // #/spy/reglages opens the settings (SpySettings.tsx).
 import type { RawAd, SpyAd, SpyFinding, SpyKeyword } from '@pilotix/core';
+import { cleanRawAd, type SpyRawAdClean } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -49,34 +50,6 @@ export function SpyPage({ sub }: PageProps) {
 // ---------------------------------------------------------------- the search (extension or paid source)
 type Prog = { k: 'kw'; i: number; n: number; q: string; step: ExtStep | 'save' } | { k: 'finish' | 'analyze' | 'brief' | 'paid' };
 type KwError = { q: string; message: string };
-
-const cut = (s: string | null | undefined, max: number): string | null => (typeof s === 'string' ? s.slice(0, max) : null);
-/** What the extension hands over, kept inside spy.ingest's limits (one oversized field must not refuse the keyword). */
-function cleanAd(a: RawAd): RawAd | null {
-  const id = String(a.id ?? '').trim();
-  if (id.length < 3 || id.length > 40) return null;
-  const num = (x: unknown) => (typeof x === 'number' && isFinite(x) ? x : null);
-  const copies = num(a.copies);
-  const started = num(a.startedAt);
-  return {
-    id,
-    collationId: cut(a.collationId, 40),
-    copies: copies === null ? null : Math.max(1, Math.min(1000, Math.round(copies))),
-    pageId: cut(a.pageId, 40),
-    pageName: (a.pageName || '—').slice(0, 200),
-    pageUrl: cut(a.pageUrl, 500),
-    startedAt: started === null ? null : Math.round(started),
-    active: typeof a.active === 'boolean' ? a.active : null,
-    platforms: Array.isArray(a.platforms) ? a.platforms.slice(0, 12).map((p) => String(p).slice(0, 40)) : null,
-    body: cut(a.body, 6000),
-    title: cut(a.title, 600),
-    linkUrl: cut(a.linkUrl, 3000),
-    cta: cut(a.cta, 100),
-    isVideo: typeof a.isVideo === 'boolean' ? a.isVideo : null,
-    mediaUrl: cut(a.mediaUrl, 4000),
-    media: typeof a.media === 'string' && a.media.length <= 600_000 ? a.media : null,
-  };
-}
 
 function useSearch() {
   const { t } = useTranslation();
@@ -121,7 +94,8 @@ function useSearch() {
       try {
         const r = await extensionSearch(q, { country: v.market, max, signal: ac.signal, onProgress: at });
         at('save');
-        const ads = r.ads.map(cleanAd).filter((a): a is RawAd => a !== null).slice(0, 200);
+        // every field of the extension's ads, kept inside spy.ingest's limits (shared: cleanRawAd)
+        const ads: RawAd[] = r.ads.map((a) => cleanRawAd(a as unknown as Record<string, unknown>)).filter((a): a is SpyRawAdClean => a !== null).slice(0, 200);
         const count = r.count === null || !isFinite(r.count) ? null : Math.max(0, Math.round(r.count));
         const ing = await rpc('spy.ingest', { productId, keyword: q, count, ads });
         found += ads.length - ing.skipped;

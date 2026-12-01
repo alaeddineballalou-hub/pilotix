@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db, fromLibrary } from '../index';
-import { builderOf, groupKey, jsonIn, linkExpiry, linkFresh, linkTypeOf, nicheOf, pageRules, pricesIn, RawAd, sitePageKey, SpySite, spyScore } from '../modules/spy';
+import { cleanRawAd, SPY_PAGE_PIC_MAX } from '@pilotix/shared';
+import { builderOf, groupKey, jsonIn, linkExpiry, linkFresh, linkTypeOf, nicheOf, pageRules, pricesIn, RawAd, RawAdSchema, sitePageKey, SpySite, spyScore } from '../modules/spy';
 import type { REGISTRY } from '../registry';
 import { libraryItems, readSite, robotsAllow, runSpy, wallIn } from '../spy-server';
 import { EMAILS, setup } from './harness';
@@ -957,4 +958,29 @@ test('the competitors’ pages: their profile photo (the extension’s copy, els
   assert.ok(demo.pic?.startsWith('data:image/svg+xml,'));
   assert.equal(demo.likes, 231000);
   await c('spy.follow', mk, { pageKey: 'p-Photo Shop', pageName: 'Photo Shop', productId: pou, on: false });
+});
+
+// Bug found 1 Dec 2026: the page passed the extension's ads to spy.ingest field by field and left out the video's link
+// (and the new page likes and photo): ads found by a keyword search never had a video to play, nor a page photo.
+test('the extension’s ads reach Pilotix whole: the video’s link, the page’s likes and photo (shared cleanRawAd)', async () => {
+  const VID = 'https://video.xx.fbcdn.net/v/t42/clean.mp4?oe=FFFFFFFF';
+  const PP = 'https://scontent.xx.fbcdn.net/v/t39/clean-pp.jpg?oe=FFFFFFFF';
+  const x = item('890000001', 'Clean Shop', 'Poussette clean 11900 دج', {
+    snapshot: { page_name: 'Clean Shop', body: { text: 'Poussette clean 11900 دج' }, videos: [{ video_sd_url: VID, video_preview_image_url: 'https://scontent.fbcdn.net/c.jpg' }], cards: [], page_like_count: 3300, page_profile_picture_url: PP },
+  });
+  const JPG = 'data:image/jpeg;base64,/9j/CLEAN';
+  const fromExt = { ...fromLibrary(x)!, pagePic: JPG };
+  const clean = cleanRawAd(fromExt as unknown as Record<string, unknown>)!;
+  assert.deepEqual([clean.videoUrl, clean.pageLikes, clean.pagePicUrl, clean.pagePic], [VID, 3300, PP, JPG]);
+  assert.ok(RawAdSchema.safeParse(clean).success, 'within spy.ingest’s limits');
+  // too big or wrong: left out, never the whole ad refused
+  const odd = cleanRawAd({ ...fromExt, videoUrl: `${VID}${'x'.repeat(5000)}`, pageLikes: 0, pagePic: `data:image/jpeg;base64,${'A'.repeat(SPY_PAGE_PIC_MAX)}` })!;
+  assert.deepEqual([odd.videoUrl, odd.pageLikes, odd.pagePic], [null, null, null]);
+  assert.ok(RawAdSchema.safeParse(odd).success);
+  assert.equal(cleanRawAd({ id: 'x' }), null);
+  // through spy.ingest: the video plays from Facebook's link, the page has its photo and likes
+  await c('spy.ingest', mk, { productId: pou, keyword: 'poussette clean', count: 1, ads: [clean] });
+  const v = await c('spy.view', mk, { productId: pou });
+  assert.equal(v.ads.find((a) => a.adId === '890000001')?.video, VID);
+  assert.deepEqual(v.pages['p-Clean Shop'], { pic: JPG, likes: 3300 });
 });
