@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Pilotix",
-  "version": "2.2.1",
-  "description": "Pilotix dans votre Chrome : AI Spy (pubs Facebook des concurrents, prix de leurs sites), Envoyer photos et la fiche client sur WhatsApp Web, vos chiffres Pilotix dans le Gestionnaire de publicités, et la bulle Pilotix dans les « Swaps » de ZR.",
+  "version": "2.2.2",
+  "description": "Pilotix dans votre Chrome : AI Spy, WhatsApp Web (photos, fiche client), vos chiffres dans les pubs Meta et les swaps ZR.",
   "minimum_chrome_version": "116",
   "background": {
     "service_worker": "background.js",

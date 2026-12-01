@@ -13,6 +13,20 @@
     "t": "Ce que nous gardons",
     "p": "Nous gardons ce qu’il faut pour le service : votre nom, votre email, votre téléphone, les données de votre boutique et un journal des connexions. Une sauvegarde est faite chaque nuit."
   },
+  "sext": {
+    "t": "L’extension Chrome Pilotix",
+    "p": "L’extension Pilotix pour Google Chrome est un outil de votre boutique Pilotix. Elle n’a pas de compte à elle : elle travaille seulement avec votre Pilotix ouvert dans le même Chrome, avec vos droits. Elle envoie ce qu’elle lit seulement à votre Pilotix (pilotix.online, direct.pilotix.online ou l’adresse de votre propre serveur Pilotix), à aucun autre serveur, et ne vend ni ne partage aucune donnée. Elle ne charge aucun code venu d’ailleurs. Ce qu’elle lit, et quand :",
+    "steps": [
+      "AI Spy : les pubs publiques de la bibliothèque publicitaire de Facebook et leurs images, quand votre Pilotix le demande ou quand vous cliquez sur un tag ou sur « Suivre la boutique ».",
+      "Gestionnaire de publicités de Meta : le nom et l’identifiant des pubs du tableau, pour y afficher vos chiffres Pilotix. Elle n’y change rien.",
+      "WhatsApp Web : le numéro de la discussion ouverte, pour afficher la fiche du client, jamais le texte des messages. « Envoyer photos » colle les photos de vos produits dans la discussion ; c’est vous qui envoyez.",
+      "« Lire la page » : le texte de l’onglet ouvert, seulement quand vous cliquez, pour que Pilotix y trouve les offres et la livraison (avec l’IA de Pilotix quand elle est active).",
+      "Swaps de ZR Express : le numéro de suivi et les cases de la fenêtre « Créer une demande de swap ». « Remplir dans ZR » y tape le nom, le téléphone et l’adresse du client que vous avez choisi ; elle ne clique jamais sur « Continuer »."
+    ],
+    "notes": [
+      "Dans Chrome, elle garde seulement ses réglages (par exemple l’adresse de votre Pilotix). Ce qu’elle envoie à votre boutique suit les règles de cette page ; pour l’effacer, voir « Supprimer votre boutique ». Pour l’arrêter tout de suite : retirez l’extension dans chrome://extensions."
+    ]
+  },
   "s4": {
     "t": "Essai gratuit et abonnement",
     "p": "Chaque nouvelle boutique a un essai gratuit. Ensuite, l’abonnement se paie selon la formule choisie. Sans paiement, l’accès est bloqué après un délai de grâce ; les commandes continuent d’arriver et sont gardées."
