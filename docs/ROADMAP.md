@@ -77,6 +77,7 @@ Exit — all MUST exist:
 8. **Trap alarm** _(owner, 1 Dec 2026 — ledger P1-01, already written)_: one fake API key and one fake API address hidden in the web app, the extension and the phone app; anyone who uses them is taking the app apart, so the journal and Doctor raise an alarm with their address. The useful part of BLA's « poison », without scrambling the code (the Chrome Web Store forbids obfuscation).
 9. **Package guard** _(owner, 1 Dec 2026 — ledger P1-02, already written)_: a new package must exist under its exact name, be 30 days old with many downloads and no install script; no version younger than 7 days (npm `min-release-age`, Dependabot cooldown); `npm audit signatures`; no secret during installs. Any doubt: dropped, never a question for the owner (AGENTS.md §3.11). Security fixes are never delayed.
 10. **Security exam** _(owner, 1 Dec 2026 — ledger P1-03, already written)_: the 27 points of the checklist video as automatic checks, the full exam every night on a test copy, 2–3 quick checks per build, about 20 read-only checks on pilotix.online, a score in Doctor (« 27 known checks passed — not a guarantee »), alerts only for real reds; it reads Phase 1's own tests instead of repeating them.
+11. **« Mot de passe oublié », the rest** _(owner, 2 Dec 2026, from the reels check — ledger R-01)_: an e-mail « votre mot de passe a été changé » after every change (link, Mon profil or an administrator), with the time and « ce n'était pas vous ? »; the reset page checks the link first and says « lien plus valable » instead of showing the form; the « oublié » answer comes before any account is looked up, so its time never depends on the e-mail. A plain system with no AI inside.
 
 Exit:
 - [ ] Role and surface matrix
@@ -87,6 +88,7 @@ Exit:
 - [ ] A call with the trap's fake key raises a Doctor alert; normal use raises none
 - [ ] A made-up package name and a version published today both fail the build
 - [ ] The nightly security exam shows its score in Doctor; a planted fake key fails the build
+- [ ] A password change sends one notice e-mail; a dead reset link never shows the form; « oublié » answers in the same time for a real and a fake e-mail
 
 ---
 
@@ -133,6 +135,7 @@ Exit:
 2. Test Android critical flows on low-end hardware and constrained connections.
 3. Inspect query plans and N+1 patterns; benchmark each fix against the measured bottleneck.
 4. Re-verify access control and financial correctness after every optimization. An independent reviewer repeats consequential benchmarks.
+5. **From the reels check** _(owner, 2 Dec 2026 — ledger R-03 … R-05)_: grey boxes in the shape of the rows while Commandes, Confirmation, Suivi, Dépôt and Accueil load (skeleton), instead of an empty screen; the two one-shot big lists (Dépôt › Étiquettes up to 3,000 orders, Confirmation up to 1,000) measured on big data and loaded in parts only if slow; « the 20 after this one » pages (cursor) designed now and built only if a far page is measured slow and the owner says yes.
 
 | Metric | Target |
 |---|---|
@@ -186,7 +189,7 @@ Rules for every S row:
 | 8 | Sharding | One database; every row has `shop_id` (row level security); order history split by month | Design only: groups of shops on more databases by `shop_id`; trigger set from measured size and writes | Phase 5 · S-08 |
 | 9 | Consistent hashing | None (needed only with sharding) | Design only, inside S-08: a shop → database list, or a hash ring that moves about 1/N of the shops | Phase 5 · S-09 |
 | 10 | Eventual consistency | Dashboard ≤ 20 s, courier statuses 5 min, fake-order network 30 min, ads once a night; orders exact | Every late number listed with its delay and shown « à jour il y a … »; a test that money, stock and statuses are never read late; nightly match checks | Phase 4 · S-10 |
-| 11 | Message queues | BullMQ + Redis, 36 jobs, inside the website's own program; webhooks worked in the request's background | Jobs in their own `worker` process (same code); webhooks saved first, then worked from the queue with retries; failed jobs kept with their reason | Phase 2 · S-11 |
+| 11 | Message queues | BullMQ + Redis, 36 jobs, inside the website's own program; webhooks worked in the request's background | Jobs in their own `worker` process (same code); webhooks saved first, then worked from the queue with retries; failed jobs kept with their reason; every e-mail (reset links, invitations, checks) sent from the queue with retries, a failed one shown in Doctor (owner, 2 Dec 2026 — R-02) | Phase 2 · S-11 |
 | 12 | Idempotency | Meta messages taken once, store orders unique, same phone + product in 24 h flagged, orders carry a version | A replay test for every outside door and every stock or money action: twice in = one effect; each gap fixed as its own change | Phase 2 · S-12 |
 | 13 | Microservices | One app (web, server, jobs) | Keep one app: module borders written down, a test that a module never writes another module's tables; a separate service only for a measured need, with a decision | Phase 5 · S-13 |
 | 14 | Circuit breakers | 25 s time limit, one retry on 429; no breaker | One breaker per outside service: after repeated failures calls stop for a while, screens say so, then one test call | Phase 2 · S-14 |
