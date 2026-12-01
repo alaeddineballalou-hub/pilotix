@@ -73,20 +73,21 @@ Before pushing to `main`:
 
 ## 5. Canonical owners
 
-> Filled in during Phase 0 discovery. Until a row is filled in, ask before changing that rule.
+> Filled in by P0-04 (2 Dec 2026) from `docs/duplication.md` and the C rows of the ledger. A rule whose copies **differ**
+> keeps them until its C row or decision says otherwise. A rule not in this table: ask before changing it.
 
 Known layout: `apps/server`, `apps/web`, `apps/extension`, `apps/wa-extension`, `packages/core`, `packages/shared`, `mobile/` (Capacitor / Android).
 
 | Rule | Owning module / file | Notes |
 |---|---|---|
 | Database steps | `packages/core/src/db.ts › MIGRATIONS`, `packages/core/src/platform/schema.ts › PLATFORM_MIGRATIONS` | Append only (§1) |
-| Order states & transitions | _TBD_ | Server-side transition table |
-| Stock reserve / release / return | _TBD_ | Atomic, idempotent |
-| Fees, commissions, salaries | _TBD_ | Versioned formulas |
-| COD settlement & payouts | _TBD_ | Reconciles per tenant and period |
-| Roles & permissions | _TBD_ | Matrix in `docs/access-matrix.md` |
-| Feature registry (e.g. Scan) | _TBD_ | Per-tenant on/off, server-enforced |
-| Courier adapters (ZR Express, Yalidine…) | _TBD_ | One adapter per courier |
+| Order states & transitions | `packages/shared/src/index.ts` (`CONF_STATUSES`, `FOLLOW_STATUSES`, groups + `SQL_*`, `FOLLOW_BY_ROLE`, `canSetConf` / `canSetFollow`, `FOLLOW_MOVES`) · writers `packages/core/src/modules/orders.ts` `setConf` / `setFollow` | Pinned by `core/test/statusgroups.test.ts`, `transitions.test.ts`, `activeorder.test.ts`; Suivi's locked rules: CLAUDE.md + `owner-rules-suivi.test.ts` |
+| Stock reserve / release / return | `packages/core/src/modules/stockquery.ts` (`RESERVED`) · `stock.ts` (moves, inventories, transfers, purchases) · `nostock.ts` (orders waiting for stock) | `orders.ts` keeps a copy that **differs** (C-07); `core/test/stock.test.ts`, `nostock.test.ts` |
+| Fees, commissions, salaries | `packages/shared/src/management-plans.ts` (plan math) · `core/modules/managementplans.ts`, `planledger.ts` · agent pay `core/modules/pay.ts` (plans copied when given: `pay_plan_terms`) · courier fees `core/modules/courierfees.ts` | `pay.ts` `planFee` / `upsellFee` round **differently** (C-08: never changed silently); limits in `shared` (`PLAN_LIMITS`, `AGENCY_PRICE_LIMITS`) |
+| COD settlement & payouts | `packages/core/src/modules/cash.ts` (money still outside, versements, livreurs' cash) · `caisses.ts` (caisse balances) · `courierpay.ts` (the companies' payments imported, parcels marked « argent reçu ») | `core/test/cash-fees.test.ts`, `fees-swap-pay.test.ts` |
+| Roles & permissions | `packages/shared/src/index.ts` (`ROLES`, `ROLE_INCLUDES`, named groups `ORDER_TEAM`…, `ROUTE_ROLES`) · `shared/rights.ts` · `core/rpc.ts` (`hasRole`, `makeSession`) · `core/modules/rights.ts` (`rightsGate`) | Matrix `docs/access-matrix.md`, written from the code (`core/accessmatrix.ts`) and pinned by `accessmatrix.test.ts`: regenerate it with any change |
+| Feature registry (e.g. Scan) | `packages/shared/src/features.ts` (`FEATURES`, `effectiveFeatures`, `PROC_FEATURES`, `JOB_FEATURES`) · enforced in `core/rpc.ts` `shopAllows` · shop modules `shared/modules.ts` + `core/modules/shopmodules.ts` | `core/test/featurekeys.test.ts` |
+| Courier adapters (ZR Express, Yalidine…) | `packages/core/src/couriers/` — one file per company (`zr.ts`, `yalidine.ts`, `ecotrack.ts`, `noest.ts`, `maystro.ts`…), abilities in `kinds.ts` `KINDS`, list `shared/index.ts` `COURIER_KINDS` | `LABEL_COURIER_KINDS` vs `KINDS.label_` **differ** (C-09) |
 | Wilaya / commune mapping | `packages/shared/src/geo.ts` (official list, numbers, old names) · `packages/core/src/modules/communelinks.ts` (each company's communes: `courier_communes`) | Owner's « 0 faute » plan, 30 Nov 2026: a link only when two proofs agree or a person makes it |
 
 ## 6. Review rules
@@ -135,7 +136,10 @@ test:        npm test             (builds shared + core, runs core tests)
 build:       npm run build
 migrate:     npm run db:migrate   (staging / local only)
 seed:        npm run db:seed      (staging / local only)
-lint:        _TBD (Phase 0)_
-e2e:         _TBD (Phase 0)_
-android:     _TBD (Phase 0) — see mobile/_
+journey:     npm run test:journey  (create + confirm an order, checked in the database)
+lint:        none: TypeScript (npm run typecheck) is the lint
+e2e:         needs PostgreSQL 16 (CI job « Server »): npm run db:migrate && npm run seed:demo -w @pilotix/server,
+             start the server, then bash scripts/smoke-test.sh and node scripts/<name>-test.mjs (list: build.yml)
+android:     cd mobile && npm ci && npx cap sync android && cd android && ./gradlew assembleDebug
+             (test APK only; a push to main that changes mobile/ publishes the app: ask the owner first)
 ```
