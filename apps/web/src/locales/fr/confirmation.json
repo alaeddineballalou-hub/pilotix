@@ -1082,6 +1082,9 @@
     "title_other": "{{count}} tentatives sur {{max}}"
   },
   "nv": {
+    "secTeamP": "Équipe · période choisie · flèches = vs la période d’avant",
+    "secAllP": "Toutes les équipes · période choisie · flèches = vs la période d’avant",
+    "secOneP": "{{team}} · période choisie · flèches = vs la période d’avant",
     "secTeam": "Équipe · aujourd’hui, en direct · flèches = vs hier à la même heure",
     "secAll": "Toutes les équipes · aujourd’hui, en direct · flèches = vs hier à la même heure",
     "secOne": "{{team}} · aujourd’hui, en direct · flèches = vs hier à la même heure",

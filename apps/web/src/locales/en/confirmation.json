@@ -1082,6 +1082,9 @@
     "title_other": "{{count}} tries out of {{max}}"
   },
   "nv": {
+    "secTeamP": "Team · chosen period · arrows = vs the period before",
+    "secAllP": "All teams · chosen period · arrows = vs the period before",
+    "secOneP": "{{team}} · chosen period · arrows = vs the period before",
     "secTeam": "Team · today, live · arrows = vs yesterday at the same hour",
     "secAll": "All teams · today, live · arrows = vs yesterday at the same hour",
     "secOne": "{{team}} · today, live · arrows = vs yesterday at the same hour",

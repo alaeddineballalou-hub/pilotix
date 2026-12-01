@@ -164,12 +164,12 @@ function NouvellesStats({ open, setOpen }: { open: boolean; setOpen: (o: boolean
           <DateRange custom kf={kf} onChange={(p: Pick<Kf, 'per' | 'from' | 'to'>) => setKf((v) => ({ ...v, ...p }))} />
         </div>
       )}
-      {open && (q.error ? <ErrorBox error={q.error} onRetry={() => q.refetch()} /> : !D ? <Loading /> : <NvBody D={D} onTeam={setTeam} />)}
+      {open && (q.error ? <ErrorBox error={q.error} onRetry={() => q.refetch()} /> : !D ? <Loading /> : <NvBody D={D} onTeam={setTeam} dated={kf.per !== 'today'} />)}
     </section>
   );
 }
 
-function NvBody({ D, onTeam }: { D: Nv; onTeam: (k: string | null) => void }) {
+function NvBody({ D, onTeam, dated = false }: { D: Nv; onTeam: (k: string | null) => void; /** another period than today */ dated?: boolean }) {
   const { t } = useTranslation();
   const T = D.today;
   const P = D.prev;
@@ -190,7 +190,7 @@ function NvBody({ D, onTeam }: { D: Nv; onTeam: (k: string | null) => void }) {
             ‹ {t('confirmation.nv.allTeams')}
           </button>
         )}
-        <span>{D.team ? t('confirmation.nv.secOne', { team: D.team.name }) : t(dir ? 'confirmation.nv.secAll' : 'confirmation.nv.secTeam')}</span>
+        <span>{D.team ? t(dated ? 'confirmation.nv.secOneP' : 'confirmation.nv.secOne', { team: D.team.name }) : t(dir ? (dated ? 'confirmation.nv.secAllP' : 'confirmation.nv.secAll') : dated ? 'confirmation.nv.secTeamP' : 'confirmation.nv.secTeam')}</span>
       </div>
       <div className="px-sx-grp">
         <Group title={t('confirmation.nv.gVolume')} size={wide ? 2 : 1} min={168}>
