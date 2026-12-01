@@ -191,16 +191,19 @@ Not in the table: `setConf` / `setFollow` themselves, `undo.ts › undoConf` (go
 
 ## 3. "Active order" / duplicate predicate (for C-03)
 
-Canonical: `core/modules/orderduplicates.ts:5-6` (`activeDuplicateSql`, `activeDuplicate`, `precedingDuplicate`;
-commits 87b41d65 and e9a3d765 by another agent — build on them).
+Canonical: `core/modules/orderduplicates.ts:6-7` (`activeDuplicateSql`, `activeDuplicate`, `precedingDuplicate`;
+commits 87b41d65 and e9a3d765 by another agent — build on them). C-03f: the one copy that **Agrees** now calls it;
+every other place asks a different question and stays as it is (D12). `core/test/activeorder.test.ts` pins the depot
+and product checks for every confirmation × delivery status pair (same results before and after the move).
 
 | Place | Note | |
 |---|---|---|
-| `core/modules/admin.ts:642` | same predicate inline (block deactivating a warehouse) | Agrees |
-| `core/modules/archive.ts:483-484` | "active order" before deleting a product: excludes only `conf_status 'cancelled'` | **Differs** |
-| `core/modules/orders.ts:83-84` | `possible_dup`: helper OR an open order of the same phone in the last 15 days, any product | **Differs** (on purpose?) |
-| `core/modules/landing.ts:1180-1182`, `:1214`, `:1313-1316` | abandoned-checkout replacement: same phone + CONF_TODO + 24 h / 48 h window | Variant |
-| `server/watchers.ts:309-312` | « doubles » metric: same phone + subtotal within 60 s | Variant (see 1.1) |
+| `core/modules/admin.ts:642` | block deactivating a depot while an active order goes through it | Agrees → calls `activeDuplicateSql('o')` (C-03f) |
+| `core/modules/archive.ts:494-495` | "active order" before deleting a product: excludes only `conf_status 'cancelled'` (so a « fake », « duplicate » or not-yet-confirmed order not sent counts); its delivery part reads `SQL_FOLLOW_FINAL` (C-03f, same list). The product is never deleted either way while it is in an order (`usesOf`): only the refusal message changes | **Differs** (D12) |
+| `core/modules/orders.ts:86-87` | `possible_dup` (« Doublon possible » flag in Confirmation and Commandes): calls `activeDuplicateSql` OR an open order of the same phone in the last 15 days, any product | **Differs**, wider on purpose (D12) |
+| `core/modules/landing.ts:1169-1170`, `:1231`, `:1333-1335` | abandoned-checkout and same-customer links: same phone + CONF_TODO + 24 h / 48 h window | Variant (other question) |
+| `core/modules/agencies.ts:374`, `:508` | an agency's open work: any delivery status not in `FOLLOW_FINAL`, no confirmation filter | Variant (other question) |
+| `server/watchers.ts:309-312` | « doubles » metric: same phone + subtotal within 60 s | Variant (see 1.1, D11) |
 
 ## 4. Stock (for C-03 / Phase 2)
 

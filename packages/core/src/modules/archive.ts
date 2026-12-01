@@ -8,7 +8,7 @@ import { bad, forbidden, Ctx, proc } from '../rpc';
 import { getSetting, setSetting } from '../settings';
 import type { Role } from '@pilotix/shared';
 import { releaseWork } from './users';
-import { SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
+import { SQL_FOLLOW_DELIVERED, SQL_FOLLOW_FINAL } from '@pilotix/shared';
 
 export const ARCHIVE_KINDS = ['users', 'products', 'warehouses'] as const;
 export type ArchiveKind = (typeof ARCHIVE_KINDS)[number];
@@ -492,7 +492,7 @@ export const archiveProcs = {
     const activeOrder = (await ctx.db.query(
       `SELECT o.ref FROM order_items i JOIN orders o ON o.id=i.order_id
        WHERE i.product_id=$1 AND o.conf_status <> 'cancelled'
-       AND (o.follow_status IS NULL OR o.follow_status NOT IN ('cancelled','delivered','returned','exchanged','lost'))
+       AND (o.follow_status IS NULL OR o.follow_status NOT IN (${SQL_FOLLOW_FINAL}))
        LIMIT 1`, [input.id]))[0];
     if (activeOrder) throw bad(`Impossible de supprimer : produit lié à une commande active (${activeOrder.ref})`);
     const uses = await usesOf(ctx.db, 'products', [input.id]);
