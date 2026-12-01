@@ -66,7 +66,15 @@ function copyNow(text: string, host: Element): boolean {
   return ok;
 }
 
-export function AttemptMessage({ phone, orderId, message, onMessage, onOpen, cancelling, back }: {
+/** The box's title: Confirmation's (at the try the shop chose) or Suivi's (after the alert's first call without an answer). */
+export const messageTitle = (t: (k: string, o?: any) => string, source: MessageSource, cancelling: boolean | undefined, n: number) =>
+  source === 'suivi'
+    ? t(cancelling ? 'suivi.custMsg.cancel' : 'suivi.custMsg.attempt')
+    : t(cancelling ? 'confirmation.cancellationMessageRequired' : 'confirmation.attemptMessageRequired', { n });
+/** Whose texts: Confirmation › Réglages' (orders.customerMessage) or Suivi › Réglages' (suivi.customerMessage, 1 Dec 2026). */
+export type MessageSource = 'confirmation' | 'suivi';
+
+export function AttemptMessage({ phone, orderId, message, onMessage, onOpen, cancelling, back, source = 'confirmation' }: {
   phone?: string;
   orderId?: number;
   message: string;
@@ -75,13 +83,17 @@ export function AttemptMessage({ phone, orderId, message, onMessage, onOpen, can
   cancelling?: boolean;
   /** The agent came back to Pilotix after the app opened (AttemptMessageLock): « Terminer » shows. */
   back?: boolean;
+  source?: MessageSource;
 }) {
   const { t } = useTranslation();
   const [draft] = useState(() => globalThis.crypto.randomUUID());
   const meta = useRpc('orders.uiMeta', {}, { staleTime: 60_000 });
   // the shop's text with this order's values (« Messages client »); before a cancel, with a new one-time link: the short
   // one on the shop's own domain (babyjoydz.net/r/…), else on the site's address (the preview: this page's)
-  const tpl = useRpc('orders.customerMessage', { id: orderId ?? 0, kind: cancelling ? 'cancel' : 'attempt', draft }, { enabled: !!orderId && !!phone, staleTime: Infinity });
+  const want = { id: orderId ?? 0, kind: cancelling ? ('cancel' as const) : ('attempt' as const), draft };
+  const confTpl = useRpc('orders.customerMessage', want, { enabled: source === 'confirmation' && !!orderId && !!phone, staleTime: Infinity });
+  const suiviTpl = useRpc('suivi.customerMessage', want, { enabled: source === 'suivi' && !!orderId && !!phone, staleTime: Infinity });
+  const tpl = source === 'suivi' ? suiviTpl : confTpl;
   const url = !cancelling ? '' : tpl.data?.url || (tpl.data?.path ? new URL(tpl.data.path, window.location.origin).href : '');
   const defaultText = tpl.data ? (cancelling ? (url ? withReactivationLink(tpl.data.text, url) : '') : tpl.data.text) : '';
   const text = message.trim() || defaultText;
@@ -212,7 +224,7 @@ export function AttemptMessage({ phone, orderId, message, onMessage, onOpen, can
   const photoNote = way === 'pc' || way === 'app' || needExt ? 'goes' : way === 'share' ? 'share' : !cancelling ? 'alone' : realPhoto && mode === 'pc' && !ext ? 'ext' : 'card';
   return <>
     <label className="qd6-lab">
-      {t(cancelling ? 'confirmation.cancellationMessageRequired' : 'confirmation.attemptMessageRequired', { n: meta.data?.messageAtTry ?? 3 })}
+      {messageTitle(t, source, cancelling, meta.data?.messageAtTry ?? 3)}
       <textarea className="qd6-in" dir="auto" rows={6} maxLength={cancelling ? 900 : 1000} value={message || defaultText} onChange={(event) => {
         onMessage(event.target.value);
         setCopied(null);
@@ -220,7 +232,7 @@ export function AttemptMessage({ phone, orderId, message, onMessage, onOpen, can
       }} />
     </label>
     {phone ? <>
-      {cancelling && <small>{t('confirmation.cancelReorderLink')}</small>}
+      {cancelling && <small>{t(source === 'suivi' ? 'suivi.custMsg.link' : 'confirmation.cancelReorderLink')}</small>}
       {photo && <div className="attempt-message-photo">
         <img src={photo} alt="" />
         <small>
@@ -288,7 +300,7 @@ export function AttemptMessageLock({ busy, error, onFinish, ...props }: Omit<Par
       document.removeEventListener('visibilitychange', visibility);
     };
   }, []);
-  return <dialog ref={dialog} className="attempt-message-lock" aria-label={t(props.cancelling ? 'confirmation.cancellationMessageRequired' : 'confirmation.attemptMessageRequired', { n: meta.data?.messageAtTry ?? 3 })}
+  return <dialog ref={dialog} className="attempt-message-lock" aria-label={messageTitle(t, props.source ?? 'confirmation', props.cancelling, meta.data?.messageAtTry ?? 3)}
     onCancel={(event) => event.preventDefault()} onKeyDown={(event) => {
       if (event.key === 'Escape') event.stopPropagation();
     }}>
@@ -299,6 +311,8 @@ export function AttemptMessageLock({ busy, error, onFinish, ...props }: Omit<Par
         setReturned(null);
       }} />
       {error && <p role="alert" className="form-err">{error}</p>}
+      {/* (Suivi: the call is saved only then — its message goes first, as in Confirmation) */}
+      {props.source === 'suivi' && !returned && <small className="muted">{t('suivi.custMsg.after')}</small>}
       {returned && <button type="submit" className="btn primary" disabled={busy}>{t('confirmation.attemptFinish')}</button>}
     </form>
   </dialog>;

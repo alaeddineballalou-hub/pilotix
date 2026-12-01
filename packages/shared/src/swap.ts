@@ -39,6 +39,13 @@ export function zrSwapSituation(extStatus: string | null | undefined): 'cancelle
   return s === 'commandeannulee' ? 'cancelled' : s === 'nerepondpas3' ? 'no_answer' : null;
 }
 
+/** ZR still has the parcel at its destination (« Sortie en livraison · … », « En attente du client · … »): not sent back
+ *  yet, so it can still be delivered (Suivi's reactivation link, 1 Dec 2026). */
+export function zrAtDestination(extStatus: string | null | undefined): boolean {
+  const st = plain(String(extStatus ?? '').split(' · ')[0]);
+  return !!st && AT_DESTINATION.some((w) => st.startsWith(w));
+}
+
 /** A ZR status line as Pilotix keeps it (« Sortie en livraison · Commande annulée ») that ZR lets swap. */
 export function zrSwapStatus(extStatus: string | null | undefined): boolean {
   const [state, ...rest] = String(extStatus ?? '').split(' · ');

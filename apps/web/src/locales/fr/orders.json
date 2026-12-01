@@ -623,7 +623,8 @@
       "hand": "Créée à la main par {{by}}",
       "exchange": "Créée par {{by}} au SAV",
       "copy": "Copiée par {{by}}",
-      "test": "Créée pour un test"
+      "test": "Créée pour un test",
+      "reactivated": "Le client l’a réactivée avec le lien du Suivi"
     },
     "check": {
       "allow": "Pilotix l’a reçue · contrôle des fausses commandes passé",
@@ -651,8 +652,11 @@
       "restored": "Débloquée",
       "exchange": "Échange",
       "copy": "Copie",
-      "test": "Test"
-    }
+      "test": "Test",
+      "reactivated": "Réactivée"
+    },
+    "reactivatedOf": "Réactivée avec le lien de {{ref}}",
+    "reactivatedAny": "Réactivée avec le lien du Suivi"
   },
   "pay": {
     "waiting": "Pas encore reçu",

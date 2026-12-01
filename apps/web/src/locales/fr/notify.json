@@ -217,7 +217,9 @@
     "stopdesk": "Au bureau",
     "failed": "Livraison échouée",
     "returning": "Annulée par le livreur",
-    "delivered": "Livrée"
+    "delivered": "Livrée",
+    "suivi_attempt": "Suivi · client injoignable",
+    "suivi_cancel": "Suivi · annulée, avec le lien de réactivation"
   },
   "when": {
     "created": "Quand une commande arrive (site, page, formulaire). Le client sait qu’on va l’appeler et répond plus souvent.",

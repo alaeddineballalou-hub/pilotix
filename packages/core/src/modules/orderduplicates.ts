@@ -6,16 +6,26 @@ import { SQL_CONF_CONFIRMED, SQL_FOLLOW_FINAL } from '@pilotix/shared';
 export const activeDuplicateSql = (a: string) => `${a}.conf_status IN (${SQL_CONF_CONFIRMED})
   AND (${a}.follow_status IS NULL OR ${a}.follow_status NOT IN (${SQL_FOLLOW_FINAL}))`;
 
+/**
+ * The order the customer had before tapping Suivi's reactivation link (suivilink.ts, 1 Dec 2026): its parcel is coming
+ * back (« En retour »), this new order replaces it — never its twin while it stays « En retour ». (Back on the road or
+ * delivered after all, the rule above holds again.) `self`: the new order's id.
+ */
+const replacedSql = (d: string, self: string) => `NOT (${d}.follow_status = 'returning' AND EXISTS (SELECT 1 FROM order_events rx
+  WHERE rx.order_id = ${self} AND rx.kind = 'note' AND rx.data->>'reactivatedFrom' = ${d}.id::text))`;
+
 /** Creation already holds the customer's row via its upsert. Confirmation must
- * hold the same row lock before calling this, so parallel confirmations serialize. */
-export async function activeDuplicate(db: Db, phone: string, products: number[], exclude = 0): Promise<string | null> {
+ * hold the same row lock before calling this, so parallel confirmations serialize.
+ * `replaced`: at creation, the order the new one replaces (Suivi's reactivation link), skipped while « En retour ». */
+export async function activeDuplicate(db: Db, phone: string, products: number[], exclude = 0, replaced = 0): Promise<string | null> {
   if (!products.length) return null;
   const r = (await db.query(
-    `SELECT d.ref FROM sales d WHERE d.phone = $1 AND d.id <> $3 AND ${activeDuplicateSql('d')}
+    `SELECT d.ref FROM sales d WHERE d.phone = $1 AND d.id <> $3 AND ${activeDuplicateSql('d')} AND ${replacedSql('d', '$3')}
+       AND NOT (d.id = $4 AND d.follow_status = 'returning')
        AND EXISTS (SELECT 1 FROM order_items i JOIN products p ON p.id = i.product_id
          WHERE i.order_id = d.id AND NOT p.is_service AND i.product_id = ANY($2::bigint[]))
        ORDER BY (d.shipped_at IS NOT NULL) DESC, d.id LIMIT 1`,
-    [phone, products, exclude],
+    [phone, products, exclude, replaced],
   ))[0];
   return r ? String(r.ref) : null;
 }
@@ -25,7 +35,7 @@ export async function activeDuplicate(db: Db, phone: string, products: number[],
 export async function precedingDuplicate(db: Db, orderId: number): Promise<string | null> {
   const r = (await db.query(
     `SELECT d.ref FROM sales o JOIN sales d ON d.phone = o.phone AND d.id <> o.id
-      WHERE o.id = $1 AND o.shipped_at IS NULL AND ${activeDuplicateSql('d')}
+      WHERE o.id = $1 AND o.shipped_at IS NULL AND ${activeDuplicateSql('d')} AND ${replacedSql('d', 'o.id')}
         AND (d.shipped_at IS NOT NULL OR d.tracking IS NOT NULL OR d.id < o.id)
         AND EXISTS (SELECT 1 FROM order_items i JOIN order_items j ON j.product_id = i.product_id
           JOIN products p ON p.id = i.product_id AND NOT p.is_service

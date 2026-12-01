@@ -11,6 +11,7 @@ import { useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { Fold, SettingsPage } from '../../ui/PageSettings';
 import { Affectation } from '../admin/Affectation';
+import { CustomerMessagesCard } from '../admin/CustomerMessages';
 import { NotificationsCfg } from '../admin/Notifications';
 import { Statuts } from '../admin/Statuts';
 import { activeStatuses } from '../confirmation/Settings';
@@ -60,6 +61,9 @@ export function SuiviSettings() {
       {admin && (
         <Fold id="msg" icon="message" title={t('suivi.cfg.msg.t')} desc={t('suivi.cfg.msg.d')} state={msgs === null ? null : msgs ? t('confirmation.cfg.msg.s', { count: msgs }) : t('confirmation.cfg.msg.s0')}>
           <CaseSwitches kinds={SUIVI_KINDS} sendingHere />
+          {/* the customer the suivi cannot reach: the agent's two messages (after the 1st call without an answer, and
+              before the last one cancels the alert, with the reactivation link — the owner, 1 Dec 2026) */}
+          <CustomerMessagesCard embedded source="suivi" />
         </Fold>
       )}
       {admin && (

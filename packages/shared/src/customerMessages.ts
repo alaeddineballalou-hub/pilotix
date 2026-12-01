@@ -27,6 +27,18 @@ export const DEFAULT_CUSTOMER_MESSAGES: CustomerMessages = {
   cancel: 'مرحبًا {الاسم}، تم إلغاء طلبك رقم {رقم_الطلب} لعدم الرد.\n{المنتجات}\nالتوصيل: {التوصيل}\nالإجمالي: {الإجمالي}\nإذا أردت إعادة تفعيل طلبك، اضغط على الرابط التالي:\n{رابط_إعادة_التفعيل}',
 };
 
+/**
+ * Suivi's two messages (the owner, 1 Dec 2026: « like confirmation after unsuccessful call in occupé or ne répond pas in
+ * suivi we send customized message … and after all the calls cancelled another message saying we cancel, if you wanna
+ * activate the order tick »), written by the shop in Suivi › Réglages: after the alert's first call without an answer
+ * (« Pas de réponse » or « Occupé », once), and before its last « Pas de réponse » cancels it, with the link — tapped,
+ * the company is asked to deliver again while it still has the parcel, else a new order goes to Confirmation.
+ */
+export const DEFAULT_SUIVI_MESSAGES: CustomerMessages = {
+  attempt: 'مرحبًا {الاسم}، طلبك رقم {رقم_الطلب} من {المتجر} وصل عند شركة التوصيل.\n{المنتجات}\nالإجمالي: {الإجمالي}\nحاولنا الاتصال بك ولم نتمكن من الوصول إليك. ما الوقت المناسب لتوصيله لك؟',
+  cancel: 'مرحبًا {الاسم}، لم نتمكن من الوصول إليك لتسليم طلبك رقم {رقم_الطلب}، لذلك تم إلغاؤه.\n{المنتجات}\nالإجمالي: {الإجمالي}\nإذا كنت ما زلت تريده، اضغط على الرابط التالي لإعادة تفعيل طلبك:\n{رابط_إعادة_التفعيل}',
+};
+
 export interface CustomerMessageOrder {
   /** the customer's first name (or a polite word when it has none) */
   name: string;

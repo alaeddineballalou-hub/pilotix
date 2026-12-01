@@ -74,6 +74,8 @@ export async function orderOrigin(ctx: Ctx, orderId: number): Promise<OrderOrigi
     const first = o.originalOrderId ? (await db.query('SELECT ref FROM orders WHERE id = $1', [o.originalOrderId]))[0]?.ref : null;
     from = { ref: first ?? null, ticket: o.savRef ?? null };
   } else if (came === 'copy') from = { ref: String(row.internal_note ?? '').match(/Copie de (PX\d+)/)?.[1] ?? null, ticket: null };
+  // (Suivi's reactivation link: the order the customer had, whose parcel was gone — suivilink.ts)
+  else if (came === 'reactivated') from = { ref: String(row.internal_note ?? '').match(/lien du Suivi de (\S+)/)?.[1] ?? null, ticket: null };
 
   // the landing page's fake-order check on the form that was sent (a held order put back: it was blocked)
   let check: OrderOrigin['check'] = null;

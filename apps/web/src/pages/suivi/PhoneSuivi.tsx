@@ -35,7 +35,7 @@ export type PExtra = { rotateAt?: number | null; stuck?: import('./Stuck').Stuck
 /** « Commandes sauvées » (the owner, 30 Nov 2026): who saved the order and how (« Relivrer », or a swap from `swapFrom`);
  *  `swapBlock`: ZR would take a swap of it, but the owner's rule says not yet (the customer did not cancel, the calls are
  *  not all made) */
-export type PSaved = { savedBy?: string | null; savedHow?: 'relivrer' | 'swap' | null; swapFrom?: string | null; swapBlock?: string | null };
+export type PSaved = { savedBy?: string | null; savedHow?: 'relivrer' | 'swap' | null; swapFrom?: string | null; swapBlock?: string | null; msgSent?: boolean };
 /** the parcel's last réclamation; `extStatus`: the company's own words for where it stands (ZR: « Traitée »…) */
 export type PClaim = { id: number; status: string; createdAt: string; sentAt: string | null; reason?: string; extStatus?: string | null; company?: string | null };
 

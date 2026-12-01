@@ -47,9 +47,12 @@ const lastAlert = (o: string) =>
   `(SELECT max(a.at) FROM order_events a WHERE a.order_id = ${o}.id AND a.kind = 'follow_status' AND a.to_value = 'alert' AND a.at <= ${deliveredAt(o)})`;
 /** « Relivrer »: a person put its last alert back on the road (suivi.resolve « Résolu », the old « Traiter », a
  *  manager's status), before the delivery. One pressed before the alert came back (the company refused, or failed again)
- *  does not count: that alert stayed without a « Relivrer ». */
+ *  does not count: that alert stayed without a « Relivrer ». Also the customer's tap on Suivi's reactivation link, the
+ *  parcel back on the road from « En retour » in the name of the agent who sent him the link (`relink`: suivilink.ts —
+ *  the owner, 1 Dec 2026: « the agent who sent it » is paid). */
 const relivres = (o: string) => `FROM order_events r
-   WHERE r.order_id = ${o}.id AND r.kind = 'follow_status' AND r.from_value = 'alert' AND r.to_value IN ('shipped', 'out_for_delivery')
+   WHERE r.order_id = ${o}.id AND r.kind = 'follow_status' AND (r.from_value = 'alert' OR (r.from_value = 'returning' AND r.data->>'relink' = 'true'))
+     AND r.to_value IN ('shipped', 'out_for_delivery')
      AND ${byPerson('r')} AND r.at >= ${lastAlert(o)} AND r.at <= ${deliveredAt(o)}`;
 
 /** the parcel was an alert at least once */

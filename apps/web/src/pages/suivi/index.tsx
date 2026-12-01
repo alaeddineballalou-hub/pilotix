@@ -24,6 +24,7 @@ import './suivi.css';
 import { DeliveryStats } from './DeliveryStats';
 import { colDrag, ColumnMenu, DensitySwitch, useDensity, useResizable, useTableColumns } from '../../ui/ColumnMenu';
 import { TabletColsButton, useTabletCols } from '../../ui/tabletCols';
+import { AttemptMessageLock, type OpenedMessage } from '../confirmation/AttemptMessage';
 import { HistoryButton, PhoneCell } from '../confirmation/History';
 import { RotateChip } from '../confirmation/Countdown';
 import { store } from '../../lib/store';
@@ -970,6 +971,9 @@ type CDialog =
   | { kind: 'rappel'; o: ParcelRow }
   | { kind: 'fault'; o: ParcelRow }
   | { kind: 'hist'; o: ParcelRow }
+  /** the customer's message before the call is saved (Suivi › Réglages › « Messages au client »): after the alert's first
+   *  call without an answer, or the cancel one with its link at the last « Pas de réponse » */
+  | { kind: 'msg'; o: ParcelRow; k: 'no_answer' | 'busy'; cancelling: boolean }
   | null;
 
 /**
@@ -1169,23 +1173,47 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
     canSwap: (o) => canHandle && !!o.swapWay && rightOn('act:suivi.swap'),
     canWork: (o) => works && (!o.seller || !allSellers?.canWork || allSellers.canWork(o.seller.id)),
   };
+  // « Pas de réponse » / « Occupé » saved (with the message sent to the customer, when one went)
+  const saveCall = async (o: ParcelRow, k: 'no_answer' | 'busy', m?: OpenedMessage) => {
+    const r = await rpc('suivi.callResult', { id: o.id, result: k, ...(m ? { messageSentVia: m.channel, note: m.text, ...(m.reorderToken ? { reorderToken: m.reorderToken } : {}) } : {}) }, o.seller?.id);
+    // the last « Pas de réponse » cancelled the alert by itself (the owner, 1 Dec 2026): it leaves the list — back,
+    // or in Swap while ZR still takes it
+    if (r.cancelled) {
+      toast(t(r.cancelled.swap ? 'suivi.clair.done.autoSwap' : 'suivi.clair.done.autoCancel', { ref: o.ref, n: r.cancelled.tries }), 'ok', 8000);
+      setOpenKey(null);
+    } else toast(t(`suivi.clair.done.${k}`, { ref: o.ref }), 'ok');
+    void qc.invalidateQueries();
+  };
+  const [msg, setMsg] = useState({ text: '', busy: false, error: undefined as string | undefined });
   const pick = async (o: ParcelRow, k: StatusKey) => {
     if (k === 'no_answer' || k === 'busy') {
+      // like Confirmation (the owner, 1 Dec 2026): the customer gets a message first — after the alert's first call
+      // without an answer (once), and before the last « Pas de réponse » cancels it, the cancel one with its link
+      const x = xOf(o);
+      const last = k === 'no_answer' && !!x?.tries && x.tries.done + 1 >= x.tries.need;
+      if (o.phone && (last || !x?.msgSent)) {
+        setMenu(false);
+        setMsg({ text: '', busy: false, error: undefined });
+        setDlg({ kind: 'msg', o, k, cancelling: last });
+        return;
+      }
       try {
-        const r = await rpc('suivi.callResult', { id: o.id, result: k }, o.seller?.id);
-        // the last « Pas de réponse » cancelled the alert by itself (the owner, 1 Dec 2026): it leaves the list — back,
-        // or in Swap while ZR still takes it
-        if (r.cancelled) {
-          toast(t(r.cancelled.swap ? 'suivi.clair.done.autoSwap' : 'suivi.clair.done.autoCancel', { ref: o.ref, n: r.cancelled.tries }), 'ok', 8000);
-          setOpenKey(null);
-        } else toast(t(`suivi.clair.done.${k}`, { ref: o.ref }), 'ok');
-        void qc.invalidateQueries();
+        await saveCall(o, k);
       } catch (e: any) {
         toast(e?.message ?? String(e), 'bad');
       }
       return;
     }
     if (k === 'callback') setDlg({ kind: 'rappel', o });
+  };
+  const finishMsg = async (o: ParcelRow, k: 'no_answer' | 'busy', m: OpenedMessage) => {
+    setMsg((v) => ({ ...v, busy: true, error: undefined }));
+    try {
+      await saveCall(o, k, m);
+      setDlg(null);
+    } catch (e: any) {
+      setMsg((v) => ({ ...v, busy: false, error: e?.message ?? String(e) }));
+    }
   };
   // « Annuler » (the owner, 1 Dec 2026: its own button, it was « Client annule » in the « Statut » menu): the problems
   // report first (who is responsible; no photo, the customer never had it), then Annulés (a swap can still take it)
@@ -1324,6 +1352,20 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       )}
       {dlg?.kind === 'rappel' && <ParcelScope order={dlg.o}><RappelSheet o={dlg.o} onClose={() => setDlg(null)} /></ParcelScope>}
       {dlg?.kind === 'hist' && <ParcelScope order={dlg.o}><HistorySheet o={dlg.o} onClose={() => setDlg(null)} /></ParcelScope>}
+      {dlg?.kind === 'msg' && (
+        <ParcelScope order={dlg.o}><AttemptMessageLock
+          key={`${parcelKey(dlg.o)}:${dlg.k}`}
+          source="suivi"
+          phone={dlg.o.phone}
+          orderId={dlg.o.id}
+          cancelling={dlg.cancelling}
+          message={msg.text}
+          onMessage={(text) => setMsg((v) => ({ ...v, text }))}
+          busy={msg.busy}
+          error={msg.error}
+          onFinish={(m) => void finishMsg(dlg.o, dlg.k, m)}
+        /></ParcelScope>
+      )}
       {dlg?.kind === 'fault' && (
         <ParcelScope order={dlg.o}><FaultSheet
           orderId={dlg.o.id}

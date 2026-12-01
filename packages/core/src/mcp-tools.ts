@@ -252,7 +252,8 @@ export const MCP_TOOLS: McpTool[] = [
         channel: o.channel ?? null,
         source: text(o.source, 120),
         // how it was made: form (the customer filled a landing page), meta_form, chat (Dellal), chat_auto, site, sheet,
-        // abandoned (Pilotix added an unsent form), recovered, restored, hand (a person typed it), exchange, copy, test
+        // abandoned (Pilotix added an unsent form), recovered, restored, hand (a person typed it), exchange, copy,
+        // reactivated (the customer tapped Suivi's reactivation link), test
         came: o.came ?? null,
         made_by: isPersonCame(o.came) ? o.creatorName ?? null : null,
         products: (Array.isArray(o.items) ? o.items : []).map((x: any) => ({

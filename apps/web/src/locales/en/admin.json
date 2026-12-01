@@ -963,7 +963,14 @@
     "save": "Save",
     "saved": "Messages saved",
     "preview": "Client preview · SMS / WhatsApp",
-    "linkText": "إعادة تفعيل الطلب"
+    "linkText": "إعادة تفعيل الطلب",
+    "suivi": {
+      "help": "The two messages the suivi agent sends from his WhatsApp or by SMS when the customer does not answer: after the first unanswered call (« No answer » or « Busy », once per alert), then before the last call cancels the alert, with the link that lets the customer reactivate the order. The buttons put the order’s values in the text.",
+      "attempt": "Message after the 1st unanswered call",
+      "cancel": "Message before the cancel",
+      "when": "1st unanswered call (« No answer » or « Busy »): the agent sends the 1st message. Call {{x}} unanswered: the cancel message with the link, then the alert is cancelled (« Lost · Unreachable »). The customer taps the link: the company delivers the parcel again if it still has it (ZR), else a new order arrives in Confirmation. The link goes at the end if it is not in the text.",
+      "whenOne": "Only one call before the cancel: only the cancel message with the link goes. The customer taps the link: the company delivers the parcel again if it still has it (ZR), else a new order arrives in Confirmation."
+    }
   },
   "movedPages": "Each page now has its own Settings:",
   "movedSuiviLink": "Suivi › Settings",

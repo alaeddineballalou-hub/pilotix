@@ -115,7 +115,7 @@ export async function reorderUrl(ctx: Ctx, code: string): Promise<string | null>
 }
 
 /** A new short link for this order's cancel message (one each time the message opens; one never sent goes in 2 days). */
-async function newReorderLink(ctx: Ctx, orderId: number) {
+export async function newReorderLink(ctx: Ctx, orderId: number) {
   const code = newReorderCode();
   await ctx.db.query(`DELETE FROM reorder_links WHERE sent_at IS NULL AND created_at < now() - interval '2 days'`);
   await ctx.db.query('INSERT INTO reorder_links (hash, order_id) VALUES ($1, $2)', [await reorderHash(code), orderId]);
@@ -155,7 +155,7 @@ async function mainPhotoLink(ctx: Ctx, productId: number, side: number): Promise
 
 /** The photo that goes with both messages: the agent's screen sends it into the chat where it can; else the cancel
  *  message's is only in its link's preview, and the first message goes without it (a phone that cannot share files). */
-async function messagePhoto(ctx: Ctx, orderId: number): Promise<string | null> {
+export async function messagePhoto(ctx: Ctx, orderId: number): Promise<string | null> {
   const item = await firstProduct(ctx.db, orderId);
   return item ? mainPhotoLink(ctx, item.id, CHAT_PHOTO_SIDE) : null;
 }

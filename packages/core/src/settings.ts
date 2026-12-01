@@ -1,4 +1,4 @@
-import { CallSettings, CustomerMessages, DEFAULT_CALL_SETTINGS, DEFAULT_CUSTOMER_MESSAGES, DEFAULT_SCORE_RULES, PILOT_DEFAULT, type ConfStatus, type PilotConfig, type ScoreRules } from '@pilotix/shared';
+import { CallSettings, CustomerMessages, DEFAULT_CALL_SETTINGS, DEFAULT_CUSTOMER_MESSAGES, DEFAULT_SCORE_RULES, DEFAULT_SUIVI_MESSAGES, PILOT_DEFAULT, type ConfStatus, type PilotConfig, type ScoreRules } from '@pilotix/shared';
 import type { Db } from './db';
 import { effectiveGrid } from './newwilayas';
 
@@ -86,6 +86,9 @@ export interface SettingsMap {
   calls: CallSettings;
   /** Confirmation › the shop's texts for the customer who does not answer (Management › Statuts › « Messages client ») */
   customerMessages: CustomerMessages;
+  /** Suivi › the shop's texts for the customer the suivi cannot reach (Suivi › Réglages › « Messages au client »): after
+   *  the alert's first call without an answer, and before its last « Pas de réponse » cancels it (with the link) */
+  suiviMessages: CustomerMessages;
   /** Client delivery price grids: name → wilaya → { home, desk } */
   clientFees: Record<string, Record<string, { home: number; desk: number }>>;
   defaultFeeGrid: string;
@@ -303,6 +306,7 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   logo: { url: null, updatedAt: null },
   calls: DEFAULT_CALL_SETTINGS,
   customerMessages: DEFAULT_CUSTOMER_MESSAGES,
+  suiviMessages: DEFAULT_SUIVI_MESSAGES,
   clientFees: {},
   defaultFeeGrid: 'Standard',
   savFees: {},

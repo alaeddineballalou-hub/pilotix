@@ -963,7 +963,14 @@
     "save": "Enregistrer",
     "saved": "Messages enregistrés",
     "preview": "Aperçu client · SMS / WhatsApp",
-    "linkText": "إعادة تفعيل الطلب"
+    "linkText": "إعادة تفعيل الطلب",
+    "suivi": {
+      "help": "Les deux messages que l’agent du suivi envoie depuis son WhatsApp ou par SMS quand le client ne répond pas : après le 1er appel sans réponse (« Pas de réponse » ou « Occupé », une fois par alerte), puis avant que le dernier appel annule l’alerte, avec le lien qui permet au client de réactiver sa commande. Les boutons mettent les valeurs de la commande dans le texte.",
+      "attempt": "Message après le 1er appel sans réponse",
+      "cancel": "Message avant annulation",
+      "when": "1er appel sans réponse (« Pas de réponse » ou « Occupé ») : l’agent envoie le 1er message. Appel {{x}} sans réponse : le message d’annulation avec le lien, puis l’alerte est annulée (« Perdu · Injoignable »). Le client touche le lien : la société relivre le colis si elle l’a encore (ZR), sinon une nouvelle commande arrive en Confirmation. Le lien va à la fin s’il n’est pas dans le texte.",
+      "whenOne": "Un seul appel avant l’annulation : seul le message d’annulation avec le lien part. Le client touche le lien : la société relivre le colis si elle l’a encore (ZR), sinon une nouvelle commande arrive en Confirmation."
+    }
   },
   "movedPages": "Chaque page a maintenant ses propres Réglages :",
   "movedSuiviLink": "Suivi › Réglages",

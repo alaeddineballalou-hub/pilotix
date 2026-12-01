@@ -1080,5 +1080,11 @@
     "whyClient": "The customer cancelled",
     "whyCalls": "No answer after your calls",
     "hint": "Only the parcels ZR can still swap: the customer cancelled, or does not answer after your calls (2 swaps at most per parcel). Swapped in ZR: it goes to « Out for delivery » and leaves this list. Delivered: « Saved orders »."
+  },
+  "custMsg": {
+    "attempt": "The customer did not answer: send him the message",
+    "cancel": "Last call: send the cancel message to the customer",
+    "link": "The « Reactivate my order » link is added by itself: the company delivers the parcel again if it still has it, else a new order arrives in Confirmation.",
+    "after": "The call is saved when you press « Finish »."
   }
 }

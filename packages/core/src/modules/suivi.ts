@@ -11,7 +11,7 @@ import { assignNow, rotateTimes } from './assign';
 import { taskAgencies } from './agencies';
 import { tellDelegated } from './agencybell';
 import { cancelParcel, swapFees } from './delivery';
-import { addEvent, FollowInput, getOrder, listOrders, ListInput, setFollow, teamMembers, withClientScores } from './orders';
+import { addEvent, FollowInput, getOrder, listOrders, ListInput, REORDER_CODE_RE, reorderHash, reorderLinkOrder, setFollow, teamMembers, withClientScores } from './orders';
 import { agencyLead, agencyOf, agencyRowSql, andSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
 import { findOrders } from './sav';
 import { SWAP_FROM, writeSwap } from './swapwrite';
@@ -168,6 +168,31 @@ export async function alertTries(db: Db, ids: number[], now: number): Promise<Ma
   return out;
 }
 
+/** The alerts whose customer already got Suivi's message after a call without an answer (suivi.callResult), since
+ *  the parcel last became an alert. */
+async function suiviMessaged(db: Db, ids: number[]): Promise<Set<number>> {
+  if (!ids.length) return new Set();
+  const rows = await db.query(
+    `SELECT DISTINCT e.order_id FROM order_events e
+      WHERE e.order_id = ANY($1) AND e.kind = 'chat' AND e.to_value IN ('suivi_attempt', 'suivi_cancel') AND e.user_id IS NOT NULL
+        AND e.at >= coalesce((SELECT max(a.at) FROM order_events a WHERE a.order_id = e.order_id AND a.kind = 'follow_status' AND a.to_value = 'alert'), '-infinity')`,
+    [ids],
+  );
+  return new Set(rows.map((r: any) => num(r.order_id)));
+}
+
+/** The cancel message's reactivation link (suivilink.ts): made for this parcel, written in the text sent, never sent
+ *  before. Answers its sha256 (kept on the cancel's line); a link that cannot work: an error, the agent opens a new
+ *  message. */
+async function suiviLinkToSend(db: Db, orderId: number, code: string, text: string): Promise<string> {
+  const again = 'Ouvrez un nouveau message pour générer un nouveau lien de réactivation.';
+  if (!REORDER_CODE_RE.test(code) || !text.includes(`/r/${code}`)) throw bad('Ajoutez le lien de réactivation au message d’annulation.');
+  if ((await reorderLinkOrder(db, code)) !== orderId) throw bad(again);
+  const hash = await reorderHash(code);
+  if ((await db.query('SELECT 1 FROM reorder_links WHERE hash = $1 AND sent_at IS NOT NULL', [hash])).length) throw bad(again);
+  return hash;
+}
+
 export interface SuiviRowExtra {
   stuck?: StuckInfo | null;
   /** how the alert was treated: « Résolu » or « Perdu », and its motif (Management › Motifs du Suivi) */
@@ -185,6 +210,9 @@ export interface SuiviRowExtra {
   rotateAt: number | null;
   /** ZR would take a swap of it, but the owner's rule says not yet (swapGate): why, in plain words; null: no block */
   swapBlock?: string | null;
+  /** an alert whose customer already got the message after a call without an answer (Suivi › Réglages › « Messages au
+   *  client », once per alert): the next « Pas de réponse » or « Occupé » is saved at once */
+  msgSent?: boolean;
 }
 
 async function extras(ctx: Ctx, orders: Order[], now = ctx.now()): Promise<Record<number, SuiviRowExtra>> {
@@ -194,6 +222,7 @@ async function extras(ctx: Ctx, orders: Order[], now = ctx.now()): Promise<Recor
   const alertIds = orders.filter((o) => o.followStatus === 'alert').map((o) => o.id);
   const clocks = await alertClocks(db, alertIds, now);
   const tries = await alertTries(db, alertIds, now);
+  const messaged = await suiviMessaged(db, alertIds);
   const rot = await rotateTimes(ctx, 'follow', alertIds);
   const rows = await db.query(
     `SELECT o.id, co.kind AS company_kind, lv.phone AS livreur_phone,
@@ -222,6 +251,7 @@ async function extras(ctx: Ctx, orders: Order[], now = ctx.now()): Promise<Recor
         : null,
       alertReason: r.alert_reason ?? null,
       rotateAt: rot.get(num(r.id)) ?? null,
+      ...(messaged.has(num(r.id)) ? { msgSent: true } : {}),
     };
   }
   // « Swap »: shown only when the owner's rule lets it (swapGate)
@@ -1023,7 +1053,7 @@ async function relanceRefused(ctx: Ctx, orderId: number | null, why: string | nu
 
 /** The courier's answer when the parcel already has a réclamation open there (ZR: « The parcel with the identifier …
  *  has already an open claim »; its words in French too, should it answer in French). Any other answer is a refusal. */
-const OPEN_CLAIM = /\balready (?:has |have )?an open claim\b|d[ée]j[àa] une r[ée]clamation ouverte/i;
+export const OPEN_CLAIM = /\balready (?:has |have )?an open claim\b|d[ée]j[àa] une r[ée]clamation ouverte/i;
 
 /**
  * The courier refused a new réclamation because the parcel already has one open there (ZR: one at a time). That one is
@@ -1596,7 +1626,7 @@ async function createClaim(ctx: Ctx, i: z.infer<typeof ClaimCreate>): Promise<Cl
  * today's motif; already at the company (an alert again since), a relance on it there. A company with a réclamation API
  * that does not take it: an error (the alert stays); the others get the note on their parcel and/or the message to send.
  */
-async function relanceClaim(ctx: Ctx, cur: Order, what: string, note: string): Promise<Claim> {
+export async function relanceClaim(ctx: Ctx, cur: Order, what: string, note: string): Promise<Claim> {
   const own = (await ctx.db.query('SELECT kind FROM delivery_companies WHERE id = $1', [cur.companyId]))[0]?.kind === 'own';
   const shop = (await getSetting(ctx.db, 'shop')).name;
   const details = `${what}${note ? ` — ${note}` : ''}`.slice(0, 1000);
@@ -2069,12 +2099,26 @@ export const suiviProcs = {
    */
   'suivi.callResult': proc(
     ['suivi'],
-    z.object({ id, result: z.enum(['no_answer', 'busy', 'callback']), at: z.string().max(40).nullable().optional() }),
+    z.object({
+      id,
+      result: z.enum(['no_answer', 'busy', 'callback']),
+      at: z.string().max(40).nullable().optional(),
+      /** the message the agent sent the customer from his own WhatsApp or SMS before this call was saved (Suivi ›
+       *  Réglages › « Messages au client », the owner, 1 Dec 2026): after the alert's first call without an answer, and
+       *  with its last « Pas de réponse » the cancel one, with its reactivation link (`reorderToken`, suivilink.ts) */
+      messageSentVia: z.enum(['whatsapp', 'sms']).optional(),
+      note: z.string().max(1000).nullable().optional(),
+      reorderToken: z.string().regex(/^[A-Za-z0-9]{10}$/).optional(),
+    }),
     async (ctx, i) => {
       const cur = await getOrder(ctx, i.id);
       if (cur.followStatus !== 'alert') throw bad(`${cur.ref} n’est pas en alerte`);
       await notLockedByOther(ctx, i.id);
       const me = ctx.session.profile.id;
+      const sent = i.result !== 'callback' && i.messageSentVia && i.note?.trim() ? i.note.trim() : null;
+      // the cancel message's link: made for this parcel, in the text sent, never sent before (checked before anything
+      // is written: a link that cannot work asks for a new message, the call is not saved yet)
+      const link = sent && i.reorderToken ? await suiviLinkToSend(ctx.db, i.id, i.reorderToken, sent) : null;
       if (i.result === 'callback') {
         const at = i.at ? Date.parse(i.at) : NaN;
         if (!Number.isFinite(at) || at < ctx.now() - 5 * 60_000) throw bad('Choisissez le jour et l’heure du rappel');
@@ -2086,18 +2130,30 @@ export const suiviProcs = {
       // the last try without an answer (the owner, 1 Dec 2026: « it should be canceled after 3 calls auto »): the alert is
       // cancelled by itself, « Perdu · Injoignable après les appels » in the agent's name — the parcel goes back, or to
       // Suivi › Swap while ZR still takes it
-      if (i.result === 'no_answer') {
-        const tr = (await alertTries(ctx.db, [i.id], ctx.now())).get(i.id);
-        if (tr && tr.done >= tr.need) {
-          const all = await suiviMotifsOf(ctx.db);
-          const m = all.lost.find((x) => x.key === 'unreachable') ?? all.lost.find((x) => x.on && !x.client) ?? all.lost[0];
-          await setFollow(ctx, FollowInput.parse({ ids: [i.id], status: 'returning', note: `Traité · Perdu · ${m.fr} — annulée automatiquement après ${tr.done} appels sans réponse` }));
-          await addEvent(ctx.db, i.id, me, 'suivi_motif', 'lost', m.key, m.fr);
-          const after = await getOrder(ctx, i.id);
-          const swap = after.swapWay === 'api' && !(await swapNotNow(ctx, [i.id])).get(i.id);
-          ctx.emit({ type: 'order', id: i.id });
-          return { ok: true, cancelled: { tries: tr.done, swap } };
-        }
+      const tr = i.result === 'no_answer' ? (await alertTries(ctx.db, [i.id], ctx.now())).get(i.id) : undefined;
+      const cancels = !!tr && tr.done >= tr.need;
+      // the message that went to the customer (its history: « WhatsApp envoyé à la main au client · … »)
+      if (sent) await addEvent(ctx.db, i.id, me, 'chat', `manual_${i.messageSentVia}`, cancels ? 'suivi_cancel' : 'suivi_attempt', sent.slice(0, 1000));
+      if (tr && cancels) {
+        const all = await suiviMotifsOf(ctx.db);
+        const m = all.lost.find((x) => x.key === 'unreachable') ?? all.lost.find((x) => x.on && !x.client) ?? all.lost[0];
+        // its link restores it only from this cancel (its line keeps the link's sha256, like Confirmation's)
+        if (link) await ctx.db.query('UPDATE reorder_links SET sent_at = now() WHERE hash = $1', [link]);
+        await setFollow(
+          ctx,
+          FollowInput.parse({ ids: [i.id], status: 'returning', note: `Traité · Perdu · ${m.fr} — annulée automatiquement après ${tr.done} appels sans réponse${link ? ' — message d’annulation envoyé avec le lien de réactivation' : ''}` }),
+          link ? { mark: { reorderHash: link } } : {},
+        );
+        // the agent's own cancel message went: Pilot Automations' « En retour » one is not sent on top of it (as
+        // Confirmation does with its « no answer » one)
+        if (sent)
+          await ctx.db.query(`UPDATE notifications SET status = 'skipped', error = 'Message d’annulation envoyé par l’agent'
+            WHERE order_id = $1 AND kind = 'returning' AND status IN ('queued', 'manual', 'failed')`, [i.id]);
+        await addEvent(ctx.db, i.id, me, 'suivi_motif', 'lost', m.key, m.fr);
+        const after = await getOrder(ctx, i.id);
+        const swap = after.swapWay === 'api' && !(await swapNotNow(ctx, [i.id])).get(i.id);
+        ctx.emit({ type: 'order', id: i.id });
+        return { ok: true, cancelled: { tries: tr.done, swap } };
       }
       ctx.emit({ type: 'order', id: i.id });
       return { ok: true, cancelled: null as { tries: number; swap: boolean } | null };

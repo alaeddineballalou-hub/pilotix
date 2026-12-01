@@ -287,6 +287,7 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'suivi.stats': (_i, ctx) => canDeliveryStats(ctx) ? 'tab:suivi/stats' : null,
   'suivi.treat': 'act:suivi.treat',
   'suivi.callResult': 'act:suivi.treat',
+  'suivi.customerMessage': 'act:suivi.treat',
   'suivi.resolve': 'act:suivi.treat',
   'suivi.act': 'act:suivi.treat',
   'suivi.next': 'act:suivi.treat',

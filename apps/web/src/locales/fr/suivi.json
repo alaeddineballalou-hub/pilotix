@@ -1080,5 +1080,11 @@
     "whyClient": "Le client a annulé",
     "whyCalls": "Pas de réponse après vos appels",
     "hint": "Seulement les colis que ZR peut encore swapper : le client a annulé, ou ne répond pas après vos appels (2 swaps au plus par colis). Swappé dans ZR : il part dans « En livraison » et sort d’ici. Livré : « Commandes sauvées »."
+  },
+  "custMsg": {
+    "attempt": "Le client n’a pas répondu : envoyez-lui le message",
+    "cancel": "Dernier appel : envoyez le message d’annulation au client",
+    "link": "Le lien « Réactiver ma commande » est ajouté automatiquement : la société relivre le colis si elle l’a encore, sinon une nouvelle commande arrive en Confirmation.",
+    "after": "L’appel est enregistré quand vous appuyez sur « Terminer »."
   }
 }

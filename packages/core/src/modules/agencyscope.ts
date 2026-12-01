@@ -412,6 +412,7 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   'suivi.list': free,
   'suivi.treat': order('id'),
   'suivi.callResult': order('id'),
+  'suivi.customerMessage': order('id'),
   'suivi.unassign': order('id'),
   // Suivi › « Assigner un agent »: the agency's chiefs give its alerts to its suivi agents (its list: its own people)
   'suivi.giveTo': lead,
@@ -503,6 +504,7 @@ const OWN_AGENT_GATES: Record<string, Gate> = {
   'suivi.act': order('id'),
   'suivi.treat': order('id'),
   'suivi.callResult': order('id'),
+  'suivi.customerMessage': order('id'),
   'suivi.unassign': order('id'),
   'suivi.resolve': order('id'),
   'suivi.stuckDone': order('id'),

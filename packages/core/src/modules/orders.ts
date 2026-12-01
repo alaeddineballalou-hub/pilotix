@@ -818,6 +818,8 @@ export async function createOrder(
     /** how it came (« Le chemin de la commande »): a landing page's form, a chat, the site… Not given: typed by a person
      *  (an exchange parcel: from the SAV) */
     came?: OrderCame;
+    /** the order it replaces (Suivi's reactivation link, suivilink.ts): never its twin while that parcel comes back */
+    replaces?: number;
   } = {},
 ): Promise<Order> {
   const phone = normalizePhone(input.phone);
@@ -916,7 +918,7 @@ export async function createOrder(
       ? await lookAlikeOf(tx, { phone, name: input.customerName, wilayaId: input.wilayaId, commune: String(input.commune ?? ''), device: opts.device ?? null })
       : null;
     if (guard?.verdict === 'block' && opts.guard === 'check') conf = 'to_check';
-    const twin = !input.isExchange ? await activeDuplicate(tx, phone, lines.map((l) => l.productId).filter((x): x is number => !!x)) : null;
+    const twin = !input.isExchange ? await activeDuplicate(tx, phone, lines.map((l) => l.productId).filter((x): x is number => !!x), 0, opts.replaces ?? 0) : null;
     if (twin && !opts.abandoned) conf = 'to_check';
     const trustNotes = [twin ? duplicateMessage(twin) : '', homeRefused ? STOPDESK_NOTE : '', look ? lookAlikeNote(look) : '', guard && guard.verdict !== 'allow' ? guardNote(guard, opts.guard!) : '', confWhy ? `Pas confirmée : ${confWhy}` : '', promoNote].filter(Boolean);
     const internalNote = [input.internalNote ?? '', ...trustNotes].filter(Boolean).join('\n') || null;

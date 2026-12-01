@@ -43,6 +43,7 @@ const WHERE_ICON: Record<OrderCame, string> = {
   hand: 'pencil',
   exchange: 'swap',
   copy: 'copy',
+  reactivated: 'refresh',
   test: 'settings',
 };
 
@@ -162,6 +163,9 @@ function stepsOf(t: T, p: OrderOrigin, more: { seePage: boolean; copyAd: (id: st
       break;
     case 'copy':
       out.push({ icon: 'copy', title: p.from?.ref ? t('orders.path.copyOf', { ref: p.from.ref }) : t('orders.path.copyAny') });
+      break;
+    case 'reactivated':
+      out.push({ icon: 'refresh', title: p.from?.ref ? t('orders.path.reactivatedOf', { ref: p.from.ref }) : t('orders.path.reactivatedAny') });
       break;
     case 'test':
       out.push({ icon: 'settings', title: t('orders.path.test') });

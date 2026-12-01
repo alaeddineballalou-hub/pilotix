@@ -217,7 +217,9 @@
     "stopdesk": "At the desk",
     "failed": "Delivery failed",
     "returning": "Cancelled by the courier",
-    "delivered": "Delivered"
+    "delivered": "Delivered",
+    "suivi_attempt": "Suivi · customer unreachable",
+    "suivi_cancel": "Suivi · cancelled, with the reactivation link"
   },
   "when": {
     "created": "When an order comes in (website, page, form). The customer knows a call is coming and answers more often.",

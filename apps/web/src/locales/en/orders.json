@@ -623,7 +623,8 @@
       "hand": "Typed by {{by}}",
       "exchange": "Made by {{by}} in after-sales",
       "copy": "Copied by {{by}}",
-      "test": "Made for a test"
+      "test": "Made for a test",
+      "reactivated": "The customer reactivated it with the Suivi link"
     },
     "check": {
       "allow": "Pilotix received it · fake-order check passed",
@@ -651,8 +652,11 @@
       "restored": "Unblocked",
       "exchange": "Exchange",
       "copy": "Copy",
-      "test": "Test"
-    }
+      "test": "Test",
+      "reactivated": "Reactivated"
+    },
+    "reactivatedOf": "Reactivated with the link of {{ref}}",
+    "reactivatedAny": "Reactivated with the Suivi link"
   },
   "pay": {
     "waiting": "Not received yet",

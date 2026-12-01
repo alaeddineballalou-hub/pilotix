@@ -351,6 +351,8 @@ const reorderHead = (res: any) =>
 const REORDER_GONE = 'هذا الرابط غير متاح.';
 const REORDER_DONE = 'تمت إعادة تفعيل طلبك. سنتواصل معك لتأكيده.';
 const REORDER_USED = 'لم يعد بإمكانك إعادة تفعيل هذا الطلب عبر هذا الرابط.';
+/** Suivi's link (1 Dec 2026), when the company still had the parcel: it delivers it again */
+const REORDER_RELIVRE = 'تمت إعادة تفعيل طلبك. سيتصل بك عامل التوصيل من جديد لتسليمه لك.';
 /** What follows the path of a request (?fbclid=…): kept when a page moves. */
 const queryOf = (req: { url?: string }) => {
   const q = String(req.url ?? '').indexOf('?');
@@ -513,9 +515,19 @@ class ApiController {
   }
 
   private async reactivateShort(ref: ShopRef | null, code: string, res: any) {
-    const restored = !!ref && (await core.reactivateByCode(ref.db, code));
+    let message = REORDER_USED;
+    if (ref && (await core.reactivateByCode(ref.db, code))) message = REORDER_DONE;
+    else if (ref) {
+      // Suivi's cancel message (the owner, 1 Dec 2026: « relivrer if possible if not open new order in confirmation »):
+      // the company delivers it again while it still has the parcel, else a new order goes to Confirmation
+      const shop = intake(ref);
+      const r: any = await this.core.call(shop, 'suivi.reactivateLink', await this.core.systemSession(shop), { code }).catch(() => null);
+      if (r?.done === 'relivre') message = REORDER_RELIVRE;
+      else if (r?.done === 'order') message = REORDER_DONE;
+    }
+    const restored = message !== REORDER_USED;
     if (ref && restored) this.core.emitLive(ref.shop.id, { type: 'orders' });
-    return reorderHead(res.code(restored ? 200 : 410)).send(core.reorderPageHtml({ message: restored ? REORDER_DONE : REORDER_USED }));
+    return reorderHead(res.code(restored ? 200 : 410)).send(core.reorderPageHtml({ message }));
   }
 
   @Public()

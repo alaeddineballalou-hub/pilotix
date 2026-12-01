@@ -46,10 +46,17 @@ function Part({ embedded, title, help, children }: { embedded: boolean; title: s
   );
 }
 
-export function CustomerMessagesCard({ embedded = false }: { embedded?: boolean } = {}) {
+/** `source`: Confirmation › Réglages' two messages, or Suivi › Réglages' (the owner, 1 Dec 2026: after the alert's first
+ *  call without an answer, and before its last one cancels it). */
+export function CustomerMessagesCard({ embedded = false, source = 'confirmation' }: { embedded?: boolean; source?: 'confirmation' | 'suivi' } = {}) {
   const { t } = useTranslation();
-  const q = useRpc('confirmation.messages.get', {});
-  const save = useAction('confirmation.messages.save', { success: t('admin.cmsg.saved') });
+  const suivi = source === 'suivi';
+  const confQ = useRpc('confirmation.messages.get', {}, { enabled: !suivi });
+  const suiviQ = useRpc('suivi.messages.get', {}, { enabled: suivi });
+  const q = suivi ? suiviQ : confQ;
+  const saveConf = useAction('confirmation.messages.save', { success: t('admin.cmsg.saved') });
+  const saveSuivi = useAction('suivi.messages.save', { success: t('admin.cmsg.saved') });
+  const save = suivi ? saveSuivi : saveConf;
   const [v, setV] = useState<Record<Box, string> | null>(null);
   const [focus, setFocus] = useState<Box>('attempt');
   const boxes = { attempt: useRef<HTMLTextAreaElement>(null), cancel: useRef<HTMLTextAreaElement>(null) };
@@ -109,9 +116,19 @@ export function CustomerMessagesCard({ embedded = false }: { embedded?: boolean 
     </label>
   );
 
+  // (Suivi: its own words — after the 1st call without an answer, and the cancel at the last call)
+  const lab = {
+    attempt: suivi ? t('admin.cmsg.suivi.attempt') : t('admin.cmsg.attempt', { n }),
+    cancel: suivi ? t('admin.cmsg.suivi.cancel') : t('admin.cmsg.cancel'),
+  };
+  const when = suivi
+    ? t(d.cancelAfterNoAnswer <= 1 ? 'admin.cmsg.suivi.whenOne' : 'admin.cmsg.suivi.when', { x: d.cancelAfterNoAnswer })
+    : d.cancelAfterNoAnswer <= 0
+      ? t('admin.cmsg.whenOff', { n })
+      : t(n >= d.cancelAfterNoAnswer ? 'admin.cmsg.whenLate' : 'admin.cmsg.when', { n, x: d.cancelAfterNoAnswer });
   return (
     <>
-      <Part embedded={embedded} title={t('admin.cmsg.title')} help={t('admin.cmsg.help', { n })}>
+      <Part embedded={embedded} title={t('admin.cmsg.title')} help={suivi ? t('admin.cmsg.suivi.help') : t('admin.cmsg.help', { n })}>
         <div className="cmx-chips" role="group" aria-label={t('admin.cmsg.vars')}>
           {CHIPS.map((c) => (
             <button key={c.key} type="button" className="cmx-chip" title={`{${c.v}}`} onMouseDown={(e) => e.preventDefault()} onClick={() => insert(c.v)}>
@@ -120,14 +137,10 @@ export function CustomerMessagesCard({ embedded = false }: { embedded?: boolean 
           ))}
         </div>
         <div className="cmx-cols">
-          {box('attempt', t('admin.cmsg.attempt', { n }))}
-          {box('cancel', t('admin.cmsg.cancel'))}
+          {box('attempt', lab.attempt)}
+          {box('cancel', lab.cancel)}
         </div>
-        <p className="muted small cmx-note">
-          {d.cancelAfterNoAnswer <= 0
-            ? t('admin.cmsg.whenOff', { n })
-            : t(n >= d.cancelAfterNoAnswer ? 'admin.cmsg.whenLate' : 'admin.cmsg.when', { n, x: d.cancelAfterNoAnswer })}
-        </p>
+        <p className="muted small cmx-note">{when}</p>
         <div className="row end">
           <button type="button" className="btn primary" disabled={save.isPending || !changed || empty} onClick={() => save.mutate({ attempt: v.attempt.trim(), cancel: v.cancel.trim() })}>
             {t('admin.cmsg.save')}
@@ -136,8 +149,8 @@ export function CustomerMessagesCard({ embedded = false }: { embedded?: boolean 
       </Part>
       <Part embedded={embedded} title={t('admin.cmsg.preview')}>
         <div className="cmx-cols">
-          <Preview title={t('admin.cmsg.attempt', { n })} text={v.attempt} shop={d.shopName} />
-          <Preview title={t('admin.cmsg.cancel')} text={v.cancel} shop={d.shopName} link={t('admin.cmsg.linkText')} />
+          <Preview title={lab.attempt} text={v.attempt} shop={d.shopName} />
+          <Preview title={lab.cancel} text={v.cancel} shop={d.shopName} link={t('admin.cmsg.linkText')} />
         </div>
       </Part>
     </>

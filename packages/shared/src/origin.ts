@@ -17,6 +17,7 @@ export const ORDER_CAME = [
   'hand', // a person typed it (a call, a message, a visit)
   'exchange', // an exchange parcel made from a SAV ticket
   'copy', // « Dupliquer » of another order
+  'reactivated', // the customer tapped Suivi's reactivation link and the company no longer had the parcel (1 Dec 2026)
   'test', // a test order (Canaux › simulation, « Test Pilotix », the scanner's test parcels)
 ] as const;
 export type OrderCame = (typeof ORDER_CAME)[number];
@@ -49,7 +50,7 @@ export function cameOf(o: { came?: string | null; channel?: string | null; sourc
 /** Who made it, as the lists say it: the customer, Dellal, Pilotix or the person (his name). */
 export type OrderMaker = 'client' | 'dellal' | 'pilotix' | 'person';
 export function makerOf(c: OrderCame): OrderMaker {
-  if (c === 'form' || c === 'meta_form' || c === 'site') return 'client';
+  if (c === 'form' || c === 'meta_form' || c === 'site' || c === 'reactivated') return 'client';
   if (c === 'chat' || c === 'chat_auto') return 'dellal';
   if (isPersonCame(c)) return 'person';
   return 'pilotix';
