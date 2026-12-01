@@ -5,16 +5,21 @@
 // Développement » runs it every hour and publishes the result as the page's file state.json; the page never reads
 // GitHub. The plain-words lines the owner reads come from words.json on the branch artifact-devpage (--words): a line
 // counts for the plan text it was written for (same hash); `missing` lists what needs a line (new or changed).
-//   node scripts/devpage-state.mjs [--words ../devpage/words.json] > state.json      (from the repository root)
+//   node scripts/devpage-state.mjs [--words ../devpage/words.json] [--split <dir>] > state.json   (from the repo root)
+// --split also writes the page's database documents, one file each (live.json: what changes every hour; tasks-<part>.json:
+// the tasks' words and text; decisions.json: the questions) and hashes.json: the task writes only the documents whose hash
+// changed, so each hour stays small. The page reads those documents; state.json (the whole plan) is only its fallback.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);
   return i > 0 ? process.argv[i + 1] : undefined;
 };
 const wordsFile = arg('--words');
+const splitDir = arg('--split');
 const words = wordsFile && existsSync(wordsFile) ? JSON.parse(readFileSync(wordsFile, 'utf8')) : {};
 
 const read = (p) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
@@ -274,4 +279,50 @@ const state = {
   missing,
 };
 // contentHash: the same plan gives the same hash, so the task republishes only when something changed
-console.log(JSON.stringify({ generatedAt: new Date().toISOString(), contentHash: hash(JSON.stringify(state)), ...state }, null, 1));
+const generatedAt = new Date().toISOString();
+console.log(JSON.stringify({ generatedAt, contentHash: hash(JSON.stringify(state)), ...state }, null, 1));
+
+if (splitDir) {
+  mkdirSync(splitDir, { recursive: true });
+  const docs = {};
+  const cut = (s, n) => (s && s.length > n ? `${s.slice(0, n - 1)}…` : s || '');
+  // what changes every hour: statuses, what runs, the autopilot, the gates; a note only for the tasks that wait
+  const live = {
+    commit: state.commit,
+    paused: state.paused,
+    autopilot: { ...state.autopilot, branches: state.autopilot.branches.slice(0, 3) },
+    sections: state.sections,
+    counts: state.counts,
+    doing: state.doing,
+    next: state.next,
+    held: state.held,
+    open: state.open,
+    lastAutopilot: state.lastAutopilot,
+    lastDone: state.lastDone.slice(0, 5),
+    activity: state.activity.slice(0, 8),
+    statuses: Object.fromEntries(tasks.map((t) => [t.id, t.status])),
+    notes: Object.fromEntries(tasks.filter((t) => ['held', 'blocked', 'doing'].includes(t.status)).map((t) => [t.id, cut(t.evidence, 220)])),
+    weekly: state.weekly,
+    gates: state.gates,
+  };
+  docs.live = { generatedAt, contentHash: hash(JSON.stringify(live)), ...live };
+  // the tasks' words and text: they change only when the ledger's text or a plain-words line changes
+  for (const s of sections)
+    docs[`tasks-${s.key}`] = {
+      key: s.key,
+      tasks: tasks
+        .filter((t) => t.section === s.key)
+        .map((t) => ({ id: t.id, title: t.title, simple: t.simple, needs: t.needs, decisions: t.decisions, risk: t.risk, text: cut(t.text, 360), group: t.group, placeholder: t.placeholder })),
+    };
+  // an answered question only needs its line in the history; an open one needs everything
+  docs.decisions = {
+    decisions: decisions.map((d) => (d.status === 'open' ? { ...d, answer: cut(d.answer, 400) } : { id: d.id, title: d.title, status: d.status, summary: d.summary || cut(d.answer, 160) })),
+  };
+  const hashes = {};
+  for (const [name, data] of Object.entries(docs)) {
+    const { generatedAt: _g, ...rest } = data;
+    hashes[name] = hash(JSON.stringify(rest));
+    writeFileSync(join(splitDir, `${name}.json`), JSON.stringify(data));
+  }
+  writeFileSync(join(splitDir, 'hashes.json'), JSON.stringify(hashes));
+}
