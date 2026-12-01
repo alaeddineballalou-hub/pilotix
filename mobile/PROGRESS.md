@@ -48,7 +48,7 @@ on from the first step that isn't ✅.
 | 7 | Notifications through Firebase: the owner's project PILOTIX (`pilotix-d2d88`) ✅ 25 Nov; app + server + deploy built on `preview/app-firebase` (below) | 🔨 the owner's phone test |
 | 8 | Scanner: test the website's camera scanner in the app (camera permission is in) | ⏭️ |
 | 9 | The app updates itself (« Nouvelle version de l'app », one tap; « Mise à jour obligatoire » in the control room) | 🔨 9 Nov 2026: built; the fixed key is made by GitHub (DEPLOY_SSH_KEY); one last install by hand |
-| 10 | iPhone (`npx cap add ios`, Mac build on GitHub, Apple account) | ⏭️ |
+| 10 | iPhone (`npx cap add ios`, Mac build on GitHub, Apple account) | 🔨 2 Dec 2026: project + simulator build + pictures on `preview/ios-app` (below); TestFlight waits for the owner's Apple account |
 
 ## Facts and decisions
 
@@ -186,3 +186,24 @@ on from the first step that isn't ✅.
 - 29 Oct 2026: started (owner said "start now" instead of Monday). Steps 1–4 done: the app, icon,
   start screen, no-internet screen, GitHub build + download link. Couldn't run it on a phone from the
   cloud (no Android emulator there): the owner's phone test is next.
+
+## iPhone (step 10, started 2 Dec 2026 on `preview/ios-app`)
+
+The owner: « my teams need it urgently », « follow all Apple rules » (reel of the 12 reasons Apple refuses apps).
+
+- `mobile/ios` (Capacitor 8.6, Swift Package Manager, no CocoaPods), app ID `com.pilotix.app`, iPhone only
+  (`TARGETED_DEVICE_FAMILY = 1`), portrait, iOS 15+. Same `www/` (start animation, doors, « no internet » screens).
+- `SceneDelegate.swift › PilotixRootViewController`: the pages sit between the top bar and the home bar on navy, light
+  icons in the top bar — the iPhone twin of Android's `keepPagesBetweenTheBars()` (the website has no safe-area padding).
+- Apple's rules already in: camera and photo texts (FR + EN) in `Info.plist`, `ITSAppUsesNonExemptEncryption = NO`
+  (HTTPS only), `arm64`, icon = `resources/icon-only.png` (no transparency), navy start screen, `PrivacyInfo.xcprivacy`
+  (no tracking). The website never offers the Android app file on an iPhone (`apps/web/src/lib/appUpdate.ts`, rule 2.5.2:
+  goes live with the next website deploy).
+- `.github/workflows/ios.yml` (GitHub's online Mac, `preview/ios-app` only): simulator build with no Apple account,
+  pictures on a small, a middle and a big iPhone (`scripts/ios-pictures.sh`, artifact `iphone-pictures`), the simulator
+  app zipped (artifact `iphone-simulator-app`, to try in a browser).
+- Not done yet: notifications on iPhone (Apple push key from the paid account, Firebase iOS, the server's iOS message),
+  WhatsApp photos on iPhone (today the link; the share sheet is possible), TestFlight upload (App Store Connect API key).
+- Before Apple's public review (the owner decides, website changes): no Google button in the iPhone app (rule 4.8) or
+  add Sign in with Apple; no plans, prices or payments in the iPhone app (3.1.1); no « bientôt » screens (2.1); a review
+  account that works with sample data (2.1); account deletion easy to find (5.1.1); support + privacy links.

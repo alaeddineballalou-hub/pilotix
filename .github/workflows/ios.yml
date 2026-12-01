@@ -1,0 +1,65 @@
+name: iPhone app
+
+# The iPhone version of the Pilotix app (mobile/ios), built on GitHub's online Mac.
+# Today (no Apple account yet): a build for the iPhone simulator, pictures of it on a small, a middle and a big iPhone,
+# and the simulator app (to try it in a browser). Sending it to TestFlight comes with the owner's Apple account
+# (mobile/PROGRESS.md, step 10). Nothing here reaches anyone's phone or the website.
+on:
+  push:
+    branches: ['preview/ios-app']
+    paths:
+      - 'mobile/**'
+      - '!mobile/**/*.md'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: The newest Xcode on this Mac
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+      - run: npm ci
+      - run: echo "window.PILOTIX_BUILD = 'iPhone test ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})';" > www/build.js
+      - run: npx cap sync ios
+      - name: Build for the iPhone simulator (no Apple account needed)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+          ls build/Build/Products/Debug-iphonesimulator/App.app
+      - name: Pictures on a small, a middle and a big iPhone
+        run: bash scripts/ios-pictures.sh build/Build/Products/Debug-iphonesimulator/App.app pictures
+      - name: The simulator app, zipped (to try it in a browser)
+        run: cd build/Build/Products/Debug-iphonesimulator && zip -qry "$GITHUB_WORKSPACE/mobile/Pilotix-iPhone-simulator.zip" App.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-pictures
+          path: mobile/pictures
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone-simulator-app
+          path: mobile/Pilotix-iPhone-simulator.zip

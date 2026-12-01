@@ -136,7 +136,9 @@ export async function allowAppInstalls() {
 }
 
 export function startAppUpdates() {
-  if (!inApp()) return;
+  // Android only: the iPhone app gets its new versions from Apple (App Store, TestFlight), never from a file on GitHub
+  // (Apple's rule 2.5.2), so it is never offered the Android app
+  if (!inApp() || !/android/i.test(navigator.userAgent)) return;
   atLocalMidnight(() => void check());
   setTimeout(() => void check(), 8000);
   // back on screen after a while, and every few hours: a newer app, or one made obligatoire meanwhile
