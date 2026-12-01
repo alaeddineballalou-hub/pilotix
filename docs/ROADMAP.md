@@ -72,7 +72,8 @@ Exit — all MUST exist:
    **Scan test:** disable Scan for one tenant → direct access denied, stale grants revoked, in-flight work that uses Scan handled, other tenants unaffected, authorized history still readable; re-enable restores access. Same checklist for activation, change, deprecation, retirement.
 5. **Security quick wins**: session expiry, secrets, webhook authenticity, upload validation, public checkout rate limits.
 6. **Privacy** _(deferred — D4, 28 Nov 2026)_: inventory access to customer phone numbers and addresses, audit sensitive exports, define retention / export / deletion with the owner — after local legal advice.
-7. **Pilotix shield** _(owner, 1 Dec 2026 — ledger P1-00, already written: P0-10 expands the other items)_: switch off one dangerous route of the server in 1 minute from the control room, with no deploy and no restart, until the real fix goes live at 00:00. « Surveiller » (count only) before « Bloquer » (503), an end time of 24 h at most, both doors covered, never `/api/health`, the Pilotix team's login or the shield pages. The idea of Shirudo's temporary shields, as a plain system with no AI inside.
+7. **Pilotix shield** _(owner, 1 Dec 2026 — ledger P1-00, already written; P0-10 expands the other items from P1-02)_: switch off one dangerous route of the server in 1 minute from the control room, with no deploy and no restart, until the real fix goes live at 00:00. « Surveiller » (count only) before « Bloquer » (503), an end time of 24 h at most, both doors covered, never `/api/health`, the Pilotix team's login or the shield pages. The idea of Shirudo's temporary shields, as a plain system with no AI inside.
+8. **Trap alarm** _(owner, 1 Dec 2026 — ledger P1-01, already written)_: one fake API key and one fake API address hidden in the web app, the extension and the phone app; anyone who uses them is taking the app apart, so the journal and Doctor raise an alarm with their address. The useful part of BLA's « poison », without scrambling the code (the Chrome Web Store forbids obfuscation).
 
 Exit:
 - [ ] Role and surface matrix
@@ -80,6 +81,7 @@ Exit:
 - [ ] Scan lifecycle evidence
 - [ ] Remediation register; zero unresolved critical security findings; no material gap in critical access coverage
 - [ ] A shield blocks a chosen route on both doors within 10 s, with no restart, and lifts itself at its end time
+- [ ] A call with the trap's fake key raises a Doctor alert; normal use raises none
 
 ---
 
