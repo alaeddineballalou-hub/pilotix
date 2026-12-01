@@ -92,7 +92,13 @@ test('hasRole / hasAnyRole give what the inline « isAdmin || roles.some(…) »
 test('isLivreurOnly gives what delivery.ts isLivreurOnly and orders.ts onlyOwnDeliveries gave, for every set of roles', () => {
   const was = (s: { isAdmin: boolean; roles: readonly string[] }) =>
     !s.isAdmin && s.roles.includes('livreur') && !s.roles.some((r) => ['confirmation', 'suivi', 'depot'].includes(r));
-  for (const s of everySession()) assert.equal(isLivreurOnly(s), was(s), s.roles.join(','));
+  for (const s of everySession())
+    for (const isAdmin of [false, true]) {
+      // isAdmin also set apart from the roles (tests, system sessions, the web's homeFor)
+      const t = { isAdmin, roles: s.roles };
+      assert.equal(isLivreurOnly(t), was(t), `${isAdmin} ${s.roles.join(',')}`);
+      assert.equal(hasAnyRole(t, ['livreur', 'sav']), isAdmin || s.roles.includes('livreur') || s.roles.includes('sav'));
+    }
   assert.equal(isLivreurOnly({ isAdmin: false, roles: ['livreur'] }), true);
   assert.equal(isLivreurOnly({ isAdmin: false, roles: ['livreur', 'marketer', 'sav'] }), true);
   assert.equal(isLivreurOnly({ isAdmin: true, roles: ['livreur'] }), false);

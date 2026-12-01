@@ -1,4 +1,4 @@
-import { cmOnly, isShopManager, type MenuCond, menuRight, onSpace, type Role, SPACE_ALWAYS, SPACES, type SpaceId, STORE_MENU } from '@pilotix/shared';
+import { cmOnly, isLivreurOnly, isShopManager, type MenuCond, menuRight, onSpace, type Role, SPACE_ALWAYS, SPACES, type SpaceId, STORE_MENU } from '@pilotix/shared';
 import { backend } from '../lib/backend';
 import { currentShop, pageIsOn, pageIsSoon } from '../lib/features';
 import { moduleOn } from '../lib/modules';
@@ -164,7 +164,7 @@ export function lineFor(nav: NavItem[], page: string, sub: string | undefined): 
 /** Where a user lands when the address doesn't match a page they can see (`own`: the person's own roles, not expanded). */
 export function homeFor(roles: Role[], isAdmin: boolean, own: Role[] = roles): string {
   const on = (page: string) => pageIsOn(page) && rightOn(menuRight(page));
-  if (!isAdmin && roles.includes('livreur') && !roles.some((r) => ['confirmation', 'suivi', 'depot'].includes(r)) && on('tournee')) return 'tournee';
+  if (isLivreurOnly({ isAdmin, roles }) && on('tournee')) return 'tournee';
   // the Community manager: her chats first, else the comments (her role brings the confirmation of her own orders, so
   // only her own roles tell her from a confirmation agent)
   if (!isAdmin && cmOnly(own)) {

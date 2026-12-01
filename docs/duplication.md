@@ -304,12 +304,13 @@ vendeur)` without the admin), `adslaunch.ts:832` (reads a roles list, not a sess
 `home/cards.tsx:53`, `dashboard/index.tsx:41`, `isAdmin || has('vendeur', 'agent_manager')` in `suivi/index.tsx:573/607`
 and `has('vendeur', 'agent_manager')` in `suivi/index.tsx:697/978` — read `managesAgents(session)` (`lib/session.tsx`,
 `!!s && isShopManager(s)`). Checked in the agency « view-as » session (`AgentView`): `isAdmin` is false and its roles are
-only confirmation / suivi / sav / marketer, so both answers are « no » there too (`rolechecks.test.ts` replays
-`AgentView` for every set of roles). The refusal test catches the literal shapes it lists only (not a reordered
+only confirmation / suivi / sav / marketer, so both answers are « no » there too (`rolechecks.test.ts` checks a model of
+`AgentView`'s roles for every set of roles; web code itself is not imported by the core tests). The refusal test catches the literal shapes it lists only (not a reordered
 `roles.includes('vendeur') || isAdmin`, reversed `hasRole` arguments or web `has(…)`).
 
 **"Livreur only"**: `core/modules/delivery.ts:92` `isLivreurOnly` = `core/modules/orders.ts:189` `onlyOwnDeliveries`.
-**C-04b:** both read `isLivreurOnly` (`shared/index.ts`); `delivery.ts › livreurOnly` (read by `cash.ts`) is the same function.
+**C-04b:** both, and web `layout/nav.ts › homeFor` (« Tournée » first), read `isLivreurOnly` (`shared/index.ts`);
+`delivery.ts › livreurOnly` (read by `cash.ts`) is the same function.
 `core/src/test/rolechecks.test.ts` pins `hasAnyRole`, `isLivreurOnly`, `PAID_STAFF` and `managesAgents` against the
 old inline checks for every set of roles, and refuses a new inline copy of these shapes.
 

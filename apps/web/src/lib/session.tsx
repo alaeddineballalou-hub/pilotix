@@ -51,9 +51,9 @@ export const seesAll = (s: Session | null | undefined) => !!s && isShopOwner(s);
 export const useSeesAll = () => seesAll(useContext(Ctx).session);
 
 /**
- * Above the agents: the shop's owner, an administrator or an « agent_manager » (`isShopManager`). Same answer as
- * `has('agent_manager', 'vendeur')`, also in an agency's « view-as » space (`AgentView`: never an admin, never these
- * roles there).
+ * Above the agents: the shop's owner, an administrator or an « agent_manager » (`isShopManager`). Same answer as the
+ * old `has` check on « agent_manager » or « vendeur », also in an agency's « view-as » space (`AgentView`: never an
+ * admin, never these roles there).
  */
 export const managesAgents = (s: Session | null | undefined) => !!s && isShopManager(s);
 
