@@ -134,8 +134,8 @@
 .svc-swz.stack { flex-direction: column; align-items: stretch; }
 /* a phone's Swap card: the two buttons under it, side by side, the whole width */
 .svc-card-f { margin-top: 8px; }
-.svc-card-f .svc-swz { display: flex; width: 100%; }
-.svc-card-f .svc-swap { flex: 1 1 0; justify-content: center; height: 40px; }
+.svc-card-f .svc-swz { display: flex; width: 100%; gap: 8px; }
+.svc-card-f .svc-swap { flex: 1 1 auto; min-width: 0; justify-content: center; height: 40px; padding: 0 10px; font-size: 12.5px; overflow: hidden; }
 .svc-swz a.svc-swap { text-decoration: none; }
 .svc-swap.off { background: #F1EEE9; color: #8a8f9c; cursor: not-allowed; font-weight: 700; }
 [data-theme='dark'] .svc-swap.off { background: rgba(255, 255, 255, .06); color: #9aa1b2; }
