@@ -376,6 +376,8 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
       onClose={onClose}
       foot={
         <>
+          {/* on an alert: always in sight, above the button */}
+          <BackOnRoad o={o} name={name} />
           <button type="button" className="pxk-go" disabled={f.busy || !f.ready || !!f.off(kind)} onClick={f.send}>
             <Icon name="send" className="flip" /> {f.busy ? t('suivi.courier.ph.sending', { name }) : t('suivi.courier.sendTo', { name })}
           </button>
@@ -516,7 +518,6 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
         <input className="pxk-in" value={f.note} maxLength={500} placeholder={t('suivi.courier.notePh')} aria-label={t('suivi.courier.note')} onChange={(e) => f.setNote(e.target.value)} />
       </fieldset>
 
-      <BackOnRoad o={o} name={name} />
       <div className="pxk-quota">
         {kind === 'phone' ? (
           <>
