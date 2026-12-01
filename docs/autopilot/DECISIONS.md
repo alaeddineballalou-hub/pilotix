@@ -29,7 +29,7 @@ The next run applies it.
   data: it stays on the owner's PC, restored only into an isolated local database, never committed or sent anywhere.
 
 ### D7 — Backups exist only on the production server
-- Status: open
+- Status: closed
 - Holds: S-07a (since 1 Dec 2026; found while closing D2)
 - Why it needs you: `/var/log/pilotix-backup.log` says « Off-site copy: not set up » every night. All 14 days of backups sit
   on the same disk as the live database: if that server is lost, the shops' data and every backup are lost together.
@@ -43,6 +43,9 @@ The next run applies it.
   serveur), and keep the passphrase away from the server. **Keep D7 open until `/var/log/pilotix-backup.log` or the
   control room shows a copy sent off-site**; then close it (a check of the log is read-only).
   1 Dec 2026: the owner confirms he will do the B2 steps himself. Still open until the off-site copy shows.
+  1 Dec 2026 (15:38): the owner says it is done. Checked read-only in the control room (Sauvegardes › Copie hors du
+  serveur): « En place : la dernière sauvegarde est chez Backblaze », last sent 15:09, `pilotix-2026-12-01.sql.gz.enc`
+  (88 Mo). **Closed.** Not proven yet: that a copy can be read back and restored (P0-06 / S-07a do that).
 
 ### D3 — Where alerts go
 - Status: closed
@@ -160,7 +163,7 @@ The next run applies it.
 - Answer: A — the box stops at 1 000 000 too (1 Dec 2026, the owner in chat). Done in the same commit: `agency/parts.tsx` clamps « au-delà de … commandes » to `AGENCY_PRICE_LIMITS.volumeAboveMax`.
 
 ### D16 — How to reach your 15-minute data-loss limit (Systems track, idea 7)
-- Status: open
+- Status: closed
 - Holds: S-07a, S-07b
 - Why it needs you: you set « lose 15 minutes at most » (RPO, ROADMAP). The nightly copy can lose up to a day of orders,
   and while D7 is open a lost server loses everything. Going to 15 minutes is a choice, and one option costs money every
@@ -169,4 +172,6 @@ The next run applies it.
   plus the nightly full copy — no new server; the restore time is measured by the rehearsal (target 2 h) (recommended
   now)  B) A, plus a second server with a live copy (standby): back much faster if the main server dies, but a second
   VPS to pay every month  C) keep only the nightly copy for now (not recommended: it breaks the 15-minute limit you set)
-- Answer:
+- Answer: A — WAL copied off the server every 5 minutes to the D7 Backblaze bucket, plus the nightly full copy, no new
+  server (1 Dec 2026, the owner in chat: « d16 okkk » to the recommended option). Applied in the same commit: S-07a
+  `todo` (still needs P0-06), S-07b `held` (no second server for now: a new decision opens it).

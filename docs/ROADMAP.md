@@ -24,7 +24,7 @@ Status: **not started.** All baselines are *Unmeasured* until Phase 0 is complet
 | Legal advice on Algerian privacy (Law 18-07) | Privacy rows deferred for now; security and access-control work goes ahead (D4, 28 Nov 2026) | ⏸ Deferred |
 | Protect `main` (PR + required review) instead of direct push | Keep direct push to `main` after checks + review, as CLAUDE.md says (D5, 28 Nov 2026) | ✅ Set |
 | The 15 system-design ideas (scale and stay up) | All 15 in the plan as the [Systems track](#systems-track--the-15-ideas-no-ai-inside), plain systems with **no AI inside** (owner, 1 Dec 2026) | ✅ Set |
-| How to reach the 15-minute data-loss limit | _D16: WAL copied off the server every 5 min, and/or a second server with a live copy_ | ☐ Open |
+| How to reach the 15-minute data-loss limit | WAL copied off the server every 5 min to Backblaze + the nightly full copy, no new server (D16 answer A, 1 Dec 2026) | ✅ Set |
 
 ---
 
@@ -172,7 +172,7 @@ Rules for every S row:
 | 4 | Rate limiting | Logins, AI assistants and photo uploads only; a burst of orders only raises the fake score | Hard limits (429) on the order form, public pages, webhooks, sign-ups and the app's own actions, counted in Redis; the Cloudflare rule written for the owner | Phase 1 · S-04 |
 | 5 | Horizontal scaling | One copy; login counters, Doctor and live updates sit in its memory | Shared state in Redis, Socket.IO Redis adapter, 2 copies passing every journey on staging; live only when its trigger is measured | Phase 5 · S-05 |
 | 6 | Indexing | 254 indexes (phone, name, tracking, statuses…) | The 20 slowest queries measured on big synthetic data; missing indexes added (new database step), unused ones listed; a test against full scans | Phase 4 · S-06 |
-| 7 | Replication | A nightly copy on the same disk as the database; no off-site copy (D7); no live copy | The database's changes (WAL) copied off the server every 5 min + a nightly full copy; restore to any minute rehearsed (RPO 15 min, RTO 2 h); a live second copy if D16 says so | Phase 0 · S-07a, S-07b |
+| 7 | Replication | A nightly copy, sent off the server to Backblaze since 1 Dec 2026 (D7); no live copy | The database's changes (WAL) copied off the server every 5 min + a nightly full copy; restore to any minute rehearsed (RPO 15 min, RTO 2 h); a live second copy if D16 says so | Phase 0 · S-07a, S-07b |
 | 8 | Sharding | One database; every row has `shop_id` (row level security); order history split by month | Design only: groups of shops on more databases by `shop_id`; trigger set from measured size and writes | Phase 5 · S-08 |
 | 9 | Consistent hashing | None (needed only with sharding) | Design only, inside S-08: a shop → database list, or a hash ring that moves about 1/N of the shops | Phase 5 · S-09 |
 | 10 | Eventual consistency | Dashboard ≤ 20 s, courier statuses 5 min, fake-order network 30 min, ads once a night; orders exact | Every late number listed with its delay and shown « à jour il y a … »; a test that money, stock and statuses are never read late; nightly match checks | Phase 4 · S-10 |
