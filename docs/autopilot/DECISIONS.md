@@ -30,7 +30,7 @@ The next run applies it.
 
 ### D7 — Backups exist only on the production server
 - Status: open
-- Holds: — (nothing waits; found while closing D2)
+- Holds: S-07a (since 1 Dec 2026; found while closing D2)
 - Why it needs you: `/var/log/pilotix-backup.log` says « Off-site copy: not set up » every night. All 14 days of backups sit
   on the same disk as the live database: if that server is lost, the shops' data and every backup are lost together.
   Setting it up needs an account and a secret only you can create.
@@ -158,3 +158,15 @@ The next run applies it.
 - Options: A) the box stops at 1 000 000 too (one-line web change, reads `AGENCY_PRICE_LIMITS.volumeAboveMax`)
   (recommended)  B) keep it as it is
 - Answer: A — the box stops at 1 000 000 too (1 Dec 2026, the owner in chat). Done in the same commit: `agency/parts.tsx` clamps « au-delà de … commandes » to `AGENCY_PRICE_LIMITS.volumeAboveMax`.
+
+### D16 — How to reach your 15-minute data-loss limit (Systems track, idea 7)
+- Status: open
+- Holds: S-07a, S-07b
+- Why it needs you: you set « lose 15 minutes at most » (RPO, ROADMAP). The nightly copy can lose up to a day of orders,
+  and while D7 is open a lost server loses everything. Going to 15 minutes is a choice, and one option costs money every
+  month.
+- Options: A) the database's changes (WAL) copied off the server every 5 minutes to the same Backblaze bucket as D7,
+  plus the nightly full copy — no new server; the restore time is measured by the rehearsal (target 2 h) (recommended
+  now)  B) A, plus a second server with a live copy (standby): back much faster if the main server dies, but a second
+  VPS to pay every month  C) keep only the nightly copy for now (not recommended: it breaks the 15-minute limit you set)
+- Answer:

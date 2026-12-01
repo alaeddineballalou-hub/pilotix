@@ -23,6 +23,8 @@ Status: **not started.** All baselines are *Unmeasured* until Phase 0 is complet
 | Thresholds for the 8 weekly indicators | _set after Phase 0 baselines_ | ☐ Open |
 | Legal advice on Algerian privacy (Law 18-07) | Privacy rows deferred for now; security and access-control work goes ahead (D4, 28 Nov 2026) | ⏸ Deferred |
 | Protect `main` (PR + required review) instead of direct push | Keep direct push to `main` after checks + review, as CLAUDE.md says (D5, 28 Nov 2026) | ✅ Set |
+| The 15 system-design ideas (scale and stay up) | All 15 in the plan as the [Systems track](#systems-track--the-15-ideas-no-ai-inside), plain systems with **no AI inside** (owner, 1 Dec 2026) | ✅ Set |
+| How to reach the 15-minute data-loss limit | _D16: WAL copied off the server every 5 min, and/or a second server with a live copy_ | ☐ Open |
 
 ---
 
@@ -143,6 +145,42 @@ Exit:
 - **Next.js** only for selected public storefronts/landing pages with a measured SEO or performance need; reuse the backend; reversible route change; independent verification.
 - **Languages & infra**: strict TypeScript for new packages and shared contracts, SQL for data access, shared CSS for design primitives. Redis, queues, Rust, Go or new services only for proven bottlenecks after simpler options fail. Record accepted / deferred / rejected with measurements.
 - **Pilotix Doctor**: deterministic counters for errors, courier sync delay, queue backlog, failed jobs — with scope, timestamp, threshold and source. Internal view only when it has a clear operational use. No sensitive merchant data.
+
+---
+
+## Systems track — the 15 ideas, no AI inside
+
+**Why:** the owner's list of what an app needs to hold thousands of users and stay up (1 Dec 2026). Each idea is one
+`S` row of the [ledger](autopilot/LEDGER.md); the row number is the idea's number (S-07 = idea 7, replication).
+
+Rules for every S row:
+- **No AI inside.** Plain code with fixed rules and numbers: counters, limits, queues, copies, tests. No AI model is
+  called and nothing is decided by AI (AGENTS.md §3.10). Pilotix's own AI features (Dellal, Pilot AI…) are not part of
+  this track and stay as they are.
+- **Measure first** (AGENTS.md §3.9). A row that adds a tool, a process or a server shows the measured problem, the
+  tested benefit and the rollback. Rows marked « design only » write the design and its trigger now and build nothing
+  until the trigger is measured and the owner says yes (a decision).
+- **One place.** S-04 *is* Phase 1's « public checkout rate limits », S-12 *is* Phase 2's idempotency, S-07a *is* the
+  remediation P0-06 asks for when the rehearsal misses RTO/RPO, S-15 builds on P0-07 and is Phase 5's « Pilotix Doctor »
+  line: P0-10 points the phase rows at them instead of writing them twice.
+
+| # | Idea | Pilotix today (code check, 1 Dec 2026) | What gets built (no AI) | When · row |
+|---|---|---|---|---|
+| 1 | Load balancing | One server copy behind Caddy | Caddy shares requests between the copies of S-05; health checks take a bad copy out in seconds. Two machines only with a decision | Phase 5 · S-01 |
+| 2 | CDN | Cloudflare in front; app files and photos kept a year | Hit ratio and landing-page load measured (LCP < 2.5 s); videos and product photos through the cache; « only Cloudflare reaches the site » when the backup door allows it | Phase 4 · S-02 |
+| 3 | Caching | Small memory caches (sessions, shops 15 s, settings 15 s, dashboard 20 s) | Hits and misses counted; with 2+ copies a change clears every copy; money and stock never read from a cache | Phase 4 · S-03 |
+| 4 | Rate limiting | Logins, AI assistants and photo uploads only; a burst of orders only raises the fake score | Hard limits (429) on the order form, public pages, webhooks, sign-ups and the app's own actions, counted in Redis; the Cloudflare rule written for the owner | Phase 1 · S-04 |
+| 5 | Horizontal scaling | One copy; login counters, Doctor and live updates sit in its memory | Shared state in Redis, Socket.IO Redis adapter, 2 copies passing every journey on staging; live only when its trigger is measured | Phase 5 · S-05 |
+| 6 | Indexing | 254 indexes (phone, name, tracking, statuses…) | The 20 slowest queries measured on big synthetic data; missing indexes added (new database step), unused ones listed; a test against full scans | Phase 4 · S-06 |
+| 7 | Replication | A nightly copy on the same disk as the database; no off-site copy (D7); no live copy | The database's changes (WAL) copied off the server every 5 min + a nightly full copy; restore to any minute rehearsed (RPO 15 min, RTO 2 h); a live second copy if D16 says so | Phase 0 · S-07a, S-07b |
+| 8 | Sharding | One database; every row has `shop_id` (row level security); order history split by month | Design only: groups of shops on more databases by `shop_id`; trigger set from measured size and writes | Phase 5 · S-08 |
+| 9 | Consistent hashing | None (needed only with sharding) | Design only, inside S-08: a shop → database list, or a hash ring that moves about 1/N of the shops | Phase 5 · S-09 |
+| 10 | Eventual consistency | Dashboard ≤ 20 s, courier statuses 5 min, fake-order network 30 min, ads once a night; orders exact | Every late number listed with its delay and shown « à jour il y a … »; a test that money, stock and statuses are never read late; nightly match checks | Phase 4 · S-10 |
+| 11 | Message queues | BullMQ + Redis, 36 jobs, inside the website's own program; webhooks worked in the request's background | Jobs in their own `worker` process (same code); webhooks saved first, then worked from the queue with retries; failed jobs kept with their reason | Phase 2 · S-11 |
+| 12 | Idempotency | Meta messages taken once, store orders unique, same phone + product in 24 h flagged, orders carry a version | A replay test for every outside door and every stock or money action: twice in = one effect; each gap fixed as its own change | Phase 2 · S-12 |
+| 13 | Microservices | One app (web, server, jobs) | Keep one app: module borders written down, a test that a module never writes another module's tables; a separate service only for a measured need, with a decision | Phase 5 · S-13 |
+| 14 | Circuit breakers | 25 s time limit, one retry on 429; no breaker | One breaker per outside service: after repeated failures calls stop for a while, screens say so, then one test call | Phase 2 · S-14 |
+| 15 | Observability | Doctor (machine, database, jobs, errors for 24 h, kept in memory); watcher every 5 min from GitHub | Counters and errors kept across restarts; API p95 and error rate per day; one request id per request in the logs; thresholds for backlog and sync delay; P0-07's alerts | Phase 0 · S-15 |
 
 ---
 
