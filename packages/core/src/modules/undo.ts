@@ -217,6 +217,39 @@ async function undoConf(ctx: Ctx, o: any, act: Action) {
   if (!r.changed.length) throw bad(r.blocked[0]?.reason ?? 'La commande a changé depuis : rechargez-la.');
 }
 
+/**
+ * The « sans stock » orders a return sent to « À préparer » (nostock.ts › releaseNoStock, in the same transaction: same
+ * time) needing one of its variants: back to « sans stock » while still « À préparer » and untouched (nothing changed
+ * since, nothing taken, no parcel); one already started: the undo is refused (thrown inside the caller's transaction,
+ * so nothing is undone). A return of several parcels at once sends them together: all of them go back, and the next
+ * « stock revenu » sends again the ones the other parcels still serve. Their « confirmed » message still waiting: not sent.
+ */
+async function putBackReleased(tx: Db, orderId: number, at: string, variantIds: number[], me: number) {
+  const sent = await tx.query(
+    `SELECT o.id, o.ref, o.conf_status, o.follow_status, o.tracking, o.updated_at = $2::timestamptz AS same,
+            EXISTS (SELECT 1 FROM order_items x WHERE x.order_id = o.id AND x.picked_qty > 0) AS picked,
+            EXISTS (SELECT 1 FROM order_events x WHERE x.order_id = o.id AND x.at > $2::timestamptz) AS later
+       FROM orders o
+      WHERE o.id <> $1
+        AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.kind = 'conf_status' AND e.from_value = 'no_stock' AND e.to_value = 'confirmed'
+                      AND e.at = $2::timestamptz AND e.note LIKE 'Stock revenu%')
+        AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.variant_id = ANY($3))
+      ORDER BY o.id FOR UPDATE OF o`,
+    [orderId, at, variantIds],
+  );
+  const started = sent.filter((s: any) => !(s.conf_status === 'confirmed' && s.follow_status === 'to_prepare' && !s.tracking && s.same && !s.picked && !s.later));
+  if (started.length)
+    throw bad(
+      `Ce retour a envoyé au dépôt ${started.map((s: any) => s.ref).join(', ')} (« sans stock », stock revenu), déjà commencée${started.length > 1 ? 's' : ''} depuis : l’annulation reprendrait leurs pièces. Remettez-${started.length > 1 ? 'les' : 'la'} d’abord.`,
+    );
+  for (const s of sent) {
+    await tx.query(`UPDATE orders SET conf_status = 'no_stock', follow_status = NULL, updated_at = now(), version = version + 1 WHERE id = $1`, [s.id]);
+    await tx.query(`DELETE FROM order_events WHERE order_id = $1 AND kind IN ('conf_status', 'follow_status') AND at = $2::timestamptz`, [s.id, at]);
+    await tx.query(`UPDATE notifications SET status = 'skipped', error = 'Changement annulé' WHERE order_id = $1 AND kind = 'confirmed' AND status = 'queued'`, [s.id]);
+    await addEvent(tx, num(s.id), me, 'undo', 'confirmed', 'no_stock', 'Retour annulé : remise « sans stock » (ses pièces ne sont plus là)', { area: 'conf', by: null, at, from_order: orderId });
+  }
+}
+
 /** A delivery change undone: the order's fields, the stock, the customer's numbers, the depot's alert, as before it. */
 async function undoFollow(ctx: Ctx, o: any, act: Action) {
   const ev = act.main;
@@ -266,6 +299,9 @@ async function undoFollow(ctx: Ctx, o: any, act: Action) {
       await tx.query('DELETE FROM stock_movements WHERE id = $1', [m.id]);
       if (left[0] && num(left[0].qty) < 0) negative.push(`${num(left[0].qty)} pour la variante n° ${num(m.variant_id)}`);
     }
+    // a « Retournée » sent « sans stock » orders to the depot with its pieces: they go back too (D10, 1 Dec 2026)
+    const backIn = moves.filter((m: any) => num(m.delta) > 0);
+    if (backIn.length) await putBackReleased(tx, num(o.id), at, [...new Set(backIn.map((m: any) => num(m.variant_id)))], me);
     // « Préparée » by mistake: back to « À préparer » with its products to take again — else, all taken, it would go
     // straight back to « En dispatch ». What was taken waits in the pool (used first by the next « J'ai pris »).
     if (was === 'prepared' && back === 'to_prepare') await releasePicked(tx, num(o.id));

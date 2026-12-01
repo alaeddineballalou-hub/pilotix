@@ -296,3 +296,53 @@ test('the « ↶ » of an older message never undoes the change before the one a
   await undo(samira, o.id);
   assert.equal((await row(o.id)).conf_status, 'new');
 });
+
+test('a « Retournée » that sent « sans stock » orders to the depot, undone: they go back to « sans stock »; one already started: refused (D10)', async () => {
+  const p = (
+    await db.query(
+      `SELECT o.id, o.warehouse_id, i.variant_id, i.product_id, i.qty FROM orders o JOIN order_items i ON i.order_id = o.id AND i.variant_id IS NOT NULL
+         JOIN warehouses w ON w.id = o.warehouse_id AND w.active
+        WHERE o.follow_status = 'returning' AND o.shipped_at IS NOT NULL AND o.returned_at IS NULL AND NOT o.is_exchange AND NOT o.cashed
+          AND (SELECT count(*) FROM order_items x WHERE x.order_id = o.id) = 1 ORDER BY o.id DESC LIMIT 1`,
+    )
+  )[0];
+  assert.ok(p, 'a parcel coming back in the demo');
+  const id = Number(p.id);
+  const V = { productId: Number(p.product_id), variantId: Number(p.variant_id) };
+  const wh = Number(p.warehouse_id);
+  // nothing of this variant in stock, nothing promised: the returned pieces are the only ones
+  await db.query('DELETE FROM stock WHERE variant_id = $1', [V.variantId]);
+  await db.query(
+    `UPDATE orders SET conf_status = 'cancelled', follow_status = CASE WHEN follow_status IN ('to_prepare','prepared') THEN 'cancelled' ELSE follow_status END
+      WHERE id IN (SELECT order_id FROM order_items WHERE variant_id = $1) AND conf_status IN ('confirmed','no_stock') AND (follow_status IS NULL OR follow_status IN ('to_prepare','prepared'))`,
+    [V.variantId],
+  );
+  const w = (await call('orders.create', admin, { customerName: `Client Undo ${++n}`, phone: `0672${String(300000 + n).slice(-6)}`, wilayaId: 16, commune: 'Kouba', address: 'Rue 1', items: [{ ...V, qty: Number(p.qty) }] })) as any;
+  await call('orders.setConf', admin, { ids: [w.id], status: 'confirmed' });
+  assert.equal((await row(w.id)).conf_status, 'no_stock');
+
+  // the return brings the pieces back: the waiting order goes to the depot
+  await setFollow(depot, { ids: [id], status: 'returned', note: 'reçu au dépôt (scan)' });
+  assert.equal(await stockOf(V.variantId, wh), Number(p.qty));
+  let r = await row(w.id);
+  assert.deepEqual([r.conf_status, r.follow_status], ['confirmed', 'to_prepare']);
+  // undone: the pieces leave the stock again, and the order they served goes back to « sans stock »
+  await undo(depot, id);
+  assert.equal((await row(id)).follow_status, 'returning');
+  assert.equal(await stockOf(V.variantId, wh), 0);
+  r = await row(w.id);
+  assert.deepEqual([r.conf_status, r.follow_status], ['no_stock', null], 'back to « sans stock »');
+  const k = await kinds(w.id);
+  assert.equal(k[k.length - 1], 'undo:confirmed>no_stock');
+  assert.ok(!k.includes('follow_status:>to_prepare'), 'the release left its history');
+
+  // again, but the depot already started on it (a piece taken): the undo is refused, nothing changes
+  await setFollow(depot, { ids: [id], status: 'returned', note: 'reçu au dépôt (scan)' });
+  assert.equal((await row(w.id)).follow_status, 'to_prepare');
+  await db.query('UPDATE order_items SET picked_qty = 1 WHERE order_id = $1', [w.id]);
+  await assert.rejects(undo(depot, id), new RegExp(`${w.ref}.*déjà commencée`));
+  assert.equal((await row(id)).follow_status, 'returned', 'the return stays');
+  assert.equal(await stockOf(V.variantId, wh), Number(p.qty), 'its pieces stay in stock');
+  r = await row(w.id);
+  assert.deepEqual([r.conf_status, r.follow_status], ['confirmed', 'to_prepare']);
+});
