@@ -92,3 +92,23 @@ test('the pick cards say the variant’s colour (from the product’s options, o
   assert.deepEqual(row.look.color, { name: 'Vert', hex: '#2E9D4F' });
   assert.equal(row.look.size, '12 pouces');
 });
+
+test('stock comes back: the customer gets the « confirmed » message, like a confirmation by hand (D8)', async () => {
+  const g: any = await call('notify.settings.get', admin, {});
+  await call('notify.settings.save', admin, { ...g.settings, enabled: true, quietFrom: 0, quietTo: 0, cases: { ...g.settings.cases, confirmed: true } });
+  await db.query('DELETE FROM stock WHERE variant_id = $1', [X.variantId]);
+  // the orders still waiting from the tests above would get the piece first (oldest first)
+  await db.query(`UPDATE orders SET conf_status = 'cancelled' WHERE conf_status = 'no_stock' AND id IN (SELECT order_id FROM order_items WHERE variant_id = $1)`, [X.variantId]);
+  const a = await waitingOrder(1);
+  const kinds = async () => (await db.query(`SELECT kind FROM notifications WHERE order_id = $1 ORDER BY id`, [a])).map((r: any) => r.kind);
+  assert.equal((await state(a)).conf_status, 'no_stock');
+  assert.ok(!(await kinds()).includes('confirmed'), '« sans stock »: no « confirmed » message yet');
+  await entry(1);
+  assert.deepEqual(await state(a), { conf_status: 'confirmed', follow_status: 'to_prepare' });
+  assert.deepEqual((await kinds()).filter((k) => k === 'confirmed'), ['confirmed'], 'one « confirmed » message when it goes to the depot');
+  // the depot looks again: still one
+  await call('depot.counts', karim, {});
+  assert.deepEqual((await kinds()).filter((k) => k === 'confirmed'), ['confirmed']);
+  await call('orders.setConf', admin, { ids: [a], status: 'cancelled', reason: 'test' });
+  await call('notify.settings.save', admin, g.settings);
+});

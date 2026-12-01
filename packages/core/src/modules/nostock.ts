@@ -10,6 +10,7 @@ import { autoSettings } from '../settings';
 import { getPrefs } from './prefs';
 import { ownRowSql } from './agencyscope';
 import { SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { notifyContext, onConfChange, type NotifyCtx } from './notify';
 
 const WAITING = `o.conf_status = 'no_stock' AND o.follow_status IS NULL`;
 
@@ -36,8 +37,10 @@ async function leftFor(db: Db, variantIds: number[]): Promise<Map<number, number
  * Sends to the depot the oldest « sans stock » orders whose products are all there now. `variantIds`: only when one of
  * them is waited for (a stock movement of these variants). Returns the orders sent. Pilot Automations' « Stock revenu »
  * switched off: nothing goes by itself (`force`: « Envoyer au dépôt » there); `dry`: the orders that would go, none moved.
+ * Each order sent gets the customer's « confirmed » message, like a confirmation by hand (D8, 1 Dec 2026): it got none
+ * when it became « sans stock ». `now`: the caller's clock (tests), else the real time.
  */
-export async function releaseNoStock(db: Db, userId: number | null, variantIds?: number[], o: { force?: boolean; dry?: boolean } = {}): Promise<number[]> {
+export async function releaseNoStock(db: Db, userId: number | null, variantIds?: number[], o: { force?: boolean; dry?: boolean; now?: number } = {}): Promise<number[]> {
   if (!o.force && !o.dry && !(await autoSettings(db)).stockBack) return [];
   if (variantIds) {
     if (!variantIds.length) return [];
@@ -55,6 +58,7 @@ export async function releaseNoStock(db: Db, userId: number | null, variantIds?:
   );
   const left = await leftFor(db, [...new Set(items.filter((i: any) => i.variant_id).map((i: any) => num(i.variant_id)))]);
   const sent: number[] = [];
+  let nc: NotifyCtx | undefined;
   for (const oid of ids) {
     const its = items.filter((i: any) => num(i.order_id) === oid);
     // a line without its variant or a product switched off: a person decides (it stays in the list)
@@ -67,22 +71,28 @@ export async function releaseNoStock(db: Db, userId: number | null, variantIds?:
       sent.push(oid);
       continue;
     }
-    const moved = await db.query(
-      `UPDATE orders SET conf_status = 'confirmed', follow_status = 'to_prepare', updated_at = now(), version = version + 1
-        WHERE id = $1 AND conf_status = 'no_stock' AND follow_status IS NULL RETURNING id`,
-      [oid],
-    );
-    if (!moved.length) continue;
-    await db.query('INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note) VALUES ($1,$2,$3,$4,$5,$6)', [
-      oid,
-      userId,
-      'conf_status',
-      'no_stock',
-      'confirmed',
-      'Stock revenu : envoyée au dépôt (les plus anciennes d’abord)',
-    ]);
-    await db.query('INSERT INTO order_events (order_id, user_id, kind, from_value, to_value) VALUES ($1,$2,$3,$4,$5)', [oid, userId, 'follow_status', null, 'to_prepare']);
-    sent.push(oid);
+    // one transaction per order (the caller's own when it has one): the message is queued behind a savepoint
+    const ok = await db.tx(async (t) => {
+      const moved = await t.query(
+        `UPDATE orders SET conf_status = 'confirmed', follow_status = 'to_prepare', updated_at = now(), version = version + 1
+          WHERE id = $1 AND conf_status = 'no_stock' AND follow_status IS NULL RETURNING *`,
+        [oid],
+      );
+      if (!moved.length) return false;
+      await t.query('INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note) VALUES ($1,$2,$3,$4,$5,$6)', [
+        oid,
+        userId,
+        'conf_status',
+        'no_stock',
+        'confirmed',
+        'Stock revenu : envoyée au dépôt (les plus anciennes d’abord)',
+      ]);
+      await t.query('INSERT INTO order_events (order_id, user_id, kind, from_value, to_value) VALUES ($1,$2,$3,$4,$5)', [oid, userId, 'follow_status', null, 'to_prepare']);
+      nc ??= await notifyContext(t);
+      await onConfChange(t, nc, moved[0], 'no_stock', 'confirmed', o.now ?? Date.now());
+      return true;
+    });
+    if (ok) sent.push(oid);
   }
   return sent;
 }
@@ -131,7 +141,7 @@ export async function noStockList(db: Db, now: number, scope = '') {
 export const noStockProcs = {
   /** The « Sans stock » list (the depot and the confirmation team). Sends first the orders the stock can now serve. */
   'depot.noStock': proc(['depot', 'confirmation'], z.object({}), async (ctx) => {
-    await releaseNoStock(ctx.db, null);
+    await releaseNoStock(ctx.db, null, undefined, { now: ctx.now() });
     // the store's own confirmation agent: his own orders
     return noStockList(ctx.db, ctx.now(), ownRowSql(ctx));
   }),

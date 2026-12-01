@@ -1313,7 +1313,7 @@ export const catalogProcs = {
 
   'depot.counts': proc([...DEPOT], z.object({}), async (ctx) => {
     // the depot looks every minute: « sans stock » orders the stock can now serve go to « À préparer » first
-    await releaseNoStock(ctx.db, null);
+    await releaseNoStock(ctx.db, null, undefined, { now: ctx.now() });
     return depotCounts(ctx.db, ctx.now());
   }),
 

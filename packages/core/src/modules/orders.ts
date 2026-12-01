@@ -1750,7 +1750,7 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
       changed.push(oid);
     }
     if (freed.length)
-      await releaseNoStock(tx, me, (await tx.query('SELECT DISTINCT variant_id FROM order_items WHERE order_id = ANY($1) AND variant_id IS NOT NULL', [freed])).map((r: any) => num(r.variant_id)));
+      await releaseNoStock(tx, me, (await tx.query('SELECT DISTINCT variant_id FROM order_items WHERE order_id = ANY($1) AND variant_id IS NOT NULL', [freed])).map((r: any) => num(r.variant_id)), { now: ctx.now() });
   });
   // a cancelled order's parcel at a courier: cancelled there by itself (or put on « À annuler à la main »)
   if (ghosts.length) await (await import('./dispatch')).cancelGhosts(ctx, ghosts);
@@ -1997,7 +1997,7 @@ export async function setFollow(
           ]);
         }
         // a parcel back in stock: the oldest « sans stock » orders it can serve go to « À préparer »
-        if (back) await releaseNoStock(tx, me, items.map((it: any) => num(it.variant_id)));
+        if (back) await releaseNoStock(tx, me, items.map((it: any) => num(it.variant_id)), { now: ctx.now() });
       }
       if (leaves || to === 'delivered') await setCourierCost(tx, [oid]);
       // counted once per order, even if the status goes back and forth
