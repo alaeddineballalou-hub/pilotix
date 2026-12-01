@@ -13,7 +13,7 @@
 import { Body, Controller, Delete, Get, Logger, Module, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import * as core from '@pilotix/core';
 import * as mcp from '@pilotix/core/dist/mcp-server';
-import type { Session } from '@pilotix/shared';
+import { mayUseRoute, type Session } from '@pilotix/shared';
 import { AuthGuard, ShopRequest, tokenVersion } from './api';
 import { config } from './config';
 import { CoreService, ShopRef } from './core.service';
@@ -361,7 +361,7 @@ export class McpController {
   async journal(@Body() body: any, @Req() req: ShopRequest) {
     const me = req.session.profile.id;
     const team = body?.team === true;
-    if (team && !req.session.isAdmin) throw new core.AppError('forbidden', 'Seuls les administrateurs voient le journal de toute l’équipe');
+    if (team && !mayUseRoute(req.session, 'mcp.log.team')) throw new core.AppError('forbidden', 'Seuls les administrateurs voient le journal de toute l’équipe');
     const filter: mcp.McpLogFilter = body?.filter === 'change' || body?.filter === 'refused' ? body.filter : 'all';
     const before = Number(body?.before);
     const r = await mcp.mcpLog(this.core.t, req.shop.shop.id, { profileId: team ? null : me, filter, before: Number.isSafeInteger(before) && before > 0 ? before : null });

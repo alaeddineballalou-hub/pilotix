@@ -919,6 +919,19 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `users.update` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `welcome.status` |  |  |  |  |  |  |  |  |  | — |
 
+## Server routes outside the actions
+
+`@pilotix/shared › ROUTE_ROLES`, checked with `mayUseRoute` by `apps/server` (`api.ts`, `mcp.ts`) and read by the web
+to show or hide the same thing. The administrator passes every one; no right is asked. Same columns as above.
+
+| Route | V | AM | C | S | D | L | M | SAV | CM | Written roles |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|---|
+| `cm.video.part` | ✓ |  |  |  |  |  | ✓ |  |  | marketer |
+| `mcp.log.team` |  |  |  |  |  |  |  |  |  | — (administrator only) |
+| `me.referrals` |  |  |  |  |  |  |  |  |  | — (administrator only) |
+| `shop.domain.set` |  |  |  |  |  |  |  |  |  | — (administrator only) |
+| `support` |  |  |  |  |  |  |  |  |  | — (administrator only) |
+
 ## Rights and who has them by default
 
 `@pilotix/shared › RIGHTS`. A role also has the rights of the roles it includes. « Agence » = agents of a confirmation

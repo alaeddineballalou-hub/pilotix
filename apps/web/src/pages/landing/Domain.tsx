@@ -4,7 +4,7 @@
 // modules/pagelinks.ts) and the store's part of Pilotix's address.
 // A page's (or a group's) editor › « Où vit cette page » (design 3 « Deux cartes sous l'adresse », chosen 20 Nov 2026):
 // PageAddress, below.
-import { isCloudflareIp } from '@pilotix/shared';
+import { isCloudflareIp, mayUseRoute } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { KeyboardEvent, ReactNode, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +24,7 @@ export function PageLinks({ store }: { store: (label: string) => ReactNode }) {
   const qc = useQueryClient();
   const admin = !!session?.isAdmin;
   // the domain itself: a shop of the platform, its administrator (the demo shows a sample, kept in the browser)
-  const canDomain = admin && (backend.kind === 'demo' || (backend.kind === 'remote' && !!session?.shop && !session.shop.demo));
+  const canDomain = !!session && mayUseRoute(session, 'shop.domain.set') && (backend.kind === 'demo' || (backend.kind === 'remote' && !!session?.shop && !session.shop.demo));
   const links = useRpc('landing.store', {}, { staleTime: 60_000 });
   const [d, setD] = useState<DomainState | null>(null);
   const [value, setValue] = useState('');

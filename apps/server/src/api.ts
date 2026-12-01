@@ -27,7 +27,7 @@ import {
 import { APP_FILTER, Reflector, REQUEST } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import * as core from '@pilotix/core';
-import { maskPhone, normalizePhone, ProCard, Session } from '@pilotix/shared';
+import { maskPhone, normalizePhone, mayUseRoute, ProCard, Session } from '@pilotix/shared';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { brotliCompressSync, constants as zlibConst, gzipSync } from 'node:zlib';
 import { z } from 'zod';
@@ -838,7 +838,7 @@ class ApiController {
   /** Sets or removes the shop's own domain (its administrator), then checks its DNS at once. */
   @Post('shop/domain')
   async domainSet(@Body() body: any, @Req() req: ShopRequest) {
-    if (!req.session.isAdmin) throw new core.AppError('forbidden', 'Réservé à l’administrateur');
+    if (!mayUseRoute(req.session, 'shop.domain.set')) throw new core.AppError('forbidden', 'Réservé à l’administrateur');
     if (req.shop.shop.demo) throw new core.AppError('forbidden', 'Pas dans la boutique démo');
     // an unpaid (locked) store keeps its pages where they are
     if (req.shop.status.locked) throw new core.AppError('payment_required', core.SHOP_LOCKED);
@@ -1281,7 +1281,7 @@ class ApiController {
 
   // ---------------------------------------------------------------- « Contacter Pilotix » (the store's administrators)
   private needAdmin(req: ShopRequest) {
-    if (!req.session.isAdmin) throw new core.AppError('forbidden', 'Réservé aux administrateurs de la boutique');
+    if (!mayUseRoute(req.session, 'support')) throw new core.AppError('forbidden', 'Réservé aux administrateurs de la boutique');
     if (req.shop.shop.demo) throw new core.AppError('forbidden', 'Pas dans la boutique démo');
   }
   @Get('support')
@@ -1386,7 +1386,7 @@ class ApiController {
     // the Planner's videos, or Pilot Ads' (a plan with Publicité and no Planner)
     const allowed = core.shopAllows(req.shop.rules, 'cm.plan.videoStart');
     if (!allowed.ok && !core.shopAllows(req.shop.rules, 'ads.media.videoStart').ok) throw allowed.error;
-    if (!core.hasRole(req.session, 'marketer')) throw new core.AppError('forbidden', 'Accès refusé');
+    if (!mayUseRoute(req.session, 'cm.video.part')) throw new core.AppError('forbidden', 'Accès refusé');
     const v: any = await this.mediaFile(req.shop, 'video', { id: Number(idp), key });
     if (v.ready) return { received: v.size };
     return writePart(req.shop.shop.schema, { id: Number(idp), key, ext: v.ext, size: v.size, chunk: v.chunk }, Number(part), body);
@@ -1403,7 +1403,7 @@ class ApiController {
     // « Parrainage » on a multi-shop server: this store's code and the stores it brought
     if (name === 'me.referrals' && !req.shop.shop.demo) {
       // Referral › Referral is the owner's: the store's administrators
-      if (!req.session.isAdmin) throw new core.AppError('forbidden', 'Réservé à l’administrateur de la boutique');
+      if (!mayUseRoute(req.session, 'me.referrals')) throw new core.AppError('forbidden', 'Réservé à l’administrateur de la boutique');
       return this.referrals(req);
     }
     // a confirmation agency's space: the seller chosen at the top of the page (one store, or all of them)

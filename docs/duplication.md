@@ -344,6 +344,18 @@ confirmation + suivi + managers…). Proof: `docs/access-matrix.md` is the same 
 neither a group nor a kept local list. Platform control-room lists (`platform/procs.ts` `ALL` / `MANAGERS` / `OWNER`,
 staff roles, not shop roles) are not shop actions: unchanged.
 
+**C-04c3 (1 Dec 2026): the server's own routes read one definition.** The five checks above outside `proc` /
+`rightsGate` read `ROUTE_ROLES` / `mayUseRoute` (`shared/index.ts`, next to `hasAnyRole`; `[]` = administrator only):
+`shop.domain.set` (`api.ts › domainSet`), `support` (`api.ts › needAdmin`), `me.referrals` (`api.ts › rpc`),
+`cm.video.part` (`api.ts › videoPart`, marketer) and `mcp.log.team` (`mcp.ts › journal`). The web reads the same keys to
+show or hide them: `landing/Domain.tsx` `canDomain`, `profil/Assistants.tsx` (team journal), `main.tsx` (`Aide`
+`contact`), `layout/AccountMenu.tsx` (« Contacter Pilotix »). `docs/access-matrix.md` lists them (« Server routes
+outside the actions »). `core/src/test/routechecks.test.ts` pins `mayUseRoute` against the old inline checks for every
+set of roles and refuses `!req.session.isAdmin` / `core.hasRole(req.session…)` coming back in `api.ts` / `mcp.ts`.
+Kept as they are: shared `menu.ts` « parrainage » `roles: []` (same rule as `me.referrals`, but `menu.ts` cannot import a
+value from `index.ts`: import cycle), `core.service.ts` `platformStaff` (platform staff, not a shop route), and the
+other uses of `admin` in `Domain.tsx` (the address choice: `landing.*` actions, another rule).
+
 ## 7. Feature flags and plans (for C-05)
 
 Canonical: `shared/features.ts` `FEATURES` :20, `featureOn` :55, `effectiveFeatures` :67, `PROC_FEATURES` :138,

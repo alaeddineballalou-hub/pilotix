@@ -11,7 +11,7 @@ import { ApiError, DEMO_ONLY, inBrowserDemo, sendClientReport, server } from './
 import { useMcpTicket } from './lib/mcpAsk';
 import { McpAuthorize } from './layout/McpAuthorize';
 import { readTryLink, type TryLink } from './lib/tryLink';
-import { DEMO_PASSWORD, menuRight, tabsOf } from '@pilotix/shared';
+import { DEMO_PASSWORD, mayUseRoute, menuRight, tabsOf } from '@pilotix/shared';
 import { firstSubOn, hasPlanSubs, pageIsOn } from './lib/features';
 import { rightOn, tabOn } from './lib/rights';
 import { i18nReady } from './lib/i18n';
@@ -241,7 +241,7 @@ function App() {
     return (
       <Shell page="aide" sub={undefined} nav={nav} space={space}>
         <Suspense fallback={<Loading />}>
-          <Aide part={parts[1]} contact={session.isAdmin && !session.shop?.demo} films={space !== 'marketer'} />
+          <Aide part={parts[1]} contact={mayUseRoute(session, 'support') && !session.shop?.demo} films={space !== 'marketer'} />
         </Suspense>
       </Shell>
     );

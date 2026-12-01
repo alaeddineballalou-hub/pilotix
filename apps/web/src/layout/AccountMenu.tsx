@@ -1,4 +1,4 @@
-import type { Session } from '@pilotix/shared';
+import { mayUseRoute, type Session } from '@pilotix/shared';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Avatar } from '../pages/profil/Avatar';
@@ -68,14 +68,14 @@ export function AccountMenu({ session, onLogout, lang, onTheme }: { session: Ses
           {(!shop?.kind || shop.kind === 'store') && !p.agencyId && !shop?.demo && backend.kind !== 'demo' && item('sparkles', t('profil.tAi'), () => go('assistants'))}
           {item('lock', t('profil.pwd'), () => go('securite'))}
           {owns && item('store', t('boutiques.title'), () => (setOpen(false), (location.hash = '#/boutiques')))}
-          {shop && !shop.demo && backend.kind !== 'demo' && (shop.canAddStore || shop.canAddAgency || shop.canAddMarketer || session.isAdmin) && (
+          {shop && !shop.demo && backend.kind !== 'demo' && (shop.canAddStore || shop.canAddAgency || shop.canAddMarketer || mayUseRoute(session, 'support')) && (
             <>
               <hr />
               {/* going to another boutique: the boutique at the bottom of the menu */}
               {shop.canAddStore && item('plus', t('shop.acc.addStore'), () => (setOpen(false), setModal('add')))}
               {shop.canAddAgency && item('headset', t('agency.create'), () => (setOpen(false), setModal('agency')))}
               {shop.canAddMarketer && item('megaphone', t('agency.mk.create'), () => (setOpen(false), setModal('marketer')))}
-              {session.isAdmin && (
+              {mayUseRoute(session, 'support') && (
                 <button type="button" role="menuitem" onClick={() => (setOpen(false), (location.hash = '#/aide/contact'))}>
                   <Icon name="chat" />
                   {t('shop.aide.title')}

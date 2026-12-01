@@ -60,6 +60,28 @@ export const isShopManager = (s: RoleHolder): boolean => isShopOwner(s) || s.rol
 export const hasAnyRole = (s: RoleHolder, roles: readonly string[]): boolean => s.isAdmin || roles.some((r) => s.roles.includes(r));
 
 /**
+ * Who may use the server's own routes that are not shop actions (no `proc([…])` / `rightsGate`; ledger C-04c3), read by
+ * `apps/server` and by the web to show or hide the same thing; listed in `docs/access-matrix.md`. `[]` = the
+ * administrator only. Checked like a `proc` role list (`hasAnyRole`: the administrator passes every one).
+ */
+export const ROUTE_ROLES = {
+  /** POST /api/shop/domain: sets the shop's own domain (Pages › Adresse) */
+  'shop.domain.set': [],
+  /** /api/support…: « Contacter Pilotix », the store's threads with the platform */
+  support: [],
+  /** POST /api/rpc/me.referrals on a multi-shop server: Parrainage, this store's code and the stores it brought */
+  'me.referrals': [],
+  /** POST /api/mcp/log with `team`: Mon profil › Assistants IA › Journal of the whole boutique */
+  'mcp.log.team': [],
+  /** PUT /api/cm/video/:id/:key: a piece of a planned post's or an ad's video */
+  'cm.video.part': ['marketer'],
+} as const satisfies Record<string, readonly Role[]>;
+export type RouteKey = keyof typeof ROUTE_ROLES;
+
+/** May this person use the server route `key` (`ROUTE_ROLES`)? */
+export const mayUseRoute = (s: RoleHolder, key: RouteKey): boolean => hasAnyRole(s, ROUTE_ROLES[key]);
+
+/**
  * A « livreur » and nothing else of the order work (no confirmation, suivi or depot), never an administrator: sees and
  * handles only his own deliveries (ledger C-04b: `delivery.ts › isLivreurOnly` and `orders.ts › onlyOwnDeliveries`).
  */

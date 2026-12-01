@@ -10,6 +10,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { server } from '../../lib/backend';
 import { clock, dateOnly, dayLabel, sameDay } from '../../lib/format';
+import { mayUseRoute } from '@pilotix/shared';
 import { useSession } from '../../lib/session';
 import { AssistantLogo } from '../../ui/AssistantLogo';
 import { copyText, Icon } from '../../ui/kit';
@@ -130,7 +131,7 @@ export function Assistants() {
           </ul>
         </section>
       )}
-      <Journal admin={!!session?.isAdmin} tick={logTick} />
+      <Journal admin={!!session && mayUseRoute(session, 'mcp.log.team')} tick={logTick} />
     </div>
   );
 }

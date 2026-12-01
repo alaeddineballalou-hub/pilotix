@@ -3,7 +3,7 @@
 // (Utilisateurs › Rôles), with the roles that have each right by default (`@pilotix/shared › RIGHTS`).
 // `docs/access-matrix.md` is written from here; `test/accessmatrix.test.ts` fails when the two differ, so any change of
 // who may run an action shows in that file's diff. Nothing here decides anything: it only reads.
-import { expandRoles, RIGHTS, ROLES, type Role } from '@pilotix/shared';
+import { expandRoles, RIGHTS, ROLES, ROUTE_ROLES, type Role, type RouteKey } from '@pilotix/shared';
 import { PAGE_PROCS, PROC_RIGHTS } from './modules/rights';
 import { REGISTRY } from './registry';
 import type { Procedure } from './rpc';
@@ -42,6 +42,14 @@ export function accessMatrix(registry: Record<string, Pick<Procedure, 'roles'>> 
       const roles = registry[name].roles;
       return { name, roles, passes: roles === null ? 'everyone' : MATRIX_ROLES.filter((r) => rolePasses(roles, r)), rights: staticRights(name) };
     });
+}
+
+/** The server's own routes outside the actions (`ROUTE_ROLES`, ledger C-04c3): the roles that pass alone. */
+export function routeMatrix(): { key: RouteKey; roles: readonly Role[]; passes: readonly Role[] }[] {
+  return (Object.keys(ROUTE_ROLES) as RouteKey[]).sort().map((key) => {
+    const roles: readonly Role[] = ROUTE_ROLES[key];
+    return { key, roles, passes: MATRIX_ROLES.filter((r) => rolePasses(roles, r)) };
+  });
 }
 
 const ROLE_SHORT: Record<Exclude<Role, 'admin'>, string> = {
@@ -102,6 +110,15 @@ export function accessMatrixMarkdown(): string {
     head,
     sep,
     ...lines,
+    '',
+    '## Server routes outside the actions',
+    '',
+    '`@pilotix/shared › ROUTE_ROLES`, checked with `mayUseRoute` by `apps/server` (`api.ts`, `mcp.ts`) and read by the web',
+    'to show or hide the same thing. The administrator passes every one; no right is asked. Same columns as above.',
+    '',
+    `| Route | ${MATRIX_ROLES.map((r) => ROLE_SHORT[r]).join(' | ')} | Written roles |`,
+    `|---|${MATRIX_ROLES.map(() => ':-:').join('|')}|---|`,
+    ...routeMatrix().map((r) => `| \`${r.key}\` | ${MATRIX_ROLES.map((x) => (r.passes.includes(x) ? '✓' : '')).join(' | ')} | ${r.roles.length ? r.roles.join(', ') : '— (administrator only)'} |`),
     '',
     '## Rights and who has them by default',
     '',
