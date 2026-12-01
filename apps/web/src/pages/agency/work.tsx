@@ -41,7 +41,7 @@ export function AgencySuivi(props: PageProps) {
     <SellerScope seller={seller}>
       <AgentView tasks={[...work.tasks]}>
         <NotGiven task="suivi">
-          {seller !== 'all' ? <Suivi key={seller} {...props} /> : props.sub === 'swap' ? <PickSeller what={props.sub} /> : <AllSuivi {...props} />}
+          {seller !== 'all' ? <Suivi key={seller} {...props} /> : <AllSuivi {...props} />}
         </NotGiven>
       </AgentView>
     </SellerScope>
@@ -233,8 +233,8 @@ function FocusAll({ onClose, scope }: { onClose: () => void; scope?: AllScope })
 }
 
 // ---------------------------------------------------------------- Suivi, every seller
-type Tab = 'enlivraison' | 'alertes' | 'alertes_new' | 'alertes_encours' | 'traites' | 'reclamation' | 'livres' | 'annules';
-const TABS: Tab[] = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'traites', 'reclamation', 'livres', 'annules'];
+type Tab = 'enlivraison' | 'alertes' | 'alertes_new' | 'alertes_encours' | 'swap' | 'traites' | 'reclamation' | 'livres' | 'annules';
+const TABS: Tab[] = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'swap', 'traites', 'reclamation', 'livres', 'annules'];
 /** the step's links for the other steps of the agency's menu (En livraison · Livré · Annulé); Alertes has the row every
  *  user has (AlertRowBar: Nouvelles alertes · Alertes en cours · Commandes sauvées · Réclamation, the owner, 30 Nov 2026) */
 const stepLinks = (tab: Tab): string[] => (isAlertRowTab(tab) || tab === 'alertes' ? [...ALERT_ROW] : [tab]);
@@ -245,7 +245,8 @@ export function AllSuivi({ sub, scope }: PageProps & { scope?: AllScope }) {
   // « alertes-new » is « alertes_new » (the Deploy page's « Essayer » links carry dashes)
   const sub_ = sub?.replace(/-/g, '_');
   const asked: Tab = TABS.includes(sub_ as Tab) ? (sub_ as Tab) : 'enlivraison';
-  const tab: Tab = !has('suivi') && !['enlivraison', 'livres', 'annules'].includes(asked) ? 'enlivraison' : asked;
+  // (a confirmation agent who may swap: Swap too, 1 Dec 2026)
+  const tab: Tab = !has('suivi') && !['enlivraison', 'livres', 'annules', ...(has('confirmation') ? ['swap'] : [])].includes(asked) ? 'enlivraison' : asked;
   const c = useRpc('suivi.counts', (scope?.counts ?? {}) as never, { refetchInterval: 60_000 }).data;
   const statsActive = sub === 'stats';
   const deliveryTab = tab === 'enlivraison';
@@ -273,10 +274,10 @@ export function AllSuivi({ sub, scope }: PageProps & { scope?: AllScope }) {
       ) : tab === 'annules' ? (
         // « Annulé » is the same screen everywhere (owner's choice, 24 Nov 2026), on its returns
         <DoneScreen sub="annulees" start="back" showLastCall />
-      ) : !scope && (tab === 'alertes' || tab === 'alertes_new' || tab === 'alertes_encours') ? (
+      ) : !scope && (tab === 'alertes' || tab === 'alertes_new' || tab === 'alertes_encours' || tab === 'swap') ? (
         // the alerts in a store's « Clair » design (owner's choice, 27 Nov 2026): every seller in one list, « Alerte
-        // suivante » takes the most urgent alert of any seller the agency follows
-        <ClairList key={tab} tab={tab === 'alertes_encours' ? 'alertes_encours' : 'alertes_new'} allSellers={{ canWork: (id) => !!work.list.find((s) => s.id === id)?.tasks.includes('suivi') }} />
+        // suivante » takes the most urgent alert of any seller the agency follows; Swap too (1 Dec 2026: it goes to ZR)
+        <ClairList key={tab} tab={tab === 'alertes_encours' || tab === 'swap' ? tab : 'alertes_new'} allSellers={{ canWork: (id) => !!work.list.find((s) => s.id === id)?.tasks.includes('suivi') }} />
       ) : (
         <SuiviList key={tab} tab={tab} combined={{
           input: scope?.input, bar: scope?.bar,

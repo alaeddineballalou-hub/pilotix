@@ -10,6 +10,9 @@ import { SellerScope } from '../../lib/seller';
 import { useSession } from '../../lib/session';
 import { SwapModal, SwapSheetModal, type SwapResult } from '../suivi/Swap';
 
+/** Swap from Terminé › Annulé: off since 1 Dec 2026 (Suivi › Swap only) */
+const TERMINE_SWAP = false;
+
 /** The seller of an order of a list over every seller (an agency's « Tous les vendeurs »): its swap is done there. */
 const sellerOf = (o: Order) => (o as { seller?: { id: number } }).seller?.id;
 
@@ -20,7 +23,10 @@ const sellerOf = (o: Order) => (o as { seller?: { id: number } }).seller?.id;
 export function useSwap() {
   const { t } = useTranslation();
   const { has } = useSession();
-  const can = has('suivi', 'confirmation') && rightOn('act:suivi.swap');
+  // Terminé shows the parcels nothing can save any more (the owner, 1 Dec 2026: « in Terminé shows the order can not be
+  // swapped, already in depot, already coming back to us »): no « Swap » there, not even its column — Suivi › Swap has
+  // the ones ZR still takes
+  const can = TERMINE_SWAP && has('suivi', 'confirmation') && rightOn('act:suivi.swap');
   const [pick, setPick] = useState<Order | null>(null);
   const [done, setDone] = useState<{ r: SwapResult; seller?: number } | null>(null);
   const scoped = (seller: number | undefined, node: ReactNode) => (seller ? <SellerScope seller={seller}>{node}</SellerScope> : node);

@@ -8,11 +8,42 @@ import { useTranslation } from 'react-i18next';
 import { wilayaName } from '../../lib/format';
 import { trackOf } from '../../lib/items';
 import { useAction } from '../../lib/query';
-import { copyText } from '../../ui/kit';
+import { copyText, Icon } from '../../ui/kit';
 import { toast } from '../../ui/toast';
 
 /** ZR's own « Swaps » page (its supplier space). */
 export const ZR_SWAPS_URL = 'https://app.zrexpress.app/parcel-swap';
+
+/**
+ * Suivi › Swap's action, for now (the owner, 1 Dec 2026: « swap button deactivate it, do soon; continue with ZR — goes
+ * to ZR and when connected he can see the bubble »): Pilotix's own swap greyed, « bientôt », and « Continuer dans ZR »:
+ * the parcel's number is copied and ZR's « Swaps » page opens. There, the agent connected to ZR opens « Créer une
+ * demande de swap » on the parcel: the Pilotix extension's bubble shows the orders that can take it, fills ZR's boxes,
+ * and once ZR made the swap Pilotix puts the parcel on its new order (« En livraison »): it leaves Suivi › Swap.
+ */
+export function SwapInZr({ o, stack = false }: { o: Order; stack?: boolean }) {
+  const { t } = useTranslation();
+  const n = trackOf(o) || o.tracking || '';
+  return (
+    <span className={`svc-swz${stack ? ' stack' : ''}`} onClick={(e) => e.stopPropagation()}>
+      <button type="button" className="svc-swap off" disabled title={t('suivi.swapZr.soonTip')}>
+        <Icon name="swap" /> {t('suivi.swapZr.soon')}
+      </button>
+      <a
+        className="svc-swap"
+        href={ZR_SWAPS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={t('suivi.swapZr.goTip')}
+        onClick={() => {
+          if (n) void copyText(n).then((ok) => ok && toast(t('suivi.swapZr.copied', { n }), 'ok', 8000));
+        }}
+      >
+        {t('suivi.swapZr.go')} <Icon name="external" />
+      </a>
+    </span>
+  );
+}
 
 export function SwapZrSpace({ o, to, onCaught }: { o: Order; to: Order; onCaught: () => void }) {
   const { t } = useTranslation();

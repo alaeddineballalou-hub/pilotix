@@ -72,7 +72,7 @@ export const OTHER_BOUTIQUE = new Set(
     'catalog: assigned guide guideFacts guides search',
     'confirmation: addColPreset banner block catalog colActive colPresets confirmed counts deleteColPreset delivery deskOptions enCours firstCall gridFee hold list meta mine overview period release riskStats setColActive setTry',
     'customers: history list ping setBlacklist shareInfo',
-    'delivery: cancel companies fees feesInfo kinds label labels live livreurs overweight preview routeSheet send stopdesks sync tournee',
+    'delivery: cancel companies fees feesInfo kinds label labels live livreurs overweight preview routeSheet send stopdesks sync syncOne tournee',
     'depot: cancelDone companies find pick receiveReturn resend unassign',
     'filters: options',
     'partners: orderRouting routeOrder',
@@ -82,7 +82,7 @@ export const OTHER_BOUTIQUE = new Set(
     'prefs: get',
     'sav: catalog create exchange findOrder get kpis list rate settle stats update',
     'stats: agents board dashDepot dashLivreurs dashMeta dashSav dashSuivi doctor livreurs me myLivreur now overview overview2 presence teams',
-    'suivi: act claimCategories claimCreate claimPush claimRemind claimSync claimUpdate claims claimsLate contacts counts findOrders list motifStats motifs next release resolve stats statsOn stuckDone swap swapCandidates swapTarget treat unassign',
+    'suivi: act claimCategories claimCreate claimPush claimRemind claimSync claimUpdate claims claimsLate contacts counts findOrders list motifStats motifs next release resolve stats statsOn stuckDone swap swapCandidates swapTarget treat unassign zrSwapCard',
     'users: list',
   ].flatMap((line) => {
     const [ns, names] = line.split(': ');
@@ -141,6 +141,8 @@ export const BOUTIQUE_FANOUT: Record<string, Fan> = {
   // Suivi › Réclamation of every boutique together (the owner, 30 Nov 2026: the agency's row for everyone)
   'suivi.claims': FANOUT['suivi.claims'],
   'suivi.contacts': FANOUT['suivi.contacts'],
+  // Suivi › Swap › « Continuer dans ZR »: the bubble finds the parcel in the boutique that has it
+  'suivi.zrSwapCard': FANOUT['suivi.zrSwapCard'],
   'catalog.guides': FANOUT['catalog.guides'],
   'catalog.assigned': FANOUT['catalog.assigned'],
   // Accueil › Maintenant: added up, and boutique by boutique

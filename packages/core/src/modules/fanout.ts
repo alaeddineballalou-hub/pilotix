@@ -430,9 +430,23 @@ export const CF_FAN: Fan = {
   },
 };
 
+/**
+ * The Pilotix bubble on ZR's « Swaps » page (apps/extension/zr.js) over several stores (« Tous les vendeurs », « Toutes
+ * les boutiques »): a tracking number is one parcel, in one store — that store's answer, with its seller (the bubble's
+ * next actions go there: the page, ExtBridgeHost); none has it: not found.
+ */
+export const ZR_CARD_FAN: Fan = {
+  merge: (parts) => {
+    const hit = parts.find((p) => p.out?.found && p.out.allowed) ?? parts.find((p) => p.out?.found);
+    return hit ? { ...hit.out, seller: { id: hit.seller.id, name: hit.seller.name } } : { found: false };
+  },
+};
+
 export const FANOUT: Record<string, Fan> = {
   // Commandes › Toutes les commandes, Livré, Annulé of an agency's « Tous les vendeurs »: every seller's orders in one list
   'orders.list': ORDERS_FAN,
+  // Suivi › Swap › « Continuer dans ZR »: the bubble finds the parcel in the seller that has it
+  'suivi.zrSwapCard': ZR_CARD_FAN,
   // the « Agent » filters of an agency's « Tous les vendeurs » (the owner's rule, 30 Nov 2026: its chiefs pick in their
   // own people): each person once, by their id in the agency (the same in every seller's store) — a list's request
   // names them by it, and each store reads its own account of them (agencywork.ts › sellerCall); the other lists stay

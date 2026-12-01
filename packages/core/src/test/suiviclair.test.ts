@@ -2,7 +2,7 @@
 // « Pas de réponse » / « Occupé » = one call each, « Rappel » = « Plus tard », a réclamation sent = « Attend ZR »;
 // « Relivrer » sends the parcel back on the road (out of En cours), Résolu fills itself when the company delivers, a new
 // alert from the company is a new alert to do, and so is a « Relivrer » the company refuses; « Client annule » sends
-// the parcel back (Annulés, where Swap is).
+// the parcel back (Annulés; Swap shows only what ZR can still swap, since 1 Dec 2026: suivi-swap-tab.test.ts).
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
@@ -13,7 +13,7 @@ let as: (email: string, server?: Ctx['server']) => Promise<Ctx>;
 let suivi: Ctx;
 
 before(async () => {
-  ({ db, as } = await setup(240));
+  ({ db, as } = await setup(320));
   suivi = await as(EMAILS.suivi);
 });
 
@@ -66,6 +66,39 @@ test('« Pas de réponse » and « Occupé » are one call each; the alert moves
   assert.equal(calls, 1);
   await call('suivi.callResult', suivi, { id, result: 'busy' });
   assert.equal((await list('alertes_encours')).extra[id].last.key, 'busy');
+});
+
+test('« Pas de réponse » is the next try at once; the last one cancels the alert by itself; « Occupé » keeps the try', async () => {
+  // (the owner, 1 Dec 2026, PX1528: three « Pas de réponse » in a minute stayed « 1/3 » — « it does not go to tentative 2
+  // auto, and it should be canceled after 3 calls auto as well »)
+  const kind = (await db.query(`SELECT kind FROM delivery_companies WHERE kind NOT IN ('zr', 'own') ORDER BY id LIMIT 1`))[0].kind;
+  const id = await freshAlert(kind);
+  const tries = async () => (await list('alertes_encours')).extra[id]?.tries;
+  const r1: any = await call('suivi.callResult', suivi, { id, result: 'no_answer' });
+  assert.equal(r1.cancelled, null);
+  assert.equal((await tries()).done, 1);
+  // « Occupé »: the customer is there — the same try (call back), as in Confirmation
+  await call('suivi.callResult', suivi, { id, result: 'busy' });
+  assert.equal((await tries()).done, 1);
+  // the phone button alone (no result written): no try either
+  await call('orders.logCall', suivi, { id });
+  assert.equal((await tries()).done, 1);
+  await call('suivi.callResult', suivi, { id, result: 'no_answer' });
+  const t2 = await tries();
+  assert.equal(t2.done, 2, 'tentative 2 at once, a minute after the first');
+  assert.ok(t2.nextAt, 'when to call again (Préférences › « Rappeler après »)');
+  // the third: the alert cancelled by itself, « Perdu · Injoignable après les appels » in the agent's name
+  const r3: any = await call('suivi.callResult', suivi, { id, result: 'no_answer' });
+  assert.deepEqual(r3.cancelled, { tries: 3, swap: false });
+  assert.equal((await db.query('SELECT follow_status FROM orders WHERE id = $1', [id]))[0].follow_status, 'returning');
+  const m = (await db.query(`SELECT user_id, from_value, to_value FROM order_events WHERE order_id = $1 AND kind = 'suivi_motif' ORDER BY id DESC LIMIT 1`, [id]))[0];
+  assert.deepEqual([Number(m.user_id), m.from_value, m.to_value], [suivi.session.profile.id, 'lost', 'unreachable']);
+  const ev = (await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND kind = 'follow_status' ORDER BY id DESC LIMIT 1`, [id]))[0];
+  assert.match(String(ev.note), /Perdu · Injoignable après les appels — annulée automatiquement après 3 appels sans réponse/);
+  assert.ok(!(await ids('alertes_encours')).includes(id));
+  assert.ok((await ids('annules')).includes(id), 'in Annulés');
+  // no longer an alert: nothing more to write
+  await assert.rejects(call('suivi.callResult', suivi, { id, result: 'no_answer' }), /n’est pas en alerte/);
 });
 
 test('« Rappel » at a day and hour: « Plus tard » until then', async () => {
@@ -183,18 +216,16 @@ test('a « Relivrer » réclamation marked « Perdue » (the company said no): t
   assert.equal((await db.query('SELECT follow_status FROM orders WHERE id = $1', [id]))[0].follow_status, 'alert');
 });
 
-test('« Client annule »: the parcel goes back; with a company that swaps by hand it is in Swap, « Client annulé »', async () => {
+test('« Client annule » with a company that has no swap API: the parcel goes back — in Annulés « Client annulé », never in Swap', async () => {
   const kind = (await db.query(`SELECT kind FROM delivery_companies WHERE kind NOT IN ('zr') ORDER BY id LIMIT 1`))[0]?.kind;
   const id = await freshAlert(kind);
   await call('suivi.act', suivi, { id, action: 'cancel', by: 'client' });
   assert.equal((await db.query('SELECT follow_status FROM orders WHERE id = $1', [id]))[0].follow_status, 'returning');
+  // Swap: only what ZR can still swap (the owner, 1 Dec 2026); a swap by hand of a parcel coming back is « bientôt »
   const s = await list('swap');
-  assert.ok(s.rows.some((r: any) => r.id === id), 'in Swap');
-  assert.equal(s.extra[id].cancelBy, 'client');
-  assert.equal(s.extra[id].bucket, 'client');
+  assert.ok(!s.rows.some((r: any) => r.id === id), 'not in Swap');
   assert.equal(s.buckets.all, s.total);
-  assert.ok((await ids('swap', { bucket: 'client' })).includes(id));
-  // Suivi › Annulés: the same parcel, « Client annulé », with its Swap
+  // Suivi › Annulés: « Client annulé »
   const a = await list('annules');
   assert.ok(a.rows.some((r: any) => r.id === id), 'in Annulés');
   assert.equal(a.extra[id].cancelBy, 'client');

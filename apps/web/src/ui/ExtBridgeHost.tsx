@@ -4,7 +4,35 @@ import { useTranslation } from 'react-i18next';
 import { ApiError, rpc, type ProcName } from '../lib/backend';
 import { getSpyScreen, startExtBridge } from '../lib/extBridge';
 import { da } from '../lib/format';
+import { ambientSeller, type Seller } from '../lib/seller';
 import { toast } from './toast';
+
+/**
+ * The bubble on ZR's « Swaps » page (apps/extension/zr.js) asks for a parcel by its tracking number: in the seller or
+ * boutique open here first, else in all of them (« Tous les vendeurs », « Toutes les boutiques »: Suivi › Swap lists
+ * them all) — and its next actions on that parcel (« Relire », the swap just made in ZR) go where it was found.
+ */
+const bubbleSeller = new Map<number, Seller>();
+async function bubbleRpc(name: 'suivi.zrSwapCard' | 'delivery.syncOne', input: any): Promise<unknown> {
+  if (name === 'delivery.syncOne') return rpc(name, input, bubbleSeller.get(Number(input?.orderId)));
+  const here = ambientSeller();
+  const first = await rpc(name, input).then(
+    (out) => ({ out: out as any, err: null }),
+    (err: unknown) => ({ out: null, err }),
+  );
+  const keep = (out: any, s: Seller | undefined) => {
+    if (!out?.found) return out;
+    if (s === undefined) bubbleSeller.delete(out.parcel.id);
+    else bubbleSeller.set(out.parcel.id, s);
+    return out;
+  };
+  if (first.out?.found) return keep(first.out, first.out.seller?.id ?? here);
+  // not in the one open here: in every seller or boutique of this person (one store alone: the same answer again)
+  const all = here === 'all' ? null : ((await rpc(name, input, 'all').catch(() => null)) as any);
+  if (all?.found) return keep(all, all.seller?.id);
+  if (first.err) throw first.err;
+  return first.out;
+}
 
 /** Answers the Pilotix Chrome extension on every page (lib/extBridge): it has no session, this page has. */
 export function ExtBridgeHost() {
@@ -33,7 +61,8 @@ export function ExtBridgeHost() {
         toast(msg, r.saved ? 'ok' : 'info');
         return r;
       },
-      rpc: (name, input) => rpc(name as ProcName, input as never).catch(plain),
+      rpc: (name, input) =>
+        (name === 'suivi.zrSwapCard' || name === 'delivery.syncOne' ? bubbleRpc(name, input) : rpc(name as ProcName, input as never)).catch(plain),
     });
   }, [qc]);
   return null;

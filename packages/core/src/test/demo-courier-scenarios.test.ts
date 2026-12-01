@@ -41,7 +41,7 @@ test('a fake API failure changes no order, event, or tracking value', async () =
   assert.deepEqual(await db.query('SELECT * FROM order_events WHERE order_id = $1 ORDER BY id', [orderId]), events);
 });
 
-test('fake tracking creates an alert and a claim, cancellation keeps its parcel available for swap', async () => {
+test('fake tracking creates an alert and a claim, cancellation sends its parcel back (Annulés; Swap: ZR’s only)', async () => {
   const ctx = await as(EMAILS.suivi);
   const orderId = await parcel();
   await call('delivery.demoScenario', ctx, { orderId, status: 'alert' });
@@ -51,8 +51,13 @@ test('fake tracking creates an alert and a claim, cancellation keeps its parcel 
   await call('suivi.act', ctx, { id: orderId, action: 'cancel', by: 'client', note: 'Démo : client annule' });
   const o: any = await call('orders.get', ctx, { id: orderId });
   assert.equal(o.followStatus, 'returning');
+  // a parcel coming back: Suivi › Annulés. Suivi › Swap lists only what ZR can still swap (the owner, 1 Dec 2026): this
+  // company's swap by hand of a parcel coming back is « bientôt »
+  assert.equal(o.swapWay, 'manual');
+  const back: any = await call('suivi.list', ctx, { tab: 'annules', pageSize: 500 });
+  assert.ok(back.rows.some((x: any) => x.id === orderId));
   const list: any = await call('suivi.list', ctx, { tab: 'swap', pageSize: 500 });
-  assert.ok(list.rows.some((x: any) => x.id === orderId));
+  assert.ok(!list.rows.some((x: any) => x.id === orderId));
 });
 
 test('fake delivery uses normal tracking rules and refuses to change a finished parcel again', async () => {

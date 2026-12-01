@@ -668,12 +668,12 @@
     "whyPh": "Ex. : le client a dit au livreur qu’il ne veut plus…",
     "earlyNote": "Les managers le verront comme « annulé trop tôt ».",
     "cancelAnyway": "Annuler quand même",
-    "calls": "Appels avant « Client annule »",
-    "callsHint": "Le nombre d’appels de l’agent sur une alerte avant de pouvoir annuler (sauf si le client annule lui-même). Deux appels trop proches comptent pour un.",
+    "calls": "Appels sans réponse avant d’annuler",
+    "callsHint": "Chaque « Pas de réponse » compte pour un appel, tout de suite. Au dernier, l’alerte s’annule toute seule : le colis revient, ou part dans Swap si ZR peut encore le swapper. « Occupé » ne compte pas : rappelez.",
     "n": "Appels",
-    "gap": "Écart d’au moins",
+    "gap": "Rappeler après",
     "min": "min",
-    "sum": "{{n}} appels, à {{gap}} min d’écart"
+    "sum": "{{n}} appels sans réponse, rappeler après {{gap}} min"
   },
   "tr": {
     "title": "Traiter {{ref}}",
@@ -831,8 +831,8 @@
         "all": "Toutes"
       },
       "swap": {
-        "client": "Client annulé",
-        "zr": "ZR annulé",
+        "client": "Client a annulé",
+        "calls": "Ne répond pas",
         "all": "Tous"
       },
       "erreurs": {
@@ -896,7 +896,9 @@
       "busy": "Occupé",
       "callback": "Rappel",
       "callN": "appel {{n}} / {{need}}",
-      "callbackSub": "date et heure"
+      "callbackSub": "date et heure",
+      "callLast": "appel {{n}} / {{need}} : l’alerte s’annule",
+      "busySub": "ne compte pas : rappelez"
     },
     "status": "Statut",
     "change": "Changer le statut",
@@ -929,9 +931,12 @@
     },
     "done": {
       "no_answer": "{{ref}} : pas de réponse, appel compté",
-      "busy": "{{ref}} : occupé, appel compté",
-      "cancel": "{{ref}} : le client annule, il part dans Annulés"
-    }
+      "busy": "{{ref}} : occupé, rappelez plus tard",
+      "cancel": "{{ref}} : le client annule, il part dans Annulés",
+      "autoCancel": "{{ref}} : {{n}} appels sans réponse, alerte annulée — le colis revient (Annulés)",
+      "autoSwap": "{{ref}} : {{n}} appels sans réponse, alerte annulée — ZR peut encore le swapper : il est dans Swap"
+    },
+    "trackCol": "Tracking"
   },
   "as": {
     "becomes": "Un colis devient une alerte…",
@@ -1062,5 +1067,18 @@
     "amountSame": "Des pièces manquent : le montant doit baisser.",
     "amountCeil": "Au plus les pièces reçues + la livraison : {{v}}.",
     "amountFloor": "Au moins la livraison : {{v}}."
+  },
+  "swapZr": {
+    "soon": "Swap · bientôt",
+    "soonTip": "Le swap direct depuis Pilotix arrive bientôt. Pour l’instant, il se fait dans ZR.",
+    "go": "Continuer dans ZR",
+    "goTip": "Ouvre la page « Swaps » de ZR, le numéro du colis copié. Connecté à ZR avec l’extension Pilotix, la bulle vous aide.",
+    "copied": "{{n}} copié. Dans ZR : « Créer une demande de swap », collez-le : la bulle Pilotix montre les commandes qui peuvent le prendre.",
+    "waitingCol": "Commandes qui attendent",
+    "waiting": "{{count}} en attente",
+    "noneWaiting": "Aucune commande en attente",
+    "whyClient": "Le client a annulé",
+    "whyCalls": "Pas de réponse après vos appels",
+    "hint": "Seulement les colis que ZR peut encore swapper : le client a annulé, ou ne répond pas après vos appels (2 swaps au plus par colis). Swappé dans ZR : il part dans « En livraison » et sort d’ici. Livré : « Commandes sauvées »."
   }
 }

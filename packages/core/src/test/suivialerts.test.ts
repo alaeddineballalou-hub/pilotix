@@ -169,7 +169,7 @@ test('the clock of an alert: the first call within 2 working hours, then solved 
   await call('prefs.set', admin, base);
 });
 
-test('« Client annule » on an alert: after the seller\'s calls (far enough apart), or the customer himself, or « annulé trop tôt » with a reason', async () => {
+test('« Client annule » on an alert: after the seller\'s « Pas de réponse » tries, or the customer himself, or « annulé trop tôt » with a reason', async () => {
   const suivi = await as(EMAILS.suivi);
   const mk = async () => {
     const id = await onRoad();
@@ -177,15 +177,17 @@ test('« Client annule » on an alert: after the seller\'s calls (far enough apa
     await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, at) VALUES ($1, NULL, 'follow_status', 'out_for_delivery', 'alert', now() - interval '1 day')`, [id]);
     return id;
   };
-  const callAt = (id: number, ago: string) =>
-    db.query(`INSERT INTO order_events (order_id, user_id, kind, at) VALUES ($1, $2, 'call', now() - $3::interval)`, [id, suivi.session.profile.id, ago]);
+  // a call: « Pas de réponse » written, or none (the phone button alone)
+  const callAt = (id: number, ago: string, result: 'no_answer' | null = 'no_answer') =>
+    db.query(`INSERT INTO order_events (order_id, user_id, kind, to_value, at) VALUES ($1, $2, 'call', $4, now() - $3::interval)`, [id, suivi.session.profile.id, ago, result]);
   // no call yet: refused, with how many are needed
   const a = await mk();
   await assert.rejects(call('suivi.act', suivi, { id: a, action: 'cancel' }), /3 appels \(0 faits\)/);
-  // three calls but two only 10 minutes apart: 2 tries count
-  await callAt(a, '5 hours');
+  // the phone button alone is no try; each « Pas de réponse » is one, even 10 minutes apart (the owner, 1 Dec 2026: two
+  // close together counted for one before — « it does not go to tentative 2 »)
+  await callAt(a, '5 hours', null);
   await callAt(a, '4 hours 50 minutes');
-  await callAt(a, '2 hours');
+  await callAt(a, '4 hours 40 minutes');
   const tr = ((await call('suivi.list', suivi, { tab: 'alertes', pageSize: 500 })) as any).extra[a].tries;
   assert.deepEqual([tr.done, tr.need], [2, 3]);
   await assert.rejects(call('suivi.act', suivi, { id: a, action: 'cancel' }), /2 faits/);

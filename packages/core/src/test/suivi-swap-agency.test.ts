@@ -1,0 +1,68 @@
+// Suivi › Swap of a confirmation agency (the owner, 1 Dec 2026: « add swap in all users' views where they can swap »):
+// its « Tous les vendeurs » lists every seller's parcels to swap; « Continuer dans ZR » then the Pilotix bubble on ZR's
+// « Swaps » page finds the parcel in the seller that has it, and reads it again there — the swap made in ZR goes on its
+// new order in the agent's name (paid to him). Never another seller's order, never one of the seller's own team.
+import assert from 'node:assert/strict';
+import { before, test } from 'node:test';
+import { DEMO_PASSWORD } from '@pilotix/shared';
+import { call, Ctx, loadShops, login, migrate, pgliteTenancy, platformSettings, seedDemo, seedDemoPartners, shopCtx, shopStatus, Tenancy } from '../index';
+
+let t: Tenancy;
+let agencyId: number;
+let agencySchema: string;
+let storeId: number;
+
+async function as(schema: string, email: string, extra: Partial<Ctx> = {}): Promise<Ctx> {
+  const s = (await loadShops(t)).find((x) => x.schema === schema)!;
+  const db = t.shop(schema);
+  const st = shopStatus(s, Date.now(), (await platformSettings(t)).trial.graceDays);
+  return { db, session: await login(db, email, DEMO_PASSWORD), now: () => Date.now(), emit: () => {}, t, shop: shopCtx(s, st), ...extra };
+}
+
+before(async () => {
+  const { PGlite } = await import('@electric-sql/pglite');
+  t = pgliteTenancy(new PGlite() as any);
+  await migrate(t.shop('public'), (sql) => t.exec('public', sql));
+  await seedDemo(t.shop('public'), { orders: 300 });
+  agencyId = (await seedDemoPartners(t)).agencyId;
+  const shops = await loadShops(t);
+  agencySchema = shops.find((s) => s.id === agencyId)!.schema;
+  storeId = shops.find((s) => s.schema === 'public')!.id;
+});
+
+test('an agency’s « Tous les vendeurs »: its Swap list, the bubble finds the parcel in its seller and reads it again there', async () => {
+  const db = t.shop('public');
+  const ali = await as(agencySchema, 'ali.agence@demo.pilotix.dz');
+  const aliKey = Number(ali.session.profile.id);
+  const aliHere = Number((await db.query('SELECT id FROM profiles WHERE agency_id = $1 AND agency_profile_id = $2', [agencyId, aliKey]))[0].id);
+  const zr = Number((await db.query(`SELECT id FROM delivery_companies WHERE kind = 'zr' ORDER BY id LIMIT 1`))[0].id);
+  // one of the agency's parcels, given to Ali: ZR says the customer cancelled, still at its destination
+  const [mine, notOurs] = (
+    await db.query(`SELECT id FROM orders WHERE shipped_at IS NOT NULL AND tracking IS NOT NULL AND NOT is_exchange AND follow_status IN ('shipped', 'out_for_delivery', 'failed') ORDER BY id LIMIT 2`)
+  ).map((r: any) => Number(r.id));
+  await db.query(
+    `UPDATE orders SET company_id = $2, follow_status = 'alert', sub_status = NULL, ext_status = 'Sortie en livraison · Commande annulée', tracking = '16-AGSWAP1-ZR', ext_id = 'zr-ag-1',
+       follow_agency_id = $3, follow_agent_id = $4 WHERE id = $1`,
+    [mine, zr, agencyId, aliHere],
+  );
+  // the seller's own team's parcel (no agency): never the agency's
+  await db.query(
+    `UPDATE orders SET company_id = $2, follow_status = 'alert', sub_status = NULL, ext_status = 'Sortie en livraison · Commande annulée', tracking = '16-AGSWAP2-ZR', ext_id = 'zr-ag-2',
+       follow_agency_id = NULL, conf_agency_id = NULL WHERE id = $1`,
+    [notOurs, zr],
+  );
+  const all = { ...ali, seller: 'all' as const };
+  const l: any = await call('suivi.list', all, { tab: 'swap', pageSize: 500 });
+  assert.ok(l.rows.some((r: any) => r.id === mine && r.seller?.id === storeId), 'in its Swap, with its seller');
+  assert.ok(!l.rows.some((r: any) => r.seller?.id === storeId && r.id === notOurs), 'never the seller’s own team’s');
+  // « Continuer dans ZR »: the bubble asks by the tracking number, from « Tous les vendeurs »
+  const c: any = await call('suivi.zrSwapCard', all, { tracking: '16-AGSWAP1-ZR' });
+  assert.deepEqual([c.found, c.allowed, c.parcel.id, c.seller.id], [true, true, mine, storeId]);
+  assert.deepEqual(await call('suivi.zrSwapCard', all, { tracking: '16-AGSWAP2-ZR' }), { found: false }, 'not one of the agency’s parcels');
+  // its « Relire » / the swap made in ZR: read again in that seller, in Ali's name — one of the agency's parcels only
+  const one = { ...ali, seller: storeId };
+  assert.deepEqual(await call('delivery.syncOne', one, { orderId: mine }), { changed: 0, swaps: [] });
+  await assert.rejects(call('delivery.syncOne', one, { orderId: notOurs }));
+  // never over every seller at once (an order id is each seller's own)
+  await assert.rejects(call('delivery.syncOne', all, { orderId: mine }), /Choisissez un vendeur/);
+});

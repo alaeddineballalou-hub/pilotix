@@ -668,12 +668,12 @@
     "whyPh": "E.g.: the customer told the livreur he no longer wants it…",
     "earlyNote": "Managers will see it as “cancelled too early”.",
     "cancelAnyway": "Cancel anyway",
-    "calls": "Calls before “Customer cancels”",
-    "callsHint": "How many calls the agent makes on an alert before he can cancel (unless the customer cancels himself). Two calls too close count as one.",
+    "calls": "Unanswered calls before cancelling",
+    "callsHint": "Each “No answer” counts as one call, at once. At the last one the alert cancels itself: the parcel comes back, or goes to Swap if ZR can still swap it. “Busy” does not count: call back.",
     "n": "Calls",
-    "gap": "At least",
-    "min": "min apart",
-    "sum": "{{n}} calls, {{gap}} min apart"
+    "gap": "Call again after",
+    "min": "min",
+    "sum": "{{n}} unanswered calls, call again after {{gap}} min"
   },
   "tr": {
     "title": "Treat {{ref}}",
@@ -832,7 +832,7 @@
       },
       "swap": {
         "client": "Customer cancelled",
-        "zr": "ZR cancelled",
+        "calls": "No answer",
         "all": "All"
       },
       "erreurs": {
@@ -896,7 +896,9 @@
       "busy": "Busy",
       "callback": "Call back",
       "callN": "call {{n}} / {{need}}",
-      "callbackSub": "day and time"
+      "callbackSub": "day and time",
+      "callLast": "call {{n}} / {{need}}: the alert cancels",
+      "busySub": "does not count: call back"
     },
     "status": "Status",
     "change": "Change the status",
@@ -929,9 +931,12 @@
     },
     "done": {
       "no_answer": "{{ref}}: no answer, call counted",
-      "busy": "{{ref}}: busy, call counted",
-      "cancel": "{{ref}}: the customer cancels, it goes to Cancelled"
-    }
+      "busy": "{{ref}}: busy, call back later",
+      "cancel": "{{ref}}: the customer cancels, it goes to Cancelled",
+      "autoCancel": "{{ref}}: {{n}} calls with no answer, alert cancelled — the parcel comes back (Cancelled)",
+      "autoSwap": "{{ref}}: {{n}} calls with no answer, alert cancelled — ZR can still swap it: it is in Swap"
+    },
+    "trackCol": "Tracking"
   },
   "as": {
     "becomes": "A parcel becomes an alert…",
@@ -1062,5 +1067,18 @@
     "amountSame": "Pieces are missing: the amount must go down.",
     "amountCeil": "At most the pieces received + delivery: {{v}}.",
     "amountFloor": "At least the delivery: {{v}}."
+  },
+  "swapZr": {
+    "soon": "Swap · soon",
+    "soonTip": "Swapping straight from Pilotix is coming soon. For now, it is done in ZR.",
+    "go": "Continue in ZR",
+    "goTip": "Opens ZR’s « Swaps » page, the parcel’s number copied. Logged in to ZR with the Pilotix extension, the bubble helps you.",
+    "copied": "{{n}} copied. In ZR: « Create a swap request », paste it: the Pilotix bubble shows the orders that can take it.",
+    "waitingCol": "Waiting orders",
+    "waiting": "{{count}} waiting",
+    "noneWaiting": "No order waiting",
+    "whyClient": "The customer cancelled",
+    "whyCalls": "No answer after your calls",
+    "hint": "Only the parcels ZR can still swap: the customer cancelled, or does not answer after your calls (2 swaps at most per parcel). Swapped in ZR: it goes to « Out for delivery » and leaves this list. Delivered: « Saved orders »."
   }
 }

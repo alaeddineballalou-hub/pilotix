@@ -19,6 +19,7 @@ import { namesOf, variantsOf, trackOf } from '../../lib/items';
 import { NewClaimModal } from './Claims';
 import { Reclamation } from './Reclamation';
 import { SwapModal, SwapResult, SwapSheetModal } from './Swap';
+import { SwapInZr } from './SwapZrSpace';
 import './suivi.css';
 import { DeliveryStats } from './DeliveryStats';
 import { colDrag, ColumnMenu, DensitySwitch, useDensity, useResizable, useTableColumns } from '../../ui/ColumnMenu';
@@ -37,7 +38,7 @@ import { ScoreChip } from '../../ui/clientScore';
 import { AgentFilter, agencyPick, ClearFilters, CompanyFilter, DateFilters, dayIso, LivreurFilter, ProductFilter, useFilterOptions, WilayaFilter } from '../../ui/filters';
 import { useDebounced } from '../depot/OrderList';
 import type { In } from '../../lib/backend';
-import { AllFields, type AllF, type AllOptions, allScope, NO_ALLF, useAllMode } from '../../layout/AllBoutiques';
+import { AllFields, type AllF, allScope, NO_ALLF, useAllMode, type useAllOptions } from '../../layout/AllBoutiques';
 import { DemoCourier } from './DemoCourier';
 import { rightOn, tabOn } from '../../lib/rights';
 import { AssignSwitch, type Assign } from '../../ui/AssignSwitch';
@@ -62,7 +63,8 @@ const isAlertTab = (tab: string) => tab === 'alertes' || tab === 'alertes_new' |
  * (Erreurs, Résolu and Annulés left it: the problems are with the alerts, a parcel cancelled is in Terminé › Annulé where
  * its Swap is.)
  */
-export const ALERT_ROW = ['alertes_new', 'alertes_encours', 'traites', 'reclamation'] as const;
+// « Swap » (the owner, 1 Dec 2026: « in suivi we should add swap in all users' views where they can swap »)
+export const ALERT_ROW = ['alertes_new', 'alertes_encours', 'swap', 'traites', 'reclamation'] as const;
 export type AlertRowTab = (typeof ALERT_ROW)[number];
 export const isAlertRowTab = (tab: string): tab is AlertRowTab => (ALERT_ROW as readonly string[]).includes(tab);
 /** each tab's name and number, the same everywhere */
@@ -123,9 +125,10 @@ function SuiviOne({ sub: asked0 }: PageProps) {
   const tab0: ListSub = agency && !has('suivi') && !['enlivraison', 'livres', 'annules', 'alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'swap', 'reclamation'].includes(asked) ? 'enlivraison' : asked;
   // The old addresses (the owner, 30 Nov 2026: one row for everyone, the agency's): « Alertes » and « Erreurs » (the
   // problems are with the alerts now) open Nouvelles alertes, « Résolu » Commandes sauvées; a store's « Bloqués » En
-  // livraison. Its « Annulés » and « Swap » left Suivi: Terminé › Annulé holds them, with Swap on each parcel coming back.
+  // livraison. Its « Annulés » left Suivi: Terminé › Annulé holds them (nothing to do with a parcel coming back).
   const OLD: Partial<Record<ListSub, ListSub>> = { alertes: 'alertes_new', erreurs: 'alertes_new', resolus: 'traites', ...(agency ? {} : { bloques: 'enlivraison' as const }) };
-  if (!agency && (tab0 === 'annules' || tab0 === 'swap')) return <GoTo href="#/commandes/annulees" />;
+  // (Swap is Suivi's again since 1 Dec 2026: the parcels ZR can still swap, in the alerts' row)
+  if (!agency && tab0 === 'annules') return <GoTo href="#/commandes/annulees" />;
   const tab: ListSub = OLD[tab0] ?? tab0;
   return (
     <>
@@ -139,7 +142,6 @@ function SuiviOne({ sub: asked0 }: PageProps) {
         isClairTab(tab) ? (
           <>
             <ClairList key={tab} tab={tab} />
-            {tab === 'swap' && <SwappedList />}
           </>
         ) : (!agency && tab === 'enlivraison') || isAlertRowTab(tab) ? (
           // the menu « En livraison »: one list of every parcel on the road, no Suivi tab or counter over it (the owner,
@@ -188,8 +190,9 @@ export function AlertRowBar({ tab, counts, end }: { tab: string; counts: object 
   return (
     <nav ref={bar} className="bjm-bar flow" aria-label={t('suivi.tabs.alertes')} data-g="suivi-alertes">
       {ALERT_ROW.map((k) =>
-        // (a tab taken from the role in Utilisateurs › Rôles is not drawn; the réclamations: suivi and confirmation)
-        !tabOn('suivi', k) || (k === 'reclamation' && !has('suivi', 'confirmation')) ? null : (
+        // (a tab taken from the role in Utilisateurs › Rôles is not drawn; the réclamations: suivi and confirmation; Swap:
+        // who may swap, Utilisateurs › Rôles « Swap »)
+        !tabOn('suivi', k) || (k === 'reclamation' && !has('suivi', 'confirmation')) || (k === 'swap' && !(has('suivi', 'confirmation') && rightOn('act:suivi.swap'))) ? null : (
           <a key={k} className={`bjm-p ${tab === k ? 'on' : ''} ${k === 'reclamation' ? 'x' : ''}`} href={`#/suivi/${k}`} data-k={k} aria-current={tab === k ? 'page' : undefined}>
             <span className="bjm-l">{t(alertRowKey(k))}</span>
             <b className="bjm-n ltr">{alertRowCount(counts, k)}</b>
@@ -225,7 +228,7 @@ function SuiviBar({ tab, cfgOn = false, statsActive = false }: { tab: Sub; cfgOn
     </a>
   );
   // a confirmation agency: the tabs of the step chosen in its menu (En livraison · Alertes · Livré · Annulé)
-  const step = !agency ? null : ['alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'traites', 'reclamation'].includes(tab) ? 'alert' : tab === 'bloques' || tab === 'enlivraison' ? 'road' : tab;
+  const step = !agency ? null : ['alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'swap', 'resolus', 'traites', 'reclamation'].includes(tab) ? 'alert' : tab === 'bloques' || tab === 'enlivraison' ? 'road' : tab;
   const gear = cfg && (
     <a className={`bjm-p bjm-cfg ${cfgOn ? 'on' : ''}`} href="#/suivi/reglages" aria-label={t('suivi.tabs.reglages')} title={t('suivi.tabs.reglages')} aria-current={cfgOn ? 'page' : undefined}>
       <Icon name="settings" />
@@ -247,12 +250,8 @@ function SuiviBar({ tab, cfgOn = false, statsActive = false }: { tab: Sub; cfgOn
             {has('suivi') && <span className="bjm-sep" aria-hidden="true" />}
             {has('suivi') && item('bloques', c?.bloquesTodo ?? 0, true)}
           </>
-        ) : step === 'annules' || step === 'swap' ? (
-          <>
-            {item('annules', c?.annules ?? 0)}
-            {has('suivi') && <span className="bjm-sep" aria-hidden="true" />}
-            {(has('suivi') || has('confirmation')) && item('swap', c?.swap ?? 0, true)}
-          </>
+        ) : step === 'annules' ? (
+          item('annules', c?.annules ?? 0)
         ) : (
           item(tab, c?.livres ?? 0)
         )}
@@ -596,7 +595,9 @@ function SuiviFilters({ f, set, combined }: { f: SuiviF; set: (patch: Partial<Su
 }
 
 /** An agency's « Tous les vendeurs »: each seller's own lists (filters.options › boutiques, fanout.ts). */
-const useSellersOptions = (on: boolean) => useRpcFor('all', 'filters.options', {}, { enabled: on, staleTime: 5 * 60_000 }).data as unknown as AllOptions | undefined;
+/** (the same shape as « Toutes les boutiques »' lists: boutique by boutique) */
+type SellersOptions = NonNullable<ReturnType<typeof useAllOptions>>;
+const useSellersOptions = (on: boolean) => useRpcFor('all', 'filters.options', {}, { enabled: on, staleTime: 5 * 60_000 }).data as unknown as SellersOptions | undefined;
 
 /** The product, company and livreur of a « Tous les vendeurs » filter, seller by seller (allScope › byShop). */
 const sellersF = (f: SuiviF): AllF => ({ ...NO_ALLF, product: f.product, variant: f.variant, company: f.company, livreur: f.livreur });
@@ -803,7 +804,6 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
             {t('suivi.act.treat')}
           </button>
         )}
-        <SwapButton o={o} x={extraOf(o, extra)} onSwap={() => setDlg({ kind: 'swap', o })} />
       </div>
     );
   if (tab === 'enlivraison')
@@ -811,7 +811,6 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
       <div className="row nowrap px-sv-acts">
         {!treats ? null : o.followStatus === 'alert' ? <button type="button" className="btn small primary" onClick={() => setDlg({ kind: 'treat', o })}>{t('suivi.act.treat')}</button> :
           <button type="button" className="btn small" disabled={act.isPending} onClick={() => run(o, 'realert')}><Icon name="alert" /> {t('suivi.act.toAlert')}</button>}
-        <SwapButton o={o} x={extraOf(o, extra)} onSwap={() => setDlg({ kind: 'swap', o })} />
       </div>
     );
   if (tab === 'bloques' && treats)
@@ -823,19 +822,14 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
       </div>
     );
   // « Commandes sauvées » (the row's « traites »): delivered orders, nothing to press (the owner, 30 Nov 2026)
-  // Swap: every parcel a swap can take now; Annulés: a parcel the customer cancelled can be swapped from here too
-  if (tab === 'swap' || tab === 'annules') actions = (o) => <SwapButton o={o} x={extraOf(o, extra)} onSwap={() => setDlg({ kind: 'swap', o })} />;
+  // Swap (the owner, 1 Dec 2026): « Continuer dans ZR », Pilotix's own swap « bientôt »; Annulés: nothing any more (a
+  // parcel coming back cannot be saved: Terminé's rule)
+  if (tab === 'swap') actions = (o) => <SwapButton o={o} x={extraOf(o, extra)} />;
   // the same buttons on the cards (Réclamation on each alert, Swap on a parcel coming back), without opening them
   const cardAct = (o: ParcelRow): ReactNode => {
     if (!canHandle) return null;
-    if (isAlertTab(tab))
-      return (
-        <>
-          {!agency && <AlertClaim o={o} x={extraOf(o, extra)} onClaim={(toLivreur) => setDlg({ kind: 'claim', o, toLivreur })} />}
-          <SwapButton o={o} x={extraOf(o, extra)} onSwap={() => setDlg({ kind: 'swap', o })} />
-        </>
-      );
-    if (tab === 'annules' || tab === 'swap') return <SwapButton o={o} x={extraOf(o, extra)} onSwap={() => setDlg({ kind: 'swap', o })} />;
+    if (isAlertTab(tab)) return !agency ? <AlertClaim o={o} x={extraOf(o, extra)} onClaim={(toLivreur) => setDlg({ kind: 'claim', o, toLivreur })} /> : null;
+    if (tab === 'swap') return <SwapButton o={o} x={extraOf(o, extra)} stack />;
     return null;
   };
 
@@ -874,9 +868,8 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
             if (combined?.canWork && o.seller && !combined.canWork(o.seller.id)) return [];
             if (!canFollow) {
               if (!canHandle) return [];
-              const swapNow: ParcelAction[] = o.swapWay && !extraOf(o, extra)?.swapBlock && rightOn('act:suivi.swap') ? [{ key: 'swap', label: t('suivi.act.swap'), run: () => setDlg({ kind: 'swap', o }) }] : [];
-              if (isAlertTab(tab) && !agency && rightOn('act:suivi.claim')) return [{ key: 'claim', label: t('suivi.ph.claimBtn'), run: () => setDlg({ kind: 'claim', o, toLivreur: extraOf(o, extra)?.companyKind === 'own' }) }, ...swapNow];
-              if (isAlertTab(tab) || tab === 'annules' || tab === 'swap') return swapNow;
+              // (Pilotix's own swap « bientôt », 1 Dec 2026: Suivi › Swap sends to ZR)
+              if (isAlertTab(tab) && !agency && rightOn('act:suivi.claim')) return [{ key: 'claim', label: t('suivi.ph.claimBtn'), run: () => setDlg({ kind: 'claim', o, toLivreur: extraOf(o, extra)?.companyKind === 'own' }) }];
               return [];
             }
             const claim: ParcelAction = { key: 'claim', label: t('suivi.ph.claimBtn'), run: () => setDlg({ kind: 'claim', o, toLivreur: extraOf(o, extra)?.companyKind === 'own' }) };
@@ -884,12 +877,10 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
             if (tab === 'enlivraison') return [o.followStatus === 'alert'
               ? { key: 'treat', label: t('suivi.act.treat'), tone: 'main', run: () => setDlg({ kind: 'treat', o }) }
               : { key: 'realert', label: t('suivi.act.toAlert'), run: () => run(o, 'realert') }];
-            // ZR still takes a swap of it (the customer cancelled): « Swap » next to « Traiter »
-            const swapIt: ParcelAction[] = o.swapWay && !extraOf(o, extra)?.swapBlock && rightOn('act:suivi.swap') ? [{ key: 'swap', label: t('suivi.act.swap'), run: () => setDlg({ kind: 'swap', o }) }] : [];
+            // (Pilotix's own swap « bientôt », 1 Dec 2026: Suivi › Swap sends to ZR, from its cards)
             if (isAlertTab(tab))
-              return [{ key: 'treat', label: t('suivi.ph.treat'), tone: 'main', run: () => setDlg({ kind: 'treat', o }) }, ...(!agency && rightOn('act:suivi.claim') ? [claim] : []), ...swapIt];
+              return [{ key: 'treat', label: t('suivi.ph.treat'), tone: 'main', run: () => setDlg({ kind: 'treat', o }) }, ...(!agency && rightOn('act:suivi.claim') ? [claim] : [])];
             if (tab === 'bloques') return [{ key: 'stuck', label: t('suivi.stuck.btn'), tone: 'main', run: () => setDlg({ kind: 'stuck', o }) }];
-            if ((tab === 'swap' || tab === 'annules') && o.swapWay && !extraOf(o, extra)?.swapBlock && rightOn('act:suivi.swap')) return [{ key: 'swap', label: t('suivi.act.swap'), tone: 'main', run: () => setDlg({ kind: 'swap', o }) }];
             return [];
           };
           return (
@@ -1004,6 +995,8 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   const [bucket, setBucketState] = useState<string | null>(null);
   const setBucket = (k: string | null) => (setBucketState(k), setPage(1));
   const working = tab === 'alertes_new' || tab === 'alertes_encours' || tab === 'erreurs';
+  // Suivi › Swap's lines open too (their history, Relivrer · Annuler · Modifier), never given to agents from there
+  const opensHere = working || tab === 'swap';
   const showAssign = working && (managesAgents(session) || !!session?.profile.agencyLead);
   // « Attribuer » (the owner, 26 Nov 2026: like Confirmation's, in Nouvelles alertes and En cours): the managers tick
   // alerts and give them to a suivi agent (a phone: « Sélectionner », then the bar at the bottom)
@@ -1168,7 +1161,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   const works = canFollow && treats;
   const h: ClairHandlers = {
     onOpen: (o) => {
-      if (!working) return openOrder(o.id, o.seller?.id);
+      if (!opensHere) return openOrder(o.id, o.seller?.id);
       setMenu(false);
       setOpenKey((k) => (k === parcelKey(o) ? null : parcelKey(o)));
     },
@@ -1179,8 +1172,13 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   const pick = async (o: ParcelRow, k: StatusKey) => {
     if (k === 'no_answer' || k === 'busy') {
       try {
-        await rpc('suivi.callResult', { id: o.id, result: k }, o.seller?.id);
-        toast(t(`suivi.clair.done.${k}`, { ref: o.ref }), 'ok');
+        const r = await rpc('suivi.callResult', { id: o.id, result: k }, o.seller?.id);
+        // the last « Pas de réponse » cancelled the alert by itself (the owner, 1 Dec 2026): it leaves the list — back,
+        // or in Swap while ZR still takes it
+        if (r.cancelled) {
+          toast(t(r.cancelled.swap ? 'suivi.clair.done.autoSwap' : 'suivi.clair.done.autoCancel', { ref: o.ref, n: r.cancelled.tries }), 'ok', 8000);
+          setOpenKey(null);
+        } else toast(t(`suivi.clair.done.${k}`, { ref: o.ref }), 'ok');
         void qc.invalidateQueries();
       } catch (e: any) {
         toast(e?.message ?? String(e), 'bad');
@@ -1225,6 +1223,8 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       {phone && <ClairCounters tab={tab} counts={q.data?.buckets} value={bucket} onPick={setBucket} />}
       <ClairFilters f={f} set={setFilter} phone={phone} all={!!allSellers} />
       {!phone && <ClairCounters tab={tab} counts={q.data?.buckets} value={bucket} onPick={setBucket} />}
+      {/* Suivi › Swap (1 Dec 2026): what is here, and where a parcel goes once swapped */}
+      {tab === 'swap' && <p className="svc-swhint">{t('suivi.swapZr.hint')}</p>}
       {phone && showAssign && (picking || rows.length > 0) && (
         <div className="pxp-sum">
           <PickToggle
@@ -1264,7 +1264,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
           h={h}
           pick={pickOf}
           open={(o) =>
-            o.followStatus === 'alert' || xOf(o)?.bucket === 'zr' ? (
+            o.followStatus === 'alert' || xOf(o)?.bucket === 'zr' || tab === 'swap' ? (
               <ParcelScope order={o}>
                 <AlertPanel
                   o={o}
@@ -1294,7 +1294,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       {q.data && <Pager page={page} pageSize={100} total={q.data.total} onPage={setPage} />}
       {/* the demo's carrier simulation: after the list (the counters and the lines come first) */}
       {!agency && <DemoCourier rows={rows} />}
-      {phone && opened && working && (
+      {phone && opened && opensHere && (
         <ParcelScope order={opened}><ParcelPage
           o={opened}
           x={xOf(opened)}
@@ -1397,14 +1397,11 @@ function AlertClaim({ o, x, onClaim }: { o: Order; x?: Extra; onClaim: (toLivreu
 /** « Swap » on a parcel the customer cancelled: with ZR while ZR takes a swap (« Commande annulée » or « Ne répond pas 3 »,
  *  before its return — ZR makes it by API in one click), with the others on a parcel coming back. Not while the owner's
  *  rule says not yet (`swapBlock`: the customer did not cancel and the team's calls are not all made, 30 Nov 2026). */
-function SwapButton({ o, x, onSwap }: { o: Order; x?: PSaved | null; onSwap: () => void }) {
-  const { t } = useTranslation();
-  if (!o.swapWay || x?.swapBlock || !rightOn('act:suivi.swap')) return null;
-  return (
-    <button type="button" className="btn small primary nowrap" style={{ whiteSpace: 'nowrap' }} onClick={onSwap}>
-      {t('suivi.act.swap')}
-    </button>
-  );
+/** Swap on a parcel of the older lists (« Toutes les boutiques »): as Suivi › Swap — « Continuer dans ZR », Pilotix's own
+ *  swap « bientôt » (the owner, 1 Dec 2026), only while ZR takes it. */
+function SwapButton({ o, x, stack }: { o: Order; x?: PSaved | null; stack?: boolean }) {
+  if (o.swapWay !== 'api' || x?.swapBlock || !rightOn('act:suivi.swap')) return null;
+  return <SwapInZr o={o} stack={stack} />;
 }
 
 /** Below the swap list: parcels already swapped, with « Copier pour ZR ». */

@@ -429,6 +429,9 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   // a tracking number, not an order: the action itself looks for it among the person's own parcels (queueSql), and its
   // orders to swap with are the agency's own (swapCandidates)
   'suivi.zrSwapCard': free,
+  // the bubble's « Relire chez ZR », and a swap just made in ZR's « Swaps » put on its new order at once — paid to who
+  // made it (catchSwapSeen): one of the agency's parcels read again from its company
+  'delivery.syncOne': order('orderId'),
   'suivi.swap': swapPair,
   'suivi.swapTarget': order('id'),
   'suivi.unswap': order('id'),
