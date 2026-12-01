@@ -270,6 +270,10 @@
   "P1-01": {
    "hash": "9685db75dba0",
    "words": "A trap alarm: tells you when someone takes your app apart to copy it"
+  },
+  "P1-02": {
+   "hash": "c253a0791a67",
+   "words": "A package guard: no fake or freshly hacked package gets into Pilotix"
   }
  },
  "decisions": {
