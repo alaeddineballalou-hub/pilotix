@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { proc, forbidden, bad, notFound } from '../rpc';
-import { agentPlanTask, expandRoles, simulateManagementPlan, validatePriceBrackets } from '@pilotix/shared';
+import { agentPlanTask, expandRoles, PLAN_LIMITS, simulateManagementPlan, validatePriceBrackets } from '@pilotix/shared';
 
 import { agencyAdmin, agencyAgentScores, agencyPayroll, billingTargets, json, period, proposeBilling } from './planledger';
 
-const Amount = z.number().finite().min(0).max(10_000_000);
-const Pct = z.number().finite().min(0).max(100);
+const Amount = z.number().finite().min(0).max(PLAN_LIMITS.amountMax);
+const Pct = z.number().finite().min(0).max(PLAN_LIMITS.percentMax);
 const Config = z.object({
   agentTask: z.enum(['confirmation','suivi','superviseur','depot']).optional(),
   method: z.enum(['none','fixed','percent','tier']),
@@ -13,9 +13,9 @@ const Config = z.object({
   rate: Amount,
   tiers: z.tuple([Amount,Amount,Amount]),
   thresholds: z.tuple([Amount,Amount]).optional(),
-  ranges: z.array(z.object({from:z.number().int().min(0),to:z.number().int().min(0).nullable(),amount:Amount})).min(1).max(100).optional(),
+  ranges: z.array(z.object({from:z.number().int().min(0),to:z.number().int().min(0).nullable(),amount:Amount})).min(1).max(PLAN_LIMITS.rangesMax).optional(),
   monthly: Amount,
-  bonus: z.object({ enabled:z.boolean(),threshold:z.number().int().min(0).max(1_000_000),amount:Amount }),
+  bonus: z.object({ enabled:z.boolean(),threshold:z.number().int().min(0).max(PLAN_LIMITS.bonusThresholdMax),amount:Amount }),
   upsell: z.object({ enabled:z.boolean(),method:z.enum(['double','qty','fixed','percent']),rate:Amount,trigger:z.enum(['confirmed','delivered']),ruleVersion:z.literal(2).optional() }),
 }).strict();
 const Kind = z.enum(['billing','agent']);
@@ -79,7 +79,7 @@ export const managementPlanProcs = {
     return { blockedPlanIds,historicPlanIds,plans: plans.map(p=>({id:Number(p.id),kind:p.kind,name:p.name,configuration:typeof p.configuration==='string'?JSON.parse(p.configuration):p.configuration,active:p.active})),
       assignments:assignments.map(a=>({targetKind:a.target_kind as string,targetId:Number(a.target_id),planId:Number(a.plan_id)})) };
   }),
-  'management.planSave': proc([], z.object({ id:Id.optional(),kind:Kind,name:z.string().trim().min(1).max(100),configuration:Config }), async (ctx,i) => {
+  'management.planSave': proc([], z.object({ id:Id.optional(),kind:Kind,name:z.string().trim().min(1).max(PLAN_LIMITS.nameMax),configuration:Config }), async (ctx,i) => {
     needSellerAdmin(ctx);
     const configuration = i.kind === 'agent' ? { ...i.configuration, agentTask: agentPlanTask(i.configuration) } : i.configuration;
     validPlan(configuration, i.kind);

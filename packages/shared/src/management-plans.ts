@@ -35,6 +35,22 @@ export interface ManagementSimulation {
   originalQty?: number;
   deliveredQty?: number;
 }
+/**
+ * Input limits of payment plans and bonuses, checked by the server (`management.planSave`, `management.bonus*`) and
+ * repeated as hints and checks by the web plan editors. One place: change a limit here only.
+ */
+export const PLAN_LIMITS = {
+  /** any amount in DA: rate, monthly, tier, bonus, upsell */
+  amountMax: 10_000_000,
+  /** a percent rate (main or upsell) */
+  percentMax: 100,
+  /** plan or bonus name length */
+  nameMax: 100,
+  /** price brackets of a tier plan */
+  rangesMax: 100,
+  /** orders needed for a bonus */
+  bonusThresholdMax: 1_000_000,
+} as const;
 export const agentPlanTask = (p: ManagementPlanConfig): AgentPlanTask => p.agentTask ?? 'confirmation';
 export function planPriceBrackets(p: ManagementPlanConfig): EditablePriceBracket[] {
   if(p.ranges) return p.ranges;
@@ -42,10 +58,10 @@ export function planPriceBrackets(p: ManagementPlanConfig): EditablePriceBracket
   return [{from:0,to:a-1,amount:p.tiers[0]},{from:a,to:b-1,amount:p.tiers[1]},{from:b,to:null,amount:p.tiers[2]}];
 }
 export function validatePriceBrackets(ranges: EditablePriceBracket[]): string|null {
-  if(!ranges.length || ranges.length>100) return 'Entre 1 et 100 tranches nécessaires';
+  if(!ranges.length || ranges.length>PLAN_LIMITS.rangesMax) return 'Entre 1 et 100 tranches nécessaires';
   for(let i=0;i<ranges.length;i++){
     const r=ranges[i];
-    if(!Number.isSafeInteger(r.from)||r.from<0||!Number.isFinite(r.amount)||r.amount<0||r.amount>10000000||
+    if(!Number.isSafeInteger(r.from)||r.from<0||!Number.isFinite(r.amount)||r.amount<0||r.amount>PLAN_LIMITS.amountMax||
       (r.to!==null&&(!Number.isSafeInteger(r.to)||r.to<r.from)))return 'Tranche invalide';
     if(i===0&&r.from!==0)return 'La première tranche commence à 0';
     if(i>0){const prev=ranges[i-1];if(prev.to===null)return 'Une tranche sans limite doit être la dernière';

@@ -232,8 +232,13 @@ and product checks for every confirmation × delivery status pair (same results 
   before multiplying (shared rounds after); for percent upsell pay.ts uses `round(price*rate/100) * extra units`, shared
   v2 uses `productPrice*rate/100 × upsells`; no legacy `incrementalValue` path; no trigger/task validation.
 - `shared/compensation.ts:86` `calculateCompensation`: a third model, used only by `core/test/compensation.test.ts`.
-- `web/pages/admin/AgencyPaymentPlans.tsx:250-262` `getPlanError` repeats the server zod limits of
-  `core/modules/managementplans.ts:7-19` (Agrees).
+- ~~`web/pages/admin/AgencyPaymentPlans.tsx` `getPlanError` repeats the server zod limits of
+  `core/modules/managementplans.ts`~~ **done (C-06c)**: the limits (amount 10 000 000 DA, percent 100, name 100, 100
+  brackets, bonus goal 1 000 000) live once in `shared/management-plans.ts › PLAN_LIMITS`; read by the zod schemas of
+  `managementplans.ts` and `bonusrules.ts`, `validatePriceBrackets`, and the web editors (`AgencyPaymentPlans.tsx`,
+  `ManagementPlans.tsx`, `agences/index.tsx` bonus request). Same limits, same messages; pinned by
+  `core/test/planlimits.test.ts`. The plan rules in `getPlanError` vs `managementplans.ts › validPlan` stay two copies
+  (the web checks a subset with its own words; the server decides).
 
 **Payable agent roles.** Canonical `shared/pay.ts:36` `payTasksOf` includes `depot`. **Differs** (no `depot`):
 `core/modules/bonusrules.ts:14`, `core/modules/managementplans.ts:110`, `core/modules/planledger.ts:226`.

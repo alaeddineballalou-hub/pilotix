@@ -1,6 +1,6 @@
 // Templates are separate from their immutable assignments and accepted seller contracts.
 import { useEffect, useState } from 'react';
-import { agentPlanTask, AgentPlanTask, DEFAULT_MANAGEMENT_PLAN, ManagementPlanConfig, simulateManagementPlan, planPriceBrackets } from '@pilotix/shared';
+import { agentPlanTask, AgentPlanTask, DEFAULT_MANAGEMENT_PLAN, ManagementPlanConfig, simulateManagementPlan, planPriceBrackets, PLAN_LIMITS } from '@pilotix/shared';
 import { useAction, useRpc } from '../../lib/query';
 import { PlanSummary } from './PlanSummary';
 import { BillLines } from '../agency/parts';
@@ -66,7 +66,7 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing' }: { age
     {editing&&p&&<section className="card">
       <h2>{editing.id?'Modifier':'Nouveau plan'} — {editing.name}</h2>
       <div className="agx-pe-grid">
-        <label className="field"><span className="lab">Nom du plan</span><input value={editing.name} maxLength={100} onChange={e=>{setEditing(x=>x?{...x,name:e.target.value}:x);setDirty(true)}} /></label>
+        <label className="field"><span className="lab">Nom du plan</span><input value={editing.name} maxLength={PLAN_LIMITS.nameMax} onChange={e=>{setEditing(x=>x?{...x,name:e.target.value}:x);setDirty(true)}} /></label>
         {kind==='agent'&&<label className="field"><span className="lab">Type de plan Agent Pay</span><select value={agentPlanTask(p)} onChange={e=>{
           const next=e.target.value as AgentPlanTask;
           const off={...p.upsell,enabled:false,rate:0,trigger:'delivered' as const,ruleVersion:2 as const};
@@ -79,7 +79,7 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing' }: { age
         {suiviPlan&&<p className="agx-note">Commande livrée · agent de suivi attribué à la commande uniquement.</p>}
         {task==='superviseur'&&<p className="agx-note">Commande livrée · chaque commande confirmée par son équipe (lui compris), selon le prix du produit.</p>}
         {task==='depot'&&<p className="agx-note">Commande préparée · la première personne qui la prépare.</p>}
-        {(p.method==='fixed'||p.method==='percent')&&<label className="field"><span className="lab">{p.method==='fixed'?'Tarif (DA)':'Pourcentage (%)'}</span><input style={FIELD} type="number" min={0} max={p.method==='percent'?100:10000000} value={p.rate} onChange={e=>change({rate:number(e.target.value)})}/></label>}
+        {(p.method==='fixed'||p.method==='percent')&&<label className="field"><span className="lab">{p.method==='fixed'?'Tarif (DA)':'Pourcentage (%)'}</span><input style={FIELD} type="number" min={0} max={p.method==='percent'?PLAN_LIMITS.percentMax:PLAN_LIMITS.amountMax} value={p.rate} onChange={e=>change({rate:number(e.target.value)})}/></label>}
         <label className="field"><span className="lab">{kind==='agent'?'Salaire mensuel (DA)':'Forfait mensuel client (DA)'}</span><input style={FIELD} type="number" min={0} value={p.monthly} onChange={e=>change({monthly:number(e.target.value)})}/></label>
       </div>
       {p.method==='tier'&&<fieldset className="agx-bonus"><legend>Tranches du prix produit</legend>
@@ -92,7 +92,7 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing' }: { age
             <button type="button" className="btn" disabled={brackets.length===1} onClick={()=>change({ranges:brackets.filter((_,j)=>j!==i).map((x,j,a)=>j===a.length-1?{...x,to:null}:x)})}>Supprimer</button>
           </div>)}
         </div>
-        <button type="button" className="btn" disabled={brackets.length>=100} onClick={()=>{const prev=brackets[brackets.length-1];const from=prev.from+10000;change({ranges:[...brackets.slice(0,-1),{...prev,to:from-1},{from,to:null,amount:0}]})}}>+ Ajouter une tranche</button>
+        <button type="button" className="btn" disabled={brackets.length>=PLAN_LIMITS.rangesMax} onClick={()=>{const prev=brackets[brackets.length-1];const from=prev.from+10000;change({ranges:[...brackets.slice(0,-1),{...prev,to:from-1},{from,to:null,amount:0}]})}}>+ Ajouter une tranche</button>
       </fieldset>}
             <fieldset className="agx-bonus"><legend><label><input type="checkbox" checked={p.bonus.enabled} onChange={e=>change({bonus:{...p.bonus,enabled:e.target.checked}})}/> Bonus optionnel</label></legend>
         {p.bonus.enabled&&<div className="agx-pe-grid"><label className="field"><span className="lab">Objectif : nombre d'opérations</span><input type="number" min={0} value={p.bonus.threshold} onChange={e=>change({bonus:{...p.bonus,threshold:number(e.target.value)}})}/></label><label className="field"><span className="lab">Prime unique (DA)</span><input type="number" min={0} value={p.bonus.amount} onChange={e=>change({bonus:{...p.bonus,amount:number(e.target.value)}})}/></label></div>}

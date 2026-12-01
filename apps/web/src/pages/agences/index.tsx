@@ -3,7 +3,7 @@
 // one (an agency: tasks and products; a marketer: products, and ad sets to its people in Marketing › Marketer), its
 // prices (set by the agency or the marketer: accept new ones or end), its people, the month's numbers and its payment
 // requests.
-import { AgencyCounts, AgencyLinkInfo, AgencyTask, NO_COUNTS, PartnerKind } from '@pilotix/shared';
+import { AgencyCounts, AgencyLinkInfo, AgencyTask, NO_COUNTS, PartnerKind, PLAN_LIMITS } from '@pilotix/shared';
 import { FormEvent, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Out, rpc } from '../../lib/backend';
@@ -483,16 +483,16 @@ function AgencyDetail({ id, kind }: { id: number; kind: PartnerKind }) {
           <p className="muted">Vous proposez l'objectif et le montant. L'agence accepte ou refuse ; si elle accepte, elle choisit séparément le bonus à offrir à son agent.</p>
         </div><span className="ppm-pill">Demande vendeur</span></div>
         <div className="ppm-grid">
-          <label className="field"><span className="lab">Nom du bonus</span><input maxLength={100} value={bonusName} onChange={e=>setBonusName(e.target.value)} placeholder="Bonus objectif livraison"/></label>
+          <label className="field"><span className="lab">Nom du bonus</span><input maxLength={PLAN_LIMITS.nameMax} value={bonusName} onChange={e=>setBonusName(e.target.value)} placeholder="Bonus objectif livraison"/></label>
           <label className="field"><span className="lab">Opérations</span>
             <select value={bonusEvent} onChange={e=>setBonusEvent(e.target.value as 'confirmed'|'delivered')}>
               <option value="confirmed">Commandes confirmées</option><option value="delivered">Commandes livrées</option>
             </select></label>
-          <label className="field"><span className="lab">Objectif (opérations)</span><input type="number" min={1} max={1000000} value={bonusGoal} onChange={e=>setBonusGoal(e.target.value)}/></label>
-          <label className="field"><span className="lab">Montant proposé à l'agence (DA)</span><input type="number" min={1} max={10000000} value={bonusAmount} onChange={e=>setBonusAmount(e.target.value)}/></label>
+          <label className="field"><span className="lab">Objectif (opérations)</span><input type="number" min={1} max={PLAN_LIMITS.bonusThresholdMax} value={bonusGoal} onChange={e=>setBonusGoal(e.target.value)}/></label>
+          <label className="field"><span className="lab">Montant proposé à l'agence (DA)</span><input type="number" min={1} max={PLAN_LIMITS.amountMax} value={bonusAmount} onChange={e=>setBonusAmount(e.target.value)}/></label>
         </div>
         <button className="btn primary" type="button"
-          disabled={requestBonus.isPending||!bonusName.trim()||!Number.isSafeInteger(Number(bonusGoal))||Number(bonusGoal)<1||Number(bonusGoal)>1000000||!Number.isSafeInteger(Number(bonusAmount))||Number(bonusAmount)<1||Number(bonusAmount)>10000000}
+          disabled={requestBonus.isPending||!bonusName.trim()||!Number.isSafeInteger(Number(bonusGoal))||Number(bonusGoal)<1||Number(bonusGoal)>PLAN_LIMITS.bonusThresholdMax||!Number.isSafeInteger(Number(bonusAmount))||Number(bonusAmount)<1||Number(bonusAmount)>PLAN_LIMITS.amountMax}
           onClick={()=>requestBonus.mutate({linkId:id,name:bonusName.trim(),trigger:bonusEvent,threshold:Number(bonusGoal),amount:Number(bonusAmount)})}>
           Envoyer la demande de bonus
         </button>

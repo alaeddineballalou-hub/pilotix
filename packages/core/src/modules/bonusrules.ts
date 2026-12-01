@@ -3,10 +3,11 @@ import { z } from 'zod';
 import { proc, bad, forbidden, notFound } from '../rpc';
 import { agencyAdmin } from './planledger';
 import { num } from '../db';
+import { PLAN_LIMITS } from '@pilotix/shared';
 
 const Id=z.number().int().positive();
-const Amount=z.number().int().min(0).max(10000000);
-const PositiveAmount=z.number().int().min(1).max(10000000);
+const Amount=z.number().int().min(0).max(PLAN_LIMITS.amountMax);
+const PositiveAmount=z.number().int().min(1).max(PLAN_LIMITS.amountMax);
 const Kind=z.enum(['billing','agent']);
 const Trigger=z.enum(['confirmed','delivered']);
 const Target=z.enum(['seller','agent']);
@@ -52,8 +53,8 @@ export const bonusProcs={
         agentName:String(r.agent_name),name:String(r.name),amount:num(r.amount)}))};
   }),
   /** Seller creates a proposal, not the agency. Nothing is billable until the agency accepts. */
-  'partners.requestBonus':proc([],z.object({linkId:Id,name:z.string().trim().min(1).max(100),
-    trigger:Trigger,threshold:z.number().int().min(1).max(1000000),amount:PositiveAmount}),async(ctx,i)=>{
+  'partners.requestBonus':proc([],z.object({linkId:Id,name:z.string().trim().min(1).max(PLAN_LIMITS.nameMax),
+    trigger:Trigger,threshold:z.number().int().min(1).max(PLAN_LIMITS.bonusThresholdMax),amount:PositiveAmount}),async(ctx,i)=>{
     if(!ctx.session.isAdmin||ctx.shop?.kind!=='store'||!ctx.t)throw forbidden('Réservé au vendeur du contrat');
     const t=ctx.t;
     const l=(await t.platform.query("SELECT l.id,s.schema_name FROM platform.agency_links l JOIN platform.shops s ON s.id=l.agency_id WHERE l.id=$1 AND l.store_id=$2 AND l.status='active' AND s.kind='agency'",[i.linkId,ctx.shop.id]))[0];
@@ -138,8 +139,8 @@ export const bonusProcs={
       threshold:num(b.threshold),amount:num(b.amount)}))};
   }),
   // Legacy CRUD is limited to already existing bonuses. New proposals MUST originate from sellers.
-  'management.bonusSave':proc([],z.object({id:Id.optional(),kind:Kind,name:z.string().trim().min(1).max(100),
-    trigger:Trigger,threshold:z.number().int().min(1).max(1000000),amount:Amount}),async(ctx,i)=>{
+  'management.bonusSave':proc([],z.object({id:Id.optional(),kind:Kind,name:z.string().trim().min(1).max(PLAN_LIMITS.nameMax),
+    trigger:Trigger,threshold:z.number().int().min(1).max(PLAN_LIMITS.bonusThresholdMax),amount:Amount}),async(ctx,i)=>{
     agencyAdmin(ctx);
     throw bad('Les nouveaux bonus sont demandés par le vendeur; affectez ensuite une prime aux agents');
   }),

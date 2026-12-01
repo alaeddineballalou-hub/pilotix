@@ -1,6 +1,6 @@
 // Payment plans workspace for the Confirmation Agency. Templates, bonuses and assignments are separate.
 import { useEffect, useState } from 'react';
-import { agentPlanTask, DEFAULT_MANAGEMENT_PLAN, expandRoles, planPriceBrackets, simulateManagementPlan, type ManagementPlanConfig, type Role, validatePriceBrackets } from '@pilotix/shared';
+import { agentPlanTask, DEFAULT_MANAGEMENT_PLAN, expandRoles, PLAN_LIMITS, planPriceBrackets, simulateManagementPlan, type ManagementPlanConfig, type Role, validatePriceBrackets } from '@pilotix/shared';
 import { useAction, useRpc } from '../../lib/query';
 import { BillLines } from '../agency/parts';
 import { PlanSummary } from './PlanSummary';
@@ -92,7 +92,7 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
         {!planLinked&&planHistorical&&<p className="agx-note">Ancien contrat : la tarification peut être archivée ; les factures passées restent intactes.</p>}
         {legacyReadOnly&&selectedPlan&&<div className="agx-note"><b>Conditions historiques acceptées (non modifiables)</b><PlanSummary plan={selectedPlan.configuration}/></div>}
         <div className="ppm-grid">
-          <label className="field"><span className="lab">Nom du plan</span><input disabled={!canEdit} maxLength={100} value={editing.name} onChange={e=>setEditing(p=>p?{...p,name:e.target.value}:p)}/></label>
+          <label className="field"><span className="lab">Nom du plan</span><input disabled={!canEdit} maxLength={PLAN_LIMITS.nameMax} value={editing.name} onChange={e=>setEditing(p=>p?{...p,name:e.target.value}:p)}/></label>
           {tab==='agent'&&<label className="field"><span className="lab">Type de plan Agent Pay</span><select disabled={!canEdit} value={agentPlanTask(editing.configuration)} onChange={e=>{
             const task=e.target.value as 'confirmation'|'suivi';
             patch({agentTask:task,...(task==='suivi'?{trigger:'delivered',upsell:{...editing.configuration.upsell,enabled:false,rate:0,trigger:'delivered',ruleVersion:2}}:{})});
@@ -103,7 +103,7 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
             <option value="confirmed">Commande confirmée</option><option value="delivered">Commande livrée</option></select></label>}
           {suiviPlan&&<p className="agx-note">Une commission par commande livrée attribuée à cet agent en suivi.</p>}
           {(editing.configuration.method==='fixed'||editing.configuration.method==='percent')&&<label className="field"><span className="lab">{editing.configuration.method==='fixed'?(suiviPlan?'Prime fixe / commande livrée (DA)':'Prime fixe / opération (DA)'):'Prime (% du prix unitaire produit)'}</span>
-            <input disabled={!canEdit} type="number" min={0} max={editing.configuration.method==='percent'?100:10000000} value={editing.configuration.rate} onChange={e=>patch({rate:nn(e.target.value)})}/></label>}
+            <input disabled={!canEdit} type="number" min={0} max={editing.configuration.method==='percent'?PLAN_LIMITS.percentMax:PLAN_LIMITS.amountMax} value={editing.configuration.rate} onChange={e=>patch({rate:nn(e.target.value)})}/></label>}
           <label className="field"><span className="lab">{tab==='agent'?'Salaire fixe mensuel (DA)':'Forfait mensuel vendeur (DA)'}</span>
             <input disabled={!canEdit} type="number" min={0} value={editing.configuration.monthly} onChange={e=>patch({monthly:nn(e.target.value)})}/></label>
         </div>
@@ -118,7 +118,7 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
               <label className="field"><span className="lab">Prime (DA)</span><input type="number" min={0} disabled={!canEdit} value={t.amount} onChange={e=>patch({ranges:all.map((x,j)=>j===i?{...x,amount:nn(e.target.value)}:x)})}/></label>
             </div>
           </div>)}
-          <button type="button" className="btn ppm-add" disabled={!canEdit||planPriceBrackets(editing.configuration).length>=100} onClick={()=>patch({ranges:addRange(planPriceBrackets(editing.configuration))})}>+ Ajouter un palier</button>
+          <button type="button" className="btn ppm-add" disabled={!canEdit||planPriceBrackets(editing.configuration).length>=PLAN_LIMITS.rangesMax} onClick={()=>patch({ranges:addRange(planPriceBrackets(editing.configuration))})}>+ Ajouter un palier</button>
         </div>}
         {!suiviPlan&&<div className="ppm-section">
           <div className="ppm-row"><h3>Prime Upsell</h3><span className="ppm-pill">{legacyReadOnly?'Conditions historiques':'Livrée uniquement'}</span></div>
@@ -130,7 +130,7 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
               </label>)}</div>
             {(editing.configuration.upsell.method==='percent'||editing.configuration.upsell.method==='fixed')&&
               <label className="field ppm-input"><span className="lab">{editing.configuration.upsell.method==='percent'?'Pourcentage du prix unitaire (%)':'Montant fixe upsell (DA)'}</span>
-                <input type="number" disabled={!canEdit} min={0} max={editing.configuration.upsell.method==='percent'?100:10000000} value={editing.configuration.upsell.rate} onChange={e=>patch({upsell:{...editing.configuration.upsell,rate:nn(e.target.value)}})}/></label>}
+                <input type="number" disabled={!canEdit} min={0} max={editing.configuration.upsell.method==='percent'?PLAN_LIMITS.percentMax:PLAN_LIMITS.amountMax} value={editing.configuration.upsell.rate} onChange={e=>patch({upsell:{...editing.configuration.upsell,rate:nn(e.target.value)}})}/></label>}
             <p className="agx-note">{editing.configuration.upsell.method==='double'?'Double : si QTY livrée > QTY initiale, total = 2 × commission normale.':' '}
               {editing.configuration.upsell.method==='qty'?'QTY : prime supplémentaire = (QTY livrée − QTY initiale) × commission normale.':''}
               {editing.configuration.upsell.method==='percent'?'Pourcentage : prime supplémentaire = prix UNITAIRE produit × taux / 100. Jamais sur le total de commande.':''}
@@ -190,11 +190,11 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
                 {agentRows.filter(u=>!offers.some(o=>o.sellerBonusId===r.id&&o.agentId===u.id)).map(u=><option key={u.id} value={u.id}>{u.name}</option>)}
               </select></label>
             <label className="field"><span className="lab">Prime pour cet agent (DA)</span>
-              <input type="number" min={1} max={10000000} value={bonusOfferValues[r.id]?.amount??''}
+              <input type="number" min={1} max={PLAN_LIMITS.amountMax} value={bonusOfferValues[r.id]?.amount??''}
                 onChange={e=>setBonusOfferValues(v=>({...v,[r.id]:{...v[r.id],agentId:v[r.id]?.agentId??'',amount:e.target.value}}))}/></label>
           </div>
           <button className="btn primary" type="button"
-            disabled={offerBonus.isPending||!bonusOfferValues[r.id]?.agentId||!Number.isSafeInteger(Number(bonusOfferValues[r.id]?.amount))||Number(bonusOfferValues[r.id]?.amount)<1||Number(bonusOfferValues[r.id]?.amount)>10000000}
+            disabled={offerBonus.isPending||!bonusOfferValues[r.id]?.agentId||!Number.isSafeInteger(Number(bonusOfferValues[r.id]?.amount))||Number(bonusOfferValues[r.id]?.amount)<1||Number(bonusOfferValues[r.id]?.amount)>PLAN_LIMITS.amountMax}
             onClick={()=>offerBonus.mutate({linkId:r.linkId,bonusId:r.id,agentId:Number(bonusOfferValues[r.id].agentId),amount:Number(bonusOfferValues[r.id].amount)})}>
             Offrir ce bonus à l'agent
           </button>
@@ -250,12 +250,12 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
 function getPlanError(p:ManagementPlanConfig,name:string) {
   if(p.agentTask==='suivi'&&p.trigger!=='delivered')return 'Un plan de suivi est rémunéré à la livraison';
   if(p.agentTask==='suivi'&&p.upsell.enabled)return 'Les plans de suivi ne comptent pas les upsells';
-  if(!name.trim()||name.length>100)return 'Nom obligatoire (maximum 100 caractères)';
-  if([p.rate,p.monthly,p.upsell.rate,...planPriceBrackets(p).map(t=>t.amount)].some(v=>!Number.isFinite(v)||v<0||v>10000000))return 'Montant invalide (0 à 10 000 000 DA)';
-  if(p.method==='percent'&&p.rate>100)return 'Pourcentage supérieur à 100 %';
+  if(!name.trim()||name.length>PLAN_LIMITS.nameMax)return `Nom obligatoire (maximum ${PLAN_LIMITS.nameMax} caractères)`;
+  if([p.rate,p.monthly,p.upsell.rate,...planPriceBrackets(p).map(t=>t.amount)].some(v=>!Number.isFinite(v)||v<0||v>PLAN_LIMITS.amountMax))return `Montant invalide (0 à ${String(PLAN_LIMITS.amountMax).replace(/\B(?=(\d{3})+(?!\d))/g,' ')} DA)`;
+  if(p.method==='percent'&&p.rate>PLAN_LIMITS.percentMax)return `Pourcentage supérieur à ${PLAN_LIMITS.percentMax} %`;
   if(p.method==='tier'){const err=validatePriceBrackets(planPriceBrackets(p));if(err)return err}
   if(p.upsell.enabled&&['double','qty'].includes(p.upsell.method)&&p.method==='none')return 'Double / QTY nécessite une commission principale';
-  if(p.upsell.enabled&&p.upsell.method==='percent'&&p.upsell.rate>100)return 'Pourcentage upsell supérieur à 100 %';
+  if(p.upsell.enabled&&p.upsell.method==='percent'&&p.upsell.rate>PLAN_LIMITS.percentMax)return `Pourcentage upsell supérieur à ${PLAN_LIMITS.percentMax} %`;
   if(p.upsell.enabled&&p.upsell.trigger!=='delivered')return 'Upsell toujours à la livraison';
   try{simulateManagementPlan(p,{productPrice:16950,operations:1,upsells:1,incrementalValue:1000,originalQty:1,deliveredQty:2})}catch(e){return e instanceof Error?e.message:'Configuration invalide'}
   return '';
