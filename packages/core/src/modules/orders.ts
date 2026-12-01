@@ -1905,7 +1905,15 @@ export async function setFollow(
   ctx: Ctx,
   input: z.infer<typeof FollowInput>,
   /** courier: given by the delivery company `by` (« ZR »), its own words per parcel in `courierNotes` */
-  opts: { system?: boolean; courier?: boolean; by?: string | null; expect?: Map<number, string | null>; courierNotes?: ReadonlyMap<number, string> } = {},
+  opts: {
+    system?: boolean;
+    courier?: boolean;
+    by?: string | null;
+    expect?: Map<number, string | null>;
+    courierNotes?: ReadonlyMap<number, string>;
+    /** kept on the history line's data, to tell it apart later (suivi.healOpenClaims: `{ healed: true }`) */
+    mark?: Record<string, unknown>;
+  } = {},
 ) {
   if (!canSetFollow(ctx.session.roles, input.status)) throw forbidden('Vous ne pouvez pas mettre ce statut de livraison');
   const me = ctx.session.profile.id;
@@ -2036,7 +2044,7 @@ export async function setFollow(
       // what the step replaces (« ↶ Annuler » puts it back) and whether the delivery company gave it (never undone here)
       // (delivered again: its first delivery's time, put back if this one is undone)
       const prev = { sub: cur.sub_status ?? null, fa: numOrNull(cur.follow_agent_id), lv: numOrNull(cur.livreur_id), tr: cur.tracking ?? null, cbh: !!cur.cancel_by_hand, ...(redeliver ? { da: iso(cur.delivered_at) } : {}) };
-      await addEvent(tx, oid, me, 'follow_status', from, to, [input.reason, opts.courierNotes?.get(oid) ?? input.note].filter(Boolean).join(' — ') || null, opts.courier ? { prev, courier: true, ...(opts.by ? { by: opts.by } : {}) } : { prev });
+      await addEvent(tx, oid, me, 'follow_status', from, to, [input.reason, opts.courierNotes?.get(oid) ?? input.note].filter(Boolean).join(' — ') || null, opts.courier ? { prev, courier: true, ...(opts.by ? { by: opts.by } : {}) } : { prev, ...(opts.mark ?? {}) });
       // the livreur corrected his own « Livrée » (a tap by mistake): said plainly in the history
       if (fixed) await addEvent(tx, oid, me, 'note', null, 'event', `Correction du livreur : pas livrée finalement${input.reason ? ` (${input.reason})` : ''}`, { livreurFix: true });
       if (to === 'cancelled' && from === 'to_prepare') await releasePicked(tx, oid);

@@ -1702,7 +1702,7 @@ export const deliveryProcs = {
       payments,
       steps,
       ...(oldNotes ? { oldNotes } : {}),
-      ...(reopened?.healed.length || reopened?.refused.length ? { reopened } : {}),
+      ...(reopened?.healed.length || reopened?.refused.length || reopened?.errors.length ? { reopened } : {}),
     };
   }),
 

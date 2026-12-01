@@ -1520,13 +1520,16 @@ export async function stuckParcels(ctx: Ctx, ids?: number[], free = false): Prom
  * The double check (the owner, 1 Dec 2026, PX1403: « Pilotix should always double check, nothing should stuck — only no
  * action done or ZR refuse it »). A parcel back in Nouvelles alertes only because the company answered « already an
  * open claim » to its « Relivrer » was never refused: the company already has a réclamation open on it. The server's
- * full courier sync (every 30 minutes) finds them, sends that « Relivrer » réclamation again (it now joins the open
- * one), and unless the company really refuses it this time, puts the parcel back on the road as « Relivrer » left it,
- * in the name of the person who pressed it (it stays his « Commandes sauvées »). Left alone: a new alert from the
- * company since, or a person who worked on the alert since. `healed` / `refused`: the orders' numbers.
+ * full courier sync (every 30 minutes) finds them and sends that « Relivrer » réclamation again (it now joins the open
+ * one). Unless the company really refuses it this time, the parcel goes back on the road as « Relivrer » left it, in
+ * the name of the person who pressed it (it stays his « Commandes sauvées »), its history line marked `healed`.
+ * Left alone: a new alert from the company since, a person's work on the alert (checked again just before), an alert
+ * with no « Relivrer » réclamation or nobody who pressed it, one the company really refused (never sent again: no
+ * loop). One that cannot be found open at the company still leaves the alerts (it is open there), saying its message
+ * is not in it: the réclamation keeps « à renvoyer ». `healed` / `refused`: the orders' numbers; `errors`: per order.
  */
-export async function healOpenClaims(ctx: Ctx): Promise<{ healed: string[]; refused: string[] }> {
-  const out = { healed: [] as string[], refused: [] as string[] };
+export async function healOpenClaims(ctx: Ctx): Promise<{ healed: string[]; refused: string[]; errors: string[] }> {
+  const out = { healed: [] as string[], refused: [] as string[], errors: [] as string[] };
   if (!ctx.server) return out;
   const rows = await ctx.db.query(
     `SELECT o.id, o.ref, a.at AS alert_at, a.note, co.name AS company
@@ -1539,38 +1542,49 @@ export async function healOpenClaims(ctx: Ctx): Promise<{ healed: string[]; refu
       ORDER BY a.at LIMIT 50`,
     [new Date(ctx.now() - 30 * DAY).toISOString()],
   );
+  // a person's work on the alert since it came (looked at again just before it is moved)
+  const worked = async (id: number, at: string) =>
+    (await ctx.db.query(`SELECT 1 FROM orders o WHERE o.id = $1 AND EXISTS (SELECT 1 FROM (${actedAtSql('o')}) w WHERE w.at > $2)`, [id, at])).length > 0;
   for (const r of rows) {
     if (!OPEN_CLAIM.test(String(r.note ?? ''))) continue;
     const id = num(r.id);
+    const ref = String(r.ref);
     const at = iso(r.alert_at);
-    // its « Relivrer » réclamation (the last one, made before that alert), sent again: it joins the open one now
-    const c = (await ctx.db.query(`SELECT id, created_by, ext_id FROM claims WHERE order_id = $1 AND reason = 'relivrer' AND created_at <= $2 ORDER BY id DESC LIMIT 1`, [id, at]))[0];
-    let claim: Claim | null = null;
-    if (c && !c.ext_id)
-      try {
-        claim = await pushClaim(ctx, num(c.id), null);
-      } catch {
-        /* sent again at the next check */
-        continue;
-      }
-    // the company says no this time, for another reason: a real refusal, the alert stays
-    if (claim?.extError && !OPEN_CLAIM.test(claim.extError)) {
-      out.refused.push(String(r.ref));
-      continue;
+    try {
+      // the same lock as a réclamation made on the order: never two at once (a person's, or a « Synchroniser » meanwhile)
+      await withActionLock(ctx.db, `claim:order:${id}`, ctx.session.profile.id, 'Réclamation déjà en cours d’envoi pour cette commande', async () => {
+        // its « Relivrer » réclamation (the last one before that alert), still as the company answered it then: one
+        // the company really refused since is never sent again
+        const c = (await ctx.db.query(`SELECT id, created_by, ext_id, ext_error FROM claims WHERE order_id = $1 AND reason = 'relivrer' AND created_at <= $2 ORDER BY id DESC LIMIT 1`, [id, at]))[0];
+        if (!c || (!c.ext_id && !OPEN_CLAIM.test(String(c.ext_error ?? '')))) return;
+        // who pressed « Relivrer »: its réclamation's author, else the « Résolu » motif's; nobody: never the admin's
+        const who =
+          numOrNull(c.created_by) ??
+          numOrNull((await ctx.db.query(`SELECT user_id FROM order_events WHERE order_id = $1 AND kind = 'suivi_motif' AND from_value = 'resolved' AND at <= $2 ORDER BY at DESC, id DESC LIMIT 1`, [id, at]))[0]?.user_id);
+        if (!who) return;
+        const claim = c.ext_id ? await getClaim(ctx.db, num(c.id)) : await pushClaim(ctx, num(c.id), null);
+        // the company says no this time, for another reason: a real refusal, the alert stays (its réclamation says why)
+        if (claim.extError && !OPEN_CLAIM.test(claim.extError)) {
+          out.refused.push(ref);
+          return;
+        }
+        if (await worked(id, at)) return;
+        const company = (r.company as string | null) ?? 'La société';
+        const note = claim.extId
+          ? `Pilotix a revérifié : ${company} a déjà une réclamation ouverte sur ce colis, la relance y est — retour en livraison`
+          : `Pilotix a revérifié : ${company} a déjà une réclamation ouverte sur ce colis, mais le message n’y est pas (à renvoyer depuis ${claim.ref}) — retour en livraison`;
+        const as: Ctx = { ...ctx, session: { ...ctx.session, profile: { ...ctx.session.profile, id: who } } };
+        await setFollow(as, FollowInput.parse({ ids: [id], status: 'out_for_delivery', subStatus: 'alert_traitee', note }), { system: true, expect: new Map([[id, 'alert']]), mark: { healed: true } });
+        const now = (await ctx.db.query('SELECT follow_status, sub_status FROM orders WHERE id = $1', [id]))[0];
+        if (now?.follow_status === 'out_for_delivery' && now.sub_status === 'alert_traitee') {
+          out.healed.push(ref);
+          ctx.emit({ type: 'order', id });
+        }
+      });
+    } catch (e: any) {
+      // one order never stops the others (tried again at the next check)
+      out.errors.push(`${ref} : ${String(e?.message ?? 'Erreur').slice(0, 200)}`);
     }
-    // who pressed « Relivrer »: its réclamation's author, else the « Résolu » motif's
-    const who =
-      numOrNull(c?.created_by) ??
-      numOrNull((await ctx.db.query(`SELECT user_id FROM order_events WHERE order_id = $1 AND kind = 'suivi_motif' AND from_value = 'resolved' AND at <= $2 ORDER BY at DESC, id DESC LIMIT 1`, [id, at]))[0]?.user_id);
-    const as: Ctx = who ? { ...ctx, session: { ...ctx.session, profile: { ...ctx.session.profile, id: who } } } : ctx;
-    const company = (r.company as string | null) ?? 'La société';
-    await setFollow(
-      as,
-      FollowInput.parse({ ids: [id], status: 'out_for_delivery', subStatus: 'alert_traitee', note: `Pilotix a revérifié : ${company} a déjà une réclamation ouverte sur ce colis, la relance y est — retour en livraison` }),
-      { system: true, expect: new Map([[id, 'alert']]) },
-    );
-    out.healed.push(String(r.ref));
-    ctx.emit({ type: 'order', id });
   }
   return out;
 }

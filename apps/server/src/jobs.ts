@@ -77,6 +77,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       // the double check: parcels back in alerts only because the courier already had a réclamation open on them
       const re = r?.reopened;
       if (re?.healed?.length || re?.refused?.length) new Logger('Courier sync').log(`${tag} « already an open claim » alerts: back on the road ${re.healed.join(', ') || '—'}; really refused ${re.refused.join(', ') || '—'}`);
+      if (re?.errors?.length) new Logger('Courier sync').warn(`${tag} « already an open claim » alerts not checked: ${re.errors.slice(0, 20).join(' | ')}`);
       return r;
     }
     // the last 3 days (Algeria time): yesterday's results are final only the next day
