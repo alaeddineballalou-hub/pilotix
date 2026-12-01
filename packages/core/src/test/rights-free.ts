@@ -50,7 +50,7 @@ export const FREE_ACTIONS: readonly string[] = [
   'notify.cases', 'notify.feed', 'notify.preview', 'notify.stats',
   'orders.agencyNames', 'orders.assignCompany', 'orders.cancelReport', 'orders.companyFees', 'orders.confirmCheck', 'orders.counts', 'orders.customerMessage',
   'orders.deliveredReport', 'orders.events', 'orders.formData', 'orders.get', 'orders.lastChange', 'orders.list',
-  'orders.logCall', 'orders.lookups', 'orders.next', 'orders.note', 'orders.origin', 'orders.quote', 'orders.reasons',
+  'orders.logCall', 'orders.lookups', 'orders.lostWhy', 'orders.next', 'orders.note', 'orders.origin', 'orders.quote', 'orders.reasons',
   'orders.reorderLink',
   'orders.setFollow', 'orders.setSub', 'orders.setTracking', 'orders.sync', 'orders.uiMeta', 'orders.undo',
   'orders.undoMany', 'orders.update',
