@@ -102,7 +102,7 @@ done
 check "sealed full copies waiting on the server" "1" "$(find "$DIR/wal/.out/base" -type f -name '*.enc' | wc -l | tr -d ' ')"
 check "the one waiting is tonight's" "pilotix-base-$(date +%F).tar.gz.enc" "$(basename "$(find "$DIR/wal/.out/base" -type f -name '*.enc')")"
 check "clear full copies on the server" "1" "$(find "$DIR/backups" -name 'pilotix-base-*.tar.gz' | wc -l | tr -d ' ')"
-check "the status file says the full copy failed" "false" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/wal/.status.json")"
+check "the status file says the full copy failed" "false" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/wal/.status-base.json")"
 
 echo "== 1e. a send stuck holding the lock: the next minutes say so, never silent"
 if command -v flock >/dev/null 2>&1; then
@@ -119,7 +119,7 @@ else
   echo "  - skipped: no flock here (the server always has it)"
 fi
 check "nothing reached the real test bucket (full copies)" "0" "$(find "$REMOTE" -type f | wc -l | tr -d ' ')"
-rm -rf "$DIR/wal/.out" "$DIR/wal/.status.json" "$DIR/wal/.running" "$DIR/backups"/* "$DIR/fake-compose.sh" "$DIR/no-bucket"
+rm -rf "$DIR/wal/.out" "$DIR/wal/.status.json" "$DIR/wal/.status-base.json" "$DIR/wal/.running" "$DIR/backups"/* "$DIR/fake-compose.sh" "$DIR/no-bucket"
 
 echo "== 2. on: PostgreSQL from deploy/docker-compose.yml keeps its change log"
 base_env

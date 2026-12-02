@@ -40,9 +40,12 @@ fi
 
 mkdir -p "$WAL"
 # what the Doctor reads (S-07a3): the last good send, the files waiting, the last error — never a secret
+# the nightly full copy has its own file, so a quiet minute never hides a failed full copy (the Doctor reads both)
+STATUS_FILE=.status.json
+[ "$MODE" = base ] && STATUS_FILE=.status-base.json
 status() { printf '{"at":"%s","ok":%s,"waiting":%s,"lastSent":"%s","error":"%s"}\n' "$(date -u +%FT%TZ)" "$1" \
   "$(find "$WAL" -maxdepth 1 -type f ! -name '.*' | wc -l | tr -d ' ')" "$(cat "$WAL/.last-sent" 2>/dev/null || true)" \
-  "$2" > "$WAL/.status.json"; }
+  "$2" > "$WAL/$STATUS_FILE"; }
 # disk guard: never let WAL that could NOT be sent fill the disk the database lives on. Run only when a send failed or
 # cannot work (never before a send: what a send would clear is never dropped). Under 10 % free, the oldest waiting
 # clear WAL files are dropped (a restore to a minute then has a gap; the nightly pg_dump is untouched), and it is said.
@@ -195,6 +198,7 @@ if [ "$MODE" = base ]; then
   find "$BACKUPS" -maxdepth 1 -name 'pilotix-base-*.tar.gz' ! -name "$(basename "$F")" -delete
   send base || fail "the bucket did not take the full copy (it waits here; tonight's replaces it next night)"
   prune
+  status true ""
   echo "WAL: full copy sent ($(basename "$F"), $(du -h "$F" | cut -f1)); copies older than 8 days removed from the bucket"
   exit 0
 fi
