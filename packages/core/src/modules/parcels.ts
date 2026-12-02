@@ -175,6 +175,8 @@ async function demoInfo(db: Db, o: any): Promise<ParcelInfo> {
     color: f ? STEP_COLOR[f] ?? null : null,
     situation: words[1] ?? (f === 'failed' || f === 'alert' ? 'Client injoignable' : null),
     livreur: f && ['out_for_delivery', 'failed', 'delivered', 'alert'].includes(f) ? { name: `${lv[0]} ${lv[1]}`, phone: lv[2], hub: hub(num(o.wilaya_id)) } : null,
+    // the office holding it (the preview: its wilaya's, with a made-up number)
+    office: f && (OFFICE_WHEN as readonly string[]).includes(f) ? { name: hub(num(o.wilaya_id)), phones: [`0555${String(100000 + num(o.wilaya_id) * 1111).slice(-6)}`] } : null,
     risk: { score, level: score >= 40 ? 'high' : score >= 15 ? 'medium' : 'low', orders, returns },
     canModify: onRoad,
     canChangePhone: onRoad,
@@ -579,6 +581,10 @@ async function wrongQty(ctx: Ctx, i: z.infer<typeof WrongQtyIn>) {
   return toChange((await ctx.db.query(`${CHANGES_SQL} WHERE ch.id = $1`, [row.id]))[0]);
 }
 
+/** A parcel still with its company (on its way, an alert, coming back): its office, with its phones, is worth showing —
+ *  never once delivered or back at the shop (the owner, 2 Dec 2026: « the ZR office where it is »). */
+export const OFFICE_WHEN = ['shipped', 'out_for_delivery', 'failed', 'alert', 'returning'] as const;
+
 export const parcelsProcs = {
   /** The parcel at its courier: journey, SMS, livreur, return risk, what can still change, and the requests made. */
   'parcel.info': proc([...ORDER_TEAM], z.object({ orderId: id }), async (ctx, { orderId }) => {
@@ -590,7 +596,9 @@ export const parcelsProcs = {
     const returnInfo = back ? await returnLeg(ctx, o, back) : null;
     if (isDemo(ctx)) return { ...base, supported: true, info: takenNotDirect(o, await demoInfo(ctx.db, o)), returnInfo, error: null };
     try {
-      const info = (await courier(ctx, 'parcel', { companyId: num(o.company_id), item: { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null } })) as ParcelInfo;
+      // the office holding it, with its phones (the opened alert's « Bureau ZR »): only a parcel still with the company
+      const office = (OFFICE_WHEN as readonly string[]).includes(String(o.follow_status ?? ''));
+      const info = (await courier(ctx, 'parcel', { companyId: num(o.company_id), item: { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null }, office })) as ParcelInfo;
       return { ...base, supported: true, info: takenNotDirect(o, info), returnInfo, error: null };
     } catch (e: any) {
       return { ...base, supported: true, info: null, returnInfo, error: (e?.message as string) ?? 'Erreur' };

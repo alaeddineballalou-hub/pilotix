@@ -327,6 +327,9 @@ export interface ParcelInfo {
   color: string | null;
   situation: string | null;
   livreur: { name: string; phone: string | null; hub: string | null } | null;
+  /** the company's office holding the parcel now (ZR: its last office, else its livreur's, else the stop desk), with its
+   *  phones in our format (the owner, 2 Dec 2026: « give me the number of the ZR office where it is, to call them ») */
+  office?: { name: string | null; phones: string[] } | null;
   /** the customer's return risk at the courier (all its shops): score, level, completed orders, returns */
   risk: { score: number; level: string | null; orders: number; returns: number } | null;
   /** a modification request / a phone change can be made; one is already waiting */
@@ -453,7 +456,7 @@ export interface CourierAdapter {
   /** Pickup bags (sacs de ramassage) through the courier API. */
   bags?: CourierBags;
   /** One parcel as the courier sees it: journey, SMS, livreur, return risk, what can still be changed. */
-  parcel?(c: CourierCompany, item: TrackItem): Promise<ParcelInfo>;
+  parcel?(c: CourierCompany, item: TrackItem, o?: { office?: boolean }): Promise<ParcelInfo>;
   /** The parcel's past statuses with their times, oldest first (to write the courier's own words in old history lines). */
   steps?(c: CourierCompany, item: TrackItem): Promise<CourierStep[]>;
   /** Modification requests (price, home / stop desk, address, phone) and their answers. */

@@ -13,7 +13,7 @@
 // GET …/{id}), POST /workflows/search (ZR's statuses), GET /delivery-pricing/service-pricing, webhooks (/webhooks/endpoints).
 // BEST GUESS (check with real keys): the "state.name" values in STATUSES below come from ZR's dashboard wording;
 // unknown ones are shown as-is and can be mapped by hand with the "Statuts" button.
-import { oldWilaya } from '@pilotix/shared';
+import { normalizePhone, oldWilaya } from '@pilotix/shared';
 import { cacheKeyOf } from './types';
 import type { BagAdded, BagInfo, ChangeInput, ChangeState, ClaimCategory, ClaimFound, ClaimMessage, ClaimState, CourierAdapter, CourierBags, CourierCompany, CourierStep, CourierSwapSeen, Desk, FeeRow, Helpers, Parcel, ParcelInfo, SwapInput, SwapSent, TrackItem } from './types';
 import { ASK_AGAIN_MS, baseUrl, bestMatch, CourierError, cut, http, intl, LIST_KEPT_MS, listClock, needKeys, sleep, timeUp } from './util';
@@ -92,6 +92,67 @@ async function hubs(c: CourierCompany) {
     if (r.hasNext !== true) break;
   }
   return { list: out, complete: false };
+}
+
+/** One phone number in a run of digits (« +213 » / « 00213 » or not, its 0 or not): a mobile (5, 6, 7) or a landline. */
+const ONE_PHONE = /(?:(?:\+|00)213)?0?(?:[5-7]\d{8}|[2-4]\d{7})/g;
+/** A ZR bureau's phones as ZR writes them (« +213770386357, +213770386205 », two numbers with only spaces, « et », a
+ *  line between them, { number1, number2 } or a list): in our format (0770…), each once (ZR often writes one twice). */
+export function hubPhones(v: unknown): string[] {
+  const parts: string[] = [];
+  const add = (x: unknown) => {
+    if (x != null && x !== '') parts.push(String(x));
+  };
+  if (Array.isArray(v)) v.forEach(add);
+  else if (v && typeof v === 'object') for (const k of ['number1', 'number2', 'number3']) add((v as any)[k]);
+  else add(v);
+  const out: string[] = [];
+  // the digits only (a space or a dot inside a number, anything between two numbers), then the numbers one by one
+  for (const part of parts) for (const m of part.replace(/[^\d+]/g, '').match(ONE_PHONE) ?? []) {
+    const ph = normalizePhone(m);
+    if (ph) out.push(ph);
+  }
+  return [...new Set(out)];
+}
+
+/** When ZR's bureaus list last failed, per company: not asked again for a minute (each opened alert would wait). */
+const hubsDown = new Map<string, number>();
+/** ZR's bureaus list for the office box: at most 3 s (the parcel's panel never waits for a slow or limited ZR; the list
+ *  still arrives and is kept for the next one); null when ZR is slow or refused it less than a minute ago. */
+async function hubsSoon(c: CourierCompany): Promise<any[] | null> {
+  const key = cacheKeyOf(c);
+  if (listClock.now() - (hubsDown.get(key) ?? -Infinity) < ASK_AGAIN_MS) return null;
+  const asked = hubs(c).then(
+    (r) => r.list,
+    () => {
+      hubsDown.set(key, listClock.now());
+      return null;
+    },
+  );
+  // (a timer that never keeps the server, or a test, waiting once the answer is in)
+  const late = new Promise<null>((r) => (setTimeout(() => r(null), 3_000) as any)?.unref?.());
+  return Promise.race([asked, late]);
+}
+
+/** The ZR bureau holding a parcel (the owner, 2 Dec 2026: « when alerting it should give me the number of the ZR office
+ *  where it is, to call them »): its last office, its livreur's, the one delivering it, its stop desk — the first that is
+ *  a bureau with a phone in ZR's bureaus list (« Nos Bureaux », kept an hour; a sorting centre or a number-less one only
+ *  when no other is known). That list out of reach: the name the parcel gives, never an error. */
+async function officeOf(c: CourierCompany, p: any): Promise<ParcelInfo['office']> {
+  const dp = p?.deliveryPerson;
+  const a = p?.deliveryAddress ?? {};
+  // the names the parcel itself gives (its livreur's office, its stop desk), when ZR's list does not have the office
+  const known = new Map<string, string | null>();
+  if (dp?.hub?.id) known.set(String(dp.hub.id), dp.hub.name ?? null);
+  if (a.hubId && !known.has(String(a.hubId))) known.set(String(a.hubId), a.hubName ?? null);
+  const ids = [...new Set([p?.lastLocationHubId, dp?.hub?.id, p?.hubDeliveryId, a.hubId].filter(Boolean).map(String))];
+  if (!ids.length) return null;
+  const list = (await hubsSoon(c)) ?? [];
+  const found = ids.map((id) => list.find((x: any) => String(x.id) === id)).filter(Boolean);
+  const hb = found.find((x: any) => x.isPickupPoint !== false && hubPhones(x.phone).length) ?? found.find((x: any) => hubPhones(x.phone).length) ?? found[0];
+  if (hb) return { name: String(hb.name ?? known.get(String(hb.id)) ?? '').trim() || null, phones: hubPhones(hb.phone) };
+  const name = ids.map((id) => known.get(id)).find(Boolean);
+  return name ? { name: String(name).trim(), phones: [] } : null;
 }
 
 /**
@@ -506,12 +567,12 @@ export function zrIso(v: unknown): string | null {
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
 }
 
-async function parcelInfo(c: CourierCompany, it: TrackItem): Promise<ParcelInfo> {
+async function parcelInfo(c: CourierCompany, it: TrackItem, o: { office?: boolean } = {}): Promise<ParcelInfo> {
   needKeys(c, 'api_key', 'tenant');
   const p = await http(c.name, url(c, `/parcels/${encodeURIComponent(it.extId || it.tracking)}`), { headers: h(c) });
   const pid = encodeURIComponent(String(p?.id ?? it.extId ?? it.tracking));
   const soft = (path: string) => http(c.name, url(c, path), { headers: h(c) }).catch((e) => (keysRefused(e) ? Promise.reject(e) : null));
-  const [hist, sms] = await Promise.all([soft(`/parcels/${pid}/state-history`), soft(`/parcels/${pid}/sms-history`)]);
+  const [hist, sms, office] = await Promise.all([soft(`/parcels/${pid}/state-history`), soft(`/parcels/${pid}/sms-history`), o.office ? officeOf(c, p) : null]);
   const dp = p?.deliveryPerson;
   const rm = p?.returnMeter;
   const a = p?.deliveryAddress ?? {};
@@ -521,6 +582,7 @@ async function parcelInfo(c: CourierCompany, it: TrackItem): Promise<ParcelInfo>
     color: p?.state?.color ?? null,
     situation: word(p?.situation),
     livreur: dp && (dp.firstName || dp.lastName) ? { name: [dp.firstName, dp.lastName].filter(Boolean).join(' '), phone: phoneOf(dp.phone), hub: dp.hub?.name ?? null } : null,
+    office,
     risk: rm && rm.score != null ? { score: numOf(rm.score), level: rm.level ?? null, orders: numOf(rm.completedOrders), returns: numOf(rm.returns) } : null,
     // not locked yet (not picked up): everything can still be changed directly
     canModify: p?.state?.isLocked === false || !!p?.isEligibleForModification,

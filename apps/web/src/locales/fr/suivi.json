@@ -956,7 +956,9 @@
     "heldLock": "Swap bloqué",
     "heldMinutes": "{{n}} min",
     "heldHours": "{{n}} h",
-    "heldDays": "{{n}} j"
+    "heldDays": "{{n}} j",
+    "office": "Bureau {{co}} où est le colis",
+    "officeCall": "Appeler le bureau {{name}} ({{phone}})"
   },
   "as": {
     "becomes": "Un colis devient une alerte…",

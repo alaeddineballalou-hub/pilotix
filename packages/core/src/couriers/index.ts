@@ -60,6 +60,8 @@ type Args = {
   ids?: number[];
   items?: TrackItem[];
   item?: TrackItem;
+  /** parcel: also the office holding it, with its phones (only the screens ask: parcel.info) */
+  office?: boolean;
   orderId?: number;
   claim?: ClaimInput;
   extIds?: string[];
@@ -260,7 +262,7 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
     case 'parcel': {
       const ad = ADAPTERS[c.kind];
       if (!ad.parcel) throw new CourierError(`${c.name} : pas de détail du colis par API`);
-      return ad.parcel(c, a.item!);
+      return ad.parcel(c, a.item!, { office: !!a.office });
     }
     case 'steps': {
       const ad = ADAPTERS[c.kind];

@@ -972,7 +972,9 @@
     "heldLock": "التبديل محجوز",
     "heldMinutes": "{{n}} د",
     "heldHours": "{{n}} سا",
-    "heldDays": "{{n}} ي"
+    "heldDays": "{{n}} ي",
+    "office": "مكتب {{co}} حيث يوجد الطرد",
+    "officeCall": "اتصل بمكتب {{name}} ({{phone}})"
   },
   "as": {
     "becomes": "يصبح الطرد تنبيهًا…",

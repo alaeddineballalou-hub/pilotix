@@ -194,6 +194,51 @@ export function tipKey(reason: string | null): string {
 /** At ZR the fix is one tap: the alert's tip opens the right request (or « Relivrer »: the réclamation to deliver again). */
 export const TIP_FIX: Record<string, { change?: ChangeKind; claim?: boolean }> = { number: { change: 'phone' }, desk: { change: 'delivery' }, zone: { change: 'delivery' }, address: { change: 'address' }, absent: { claim: true } };
 
+/** where the office box shows: a parcel still with its company (as core › parcels.ts › OFFICE_WHEN) */
+const OFFICE_WHEN: readonly string[] = ['shipped', 'out_for_delivery', 'failed', 'alert', 'returning'];
+
+/** The company's office holding the parcel, with its phones (the owner, 2 Dec 2026: « when alerting it should give me the
+ *  number of the ZR office where it is, to call them », his choice 1): under the customer in the opened alert (Suivi ·
+ *  Clair) and on the phone's parcel page. ZR only (it gives its bureaus' numbers); nothing while it is not known. */
+export function OfficeBox({ o, x }: { o: Order; x?: PExtra }) {
+  const { t } = useTranslation();
+  const office = useParcelInfo(o, x?.companyKind === 'zr').data?.info?.office;
+  // only a parcel still with the company (never once delivered or back at the shop: the server asks only then too)
+  if (!office || (!office.name && !office.phones.length) || !OFFICE_WHEN.includes(o.followStatus ?? '')) return null;
+  const co = o.companyName || '';
+  const first = office.phones[0];
+  const call = t('suivi.clair.officeCall', { name: office.name || co, phone: first ?? '' });
+  return (
+    <div className="svc-office">
+      <span className="svc-office-ic" aria-hidden="true">
+        <Icon name="store" />
+      </span>
+      <span className="svc-office-tx">
+        <small>{t('suivi.clair.office', { co })}</small>
+        {office.name && (
+          <b>
+            <bdi>{office.name}</bdi>
+          </b>
+        )}
+        {office.phones.length > 0 && (
+          <span className="svc-office-ph">
+            {office.phones.map((ph) => (
+              <a key={ph} className="ltr" href={`tel:${ph}`}>
+                {ph}
+              </a>
+            ))}
+          </span>
+        )}
+      </span>
+      {first && (
+        <a className="svc-ib call" href={`tel:${first}`} aria-label={call} title={call}>
+          <Icon name="phone" />
+        </a>
+      )}
+    </div>
+  );
+}
+
 /** « À faire »: what to do for this alert, from the courier's words, and at ZR the fix in one tap (a modification
  *  request, or `onAgain`: « Relivrer » in Suivi · Clair, the réclamation elsewhere). Used by the phone's parcel page and
  *  by Suivi · Clair's opened alert. */
@@ -389,6 +434,8 @@ export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, cl
           <Journey o={o} label={reason} />
           <AlertTodo o={o} x={x} reason={reason} onAgain={clair ? clair.onRelivrer : onClaim} />
         </section>
+        {/* the ZR office holding the parcel, to call it (the owner, 2 Dec 2026, choice 1) */}
+        <OfficeBox o={o} x={x} />
 
         {/* 3 days after the order is over its number is hidden (only the seller and the admins): no call, no message */}
         {!o.phoneHidden && !clair && <div className="pxs-cm">

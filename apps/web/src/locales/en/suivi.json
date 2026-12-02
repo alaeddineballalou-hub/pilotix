@@ -956,7 +956,9 @@
     "heldLock": "Swap blocked",
     "heldMinutes": "{{n}} min",
     "heldHours": "{{n}} h",
-    "heldDays": "{{n}} d"
+    "heldDays": "{{n}} d",
+    "office": "{{co}} office holding the parcel",
+    "officeCall": "Call the {{name}} office ({{phone}})"
   },
   "as": {
     "becomes": "A parcel becomes an alert…",

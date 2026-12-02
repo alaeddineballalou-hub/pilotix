@@ -19,7 +19,7 @@ import { rpc } from '../../lib/backend';
 import { useQueryClient } from '@tanstack/react-query';
 import { LastCallCell } from '../../ui/LastCallCell';
 import { eventText } from '../orders/OrderCard';
-import { AlertTodo, CoBadge, Journey, tipKey, type PExtra } from './PhoneSuivi';
+import { AlertTodo, CoBadge, Journey, OfficeBox, tipKey, type PExtra } from './PhoneSuivi';
 import { namesOf, trackOf, variantsOf } from '../../lib/items';
 import { ModifyMenu } from './ModifyMenu';
 import { OrderNotes } from '../orders/OrderNotes';
@@ -896,6 +896,8 @@ export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivre
             <span>{o.address || '—'}</span>
           </div>
         </div>
+        {/* the ZR office holding the parcel, to call it (the owner, 2 Dec 2026, choice 1) */}
+        <OfficeBox o={o} x={x} />
         <div className="svc-ph">
           <h5>
             <Icon name="history" /> {t('suivi.clair.history')}
