@@ -611,15 +611,19 @@
   },
   "D21": {
    "hash": "11ebd02fef14",
-   "words": "For 2 kinds of upsell (« QTY » and « Pourcentage »), the payment-plan simulator shows a different amount from what Paie really pays: for example 138 DA in the simulator but 276 DA paid. It is agents' pay, so only you can choose. A: the simulator shows Paie's way (nothing paid changes); B: Paie follows the simulator (agents get less for these upsells from the next period); C: keep both. No task waits for this answer."
+   "words": "Asked again as D23: D21 was wrong, because the simulator's count is also what the management plans really pay, so changing it changes real money. Nothing has changed and your A is on hold. Please answer D23 instead."
   },
   "D22": {
-   "hash": "f5211cf4a97d",
-   "words": "Dépôt agents and the management plans. You chose A: they can get plans and bonus rules like the others."
+   "hash": "efcf7a8f1084",
+   "words": "Asked again as D24: D22 was wrong, because a shop's dépôt agents are already paid by Paie and a management plan would always pay them 0. Nothing has changed and your A is on hold. Please answer D24 instead."
   },
   "D23": {
    "hash": "b245e27411db",
    "words": "D21 was wrong: the simulator's count is also what the management plans really pay (an agency's bill to a seller, an agent's plan pay), while Paie pays a shop's own agents another way. For « QTY » and « Pourcentage » upsells they differ (for example Paie 276 DA, the plans 138 DA); it is real money, so only you can choose, and nothing has changed yet. A: keep both as they are (no amount changes); B: the plans follow Paie (agency bills and plan pay go up for these upsells, from the next period); C: Paie follows the plans (shop agents get less for these upsells, from the next period). Task D21-a waits for this answer."
+  },
+  "D24": {
+   "hash": "bea353964c0e",
+   "words": "D22 was wrong: a shop's dépôt agents are already paid by Paie (a « Dépôt » plan per prepared order), and management plans only pay an agency's agents, who never prepare parcels, so D22's A would give a plan that always pays 0. Only you know if an agency will ever prepare parcels for its sellers; nothing has changed yet. A: no change, dépôt agents stay paid by Paie and the plan form says so; B: agencies can pay their agents for dépôt work too (only useful if an agency prepares parcels one day). Task D22-a waits for this answer."
   }
  }
 }
