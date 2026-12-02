@@ -107,6 +107,9 @@ export function useCfDrill(base: Base, sub: string) {
   const [peek, setPeek] = useState<{ line: CfLine; set: CfSet; el: HTMLElement } | null>(null);
   const [open, setOpen] = useState<{ line: CfLine; set: CfSet } | null>(null);
   const timer = useRef<number>();
+  // each line as the table shows it now (it refreshes every minute): the bubble and the window read their numbers here
+  const lines = useRef(new Map<string, CfLine>());
+  const live = (l: CfLine) => lines.current.get(l.key) ?? l;
   const hover = useCanHover();
   const later = (f: () => void, ms: number) => {
     window.clearTimeout(timer.current);
@@ -125,6 +128,7 @@ export function useCfDrill(base: Base, sub: string) {
     };
   }, [peek]);
   const num = (line: CfLine, set: CfSet, text: ReactNode) => {
+    lines.current.set(line.key, line);
     // nothing to open behind a zero
     if (!line.nums[set]) return text;
     const on = (open && open.line.key === line.key && open.set === set) || (peek && peek.line.key === line.key && peek.set === set);
@@ -154,7 +158,7 @@ export function useCfDrill(base: Base, sub: string) {
         <Peek
           base={base}
           sub={sub}
-          line={peek.line}
+          line={live(peek.line)}
           set={peek.set}
           el={peek.el}
           onEnter={() => window.clearTimeout(timer.current)}
@@ -166,7 +170,7 @@ export function useCfDrill(base: Base, sub: string) {
           onClose={() => setPeek(null)}
         />
       )}
-      {open && <Window base={base} sub={sub} line={open.line} set={open.set} onClose={() => setOpen(null)} />}
+      {open && <Window base={base} sub={sub} line={live(open.line)} set={open.set} onClose={() => setOpen(null)} />}
     </>
   );
   return { num, layer };
@@ -191,7 +195,7 @@ function Peek({ base, sub, line, set, el, onEnter, onLeave, onAll, onClose }: { 
   const { t } = useTranslation();
   const { q, seller } = useOrders(base, line.key, set, 3);
   const D = q.data;
-  const total = line.nums[set];
+  const total = D?.total ?? line.nums[set];
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number; arrow: number; up: boolean } | null>(null);
   // under the number, or over it when the screen has no room below; never off the screen's sides
@@ -262,7 +266,14 @@ function Peek({ base, sub, line, set, el, onEnter, onLeave, onAll, onClose }: { 
                 >
                   <span>
                     <b className="ltr">{r.ref}</b> · {r.customer || '—'}
-                    {r.lost ? <em dir="auto"> · {t('orders.ph.quote', { v: whyText(t, r.lost) })}</em> : <em className="ok"> · {pillOf(t, r).text}</em>}
+                    {r.lost ? (
+                      <em className={r.lost.type === 'duplicate' ? 'ok' : undefined} dir="auto">
+                        {' · '}
+                        {t('orders.ph.quote', { v: whyText(t, r.lost) })}
+                      </em>
+                    ) : (
+                      <em className="ok"> · {pillOf(t, r).text}</em>
+                    )}
                   </span>
                   <small>{when(r.at)}</small>
                 </button>
@@ -287,6 +298,11 @@ function Window({ base, sub, line, set: first, onClose }: { base: Base; sub: str
   const [limit, setLimit] = useState(30);
   const { q, seller } = useOrders(base, line.key, set, limit, kind);
   const D = q.data;
+  // on a phone the tabs scroll sideways: the one open stays in sight
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabs.current?.querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [set]);
   const pick = (s: CfSet) => {
     setSet(s);
     setKind(null);
@@ -307,11 +323,11 @@ function Window({ base, sub, line, set: first, onClose }: { base: Base; sub: str
       }
       onClose={close}
     >
-      <div className="px-cfo-tabs" role="tablist" aria-label={line.name}>
+      <div ref={tabs} className="px-cfo-tabs" role="tablist" aria-label={line.name}>
         {CF_SETS.map((s) => (
           <button key={s} type="button" role="tab" aria-selected={s === set} className={s === set ? 'on' : ''} disabled={!line.nums[s] && s !== set} onClick={() => pick(s)}>
             {t(`confirmation.cfs.${SET_COL[s]}`)}
-            <b className="ltr">{n(line.nums[s])}</b>
+            <b className="ltr">{n(s === set && D ? D.total : line.nums[s])}</b>
           </button>
         ))}
       </div>

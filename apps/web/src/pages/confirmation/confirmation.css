@@ -318,9 +318,10 @@ html[data-theme="dark"] .px-sx-rs-row .bk { background: var(--line); }
 /* the window: a tab per number of the line, its boxes, its orders (Terminé › Annulé's cards) */
 .px-cfo-t { display: flex; flex-direction: column; gap: 2px; }
 .px-cfo-t small { color: var(--muted); font-size: 12.5px; font-weight: 500; }
-.px-cfo-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
-.px-cfo-tabs button { all: unset; box-sizing: border-box; padding: 8px 14px; border-radius: 999px; background: var(--sky-soft, #F4F1EC); color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
-.px-cfo-tabs button b { margin-inline-start: 7px; font-variant-numeric: tabular-nums; }
+/* (flex: none — in the phone's sheet, a body in a column, a row that scrolls sideways would shrink to nothing) */
+.px-cfo-tabs { display: flex; flex: none; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.px-cfo-tabs button { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 999px; background: var(--sky-soft, #F4F1EC); color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
+.px-cfo-tabs button b { font-variant-numeric: tabular-nums; }
 .px-cfo-tabs button.on { background: var(--navy); color: var(--on-navy); }
 .px-cfo-tabs button:disabled { opacity: .45; cursor: default; }
 .px-cfo-tabs button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
@@ -338,5 +339,5 @@ html[data-theme="dark"] .px-sx-rs-row .bk { background: var(--line); }
   .px-cfo .px-cfo-list { grid-template-columns: minmax(0, 1fr); }
 }
 /* an order opened from the window shows over it; the window waits under it */
-body:has(.oc-drawer) .modal-wrap:has(.px-cfo) { z-index: 28 !important; }
+body:has(.oc-drawer) .modal-wrap:has(.px-cfo), body:has(.oc-drawer) .pxk-sheet.px-cfo { z-index: 28 !important; }
 body:has(.pxp-order) .pxk-sheet.px-cfo { z-index: 55 !important; }
