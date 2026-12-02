@@ -17,7 +17,7 @@ import type { DoctorItem, DoctorLine } from "@pilotix/shared";
 import { config } from "./config";
 import type { CoreService, ShopRef } from "./core.service";
 import { checkSmtp, mailConfigured, sendMail } from "./mail";
-import { doctorState } from "./doctor";
+import { doctorState, liveVersion } from "./doctor";
 import { offsiteStatus } from "./offsite";
 import { doctorAlertMail } from "./mails";
 import { alertWhatsApp, refreshAlertSender } from "./alertwa";
@@ -72,11 +72,7 @@ class WatchState {
 }
 export const watchState = new WatchState();
 
-const version = () =>
-  process.env.APP_VERSION ||
-  process.env.GIT_SHA ||
-  process.env.npm_package_version ||
-  "3.0.0";
+const version = liveVersion;
 
 // ---------------------------------------------------------------- the test robot
 /**
@@ -836,6 +832,7 @@ const TITLE: Record<string, string> = {
   diskSoon: "Le disque sera plein dans quelques jours",
   memoryLeak: "La mémoire du serveur grandit sans arrêt (fuite)",
   errorsAfterUpdate: "Erreurs en hausse depuis la dernière mise à jour",
+  errorsNew: "Nouvelle erreur depuis la mise à jour, ou revenue après Résolu",
 };
 const alertTitle = (i: DoctorItem) => TITLE[i.id] ?? i.id;
 

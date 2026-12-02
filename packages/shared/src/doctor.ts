@@ -79,6 +79,30 @@ export interface DoctorError {
   count: number;
 }
 
+
+/** S-15d: one error group over the last 30 days (all shops together; server doctor.ts › history30). */
+export interface DoctorErrorGroup {
+  level: 'error' | 'warn';
+  source: string;
+  message: string;
+  firstAt: string;
+  lastAt: string;
+  /** times seen in 30 days */
+  count: number;
+  /** how many people met it (signed-in requests only; at most 100 counted) */
+  people: number;
+  /** how many shops (at most 50 counted) */
+  shops: number;
+  /** a few of the shops' slugs */
+  shopList: string[];
+  /** the version live the first and the last time it was seen (the deploy's sha) */
+  firstVersion: string;
+  lastVersion: string;
+  /** first seen in the version live now, after an earlier version ran (never « Résolu ») */
+  isNew: boolean;
+  /** seen again after « Résolu » */
+  cameBack: boolean;
+}
 export interface ServerDoctorReport {
   checkedAt: string;
   score: number;
@@ -99,6 +123,8 @@ export interface ServerDoctorReport {
   };
   jobs: DoctorJob[];
   errors: DoctorError[];
+  /** S-15d: the error groups of the last 30 days, the new and come-back ones first (at most 100) */
+  history?: DoctorErrorGroup[];
   /** alerts hidden with « Ignorer » (they come back by themselves after 7 days, or with « Ré-afficher ») */
   muted?: DoctorMuted[];
   /** the bug detector's test robot: its last run, step by step (null: not run yet since the server started) */

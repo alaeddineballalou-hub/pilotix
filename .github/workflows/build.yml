@@ -98,6 +98,8 @@ jobs:
         run: node scripts/apistats-test.mjs
       - name: The Doctor's job backlog, failed jobs per day and courier sync delay (S-15c)
         run: node scripts/jobhealth-test.mjs
+      - name: The Doctor's 30-day error history, the version live, new and come-back errors (S-15d)
+        run: node scripts/errorhistory-test.mjs
       - name: End-to-end test of the landing pages' own address (go.<domain>; a second server on port 3010)
         run: node scripts/landing-host-test.mjs
       - name: End-to-end test of the saved secrets kept sealed (DATA_KEY; a second server on port 3030)

@@ -200,6 +200,34 @@ export function DoctorPage({ demo, owner }: { demo?: boolean; owner?: boolean })
           )}
           <p className="muted small">{t('doctor.errs.memory')}</p>
         </Card>
+        {r.history && (
+          <Card title={t('doctor.hist.title')} badge={r.history.some((h) => h.isNew || h.cameBack) ? <span className="pp-count bad">{r.history.filter((h) => h.isNew || h.cameBack).length}</span> : undefined}>
+            {r.history.length ? (
+              <ul className="dr-errs">
+                {r.history.map((h, i) => (
+                  <li key={i}>
+                    <span className={`dr-x ${h.level === 'warn' ? 'dr-warn' : ''}`}>× {n(h.count)}</span>
+                    <div>
+                      <div className="dr-src">
+                        {h.isNew && <b className="pp-count bad">{t('doctor.hist.new')}</b>} {h.cameBack && <b className="pp-count bad">{t('doctor.hist.back')}</b>} {h.source} · {t(`doctor.errs.${h.level}`)}
+                      </div>
+                      <code>{h.message}</code>
+                      <div className="muted small">
+                        {t('doctor.hist.people', { count: h.people })} · {t('doctor.hist.shops', { count: h.shops })}
+                        {h.shopList.length ? ` (${h.shopList.join(', ')})` : ''} · {t('doctor.hist.first')} {shortWhen(h.firstAt)} <b className="ltr">{h.firstVersion.slice(0, 8)}</b> · {t('doctor.hist.last')} {shortWhen(h.lastAt)} <b className="ltr">{h.lastVersion.slice(0, 8)}</b>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">
+                <Icon name="checkcircle" /> {t('doctor.hist.none')}
+              </p>
+            )}
+            <p className="muted small">{t('doctor.hist.help')}</p>
+          </Card>
+        )}
       </div>
     </div>
   );
@@ -324,6 +352,7 @@ function Gauge({ label, icon, v, warn, bad, sub }: { label: string; icon: string
 const DEMO_ACTIONS: Record<string, ('solve' | 'ignore')[]> = {
   restarted: ['solve'],
   errors: ['solve', 'ignore'],
+  errorsNew: ['solve', 'ignore'],
   courierSync: ['solve', 'ignore'],
   jobs: ['solve', 'ignore'],
   jobBacklog: ['solve', 'ignore'],
@@ -455,6 +484,7 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
       ],
     },
     { id: 'courierSync', level: 'bad', area: 'code', params: { count: 1 }, list: [{ label: 'boutique-amine · ZR: 401 Unauthorized (token expired)', n: 28, unit: 'n' }] },
+    { id: 'errorsNew', level: 'bad', area: 'code', params: { fresh: 1, back: 1, version: 'f64961de1a2b' }, list: [{ label: 'Nouvelle · TypeError: Cannot read properties of undefined (reading "wilaya")', n: 9, unit: 'n' }, { label: 'Revenue après Résolu · ZR: 401 Unauthorized (token expired)', n: 28, unit: 'n' }] },
     { id: 'silentShops', level: 'warn', area: 'shops', params: { count: 1 }, list: [{ label: 'Maison Sara', n: 52, unit: 'hours' }] },
     { id: 'config', level: 'warn', area: 'config', params: { count: 1 }, list: [{ label: 'SMTP_HOST (e-mails)', n: 0, unit: 'text' }] },
     { id: 'turnstile', level: 'ok', area: 'config', params: { domains: 23, max: 200, pct: 11.5, widgets: 3, maxWidgets: 20, waiting: 0 } },
@@ -543,6 +573,12 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
       { at: ago(3), level: 'error', source: 'Courier sync', shop: 'boutique-amine', message: 'ZR: 401 Unauthorized (token expired)', count: 28 },
       { at: ago(17), level: 'error', source: 'API', shop: null, message: 'TypeError: Cannot read properties of undefined (reading "wilaya")\n    at orderForm (orders.js:412:18)', count: 9 },
       { at: ago(48), level: 'warn', source: 'Sheets sync', shop: 'maison-sara', message: 'Commandes site: 3 ligne(s) refusée(s)', count: 4 },
+    ],
+    // S-15d: the 30-day groups (an example)
+    history: [
+      { level: 'error', source: 'API', message: 'TypeError: Cannot read properties of undefined (reading "wilaya")', firstAt: ago(95), lastAt: ago(17), count: 9, people: 4, shops: 2, shopList: ['boutique-amine', 'maison-sara'], firstVersion: 'f64961de1a2b', lastVersion: 'f64961de1a2b', isNew: true, cameBack: false },
+      { level: 'error', source: 'Courier sync', message: 'ZR: 401 Unauthorized (token expired)', firstAt: ago(9 * 24 * 60), lastAt: ago(3), count: 212, people: 0, shops: 1, shopList: ['boutique-amine'], firstVersion: '92d289c2a0c1', lastVersion: 'f64961de1a2b', isNew: false, cameBack: true },
+      { level: 'warn', source: 'Sheets sync', message: 'Commandes site: 3 ligne(s) refusée(s)', firstAt: ago(21 * 24 * 60), lastAt: ago(48), count: 63, people: 0, shops: 1, shopList: ['maison-sara'], firstVersion: '2df07c3a3b11', lastVersion: 'f64961de1a2b', isNew: false, cameBack: false },
     ],
   };
 }

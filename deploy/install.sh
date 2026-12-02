@@ -116,6 +116,8 @@ else
 fi
 
 echo "==> Building and starting (the first time takes 5-10 minutes)"
+# S-15d: the version that goes live (its git sha): the server tags each error with it (Doctor › 30 days)
+export APP_VERSION="$(git -C "$DIR" rev-parse --short=12 HEAD 2>/dev/null || true)"
 C="docker compose -f deploy/docker-compose.yml --env-file deploy/.env"
 # the server's own lines, safe for a public log: only what matters, cut short, no e-mails, no phone or long numbers
 safe_log() { $C logs --no-color --tail "${1:-300}" server 2>&1 | grep -av -E '^\s*$|RouterExplorer|RoutesResolver|InstanceLoader' | tail -n "${2:-25}" | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***@***/g; s/[0-9]{7,}/#######/g' | cut -c1-260 | sed 's/^/    | /' || true; }

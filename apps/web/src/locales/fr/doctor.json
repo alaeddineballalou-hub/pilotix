@@ -485,6 +485,13 @@
       "why": "La dernière mise à jour a probablement cassé quelque chose.",
       "fix": "Regardez « Erreurs dans le code ». Si c’est grave, revenez à la version d’avant pendant qu’on corrige.",
       "short": "Erreurs après mise à jour"
+    },
+    "errorsNew": {
+      "title": "Erreurs nouvelles depuis la mise à jour {{version}} : {{fresh}}, revenues après « Résolu » : {{back}}",
+      "why": "Une erreur jamais vue avant cette version, ou une erreur marquée « Résolu » qui recommence.",
+      "fix": "Ouvrez « Erreurs sur 30 jours » : copiez le message et donnez-le à Claude. « Résolu » quand c’est corrigé.",
+      "short": "Erreurs nouvelles",
+      "okTitle": "Aucune erreur nouvelle depuis la mise à jour"
     }
   },
   "gauge": {
@@ -552,6 +559,19 @@
     "warn": "avertissement",
     "none": "Aucune erreur depuis 24 h.",
     "memory": "Gardées 24 h, même après un redémarrage ou une mise à jour."
+  },
+  "hist": {
+    "title": "Erreurs sur 30 jours",
+    "new": "Nouvelle",
+    "back": "Revenue",
+    "first": "1re fois",
+    "last": "dernière",
+    "people_one": "{{count}} personne",
+    "people_other": "{{count}} personnes",
+    "shops_one": "{{count}} boutique",
+    "shops_other": "{{count}} boutiques",
+    "none": "Aucune erreur depuis 30 jours.",
+    "help": "Chaque erreur gardée 30 jours, même après une mise à jour : combien de fois, combien de personnes et de boutiques, la version en ligne la 1re et la dernière fois. « Nouvelle » : jamais vue avant cette version. « Revenue » : revenue après « Résolu »."
   },
   "cf": {
     "title": "Cloudflare : vérification anti-robots de toutes les boutiques",

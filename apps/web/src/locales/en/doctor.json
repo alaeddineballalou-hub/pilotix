@@ -485,6 +485,13 @@
       "why": "The last update probably broke something.",
       "fix": "Look at “Errors in the code”. If it is serious, go back to the previous version while it is fixed.",
       "short": "Errors after update"
+    },
+    "errorsNew": {
+      "title": "New errors since update {{version}}: {{fresh}}, back after “Solved”: {{back}}",
+      "why": "An error never seen before this version, or one marked “Solved” that started again.",
+      "fix": "Open “Errors over 30 days”: copy the message and give it to Claude. “Solved” once fixed.",
+      "short": "New errors",
+      "okTitle": "No new error since the update"
     }
   },
   "gauge": {
@@ -552,6 +559,19 @@
     "warn": "warning",
     "none": "No error for 24 h.",
     "memory": "Kept 24 h, even after a restart or an update."
+  },
+  "hist": {
+    "title": "Errors over 30 days",
+    "new": "New",
+    "back": "Back",
+    "first": "first",
+    "last": "last",
+    "people_one": "{{count}} person",
+    "people_other": "{{count}} people",
+    "shops_one": "{{count}} shop",
+    "shops_other": "{{count}} shops",
+    "none": "No error for 30 days.",
+    "help": "Each error kept 30 days, even after an update: how many times, how many people and shops, the version live the first and the last time. “New”: never seen before this version. “Back”: came back after “Solved”."
   },
   "cf": {
     "title": "Cloudflare: robot check for every shop",

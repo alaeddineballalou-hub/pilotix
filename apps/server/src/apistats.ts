@@ -9,7 +9,7 @@
 //   - The request id: 12 random hex characters, sent back as `x-request-id`, written on every line the server prints
 //     while it handles that request (`req=<id>`), so the lines of one request can be found together.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import IORedis from 'ioredis';
 import { REGISTRY } from '@pilotix/core';
 
@@ -346,10 +346,26 @@ export async function apiDays(n = 7, stats: ApiStats = apiStats, now = Date.now(
 }
 
 // ---------------------------------------------------------------- the request id
-const requestStore = new AsyncLocalStorage<{ id: string }>();
+const requestStore = new AsyncLocalStorage<{ id: string; shop?: string; who?: string }>();
 
 /** The id of the request being handled here (undefined outside a request: jobs, the start). */
 export const currentRequestId = (): string | undefined => requestStore.getStore()?.id;
+
+/**
+ * S-15d: who is behind the request, once the sign-in check knows it (api.ts): the shop's slug and a short fingerprint
+ * of « shop id : person id » (never a name, an e-mail or a phone). The Doctor counts how many people and shops met an
+ * error with it.
+ */
+export function noteRequestWho(shop: string, person: string) {
+  const st = requestStore.getStore();
+  if (!st) return;
+  st.shop = shop;
+  st.who = createHash('sha256').update(person).digest('hex').slice(0, 12);
+}
+export const currentRequestWho = (): { shop?: string; who?: string } => {
+  const st = requestStore.getStore();
+  return st ? { shop: st.shop, who: st.who } : {};
+};
 
 /** For Fastify's `genReqId`: 12 random hex characters (never taken from the request: a caller cannot choose it). */
 export const newRequestId = () => randomBytes(6).toString('hex');

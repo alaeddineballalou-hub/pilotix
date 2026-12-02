@@ -37,6 +37,8 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      # S-15d: the version live (its git sha, set by deploy/install.sh): the Doctor tags each error with it
+      APP_VERSION: ${APP_VERSION:-}
       PORT: "3000"
       DATABASE_URL: postgres://pilotix:${POSTGRES_PASSWORD}@postgres:5432/pilotix
       REDIS_URL: redis://redis:6379

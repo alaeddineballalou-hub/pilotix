@@ -2,13 +2,14 @@
 //   - the machine: processor, memory, disk
 //   - the database: answer time, size, connections, queries stuck
 //   - Redis and the background jobs (courier sync, Dellal, landing pages…): late, failing
-//   - the code: every error / warning the server writes is kept here (24 h, grouped), so a repeating bug shows
+//   - the code: every error / warning the server writes is kept here (24 h, grouped), so a repeating bug shows; and
+//     30 days per group (S-15d): first and last seen, how many times, people and shops, the version that was live
 //   - the shops: one that received orders every day and suddenly none (its website link may be broken)
 //   - the settings: e-mail, public address, production mode
 // What it keeps lives in memory and is written to Redis every minute and when the server stops (keepDoctor below), so
 // an update or a restart keeps the last 24 h of errors and the jobs' last runs (ledger S-15a).
 import { ConsoleLogger } from '@nestjs/common';
-import { DoctorAction, DoctorError, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
+import { DoctorAction, DoctorError, DoctorErrorGroup, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
 import IORedis from 'ioredis';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -16,7 +17,7 @@ import { maskPersonal } from '@pilotix/core';
 import { config } from './config';
 import type { CoreService } from './core.service';
 import { turnstileStatus } from './turnstile';
-import { apiDayOf, apiDays, currentRequestId } from './apistats';
+import { apiDayOf, apiDays, currentRequestId, currentRequestWho } from './apistats';
 import { readSamples, robotReport, watchItems } from './watchers';
 import { listCuts } from './cuts';
 
@@ -91,7 +92,43 @@ export interface DoctorSnapshot {
   streaks?: [string, number][];
   /** S-15c: each shop's delivery companies (`shop|company`) */
   couriers?: [string, CourierSeen][];
+  /** S-15d (absent in a copy written before): the error groups of the last 30 days */
+  history?: [string, Hist][];
+  /** S-15d: each version the server ran, and when it first started it */
+  versions?: [string, number][];
 }
+
+/** S-15d: one error group over 30 days (all shops together; the shops and people are counted inside). */
+export interface Hist {
+  level: 'error' | 'warn';
+  source: string;
+  message: string;
+  firstAt: number;
+  lastAt: number;
+  count: number;
+  /** the version that was live the first and the last time it was seen (the deploy's sha) */
+  firstVersion: string;
+  lastVersion: string;
+  /** the shops' slugs (at most HIST_SHOPS) */
+  shops: string[];
+  /** short fingerprints of « shop id : person id » (apistats.ts › noteRequestWho; at most HIST_PEOPLE) */
+  people: string[];
+  /** « Résolu » pressed at that time (null: not since it came back, or never) */
+  resolvedAt: number | null;
+  /** seen again after « Résolu »: when (null: not) */
+  backAt: number | null;
+}
+
+/** S-15d: the error groups are kept 30 days. */
+export const HIST_DAYS = 30;
+const MAX_HIST = 300;
+const HIST_SHOPS = 50;
+const HIST_PEOPLE = 100;
+const MAX_VERSIONS = 60;
+
+/** The version live on this server: the deploy's sha (deploy/install.sh › APP_VERSION), else the package's. */
+export const liveVersion = () => (process.env.APP_VERSION || process.env.GIT_SHA || process.env.npm_package_version || '3.0.0').slice(0, 40);
+const histKeyOf = (level: string, source: string, message: string) => `${level}|${source}|${message.replace(/\d+/g, '#').slice(0, 160)}`;
 
 /** The failed runs counted per day are kept 8 days (today and the week before). */
 const FAIL_DAYS = 8;
@@ -150,6 +187,113 @@ export class DoctorState {
   private couriers = new Map<string, CourierSeen>();
   /** Goes up with every change: the keeper writes only when it moved. */
   changes = 0;
+  /** S-15d: the error groups of the last 30 days */
+  private history = new Map<string, Hist>();
+  /** S-15d: each version the server ran → when it first started it */
+  private versions = new Map<string, number>();
+  /** S-15d: the version live now (a test may give another one) */
+  readonly version: string;
+
+  constructor(version = liveVersion()) {
+    this.version = version;
+    this.versions.set(version, this.startedAt);
+  }
+
+  /** S-15d: one more time for the group of this line (all shops together). */
+  private remember(level: 'error' | 'warn', source: string, shop: string | null, text: string, now: number) {
+    const who = currentRequestWho();
+    const sh = shop ?? (who.shop && shopOk(who.shop) ? who.shop : null);
+    const hk = histKeyOf(level, source, text);
+    let h = this.history.get(hk);
+    if (!h) {
+      if (this.history.size >= MAX_HIST) this.pruneHistory(now, true);
+      h = { level, source, message: text, firstAt: now, lastAt: now, count: 0, firstVersion: this.version, lastVersion: this.version, shops: [], people: [], resolvedAt: null, backAt: null };
+      this.history.set(hk, h);
+    }
+    h.message = text;
+    h.lastAt = now;
+    h.lastVersion = this.version;
+    h.count++;
+    if (sh && !h.shops.includes(sh) && h.shops.length < HIST_SHOPS) h.shops.push(sh);
+    if (who.who && !h.people.includes(who.who) && h.people.length < HIST_PEOPLE) h.people.push(who.who);
+    // seen again after « Résolu »: it came back
+    if (h.resolvedAt !== null && now >= h.resolvedAt) {
+      h.resolvedAt = null;
+      h.backAt = now;
+    }
+  }
+
+  /** S-15d: forget the groups not seen for 30 days (and, when full, the 50 seen longest ago). */
+  private pruneHistory(now: number, full = false) {
+    for (const [k, h] of this.history) if (now - h.lastAt >= HIST_DAYS * D) this.history.delete(k);
+    if (full && this.history.size >= MAX_HIST) {
+      const old = [...this.history.entries()].sort((a, b) => a[1].lastAt - b[1].lastAt).slice(0, 50);
+      for (const [k] of old) this.history.delete(k);
+    }
+  }
+
+  /** S-15d: another version ran before this one (with only one version known, nothing is « new since the update »). */
+  private hadEarlierVersion(): boolean {
+    const mine = this.versions.get(this.version) ?? this.startedAt;
+    for (const [v, at] of this.versions) if (v !== this.version && at < mine) return true;
+    return false;
+  }
+
+  /** S-15d: first seen in the version live now, after another version ran, never « Résolu ». */
+  private isNew(h: Hist): boolean {
+    return h.firstVersion === this.version && h.resolvedAt === null && h.backAt === null && this.hadEarlierVersion();
+  }
+
+  /** S-15d: the error groups of the last 30 days: the new and the come-back ones first, then the latest. */
+  history30(now = Date.now()): DoctorErrorGroup[] {
+    this.pruneHistory(now);
+    const iso = (t: number) => new Date(t).toISOString();
+    return [...this.history.values()]
+      .map((h) => ({
+        level: h.level,
+        source: h.source,
+        message: h.message,
+        firstAt: iso(h.firstAt),
+        lastAt: iso(h.lastAt),
+        count: h.count,
+        people: h.people.length,
+        shops: h.shops.length,
+        shopList: h.shops.slice(0, 5),
+        firstVersion: h.firstVersion,
+        lastVersion: h.lastVersion,
+        isNew: this.isNew(h),
+        cameBack: h.backAt !== null,
+      }))
+      .sort((a, b) => Number(b.isNew || b.cameBack) - Number(a.isNew || a.cameBack) || (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1) || b.lastAt.localeCompare(a.lastAt));
+  }
+
+  /**
+   * S-15d: the alert « new errors since the update / came back after Résolu » (errors only, not warnings): red when
+   * there is one, so it goes out by e-mail and WhatsApp (P0-07).
+   */
+  newErrorsItem(now = Date.now()): DoctorItem {
+    const all = this.history30(now).filter((g) => g.level === 'error');
+    const fresh = all.filter((g) => g.isNew);
+    const back = all.filter((g) => g.cameBack);
+    const list: DoctorLine[] = [...fresh, ...back].slice(0, 5).map((g) => ({ label: `${g.isNew ? 'Nouvelle' : 'Revenue après Résolu'} · ${g.message.slice(0, 90)}`, n: g.count, unit: 'n' as const }));
+    return {
+      id: 'errorsNew',
+      level: fresh.length || back.length ? 'bad' : 'ok',
+      area: 'code',
+      params: { fresh: fresh.length, back: back.length, version: this.version.slice(0, 12) },
+      ...(list.length ? { list } : {}),
+    };
+  }
+
+  /** S-15d: « Résolu » on the new / come-back errors: they are no longer new; seen again, they come back. */
+  resolveHistory(match?: (h: Hist) => boolean, now = Date.now()) {
+    for (const h of this.history.values())
+      if (!match || match(h)) {
+        h.resolvedAt = now;
+        h.backAt = null;
+      }
+    this.changes++;
+  }
 
   /** One line the server wrote (error / warning). Numbers are blurred so the same bug groups together. */
   record(level: 'error' | 'warn', source: string, raw: unknown) {
@@ -174,6 +318,7 @@ export class DoctorState {
     s.message = text;
     s.times.push(now);
     if (s.times.length > MAX_TIMES) s.times.splice(0, s.times.length - MAX_TIMES);
+    this.remember(level, source, shop, text, now);
     this.changes++;
   }
 
@@ -181,6 +326,7 @@ export class DoctorState {
   snapshot(now = Date.now()): DoctorSnapshot {
     this.prune(now);
     this.pruneFails(now);
+    this.pruneHistory(now);
     return {
       v: 1,
       at: now,
@@ -189,6 +335,8 @@ export class DoctorState {
       fails: [...this.failDays.entries()].map(([d, m]) => [d, [...m.entries()]]),
       streaks: [...this.streaks.entries()],
       couriers: [...this.couriers.entries()].map(([k, c]) => [k, { ...c }]),
+      history: [...this.history.entries()].map(([k, h]) => [k, { ...h, shops: [...h.shops], people: [...h.people] }]),
+      versions: [...this.versions.entries()],
     };
   }
 
@@ -267,6 +415,57 @@ export class DoctorState {
       if (firstSeenAt === null || lastSeenAt === null || now - lastSeenAt >= D) continue;
       this.couriers.set(e[0].slice(0, 200), { firstSeenAt, lastSeenAt, lastOkAt: numOrNull(o.lastOkAt), lastError: typeof o.lastError === 'string' ? o.lastError.slice(0, 200) : null });
     }
+    // S-15d: the versions run before (the oldest start of each wins), then the 30-day error groups
+    for (const e of Array.isArray(s.versions) ? s.versions : []) {
+      if (!Array.isArray(e) || typeof e[0] !== 'string' || !e[0] || e[0].length > 40) continue;
+      const at = numOrNull(e[1]);
+      if (at === null || at > now) continue;
+      const cur = this.versions.get(e[0]);
+      if (cur === undefined ? this.versions.size < MAX_VERSIONS : at < cur) this.versions.set(e[0], at);
+    }
+    const strs = (v: unknown, max: number, ok: (x: string) => boolean) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && ok(x)))].slice(0, max) : []);
+    for (const e of Array.isArray(s.history) ? s.history : []) {
+      if (!Array.isArray(e) || !e[1] || typeof e[1] !== 'object') continue;
+      const o = e[1] as Partial<Hist>;
+      if ((o.level !== 'error' && o.level !== 'warn') || typeof o.source !== 'string' || typeof o.message !== 'string') continue;
+      const firstAt = numOrNull(o.firstAt);
+      const lastAt = numOrNull(o.lastAt);
+      if (firstAt === null || lastAt === null || lastAt > now || now - lastAt >= HIST_DAYS * D) continue;
+      const old: Hist = {
+        level: o.level,
+        source: o.source.slice(0, 120),
+        message: o.message.slice(0, 400),
+        firstAt: Math.min(firstAt, lastAt),
+        lastAt,
+        count: Math.max(1, Math.floor(numOrNull(o.count) ?? 1)),
+        firstVersion: typeof o.firstVersion === 'string' ? o.firstVersion.slice(0, 40) : '',
+        lastVersion: typeof o.lastVersion === 'string' ? o.lastVersion.slice(0, 40) : '',
+        shops: strs(o.shops, HIST_SHOPS, shopOk),
+        people: strs(o.people, HIST_PEOPLE, (x) => /^[0-9a-f]{12}$/.test(x)),
+        resolvedAt: numOrNull(o.resolvedAt),
+        backAt: numOrNull(o.backAt),
+      };
+      const key = histKeyOf(old.level, old.source, old.message);
+      const cur = this.history.get(key);
+      if (!cur) {
+        if (this.history.size >= MAX_HIST) this.pruneHistory(now, true);
+        if (this.history.size >= MAX_HIST) continue;
+        this.history.set(key, old);
+        continue;
+      }
+      // seen since the start too: one group, the older first time, both counts, the newer state of « Résolu »
+      cur.firstAt = Math.min(cur.firstAt, old.firstAt);
+      cur.firstVersion = old.firstAt <= cur.firstAt ? old.firstVersion || cur.firstVersion : cur.firstVersion;
+      cur.count += old.count;
+      for (const x of old.shops) if (!cur.shops.includes(x) && cur.shops.length < HIST_SHOPS) cur.shops.push(x);
+      for (const x of old.people) if (!cur.people.includes(x) && cur.people.length < HIST_PEOPLE) cur.people.push(x);
+      if (cur.resolvedAt === null && cur.backAt === null) {
+        // nothing pressed since the start: the saved state goes on; seen since a « Résolu » saved before, it came back
+        if (old.resolvedAt !== null) cur.backAt = cur.lastAt >= old.resolvedAt ? cur.lastAt : null;
+        else cur.backAt = old.backAt;
+        cur.resolvedAt = old.resolvedAt !== null && cur.backAt === null ? old.resolvedAt : null;
+      }
+    }
     this.changes++;
   }
 
@@ -299,6 +498,8 @@ export class DoctorState {
   /** « Résolu » on the errors: forget what was written (all of it, or the lines that match). */
   clear(match?: (s: { level: 'error' | 'warn'; source: string; shop: string | null; message: string }) => boolean) {
     for (const [k, s] of this.seen) if (!match || match(s)) this.seen.delete(k);
+    // S-15d: the 30-day groups stay (their counts are the history), marked « Résolu »: seen again, they came back
+    this.resolveHistory(match ? (h) => match({ level: h.level, source: h.source, shop: h.shops[0] ?? null, message: h.message }) : undefined);
     this.changes++;
   }
 
@@ -596,14 +797,14 @@ export async function keepDoctor(redisUrl: string, state: DoctorState = doctorSt
   docTimer.unref?.();
 }
 
-/** Written only when something changed since the last time; kept 25 h (what is older is forgotten anyway). */
+/** Written only when something changed since the last time; kept 31 days (S-15d: the error groups of 30 days; the rest is 24 h). */
 export async function saveDoctor(state: DoctorState = doctorState): Promise<void> {
   if (!docKeeper || docKeeper.status !== 'ready') return;
   if (!(await readDoctor(state))) return;
   const changes = state.changes;
   if (changes === docSaved) return;
   try {
-    await docKeeper.set(docKey, JSON.stringify(state.snapshot()), 'PX', 25 * H);
+    await docKeeper.set(docKey, JSON.stringify(state.snapshot()), 'PX', (HIST_DAYS + 1) * D);
     docSaved = changes;
   } catch {
     /* next minute */
@@ -685,6 +886,8 @@ export const DISMISSABLE: Record<string, DoctorAction[]> = {
   diskSoon: ['solve', 'ignore'],
   memoryLeak: ['solve', 'ignore'],
   errorsAfterUpdate: ['solve', 'ignore'],
+  // S-15d: new errors since the update, or come back after « Résolu »
+  errorsNew: ['solve', 'ignore'],
 };
 const DISMISS_KEY = 'doctor_dismissed';
 const IGNORE_DAYS = 7;
@@ -736,6 +939,9 @@ export async function dismissDoctor(core: CoreService, id: string, kind: DoctorA
       delete all[id];
     } else if (id === 'jobs') {
       doctorState.resetJobs();
+      delete all[id];
+    } else if (id === 'errorsNew') {
+      doctorState.resolveHistory((h) => h.level === 'error');
       delete all[id];
     } else if (id === 'browser') {
       doctorState.clear((s) => s.source.startsWith('Navigateur'));
@@ -833,6 +1039,8 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
     .slice(0, 5)
     .map((e) => ({ label: `${e.shop ? `[${e.shop}] ` : ''}${e.message.slice(0, 90)}`, n: e.count, unit: 'n' as const }));
   items.push({ id: 'errors', level: errH >= 20 || repeat.length ? 'bad' : err24 ? 'warn' : 'ok', area: 'code', params: { hour: errH, day: err24, repeat: repeat.length }, list: topErr.length ? topErr : undefined });
+  // S-15d: new since the update, or back after « Résolu » (red: e-mail + WhatsApp, P0-07)
+  items.push(doctorState.newErrorsItem(now));
   const courier = errors.filter((e) => /courier/i.test(e.source) && e.shop);
   if (courier.length)
     items.push({
@@ -926,7 +1134,7 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
       serverUptimeS: Math.round(os.uptime()),
       appUptimeS: appUp,
       node: process.version,
-      version: process.env.APP_VERSION || process.env.GIT_SHA || process.env.npm_package_version || '3.0.0',
+      version: doctorState.version,
       cores,
       memoryTotalMb: Math.round(os.totalmem() / 1048576),
       diskTotalMb: dk?.totalMb ?? null,
@@ -936,6 +1144,8 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
     },
     jobs,
     errors: errors.slice(0, 40),
+    // S-15d: the error groups of the last 30 days, with their versions, people and shops
+    history: doctorState.history30(now).slice(0, 100),
     muted,
     ...(ts ? { turnstile: ts } : {}),
     robot: robotReport(),

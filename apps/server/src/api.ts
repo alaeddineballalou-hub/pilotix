@@ -49,6 +49,7 @@ import { syncTurnstile } from './turnstile';
 import { robotGate } from './robot';
 import { doctorState } from './doctor';
 import { recordCut } from './cuts';
+import { noteRequestWho } from './apistats';
 import { sendSpyVideo, sendVideo, writePart } from './media';
 
 /** the Pilotix icon (apps/web/public/icon.svg): the pages' tab icon when the shop has no logo */
@@ -168,6 +169,7 @@ export class AuthGuard implements CanActivate {
     // a token of another version than the cached one (just logged in again, password just changed): read again
     if (hit && Date.now() - hit.at < 30_000 && tv === hit.tv && hit.ep === this.core.authEpoch) {
       Object.assign(req, { session: hit.s, shop: ref });
+      noteRequestWho(ref.shop.slug, key);
       this.core.touch(ref);
       return true;
     }
@@ -182,6 +184,7 @@ export class AuthGuard implements CanActivate {
     this.cache.set(key, { s, at: Date.now(), tv: cur, ep: this.core.authEpoch });
     if (tv !== cur) throw new UnauthorizedException('Mot de passe changé : reconnectez-vous');
     Object.assign(req, { session: s, shop: ref });
+    noteRequestWho(ref.shop.slug, key);
     this.core.touch(ref);
     return true;
   }
