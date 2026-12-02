@@ -296,6 +296,14 @@ check((R.api?.[0]?.slowest ?? []).every((x) => /^[A-Z]+ (\/api\/|\(no route\)|\(
 {
   const h = await fetch(`${API}/health`);
   check(/^[0-9a-f]{12}$/.test(h.headers.get('x-request-id') ?? ''), 'every answer carries its request id', h.headers.get('x-request-id'));
+  // the real server (main.ts): the caller cannot choose it (review round 1)
+  const c = await fetch(`${API}/health`, { headers: { 'x-request-id': 'chosen-by-caller', 'request-id': 'chosen' } });
+  const cid = c.headers.get('x-request-id') ?? '';
+  check(/^[0-9a-f]{12}$/.test(cid) && cid !== h.headers.get('x-request-id'), 'a caller sending its own id gets a new one', cid);
+  // a made-up action name never reaches the counts (review round 1: it was kept even when refused with 401)
+  await fetch(`${API}/rpc/zz.0660123456`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  const after = (await req('/platform/doctor', {}, OWN)).data.api?.[0]?.slowest ?? [];
+  check(after.every((x) => !x.route.includes('0660123456')), 'a made-up action name is not in the counts', after);
 }
 const LEVEL = { bad: 0, warn: 1, info: 2, ok: 3 };
 const score = Math.max(5, 100 - R.items.reduce((s, i) => s + (i.level === 'bad' ? 15 : i.level === 'warn' ? 5 : 0), 0));

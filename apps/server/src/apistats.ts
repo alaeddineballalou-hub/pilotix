@@ -11,6 +11,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import IORedis from 'ioredis';
+import { REGISTRY } from '@pilotix/core';
 
 const H = 3_600_000;
 const D = 24 * H;
@@ -96,19 +97,23 @@ function add(to: RouteCounts, c: RouteCounts) {
 /**
  * The route a request is counted under, or null when it is not counted (CORS checks, HEAD, the health check that
  * monitors call every few seconds). `pattern` is Fastify's route pattern (no value of the request in it); an unknown
- * address (no pattern) is « (no route) ». An action's name is part of the route (`/api/rpc/orders.list`) when it is a
- * real one (not answered 404).
+ * address (no pattern) is « (no route) ». An action's name is part of the route (`/api/rpc/orders.list`) only when it is
+ * one of the core's actions (REGISTRY): a name the caller makes up (`zz.0660123456`) stays the pattern, whatever the
+ * answer (S-15b review: a 401 comes before any 404, so the answer cannot tell).
  */
-export function apiRouteOf(method: string, pattern: string | undefined, params: unknown, status: number): string | null {
+export function apiRouteOf(method: string, pattern: string | undefined, params: unknown, isAction: (name: string) => boolean = isCoreAction): string | null {
   const m = String(method || '').toUpperCase();
   if (m === 'OPTIONS' || m === 'HEAD') return null;
   if (!pattern) return `${m} (no route)`;
   if (pattern === '/api/health') return null;
   let route = `${m} ${pattern}`;
   const name = (params as { name?: unknown } | null)?.name;
-  if (pattern === '/api/rpc/:name' && status !== 404 && typeof name === 'string' && /^[a-z]+(\.[a-zA-Z0-9]+){1,3}$/.test(name) && name.length <= 80) route = `${m} /api/rpc/${name}`;
+  if (pattern === '/api/rpc/:name' && typeof name === 'string' && isAction(name)) route = `${m} /api/rpc/${name}`;
   return route;
 }
+
+/** One of the core's actions (its list, not anything the caller sends). */
+export const isCoreAction = (name: string) => Object.prototype.hasOwnProperty.call(REGISTRY, name);
 
 /** The counts not yet added into Redis (or all of them, with no Redis): day → route → counts. */
 export class ApiStats {
@@ -258,8 +263,10 @@ export async function keepApiStats(redisUrl: string, stats: ApiStats = apiStats,
 }
 
 /**
- * Adds what was counted since the last time into Redis, in one MULTI (all or nothing); what could not be sent is put
- * back and sent next time. Two sends at once share one.
+ * Adds what was counted since the last time into Redis, in one MULTI; what could not be sent is put back and sent next
+ * time. Two sends at once share one. A day whose commands all went through is never put back (no double count when
+ * another day's key refused them); if the answer itself is lost after Redis applied them (the connection cut at that
+ * very moment), that minute may be counted twice: these are counters, not money, and a lost minute would be worse.
  */
 export function sendApiStats(stats: ApiStats = apiStats): Promise<void> {
   sending ??= sendOnce(stats).finally(() => {
@@ -273,28 +280,42 @@ async function sendOnce(stats: ApiStats): Promise<void> {
   const days = stats.take();
   if (!days.size) return;
   const m = keeper.multi();
-  let any = false;
+  // which commands belong to which day: [day, first command, after the last]
+  const spans: [string, number, number][] = [];
+  let i = 0;
   for (const [day, routes] of days) {
     const fields = toFields(routes);
     if (!fields.length) continue;
     const key = prefix + day;
-    for (const [f, v] of fields) m.hincrby(key, f, v);
+    const from = i;
+    for (const [f, v] of fields) {
+      m.hincrby(key, f, v);
+      i++;
+    }
     m.pexpire(key, API_DAYS_KEPT * D + D);
-    any = true;
+    i++;
+    spans.push([day, from, i]);
   }
-  if (!any) return;
+  if (!spans.length) return;
+  let res: [Error | null, unknown][] | null = null;
   try {
-    const res = await m.exec();
-    if (!res || res.some(([e]) => e)) throw new Error('not saved');
+    res = await m.exec();
   } catch {
-    // not added (Redis gone between the check and the send): kept for the next time
-    stats.putBack(days);
+    res = null;
   }
+  // not sent at all (Redis gone between the check and the send): everything kept for the next time
+  if (!res) return stats.putBack(days);
+  // refused for one day (e.g. its key is not a hash): that day kept, the others are in
+  const failed = new Map<string, Map<string, RouteCounts>>();
+  for (const [day, from, to] of spans) if (res.slice(from, to).some(([e]) => e)) failed.set(day, days.get(day)!);
+  if (failed.size) stats.putBack(failed);
 }
 
 export async function stopKeepingApiStats(stats: ApiStats = apiStats): Promise<void> {
   if (timer) clearInterval(timer);
   timer = null;
+  // a send already running took only what was counted before it: wait for it, then send the rest
+  if (sending) await sending.catch(() => null);
   await sendApiStats(stats);
   keeper?.disconnect();
   keeper = null;
@@ -326,7 +347,6 @@ export async function apiDays(n = 7, stats: ApiStats = apiStats, now = Date.now(
 
 // ---------------------------------------------------------------- the request id
 const requestStore = new AsyncLocalStorage<{ id: string }>();
-const CTX = Symbol('pilotixRequest');
 
 /** The id of the request being handled here (undefined outside a request: jobs, the start). */
 export const currentRequestId = (): string | undefined => requestStore.getStore()?.id;
@@ -343,20 +363,15 @@ type Done = (e?: Error) => void;
 export function watchRequests(fastify: any, stats: ApiStats = apiStats) {
   fastify.addHook('onRequest', (req: any, reply: any, done: Done) => {
     const store = { id: String(req.id) };
-    req[CTX] = store;
     reply.header('x-request-id', store.id);
+    // the rest of the request (body read, handler, errors) runs inside: Fastify 5 keeps this context while it reads a
+    // body, even one that arrives slowly in pieces (scripts/apistats-test.mjs checks it)
     requestStore.run(store, () => done());
-  });
-  // reading the body leaves the request's async context (stream events): taken back before the handler
-  fastify.addHook('preValidation', (req: any, _reply: any, done: Done) => {
-    const store = req[CTX];
-    if (store) requestStore.run(store, () => done());
-    else done();
   });
   fastify.addHook('onResponse', (req: any, reply: any, done: Done) => {
     try {
       const status = Number(reply.statusCode) || 0;
-      const route = apiRouteOf(req.method, req.routeOptions?.url, req.params, status);
+      const route = apiRouteOf(req.method, req.routeOptions?.url, req.params);
       if (route) stats.count(route, status, Number(reply.elapsedTime) || 0);
     } catch {
       /* counting never breaks an answer */
@@ -366,7 +381,10 @@ export function watchRequests(fastify: any, stats: ApiStats = apiStats) {
 }
 
 /** Lines written with console.* during a request (some core modules) carry its id too. */
+let consoleTagged = false;
 export function tagConsole() {
+  if (consoleTagged) return;
+  consoleTagged = true;
   for (const k of ['log', 'warn', 'error'] as const) {
     const orig = console[k].bind(console);
     console[k] = (...args: unknown[]) => {

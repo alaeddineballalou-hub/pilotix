@@ -29,13 +29,15 @@ const doc = require(join(ROOT, 'apps/server/dist/doctor.js'));
 // ---------------------------------------------------------------- 1. the counts
 step('API counts: routes, boxes, p95, error rate');
 {
-  check(A.apiRouteOf('POST', '/api/rpc/:name', { name: 'orders.list' }, 201) === 'POST /api/rpc/orders.list', 'an action is counted under its name');
-  check(A.apiRouteOf('POST', '/api/rpc/:name', { name: 'orders.nope' }, 404) === 'POST /api/rpc/:name', 'an unknown action (404) stays the pattern');
-  check(A.apiRouteOf('POST', '/api/rpc/:name', { name: '0660123456' }, 400) === 'POST /api/rpc/:name', 'a name that is not an action name stays the pattern');
-  check(A.apiRouteOf('GET', '/api/s/:shop/lp/:slug', { shop: 'ma-boutique', slug: 'robe' }, 200) === 'GET /api/s/:shop/lp/:slug', 'other routes: the pattern, never the shop or the page');
-  check(A.apiRouteOf('GET', undefined, {}, 404) === 'GET (no route)', 'an unknown address: « (no route) », not the address');
-  check(A.apiRouteOf('OPTIONS', '/api/rpc/:name', {}, 204) === null && A.apiRouteOf('HEAD', '/api/health', {}, 200) === null, 'CORS checks and HEAD are not counted');
-  check(A.apiRouteOf('GET', '/api/health', {}, 200) === null, 'the health check (monitors) is not counted');
+  check(A.apiRouteOf('POST', '/api/rpc/:name', { name: 'orders.list' }) === 'POST /api/rpc/orders.list', 'an action of the core is counted under its name');
+  check(A.apiRouteOf('POST', '/api/rpc/:name', { name: 'orders.nope' }) === 'POST /api/rpc/:name', 'an unknown action stays the pattern');
+  // review round 1: a caller (even not logged in: 401 before any 404) could put any action-shaped text in the counts
+  for (const name of ['zz.0660123456', 'a.bjohnexamplecom', 'x.y', '0660123456', 'constructor', '__proto__', 'toString'])
+    check(A.apiRouteOf('POST', '/api/rpc/:name', { name }) === 'POST /api/rpc/:name', `a made-up name (${name}) stays the pattern`);
+  check(A.apiRouteOf('GET', '/api/s/:shop/lp/:slug', { shop: 'ma-boutique', slug: 'robe' }) === 'GET /api/s/:shop/lp/:slug', 'other routes: the pattern, never the shop or the page');
+  check(A.apiRouteOf('GET', undefined, {}) === 'GET (no route)', 'an unknown address: « (no route) », not the address');
+  check(A.apiRouteOf('OPTIONS', '/api/rpc/:name', {}) === null && A.apiRouteOf('HEAD', '/api/health', {}) === null, 'CORS checks and HEAD are not counted');
+  check(A.apiRouteOf('GET', '/api/health', {}) === null, 'the health check (monitors) is not counted');
 
   check(A.p95Of([0, 0, 0]) === 0, 'p95 of nothing: 0');
   const b = new Array(A.API_TIME_BOXES.length + 1).fill(0);
@@ -104,7 +106,7 @@ step('request id: on every log line of a request');
   const wErr = process.stderr.write.bind(process.stderr);
   const capture = (w) => (chunk, ...rest) => {
     const text = String(chunk);
-    if (text.includes('S15B')) {
+    if (text.includes('S15B') && !/^[✓✗→]/.test(text)) {
       lines.push(text);
       return true;
     }
@@ -152,8 +154,23 @@ step('request id: on every log line of a request');
     const r3 = await fetch(`${base}/echo`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ x: 'y'.repeat(20000) }) });
     const id3 = r3.headers.get('x-request-id');
     check(r3.status === 201 && (await r3.json()).got?.length === 20000, 'the body is read as before');
+    // a body that arrives slowly, in pieces: it is read in the socket's events, outside the request's context
+    // (review round 1: the request id must survive it)
+    const parts = [`{"x":"${'z'.repeat(3000)}`, `${'z'.repeat(3000)}"}`];
+    const slowBody = new ReadableStream({
+      async pull(c) {
+        await sleep(40);
+        const p = parts.shift();
+        if (p === undefined) c.close();
+        else c.enqueue(new TextEncoder().encode(p));
+      },
+    });
+    const r4 = await fetch(`${base}/echo`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: slowBody, duplex: 'half' });
+    const id4 = r4.headers.get('x-request-id');
+    check(r4.status === 201 && (await r4.json()).got?.length === 6000, 'a body sent slowly, in pieces, is read as before');
     await fetch(`${base}/nowhere/0660123456`);
     await sleep(50);
+    check(lines.some((l) => l.includes(`req=${id4}`) && l.includes('after the body')), 'a body sent slowly: the line after it still carries the id', lines.filter((l) => l.includes('after the body')));
     const of = (id) => lines.filter((l) => l.includes(`req=${id}`));
     check(of(id1).some((l) => l.includes('after an await')) && of(id2).some((l) => l.includes('after an await')), 'a line written after an await carries its own request’s id', lines);
     check(of(id1).some((l) => l.includes('from console.warn')) && of(id2).some((l) => l.includes('from console.warn')), 'a line written with console.warn carries it too', lines);
@@ -167,7 +184,7 @@ step('request id: on every log line of a request');
     check(groups.find((e) => e.message.includes('after an await'))?.count === 2, 'the two requests’ same line: one group seen twice', groups);
 
     const day = stats.pending(A.apiDayOf(Date.now()));
-    check(day.get('GET /api/slow')?.n === 2 && day.get('POST /api/echo')?.n === 1, 'each request counted under its pattern', [...day.keys()]);
+    check(day.get('GET /api/slow')?.n === 2 && day.get('POST /api/echo')?.n === 2, 'each request counted under its pattern', [...day.keys()]);
     check(day.get('GET (no route)')?.c4 === 1, 'an unknown address: counted as refused, under « (no route) »', [...day.keys()]);
     check([...day.keys()].every((k) => !/0660|98765|chosen/.test(k)), 'no value of the request in the routes', [...day.keys()]);
     check(day.get('GET /api/slow').ms >= 2 * 15, 'the time is counted', day.get('GET /api/slow'));
@@ -226,7 +243,25 @@ if (process.env.REDIS_URL) {
     await A.sendApiStats(s);
     h = await r.hgetall(prefix + today);
     check(h['POST /api/rpc/orders.list\tn'] === '1', 'Redis back: added once', h);
+    // review round 1: Redis answers but refuses one day's commands (its key is not a hash): that day is kept and sent
+    // later, the other day is in at once and never added twice
+    const yday = A.apiDayOf(Date.now() - D);
+    await r.set(prefix + yday, 'not a hash');
+    s.count('POST /api/rpc/orders.list', 200, 30);
+    s.count('POST /api/rpc/orders.list', 200, 30, Date.now() - D);
+    await A.sendApiStats(s);
+    check(s.pending(yday).get('POST /api/rpc/orders.list')?.n === 1 && s.pending(today).size === 0, 'one day refused by Redis: kept in memory, the other day sent', [s.pending(yday).size, s.pending(today).size]);
+    check((await r.hget(prefix + today, 'POST /api/rpc/orders.list\tn')) === '2', 'the day that went through: in Redis');
+    await r.del(prefix + yday);
+    await A.sendApiStats(s);
+    check((await r.hget(prefix + yday, 'POST /api/rpc/orders.list\tn')) === '1' && (await r.hget(prefix + today, 'POST /api/rpc/orders.list\tn')) === '2', 'the refused day sent later, the other one not twice');
+    // review round 1: the server stops while the minute's send is running: what was counted after it is sent too
+    s.count('POST /api/rpc/orders.list', 200, 30);
+    const running = A.sendApiStats(s);
+    s.count('POST /api/rpc/orders.list', 200, 30);
     await A.stopKeepingApiStats(s);
+    await running;
+    check((await r.hget(prefix + today, 'POST /api/rpc/orders.list\tn')) === '4', 'stopping during a send: nothing lost', await r.hget(prefix + today, 'POST /api/rpc/orders.list\tn'));
   } finally {
     const keys = await r.keys(`${prefix}*`);
     if (keys.length) await r.del(...keys);
