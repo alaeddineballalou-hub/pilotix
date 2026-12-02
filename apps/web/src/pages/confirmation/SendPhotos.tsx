@@ -68,8 +68,20 @@ export function SendPhotos({ order, start, catalog, onClose }: { order: Order; s
   const P = useMemo(() => new Map(catalog.map((p) => [p.id, p])), [catalog]);
   const mode = useMemo(sendMode, []);
   const ext = useMemo(extVersion, []);
+  /**
+   * Only the colours that are on are sent (the owner, 2 Dec 2026: « it should send only availble color »). An order's
+   * colour switched off since (the catalogue lists only the colours that are on) starts on all the colours that are on,
+   * or the only one: the box never says « Toutes les couleurs » while it holds another colour (PX1715 « Jaune »).
+   */
+  const onColours = (i: Pick): Pick => {
+    const p = P.get(i.productId);
+    if (!p || i.all || i.variantId === null || p.variants.some((v) => v.id === i.variantId)) return i;
+    const vs = p.variants.filter((v) => v.title.trim() !== '');
+    if (vs.length > 1) return { productId: i.productId, variantId: null, all: true };
+    return { productId: i.productId, variantId: vs[0]?.id ?? null };
+  };
   // the order's products first, each with its colour (a service has no photo)
-  const [items, setItems] = useState<Pick[]>(() => uniq(start.filter((i) => !P.get(i.productId)?.isService)).slice(0, MAX));
+  const [items, setItems] = useState<Pick[]>(() => uniq(start.filter((i) => !P.get(i.productId)?.isService).map(onColours)).slice(0, MAX));
   const thumbs = useRpc('confirmation.photoThumbs', { items: items.length ? items : [{ productId: 0, variantId: null }] }, { enabled: items.length > 0, staleTime: 60_000 });
   const shotOf = (i: Pick) => thumbs.data?.find((x) => x.productId === i.productId && x.variantId === i.variantId && !!x.all === !!i.all);
   const nameOf = (i: Pick) => {

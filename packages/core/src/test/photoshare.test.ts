@@ -177,6 +177,50 @@ test('one send: 30 photos at most (the rest counted), 10 of one colour at most, 
   }
 });
 
+test('only the colours that are on go: an order’s colour switched off since (PX1715 « Jaune ») sends the colours that are on, never its own photos', async () => {
+  // the owner, 2 Dec 2026: « it should send only availble color » — the window said « Toutes les couleurs · 1 photo »
+  // and sent the switched-off colour's photo alone
+  const { productId, orderId, done } = await withColours([
+    { title: 'Test Rose', hd: 1 },
+    { title: 'Test Bleu', hd: 1 },
+    { title: 'Test Jaune', hd: 2 },
+  ]);
+  try {
+    const jaune = Number((await db.query(`SELECT id FROM product_variants WHERE product_id = $1 AND title = 'Test Jaune'`, [productId]))[0].id);
+    const jauneThumbs: string[] = (await db.query('SELECT thumb FROM product_photos WHERE variant_id = $1', [jaune])).map((r: any) => String(r.thumb));
+    assert.equal(jauneThumbs.length, 2);
+    // on: its own photos, as before
+    const [on]: any = await call('confirmation.photoThumbs', samira, { items: [{ productId, variantId: jaune }] });
+    assert.equal(on.count, 2);
+    await db.query('UPDATE product_variants SET active = false WHERE id = $1', [jaune]);
+    // switched off: the window gets the colours that are on (and its answer keeps what was asked)
+    const [th]: any = await call('confirmation.photoThumbs', samira, { items: [{ productId, variantId: jaune }] });
+    assert.equal(th.variantId, jaune);
+    assert.equal(th.all, false);
+    assert.ok(th.colours.includes('Test Rose') && th.colours.includes('Test Bleu'), 'the colours that are on');
+    assert.ok(!th.colours.includes('Test Jaune'));
+    assert.doesNotMatch(th.label, /Test Jaune/);
+    assert.ok(th.count >= 2);
+    // the send: the colours that are on, never a photo of « Jaune »
+    for (const items of [[{ productId, variantId: jaune }], [{ productId, variantId: null, all: true }], [{ productId, variantId: null }]]) {
+      const r: any = await call('confirmation.photoShare', samira, { orderId, items });
+      assert.ok(!r.items.some((i: any) => /Test Jaune/.test(i.label)), `no « Jaune » block (${JSON.stringify(items)})`);
+      assert.ok(!r.photos.some((p: string) => jauneThumbs.includes(p)), `no « Jaune » photo (${JSON.stringify(items)})`);
+      assert.ok(r.photos.length >= 1);
+    }
+    const r: any = await call('confirmation.photoShare', samira, { orderId, items: [{ productId, variantId: jaune }] });
+    const labels = r.items.map((i: any) => i.label);
+    assert.ok(labels.some((l: string) => l.endsWith(' — Test Rose')) && labels.some((l: string) => l.endsWith(' — Test Bleu')));
+    // switched on again: its own photos again
+    await db.query('UPDATE product_variants SET active = true WHERE id = $1', [jaune]);
+    const [back]: any = await call('confirmation.photoThumbs', samira, { items: [{ productId, variantId: jaune }] });
+    assert.equal(back.count, 2);
+    assert.match(back.label, /Test Jaune/);
+  } finally {
+    await done();
+  }
+});
+
 test('pages older than 90 days are removed; the page never shows a customer or a price', async () => {
   const { productId, variantId, orderId } = await withPhoto();
   const old = (await db.query(`INSERT INTO photo_pages (key, items, created_at) VALUES ($1, '[]', now() - interval '100 days') RETURNING id`, ['cd'.repeat(12)]))[0];

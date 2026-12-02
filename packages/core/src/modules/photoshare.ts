@@ -61,31 +61,54 @@ type Named = Awaited<ReturnType<typeof namesOf>>[number];
 /** one block of photos (one section of the page): a product, or one of its colours */
 type Group = { label: string; colour: string | null; photos: PhotoSrc[] };
 
+/** a product as it is sent, with its colours switched off (Produits & stock) */
+type Sendable = Named & { off: Set<number> };
+
+/**
+ * Only the colours that are on are sent (the owner, 2 Dec 2026: « it should send only availble color »). A colour
+ * switched off after the order was made (its line still has it, e.g. PX1715's « Jaune ») sends the product's colours
+ * that are on instead, like « Toutes les couleurs » — never its own photos.
+ */
+async function availableOnly(ctx: Ctx, i: Named): Promise<Sendable> {
+  const off = new Set<number>((await ctx.db.query('SELECT id FROM product_variants WHERE product_id = $1 AND NOT active', [i.productId])).map((v: any) => num(v.id)));
+  if (i.all || i.variantId === null || !off.has(i.variantId)) return { ...i, off };
+  return { ...i, variantId: null, all: true, variant: null, label: i.name, off };
+}
+
+/** a product's photos (or one colour's), never one of a colour switched off */
+async function photosOf(ctx: Ctx, i: Sendable, variantId: number | null, max: number) {
+  // the colours switched off are taken out after the pick: ask for every photo then, so `max` still fill up
+  const all = await productPhotos(ctx.db, i.productId, { variantId, size: 'send', max: i.off.size ? 1000 : max, svg: true });
+  return all.filter((p) => p.variantId == null || !i.off.has(p.variantId)).slice(0, max);
+}
+
 /**
  * The photos a product sends, by block: its colour's first (or the product's). « Toutes les couleurs »: each colour
- * with its own photos (a colour without any is left out); when no colour has its own, the product's.
+ * that is on with its own photos (a colour without any is left out); when no colour has its own, the product's.
  */
-async function groupsOf(ctx: Ctx, i: Named): Promise<Group[]> {
-  if (!i.all) return [{ label: i.label, colour: i.variant, photos: await productPhotos(ctx.db, i.productId, { variantId: i.variantId, size: 'send', max: PHOTOS_PER_ITEM, svg: true }) }];
+async function groupsOf(ctx: Ctx, i: Sendable): Promise<Group[]> {
+  if (!i.all) return [{ label: i.label, colour: i.variant, photos: await photosOf(ctx, i, i.variantId, PHOTOS_PER_ITEM) }];
   const V = await ctx.db.query(`SELECT id, title FROM product_variants WHERE product_id = $1 AND active AND btrim(coalesce(title, '')) <> '' ORDER BY id`, [i.productId]);
   const seen = new Set<string>();
   const out: Group[] = [];
   for (const v of V) {
     const vid = num(v.id);
     // only the colour's own photos (asked for a colour without any, the picker gives the product's)
-    const own = (await productPhotos(ctx.db, i.productId, { variantId: vid, size: 'send', max: PHOTOS_PER_COLOUR, svg: true })).filter((p) => p.variantId === vid && !seen.has(p.src));
+    const own = (await photosOf(ctx, i, vid, PHOTOS_PER_COLOUR)).filter((p) => p.variantId === vid && !seen.has(p.src));
     own.forEach((p) => seen.add(p.src));
     const colour = String(v.title).trim();
     if (own.length) out.push({ label: `${i.name} — ${colour}`, colour, photos: own });
   }
-  if (!out.length) out.push({ label: i.name, colour: null, photos: await productPhotos(ctx.db, i.productId, { variantId: null, size: 'send', max: PHOTOS_PER_ITEM, svg: true }) });
+  if (!out.length) out.push({ label: i.name, colour: null, photos: await photosOf(ctx, i, null, PHOTOS_PER_ITEM) });
   return out;
 }
 
 /** The photos each product (and colour) would send: small copies for the window, and how many. */
 export async function photoThumbs(ctx: Ctx, items: ItemT[]) {
   const out = [];
-  for (const i of await namesOf(ctx, uniq(items))) {
+  for (const asked of await namesOf(ctx, uniq(items))) {
+    // what goes (a colour switched off: the colours that are on); the answer keeps what was asked, for the window
+    const i = await availableOnly(ctx, asked);
     const g = await groupsOf(ctx, i);
     const photos = g.flatMap((x) => x.photos);
     /** « all colours »: the colours that have photos (the message lists them) */
@@ -94,7 +117,7 @@ export async function photoThumbs(ctx: Ctx, items: ItemT[]) {
     const firsts = i.all ? [...g.map((x) => x.photos[0]), ...photos] : photos;
     const thumbs = [...new Set(firsts.map((p) => p?.thumb).filter((t): t is string => !!t))].slice(0, PHOTOS_PER_ITEM);
     const label = i.all && colours.length ? `${i.name} — ${colours.join(', ')}` : i.label;
-    out.push({ productId: i.productId, variantId: i.variantId, all: i.all, label, colours, count: photos.length, thumbs });
+    out.push({ productId: asked.productId, variantId: asked.variantId, all: asked.all, label, colours, count: photos.length, thumbs });
   }
   return out;
 }
@@ -181,7 +204,9 @@ export async function sharePhotos(ctx: Ctx, orderId: number, items: ItemT[]) {
   let cut = 0;
   /** `had`: the product's photos (some may already be in the send: sent once) */
   const per: { label: string; had: number; blocks: Group[] }[] = [];
-  for (const i of named) {
+  for (const asked of named) {
+    // a colour switched off sends the colours that are on (availableOnly)
+    const i = await availableOnly(ctx, asked);
     const blocks: Group[] = [];
     let had = 0;
     for (const g of await groupsOf(ctx, i)) {
