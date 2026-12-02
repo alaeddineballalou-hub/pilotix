@@ -128,8 +128,8 @@
    "words": "Sign-up and login form limits in one place"
   },
   "C-06f": {
-   "hash": "e8220e4e1711",
-   "words": "Form limits on the other pages in one place"
+   "hash": "a1a15acf1517",
+   "words": "Form limits on the other pages in one place (Management first, then the rest)"
   },
   "C-07": {
    "hash": "de3a8e379c19",
@@ -164,8 +164,8 @@
    "words": "One command that starts a test copy of Pilotix on the PC"
   },
   "P0-06": {
-   "hash": "5a17f03377f5",
-   "words": "Restore test: bring a backup back and time it (goal: back in 2 h, lose 15 min at most)"
+   "hash": "5b0d2636eb8d",
+   "words": "Restore tool and rescue guide, tried on a demo backup (goal: back in 2 h)"
   },
   "P0-07": {
    "hash": "db3da33f8a77",
@@ -298,6 +298,134 @@
   "R-05": {
    "hash": "5fa034f20d70",
    "words": "Far pages in Commandes: measure, write a plan, build nothing without your yes"
+  },
+  "C-06f1": {
+   "hash": "64395b5ca007",
+   "words": "Management pages: form limits in one place"
+  },
+  "C-06f2": {
+   "hash": "af91268b48af",
+   "words": "Form limits on the remaining pages in one place (Confirmation first, then the rest)"
+  },
+  "C-06f2a": {
+   "hash": "84ae8102829e",
+   "words": "Confirmation pages: form limits in one place"
+  },
+  "C-06f2b": {
+   "hash": "a2220946794b",
+   "words": "Form limits on the last pages (Ads, Caisse, Dépôt, Suivi, Commandes…) in one place"
+  },
+  "P0-06b": {
+   "hash": "bb9a977ace5d",
+   "words": "Restore test with the real night backup, on your PC (real data stays there)"
+  },
+  "P0-07b": {
+   "hash": "acfe598a8a88",
+   "words": "Red alerts on your WhatsApp too, once your Meta template is approved (D18)"
+  },
+  "P1-04": {
+   "hash": "a7094722e512",
+   "words": "Check the 85 entry points that need no login, and fix each gap with a test"
+  },
+  "P1-05": {
+   "hash": "de23c3655e54",
+   "words": "A test that shop A can never open shop B's data (agencies: only their shops)"
+  },
+  "P1-06": {
+   "hash": "f07898de97db",
+   "words": "Update two add-on packages with known security holes (zod, i18next), one at a time"
+  },
+  "P1-07": {
+   "hash": "a22aaa6197ca",
+   "words": "Quick security fixes: login time limits, uploads, webhooks, limits on public forms"
+  },
+  "P1-08": {
+   "hash": "2ea74527b9b0",
+   "words": "Test that switching Scan off and back on works, on a test shop only"
+  },
+  "P2-01": {
+   "hash": "29a5561bc43b",
+   "words": "Every order status move written down by the code itself: who, when, what it changes"
+  },
+  "P2-02": {
+   "hash": "65b8029f65ce",
+   "words": "Five status changes made outside the normal path: fix each or prove it is meant"
+  },
+  "P2-03": {
+   "hash": "addc74683ce7",
+   "words": "Stock lots updated right when a parcel leaves or comes back"
+  },
+  "P2-04": {
+   "hash": "b28814118048",
+   "words": "Dellal quotes the same delivery price as the order (your decision first)"
+  },
+  "P2-05": {
+   "hash": "3dec8d61fb34",
+   "words": "The new wilayas show in the delivery price editor and in shop copies"
+  },
+  "P2-06": {
+   "hash": "33c9b0debe6c",
+   "words": "The total shown in Confirmation always equals the saved total"
+  },
+  "P2-07": {
+   "hash": "34b7a2f262be",
+   "words": "One test that follows an order from Boutique to Statistiques, with cancels and returns"
+  },
+  "P2-08": {
+   "hash": "e1d2ae8e4866",
+   "words": "A nightly check that stock and money add up; gaps shown in Doctor, nothing changed"
+  },
+  "P2-09": {
+   "hash": "0f56dddf8bd7",
+   "words": "A report of old stock and money gaps per shop; each fix waits for your decision"
+  },
+  "P3-01": {
+   "hash": "1b284af45049",
+   "words": "The key order journeys become required checks: a broken journey turns them red"
+  },
+  "P3-02": {
+   "hash": "f1ef5c45a8fa",
+   "words": "Tests that pass at any hour (no more red tests after midnight)"
+  },
+  "P3-03": {
+   "hash": "1f700ad1c629",
+   "words": "The Chrome extension's tests run on every change"
+  },
+  "P3-04": {
+   "hash": "8ba44467d43f",
+   "words": "Same Node version (22) everywhere, the autopilot on your PC included"
+  },
+  "P3-05": {
+   "hash": "a1fb4b71bc17",
+   "words": "A code checker for common mistakes: warnings first, no big rewrite"
+  },
+  "P3-06": {
+   "hash": "e565796e71cd",
+   "words": "Try going back to an older version on the test copy, and write when to do it"
+  },
+  "P3-07": {
+   "hash": "c26725c9aa93",
+   "words": "A change the phone app depends on is tested on an Android emulator first"
+  },
+  "P4-01": {
+   "hash": "fc69b1318e88",
+   "words": "Fill the test copy with big made-up data: 5 shops × 50 000 orders, 12 months"
+  },
+  "P4-02": {
+   "hash": "de25ae015f6d",
+   "words": "Measure the speed of Confirmation, Dépôt and Statistiques before making them faster"
+  },
+  "P4-03": {
+   "hash": "f8eb96f9ef69",
+   "words": "Smaller downloads for the web app: big files split by page and by language"
+  },
+  "P4-04": {
+   "hash": "2aed40f1f130",
+   "words": "Faster tests: the main test run under 15 minutes"
+  },
+  "P4-05": {
+   "hash": "20b8115ca80f",
+   "words": "Measure the phone app on a cheap phone with a slow connection"
   }
  },
  "decisions": {
@@ -364,6 +492,14 @@
   "D16": {
    "hash": "b422c779e431",
    "words": "Your « lose 15 minutes at most » limit. You chose A: changes copied to Backblaze every 5 minutes, no new server."
+  },
+  "D17": {
+   "hash": "410b7a186303",
+   "words": "Each week Pilotix will count 8 numbers for each shop: confirmed, delivered and returned orders, time to confirm, speed, errors, courier sync and failed jobs. Only you can say how bad a number must get before it warns you. A: the proposed rules (for example, an alarm when confirmations drop 10 points below the 4 weeks before); B: you write your own limits. No task waits for this answer."
+  },
+  "D18": {
+   "hash": "badffab8ac16",
+   "words": "Pilotix already e-mails you every red alert. To send them on WhatsApp too, Meta needs a message template that only you can create, in your Meta Business account. A: you create the « alerte_pilotix » template and answer « done »; then red alerts come on WhatsApp too. B: e-mail is enough for now."
   }
  }
 }
