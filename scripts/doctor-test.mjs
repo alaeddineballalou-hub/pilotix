@@ -6,7 +6,8 @@
 //   4. stats.doctor (Co-Pilot of a shop) over HTTP: the admin gets the whole shop, an agent only their own work
 //   5. every sentence the app needs exists in French, English and Arabic
 //   API=http://localhost:3000/api node scripts/doctor-test.mjs
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer, connect as tcpConnect } from 'node:net';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -115,6 +116,12 @@ step('server Doctor: what it kept comes back after a restart');
   const c = new doc.DoctorState();
   c.restore(snap);
   check(c.jobList().find((j) => j.name === 'notify-run').state === 'failing', 'a job failing before the restart is still failing after it');
+  // a job whose last good run is old (the server was down an hour) is not « late » at once: it gets its time to run
+  const g = new doc.DoctorState();
+  const hourAgo = Date.now() - 60 * MIN;
+  g.restore({ v: 1, at: hourAgo, seen: [], jobs: [['notify-run', { runs: 5, fails: 0, lastOkAt: hourAgo, lastErrorAt: null, lastError: null }]] });
+  const gst = (t) => g.jobList(t).find((j) => j.name === 'notify-run').state;
+  check(gst(g.startedAt + MIN) === 'ok' && gst(g.startedAt + 6 * MIN) === 'late', 'after a long stop a job read back is not late at once, only if it still does not run', [gst(g.startedAt + MIN), gst(g.startedAt + 6 * MIN)]);
   // what is older than 24 h, in the future, malformed or unknown is left out, and nothing breaks
   const old = Date.now() - 25 * 60 * MIN;
   const d = new doc.DoctorState();
@@ -168,6 +175,53 @@ if (process.env.REDIS_URL) {
   check(r.status === 0 && got.e?.shop === 'shop-r' && got.e?.level === 'error' && got.e?.count === 1, 'after the restart the error is still there, with its shop', r.stderr || got);
   check(got.j?.state === 'failing' && got.j?.lastError === 'restart boom', 'and the failing job is still failing', got.j);
   check(got.ttl > 24 * 60 * MIN && got.ttl <= 25 * 60 * MIN, 'the copy in Redis is forgotten after 25 h', got.ttl);
+
+  // Redis late at the start (the whole machine rebooted): the saved copy is read once Redis answers, never written over
+  step('server Doctor: Redis late at the start, the saved copy is not lost');
+  const R = require('ioredis');
+  const ru = new URL(process.env.REDIS_URL);
+  const lateKey = `pilotix:doctor:test-late:${process.pid}`;
+  const rc = new R(process.env.REDIS_URL);
+  const t = Date.now() - 10 * MIN;
+  await rc.set(lateKey, JSON.stringify({ v: 1, at: t, seen: [{ level: 'error', source: 'API', shop: 'shop-old', message: 'before the reboot', times: [t] }], jobs: [] }), 'PX', 60 * MIN);
+  // a door in front of Redis: closed at first (every connection cut), then open
+  let open = false;
+  const door = createServer((sock) => {
+    if (!open) return sock.destroy();
+    const up = tcpConnect(Number(ru.port || 6379), ru.hostname);
+    sock.pipe(up).pipe(sock);
+    sock.on('error', () => up.destroy());
+    up.on('error', () => sock.destroy());
+  });
+  await new Promise((ok) => door.listen(0, '127.0.0.1', ok));
+  const doorUrl = `redis://127.0.0.1:${door.address().port}`;
+  const child = spawn(
+    process.execPath,
+    ['-e', `const d=require(${dist});(async()=>{await d.keepDoctor(${JSON.stringify(doorUrl)},d.doctorState,${JSON.stringify(lateKey)},300);d.doctorState.record('error','API','[shop-new] after the start');console.log('started');await new Promise(r=>setTimeout(r,5000));const e=d.doctorState.errors().map(x=>x.message);await d.stopKeepingDoctor();console.log(JSON.stringify(e));process.exit(0)})().catch(e=>{console.error(e);process.exit(1)})`],
+    { env: process.env, cwd: join(ROOT, 'apps/server') },
+  );
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (b) => (out += b));
+  child.stderr.on('data', (b) => (err += b));
+  const done = new Promise((ok) => child.on('exit', ok));
+  for (let i = 0; i < 100 && !out.includes('started'); i++) await sleep(50);
+  await sleep(1000); // a few saves are tried while Redis is away
+  open = true;
+  const code = await done;
+  door.close();
+  let seenNow = [];
+  try {
+    seenNow = JSON.parse(out.trim().split('\n').pop());
+  } catch {
+    /* checked below */
+  }
+  const kept = JSON.parse((await rc.get(lateKey)) ?? 'null');
+  await rc.del(lateKey);
+  rc.disconnect();
+  check(code === 0 && seenNow.includes('before the reboot') && seenNow.includes('after the start'), 'once Redis answers, the saved errors come back beside the new ones', err || seenNow);
+  const msgs = (kept?.seen ?? []).map((x) => x.message);
+  check(msgs.includes('before the reboot') && msgs.includes('after the start'), 'and the copy in Redis keeps both: it was never written over', msgs);
 }
 
 // ---------------------------------------------------------------- 2. the logger
@@ -399,8 +453,22 @@ const cm = r.data.muted?.find((m) => m.id === 'config');
 check(r.status === 201 && !r.data.items.some((i) => i.id === 'config') && cm && Date.parse(cm.until) - Date.now() > 6.9 * 86400000 && cm.by === 'Owner Test', '« Ignorer »: the settings alert is hidden 7 days, listed as ignored', r.data.muted);
 r = await req('/platform/doctor/dismiss', { id: 'config', kind: 'restore' }, OWN);
 check(r.data.items.some((i) => i.id === 'config') && !r.data.muted?.some((m) => m.id === 'config'), '« Ré-afficher »: it is back');
+const solvedAt = Date.now();
 r = await req('/platform/doctor/dismiss', { id: 'errors', kind: 'solve' }, OWN);
 check(r.status === 201 && r.data.items.find((i) => i.id === 'errors')?.level === 'ok', '« Résolu » on the errors: they are forgotten', r.data.items?.find((i) => i.id === 'errors'));
+if (process.env.REDIS_URL) {
+  // …and written down at once, so a restart does not bring them back (S-15a)
+  const R = require('ioredis');
+  const rc = new R(process.env.REDIS_URL);
+  let snap = null;
+  try {
+    snap = JSON.parse((await rc.get(doc.DOCTOR_KEY)) ?? 'null');
+  } catch {
+    /* checked below */
+  }
+  rc.disconnect();
+  check(snap?.at >= solvedAt && !snap.seen.some((g) => g.level === 'error'), '« Résolu » on the errors is saved at once: a restart does not bring them back', snap && { at: snap.at, solvedAt, errors: snap.seen.filter((g) => g.level === 'error').length });
+}
 check((await req('/platform/doctor/dismiss', { id: 'config', kind: 'solve' }, OWN)).status === 400, 'an action the alert does not allow is refused');
 check((await req('/platform/doctor/dismiss', { id: 'cpu', kind: 'ignore' }, OWN)).status === 400, 'an alert a page can fix cannot be hidden');
 check((await req('/platform/doctor/dismiss', { id: 'config', kind: 'delete' }, OWN)).status === 400, 'an unknown action is refused');

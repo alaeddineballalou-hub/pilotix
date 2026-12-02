@@ -230,13 +230,15 @@ export class DoctorState {
   }
 
   jobList(now = Date.now()): DoctorJob[] {
-    const up = now - Math.max(this.startedAt, this.jobsSince);
+    const from = Math.max(this.startedAt, this.jobsSince);
+    const up = now - from;
     return Object.entries(JOB_EVERY).map(([name, every]) => {
       const j = this.jobs.get(name);
       let state: DoctorJob['state'];
       if (!config.redisUrl) state = 'off';
       else if (j?.lastErrorAt && (!j.lastOkAt || j.lastErrorAt >= j.lastOkAt)) state = 'failing';
-      else if (j?.lastOkAt) state = now - j.lastOkAt > 3 * every + 2 * MIN ? 'late' : 'ok';
+      // a run read back from before the start (S-15a): the job gets the same time to run again as a new one
+      else if (j?.lastOkAt) state = now - Math.max(j.lastOkAt, from) > 3 * every + 2 * MIN ? 'late' : 'ok';
       else state = up > 3 * every + 2 * MIN ? 'late' : 'waiting';
       const iso = (t: number | null | undefined) => (t ? new Date(t).toISOString() : null);
       return { name, every, state, lastOkAt: iso(j?.lastOkAt), lastErrorAt: iso(j?.lastErrorAt), lastError: j?.lastError ?? null, runs: j?.runs ?? 0, fails: j?.fails ?? 0 };
@@ -298,32 +300,59 @@ export function watchProcess() {
 // ---------------------------------------------------------------- kept across a restart (ledger S-15a)
 // Like the login counters (limits.ts › keepLimits): written to Redis every minute when something changed and when the
 // server stops, read back at the start. Redis away: in memory only, as before. The texts are already masked (record).
+// One copy of the server today: with 2+ copies (ledger S-05) the last one to write wins, until S-05 shares this state.
 export const DOCTOR_KEY = 'pilotix:doctor:state';
 let docKeeper: IORedis | null = null;
 let docTimer: NodeJS.Timeout | null = null;
 let docSaved = -1;
 let docKey = DOCTOR_KEY;
+/** The saved copy was read (or there was none): only then may it be written over (S-15a review). */
+let docRead = false;
 
-/** `key`: another place only for a test that runs beside a real server (scripts/doctor-test.mjs). */
-export async function keepDoctor(redisUrl: string, state: DoctorState = doctorState, key = DOCTOR_KEY): Promise<void> {
+/** Reads the saved copy back once Redis answers; false while it does not (tried again at the next tick). */
+async function readDoctor(state: DoctorState): Promise<boolean> {
+  if (docRead) return true;
+  if (!docKeeper || docKeeper.status !== 'ready') return false;
+  let raw: string | null;
+  try {
+    raw = await docKeeper.get(docKey);
+  } catch {
+    return false;
+  }
+  try {
+    if (raw) state.restore(JSON.parse(raw));
+  } catch {
+    /* an unreadable copy: nothing to keep from it, it is written over */
+  }
+  docRead = true;
+  return true;
+}
+
+/**
+ * `key`: another place only for a test that runs beside a real server (scripts/doctor-test.mjs); `every`: how often it
+ * writes (a minute; shorter only in that test). Redis late at the start (a reboot of the whole machine): the copy is
+ * read as soon as it answers and never written over before.
+ */
+export async function keepDoctor(redisUrl: string, state: DoctorState = doctorState, key = DOCTOR_KEY, every = 60_000): Promise<void> {
   if (!redisUrl || docKeeper) return;
   docKey = key;
+  docRead = false;
   docKeeper = new IORedis(redisUrl, { lazyConnect: true, maxRetriesPerRequest: 1, connectTimeout: 2500, enableOfflineQueue: false });
   docKeeper.on('error', () => null);
   try {
     await docKeeper.connect();
-    const raw = await docKeeper.get(docKey);
-    if (raw) state.restore(JSON.parse(raw));
   } catch {
-    /* Redis away or an unreadable copy: in memory only */
+    /* Redis away: in memory only until it answers (ioredis keeps trying) */
   }
-  docTimer = setInterval(() => void saveDoctor(state), 60_000);
+  await readDoctor(state);
+  docTimer = setInterval(() => void saveDoctor(state), every);
   docTimer.unref?.();
 }
 
 /** Written only when something changed since the last time; kept 25 h (what is older is forgotten anyway). */
 export async function saveDoctor(state: DoctorState = doctorState): Promise<void> {
   if (!docKeeper || docKeeper.status !== 'ready') return;
+  if (!(await readDoctor(state))) return;
   const changes = state.changes;
   if (changes === docSaved) return;
   try {
@@ -341,6 +370,7 @@ export async function stopKeepingDoctor(state: DoctorState = doctorState): Promi
   docKeeper?.disconnect();
   docKeeper = null;
   docSaved = -1;
+  docRead = false;
 }
 
 // ---------------------------------------------------------------- measures
