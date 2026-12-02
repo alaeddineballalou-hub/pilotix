@@ -479,6 +479,7 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'confirmation.confirmed': 'tab:dashboard/confirmation',
   'confirmation.overview': 'tab:dashboard/confirmation',
   'confirmation.confirmees': confStats,
+  'confirmation.confirmeesOrders': confStats,
   'confirmation.riskStats': 'tab:dashboard/confirmation',
 };
 

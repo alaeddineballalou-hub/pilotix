@@ -277,3 +277,66 @@ html[data-theme="dark"] .px-sx-rs-row .bk { background: var(--line); }
   .px-sx-t6 { grid-template-columns: 1fr 1fr; }
   .px-sx-rs-row { grid-template-columns: minmax(0, 1fr) 90px 40px; }
 }
+
+/* ---------------------------------------------------------------- Confirmées › Statistiques: a number opens its orders
+   (the owner's choice, 2 Dec 2026: « 5 when we hover and 4 if we click »): a dotted line under each number, the bubble on
+   hover, the window with a tab per number on a click (StatsOrders.tsx) */
+.px-sx-tbl .px-sx-n { all: unset; box-sizing: border-box; display: inline-block; cursor: pointer; border-radius: 8px; padding: 2px 6px; margin: -2px -6px; font: inherit; color: inherit; text-decoration: underline dotted 1.5px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 4px; transition: background-color .15s, color .15s, box-shadow .15s; -webkit-tap-highlight-color: transparent; }
+.px-sx-tbl .px-sx-n:hover { background: var(--c-accent-tint); color: var(--c-accent-ink); text-decoration-color: transparent; }
+.px-sx-tbl .px-sx-n.on { background: var(--c-accent-tint); color: var(--c-accent-ink); font-weight: 700; text-decoration: none; box-shadow: inset 0 0 0 1.5px var(--c-accent); }
+.px-sx-tbl .px-sx-n:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+
+/* the bubble */
+.px-sx-peek { position: fixed; z-index: 70; box-sizing: border-box; width: min(400px, calc(100vw - 24px)); padding: 14px 16px; border-radius: 18px; background: var(--surface); color: var(--ink); box-shadow: 0 18px 48px rgb(27 42 71 / .22), 0 0 0 1px var(--line); font-size: 13.5px; line-height: 1.35; animation: px-open .18s cubic-bezier(.16, 1, .3, 1) backwards; }
+.px-sx-peek::before { content: ''; position: absolute; top: -7px; left: calc(var(--ax) - 7px); width: 14px; height: 14px; border-radius: 3px; background: var(--surface); box-shadow: -1px -1px 0 var(--line); transform: rotate(45deg); }
+.px-sx-peek.up::before { top: auto; bottom: -7px; box-shadow: 1px 1px 0 var(--line); }
+.px-sx-peek .hd { display: flex; justify-content: space-between; gap: 12px; font-size: 16px; }
+.px-sx-peek .sub { display: block; margin: 2px 0 12px; color: var(--muted); font-size: 12px; }
+.px-sx-peek .bars { display: grid; gap: 7px; }
+.px-sx-peek .bar { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr) 34px; align-items: center; gap: 10px; }
+.px-sx-peek .bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-sx-peek .bar > b { text-align: end; font-variant-numeric: tabular-nums; }
+.px-sx-peek .bk { height: 8px; overflow: hidden; border-radius: 999px; background: var(--sky-soft, #F1EEE9); }
+.px-sx-peek .bk i { display: block; height: 100%; border-radius: inherit; }
+.px-sx-peek .lt { margin: 12px 0 2px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.px-sx-peek .li { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; width: 100%; padding: 7px 4px; border-top: 1px solid var(--line); cursor: pointer; }
+.px-sx-peek .li:hover { background: var(--raise); }
+.px-sx-peek .li:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; border-radius: 6px; }
+.px-sx-peek .li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-sx-peek .li em { color: var(--c-bad-ink); font-style: normal; font-weight: 600; }
+.px-sx-peek .li em.ok { color: var(--muted); font-weight: 500; }
+.px-sx-peek .li small { flex: none; color: var(--muted); font-size: 12px; }
+.px-sx-peek .go { all: unset; box-sizing: border-box; display: block; width: 100%; margin-top: 12px; padding: 11px 16px; border-radius: 999px; background: var(--c-accent-grad); color: var(--c-on-accent); font-size: 14px; font-weight: 700; text-align: center; cursor: pointer; }
+.px-sx-peek .go:focus-visible { outline: 2px solid var(--c-on-accent); outline-offset: 2px; }
+.px-sx-peek .wait { display: grid; gap: 8px; margin: 4px 0; }
+.px-sx-peek .wait i { height: 12px; border-radius: 6px; background: var(--sky-soft, #F1EEE9); animation: px-cfo-pulse 1.2s ease-in-out infinite; }
+.px-sx-peek .wait i:nth-child(2) { width: 80%; }
+.px-sx-peek .wait i:nth-child(3) { width: 60%; }
+@keyframes px-cfo-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .px-sx-peek, .px-sx-peek .wait i { animation: none; } }
+
+/* the window: a tab per number of the line, its boxes, its orders (Terminé › Annulé's cards) */
+.px-cfo-t { display: flex; flex-direction: column; gap: 2px; }
+.px-cfo-t small { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.px-cfo-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.px-cfo-tabs button { all: unset; box-sizing: border-box; padding: 8px 14px; border-radius: 999px; background: var(--sky-soft, #F4F1EC); color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
+.px-cfo-tabs button b { margin-inline-start: 7px; font-variant-numeric: tabular-nums; }
+.px-cfo-tabs button.on { background: var(--navy); color: var(--on-navy); }
+.px-cfo-tabs button:disabled { opacity: .45; cursor: default; }
+.px-cfo-tabs button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+.px-cfo .px-cfo-k.cfk { margin: 0 0 12px; }
+.px-cfo .px-cfo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.px-cfo .px-cfo-list > li { min-width: 0; }
+.px-cfo .px-cfo-list .pxn-o { height: 100%; background: var(--raise); }
+.px-cfo .pxn-o3 .cfnext { margin-inline-end: 2px; }
+.px-cfo-more { all: unset; box-sizing: border-box; display: table; margin: 14px auto 2px; padding: 10px 20px; border-radius: 999px; background: var(--navy); color: var(--on-navy); font-size: 14px; font-weight: 600; cursor: pointer; }
+.px-cfo-more:disabled { opacity: .6; cursor: default; }
+.px-cfo-more:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .px-cfo-tabs { flex-wrap: nowrap; overflow-x: auto; margin: 0 -2px 12px; padding: 0 2px 2px; scrollbar-width: none; }
+  .px-cfo-tabs button { flex: none; padding: 7px 12px; font-size: 13px; }
+  .px-cfo .px-cfo-list { grid-template-columns: minmax(0, 1fr); }
+}
+/* an order opened from the window shows over it; the window waits under it */
+body:has(.oc-drawer) .modal-wrap:has(.px-cfo) { z-index: 28 !important; }
+body:has(.pxp-order) .pxk-sheet.px-cfo { z-index: 55 !important; }

@@ -174,4 +174,22 @@ test('an agency’s chief and chefs d’équipe: Nouvelles, En cours and Confirm
   const line = owner.teams.find((r: any) => r.kind === 'agency');
   assert.deepEqual([line?.name, line?.agents, line?.received], ['The Closer', null, 2]);
   assert.deepEqual(owner.agents, [], 'no agent of the agency on the owner’s side');
+
+  // ---- the orders behind a number of Confirmées (2 Dec 2026): the same people, every seller merged
+  const noraConf: any = await call('confirmation.confirmeesOrders', every(chief), { ...KF, line: `u${noraAg.id}`, set: 'confirmed' });
+  assert.equal(noraConf.total, 2, 'Nora’s confirmed orders, in both sellers');
+  assert.deepEqual(noraConf.rows.map((r: any) => r.seller?.name).sort(), ['Boutique Alger', 'Boutique Oran']);
+  assert.equal(noraConf.boxes.reduce((n: number, b: any) => n + b.n, 0), 2);
+  const raniaWait: any = await call('confirmation.confirmeesOrders', every(chief), { ...KF, line: `u${raniaAg.id}`, set: 'pending' });
+  assert.deepEqual([raniaWait.total, raniaWait.rows[0]?.id, raniaWait.rows[0]?.agentName], [1, o2.id, 'Rania']);
+  // one seller of « Par vendeur »: its own orders only
+  const oranLeads: any = await call('confirmation.confirmeesOrders', inOran(chief), { ...KF, set: 'leads' });
+  assert.equal(oranLeads.total, 2);
+  await assert.rejects(call('confirmation.confirmeesOrders', every(nora), { ...KF, set: 'leads' }), /chef de l’agence et à ses chefs d’équipe/);
+  // the store's owner opens the agency's line: its orders, never the name of the agency's agent
+  const cfOwner: any = await call('confirmation.confirmees', oranAdmin, { ...KF });
+  const agencyLine = cfOwner.table.find((r: any) => r.kind === 'agency');
+  const theirs: any = await call('confirmation.confirmeesOrders', oranAdmin, { ...KF, line: agencyLine.key, set: 'leads' });
+  assert.equal(theirs.total, agencyLine.leads);
+  assert.ok(theirs.rows.length > 0 && theirs.rows.every((r: any) => r.agentName === null && r.confAgencyId === ag.id), 'the store side never reads the agency’s agents');
 });

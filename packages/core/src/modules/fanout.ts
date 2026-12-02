@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { LEVEL_RANK, type Order } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx } from '../rpc';
-import { DEFAULT_SORT } from './confirmation';
+import { CF_KINDS, type CfSet, DEFAULT_SORT } from './confirmation';
 import { peekNext } from './orders';
 import { addNums as addSuiviNums } from './suiviTabStats';
 
@@ -333,7 +333,7 @@ function loadOver(list: any[], orders: 'orders' | 'leads'): any {
 }
 const NV_SUM = ['received', 'called', 'under5', 'onTime', 'reached', 'converted'] as const;
 const EC_SUM = ['calls', 'onTime', 'confirmed', 'saidNo', 'never', 'tries'] as const;
-const CF_SUM = ['leads', 'qualified', 'confirmed', 'cancelled', 'pending', 'upsell', 'shipped', 'delivered'] as const;
+const CF_SUM = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'upsell', 'shipped', 'delivered'] as const;
 const sellerLine = (p: Part) => ({ key: `s${p.seller.id}`, id: p.seller.id, kind: 'seller' as const, name: p.seller.name });
 
 /** Nouvelles › Statistiques. */
@@ -427,6 +427,29 @@ export const CF_FAN: Fan = {
       table,
       agency: outs.some((o) => o.agency),
       bySeller: true,
+    };
+  },
+};
+
+/**
+ * The orders behind a number of Confirmées › Statistiques over every seller (an agency's « Tous les vendeurs »): each
+ * seller's newest, up to the page asked, merged newest first; the boxes and the numbers add up.
+ */
+export const CFO_FAN: Fan = {
+  input: (i) => ({ ...i, by: i?.by === 'seller' ? 'people' : i?.by, product: undefined, offset: 0, limit: Math.min(300, num(i?.offset) + (i?.limit ?? 30)) }),
+  merge: (parts, i) => {
+    const off = num(i?.offset);
+    const lim = i?.limit ?? 30;
+    const rows = parts.flatMap((p) => (p.out?.rows ?? []).map((r: any) => ({ ...r, seller: { id: p.seller.id, name: p.seller.name } })));
+    rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.id - a.id);
+    const boxes = new Map<string, number>();
+    for (const p of parts) for (const b of p.out?.boxes ?? []) boxes.set(String(b.k), (boxes.get(String(b.k)) ?? 0) + num(b.n));
+    const order: readonly string[] = CF_KINDS[i?.set as CfSet] ?? [];
+    return {
+      total: parts.reduce((n, p) => n + num(p.out?.total), 0),
+      boxes: [...boxes].map(([k, n]) => ({ k, n })).sort((a, b) => order.indexOf(a.k) - order.indexOf(b.k)),
+      count: parts.reduce((n, p) => n + num(p.out?.count), 0),
+      rows: rows.slice(off, off + lim),
     };
   },
 };
@@ -602,6 +625,7 @@ export const FANOUT: Record<string, Fan> = {
   'confirmation.nouvelles': NV_FAN,
   'confirmation.enCours': EC_FAN,
   'confirmation.confirmees': CF_FAN,
+  'confirmation.confirmeesOrders': CFO_FAN,
   // Terminé › Annulé: « Raisons des annulations » of every seller together
   'orders.cancelReport': CANCEL_REPORT_FAN,
   'suivi.list': {

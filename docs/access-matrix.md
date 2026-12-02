@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-902 actions: 91 for every logged-in person, 286 for the administrator only, 525 for some roles; 413 ask a right.
+903 actions: 91 for every logged-in person, 286 for the administrator only, 526 for some roles; 414 ask a right.
 
 ## Actions
 
@@ -309,6 +309,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `confirmation.colPresets` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `confirmation.confirmed` | ✓ | ✓ |  |  |  |  |  |  |  | `tab:dashboard/confirmation` |
 | `confirmation.confirmees` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | depends on the call |
+| `confirmation.confirmeesOrders` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | depends on the call |
 | `confirmation.counts` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.deleteColPreset` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.delivery` | ✓ | ✓ |  |  |  |  |  |  |  | `tab:dashboard/confirmation` |

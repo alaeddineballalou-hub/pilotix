@@ -1,6 +1,6 @@
 // Confirmation queue: lists with call deadlines, the agent banner, and the KPI blocks of
 // Nouvelles / En cours / Confirmées. Order changes go through modules/orders.ts.
-import { CONF_MANAGERS, isShopManager, isShopOwner, ORDER_LIMITS, SHOP_MANAGERS } from '@pilotix/shared';
+import { CONF_MANAGERS, CONF_NEEDS_WHY, isShopManager, isShopOwner, ORDER_LIMITS, SHOP_MANAGERS } from '@pilotix/shared';
 import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -13,7 +13,7 @@ import { assignedProductIds } from './productscope';
 import { readMontage } from './montage';
 import { rotateTimes } from './assign';
 import { CART_CAME, cartLeftOut, teamCountsSql } from './carts';
-import { attackOf, AUTO_NO_ANSWER, cancelReason, CONFIRMED_LIKE, type Lead, leadOf } from './leadkind';
+import { attackOf, AUTO_NO_ANSWER, cancelReason, CONFIRMED_LIKE, type Lead, leadOf, lostKind, teamNote } from './leadkind';
 import { reasonCode } from './pilotlearn';
 import { checkRules } from './pilotchecks';
 import { blackNumbers, shareBlacklist } from './sharedblacklist';
@@ -1112,6 +1112,9 @@ export interface CfSum {
   /** cancelled at the confirmation, every reason (a real client's no, no answer, a fake, a duplicate, a wrong number):
    *  Commandes › Annulé's words (CONF_DONE_BAD) — the owner's ask, 28 Nov 2026 */
   cancelled: number;
+  /** the fakes among them: Terminé › Annulé's « Fake » — a fake, a wrong number, « n'a pas commandé », a competitor (the
+   *  owner's ask, 2 Dec 2026: a « Fake » column) */
+  fake: number;
   /** not confirmed or cancelled yet: new, or between two calls (Tentative X) — leads = confirmed + cancelled + pending */
   pending: number;
   /** confirmed with an upsell */
@@ -1143,16 +1146,38 @@ export const CfInput = KfInput.extend({
 });
 
 /**
- * Confirmées › Statistiques, as the owner's sketch (27 Nov 2026, « Agent manager view — Confirmées »): are the leads good,
- * does the team confirm them, and do the confirmed orders end up delivered? Filters: the dates (by creation, or by the
- * day the CONFIRMATION status changed), an agent, a product — and, for the store's owner, a team or an agency. Every
- * number is a « taux » (pending orders counted). Cards: leads, qualified leads, confirmed, cancelled and in progress
- * (« Annulées », « En cours »: the owner's ask, 28 Nov 2026 — the three add up to the leads), lead quality (qualified ÷
- * leads), taux conf. (confirmed ÷ qualified), upsell; why real clients said no (bad leads left out); a table per agent
- * (per team for the owner) or per product, with the delivery only there: taux livr. (delivered ÷ shipped) and taux
- * final (delivered ÷ qualified).
+ * The numbers of the table that open their orders (the owner, 2 Dec 2026: « when we press any number in the table it
+ * opens the orders counted… and why »), and the boxes each one is split into: why an order was lost (Terminé ›
+ * Annulé's types), where a confirmed one is, how far a pending one got.
  */
-async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
+export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending'] as const;
+export type CfSet = (typeof CF_SETS)[number];
+export const CF_KINDS: Record<CfSet, readonly string[]> = {
+  leads: ['confirmed', 'cancelled', 'pending'],
+  qualified: ['confirmed', 'client', 'cart', 'pending'],
+  confirmed: ['depot', 'road', 'delivered', 'back', 'cancelled'],
+  cancelled: ['client', 'fake', 'noAnswer', 'cart', 'duplicate'],
+  fake: ['fake', 'wrong_number', 'not_ordered', 'competitor'],
+  pending: ['new', 't1', 't2', 't3'],
+};
+export const CfOrdersInput = CfInput.extend({
+  /** a line of the table, by its key (u12 an agent, t3 a team, a2 an agency, p40 a product, none), or every line (all) */
+  line: z.string().max(40).default('all'),
+  /** the number pressed */
+  set: z.enum(CF_SETS),
+  /** one of its boxes (CF_KINDS), or all of them */
+  kind: z.string().max(20).optional(),
+  offset: z.number().int().min(0).max(100_000).default(0),
+  // (300: « Tous les vendeurs » asks each seller for its first ones up to the page asked, fanout.ts › CFO_FAN)
+  limit: z.number().int().min(1).max(300).default(30),
+});
+
+/**
+ * The leads Confirmées › Statistiques counts — its filters and its view — each with what became of it, and the lines of
+ * its table. The page's numbers (confirmeesStats) and the orders behind each of them (confirmeesOrders) both come from
+ * here, so a number and its list never differ.
+ */
+async function cfLeads(ctx: Ctx, i: z.infer<typeof CfInput>) {
   const R = kfRange(ctx.now(), i);
   const director = isShopOwner(ctx.session) && agencyOf(ctx) === null;
   const T = director ? await getSetting(ctx.db, 'teams') : [];
@@ -1164,24 +1189,32 @@ async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
   const AP = await agencyPeople(ctx);
   const ownA = AP ? agencyOf(ctx) : null;
   const pid = (aid: number | null) => (aid === null ? null : AP ? (AP.get(aid) ?? null) : aid);
-  // (one store: « Par vendeur » is the store itself, a line per agent)
-  const by = i.by === 'product' ? 'product' : 'people';
   const rows = await ctx.db.query(
-    `SELECT id, conf_status, follow_status, agent_id, conf_agency_id, has_upsell, came FROM sales WHERE ${periodSql(i.basis, 'sales')}${statsSql(ctx, 'sales')}`,
+    `SELECT id, conf_status, follow_status, agent_id, conf_agency_id, has_upsell, came, attempts, created_at FROM sales WHERE ${periodSql(i.basis, 'sales')}${statsSql(ctx, 'sales')}`,
     [isoT(R.a), isoT(R.b)],
   );
   let O = rows
     .filter((o: any) => !cartLeftOut(o.came, o.conf_status))
-    .map((o: any) => ({ id: num(o.id), status: String(o.conf_status), follow: (o.follow_status ?? null) as string | null, agentId: numOrNull(o.agent_id), agencyId: numOrNull(o.conf_agency_id), up: !!o.has_upsell }))
+    .map((o: any) => ({
+      id: num(o.id),
+      status: String(o.conf_status),
+      follow: (o.follow_status ?? null) as string | null,
+      agentId: numOrNull(o.agent_id),
+      agencyId: numOrNull(o.conf_agency_id),
+      up: !!o.has_upsell,
+      came: (o.came ?? null) as string | null,
+      attempts: num(o.attempts),
+      created: iso(o.created_at),
+    }))
     .filter((o) => (agency ? o.agencyId === agency.id : inView(o.agentId, o.agencyId)));
-  // each order's products, and the note of its last confirmation change (the reason of a cancel, a fake, no answer)
+  // each order's products, and its last confirmation change: when, and its note (the reason of a cancel, a fake…)
   const prods = new Map<number, { id: number; name: string }[]>();
-  const note = new Map<number, string | null>();
+  const last = new Map<number, { note: string | null; at: string }>();
   const ids = O.map((o) => o.id);
   for (let k = 0; k < ids.length; k += 1000) {
     const part = ids.slice(k, k + 1000);
-    for (const e of await ctx.db.query(`SELECT DISTINCT ON (order_id) order_id, note FROM order_events WHERE kind = 'conf_status' AND order_id = ANY($1) ORDER BY order_id, at DESC, id DESC`, [part]))
-      note.set(num(e.order_id), e.note ?? null);
+    for (const e of await ctx.db.query(`SELECT DISTINCT ON (order_id) order_id, note, at FROM order_events WHERE kind = 'conf_status' AND order_id = ANY($1) ORDER BY order_id, at DESC, id DESC`, [part]))
+      last.set(num(e.order_id), { note: e.note ?? null, at: iso(e.at) });
     for (const r of await ctx.db.query(`SELECT DISTINCT i.order_id, p.id, p.name FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = ANY($1) ORDER BY i.order_id, p.id`, [part])) {
       const o = num(r.order_id);
       if (!prods.has(o)) prods.set(o, []);
@@ -1196,7 +1229,52 @@ async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
   const prodChoices = [...new Map(O.flatMap((o) => prods.get(o.id) ?? []).map((p) => [p.id, p])).values()].sort((a, b) => a.name.localeCompare(b.name));
   if (i.agent) O = O.filter((o) => o.agentId !== null && pid(o.agentId) === i.agent);
   if (i.product) O = O.filter((o) => (prods.get(o.id) ?? []).some((p) => p.id === i.product));
-  const L = O.map((o) => ({ ...o, lead: leadOf(o.status, note.get(o.id)) }));
+  const L = O.map((o) => {
+    const note = last.get(o.id)?.note ?? null;
+    const lead = leadOf(o.status, note);
+    const atk = lead === 'attack' ? attackOf(o.status, note) : null;
+    return { ...o, note, at: last.get(o.id)?.at ?? null, lead, fake: atk === 'fake' || atk === 'wrong' };
+  });
+  type Ld = (typeof L)[number];
+  // the lines of the table: per product (one agent, an agency, « Par produit »), per team (the owner), else per agent
+  const dir = director && !opened && !agency;
+  const lines: 'product' | 'team' | 'agent' = i.by === 'product' || i.agent || agency ? 'product' : dir ? 'team' : 'agent';
+  const inTeams = new Set<number>(T.flatMap((t) => [...membersOf(t)]));
+  const agentKey = (o: Ld) => {
+    const p = pid(o.agentId);
+    return p === null ? 'none' : `u${p}`;
+  };
+  /** the leads of a line of the table (its key), or of every line ('all') */
+  const lineOf = (key: string): ((o: Ld) => boolean) => {
+    if (key === 'all') return () => true;
+    if (lines === 'product') return (o) => (prods.get(o.id) ?? []).some((p) => `p${p.id}` === key);
+    if (lines === 'team') {
+      const t = T.find((x) => `t${x.id}` === key);
+      if (t) {
+        const m = membersOf(t);
+        return (o) => o.agencyId === null && o.agentId !== null && m.has(o.agentId);
+      }
+      // the leads no team has (no agent yet, or an agent in no team)
+      if (key === 'none') return (o) => o.agencyId === null && (o.agentId === null || !inTeams.has(o.agentId));
+      return (o) => o.agencyId !== null && `a${o.agencyId}` === key;
+    }
+    return (o) => agentKey(o) === key;
+  };
+  return { director, dir, lines, T, A, agency, opened, AP, L, prods, who, agentChoices, prodChoices, lineOf, agentKey };
+}
+
+/**
+ * Confirmées › Statistiques, as the owner's sketch (27 Nov 2026, « Agent manager view — Confirmées »): are the leads good,
+ * does the team confirm them, and do the confirmed orders end up delivered? Filters: the dates (by creation, or by the
+ * day the CONFIRMATION status changed), an agent, a product — and, for the store's owner, a team or an agency. Every
+ * number is a « taux » (pending orders counted). Cards: leads, qualified leads, confirmed, cancelled and in progress
+ * (« Annulées », « En cours »: the owner's ask, 28 Nov 2026 — the three add up to the leads), lead quality (qualified ÷
+ * leads), taux conf. (confirmed ÷ qualified), upsell; why real clients said no (bad leads left out); a table per agent
+ * (per team for the owner) or per product, with the fakes (2 Dec 2026) and the delivery only there: taux livr.
+ * (delivered ÷ shipped) and taux final (delivered ÷ qualified).
+ */
+async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
+  const { director, dir, lines, T, A, agency, opened, AP, L, prods, who, agentChoices, prodChoices, lineOf, agentKey } = await cfLeads(ctx, i);
   type Ld = (typeof L)[number];
   const sumOf = (xs: Ld[]): CfSum => {
     const conf = xs.filter((o) => o.lead === 'confirmed');
@@ -1206,6 +1284,7 @@ async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
       confirmed: conf.length,
       // a real client's no, an attack (fake, wrong number, no answer, competitor) or a duplicate: every cancelled status
       cancelled: xs.filter((o) => o.lead === 'refused' || o.lead === 'attack' || o.lead === 'duplicate').length,
+      fake: xs.filter((o) => o.fake).length,
       pending: xs.filter((o) => o.lead === 'pending').length,
       upsell: conf.filter((o) => o.up).length,
       shipped: conf.filter((o) => o.follow !== null && SHIPPED.includes(o.follow)).length,
@@ -1215,38 +1294,31 @@ async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
   // why real clients said no (fakes, competitors, wrong numbers, no answers and duplicates are not clients' answers)
   const RS = new Map<string, number>();
   for (const o of L.filter((x) => x.lead === 'refused')) {
-    const k = CF_REASON[cancelReason(note.get(o.id))] ?? 'other';
+    const k = CF_REASON[cancelReason(o.note)] ?? 'other';
     RS.set(k, (RS.get(k) ?? 0) + 1);
   }
-  // the table
-  const dir = director && !opened && !agency;
+  // the table: each line keeps its leads by cfLeads › lineOf, the very rule its orders open with
   let table: CfRow[];
-  const productRows = () =>
-    [...new Map(L.flatMap((o) => (prods.get(o.id) ?? []).map((p) => [p.id, p] as const))).values()]
+  if (lines === 'product')
+    table = [...new Map(L.flatMap((o) => (prods.get(o.id) ?? []).map((p) => [p.id, p] as const))).values()]
       .filter((p) => !i.product || p.id === i.product)
-      .map((p) => ({ key: `p${p.id}`, name: p.name, ...sumOf(L.filter((o) => (prods.get(o.id) ?? []).some((x) => x.id === p.id))) }));
-  if (by === 'product' || i.agent || agency) table = productRows();
-  else if (dir) {
-    const own = L.filter((o) => o.agencyId === null);
-    const inTeams = new Set<number>();
+      .map((p) => ({ key: `p${p.id}`, name: p.name, ...sumOf(L.filter(lineOf(`p${p.id}`))) }));
+  else if (lines === 'team') {
     table = [
       ...T.map((t): CfRow => {
-        const m = membersOf(t);
-        for (const x of m) inTeams.add(x);
-        const xs = own.filter((o) => o.agentId !== null && m.has(o.agentId));
+        const xs = L.filter(lineOf(`t${t.id}`));
         return { key: `t${t.id}`, name: t.name, kind: 'team', agents: new Set(xs.map((o) => o.agentId)).size, ...sumOf(xs) };
       }),
-      ...A.map((a): CfRow => ({ key: `a${a.id}`, name: a.name, kind: 'agency', agents: null, ...sumOf(L.filter((o) => o.agencyId === a.id)) })),
+      ...A.map((a): CfRow => ({ key: `a${a.id}`, name: a.name, kind: 'agency', agents: null, ...sumOf(L.filter(lineOf(`a${a.id}`))) })),
     ].filter((r) => r.kind === 'team' || r.leads);
     // the leads no team has (no agent yet, or an agent in no team): one line, so the lines add up to the cards
-    const rest = own.filter((o) => o.agentId === null || !inTeams.has(o.agentId));
+    const rest = L.filter(lineOf('none'));
     if (rest.length) table.push({ key: 'none', name: '', kind: 'none', agents: null, ...sumOf(rest) });
   } else {
     const per = new Map<string, { name: string; xs: Ld[] }>();
     for (const o of L) {
-      const p = pid(o.agentId);
-      const k = p === null ? 'none' : `u${p}`;
-      if (!per.has(k)) per.set(k, { name: p === null ? '' : (who.get(o.agentId!) ?? '—'), xs: [] });
+      const k = agentKey(o);
+      if (!per.has(k)) per.set(k, { name: k === 'none' ? '' : (who.get(o.agentId!) ?? '—'), xs: [] });
       per.get(k)!.xs.push(o);
     }
     table = [...per.entries()].map(([k, v]) => ({ key: k, name: v.name, ...(k === 'none' ? { kind: 'none' as const } : {}), ...sumOf(v.xs) }));
@@ -1269,12 +1341,100 @@ async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
         ? { leads: L.filter((o) => o.agencyId === null).length, agents: ownAgents, ids: undefined as number[] | undefined }
         : null,
     reasons: [...RS.entries()].map(([code, n]) => ({ code, n })).sort((a, b) => b.n - a.n),
-    by: (by === 'product' || i.agent || agency ? 'product' : 'people') as 'people' | 'product' | 'seller',
+    by: (lines === 'product' ? 'product' : 'people') as 'people' | 'product' | 'seller',
     table,
     /** an agency's chief or chef d'équipe (his agency's numbers) */
     agency: AP !== null,
     /** « Tous les vendeurs » of an agency: the table can be per seller too (fanout.ts; one store: no) */
     bySeller: false,
+  };
+}
+
+/** The leads behind each number of a line. */
+const CF_IN: Record<CfSet, (o: { lead: Lead; fake: boolean }) => boolean> = {
+  leads: () => true,
+  qualified: (o) => o.lead === 'confirmed' || o.lead === 'refused' || o.lead === 'pending',
+  confirmed: (o) => o.lead === 'confirmed',
+  cancelled: (o) => o.lead === 'refused' || o.lead === 'attack' || o.lead === 'duplicate',
+  fake: (o) => o.fake,
+  pending: (o) => o.lead === 'pending',
+};
+
+/** The box of a lead in the number pressed (CF_KINDS). */
+function cfKind(set: CfSet, o: { lead: Lead; status: string; note: string | null; came: string | null; follow: string | null; attempts: number }): string {
+  if (set === 'leads') return o.lead === 'confirmed' ? 'confirmed' : o.lead === 'pending' ? 'pending' : 'cancelled';
+  if (o.lead === 'confirmed') {
+    if (set === 'qualified') return 'confirmed';
+    const f = o.follow;
+    if (f === null) return 'depot';
+    return OK.includes(f) ? 'delivered' : BACK.includes(f) ? 'back' : ROUTE.includes(f) ? 'road' : f === 'cancelled' ? 'cancelled' : 'depot';
+  }
+  if (o.lead === 'pending') return set === 'qualified' ? 'pending' : o.attempts <= 0 ? 'new' : o.attempts >= 3 ? 't3' : `t${o.attempts}`;
+  // lost: Terminé › Annulé's type (its reason inside « Fake »)
+  const l = lostKind(o.status, o.note, o.came);
+  if (set === 'fake') return l.type === 'fake' ? l.reason : 'fake';
+  return l.type;
+}
+
+/**
+ * The orders behind a number of Confirmées › Statistiques (the owner's choice, 2 Dec 2026: a bubble on hover, a window
+ * with a tab per number on a click): the same leads as the page — its filters, its view, the line's own rule — newest
+ * first, a page at a time, with the boxes the number splits into and, for a lost order, why (Terminé › Annulé's type,
+ * its reason and what the team wrote). On the store's side an agency's order shows the agency, never its agent.
+ */
+async function confirmeesOrders(ctx: Ctx, i: z.infer<typeof CfOrdersInput>) {
+  const { L, who, lineOf } = await cfLeads(ctx, i);
+  const inLine = lineOf(i.line);
+  const xs = L.filter((o) => inLine(o) && CF_IN[i.set](o));
+  const K = new Map(xs.map((o) => [o.id, cfKind(i.set, o)]));
+  const boxes = new Map<string, number>();
+  for (const k of K.values()) boxes.set(k, (boxes.get(k) ?? 0) + 1);
+  const pick = i.kind ? xs.filter((o) => K.get(o.id) === i.kind) : xs;
+  // newest first: by the day its confirmation changed (« changement de statut ») or it came in (« date de création »)
+  const when = (o: (typeof xs)[number]) => (i.basis === 'updated' ? (o.at ?? o.created) : o.created);
+  pick.sort((a, b) => Date.parse(when(b)) - Date.parse(when(a)) || b.id - a.id);
+  const page = pick.slice(i.offset, i.offset + i.limit);
+  const ids = page.map((o) => o.id);
+  const info = new Map<number, any>();
+  const items = new Map<number, string[]>();
+  if (ids.length) {
+    for (const r of await ctx.db.query(`SELECT id, ref, customer_name, total, wilaya_id, next_call_at FROM sales WHERE id = ANY($1)`, [ids])) info.set(num(r.id), r);
+    for (const r of await ctx.db.query(`SELECT i.order_id, i.qty, p.name FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = ANY($1) ORDER BY i.order_id, i.id`, [ids])) {
+      const o = num(r.order_id);
+      if (!items.has(o)) items.set(o, []);
+      items.get(o)!.push(`${num(r.qty) > 1 ? `${num(r.qty)} × ` : ''}${String(r.name)}`);
+    }
+  }
+  const storeSide = agencyOf(ctx) === null;
+  return {
+    /** every order of the number (the table's number) */
+    total: xs.length,
+    /** its boxes, those with orders */
+    boxes: CF_KINDS[i.set].map((k) => ({ k, n: boxes.get(k) ?? 0 })).filter((b) => b.n > 0),
+    /** the orders of the box picked (all of them without one) */
+    count: pick.length,
+    rows: page.map((o) => {
+      const r = info.get(o.id) ?? {};
+      const lost = CF_IN.cancelled(o) ? { ...lostKind(o.status, o.note, o.came), note: teamNote(o.note), asked: CONF_NEEDS_WHY.includes(o.status as ConfStatus) && !AUTO_NO_ANSWER.test(o.note ?? '') } : null;
+      return {
+        id: o.id,
+        ref: String(r.ref ?? ''),
+        customer: String(r.customer_name ?? ''),
+        total: num(r.total),
+        wilayaId: num(r.wilaya_id),
+        products: (items.get(o.id) ?? []).join(' + '),
+        confStatus: o.status,
+        followStatus: o.follow,
+        attempts: o.attempts,
+        nextCallAt: isoOrNull(r.next_call_at),
+        // the store's side never reads an agency's agents (its badge names the agency)
+        agentName: o.agentId === null || (storeSide && o.agencyId !== null) ? null : (who.get(o.agentId) ?? null),
+        confAgencyId: o.agencyId,
+        at: when(o),
+        kind: K.get(o.id)!,
+        lost,
+      };
+    }),
   };
 }
 
@@ -1873,6 +2033,11 @@ export const confirmationProcs = {
   'confirmation.confirmees': proc([...CONF_MANAGERS], CfInput, async (ctx, i) => {
     needStats(ctx);
     return confirmeesStats(ctx, i);
+  }),
+  /** The orders behind a number of Confirmées › Statistiques (its bubble and its window): the same people, the same leads. */
+  'confirmation.confirmeesOrders': proc([...CONF_MANAGERS], CfOrdersInput, async (ctx, i) => {
+    needStats(ctx);
+    return confirmeesOrders(ctx, i);
   }),
 };
 

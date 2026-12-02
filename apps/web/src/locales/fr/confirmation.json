@@ -1218,7 +1218,9 @@
     "noAgent": "Non assignées",
     "few": "Moins de 20 leads : trop peu pour juger",
     "empty": "Aucune commande sur cette période.",
-    "bySeller": "Par vendeur"
+    "bySeller": "Par vendeur",
+    "cFake": "Fake",
+    "hFake": "Les fausses commandes : fausse commande, faux numéro, « n’a pas commandé » et concurrent, comme Terminé › Annulé. Jamais la faute de l’agent : c’est un problème de pub."
   },
   "ecs": {
     "calls": "Appels aujourd’hui",
@@ -1303,5 +1305,27 @@
       "rec": "Récupération",
       "full": "Tentatives complètes"
     }
+  },
+  "cfo": {
+    "open": "Voir les commandes : {{set}} · {{name}} ({{n}})",
+    "byUpdated": "par changement de statut",
+    "byCreated": "par date de création",
+    "last": "Les dernières",
+    "seeAll_one": "Voir la commande",
+    "seeAll_other": "Voir les {{count}} commandes",
+    "more": "Voir plus ({{n}} sur {{of}})",
+    "none": "Aucune commande ici.",
+    "k": {
+      "depot": "Pas encore partie",
+      "road": "En route",
+      "delivered": "Livrée",
+      "back": "Retour",
+      "after": "Annulée ensuite",
+      "new": "Nouvelle",
+      "t1": "Tentative 1",
+      "t2": "Tentative 2",
+      "t3": "Tentative 3 et +"
+    },
+    "try": "Tentative {{n}}"
   }
 }

@@ -12,6 +12,7 @@ import { ErrorBox, Help, Icon, Kpi, Loading } from '../../ui/kit';
 import { kfInput, Kf, loadKf, saveKf, Sub } from './shared';
 import { useNow } from './Countdown';
 import { DateRange, periodLabel } from './DateRange';
+import { CfLine, useCfDrill } from './StatsOrders';
 import './confirmation.css';
 
 const tone3 = (p: number | null, ok: number, warn: number): Tone | undefined => (p === null ? undefined : p >= ok ? 'ok' : p >= warn ? 'warn' : 'bad');
@@ -1359,12 +1360,9 @@ const loadCf = (): CfF => {
   return { per: kept.per ?? '30', basis: kept.basis ?? 'updated', from: kept.from ?? k.from, to: kept.to ?? k.to, by: kept.by ?? 'people', agent: null, product: null, team: null };
 };
 const saveCf = (f: CfF) => store.set('conf-cf', JSON.stringify({ per: f.per, basis: f.basis, from: f.from, to: f.to, by: f.by }));
-const useCf = (f: CfF) =>
-  useRpc(
-    'confirmation.confirmees',
-    { per: f.per, basis: f.basis, ...(f.per === 'custom' ? { from: f.from, to: f.to } : {}), ...(f.agent ? { agent: f.agent } : {}), ...(f.product ? { product: f.product } : {}), ...(f.team ? { team: f.team } : {}), by: f.by },
-    { refetchInterval: 60_000 },
-  );
+/** what the page asks the server — its numbers, and the orders behind each of them (StatsOrders.tsx) */
+const cfIn = (f: CfF) => ({ per: f.per, basis: f.basis, ...(f.per === 'custom' ? { from: f.from, to: f.to } : {}), ...(f.agent ? { agent: f.agent } : {}), ...(f.product ? { product: f.product } : {}), ...(f.team ? { team: f.team } : {}), by: f.by });
+const useCf = (f: CfF) => useRpc('confirmation.confirmees', cfIn(f), { refetchInterval: 60_000 });
 type Cf = NonNullable<ReturnType<typeof useCf>['data']>;
 type CfS = Cf['sum'];
 const cfQual = (s: CfS) => pOf(s.qualified, s.leads);
@@ -1495,21 +1493,26 @@ function CfReasons({ D }: { D: Cf }) {
 
 /** One table, the same filters: per agent (per team for the owner) or per product; delivery only here. */
 function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const S = D.sum;
   const prodOnly = !!f.agent || D.team?.key.startsWith('a');
   const people = D.by === 'people';
   // an agency's « Tous les vendeurs »: per seller too (a seller opens its own numbers)
   const sel = D.by === 'seller';
   const dir = (D.director && people) || sel;
-  const cols = [...(dir ? (['cAgents'] as const) : []), 'cLeads', ...(dir ? (['cPerAgent'] as const) : []), 'cQualified', 'cConfirmed', 'cCancelled', 'cPending', 'cQuality', 'cTaux', 'cUpsell', 'cLivr', 'cFinal'] as const;
+  // « Fake » after « Qualité » (the owner's sketch, 2 Dec 2026)
+  const cols = [...(dir ? (['cAgents'] as const) : []), 'cLeads', ...(dir ? (['cPerAgent'] as const) : []), 'cQualified', 'cConfirmed', 'cCancelled', 'cPending', 'cQuality', 'cFake', 'cTaux', 'cUpsell', 'cLivr', 'cFinal'] as const;
   const head = (k: (typeof cols)[number]) => t(`confirmation.cfs.${k}`);
   const first = sel ? t('confirmation.nv.cSeller') : people ? t(D.director ? 'confirmation.nv.cTeam' : 'confirmation.nv.cAgent') : t('confirmation.cfs.cProduct');
   // red: under the team (the total line): lead quality 5 pts, upsell half, taux livr. 10 pts — a line with few leads is not judged
   const tq = cfQual(S);
   const tu = cfUp(S);
   const tl = cfLivr(S);
-  const cells = (r: CfS & { agents?: number | null }, judge: boolean, per: number | null = r.agents ? Math.round(r.leads / r.agents) : null) => {
+  // every number opens the orders it counts: a bubble on hover, a window on a click (the owner's choice, 2 Dec 2026)
+  const sub = `${periodLabel(t, i18n.language || 'fr', { per: f.per, basis: f.basis, from: f.from, to: f.to, view: 'conf' })} · ${t(f.basis === 'updated' ? 'confirmation.cfo.byUpdated' : 'confirmation.cfo.byCreated')}`;
+  const drill = useCfDrill(cfIn(f), sub);
+  const lineOf = (key: string, nm: string, r: CfS): CfLine => ({ key, name: nm, nums: { leads: r.leads, qualified: r.qualified, confirmed: r.confirmed, cancelled: r.cancelled, fake: r.fake, pending: r.pending } });
+  const cells = (r: CfS & { agents?: number | null }, judge: boolean, ln: CfLine, per: number | null = r.agents ? Math.round(r.leads / r.agents) : null) => {
     const q = cfQual(r);
     const u = cfUp(r);
     const l = cfLivr(r);
@@ -1522,13 +1525,14 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
             </td>,
           ]
         : []),
-      <td key="n" className="num ltr" data-l={head('cLeads')}>{n(r.leads)}</td>,
+      <td key="n" className="num ltr" data-l={head('cLeads')}>{drill.num(ln, 'leads', n(r.leads))}</td>,
       ...(dir ? [<td key="p" className="num ltr" data-l={head('cPerAgent')}>{per === null ? '—' : n(per)}</td>] : []),
-      <td key="q" className="num ltr" data-l={head('cQualified')}>{n(r.qualified)}</td>,
-      <td key="c" className="num ltr" data-l={head('cConfirmed')}>{n(r.confirmed)}</td>,
-      <td key="x" className="num ltr" data-l={head('cCancelled')}>{n(r.cancelled)}</td>,
-      <td key="e" className="num ltr" data-l={head('cPending')}>{n(r.pending)}</td>,
+      <td key="q" className="num ltr" data-l={head('cQualified')}>{drill.num(ln, 'qualified', n(r.qualified))}</td>,
+      <td key="c" className="num ltr" data-l={head('cConfirmed')}>{drill.num(ln, 'confirmed', n(r.confirmed))}</td>,
+      <td key="x" className="num ltr" data-l={head('cCancelled')}>{drill.num(ln, 'cancelled', n(r.cancelled))}</td>,
+      <td key="e" className="num ltr" data-l={head('cPending')}>{drill.num(ln, 'pending', n(r.pending))}</td>,
       <td key="lq" className={`num ltr${bad(q !== null && tq !== null && q <= tq - 5)}`} data-l={head('cQuality')}>{pctTxt(q)}</td>,
+      <td key="fk" className="num ltr" data-l={head('cFake')}>{drill.num(ln, 'fake', n(r.fake))}</td>,
       <td key="t" className="num ltr" data-l={head('cTaux')}>{pctTxt(cfConf(r))}</td>,
       <td key="u" className={`num ltr${bad(u !== null && tu !== null && tu > 0 && u < tu / 2)}`} data-l={head('cUpsell')}>{pctTxt(u)}</td>,
       <td key="l" className={`num ltr${bad(l !== null && tl !== null && l <= tl - 10)}`} data-l={head('cLivr')}>{pctTxt(l)}</td>,
@@ -1559,7 +1563,7 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
               {cols.map((k) => (
                 <th key={k} className="num">
                   {head(k)}
-                  {(k === 'cLivr' || k === 'cFinal') && <Help text={t(k === 'cLivr' ? 'confirmation.cfs.hLivr' : 'confirmation.cfs.hFinal')} label={head(k)} />}
+                  {(k === 'cLivr' || k === 'cFinal' || k === 'cFake') && <Help text={t(k === 'cLivr' ? 'confirmation.cfs.hLivr' : k === 'cFake' ? 'confirmation.cfs.hFake' : 'confirmation.cfs.hFinal')} label={head(k)} />}
                 </th>
               ))}
               {dir && <th aria-hidden="true" />}
@@ -1580,7 +1584,7 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
                     <td data-l={first}>
                       {name(r)} {r.kind === 'agency' && <span className="badge t-warn">{t('confirmation.nv.agency')}</span>}
                     </td>
-                    {cells(r, !few && r.kind !== 'none')}
+                    {cells(r, !few && r.kind !== 'none', lineOf(r.key, name(r), r))}
                     {dir && <td className="go" aria-hidden="true">{go ? '›' : ''}</td>}
                   </tr>
                 );
@@ -1593,13 +1597,14 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
             {D.table.length > 1 && (
               <tr className="tot">
                 <td data-l={first}>{total}</td>
-                {cells({ ...S, agents: D.perAgent?.agents }, false, D.perAgent && D.perAgent.agents > 0 ? Math.round(D.perAgent.leads / D.perAgent.agents) : null)}
+                {cells({ ...S, agents: D.perAgent?.agents }, false, lineOf('all', total, S), D.perAgent && D.perAgent.agents > 0 ? Math.round(D.perAgent.leads / D.perAgent.agents) : null)}
                 {dir && <td aria-hidden="true" />}
               </tr>
             )}
           </tbody>
         </table>
       </div>
+      {drill.layer}
     </>
   );
 }

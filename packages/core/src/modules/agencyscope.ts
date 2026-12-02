@@ -363,6 +363,8 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   'confirmation.nouvelles': lead,
   'confirmation.enCours': lead,
   'confirmation.confirmees': lead,
+  // the orders behind its numbers (the bubble and the window, 2 Dec 2026): the same people
+  'confirmation.confirmeesOrders': lead,
   'confirmation.catalog': free,
   'catalog.assigned': free,
   // a product's sales guide during the call (the proc keeps to the agency's products)

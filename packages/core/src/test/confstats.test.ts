@@ -169,3 +169,46 @@ test('Confirmées › Statistiques: taux (pending counted), the table adds up to
     assert.ok(tv.sum.leads <= owner.sum.leads);
   }
 });
+
+test('Confirmées › Statistiques: the « Fake » column, and every number opens the very orders it counts (2 Dec 2026)', async () => {
+  const now = Date.now();
+  const KF30 = { per: '30', basis: 'updated' } as const;
+  await assert.rejects(call('confirmation.confirmeesOrders', await at(EMAILS.conf, now), { ...KF30, set: 'leads' }), /Accès refusé/);
+  const SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending'] as const;
+  for (const who of ['vendeur', 'manager'] as const) {
+    const ctx = await at(EMAILS[who], now);
+    for (const by of ['people', 'product'] as const) {
+      const s: any = await call('confirmation.confirmees', ctx, { ...KF30, by });
+      const x = s.sum;
+      // Terminé › Annulé's « Fake »: a cancelled order, and a bad lead (never a real client's no)
+      assert.ok(x.fake <= x.cancelled && x.fake <= x.leads - x.qualified, `${who}: a fake is a cancelled bad lead`);
+      if (by === 'people') assert.equal(s.table.reduce((n: number, r: any) => n + r.fake, 0), x.fake, `${who}: the lines' fakes add up`);
+      for (const line of [...s.table.slice(0, 2), { key: 'all', ...x }]) {
+        for (const set of SETS) {
+          const o: any = await call('confirmation.confirmeesOrders', ctx, { ...KF30, by, line: line.key, set, limit: 5 });
+          assert.equal(o.total, line[set], `${who} ${by} ${line.key} ${set}: the list is the number`);
+          assert.equal(o.boxes.reduce((n: number, b: any) => n + b.n, 0), o.total, `${who} ${line.key} ${set}: its boxes add up`);
+          assert.equal(o.rows.length, Math.min(5, o.total));
+          for (const r of o.rows) assert.ok(o.boxes.some((b: any) => b.k === r.kind), `${set}: each order is in one of the boxes`);
+          if (set === 'cancelled' || set === 'fake') for (const r of o.rows) assert.ok(r.lost?.type, 'a lost order says why');
+          if (set === 'fake') for (const r of o.rows) assert.equal(r.lost.type, 'fake');
+          if (set === 'pending' || set === 'confirmed') for (const r of o.rows) assert.equal(r.lost, null);
+          // a box (« Client annule », « Fake »…): only its orders, as many as it says
+          const b = o.boxes[0];
+          if (b) {
+            const only: any = await call('confirmation.confirmeesOrders', ctx, { ...KF30, by, line: line.key, set, kind: b.k, limit: 100 });
+            assert.equal(only.count, b.n);
+            assert.ok(only.rows.every((r: any) => r.kind === b.k));
+          }
+        }
+      }
+    }
+    // the next page: newest first, never the same order twice
+    const p1: any = await call('confirmation.confirmeesOrders', ctx, { ...KF30, set: 'leads', limit: 5 });
+    const p2: any = await call('confirmation.confirmeesOrders', ctx, { ...KF30, set: 'leads', limit: 5, offset: 5 });
+    const ids = [...p1.rows, ...p2.rows].map((r: any) => r.id);
+    assert.equal(new Set(ids).size, ids.length);
+    const at2 = [...p1.rows, ...p2.rows].map((r: any) => Date.parse(r.at));
+    assert.ok(at2.every((v, k) => k === 0 || v <= at2[k - 1]), 'newest first');
+  }
+});
