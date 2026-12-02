@@ -184,8 +184,8 @@
    "words": "Turn what was found into the next phases' tasks"
   },
   "S-07a": {
-   "hash": "3c90aaad49e8",
-   "words": "Replication 1: copy the database's changes to Backblaze every 5 minutes"
+   "hash": "3a2e3af977b7",
+   "words": "Replication 1: copy the database's changes to Backblaze every 5 minutes (in 3 steps)"
   },
   "S-07b": {
    "hash": "f8558d3270d1",
@@ -542,6 +542,18 @@
   "C-06f2b2b2b2b2b4b2": {
    "hash": "55b2ba66cdaa",
    "words": "Control room, the rest (Pilot AI, Credits, Messages…): form limits in one place"
+  },
+  "S-07a1": {
+   "hash": "0afe28583a06",
+   "words": "Tried with test data: bring the database back to the minute before a mistake"
+  },
+  "S-07a2": {
+   "hash": "fd75cee41855",
+   "words": "Server sends database changes to Backblaze every 5 min; turned on only with your yes"
+  },
+  "S-07a3": {
+   "hash": "4f84dc56835a",
+   "words": "Alert if the Backblaze copy is late; restore retested: back in 2 h, 15 min lost at most"
   }
  },
  "decisions": {
