@@ -977,7 +977,7 @@
   "movedDepotLink": "Depot › Settings",
   "movedProduitsLink": "Products & stock › Settings",
   "upsellWays": {
-    "shop": "Here, each upsell counts once (« Number of upsells »). The shop’s agents are paid in Cash › Pay, where each extra article counts: « Percentage » and « QTY » are paid per article there.",
-    "agency": "Management plans: an upsell counts once per order where the customer takes more (« Percentage »: once, not per article; « QTY »: rounded on the total). Cash › Pay, for a shop’s agents, counts each extra article."
+    "shop": "In this preview, each upsell counts once (« Nombre d’upsells »). The shop’s agents are paid in Cash › Pay, where each extra article counts: « Pourcentage » and « QTY » are paid per article there.",
+    "agency": "Management plans: an upsell counts once per order where the customer takes more (« Pourcentage »: once, not per article; « QTY »: rounded on the total). Cash › Pay, for a shop’s agents, counts each extra article."
   }
 }

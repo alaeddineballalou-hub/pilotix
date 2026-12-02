@@ -977,7 +977,7 @@
   "movedDepotLink": "Dépôt › Réglages",
   "movedProduitsLink": "Produits & stock › Réglages",
   "upsellWays": {
-    "shop": "Ici, chaque upsell compte une fois (« Nombre d’upsells »). Les agents de la boutique sont payés dans Caisse › Paie, où chaque article en plus compte : « Pourcentage » et « QTY » y sont payés par article.",
+    "shop": "Dans cet aperçu, chaque upsell compte une fois (« Nombre d’upsells »). Les agents de la boutique sont payés dans Caisse › Paie, où chaque article en plus compte : « Pourcentage » et « QTY » y sont payés par article.",
     "agency": "Plans de gestion : un upsell compte une fois par commande où le client prend plus (« Pourcentage » : une fois, pas par article ; « QTY » : arrondi sur le total). Caisse › Paie, pour les agents d’une boutique, compte chaque article en plus."
   }
 }
