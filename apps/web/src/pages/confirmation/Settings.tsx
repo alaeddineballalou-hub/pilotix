@@ -5,6 +5,7 @@
 // slow queue alert and the statuses (ui/PageSettings).
 // Each card keeps who may change it today (the server checks it too): an administrator everything, the agent managers and
 // the owners the « Bloquer » switch, the people allowed to share the orders (« Affectation ») their card.
+import { ADMIN_LIMITS } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAction, useRpc } from '../../lib/query';
@@ -115,7 +116,7 @@ function WaTemplate() {
     <div className="cfs-sub">
       <h3>{t('admin.settings.whatsapp')}</h3>
       <p className="muted small">{t('admin.settings.whatsappHelp')}</p>
-      <textarea rows={2} maxLength={500} value={cur} aria-label={t('admin.settings.whatsapp')} onChange={(e) => setTpl(e.target.value)} />
+      <textarea rows={2} maxLength={ADMIN_LIMITS.whatsappTemplateMax} value={cur} aria-label={t('admin.settings.whatsapp')} onChange={(e) => setTpl(e.target.value)} />
       <div className="row end">
         <button type="button" className="btn primary" disabled={save.isPending || tpl === null} onClick={() => save.mutate({ whatsappTemplate: cur.trim() })}>
           {t('common.save')}

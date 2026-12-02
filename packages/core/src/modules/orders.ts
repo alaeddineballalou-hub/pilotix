@@ -1,4 +1,4 @@
-import { CONF_MANAGERS, DELIVERY_TEAM, isLivreurOnly, isShopManager, isShopOwner, ORDER_STAFF, ORDER_TEAM, PARCEL_TEAM } from '@pilotix/shared';
+import { CONF_MANAGERS, DELIVERY_TEAM, isLivreurOnly, isShopManager, isShopOwner, ORDER_LIMITS, ORDER_STAFF, ORDER_TEAM, PARCEL_TEAM } from '@pilotix/shared';
 import {
   API_COURIER_KINDS,
   canSetConf,
@@ -550,12 +550,12 @@ const ItemInput = z.object({
 });
 
 export const OrderInput = z.object({
-  customerName: z.string().trim().min(2).max(120),
-  phone: z.string().min(9).max(20),
-  phone2: z.string().max(20).nullable().optional(),
+  customerName: z.string().trim().min(ORDER_LIMITS.customerNameMin).max(ORDER_LIMITS.customerNameMax),
+  phone: z.string().min(ORDER_LIMITS.phoneMin).max(ORDER_LIMITS.phoneMax),
+  phone2: z.string().max(ORDER_LIMITS.phoneMax).nullable().optional(),
   wilayaId: z.number().int().min(1).max(69),
-  commune: z.string().trim().max(120).default(''),
-  address: z.string().trim().max(300).default(''),
+  commune: z.string().trim().max(ORDER_LIMITS.communeMax).default(''),
+  address: z.string().trim().max(ORDER_LIMITS.addressMax).default(''),
   isStopdesk: z.boolean().default(false),
   stopdeskId: id.nullable().optional(),
   companyId: id.nullable().optional(),
@@ -1033,7 +1033,7 @@ export async function guardHands(ctx: Ctx, ids: number[], holderMay = false) {
   for (const h of await inHands(ctx.db, ids)) if (!(holderMay && h.livreurId === ctx.session.profile.id)) throw bad(handsText(h));
 }
 
-export const UpdateInput = OrderInput.partial().omit({ confirm: true }).extend({ id, version: z.number().int().min(1).optional(), customerName: z.string().trim().max(120).optional() });
+export const UpdateInput = OrderInput.partial().omit({ confirm: true }).extend({ id, version: z.number().int().min(1).optional(), customerName: z.string().trim().max(ORDER_LIMITS.customerNameMax).optional() });
 
 /** « Nouvelle commande »: also from a chat of Pilot Message (its « Créer la commande »), the conversation it is typed in. */
 const CreateInput = OrderInput.extend({ conversationId: id.nullable().optional() });
@@ -1421,7 +1421,7 @@ async function sendToNewCompany(ctx: Ctx, orderId: number) {
 export const ConfInput = z.object({
   ids,
   status: z.enum(CONF_STATUSES),
-  note: z.string().max(1000).nullable().optional(),
+  note: z.string().max(ORDER_LIMITS.statusNoteMax).nullable().optional(),
   messageSentVia: z.enum(['whatsapp', 'sms']).nullable().optional(),
   /** the cancel message's link: its short code (/r/<code>, since 25 Nov 2026) or an older long token (/reorder/<id>/<64 hex>) */
   reorderToken: z.string().regex(/^(?:[a-f0-9]{64}|[A-Za-z0-9]{10})$/).optional(),
@@ -1429,7 +1429,7 @@ export const ConfInput = z.object({
   nextCallAt: dateStr.nullable().optional(),
   clientId: z.string().min(8).max(64).optional(),
   /** Requested attempt number from older clients. The next attempt is calculated from the saved count. */
-  tryN: z.number().int().min(1).max(30).optional(),
+  tryN: z.number().int().min(1).max(ORDER_LIMITS.tryMax).optional(),
 });
 
 export const reorderHash = async (token: string) => Array.from(

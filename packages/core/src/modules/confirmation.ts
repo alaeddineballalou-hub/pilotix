@@ -1,6 +1,6 @@
 // Confirmation queue: lists with call deadlines, the agent banner, and the KPI blocks of
 // Nouvelles / En cours / Confirmées. Order changes go through modules/orders.ts.
-import { CONF_MANAGERS, isShopManager, isShopOwner, SHOP_MANAGERS } from '@pilotix/shared';
+import { CONF_MANAGERS, isShopManager, isShopOwner, ORDER_LIMITS, SHOP_MANAGERS } from '@pilotix/shared';
 import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -1802,7 +1802,7 @@ export const confirmationProcs = {
   }),
 
   /** "Tentative 01/02/03": no answer, with the attempt number set. */
-  'confirmation.setTry': proc(['confirmation'], z.object({ ids, n: z.number().int().min(1).max(30), note: z.string().max(1000).nullable().optional(), messageSentVia: ConfInput.shape.messageSentVia, reorderToken: ConfInput.shape.reorderToken }), async (ctx, i) => {
+  'confirmation.setTry': proc(['confirmation'], z.object({ ids, n: z.number().int().min(1).max(ORDER_LIMITS.tryMax), note: z.string().max(ORDER_LIMITS.statusNoteMax).nullable().optional(), messageSentVia: ConfInput.shape.messageSentVia, reorderToken: ConfInput.shape.reorderToken }), async (ctx, i) => {
     // the number of this call, never lower than the calls already made + 1 (so « Annuler après N appels » can be reached)
     return setConf(ctx, ConfInput.parse({ ids: i.ids, status: 'no_answer', note: i.note ?? null, messageSentVia: i.messageSentVia, reorderToken: i.reorderToken, tryN: i.n }));
   }),

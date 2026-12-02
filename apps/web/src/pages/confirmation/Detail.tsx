@@ -1,6 +1,6 @@
 // The open row of the queue (".qdetail"): notes, products (variant / qty / price), add a product,
 // delivery price and total, packs and linked products, save bar. Saved with orders.update (version check).
-import { CANCEL_REASONS, whyOk, communeLabel, communeListOf, communeSearchText, CONF_TODO, findCommune, isAbandonedCheckout, normalizePhone, FOLLOW_LOCKED, Order, origOf, upsellOf, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
+import { CANCEL_REASONS, whyOk, communeLabel, communeListOf, communeSearchText, CONF_TODO, findCommune, isAbandonedCheckout, normalizePhone, FOLLOW_LOCKED, Order, ORDER_LIMITS, origOf, upsellOf, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { rpc } from '../../lib/backend';
 import { defaultNext, useBarSlot } from './shared';
@@ -442,7 +442,7 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
           <div className="qd6-flds">
             <label className="qd6-fld">
               <small>{t('confirmation.ph.name')}</small>
-              <input value={cName} maxLength={120} disabled={!editable} onChange={(e) => setCName(e.target.value)} />
+              <input value={cName} maxLength={ORDER_LIMITS.customerNameMax} disabled={!editable} onChange={(e) => setCName(e.target.value)} />
             </label>
             {order.phoneHidden ? (
               // 3 days after the order is over its number is hidden (oldphones.ts): no empty box to fill, the server keeps it
@@ -454,11 +454,11 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
               <>
                 <label className="qd6-fld">
                   <small>{t('confirmation.ph.phone')}</small>
-                  <input className="ltr" type="tel" inputMode="tel" value={cPhone} maxLength={20} disabled={!editable} onChange={(e) => setCPhone(e.target.value)} />
+                  <input className="ltr" type="tel" inputMode="tel" value={cPhone} maxLength={ORDER_LIMITS.phoneMax} disabled={!editable} onChange={(e) => setCPhone(e.target.value)} />
                 </label>
                 <label className="qd6-fld wide">
                   <small>{t('confirmation.ph.phone2')}</small>
-                  <input className="ltr" type="tel" inputMode="tel" value={cPhone2} maxLength={20} placeholder={t('confirmation.ph.addPhone')} disabled={!editable} onChange={(e) => setCPhone2(e.target.value)} />
+                  <input className="ltr" type="tel" inputMode="tel" value={cPhone2} maxLength={ORDER_LIMITS.phoneMax} placeholder={t('confirmation.ph.addPhone')} disabled={!editable} onChange={(e) => setCPhone2(e.target.value)} />
                 </label>
               </>
             )}
@@ -712,7 +712,7 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
           {phone && !desk && (
             <label className="qd6-fld wide qd6-addr">
               <small>{t('confirmation.ph.address')}</small>
-              <input value={cAddr} maxLength={300} disabled={!editable} onChange={(e) => setCAddr(e.target.value)} />
+              <input value={cAddr} maxLength={ORDER_LIMITS.addressMax} disabled={!editable} onChange={(e) => setCAddr(e.target.value)} />
             </label>
           )}
           <div className="qd6-fee ro" title={t('confirmation.d6.feeLocked')}>
@@ -951,7 +951,7 @@ function StatusMenu({ order, busy, error, pending, onPick, onConfirmAttempt }: {
   }, [step]);
   const label = (c: string) => t(`status.conf.${c}`);
   const shortDate = (d: string) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
-  const nextTry = Math.min(30, (order.attempts || 0) + 1);
+  const nextTry = Math.min(ORDER_LIMITS.tryMax, (order.attempts || 0) + 1);
   const done = (p: Pend) => (onPick(p), setStep(null), setReason(''), setNote(''));
   const pickAsk = (s: 'cancelled' | 'fake' | 'competitor' | 'postponed' | 'callback') => {
     setStep(s);

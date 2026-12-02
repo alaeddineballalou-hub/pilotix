@@ -1,7 +1,7 @@
 // Changing the confirmation status of one or more orders, with the small questions of the original:
 // callback / postponed → date (+2 h / tomorrow 10:00) + note; cancelled / fake / wrong number → reason + note.
 // Confirmed / confirmed without stock → the order form opens instead (check the order, then confirm).
-import { CANCEL_REASONS, CONF_NEEDS_REASON, CONF_NEEDS_WHY, ConfStatus, FAKE_REASONS, WHY_MIN_WORDS, whyOk } from '@pilotix/shared';
+import { CANCEL_REASONS, CONF_NEEDS_REASON, CONF_NEEDS_WHY, ConfStatus, FAKE_REASONS, ORDER_LIMITS, WHY_MIN_WORDS, whyOk } from '@pilotix/shared';
 import { WhyBox } from './WhyBox';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -212,10 +212,10 @@ function AskDialog({ ask, onClose, onSubmit }: { ask: Ask; onClose: () => void; 
           </Field>
         )}
         {needsWhy ? (
-          <WhyBox fake={fake} note={note} onNote={(v) => (setNote(v), setErr(''))} max={1000} />
+          <WhyBox fake={fake} note={note} onNote={(v) => (setNote(v), setErr(''))} max={ORDER_LIMITS.statusNoteMax} />
         ) : (
           <Field label={t('common.note')}>
-            <input value={note} maxLength={1000} placeholder={t(isDate ? 'confirmation.ask.notePh' : 'confirmation.ask.detailPh')} onChange={(e) => setNote(e.target.value)} />
+            <input value={note} maxLength={ORDER_LIMITS.statusNoteMax} placeholder={t(isDate ? 'confirmation.ask.notePh' : 'confirmation.ask.detailPh')} onChange={(e) => setNote(e.target.value)} />
           </Field>
         )}
         {err && <p className="form-err">{err}</p>}

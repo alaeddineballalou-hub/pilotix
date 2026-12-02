@@ -28,6 +28,8 @@ export const ADMIN_LIMITS = {
   channelNameMax: 80,
   /** the store's name in Réglages (`admin.shop.save`) */
   shopNameMax: 80,
+  /** the WhatsApp text the agents send from an order, Confirmation › Réglages (`admin.shop.save`, `admin.shop.patch`) */
+  whatsappTemplateMax: 500,
   /** a depot (`admin.warehouses.save`) */
   warehouse: { nameMin: 2, nameMax: 80, communeMax: 120, addressMax: 300 },
   /** a delivery-fee grid's name (`admin.ts › GridName`) */

@@ -594,7 +594,7 @@ export const adminProcs = {
       fromWilayaId: z.number().int().min(1).max(69),
       defaultCompanyId: id.nullable(),
       // Confirmation's two (Confirmation › Réglages since 24 Nov 2026): kept as they are when left out
-      whatsappTemplate: z.string().trim().max(500).optional(),
+      whatsappTemplate: z.string().trim().max(ADMIN_LIMITS.whatsappTemplateMax).optional(),
       cancelAfterNoAnswer: z.number().int().min(0).max(30).optional(),
       savPhone: z.string().trim().max(40).optional(),
     }),
@@ -616,7 +616,7 @@ export const adminProcs = {
   ),
   // a page's « Réglages » changes one setting of the shop: Confirmation › the WhatsApp text the agents send from an order
   // (« Bonjour {nom}… »), SAV › the SAV phone number; the others stay as they are
-  'admin.shop.patch': proc([], z.object({ whatsappTemplate: z.string().trim().max(500).optional(), savPhone: z.string().trim().max(40).optional() }), async (ctx, i) => {
+  'admin.shop.patch': proc([], z.object({ whatsappTemplate: z.string().trim().max(ADMIN_LIMITS.whatsappTemplateMax).optional(), savPhone: z.string().trim().max(40).optional() }), async (ctx, i) => {
     const cur = await getSetting(ctx.db, 'shop');
     const next = { ...cur };
     if (i.whatsappTemplate !== undefined) next.whatsappTemplate = i.whatsappTemplate || DEFAULT_SETTINGS.shop.whatsappTemplate;

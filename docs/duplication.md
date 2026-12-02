@@ -424,8 +424,18 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   `rights.ts › roles.custom.save`, `livreur.ts › MessageIn`, `suivi.ts › MotifIn`, `users.ts › NewUser`,
   `stock.ts › stock.batchConfigSet` and the 11 admin pages (attributes and their `Math.min` clamps). Same limits, no
   mismatch found; pinned by `core/test/adminlimits.test.ts`.
-- Still hand-written (≈220 attributes, task C-06f2): `ads/*`, `caisse/*`, `confirmation/*`, `depot/*`, `platform/*` and
-  other pages; each is checked against its procedure's zod schema page by page.
+- ~~Confirmation (`web/pages/confirmation/*`)~~ **done (C-06f2a)**: the customer's name 2–120, phone 9–20 (and second
+  phone 20), commune 120, address 300, the status note 1000 and the highest « Tentative » 30 live once in
+  `shared/order-limits.ts › ORDER_LIMITS`; read by `core/modules/orders.ts` (`OrderInput`, `UpdateInput`, `ConfInput`),
+  `confirmation.ts › confirmation.setTry` and the pages (`Detail.tsx`, `StatusDialog.tsx`, the `try…` clamps of
+  `Focus.tsx` and `index.tsx`). The agents' WhatsApp text 500 (`Settings.tsx`) is `ADMIN_LIMITS.whatsappTemplateMax`,
+  read by `admin.shop.save` and `admin.shop.patch`. Same limits, no mismatch; pinned by `core/test/orderlimits.test.ts`
+  and `adminlimits.test.ts`.
+  **Differs, kept (web narrower than the server on purpose):** the order panel's short note box
+  (`confirmation/Detail.tsx` « note (optionnel) », 300) and `WhyBox`'s default 300 send `orders.setConf › note`, which
+  the server takes up to 1000; the panel keeps its shorter box.
+- Still hand-written (≈205 attributes, task C-06f2, next slices): `ads/*`, `caisse/*`, `depot/*`, `platform/*`, `suivi/*`
+  and other pages; each is checked against its procedure's zod schema page by page.
 
 ## 9. Couriers and geography
 

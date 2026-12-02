@@ -1,5 +1,5 @@
 // Confirmation: Nouvelles › En cours › Confirmées (+ Terminées). Same screens as the original app.
-import { MENU_TABS, menuTabName, SALES_CHANNELS, SalesChannel, WILAYAS } from '@pilotix/shared';
+import { MENU_TABS, menuTabName, ORDER_LIMITS, SALES_CHANNELS, SalesChannel, WILAYAS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, lazy, ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -551,7 +551,7 @@ export function Queue({
           '—'
         );
       case 'status': {
-        const cur: StatusChoice = r.confStatus === 'no_answer' ? (`try${Math.min(30, Math.max(1, r.attempts))}` as StatusChoice) : r.confStatus;
+        const cur: StatusChoice = r.confStatus === 'no_answer' ? (`try${Math.min(ORDER_LIMITS.tryMax, Math.max(1, r.attempts))}` as StatusChoice) : r.confStatus;
         return <span className={`badge t-${toneOf(cur)}`}>{currentLabel(t, r.confStatus, r.attempts)}</span>;
       }
     }

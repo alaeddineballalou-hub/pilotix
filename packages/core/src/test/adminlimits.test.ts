@@ -24,6 +24,7 @@ test('ADMIN_LIMITS keeps the limits the server always had', () => {
     channelNameMin: 2,
     channelNameMax: 80,
     shopNameMax: 80,
+    whatsappTemplateMax: 500,
     warehouse: { nameMin: 2, nameMax: 80, communeMax: 120, addressMax: 300 },
     feeGridNameMax: 60,
     customRoleNameMin: 2,
@@ -88,6 +89,12 @@ test('Canaux, Réglages, dépôts and fee grids: names', () => {
   const shop = adminProcs['admin.shop.save'].input;
   assert.equal(shop.safeParse({ name: s(L.shopNameMax), fromWilayaId: 16, defaultCompanyId: null }).success, true);
   assert.equal(shop.safeParse({ name: s(L.shopNameMax + 1), fromWilayaId: 16, defaultCompanyId: null }).success, false);
+  // Confirmation › Réglages: the agents' WhatsApp text (save and patch)
+  assert.equal(shop.safeParse({ name: 'Boutique', fromWilayaId: 16, defaultCompanyId: null, whatsappTemplate: s(L.whatsappTemplateMax) }).success, true);
+  assert.equal(shop.safeParse({ name: 'Boutique', fromWilayaId: 16, defaultCompanyId: null, whatsappTemplate: s(L.whatsappTemplateMax + 1) }).success, false);
+  const patch = adminProcs['admin.shop.patch'].input;
+  assert.equal(patch.safeParse({ whatsappTemplate: s(L.whatsappTemplateMax) }).success, true);
+  assert.equal(patch.safeParse({ whatsappTemplate: s(L.whatsappTemplateMax + 1) }).success, false);
   const W = L.warehouse;
   const wh = (over: object) => adminProcs['admin.warehouses.save'].input.safeParse({ name: 'Dépôt', wilayaId: 16, ...over }).success;
   assert.equal(wh({ name: s(W.nameMin), commune: s(W.communeMax), address: s(W.addressMax) }), true);

@@ -1,4 +1,5 @@
 // Single-order mode: "Commande suivante →" takes the next order to call (orders.next), one at a time.
+import { ORDER_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -169,7 +170,7 @@ export function Focus({ initialId, onClose, onNext, seller, allSellers }: { init
                 type="button"
                 className={`btn ${CLS[c] ?? ''}`}
                 onClick={async () => {
-                  const ch: StatusChoice = c === 'try1' ? (`try${Math.min(30, o.attempts + 1)}` as StatusChoice) : c;
+                  const ch: StatusChoice = c === 'try1' ? (`try${Math.min(ORDER_LIMITS.tryMax, o.attempts + 1)}` as StatusChoice) : c;
                   if (c === 'confirmed' || c === 'no_stock') {
                     await change([o], ch, { onSaved: after });
                     return;
