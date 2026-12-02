@@ -282,5 +282,5 @@ The next run applies it.
   order), which already works. Doing D22 A would only let a plan be given that always pays 0.
 - Options: A) no change: dépôt agents stay paid by Paie; the plan form says so (recommended)  B) build dépôt work into
   the agencies' payroll (only useful if an agency will prepare parcels for its sellers one day)
-- Answer:
+- Answer: A — no change: dépôt agents stay paid by Paie; the plan form says so. 2 Dec 2026 09:30 (the owner on the Development Pilotix page)
 
