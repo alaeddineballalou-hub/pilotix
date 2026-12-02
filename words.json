@@ -532,8 +532,16 @@
    "words": "Control room › shop screens (Shops, Plans, Agencies, Staff…): form limits in one place"
   },
   "C-06f2b2b2b2b2b4b": {
-   "hash": "d5b4dd911b2a",
-   "words": "Control room, the other screens (Settings, Pilot AI, Credits…): form limits in one place"
+   "hash": "3b9d0d61be85",
+   "words": "Control room, other screens: form limits in one place (Settings first, then the rest)"
+  },
+  "C-06f2b2b2b2b2b4b1": {
+   "hash": "e2cb534a8295",
+   "words": "Control room › Settings (Réglages): form limits in one place"
+  },
+  "C-06f2b2b2b2b2b4b2": {
+   "hash": "55b2ba66cdaa",
+   "words": "Control room, the rest (Pilot AI, Credits, Messages…): form limits in one place"
   }
  },
  "decisions": {
