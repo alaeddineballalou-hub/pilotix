@@ -574,6 +574,38 @@
   "S-15e": {
    "hash": "c023b36a0a18",
    "words": "Screen errors show the real code line, the last 10 steps and « Copier pour Claude »"
+  },
+  "R-06": {
+   "hash": "6ecc33f047c0",
+   "words": "Shop logins: a 6-digit phone code after the password; you choose who must use it"
+  },
+  "R-11": {
+   "hash": "b7097fa36a00",
+   "words": "Changing secret keys: written steps for each one, no cut for the agents, tried once"
+  },
+  "R-07": {
+   "hash": "84a20631c21e",
+   "words": "Old phone apps keep working after updates; the server counts who is still on them"
+  },
+  "R-09": {
+   "hash": "f51393b44fa0",
+   "words": "A robot browser clicks 5 journeys (login, order, confirm, Dépôt, Suivi) in the checks"
+  },
+  "R-10": {
+   "hash": "6f6229136905",
+   "words": "Automatic check that pages are easy to use: contrast, field labels, keyboard order"
+  },
+  "R-08": {
+   "hash": "8f3902fb0747",
+   "words": "Measure how many people Pilotix holds at once (100, 500, 1 000), on the test copy only"
+  },
+  "R-12": {
+   "hash": "91af94ebb379",
+   "words": "One Doctor page with what Pilotix costs each month; an alert when a cost jumps"
+  },
+  "R-13": {
+   "hash": "906b728407f7",
+   "words": "Measure if a cheaper AI answers Dellal's customers as well; nothing changes for shops"
   }
  },
  "decisions": {
@@ -672,6 +704,14 @@
   "D24": {
    "hash": "326f24490e23",
    "words": "Dépôt agents are already paid by Paie. You chose A: no change; the agent plan form says so."
+  },
+  "D25": {
+   "hash": "9e0b04b52a29",
+   "words": "The restore test on last night's real copy (P0-06b). You chose A: you say « run P0-06b » in a Claude chat on your PC; it keeps only times and counts, then deletes the copy."
+  },
+  "D26": {
+   "hash": "b465bcc1e427",
+   "words": "The 5-minute database copies to Backblaze (S-07a2). You chose A: it goes on main and on the Deploy page for your yes; then you add the 4 Backblaze lines on the server and run the install once, at night."
   }
  }
 }
