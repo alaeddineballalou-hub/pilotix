@@ -701,7 +701,7 @@ interface Dismissed {
  *  list stay the same (S-15c review). */
 const SIG_NO_PARAMS = new Set(['courierDelay', 'jobBacklog']);
 const sigOf = (i: DoctorItem) =>
-  i.id === 'restarted' ? `start:${doctorState.startedAt}` : JSON.stringify([i.level, SIG_NO_PARAMS.has(i.id) ? {} : (i.params ?? {}), (i.list ?? []).map((l) => l.label.split(' · ').slice(0, 2).join(' · '))]);
+  i.id === 'restarted' ? `start:${doctorState.startedAt}` : JSON.stringify([i.level, SIG_NO_PARAMS.has(i.id) ? {} : (i.params ?? {}), (i.list ?? []).map((l) => (SIG_NO_PARAMS.has(i.id) ? l.label.split(' · ').slice(0, 2).join(' · ') : l.label))]);
 
 async function readDismissed(core: CoreService): Promise<Record<string, Dismissed>> {
   const r = (await core.t.platform.query(`SELECT value FROM platform.settings WHERE key = $1`, [DISMISS_KEY]))[0];
