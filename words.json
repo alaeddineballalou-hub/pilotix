@@ -472,8 +472,24 @@
    "words": "Livraison préférences and Caisse POS pages: form limits in one place"
   },
   "C-06f2b2b2b2b": {
-   "hash": "091d94781d46",
-   "words": "Form limits on the last pages (Ads, Control room, Créateur, Landing…) in one place"
+   "hash": "86b331f99bd6",
+   "words": "Form limits on the pages after POS in one place (Notifications + Community Manager first)"
+  },
+  "C-06f2b2b2b2b1": {
+   "hash": "d73b1c6cabfe",
+   "words": "Notifications and Community Manager pages: form limits in one place"
+  },
+  "C-06f2b2b2b2b2": {
+   "hash": "d7e85788b484",
+   "words": "Form limits on the pages after Community Manager in one place (Landing pages first)"
+  },
+  "C-06f2b2b2b2b2a": {
+   "hash": "7b015f0a95ee",
+   "words": "Landing pages: form limits in one place"
+  },
+  "C-06f2b2b2b2b2b": {
+   "hash": "3884c0f42c4d",
+   "words": "Form limits on the last pages (Control room, Ads, Créateur…) in one place"
   }
  },
  "decisions": {
