@@ -464,8 +464,16 @@
    "words": "SAV pages: form limits in one place"
   },
   "C-06f2b2b2b2": {
-   "hash": "56a5e39467db",
-   "words": "Form limits on the last pages (Ads, Control room, Créateur, Livraison…) in one place"
+   "hash": "594f8bf656a5",
+   "words": "Form limits on the pages after SAV in one place (Livraison + POS first, then the rest)"
+  },
+  "C-06f2b2b2b2a": {
+   "hash": "9acceec84515",
+   "words": "Livraison préférences and Caisse POS pages: form limits in one place"
+  },
+  "C-06f2b2b2b2b": {
+   "hash": "091d94781d46",
+   "words": "Form limits on the last pages (Ads, Control room, Créateur, Landing…) in one place"
   }
  },
  "decisions": {
