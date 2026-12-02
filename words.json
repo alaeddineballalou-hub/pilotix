@@ -488,8 +488,28 @@
    "words": "Landing pages: form limits in one place"
   },
   "C-06f2b2b2b2b2b": {
-   "hash": "3884c0f42c4d",
-   "words": "Form limits on the last pages (Control room, Ads, Créateur…) in one place"
+   "hash": "647c18c6e71e",
+   "words": "Form limits on the last pages in one place (Ads, Créateur, Control room, then the rest)"
+  },
+  "C-06f2b2b2b2b2b1": {
+   "hash": "3b2d3159bb6e",
+   "words": "Ads pages: form limits in one place"
+  },
+  "C-06f2b2b2b2b2b2": {
+   "hash": "d0787785a8f9",
+   "words": "Ads › Pilot pages (Launch, Pilote, Tree, Hub): form limits in one place"
+  },
+  "C-06f2b2b2b2b2b3": {
+   "hash": "459c9ed67428",
+   "words": "Créateur pages: form limits in one place"
+  },
+  "C-06f2b2b2b2b2b4": {
+   "hash": "81d65535d7ff",
+   "words": "Control room pages: form limits in one place"
+  },
+  "C-06f2b2b2b2b2b5": {
+   "hash": "5f380759fe23",
+   "words": "The other pages (admin, dépôt, referral, agency, aide, profil…): form limits in one place"
   }
  },
  "decisions": {
