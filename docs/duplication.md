@@ -228,6 +228,7 @@ and product checks for every confirmation × delivery status pair (same results 
 
 **Commission / plan fee math.** Canonical: `shared/management-plans.ts` (`simulateManagementPlan`),
 `core/modules/managementplans.ts`, `core/modules/planledger.ts`.
+- **C-08 (2 Dec 2026):** the main commission per order is one function, `shared/management-plans.ts` `planFee` (moved from `pay.ts`), read by Paie and by `simulateManagementPlan` (same amounts: `core/test/planfee.test.ts`). The upsell ways that still differ are D21; dépôt agents and management plans are D22.
 - `core/modules/pay.ts:173` `planFee` and `:184` `upsellFee` re-implement it. **Differs:** pay.ts rounds per order
   before multiplying (shared rounds after); for percent upsell pay.ts uses `round(price*rate/100) * extra units`, shared
   v2 uses `productPrice*rate/100 × upsells`; no legacy `incrementalValue` path; no trigger/task validation.

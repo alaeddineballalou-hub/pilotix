@@ -12,7 +12,7 @@
 //   - Acomptes: the agent asks, never more than what he earned in the open period (minus his acomptes) and the shop's
 //     monthly maximum, from the shop's day of the month. An acompte is taken off the pay of the period it was paid in.
 //   - Every payment waits for the agent's answer: « Reçu », or « Pas encore reçu » — the owners are told at once.
-import { agentPlanTask, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payTasksIn, planPriceBrackets, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
+import { agentPlanTask, planFee, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payTasksIn, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import type { Tenancy } from '../platform/tenancy';
@@ -169,17 +169,9 @@ export function payOrderShape(itemsRaw: unknown, origRaw: unknown, services: Set
   return { price, name, qty, ordered, extra };
 }
 
-/** The plan's amount for one order at this product price, and the step (price bracket) it falls in. */
-export function planFee(p: ManagementPlanConfig, price: number): { fee: number; step: number | null } {
-  if (p.method === 'fixed') return { fee: Math.round(p.rate), step: null };
-  if (p.method === 'percent') return { fee: Math.round((price * p.rate) / 100), step: null };
-  if (p.method === 'tier') {
-    const b = planPriceBrackets(p);
-    const i = b.findIndex((r) => price >= r.from && (r.to === null || price <= r.to));
-    return { fee: i >= 0 ? Math.round(b[i].amount) : 0, step: i >= 0 ? i : null };
-  }
-  return { fee: 0, step: null };
-}
+/** The plan's amount for one order (C-08: one formula, `@pilotix/shared` management-plans.ts, also read by the plan
+ *  simulator). Re-exported for the tests that import it from here. */
+export { planFee };
 
 function upsellFee(p: ManagementPlanConfig, fee: number, price: number, extra: number) {
   if (!p.upsell.enabled || extra <= 0) return 0;

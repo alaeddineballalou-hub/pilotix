@@ -231,3 +231,27 @@ The next run applies it.
   (recommended: the agent stops selling stock already promised)  B) keep it as it is
 - Answer:
 
+### D21 — The plan simulator and Paie count an upsell differently (money)
+- Status: open
+- Holds: — (nothing waits; found by C-08, `docs/duplication.md` §5)
+- Why it needs you: when you build a payment plan, the simulator shows what an agent will earn; Paie computes what is
+  really paid. For two kinds of upsell they disagree. **What is paid today is Paie's way.** Examples:
+  - « QTY » upsell, plan 2.5 % of a 4 590 DA product, 3 extra articles: Paie 115 × 3 = **345 DA**; simulator
+    round(114.75 × 3) = **344 DA** (Paie rounds each article, the simulator rounds the total).
+  - « Pourcentage » upsell 3 % of a 4 590 DA product, 2 extra articles: Paie 138 × 2 = **276 DA** (each extra article);
+    simulator **138 DA** (once per upsell).
+- Options: A) the simulator shows Paie's way (nothing paid changes; only the simulator's numbers) (recommended)
+  B) Paie follows the simulator (agents are paid less for these upsells from the next period)  C) keep both
+- Answer:
+
+### D22 — Dépôt agents and the management plans
+- Status: open
+- Holds: — (nothing waits; found by P0-03 / C-08)
+- Why it needs you: Paie pays dépôt agents (each order they prepare). But the management plans (Management › Plans de
+  paiement, bonus rules) can only be given to a confirmation, suivi or manager agent: a dépôt-only agent is refused
+  (« Choisissez un agent actif de votre équipe ») in `managementplans.ts:110`, `bonusrules.ts:15`, `planledger.ts:226`,
+  although the plan form already has a « dépôt » task.
+- Options: A) dépôt agents can get a management plan and bonus rules like the others (one change with a test)
+  B) keep them out (their pay stays in Paie only) (recommended until a shop asks: nothing is broken today)
+- Answer:
+

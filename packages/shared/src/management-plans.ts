@@ -70,6 +70,19 @@ export function validatePriceBrackets(ranges: EditablePriceBracket[]): string|nu
   }
   return null;
 }
+/** The plan's amount for one order at this product price (rounded to the dinar), and the step (price bracket) it falls
+ *  in. The one formula of the main commission: Paie (core/modules/pay.ts) and the plan simulator both read it (C-08). */
+export function planFee(p: ManagementPlanConfig, price: number): { fee: number; step: number | null } {
+  if (p.method === 'fixed') return { fee: Math.round(p.rate), step: null };
+  if (p.method === 'percent') return { fee: Math.round((price * p.rate) / 100), step: null };
+  if (p.method === 'tier') {
+    const b = planPriceBrackets(p);
+    const i = b.findIndex((r) => price >= r.from && (r.to === null || price <= r.to));
+    return { fee: i >= 0 ? Math.round(b[i].amount) : 0, step: i >= 0 ? i : null };
+  }
+  return { fee: 0, step: null };
+}
+
 export function simulateManagementPlan(p: ManagementPlanConfig, s: ManagementSimulation) {
   // A suivi plan cannot earn upsell, including old or forged configuration copies.
   if (p.agentTask === 'suivi') {
@@ -102,7 +115,7 @@ export function simulateManagementPlan(p: ManagementPlanConfig, s: ManagementSim
     p.upsell.method==='qty' ? fee*Math.max(0,increase) :
     p.upsell.method==='fixed' ? p.upsell.rate :
     p.upsell.ruleVersion===2 ? s.productPrice*p.upsell.rate/100 : s.incrementalValue*p.upsell.rate/100;
-  const main = Math.round(fee)*s.operations;
+  const main = planFee(p, s.productPrice).fee*s.operations;
   const bonus = p.bonus.enabled && s.operations >= p.bonus.threshold ? p.bonus.amount : 0;
   const upsell = Math.round(upsellFee)*s.upsells;
   return { monthly:p.monthly, main, bonus, upsell, total:Math.round(p.monthly+main+bonus+upsell) };
