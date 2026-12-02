@@ -232,7 +232,7 @@ The next run applies it.
 - Answer: A — the order form counts reserved stock like everywhere else (RESERVED, active depots). 2 Dec 2026 09:02 (the owner on the Development Pilotix page)
 
 ### D21 — The plan simulator and Paie count an upsell differently (money)
-- Status: closed
+- Status: reopened (2 Dec 2026, see D23)
 - Holds: — (nothing waits; found by C-08, `docs/duplication.md` §5)
 - Why it needs you: when you build a payment plan, the simulator shows what an agent will earn; Paie computes what is
   really paid. For two kinds of upsell they disagree. **What is paid today is Paie's way.** Examples:
@@ -254,4 +254,21 @@ The next run applies it.
 - Options: A) dépôt agents can get a management plan and bonus rules like the others (one change with a test)
   B) keep them out (their pay stays in Paie only) (recommended until a shop asks: nothing is broken today)
 - Answer: A — dépôt agents can get a management plan and bonus rules like the others. 2 Dec 2026 09:02 (the owner on the Development Pilotix page)
+
+### D23 — D21 asked again, corrected: two pay systems count an upsell differently (money)
+- Status: open
+- Holds: D21-a
+- Why it needs you again: D21 said the plan simulator only shows numbers. **That was wrong** (found 2 Dec 2026 before
+  changing anything): the same function also computes the real amounts of the **management plans** (Management › Plans de
+  paiement: an agency's bill to a seller, and an agent's management-plan pay, `core/modules/planledger.ts:74`). Paie
+  (`core/modules/pay.ts`, Caisse › Paie: a shop's own agents) is a second system. For two upsell kinds they disagree, so
+  making one follow the other changes **real money** on one side:
+  - « QTY », 2.5 % of a 4 590 DA product, 3 extra articles: Paie **345 DA**; management plans **344 DA** (1 DA).
+  - « Pourcentage » 3 % of a 4 590 DA product, 2 extra articles: Paie **276 DA** (each extra article); management plans
+    **138 DA** (once per upsell).
+  Nothing has been changed: both still pay as before.
+- Options: A) keep both as they are (two systems, two rules; the screens say which) (recommended: no amount changes)
+  B) management plans follow Paie (agencies' bills and management-plan pay go up for these upsells, from the next period)
+  C) Paie follows management plans (shop agents are paid less for these upsells, from the next period)
+- Answer:
 
