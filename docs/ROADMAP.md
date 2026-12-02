@@ -162,6 +162,7 @@ Exit:
 - **Languages & infra**: strict TypeScript for new packages and shared contracts, SQL for data access, shared CSS for design primitives. Redis, queues, Rust, Go or new services only for proven bottlenecks after simpler options fail. Record accepted / deferred / rejected with measurements.
 - **Pilotix Doctor**: deterministic counters for errors, courier sync delay, queue backlog, failed jobs — with scope, timestamp, threshold and source. Internal view only when it has a clear operational use. No sensitive merchant data.
 - **Watching the bill** _(owner, 2 Dec 2026, from the 105-topics check — ledger R-12)_: one Doctor page with the month's cost per line (server, AI, Cloudflare, Backblaze, messages), the cost per active shop, and an alert when a line jumps.
+- **A cheaper model for Dellal? Measure only** _(owner, 2 Dec 2026, from the Amazon Ergo reel — ledger R-13)_: 200 past conversations with every name, phone and address made up, replayed on local staging through today's model and through Amazon Ergo (text only: photos stay as they are); quality in Darija, cost and time compared; nothing changes for merchants without a new decision.
 
 ---
 
