@@ -1,7 +1,7 @@
 // SAV › Réglages (owner's ask, 24 Nov 2026: each page keeps its own settings; design 1 « Onglet »): the SAV phone number
 // (it was in Réglages › Boutique), the price of an exchange (it was in Management › Prix de livraison › Tickets SAV; step 6
 // of his table, 25 Nov) and the SAV statuses (ui/PageSettings). Administrators (the server checks it too).
-import { WILAYAS } from '@pilotix/shared';
+import { SAV_LIMITS, WILAYAS } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAction, useRpc } from '../../lib/query';
@@ -52,7 +52,7 @@ function SavPhone() {
     <div className="cfs-sub">
       <p className="muted small">{t('admin.settings.savPhoneHelp')}</p>
       <div className="cfs-inline">
-        <input type="tel" inputMode="tel" autoComplete="off" maxLength={40} placeholder="0550 12 34 56" aria-label={t('admin.settings.savPhone')} value={cur} onChange={(e) => setV(e.target.value)} />
+        <input type="tel" inputMode="tel" autoComplete="off" maxLength={SAV_LIMITS.savPhoneMax} placeholder="0550 12 34 56" aria-label={t('admin.settings.savPhone')} value={cur} onChange={(e) => setV(e.target.value)} />
         <button type="button" className="btn primary" disabled={save.isPending || v === null} onClick={() => save.mutate({ savPhone: cur.trim() })}>
           {t('common.save')}
         </button>

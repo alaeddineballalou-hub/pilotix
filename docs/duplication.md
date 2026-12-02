@@ -480,8 +480,15 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   **Differs, kept (web narrower than the server; no merchant change):** the « add a booking » form's phone box stops at
   20 (`rdv.add › phone` 30, the website's `site.book › phone` 40); its name box stops at 80 while `rdv.add › name`
   takes 120 (and `site.book` 200) — the server then keeps the first 80 (`cleanName`), so the box matches what is kept.
-- Still hand-written (≈132 attributes, task C-06f2b2b2b, next slices): `ads/*`, `platform/*`, `createur/*`, `landing/*`,
-  `sav/*`, `livraison/*`, `pos/*` and the other pages; each is checked against its procedure's zod schema page by page.
+- ~~SAV (`web/pages/sav/*`)~~ **done (C-06f2b2b2b1)**: a new ticket's details 2000, « Réglé au téléphone »'s note 1000,
+  why the customer is not satisfied 1000, a ticket's note 2000, the exchange's note 1000 and the SAV phone 40 (SAV ›
+  Réglages) live once in `shared/sav-limits.ts › SAV_LIMITS`. Read by `core/modules/sav.ts` (`CreateInput`, `SatInput`,
+  `UpdateInput`, `ExchangeInput`, `sav.settle`, `sav.rate`), `admin.ts` (`admin.shop.save`, `admin.shop.patch` ›
+  savPhone) and `sav/PhoneSav.tsx`, `sav/Settings.tsx`. Same limits; pinned by `core/test/savlimits.test.ts`.
+  **Differs, kept (web narrower than the server; no merchant change):** the ticket's note box and the « Annuler » reason
+  box stop at 1000 (`PhoneSav.tsx`), while `sav.update › note` takes 2000.
+- Still hand-written (≈125 attributes, task C-06f2b2b2b2, next slices): `ads/*`, `platform/*`, `createur/*`, `landing/*`,
+  `notify/*`, `cm/*`, `pos/*` and the other pages; each is checked against its procedure's zod schema page by page.
 
 ## 9. Couriers and geography
 

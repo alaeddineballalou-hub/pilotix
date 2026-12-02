@@ -8,7 +8,7 @@ import { OrderNotes } from '../orders/OrderNotes';
 //                            follows it; once delivered, the customer is called back for the satisfaction.
 // SAV is after delivery (cash on delivery): an order not delivered yet goes to Suivi › Réclamation.
 // Pas content / Moyen always come with the reason.
-import { EXCHANGE_KINDS, FOLLOW_DELIVERED, FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { EXCHANGE_KINDS, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, SAV_LIMITS } from '@pilotix/shared';
 import type { Order } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useEffect, useMemo, useState } from 'react';
@@ -118,7 +118,7 @@ function SatFields({ sat, setSat, why, setWhy }: { sat: number | null; setSat: (
           <span>
             {t('sav.ph.why')} <em>*</em>
           </span>
-          <textarea rows={2} value={why} autoFocus maxLength={1000} placeholder={t('sav.ph.whyPh')} onChange={(e) => setWhy(e.target.value)} />
+          <textarea rows={2} value={why} autoFocus maxLength={SAV_LIMITS.satisfactionNoteMax} placeholder={t('sav.ph.whyPh')} onChange={(e) => setWhy(e.target.value)} />
         </label>
       )}
     </>
@@ -536,7 +536,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
             </section>
             <section className="pxs-sec">
               <h4>{t('sav.ph.says')}</h4>
-              <textarea className="pxv-ta" rows={3} value={details} maxLength={2000} placeholder={t('sav.form.detailsPh')} onChange={(e) => setDetails(e.target.value)} />
+              <textarea className="pxv-ta" rows={3} value={details} maxLength={SAV_LIMITS.detailsMax} placeholder={t('sav.form.detailsPh')} onChange={(e) => setDetails(e.target.value)} />
             </section>
           </>
         )}
@@ -599,7 +599,7 @@ function SettleSheet({ onClose, onSave }: { onClose: () => void; onSave: (s: Set
           </button>
         ))}
       </div>
-      <textarea className="pxv-ta" rows={2} value={note} maxLength={1000} placeholder={t('sav.ph.solvedPh')} onChange={(e) => setNote(e.target.value)} />
+      <textarea className="pxv-ta" rows={2} value={note} maxLength={SAV_LIMITS.settleNoteMax} placeholder={t('sav.ph.solvedPh')} onChange={(e) => setNote(e.target.value)} />
       <SatFields sat={sat} setSat={setSat} why={why} setWhy={setWhy} />
       <button
         type="button"
@@ -1139,7 +1139,7 @@ function ExchangeForm({ data, onBack, onDone }: { data: SavGet; onBack: () => vo
         <section className="pxs-sec">
           <h4>{t('sav.ex.note')}</h4>
           <p className="pxv-help">{kind === 'parts' ? t('sav.ph.partsStay') : t('sav.ph.takeBack')}</p>
-          <input className="pxv-in" value={note} maxLength={1000} placeholder={t('sav.ex.notePh')} onChange={(e) => setNote(e.target.value)} />
+          <input className="pxv-in" value={note} maxLength={SAV_LIMITS.exchangeNoteMax} placeholder={t('sav.ex.notePh')} onChange={(e) => setNote(e.target.value)} />
         </section>
       </div>
       <div className="pxs-bar">

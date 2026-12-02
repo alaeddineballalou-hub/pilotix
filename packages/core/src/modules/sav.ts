@@ -1,7 +1,7 @@
 // SAV (after-sales tickets): the customer got the order and comes back with a problem.
 // A ticket is "En attente"; it is settled by an exchange (same item, other variant, other product, parts) or a refund.
 // The exchange order goes straight to the depot ("À préparer"); the ticket becomes "Livré" by itself once delivered.
-import { EXCHANGE_KINDS, SAV_STATUSES, SAV_TYPES, SAV_WISHES, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, FOLLOW_DELIVERED, FOLLOW_FINAL } from '@pilotix/shared';
+import { EXCHANGE_KINDS, SAV_LIMITS, SAV_STATUSES, SAV_TYPES, SAV_WISHES, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, FOLLOW_DELIVERED, FOLLOW_FINAL } from '@pilotix/shared';
 import type { Order, Page } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
@@ -324,16 +324,16 @@ const CreateInput = z.object({
   phone: z.string().trim().max(20).nullable().optional(),
   type: z.enum(SAV_TYPES),
   wish: z.enum(SAV_WISHES).nullable().optional(),
-  details: z.string().max(2000).default(''),
+  details: z.string().max(SAV_LIMITS.detailsMax).default(''),
   assignedTo: id.nullable().optional(),
   takeWhenOwned: z.boolean().optional(),
   /** settled during the call: no parcel, the ticket is born finished */
   settle: z
-    .object({ reason: z.enum(SAV_SETTLE), note: z.string().trim().max(1000).default(''), satisfaction: z.number().int().min(1).max(4), satisfactionNote: z.string().trim().max(1000).default('') })
+    .object({ reason: z.enum(SAV_SETTLE), note: z.string().trim().max(SAV_LIMITS.settleNoteMax).default(''), satisfaction: z.number().int().min(1).max(4), satisfactionNote: z.string().trim().max(SAV_LIMITS.satisfactionNoteMax).default('') })
     .optional(),
 });
 
-const SatInput = z.object({ satisfaction: z.number().int().min(1).max(4), satisfactionNote: z.string().trim().max(1000).default('') });
+const SatInput = z.object({ satisfaction: z.number().int().min(1).max(4), satisfactionNote: z.string().trim().max(SAV_LIMITS.satisfactionNoteMax).default('') });
 /** Pas content / Moyen: the reason is required */
 function checkSat(s: { satisfaction: number; satisfactionNote: string }) {
   if (s.satisfaction <= 2 && !s.satisfactionNote.trim()) throw bad('Client pas satisfait : écrivez pourquoi');
@@ -357,7 +357,7 @@ const UpdateInput = z.object({
   status: z.enum(SAV_STATUSES).optional(),
   assignedTo: id.nullable().optional(),
   wish: z.enum(SAV_WISHES).nullable().optional(),
-  note: z.string().max(2000).optional(),
+  note: z.string().max(SAV_LIMITS.noteMax).optional(),
 });
 
 const ExchangeInput = z.object({
@@ -381,7 +381,7 @@ const ExchangeInput = z.object({
   parts: z.array(z.object({ name: z.string().min(1).max(120), qty: z.number().int().min(1).max(99) })).max(30).default([]),
   /** delivery paid by the customer */
   deliveryFee: z.number().int().min(0).max(100_000).default(0),
-  note: z.string().max(1000).nullable().optional(),
+  note: z.string().max(SAV_LIMITS.exchangeNoteMax).nullable().optional(),
 });
 
 export async function createExchange(ctx: Ctx, input: z.infer<typeof ExchangeInput>) {
@@ -751,7 +751,7 @@ export const savProcs = {
   /** "Réglé au téléphone": the problem was solved by talking, no parcel; the customer's satisfaction comes with it. */
   'sav.settle': proc(
     [...SAV_ROLES],
-    z.object({ id, reason: z.enum(SAV_SETTLE), note: z.string().trim().max(1000).default('') }).merge(SatInput),
+    z.object({ id, reason: z.enum(SAV_SETTLE), note: z.string().trim().max(SAV_LIMITS.settleNoteMax).default('') }).merge(SatInput),
     async (ctx, i) => {
       checkSat(i);
       await ticketAgency(ctx, i.id, true);
@@ -773,7 +773,7 @@ export const savProcs = {
     z.object({
       id,
       satisfaction: z.number().int().min(1).max(4).nullable().default(null),
-      satisfactionNote: z.string().trim().max(1000).default(''),
+      satisfactionNote: z.string().trim().max(SAV_LIMITS.satisfactionNoteMax).default(''),
       noAnswer: z.boolean().default(false),
       reopen: z.boolean().default(false),
     }),

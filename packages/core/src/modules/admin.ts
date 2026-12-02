@@ -1,7 +1,7 @@
 // Administration: users (via users.*), statuses, pay plans + monthly payslips, client delivery prices,
 // sales channels, shop settings, depots, website webhook and cron key (Meta's ad accounts: modules/social.ts).
 import { sealSetting } from '../secretbox';
-import { ADMIN_LIMITS, CONF_STATUSES, DEFAULT_CALL_SETTINGS, FOLLOW_STATUSES, SAV_STATUSES, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
+import { ADMIN_LIMITS, CONF_STATUSES, DEFAULT_CALL_SETTINGS, FOLLOW_STATUSES, SAV_LIMITS, SAV_STATUSES, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num } from '../db';
 import { effectiveGrid, withNewWilayas } from '../newwilayas';
@@ -596,7 +596,7 @@ export const adminProcs = {
       // Confirmation's two (Confirmation › Réglages since 24 Nov 2026): kept as they are when left out
       whatsappTemplate: z.string().trim().max(ADMIN_LIMITS.whatsappTemplateMax).optional(),
       cancelAfterNoAnswer: z.number().int().min(0).max(30).optional(),
-      savPhone: z.string().trim().max(40).optional(),
+      savPhone: z.string().trim().max(SAV_LIMITS.savPhoneMax).optional(),
     }),
     async (ctx, i) => {
       if (i.defaultCompanyId && !(await ctx.db.query('SELECT 1 FROM delivery_companies WHERE id = $1', [i.defaultCompanyId])).length) throw notFound('Société introuvable');
@@ -616,7 +616,7 @@ export const adminProcs = {
   ),
   // a page's « Réglages » changes one setting of the shop: Confirmation › the WhatsApp text the agents send from an order
   // (« Bonjour {nom}… »), SAV › the SAV phone number; the others stay as they are
-  'admin.shop.patch': proc([], z.object({ whatsappTemplate: z.string().trim().max(ADMIN_LIMITS.whatsappTemplateMax).optional(), savPhone: z.string().trim().max(40).optional() }), async (ctx, i) => {
+  'admin.shop.patch': proc([], z.object({ whatsappTemplate: z.string().trim().max(ADMIN_LIMITS.whatsappTemplateMax).optional(), savPhone: z.string().trim().max(SAV_LIMITS.savPhoneMax).optional() }), async (ctx, i) => {
     const cur = await getSetting(ctx.db, 'shop');
     const next = { ...cur };
     if (i.whatsappTemplate !== undefined) next.whatsappTemplate = i.whatsappTemplate || DEFAULT_SETTINGS.shop.whatsappTemplate;
