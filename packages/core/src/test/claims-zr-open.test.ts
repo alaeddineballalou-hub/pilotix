@@ -184,11 +184,27 @@ test('PX1403: a réclamation deleted in Pilotix only while ZR kept it open no lo
   const sent = zrFake.calls.find((c) => c.action === 'claimComment');
   assert.equal(sent?.args.extId, first.extId);
   assert.match(sent?.args.text, /^Relivrer le colis : .*livreur impoli/);
-  assert.match(sent?.args.text, /suivi 34-OPEN/);
+  // only the description (the owner, 2 Dec 2026: « JUSTE DESCRIPTION »): ZR has the parcel's number and its customer
+  assert.doesNotMatch(sent?.args.text, /suivi 34-OPEN|Commande|Client :/);
   assert.ok(r.claim.notes.some((n: any) => /ZR Express a déjà une réclamation ouverte sur ce colis/.test(n.text)));
   assert.ok(r.claim.notes.some((n: any) => n.ext?.mine && n.ext.id && /^Relance envoyée à ZR Express \(API\) : Relivrer le colis/.test(n.text)), 'our message, known as ours when ZR’s conversation is read back');
   assert.deepEqual(await gone(), [], 'followed again');
   assert.equal((await claimsOf(id)).length, 1);
+});
+
+// the owner, 2 Dec 2026: « JUSTE DESCRIPTION ZR ALREADY HAS THE INFO FOR THE PRODUCT AND EVERYTHING JUST DESCRIPTION »
+test('ZR gets only the description: no order number, tracking or customer in it — nor in the message added to its open réclamation', async () => {
+  const zrFake = fakeZr();
+  const suivi = await as(EMAILS.suivi, zrFake.server);
+  const id = await zrAlert();
+  await call('suivi.claimCreate', suivi, { orderId: id, reason: 'late', details: 'Bloqué au hub depuis lundi', message: 'Bonjour…' });
+  const sent = zrFake.calls.filter((c) => c.action === 'claim').map((c) => c.args.claim.description);
+  assert.deepEqual(sent, ['Bloqué au hub depuis lundi']);
+  // ZR has one open on the parcel: the second one goes into it as a message, the same way
+  await call('suivi.claimCreate', suivi, { orderId: id, reason: 'nocall', details: '', message: 'Bonjour…' });
+  const msg = String(zrFake.calls.filter((c) => c.action === 'claimComment').pop()?.args.text ?? '');
+  assert.equal(msg, 'Le livreur n’a pas appelé le client');
+  for (const t of [...sent, msg]) assert.ok(!/Commande|suivi|Client|PX\d|34-OPEN/.test(t), t);
 });
 
 test('« Relivrer » on a parcel whose open ZR réclamation Pilotix follows: the message goes into it, both réclamations kept with their own reason', async () => {
@@ -403,4 +419,19 @@ test('« Supprimer la réclamation »: deleted at ZR too, then « Relivrer » wo
   assert.equal(zrFake.calls.filter((x) => x.action === 'claimDelete').length, before);
   const ev3 = await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND note LIKE '%supprimée%'`, [id3]);
   assert.match(String(ev3[0]?.note), /dans Pilotix seulement/);
+});
+
+// (last: it leaves a parcel with its relance open at ZR)
+test('a second « Relivrer » while its réclamation is still open at ZR: only the description goes into it', async () => {
+  const zrFake = fakeZr();
+  const suivi = await as(EMAILS.suivi, zrFake.server);
+  const id = await zrAlert();
+  const first = await relivrer(suivi, id);
+  assert.ok(first.claim.extId, 'at ZR');
+  // an alert again (ZR's next words), and « Relivrer » again
+  await db.query(`UPDATE orders SET follow_status = 'alert', sub_status = NULL WHERE id = $1`, [id]);
+  await relivrer(suivi, id);
+  const msg = String(zrFake.calls.filter((c) => c.action === 'claimComment').pop()?.args.text ?? '');
+  assert.match(msg, /livreur impoli : changer de livreur$/);
+  assert.doesNotMatch(msg, /Bonjour|34-OPEN|Client :|0[5-7]\d{8}/);
 });

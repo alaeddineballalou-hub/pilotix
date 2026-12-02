@@ -1023,7 +1023,9 @@ export const zr: CourierAdapter = {
     const r = await http(c.name, url(c, '/claims'), {
       method: 'POST',
       headers: h(c),
-      json: { categoryId, title: cut(`${i.reasonText} · ${i.item.tracking}`, 100), description: cut(i.description, 2000), parcelId },
+      // the title is the problem alone: ZR lists each réclamation with its parcel's number already (the owner, 2 Dec 2026:
+      // « JUSTE DESCRIPTION »)
+      json: { categoryId, title: cut(i.reasonText, 100), description: cut(i.description, 2000), parcelId },
     });
     const id = r?.id || (typeof r === 'string' ? r : null);
     if (!id) throw new CourierError('ZR n’a pas renvoyé de numéro de réclamation');

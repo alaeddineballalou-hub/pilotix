@@ -1105,12 +1105,14 @@ async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null): Prom
   const cur = await getClaim(ctx.db, cid);
   if (!cur.viaApi || !cur.companyId) throw bad(`${cur.ref} : cette société ne prend pas les réclamations par API`);
   if (cur.extId) return cur;
-  const o = (await ctx.db.query('SELECT id, ref, tracking, ext_id, customer_name, phone FROM orders WHERE id = $1', [cur.orderId]))[0];
+  const o = (await ctx.db.query('SELECT id, tracking, ext_id FROM orders WHERE id = $1', [cur.orderId]))[0];
   if (!o?.tracking) throw bad(`${cur.ref} : la commande n’a pas de numéro de suivi`);
   const me = ctx.session.profile.id;
   const nowIso = new Date(ctx.now()).toISOString();
   const reasonText = REASON_FR[cur.reason] ?? cur.reason;
-  const description = [cur.details.trim() || reasonText, `Commande ${o.ref} · suivi ${o.tracking}`, `Client : ${o.customer_name ?? ''} ${o.phone ?? ''}`.trim()].join('\n');
+  // only what the agent wrote (else the problem): the company already has the parcel, its customer and its products (the
+  // owner, 2 Dec 2026: « JUSTE DESCRIPTION ZR ALREADY HAS THE INFO FOR THE PRODUCT AND EVERYTHING »)
+  const description = cur.details.trim() || reasonText;
   let sent: ClaimSent | null = null;
   let error: string | null = null;
   try {
@@ -1130,7 +1132,7 @@ async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null): Prom
   const openThere = !!error && OPEN_CLAIM.test(error);
   if (openThere) {
     const head = cur.details.trim() && cur.details.trim() !== reasonText ? `${reasonText} : ${cur.details.trim()}` : reasonText;
-    const joined = await joinOpenClaim(ctx, cur, { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null }, [head, ...description.split('\n').slice(1)].join('\n'));
+    const joined = await joinOpenClaim(ctx, cur, { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null }, head);
     if (joined) return joined;
   }
   const name = cur.companyName ?? 'La société';
@@ -1636,7 +1638,8 @@ export async function relanceClaim(ctx: Ctx, cur: Order, what: string, note: str
   if (!open) c = await createClaim(ctx, ClaimCreate.parse({ orderId: cur.id, reason: 'relivrer', details, message, toLivreur: own && !!cur.livreurId, viaApi: true }));
   else {
     const was = await getClaim(ctx.db, num(open.id));
-    if (was.extId) c = await remindClaim(ctx, was.id, message);
+    // already at the company (its API): the description only goes into it (the owner, 2 Dec 2026: « JUSTE DESCRIPTION »)
+    if (was.extId) c = await remindClaim(ctx, was.id, details);
     else {
       await ctx.db.query('UPDATE claims SET details = $2, message = $3, updated_at = now() WHERE id = $1', [was.id, details, message]);
       c = was.viaApi && cur.tracking ? await pushClaim(ctx, was.id, null) : was.noteApi && cur.tracking ? await noteClaim(ctx, was.id) : await getClaim(ctx.db, was.id);
