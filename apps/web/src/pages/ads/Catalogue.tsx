@@ -8,6 +8,7 @@
 // (metacatalog.*).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ADS_LIMITS } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { da, n, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
@@ -383,7 +384,7 @@ function Column({
               rename.mutate({ id: l.id, name: name.trim() }, { onSuccess: () => setEditing(false) });
             }}
           >
-            <input value={name} maxLength={80} aria-label={t('metacatalog.listName')} autoFocus onChange={(e) => setName(e.target.value)} />
+            <input value={name} maxLength={ADS_LIMITS.catalogListNameMax} aria-label={t('metacatalog.listName')} autoFocus onChange={(e) => setName(e.target.value)} />
             <button type="submit" className="lf-btn" disabled={name.trim().length < 2 || rename.isPending}>
               {t('metacatalog.ok')}
             </button>
@@ -529,7 +530,7 @@ function NewList() {
     >
       <label className="lf-field">
         <span>{t('metacatalog.listName')}</span>
-        <input value={name} maxLength={80} autoFocus placeholder={t('metacatalog.listNamePh')} onChange={(e) => setName(e.target.value)} />
+        <input value={name} maxLength={ADS_LIMITS.catalogListNameMax} autoFocus placeholder={t('metacatalog.listNamePh')} onChange={(e) => setName(e.target.value)} />
       </label>
       <div className="ct-newbtns">
         <button type="button" className="lf-btn" onClick={() => setOpen(false)}>

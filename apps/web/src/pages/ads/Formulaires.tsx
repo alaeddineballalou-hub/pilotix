@@ -4,7 +4,7 @@
 // or off, its product, « Créer la commande » or « Garder à vérifier »). Everything is decided in core (leads.*).
 import { Fragment, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { WILAYAS } from '@pilotix/shared';
+import { ADS_LIMITS, WILAYAS } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { clock, pct, sameDay, shortWhen, since, wilayaName } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
@@ -514,7 +514,7 @@ function FormModal({ form, onClose }: { form: Form; onClose: () => void }) {
         </fieldset>
         <label className="lf-field lf-row-field">
           <span>{t('leads.modal.dup')}</span>
-          <input type="number" min={0} max={60} value={dupDays} onChange={(e) => setDupDays(Math.max(0, Math.min(60, Number(e.target.value) || 0)))} />
+          <input type="number" min={ADS_LIMITS.formDupDaysMin} max={ADS_LIMITS.formDupDaysMax} value={dupDays} onChange={(e) => setDupDays(Math.max(ADS_LIMITS.formDupDaysMin, Math.min(ADS_LIMITS.formDupDaysMax, Number(e.target.value) || 0)))} />
           <small>{t('leads.modal.dupHint')}</small>
         </label>
         <label className="lf-check">

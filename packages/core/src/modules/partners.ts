@@ -17,7 +17,7 @@ import { Db, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
 import { daySpend, fxTable, isOwner } from './ads';
 import { linkedPage } from './social';
-import { SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
+import { ADS_LIMITS, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 
 const me = (ctx: Ctx) => ctx.session.profile.id || null;
 /** a marketer partner's person (an agency's): the shop's creators are the shop's business, not theirs */
@@ -417,8 +417,8 @@ async function refresh(ctx: Ctx) {
 const AddIn = z.object({
   ig: z.string().trim().max(120).nullable().default(null),
   page: z.string().trim().max(300).nullable().default(null),
-  name: z.string().trim().max(120).default(''),
-  note: z.string().trim().max(300).default(''),
+  name: z.string().trim().max(ADS_LIMITS.partnerNameMax).default(''),
+  note: z.string().trim().max(ADS_LIMITS.partnerNoteMax).default(''),
 });
 /**
  * « Ajouter un influenceur »: by their Instagram (Pilotix asks Meta at once; the creator says yes in the Instagram app)
@@ -558,7 +558,7 @@ export const partnersProcs = {
   'partners.refresh': proc(['marketer'], z.object({}), (ctx) => refresh(ctx)),
   'partners.add': proc(['marketer'], AddIn, (ctx, i) => add(ctx, i)),
   'partners.lookup': proc(['marketer'], z.object({ code: z.string().max(200).nullable().default(null), link: z.string().max(500).nullable().default(null) }), (ctx, i) => lookup(ctx, i)),
-  'partners.note': proc(['marketer'], z.object({ id: Id, note: z.string().trim().max(300) }), async (ctx, i) => {
+  'partners.note': proc(['marketer'], z.object({ id: Id, note: z.string().trim().max(ADS_LIMITS.partnerNoteMax) }), async (ctx, i) => {
     await partnerRow(ctx.db, i.id);
     await ctx.db.query(`UPDATE ad_partners SET note = $2, updated_at = now() WHERE id = $1`, [i.id, i.note]);
     return { ok: true };

@@ -7,6 +7,7 @@
 // Page, or finds one post by the creator's ad code. Everything is counted and decided in core (partners.*).
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ADS_LIMITS } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { da, n, since } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
@@ -282,7 +283,7 @@ function PartnerRow({ p, manage }: { p: Partner; manage: boolean }) {
         >
           <label className="if-field">
             <span>{p.name}</span>
-            <textarea rows={3} maxLength={300} value={note} placeholder={t('partners.notePh')} onChange={(e) => setNote(e.target.value)} />
+            <textarea rows={3} maxLength={ADS_LIMITS.partnerNoteMax} value={note} placeholder={t('partners.notePh')} onChange={(e) => setNote(e.target.value)} />
           </label>
         </Modal>
       )}
@@ -515,11 +516,11 @@ function AddModal({ start, onClose }: { start: { how: How; ig?: string; page?: s
           <div className="if-two">
             <label className="if-field">
               <span>{t('partners.nameLabel')}</span>
-              <input value={name} maxLength={120} placeholder={how === 'ig' ? 'Amina Style' : 'Lina Maman DZ'} onChange={(e) => setName(e.target.value)} />
+              <input value={name} maxLength={ADS_LIMITS.partnerNameMax} placeholder={how === 'ig' ? 'Amina Style' : 'Lina Maman DZ'} onChange={(e) => setName(e.target.value)} />
             </label>
             <label className="if-field">
               <span>{t('partners.noteLabel')}</span>
-              <input value={note} maxLength={300} placeholder={t('partners.notePh')} onChange={(e) => setNote(e.target.value)} />
+              <input value={note} maxLength={ADS_LIMITS.partnerNoteMax} placeholder={t('partners.notePh')} onChange={(e) => setNote(e.target.value)} />
             </label>
           </div>
         )}

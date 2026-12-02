@@ -4,6 +4,7 @@
 // Views (address): #/marketing/marketer · …/gerer (marketers) · …/produit/<key> · …/adset/<id>
 import { ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ADS_LIMITS } from '@pilotix/shared';
 import { da, dateOnly, n, pct } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { Empty, ErrorBox, Loading } from '../../ui/kit';
@@ -242,7 +243,7 @@ function Rules({ d }: { d: Overview }) {
   const commit = () => {
     const s = Number(seuil);
     const m = Number(String(mult).replace(',', '.'));
-    if (!(s > 0 && s <= 100) || !(m >= 0)) {
+    if (!(s > 0 && s <= ADS_LIMITS.mkSeuilMax * 100) || !(m >= 0)) {
       setSeuil(String(Math.round(d.rules.seuil * 100)));
       setMult(String(d.rules.mult));
       return;
@@ -257,12 +258,12 @@ function Rules({ d }: { d: Overview }) {
         <div className="mk-add">
           <label className="field">
             {t('marketer.seuil')}
-            <input type="number" min={1} max={100} step={1} value={seuil} onChange={(e) => setSeuil(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
+            <input type="number" min={ADS_LIMITS.mkSeuilMin * 100} max={ADS_LIMITS.mkSeuilMax * 100} step={1} value={seuil} onChange={(e) => setSeuil(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
           </label>
           <span className="mk-or">{t('marketer.or')}</span>
           <label className="field">
             {t('marketer.mult')}
-            <input type="number" min={0} step={0.5} value={mult} onChange={(e) => setMult(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
+            <input type="number" min={ADS_LIMITS.mkMultMin} step={0.5} value={mult} onChange={(e) => setMult(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
           </label>
         </div>
       )}
@@ -361,7 +362,7 @@ function Manage({ d, rows, who, onPick }: { d: Overview; rows: Row[]; who: strin
                   <label className="field">
                     <input
                       type="number"
-                      min={0}
+                      min={ADS_LIMITS.mkPriceMin}
                       step={500}
                       defaultValue={m.price}
                       key={m.price}

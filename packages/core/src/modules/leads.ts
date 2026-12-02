@@ -5,7 +5,7 @@
 // confirm it. What Pilotix cannot do alone waits on the page: a wilaya written another way (« Bordj »: which one?), a
 // number too short, a form without its product yet, a customer who already ordered these last days (a duplicate). A
 // safety net reads the forms' last leads every few minutes (a webhook Meta did not send).
-import { COMMUNE_LIST, normalizePhone, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
+import { ADS_LIMITS, COMMUNE_LIST, normalizePhone, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, makeSession, notFound, proc } from '../rpc';
@@ -632,7 +632,7 @@ export const leadsProcs = {
   /** A form's settings: its product (and colour or size), on or off, « Créer la commande » or « Garder à vérifier », duplicates. */
   'leads.formSave': proc(
     ['marketer'],
-    z.object({ id, productId: id.nullable(), variantId: id.nullable().default(null), active: z.boolean(), mode: z.enum(FORM_MODES).default('order'), dupDays: z.number().int().min(0).max(60).default(7) }),
+    z.object({ id, productId: id.nullable(), variantId: id.nullable().default(null), active: z.boolean(), mode: z.enum(FORM_MODES).default('order'), dupDays: z.number().int().min(ADS_LIMITS.formDupDaysMin).max(ADS_LIMITS.formDupDaysMax).default(7) }),
     async (ctx, i) => {
       const db = ctx.db;
       const f = (await db.query(`SELECT * FROM lead_forms WHERE id = $1`, [i.id]))[0];

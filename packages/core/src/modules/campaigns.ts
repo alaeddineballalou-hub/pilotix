@@ -6,7 +6,7 @@
 // the business is verified, order messages included), never at night, never twice in 3 days to the same customer. Each
 // message keeps what became of it (received, read, a reply, a button) and the orders its customer made in the 7 days
 // after it.
-import { CONF_DONE_BAD, normalizePhone, phoneIntl, WILAYAS, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
+import { ADS_LIMITS, CONF_DONE_BAD, normalizePhone, phoneIntl, WILAYAS, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
@@ -76,8 +76,8 @@ export const AudienceInput = z.object({
   /** never sent a parcel back */
   noReturns: z.boolean().default(true),
   /** the last order is at least / at most this many days old */
-  minDays: z.number().int().min(0).max(3650).nullable().default(null),
-  maxDays: z.number().int().min(0).max(3650).nullable().default(null),
+  minDays: z.number().int().min(ADS_LIMITS.audienceDaysMin).max(ADS_LIMITS.audienceDaysMax).nullable().default(null),
+  maxDays: z.number().int().min(ADS_LIMITS.audienceDaysMin).max(ADS_LIMITS.audienceDaysMax).nullable().default(null),
 });
 export type Audience = z.infer<typeof AudienceInput>;
 
@@ -362,10 +362,10 @@ const me = (ctx: Ctx) => ctx.session.profile.id;
 
 const CampaignInput = z.object({
   id: id.optional(),
-  name: z.string().trim().min(2, 'Donnez un nom à la campagne').max(120),
+  name: z.string().trim().min(2, 'Donnez un nom à la campagne').max(ADS_LIMITS.campaignNameMax),
   audience: AudienceInput,
   lang: z.enum(NOTIFY_LANGS).default('dz'),
-  body: z.string().max(1000),
+  body: z.string().max(ADS_LIMITS.campaignBodyMax),
   productId: id.nullable().default(null),
   link: z
     .string()
@@ -553,7 +553,7 @@ export const campaignsProcs = {
   }),
 
   /** The pace (messages a day) and the box on the landing pages. */
-  'campaigns.settings': proc(['marketer'], z.object({ perDay: z.number().int().min(10).max(100_000), formOptin: z.boolean() }), async (ctx, i) => {
+  'campaigns.settings': proc(['marketer'], z.object({ perDay: z.number().int().min(ADS_LIMITS.perDayMin).max(ADS_LIMITS.perDayMax), formOptin: z.boolean() }), async (ctx, i) => {
     await ctx.db.query(`INSERT INTO settings (key, value) VALUES ('campaigns', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify(i)]);
     return campaignSettings(ctx.db);
   }),

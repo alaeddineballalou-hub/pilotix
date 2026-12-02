@@ -9,7 +9,7 @@
 // every list leaves the catalogs. TikTok's problems never stop Meta's sending: they show on the page.
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
-import { algiersDayStart, landingDescriptionText, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
+import { ADS_LIMITS, algiersDayStart, landingDescriptionText, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { bad, Ctx, notFound, proc, publicApi } from '../rpc';
 import { getSetting } from '../settings';
 import { getRaw, META_TOKEN_KEY } from './admin';
@@ -1042,7 +1042,7 @@ export const metacatalogProcs = {
   'metacatalog.board': proc(['marketer'], z.object({}), (ctx) => board(ctx)),
 
   /** A new list, or its new name. */
-  'metacatalog.listSave': proc(['marketer'], z.object({ id: id.optional(), name: z.string().trim().min(2, 'Donnez un nom à la liste').max(80) }), async (ctx, i) => {
+  'metacatalog.listSave': proc(['marketer'], z.object({ id: id.optional(), name: z.string().trim().min(2, 'Donnez un nom à la liste').max(ADS_LIMITS.catalogListNameMax) }), async (ctx, i) => {
     const db = ctx.db;
     if (i.id) {
       await listOf(db, i.id);

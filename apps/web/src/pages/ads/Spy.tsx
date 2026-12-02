@@ -7,7 +7,7 @@
 // paid key searches on the server (spy.search). Facebook does not publish ad spend for Algeria: none is shown or guessed.
 // #/spy/reglages opens the settings (SpySettings.tsx).
 import type { RawAd, SpyAd, SpyFinding, SpyKeyword } from '@pilotix/core';
-import { cleanRawAd, type SpyRawAdClean } from '@pilotix/shared';
+import { ADS_LIMITS, cleanRawAd, type SpyRawAdClean } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -507,11 +507,11 @@ function Keywords({ v, disabled }: { v: View; disabled: boolean }) {
   const suggest = useAction('spy.keywords.suggest', { success: (r) => t('spy.kw.suggested', { count: r.length }) });
   const [q, setQ] = useState('');
   const list = v.keywords;
-  const full = list.length >= 12;
+  const full = list.length >= ADS_LIMITS.spyKeywordsMax;
   const payload = (l: SpyKeyword[]) => l.map((k) => ({ q: k.q, lang: k.lang }));
   const add = () => {
-    const s = q.trim().replace(/\s+/g, ' ').slice(0, 60);
-    if (s.length < 2 || full) return;
+    const s = q.trim().replace(/\s+/g, ' ').slice(0, ADS_LIMITS.spyKeywordMax);
+    if (s.length < ADS_LIMITS.spyKeywordMin || full) return;
     if (list.some((k) => k.q.toLowerCase() === s.toLowerCase())) return setQ('');
     save.mutate({ productId, keywords: [...payload(list), { q: s, lang: langOf(s) }] }, { onSuccess: () => setQ('') });
   };
@@ -551,7 +551,7 @@ function Keywords({ v, disabled }: { v: View; disabled: boolean }) {
           type="text"
           dir="auto"
           value={q}
-          maxLength={60}
+          maxLength={ADS_LIMITS.spyKeywordMax}
           placeholder={t('spy.kw.addPh')}
           aria-label={t('spy.kw.addPh')}
           disabled={disabled || full}

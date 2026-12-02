@@ -6,6 +6,7 @@
 // Every figure comes from core (ads.*, mk.*); this page only arranges them for a phone.
 import { type CSSProperties, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ADS_LIMITS } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { da, n, pct } from '../../lib/format';
 import { useFullScreen } from '../../lib/fullScreen';
@@ -238,8 +239,8 @@ function FxBar({ d }: { d: Ov }) {
     <div className="pxm-fx">
       <Icon name="alert" />
       <span>{t('ads.fxMissing')}</span>
-      <input type="number" inputMode="decimal" min={1} placeholder="250" value={v} onChange={(e) => setV(e.target.value)} />
-      <button type="button" className="pxv-btn nv" disabled={!(Number(v) >= 1) || save.isPending} onClick={() => save.mutate({ ym: d.fx.month, rate: Number(v) })}>
+      <input type="number" inputMode="decimal" min={ADS_LIMITS.fxRateMin} placeholder="250" value={v} onChange={(e) => setV(e.target.value)} />
+      <button type="button" className="pxv-btn nv" disabled={!(Number(v) >= ADS_LIMITS.fxRateMin) || save.isPending} onClick={() => save.mutate({ ym: d.fx.month, rate: Number(v) })}>
         {t('ads.fxSave')}
       </button>
     </div>

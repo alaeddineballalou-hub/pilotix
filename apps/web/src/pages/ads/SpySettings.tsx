@@ -4,7 +4,7 @@
 // the daily scan, the shop's own pages, how many ads per keyword, whether Claude reads the ads, and how to install the
 // extension. Only admins save.
 import type { SpySource } from '@pilotix/core';
-import { SPY_MARKETS, type SpyMarket } from '@pilotix/shared';
+import { ADS_LIMITS, SPY_MARKETS, type SpyMarket } from '@pilotix/shared';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
@@ -58,7 +58,7 @@ function TagsCard() {
   const dirty = list !== null;
   const add = () => {
     const label = draft.trim().slice(0, 30);
-    if (!label || tags.some((x) => x.label.toLowerCase() === label.toLowerCase()) || tags.length >= 12) return;
+    if (!label || tags.some((x) => x.label.toLowerCase() === label.toLowerCase()) || tags.length >= ADS_LIMITS.spyTagsMax) return;
     setList([...tags, { label }]);
     setDraft('');
   };
@@ -92,8 +92,8 @@ function TagsCard() {
           add();
         }}
       >
-        <input value={draft} maxLength={30} placeholder={t('spy.tag.newPh')} aria-label={t('spy.tag.new')} onChange={(e) => setDraft(e.target.value)} disabled={tags.length >= 12} />
-        <button type="submit" className="btn small" disabled={!draft.trim() || tags.length >= 12}>
+        <input value={draft} maxLength={ADS_LIMITS.spyTagMax} placeholder={t('spy.tag.newPh')} aria-label={t('spy.tag.new')} onChange={(e) => setDraft(e.target.value)} disabled={tags.length >= ADS_LIMITS.spyTagsMax} />
+        <button type="submit" className="btn small" disabled={!draft.trim() || tags.length >= ADS_LIMITS.spyTagsMax}>
           <Icon name="plus" /> {t('spy.tag.add')}
         </button>
       </form>
@@ -128,8 +128,8 @@ function Form({ data }: { data: Out<'spy.settings.get'> }) {
     source: f.source,
     dailyScan: f.dailyScan,
     scanHour: f.scanHour,
-    ownPages: f.ownPages.slice(0, 2000),
-    maxPerKeyword: Math.max(5, Math.min(100, Math.round(Number(f.maxPerKeyword) || 30))),
+    ownPages: f.ownPages.slice(0, ADS_LIMITS.spyOwnPagesMax),
+    maxPerKeyword: Math.max(ADS_LIMITS.spyPerKeywordMin, Math.min(ADS_LIMITS.spyPerKeywordMax, Math.round(Number(f.maxPerKeyword) || 30))),
     market: f.market,
   });
   // '' keeps the stored key, null removes it
@@ -221,11 +221,11 @@ function Form({ data }: { data: Out<'spy.settings.get'> }) {
             <label className="lab" htmlFor={ownId}>
               {t('spy.set.ownPages')}
             </label>
-            <textarea id={ownId} rows={4} dir="auto" maxLength={2000} disabled={!admin} value={f.ownPages} placeholder={t('spy.set.ownPh')} onChange={(e) => set('ownPages', e.target.value)} />
+            <textarea id={ownId} rows={4} dir="auto" maxLength={ADS_LIMITS.spyOwnPagesMax} disabled={!admin} value={f.ownPages} placeholder={t('spy.set.ownPh')} onChange={(e) => set('ownPages', e.target.value)} />
             <span className="hint">{t('spy.set.ownHint')}</span>
           </div>
           <Field label={t('spy.set.max')} hint={t('spy.set.maxHint')}>
-            <input type="number" inputMode="numeric" min={5} max={100} step={5} disabled={!admin} value={f.maxPerKeyword} onChange={(e) => set('maxPerKeyword', e.target.value)} />
+            <input type="number" inputMode="numeric" min={ADS_LIMITS.spyPerKeywordMin} max={ADS_LIMITS.spyPerKeywordMax} step={5} disabled={!admin} value={f.maxPerKeyword} onChange={(e) => set('maxPerKeyword', e.target.value)} />
           </Field>
         </section>
       </div>

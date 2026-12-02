@@ -3,7 +3,7 @@
 // yet, to sort with 4 buttons: Identique, Similaire, Autre produit, Pas intéressé), the niches of the shop's products,
 // and an ad opened in a drawer. Every number comes from core (spy.*); nothing here invents data.
 import type { SpyAd, SpyComp, SpySort } from '@pilotix/core';
-import { SPY_NICHE_OTHER, SPY_NICHES } from '@pilotix/shared';
+import { ADS_LIMITS, SPY_NICHE_OTHER, SPY_NICHES } from '@pilotix/shared';
 import { useEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
@@ -95,12 +95,12 @@ export function NicheEdit({ product, niches, disabled }: { product: Product; nic
             className="spy-nform"
             onSubmit={(e) => {
               e.preventDefault();
-              const v = val.trim().slice(0, 40);
+              const v = val.trim().slice(0, ADS_LIMITS.spyNicheMax);
               if (v) go(v);
             }}
           >
             <b>{t('spy.niche.of', { name: product.name })}</b>
-            <input type="text" value={val} maxLength={40} list="spy-niches" autoFocus aria-label={t('spy.niche.label')} onChange={(e) => setVal(e.target.value)} />
+            <input type="text" value={val} maxLength={ADS_LIMITS.spyNicheMax} list="spy-niches" autoFocus aria-label={t('spy.niche.label')} onChange={(e) => setVal(e.target.value)} />
             <datalist id="spy-niches">
               {niches.map((x) => (
                 <option key={x} value={x}>

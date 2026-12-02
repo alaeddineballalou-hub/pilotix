@@ -5,6 +5,7 @@
 // (campaigns.*); Meta approves each message once.
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ADS_LIMITS } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { da, fromLocalInput, n, pct, toLocalInput, when, wilayaName } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
@@ -349,7 +350,7 @@ function Pace({ d }: { d: List }) {
       >
         <label>
           <span>{t('campaigns.pace.perDay')}</span>
-          <input type="number" min={10} max={100000} value={perDay} onChange={(e) => setPerDay(Math.max(10, Number(e.target.value) || 10))} />
+          <input type="number" min={ADS_LIMITS.perDayMin} max={ADS_LIMITS.perDayMax} value={perDay} onChange={(e) => setPerDay(Math.max(ADS_LIMITS.perDayMin, Number(e.target.value) || ADS_LIMITS.perDayMin))} />
         </label>
         <button type="submit" className="lf-btn" disabled={save.isPending || perDay === d.settings.perDay}>
           {t('campaigns.pace.save')}
@@ -437,7 +438,7 @@ function Editor({ c, d, onClose }: { c: Campaign | null; d: List; onClose: () =>
           {c?.status === 'rejected' && <p className="cp-why">{t('campaigns.rejected', { why: c.templateReason ?? '—' })}</p>}
           <label className="lf-field">
             <span>{t('campaigns.edit.name')}</span>
-            <input value={name} maxLength={120} placeholder={t('campaigns.edit.namePh')} onChange={(e) => setName(e.target.value)} />
+            <input value={name} maxLength={ADS_LIMITS.campaignNameMax} placeholder={t('campaigns.edit.namePh')} onChange={(e) => setName(e.target.value)} />
           </label>
 
           <fieldset className="cp-step">
@@ -482,12 +483,12 @@ function Editor({ c, d, onClose }: { c: Campaign | null; d: List; onClose: () =>
               <span id="cp-last">{t('campaigns.edit.lastOrder')}</span>
               <label>
                 <span>{t('campaigns.edit.moreThan')}</span>
-                <input type="number" min={0} max={3650} value={aud.minDays ?? ''} placeholder="—" onChange={(e) => setAud((a) => ({ ...a, minDays: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) }))} />
+                <input type="number" min={ADS_LIMITS.audienceDaysMin} max={ADS_LIMITS.audienceDaysMax} value={aud.minDays ?? ''} placeholder="—" onChange={(e) => setAud((a) => ({ ...a, minDays: e.target.value === '' ? null : Math.max(ADS_LIMITS.audienceDaysMin, Number(e.target.value)) }))} />
                 <span>{t('campaigns.edit.days')}</span>
               </label>
               <label>
                 <span>{t('campaigns.edit.lessThan')}</span>
-                <input type="number" min={0} max={3650} value={aud.maxDays ?? ''} placeholder="—" onChange={(e) => setAud((a) => ({ ...a, maxDays: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) }))} />
+                <input type="number" min={ADS_LIMITS.audienceDaysMin} max={ADS_LIMITS.audienceDaysMax} value={aud.maxDays ?? ''} placeholder="—" onChange={(e) => setAud((a) => ({ ...a, maxDays: e.target.value === '' ? null : Math.max(ADS_LIMITS.audienceDaysMin, Number(e.target.value)) }))} />
                 <span>{t('campaigns.edit.days')}</span>
               </label>
             </div>
@@ -523,7 +524,7 @@ function Editor({ c, d, onClose }: { c: Campaign | null; d: List; onClose: () =>
             </div>
             <label className="lf-field">
               <span>{t('campaigns.edit.text')}</span>
-              <textarea rows={6} value={body} maxLength={1000} dir={lang === 'ar' ? 'rtl' : 'ltr'} onChange={(e) => setBody(e.target.value)} />
+              <textarea rows={6} value={body} maxLength={ADS_LIMITS.campaignBodyMax} dir={lang === 'ar' ? 'rtl' : 'ltr'} onChange={(e) => setBody(e.target.value)} />
             </label>
             <div className="cp-vars">
               <span>{t('campaigns.edit.insert')}</span>

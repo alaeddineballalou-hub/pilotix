@@ -21,7 +21,7 @@
 //    account in the store (profiles.agency_id = the marketer); the store gives them ad sets as to its own marketers.
 //    Their price per ad set is the marketer's own (copied by agencies.ts), and they are paid by the marketer's
 //    monthly bill, never ad set by ad set here.
-import { AgencyCounts, CONF_CONFIRMED, CONF_DONE_BAD, FOLLOW_FINAL, NO_COUNTS } from '@pilotix/shared';
+import { ADS_LIMITS, AgencyCounts, CONF_CONFIRMED, CONF_DONE_BAD, FOLLOW_FINAL, NO_COUNTS } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, isoOrNull, num } from '../db';
 import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
@@ -417,7 +417,7 @@ export const marketersProcs = {
   }),
 
   /** A marketer's price for one successful ad set (DA). */
-  'mk.price': proc(['vendeur'], z.object({ marketerId: z.number().int().positive(), price: z.number().int().min(0).max(10_000_000) }), async (ctx, i) => {
+  'mk.price': proc(['vendeur'], z.object({ marketerId: z.number().int().positive(), price: z.number().int().min(ADS_LIMITS.mkPriceMin).max(ADS_LIMITS.mkPriceMax) }), async (ctx, i) => {
     const p = (await ctx.db.query('SELECT id FROM profiles WHERE id = $1', [i.marketerId]))[0];
     if (!p) throw notFound('Marketeur introuvable');
     if ((await partnerOf(ctx.db, i.marketerId)) !== null) throw forbidden('Ce marketer fixe lui-même ses prix (Partenaires › Marketers)');
@@ -429,7 +429,7 @@ export const marketersProcs = {
   }),
 
   /** Payment rules: threshold (% of the product margin) and the "× the price" rule. */
-  'mk.rules': proc(['vendeur'], z.object({ seuil: z.number().min(0.01).max(1), mult: z.number().min(0).max(100) }), async (ctx, i) => {
+  'mk.rules': proc(['vendeur'], z.object({ seuil: z.number().min(ADS_LIMITS.mkSeuilMin).max(ADS_LIMITS.mkSeuilMax), mult: z.number().min(ADS_LIMITS.mkMultMin).max(ADS_LIMITS.mkMultMax) }), async (ctx, i) => {
     await setRaw(ctx.db, RULES_KEY, { seuil: i.seuil, mult: i.mult }, ctx.session.profile.id);
     return { ok: true };
   }),

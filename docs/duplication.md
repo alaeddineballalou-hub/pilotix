@@ -514,8 +514,23 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   phone` takes 40. Not moved: the custom domain's 253 (`Domain.tsx`) is the DNS length, checked inside
   `core/platform/domains.ts › HOST_RE`, not a zod limit; the prices' `min={0}` (`Editor.tsx`) and the photo slider 0–100
   (`Photos.tsx`) have no typed limit to share.
-- Still hand-written (≈83 attributes, task C-06f2b2b2b2b2b, next slices): `platform/*`, `ads/*`, `createur/*` and the
-  other pages; each is checked against its procedure's zod schema page by page.
+- ~~Ads (`web/pages/ads/*`, apart from `ads/pilot/*`)~~ **done (C-06f2b2b2b2b2b1)**: a WhatsApp campaign's name 120,
+  message 1000, audience days 0–3650 and daily pace 10–100 000, a Meta catalogue list's name 80, a lead form's duplicate
+  days 0–60, an influencer's name 120 and note 300, the marketers' threshold 0.01–1 (the page shows 1–100 %), « × the
+  price » 0–100 and price 0–10 000 000 DA, the month's dollar rate 1–10 000, a Spy keyword 2–60 (12 per product), a tag
+  30 (12 tags), own pages 2000, ads per keyword 5–100 and a niche 40 live once in `shared/ads-limits.ts › ADS_LIMITS`.
+  Read by `core/modules/campaigns.ts` (`AudienceInput`, `CampaignInput`, `campaigns.settings`), `metacatalog.ts ›
+  metacatalog.listSave`, `leads.ts › leads.formSave`, `partners.ts` (`AddIn`, `partners.note`), `marketers.ts`
+  (`mk.rules`, `mk.price`), `ads.ts › ads.setFx`, `spy.ts` (`KeywordInput`, `spy.keywords.save`, `spy.tagsSave`,
+  `SettingsInput`, `spy.niche`) and `ads/Campagnes.tsx`, `Catalogue.tsx`, `Formulaires.tsx`, `Influenceurs.tsx`,
+  `Marketer.tsx`, `index.tsx`, `PhoneAds.tsx`, `Spy.tsx`, `SpySettings.tsx`, `SpyTous.tsx` (attributes, clamps, counts
+  and cuts). Same limits; pinned by `core/test/adslimits.test.ts`. **Differs, kept (no merchant change):** the
+  threshold box lets any value above 0 % through (`Marketer.tsx › commit`, `s > 0`) while `mk.rules` refuses below 1 %
+  (the server answers with its message, as before). Not moved: chart sizes and paging (`Math.max` / `Math.min` for
+  drawing), the influencer's Instagram 120 and Page 300 (no web box repeats them).
+- Still hand-written (task C-06f2b2b2b2b2b, next slices): `ads/pilot/*` (C-06f2b2b2b2b2b2), `createur/*`
+  (C-06f2b2b2b2b2b3), `platform/*` (C-06f2b2b2b2b2b4) and the other pages (C-06f2b2b2b2b2b5); each is checked against
+  its procedure's zod schema page by page.
 
 ## 9. Couriers and geography
 

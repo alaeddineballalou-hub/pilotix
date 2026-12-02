@@ -12,7 +12,7 @@
 // Claude (the Dellal key, or the page's Claude in the preview) reads them: relevance, hook, angle, offer, and a brief.
 // The browser preview has seeded ads (seeds/spy.ts) and no network.
 import { z } from 'zod';
-import { isSpyMarket, SPY_MARKET_DEFAULT, SPY_MARKETS, SPY_NICHE_OTHER, type SpyMarket, type SpyNiche } from '@pilotix/shared';
+import { ADS_LIMITS, isSpyMarket, SPY_MARKET_DEFAULT, SPY_MARKETS, SPY_NICHE_OTHER, type SpyMarket, type SpyNiche } from '@pilotix/shared';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc, publicApi } from '../rpc';
 import { getRaw, setRaw } from './admin';
@@ -1870,13 +1870,13 @@ export async function spyTryKey(ctx: Ctx, tool: SpyPaidSource, key: string, quer
 
 // ---------------------------------------------------------------- procedures
 const id = z.number().int().positive();
-const KeywordInput = z.object({ q: z.string().trim().min(2).max(60), lang: z.enum(['ar', 'darija', 'fr', 'en', 'price']) });
+const KeywordInput = z.object({ q: z.string().trim().min(ADS_LIMITS.spyKeywordMin).max(ADS_LIMITS.spyKeywordMax), lang: z.enum(['ar', 'darija', 'fr', 'en', 'price']) });
 const SettingsInput = z.object({
   source: z.enum(SPY_SOURCES),
   dailyScan: z.boolean(),
   scanHour: z.number().int().min(0).max(23),
-  ownPages: z.string().max(2000),
-  maxPerKeyword: z.number().int().min(5).max(100).default(30),
+  ownPages: z.string().max(ADS_LIMITS.spyOwnPagesMax),
+  maxPerKeyword: z.number().int().min(ADS_LIMITS.spyPerKeywordMin).max(ADS_LIMITS.spyPerKeywordMax).default(30),
   market: z.enum(SPY_MARKETS).default(SPY_MARKET_DEFAULT),
   /** a new key ('' = keep the stored one, null = remove it) */
   keys: z.object({ scrapecreators: z.string().max(400).nullish(), searchapi: z.string().max(400).nullish() }).default({}),
@@ -1991,13 +1991,13 @@ export const spyProcs = {
   }),
 
   /** A product's niche as the shop chooses it (null: Pilotix puts it in a niche from its name again). */
-  'spy.niche': proc(['marketer'], z.object({ productId: id, niche: z.string().trim().min(1).max(40).nullable() }), async (ctx, i) => {
+  'spy.niche': proc(['marketer'], z.object({ productId: id, niche: z.string().trim().min(1).max(ADS_LIMITS.spyNicheMax).nullable() }), async (ctx, i) => {
     await productRow(ctx.db, i.productId, ctx.now());
     await ctx.db.query(`INSERT INTO spy_watch (product_id, niche) VALUES ($1, $2) ON CONFLICT (product_id) DO UPDATE SET niche = EXCLUDED.niche`, [i.productId, i.niche]);
     return productRow(ctx.db, i.productId, ctx.now());
   }),
 
-  'spy.keywords.save': proc(['marketer'], z.object({ productId: id, keywords: z.array(KeywordInput).max(12) }), async (ctx, i) => {
+  'spy.keywords.save': proc(['marketer'], z.object({ productId: id, keywords: z.array(KeywordInput).max(ADS_LIMITS.spyKeywordsMax) }), async (ctx, i) => {
     const old = await keywordsOf(ctx.db, i.productId);
     const seen = new Set<string>();
     const list: SpyKeyword[] = i.keywords
@@ -2078,7 +2078,7 @@ export const spyProcs = {
   'spy.tags': proc(['marketer'], z.object({}), async (ctx) => ({ tags: await ownTags(ctx.db) })),
 
   /** AI Spy › Réglages › Mes tags: the list as written (12 at most); an ad whose tag is taken out gets the AI's again. */
-  'spy.tagsSave': proc(['marketer'], z.object({ tags: z.array(z.object({ id: z.string().max(40).optional(), label: z.string().trim().min(1).max(30) })).max(12) }), async (ctx, i) => {
+  'spy.tagsSave': proc(['marketer'], z.object({ tags: z.array(z.object({ id: z.string().max(40).optional(), label: z.string().trim().min(1).max(ADS_LIMITS.spyTagMax) })).max(ADS_LIMITS.spyTagsMax) }), async (ctx, i) => {
     const before = await ownTags(ctx.db);
     const seen = new Set<string>();
     const tags: SpyOwnTag[] = [];

@@ -1,6 +1,6 @@
 // Publicité (marketer): Meta spend against the shop's real orders. Everything is computed in core (ads.*);
 // this page only shows it, with the original layout (#ads: header controls, KPIs, products, ad sets, days, months).
-import { MENU_TABS, menuTabName } from '@pilotix/shared';
+import { ADS_LIMITS, MENU_TABS, menuTabName } from '@pilotix/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PageProps } from '../registry';
@@ -349,7 +349,7 @@ function FxField({ ym, rate }: { ym: string; rate: number | null }) {
     <label className="field">
       <span className="lab">{t('ads.fx', { month: ym })}</span>
       <span className="fxrow">
-        <input type="number" inputMode="decimal" min={1} step={0.5} placeholder="ex. 250" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && changed && save.mutate({ ym, rate: Number(v) })} />
+        <input type="number" inputMode="decimal" min={ADS_LIMITS.fxRateMin} step={0.5} placeholder="ex. 250" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && changed && save.mutate({ ym, rate: Number(v) })} />
         {changed && (
           <button type="button" className="btn small" onClick={() => save.mutate({ ym, rate: Number(v) })}>
             {t('ads.fxSave')}
