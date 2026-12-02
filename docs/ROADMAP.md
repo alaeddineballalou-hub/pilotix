@@ -20,7 +20,7 @@ Status: **not started.** All baselines are *Unmeasured* until Phase 0 is complet
 | Time split: plan / merchant requests & fixes | **70 / 30**, reviewed after Phase 0 | ✅ Set |
 | High-risk reviewer | Different AI model from the builder, or the owner | ✅ Set |
 | Cost / time cap per autonomous run | Nonstop: a run every 30 min, 24/7, max 90 min of work per run (D1, 28 Nov 2026) | ✅ Set |
-| Thresholds for the 8 weekly indicators | _set after Phase 0 baselines_ | ☐ Open |
+| Thresholds for the 8 weekly indicators | Per shop, Monday–Sunday, against the 4 weeks before: confirmation −10 pts, delivery −8 pts, returns +8 pts, order→confirmation time +50 %, API p95 > 500 ms 2 days, errors > 1 %/day, courier sync > 60 min, failed jobs > 20/day or 3 in a row (D17 answer A, 2 Dec 2026; full definitions in DECISIONS.md D17) | ✅ Set |
 | Legal advice on Algerian privacy (Law 18-07) | Privacy rows deferred for now; security and access-control work goes ahead (D4, 28 Nov 2026) | ⏸ Deferred |
 | Protect `main` (PR + required review) instead of direct push | Keep direct push to `main` after checks + review, as CLAUDE.md says (D5, 28 Nov 2026) | ✅ Set |
 | The 15 system-design ideas (scale and stay up) | All 15 in the plan as the [Systems track](#systems-track--the-15-ideas-no-ai-inside), plain systems with **no AI inside** (owner, 1 Dec 2026) | ✅ Set |
@@ -221,7 +221,7 @@ Rules for every S row:
 | Return rate | Courier sync delay |
 | Order → confirmation time | Failed jobs per day |
 
-Each has a written numerator, denominator, population and time window before the first comparison. Record baseline, latest and trend. Escalation thresholds are set after Phase 0.
+Each has a written numerator, denominator, population and time window (DECISIONS.md D17, answer A, 2 Dec 2026). Record baseline, latest and trend; the thresholds are in « Owner decisions ».
 
 ---
 
