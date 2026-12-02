@@ -365,8 +365,15 @@ export function shopStatus(s: Pick<Shop, 'status' | 'trialEndsAt' | 'paidUntil' 
 // `soon`: the platform's « Bientôt » list (PlatformSettings.soon): off in every store, after its plan and its own changes
 export const shopFeatures = (s: Shop, soon: readonly string[] = []): string[] | null => {
   const off = soon.length && s.kind === 'store' ? [...s.featuresOff, ...soon] : s.featuresOff;
-  return s.primary || s.plan?.system || s.kind !== 'store' ? effectiveFeatures(['*'], s.featuresOn, off) : effectiveFeatures(s.plan?.features ?? [], s.featuresOn, off);
+  return effectiveFeatures(planBaseFeatures(s), s.featuresOn, off);
 };
+
+/**
+ * What the shop has before its own changes: everything for the primary shop, a system plan or a partner (agency,
+ * marketer: no plan), else its plan's list. The control room's « Menus » tree starts from it too (D13 answer A, C-05b).
+ */
+export const planBaseFeatures = (s: Pick<Shop, 'primary' | 'plan' | 'kind'>): string[] =>
+  s.primary || s.plan?.system || s.kind !== 'store' ? ['*'] : s.plan?.features ?? [];
 
 /** What the « Bientôt » list closes in this store: the keys its plan (and its own changes) would have opened. */
 export const shopSoon = (s: Shop, soon: readonly string[] = []): string[] => {

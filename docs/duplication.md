@@ -383,7 +383,7 @@ Canonical: `shared/features.ts` `FEATURES` :20, `featureOn` :55, `effectiveFeatu
 - **Plan → features, two copies:** `core/platform/shops.ts:366` `shopFeatures` gives `['*']` for primary, system plan
   **or `kind !== 'store'`**; `core/platform/procs.ts:574` `planFeatures` omits the kind check (**Differs** for agencies
   and marketers; it is the display field next to `features: shopFeatures(s)`, read by the control room's « Menus » tree,
-  `web/pages/platform/ShopDetail.tsx:243`). Kept as it is: D13.
+  `web/pages/platform/ShopDetail.tsx:243`). **Done (C-05b, D13 answer A):** both read `core/platform/shops.ts` `planBaseFeatures` (partners: everything); pinned by `core/test/planbase.test.ts`.
 - Mobile (`mobile/`) reads no feature today; the web hides menus with `lib/features.ts` (shared `featureOn` /
   `routeAllowed`), the server refuses actions (`rpc.ts shopAllows`) and jobs (`JOB_FEATURES`).
 
