@@ -126,8 +126,8 @@ if [ "$MODE" = ship ]; then
     [ -f "$f" ] || continue
     name=$(basename "$f")
     if [ ! -f "$OUT/wal/$name.gz.enc" ]; then
-      seal "$f" "$OUT/wal/.$name.part"
-      mv "$OUT/wal/.$name.part" "$OUT/wal/$name.gz.enc"
+      seal "$f" "$OUT/wal/.$name.part" || fail "sealing $name failed (gzip or openssl; disk full?)"
+      mv "$OUT/wal/.$name.part" "$OUT/wal/$name.gz.enc" || fail "sealing $name failed (could not rename)"
     fi
     sealed+=("$f")
   done
