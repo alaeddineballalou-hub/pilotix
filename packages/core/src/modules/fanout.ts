@@ -436,7 +436,7 @@ export const CF_FAN: Fan = {
  * seller's newest, up to the page asked, merged newest first; the boxes and the numbers add up.
  */
 export const CFO_FAN: Fan = {
-  input: (i) => ({ ...i, by: i?.by === 'seller' ? 'people' : i?.by, product: undefined, offset: 0, limit: Math.min(300, num(i?.offset) + (i?.limit ?? 30)) }),
+  input: (i) => ({ ...i, by: i?.by === 'seller' ? 'people' : i?.by, product: undefined, offset: 0, limit: Math.min(2000, num(i?.offset) + (i?.limit ?? 30)) }),
   merge: (parts, i) => {
     const off = num(i?.offset);
     const lim = i?.limit ?? 30;

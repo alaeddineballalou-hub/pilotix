@@ -1176,8 +1176,9 @@ export const CfOrdersInput = CfInput.extend({
   /** one of its boxes (CF_KINDS), or all of them */
   kind: z.string().max(20).optional(),
   offset: z.number().int().min(0).max(100_000).default(0),
-  // (300: « Tous les vendeurs » asks each seller for its first ones up to the page asked, fanout.ts › CFO_FAN)
-  limit: z.number().int().min(1).max(300).default(30),
+  // (2000: « Voir plus » reaches the whole list; « Tous les vendeurs » asks each seller for its first ones up to the
+  // page asked, fanout.ts › CFO_FAN)
+  limit: z.number().int().min(1).max(2000).default(30),
 });
 
 /**
@@ -1391,10 +1392,14 @@ function cfKind(set: CfSet, o: { lead: Lead; status: string; note: string | null
     return OK.includes(f) ? 'delivered' : BACK.includes(f) ? 'back' : ROUTE.includes(f) ? 'road' : f === 'cancelled' ? 'cancelled' : 'depot';
   }
   if (o.lead === 'pending') return set === 'pending' ? (o.attempts <= 0 ? 'new' : o.attempts >= 3 ? 't3' : `t${o.attempts}`) : 'pending';
-  // lost: Terminé › Annulé's type (its reason inside « Fake »)
-  const l = lostKind(o.status, o.note, o.came);
-  if (set === 'fake') return l.type === 'fake' ? l.reason : 'fake';
-  return l.type;
+  // lost: as the page counted it (leadOf), in Terminé › Annulé's words — a rare note never puts an order out of its box
+  if (set === 'fake') {
+    const l = lostKind(o.status, o.note, o.came);
+    return l.type === 'fake' ? l.reason : attackOf(o.status, o.note) === 'wrong' ? 'wrong_number' : 'fake';
+  }
+  if (o.lead === 'duplicate') return 'duplicate';
+  if (o.lead === 'attack') return attackOf(o.status, o.note) === 'noAnswer' ? 'noAnswer' : 'fake';
+  return lostKind(o.status, o.note, o.came).type === 'cart' ? 'cart' : 'client';
 }
 
 /**

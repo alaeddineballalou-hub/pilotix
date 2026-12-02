@@ -362,8 +362,8 @@ function Window({ base, sub, line, set: first, onClose }: { base: Base; sub: str
           ) : (
             <p className="px-sx-empty">{t('confirmation.cfo.none')}</p>
           )}
-          {D.count > D.rows.length && limit < 300 && (
-            <button type="button" className="px-cfo-more" disabled={q.isFetching} onClick={() => setLimit((l) => Math.min(300, l + 30))}>
+          {D.count > D.rows.length && limit < 2000 && (
+            <button type="button" className="px-cfo-more" disabled={q.isFetching} onClick={() => setLimit((l) => Math.min(2000, l + 30))}>
               {t('confirmation.cfo.more', { n: n(D.rows.length), of: n(D.count) })}
             </button>
           )}

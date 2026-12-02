@@ -208,6 +208,9 @@ test('Confirmées › Statistiques: the « Fake » column, and every number open
         }
       }
     }
+    // « Voir plus » reaches the whole list (the reviewer's note: no stop at 300)
+    const whole: any = await call('confirmation.confirmeesOrders', ctx, { ...KF30, set: 'leads', limit: 2000 });
+    assert.equal(whole.rows.length, Math.min(2000, whole.total));
     // the next page: newest first, never the same order twice
     const p1: any = await call('confirmation.confirmeesOrders', ctx, { ...KF30, set: 'leads', limit: 5 });
     const p2: any = await call('confirmation.confirmeesOrders', ctx, { ...KF30, set: 'leads', limit: 5, offset: 5 });
