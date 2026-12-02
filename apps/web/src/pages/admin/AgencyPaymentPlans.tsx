@@ -99,6 +99,8 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
             const task=e.target.value as 'confirmation'|'suivi';
             patch({agentTask:task,...(task==='suivi'?{trigger:'delivered',upsell:{...editing.configuration.upsell,enabled:false,rate:0,trigger:'delivered',ruleVersion:2}}:{})});
           }}><option value="confirmation">Plan de confirmation</option><option value="suivi">Plan de suivi</option></select></label>}
+          {/* D24 A: agency agent plans pay confirmation and suivi only; a shop's dépôt agents are paid by its Caisse › Paie (`core/modules/pay.ts`) */}
+          {tab==='agent'&&<p className="agx-note">{t('admin.agentPlanDepot')}</p>}
           <label className="field"><span className="lab">Mode de calcul</span><select disabled={!canEdit} value={editing.configuration.method} onChange={e=>patch({method:e.target.value as ManagementPlanConfig['method']})}>
             {MODES.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
           {editing.configuration.method!=='none'&&!suiviPlan&&<label className="field"><span className="lab">Commission principale déclenchée</span><select disabled={!canEdit} value={editing.configuration.trigger} onChange={e=>patch({trigger:e.target.value as 'confirmed'|'delivered'})}>

@@ -979,5 +979,6 @@
   "upsellWays": {
     "shop": "In this preview, each upsell counts once (« Nombre d’upsells »). The shop’s agents are paid in Cash › Pay, where each extra article counts: « Pourcentage » and « QTY » are paid per article there.",
     "agency": "Management plans: an upsell counts once per order where the customer takes more (« Pourcentage »: once, not per article; « QTY »: rounded on the total). Cash › Pay, for a shop’s agents, counts each extra article."
-  }
+  },
+  "agentPlanDepot": "Agent plans: confirmation and suivi in your sellers’ shops. A shop’s dépôt agents (who prepare the parcels) are paid by the shop in Cash › Pay, with a « Dépôt » plan per prepared order."
 }
