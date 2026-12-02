@@ -5,6 +5,7 @@
 // Every number and every rule is in core (ads.*, ads.ctl.*, ads.pilot.*): this file only shows them and asks.
 import { CSSProperties, ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ADS_PILOT_LIMITS as PL } from '@pilotix/shared';
 import type { Out } from '../../../lib/backend';
 import { da, n, since, wilayaName } from '../../../lib/format';
 import { useAction, useRpc } from '../../../lib/query';
@@ -447,7 +448,7 @@ export function BudgetModal({ o, ctl, suggested, onClose }: { o: Obj; ctl: Ctl; 
   const rise = from && to > from ? (to - from) / from : 0;
   const g = ctl.guard;
   const needsYes = !ctl.owner && (rise * 100 > g.maxRaisePct || (g.yesAboveUsd !== null && to > g.yesAboveUsd));
-  const ok = isFinite(to) && to >= 1 && to !== from;
+  const ok = isFinite(to) && to >= PL.dailyUsdMin && to !== from;
   return (
     <Modal
       title={t('pilotads.budget.title', { name: o.name })}
@@ -468,7 +469,7 @@ export function BudgetModal({ o, ctl, suggested, onClose }: { o: Obj; ctl: Ctl; 
         <label className="field">
           <span className="lab">{t('pilotads.budget.perDay')}</span>
           <span className="pa-usd">
-            <input type="number" inputMode="decimal" min={1} step={0.5} value={v} onChange={(e) => setV(e.target.value)} autoFocus />
+            <input type="number" inputMode="decimal" min={PL.dailyUsdMin} step={0.5} value={v} onChange={(e) => setV(e.target.value)} autoFocus />
             <b>$</b>
           </span>
         </label>

@@ -8,6 +8,7 @@
 // gone from Meta for good. Every switch goes through Pilot Ads' own button (the owner's limits, the log, « Annuler »).
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ADS_PILOT_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Out, rpc } from '../../../lib/backend';
 import { useRpc } from '../../../lib/query';
@@ -206,7 +207,7 @@ function NewCampaign({ taken, onClose, onMade }: { taken: Set<string>; onClose: 
       {base && taken.has(base.toLowerCase()) && <p className="pa-tree-has">{t('pilotads.tree.new.has', { name: base })}</p>}
       <label className="field pa-tree-namefield">
         <span className="lab">{t('pilotads.tree.new.name')}</span>
-        <input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} aria-invalid={dup || undefined} />
+        <input value={name} maxLength={ADS_PILOT_LIMITS.campaignNameMax} onChange={(e) => setName(e.target.value)} aria-invalid={dup || undefined} />
         {dup && <small className="neg">{t('pilotads.tree.new.taken', { name: name.trim() })}</small>}
       </label>
       {kind === 'other' && (

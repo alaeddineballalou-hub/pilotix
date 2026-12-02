@@ -8,6 +8,7 @@
 // ad set; a new ad set in TEST or SCALE starts from the life ad circle's rules (placeDraft, CircleBudget).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ADS_PILOT_LIMITS as PL } from '@pilotix/shared';
 import { ApiError, backend, Out, rpc } from '../../../lib/backend';
 import { da, dec1, n, since, wilayaName } from '../../../lib/format';
 import { useAction, useRpc } from '../../../lib/query';
@@ -618,7 +619,7 @@ function StepGoal({ o, d, set, product, goals, compact }: { o: Opt; d: Draft; se
   const choose = (g: Goal) => {
     // a new ad set in a campaign already made keeps the product's own name (« Poussette canne pliable »)
     const name = product ? (d.into ? product.name : `${product.name} — ${t(`pilotads.goal.${g}.short`)}`) : d.name;
-    set({ goal: g, name, ...(g === 'calls' && !d.phone ? { phone: o.phone } : {}), ...(g === 'form' && !d.formId && !d.newForm ? { newForm: o.forms.length ? null : { name: name.slice(0, 100), commune: true, variant: false, privacyUrl: o.privacyUrl, lang: 'fr' } } : {}) });
+    set({ goal: g, name, ...(g === 'calls' && !d.phone ? { phone: o.phone } : {}), ...(g === 'form' && !d.formId && !d.newForm ? { newForm: o.forms.length ? null : { name: name.slice(0, PL.newFormNameMax), commune: true, variant: false, privacyUrl: o.privacyUrl, lang: 'fr' } } : {}) });
   };
   return (
     <div className="pa-goalstep">
@@ -680,11 +681,11 @@ function GoalFields({ o, d, set, product }: { o: Opt; d: Draft; set: (p: Partial
           <>
             <label className="field">
               <span className="lab">{t('pilotads.msg.welcome')}</span>
-              <input value={w.text} maxLength={300} placeholder={t('pilotads.msg.welcomePh')} onChange={(e) => set({ welcome: { ...w, text: e.target.value } })} />
+              <input value={w.text} maxLength={PL.welcomeTextMax} placeholder={t('pilotads.msg.welcomePh')} onChange={(e) => set({ welcome: { ...w, text: e.target.value } })} />
             </label>
             <div className="pa-qs">
               {[0, 1, 2].map((k) => (
-                <input key={k} value={w.questions[k] ?? ''} maxLength={80} placeholder={t('pilotads.msg.question', { n: k + 1 })} onChange={(e) => { const qs = [...w.questions]; qs[k] = e.target.value; set({ welcome: { ...w, questions: qs } }); }} />
+                <input key={k} value={w.questions[k] ?? ''} maxLength={PL.welcomeQuestionMax} placeholder={t('pilotads.msg.question', { n: k + 1 })} onChange={(e) => { const qs = [...w.questions]; qs[k] = e.target.value; set({ welcome: { ...w, questions: qs } }); }} />
               ))}
             </div>
           </>
@@ -701,7 +702,7 @@ function GoalFields({ o, d, set, product }: { o: Opt; d: Draft; set: (p: Partial
       </label>
     );
   if (d.goal === 'form') {
-    const nf = d.newForm ?? { name: d.name.slice(0, 100), commune: true, variant: false, privacyUrl: o.privacyUrl, lang: 'fr' as const };
+    const nf = d.newForm ?? { name: d.name.slice(0, PL.newFormNameMax), commune: true, variant: false, privacyUrl: o.privacyUrl, lang: 'fr' as const };
     return (
       <div className="pa-fields">
         <label className="field">
@@ -719,7 +720,7 @@ function GoalFields({ o, d, set, product }: { o: Opt; d: Draft; set: (p: Partial
           <div className="pa-newform">
             <label className="field">
               <span className="lab">{t('pilotads.form.name')}</span>
-              <input value={nf.name} maxLength={100} onChange={(e) => set({ newForm: { ...nf, name: e.target.value } })} />
+              <input value={nf.name} maxLength={PL.newFormNameMax} onChange={(e) => set({ newForm: { ...nf, name: e.target.value } })} />
             </label>
             <p className="note">{t('pilotads.form.asks')}</p>
             <label className="pa-check">
@@ -819,7 +820,7 @@ function StepAd({ o, d, set, product, lib, refetchLib, pro, cancelBoost }: { o: 
         </div>
         {pro && (
           <div className="pa-idea">
-            <input value={idea} maxLength={400} placeholder={t('pilotads.ad.ideaPh')} onChange={(e) => setIdea(e.target.value)} />
+            <input value={idea} maxLength={PL.ideaMax} placeholder={t('pilotads.ad.ideaPh')} onChange={(e) => setIdea(e.target.value)} />
             <button type="button" className="btn small" disabled={!product || write.isPending} onClick={() => ask()}>
               <Icon name="sparkles" /> {t('pilotads.ad.rewrite')}
             </button>
@@ -844,7 +845,7 @@ function StepAd({ o, d, set, product, lib, refetchLib, pro, cancelBoost }: { o: 
         {by === 'ready' && !!variants.length && <p className="note">{t('pilotads.ad.ready')}</p>}
         <label className="field">
           <span className="lab">{t('pilotads.ad.primary')}</span>
-          <textarea rows={5} maxLength={2000} value={d.text.primary} dir={d.lang === 'fr' ? 'ltr' : 'rtl'} onChange={(e) => set({ text: { ...d.text, primary: e.target.value } })} />
+          <textarea rows={5} maxLength={PL.primaryTextMax} value={d.text.primary} dir={d.lang === 'fr' ? 'ltr' : 'rtl'} onChange={(e) => set({ text: { ...d.text, primary: e.target.value } })} />
         </label>
         <label className="field">
           <span className="lab">{t('pilotads.ad.headline')}</span>
@@ -918,12 +919,12 @@ function MediaPicker({ d, set, lib, refetchLib, product: item }: { d: Draft; set
   const file = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState('');
   const [pct, setPct] = useState(0);
-  const toggle = (id: number) => set({ mediaIds: d.mediaIds.includes(id) ? d.mediaIds.filter((x) => x !== id) : d.mediaIds.length >= 10 ? d.mediaIds : [...d.mediaIds, id] });
+  const toggle = (id: number) => set({ mediaIds: d.mediaIds.includes(id) ? d.mediaIds.filter((x) => x !== id) : d.mediaIds.length >= PL.mediaMax ? d.mediaIds : [...d.mediaIds, id] });
   const addFiles = async (files: FileList | null) => {
     const all = Array.from(files ?? []);
     if (file.current) file.current.value = '';
     let ids = [...d.mediaIds];
-    for (const f of all.slice(0, Math.max(0, 10 - ids.length))) {
+    for (const f of all.slice(0, Math.max(0, PL.mediaMax - ids.length))) {
       const isVid = f.type.startsWith('video/') || /\.(mp4|m4v|mov)$/i.test(f.name);
       try {
         if (isVid) {
@@ -1119,7 +1120,7 @@ function StepBudget({ o, d, set, product, pro, tree }: { o: Opt; d: Draft; set: 
       <label className="field pa-own">
         <span className="lab">{t('pilotads.budget.own')}</span>
         <span className="pa-usd">
-          <NumBox value={d.budgetUsd} min={1} onChange={(v) => set({ budgetUsd: v })} />
+          <NumBox value={d.budgetUsd} min={PL.budgetUsdMin} onChange={(v) => set({ budgetUsd: v })} />
           <b>$</b>
         </span>
       </label>
@@ -1268,9 +1269,9 @@ function Targeting({ o, d, set }: { o: Opt; d: Draft; set: (p: Partial<Draft>) =
         <label className="field">
           <span className="lab">{t('pilotads.who.age')}</span>
           <span className="pa-age">
-            <NumBox value={d.ageMin} min={18} max={65} whole onChange={(v) => set({ ageMin: v })} />
+            <NumBox value={d.ageMin} min={PL.ageMin} max={PL.ageMax} whole onChange={(v) => set({ ageMin: v })} />
             <span>–</span>
-            <NumBox value={d.ageMax} min={18} max={65} whole onChange={(v) => set({ ageMax: v })} />
+            <NumBox value={d.ageMax} min={PL.ageMin} max={PL.ageMax} whole onChange={(v) => set({ ageMax: v })} />
           </span>
         </label>
         <label className="field">

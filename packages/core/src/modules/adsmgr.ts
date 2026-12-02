@@ -35,7 +35,7 @@ import {
   type RuleMode,
   type TagKind,
 } from './pilotads';
-import { SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
+import { ADS_PILOT_LIMITS as PL, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 
 const KEY = 'pilot_ads';
 const ACCOUNTS_KEY = 'pilot_ads_accounts';
@@ -1127,15 +1127,15 @@ async function tagView(ctx: Ctx) {
 const Obj = z.string().regex(/^\d{6,25}$/);
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const GuardInput = z.object({
-  maxRaisePct: z.number().int().min(5).max(200),
-  yesAboveUsd: z.number().min(1).max(100_000).nullable(),
+  maxRaisePct: z.number().int().min(PL.maxRaisePctMin).max(PL.maxRaisePctMax),
+  yesAboveUsd: z.number().min(PL.yesAboveUsdMin).max(PL.yesAboveUsdMax).nullable(),
   launchYes: z.boolean(),
 });
 
 export const adsMgrProcs = {
   'ads.ctl.state': proc(['marketer'], z.object({}), (ctx) => controlState(ctx)),
   /** pause, start again, a new daily budget (dollars), or a paused copy */
-  'ads.ctl.act': proc(['marketer'], z.object({ objectId: Obj, op: z.enum(['pause', 'resume', 'budget', 'copy']), usd: z.number().min(1).max(100_000).nullable().optional(), clientId: z.string().max(64).nullable().optional() }), (ctx, i) =>
+  'ads.ctl.act': proc(['marketer'], z.object({ objectId: Obj, op: z.enum(['pause', 'resume', 'budget', 'copy']), usd: z.number().min(PL.dailyUsdMin).max(PL.dailyUsdMax).nullable().optional(), clientId: z.string().max(64).nullable().optional() }), (ctx, i) =>
     act(ctx, { objectId: i.objectId, op: i.op, usd: i.usd ?? null, clientId: i.clientId ?? null }),
   ),
   'ads.ctl.actions': proc(['marketer'], z.object({ limit: z.number().int().min(1).max(200).default(60) }), (ctx, i) => actionsOf(ctx, i.limit)),

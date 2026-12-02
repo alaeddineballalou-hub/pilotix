@@ -6,7 +6,7 @@
 // A launch is sent to Meta all PAUSED (campaign, ad sets, créas, ads), then turned on in one go. A retry after a
 // failure goes on where it stopped (the ids Meta gave are kept) and creates nothing twice. In the demo (no server)
 // nothing leaves Pilotix: the launch gets made-up ids and appears in « Mes pubs » at once.
-import { featureOn, normalizePhone, WILAYAS, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
+import { ADS_PILOT_LIMITS as PL, featureOn, normalizePhone, WILAYAS, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, notFound, proc, publicApi, withActionLock } from '../rpc';
@@ -416,22 +416,22 @@ export const LaunchSpec = z.object({
   productId: z.number().int().positive().nullable(),
   /** …or a group of Landing pages › Groupes (never both): the ad opens the group's page */
   groupId: z.number().int().positive().nullable().default(null),
-  name: z.string().trim().min(1).max(200),
-  mediaIds: z.array(z.number().int().positive()).max(10).default([]),
-  text: z.object({ primary: z.string().max(2000), headline: z.string().max(255) }),
+  name: z.string().trim().min(1).max(PL.campaignNameMax),
+  mediaIds: z.array(z.number().int().positive()).max(PL.mediaMax).default([]),
+  text: z.object({ primary: z.string().max(PL.primaryTextMax), headline: z.string().max(255) }),
   channels: z.array(z.enum(CHANNELS)).max(3).default(['messenger']),
-  welcome: z.object({ text: z.string().max(300), questions: z.array(z.string().max(80)).max(3) }).nullable().default(null),
+  welcome: z.object({ text: z.string().max(PL.welcomeTextMax), questions: z.array(z.string().max(PL.welcomeQuestionMax)).max(3) }).nullable().default(null),
   phone: z.string().max(20).nullable().default(null),
   formId: z.string().regex(/^\d{5,25}$/).nullable().default(null),
   /** a new instant form, made on the Page at launch */
-  newForm: z.object({ name: z.string().trim().min(1).max(100), commune: z.boolean(), variant: z.boolean(), privacyUrl: z.string().url().max(500), lang: z.enum(['fr', 'ar']) }).nullable().default(null),
+  newForm: z.object({ name: z.string().trim().min(1).max(PL.newFormNameMax), commune: z.boolean(), variant: z.boolean(), privacyUrl: z.string().url().max(500), lang: z.enum(['fr', 'ar']) }).nullable().default(null),
   postId: z.string().regex(/^\d{5,25}(_\d{5,25})?$/).nullable().default(null),
-  budgetUsd: z.number().min(1).max(10_000),
+  budgetUsd: z.number().min(PL.budgetUsdMin).max(PL.budgetUsdMax),
   budgetLevel: z.enum(['campaign', 'adset']).default('campaign'),
   split: z.enum(['one', 'perMedia']).default('one'),
   excludeWilayas: z.array(z.number().int().min(1).max(69)).max(69).default([]),
-  ageMin: z.number().int().min(18).max(65).default(18),
-  ageMax: z.number().int().min(18).max(65).default(65),
+  ageMin: z.number().int().min(PL.ageMin).max(PL.ageMax).default(PL.ageMin),
+  ageMax: z.number().int().min(PL.ageMin).max(PL.ageMax).default(PL.ageMax),
   genders: z.array(z.union([z.literal(1), z.literal(2)])).max(2).default([]),
   advantageAudience: z.boolean().default(true),
   useAudiences: z.boolean().default(true),
@@ -938,7 +938,7 @@ const Lang = z.enum(['darija', 'fr', 'ar']);
 export const adsLaunchProcs = {
   'ads.launch.options': proc(['marketer'], z.object({ contentId: z.string().max(80).nullable().default(null) }), (ctx, i) => options(ctx, i.contentId)),
   /** the ad's words: three versions and the welcome message (Pilot AI, or ready sentences) */
-  'ads.launch.copy': proc(['marketer'], z.object({ productId: Id.nullable().default(null), groupId: Id.nullable().default(null), goal: z.enum(GOALS), lang: Lang, idea: z.string().max(400).default('') }), (ctx, i) => writeCopy(ctx, i)),
+  'ads.launch.copy': proc(['marketer'], z.object({ productId: Id.nullable().default(null), groupId: Id.nullable().default(null), goal: z.enum(GOALS), lang: Lang, idea: z.string().max(PL.ideaMax).default('') }), (ctx, i) => writeCopy(ctx, i)),
   'ads.launch.save': proc(['marketer'], z.object({ id: Id.nullable().optional(), clientId: z.string().max(64).nullable().optional(), mode: z.enum(['simple', 'pro']), spec: LaunchSpec }), (ctx, i) => saveLaunch(ctx, i)),
   'ads.launch.list': proc(['marketer'], z.object({}), async (ctx) => {
     const rows = await ctx.db.query(`${LAUNCH_SQL} WHERE ($1::bigint IS NULL OR l.by_user = $1) ORDER BY l.id DESC LIMIT 60`, [isOwner(ctx) ? null : me(ctx)]);

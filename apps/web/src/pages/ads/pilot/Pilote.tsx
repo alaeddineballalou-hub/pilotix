@@ -3,6 +3,7 @@
 // core (packages/core/src/modules/pilotads.ts); the job runs them every 15 minutes.
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ADS_PILOT_LIMITS as PL } from '@pilotix/shared';
 import type { Out } from '../../../lib/backend';
 import { since } from '../../../lib/format';
 import { useAction, useRpc } from '../../../lib/query';
@@ -155,7 +156,7 @@ function Limits({ d }: { d: S }) {
   const [v, setV] = useState({ maxRaisePct: String(g.maxRaisePct), yesAboveUsd: g.yesAboveUsd === null ? '' : String(g.yesAboveUsd), launchYes: g.launchYes });
   useEffect(() => setV({ maxRaisePct: String(g.maxRaisePct), yesAboveUsd: g.yesAboveUsd === null ? '' : String(g.yesAboveUsd), launchYes: g.launchYes }), [g.maxRaisePct, g.yesAboveUsd, g.launchYes]);
   const save = useAction('ads.ctl.guard', { success: t('pilotads.guard.saved') });
-  const num = (s: string) => (s.trim() === '' ? null : Math.max(1, Number(s)));
+  const num = (s: string) => (s.trim() === '' ? null : Math.max(PL.yesAboveUsdMin, Number(s)));
   const changed = v.maxRaisePct !== String(g.maxRaisePct) || v.yesAboveUsd !== (g.yesAboveUsd === null ? '' : String(g.yesAboveUsd)) || v.launchYes !== g.launchYes;
   return (
     <section className="card pa-limits">
@@ -168,14 +169,14 @@ function Limits({ d }: { d: S }) {
         <label className="field">
           <span className="lab">{t('pilotads.guard.maxRaise')}</span>
           <span className="pa-usd">
-            <input type="number" min={5} max={200} disabled={!d.owner} value={v.maxRaisePct} onChange={(e) => setV({ ...v, maxRaisePct: e.target.value })} />
+            <input type="number" min={PL.maxRaisePctMin} max={PL.maxRaisePctMax} disabled={!d.owner} value={v.maxRaisePct} onChange={(e) => setV({ ...v, maxRaisePct: e.target.value })} />
             <b>%</b>
           </span>
         </label>
         <label className="field">
           <span className="lab">{t('pilotads.guard.yesAbove')}</span>
           <span className="pa-usd">
-            <input type="number" min={1} disabled={!d.owner} value={v.yesAboveUsd} placeholder="∞" onChange={(e) => setV({ ...v, yesAboveUsd: e.target.value })} />
+            <input type="number" min={PL.yesAboveUsdMin} disabled={!d.owner} value={v.yesAboveUsd} placeholder="∞" onChange={(e) => setV({ ...v, yesAboveUsd: e.target.value })} />
             <b>$</b>
           </span>
         </label>

@@ -5,7 +5,7 @@
 //
 // A switch goes through Pilot Ads' own button (adsmgr.ts › act: the owner's limits, the log, « Annuler »); a new ad
 // set, or new ads in an ad set, through « Lancer une pub » (adslaunch.ts › placeOf: « Où va la pub ? »).
-import { CIRCLE_SETTING, circleValues } from '@pilotix/shared';
+import { ADS_PILOT_LIMITS, CIRCLE_SETTING, circleValues } from '@pilotix/shared';
 import { z } from 'zod';
 import { num } from '../db';
 import { bad, Ctx, forbidden, proc, withActionLock } from '../rpc';
@@ -265,7 +265,7 @@ export const adsTreeProcs = {
   /** « Campagne vide »: TEST, SCALE, or another one with its goal */
   'ads.tree.campaign': proc(
     ['marketer'],
-    z.object({ kind: z.enum(['test', 'scale', 'other']), name: z.string().trim().min(1).max(200), goal: z.enum(GOALS).default('sales'), clientId: z.string().max(64).nullable().optional() }),
+    z.object({ kind: z.enum(['test', 'scale', 'other']), name: z.string().trim().min(1).max(ADS_PILOT_LIMITS.campaignNameMax), goal: z.enum(GOALS).default('sales'), clientId: z.string().max(64).nullable().optional() }),
     (ctx, i) => makeCampaign(ctx, i),
   ),
   /** « Supprimer » (the owner): campaigns, ad sets or ads, deleted at Meta for good */

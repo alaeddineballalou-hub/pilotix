@@ -528,8 +528,19 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   threshold box lets any value above 0 % through (`Marketer.tsx › commit`, `s > 0`) while `mk.rules` refuses below 1 %
   (the server answers with its message, as before). Not moved: chart sizes and paging (`Math.max` / `Math.min` for
   drawing), the influencer's Instagram 120 and Page 300 (no web box repeats them).
-- Still hand-written (task C-06f2b2b2b2b2b, next slices): `ads/pilot/*` (C-06f2b2b2b2b2b2), `createur/*`
-  (C-06f2b2b2b2b2b3), `platform/*` (C-06f2b2b2b2b2b4) and the other pages (C-06f2b2b2b2b2b5); each is checked against
+- ~~Ads › Pilot (`web/pages/ads/pilot/*`)~~ **done (C-06f2b2b2b2b2b2)**: a Meta campaign's name 200, 10 media per ad,
+  the ad's main text 2000, the Messenger welcome text 300 and each question 80, a new lead form's name 100, the AI idea
+  400, the launch's daily budget 1–10 000 $, the ages 18–65, the owner's guard (max raise 5–200 %, « ask me above »
+  1–100 000 $) and a new daily budget from the Hub 1–100 000 $ live once in `shared/ads-pilot-limits.ts ›
+  ADS_PILOT_LIMITS`. Read by `core/modules/adslaunch.ts` (`LaunchSpec`, `ads.launch.copy`), `adsmgr.ts` (`GuardInput`,
+  `ads.ctl.act`), `adstree.ts › ads.tree.campaign` and `ads/pilot/Launch.tsx`, `Pilote.tsx`, `Hub.tsx`, `Tree.tsx`
+  (attributes, clamps, counts and cuts). Same limits; pinned by `core/test/adspilotlimits.test.ts`. **Differs, kept (no
+  merchant change):** the headline box stops at 80 while `LaunchSpec` takes 255; the bid box starts at 0.1 $ while the
+  server takes anything above 0; the DZD bid limit box takes 0 (= no limit, sent as null) while the server takes
+  1–1 000 000; the launch budget box has no top while the server stops at 10 000 $ (the server answers, as before). Not
+  moved: the 3 welcome questions (three boxes drawn, `.max(3)` on the server), the 3 channels (the enum's size), the
+  wilaya ids 1–69, preview cuts (`slice(0, 60)`, `220`) and list paging (`LIMIT`, `HAND_SHOWN`).
+- Still hand-written (task C-06f2b2b2b2b2b, next slices): `createur/*` (C-06f2b2b2b2b2b3), `platform/*` (C-06f2b2b2b2b2b4) and the other pages (C-06f2b2b2b2b2b5); each is checked against
   its procedure's zod schema page by page.
 
 ## 9. Couriers and geography
