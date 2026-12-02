@@ -458,6 +458,8 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   `Fabrication.tsx`, `Inventaire.tsx`, `PhonePrep.tsx`, `VariantOptions.tsx` and `stockui.tsx › toInt` (the clamp of every
   stock box). Same limits, no mismatch; pinned by `core/test/depotlimits.test.ts`. Not moved: `making.make › qty` 100 000
   and `making.saveRecipe` 10 000 (no web box repeats them; the web's stock box stops at 1 000 000 and the server answers).
+  Left for the faults slice (C-06f2b2b): `faults.ts › depot.recount › counted` 1 000 000 (`faults/DepotErrors.tsx`), same
+  number as `DEPOT_LIMITS.qtyMax`.
 - Still hand-written (≈165 attributes, task C-06f2b2b, next slices): `ads/*`, `caisse/*`, `platform/*` and the other
   pages; each is checked against its procedure's zod schema page by page.
 
