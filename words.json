@@ -510,6 +510,22 @@
   "C-06f2b2b2b2b2b5": {
    "hash": "5f380759fe23",
    "words": "The other pages (admin, dépôt, referral, agency, aide, profil…): form limits in one place"
+  },
+  "D19-a": {
+   "hash": "e661b739eee0",
+   "words": "Stop desks: the « Importer » button for all 8 companies (your D19 answer)"
+  },
+  "D20-a": {
+   "hash": "e2659da62fe1",
+   "words": "The order form shows the same stock left as Produits (your D20 answer)"
+  },
+  "D21-a": {
+   "hash": "069edb50e5b5",
+   "words": "Management plans (and their simulator) count upsells like Paie: asked again in D23"
+  },
+  "D22-a": {
+   "hash": "4274b1953ff8",
+   "words": "Dépôt agents can get a management plan and bonus rules (your D22 answer)"
   }
  },
  "decisions": {
@@ -578,28 +594,32 @@
    "words": "Your « lose 15 minutes at most » limit. You chose A: changes copied to Backblaze every 5 minutes, no new server."
   },
   "D17": {
-   "hash": "410b7a186303",
-   "words": "Each week Pilotix will count 8 numbers for each shop: confirmed, delivered and returned orders, time to confirm, speed, errors, courier sync and failed jobs. Only you can say how bad a number must get before it warns you. A: the proposed rules (for example, an alarm when confirmations drop 10 points below the 4 weeks before); B: you write your own limits. No task waits for this answer."
+   "hash": "13a060e67170",
+   "words": "The 8 weekly numbers and their alarms. You chose A: the proposed counts and alarms, per shop, against the 4 weeks before."
   },
   "D18": {
-   "hash": "badffab8ac16",
-   "words": "Pilotix already e-mails you every red alert. To send them on WhatsApp too, Meta needs a message template that only you can create, in your Meta Business account. A: you create the « alerte_pilotix » template and answer « done »; then red alerts come on WhatsApp too. B: e-mail is enough for now."
+   "hash": "03f30d678741",
+   "words": "Red alerts on WhatsApp. You chose A: you create the « alerte_pilotix » template in Meta; once it is approved, red alerts come on WhatsApp too."
   },
   "D19": {
-   "hash": "3b0555a6134e",
-   "words": "On Livraison › Stop desks, the « Importer » button shows for 3 companies only (ZR, Yalidine, NOEST), though Pilotix can also import the desks of Zimou, Elogistia, E-COM, MDM and Near. It changes what shops see, so only you can choose. A: show the button for all 8 (each new one tested once with a real shop); B: keep it for 3. No task waits for this answer."
+   "hash": "5ea344d334a6",
+   "words": "« Importer » stop desks for 5 more companies. You chose A: the button for all 8."
   },
   "D20": {
-   "hash": "34a58a606896",
-   "words": "When an agent makes or edits an order, the stock « left » it shows does not count the orders waiting in « Sans stock », but Produits & stock and the rest of Pilotix do, so the form can say « 3 left » where Produits says « 0 ». Fixing it lowers the number agents see, so only you can choose. A: the form counts like everywhere else (agents stop selling stock already promised); B: keep it as it is. No task waits for this answer."
+   "hash": "cc6c50ab9fd0",
+   "words": "The order form's stock « left ». You chose A: it counts like the rest of Pilotix."
   },
   "D21": {
    "hash": "11ebd02fef14",
    "words": "For 2 kinds of upsell (« QTY » and « Pourcentage »), the payment-plan simulator shows a different amount from what Paie really pays: for example 138 DA in the simulator but 276 DA paid. It is agents' pay, so only you can choose. A: the simulator shows Paie's way (nothing paid changes); B: Paie follows the simulator (agents get less for these upsells from the next period); C: keep both. No task waits for this answer."
   },
   "D22": {
-   "hash": "efcf7a8f1084",
-   "words": "Paie pays dépôt agents for each order they prepare, but Pilotix refuses to give a management plan or bonus rule to an agent who only works in Dépôt. Nothing is broken today; only you can say if they should get one. A: dépôt agents can get plans and bonus rules like the others; B: keep them out, their pay stays in Paie only. No task waits for this answer."
+   "hash": "f5211cf4a97d",
+   "words": "Dépôt agents and the management plans. You chose A: they can get plans and bonus rules like the others."
+  },
+  "D23": {
+   "hash": "b245e27411db",
+   "words": "D21 was wrong: the simulator's count is also what the management plans really pay (an agency's bill to a seller, an agent's plan pay), while Paie pays a shop's own agents another way. For « QTY » and « Pourcentage » upsells they differ (for example Paie 276 DA, the plans 138 DA); it is real money, so only you can choose, and nothing has changed yet. A: keep both as they are (no amount changes); B: the plans follow Paie (agency bills and plan pay go up for these upsells, from the next period); C: Paie follows the plans (shop agents get less for these upsells, from the next period). Task D21-a waits for this answer."
   }
  }
 }
