@@ -55,6 +55,15 @@ Doctor shows the age of the newest WAL sent and turns red above 15 min).
 - `deploy/backup.sh` at 03:15, after the `pg_dump`: `wal-ship.sh base` — a physical full copy (`pg_basebackup`) sealed
   and sent to `b2:<bucket>/base/`; then the bucket's `base/` and `wal/` files older than 8 days are deleted (a restore
   to any minute of the last 7 days). Only the newest clear full copy stays on the server.
+- Never silent: archiving on with a `BACKUP_…` line empty, a send the bucket refuses, a full copy that fails or waits
+  over 15 minutes for the lock (`pg_basebackup` stops after 2 h) — each says « WAL: NOT SENT … » in the log and in
+  `/opt/pilotix-wal/.status.json` (`at`, `ok`, `waiting`, `lastSent`, `error`; no secret), which S-07a3's Doctor reads
+  to turn red and alert. Disk guard: under 10 % free on that disk, the oldest unsent WAL files are dropped (a gap in the
+  restore to a minute, said in the log and the status) rather than let the database's disk fill.
+- The bucket key needs the `deleteFiles` right for the 8-day clean-up (`--b2-hard-delete`); without it nothing is lost,
+  the bucket only grows, and the log says so.
+- First deploy of this change: the new PostgreSQL settings restart PostgreSQL **once** (a few seconds), even while
+  archiving stays off; turning it on or off later restarts it once more.
 - Rollback: `WAL_OFF=1` in `deploy/.env`, run `install.sh` (PostgreSQL restarts once); the nightly `pg_dump` and the
   control room's off-site copy are unchanged either way.
 - Restore: as in the rehearsal above, from `base/pilotix-base-<day>.tar.gz.enc` (decrypt, gunzip, `tar -xf` into the
