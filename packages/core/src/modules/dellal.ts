@@ -7,7 +7,7 @@
 // number; and a customer who gave his number then went quiet (20 min) gets his order all the same, with that number and
 // the product he asked about, for the team to call (runAutoOrders). The same rules run on the server (Claude through ctx.server.dellal) and in
 // the browser preview (a small rule-based "demo brain" with the same tools, so the demo shows the whole flow).
-import { COMMUNE_LIST, CONF_TODO, META_AD_WINDOW_DAYS, normalizePhone, replyWindow, SalesChannel, staffWindow, UNSENT_BODY, WILAYAS, SQL_CONF_CONFIRMED, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { COMMUNE_LIST, CONF_TODO, META_AD_WINDOW_DAYS, normalizePhone, replyWindow, SalesChannel, staffWindow, UNSENT_BODY, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { checkPromo, onlyAsksCode, promoForConversation, promoOnMessage, promoPromptLine, PROMO_REASON } from './promo';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -26,6 +26,7 @@ import { guidePics, guideText, HAS_GUIDE, readGuide, toFill } from './guide';
 import { vocabBlock, vocabFor } from './vocab';
 import { linkedPage, socialApps } from './social';
 import { catalogueThumbs, guidePhotos, imageBlock, PHOTO_MODEL, PHOTO_SYSTEM, photoBody, PhotoReading, photoRequest, PhotoSrc, productPhotos, productsWithPhotos, productsWithSizeChart, readPhotoAnswer } from './dellalphotos';
+import { RESERVED } from './stockquery';
 
 // ---------------------------------------------------------------- settings and secrets
 export const DELLAL_CHANNELS = ['whatsapp', 'messenger', 'instagram', 'tiktok', 'test'] as const;
@@ -561,10 +562,9 @@ export async function searchProducts(db: Db, query?: string | null, limit = 8): 
   if (!scored.length) return [];
   const ids = scored.map((x) => num(x.p.id));
   const vars = await db.query(
-    `WITH r AS (
-       SELECT i.variant_id, sum(i.qty)::int AS n FROM order_items i JOIN orders o ON o.id = i.order_id
-       WHERE i.variant_id IS NOT NULL AND o.conf_status IN (${SQL_CONF_CONFIRMED}) AND (o.follow_status IS NULL OR o.follow_status IN (${SQL_FOLLOW_TO_PREPARE}))
-       GROUP BY 1)
+    // what confirmed orders already promise, every depot (C-07: the shared RESERVED; only real products are listed here,
+    // so its « not a service » rule changes nothing)
+    `WITH r AS (SELECT x.variant_id, sum(x.n)::int AS n FROM (${RESERVED}) x GROUP BY 1)
      SELECT v.id, v.product_id, v.title, v.price, COALESCE((SELECT sum(s.qty) FROM stock s WHERE s.variant_id = v.id), 0)::int - COALESCE(r.n, 0) AS available
      FROM product_variants v LEFT JOIN r ON r.variant_id = v.id
      WHERE v.product_id = ANY($1) AND v.active ORDER BY v.id`,

@@ -212,10 +212,10 @@ and product checks for every confirmation × delivery status pair (same results 
 
 | Place | Difference |
 |---|---|
-| `core/modules/orders.ts:2190-2192` | `follow_status IN (…)` leaves out NULL, no `is_service` filter, all depots summed (**Differs**) |
-| `core/modules/confirmcheck.ts:76-78` | no service filter, excludes the current order, active depots only (`:71`) (**Differs**) |
-| `core/modules/dellal.ts:558-561` | no service filter, stock of all depots (**Differs**) |
-| `core/modules/nostock.ts:25-26` | counts only `conf_status = 'confirmed'`, not `no_stock` (**Differs**) |
+| `core/modules/orders.ts:2190-2192` (`orders.formData`, now ~:2286) | `follow_status IN (…)` leaves out NULL, so « sans stock » orders are not counted; all depots summed (**Differs**: the order form shows more stock than Produits) → D20 |
+| `core/modules/confirmcheck.ts:76-78` | same orders as `RESERVED` but **without the order being checked** (it must not hold stock against itself), active depots only — a named variant, kept (C-07) |
+| ~~`core/modules/dellal.ts:558-561`~~ | **Done (C-07):** reads `RESERVED` summed over the depots; same numbers (it lists real products only, so the service rule changes nothing), pinned by `core/test/reserved.test.ts`. Its stock part (all depots) is unchanged |
+| `core/modules/nostock.ts:25-26` | counts only `conf_status = 'confirmed'`: the « sans stock » orders it is serving must not hold stock against each other — a named variant, kept (C-07) |
 | `core/modules/catalog.ts:794` | picking list: only `confirmed` + to_prepare/prepared (Variant) |
 
 **Movements.** Canonical: `moveStock` (`core/modules/catalog.ts:290-307`) and `brokenMove` (`:343-357`). Bypasses:

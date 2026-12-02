@@ -220,3 +220,14 @@ The next run applies it.
   never used by a real shop, so check each once with a shop that uses that company) (recommended)  B) keep 3
 - Answer:
 
+### D20 — The order form's « stock » left: counting the « sans stock » orders too
+- Status: open
+- Holds: — (nothing waits; found by C-07, `docs/duplication.md` §4)
+- Why it needs you: when an agent makes or edits an order, the product list shows how much is left (stock − what
+  confirmed orders promise, `orders.formData`). That count leaves out the orders waiting in « Sans stock », while
+  Produits & stock, the stock alerts, the landing pages, Meta's catalogue and Dellal count them. So the form can show
+  « 3 left » where Produits shows « 0 ». Changing it lowers the number agents see, so it is your choice.
+- Options: A) the form counts like everywhere else (the shared `RESERVED`, active depots), one change with a test
+  (recommended: the agent stops selling stock already promised)  B) keep it as it is
+- Answer:
+
