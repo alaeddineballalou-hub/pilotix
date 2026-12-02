@@ -9,10 +9,13 @@ one e-mail « Pilotix : N alertes rouges — … », at most **once every 6 hour
 the Doctor silences one (`watchers.ts` `alertStaff`). The whole site down is caught from outside by the GitHub watcher
 (`watch.yml`, every 5 minutes), which fails its run when a cut starts, and GitHub e-mails the owner.
 
-**WhatsApp (D3 answer C).** Pilotix can only start a WhatsApp conversation with a template Meta has approved (the « J'ai
-payé » alert uses one: `payalert.ts`). An « alerte Pilotix » template does not exist yet: making it is the owner's step
-in Meta Business, then one small change sends the same red alerts to the numbers of control room › Réglages ›
-Paiement. Until then: e-mail. Ledger row P0-07b, decision D18.
+**WhatsApp (D3 answer C, D18 answer A, P0-07b, 2 Dec 2026).** The same red alerts also go on WhatsApp
+(`apps/server/src/alertwa.ts`), from Pilotix's own WhatsApp number (control room › the sign-up code's settings: the
+number's ID and its key) to the numbers of control room › Réglages › Paiement (the « J'ai payé » numbers), with the
+template **`alerte_pilotix`** (Utility, French) that the owner creates in Meta Business:
+« Pilotix : {{1}} alerte(s) rouge(s) — {{2}}. Ouvrez le Doctor. » Until Meta approves it, Meta refuses each message
+(written in the server's log as « modèle « alerte_pilotix » pas encore approuvé »): the e-mail still goes. Like the
+e-mail, the sender and the numbers are kept in memory, so « Base de données arrêtée » leaves on WhatsApp too.
 
 | Alert | Red when (threshold, window) | Where decided | Told | First steps (runbook) |
 |---|---|---|---|---|

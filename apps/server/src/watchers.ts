@@ -20,6 +20,7 @@ import { checkSmtp, mailConfigured, sendMail } from "./mail";
 import { doctorState } from "./doctor";
 import { offsiteStatus } from "./offsite";
 import { doctorAlertMail } from "./mails";
+import { alertWhatsApp, refreshAlertSender } from "./alertwa";
 
 const log = new Logger("Doctor watch");
 const MIN = 60_000;
@@ -779,7 +780,10 @@ async function alertStaff(c: CoreService) {
         .catch(() => alertMemory.staff)
     : alertMemory.staff;
   if (staff.length) alertMemory.staff = staff;
+  if (dbOk) await refreshAlertSender(c).catch((e) => log.warn(`whatsapp sender: ${(e as Error).message}`));
   if (fresh.length) {
+    // the same red alerts on WhatsApp too (P0-07b, D18): never stops the e-mail
+    await alertWhatsApp(fresh.map((i) => alertTitle(i))).catch(() => undefined);
     const lines = fresh.map(
       (i) =>
         [
