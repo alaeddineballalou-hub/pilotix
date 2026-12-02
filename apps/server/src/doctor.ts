@@ -16,6 +16,7 @@ import { maskPersonal } from '@pilotix/core';
 import { config } from './config';
 import type { CoreService } from './core.service';
 import { turnstileStatus } from './turnstile';
+import { apiDays, currentRequestId } from './apistats';
 import { readSamples, robotReport, watchItems } from './watchers';
 import { listCuts } from './cuts';
 
@@ -262,6 +263,11 @@ function masked(v: unknown): unknown {
 
 /** Nest's logger, writing as before, and also telling the Doctor every error and warning. */
 export class DoctorLogger extends ConsoleLogger {
+  /** Every line printed while a request is handled carries its id (S-15b); the Doctor's groups do not (see record). */
+  protected formatContext(context: string): string {
+    const id = currentRequestId();
+    return id ? `${super.formatContext(context)}req=${id} ` : super.formatContext(context);
+  }
   private ctxOf(rest: unknown[]) {
     const last = rest[rest.length - 1];
     return typeof last === 'string' && last.length < 60 && !last.includes('\n') ? last : this.context || 'Pilotix';
@@ -693,5 +699,7 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
     robot: robotReport(),
     // the cuts seen on people's screens, each with where the road was cut (cuts.ts)
     cuts: await listCuts(core).catch(() => []),
+    // every API request's time and result, per day (S-15b): today first, the last 7 days
+    api: await apiDays(7).catch(() => []),
   };
 }

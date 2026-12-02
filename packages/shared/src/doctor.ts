@@ -107,6 +107,24 @@ export interface ServerDoctorReport {
   turnstile?: DoctorTurnstile;
   /** the cuts seen on people's screens, each with where the road was cut (shared/roads; the last 14 days, newest first) */
   cuts?: DoctorCut[];
+  /** every API request's time and result per day, Algiers time, today first (the last 7 days; server apistats.ts) */
+  api?: DoctorApiDay[];
+}
+
+/** One day of API requests (no customer data: routes are patterns). */
+export interface DoctorApiDay {
+  day: string;
+  requests: number;
+  /** 5xx answers */
+  errors: number;
+  /** 4xx answers (not in the error rate) */
+  refused: number;
+  /** errors / requests, 0–1 */
+  errorRate: number;
+  /** the upper bound of the time box that holds the 95th percentile, ms (60000: a minute or more) */
+  p95Ms: number;
+  avgMs: number;
+  slowest: { route: string; requests: number; errors: number; p95Ms: number }[];
 }
 
 export interface DoctorTurnstile {

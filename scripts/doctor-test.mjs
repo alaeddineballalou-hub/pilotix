@@ -289,6 +289,14 @@ await req('/auth/login', { email: 'admin@demo.pilotix.dz', password: 'demo-pilot
 r = await req('/platform/doctor', {}, OWN);
 check(r.status === 201, 'the owner gets the report', r.status);
 const R = r.data;
+// every API request counted per day (S-15b): the requests of this test are in today's numbers, routes as patterns only
+check(Array.isArray(R.api) && R.api.length === 7 && R.api[0].requests > 0, 'API counts: the last 7 days, today with this test’s requests', R.api?.[0]);
+check((R.api ?? []).every((d) => d.errorRate >= 0 && d.errorRate <= 1 && d.p95Ms >= 0 && d.requests >= d.errors + d.refused), 'API counts: a clean error rate and p95 every day', R.api);
+check((R.api?.[0]?.slowest ?? []).every((x) => /^[A-Z]+ (\/api\/|\(no route\)|\(other\))/.test(x.route) && !/@|demo/.test(x.route)), 'API counts: routes are patterns (no e-mail, no shop)', R.api?.[0]?.slowest);
+{
+  const h = await fetch(`${API}/health`);
+  check(/^[0-9a-f]{12}$/.test(h.headers.get('x-request-id') ?? ''), 'every answer carries its request id', h.headers.get('x-request-id'));
+}
 const LEVEL = { bad: 0, warn: 1, info: 2, ok: 3 };
 const score = Math.max(5, 100 - R.items.reduce((s, i) => s + (i.level === 'bad' ? 15 : i.level === 'warn' ? 5 : 0), 0));
 check(R.score === score, 'the score matches the items', { score: R.score, expected: score });

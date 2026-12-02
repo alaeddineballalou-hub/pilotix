@@ -19,6 +19,7 @@ import { Injectable, Logger, Module, OnApplicationShutdown } from '@nestjs/commo
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { ApiModule } from './api';
+import { keepApiStats, newRequestId, stopKeepingApiStats, tagConsole, watchRequests } from './apistats';
 import { config } from './config';
 import { DoctorLogger, keepDoctor, stopKeepingDoctor, watchProcess } from './doctor';
 import * as core from '@pilotix/core';
@@ -38,6 +39,7 @@ class LimitsKeeper implements OnApplicationShutdown {
   async onApplicationShutdown() {
     await stopKeepingLimits();
     await stopKeepingDoctor();
+    await stopKeepingApiStats();
   }
 }
 
@@ -51,10 +53,16 @@ async function bootstrap() {
   const logger = new DoctorLogger();
   logger.setLogLevels(['error', 'warn', 'log']);
   watchProcess();
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter({ trustProxy: config.trustProxy as any, bodyLimit: 5 * 1024 * 1024 }), {
+  // and the lines written with console.* during a request carry its id too (S-15b)
+  tagConsole();
+  // every request gets a random id of its own (never the caller's): `x-request-id`, and `req=<id>` on its log lines
+  const adapter = new FastifyAdapter({ trustProxy: config.trustProxy as any, bodyLimit: 5 * 1024 * 1024, genReqId: newRequestId, requestIdHeader: false });
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, {
     logger,
     rawBody: true, // Meta webhooks are signed over the raw body
   });
+  // the request id and the time and result of every request, per route and per day (S-15b, apistats.ts)
+  watchRequests(app.getHttpAdapter().getInstance());
   // what anyone can send without being logged in stays small: logins and sign-ups, landing page forms, webhooks
   // (the rest — the app's own actions, its pictures and imports — keeps the 5 MB above)
   app
@@ -105,6 +113,8 @@ async function bootstrap() {
   await keepLimits(config.redisUrl);
   // and the Doctor's last 24 h of errors and the jobs' last runs too (S-15a)
   await keepDoctor(config.redisUrl);
+  // and the API's counts per route and per day (S-15b)
+  await keepApiStats(config.redisUrl);
   await app.listen(config.port, '0.0.0.0');
   new Logger('Pilotix').log(`Server ready on port ${config.port}`);
   // what was saved readable before (an older version, no DATA_KEY yet): sealed now, in the background

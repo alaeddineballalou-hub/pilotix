@@ -94,6 +94,8 @@ jobs:
         run: node scripts/shops-test.mjs
       - name: End-to-end test of the two Doctors (server health + Pilotix Doctor of a shop)
         run: node scripts/doctor-test.mjs
+      - name: API counts per route and per day, and the request id on every log line (S-15b)
+        run: node scripts/apistats-test.mjs
       - name: End-to-end test of the landing pages' own address (go.<domain>; a second server on port 3010)
         run: node scripts/landing-host-test.mjs
       - name: End-to-end test of the saved secrets kept sealed (DATA_KEY; a second server on port 3030)
