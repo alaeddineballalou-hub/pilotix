@@ -54,9 +54,12 @@ Doctor shows the age of the newest WAL sent and turns red above 15 min).
   gzipped, sealed, sent to `b2:<bucket>/wal/`, then deleted here; a failed send keeps them and the next minute retries.
 - `deploy/backup.sh` at 03:15, after the `pg_dump`: `wal-ship.sh base` — a physical full copy (`pg_basebackup`) sealed
   and sent to `b2:<bucket>/base/`; then the bucket's `base/` and `wal/` files older than 8 days are deleted (a restore
-  to any minute of the last 7 days). Only the newest clear full copy stays on the server.
-- Never silent: archiving on with a `BACKUP_…` line empty, a send the bucket refuses, a full copy that fails or waits
-  over 15 minutes for the lock (`pg_basebackup` stops after 2 h) — each says « WAL: NOT SENT … » in the log and in
+  to any minute of the last 7 days). Only the newest full copy stays on the server (one clear, one sealed), sent or
+  not: a bucket out of reach for many nights never piles full copies up on the database's disk. The full copy has its
+  own lock, so its up to 2 hours never stop the minute's sending; every bucket call has a time limit (10 min for WAL,
+  2 h for a full copy, then the rclone container is removed).
+- Never silent: archiving on with a `BACKUP_…` line empty, a send the bucket refuses, a full copy that fails
+  (`pg_basebackup` stops after 2 h), a send that has held the lock over 20 minutes — each says « WAL: NOT SENT … » in the log and in
   `/opt/pilotix-wal/.status.json` (`at`, `ok`, `waiting`, `lastSent`, `error`; no secret), which S-07a3's Doctor reads
   to turn red and alert. Disk guard, only when a send failed or cannot work: under 10 % free, the oldest unsent WAL files are dropped (a gap in the
   restore to a minute, said in the log and the status) rather than let the database's disk fill.

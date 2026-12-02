@@ -67,13 +67,28 @@ fail() {
 }
 
 # one run at a time (a slow send must not be overtaken by the next minute's; the guard never deletes a file another
-# run is sending). The nightly full copy waits up to 15 minutes for a send to end, and says so if it cannot
+# run is sending). The nightly full copy has its own lock: it touches other files ($OUT/base, $BACKUPS), so its up to
+# 2 hours never stop the minute's sending. Every rclone call has a time limit (rcl), so no run holds a lock for long;
+# a minute that finds the lock held for over 20 minutes says so (status file, error) instead of leaving in silence
 if command -v flock >/dev/null 2>&1; then # always on the server (Ubuntu); not in Git Bash, where the rehearsal runs once
-  exec 8>"$WAL/.lock"
   if [ "$MODE" = base ]; then
-    flock -w 900 8 || fail "full copy NOT MADE: another sending held the lock for 15 minutes"
+    exec 8>"$WAL/.lock-base"
+    flock -n 8 || fail "full copy NOT MADE: another full copy is still running"
   else
-    flock -n 8 || exit 0
+    exec 8>"$WAL/.lock"
+    if ! flock -n 8; then
+      started=$(cat "$WAL/.running" 2>/dev/null || true)
+      case "$started" in '' | *[!0-9]*) exit 0 ;; esac
+      if [ $(($(date +%s) - started)) -gt "${PILOTIX_WAL_STUCK:-1200}" ]; then
+        msg="a send has held the lock since $(date -u -d "@$started" +%FT%TZ) (over 20 minutes): stuck"
+        echo "WAL: NOT SENT — $msg" >&2
+        status false "$msg"
+        exit 1
+      fi
+      exit 0
+    fi
+    date +%s > "$WAL/.running"
+    trap 'rm -f "$WAL/.running"' EXIT
   fi
 fi
 
@@ -84,7 +99,19 @@ fi
 OUT="$WAL/.out" # sealed files waiting to leave (kept when the send fails: sent again next minute)
 mkdir -p "$OUT"
 seal() { gzip -1 -c "$1" | BACKUP_PASSPHRASE="$PASS" openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -out "$2" -pass env:BACKUP_PASSPHRASE; }
+# rclone in a container for at most $1 seconds ($2: a folder to mount as /data, or empty); past the limit the
+# container itself is removed (stopping the docker client alone would leave it running)
+rcl() {
+  local secs=$1 vol=$2 name="pilotix-wal-rclone-$$-$RANDOM" rc=0
+  shift 2
+  timeout "$secs" docker run --rm --name "$name" ${vol:+-v "$vol:/data"} \
+    -e RCLONE_CONFIG_B2_TYPE=b2 -e RCLONE_CONFIG_B2_ACCOUNT="$KEY_ID" -e RCLONE_CONFIG_B2_KEY="$KEY" \
+    rclone/rclone:1 "$@" || rc=$?
+  if [ "$rc" = 124 ]; then docker rm -f "$name" >/dev/null 2>&1 || true; fi
+  return "$rc"
+}
 # every file of $OUT/<sub> to the bucket's <sub>/ folder; the ones sent are removed from $OUT/<sub>
+# (at most 10 minutes for the minute's WAL, 2 hours for the nightly full copy)
 send() {
   local sub=$1
   if [ -n "$TEST_REMOTE" ]; then
@@ -98,9 +125,9 @@ send() {
     done
     return 0
   fi
-  docker run --rm -v "$OUT/$sub:/data" \
-    -e RCLONE_CONFIG_B2_TYPE=b2 -e RCLONE_CONFIG_B2_ACCOUNT="$KEY_ID" -e RCLONE_CONFIG_B2_KEY="$KEY" \
-    rclone/rclone:1 move /data "b2:$BUCKET/$sub" --no-traverse --quiet
+  local secs=600
+  [ "$sub" = base ] && secs=7200
+  rcl "$secs" "$OUT/$sub" move /data "b2:$BUCKET/$sub" --no-traverse --quiet
 }
 # copies older than 8 days removed from the bucket (only after a new full copy is there, so a restore always has a
 # full copy and every WAL file after it)
@@ -111,8 +138,7 @@ prune() {
   fi
   local sub
   for sub in base wal; do
-    docker run --rm -e RCLONE_CONFIG_B2_TYPE=b2 -e RCLONE_CONFIG_B2_ACCOUNT="$KEY_ID" -e RCLONE_CONFIG_B2_KEY="$KEY" \
-      rclone/rclone:1 delete "b2:$BUCKET/$sub" --min-age 8d --b2-hard-delete --quiet ||
+    rcl 600 "" delete "b2:$BUCKET/$sub" --min-age 8d --b2-hard-delete --quiet ||
       echo "WAL: old copies NOT removed from the bucket (the key needs the deleteFiles right): it grows, nothing is lost" >&2
   done
 }
@@ -151,6 +177,8 @@ if [ "$MODE" = base ]; then
   # the whole data folder as it is now, with the WAL needed to open it (-X fetch): a restore replays the WAL sent
   # after it up to the chosen minute (docs/recovery.md)
   # at most 2 hours (it waits for the last WAL file to be archived: a stuck archive must not hold the lock forever)
+  # (-X fetch: on a very busy database a WAL file can be recycled before it is copied; the run then fails loudly and
+  # the next night tries again — the WAL sent every minute is unaffected)
   # (timeout inside the container: stopping the docker client alone would leave pg_basebackup running there)
   if ! $C exec -T postgres timeout 7200 pg_basebackup -U pilotix -D - -Ft -X fetch -c fast | gzip -1 > "$F" || ! [ -s "$F" ]; then
     rm -f "$F"
@@ -158,12 +186,15 @@ if [ "$MODE" = base ]; then
   fi
   rm -f "$OUT/base"/.*.part 2>/dev/null || true
   P="$OUT/base/.$(basename "$F").part"
-  BACKUP_PASSPHRASE="$PASS" openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$F" -out "$P" -pass env:BACKUP_PASSPHRASE
-  mv "$P" "$OUT/base/$(basename "$F").enc"
-  send base || fail "the bucket did not take the full copy (it waits here; sent again next night)"
+  BACKUP_PASSPHRASE="$PASS" openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$F" -out "$P" -pass env:BACKUP_PASSPHRASE ||
+    { rm -f "$P"; fail "full copy NOT SEALED (openssl; disk full?)"; }
+  mv "$P" "$OUT/base/$(basename "$F").enc" || fail "full copy NOT SEALED (could not rename)"
+  # only the newest full copy is kept on this server, sent or not (the bucket keeps 8 days): a bucket out of reach for
+  # many nights never piles full copies up on the database's disk; an older unsent one is replaced by tonight's
+  find "$OUT/base" -maxdepth 1 -type f -name 'pilotix-base-*.tar.gz.enc' ! -name "$(basename "$F").enc" -delete
+  find "$BACKUPS" -maxdepth 1 -name 'pilotix-base-*.tar.gz' ! -name "$(basename "$F")" -delete
+  send base || fail "the bucket did not take the full copy (it waits here; tonight's replaces it next night)"
   prune
-  # only the newest full copy is kept on this server (the bucket keeps 8 days)
-  find "$BACKUPS" -name 'pilotix-base-*.tar.gz' ! -name "$(basename "$F")" -delete
   echo "WAL: full copy sent ($(basename "$F"), $(du -h "$F" | cut -f1)); copies older than 8 days removed from the bucket"
   exit 0
 fi

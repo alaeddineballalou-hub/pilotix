@@ -86,6 +86,41 @@ check "nothing reached the real test bucket" "0" "$(find "$REMOTE" -type f | wc 
 rm -rf "$GUARD" "$DIR/no-bucket" "$DIR/wal/.out" "$DIR/wal/.status.json" "$DIR/wal/.last-sent"
 check "nothing sent" "0" "$(find "$REMOTE" -type f | wc -l | tr -d ' ')"
 
+echo "== 1d. bucket out of reach night after night: one full copy at most stays on the server (never fills the disk)"
+base_env
+printf 'BACKUP_B2_BUCKET=b\nBACKUP_B2_KEY_ID=k\nBACKUP_B2_KEY=k\nBACKUP_PASSPHRASE=%s\nPG_ARCHIVE_MODE=on\n' "$PASS" >> "$DIR/.env"
+# a made-up « docker compose » that answers pg_basebackup with synthetic bytes: no database, no Docker needed here
+printf '#!/usr/bin/env bash\necho synthetic-full-copy\n' > "$DIR/fake-compose.sh"
+mkdir -p "$DIR/wal/.out/base"
+echo old > "$DIR/wal/.out/base/pilotix-base-2000-01-01.tar.gz.enc" # an older night's copy the bucket never took
+echo old > "$DIR/backups/pilotix-base-2000-01-01.tar.gz"
+touch "$DIR/no-bucket" # a file where the bucket folder should be: every send fails
+for night in 1 2; do
+  PILOTIX_COMPOSE="bash $DIR/fake-compose.sh" PILOTIX_TEST_REMOTE=$DIR/no-bucket bash deploy/wal-ship.sh base >/dev/null 2>&1 &&
+    { echo "  ✗ night $night: it said OK"; FAIL=1; } || true
+done
+check "sealed full copies waiting on the server" "1" "$(find "$DIR/wal/.out/base" -type f -name '*.enc' | wc -l | tr -d ' ')"
+check "the one waiting is tonight's" "pilotix-base-$(date +%F).tar.gz.enc" "$(basename "$(find "$DIR/wal/.out/base" -type f -name '*.enc')")"
+check "clear full copies on the server" "1" "$(find "$DIR/backups" -name 'pilotix-base-*.tar.gz' | wc -l | tr -d ' ')"
+check "the status file says the full copy failed" "false" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/wal/.status.json")"
+
+echo "== 1e. a send stuck holding the lock: the next minutes say so, never silent"
+if command -v flock >/dev/null 2>&1; then
+  echo $(($(date +%s) - 3600)) > "$DIR/wal/.running"
+  flock "$DIR/wal/.lock" sleep 5 &
+  HOLDER=$!
+  sleep 1
+  if ERR=$(bash deploy/wal-ship.sh 2>&1); then echo "  ✗ it said OK"; FAIL=1; else echo "  ✓ it fails: ${ERR:0:90}…"; fi
+  check "the status file says it is stuck" "false" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/wal/.status.json")"
+  echo $(date +%s) > "$DIR/wal/.running"
+  check "held for a short time: quiet (a slow send, not stuck)" "" "$(bash deploy/wal-ship.sh 2>&1)"
+  wait "$HOLDER" || true
+else
+  echo "  - skipped: no flock here (the server always has it)"
+fi
+check "nothing reached the real test bucket (full copies)" "0" "$(find "$REMOTE" -type f | wc -l | tr -d ' ')"
+rm -rf "$DIR/wal/.out" "$DIR/wal/.status.json" "$DIR/wal/.running" "$DIR/backups"/* "$DIR/fake-compose.sh" "$DIR/no-bucket"
+
 echo "== 2. on: PostgreSQL from deploy/docker-compose.yml keeps its change log"
 base_env
 cat >> "$DIR/.env" <<EOF
