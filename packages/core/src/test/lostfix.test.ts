@@ -115,8 +115,10 @@ test('« Changer le motif »: never the agent, a manager on his own team only, a
   const o = await lostOrder(`o.conf_status = 'cancelled'`);
   assert.ok(o, 'the demo has a cancelled order');
   used.push(Number(o.id));
-  // the agent whose rate it is: never
+  // the agent whose rate it is: never — nor the Suivi, the depot
   await assert.rejects(call('confirmation.lostFix', agent, { orderId: Number(o.id), to: 'fake', why: WHY }), /Accès refusé/);
+  for (const who of [EMAILS.conf2, EMAILS.suivi, EMAILS.depot] as const)
+    await assert.rejects(call('confirmation.lostFix', await as(who), { orderId: Number(o.id), to: 'fake', why: WHY }), /Accès refusé/, who);
   // why: 3 words at least
   await assert.rejects(call('confirmation.lostFix', owner, { orderId: Number(o.id), to: 'fake', why: 'non' }), /3 mots/);
   await assert.rejects(call('confirmation.lostFix', owner, { orderId: Number(o.id), to: 'fake', why: '   ' }), /3 mots/);
@@ -176,6 +178,47 @@ test('a landing page’s order: Meta’s fake follows the new reason (marked as 
   await call('confirmation.lostFix', owner, { orderId: Number(o.id), to: 'price', why: WHY });
   assert.deepEqual(await q(), ['skipped']);
   assert.deepEqual(await marks(), [true]);
+});
+
+test('only the change that lost the order is corrected; never an exchange; the window says which orders can change', async () => {
+  const owner = await as(EMAILS.vendeur);
+  // an order whose status says « Annulée » but whose last change says something else: nothing is written over
+  const c = (await db.query(
+    `SELECT o.id FROM orders o WHERE o.conf_status = 'confirmed' AND NOT o.is_exchange AND o.shipped_at IS NULL AND (o.follow_status IS NULL OR o.follow_status IN ('to_prepare', 'prepared'))
+        AND (SELECT e.to_value FROM order_events e WHERE e.order_id = o.id AND e.kind = 'conf_status' ORDER BY e.at DESC, e.id DESC LIMIT 1) = 'confirmed'
+      ORDER BY o.id DESC LIMIT 1`,
+  ))[0];
+  assert.ok(c, 'the demo has a confirmed order not sent yet');
+  await db.query(`UPDATE orders SET conf_status = 'cancelled' WHERE id = $1`, [c.id]);
+  const ev0 = await lastConf(Number(c.id));
+  await assert.rejects(call('confirmation.lostFix', owner, { orderId: Number(c.id), to: 'fake', why: WHY }), /pas de changement de statut à corriger/);
+  assert.deepEqual(await lastConf(Number(c.id)), ev0, 'its last change is untouched');
+  const rows: any = await call('confirmation.confirmeesOrders', owner, { ...KF30, set: 'cancelled', limit: 2000 });
+  const mine = rows.rows.find((r: any) => Number(r.id) === Number(c.id));
+  if (mine) assert.equal(mine.lost.fix, false, 'no button on it');
+  assert.ok(rows.rows.some((r: any) => r.lost?.fix === true), 'the other lost orders have it');
+  // an exchange: never in these numbers, never changed here
+  const x = await lostOrder(`o.conf_status = 'cancelled'`, [Number(c.id)]);
+  assert.ok(x);
+  await db.query(`UPDATE orders SET is_exchange = true WHERE id = $1`, [x.id]);
+  await assert.rejects(call('confirmation.lostFix', owner, { orderId: Number(x.id), to: 'fake', why: WHY }), /échange/);
+  await db.query(`UPDATE orders SET is_exchange = false WHERE id = $1`, [x.id]);
+});
+
+test('« ↶ Annuler » after a new reason: the order goes back as before the cancel, its status and its change agree', async () => {
+  const owner = await as(EMAILS.vendeur);
+  const o = await lostOrder(`o.conf_status = 'cancelled'`);
+  assert.ok(o);
+  await call('confirmation.lostFix', owner, { orderId: Number(o.id), to: 'wrong_number', why: WHY });
+  const ev = await lastConf(Number(o.id));
+  assert.equal(ev.to_value, 'wrong_number');
+  // (the owner undoes any change, named by its id)
+  await call('orders.undo', owner, { id: Number(o.id), eventId: Number(ev.id) });
+  const row = (await db.query(`SELECT conf_status FROM orders WHERE id = $1`, [o.id]))[0];
+  assert.equal(row.conf_status, ev.from_value, 'back to what it was before it was lost');
+  assert.equal((await db.query(`SELECT count(*)::int AS n FROM order_events WHERE id = $1`, [ev.id]))[0].n, 0, 'the change is gone');
+  // the history still says who changed the reason, and why
+  assert.equal((await db.query(`SELECT count(*)::int AS n FROM order_events WHERE order_id = $1 AND kind = 'note' AND note LIKE 'Motif changé%'`, [o.id]))[0].n, 1);
 });
 
 test('« Client ne répond pas » written by hand reads as « Ne répond pas », as the calls with no answer', () => {

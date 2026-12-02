@@ -7,9 +7,9 @@
 // « Changer le motif » (the owner, 2 Dec 2026: « HERE WE CAN PRESS AS WELL AND CHANGE IT TO ANOTHER REASON », then
 // « AS YOU SAY »): in the window, a lost order's status is a button — a small menu under it on a computer (choice 1), a
 // sheet from the bottom on a phone (choice 5): Client annule (his reason), Ne répond pas, Fake; why is always asked.
-import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CSSProperties, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CONF_MOVES, LOST_FIX_CLIENT, LOST_FIX_FAKE, type LostFix, whyOk } from '@pilotix/shared';
+import { LOST_FIX_CLIENT, LOST_FIX_FAKE, type LostFix, whyOk } from '@pilotix/shared';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -138,9 +138,8 @@ function fixOf(l: NonNullable<Row['lost']>): LostFix | null {
   if (l.type === 'client') return (LOST_FIX_CLIENT as readonly string[]).includes(l.reason) ? (l.reason as LostFix) : null;
   return null;
 }
-/** a lost order whose reason may change: cancelled or a fake, never a cart's or a duplicate, never sent (as fixLost) */
-const canFix = (r: Row) =>
-  !!r.lost && ['cancelled', 'fake', 'wrong_number'].includes(r.confStatus) && r.lost.type !== 'cart' && r.lost.type !== 'duplicate' && (!r.followStatus || (CONF_MOVES.openFollow as readonly string[]).includes(r.followStatus));
+/** a lost order whose reason may change — the server says so (confirmation.ts › fixable, fixLost's own rule) */
+const canFix = (r: Row) => !!r.lost?.fix;
 type Fixing = { r: Row; seller: Seller | null; el: HTMLElement };
 
 // ---------------------------------------------------------------- the numbers, the bubble, the window
@@ -355,8 +354,13 @@ function Window({ base, sub, line, set: first, onClose }: { base: Base; sub: str
     setKind(null);
     setLimit(30);
   };
-  // an order opened from the window shows over it (confirmation.css): Échap closes the order first, the reason's menu too
-  const close = () => (fix ? setFix(null) : document.querySelector('.oc-drawer, .pxp-order') ? closeModal() : onClose());
+  // an order opened from the window shows over it (confirmation.css): Échap closes the order first. (One function for
+  // the window's whole life: its Modal subscribes Échap and puts the focus on its first button each time it changes.)
+  const fixRef = useRef(fix);
+  fixRef.current = fix;
+  const doneRef = useRef(onClose);
+  doneRef.current = onClose;
+  const close = useCallback(() => (fixRef.current ? setFix(null) : document.querySelector('.oc-drawer, .pxp-order') ? closeModal() : doneRef.current()), []);
   return (
     <Modal
       sheet
@@ -503,6 +507,21 @@ function FixReason({ fix, onClose }: { fix: Fixing; onClose: () => void }) {
   const [to, setTo] = useState<LostFix | null>(null);
   const [why, setWhy] = useState('');
   const anchor = useMemo(() => ({ current: fix.el }), [fix.el]);
+  const box = useRef<HTMLDivElement>(null);
+  // Échap closes this menu only, never the window under it (its own Échap listens on the window too)
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', k, true);
+    return () => window.removeEventListener('keydown', k, true);
+  }, [onClose]);
+  // the keyboard starts on the first reason it can pick
+  useEffect(() => {
+    if (!phone) box.current?.querySelector<HTMLElement>('.px-cfx-o:not(:disabled)')?.focus({ preventScroll: true });
+  }, [phone]);
   const m = useMutation({
     // in the order's own store (« Tous les vendeurs »: the seller of the line)
     mutationFn: (i: In<'confirmation.lostFix'>) => rpc('confirmation.lostFix', i, fix.seller),
@@ -544,7 +563,7 @@ function FixReason({ fix, onClose }: { fix: Fixing; onClose: () => void }) {
     );
   return (
     <Float anchor={anchor} onClose={onClose} className="px-cfx" minWidth={320} maxHeight={640}>
-      <div role="dialog" aria-label={t('confirmation.cfo.fix.title')}>
+      <div ref={box} role="dialog" aria-label={t('confirmation.cfo.fix.title')}>
         <div className="px-cfx-hd">
           <b>{t('confirmation.cfo.fix.title')}</b>
           <small dir="auto">

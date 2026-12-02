@@ -1221,12 +1221,12 @@ async function cfLeads(ctx: Ctx, i: z.infer<typeof CfInput>) {
     .filter((o) => (agency ? o.agencyId === agency.id : inView(o.agentId, o.agencyId)));
   // each order's products, and its last confirmation change: when, and its note (the reason of a cancel, a fake…)
   const prods = new Map<number, { id: number; name: string }[]>();
-  const last = new Map<number, { note: string | null; at: string }>();
+  const last = new Map<number, { note: string | null; at: string; to: string | null }>();
   const ids = O.map((o) => o.id);
   for (let k = 0; k < ids.length; k += 1000) {
     const part = ids.slice(k, k + 1000);
-    for (const e of await ctx.db.query(`SELECT DISTINCT ON (order_id) order_id, note, at FROM order_events WHERE kind = 'conf_status' AND order_id = ANY($1) ORDER BY order_id, at DESC, id DESC`, [part]))
-      last.set(num(e.order_id), { note: e.note ?? null, at: iso(e.at) });
+    for (const e of await ctx.db.query(`SELECT DISTINCT ON (order_id) order_id, note, at, to_value FROM order_events WHERE kind = 'conf_status' AND order_id = ANY($1) ORDER BY order_id, at DESC, id DESC`, [part]))
+      last.set(num(e.order_id), { note: e.note ?? null, at: iso(e.at), to: e.to_value ?? null });
     for (const r of await ctx.db.query(`SELECT DISTINCT i.order_id, p.id, p.name FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = ANY($1) ORDER BY i.order_id, p.id`, [part])) {
       const o = num(r.order_id);
       if (!prods.has(o)) prods.set(o, []);
@@ -1245,7 +1245,8 @@ async function cfLeads(ctx: Ctx, i: z.infer<typeof CfInput>) {
     const note = last.get(o.id)?.note ?? null;
     const lead = leadOf(o.status, note);
     const atk = lead === 'attack' ? attackOf(o.status, note) : null;
-    return { ...o, note, at: last.get(o.id)?.at ?? null, lead, fake: atk === 'fake' || atk === 'wrong' };
+    // (lastTo: the status its last change gave — « Changer le motif » corrects that change only when it lost the order)
+    return { ...o, note, at: last.get(o.id)?.at ?? null, lastTo: last.get(o.id)?.to ?? null, lead, fake: atk === 'fake' || atk === 'wrong' };
   });
   type Ld = (typeof L)[number];
   // the lines of the table: per product (one agent, an agency, « Par produit »), per team (the owner), else per agent
@@ -1448,7 +1449,9 @@ async function confirmeesOrders(ctx: Ctx, i: z.infer<typeof CfOrdersInput>) {
     count: pick.length,
     rows: page.map((o) => {
       const r = info.get(o.id) ?? {};
-      const lost = lostLead(o) ? { ...lostKind(o.status, o.note, o.came), note: teamNote(o.note), asked: CONF_NEEDS_WHY.includes(o.status as ConfStatus) && !AUTO_NO_ANSWER.test(o.note ?? '') } : null;
+      const lk = lostLead(o) ? lostKind(o.status, o.note, o.came) : null;
+      // (fix: « Changer le motif » can correct it — the window's button, fixLost's own rule)
+      const lost = lk ? { ...lk, note: teamNote(o.note), asked: CONF_NEEDS_WHY.includes(o.status as ConfStatus) && !AUTO_NO_ANSWER.test(o.note ?? ''), fix: fixable(o.status, lk.type, o.lastTo, o.follow) } : null;
       return {
         id: o.id,
         ref: String(r.ref ?? ''),
@@ -1495,6 +1498,15 @@ const FIX_WORDS: Record<LostFix, string> = {
   fake: 'Fausse commande',
   wrong_number: 'Faux numéro',
 };
+/** the statuses « Changer le motif » corrects (a duplicate stays a duplicate) */
+const FIX_FROM: readonly string[] = ['cancelled', 'fake', 'wrong_number'];
+/**
+ * May a lost order's reason change (the window's button, fixLost's own rule): cancelled or a fake, never a cart's,
+ * never sent, and its last change of status is the one that lost it (that change is what gets corrected).
+ */
+function fixable(status: string, type: string, lastTo: string | null, follow: string | null): boolean {
+  return FIX_FROM.includes(status) && type !== 'cart' && type !== 'duplicate' && lastTo === status && (follow === null || (CONF_MOVES.openFollow as readonly string[]).includes(follow));
+}
 /** the reason an order was lost for, as « Changer le motif » names it (null: none of its choices) */
 function fixOf(l: { type: string; reason: string }): LostFix | null {
   if (l.type === 'noAnswer') return 'no_answer';
@@ -1522,11 +1534,14 @@ export async function fixLost(ctx: Ctx, i: z.infer<typeof LostFixInput>) {
     const o = (await tx.query(`SELECT o.id, o.ref, o.conf_status, o.follow_status, o.shipped_at, o.came, o.landing_id, o.conversation_id, o.is_exchange FROM orders o WHERE o.id = $1${statsSql(ctx, 'o')} FOR UPDATE`, [i.orderId]))[0];
     if (!o) throw bad('Commande introuvable dans vos statistiques');
     const from = String(o.conf_status);
-    if (!['cancelled', 'fake', 'wrong_number'].includes(from)) throw bad(`${o.ref} n’est pas une commande annulée ou fake`);
+    if (!FIX_FROM.includes(from)) throw bad(`${o.ref} n’est pas une commande annulée ou fake`);
+    // an exchange is never in these numbers (the stats read « sales »)
+    if (o.is_exchange) throw bad(`${o.ref} est un échange : son motif ne se change pas ici`);
     if (CART_CAME.includes(String(o.came ?? ''))) throw bad(`${o.ref} vient d’un panier abandonné : elle reste « Panier abandonné »`);
     if (o.shipped_at || (o.follow_status && !(CONF_MOVES.openFollow as readonly string[]).includes(String(o.follow_status)))) throw bad(`${o.ref} est déjà partie chez la société de livraison`);
-    const ev = (await tx.query(`SELECT id, note FROM order_events WHERE order_id = $1 AND kind = 'conf_status' ORDER BY at DESC, id DESC LIMIT 1`, [o.id]))[0];
-    if (!ev) throw bad(`${o.ref} n’a pas de changement de statut à corriger`);
+    const ev = (await tx.query(`SELECT id, note, to_value FROM order_events WHERE order_id = $1 AND kind = 'conf_status' ORDER BY at DESC, id DESC LIMIT 1`, [o.id]))[0];
+    // the change corrected is the one that lost it: never another one (a confirmation, a call) written over
+    if (!ev || ev.to_value !== from) throw bad(`${o.ref} n’a pas de changement de statut à corriger`);
     const was = lostKind(from, ev.note ?? null, o.came ?? null);
     if (was.type === 'cart') throw bad(`${o.ref} vient d’un panier abandonné : elle reste « Panier abandonné »`);
     if (fixOf(was) === i.to) throw bad(`C’est déjà le motif de ${o.ref}`);
