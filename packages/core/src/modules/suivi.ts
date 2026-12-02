@@ -1,5 +1,5 @@
 // Suivi des livraisons: alerts, treated alerts, delivered, cancelled parcels, swaps and claims (réclamations) to couriers / livreurs.
-import { ADMIN_LIMITS, CALL_TEAM, isShopManager, ORDER_TEAM, SUIVI_MANAGERS } from '@pilotix/shared';
+import { ADMIN_LIMITS, CALL_TEAM, isShopManager, ORDER_LIMITS, ORDER_TEAM, SUIVI_MANAGERS } from '@pilotix/shared';
 import type { Order, Page } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
@@ -2218,7 +2218,7 @@ export const suiviProcs = {
    * Bloqués: what the agent did for a parcel without news — « relancé » (the company or the livreur, by phone),
    * « réclamation » (a claim « en retard », through the API when the company has one) or « client rappelé ».
    */
-  'suivi.stuckDone': proc(['suivi'], z.object({ id, action: z.enum(['relance', 'claim', 'client']), note: z.string().max(1000).nullable().optional() }), async (ctx, i) => {
+  'suivi.stuckDone': proc(['suivi'], z.object({ id, action: z.enum(['relance', 'claim', 'client']), note: z.string().max(ORDER_LIMITS.statusNoteMax).nullable().optional() }), async (ctx, i) => {
     const s = (await stuckParcels(ctx, [i.id])).get(i.id);
     if (!s) throw bad('Ce colis n’est pas bloqué');
     const me = ctx.session.profile.id;
@@ -2281,7 +2281,7 @@ export const suiviProcs = {
       outcome: z.enum(['resolved', 'lost']),
       motif: z.string().max(40),
       date: z.string().max(20).nullable().optional(),
-      note: z.string().max(1000).nullable().optional(),
+      note: z.string().max(ORDER_LIMITS.statusNoteMax).nullable().optional(),
       /** « Perdu » before the calls, with a reason (the note) */
       early: z.boolean().optional(),
       /** (before 1 Dec 2026: « Résolu » could skip the réclamation; now it always goes first — kept for older pages) */
@@ -2529,7 +2529,7 @@ export const suiviProcs = {
     z.object({
       id,
       action: z.enum(['cancel', 'delivered', 'realert']),
-      note: z.string().max(1000).nullable().optional(),
+      note: z.string().max(ORDER_LIMITS.statusNoteMax).nullable().optional(),
       /** « Client annule » on an alert: the customer said it himself (always allowed), or before the tries (a reason, « annulé trop tôt ») */
       by: z.enum(['client', 'early']).optional(),
     }),

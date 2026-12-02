@@ -5,6 +5,7 @@
 // livraison »): the réclamation always goes first, no box to skip it; the company not taking it keeps the alert (the
 // server says why).
 import type { Order } from '@pilotix/shared';
+import { ORDER_LIMITS } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rpc } from '../../lib/backend';
@@ -146,7 +147,7 @@ export function Traiter({ o, reason, tries, own, onClose, start }: { o: Order; r
           )}
           <label className="tr-field">
             <span>{early ? t('suivi.tries.whyLabel') : t('suivi.tr.note')}</span>
-            <textarea rows={2} maxLength={1000} value={note} placeholder={early ? t('suivi.tries.whyPh') : ''} onChange={(e) => setNote(e.target.value)} />
+            <textarea rows={2} maxLength={ORDER_LIMITS.statusNoteMax} value={note} placeholder={early ? t('suivi.tries.whyPh') : ''} onChange={(e) => setNote(e.target.value)} />
             {early && <small className="muted">{t('suivi.tries.earlyNote')}</small>}
           </label>
           {/* the réclamation always goes (no box to skip it), and how: its API, the message to send, our livreur */}

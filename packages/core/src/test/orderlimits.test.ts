@@ -20,6 +20,7 @@ test('ORDER_LIMITS keeps the limits the server always had', () => {
     communeMax: 120,
     addressMax: 300,
     statusNoteMax: 1000,
+    orderNoteMax: 1000,
     tryMax: 30,
   });
 });

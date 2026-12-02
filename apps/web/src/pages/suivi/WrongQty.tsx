@@ -4,6 +4,7 @@
 // sends it to the delivery company. The fault goes to the Dépôt, which is asked to recount the product (Dépôt › Erreurs
 // de livraison); the order's pieces and price change when the company accepts (core › parcels.ts › wrongQty).
 import type { Order } from '@pilotix/shared';
+import { PARCEL_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -185,7 +186,7 @@ export function WrongQty({ o, company, onClose }: { o: Order; company: string; o
       </ul>
       <label className="field">
         <span className="lab">{t('suivi.wq.note')}</span>
-        <input value={note} maxLength={500} placeholder={t('suivi.wq.notePh')} onChange={(e) => setNote(e.target.value)} />
+        <input value={note} maxLength={PARCEL_LIMITS.wrongQtyNoteMax} placeholder={t('suivi.wq.notePh')} onChange={(e) => setNote(e.target.value)} />
       </label>
       {bad && missing > 0 && <p className="svc-err">{bad}</p>}
     </Modal>

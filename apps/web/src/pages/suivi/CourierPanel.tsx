@@ -3,7 +3,7 @@
 // price, home ↔ stop desk, address, phone — sent to ZR and applied to the order once ZR accepts. Computer: a card in
 // the order and a dialog; phone: a block of the parcel page and a sheet with big tiles.
 import type { Order } from '@pilotix/shared';
-import { communeListOf } from '@pilotix/shared';
+import { communeListOf, ORDER_LIMITS, PARCEL_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -240,7 +240,7 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
           ) : (
             <>
               <Field label={t('suivi.courier.commune')}>
-                <input list="pxz-communes" value={f.commune} maxLength={120} onChange={(e) => f.setCommune(e.target.value)} />
+                <input list="pxz-communes" value={f.commune} maxLength={ORDER_LIMITS.communeMax} onChange={(e) => f.setCommune(e.target.value)} />
                 <datalist id="pxz-communes">
                   {f.communes.map((c) => (
                     <option key={c.code} value={c.fr} label={c.before ? t('common.communeBefore', { name: c.before.fr }) : undefined} />
@@ -248,7 +248,7 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
                 </datalist>
               </Field>
               <Field label={t('suivi.courier.address')} wide>
-                <input value={f.address} maxLength={300} onChange={(e) => f.setAddress(e.target.value)} />
+                <input value={f.address} maxLength={ORDER_LIMITS.addressMax} onChange={(e) => f.setAddress(e.target.value)} />
               </Field>
             </>
           )}
@@ -261,10 +261,10 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
         <>
           <div className="grid2">
             <Field label={t('suivi.courier.phone')}>
-              <input type="tel" inputMode="tel" value={f.phone} maxLength={30} onChange={(e) => f.setPhone(e.target.value)} />
+              <input type="tel" inputMode="tel" value={f.phone} maxLength={PARCEL_LIMITS.changePhoneMax} onChange={(e) => f.setPhone(e.target.value)} />
             </Field>
             <Field label={t('suivi.courier.phone2')}>
-              <input type="tel" inputMode="tel" value={f.phone2} maxLength={30} onChange={(e) => f.setPhone2(e.target.value)} />
+              <input type="tel" inputMode="tel" value={f.phone2} maxLength={PARCEL_LIMITS.changePhoneMax} onChange={(e) => f.setPhone2(e.target.value)} />
             </Field>
           </div>
           <p className="muted small">
@@ -276,7 +276,7 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
       )}
       {kind !== 'phone' && !info.direct && info.modificationLimit != null && <p className="muted small">{t('suivi.courier.quotaMod', { n: info.modifications ?? 0, max: info.modificationLimit })}</p>}
       <Field label={t('suivi.courier.note')}>
-        <input value={f.note} maxLength={500} placeholder={t('suivi.courier.notePh')} onChange={(e) => f.setNote(e.target.value)} />
+        <input value={f.note} maxLength={PARCEL_LIMITS.changeNoteMax} placeholder={t('suivi.courier.notePh')} onChange={(e) => f.setNote(e.target.value)} />
       </Field>
       <BackOnRoad o={o} name={name} />
     </Modal>
@@ -448,11 +448,11 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
             <>
               <label className="pxk-q">
                 <b>{t('suivi.courier.commune')}</b>
-                <input className="pxk-in" list="pxz-communes-ph" value={f.commune} maxLength={120} onChange={(e) => f.setCommune(e.target.value)} />
+                <input className="pxk-in" list="pxz-communes-ph" value={f.commune} maxLength={ORDER_LIMITS.communeMax} onChange={(e) => f.setCommune(e.target.value)} />
               </label>
               <label className="pxk-q">
                 <b>{t('suivi.courier.address')}</b>
-                <textarea className="pxk-in" rows={2} value={f.address} maxLength={300} onChange={(e) => f.setAddress(e.target.value)} />
+                <textarea className="pxk-in" rows={2} value={f.address} maxLength={ORDER_LIMITS.addressMax} onChange={(e) => f.setAddress(e.target.value)} />
               </label>
             </>
           )}
@@ -469,12 +469,12 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
             </label>
             <label>
               {t('suivi.courier.commune')}
-              <input className="pxk-in" list="pxz-communes-ph" value={f.commune} maxLength={120} onChange={(e) => f.setCommune(e.target.value)} />
+              <input className="pxk-in" list="pxz-communes-ph" value={f.commune} maxLength={ORDER_LIMITS.communeMax} onChange={(e) => f.setCommune(e.target.value)} />
             </label>
           </div>
           <label className="pxk-q">
             <b>{t('suivi.courier.address')}</b>
-            <textarea className="pxk-in" rows={2} value={f.address} maxLength={300} placeholder={t('suivi.courier.ph.addressPh')} onChange={(e) => f.setAddress(e.target.value)} />
+            <textarea className="pxk-in" rows={2} value={f.address} maxLength={ORDER_LIMITS.addressMax} placeholder={t('suivi.courier.ph.addressPh')} onChange={(e) => f.setAddress(e.target.value)} />
           </label>
           {priceToo}
         </>
@@ -489,11 +489,11 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
         <>
           <label className="pxk-q">
             <b>{t('suivi.courier.phone')}</b>
-            <input className="pxk-in" type="tel" inputMode="tel" autoComplete="off" value={f.phone} maxLength={30} onChange={(e) => f.setPhone(e.target.value)} />
+            <input className="pxk-in" type="tel" inputMode="tel" autoComplete="off" value={f.phone} maxLength={PARCEL_LIMITS.changePhoneMax} onChange={(e) => f.setPhone(e.target.value)} />
           </label>
           <label className="pxk-q">
             <b>{t('suivi.courier.phone2')}</b>
-            <input className="pxk-in" type="tel" inputMode="tel" autoComplete="off" value={f.phone2} maxLength={30} onChange={(e) => f.setPhone2(e.target.value)} />
+            <input className="pxk-in" type="tel" inputMode="tel" autoComplete="off" value={f.phone2} maxLength={PARCEL_LIMITS.changePhoneMax} onChange={(e) => f.setPhone2(e.target.value)} />
           </label>
           <p className="pxk-info ok">
             <Icon name="check" /> {t('suivi.courier.phoneNow', { name })}
@@ -515,7 +515,7 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
             );
           })}
         </div>
-        <input className="pxk-in" value={f.note} maxLength={500} placeholder={t('suivi.courier.notePh')} aria-label={t('suivi.courier.note')} onChange={(e) => f.setNote(e.target.value)} />
+        <input className="pxk-in" value={f.note} maxLength={PARCEL_LIMITS.changeNoteMax} placeholder={t('suivi.courier.notePh')} aria-label={t('suivi.courier.note')} onChange={(e) => f.setNote(e.target.value)} />
       </fieldset>
 
       <div className="pxk-quota">
@@ -811,7 +811,7 @@ function CourierActions({ o, d }: { o: Order; d: Info }) {
       </div>
       {open && (
         <div className="pxz-xform">
-          <textarea rows={2} maxLength={250} value={text} placeholder={t(`suivi.courier.act.ph_${open}`)} onChange={(e) => setText(e.target.value)} />
+          <textarea rows={2} maxLength={PARCEL_LIMITS.actionTextMax} value={text} placeholder={t(`suivi.courier.act.ph_${open}`)} onChange={(e) => setText(e.target.value)} />
           <div className="pxz-acts">
             <button type="button" className="btn small primary" disabled={busy || (open === 'note' && !text.trim())} onClick={send}>
               {t('suivi.courier.act.send', { name })}

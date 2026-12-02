@@ -2,7 +2,7 @@
 // the SMS it sent the customer, its livreur, the customer's return risk, and modification requests — price, home ↔
 // stop desk, address / commune, phone — sent to the courier, followed, and applied to the order once the courier
 // accepts. In the browser preview the courier is simulated from Pilotix's own data.
-import { CourierKind, FOLLOW_DELIVERED, FOLLOW_FINAL, FollowStatus, normalizePhone, ORDER_TEAM, origOf, PARCEL_TEAM, WILAYAS } from '@pilotix/shared';
+import { CourierKind, FOLLOW_DELIVERED, FOLLOW_FINAL, FollowStatus, normalizePhone, ORDER_LIMITS, ORDER_TEAM, origOf, PARCEL_LIMITS, PARCEL_TEAM, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { word } from '../couriers/demo';
 import { KINDS } from '../couriers/kinds';
@@ -376,11 +376,11 @@ const ChangeIn = z.object({
   stopdesk: z.boolean().optional(),
   stopdeskId: id.nullable().optional(),
   wilayaId: z.number().int().min(1).max(69).optional(),
-  commune: z.string().trim().max(120).optional(),
-  address: z.string().trim().max(300).optional(),
-  phone: z.string().trim().max(30).optional(),
-  phone2: z.string().trim().max(30).nullable().optional(),
-  note: z.string().trim().max(500).nullable().optional(),
+  commune: z.string().trim().max(ORDER_LIMITS.communeMax).optional(),
+  address: z.string().trim().max(ORDER_LIMITS.addressMax).optional(),
+  phone: z.string().trim().max(PARCEL_LIMITS.changePhoneMax).optional(),
+  phone2: z.string().trim().max(PARCEL_LIMITS.changePhoneMax).nullable().optional(),
+  note: z.string().trim().max(PARCEL_LIMITS.changeNoteMax).nullable().optional(),
 });
 
 /** Sends one modification request (amount, place, phone) to the courier. */
@@ -472,7 +472,7 @@ const WrongQtyIn = z.object({
   items: z.array(z.object({ id, qty: z.number().int().min(0).max(100_000) })).min(1).max(100),
   /** what the courier collects now (Pilotix proposes the total less the missing pieces; the agent can change it) */
   amount: z.number().int().min(0).max(10_000_000),
-  note: z.string().trim().max(500).nullable().optional(),
+  note: z.string().trim().max(PARCEL_LIMITS.wrongQtyNoteMax).nullable().optional(),
 });
 
 /**
@@ -610,7 +610,7 @@ export const parcelsProcs = {
   'parcel.changeSync': proc([...PARCEL_TEAM], z.object({ orderId: id.optional() }), async (ctx, i) => syncChanges(ctx, i.orderId)),
 
   /** Asks the courier for a return, a new delivery try, or leaves a note for its agents (from Pilotix, no courier site). */
-  'parcel.action': proc(['suivi'], z.object({ orderId: id, action: z.enum(['askReturn', 'retry', 'note']), text: z.string().trim().max(250).default('') }), async (ctx, i) =>
+  'parcel.action': proc(['suivi'], z.object({ orderId: id, action: z.enum(['askReturn', 'retry', 'note']), text: z.string().trim().max(PARCEL_LIMITS.actionTextMax).default('') }), async (ctx, i) =>
     withActionLock(ctx.db, `parcelaction:${i.orderId}`, ctx.session.profile.id, 'Une demande est déjà en cours pour ce colis', async () => {
       const o = await parcelOf(ctx.db, i.orderId);
       const caps = capsOf(o);

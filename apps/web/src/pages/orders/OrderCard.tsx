@@ -1,6 +1,6 @@
 import { OrderNotes } from './OrderNotes';
 // The order card of the original app: a drawer on the right with Client, Produits, Livraison, Historique and every action.
-import { API_COURIER_KINDS, canSetFollow, CANCEL_REASONS, CONF_NEEDS_WHY, WHY_MIN_WORDS, whyOk, CONF_DONE_BAD, CONF_TONE, FAKE_REASONS, CONF_NEEDS_DATE, CONF_NEEDS_REASON, ConfStatus, FAIL_REASONS, FOLLOW_FINAL, FOLLOW_STATUSES, FollowStatus, Order, OrderEvent, RETURN_REASONS, CONF_CONFIRMED, FOLLOW_DELIVERED } from '@pilotix/shared';
+import { API_COURIER_KINDS, canSetFollow, CANCEL_REASONS, CONF_NEEDS_WHY, WHY_MIN_WORDS, whyOk, CONF_DONE_BAD, CONF_TONE, FAKE_REASONS, CONF_NEEDS_DATE, CONF_NEEDS_REASON, ConfStatus, FAIL_REASONS, FOLLOW_FINAL, FOLLOW_STATUSES, FollowStatus, Order, ORDER_LIMITS, OrderEvent, RETURN_REASONS, CONF_CONFIRMED, FOLLOW_DELIVERED } from '@pilotix/shared';
 import { WhyBox } from '../confirmation/WhyBox';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useEffect, useMemo, useState } from 'react';
@@ -804,10 +804,10 @@ function ActionPanel({ o, panel, busy, companies, onCancel, run, onSendAfter }: 
         )}
         {needsWhy ? (
           // a cancel or a fake says why, in a few words (the owner, 1 Dec 2026)
-          <WhyBox fake={panel.status === 'fake'} note={note} onNote={setNote} max={1000} />
+          <WhyBox fake={panel.status === 'fake'} note={note} onNote={setNote} max={ORDER_LIMITS.statusNoteMax} />
         ) : (
           <Field label={t('common.note')}>
-            <input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder={needsDate ? t('orders.card.notePh') : t('orders.card.detail')} />
+            <input value={note} maxLength={ORDER_LIMITS.statusNoteMax} onChange={(e) => setNote(e.target.value)} placeholder={needsDate ? t('orders.card.notePh') : t('orders.card.detail')} />
           </Field>
         )}
       </>

@@ -2,6 +2,7 @@
 // the customer, then says what he did: « Relancé », « Réclamation » (a claim « en retard », through the company's
 // API when it has one, else the message to send) or « Client rappelé ». 2 days later without news: a claim by itself.
 import type { Order } from '@pilotix/shared';
+import { ORDER_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -121,7 +122,7 @@ export function StuckDialog({ o, s, own, onClose, onDone }: { o: Order; s?: Stuc
       {act === 'claim' && <p className="pxk-info">{t('suivi.stuck.claimHint')}</p>}
       <label className="tr-field">
         <span>{t('suivi.tr.note')}</span>
-        <textarea rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('suivi.stuck.notePh')} />
+        <textarea rows={2} maxLength={ORDER_LIMITS.statusNoteMax} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('suivi.stuck.notePh')} />
       </label>
     </Modal>
   );

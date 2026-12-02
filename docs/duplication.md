@@ -435,10 +435,21 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   **Differs, kept (web narrower than the server on purpose):** the order panel's short note box
   (`confirmation/Detail.tsx` « note (optionnel) », 300) and `WhyBox`'s default 300 (`Detail.tsx`, `PhoneList.tsx`) send
   `orders.setConf › note`, which the server takes up to 1000; the panel keeps its shorter box. The cancel message in
-  `AttemptMessage.tsx` stops at 900 (server 1000): room left for the reactivation link added to it. Not Confirmation:
-  `orders/OrderCard.tsx` passes `WhyBox max={1000}` by hand (next slice).
-- Still hand-written (≈205 attributes, task C-06f2, next slices): `ads/*`, `caisse/*`, `depot/*`, `platform/*`, `suivi/*`
-  and other pages; each is checked against its procedure's zod schema page by page.
+  `AttemptMessage.tsx` stops at 900 (server 1000): room left for the reactivation link added to it.
+- ~~Suivi (`web/pages/suivi/*`) and the order card (`web/pages/orders/*`)~~ **done (C-06f2b1)**: the courier change form
+  (commune `ORDER_LIMITS.communeMax`, address `addressMax`; phone and second phone 30, note 500), the parcel action text
+  250 and the « wrong quantity » note 500 live once in `shared/parcel-limits.ts › PARCEL_LIMITS` (+ `ORDER_LIMITS`); read by
+  `core/modules/parcels.ts` (`ChangeIn`, `WrongQtyIn`, `parcel.action`) and `CourierPanel.tsx`, `WrongQty.tsx`. The
+  status note 1000 (`ORDER_LIMITS.statusNoteMax`) is now also read by `orders.ts › FollowInput`, `suivi.ts › suivi.act`,
+  `suivi.resolve`, `suivi.stuckDone` and `Stuck.tsx`, `Traiter.tsx`, `OrderCard.tsx` (the status panel and its
+  `WhyBox max`); the note saved on its own 1000 (`ORDER_LIMITS.orderNoteMax`) by `orders.ts › OrderNoteInput`
+  (`orders.note`, `sav.orderNote`) and `PhoneSuivi.tsx`, `OrderNotes.tsx`. Same limits, no mismatch; pinned by
+  `core/test/parcellimits.test.ts` and `orderlimits.test.ts`.
+  **Differs, kept (web narrower than the server on purpose):** « annulé trop tôt » reason box (`suivi/PhoneSuivi.tsx ›
+  CancelSheet`, 500) sends `suivi.act › note` (server 1000); the promo code box (`orders/PromoField.tsx`, 20) sends
+  `promo.check › code` and `OrderInput › promoCode` (server 30; Pilotix codes look like « BJ-7K3P »).
+- Still hand-written (≈180 attributes, task C-06f2b2, next slices): `ads/*`, `caisse/*`, `depot/*`, `platform/*` and
+  the other pages; each is checked against its procedure's zod schema page by page.
 
 ## 9. Couriers and geography
 

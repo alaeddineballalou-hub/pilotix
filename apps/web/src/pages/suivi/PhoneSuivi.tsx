@@ -4,6 +4,7 @@ import { OrderNotes } from '../orders/OrderNotes';
 // a tap opens the parcel full screen: the alert and what to do, call / message, the open réclamation,
 // the order, the journey with the notes — and at the bottom the actions and a note field that is always there.
 import type { Order, OrderEvent } from '@pilotix/shared';
+import { ORDER_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -580,7 +581,7 @@ export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, cl
             addNote();
           }}
         >
-          <input value={note} maxLength={1000} placeholder={t('suivi.ph.notePh')} aria-label={t('suivi.ph.notePh')} onChange={(e) => setNote(e.target.value)} />
+          <input value={note} maxLength={ORDER_LIMITS.orderNoteMax} placeholder={t('suivi.ph.notePh')} aria-label={t('suivi.ph.notePh')} onChange={(e) => setNote(e.target.value)} />
           <button type="submit" className="pxs-send" disabled={busy || !note.trim()} aria-label={t('suivi.ph.addNote')}>
             <Icon name="send" />
           </button>

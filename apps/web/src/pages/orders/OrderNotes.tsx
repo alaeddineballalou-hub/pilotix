@@ -1,4 +1,5 @@
 import type { Order } from '@pilotix/shared';
+import { ORDER_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -68,7 +69,7 @@ export function OrderNotes({ order, ticketId, header }: {
         aria-labelledby={uid + active.tab}
         rows={3}
         value={value}
-        maxLength={1000}
+        maxLength={ORDER_LIMITS.orderNoteMax}
         disabled={saving}
         placeholder={t(`confirmation.d6.notePh.${active.tab}`)}
         onChange={(e) => {

@@ -1798,7 +1798,7 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
 export const FollowInput = z.object({
   ids,
   status: z.enum(FOLLOW_STATUSES),
-  note: z.string().max(1000).nullable().optional(),
+  note: z.string().max(ORDER_LIMITS.statusNoteMax).nullable().optional(),
   reason: z.string().max(200).nullable().optional(),
   /** the livreur's reason as a key (FAIL_REASONS / RETURN_REASONS): some send the parcel to Suivi › Alertes (Préférences) */
   reasonKey: z.string().max(40).nullable().optional(),
@@ -2639,7 +2639,7 @@ export async function cancelReport(ctx: Ctx, i: { from: string; to: string }, te
 
 // ---------------------------------------------------------------- the procedures
 export const OrderNoteInput = z.object({
-  note: z.string().max(1000).nullable(),
+  note: z.string().max(ORDER_LIMITS.orderNoteMax).nullable(),
   field: z.enum(['event', 'internal', 'delivery', 'customer']).default('event'),
   previous: z.string().nullable().optional(),
 });
