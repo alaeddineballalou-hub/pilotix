@@ -1,19 +1,20 @@
 // Confirmation queue: lists with call deadlines, the agent banner, and the KPI blocks of
 // Nouvelles / En cours / Confirmées. Order changes go through modules/orders.ts.
-import { CONF_MANAGERS, CONF_NEEDS_WHY, isShopManager, isShopOwner, ORDER_LIMITS, SHOP_MANAGERS } from '@pilotix/shared';
+import { CONF_MANAGERS, CONF_MOVES, CONF_NEEDS_WHY, isShopManager, isShopOwner, LOST_FIX, LOST_FIX_FAKE, type LostFix, ORDER_LIMITS, SHOP_MANAGERS, WHY_MIN_WORDS, whyOk } from '@pilotix/shared';
 import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, hasRole, proc } from '../rpc';
 import { getSetting, setSetting, type SettingsMap } from '../settings';
-import { ConfInput, dueNowSql, getOrder, highestGridFee, holdOrder, lineGrids, ListInput, listOrders, setConf, teamMembers, triedSince, withClientScores } from './orders';
+import { addEvent, ConfInput, dueNowSql, getOrder, highestGridFee, holdOrder, lineGrids, ListInput, listOrders, setConf, teamMembers, triedSince, withClientScores } from './orders';
+import { landingSettings, onLandingConf } from './landingquery';
 import { agencyLead, agencyOf, andSql, queueSql } from './agencyscope';
 import { HAS_GUIDE } from './guide';
 import { assignedProductIds } from './productscope';
 import { readMontage } from './montage';
 import { rotateTimes } from './assign';
 import { CART_CAME, cartLeftOut, teamCountsSql } from './carts';
-import { attackOf, AUTO_NO_ANSWER, cancelReason, CONFIRMED_LIKE, type Lead, leadOf, lostKind, teamNote } from './leadkind';
+import { attackOf, AUTO_NO_ANSWER, cancelReason, CONFIRMED_LIKE, type Lead, leadOf, lostKind, noAnswerNote, teamNote } from './leadkind';
 import { reasonCode } from './pilotlearn';
 import { checkRules } from './pilotchecks';
 import { blackNumbers, shareBlacklist } from './sharedblacklist';
@@ -785,7 +786,7 @@ const CALLBACK_WINDOW = 30 * MIN;
 const HOUR = 60 * MIN;
 /** Closed without ever reaching the client: cancelled after the tries with no answer (or « injoignable »), a wrong number. */
 const neverReached = (to: string, note: string | null) =>
-  to === 'wrong_number' || (to === 'cancelled' && (AUTO_NO_ANSWER.test(note ?? '') || reasonCode(note) === 'unreachable' || /^\s*(pas de r[ée]ponse|no answer)/i.test(note ?? '')));
+  to === 'wrong_number' || (to === 'cancelled' && (noAnswerNote(note) || reasonCode(note) === 'unreachable' || /^\s*(pas de r[ée]ponse|no answer)/i.test(note ?? '')));
 /** The call slot after the one `t` is in: when the next try of an unanswered call is due, and until when. */
 function nextSlot(t: number, s: CallSettings): { at: number; end: number } {
   const cur = slotAt(t, s);
@@ -1155,11 +1156,13 @@ export type CfSet = (typeof CF_SETS)[number];
 // A rate opens the orders that pull it down (the owner's answer « a », 2 Dec 2026): Qualité → the bad leads, Taux conf.
 // → the clean leads not confirmed, Upsell → the confirmed without one, Taux livr. → the parcels gone and not delivered,
 // Taux final → the clean leads not delivered.
+// « Annulées » never holds a fake (the owner, 2 Dec 2026: « annuler do not contain fake order, its client annuler or ne
+// répond pas »): the leads are confirmées + annulées + fake + en cours.
 export const CF_KINDS: Record<CfSet, readonly string[]> = {
-  leads: ['confirmed', 'cancelled', 'pending'],
+  leads: ['confirmed', 'cancelled', 'fake', 'pending'],
   qualified: ['confirmed', 'client', 'cart', 'pending'],
   confirmed: ['depot', 'road', 'delivered', 'back', 'cancelled'],
-  cancelled: ['client', 'fake', 'noAnswer', 'cart', 'duplicate'],
+  cancelled: ['client', 'noAnswer', 'cart', 'duplicate'],
   fake: ['fake', 'wrong_number', 'not_ordered', 'competitor'],
   pending: ['new', 't1', 't2', 't3'],
   bad: ['fake', 'noAnswer', 'duplicate'],
@@ -1276,8 +1279,9 @@ async function cfLeads(ctx: Ctx, i: z.infer<typeof CfInput>) {
  * Confirmées › Statistiques, as the owner's sketch (27 Nov 2026, « Agent manager view — Confirmées »): are the leads good,
  * does the team confirm them, and do the confirmed orders end up delivered? Filters: the dates (by creation, or by the
  * day the CONFIRMATION status changed), an agent, a product — and, for the store's owner, a team or an agency. Every
- * number is a « taux » (pending orders counted). Cards: leads, qualified leads, confirmed, cancelled and in progress
- * (« Annulées », « En cours »: the owner's ask, 28 Nov 2026 — the three add up to the leads), lead quality (qualified ÷
+ * number is a « taux » (pending orders counted). Cards: leads, qualified leads, confirmed, cancelled, fake and in progress
+ * (« Annulées », « En cours »: the owner's ask, 28 Nov 2026; « Fake » apart from « Annulées » since 2 Dec 2026 — the four
+ * add up to the leads), lead quality (qualified ÷
  * leads), taux conf. (confirmed ÷ qualified), upsell; why real clients said no (bad leads left out); a table per agent
  * (per team for the owner) or per product, with the fakes (2 Dec 2026) and the delivery only there: taux livr.
  * (delivered ÷ shipped) and taux final (delivered ÷ qualified).
@@ -1291,8 +1295,8 @@ async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
       leads: xs.length,
       qualified: xs.filter((o) => o.lead === 'confirmed' || o.lead === 'refused' || o.lead === 'pending').length,
       confirmed: conf.length,
-      // a real client's no, an attack (fake, wrong number, no answer, competitor) or a duplicate: every cancelled status
-      cancelled: xs.filter((o) => o.lead === 'refused' || o.lead === 'attack' || o.lead === 'duplicate').length,
+      // a real client's no, no answer or a duplicate — never a fake (its own number: the owner, 2 Dec 2026)
+      cancelled: xs.filter((o) => lostLead(o) && !o.fake).length,
       fake: xs.filter((o) => o.fake).length,
       pending: xs.filter((o) => o.lead === 'pending').length,
       upsell: conf.filter((o) => o.up).length,
@@ -1362,11 +1366,14 @@ async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
 /** The leads behind each number of a line (CfSum's own rules: a list is always its number). */
 const shippedOf = (f: string | null) => f !== null && SHIPPED.includes(f);
 const deliveredOf = (f: string | null) => f !== null && OK.includes(f);
+/** lost at the confirmation: a real client's no, an attack (fake, wrong number, no answer, competitor) or a duplicate */
+const lostLead = (o: { lead: Lead }) => o.lead === 'refused' || o.lead === 'attack' || o.lead === 'duplicate';
 const CF_IN: Record<CfSet, (o: { lead: Lead; fake: boolean; up: boolean; follow: string | null }) => boolean> = {
   leads: () => true,
   qualified: (o) => o.lead === 'confirmed' || o.lead === 'refused' || o.lead === 'pending',
   confirmed: (o) => o.lead === 'confirmed',
-  cancelled: (o) => o.lead === 'refused' || o.lead === 'attack' || o.lead === 'duplicate',
+  // every lost lead but the fakes, which have their own number
+  cancelled: (o) => lostLead(o) && !o.fake,
   fake: (o) => o.fake,
   pending: (o) => o.lead === 'pending',
   // leads − qualified
@@ -1382,9 +1389,9 @@ const CF_IN: Record<CfSet, (o: { lead: Lead; fake: boolean; up: boolean; follow:
 };
 
 /** The box of a lead in the number pressed (CF_KINDS). */
-function cfKind(set: CfSet, o: { lead: Lead; status: string; note: string | null; came: string | null; follow: string | null; attempts: number }): string {
+function cfKind(set: CfSet, o: { lead: Lead; fake: boolean; status: string; note: string | null; came: string | null; follow: string | null; attempts: number }): string {
   if (set === 'noUpsell') return '';
-  if (set === 'leads') return o.lead === 'confirmed' ? 'confirmed' : o.lead === 'pending' ? 'pending' : 'cancelled';
+  if (set === 'leads') return o.lead === 'confirmed' ? 'confirmed' : o.lead === 'pending' ? 'pending' : o.fake ? 'fake' : 'cancelled';
   if (o.lead === 'confirmed') {
     if (set === 'qualified') return 'confirmed';
     const f = o.follow;
@@ -1441,7 +1448,7 @@ async function confirmeesOrders(ctx: Ctx, i: z.infer<typeof CfOrdersInput>) {
     count: pick.length,
     rows: page.map((o) => {
       const r = info.get(o.id) ?? {};
-      const lost = CF_IN.cancelled(o) ? { ...lostKind(o.status, o.note, o.came), note: teamNote(o.note), asked: CONF_NEEDS_WHY.includes(o.status as ConfStatus) && !AUTO_NO_ANSWER.test(o.note ?? '') } : null;
+      const lost = lostLead(o) ? { ...lostKind(o.status, o.note, o.came), note: teamNote(o.note), asked: CONF_NEEDS_WHY.includes(o.status as ConfStatus) && !AUTO_NO_ANSWER.test(o.note ?? '') } : null;
       return {
         id: o.id,
         ref: String(r.ref ?? ''),
@@ -1462,6 +1469,85 @@ async function confirmeesOrders(ctx: Ctx, i: z.infer<typeof CfOrdersInput>) {
       };
     }),
   };
+}
+
+/**
+ * « Changer le motif » (the owner, 2 Dec 2026: in the window of Confirmées › Statistiques, tap an order's reason —
+ * « Fausse commande » — and make it another: « Client non sérieux », « Client ne répond pas », a fake…). A correction
+ * of why the order was lost, not a new cancel: the change that lost it keeps its day and its agent (the numbers by
+ * « changement de statut » do not move it to today, nobody else's count gets it); its status and its first words
+ * become the reason picked, followed by why, who changed it and the reason before; one line in the order's history says
+ * so. Only the people who see these stats (the seller, the admins, the managers, an agency's chiefs: never the agent
+ * whose rate it is), on an order they see, lost and never sent: not a duplicate, not an abandoned cart (always
+ * « Panier abandonné »). Nothing is said to the customer; a landing page's fake mark follows (Meta), as for setConf.
+ */
+export const LostFixInput = z.object({ orderId: z.number().int().positive(), to: z.enum(LOST_FIX), why: z.string().trim().max(500) });
+/** the words a reason starts the note with (French, as Pilotix's own notes: lostKind reads them back in any language) */
+const FIX_WORDS: Record<LostFix, string> = {
+  not_serious: 'Client non sérieux',
+  changed_mind: "Changé d'avis",
+  price: 'Prix trop cher',
+  fee: 'Frais de livraison trop chers',
+  elsewhere: 'A commandé ailleurs',
+  too_long: 'Délai trop long',
+  other: 'Autre',
+  no_answer: 'Client ne répond pas',
+  fake: 'Fausse commande',
+  wrong_number: 'Faux numéro',
+};
+/** the reason an order was lost for, as « Changer le motif » names it (null: none of its choices) */
+function fixOf(l: { type: string; reason: string }): LostFix | null {
+  if (l.type === 'noAnswer') return 'no_answer';
+  if (l.type === 'fake') return l.reason === 'wrong_number' ? 'wrong_number' : l.reason === 'fake' ? 'fake' : null;
+  if (l.type === 'client') return (LOST_FIX as readonly string[]).includes(l.reason) ? (l.reason as LostFix) : null;
+  return null;
+}
+/** the words of a lost order's reason before the change (« Annulée » when nobody said why) */
+function wordsOf(l: { type: string; reason: string }): string {
+  const f = fixOf(l);
+  if (f) return FIX_WORDS[f];
+  if (l.type === 'fake') return l.reason === 'competitor' ? 'Concurrent' : "N'a pas commandé";
+  return 'Annulée';
+}
+
+export async function fixLost(ctx: Ctx, i: z.infer<typeof LostFixInput>) {
+  needStats(ctx);
+  if (!whyOk(i.why)) throw bad(`Écrivez pourquoi, en ${WHY_MIN_WORDS} mots au moins`);
+  const me = ctx.session.profile.id;
+  const by = String(ctx.session.profile.name ?? '').trim() || 'un responsable';
+  const status = (LOST_FIX_FAKE as readonly string[]).includes(i.to) ? i.to : 'cancelled';
+  const landing = await landingSettings(ctx.db);
+  const out = await ctx.db.tx(async (tx) => {
+    // an order of the person's own stats (statsSql: his team, his agency…)
+    const o = (await tx.query(`SELECT o.id, o.ref, o.conf_status, o.follow_status, o.shipped_at, o.came, o.landing_id, o.conversation_id, o.is_exchange FROM orders o WHERE o.id = $1${statsSql(ctx, 'o')} FOR UPDATE`, [i.orderId]))[0];
+    if (!o) throw bad('Commande introuvable dans vos statistiques');
+    const from = String(o.conf_status);
+    if (!['cancelled', 'fake', 'wrong_number'].includes(from)) throw bad(`${o.ref} n’est pas une commande annulée ou fake`);
+    if (CART_CAME.includes(String(o.came ?? ''))) throw bad(`${o.ref} vient d’un panier abandonné : elle reste « Panier abandonné »`);
+    if (o.shipped_at || (o.follow_status && !(CONF_MOVES.openFollow as readonly string[]).includes(String(o.follow_status)))) throw bad(`${o.ref} est déjà partie chez la société de livraison`);
+    const ev = (await tx.query(`SELECT id, note FROM order_events WHERE order_id = $1 AND kind = 'conf_status' ORDER BY at DESC, id DESC LIMIT 1`, [o.id]))[0];
+    if (!ev) throw bad(`${o.ref} n’a pas de changement de statut à corriger`);
+    const was = lostKind(from, ev.note ?? null, o.came ?? null);
+    if (was.type === 'cart') throw bad(`${o.ref} vient d’un panier abandonné : elle reste « Panier abandonné »`);
+    if (fixOf(was) === i.to) throw bad(`C’est déjà le motif de ${o.ref}`);
+    const before = wordsOf(was);
+    const note = `${FIX_WORDS[i.to]} — ${i.why} · motif changé par ${by} (avant : ${before})`.slice(0, 1000);
+    await tx.query(`UPDATE orders SET conf_status = $2, updated_at = now(), version = version + 1 WHERE id = $1`, [o.id, status]);
+    // the change that lost it says the new reason, keeping its day and its person
+    await tx.query(`UPDATE order_events SET to_value = $2, note = $3, data = coalesce(data, '{}'::jsonb) || jsonb_build_object('lostFix', $4::jsonb) WHERE id = $1`, [
+      num(ev.id),
+      status,
+      note,
+      JSON.stringify({ from, note: ev.note ?? null, by: me, at: new Date(ctx.now()).toISOString() }),
+    ]);
+    await addEvent(tx, num(o.id), me, 'note', null, 'event', `Motif changé : « ${before} » → « ${FIX_WORDS[i.to]} » — ${i.why}`.slice(0, 1000), { lostFix: { from, to: status, reason: i.to } });
+    // a landing page's order: Meta's fake mark follows (marked when it becomes a fake, lifted when it is one no more)
+    if (status !== from && (status === 'fake' || from === 'fake'))
+      await onLandingConf(tx, landing, { id: num(o.id), landing_id: o.landing_id, conversation_id: o.conversation_id, is_exchange: !!o.is_exchange }, from, status, ctx.now(), status === 'fake' ? FIX_WORDS[i.to] : null, me);
+    return { id: num(o.id), ref: String(o.ref), status, lost: lostKind(status, note, o.came ?? null) };
+  });
+  ctx.emit({ type: 'orders', orderIds: [out.id] });
+  return out;
 }
 
 async function confirmedKpis(ctx: Ctx, i: KfInput) {
@@ -2065,5 +2151,7 @@ export const confirmationProcs = {
     needStats(ctx);
     return confirmeesOrders(ctx, i);
   }),
+  /** « Changer le motif » of a lost order in that window (the owner, 2 Dec 2026): the same people (fixLost). */
+  'confirmation.lostFix': proc([...CONF_MANAGERS], LostFixInput, (ctx, i) => fixLost(ctx, i)),
 };
 

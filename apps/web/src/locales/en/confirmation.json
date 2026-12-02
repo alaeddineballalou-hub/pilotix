@@ -1171,8 +1171,8 @@
     "confirmedSub": "Orders",
     "hConfirmed": "Orders confirmed (« out of stock » included).",
     "cancelled": "Cancelled",
-    "cancelledSub": "Every reason",
-    "hCancelled": "Orders cancelled at confirmation, every reason counted: the client said no, no answer, fake, competitor, duplicate, wrong number. As in Orders › Cancelled.",
+    "cancelledSub": "Fakes apart",
+    "hCancelled": "Orders cancelled at confirmation by a real client or with no answer: the client said no, no answer, abandoned cart, duplicate. Fake orders are apart, in Fake. Tap an order’s status in the list to change its reason.",
     "pending": "In progress",
     "pendingSub": "New + attempts",
     "hPending": "Orders not confirmed or cancelled yet: new or between calls. Leads = Confirmed + Cancelled + In progress.",
@@ -1337,6 +1337,21 @@
       "noUpsell": "No upsell",
       "notDelivered": "Gone, not delivered",
       "notFinal": "Clean, not delivered"
+    },
+    "fix": {
+      "title": "Change the reason",
+      "ask": "Why was {{ref}} cancelled?",
+      "now": "now: {{v}}",
+      "current": "Current reason",
+      "g": {
+        "client": "Client cancelled",
+        "noAnswer": "No answer",
+        "fake": "Fake"
+      },
+      "hint": "The numbers and the agent’s rate change. The order’s history keeps the old reason.",
+      "save": "Save",
+      "done": "{{ref}}: reason changed to « {{v}} »",
+      "tap": "Change the reason of {{ref}} (now: {{v}})"
     }
   }
 }

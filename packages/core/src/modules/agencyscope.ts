@@ -365,6 +365,9 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   'confirmation.confirmees': lead,
   // the orders behind its numbers (the bubble and the window, 2 Dec 2026): the same people
   'confirmation.confirmeesOrders': lead,
+  // « Changer le motif » of a lost order there (2 Dec 2026): the chief and chefs d'équipe, on the agency's orders only
+  // (fixLost reads the order through the same scope as the window), never its agents
+  'confirmation.lostFix': lead,
   'confirmation.catalog': free,
   'catalog.assigned': free,
   // a product's sales guide during the call (the proc keeps to the agency's products)

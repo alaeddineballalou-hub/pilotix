@@ -4,18 +4,28 @@
 // a click, or « Voir tout », opens a window with a tab per number of the line, its boxes as filters, and the orders, each
 // with why. On a phone (no hover) a tap opens the window from the bottom. The server lists the very leads the number
 // counts (confirmation.ts › cfLeads): the same filters, the same view, the line's own rule.
-import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+// « Changer le motif » (the owner, 2 Dec 2026: « HERE WE CAN PRESS AS WELL AND CHANGE IT TO ANOTHER REASON », then
+// « AS YOU SAY »): in the window, a lost order's status is a button — a small menu under it on a computer (choice 1), a
+// sheet from the bottom on a phone (choice 5): Client annule (his reason), Ne répond pas, Fake; why is always asked.
+import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { CONF_MOVES, LOST_FIX_CLIENT, LOST_FIX_FAKE, type LostFix, whyOk } from '@pilotix/shared';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { In, Out } from '../../lib/backend';
+import { rpc, type In, type Out } from '../../lib/backend';
 import { useAgentName } from '../../lib/agentName';
 import { da, n, when, wilayaName } from '../../lib/format';
 import { closeModal, openOrder } from '../../lib/modals';
 import { useRpcFor } from '../../lib/query';
 import { Seller, useScope } from '../../lib/seller';
-import { ErrorBox, Loading } from '../../ui/kit';
+import { useIsPhone } from '../../lib/useMedia';
+import { Float } from '../../ui/Float';
+import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
+import { Sheet, Tiles } from '../../ui/Sheet';
+import { toast } from '../../ui/toast';
+import { WhyBox } from './WhyBox';
 import { Counters, NextAction, type CounterTone } from './counters';
 import '../orders/phone.css';
 
@@ -109,6 +119,29 @@ function pillOf(t: TFunction, r: Row): { cls: string; text: string } {
   const cls = f === 'delivered' || f === 'exchanged' ? 'ok' : ['returning', 'returned', 'lost', 'cancelled'].includes(f) ? 'bad' : f === 'to_prepare' || f === 'prepared' ? 'off' : 'wn';
   return { cls, text: t(`status.follow.${f}`) };
 }
+
+// ---------------------------------------------------------------- « Changer le motif »
+type FixGroup = 'client' | 'noAnswer' | 'fake';
+/** what a lost order may become, in its 3 groups (the server's own list: confirmation.ts › fixLost) */
+const FIX_GROUPS: { g: FixGroup; ks: readonly LostFix[] }[] = [
+  { g: 'client', ks: LOST_FIX_CLIENT },
+  { g: 'noAnswer', ks: ['no_answer'] },
+  { g: 'fake', ks: LOST_FIX_FAKE },
+];
+const FIX_ICON: Record<LostFix, string> = { not_serious: 'frown', changed_mind: 'refresh', price: 'coins', fee: 'truck', elsewhere: 'store', too_long: 'hourglass', other: 'more', no_answer: 'phoneoff', fake: 'ban', wrong_number: 'phone' };
+/** a reason's words, as the agents' own lists say them */
+const fixLabel = (t: TFunction, k: LostFix) => (k === 'no_answer' ? t('orders.ph.lost.noAnswer') : k === 'fake' || k === 'wrong_number' ? t(`status.conf.${k}`) : t(`status.cancelReason.${k}`));
+/** the reason a lost order has now, among those choices (null: none of them — « Concurrent », no reason written…) */
+function fixOf(l: NonNullable<Row['lost']>): LostFix | null {
+  if (l.type === 'noAnswer') return 'no_answer';
+  if (l.type === 'fake') return l.reason === 'fake' || l.reason === 'wrong_number' ? l.reason : null;
+  if (l.type === 'client') return (LOST_FIX_CLIENT as readonly string[]).includes(l.reason) ? (l.reason as LostFix) : null;
+  return null;
+}
+/** a lost order whose reason may change: cancelled or a fake, never a cart's or a duplicate, never sent (as fixLost) */
+const canFix = (r: Row) =>
+  !!r.lost && ['cancelled', 'fake', 'wrong_number'].includes(r.confStatus) && r.lost.type !== 'cart' && r.lost.type !== 'duplicate' && (!r.followStatus || (CONF_MOVES.openFollow as readonly string[]).includes(r.followStatus));
+type Fixing = { r: Row; seller: Seller | null; el: HTMLElement };
 
 // ---------------------------------------------------------------- the numbers, the bubble, the window
 /** Hover and click on the numbers of the table: `num` draws a number, `layer` the bubble and the window. */
@@ -310,6 +343,8 @@ function Window({ base, sub, line, set: first, onClose }: { base: Base; sub: str
   const [limit, setLimit] = useState(30);
   const { q, seller } = useOrders(base, line.key, set, limit, kind);
   const D = q.data;
+  // the order whose reason is being changed (its menu or its sheet, over the window)
+  const [fix, setFix] = useState<Fixing | null>(null);
   // on a phone the tabs scroll sideways: the one open stays in sight
   const tabs = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -320,8 +355,8 @@ function Window({ base, sub, line, set: first, onClose }: { base: Base; sub: str
     setKind(null);
     setLimit(30);
   };
-  // an order opened from the window shows over it (confirmation.css): Échap closes the order first
-  const close = () => (document.querySelector('.oc-drawer, .pxp-order') ? closeModal() : onClose());
+  // an order opened from the window shows over it (confirmation.css): Échap closes the order first, the reason's menu too
+  const close = () => (fix ? setFix(null) : document.querySelector('.oc-drawer, .pxp-order') ? closeModal() : onClose());
   return (
     <Modal
       sheet
@@ -355,7 +390,13 @@ function Window({ base, sub, line, set: first, onClose }: { base: Base; sub: str
             <ul className={`pxn-cards px-cfo-list${q.isFetching ? ' busy' : ''}`}>
               {(D.rows as Row[]).map((r) => (
                 <li key={`${r.seller?.id ?? ''}-${r.id}`}>
-                  <Card r={r} seller={r.seller?.id ?? seller} />
+                  <Card
+                    r={r}
+                    seller={r.seller?.id ?? seller}
+                    fixing={!!fix && fix.r.id === r.id && fix.seller === (r.seller?.id ?? seller)}
+                    // (a second tap on the same order closes its menu)
+                    onFix={canFix(r) ? (el) => setFix((f) => (f && f.r.id === r.id && f.seller === (r.seller?.id ?? seller) ? null : { r, seller: r.seller?.id ?? seller, el })) : undefined}
+                  />
                 </li>
               ))}
             </ul>
@@ -369,12 +410,13 @@ function Window({ base, sub, line, set: first, onClose }: { base: Base; sub: str
           )}
         </>
       )}
+      {fix && <FixReason key={`${fix.seller ?? ''}-${fix.r.id}`} fix={fix} onClose={() => setFix(null)} />}
     </Modal>
   );
 }
 
 /** An order of the window, as the cards of Terminé › Annulé: who, the customer, the amount, the products, and why. */
-function Card({ r, seller }: { r: Row; seller: Seller | null }) {
+function Card({ r, seller, fixing, onFix }: { r: Row; seller: Seller | null; fixing?: boolean; onFix?: (el: HTMLElement) => void }) {
   const { t } = useTranslation();
   const who = useAgentName();
   const name = who.conf({ confAgencyId: r.confAgencyId, agentName: r.agentName, followAgencyId: null, followAgentName: null });
@@ -397,12 +439,17 @@ function Card({ r, seller }: { r: Row; seller: Seller | null }) {
         </span>
         {r.lost && (
           <>
-            {/* the reason, unless the status already says it (« Faux numéro », « Doublon »…) */}
-            {why !== pill.text && (
-              <span className="pxn-why" dir="auto">
-                {t('orders.ph.quote', { v: why })}
-              </span>
-            )}
+            {/* the reason, unless the status already says it (« Faux numéro », « Doublon »…); a tap changes it */}
+            {why !== pill.text &&
+              (onFix ? (
+                <button type="button" className="pxn-why px-cfx-why" dir="auto" aria-haspopup="dialog" onClick={(e) => (e.stopPropagation(), onFix(e.currentTarget))} onKeyDown={(e) => e.stopPropagation()}>
+                  {t('orders.ph.quote', { v: why })}
+                </button>
+              ) : (
+                <span className="pxn-why" dir="auto">
+                  {t('orders.ph.quote', { v: why })}
+                </span>
+              ))}
             {r.lost.note ? (
               <span className="pxn-tn" dir="auto">
                 {r.lost.note}
@@ -413,7 +460,24 @@ function Card({ r, seller }: { r: Row; seller: Seller | null }) {
           </>
         )}
         <span className="pxn-o3">
-          <span className={`pxn-pill ${pill.cls}`}>{pill.text}</span>
+          {onFix ? (
+            // a lost order: its status is a button — « Changer le motif » (the owner, 2 Dec 2026)
+            <button
+              type="button"
+              className={`pxn-pill ${pill.cls} px-cfx-pill${fixing ? ' on' : ''}`}
+              aria-haspopup="dialog"
+              aria-expanded={!!fixing}
+              aria-label={t('confirmation.cfo.fix.tap', { ref: r.ref, v: why ?? pill.text })}
+              title={t('confirmation.cfo.fix.title')}
+              onClick={(e) => (e.stopPropagation(), onFix(e.currentTarget))}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              {pill.text}
+              <Icon name="chevron" />
+            </button>
+          ) : (
+            <span className={`pxn-pill ${pill.cls}`}>{pill.text}</span>
+          )}
           {!r.lost && !r.followStatus && <NextAction status={r.confStatus} nextCallAt={r.nextCallAt} />}
           <small>
             {name ? `${name} · ` : ''}
@@ -422,6 +486,95 @@ function Card({ r, seller }: { r: Row; seller: Seller | null }) {
         </span>
       </span>
     </div>
+  );
+}
+
+/**
+ * « Changer le motif »: the 3 groups (Client annule with his reason, Ne répond pas, Fake), the reason now marked, why
+ * (3 words at least), then the change. A computer: a small menu under the status; a phone: a sheet from the bottom.
+ */
+function FixReason({ fix, onClose }: { fix: Fixing; onClose: () => void }) {
+  const { t } = useTranslation();
+  const phone = useIsPhone();
+  const qc = useQueryClient();
+  const { r } = fix;
+  const now = fixOf(r.lost!);
+  const nowText = r.lost ? whyText(t, r.lost) : '';
+  const [to, setTo] = useState<LostFix | null>(null);
+  const [why, setWhy] = useState('');
+  const anchor = useMemo(() => ({ current: fix.el }), [fix.el]);
+  const m = useMutation({
+    // in the order's own store (« Tous les vendeurs »: the seller of the line)
+    mutationFn: (i: In<'confirmation.lostFix'>) => rpc('confirmation.lostFix', i, fix.seller),
+    onSuccess: (_x, i) => {
+      void qc.invalidateQueries();
+      toast(t('confirmation.cfo.fix.done', { ref: r.ref, v: fixLabel(t, i.to) }), 'ok');
+      onClose();
+    },
+    onError: (e: Error) => toast(e.message, 'bad'),
+  });
+  const ok = !!to && to !== now && whyOk(why) && !m.isPending;
+  const save = () => {
+    if (ok && to) m.mutate({ orderId: r.id, to, why: why.trim() });
+  };
+  const groupName = (g: FixGroup) => t(`confirmation.cfo.fix.g.${g}`);
+  if (phone)
+    return createPortal(
+      <Sheet
+        className="px-cfx-sheet"
+        title={t('confirmation.cfo.fix.ask', { ref: r.ref })}
+        sub={t('confirmation.cfo.fix.now', { v: nowText })}
+        onClose={onClose}
+        foot={
+          <button type="button" className="pxk-go" disabled={!ok} onClick={save}>
+            {t('confirmation.cfo.fix.save')}
+          </button>
+        }
+      >
+        <Tiles
+          value={to}
+          onChange={setTo}
+          label={t('confirmation.cfo.fix.title')}
+          items={FIX_GROUPS.flatMap((x) => x.ks.map((k) => ({ k, icon: FIX_ICON[k], label: fixLabel(t, k), now: groupName(x.g), off: k === now ? t('confirmation.cfo.fix.current') : undefined })))}
+        />
+        <WhyBox note={why} onNote={setWhy} />
+        <p className="px-cfx-hint">{t('confirmation.cfo.fix.hint')}</p>
+      </Sheet>,
+      document.body,
+    );
+  return (
+    <Float anchor={anchor} onClose={onClose} className="px-cfx" minWidth={320} maxHeight={640}>
+      <div role="dialog" aria-label={t('confirmation.cfo.fix.title')}>
+        <div className="px-cfx-hd">
+          <b>{t('confirmation.cfo.fix.title')}</b>
+          <small dir="auto">
+            <span className="ltr">{r.ref}</span> · {t('confirmation.cfo.fix.now', { v: nowText })}
+          </small>
+        </div>
+        {FIX_GROUPS.map((x) => (
+          <div key={x.g} className="px-cfx-grp" role="radiogroup" aria-label={groupName(x.g)}>
+            <span className="px-cfx-g">{groupName(x.g)}</span>
+            {x.ks.map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={to === k} className={`px-cfx-o${k === now ? ' now' : ''}${to === k ? ' on' : ''}`} disabled={k === now} onClick={() => setTo(k)}>
+                <i aria-hidden="true" />
+                <span dir="auto">{fixLabel(t, k)}</span>
+                {k === now && <small>{t('confirmation.cfo.fix.current')}</small>}
+              </button>
+            ))}
+          </div>
+        ))}
+        <WhyBox note={why} onNote={setWhy} />
+        <p className="px-cfx-hint">{t('confirmation.cfo.fix.hint')}</p>
+        <div className="px-cfx-act">
+          <button type="button" className="btn" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button type="button" className="btn primary" disabled={!ok} onClick={save}>
+            {t('confirmation.cfo.fix.title')}
+          </button>
+        </div>
+      </div>
+    </Float>
   );
 }
 

@@ -1171,8 +1171,8 @@
     "confirmedSub": "Commandes",
     "hConfirmed": "Commandes confirmées (« sans stock » compris).",
     "cancelled": "Annulées",
-    "cancelledSub": "Toutes raisons",
-    "hCancelled": "Commandes annulées à la confirmation, toutes raisons comptées : le client a dit non, pas de réponse, faux, concurrent, doublon, mauvais numéro. Comme Commandes › Annulé.",
+    "cancelledSub": "Sans les fake",
+    "hCancelled": "Commandes annulées à la confirmation par un vrai client ou sans réponse : le client a dit non, pas de réponse, panier abandonné, doublon. Les fausses commandes sont à part, dans Fake. Touchez le statut d’une commande dans la liste pour changer son motif.",
     "pending": "En cours",
     "pendingSub": "Nouvelles + tentatives",
     "hPending": "Commandes pas encore confirmées ni annulées : nouvelles ou en tentative. Leads = Confirmées + Annulées + En cours.",
@@ -1337,6 +1337,21 @@
       "noUpsell": "Sans upsell",
       "notDelivered": "Parties, pas livrées",
       "notFinal": "Propres, pas livrées"
+    },
+    "fix": {
+      "title": "Changer le motif",
+      "ask": "Pourquoi {{ref}} est annulée ?",
+      "now": "maintenant : {{v}}",
+      "current": "Motif actuel",
+      "g": {
+        "client": "Client annule",
+        "noAnswer": "Ne répond pas",
+        "fake": "Fake"
+      },
+      "hint": "Les chiffres et le taux de l’agent changent. L’historique de la commande garde l’ancien motif.",
+      "save": "Enregistrer",
+      "done": "{{ref}} : motif changé en « {{v}} »",
+      "tap": "Changer le motif de {{ref}} (maintenant : {{v}})"
     }
   }
 }

@@ -138,9 +138,10 @@ test('Confirmées › Statistiques: taux (pending counted), the table adds up to
     const x = s.sum;
     assert.ok(x.qualified <= x.leads && x.confirmed <= x.qualified && x.upsell <= x.confirmed, `${who}: confirmed ⊂ qualified ⊂ leads`);
     assert.ok(x.delivered <= x.shipped && x.shipped <= x.confirmed, `${who}: delivered ⊂ shipped ⊂ confirmed`);
-    // « Annulées » and « En cours » (28 Nov 2026): every lead is confirmed, cancelled or still in progress
-    assert.equal(x.confirmed + x.cancelled + x.pending, x.leads, `${who}: confirmées + annulées + en cours = leads`);
-    for (const r of s.table) assert.equal(r.confirmed + r.cancelled + r.pending, r.leads, `${who}: a line adds up too (${r.key})`);
+    // « Annulées » and « En cours » (28 Nov 2026): every lead is confirmed, cancelled, a fake or still in progress — « Fake »
+    // is its own number, never inside « Annulées » (the owner, 2 Dec 2026: « ANULER DO NOT CONTIN FAKE ORDER »)
+    assert.equal(x.confirmed + x.cancelled + x.fake + x.pending, x.leads, `${who}: confirmées + annulées + fake + en cours = leads`);
+    for (const r of s.table) assert.equal(r.confirmed + r.cancelled + r.fake + r.pending, r.leads, `${who}: a line adds up too (${r.key})`);
     // per agent (per team for the owner): every lead in one line, so the lines add up to the cards
     for (const k of ['leads', 'qualified', 'confirmed', 'cancelled', 'pending', 'delivered'] as const)
       assert.equal(s.table.reduce((n: number, r: any) => n + r[k], 0), x[k], `${who}: the lines add up (${k})`);
@@ -183,8 +184,8 @@ test('Confirmées › Statistiques: the « Fake » column, and every number open
     for (const by of ['people', 'product'] as const) {
       const s: any = await call('confirmation.confirmees', ctx, { ...KF30, by });
       const x = s.sum;
-      // Terminé › Annulé's « Fake »: a cancelled order, and a bad lead (never a real client's no)
-      assert.ok(x.fake <= x.cancelled && x.fake <= x.leads - x.qualified, `${who}: a fake is a cancelled bad lead`);
+      // Terminé › Annulé's « Fake »: a bad lead (never a real client's no), counted apart from « Annulées » since 2 Dec 2026
+      assert.ok(x.fake <= x.leads - x.qualified, `${who}: a fake is a bad lead`);
       if (by === 'people') assert.equal(s.table.reduce((n: number, r: any) => n + r.fake, 0), x.fake, `${who}: the lines' fakes add up`);
       for (const line of [...s.table.slice(0, 2), { key: 'all', ...x }]) {
         for (const set of SETS) {
@@ -196,6 +197,9 @@ test('Confirmées › Statistiques: the « Fake » column, and every number open
           if (set !== 'noUpsell') for (const r of o.rows) assert.ok(o.boxes.some((b: any) => b.k === r.kind), `${set}: each order is in one of the boxes`);
           if (set === 'cancelled' || set === 'fake') for (const r of o.rows) assert.ok(r.lost?.type, 'a lost order says why');
           if (set === 'fake') for (const r of o.rows) assert.equal(r.lost.type, 'fake');
+          // « Annulées »: a real client's no, no answer, a cart or a duplicate — never a fake (the owner, 2 Dec 2026)
+          if (set === 'cancelled') for (const r of o.rows) assert.notEqual(r.lost.type, 'fake', `${who} ${line.key}: no fake in « Annulées »`);
+          if (set === 'cancelled') assert.ok(!o.boxes.some((b: any) => b.k === 'fake'), 'no « Fake » box in « Annulées »');
           if (set === 'pending' || set === 'confirmed' || set === 'noUpsell' || set === 'notDelivered') for (const r of o.rows) assert.equal(r.lost, null);
           if (set === 'bad') for (const r of o.rows) assert.ok(['fake', 'noAnswer', 'duplicate'].includes(r.lost?.type), 'a bad lead is a fake, a no-answer or a duplicate');
           // a box (« Client annule », « Fake »…): only its orders, as many as it says

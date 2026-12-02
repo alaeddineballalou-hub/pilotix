@@ -283,6 +283,15 @@ export type LostType = (typeof LOST_TYPES)[number] | 'duplicate';
 export const LOST_FAKE = ['fake', 'wrong_number', 'not_ordered', 'competitor'] as const;
 /** the reasons inside « Client annule »: what the client said (CANCEL_REASONS but the cart and « n'a pas commandé »), or none */
 export const LOST_CLIENT = ['price', 'fee', 'elsewhere', 'too_long', 'changed_mind', 'not_serious', 'other', 'none'] as const;
+/**
+ * « Changer le motif » of a lost order (Confirmées › Statistiques, the owner, 2 Dec 2026: tap « Fausse commande » to
+ * make it « Client non sérieux », « Ne répond pas »…): what it may become, in its 3 groups — a real client's no (his
+ * reason), « Client ne répond pas », a fake (fausse commande, faux numéro). core › confirmation.ts › fixLost.
+ */
+export const LOST_FIX_CLIENT = ['not_serious', 'changed_mind', 'price', 'fee', 'elsewhere', 'too_long', 'other'] as const;
+export const LOST_FIX_FAKE = ['fake', 'wrong_number'] as const;
+export const LOST_FIX = [...LOST_FIX_CLIENT, 'no_answer', ...LOST_FIX_FAKE] as const;
+export type LostFix = (typeof LOST_FIX)[number];
 export const FAIL_REASONS = ['absent', 'no_answer', 'postponed_by_client', 'address', 'no_money', 'other'] as const;
 export const RETURN_REASONS = ['refused', 'unreachable', 'mismatch', 'wrong_address', 'cancelled_by_client', 'other'] as const;
 export const SALES_CHANNELS = ['site', 'facebook', 'instagram', 'tiktok', 'appel', 'whatsapp', 'autre', 'landing'] as const;

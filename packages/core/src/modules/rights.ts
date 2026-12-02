@@ -480,6 +480,8 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'confirmation.overview': 'tab:dashboard/confirmation',
   'confirmation.confirmees': confStats,
   'confirmation.confirmeesOrders': confStats,
+  // « Changer le motif » of a lost order in that window (2 Dec 2026): the same people
+  'confirmation.lostFix': confStats,
   'confirmation.riskStats': 'tab:dashboard/confirmation',
 };
 

@@ -344,3 +344,37 @@ body:has(.pxp-order) .pxk-sheet.px-cfo { z-index: 55 !important; }
 /* the tab of what pulls a rate down (opened from a rate): an orange ring */
 .px-cfo-tabs button.rate:not(.on) { box-shadow: inset 0 0 0 1.5px var(--c-accent); }
 .px-sx-peek .down { margin: -6px 0 10px; color: var(--c-accent-ink); font-size: 12.5px; font-weight: 600; }
+
+/* « Changer le motif » (the owner, 2 Dec 2026): a lost order's status in the window is a button (a small ▾ says so);
+   a computer gets a small menu under it (choice 1), a phone a sheet from the bottom (choice 5, ui/Sheet's tiles) */
+button.px-cfx-pill { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 2px 6px 2px 8px; border-radius: 7px; font-size: 12px; font-weight: 800; cursor: pointer; }
+.px-cfx-pill.bad { background: var(--coral-soft); color: var(--coral); }
+.px-cfx-pill.off { background: var(--sky-soft); color: var(--muted); }
+.px-cfx-pill .bji { width: 13px; height: 13px; opacity: .8; }
+.px-cfx-pill:hover, .px-cfx-pill.on { box-shadow: 0 0 0 2px var(--c-accent); }
+.px-cfx-pill:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+button.px-cfx-why { all: unset; box-sizing: border-box; display: block; max-width: 100%; font-size: 13px; font-weight: 600; color: var(--coral); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.px-cfx-why:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
+.px-cfx-why:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; border-radius: 4px; }
+.px-float.px-cfx { padding: 12px; }
+.px-cfx-hd { display: flex; flex-direction: column; gap: 2px; padding: 0 4px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.px-cfx-hd b { font-size: 15px; font-weight: 800; }
+.px-cfx-hd small { color: var(--muted); font-size: 12.5px; }
+.px-cfx-grp { display: flex; flex-direction: column; }
+.px-cfx-g { margin: 10px 8px 3px; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.px-cfx-o { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 10px; border-radius: 10px; font-size: 14px; cursor: pointer; }
+.px-cfx-o > i { flex: none; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; border: 2px solid #C9CFDA; background: var(--surface); }
+.px-cfx-o > span { flex: 1; min-width: 0; }
+.px-cfx-o small { flex: none; color: var(--muted); font-size: 11.5px; font-weight: 700; }
+.px-cfx-o:hover:not(:disabled) { background: var(--raise); }
+.px-cfx-o:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+.px-cfx-o.on { background: color-mix(in srgb, #F7A823 14%, var(--surface)); font-weight: 800; }
+.px-cfx-o.on > i { border: 5px solid #F28B1E; }
+.px-cfx-o.now { cursor: default; background: var(--coral-soft); color: var(--coral); font-weight: 700; }
+.px-cfx-o.now > i { border: 5px solid var(--coral); }
+.px-cfx .qd6-why { margin-top: 10px; }
+.px-cfx-hint { margin: 6px 4px 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.px-cfx-act { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.px-cfx-sheet .pxk-tile:disabled { background: var(--coral-soft); border: 1px dashed var(--coral); color: var(--coral); }
+.px-cfx-sheet .pxk-tile:disabled .bji, .px-cfx-sheet .pxk-tile:disabled small { color: var(--coral); }
+.px-cfx-sheet .px-cfx-hint { margin: -6px 2px 0; }

@@ -8,6 +8,13 @@ import { CONF_CONFIRMED, type LostType } from '@pilotix/shared';
 
 /** written by setConf (orders.ts) when the shop cancels after N calls with no answer: the same French words everywhere */
 export const AUTO_NO_ANSWER = /Annulée automatiquement après \d+ appels sans réponse/;
+/**
+ * « Client ne répond pas » picked by a person (Confirmées › Statistiques › « Changer le motif », the owner, 2 Dec 2026):
+ * the same type as Pilotix's cancel after the calls. Its words come first in the note (confirmation.ts › fixLost).
+ */
+export const NO_ANSWER_HAND = /^\s*client ne répond pas(\s+[—–-]\s|\s*$)/i;
+/** cancelled because the client never answered: after the calls (Pilotix), or said so by a person */
+export const noAnswerNote = (note: string | null | undefined) => AUTO_NO_ANSWER.test(note ?? '') || NO_ANSWER_HAND.test(note ?? '');
 export const CONFIRMED_LIKE: string[] = [...CONF_CONFIRMED];
 export type Lead = 'pending' | 'confirmed' | 'refused' | 'attack' | 'duplicate';
 
@@ -19,7 +26,7 @@ export function attackOf(status: string, note: string | null | undefined): 'fake
   if (status === 'fake') return 'fake';
   if (status === 'wrong_number') return 'wrong';
   if (status !== 'cancelled') return null;
-  if (AUTO_NO_ANSWER.test(note ?? '')) return 'noAnswer';
+  if (noAnswerNote(note)) return 'noAnswer';
   const code = reasonCode(note);
   return code === 'not_ordered' || code === 'competitor' ? 'fake' : null;
 }
@@ -58,7 +65,7 @@ export function lostKind(status: string, note: string | null | undefined, came: 
   // « 🕵️ Concurrent » starts with the spy in every language (FAKE_REASONS)
   const code = /^\s*🕵/u.test(note ?? '') ? 'competitor' : reasonCode(note);
   if (status === 'fake') return { type: 'fake', reason: code === 'competitor' || code === 'not_ordered' ? code : 'fake' };
-  if (AUTO_NO_ANSWER.test(note ?? '')) return { type: 'noAnswer', reason: 'no_answer' };
+  if (noAnswerNote(note)) return { type: 'noAnswer', reason: 'no_answer' };
   if (code === 'competitor' || code === 'not_ordered') return { type: 'fake', reason: code };
   return { type: 'client', reason: cancelReason(note) };
 }
