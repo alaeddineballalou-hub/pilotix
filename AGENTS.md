@@ -136,6 +136,8 @@ test:        npm test             (builds shared + core, runs core tests)
 build:       npm run build
 migrate:     npm run db:migrate   (staging / local only)
 seed:        npm run db:seed      (staging / local only)
+staging:     bash scripts/staging-local.sh [--keep | --fresh | --down]   (local copy with the demo shop + smoke test, ~1 min;
+             Docker, Node 22, Git Bash on Windows; STAGING_EXTERNAL=1 to use a PostgreSQL 16 + Redis already running)
 journey:     npm run test:journey  (create + confirm an order, checked in the database)
 lint:        none: TypeScript (npm run typecheck) is the lint
 e2e:         needs PostgreSQL 16 (CI job « Server »): npm run db:migrate && npm run seed:demo -w @pilotix/server,
