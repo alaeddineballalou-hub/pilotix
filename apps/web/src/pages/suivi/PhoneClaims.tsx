@@ -138,8 +138,13 @@ export function ClaimSheet(p: ClaimFormProps) {
           )}
           <label className="pxk-q">
             <b>{t('suivi.rec.details')}</b>
-            <textarea className="pxk-in" rows={3} value={f.det} placeholder={t('suivi.rec.detailsPh')} onChange={(e) => f.setDet(e.target.value)} />
+            <textarea className="pxk-in" rows={3} value={f.det} placeholder={t(f.mot === 'delivpaid' ? 'suivi.rec.paidPh' : 'suivi.rec.detailsPh')} onChange={(e) => f.setDet(e.target.value)} />
           </label>
+          {f.mot === 'delivpaid' && (
+            <p className="svc-heldnote">
+              <Icon name="lock" /> {t('suivi.rec.heldNote')}
+            </p>
+          )}
         </>
       )}
       {f.err && <p className="pxk-bad">{f.err}</p>}

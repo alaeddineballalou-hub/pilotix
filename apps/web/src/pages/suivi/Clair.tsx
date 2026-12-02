@@ -27,7 +27,8 @@ import { SwapInZr } from './SwapZrSpace';
 import './clair.css';
 
 // erreurs: the problems to fix on their own (« Quand une alerte commence », the owner, 26 Nov 2026), drawn like the new alerts
-export const CLAIR_TABS = ['alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'swap', 'annules'] as const;
+// held: « Bloqué » (the owner, 2 Dec 2026) — « Livré mais annulé » réclamation open at ZR, no swap until ZR ends it
+export const CLAIR_TABS = ['alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'swap', 'annules', 'held'] as const;
 export type ClairTab = (typeof CLAIR_TABS)[number];
 export const isClairTab = (t: string): t is ClairTab => (CLAIR_TABS as readonly string[]).includes(t);
 /** the three counters of each list, in order ('all': the whole list) */
@@ -39,6 +40,8 @@ export const CLAIR_BUCKETS: Record<ClairTab, readonly string[]> = {
   // Suivi › Swap (1 Dec 2026): the customer cancelled / never answered the team's calls
   swap: ['client', 'calls', 'all'],
   annules: ['client', 'zr', 'all'],
+  // Bloqué: waiting for ZR's answer, more than 48 h without one
+  held: ['wait', 'late', 'all'],
 };
 const TONE: Record<ClairTab, Record<string, string>> = {
   alertes_new: { late: 'late', soon: 'soon', ok: 'ok' },
@@ -47,6 +50,7 @@ const TONE: Record<ClairTab, Record<string, string>> = {
   resolus: { reclamation: 'soon', swap: 'navy', all: 'off' },
   swap: { client: 'late', calls: 'soon', all: 'off' },
   annules: { client: 'late', zr: 'late', all: 'off' },
+  held: { wait: 'soon', late: 'late', all: 'off' },
 };
 
 export type ClairX = PExtra & {
@@ -58,6 +62,8 @@ export type ClairX = PExtra & {
   bucket?: string;
   /** Suivi › Swap: the confirmed orders at the depot that could take the parcel */
   waiting?: number;
+  /** Suivi › Bloqué: its open « Livré mais annulé » réclamation (number, sent, ZR's state and answer, late after 48 h) */
+  held?: { id: number; ref: string; sentAt: string | null; status: string | null; answer: string | null; late: boolean } | null;
 };
 export type ClairRow = Order & { seller?: { id: number; name: string }; extra?: ClairX | null };
 /** A line's details: its own on a line of « Tous les vendeurs » (order numbers repeat from one seller to another). */
@@ -277,6 +283,41 @@ function useVisibleWidth() {
   }, []);
 }
 
+/** Bloqué: how long its réclamation waits (« 3 h », « 2 j »), from when it was sent. */
+function heldAge(t: (k: string, o?: Record<string, unknown>) => string, at: string | null): string {
+  const ms = at ? Date.now() - Date.parse(at) : NaN;
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  const h = Math.floor(ms / 3_600_000);
+  // under an hour: its minutes (« 1 h » just after sending said an hour had passed)
+  if (h < 1) return t('suivi.clair.heldMinutes', { n: Math.max(1, Math.floor(ms / 60_000)) });
+  return h < 24 ? t('suivi.clair.heldHours', { n: h }) : t('suivi.clair.heldDays', { n: Math.floor(h / 24) });
+}
+
+/** Bloqué: the « Livré mais annulé » réclamation — its number, ZR's category, and ZR's state or last answer. */
+function HeldClaim({ x }: { x?: ClairX }) {
+  const { t } = useTranslation();
+  const c = x?.held;
+  if (!c) return <span className="muted">—</span>;
+  return (
+    <span className="svc-hc">
+      <span>
+        <b className="ltr">{c.ref}</b> · {t('suivi.clair.heldCat')}
+      </span>
+      <small dir="auto">{c.answer || c.status || t('suivi.clair.heldNoAnswer')}</small>
+    </span>
+  );
+}
+
+/** Bloqué: no swap until ZR ends the réclamation (the owner, 2 Dec 2026). */
+function HeldLock() {
+  const { t } = useTranslation();
+  return (
+    <span className="svc-lock">
+      <Icon name="lock" /> {t('suivi.clair.heldLock')}
+    </span>
+  );
+}
+
 export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick }: { tab: ClairTab; rows: ClairRow[]; extra: Record<number, ClairX>; reasonOf: (o: Order, x?: ClairX) => string | null; openKey: string | null; open: (o: ClairRow) => ReactNode; h: ClairHandlers; pick?: ClairPick }) {
   const wrap = useVisibleWidth();
   const { t } = useTranslation();
@@ -295,6 +336,9 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
           ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num' }, { k: 'delivered', l: t('suivi.clair.delivered') }, { k: 'saved', l: t('suivi.clair.savedBy') }, { k: 'problem', l: t('suivi.clair.problem'), cls: 'svc-hide-tb' }, { k: 'since', l: t('confirmation.col.time') }]
           : tab === 'swap'
             ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'swapwhy', l: t('suivi.clair.zr') }, { k: 'waiting', l: t('suivi.swapZr.waitingCol') }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
+          : tab === 'held'
+            ? // Bloqué (2 Dec 2026): its « Livré mais annulé » réclamation, how long it waits, and no swap
+              [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'heldclaim', l: t('suivi.clair.heldClaim') }, { k: 'heldwait', l: t('suivi.clair.heldWait'), cls: 'num' }, { k: 'heldlock', l: '' }, { k: 'act', l: '' }]
           : [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num' }, { k: 'why', l: t('suivi.clair.why') }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }];
   const opens = v === 'alertes_new' || v === 'alertes_encours' || tab === 'swap';
   const cell = (o: ClairRow, k: string): ReactNode => {
@@ -403,6 +447,12 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
         );
       case 'waiting':
         return <SwapWaiting n={x?.waiting} />;
+      case 'heldclaim':
+        return <HeldClaim x={x} />;
+      case 'heldwait':
+        return <b className={`svc-hwait${x?.held?.late ? ' late' : ''}`}>{x?.held ? heldAge(t, x.held.sentAt) : '—'}</b>;
+      case 'heldlock':
+        return <HeldLock />;
       case 'why':
         return (
           <span className="svc-last svc-why z-red">
@@ -415,6 +465,7 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
         // (one under the other: the row keeps the screen's width, 1440 px cut them)
         if (tab === 'swap') return h.canSwap(o) ? <SwapInZr o={o} stack /> : null;
         if (tab === 'annules') return null;
+        if (tab === 'held') return <CallMsg o={o} />;
         if (tab === 'alertes_encours' && x?.bucket === 'zr')
           return (
             <span className="svc-wait" title={t('suivi.clair.waitZr', { co: o.companyName || t('suivi.zr') })}>
@@ -587,7 +638,7 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
                 <b className="svc-name">{o.customerName}</b>
                 {v === 'alertes_new' && <ClockText x={x} />}
                 {tab === 'alertes_encours' && x?.bucket === 'call' && <b className="svc-recall">{t('suivi.clair.recall')}</b>}
-                {(tab === 'resolus' || tab === 'swap' || tab === 'annules') && <b className="svc-amt ltr">{da(o.total)}</b>}
+                {(tab === 'resolus' || tab === 'swap' || tab === 'annules' || tab === 'held') && <b className="svc-amt ltr">{da(o.total)}</b>}
               </div>
               <div className="svc-card-s svc-trkl" title={o.ref}>
                 <span className="ltr">{trackOf(o) || o.ref}</span>
@@ -627,6 +678,16 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
                     <Icon name="check" /> {t(x?.bucket === 'client' ? 'suivi.swapZr.whyClient' : 'suivi.swapZr.whyCalls')}
                   </small>
                   <SwapWaiting n={x?.waiting} />
+                </div>
+              )}
+              {tab === 'held' && (
+                <div className="svc-card-s svc-heldc" onClick={(e) => e.stopPropagation()}>
+                  <ZrStatus o={o} text={reason} />
+                  <HeldClaim x={x} />
+                  <span className="svc-heldf">
+                    <HeldLock />
+                    {x?.held && <b className={`svc-hwait${x.held.late ? ' late' : ''}`}>{heldAge(t, x.held.sentAt)}</b>}
+                  </span>
                 </div>
               )}
               {tab === 'annules' && (
@@ -784,8 +845,9 @@ export function HistorySheet({ o, onClose }: { o: Order; onClose: () => void }) 
 
 /** The alert opened under its line (tablet, computer): where the parcel is and what to do on the left, with « Statut »
  *  (an alert only), « Relivrer », « Annuler » and « Modifier » (the owner, 1 Dec 2026: « Réclamation » always goes with
- *  « Relivrer », no button of its own); the order, the customer and the history on the right. */
-export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivrer, onCancel, modify }: { o: Order; x?: ClairX; reason: string | null; statusOpen: boolean; onStatus: () => void; menu: ReactNode; onRelivrer?: () => void; onCancel?: () => void; modify?: boolean }) {
+ *  « Relivrer », no button of its own), and « Livré mais annulé » (the owner, 2 Dec 2026, choice 5: the customer received
+ *  and paid, ZR says otherwise — its réclamation, then Bloqué); the order, the customer and the history on the right. */
+export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivrer, onCancel, onPaid, modify }: { o: Order; x?: ClairX; reason: string | null; statusOpen: boolean; onStatus: () => void; menu: ReactNode; onRelivrer?: () => void; onCancel?: () => void; onPaid?: () => void; modify?: boolean }) {
   const { t } = useTranslation();
   const ev = useRpc('orders.events', { id: o.id }, { staleTime: 15_000 });
   const meta = useRpc('orders.uiMeta', {}, { staleTime: 5 * 60_000 });
@@ -874,6 +936,11 @@ export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivre
           </button>
         )}
         {modify && <ModifyMenu o={o} />}
+        {onPaid && (
+          <button type="button" className="svc-sec gr" onClick={onPaid}>
+            <Icon name="checkcircle" /> {t('suivi.clair.paid')}
+          </button>
+        )}
         <small className="svc-pinfo">
           {x?.tries ? t('suivi.tries.count', { done: x.tries.done, need: x.tries.need }) : ''}
           {late ? ` · ${t('suivi.clair.lateBy', { v: late })}` : ''}

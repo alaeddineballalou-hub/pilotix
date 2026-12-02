@@ -473,7 +473,7 @@ export function BoutiquesSuivi(props: PageProps) {
     // Réclamation, the owner, 30 Nov 2026), every boutique's réclamations in one list too
     tabs: ['enlivraison', 'alertes', 'livres', 'annules'],
   };
-  if (props.sub === 'swap' || props.sub === 'bloques') return <OneBoutique what={t(`suivi.tabs.${props.sub}`)} hash={`#/suivi/${props.sub}`} />;
+  if (props.sub === 'swap' || props.sub === 'bloques' || props.sub === 'held') return <OneBoutique what={t(`suivi.tabs.${props.sub}`)} hash={`#/suivi/${props.sub}`} />;
   return (
     <SellerScope seller="all" ambient={false}>
       <AllSuivi {...props} scope={scope} />

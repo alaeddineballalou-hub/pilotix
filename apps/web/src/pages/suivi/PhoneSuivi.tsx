@@ -238,6 +238,8 @@ export interface ClairPage {
   onRelivrer?: () => void;
   /** « Annuler » (it was « Client annule » in the « Statut » menu): who is at fault, then Annulés */
   onCancel?: () => void;
+  /** « Livré mais annulé » (the owner, 2 Dec 2026, choice 5): the customer received and paid — its réclamation, then Bloqué */
+  onPaid?: () => void;
   onHistory: () => void;
   /** « Modifier »: address, home ↔ bureau, price, phone at the parcel's delivery company */
   modify?: boolean;
@@ -562,6 +564,12 @@ export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, cl
             </button>
           )}
           {clair.modify && <ModifyMenu o={o} phone />}
+          {/* « Livré mais annulé »: its own line under the others, the whole width */}
+          {clair.onPaid && (
+            <button type="button" className="svc-sec gr svc-wide" onClick={clair.onPaid}>
+              <Icon name="checkcircle" /> {t('suivi.clair.paid')}
+            </button>
+          )}
         </div>
       ) : (
       <div className="pxs-bar">

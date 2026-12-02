@@ -50,7 +50,7 @@ import { assignPicks, type AssignTo } from '../../ui/assignOptions';
 import { PickBar, PickToggle } from '../confirmation/PhoneList';
 import { FaultSheet } from '../faults/FaultSheet';
 
-const LIST_TABS = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'traites', 'bloques', 'livres', 'annules', 'swap'] as const;
+const LIST_TABS = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'traites', 'bloques', 'livres', 'annules', 'swap', 'held'] as const;
 /** the alert lists: all of them, the new ones (nobody acted yet), the ones in progress */
 /** in a confirmation agency's space (its agents, its chief) */
 const useInAgency = () => {
@@ -65,8 +65,9 @@ const isAlertTab = (tab: string) => tab === 'alertes' || tab === 'alertes_new' |
  * (Erreurs, Résolu and Annulés left it: the problems are with the alerts, a parcel cancelled is in Terminé › Annulé where
  * its Swap is.)
  */
-// « Swap » (the owner, 1 Dec 2026: « in suivi we should add swap in all users' views where they can swap »)
-export const ALERT_ROW = ['alertes_new', 'alertes_encours', 'swap', 'traites', 'reclamation'] as const;
+// « Swap » (the owner, 1 Dec 2026: « in suivi we should add swap in all users' views where they can swap »); « Bloqué »
+// (2 Dec 2026: « this in alert should go to new tab named blocked »)
+export const ALERT_ROW = ['alertes_new', 'alertes_encours', 'held', 'swap', 'traites', 'reclamation'] as const;
 export type AlertRowTab = (typeof ALERT_ROW)[number];
 export const isAlertRowTab = (tab: string): tab is AlertRowTab => (ALERT_ROW as readonly string[]).includes(tab);
 /** each tab's name and number, the same everywhere */
@@ -84,7 +85,8 @@ type ListSub = Exclude<Sub, 'messages'>;
 // The bar is drawn by hand (Alertes and its parts, an agency's steps), but its tabs are the menu's (MENU_TABS.suivi,
 // packages/shared/src/menu.ts, shared with Utilisateurs › Rôles): a tab added on one side only stops the build here.
 type MenuSuivi = (typeof MENU_TABS.suivi)[number];
-const sameTabs: [Exclude<MenuSuivi, Sub | 'reglages' | 'stats'>, Exclude<Sub, MenuSuivi | 'alertes_new' | 'alertes_encours' | 'erreurs' | 'resolus'>] extends [never, never] ? true : false = true;
+// (« Bloqué », 'held', is a part of Alertes like Nouvelles / En cours: the same right, menu.ts › tabAlias.)
+const sameTabs: [Exclude<MenuSuivi, Sub | 'reglages' | 'stats'>, Exclude<Sub, MenuSuivi | 'alertes_new' | 'alertes_encours' | 'erreurs' | 'resolus' | 'held'>] extends [never, never] ? true : false = true;
 void sameTabs;
 
 /** « Suivi »: this boutique's, or every boutique's with « Toutes les boutiques ». */
@@ -124,7 +126,7 @@ function SuiviOne({ sub: asked0, rest }: PageProps) {
   const tabs: readonly string[] = (!has('suivi') && !has('confirmation') ? LIST_TABS.filter((k) => k !== 'swap') : [...LIST_TABS, 'reclamation']).filter((k) => tabOn('suivi', k));
   const asked: ListSub = tabs.includes(sub ?? '') ? (sub as ListSub) : 'enlivraison';
   // an agency's confirmation agent (no suivi): En livraison, Livré, Annulé — to watch its orders move (no alert, claim, swap)
-  const tab0: ListSub = agency && !has('suivi') && !['enlivraison', 'livres', 'annules', 'alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'swap', 'reclamation'].includes(asked) ? 'enlivraison' : asked;
+  const tab0: ListSub = agency && !has('suivi') && !['enlivraison', 'livres', 'annules', 'alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'swap', 'held', 'reclamation'].includes(asked) ? 'enlivraison' : asked;
   // The old addresses (the owner, 30 Nov 2026: one row for everyone, the agency's): « Alertes » and « Erreurs » (the
   // problems are with the alerts now) open Nouvelles alertes, « Résolu » Commandes sauvées; a store's « Bloqués » En
   // livraison. Its « Annulés » left Suivi: Terminé › Annulé holds them (nothing to do with a parcel coming back).
@@ -133,7 +135,8 @@ function SuiviOne({ sub: asked0, rest }: PageProps) {
   if (!agency && tab0 === 'annules') return <GoTo href="#/commandes/annulees" />;
   const tab: ListSub = OLD[tab0] ?? tab0;
   // each tab's own « Statistiques » (#/suivi/<tab>/stats), the chart next to the gear (the owner, 1 Dec 2026)
-  if (rest?.[0] === 'stats' && isAlertRowTab(tab))
+  // (« Bloqué » has no statistics of its own: its réclamations are counted in Réclamation's)
+  if (rest?.[0] === 'stats' && isAlertRowTab(tab) && tab !== 'held')
     return (
       <>
         <SuiviBar tab={tab} statsTab />
@@ -253,7 +256,7 @@ function SuiviBar({ tab, cfgOn = false, statsActive = false, statsTab = false }:
   {
     // « Statistiques » of the tab shown, a chart pinned with the gear at the end (the owner, 1 Dec 2026: « statistique
     // beside paramètre… all the tab should be there to be pressed »)
-    const st = isAlertRowTab(tab) && !cfgOn ? tab : null;
+    const st = isAlertRowTab(tab) && tab !== 'held' && !cfgOn ? tab : null;
     const tabChart = st && (
       <a className={`bjm-p bjm-ico${statsTab ? ' on' : ''}`} href={statsTab ? `#/suivi/${st}` : `#/suivi/${st}/stats`} aria-label={t('suivi.tabs.stats')} title={t('suivi.tabs.stats')} aria-current={statsTab ? 'page' : undefined}>
         <Icon name="chart" />
@@ -984,7 +987,8 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
 
 type CDialog =
   | { kind: 'treat'; o: ParcelRow; start?: 'resolved' }
-  | { kind: 'claim'; o: ParcelRow; toLivreur: boolean }
+  /** a réclamation; `reason`: « Livré mais annulé » (delivpaid, the alert's green button), else « Relivrer »'s */
+  | { kind: 'claim'; o: ParcelRow; toLivreur: boolean; reason?: 'delivpaid' }
   | { kind: 'swap'; o: ParcelRow }
   | { kind: 'sheet'; data: SwapResult & { fresh?: boolean }; seller?: ParcelRow['seller'] }
   | { kind: 'rappel'; o: ParcelRow }
@@ -1256,6 +1260,10 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   // owner, 1 Dec 2026: « same as admin »; the server keeps them to the agency's parcels: agencyscope.ts). On an alert, the
   // company taking it sends the parcel back « En livraison » (parcels.ts › backOnRoad)
   const modOf = (o: ParcelRow) => canFollow && rightOn('act:suivi.parcel') && sellerWorks(o) && !!o.tracking && !!o.companyId && xOf(o)?.companyKind !== 'own';
+  // « Livré mais annulé » (the owner, 2 Dec 2026, choice 5): the customer received and paid, the company says « Annulé » —
+  // its réclamation (description only, « Mise à jour des situations » at ZR), then the parcel waits in Bloqué (no swap)
+  const paidOf = (o: ParcelRow) =>
+    works && o.followStatus === 'alert' && rightOn('act:suivi.claim') && sellerWorks(o) ? () => (setMenu(false), setDlg({ kind: 'claim', o, toLivreur: xOf(o)?.companyKind === 'own', reason: 'delivpaid' })) : undefined;
   const title = t(`suivi.clair.tab.${tab}`);
   return (
     <div className="card">
@@ -1272,6 +1280,8 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       {!phone && <ClairCounters tab={tab} counts={q.data?.buckets} value={bucket} onPick={setBucket} />}
       {/* Suivi › Swap (1 Dec 2026): what is here, and where a parcel goes once swapped */}
       {tab === 'swap' && <p className="svc-swhint">{t('suivi.swapZr.hint')}</p>}
+      {/* Suivi › Bloqué (2 Dec 2026): why these parcels are here, and when they leave */}
+      {tab === 'held' && <p className="svc-swhint">{t('suivi.clair.heldIntro')}</p>}
       {phone && showAssign && (picking || rows.length > 0) && (
         <div className="pxp-sum">
           <PickToggle
@@ -1311,7 +1321,8 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
           h={h}
           pick={pickOf}
           open={(o) =>
-            o.followStatus === 'alert' || xOf(o)?.bucket === 'zr' || tab === 'swap' ? (
+            // Bloqué: nothing to do there but wait for ZR (its réclamation is in Réclamation)
+            tab !== 'held' && (o.followStatus === 'alert' || xOf(o)?.bucket === 'zr' || tab === 'swap') ? (
               <ParcelScope order={o}>
                 <AlertPanel
                   o={o}
@@ -1322,6 +1333,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
                   menu={h.canWork(o) ? menuFor(o) : null}
                   onRelivrer={h.canWork(o) ? relivrer(o) : undefined}
                   onCancel={cancelOf(o)}
+                  onPaid={paidOf(o)}
                   modify={modOf(o)}
                 />
               </ParcelScope>
@@ -1350,7 +1362,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
           onClose={() => (setOpenKey(null), setMenu(false))}
           clair={
             h.canWork(opened)
-              ? { statusLabel: t('suivi.clair.status'), menuOpen: menu, onStatus: () => setMenu((v) => !v), menu: menuFor(opened), onRelivrer: relivrer(opened), onCancel: cancelOf(opened), onHistory: () => setDlg({ kind: 'hist', o: opened }), modify: modOf(opened) }
+              ? { statusLabel: t('suivi.clair.status'), menuOpen: menu, onStatus: () => setMenu((v) => !v), menu: menuFor(opened), onRelivrer: relivrer(opened), onCancel: cancelOf(opened), onPaid: paidOf(opened), onHistory: () => setDlg({ kind: 'hist', o: opened }), modify: modOf(opened) }
               : { statusLabel: t('suivi.clair.status'), menuOpen: false, onStatus: () => {}, menu: null, onHistory: () => setDlg({ kind: 'hist', o: opened }), modify: modOf(opened) }
           }
         /></ParcelScope>
@@ -1399,7 +1411,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       )}
       {dlg?.kind === 'swap' && <ParcelScope order={dlg.o}><SwapModal o={dlg.o} onClose={() => setDlg(null)} onDone={(data) => setDlg({ kind: 'sheet', data: { ...data, fresh: true }, seller: dlg.o.seller })} /></ParcelScope>}
       {dlg?.kind === 'sheet' && (dlg.seller ? <SellerScope seller={dlg.seller.id}><SwapSheetModal {...dlg.data} onClose={() => setDlg(null)} /></SellerScope> : <SwapSheetModal {...dlg.data} onClose={() => setDlg(null)} />)}
-      {dlg?.kind === 'claim' && <ParcelScope order={dlg.o}><NewClaimModal pre={dlg.o} toLivreur={dlg.toLivreur} reason="relivrer" onClose={() => setDlg(null)} /></ParcelScope>}
+      {dlg?.kind === 'claim' && <ParcelScope order={dlg.o}><NewClaimModal pre={dlg.o} toLivreur={dlg.toLivreur} reason={dlg.reason ?? 'relivrer'} onClose={() => setDlg(null)} /></ParcelScope>}
     </div>
   );
 }

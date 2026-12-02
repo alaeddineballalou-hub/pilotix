@@ -180,6 +180,8 @@ const REASON_HINTS: Record<string, string[]> = {
   nocall: ['relancer un colis', 'appel'],
   fakedeliv: ['mise a jour des situations', 'situation', 'statut'],
   fakeret: ['mise a jour des situations', 'situation', 'statut'],
+  // « Livré mais annulé » (the owner, 2 Dec 2026): his own choice in ZR's form
+  delivpaid: ['mise a jour des situations', 'situation', 'statut'],
   address: ['adresse', 'modification'],
   damaged: ['colis endommage', 'endommage'],
   lost: ['colis perdu', 'perdu'],

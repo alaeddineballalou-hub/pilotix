@@ -12,6 +12,7 @@ import { bad, Ctx, notFound, proc, withActionLock } from '../rpc';
 import { addEvent, FollowInput, readOrig, setCourierCost, setFollow, upsellFor } from './orders';
 import { reportWrongQty } from './faults';
 import { SUB_MODIFIED } from '../couriers/alertstart';
+import { refuseHeld } from './held';
 
 const id = z.number().int().positive();
 const isDemo = (ctx: Ctx) => !ctx.server;
@@ -388,6 +389,8 @@ async function requestChange(ctx: Ctx, i: z.infer<typeof ChangeIn>) {
   const o = await parcelOf(ctx.db, i.orderId);
   if (!servesFrom(o)) throw bad('Ce colis n’est pas chez une société qui accepte les demandes de modification depuis Pilotix');
   if (o.follow_status && FOLLOW_FINAL.includes(o.follow_status)) throw bad('Colis terminé : plus de modification possible');
+  // « Bloqué » (Suivi, 2 Dec 2026): the company answers its « Livré mais annulé » réclamation first (« Modifier » too)
+  await refuseHeld(ctx.db, num(o.id));
   if (i.kind !== 'phone' && (await ctx.db.query(`SELECT 1 FROM parcel_changes WHERE order_id = $1 AND status = 'pending' AND kind <> 'phone'`, [o.id]))[0])
     throw bad('Une demande attend déjà la réponse de la société pour ce colis');
   const old: ChangeValues = {
@@ -616,6 +619,8 @@ export const parcelsProcs = {
       const caps = capsOf(o);
       if (!caps[i.action]) throw bad(`${o.company_name ?? 'Cette société'} : pas disponible depuis Pilotix pour ce colis`);
       if (o.follow_status && FOLLOW_FINAL.includes(o.follow_status)) throw bad('Colis terminé');
+      // « Bloqué »: no return and no new try asked while its « Livré mais annulé » réclamation is open (a note may go)
+      if (i.action !== 'note') await refuseHeld(ctx.db, num(o.id));
       if (i.action === 'note' && !i.text) throw bad('Écrivez la note');
       if (!isDemo(ctx)) await courier(ctx, i.action, { companyId: num(o.company_id), item: { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null }, text: i.text });
       const what = i.action === 'askReturn' ? 'Retour demandé' : i.action === 'retry' ? 'Nouvelle tentative demandée' : 'Note envoyée';

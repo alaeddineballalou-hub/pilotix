@@ -18,7 +18,8 @@ before(async () => {
 
 test('every problem belongs to one part, and each part has its own', () => {
   for (const r of CLAIM_REASONS) assert.ok(CLAIM_SPACES.includes(CLAIM_SPACE[r]), r);
-  assert.deepEqual(claimReasonsOf('suivi'), ['relivrer', 'late', 'nocall', 'fakedeliv', 'fakeret', 'address', 'other']);
+  // « delivpaid »: « Livré mais annulé » (the owner, 2 Dec 2026)
+  assert.deepEqual(claimReasonsOf('suivi'), ['relivrer', 'late', 'nocall', 'fakedeliv', 'fakeret', 'delivpaid', 'address', 'other']);
   assert.deepEqual(claimReasonsOf('depot'), ['noreturn', 'damaged', 'lost']);
   assert.deepEqual(claimReasonsOf('caisse'), ['money']);
   // an unknown problem (an old one): the Suivi, like « Autre »

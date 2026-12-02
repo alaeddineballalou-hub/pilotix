@@ -306,3 +306,20 @@ test('closed by ZR: « Résolue » or « Perdue » (refused); closed in Pilotix 
   rb = (await call('suivi.claims', admin, { orderId: b })).rows[0];
   assert.deepEqual({ status: rb.status, closed: rb.extClosed, words: rb.extStatus }, { status: 'resolved', closed: true, words: 'Résolue' });
 });
+
+test('a message Pilotix sent by itself (no person: the automatic « Livré mais annulé » joining ZR’s open one) is never ZR’s answer', async () => {
+  const zrFake = fakeZr();
+  const admin = await as(EMAILS.admin, zrFake.server);
+  const oid = await zrParcel();
+  const c: any = await call('suivi.claimCreate', admin, { orderId: oid, reason: 'late', message: 'Bonjour…' });
+  // as joinOpenClaim writes it for Pilotix itself (review of 2 Dec 2026): no person, ZR's id for the message kept
+  const text = 'ZR disait « Encaissé », puis « Retourné » : le client a payé, merci de corriger la situation (réclamation automatique)';
+  const notes = [...c.notes, { at: new Date().toISOString(), userId: null, text: `Relance envoyée à ZR (API) : ${text}`, status: null, ext: { id: 'auto-msg-1', mine: true } }];
+  await db.query('UPDATE claims SET notes = $2 WHERE id = $1', [c.id, JSON.stringify(notes)]);
+  // ZR shows it back from an account Pilotix has not learned yet
+  zrFake.states.set(c.extId, { extId: c.extId, status: 'En cours', resolved: false, closed: false, messages: [msg('auto-msg-1', 'shop-account-unknown', text, new Date().toISOString(), 'Baby Joy')] });
+  await call('suivi.claimSync', admin, {});
+  const now: any = (await call('suivi.claims', admin, { orderId: oid })).rows[0];
+  assert.equal(now.extAnswer, null, 'Pilotix’s own message is not « la dernière réponse de ZR »');
+  assert.notEqual(now.stage, 'answered');
+});

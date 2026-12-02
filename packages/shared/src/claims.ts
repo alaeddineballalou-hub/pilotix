@@ -6,7 +6,7 @@
 // (core › suivi.ts › reasonOfCategory).
 
 /** Every problem a réclamation can be about, in the order the forms show them. */
-export const CLAIM_REASONS = ['relivrer', 'late', 'nocall', 'fakedeliv', 'fakeret', 'address', 'noreturn', 'damaged', 'lost', 'money', 'other'] as const;
+export const CLAIM_REASONS = ['relivrer', 'late', 'nocall', 'fakedeliv', 'fakeret', 'delivpaid', 'address', 'noreturn', 'damaged', 'lost', 'money', 'other'] as const;
 export type ClaimReason = (typeof CLAIM_REASONS)[number];
 
 /** The parts of Pilotix that have a « Réclamation » tab. */
@@ -20,6 +20,9 @@ export const CLAIM_SPACE: Record<ClaimReason, ClaimSpace> = {
   nocall: 'suivi',
   fakedeliv: 'suivi',
   fakeret: 'suivi',
+  // « Livré mais annulé » (the owner, 2 Dec 2026): the customer received and paid, the company says « Annulé » / « En
+  // livraison »; the parcel waits in Suivi › Bloqué (no swap) until the company ends it, « Livré » or « Annulé »
+  delivpaid: 'suivi',
   address: 'suivi',
   other: 'suivi',
   noreturn: 'depot',

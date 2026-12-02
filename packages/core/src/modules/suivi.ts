@@ -27,6 +27,7 @@ import type { CourierKind } from '@pilotix/shared';
 import { FOLLOW_ON_ROAD, itemsKey, oldWilaya, sameOldWilaya, SWAP_API_KINDS, SWAP_SAME_WILAYA_ONLY, swapWayOf, wilayaFamily, WILAYAS, ZR_MAX_SWAPS, zrSwapSituation } from '@pilotix/shared';
 import { CLAIM_REASONS, CLAIM_SPACES, claimReasonsOf } from '@pilotix/shared';
 import { withNewWilayas } from '../newwilayas';
+import { CLAIM_DONE, HELD_FROM, HELD_SQL, refuseHeld } from './held';
 
 const id = z.number().int().positive();
 
@@ -41,13 +42,14 @@ const FOLLOW_GIVE_ROLES = ['suivi', 'vendeur', 'admin'];
 // company: a new alert (to do); cancelled: Annulés, where a swap is made
 // erreurs: the alerts that are problems to fix (« Commune erronée », « Bloqué »…: « Quand une alerte commence », the
 // owner, 26 Nov 2026), on their own when the shop chose so
-export const SUIVI_TABS = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'bloques', 'traites', 'livres', 'annules', 'swap', 'swapped', 'resolus'] as const;
+// held: « Bloqué » (the owner, 2 Dec 2026) — a parcel whose « Livré mais annulé » réclamation is still open at its company
+// (heldIds); not the old « bloques » (no news for days, shown as « Sans nouvelles »)
+export const SUIVI_TABS = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'bloques', 'traites', 'livres', 'annules', 'swap', 'swapped', 'resolus', 'held'] as const;
 export type SuiviTab = (typeof SUIVI_TABS)[number];
 /** Where a parcel can be swapped from: it is still with the courier or the livreur (kept with the swap's writing). */
 export { SWAP_FROM };
 export const CLAIM_STATUSES = ['waiting', 'still_waiting', 'resolved', 'lost'] as const;
-/** a claim is over: « Résolue » (money or parcel back) or « Perdue » (refused, or never answered) */
-const CLAIM_DONE = `('resolved', 'lost')`;
+// a claim is over: « Résolue » (money or parcel back) or « Perdue » (refused, or never answered) — CLAIM_DONE, held.ts
 /** the problems a réclamation can be about, and the part of Pilotix each one belongs to (packages/shared › claims.ts) */
 export { CLAIM_REASONS };
 export const TREAT_WHAT = ['date', 'adresse', 'injoignable', 'autre'] as const;
@@ -95,6 +97,10 @@ function tabFilter(tab: SuiviTab, now: number, agency = false): Partial<ListInpu
       return { follow: [...SWAP_FROM], sort: 'updated_at', dir: 'desc' };
     case 'swapped':
       return { follow: ['cancelled'], subStatus: 'annule_swappe', sort: 'updated_at', dir: 'desc' };
+    case 'held':
+      // Suivi › Bloqué: the ids come from heldIds (suivi.list) — still with its company, waiting for it to end the
+      // « Livré mais annulé » réclamation
+      return { follow: [...HELD_FROM], sort: 'updated_at', dir: 'desc' };
   }
 }
 
@@ -267,12 +273,30 @@ async function extras(ctx: Ctx, orders: Order[], now = ctx.now()): Promise<Recor
 async function annulesIds(ctx: Ctx, from?: string | null, to?: string | null): Promise<number[]> {
   const since = from ?? new Date(ctx.now() - 30 * DAY).toISOString();
   const back = await ctx.db.query(
-    `SELECT o.id FROM sales o WHERE o.shipped_at IS NOT NULL AND (o.follow_status = 'returning'
+    `SELECT o.id FROM sales o WHERE o.shipped_at IS NOT NULL AND ((o.follow_status = 'returning' AND NOT ${HELD_SQL('o')})
         OR (o.follow_status = 'returned' AND coalesce(o.returned_at, o.returning_at, o.updated_at) >= $1${to ? ' AND coalesce(o.returned_at, o.returning_at, o.updated_at) < $2' : ''}))${andSql(queueSql(ctx, readQueue(ctx)))}
       ORDER BY coalesce(o.returned_at, o.returning_at, o.updated_at) DESC LIMIT 1500`,
     to ? [since, to] : [since],
   );
   return [...new Set([...(await swappableIds(ctx)), ...back.map((r: any) => num(r.id))])];
+}
+
+// (where a parcel « Bloqué » can be, and its open réclamation at the company: HELD_FROM, HELD_SQL in held.ts)
+
+/**
+ * Suivi › Bloqué (the owner, 2 Dec 2026: « this in alert should go to new tab named blocked when something blocked we can't
+ * swap it until it's done annulé or done livré »): the customer received and paid, the company says « Annulé » or « En
+ * livraison », and its « Livré mais annulé » réclamation (delivpaid) is still open. Such a parcel is out of Nouvelles
+ * alertes, Alertes en cours and Swap. It leaves by itself: the company says « Livré » (Livré), or closes the réclamation
+ * keeping « Annulé » (back with the alerts; Swap if ZR still takes one).
+ */
+export async function heldIds(ctx: Ctx): Promise<number[]> {
+  const rows = await ctx.db.query(
+    `SELECT o.id FROM sales o WHERE o.follow_status = ANY($1) AND ${HELD_SQL('o')}${andSql(queueSql(ctx, readQueue(ctx)))}
+     ORDER BY o.updated_at DESC LIMIT 2000`,
+    [[...HELD_FROM]],
+  );
+  return rows.map((r: any) => num(r.id));
 }
 
 /**
@@ -322,12 +346,15 @@ export async function swapNotNowWhy(ctx: Ctx, ids: number[]): Promise<Map<number
   const treated = new Map<number, string>(
     (await ctx.db.query('SELECT id, sub_status FROM orders WHERE id = ANY($1) AND sub_status = ANY($2)', [ids, BACK_ON_ROAD_SUBS])).map((r: any) => [num(r.id), String(r.sub_status)]),
   );
-  const rest = ids.filter((id) => !treated.has(id));
+  // « Bloqué » (the owner, 2 Dec 2026: « we can't swap it until it's done annulé or done livré »)
+  const held = new Set<number>((await ctx.db.query(`SELECT o.id FROM orders o WHERE o.id = ANY($1) AND ${HELD_SQL('o')}`, [ids])).map((r: any) => num(r.id)));
+  const rest = ids.filter((id) => !treated.has(id) && !held.has(id));
   const gate = await swapGateWhy(ctx, rest);
   const made = await swapsMade(ctx.db, rest.filter((id) => !gate.get(id)));
   for (const id of ids) {
     const sub = treated.get(id);
-    if (sub)
+    if (held.has(id)) out.set(id, { why: 'Bloqué : réclamation « Livré mais annulé » chez ZR, pas de swap tant qu’elle n’est pas finie', short: 'Bloqué' });
+    else if (sub)
       out.set(
         id,
         sub === SUB_MODIFIED
@@ -479,11 +506,14 @@ export async function suiviCounts(ctx: Ctx) {
   // the owner, 30 Nov 2026)
   const ownClaims = rowScopeSql(ctx);
   const claims = !hasRole(ctx.session, 'suivi') && agencyOf(ctx) === null ? 0 : num((await ctx.db.query(`SELECT count(*)::int AS n FROM claims c WHERE c.status NOT IN ${CLAIM_DONE} AND c.reason = ANY($1)${ownClaims ? ` AND c.order_id IN (SELECT o.id FROM orders o WHERE ${ownClaims})` : ''}`, [claimReasonsOf('suivi')]))[0]?.n);
-  // Suivi › Swap: its parcels are counted there only, never in the alerts' lists (alertSplit)
+  // Suivi › Swap: its parcels are counted there only, never in the alerts' lists (alertSplit); Bloqué's neither
   const swapIds = await swappableIds(ctx);
   const swapSet = new Set(swapIds);
+  const held = await heldIds(ctx);
+  const heldSet = new Set(held);
+  const heldAlerts = held.length ? num((await ctx.db.query(`SELECT count(*)::int AS n FROM orders WHERE id = ANY($1) AND follow_status = 'alert'`, [held]))[0]?.n) : 0;
   // the manager's red number: alerts nobody called in time
-  const alertRows = (await ctx.db.query(`SELECT o.id, o.sub_status FROM orders o WHERE o.follow_status = 'alert'${andSql(queueSql(ctx, readQueue(ctx)))}`)).filter((x: any) => !swapSet.has(num(x.id)));
+  const alertRows = (await ctx.db.query(`SELECT o.id, o.sub_status FROM orders o WHERE o.follow_status = 'alert'${andSql(queueSql(ctx, readQueue(ctx)))}`)).filter((x: any) => !swapSet.has(num(x.id)) && !heldSet.has(num(x.id)));
   const alertIds = alertRows.map((x: any) => num(x.id));
   const clocks = await alertClocks(ctx.db, alertIds, ctx.now());
   const lateCall = [...clocks.values()].filter((c) => c.kind === 'call' && c.state === 'late').length;
@@ -506,7 +536,8 @@ export async function suiviCounts(ctx: Ctx) {
     lateSolve,
     // (an agency's suivi agent: without the alerts, they are its « Alertes »; everyone else: every parcel on the road)
     enlivraison: await roadCount(ctx),
-    alertes: num(r.alertes),
+    // (a parcel « Bloqué » is counted in Bloqué only, never as an alert: the agency's home « Alertes » too)
+    alertes: Math.max(0, num(r.alertes) - heldAlerts),
     alertes_new: alertesNew,
     // in progress: an alert someone acted on (one relivrée is back on the road: En livraison, then Résolu when delivered)
     alertes_encours: Math.max(0, alertRows.length - alertesNew),
@@ -522,6 +553,8 @@ export async function suiviCounts(ctx: Ctx) {
     annules: num(r.returning) + num(r.swapped),
     swap: swapIds.length,
     swapped: num(r.swapped),
+    /** Suivi › Bloqué: open « Livré mais annulé » réclamations, the parcel still with its company */
+    held: held.length,
     claims,
   };
 }
@@ -802,6 +835,9 @@ export async function swapParcel(ctx: Ctx, fromId: number, toId: number, note?: 
     // the parcel must still be with the company (or the livreur), the order confirmed and still at the depot — checked
     // before anything is asked to the company
     if (!fa.shippedAt || !(SWAP_FROM as readonly string[]).includes(fa.followStatus ?? '')) throw bad(`${fa.ref} : le colis n’est pas chez la société ou le livreur`);
+    // « Bloqué » (the owner, 2 Dec 2026: « we can't swap it until it's done annulé or done livré »): refused here too,
+    // not only left out of Suivi › Swap's list (suivi.swap, « Perdu » with a swap)
+    await refuseHeld(ctx.db, fromId);
     // the owner's rule: the customer cancelled, or never answered all the team's calls (swapGate)
     const why = (await swapGate(ctx, [fromId])).get(fromId);
     if (why) throw bad(`${fa.ref} : ${why}`);
@@ -1122,7 +1158,7 @@ function toClaim(r: any, now = Date.now()): Claim {
 // ---------------------------------------------------------------- claims through the courier API (ZR)
 const REASON_FR: Record<string, string> = {
   relivrer: 'Relivrer le colis', late: 'Retard de livraison', nocall: 'Le livreur n’a pas appelé le client', fakedeliv: 'Faux statut « livré »',
-  fakeret: 'Faux statut « retour »', address: 'Changement d’adresse', damaged: 'Colis endommagé', lost: 'Colis perdu', money: 'Problème de versement',
+  fakeret: 'Faux statut « retour »', delivpaid: 'Colis livré et payé', address: 'Changement d’adresse', damaged: 'Colis endommagé', lost: 'Colis perdu', money: 'Problème de versement',
   noreturn: 'Retour non reçu', other: 'Autre',
 };
 
@@ -1143,7 +1179,7 @@ const DEMO_CATS: ClaimCategory[] = [
 ];
 /** The demo's ZR category for each of our reasons (as ZR's API chooses it when nobody picks one). */
 const DEMO_CAT_OF: Record<string, string> = {
-  relivrer: 'demo-relancer', late: 'demo-retard', nocall: 'demo-relancer', fakedeliv: 'demo-situations', fakeret: 'demo-situations',
+  relivrer: 'demo-relancer', late: 'demo-retard', nocall: 'demo-relancer', fakedeliv: 'demo-situations', fakeret: 'demo-situations', delivpaid: 'demo-situations',
   address: 'demo-autre', damaged: 'demo-endommage', lost: 'demo-perdu', money: 'demo-acc-encaissement', noreturn: 'demo-retour', other: 'demo-autre',
 };
 
@@ -1177,7 +1213,7 @@ export const OPEN_CLAIM = /\balready (?:has |have )?an open claim\b|d[ée]j[àa]
  * never merged — the reviewer, 1 Dec 2026, on a merge that lost them. One deleted here while the courier kept it
  * (before 1 Dec 2026) is followed again. null: not found open there, or the message did not go — the refusal stays.
  */
-async function joinOpenClaim(ctx: Ctx, cur: Claim, item: TrackItem, text: string): Promise<Claim | null> {
+async function joinOpenClaim(ctx: Ctx, cur: Claim, item: TrackItem, text: string, by: number | null = ctx.session.profile.id): Promise<Claim | null> {
   if (!ctx.server || !cur.companyId) return null;
   let open: ClaimFound | null = null;
   let msgId: string | null = null;
@@ -1189,7 +1225,7 @@ async function joinOpenClaim(ctx: Ctx, cur: Claim, item: TrackItem, text: string
   } catch {
     return null;
   }
-  const me = ctx.session.profile.id;
+  const me = by;
   const nowIso = new Date(ctx.now()).toISOString();
   const name = cur.companyName ?? 'La société';
   // its number when it is one of this order's (never another order's: after a swap the parcel had another customer)
@@ -1215,13 +1251,14 @@ async function joinOpenClaim(ctx: Ctx, cur: Claim, item: TrackItem, text: string
 }
 
 /** Sends a saved claim to the courier's API. Never throws: a refusal is kept on the claim (ext_error) and in its history. */
-async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null): Promise<Claim> {
+/** (`by`: who sends it — null for Pilotix itself, a réclamation it makes alone: nobody's work on the alert) */
+async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null, by: number | null = ctx.session.profile.id): Promise<Claim> {
   const cur = await getClaim(ctx.db, cid);
   if (!cur.viaApi || !cur.companyId) throw bad(`${cur.ref} : cette société ne prend pas les réclamations par API`);
   if (cur.extId) return cur;
   const o = (await ctx.db.query('SELECT id, tracking, ext_id FROM orders WHERE id = $1', [cur.orderId]))[0];
   if (!o?.tracking) throw bad(`${cur.ref} : la commande n’a pas de numéro de suivi`);
-  const me = ctx.session.profile.id;
+  const me = by;
   const nowIso = new Date(ctx.now()).toISOString();
   const reasonText = REASON_FR[cur.reason] ?? cur.reason;
   // only what the agent wrote (else the problem): the company already has the parcel, its customer and its products (the
@@ -1246,7 +1283,7 @@ async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null): Prom
   const openThere = !!error && OPEN_CLAIM.test(error);
   if (openThere) {
     const head = cur.details.trim() && cur.details.trim() !== reasonText ? `${reasonText} : ${cur.details.trim()}` : reasonText;
-    const joined = await joinOpenClaim(ctx, cur, { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null }, head);
+    const joined = await joinOpenClaim(ctx, cur, { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null }, head, by);
     if (joined) return joined;
   }
   const name = cur.companyName ?? 'La société';
@@ -1449,8 +1486,10 @@ function mineOf(list: { notes: ClaimNote[] }[], states: ClaimState[], known: str
   const norm = (t: string) => t.replace(/\s+/g, ' ').trim().toLowerCase();
   for (const r of list)
     for (const n of r.notes) {
-      // a message Pilotix sent: « Relance envoyée à ZR (API) : … » (also those sent before their id was kept)
-      if (n.userId == null || !(n.ext?.mine || /^Relance/.test(n.text ?? ''))) continue;
+      // a message Pilotix sent: « Relance envoyée à ZR (API) : … » (also those sent before their id was kept); one marked
+      // ours (`ext.mine`) whoever sent it — Pilotix itself too (an automatic « Livré mais annulé » that joined a réclamation
+      // ZR already had: no person, review of 2 Dec 2026), never read back as ZR's answer
+      if (!(n.ext?.mine || (n.userId != null && /^Relance/.test(n.text ?? '')))) continue;
       if (n.ext?.id) ids.add(n.ext.id);
       const sent = /\(API\) : ([\s\S]*)$/.exec(n.text ?? '')?.[1];
       if (sent) texts.add(norm(sent));
@@ -1657,7 +1696,7 @@ const ListSuivi = z.object({
   /** the managers' « Toutes / Non affectées / Affectées » on the alerts: nobody has it yet, or a suivi agent does */
   assigned: z.enum(['free', 'given']).optional(),
   /** « Suivi · Clair »: one counter only (late, soon, ok · call, later, zr · today, yesterday · client, zr; all: none) */
-  bucket: z.enum(['late', 'soon', 'ok', 'call', 'later', 'zr', 'reclamation', 'swap', 'client', 'calls', 'all']).optional(),
+  bucket: z.enum(['late', 'soon', 'ok', 'call', 'later', 'zr', 'reclamation', 'swap', 'client', 'calls', 'wait', 'all']).optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(500).default(300),
 });
@@ -1676,6 +1715,7 @@ const SUIVI_DATE: Record<SuiviTab, ListInput['dateField']> = {
   swap: 'back_at',
   swapped: 'updated_at',
   resolus: 'delivered_at',
+  held: 'updated_at',
 };
 
 /** The filters chosen on the list, as orders.list reads them (the tab's own period stays unless a date is chosen). */
@@ -1691,11 +1731,12 @@ function suiviFilters(i: z.infer<typeof ListSuivi>, base: Partial<ListInput>): P
 }
 
 /** A new claim on an order (one open claim per reason: a second click or the same claim again is refused). */
-async function createClaim(ctx: Ctx, i: z.infer<typeof ClaimCreate>): Promise<Claim> {
+async function createClaim(ctx: Ctx, i: z.infer<typeof ClaimCreate>, opt: { system?: boolean } = {}): Promise<Claim> {
   const o = await getOrder(ctx, i.orderId);
   const open = (await ctx.db.query(`SELECT id FROM claims WHERE order_id = $1 AND reason = $2 AND status NOT IN ${CLAIM_DONE} LIMIT 1`, [i.orderId, i.reason]))[0];
   if (open) throw bad(`${o.ref} a déjà une réclamation ouverte pour ce motif (${claimRef(num(open.id))})`);
-  const me = ctx.session.profile.id;
+  // made by Pilotix alone (« Livré mais annulé » by itself): nobody's name, so never a person's work on the alert
+  const me = opt.system ? null : ctx.session.profile.id;
   let companyId: number | null = null;
   let livreurId: number | null = null;
   if (i.toLivreur) {
@@ -1731,7 +1772,7 @@ async function createClaim(ctx: Ctx, i: z.infer<typeof ClaimCreate>): Promise<Cl
   });
   ctx.emit({ type: 'order', id: o.id });
   const made = await getClaim(ctx.db, cid);
-  if (made.viaApi && i.viaApi && o.tracking) return pushClaim(ctx, cid, i.categoryId ?? null);
+  if (made.viaApi && i.viaApi && o.tracking) return pushClaim(ctx, cid, i.categoryId ?? null, me);
   if (made.noteApi && i.note && o.tracking) return noteClaim(ctx, cid);
   return made;
 }
@@ -1940,7 +1981,43 @@ export async function stuckAutoClaims(ctx: Ctx) {
       if (!o.tracking) continue;
       const shop = (await getSetting(ctx.db, 'shop')).name;
       const message = `Bonjour, le colis ${o.tracking} (${o.ref}) — ${o.customerName} ${o.phone} n’a plus de nouvelles depuis ${s.days} jours. Merci de nous dire où il en est et de le livrer. ${shop}`;
-      await createClaim(ctx, ClaimCreate.parse({ orderId: oid, reason: 'late', details: `Bloqué depuis ${s.days} jours (réclamation automatique)`, message, viaApi: true }));
+      await createClaim(ctx, ClaimCreate.parse({ orderId: oid, reason: 'late', details: `Sans nouvelles depuis ${s.days} jours (réclamation automatique)`, message, viaApi: true }));
+      made++;
+    } catch (e) {
+      errors.push(`${oid}: ${(e as Error).message}`);
+    }
+  }
+  if (made) ctx.emit({ type: 'orders' });
+  return { made, errors };
+}
+
+/**
+ * « Livré mais annulé » by itself (the owner, 2 Dec 2026, choice 5): ZR had the parcel « Encaissé » (the money in its
+ * hands) and now says it is not delivered — written in the parcel's history by the sync that saw it (delivery.ts ›
+ * cashedBack: the server's or an agent's « Actualiser »). The server's sync sends its réclamation from here, in Pilotix's
+ * own name (no person: never someone's work on the alert, never refused for an agent's reach), with the description only
+ * (« Mise à jour des situations » at ZR); the parcel waits in Suivi › Bloqué once ZR took it. Once per correction: a
+ * « Livré mais annulé » made since (taken or refused by ZR), or one still open, and nothing goes by itself.
+ */
+export async function cashedBackClaims(ctx: Ctx) {
+  const rows = await ctx.db.query(
+    `SELECT DISTINCT ON (e.order_id) e.order_id, e.data->'cashedBack' AS cb, co.name AS company
+       FROM order_events e JOIN orders o ON o.id = e.order_id JOIN delivery_companies co ON co.id = o.company_id
+      WHERE e.kind = 'note' AND e.to_value = 'event' AND e.at >= $1::timestamptz AND e.data->'cashedBack' IS NOT NULL AND co.kind = 'zr' AND o.follow_status = ANY($2)
+        AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.order_id = e.order_id AND c.reason = 'delivpaid' AND (c.created_at >= e.at OR c.status NOT IN ${CLAIM_DONE}))
+      ORDER BY e.order_id, e.at DESC LIMIT 100`,
+    [new Date(ctx.now() - 7 * DAY).toISOString(), [...HELD_FROM]],
+  );
+  let made = 0;
+  const errors: string[] = [];
+  for (const r of rows) {
+    const oid = num(r.order_id);
+    try {
+      const cb = (typeof r.cb === 'string' ? JSON.parse(r.cb) : r.cb) as { before?: string; after?: string };
+      const o = await getOrder(ctx, oid);
+      if (!o.tracking) continue;
+      const details = `${r.company ?? 'ZR'} disait « ${cb.before ?? '?'} », puis « ${cb.after ?? '?'} » : le client a payé, merci de corriger la situation (réclamation automatique)`.slice(0, 1000);
+      await createClaim(ctx, ClaimCreate.parse({ orderId: oid, reason: 'delivpaid', details, message: details, viaApi: true }), { system: true });
       made++;
     } catch (e) {
       errors.push(`${oid}: ${(e as Error).message}`);
@@ -1966,7 +2043,9 @@ async function notLockedByOther(ctx: Ctx, oid: number) {
 async function alertSplit(ctx: Ctx): Promise<{ fresh: number[]; working: number[]; errors: number[] }> {
   // a parcel Suivi › Swap shows is there only (the owner, 1 Dec 2026): out of Nouvelles alertes and Alertes en cours
   const swap = new Set(await swappableIds(ctx));
-  const rows = (await ctx.db.query(`SELECT o.id, o.sub_status FROM orders o WHERE o.follow_status = 'alert'${andSql(queueSql(ctx, readQueue(ctx)))}`)).filter((x: any) => !swap.has(num(x.id)));
+  // …and one « Bloqué » (its « Livré mais annulé » réclamation open) is in Bloqué only (the owner, 2 Dec 2026)
+  const held = new Set(await heldIds(ctx));
+  const rows = (await ctx.db.query(`SELECT o.id, o.sub_status FROM orders o WHERE o.follow_status = 'alert'${andSql(queueSql(ctx, readQueue(ctx)))}`)).filter((x: any) => !swap.has(num(x.id)) && !held.has(num(x.id)));
   const apart = (await getPrefs(ctx.db)).suiviProblems === 'errors';
   const errors = apart ? rows.filter((x: any) => x.sub_status === SUB_ERREUR).map((x: any) => num(x.id)) : [];
   const ids = rows.map((x: any) => num(x.id));
@@ -1977,7 +2056,7 @@ async function alertSplit(ctx: Ctx): Promise<{ fresh: number[]; working: number[
 
 // ---------------------------------------------------------------- « Suivi · Clair » (the owner's design 1, 25 Nov 2026)
 /** The lists of the alert bar, each with its three counters (they are filters too); 'all' counts the whole list. */
-export const CLAIR_TABS = ['alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'swap', 'annules'] as const;
+export const CLAIR_TABS = ['alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'swap', 'annules', 'held'] as const;
 export type ClairTab = (typeof CLAIR_TABS)[number];
 export const SUIVI_BUCKETS: Record<ClairTab, readonly string[]> = {
   alertes_new: ['late', 'soon', 'ok'],
@@ -1988,6 +2067,8 @@ export const SUIVI_BUCKETS: Record<ClairTab, readonly string[]> = {
   // Suivi › Swap (1 Dec 2026): the customer cancelled (ZR « Commande annulée ») / never answered the team's calls
   swap: ['client', 'calls', 'all'],
   annules: ['client', 'zr', 'all'],
+  // Bloqué (2 Dec 2026): waiting for the company's answer, more than 48 h without one (to send again)
+  held: ['wait', 'late', 'all'],
 };
 const isClair = (t: string): t is ClairTab => (CLAIR_TABS as readonly string[]).includes(t);
 
@@ -2011,6 +2092,9 @@ export interface ClairExtra {
   bucket: string;
   /** Suivi › Swap: the confirmed orders at the depot that could take the parcel (swapWaiting) */
   waiting?: number;
+  /** Suivi › Bloqué: its open « Livré mais annulé » réclamation — its number, when it was sent, the company's state and
+   *  last answer, and whether it waits for more than 48 h */
+  held?: { id: number; ref: string; sentAt: string | null; status: string | null; answer: string | null; late: boolean } | null;
 }
 
 /** « Commandes sauvées » (the owner, 30 Nov 2026 — « Résolu » before): the orders the company delivered after a suivi
@@ -2074,6 +2158,24 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
     }
   const waiting = tab === 'swap' ? await swapWaiting(ctx, rows) : null;
   const saidNo = tab === 'swap' ? await customerSaidNo(ctx, ids) : null;
+  // Bloqué: each parcel's open « Livré mais annulé » réclamation (the newest), late after 48 h without the company's answer
+  const heldBy = new Map<number, NonNullable<ClairExtra['held']>>();
+  if (tab === 'held')
+    for (const r of await ctx.db.query(
+      `SELECT DISTINCT ON (c.order_id) c.order_id, c.id, c.created_at, c.sent_at, c.ext_status, c.ext_answer FROM claims c
+        WHERE c.order_id = ANY($1) AND c.reason = 'delivpaid' AND c.status NOT IN ${CLAIM_DONE} ORDER BY c.order_id, c.id DESC`,
+      [ids],
+    )) {
+      const from = Date.parse(iso(r.sent_at ?? r.created_at));
+      heldBy.set(num(r.order_id), {
+        id: num(r.id),
+        ref: claimRef(num(r.id)),
+        sentAt: r.sent_at ? iso(r.sent_at) : null,
+        status: r.ext_status ? String(r.ext_status) : null,
+        answer: r.ext_answer ? String(r.ext_answer) : null,
+        late: !r.ext_answer && now - from > 48 * 3_600_000,
+      });
+    }
   for (const o of rows) {
     const x = ex[o.id];
     const since = alertAt.get(o.id) ?? 0;
@@ -2101,6 +2203,7 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
     // Suivi › Swap: why it can be swapped — the customer said no (ZR « Commande annulée », or « Perdu » for his own
     // reason), or never answered all the team's calls
     else if (tab === 'swap') bucket = saidNo!.has(o.id) ? 'client' : 'calls';
+    else if (tab === 'held') bucket = heldBy.get(o.id)?.late ? 'late' : 'wait';
     else bucket = backBy.get(o.id) ? 'client' : 'zr';
     out[o.id] = {
       last,
@@ -2113,6 +2216,7 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
       backWhy: backWhy.get(o.id) ?? null,
       bucket,
       ...(waiting ? { waiting: waiting.get(o.id) ?? 0 } : {}),
+      ...(tab === 'held' ? { held: heldBy.get(o.id) ?? null } : {}),
     };
   }
   return out;
@@ -2157,7 +2261,9 @@ export const suiviProcs = {
                 ? await savedIds(ctx)
                 : tab === 'annules'
                   ? await annulesIds(ctx, i.from, i.to)
-                  : await swappableIds(ctx);
+                  : tab === 'held'
+                    ? await heldIds(ctx)
+                    : await swappableIds(ctx);
       if (!all.length) return { ...empty, buckets: zero };
       const tf = tabFilter(tab, ctx.now(), agencyOf(ctx) !== null && hasRole(ctx.session, 'suivi'));
       const base: Partial<ListInput> = { ...tf, ...suiviFilters(i, tf), ids: all.slice(0, 500), q: i.q };
@@ -2232,6 +2338,7 @@ export const suiviProcs = {
     async (ctx, i) => {
       const cur = await getOrder(ctx, i.id);
       if (cur.followStatus !== 'alert') throw bad(`${cur.ref} n’est pas en alerte`);
+      await refuseHeld(ctx.db, i.id);
       await notLockedByOther(ctx, i.id);
       const me = ctx.session.profile.id;
       const sent = i.result !== 'callback' && i.messageSentVia && i.note?.trim() ? i.note.trim() : null;
@@ -2283,6 +2390,7 @@ export const suiviProcs = {
   'suivi.treat': proc(['suivi'], z.object({ id, what: z.enum(TREAT_WHAT), date: z.string().max(20).nullable().optional(), note: z.string().max(1000).nullable().optional() }), async (ctx, i) => {
     const cur = await getOrder(ctx, i.id);
     if (cur.followStatus !== 'alert') throw bad(`${cur.ref} n’est pas en alerte`);
+    await refuseHeld(ctx.db, i.id);
     await notLockedByOther(ctx, i.id);
     const WHAT: Record<string, string> = { date: 'Client joint : nouvelle date de livraison', adresse: 'Adresse ou téléphone corrigé', injoignable: 'Client injoignable : nouvel essai', autre: 'Autre' };
     const day = i.date ? `le ${i.date.slice(0, 10).split('-').reverse().join('/')}` : '';
@@ -2351,7 +2459,7 @@ export const suiviProcs = {
           ClaimCreate.parse({
             orderId: i.id,
             reason: 'late',
-            details: [`Bloqué depuis ${s.days} jours`, i.note?.trim()].filter(Boolean).join(' — '),
+            details: [`Sans nouvelles depuis ${s.days} jours`, i.note?.trim()].filter(Boolean).join(' — '),
             message: `Bonjour, le colis ${o.tracking ?? o.ref} (${o.ref}) — ${o.customerName} ${o.phone} n’a plus de nouvelles depuis ${s.days} jours. Merci de nous dire où il en est. ${shop}`,
             toLivreur: own && !!o.livreurId,
             viaApi: true,
@@ -2362,7 +2470,7 @@ export const suiviProcs = {
       }
     }
     const WHAT = { relance: 'Relancé', claim: 'Réclamation ouverte', client: 'Client rappelé' } as const;
-    await addEvent(ctx.db, i.id, me, 'suivi_stuck', String(s.days), i.action, [`Bloqué ${s.days} j : ${WHAT[i.action]}`, i.note?.trim()].filter(Boolean).join(' — '));
+    await addEvent(ctx.db, i.id, me, 'suivi_stuck', String(s.days), i.action, [`Sans nouvelles ${s.days} j : ${WHAT[i.action]}`, i.note?.trim()].filter(Boolean).join(' — '));
     // the agent who handled it follows the parcel
     await ctx.db.query('UPDATE orders SET follow_agent_id = CASE WHEN follow_agency_id IS NOT DISTINCT FROM $3 THEN COALESCE(follow_agent_id, $2) ELSE follow_agent_id END, locked_by = CASE WHEN locked_by = $2 THEN NULL ELSE locked_by END, locked_until = CASE WHEN locked_by = $2 THEN NULL ELSE locked_until END WHERE id = $1', [i.id, me, agencyOf(ctx)]);
     ctx.emit({ type: 'order', id: i.id });
@@ -2409,6 +2517,7 @@ export const suiviProcs = {
     async (ctx, i) => {
       const cur = await getOrder(ctx, i.id);
       if (cur.followStatus !== 'alert') throw bad(`${cur.ref} n’est pas en alerte`);
+      await refuseHeld(ctx.db, i.id);
       await notLockedByOther(ctx, i.id);
       const all = await suiviMotifsOf(ctx.db);
       const m = (i.outcome === 'resolved' ? all.resolved : all.lost).find((x) => x.key === i.motif && x.on);
@@ -2477,7 +2586,7 @@ export const suiviProcs = {
       `UPDATE orders SET locked_by = $1, locked_until = now() + interval '15 minutes'
         WHERE id = (
           SELECT o.id FROM orders o LEFT JOIN profiles fa ON fa.id = o.follow_agent_id
-           WHERE o.follow_status = 'alert' AND NOT (o.id = ANY($2))
+           WHERE o.follow_status = 'alert' AND NOT (o.id = ANY($2)) AND NOT ${HELD_SQL('o')}
              AND (o.locked_until IS NULL OR o.locked_until < now() OR o.locked_by = $1)
              AND (o.follow_agent_id IS NULL OR o.follow_agent_id = $1 OR fa.last_seen_at IS NULL OR fa.last_seen_at < now() - interval '8 hours')${andSql(queueSql(ctx, 'follow', 'o', { free: true }))} AND o.follow_agency_id IS NOT DISTINCT FROM ${agencyOf(ctx) ?? 'NULL'}
            ORDER BY (o.follow_agent_id = $1) DESC NULLS LAST,
@@ -2651,6 +2760,8 @@ export const suiviProcs = {
       by: z.enum(['client', 'early']).optional(),
     }),
     async (ctx, i) => {
+    // « Bloqué »: nothing until its company answers the « Livré mais annulé » réclamation (held.ts)
+    await refuseHeld(ctx.db, i.id);
     if (i.action === 'cancel') {
       const cur = await getOrder(ctx, i.id);
       if (cur.followStatus === 'alert') {

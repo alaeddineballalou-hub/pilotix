@@ -19,7 +19,7 @@ export type Reason = ClaimReason;
 const FIRST: Record<ClaimSpace, Reason> = { suivi: 'late', depot: 'noreturn', caisse: 'money' };
 export type Via = 'whatsapp' | 'email' | 'copy' | 'phone';
 export const STATUS_TONE: Record<string, string> = { waiting: 't-warn', still_waiting: 't-bad', resolved: 't-ok', lost: 't-bad' };
-export const REASON_ICON: Record<Reason, string> = { relivrer: 'refresh', late: 'clock', nocall: 'phoneoff', fakedeliv: 'package', fakeret: 'undo', address: 'navigation', damaged: 'boxminus', lost: 'search', money: 'coins', noreturn: 'truck', other: 'chat' };
+export const REASON_ICON: Record<Reason, string> = { relivrer: 'refresh', late: 'clock', nocall: 'phoneoff', fakedeliv: 'package', fakeret: 'undo', delivpaid: 'checkcircle', address: 'navigation', damaged: 'boxminus', lost: 'search', money: 'coins', noreturn: 'truck', other: 'chat' };
 
 export interface Target {
   name: string;

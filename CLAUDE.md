@@ -44,7 +44,8 @@ the chat, quoted in a commit message as `owner-rule: <his words, date>`. Their t
 `packages/core/src/test/owner-rules-suivi.test.ts`: never edit or remove a line of it to make a change pass (adding a
 check is fine); the deploy refuses a changed or removed line without `owner-rule:`.
 
-- The opened alert: « Changer le statut » (Pas de réponse · Occupé · Rappel) · « Relivrer » · « Annuler » · « Modifier ».
+- The opened alert: « Changer le statut » (Pas de réponse · Occupé · Rappel) · « Relivrer » · « Annuler » · « Modifier » ·
+  « Livré mais annulé » (2 Dec 2026, his choice 5: the customer received and paid — its réclamation to ZR, then Bloqué).
 - « Relivrer » always sends the réclamation first; the parcel goes back « En livraison » only once the company took it
   (refused: the alert stays). « Sauvé » (and paid) only once delivered, and only if the message reached the company.
 - « Modifier » sends the parcel back « En livraison » at once, without a réclamation; delivered = « Sauvé », paid like
@@ -53,7 +54,13 @@ check is fine); the deploy refuses a changed or removed line without `owner-rule
   Injoignable », in the agent's name). « Occupé » and the phone button alone keep the try.
 - The Suivi lists' first column: the parcel's tracking and the customer's number, not the order's number.
 - Suivi › Swap lists only what ZR can still swap (« Commande annulée », or « Ne répond pas 3 » after the team's 3 calls;
-  still at its destination; fewer than 2 swaps; not sent back on the road by the team), and only there — never in
-  Nouvelles alertes / En cours. Pilotix's own swap button stays greyed « bientôt », « Continuer dans ZR » opens ZR.
+  still at its destination; fewer than 2 swaps; not sent back on the road by the team; not « Bloqué »), and only there —
+  never in Nouvelles alertes / En cours. Pilotix's own swap button stays greyed « bientôt », « Continuer dans ZR » opens ZR.
   Swapped: « En livraison » on its new order; « Sauvé » only once delivered. Terminé shows no Swap.
 - An agency's « Tous les vendeurs » has the store admin's Suivi, with its own orders only.
+- Suivi › Bloqué (2 Dec 2026: « when something blocked we can't swap it until its done anuler or done livre »): a parcel
+  whose « Livré mais annulé » réclamation reached the company and is open is there only — no alert list, no Swap, and the
+  server refuses a swap, « Relivrer », a call, « Annuler » or « Modifier » on it — until ZR says « Livré » or closes the
+  réclamation (one ZR refused blocks nothing). Pilotix sends that réclamation by itself, in its own name from the
+  server's sync, only when ZR itself had said « Encaissé » / « Recouvert » and goes back (`modules/held.ts`).
+- « Commune erronée » is never an alert (2 Dec 2026: « ZR fix this alone »).

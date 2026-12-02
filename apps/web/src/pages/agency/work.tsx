@@ -226,8 +226,8 @@ function FocusAll({ onClose, scope }: { onClose: () => void; scope?: AllScope })
 }
 
 // ---------------------------------------------------------------- Suivi, every seller
-type Tab = 'enlivraison' | 'alertes' | 'alertes_new' | 'alertes_encours' | 'swap' | 'traites' | 'reclamation' | 'livres' | 'annules';
-const TABS: Tab[] = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'swap', 'traites', 'reclamation', 'livres', 'annules'];
+type Tab = 'enlivraison' | 'alertes' | 'alertes_new' | 'alertes_encours' | 'held' | 'swap' | 'traites' | 'reclamation' | 'livres' | 'annules';
+const TABS: Tab[] = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'held', 'swap', 'traites', 'reclamation', 'livres', 'annules'];
 /** the step's links for the other steps of the agency's menu (En livraison · Livré · Annulé); Alertes has the row every
  *  user has (AlertRowBar: Nouvelles alertes · Alertes en cours · Commandes sauvées · Réclamation, the owner, 30 Nov 2026) */
 const stepLinks = (tab: Tab): string[] => (isAlertRowTab(tab) || tab === 'alertes' ? [...ALERT_ROW] : [tab]);
@@ -247,8 +247,9 @@ export function AllSuivi({ sub, rest, scope }: PageProps & { scope?: AllScope })
   const alertStep = !statsActive && (isAlertRowTab(tab) || tab === 'alertes');
   // each tab's own statistics, every seller (or every boutique) together: the chart next to the row (1 Dec 2026)
   const rowTab = tab === 'alertes' ? 'alertes_new' : tab;
-  const tabStats = alertStep && rest?.[0] === 'stats' && isAlertRowTab(rowTab);
-  const tabChart = alertStep && isAlertRowTab(rowTab) && (
+  // (« Bloqué » has no statistics of its own)
+  const tabStats = alertStep && rest?.[0] === 'stats' && isAlertRowTab(rowTab) && rowTab !== 'held';
+  const tabChart = alertStep && isAlertRowTab(rowTab) && rowTab !== 'held' && (
     <span className="bjm-end">
       <a className={`bjm-p bjm-ico${tabStats ? ' on' : ''}`} href={tabStats ? `#/suivi/${rowTab}` : `#/suivi/${rowTab}/stats`} aria-label={t('suivi.tabs.stats')} title={t('suivi.tabs.stats')} aria-current={tabStats ? 'page' : undefined}>
         <Icon name="chart" />
@@ -285,10 +286,11 @@ export function AllSuivi({ sub, rest, scope }: PageProps & { scope?: AllScope })
       ) : tab === 'annules' ? (
         // « Annulé » is the same screen everywhere (owner's choice, 24 Nov 2026), on its returns
         <DoneScreen sub="annulees" start="back" showLastCall />
-      ) : !scope && (tab === 'alertes' || tab === 'alertes_new' || tab === 'alertes_encours' || tab === 'swap') ? (
+      ) : !scope && (tab === 'alertes' || tab === 'alertes_new' || tab === 'alertes_encours' || tab === 'swap' || tab === 'held') ? (
         // the alerts in a store's « Clair » design (owner's choice, 27 Nov 2026): every seller in one list, « Alerte
-        // suivante » takes the most urgent alert of any seller the agency follows; Swap too (1 Dec 2026: it goes to ZR)
-        <ClairList key={tab} tab={tab === 'alertes_encours' || tab === 'swap' ? tab : 'alertes_new'} allSellers={{ canWork: (id) => !!work.list.find((s) => s.id === id)?.tasks.includes('suivi') }} />
+        // suivante » takes the most urgent alert of any seller the agency follows; Swap too (1 Dec 2026: it goes to ZR);
+        // Bloqué too (2 Dec 2026)
+        <ClairList key={tab} tab={tab === 'alertes_encours' || tab === 'swap' || tab === 'held' ? tab : 'alertes_new'} allSellers={{ canWork: (id) => !!work.list.find((s) => s.id === id)?.tasks.includes('suivi') }} />
       ) : (
         <SuiviList key={tab} tab={tab} combined={{
           input: scope?.input, bar: scope?.bar,

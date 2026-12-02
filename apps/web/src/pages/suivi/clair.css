@@ -199,6 +199,28 @@
 .svc-sec.rd { color: #D92D20; border-color: #D92D20; }
 .svc-sec.rd:hover { background: rgba(217, 45, 32, .06); border-color: #D92D20; }
 [data-theme='dark'] .svc-sec.rd { color: #F97066; border-color: #F97066; }
+/* « Livré mais annulé » (the owner, 2 Dec 2026): green, the customer received and paid */
+.svc-sec.gr { color: #15803D; border-color: #16A34A; background: #F0FDF4; }
+.svc-sec.gr:hover { background: #DCFCE7; border-color: #15803D; }
+[data-theme='dark'] .svc-sec.gr { color: #4ADE80; border-color: #22C55E; background: rgba(34, 197, 94, .08); }
+/* Suivi › Bloqué: its réclamation, how long it waits, no swap */
+.svc-hc { display: inline-flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.35; }
+.svc-hc small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.svc-hwait { font-weight: 800; color: var(--ink); white-space: nowrap; }
+.svc-hwait.late { color: #D92D20; }
+[data-theme='dark'] .svc-hwait.late { color: #F97066; }
+.svc-lock { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 999px; background: #FDECEC; color: #B42318; font-size: 12px; font-weight: 800; white-space: nowrap; }
+.svc-lock .bji { width: 13px; height: 13px; }
+[data-theme='dark'] .svc-lock { background: rgba(249, 112, 102, .12); color: #F97066; }
+.svc-heldc { flex-direction: column; align-items: flex-start; gap: 6px; }
+.svc-heldf { display: inline-flex; align-items: center; gap: 10px; }
+/* the phone's alert bar: « Livré mais annulé » on its own line, the whole width */
+.svc-pbar .svc-wide { grid-column: 1 / -1; flex: 1 1 100%; width: 100%; }
+.pxs-bar.svc-pbar .svc-wide { height: 46px; border-radius: 14px; }
+/* the réclamation form, « Livré mais annulé »: where the parcel goes */
+.svc-heldnote { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 12px; background: #FFF7ED; border: 1px solid #FED7AA; color: #7C2D12; font-size: 13px; line-height: 1.45; }
+.svc-heldnote .bji { width: 15px; height: 15px; flex: none; margin-top: 1px; }
+[data-theme='dark'] .svc-heldnote { background: rgba(251, 146, 60, .08); border-color: rgba(251, 146, 60, .3); color: #FED7AA; }
 .svc-modb > .bji:last-child { transform: rotate(180deg); transition: transform .15s; }
 .svc-modb[aria-expanded='true'] > .bji:last-child { transform: none; }
 /* « Modifier »'s menu opens over its own button (a phone: over the whole bar, like « Statut ») */

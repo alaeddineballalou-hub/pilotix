@@ -161,3 +161,16 @@ test('LOCKED Suivi › Swap: only what ZR can still swap, and only there; swappe
   assert.ok(saved.rows.some((o: any) => o.id === to), '« Sauvé » once delivered');
   assert.equal(saved.extra[to].savedBy, suivi.session.profile.name, 'for the agent who made it');
 });
+
+// Added 2 Dec 2026 — the owner: « this in alert should go to new tab named blocked when something blocked we can't swap it
+// until its done anuler or done livre »
+test('LOCKED « Bloqué »: an open « Livré mais annulé » réclamation keeps the parcel out of Swap and of the alerts until ZR ends it', async () => {
+  const id = await alertAt('Sortie en livraison · Commande annulée');
+  const takes = await withZr((action) => (action === 'claim' ? { extId: 'zr-claim-held', extRef: '16-HELD', status: 'En attente de traitement', category: 'Mise à jour des situations' } : null));
+  const c: any = await call('suivi.claimCreate', takes, { orderId: id, reason: 'delivpaid', details: 'Le client a reçu le colis et l’a payé', message: 'Bonjour…' });
+  assert.ok((await idsOf('held')).includes(id));
+  for (const tab of ['alertes_new', 'alertes_encours', 'swap']) assert.ok(!(await idsOf(tab)).includes(id), tab);
+  // ZR closes it, keeping « Annulé »: Bloqué no more
+  await db.query(`UPDATE claims SET status = 'resolved' WHERE id = $1`, [c.id]);
+  assert.ok(!(await idsOf('held')).includes(id));
+});

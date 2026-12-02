@@ -110,8 +110,14 @@ function NewClaimDesk(p: ClaimFormProps) {
         )}
         <label className="field">
           <span className="lab">{t('suivi.rec.details')}</span>
-          <textarea value={f.det} placeholder={t('suivi.rec.detailsPh')} onChange={(e) => f.setDet(e.target.value)} />
+          <textarea value={f.det} placeholder={t(f.mot === 'delivpaid' ? 'suivi.rec.paidPh' : 'suivi.rec.detailsPh')} onChange={(e) => f.setDet(e.target.value)} />
         </label>
+        {/* « Livré mais annulé » (2 Dec 2026): the parcel waits in Bloqué, no swap until ZR is done */}
+        {f.mot === 'delivpaid' && (
+          <p className="svc-heldnote">
+            <Icon name="lock" /> {t('suivi.rec.heldNote')}
+          </p>
+        )}
         {api && <p className="muted small">{t('suivi.rec.apiHelp', { name: target?.name ?? '' })}</p>}
         {f.note && <p className="muted small">{t('suivi.rec.noteHelp', { name: target?.name ?? '' })}</p>}
         {f.err && <p className="form-err">{f.err}</p>}

@@ -10,8 +10,9 @@
 import { Db, num } from '../db';
 import { SQL_FOLLOW_BACK } from '@pilotix/shared';
 
-/** claim reasons that prove the driver, not the customer, made the parcel fail */
-export const DRIVER_CLAIMS = ['nocall', 'fakeret', 'fakedeliv'];
+/** claim reasons that prove the driver, not the customer, made the parcel fail (« Livré mais annulé »: the customer
+ *  received and paid, 2 Dec 2026) */
+export const DRIVER_CLAIMS = ['nocall', 'fakeret', 'fakedeliv', 'delivpaid'];
 export const STOPDESK_AT = 2;
 export const BLACKLIST_AT = 3;
 export const AUTO_BLACKLIST_REASON = 'Refuse ses colis (3 retours)';

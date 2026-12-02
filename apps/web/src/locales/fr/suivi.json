@@ -20,11 +20,12 @@
     "annules": "Annulés",
     "reclamation": "Réclamation",
     "swap": "Swap",
-    "bloques": "Bloqués",
+    "bloques": "Sans nouvelles",
     "messages": "Messages",
     "stats": "Statistiques",
     "reglages": "Réglages",
-    "erreurs": "Erreurs"
+    "erreurs": "Erreurs",
+    "held": "Bloqué"
   },
   "title": "Suivi des livraisons",
   "sync": "Mettre à jour depuis les sociétés",
@@ -37,7 +38,7 @@
     "traites": "livrées après Relivrer ou un swap",
     "livres": "30 derniers jours",
     "annules": "en retour + swappés",
-    "bloques": "sans nouvelles"
+    "bloques": "sans nouveau statut"
   },
   "help": {
     "enlivraison": "Tous les colis en cours de livraison, y compris les alertes et les alertes traitées. L’onglet Alertes affiche uniquement les colis en alerte.",
@@ -50,7 +51,8 @@
     "livres": "Colis livrés ces 30 derniers jours.",
     "annules": "Colis annulés par le client, encore chez ZR ou le livreur, en route vers le dépôt. Pour en donner un directement à un autre client : menu Suivi → Swap.",
     "swap": "Les colis qu’un swap peut prendre maintenant. ZR : tant qu’il l’accepte (« Commande annulée » ou « Ne répond pas 3 », avant le retour), ZR le fait par API en un clic. Autres sociétés et nos livreurs : les colis en retour. En dessous : les colis déjà swappés.",
-    "bloques": "Colis sans nouveau statut depuis plusieurs jours (Préférences). Appelez la société, le livreur ou le client, puis dites ce que vous avez fait. Sans nouvelles 2 jours plus tard : une réclamation part toute seule (sociétés avec API)."
+    "bloques": "Colis sans nouveau statut depuis plusieurs jours (Préférences). Appelez la société, le livreur ou le client, puis dites ce que vous avez fait. Sans nouvelles 2 jours plus tard : une réclamation part toute seule (sociétés avec API).",
+    "held": "Colis livrés et payés que ZR dit « Annulé » ou « En livraison » : la réclamation « Livré mais annulé » est chez ZR. Pas de swap ici. Le colis sort tout seul quand ZR met « Livré », ou ferme la réclamation en gardant « Annulé »."
   },
   "empty": {
     "alertes": "Aucune alerte à traiter.",
@@ -60,7 +62,7 @@
     "livres": "Aucun colis livré ces 30 derniers jours.",
     "annules": "Aucun colis annulé en retour.",
     "swap": "Aucun colis annulé chez ZR ou un livreur pour le moment.",
-    "bloques": "Aucun colis bloqué 👍",
+    "bloques": "Aucun colis sans nouvelles 👍",
     "enlivraison": "Aucun colis en cours de livraison."
   },
   "parcels": "{{count}} colis",
@@ -351,7 +353,8 @@
       "lost": "Colis perdu",
       "money": "Montant encaissé pas encore versé",
       "noreturn": "Retour pas encore rendu au dépôt",
-      "other": "Autre"
+      "other": "Autre",
+      "delivpaid": "Livré et payé, mais ZR dit « Annulé » / « En livraison »"
     },
     "text": {
       "hello": "Bonjour {{name}},",
@@ -452,7 +455,9 @@
       "handTip": "Faite avec le bouton « Réclamation »"
     },
     "seller": "Vendeur",
-    "allSellers": "Tous les vendeurs"
+    "allSellers": "Tous les vendeurs",
+    "heldNote": "Le colis va dans « Bloqué » : pas de swap tant que ZR n’a pas fini — « Livré » ou « Annulé ».",
+    "paidPh": "Ex. : le client a reçu le colis et l’a payé. J’ai appelé le bureau et le client."
   },
   "courier": {
     "title": "Chez {{name}}",
@@ -713,7 +718,7 @@
     "done_client": "Client rappelé",
     "autoNow": "Réclamation auto aujourd’hui",
     "autoIn": "Réclamation auto dans {{n}} j",
-    "title": "Colis bloqué {{ref}}",
+    "title": "Colis sans nouvelles {{ref}}",
     "what": "Ce que vous avez fait",
     "act_relance": "Relancé la société / le livreur",
     "act_claim": "Ouvrir une réclamation",
@@ -723,13 +728,13 @@
     "ok": "Enregistrer",
     "btn": "Traiter",
     "saved": "{{ref}} : noté",
-    "next": "Bloqué suivant"
+    "next": "Suivant sans nouvelles"
   },
   "stuckPref": {
-    "t": "Colis bloqué après",
-    "hint": "Sans nouveau statut de la société ou du livreur pendant ces jours : le colis va dans Suivi › Bloqués. 2 jours plus tard, une réclamation part toute seule.",
+    "t": "Colis sans nouvelles après",
+    "hint": "Sans nouveau statut de la société ou du livreur pendant ces jours : le colis va dans En livraison › Sans nouvelles. 2 jours plus tard, une réclamation part toute seule.",
     "days": "jours",
-    "sum": "Bloqué après {{n}} j"
+    "sum": "Sans nouvelles après {{n}} j"
   },
   "cfg": {
     "title": "Réglages du Suivi",
@@ -739,7 +744,7 @@
     },
     "alertes": {
       "t": "Alertes",
-      "d": "Ce qui envoie un colis en Alertes, le temps de l’agent, les essais, Bloqués"
+      "d": "Ce qui envoie un colis en Alertes, le temps de l’agent, les essais, Sans nouvelles"
     },
     "msg": {
       "t": "Messages au client",
@@ -805,7 +810,8 @@
       "resolus": "Résolu",
       "swap": "Swap",
       "reclamation": "Réclamation",
-      "erreurs": "Erreurs"
+      "erreurs": "Erreurs",
+      "held": "Bloqué"
     },
     "counters": "Compteurs (ce sont aussi des filtres)",
     "k": {
@@ -838,6 +844,11 @@
         "late": "En retard",
         "soon": "À appeler vite",
         "ok": "À temps"
+      },
+      "held": {
+        "wait": "Attend ZR",
+        "late": "+ de 48 h",
+        "all": "Tous"
       }
     },
     "noNews": "Pas encore de nouvelle",
@@ -867,7 +878,8 @@
       "alertes_encours": "Aucune alerte en cours.",
       "resolus": "Rien de résolu ces 30 jours.",
       "swap": "Aucun colis à swapper.",
-      "erreurs": "Aucune erreur à corriger."
+      "erreurs": "Aucune erreur à corriger.",
+      "held": "Aucun colis bloqué : aucune réclamation « Livré mais annulé » en attente."
     },
     "amount": "Montant",
     "zr": "Statut ZR",
@@ -934,7 +946,17 @@
       "autoCancel": "{{ref}} : {{n}} appels sans réponse, alerte annulée — le colis revient (Annulés)",
       "autoSwap": "{{ref}} : {{n}} appels sans réponse, alerte annulée — ZR peut encore le swapper : il est dans Swap"
     },
-    "trackCol": "Tracking"
+    "trackCol": "Tracking",
+    "paid": "Livré mais annulé",
+    "heldIntro": "Livré et payé, mais ZR dit « Annulé » ou « En livraison ». Pas de swap tant que ZR n’a pas fini : le colis sort tout seul quand ZR met « Livré », ou ferme la réclamation en gardant « Annulé ».",
+    "heldClaim": "Réclamation ZR",
+    "heldCat": "Mise à jour des situations",
+    "heldWait": "Attente",
+    "heldNoAnswer": "Pas encore de réponse",
+    "heldLock": "Swap bloqué",
+    "heldMinutes": "{{n}} min",
+    "heldHours": "{{n}} h",
+    "heldDays": "{{n}} j"
   },
   "as": {
     "becomes": "Un colis devient une alerte…",
@@ -1077,7 +1099,7 @@
     "noneWaiting": "Aucune commande en attente",
     "whyClient": "Le client a annulé",
     "whyCalls": "Pas de réponse après vos appels",
-    "hint": "Seulement les colis que ZR peut encore swapper : le client a annulé, ou ne répond pas après vos appels (2 swaps au plus par colis). Swappé dans ZR : il part dans « En livraison » et sort d’ici. Livré : « Commandes sauvées »."
+    "hint": "Seulement les colis que ZR peut encore swapper : le client a annulé, ou ne répond pas après vos appels (2 swaps au plus par colis). Swappé dans ZR : il part dans « En livraison » et sort d’ici. Livré : « Commandes sauvées »."
   },
   "custMsg": {
     "attempt": "Le client n’a pas répondu : envoyez-lui le message",
