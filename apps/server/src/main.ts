@@ -20,7 +20,7 @@ import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { ApiModule } from './api';
 import { config } from './config';
-import { DoctorLogger, watchProcess } from './doctor';
+import { DoctorLogger, keepDoctor, stopKeepingDoctor, watchProcess } from './doctor';
 import * as core from '@pilotix/core';
 import { CoreModule, CoreService } from './core.service';
 import { JobsModule } from './jobs';
@@ -29,11 +29,15 @@ import { LiveModule } from './live';
 import { McpModule } from './mcp';
 import { startSecretBox } from './secretbox';
 
-/** The login counters, written down when the server stops (read back at the start: see keepLimits below). */
+/**
+ * The login counters and the Doctor's errors and jobs, written down when the server stops (read back at the start: see
+ * keepLimits and keepDoctor below).
+ */
 @Injectable()
 class LimitsKeeper implements OnApplicationShutdown {
   async onApplicationShutdown() {
     await stopKeepingLimits();
+    await stopKeepingDoctor();
   }
 }
 
@@ -99,6 +103,8 @@ async function bootstrap() {
   app.enableShutdownHooks();
   // the failed logins counted before an update still count after it
   await keepLimits(config.redisUrl);
+  // and the Doctor's last 24 h of errors and the jobs' last runs too (S-15a)
+  await keepDoctor(config.redisUrl);
   await app.listen(config.port, '0.0.0.0');
   new Logger('Pilotix').log(`Server ready on port ${config.port}`);
   // what was saved readable before (an older version, no DATA_KEY yet): sealed now, in the background

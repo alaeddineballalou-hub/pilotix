@@ -384,7 +384,8 @@ async function addSample(c: CoreService): Promise<Sample[]> {
     disk: diskUsed(),
     rss: process.memoryUsage().rss,
     db: dbMb,
-    errH: doctorState.inLast(H, "error"),
+    // this run's errors only: what was read back after a restart (S-15a) belongs to the version before the update
+    errH: doctorState.inLast(H, "error", Date.now(), doctorState.startedAt),
     brH: browserH,
   };
   const all = [...(await readSamples(c)), s].filter(

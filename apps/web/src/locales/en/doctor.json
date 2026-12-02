@@ -529,7 +529,7 @@
     "error": "error",
     "warn": "warning",
     "none": "No error for 24 h.",
-    "memory": "Kept 24 h in memory. A restart clears them."
+    "memory": "Kept 24 h, even after a restart or an update."
   },
   "cf": {
     "title": "Cloudflare: robot check for every shop",

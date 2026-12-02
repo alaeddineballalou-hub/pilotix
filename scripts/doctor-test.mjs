@@ -87,6 +87,89 @@ step('server Doctor: the jobs');
   check(offStates.length === 25 && offStates.every((x) => x === 'off'), 'without Redis every job is "off"', off.stderr || offStates);
 }
 
+// ---------------------------------------------------------------- 1b. kept across a restart (ledger S-15a)
+step('server Doctor: what it kept comes back after a restart');
+{
+  const a = new doc.DoctorState();
+  a.record('error', 'API', '[shop-a] Cannot read x of order 12');
+  a.record('error', 'API', '[shop-a] Cannot read x of order 13');
+  a.record('warn', 'Courier sync', '[shop-b] ZR 401');
+  a.job('cm-sweep', true);
+  a.job('notify-run', false, 'boom');
+  const snap = JSON.parse(JSON.stringify(a.snapshot()));
+  const b = new doc.DoctorState(); // « the new server »
+  b.record('error', 'API', '[shop-a] Cannot read x of order 99'); // seen again after the start
+  await sleep(5);
+  b.job('notify-run', true);
+  b.restore(snap);
+  const e = b.errors();
+  const api = e.find((x) => x.source === 'API');
+  check(e.length === 2 && api?.count === 3 && api.shop === 'shop-a', 'the same group before and after the restart counts both', e);
+  check(e.some((x) => x.source === 'Courier sync' && x.shop === 'shop-b' && x.count === 1), 'a group only seen before the restart is back');
+  check(b.inLast(MIN, 'error') === 3 && b.inLast(MIN, 'error', Date.now(), Date.now() + MIN) === 0, 'counts can leave out what came before a moment (this run only)');
+  const jl = b.jobList();
+  const nr = jl.find((j) => j.name === 'notify-run');
+  check(nr.state === 'ok' && nr.runs === 2 && nr.fails === 1 && nr.lastError === 'boom', 'a job run since the start wins; the counts add up', nr);
+  check(jl.find((j) => j.name === 'cm-sweep').state === 'ok', 'a job only seen before the restart keeps its last run');
+  // a job that failed before the restart is still failing after it (the restart hides nothing)
+  const c = new doc.DoctorState();
+  c.restore(snap);
+  check(c.jobList().find((j) => j.name === 'notify-run').state === 'failing', 'a job failing before the restart is still failing after it');
+  // what is older than 24 h, in the future, malformed or unknown is left out, and nothing breaks
+  const old = Date.now() - 25 * 60 * MIN;
+  const d = new doc.DoctorState();
+  d.restore({
+    v: 1,
+    at: old,
+    seen: [{ level: 'error', source: 'API', shop: null, message: 'old', times: [old] }, { level: 'nope', source: 1 }, null, { level: 'warn', source: 'X', shop: null, message: 'future', times: [Date.now() + 60 * MIN] }],
+    jobs: [['not-a-job', { runs: 3 }], ['cm-plan', null], 'x'],
+  });
+  d.restore(null);
+  d.restore({ v: 2, seen: [{ level: 'error', source: 'A', shop: null, message: 'm', times: [Date.now()] }] });
+  d.restore('garbage');
+  check(d.errors().length === 0 && d.jobList().every((j) => j.runs === 0), 'old, future, malformed or unknown things are left out', d.errors());
+  // the same limits as in memory
+  const big = new doc.DoctorState();
+  const now = Date.now();
+  big.restore({ v: 1, at: now, seen: Array.from({ length: 450 }, (_, i) => ({ level: 'warn', source: `S${i}`, shop: null, message: 'x', times: Array.from({ length: 600 }, () => now - 1000) })), jobs: [] });
+  const be = big.errors();
+  check(be.length <= 400 && be.every((x) => x.count <= 500), 'read back with the same limits: 400 groups, 500 times', [be.length, Math.max(...be.map((x) => x.count))]);
+  // « changes » moves with every change (the keeper writes only then)
+  const ch = new doc.DoctorState();
+  const c0 = ch.changes;
+  ch.record('warn', 'X', 'y');
+  ch.job('cm-plan', true);
+  ch.clear();
+  ch.resetJobs();
+  check(ch.changes === c0 + 4, 'every change is counted', ch.changes - c0);
+}
+if (process.env.REDIS_URL) {
+  // a real restart: two processes, one after the other, on a key of their own (the demo server beside keeps its own)
+  step('server Doctor: written to Redis when the server stops, read back when it starts');
+  const dist = JSON.stringify(join(ROOT, 'apps/server/dist/doctor.js'));
+  const key = JSON.stringify(`pilotix:doctor:test:${process.pid}`);
+  const w = spawnSync(
+    process.execPath,
+    ['-e', `const d=require(${dist});(async()=>{await d.keepDoctor(process.env.REDIS_URL,d.doctorState,${key});d.doctorState.record('error','API','[shop-r] restart test 1');d.doctorState.job('ready-sync',false,'restart boom');await d.stopKeepingDoctor();})().catch(e=>{console.error(e);process.exit(1)})`],
+    { env: process.env, encoding: 'utf8', timeout: 20_000, cwd: join(ROOT, 'apps/server') },
+  );
+  check(w.status === 0, 'the first server wrote what it kept when it stopped', w.stderr);
+  const r = spawnSync(
+    process.execPath,
+    ['-e', `const d=require(${dist});(async()=>{await d.keepDoctor(process.env.REDIS_URL,d.doctorState,${key});const e=d.doctorState.errors().find(x=>x.message==='restart test 1');const j=d.doctorState.jobList().find(x=>x.name==='ready-sync');await d.stopKeepingDoctor();const R=require('ioredis');const c=new R(process.env.REDIS_URL);const ttl=await c.pttl(${key});await c.del(${key});c.disconnect();console.log(JSON.stringify({e,j,ttl}));})().catch(e=>{console.error(e);process.exit(1)})`],
+    { env: process.env, encoding: 'utf8', timeout: 20_000, cwd: join(ROOT, 'apps/server') },
+  );
+  let got = {};
+  try {
+    got = JSON.parse(r.stdout.trim().split('\n').pop());
+  } catch {
+    /* checked below */
+  }
+  check(r.status === 0 && got.e?.shop === 'shop-r' && got.e?.level === 'error' && got.e?.count === 1, 'after the restart the error is still there, with its shop', r.stderr || got);
+  check(got.j?.state === 'failing' && got.j?.lastError === 'restart boom', 'and the failing job is still failing', got.j);
+  check(got.ttl > 24 * 60 * MIN && got.ttl <= 25 * 60 * MIN, 'the copy in Redis is forgotten after 25 h', got.ttl);
+}
+
 // ---------------------------------------------------------------- 2. the logger
 step('server Doctor: the logger');
 {

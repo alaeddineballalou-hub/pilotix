@@ -5,7 +5,8 @@
 //   - the code: every error / warning the server writes is kept here (24 h, grouped), so a repeating bug shows
 //   - the shops: one that received orders every day and suddenly none (its website link may be broken)
 //   - the settings: e-mail, public address, production mode
-// What it keeps lives in memory: a restart starts from zero (the page says so).
+// What it keeps lives in memory and is written to Redis every minute and when the server stops (keepDoctor below), so
+// an update or a restart keeps the last 24 h of errors and the jobs' last runs (ledger S-15a).
 import { ConsoleLogger } from '@nestjs/common';
 import { DoctorAction, DoctorError, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
 import IORedis from 'ioredis';
@@ -67,10 +68,25 @@ interface JobSeen {
   lastError: string | null;
 }
 
+/** What is written to Redis: the error groups with their times, and each job's last runs. */
+export interface DoctorSnapshot {
+  v: 1;
+  at: number;
+  seen: Seen[];
+  jobs: [string, JobSeen][];
+}
+
+const MAX_GROUPS = 400;
+const MAX_TIMES = 500;
+const keyOf = (s: Pick<Seen, 'level' | 'source' | 'shop' | 'message'>) => `${s.level}|${s.source}|${s.shop ?? ''}|${s.message.replace(/\d+/g, '#').slice(0, 160)}`;
+const numOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
 export class DoctorState {
   readonly startedAt = Date.now();
   private seen = new Map<string, Seen>();
   private jobs = new Map<string, JobSeen>();
+  /** Goes up with every change: the keeper writes only when it moved. */
+  changes = 0;
 
   /** One line the server wrote (error / warning). Numbers are blurred so the same bug groups together. */
   record(level: 'error' | 'warn', source: string, raw: unknown) {
@@ -84,17 +100,80 @@ export class DoctorState {
       text = text.slice(m[0].length);
     }
     text = text.slice(0, 400);
-    const key = `${level}|${source}|${shop ?? ''}|${text.replace(/\d+/g, '#').slice(0, 160)}`;
+    const key = keyOf({ level, source, shop, message: text });
     const now = Date.now();
     let s = this.seen.get(key);
     if (!s) {
-      if (this.seen.size >= 400) this.prune(now, true);
+      if (this.seen.size >= MAX_GROUPS) this.prune(now, true);
       s = { level, source, shop, message: text, times: [] };
       this.seen.set(key, s);
     }
     s.message = text;
     s.times.push(now);
-    if (s.times.length > 500) s.times.splice(0, s.times.length - 500);
+    if (s.times.length > MAX_TIMES) s.times.splice(0, s.times.length - MAX_TIMES);
+    this.changes++;
+  }
+
+  /** Everything kept, to be written down (the last 24 h only). */
+  snapshot(now = Date.now()): DoctorSnapshot {
+    this.prune(now);
+    return {
+      v: 1,
+      at: now,
+      seen: [...this.seen.values()].map((s) => ({ ...s, times: [...s.times] })),
+      jobs: [...this.jobs.entries()].map(([k, j]) => [k, { ...j }]),
+    };
+  }
+
+  /**
+   * What was written down before a restart, read back. What happened since the start is kept too: an error group seen
+   * on both sides counts both, a job takes its newest run. Anything malformed or older than 24 h is left out, and the
+   * same limits as in memory apply (400 groups, 500 times each).
+   */
+  restore(snap: unknown, now = Date.now()) {
+    const s = snap as Partial<DoctorSnapshot> | null;
+    if (!s || s.v !== 1) return;
+    for (const g of Array.isArray(s.seen) ? s.seen : []) {
+      if (!g || (g.level !== 'error' && g.level !== 'warn') || typeof g.source !== 'string' || typeof g.message !== 'string' || !Array.isArray(g.times)) continue;
+      const shop = typeof g.shop === 'string' ? g.shop : null;
+      const message = g.message.slice(0, 400);
+      const times = g.times.filter((t): t is number => typeof t === 'number' && Number.isFinite(t) && t <= now && now - t < D);
+      if (!times.length) continue;
+      const key = keyOf({ level: g.level, source: g.source, shop, message });
+      const cur = this.seen.get(key);
+      if (cur) {
+        cur.times = [...times, ...cur.times].sort((a, b) => a - b).slice(-MAX_TIMES);
+      } else {
+        if (this.seen.size >= MAX_GROUPS) this.prune(now, true);
+        if (this.seen.size >= MAX_GROUPS) continue;
+        this.seen.set(key, { level: g.level, source: g.source, shop, message, times: times.sort((a, b) => a - b).slice(-MAX_TIMES) });
+      }
+    }
+    for (const e of Array.isArray(s.jobs) ? s.jobs : []) {
+      if (!Array.isArray(e) || typeof e[0] !== 'string' || !JOB_EVERY[e[0]] || !e[1] || typeof e[1] !== 'object') continue;
+      const o = e[1] as Partial<JobSeen>;
+      const old: JobSeen = {
+        runs: Math.max(0, Math.floor(numOrNull(o.runs) ?? 0)),
+        fails: Math.max(0, Math.floor(numOrNull(o.fails) ?? 0)),
+        lastOkAt: numOrNull(o.lastOkAt),
+        lastErrorAt: numOrNull(o.lastErrorAt),
+        lastError: typeof o.lastError === 'string' ? o.lastError.slice(0, 300) : null,
+      };
+      const cur = this.jobs.get(e[0]);
+      if (!cur) {
+        this.jobs.set(e[0], old);
+        continue;
+      }
+      // the runs since the start are newer than the saved ones: they win where both have a time
+      cur.runs += old.runs;
+      cur.fails += old.fails;
+      cur.lastOkAt = cur.lastOkAt ?? old.lastOkAt;
+      if (cur.lastErrorAt === null && old.lastErrorAt !== null) {
+        cur.lastErrorAt = old.lastErrorAt;
+        cur.lastError = old.lastError;
+      }
+    }
+    this.changes++;
   }
 
   /** Forget what is older than 24 h (and, when full, the oldest groups). */
@@ -103,7 +182,7 @@ export class DoctorState {
       s.times = s.times.filter((t) => now - t < D);
       if (!s.times.length) this.seen.delete(k);
     }
-    if (full && this.seen.size >= 400) {
+    if (full && this.seen.size >= MAX_GROUPS) {
       const old = [...this.seen.entries()].sort((a, b) => a[1].times[a[1].times.length - 1] - b[1].times[b[1].times.length - 1]).slice(0, 100);
       for (const [k] of old) this.seen.delete(k);
     }
@@ -116,21 +195,24 @@ export class DoctorState {
       .sort((a, b) => (a.level === b.level ? b.at.localeCompare(a.at) : a.level === 'error' ? -1 : 1));
   }
 
-  inLast(ms: number, level: 'error' | 'warn', now = Date.now()) {
+  /** How many lines of that level in the last `ms` (and not before `from`, e.g. this run's start). */
+  inLast(ms: number, level: 'error' | 'warn', now = Date.now(), from = 0) {
     let n = 0;
-    for (const s of this.seen.values()) if (s.level === level) n += s.times.filter((t) => now - t < ms).length;
+    for (const s of this.seen.values()) if (s.level === level) n += s.times.filter((t) => now - t < ms && t >= from).length;
     return n;
   }
 
   /** « Résolu » on the errors: forget what was written (all of it, or the lines that match). */
   clear(match?: (s: { level: 'error' | 'warn'; source: string; shop: string | null; message: string }) => boolean) {
     for (const [k, s] of this.seen) if (!match || match(s)) this.seen.delete(k);
+    this.changes++;
   }
 
   /** « Résolu » on the jobs: start counting again from now (each job waits for its next run). */
   resetJobs() {
     this.jobs.clear();
     this.jobsSince = Date.now();
+    this.changes++;
   }
   private jobsSince = Date.now();
 
@@ -144,6 +226,7 @@ export class DoctorState {
       j.lastError = (error ?? '').slice(0, 300);
     }
     this.jobs.set(name, j);
+    this.changes++;
   }
 
   jobList(now = Date.now()): DoctorJob[] {
@@ -210,6 +293,54 @@ export class DoctorLogger extends ConsoleLogger {
 export function watchProcess() {
   process.on('unhandledRejection', (e) => doctorState.record('error', 'Process (promise)', e));
   process.on('uncaughtExceptionMonitor', (e) => doctorState.record('error', 'Process', e));
+}
+
+// ---------------------------------------------------------------- kept across a restart (ledger S-15a)
+// Like the login counters (limits.ts › keepLimits): written to Redis every minute when something changed and when the
+// server stops, read back at the start. Redis away: in memory only, as before. The texts are already masked (record).
+export const DOCTOR_KEY = 'pilotix:doctor:state';
+let docKeeper: IORedis | null = null;
+let docTimer: NodeJS.Timeout | null = null;
+let docSaved = -1;
+let docKey = DOCTOR_KEY;
+
+/** `key`: another place only for a test that runs beside a real server (scripts/doctor-test.mjs). */
+export async function keepDoctor(redisUrl: string, state: DoctorState = doctorState, key = DOCTOR_KEY): Promise<void> {
+  if (!redisUrl || docKeeper) return;
+  docKey = key;
+  docKeeper = new IORedis(redisUrl, { lazyConnect: true, maxRetriesPerRequest: 1, connectTimeout: 2500, enableOfflineQueue: false });
+  docKeeper.on('error', () => null);
+  try {
+    await docKeeper.connect();
+    const raw = await docKeeper.get(docKey);
+    if (raw) state.restore(JSON.parse(raw));
+  } catch {
+    /* Redis away or an unreadable copy: in memory only */
+  }
+  docTimer = setInterval(() => void saveDoctor(state), 60_000);
+  docTimer.unref?.();
+}
+
+/** Written only when something changed since the last time; kept 25 h (what is older is forgotten anyway). */
+export async function saveDoctor(state: DoctorState = doctorState): Promise<void> {
+  if (!docKeeper || docKeeper.status !== 'ready') return;
+  const changes = state.changes;
+  if (changes === docSaved) return;
+  try {
+    await docKeeper.set(docKey, JSON.stringify(state.snapshot()), 'PX', 25 * H);
+    docSaved = changes;
+  } catch {
+    /* next minute */
+  }
+}
+
+export async function stopKeepingDoctor(state: DoctorState = doctorState): Promise<void> {
+  if (docTimer) clearInterval(docTimer);
+  docTimer = null;
+  await saveDoctor(state);
+  docKeeper?.disconnect();
+  docKeeper = null;
+  docSaved = -1;
 }
 
 // ---------------------------------------------------------------- measures
@@ -333,6 +464,8 @@ export async function dismissDoctor(core: CoreService, id: string, kind: DoctorA
     }
   }
   await writeDismissed(core, all);
+  // what « Résolu » forgot stays forgotten after a restart
+  await saveDoctor();
 }
 
 const lv = (v: number | null, warn: number, bad: number): DoctorItem['level'] => (v === null ? 'info' : v >= bad ? 'bad' : v >= warn ? 'warn' : 'ok');

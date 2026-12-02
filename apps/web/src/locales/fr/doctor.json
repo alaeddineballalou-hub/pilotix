@@ -529,7 +529,7 @@
     "error": "erreur",
     "warn": "avertissement",
     "none": "Aucune erreur depuis 24 h.",
-    "memory": "Gardées 24 h en mémoire. Un redémarrage les efface."
+    "memory": "Gardées 24 h, même après un redémarrage ou une mise à jour."
   },
   "cf": {
     "title": "Cloudflare : vérification anti-robots de toutes les boutiques",
