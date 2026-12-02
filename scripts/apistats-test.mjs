@@ -255,13 +255,31 @@ if (process.env.REDIS_URL) {
     await r.del(prefix + yday);
     await A.sendApiStats(s);
     check((await r.hget(prefix + yday, 'POST /api/rpc/orders.list\tn')) === '1' && (await r.hget(prefix + today, 'POST /api/rpc/orders.list\tn')) === '2', 'the refused day sent later, the other one not twice');
+    // review round 2: Redis drops between the check and the send (the whole MULTI fails): everything kept, added once
+    // when it answers again (ioredis' own MULTI made to fail here, for this check only)
+    s.count('POST /api/rpc/orders.list', 200, 30);
+    const realMulti = IORedis.prototype.multi;
+    IORedis.prototype.multi = function () {
+      const fake = { hincrby: () => fake, pexpire: () => fake, exec: () => Promise.reject(new Error('Connection is closed.')) };
+      return fake;
+    };
+    try {
+      await A.sendApiStats(s);
+    } finally {
+      IORedis.prototype.multi = realMulti;
+    }
+    check(s.pending(today).get('POST /api/rpc/orders.list')?.n === 1, 'the whole send failed: the counts are kept in memory');
+    check((await r.hget(prefix + today, 'POST /api/rpc/orders.list\tn')) === '2', 'the whole send failed: nothing half-written');
+    await A.sendApiStats(s);
+    await A.sendApiStats(s);
+    check((await r.hget(prefix + today, 'POST /api/rpc/orders.list\tn')) === '3' && s.pending(today).size === 0, 'Redis answers again: added once');
     // review round 1: the server stops while the minute's send is running: what was counted after it is sent too
     s.count('POST /api/rpc/orders.list', 200, 30);
     const running = A.sendApiStats(s);
     s.count('POST /api/rpc/orders.list', 200, 30);
     await A.stopKeepingApiStats(s);
     await running;
-    check((await r.hget(prefix + today, 'POST /api/rpc/orders.list\tn')) === '4', 'stopping during a send: nothing lost', await r.hget(prefix + today, 'POST /api/rpc/orders.list\tn'));
+    check((await r.hget(prefix + today, 'POST /api/rpc/orders.list\tn')) === '5', 'stopping during a send: nothing lost', await r.hget(prefix + today, 'POST /api/rpc/orders.list\tn'));
   } finally {
     const keys = await r.keys(`${prefix}*`);
     if (keys.length) await r.del(...keys);
