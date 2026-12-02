@@ -58,6 +58,7 @@ import { groupHtml, groupOf } from './landinggroups';
 import { listOf, recordTest } from './landinglists';
 import { LINK_USE, LinkUse, linkUseDb, pageLinks, readLinkUse } from './pagelinks';
 import { runAttackTest } from './attacktest';
+import { leadsByProduct } from './landingbyproduct';
 import { checkPixels, listPixels, PixelList, pixelsJson, pixelsOf, pixelTestCode, pixelToken, readPixels } from './pixels';
 import { campaignSettings, giveConsent } from './campaigns';
 import { ABANDONED, ABANDONED_PURCHASE, AbandonedPurchase, abandonCutoff, abandonedPurchaseDb, addressTaken, PagePurchaseAt, PURCHASE_AT, purchaseAtDb, purchaseMoment, purchaseMomentOf, readPurchaseAt, APP_WORD, BLOCKED_FAKE_AFTER_MS, FAKE_EVENTS, freeLandingSlug, groupRowAt, keepFormerAddress, landingCounts, landingSettings, LandingSettings, landingStore, NOT_A_LEAD, pageRowAt, queueLead, queuePurchase, quickCreatePage, readAbandonedPurchase, STORE_RESERVED } from './landingquery';
@@ -3332,6 +3333,7 @@ export const landingProcs = {
            FROM sales WHERE came IN ('abandoned','recovered')`,
         )
       )[0];
+      const byProduct = await leadsByProduct(ctx.db, cut);
       const rows = await ctx.db.query(
         `SELECT a.*, l.slug, p.name AS product_name, v.title AS variant_title, h.name AS handled_name, o.ref AS order_ref
          FROM landing_leads a LEFT JOIN landing_pages l ON l.id = a.landing_id LEFT JOIN products p ON p.id = a.product_id
@@ -3357,6 +3359,8 @@ export const landingProcs = {
           delivered: num(won?.delivered),
           deliveredValue: num(won?.delivered_value),
         },
+        /** « Par produit » (the owner's choice 5, 2 Dec 2026): the same numbers as the cards, one line per product */
+        byProduct,
         rows: rows.map((r: any) => ({
           id: num(r.id),
           at: iso(r.at),

@@ -302,6 +302,24 @@
     "wilaya": "Wilaya",
     "commune": "Commune"
   },
+  "abp": {
+    "title": "Par produit",
+    "help": "Une ligne par produit, pour les paniers laissés sur ses landing pages. Paniers : tous les paniers laissés (la liste « Toutes »). À traiter et Ajoutées : comme les cartes du haut. Taux de confirmation : confirmées ÷ paniers devenus commandes. Taux de livraison : livrées ÷ confirmées. Argent sauvé : le prix des commandes livrées. Vert : mieux que la moyenne de la boutique (la ligne Total), rouge : moins bien (3 points d’écart), gris : moins de {{min}} commandes, trop peu pour juger.",
+    "sub": "vert : mieux que la moyenne de la boutique ({{c}} confirmées, {{l}} livrées) · rouge : moins bien",
+    "product": "Produit",
+    "carts": "Paniers",
+    "cartsLong": "Paniers laissés",
+    "todo": "À traiter",
+    "added": "Ajoutées",
+    "confRate": "Taux de confirmation",
+    "delivRate": "Taux de livraison",
+    "saved": "Argent sauvé",
+    "noProduct": "Produit supprimé",
+    "variants_one": "{{count}} variante",
+    "variants_other": "{{count}} variantes",
+    "total_one": "Total · {{count}} produit",
+    "total_other": "Total · {{count}} produits"
+  },
   "set": {
     "saved": "Réglages enregistrés",
     "footer": "Les pages ne chargent le pixel Meta qu’après l’affichage (pour rester rapides en 3G), et jamais dans Pilotix (aperçu, démo).",

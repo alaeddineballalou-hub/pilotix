@@ -302,6 +302,24 @@
     "wilaya": "Wilaya",
     "commune": "Commune"
   },
+  "abp": {
+    "title": "By product",
+    "help": "One line per product, for the carts left on its landing pages. Carts: every cart left (the « All » list). To handle and Added: as the cards above. Confirmation rate: confirmed ÷ carts turned into orders. Delivery rate: delivered ÷ confirmed. Money saved: the price of the delivered orders. Green: better than the shop’s average (the Total line), red: worse (3 points apart), grey: fewer than {{min}} orders, too few to judge.",
+    "sub": "green: better than the shop’s average ({{c}} confirmed, {{l}} delivered) · red: worse",
+    "product": "Product",
+    "carts": "Carts",
+    "cartsLong": "Carts left",
+    "todo": "To handle",
+    "added": "Added",
+    "confRate": "Confirmation rate",
+    "delivRate": "Delivery rate",
+    "saved": "Money saved",
+    "noProduct": "Deleted product",
+    "variants_one": "{{count}} variant",
+    "variants_other": "{{count}} variants",
+    "total_one": "Total · {{count}} product",
+    "total_other": "Total · {{count}} products"
+  },
   "set": {
     "saved": "Settings saved",
     "footer": "Pages load the Meta pixel only after they are shown (to stay fast on 3G), and never inside Pilotix (preview, demo).",

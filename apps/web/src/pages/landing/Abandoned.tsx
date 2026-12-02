@@ -10,6 +10,7 @@ import { Empty, ErrorBox, Icon, Kpi, Kpis, Loading, Pager } from '../../ui/kit';
 import { Filters, SearchBox } from '../ai/agent';
 import { useDebounced } from '../depot/OrderList';
 import { sourceName, UtmAdChip } from '../orders/AdSource';
+import { AbandonedByProduct } from './AbandonedByProduct';
 
 type Status = 'abandoned' | 'converted' | 'dismissed' | 'all';
 
@@ -35,6 +36,7 @@ export function Abandoned() {
         <Kpi label={t('landing.ab.kDelivered')} value={n(s?.delivered)} sub={t('landing.ab.kDeliveredSub', { n: n(s?.confirmed) })} icon="truck" tone={s?.delivered ? 'ok' : undefined} />
         <Kpi label={t('landing.ab.kSaved')} value={da(s?.deliveredValue ?? 0)} sub={t('landing.ab.kSavedSub', { n: n(s?.delivered) })} icon="wallet" tone={s?.deliveredValue ? 'ok' : undefined} />
       </Kpis>
+      <AbandonedByProduct rows={list.data?.byProduct} />
       <section className="card pd-card">
         <div className="pd-tools">
           <div className="pd-tools-f">

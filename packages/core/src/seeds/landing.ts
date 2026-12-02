@@ -178,6 +178,43 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
     );
   }
 
+  // the artifact's demo only (its extra accounts, as seeds/suivi.ts): weeks of carts on more products, turned into orders that
+  // were then confirmed, delivered or cancelled like the others, so Abandonnées › « Par produit » has lines to compare
+  if (users.suivi2) {
+    const plan: [sku: string, orders: number, dismissed: number][] = [['PX-LIT', 12, 1], ['PX-CHA', 9, 1], ['PX-STE', 8, 0], ['PX-SAC', 7, 1], ['PX-BAR', 5, 0]];
+    let n = 0;
+    for (const [sku, many, set] of plan) {
+      const p = await prod(sku);
+      if (!p) continue;
+      const pid = num(p.id);
+      const old = await db.query(
+        `SELECT o.id, o.created_at, o.phone, o.customer_name, o.wilaya_id, o.commune, i.unit_price FROM orders o
+         JOIN LATERAL (SELECT product_id, unit_price FROM order_items WHERE order_id = o.id ORDER BY id LIMIT 1) i ON true
+         WHERE i.product_id = $1 AND NOT o.is_exchange AND o.came IS NULL AND o.created_at < $2 ORDER BY o.id DESC LIMIT $3`,
+        [pid, at(4 * day), many],
+      );
+      for (const o of old) {
+        const made = Date.parse(String(o.created_at));
+        const t = (ms: number) => new Date(made - ms).toISOString();
+        await db.query(`UPDATE orders SET came = 'abandoned' WHERE id = $1`, [o.id]);
+        await db.query(
+          `INSERT INTO landing_leads (at, last_at, landing_id, product_id, qty, unit_price, customer_name, phone, wilaya_id, commune, device, status, abandoned_at, order_id, auto_order, handled_at)
+           VALUES ($1,$2,$3,$4,1,$5,$6,$7,$8,$9,'d:demo','converted',$10,$11,true,$10)`,
+          [t(25 * 60_000), t(21 * 60_000), sku === 'PX-SAC' ? p2 : null, pid, num(o.unit_price), o.customer_name ?? '', o.phone, o.wilaya_id, o.commune ?? '', t(0), o.id],
+        );
+      }
+      for (let k = 0; k < set; k++) {
+        const when = at((5 + k + n) * day);
+        await db.query(
+          `INSERT INTO landing_leads (at, last_at, landing_id, product_id, qty, unit_price, customer_name, phone, device, status, abandoned_at, handled_by, handled_at)
+           VALUES ($1,$1,$2,$3,1,$4,'',$5,'d:demo','dismissed',$1,$6,$1)`,
+          [when, sku === 'PX-SAC' ? p2 : null, pid, num(old[0]?.unit_price) || 0, `05509${String(100 + n * 7 + k).padStart(5, '0')}`, users.conf1 ?? null],
+        );
+      }
+      n++;
+    }
+  }
+
   // what the fake-order check held back
   const v = (k: number) => (vars[k] ? num(vars[k].id) : null);
   const blocked: [number, string, string, number | null, string, number | null, number, [string, number][], string, string, number, string?][] = [
