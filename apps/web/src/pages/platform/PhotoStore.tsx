@@ -1,6 +1,7 @@
 // Pilot AI › Settings: where the shops' HD product photos live (Pilotix's Cloudflare R2 bucket, core/photostore.ts).
 // The server keeps only each photo's name there and a small copy; WhatsApp, Messenger and Instagram download the photos
 // from R2 by links valid for an hour. The secret is typed once and never shown again; « Tester » tries the bucket.
+import { PLATFORM_TOOLS_LIMITS as TL } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dateTime } from '../../lib/format';
@@ -53,10 +54,10 @@ export function PhotoStoreCard({ manager }: { manager: boolean }) {
                   <input className="ltr" value={f.bucket} maxLength={63} autoComplete="off" placeholder="pilotix-photos" onChange={(e) => setF({ ...f, bucket: e.target.value.replace(/[^a-zA-Z0-9-]/g, '').toLowerCase() })} />
                 </Field>
                 <Field label="Access Key ID" hint={d.keyId ? t(k + 'kept', { v: d.keyId }) : undefined}>
-                  <input className="ltr" value={f.keyId} maxLength={128} autoComplete="off" placeholder={d.keyId || ''} onChange={(e) => setF({ ...f, keyId: e.target.value.trim() })} />
+                  <input className="ltr" value={f.keyId} maxLength={TL.photoKeyIdMax} autoComplete="off" placeholder={d.keyId || ''} onChange={(e) => setF({ ...f, keyId: e.target.value.trim() })} />
                 </Field>
                 <Field label="Secret Access Key" hint={d.secretSet ? t(k + 'secretKept') : t(k + 'secretHint')}>
-                  <input className="ltr" type="password" value={f.secret} maxLength={256} autoComplete="off" placeholder={d.secretSet ? '••••••••' : ''} onChange={(e) => setF({ ...f, secret: e.target.value })} />
+                  <input className="ltr" type="password" value={f.secret} maxLength={TL.photoSecretMax} autoComplete="off" placeholder={d.secretSet ? '••••••••' : ''} onChange={(e) => setF({ ...f, secret: e.target.value })} />
                 </Field>
               </div>
               <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>

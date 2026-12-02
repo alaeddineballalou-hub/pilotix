@@ -1,5 +1,6 @@
 // Messages from stores (« Contacter Pilotix »): the conversations, unread first; one conversation, the answer (the
 // store's author gets it by e-mail too), closed or opened again. The store chooses what it tells; nothing else is seen.
+import { PLATFORM_TOOLS_LIMITS as TL } from '@pilotix/shared';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dateTime, when } from '../../lib/format';
@@ -106,7 +107,7 @@ function Thread({ id }: { id: number }) {
         <div ref={end} />
       </div>
       <div className="pp-reply">
-        <textarea rows={3} maxLength={5000} value={body} placeholder={t('platform.msg.replyHint')} onChange={(e) => setBody(e.target.value)} />
+        <textarea rows={3} maxLength={TL.supportBodyMax} value={body} placeholder={t('platform.msg.replyHint')} onChange={(e) => setBody(e.target.value)} />
         <button type="button" className="btn primary" disabled={!body.trim() || reply.isPending} onClick={() => reply.mutate({ id, body: body.trim() })}>
           <Icon name="send" /> {t('platform.msg.send')}
         </button>

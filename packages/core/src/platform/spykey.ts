@@ -3,6 +3,7 @@
 // has AI Spy; the other tool, when it has a key too, takes over when the main one fails. One search = one keyword: a shop
 // may make `perShopDay` of them in one day (Algeria's day), counted here (platform.spy_searches). The free Chrome
 // extension stays, without a limit (it searches from the person's own Chrome).
+import { PLATFORM_TOOLS_LIMITS } from '@pilotix/shared';
 import type { Tenancy } from './tenancy';
 import { sealPlatformSetting } from '../secretbox';
 
@@ -18,7 +19,8 @@ export interface SpyPlatformConfig {
   perShopDay: number;
 }
 export const SPY_PLATFORM_DEFAULTS: SpyPlatformConfig = { enabled: false, main: 'scrapecreators', perShopDay: 20 };
-export const SPY_PER_SHOP_MAX = 500;
+/** searches one shop may make in a day, at most: `@pilotix/shared › PLATFORM_TOOLS_LIMITS` (the page reads it too) */
+export const SPY_PER_SHOP_MAX = PLATFORM_TOOLS_LIMITS.spyPerShopMax;
 
 const CONF_ROW = 'spy_platform';
 /** Each key is its own row, never part of what the control room's screens read (sealed: secretbox's PLATFORM_SECRETS). */

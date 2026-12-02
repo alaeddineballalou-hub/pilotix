@@ -1,7 +1,7 @@
 // The control room's actions (Pilotix staff only): shops, trials, payments, plans and their menus, staff, settings,
 // the journal, sign-ups and messages from stores. Same shape as the shops' actions (input checked, roles
 // checked), own registry. Pilotix never sees what is inside a store: only its numbers (accounts, livreurs, orders).
-import { ACCOUNT_LIMITS, cleanSoon, FEATURE_KEYS, normalizeAccountPhone, passwordProblem, PLATFORM_SETTINGS_LIMITS as SL, PLATFORM_SHOP_LIMITS } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, cleanSoon, FEATURE_KEYS, normalizeAccountPhone, passwordProblem, PLATFORM_SETTINGS_LIMITS as SL, PLATFORM_SHOP_LIMITS, PLATFORM_TOOLS_LIMITS as TL } from '@pilotix/shared';
 import bcrypt from 'bcryptjs';
 import { z, ZodTypeAny } from 'zod';
 import { Db, isoOrNull, num, numOrNull } from '../db';
@@ -420,7 +420,7 @@ export const PLATFORM_REGISTRY = {
   /** A line added by hand (a call to make, a question asked to a company…). */
   'p.couriers.todo.add': pproc(
     MANAGERS,
-    z.object({ company: z.string().max(40), title: z.string().trim().min(2).max(200), detail: z.string().trim().max(1500).default('') }),
+    z.object({ company: z.string().max(40), title: z.string().trim().min(TL.courierTodoTitleMin).max(TL.courierTodoTitleMax), detail: z.string().trim().max(TL.courierTodoDetailMax).default('') }),
     async (ctx, i) => {
       const co = courierCatalog().find((c) => c.key === i.company);
       if (!co) throw bad('Société inconnue');
@@ -1253,7 +1253,7 @@ export const PLATFORM_REGISTRY = {
   'p.support.list': pproc(ALL, z.object({ status: z.enum(['open', 'closed', 'all']).default('open'), shopId: Id.optional() }), async (ctx, i) => staffThreads(ctx.t, i)),
   'p.support.get': pproc(ALL, z.object({ id: Id }), async (ctx, i) => staffThread(ctx.t, i.id)),
   /** Pilotix answers: the store sees it in « Contacter Pilotix », its author gets an e-mail. */
-  'p.support.reply': pproc(ALL, z.object({ id: Id, body: z.string().max(5000) }), async (ctx, i) => {
+  'p.support.reply': pproc(ALL, z.object({ id: Id, body: z.string().max(TL.supportBodyMax) }), async (ctx, i) => {
     const r = await staffReply(ctx.t, i.id, ctx.staff.name, { body: i.body });
     await audit(ctx, 'support.reply', r.shopId, { subject: r.subject });
     const mail: OwnerMail = { kind: 'answer', to: r.to, name: r.name, language: 'fr', shop: r.shop, subject: r.subject, body: r.body, slug: r.slug, thread: i.id };
@@ -1327,10 +1327,10 @@ export const PLATFORM_REGISTRY = {
     MANAGERS,
     z.object({
       enabled: z.boolean(),
-      maxUsd: z.number().min(0).max(5),
-      share: z.number().min(0.05).max(0.5),
+      maxUsd: z.number().min(0).max(TL.pilotMaxUsdMax),
+      share: z.number().min(TL.pilotShareMin).max(TL.pilotShareMax),
       /** the daily limit of the live answers, every shop together (0 = none); not sent: kept */
-      dayUsd: z.number().min(0).max(200).optional(),
+      dayUsd: z.number().min(0).max(TL.pilotDayUsdMax).optional(),
       key: z.string().max(300).nullable().optional(),
     }),
     async (ctx, i) => {
@@ -1345,7 +1345,7 @@ export const PLATFORM_REGISTRY = {
   'p.pilot.voice': pproc(ALL, z.object({}), async (ctx) => ({ ...(await voiceConfig(ctx.t)), today: await voiceToday(ctx.t) })),
   'p.pilot.voiceSave': pproc(
     MANAGERS,
-    z.object({ enabled: z.boolean(), model: z.string().trim().max(60), key: z.string().max(300).nullable().optional() }),
+    z.object({ enabled: z.boolean(), model: z.string().trim().max(TL.voiceModelMax), key: z.string().max(300).nullable().optional() }),
     async (ctx, i) => {
       const key = i.key === undefined ? undefined : i.key === null ? null : i.key.trim() || undefined;
       if (typeof key === 'string' && !GOOGLE_KEY_RE.test(key)) throw bad('Clé Google invalide (elle commence par AIza ou AQ., sur aistudio.google.com)');
@@ -1365,8 +1365,8 @@ export const PLATFORM_REGISTRY = {
     z.object({
       account: z.string().trim().max(64).optional(),
       bucket: z.string().trim().max(64).optional(),
-      keyId: z.string().trim().max(128).optional(),
-      secret: z.string().trim().max(256).optional(),
+      keyId: z.string().trim().max(TL.photoKeyIdMax).optional(),
+      secret: z.string().trim().max(TL.photoSecretMax).optional(),
       clear: z.boolean().optional(),
     }),
     async (ctx, i) => {
@@ -1399,7 +1399,7 @@ export const PLATFORM_REGISTRY = {
   /** The coach: approve (optionally with a new text), edit, or reject a lesson. Every text is checked again. */
   'p.pilot.lesson': pproc(
     ALL,
-    z.object({ id: z.number().int().positive(), action: z.enum(['approve', 'edit', 'reject']), text: z.string().max(400).optional(), note: z.string().max(300).optional() }),
+    z.object({ id: z.number().int().positive(), action: z.enum(['approve', 'edit', 'reject']), text: z.string().max(TL.lessonTextMax).optional(), note: z.string().max(TL.noteMax).optional() }),
     async (ctx, i) => {
       const by = ctx.staff.name || ctx.staff.email;
       const pdb = ctx.t.platform;
@@ -1529,7 +1529,7 @@ export const PLATFORM_REGISTRY = {
     ALL,
     z.object({
       before: z.string().max(2000).optional(),
-      after: z.string().max(2000).optional(),
+      after: z.string().max(TL.lahjaFixMax).optional(),
       words: z.array(z.object({ use: z.string().max(80), not: z.string().max(80).optional() })).max(6).optional(),
     }),
     async (ctx, i) => {
@@ -1559,7 +1559,7 @@ export const PLATFORM_REGISTRY = {
     z.object({
       title: z.string().max(400).optional(),
       chapters: z.array(z.object({ title: z.string().max(400), text: z.string().max(12000) })).min(1).max(40),
-      note: z.string().max(300).optional(),
+      note: z.string().max(TL.noteMax).optional(),
     }),
     async (ctx, i) => {
       const r = await saveDarijaBook(ctx.t.platform, { ...i, by: ctx.staff.name || ctx.staff.email, now: new Date(ctx.now()) });
@@ -1620,7 +1620,7 @@ export const PLATFORM_REGISTRY = {
   /** One word added or corrected by Pilotix (the working copy): out with the next push. */
   'p.vocab.save': pproc(
     MANAGERS,
-    z.object({ id: Id.optional(), ar: z.string().max(200).default(''), lat: z.string().max(200).default(''), meaning: z.string().max(200).default(''), topic: z.string().max(200).default(''), avoid: z.string().max(200).default('') }),
+    z.object({ id: Id.optional(), ar: z.string().max(TL.vocabFieldMax).default(''), lat: z.string().max(TL.vocabFieldMax).default(''), meaning: z.string().max(TL.vocabFieldMax).default(''), topic: z.string().max(TL.vocabFieldMax).default(''), avoid: z.string().max(TL.vocabFieldMax).default('') }),
     async (ctx, i) => {
       const r = await saveVocab(ctx.t.platform, { ...i, by: ctx.staff.name || ctx.staff.email });
       if (!r.ok) throw r.error === 'not_found' ? notFound('Mot introuvable') : bad(r.error === 'same' ? 'Ce mot est déjà dans le livre.' : 'Écrivez le mot en lettres arabes ou en lettres latines.');
@@ -1773,7 +1773,7 @@ export const PLATFORM_REGISTRY = {
   /** « Refaire »: the coach's words for the case become a lesson, and the case is played again with it. */
   'p.pilot.cases.redo': pproc(
     ALL,
-    z.object({ id: Id, caseId: z.string().max(20), note: z.string().trim().min(3).max(1500), lang: z.enum(['fr', 'en', 'ar']).default('fr') }),
+    z.object({ id: Id, caseId: z.string().max(20), note: z.string().trim().min(TL.caseFixMin).max(TL.caseFixMax), lang: z.enum(['fr', 'en', 'ar']).default('fr') }),
     async (ctx, i) => {
       if (!ctx.shop || !ctx.ai) throw bad('Le test des leçons n’est disponible que sur le serveur');
       const pdb = ctx.t.platform;
@@ -1964,7 +1964,7 @@ export const PLATFORM_REGISTRY = {
     z.object({
       enabled: z.boolean(),
       main: z.enum(SPY_TOOLS),
-      perShopDay: z.number().int().min(1).max(SPY_PER_SHOP_MAX),
+      perShopDay: z.number().int().min(TL.spyPerShopMin).max(SPY_PER_SHOP_MAX),
       /** a new key; null removes it; not sent: kept */
       keys: z.object({ scrapecreators: z.string().max(400).nullable().optional(), searchapi: z.string().max(400).nullable().optional() }).default({}),
     }),
@@ -2000,7 +2000,7 @@ export const PLATFORM_REGISTRY = {
   'p.pilot.bookText': pproc(ALL, z.object({}), async (ctx) => dellalBookText(ctx.t, ctx.now())),
 
   /** The owner's billing rate: how many DA for 1 $ (0 = shown in USD only). */
-  'p.ai.rate': pproc(MANAGERS, z.object({ rate: z.number().min(0).max(10_000) }), async (ctx, i) => {
+  'p.ai.rate': pproc(MANAGERS, z.object({ rate: z.number().min(0).max(TL.aiRateMax) }), async (ctx, i) => {
     const r = await saveAiBill(ctx.t, { rate: i.rate });
     await audit(ctx, 'ai.rate', null, { rate: r.rate });
     return r;

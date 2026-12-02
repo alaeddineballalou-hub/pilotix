@@ -2,6 +2,7 @@
 // Darija in chapters, and the lessons for every shop, that Dellal and Pilot Comments read before every reply. Read it,
 // edit it (managers: a draft, out with the next push — « Push en test », then « Push sur le serveur »), download it, see
 // its versions and go back to one (at once) (modules/darijabook.ts).
+import { PLATFORM_TOOLS_LIMITS as TL } from '@pilotix/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dateOnly, dateTime, n } from '../../lib/format';
@@ -241,7 +242,7 @@ function EditBook({ book, draft, onClose }: { book: Book; draft: Draft | null; o
           </div>
         ) : (
           <div className="pl-db-foot">
-            <input dir="auto" maxLength={300} value={note} placeholder={t(k + 'note')} aria-label={t(k + 'note')} onChange={(e) => setNote(e.target.value)} />
+            <input dir="auto" maxLength={TL.noteMax} value={note} placeholder={t(k + 'note')} aria-label={t(k + 'note')} onChange={(e) => setNote(e.target.value)} />
             <span className={`pl-db-size ${total > MAX ? 'over' : ''}`}>{t(k + 'size', { n: n(total), max: n(MAX) })}</span>
             <button type="button" className="btn ghost small" onClick={close}>
               {t(k + 'cancel')}

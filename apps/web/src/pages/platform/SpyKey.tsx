@@ -2,6 +2,7 @@
 // Pilotix » (or the free Chrome extension) in AI Spy › Réglages. The main tool searches Facebook's Ad Library in Algeria;
 // the other tool, when it has a key too, takes over when the main one fails. Each shop may make `perShopDay` searches a
 // day (1 search = 1 keyword, the morning scan included). The keys are pasted here only, and never shown again.
+import { PLATFORM_TOOLS_LIMITS as TL } from '@pilotix/shared';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { n } from '../../lib/format';
@@ -33,7 +34,7 @@ export function SpyKeyCard({ manager }: { manager: boolean }) {
     setPer(String(d.perShopDay));
   }, [d?.enabled, d?.main, d?.perShopDay]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = usePilotAction('p.spy.keySave', { success: t('platform.saved'), onDone: () => setKeys(NO_KEYS) });
-  const perShopDay = Math.min(500, Math.max(1, Math.round(Number(per) || 20)));
+  const perShopDay = Math.min(TL.spyPerShopMax, Math.max(TL.spyPerShopMin, Math.round(Number(per) || 20)));
   /** typed keys go with the save; a key not typed is kept; null removes it */
   const send = (extra: Partial<Record<Tool, string | null>> = {}) => {
     const typed: Partial<Record<Tool, string | null>> = {};
@@ -78,7 +79,7 @@ export function SpyKeyCard({ manager }: { manager: boolean }) {
           {!on && <p className="small muted">{t(k + 'offNote')}</p>}
           <div className="pk-foot">
             <Field label={t(k + 'perShopDay')} hint={t(k + 'perShopDayHint')}>
-              <input type="number" inputMode="numeric" className="ltr" min={1} max={500} step={1} disabled={!manager} value={per} onChange={(e) => setPer(e.target.value)} />
+              <input type="number" inputMode="numeric" className="ltr" min={TL.spyPerShopMin} max={TL.spyPerShopMax} step={1} disabled={!manager} value={per} onChange={(e) => setPer(e.target.value)} />
             </Field>
             <p className="pk-today" role="status">
               <Icon name="search" /> {t(k + 'today', { count: d.today.searches, n: n(d.today.searches), shops: n(d.today.shops) })}

@@ -575,9 +575,24 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   `PAY_ALERT_TEMPLATE_RE` / `PAY_ALERT_LANG_RE`, shared with the schema) and the page (attributes and its clamps). Same
   limits; pinned by `core/test/platformsettingslimits.test.ts` (also passes on the schemas before the change). Not moved:
   the `min={0}` floors and the notice date's `slice(0, 10)`.
-- Still hand-written (task C-06f2b2b2b2b2b, next slices): the rest of `platform/*` (C-06f2b2b2b2b2b4b2: `PilotAi`,
-  `Credits`, `DarijaBook`, `OffsiteBox`, `OtpBox`, `PhotoStore`, `PilotLab`…) and the other pages (C-06f2b2b2b2b2b5); each is checked against
-  its procedure's zod schema page by page.
+- ~~Platform › the other screens (`web/pages/platform/PilotAi`, `PilotLab`, `PilotCases`, `DarijaBook`, `Vocab`,
+  `PhotoStore`, `SpyKey`, `Couriers`, `Messages`)~~ **done (C-06f2b2b2b2b2b4b2)**: Dellal's daily limit 0–200 $, one
+  answer 0–5 $, the test share 5–50 % (0.05–0.5), the voice model 60, the dollar's rate 0–10 000 DA, a lesson's text 400
+  and note 300 (also the darija book's note), the darija fix 2000, a test case's fix 3–1500, each vocabulary field 200,
+  the HD photos' key id 128 and secret 256, shop searches 1–500 a day, a courier to-do's title 2–200 and detail 1500, a
+  support message 5000 live once in `shared/platform-tools-limits.ts › PLATFORM_TOOLS_LIMITS`. Read by
+  `core/platform/procs.ts` (`p.pilot.save`, `p.pilot.voiceSave`, `p.ai.rate`, `p.pilot.lesson`, `p.lahja.add`,
+  `p.pilot.cases.redo`, `p.darija.save`, `p.vocab.save`, `p.photos.storeSave`, `p.spy.keySave`, `p.couriers.todo.add`,
+  `p.support.reply`), `core/platform/support.ts` (`SupportNew`, `SupportReply`: the shop's side, same 5000),
+  `core/platform/spykey.ts › SPY_PER_SHOP_MAX` and those pages (attributes and SpyKey's clamp). Same limits; pinned by
+  `core/test/platformtoolslimits.test.ts` (also passes on the schemas before the change). **Differs, kept as they are**
+  (the page is stricter than the server; staff screens only, no shop sees them): the darija book's title 200 (server
+  400), a chapter's title 140 (400) and text 8000 (12 000); PilotLab's word rows 60 (80); the HD photos' account 32
+  and bucket 63 (64). Not zod limits, not moved: `OffsiteBox`, `OtpBox`, `CloudflareBox` (saved through `apps/server`:
+  patterns and `slice`), the 6-digit codes of `Totp` / `index` (a pattern), `Credits` (`p.credits.save` takes any config;
+  its `min={0}` floors stay).
+- Still hand-written (task C-06f2b2b2b2b2b5): the other pages; each is checked against its procedure's zod schema page
+  by page.
 
 ## 9. Couriers and geography
 

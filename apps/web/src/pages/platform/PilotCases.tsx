@@ -4,6 +4,7 @@
 // how Dellal should handle that case, Pilot AI makes a lesson of it and « Refaire » plays that one case again with it,
 // until the coach marks it passed (the lesson is kept then: it waits for « Push en test »). All ten passed: « D'autres
 // cas », ten completely different ones. Then « Push en test », the real test chat, and « Push sur le serveur ».
+import { PLATFORM_TOOLS_LIMITS as TL } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -363,7 +364,7 @@ function Case({ c, it, n: num, test, onTest, lessonCount }: { c: CaseDef; it: It
             id={`fix-${test.id}-${c.id}`}
             dir="auto"
             rows={3}
-            maxLength={1500}
+            maxLength={TL.caseFixMax}
             value={note}
             placeholder={it.meaning ?? t(K + 'fixPlaceholder')}
             onChange={(e) => setNote(e.target.value)}

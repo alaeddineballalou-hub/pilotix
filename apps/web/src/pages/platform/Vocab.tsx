@@ -5,6 +5,7 @@
 // customer said in centimes. Pilotix's own book (the Algiers Darija Book, darija/) goes in with one click; its files are
 // loaded only when they are used, so they cost the app nothing. Everything here is the working copy: the shops get it with
 // the next push (« Push en test », then « Push sur le serveur »); « Annuler les changements » brings back the live book.
+import { PLATFORM_TOOLS_LIMITS as TL } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { n } from '../../lib/format';
@@ -222,7 +223,7 @@ function WordForm({ id, value, onDone }: { id?: number; value: Draft; onDone: ()
   const field = (k: keyof Draft, dir: 'rtl' | 'ltr' | 'auto') => (
     <label>
       <span>{t(K + `col.${k}`)}</span>
-      <input dir={dir} lang={k === 'ar' ? 'ar' : undefined} maxLength={200} value={f[k]} onChange={(e) => put(k, e.target.value)} />
+      <input dir={dir} lang={k === 'ar' ? 'ar' : undefined} maxLength={TL.vocabFieldMax} value={f[k]} onChange={(e) => put(k, e.target.value)} />
     </label>
   );
   return (

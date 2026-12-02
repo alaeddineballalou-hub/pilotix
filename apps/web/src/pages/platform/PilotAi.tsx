@@ -6,6 +6,7 @@
 // choice; teach it a lesson in your own words: PilotLab.tsx), CM AI (the comments it handled), Spy AI (Pilotix's own search
 // key for every shop, its daily number of searches per shop: SpyKey.tsx; the competitors it watches), and Settings & costs (the key, the daily limit, the night budget, what each shop's AI costs to bill it; Pilotix's
 // Meta and TikTok apps, which let the boutiques link their accounts: SocialApps.tsx).
+import { PLATFORM_TOOLS_LIMITS as TL } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dateOnly, dateTime, n, when } from '../../lib/format';
@@ -137,7 +138,7 @@ function SettingsCard({ d, manager }: { d: State; manager: boolean }) {
         <input type="password" className="ltr" autoComplete="off" disabled={!manager} value={key} placeholder={d.config.hasKey ? '••••••••' : 'sk-ant-…'} onChange={(e) => setKey(e.target.value)} />
       </Field>
       <Field label={t('platform.pilot.dayUsd')} hint={t('platform.pilot.dayUsdHint')}>
-        <input type="number" className="ltr" min={0} max={200} step={0.5} disabled={!manager} value={day} onChange={(e) => setDay(e.target.value)} />
+        <input type="number" className="ltr" min={0} max={TL.pilotDayUsdMax} step={0.5} disabled={!manager} value={day} onChange={(e) => setDay(e.target.value)} />
       </Field>
       {rest ? (
         <p className="warnbox">{t('platform.pilot.restText', { usd: usd(d.today.usd), max: usd(d.today.dayUsd) })}</p>
@@ -146,10 +147,10 @@ function SettingsCard({ d, manager }: { d: State; manager: boolean }) {
       )}
       <div className="grid2">
         <Field label={t('platform.pilot.maxUsd')} hint={t('platform.pilot.maxUsdHint')}>
-          <input type="number" className="ltr" min={0} max={5} step={0.05} disabled={!manager} value={max} onChange={(e) => setMax(e.target.value)} />
+          <input type="number" className="ltr" min={0} max={TL.pilotMaxUsdMax} step={0.05} disabled={!manager} value={max} onChange={(e) => setMax(e.target.value)} />
         </Field>
         <Field label={t('platform.pilot.share')} hint={t('platform.pilot.shareHint')}>
-          <input type="number" className="ltr" min={5} max={50} step={5} disabled={!manager} value={share} onChange={(e) => setShare(e.target.value)} />
+          <input type="number" className="ltr" min={Math.round(TL.pilotShareMin * 100)} max={Math.round(TL.pilotShareMax * 100)} step={5} disabled={!manager} value={share} onChange={(e) => setShare(e.target.value)} />
         </Field>
       </div>
       <p className="small muted">{t('platform.pilot.sharing', { shops: n(d.sharing.shops), cases: n(d.sharing.cases) })}</p>
@@ -200,7 +201,7 @@ function VoiceCard({ manager }: { manager: boolean }) {
             <input type="password" className="ltr" autoComplete="off" disabled={!manager} value={key} placeholder={d.hasKey ? '••••••••' : 'AIza… / AQ.…'} onChange={(e) => setKey(e.target.value)} />
           </Field>
           <Field label={t(k + 'model')} hint={t(k + 'modelHint')}>
-            <input className="ltr" maxLength={60} disabled={!manager} value={model} onChange={(e) => setModel(e.target.value)} />
+            <input className="ltr" maxLength={TL.voiceModelMax} disabled={!manager} value={model} onChange={(e) => setModel(e.target.value)} />
           </Field>
           <p className="small muted">{t(k + 'today', { count: d.today.calls, n: n(d.today.calls), usd: `${d.today.usd.toFixed(d.today.usd > 0 && d.today.usd < 0.01 ? 4 : 2)} $` })}</p>
           {manager && (
@@ -271,7 +272,7 @@ function CostCard() {
           }}
         >
           <span className="small">1 $ =</span>
-          <input type="number" className="ltr" min={0} max={10000} step={1} value={rate} placeholder="—" onChange={(e) => setRate(e.target.value)} aria-label={t('platform.pilot.costs.rate')} />
+          <input type="number" className="ltr" min={0} max={TL.aiRateMax} step={1} value={rate} placeholder="—" onChange={(e) => setRate(e.target.value)} aria-label={t('platform.pilot.costs.rate')} />
           <span className="small">DA</span>
           <button type="submit" className="btn small" disabled={save.isPending}>
             {t('common.save')}
@@ -482,7 +483,7 @@ function LessonRow({ l, onCase }: { l: Lesson; onCase: (c: [number, number]) => 
           </span>
         ))}
       </div>
-      <textarea rows={3} maxLength={400} value={text} onChange={(e) => setText(e.target.value)} />
+      <textarea rows={3} maxLength={TL.lessonTextMax} value={text} onChange={(e) => setText(e.target.value)} />
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <button type="button" className="btn primary" disabled={act.isPending} onClick={() => act.mutate({ id: l.id, action: 'approve', ...(changed ? { text: text.trim() } : {}) })}>
           <Icon name="checkcircle" /> {t('platform.pilot.approve')}
@@ -492,7 +493,7 @@ function LessonRow({ l, onCase }: { l: Lesson; onCase: (c: [number, number]) => 
             <Icon name="pencil" /> {t('platform.pilot.saveEdit')}
           </button>
         )}
-        <input className="pilot-note" maxLength={300} value={note} placeholder={t('platform.pilot.whyReject')} onChange={(e) => setNote(e.target.value)} />
+        <input className="pilot-note" maxLength={TL.noteMax} value={note} placeholder={t('platform.pilot.whyReject')} onChange={(e) => setNote(e.target.value)} />
         <button type="button" className="btn" disabled={act.isPending} onClick={() => act.mutate({ id: l.id, action: 'reject', ...(note.trim() ? { note: note.trim() } : {}) })}>
           <Icon name="xcircle" /> {t('platform.pilot.reject')}
         </button>

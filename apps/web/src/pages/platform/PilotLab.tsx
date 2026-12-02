@@ -13,6 +13,7 @@
 // Under them, folded until opened: the two pushes (PilotRelease.tsx) with the sales lessons not in service yet below them,
 // « Push en test » (the version's new lessons are played at once in ten cases, the lesson test, PilotCases.tsx) then
 // « Push sur le serveur » (every shop); the lesson test; then the 10-question exam (PilotExam.tsx), folded too.
+import { PLATFORM_TOOLS_LIMITS as TL } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -980,7 +981,7 @@ function CoachFix({ m }: { m: Msg }) {
   return (
     <div ref={box} className="lj-edit">
       <p>{t(k + 'fixHelp')}</p>
-      <textarea dir="auto" rows={3} maxLength={2000} value={text} aria-label={t(k + 'fix')} autoFocus onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)} />
+      <textarea dir="auto" rows={3} maxLength={TL.lahjaFixMax} value={text} aria-label={t(k + 'fix')} autoFocus onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)} />
       <div className="lj-edit-do">
         <button type="button" className="btn primary small" disabled={busy || !text.trim() || text.trim() === m.body.trim()} onClick={save}>
           {t(k + 'fixSave')}

@@ -7,6 +7,7 @@
 // « Tester toutes les API » calls every API from the server: with the saved keys when there are some, otherwise with
 // made-up keys (is it up and reached?). Shops' users do all of it in Pilotix; their own keys are never used here.
 import type { CatalogCompany, KindField } from '@pilotix/core';
+import { PLATFORM_TOOLS_LIMITS as TL } from '@pilotix/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -463,10 +464,10 @@ function AddTodoModal({ list, onClose }: { list: CatalogCompany[]; onClose: () =
           </select>
         </Field>
         <Field label={t('platform.co.todoTitle')}>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder={t('platform.co.todoTitlePh')} autoFocus />
+          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={TL.courierTodoTitleMax} placeholder={t('platform.co.todoTitlePh')} autoFocus />
         </Field>
         <Field label={t('platform.co.todoDetail')}>
-          <textarea rows={3} value={detail} onChange={(e) => setDetail(e.target.value)} maxLength={1500} />
+          <textarea rows={3} value={detail} onChange={(e) => setDetail(e.target.value)} maxLength={TL.courierTodoDetailMax} />
         </Field>
       </div>
     </Modal>
