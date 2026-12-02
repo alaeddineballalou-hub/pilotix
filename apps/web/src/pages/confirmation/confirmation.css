@@ -361,8 +361,8 @@ button.px-cfx-why { all: unset; box-sizing: border-box; display: block; max-widt
 .px-cfx-hd b { font-size: 15px; font-weight: 800; }
 .px-cfx-hd small { color: var(--muted); font-size: 12.5px; }
 .px-cfx-grp { display: flex; flex-direction: column; }
-.px-cfx-g { margin: 10px 8px 3px; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
-.px-cfx-o { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 10px; border-radius: 10px; font-size: 14px; cursor: pointer; }
+.px-cfx-g { margin: 8px 8px 2px; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.px-cfx-o { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 5px 10px; border-radius: 10px; font-size: 14px; cursor: pointer; }
 .px-cfx-o > i { flex: none; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; border: 2px solid #C9CFDA; background: var(--surface); }
 .px-cfx-o > span { flex: 1; min-width: 0; }
 .px-cfx-o small { flex: none; color: var(--muted); font-size: 11.5px; font-weight: 700; }
@@ -374,7 +374,7 @@ button.px-cfx-why { all: unset; box-sizing: border-box; display: block; max-widt
 .px-cfx-o.now > i { border: 5px solid var(--coral); }
 .px-cfx .qd6-why { margin-top: 10px; }
 .px-cfx-hint { margin: 6px 4px 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
-.px-cfx-act { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.px-cfx-act { position: sticky; bottom: -12px; display: flex; justify-content: flex-end; gap: 8px; margin: 10px -12px -12px; padding: 10px 12px 12px; border-top: 1px solid var(--line); background: var(--surface, #fff); }
 .px-cfx-sheet .pxk-tile:disabled { background: var(--coral-soft); border: 1px dashed var(--coral); color: var(--coral); }
 .px-cfx-sheet .pxk-tile:disabled .bji, .px-cfx-sheet .pxk-tile:disabled small { color: var(--coral); }
 .px-cfx-sheet .px-cfx-hint { margin: -6px 2px 0; }
