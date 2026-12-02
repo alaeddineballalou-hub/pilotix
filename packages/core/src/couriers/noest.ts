@@ -63,11 +63,14 @@ export function noestFees(r: unknown): FeeRow[] {
   const t = (r as any)?.tarifs ?? (r as any)?.data?.tarifs;
   if (!t || typeof t !== 'object' || !t.delivery || typeof t.delivery !== 'object') throw new CourierError('NOEST n’a pas renvoyé sa liste de prix');
   const back = (t.return ?? t.retour ?? {}) as Record<string, any>;
+  // without its return prices every return would cost 0 in the profit and the caisse: refused (the old prices stay)
+  if (!back || typeof back !== 'object' || !Object.keys(back).length) throw new CourierError('NOEST n’a pas renvoyé ses prix de retour');
   const rows = new Map<number, FeeRow>();
   for (const [k, x] of Object.entries(t.delivery as Record<string, any>)) {
     const w = Number(x?.wilaya_id ?? k);
     if (!Number.isInteger(w) || w < 1 || w > 69) continue;
-    rows.set(w, { wilayaId: w, home: price(x?.tarif), desk: price(x?.tarif_stopdesk), returnFee: price((back[k] ?? back[String(w)])?.tarif) });
+    const row = { wilayaId: w, home: price(x?.tarif), desk: price(x?.tarif_stopdesk), returnFee: price((back[k] ?? back[String(w)])?.tarif) };
+    if (row.home !== null || row.desk !== null) rows.set(w, row);
   }
   return [...rows.values()].sort((a, b) => a.wilayaId - b.wilayaId);
 }
@@ -79,10 +82,13 @@ interface NoestCommune {
 }
 /** NOEST's answer to « GET get/communes/{wilaya} »: the communes of that wilaya it delivers to (is_active). */
 export function noestCommuneList(r: unknown, wilayaId: number): NoestCommune[] {
-  const raw: any[] = Array.isArray(r) ? r : Array.isArray((r as any)?.data) ? (r as any).data : Object.values(r ?? {}).filter((x) => !!x && typeof x === 'object');
+  const box = r as any;
+  const raw: any[] = Array.isArray(r) ? r : Array.isArray(box?.data) ? box.data : Array.isArray(box?.communes) ? box.communes : Object.values(r ?? {}).filter((x) => !!x && typeof x === 'object');
+  // only a commune NOEST says is off is left out (0, « 0 », false, « false »): another way of saying « on » keeps it
+  const off = (v: unknown) => v === false || v === 0 || ['0', 'false', 'non', 'no'].includes(String(v ?? '').trim().toLowerCase());
   return raw
     .filter((x) => x && String(x.nom ?? x.name ?? '').trim())
-    .filter((x) => x.is_active === undefined || x.is_active === null || Number(x.is_active) === 1)
+    .filter((x) => !off(x.is_active))
     .filter((x) => x.wilaya_id === undefined || x.wilaya_id === null || Number(x.wilaya_id) === wilayaId)
     .map((x) => {
       const name = String(x.nom ?? x.name).trim();

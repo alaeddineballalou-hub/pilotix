@@ -70,7 +70,11 @@ test('NOEST prices: a wilaya NOEST does not list has no row (it does not deliver
   assert.ok(!rows.some((r) => r.wilayaId === 50), 'Bordj Badji Mokhtar is not on its list');
   assert.throws(() => noestFees({}), /pas renvoyé sa liste de prix/);
   assert.throws(() => noestFees({ tarifs: {} }), /pas renvoyé sa liste de prix/);
-  assert.deepEqual(noestFees({ tarifs: { delivery: { '99': { tarif: '500' }, x: { tarif: '500' } } } }), [], 'not a wilaya');
+  assert.deepEqual(noestFees({ tarifs: { delivery: { '99': { tarif: '500' }, x: { tarif: '500' } }, return: { '16': { tarif: '300' } } } }), [], 'not a wilaya');
+  // review (2 Dec): without its return prices every return would cost 0 — refused, the old prices stay
+  assert.throws(() => noestFees({ tarifs: { delivery: FEES.tarifs.delivery } }), /prix de retour/);
+  assert.throws(() => noestFees({ tarifs: { delivery: FEES.tarifs.delivery, return: {} } }), /prix de retour/);
+  assert.ok(!noestFees({ tarifs: { delivery: { '5': { tarif: 'abc' } }, return: { '5': { tarif: '300' } } } }).length, 'a wilaya without a readable price is no row');
 });
 
 test('NOEST communes: its list of a wilaya, only those it delivers to, its postal code as id', async () => {
@@ -90,6 +94,11 @@ test('NOEST communes: its list of a wilaya, only those it delivers to, its posta
   ]);
   assert.deepEqual(calls.map((c) => c.m), ['GET /api/public/get/communes/5']);
   assert.deepEqual(noestCommuneList([{ nom: 'Batna', wilaya_id: 6 }, { nom: ' ' }, { nom: 'Arris' }], 5), [{ id: 'Arris', name: 'Arris' }], 'another wilaya, no name: left out; no code: its name');
+  // review (2 Dec): only an explicit « off » drops a commune; a { communes: [...] } answer is read too
+  assert.deepEqual(
+    noestCommuneList({ communes: [{ nom: 'Batna', is_active: 'true' }, { nom: 'Arris', is_active: '1' }, { nom: 'Seriana', is_active: 'false' }, { nom: 'Tazoult', is_active: 0 }] }, 5).map((c) => c.name),
+    ['Batna', 'Arris'],
+  );
   assert.equal(hasList('noest'), true, 'NOEST now has a list of communes: Sociétés de livraison › Communes, the check at « Confirmer »');
 });
 

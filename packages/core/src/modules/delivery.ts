@@ -1379,8 +1379,8 @@ export const deliveryProcs = {
     const row = (await ctx.db.query('SELECT name, kind, config FROM delivery_companies WHERE id=$1', [i.companyId]))[0];
     if (!row) throw notFound('Société introuvable');
     if (!KINDS[row.kind as CourierKind]?.api) throw bad(`${row.name} ne reçoit pas ses colis par API : aucun poids à lui envoyer`);
-    const cfg = parseJson(row.config);
-    await ctx.db.query('UPDATE delivery_companies SET config=$2 WHERE id=$1', [i.companyId, JSON.stringify({ ...cfg, parcelWeight: i.mode })]);
+    // this one key only: a nightly price import or another setting saved at the same moment is never written over
+    await ctx.db.query(`UPDATE delivery_companies SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{parcelWeight}', $2::jsonb) WHERE id = $1`, [i.companyId, JSON.stringify(i.mode)]);
     return { parcelWeight: i.mode };
   }),
 

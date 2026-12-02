@@ -148,8 +148,8 @@ step('server Doctor: what it kept comes back after a restart');
   ch.job('cm-plan', true);
   ch.clear();
   ch.resetJobs();
-  // at least once each (S-15d: « clear » also marks the 30-day groups « Résolu », one more change: one more write, never one less)
-  check(ch.changes - c0 >= 4, 'every change is counted', ch.changes - c0);
+  // S-15d: « clear » also marks the 30-day groups « Résolu »: 4 changes, 5 counts (one more write, never one less)
+  check(ch.changes - c0 === 5, 'every change is counted', ch.changes - c0);
 }
 if (process.env.REDIS_URL) {
   // a real restart: two processes, one after the other, on a key of their own (the demo server beside keeps its own)
