@@ -63,7 +63,7 @@ Doctor shows the age of the newest WAL sent and turns red above 15 min).
 `bash scripts/wal-ship-test.sh` (Docker, synthetic data, ~1 min) runs these pieces as they are — PostgreSQL from
 `deploy/docker-compose.yml`, `wal-ship.sh` every minute and at night, with a folder standing for the bucket — and checks:
 off without the 4 lines; nothing half-written sent; a failed send loses nothing and the next minute sends it; restored
-from the bucket alone, every order is back (2 Dec 2026: ✓, 700/700 orders, 5 WAL files).
+from the bucket alone, every order is back (2 Dec 2026: ✓, 700/700 orders, 5 WAL files; also: a BACKUP_… line empty → fails loudly, disk guard drops and says so, every bucket file has the openssl header).
 
 ## The day the server is lost (runbook)
 

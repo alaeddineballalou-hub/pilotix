@@ -122,11 +122,16 @@ fi
 mkdir -p /opt/pilotix-wal
 chown 70:70 /opt/pilotix-wal # the postgres user of postgres:16-alpine
 chmod 700 /opt/pilotix-wal
+# read like deploy/wal-ship.sh › setting (quotes taken off), so both agree: BACKUP_X="" counts as missing here too
+wal_setting() { grep -E "^$1=" deploy/.env 2>/dev/null | tail -1 | cut -d= -f2- | sed -E 's/^"(.*)"$/\1/' || true; }
 wal_on=on
 for k in BACKUP_B2_BUCKET BACKUP_B2_KEY_ID BACKUP_B2_KEY BACKUP_PASSPHRASE; do
-  grep -qE "^$k=.+" deploy/.env || wal_on=off
+  [ -n "$(wal_setting "$k")" ] || wal_on=off
 done
-grep -q '^WAL_OFF=1' deploy/.env && wal_on=off
+wal_pass=$(wal_setting BACKUP_PASSPHRASE)
+[ "${#wal_pass}" -ge 16 ] || wal_on=off # 16 characters at least, like backup.sh
+[ "$(wal_setting WAL_OFF)" = 1 ] && wal_on=off
+unset wal_pass
 if [ "$(grep -E '^PG_ARCHIVE_MODE=' deploy/.env | tail -1 | cut -d= -f2-)" != "$wal_on" ]; then
   tmp=$(mktemp deploy/.env.XXXXXX)
   chmod 600 "$tmp"
@@ -201,6 +206,15 @@ CRON
 cat > /etc/cron.d/pilotix-wal <<CRON
 * * * * * root bash $DIR/deploy/wal-ship.sh >> /var/log/pilotix-wal.log 2>&1
 CRON
+cat > /etc/logrotate.d/pilotix-wal <<'ROT'
+/var/log/pilotix-wal.log {
+  weekly
+  rotate 4
+  compress
+  missingok
+  notifempty
+}
+ROT
 
 echo "==> E-mails (the control room's login code, password links, invitations, sign-ups)"
 $C exec -T server node apps/server/dist/mailcheck.js || echo "E-mail: FAILED (the check did not run)"

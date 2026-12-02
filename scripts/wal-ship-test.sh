@@ -59,7 +59,22 @@ echo "== 1. off without the 4 BACKUP_… lines"
 base_env
 OUT=$(bash deploy/wal-ship.sh)
 check "every minute: says nothing" "" "$OUT"
-check "nightly: says it is off" "WAL: off (the 4 BACKUP_… lines in deploy/.env)" "$(bash deploy/wal-ship.sh base)"
+check "nightly: says it is off" "WAL: off (PG_ARCHIVE_MODE is not on in deploy/.env: the 4 BACKUP_… lines, then install.sh)" "$(bash deploy/wal-ship.sh base)"
+
+echo "== 1b. archiving on but a BACKUP_… line empty: said every minute, never silent"
+printf 'PG_ARCHIVE_MODE=on\nBACKUP_B2_BUCKET=""\n' >> "$DIR/.env"
+if ERR=$(bash deploy/wal-ship.sh 2>&1); then echo "  ✗ it said OK"; FAIL=1; else echo "  ✓ it fails: ${ERR:0:90}…"; fi
+check "the status file says so" "false" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/wal/.status.json" 2>/dev/null)"
+
+echo "== 1c. disk guard: under the free-space floor the oldest unsent WAL is dropped, and it is said"
+base_env
+printf 'BACKUP_B2_BUCKET=b\nBACKUP_B2_KEY_ID=k\nBACKUP_B2_KEY=k\nBACKUP_PASSPHRASE=%s\nPG_ARCHIVE_MODE=on\n' "$PASS" >> "$DIR/.env"
+for n in 000000010000000000000001 000000010000000000000002; do echo synthetic > "$DIR/wal/$n"; done
+ERR=$(PILOTIX_WAL_FREE_MIN=101 bash deploy/wal-ship.sh 2>&1 >/dev/null || true)
+check "both files dropped" "0" "$(files "$DIR/wal")"
+case "$ERR" in *"DISK ALMOST FULL — 2 unsent"*) echo "  ✓ said: ${ERR:0:80}…" ;; *) echo "  ✗ not said (« $ERR »)"; FAIL=1 ;; esac
+check "nothing sent" "0" "$(find "$REMOTE" -type f | wc -l | tr -d ' ')"
+rm -f "$DIR/wal/.status.json" "$DIR/wal/.last-sent"
 check "nothing sent" "0" "$(find "$REMOTE" -type f | wc -l | tr -d ' ')"
 
 echo "== 2. on: PostgreSQL from deploy/docker-compose.yml keeps its change log"
@@ -108,7 +123,11 @@ check "WAL in the bucket" "$WAITING" "$(files "$REMOTE/wal")"
 check "clear WAL gone from the server" "0" "$(files "$DIR/wal")"
 check "nothing left waiting" "0" "$(files "$DIR/wal/.out/wal")"
 check "a quiet minute says nothing" "" "$(bash deploy/wal-ship.sh)"
-check "the bucket holds only sealed files" "0" "$(find "$REMOTE" -type f ! -name '*.enc' | wc -l | tr -d ' ')"
+check "the bucket holds only sealed files (name)" "0" "$(find "$REMOTE" -type f ! -name '*.enc' | wc -l | tr -d ' ')"
+UNSEALED=0
+for f in $(find "$REMOTE" -type f); do [ "$(head -c 8 "$f")" = Salted__ ] || UNSEALED=$((UNSEALED + 1)); done
+check "the bucket holds only sealed files (openssl header)" "0" "$UNSEALED"
+check "the status file says the last send was good" "true" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/wal/.status.json")"
 EXPECT=$(sql "SELECT count(*) || ' ' || sum(total) FROM orders")
 
 echo "== 7. the server is lost: restore from the bucket alone"

@@ -24,30 +24,56 @@ BACKUPS=${PILOTIX_BACKUP_DIR:-/opt/pilotix-backups}
 # rehearsal only (scripts/wal-ship-test.sh): a folder that stands for the bucket, so no test ever reaches Backblaze
 TEST_REMOTE=${PILOTIX_TEST_REMOTE:-}
 
+# the same reading as install.sh › wal_setting (quotes taken off): both always agree on « set » or « not set »
 setting() { grep -E "^$1=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | sed -E 's/^"(.*)"$/\1/' || true; }
 BUCKET=$(setting BACKUP_B2_BUCKET)
 KEY_ID=$(setting BACKUP_B2_KEY_ID)
 KEY=$(setting BACKUP_B2_KEY)
 PASS=$(setting BACKUP_PASSPHRASE)
-if [ -z "$BUCKET" ] || [ -z "$KEY_ID" ] || [ -z "$KEY" ] || [ -z "$PASS" ]; then
-  [ "$MODE" = base ] && echo "WAL: off (the 4 BACKUP_… lines in deploy/.env)"
-  exit 0
-fi
-if [ "${#PASS}" -lt 16 ]; then
-  echo "WAL: NOT SENT — BACKUP_PASSPHRASE must have 16 characters or more" >&2
-  exit 1
-fi
+MISSING=0
+if [ -z "$BUCKET" ] || [ -z "$KEY_ID" ] || [ -z "$KEY" ] || [ -z "$PASS" ]; then MISSING=1; fi
 # PostgreSQL keeps its change log only when install.sh turned it on (it writes PG_ARCHIVE_MODE=on into deploy/.env)
 if [ "$(setting PG_ARCHIVE_MODE)" != on ]; then
-  [ "$MODE" = base ] && echo "WAL: off (PG_ARCHIVE_MODE is not on in deploy/.env: run install.sh, or WAL_OFF=1 is set)"
+  [ "$MODE" = base ] && echo "WAL: off (PG_ARCHIVE_MODE is not on in deploy/.env: the 4 BACKUP_… lines, then install.sh)"
   exit 0
 fi
 
-# one run at a time (a slow send must not be overtaken by the next minute's)
 mkdir -p "$WAL"
+# what the Doctor reads (S-07a3): the last good send, the files waiting, the last error — never a secret
+status() { printf '{"at":"%s","ok":%s,"waiting":%s,"lastSent":"%s","error":"%s"}\n' "$(date -u +%FT%TZ)" "$1" \
+  "$(find "$WAL" -maxdepth 1 -type f ! -name '.*' | wc -l | tr -d ' ')" "$(cat "$WAL/.last-sent" 2>/dev/null || true)" \
+  "$2" > "$WAL/.status.json"; }
+fail() { echo "WAL: NOT SENT — $1" >&2; status false "$1"; exit 1; }
+
+# archiving is on but the sending cannot work: said every minute (not silent: the WAL piles up on this disk)
+[ "$MISSING" = 1 ] && fail "archiving is on (PG_ARCHIVE_MODE=on) but a BACKUP_… line of deploy/.env is empty: fill it, or WAL_OFF=1 and install.sh"
+[ "${#PASS}" -lt 16 ] && fail "BACKUP_PASSPHRASE must have 16 characters or more"
+
+# disk guard: never let unsent WAL fill the disk the database lives on. Under 10 % free, the oldest clear WAL files
+# are dropped (a restore to a minute then has a gap before them; the nightly pg_dump is untouched) and it is said.
+FREE_MIN=${PILOTIX_WAL_FREE_MIN:-10}
+free_pct() { df -P "$WAL" | awk 'NR==2 { gsub("%", "", $5); print 100 - $5 }'; }
+DROPPED=0
+while [ "$(free_pct)" -lt "$FREE_MIN" ]; do
+  oldest=$(find "$WAL" -maxdepth 1 -type f ! -name '.*' | sort | head -1)
+  [ -n "$oldest" ] || break
+  rm -f "$oldest" "$WAL/.out/wal/$(basename "$oldest").gz.enc"
+  DROPPED=$((DROPPED + 1))
+done
+if [ "$DROPPED" -gt 0 ]; then
+  echo "WAL: DISK ALMOST FULL — $DROPPED unsent WAL file(s) dropped (a restore to a minute has a gap)" >&2
+  status false "disk almost full: $DROPPED WAL file(s) dropped"
+fi
+
+# one run at a time (a slow send must not be overtaken by the next minute's). The nightly full copy waits up to
+# 15 minutes for a send to end, and says so if it cannot (never skipped in silence)
 if command -v flock >/dev/null 2>&1; then # always on the server (Ubuntu); not in Git Bash, where the rehearsal runs once
   exec 8>"$WAL/.lock"
-  flock -n 8 || exit 0
+  if [ "$MODE" = base ]; then
+    flock -w 900 8 || fail "full copy NOT MADE: another sending held the lock for 15 minutes"
+  else
+    flock -n 8 || exit 0
+  fi
 fi
 
 OUT="$WAL/.out" # sealed files waiting to leave (kept when the send fails: sent again next minute)
@@ -57,9 +83,14 @@ seal() { gzip -1 -c "$1" | BACKUP_PASSPHRASE="$PASS" openssl enc -aes-256-cbc -p
 send() {
   local sub=$1
   if [ -n "$TEST_REMOTE" ]; then
-    mkdir -p "$TEST_REMOTE/$sub"
+    # called as « send … || fail »: set -e is off in here, so every step says its own failure
+    mkdir -p "$TEST_REMOTE/$sub" 2>/dev/null || return 1
     local f
-    for f in "$OUT/$sub"/*; do [ -f "$f" ] && cp "$f" "$TEST_REMOTE/$sub/" && rm -f "$f"; done
+    for f in "$OUT/$sub"/*; do
+      [ -f "$f" ] || continue
+      cp "$f" "$TEST_REMOTE/$sub/" || return 1
+      rm -f "$f"
+    done
     return 0
   fi
   docker run --rm -v "$OUT/$sub:/data" \
@@ -76,7 +107,8 @@ prune() {
   local sub
   for sub in base wal; do
     docker run --rm -e RCLONE_CONFIG_B2_TYPE=b2 -e RCLONE_CONFIG_B2_ACCOUNT="$KEY_ID" -e RCLONE_CONFIG_B2_KEY="$KEY" \
-      rclone/rclone:1 delete "b2:$BUCKET/$sub" --min-age 8d --quiet
+      rclone/rclone:1 delete "b2:$BUCKET/$sub" --min-age 8d --b2-hard-delete --quiet ||
+      echo "WAL: old copies NOT removed from the bucket (the key needs the deleteFiles right): it grows, nothing is lost" >&2
   done
 }
 
@@ -94,12 +126,17 @@ if [ "$MODE" = ship ]; then
     fi
     sealed+=("$f")
   done
-  [ "${#sealed[@]}" = 0 ] && [ -z "$(ls "$OUT/wal")" ] && exit 0
-  send wal
+  if [ "${#sealed[@]}" = 0 ] && [ -z "$(ls "$OUT/wal")" ]; then
+    [ "$DROPPED" -gt 0 ] || status true ""
+    exit 0
+  fi
+  send wal || fail "the bucket did not take the WAL files (they wait here; sent again next minute)"
   # sent: the clear copies sealed in this run are not kept here (a file that arrived meanwhile waits for the next
   # minute; the database still has its own copy until its next checkpoint)
   for f in "${sealed[@]}"; do rm -f "$f"; done
-  echo "WAL: ${#sealed[@]} file(s) sent ($(date -u +%FT%TZ))"
+  date -u +%FT%TZ > "$WAL/.last-sent"
+  [ "$DROPPED" -gt 0 ] || status true ""
+  echo "WAL: ${#sealed[@]} file(s) sent ($(cat "$WAL/.last-sent"))"
   exit 0
 fi
 
@@ -108,16 +145,16 @@ if [ "$MODE" = base ]; then
   F="$BACKUPS/pilotix-base-$(date +%F).tar.gz"
   # the whole data folder as it is now, with the WAL needed to open it (-X fetch): a restore replays the WAL sent
   # after it up to the chosen minute (docs/recovery.md)
-  if ! $C exec -T postgres pg_basebackup -U pilotix -D - -Ft -X fetch -c fast | gzip -1 > "$F" || ! [ -s "$F" ]; then
-    echo "WAL: full copy FAILED" >&2
+  # at most 2 hours (it waits for the last WAL file to be archived: a stuck archive must not hold the lock forever)
+  if ! timeout 7200 $C exec -T postgres pg_basebackup -U pilotix -D - -Ft -X fetch -c fast | gzip -1 > "$F" || ! [ -s "$F" ]; then
     rm -f "$F"
-    exit 1
+    fail "full copy FAILED (pg_basebackup stopped or took over 2 hours)"
   fi
   rm -f "$OUT/base"/.*.part 2>/dev/null || true
   P="$OUT/base/.$(basename "$F").part"
   BACKUP_PASSPHRASE="$PASS" openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$F" -out "$P" -pass env:BACKUP_PASSPHRASE
   mv "$P" "$OUT/base/$(basename "$F").enc"
-  send base
+  send base || fail "the bucket did not take the full copy (it waits here; sent again next night)"
   prune
   # only the newest full copy is kept on this server (the bucket keeps 8 days)
   find "$BACKUPS" -name 'pilotix-base-*.tar.gz' ! -name "$(basename "$F")" -delete
