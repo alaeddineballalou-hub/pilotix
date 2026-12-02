@@ -43,30 +43,31 @@ mkdir -p "$WAL"
 status() { printf '{"at":"%s","ok":%s,"waiting":%s,"lastSent":"%s","error":"%s"}\n' "$(date -u +%FT%TZ)" "$1" \
   "$(find "$WAL" -maxdepth 1 -type f ! -name '.*' | wc -l | tr -d ' ')" "$(cat "$WAL/.last-sent" 2>/dev/null || true)" \
   "$2" > "$WAL/.status.json"; }
-fail() { echo "WAL: NOT SENT — $1" >&2; status false "$1"; exit 1; }
-
-# archiving is on but the sending cannot work: said every minute (not silent: the WAL piles up on this disk)
-[ "$MISSING" = 1 ] && fail "archiving is on (PG_ARCHIVE_MODE=on) but a BACKUP_… line of deploy/.env is empty: fill it, or WAL_OFF=1 and install.sh"
-[ "${#PASS}" -lt 16 ] && fail "BACKUP_PASSPHRASE must have 16 characters or more"
-
-# disk guard: never let unsent WAL fill the disk the database lives on. Under 10 % free, the oldest clear WAL files
-# are dropped (a restore to a minute then has a gap before them; the nightly pg_dump is untouched) and it is said.
+# disk guard: never let WAL that could NOT be sent fill the disk the database lives on. Run only when a send failed or
+# cannot work (never before a send: what a send would clear is never dropped). Under 10 % free, the oldest waiting
+# clear WAL files are dropped (a restore to a minute then has a gap; the nightly pg_dump is untouched), and it is said.
 FREE_MIN=${PILOTIX_WAL_FREE_MIN:-10}
 free_pct() { df -P "$WAL" | awk 'NR==2 { gsub("%", "", $5); print 100 - $5 }'; }
 DROPPED=0
-while [ "$(free_pct)" -lt "$FREE_MIN" ]; do
-  oldest=$(find "$WAL" -maxdepth 1 -type f ! -name '.*' | sort | head -1)
-  [ -n "$oldest" ] || break
-  rm -f "$oldest" "$WAL/.out/wal/$(basename "$oldest").gz.enc"
-  DROPPED=$((DROPPED + 1))
-done
-if [ "$DROPPED" -gt 0 ]; then
-  echo "WAL: DISK ALMOST FULL — $DROPPED unsent WAL file(s) dropped (a restore to a minute has a gap)" >&2
-  status false "disk almost full: $DROPPED WAL file(s) dropped"
-fi
+guard() {
+  [ "$MODE" = ship ] || return 0
+  while [ "$(free_pct)" -lt "$FREE_MIN" ]; do
+    oldest=$(find "$WAL" -maxdepth 1 -type f ! -name '.*' | sort | head -1)
+    [ -n "$oldest" ] || break
+    rm -f "$oldest" "$WAL/.out/wal/$(basename "$oldest").gz.enc"
+    DROPPED=$((DROPPED + 1))
+  done
+  [ "$DROPPED" = 0 ] || echo "WAL: DISK ALMOST FULL — $DROPPED unsent WAL file(s) dropped (a restore to a minute has a gap)" >&2
+}
+fail() {
+  echo "WAL: NOT SENT — $1" >&2
+  guard
+  status false "$1$([ "$DROPPED" = 0 ] || echo "; disk almost full: $DROPPED WAL file(s) dropped")"
+  exit 1
+}
 
-# one run at a time (a slow send must not be overtaken by the next minute's). The nightly full copy waits up to
-# 15 minutes for a send to end, and says so if it cannot (never skipped in silence)
+# one run at a time (a slow send must not be overtaken by the next minute's; the guard never deletes a file another
+# run is sending). The nightly full copy waits up to 15 minutes for a send to end, and says so if it cannot
 if command -v flock >/dev/null 2>&1; then # always on the server (Ubuntu); not in Git Bash, where the rehearsal runs once
   exec 8>"$WAL/.lock"
   if [ "$MODE" = base ]; then
@@ -75,6 +76,10 @@ if command -v flock >/dev/null 2>&1; then # always on the server (Ubuntu); not i
     flock -n 8 || exit 0
   fi
 fi
+
+# archiving is on but the sending cannot work: said every minute, and the disk guard still runs (the WAL piles up here)
+[ "$MISSING" = 1 ] && fail "archiving is on (PG_ARCHIVE_MODE=on) but a BACKUP_… line of deploy/.env is empty: fill it, or WAL_OFF=1 and install.sh"
+[ "${#PASS}" -lt 16 ] && fail "BACKUP_PASSPHRASE must have 16 characters or more"
 
 OUT="$WAL/.out" # sealed files waiting to leave (kept when the send fails: sent again next minute)
 mkdir -p "$OUT"
@@ -146,7 +151,8 @@ if [ "$MODE" = base ]; then
   # the whole data folder as it is now, with the WAL needed to open it (-X fetch): a restore replays the WAL sent
   # after it up to the chosen minute (docs/recovery.md)
   # at most 2 hours (it waits for the last WAL file to be archived: a stuck archive must not hold the lock forever)
-  if ! timeout 7200 $C exec -T postgres pg_basebackup -U pilotix -D - -Ft -X fetch -c fast | gzip -1 > "$F" || ! [ -s "$F" ]; then
+  # (timeout inside the container: stopping the docker client alone would leave pg_basebackup running there)
+  if ! $C exec -T postgres timeout 7200 pg_basebackup -U pilotix -D - -Ft -X fetch -c fast | gzip -1 > "$F" || ! [ -s "$F" ]; then
     rm -f "$F"
     fail "full copy FAILED (pg_basebackup stopped or took over 2 hours)"
   fi

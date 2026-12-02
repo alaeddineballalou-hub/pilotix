@@ -58,7 +58,7 @@ Doctor shows the age of the newest WAL sent and turns red above 15 min).
 - Never silent: archiving on with a `BACKUP_…` line empty, a send the bucket refuses, a full copy that fails or waits
   over 15 minutes for the lock (`pg_basebackup` stops after 2 h) — each says « WAL: NOT SENT … » in the log and in
   `/opt/pilotix-wal/.status.json` (`at`, `ok`, `waiting`, `lastSent`, `error`; no secret), which S-07a3's Doctor reads
-  to turn red and alert. Disk guard: under 10 % free on that disk, the oldest unsent WAL files are dropped (a gap in the
+  to turn red and alert. Disk guard, only when a send failed or cannot work: under 10 % free, the oldest unsent WAL files are dropped (a gap in the
   restore to a minute, said in the log and the status) rather than let the database's disk fill.
 - The bucket key needs the `deleteFiles` right for the 8-day clean-up (`--b2-hard-delete`); without it nothing is lost,
   the bucket only grows, and the log says so.

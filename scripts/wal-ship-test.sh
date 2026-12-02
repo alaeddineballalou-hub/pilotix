@@ -66,15 +66,24 @@ printf 'PG_ARCHIVE_MODE=on\nBACKUP_B2_BUCKET=""\n' >> "$DIR/.env"
 if ERR=$(bash deploy/wal-ship.sh 2>&1); then echo "  ✗ it said OK"; FAIL=1; else echo "  ✓ it fails: ${ERR:0:90}…"; fi
 check "the status file says so" "false" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/wal/.status.json" 2>/dev/null)"
 
-echo "== 1c. disk guard: under the free-space floor the oldest unsent WAL is dropped, and it is said"
+echo "== 1c. disk guard: a full disk never stops a send that works; only what cannot be sent is dropped, and it is said"
 base_env
 printf 'BACKUP_B2_BUCKET=b\nBACKUP_B2_KEY_ID=k\nBACKUP_B2_KEY=k\nBACKUP_PASSPHRASE=%s\nPG_ARCHIVE_MODE=on\n' "$PASS" >> "$DIR/.env"
+GUARD=$DIR/guard-bucket
 for n in 000000010000000000000001 000000010000000000000002; do echo synthetic > "$DIR/wal/$n"; done
-ERR=$(PILOTIX_WAL_FREE_MIN=101 bash deploy/wal-ship.sh 2>&1 >/dev/null || true)
-check "both files dropped" "0" "$(files "$DIR/wal")"
+PILOTIX_TEST_REMOTE=$GUARD PILOTIX_WAL_FREE_MIN=101 bash deploy/wal-ship.sh >/dev/null 2>&1 || true
+check "disk « full », bucket reachable: both files sent, none dropped" "2" "$(files "$GUARD/wal")"
+for n in 000000010000000000000003 000000010000000000000004; do echo synthetic > "$DIR/wal/$n"; done
+touch "$DIR/no-bucket"
+ERR=$(PILOTIX_TEST_REMOTE=$DIR/no-bucket PILOTIX_WAL_FREE_MIN=101 bash deploy/wal-ship.sh 2>&1 >/dev/null || true)
+check "disk « full », bucket out of reach: both dropped" "0" "$(files "$DIR/wal")"
 case "$ERR" in *"DISK ALMOST FULL — 2 unsent"*) echo "  ✓ said: ${ERR:0:80}…" ;; *) echo "  ✗ not said (« $ERR »)"; FAIL=1 ;; esac
-check "nothing sent" "0" "$(find "$REMOTE" -type f | wc -l | tr -d ' ')"
-rm -f "$DIR/wal/.status.json" "$DIR/wal/.last-sent"
+for n in 000000010000000000000005; do echo synthetic > "$DIR/wal/$n"; done
+sed -i 's/^BACKUP_B2_KEY=k$/BACKUP_B2_KEY=""/' "$DIR/.env"
+PILOTIX_WAL_FREE_MIN=101 bash deploy/wal-ship.sh >/dev/null 2>&1 || true
+check "a BACKUP_… line empty: the guard still runs" "0" "$(files "$DIR/wal")"
+check "nothing reached the real test bucket" "0" "$(find "$REMOTE" -type f | wc -l | tr -d ' ')"
+rm -rf "$GUARD" "$DIR/no-bucket" "$DIR/wal/.out" "$DIR/wal/.status.json" "$DIR/wal/.last-sent"
 check "nothing sent" "0" "$(find "$REMOTE" -type f | wc -l | tr -d ' ')"
 
 echo "== 2. on: PostgreSQL from deploy/docker-compose.yml keeps its change log"
@@ -87,7 +96,10 @@ BACKUP_PASSPHRASE=$PASS
 PG_ARCHIVE_MODE=on
 EOF
 $PILOTIX_COMPOSE up -d postgres >/dev/null 2>&1
-for _ in $(seq 1 90); do $PILOTIX_COMPOSE exec -T postgres pg_isready -U pilotix >/dev/null 2>&1 && break; sleep 1; done
+# pg_isready also answers for the image's first-start server, which then restarts: wait for the real one's setting
+for _ in $(seq 1 90); do [ "$(sql 'SHOW archive_mode' 2>/dev/null)" = on ] && break; sleep 1; done
+sleep 2
+for _ in $(seq 1 30); do [ "$(sql 'SHOW archive_mode' 2>/dev/null)" = on ] && break; sleep 1; done
 check "archive_mode" "on" "$(sql 'SHOW archive_mode')"
 check "archive_timeout" "5min" "$(sql 'SHOW archive_timeout')"
 sql "CREATE TABLE orders (id serial PRIMARY KEY, ref text NOT NULL, total int NOT NULL)"
@@ -114,6 +126,7 @@ touch "$REMOTE" # a file where the folder should be: the copy fails
 if bash deploy/wal-ship.sh >/dev/null 2>&1; then echo "  ✗ a failed send said OK"; FAIL=1; else echo "  ✓ the failed send says so (cron log)"; fi
 check "clear WAL still on the server" "$WAITING" "$(files "$DIR/wal")"
 check "sealed files kept for the next minute" "$WAITING" "$(files "$DIR/wal/.out/wal")"
+check "the status file says the send failed (what S-07a3's Doctor reads)" "false" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/wal/.status.json")"
 rm -f "$REMOTE"; mv "$REMOTE.away" "$REMOTE"
 
 echo "== 6. the next minute sends them"
