@@ -38,6 +38,39 @@
     return m ? Number(m[1]) : null;
   };
 
+  /** Wilayas ZR spells another way than Pilotix (after `norm`): Pilotix's name → ZR's other spellings. */
+  const WILAYA_ALIAS = Object.freeze({
+    tamanrasset: ['tamanghasset', 'tamenghasset'],
+    tipaza: ['tipasa'],
+    aintemouchent: ['ainemouchent'],
+    msila: ['msila'],
+    alger: ['algiers', 'alger'],
+    elbayadh: ['bayadh'],
+    oumelbouaghi: ['oumelbouagui'],
+    bordjbouarreridj: ['bba'],
+  });
+  /**
+   * Is ZR's wilaya `s` the order's? ZR writes « 16. Alger » in some places and only « Alger » in its swap window (seen
+   * 2 Dec 2026: « Tébessa », « Relizane »): its number when it has one, else its name (no accents, no case).
+   */
+  const sameWilaya = (s, c) => {
+    const code = wilayaCode(s);
+    if (code !== null) return code === c.wilaya;
+    const n = norm(String(s ?? '').replace(/^\s*\d{1,2}\s*[.\-–]\s*/, ''));
+    if (!n) return false;
+    const mine = norm(c.zrWilaya || c.wilayaName);
+    return !!mine && (n === mine || (WILAYA_ALIAS[mine] ?? []).includes(n) || norm(c.wilayaName) === n);
+  };
+
+  /** What to type in one of ZR's lists so that it shows the right option: without accents first (ZR's list may not
+   *  match « Tébessa » to « Tebessa »), as Pilotix writes it, then only its first letters (ZR's spelling may differ). */
+  const plain = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const searchWords = (...names) => {
+    const out = [];
+    for (const v of names.filter(Boolean).map(String)) for (const w of [plain(v), v, plain(v).replace(/^(el|ain|oued|sidi|bordj|ouled|beni|bou)\s+/i, '').slice(0, 4)]) if (w && !out.includes(w)) out.push(w);
+    return out;
+  };
+
   /** ZR's two kinds of delivery, from its words. */
   const TYPE_LABEL = Object.freeze({ home: 'À domicile', 'pickup-point': 'Stopdesk' });
   const typeOf = (s) => {
@@ -70,7 +103,7 @@
     L.push({ key: 'phone', label: 'Téléphone', value: spaced(c.phone), copy: c.phone ?? '', ok: !!c.phone && phoneKey(zr.phone) === phoneKey(c.phone) });
     // the second phone: the order's, or ZR's box emptied (it may still hold the old customer's)
     if (c.phone2 || phoneKey(zr.phone2)) L.push({ key: 'phone2', label: 'Téléphone 2', value: c.phone2 ? spaced(c.phone2) : 'Aucun : à vider', copy: c.phone2 ?? '', ok: phoneKey(zr.phone2) === phoneKey(c.phone2) });
-    L.push({ key: 'wilaya', label: 'Wilaya', value: `${c.wilaya}. ${c.wilayaName}`, copy: c.wilayaName, ok: wilayaCode(zr.wilaya) === c.wilaya });
+    L.push({ key: 'wilaya', label: 'Wilaya', value: `${c.wilaya}. ${c.wilayaName}`, copy: c.wilayaName, ok: sameWilaya(zr.wilaya, c) });
     if (home) {
       const com = c.zrCommune || c.commune;
       L.push({ key: 'commune', label: 'Commune', value: com, copy: com, ok: !!norm(com) && norm(zr.commune) === norm(com) });
@@ -90,10 +123,10 @@
     const want = key === 'commune' ? norm(c.zrCommune || c.commune) : '';
     const hits = [];
     labels.forEach((l, i) => {
-      if (key === 'wilaya' ? wilayaCode(l) === c.wilaya : key === 'type' ? typeOf(l) === c.type : !!want && norm(l) === want) hits.push(i);
+      if (key === 'wilaya' ? sameWilaya(l, c) : key === 'type' ? typeOf(l) === c.type : !!want && norm(l) === want) hits.push(i);
     });
     return hits.length === 1 ? hits[0] : -1;
   }
 
-  globalThis.__pilotixZrForm = Object.freeze({ norm, phoneKey, amount, wilayaCode, typeOf, TYPE_LABEL, da, spaced, lines, pick });
+  globalThis.__pilotixZrForm = Object.freeze({ norm, phoneKey, amount, wilayaCode, sameWilaya, searchWords, typeOf, TYPE_LABEL, da, spaced, lines, pick });
 })();

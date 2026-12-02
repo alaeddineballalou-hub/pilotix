@@ -118,12 +118,16 @@
     if (!input) return false;
     for (const word of words) {
       put(input, word);
+      const t0 = Date.now();
       const opt = await until(() => {
         const opts = [...(w.querySelector('.custom-select__option') ? w : document).querySelectorAll('.custom-select__option')];
         const i = F.pick(key, opts.map((o) => o.textContent || ''), c);
-        return i >= 0 ? opts[i] : null;
+        if (i >= 0) return opts[i];
+        // ZR says « Aucune option » for this word: the next word at once (not 3.5 s each)
+        if (!opts.length && Date.now() - t0 > 700 && document.querySelector('.custom-select__menu-notice--no-options')) return 'none';
+        return null;
       }, 3500);
-      if (opt) {
+      if (opt && opt !== 'none') {
         opt.click();
         await sleep(150);
         input.blur();
@@ -153,7 +157,7 @@
     }
     let moved = false;
     if (red.has('wilaya') && f.wilaya) {
-      moved = await choose(f.wilaya, 'wilaya', c, [c.wilayaName, String(c.wilaya)]);
+      moved = await choose(f.wilaya, 'wilaya', c, [...F.searchWords(c.zrWilaya, c.wilayaName), String(c.wilaya)]);
       if (moved) {
         done++;
         // ZR reads that wilaya's communes
@@ -162,7 +166,7 @@
       } else left.push('Wilaya');
     }
     if (c.type !== 'pickup-point' && f.commune && (red.has('commune') || moved)) {
-      if (await choose(f.commune, 'commune', c, [c.zrCommune || c.commune])) done++;
+      if (await choose(f.commune, 'commune', c, F.searchWords(c.zrCommune || c.commune))) done++;
       else left.push('Commune');
     }
     const text = { name: c.name, phone: c.phone ?? '', phone2: c.phone2 ?? '', street: c.street, price: String(c.total) };

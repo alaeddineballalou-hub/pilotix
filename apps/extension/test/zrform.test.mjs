@@ -83,3 +83,24 @@ test('in ZR’s lists, only the one exact option is chosen', () => {
   assert.equal(F.pick('commune', communes, { commune: 'Mohammadia', zrCommune: null }), -1);
   assert.equal(F.pick('commune', communes, { commune: 'Bab', zrCommune: null }), -1);
 });
+
+// 2 Dec 2026 (the owner's video): ZR's swap window writes the wilaya without its number (« Tébessa », « Relizane »),
+// and its list did not find « Tébessa » typed with its accent — the wilaya stayed red and the commune empty.
+test('a wilaya written by ZR without its number is still the order’s', () => {
+  const tebessa = { ...amina, wilaya: 12, wilayaName: 'Tébessa', commune: 'Negrine', zrCommune: 'Negrine' };
+  assert.equal(F.sameWilaya('Tebessa', tebessa), true);
+  assert.equal(F.sameWilaya('Tébessa', tebessa), true);
+  assert.equal(F.sameWilaya('12. Tébessa', tebessa), true);
+  assert.equal(F.sameWilaya('Relizane', tebessa), false);
+  assert.equal(F.pick('wilaya', ['Tamanrasset', 'Tebessa', 'Tiaret'], tebessa), 1);
+  const tam = { ...amina, wilaya: 11, wilayaName: 'Tamanrasset' };
+  assert.equal(F.pick('wilaya', ['Tamanghasset', 'Tebessa'], tam), 0);
+  const line = F.lines(tebessa, { ...opened, wilaya: 'Tébessa', commune: 'Negrine', street: amina.street }).find((l) => l.key === 'wilaya');
+  assert.equal(line.ok, true);
+});
+
+test('the words typed in ZR’s lists: without accents first, then as written, then the first letters', () => {
+  assert.deepEqual([...F.searchWords('Tébessa')], ['Tebessa', 'Tébessa', 'Tebe']);
+  assert.deepEqual([...F.searchWords(null, 'Alger')], ['Alger', 'Alge']);
+  assert.deepEqual([...F.searchWords('Ouled Yaïch')], ['Ouled Yaich', 'Ouled Yaïch', 'Yaic']);
+});
