@@ -284,3 +284,17 @@ The next run applies it.
   the agencies' payroll (only useful if an agency will prepare parcels for its sellers one day)
 - Answer: A — no change: dépôt agents stay paid by Paie; the plan form says so. 2 Dec 2026 09:30 (the owner on the Development Pilotix page)
 
+
+### D25 — The restore rehearsal on the real night copy (P0-06b): who runs it
+- Status: open
+- Holds: P0-06b
+- Why it needs you: P0-06b restores the **real** night copy (customers' names and phones) on the PC. The autopilot is
+  never allowed to touch production data, even a copy on the PC, so it cannot run this step alone.
+- In simple words: we built and tested the « bring back the database » tool on made-up data (7 seconds, nothing lost).
+  To know how long a real disaster would take, it must be tried once on last night's real copy, on your PC only, then
+  deleted. Only you can let real customer data be opened.
+- Options: A) you open a Claude chat on the PC and say « run P0-06b »: it runs the one command, writes only the times
+  and counts (no names) into `docs/recovery.md`, then deletes the copy (recommended)  B) you run
+  `bash scripts/restore-rehearsal.sh <newest file in C:\Users\alaed\pilotix-backups>` yourself and paste the report's
+  last lines  C) skip it until S-07a (the 15-minute copies) and rehearse then
+- Answer:
