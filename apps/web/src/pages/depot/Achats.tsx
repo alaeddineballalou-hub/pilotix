@@ -2,6 +2,7 @@
 // their phone, what was bought from each and what is owed. A purchase opens with its lines and its payment.
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DEPOT_LIMITS } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { da, dateOnly, dateTime, n } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
@@ -262,17 +263,17 @@ function SupplierForm({ s, onClose }: { s: Supplier | null; onClose: () => void 
       >
         <div className="pd-grid2">
           <Field label={t('produits.sup.name')}>
-            <input value={v.name} maxLength={120} onChange={(e) => setV({ ...v, name: e.target.value })} />
+            <input value={v.name} maxLength={DEPOT_LIMITS.supplierNameMax} onChange={(e) => setV({ ...v, name: e.target.value })} />
           </Field>
           <Field label={t('produits.sup.phone')}>
-            <input value={v.phone} maxLength={40} inputMode="tel" className="ltr" onChange={(e) => setV({ ...v, phone: e.target.value })} />
+            <input value={v.phone} maxLength={DEPOT_LIMITS.supplierPhoneMax} inputMode="tel" className="ltr" onChange={(e) => setV({ ...v, phone: e.target.value })} />
           </Field>
         </div>
         <Field label={t('produits.sup.address')}>
-          <input value={v.address} maxLength={300} onChange={(e) => setV({ ...v, address: e.target.value })} />
+          <input value={v.address} maxLength={DEPOT_LIMITS.supplierAddressMax} onChange={(e) => setV({ ...v, address: e.target.value })} />
         </Field>
         <Field label={t('produits.sup.note')}>
-          <textarea value={v.note} maxLength={500} rows={3} placeholder={t('produits.sup.notePh')} onChange={(e) => setV({ ...v, note: e.target.value })} />
+          <textarea value={v.note} maxLength={DEPOT_LIMITS.supplierNoteMax} rows={3} placeholder={t('produits.sup.notePh')} onChange={(e) => setV({ ...v, note: e.target.value })} />
         </Field>
         {s && (
           <label className="dl-switch">

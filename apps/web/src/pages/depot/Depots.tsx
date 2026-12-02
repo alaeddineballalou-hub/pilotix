@@ -3,6 +3,7 @@
 // depots — several products in one transfer, all or nothing.
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DEPOT_LIMITS } from '@pilotix/shared';
 import { da, dateTime, n, wilayaName } from '../../lib/format';
 import { pageIsOn } from '../../lib/features';
 import { useAction, useRpc } from '../../lib/query';
@@ -287,7 +288,7 @@ function TransferForm({ from: start, onClose }: { from: number; onClose: () => v
           )}
         </div>
         <Field label={t('produits.stock.note')}>
-          <input value={note} maxLength={300} placeholder={t('produits.depots.notePh')} onChange={(e) => setNote(e.target.value)} />
+          <input value={note} maxLength={DEPOT_LIMITS.moveNoteMax} placeholder={t('produits.depots.notePh')} onChange={(e) => setNote(e.target.value)} />
         </Field>
       </div>
     </Modal>

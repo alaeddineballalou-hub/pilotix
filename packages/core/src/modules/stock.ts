@@ -1,7 +1,7 @@
 // Products & stock, beyond the catalog: the prices table (sale price, purchase price, maximum discount), inventories
 // (a whole depot counted and validated in one go), low-stock alerts, transfers between depots (one or many products),
 // suppliers, and purchases — stock that comes in at a purchase price, paid to the supplier now or later.
-import { ADMIN_LIMITS, isShopOwner } from '@pilotix/shared';
+import { ADMIN_LIMITS, DEPOT_LIMITS, isShopOwner } from '@pilotix/shared';
 import { Page } from '@pilotix/shared';
 import { getSetting, setSetting } from '../settings';
 import { z } from 'zod';
@@ -12,7 +12,7 @@ import { CaisseKey, checkCaisse } from './cash';
 
 const id = z.number().int().positive();
 const money = z.number().int().min(0).max(100_000_000);
-const qty = z.number().int().min(1).max(1_000_000);
+const qty = z.number().int().min(1).max(DEPOT_LIMITS.qtyMax);
 const label = (name: string, title: string | null | undefined) => (title ? `${name} ${title}` : name);
 const pad = (n: number) => String(n).padStart(4, '0');
 const me = (ctx: Ctx) => ctx.session.profile.id;
@@ -96,8 +96,8 @@ export async function setPrices(ctx: Ctx, i: z.infer<typeof PricesInput>) {
 export const InventoryInput = z.object({
   warehouseId: id,
   /** what was counted; products not in the list are left as they are */
-  lines: z.array(z.object({ variantId: id, counted: z.number().int().min(0).max(1_000_000) })).min(1).max(5000),
-  note: z.string().trim().max(300).default(''),
+  lines: z.array(z.object({ variantId: id, counted: z.number().int().min(0).max(DEPOT_LIMITS.qtyMax) })).min(1).max(5000),
+  note: z.string().trim().max(DEPOT_LIMITS.moveNoteMax).default(''),
 });
 
 export interface InventoryResult {
@@ -144,7 +144,7 @@ export const TransferManyInput = z.object({
   from: id,
   to: id,
   lines: z.array(z.object({ variantId: id, qty })).min(1).max(500),
-  note: z.string().trim().max(300).default(''),
+  note: z.string().trim().max(DEPOT_LIMITS.moveNoteMax).default(''),
 });
 
 export async function transferMany(ctx: Ctx, i: z.infer<typeof TransferManyInput>) {
@@ -186,10 +186,10 @@ export interface TransferRow {
 // ---------------------------------------------------------------- suppliers
 export const SupplierInput = z.object({
   id: id.optional(),
-  name: z.string().trim().min(1, 'Nom obligatoire').max(120),
-  phone: z.string().trim().max(40).default(''),
-  address: z.string().trim().max(300).default(''),
-  note: z.string().trim().max(500).default(''),
+  name: z.string().trim().min(1, 'Nom obligatoire').max(DEPOT_LIMITS.supplierNameMax),
+  phone: z.string().trim().max(DEPOT_LIMITS.supplierPhoneMax).default(''),
+  address: z.string().trim().max(DEPOT_LIMITS.supplierAddressMax).default(''),
+  note: z.string().trim().max(DEPOT_LIMITS.supplierNoteMax).default(''),
   active: z.boolean().default(true),
 });
 
@@ -248,7 +248,7 @@ export const PurchaseInput = z.object({
         qty,
         unitCost: money,
         /** a product « a des lots » (Management › Stock on): its lot and expiry date */
-        lot: z.string().trim().max(60).optional(),
+        lot: z.string().trim().max(DEPOT_LIMITS.lotMax).optional(),
         expiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date d’expiration invalide').optional(),
       }),
     )
@@ -260,9 +260,9 @@ export const PurchaseInput = z.object({
   caisse: CaisseKey.optional(),
   /** the products' purchase price becomes the price of this purchase */
   updateCost: z.boolean().default(true),
-  note: z.string().trim().max(300).default(''),
+  note: z.string().trim().max(DEPOT_LIMITS.moveNoteMax).default(''),
   /** costs around the purchase (transport, customs…), paid apart from the supplier */
-  extras: z.array(z.object({ label: z.string().trim().min(1).max(60), amount: money })).max(10).default([]),
+  extras: z.array(z.object({ label: z.string().trim().min(1).max(DEPOT_LIMITS.costLabelMax), amount: money })).max(10).default([]),
   /** how the costs go on the products: by value, by number of pieces, by weight — always chosen when there are costs */
   spread: z.enum(['value', 'qty', 'weight']).optional(),
 });
@@ -759,7 +759,7 @@ export const stockProcs = {
     return { ok: true };
   }),
   /** « Fabriquer »: the parts leave the depot, the finished pieces come in at the cost of their parts. */
-  'making.make': proc(['depot'], z.object({ variantId: id, warehouseId: id, qty: z.number().int().min(1).max(100000), note: z.string().trim().max(300).default('') }), (ctx, i) => makeProduct(ctx, i)),
+  'making.make': proc(['depot'], z.object({ variantId: id, warehouseId: id, qty: z.number().int().min(1).max(100000), note: z.string().trim().max(DEPOT_LIMITS.moveNoteMax).default('') }), (ctx, i) => makeProduct(ctx, i)),
 
   /** "Dépôts & transferts": the depots with their stock, and the transfers between them. */
   'catalog.depots': proc(['depot'], z.object({}), async (ctx) => {

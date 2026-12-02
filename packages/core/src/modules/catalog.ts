@@ -1,5 +1,5 @@
 // Catalog, stock and depot: products & variants, stock per depot, movements, picking, returns and the parcel scanner.
-import { API_COURIER_KINDS, CALL_TEAM, FOLLOW_LOCKED, normalizePhone, Order, Pack, Page, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, StockRow, Warehouse } from '@pilotix/shared';
+import { API_COURIER_KINDS, CALL_TEAM, DEPOT_LIMITS, FOLLOW_LOCKED, normalizePhone, Order, Pack, Page, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, StockRow, Warehouse } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
@@ -443,8 +443,8 @@ export const MoveInput = z.object({
   warehouseId: id,
   /** entry = arrival (+qty), count = inventory (qty is the counted quantity), loss = broken / lost (−qty) */
   kind: z.enum(['entry', 'count', 'loss']),
-  qty: z.number().int().min(0).max(1_000_000),
-  note: z.string().trim().max(300).nullable().optional(),
+  qty: z.number().int().min(0).max(DEPOT_LIMITS.qtyMax),
+  note: z.string().trim().max(DEPOT_LIMITS.moveNoteMax).nullable().optional(),
   /** entry only: the purchase price of these pieces; when it differs, it becomes the product's purchase price */
   unitCost: z.number().int().min(0).max(100_000_000).nullable().optional(),
 });
@@ -498,7 +498,7 @@ export async function stockMove(ctx: Ctx, i: z.infer<typeof MoveInput>) {
   return r;
 }
 
-export const TransferInput = z.object({ variantId: id, from: id, to: id, qty: z.number().int().min(1).max(1_000_000), note: z.string().trim().max(300).nullable().optional() });
+export const TransferInput = z.object({ variantId: id, from: id, to: id, qty: z.number().int().min(1).max(DEPOT_LIMITS.qtyMax), note: z.string().trim().max(DEPOT_LIMITS.moveNoteMax).nullable().optional() });
 
 export async function stockTransfer(ctx: Ctx, i: z.infer<typeof TransferInput>) {
   if (i.from === i.to) throw bad('Choisissez un autre dépôt');
@@ -530,8 +530,8 @@ const VariantInput = z.object({
   price: z.number().int().min(0).max(100_000_000).nullable().optional(),
   cost: z.number().int().min(0).max(100_000_000).nullable().optional(),
   maxDiscount: z.number().int().min(0).max(100_000_000).nullable().optional(),
-  weightKg: z.number().min(0).max(1000).nullable().optional(),
-  alertQty: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  weightKg: z.number().min(0).max(DEPOT_LIMITS.weightKgMax).nullable().optional(),
+  alertQty: z.number().int().min(0).max(DEPOT_LIMITS.qtyMax).nullable().optional(),
   feeGrid: z.string().trim().max(80).nullable().optional(),
   photo: z.string().trim().max(200_000).nullable().optional(),
   active: z.boolean().default(true),
@@ -542,7 +542,7 @@ export const ProductInput = z.object({
   sku: z.string().trim().max(120).nullable().optional(),
   price: z.number().int().min(0).max(100_000_000),
   cost: z.number().int().min(0).max(100_000_000).default(0),
-  weightKg: z.number().min(0).max(1000).default(1),
+  weightKg: z.number().min(0).max(DEPOT_LIMITS.weightKgMax).default(1),
   /** a link, or a small picture picked in the form (a data: URL of ~10–30 KB) */
   photo: z.string().trim().max(200_000).nullable().optional(),
   isService: z.boolean().default(false),
@@ -568,7 +568,7 @@ export const ProductInput = z.object({
    *  it is accepted and never written. */
   description: z.string().trim().max(5000).nullable().optional(),
   /** given to every depot of the product (each depot can then be changed in Stock › Seuil d'alerte) */
-  alertQty: z.number().int().min(0).max(1_000_000).optional(),
+  alertQty: z.number().int().min(0).max(DEPOT_LIMITS.qtyMax).optional(),
   defaultCompanyId: id.nullable().optional(),
   /** Taille, Couleur, Genre…: at most 3 options; a value never holds « / » (it separates the values in a variant's name) */
   options: z
@@ -1224,11 +1224,11 @@ export const catalogProcs = {
   /** The broken stock of a product: repaired (back on sale) or thrown away. */
   'stock.fixBroken': proc(
     ['depot'],
-    z.object({ variantId: id, warehouseId: id, qty: z.number().int().min(1).max(1_000_000), to: z.enum(['sell', 'scrap']), note: z.string().max(300).nullable().optional() }),
+    z.object({ variantId: id, warehouseId: id, qty: z.number().int().min(1).max(DEPOT_LIMITS.qtyMax), to: z.enum(['sell', 'scrap']), note: z.string().max(DEPOT_LIMITS.moveNoteMax).nullable().optional() }),
     (ctx, i) => fixBroken(ctx, i),
   ),
   'catalog.transfer': proc(['depot'], TransferInput, (ctx, i) => stockTransfer(ctx, i)),
-  'catalog.setAlert': proc(['depot'], z.object({ variantId: id, warehouseId: id, alertQty: z.number().int().min(0).max(1_000_000) }), async (ctx, i) => {
+  'catalog.setAlert': proc(['depot'], z.object({ variantId: id, warehouseId: id, alertQty: z.number().int().min(0).max(DEPOT_LIMITS.qtyMax) }), async (ctx, i) => {
     await ensureVariantAndDepot(ctx.db, i.variantId, i.warehouseId);
     await ctx.db.query(
       `INSERT INTO stock (variant_id, warehouse_id, qty, alert_qty) VALUES ($1,$2,0,$3)

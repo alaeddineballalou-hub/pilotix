@@ -7,7 +7,7 @@
 //  - A cancelled order whose parcel is at a courier: Pilotix cancels it there by itself; a courier whose system cannot
 //    cancel puts it on « À annuler à la main » (the depot cancels it in the courier's space, then « C'est fait »).
 //  - A parcel still « En dispatch » after 24 h is late (the courier did not take it).
-import { algiersDayStart, API_COURIER_KINDS } from '@pilotix/shared';
+import { algiersDayStart, API_COURIER_KINDS, DEPOT_LIMITS } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
@@ -319,7 +319,7 @@ export const dispatchProcs = {
   }),
 
   /** « Annuler » (managers and admins): the ticked orders go to Annulé, with the reason; their products go back on the shelf. */
-  'depot.assignCancel': proc(['depot'], z.object({ ids: z.array(id).min(1).max(300), reason: z.string().trim().min(1).max(200) }), async (ctx, i) => {
+  'depot.assignCancel': proc(['depot'], z.object({ ids: z.array(id).min(1).max(300), reason: z.string().trim().min(1).max(DEPOT_LIMITS.cancelReasonMax) }), async (ctx, i) => {
     if (!(await canAssign(ctx))) throw forbidden('Seuls les managers et les admins changent les commandes à attribuer');
     const ready = (await ctx.db.query(`SELECT o.id FROM orders o WHERE o.id = ANY($1) AND ${READY_SQL}`, [i.ids])).map((r: any) => num(r.id));
     if (!ready.length) throw bad('Ces commandes ne sont plus à attribuer');

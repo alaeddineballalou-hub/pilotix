@@ -8,7 +8,7 @@
 //   after the shop's number of days). When stock comes back the oldest go to « À préparer » by themselves.
 // The cards are one per variant: the variant's own photo (else the product's), the product name, then the variant in a
 // pill of its colour (the card's edge has that colour too) — the picker takes by colour.
-import type { Order } from '@pilotix/shared';
+import { DEPOT_LIMITS, type Order } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { CSSProperties, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -644,7 +644,7 @@ function AssignTab({ data, error, retry }: { data?: Assign; error: Error | null;
           {ask === 'cancel' && (
             <label className="field">
               <span>{t('depot.as.reason')}</span>
-              <input value={why} maxLength={200} autoFocus onChange={(e) => setWhy(e.target.value)} placeholder={t('depot.as.reasonPh')} />
+              <input value={why} maxLength={DEPOT_LIMITS.cancelReasonMax} autoFocus onChange={(e) => setWhy(e.target.value)} placeholder={t('depot.as.reasonPh')} />
             </label>
           )}
         </Modal>

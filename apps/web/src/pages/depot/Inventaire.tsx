@@ -5,6 +5,7 @@
 // - validating writes one inventory (INV-…): only the counted products change, each difference is a movement.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DEPOT_LIMITS } from '@pilotix/shared';
 import { store } from '../../lib/store';
 import { da, dateTime, n, shortWhen } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
@@ -294,7 +295,7 @@ function ConfirmInventory({ depot, lines, untouched, onClose, onDone }: {
       )}
       {untouched > 0 && <p className="pd-note">{t('produits.inv.untouched', { count: untouched })}</p>}
       <Field label={t('produits.inv.note')}>
-        <input value={note} maxLength={300} placeholder={t('produits.inv.notePh')} onChange={(e) => setNote(e.target.value)} />
+        <input value={note} maxLength={DEPOT_LIMITS.moveNoteMax} placeholder={t('produits.inv.notePh')} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </Modal>
   );

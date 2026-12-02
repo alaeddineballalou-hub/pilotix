@@ -3,7 +3,7 @@
 // not follow the options stay listed (orders and stock may use them): they are switched off, never deleted.
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { arabicName } from '@pilotix/shared';
+import { arabicName, DEPOT_LIMITS } from '@pilotix/shared';
 import { da } from '../../lib/format';
 import { Icon } from '../../ui/kit';
 import { toast } from '../../ui/toast';
@@ -392,7 +392,7 @@ export function VariantOptions({
                       <td data-l="Purchase (DA)"><input type="number" min={0} step={50} value={v.cost} placeholder={baseCost ? String(baseCost) : 'Required'} aria-label={`Purchase price ${title}`} onChange={(e) => editRow(title, { cost: e.target.value })} /></td>
                       <td data-l="Sale (DA)"><input type="number" min={0} step={50} value={v.price} placeholder={basePrice ? String(basePrice) : 'Required'} aria-label={`Selling price ${title}`} onChange={(e) => editRow(title, { price: e.target.value })} /></td>
                       <td data-l="Max. discount (DA)"><input type="number" min={0} step={50} disabled={!admin} value={v.maxDiscount} placeholder={baseDiscount === null ? 'No limit' : String(baseDiscount)} aria-label={`Max. discount ${title}`} onChange={(e) => editRow(title, { maxDiscount: e.target.value })} /></td>
-                      <td data-l="Weight (kg)"><input type="number" min={0} max={1000} step={0.1} value={v.weightKg} aria-label={`Weight ${title}`} onChange={(e) => editRow(title, { weightKg: e.target.value })} /></td>
+                      <td data-l="Weight (kg)"><input type="number" min={0} max={DEPOT_LIMITS.weightKgMax} step={0.1} value={v.weightKg} aria-label={`Weight ${title}`} onChange={(e) => editRow(title, { weightKg: e.target.value })} /></td>
                       <td data-l="Minimum stock"><input type="number" min={0} step={1} value={v.alertQty} aria-label={`Minimum stock ${title}`} onChange={(e) => editRow(title, { alertQty: e.target.value })} /></td>
                       <td data-l="Delivery grid"><select value={v.feeGrid} aria-label={`Delivery grid ${title}`} onChange={(e) => editRow(title, { feeGrid: e.target.value })}><option value="">Product default</option>{feeGrids.map((g) => <option key={g} value={g}>{g}</option>)}</select></td>
                       <td data-l="Margin (DA)">{bidi(da(Number(v.price === '' ? basePrice : v.price) - Number(v.cost === '' ? baseCost : v.cost)))}</td>

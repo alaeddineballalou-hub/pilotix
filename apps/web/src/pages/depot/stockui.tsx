@@ -2,6 +2,7 @@
 // a product picker, a stock level bar and the toolbar above a list.
 import { ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DEPOT_LIMITS } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { da, n } from '../../lib/format';
 import { useRpc } from '../../lib/query';
@@ -31,7 +32,7 @@ export function useDepots() {
 /** Whole numbers only; '' while the box is empty. */
 export const toInt = (v: string): number | '' => {
   const d = v.replace(/[^\d]/g, '');
-  return d === '' ? '' : Math.min(1_000_000, Number(d));
+  return d === '' ? '' : Math.min(DEPOT_LIMITS.qtyMax, Number(d));
 };
 
 /** −  12  + : a quantity typed with the number pad or changed with a finger. */

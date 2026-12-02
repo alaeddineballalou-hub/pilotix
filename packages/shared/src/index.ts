@@ -737,3 +737,4 @@ export * from './claims';
 export * from './admin-limits';
 export * from './order-limits';
 export * from './parcel-limits';
+export * from './depot-limits';

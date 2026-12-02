@@ -448,8 +448,18 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   **Differs, kept (web narrower than the server on purpose):** « annulé trop tôt » reason box (`suivi/PhoneSuivi.tsx ›
   CancelSheet`, 500) sends `suivi.act › note` (server 1000); the promo code box (`orders/PromoField.tsx`, 20) sends
   `promo.check › code` and `OrderInput › promoCode` (server 30; Pilotix codes look like « BJ-7K3P »).
-- Still hand-written (≈180 attributes, task C-06f2b2, next slices): `ads/*`, `caisse/*`, `depot/*`, `platform/*` and
-  the other pages; each is checked against its procedure's zod schema page by page.
+- ~~Dépôt (`web/pages/depot/*`)~~ **done (C-06f2b2a)**: a supplier (name 120, phone 40, address 300, note 500), the
+  note of a stock move 300 (purchase, transfer, inventory, making, single move, broken pieces), a purchase line's lot 60
+  and an extra cost's name 60, a stock quantity 1 000 000 (moved, bought, counted, broken pieces, alert level), a weight
+  1000 kg and the reason of a cancelled pick-up 200 live once in `shared/depot-limits.ts › DEPOT_LIMITS`; read by
+  `core/modules/stock.ts` (`SupplierInput`, `PurchaseInput`, `TransferManyInput`, `InventoryInput`, `qty`,
+  `making.make`), `catalog.ts` (`MoveInput`, `TransferInput`, `ProductInput` and its variants, `stock.fixBroken`,
+  `catalog.setAlert`), `dispatch.ts › depot.assignCancel` and `Achats.tsx`, `PurchaseForm.tsx`, `Depots.tsx`,
+  `Fabrication.tsx`, `Inventaire.tsx`, `PhonePrep.tsx`, `VariantOptions.tsx` and `stockui.tsx › toInt` (the clamp of every
+  stock box). Same limits, no mismatch; pinned by `core/test/depotlimits.test.ts`. Not moved: `making.make › qty` 100 000
+  and `making.saveRecipe` 10 000 (no web box repeats them; the web's stock box stops at 1 000 000 and the server answers).
+- Still hand-written (≈165 attributes, task C-06f2b2b, next slices): `ads/*`, `caisse/*`, `platform/*` and the other
+  pages; each is checked against its procedure's zod schema page by page.
 
 ## 9. Couriers and geography
 

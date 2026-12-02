@@ -3,6 +3,7 @@
 // purchase price. Opened from « Achats » (empty) or from « Alertes » (filled with what to reorder).
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DEPOT_LIMITS } from '@pilotix/shared';
 import { rpc } from '../../lib/backend';
 import { da, n } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
@@ -144,10 +145,10 @@ export function PurchaseForm({ prefill, onClose }: { prefill?: PurchasePrefill; 
         {supplier === 'new' && (
           <div className="pd-grid2 pd-newsup">
             <Field label={t('produits.sup.name')}>
-              <input value={newSup.name} maxLength={120} autoFocus onChange={(e) => setNewSup({ ...newSup, name: e.target.value })} />
+              <input value={newSup.name} maxLength={DEPOT_LIMITS.supplierNameMax} autoFocus onChange={(e) => setNewSup({ ...newSup, name: e.target.value })} />
             </Field>
             <Field label={t('produits.sup.phone')}>
-              <input value={newSup.phone} maxLength={40} inputMode="tel" className="ltr" onChange={(e) => setNewSup({ ...newSup, phone: e.target.value })} />
+              <input value={newSup.phone} maxLength={DEPOT_LIMITS.supplierPhoneMax} inputMode="tel" className="ltr" onChange={(e) => setNewSup({ ...newSup, phone: e.target.value })} />
             </Field>
           </div>
         )}
@@ -189,7 +190,7 @@ export function PurchaseForm({ prefill, onClose }: { prefill?: PurchasePrefill; 
                     <span className="pd-lotrow">
                       <label className="pd-in">
                         <small className="pd-lab">{t('produits.buy.lot')}</small>
-                        <input value={l.lot ?? ''} maxLength={60} placeholder={t('produits.buy.lotPh')} onChange={(e) => setLines((ls) => ls.map((x) => (x.variantId === l.variantId ? { ...x, lot: e.target.value } : x)))} />
+                        <input value={l.lot ?? ''} maxLength={DEPOT_LIMITS.lotMax} placeholder={t('produits.buy.lotPh')} onChange={(e) => setLines((ls) => ls.map((x) => (x.variantId === l.variantId ? { ...x, lot: e.target.value } : x)))} />
                       </label>
                       <label className="pd-in">
                         <small className="pd-lab">{t('produits.buy.expiresOn')} *</small>
@@ -230,7 +231,7 @@ export function PurchaseForm({ prefill, onClose }: { prefill?: PurchasePrefill; 
           <p className="pd-note">{t('produits.buy.costsHint')}</p>
           {costs.map((c, k) => (
             <div key={k} className="pd-cost">
-              <input value={c.label} maxLength={60} placeholder={t('produits.buy.costPh')} aria-label={t('produits.buy.costName')} onChange={(e) => setCosts((cs) => cs.map((x, j) => (j === k ? { ...x, label: e.target.value } : x)))} />
+              <input value={c.label} maxLength={DEPOT_LIMITS.costLabelMax} placeholder={t('produits.buy.costPh')} aria-label={t('produits.buy.costName')} onChange={(e) => setCosts((cs) => cs.map((x, j) => (j === k ? { ...x, label: e.target.value } : x)))} />
               <MoneyInput value={c.amount} label={t('produits.buy.costAmount')} onChange={(v) => setCosts((cs) => cs.map((x, j) => (j === k ? { ...x, amount: v } : x)))} />
               <button type="button" className="icon-btn" aria-label={t('produits.buy.costRemove')} onClick={() => setCosts((cs) => cs.filter((_, j) => j !== k))}>
                 <Icon name="x" />
@@ -282,7 +283,7 @@ export function PurchaseForm({ prefill, onClose }: { prefill?: PurchasePrefill; 
           </span>
         </label>
         <Field label={t('produits.buy.note')}>
-          <input value={note} maxLength={300} placeholder={t('produits.buy.notePh')} onChange={(e) => setNote(e.target.value)} />
+          <input value={note} maxLength={DEPOT_LIMITS.moveNoteMax} placeholder={t('produits.buy.notePh')} onChange={(e) => setNote(e.target.value)} />
         </Field>
         {pieces > 0 && depot && <p className="pd-note">{t('produits.buy.willAdd', { count: pieces, depot: bidi(depots.find((d) => d.id === depot)?.name) })}</p>}
       </div>

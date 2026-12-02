@@ -2,6 +2,7 @@
 // the parts leave the depot, the finished pieces come in at the cost of their parts. The last makings below.
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DEPOT_LIMITS } from '@pilotix/shared';
 import { da, dateTime, n } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { ErrorBox, Field, Icon, Loading } from '../../ui/kit';
@@ -253,7 +254,7 @@ function MakeForm({ recipe, warehouseId, onClose }: { recipe: Recipe; warehouseI
         </ul>
         <p className="pd-note">{t('produits.mk.costNote', { cost: da(recipe.unitCost) })}</p>
         <Field label={t('produits.buy.note')}>
-          <input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
+          <input value={note} maxLength={DEPOT_LIMITS.moveNoteMax} onChange={(e) => setNote(e.target.value)} />
         </Field>
       </div>
     </Modal>
