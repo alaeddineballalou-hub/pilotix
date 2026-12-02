@@ -72,7 +72,9 @@ class WatchState {
 }
 export const watchState = new WatchState();
 
-const version = liveVersion;
+// called at use, never read at load: doctor.ts and this file import each other, so `liveVersion` is still undefined
+// while this file loads (« samples: version is not a function »: the early-warning measures were never saved, S-15d)
+const version = () => liveVersion();
 
 // ---------------------------------------------------------------- the test robot
 /**

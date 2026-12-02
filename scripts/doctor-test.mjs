@@ -148,7 +148,8 @@ step('server Doctor: what it kept comes back after a restart');
   ch.job('cm-plan', true);
   ch.clear();
   ch.resetJobs();
-  check(ch.changes === c0 + 4, 'every change is counted', ch.changes - c0);
+  // at least once each (S-15d: « clear » also marks the 30-day groups « Résolu », one more change: one more write, never one less)
+  check(ch.changes - c0 >= 4, 'every change is counted', ch.changes - c0);
 }
 if (process.env.REDIS_URL) {
   // a real restart: two processes, one after the other, on a key of their own (the demo server beside keeps its own)
@@ -174,7 +175,8 @@ if (process.env.REDIS_URL) {
   }
   check(r.status === 0 && got.e?.shop === 'shop-r' && got.e?.level === 'error' && got.e?.count === 1, 'after the restart the error is still there, with its shop', r.stderr || got);
   check(got.j?.state === 'failing' && got.j?.lastError === 'restart boom', 'and the failing job is still failing', got.j);
-  check(got.ttl > 24 * 60 * MIN && got.ttl <= 25 * 60 * MIN, 'the copy in Redis is forgotten after 25 h', got.ttl);
+  // S-15d: the error groups are kept 30 days, so the copy lives 31 days (the rest inside it is still cut at 24 h)
+  check(got.ttl > 30 * 24 * 60 * MIN && got.ttl <= 31 * 24 * 60 * MIN, 'the copy in Redis is forgotten after 31 days', got.ttl);
 
   // Redis late at the start (the whole machine rebooted): the saved copy is read once Redis answers, never written over
   step('server Doctor: Redis late at the start, the saved copy is not lost');
@@ -506,7 +508,9 @@ step('every sentence exists in French, English and Arabic');
 const SHOP_IDS = ['stockOut', 'stockSoon', 'notCalled', 'lateCallbacks', 'confRate', 'confRateDrop', 'fakeOrders', 'weakAgents', 'meVsTeam', 'notShipped', 'stuckParcels', 'openAlerts', 'returns', 'returnsUp', 'badWilayas', 'ordersDrop', 'ordersOk', 'adIssues', 'cashLate', 'payNoPlan', 'payNotReceived'];
 const SERVER_IDS = ['cpu', 'memory', 'disk', 'restarted', 'dbPing', 'dbConnections', 'dbSlow', 'dbDown', 'dbPoolFull', 'redisOff', 'redisDown', 'redis', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'errors', 'courierSync', 'silentShops', 'config', 'turnstile', 'turnstileOff',
   // the bug detector (watchers.ts)
-  'robot', 'robotWaiting', 'browser', 'smtp', 'certs', 'socialLinks', 'backup', 'dataIssues', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate'];
+  'robot', 'robotWaiting', 'browser', 'smtp', 'certs', 'socialLinks', 'backup', 'dataIssues', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate',
+  // errors of 30 days: new since the update, or back after « Résolu » (S-15d)
+  'errorsNew'];
 // the ids the code can give (read from its source): none may be missing from the lists above
 const src = readFileSync(join(ROOT, 'packages/core/src/modules/doctor.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/doctor.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/watchers.ts'), 'utf8');
 const inCode = new Set([...src.matchAll(/\bid: (?:[^,{}]*\? )?'([a-zA-Z]+)'(?: : '([a-zA-Z]+)')?/g)].flatMap((m) => [m[1], m[2]].filter(Boolean)));
