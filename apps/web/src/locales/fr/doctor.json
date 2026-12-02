@@ -324,6 +324,28 @@
       "fix": "Souvent la clé API du livreur (ZR…) a changé : demandez la nouvelle à la boutique.",
       "short": "Suivi des colis"
     },
+    "jobBacklog": {
+      "title": "{{waiting}} tâches attendent leur tour (la plus ancienne depuis {{min}} min)",
+      "why": "Les tâches de fond prêtes à partir s’accumulent : le serveur n’arrive plus à suivre.",
+      "fix": "Regardez quelle tâche est lente dans « Tâches automatiques » (souvent la synchro des livreurs). Si ça dure, redémarrer le serveur la nuit, avec l’accord du propriétaire.",
+      "short": "File des tâches",
+      "okTitle": "La file des tâches avance ({{waiting}} en attente)"
+    },
+    "jobFails": {
+      "title": "{{count}} échecs de tâches aujourd’hui, {{inRow}} à la suite",
+      "why": "Les tâches qui échouent (à la suite, puis le total du jour) :",
+      "fix": "Ouvrez l’erreur de la tâche dans « Erreurs ». Une seule boutique : sa clé API ou ses réglages. Toutes : le code ou le service extérieur.",
+      "short": "Tâches sans échec",
+      "okTitle": "{{count}} échec(s) de tâche aujourd’hui (hier : {{yesterday}})"
+    },
+    "courierDelay": {
+      "title": "Statuts des colis pas mis à jour depuis {{min}} min",
+      "why": "Boutique · société, minutes depuis la dernière synchro réussie :",
+      "fix": "Une société pour toutes les boutiques : son API est en panne ou a changé. Une seule boutique : sa clé API (Livraison › la société).",
+      "short": "Synchro des livreurs",
+      "okTitle": "Toutes les sociétés de livraison sont à jour ({{companies}})",
+      "info": "Pas encore de synchro des livreurs depuis le démarrage"
+    },
     "silentShops": {
       "title_one": "{{count}} boutique ne reçoit plus de commandes",
       "title_other": "{{count}} boutiques ne reçoivent plus de commandes",

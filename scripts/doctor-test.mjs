@@ -316,7 +316,7 @@ const F = R.facts;
 check(F.cores >= 1 && F.memoryTotalMb > 0 && F.appUptimeS >= 0 && F.serverUptimeS > 0 && /^v\d+/.test(F.node), 'facts about the machine', F);
 check(F.dbSizeMb > 0 && F.dbPingMs >= 0 && F.dbPingMs < 1000, 'the database answers and has a size', F);
 const it = (id) => R.items.find((i) => i.id === id);
-for (const id of ['cpu', 'memory', 'disk', 'restarted', 'dbPing', 'dbConnections', 'dbSlow', 'redis', 'jobs', 'errors', 'silentShops', 'config']) check(!!it(id), `check "${id}" answered`, R.items.map((i) => i.id));
+for (const id of ['cpu', 'memory', 'disk', 'restarted', 'dbPing', 'dbConnections', 'dbSlow', 'redis', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'errors', 'silentShops', 'config']) check(!!it(id), `check "${id}" answered`, R.items.map((i) => i.id));
 check(!it('dbDown') && !it('redisDown') && !it('redisOff'), 'database and Redis are up');
 check(it('redis')?.level === 'ok', 'Redis answers fast', it('redis'));
 check(it('dbPing')?.level === 'ok', 'the database answers fast', it('dbPing'));
@@ -452,7 +452,7 @@ check((await req('/platform/doctor/watch', {})).status === 401, 'no token: refus
 
 // ---------------------------------------------------------------- « Résolu » / « Ignorer »
 step('control room Doctor: « Résolu » and « Ignorer » on the alerts no page can fix');
-const DISMISSABLE = ['restarted', 'errors', 'courierSync', 'jobs', 'dbSlow', 'dbPoolFull', 'silentShops', 'config', 'redisOff', 'robot', 'browser', 'socialLinks', 'certs', 'backup', 'dataIssues', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate'];
+const DISMISSABLE = ['restarted', 'errors', 'courierSync', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'dbSlow', 'dbPoolFull', 'silentShops', 'config', 'redisOff', 'robot', 'browser', 'socialLinks', 'certs', 'backup', 'dataIssues', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate'];
 r = await req('/platform/doctor', {}, OWN);
 let D1 = r.data;
 check(D1.items.every((i) => !i.actions || (DISMISSABLE.includes(i.id) && ['bad', 'warn'].includes(i.level))), 'only those alerts, and only when they are a problem, have the buttons', D1.items.filter((i) => i.actions));
@@ -504,7 +504,7 @@ check(r.status === 201 && r.data.scope?.mine === true && r.data.items.every((i) 
 // ---------------------------------------------------------------- 5. the sentences
 step('every sentence exists in French, English and Arabic');
 const SHOP_IDS = ['stockOut', 'stockSoon', 'notCalled', 'lateCallbacks', 'confRate', 'confRateDrop', 'fakeOrders', 'weakAgents', 'meVsTeam', 'notShipped', 'stuckParcels', 'openAlerts', 'returns', 'returnsUp', 'badWilayas', 'ordersDrop', 'ordersOk', 'adIssues', 'cashLate', 'payNoPlan', 'payNotReceived'];
-const SERVER_IDS = ['cpu', 'memory', 'disk', 'restarted', 'dbPing', 'dbConnections', 'dbSlow', 'dbDown', 'dbPoolFull', 'redisOff', 'redisDown', 'redis', 'jobs', 'errors', 'courierSync', 'silentShops', 'config', 'turnstile', 'turnstileOff',
+const SERVER_IDS = ['cpu', 'memory', 'disk', 'restarted', 'dbPing', 'dbConnections', 'dbSlow', 'dbDown', 'dbPoolFull', 'redisOff', 'redisDown', 'redis', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'errors', 'courierSync', 'silentShops', 'config', 'turnstile', 'turnstileOff',
   // the bug detector (watchers.ts)
   'robot', 'robotWaiting', 'browser', 'smtp', 'certs', 'socialLinks', 'backup', 'dataIssues', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate'];
 // the ids the code can give (read from its source): none may be missing from the lists above
