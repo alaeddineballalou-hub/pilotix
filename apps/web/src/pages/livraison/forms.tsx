@@ -1,5 +1,5 @@
 // Dialogs of « Sociétés de livraison »: company form (keys, custom API), tariffs grid, stop desks, status mapping, send preview, test.
-import { COURIER_KINDS, CourierKind, FOLLOW_STATUSES, WILAYAS } from '@pilotix/shared';
+import { COURIER_KINDS, CourierKind, DESK_COURIER_KINDS, FOLLOW_STATUSES, WILAYAS } from '@pilotix/shared';
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Out, rpc } from '../../lib/backend';
@@ -670,7 +670,8 @@ export function StopdesksModal({ company, onClose }: { company: Company; onClose
   const add = useAction('delivery.saveStopdesk', { success: t('livraison.saved') });
   const del = useAction('delivery.removeStopdesk', { success: t('livraison.desks.removed') });
   const [nd, setNd] = useState({ wilayaId: 16, commune: '', name: '', address: '', extId: '' });
-  const api = company.kind === 'zr' || company.kind === 'yalidine' || company.kind === 'noest';
+  // « Importer »: every company whose API lists its stop desks (D19 answer A, 2 Dec 2026), the same list as the server
+  const api = DESK_COURIER_KINDS.includes(company.kind);
   return (
     <Modal title={t('livraison.desks.title', { name: company.name })} onClose={onClose} wide>
       <div className="row">
