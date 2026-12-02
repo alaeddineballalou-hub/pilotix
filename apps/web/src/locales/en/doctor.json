@@ -324,6 +324,28 @@
       "fix": "Often the courier's API key (ZR…) changed: ask the shop for the new one.",
       "short": "Parcel tracking"
     },
+    "jobBacklog": {
+      "title": "{{waiting}} tasks are waiting their turn (the oldest for {{min}} min)",
+      "why": "Background tasks ready to run are piling up: the server is not keeping up.",
+      "fix": "See which task is slow in “Automatic tasks” (often the courier sync). If it lasts, restart the server at night, with the owner’s yes.",
+      "short": "Task queue",
+      "okTitle": "The task queue is moving ({{waiting}} waiting)"
+    },
+    "jobFails": {
+      "title": "{{count}} task failures today, {{inRow}} in a row",
+      "why": "Tasks that fail (in a row, then the day’s total):",
+      "fix": "Open the task’s error in “Errors”. One shop only: its API key or settings. Every shop: the code or the outside service.",
+      "short": "Tasks without failures",
+      "okTitle": "{{count}} task failure(s) today (yesterday: {{yesterday}})"
+    },
+    "courierDelay": {
+      "title": "Parcel statuses not updated for {{min}} min",
+      "why": "Shop · company, minutes since the last good sync:",
+      "fix": "One company for every shop: its API is down or changed. One shop only: its API key (Delivery › the company).",
+      "short": "Courier sync",
+      "okTitle": "Every delivery company is up to date ({{companies}})",
+      "info": "No courier sync yet since the start"
+    },
     "silentShops": {
       "title_one": "{{count}} shop no longer receives orders",
       "title_other": "{{count}} shops no longer receive orders",

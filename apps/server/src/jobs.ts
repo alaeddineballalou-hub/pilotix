@@ -6,7 +6,7 @@ import IORedis from 'ioredis';
 import { config } from './config';
 import { CoreService, ShopRef } from './core.service';
 import { watchNow } from './courierWatch';
-import { doctorState } from './doctor';
+import { doctorState, setBacklogProbe } from './doctor';
 import { mailConfigured, sendMail } from './mail';
 import { pilotCoachMail, qualityAlertMail, reminderMail } from './mails';
 import { syncTurnstile } from './turnstile';
@@ -68,7 +68,16 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     if (name === 'courier-sync') {
       // every 5 minutes; the run at the top / half of the hour is the full one (webhook companies too)
       // oldNotes: the history lines that said only « Statut ZR » get ZR's own words of that moment, a few at each run
-      const r: any = await call('delivery.sync', { fast: new Date().getMinutes() % 30 >= 5, oldNotes: true });
+      const fast = new Date().getMinutes() % 30 >= 5;
+      let r: any;
+      try {
+        r = await call('delivery.sync', { fast, oldNotes: true });
+      } catch (e) {
+        // the Doctor's courier sync delay (S-15c): the shop's companies were looked at, none synced
+        doctorState.courierShop(ref.shop.slug, null, false);
+        throw e;
+      }
+      doctorState.courierShop(ref.shop.slug, Array.isArray(r?.companies) ? r.companies : [], !fast);
       // parcels the courier could not answer for, failed steps: in the server log, not lost
       const bad = [...(r?.companies ?? []).flatMap((c: any) => [...(c.error ? [`${c.company}: ${c.error}`] : []), ...(c.errors ?? []).map((e: any) => `${e.ref}: ${e.error}`)]), ...(r?.steps ?? []).map((s: any) => `${s.step}: ${s.error}`)];
       if (bad.length) new Logger('Courier sync').warn(`${tag} ${bad.length} problem(s): ${bad.slice(0, 20).join(' | ')}`);
@@ -227,18 +236,25 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
           let done = 0;
           let asleep = 0;
           let failed = 0;
+          const looked: string[] = [];
           // several shops at once (JOB_SHOPS_PARALLEL); a sleeping shop (nobody, no order for weeks) is skipped
           await eachLimited(shops, config.jobShopsParallel, async (ref) => {
             // An agency's KPI work lives in its sellers' orders, so its own activity cannot determine whether it is asleep.
             if (ref.shop.kind !== 'agency' && !(await this.awake(ref))) return void asleep++;
+            looked.push(ref.shop.slug);
             try {
               await this.runFor(ref, job.name);
               done++;
+              doctorState.jobShop(job.name, ref.shop.slug, true);
             } catch (e) {
               failed++;
+              // the Doctor's failed jobs per day and in a row, per shop (S-15c)
+              doctorState.jobShop(job.name, ref.shop.slug, false);
               this.log.error(`[${ref.shop.slug}] ${job.name} failed: ${(e as Error).message}`);
             }
           });
+          // the courier sync delay: a shop not looked at (asleep, stopped, no longer paid) is not late
+          if (job.name === 'courier-sync') doctorState.courierRunDone(looked);
           return { shops: done, asleep, failed };
         } finally {
           this.running.delete(job.name);
@@ -248,6 +264,22 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       // every-minute jobs go on
       { connection: this.conn, concurrency: 3 },
     );
+    // the Doctor reads the queue's backlog (S-15c): waiting jobs and how long the oldest has waited
+    const queue = this.queue;
+    setBacklogProbe(async () => {
+      const c = await queue.getJobCounts('waiting', 'active', 'delayed', 'prioritized');
+      const waiting = (c.waiting ?? 0) + (c.prioritized ?? 0);
+      // the 200 first are enough: above the red line anyway
+      const ready = waiting ? await queue.getJobs(['waiting', 'prioritized'], 0, 199) : [];
+      const now = Date.now();
+      let oldest: number | null = null;
+      for (const j of ready) {
+        // a repeat job waits from the time it was due, not from the time it was planned
+        const due = (j?.timestamp ?? now) + Math.max(0, Number(j?.opts?.delay ?? 0));
+        oldest = Math.max(oldest ?? 0, now - due);
+      }
+      return { waiting, active: c.active ?? 0, delayed: c.delayed ?? 0, oldestWaitMs: oldest };
+    });
     this.worker.on('failed', (job, err) => {
       if (job?.name) doctorState.job(job.name, false, err.message);
       this.log.error(`${job?.name} failed: ${err.message}`);
@@ -403,6 +435,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    setBacklogProbe(null);
     await this.worker?.close();
     await this.queue?.close();
     await this.conn?.quit();

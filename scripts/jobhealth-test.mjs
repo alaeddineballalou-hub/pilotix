@@ -1,0 +1,184 @@
+// Check of the Doctor's job backlog, failed jobs per day and courier sync delay (ledger S-15c; built server in
+// apps/server/dist). No server, no Redis, no database: the Doctor's own state, with the clock given.
+//   1. failed jobs: counted per Algiers day, red above 20 a day or 3 in a row (D17), a good run ends a streak
+//   2. courier sync delay: per shop and company, red above 60 min (D17), forgotten when no longer synced
+//   3. backlog: waiting jobs and the oldest wait, with their thresholds
+//   4. kept across a restart (the Redis copy of S-15a), old copies still read, no personal data
+//   node scripts/jobhealth-test.mjs
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(join(ROOT, 'apps/server/package.json'));
+require('reflect-metadata');
+let failed = 0;
+function check(cond, label, extra) {
+  console.log(`${cond ? '✓' : '✗'} ${label}${!cond && extra !== undefined ? ` — ${JSON.stringify(extra).slice(0, 400)}` : ''}`);
+  if (!cond) failed++;
+}
+const step = (s) => console.log(`→ ${s}`);
+const MIN = 60_000;
+const H = 60 * MIN;
+const D = 24 * H;
+
+const doc = require(join(ROOT, 'apps/server/dist/doctor.js'));
+const item = (s, id, backlog = null, now = Date.now()) => s.healthItems(backlog, now).find((i) => i.id === id);
+// 12:00 Algiers today (11:00 UTC): far from the day's edges
+const noon = (() => {
+  const d = new Date(Date.now() + H);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 11, 0, 0);
+})();
+
+// ---------------------------------------------------------------- 1. failed jobs
+step('failed jobs: per day, in a row');
+{
+  const T = doc.JOB_HEALTH;
+  check(T.failsBad === 20 && T.streakBad === 3 && T.courierBad === 60 * MIN, 'the thresholds are the owner’s (D17: 20 a day, 3 in a row, 60 min)');
+
+  const s = new doc.DoctorState();
+  check(item(s, 'jobFails', null, noon).level === 'ok' && item(s, 'jobFails', null, noon).params.count === 0, 'no failure: ok, 0');
+  // 20 failures, each shop once (no streak): not red yet
+  for (let i = 0; i < 20; i++) s.jobShop('sheets-sync', `shop-${i}`, false, noon);
+  let it = item(s, 'jobFails', null, noon);
+  check(it.level === 'warn' && it.params.count === 20 && it.params.inRow === 0, '20 failures today, none in a row: warn, not red', it);
+  s.jobShop('sheets-sync', 'shop-20', false, noon);
+  it = item(s, 'jobFails', null, noon);
+  check(it.level === 'bad' && it.params.count === 21, '21 failures today: red (more than 20)', it);
+  check(it.list?.some((l) => l.label === 'sheets-sync (24 h)' && l.n === 21), 'the list says which job failed and how often', it.list);
+
+  const r = new doc.DoctorState();
+  r.jobShop('courier-sync', 'boutique-a', false, noon);
+  r.jobShop('courier-sync', 'boutique-a', false, noon + MIN);
+  check(item(r, 'jobFails', null, noon).level === 'ok', '2 in a row for one shop (2 today): not red');
+  r.jobShop('courier-sync', 'boutique-a', true, noon + 2 * MIN);
+  r.jobShop('courier-sync', 'boutique-a', false, noon + 3 * MIN);
+  r.jobShop('courier-sync', 'boutique-a', false, noon + 4 * MIN);
+  check(item(r, 'jobFails', null, noon).level === 'ok' && item(r, 'jobFails', null, noon).params.streak === 2, 'a good run in between ends the streak');
+  r.jobShop('courier-sync', 'boutique-a', false, noon + 5 * MIN);
+  it = item(r, 'jobFails', null, noon);
+  check(it.level === 'bad' && it.params.inRow === 1 && it.params.streak === 3, '3 in a row for one shop: red', it);
+  check(it.list?.[0]?.label === 'courier-sync · boutique-a' && it.list[0].n === 3, 'the list names the job and the shop first', it.list);
+  // another shop failing does not make boutique-a's streak longer
+  r.jobShop('courier-sync', 'boutique-b', false, noon + 6 * MIN);
+  check(r.streakList().find((x) => x.label === 'courier-sync · boutique-a').n === 3, 'each shop has its own streak');
+
+  const w = new doc.DoctorState();
+  w.job('partitions', false, 'boom', noon);
+  w.job('partitions', false, 'boom', noon + MIN);
+  w.job('partitions', false, 'boom', noon + 2 * MIN);
+  check(item(w, 'jobFails', null, noon).level === 'bad' && item(w, 'jobFails', null, noon).params.count === 3, 'a whole job failing 3 times in a row: red');
+  w.job('partitions', true, undefined, noon + 3 * MIN);
+  check(item(w, 'jobFails', null, noon).level === 'ok' && item(w, 'jobFails', null, noon).params.count === 3, 'its good run ends the streak; the day still counts its 3 failures');
+
+  // the Algiers day: 23:30 Algiers yesterday and 00:30 Algiers today are two days
+  const d = new doc.DoctorState();
+  d.jobShop('notify-run', 'x', false, noon - 12.5 * H);
+  d.jobShop('notify-run', 'y', false, noon - 11.5 * H);
+  it = item(d, 'jobFails', null, noon);
+  check(it.params.count === 1 && it.params.yesterday === 1, 'counted per Algiers day (midnight at 23:00 UTC)', it.params);
+
+  // « Résolu » on the jobs: the streaks start again, the day keeps its count
+  r.resetJobs();
+  it = item(r, 'jobFails', null, noon);
+  check(it.level === 'warn' && it.params.streak === 0 && it.params.count === 6, '« Résolu »: no streak left (no longer red), the day’s 6 failures stay (warn: more than 5)', it.params);
+
+  // made-up names are not kept
+  const n = new doc.DoctorState();
+  n.jobShop('Not A Job!', 'shop', false, noon);
+  n.jobShop('notify-run', 'shop with spaces', false, noon);
+  check(item(n, 'jobFails', null, noon).params.count === 0, 'a name that is not a job or a shop is not counted');
+}
+
+// ---------------------------------------------------------------- 2. courier sync delay
+step('courier sync delay: per shop and company');
+{
+  const s = new doc.DoctorState();
+  const t0 = s.startedAt + 10 * MIN;
+  check(item(s, 'courierDelay', null, t0).level === 'info', 'no courier sync yet: info (nothing to judge)');
+  s.courierShop('boutique-a', [{ company: 'ZR Express' }, { company: 'Yalidine' }], true, t0);
+  check(item(s, 'courierDelay', null, t0).level === 'ok' && item(s, 'courierDelay', null, t0).params.companies === 2, 'both synced: ok');
+  // ZR keeps failing, Yalidine syncs
+  for (let m = 5; m <= 65; m += 5) s.courierShop('boutique-a', [{ company: 'ZR Express', error: '401 Unauthorized, appeler 0661234567' }, { company: 'Yalidine' }], m % 30 === 0, t0 + m * MIN);
+  let it = item(s, 'courierDelay', null, t0 + 31 * MIN);
+  check(it.level === 'warn' && it.params.min === 31, '31 min without a good sync: warn', it);
+  it = item(s, 'courierDelay', null, t0 + 60 * MIN);
+  check(it.level === 'warn', 'exactly 60 min: not red yet (D17: more than 60)', it);
+  it = item(s, 'courierDelay', null, t0 + 61 * MIN);
+  check(it.level === 'bad' && it.params.min === 61 && it.params.count === 1, '61 min: red, one company late', it);
+  check(it.list?.[0]?.label.startsWith('boutique-a · ZR Express · 401 Unauthorized') && it.list[0].n === 61, 'the list says the shop, the company and its last error', it.list);
+  check(!JSON.stringify(it).includes('0661234567'), 'no phone number in the Doctor (the error is masked)', it.list);
+  // ZR syncs again
+  s.courierShop('boutique-a', [{ company: 'ZR Express' }], false, t0 + 70 * MIN);
+  check(item(s, 'courierDelay', null, t0 + 71 * MIN).level === 'ok', 'a good sync puts it back to ok');
+
+  // the shop's whole call failed: its companies are late, not forgotten
+  const f = new doc.DoctorState();
+  const t1 = f.startedAt + MIN;
+  f.courierShop('boutique-b', [{ company: 'NOEST' }], true, t1);
+  for (let m = 5; m <= 90; m += 5) f.courierShop('boutique-b', null, m % 30 === 0, t1 + m * MIN);
+  f.courierRunDone(['boutique-b']);
+  check(item(f, 'courierDelay', null, t1 + 90 * MIN).level === 'bad', 'the shop’s whole sync failing for 90 min: red (not forgotten)');
+
+  // the fast run (webhook companies left out) does not forget them; the full run does forget a removed company
+  const g = new doc.DoctorState();
+  const t2 = g.startedAt + MIN;
+  g.courierShop('boutique-c', [{ company: 'ZR Express' }, { company: 'Yalidine' }], true, t2);
+  g.courierShop('boutique-c', [{ company: 'Yalidine' }], false, t2 + 5 * MIN);
+  check(g.courierDelays(t2 + 6 * MIN).length === 2, 'a fast run that leaves ZR out (its webhook) keeps it');
+  g.courierShop('boutique-c', [{ company: 'Yalidine' }], true, t2 + 30 * MIN);
+  check(g.courierDelays(t2 + 31 * MIN).map((d) => d.label).join() === 'boutique-c · Yalidine', 'a full run without ZR (removed by the shop) forgets it');
+  // a shop asleep (not looked at by the run) is forgotten, not late
+  g.courierShop('boutique-d', [{ company: 'ZR Express' }], true, t2);
+  g.courierRunDone(['boutique-c']);
+  check(!g.courierDelays(t2 + 120 * MIN).some((d) => d.label.startsWith('boutique-d')), 'a shop the run did not look at (asleep, stopped) is forgotten');
+}
+
+// ---------------------------------------------------------------- 3. backlog
+step('backlog: waiting jobs, oldest wait');
+{
+  const s = new doc.DoctorState();
+  const b = (waiting, min) => item(s, 'jobBacklog', { waiting, active: 3, delayed: 30, oldestWaitMs: min === null ? null : min * MIN }, noon);
+  check(item(s, 'jobBacklog', null, noon) === undefined, 'no queue read (no Redis): no backlog line');
+  check(b(0, null).level === 'ok' && b(29, 4).level === 'ok', 'a few waiting, a short wait: ok');
+  check(b(30, 0).level === 'warn' && b(2, 5).level === 'warn', '30 waiting, or the oldest waiting 5 min: warn');
+  check(b(100, 0).level === 'bad' && b(1, 15).level === 'bad', '100 waiting, or the oldest waiting 15 min: red');
+  check(b(40, 7).params.waiting === 40 && b(40, 7).params.min === 7, 'the numbers for the sentence');
+}
+
+// ---------------------------------------------------------------- 4. across a restart
+step('kept across a restart');
+{
+  const a = new doc.DoctorState();
+  const now = Date.now();
+  a.jobShop('courier-sync', 'boutique-a', false, now - 2 * MIN);
+  a.jobShop('courier-sync', 'boutique-a', false, now - MIN);
+  a.job('sheets-sync', false, 'x', now - MIN);
+  a.courierShop('boutique-a', [{ company: 'ZR Express', error: 'timeout' }], true, now - 2 * H);
+  a.courierShop('boutique-a', [{ company: 'ZR Express', error: 'timeout' }], false, now - MIN);
+  const snap = JSON.parse(JSON.stringify(a.snapshot(now)));
+  const b = new doc.DoctorState(); // « the new server »
+  b.jobShop('courier-sync', 'boutique-a', false, now);
+  b.restore(snap, now);
+  const today = new Date(now + H).toISOString().slice(0, 10);
+  check(b.failsOf(today).reduce((x, f) => x + f.n, 0) === 4, 'the day’s failures add up (3 before + 1 since)', b.failsOf(today));
+  check(b.streakList().find((x) => x.label === 'courier-sync · boutique-a').n === 1, 'a streak seen since the start is newer and wins', b.streakList());
+  const c = new doc.DoctorState();
+  c.restore(snap, now);
+  check(c.streakList().find((x) => x.label === 'courier-sync · boutique-a').n === 2 && c.streakList().find((x) => x.label === 'sheets-sync').n === 1, 'the streaks come back', c.streakList());
+  const dl = c.courierDelays(now);
+  check(dl.length === 1 && dl[0].error === 'timeout', 'the courier companies come back with their last error', dl);
+  check(dl[0].ms <= now - c.startedAt + 1000, 'a sync from before the start is counted from the start (a long stop is not a late sync)', dl);
+  check(item(c, 'courierDelay', null, c.startedAt + 61 * MIN).level === 'bad', '…and turns red 60 min after the start if still not synced');
+
+  // a copy written before S-15c (no new fields), a broken one, old days
+  const old = new doc.DoctorState();
+  old.restore({ v: 1, at: now, seen: [], jobs: [] }, now);
+  check(item(old, 'jobFails', null, now).params.count === 0, 'a copy written before S-15c is still read');
+  const bad = new doc.DoctorState();
+  bad.restore({ v: 1, at: now, seen: [], jobs: [], fails: [['2020-01-01', [['notify-run', 99]]], ['nope', 3], [new Date(now + H).toISOString().slice(0, 10), [['Bad Name', 5], ['notify-run', -4], ['notify-run', 'x']]]], streaks: [['x', 'y'], 7, ['Bad|x', 9]], couriers: [['no-bar', {}], ['s|c', { firstSeenAt: 'x' }], ['s|old', { firstSeenAt: now - 2 * D, lastSeenAt: now - 2 * D, lastOkAt: null }]] }, now);
+  check(item(bad, 'jobFails', null, now).params.count === 0 && bad.streakList().length === 0 && bad.courierDelays(now).length === 0, 'malformed, too old or made-up entries are left out');
+}
+
+console.log(failed ? `\n${failed} check(s) failed` : '\nall passed');
+process.exit(failed ? 1 : 0);
