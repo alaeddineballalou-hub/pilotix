@@ -3,11 +3,16 @@
 # account needed). For each one: the start screen, then Pilotix's first page, in French, with a clean top bar (9:41,
 # full battery), so the owner sees the pages sit between the top bar (clock, notch) and the home bar.
 #   bash scripts/ios-pictures.sh <App.app built for the simulator> <folder for the pictures>
-set -euo pipefail
+# Every simulator step has a time limit: a stuck simulator is skipped, never a stuck build (2 Dec 2026: a reboot hung).
+set -uo pipefail
 APP="$1"
 OUT="$2"
 BUNDLE=com.pilotix.app
 mkdir -p "$OUT"
+
+say() { echo "[$(date +%H:%M:%S)] $*"; }
+# limit SECONDS command…: the command, stopped after SECONDS
+limit() { local s="$1"; shift; perl -e 'alarm shift; exec @ARGV' "$s" "$@"; }
 
 LIST=$(xcrun simctl list devices available -j)
 # the last iPhone (by name) whose name matches, on an iOS runtime
@@ -21,30 +26,28 @@ BIG=$(pick 'Pro Max$')
 
 shoot() {
   local udid="$1" label="$2"
-  [ -n "$udid" ] || { echo "no simulator for $label"; return 0; }
+  [ -n "$udid" ] || { say "no simulator for $label"; return 0; }
   local name
   name=$(echo "$LIST" | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].name')
-  echo "== $label: $name"
-  xcrun simctl boot "$udid" 2>/dev/null || true
-  xcrun simctl bootstatus "$udid" -b >/dev/null
-  # the phone in French (Algeria), as the teams use it; read by apps launched after a restart
-  xcrun simctl spawn "$udid" defaults write -g AppleLanguages -array fr
-  xcrun simctl spawn "$udid" defaults write -g AppleLocale -string fr_DZ
-  xcrun simctl shutdown "$udid"
-  xcrun simctl boot "$udid"
-  xcrun simctl bootstatus "$udid" -b >/dev/null
-  xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+  say "$label: $name — booting"
+  limit 60 xcrun simctl boot "$udid" || true
+  limit 300 xcrun simctl bootstatus "$udid" -b >/dev/null || { say "$label: did not boot in time, skipped"; limit 60 xcrun simctl shutdown "$udid"; return 0; }
+  limit 30 xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
     --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
-  xcrun simctl install "$udid" "$APP"
-  xcrun simctl launch "$udid" "$BUNDLE"
+  say "$label: installing"
+  limit 120 xcrun simctl install "$udid" "$APP" || { say "$label: install failed"; return 0; }
+  say "$label: opening Pilotix (in French)"
+  # the app in French (Algeria), as the teams use it, without restarting the phone
+  limit 60 xcrun simctl launch "$udid" "$BUNDLE" -AppleLanguages "(fr)" -AppleLocale fr_DZ || { say "$label: launch failed"; return 0; }
   sleep 1.5
-  xcrun simctl io "$udid" screenshot "$OUT/$label-1-demarrage.png"
+  limit 30 xcrun simctl io "$udid" screenshot "$OUT/$label-1-demarrage.png" || true
   sleep 14
-  xcrun simctl io "$udid" screenshot "$OUT/$label-2-page.png"
+  limit 30 xcrun simctl io "$udid" screenshot "$OUT/$label-2-page.png" || true
   sleep 10
-  xcrun simctl io "$udid" screenshot "$OUT/$label-3-apres-25s.png"
+  limit 30 xcrun simctl io "$udid" screenshot "$OUT/$label-3-apres-25s.png" || true
   echo "$name" > "$OUT/$label-name.txt"
-  xcrun simctl shutdown "$udid" || true
+  limit 60 xcrun simctl shutdown "$udid" || true
+  say "$label: done"
 }
 
 shoot "$SMALL" petit

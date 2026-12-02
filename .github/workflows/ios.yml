@@ -50,8 +50,10 @@ jobs:
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
           ls build/Build/Products/Debug-iphonesimulator/App.app
       - name: Pictures on a small, a middle and a big iPhone
+        timeout-minutes: 25
         run: bash scripts/ios-pictures.sh build/Build/Products/Debug-iphonesimulator/App.app pictures
       - name: The simulator app, zipped (to try it in a browser)
+        if: always()
         run: cd build/Build/Products/Debug-iphonesimulator && zip -qry "$GITHUB_WORKSPACE/mobile/Pilotix-iPhone-simulator.zip" App.app
       - uses: actions/upload-artifact@v4
         if: always()
@@ -60,6 +62,7 @@ jobs:
           path: mobile/pictures
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: iphone-simulator-app
           path: mobile/Pilotix-iPhone-simulator.zip
