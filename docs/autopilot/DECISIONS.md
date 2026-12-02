@@ -298,3 +298,19 @@ The next run applies it.
   `bash scripts/restore-rehearsal.sh <newest file in C:\Users\alaed\pilotix-backups>` yourself and paste the report's
   last lines  C) skip it until S-07a (the 15-minute copies) and rehearse then
 - Answer:
+
+### D26 — Turn on the 5-minute database copies (S-07a2): may it go on `main`?
+- Status: open
+- Holds: S-07a2, S-07a3
+- Why it needs you: putting it live restarts PostgreSQL once (a few seconds, at the night deploy), and it only starts
+  sending once you put the 4 `BACKUP_…` lines (bucket, key id, key, passphrase) into the server's `deploy/.env`.
+- In simple words: today, if the server dies, we can lose up to a whole day of orders (the copy is made once a night).
+  This change makes the server send its « change notebook » to Backblaze every minute, so we lose at most ~6 minutes and
+  can go back to any minute of the last 7 days. It is ready and tested on made-up data (branch `preview/ap-S-07a2`).
+  Two things only you can do: say yes to a few-second database restart at a night deploy, and put the 4 Backblaze lines
+  (the same bucket and passphrase as Sauvegardes › Copie hors du serveur; the key must be allowed to delete old files) on
+  the server. Until the 4 lines are there it does nothing but the one restart.
+- Options: A) yes — the autopilot puts it on `main`, it goes on the Deploy page for your « Déployer cette nuit »; then
+  you add the 4 lines to `deploy/.env` and run `sudo bash /opt/pilotix/deploy/install.sh` once at night (recommended)
+  B) yes, but wait for S-07a3 (the Doctor's red light when the copies stop) and go live together  C) not now
+- Answer:
