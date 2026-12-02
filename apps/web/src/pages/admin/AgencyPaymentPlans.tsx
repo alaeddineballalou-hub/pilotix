@@ -1,5 +1,6 @@
 // Payment plans workspace for the Confirmation Agency. Templates, bonuses and assignments are separate.
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { agentPlanTask, DEFAULT_MANAGEMENT_PLAN, expandRoles, PLAN_LIMITS, planPriceBrackets, simulateManagementPlan, type ManagementPlanConfig, type Role, validatePriceBrackets } from '@pilotix/shared';
 import { useAction, useRpc } from '../../lib/query';
 import { BillLines } from '../agency/parts';
@@ -26,6 +27,7 @@ const ym=()=>{const d=new Date(Date.now()+3600000);return d.getUTCFullYear()+'-'
  * Facturation › Agents; `assign`: which assignments (agents or sellers).
  */
 export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayroll=false,assign:assignOnly}:{initialKind?:Tab;only?:Tab[];bare?:boolean;noPayroll?:boolean;assign?:TargetKind}) {
+  const { t }=useTranslation();
   const [tab,setTab]=useState<Tab>(initialKind);
   const q=useRpc('management.plans',{});
   const bq=useRpc('management.bonuses',{});
@@ -136,6 +138,8 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
               {editing.configuration.upsell.method==='percent'?'Pourcentage : prime supplémentaire = prix UNITAIRE produit × taux / 100. Jamais sur le total de commande.':''}
               {editing.configuration.upsell.method==='fixed'?'Fixe : une prime fixe par ligne produit avec quantité augmentée.':''}
               {' '}Prime générée uniquement après livraison, sur la ligne produit concernée. Une confirmation déjà payée est conservée et n'est pas payée une deuxième fois.</p>
+            {/* D23 A: management plans count an upsell once per order; Caisse › Paie counts each extra article */}
+            <p className="agx-note">{t('admin.upsellWays.agency')}</p>
           </>}
         </div>}
         {tab==='agent'&&!suiviPlan&&<p className="agx-note">Commissions uniquement sur les commandes attribuées à cet agent en confirmation.</p>}

@@ -173,7 +173,8 @@ export function payOrderShape(itemsRaw: unknown, origRaw: unknown, services: Set
  *  simulator). Re-exported for the tests that import it from here. */
 export { planFee };
 
-function upsellFee(p: ManagementPlanConfig, fee: number, price: number, extra: number) {
+/** Paie's upsell for one order (each extra article counts). Management plans count it their own way (D23 A). */
+export function upsellFee(p: ManagementPlanConfig, fee: number, price: number, extra: number) {
   if (!p.upsell.enabled || extra <= 0) return 0;
   if (p.upsell.method === 'qty') return fee * extra;
   if (p.upsell.method === 'double') return fee;

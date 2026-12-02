@@ -1,5 +1,6 @@
 // Templates are separate from their immutable assignments and accepted seller contracts.
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { agentPlanTask, AgentPlanTask, DEFAULT_MANAGEMENT_PLAN, ManagementPlanConfig, simulateManagementPlan, planPriceBrackets, PLAN_LIMITS } from '@pilotix/shared';
 import { useAction, useRpc } from '../../lib/query';
 import { PlanSummary } from './PlanSummary';
@@ -14,6 +15,7 @@ export function ManagementPlans({ agency = false, initialKind = 'billing' }: { a
   return agency?<AgencyPaymentPlans initialKind={initialKind}/>:<StoreManagementPlans agency={agency} initialKind={initialKind}/>;
 }
 function StoreManagementPlans({ agency = false, initialKind = 'billing' }: { agency?: boolean; initialKind?: 'billing'|'agent' } = {}){
+  const { t }=useTranslation();
   const [month,setMonth]=useState(()=>{const d=new Date(Date.now()+3600000);return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}`});
   const q=useRpc('management.plans',{});
   const contracts=useRpc('management.billingTargets',{}, {enabled:agency&&initialKind==='billing'});
@@ -103,6 +105,8 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing' }: { age
         </select></label>
         {p.upsell.method!=='double'&&<label className="field"><span className="lab">{p.upsell.method==='percent'?'Pourcentage (%)':'Montant par upsell (DA)'}</span><input type="number" min={0} value={p.upsell.rate} onChange={e=>change({upsell:{...p.upsell,rate:number(e.target.value)}})}/></label>}
         <label className="field"><span className="lab">Éligibilité upsell</span><select value={p.upsell.trigger} onChange={e=>change({upsell:{...p.upsell,trigger:e.target.value as 'confirmed'|'delivered'}})}><option value="delivered">Après livraison</option><option value="confirmed">À la confirmation</option></select></label></div>}
+        {/* D23 A: two pay systems, two upsell rules; the screen says which (a shop's agent plans are paid by Caisse › Paie, `core/modules/pay.ts`) */}
+        {p.upsell.enabled&&<p className="agx-note">{t(kind==='agent'?'admin.upsellWays.shop':'admin.upsellWays.agency')}</p>}
       </fieldset>}
       {invalid&&<p className="form-err">Double confirmation nécessite une commission de confirmation active.</p>}
       <div className="row agx-actions">

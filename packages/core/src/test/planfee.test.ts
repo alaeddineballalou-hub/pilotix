@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_MANAGEMENT_PLAN, type ManagementPlanConfig, planFee, simulateManagementPlan } from '@pilotix/shared';
-import { planFee as payPlanFee } from '../modules/pay';
+import { planFee as payPlanFee, upsellFee as payUpsellFee } from '../modules/pay';
 
 const plans: ManagementPlanConfig[] = [
   { ...DEFAULT_MANAGEMENT_PLAN, method: 'fixed', rate: 120 },
@@ -27,4 +27,24 @@ test('the simulator\'s main commission = planFee × orders, for every method and
         const r = simulateManagementPlan(p, { productPrice: price, operations, upsells: 0, incrementalValue: 0 });
         assert.equal(r.main, planFee(p, price).fee * operations, `${p.method} ${p.rate} at ${price} × ${operations}`);
       }
+});
+
+// D23 answer A (2 Dec 2026): the two pay systems keep their own upsell rule; no amount moves. The D21/D23 examples,
+// pinned both ways: Paie (Caisse › Paie, a shop's agents) and the management plans (`simulateManagementPlan`, also
+// read by `planledger.ts` for an agency's bills and its agents' pay).
+test('D23 A: Paie and the management plans each keep their upsell amounts (344 / 345 DA, 138 / 276 DA)', () => {
+  const up = (method: 'qty' | 'percent', rate: number): ManagementPlanConfig => ({
+    ...DEFAULT_MANAGEMENT_PLAN, method: 'percent', rate: 2.5, monthly: 0,
+    bonus: { enabled: false, threshold: 100, amount: 0 },
+    upsell: { enabled: true, method, rate, trigger: 'delivered', ruleVersion: 2 },
+  });
+  const price = 4590;
+  // « QTY », 2.5 % of 4 590 DA, 3 extra articles: Paie rounds each article (115 × 3), the plans round the total
+  const qty = up('qty', 0);
+  assert.equal(payUpsellFee(qty, payPlanFee(qty, price).fee, price, 3), 345);
+  assert.equal(simulateManagementPlan(qty, { productPrice: price, operations: 0, upsells: 1, incrementalValue: 0, originalQty: 1, deliveredQty: 4 }).upsell, 344);
+  // « Pourcentage » 3 % of 4 590 DA, 2 extra articles: Paie pays each extra article, the plans once per upsell
+  const pct = up('percent', 3);
+  assert.equal(payUpsellFee(pct, payPlanFee(pct, price).fee, price, 2), 276);
+  assert.equal(simulateManagementPlan(pct, { productPrice: price, operations: 0, upsells: 1, incrementalValue: 0, originalQty: 1, deliveredQty: 3 }).upsell, 138);
 });
