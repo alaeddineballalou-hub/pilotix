@@ -12,7 +12,7 @@ import { ErrorBox, Help, Icon, Kpi, Loading } from '../../ui/kit';
 import { kfInput, Kf, loadKf, saveKf, Sub } from './shared';
 import { useNow } from './Countdown';
 import { DateRange, periodLabel } from './DateRange';
-import { CfLine, useCfDrill } from './StatsOrders';
+import { CfLine, CfSet, useCfDrill } from './StatsOrders';
 import './confirmation.css';
 
 const tone3 = (p: number | null, ok: number, warn: number): Tone | undefined => (p === null ? undefined : p >= ok ? 'ok' : p >= warn ? 'warn' : 'bad');
@@ -1453,6 +1453,8 @@ function CfBody({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => void
         <Tile label={t('confirmation.cfs.confirmed')} help={t('confirmation.cfs.hConfirmed')} value={n(S.confirmed)} gl={t('confirmation.cfs.confirmedSub')} />
         {/* where the other leads are (the owner's ask, 28 Nov 2026): leads = confirmées + annulées + en cours */}
         <Tile label={t('confirmation.cfs.cancelled')} help={t('confirmation.cfs.hCancelled')} value={n(S.cancelled)} gl={t('confirmation.cfs.cancelledSub')} />
+        {/* the fakes, next to « Annulées » (the owner's « yes », 2 Dec 2026) */}
+        <Tile label={t('confirmation.cfs.fake')} help={t('confirmation.cfs.hFake')} value={n(S.fake)} gl={t('confirmation.cfs.fakeSub', { p: pOf(S.fake, S.leads) ?? 0 })} />
         <Tile label={t('confirmation.cfs.pending')} help={t('confirmation.cfs.hPending')} value={n(S.pending)} gl={t('confirmation.cfs.pendingSub')} />
         <Tile label={t('confirmation.cfs.quality')} help={t('confirmation.cfs.hQuality')} value={pctTxt(cfQual(S))} gl={t('confirmation.cfs.qualitySub')} />
         <Tile main label={t('confirmation.cfs.taux')} help={t('confirmation.cfs.hTaux')} value={pctTxt(cfConf(S))} gl={t('confirmation.cfs.tauxSub')} />
@@ -1511,7 +1513,25 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
   // every number opens the orders it counts: a bubble on hover, a window on a click (the owner's choice, 2 Dec 2026)
   const sub = `${periodLabel(t, i18n.language || 'fr', { per: f.per, basis: f.basis, from: f.from, to: f.to, view: 'conf' })} · ${t(f.basis === 'updated' ? 'confirmation.cfo.byUpdated' : 'confirmation.cfo.byCreated')}`;
   const drill = useCfDrill(cfIn(f), sub);
-  const lineOf = (key: string, nm: string, r: CfS): CfLine => ({ key, name: nm, nums: { leads: r.leads, qualified: r.qualified, confirmed: r.confirmed, cancelled: r.cancelled, fake: r.fake, pending: r.pending } });
+  // the numbers of a line, and what pulls each of its rates down (the owner's « a »: a rate opens those orders)
+  const lineOf = (key: string, nm: string, r: CfS): CfLine => ({
+    key,
+    name: nm,
+    nums: {
+      leads: r.leads,
+      qualified: r.qualified,
+      confirmed: r.confirmed,
+      cancelled: r.cancelled,
+      fake: r.fake,
+      pending: r.pending,
+      bad: r.leads - r.qualified,
+      notConfirmed: r.qualified - r.confirmed,
+      noUpsell: r.confirmed - r.upsell,
+      notDelivered: r.shipped - r.delivered,
+      notFinal: r.qualified - r.delivered,
+    },
+  });
+  const rate = (ln: CfLine, set: CfSet, k: (typeof cols)[number], p: number | null) => drill.num(ln, set, pctTxt(p), { what: head(k), v: pctTxt(p) });
   const cells = (r: CfS & { agents?: number | null }, judge: boolean, ln: CfLine, per: number | null = r.agents ? Math.round(r.leads / r.agents) : null) => {
     const q = cfQual(r);
     const u = cfUp(r);
@@ -1531,12 +1551,12 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
       <td key="c" className="num ltr" data-l={head('cConfirmed')}>{drill.num(ln, 'confirmed', n(r.confirmed))}</td>,
       <td key="x" className="num ltr" data-l={head('cCancelled')}>{drill.num(ln, 'cancelled', n(r.cancelled))}</td>,
       <td key="e" className="num ltr" data-l={head('cPending')}>{drill.num(ln, 'pending', n(r.pending))}</td>,
-      <td key="lq" className={`num ltr${bad(q !== null && tq !== null && q <= tq - 5)}`} data-l={head('cQuality')}>{pctTxt(q)}</td>,
+      <td key="lq" className={`num ltr${bad(q !== null && tq !== null && q <= tq - 5)}`} data-l={head('cQuality')}>{rate(ln, 'bad', 'cQuality', q)}</td>,
       <td key="fk" className="num ltr" data-l={head('cFake')}>{drill.num(ln, 'fake', n(r.fake))}</td>,
-      <td key="t" className="num ltr" data-l={head('cTaux')}>{pctTxt(cfConf(r))}</td>,
-      <td key="u" className={`num ltr${bad(u !== null && tu !== null && tu > 0 && u < tu / 2)}`} data-l={head('cUpsell')}>{pctTxt(u)}</td>,
-      <td key="l" className={`num ltr${bad(l !== null && tl !== null && l <= tl - 10)}`} data-l={head('cLivr')}>{pctTxt(l)}</td>,
-      <td key="f" className="num ltr" data-l={head('cFinal')}>{pctTxt(cfFinal(r))}</td>,
+      <td key="t" className="num ltr" data-l={head('cTaux')}>{rate(ln, 'notConfirmed', 'cTaux', cfConf(r))}</td>,
+      <td key="u" className={`num ltr${bad(u !== null && tu !== null && tu > 0 && u < tu / 2)}`} data-l={head('cUpsell')}>{rate(ln, 'noUpsell', 'cUpsell', u)}</td>,
+      <td key="l" className={`num ltr${bad(l !== null && tl !== null && l <= tl - 10)}`} data-l={head('cLivr')}>{rate(ln, 'notDelivered', 'cLivr', l)}</td>,
+      <td key="f" className="num ltr" data-l={head('cFinal')}>{rate(ln, 'notFinal', 'cFinal', cfFinal(r))}</td>,
     ];
   };
   const name = (r: Cf['table'][number]) => (r.kind === 'none' ? t(D.director && people ? 'confirmation.cfs.noTeam' : 'confirmation.cfs.noAgent') : r.name);

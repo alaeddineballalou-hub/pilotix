@@ -1220,7 +1220,9 @@
     "empty": "Aucune commande sur cette période.",
     "bySeller": "Par vendeur",
     "cFake": "Fake",
-    "hFake": "Les fausses commandes : fausse commande, faux numéro, « n’a pas commandé » et concurrent, comme Terminé › Annulé. Jamais la faute de l’agent : c’est un problème de pub."
+    "hFake": "Les fausses commandes : fausse commande, faux numéro, « n’a pas commandé » et concurrent, comme Terminé › Annulé. Jamais la faute de l’agent : c’est un problème de pub.",
+    "fake": "Fake",
+    "fakeSub": "{{p}} % des leads"
   },
   "ecs": {
     "calls": "Appels aujourd’hui",
@@ -1326,6 +1328,14 @@
       "t2": "Tentative 2",
       "t3": "Tentative 3 et +"
     },
-    "try": "Tentative {{n}}"
+    "try": "Tentative {{n}}",
+    "down": "Ce qui fait baisser {{what}} ({{v}})",
+    "set": {
+      "bad": "Mauvais leads",
+      "notConfirmed": "Pas confirmées",
+      "noUpsell": "Sans upsell",
+      "notDelivered": "Parties, pas livrées",
+      "notFinal": "Propres, pas livrées"
+    }
   }
 }

@@ -19,10 +19,20 @@ import { Modal } from '../../ui/modal';
 import { Counters, NextAction, type CounterTone } from './counters';
 import '../orders/phone.css';
 
+/** the numbers of a line, a tab each in the window */
 export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending'] as const;
-export type CfSet = (typeof CF_SETS)[number];
+/** what pulls each rate down (the owner's answer « a », 2 Dec 2026): Qualité, Taux conf., Upsell, Taux livr., Taux final */
+export const RATE_SETS = ['bad', 'notConfirmed', 'noUpsell', 'notDelivered', 'notFinal'] as const;
+export type CfSet = (typeof CF_SETS)[number] | (typeof RATE_SETS)[number];
 /** the header word of each number's column */
-const SET_COL: Record<CfSet, string> = { leads: 'cLeads', qualified: 'cQualified', confirmed: 'cConfirmed', cancelled: 'cCancelled', fake: 'cFake', pending: 'cPending' };
+const SET_COL: Record<(typeof CF_SETS)[number], string> = { leads: 'cLeads', qualified: 'cQualified', confirmed: 'cConfirmed', cancelled: 'cCancelled', fake: 'cFake', pending: 'cPending' };
+const isRate = (s: CfSet): s is (typeof RATE_SETS)[number] => (RATE_SETS as readonly string[]).includes(s);
+const setLabel = (t: TFunction, s: CfSet) => (isRate(s) ? t(`confirmation.cfo.set.${s}`) : t(`confirmation.cfs.${SET_COL[s]}`));
+/** a rate's own words, when a rate was pressed: « Qualité » and « 89 % » */
+export interface CfRate {
+  what: string;
+  v: string;
+}
 
 /** A line of the table: its key, the name shown, and its numbers. */
 export interface CfLine {
@@ -75,7 +85,7 @@ function boxLabel(t: TFunction, set: CfSet, k: string): string {
   if (set === 'fake') return k === 'fake' || k === 'wrong_number' ? t(`status.conf.${k}`) : k === 'competitor' ? t('status.fakeReason.competitor') : t('status.cancelReason.not_ordered');
   if (k === 'confirmed') return t('confirmation.cfs.cConfirmed');
   if (k === 'pending') return t('confirmation.cfs.cPending');
-  if (k === 'cancelled') return set === 'confirmed' ? t('confirmation.cfo.k.after') : t('confirmation.cfs.cCancelled');
+  if (k === 'cancelled') return set === 'confirmed' || set === 'notFinal' ? t('confirmation.cfo.k.after') : t('confirmation.cfs.cCancelled');
   if (k === 'client' || k === 'fake' || k === 'noAnswer' || k === 'cart') return t(`orders.ph.lost.${k}`);
   if (k === 'duplicate') return t('status.conf.duplicate');
   return t(`confirmation.cfo.k.${k}`);
@@ -104,7 +114,7 @@ function pillOf(t: TFunction, r: Row): { cls: string; text: string } {
 /** Hover and click on the numbers of the table: `num` draws a number, `layer` the bubble and the window. */
 export function useCfDrill(base: Base, sub: string) {
   const { t } = useTranslation();
-  const [peek, setPeek] = useState<{ line: CfLine; set: CfSet; el: HTMLElement } | null>(null);
+  const [peek, setPeek] = useState<{ line: CfLine; set: CfSet; el: HTMLElement; rate?: CfRate } | null>(null);
   const [open, setOpen] = useState<{ line: CfLine; set: CfSet } | null>(null);
   const timer = useRef<number>();
   // each line as the table shows it now (it refreshes every minute): the bubble and the window read their numbers here
@@ -127,7 +137,7 @@ export function useCfDrill(base: Base, sub: string) {
       window.removeEventListener('resize', off);
     };
   }, [peek]);
-  const num = (line: CfLine, set: CfSet, text: ReactNode) => {
+  const num = (line: CfLine, set: CfSet, text: ReactNode, rate?: CfRate) => {
     lines.current.set(line.key, line);
     // nothing to open behind a zero
     if (!line.nums[set]) return text;
@@ -136,9 +146,9 @@ export function useCfDrill(base: Base, sub: string) {
       <button
         type="button"
         className={`px-sx-n${on ? ' on' : ''}`}
-        aria-label={t('confirmation.cfo.open', { set: t(`confirmation.cfs.${SET_COL[set]}`), name: line.name, n: line.nums[set] })}
+        aria-label={t('confirmation.cfo.open', { set: setLabel(t, set), name: line.name, n: line.nums[set] })}
         aria-haspopup="dialog"
-        onMouseEnter={hover ? (e) => { const el = e.currentTarget; later(() => setPeek({ line, set, el }), peek ? 80 : 280); } : undefined}
+        onMouseEnter={hover ? (e) => { const el = e.currentTarget; later(() => setPeek({ line, set, el, rate }), peek ? 80 : 280); } : undefined}
         onMouseLeave={hover ? () => later(() => setPeek(null), 220) : undefined}
         onClick={(e) => {
           // (a line of the owner's table opens its team: the number opens its orders only)
@@ -161,6 +171,7 @@ export function useCfDrill(base: Base, sub: string) {
           line={live(peek.line)}
           set={peek.set}
           el={peek.el}
+          rate={peek.rate}
           onEnter={() => window.clearTimeout(timer.current)}
           onLeave={() => later(() => setPeek(null), 220)}
           onAll={() => {
@@ -191,7 +202,7 @@ function useCanHover() {
 }
 
 /** The bubble: why in short (the boxes as bars), the 3 latest orders, then « Voir les N commandes ». */
-function Peek({ base, sub, line, set, el, onEnter, onLeave, onAll, onClose }: { base: Base; sub: string; line: CfLine; set: CfSet; el: HTMLElement; onEnter: () => void; onLeave: () => void; onAll: () => void; onClose: () => void }) {
+function Peek({ base, sub, line, set, el, rate, onEnter, onLeave, onAll, onClose }: { base: Base; sub: string; line: CfLine; set: CfSet; el: HTMLElement; rate?: CfRate; onEnter: () => void; onLeave: () => void; onAll: () => void; onClose: () => void }) {
   const { t } = useTranslation();
   const { q, seller } = useOrders(base, line.key, set, 3);
   const D = q.data;
@@ -212,7 +223,7 @@ function Peek({ base, sub, line, set, el, onEnter, onLeave, onAll, onClose }: { 
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
-  const title = `${t(`confirmation.cfs.${SET_COL[set]}`)} · ${line.name}`;
+  const title = `${setLabel(t, set)} · ${line.name}`;
   return createPortal(
     <div
       ref={ref}
@@ -228,6 +239,7 @@ function Peek({ base, sub, line, set, el, onEnter, onLeave, onAll, onClose }: { 
         <b className="ltr">{n(total)}</b>
       </div>
       <small className="sub">{sub}</small>
+      {rate && <p className="down">{t('confirmation.cfo.down', { what: rate.what, v: rate.v })}</p>}
       {q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : !D ? (
@@ -324,9 +336,10 @@ function Window({ base, sub, line, set: first, onClose }: { base: Base; sub: str
       onClose={close}
     >
       <div ref={tabs} className="px-cfo-tabs" role="tablist" aria-label={line.name}>
-        {CF_SETS.map((s) => (
-          <button key={s} type="button" role="tab" aria-selected={s === set} className={s === set ? 'on' : ''} disabled={!line.nums[s] && s !== set} onClick={() => pick(s)}>
-            {t(`confirmation.cfs.${SET_COL[s]}`)}
+        {/* the line's numbers, and what pulls a rate down when a rate was pressed */}
+        {[...CF_SETS, ...(isRate(first) ? [first] : [])].map((s) => (
+          <button key={s} type="button" role="tab" aria-selected={s === set} className={`${s === set ? 'on' : ''}${isRate(s) ? ' rate' : ''}`} disabled={!line.nums[s] && s !== set} onClick={() => pick(s)}>
+            {setLabel(t, s)}
             <b className="ltr">{n(s === set && D ? D.total : line.nums[s])}</b>
           </button>
         ))}

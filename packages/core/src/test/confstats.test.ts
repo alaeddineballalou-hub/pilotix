@@ -174,7 +174,10 @@ test('Confirmées › Statistiques: the « Fake » column, and every number open
   const now = Date.now();
   const KF30 = { per: '30', basis: 'updated' } as const;
   await assert.rejects(call('confirmation.confirmeesOrders', await at(EMAILS.conf, now), { ...KF30, set: 'leads' }), /Accès refusé/);
-  const SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending'] as const;
+  const SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'noUpsell', 'notDelivered', 'notFinal'] as const;
+  // a rate opens what pulls it down (the owner's « a »): Qualité, Taux conf., Upsell, Taux livr., Taux final
+  const want = (r: any, set: (typeof SETS)[number]) =>
+    ({ bad: r.leads - r.qualified, notConfirmed: r.qualified - r.confirmed, noUpsell: r.confirmed - r.upsell, notDelivered: r.shipped - r.delivered, notFinal: r.qualified - r.delivered } as Record<string, number>)[set] ?? r[set];
   for (const who of ['vendeur', 'manager'] as const) {
     const ctx = await at(EMAILS[who], now);
     for (const by of ['people', 'product'] as const) {
@@ -186,13 +189,15 @@ test('Confirmées › Statistiques: the « Fake » column, and every number open
       for (const line of [...s.table.slice(0, 2), { key: 'all', ...x }]) {
         for (const set of SETS) {
           const o: any = await call('confirmation.confirmeesOrders', ctx, { ...KF30, by, line: line.key, set, limit: 5 });
-          assert.equal(o.total, line[set], `${who} ${by} ${line.key} ${set}: the list is the number`);
-          assert.equal(o.boxes.reduce((n: number, b: any) => n + b.n, 0), o.total, `${who} ${line.key} ${set}: its boxes add up`);
+          assert.equal(o.total, want(line, set), `${who} ${by} ${line.key} ${set}: the list is the number`);
+          if (set !== 'noUpsell') assert.equal(o.boxes.reduce((n: number, b: any) => n + b.n, 0), o.total, `${who} ${line.key} ${set}: its boxes add up`);
+          else assert.deepEqual(o.boxes, [], 'no boxes behind Upsell');
           assert.equal(o.rows.length, Math.min(5, o.total));
-          for (const r of o.rows) assert.ok(o.boxes.some((b: any) => b.k === r.kind), `${set}: each order is in one of the boxes`);
+          if (set !== 'noUpsell') for (const r of o.rows) assert.ok(o.boxes.some((b: any) => b.k === r.kind), `${set}: each order is in one of the boxes`);
           if (set === 'cancelled' || set === 'fake') for (const r of o.rows) assert.ok(r.lost?.type, 'a lost order says why');
           if (set === 'fake') for (const r of o.rows) assert.equal(r.lost.type, 'fake');
-          if (set === 'pending' || set === 'confirmed') for (const r of o.rows) assert.equal(r.lost, null);
+          if (set === 'pending' || set === 'confirmed' || set === 'noUpsell' || set === 'notDelivered') for (const r of o.rows) assert.equal(r.lost, null);
+          if (set === 'bad') for (const r of o.rows) assert.ok(['fake', 'noAnswer', 'duplicate'].includes(r.lost?.type), 'a bad lead is a fake, a no-answer or a duplicate');
           // a box (« Client annule », « Fake »…): only its orders, as many as it says
           const b = o.boxes[0];
           if (b) {

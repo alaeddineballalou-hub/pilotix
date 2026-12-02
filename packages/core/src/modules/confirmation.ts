@@ -1150,8 +1150,11 @@ export const CfInput = KfInput.extend({
  * opens the orders counted… and why »), and the boxes each one is split into: why an order was lost (Terminé ›
  * Annulé's types), where a confirmed one is, how far a pending one got.
  */
-export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending'] as const;
+export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'noUpsell', 'notDelivered', 'notFinal'] as const;
 export type CfSet = (typeof CF_SETS)[number];
+// A rate opens the orders that pull it down (the owner's answer « a », 2 Dec 2026): Qualité → the bad leads, Taux conf.
+// → the clean leads not confirmed, Upsell → the confirmed without one, Taux livr. → the parcels gone and not delivered,
+// Taux final → the clean leads not delivered.
 export const CF_KINDS: Record<CfSet, readonly string[]> = {
   leads: ['confirmed', 'cancelled', 'pending'],
   qualified: ['confirmed', 'client', 'cart', 'pending'],
@@ -1159,6 +1162,11 @@ export const CF_KINDS: Record<CfSet, readonly string[]> = {
   cancelled: ['client', 'fake', 'noAnswer', 'cart', 'duplicate'],
   fake: ['fake', 'wrong_number', 'not_ordered', 'competitor'],
   pending: ['new', 't1', 't2', 't3'],
+  bad: ['fake', 'noAnswer', 'duplicate'],
+  notConfirmed: ['client', 'cart', 'pending'],
+  noUpsell: [],
+  notDelivered: ['road', 'back'],
+  notFinal: ['client', 'cart', 'pending', 'depot', 'road', 'back', 'cancelled'],
 };
 export const CfOrdersInput = CfInput.extend({
   /** a line of the table, by its key (u12 an agent, t3 a team, a2 an agency, p40 a product, none), or every line (all) */
@@ -1350,18 +1358,31 @@ async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
   };
 }
 
-/** The leads behind each number of a line. */
-const CF_IN: Record<CfSet, (o: { lead: Lead; fake: boolean }) => boolean> = {
+/** The leads behind each number of a line (CfSum's own rules: a list is always its number). */
+const shippedOf = (f: string | null) => f !== null && SHIPPED.includes(f);
+const deliveredOf = (f: string | null) => f !== null && OK.includes(f);
+const CF_IN: Record<CfSet, (o: { lead: Lead; fake: boolean; up: boolean; follow: string | null }) => boolean> = {
   leads: () => true,
   qualified: (o) => o.lead === 'confirmed' || o.lead === 'refused' || o.lead === 'pending',
   confirmed: (o) => o.lead === 'confirmed',
   cancelled: (o) => o.lead === 'refused' || o.lead === 'attack' || o.lead === 'duplicate',
   fake: (o) => o.fake,
   pending: (o) => o.lead === 'pending',
+  // leads − qualified
+  bad: (o) => o.lead === 'attack' || o.lead === 'duplicate',
+  // qualified − confirmed
+  notConfirmed: (o) => o.lead === 'refused' || o.lead === 'pending',
+  // confirmed − upsell
+  noUpsell: (o) => o.lead === 'confirmed' && !o.up,
+  // shipped − delivered
+  notDelivered: (o) => o.lead === 'confirmed' && shippedOf(o.follow) && !deliveredOf(o.follow),
+  // qualified − delivered
+  notFinal: (o) => o.lead === 'refused' || o.lead === 'pending' || (o.lead === 'confirmed' && !deliveredOf(o.follow)),
 };
 
 /** The box of a lead in the number pressed (CF_KINDS). */
 function cfKind(set: CfSet, o: { lead: Lead; status: string; note: string | null; came: string | null; follow: string | null; attempts: number }): string {
+  if (set === 'noUpsell') return '';
   if (set === 'leads') return o.lead === 'confirmed' ? 'confirmed' : o.lead === 'pending' ? 'pending' : 'cancelled';
   if (o.lead === 'confirmed') {
     if (set === 'qualified') return 'confirmed';
@@ -1369,7 +1390,7 @@ function cfKind(set: CfSet, o: { lead: Lead; status: string; note: string | null
     if (f === null) return 'depot';
     return OK.includes(f) ? 'delivered' : BACK.includes(f) ? 'back' : ROUTE.includes(f) ? 'road' : f === 'cancelled' ? 'cancelled' : 'depot';
   }
-  if (o.lead === 'pending') return set === 'qualified' ? 'pending' : o.attempts <= 0 ? 'new' : o.attempts >= 3 ? 't3' : `t${o.attempts}`;
+  if (o.lead === 'pending') return set === 'pending' ? (o.attempts <= 0 ? 'new' : o.attempts >= 3 ? 't3' : `t${o.attempts}`) : 'pending';
   // lost: Terminé › Annulé's type (its reason inside « Fake »)
   const l = lostKind(o.status, o.note, o.came);
   if (set === 'fake') return l.type === 'fake' ? l.reason : 'fake';

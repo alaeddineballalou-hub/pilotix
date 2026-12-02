@@ -341,3 +341,6 @@ html[data-theme="dark"] .px-sx-rs-row .bk { background: var(--line); }
 /* an order opened from the window shows over it; the window waits under it */
 body:has(.oc-drawer) .modal-wrap:has(.px-cfo), body:has(.oc-drawer) .pxk-sheet.px-cfo { z-index: 28 !important; }
 body:has(.pxp-order) .pxk-sheet.px-cfo { z-index: 55 !important; }
+/* the tab of what pulls a rate down (opened from a rate): an orange ring */
+.px-cfo-tabs button.rate:not(.on) { box-shadow: inset 0 0 0 1.5px var(--c-accent); }
+.px-sx-peek .down { margin: -6px 0 10px; color: var(--c-accent-ink); font-size: 12.5px; font-weight: 600; }
