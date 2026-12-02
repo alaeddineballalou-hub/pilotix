@@ -8,8 +8,13 @@
 // « based on common usage » and 2 = fragile; we keep 2, the documented value).
 // BEST GUESS (check with real keys): canModify = no activity yet past upload / customer_validation; station_code on update/order
 // (vargo's update rules do not list it); the OrderInfo field names (tarif, stop_desk, station_code).
-// BEST GUESS (check with real keys): the fees endpoint — NOEST did not document one; we try /fees, /get/fees, /tarifs.
-import type { ChangeInput, CourierAdapter, CourierCompany, Parcel, ParcelInfo } from './types';
+// Prices and communes, from NOEST's own API documentation (v2.4, its NOEST space › API, read 2 Dec 2026):
+//  - § 13 GET fees: { tarifs: { delivery: { "<wilaya>": { tarif, tarif_stopdesk } }, return: { "<wilaya>": { tarif,
+//    tarif_stopdesk } } } } — `tarif` at home, `tarif_stopdesk` at a bureau, in DA, as strings. Until then Pilotix asked
+//    with a POST and looked for the bureau price in the wrong place, so NOEST's prices never came in.
+//  - § 14 GET get/communes/{wilaya_id} (1–58): [{ nom, wilaya_id, code_postal, is_active }] — the communes it delivers to.
+import { cacheKeyOf } from './types';
+import type { ChangeInput, CourierAdapter, CourierCompany, FeeRow, Helpers, Parcel, ParcelInfo } from './types';
 import { baseUrl, chunks, CourierError, cut, errText, flag, http, HttpOpts, humanize, needKeys, sleep, timeUp, weighed } from './util';
 
 const STATUSES: CourierAdapter['statuses'] = {
@@ -41,6 +46,62 @@ const localPhone = (v: string | null | undefined) => {
 };
 /** Events before the driver picks the parcel up: NOEST still accepts update/order. */
 const PRE_PICKUP = new Set(['upload', 'customer_validation']);
+
+// ---------------------------------------------------------------- prices, communes (API doc v2.4 § 13–14)
+
+/** A NOEST price as Pilotix keeps it: whole DA, 0 or nothing = none there. */
+const price = (v: unknown) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+/**
+ * NOEST's answer to « GET fees » as Pilotix keeps it: one row per wilaya it delivers to (home, bureau, return at home).
+ * A wilaya NOEST does not list has no row: it does not deliver there.
+ */
+export function noestFees(r: unknown): FeeRow[] {
+  const t = (r as any)?.tarifs ?? (r as any)?.data?.tarifs;
+  if (!t || typeof t !== 'object' || !t.delivery || typeof t.delivery !== 'object') throw new CourierError('NOEST n’a pas renvoyé sa liste de prix');
+  const back = (t.return ?? t.retour ?? {}) as Record<string, any>;
+  const rows = new Map<number, FeeRow>();
+  for (const [k, x] of Object.entries(t.delivery as Record<string, any>)) {
+    const w = Number(x?.wilaya_id ?? k);
+    if (!Number.isInteger(w) || w < 1 || w > 69) continue;
+    rows.set(w, { wilayaId: w, home: price(x?.tarif), desk: price(x?.tarif_stopdesk), returnFee: price((back[k] ?? back[String(w)])?.tarif) });
+  }
+  return [...rows.values()].sort((a, b) => a.wilayaId - b.wilayaId);
+}
+
+/** One commune of NOEST's list: its postal code as its id (else its name). */
+interface NoestCommune {
+  id: string;
+  name: string;
+}
+/** NOEST's answer to « GET get/communes/{wilaya} »: the communes of that wilaya it delivers to (is_active). */
+export function noestCommuneList(r: unknown, wilayaId: number): NoestCommune[] {
+  const raw: any[] = Array.isArray(r) ? r : Array.isArray((r as any)?.data) ? (r as any).data : Object.values(r ?? {}).filter((x) => !!x && typeof x === 'object');
+  return raw
+    .filter((x) => x && String(x.nom ?? x.name ?? '').trim())
+    .filter((x) => x.is_active === undefined || x.is_active === null || Number(x.is_active) === 1)
+    .filter((x) => x.wilaya_id === undefined || x.wilaya_id === null || Number(x.wilaya_id) === wilayaId)
+    .map((x) => {
+      const name = String(x.nom ?? x.name).trim();
+      return { id: String(x.code_postal ?? '').trim() || name, name };
+    });
+}
+/** NOEST's communes of one of its wilayas (1–58: a new wilaya of 2026 comes as its old one, couriers/newwilayas). */
+async function noestCommunes(c: CourierCompany, wilayaId: number): Promise<NoestCommune[]> {
+  needKeys(c, 'api_token', 'user_guid');
+  const w = Math.trunc(Number(wilayaId) || 0);
+  if (w < 1) return [];
+  return noestCommuneList(await api(c, `/get/communes/${w}`), w);
+}
+/** The parcel's commune as NOEST writes it (its link, else the same name or sound), for a parcel at home. */
+async function noestCommuneOf(c: CourierCompany, p: Parcel, h: Helpers): Promise<string> {
+  const com = await h.communeName(p, (w) => noestCommunes(c, w), `noest:${cacheKeyOf(c)}`);
+  if (!com) throw new CourierError(`Commune « ${p.commune || '?'} » introuvable chez ${c.name} : corrigez la commune`);
+  return com.name;
+}
 
 async function parcelInfo(c: CourierCompany, tracking: string): Promise<ParcelInfo> {
   needKeys(c, 'api_token', 'user_guid');
@@ -97,7 +158,7 @@ async function parcelInfo(c: CourierCompany, tracking: string): Promise<ParcelIn
 }
 
 /** Changes a parcel straight at NOEST (update/order), before pickup. */
-async function changeDirect(c: CourierCompany, i: ChangeInput, p: Parcel | null) {
+async function changeDirect(c: CourierCompany, i: ChangeInput, p: Parcel | null, h?: Helpers) {
   needKeys(c, 'api_token', 'user_guid');
   const body: Record<string, unknown> = { tracking: i.item.tracking };
   if (i.kind === 'amount') {
@@ -113,10 +174,13 @@ async function changeDirect(c: CourierCompany, i: ChangeInput, p: Parcel | null)
     if (i.kind === 'address' && toDesk) throw new CourierError('Colis livré en stop desk : changez plutôt le bureau (Domicile ↔ Stop desk)');
     const station = toDesk ? (i.kind === 'delivery' ? (i.hubExtId ?? null) : p.stopdesk_ext_id) : null;
     if (toDesk && !station) throw new CourierError('Choisissez le bureau NOEST (stop desk)');
+    // at home: the commune as NOEST writes it (the new commune's own link), like a new parcel
+    const atHome = { ...p, wilaya_id: i.wilayaId ?? p.wilaya_id, commune: i.commune ?? p.commune, is_stopdesk: false };
+    const commune = !toDesk && h ? await noestCommuneOf(c, atHome, h) : (i.commune ?? p.commune ?? p.stopdesk_commune ?? '');
     Object.assign(body, {
       adresse: cut(i.address ?? p.address ?? i.commune ?? p.commune ?? '-', 250),
       wilaya_id: i.wilayaId ?? (station ? parseInt(String(station), 10) || p.wilaya_id : p.wilaya_id),
-      commune: i.commune ?? p.commune ?? p.stopdesk_commune ?? '',
+      commune,
       stop_desk: toDesk ? 1 : 0,
       station_code: station ?? undefined,
     });
@@ -143,9 +207,11 @@ export const noest: CourierAdapter = {
     });
     return { ok: true, message: `Connexion réussie à ${c.name} (NOEST).` };
   },
-  async create(c, p) {
+  async create(c, p, helpers) {
     needKeys(c, 'api_token', 'user_guid');
     if (p.is_stopdesk && !p.stopdesk_ext_id) throw new CourierError('Choisissez le bureau NOEST (stop desk) de la commande');
+    // at home: the commune as NOEST writes it (its link); at a bureau NOEST needs the bureau only (API doc v2.4)
+    const commune = p.is_stopdesk ? p.commune || p.stopdesk_commune || '' : await noestCommuneOf(c, p, helpers);
     const r = await api(c, '/create/order', {
       reference: p.ref,
       client: cut(p.customer_name || 'Client', 100),
@@ -153,7 +219,7 @@ export const noest: CourierAdapter = {
       phone_2: p.phone2 || undefined,
       adresse: cut(p.address || p.commune || '-', 250),
       wilaya_id: p.wilaya_id,
-      commune: p.commune || p.stopdesk_commune || '',
+      commune,
       montant: Math.round(p.total),
       remarque: cut(p.delivery_note, 250) || '',
       produit: cut(p.products, 250),
@@ -197,31 +263,21 @@ export const noest: CourierAdapter = {
       .filter((d: any) => d && d.code)
       .map((d: any) => ({ extId: String(d.code), name: d.name || d.code, wilayaId: parseInt(String(d.code), 10) || null, commune: d.commune ?? null, address: d.address ?? null }));
   },
+  /** NOEST's prices for this shop (GET fees, its NOEST space › Tarifs): at home, at a bureau, the return. */
   async fees(c) {
     needKeys(c, 'api_token', 'user_guid');
-    let r: any = null;
-    for (const p of ['/fees', '/get/fees', '/tarifs']) {
-      try {
-        r = await api(c, p, {});
-        if (r?.tarifs) break;
-      } catch {
-        /* try the next one */
-      }
-    }
-    const t = r?.tarifs;
-    if (!t) throw new CourierError('Import des tarifs non disponible chez NOEST : remplissez-les à la main');
-    const home = t.delivery ?? {};
-    const desk = t.stop_desk ?? t.stopdesk ?? t.desk ?? {};
-    const ret = t.return ?? t.retour ?? {};
-    return Object.keys(home)
-      .map((w) => ({ wilayaId: Number(w), home: Number(home[w]?.tarif) || null, desk: Number(desk[w]?.tarif) || null, returnFee: Number(ret[w]?.tarif) || null }))
-      .filter((x) => x.wilayaId >= 1 && x.wilayaId <= 69);
+    return noestFees(await api(c, '/fees'));
+  },
+  /** NOEST's own communes of one wilaya: the confirmation checks the order's commune is one of them (like ZR), and the
+   *  parcel leaves with NOEST's own spelling (modules/communelinks). */
+  async communes(c, wilayaId) {
+    return noestCommunes(c, wilayaId);
   },
   parcel(c, it) {
     return parcelInfo(c, it.tracking);
   },
-  change(c, i, _helpers, p) {
-    return changeDirect(c, i, p);
+  change(c, i, helpers, p) {
+    return changeDirect(c, i, p, helpers);
   },
   async askReturn(c, it, note) {
     needKeys(c, 'api_token', 'user_guid');
