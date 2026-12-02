@@ -270,7 +270,7 @@ The next run applies it.
 - Options: A) keep both as they are (two systems, two rules; the screens say which) (recommended: no amount changes)
   B) management plans follow Paie (agencies' bills and management-plan pay go up for these upsells, from the next period)
   C) Paie follows management plans (shop agents are paid less for these upsells, from the next period)
-- Answer:
+- Answer: A — keep both as they are (two systems, two rules; the screens say which); no amount changes. 2 Dec 2026 09:30 (the owner on the Development Pilotix page)
 
 ### D24 — D22 asked again, corrected: dépôt agents are already paid (nothing is broken)
 - Status: open
