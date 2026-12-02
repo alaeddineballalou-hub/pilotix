@@ -175,3 +175,26 @@ The next run applies it.
 - Answer: A — WAL copied off the server every 5 minutes to the D7 Backblaze bucket, plus the nightly full copy, no new
   server (1 Dec 2026, the owner in chat: « d16 okkk » to the recommended option). Applied in the same commit: S-07a
   `todo` (still needs P0-06), S-07b `held` (no second server for now: a new decision opens it).
+
+### D17 — The 8 weekly numbers: how each is counted, and when it raises an alarm
+- Status: open
+- Holds: — (nothing waits; written by P0-10. Counting starts with S-15 / P0-07)
+- Why it needs you: these numbers say each week whether Pilotix and the shops are going well. Only you can say what is
+  « bad enough » to wake you.
+- Proposal (A). Every number per shop, Monday to Sunday (Algiers time), compared with the average of the 4 weeks before:
+  1. **Confirmation rate** = orders confirmed (Confirmée or Sans stock) ÷ orders received, minus duplicates and fake ones,
+     counted by the day the order came. Alarm: 10 points below its 4-week average.
+  2. **Delivery rate** = delivered (and exchanged) ÷ (delivered + returned), counted by the day the parcel finished.
+     Alarm: 8 points below.
+  3. **Return rate** = returned ÷ parcels that finished that week. Alarm: 8 points above.
+  4. **Order → confirmation time** = median minutes from the order to its first « Confirmée », orders received 08:00–20:00.
+     Alarm: 50 % slower.
+  5. **API speed (p95)** = 95 % of the server's ordinary actions answer in less than this, per day. Target 200 ms; alarm:
+     above 500 ms two days in a row.
+  6. **Error rate** = server errors (5xx) ÷ all requests, per day. Alarm: above 1 %.
+  7. **Courier sync delay** = the longest time since a company's last good sync. Alarm: more than 60 minutes (that is
+     also P0-07's live alert).
+  8. **Failed jobs** = background jobs that failed, per day. Alarm: more than 20, or one job failing 3 times in a row.
+- Options: A) as proposed (recommended)  B) your own numbers (write them in the answer)
+- Answer:
+
