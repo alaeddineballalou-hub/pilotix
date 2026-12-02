@@ -100,8 +100,8 @@ const fresh = (): Draft => ({
   budgetLevel: 'campaign',
   split: 'one',
   excludeWilayas: [],
-  ageMin: 18,
-  ageMax: 65,
+  ageMin: PL.ageMin,
+  ageMax: PL.ageMax,
   genders: [],
   advantageAudience: true,
   useAudiences: true,
@@ -174,7 +174,7 @@ function placeDraft(tree: Tree, o: Opt, d: Draft, into: Draft['into']): Partial<
     return out;
   }
   out.budgetLevel = c.cbo ? 'campaign' : 'adset';
-  if (c.kind) Object.assign(out, { split: 'one', excludeWilayas: [], ageMin: 18, ageMax: 65, genders: [], advantageAudience: true, useAudiences: true, ...(c.kind === 'test' ? { bid: null } : {}) });
+  if (c.kind) Object.assign(out, { split: 'one', excludeWilayas: [], ageMin: PL.ageMin, ageMax: PL.ageMax, genders: [], advantageAudience: true, useAudiences: true, ...(c.kind === 'test' ? { bid: null } : {}) });
   return out;
 }
 const phoneOk = (v: string) => /^\+213[5-7]\d{8}$/.test(v.replace(/\s/g, '')) || /^0[5-7]\d{8}$/.test(v.replace(/\s/g, ''));
