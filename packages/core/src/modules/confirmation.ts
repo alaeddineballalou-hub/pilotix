@@ -1,6 +1,6 @@
 // Confirmation queue: lists with call deadlines, the agent banner, and the KPI blocks of
 // Nouvelles / En cours / Confirmées. Order changes go through modules/orders.ts.
-import { CONF_MANAGERS, CONF_MOVES, CONF_NEEDS_WHY, isShopManager, isShopOwner, LOST_FIX, LOST_FIX_FAKE, type LostFix, ORDER_LIMITS, SHOP_MANAGERS, WHY_MIN_WORDS, whyOk } from '@pilotix/shared';
+import { CONF_MANAGERS, CONF_MOVES, CONF_NEEDS_REASON, CONF_NEEDS_WHY, isShopManager, isShopOwner, LOST_FIX, LOST_FIX_FAKE, type LostFix, ORDER_LIMITS, SHOP_MANAGERS, WHY_MIN_WORDS, whyOk } from '@pilotix/shared';
 import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -1498,8 +1498,8 @@ const FIX_WORDS: Record<LostFix, string> = {
   fake: 'Fausse commande',
   wrong_number: 'Faux numéro',
 };
-/** the statuses « Changer le motif » corrects (a duplicate stays a duplicate) */
-const FIX_FROM: readonly string[] = ['cancelled', 'fake', 'wrong_number'];
+/** the statuses « Changer le motif » corrects: those that ask why (a duplicate stays a duplicate) */
+const FIX_FROM: readonly string[] = CONF_NEEDS_REASON;
 /**
  * May a lost order's reason change (the window's button, fixLost's own rule): cancelled or a fake, never a cart's,
  * never sent, and its last change of status is the one that lost it (that change is what gets corrected).
