@@ -34,7 +34,7 @@ export function leadOf(status: string, note: string | null | undefined): Lead {
 }
 
 /** pilotlearn's reason codes → the cancel reasons agents pick (CANCEL_REASONS); none → 'none' (no reason written) */
-const REASON_OF: Record<string, string> = { price: 'price', fee: 'fee', elsewhere: 'elsewhere', not_ordered: 'not_ordered', slow: 'too_long', mind: 'changed_mind' };
+const REASON_OF: Record<string, string> = { price: 'price', fee: 'fee', elsewhere: 'elsewhere', not_ordered: 'not_ordered', slow: 'too_long', mind: 'changed_mind', not_serious: 'not_serious' };
 /** The cancel reason an agent picked (CANCEL_REASONS, in any language: the label is the note's first words), or 'none'. */
 export function cancelReason(note: string | null | undefined): string {
   const label = note?.split(' — ', 1)[0].trim();

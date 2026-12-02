@@ -1192,6 +1192,7 @@
       "mind": "Changé d’avis",
       "slow": "Livraison trop lente",
       "elsewhere": "A commandé ailleurs",
+      "not_serious": "Client non sérieux",
       "other": "Autre"
     },
     "noReason": "Aucun vrai client n’a dit non sur cette période.",

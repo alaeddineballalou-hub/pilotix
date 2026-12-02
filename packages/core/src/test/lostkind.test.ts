@@ -2,10 +2,12 @@
 // pas », « Fake », « Panier abandonné », « Client annule » with its reasons — and the duplicates on their own line. The
 // same reason counts once whatever the language it was picked in (« Fake order » and « Fausse commande » were two lines).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { before, test } from 'node:test';
-import { LOST_CLIENT, LOST_FAKE, LOST_TYPES, whyOk, whyWords } from '@pilotix/shared';
+import { CANCEL_REASONS, LOST_CLIENT, LOST_FAKE, LOST_TYPES, whyOk, whyWords } from '@pilotix/shared';
 import { call, Ctx, Db } from '../index';
-import { lostKind, teamNote } from '../modules/leadkind';
+import { cancelReason, lostKind, teamNote } from '../modules/leadkind';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -26,6 +28,8 @@ test('lostKind: the owner’s 4 types, the same reason in French, English and Ar
   assert.equal(lostKind('cancelled', 'Changé d’avis', null).reason, 'changed_mind');
   assert.equal(lostKind('cancelled', 'Délai trop long', null).reason, 'too_long');
   assert.equal(lostKind('cancelled', 'A commandé ailleurs', null).reason, 'elsewhere');
+  // « Client non sérieux » (the owner, 2 Dec 2026): inside « Client annule », not « Fake »
+  for (const note of ['Client non sérieux — il rigole au téléphone', 'Not a serious customer', 'زبون غير جاد']) assert.deepEqual(lostKind('cancelled', note, 'site'), { type: 'client', reason: 'not_serious' });
   // fakes: the status, a wrong number, « n'a pas commandé » and a competitor (its spy in every language)
   for (const note of ['Fausse commande', 'Fake order', null]) assert.deepEqual(lostKind('fake', note, null), { type: 'fake', reason: 'fake' });
   assert.deepEqual(lostKind('wrong_number', 'Faux numéro', null), { type: 'fake', reason: 'wrong_number' });
@@ -42,11 +46,25 @@ test('lostKind: the owner’s 4 types, the same reason in French, English and Ar
   // a duplicate stays a duplicate (its client's other order goes on), a cart too
   assert.deepEqual(lostKind('duplicate', null, 'abandoned'), { type: 'duplicate', reason: 'duplicate' });
   // every type and reason is one the page knows
-  for (const [s, note, came] of [['cancelled', 'Prix trop cher', null], ['fake', null, null], ['wrong_number', null, null], ['cancelled', null, 'abandoned']] as const) {
+  for (const [s, note, came] of [['cancelled', 'Prix trop cher', null], ['cancelled', 'Client non sérieux', null], ['fake', null, null], ['wrong_number', null, null], ['cancelled', null, 'abandoned']] as const) {
     const k = lostKind(s, note, came);
     assert.ok((LOST_TYPES as readonly string[]).includes(k.type));
     if (k.type === 'fake') assert.ok((LOST_FAKE as readonly string[]).includes(k.reason));
     if (k.type === 'client') assert.ok((LOST_CLIENT as readonly string[]).includes(k.reason));
+  }
+});
+
+test('every reason of « Annuler la commande », in French, English and Arabic, is read back as itself', () => {
+  // the note keeps the label the agent picked, in his language: a new reason needs its words in pilotlearn's REASONS
+  const LOCALES = join(__dirname, '../../../../apps/web/src/locales');
+  for (const lang of ['fr', 'en', 'ar']) {
+    const labels = JSON.parse(readFileSync(join(LOCALES, lang, 'status.json'), 'utf8')).cancelReason as Record<string, string>;
+    for (const r of CANCEL_REASONS) {
+      assert.ok(labels[r], `${lang}: status.cancelReason.${r} is missing`);
+      assert.equal(cancelReason(`${labels[r]} — le client a dit non`), r, `${lang}: « ${labels[r]} »`);
+      const k = lostKind('cancelled', labels[r], 'site');
+      if (k.type === 'client') assert.ok((LOST_CLIENT as readonly string[]).includes(k.reason), `${lang}: ${r} is a line of « Client annule »`);
+    }
   }
 });
 

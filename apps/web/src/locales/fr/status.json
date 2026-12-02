@@ -46,6 +46,7 @@
     "not_ordered": "N'a pas commandé",
     "too_long": "Délai trop long",
     "changed_mind": "Changé d'avis",
+    "not_serious": "Client non sérieux",
     "other": "Autre"
   },
   "fakeReason": {

@@ -1037,6 +1037,7 @@
       "duplicate": "Duplicate",
       "no_stock": "Out of stock",
       "lost": "Lost",
+      "not_serious": "Not a serious customer",
       "other": "Other",
       "handoff_unanswered": "Handed to the team, no answer",
       "wrong_number": "Wrong number",

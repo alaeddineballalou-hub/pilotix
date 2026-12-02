@@ -55,6 +55,7 @@ test('reasons are read in French, English and Arabic', () => {
     ['Refusé par le client', 'refused'], ['Injoignable', 'unreachable'], ['Produit ne correspond pas', 'mismatch'], ['Adresse fausse', 'address'], ['Annulé par le client', 'cancelled_by_customer'],
     ['Refused by customer', 'refused'], ['Unreachable', 'unreachable'], ["Product doesn't match", 'mismatch'], ['Wrong address', 'address'], ['Cancelled by customer', 'cancelled_by_customer'],
     ['🕵️ Concurrent', 'competitor'], ['🕵️ Competitor', 'competitor'], ['N’a pas commandé', 'not_ordered'], ['Did not order', 'not_ordered'],
+    ['Client non sérieux — il rigole au téléphone', 'not_serious'], ['Not a serious customer', 'not_serious'], ['زبون غير جاد', 'not_serious'],
   ];
   for (const [note, code] of t) assert.equal(reasonCode(note), code, note);
   assert.equal(reasonCode(null), null);

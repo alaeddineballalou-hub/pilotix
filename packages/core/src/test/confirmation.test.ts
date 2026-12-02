@@ -124,6 +124,10 @@ test('a lead: confirmed, refused by a real client, attack or duplicate; the reas
   assert.equal(cancelReason('Délai trop long'), 'too_long');
   assert.equal(cancelReason('Autre — il rappellera'), 'other');
   assert.equal(cancelReason(null), 'none');
+  // « Client non sérieux » (the owner, 2 Dec 2026, « Client annule »): a real client's no, counted against the team, not an attack
+  assert.equal(cancelReason('Client non sérieux — il rigole au téléphone'), 'not_serious');
+  assert.equal(leadOf('cancelled', 'Client non sérieux'), 'refused');
+  assert.equal(attackOf('cancelled', 'Client non sérieux'), null);
 });
 
 test('statistics overview: managers only, every lead counted once, Leads quality = confirmed ÷ (confirmed + real refusals)', async () => {

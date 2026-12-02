@@ -268,7 +268,7 @@ export const FOLLOW_DEPOT_STEPS: readonly FollowStatus[] = [...(FOLLOW_BY_ROLE.d
 export const FOLLOW_LOCKED: FollowStatus[] = ['shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange', 'delivered', 'returning', 'returned', 'exchanged', 'lost'];
 
 // ---------------------------------------------------------------- reasons and lists
-export const CANCEL_REASONS = ['price', 'fee', 'elsewhere', 'not_ordered', 'too_long', 'changed_mind', 'abandoned_cart', 'other'] as const;
+export const CANCEL_REASONS = ['price', 'fee', 'elsewhere', 'not_ordered', 'too_long', 'changed_mind', 'abandoned_cart', 'not_serious', 'other'] as const;
 /** why an order is fake: « concurrent » (its label starts with 🕵️ in every language) marks the landing page's device for good */
 export const FAKE_REASONS = ['competitor', 'not_ordered', 'other'] as const;
 /**
@@ -282,7 +282,7 @@ export type LostType = (typeof LOST_TYPES)[number] | 'duplicate';
 /** the reasons inside « Fake » */
 export const LOST_FAKE = ['fake', 'wrong_number', 'not_ordered', 'competitor'] as const;
 /** the reasons inside « Client annule »: what the client said (CANCEL_REASONS but the cart and « n'a pas commandé »), or none */
-export const LOST_CLIENT = ['price', 'fee', 'elsewhere', 'too_long', 'changed_mind', 'other', 'none'] as const;
+export const LOST_CLIENT = ['price', 'fee', 'elsewhere', 'too_long', 'changed_mind', 'not_serious', 'other', 'none'] as const;
 export const FAIL_REASONS = ['absent', 'no_answer', 'postponed_by_client', 'address', 'no_money', 'other'] as const;
 export const RETURN_REASONS = ['refused', 'unreachable', 'mismatch', 'wrong_address', 'cancelled_by_client', 'other'] as const;
 export const SALES_CHANNELS = ['site', 'facebook', 'instagram', 'tiktok', 'appel', 'whatsapp', 'autre', 'landing'] as const;

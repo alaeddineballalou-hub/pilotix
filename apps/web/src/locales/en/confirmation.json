@@ -1192,6 +1192,7 @@
       "mind": "Changed mind",
       "slow": "Delivery too slow",
       "elsewhere": "Ordered elsewhere",
+      "not_serious": "Not a serious customer",
       "other": "Other"
     },
     "noReason": "No real client said no in this period.",

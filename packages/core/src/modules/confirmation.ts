@@ -1133,7 +1133,7 @@ export interface CfRow extends CfSum {
   agents?: number | null;
 }
 /** Why real clients said no, as the sketch groups the agents' reasons. */
-const CF_REASON: Record<string, string> = { price: 'price', fee: 'price', changed_mind: 'mind', too_long: 'slow', elsewhere: 'elsewhere' };
+const CF_REASON: Record<string, string> = { price: 'price', fee: 'price', changed_mind: 'mind', too_long: 'slow', elsewhere: 'elsewhere', not_serious: 'not_serious' };
 export const CfInput = KfInput.extend({
   /** one agent: the cards are his, the table per product */
   agent: id.optional(),

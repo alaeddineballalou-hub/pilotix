@@ -332,6 +332,8 @@ const REASONS: [string, RegExp][] = [
   ['unreachable', /injoignable|unreachable/],
   ['mismatch', /ne correspond|doesn't match/],
   ['address', /adresse|wrong address/],
+  // « Client non sérieux » (the owner, 2 Dec 2026): a real client who said no (« Client annule »), not a fake
+  ['not_serious', /non serieu|not (?:a )?serious|غير جاد|غير جدي/],
   ['other', /autre|other|اخري/],
 ];
 /** The agent's label of a status change ("Prix trop cher — ..." in FR / EN / AR) as a stable code. */

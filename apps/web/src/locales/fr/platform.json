@@ -1037,6 +1037,7 @@
       "duplicate": "Doublon",
       "no_stock": "Rupture",
       "lost": "Perdu",
+      "not_serious": "Client non sérieux",
       "other": "Autre",
       "handoff_unanswered": "Passée à l’équipe, sans réponse",
       "wrong_number": "Mauvais numéro",
