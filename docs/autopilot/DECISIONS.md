@@ -177,7 +177,7 @@ The next run applies it.
   `todo` (still needs P0-06), S-07b `held` (no second server for now: a new decision opens it).
 
 ### D17 — The 8 weekly numbers: how each is counted, and when it raises an alarm
-- Status: open
+- Status: closed
 - Holds: — (nothing waits; written by P0-10. Counting starts with S-15 / P0-07)
 - Why it needs you: these numbers say each week whether Pilotix and the shops are going well. Only you can say what is
   « bad enough » to wake you.
@@ -196,10 +196,10 @@ The next run applies it.
      also P0-07's live alert).
   8. **Failed jobs** = background jobs that failed, per day. Alarm: more than 20, or one job failing 3 times in a row.
 - Options: A) as proposed (recommended)  B) your own numbers (write them in the answer)
-- Answer:
+- Answer: A — as proposed: the 8 numbers counted per shop, Monday–Sunday, against the 4 weeks before, with the proposed alarms. 2 Dec 2026 09:02 (the owner on the Development Pilotix page)
 
 ### D18 — Red alerts on WhatsApp: the template only you can create
-- Status: open
+- Status: closed
 - Holds: P0-07b
 - Why it needs you: Pilotix already e-mails you (and the control room's managers) every red alert within 10 minutes
   (`docs/alerts.md`). WhatsApp can only start a conversation with a message template that Meta has approved, made in your
@@ -207,10 +207,10 @@ The next run applies it.
 - Options: A) you create a « Utility » template named `alerte_pilotix`, French, body « Pilotix : {{1}} alerte(s) rouge(s)
   — {{2}}. Ouvrez le Doctor. », and say « done » here; then P0-07b sends red alerts on WhatsApp too (recommended)
   B) e-mail is enough for now
-- Answer:
+- Answer: A — the owner creates the « alerte_pilotix » WhatsApp template in Meta; P0-07b sends red alerts on WhatsApp once it is approved. 2 Dec 2026 09:02 (the owner on the Development Pilotix page)
 
 ### D19 — Livraison › Stop desks: the « Importer » button for 5 more companies
-- Status: open
+- Status: closed
 - Holds: — (nothing waits; found by C-09)
 - Why it needs you: Pilotix's server can import the list of stop desks (bureaux) from 8 companies' APIs (ZR, Yalidine,
   NOEST, Zimou, Elogistia, E-COM, MDM, Near), but the page Livraison › a company › Stop desks shows « Importer » only for
@@ -218,10 +218,10 @@ The next run applies it.
   Showing the button changes what merchants see, so it is your choice.
 - Options: A) show « Importer » for the 8 (the page reads `DESK_COURIER_KINDS`; one small change; the 5 imports were
   never used by a real shop, so check each once with a shop that uses that company) (recommended)  B) keep 3
-- Answer:
+- Answer: A — « Importer » stop desks for the 8 companies whose API lists them. 2 Dec 2026 09:02 (the owner on the Development Pilotix page)
 
 ### D20 — The order form's « stock » left: counting the « sans stock » orders too
-- Status: open
+- Status: closed
 - Holds: — (nothing waits; found by C-07, `docs/duplication.md` §4)
 - Why it needs you: when an agent makes or edits an order, the product list shows how much is left (stock − what
   confirmed orders promise, `orders.formData`). That count leaves out the orders waiting in « Sans stock », while
@@ -229,10 +229,10 @@ The next run applies it.
   « 3 left » where Produits shows « 0 ». Changing it lowers the number agents see, so it is your choice.
 - Options: A) the form counts like everywhere else (the shared `RESERVED`, active depots), one change with a test
   (recommended: the agent stops selling stock already promised)  B) keep it as it is
-- Answer:
+- Answer: A — the order form counts reserved stock like everywhere else (RESERVED, active depots). 2 Dec 2026 09:02 (the owner on the Development Pilotix page)
 
 ### D21 — The plan simulator and Paie count an upsell differently (money)
-- Status: open
+- Status: closed
 - Holds: — (nothing waits; found by C-08, `docs/duplication.md` §5)
 - Why it needs you: when you build a payment plan, the simulator shows what an agent will earn; Paie computes what is
   really paid. For two kinds of upsell they disagree. **What is paid today is Paie's way.** Examples:
@@ -242,10 +242,10 @@ The next run applies it.
     simulator **138 DA** (once per upsell).
 - Options: A) the simulator shows Paie's way (nothing paid changes; only the simulator's numbers) (recommended)
   B) Paie follows the simulator (agents are paid less for these upsells from the next period)  C) keep both
-- Answer:
+- Answer: A — the simulator shows Paie's way; nothing paid changes. 2 Dec 2026 09:02 (the owner on the Development Pilotix page)
 
 ### D22 — Dépôt agents and the management plans
-- Status: open
+- Status: closed
 - Holds: — (nothing waits; found by P0-03 / C-08)
 - Why it needs you: Paie pays dépôt agents (each order they prepare). But the management plans (Management › Plans de
   paiement, bonus rules) can only be given to a confirmation, suivi or manager agent: a dépôt-only agent is refused
@@ -253,5 +253,5 @@ The next run applies it.
   although the plan form already has a « dépôt » task.
 - Options: A) dépôt agents can get a management plan and bonus rules like the others (one change with a test)
   B) keep them out (their pay stays in Paie only) (recommended until a shop asks: nothing is broken today)
-- Answer:
+- Answer: A — dépôt agents can get a management plan and bonus rules like the others. 2 Dec 2026 09:02 (the owner on the Development Pilotix page)
 
