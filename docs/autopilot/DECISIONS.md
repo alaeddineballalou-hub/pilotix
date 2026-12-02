@@ -286,7 +286,7 @@ The next run applies it.
 
 
 ### D25 — The restore rehearsal on the real night copy (P0-06b): who runs it
-- Status: open
+- Status: closed
 - Holds: P0-06b
 - Why it needs you: P0-06b restores the **real** night copy (customers' names and phones) on the PC. The autopilot is
   never allowed to touch production data, even a copy on the PC, so it cannot run this step alone.
@@ -300,7 +300,7 @@ The next run applies it.
 - Answer: A — you open a Claude chat on the PC and say « run P0-06b »: it runs the one command, writes only the times and counts (no names) into `docs/recovery.md`, then deletes the copy. 2 Dec 2026 20:17 (the owner on the Development Pilotix page)
 
 ### D26 — Turn on the 5-minute database copies (S-07a2): may it go on `main`?
-- Status: open
+- Status: closed
 - Holds: S-07a2, S-07a3
 - Why it needs you: putting it live restarts PostgreSQL once (a few seconds, at the night deploy), and it only starts
   sending once you put the 4 `BACKUP_…` lines (bucket, key id, key, passphrase) into the server's `deploy/.env`.
