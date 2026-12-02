@@ -860,8 +860,7 @@
       "lost": "Lost"
     },
     "fix": {
-      "number": "Fix the number",
-      "commune": "Fix the commune"
+      "number": "Fix the number"
     },
     "empty": {
       "annules": "No parcel cancelled or coming back.",
@@ -995,7 +994,7 @@
     "connected": "Connected",
     "tested": "Only ZR’s words were checked on a real account. The other companies’ words come from Pilotix and are not tested yet.",
     "pbT": "Problems",
-    "pbD": "The words of the “Problems” column: wrong commune, parcel blocked or suspended…",
+    "pbD": "The words of the “Problems” column: wrong wilaya, parcel blocked or suspended… “Wrong commune” is never an alert: the company fixes it alone.",
     "pb": {
       "alert": {
         "t": "As an alert",

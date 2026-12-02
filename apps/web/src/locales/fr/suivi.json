@@ -860,8 +860,7 @@
       "lost": "Perdu"
     },
     "fix": {
-      "number": "Corriger le n°",
-      "commune": "Corriger la commune"
+      "number": "Corriger le n°"
     },
     "empty": {
       "annules": "Aucun colis annulé ou en retour.",
@@ -995,7 +994,7 @@
     "connected": "Connectée",
     "tested": "Seuls les mots de ZR ont été vérifiés sur un vrai compte. Ceux des autres sociétés viennent de Pilotix et n’ont pas encore été testés.",
     "pbT": "Problèmes",
-    "pbD": "Les mots de la colonne « Problèmes » : commune erronée, colis bloqué ou suspendu…",
+    "pbD": "Les mots de la colonne « Problèmes » : wilaya erronée, colis bloqué ou suspendu… « Commune erronée » n’est jamais une alerte : la société corrige seule.",
     "pb": {
       "alert": {
         "t": "En alerte",

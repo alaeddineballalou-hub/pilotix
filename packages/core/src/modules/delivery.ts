@@ -10,7 +10,7 @@ import { DEFAULT_TEMPLATE, PLACEHOLDERS, checkTemplate, custom } from '../courie
 import { fakeTracking, nextStep, word, zrWeighs } from '../couriers/demo';
 import { CARDS, KINDS } from '../couriers/kinds';
 import { keysOk, loadCompany, loadParcels, resolveStatus } from '../couriers/load';
-import { courierEvent, decideAlert, ordinalFr, SUB_ERREUR, SUB_MODIFIED } from '../couriers/alertstart';
+import { courierEvent, decideAlert, isCommuneErr, ordinalFr, SUB_ERREUR, SUB_MODIFIED } from '../couriers/alertstart';
 import { getPrefs } from './prefs';
 import { checkedInToday } from './livreur';
 import type { CourierCosts, CourierStep, CourierSwapSeen, Desk, ExchangeResult, FeeRow, LabelResult, PreviewResult, SendResult, TrackItem, TrackResult } from '../couriers/types';
@@ -525,8 +525,24 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
   const triesSeen = pr ? await courierTriesSeen(ctx.db, answers.map((x) => x.id)) : new Map<number, number>();
   /** new alerts that are problems to fix (Suivi › Erreurs) */
   const problemAlerts: number[] = [];
-  /** the problems that say the commune is wrong (ZR's « Commune erronée »): lock 5 of the communes (communelinks) */
+  /** the company says the commune is wrong (ZR's « Commune erronée »), new words: lock 5 of the communes (communelinks).
+   *  No alert for it any more (the owner, 2 Dec 2026): only the check of the commune's link stays. */
   const communeProblems: number[] = [];
+  /** alerts on « Commune erronée » from before (the owner, 2 Dec 2026): back on their way, the company fixes it alone */
+  const communeRetired = new Set<number>();
+  /** …only those the company's own words raised on « Commune erronée »: never one a person raised, one raised by a try or
+   *  a cancel, nor a « Relance refusée » (an alert the team's work keeps, the owner's locked rules) */
+  const raisedOnCommune = new Set<number>();
+  if (pr) {
+    const cand = parcels.filter((p: any) => p.follow_status === 'alert' && isCommuneErr(p.ext_status)).map((p: any) => num(p.id));
+    if (cand.length)
+      for (const r of await ctx.db.query(
+        `SELECT DISTINCT ON (order_id) order_id, user_id, note FROM order_events
+          WHERE order_id = ANY($1) AND kind = 'follow_status' AND to_value = 'alert' ORDER BY order_id, at DESC, id DESC`,
+        [cand],
+      ))
+        if (r.user_id == null && isCommuneErr(r.note)) raisedOnCommune.add(num(r.order_id));
+  }
   /** the company's corrections (a finished parcel, its own « En retour »): from → to, said in the history once moved */
   const corrections = new Map<number, [FollowStatus, FollowStatus]>();
   /** Suivi › Erreurs the company no longer says: they leave the tab once moved */
@@ -566,6 +582,7 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     }
     // the company says something new about the parcel (not the same words read again)
     const fresh = a.status !== p.ext_status;
+    if (fresh && isCommuneErr(a.status)) communeProblems.push(a.id);
     // « Quand une alerte commence »: a failed try before the chosen one, or a status that is no try, no cancel and no
     // problem, is never an alert; the chosen try and a cancel are; a problem is one of Suivi › Erreurs
     let problem = false;
@@ -641,7 +658,12 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     // Suivi › Erreurs (the owner, 27 Nov 2026): the company no longer says the problem (« Commune erronée » gone, the
     // parcel back on its way): the error leaves the tab by itself and the parcel follows the company again — never
     // « Résolu » (only « Relivrer » then delivered is)
-    const errorGone = !!pr && (fresh || outAgain) && p.follow_status === 'alert' && p.sub_status === SUB_ERREUR && !problem && !!to && BACK_ON_ROAD.includes(to);
+    // « Commune erronée » is no alert any more (the owner, 2 Dec 2026: « ZR fix this alone »): one still in the alerts goes
+    // back on its way at the next reading, even with the same words (a try or a cancel written with it keeps the alert)
+    const retired =
+      !!pr && p.follow_status === 'alert' && raisedOnCommune.has(a.id) && isCommuneErr(a.status) && courierEvent(a.status, null) === null && !problem && !!to && BACK_ON_ROAD.includes(to);
+    if (retired) communeRetired.add(a.id);
+    const errorGone = !!pr && (((fresh || outAgain) && p.sub_status === SUB_ERREUR) || retired) && p.follow_status === 'alert' && !problem && !!to && BACK_ON_ROAD.includes(to);
     if (errorGone) errorGoneIds.add(a.id);
     if (errorGone && outAgain) outAgainIds.add(a.id);
     // Suivi's own work (an alert raised or handled, an exchange in progress) is not undone by the courier's
@@ -659,10 +681,8 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     if (returnFixed) corrections.set(a.id, ['returning', to!]);
     if (p.follow_status === 'returning' && to !== 'delivered' && to !== 'lost' && !returnFixed) continue;
     if (to && to !== p.follow_status) {
-      if (to === 'alert' && problem) {
-        problemAlerts.push(a.id);
-        if (/commune/i.test(a.status ?? '')) communeProblems.push(a.id);
-      } else byStatus.set(to, [...(byStatus.get(to) ?? []), a.id]);
+      if (to === 'alert' && problem) problemAlerts.push(a.id);
+      else byStatus.set(to, [...(byStatus.get(to) ?? []), a.id]);
       // the history line always says what the company said (« ZR : Sortie en livraison »), never « Statut ZR » alone
       courierNotes.set(a.id, courierNote(c.name, a.status || a.key));
     }
@@ -684,15 +704,17 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     const r = await setFollow(sys, { ids: problemAlerts, status: 'alert', note: courierNote(c.name, null), subStatus: SUB_ERREUR }, { system: true, courier: true, by: c.name, expect, courierNotes });
     changed += r.changed.length;
     for (const id of r.changed) moved.add(id);
-    // « Commune erronée » again and again for one commune: its link to the company's commune may be wrong — back to
-    // « to check » (a person links it again), the owners told
-    const wrongCommune = communeProblems.filter((id) => moved.has(id));
-    if (wrongCommune.length)
-      await communeErrors(ctx, c, wrongCommune).catch((e) => console.warn(`[communes] shop ${ctx.shop?.id ?? '?'} ${c.name}: « Commune erronée » not checked — ${(e as Error)?.message ?? e}`));
   }
+  // « Commune erronée » again and again for one commune: its link to the company's commune may be wrong — back to
+  // « to check » (a person links it again), the owners told. Kept without the alert (the owner, 2 Dec 2026).
+  if (communeProblems.length)
+    await communeErrors(ctx, c, communeProblems).catch((e) => console.warn(`[communes] shop ${ctx.shop?.id ?? '?'} ${c.name}: « Commune erronée » not checked — ${(e as Error)?.message ?? e}`));
   // Suivi › Erreurs the company no longer says: back on their way, their mark goes (the parcel leaves the tab)
   const gone = [...errorGoneIds].filter((id) => moved.has(id));
   if (gone.length) await ctx.db.query(`UPDATE orders SET sub_status = NULL WHERE id = ANY($1) AND sub_status = $2 AND follow_status <> 'alert'`, [gone, SUB_ERREUR]);
+  // an alert on « Commune erronée » that left: no alert mark of any kind stays on it (it is on its way again)
+  const retiredGone = gone.filter((id) => communeRetired.has(id));
+  if (retiredGone.length) await ctx.db.query(`UPDATE orders SET sub_status = NULL WHERE id = ANY($1) AND follow_status <> 'alert' AND sub_status LIKE 'alert\\_%'`, [retiredGone]);
   for (const id of gone)
     await addEvent(
       ctx.db,
@@ -701,10 +723,12 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
       'note',
       null,
       'event',
-      outAgainIds.has(id)
-        ? `${c.name} a remis le colis en livraison après l’erreur : il quitte « Erreurs » et suit de nouveau ${c.name}`
-        : `${c.name} ne signale plus d’erreur : le colis quitte « Erreurs » et suit de nouveau ${c.name}`,
-      { errorGone: true, ...(outAgainIds.has(id) ? { outAgain: true } : {}) },
+      communeRetired.has(id)
+        ? `${c.name} : « Commune erronée » n’est plus une alerte — ${c.name} corrige la commune seul, le colis reste en livraison`
+        : outAgainIds.has(id)
+          ? `${c.name} a remis le colis en livraison après l’erreur : il quitte « Erreurs » et suit de nouveau ${c.name}`
+          : `${c.name} ne signale plus d’erreur : le colis quitte « Erreurs » et suit de nouveau ${c.name}`,
+      { errorGone: true, ...(communeRetired.has(id) ? { communeErr: true } : outAgainIds.has(id) ? { outAgain: true } : {}) },
     );
   // the company corrected a status it gave: said in the order's history
   for (const [id, [from, to]] of corrections)
@@ -727,7 +751,8 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
 
 /** ZR's situations are not statuses: its own words for a try, a cancel and a problem (read on a real account, 26 Nov 2026) */
 const SITUATION_WORDS: Partial<Record<CourierKind, { numbered: string; cancels: string[]; problems: string[] }>> = {
-  zr: { numbered: 'Ne répond pas {n}', cancels: ['Commande annulée'], problems: ['Commune erronée'] },
+  // « Commune erronée » is no problem any more: ZR fixes the commune alone (the owner, 2 Dec 2026)
+  zr: { numbered: 'Ne répond pas {n}', cancels: ['Commande annulée'], problems: [] },
 };
 const ROAD_MEANING: (FollowStatus | null | undefined)[] = [undefined, 'shipped', 'out_for_delivery', 'failed', 'alert'];
 /** A company's words for « Quand une alerte commence »: its numbered try (« Ne répond pas {n} »), the tries Pilotix counts,

@@ -2,10 +2,12 @@
 // delivery company, « À la 2e tentative » the advised one). Each company has its own words: Pilotix sorts each status it
 // reads into a failed try (with its number when the company gives one: ZR « Ne répond pas 2 », E-COM « Ne réponde pas
 // #2 », Procolis « Appel sans réponse 2 »; else Pilotix counts them), the customer's cancel, or a problem to fix
-// (« Commune erronée », « Bloqué », « Suspendu »…). The parcel becomes an alert at the try the shop chose, or only at the
+// (« Wilaya erronée », « Bloqué », « Suspendu »…). The parcel becomes an alert at the try the shop chose, or only at the
 // cancel; a cancel always makes one; a problem goes to Suivi › Erreurs (or with the alerts, if the shop chose so). A status
 // that is none of these (« Sortie en livraison », « Reportée », « Rendez-vous client »…) never makes an alert, whatever was
 // ticked before in « Alertes du Suivi » (the owner, 26 Nov 2026: « never ever » an alert for a parcel out for delivery).
+// « Commune erronée » is none of them either: the company fixes the commune by itself (the owner, 2 Dec 2026: « comune
+// erone should not be in alert as zr fix this alone », « remove comune eronme and everything related to it from suivi »).
 // Only ZR's words were read on a real account (26 Nov 2026); the others come from each adapter's statuses.
 import type { FollowStatus } from '@pilotix/shared';
 
@@ -36,7 +38,12 @@ const NUMBERED_TRY = [/ne repond(?:e)? pas\s*#?\s*(\d+)/, /appel sans reponse\s*
 /** the customer said no: « Commande annulée » (ZR), « Annuler par le client », « Annuler x3 », « Annulé »… */
 const CANCEL = [/\bcommande annulee\b/, /\bannul/, /\bretour demande/];
 /** a problem to fix before the parcel can be delivered (the company's « alert » statuses count too, below) */
-const PROBLEM = [/\bcommune erronee\b/, /\bwilaya erronee\b/, /\battend(?:re)? information\b/];
+const PROBLEM = [/\bwilaya erronee\b/, /\battend(?:re)? information\b/];
+/** « Commune erronée » (ZR), « Reporté Commune Erronée » (E-COM): never an alert, never a try — the company fixes the commune
+ *  by itself (the owner, 2 Dec 2026). A cancel written with it is still a cancel. */
+const COMMUNE_ERR = /\bcommune erronee\b/;
+/** the company's words say the commune is wrong (« Commune erronée »): no alert for it any more (the owner, 2 Dec 2026) */
+export const isCommuneErr = (status: string | null | undefined) => COMMUNE_ERR.test(norm(status ?? ''));
 
 /**
  * What a company's status says. `plain`: what the status means by itself for its company (its adapter's meaning and the
@@ -51,6 +58,7 @@ export function courierEvent(status: string | null | undefined, plain: FollowSta
     if (m) return { kind: 'try', n: Math.max(1, Number(m[1]) || 1) };
   }
   if (CANCEL.some((re) => re.test(s))) return { kind: 'cancel' };
+  if (COMMUNE_ERR.test(s)) return null;
   if (PROBLEM.some((re) => re.test(s))) return { kind: 'problem' };
   if (plain === 'failed') return { kind: 'try', n: null };
   if (plain === 'alert') return { kind: 'problem' };
@@ -88,8 +96,9 @@ export function decideAlert(i: {
   // an end, a return, an exchange, a status before the company has it: as before
   if (!ON_WAY.includes(i.to) || !ON_WAY.includes(i.plain)) return same;
   const event = courierEvent(i.status, i.plain);
-  // what the parcel is when it is not an alert (an alert by the company's own words is a problem, above)
-  const notAlert = i.to === 'alert' ? (i.plain === 'alert' ? undefined : i.plain) : i.to;
+  // what the parcel is when it is not an alert (an alert by the company's own words is a problem, above); a company whose
+  // own word for « Commune erronée » means « alert » (E-COM): still on its way to the customer
+  const notAlert = i.to === 'alert' ? (i.plain === 'alert' ? (isCommuneErr(i.status) ? 'out_for_delivery' : undefined) : i.plain) : i.to;
   if (!event) return { ...same, to: notAlert };
   if (event.kind === 'cancel') return { to: 'alert', problem: false, tryN: null, event };
   if (event.kind === 'problem') return { to: 'alert', problem: i.problems === 'errors', tryN: null, event };

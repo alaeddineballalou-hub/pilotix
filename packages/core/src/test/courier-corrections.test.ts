@@ -1,7 +1,8 @@
 // The companies' corrections (the owner, 27 Nov 2026: « sometimes the livreur taps Livré by mistake, then cancels »).
 // A finished parcel is followed until its company pays it: « Livrée » until it is cashed, « Annulée » after it left until
 // it is back at the depot or its return fee was taken. Suivi › Erreurs leave the tab by themselves when the company no
-// longer says the problem; an « En retour » the company gave itself follows its correction (the Suivi's own does not).
+// longer says the problem (« Commune erronée » makes no alert at all since 2 Dec 2026); an « En retour » the company gave
+// itself follows its correction (the Suivi's own does not).
 // Every correction is written in the order's history.
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
@@ -47,10 +48,15 @@ const sync = async (words: [number, string, string, string?][]) => call('deliver
 const st = async (id: number) => (await db.query('SELECT follow_status, sub_status FROM orders WHERE id = $1', [id]))[0];
 const notes = async (id: number) => (await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND kind = 'note' ORDER BY at, id`, [id])).map((r: any) => String(r.note));
 const listIds = async (tab: string) => (((await call('suivi.list', await as(EMAILS.suivi), { tab, page: 1, pageSize: 300 })) as any).rows as any[]).map((r) => Number(r.id));
+/** an alert from before, with ZR's words since and the line that raised it (nobody: the company's sync; else a person) */
+async function raisedBefore(id: number, sub: string | null, words: string, by: number | null, note: string) {
+  await db.query(`UPDATE orders SET follow_status = 'alert', sub_status = $2, ext_status = $3 WHERE id = $1`, [id, sub, words]);
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES ($1, $2, 'follow_status', 'out_for_delivery', 'alert', $3, now() - interval '2 hours')`, [id, by, note]);
+}
 
-test('Suivi › Erreurs: ZR no longer says « Commune erronée »: the parcel leaves the tab and follows ZR again', async () => {
+test('Suivi › Erreurs: ZR no longer says « Wilaya erronée »: the parcel leaves the tab and follows ZR again', async () => {
   const [a] = await parcels(1, 'out_for_delivery', 'Sortie en livraison');
-  await sync([[a, 'sortie_en_livraison', 'Sortie en livraison · Commune erronée']]);
+  await sync([[a, 'sortie_en_livraison', 'Sortie en livraison · Wilaya erronée']]);
   assert.deepEqual(await st(a), { follow_status: 'alert', sub_status: 'alert_erreur' });
   assert.ok((await listIds('erreurs')).includes(a));
   await sync([[a, 'en_livraison', 'En livraison']]);
@@ -59,40 +65,87 @@ test('Suivi › Erreurs: ZR no longer says « Commune erronée »: the parcel le
   assert.ok((await notes(a)).some((n) => /ne signale plus d’erreur : le colis quitte « Erreurs »/.test(n)), JSON.stringify(await notes(a)));
 });
 
-test('ZR puts an « Erreur » out for delivery again with the old « Commune erronée » still written (PX1312): it leaves « Erreurs »', async () => {
+test('ZR puts an « Erreur » out for delivery again with the old « Wilaya erronée » still written (PX1312): it leaves « Erreurs »', async () => {
   const [a] = await parcels(1, 'out_for_delivery', 'En livraison');
   // back at its office, the office writes the problem
-  await sync([[a, 'confirme_au_bureau', 'Confirmé au bureau · Commune erronée']]);
+  await sync([[a, 'confirme_au_bureau', 'Confirmé au bureau · Wilaya erronée']]);
   assert.deepEqual(await st(a), { follow_status: 'alert', sub_status: 'alert_erreur' });
   // minutes later ZR puts it out for delivery again, the old problem still next to its status
   const out = new Date(Date.now() + 1000).toISOString();
-  await sync([[a, 'en_livraison', 'En livraison · Commune erronée', out]]);
+  await sync([[a, 'en_livraison', 'En livraison · Wilaya erronée', out]]);
   assert.deepEqual(await st(a), { follow_status: 'out_for_delivery', sub_status: null });
   assert.ok(!(await listIds('erreurs')).includes(a));
   assert.ok((await notes(a)).some((n) => /a remis le colis en livraison après l’erreur : il quitte « Erreurs »/.test(n)), JSON.stringify(await notes(a)));
   // read again: it stays on its way (never back and forth)
-  await sync([[a, 'en_livraison', 'En livraison · Commune erronée', out]]);
+  await sync([[a, 'en_livraison', 'En livraison · Wilaya erronée', out]]);
   assert.deepEqual(await st(a), { follow_status: 'out_for_delivery', sub_status: null });
 });
 
-test('« Commune erronée » written while the parcel is out stays an error; out again later (ZR\'s new status), it leaves', async () => {
+test('« Wilaya erronée » written while the parcel is out stays an error; out again later (ZR\'s new status), it leaves', async () => {
   const [b] = await parcels(1, 'out_for_delivery', 'Sortie en livraison');
   // it went out three hours ago, the livreur wrote the problem since
   const morning = new Date(Date.now() - 3 * 3_600_000).toISOString();
-  await sync([[b, 'sortie_en_livraison', 'Sortie en livraison · Commune erronée', morning]]);
+  await sync([[b, 'sortie_en_livraison', 'Sortie en livraison · Wilaya erronée', morning]]);
   assert.deepEqual(await st(b), { follow_status: 'alert', sub_status: 'alert_erreur' });
-  await sync([[b, 'sortie_en_livraison', 'Sortie en livraison · Commune erronée', morning]]);
+  await sync([[b, 'sortie_en_livraison', 'Sortie en livraison · Wilaya erronée', morning]]);
   assert.deepEqual(await st(b), { follow_status: 'alert', sub_status: 'alert_erreur' }, 'its status did not change since: still an error');
   // the next run: ZR puts it out again (a new status time), the problem still written
-  await sync([[b, 'sortie_en_livraison', 'Sortie en livraison · Commune erronée', new Date(Date.now() + 1000).toISOString()]]);
+  await sync([[b, 'sortie_en_livraison', 'Sortie en livraison · Wilaya erronée', new Date(Date.now() + 1000).toISOString()]]);
   assert.deepEqual(await st(b), { follow_status: 'out_for_delivery', sub_status: null });
 });
 
 test('the error read again with the same words stays in « Erreurs »', async () => {
   const [a] = await parcels(1, 'out_for_delivery', 'Sortie en livraison');
-  await sync([[a, 'sortie_en_livraison', 'Sortie en livraison · Commune erronée']]);
-  await sync([[a, 'sortie_en_livraison', 'Sortie en livraison · Commune erronée']]);
+  await sync([[a, 'sortie_en_livraison', 'Sortie en livraison · Wilaya erronée']]);
+  await sync([[a, 'sortie_en_livraison', 'Sortie en livraison · Wilaya erronée']]);
   assert.deepEqual(await st(a), { follow_status: 'alert', sub_status: 'alert_erreur' });
+});
+
+// the owner, 2 Dec 2026: « comune erone should not be in alert as zr fix this alone », « remove comune eronme and
+// everything related to it from suivi we do not need it »
+test('« Commune erronée » is no alert any more: a new one stays on its way, those already in the alerts leave at the next reading', async () => {
+  const [a, b, c] = await parcels(3, 'out_for_delivery', 'Sortie en livraison');
+  // a: ZR writes it now — no alert, it stays « En livraison »
+  await sync([[a, 'sortie_en_livraison', 'Sortie en livraison · Commune erronée']]);
+  assert.deepEqual(await st(a), { follow_status: 'out_for_delivery', sub_status: null });
+  // b, c: alerts ZR's « Commune erronée » raised before the change — an « Erreur », and one with the alerts — ZR's words
+  // unchanged since
+  await raisedBefore(b, 'alert_erreur', 'Confirmé au bureau · Commune erronée', null, 'ZR Express : Confirmé au bureau · Commune erronée');
+  await raisedBefore(c, null, 'Sortie en livraison · Commune erronée', null, 'ZR Express : Sortie en livraison · Commune erronée');
+  const words: [number, string, string][] = [
+    [b, 'confirme_au_bureau', 'Confirmé au bureau · Commune erronée'],
+    [c, 'sortie_en_livraison', 'Sortie en livraison · Commune erronée'],
+  ];
+  await sync(words);
+  assert.deepEqual(await st(b), { follow_status: 'shipped', sub_status: null });
+  assert.deepEqual(await st(c), { follow_status: 'out_for_delivery', sub_status: null });
+  for (const id of [b, c]) {
+    assert.ok((await notes(id)).some((n) => /« Commune erronée » n’est plus une alerte/.test(n)), JSON.stringify(await notes(id)));
+    assert.ok(!(await listIds('alertes_new')).includes(id) && !(await listIds('erreurs')).includes(id));
+  }
+  // read again: they stay on their way (never back and forth)
+  await sync(words);
+  assert.deepEqual(await st(b), { follow_status: 'shipped', sub_status: null });
+  assert.deepEqual(await st(c), { follow_status: 'out_for_delivery', sub_status: null });
+});
+
+test('« Commune erronée » never takes away an alert the team keeps: one raised by a try, a person’s, a « Relance refusée »', async () => {
+  const [e, f, g] = await parcels(3, 'out_for_delivery', 'Sortie en livraison');
+  // e: ZR's « Ne répond pas 2 » raised it, ZR then writes « Commune erronée »
+  await sync([[e, 'sortie_en_livraison', 'Sortie en livraison · Ne répond pas 2']]);
+  assert.equal((await st(e)).follow_status, 'alert');
+  // f: a person raised it; g: ZR refused the « Relivrer » (the alert stays, the owner's locked rule)
+  await raisedBefore(f, null, 'Sortie en livraison · Commune erronée', me, 'Alerte : le client rappelle');
+  await raisedBefore(g, 'alert_traitee', 'Sortie en livraison · Commune erronée', null, 'ZR Express : Relance refusée — Colis déjà en retour');
+  await db.query(`UPDATE orders SET sub_status = NULL WHERE id = $1`, [g]);
+  const words: [number, string, string][] = [
+    [e, 'sortie_en_livraison', 'Sortie en livraison · Commune erronée'],
+    [f, 'sortie_en_livraison', 'Sortie en livraison · Commune erronée'],
+    [g, 'sortie_en_livraison', 'Sortie en livraison · Commune erronée'],
+  ];
+  await sync(words);
+  await sync(words);
+  for (const id of [e, f, g]) assert.equal((await st(id)).follow_status, 'alert', String(id));
 });
 
 test('« Livrée », then ZR corrects it (« Retourné »): the parcel follows, said in its history; one ZR already paid stays « Livrée »', async () => {

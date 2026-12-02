@@ -206,9 +206,11 @@ export interface ClairPick {
 }
 export const clairKey = (o: ClairRow) => `${o.seller?.id ?? 0}:${o.id}`;
 
-export function fixOf(reason: string | null): 'number' | 'commune' | null {
-  const k = tipKey(reason);
-  return k === 'number' ? 'number' : k === 'zone' ? 'commune' : null;
+/** The fix button on a new alert's line: « Corriger le n° ». No « Corriger la commune » any more: « Commune erronée » is
+ *  no alert, the company fixes it alone (the owner, 2 Dec 2026: « remove comune eronme and everything related to it from
+ *  suivi »). */
+export function fixOf(reason: string | null): 'number' | null {
+  return tipKey(reason) === 'number' ? 'number' : null;
 }
 
 export interface ClairHandlers {
@@ -219,9 +221,9 @@ export interface ClairHandlers {
 }
 
 /** Where the parcel goes, on every card and line: « Commune, Wilaya » (the owner, 1 Dec 2026: « the card should show
- *  commune and wilaya »); a bureau says so first. `bad`: the company asks to fix the commune — the commune alone in red,
- *  the wilaya stays as it is (the owner, 1 Dec 2026: « show only in red the commune »). */
-export function Place({ o, bad }: { o: ClairRow; bad?: boolean }) {
+ *  commune and wilaya »); a bureau says so first. No red commune any more (the owner, 2 Dec 2026: « Commune erronée »
+ *  is no alert). */
+export function Place({ o }: { o: ClairRow }) {
   const { t } = useTranslation();
   const c = o.commune?.trim() ?? '';
   const w = o.wilayaId ? wilayaName(o.wilayaId) : '';
@@ -232,7 +234,7 @@ export function Place({ o, bad }: { o: ClairRow; bad?: boolean }) {
       <Icon name="mappin" />
       <span dir="auto">
         {desk && `${desk} · `}
-        {c && <span className={bad ? 'svc-bad' : undefined}>{c}</span>}
+        {c && <span>{c}</span>}
         {c && w ? ', ' : ''}
         {w}
       </span>
@@ -328,7 +330,7 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
               // a manager's list: who has the alert, under the customer (✕ takes it back)
               <span className="svc-cli-t">
                 <b>{o.customerName}</b>
-                <Place o={o} bad={v === 'alertes_new' && fixOf(reason) === 'commune'} />
+                <Place o={o} />
                 {who.storeSide && o.followAgencyId ? (
                   // an alert of the store's agency: the agency, never its agent (owner's rule, 26 Nov 2026)
                   <span className="svc-agent">
@@ -345,7 +347,7 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
             ) : (
               <span className="svc-cli-t">
                 <b>{o.customerName}</b>
-                <Place o={o} bad={v === 'alertes_new' && fixOf(reason) === 'commune'} />
+                <Place o={o} />
               </span>
             )}
           </span>
@@ -592,7 +594,7 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
                 <span className="ltr">{o.phone}</span>
               </div>
               <div className="svc-card-s">
-                <Place o={o} bad={fx === 'commune'} />
+                <Place o={o} />
               </div>
               <div className="svc-card-s"><LastCallCell at={o.lastRecordedCallAt} labelled /></div>
               {v === 'alertes_new' && (
