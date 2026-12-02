@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# The server's change log (WAL) sending — rehearsal (ledger S-07a2). Synthetic data only, on this computer only.
+#
+#   bash scripts/wal-ship-test.sh            (Docker needed; about a minute; leaves nothing behind but the report)
+#
+# Runs the real pieces: PostgreSQL started from deploy/docker-compose.yml with its own archive settings, and
+# deploy/wal-ship.sh (every minute's sending, and the nightly full copy), with a made-up passphrase and a folder that
+# stands for the Backblaze bucket (PILOTIX_TEST_REMOTE). Checks:
+#   1. off while the 4 BACKUP_… lines are missing (nothing sent, nothing said every minute);
+#   2. archive_mode on, archive_timeout 300 s, every finished WAL file archived (none refused), no half-written file sent;
+#   3. a failed send keeps the sealed files and the clear WAL, and the next minute sends them;
+#   4. after sending, the clear WAL files are gone from the server's folder; the bucket holds only sealed files;
+#   5. from the bucket alone: decrypt the full copy and every WAL file, replay → every order is back.
+# Nothing here reads, writes or reaches the production server, its database or its secrets.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export MSYS_NO_PATHCONV=1
+
+P=pilotix-walship-test
+DIR=.staging/walship
+REMOTE=$DIR/bucket
+RESTORE=pilotix-walship-restore
+IMAGE=postgres:16-alpine
+host() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$PWD/$1"; else echo "$PWD/$1"; fi; }
+
+cleanup() {
+  docker compose -p "$P" -f deploy/docker-compose.yml --env-file "$DIR/.env" down -v >/dev/null 2>&1 || true
+  docker rm -f "$RESTORE" >/dev/null 2>&1 || true
+  docker volume rm -f "$RESTORE-data" >/dev/null 2>&1 || true
+}
+mkdir -p "$DIR"
+touch "$DIR/.env"
+trap cleanup EXIT
+cleanup
+rm -rf "$DIR"
+mkdir -p "$DIR/wal" "$DIR/backups" "$REMOTE" "$DIR/restore/base" "$DIR/restore/wal"
+chmod 777 "$DIR/wal" 2>/dev/null || true
+
+PASS=$(openssl rand -hex 24)
+# relative to the repository (deploy/wal-ship.sh runs from there): Git Bash's openssl cannot open /c/… paths
+export PILOTIX_WAL_DIR="$DIR/wal" PILOTIX_BACKUP_DIR="$DIR/backups" PILOTIX_TEST_REMOTE="$REMOTE"
+export PILOTIX_ENV_FILE="$DIR/.env"
+export PILOTIX_COMPOSE="docker compose -p $P -f deploy/docker-compose.yml --env-file $DIR/.env"
+FAIL=0
+check() { if [ "$2" = "$3" ]; then echo "  ✓ $1"; else echo "  ✗ $1 (expected « $2 », got « $3 »)"; FAIL=1; fi; }
+sql() { $PILOTIX_COMPOSE exec -T postgres psql -U pilotix -d pilotix -v ON_ERROR_STOP=1 -qtAc "$1"; }
+files() { find "$1" -maxdepth 1 -type f ! -name '.*' | wc -l | tr -d ' '; }
+
+base_env() {
+  cat > "$DIR/.env" <<EOF
+POSTGRES_PASSWORD=walship_test_only
+JWT_SECRET=walship_test_only_not_a_secret
+DOMAIN=example.test
+WAL_HOST_DIR=$(host "$DIR/wal")
+EOF
+}
+
+echo "== 1. off without the 4 BACKUP_… lines"
+base_env
+OUT=$(bash deploy/wal-ship.sh)
+check "every minute: says nothing" "" "$OUT"
+check "nightly: says it is off" "WAL: off (the 4 BACKUP_… lines in deploy/.env)" "$(bash deploy/wal-ship.sh base)"
+check "nothing sent" "0" "$(find "$REMOTE" -type f | wc -l | tr -d ' ')"
+
+echo "== 2. on: PostgreSQL from deploy/docker-compose.yml keeps its change log"
+base_env
+cat >> "$DIR/.env" <<EOF
+BACKUP_B2_BUCKET=made-up-bucket
+BACKUP_B2_KEY_ID=made-up-key-id
+BACKUP_B2_KEY=made-up-key
+BACKUP_PASSPHRASE=$PASS
+PG_ARCHIVE_MODE=on
+EOF
+$PILOTIX_COMPOSE up -d postgres >/dev/null 2>&1
+for _ in $(seq 1 90); do $PILOTIX_COMPOSE exec -T postgres pg_isready -U pilotix >/dev/null 2>&1 && break; sleep 1; done
+check "archive_mode" "on" "$(sql 'SHOW archive_mode')"
+check "archive_timeout" "5min" "$(sql 'SHOW archive_timeout')"
+sql "CREATE TABLE orders (id serial PRIMARY KEY, ref text NOT NULL, total int NOT NULL)"
+sql "INSERT INTO orders (ref, total) SELECT 'night-' || g, 1000 + g FROM generate_series(1, 400) g"
+
+echo "== 3. the nightly full copy"
+OUT=$(bash deploy/wal-ship.sh base)
+echo "  $OUT"
+check "full copy sealed in the bucket" "1" "$(find "$REMOTE/base" -name 'pilotix-base-*.tar.gz.enc' | wc -l | tr -d ' ')"
+check "one clear full copy kept on the server" "1" "$(find "$DIR/backups" -name 'pilotix-base-*.tar.gz' | wc -l | tr -d ' ')"
+
+echo "== 4. the day's orders, WAL archived"
+sql "INSERT INTO orders (ref, total) SELECT 'day-' || g, 2000 + g FROM generate_series(1, 300) g"
+SEG=$(sql "SELECT pg_walfile_name(pg_switch_wal())")
+for _ in $(seq 1 60); do [ "$(sql "SELECT coalesce(last_archived_wal, '') >= '$SEG' FROM pg_stat_archiver")" = t ] && break; sleep 1; done
+check "no WAL file refused by the archive" "0" "$(sql 'SELECT failed_count FROM pg_stat_archiver')"
+check "no half-written file left" "0" "$(find "$DIR/wal" -maxdepth 1 -name '.*.tmp' | wc -l | tr -d ' ')"
+WAITING=$(files "$DIR/wal")
+[ "$WAITING" -gt 0 ] && echo "  ✓ $WAITING WAL file(s) waiting to leave" || { echo "  ✗ no WAL file archived"; FAIL=1; }
+
+echo "== 5. the send fails (bucket out of reach): nothing lost"
+mv "$REMOTE" "$REMOTE.away"
+touch "$REMOTE" # a file where the folder should be: the copy fails
+if bash deploy/wal-ship.sh >/dev/null 2>&1; then echo "  ✗ a failed send said OK"; FAIL=1; else echo "  ✓ the failed send says so (cron log)"; fi
+check "clear WAL still on the server" "$WAITING" "$(files "$DIR/wal")"
+check "sealed files kept for the next minute" "$WAITING" "$(files "$DIR/wal/.out/wal")"
+rm -f "$REMOTE"; mv "$REMOTE.away" "$REMOTE"
+
+echo "== 6. the next minute sends them"
+OUT=$(bash deploy/wal-ship.sh)
+echo "  $OUT"
+check "WAL in the bucket" "$WAITING" "$(files "$REMOTE/wal")"
+check "clear WAL gone from the server" "0" "$(files "$DIR/wal")"
+check "nothing left waiting" "0" "$(files "$DIR/wal/.out/wal")"
+check "a quiet minute says nothing" "" "$(bash deploy/wal-ship.sh)"
+check "the bucket holds only sealed files" "0" "$(find "$REMOTE" -type f ! -name '*.enc' | wc -l | tr -d ' ')"
+EXPECT=$(sql "SELECT count(*) || ' ' || sum(total) FROM orders")
+
+echo "== 7. the server is lost: restore from the bucket alone"
+$PILOTIX_COMPOSE down -v >/dev/null 2>&1
+rm -rf "$DIR/wal" "$DIR/backups"
+dec() { BACKUP_PASSPHRASE="$PASS" openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$1" -pass env:BACKUP_PASSPHRASE; }
+for f in "$REMOTE"/base/*.enc; do dec "$f" | gunzip -c > "$DIR/restore/base/base.tar"; done
+for f in "$REMOTE"/wal/*.gz.enc; do dec "$f" | gunzip -c > "$DIR/restore/wal/$(basename "${f%.gz.enc}")"; done
+cat > "$DIR/restore/start.sh" <<'EOS'
+set -e
+D=/var/lib/postgresql/data
+tar -xf /restore/base/base.tar -C "$D"
+printf "restore_command = 'cp /restore/wal/%%f %%p'\nrecovery_target_action = 'promote'\n" >> "$D/postgresql.auto.conf"
+touch "$D/recovery.signal"
+chown -R postgres:postgres "$D" /restore
+chmod 700 "$D"
+exec docker-entrypoint.sh postgres
+EOS
+docker create --name "$RESTORE" -v "$RESTORE-data:/var/lib/postgresql/data" --entrypoint sh "$IMAGE" /restore/start.sh >/dev/null
+docker cp "$DIR/restore/." "$RESTORE:/restore" >/dev/null
+docker start "$RESTORE" >/dev/null
+for _ in $(seq 1 120); do
+  [ "$(docker exec "$RESTORE" psql -U pilotix -d pilotix -qtAc 'SELECT pg_is_in_recovery()' 2>/dev/null)" = f ] && break; sleep 1
+done
+GOT=$(docker exec "$RESTORE" psql -U pilotix -d pilotix -qtAc "SELECT count(*) || ' ' || sum(total) FROM orders" 2>/dev/null || echo "not restored")
+check "every order back (count, sum of totals)" "$EXPECT" "$GOT"
+check "day orders (only in the WAL sent every minute)" "300" "$(docker exec "$RESTORE" psql -U pilotix -d pilotix -qtAc "SELECT count(*) FROM orders WHERE ref LIKE 'day-%'" 2>/dev/null || echo '?')"
+
+rm -rf "$DIR"
+mkdir -p .staging
+{
+  echo "# WAL sending — rehearsal $(date '+%Y-%m-%d %H:%M') (synthetic data)"
+  echo; echo "Orders at the end: $EXPECT · restored from the bucket alone: $GOT · WAL files sent: $WAITING"
+  echo "Result: $([ $FAIL = 0 ] && echo '**OK**' || echo '**FAILED**')"
+} > .staging/walship-report.md
+[ $FAIL = 0 ] || { echo; echo "WAL SENDING REHEARSAL FAILED"; exit 1; }
+echo; echo "WAL SENDING REHEARSAL OK"

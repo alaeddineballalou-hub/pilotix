@@ -115,6 +115,27 @@ else
   bash deploy/web-cloudflare-only.sh off >/dev/null 2>&1 || true
 fi
 
+# The database's change log sent off the server every minute (deploy/wal-ship.sh, ledger S-07a2): on only once deploy/.env
+# has the 4 BACKUP_… lines of deploy/backup.sh (WAL_OFF=1 there keeps it off). Turning it on or off restarts PostgreSQL
+# once. Written into deploy/.env as PG_ARCHIVE_MODE, so every « docker compose up » (set-email.sh, update.sh › secrets)
+# starts PostgreSQL the same way and never restarts it by surprise.
+mkdir -p /opt/pilotix-wal
+chown 70:70 /opt/pilotix-wal # the postgres user of postgres:16-alpine
+chmod 700 /opt/pilotix-wal
+wal_on=on
+for k in BACKUP_B2_BUCKET BACKUP_B2_KEY_ID BACKUP_B2_KEY BACKUP_PASSPHRASE; do
+  grep -qE "^$k=.+" deploy/.env || wal_on=off
+done
+grep -q '^WAL_OFF=1' deploy/.env && wal_on=off
+if [ "$(grep -E '^PG_ARCHIVE_MODE=' deploy/.env | tail -1 | cut -d= -f2-)" != "$wal_on" ]; then
+  tmp=$(mktemp deploy/.env.XXXXXX)
+  chmod 600 "$tmp"
+  grep -vE '^PG_ARCHIVE_MODE=' deploy/.env > "$tmp" || true
+  printf 'PG_ARCHIVE_MODE=%s\n' "$wal_on" >> "$tmp"
+  mv "$tmp" deploy/.env
+fi
+echo "==> Change log (WAL) off the server every minute: $wal_on"
+
 echo "==> Building and starting (the first time takes 5-10 minutes)"
 # S-15d: the version that goes live (its git sha): the server tags each error with it (Doctor › 30 days)
 export APP_VERSION="$(git -C "$DIR" rev-parse --short=12 HEAD 2>/dev/null || true)"
@@ -175,6 +196,10 @@ echo "==> Daily database backup (03:15, 14 days kept in /opt/pilotix-backups; an
 mkdir -p /opt/pilotix-backups
 cat > /etc/cron.d/pilotix-backup <<CRON
 15 3 * * * root bash $DIR/deploy/backup.sh >> /var/log/pilotix-backup.log 2>&1
+CRON
+# the change log every minute (does nothing while the 4 BACKUP_… lines are missing)
+cat > /etc/cron.d/pilotix-wal <<CRON
+* * * * * root bash $DIR/deploy/wal-ship.sh >> /var/log/pilotix-wal.log 2>&1
 CRON
 
 echo "==> E-mails (the control room's login code, password links, invitations, sign-ups)"

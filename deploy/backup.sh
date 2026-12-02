@@ -49,3 +49,6 @@ for f in "$E" "$K"; do
     rclone/rclone:1 copyto "/data/$(basename "$f")" "b2:$BUCKET/$(basename "$f")" --no-traverse
 done
 echo "Off-site copy: OK (b2:$BUCKET/$(basename "$E"), and the key of the saved secrets)"
+# the physical full copy the change log (WAL) is replayed on, for a restore to any minute (deploy/wal-ship.sh, S-07a2;
+# does nothing while archiving is off)
+bash deploy/wal-ship.sh base

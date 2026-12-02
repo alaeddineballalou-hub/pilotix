@@ -40,9 +40,30 @@ same encryption as `deploy/backup.sh` — no new tool (no WAL-G):
 RPO with it: at most `archive_timeout` + the sending delay — planned 300 s + 60 s on the server, under the 15 min, but
 the rehearsal sends once at the end, so the delay is measured only in S-07a3. Note for S-07a3: `archive_timeout` switches
 the file only when something was written, so on a quiet server the newest WAL sent can be older than 5 min without
-anything being lost (the Doctor compares it with the last write, not with the clock alone). Still to do: S-07a2 (the
-server keeps and sends its WAL and a nightly physical copy — production setup, the owner's yes) and S-07a3 (the Doctor
-shows the age of the newest WAL sent and turns red above 15 min).
+anything being lost (the Doctor compares it with the last write, not with the clock alone). Still to do: S-07a3 (the
+Doctor shows the age of the newest WAL sent and turns red above 15 min).
+
+### On the server (S-07a2: ready on its branch, waits for the owner's yes — it restarts PostgreSQL once)
+
+- `deploy/docker-compose.yml` › postgres: `archive_mode=${PG_ARCHIVE_MODE}`, `archive_timeout=300`, each finished WAL
+  file copied to `/opt/pilotix-wal` (written as `.<name>.tmp`, then renamed, so only whole files are ever sent).
+- `deploy/install.sh` turns it on only when `deploy/.env` has the 4 `BACKUP_…` lines of `deploy/backup.sh` (the same
+  bucket and passphrase as the control room's off-site copy, which keeps its own settings in the database), and writes
+  `PG_ARCHIVE_MODE=on|off` into `deploy/.env` so every `docker compose up` starts PostgreSQL the same way.
+- `deploy/wal-ship.sh` every minute (cron `/etc/cron.d/pilotix-wal`, log `/var/log/pilotix-wal.log`): new WAL files
+  gzipped, sealed, sent to `b2:<bucket>/wal/`, then deleted here; a failed send keeps them and the next minute retries.
+- `deploy/backup.sh` at 03:15, after the `pg_dump`: `wal-ship.sh base` — a physical full copy (`pg_basebackup`) sealed
+  and sent to `b2:<bucket>/base/`; then the bucket's `base/` and `wal/` files older than 8 days are deleted (a restore
+  to any minute of the last 7 days). Only the newest clear full copy stays on the server.
+- Rollback: `WAL_OFF=1` in `deploy/.env`, run `install.sh` (PostgreSQL restarts once); the nightly `pg_dump` and the
+  control room's off-site copy are unchanged either way.
+- Restore: as in the rehearsal above, from `base/pilotix-base-<day>.tar.gz.enc` (decrypt, gunzip, `tar -xf` into the
+  empty data folder) and every `wal/*.gz.enc` after it.
+
+`bash scripts/wal-ship-test.sh` (Docker, synthetic data, ~1 min) runs these pieces as they are — PostgreSQL from
+`deploy/docker-compose.yml`, `wal-ship.sh` every minute and at night, with a folder standing for the bucket — and checks:
+off without the 4 lines; nothing half-written sent; a failed send loses nothing and the next minute sends it; restored
+from the bucket alone, every order is back (2 Dec 2026: ✓, 700/700 orders, 5 WAL files).
 
 ## The day the server is lost (runbook)
 
