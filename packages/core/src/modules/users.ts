@@ -1,4 +1,4 @@
-import { ACCOUNT_LIMITS, ADMIN_LIMITS, CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, ADMIN_LIMITS, SHOP_PAGES_LIMITS, CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { Db, isoOrNull, num, numOrNull } from '../db';
@@ -255,7 +255,7 @@ export const usersProcs = {
     await ctx.db.query('UPDATE profiles SET language=$2 WHERE id=$1', [ctx.session.profile.id, i.language]);
     return { ok: true };
   }),
-  'me.password': proc(null, z.object({ current: z.string().min(1), next: z.string().min(8).max(200) }), async (ctx, i) => {
+  'me.password': proc(null, z.object({ current: z.string().min(1), next: z.string().min(ACCOUNT_LIMITS.passwordMin).max(ACCOUNT_LIMITS.passwordMax) }), async (ctx, i) => {
     const r = (await ctx.db.query('SELECT password_hash FROM profiles WHERE id=$1', [ctx.session.profile.id]))[0];
     if (!r || !(await bcrypt.compare(i.current, r.password_hash))) throw bad('Mot de passe actuel incorrect');
     const weak = passwordProblem(i.next);
@@ -285,7 +285,7 @@ export const usersProcs = {
     return { ok: true };
   }),
   /** My profile: name, phone and picture (the email is the login and never changes). */
-  'me.update': proc(null, z.object({ name: z.string().trim().min(2).max(80), phone: z.string().trim().max(30).nullable().optional(), avatar: z.string().max(400_000).nullable().optional() }), async (ctx, i) => {
+  'me.update': proc(null, z.object({ name: z.string().trim().min(ACCOUNT_LIMITS.nameMin).max(ACCOUNT_LIMITS.nameMax), phone: z.string().trim().max(ACCOUNT_LIMITS.phoneMax).nullable().optional(), avatar: z.string().max(400_000).nullable().optional() }), async (ctx, i) => {
     if (i.avatar && !/^data:image\/(png|jpe?g|webp);base64,/.test(i.avatar)) throw bad('Image invalide');
     const me = ctx.session.profile.id;
     // the phone is the account's (one number = one account, proven by a WhatsApp code on a server): it is not changed
@@ -407,7 +407,7 @@ export const usersProcs = {
       link: null as string | null,
     };
   }),
-  'me.invite': proc(null, z.object({ name: z.string().trim().min(2).max(80), email: z.string().trim().email().max(120) }), async (ctx, i) => {
+  'me.invite': proc(null, z.object({ name: z.string().trim().min(ACCOUNT_LIMITS.nameMin).max(ACCOUNT_LIMITS.nameMax), email: z.string().trim().email().max(120) }), async (ctx, i) => {
     const me = ctx.session.profile.id;
     const em = i.email.toLowerCase();
     if ((await ctx.db.query('SELECT 1 FROM profiles WHERE email=$1', [em])).length) throw bad('Cette personne utilise déjà Pilotix');
@@ -416,7 +416,7 @@ export const usersProcs = {
     return { ok: true };
   }),
   /** Admin: what a friend who subscribes brings (cash and free months). */
-  'referral.rules': proc([], z.object({ cash: z.number().int().min(0).max(1_000_000), months: z.number().int().min(0).max(24) }), async (ctx, i) => {
+  'referral.rules': proc([], z.object({ cash: z.number().int().min(0).max(1_000_000), months: z.number().int().min(0).max(SHOP_PAGES_LIMITS.referralMonthsMax) }), async (ctx, i) => {
     await ctx.db.query(
       "INSERT INTO settings (key, value, updated_by) VALUES ('referral', $1, $2) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now(), updated_by = $2",
       [JSON.stringify({ cash: i.cash, months: i.months }), ctx.session.profile.id],

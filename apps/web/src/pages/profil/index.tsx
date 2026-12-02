@@ -1,7 +1,7 @@
 // "Mon profil" (#/profil/infos | parametres | parrainage | assistants | securite): my name, phone and picture, my app
 // settings, inviting friends to Pilotix (referral), the AI assistants linked to my account, and my password / deleting
 // my account.
-import { LANGUAGES, Language, Profile } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, LANGUAGES, Language, Profile } from '@pilotix/shared';
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { backend, rpc } from '../../lib/backend';
@@ -161,11 +161,11 @@ function Infos({ p }: { p: Profile }) {
       </div>
       <div className="grid2">
         <Field label={t('profil.name')}>
-          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} required />
+          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={ACCOUNT_LIMITS.nameMax} required />
         </Field>
         {backend.kind === 'demo' ? (
           <Field label={t('profil.phone')}>
-            <input type="tel" className="ltr" value={phone} placeholder={t('profil.phonePh')} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" maxLength={30} />
+            <input type="tel" className="ltr" value={phone} placeholder={t('profil.phonePh')} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" maxLength={ACCOUNT_LIMITS.phoneMax} />
           </Field>
         ) : (
           // the account's own number (one number = one account, proven by the WhatsApp code): not changed here
@@ -286,10 +286,10 @@ function Security({ p }: { p: Profile }) {
         </Field>
         <div className="grid2">
           <Field label={t('profil.pwdNew')} hint={t('profil.pwdHint')}>
-            <input type="password" value={nw} minLength={8} onChange={(e) => setNw(e.target.value)} autoComplete="new-password" required />
+            <input type="password" value={nw} minLength={ACCOUNT_LIMITS.passwordMin} onChange={(e) => setNw(e.target.value)} autoComplete="new-password" required />
           </Field>
           <Field label={t('profil.pwdConf')}>
-            <input type="password" value={cf} minLength={8} onChange={(e) => setCf(e.target.value)} autoComplete="new-password" required />
+            <input type="password" value={cf} minLength={ACCOUNT_LIMITS.passwordMin} onChange={(e) => setCf(e.target.value)} autoComplete="new-password" required />
           </Field>
         </div>
         {err && <p className="form-err">{err}</p>}

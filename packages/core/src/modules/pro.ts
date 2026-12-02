@@ -7,7 +7,7 @@
 // partner), and the stores where one of its people has an account of their own (their work before the space). Each
 // store's ad sets are judged as on its Marketing › Marketer page (mkCompute). Counting opens every one of those
 // stores, so the result is kept (pro_stats) and counted again when older than STATS_HOURS.
-import { hasPrice, cleanProProfile, cleanProStats, monthsBetween, NO_PRO_STATS, PRO_NICHES, PRO_PLATFORMS, ProCard, ProStats, proRate } from '@pilotix/shared';
+import { hasPrice, cleanProProfile, cleanProStats, monthsBetween, NO_PRO_STATS, PRO_NICHES, PRO_PLATFORMS, ProCard, ProStats, proRate, SHOP_PAGES_LIMITS } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, isoOrNull, num } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
@@ -127,8 +127,8 @@ function asMarketer(ctx: Ctx) {
 const ProfileIn = z.object({
   niches: z.array(z.enum(PRO_NICHES)).max(4, 'Choisissez 4 niches au plus'),
   platforms: z.array(z.enum(PRO_PLATFORMS)).min(1, 'Choisissez au moins une plateforme').max(5),
-  city: z.string().trim().max(60),
-  bio: z.string().trim().max(300),
+  city: z.string().trim().max(SHOP_PAGES_LIMITS.proCityMax),
+  bio: z.string().trim().max(SHOP_PAGES_LIMITS.proBioMax),
   visible: z.boolean(),
 });
 

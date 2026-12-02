@@ -754,3 +754,4 @@ export * from './createur-limits';
 export * from './platform-shop-limits';
 export * from './platform-settings-limits';
 export * from './platform-tools-limits';
+export * from './shop-pages-limits';

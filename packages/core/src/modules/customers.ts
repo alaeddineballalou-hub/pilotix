@@ -1,4 +1,4 @@
-import { CALL_TEAM, CLIENT_LEVELS, CONF_DONE_BAD, normalizePhone, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE, WILAYAS } from '@pilotix/shared';
+import { CALL_TEAM, CLIENT_LEVELS, CONF_DONE_BAD, normalizePhone, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SHOP_PAGES_LIMITS, SQL_FOLLOW_TO_PREPARE, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { ownRowSql, rowScopeSql } from './agencyscope';
 import { iso, isoOrNull, num, numOrNull, Where } from '../db';
@@ -282,7 +282,7 @@ export const customersProcs = {
    */
   'customers.import': proc(
     [],
-    z.object({ source: z.string().trim().max(120).optional(), rows: z.array(importRow).min(1).max(IMPORT_CUSTOMERS_MAX) }),
+    z.object({ source: z.string().trim().max(SHOP_PAGES_LIMITS.importSourceMax).optional(), rows: z.array(importRow).min(1).max(IMPORT_CUSTOMERS_MAX) }),
     async (ctx, i) => {
       const at = new Date(ctx.now()).toISOString();
       const byPhone = new Map<string, z.output<typeof importRow>>();

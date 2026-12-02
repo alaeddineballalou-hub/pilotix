@@ -1,6 +1,6 @@
 // « Contacter Pilotix »: a store writes to Pilotix, Pilotix answers. The store chooses what it tells; Pilotix sees
 // nothing else of it. Kept in the platform's tables (not in the store's schema).
-import { PLATFORM_TOOLS_LIMITS } from '@pilotix/shared';
+import { PLATFORM_TOOLS_LIMITS, SHOP_PAGES_LIMITS } from '@pilotix/shared';
 import { z } from 'zod';
 import { isoOrNull, num } from '../db';
 import { bad, notFound } from '../rpc';
@@ -30,7 +30,7 @@ export interface SupportMessage {
   createdAt: string;
 }
 
-export const SupportNew = z.object({ subject: z.string().trim().min(2, 'Sujet : au moins 2 lettres').max(120), body: z.string().trim().min(2, 'Message trop court').max(PLATFORM_TOOLS_LIMITS.supportBodyMax) });
+export const SupportNew = z.object({ subject: z.string().trim().min(SHOP_PAGES_LIMITS.supportSubjectMin, 'Sujet : au moins 2 lettres').max(SHOP_PAGES_LIMITS.supportSubjectMax), body: z.string().trim().min(2, 'Message trop court').max(PLATFORM_TOOLS_LIMITS.supportBodyMax) });
 export const SupportReply = z.object({ body: z.string().trim().min(1, 'Message vide').max(PLATFORM_TOOLS_LIMITS.supportBodyMax) });
 
 const THREAD_SELECT = `SELECT th.*, s.name AS shop_name,

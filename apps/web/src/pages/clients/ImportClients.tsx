@@ -4,7 +4,7 @@
 // checked, the levels shown with the shop's own points; then the server writes it in parts of 1,000 lines.
 // Two kinds of file: the list of clients (one line per client, with Livrées, Refusées…), or ALL the orders of the old
 // app (one line per order, with its status): then each client's history is counted here, order by order.
-import { CLIENT_LEVELS, normalizePhone, normalizeScoreRules, scoreClient, WILAYAS, WILAYAS_AR, type ClientLevel } from '@pilotix/shared';
+import { CLIENT_LEVELS, normalizePhone, normalizeScoreRules, scoreClient, WILAYAS, WILAYAS_AR, SHOP_PAGES_LIMITS, type ClientLevel } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -393,7 +393,7 @@ export function ImportClients({ onClose }: { onClose: () => void }) {
     try {
       for (let k = 0; k < data.rows.length; k += PART) {
         const r = await rpc('customers.import', {
-          source: data.file.slice(0, 120),
+          source: data.file.slice(0, SHOP_PAGES_LIMITS.importSourceMax),
           rows: data.rows.slice(k, k + PART),
         });
         sum.added += r.added;

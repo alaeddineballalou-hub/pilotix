@@ -13,7 +13,7 @@ import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { getRaw, setRaw } from './admin';
-import { MARKETING_OWNER, SQL_CONF_CONFIRMED } from '@pilotix/shared';
+import { MARKETING_OWNER, SHOP_PAGES_LIMITS, SQL_CONF_CONFIRMED } from '@pilotix/shared';
 
 export type PromoLang = 'darija' | 'fr' | 'ar';
 export interface PromoSettings {
@@ -64,11 +64,11 @@ export const PromoInput = z.object({
     .string()
     .trim()
     .toUpperCase()
-    .regex(/^[A-Z0-9]{0,4}$/, 'Début du code : 0 à 4 lettres ou chiffres'),
+    .regex(new RegExp(`^[A-Z0-9]{0,${SHOP_PAGES_LIMITS.promoPrefixMax}}$`), 'Début du code : 0 à 4 lettres ou chiffres'),
   kind: z.enum(['pct', 'da']),
-  value: z.number().int().min(1).max(1_000_000),
+  value: z.number().int().min(SHOP_PAGES_LIMITS.promoValueMin).max(SHOP_PAGES_LIMITS.promoValueMax),
   minOrder: z.number().int().min(0).max(10_000_000),
-  days: z.number().int().min(1).max(365),
+  days: z.number().int().min(SHOP_PAGES_LIMITS.promoDaysMin).max(SHOP_PAGES_LIMITS.promoDaysMax),
   lang: z.enum(['darija', 'fr', 'ar']),
   message: Texts,
   follow: Texts,
@@ -76,7 +76,7 @@ export const PromoInput = z.object({
     .string()
     .trim()
     .toUpperCase()
-    .regex(/^[A-Z0-9]{2,12}$/, 'Mot à renvoyer : 2 à 12 lettres'),
+    .regex(new RegExp(`^[A-Z0-9]{${SHOP_PAGES_LIMITS.promoWordMin},${SHOP_PAGES_LIMITS.promoWordMax}}$`), 'Mot à renvoyer : 2 à 12 lettres'),
 });
 
 export async function promoSettings(db: Db): Promise<PromoSettings> {
@@ -531,7 +531,7 @@ export const promoProcs = {
     return { ...s, prefixShown: await prefixOf(ctx.db, s) };
   }),
   'promo.settings.save': proc([...MARKETING_OWNER], PromoInput, async (ctx, i) => {
-    if (i.kind === 'pct' && i.value > 90) throw bad('Remise en % : 90 % au plus');
+    if (i.kind === 'pct' && i.value > SHOP_PAGES_LIMITS.promoPctMax) throw bad('Remise en % : 90 % au plus');
     for (const l of ['darija', 'fr', 'ar'] as const) if (!i.message[l].includes('{code}')) throw bad('Le message doit contenir {code} (le code de la personne)');
     await setRaw(ctx.db, 'promo', i, ctx.session.profile.id);
     return { ok: true };

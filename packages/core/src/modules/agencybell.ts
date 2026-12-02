@@ -1,5 +1,5 @@
 import { Db, num } from '../db';
-import { CONF_TODO, slotAt, type AgencyTask } from '@pilotix/shared';
+import { CONF_TODO, SHOP_PAGES_LIMITS, slotAt, type AgencyTask } from '@pilotix/shared';
 import { z } from 'zod';
 import { bad, Ctx, forbidden, proc } from '../rpc';
 import { getSetting, setSetting } from '../settings';
@@ -145,7 +145,7 @@ const SERVICE: Partial<Record<Group, AgencyTask>> = {
 const METRICS = ['order', 'follow', 'sav'] as const;
 type Metric = (typeof METRICS)[number];
 const PEOPLE = z.array(z.number().int().positive()).max(100);
-const RULE = z.object({ threshold: z.number().int().min(1).max(100000), roles: z.array(z.enum(ROLES)).max(ROLES.length), people: PEOPLE.optional() })
+const RULE = z.object({ threshold: z.number().int().min(SHOP_PAGES_LIMITS.alertThresholdMin).max(SHOP_PAGES_LIMITS.alertThresholdMax), roles: z.array(z.enum(ROLES)).max(ROLES.length), people: PEOPLE.optional() })
   .refine((rule) => rule.roles.length > 0 || !!rule.people?.length);
 const kpiRoles = (metric: Metric): AgencyRole[] => ['admin', 'agent_manager', metric === 'order' ? 'confirmation' : metric === 'follow' ? 'suivi' : 'sav'];
 

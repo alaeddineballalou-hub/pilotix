@@ -11,7 +11,7 @@
 //    last 6 hours every 10 minutes, of the last 2 days every hour, older ones less often, a story only in its 24 hours)
 //    and the followers once a day
 //  - a post open on the screen (cm.plan.fresh): its numbers asked from Meta at once, and again while it stays open
-import { DzEventKey, dzEvents, nextSlot } from '@pilotix/shared';
+import { DzEventKey, dzEvents, nextSlot, SHOP_PAGES_LIMITS } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num, numOrNull } from '../db';
 import { bad, Ctx, proc } from '../rpc';
@@ -313,7 +313,7 @@ export const cmSocialProcs = {
   }),
 
   /** The administrator's answer to a post waiting for a yes: planned, or back to its writer with a word. */
-  'cm.plan.review': proc([], z.object({ id, approve: z.boolean(), note: z.string().trim().max(300).default('') }), async (ctx, i) => {
+  'cm.plan.review': proc([], z.object({ id, approve: z.boolean(), note: z.string().trim().max(SHOP_PAGES_LIMITS.socialReviewNoteMax).default('') }), async (ctx, i) => {
     const r = await getRow(ctx.db, i.id);
     if (r.status !== 'review') throw bad('Ce post n’attend plus de validation.');
     if (i.approve) {

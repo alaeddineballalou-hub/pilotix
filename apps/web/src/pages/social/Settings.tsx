@@ -7,6 +7,7 @@ import { useRpc } from '../../lib/query';
 import { Card, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { toast } from '../../ui/toast';
 import { SaveBar } from '../ai/agent';
+import { SHOP_PAGES_LIMITS } from '@pilotix/shared';
 
 type S = Out<'cm.plan.settings'>;
 /** Saturday first (Algeria's week): 6, 0, 1 … 5 */
@@ -94,7 +95,7 @@ export function Settings() {
           </span>
         </label>
         {f.firstComment.on && (
-          <input type="text" className="ss-fc" dir="auto" value={f.firstComment.text} maxLength={500} aria-label={t('social.set.fc')} onChange={(e) => setF({ ...f, firstComment: { ...f.firstComment, text: e.target.value } })} />
+          <input type="text" className="ss-fc" dir="auto" value={f.firstComment.text} maxLength={SHOP_PAGES_LIMITS.socialFirstCommentMax} aria-label={t('social.set.fc')} onChange={(e) => setF({ ...f, firstComment: { ...f.firstComment, text: e.target.value } })} />
         )}
       </Card>
       <SaveBar dirty={dirty} busy={busy} onSave={() => void save()} label={t('social.set.save')} />

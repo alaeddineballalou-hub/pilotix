@@ -13,6 +13,7 @@ import { bellSound, BellSound, unlockAudio } from '../../lib/sound';
 import { useMedia } from '../../lib/useMedia';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Back, Switch } from '../admin/Notifications';
+import { SHOP_PAGES_LIMITS } from '@pilotix/shared';
 import '../admin/notifications.css';
 
 type Data = Out<'agency.notify.get'>;
@@ -52,7 +53,7 @@ const PHONES: Phone[] = ['work', 'always', 'never'];
 const sameRule = (a: Rule, b: Rule) => a.on === b.on && a.phone === b.phone && [...a.roles].sort().join() === [...b.roles].sort().join() && [...a.people].sort().join() === [...b.people].sort().join();
 const sameKpi = (a: KpiRule | null | undefined, b: KpiRule | null | undefined) =>
   !a || !b ? !a === !b : a.threshold === b.threshold && [...a.roles].sort().join() === [...b.roles].sort().join() && [...(a.people ?? [])].sort().join() === [...(b.people ?? [])].sort().join();
-const kpiOk = (r: KpiRule | null) => !r || (Number.isInteger(r.threshold) && r.threshold >= 1 && r.threshold <= 100000 && (r.roles.length > 0 || !!r.people?.length));
+const kpiOk = (r: KpiRule | null) => !r || (Number.isInteger(r.threshold) && r.threshold >= SHOP_PAGES_LIMITS.alertThresholdMin && r.threshold <= SHOP_PAGES_LIMITS.alertThresholdMax && (r.roles.length > 0 || !!r.people?.length));
 
 export function AgencyNotifications() {
   const { t } = useTranslation();
@@ -424,8 +425,8 @@ function KpiDetail(p: { row: KpiRow; rule: KpiRule | null; people: Data['people'
                 className="in px-nt-num"
                 type="number"
                 inputMode="numeric"
-                min={1}
-                max={100000}
+                min={SHOP_PAGES_LIMITS.alertThresholdMin}
+                max={SHOP_PAGES_LIMITS.alertThresholdMax}
                 aria-label={t('anotifs.threshold')}
                 value={r.threshold || ''}
                 onChange={(e) => p.onEdit({ ...r, threshold: Number(e.target.value) })}

@@ -3,7 +3,7 @@
 // label, the landing page, the livreur's route sheet) — changing as they are typed. Only the boutique's owner changes
 // its name and logo (boutiques.save). Its link (pilotix.online/<link>/…) was chosen when the boutique was made and never
 // changes: it is shown, locked.
-import type { Boutique } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, type Boutique } from '@pilotix/shared';
 import { DragEvent, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { backend, serverUrl } from '../../lib/backend';
@@ -197,7 +197,7 @@ function Editor({ b }: { b: Boutique }) {
 
         <label className="bqp-field">
           <span className="lab">{t('boutiques.name')}</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off" />
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={ACCOUNT_LIMITS.storeNameMax} autoComplete="off" />
           <span className="bqp-hint">{t('boutiques.nameHint')}</span>
         </label>
 

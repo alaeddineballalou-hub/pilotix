@@ -11,7 +11,7 @@
 // post may get its first comment right after it goes out. When the shop asks for it (Réglages), a marketer's post waits
 // for the administrator's yes ('review') before it is planned. The rest of the manager (results, « Fill my week »,
 // « Post again », moving a post, the settings) is in ./cmsocial.ts.
-import { SCORE_KEYS, ScoreKey, Slot } from '@pilotix/shared';
+import { SCORE_KEYS, ScoreKey, SHOP_PAGES_LIMITS, Slot } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc, publicApi } from '../rpc';
@@ -31,7 +31,7 @@ export type PlanLang = (typeof PLAN_LANGS)[number];
 export const PLAN_KINDS = ['post', 'story'] as const;
 export type PlanKind = (typeof PLAN_KINDS)[number];
 /** Meta's limits (Instagram's are the smaller ones), the photos of one post, a video (an Instagram Reel's) */
-export const PLAN_LIMITS = { photos: 10, igCaption: 2200, fbCaption: 5000, hashtags: 30, mentions: 20, videoBytes: 300 * 1024 * 1024, videoMin: 3, videoMax: 15 * 60, storyVideoMax: 60, firstComment: 500 } as const;
+export const PLAN_LIMITS = { photos: 10, igCaption: 2200, fbCaption: 5000, hashtags: 30, mentions: 20, videoBytes: 300 * 1024 * 1024, videoMin: 3, videoMax: 15 * 60, storyVideoMax: 60, firstComment: SHOP_PAGES_LIMITS.socialFirstCommentMax } as const;
 /** a video is sent in pieces of this size (under Cloudflare's 100 MB per request, quick to send again on a weak line) */
 export const VIDEO_CHUNK = 8 * 1024 * 1024;
 export const VIDEO_TYPES = ['video/mp4', 'video/quicktime'] as const;
@@ -373,7 +373,7 @@ export function demoCaption(lang: PlanLang, p: { name: string; price: number } |
 
 const CaptionInput = z.object({
   productId: id.nullable().default(null),
-  idea: z.string().max(500).default(''),
+  idea: z.string().max(SHOP_PAGES_LIMITS.socialIdeaMax).default(''),
   lang: z.enum(PLAN_LANGS).default('darija'),
   channels: z.array(z.enum(PLAN_CHANNELS)).max(2).default(['facebook', 'instagram']),
   /** the text already there: the AI makes it better instead of starting again */

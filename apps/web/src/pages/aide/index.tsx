@@ -10,6 +10,7 @@ import { Card, ErrorBox, Field, Icon, Loading } from '../../ui/kit';
 import { toast } from '../../ui/toast';
 import '../platform/platform.css';
 import { ExtensionHelp } from './videos';
+import { PLATFORM_TOOLS_LIMITS, SHOP_PAGES_LIMITS } from '@pilotix/shared';
 
 interface Thread {
   id: number;
@@ -131,13 +132,13 @@ function NewMessage({ onSent }: { onSent: (id: number) => void }) {
     <Card title={t('shop.aide.new')}>
       <p className="small muted">{t('shop.aide.privacy')}</p>
       <Field label={t('shop.aide.subject')}>
-        <input maxLength={120} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={t('shop.aide.subjectPh')} />
+        <input maxLength={SHOP_PAGES_LIMITS.supportSubjectMax} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={t('shop.aide.subjectPh')} />
       </Field>
       <Field label={t('shop.aide.message')}>
-        <textarea rows={6} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} placeholder={t('shop.aide.messagePh')} />
+        <textarea rows={6} maxLength={PLATFORM_TOOLS_LIMITS.supportBodyMax} value={body} onChange={(e) => setBody(e.target.value)} placeholder={t('shop.aide.messagePh')} />
       </Field>
       <div className="row" style={{ justifyContent: 'flex-end' }}>
-        <button type="button" className="btn primary" disabled={subject.trim().length < 2 || body.trim().length < 2 || send.isPending} onClick={() => send.mutate()}>
+        <button type="button" className="btn primary" disabled={subject.trim().length < SHOP_PAGES_LIMITS.supportSubjectMin || body.trim().length < 2 || send.isPending} onClick={() => send.mutate()}>
           <Icon name="send" /> {t('shop.aide.send')}
         </button>
       </div>
@@ -184,7 +185,7 @@ function Conversation({ id }: { id: number }) {
         <div ref={end} />
       </div>
       <div className="pp-reply">
-        <textarea rows={3} maxLength={5000} value={body} placeholder={t('shop.aide.replyPh')} onChange={(e) => setBody(e.target.value)} />
+        <textarea rows={3} maxLength={PLATFORM_TOOLS_LIMITS.supportBodyMax} value={body} placeholder={t('shop.aide.replyPh')} onChange={(e) => setBody(e.target.value)} />
         <button type="button" className="btn primary" disabled={!body.trim() || reply.isPending} onClick={() => reply.mutate()}>
           <Icon name="send" /> {t('shop.aide.send')}
         </button>

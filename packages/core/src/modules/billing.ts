@@ -3,6 +3,7 @@
 // The amount is the plan's (never the screen's). One claim waits at a time; the store keeps working meanwhile (nothing
 // changes in its lock). The control room checks it (platform/procs.ts › p.claims.*); see platform/claims.ts.
 import { z } from 'zod';
+import { SHOP_PAGES_LIMITS } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx, proc } from '../rpc';
 import { CLAIM_COLUMNS, CLAIM_METHODS, CLAIM_PHOTO_MAX, CLAIM_PHOTO_RE, claimAmount, claimRow } from '../platform/claims';
@@ -62,7 +63,7 @@ export const billingProcs = {
     z.object({
       months: z.union([z.literal(1), z.literal(12)]),
       method: z.enum(CLAIM_METHODS),
-      reference: z.string().trim().max(120).optional(),
+      reference: z.string().trim().max(SHOP_PAGES_LIMITS.claimReferenceMax).optional(),
       photo: z.string().max(CLAIM_PHOTO_MAX, 'Photo trop lourde : prenez-la plus petite').regex(CLAIM_PHOTO_RE, 'Ajoutez la photo du reçu (une image)'),
     }),
     async (ctx, i) => {

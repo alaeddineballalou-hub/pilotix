@@ -9,7 +9,7 @@
 //
 // On a server with one shop (and in the in-browser preview before the platform's tables exist) the only boutique is
 // this shop: its name and logo are its settings, its link the landing pages' « Lien des pages ».
-import type { Boutique } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, type Boutique } from '@pilotix/shared';
 import { z } from 'zod';
 import type { Db } from '../db';
 import { num } from '../db';
@@ -114,7 +114,7 @@ export const SLUG_LOCKED = 'Le lien d’une boutique ne change jamais : il est c
 
 const SaveIn = z.object({
   id: z.number().int().min(0),
-  name: z.string().trim().min(2, 'Nom : au moins 2 lettres').max(80),
+  name: z.string().trim().min(ACCOUNT_LIMITS.storeNameMin, 'Nom : au moins 2 lettres').max(ACCOUNT_LIMITS.storeNameMax),
   /** its link, as it is (the link never changes: another one is refused) */
   slug: z.string().trim().toLowerCase().max(60).optional(),
   /** undefined: unchanged; null: no logo */

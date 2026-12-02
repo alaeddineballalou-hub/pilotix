@@ -5,7 +5,7 @@
 //   Pilotix, its profile (niches, platforms, city, a few lines), its card as the stores see it (#/comptepro);
 // - the public page (#/pro, #/pro/MK-7K2Q): the same cards, open to everyone, no invite (sign in first);
 // - in a store, its own marketer: « Passer Pro » opens a marketer space of their own (banner.tsx).
-import { NO_PRO_PROFILE, PRO_NICHES, PRO_PLATFORMS, ProCard, ProNiche, ProPlatform, ProProfile } from '@pilotix/shared';
+import { NO_PRO_PROFILE, PRO_NICHES, PRO_PLATFORMS, ProCard, ProNiche, ProPlatform, ProProfile, SHOP_PAGES_LIMITS } from '@pilotix/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrandBig } from '../../layout/PxWordmark';
@@ -265,10 +265,10 @@ function ProMe({ d }: { d: Out<'agency.pro.me'> }) {
             </span>
           </Field>
           <Field label={t('pro.card.city')}>
-            <input value={f.city} maxLength={60} onChange={(e) => setF({ ...f, city: e.target.value })} placeholder={t('pro.me.cityPh')} />
+            <input value={f.city} maxLength={SHOP_PAGES_LIMITS.proCityMax} onChange={(e) => setF({ ...f, city: e.target.value })} placeholder={t('pro.me.cityPh')} />
           </Field>
           <Field label={t('pro.me.bio')} hint={t('pro.me.bioHint', { n: 300 - f.bio.length })}>
-            <textarea rows={3} maxLength={300} value={f.bio} onChange={(e) => setF({ ...f, bio: e.target.value })} placeholder={t('pro.me.bioPh')} />
+            <textarea rows={3} maxLength={SHOP_PAGES_LIMITS.proBioMax} value={f.bio} onChange={(e) => setF({ ...f, bio: e.target.value })} placeholder={t('pro.me.bioPh')} />
           </Field>
           <label className="row" style={{ gap: 8, alignItems: 'center' }}>
             <input type="checkbox" checked={f.visible} onChange={(e) => setF({ ...f, visible: e.target.checked })} /> {t('pro.me.visible')}

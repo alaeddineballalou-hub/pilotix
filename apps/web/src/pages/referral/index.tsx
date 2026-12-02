@@ -10,6 +10,7 @@ import { PATHS } from '../../lib/route';
 import { useSession } from '../../lib/session';
 import { Card, Empty, ErrorBox, Field, Icon, Kpi, Kpis, Loading, Tabs } from '../../ui/kit';
 import type { PageProps } from '../registry';
+import { ACCOUNT_LIMITS, SHOP_PAGES_LIMITS } from '@pilotix/shared';
 import './referral.css';
 
 export function Parrainage({ sub }: PageProps) {
@@ -160,7 +161,7 @@ function ReferralPanel() {
           <h2>{t('profil.invite')}</h2>
           <div className="grid2">
             <Field label={t('profil.invName')}>
-              <input value={nm} onChange={(e) => setNm(e.target.value)} required minLength={2} />
+              <input value={nm} onChange={(e) => setNm(e.target.value)} required minLength={ACCOUNT_LIMITS.nameMin} />
             </Field>
             <Field label={t('profil.invEmail')}>
               <input type="email" className="ltr" value={em} onChange={(e) => setEm(e.target.value)} required />
@@ -187,7 +188,7 @@ function ReferralPanel() {
               <input type="number" min={0} step={100} className="ltr" value={R.cash} onChange={(e) => setRc({ ...R, cash: e.target.value })} />
             </Field>
             <Field label={t('profil.rulesMonths')}>
-              <input type="number" min={0} max={24} className="ltr" value={R.months} onChange={(e) => setRc({ ...R, months: e.target.value })} />
+              <input type="number" min={0} max={SHOP_PAGES_LIMITS.referralMonthsMax} className="ltr" value={R.months} onChange={(e) => setRc({ ...R, months: e.target.value })} />
             </Field>
           </div>
           <div className="row end">
@@ -283,11 +284,11 @@ function PromoSettings() {
               <option value="da">{t('referral.promo.da')}</option>
             </select>,
           )}
-          {row(t('referral.promo.value'), <input type="number" className="ltr" min={1} max={f.kind === 'pct' ? 90 : 1_000_000} value={f.value} onChange={(e) => set({ value: Math.max(0, Math.round(Number(e.target.value) || 0)) })} />, f.kind === 'pct' ? '%' : 'DA')}
+          {row(t('referral.promo.value'), <input type="number" className="ltr" min={SHOP_PAGES_LIMITS.promoValueMin} max={f.kind === 'pct' ? SHOP_PAGES_LIMITS.promoPctMax : SHOP_PAGES_LIMITS.promoValueMax} value={f.value} onChange={(e) => set({ value: Math.max(0, Math.round(Number(e.target.value) || 0)) })} />, f.kind === 'pct' ? '%' : 'DA')}
           {row(t('referral.promo.min'), <input type="number" className="ltr" min={0} step={100} value={f.minOrder} onChange={(e) => set({ minOrder: Math.max(0, Math.round(Number(e.target.value) || 0)) })} />, t('referral.promo.minHint'))}
-          {row(t('referral.promo.days'), <input type="number" className="ltr" min={1} max={365} value={f.days} onChange={(e) => set({ days: Math.max(1, Math.round(Number(e.target.value) || 90)) })} />, t('referral.promo.daysHint'))}
-          {row(t('referral.promo.prefix'), <input className="ltr" maxLength={4} value={f.prefix} placeholder={f.prefixShown} onChange={(e) => set({ prefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />, t('referral.promo.prefixHint', { ex: `${f.prefix || f.prefixShown}-7K3P` }))}
-          {row(t('referral.promo.word'), <input className="ltr" maxLength={12} value={f.word} onChange={(e) => set({ word: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />, t('referral.promo.wordHint'))}
+          {row(t('referral.promo.days'), <input type="number" className="ltr" min={SHOP_PAGES_LIMITS.promoDaysMin} max={SHOP_PAGES_LIMITS.promoDaysMax} value={f.days} onChange={(e) => set({ days: Math.max(1, Math.round(Number(e.target.value) || 90)) })} />, t('referral.promo.daysHint'))}
+          {row(t('referral.promo.prefix'), <input className="ltr" maxLength={SHOP_PAGES_LIMITS.promoPrefixMax} value={f.prefix} placeholder={f.prefixShown} onChange={(e) => set({ prefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />, t('referral.promo.prefixHint', { ex: `${f.prefix || f.prefixShown}-7K3P` }))}
+          {row(t('referral.promo.word'), <input className="ltr" maxLength={SHOP_PAGES_LIMITS.promoWordMax} value={f.word} onChange={(e) => set({ word: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />, t('referral.promo.wordHint'))}
         </div>
         <p className="muted small">{t('referral.promo.rulesNote')}</p>
       </Card>

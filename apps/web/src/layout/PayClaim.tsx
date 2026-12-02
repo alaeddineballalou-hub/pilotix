@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { da, dateOnly } from '../lib/format';
 import { useAction, useRpc } from '../lib/query';
 import { Field, Icon } from '../ui/kit';
+import { SHOP_PAGES_LIMITS } from '@pilotix/shared';
 
 const METHODS = ['baridimob', 'ccp', 'virement'] as const;
 const MAX_SIDE = 1280;
@@ -125,7 +126,7 @@ export function PayClaim() {
           </select>
         </Field>
         <Field label={t('shop.claim.reference')} hint={t('shop.claim.referenceHint')}>
-          <input dir="ltr" maxLength={120} value={reference} onChange={(e) => setReference(e.target.value)} />
+          <input dir="ltr" maxLength={SHOP_PAGES_LIMITS.claimReferenceMax} value={reference} onChange={(e) => setReference(e.target.value)} />
         </Field>
       </div>
       <Field label={t('shop.claim.photo')} hint={t('shop.claim.photoHint')}>

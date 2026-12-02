@@ -5,7 +5,7 @@
 // its score out of 10, its first comment, its day and hour (the shop's fixed times, its best hours from its orders).
 // Pilotix posts it then (the 'cm-plan' job), or at once; a post that went out can be deleted everywhere, its Facebook
 // text changed, and « Post again ». A post is dragged to another day; « Fill my week » prepares a week of drafts.
-import { DzEvent, dzEvents, nextSlot, postScore, SCORE_FIX, ScoreKey } from '@pilotix/shared';
+import { DzEvent, dzEvents, nextSlot, postScore, SCORE_FIX, ScoreKey, SHOP_PAGES_LIMITS } from '@pilotix/shared';
 import { DragEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { backend, Out, rpc } from '../../lib/backend';
@@ -1228,7 +1228,7 @@ function useEditor(start: Draft, data: ListOut, onDone: () => void, onOpen: (p: 
         </label>
         {!out && !going && (
           <div className="pl-ai">
-            <input type="text" value={d.idea} maxLength={500} placeholder={t('social.plan.ed.ideaPh')} aria-label={t('social.plan.ed.idea')} onChange={(e) => set({ idea: e.target.value })} />
+            <input type="text" value={d.idea} maxLength={SHOP_PAGES_LIMITS.socialIdeaMax} placeholder={t('social.plan.ed.ideaPh')} aria-label={t('social.plan.ed.idea')} onChange={(e) => set({ idea: e.target.value })} />
             <select aria-label={t('social.plan.ed.lang')} value={d.lang} onChange={(e) => set({ lang: e.target.value as Lang })}>
               {(['darija', 'fr', 'ar'] as Lang[]).map((l) => (
                 <option key={l} value={l}>
@@ -1336,7 +1336,7 @@ function useEditor(start: Draft, data: ListOut, onDone: () => void, onOpen: (p: 
         <Icon name="checkcircle" />
         {t('social.plan.ed.approve')}
       </button>
-      {note !== null && <input className="pl-noteinp" type="text" dir="auto" autoFocus value={note} maxLength={300} placeholder={t('social.plan.ed.notePh')} aria-label={t('social.plan.ed.notePh')} onChange={(e) => setNote(e.target.value)} />}
+      {note !== null && <input className="pl-noteinp" type="text" dir="auto" autoFocus value={note} maxLength={SHOP_PAGES_LIMITS.socialReviewNoteMax} placeholder={t('social.plan.ed.notePh')} aria-label={t('social.plan.ed.notePh')} onChange={(e) => setNote(e.target.value)} />}
       <button type="button" className={`btn${busy === 'back' ? ' busy' : ''}`} disabled={!!busy} onClick={() => void sendBack()}>
         <Icon name="undo" />
         {note === null ? t('social.plan.ed.sendBack') : t('social.plan.ed.sendBackGo')}

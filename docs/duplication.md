@@ -591,8 +591,28 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   and bucket 63 (64). Not zod limits, not moved: `OffsiteBox`, `OtpBox`, `CloudflareBox` (saved through `apps/server`:
   patterns and `slice`), the 6-digit codes of `Totp` / `index` (a pattern), `Credits` (`p.credits.save` takes any config;
   its `min={0}` floors stay).
-- Still hand-written (task C-06f2b2b2b2b2b5): the other pages; each is checked against its procedure's zod schema page
-  by page.
+- ~~The other pages (`web/pages/aide`, `boutiques`, `pro`, `profil`, `referral`, `agency/Notifications`,
+  `clients/ImportClients`, `social/*`, `layout/PayClaim`)~~ **done (C-06f2b2b2b2b2b5)**: Aide's subject 2–120 (its message
+  reads `PLATFORM_TOOLS_LIMITS.supportBodyMax`), Pro's city 60 and bio 300, the referral's free months 0–24, a promo code's
+  discount 1–1 000 000 (90 for a %), its days 1–365, the code's start 4 and the word to send back 2–12, an agency's alert
+  threshold 1–100 000, the clients import's source 120, « J'ai payé »'s reference 120, the social planner's idea 500, first
+  comment 500 and reviewer's note 300 live once in `shared/shop-pages-limits.ts › SHOP_PAGES_LIMITS`; the profile's name
+  2–80 and phone 30, the new password 8–200, a referral invite's name 2–80 and a boutique's name 2–80 read
+  `ACCOUNT_LIMITS` (same rule as sign-up). Read by `core/platform/support.ts › SupportNew`, `core/modules/pro.ts ›
+  ProfileIn`, `users.ts` (`me.update`, `me.password`, `me.invite`, `referral.rules`), `promo.ts › PromoInput` (its two
+  patterns are built from the limits) and the 90 % check of `promo.settings.save`, `agencybell.ts › RULE`,
+  `customers.ts › customers.import`, `billing.ts › billing.claim`, `cmplan.ts` (`CaptionInput`, `PLAN_LIMITS.firstComment`),
+  `cmsocial.ts › cm.plan.review`, `boutiques.ts › SaveIn` and those pages (attributes, `kpiOk`, the import's cut, Aide's
+  send button). Same limits; pinned by `core/test/shoppageslimits.test.ts` (also passes on the schemas before the
+  change). **Differs, kept (web narrower than the server; no merchant change):** the agency / marketer code boxes stop at 10
+  (`agences/index.tsx`) and 12 (`agency/index.tsx`) while `partners.find` / `agency.find › code` take 4–20 (codes look like
+  « AG-7K2Q »); the livreur's note in Tournée stops at 500 (`tournee/Phone.tsx`) while `orders.setFollow › note` takes
+  1000; the clients import cuts a name at 120 (`ImportClients.tsx`) while `customers.import › name` takes 300. Not
+  repeated by a box, not moved: `referral.rules › cash` 1 000 000, `promo › minOrder` 10 000 000, `me.invite › email` 120
+  (`ACCOUNT_LIMITS.emailMax` is 200: kept apart), `boutiques.save › slug` 60. Not limits: the dates' `min` / `max`
+  (`dashboard/board`, `layout/AllBoutiques`, `social/Planner`), `Welcome`'s progress bar, `ImportClients`' row slider,
+  the `min={0}` floors and the planner's caption boxes (they already read the server's `cm.plan.list › limits`).
+  With this row, every web form limit that repeats a server zod limit reads one constant (C-06f closed).
 
 ## 9. Couriers and geography
 
