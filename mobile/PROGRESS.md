@@ -207,3 +207,8 @@ The owner: « my teams need it urgently », « follow all Apple rules » (reel o
 - Before Apple's public review (the owner decides, website changes): no Google button in the iPhone app (rule 4.8) or
   add Sign in with Apple; no plans, prices or payments in the iPhone app (3.1.1); no « bientôt » screens (2.1); a review
   account that works with sample data (2.1); account deletion easy to find (5.1.1); support + privacy links.
+- First pictures (2 Dec 2026, iPhone test 3, branch `artifact-ios-pictures`): the app runs on iPhone SE (3rd gen),
+  iPhone 17 and iPhone 17 Pro Max simulators; the pages sit between the bars on navy. The live website still shows the
+  Android « Nouvelle app Pilotix à installer » sheet on the iPhone until this branch's `lib/appUpdate.ts` is deployed.
+  The Pro Max opened the backup door (direct.pilotix.online) on GitHub's Mac: check which door a real iPhone opens.
+  The artifacts of GitHub's storage can't be downloaded from Claude's cloud (its proxy): read the pictures branch.
