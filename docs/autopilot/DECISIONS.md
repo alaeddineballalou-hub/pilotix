@@ -232,7 +232,7 @@ The next run applies it.
 - Answer: A — the order form counts reserved stock like everywhere else (RESERVED, active depots). 2 Dec 2026 09:02 (the owner on the Development Pilotix page)
 
 ### D21 — The plan simulator and Paie count an upsell differently (money)
-- Status: reopened (2 Dec 2026, see D23)
+- Status: closed (replaced by D23, answered A on 2 Dec 2026)
 - Holds: — (nothing waits; found by C-08, `docs/duplication.md` §5)
 - Why it needs you: when you build a payment plan, the simulator shows what an agent will earn; Paie computes what is
   really paid. For two kinds of upsell they disagree. **What is paid today is Paie's way.** Examples:
@@ -245,7 +245,7 @@ The next run applies it.
 - Answer: A — the simulator shows Paie's way; nothing paid changes. 2 Dec 2026 09:02 (the owner on the Development Pilotix page)
 
 ### D22 — Dépôt agents and the management plans
-- Status: reopened (2 Dec 2026, see D24)
+- Status: closed (replaced by D24, answered A on 2 Dec 2026)
 - Holds: — (nothing waits; found by P0-03 / C-08)
 - Why it needs you: Paie pays dépôt agents (each order they prepare). But the management plans (Management › Plans de
   paiement, bonus rules) can only be given to a confirmation, suivi or manager agent: a dépôt-only agent is refused
@@ -256,7 +256,7 @@ The next run applies it.
 - Answer: A — dépôt agents can get a management plan and bonus rules like the others. 2 Dec 2026 09:02 (the owner on the Development Pilotix page)
 
 ### D23 — D21 asked again, corrected: two pay systems count an upsell differently (money)
-- Status: open
+- Status: closed
 - Holds: D21-a
 - Why it needs you again: D21 said the plan simulator only shows numbers. **That was wrong** (found 2 Dec 2026 before
   changing anything): the same function also computes the real amounts of the **management plans** (Management › Plans de
@@ -273,7 +273,7 @@ The next run applies it.
 - Answer: A — keep both as they are (two systems, two rules; the screens say which); no amount changes. 2 Dec 2026 09:30 (the owner on the Development Pilotix page)
 
 ### D24 — D22 asked again, corrected: dépôt agents are already paid (nothing is broken)
-- Status: open
+- Status: closed
 - Holds: D22-a
 - Why it needs you again: D22 said dépôt agents could not get a management plan « although Paie pays them ». Checked
   before changing anything (2 Dec 2026): the management plans for agents (Management › Plans de paiement › an agent) are
