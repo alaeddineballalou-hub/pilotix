@@ -12,6 +12,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes } from 'node:crypto';
 import IORedis from 'ioredis';
 import { REGISTRY } from '@pilotix/core';
+import { config } from './config';
 
 const H = 3_600_000;
 const D = 24 * H;
@@ -360,7 +361,8 @@ export function noteRequestWho(shop: string, person: string) {
   const st = requestStore.getStore();
   if (!st) return;
   st.shop = shop;
-  st.who = createHash('sha256').update(person).digest('hex').slice(0, 12);
+  // salted with the server's own secret: the fingerprint cannot be turned back into the ids (S-15d review)
+  st.who = createHash('sha256').update(`${config.jwtSecret}:who:${person}`).digest('hex').slice(0, 12);
 }
 export const currentRequestWho = (): { shop?: string; who?: string } => {
   const st = requestStore.getStore();

@@ -123,11 +123,14 @@ export interface Hist {
 export const HIST_DAYS = 30;
 const MAX_HIST = 300;
 const HIST_SHOPS = 50;
-const HIST_PEOPLE = 100;
+const HIST_PEOPLE = 50;
 const MAX_VERSIONS = 60;
 
 /** The version live on this server: the deploy's sha (deploy/install.sh › APP_VERSION), else the package's. */
 export const liveVersion = () => (process.env.APP_VERSION || process.env.GIT_SHA || process.env.npm_package_version || '3.0.0').slice(0, 40);
+/** A git sha (short or full): only such a version can make errors « new » (S-15d review). */
+const isSha = (v: string) => /^[0-9a-f]{7,40}$/.test(v);
+/** Like the 24 h groups (keyOf): numbers blurred, the first 160 characters, but all shops together. */
 const histKeyOf = (level: string, source: string, message: string) => `${level}|${source}|${message.replace(/\d+/g, '#').slice(0, 160)}`;
 
 /** The failed runs counted per day are kept 8 days (today and the week before). */
@@ -232,10 +235,16 @@ export class DoctorState {
     }
   }
 
-  /** S-15d: another version ran before this one (with only one version known, nothing is « new since the update »). */
+  /**
+   * S-15d: another version ran before this one (with only one version known, nothing is « new since the update »).
+   * Only a git sha counts (deploy/install.sh bakes it into the image): a server started without it (« 3.0.0 », a test
+   * copy) never makes the errors « new » (S-15d review). Known limit: after going back to an older version (A → B → A),
+   * A's first start is the older one, so its errors are not « new » again.
+   */
   private hadEarlierVersion(): boolean {
+    if (!isSha(this.version)) return false;
     const mine = this.versions.get(this.version) ?? this.startedAt;
-    for (const [v, at] of this.versions) if (v !== this.version && at < mine) return true;
+    for (const [v, at] of this.versions) if (v !== this.version && isSha(v) && at < mine) return true;
     return false;
   }
 
@@ -268,24 +277,31 @@ export class DoctorState {
   }
 
   /**
-   * S-15d: the alert « new errors since the update / came back after Résolu » (errors only, not warnings): red when
-   * there is one, so it goes out by e-mail and WhatsApp (P0-07).
+   * S-15d: the alert « new errors since the update / came back after Résolu » (errors only, not warnings): red while
+   * one of them appeared (or came back) in the last 24 h, so it goes out by e-mail and WhatsApp (P0-07, at most every
+   * 6 h); after that amber, still listed, no more messages (S-15d review: no alert for days for one error).
    */
   newErrorsItem(now = Date.now()): DoctorItem {
-    const all = this.history30(now).filter((g) => g.level === 'error');
-    const fresh = all.filter((g) => g.isNew);
-    const back = all.filter((g) => g.cameBack);
-    const list: DoctorLine[] = [...fresh, ...back].slice(0, 5).map((g) => ({ label: `${g.isNew ? 'Nouvelle' : 'Revenue après Résolu'} · ${g.message.slice(0, 90)}`, n: g.count, unit: 'n' as const }));
+    const hs = [...this.history.values()].filter((h) => h.level === 'error' && now - h.lastAt < HIST_DAYS * D);
+    const fresh = hs.filter((h) => this.isNew(h));
+    const back = hs.filter((h) => h.backAt !== null);
+    const recent = fresh.some((h) => now - h.firstAt < D) || back.some((h) => now - (h.backAt as number) < D);
+    const list: DoctorLine[] = [...fresh, ...back].slice(0, 5).map((h) => ({ label: `${this.isNew(h) ? 'Nouvelle' : 'Revenue après Résolu'} · ${h.message.slice(0, 90)}`, n: h.count, unit: 'n' as const }));
     return {
       id: 'errorsNew',
-      level: fresh.length || back.length ? 'bad' : 'ok',
+      level: recent ? 'bad' : fresh.length || back.length ? 'warn' : 'ok',
       area: 'code',
       params: { fresh: fresh.length, back: back.length, version: this.version.slice(0, 12) },
       ...(list.length ? { list } : {}),
     };
   }
 
-  /** S-15d: « Résolu » on the new / come-back errors: they are no longer new; seen again, they come back. */
+  /** S-15d: « Résolu » on the alert errorsNew: only the new and come-back errors (the others are left as they are). */
+  resolveNewErrors(now = Date.now()) {
+    this.resolveHistory((h) => h.level === 'error' && (this.isNew(h) || h.backAt !== null), now);
+  }
+
+  /** S-15d: « Résolu »: they are no longer new; seen again, they come back. */
   resolveHistory(match?: (h: Hist) => boolean, now = Date.now()) {
     for (const h of this.history.values())
       if (!match || match(h)) {
@@ -499,6 +515,7 @@ export class DoctorState {
   clear(match?: (s: { level: 'error' | 'warn'; source: string; shop: string | null; message: string }) => boolean) {
     for (const [k, s] of this.seen) if (!match || match(s)) this.seen.delete(k);
     // S-15d: the 30-day groups stay (their counts are the history), marked « Résolu »: seen again, they came back
+    // (a group holds all shops: the matcher sees its first shop; today's matchers read only the source or match all)
     this.resolveHistory(match ? (h) => match({ level: h.level, source: h.source, shop: h.shops[0] ?? null, message: h.message }) : undefined);
     this.changes++;
   }
@@ -941,7 +958,7 @@ export async function dismissDoctor(core: CoreService, id: string, kind: DoctorA
       doctorState.resetJobs();
       delete all[id];
     } else if (id === 'errorsNew') {
-      doctorState.resolveHistory((h) => h.level === 'error');
+      doctorState.resolveNewErrors();
       delete all[id];
     } else if (id === 'browser') {
       doctorState.clear((s) => s.source.startsWith('Navigateur'));

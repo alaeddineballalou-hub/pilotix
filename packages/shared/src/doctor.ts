@@ -89,7 +89,7 @@ export interface DoctorErrorGroup {
   lastAt: string;
   /** times seen in 30 days */
   count: number;
-  /** how many people met it (signed-in requests only; at most 100 counted) */
+  /** how many people met it (signed-in requests only; at most 50 counted) */
   people: number;
   /** how many shops (at most 50 counted) */
   shops: number;

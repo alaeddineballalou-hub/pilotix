@@ -16,6 +16,9 @@ RUN npm run build -w @pilotix/shared && npm run build -w @pilotix/core && npm ru
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production
+# S-15d: the git sha that goes live (deploy/install.sh › docker-compose.yml › build args); empty: the package version
+ARG APP_VERSION=
+ENV APP_VERSION=$APP_VERSION
 COPY --from=build /app /app
 # the planned posts' videos (a volume in deploy/docker-compose.yml): the server's own folder
 RUN mkdir -p /data/media && chown node:node /data/media

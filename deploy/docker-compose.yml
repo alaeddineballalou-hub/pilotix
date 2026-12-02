@@ -34,11 +34,13 @@ services:
     build:
       context: ..
       dockerfile: apps/server/Dockerfile
+      # S-15d: the version that goes live (its git sha, from deploy/install.sh), kept inside the image: a restart without a
+      # build (update.sh secrets, set-email.sh) keeps it, and the Doctor tags each error with it
+      args:
+        APP_VERSION: ${APP_VERSION:-}
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      # S-15d: the version live (its git sha, set by deploy/install.sh): the Doctor tags each error with it
-      APP_VERSION: ${APP_VERSION:-}
       PORT: "3000"
       DATABASE_URL: postgres://pilotix:${POSTGRES_PASSWORD}@postgres:5432/pilotix
       REDIS_URL: redis://redis:6379
