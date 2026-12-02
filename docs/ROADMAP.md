@@ -78,6 +78,7 @@ Exit — all MUST exist:
 9. **Package guard** _(owner, 1 Dec 2026 — ledger P1-02, already written)_: a new package must exist under its exact name, be 30 days old with many downloads and no install script; no version younger than 7 days (npm `min-release-age`, Dependabot cooldown); `npm audit signatures`; no secret during installs. Any doubt: dropped, never a question for the owner (AGENTS.md §3.11). Security fixes are never delayed.
 10. **Security exam** _(owner, 1 Dec 2026 — ledger P1-03, already written)_: the 27 points of the checklist video as automatic checks, the full exam every night on a test copy, 2–3 quick checks per build, about 20 read-only checks on pilotix.online, a score in Doctor (« 27 known checks passed — not a guarantee »), alerts only for real reds; it reads Phase 1's own tests instead of repeating them.
 11. **« Mot de passe oublié », the rest** _(owner, 2 Dec 2026, from the reels check — ledger R-01)_: an e-mail « votre mot de passe a été changé » after every change (link, Mon profil or an administrator), with the time and « ce n'était pas vous ? »; the reset page checks the link first and says « lien plus valable » instead of showing the form; the « oublié » answer comes before any account is looked up, so its time never depends on the e-mail. A plain system with no AI inside.
+12. **From the 105-topics check** _(owner, 2 Dec 2026 — ledger R-06, R-11)_: a second login step (6-digit code, backup codes) for shop admins and sellers, optional first, the owner decides which roles must use it; and a written routine for replacing every secret with no cut, rehearsed on local staging, with a reminder every 6 months.
 
 Exit:
 - [ ] Role and surface matrix
@@ -120,6 +121,7 @@ Exit:
 3. **Candidate protection**: CI passes on the exact commit; dependency and secret scanning; registry and policy validation; migration validation. Quarantined checks have an owner, expiry and equivalent evidence for critical paths.
 4. **Decide on protected `main`** (owner decision): PR + required review vs the current direct-push flow in CLAUDE.md.
 5. **Hotfix lane**: urgent defects jump the queue, but still get a regression test, the same reviewer as their change type, and owner-controlled release. A risky change needs a tested flag rollback or tested candidate rollback first.
+6. **From the 105-topics check** _(owner, 2 Dec 2026 — ledger R-07, R-09, R-10)_: old phone apps keep working (APIs the app uses only grow, the app sends its build number, the previous build is tested against the new server, a minimum build with the app's own update screen); 5 journeys clicked in a real browser at phone and computer sizes in CI; an automatic accessibility pass on those pages, warnings first.
 
 Exit:
 - [ ] Required checks block a deliberately broken critical journey
@@ -136,6 +138,7 @@ Exit:
 3. Inspect query plans and N+1 patterns; benchmark each fix against the measured bottleneck.
 4. Re-verify access control and financial correctness after every optimization. An independent reviewer repeats consequential benchmarks.
 5. **From the reels check** _(owner, 2 Dec 2026 — ledger R-03 … R-05)_: grey boxes in the shape of the rows while Commandes, Confirmation, Suivi, Dépôt and Accueil load (skeleton), instead of an empty screen; the two one-shot big lists (Dépôt › Étiquettes up to 3,000 orders, Confirmation up to 1,000) measured on big data and loaded in parts only if slow; « the 20 after this one » pages (cursor) designed now and built only if a far page is measured slow and the owner says yes.
+6. **Load test** _(owner, 2 Dec 2026, from the 105-topics check — ledger R-08)_: on local staging only, never on the live site: agents and landing-page customers played at 100, 500 and 1 000 at once; what slows and what breaks first recorded; each limit is its own change.
 
 | Metric | Target |
 |---|---|
@@ -158,6 +161,7 @@ Exit:
 - **Next.js** only for selected public storefronts/landing pages with a measured SEO or performance need; reuse the backend; reversible route change; independent verification.
 - **Languages & infra**: strict TypeScript for new packages and shared contracts, SQL for data access, shared CSS for design primitives. Redis, queues, Rust, Go or new services only for proven bottlenecks after simpler options fail. Record accepted / deferred / rejected with measurements.
 - **Pilotix Doctor**: deterministic counters for errors, courier sync delay, queue backlog, failed jobs — with scope, timestamp, threshold and source. Internal view only when it has a clear operational use. No sensitive merchant data.
+- **Watching the bill** _(owner, 2 Dec 2026, from the 105-topics check — ledger R-12)_: one Doctor page with the month's cost per line (server, AI, Cloudflare, Backblaze, messages), the cost per active shop, and an alert when a line jumps.
 
 ---
 
