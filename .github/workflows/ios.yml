@@ -20,9 +20,14 @@ concurrency:
 permissions:
   contents: read
 
+# the pictures are also put on the branch artifact-ios-pictures (only them, one commit), so they can be looked at
+# without downloading the artifact (nothing else starts on that branch)
+
 jobs:
   simulator:
     runs-on: macos-15
+    permissions:
+      contents: write
     timeout-minutes: 60
     defaults:
       run:
@@ -66,3 +71,22 @@ jobs:
         with:
           name: iphone-simulator-app
           path: mobile/Pilotix-iPhone-simulator.zip
+      - name: The pictures on the branch artifact-ios-pictures (small JPEGs)
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -n "$(ls pictures/*.png 2>/dev/null)" ] || exit 0
+          D="$RUNNER_TEMP/pix"
+          mkdir -p "$D/pictures"
+          for f in pictures/*.png; do
+            sips -s format jpeg -s formatOptions 82 -Z 1400 "$f" --out "$D/pictures/$(basename "${f%.png}").jpg" >/dev/null
+          done
+          cp pictures/*.txt "$D/pictures/" 2>/dev/null || true
+          echo "iPhone test ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7}) $(date -u '+%Y-%m-%d %H:%M UTC')" > "$D/pictures/README.txt"
+          cd "$D"
+          git init -q -b artifact-ios-pictures
+          git add -A
+          git -c user.name=alaeddineballalou-hub -c user.email=345842205+alaeddineballalou-hub@users.noreply.github.com \
+            commit -q -m "iPhone pictures: test ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})"
+          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:artifact-ios-pictures
