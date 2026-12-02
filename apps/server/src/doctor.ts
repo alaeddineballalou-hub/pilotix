@@ -309,8 +309,19 @@ let docKey = DOCTOR_KEY;
 /** The saved copy was read (or there was none): only then may it be written over (S-15a review). */
 let docRead = false;
 
+let docReading: Promise<boolean> | null = null;
+
 /** Reads the saved copy back once Redis answers; false while it does not (tried again at the next tick). */
-async function readDoctor(state: DoctorState): Promise<boolean> {
+function readDoctor(state: DoctorState): Promise<boolean> {
+  if (docRead) return Promise.resolve(true);
+  // two saves at the same moment (a tick and « Résolu ») share one read: the copy is never merged twice
+  docReading ??= readDoctorOnce(state).finally(() => {
+    docReading = null;
+  });
+  return docReading;
+}
+
+async function readDoctorOnce(state: DoctorState): Promise<boolean> {
   if (docRead) return true;
   if (!docKeeper || docKeeper.status !== 'ready') return false;
   let raw: string | null;
