@@ -3,7 +3,7 @@
 // seats and price). Tabs: À confirmer, Confirmés (then at the door: there or not), Annulés, Sessions.
 // The actions: @pilotix/core modules/rdv.ts.
 import { isShopOwner } from '@pilotix/shared';
-import { algiersParts, MENU_TABS, menuTabName, phoneIntl, RDV_MAX_SEATS, siteDay, type SiteLang } from '@pilotix/shared';
+import { algiersParts, MENU_TABS, menuTabName, phoneIntl, RDV_LIMITS, RDV_MAX_SEATS, siteDay, type SiteLang } from '@pilotix/shared';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { In, Out } from '../../lib/backend';
@@ -455,7 +455,7 @@ function NoteSheet({ b, onClose }: { b: Book; onClose: () => void }) {
     >
       <label className="field">
         <span className="lab">{t('rdv.nt.label')}</span>
-        <textarea rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('rdv.nt.ph')} dir="auto" />
+        <textarea rows={4} maxLength={RDV_LIMITS.bookingNoteMax} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('rdv.nt.ph')} dir="auto" />
       </label>
     </Sheet2>
   );
@@ -519,7 +519,7 @@ function AddSheet({ sessions, onClose }: { sessions: Ses[]; onClose: () => void 
       </label>
       <label className="field">
         <span className="lab">{t('rdv.f.name')}</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off" dir="auto" />
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={RDV_LIMITS.bookingNameMax} autoComplete="off" dir="auto" />
       </label>
       <label className="field">
         <span className="lab">{t('rdv.f.phone')}</span>
@@ -535,7 +535,7 @@ function AddSheet({ sessions, onClose }: { sessions: Ses[]; onClose: () => void 
       </div>
       <label className="field">
         <span className="lab">{t('rdv.nt.label')}</span>
-        <textarea rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} dir="auto" />
+        <textarea rows={2} maxLength={RDV_LIMITS.bookingNoteMax} value={note} onChange={(e) => setNote(e.target.value)} dir="auto" />
       </label>
     </Sheet2>
   );
@@ -716,12 +716,12 @@ function SessionForm({ s, copy, onClose }: { s: Partial<SesFull>; copy: boolean;
     >
       <label className="field">
         <span className="lab">{t('rdv.ses.what')}</span>
-        <input value={f.title} onChange={(e) => up({ title: e.target.value })} maxLength={120} placeholder={t('rdv.ses.whatPh')} dir="auto" />
+        <input value={f.title} onChange={(e) => up({ title: e.target.value })} maxLength={RDV_LIMITS.sessionTitleMax} placeholder={t('rdv.ses.whatPh')} dir="auto" />
       </label>
       <div className="rdv-two">
         <label className="field">
           <span className="lab">{t('rdv.ses.city')}</span>
-          <input value={f.city} onChange={(e) => up({ city: e.target.value })} maxLength={60} placeholder={t('rdv.ses.cityPh')} dir="auto" />
+          <input value={f.city} onChange={(e) => up({ city: e.target.value })} maxLength={RDV_LIMITS.sessionCityMax} placeholder={t('rdv.ses.cityPh')} dir="auto" />
         </label>
         <label className="field">
           <span className="lab">{t('rdv.ses.date')}</span>
@@ -730,7 +730,7 @@ function SessionForm({ s, copy, onClose }: { s: Partial<SesFull>; copy: boolean;
       </div>
       <label className="field">
         <span className="lab">{t('rdv.ses.place')}</span>
-        <input value={f.place} onChange={(e) => up({ place: e.target.value })} maxLength={200} placeholder={t('rdv.ses.placePh')} dir="auto" />
+        <input value={f.place} onChange={(e) => up({ place: e.target.value })} maxLength={RDV_LIMITS.sessionPlaceMax} placeholder={t('rdv.ses.placePh')} dir="auto" />
       </label>
       <div className="rdv-two">
         <label className="field">
@@ -745,7 +745,7 @@ function SessionForm({ s, copy, onClose }: { s: Partial<SesFull>; copy: boolean;
       <div className="rdv-two">
         <label className="field">
           <span className="lab">{t('rdv.ses.seats')}</span>
-          <input type="number" inputMode="numeric" min={1} max={5000} value={f.seats} onChange={(e) => up({ seats: Math.max(0, Math.round(Number(e.target.value) || 0)) })} />
+          <input type="number" inputMode="numeric" min={1} max={RDV_LIMITS.sessionSeatsMax} value={f.seats} onChange={(e) => up({ seats: Math.max(0, Math.round(Number(e.target.value) || 0)) })} />
         </label>
         <label className="field">
           <span className="lab">{t('rdv.ses.price')}</span>
@@ -755,7 +755,7 @@ function SessionForm({ s, copy, onClose }: { s: Partial<SesFull>; copy: boolean;
       </div>
       <label className="field">
         <span className="lab">{t('rdv.ses.note')}</span>
-        <input value={f.note} onChange={(e) => up({ note: e.target.value })} maxLength={500} placeholder={t('rdv.ses.notePh')} dir="auto" />
+        <input value={f.note} onChange={(e) => up({ note: e.target.value })} maxLength={RDV_LIMITS.sessionNoteMax} placeholder={t('rdv.ses.notePh')} dir="auto" />
       </label>
       <div className="rdv-line">
         <span>

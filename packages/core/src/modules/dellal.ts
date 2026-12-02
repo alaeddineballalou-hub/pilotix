@@ -7,7 +7,7 @@
 // number; and a customer who gave his number then went quiet (20 min) gets his order all the same, with that number and
 // the product he asked about, for the team to call (runAutoOrders). The same rules run on the server (Claude through ctx.server.dellal) and in
 // the browser preview (a small rule-based "demo brain" with the same tools, so the demo shows the whole flow).
-import { COMMUNE_LIST, CONF_TODO, META_AD_WINDOW_DAYS, normalizePhone, replyWindow, SalesChannel, staffWindow, UNSENT_BODY, WILAYAS } from '@pilotix/shared';
+import { COMMUNE_LIST, CONF_TODO, DELLAL_LIMITS, META_AD_WINDOW_DAYS, normalizePhone, replyWindow, SalesChannel, staffWindow, UNSENT_BODY, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { checkPromo, onlyAsksCode, promoForConversation, promoOnMessage, promoPromptLine, PROMO_REASON } from './promo';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -2484,9 +2484,9 @@ export const TestPhoto = z.object({
 const SettingsInput = z.object({
   enabled: z.boolean(),
   version: z.enum(DELLAL_VERSIONS).default('001'),
-  name: z.string().trim().min(2).max(40),
-  tone: z.string().max(400),
-  languages: z.string().max(200),
+  name: z.string().trim().min(2).max(DELLAL_LIMITS.nameMax),
+  tone: z.string().max(DELLAL_LIMITS.toneMax),
+  languages: z.string().max(DELLAL_LIMITS.languagesMax),
   ordersTo: z.enum(['new', 'confirmed']),
   model: z.enum(DELLAL_MODELS),
   allowDiscount: z.boolean(),
@@ -2495,11 +2495,11 @@ const SettingsInput = z.object({
   autoOrderMinutes: z.number().int().min(0).max(240).default(20),
   nightReplies: z.boolean(),
   photos: z.boolean().default(true),
-  notes: z.string().max(6000),
-  handoffTopics: z.string().max(2000),
-  servicePhone: z.string().trim().max(40).regex(/^[\d\s+().-]*$/, 'Numéro du service client (chiffres)').default(''),
-  darijaPrefer: z.string().max(4000).default(''),
-  darijaAvoid: z.string().max(4000).default(''),
+  notes: z.string().max(DELLAL_LIMITS.notesMax),
+  handoffTopics: z.string().max(DELLAL_LIMITS.handoffTopicsMax),
+  servicePhone: z.string().trim().max(DELLAL_LIMITS.servicePhoneMax).regex(/^[\d\s+().-]*$/, 'Numéro du service client (chiffres)').default(''),
+  darijaPrefer: z.string().max(DELLAL_LIMITS.darijaMax).default(''),
+  darijaAvoid: z.string().max(DELLAL_LIMITS.darijaMax).default(''),
   /**
    * secrets: a value replaces, '' keeps, null removes. Nothing of Meta is typed here: the Facebook Page, its Instagram
    * account (and the key that answers it) and the WhatsApp number come only from Pilot AI › Comptes (modules/social.ts),
@@ -2666,7 +2666,7 @@ export const dellalProcs = {
    * never changes: the words they changed become a lesson, used at once by this shop's Dellal and Pilot Comments; on Pilotix's
    * server it also goes to Pilotix, who can make it every shop's (anonymized: only the words travel to other shops).
    */
-  'dellal.lahja.add': proc([...SELLERS], z.object({ messageId: id, after: z.string().trim().min(1).max(2000) }), async (ctx, i) => {
+  'dellal.lahja.add': proc([...SELLERS], z.object({ messageId: id, after: z.string().trim().min(1).max(DELLAL_LIMITS.lahjaFixMax) }), async (ctx, i) => {
     const m = (await ctx.db.query(`SELECT id, conversation_id, role, body FROM conv_messages WHERE id = $1`, [i.messageId]))[0];
     if (!m || m.role !== 'agent') throw notFound('Message de Dellal introuvable');
     return saveShopLahja(ctx, { before: String(m.body), after: i.after, conversationId: num(m.conversation_id), messageId: num(m.id) });

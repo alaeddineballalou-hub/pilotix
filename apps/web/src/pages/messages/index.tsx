@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMenuCounts } from '../../layout/Shell';
 import { backend, serverUrl, shopApi } from '../../lib/backend';
-import { CHAT_ORDER_CHANNEL, inAdWindow, staffWindow, UNSENT_BODY } from '@pilotix/shared';
+import { CHAT_ORDER_CHANNEL, DELLAL_LIMITS, inAdWindow, staffWindow, UNSENT_BODY } from '@pilotix/shared';
 import { da, n, shortWhen } from '../../lib/format';
 import { openOrder, openOrderForm } from '../../lib/modals';
 import { rightOn } from '../../lib/rights';
@@ -596,7 +596,7 @@ function SettingsForm({ data }: { data: NonNullable<ReturnType<typeof useRpc<'de
         </div>
         <div className="grid2">
           <Field label={t('messages.settings.name')} hint={t('messages.settings.nameHint')}>
-            <input value={f.name} maxLength={40} onChange={(e) => set('name', e.target.value)} />
+            <input value={f.name} maxLength={DELLAL_LIMITS.nameMax} onChange={(e) => set('name', e.target.value)} />
           </Field>
           {f.version === 'full' && (
             <Field label={t('messages.settings.ordersTo')}>
@@ -607,10 +607,10 @@ function SettingsForm({ data }: { data: NonNullable<ReturnType<typeof useRpc<'de
             </Field>
           )}
           <Field label={t('messages.settings.tone')} wide>
-            <input value={f.tone} maxLength={400} onChange={(e) => set('tone', e.target.value)} />
+            <input value={f.tone} maxLength={DELLAL_LIMITS.toneMax} onChange={(e) => set('tone', e.target.value)} />
           </Field>
           <Field label={t('messages.settings.languages')} wide>
-            <input value={f.languages} maxLength={200} onChange={(e) => set('languages', e.target.value)} />
+            <input value={f.languages} maxLength={DELLAL_LIMITS.languagesMax} onChange={(e) => set('languages', e.target.value)} />
           </Field>
           <Field label={t('messages.settings.followUp')} hint={t('messages.settings.followUpHint')}>
             <select value={f.followUpHours} onChange={(e) => set('followUpHours', Number(e.target.value))}>
@@ -679,17 +679,17 @@ function SettingsForm({ data }: { data: NonNullable<ReturnType<typeof useRpc<'de
       <Card title={t('messages.settings.knows')}>
         <p className="muted small">{t('messages.settings.knowsHelp', { name: f.name })}</p>
         <Field label={t('messages.settings.notes')} hint={t('messages.settings.notesHint')} wide>
-          <textarea rows={5} maxLength={6000} value={f.notes} placeholder={t('messages.settings.notesPh')} onChange={(e) => set('notes', e.target.value)} />
+          <textarea rows={5} maxLength={DELLAL_LIMITS.notesMax} value={f.notes} placeholder={t('messages.settings.notesPh')} onChange={(e) => set('notes', e.target.value)} />
         </Field>
         <Field label={t('messages.settings.handoff')} hint={t('messages.settings.handoffHint')} wide>
-          <textarea rows={4} maxLength={2000} value={f.handoffTopics} onChange={(e) => set('handoffTopics', e.target.value)} />
+          <textarea rows={4} maxLength={DELLAL_LIMITS.handoffTopicsMax} value={f.handoffTopics} onChange={(e) => set('handoffTopics', e.target.value)} />
         </Field>
         <div className="grid2">
           <Field
             label={t('messages.settings.service')}
             hint={`${t('messages.settings.serviceHint', { name: f.name })} ${data.savPhone ? t('messages.settings.serviceSav', { sav: data.savPhone.replace(/ /g, ' ') }) : t('messages.settings.serviceNone')}`}
           >
-            <input className="ltr" type="tel" inputMode="tel" maxLength={40} value={f.servicePhone} placeholder={data.savPhone || '0550 11 22 33'} onChange={(e) => set('servicePhone', e.target.value.replace(/[^\d\s+().-]/g, ''))} />
+            <input className="ltr" type="tel" inputMode="tel" maxLength={DELLAL_LIMITS.servicePhoneMax} value={f.servicePhone} placeholder={data.savPhone || '0550 11 22 33'} onChange={(e) => set('servicePhone', e.target.value.replace(/[^\d\s+().-]/g, ''))} />
           </Field>
         </div>
       </Card>
@@ -697,10 +697,10 @@ function SettingsForm({ data }: { data: NonNullable<ReturnType<typeof useRpc<'de
       <Card title={t('messages.settings.darija')} help={t('messages.settings.darijaHelp', { name: f.name })}>
         <p className="muted small">{t('messages.settings.darijaIntro', { name: f.name })}</p>
         <Field label={t('messages.settings.darijaPrefer')} hint={t('messages.settings.darijaPreferHint')} wide>
-          <textarea rows={5} maxLength={4000} className="ltr" value={f.darijaPrefer} placeholder={t('messages.settings.darijaPreferPh')} onChange={(e) => set('darijaPrefer', e.target.value)} />
+          <textarea rows={5} maxLength={DELLAL_LIMITS.darijaMax} className="ltr" value={f.darijaPrefer} placeholder={t('messages.settings.darijaPreferPh')} onChange={(e) => set('darijaPrefer', e.target.value)} />
         </Field>
         <Field label={t('messages.settings.darijaAvoid')} hint={t('messages.settings.darijaAvoidHint')} wide>
-          <textarea rows={4} maxLength={4000} className="ltr" value={f.darijaAvoid} placeholder={t('messages.settings.darijaAvoidPh')} onChange={(e) => set('darijaAvoid', e.target.value)} />
+          <textarea rows={4} maxLength={DELLAL_LIMITS.darijaMax} className="ltr" value={f.darijaAvoid} placeholder={t('messages.settings.darijaAvoidPh')} onChange={(e) => set('darijaAvoid', e.target.value)} />
         </Field>
       </Card>
 

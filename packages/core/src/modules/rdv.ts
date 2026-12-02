@@ -9,7 +9,7 @@
 // (« blocked »: it takes no seat; the person sees a ticket still « to confirm »). The server adds its own limits (a
 // hidden field robots fill, a few bookings per address, nothing posted from another site: apps/server/src/api.ts).
 // Its tables: migrations/134_rdv.ts.
-import { algiersParts, algiersTime, RDV_LISTS, RDV_MAX_SEATS, RDV_OFF, RDV_OK, RDV_STATUSES, RDV_TAKES, RDV_TODO, rdvCode, type RdvStatus, type SiteSession, type SiteTicket } from '@pilotix/shared';
+import { algiersParts, algiersTime, RDV_LIMITS, RDV_LISTS, RDV_MAX_SEATS, RDV_OFF, RDV_OK, RDV_STATUSES, RDV_TAKES, RDV_TODO, rdvCode, type RdvStatus, type SiteSession, type SiteTicket } from '@pilotix/shared';
 import { z } from 'zod';
 import { type Db, iso, isoOrNull, num } from '../db';
 import { bad, type Ctx, hasRole, notFound, proc } from '../rpc';
@@ -197,22 +197,22 @@ async function insertBooking(
   return { id: bookingId, token, code };
 }
 
-const cleanName = (s: string) => s.trim().replace(/\s+/g, ' ').slice(0, 80);
+const cleanName = (s: string) => s.trim().replace(/\s+/g, ' ').slice(0, RDV_LIMITS.bookingNameMax);
 
 // ---------------------------------------------------------------- inputs
 const id = z.number().int().positive();
 const SessionInput = z.object({
   id: id.optional(),
-  title: z.string().trim().max(120),
-  city: z.string().trim().max(60),
-  place: z.string().trim().max(200),
+  title: z.string().trim().max(RDV_LIMITS.sessionTitleMax),
+  city: z.string().trim().max(RDV_LIMITS.sessionCityMax),
+  place: z.string().trim().max(RDV_LIMITS.sessionPlaceMax),
   /** its day and hours in Algiers: '2026-12-05', '09:00', '16:00' (no end: '') */
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   start: z.string().regex(/^\d{2}:\d{2}$/),
   end: z.string().regex(/^(\d{2}:\d{2})?$/),
-  seats: z.number().int().min(1).max(5000),
+  seats: z.number().int().min(1).max(RDV_LIMITS.sessionSeatsMax),
   price: z.number().min(0).max(100_000_000),
-  note: z.string().trim().max(500),
+  note: z.string().trim().max(RDV_LIMITS.sessionNoteMax),
   open: z.boolean(),
 });
 
@@ -283,7 +283,7 @@ export const rdvProcs = {
       id,
       action: z.enum(ACTIONS),
       callAt: z.string().datetime().optional(),
-      note: z.string().max(1000).optional(),
+      note: z.string().max(RDV_LIMITS.bookingNoteMax).optional(),
       sessionId: id.optional(),
       seats: z.number().int().min(1).max(RDV_MAX_SEATS).optional(),
     }),
@@ -350,7 +350,7 @@ export const rdvProcs = {
   /** A booking taken by the team (a call, a visit): confirmed when they say so, else to call like the website's. */
   'rdv.add': proc(
     ['confirmation'],
-    z.object({ sessionId: id, name: z.string().max(120), phone: z.string().max(30), seats: z.number().int().min(1).max(RDV_MAX_SEATS), confirmed: z.boolean(), note: z.string().max(1000).optional() }),
+    z.object({ sessionId: id, name: z.string().max(120), phone: z.string().max(30), seats: z.number().int().min(1).max(RDV_MAX_SEATS), confirmed: z.boolean(), note: z.string().max(RDV_LIMITS.bookingNoteMax).optional() }),
     async (ctx, i) => {
       await on(ctx);
       const name = cleanName(i.name);

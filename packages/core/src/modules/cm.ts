@@ -3,7 +3,7 @@
 // Pilot Message, where Dellal continues the sale — and hides spam, insults and phone numbers (competitors copy them).
 // The same rules run on the server (Claude through ctx.server.dellal), in the Pilotix preview opened in Claude
 // (ctx.dellalAi) and, without AI, with a small rule-based "demo brain", so the preview shows the whole flow.
-import { findCommune, normalizePhone, WILAYAS_AR } from '@pilotix/shared';
+import { DELLAL_LIMITS, findCommune, normalizePhone, WILAYAS_AR } from '@pilotix/shared';
 import { z } from 'zod';
 import { guideText, readGuide } from './guide';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -1030,7 +1030,7 @@ export const cmProcs = {
    * Darija lesson of the shop (Dellal and Pilot Comments use it at once; Pilotix reviews it). The reply that was sent never
    * changes.
    */
-  'cm.lahja.add': proc([...CM_ROLES], z.object({ id, which: z.enum(['public', 'private']), after: z.string().trim().min(1).max(2000) }), async (ctx, i) => {
+  'cm.lahja.add': proc([...CM_ROLES], z.object({ id, which: z.enum(['public', 'private']), after: z.string().trim().min(1).max(DELLAL_LIMITS.lahjaFixMax) }), async (ctx, i) => {
     const c = (await ctx.db.query(`SELECT id, public_reply, private_reply, handled_by, conversation_id, meta FROM cm_comments WHERE id = $1`, [i.id]))[0];
     const text = c ? String((i.which === 'public' ? c.public_reply : c.private_reply) ?? '') : '';
     // the agent's reply only: one the team wrote is not the agent's Darija
@@ -1038,7 +1038,7 @@ export const cmProcs = {
     return saveShopLahja(ctx, { before: text, after: i.after, commentId: num(c.id), conversationId: i.which === 'private' ? numOrNull(c.conversation_id) : null });
   }),
   /** Pilot Comments › Tester: the same lesson from what the agent would answer to a test comment (public or private). */
-  'cm.lahja.test': proc([...CM_ROLES], z.object({ testId: id, which: z.enum(['public', 'private']), after: z.string().trim().min(1).max(2000) }), async (ctx, i) => {
+  'cm.lahja.test': proc([...CM_ROLES], z.object({ testId: id, which: z.enum(['public', 'private']), after: z.string().trim().min(1).max(DELLAL_LIMITS.lahjaFixMax) }), async (ctx, i) => {
     const r = (await ctx.db.query(`SELECT id, public_reply, private_reply FROM cm_tests WHERE id = $1`, [i.testId]))[0];
     const text = r ? String((i.which === 'public' ? r.public_reply : r.private_reply) ?? '') : '';
     if (!r || !text.trim()) throw notFound('Réponse du test introuvable');

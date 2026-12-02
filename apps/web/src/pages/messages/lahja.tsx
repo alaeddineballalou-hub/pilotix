@@ -2,6 +2,7 @@
 // replies to a comment: write how it should have said it (what was sent never changes); the words you change become a
 // lesson that Dellal and Pilot Comments use at once in this shop, and that Pilotix checks for every shop. Messages › Réglages lists them, with what Dellal learned from the shop's
 // customers and Pilotix's lessons for every shop. The words are drawn the same way in the control room.
+import { DELLAL_LIMITS } from '@pilotix/shared';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dateOnly, n } from '../../lib/format';
@@ -76,7 +77,7 @@ function FixBox({ sent, help, busy, done, onSave }: { sent: string; help: string
         ref={area}
         dir="auto"
         rows={3}
-        maxLength={2000}
+        maxLength={DELLAL_LIMITS.lahjaFixMax}
         value={text}
         aria-label={t('messages.lahja.fix')}
         autoFocus

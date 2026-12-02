@@ -470,8 +470,18 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   `PhoneCaisse.tsx`, `FaultSheet.tsx`, `faults/parts.tsx`. Same limits, no mismatch; pinned by
   `core/test/caissefaultlimits.test.ts`. Not moved: the amounts (`caisses.ts › Amount` 1 000 000 000, `pay.ts › Money`
   10 000 000) and the fault photo 900 000 (no web box repeats them).
-- Still hand-written (≈150 attributes, task C-06f2b2b2, next slices): `ads/*`, `platform/*`, `createur/*`, `landing/*`
-  and the other pages; each is checked against its procedure's zod schema page by page.
+- ~~Rendez-vous (`web/pages/rdv/*`) and Messages (`web/pages/messages/*`)~~ **done (C-06f2b2b2a)**: a session's title
+  120, city 60, place 200, seats 5000 and note 500, a booking's name 80 (as kept: `rdv.ts › cleanName` cuts to it) and
+  note 1000 live once in `shared/rdv-limits.ts › RDV_LIMITS`; Dellal's settings (name 40, tone 400, languages 200, notes
+  6000, handoff topics 2000, service phone 40, darija words to prefer / avoid 4000 each) and a corrected message 2000 in
+  `shared/dellal-limits.ts › DELLAL_LIMITS`. Read by `core/modules/rdv.ts` (`SessionInput`, `rdv.set`, `rdv.add`,
+  `cleanName`), `dellal.ts` (`SettingsInput`, `dellal.lahja.add`), `cm.ts` (`cm.lahja.add`, `cm.lahja.test`) and
+  `rdv/index.tsx`, `messages/index.tsx`, `messages/lahja.tsx`. Same limits; pinned by `core/test/rdvdellallimits.test.ts`.
+  **Differs, kept (web narrower than the server; no merchant change):** the « add a booking » form's phone box stops at
+  20 (`rdv.add › phone` 30, the website's `site.book › phone` 40); its name box stops at 80 while `rdv.add › name`
+  takes 120 (and `site.book` 200) — the server then keeps the first 80 (`cleanName`), so the box matches what is kept.
+- Still hand-written (≈132 attributes, task C-06f2b2b2b, next slices): `ads/*`, `platform/*`, `createur/*`, `landing/*`,
+  `sav/*`, `livraison/*`, `pos/*` and the other pages; each is checked against its procedure's zod schema page by page.
 
 ## 9. Couriers and geography
 

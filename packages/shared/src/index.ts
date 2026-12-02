@@ -740,3 +740,5 @@ export * from './parcel-limits';
 export * from './depot-limits';
 export * from './caisse-limits';
 export * from './fault-limits';
+export * from './rdv-limits';
+export * from './dellal-limits';
