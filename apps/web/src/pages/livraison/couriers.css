@@ -95,6 +95,10 @@
 .px-weightfees-ex { color: var(--muted); font-size: 12.5px; font-weight: 600; }
 .px-weightfees-act { display: flex; }
 
+/* « Poids écrit sur le colis »: 1 kg always or the products' real weight (a company that gets its parcels by API) */
+.px-parcelweight .px-weightfees-ask .pxk-seg { width: 280px; max-width: 100%; }
+.px-parcelweight .px-weightfees-ask .pxk-seg button { padding: 0 10px; white-space: nowrap; }
+
 /* « Alertes » of a company: its statuses, one or many ticked → Suivi › Alertes */
 .px-alerts { list-style: none; margin: 10px 0 6px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 .px-alert { display: flex; align-items: flex-start; gap: 10px; min-height: 52px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; transition: border-color .15s ease-out, background-color .15s ease-out; }

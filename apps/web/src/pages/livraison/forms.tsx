@@ -279,6 +279,13 @@ export function FeesModal({ company, onClose }: { company: Company; onClose: () 
   const wChanged = !!s?.weight && !s.weight.locked && weightKey(wV) !== weightKey(wNow) && (wV.on !== 'yes' || (wV.free !== '' && wV.per !== ''));
   const saveWeight = () =>
     wSave.mutateAsync({ companyId: company.id, freeKg: wV.on === 'yes' ? Number(wV.free) : Number(wNow.free) || 5, perKg: wV.on === 'yes' ? Number(wV.per) : 0, onReturn: wV.ret });
+  // the weight written on its parcels: 1 kg always, or the products' real weight (a company that gets its parcels by API)
+  const [pwEdit, setPwEdit] = useState<ParcelWeight | null>(null);
+  const pwSave = useAction('delivery.saveParcelWeight', { success: t('livraison.fees.pwSaved') });
+  const pwNow = s?.parcelWeight ?? null;
+  const pwV = pwEdit ?? pwNow;
+  const pwChanged = !!pwNow && !!pwV && pwV !== pwNow;
+  const savePw = () => pwSave.mutateAsync({ companyId: company.id, mode: pwV ?? 'real' });
   return (
     <Modal
       title={t('livraison.fees.title', { name: company.name })}
@@ -300,10 +307,11 @@ export function FeesModal({ company, onClose }: { company: Company; onClose: () 
             </button>
             <button
               className="btn primary"
-              disabled={save.isPending || swapSave.isPending || wSave.isPending || info.isLoading}
+              disabled={save.isPending || swapSave.isPending || wSave.isPending || pwSave.isPending || info.isLoading}
               onClick={async () => {
                 if (swapChanged) await saveSwap().catch(() => null);
                 if (wChanged) await saveWeight().catch(() => null);
+                if (pwChanged) await savePw().catch(() => null);
                 save.mutate({ companyId: company.id, rows: Object.entries(rows).map(([w, r]) => ({ wilayaId: Number(w), home: val(r.home), desk: val(r.desk), returnFee: val(r.returnFee) })) });
               }}
             >
@@ -362,6 +370,21 @@ export function FeesModal({ company, onClose }: { company: Company; onClose: () 
             // prices locked (no « Enregistrer » below): the « Surpoids » has its own, once changed
             locked && wChanged ? (
               <button className="btn small primary" disabled={wSave.isPending} onClick={() => saveWeight().catch(() => null)}>
+                {t('common.save')}
+              </button>
+            ) : null
+          }
+        />
+      )}
+      {pwV && (
+        <ParcelWeightCard
+          company={company}
+          value={pwV}
+          onChange={setPwEdit}
+          action={
+            // prices locked (no « Enregistrer » below): the weight has its own, once changed
+            locked && pwChanged ? (
+              <button className="btn small primary" disabled={pwSave.isPending} onClick={() => savePw().catch(() => null)}>
                 {t('common.save')}
               </button>
             ) : null
@@ -575,6 +598,40 @@ function WeightFees({ company, weight, value, onChange, action }: { company: Com
           {action && <div className="px-weightfees-act">{action}</div>}
         </div>
       )}
+    </section>
+  );
+}
+
+type ParcelWeight = NonNullable<Out<'delivery.feesInfo'>['parcelWeight']>;
+
+/**
+ * « Poids écrit sur le colis »: the weight Pilotix sends with each new parcel of this company — 1 kg always, or its
+ * products' real weight (each product's kg × its quantity). The owner's choice, 2 Dec 2026: NOEST the real weight, ZR 1 kg.
+ */
+function ParcelWeightCard({ company, value, onChange, action }: { company: Company; value: ParcelWeight; onChange: (v: ParcelWeight) => void; action?: ReactNode }) {
+  const { t } = useTranslation();
+  return (
+    <section className="px-swapfees px-weightfees px-parcelweight">
+      <div className="px-swapfees-head">
+        <b>{t('livraison.fees.pwTitle')}</b>
+        <small>{t('livraison.fees.pwHelp', { name: company.name })}</small>
+      </div>
+      <div className="px-weightfees-body">
+        <div className="px-weightfees-ask">
+          <span>{t('livraison.fees.pwAsk')}</span>
+          <Seg<ParcelWeight>
+            label={t('livraison.fees.pwAsk')}
+            value={value}
+            onChange={onChange}
+            items={[
+              { k: 'one', label: t('livraison.fees.pwOne') },
+              { k: 'real', label: t('livraison.fees.pwReal') },
+            ]}
+          />
+        </div>
+        <small className="px-weightfees-ex">{t(value === 'one' ? 'livraison.fees.pwOneEx' : 'livraison.fees.pwRealEx')}</small>
+        {action && <div className="px-weightfees-act">{action}</div>}
+      </div>
     </section>
   );
 }

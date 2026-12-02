@@ -57,8 +57,16 @@ export function weightFee(kg: number | null | undefined, r: WeightRule): number 
   return above > 0 ? above * r.perKg : 0;
 }
 
-/** The weight Pilotix declares to the courier for a parcel: its products' weight, whole kilos, at least 1 kg. */
-export const declaredKg = (productsKg: unknown) => Math.max(1, Math.round(Number(productsKg) || 0));
+/**
+ * The weight written on a company's parcels (« Tarifs › Poids écrit sur le colis », the owner's choice, 2 Dec 2026:
+ * « give the real weight or 1 kg weight »): 'real' = its products' weight (each product's kg × its quantity: NOEST
+ * charges the real weight and fines a false one), 'one' = 1 kg on every parcel (ZR). Never chosen: 'real', as before.
+ */
+export type ParcelWeight = 'real' | 'one';
+export const parcelWeightOf = (config: unknown): ParcelWeight => (cfgOf(config)?.parcelWeight === 'one' ? 'one' : 'real');
+
+/** The weight Pilotix declares to the courier for a parcel: its products' weight, whole kilos, at least 1 kg — 1 kg for a company set to « 1 kg toujours ». */
+export const declaredKg = (productsKg: unknown, mode: ParcelWeight = 'real') => (mode === 'one' ? 1 : Math.max(1, Math.round(Number(productsKg) || 0)));
 
 /** The swap step of a parcel given to another customer (« Annulé · swappé »): its fee and its time, SQL on an order `o`. */
 const swapStepSql = (o: string, col: string) =>

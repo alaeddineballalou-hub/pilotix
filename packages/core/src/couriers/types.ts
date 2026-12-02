@@ -18,6 +18,8 @@ export interface CourierCompany {
    * alone (two shops on one server both have a company n° 1; new keys mean new lists).
    */
   cacheKey?: string;
+  /** The weight written on its parcels (« Tarifs »): 'one' = 1 kg on every parcel; 'real' or none = its products' weight. */
+  parcelWeight?: 'real' | 'one';
 }
 
 /** The key a company's cached lists are kept under. */

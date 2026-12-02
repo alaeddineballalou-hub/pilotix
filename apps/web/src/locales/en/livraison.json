@@ -161,7 +161,15 @@
     "weightApi": "{{name}} weighs each parcel: the exact amount comes from its API",
     "weightSaved": "Overweight saved",
     "weightSavedMoved_one": "Overweight saved · {{count}} unpaid parcel updated",
-    "weightSavedMoved_other": "Overweight saved · {{count}} unpaid parcels updated"
+    "weightSavedMoved_other": "Overweight saved · {{count}} unpaid parcels updated",
+    "pwTitle": "Weight written on the parcel",
+    "pwHelp": "The weight Pilotix sends to {{name}} with each new parcel.",
+    "pwAsk": "Which weight to send?",
+    "pwOne": "Always 1 kg",
+    "pwReal": "Real weight",
+    "pwOneEx": "Every parcel leaves at 1 kg, whatever the products.",
+    "pwRealEx": "Each product's kg (its product page) × the quantity. Example: 2 × 8.5 kg = 17 kg.",
+    "pwSaved": "Parcel weight saved"
   },
   "desks": {
     "title": "Stop desks · {{name}}",

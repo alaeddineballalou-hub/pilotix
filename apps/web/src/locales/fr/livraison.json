@@ -161,7 +161,15 @@
     "weightApi": "{{name}} pèse chaque colis : le montant exact vient de son API",
     "weightSaved": "Surpoids enregistré",
     "weightSavedMoved_one": "Surpoids enregistré · {{count}} colis pas encore payé mis à jour",
-    "weightSavedMoved_other": "Surpoids enregistré · {{count}} colis pas encore payés mis à jour"
+    "weightSavedMoved_other": "Surpoids enregistré · {{count}} colis pas encore payés mis à jour",
+    "pwTitle": "Poids écrit sur le colis",
+    "pwHelp": "Le poids que Pilotix envoie à {{name}} avec chaque nouveau colis.",
+    "pwAsk": "Quel poids envoyer ?",
+    "pwOne": "1 kg toujours",
+    "pwReal": "Poids réel",
+    "pwOneEx": "Chaque colis part à 1 kg, quels que soient les produits.",
+    "pwRealEx": "Le kg de chaque produit (sa fiche produit) × la quantité. Exemple : 2 × 8,5 kg = 17 kg.",
+    "pwSaved": "Poids du colis enregistré"
   },
   "desks": {
     "title": "Stop desks · {{name}}",

@@ -9,7 +9,7 @@ import { ADAPTERS } from '../couriers/adapters';
 import { DEFAULT_TEMPLATE, PLACEHOLDERS, checkTemplate, custom } from '../couriers/custom';
 import { fakeTracking, nextStep, word, zrWeighs } from '../couriers/demo';
 import { CARDS, KINDS } from '../couriers/kinds';
-import { keysOk, loadCompany, loadParcels, resolveStatus } from '../couriers/load';
+import { keysOk, loadCompany, loadParcels, resolveStatus, withParcelWeight } from '../couriers/load';
 import { courierEvent, decideAlert, isCommuneErr, ordinalFr, SUB_ERREUR, SUB_MODIFIED } from '../couriers/alertstart';
 import { getPrefs } from './prefs';
 import { checkedInToday } from './livreur';
@@ -32,7 +32,7 @@ import { communeErrors } from './communelinks';
 import { recipients } from './depotalerts';
 import { sendPush } from './push';
 import { SWAP_FROM, writeSwap } from './swapwrite';
-import { apiFees, companyWeightRule, courierFeesOf, declaredKg, feesByApi, knownKg, ruleFee, saveCourierFees, saveCourierWeight, weightRuleOf, weightRuleSet, wholeKg, type WeightRule } from './courierfees';
+import { apiFees, companyWeightRule, courierFeesOf, declaredKg, feesByApi, knownKg, parcelWeightOf, ruleFee, saveCourierFees, saveCourierWeight, weightRuleOf, weightRuleSet, wholeKg, type WeightRule } from './courierfees';
 
 const id = z.number().int().positive();
 const ids = z.array(id).min(1).max(500);
@@ -1351,12 +1351,37 @@ export const deliveryProcs = {
   /** Takes the prices from the courier's API now (demo: a realistic grid). */
   'delivery.importFees': proc([], z.object({ companyId: id }), async (ctx, { companyId }) => importFeesNow(ctx, companyId)),
 
-  /** The « Tarifs » window: whether the prices come from the API (locked) and their last update, the swap fees, the « Surpoids ». */
+  /**
+   * The « Tarifs » window: whether the prices come from the API (locked) and their last update, the swap fees, the
+   * « Surpoids », the weight written on its parcels (a company that gets its parcels by API; null for the others).
+   */
   'delivery.feesInfo': proc([...ORDER_TEAM], z.object({ companyId: id }), async (ctx, { companyId }) => {
     const c = await companyOr404(ctx.db, companyId);
     const cfg = parseJson((await ctx.db.query('SELECT config FROM delivery_companies WHERE id=$1', [companyId]))[0]?.config);
     const s: Partial<FeesSync> = cfg.feesSync ?? {};
-    return { api: !!KINDS[c.kind].fees, syncedAt: s.at ?? null, changed: s.changed ?? null, error: s.error ?? null, swap: await swapFees(ctx, companyId), weight: weightOf(c.kind, cfg) };
+    return {
+      api: !!KINDS[c.kind].fees,
+      syncedAt: s.at ?? null,
+      changed: s.changed ?? null,
+      error: s.error ?? null,
+      swap: await swapFees(ctx, companyId),
+      weight: weightOf(c.kind, cfg),
+      parcelWeight: KINDS[c.kind].api ? parcelWeightOf(cfg) : null,
+    };
+  }),
+
+  /**
+   * « Poids écrit sur le colis » (Tarifs): what weight Pilotix writes on this company's parcels from now on — 'real' =
+   * its products' weight (each product's kg × its quantity), 'one' = 1 kg on every parcel. Parcels already sent keep
+   * theirs. The owner's choice, 2 Dec 2026: « give the real weight or 1 kg weight » (NOEST the real one, ZR 1 kg).
+   */
+  'delivery.saveParcelWeight': proc([], z.object({ companyId: id, mode: z.enum(['real', 'one']) }), async (ctx, i) => {
+    const row = (await ctx.db.query('SELECT name, kind, config FROM delivery_companies WHERE id=$1', [i.companyId]))[0];
+    if (!row) throw notFound('Société introuvable');
+    if (!KINDS[row.kind as CourierKind]?.api) throw bad(`${row.name} ne reçoit pas ses colis par API : aucun poids à lui envoyer`);
+    const cfg = parseJson(row.config);
+    await ctx.db.query('UPDATE delivery_companies SET config=$2 WHERE id=$1', [i.companyId, JSON.stringify({ ...cfg, parcelWeight: i.mode })]);
+    return { parcelWeight: i.mode };
   }),
 
   /**
@@ -1420,7 +1445,7 @@ export const deliveryProcs = {
       .map((r: any) => {
         const f = apiFees(r.courier_fees);
         const zr = wholeKg(courierFeesOf(r.courier_fees)?.kg);
-        const declared = declaredKg(r.kg);
+        const declared = declaredKg(r.kg, parcelWeightOf(r.config));
         const back = r.follow_status !== 'delivered';
         // ZR: its own weight fee; another company that said the weight it found: its « Surpoids » on that weight
         const rule = weightRuleOf(r.kind, r.config);
@@ -1785,13 +1810,16 @@ export const deliveryProcs = {
       if (!r) throw bad('Aucune commande pour l’aperçu');
       oid = num(r.id);
     }
-    const parcel = (await loadParcels(ctx.db, [oid]))[0];
-    if (!parcel) throw notFound('Commande introuvable');
+    const loaded = (await loadParcels(ctx.db, [oid]))[0];
+    if (!loaded) throw notFound('Commande introuvable');
+    // with the weight this company gets (« Tarifs › Poids écrit sur le colis »)
+    const company = await loadCompany(ctx.db, c.id);
+    const parcel = withParcelWeight(company, loaded);
     let request: PreviewResult | null = null;
     let error: string | null = null;
     if (c.kind === 'custom') {
       try {
-        request = await custom.preview!(await loadCompany(ctx.db, c.id), courierParcel(c.kind, parcel));
+        request = await custom.preview!(company, courierParcel(c.kind, parcel));
       } catch (e: any) {
         error = e?.message ?? 'Erreur';
       }

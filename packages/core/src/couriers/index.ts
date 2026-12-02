@@ -3,7 +3,7 @@
 // Core procedures (modules/delivery.ts) never call couriers directly: in the browser preview they simulate instead (./demo.ts).
 import type { Ctx } from '../rpc';
 import { ADAPTERS } from './adapters';
-import { helpers, loadCompany, loadParcels } from './load';
+import { helpers, loadCompany, loadParcels, withParcelWeight } from './load';
 import { courierChange, courierCompany, courierParcel, courierWilaya } from './newwilayas';
 import { cacheKeyOf, type ChangeInput, type ClaimInput, type CourierApi, type CourierCompany, type Parcel, type TrackItem } from './types';
 import { ASK_AGAIN_MS, CourierError, LIST_KEPT_MS, listClock, setDeadline } from './util';
@@ -136,9 +136,11 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
   // leaves with its link only (its own wilaya, before a company that counts 58 wilayas gets the old one)
   const lister: Lister = (w, fresh) => listCommunes(c, w, fresh);
   const linked = (ps: Parcel[]) => withLinks(ctx, c, ps, lister);
+  // a parcel as this company gets it: the weight it is set to (« Tarifs ») and a new wilaya as its old one (./newwilayas)
+  const asSent = (p: Parcel) => courierParcel(c.kind, withParcelWeight(c, p));
   switch (action) {
     case 'send':
-      return api.send((await linked(await loadParcels(ctx.db, a.ids ?? []))).map((p) => courierParcel(c.kind, p)));
+      return api.send((await linked(await loadParcels(ctx.db, a.ids ?? []))).map(asSent));
     case 'track':
       return api.track(a.items ?? []);
     case 'label':
@@ -197,7 +199,7 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
       const p = (await loadParcels(ctx.db, [a.orderId!]))[0];
       const ad = ADAPTERS[c.kind];
       if (p && ad.preview) await linked([p]);
-      return ad.preview ? ad.preview(c, p ? courierParcel(c.kind, p) : p) : null;
+      return ad.preview ? ad.preview(c, p ? asSent(p) : p) : null;
     }
     case 'payBalance':
     case 'payRequests':
@@ -233,7 +235,7 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
       const p = (await loadParcels(ctx.db, [a.orderId!]))[0];
       if (!p) throw new CourierError('Commande introuvable');
       await linked([p]);
-      return ad.exchange(c, courierParcel(c.kind, p), a.item!, helpers);
+      return ad.exchange(c, asSent(p), a.item!, helpers);
     }
     case 'bagCreate':
     case 'bagAdd':
@@ -257,7 +259,7 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
       const p = (await loadParcels(ctx.db, [a.orderId!]))[0];
       if (!p) throw new CourierError('Commande introuvable');
       await linked([p]);
-      return ad.swap(c, { item: a.item!, to: courierParcel(c.kind, p) }, helpers);
+      return ad.swap(c, { item: a.item!, to: asSent(p) }, helpers);
     }
     case 'parcel': {
       const ad = ADAPTERS[c.kind];
@@ -277,7 +279,7 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
       const ch = a.change!;
       if (p && ch.commune && !(ch.kind === 'delivery' && ch.stopdesk)) p.link = strip(await linkFor(ctx, c, ch.wilayaId ?? p.wilaya_id, ch.commune, { lister }));
       else if (p) await linked([p]);
-      return ad.change(c, courierChange(c.kind, ch), helpers, p ? courierParcel(c.kind, p) : null);
+      return ad.change(c, courierChange(c.kind, ch), helpers, p ? asSent(p) : null);
     }
     case 'changeStates': {
       const ad = ADAPTERS[c.kind];

@@ -67,7 +67,7 @@ import { releaseNoStock } from './nostock';
 import { checkPromo, normCode, PROMO_REASON, takePromo } from './promo';
 import { applyTrust, lookAlikeNote, lookAlikeOf } from './trust';
 import { companyLock, pilotMayRun, pilotPick, setPick, type Pick } from './pilot';
-import { apiFees, courierFeesOf, declaredKg, feesByApi, knownKg, ruleFee, swapAtSql, swapFeeSql, weightRuleOf, weightRuleSet, wholeKg } from './courierfees';
+import { apiFees, courierFeesOf, declaredKg, feesByApi, knownKg, parcelWeightOf, ruleFee, swapAtSql, swapFeeSql, weightRuleOf, weightRuleSet, wholeKg } from './courierfees';
 import { assignedProductIds, seesPurchaseCosts } from './productscope';
 import { followConfSide, LANDING_CAME, newOrderWork } from './routing';
 import { checkMontageLines, MONTAGE_SKU, montageProductId, readMontage, shopMontageWilayas } from './montage';
@@ -2685,9 +2685,10 @@ export const ordersProcs = {
       )
     )[0];
     const fees = apiFees(row?.courier_fees);
-    // with what Pilotix declared to the company (its products' weight): « ZR a pesé 7 kg (déclaré 4 kg) »
+    // with what Pilotix declared to the company (its products' weight, or 1 kg — « Tarifs »): « ZR a pesé 7 kg (déclaré 4 kg) »
+    const declared = declaredKg(row?.kg, parcelWeightOf(row?.config));
     let courierFees: Order['courierFees'] = fees
-      ? { delivery: fees.delivery, ret: fees.ret, weight: fees.weight, weightRet: fees.weightRet, kg: wholeKg(fees.kg), declaredKg: declaredKg(row?.kg), exact: fees.exact }
+      ? { delivery: fees.delivery, ret: fees.ret, weight: fees.weight, weightRet: fees.weightRet, kg: wholeKg(fees.kg), declaredKg: declared, exact: fees.exact }
       : null;
     // a company without its fees by API whose « Surpoids » is set (Tarifs): its price list + its weight fee on the weight
     // declared, on the delivery and — its rule says so — on the return
@@ -2697,13 +2698,13 @@ export const ordersProcs = {
       const found = wholeKg(courierFeesOf(row.courier_fees)?.kg);
       if (rule.perKg > 0 && row.kind !== 'own' && !feesByApi(row.kind) && found !== null) {
         const w = ruleFee(row.kind, rule, knownKg(row.courier_fees));
-        courierFees = { delivery: num(row.is_stopdesk ? row.desk : row.home), ret: num(row.return_fee), weight: w, weightRet: rule.onReturn ? w : 0, kg: found, declaredKg: declaredKg(row.kg), exact: false, byRule: true };
+        courierFees = { delivery: num(row.is_stopdesk ? row.desk : row.home), ret: num(row.return_fee), weight: w, weightRet: rule.onReturn ? w : 0, kg: found, declaredKg: declared, exact: false, byRule: true };
       }
     }
     // its parcel given to another customer: what the company takes is its swap fee, counted here like a return fee
     if (o.followStatus === 'cancelled' && o.subStatus === 'annule_swappe') {
       const sw = (await ctx.db.query(`SELECT ${swapFeeSql()} AS fee, (SELECT e.data->>'swap_same' FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.data->>'swap_to' IS NOT NULL ORDER BY e.at DESC, e.id DESC LIMIT 1) AS same FROM orders o WHERE o.id = $1`, [id]))[0];
-      if (num(sw?.fee) > 0) courierFees = { delivery: null, ret: null, weight: 0, weightRet: 0, kg: null, declaredKg: declaredKg(row?.kg), exact: false, swap: { fee: num(sw.fee), same: sw.same === 'true' } };
+      if (num(sw?.fee) > 0) courierFees = { delivery: null, ret: null, weight: 0, weightRet: 0, kg: null, declaredKg: declared, exact: false, swap: { fee: num(sw.fee), same: sw.same === 'true' } };
     }
     return { ...o, pay: await payOf(ctx.db, o), courierFees };
   }),

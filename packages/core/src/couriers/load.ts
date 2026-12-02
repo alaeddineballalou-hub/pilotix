@@ -3,6 +3,7 @@
 import { findCommune, FOLLOW_STATUSES, FollowStatus, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
 import type { CourierKind } from '@pilotix/shared';
 import { Db, num } from '../db';
+import { parcelWeightOf } from '../modules/courierfees';
 import { notFound } from '../rpc';
 import { getSetting } from '../settings';
 import { requiredKeys } from './kinds';
@@ -26,8 +27,12 @@ export async function loadCompany(db: Db, id: number): Promise<CourierCompany> {
     statusMap: cfg.statusMap ?? {},
     shop: { name: shop.name, fromWilayaId: shop.fromWilayaId, fromWilaya: WILAYAS[shop.fromWilayaId - 1] ?? '' },
     cacheKey: `${r.kind}:${fnv(JSON.stringify([Object.entries(secret).filter(([k]) => k !== 'webhook_key').sort(), settings.base_url ?? '']))}`,
+    parcelWeight: parcelWeightOf(cfg),
   };
 }
+
+/** A parcel with the weight its company is set to (« Tarifs › Poids écrit sur le colis »): 1 kg always, or its products' weight. */
+export const withParcelWeight = (c: Pick<CourierCompany, 'parcelWeight'>, p: Parcel): Parcel => (c.parcelWeight === 'one' && p.weight !== 1 ? { ...p, weight: 1 } : p);
 
 /** A short hash (FNV-1a, 2 × 32 bits) — only to name a cache, never to protect anything. */
 function fnv(s: string): string {
