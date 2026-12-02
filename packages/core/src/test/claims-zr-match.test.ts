@@ -312,8 +312,8 @@ test('a message Pilotix sent with no person on it (joining ZR’s open one) is n
   const admin = await as(EMAILS.admin, zrFake.server);
   const oid = await zrParcel();
   const c: any = await call('suivi.claimCreate', admin, { orderId: oid, reason: 'late', message: 'Bonjour…' });
-  // as joinOpenClaim writes it for Pilotix itself (review of 2 Dec 2026): no person, ZR's id for the message kept
-  const text = 'ZR disait « Encaissé », puis « Retourné » : le client a payé, merci de corriger la situation (réclamation automatique)';
+  // a message joinOpenClaim wrote with no person on it (review of 2 Dec 2026), ZR's id for the message kept
+  const text = 'Sans nouvelles depuis 6 jours, merci de nous dire où est le colis';
   const notes = [...c.notes, { at: new Date().toISOString(), userId: null, text: `Relance envoyée à ZR (API) : ${text}`, status: null, ext: { id: 'auto-msg-1', mine: true } }];
   await db.query('UPDATE claims SET notes = $2 WHERE id = $1', [c.id, JSON.stringify(notes)]);
   // ZR shows it back from an account Pilotix has not learned yet
