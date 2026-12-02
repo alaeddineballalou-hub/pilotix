@@ -123,6 +123,9 @@ test('a réclamation sent to ZR: ZR’s own category for our reason, its parcel 
   assert.equal((await pick('noreturn', 'Retour non reçu')).cat, 'Demande de retour');
   assert.equal((await pick('fakedeliv', 'Faux statut « livré »')).cat, 'Mise à jour des situations');
   assert.equal((await pick('other', 'Autre')).cat, 'Autre');
+  // the owner, 2 Dec 2026 (« JUSTE DESCRIPTION »): the title is the problem alone — ZR shows the parcel's number itself
+  assert.equal(sent[1].title, 'Relivrer le colis');
+  assert.ok(sent.every((b) => !String(b.title).includes('16-ABC-ZR') && b.description === 'x'), JSON.stringify(sent.map((b) => b.title)));
 });
 
 /** A fake server: ZR's réclamations and their conversations, as the test sets them (ZR's ids never repeat). */

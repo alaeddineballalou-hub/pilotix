@@ -977,7 +977,7 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
       )}
       {dlg?.kind === 'swap' && <ParcelScope order={dlg.o}><SwapModal o={dlg.o} onClose={() => setDlg(null)} onDone={(data) => setDlg({ kind: 'sheet', data: { ...data, fresh: true }, seller: dlg.o.seller })} /></ParcelScope>}
       {dlg?.kind === 'sheet' && (dlg.seller ? <SellerScope seller={dlg.seller.id}><SwapSheetModal {...dlg.data} onClose={() => setDlg(null)} /></SellerScope> : <SwapSheetModal {...dlg.data} onClose={() => setDlg(null)} />)}
-      {dlg?.kind === 'claim' && <NewClaimModal pre={dlg.o} toLivreur={dlg.toLivreur} reason="relivrer" details={reasonOf(dlg.o, extraOf(dlg.o, extra)) ? t('suivi.rec.alertDetails', { v: reasonOf(dlg.o, extraOf(dlg.o, extra)) }) : ''} onClose={() => setDlg(null)} />}
+      {dlg?.kind === 'claim' && <NewClaimModal pre={dlg.o} toLivreur={dlg.toLivreur} reason="relivrer" onClose={() => setDlg(null)} />}
     </div>
   );
 }
@@ -1399,7 +1399,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       )}
       {dlg?.kind === 'swap' && <ParcelScope order={dlg.o}><SwapModal o={dlg.o} onClose={() => setDlg(null)} onDone={(data) => setDlg({ kind: 'sheet', data: { ...data, fresh: true }, seller: dlg.o.seller })} /></ParcelScope>}
       {dlg?.kind === 'sheet' && (dlg.seller ? <SellerScope seller={dlg.seller.id}><SwapSheetModal {...dlg.data} onClose={() => setDlg(null)} /></SellerScope> : <SwapSheetModal {...dlg.data} onClose={() => setDlg(null)} />)}
-      {dlg?.kind === 'claim' && <ParcelScope order={dlg.o}><NewClaimModal pre={dlg.o} toLivreur={dlg.toLivreur} reason="relivrer" details={reasonOf(dlg.o, xOf(dlg.o)) ? t('suivi.rec.alertDetails', { v: reasonOf(dlg.o, xOf(dlg.o)) }) : ''} onClose={() => setDlg(null)} /></ParcelScope>}
+      {dlg?.kind === 'claim' && <ParcelScope order={dlg.o}><NewClaimModal pre={dlg.o} toLivreur={dlg.toLivreur} reason="relivrer" onClose={() => setDlg(null)} /></ParcelScope>}
     </div>
   );
 }
