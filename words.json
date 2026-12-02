@@ -440,8 +440,32 @@
    "words": "Dépôt pages: form limits in one place"
   },
   "C-06f2b2b": {
-   "hash": "84cc9e699c28",
-   "words": "Form limits on the last pages (Ads, Caisse, Control room, Créateur…) in one place"
+   "hash": "ee9ac441d86f",
+   "words": "Form limits on the pages after Dépôt in one place (Caisse + Fautes first, then the rest)"
+  },
+  "C-06f2b2b1": {
+   "hash": "eedcc71974ab",
+   "words": "Caisse, Paie and Fautes pages: form limits in one place"
+  },
+  "C-06f2b2b2": {
+   "hash": "809dea471d7e",
+   "words": "Form limits on the pages after Caisse in one place (Rendez-vous + Messages first)"
+  },
+  "C-06f2b2b2a": {
+   "hash": "ca040a891f05",
+   "words": "Rendez-vous and Messages pages: form limits in one place"
+  },
+  "C-06f2b2b2b": {
+   "hash": "3d77957d17ab",
+   "words": "Form limits on the pages after Messages in one place (SAV first, then the rest)"
+  },
+  "C-06f2b2b2b1": {
+   "hash": "bb1bb3572f12",
+   "words": "SAV pages: form limits in one place"
+  },
+  "C-06f2b2b2b2": {
+   "hash": "56a5e39467db",
+   "words": "Form limits on the last pages (Ads, Control room, Créateur, Livraison…) in one place"
   }
  },
  "decisions": {
