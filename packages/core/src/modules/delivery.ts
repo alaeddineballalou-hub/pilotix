@@ -49,9 +49,6 @@ const MANUAL_HOLD: FollowStatus[] = ['alert', 'in_exchange'];
 const SYNC_ENDS: FollowStatus[] = ['delivered', 'returning', 'returned', 'exchanged', 'lost'];
 /** The company's ordinary « on its way » statuses (a correction can send a parcel back to them). */
 const BACK_ON_ROAD: FollowStatus[] = ['shipped', 'out_for_delivery', 'failed'];
-/** ZR's own « Encaissé » / « Recouvert » (the money in its hands) — never another company's « Livré non encaissé »
- *  (EcoTrack) or « Livrée [ Encaisser ] » (Procolis), the review of 2 Dec 2026 */
-export const zrCashed = (kind: string, words: string) => kind === 'zr' && /encaiss|recouv/i.test(words) && !/non\s+encaiss|encaisser/i.test(words);
 
 // ---------------------------------------------------------------- finished parcels a company may still correct
 // The owner, 27 Nov 2026 (« sometimes the livreur taps Livré by mistake, then cancels »): a finished parcel is still
@@ -548,9 +545,6 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
   }
   /** the company's corrections (a finished parcel, its own « En retour »): from → to, said in the history once moved */
   const corrections = new Map<number, [FollowStatus, FollowStatus]>();
-  /** …of them, a parcel the company had « Encaissé » (the money in its hands) that it now says is not delivered: a
-   *  « Livré mais annulé » réclamation goes by itself (the owner, 2 Dec 2026, choice 5): its words before and now */
-  const cashedBack = new Map<number, { before: string; after: string }>();
   /** Suivi › Erreurs the company no longer says: they leave the tab once moved */
   const errorGoneIds = new Set<number>();
   /** …of them, the ones out for delivery again with the old problem still written next to the status */
@@ -660,9 +654,8 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     if (watchIds.has(a.id)) {
       if (!fresh || !to || to === p.follow_status || !CORRECTED_TO[p.follow_status as FollowStatus]?.includes(to)) continue;
       corrections.set(a.id, [p.follow_status, to]);
-      // « Livré » then « Annulé » alone is often the livreur's mistake (27 Nov 2026): only « Encaissé » / « Recouvert »
-      // first (the money was with the company) sends a réclamation by itself
-      if (p.follow_status === 'delivered' && to !== 'delivered' && zrCashed(c.kind, String(p.ext_status ?? ''))) cashedBack.set(a.id, { before: String(p.ext_status), after: a.status || a.key || '' });
+      // never a réclamation by itself here, even after « Encaissé » (the owner, 2 Dec 2026, « b »): the team calls the
+      // client first, then its « Livré mais annulé » sends it
     }
     // Suivi › Erreurs (the owner, 27 Nov 2026): the company no longer says the problem (« Commune erronée » gone, the
     // parcel back on its way): the error leaves the tab by itself and the parcel follows the company again — never
@@ -741,9 +734,7 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     );
   // the company corrected a status it gave: said in the order's history
   for (const [id, [from, to]] of corrections)
-    if (moved.has(id)) await addEvent(ctx.db, id, null, 'note', null, 'event', `Correction de ${c.name} : « ${FOLLOW_FR[from]} » → « ${FOLLOW_FR[to]} »`, { courierFix: { from, to }, ...(cashedBack.has(id) ? { cashedBack: cashedBack.get(id) } : {}) });
-  // « Encaissé » then not delivered any more: written above (`cashedBack`); its « Livré mais annulé » réclamation goes from
-  // the server's own sync (delivery.sync › cashedBackClaims), never in the name of the agent who pressed « Actualiser »
+    if (moved.has(id)) await addEvent(ctx.db, id, null, 'note', null, 'event', `Correction de ${c.name} : « ${FOLLOW_FR[from]} » → « ${FOLLOW_FR[to]} »`, { courierFix: { from, to } });
   // the mark goes with the parcels that left « En dispatch » (24 h passed, or the company's end: livré, retour…)
   await ctx.db.query(`UPDATE orders SET sub_status = NULL WHERE company_id = $1 AND sub_status = $2 AND follow_status IS DISTINCT FROM 'prepared'`, [c.id, SUB_TAKEN_UNSCANNED]);
   // the depot manager (Management › Alertes dépôt; nobody chosen: every depot agent) gets one notification on the phone
@@ -1728,9 +1719,7 @@ export const deliveryProcs = {
     // the companies' payments (ZR): read existing requests and import paid statements; never request payment here
     // Suivi › Bloqués: a parcel still without news 2 days after it was « bloqué »: a claim to its company by itself
     if (!i.fast && !i.companyId && ctx.session.isAdmin) await step('Bloqués : réclamations', () => import('./suivi').then((m) => m.stuckAutoClaims(ctx)), null);
-    // « Livré mais annulé » by itself (the owner, 2 Dec 2026, choice 5): the parcels ZR had « Encaissé » and now says are not
-    // delivered (seen by any sync, an agent's « Actualiser » too) get their réclamation here, in Pilotix's name
-    if (ctx.session.isAdmin) await step('Livré mais annulé : réclamations', () => import('./suivi').then((m) => m.cashedBackClaims(ctx)), null);
+    // (no « Livré mais annulé » by itself: the owner, 2 Dec 2026, « b » — only the team sends it, after its call)
     // the double check: a parcel sent back to Nouvelles alertes only because the company already had a réclamation open
     // on it (« already an open claim ») was never refused — back on the road (the owner, 1 Dec 2026)
     const reopened = !i.fast && !i.companyId && ctx.session.isAdmin ? await step('Relances déjà chez la société', () => import('./suivi').then((m) => m.healOpenClaims(ctx)), null) : null;

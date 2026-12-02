@@ -61,6 +61,7 @@ check is fine); the deploy refuses a changed or removed line without `owner-rule
 - Suivi › Bloqué (2 Dec 2026: « when something blocked we can't swap it until its done anuler or done livre »): a parcel
   whose « Livré mais annulé » réclamation reached the company and is open is there only — no alert list, no Swap, and the
   server refuses a swap, « Relivrer », a call, « Annuler » or « Modifier » on it — until ZR says « Livré » or closes the
-  réclamation (one ZR refused blocks nothing). Pilotix sends that réclamation by itself, in its own name from the
-  server's sync, only when ZR itself had said « Encaissé » / « Recouvert » and goes back (`modules/held.ts`).
+  réclamation (one ZR refused blocks nothing) (`modules/held.ts`). Only the team sends that réclamation, after calling
+  the client — never Pilotix by itself, even after ZR's « Encaissé » (2 Dec 2026: « when it said anbuller and we call
+  find out is livrais we sent recalamation », then « b »).
 - « Commune erronée » is never an alert (2 Dec 2026: « ZR fix this alone »).

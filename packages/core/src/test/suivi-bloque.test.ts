@@ -1,12 +1,12 @@
 // Suivi › Bloqué (the owner, 2 Dec 2026): « for something encaissé but ZR said it's en livraison or annulé, do a
 // réclamation », « this in alert should go to new tab named blocked: when something is blocked we can't swap it until
-// it's done annulé or done livré », choice 5: the agent's « Livré mais annulé » button and Pilotix sending it by itself
-// when ZR had the parcel « Encaissé ». A parcel whose « Livré mais annulé » réclamation (delivpaid) is open is in Bloqué
-// only: never in Nouvelles alertes, Alertes en cours or Swap, until ZR says « Livré » or closes the réclamation.
+// it's done annulé or done livré », choice 5: the agent's « Livré mais annulé » button — and, since his « b » the same
+// day (« when it said annulé and we call find out is livré we send réclamation »), never Pilotix by itself, even after
+// ZR's « Encaissé ». A parcel whose « Livré mais annulé » réclamation (delivpaid) is open is in Bloqué only: never in
+// Nouvelles alertes, Alertes en cours or Swap, until ZR says « Livré » or closes the réclamation.
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
-import { zrCashed } from '../modules/delivery';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -62,32 +62,31 @@ const listIds = async (tab: string) => (((await call('suivi.list', await as(EMAI
 const counts = async () => (await call('suivi.counts', await as(EMAILS.suivi), {})) as any;
 const heldClaims = async (id: number) => db.query(`SELECT id, status, details, created_by FROM claims WHERE order_id = $1 AND reason = 'delivpaid' ORDER BY id`, [id]);
 
-test('ZR had it « Encaissé », then says « Commande annulée »: the réclamation goes by itself, the parcel waits in Bloqué only', async () => {
+test('ZR had it « Encaissé », then says « Commande annulée »: no réclamation by itself (the owner, « b »), the team calls first', async () => {
   const [a] = await parcels(1, 'out_for_delivery', 'Sortie en livraison');
   await sync([[a, 'livre', 'Livré']]);
   await sync([[a, 'encaisse', 'Encaissé']]);
   assert.equal(await st(a), 'delivered');
   await sync([[a, 'sortie_en_livraison', 'Sortie en livraison · Commande annulée']]);
   assert.equal(await st(a), 'alert', 'it follows ZR, as every correction');
-  // seen by an agent's « Actualiser »: its réclamation goes from the server's sync, in Pilotix's name (the review, 2 Dec)
-  assert.deepEqual(await heldClaims(a), [], 'never in the name of the agent who pressed « Actualiser »');
+  // neither an agent's « Actualiser » nor the server's own sync sends anything
+  const sent = sentClaims.length;
   await serverSync([[a, 'sortie_en_livraison', 'Sortie en livraison · Commande annulée']]);
+  await serverSync([[a, 'sortie_en_livraison', 'Sortie en livraison · Commande annulée']]);
+  assert.deepEqual(await heldClaims(a), [], 'no « Livré mais annulé » made by Pilotix');
+  assert.equal(sentClaims.length, sent, 'nothing sent to ZR');
+  // a plain alert for the team to call (with the alerts, or in Swap), not Bloqué
+  assert.ok(!(await listIds('held')).includes(a));
+  const alerts = new Set([...(await listIds('alertes_new')), ...(await listIds('alertes_encours')), ...(await listIds('swap'))]);
+  assert.ok(alerts.has(a), 'with the alerts (or in Swap): the team calls the client');
+  // the client got it and paid: the team's « Livré mais annulé » sends it, in the agent's name, and only then Bloqué
+  const made: any = await call('suivi.claimCreate', await zrSays([]), { orderId: a, reason: 'delivpaid', details: 'Le client a reçu le colis et l’a payé.', message: 'Bonjour…' });
+  assert.equal(made.reason, 'delivpaid');
   const [c] = await heldClaims(a);
-  assert.equal(c?.status, 'waiting', 'a « Livré mais annulé » réclamation, open');
-  assert.equal(c.created_by, null, 'made by Pilotix, nobody’s work on the alert');
-  // once per correction: the next syncs send nothing more
-  await serverSync([[a, 'sortie_en_livraison', 'Sortie en livraison · Commande annulée']]);
-  assert.equal((await heldClaims(a)).length, 1);
-  // to ZR: its problem and the description only (the owner, 2 Dec 2026: « JUSTE DESCRIPTION »)
-  const z = sentClaims[sentClaims.length - 1];
-  assert.equal(z.reason, 'delivpaid');
-  assert.equal(z.reasonText, 'Colis livré et payé');
-  assert.match(z.description, /disait « Encaissé », puis « Sortie en livraison · Commande annulée »/);
-  assert.doesNotMatch(z.description, /Commande PX|Client :|ZR-BLK/);
-  // Bloqué only
+  assert.equal(Number(c.created_by), me, 'the agent who called');
+  assert.equal(sentClaims[sentClaims.length - 1].description, 'Le client a reçu le colis et l’a payé.', 'to ZR: the description only');
   assert.ok((await listIds('held')).includes(a));
   for (const tab of ['alertes_new', 'alertes_encours', 'swap']) assert.ok(!(await listIds(tab)).includes(a), tab);
-  assert.ok((await counts()).held >= 1);
   // ZR says « Livré » again: out of Bloqué, it is delivered
   await sync([[a, 'livre', 'Livré']]);
   assert.equal(await st(a), 'delivered');
@@ -135,16 +134,6 @@ test('the line of Bloqué: its réclamation, ZR’s state, and « late » after 
   const late = (await call('suivi.list', await as(EMAILS.suivi), { tab: 'held', page: 1, pageSize: 300, bucket: 'late' })) as any;
   assert.ok((late.rows as any[]).some((r) => Number(r.id) === e));
   assert.equal(late.extra[e].held.late, true);
-});
-
-test('only ZR’s own « Encaissé » / « Recouvert »: never another company’s « Livré non encaissé » (the review, 2 Dec 2026)', () => {
-  assert.equal(zrCashed('zr', 'Encaissé'), true);
-  assert.equal(zrCashed('zr', 'Recouvert'), true);
-  assert.equal(zrCashed('zr', 'Livré'), false);
-  assert.equal(zrCashed('ecotrack', 'Livre non encaissé'), false, 'EcoTrack: delivered, the money not collected yet');
-  assert.equal(zrCashed('zr', 'Livre non encaissé'), false);
-  assert.equal(zrCashed('procolis', 'Livrée [ Encaisser ]'), false);
-  assert.equal(zrCashed('yalidine', 'Encaissé'), false, 'ZR only');
 });
 
 test('a « Livré mais annulé » ZR refused: nothing is blocked, the alert stays (like a « Relivrer » refused)', async () => {

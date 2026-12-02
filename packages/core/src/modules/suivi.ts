@@ -1731,12 +1731,11 @@ function suiviFilters(i: z.infer<typeof ListSuivi>, base: Partial<ListInput>): P
 }
 
 /** A new claim on an order (one open claim per reason: a second click or the same claim again is refused). */
-async function createClaim(ctx: Ctx, i: z.infer<typeof ClaimCreate>, opt: { system?: boolean } = {}): Promise<Claim> {
+async function createClaim(ctx: Ctx, i: z.infer<typeof ClaimCreate>): Promise<Claim> {
   const o = await getOrder(ctx, i.orderId);
   const open = (await ctx.db.query(`SELECT id FROM claims WHERE order_id = $1 AND reason = $2 AND status NOT IN ${CLAIM_DONE} LIMIT 1`, [i.orderId, i.reason]))[0];
   if (open) throw bad(`${o.ref} a déjà une réclamation ouverte pour ce motif (${claimRef(num(open.id))})`);
-  // made by Pilotix alone (« Livré mais annulé » by itself): nobody's name, so never a person's work on the alert
-  const me = opt.system ? null : ctx.session.profile.id;
+  const me = ctx.session.profile.id;
   let companyId: number | null = null;
   let livreurId: number | null = null;
   if (i.toLivreur) {
@@ -1982,42 +1981,6 @@ export async function stuckAutoClaims(ctx: Ctx) {
       const shop = (await getSetting(ctx.db, 'shop')).name;
       const message = `Bonjour, le colis ${o.tracking} (${o.ref}) — ${o.customerName} ${o.phone} n’a plus de nouvelles depuis ${s.days} jours. Merci de nous dire où il en est et de le livrer. ${shop}`;
       await createClaim(ctx, ClaimCreate.parse({ orderId: oid, reason: 'late', details: `Sans nouvelles depuis ${s.days} jours (réclamation automatique)`, message, viaApi: true }));
-      made++;
-    } catch (e) {
-      errors.push(`${oid}: ${(e as Error).message}`);
-    }
-  }
-  if (made) ctx.emit({ type: 'orders' });
-  return { made, errors };
-}
-
-/**
- * « Livré mais annulé » by itself (the owner, 2 Dec 2026, choice 5): ZR had the parcel « Encaissé » (the money in its
- * hands) and now says it is not delivered — written in the parcel's history by the sync that saw it (delivery.ts ›
- * cashedBack: the server's or an agent's « Actualiser »). The server's sync sends its réclamation from here, in Pilotix's
- * own name (no person: never someone's work on the alert, never refused for an agent's reach), with the description only
- * (« Mise à jour des situations » at ZR); the parcel waits in Suivi › Bloqué once ZR took it. Once per correction: a
- * « Livré mais annulé » made since (taken or refused by ZR), or one still open, and nothing goes by itself.
- */
-export async function cashedBackClaims(ctx: Ctx) {
-  const rows = await ctx.db.query(
-    `SELECT DISTINCT ON (e.order_id) e.order_id, e.data->'cashedBack' AS cb, co.name AS company
-       FROM order_events e JOIN orders o ON o.id = e.order_id JOIN delivery_companies co ON co.id = o.company_id
-      WHERE e.kind = 'note' AND e.to_value = 'event' AND e.at >= $1::timestamptz AND e.data->'cashedBack' IS NOT NULL AND co.kind = 'zr' AND o.follow_status = ANY($2)
-        AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.order_id = e.order_id AND c.reason = 'delivpaid' AND (c.created_at >= e.at OR c.status NOT IN ${CLAIM_DONE}))
-      ORDER BY e.order_id, e.at DESC LIMIT 100`,
-    [new Date(ctx.now() - 7 * DAY).toISOString(), [...HELD_FROM]],
-  );
-  let made = 0;
-  const errors: string[] = [];
-  for (const r of rows) {
-    const oid = num(r.order_id);
-    try {
-      const cb = (typeof r.cb === 'string' ? JSON.parse(r.cb) : r.cb) as { before?: string; after?: string };
-      const o = await getOrder(ctx, oid);
-      if (!o.tracking) continue;
-      const details = `${r.company ?? 'ZR'} disait « ${cb.before ?? '?'} », puis « ${cb.after ?? '?'} » : le client a payé, merci de corriger la situation (réclamation automatique)`.slice(0, 1000);
-      await createClaim(ctx, ClaimCreate.parse({ orderId: oid, reason: 'delivpaid', details, message: details, viaApi: true }), { system: true });
       made++;
     } catch (e) {
       errors.push(`${oid}: ${(e as Error).message}`);

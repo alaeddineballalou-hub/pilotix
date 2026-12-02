@@ -174,3 +174,34 @@ test('LOCKED « Bloqué »: an open « Livré mais annulé » réclamation keeps
   await db.query(`UPDATE claims SET status = 'resolved' WHERE id = $1`, [c.id]);
   assert.ok(!(await idsOf('held')).includes(id));
 });
+
+// Added 2 Dec 2026 — the owner, asked whether Pilotix should send « Livré mais annulé » by itself after ZR's « Encaissé »:
+// « no when it said anbuller and we call find out is livrais we sent recalamation », then « b » (remove the automatic one)
+test('LOCKED « Livré mais annulé »: never sent by Pilotix itself, even after ZR’s « Encaissé »; the team calls, then sends it', async () => {
+  const id = await alertAt('Sortie en livraison');
+  await db.query(`UPDATE orders SET follow_status = 'out_for_delivery', ext_status_at = now() - interval '1 hour' WHERE id = $1`, [id]);
+  const sent: any[] = [];
+  const zrSays = (email: string, key: string, status: string) =>
+    as(email, {
+      courier: async (action: string, args: any) =>
+        action === 'track' ? [{ id, key, status, at: null }] : action === 'claim' ? (sent.push(args), { extId: 'zr-claim-auto', extRef: '16-AUTO', status: 'En attente de traitement', category: null }) : [],
+      meta: async () => null,
+      hashPassword: async (v: string) => v,
+      publicUrl: 'https://pilotix.example',
+    } as any);
+  const zr = await companyOf('zr');
+  // ZR: « Livré », « Encaissé », then « Commande annulée » (an agent's « Actualiser »)
+  for (const [key, status] of [['livre', 'Livré'], ['encaisse', 'Encaissé'], ['sortie_en_livraison', 'Sortie en livraison · Commande annulée']])
+    await call('delivery.sync', await zrSays(EMAILS.suivi, key, status), { companyId: zr });
+  assert.equal((await st(id)).follow_status, 'alert', 'ZR took back its « Encaissé »: an alert, for the team to call');
+  // the server's own sync, where it once went by itself
+  await call('delivery.sync', await zrSays(EMAILS.admin, 'sortie_en_livraison', 'Sortie en livraison · Commande annulée'), {});
+  assert.equal(sent.length, 0, 'nothing sent to ZR by itself');
+  assert.equal(Number((await db.query('SELECT count(*)::int AS n FROM claims WHERE order_id = $1', [id]))[0].n), 0, 'no réclamation made by Pilotix');
+  assert.ok(!(await idsOf('held')).includes(id), 'not « Bloqué »: the team calls first');
+  // the client got it: the team's « Livré mais annulé » sends it, in the agent's name, and only then « Bloqué »
+  const c: any = await call('suivi.claimCreate', await zrSays(EMAILS.suivi, 'sortie_en_livraison', 'Sortie en livraison · Commande annulée'), { orderId: id, reason: 'delivpaid', details: 'Le client a reçu le colis et l’a payé', message: 'Bonjour…' });
+  assert.equal(sent.length, 1);
+  assert.equal(Number((await db.query('SELECT created_by FROM claims WHERE id = $1', [c.id]))[0].created_by), suivi.session.profile.id);
+  assert.ok((await idsOf('held')).includes(id));
+});
