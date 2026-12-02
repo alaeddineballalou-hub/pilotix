@@ -2,7 +2,7 @@
 // end, the referral reward, the control room's two-step login, the automatic backup door, how shops pay you (and the
 // receipts' header), a message to every shop, the terms of use and privacy page. (No demo button any more: the demo lives
 // only in the Pilotix artifact, 25 Nov 2026.)
-import type { ShopInfo } from '@pilotix/shared';
+import { PLATFORM_SETTINGS_LIMITS as SL, PLATFORM_SHOP_LIMITS, type ShopInfo } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PayInfo } from '../../layout/ShopBanner';
@@ -77,10 +77,10 @@ export function Settings({ staff }: { staff: Staff }) {
         <Card title={t('platform.set.trialTitle')} help={t('platform.set.trialHelp')}>
           <div className="grid2 pp-form">
             <Field label={t('platform.set.trialDays')}>
-              <input disabled={!owner} type="number" min={0} max={90} value={f.trial.days} onChange={(e) => setF({ ...f, trial: { ...f.trial, days: Math.max(0, Math.min(90, Number(e.target.value) || 0)) } })} />
+              <input disabled={!owner} type="number" min={0} max={SL.trialDaysMax} value={f.trial.days} onChange={(e) => setF({ ...f, trial: { ...f.trial, days: Math.max(0, Math.min(SL.trialDaysMax, Number(e.target.value) || 0)) } })} />
             </Field>
             <Field label={t('platform.set.graceDays')} hint={t('platform.set.graceHint')}>
-              <input disabled={!owner} type="number" min={0} max={30} value={f.trial.graceDays} onChange={(e) => setF({ ...f, trial: { ...f.trial, graceDays: Math.max(0, Math.min(30, Number(e.target.value) || 0)) } })} />
+              <input disabled={!owner} type="number" min={0} max={SL.graceDaysMax} value={f.trial.graceDays} onChange={(e) => setF({ ...f, trial: { ...f.trial, graceDays: Math.max(0, Math.min(SL.graceDaysMax, Number(e.target.value) || 0)) } })} />
             </Field>
             <Field label={t('platform.set.defaultPlan')}>
               <select disabled={!owner} value={f.trial.planCode} onChange={(e) => setF({ ...f, trial: { ...f.trial, planCode: e.target.value } })}>
@@ -101,7 +101,7 @@ export function Settings({ staff }: { staff: Staff }) {
             <input disabled={!owner} type="checkbox" checked={f.signup.open} onChange={(e) => setF({ ...f, signup: { ...f.signup, open: e.target.checked } })} /> {t('platform.set.signupOpen')}
           </label>
           <Field label={t('platform.set.maxStores')} hint={t('platform.set.maxStoresHint')}>
-            <input disabled={!owner} type="number" min={1} max={100} value={f.signup.maxStores} onChange={(e) => setF({ ...f, signup: { ...f.signup, maxStores: num(e.target.value, 1, 100) } })} />
+            <input disabled={!owner} type="number" min={PLATFORM_SHOP_LIMITS.maxStoresMin} max={PLATFORM_SHOP_LIMITS.maxStoresMax} value={f.signup.maxStores} onChange={(e) => setF({ ...f, signup: { ...f.signup, maxStores: num(e.target.value, PLATFORM_SHOP_LIMITS.maxStoresMin, PLATFORM_SHOP_LIMITS.maxStoresMax) } })} />
           </Field>
           <p className="small muted">
             <a href="#/inscription" target="_blank" rel="noreferrer">
@@ -114,7 +114,7 @@ export function Settings({ staff }: { staff: Staff }) {
             <input disabled={!owner} type="checkbox" checked={f.reminders.on} onChange={(e) => setF({ ...f, reminders: { ...f.reminders, on: e.target.checked } })} /> {t('platform.set.remindOn')}
           </label>
           <Field label={t('platform.set.remindDays')}>
-            <input disabled={!owner} type="number" min={1} max={30} value={f.reminders.daysBefore} onChange={(e) => setF({ ...f, reminders: { ...f.reminders, daysBefore: num(e.target.value, 1, 30) } })} />
+            <input disabled={!owner} type="number" min={SL.reminderDaysMin} max={SL.reminderDaysMax} value={f.reminders.daysBefore} onChange={(e) => setF({ ...f, reminders: { ...f.reminders, daysBefore: num(e.target.value, SL.reminderDaysMin, SL.reminderDaysMax) } })} />
           </Field>
         </Card>
         <Card title={t('platform.set.refTitle')} help={t('platform.set.refHelp')}>
@@ -122,7 +122,7 @@ export function Settings({ staff }: { staff: Staff }) {
             <input disabled={!owner} type="checkbox" checked={f.referral.on} onChange={(e) => setF({ ...f, referral: { ...f.referral, on: e.target.checked } })} /> {t('platform.set.refOn')}
           </label>
           <Field label={t('platform.set.refMonths')}>
-            <input disabled={!owner} type="number" min={0} max={12} value={f.referral.months} onChange={(e) => setF({ ...f, referral: { ...f.referral, months: num(e.target.value, 0, 12) } })} />
+            <input disabled={!owner} type="number" min={0} max={SL.referralMonthsMax} value={f.referral.months} onChange={(e) => setF({ ...f, referral: { ...f.referral, months: num(e.target.value, 0, SL.referralMonthsMax) } })} />
           </Field>
         </Card>
         <Card title={t('platform.pro.setTitle')} help={t('platform.pro.setHelp')}>
@@ -130,7 +130,7 @@ export function Settings({ staff }: { staff: Staff }) {
             <input disabled={!owner} type="checkbox" checked={f.pro.on} onChange={(e) => setF({ ...f, pro: { ...f.pro, on: e.target.checked } })} /> {t('platform.pro.setOn')}
           </label>
           <Field label={t('platform.pro.setPrice')}>
-            <input disabled={!owner} type="number" min={0} max={1000000} value={f.pro.price} onChange={(e) => setF({ ...f, pro: { ...f.pro, price: num(e.target.value, 0, 1000000) } })} />
+            <input disabled={!owner} type="number" min={0} max={SL.proPriceMax} value={f.pro.price} onChange={(e) => setF({ ...f, pro: { ...f.pro, price: num(e.target.value, 0, SL.proPriceMax) } })} />
           </Field>
           <p className="small muted">
             <a href="#/pro" target="_blank" rel="noreferrer">
@@ -152,7 +152,7 @@ export function Settings({ staff }: { staff: Staff }) {
         <Card title={t('platform.set.socialTitle')} help={t('platform.set.socialHelp')}>
           <div className="pp-form">
             <Field label={t('platform.set.socialGoogle')} hint={t('platform.set.socialGoogleHint', { site: location.origin })}>
-              <input disabled={!owner} dir="ltr" maxLength={200} value={f.social?.googleClientId ?? ''} onChange={(e) => setF({ ...f, social: { googleClientId: e.target.value.trim(), facebookAppId: '' } })} placeholder="1234567890-abc.apps.googleusercontent.com" />
+              <input disabled={!owner} dir="ltr" maxLength={SL.googleClientIdMax} value={f.social?.googleClientId ?? ''} onChange={(e) => setF({ ...f, social: { googleClientId: e.target.value.trim(), facebookAppId: '' } })} placeholder="1234567890-abc.apps.googleusercontent.com" />
             </Field>
           </div>
         </Card>
@@ -161,14 +161,14 @@ export function Settings({ staff }: { staff: Staff }) {
         <div className="pp-pay-edit">
           <div className="pp-form">
             <Field label={t('platform.set.payText')} hint={t('platform.set.payTextHint')}>
-              <textarea disabled={!owner} rows={6} maxLength={1500} value={f.payment.text} onChange={(e) => setF({ ...f, payment: { ...f.payment, text: e.target.value } })} placeholder={t('platform.set.payTextPh')} />
+              <textarea disabled={!owner} rows={6} maxLength={SL.payTextMax} value={f.payment.text} onChange={(e) => setF({ ...f, payment: { ...f.payment, text: e.target.value } })} placeholder={t('platform.set.payTextPh')} />
             </Field>
             <div className="grid2">
               <Field label={t('platform.set.payPhone')}>
-                <input disabled={!owner} dir="ltr" maxLength={40} value={f.payment.phone} onChange={(e) => setF({ ...f, payment: { ...f.payment, phone: e.target.value } })} placeholder="0550 12 34 56" />
+                <input disabled={!owner} dir="ltr" maxLength={SL.payPhoneMax} value={f.payment.phone} onChange={(e) => setF({ ...f, payment: { ...f.payment, phone: e.target.value } })} placeholder="0550 12 34 56" />
               </Field>
               <Field label={t('platform.set.payWa')} hint={t('platform.set.payWaHint')}>
-                <input disabled={!owner} dir="ltr" maxLength={40} value={f.payment.whatsapp} onChange={(e) => setF({ ...f, payment: { ...f.payment, whatsapp: e.target.value } })} placeholder="0550 12 34 56" />
+                <input disabled={!owner} dir="ltr" maxLength={SL.payPhoneMax} value={f.payment.whatsapp} onChange={(e) => setF({ ...f, payment: { ...f.payment, whatsapp: e.target.value } })} placeholder="0550 12 34 56" />
               </Field>
             </div>
           </div>
@@ -182,28 +182,28 @@ export function Settings({ staff }: { staff: Staff }) {
       <Card title={t('platform.set.companyTitle')} help={t('platform.set.companyHelp')}>
         <div className="grid2 pp-form">
           <Field label={t('platform.set.coName')}>
-            <input disabled={!owner} dir="auto" maxLength={120} value={f.company.name} onChange={(e) => setF({ ...f, company: { ...f.company, name: e.target.value } })} />
+            <input disabled={!owner} dir="auto" maxLength={SL.companyNameMax} value={f.company.name} onChange={(e) => setF({ ...f, company: { ...f.company, name: e.target.value } })} />
           </Field>
           <Field label={t('platform.set.coNameAr')} hint={t('platform.set.coNameArHint')}>
-            <input disabled={!owner} dir="rtl" lang="ar" maxLength={120} value={f.company.nameAr ?? ''} onChange={(e) => setF({ ...f, company: { ...f.company, nameAr: e.target.value } })} />
+            <input disabled={!owner} dir="rtl" lang="ar" maxLength={SL.companyNameMax} value={f.company.nameAr ?? ''} onChange={(e) => setF({ ...f, company: { ...f.company, nameAr: e.target.value } })} />
           </Field>
           <Field label={t('platform.set.coAddress')} wide>
-            <input disabled={!owner} dir="auto" maxLength={300} value={f.company.address} onChange={(e) => setF({ ...f, company: { ...f.company, address: e.target.value } })} />
+            <input disabled={!owner} dir="auto" maxLength={SL.companyAddressMax} value={f.company.address} onChange={(e) => setF({ ...f, company: { ...f.company, address: e.target.value } })} />
           </Field>
           <Field label={t('platform.set.coTax')}>
-            <input disabled={!owner} dir="ltr" maxLength={80} value={f.company.taxId} onChange={(e) => setF({ ...f, company: { ...f.company, taxId: e.target.value } })} />
+            <input disabled={!owner} dir="ltr" maxLength={SL.companyTaxIdMax} value={f.company.taxId} onChange={(e) => setF({ ...f, company: { ...f.company, taxId: e.target.value } })} />
           </Field>
           <Field label={t('platform.set.payPhone')}>
-            <input disabled={!owner} dir="ltr" maxLength={40} value={f.company.phone} onChange={(e) => setF({ ...f, company: { ...f.company, phone: e.target.value } })} />
+            <input disabled={!owner} dir="ltr" maxLength={SL.companyPhoneMax} value={f.company.phone} onChange={(e) => setF({ ...f, company: { ...f.company, phone: e.target.value } })} />
           </Field>
           <Field label={t('login.email')}>
-            <input disabled={!owner} dir="ltr" maxLength={200} value={f.company.email} onChange={(e) => setF({ ...f, company: { ...f.company, email: e.target.value } })} />
+            <input disabled={!owner} dir="ltr" maxLength={SL.companyEmailMax} value={f.company.email} onChange={(e) => setF({ ...f, company: { ...f.company, email: e.target.value } })} />
           </Field>
         </div>
       </Card>
       <Card title={t('platform.set.legalTitle')} help={t('platform.set.legalHelp')}>
         <Field label={t('platform.set.legalText')} hint={t('platform.set.legalHint')}>
-          <textarea disabled={!owner} rows={8} maxLength={30000} value={f.legal.text} onChange={(e) => setF({ ...f, legal: { text: e.target.value } })} placeholder={t('platform.set.legalPh')} />
+          <textarea disabled={!owner} rows={8} maxLength={SL.legalMax} value={f.legal.text} onChange={(e) => setF({ ...f, legal: { text: e.target.value } })} placeholder={t('platform.set.legalPh')} />
         </Field>
         <p className="small muted">
           <a href="#/conditions" target="_blank" rel="noreferrer">
@@ -214,7 +214,7 @@ export function Settings({ staff }: { staff: Staff }) {
       <Card title={t('platform.set.noticeTitle')} help={t('platform.set.noticeHelp')}>
         <div className="pp-form">
           <Field label={t('platform.set.noticeText')}>
-            <textarea disabled={!owner} rows={2} maxLength={400} value={f.notice.text} onChange={(e) => setF({ ...f, notice: { ...f.notice, text: e.target.value } })} placeholder={t('platform.set.noticePh')} />
+            <textarea disabled={!owner} rows={2} maxLength={SL.noticeMax} value={f.notice.text} onChange={(e) => setF({ ...f, notice: { ...f.notice, text: e.target.value } })} placeholder={t('platform.set.noticePh')} />
           </Field>
           <div className="grid2">
             <Field label={t('platform.set.noticeTone')}>
@@ -244,7 +244,7 @@ function PayAlertBox({ owner, value, onChange }: { owner: boolean; value: S['pay
   const add = () => {
     const n = num.trim();
     if (!n || value.numbers.includes(n)) return setNum('');
-    onChange({ ...value, numbers: [...value.numbers, n].slice(0, 10) });
+    onChange({ ...value, numbers: [...value.numbers, n].slice(0, SL.alertNumbersMax) });
     setNum('');
   };
   return (
@@ -266,11 +266,11 @@ function PayAlertBox({ owner, value, onChange }: { owner: boolean; value: S['pay
           {!value.numbers.length && <span className="small muted">{t('platform.set.alertNone')}</span>}
         </div>
       </Field>
-      {owner && value.numbers.length < 10 && (
+      {owner && value.numbers.length < SL.alertNumbersMax && (
         <div className="row" style={{ gap: 8 }}>
           <input
             dir="ltr"
-            maxLength={30}
+            maxLength={SL.alertNumberMax}
             value={num}
             onChange={(e) => setNum(e.target.value)}
             onKeyDown={(e) => {
@@ -288,10 +288,10 @@ function PayAlertBox({ owner, value, onChange }: { owner: boolean; value: S['pay
       )}
       <div className="grid2">
         <Field label={t('platform.set.alertTemplate')}>
-          <input disabled={!owner} dir="ltr" maxLength={120} value={value.template} onChange={(e) => onChange({ ...value, template: e.target.value.trim().toLowerCase() })} placeholder="pilotix_paiement" />
+          <input disabled={!owner} dir="ltr" maxLength={SL.alertTemplateMax} value={value.template} onChange={(e) => onChange({ ...value, template: e.target.value.trim().toLowerCase() })} placeholder="pilotix_paiement" />
         </Field>
         <Field label={t('platform.set.alertLang')}>
-          <input disabled={!owner} dir="ltr" maxLength={12} value={value.lang} onChange={(e) => onChange({ ...value, lang: e.target.value.trim() })} placeholder="fr" />
+          <input disabled={!owner} dir="ltr" maxLength={SL.alertLangMax} value={value.lang} onChange={(e) => onChange({ ...value, lang: e.target.value.trim() })} placeholder="fr" />
         </Field>
       </div>
       <p className="small">{t('platform.set.alertMeta')}</p>

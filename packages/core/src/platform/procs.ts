@@ -1,7 +1,7 @@
 // The control room's actions (Pilotix staff only): shops, trials, payments, plans and their menus, staff, settings,
 // the journal, sign-ups and messages from stores. Same shape as the shops' actions (input checked, roles
 // checked), own registry. Pilotix never sees what is inside a store: only its numbers (accounts, livreurs, orders).
-import { ACCOUNT_LIMITS, cleanSoon, FEATURE_KEYS, normalizeAccountPhone, passwordProblem, PLATFORM_SHOP_LIMITS } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, cleanSoon, FEATURE_KEYS, normalizeAccountPhone, passwordProblem, PLATFORM_SETTINGS_LIMITS as SL, PLATFORM_SHOP_LIMITS } from '@pilotix/shared';
 import bcrypt from 'bcryptjs';
 import { z, ZodTypeAny } from 'zod';
 import { Db, isoOrNull, num, numOrNull } from '../db';
@@ -24,6 +24,8 @@ import { addCredits, cleanCredits, creditLog, creditsConfig, saveCreditsConfig, 
 import {
   cleanFeatures,
   cleanPayAlert,
+  PAY_ALERT_LANG_RE,
+  PAY_ALERT_TEMPLATE_RE,
   keepSellerBilling,
   mainShopOf,
   sellerShops,
@@ -1163,37 +1165,37 @@ export const PLATFORM_REGISTRY = {
   'p.settings.save': pproc(
     OWNER,
     z.object({
-      trial: z.object({ days: z.number().int().min(0).max(90), graceDays: z.number().int().min(0).max(30), planCode: z.string().max(60) }).optional(),
+      trial: z.object({ days: z.number().int().min(0).max(SL.trialDaysMax), graceDays: z.number().int().min(0).max(SL.graceDaysMax), planCode: z.string().max(SL.trialPlanCodeMax) }).optional(),
       payment: z
         .object({
-          text: z.string().max(1500),
-          phone: z.string().max(40),
-          whatsapp: z.string().max(40),
+          text: z.string().max(SL.payTextMax),
+          phone: z.string().max(SL.payPhoneMax),
+          whatsapp: z.string().max(SL.payPhoneMax),
           // « Prévenir sur WhatsApp quand une boutique paie » (missing: the one saved stays)
           alert: z
             .object({
-              numbers: z.array(z.string().trim().max(30)).max(10, '10 numéros au plus'),
-              template: z.string().trim().regex(/^[a-z0-9_]{1,120}$/, 'Nom du modèle : lettres minuscules, chiffres et _ (comme dans Meta)'),
-              lang: z.string().trim().regex(/^[A-Za-z_]{2,12}$/, 'Langue du modèle : fr, en, ar…'),
+              numbers: z.array(z.string().trim().max(SL.alertNumberMax)).max(SL.alertNumbersMax, `${SL.alertNumbersMax} numéros au plus`),
+              template: z.string().trim().regex(PAY_ALERT_TEMPLATE_RE, 'Nom du modèle : lettres minuscules, chiffres et _ (comme dans Meta)'),
+              lang: z.string().trim().regex(PAY_ALERT_LANG_RE, 'Langue du modèle : fr, en, ar…'),
             })
             .optional(),
         })
         .optional(),
-      notice: z.object({ text: z.string().max(400), tone: z.enum(['info', 'warn']), until: IsoDate.nullable() }).optional(),
-      signup: z.object({ open: z.boolean(), maxStores: z.number().int().min(1).max(100) }).optional(),
-      reminders: z.object({ on: z.boolean(), daysBefore: z.number().int().min(1).max(30) }).optional(),
-      referral: z.object({ on: z.boolean(), months: z.number().int().min(0).max(12) }).optional(),
+      notice: z.object({ text: z.string().max(SL.noticeMax), tone: z.enum(['info', 'warn']), until: IsoDate.nullable() }).optional(),
+      signup: z.object({ open: z.boolean(), maxStores: z.number().int().min(PLATFORM_SHOP_LIMITS.maxStoresMin).max(PLATFORM_SHOP_LIMITS.maxStoresMax) }).optional(),
+      reminders: z.object({ on: z.boolean(), daysBefore: z.number().int().min(SL.reminderDaysMin).max(SL.reminderDaysMax) }).optional(),
+      referral: z.object({ on: z.boolean(), months: z.number().int().min(0).max(SL.referralMonthsMax) }).optional(),
       security: z.object({ twoStep: z.boolean() }).optional(),
-      company: z.object({ name: z.string().trim().max(120), nameAr: z.string().trim().max(120).default(''), address: z.string().trim().max(300), phone: z.string().trim().max(40), email: z.string().trim().max(200), taxId: z.string().trim().max(80) }).optional(),
-      legal: z.object({ text: z.string().max(30_000) }).optional(),
+      company: z.object({ name: z.string().trim().max(SL.companyNameMax), nameAr: z.string().trim().max(SL.companyNameMax).default(''), address: z.string().trim().max(SL.companyAddressMax), phone: z.string().trim().max(SL.companyPhoneMax), email: z.string().trim().max(SL.companyEmailMax), taxId: z.string().trim().max(SL.companyTaxIdMax) }).optional(),
+      legal: z.object({ text: z.string().max(SL.legalMax) }).optional(),
       login: z.object({ designs: z.array(z.number().int().min(1).max(20)).min(1, 'Gardez au moins un design').max(20) }).optional(),
       social: z
         .object({
-          googleClientId: z.string().trim().max(200).regex(/^$|^[\w.-]+\.apps\.googleusercontent\.com$/, 'ID client Google : il finit par .apps.googleusercontent.com'),
-          facebookAppId: z.string().trim().max(40).regex(/^\d*$/, 'ID de l’app Facebook : des chiffres seulement'),
+          googleClientId: z.string().trim().max(SL.googleClientIdMax).regex(/^$|^[\w.-]+\.apps\.googleusercontent\.com$/, 'ID client Google : il finit par .apps.googleusercontent.com'),
+          facebookAppId: z.string().trim().max(SL.facebookAppIdMax).regex(/^\d*$/, 'ID de l’app Facebook : des chiffres seulement'),
         })
         .optional(),
-      pro: z.object({ on: z.boolean(), price: z.number().int().min(0).max(1_000_000) }).optional(),
+      pro: z.object({ on: z.boolean(), price: z.number().int().min(0).max(SL.proPriceMax) }).optional(),
       // « Bientôt »: menu items and sub-menus closed in every boutique for now (unknown keys and the always-on ones are dropped)
       soon: z.object({ features: z.array(z.string().max(60)).max(80) }).optional(),
       // « Porte de secours automatique »: browsers move to the backup door by themselves when the main address is cut

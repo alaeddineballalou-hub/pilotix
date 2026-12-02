@@ -564,7 +564,18 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   (attributes and the trial / months / plan stores clamps). Same limits; pinned by `core/test/platformshoplimits.test.ts`.
   Not moved: the `min={0}` / `min={1}` of amounts, prices and account counts (no top in the box, the server answers above
   10 000 / 100 000 000) and the `|| 1` fallbacks.
-- Still hand-written (task C-06f2b2b2b2b2b, next slices): the rest of `platform/*` (C-06f2b2b2b2b2b4b: `Settings`, `PilotAi`,
+- ~~Platform › Réglages (`web/pages/platform/Settings.tsx`)~~ **done (C-06f2b2b2b2b2b4b1)**: the trial 0–90 days and grace
+  0–30, the trial's plan code 60, how shops pay (text 1500, phone and WhatsApp 40), the payment alert (10 numbers of 30,
+  template 1–120, language 2–12), the message to every shop 400, reminders 1–30 days, the referral 0–12 months, the
+  receipts' header (name and Arabic name 120, address 300, phone 40, e-mail 200, tax id 80), the terms page 30 000, the
+  Google client id 200 and Facebook app id 40, Pro's price 0–1 000 000 live once in
+  `shared/platform-settings-limits.ts › PLATFORM_SETTINGS_LIMITS`; stores per person at sign-up read
+  `PLATFORM_SHOP_LIMITS.maxStoresMin` / `maxStoresMax` (same rule as a store's own number and a plan's). Read by
+  `core/platform/procs.ts › p.settings.save`, `core/platform/shops.ts › cleanPayAlert` (its two patterns are now
+  `PAY_ALERT_TEMPLATE_RE` / `PAY_ALERT_LANG_RE`, shared with the schema) and the page (attributes and its clamps). Same
+  limits; pinned by `core/test/platformsettingslimits.test.ts` (also passes on the schemas before the change). Not moved:
+  the `min={0}` floors and the notice date's `slice(0, 10)`.
+- Still hand-written (task C-06f2b2b2b2b2b, next slices): the rest of `platform/*` (C-06f2b2b2b2b2b4b2: `PilotAi`,
   `Credits`, `DarijaBook`, `OffsiteBox`, `OtpBox`, `PhotoStore`, `PilotLab`…) and the other pages (C-06f2b2b2b2b2b5); each is checked against
   its procedure's zod schema page by page.
 

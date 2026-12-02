@@ -1,6 +1,6 @@
 // Shops of a multi-shop server: reading them, their subscription state, creating one (its own schema), removing the old
 // demo shop (25 Nov 2026: the demo lives only in the Pilotix artifact, never on a server), and the first start (the server owner's shop becomes shop #1, its first admin the platform owner).
-import { AgencyPrices, APP_PAGES, cleanSoon, CODE_PREFIX, effectiveFeatures, featureOn, isFeatureKey, isPartnerKind, PartnerKind, pricesOfKind, PUBLIC_ROOTS, ShopInfo, ShopKind, ShopState } from '@pilotix/shared';
+import { AgencyPrices, APP_PAGES, PLATFORM_SETTINGS_LIMITS, cleanSoon, CODE_PREFIX, effectiveFeatures, featureOn, isFeatureKey, isPartnerKind, PartnerKind, pricesOfKind, PUBLIC_ROOTS, ShopInfo, ShopKind, ShopState } from '@pilotix/shared';
 import { Db, isoOrNull, migrate, num, numOrNull, TENANTIZE_SQL } from '../db';
 import type { ShopCtx } from '../rpc';
 import { sealPlatformSetting } from '../secretbox';
@@ -281,10 +281,14 @@ export interface PayAlertSettings {
 }
 export const PAY_ALERT_DEFAULTS: PayAlertSettings = { numbers: [], template: 'pilotix_paiement', lang: 'fr' };
 /** A saved alert setting as it is (older saves have none, or some pieces only): the missing pieces are the defaults. */
+/** A payment alert's template name and language, as Meta writes them (limits: `PLATFORM_SETTINGS_LIMITS`). */
+export const PAY_ALERT_TEMPLATE_RE = new RegExp(`^[a-z0-9_]{1,${PLATFORM_SETTINGS_LIMITS.alertTemplateMax}}$`);
+export const PAY_ALERT_LANG_RE = new RegExp(`^[A-Za-z_]{${PLATFORM_SETTINGS_LIMITS.alertLangMin},${PLATFORM_SETTINGS_LIMITS.alertLangMax}}$`);
+
 export function cleanPayAlert(v: any): PayAlertSettings {
-  const numbers = Array.isArray(v?.numbers) ? [...new Set((v.numbers as unknown[]).map((x) => String(x ?? '').trim()).filter(Boolean))].slice(0, 10) : [];
-  const template = typeof v?.template === 'string' && /^[a-z0-9_]{1,120}$/.test(v.template) ? v.template : PAY_ALERT_DEFAULTS.template;
-  const lang = typeof v?.lang === 'string' && /^[A-Za-z_]{2,12}$/.test(v.lang) ? v.lang : PAY_ALERT_DEFAULTS.lang;
+  const numbers = Array.isArray(v?.numbers) ? [...new Set((v.numbers as unknown[]).map((x) => String(x ?? '').trim()).filter(Boolean))].slice(0, PLATFORM_SETTINGS_LIMITS.alertNumbersMax) : [];
+  const template = typeof v?.template === 'string' && PAY_ALERT_TEMPLATE_RE.test(v.template) ? v.template : PAY_ALERT_DEFAULTS.template;
+  const lang = typeof v?.lang === 'string' && PAY_ALERT_LANG_RE.test(v.lang) ? v.lang : PAY_ALERT_DEFAULTS.lang;
   return { numbers, template, lang };
 }
 
