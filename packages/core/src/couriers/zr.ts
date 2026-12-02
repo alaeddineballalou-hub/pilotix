@@ -489,6 +489,8 @@ const word = (s: unknown): string | null => {
   return String(s) || null;
 };
 const listOf = (r: any): any[] => (Array.isArray(r) ? r : Array.isArray(r?.items) ? r.items : []);
+/** a number in our format (0770…) when it is one, else as ZR wrote it */
+const localPhone = (v: string | null) => (v ? normalizePhone(v) ?? v : null);
 const phoneOf = (p: unknown): string | null => (p && typeof p === 'object' ? String((p as any).number1 || '') || null : p ? String(p) : null);
 
 // ---------------------------------------------------------------- pickup bags (sacs de ramassage)
@@ -581,7 +583,8 @@ async function parcelInfo(c: CourierCompany, it: TrackItem, o: { office?: boolea
     state: word(p?.state),
     color: p?.state?.color ?? null,
     situation: word(p?.situation),
-    livreur: dp && (dp.firstName || dp.lastName) ? { name: [dp.firstName, dp.lastName].filter(Boolean).join(' '), phone: phoneOf(dp.phone), hub: dp.hub?.name ?? null } : null,
+    // the livreur's number in our format (0770…: the owner, 2 Dec 2026: « add livreur phone number on all screen »)
+    livreur: dp && (dp.firstName || dp.lastName) ? { name: [dp.firstName, dp.lastName].filter(Boolean).join(' '), phone: localPhone(phoneOf(dp.phone)), hub: dp.hub?.name ?? null } : null,
     office,
     risk: rm && rm.score != null ? { score: numOf(rm.score), level: rm.level ?? null, orders: numOf(rm.completedOrders), returns: numOf(rm.returns) } : null,
     // not locked yet (not picked up): everything can still be changed directly

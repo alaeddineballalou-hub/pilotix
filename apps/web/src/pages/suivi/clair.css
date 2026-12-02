@@ -239,7 +239,10 @@
 .svc-g2 > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .svc-g2 small { color: var(--muted); font-size: 11.5px; }
 /* the ZR office holding the parcel, under the customer (the owner, 2 Dec 2026, choice 1) */
-.svc-office { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.svc-office { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+/* one line each: the office, then its livreur (« add livreur phone number on all screen ») */
+.svc-orow { display: flex; align-items: center; gap: 12px; }
+.svc-orow + .svc-orow { padding-top: 10px; border-top: 1px dashed var(--line); }
 .svc-office-ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #FFF0DC; color: #C2410C; flex: none; }
 .svc-office-ic .bji { width: 16px; height: 16px; }
 .svc-office-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
@@ -248,8 +251,10 @@
 .svc-office-ph { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .svc-office-ph a { color: inherit; text-decoration: none; }
 .svc-office-ph a:hover { text-decoration: underline; }
-.svc-office > .svc-ib { flex: none; }
+.svc-orow > .svc-ib { flex: none; }
+.svc-office-ic.lv { background: #E8F0FE; color: #1D4ED8; }
 [data-theme='dark'] .svc-office-ic { background: rgba(194, 65, 12, .18); color: #FDBA74; }
+[data-theme='dark'] .svc-office-ic.lv { background: rgba(29, 78, 216, .2); color: #93C5FD; }
 .svc-ph h5 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .svc-ph h5 .bji { width: 13px; height: 13px; }
 .svc-hall { all: unset; cursor: pointer; color: var(--navy, #1B2A47); font-size: 12.5px; font-weight: 800; margin-top: 4px; }

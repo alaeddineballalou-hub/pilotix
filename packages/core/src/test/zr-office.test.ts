@@ -59,6 +59,8 @@ test('the office where the parcel is now: its name and phones from « Nos Bureau
   const r = await info(company());
   assert.deepEqual(r.office, { name: 'Hub Blida 09 مكتب البليدة', phones: ['0656935847'] });
   assert.equal(r.livreur?.name, 'Samir B.', 'the livreur stays as before');
+  // his number in our format too (the owner, 2 Dec 2026: « add livreur phone number on all screen »)
+  assert.equal(r.livreur?.phone, '0770000000');
 });
 
 test('its last place a sorting centre without a phone (in ZR’s list): its livreur’s office with its number; else its stop desk', async () => {

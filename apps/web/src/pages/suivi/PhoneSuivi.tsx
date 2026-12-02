@@ -197,43 +197,82 @@ export const TIP_FIX: Record<string, { change?: ChangeKind; claim?: boolean }> =
 /** where the office box shows: a parcel still with its company (as core › parcels.ts › OFFICE_WHEN) */
 const OFFICE_WHEN: readonly string[] = ['shipped', 'out_for_delivery', 'failed', 'alert', 'returning'];
 
+/** where the livreur's line shows: the parcel with its livreur (out for delivery, a failed try, an alert) */
+const LIVREUR_WHEN: readonly string[] = ['out_for_delivery', 'failed', 'alert'];
+
 /** The company's office holding the parcel, with its phones (the owner, 2 Dec 2026: « when alerting it should give me the
- *  number of the ZR office where it is, to call them », his choice 1): under the customer in the opened alert (Suivi ·
- *  Clair) and on the phone's parcel page. ZR only (it gives its bureaus' numbers); nothing while it is not known. */
+ *  number of the ZR office where it is, to call them », his choice 1), and its livreur with his number (« add livreur
+ *  phone number on all screen »): under the customer in the opened alert (Suivi · Clair) and on the phone's parcel page.
+ *  ZR only (it gives them); nothing while they are not known. */
 export function OfficeBox({ o, x }: { o: Order; x?: PExtra }) {
   const { t } = useTranslation();
-  const office = useParcelInfo(o, x?.companyKind === 'zr').data?.info?.office;
-  // only a parcel still with the company (never once delivered or back at the shop: the server asks only then too)
-  if (!office || (!office.name && !office.phones.length) || !OFFICE_WHEN.includes(o.followStatus ?? '')) return null;
+  const zr = x?.companyKind === 'zr';
+  const info = useParcelInfo(o, zr).data?.info;
+  // ZR only (the phone's « Chez … » card reads every company's parcel into the same place: never another company's
+  // livreur here), and only a parcel still with it (never once delivered or back at the shop: the server asks only then)
+  if (!zr || !OFFICE_WHEN.includes(o.followStatus ?? '')) return null;
+  const office = info?.office && (info.office.name || info.office.phones.length) ? info.office : null;
+  const lv = info?.livreur && LIVREUR_WHEN.includes(o.followStatus ?? '') ? info.livreur : null;
+  if (!office && !lv) return null;
   const co = o.companyName || '';
-  const first = office.phones[0];
-  const call = t('suivi.clair.officeCall', { name: office.name || co, phone: first ?? '' });
+  const first = office?.phones[0];
+  const call = office ? t('suivi.clair.officeCall', { name: office.name || co, phone: first ?? '' }) : '';
+  const lvPhone = lv?.phone?.trim() || null;
   return (
     <div className="svc-office">
-      <span className="svc-office-ic" aria-hidden="true">
-        <Icon name="store" />
-      </span>
-      <span className="svc-office-tx">
-        <small>{t('suivi.clair.office', { co })}</small>
-        {office.name && (
-          <b>
-            <bdi>{office.name}</bdi>
-          </b>
-        )}
-        {office.phones.length > 0 && (
-          <span className="svc-office-ph">
-            {office.phones.map((ph) => (
-              <a key={ph} className="ltr" href={`tel:${ph}`}>
-                {ph}
-              </a>
-            ))}
+      {office && (
+        <div className="svc-orow">
+          <span className="svc-office-ic" aria-hidden="true">
+            <Icon name="store" />
           </span>
-        )}
-      </span>
-      {first && (
-        <a className="svc-ib call" href={`tel:${first}`} aria-label={call} title={call}>
-          <Icon name="phone" />
-        </a>
+          <span className="svc-office-tx">
+            <small>{t('suivi.clair.office', { co })}</small>
+            {office.name && (
+              <b>
+                <bdi>{office.name}</bdi>
+              </b>
+            )}
+            {office.phones.length > 0 && (
+              <span className="svc-office-ph">
+                {office.phones.map((ph) => (
+                  <a key={ph} className="ltr" href={`tel:${ph}`}>
+                    {ph}
+                  </a>
+                ))}
+              </span>
+            )}
+          </span>
+          {first && (
+            <a className="svc-ib call" href={`tel:${first}`} aria-label={call} title={call}>
+              <Icon name="phone" />
+            </a>
+          )}
+        </div>
+      )}
+      {lv && (
+        <div className="svc-orow">
+          <span className="svc-office-ic lv" aria-hidden="true">
+            <Icon name="bike" />
+          </span>
+          <span className="svc-office-tx">
+            <small>{t('suivi.courier.ph.livreurOf', { name: co })}</small>
+            <b>
+              <bdi>{lv.name}</bdi>
+            </b>
+            {lvPhone && (
+              <span className="svc-office-ph">
+                <a className="ltr" href={`tel:${lvPhone.replace(/\s/g, '')}`}>
+                  {lvPhone}
+                </a>
+              </span>
+            )}
+          </span>
+          {lvPhone && (
+            <AskCall phone={lvPhone.replace(/\s/g, '')} className="svc-ib call" label={t('suivi.courier.ph.callLivreur', { name: lv.name })}>
+              <Icon name="phone" />
+            </AskCall>
+          )}
+        </div>
       )}
     </div>
   );
