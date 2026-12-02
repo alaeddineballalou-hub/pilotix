@@ -3,6 +3,7 @@
 // the posts and the product each one sells, a tester, the results and the settings (admin).
 import { webHref } from '../../lib/safeHref';
 import { useEffect, useRef, useState } from 'react';
+import { CM_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { useMenuCounts } from '../../layout/Shell';
 import { backend, Out, rpc } from '../../lib/backend';
@@ -297,7 +298,7 @@ function CommentCard({ c, busy }: { c: Comment; busy: boolean }) {
       )}
       {mode && (
         <div className="cm-editor">
-          <textarea rows={2} autoFocus value={text} maxLength={1000} placeholder={mode === 'reply' ? t('cm.feed.replyPh') : t('cm.feed.privatePh')} onChange={(e) => setText(e.target.value)} />
+          <textarea rows={2} autoFocus value={text} maxLength={CM_LIMITS.replyMax} placeholder={mode === 'reply' ? t('cm.feed.replyPh') : t('cm.feed.privatePh')} onChange={(e) => setText(e.target.value)} />
           <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
             <button type="button" className="btn small ghost" onClick={() => setMode(null)}>
               {t('cm.feed.cancel')}
@@ -486,14 +487,14 @@ function Tester() {
                 </select>
               </Field>
               <Field label={t('cm.tester.name')}>
-                <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Amina B." />
+                <input value={name} maxLength={CM_LIMITS.testNameMax} onChange={(e) => setName(e.target.value)} placeholder="Amina B." />
               </Field>
               <Field label={t('cm.tester.comment')} wide>
                 <textarea
                   rows={3}
                   dir="auto"
                   value={body}
-                  maxLength={1500}
+                  maxLength={CM_LIMITS.testBodyMax}
                   placeholder={t('cm.tester.commentPh')}
                   onChange={(e) => setBody(e.target.value)}
                   onKeyDown={(e) => {
@@ -710,17 +711,17 @@ function SettingsForm({ data }: { data: NonNullable<ReturnType<typeof useRpc<'cm
             </select>
           </Field>
           <Field label={t('cm.settings.tone')}>
-            <input value={f.tone} maxLength={400} onChange={(e) => set('tone', e.target.value)} />
+            <input value={f.tone} maxLength={CM_LIMITS.toneMax} onChange={(e) => set('tone', e.target.value)} />
           </Field>
         </div>
       </Card>
 
       <Card title={t('cm.settings.rules')}>
         <Field label={t('cm.settings.notes')} hint={t('cm.settings.notesHint')} wide>
-          <textarea rows={4} maxLength={4000} value={f.notes} placeholder={t('cm.settings.notesPh')} onChange={(e) => set('notes', e.target.value)} />
+          <textarea rows={4} maxLength={CM_LIMITS.notesMax} value={f.notes} placeholder={t('cm.settings.notesPh')} onChange={(e) => set('notes', e.target.value)} />
         </Field>
         <Field label={t('cm.settings.banned')} hint={t('cm.settings.bannedHint')} wide>
-          <textarea rows={3} maxLength={2000} className="ltr" value={f.banned} placeholder={t('cm.settings.bannedPh')} onChange={(e) => set('banned', e.target.value)} />
+          <textarea rows={3} maxLength={CM_LIMITS.bannedMax} className="ltr" value={f.banned} placeholder={t('cm.settings.bannedPh')} onChange={(e) => set('banned', e.target.value)} />
         </Field>
       </Card>
 

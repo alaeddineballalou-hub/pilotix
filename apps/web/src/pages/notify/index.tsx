@@ -7,6 +7,7 @@
 // its page's « Réglages › Messages au client » (Confirmation: received, no answer, confirmed; Suivi: the rest), and how
 // they are sent, the tester and the results are cards of Suivi › Réglages (`embedded`).
 import { useEffect, useRef, useState } from 'react';
+import { NOTIFY_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { useMenuCounts } from '../../layout/Shell';
 import { backend, Out, rpc, serverUrl, shopApi } from '../../lib/backend';
@@ -610,7 +611,7 @@ function CaseEditor({ c, vars, onSave, onCancel }: { c: Case; vars: readonly str
   const problems = text.trim() ? p?.problems ?? [] : [t('notify.cases.empty')];
   return (
     <div className="nt-editor">
-      <textarea ref={ref} rows={4} dir="auto" value={text} maxLength={700} aria-label={t('notify.cases.text')} onChange={(e) => setText(e.target.value)} />
+      <textarea ref={ref} rows={4} dir="auto" value={text} maxLength={NOTIFY_LIMITS.textMax} aria-label={t('notify.cases.text')} onChange={(e) => setText(e.target.value)} />
       <div className="nt-vars" aria-label={t('notify.cases.vars')}>
         {vars.map((v) => (
           <button key={v} type="button" onClick={() => insert(v)} title={t(`notify.var.${v}`)}>
@@ -876,7 +877,7 @@ function SettingsForm({ data, embedded }: { data: Out<'notify.settings.get'>; em
           </div>
         )}
         <Field label={t('notify.settings.waba')} hint={t('notify.settings.wabaHint')}>
-          <input className="ltr" inputMode="numeric" value={f.wabaId} maxLength={40} placeholder="102938475610293" onChange={(e) => set('wabaId', e.target.value.replace(/\D/g, ''))} />
+          <input className="ltr" inputMode="numeric" value={f.wabaId} maxLength={NOTIFY_LIMITS.wabaIdMax} placeholder="102938475610293" onChange={(e) => set('wabaId', e.target.value.replace(/\D/g, ''))} />
         </Field>
         {embedded ? <TemplateTools /> : <p className="muted small">{t('notify.settings.waTemplates')}</p>}
       </Card>
@@ -903,15 +904,15 @@ function SettingsForm({ data, embedded }: { data: Out<'notify.settings.get'>; em
                 </select>
               </Field>
               <Field label={t('notify.settings.smsUrl')} hint={f.smsProvider === 'android' ? t('notify.settings.smsUrlAndroid') : t('notify.settings.smsUrlHttp')}>
-                <input className="ltr" value={f.smsUrl} maxLength={300} placeholder={f.smsProvider === 'android' ? 'https://api.sms-gate.app' : 'https://…'} onChange={(e) => set('smsUrl', e.target.value.trim())} />
+                <input className="ltr" value={f.smsUrl} maxLength={NOTIFY_LIMITS.smsUrlMax} placeholder={f.smsProvider === 'android' ? 'https://api.sms-gate.app' : 'https://…'} onChange={(e) => set('smsUrl', e.target.value.trim())} />
               </Field>
               {f.smsProvider === 'android' && (
                 <Field label={t('notify.settings.smsUser')}>
-                  <input className="ltr" value={f.smsUser} maxLength={120} autoComplete="off" onChange={(e) => set('smsUser', e.target.value.trim())} />
+                  <input className="ltr" value={f.smsUser} maxLength={NOTIFY_LIMITS.smsUserMax} autoComplete="off" onChange={(e) => set('smsUser', e.target.value.trim())} />
                 </Field>
               )}
               <Field label={f.smsProvider === 'android' ? t('notify.settings.smsPass') : t('notify.settings.smsToken')} hint={m.smsSecret ? t('notify.settings.secretKept') : undefined}>
-                <input type="password" className="ltr" value={secret} maxLength={500} autoComplete="new-password" placeholder={m.smsSecret ? '••••••••' : ''} onChange={(e) => setSecret(e.target.value)} />
+                <input type="password" className="ltr" value={secret} maxLength={NOTIFY_LIMITS.smsSecretMax} autoComplete="new-password" placeholder={m.smsSecret ? '••••••••' : ''} onChange={(e) => setSecret(e.target.value)} />
               </Field>
             </div>
             {f.smsProvider === 'android' && (

@@ -494,9 +494,17 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   attributes and clamps; the POS ticket's title 60, phone 30, address 120, footer 120 and the clôture note 300 live in
   `shared/pos-limits.ts › POS_LIMITS`, read by `core/modules/pos.ts › SettingsInput`, `pos.close` and
   `pos/Settings.tsx`, `pos/Close.tsx`. Same limits; pinned by `core/test/prefsposlimits.test.ts`. No mismatch.
-- Still hand-written (≈110 attributes, task C-06f2b2b2b2b, next slices): `ads/*`, `platform/*`, `createur/*`,
-  `landing/*`, `notify/*`, `cm/*` and the other pages; each is checked against its procedure's zod schema page by
-  page.
+- ~~Notifications (`web/pages/notify/*`) and Community Manager (`web/pages/cm/*`)~~ **done (C-06f2b2b2b2b1)**: a
+  case's text 700, the order reference to try a case on 40, the WhatsApp Business id 40, the SMS gateway's address 300,
+  user 120 and password 500 live once in `shared/notify-limits.ts › NOTIFY_LIMITS`; a reply or private message 1000, the
+  tester's comment 1500 and name 80, the tone 400, notes 4000 and banned words 2000 in `shared/cm-limits.ts ›
+  CM_LIMITS`. Read by `core/modules/notify.ts` (`SettingsInput`, `notify.preview`, `notify.test`), `cm.ts`
+  (`SettingsInput`, `cm.reply`, `cm.private`, `cm.test`) and `notify/index.tsx`, `cm/index.tsx`. Same limits; pinned by
+  `core/test/notifycmlimits.test.ts`. **Differs, kept (web narrower than the server; no merchant change):** the
+  tester's reference box stops at 20 (`notify/index.tsx`), while `notify.preview` / `notify.test › ref` take 40. Not
+  moved: the selects (quiet hours 0–23, « pas de réponse » after 1–10 calls, CM delay 0–3600 s) have no typed limit.
+- Still hand-written (≈98 attributes, task C-06f2b2b2b2b2, next slices): `platform/*`, `ads/*`, `createur/*`,
+  `landing/*` and the other pages; each is checked against its procedure's zod schema page by page.
 
 ## 9. Couriers and geography
 

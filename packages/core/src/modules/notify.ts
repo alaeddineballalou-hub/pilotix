@@ -5,7 +5,7 @@
 // the preview, sending is simulated. The customer's answers land in Pilot Message, where Dellal knows the order.
 //
 // This module imports no other module of ./modules (orders.ts calls it): no import cycle.
-import { CALL_TEAM, CONF_MOVES, normalizePhone, phoneIntl, WILAYAS } from '@pilotix/shared';
+import { CALL_TEAM, CONF_MOVES, normalizePhone, NOTIFY_LIMITS, phoneIntl, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
@@ -906,18 +906,18 @@ const SettingsInput = z.object({
   lang: z.enum(NOTIFY_LANGS),
   // « no_answer » came later (20 Nov 2026): a page opened before it still saves (missing = off)
   cases: z.object({ ...(Object.fromEntries(NOTIFY_KINDS.map((k) => [k, z.boolean()])) as Record<NotifyKind, z.ZodBoolean>), no_answer: z.boolean().default(false) }),
-  texts: z.record(z.enum(NOTIFY_KINDS), z.record(z.enum(NOTIFY_LANGS), z.string().max(700))).default({}),
+  texts: z.record(z.enum(NOTIFY_KINDS), z.record(z.enum(NOTIFY_LANGS), z.string().max(NOTIFY_LIMITS.textMax))).default({}),
   whatsapp: z.boolean(),
   sms: z.enum(['gateway', 'manual', 'off']),
   smsProvider: z.enum(['android', 'http']),
-  smsUrl: z.string().trim().max(300),
-  smsUser: z.string().trim().max(120),
+  smsUrl: z.string().trim().max(NOTIFY_LIMITS.smsUrlMax),
+  smsUser: z.string().trim().max(NOTIFY_LIMITS.smsUserMax),
   quietFrom: z.number().int().min(0).max(23),
   quietTo: z.number().int().min(0).max(23),
   noAnswerAfter: z.number().int().min(1).max(10).default(3),
-  wabaId: z.string().trim().max(40).regex(/^\d*$/, 'ID du compte WhatsApp Business : des chiffres'),
+  wabaId: z.string().trim().max(NOTIFY_LIMITS.wabaIdMax).regex(/^\d*$/, 'ID du compte WhatsApp Business : des chiffres'),
   /** the SMS gateway's password or token: a value replaces, '' keeps, null removes */
-  smsSecret: z.string().max(500).nullable().default(''),
+  smsSecret: z.string().max(NOTIFY_LIMITS.smsSecretMax).nullable().default(''),
 });
 
 function randomKey() {
@@ -1008,7 +1008,7 @@ export const notifyProcs = {
   /** A text for an order (or the example), as the customer would read it, with its WhatsApp template form. */
   'notify.preview': proc(
     [...CALL_TEAM],
-    z.object({ kind: z.enum(NOTIFY_KINDS), ref: z.string().trim().max(40).optional(), lang: z.enum(NOTIFY_LANGS).optional(), text: z.string().max(700).optional() }),
+    z.object({ kind: z.enum(NOTIFY_KINDS), ref: z.string().trim().max(NOTIFY_LIMITS.refMax).optional(), lang: z.enum(NOTIFY_LANGS).optional(), text: z.string().max(NOTIFY_LIMITS.textMax).optional() }),
     async (ctx, i) => {
       const s = await notifySettings(ctx.db);
       const lang = i.lang ?? s.lang;
@@ -1023,7 +1023,7 @@ export const notifyProcs = {
   ),
 
   /** Sends one case to a phone number, to try (nothing is stored on an order). Admins only: each one is billed. */
-  'notify.test': proc([], z.object({ phone: z.string().min(9).max(20), kind: z.enum(NOTIFY_KINDS), ref: z.string().trim().max(40).optional() }), async (ctx, i) => {
+  'notify.test': proc([], z.object({ phone: z.string().min(9).max(20), kind: z.enum(NOTIFY_KINDS), ref: z.string().trim().max(NOTIFY_LIMITS.refMax).optional() }), async (ctx, i) => {
     const phone = normalizePhone(i.phone);
     if (!phone) throw bad('Numéro algérien invalide');
     const s = await notifySettings(ctx.db);

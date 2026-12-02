@@ -3,7 +3,7 @@
 // Pilot Message, where Dellal continues the sale — and hides spam, insults and phone numbers (competitors copy them).
 // The same rules run on the server (Claude through ctx.server.dellal), in the Pilotix preview opened in Claude
 // (ctx.dellalAi) and, without AI, with a small rule-based "demo brain", so the preview shows the whole flow.
-import { DELLAL_LIMITS, findCommune, normalizePhone, WILAYAS_AR } from '@pilotix/shared';
+import { CM_LIMITS, DELLAL_LIMITS, findCommune, normalizePhone, WILAYAS_AR } from '@pilotix/shared';
 import { z } from 'zod';
 import { guideText, readGuide } from './guide';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -948,9 +948,9 @@ const SettingsInput = z.object({
   hidePhones: z.boolean(),
   delaySec: z.number().int().min(0).max(3600),
   nightReplies: z.boolean(),
-  tone: z.string().max(400),
-  notes: z.string().max(4000),
-  banned: z.string().max(2000),
+  tone: z.string().max(CM_LIMITS.toneMax),
+  notes: z.string().max(CM_LIMITS.notesMax),
+  banned: z.string().max(CM_LIMITS.bannedMax),
   channels: z.object({ facebook: z.boolean(), instagram: z.boolean(), tiktok: z.boolean() }),
 });
 
@@ -1044,7 +1044,7 @@ export const cmProcs = {
     if (!r || !text.trim()) throw notFound('Réponse du test introuvable');
     return saveShopLahja(ctx, { before: text, after: i.after, cmTestId: num(r.id) });
   }),
-  'cm.reply': proc([...CM_ROLES], z.object({ id, body: z.string().trim().min(1).max(1000) }), async (ctx, i) => {
+  'cm.reply': proc([...CM_ROLES], z.object({ id, body: z.string().trim().min(1).max(CM_LIMITS.replyMax) }), async (ctx, i) => {
     const row = await rawComment(ctx.db, i.id);
     let sendError: string | null = null;
     let replyId: string | null = null;
@@ -1060,7 +1060,7 @@ export const cmProcs = {
   }),
 
   /** A person writes to the commenter in private (opens the conversation in Pilot Message, assigned to them). */
-  'cm.private': proc([...CM_ROLES], z.object({ id, body: z.string().trim().min(1).max(1000) }), async (ctx, i) => {
+  'cm.private': proc([...CM_ROLES], z.object({ id, body: z.string().trim().min(1).max(CM_LIMITS.replyMax) }), async (ctx, i) => {
     const row = await rawComment(ctx.db, i.id);
     if (row.private_sent) throw bad('Un message privé est déjà parti pour ce commentaire : continuez dans Pilot Message.');
     if (ctx.now() - Date.parse(iso(row.created_at)) > 7 * 86_400_000) throw bad('Plus de 7 jours : Meta ne permet plus le message privé pour ce commentaire.');
@@ -1105,7 +1105,7 @@ export const cmProcs = {
   /** "Tester": what the agent would do with a comment. Nothing is stored or sent. */
   'cm.test': proc(
     [...CM_ROLES],
-    z.object({ body: z.string().trim().min(1).max(1500), postId: id.nullable().optional(), authorName: z.string().trim().max(80).optional(), channel: z.enum(['facebook', 'instagram']).optional() }),
+    z.object({ body: z.string().trim().min(1).max(CM_LIMITS.testBodyMax), postId: id.nullable().optional(), authorName: z.string().trim().max(CM_LIMITS.testNameMax).optional(), channel: z.enum(['facebook', 'instagram']).optional() }),
     async (ctx, i) => {
       const s = await cmSettings(ctx.db);
       const post = i.postId ? (await ctx.db.query('SELECT id, channel FROM cm_posts WHERE id = $1', [i.postId]))[0] : null;
