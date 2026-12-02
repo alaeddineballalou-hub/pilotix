@@ -626,8 +626,9 @@ export function ZrExchange({ o }: { o: Order }) {
 
 // ---------------------------------------------------------------- the block / the card
 /** Everything ZR says about this parcel, and the requests made to it. Nothing for other couriers.
- *  `onModify`: the parcel page opens the request sheet itself (its tip opens it too). */
-export function CourierPanel({ o, phone, onModify }: { o: Order; phone?: boolean; onModify?: (k: ChangeKind | null) => void }) {
+ *  `onModify`: the parcel page opens the request sheet itself (its tip opens it too).
+ *  `noLivreur`: the livreur is already shown just above (the parcel page, Suivi › OfficeBox): not twice. */
+export function CourierPanel({ o, phone, onModify, noLivreur }: { o: Order; phone?: boolean; onModify?: (k: ChangeKind | null) => void; noLivreur?: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const isPhone = useIsPhone();
@@ -677,7 +678,7 @@ export function CourierPanel({ o, phone, onModify }: { o: Order; phone?: boolean
   if (phone)
     return (
       <>
-        <CourierBlock o={o} d={d} busy={busy || q.isFetching} refresh={refresh} withdraw={withdraw} onModify={open} />
+        <CourierBlock o={o} d={d} busy={busy || q.isFetching} refresh={refresh} withdraw={withdraw} onModify={open} noLivreur={noLivreur} />
         <CourierActions o={o} d={d} />
         {sheet}
       </>
@@ -701,7 +702,7 @@ export function CourierPanel({ o, phone, onModify }: { o: Order; phone?: boolean
             <b>{info.state ?? '—'}</b>
             {info.situation && <span> · {info.situation}</span>}
           </div>
-          {info.livreur && (
+          {info.livreur && !noLivreur && (
             <div className="pxz-row">
               <Icon name="bike" />
               <span>
@@ -878,7 +879,7 @@ const initials = (s: string) =>
 
 /** The parcel page's block on a phone: ZR's state, its livreur to call, the return risk as a meter, an exchange's two
  *  parcels, the requests as cards, « Modifier chez ZR », and the journey / SMS one tap away. */
-function CourierBlock({ o, d, busy, refresh, withdraw, onModify }: { o: Order; d: Info; busy: boolean; refresh: () => void; withdraw: (c: Change) => void; onModify: (k: ChangeKind | null) => void }) {
+function CourierBlock({ o, d, busy, refresh, withdraw, onModify, noLivreur }: { o: Order; d: Info; busy: boolean; refresh: () => void; withdraw: (c: Change) => void; onModify: (k: ChangeKind | null) => void; noLivreur?: boolean }) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<'hist' | 'sms' | null>(null);
   const info = d.info;
@@ -904,7 +905,7 @@ function CourierBlock({ o, d, busy, refresh, withdraw, onModify }: { o: Order; d
           </span>
         </div>
       )}
-      {info?.livreur && (
+      {info?.livreur && !noLivreur && (
         <div className="pxz-lv">
           <span className="pxz-av" aria-hidden="true">
             {initials(info.livreur.name)}

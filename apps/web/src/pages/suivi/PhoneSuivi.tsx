@@ -200,6 +200,10 @@ const OFFICE_WHEN: readonly string[] = ['shipped', 'out_for_delivery', 'failed',
 /** where the livreur's line shows: the parcel with its livreur (out for delivery, a failed try, an alert) */
 const LIVREUR_WHEN: readonly string[] = ['out_for_delivery', 'failed', 'alert'];
 
+/** the office box shows this parcel's livreur (ZR, while he has it): the phone's « Chez … » card below then leaves him
+ *  out (the owner, 2 Dec 2026: never twice on the phone) */
+const livreurInBox = (o: Order, x?: PExtra) => x?.companyKind === 'zr' && LIVREUR_WHEN.includes(o.followStatus ?? '');
+
 /** The company's office holding the parcel, with its phones (the owner, 2 Dec 2026: « when alerting it should give me the
  *  number of the ZR office where it is, to call them », his choice 1), and its livreur with his number (« add livreur
  *  phone number on all screen »): under the customer in the opened alert (Suivi · Clair) and on the phone's parcel page.
@@ -212,12 +216,14 @@ export function OfficeBox({ o, x }: { o: Order; x?: PExtra }) {
   // livreur here), and only a parcel still with it (never once delivered or back at the shop: the server asks only then)
   if (!zr || !OFFICE_WHEN.includes(o.followStatus ?? '')) return null;
   const office = info?.office && (info.office.name || info.office.phones.length) ? info.office : null;
-  const lv = info?.livreur && LIVREUR_WHEN.includes(o.followStatus ?? '') ? info.livreur : null;
+  const lv = info?.livreur && livreurInBox(o, x) ? info.livreur : null;
   if (!office && !lv) return null;
   const co = o.companyName || '';
   const first = office?.phones[0];
   const call = office ? t('suivi.clair.officeCall', { name: office.name || co, phone: first ?? '' }) : '';
   const lvPhone = lv?.phone?.trim() || null;
+  // his own office, as « Chez … » showed it, when it is not the parcel's office just above
+  const lvHub = lv?.hub && lv.hub !== office?.name ? lv.hub : null;
   return (
     <div className="svc-office">
       {office && (
@@ -255,7 +261,15 @@ export function OfficeBox({ o, x }: { o: Order; x?: PExtra }) {
             <Icon name="bike" />
           </span>
           <span className="svc-office-tx">
-            <small>{t('suivi.courier.ph.livreurOf', { name: co })}</small>
+            <small>
+              {t('suivi.courier.ph.livreurOf', { name: co })}
+              {lvHub ? (
+                <>
+                  {' · '}
+                  <bdi>{lvHub}</bdi>
+                </>
+              ) : null}
+            </small>
             <b>
               <bdi>{lv.name}</bdi>
             </b>
@@ -551,8 +565,9 @@ export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, cl
           </button>
         )}
 
-        {/* the parcel at its courier (ZR): journey, livreur, return risk, modification requests */}
-        <CourierPanel o={o} phone onModify={(k) => setChange(k)} />
+        {/* the parcel at its courier (ZR): journey, livreur (unless the office box above has him), return risk,
+            modification requests */}
+        <CourierPanel o={o} phone noLivreur={livreurInBox(o, x)} onModify={(k) => setChange(k)} />
 
         {/* the order */}
         {section(
