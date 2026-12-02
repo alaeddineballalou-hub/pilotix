@@ -267,7 +267,7 @@ function ProMe({ d }: { d: Out<'agency.pro.me'> }) {
           <Field label={t('pro.card.city')}>
             <input value={f.city} maxLength={SHOP_PAGES_LIMITS.proCityMax} onChange={(e) => setF({ ...f, city: e.target.value })} placeholder={t('pro.me.cityPh')} />
           </Field>
-          <Field label={t('pro.me.bio')} hint={t('pro.me.bioHint', { n: 300 - f.bio.length })}>
+          <Field label={t('pro.me.bio')} hint={t('pro.me.bioHint', { n: SHOP_PAGES_LIMITS.proBioMax - f.bio.length })}>
             <textarea rows={3} maxLength={SHOP_PAGES_LIMITS.proBioMax} value={f.bio} onChange={(e) => setF({ ...f, bio: e.target.value })} placeholder={t('pro.me.bioPh')} />
           </Field>
           <label className="row" style={{ gap: 8, alignItems: 'center' }}>
