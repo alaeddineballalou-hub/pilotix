@@ -396,6 +396,15 @@ export class DoctorState {
     this.changes++;
   }
 
+  /** S-15c: the end of a job's run over the shops: the streaks of shops it did not look at (asleep, stopped, no longer
+   *  paid) are forgotten, so a shop that is no longer run never stays red (S-15c review). */
+  jobRunDone(name: string, shops: string[]) {
+    const keep = new Set(shops);
+    const pre = `${name}|`;
+    for (const k of [...this.streaks.keys()]) if (k.startsWith(pre) && !keep.has(k.slice(pre.length))) this.streaks.delete(k);
+    this.changes++;
+  }
+
   /** S-15c: the end of a courier-sync run: the shops it did not look at (asleep, stopped, no longer paid) are forgotten. */
   courierRunDone(shops: string[]) {
     const keep = new Set(shops);
@@ -688,7 +697,11 @@ interface Dismissed {
   /** ignore: hidden until */
   until?: string;
 }
-const sigOf = (i: DoctorItem) => (i.id === 'restarted' ? `start:${doctorState.startedAt}` : JSON.stringify([i.level, i.params ?? {}, (i.list ?? []).map((l) => l.label)]));
+/** S-15c: alerts whose numbers move every minute (minutes, waiting jobs): « Résolu » holds while the level and the
+ *  list stay the same (S-15c review). */
+const SIG_NO_PARAMS = new Set(['courierDelay', 'jobBacklog']);
+const sigOf = (i: DoctorItem) =>
+  i.id === 'restarted' ? `start:${doctorState.startedAt}` : JSON.stringify([i.level, SIG_NO_PARAMS.has(i.id) ? {} : (i.params ?? {}), (i.list ?? []).map((l) => l.label.split(' · ').slice(0, 2).join(' · '))]);
 
 async function readDismissed(core: CoreService): Promise<Record<string, Dismissed>> {
   const r = (await core.t.platform.query(`SELECT value FROM platform.settings WHERE key = $1`, [DISMISS_KEY]))[0];

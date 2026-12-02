@@ -62,6 +62,13 @@ step('failed jobs: per day, in a row');
   // another shop failing does not make boutique-a's streak longer
   r.jobShop('courier-sync', 'boutique-b', false, noon + 6 * MIN);
   check(r.streakList().find((x) => x.label === 'courier-sync · boutique-a').n === 3, 'each shop has its own streak');
+  // review: a shop the job no longer runs (asleep, stopped) does not stay red for ever
+  const q = new doc.DoctorState();
+  for (let i = 0; i < 3; i++) q.jobShop('notify-run', 'gone-shop', false, noon + i * MIN);
+  q.jobShop('sheets-sync', 'gone-shop', false, noon);
+  check(item(q, 'jobFails', null, noon).level === 'bad', '3 in a row for a shop: red');
+  q.jobRunDone('notify-run', ['other-shop']);
+  check(item(q, 'jobFails', null, noon).params.inRow === 0 && q.streakList().some((x) => x.label === 'sheets-sync · gone-shop'), 'the next run without that shop forgets its streak (only for that job)', q.streakList());
 
   const w = new doc.DoctorState();
   w.job('partitions', false, 'boom', noon);

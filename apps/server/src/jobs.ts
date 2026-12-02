@@ -255,6 +255,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
           });
           // the courier sync delay: a shop not looked at (asleep, stopped, no longer paid) is not late
           if (job.name === 'courier-sync') doctorState.courierRunDone(looked);
+          doctorState.jobRunDone(job.name, looked);
           return { shops: done, asleep, failed };
         } finally {
           this.running.delete(job.name);
@@ -275,7 +276,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       let oldest: number | null = null;
       for (const j of ready) {
         // a repeat job waits from the time it was due, not from the time it was planned
-        const due = (j?.timestamp ?? now) + Math.max(0, Number(j?.opts?.delay ?? 0));
+        const due = Math.max(doctorState.startedAt, (j?.timestamp ?? now) + Math.max(0, Number(j?.opts?.delay ?? 0)));
+        // a job due before the server started is counted from the start: a long stop is not a backlog (S-15a)
         oldest = Math.max(oldest ?? 0, now - due);
       }
       return { waiting, active: c.active ?? 0, delayed: c.delayed ?? 0, oldestWaitMs: oldest };
