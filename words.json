@@ -278,6 +278,26 @@
   "P1-03": {
    "hash": "0854e9b447b6",
    "words": "A security exam: 27 checks every night, with a score in Doctor"
+  },
+  "R-02": {
+   "hash": "ccaeb6397dbe",
+   "words": "E-mails through the queue: 5 tries, so no reset link or invitation is lost"
+  },
+  "R-01": {
+   "hash": "8eec2f14881e",
+   "words": "« Mot de passe oublié »: an e-mail after a password change, a clear message on dead links"
+  },
+  "R-03": {
+   "hash": "2bebcf79f66e",
+   "words": "Skeleton screens: grey boxes while the main pages load, not an empty screen"
+  },
+  "R-04": {
+   "hash": "0965f6551440",
+   "words": "The two biggest lists (Étiquettes, Confirmation): measure them, load in parts if slow"
+  },
+  "R-05": {
+   "hash": "5fa034f20d70",
+   "words": "Far pages in Commandes: measure, write a plan, build nothing without your yes"
   }
  },
  "decisions": {
