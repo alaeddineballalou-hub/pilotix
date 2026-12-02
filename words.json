@@ -192,8 +192,8 @@
    "words": "Replication 2: a live copy on a second server (not chosen for now)"
   },
   "S-15": {
-   "hash": "6efd982117ab",
-   "words": "Doctor better than Sentry: errors kept 30 days with the version, not lost at restart"
+   "hash": "b43c6978cbaa",
+   "words": "Doctor better than Sentry: errors and numbers kept after a restart (in 5 steps)"
   },
   "S-04": {
    "hash": "b891ec246f5c",
@@ -554,6 +554,26 @@
   "S-07a3": {
    "hash": "4f84dc56835a",
    "words": "Alert if the Backblaze copy is late; restore retested: back in 2 h, 15 min lost at most"
+  },
+  "S-15a": {
+   "hash": "6318fc0fc1ac",
+   "words": "The Doctor keeps the last day's errors and jobs after a restart or an update"
+  },
+  "S-15b": {
+   "hash": "1ca1ad55f66e",
+   "words": "Measure every server answer: speed and errors per day (2 of the 8 weekly numbers)"
+  },
+  "S-15c": {
+   "hash": "7ea966813b94",
+   "words": "Doctor watches waiting jobs, failed jobs and late courier syncs; red ones alert you"
+  },
+  "S-15d": {
+   "hash": "59ab7af175e8",
+   "words": "Server errors kept 30 days with the version: see what last night's update broke"
+  },
+  "S-15e": {
+   "hash": "c023b36a0a18",
+   "words": "Screen errors show the real code line, the last 10 steps and « Copier pour Claude »"
   }
  },
  "decisions": {
