@@ -2,6 +2,7 @@
 // change it by hand, whether strict rules are locked, who writes the Pilot rules, the backup company for waiting « Livraison privée » orders, and
 // when a « sans stock » order rings. Everyone reads them (the screens follow them); only an admin changes them.
 import { z } from 'zod';
+import { PREFS_LIMITS as L } from '@pilotix/shared';
 import type { Db } from '../db';
 import { bad, proc } from '../rpc';
 import { DEFAULT_SETTINGS, getSetting, setSetting, SettingsMap } from '../settings';
@@ -31,11 +32,11 @@ const prefsIn = z.object({
   changeCompany: z.object({ confirmation: z.boolean(), agency: z.boolean(), depot: z.boolean(), manager: z.boolean() }),
   strictLock: z.boolean(),
   rulesBy: z.object({ confirmation: z.boolean(), agency: z.boolean(), depot: z.boolean(), manager: z.boolean() }),
-  privateBackup: z.object({ on: z.boolean(), hours: z.number().int().min(1).max(240), companyId: z.number().int().positive().nullable() }),
-  noStockDays: z.number().int().min(1).max(30),
-  suiviStuck: z.object({ days: z.number().int().min(1).max(30) }),
-  suiviTries: z.object({ calls: z.number().int().min(1).max(10), gapMinutes: z.number().int().min(0).max(1440) }),
-  suiviClock: z.object({ firstHours: z.number().min(0.25).max(48), solveHours: z.number().min(1).max(168) }),
+  privateBackup: z.object({ on: z.boolean(), hours: z.number().int().min(L.backupHoursMin).max(L.backupHoursMax), companyId: z.number().int().positive().nullable() }),
+  noStockDays: z.number().int().min(L.noStockDaysMin).max(L.noStockDaysMax),
+  suiviStuck: z.object({ days: z.number().int().min(L.stuckDaysMin).max(L.stuckDaysMax) }),
+  suiviTries: z.object({ calls: z.number().int().min(L.triesCallsMin).max(L.triesCallsMax), gapMinutes: z.number().int().min(L.triesGapMinutesMin).max(L.triesGapMinutesMax) }),
+  suiviClock: z.object({ firstHours: z.number().min(L.clockFirstHoursMin).max(L.clockFirstHoursMax), solveHours: z.number().min(L.clockSolveHoursMin).max(L.clockSolveHoursMax) }),
   livreurAlerts: z.array(z.string().regex(/^(failed|returning):[a-z_]+$/)).max(20),
   // Suivi › Réglages › « Quand une alerte commence » has its own card (prefs.setAlertStart): kept when not sent
   suiviAlertStart: z.enum(ALERT_STARTS).optional(),

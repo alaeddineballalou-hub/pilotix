@@ -1,7 +1,7 @@
 // Préférences (Pilot Automations › Auto Pilot Assign, under Pilot Auto Assign's rules; formerly a tab of Sociétés de
 // livraison): the seller's own choices. The simple view says what Pilotix does now, one short line each;
 // « Mode avancé » opens them to change, each with one short line of help. Saved for the whole shop (admin only).
-import { FAIL_REASONS, RETURN_REASONS } from '@pilotix/shared';
+import { FAIL_REASONS, PREFS_LIMITS as L, RETURN_REASONS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -189,12 +189,12 @@ export function Preferences({ parts, embedded = false }: { parts?: readonly Pref
                   <span>{t('livraison.prefs.after')}</span>
                   <input
                     type="number"
-                    min={1}
-                    max={240}
+                    min={L.backupHoursMin}
+                    max={L.backupHoursMax}
                     step={1}
                     inputMode="numeric"
                     value={v.privateBackup.hours}
-                    onChange={(e) => set({ privateBackup: { ...v.privateBackup, hours: Math.max(1, Math.min(240, Math.round(Number(e.target.value) || 1))) } })}
+                    onChange={(e) => set({ privateBackup: { ...v.privateBackup, hours: Math.max(L.backupHoursMin, Math.min(L.backupHoursMax, Math.round(Number(e.target.value) || L.backupHoursMin))) } })}
                   />
                   <span>{t('livraison.prefs.hours')}</span>
                 </label>
@@ -230,13 +230,13 @@ export function Preferences({ parts, embedded = false }: { parts?: readonly Pref
               <label className="pf-num">
                 <input
                   type="number"
-                  min={1}
-                  max={30}
+                  min={L.stuckDaysMin}
+                  max={L.stuckDaysMax}
                   step={1}
                   inputMode="numeric"
                   aria-label={t('suivi.stuckPref.t')}
                   value={v.suiviStuck.days}
-                  onChange={(e) => set({ suiviStuck: { days: Math.max(1, Math.min(30, Math.round(Number(e.target.value) || 1))) } })}
+                  onChange={(e) => set({ suiviStuck: { days: Math.max(L.stuckDaysMin, Math.min(L.stuckDaysMax, Math.round(Number(e.target.value) || L.stuckDaysMin))) } })}
                 />
                 <span>{t('suivi.stuckPref.days')}</span>
               </label>
@@ -251,26 +251,26 @@ export function Preferences({ parts, embedded = false }: { parts?: readonly Pref
                   <span>{t('suivi.tries.n')}</span>
                   <input
                     type="number"
-                    min={1}
-                    max={10}
+                    min={L.triesCallsMin}
+                    max={L.triesCallsMax}
                     step={1}
                     inputMode="numeric"
                     aria-label={t('suivi.tries.n')}
                     value={v.suiviTries.calls}
-                    onChange={(e) => set({ suiviTries: { ...v.suiviTries, calls: Math.max(1, Math.min(10, Math.round(Number(e.target.value) || 1))) } })}
+                    onChange={(e) => set({ suiviTries: { ...v.suiviTries, calls: Math.max(L.triesCallsMin, Math.min(L.triesCallsMax, Math.round(Number(e.target.value) || L.triesCallsMin))) } })}
                   />
                 </label>
                 <label className="pf-num">
                   <span>{t('suivi.tries.gap')}</span>
                   <input
                     type="number"
-                    min={0}
-                    max={1440}
+                    min={L.triesGapMinutesMin}
+                    max={L.triesGapMinutesMax}
                     step={15}
                     inputMode="numeric"
                     aria-label={t('suivi.tries.gap')}
                     value={v.suiviTries.gapMinutes}
-                    onChange={(e) => set({ suiviTries: { ...v.suiviTries, gapMinutes: Math.max(0, Math.min(1440, Math.round(Number(e.target.value) || 0))) } })}
+                    onChange={(e) => set({ suiviTries: { ...v.suiviTries, gapMinutes: Math.max(L.triesGapMinutesMin, Math.min(L.triesGapMinutesMax, Math.round(Number(e.target.value) || L.triesGapMinutesMin))) } })}
                   />
                   <span>{t('suivi.tries.min')}</span>
                 </label>
@@ -286,13 +286,13 @@ export function Preferences({ parts, embedded = false }: { parts?: readonly Pref
                   <span>{t('livraison.prefs.alerts.first')}</span>
                   <input
                     type="number"
-                    min={0.25}
-                    max={48}
+                    min={L.clockFirstHoursMin}
+                    max={L.clockFirstHoursMax}
                     step={0.25}
                     inputMode="decimal"
                     aria-label={t('livraison.prefs.alerts.first')}
                     value={v.suiviClock.firstHours}
-                    onChange={(e) => set({ suiviClock: { ...v.suiviClock, firstHours: Math.max(0.25, Math.min(48, Number(e.target.value) || 0.25)) } })}
+                    onChange={(e) => set({ suiviClock: { ...v.suiviClock, firstHours: Math.max(L.clockFirstHoursMin, Math.min(L.clockFirstHoursMax, Number(e.target.value) || L.clockFirstHoursMin)) } })}
                   />
                   <span>{t('livraison.prefs.hours')}</span>
                 </label>
@@ -300,13 +300,13 @@ export function Preferences({ parts, embedded = false }: { parts?: readonly Pref
                   <span>{t('livraison.prefs.alerts.solve')}</span>
                   <input
                     type="number"
-                    min={1}
-                    max={168}
+                    min={L.clockSolveHoursMin}
+                    max={L.clockSolveHoursMax}
                     step={1}
                     inputMode="numeric"
                     aria-label={t('livraison.prefs.alerts.solve')}
                     value={v.suiviClock.solveHours}
-                    onChange={(e) => set({ suiviClock: { ...v.suiviClock, solveHours: Math.max(1, Math.min(168, Math.round(Number(e.target.value) || 1))) } })}
+                    onChange={(e) => set({ suiviClock: { ...v.suiviClock, solveHours: Math.max(L.clockSolveHoursMin, Math.min(L.clockSolveHoursMax, Math.round(Number(e.target.value) || L.clockSolveHoursMin))) } })}
                   />
                   <span>{t('livraison.prefs.hours')}</span>
                 </label>
@@ -356,13 +356,13 @@ export function Preferences({ parts, embedded = false }: { parts?: readonly Pref
                 <span>{t('livraison.prefs.after')}</span>
                 <input
                   type="number"
-                  min={1}
-                  max={30}
+                  min={L.noStockDaysMin}
+                  max={L.noStockDaysMax}
                   step={1}
                   inputMode="numeric"
                   aria-label={t('livraison.prefs.noStock')}
                   value={v.noStockDays}
-                  onChange={(e) => set({ noStockDays: Math.max(1, Math.min(30, Math.round(Number(e.target.value) || 1))) })}
+                  onChange={(e) => set({ noStockDays: Math.max(L.noStockDaysMin, Math.min(L.noStockDaysMax, Math.round(Number(e.target.value) || L.noStockDaysMin))) })}
                 />
                 <span>{t('livraison.prefs.days')}</span>
               </label>

@@ -5,7 +5,7 @@
 // Prices are the catalogue's, quantity packs included (the best price for each line, @pilotix/shared packTotal), counted
 // here again whatever the page sent. Its tables: migrations/096_pos.ts.
 import { isShopOwner } from '@pilotix/shared';
-import { normalizePhone, packTotal, POS_METHODS, PosMethod, PosPack } from '@pilotix/shared';
+import { normalizePhone, packTotal, POS_LIMITS, POS_METHODS, PosMethod, PosPack } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num } from '../db';
 import { bad, Ctx, notFound, proc, withActionLock } from '../rpc';
@@ -144,10 +144,10 @@ const Key = z.string().regex(/^(main|bank|c\d+)$/).nullable();
 const SettingsInput = z.object({
   warehouseId: z.number().int().positive().nullable(),
   into: z.object({ cash: Key, baridimob: Key, card: Key }),
-  title: z.string().trim().max(60),
-  phone: z.string().trim().max(30),
-  address: z.string().trim().max(120),
-  footer: z.string().trim().max(120),
+  title: z.string().trim().max(POS_LIMITS.ticketTitleMax),
+  phone: z.string().trim().max(POS_LIMITS.ticketPhoneMax),
+  address: z.string().trim().max(POS_LIMITS.ticketAddressMax),
+  footer: z.string().trim().max(POS_LIMITS.ticketFooterMax),
   autoPrint: z.boolean(),
 });
 
@@ -342,7 +342,7 @@ export const posProcs = {
    */
   'pos.close': proc(
     ['depot'],
-    z.object({ counted: z.number().int().min(0).max(1_000_000_000), counts: z.record(z.string().regex(/^\d{1,5}$/), z.number().int().min(0).max(100_000)).optional(), note: z.string().trim().max(300).optional() }),
+    z.object({ counted: z.number().int().min(0).max(1_000_000_000), counts: z.record(z.string().regex(/^\d{1,5}$/), z.number().int().min(0).max(100_000)).optional(), note: z.string().trim().max(POS_LIMITS.closeNoteMax).optional() }),
     async (ctx, i) => {
       await on(ctx);
       const me = ctx.session.profile.id;

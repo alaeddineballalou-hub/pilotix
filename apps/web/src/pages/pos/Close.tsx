@@ -1,5 +1,6 @@
 // Point de vente › Clôture: what the drawer should hold (its float + the cash sales), the notes and coins counted, the
 // gap (it needs a note, and is written in the cash's caisse), the drawer opened again with its float; the last clôtures.
+import { POS_LIMITS } from '@pilotix/shared';
 import { ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { clock, da, dateTime } from '../../lib/format';
@@ -128,7 +129,7 @@ function Count({ d, last }: { d: Drawer; last: ReactNode }) {
               {t('pos.close.noteLabel')}
               {gap !== 0 && touched && <span className="pos-req"> · {t('pos.close.needed')}</span>}
             </span>
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('pos.close.notePh')} maxLength={300} />
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('pos.close.notePh')} maxLength={POS_LIMITS.closeNoteMax} />
           </label>
           <button type="button" className="btn primary pos-pay" disabled={!touched || (gap !== 0 && !note.trim()) || close.isPending} onClick={send}>
             <Icon name="lock" />

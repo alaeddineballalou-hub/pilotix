@@ -487,8 +487,16 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   savPhone) and `sav/PhoneSav.tsx`, `sav/Settings.tsx`. Same limits; pinned by `core/test/savlimits.test.ts`.
   **Differs, kept (web narrower than the server; no merchant change):** the ticket's note box and the « Annuler » reason
   box stop at 1000 (`PhoneSav.tsx`), while `sav.update › note` takes 2000.
-- Still hand-written (≈125 attributes, task C-06f2b2b2b2, next slices): `ads/*`, `platform/*`, `createur/*`, `landing/*`,
-  `notify/*`, `cm/*`, `pos/*` and the other pages; each is checked against its procedure's zod schema page by page.
+- ~~Livraison › Préférences (`web/pages/livraison/Preferences.tsx`) and Caisse POS (`web/pages/pos/*`)~~ **done
+  (C-06f2b2b2b2a)**: the ranges of the backup company's wait (1–240 h), the « sans stock » ring (1–30 days), Suivi's stuck
+  days (1–30), call tries (1–10) and gap (0–1440 min), the alert clock (first 0.25–48 h, solve 1–168 h) live once in
+  `shared/prefs-limits.ts › PREFS_LIMITS`, read by `core/modules/prefs.ts › prefsIn` and the page's `min` / `max`
+  attributes and clamps; the POS ticket's title 60, phone 30, address 120, footer 120 and the clôture note 300 live in
+  `shared/pos-limits.ts › POS_LIMITS`, read by `core/modules/pos.ts › SettingsInput`, `pos.close` and
+  `pos/Settings.tsx`, `pos/Close.tsx`. Same limits; pinned by `core/test/prefsposlimits.test.ts`. No mismatch.
+- Still hand-written (≈110 attributes, task C-06f2b2b2b2b, next slices): `ads/*`, `platform/*`, `createur/*`,
+  `landing/*`, `notify/*`, `cm/*` and the other pages; each is checked against its procedure's zod schema page by
+  page.
 
 ## 9. Couriers and geography
 

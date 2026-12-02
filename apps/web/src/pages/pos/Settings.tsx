@@ -1,5 +1,6 @@
 // Point de vente › Réglages (the owner): the dépôt the counter sells from, the caisse each payment's money goes into,
 // and the ticket (its title, phone, address, last line, printed after each sale or not), with its preview on 80 mm.
+import { POS_LIMITS } from '@pilotix/shared';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAction, useRpc } from '../../lib/query';
@@ -115,21 +116,21 @@ function SettingsForm({ st }: { st: PosState }) {
             </h2>
             <label className="pos-field">
               <span>{t('pos.set.title')}</span>
-              <input value={f.title} maxLength={60} placeholder={st.ticket.shopName} onChange={(e) => set('title', e.target.value)} />
+              <input value={f.title} maxLength={POS_LIMITS.ticketTitleMax} placeholder={st.ticket.shopName} onChange={(e) => set('title', e.target.value)} />
             </label>
             <div className="pos-two">
               <label className="pos-field">
                 <span>{t('pos.set.phone')}</span>
-                <input value={f.phone} maxLength={30} placeholder={st.ticket.shopPhone || '0550 12 34 56'} className="ltr" onChange={(e) => set('phone', e.target.value)} />
+                <input value={f.phone} maxLength={POS_LIMITS.ticketPhoneMax} placeholder={st.ticket.shopPhone || '0550 12 34 56'} className="ltr" onChange={(e) => set('phone', e.target.value)} />
               </label>
               <label className="pos-field">
                 <span>{t('pos.set.address')}</span>
-                <input value={f.address} maxLength={120} placeholder={t('pos.set.addressPh')} onChange={(e) => set('address', e.target.value)} />
+                <input value={f.address} maxLength={POS_LIMITS.ticketAddressMax} placeholder={t('pos.set.addressPh')} onChange={(e) => set('address', e.target.value)} />
               </label>
             </div>
             <label className="pos-field">
               <span>{t('pos.set.footer')}</span>
-              <input value={f.footer} maxLength={120} placeholder={t('pos.ticket.thanks')} onChange={(e) => set('footer', e.target.value)} />
+              <input value={f.footer} maxLength={POS_LIMITS.ticketFooterMax} placeholder={t('pos.ticket.thanks')} onChange={(e) => set('footer', e.target.value)} />
             </label>
             <label className="pos-check">
               <input type="checkbox" checked={f.autoPrint} onChange={(e) => set('autoPrint', e.target.checked)} />
