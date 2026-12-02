@@ -58,7 +58,7 @@ import { type FollowMove, tellFollow, tellGiven, tellTaken } from './inbox';
 import { notifyContext, onConfChange, onFollowChange, onOrderCreated, sendInPreview } from './notify';
 import { landingCounts, landingSettings, onLandingConf, onLandingFollow, queueChatEvent, queueChatPurchase } from './landingquery';
 import { rdvMenuCount } from './rdv';
-import { lowStockCount } from './stockquery';
+import { lowStockCount, RESERVED } from './stockquery';
 import { agencyLead, agencyOf, agencyRowSql, andSql, listScopeSql, ownRowSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
 import { settleTickets } from './tickets';
 import { addDepotAlert, alertsDepot, DepotChange, itemsText, mayHaveLabel } from './depotalerts';
@@ -2280,11 +2280,13 @@ function orderExtraProcs() {
       const allowed = await assignedProductIds(ctx);
       const prods = await ctx.db.query(`SELECT id, name, sku, price, fixed_price, max_discount, packs, linked, active, is_service, fee_grid, weight_kg, montage FROM products WHERE archived_at IS NULL${allowed ? ' AND id = ANY($1)' : ''} ORDER BY name`, allowed ? [allowed] : []);
       const vars = await ctx.db.query(
-        `SELECT v.id, v.product_id, v.title, v.sku, v.price, v.active,
-           coalesce((SELECT sum(s.qty) FROM stock s WHERE s.variant_id = v.id), 0) AS qty,
-           coalesce((SELECT sum(i.qty) FROM order_items i JOIN orders o ON o.id = i.order_id
-                     WHERE i.variant_id = v.id AND o.conf_status IN (${SQL_CONF_CONFIRMED}) AND o.follow_status IN (${SQL_FOLLOW_TO_PREPARE})), 0) AS reserved
-         FROM product_variants v WHERE v.product_id = ANY($1) ORDER BY v.product_id, v.id`, [prods.map((p) => num(p.id))],
+        // what is left = stock of the active depots − what confirmed orders (« sans stock » included) already promise:
+        // the same count as Produits & stock, the landing pages and Meta's catalogue (D20 answer A, 2 Dec 2026)
+        `WITH r AS (SELECT x.variant_id, sum(x.n)::int AS n FROM (${RESERVED}) x JOIN warehouses wh ON wh.id = x.wid AND wh.active GROUP BY 1),
+              s AS (SELECT s.variant_id, sum(s.qty)::int AS qty FROM stock s JOIN warehouses wh ON wh.id = s.warehouse_id AND wh.active GROUP BY 1)
+         SELECT v.id, v.product_id, v.title, v.sku, v.price, v.active, COALESCE(s.qty, 0) AS qty, COALESCE(r.n, 0) AS reserved
+         FROM product_variants v LEFT JOIN s ON s.variant_id = v.id LEFT JOIN r ON r.variant_id = v.id
+         WHERE v.product_id = ANY($1) ORDER BY v.product_id, v.id`, [prods.map((p) => num(p.id))],
       );
       const byP = new Map<number, any[]>();
       for (const v of vars) {

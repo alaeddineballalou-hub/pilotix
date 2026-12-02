@@ -245,7 +245,7 @@ The next run applies it.
 - Answer: A — the simulator shows Paie's way; nothing paid changes. 2 Dec 2026 09:02 (the owner on the Development Pilotix page)
 
 ### D22 — Dépôt agents and the management plans
-- Status: closed
+- Status: reopened (2 Dec 2026, see D24)
 - Holds: — (nothing waits; found by P0-03 / C-08)
 - Why it needs you: Paie pays dépôt agents (each order they prepare). But the management plans (Management › Plans de
   paiement, bonus rules) can only be given to a confirmation, suivi or manager agent: a dépôt-only agent is refused
@@ -270,5 +270,17 @@ The next run applies it.
 - Options: A) keep both as they are (two systems, two rules; the screens say which) (recommended: no amount changes)
   B) management plans follow Paie (agencies' bills and management-plan pay go up for these upsells, from the next period)
   C) Paie follows management plans (shop agents are paid less for these upsells, from the next period)
+- Answer:
+
+### D24 — D22 asked again, corrected: dépôt agents are already paid (nothing is broken)
+- Status: open
+- Holds: D22-a
+- Why it needs you again: D22 said dépôt agents could not get a management plan « although Paie pays them ». Checked
+  before changing anything (2 Dec 2026): the management plans for agents (Management › Plans de paiement › an agent) are
+  paid only by an **agency's** payroll, for its agents' confirmation and suivi work in its sellers' shops. Agency agents
+  never prepare parcels: a shop's own dépôt agents are paid by **Paie** (Caisse › Paie, a « Dépôt » plan per prepared
+  order), which already works. Doing D22 A would only let a plan be given that always pays 0.
+- Options: A) no change: dépôt agents stay paid by Paie; the plan form says so (recommended)  B) build dépôt work into
+  the agencies' payroll (only useful if an agency will prepare parcels for its sellers one day)
 - Answer:
 

@@ -28,7 +28,6 @@ check here is on the code and CI.
 | H5 | Shipping and returns move stock without the lots | `core/modules/orders.ts:2025-2039` (`setFollow` writes `stock` / `stock_movements` itself; `catalog.ts:322` `takeFromBatches` never runs) | Shops that use lots (expiry dates) see lot quantities that never go down when parcels leave | `setFollow` uses `moveStock` + `takeFromBatches`; test on a product with 2 lots | Phase 2 |
 | H6 | Delivery status written outside `setFollow` | `core/modules/suivi.ts:811`, `:821`, `swapwrite.ts:46`, `undo.ts:276`, `nostock.ts:77` | Each one may skip a side effect of `setFollow` (stock, courier cost, events): to check one by one | For each writer: list what `setFollow` does that it does not; route it through `setFollow` or test that the skip is meant (the Suivi locked rules in CLAUDE.md apply to `suivi.ts` / `swapwrite.ts`) | Phase 2 |
 | H7 | Pay and plan fees rounded differently in two places | `core/modules/pay.ts` `planFee`, `upsellFee` (:184) vs `shared/management-plans.ts` (duplication §5) | An agent's pay can differ by a few DA from the plan simulation | Show the owner the amounts both ways; never changed silently | C-08 |
-| H8 | `depot` missing from the payable roles in 3 places | `core/modules/bonusrules.ts:15`, `managementplans.ts:110`, `planledger.ts:226` vs `shared/pay.ts:36` `payTasksOf` | A dépôt agent's bonus or plan line may be left out | Read `payTasksOf`; decision if any pay changes | C-08 |
 | H9 | Dellal (the AI seller) quotes the delivery price without the product grid and the weight surcharge | `core/modules/dellal.ts:594-595`, `:1079`, `:2138`, `pilotexam.ts:45-46` call `clientFee` directly instead of `customerFee` (`orders.ts:693`) | A customer can be told one delivery price and charged another on the order | Call `customerFee`; test a heavy product and a product with its own grid | Phase 2 |
 | H10 | Production packages with known advisories | `zod` 3.25.76 (high: memory exhaustion on oversized constrained collections, GHSA-mrhx-c7xc-m3w5), `i18next` 23.16.8 (moderate, GHSA-6jcc-5g8w-32mx) | A crafted request could use a lot of server memory | Check whether Pilotix's schemas are exposed to it; upgrade (both upgrades are major versions: one change each, full checks) | Phase 1 |
 
@@ -57,6 +56,10 @@ check here is on the code and CI.
 | L6 | Circular chunk warning | Vite build: `card → index → card` | None seen; noise in the build | Look at it with L2 | Phase 4 |
 
 ## Not issues (checked)
+
+- (was H8, 2 Dec 2026) `depot` missing from `bonusrules.ts`, `managementplans.ts`, `planledger.ts`: those are the
+  agencies' management plans, paid by `agencyPayroll` for confirmation and suivi only; a shop's dépôt agents are paid by
+  Paie (`pay.ts`), which includes `depot`. D24.
 
 - `follow_status` changes in `delivery.ts`, `dispatch.ts`, `livreur.ts`, `agencies.ts` found by the scan only set other
   columns (`sub_status`, `livreur_id`, …) with `follow_status` in their `WHERE`.
