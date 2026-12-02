@@ -16,6 +16,34 @@ report (`.staging/restore-report.md`, counts and times only) stays on the comput
 | 2 Dec 2026 (cloud chat) | demo shop, encrypted like Backblaze's copy (828 kB) | 7 s; 0 orphan rows; database steps = code (`146_page_purchase`, `p046_agency_alerts`); wrong passphrase stops at once | ✓ procedure works |
 | _to do on the PC (P0-06b)_ | the real night copy (`C:\Users\alaed\pilotix-backups\`, or the latest from Backblaze) | _measured there_ | _fills the RTO line below_ |
 
+## Restore to a chosen minute (S-07a1, rehearsed; not on the server yet)
+
+`bash scripts/pitr-rehearsal.sh` (Docker, synthetic data, ~25 s, leaves nothing behind but `.staging/pitr-report.md`)
+proves the way S-07a will bring the database back to **any minute** (D16 answer A), with plain PostgreSQL 16 and the
+same encryption as `deploy/backup.sh` — no new tool (no WAL-G):
+
+1. PostgreSQL keeps its change log: `wal_level=replica`, `archive_mode=on`, `archive_timeout` (the server: 300 s),
+   `archive_command='test ! -f /wal/%f && cp %p /wal/%f'` (never overwrites a file already archived).
+2. A **physical** full copy (`pg_basebackup -Ft -z -X fetch`): the WAL can only be replayed on top of one; the nightly
+   `pg_dump` stays as it is beside it.
+3. Every finished WAL file gzipped, then sealed with `openssl enc -aes-256-cbc -pbkdf2 -iter 200000` under the backups'
+   passphrase, then sent. A WAL file is always 16 MB, even after a quiet 5 minutes: gzip makes it under 1 MB
+   (rehearsal: 5 files, 65 MB → 3.1 MB sealed). Without it, one every 5 min would send ~4.6 GB a day to Backblaze.
+4. Restore: decrypt the full copy and the WAL, unpack the copy into an empty data folder, then
+   `restore_command='cp /restore/wal/%f %p'`, `recovery_target_time='<the minute>'`, `recovery_target_action='promote'`
+   and a `recovery.signal` file; PostgreSQL replays up to that minute and opens for writing.
+
+| When | Data | From « server lost » to open for writing | Result |
+|---|---|---|---|
+| 2 Dec 2026 (autopilot, PC) | synthetic: 500 orders in the full copy, 300 only in the WAL, then every order deleted | 4 s (decrypt 1 s); 800/800 orders and their totals back, 0 written after the chosen minute, takes new orders | ✓ procedure works |
+
+RPO with it: at most `archive_timeout` + the sending delay — planned 300 s + 60 s on the server, under the 15 min, but
+the rehearsal sends once at the end, so the delay is measured only in S-07a3. Note for S-07a3: `archive_timeout` switches
+the file only when something was written, so on a quiet server the newest WAL sent can be older than 5 min without
+anything being lost (the Doctor compares it with the last write, not with the clock alone). Still to do: S-07a2 (the
+server keeps and sends its WAL and a nightly physical copy — production setup, the owner's yes) and S-07a3 (the Doctor
+shows the age of the newest WAL sent and turns red above 15 min).
+
 ## The day the server is lost (runbook)
 
 Who decides: the owner. Write down the time the problem started (the RPO is measured from it).
