@@ -3,6 +3,7 @@
 //    « Tests de l'équipe »), and they still see the ads.
 //  - Fournisseurs: their orders are blocked without them knowing, and they are left out of the ads.
 // The numbers of the team's Pilotix accounts and of Stock › Fournisseurs count by themselves; others are added here.
+import { LANDING_LIMITS } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Out } from '../../lib/backend';
@@ -98,7 +99,7 @@ function List({ kind, d, onChange }: { kind: Kind; d: Data; onChange: () => void
           if (phone.trim()) add.mutate({ kind, phone: phone.trim(), name: name.trim() });
         }}
       >
-        <input dir="auto" value={name} maxLength={80} placeholder={t('landing.tm.name')} aria-label={t('landing.tm.name')} onChange={(e) => setName(e.target.value)} />
+        <input dir="auto" value={name} maxLength={LANDING_LIMITS.listNameMax} placeholder={t('landing.tm.name')} aria-label={t('landing.tm.name')} onChange={(e) => setName(e.target.value)} />
         <input className="ltr" type="tel" inputMode="tel" maxLength={20} value={phone} placeholder="0661 23 45 67" aria-label={t('landing.tm.phone')} onChange={(e) => setPhone(e.target.value)} />
         <button type="submit" className="btn" disabled={!phone.trim() || add.isPending}>
           <Icon name="check" /> {t('landing.tm.add')}

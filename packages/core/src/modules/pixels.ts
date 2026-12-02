@@ -2,6 +2,7 @@
 // picks one of each platform (NULL: the default one, 0: none). Real orders reach them from the server only (Meta's
 // Conversions API, TikTok's Events API) with the same fake-order rules; each pixel can have its own token, kept on the
 // server (settings secret_pixel_<id>): the app only learns whether one is saved.
+import { LANDING_LIMITS } from '@pilotix/shared';
 import { sealString } from '../secretbox';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
@@ -104,7 +105,7 @@ export const readPixels = listOf;
 const PixelInput = z.object({
   id: id.optional(),
   platform: z.enum(PIXEL_PLATFORMS),
-  name: z.string().trim().min(1, 'Donnez un nom au pixel').max(80),
+  name: z.string().trim().min(1, 'Donnez un nom au pixel').max(LANDING_LIMITS.pixelNameMax),
   pixelId: z.string().trim().max(40),
   testCode: z.string().trim().max(40).regex(/^[A-Za-z0-9_-]*$/, 'Code de test : lettres et chiffres').default(''),
   isDefault: z.boolean().default(false),

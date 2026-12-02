@@ -503,8 +503,19 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   `core/test/notifycmlimits.test.ts`. **Differs, kept (web narrower than the server; no merchant change):** the
   tester's reference box stops at 20 (`notify/index.tsx`), while `notify.preview` / `notify.test › ref` take 40. Not
   moved: the selects (quiet hours 0–23, « pas de réponse » after 1–10 calls, CM delay 0–3600 s) have no typed limit.
-- Still hand-written (≈98 attributes, task C-06f2b2b2b2b2, next slices): `platform/*`, `ads/*`, `createur/*`,
-  `landing/*` and the other pages; each is checked against its procedure's zod schema page by page.
+- ~~Landing pages (`web/pages/landing/*`)~~ **done (C-06f2b2b2b2b2a)**: the WhatsApp button's label 60 and message 800
+  (a page's own and Réglages'), the abandoned-order wait 5–1440 min, the store's part of the link 40, a group's title
+  160, subtitle 300, tab 40, note 120 and badge 30, a pixel's name 80 and a name on the team lists 80 live once in
+  `shared/landing-limits.ts › LANDING_LIMITS`. Read by `core/modules/landing.ts` (`PageInput › whatsapp`,
+  `SettingsInput`), `landinggroups.ts › GroupInput`, `pixels.ts › PixelInput`, `landinglists.ts › landing.lists.add`
+  and `landing/Editor.tsx`, `Groups.tsx`, `Settings.tsx` (attributes and the wait's clamp), `Pixels.tsx`,
+  `TeamLists.tsx`. Same limits; pinned by `core/test/landinglimits.test.ts`. **Differs, kept (web narrower than the
+  server; no merchant change):** the team lists' phone box stops at 20 (`TeamLists.tsx`), while `landing.lists.add ›
+  phone` takes 40. Not moved: the custom domain's 253 (`Domain.tsx`) is the DNS length, checked inside
+  `core/platform/domains.ts › HOST_RE`, not a zod limit; the prices' `min={0}` (`Editor.tsx`) and the photo slider 0–100
+  (`Photos.tsx`) have no typed limit to share.
+- Still hand-written (≈83 attributes, task C-06f2b2b2b2b2b, next slices): `platform/*`, `ads/*`, `createur/*` and the
+  other pages; each is checked against its procedure's zod schema page by page.
 
 ## 9. Couriers and geography
 

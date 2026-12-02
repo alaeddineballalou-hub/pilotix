@@ -2,7 +2,7 @@
 // page (its address with ?g=<group>), which shows « رجوع إلى كل المنتجات » at the top, back to the group. Five looks
 // (GROUP_THEMES); in « best » the shop picks the product shown big at the top. The group's address is the same kind as
 // a landing page's (site/<store>/<slug>, the shop's own domain, /lp/<slug>): landingPage() falls back to the group.
-import { GROUP_THEMES, GroupBadge, GroupItem, GroupTheme, isAppPage, isHexColor, LANDING_DEFAULT_COLOR, renderGroup } from '@pilotix/shared';
+import { GROUP_THEMES, GroupBadge, GroupItem, GroupTheme, isAppPage, isHexColor, LANDING_DEFAULT_COLOR, LANDING_LIMITS, renderGroup } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
@@ -28,8 +28,8 @@ export const GroupInput = z.object({
   id: id.optional(),
   slug: SLUG,
   active: z.boolean().default(true),
-  title: z.string().trim().min(1, 'Donnez un titre au groupe').max(160),
-  subtitle: z.string().trim().max(300).default(''),
+  title: z.string().trim().min(1, 'Donnez un titre au groupe').max(LANDING_LIMITS.groupTitleMax),
+  subtitle: z.string().trim().max(LANDING_LIMITS.groupSubtitleMax).default(''),
   color: z.string().refine(isHexColor, 'Couleur invalide').default(LANDING_DEFAULT_COLOR),
   theme: z.enum(GROUP_THEMES).default('grid'),
   /** design « best »: the product shown big at the top */
@@ -38,11 +38,11 @@ export const GroupInput = z.object({
     .array(
       z.object({
         pageId: id,
-        tab: z.string().trim().max(40).default(''),
-        note: z.string().trim().max(120).default(''),
+        tab: z.string().trim().max(LANDING_LIMITS.groupTabMax).default(''),
+        note: z.string().trim().max(LANDING_LIMITS.groupNoteMax).default(''),
         /** the band above the product's photo (« أفضل سعر »…); empty text: none */
         badge: z
-          .object({ text: z.string().trim().max(30, 'Badge : 30 caractères au maximum'), color: z.string().refine(isHexColor, 'Couleur du badge invalide') })
+          .object({ text: z.string().trim().max(LANDING_LIMITS.groupBadgeMax, `Badge : ${LANDING_LIMITS.groupBadgeMax} caractères au maximum`), color: z.string().refine(isHexColor, 'Couleur du badge invalide') })
           .nullable()
           .default(null)
           .transform((b) => (b && b.text ? { text: b.text, color: b.color.toLowerCase() } : null)),

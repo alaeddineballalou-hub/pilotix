@@ -1,5 +1,6 @@
 // Landing pages › Réglages › Pixels: the shop's Meta and TikTok pixels, by name (each with its own token if wanted),
 // and the two menus a landing page or a group page uses to pick its Meta pixel and its TikTok pixel.
+import { LANDING_LIMITS } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Out, rpc } from '../../lib/backend';
@@ -121,7 +122,7 @@ function PixelForm({ platform, p, onClose }: { platform: Platform; p: Pixel | nu
       <h3>{p ? t('landing.px.editTitle', { name: p.name }) : t(`landing.px.add.${platform}`)}</h3>
       <div className="grid2">
         <Field label={t('landing.px.name')}>
-          <input dir="auto" value={f.name} maxLength={80} placeholder={t('landing.px.namePh')} onChange={(e) => setF({ ...f, name: e.target.value })} />
+          <input dir="auto" value={f.name} maxLength={LANDING_LIMITS.pixelNameMax} placeholder={t('landing.px.namePh')} onChange={(e) => setF({ ...f, name: e.target.value })} />
         </Field>
         <Field label={t(`landing.px.id.${platform}`)} hint={t(`landing.px.idHint.${platform}`)}>
           <input

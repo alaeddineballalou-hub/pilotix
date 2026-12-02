@@ -1,7 +1,7 @@
 // The editor of one landing page: the form on one side, the page itself on the other (live, desktop or phone), drawn
 // by the very function the server uses, so what is seen here is what customers get.
 import { LandingPreview } from './Preview';
-import { followProduct, isProductCopy, LANDING_COLORS, LANDING_DEFAULT_COLOR, landingDescriptionImageIds, landingDescriptionImageLine, LandingView, ProductPhotoSet, renderLanding, WHATSAPP_DEFAULT, WHATSAPP_VARS } from '@pilotix/shared';
+import { followProduct, isProductCopy, LANDING_COLORS, LANDING_DEFAULT_COLOR, LANDING_LIMITS, landingDescriptionImageIds, landingDescriptionImageLine, LandingView, ProductPhotoSet, renderLanding, WHATSAPP_DEFAULT, WHATSAPP_VARS } from '@pilotix/shared';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { backend, Out, rpc } from '../../lib/backend';
@@ -449,11 +449,11 @@ function Form({ p, productId }: { p: Page | null; productId?: number }) {
                     <input className="ltr" type="tel" inputMode="tel" value={d.waNumber} placeholder="0661 23 45 67" onChange={(e) => set('waNumber', e.target.value)} />
                   </Field>
                   <Field label={t('landing.wa.label')}>
-                    <input dir="auto" value={d.waLabel} maxLength={60} placeholder={WHATSAPP_DEFAULT.label} onChange={(e) => set('waLabel', e.target.value)} />
+                    <input dir="auto" value={d.waLabel} maxLength={LANDING_LIMITS.waLabelMax} placeholder={WHATSAPP_DEFAULT.label} onChange={(e) => set('waLabel', e.target.value)} />
                   </Field>
                 </div>
                 <Field label={t('landing.wa.message')} hint={t('landing.wa.pageMessageHint')}>
-                  <textarea dir="auto" rows={3} maxLength={800} value={d.waMessage} placeholder={WHATSAPP_DEFAULT.message} onChange={(e) => set('waMessage', e.target.value)} />
+                  <textarea dir="auto" rows={3} maxLength={LANDING_LIMITS.waMessageMax} value={d.waMessage} placeholder={WHATSAPP_DEFAULT.message} onChange={(e) => set('waMessage', e.target.value)} />
                 </Field>
                 <div className="lp-wa-vars">
                   {WHATSAPP_VARS.map((k) => (

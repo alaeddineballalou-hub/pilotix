@@ -23,6 +23,7 @@ import {
   isHexColor,
   LANDING_DEFAULT_COLOR,
   LANDING_DESC_IMAGES_MAX,
+  LANDING_LIMITS,
   landingDescriptionImageIds,
   LandingImage,
   landingMetaDescription,
@@ -2375,7 +2376,7 @@ export const PageInput = z.object({
   tiktokPixels: PixelList,
   /** the thank-you screen's WhatsApp button: null = as in Réglages, { on: false } = none, else this page's own */
   whatsapp: z
-    .object({ on: z.boolean(), number: z.string().trim().max(30).default(''), label: z.string().trim().max(60).default(''), message: z.string().trim().max(800).default('') })
+    .object({ on: z.boolean(), number: z.string().trim().max(30).default(''), label: z.string().trim().max(LANDING_LIMITS.waLabelMax).default(''), message: z.string().trim().max(LANDING_LIMITS.waMessageMax).default('') })
     .refine((w) => !w.on || !!whatsappNumber(w.number), { message: 'Numéro WhatsApp invalide (ex. 0661234567 ou +213661234567)' })
     .nullable()
     .default(null),
@@ -2396,14 +2397,14 @@ const SettingsInput = z.object({
   purchaseAt: z.preprocess((v) => (v === 'delivered' ? 'confirmed' : v), z.enum(['order', 'confirmed'])),
   /** an order made from an abandoned form counts as a Purchase (« à la commande », « à la confirmation »); absent: unchanged */
   abandonedPurchase: z.boolean().optional(),
-  abandonAfterMin: z.number().int().min(5).max(24 * 60),
+  abandonAfterMin: z.number().int().min(LANDING_LIMITS.abandonAfterMinMin).max(LANDING_LIMITS.abandonAfterMinMax),
   autoCreate: z.boolean(),
   /** the store's part of the pages' address; '' = made from the shop's name */
   storeSlug: z
     .string()
     .trim()
     .toLowerCase()
-    .max(40)
+    .max(LANDING_LIMITS.storeSlugMax)
     .regex(/^([a-z0-9][a-z0-9-]*[a-z0-9])?$/, 'Nom de la boutique dans le lien : lettres latines, chiffres et tirets (ex. ma-boutique)')
     .refine((v) => !STORE_RESERVED.includes(v), 'Ce nom est réservé, choisissez-en un autre')
     .default(''),
@@ -2417,8 +2418,8 @@ const SettingsInput = z.object({
     .object({
       on: z.boolean(),
       number: z.string().trim().max(30),
-      label: z.string().trim().max(60),
-      message: z.string().trim().max(800),
+      label: z.string().trim().max(LANDING_LIMITS.waLabelMax),
+      message: z.string().trim().max(LANDING_LIMITS.waMessageMax),
     })
     .refine((w) => !w.on || !!whatsappNumber(w.number), { message: 'Numéro WhatsApp invalide (ex. 0661234567 ou +213661234567)' })
     .default({ on: false, number: '', label: '', message: '' }),

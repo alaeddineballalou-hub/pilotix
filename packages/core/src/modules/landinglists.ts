@@ -9,7 +9,7 @@
 //    blocked without them knowing (« Commandes bloquées », reason « fournisseur »), and they join the « faux numéros »
 //    list that the ads launched from Pilotix leave out.
 // Each list has its own switch, off by default. A number in both lists is Team: the shop's own people come first.
-import { MARKETING_WATCH, normalizePhone } from '@pilotix/shared';
+import { LANDING_LIMITS, MARKETING_WATCH, normalizePhone } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, isoOrNull, num, numOrNull } from '../db';
 import { bad, proc } from '../rpc';
@@ -146,7 +146,7 @@ export const landingListsProcs = {
   }),
 
   /** A number added to a list (again: its name is updated). */
-  'landing.lists.add': proc([], z.object({ kind: Kind, phone: Phone, name: z.string().trim().max(80).default('') }), async (ctx, i) => {
+  'landing.lists.add': proc([], z.object({ kind: Kind, phone: Phone, name: z.string().trim().max(LANDING_LIMITS.listNameMax).default('') }), async (ctx, i) => {
     const phone = mobile(i.phone);
     if (!phone) throw bad('Numéro invalide : un mobile algérien (05, 06 ou 07)');
     await ctx.db.query(

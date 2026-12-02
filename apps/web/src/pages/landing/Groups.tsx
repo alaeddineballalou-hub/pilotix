@@ -1,7 +1,7 @@
 // Landing pages › Groupes: one page with several products. The customer taps one; it opens that product's own landing
 // page (« back to all the products » at its top). Five designs; in « best seller » the shop picks the product shown big.
 import { LandingPreview } from './Preview';
-import { GROUP_BADGES, GROUP_THEMES, GroupBadge, GroupTheme, LANDING_COLORS, LANDING_DEFAULT_COLOR } from '@pilotix/shared';
+import { GROUP_BADGES, GROUP_THEMES, GroupBadge, GroupTheme, LANDING_COLORS, LANDING_DEFAULT_COLOR, LANDING_LIMITS } from '@pilotix/shared';
 import { ReactElement, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { backend, Out, rpc } from '../../lib/backend';
@@ -284,7 +284,7 @@ function BadgePick({ value, used, onChange }: { value: GroupBadge | null; used: 
           </span>
         )}
       </span>
-      {own && value && <input dir="auto" className="lp-gi-in" value={value.text} maxLength={30} placeholder={t('landing.gr.badgePh')} onChange={(e) => onChange({ ...value, text: e.target.value })} />}
+      {own && value && <input dir="auto" className="lp-gi-in" value={value.text} maxLength={LANDING_LIMITS.groupBadgeMax} placeholder={t('landing.gr.badgePh')} onChange={(e) => onChange({ ...value, text: e.target.value })} />}
       {value?.text.trim() && (
         <span className="lp-gbadge-prev" style={{ background: value.color }} dir="auto">
           {value.text}
@@ -415,10 +415,10 @@ function Form({ g }: { g: Group | null }) {
           <section className="card">
             <h2>{t('landing.gr.sGroup')}</h2>
             <Field label={t('landing.gr.title')}>
-              <input dir="auto" value={d.title} placeholder={t('landing.gr.titlePh')} maxLength={160} onChange={(e) => set('title', e.target.value)} />
+              <input dir="auto" value={d.title} placeholder={t('landing.gr.titlePh')} maxLength={LANDING_LIMITS.groupTitleMax} onChange={(e) => set('title', e.target.value)} />
             </Field>
             <Field label={t('landing.gr.subtitle')} hint={t('landing.gr.subtitleHint')}>
-              <input dir="auto" value={d.subtitle} placeholder={t('landing.gr.subtitlePh')} maxLength={300} onChange={(e) => set('subtitle', e.target.value)} />
+              <input dir="auto" value={d.subtitle} placeholder={t('landing.gr.subtitlePh')} maxLength={LANDING_LIMITS.groupSubtitleMax} onChange={(e) => set('subtitle', e.target.value)} />
             </Field>
             <Field label={t('landing.ed.slug')} hint={t('landing.gr.slugHint')}>
               <div className="lp-slug">
@@ -497,9 +497,9 @@ function Form({ g }: { g: Group | null }) {
                           <input type="radio" name="best" checked={best} onChange={() => set('bestPageId', it.pageId)} /> ⭐ {t('landing.gr.best')}
                         </label>
                       )}
-                      {d.theme === 'tabs' && <input dir="auto" className="lp-gi-in" value={it.tab} maxLength={40} placeholder={t('landing.gr.tabPh')} onChange={(e) => setItem(i, { tab: e.target.value })} />}
+                      {d.theme === 'tabs' && <input dir="auto" className="lp-gi-in" value={it.tab} maxLength={LANDING_LIMITS.groupTabMax} placeholder={t('landing.gr.tabPh')} onChange={(e) => setItem(i, { tab: e.target.value })} />}
                       {(d.theme === 'big' || d.theme === 'best') && (
-                        <input dir="auto" className="lp-gi-in" value={it.note} maxLength={120} placeholder={t('landing.gr.notePh')} onChange={(e) => setItem(i, { note: e.target.value })} />
+                        <input dir="auto" className="lp-gi-in" value={it.note} maxLength={LANDING_LIMITS.groupNoteMax} placeholder={t('landing.gr.notePh')} onChange={(e) => setItem(i, { note: e.target.value })} />
                       )}
                       <BadgePick value={it.badge} used={usedBadges(d.items, i)} onChange={(badge) => setItem(i, { badge })} />
                     </span>

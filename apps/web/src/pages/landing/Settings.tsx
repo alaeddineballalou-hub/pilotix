@@ -8,7 +8,7 @@ import { AdTagsCard } from './AdTags';
 import { PageLinks } from './Domain';
 import { PixelsCard } from './Pixels';
 import { TeamLists } from './TeamLists';
-import { WHATSAPP_DEFAULT, WHATSAPP_VARS } from '@pilotix/shared';
+import { LANDING_LIMITS, WHATSAPP_DEFAULT, WHATSAPP_VARS } from '@pilotix/shared';
 
 import { da, dateTime } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
@@ -64,7 +64,7 @@ function Form({ data }: { data: Out<'landing.settings.get'> }) {
     testEventCode: f.testEventCode.trim(),
     purchaseAt: f.purchaseAt,
     abandonedPurchase: f.abandonedPurchase,
-    abandonAfterMin: Math.max(5, Math.min(1440, Math.round(Number(f.abandonAfterMin) || 20))),
+    abandonAfterMin: Math.max(LANDING_LIMITS.abandonAfterMinMin, Math.min(LANDING_LIMITS.abandonAfterMinMax, Math.round(Number(f.abandonAfterMin) || 20))),
     autoCreate: f.autoCreate,
     storeSlug: f.storeSlug.trim().replace(/^-+|-+$/g, ''),
     turnstileSiteKey: f.turnstileSiteKey.trim(),
@@ -184,11 +184,11 @@ function Form({ data }: { data: Out<'landing.settings.get'> }) {
                 <input className="ltr" type="tel" inputMode="tel" value={f.whatsapp.number} placeholder="0661 23 45 67" onChange={(e) => set('whatsapp', { ...f.whatsapp, number: e.target.value })} />
               </Field>
               <Field label={t('landing.wa.label')}>
-                <input dir="auto" value={f.whatsapp.label} maxLength={60} placeholder={WHATSAPP_DEFAULT.label} onChange={(e) => set('whatsapp', { ...f.whatsapp, label: e.target.value })} />
+                <input dir="auto" value={f.whatsapp.label} maxLength={LANDING_LIMITS.waLabelMax} placeholder={WHATSAPP_DEFAULT.label} onChange={(e) => set('whatsapp', { ...f.whatsapp, label: e.target.value })} />
               </Field>
             </div>
             <Field label={t('landing.wa.message')} hint={t('landing.wa.messageHint')}>
-              <textarea dir="auto" rows={4} maxLength={800} value={f.whatsapp.message} placeholder={WHATSAPP_DEFAULT.message} onChange={(e) => set('whatsapp', { ...f.whatsapp, message: e.target.value })} />
+              <textarea dir="auto" rows={4} maxLength={LANDING_LIMITS.waMessageMax} value={f.whatsapp.message} placeholder={WHATSAPP_DEFAULT.message} onChange={(e) => set('whatsapp', { ...f.whatsapp, message: e.target.value })} />
             </Field>
             <div className="lp-wa-vars">
               {WHATSAPP_VARS.map((k) => (
@@ -247,7 +247,7 @@ function Form({ data }: { data: Out<'landing.settings.get'> }) {
         <p className="pd-note">{t('landing.set.abandonedHelp')}</p>
         <Field label={t('landing.set.after')} hint={t('landing.set.afterHint')}>
           <div className="lp-min">
-            <input type="number" min={5} max={1440} step={5} value={f.abandonAfterMin} onChange={(e) => set('abandonAfterMin', e.target.value)} />
+            <input type="number" min={LANDING_LIMITS.abandonAfterMinMin} max={LANDING_LIMITS.abandonAfterMinMax} step={5} value={f.abandonAfterMin} onChange={(e) => set('abandonAfterMin', e.target.value)} />
             <span>{t('landing.set.minutes')}</span>
           </div>
         </Field>
@@ -263,7 +263,7 @@ function Form({ data }: { data: Out<'landing.settings.get'> }) {
                 // a shop of Pilotix's platform: its link name, chosen once (all its Pilotix addresses use it too)
                 <input className="ltr" value={data.store} readOnly />
               ) : (
-                <input className="ltr" value={f.storeSlug} maxLength={40} placeholder={data.store} onChange={(e) => set('storeSlug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} />
+                <input className="ltr" value={f.storeSlug} maxLength={LANDING_LIMITS.storeSlugMax} placeholder={data.store} onChange={(e) => set('storeSlug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} />
               )}
               <span className="ltr">/…</span>
             </div>
