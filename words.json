@@ -312,8 +312,8 @@
    "words": "Confirmation pages: form limits in one place"
   },
   "C-06f2b": {
-   "hash": "a2220946794b",
-   "words": "Form limits on the last pages (Ads, Caisse, Dépôt, Suivi, Commandes…) in one place"
+   "hash": "13246c3bb0d1",
+   "words": "Form limits on the last pages in one place (Suivi and order card first, then the rest)"
   },
   "P0-06b": {
    "hash": "bb9a977ace5d",
@@ -426,6 +426,22 @@
   "P4-05": {
    "hash": "20b8115ca80f",
    "words": "Measure the phone app on a cheap phone with a slow connection"
+  },
+  "C-06f2b1": {
+   "hash": "4d8a0f46bd02",
+   "words": "Suivi and order card: form limits in one place"
+  },
+  "C-06f2b2": {
+   "hash": "175eccc23fbe",
+   "words": "Form limits on the pages after Suivi in one place (Dépôt first, then the rest)"
+  },
+  "C-06f2b2a": {
+   "hash": "85c577195b16",
+   "words": "Dépôt pages: form limits in one place"
+  },
+  "C-06f2b2b": {
+   "hash": "84cc9e699c28",
+   "words": "Form limits on the last pages (Ads, Caisse, Control room, Créateur…) in one place"
   }
  },
  "decisions": {
@@ -500,6 +516,22 @@
   "D18": {
    "hash": "badffab8ac16",
    "words": "Pilotix already e-mails you every red alert. To send them on WhatsApp too, Meta needs a message template that only you can create, in your Meta Business account. A: you create the « alerte_pilotix » template and answer « done »; then red alerts come on WhatsApp too. B: e-mail is enough for now."
+  },
+  "D19": {
+   "hash": "3b0555a6134e",
+   "words": "On Livraison › Stop desks, the « Importer » button shows for 3 companies only (ZR, Yalidine, NOEST), though Pilotix can also import the desks of Zimou, Elogistia, E-COM, MDM and Near. It changes what shops see, so only you can choose. A: show the button for all 8 (each new one tested once with a real shop); B: keep it for 3. No task waits for this answer."
+  },
+  "D20": {
+   "hash": "34a58a606896",
+   "words": "When an agent makes or edits an order, the stock « left » it shows does not count the orders waiting in « Sans stock », but Produits & stock and the rest of Pilotix do, so the form can say « 3 left » where Produits says « 0 ». Fixing it lowers the number agents see, so only you can choose. A: the form counts like everywhere else (agents stop selling stock already promised); B: keep it as it is. No task waits for this answer."
+  },
+  "D21": {
+   "hash": "11ebd02fef14",
+   "words": "For 2 kinds of upsell (« QTY » and « Pourcentage »), the payment-plan simulator shows a different amount from what Paie really pays: for example 138 DA in the simulator but 276 DA paid. It is agents' pay, so only you can choose. A: the simulator shows Paie's way (nothing paid changes); B: Paie follows the simulator (agents get less for these upsells from the next period); C: keep both. No task waits for this answer."
+  },
+  "D22": {
+   "hash": "efcf7a8f1084",
+   "words": "Paie pays dépôt agents for each order they prepare, but Pilotix refuses to give a management plan or bonus rule to an agent who only works in Dépôt. Nothing is broken today; only you can say if they should get one. A: dépôt agents can get plans and bonus rules like the others; B: keep them out, their pay stays in Paie only. No task waits for this answer."
   }
  }
 }
