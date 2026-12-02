@@ -1,4 +1,4 @@
-import { phoneWa, withReactivationLink } from '@pilotix/shared';
+import { ORDER_LIMITS, phoneWa, withReactivationLink } from '@pilotix/shared';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEMO_ONLY } from '../../lib/backend';
@@ -225,7 +225,7 @@ export function AttemptMessage({ phone, orderId, message, onMessage, onOpen, can
   return <>
     <label className="qd6-lab">
       {messageTitle(t, source, cancelling, meta.data?.messageAtTry ?? 3)}
-      <textarea className="qd6-in" dir="auto" rows={6} maxLength={cancelling ? 900 : 1000} value={message || defaultText} onChange={(event) => {
+      <textarea className="qd6-in" dir="auto" rows={6} maxLength={cancelling ? 900 : ORDER_LIMITS.statusNoteMax} value={message || defaultText} onChange={(event) => {
         onMessage(event.target.value);
         setCopied(null);
         onOpen(null);
