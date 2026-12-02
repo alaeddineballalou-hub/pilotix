@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-904 actions: 91 for every logged-in person, 287 for the administrator only, 526 for some roles; 414 ask a right.
+905 actions: 91 for every logged-in person, 287 for the administrator only, 527 for some roles; 415 ask a right.
 
 ## Actions
 
@@ -319,6 +319,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `confirmation.gridFee` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.hold` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.list` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | depends on the call |
+| `confirmation.lostFix` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | depends on the call |
 | `confirmation.messages.get` |  |  |  |  |  |  |  |  |  | — |
 | `confirmation.messages.save` |  |  |  |  |  |  |  |  |  | — |
 | `confirmation.meta` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
