@@ -313,4 +313,4 @@ The next run applies it.
 - Options: A) yes — the autopilot puts it on `main`, it goes on the Deploy page for your « Déployer cette nuit »; then
   you add the 4 lines to `deploy/.env` and run `sudo bash /opt/pilotix/deploy/install.sh` once at night (recommended)
   B) yes, but wait for S-07a3 (the Doctor's red light when the copies stop) and go live together  C) not now
-- Answer:
+- Answer: A — yes — the autopilot puts it on `main`, it goes on the Deploy page for your « Déployer cette nuit »; then you add the 4 lines to `deploy/.env` and run `sudo bash /opt/pilotix/deploy/install.sh` once at night. 2 Dec 2026 20:17 (the owner on the Development Pilotix page)
