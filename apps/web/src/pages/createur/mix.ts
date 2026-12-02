@@ -21,6 +21,7 @@ import {
   StreamTarget,
 } from 'mediabunny';
 import type { InputAudioTrack, InputVideoTrack } from 'mediabunny';
+import { CREATEUR_LIMITS } from '@pilotix/shared';
 import type { Segment } from './folder';
 
 export const FPS = 30;
@@ -434,7 +435,7 @@ export async function pieceSound(file: File): Promise<{ audio: string; mime: 'au
       opus = false;
     }
     // WAV is big: 90 seconds at most (Opus: 3 minutes)
-    const seconds = Math.min(opus ? 180 : 90, Math.max(0.2, (await at.computeDuration()) - first));
+    const seconds = Math.min(opus ? CREATEUR_LIMITS.wordsSecondsMax : 90, Math.max(CREATEUR_LIMITS.wordsSecondsMin, (await at.computeDuration()) - first));
     let bytes: Uint8Array;
     if (opus) {
       const snd = await soundOf(at, first, seconds, 48000, 1);

@@ -2,6 +2,7 @@
 // reference and the receipt's photo. Pilotix's team checks it (control room › Paiements › À vérifier), then the
 // credits arrive. The price is the server's.
 import { useState } from 'react';
+import { CREATEUR_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { PayClaimPhoto } from './PayPhoto';
 import { da, dateOnly } from '../../lib/format';
@@ -102,7 +103,7 @@ export function BuyCredits({ s, onClose }: { s: CrState; onClose: () => void }) 
               </select>
             </Field>
             <Field label={t('shop.claim.reference')} hint={t('shop.claim.referenceHint')}>
-              <input dir="ltr" maxLength={120} value={reference} onChange={(e) => setReference(e.target.value)} />
+              <input dir="ltr" maxLength={CREATEUR_LIMITS.buyReferenceMax} value={reference} onChange={(e) => setReference(e.target.value)} />
             </Field>
           </div>
           <PayClaimPhoto photo={photo} onPhoto={setPhoto} />

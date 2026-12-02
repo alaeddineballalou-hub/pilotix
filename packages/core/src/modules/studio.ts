@@ -9,6 +9,7 @@
 // the shop's own key (Gemini or OpenAI, saved by an administrator): then it pays them itself and no credits are taken.
 // The backgrounds are blurred by the page (once, so every photo on one matches) and kept in the shop's database.
 import { z } from 'zod';
+import { CREATEUR_LIMITS } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
 import { creditsConfig, DEFAULT_CREDITS, TOOL_PHOTO, TOOL_TEXT } from '../platform/credits';
@@ -50,7 +51,7 @@ const pct = (n: number) => Math.round(n * 100);
 export const STUDIO_KINDS = ['photo', 'copy', 'landing', 'background'] as const;
 export type StudioKind = (typeof STUDIO_KINDS)[number];
 const PROMPTS_ROW = 'studio_prompts';
-const RULES_MAX = 6000;
+const RULES_MAX = CREATEUR_LIMITS.promptMax;
 
 /** Pilotix's words for each kind (a shop may change its own; « Revenir au prompt Pilotix » puts these back). */
 export const DEFAULT_RULES: Record<StudioKind, string> = {
@@ -247,7 +248,7 @@ export const studioProcs = {
   'createur.studioAddBg': proc(
     ['marketer'],
     z.object({
-      name: z.string().trim().min(1).max(60),
+      name: z.string().trim().min(1).max(CREATEUR_LIMITS.bgNameMax),
       /** JPEG, base64 (no data: prefix), already blurred by the page */
       data: z.string().min(100).max(Math.ceil((STUDIO.bgMax * 4) / 3) + 4),
       thumb: z.string().min(40).max(STUDIO.thumbMax),
@@ -277,7 +278,7 @@ export const studioProcs = {
     },
   ),
 
-  'createur.studioEditBg': proc(['marketer'], z.object({ id: Id, name: z.string().trim().min(1).max(60).optional(), logo: LogoIn, surface: z.enum(['table', 'floor']).optional() }), async (ctx, i) => {
+  'createur.studioEditBg': proc(['marketer'], z.object({ id: Id, name: z.string().trim().min(1).max(CREATEUR_LIMITS.bgNameMax).optional(), logo: LogoIn, surface: z.enum(['table', 'floor']).optional() }), async (ctx, i) => {
     const r = (await ctx.db.query(`SELECT id FROM studio_backgrounds WHERE id = $1`, [i.id]))[0];
     if (!r) throw notFound('Fond introuvable');
     await ctx.db.query(
@@ -524,7 +525,7 @@ export const studioProcs = {
   }),
 
   /** Générer un fond: the AI draws an empty shop from the words alone (credits per image, as the photos). */
-  'createur.studioMakeBg': proc(['marketer'], z.object({ note: z.string().trim().max(400).optional() }), async (ctx, i) => {
+  'createur.studioMakeBg': proc(['marketer'], z.object({ note: z.string().trim().max(CREATEUR_LIMITS.bgNoteMax).optional() }), async (ctx, i) => {
     if (!ctx.server?.dellal) return { demo: true as const };
     const cfg = ctx.t && ctx.shop ? await creditsConfig(ctx.t) : DEFAULT_CREDITS;
     const tool = cfg.tools.find((x) => x.key === TOOL_PHOTO);

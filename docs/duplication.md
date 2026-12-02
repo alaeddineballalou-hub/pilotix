@@ -540,7 +540,20 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   1–1 000 000; the launch budget box has no top while the server stops at 10 000 $ (the server answers, as before). Not
   moved: the 3 welcome questions (three boxes drawn, `.max(3)` on the server), the 3 channels (the enum's size), the
   wilaya ids 1–69, preview cuts (`slice(0, 60)`, `220`) and list paging (`LIMIT`, `HAND_SHOWN`).
-- Still hand-written (task C-06f2b2b2b2b2b, next slices): `createur/*` (C-06f2b2b2b2b2b3), `platform/*` (C-06f2b2b2b2b2b4) and the other pages (C-06f2b2b2b2b2b5); each is checked against
+- ~~Créateur (`web/pages/createur/*`)~~ **done (C-06f2b2b2b2b2b3)**: a credits payment's reference 120, a Studio
+  background's name 60, a shop's own AI prompt 6000, the idea for an AI background 400 and a piece's length for
+  « Sous-titres IA » 0.2–180 s live once in `shared/createur-limits.ts › CREATEUR_LIMITS`. Read by
+  `core/modules/createur.ts` (`createur.buy`, `createur.words`), `studio.ts` (`createur.studioAddBg`,
+  `createur.studioEditBg`, `createur.studioPrompt` via `RULES_MAX`, `createur.studioMakeBg`) and `createur/Credits.tsx`,
+  `Studio.tsx` (attributes), `mix.ts` (the length's clamp). Same limits; pinned by `core/test/createurlimits.test.ts`.
+  **Differs, kept (web narrower than the server; no merchant change):** a hook's text box stops at 140
+  (`MixTab.tsx`) while `createur.texts › hook` takes 400; a WAV piece is cut at 90 s (`mix.ts`, WAV is big) while
+  `createur.words` takes 180 s. Not moved: the poster and landing boxes (title 80, subtitle 60/80, features 40, shop
+  name 40, phone 20, benefit text 160, size 80) and the CTA text 60 are drawn in the browser and never sent; the
+  sliders (blur 0–30, focus 40–100), the 4 detail photos and list cuts (`slice(0, 60)`) have no server limit; the
+  photo and background counts already come from the server (`createur.studio › limits` = `STUDIO`);
+  `createur.made › count` and `createur.texts › items` (60) have no box.
+- Still hand-written (task C-06f2b2b2b2b2b, next slices): `platform/*` (C-06f2b2b2b2b2b4) and the other pages (C-06f2b2b2b2b2b5); each is checked against
   its procedure's zod schema page by page.
 
 ## 9. Couriers and geography

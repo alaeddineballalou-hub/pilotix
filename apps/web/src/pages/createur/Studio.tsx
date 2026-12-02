@@ -6,6 +6,7 @@
 //    words; the price, the old price, the phone and the colours are Pilotix's, written here — becomes the main photo.
 // Every photo also downloads in the ad sizes (4:5, 1:1, 9:16). Who pays the AI: the shop's credits, or its own key.
 import { PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { CREATEUR_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { Out, rpc } from '../../lib/backend';
 import { useRpc } from '../../lib/query';
@@ -572,7 +573,7 @@ function BgEditor({ bg, initial, onClose, onDone }: { bg: Bg | null; initial?: H
         </div>
         <div className="st-editor-side">
           <Field label={t(K + 'bg.name')}>
-            <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+            <input value={name} maxLength={CREATEUR_LIMITS.bgNameMax} onChange={(e) => setName(e.target.value)} />
           </Field>
           <Field label={t(K + 'bg.surface')}>
             <select value={surface} onChange={(e) => setSurface(e.target.value as 'table' | 'floor')}>
@@ -851,7 +852,7 @@ function PromptBox({ kind, cur, def, onSaved }: { kind: Kind; cur: { text: strin
         <Icon name="pencil" /> {t(K + 'pr.open')} {cur.custom && <span className="st-tag warn">{t(K + 'pr.custom')}</span>}
       </summary>
       <p className="muted small">{t(K + 'pr.help')}</p>
-      <textarea className="ltr" rows={10} value={text} maxLength={6000} onChange={(e) => setText(e.target.value)} dir="auto" />
+      <textarea className="ltr" rows={10} value={text} maxLength={CREATEUR_LIMITS.promptMax} onChange={(e) => setText(e.target.value)} dir="auto" />
       <div className="st-prompt-go">
         <button type="button" className="btn primary small" disabled={busy || text.trim() === cur.text.trim()} onClick={() => void save(text)}>
           {t('common.save')}
@@ -1231,7 +1232,7 @@ function BgMaker({ full, onUse }: { full: boolean; onUse: (img: HTMLImageElement
       <h2>{t(K + 'gb.title')}</h2>
       <p className="st-note">{t(K + 'gb.warn')}</p>
       <Field label={t(K + 'gb.note')} hint={t(K + 'gb.noteHint')}>
-        <input value={note} maxLength={400} dir="auto" onChange={(e) => setNote(e.target.value)} />
+        <input value={note} maxLength={CREATEUR_LIMITS.bgNoteMax} dir="auto" onChange={(e) => setNote(e.target.value)} />
       </Field>
       <div className="st-row-go">
         <button type="button" className="btn primary" disabled={busy} onClick={go}>

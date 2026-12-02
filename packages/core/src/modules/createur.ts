@@ -6,6 +6,7 @@
 // The control room sets the tools, the strategies, the packs and the plans' credits (platform/credits.ts). A pack is
 // bought with « J'ai payé » (the receipt's photo), checked by Pilotix's team like a subscription payment.
 import { z } from 'zod';
+import { CREATEUR_LIMITS } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx, proc } from '../rpc';
 import { CLAIM_METHODS, CLAIM_PHOTO_MAX, CLAIM_PHOTO_RE } from '../platform/claims';
@@ -173,7 +174,7 @@ export const createurProcs = {
     z.object({
       pack: z.string().trim().min(1).max(40),
       method: z.enum(CLAIM_METHODS),
-      reference: z.string().trim().max(120).optional(),
+      reference: z.string().trim().max(CREATEUR_LIMITS.buyReferenceMax).optional(),
       photo: z.string().max(CLAIM_PHOTO_MAX, 'Photo trop lourde : prenez-la plus petite').regex(CLAIM_PHOTO_RE, 'Ajoutez la photo du reçu (une image)'),
     }),
     async (ctx, i) => {
@@ -213,7 +214,7 @@ export const createurProcs = {
         .max(4_000_000, 'Morceau trop long pour les sous-titres (2 minutes au plus)')
         .regex(/^[A-Za-z0-9+/]+=*$/),
       mime: z.enum(['audio/ogg', 'audio/wav']),
-      seconds: z.number().min(0.2).max(180),
+      seconds: z.number().min(CREATEUR_LIMITS.wordsSecondsMin).max(CREATEUR_LIMITS.wordsSecondsMax),
       script: z.enum(['arabic', 'latin', 'fr']).default('arabic'),
     }),
     async (ctx, i) => {
