@@ -504,8 +504,8 @@
    "words": "Créateur pages: form limits in one place"
   },
   "C-06f2b2b2b2b2b4": {
-   "hash": "81d65535d7ff",
-   "words": "Control room pages: form limits in one place"
+   "hash": "1957eece0225",
+   "words": "Control room pages: form limits in one place (shop screens first, then the rest)"
   },
   "C-06f2b2b2b2b2b5": {
    "hash": "5f380759fe23",
@@ -520,12 +520,20 @@
    "words": "The order form shows the same stock left as Produits (your D20 answer)"
   },
   "D21-a": {
-   "hash": "069edb50e5b5",
-   "words": "Management plans (and their simulator) count upsells like Paie: asked again in D23"
+   "hash": "a0a2b265a050",
+   "words": "Plans and Paie screens say how each counts an upsell; no amount changes (your D23 answer)"
   },
   "D22-a": {
-   "hash": "4274b1953ff8",
-   "words": "Dépôt agents can get a management plan and bonus rules (your D22 answer)"
+   "hash": "f6911ec13533",
+   "words": "The agent plan form says dépôt agents are paid in Caisse › Paie (your D24 answer)"
+  },
+  "C-06f2b2b2b2b2b4a": {
+   "hash": "597fd40ed3dd",
+   "words": "Control room › shop screens (Shops, Plans, Agencies, Staff…): form limits in one place"
+  },
+  "C-06f2b2b2b2b2b4b": {
+   "hash": "d5b4dd911b2a",
+   "words": "Control room, the other screens (Settings, Pilot AI, Credits…): form limits in one place"
   }
  },
  "decisions": {
@@ -610,20 +618,20 @@
    "words": "The order form's stock « left ». You chose A: it counts like the rest of Pilotix."
   },
   "D21": {
-   "hash": "11ebd02fef14",
-   "words": "Asked again as D23: D21 was wrong, because the simulator's count is also what the management plans really pay, so changing it changes real money. Nothing has changed and your A is on hold. Please answer D23 instead."
+   "hash": "67b7e839055b",
+   "words": "Upsells counted two ways (plan simulator and Paie). D21 was wrong; asked again as D23, where you chose A: no amount changes."
   },
   "D22": {
-   "hash": "efcf7a8f1084",
-   "words": "Asked again as D24: D22 was wrong, because a shop's dépôt agents are already paid by Paie and a management plan would always pay them 0. Nothing has changed and your A is on hold. Please answer D24 instead."
+   "hash": "f5211cf4a97d",
+   "words": "Dépôt agents and the management plans. D22 was wrong; asked again as D24, where you chose A: no change, Paie already pays them."
   },
   "D23": {
-   "hash": "b245e27411db",
-   "words": "D21 was wrong: the simulator's count is also what the management plans really pay (an agency's bill to a seller, an agent's plan pay), while Paie pays a shop's own agents another way. For « QTY » and « Pourcentage » upsells they differ (for example Paie 276 DA, the plans 138 DA); it is real money, so only you can choose, and nothing has changed yet. A: keep both as they are (no amount changes); B: the plans follow Paie (agency bills and plan pay go up for these upsells, from the next period); C: Paie follows the plans (shop agents get less for these upsells, from the next period). Task D21-a waits for this answer."
+   "hash": "66299990c593",
+   "words": "Two pay systems count an upsell differently. You chose A: keep both as they are, the screens say which; no amount changes."
   },
   "D24": {
-   "hash": "bea353964c0e",
-   "words": "D22 was wrong: a shop's dépôt agents are already paid by Paie (a « Dépôt » plan per prepared order), and management plans only pay an agency's agents, who never prepare parcels, so D22's A would give a plan that always pays 0. Only you know if an agency will ever prepare parcels for its sellers; nothing has changed yet. A: no change, dépôt agents stay paid by Paie and the plan form says so; B: agencies can pay their agents for dépôt work too (only useful if an agency prepares parcels one day). Task D22-a waits for this answer."
+   "hash": "326f24490e23",
+   "words": "Dépôt agents are already paid by Paie. You chose A: no change; the agent plan form says so."
   }
  }
 }
