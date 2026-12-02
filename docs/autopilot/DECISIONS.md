@@ -297,7 +297,7 @@ The next run applies it.
   and counts (no names) into `docs/recovery.md`, then deletes the copy (recommended)  B) you run
   `bash scripts/restore-rehearsal.sh <newest file in C:\Users\alaed\pilotix-backups>` yourself and paste the report's
   last lines  C) skip it until S-07a (the 15-minute copies) and rehearse then
-- Answer:
+- Answer: A — you open a Claude chat on the PC and say « run P0-06b »: it runs the one command, writes only the times and counts (no names) into `docs/recovery.md`, then deletes the copy. 2 Dec 2026 20:17 (the owner on the Development Pilotix page)
 
 ### D26 — Turn on the 5-minute database copies (S-07a2): may it go on `main`?
 - Status: open
