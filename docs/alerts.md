@@ -1,0 +1,39 @@
+# Essential alerts (P0-07)
+
+The four alerts the plan requires before any deeper change, how each one is decided, who is told, and what to do.
+Written 2 Dec 2026 from the code at `main` (`apps/server/src/doctor.ts`, `watchers.ts`, `.github/workflows/watch.yml`).
+
+**How they are delivered today.** The server's Doctor runs every 10 minutes (job `doctor-watch`, `jobs.ts`). Every item
+it marks **red** (« bad ») is e-mailed to the control room's active **owner and managers** (`platform.staff`), all in
+one e-mail « Pilotix : N alertes rouges — … », at most **once every 6 hours per alert**; « Résolu » or « Ignorer » in
+the Doctor silences one (`watchers.ts` `alertStaff`). The whole site down is caught from outside by the GitHub watcher
+(`watch.yml`, every 5 minutes), which fails its run when a cut starts, and GitHub e-mails the owner.
+
+**WhatsApp (D3 answer C).** Pilotix can only start a WhatsApp conversation with a template Meta has approved (the « J'ai
+payé » alert uses one: `payalert.ts`). An « alerte Pilotix » template does not exist yet: making it is the owner's step
+in Meta Business, then one small change sends the same red alerts to the numbers of control room › Réglages ›
+Paiement. Until then: e-mail. Ledger row P0-07b, decision D18.
+
+| Alert | Red when (threshold, window) | Where decided | Told | First steps (runbook) |
+|---|---|---|---|---|
+| **Error spike** | 20 or more errors written by the server in the last hour, or the same error 10 times (`errors`); also « Erreurs en hausse depuis la dernière mise à jour » (`errorsAfterUpdate`) | `doctor.ts:413`, `watchers.ts` early warnings | Owner + managers by e-mail, ≤ 10 min, again after 6 h if still red | Doctor › Erreurs: the top 5 with their shop and count. One shop only → its settings or its courier keys. Everyone, right after a deploy → the deploy is the suspect: compare with the Deploy page's last box; roll back = deploy the previous `main` sha (urgent rule, CLAUDE.md §5, with the owner). |
+| **Failed jobs** | A background job whose last run failed (`failing`), or that has not finished well for 3 of its periods + 2 min (`late`); red when failing, or when it is the courier sync (`jobs`). Redis down (`redisDown`) is red too | `doctor.ts:150-159`, `:383-401` | Same | Doctor › Tâches: the job, its last error and when it last worked. Redis down → `docker compose ps` / restart Redis on the server. One job failing → its error line; a fix goes through the normal flow, a restart only if the owner agrees. |
+| **Courier sync stalled** | `courier-sync` (every 5 min, period 30 min in the Doctor) with no good run for 92 minutes, or failing (`jobs`); or a shop's courier errors seen 6 times (`courierSync`) | `doctor.ts:27`, `:395`, `:414-422` | Same | Doctor › the shop and the company in the list. Every shop and one company (ZR, Yalidine…) → the company's API is down or changed: `courier-watch` (07:20 daily) and the courier probe workflow; tell the shops in Suivi. One shop → its API keys (Livraison › the company). |
+| **Database down** | The Doctor's database check fails (`dbDown`); slow (> 500 ms) or almost full of connections is red too (`dbPing`, `dbConnections`) | `doctor.ts:360-381` | Same — **fixed 2 Dec 2026**: before, this e-mail could not leave (who to tell was read from the stopped database); now the server keeps the list from its last good run | On the server: `docker compose ps` (is `postgres` up?), disk (`df -h`: a full disk stops PostgreSQL), `docker compose logs --tail 100 postgres`. Start it again; nothing is lost if it only stopped. A broken database → restore (P0-06 runbook, `docs/recovery.md` once written) only with the owner. |
+| *(Whole site down)* | The site does not answer through Cloudflare or on the server, or the server's door does not answer, at a 5-minute check | `.github/workflows/watch.yml` | Owner, by GitHub's « run failed » e-mail, once per cut | The run's line in `watch/log.csv` says which layer is cut (DNS, Cloudflare, server web, server). Server down → Contabo panel. |
+
+## Tested on staging (2 Dec 2026)
+
+`scripts/alerts-test.mjs` on local staging (`scripts/staging-local.sh --keep`, demo shop, mails to the test mailbox):
+a control-room owner logs in, the Doctor runs once with the database up, the database is stopped, and the test waits
+for the e-mail.
+
+| Code | Result |
+|---|---|
+| Before the fix (`main` at 9b4fbc1) | ✗ no e-mail in 12 minutes (the server could not read who to tell) |
+| After the fix | ✓ « Pilotix : 4 alertes rouges — Base de données arrêtée » reached the owner **316 s** after the stop |
+
+The error-spike, failed-job and courier-sync alerts use the same e-mail path while the database is up; their red rules
+are pinned by `scripts/doctor-test.mjs` in CI (the Doctor's memory, jobs late / failing). Not tested here: a real
+e-mail account (staging writes mails to files), the GitHub watcher's e-mail (it runs only against the live site), the
+production alert settings (the owner approves them: who is in `platform.staff` as owner / manager).

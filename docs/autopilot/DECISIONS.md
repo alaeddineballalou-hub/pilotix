@@ -198,3 +198,14 @@ The next run applies it.
 - Options: A) as proposed (recommended)  B) your own numbers (write them in the answer)
 - Answer:
 
+### D18 — Red alerts on WhatsApp: the template only you can create
+- Status: open
+- Holds: P0-07b
+- Why it needs you: Pilotix already e-mails you (and the control room's managers) every red alert within 10 minutes
+  (`docs/alerts.md`). WhatsApp can only start a conversation with a message template that Meta has approved, made in your
+  Meta Business account (the same place as the « J'ai payé » template).
+- Options: A) you create a « Utility » template named `alerte_pilotix`, French, body « Pilotix : {{1}} alerte(s) rouge(s)
+  — {{2}}. Ouvrez le Doctor. », and say « done » here; then P0-07b sends red alerts on WhatsApp too (recommended)
+  B) e-mail is enough for now
+- Answer:
+

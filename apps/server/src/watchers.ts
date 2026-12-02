@@ -739,20 +739,30 @@ export async function runWatch(
 /**
  * Red alerts by e-mail: each alert that is « bad » (and not hidden by the owner) to the active owners and managers,
  * once per alert per 6 hours, all of them in one e-mail.
+ * With the database down (« Base de données arrêtée », ledger P0-07) the e-mail still leaves: who to tell and what was
+ * already told are also kept in memory from the last good run.
  */
+const alertMemory: { sent: Record<string, number>; staff: { name: string; email: string }[] } = { sent: {}, staff: [] };
+
 async function alertStaff(c: CoreService) {
   if (!mailConfigured()) return;
   const { serverDoctor } = await import("./doctor");
   const rep = await serverDoctor(c);
   const bad = rep.items.filter((i) => i.level === "bad");
+  let dbOk = true;
   const r = (
-    await c.t.platform.query(
-      `SELECT value FROM platform.settings WHERE key = $1`,
-      [ALERTED_KEY],
-    )
+    await c.t.platform
+      .query(`SELECT value FROM platform.settings WHERE key = $1`, [ALERTED_KEY])
+      .catch(() => {
+        dbOk = false;
+        return [] as any[];
+      })
   )[0];
-  const sent: Record<string, number> =
-    r?.value && typeof r.value === "object" ? r.value : {};
+  const sent: Record<string, number> = dbOk
+    ? r?.value && typeof r.value === "object"
+      ? r.value
+      : {}
+    : { ...alertMemory.sent };
   const now = Date.now();
   const fresh = bad.filter(
     (i) => !sent[i.id] || now - sent[i.id] >= ALERT_EVERY,
@@ -760,10 +770,16 @@ async function alertStaff(c: CoreService) {
   // an alert that went away may come back later and be told again
   for (const k of Object.keys(sent))
     if (!bad.some((i) => i.id === k)) delete sent[k];
+  // read on every run while the database answers, so the list is there the day it does not
+  const staff = dbOk
+    ? await c.t.platform
+        .query<{ name: string; email: string }>(
+          `SELECT name, email FROM platform.staff WHERE active AND role IN ('owner', 'manager')`,
+        )
+        .catch(() => alertMemory.staff)
+    : alertMemory.staff;
+  if (staff.length) alertMemory.staff = staff;
   if (fresh.length) {
-    const staff = await c.t.platform.query<{ name: string; email: string }>(
-      `SELECT name, email FROM platform.staff WHERE active AND role IN ('owner', 'manager')`,
-    );
     const lines = fresh.map(
       (i) =>
         [
@@ -780,6 +796,8 @@ async function alertStaff(c: CoreService) {
       ).catch((e) => log.warn(`e-mail to ${s.email}: ${e?.message || e}`));
     for (const i of fresh) sent[i.id] = now;
   }
+  alertMemory.sent = { ...sent };
+  if (!dbOk) return;
   await c.t.platform.query(
     `INSERT INTO platform.settings (key, value, updated_at) VALUES ($1, $2, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
     [ALERTED_KEY, JSON.stringify(sent)],

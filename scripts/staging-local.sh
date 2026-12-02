@@ -93,6 +93,9 @@ step "demo shop (seed:demo)"
 npm run seed:demo -w @pilotix/server >"$DIR/seed.log" 2>&1 || { tail -30 "$DIR/seed.log"; exit 1; }
 
 step "start (mails to $DIR/mails, server on :$PORT)"
+if curl -fs "http://localhost:$PORT/api/health" >/dev/null 2>&1; then
+  echo "port $PORT is already used by another server: stop it first (bash scripts/staging-local.sh --down)"; exit 1
+fi
 node scripts/smtp-sink.cjs "$SMTP" "$MAILS_DIR" >"$DIR/mails.log" 2>&1 & echo $! >"$DIR/smtp.pid"
 node apps/server/dist/main.js >"$DIR/server.log" 2>&1 & echo $! >"$DIR/server.pid"
 for i in $(seq 1 60); do curl -fs "http://localhost:$PORT/api/health" >/dev/null && break; sleep 1; done
