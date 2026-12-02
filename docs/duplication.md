@@ -443,6 +443,7 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
 
 Couriers. Canonical: `shared/index.ts` `COURIER_KINDS` :130, `API_COURIER_KINDS` :134, `LABEL_COURIER_KINDS` :137;
 `core/couriers/kinds.ts:47` `KINDS` (flags `api`, `fees`, `desks`, `label_`); `core/couriers/companies.ts`.
+- **C-09 (2 Dec 2026):** `KINDS` (server) and the shared lists are pinned against each other by `core/test/courierkinds.test.ts`: every kind in both, `api` = `API_COURIER_KINDS`, `desks` = new `DESK_COURIER_KINDS`, `label_` ⊂ `LABEL_COURIER_KINDS` with exactly `ecom` and `custom` more (a label link given when sent, kept on the order; written in the shared comment). The web stop-desk « Importer » button (`livraison/forms.tsx:673`, 3 kinds) vs `DESK_COURIER_KINDS` (8) → D19.
 - `API_COURIER_KINDS` vs `KINDS.api`: the same set kept twice (Agrees).
 - `LABEL_COURIER_KINDS` vs `KINDS.label_`: **Differs** — shared includes `ecom` and `custom`, kinds.ts has
   `label_: false` for ecom (:133) and custom (:171) (custom explained in a shared comment).

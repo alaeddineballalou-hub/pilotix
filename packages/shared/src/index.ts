@@ -306,8 +306,14 @@ export type CourierKind = (typeof COURIER_KINDS)[number];
  *  the Pilotix one (screens, labels, scanner). Own livreurs and companies without an API keep the Pilotix number. */
 export const API_COURIER_KINDS: readonly string[] = ['zr', 'zr_legacy', 'yalidine', 'ecotrack', 'noest', 'maystro', 'zimou', 'elogistia', 'ecom', 'mdm', 'near', 'custom'] satisfies readonly CourierKind[];
 /** Couriers whose API gives the parcel its own label, printed instead of the Pilotix one. Procolis (zr_legacy) gives
- *  none; a custom API gives one when it answers with a label link (if not, the Pilotix label prints). */
+ *  none; a custom API gives one when it answers with a label link (if not, the Pilotix label prints).
+ *  Not the same as the server's `KINDS[kind].label_` (core/couriers/kinds.ts), which means « Pilotix can ask the API for
+ *  the label later »: E-COM and a custom API only give a link when the parcel is sent (kept on the order), so they are
+ *  here and not there (ledger C-09; pinned by core/test/courierkinds.test.ts). */
 export const LABEL_COURIER_KINDS: readonly string[] = ['zr', 'yalidine', 'ecotrack', 'noest', 'maystro', 'zimou', 'elogistia', 'ecom', 'mdm', 'near', 'custom'] satisfies readonly CourierKind[];
+/** Couriers whose API lists their stop desks (bureaux), imported by « Importer » (delivery.importStopdesks); the same
+ *  set as `KINDS[kind].desks` on the server (pinned by core/test/courierkinds.test.ts). */
+export const DESK_COURIER_KINDS: readonly string[] = ['zr', 'yalidine', 'noest', 'zimou', 'elogistia', 'ecom', 'mdm', 'near'] satisfies readonly CourierKind[];
 
 // ---------------------------------------------------------------- SAV
 export const SAV_TYPES = ['defect', 'missing', 'wrong', 'late', 'notdelivered', 'refund', 'exchange', 'help', 'other'] as const;

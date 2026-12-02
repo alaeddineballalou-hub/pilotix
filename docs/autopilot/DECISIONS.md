@@ -209,3 +209,14 @@ The next run applies it.
   B) e-mail is enough for now
 - Answer:
 
+### D19 — Livraison › Stop desks: the « Importer » button for 5 more companies
+- Status: open
+- Holds: — (nothing waits; found by C-09)
+- Why it needs you: Pilotix's server can import the list of stop desks (bureaux) from 8 companies' APIs (ZR, Yalidine,
+  NOEST, Zimou, Elogistia, E-COM, MDM, Near), but the page Livraison › a company › Stop desks shows « Importer » only for
+  ZR, Yalidine and NOEST (`apps/web/src/pages/livraison/forms.tsx:673`). For the other 5, shops type their bureaux by hand.
+  Showing the button changes what merchants see, so it is your choice.
+- Options: A) show « Importer » for the 8 (the page reads `DESK_COURIER_KINDS`; one small change; the 5 imports were
+  never used by a real shop, so check each once with a shop that uses that company) (recommended)  B) keep 3
+- Answer:
+
