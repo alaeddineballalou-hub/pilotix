@@ -196,12 +196,14 @@ test('LOCKED « Livré mais annulé »: never sent by Pilotix itself, even after
   assert.equal((await st(id)).follow_status, 'alert', 'ZR took back its « Encaissé »: an alert, for the team to call');
   // the server's own sync, where it once went by itself
   await call('delivery.sync', await zrSays(EMAILS.admin, 'sortie_en_livraison', 'Sortie en livraison · Commande annulée'), {});
-  assert.equal(sent.length, 0, 'nothing sent to ZR by itself');
-  assert.equal(Number((await db.query('SELECT count(*)::int AS n FROM claims WHERE order_id = $1', [id]))[0].n), 0, 'no réclamation made by Pilotix');
+  // (only « Livré mais annulé »: the same sync may send other réclamations, e.g. « Sans nouvelles » after 5 days)
+  const paid = () => sent.filter((a) => a.claim?.reason === 'delivpaid').length;
+  assert.equal(paid(), 0, 'no « Livré mais annulé » sent to ZR by itself');
+  assert.equal(Number((await db.query(`SELECT count(*)::int AS n FROM claims WHERE order_id = $1 AND reason = 'delivpaid'`, [id]))[0].n), 0, 'no « Livré mais annulé » made by Pilotix');
   assert.ok(!(await idsOf('held')).includes(id), 'not « Bloqué »: the team calls first');
   // the client got it: the team's « Livré mais annulé » sends it, in the agent's name, and only then « Bloqué »
   const c: any = await call('suivi.claimCreate', await zrSays(EMAILS.suivi, 'sortie_en_livraison', 'Sortie en livraison · Commande annulée'), { orderId: id, reason: 'delivpaid', details: 'Le client a reçu le colis et l’a payé', message: 'Bonjour…' });
-  assert.equal(sent.length, 1);
+  assert.equal(paid(), 1, 'sent by the team');
   assert.equal(Number((await db.query('SELECT created_by FROM claims WHERE id = $1', [c.id]))[0].created_by), suivi.session.profile.id);
   assert.ok((await idsOf('held')).includes(id));
 });

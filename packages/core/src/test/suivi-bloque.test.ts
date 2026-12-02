@@ -70,11 +70,13 @@ test('ZR had it « Encaissé », then says « Commande annulée »: no réclamat
   await sync([[a, 'sortie_en_livraison', 'Sortie en livraison · Commande annulée']]);
   assert.equal(await st(a), 'alert', 'it follows ZR, as every correction');
   // neither an agent's « Actualiser » nor the server's own sync sends anything
-  const sent = sentClaims.length;
+  // (only « Livré mais annulé »: the same sync may send other réclamations, e.g. « Sans nouvelles » after 5 days)
+  const paid = () => sentClaims.filter((z) => z.reason === 'delivpaid').length;
+  const sent = paid();
   await serverSync([[a, 'sortie_en_livraison', 'Sortie en livraison · Commande annulée']]);
   await serverSync([[a, 'sortie_en_livraison', 'Sortie en livraison · Commande annulée']]);
   assert.deepEqual(await heldClaims(a), [], 'no « Livré mais annulé » made by Pilotix');
-  assert.equal(sentClaims.length, sent, 'nothing sent to ZR');
+  assert.equal(paid(), sent, 'no « Livré mais annulé » sent to ZR');
   // a plain alert for the team to call (with the alerts, or in Swap), not Bloqué
   assert.ok(!(await listIds('held')).includes(a));
   const alerts = new Set([...(await listIds('alertes_new')), ...(await listIds('alertes_encours')), ...(await listIds('swap'))]);
@@ -87,6 +89,7 @@ test('ZR had it « Encaissé », then says « Commande annulée »: no réclamat
   assert.equal(sentClaims[sentClaims.length - 1].description, 'Le client a reçu le colis et l’a payé.', 'to ZR: the description only');
   assert.ok((await listIds('held')).includes(a));
   for (const tab of ['alertes_new', 'alertes_encours', 'swap']) assert.ok(!(await listIds(tab)).includes(a), tab);
+  assert.ok((await counts()).held >= 1, 'counted in Bloqué');
   // ZR says « Livré » again: out of Bloqué, it is delivered
   await sync([[a, 'livre', 'Livré']]);
   assert.equal(await st(a), 'delivered');

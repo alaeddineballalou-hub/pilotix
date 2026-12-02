@@ -307,7 +307,7 @@ test('closed by ZR: « Résolue » or « Perdue » (refused); closed in Pilotix 
   assert.deepEqual({ status: rb.status, closed: rb.extClosed, words: rb.extStatus }, { status: 'resolved', closed: true, words: 'Résolue' });
 });
 
-test('a message Pilotix sent by itself (no person: the automatic « Livré mais annulé » joining ZR’s open one) is never ZR’s answer', async () => {
+test('a message Pilotix sent with no person on it (joining ZR’s open one) is never ZR’s answer', async () => {
   const zrFake = fakeZr();
   const admin = await as(EMAILS.admin, zrFake.server);
   const oid = await zrParcel();

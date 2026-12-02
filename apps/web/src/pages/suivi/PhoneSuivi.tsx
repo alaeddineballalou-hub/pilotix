@@ -222,8 +222,10 @@ export function OfficeBox({ o, x }: { o: Order; x?: PExtra }) {
   const first = office?.phones[0];
   const call = office ? t('suivi.clair.officeCall', { name: office.name || co, phone: first ?? '' }) : '';
   const lvPhone = lv?.phone?.trim() || null;
-  // his own office, as « Chez … » showed it, when it is not the parcel's office just above
-  const lvHub = lv?.hub && lv.hub !== office?.name ? lv.hub : null;
+  // his own office, as « Chez … » showed it, when it is not the parcel's office just above (ZR's names may differ by a
+  // space or a capital letter: never the same office twice)
+  const sameName = (a?: string | null, b?: string | null) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+  const lvHub = lv?.hub?.trim() && !sameName(lv.hub, office?.name) ? lv.hub.trim() : null;
   return (
     <div className="svc-office">
       {office && (

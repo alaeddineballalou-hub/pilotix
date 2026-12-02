@@ -16,10 +16,10 @@ test('Suivi › parcel page: the livreur in the office box, and no longer again 
   assert.match(ph, /const livreurInBox = \(o: Order, x\?: PExtra\) => x\?\.companyKind === 'zr' && LIVREUR_WHEN\.includes\(o\.followStatus \?\? ''\);/);
   assert.match(ph, /const lv = info\?\.livreur && livreurInBox\(o, x\) \? info\.livreur : null;/);
   // the page draws the box, and tells the card to leave him out by the same rule
-  assert.match(ph, /<OfficeBox o=\{o\} x=\{x\} \/>/);
+  assert.match(ph, /^\s*<OfficeBox o=\{o\} x=\{x\} \/>$/m, 'drawn on its own line, never inside a condition');
   assert.match(ph, /<CourierPanel o=\{o\} phone noLivreur=\{livreurInBox\(o, x\)\}/);
   // his own office stays (« Chez … » showed it), unless it is the parcel's office already in the box
-  assert.match(ph, /const lvHub = lv\?\.hub && lv\.hub !== office\?\.name \? lv\.hub : null;/);
+  assert.match(ph, /const lvHub = lv\?\.hub\?\.trim\(\) && !sameName\(lv\.hub, office\?\.name\) \? lv\.hub\.trim\(\) : null;/);
   // the card hides its livreur row when told (the phone's block and the computer's card)
   const cp = read('pages/suivi/CourierPanel.tsx');
   assert.match(cp, /<CourierBlock [^\n]*noLivreur=\{noLivreur\} \/>/);

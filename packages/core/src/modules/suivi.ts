@@ -1251,7 +1251,7 @@ async function joinOpenClaim(ctx: Ctx, cur: Claim, item: TrackItem, text: string
 }
 
 /** Sends a saved claim to the courier's API. Never throws: a refusal is kept on the claim (ext_error) and in its history. */
-/** (`by`: who sends it — null for Pilotix itself, a réclamation it makes alone: nobody's work on the alert) */
+/** (`by`: who sends it — the person in the session by default) */
 async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null, by: number | null = ctx.session.profile.id): Promise<Claim> {
   const cur = await getClaim(ctx.db, cid);
   if (!cur.viaApi || !cur.companyId) throw bad(`${cur.ref} : cette société ne prend pas les réclamations par API`);
@@ -1487,8 +1487,7 @@ function mineOf(list: { notes: ClaimNote[] }[], states: ClaimState[], known: str
   for (const r of list)
     for (const n of r.notes) {
       // a message Pilotix sent: « Relance envoyée à ZR (API) : … » (also those sent before their id was kept); one marked
-      // ours (`ext.mine`) whoever sent it — Pilotix itself too (an automatic « Livré mais annulé » that joined a réclamation
-      // ZR already had: no person, review of 2 Dec 2026), never read back as ZR's answer
+      // ours (`ext.mine`) whoever sent it, even with no person on it (review of 2 Dec 2026), never read back as ZR's answer
       if (!(n.ext?.mine || (n.userId != null && /^Relance/.test(n.text ?? '')))) continue;
       if (n.ext?.id) ids.add(n.ext.id);
       const sent = /\(API\) : ([\s\S]*)$/.exec(n.text ?? '')?.[1];
