@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Pilotix",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Pilotix dans votre Chrome : AI Spy, WhatsApp Web (photos, fiche client), vos chiffres dans les pubs Meta et les swaps ZR.",
   "minimum_chrome_version": "116",
   "background": {
@@ -71,7 +71,9 @@
       "js": [
         "zrform.js",
         "zrface.js",
-        "zr.js"
+        "zr.js",
+        "zrrowsview.js",
+        "zrrows.js"
       ],
       "run_at": "document_idle"
     }

@@ -311,6 +311,8 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'suivi.swap': 'act:suivi.swap',
   // the extension's bubble on ZR's own « Swaps » page: what to type there (the people who swap only)
   'suivi.zrSwapCard': 'act:suivi.swap',
+  // the Pilotix mark on each line of ZR's own « Swaps » list: swappable or not (the same people as the bubble)
+  'suivi.zrSwapRows': 'act:suivi.swap',
   'suivi.unswap': 'act:suivi.swap',
   // read one parcel again now (« J’ai fait le swap dans ZR »): may put a swap made at ZR on its order
   'delivery.syncOne': 'act:suivi.swap',

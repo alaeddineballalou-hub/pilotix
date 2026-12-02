@@ -44,6 +44,13 @@ anciennes, **Pilotix Spy** et **Pilotix WhatsApp** : retirez-les de `chrome://ex
   et le met sur la commande du nouveau client. La bulle est le visage de Pilotix : il rit une fois quand Pilotix trouve
   des commandes pour le colis, et se fâche (il devient rouge et fume) quand Pilotix refuse le swap ou ne connaît pas
   le colis. 1,4 seconde, jamais en boucle ; avec « réduire les animations », seul le visage change.
+- **Sur chaque ligne de la liste des Swaps de ZR** (onglet « Commandes éligibles au swap », depuis la version 2.5.0) :
+  devant « Créer un swap », le logo Pilotix et la réponse de Pilotix pour ce colis — **Swap** et le nombre de commandes
+  confirmées qui demandent exactement ce colis, **Même wilaya** (les 11 wilayas du sud où ZR ne swappe que dans la même
+  wilaya), ou **Pas de swap** et pourquoi en quelques mots (« 1/3 appels », « Relivré », « 2/2 swaps »…). C’est la même
+  règle que Suivi › Swap et que la bulle. Toutes les cases ont la même largeur : les logos font une seule ligne droite.
+  Un clic ouvre la raison entière. Un colis dont Pilotix n’a peut-être pas encore lu le dernier statut ZR (Pilotix lit
+  ZR toutes les 30 minutes) est relu chez ZR tout de suite (20 au plus par visite de la page), puis redemandé.
 
 L’extension n’a pas de compte Pilotix à elle : tout ce qu’elle montre ou enregistre passe par **votre onglet Pilotix
 ouvert** dans ce Chrome, avec vos droits. Gardez Pilotix ouvert (et connecté).
@@ -64,6 +71,8 @@ ouvert** dans ce Chrome, avec vos droits. Gardez Pilotix ouvert (et connecté).
   « Suivre la boutique ». Gestionnaire de publicités : elle lit le nom et l’identifiant des pubs du tableau pour y
   mettre vos chiffres, et ne change rien dans le Gestionnaire. Les boutons et les chiffres sont dessinés dans un
   « shadow root » fermé ; la liste complète est une page de l’extension dans un cadre.
+- Liste des Swaps de ZR : elle lit seulement le numéro de suivi de chaque ligne, ne tape et ne clique rien dans la page
+  de ZR ; chaque case est dessinée dans un « shadow root » fermé.
 - Swaps de ZR : elle lit seulement la fenêtre « Créer une demande de swap » ouverte (le numéro de suivi et les cases du
   nouveau client), et n’y tape que sur « Remplir dans ZR ». Elle ne clique jamais sur « Continuer ». La carte est
   dessinée dans un « shadow root » fermé : la page de ZR ne peut pas la lire.
@@ -134,6 +143,12 @@ One free extension for Pilotix in Chrome (and Edge). Since 2.0.0 it replaces the
   agent clicks ZR's « Continuer » himself; then Pilotix reads the parcel again at once. The bubble is Pilotix's face: it
   laughs once when Pilotix finds orders for the parcel and gets angry (red, steaming) when Pilotix refuses the swap or
   does not know the parcel; 1.4 s, never in a loop, only the face changes with « reduce motion ».
+- **Each line of ZR's Swaps list** (« Commandes éligibles au swap », since 2.5.0): before « Créer un swap », the Pilotix
+  logo and Pilotix's answer for that parcel — **Swap** with how many confirmed orders ask for exactly it, **Même wilaya**
+  (ZR's 11 southern wilayas), or **Pas de swap** and why in a few words; the same rule as Suivi › Swap and the bubble. Every
+  mark has the same width, so the logos make one straight line; a click opens the whole reason. A parcel whose last ZR
+  status Pilotix may not have read yet is read again at ZR at once (20 at most per visit), then asked again. Only each
+  line's tracking number is read; nothing is typed or clicked in ZR's page.
 
 The extension has no Pilotix account of its own: everything goes through **your open Pilotix tab** in this Chrome,
 with your rights.

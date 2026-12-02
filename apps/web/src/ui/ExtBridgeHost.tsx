@@ -34,6 +34,29 @@ async function bubbleRpc(name: 'suivi.zrSwapCard' | 'delivery.syncOne', input: a
   return first.out;
 }
 
+/**
+ * The Pilotix mark on each line of ZR's « Swaps » list (apps/extension/zrrows.js) asks for all its lines at once: in the
+ * seller or boutique open here first, then the ones not found in all of them, like the bubble — and each parcel's « Relire »
+ * (delivery.syncOne) goes where it was found.
+ */
+async function rowsRpc(input: any): Promise<unknown> {
+  const here = ambientSeller();
+  const first = (await rpc('suivi.zrSwapRows', { trackings: input?.trackings ?? [] })) as { rows: any[] };
+  const byT = new Map<string, any>(first.rows.map((r) => [r.t, r]));
+  const missing = first.rows.filter((r) => !r.found).map((r) => r.t);
+  if (here !== 'all' && missing.length) {
+    const all = (await rpc('suivi.zrSwapRows', { trackings: missing }, 'all').catch(() => null)) as { rows: any[] } | null;
+    for (const r of all?.rows ?? []) if (r.found) byT.set(r.t, r);
+  }
+  for (const r of byT.values()) {
+    if (!r.found) continue;
+    const s: Seller | undefined = r.seller?.id ?? here;
+    if (s === undefined) bubbleSeller.delete(r.id);
+    else bubbleSeller.set(r.id, s);
+  }
+  return { rows: [...byT.values()] };
+}
+
 /** Answers the Pilotix Chrome extension on every page (lib/extBridge): it has no session, this page has. */
 export function ExtBridgeHost() {
   const qc = useQueryClient();
@@ -62,7 +85,7 @@ export function ExtBridgeHost() {
         return r;
       },
       rpc: (name, input) =>
-        (name === 'suivi.zrSwapCard' || name === 'delivery.syncOne' ? bubbleRpc(name, input) : rpc(name as ProcName, input as never)).catch(plain),
+        (name === 'suivi.zrSwapCard' || name === 'delivery.syncOne' ? bubbleRpc(name, input) : name === 'suivi.zrSwapRows' ? rowsRpc(input) : rpc(name as ProcName, input as never)).catch(plain),
     });
   }, [qc]);
   return null;

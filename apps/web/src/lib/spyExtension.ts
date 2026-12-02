@@ -22,7 +22,7 @@ const OLD = { page: 'pilotix-spy-page', ext: 'pilotix-spy-ext' } as const;
 type Proto = typeof NEW | typeof OLD;
 
 /** The extension's newest version (apps/extension/manifest.json). */
-export const EXT_VERSION = '2.4.0';
+export const EXT_VERSION = '2.5.0';
 /** The first version that reads all the ads of one page (a competitor's profile clicked in AI Spy). */
 export const EXT_SHOP_VERSION = '2.4.0';
 /** Its download, made by the website's build (scripts/extension-zips.mjs). */

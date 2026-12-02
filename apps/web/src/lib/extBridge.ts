@@ -48,6 +48,8 @@ export const EXT_ACTIONS: ReadonlySet<string> = new Set<string>([
   // parcel read again from ZR at once (a swap just made there goes on its new order)
   'suivi.zrSwapCard',
   'delivery.syncOne',
+  // the Pilotix mark on each line of ZR's own « Swaps » list: swappable or not, why, how many orders wait for it
+  'suivi.zrSwapRows',
 ]);
 
 const num = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);

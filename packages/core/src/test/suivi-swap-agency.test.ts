@@ -66,3 +66,30 @@ test('an agency’s « Tous les vendeurs »: its Swap list, the bubble finds the
   // never over every seller at once (an order id is each seller's own)
   await assert.rejects(call('delivery.syncOne', all, { orderId: mine }), /Choisissez un vendeur/);
 });
+
+test('an agency’s « Tous les vendeurs »: each line of ZR’s « Swaps » list found in its seller (the Pilotix mark on the line)', async () => {
+  const db = t.shop('public');
+  const ali = await as(agencySchema, 'ali.agence@demo.pilotix.dz');
+  const aliHere = Number((await db.query('SELECT id FROM profiles WHERE agency_id = $1 AND agency_profile_id = $2', [agencyId, Number(ali.session.profile.id)]))[0].id);
+  const zr = Number((await db.query(`SELECT id FROM delivery_companies WHERE kind = 'zr' ORDER BY id LIMIT 1`))[0].id);
+  const [mine, notOurs] = (
+    await db.query(
+      `SELECT id FROM orders WHERE shipped_at IS NOT NULL AND tracking IS NOT NULL AND NOT is_exchange AND follow_status IN ('shipped', 'out_for_delivery', 'failed')
+         AND tracking NOT IN ('16-AGSWAP1-ZR', '16-AGSWAP2-ZR') ORDER BY id LIMIT 2`,
+    )
+  ).map((r: any) => Number(r.id));
+  await db.query(
+    `UPDATE orders SET company_id = $2, follow_status = 'alert', sub_status = NULL, ext_status = 'Sortie en livraison · Commande annulée', tracking = '16-AGROWS1-ZR', ext_id = 'zr-agr-1',
+       follow_agency_id = $3, follow_agent_id = $4 WHERE id = $1`,
+    [mine, zr, agencyId, aliHere],
+  );
+  await db.query(
+    `UPDATE orders SET company_id = $2, follow_status = 'alert', sub_status = NULL, ext_status = 'Sortie en livraison · Commande annulée', tracking = '16-AGROWS2-ZR', ext_id = 'zr-agr-2',
+       follow_agency_id = NULL, conf_agency_id = NULL WHERE id = $1`,
+    [notOurs, zr],
+  );
+  const r: any = await call('suivi.zrSwapRows', { ...ali, seller: 'all' as const }, { trackings: ['16-AGROWS1-ZR', '16-AGROWS2-ZR'] });
+  const by = new Map((r.rows as any[]).map((x) => [x.t, x]));
+  assert.deepEqual([by.get('16-AGROWS1-ZR').found, by.get('16-AGROWS1-ZR').id, by.get('16-AGROWS1-ZR').allowed, by.get('16-AGROWS1-ZR').seller.id], [true, mine, true, storeId]);
+  assert.deepEqual(by.get('16-AGROWS2-ZR'), { t: '16-AGROWS2-ZR', found: false }, 'never the seller’s own team’s parcel');
+});

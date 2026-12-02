@@ -82,7 +82,7 @@ export const OTHER_BOUTIQUE = new Set(
     'prefs: get',
     'sav: catalog create exchange findOrder get kpis list rate settle stats update',
     'stats: agents board dashDepot dashLivreurs dashMeta dashSav dashSuivi doctor livreurs me myLivreur now overview overview2 presence teams',
-    'suivi: act claimCategories claimCreate claimPush claimRemind claimSync claimUpdate claims claimsLate contacts counts findOrders list motifStats motifs next release resolve stats statsOn stuckDone swap swapCandidates swapTarget treat unassign zrSwapCard',
+    'suivi: act claimCategories claimCreate claimPush claimRemind claimSync claimUpdate claims claimsLate contacts counts findOrders list motifStats motifs next release resolve stats statsOn stuckDone swap swapCandidates swapTarget treat unassign zrSwapCard zrSwapRows',
     'users: list',
   ].flatMap((line) => {
     const [ns, names] = line.split(': ');
@@ -144,6 +144,7 @@ export const BOUTIQUE_FANOUT: Record<string, Fan> = {
   'suivi.contacts': FANOUT['suivi.contacts'],
   // Suivi › Swap › « Continuer dans ZR »: the bubble finds the parcel in the boutique that has it
   'suivi.zrSwapCard': FANOUT['suivi.zrSwapCard'],
+  'suivi.zrSwapRows': FANOUT['suivi.zrSwapRows'],
   'catalog.guides': FANOUT['catalog.guides'],
   'catalog.assigned': FANOUT['catalog.assigned'],
   // Accueil › Maintenant: added up, and boutique by boutique

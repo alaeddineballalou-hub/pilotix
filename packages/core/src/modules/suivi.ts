@@ -297,6 +297,15 @@ export async function swappableIds(ctx: Ctx): Promise<number[]> {
 /** The team sent it back on the road (« Relivrer », « Modifier »): ZR's last words about it are older than that. */
 const BACK_ON_ROAD_SUBS: readonly string[] = ['alert_traitee', SUB_MODIFIED];
 
+/** Why a parcel is not to swap now: the whole sentence (Suivi › Swap, the bubble on ZR's « Swaps ») and a few words for
+ *  the Pilotix mark on a line of ZR's own « Swaps » list (zrSwapRows: the sentence opens on a click there). */
+export interface SwapWhy {
+  why: string;
+  short: string;
+}
+/** Only the sentences of a map of SwapWhy (what Suivi › Swap, the bubble and « Swap » itself say). */
+const sentences = (m: Map<number, SwapWhy | null>) => new Map<number, string | null>([...m].map(([id, w]) => [id, w?.why ?? null]));
+
 /**
  * After swapWayOf (ZR still takes a swap of it), the one rule of Suivi › Swap and of the Pilotix bubble on ZR's « Swaps »
  * page: why each parcel is not to swap now, in plain words (null: it is). The team sent it back on the road (« Relivrer »,
@@ -304,19 +313,29 @@ const BACK_ON_ROAD_SUBS: readonly string[] = ['alert_traitee', SUB_MODIFIED];
  * the owner's rule (swapGate: the customer cancelled, or all the team's calls made); ZR's 2 swaps at most.
  */
 export async function swapNotNow(ctx: Ctx, ids: number[]): Promise<Map<number, string | null>> {
-  const out = new Map<number, string | null>();
+  return sentences(await swapNotNowWhy(ctx, ids));
+}
+/** swapNotNow, with the few words of each reason too (SwapWhy). */
+export async function swapNotNowWhy(ctx: Ctx, ids: number[]): Promise<Map<number, SwapWhy | null>> {
+  const out = new Map<number, SwapWhy | null>();
   if (!ids.length) return out;
   const treated = new Map<number, string>(
     (await ctx.db.query('SELECT id, sub_status FROM orders WHERE id = ANY($1) AND sub_status = ANY($2)', [ids, BACK_ON_ROAD_SUBS])).map((r: any) => [num(r.id), String(r.sub_status)]),
   );
   const rest = ids.filter((id) => !treated.has(id));
-  const gate = await swapGate(ctx, rest);
+  const gate = await swapGateWhy(ctx, rest);
   const made = await swapsMade(ctx.db, rest.filter((id) => !gate.get(id)));
   for (const id of ids) {
     const sub = treated.get(id);
-    if (sub) out.set(id, sub === SUB_MODIFIED ? 'Modifié par l’équipe : il repart en livraison, pas de swap' : 'Relivré par l’équipe : il repart en livraison, pas de swap');
+    if (sub)
+      out.set(
+        id,
+        sub === SUB_MODIFIED
+          ? { why: 'Modifié par l’équipe : il repart en livraison, pas de swap', short: 'Modifié' }
+          : { why: 'Relivré par l’équipe : il repart en livraison, pas de swap', short: 'Relivré' },
+      );
     else if (gate.get(id)) out.set(id, gate.get(id)!);
-    else if ((made.get(id) ?? 0) >= ZR_MAX_SWAPS) out.set(id, `Déjà swappé ${made.get(id)} fois : ZR n’en permet que ${ZR_MAX_SWAPS}`);
+    else if ((made.get(id) ?? 0) >= ZR_MAX_SWAPS) out.set(id, { why: `Déjà swappé ${made.get(id)} fois : ZR n’en permet que ${ZR_MAX_SWAPS}`, short: `${made.get(id)}/${ZR_MAX_SWAPS} swaps` });
     else out.set(id, null);
   }
   return out;
@@ -385,7 +404,11 @@ async function swapWaiting(ctx: Ctx, parcels: Order[]): Promise<Map<number, numb
  * Suivi). null: the swap can be made; else why not, in plain words. A parcel of another company, coming back: unchanged.
  */
 export async function swapGate(ctx: Ctx, ids: number[]): Promise<Map<number, string | null>> {
-  const out = new Map<number, string | null>();
+  return sentences(await swapGateWhy(ctx, ids));
+}
+/** swapGate, with the few words of its reason too (SwapWhy: « 1/3 appels »). */
+async function swapGateWhy(ctx: Ctx, ids: number[]): Promise<Map<number, SwapWhy | null>> {
+  const out = new Map<number, SwapWhy | null>();
   if (!ids.length) return out;
   const rows = await ctx.db.query(`SELECT o.id, o.ext_status, c.kind FROM orders o LEFT JOIN delivery_companies c ON c.id = o.company_id WHERE o.id = ANY($1)`, [ids]);
   const asked = rows.filter((r: any) => SWAP_API_KINDS.includes(r.kind) && zrSwapSituation(r.ext_status) === 'no_answer');
@@ -398,7 +421,9 @@ export async function swapGate(ctx: Ctx, ids: number[]): Promise<Map<number, str
       continue;
     }
     const t = tries.get(id);
-    out.set(id, t && t.done >= t.need ? null : `Swap seulement si le client a annulé, ou après les ${t?.need ?? 3} appels dans Alertes en cours (${t?.done ?? 0} faits)`);
+    const need = t?.need ?? 3;
+    const done = t?.done ?? 0;
+    out.set(id, t && t.done >= t.need ? null : { why: `Swap seulement si le client a annulé, ou après les ${need} appels dans Alertes en cours (${done} faits)`, short: `${done}/${need} appels` });
   }
   return out;
 }
@@ -671,6 +696,95 @@ export async function zrSwapCard(ctx: Ctx, tracking: string) {
     });
   }
   return { found: true as const, parcel, allowed: true as const, company: c.company, sameWilayaOnly: c.sameWilayaOnly, courier: c.courier, cands };
+}
+
+/** How many tracking numbers one look at ZR's « Swaps » list may ask (its biggest page shows 100 lines). */
+export const ZR_ROWS_MAX = 100;
+/** What a parcel no longer on the road is in Pilotix, in a word (a line of ZR's list that Pilotix does not let swap). */
+const DONE_WORD: Record<string, string> = { delivered: 'Livré', returned: 'Revenu au dépôt', cancelled: 'Annulé', exchanged: 'Échangé' };
+
+/** One line of ZR's « Swaps » list as Pilotix sees it (zrSwapRows). */
+export type ZrSwapRow =
+  | { t: string; found: false }
+  | {
+      t: string;
+      found: true;
+      /** the parcel's order here (the bubble's « Relire » reads it again: delivery.syncOne) */
+      id: number;
+      ref: string;
+      allowed: boolean;
+      /** why not, the whole sentence (null: allowed, or nothing to say) */
+      why: string | null;
+      /** why not, in a few words for the line */
+      short: string | null;
+      /** Pilotix's last reading of ZR may be older than ZR's own list: read the parcel again, then ask once more */
+      readAgain: boolean;
+      /** the confirmed orders at the depot asking for exactly its products (Suivi › Swap's « Commandes qui attendent ») */
+      waiting: number | null;
+      /** ZR: a parcel in one of its 11 southern wilayas only goes to a customer of its own wilaya */
+      sameWilayaOnly: boolean;
+    };
+
+/**
+ * The Pilotix mark on each line of ZR's own « Swaps » list (apps/extension/zrrows.js; the owner, 2 Dec 2026: « add in line
+ * swappable or not »): for each tracking number, whether it is one of this person's parcels (the bubble's own search:
+ * zrSwapCard), whether Pilotix lets it swap now — swapWayOf, then swapNotNow: the one rule of Suivi › Swap and of the
+ * bubble —, why not (the sentence, and a few words), and how many orders wait for exactly its products (swapWaiting:
+ * Suivi › Swap's own number). Only reads: nothing is changed, nothing is asked to ZR here.
+ */
+export async function zrSwapRows(ctx: Ctx, trackings: readonly string[]): Promise<{ rows: ZrSwapRow[] }> {
+  const want = [...new Set(trackings.map((t) => String(t ?? '').trim().toUpperCase()))].filter((t) => TRACKING_TEXT.test(t)).slice(0, ZR_ROWS_MAX);
+  const out = new Map<string, ZrSwapRow>(want.map((t) => [t, { t, found: false }]));
+  if (!want.length) return { rows: [] };
+  // the bubble's own search (zrSwapCard), for every line at once: the person's parcels, the newest order of a tracking
+  const hits = await ctx.db.query(
+    `SELECT DISTINCT ON (upper(o.tracking)) o.id, upper(o.tracking) AS t FROM sales o
+      WHERE upper(o.tracking) = ANY($1) AND o.shipped_at IS NOT NULL${andSql(queueSql(ctx, readQueue(ctx)))}
+      ORDER BY upper(o.tracking), o.id DESC`,
+    [want],
+  );
+  if (!hits.length) return { rows: [...out.values()] };
+  const ids = hits.map((h: any) => num(h.id));
+  const co = new Map<number, { kind: string | null; name: string | null }>(
+    (await ctx.db.query('SELECT o.id, c.kind, c.name FROM orders o LEFT JOIN delivery_companies c ON c.id = o.company_id WHERE o.id = ANY($1)', [ids])).map((r: any) => [
+      num(r.id),
+      { kind: (r.kind as string | null) ?? null, name: (r.name as string | null) ?? null },
+    ]),
+  );
+  const parcels: { t: string; o: Order; kind: string | null; name: string | null }[] = [];
+  for (const h of hits) {
+    const o = await getOrder(ctx, num(h.id));
+    parcels.push({ t: String(h.t), o, ...(co.get(o.id) ?? { kind: null, name: null }) });
+  }
+  // ZR's status lets it (swapWayOf), then the one rule (swapNotNow)
+  const open = parcels.filter((p) => swapWayOf({ followStatus: p.o.followStatus, extStatus: p.o.extStatus, shippedAt: p.o.shippedAt }, p.kind) !== null);
+  const blocked = await swapNotNowWhy(
+    ctx,
+    open.map((p) => p.o.id),
+  );
+  const free = open.filter((p) => !blocked.get(p.o.id));
+  const waiting = await swapWaiting(
+    ctx,
+    free.map((p) => p.o),
+  );
+  for (const p of parcels) {
+    const viaApi = !!p.kind && SWAP_API_KINDS.includes(p.kind);
+    const base = { t: p.t, found: true as const, id: p.o.id, ref: p.o.ref, sameWilayaOnly: viaApi && SWAP_SAME_WILAYA_ONLY.includes(oldWilaya(p.o.wilayaId)) };
+    if (!open.includes(p)) {
+      // ZR's status Pilotix holds does not let it — maybe only not read yet (every 30 minutes), as zrSwapCard says
+      const st = p.o.followStatus ?? '';
+      const onTheRoad = viaApi && ['shipped', 'out_for_delivery', 'failed', 'alert', 'returning'].includes(st);
+      const [state, ...rest] = String(p.o.extStatus ?? '').split(' · ');
+      const zrWords = (rest.join(' · ') || state).trim();
+      const short = !viaApi ? (p.name ? `Colis ${p.name}` : 'Autre société') : (DONE_WORD[st] ?? (zrWords ? `ZR : ${zrWords}` : 'Pas maintenant'));
+      out.set(p.t, { ...base, allowed: false, why: p.o.extStatus ? `${p.name ?? 'La société'} : ${p.o.extStatus}` : null, short, readAgain: onTheRoad, waiting: null });
+      continue;
+    }
+    const no = blocked.get(p.o.id);
+    if (no) out.set(p.t, { ...base, allowed: false, why: no.why, short: no.short, readAgain: false, waiting: null });
+    else out.set(p.t, { ...base, allowed: true, why: null, short: null, readAgain: false, waiting: waiting.get(p.o.id) ?? 0 });
+  }
+  return { rows: [...out.values()] };
 }
 
 export async function swapParcel(ctx: Ctx, fromId: number, toId: number, note?: string | null) {
@@ -2574,6 +2688,8 @@ export const suiviProcs = {
   /** The Pilotix extension's bubble on ZR's « Swaps » page (apps/extension/zr.js): the parcel open in ZR's swap window
    *  and the orders that can take it, as ZR's form asks for them. */
   'suivi.zrSwapCard': proc([...CALL_TEAM], z.object({ tracking: z.string().min(4).max(60) }), (ctx, i) => zrSwapCard(ctx, i.tracking)),
+  // the Pilotix mark on each line of ZR's own « Swaps » list (the owner, 2 Dec 2026): the same people as the bubble
+  'suivi.zrSwapRows': proc([...CALL_TEAM], z.object({ trackings: z.array(z.string().max(60)).min(1).max(ZR_ROWS_MAX) }), (ctx, i) => zrSwapRows(ctx, i.trackings)),
   /** « Annuler le swap »: a swap made in Pilotix alone goes back (one made at the company by API never does). */
   'suivi.unswap': proc([...CALL_TEAM], z.object({ id }), (ctx, i) => unswapParcel(ctx, i.id)),
 

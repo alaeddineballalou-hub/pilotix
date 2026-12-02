@@ -15,4 +15,7 @@ export const PILOTIX_ACTIONS = Object.freeze({
   // then that parcel read again from ZR once the agent has clicked « Continuer » (a swap made there goes on its new order)
   'suivi.zrSwapCard': { from: ['app.zrexpress.app'] },
   'delivery.syncOne': { from: ['app.zrexpress.app'] },
+  // the Pilotix mark on each line of ZR's « Swaps » list (zrrows.js): swappable or not, why, the orders waiting for it
+  // (its parcels Pilotix may not have read yet are read again with delivery.syncOne, as the bubble does)
+  'suivi.zrSwapRows': { from: ['app.zrexpress.app'] },
 });

@@ -1,11 +1,11 @@
 {
   "name": "pilotix-extension",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
-  "description": "Pilotix Chrome extension (Manifest V3): AI Spy, Envoyer photos on WhatsApp Web, « Lire la page » and the bubble on ZR's « Swaps ». No build step: load this folder in chrome://extensions.",
+  "description": "Pilotix Chrome extension (Manifest V3): AI Spy, Envoyer photos on WhatsApp Web, « Lire la page », the bubble on ZR's « Swaps » and its mark on each line there. No build step: load this folder in chrome://extensions.",
   "type": "module",
   "scripts": {
-    "test": "node test/parse.test.mjs && node test/price.test.mjs && node test/zrform.test.mjs && node test/zrface.test.mjs && node test/manifest.test.mjs && node test/library.test.mjs",
-    "check": "node --check background.js && node --check parse.js && node --check pictures.js && node --check sites.js && node --check popup.js && node --check bridge.js && node --check price.js && node --check wa.js && node --check whatsapp.js && node --check actions.js && node --check wa-card.js && node --check card.js && node --check library.js && node --check adsmanager.js && node --check adspanel.js && node --check zrform.js && node --check zrface.js && node --check zr.js"
+    "test": "node test/parse.test.mjs && node test/price.test.mjs && node test/zrform.test.mjs && node test/zrface.test.mjs && node test/zrrowsview.test.mjs && node test/manifest.test.mjs && node test/library.test.mjs",
+    "check": "node --check background.js && node --check parse.js && node --check pictures.js && node --check sites.js && node --check popup.js && node --check bridge.js && node --check price.js && node --check wa.js && node --check whatsapp.js && node --check actions.js && node --check wa-card.js && node --check card.js && node --check library.js && node --check adsmanager.js && node --check adspanel.js && node --check zrform.js && node --check zrface.js && node --check zr.js && node --check zrrowsview.js && node --check zrrows.js"
   }
 }

@@ -443,11 +443,28 @@ export const ZR_CARD_FAN: Fan = {
   },
 };
 
+/** The lines of ZR's « Swaps » list (zrSwapRows) in every seller or boutique: each tracking number where its parcel is —
+ *  where Pilotix lets it swap first, as the bubble's ZR_CARD_FAN — with that seller (the extension's « Relire » goes there). */
+export const ZR_ROWS_FAN: Fan = {
+  merge: (parts) => {
+    const best = new Map<string, any>();
+    const rank = (r: any) => (r?.found ? (r.allowed ? 2 : 1) : 0);
+    for (const p of parts)
+      for (const r of (p.out?.rows ?? []) as any[]) {
+        const seen = best.get(r.t);
+        if (!seen || rank(r) > rank(seen)) best.set(r.t, r.found ? { ...r, seller: { id: p.seller.id, name: p.seller.name } } : r);
+      }
+    return { rows: [...best.values()] };
+  },
+};
+
 export const FANOUT: Record<string, Fan> = {
   // Commandes › Toutes les commandes, Livré, Annulé of an agency's « Tous les vendeurs »: every seller's orders in one list
   'orders.list': ORDERS_FAN,
   // Suivi › Swap › « Continuer dans ZR »: the bubble finds the parcel in the seller that has it
   'suivi.zrSwapCard': ZR_CARD_FAN,
+  // the Pilotix mark on each line of ZR's « Swaps » list: each line where its parcel is
+  'suivi.zrSwapRows': ZR_ROWS_FAN,
   // the « Agent » filters of an agency's « Tous les vendeurs » (the owner's rule, 30 Nov 2026: its chiefs pick in their
   // own people): each person once, by their id in the agency (the same in every seller's store) — a list's request
   // names them by it, and each store reads its own account of them (agencywork.ts › sellerCall); the other lists stay
