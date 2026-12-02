@@ -1,6 +1,6 @@
 // The pieces of the problems report shared by its places (Annulé, Dépôt › Erreurs de livraison, Mes erreurs, SAV):
 // the team's chip, « Pas moi » (the person says it is not him), and the admins' decision on a « Pas moi ».
-import { FAULT_TEAMS, type FaultTeam } from '@pilotix/shared';
+import { FAULT_LIMITS, FAULT_TEAMS, type FaultTeam } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAction } from '../../lib/query';
@@ -54,7 +54,7 @@ export function ContestSheet({ id, onClose }: { id: number; onClose: () => void 
     >
       <div className="pxfa-sheet">
         <p className="pxfa-q">{t('faults.contest.why')}</p>
-        <textarea className="pxfa-in" value={note} maxLength={500} placeholder={t('faults.contest.placeholder')} onChange={(e) => setNote(e.target.value)} />
+        <textarea className="pxfa-in" value={note} maxLength={FAULT_LIMITS.contestNoteMax} placeholder={t('faults.contest.placeholder')} onChange={(e) => setNote(e.target.value)} />
         <p className="pxfa-note">
           <Icon name="lock" /> {t('faults.contest.who')}
         </p>

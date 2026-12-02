@@ -3,6 +3,7 @@
 // put in a caisse), livreurs, employees (dépôt, confirmation, suivi… each with a caisse) — and « Journal » of any caisse.
 // Same procedures as the phone Caisse (caisse.overview / caisse.view / caisse.pay…), laid out for a wide screen.
 import { useMemo, useState } from 'react';
+import { CAISSE_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
 import { dateOnly, dayLabel, da, when } from '../../lib/format';
@@ -434,7 +435,7 @@ function MoveModal({ kind, from: from0, to: to0, onClose }: { kind: Kind; from: 
         {kind === 'transfer' && !to0 && <CaisseSelect value={toKey} onChange={setTo} label={t('caisse.ph.to')} />}
         <label className="field">
           <span className="lab">{t('caisse.dk.note')}</span>
-          <input value={note} maxLength={300} placeholder={t('caisse.ph.notePh')} onChange={(e) => setNote(e.target.value)} />
+          <input value={note} maxLength={CAISSE_LIMITS.moveNoteMax} placeholder={t('caisse.ph.notePh')} onChange={(e) => setNote(e.target.value)} />
         </label>
       </div>
     </Modal>

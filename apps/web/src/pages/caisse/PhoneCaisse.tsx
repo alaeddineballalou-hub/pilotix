@@ -4,6 +4,7 @@
 // whoever takes the cash), a caisse (its movements, hand it to the main caisse, an expense). « Journal »: the main
 // caisse's movements. Employees get « Ma caisse » (their own caisse only).
 import { ReactNode, useMemo, useState } from 'react';
+import { CAISSE_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
 import { dateOnly, dayLabel, da, when } from '../../lib/format';
@@ -674,7 +675,7 @@ function MoveSheet({ kind: kind0, from: from0, to: to0, mine, onClose }: { kind:
           <IntoChips value={toKey} onChange={setTo} />
         </>
       )}
-      <input className="pxv-in" value={note} maxLength={300} placeholder={t('caisse.ph.notePh')} onChange={(e) => setNote(e.target.value)} />
+      <input className="pxv-in" value={note} maxLength={CAISSE_LIMITS.moveNoteMax} placeholder={t('caisse.ph.notePh')} onChange={(e) => setNote(e.target.value)} />
       <button type="button" className={`pxv-btn big ${kind === 'expense' ? 'or' : kind === 'income' ? 'gr' : 'nv'}`} disabled={!ok || add.isPending || tr.isPending} onClick={save}>
         {t(`caisse.ph.save.${kind}`, { v: v ? da(v) : '' })}
       </button>

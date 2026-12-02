@@ -1,7 +1,7 @@
 // Caisses: the owner's main caisse, the bank, and one caisse per employee — and all the money still outside
 // (what the delivery companies owe, the cash the livreurs hold). A caisse's balance = the versements received into it
 // (cash_handovers.received_into, NULL = main) + its moves (expenses, manual entries, transfers).
-import { isShopOwner, PAID_STAFF } from '@pilotix/shared';
+import { CAISSE_LIMITS, isShopOwner, PAID_STAFF } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
 import { bad, Ctx, forbidden, notFound, proc, withActionLock } from '../rpc';
@@ -198,7 +198,7 @@ export const caissesProcs = {
   /** An expense (− money) or a manual entry (+ money) in a caisse. */
   'caisse.add': proc(
     [...STAFF, 'vendeur'],
-    z.object({ caisse: CaisseKey, kind: z.enum(['expense', 'income']), amount: Amount, category: z.enum(EXPENSE_CATS).nullable().optional(), note: z.string().trim().max(300).nullable().optional() }),
+    z.object({ caisse: CaisseKey, kind: z.enum(['expense', 'income']), amount: Amount, category: z.enum(EXPENSE_CATS).nullable().optional(), note: z.string().trim().max(CAISSE_LIMITS.moveNoteMax).nullable().optional() }),
     async (ctx, i) => {
       canUse(ctx, i.caisse);
       await checkCaisse(ctx.db, i.caisse);
@@ -216,7 +216,7 @@ export const caissesProcs = {
   ),
 
   /** Money moved from one caisse to another (an employee hands his cash to the main caisse, cash to the bank…). */
-  'caisse.transfer': proc([...STAFF, 'vendeur'], z.object({ from: CaisseKey, to: CaisseKey, amount: Amount, note: z.string().trim().max(300).nullable().optional() }), async (ctx, i) => {
+  'caisse.transfer': proc([...STAFF, 'vendeur'], z.object({ from: CaisseKey, to: CaisseKey, amount: Amount, note: z.string().trim().max(CAISSE_LIMITS.moveNoteMax).nullable().optional() }), async (ctx, i) => {
     if (i.from === i.to) throw bad('Choisissez deux caisses différentes');
     if (isStaffOnly(ctx) && (i.from !== mine(ctx) || i.to !== 'main')) throw forbidden('Vous pouvez seulement verser votre caisse à la caisse principale');
     await checkCaisse(ctx.db, i.from);
@@ -267,7 +267,7 @@ export const caissesProcs = {
     };
   }),
 
-  'caisse.create': proc([], z.object({ name: z.string().trim().min(2).max(60), kind: z.enum(CAISSE_KINDS).default('cash') }), async (ctx, i) => {
+  'caisse.create': proc([], z.object({ name: z.string().trim().min(2).max(CAISSE_LIMITS.nameMax), kind: z.enum(CAISSE_KINDS).default('cash') }), async (ctx, i) => {
     const same = (await ctx.db.query('SELECT id FROM caisses WHERE removed_at IS NULL AND lower(name) = lower($1)', [i.name]))[0];
     if (same || ['caisse principale', 'banque'].includes(i.name.toLowerCase())) throw bad(`Une caisse « ${i.name} » existe déjà`);
     const r = await ctx.db.query('INSERT INTO caisses (name, kind, created_by) VALUES ($1,$2,$3) RETURNING id', [i.name, i.kind, ctx.session.profile.id]);
@@ -280,7 +280,7 @@ export const caissesProcs = {
     return { ok: true };
   }),
 
-  'caisse.rename': proc([], z.object({ key: z.string().regex(/^c\d+$/), name: z.string().trim().min(2).max(60), kind: z.enum(CAISSE_KINDS).optional() }), async (ctx, i) => {
+  'caisse.rename': proc([], z.object({ key: z.string().regex(/^c\d+$/), name: z.string().trim().min(2).max(CAISSE_LIMITS.nameMax), kind: z.enum(CAISSE_KINDS).optional() }), async (ctx, i) => {
     await checkCaisse(ctx.db, i.key);
     const same = (await ctx.db.query('SELECT id FROM caisses WHERE removed_at IS NULL AND lower(name) = lower($1) AND id <> $2', [i.name, Number(i.key.slice(1))]))[0];
     if (same) throw bad(`Une caisse « ${i.name} » existe déjà`);

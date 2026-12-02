@@ -12,7 +12,7 @@
 //   - Acomptes: the agent asks, never more than what he earned in the open period (minus his acomptes) and the shop's
 //     monthly maximum, from the shop's day of the month. An acompte is taken off the pay of the period it was paid in.
 //   - Every payment waits for the agent's answer: « Reçu », or « Pas encore reçu » — the owners are told at once.
-import { agentPlanTask, planFee, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payTasksIn, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
+import { agentPlanTask, CAISSE_LIMITS, planFee, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payTasksIn, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import type { Tenancy } from '../platform/tenancy';
@@ -727,7 +727,7 @@ export const payProcs = {
   }),
 
   /** Asks an acompte (never more than the room left). */
-  'pay.ask': payProc([...STAFF], z.object({ amount: Money, note: z.string().trim().max(300).optional() }), async (ctx, i) => {
+  'pay.ask': payProc([...STAFF], z.object({ amount: Money, note: z.string().trim().max(CAISSE_LIMITS.payNoteMax).optional() }), async (ctx, i) => {
     const pid = me(ctx);
     const l = await payLedger(ctx.db, pid, ctx.now());
     if (!l.terms.length) throw bad('Vous n’avez pas encore de plan de paie : demandez à votre responsable');
@@ -746,7 +746,7 @@ export const payProcs = {
   }),
 
   /** « Reçu » or « Pas encore reçu » for a payment made to me (the owners are told at once when it is not received). */
-  'pay.answer': payProc([...STAFF], z.object({ paymentId: Id, received: z.boolean(), note: z.string().trim().max(300).optional() }), async (ctx, i) => {
+  'pay.answer': payProc([...STAFF], z.object({ paymentId: Id, received: z.boolean(), note: z.string().trim().max(CAISSE_LIMITS.payNoteMax).optional() }), async (ctx, i) => {
     const p = (await ctx.db.query('SELECT * FROM pay_payments WHERE id = $1 AND profile_id = $2', [i.paymentId, me(ctx)]))[0];
     if (!p) throw notFound('Paiement introuvable');
     if (!['paid', 'not_received'].includes(p.status)) throw bad('Ce paiement est déjà confirmé ou annulé');
@@ -911,7 +911,7 @@ export const payProcs = {
     },
   ),
 
-  'pay.refuse': payProc([], z.object({ requestId: Id, reason: z.string().trim().max(300).optional() }), async (ctx, i) => {
+  'pay.refuse': payProc([], z.object({ requestId: Id, reason: z.string().trim().max(CAISSE_LIMITS.payNoteMax).optional() }), async (ctx, i) => {
     const r = (await ctx.db.query(`SELECT * FROM pay_requests WHERE id = $1 AND status = 'pending'`, [i.requestId]))[0];
     if (!r) throw notFound('Cette demande n’est plus en attente');
     await ctx.db.query(`UPDATE pay_requests SET status = 'refused', decided_by = $2, decided_at = $3, reason = $4 WHERE id = $1`, [i.requestId, me(ctx), new Date(ctx.now()).toISOString(), i.reason || null]);

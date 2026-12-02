@@ -2,7 +2,7 @@
 // shop's pay days, a payment's state, a payment waiting for « Reçu » / « Pas encore reçu ».
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { planPriceBrackets, type ManagementPlanConfig, type PayCalendar, type PayTask } from '@pilotix/shared';
+import { CAISSE_LIMITS, planPriceBrackets, type ManagementPlanConfig, type PayCalendar, type PayTask } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { da, dayRange, n, when } from '../../lib/format';
 import i18n from '../../lib/i18n';
@@ -135,7 +135,7 @@ export function ConfirmBox({ p, compact = false }: { p: PayPayment; compact?: bo
           <div className="pp-form">
             <label className="pp-field">
               <span>{t('paie.confirm.sheetNote', { who })}</span>
-              <textarea rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+              <textarea rows={3} maxLength={CAISSE_LIMITS.payNoteMax} value={note} onChange={(e) => setNote(e.target.value)} />
             </label>
             <button type="button" className="btn primary big" disabled={notGot.isPending} onClick={() => notGot.mutate({ paymentId: p.id, received: false, note: note.trim() || undefined })}>
               <Icon name="send" /> {t('paie.confirm.sheetSend', { who })}

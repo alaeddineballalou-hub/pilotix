@@ -3,7 +3,7 @@
 // plain words, and the cash I hold (the page it was before: expenses, entries, versement to the main caisse).
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { planPriceBrackets, type PayTask } from '@pilotix/shared';
+import { CAISSE_LIMITS, planPriceBrackets, type PayTask } from '@pilotix/shared';
 import { inAgency, payOn } from '../../lib/features';
 import { da, daKeep, n, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
@@ -404,7 +404,7 @@ function AskSheet({ d, onClose }: { d: PayMine; onClose: () => void }) {
         {amount > d.acompte.available && <p className="pp-err">{t('paie.acompte.tooMuch', { v: da(d.acompte.available) })}</p>}
         <label className="pp-field">
           <span>{t('paie.acompte.note')}</span>
-          <input maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+          <input maxLength={CAISSE_LIMITS.payNoteMax} value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
         <button type="button" className="btn primary big" disabled={!ok || ask.isPending} onClick={() => ask.mutate({ amount, note: note.trim() || undefined })}>
           <Icon name="send" /> {t('paie.acompte.send')}

@@ -460,8 +460,18 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   and `making.saveRecipe` 10 000 (no web box repeats them; the web's stock box stops at 1 000 000 and the server answers).
   Left for the faults slice (C-06f2b2b): `faults.ts › depot.recount › counted` 1 000 000 (`faults/DepotErrors.tsx`), same
   number as `DEPOT_LIMITS.qtyMax`.
-- Still hand-written (≈165 attributes, task C-06f2b2b, next slices): `ads/*`, `caisse/*`, `platform/*` and the other
-  pages; each is checked against its procedure's zod schema page by page.
+- ~~Caisse / Paie (`web/pages/caisse/*`) and Fautes (`web/pages/faults/*`)~~ **done (C-06f2b2b1)**: a caisse's name 60,
+  the note of a caisse move 300 (expense, income, transfer) and a pay note 300 (advance asked, « not received », refusal
+  reason) live once in `shared/caisse-limits.ts › CAISSE_LIMITS`; a reported fault's variant 120, quantity 999 (the web
+  box takes its 3 digits), note 1000 and a contest note 500 in `shared/fault-limits.ts › FAULT_LIMITS`. Read by
+  `core/modules/caisses.ts` (`caisse.create`, `caisse.rename`, `caisse.add`, `caisse.transfer`), `pay.ts` (`pay.ask`,
+  `pay.answer`, `pay.refuse`), `faults.ts` (`Answers`, `faults.report`, `faults.contest`; `depot.recount` now reads
+  `DEPOT_LIMITS.qtyMax`) and `CaisseSettings.tsx`, `MaPaie.tsx`, `Overview.tsx`, `PaieBoard.tsx`, `paieParts.tsx`,
+  `PhoneCaisse.tsx`, `FaultSheet.tsx`, `faults/parts.tsx`. Same limits, no mismatch; pinned by
+  `core/test/caissefaultlimits.test.ts`. Not moved: the amounts (`caisses.ts › Amount` 1 000 000 000, `pay.ts › Money`
+  10 000 000) and the fault photo 900 000 (no web box repeats them).
+- Still hand-written (≈150 attributes, task C-06f2b2b2, next slices): `ads/*`, `platform/*`, `createur/*`, `landing/*`
+  and the other pages; each is checked against its procedure's zod schema page by page.
 
 ## 9. Couriers and geography
 

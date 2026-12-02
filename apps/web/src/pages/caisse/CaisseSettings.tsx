@@ -2,6 +2,7 @@
 // cash box, BaridiMob…: create, rename, remove — money still inside moves first to the caisse he picks), and the employees'
 // caisses (made automatically, one per office employee). Same dialog on computers and phones.
 import { useState } from 'react';
+import { CAISSE_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { da } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
@@ -196,7 +197,7 @@ function EditCaisse({ c, onClose }: { c?: { key: string; name: string; kind: Kin
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <label className="field">
           <span className="lab">{t('caisse.set.name')}</span>
-          <input value={name} maxLength={60} autoFocus placeholder={t('caisse.set.namePh')} onChange={(e) => setName(e.target.value)} />
+          <input value={name} maxLength={CAISSE_LIMITS.nameMax} autoFocus placeholder={t('caisse.set.namePh')} onChange={(e) => setName(e.target.value)} />
         </label>
         <div className="field">
           <span className="lab">{t('caisse.set.kind')}</span>

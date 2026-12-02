@@ -2,7 +2,7 @@
 // picked most, or a subject — then answers the one question the reason needs. Pilotix decides WHO (modules/faults.ts):
 // the agent never picks a team. Before delivery (Suivi, a return) the customer only saw the product at the door: no
 // photo, the depot checks the parcel when it comes back. After delivery (a SAV ticket) the customer's photo.
-import { FAULT_ASK, FAULT_FREQUENT, FAULT_FREQUENT_SAV, FAULT_GROUPS, FAULT_SEEN, type FaultMoment, type FaultPickReason } from '@pilotix/shared';
+import { FAULT_ASK, FAULT_LIMITS, FAULT_FREQUENT, FAULT_FREQUENT_SAV, FAULT_GROUPS, FAULT_SEEN, type FaultMoment, type FaultPickReason } from '@pilotix/shared';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAction, useRpc } from '../../lib/query';
@@ -197,13 +197,13 @@ export function FaultSheet({ orderId, ticketId, moment, cancel, onClose, onDone 
                   {t('faults.sheet.other')}
                 </button>
               </div>
-              {typed && <input className="pxfa-in" value={variant} maxLength={120} autoFocus placeholder={t('faults.sheet.typeVariant')} onChange={(e) => setVariant(e.target.value)} />}
+              {typed && <input className="pxfa-in" value={variant} maxLength={FAULT_LIMITS.variantMax} autoFocus placeholder={t('faults.sheet.typeVariant')} onChange={(e) => setVariant(e.target.value)} />}
             </>
           )}
           {ask === 'qty' && (
             <>
               <p className="pxfa-q">{t('faults.sheet.askQty')}</p>
-              <input className="pxfa-in" inputMode="numeric" value={qty} maxLength={3} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} style={{ maxWidth: 120 }} />
+              <input className="pxfa-in" inputMode="numeric" value={qty} maxLength={String(FAULT_LIMITS.qtyMax).length} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} style={{ maxWidth: 120 }} />
             </>
           )}
           {(ask === 'sealed' || ask === 'packed') && (
@@ -247,7 +247,7 @@ export function FaultSheet({ orderId, ticketId, moment, cancel, onClose, onDone 
             {t('faults.sheet.note')}
             <small>{t('faults.sheet.optional')}</small>
           </p>
-          <textarea className="pxfa-in" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+          <textarea className="pxfa-in" value={note} maxLength={FAULT_LIMITS.noteMax} onChange={(e) => setNote(e.target.value)} />
           <p className="pxfa-info">
             <Icon name="settings" /> {t('faults.sheet.who')}
           </p>

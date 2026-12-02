@@ -18,7 +18,7 @@
 // Who sees what: the admins, the seller and an agency's chiefs every name; a manager every team, but the names of his
 // own team only (agent managers: Confirmation and Suivi; the depot's managers — Management › Alertes dépôt — the Dépôt);
 // an agent his own errors only. Statistics only: nothing here touches the pay.
-import { isShopOwner, ORDER_STAFF } from '@pilotix/shared';
+import { DEPOT_LIMITS, FAULT_LIMITS, isShopOwner, ORDER_STAFF } from '@pilotix/shared';
 import {
   FAULT_ASK,
   FAULT_FIXED,
@@ -48,9 +48,9 @@ const teamZ = z.enum(FAULT_TEAMS as unknown as [FaultTeam, ...FaultTeam[]]);
 const Answers = z
   .object({
     /** the colour / size the customer saw or got */
-    variant: z.string().trim().max(120).optional(),
+    variant: z.string().trim().max(FAULT_LIMITS.variantMax).optional(),
     /** how many he got */
-    qty: z.number().int().min(0).max(999).optional(),
+    qty: z.number().int().min(0).max(FAULT_LIMITS.qtyMax).optional(),
     /** a missing part: the box was sealed by the factory */
     sealed: z.boolean().optional(),
     /** broken: it was badly packed */
@@ -721,7 +721,7 @@ export const faultsProcs = {
    * quantity »): the depot counted the product on its shelf; its stock becomes that number (a « count » movement, like an
    * inventory of one product), and the line says what Pilotix showed before. Once only.
    */
-  'depot.recount': proc(['depot'], z.object({ id, counted: z.number().int().min(0).max(1_000_000) }), async (ctx, i) =>
+  'depot.recount': proc(['depot'], z.object({ id, counted: z.number().int().min(0).max(DEPOT_LIMITS.qtyMax) }), async (ctx, i) =>
     ctx.db.tx(async (tx) => {
       const r = (await tx.query('SELECT r.*, o.ref FROM stock_recounts r LEFT JOIN orders o ON o.id = r.order_id WHERE r.id = $1 FOR UPDATE OF r', [i.id]))[0];
       if (!r) throw notFound('Introuvable');
@@ -831,7 +831,7 @@ export const faultsProcs = {
       moment: z.enum(['return', 'swap', 'sav']),
       reason: reasonZ,
       answers: Answers,
-      note: z.string().trim().max(1000).optional(),
+      note: z.string().trim().max(FAULT_LIMITS.noteMax).optional(),
       /** after delivery: the customer's photo (a small JPEG, data URL) */
       photo: z.string().max(900_000).regex(/^data:image\/(jpeg|png|webp);base64,/).optional(),
     }),
@@ -872,7 +872,7 @@ export const faultsProcs = {
   ),
 
   /** « Pas moi »: the person — or a manager of his team — says it is not him. The admins or the seller decide. */
-  'faults.contest': proc(null, z.object({ id, note: z.string().trim().min(3).max(500) }), async (ctx, i) => {
+  'faults.contest': proc(null, z.object({ id, note: z.string().trim().min(3).max(FAULT_LIMITS.contestNoteMax) }), async (ctx, i) => {
     const r = (await ctx.db.query('SELECT * FROM order_faults WHERE id = $1', [i.id])).map(toRow)[0];
     if (!r) throw notFound('Introuvable');
     const s = await scopeOf(ctx);

@@ -4,7 +4,7 @@
 // calculation below for now.
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { payPeriodAt, type PayCalendar } from '@pilotix/shared';
+import { CAISSE_LIMITS, payPeriodAt, type PayCalendar } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { da, daKeep, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
@@ -348,7 +348,7 @@ function RefuseSheet({ p, onClose }: { p: Person; onClose: () => void }) {
       <div className="pp-form">
         <label className="pp-field">
           <span>{t('paie.board.refuseSheet.reason')}</span>
-          <input maxLength={300} value={r} onChange={(e) => setR(e.target.value)} />
+          <input maxLength={CAISSE_LIMITS.payNoteMax} value={r} onChange={(e) => setR(e.target.value)} />
         </label>
         <button type="button" className="btn big danger" disabled={refuse.isPending} onClick={() => refuse.mutate({ requestId: p.request!.id, reason: r.trim() || undefined })}>
           {t('paie.board.refuseSheet.send')}
