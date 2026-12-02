@@ -751,3 +751,4 @@ export * from './landing-limits';
 export * from './ads-limits';
 export * from './ads-pilot-limits';
 export * from './createur-limits';
+export * from './platform-shop-limits';

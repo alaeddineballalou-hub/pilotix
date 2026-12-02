@@ -1,7 +1,7 @@
 // One shop: its subscription (plan, trial, paid period, limits), its own menus, payments and receipts, its numbers
 // (accounts, livreurs, orders — never what is inside), its owner, details and notes, and its journal. Actions: payment
 // received, longer trial, suspend, archive. Pilotix never opens a store nor sets the password of its people.
-import { effectiveFeatures, featureOn } from '@pilotix/shared';
+import { effectiveFeatures, featureOn, PLATFORM_SHOP_LIMITS } from '@pilotix/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { da, dateOnly, dateTime, n, when } from '../../lib/format';
@@ -364,7 +364,7 @@ function VoidModal({ id, onClose }: { id: number; onClose: () => void }) {
     >
       <p>{t('platform.pay.voidText')}</p>
       <Field label={t('platform.reason')}>
-        <input autoFocus value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
+        <input autoFocus value={reason} maxLength={PLATFORM_SHOP_LIMITS.voidReasonMax} onChange={(e) => setReason(e.target.value)} />
       </Field>
     </Modal>
   );
@@ -401,7 +401,7 @@ function Owner({ s, manager }: { s: Detail; manager: boolean }) {
           {!s.primary && !s.demo && (
             <Field label={t('platform.owner.maxStores')} hint={t('platform.owner.maxStoresHint', { n: a.stores, def: a.maxStoresDefault })}>
               <div className="row" style={{ gap: 8 }}>
-                <input disabled={!manager} type="number" min={1} max={100} value={max} placeholder={String(a.maxStoresDefault)} onChange={(e) => setMax(e.target.value)} style={{ width: 110 }} />
+                <input disabled={!manager} type="number" min={PLATFORM_SHOP_LIMITS.maxStoresMin} max={PLATFORM_SHOP_LIMITS.maxStoresMax} value={max} placeholder={String(a.maxStoresDefault)} onChange={(e) => setMax(e.target.value)} style={{ width: 110 }} />
                 {manager && (
                   <button type="button" className="btn small" disabled={save.isPending || max === (a.maxStores === null ? '' : String(a.maxStores))} onClick={() => save.mutate({ id: s.id, ownerMaxStores: max === '' ? null : Math.max(1, Number(max) || 1) })}>
                     {t('common.save')}
@@ -498,7 +498,7 @@ function Info({ s, manager }: { s: Detail; manager: boolean }) {
         </div>
       )}
       <Field label={t('platform.f.notes')} hint={t('platform.info.notesHint')}>
-        <textarea rows={4} value={notes} maxLength={5000} onChange={(e) => setNotes(e.target.value)} />
+        <textarea rows={4} value={notes} maxLength={PLATFORM_SHOP_LIMITS.shopNotesMax} onChange={(e) => setNotes(e.target.value)} />
       </Field>
       <div className="row" style={{ justifyContent: 'flex-end' }}>
         <button type="button" className="btn small" disabled={notes === s.notes || saveNotes.isPending} onClick={() => saveNotes.mutate({ id: s.id, notes })}>
@@ -551,7 +551,7 @@ function StatusModal({ s, status, onClose }: { s: Detail; status: 'suspended' | 
     >
       <p>{t(status === 'suspended' ? 'platform.suspendText' : 'platform.archiveText')}</p>
       <Field label={t('platform.reason')}>
-        <input autoFocus value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder={t('platform.reasonHint')} />
+        <input autoFocus value={reason} maxLength={PLATFORM_SHOP_LIMITS.statusReasonMax} onChange={(e) => setReason(e.target.value)} placeholder={t('platform.reasonHint')} />
       </Field>
     </Modal>
   );

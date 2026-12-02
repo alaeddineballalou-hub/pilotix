@@ -553,7 +553,19 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   sliders (blur 0–30, focus 40–100), the 4 detail photos and list cuts (`slice(0, 60)`) have no server limit; the
   photo and background counts already come from the server (`createur.studio › limits` = `STUDIO`);
   `createur.made › count` and `createur.texts › items` (60) have no box.
-- Still hand-written (task C-06f2b2b2b2b2b, next slices): `platform/*` (C-06f2b2b2b2b2b4) and the other pages (C-06f2b2b2b2b2b5); each is checked against
+- ~~Platform › shop screens (`web/pages/platform/Shops`, `ShopDetail`, `OwnerModal`, `Plans`, `Agencies`, `Staff`,
+  `Payments`)~~ **done (C-06f2b2b2b2b2b4a)**: a store’s city 60, the trial 0–90 days, the new store’s note 2000, a store’s
+  notes 5000, months paid 1–36, a payment’s reference 120 and note 500, the suspend / archive reason 300, a cancelled
+  payment’s reason 300, a refused « J’ai payé » 200, stores per owner 1–100 (a store’s own number and a plan’s), a
+  plan’s name 2–40 and description 400 live once in `shared/platform-shop-limits.ts › PLATFORM_SHOP_LIMITS`; names,
+  e-mails, phones, a store’s name and web address read `ACCOUNT_LIMITS` (same rule as sign-up). Read by
+  `core/platform/procs.ts` (`p.shops.create`, `p.shops.update`, `p.shops.setOwner`, `p.shops.notes`, `p.shops.setStatus`,
+  `p.payments.add`, `p.payments.void`, `p.pro.activate`, `p.claims.refuse`, `p.plans.save`, `p.staff.save`) and those pages
+  (attributes and the trial / months / plan stores clamps). Same limits; pinned by `core/test/platformshoplimits.test.ts`.
+  Not moved: the `min={0}` / `min={1}` of amounts, prices and account counts (no top in the box, the server answers above
+  10 000 / 100 000 000) and the `|| 1` fallbacks.
+- Still hand-written (task C-06f2b2b2b2b2b, next slices): the rest of `platform/*` (C-06f2b2b2b2b2b4b: `Settings`, `PilotAi`,
+  `Credits`, `DarijaBook`, `OffsiteBox`, `OtpBox`, `PhotoStore`, `PilotLab`…) and the other pages (C-06f2b2b2b2b2b5); each is checked against
   its procedure's zod schema page by page.
 
 ## 9. Couriers and geography

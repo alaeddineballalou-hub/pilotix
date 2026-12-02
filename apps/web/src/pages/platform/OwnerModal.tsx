@@ -2,6 +2,7 @@
 // before loses every access at once (core platform/owner.ts); nothing is sent: the new owner enters with Google.
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ACCOUNT_LIMITS } from '@pilotix/shared';
 import { usePAction } from '../../lib/platform';
 import { useIsPhone } from '../../lib/useMedia';
 import { Field, Icon } from '../../ui/kit';
@@ -77,13 +78,13 @@ export function OwnerModal({ s, onClose }: { s: OwnerTarget; onClose: () => void
       >
         <div className="grid2">
           <Field label={t('platform.newOwner.email')} hint={same ? <span className="pp-bad">{t('platform.newOwner.same')}</span> : undefined} wide>
-            <input type="email" dir="ltr" required autoComplete="off" maxLength={200} value={email} placeholder="nom@gmail.com" onChange={(e) => setEmail(e.target.value)} />
+            <input type="email" dir="ltr" required autoComplete="off" maxLength={ACCOUNT_LIMITS.emailMax} value={email} placeholder="nom@gmail.com" onChange={(e) => setEmail(e.target.value)} />
           </Field>
           <Field label={t('platform.newOwner.name')} hint={t('platform.newOwner.nameHint')}>
-            <input maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+            <input maxLength={ACCOUNT_LIMITS.nameMax} value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           <Field label={t('platform.newOwner.phone')}>
-            <input type="tel" dir="ltr" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <input type="tel" dir="ltr" maxLength={ACCOUNT_LIMITS.phoneMax} value={phone} onChange={(e) => setPhone(e.target.value)} />
           </Field>
         </div>
         {/* Enter in a field sends it too */}

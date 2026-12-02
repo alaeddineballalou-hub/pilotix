@@ -2,6 +2,7 @@
 // (« Vérifier »), and can suspend it (its people stop at once in every store). The control room sees its name, code,
 // owner and how many sellers it has.
 import { useState } from 'react';
+import { PLATFORM_SHOP_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { dateOnly, when } from '../../lib/format';
 import { Staff, usePAction, usePRpc } from '../../lib/platform';
@@ -196,7 +197,7 @@ export function Agencies({ staff, kind = 'agency' }: { staff: Staff; kind?: 'age
           <p>{tk('suspendText')}</p>
           <label className="field">
             <span className="lab">{t('platform.ag.reason')}</span>
-            <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
+            <input value={reason} maxLength={PLATFORM_SHOP_LIMITS.statusReasonMax} onChange={(e) => setReason(e.target.value)} />
           </label>
         </Modal>
       )}
@@ -260,7 +261,7 @@ function ProModal({ m, onClose }: { m: { id: number; name: string; verified: boo
         </label>
         <label className="field">
           <span className="lab">{t('platform.pro.note')}</span>
-          <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+          <input value={note} maxLength={PLATFORM_SHOP_LIMITS.payNoteMax} onChange={(e) => setNote(e.target.value)} />
         </label>
       </div>
       {!!pays.data?.length && (

@@ -2,6 +2,7 @@
 // shop (its owner gets an e-mail to choose a password: Pilotix never knows it), a payment received.
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ACCOUNT_LIMITS, PLATFORM_SHOP_LIMITS } from '@pilotix/shared';
 import { da, dateOnly, n, when } from '../../lib/format';
 import { PIn, POut, Staff, usePAction, usePRpc } from '../../lib/platform';
 import { copyText, ErrorBox, Field, Icon, Loading } from '../../ui/kit';
@@ -262,13 +263,13 @@ function NewShop({ plans, onClose }: { plans: Plan[]; onClose: () => void }) {
         <h3>{t('platform.f.shop')}</h3>
         <div className="grid2">
           <Field label={t('platform.f.name')}>
-            <input required minLength={2} maxLength={80} value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="Bébé Confort Oran" />
+            <input required minLength={ACCOUNT_LIMITS.storeNameMin} maxLength={ACCOUNT_LIMITS.storeNameMax} value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="Bébé Confort Oran" />
           </Field>
           <Field label={t('platform.f.slug')} hint={<span className="ltr">{window.location.host}/{slug || 'ma-boutique'}/…</span>}>
-            <input dir="ltr" maxLength={40} value={slug} onChange={(e) => setF((x) => ({ ...x, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''), slugTouched: true }))} />
+            <input dir="ltr" maxLength={ACCOUNT_LIMITS.slugMax} value={slug} onChange={(e) => setF((x) => ({ ...x, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''), slugTouched: true }))} />
           </Field>
           <Field label={t('platform.f.city')}>
-            <input maxLength={60} value={f.city} onChange={(e) => set('city', e.target.value)} />
+            <input maxLength={PLATFORM_SHOP_LIMITS.cityMax} value={f.city} onChange={(e) => set('city', e.target.value)} />
           </Field>
         </div>
         <h3>{t('platform.f.owner')}</h3>
@@ -277,13 +278,13 @@ function NewShop({ plans, onClose }: { plans: Plan[]; onClose: () => void }) {
         </p>
         <div className="grid2">
           <Field label={t('platform.f.ownerName')}>
-            <input required minLength={2} maxLength={80} value={f.ownerName} onChange={(e) => set('ownerName', e.target.value)} />
+            <input required minLength={ACCOUNT_LIMITS.nameMin} maxLength={ACCOUNT_LIMITS.nameMax} value={f.ownerName} onChange={(e) => set('ownerName', e.target.value)} />
           </Field>
           <Field label={t('platform.f.ownerEmail')} hint={t('platform.f.ownerEmailHint')}>
-            <input required type="email" dir="ltr" maxLength={200} value={f.ownerEmail} onChange={(e) => set('ownerEmail', e.target.value)} />
+            <input required type="email" dir="ltr" maxLength={ACCOUNT_LIMITS.emailMax} value={f.ownerEmail} onChange={(e) => set('ownerEmail', e.target.value)} />
           </Field>
           <Field label={t('platform.f.ownerPhone')} hint={t('platform.f.ownerPhoneHint')}>
-            <input dir="ltr" inputMode="tel" maxLength={30} value={f.ownerPhone} onChange={(e) => set('ownerPhone', e.target.value)} placeholder="0550 12 34 56" />
+            <input dir="ltr" inputMode="tel" maxLength={ACCOUNT_LIMITS.phoneMax} value={f.ownerPhone} onChange={(e) => set('ownerPhone', e.target.value)} placeholder="0550 12 34 56" />
           </Field>
         </div>
         <h3>{t('platform.f.subscription')}</h3>
@@ -299,7 +300,7 @@ function NewShop({ plans, onClose }: { plans: Plan[]; onClose: () => void }) {
           </Field>
           <Field label={t('platform.f.trialDays')}>
             <div className="pp-quick">
-              <input type="number" min={0} max={90} value={f.trialDays} onChange={(e) => set('trialDays', Math.max(0, Math.min(90, Number(e.target.value) || 0)))} />
+              <input type="number" min={0} max={PLATFORM_SHOP_LIMITS.trialDaysMax} value={f.trialDays} onChange={(e) => set('trialDays', Math.max(0, Math.min(PLATFORM_SHOP_LIMITS.trialDaysMax, Number(e.target.value) || 0)))} />
               {[0, 7, 14, 30].map((d) => (
                 <button key={d} type="button" className={`btn small ${f.trialDays === d ? 'on' : ''}`} onClick={() => set('trialDays', d)}>
                   {d}
@@ -315,7 +316,7 @@ function NewShop({ plans, onClose }: { plans: Plan[]; onClose: () => void }) {
             </select>
           </Field>
           <Field label={t('platform.f.notes')}>
-            <input maxLength={2000} value={f.notes} onChange={(e) => set('notes', e.target.value)} />
+            <input maxLength={PLATFORM_SHOP_LIMITS.createNotesMax} value={f.notes} onChange={(e) => set('notes', e.target.value)} />
           </Field>
         </div>
       </form>
@@ -415,7 +416,7 @@ export function PaymentModal({ shop, plans, onClose }: { shop: Pick<ShopRow, 'id
                 {t('platform.p.monthsN', { count: m })}
               </button>
             ))}
-            <input type="number" min={1} max={36} value={months} onChange={(e) => (setMonths(Math.max(1, Math.min(36, Number(e.target.value) || 1))), setAmount(null))} />
+            <input type="number" min={PLATFORM_SHOP_LIMITS.payMonthsMin} max={PLATFORM_SHOP_LIMITS.payMonthsMax} value={months} onChange={(e) => (setMonths(Math.max(PLATFORM_SHOP_LIMITS.payMonthsMin, Math.min(PLATFORM_SHOP_LIMITS.payMonthsMax, Number(e.target.value) || 1))), setAmount(null))} />
           </div>
         </Field>
         <div className="grid2">
@@ -443,13 +444,13 @@ export function PaymentModal({ shop, plans, onClose }: { shop: Pick<ShopRow, 'id
             </select>
           </Field>
           <Field label={t('platform.p.reference')}>
-            <input maxLength={120} value={reference} onChange={(e) => setReference(e.target.value)} placeholder={t('platform.p.referenceHint')} />
+            <input maxLength={PLATFORM_SHOP_LIMITS.payReferenceMax} value={reference} onChange={(e) => setReference(e.target.value)} placeholder={t('platform.p.referenceHint')} />
           </Field>
           <Field label={t('platform.p.date')}>
             <input type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} />
           </Field>
           <Field label={t('platform.f.notes')}>
-            <input maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+            <input maxLength={PLATFORM_SHOP_LIMITS.payNoteMax} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
         </div>
         <p className="pp-preview">

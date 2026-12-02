@@ -1,7 +1,7 @@
 // The control room's actions (Pilotix staff only): shops, trials, payments, plans and their menus, staff, settings,
 // the journal, sign-ups and messages from stores. Same shape as the shops' actions (input checked, roles
 // checked), own registry. Pilotix never sees what is inside a store: only its numbers (accounts, livreurs, orders).
-import { cleanSoon, FEATURE_KEYS, normalizeAccountPhone, passwordProblem } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, cleanSoon, FEATURE_KEYS, normalizeAccountPhone, passwordProblem, PLATFORM_SHOP_LIMITS } from '@pilotix/shared';
 import bcrypt from 'bcryptjs';
 import { z, ZodTypeAny } from 'zod';
 import { Db, isoOrNull, num, numOrNull } from '../db';
@@ -601,16 +601,16 @@ export const PLATFORM_REGISTRY = {
   'p.shops.create': pproc(
     MANAGERS,
     z.object({
-      name: z.string().trim().min(2).max(80),
-      slug: z.string().trim().toLowerCase().max(40).optional(),
-      ownerName: z.string().trim().min(2).max(80),
-      ownerEmail: z.string().trim().email().max(200),
-      ownerPhone: z.string().trim().max(30).nullable().optional(),
-      city: z.string().trim().max(60).nullable().optional(),
+      name: z.string().trim().min(ACCOUNT_LIMITS.storeNameMin).max(ACCOUNT_LIMITS.storeNameMax),
+      slug: z.string().trim().toLowerCase().max(ACCOUNT_LIMITS.slugMax).optional(),
+      ownerName: z.string().trim().min(ACCOUNT_LIMITS.nameMin).max(ACCOUNT_LIMITS.nameMax),
+      ownerEmail: z.string().trim().email().max(ACCOUNT_LIMITS.emailMax),
+      ownerPhone: z.string().trim().max(ACCOUNT_LIMITS.phoneMax).nullable().optional(),
+      city: z.string().trim().max(PLATFORM_SHOP_LIMITS.cityMax).nullable().optional(),
       planId: Id,
-      trialDays: z.number().int().min(0).max(90),
+      trialDays: z.number().int().min(0).max(PLATFORM_SHOP_LIMITS.trialDaysMax),
       language: z.enum(['fr', 'en', 'ar']).default('fr'),
-      notes: z.string().max(2000).optional(),
+      notes: z.string().max(PLATFORM_SHOP_LIMITS.createNotesMax).optional(),
     }),
     async (ctx, i) => {
       const plan = (await loadPlans(ctx.t)).find((p) => p.id === i.planId);
@@ -662,19 +662,19 @@ export const PLATFORM_REGISTRY = {
     MANAGERS,
     z.object({
       id: Id,
-      name: z.string().trim().min(2).max(80).optional(),
-      slug: z.string().trim().toLowerCase().max(40).optional(),
-      ownerName: z.string().trim().max(80).nullable().optional(),
-      ownerEmail: z.string().trim().max(200).nullable().optional(),
-      ownerPhone: z.string().trim().max(30).nullable().optional(),
-      city: z.string().trim().max(60).nullable().optional(),
+      name: z.string().trim().min(ACCOUNT_LIMITS.storeNameMin).max(ACCOUNT_LIMITS.storeNameMax).optional(),
+      slug: z.string().trim().toLowerCase().max(ACCOUNT_LIMITS.slugMax).optional(),
+      ownerName: z.string().trim().max(ACCOUNT_LIMITS.nameMax).nullable().optional(),
+      ownerEmail: z.string().trim().max(ACCOUNT_LIMITS.emailMax).nullable().optional(),
+      ownerPhone: z.string().trim().max(ACCOUNT_LIMITS.phoneMax).nullable().optional(),
+      city: z.string().trim().max(PLATFORM_SHOP_LIMITS.cityMax).nullable().optional(),
       planId: Id.optional(),
       trialEndsAt: IsoDate.nullable().optional(),
       paidUntil: IsoDate.nullable().optional(),
       maxUsers: z.number().int().min(1).max(10_000).nullable().optional(),
       maxDrivers: z.number().int().min(0).max(10_000).nullable().optional(),
       /** stores its owner may have (null = the platform's setting) */
-      ownerMaxStores: z.number().int().min(1).max(100).nullable().optional(),
+      ownerMaxStores: z.number().int().min(PLATFORM_SHOP_LIMITS.maxStoresMin).max(PLATFORM_SHOP_LIMITS.maxStoresMax).nullable().optional(),
     }),
     async (ctx, i) => {
       const s = await needShop(ctx, i.id);
@@ -722,7 +722,12 @@ export const PLATFORM_REGISTRY = {
    */
   'p.shops.setOwner': pproc(
     MANAGERS,
-    z.object({ id: Id, email: z.string().trim().max(200), name: z.string().trim().max(80).nullable().optional(), phone: z.string().trim().max(30).nullable().optional() }),
+    z.object({
+      id: Id,
+      email: z.string().trim().max(ACCOUNT_LIMITS.emailMax),
+      name: z.string().trim().max(ACCOUNT_LIMITS.nameMax).nullable().optional(),
+      phone: z.string().trim().max(ACCOUNT_LIMITS.phoneMax).nullable().optional(),
+    }),
     async (ctx, i) => {
       const s = await needShop(ctx, i.id);
       const r = await moveOwner(ctx.t, s, i);
@@ -731,14 +736,14 @@ export const PLATFORM_REGISTRY = {
     },
   ),
 
-  'p.shops.notes': pproc(ALL, z.object({ id: Id, notes: z.string().max(5000) }), async (ctx, i) => {
+  'p.shops.notes': pproc(ALL, z.object({ id: Id, notes: z.string().max(PLATFORM_SHOP_LIMITS.shopNotesMax) }), async (ctx, i) => {
     await needShop(ctx, i.id);
     await ctx.t.platform.query('UPDATE platform.shops SET notes = $2 WHERE id = $1', [i.id, i.notes]);
     return { ok: true };
   }),
 
   /** Suspend (locked at once), reactivate, or archive (closed, its data kept). Never the owner's own shop. */
-  'p.shops.setStatus': pproc(MANAGERS, z.object({ id: Id, status: z.enum(['active', 'suspended', 'archived']), reason: z.string().trim().max(300).optional() }), async (ctx, i) => {
+  'p.shops.setStatus': pproc(MANAGERS, z.object({ id: Id, status: z.enum(['active', 'suspended', 'archived']), reason: z.string().trim().max(PLATFORM_SHOP_LIMITS.statusReasonMax).optional() }), async (ctx, i) => {
     const s = await needShop(ctx, i.id);
     if (s.status === 'deleted') throw bad('Boutique supprimée par son propriétaire');
     if (s.primary && i.status !== 'active') throw bad('Votre propre boutique ne peut pas être suspendue');
@@ -787,10 +792,10 @@ export const PLATFORM_REGISTRY = {
     MANAGERS,
     z.object({
       id: Id,
-      months: z.number().int().min(1).max(36),
+      months: z.number().int().min(PLATFORM_SHOP_LIMITS.payMonthsMin).max(PLATFORM_SHOP_LIMITS.payMonthsMax),
       amount: z.number().int().min(0).max(100_000_000),
       method: z.enum(PAYMENT_METHODS),
-      note: z.string().trim().max(500).optional(),
+      note: z.string().trim().max(PLATFORM_SHOP_LIMITS.payNoteMax).optional(),
     }),
     async (ctx, i) => {
       const s = await needShop(ctx, i.id);
@@ -876,9 +881,9 @@ export const PLATFORM_REGISTRY = {
       shopId: Id,
       amount: z.number().int().min(0).max(100_000_000),
       method: z.enum(PAYMENT_METHODS),
-      months: z.number().int().min(1).max(36),
-      reference: z.string().trim().max(120).optional(),
-      note: z.string().trim().max(500).optional(),
+      months: z.number().int().min(PLATFORM_SHOP_LIMITS.payMonthsMin).max(PLATFORM_SHOP_LIMITS.payMonthsMax),
+      reference: z.string().trim().max(PLATFORM_SHOP_LIMITS.payReferenceMax).optional(),
+      note: z.string().trim().max(PLATFORM_SHOP_LIMITS.payNoteMax).optional(),
       paidAt: IsoDate.optional(),
       planId: Id.optional(),
     }),
@@ -922,7 +927,7 @@ export const PLATFORM_REGISTRY = {
   }),
 
   /** A payment typed by mistake: cancelled (kept in the history). The paid period goes back if it was the last one. */
-  'p.payments.void': pproc(OWNER, z.object({ id: Id, reason: z.string().trim().min(2).max(300) }), async (ctx, i) => {
+  'p.payments.void': pproc(OWNER, z.object({ id: Id, reason: z.string().trim().min(2).max(PLATFORM_SHOP_LIMITS.voidReasonMax) }), async (ctx, i) => {
     const r = await ctx.t.platform.tx(async (db) => {
       const p = (await db.query('SELECT * FROM platform.payments WHERE id = $1 FOR UPDATE', [i.id]))[0];
       if (!p) throw notFound('Paiement introuvable');
@@ -994,7 +999,7 @@ export const PLATFORM_REGISTRY = {
   }),
 
   /** « Refuser »: the store sees the reason and may send again. */
-  'p.claims.refuse': pproc(MANAGERS, z.object({ id: Id, reason: z.string().trim().min(2, 'Écrivez la raison').max(200) }), async (ctx, i) => {
+  'p.claims.refuse': pproc(MANAGERS, z.object({ id: Id, reason: z.string().trim().min(2, 'Écrivez la raison').max(PLATFORM_SHOP_LIMITS.claimRefuseMax) }), async (ctx, i) => {
     const r = (
       await ctx.t.platform.query(`UPDATE platform.payment_claims SET status = 'refused', reason = $3, decided_at = now(), decided_by = $2 WHERE id = $1 AND status = 'pending' RETURNING shop_id, amount, months`, [
         i.id,
@@ -1058,7 +1063,7 @@ export const PLATFORM_REGISTRY = {
     OWNER,
     z.object({
       id: Id.optional(),
-      name: z.string().trim().min(2).max(40),
+      name: z.string().trim().min(PLATFORM_SHOP_LIMITS.planNameMin).max(PLATFORM_SHOP_LIMITS.planNameMax),
       priceMonth: z.number().int().min(0).max(10_000_000),
       priceYear: z.number().int().min(0).max(100_000_000).nullable().optional(),
       features: Features,
@@ -1066,8 +1071,8 @@ export const PLATFORM_REGISTRY = {
       maxDrivers: z.number().int().min(0).max(10_000).nullable().optional(),
       maxOrdersMonth: z.number().int().min(1).max(10_000_000).nullable().optional(),
       /** boutiques a seller on this plan may have (null: the platform's general number) */
-      maxStores: z.number().int().min(1).max(100).nullable().optional(),
-      description: z.string().max(400).optional(),
+      maxStores: z.number().int().min(PLATFORM_SHOP_LIMITS.maxStoresMin).max(PLATFORM_SHOP_LIMITS.maxStoresMax).nullable().optional(),
+      description: z.string().max(PLATFORM_SHOP_LIMITS.planDescriptionMax).optional(),
       public: z.boolean(),
       active: z.boolean(),
     }),
@@ -1107,7 +1112,14 @@ export const PLATFORM_REGISTRY = {
 
   'p.staff.save': pproc(
     OWNER,
-    z.object({ id: Id.optional(), name: z.string().trim().min(2).max(80), email: z.string().trim().email().max(200), role: z.enum(STAFF_ROLES), active: z.boolean(), password: z.string().min(10).max(200).optional() }),
+    z.object({
+      id: Id.optional(),
+      name: z.string().trim().min(ACCOUNT_LIMITS.nameMin).max(ACCOUNT_LIMITS.nameMax),
+      email: z.string().trim().email().max(ACCOUNT_LIMITS.emailMax),
+      role: z.enum(STAFF_ROLES),
+      active: z.boolean(),
+      password: z.string().min(10).max(200).optional(),
+    }),
     async (ctx, i) => {
       const email = i.email.toLowerCase();
       const weak = i.password ? passwordProblem(i.password, 10) : null;

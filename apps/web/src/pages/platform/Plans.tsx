@@ -1,5 +1,5 @@
 // Plans: what each one costs, how many accounts and orders it allows, and its menus and sub-menus.
-import { featureList, featureOn, FEATURES } from '@pilotix/shared';
+import { featureList, featureOn, FEATURES, PLATFORM_SHOP_LIMITS } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { da, n } from '../../lib/format';
@@ -168,7 +168,7 @@ function PlanForm({ plan, onClose }: { plan: Plan | null; onClose: () => void })
       <div className="pp-form">
         <div className="grid2">
           <Field label={t('platform.plan.name')}>
-            <input value={f.name} maxLength={40} onChange={(e) => setF({ ...f, name: e.target.value })} />
+            <input value={f.name} maxLength={PLATFORM_SHOP_LIMITS.planNameMax} onChange={(e) => setF({ ...f, name: e.target.value })} />
           </Field>
           <Field label={t('platform.plan.priceMonth')}>
             <input type="number" min={0} disabled={plan?.system} value={f.priceMonth} onChange={(e) => setF({ ...f, priceMonth: Math.max(0, Number(e.target.value) || 0) })} />
@@ -177,7 +177,7 @@ function PlanForm({ plan, onClose }: { plan: Plan | null; onClose: () => void })
             <input type="number" min={0} disabled={plan?.system} value={f.priceYear ?? ''} placeholder="—" onChange={(e) => setF({ ...f, priceYear: numOrNull(e.target.value) })} />
           </Field>
           <Field label={t('platform.plan.maxStores')} hint={t('platform.plan.maxStoresHint')}>
-            <input type="number" min={1} max={100} value={f.maxStores ?? ''} placeholder="—" onChange={(e) => setF({ ...f, maxStores: e.target.value === '' ? null : Math.min(100, Math.max(1, Math.round(Number(e.target.value) || 1))) })} />
+            <input type="number" min={PLATFORM_SHOP_LIMITS.maxStoresMin} max={PLATFORM_SHOP_LIMITS.maxStoresMax} value={f.maxStores ?? ''} placeholder="—" onChange={(e) => setF({ ...f, maxStores: e.target.value === '' ? null : Math.min(PLATFORM_SHOP_LIMITS.maxStoresMax, Math.max(PLATFORM_SHOP_LIMITS.maxStoresMin, Math.round(Number(e.target.value) || 1))) })} />
           </Field>
           <Field label={t('platform.plan.maxDrivers')} hint={t('platform.plan.emptyAny')}>
             <input type="number" min={0} disabled={plan?.system} value={f.maxDrivers ?? ''} onChange={(e) => setF({ ...f, maxDrivers: e.target.value === '' ? null : Math.max(0, Number(e.target.value) || 0) })} />
@@ -189,7 +189,7 @@ function PlanForm({ plan, onClose }: { plan: Plan | null; onClose: () => void })
             <input type="number" min={1} disabled={plan?.system} value={f.maxOrdersMonth ?? ''} onChange={(e) => setF({ ...f, maxOrdersMonth: numOrNull(e.target.value) })} />
           </Field>
           <Field label={t('platform.plan.description')} wide>
-            <input maxLength={400} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
+            <input maxLength={PLATFORM_SHOP_LIMITS.planDescriptionMax} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
           </Field>
         </div>
         {!plan?.system && (

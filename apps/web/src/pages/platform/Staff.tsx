@@ -1,6 +1,7 @@
 // Pilotix staff: who may enter the control room, and what they may do (owner / manager / support).
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ACCOUNT_LIMITS } from '@pilotix/shared';
 import { when } from '../../lib/format';
 import { POut, Staff, usePAction, usePRpc } from '../../lib/platform';
 import { ErrorBox, Field, Loading } from '../../ui/kit';
@@ -106,10 +107,10 @@ function StaffForm({ row, onClose }: { row: Row | null; onClose: () => void }) {
     >
       <div className="grid2 pp-form">
         <Field label={t('platform.staff.name')}>
-          <input value={f.name} maxLength={80} onChange={(e) => setF({ ...f, name: e.target.value })} />
+          <input value={f.name} maxLength={ACCOUNT_LIMITS.nameMax} onChange={(e) => setF({ ...f, name: e.target.value })} />
         </Field>
         <Field label={t('login.email')}>
-          <input type="email" dir="ltr" value={f.email} maxLength={200} onChange={(e) => setF({ ...f, email: e.target.value })} />
+          <input type="email" dir="ltr" value={f.email} maxLength={ACCOUNT_LIMITS.emailMax} onChange={(e) => setF({ ...f, email: e.target.value })} />
         </Field>
         <Field label={t('platform.staff.role')} hint={t(`platform.roleText.${f.role}`)}>
           <select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as (typeof ROLES)[number] })}>

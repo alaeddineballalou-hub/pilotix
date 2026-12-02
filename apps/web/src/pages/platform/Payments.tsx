@@ -2,6 +2,7 @@
 // « J'ai payé » (their receipt's photo), to accept (a real payment, like « Enregistrer un paiement ») or refuse (a reason).
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PLATFORM_SHOP_LIMITS } from '@pilotix/shared';
 import { downloadCsv } from '../../lib/files';
 import { da, dateOnly } from '../../lib/format';
 import { POut, Staff, usePAction, usePRpc } from '../../lib/platform';
@@ -173,7 +174,7 @@ function RefuseClaim({ c, onClose }: { c: Claim; onClose: () => void }) {
     >
       <label className="field">
         <span className="lab">{t('platform.claims.reason')}</span>
-        <input autoFocus maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('platform.claims.reasonPh')} />
+        <input autoFocus maxLength={PLATFORM_SHOP_LIMITS.claimRefuseMax} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('platform.claims.reasonPh')} />
         <span className="hint">{t('platform.claims.reasonHint')}</span>
       </label>
     </Modal>
