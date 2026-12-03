@@ -37,8 +37,9 @@ export const CLAIR_BUCKETS: Record<ClairTab, readonly string[]> = {
   alertes_encours: ['call', 'later', 'zr'],
   erreurs: ['late', 'soon', 'ok'],
   resolus: ['reclamation', 'swap', 'all'],
-  // Suivi › Swap (1 Dec 2026): the customer cancelled / never answered the team's calls
-  swap: ['client', 'calls', 'all'],
+  // Suivi › Swap (the owner, 3 Dec 2026, choice 1 « Compteurs »): an order waits for it / none yet — the reason is on
+  // the line (the customer cancelled / never answered the team's calls)
+  swap: ['swappable', 'nomatch', 'all'],
   annules: ['client', 'zr', 'all'],
   // Bloqué: waiting for ZR's answer, more than 48 h without one
   held: ['wait', 'late', 'all'],
@@ -48,7 +49,7 @@ const TONE: Record<ClairTab, Record<string, string>> = {
   alertes_encours: { call: 'late', later: 'soon', zr: 'off' },
   erreurs: { late: 'late', soon: 'soon', ok: 'ok' },
   resolus: { reclamation: 'soon', swap: 'navy', all: 'off' },
-  swap: { client: 'late', calls: 'soon', all: 'off' },
+  swap: { swappable: 'ok', nomatch: 'soon', all: 'off' },
   annules: { client: 'late', zr: 'late', all: 'off' },
   held: { wait: 'soon', late: 'late', all: 'off' },
 };
@@ -62,6 +63,10 @@ export type ClairX = PExtra & {
   bucket?: string;
   /** Suivi › Swap: the confirmed orders at the depot that could take the parcel */
   waiting?: number;
+  /** Suivi › Swap: the order it goes to (« Swappable »: one order for one parcel); null: none now (« En attente de match ») */
+  match?: { id: number; ref: string } | null;
+  /** Suivi › Swap: why it can be swapped — the customer cancelled, or never answered the team's calls */
+  swapWhy?: 'client' | 'calls';
   /** Suivi › Bloqué: its open « Livré mais annulé » réclamation (number, sent, ZR's state and answer, late after 48 h) */
   held?: { id: number; ref: string; sentAt: string | null; status: string | null; answer: string | null; late: boolean } | null;
 };
@@ -335,7 +340,7 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
         : tab === 'resolus'
           ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num' }, { k: 'delivered', l: t('suivi.clair.delivered') }, { k: 'saved', l: t('suivi.clair.savedBy') }, { k: 'problem', l: t('suivi.clair.problem'), cls: 'svc-hide-tb' }, { k: 'since', l: t('confirmation.col.time') }]
           : tab === 'swap'
-            ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'swapwhy', l: t('suivi.clair.zr') }, { k: 'waiting', l: t('suivi.swapZr.waitingCol') }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
+            ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'swapwhy', l: t('suivi.clair.zr') }, { k: 'waiting', l: t('suivi.swapZr.matchCol') }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
           : tab === 'held'
             ? // Bloqué (2 Dec 2026): its « Livré mais annulé » réclamation, how long it waits, and no swap
               [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'heldclaim', l: t('suivi.clair.heldClaim') }, { k: 'heldwait', l: t('suivi.clair.heldWait'), cls: 'num' }, { k: 'heldlock', l: '' }, { k: 'act', l: '' }]
@@ -437,16 +442,16 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
       case 'problem':
         return <span className="svc-clamp muted">{x?.alertReason || reason || '—'}</span>;
       case 'swapwhy':
+        // ZR's status now, not the reason its alert started with (the owner, 3 Dec 2026: « Ne répond pas 2 » shown when
+        // ZR already said « Ne répond pas 3 »)
         return (
           <span className="svc-zrc">
-            <ZrStatus o={o} text={reason} />
-            <small className="svc-swwhy">
-              <Icon name="check" /> {t(x?.bucket === 'client' ? 'suivi.swapZr.whyClient' : 'suivi.swapZr.whyCalls')}
-            </small>
+            <ZrStatus o={o} text={o.extStatus ?? reason} />
+            <SwapWhy x={x} />
           </span>
         );
       case 'waiting':
-        return <SwapWaiting n={x?.waiting} />;
+        return <SwapMatch x={x} />;
       case 'heldclaim':
         return <HeldClaim x={x} />;
       case 'heldwait':
@@ -601,11 +606,41 @@ export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onClear }: 
   );
 }
 
-/** Suivi › Swap: how many confirmed orders at the depot could take the parcel (none: nobody to give it to yet). */
-function SwapWaiting({ n }: { n?: number }) {
+/** Suivi › Swap: why it can be swapped — the customer cancelled, or never answered the team's calls. */
+function SwapWhy({ x }: { x?: ClairX }) {
   const { t } = useTranslation();
-  if (n == null) return null;
-  return <span className={`svc-swwait${n ? '' : ' none'}`}>{n ? t('suivi.swapZr.waiting', { count: n }) : t('suivi.swapZr.noneWaiting')}</span>;
+  return (
+    <small className="svc-swwhy">
+      <Icon name="check" /> {t((x?.swapWhy ?? x?.bucket) === 'client' ? 'suivi.swapZr.whyClient' : 'suivi.swapZr.whyCalls')}
+    </small>
+  );
+}
+
+/** Suivi › Swap (the owner, 3 Dec 2026, choice 1 « Compteurs »): « Swappable » — a confirmed order at the depot takes it
+ *  (its number) and how many could —, or « En attente » of an order (one order takes one parcel only: the one it went to
+ *  is said). */
+function SwapMatch({ x }: { x?: ClairX }) {
+  const { t } = useTranslation();
+  if (x?.waiting == null) return null;
+  if (x.match)
+    return (
+      <span className="svc-swm">
+        <b className="svc-swchip ok">
+          <Icon name="check" /> {t('suivi.swapZr.swappable')}
+        </b>
+        <small>
+          <b className="ltr">{x.match.ref}</b> · {t('suivi.swapZr.orders', { count: x.waiting })}
+        </small>
+      </span>
+    );
+  return (
+    <span className="svc-swm">
+      <b className="svc-swchip wait">
+        <Icon name="hourglass" /> {t('suivi.swapZr.noMatch')}
+      </b>
+      {x.waiting > 0 && <small>{t('suivi.swapZr.taken', { count: x.waiting })}</small>}
+    </span>
+  );
 }
 
 /** The phone's lines: a card each, the buttons on the right. */
@@ -673,11 +708,9 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
               )}
               {tab === 'swap' && (
                 <div className="svc-card-s" onClick={(e) => e.stopPropagation()}>
-                  <ZrStatus o={o} text={reason} />
-                  <small className="svc-swwhy">
-                    <Icon name="check" /> {t(x?.bucket === 'client' ? 'suivi.swapZr.whyClient' : 'suivi.swapZr.whyCalls')}
-                  </small>
-                  <SwapWaiting n={x?.waiting} />
+                  <ZrStatus o={o} text={o.extStatus ?? reason} />
+                  <SwapWhy x={x} />
+                  <SwapMatch x={x} />
                 </div>
               )}
               {tab === 'held' && (

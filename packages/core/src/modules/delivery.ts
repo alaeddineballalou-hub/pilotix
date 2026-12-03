@@ -461,7 +461,7 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
   if (scenario && (ctx.server || (ctx.shop && !ctx.shop.demo))) throw forbidden('Simulation réservée à la démo');
   // by_courier: an « En retour » the company itself gave (not the Suivi's): the company may correct it
   const parcels = await ctx.db.query(
-    `SELECT o.id, o.ref, o.tracking, o.ext_id, o.follow_status, o.sub_status, o.ext_status, o.taken_at,
+    `SELECT o.id, o.ref, o.tracking, o.ext_id, o.follow_status, o.sub_status, o.ext_status, o.ext_swap_ok, o.taken_at,
        CASE WHEN o.follow_status = 'returning' THEN (SELECT coalesce(e.data->>'courier', '') = 'true' FROM order_events e
          WHERE e.order_id = o.id AND e.kind = 'follow_status' ORDER BY e.at DESC, e.id DESC LIMIT 1) END AS by_courier
        FROM orders o
@@ -625,6 +625,13 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     }
     if (a.status !== p.ext_status) {
       await ctx.db.query('UPDATE orders SET ext_status=$2, ext_status_at=COALESCE($3::timestamptz, now()), updated_at=now() WHERE id=$1', [a.id, a.status.slice(0, 200), safeDate(a.at)]);
+      changed++;
+    }
+    // the company's own « can it be swapped now » (ZR's swap.isEligibleForSwap): Suivi › Swap follows it (swapWayOf) — its
+    // words alone cannot tell the customer's bureau from its sorting center on the way back (the owner, 3 Dec 2026:
+    // 16-S9ZRCA7RJ0-ZR still in Pilotix's Swap, no more in ZR's). A finished parcel watched for a correction: never a swap.
+    if (a.swapOk !== undefined && !watchIds.has(a.id) && a.swapOk !== (p.ext_swap_ok ?? null)) {
+      await ctx.db.query('UPDATE orders SET ext_swap_ok = $2 WHERE id = $1', [a.id, a.swapOk]);
       changed++;
     }
     // The company has the parcel as soon as it says anything after « handed over » (ZR: « Confirmé au bureau »,

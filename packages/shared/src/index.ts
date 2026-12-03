@@ -529,6 +529,8 @@ export interface Order {
   /** Pilotix's own unique tracking number, made when the order is created (the company's `tracking` replaces it on screen) */
   ownTracking: string;
   extStatus: string | null;
+  /** the company's own « can it be swapped now » at its last reading (ZR's « swap.isEligibleForSwap »); null: not said */
+  extSwapOk?: boolean | null;
   deliveryAttempts: number;
   subtotal: number;
   deliveryFee: number;

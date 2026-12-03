@@ -17,7 +17,8 @@ let suivi: Ctx;
 const used = new Set<number>();
 
 before(async () => {
-  ({ db, as } = await setup(500));
+  // enough parcels on the road for every case (the swappable / waiting cases of 3 Dec 2026 take three more)
+  ({ db, as } = await setup(650));
   suivi = await as(EMAILS.suivi);
 });
 
@@ -75,10 +76,19 @@ const idsOf = async (tab: string, extra: Record<string, unknown> = {}) => ((awai
 const counts = async () => (await call('suivi.counts', suivi, {})) as any;
 const card = async (id: number, who: Ctx = suivi) => (await call('suivi.zrSwapCard', who, { tracking: String((await db.query('SELECT tracking FROM orders WHERE id = $1', [id]))[0].tracking) })) as any;
 /** ZR as Pilotix reads it (its « track »): `status` for every parcel asked, and a swap made in its own space if given */
-const zrSays = (status: () => string, swapped?: () => unknown) =>
+const zrSays = (status: () => string, swapped?: () => unknown, swapOk?: () => boolean) =>
   ({
     courier: async (action: string, args: any) => {
-      if (action === 'track') return args.items.map((it: any) => ({ id: it.id, key: 'sortie_en_livraison', status: status(), at: null, ...(swapped ? { swapped: { ...(swapped() as object), extId: it.extId } } : {}) }));
+      if (action === 'track')
+        return args.items.map((it: any) => ({
+          id: it.id,
+          key: 'sortie_en_livraison',
+          status: status(),
+          at: null,
+          ...(swapped ? { swapped: { ...(swapped() as object), extId: it.extId } } : {}),
+          // ZR's own « swap.isEligibleForSwap » (the owner, 3 Dec 2026)
+          ...(swapOk ? { swapOk: swapOk() } : {}),
+        }));
       if (action === 'services') return [{ key: 'swapSameCity', price: 50 }, { key: 'swapOtherCity', price: 100 }];
       return null;
     },
@@ -92,9 +102,11 @@ test('ZR « Commande annulée »: in Swap only — never in Nouvelles alertes or
   const a = await alertAt('Sortie en livraison · Commande annulée');
   const s = await list('swap');
   assert.ok(s.rows.some((r: any) => r.id === a), 'in Swap');
-  assert.equal(s.extra[a].bucket, 'client');
-  assert.ok((await idsOf('swap', { bucket: 'client' })).includes(a));
-  assert.ok(!(await idsOf('swap', { bucket: 'calls' })).includes(a));
+  assert.equal(s.extra[a].swapWhy, 'client');
+  // its counter (the owner, 3 Dec 2026, choice 1 « Compteurs »): an order waits for it, or none yet
+  assert.equal(s.extra[a].bucket, s.extra[a].match ? 'swappable' : 'nomatch');
+  assert.ok((await idsOf('swap', { bucket: s.extra[a].bucket })).includes(a));
+  assert.ok(!(await idsOf('swap', { bucket: s.extra[a].bucket === 'swappable' ? 'nomatch' : 'swappable' })).includes(a));
   assert.ok(!(await idsOf('alertes_new')).includes(a), 'not a new alert');
   assert.ok(!(await idsOf('alertes_encours')).includes(a), 'not in progress');
   const after = await counts();
@@ -102,7 +114,7 @@ test('ZR « Commande annulée »: in Swap only — never in Nouvelles alertes or
   assert.equal(after.alertes_new + after.alertes_encours, before.alertes_new + before.alertes_encours, 'never counted with the alerts');
   assert.equal(after.swap, s.total, 'the row’s number is the list’s');
   assert.equal(s.buckets.all, s.total);
-  assert.equal(s.buckets.client + s.buckets.calls, s.total, 'every line is one or the other');
+  assert.equal(s.buckets.swappable + s.buckets.nomatch, s.total, 'every line is one or the other');
   // the bubble on ZR's « Swaps »: the same, with the orders that can take it
   const b = await waitingLike(a);
   const c = await card(a);
@@ -124,7 +136,7 @@ test('ZR « Ne répond pas 3 »: an alert until the team’s 3 calls, then in Sw
   await callAgo(a, 1);
   const s = await list('swap');
   assert.ok(s.rows.some((r: any) => r.id === a), 'the 3 calls made: in Swap');
-  assert.equal(s.extra[a].bucket, 'calls');
+  assert.equal(s.extra[a].swapWhy, 'calls');
   assert.ok(!(await idsOf('alertes_encours')).includes(a), 'out of En cours');
   assert.equal((await card(a)).allowed, true);
 });
@@ -135,13 +147,13 @@ test('« Annuler » (Perdu): for the customer’s own reason, in Swap « Client 
   assert.equal((await row(a)).follow_status, 'returning');
   const s = await list('swap');
   assert.ok(s.rows.some((r: any) => r.id === a), 'ZR still has it at its destination: in Swap');
-  assert.equal(s.extra[a].bucket, 'client', 'the customer said no himself');
+  assert.equal(s.extra[a].swapWhy, 'client', 'the customer said no himself');
   // « Annuler » (since 1 Dec 2026 its own button): the customer said it on the phone — the same, before any call
   const c = await alertAt('Sortie en livraison · Ne répond pas 3');
   await call('suivi.act', suivi, { id: c, action: 'cancel', by: 'client' });
   const s2 = await list('swap');
   assert.ok(s2.rows.some((r: any) => r.id === c), '« Annuler »: in Swap at once');
-  assert.equal(s2.extra[c].bucket, 'client');
+  assert.equal(s2.extra[c].swapWhy, 'client');
   assert.equal((await card(c)).allowed, true);
   const b = await alertAt('Sortie en livraison · Ne répond pas 3');
   await call('suivi.resolve', suivi, { id: b, outcome: 'lost', motif: 'unreachable', early: true, note: 'numéro coupé' });
@@ -161,7 +173,7 @@ test('ZR « Ne répond pas 3 », the team’s 3 « Pas de réponse »: the alert
   assert.equal((await row(a)).follow_status, 'returning');
   const s = await list('swap');
   assert.ok(s.rows.some((x: any) => x.id === a), 'in Swap');
-  assert.equal(s.extra[a].bucket, 'calls', '« Ne répond pas »: never answered the calls');
+  assert.equal(s.extra[a].swapWhy, 'calls', '« Ne répond pas »: never answered the calls');
   assert.equal((await card(a)).allowed, true);
 });
 
@@ -251,6 +263,75 @@ test('Swap’s « Commandes qui attendent »: the confirmed orders at the depot 
   // sent already (it has its own parcel on the road): no longer waiting
   await db.query(`UPDATE orders SET shipped_at = now(), follow_status = 'shipped' WHERE id = $1`, [b]);
   assert.equal(await waiting(), n - 1);
+});
+
+test('ZR’s own « no » wins (the owner, 3 Dec 2026: 16-S9ZRCA7RJ0-ZR in Pilotix’s Swap, not in ZR’s): « Confirmé au bureau » at its sorting center — out of Swap and the bubble; its « yes » again: back', async () => {
+  const a = await alertAt('Confirmé au bureau · Ne répond pas 3');
+  // the customer said no on the phone: the team cancelled it (« En retour » by a person), ZR still has it
+  await call('suivi.act', suivi, { id: a, action: 'cancel', by: 'client' });
+  assert.equal((await row(a)).follow_status, 'returning');
+  assert.ok((await idsOf('swap')).includes(a), 'ZR has not said yet: its words decide, in Swap');
+  // ZR reads it again: the same words (« Confirmé au bureau » is written at its sorting center too), and its own « no »
+  let ok = false;
+  const live = await as(EMAILS.suivi, zrSays(() => 'Confirmé au bureau · Ne répond pas 3', undefined, () => ok));
+  await call('delivery.syncOne', live, { orderId: a });
+  assert.equal((await db.query('SELECT ext_swap_ok FROM orders WHERE id = $1', [a]))[0].ext_swap_ok, false, 'ZR’s answer is kept');
+  assert.equal((await row(a)).follow_status, 'returning', 'nothing else moves');
+  assert.ok(!(await idsOf('swap')).includes(a), 'ZR no longer swaps it: out of Swap');
+  assert.ok(!(await idsOf('alertes_new')).includes(a) && !(await idsOf('alertes_encours')).includes(a), 'and in no alert list');
+  const c = await card(a);
+  assert.equal(c.allowed, false, 'the bubble on ZR’s « Swaps » says the same');
+  assert.match(String(c.why), /ne le swappe plus/);
+  // ZR says yes again: in Swap again
+  ok = true;
+  await call('delivery.syncOne', live, { orderId: a });
+  assert.equal((await db.query('SELECT ext_swap_ok FROM orders WHERE id = $1', [a]))[0].ext_swap_ok, true);
+  assert.ok((await idsOf('swap')).includes(a), 'ZR’s yes: in Swap');
+  assert.equal((await card(a)).allowed, true);
+});
+
+test('« Swappable » / « En attente de match » (the owner, 3 Dec 2026, choice 1 « Compteurs »): one order for one parcel — two parcels and one order: one swap; two orders: two', async () => {
+  const a = await alertAt('Sortie en livraison · Commande annulée');
+  const b = await alertAt('Sortie en livraison · Commande annulée');
+  // both ask for exactly the same products, a quantity no order of the demo asks for, in the same wilaya
+  await db.query('UPDATE order_items SET qty = 37 WHERE order_id = $1', [a]);
+  const w = (await db.query('SELECT wilaya_id FROM orders WHERE id = $1', [a]))[0].wilaya_id;
+  await db.query('UPDATE orders SET wilaya_id = $2 WHERE id = $1', [b, w]);
+  await db.query('DELETE FROM order_items WHERE order_id = $1', [b]);
+  await db.query(
+    `INSERT INTO order_items (order_id, product_id, variant_id, name, variant_title, qty, unit_price, purchase_price, is_upsell, for_product_id)
+     SELECT $2, product_id, variant_id, name, variant_title, qty, unit_price, purchase_price, is_upsell, for_product_id FROM order_items WHERE order_id = $1`,
+    [a, b],
+  );
+  const s0 = await list('swap');
+  for (const id of [a, b]) {
+    assert.equal(s0.extra[id].waiting, 0, 'no order asks for them yet');
+    assert.equal(s0.extra[id].match, null);
+    assert.equal(s0.extra[id].bucket, 'nomatch', '« En attente de match »');
+  }
+  assert.equal(s0.buckets.swappable + s0.buckets.nomatch, s0.total);
+  // one order for them: one swap only
+  const x = await waitingLike(a);
+  const s1 = await list('swap');
+  assert.equal(s1.extra[a].waiting, 1);
+  assert.equal(s1.extra[b].waiting, 1, 'both could take it');
+  const got = [a, b].filter((id) => s1.extra[id].bucket === 'swappable');
+  assert.equal(got.length, 1, 'one order: one swap, the other waits');
+  const other = got[0] === a ? b : a;
+  assert.equal(s1.extra[got[0]].match.id, x);
+  assert.equal(s1.extra[got[0]].match.ref, (await db.query('SELECT ref FROM orders WHERE id = $1', [x]))[0].ref);
+  assert.equal(s1.extra[other].bucket, 'nomatch');
+  assert.equal(s1.buckets.swappable, s0.buckets.swappable + 1, 'the counter: one more to swap');
+  assert.ok((await idsOf('swap', { bucket: 'swappable' })).includes(got[0]), 'its counter is a filter');
+  assert.ok((await idsOf('swap', { bucket: 'nomatch' })).includes(other));
+  const rows = (await list('swap')).rows.map((r: any) => r.id);
+  assert.ok(rows.indexOf(got[0]) < rows.indexOf(other), 'the ones to swap now first');
+  // a second order: each its own
+  const y = await waitingLike(a);
+  const s2 = await list('swap');
+  assert.equal(s2.extra[a].bucket, 'swappable');
+  assert.equal(s2.extra[b].bucket, 'swappable');
+  assert.deepEqual(new Set([s2.extra[a].match.id, s2.extra[b].match.id]), new Set([x, y]), 'never the same order twice');
 });
 
 test('who sees Swap: a confirmation agent her own orders’ parcels only; a marketer never', async () => {

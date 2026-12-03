@@ -60,10 +60,19 @@ export function zrSwapStatus(extStatus: string | null | undefined): boolean {
  * that has no swap API or our own livreurs); null = no swap.
  */
 export type SwapWay = 'api' | 'manual' | null;
-export function swapWayOf(o: { followStatus: string | null; extStatus?: string | null; shippedAt?: string | null }, companyKind: string | null | undefined): SwapWay {
+/**
+ * `extSwapOk`: the company's own answer at its last reading of the parcel (orders.ext_swap_ok — ZR's
+ * « swap.isEligibleForSwap »). Its « no » wins over its words: ZR writes « Confirmé au bureau » at every bureau, even at
+ * its sorting center once the parcel goes back (the owner, 3 Dec 2026: Pilotix showed 16-S9ZRCA7RJ0-ZR and
+ * 16-18SEDOHBEF-ZR in Suivi › Swap, ZR no more). Not said yet (null, undefined): its words decide, as before.
+ */
+export function swapWayOf(
+  o: { followStatus: string | null; extStatus?: string | null; shippedAt?: string | null; extSwapOk?: boolean | null },
+  companyKind: string | null | undefined,
+): SwapWay {
   if (!o.shippedAt) return null;
   if (companyKind && SWAP_API_KINDS.includes(companyKind))
-    return ['shipped', 'out_for_delivery', 'failed', 'alert', 'returning'].includes(o.followStatus ?? '') && zrSwapStatus(o.extStatus) ? 'api' : null;
+    return ['shipped', 'out_for_delivery', 'failed', 'alert', 'returning'].includes(o.followStatus ?? '') && zrSwapStatus(o.extStatus) && o.extSwapOk !== false ? 'api' : null;
   return o.followStatus === 'returning' ? 'manual' : null;
 }
 

@@ -207,3 +207,13 @@ test('LOCKED « Livré mais annulé »: never sent by Pilotix itself, even after
   assert.equal(Number((await db.query('SELECT created_by FROM claims WHERE id = $1', [c.id]))[0].created_by), suivi.session.profile.id);
   assert.ok((await idsOf('held')).includes(id));
 });
+
+test('LOCKED Suivi › Swap « only what ZR can still swap »: ZR’s own « no » at its last reading wins over its words (3 Dec 2026, 16-S9ZRCA7RJ0-ZR)', async () => {
+  const { swapWayOf } = await import('@pilotix/shared');
+  const parcel = { followStatus: 'returning', extStatus: 'Confirmé au bureau · Ne répond pas 3', shippedAt: '2026-11-28T10:31:00.000Z' };
+  assert.equal(swapWayOf(parcel, 'zr'), 'api', 'ZR has not said: its words decide');
+  assert.equal(swapWayOf({ ...parcel, extSwapOk: null }, 'zr'), 'api');
+  assert.equal(swapWayOf({ ...parcel, extSwapOk: true }, 'zr'), 'api');
+  assert.equal(swapWayOf({ ...parcel, extSwapOk: false }, 'zr'), null, 'ZR said no: never in Swap (on its way back, at its sorting center)');
+  assert.equal(swapWayOf({ ...parcel, extStatus: 'Vers wilaya · Ne répond pas 3', extSwapOk: true }, 'zr'), null, 'its words still say no: a yes never adds one');
+});

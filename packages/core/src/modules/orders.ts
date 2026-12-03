@@ -137,6 +137,7 @@ export function toOrder(r: any): Order {
     tracking: r.tracking,
     ownTracking: r.own_tracking,
     extStatus: r.ext_status,
+    extSwapOk: typeof r.ext_swap_ok === 'boolean' ? r.ext_swap_ok : null,
     deliveryAttempts: num(r.delivery_attempts),
     subtotal: num(r.subtotal),
     deliveryFee: num(r.delivery_fee),
@@ -179,7 +180,7 @@ export function toOrder(r: any): Order {
     livreurName: r.livreur_name ?? null,
     subStatus: r.sub_status ?? null,
     // « Swap »: through the company's API while it allows it (ZR), else by hand on a parcel coming back
-    swapWay: r.company_kind === undefined ? undefined : swapWayOf({ followStatus: r.follow_status, extStatus: r.ext_status, shippedAt: isoOrNull(r.shipped_at) }, r.company_kind),
+    swapWay: r.company_kind === undefined ? undefined : swapWayOf({ followStatus: r.follow_status, extStatus: r.ext_status, shippedAt: isoOrNull(r.shipped_at), extSwapOk: r.ext_swap_ok }, r.company_kind),
     lastCallAt: isoOrNull(r.last_call_at),
     lastRecordedCallAt: isoOrNull(r.last_recorded_call_at),
     version: num(r.version),

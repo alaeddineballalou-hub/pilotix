@@ -836,8 +836,8 @@
         "all": "All"
       },
       "swap": {
-        "client": "Customer cancelled",
-        "calls": "No answer",
+        "swappable": "Swappable",
+        "nomatch": "Waiting for a match",
         "all": "All"
       },
       "erreurs": {
@@ -1096,12 +1096,16 @@
     "go": "Continue in ZR",
     "goTip": "Opens ZR’s « Swaps » page, the parcel’s number copied. Logged in to ZR with the Pilotix extension, the bubble helps you.",
     "copied": "{{n}} copied. In ZR: « Create a swap request », paste it: the Pilotix bubble shows the orders that can take it.",
-    "waitingCol": "Waiting",
-    "waiting": "{{count}} waiting",
-    "noneWaiting": "No order waiting",
     "whyClient": "The customer cancelled",
     "whyCalls": "No answer after your calls",
-    "hint": "Only the parcels ZR can still swap: the customer cancelled, or does not answer after your calls (2 swaps at most per parcel). Swapped in ZR: it goes to « Out for delivery » and leaves this list. Delivered: « Saved orders »."
+    "hint": "Only the parcels ZR can still swap: the customer cancelled, or does not answer after your calls (2 swaps at most per parcel). « Swappable »: a confirmed order at the depot wants the same product, swap it in ZR. « Waiting for a match »: no order yet. One order = one swap. Swapped: it goes to « Out for delivery »; delivered: « Saved orders ».",
+    "matchCol": "Match",
+    "swappable": "Swappable",
+    "noMatch": "Waiting",
+    "orders_one": "{{count}} order",
+    "orders_other": "{{count}} orders",
+    "taken_one": "Its order goes to another parcel",
+    "taken_other": "Its {{count}} orders go to other parcels"
   },
   "custMsg": {
     "attempt": "The customer did not answer: send him the message",

@@ -933,6 +933,14 @@ async function swapPost(c: CourierCompany, body: Record<string, unknown>): Promi
 
 /** A parcel ZR swapped (its « swap » count, by its API or in its own « Swaps » page): who it goes to now, for the sync.
  *  Nothing for a parcel never swapped. */
+/** ZR's own answer « can this parcel be swapped now » (its « swap.isEligibleForSwap »), nothing when it does not say:
+ *  kept on the order by the sync (ext_swap_ok). Its « no » wins over its words (« Confirmé au bureau » is also written at
+ *  its sorting center once the parcel goes back: the owner, 3 Dec 2026, 16-S9ZRCA7RJ0-ZR). */
+export function zrSwapOk(r: any): { swapOk?: boolean } {
+  const v = r?.swap?.isEligibleForSwap;
+  return typeof v === 'boolean' ? { swapOk: v } : {};
+}
+
 export function swapSeen(r: any): { swapped?: CourierSwapSeen } {
   const count = numOf(r?.swap?.count ?? 0);
   if (!(count > 0)) return {};
@@ -1069,7 +1077,7 @@ export const zr: CourierAdapter = {
       if (!key) continue;
       const situation = r.situation && (r.situation.name || r.situation.description);
       const mapped = STATUSES[key];
-      out.push({ id: it.id, key, status: (r.state.description || key) + (situation ? ` · ${situation}` : ''), at: r.lastStateUpdateAt ?? null, mapped: r.isReturn && mapped !== 'returned' ? ('returning' as const) : undefined, costs: costsOf(r), ...swapSeen(r) });
+      out.push({ id: it.id, key, status: (r.state.description || key) + (situation ? ` · ${situation}` : ''), at: r.lastStateUpdateAt ?? null, mapped: r.isReturn && mapped !== 'returned' ? ('returning' as const) : undefined, costs: costsOf(r), ...swapSeen(r), ...zrSwapOk(r) });
     }
     return out;
   },

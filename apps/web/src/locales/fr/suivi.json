@@ -836,8 +836,8 @@
         "all": "Toutes"
       },
       "swap": {
-        "client": "Client a annulé",
-        "calls": "Ne répond pas",
+        "swappable": "Swappable",
+        "nomatch": "En attente de match",
         "all": "Tous"
       },
       "erreurs": {
@@ -1096,12 +1096,16 @@
     "go": "Continuer dans ZR",
     "goTip": "Ouvre la page « Swaps » de ZR, le numéro du colis copié. Connecté à ZR avec l’extension Pilotix, la bulle vous aide.",
     "copied": "{{n}} copié. Dans ZR : « Créer une demande de swap », collez-le : la bulle Pilotix montre les commandes qui peuvent le prendre.",
-    "waitingCol": "En attente",
-    "waiting": "{{count}} en attente",
-    "noneWaiting": "Aucune commande en attente",
     "whyClient": "Le client a annulé",
     "whyCalls": "Pas de réponse après vos appels",
-    "hint": "Seulement les colis que ZR peut encore swapper : le client a annulé, ou ne répond pas après vos appels (2 swaps au plus par colis). Swappé dans ZR : il part dans « En livraison » et sort d’ici. Livré : « Commandes sauvées »."
+    "hint": "Seulement les colis que ZR peut encore swapper : le client a annulé, ou ne répond pas après vos appels (2 swaps au plus par colis). « Swappable » : une commande confirmée au dépôt veut le même produit, swappez-le dans ZR. « En attente de match » : aucune commande pour l’instant. Une commande = un swap. Swappé : il part dans « En livraison » ; livré : « Commandes sauvées ».",
+    "matchCol": "Match",
+    "swappable": "Swappable",
+    "noMatch": "En attente",
+    "orders_one": "{{count}} commande",
+    "orders_other": "{{count}} commandes",
+    "taken_one": "Sa commande va à un autre colis",
+    "taken_other": "Ses {{count}} commandes vont à d’autres colis"
   },
   "custMsg": {
     "attempt": "Le client n’a pas répondu : envoyez-lui le message",

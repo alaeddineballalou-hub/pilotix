@@ -309,11 +309,14 @@ export async function heldIds(ctx: Ctx): Promise<number[]> {
  */
 export async function swappableIds(ctx: Ctx): Promise<number[]> {
   const rows = await ctx.db.query(
-    `SELECT o.id, o.follow_status, o.ext_status, o.shipped_at, c.kind FROM sales o LEFT JOIN delivery_companies c ON c.id = o.company_id
+    `SELECT o.id, o.follow_status, o.ext_status, o.ext_swap_ok, o.shipped_at, c.kind FROM sales o LEFT JOIN delivery_companies c ON c.id = o.company_id
      WHERE o.shipped_at IS NOT NULL AND o.follow_status IN ('shipped','out_for_delivery','failed','alert','returning')${andSql(queueSql(ctx, readQueue(ctx)))}
      ORDER BY o.updated_at DESC LIMIT 3000`,
   );
-  const ids = rows.filter((r: any) => swapWayOf({ followStatus: r.follow_status, extStatus: r.ext_status, shippedAt: isoOrNull(r.shipped_at) }, r.kind) === 'api').map((r: any) => num(r.id));
+  // ZR's own « can it be swapped now » at its last reading wins over its words (swapWayOf: the owner, 3 Dec 2026)
+  const ids = rows
+    .filter((r: any) => swapWayOf({ followStatus: r.follow_status, extStatus: r.ext_status, shippedAt: isoOrNull(r.shipped_at), extSwapOk: r.ext_swap_ok }, r.kind) === 'api')
+    .map((r: any) => num(r.id));
   const why = await swapNotNow(ctx, ids);
   return ids.filter((id: number) => !why.get(id));
 }
@@ -391,20 +394,31 @@ export async function swapsMade(db: Db, ids: number[]): Promise<Map<number, numb
   return out;
 }
 
+/** A parcel of Suivi › Swap and the orders that could take it (swapMatches). */
+export interface SwapMatch {
+  /** the confirmed orders at the depot asking for exactly its products (Swap's own rule, swapCandidates) */
+  waiting: number;
+  /** the order it goes to (« Swappable »); null: none for it now (« En attente de match ») */
+  match: { id: number; ref: string } | null;
+}
+
 /**
- * Suivi › Swap's lines: how many confirmed orders at the depot ask for exactly the parcel's products — the ones its swap
- * could go to (Swap's own rule, swapCandidates: the same products, a bureau of the parcel's company, ZR's southern
- * wilayas only inside their own wilaya).
+ * Suivi › Swap's lines (the owner, 3 Dec 2026: « swappable and waiting for match, so we know how much we can swap »):
+ * the confirmed orders at the depot that could take each parcel — Swap's own rule, swapCandidates: the same products,
+ * a bureau of the parcel's company, ZR's southern wilayas only inside their own wilaya — and the one it goes to. One
+ * order takes one parcel only: two parcels waiting for the same single order make one swap, the other waits. As many
+ * parcels as possible get their own order; each one's own wilaya first (a swap there is 50 DA, 100 DA to another one),
+ * then the oldest order.
  */
-async function swapWaiting(ctx: Ctx, parcels: Order[]): Promise<Map<number, number>> {
-  const out = new Map<number, number>(parcels.map((p) => [p.id, 0]));
+async function swapMatches(ctx: Ctx, parcels: Order[]): Promise<Map<number, SwapMatch>> {
+  const out = new Map<number, SwapMatch>(parcels.map((p) => [p.id, { waiting: 0, match: null }]));
   const products = [...new Set(parcels.flatMap((p) => p.items.map((i) => i.productId)))];
   if (!products.length) return out;
   const rows = await ctx.db.query(
-    `SELECT o.id, o.wilaya_id, o.is_stopdesk, sd.company_id AS desk_company FROM sales o LEFT JOIN stopdesks sd ON sd.id = o.stopdesk_id
+    `SELECT o.id, o.ref, o.wilaya_id, o.is_stopdesk, sd.company_id AS desk_company FROM sales o LEFT JOIN stopdesks sd ON sd.id = o.stopdesk_id
       WHERE o.conf_status = 'confirmed' AND (o.follow_status IS NULL OR o.follow_status IN (${SQL_FOLLOW_TO_PREPARE})) AND o.shipped_at IS NULL
         AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.product_id = ANY($1))${andSql(swapScopeSql(ctx))}
-      LIMIT 3000`,
+      ORDER BY o.id LIMIT 3000`,
     [products],
   );
   if (!rows.length) return out;
@@ -412,15 +426,46 @@ async function swapWaiting(ctx: Ctx, parcels: Order[]): Promise<Map<number, numb
   const byOrder = new Map<number, { productId: number; variantId: number | null; qty: number }[]>();
   for (const l of lines) byOrder.set(num(l.order_id), [...(byOrder.get(num(l.order_id)) ?? []), { productId: num(l.product_id), variantId: numOrNull(l.variant_id), qty: num(l.qty) }]);
   const keyOf = new Map<number, string>([...byOrder].map(([id, items]) => [id, itemsKey(items)]));
+  /** each parcel's orders, the best first: its own wilaya, then the oldest order */
+  const cands = new Map<number, number[]>();
   for (const p of parcels) {
     const want = itemsKey(p.items);
     const south = SWAP_SAME_WILAYA_ONLY.includes(oldWilaya(p.wilayaId));
-    out.set(
-      p.id,
-      rows.filter((r: any) => num(r.id) !== p.id && keyOf.get(num(r.id)) === want && (!south || sameOldWilaya(num(r.wilaya_id), p.wilayaId)) && (!r.is_stopdesk || !p.companyId || numOrNull(r.desk_company) === p.companyId)).length,
+    const fit = rows.filter(
+      (r: any) => num(r.id) !== p.id && keyOf.get(num(r.id)) === want && (!south || sameOldWilaya(num(r.wilaya_id), p.wilayaId)) && (!r.is_stopdesk || !p.companyId || numOrNull(r.desk_company) === p.companyId),
     );
+    const far = (r: any) => (sameOldWilaya(num(r.wilaya_id), p.wilayaId) ? 0 : 1);
+    cands.set(
+      p.id,
+      [...fit].sort((a: any, b: any) => far(a) - far(b) || num(a.id) - num(b.id)).map((r: any) => num(r.id)),
+    );
+    out.set(p.id, { waiting: fit.length, match: null });
   }
+  // one order for one parcel, as many parcels as possible: an order already given moves to another parcel of its own
+  // when that frees it (augmenting paths); the parcels with the fewest orders choose first, then the oldest
+  const owner = new Map<number, number>();
+  const take = (pid: number, seen: Set<number>): boolean => {
+    for (const oid of cands.get(pid) ?? []) {
+      if (seen.has(oid)) continue;
+      seen.add(oid);
+      const cur = owner.get(oid);
+      if (cur === undefined || take(cur, seen)) {
+        owner.set(oid, pid);
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const p of [...parcels].sort((a, b) => (cands.get(a.id)?.length ?? 0) - (cands.get(b.id)?.length ?? 0) || a.id - b.id)) take(p.id, new Set());
+  const refOf = new Map<number, string>(rows.map((r: any) => [num(r.id), String(r.ref)]));
+  for (const [oid, pid] of owner) out.set(pid, { ...out.get(pid)!, match: { id: oid, ref: refOf.get(oid) ?? '' } });
   return out;
+}
+
+/** How many confirmed orders at the depot ask for exactly each parcel's products (swapMatches: the Pilotix bubble and
+ *  marks on ZR's « Swaps » page). */
+async function swapWaiting(ctx: Ctx, parcels: Order[]): Promise<Map<number, number>> {
+  return new Map<number, number>([...(await swapMatches(ctx, parcels))].map(([id, m]) => [id, m.waiting]));
 }
 
 /**
@@ -690,12 +735,14 @@ export async function zrSwapCard(ctx: Ctx, tracking: string) {
   const from = await getOrder(ctx, num(hit.id));
   const head = await swapHead(ctx.db, from.id);
   const parcel = { id: from.id, ref: from.ref, customerName: from.customerName, items: itemsText(from), total: Math.round(from.total) };
-  const way = swapWayOf({ followStatus: from.followStatus, extStatus: from.extStatus, shippedAt: from.shippedAt }, head.kind);
+  const way = swapWayOf({ followStatus: from.followStatus, extStatus: from.extStatus, shippedAt: from.shippedAt, extSwapOk: from.extSwapOk }, head.kind);
   if (way === null) {
     // still with the company: its last status may just not be read yet (Pilotix reads them every 30 minutes) — the
     // bubble reads this parcel again at once (delivery.syncOne) and asks once more
     const onTheRoad = !!head.viaApi && ['shipped', 'out_for_delivery', 'failed', 'alert', 'returning'].includes(from.followStatus ?? '');
-    return { found: true as const, parcel, allowed: false as const, why: from.extStatus ? `${head.companyName ?? 'La société'} : ${from.extStatus}` : null, readAgain: onTheRoad };
+    // ZR said itself it no longer swaps it (its words may still say « Confirmé au bureau »: on its way back)
+    const why = from.extSwapOk === false ? `${head.companyName ?? 'La société'} ne le swappe plus (colis sur le retour)` : from.extStatus ? `${head.companyName ?? 'La société'} : ${from.extStatus}` : null;
+    return { found: true as const, parcel, allowed: false as const, why, readAgain: onTheRoad };
   }
   // the same rule as Suivi › Swap (swapNotNow): sent back on the road by the team, the owner's rule (the customer
   // cancelled, or all the team's calls made in Alertes en cours — ZR's « Ne répond pas 3 » alone is not enough), ZR's 2
@@ -790,7 +837,7 @@ export async function zrSwapRows(ctx: Ctx, trackings: readonly string[]): Promis
     parcels.push({ t: String(h.t), o, ...(co.get(o.id) ?? { kind: null, name: null }) });
   }
   // ZR's status lets it (swapWayOf), then the one rule (swapNotNow)
-  const open = parcels.filter((p) => swapWayOf({ followStatus: p.o.followStatus, extStatus: p.o.extStatus, shippedAt: p.o.shippedAt }, p.kind) !== null);
+  const open = parcels.filter((p) => swapWayOf({ followStatus: p.o.followStatus, extStatus: p.o.extStatus, shippedAt: p.o.shippedAt, extSwapOk: p.o.extSwapOk }, p.kind) !== null);
   const blocked = await swapNotNowWhy(
     ctx,
     open.map((p) => p.o.id),
@@ -1695,7 +1742,7 @@ const ListSuivi = z.object({
   /** the managers' « Toutes / Non affectées / Affectées » on the alerts: nobody has it yet, or a suivi agent does */
   assigned: z.enum(['free', 'given']).optional(),
   /** « Suivi · Clair »: one counter only (late, soon, ok · call, later, zr · today, yesterday · client, zr; all: none) */
-  bucket: z.enum(['late', 'soon', 'ok', 'call', 'later', 'zr', 'reclamation', 'swap', 'client', 'calls', 'wait', 'all']).optional(),
+  bucket: z.enum(['late', 'soon', 'ok', 'call', 'later', 'zr', 'reclamation', 'swap', 'client', 'calls', 'swappable', 'nomatch', 'wait', 'all']).optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(500).default(300),
 });
@@ -2026,8 +2073,9 @@ export const SUIVI_BUCKETS: Record<ClairTab, readonly string[]> = {
   erreurs: ['late', 'soon', 'ok'],
   // « Commandes sauvées »: by réclamation (« Relivrer ») or by swap (the owner, 30 Nov 2026: « put tags on them »)
   resolus: ['reclamation', 'swap', 'all'],
-  // Suivi › Swap (1 Dec 2026): the customer cancelled (ZR « Commande annulée ») / never answered the team's calls
-  swap: ['client', 'calls', 'all'],
+  // Suivi › Swap (the owner, 3 Dec 2026, his choice 1 « Compteurs »): an order waits for it now (« Swappable ») / none
+  // yet (« En attente de match ») — the reason (the customer cancelled, or never answered the team's calls) is on the line
+  swap: ['swappable', 'nomatch', 'all'],
   annules: ['client', 'zr', 'all'],
   // Bloqué (2 Dec 2026): waiting for the company's answer, more than 48 h without one (to send again)
   held: ['wait', 'late', 'all'],
@@ -2052,8 +2100,12 @@ export interface ClairExtra {
   backWhy: string | null;
   /** which counter the line is in */
   bucket: string;
-  /** Suivi › Swap: the confirmed orders at the depot that could take the parcel (swapWaiting) */
+  /** Suivi › Swap: the confirmed orders at the depot that could take the parcel (swapMatches) */
   waiting?: number;
+  /** Suivi › Swap: the order it goes to (« Swappable »: one order for one parcel); null: none now (« En attente de match ») */
+  match?: { id: number; ref: string } | null;
+  /** Suivi › Swap: why it can be swapped — the customer said no, or never answered all the team's calls */
+  swapWhy?: 'client' | 'calls';
   /** Suivi › Bloqué: its open « Livré mais annulé » réclamation — its number, when it was sent, the company's state and
    *  last answer, and whether it waits for more than 48 h */
   held?: { id: number; ref: string; sentAt: string | null; status: string | null; answer: string | null; late: boolean } | null;
@@ -2118,7 +2170,7 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
       if (r.name) saver.set(num(r.id), String(r.name));
       how.set(num(r.id), r.relivre ? { how: 'relivrer', from: null } : { how: 'swap', from: r.swap_from ? String(r.swap_from) : null });
     }
-  const waiting = tab === 'swap' ? await swapWaiting(ctx, rows) : null;
+  const matches = tab === 'swap' ? await swapMatches(ctx, rows) : null;
   const saidNo = tab === 'swap' ? await customerSaidNo(ctx, ids) : null;
   // Bloqué: each parcel's open « Livré mais annulé » réclamation (the newest), late after 48 h without the company's answer
   const heldBy = new Map<number, NonNullable<ClairExtra['held']>>();
@@ -2162,9 +2214,8 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
       // « Attend ZR »: a réclamation sent and still open (the parcel stays an alert until the company delivers or returns it)
       bucket = last?.key === 'claim' ? 'zr' : callbackAt && Date.parse(callbackAt) > now ? 'later' : 'call';
     else if (tab === 'resolus') bucket = how.get(o.id)?.how === 'swap' ? 'swap' : 'reclamation';
-    // Suivi › Swap: why it can be swapped — the customer said no (ZR « Commande annulée », or « Perdu » for his own
-    // reason), or never answered all the team's calls
-    else if (tab === 'swap') bucket = saidNo!.has(o.id) ? 'client' : 'calls';
+    // Suivi › Swap: an order waits for it now (« Swappable »), or none yet (« En attente de match »)
+    else if (tab === 'swap') bucket = matches!.get(o.id)?.match ? 'swappable' : 'nomatch';
     else if (tab === 'held') bucket = heldBy.get(o.id)?.late ? 'late' : 'wait';
     else bucket = backBy.get(o.id) ? 'client' : 'zr';
     out[o.id] = {
@@ -2177,7 +2228,9 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
       cancelBy: tab === 'swap' || tab === 'annules' ? (backBy.get(o.id) ? 'client' : 'zr') : null,
       backWhy: backWhy.get(o.id) ?? null,
       bucket,
-      ...(waiting ? { waiting: waiting.get(o.id) ?? 0 } : {}),
+      // Suivi › Swap: its orders, the one it goes to, and why it can be swapped — the customer said no (ZR « Commande
+      // annulée », or « Perdu » for his own reason), or never answered all the team's calls
+      ...(matches ? { waiting: matches.get(o.id)?.waiting ?? 0, match: matches.get(o.id)?.match ?? null, swapWhy: saidNo!.has(o.id) ? ('client' as const) : ('calls' as const) } : {}),
       ...(tab === 'held' ? { held: heldBy.get(o.id) ?? null } : {}),
     };
   }
@@ -2244,6 +2297,8 @@ export const suiviProcs = {
       const cx = await clairExtras(ctx, tab, rows, ex, now);
       const buckets = countBuckets(tab, rows, cx);
       if (i.bucket && i.bucket !== 'all') rows = rows.filter((o) => cx[o.id]?.bucket === i.bucket);
+      // Swap: the ones to swap now first (« Swappable »), then the ones waiting for an order
+      if (tab === 'swap') rows = [...rows].sort((a, b) => Number(cx[a.id]?.bucket !== 'swappable') - Number(cx[b.id]?.bucket !== 'swappable'));
       // the most urgent first: a new alert by its clock; in progress, the ones to call, then the call backs, then ZR's
       if (tab === 'alertes_new' || tab === 'erreurs') rows = [...rows].sort((a, b) => (ex[a.id]?.clock?.left ?? 1e9) - (ex[b.id]?.clock?.left ?? 1e9) || a.id - b.id);
       if (tab === 'alertes_encours') {

@@ -58,7 +58,8 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
 }
 
 /** Completed examples use the real swap rules, including stock, fees and tracking transfer; then two ZR parcels whose
- *  customer cancelled (or never answered) that ZR still lets swap, each with an order asking for exactly its products. */
+ *  customer cancelled (or never answered) that ZR still lets swap, each with an order asking for exactly its products,
+ *  and a third one no order asks for yet (« En attente de match »). */
 export async function seedSwaps(db: Db, now: number): Promise<void> {
   const { swapParcel } = await import('../modules/suivi');
   const session = await login(db, 'admin@demo.pilotix.dz', DEMO_PASSWORD);
@@ -114,6 +115,33 @@ export async function seedSwaps(db: Db, now: number): Promise<void> {
         p.src,
         at,
         was,
+        `ZR : ${w}`,
+        JSON.stringify({ courier: true }),
+      ]);
+  }
+  // a third one no order asks for yet: Suivi › Swap's « En attente de match » next to the « Swappable » ones (the owner,
+  // 3 Dec 2026, choice 1 « Compteurs »)
+  const lone = (
+    await db.query(
+      `SELECT a.id, a.follow_status FROM orders a JOIN delivery_companies c ON c.id = a.company_id
+        WHERE c.kind = 'zr' AND a.follow_status IN ('alert', 'out_for_delivery') AND a.shipped_at IS NOT NULL AND a.tracking IS NOT NULL AND NOT a.is_exchange
+          AND NOT (a.id = ANY($1))
+          AND NOT EXISTS (SELECT 1 FROM order_items ai JOIN order_items bi ON bi.variant_id = ai.variant_id AND bi.qty = ai.qty JOIN orders b ON b.id = bi.order_id
+                           WHERE ai.order_id = a.id AND b.id <> a.id AND b.conf_status = 'confirmed' AND b.shipped_at IS NULL AND NOT b.is_exchange)
+        ORDER BY a.id LIMIT 1`,
+      [[...open]],
+    )
+  )[0];
+  if (lone) {
+    const w = 'Sortie en livraison · Commande annulée';
+    const at = new Date(now - 30 * 60_000).toISOString();
+    await db.query(`UPDATE orders SET follow_status = 'alert', sub_status = NULL, ext_status = $2, ext_status_at = $3, follow_agent_id = COALESCE($4, follow_agent_id), updated_at = $3 WHERE id = $1`, [lone.id, w, at, suivi]);
+    if (lone.follow_status === 'alert') await db.query(`UPDATE order_events SET note = $2 WHERE order_id = $1 AND kind = 'follow_status' AND to_value = 'alert'`, [lone.id, `ZR : ${w}`]);
+    else
+      await db.query(`INSERT INTO order_events (order_id, at, user_id, kind, from_value, to_value, note, data) VALUES ($1,$2,NULL,'follow_status',$3,'alert',$4,$5)`, [
+        lone.id,
+        at,
+        lone.follow_status,
         `ZR : ${w}`,
         JSON.stringify({ courier: true }),
       ]);

@@ -116,6 +116,9 @@ export interface TrackResult {
   /** the courier says this parcel was swapped (ZR: its « swap » count): who it goes to now, as the courier has it — a swap
    *  made in its own space is put on the right order by the sync */
   swapped?: CourierSwapSeen;
+  /** the courier's own « can this parcel be swapped now » (ZR: its « swap.isEligibleForSwap »); absent: it does not say.
+   *  Kept on the order (ext_swap_ok): Suivi › Swap follows it (shared/swap.ts › swapWayOf). */
+  swapOk?: boolean;
 }
 
 /** A swap the courier made (in its own space, or by its API), as its parcel says now. */
