@@ -503,6 +503,7 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
     { id: 'smtp', level: 'ok', area: 'outside' },
     { id: 'certs', level: 'warn', area: 'outside', params: { count: 1 }, list: [{ label: 'www.bijoux-setif.com', n: 9, unit: 'days' }] },
     { id: 'backup', level: 'ok', area: 'outside', params: { hours: 7 } },
+    { id: 'wal', level: 'ok', area: 'outside', params: { min: 2, risk: 0 } },
     { id: 'dataIssues', level: 'warn', area: 'data', params: { count: 3, shops: 1 }, list: [{ label: 'Maison Sara · stock négatif', n: 3, unit: 'n' }] },
     { id: 'diskSoon', level: 'warn', area: 'trends', params: { days: 6.5, pct: 91.4 } },
   ];

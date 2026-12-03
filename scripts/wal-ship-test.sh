@@ -10,7 +10,8 @@
 #   2. archive_mode on, archive_timeout 300 s, every finished WAL file archived (none refused), no half-written file sent;
 #   3. a failed send keeps the sealed files and the clear WAL, and the next minute sends them;
 #   4. after sending, the clear WAL files are gone from the server's folder; the bucket holds only sealed files;
-#   5. from the bucket alone: decrypt the full copy and every WAL file, replay → every order is back.
+#   5. from the bucket alone: decrypt the full copy and every WAL file, replay → every order is back;
+#   6. the Doctor's copies of the status in the backups folder (S-07a3): archive off / on, waiting, the full copy.
 # Nothing here reads, writes or reaches the production server, its database or its secrets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -60,6 +61,7 @@ base_env
 OUT=$(bash deploy/wal-ship.sh)
 check "every minute: says nothing" "" "$OUT"
 check "nightly: says it is off" "WAL: off (PG_ARCHIVE_MODE is not on in deploy/.env: the 4 BACKUP_… lines, then install.sh)" "$(bash deploy/wal-ship.sh base)"
+check "the Doctor reads « archive off » (S-07a3)" "off" "$(sed -E 's/.*"archive":"([a-z]+)".*/\1/' "$DIR/backups/wal-status.json" 2>/dev/null)"
 
 echo "== 1b. archiving on but a BACKUP_… line empty: said every minute, never silent"
 printf 'PG_ARCHIVE_MODE=on\nBACKUP_B2_BUCKET=""\n' >> "$DIR/.env"
@@ -181,6 +183,7 @@ OUT=$(bash deploy/wal-ship.sh base)
 echo "  $OUT"
 check "full copy sealed in the bucket" "1" "$(find "$REMOTE/base" -name 'pilotix-base-*.tar.gz.enc' | wc -l | tr -d ' ')"
 check "one clear full copy kept on the server" "1" "$(find "$DIR/backups" -name 'pilotix-base-*.tar.gz' | wc -l | tr -d ' ')"
+check "the Doctor reads the nightly full copy (S-07a3)" "true" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/backups/wal-base-status.json" 2>/dev/null)"
 
 echo "== 4. the day's orders, WAL archived"
 sql "INSERT INTO orders (ref, total) SELECT 'day-' || g, 2000 + g FROM generate_series(1, 300) g"
@@ -198,6 +201,7 @@ if bash deploy/wal-ship.sh >/dev/null 2>&1; then echo "  ✗ a failed send said 
 check "clear WAL still on the server" "$WAITING" "$(files "$DIR/wal")"
 check "sealed files kept for the next minute" "$WAITING" "$(files "$DIR/wal/.out/wal")"
 check "the status file says the send failed (what S-07a3's Doctor reads)" "false" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/wal/.status.json")"
+check "the Doctor's copy says so, with its oldest waiting file (S-07a3)" "false 1" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/backups/wal-status.json" 2>/dev/null) $(grep -c '"oldestWaiting":"20[0-9-]*T' "$DIR/backups/wal-status.json")"
 rm -f "$REMOTE"; mv "$REMOTE.away" "$REMOTE"
 
 echo "== 6. the next minute sends them"
@@ -212,6 +216,7 @@ UNSEALED=0
 for f in $(find "$REMOTE" -type f); do [ "$(head -c 8 "$f")" = Salted__ ] || UNSEALED=$((UNSEALED + 1)); done
 check "the bucket holds only sealed files (openssl header)" "0" "$UNSEALED"
 check "the status file says the last send was good" "true" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/wal/.status.json")"
+check "the Doctor's copy: good, nothing waiting, archive on (S-07a3)" "true 0 on" "$(sed -E 's/.*"ok":(true|false),"waiting":([0-9]+),.*"archive":"([a-z]+)".*/\1 \2 \3/' "$DIR/backups/wal-status.json")"
 EXPECT=$(sql "SELECT count(*) || ' ' || sum(total) FROM orders")
 
 echo "== 7. the server is lost: restore from the bucket alone"

@@ -33,7 +33,16 @@ PASS=$(setting BACKUP_PASSPHRASE)
 MISSING=0
 if [ -z "$BUCKET" ] || [ -z "$KEY_ID" ] || [ -z "$KEY" ] || [ -z "$PASS" ]; then MISSING=1; fi
 # PostgreSQL keeps its change log only when install.sh turned it on (it writes PG_ARCHIVE_MODE=on into deploy/.env)
+# the Doctor's copy of the status (S-07a3): the server reads /opt/pilotix-backups (mounted read only as /backups), never
+# /opt/pilotix-wal (PostgreSQL's own folder, mode 700). Whole, then renamed; a failed copy never stops the sending
+doctor_copy() { { cp "$1" "$BACKUPS/.$2.tmp" && mv -f "$BACKUPS/.$2.tmp" "$BACKUPS/$2"; } 2>/dev/null || true; }
 if [ "$(setting PG_ARCHIVE_MODE)" != on ]; then
+  # off: only « archive off » is said to the Doctor, so it can compare deploy/.env with PostgreSQL's own archive_mode
+  # (an install during a database step keeps the old one, S-07a2 review)
+  if [ "$MODE" = ship ] && [ -d "$BACKUPS" ]; then
+    { printf '{"at":"%s","ok":true,"waiting":0,"lastSent":"","error":"","archive":"off"}\n' "$(date -u +%FT%TZ)" \
+      > "$BACKUPS/.wal-status.json.tmp" && mv -f "$BACKUPS/.wal-status.json.tmp" "$BACKUPS/wal-status.json"; } 2>/dev/null || true
+  fi
   [ "$MODE" = base ] && echo "WAL: off (PG_ARCHIVE_MODE is not on in deploy/.env: the 4 BACKUP_… lines, then install.sh)"
   exit 0
 fi
@@ -43,9 +52,20 @@ mkdir -p "$WAL"
 # the nightly full copy has its own file, so a quiet minute never hides a failed full copy (the Doctor reads both)
 STATUS_FILE=.status.json
 [ "$MODE" = base ] && STATUS_FILE=.status-base.json
-status() { printf '{"at":"%s","ok":%s,"waiting":%s,"lastSent":"%s","error":"%s"}\n' "$(date -u +%FT%TZ)" "$1" \
-  "$(find "$WAL" -maxdepth 1 -type f ! -name '.*' | wc -l | tr -d ' ')" "$(cat "$WAL/.last-sent" 2>/dev/null || true)" \
-  "$2" > "$WAL/.$STATUS_FILE.tmp" && mv -f "$WAL/.$STATUS_FILE.tmp" "$WAL/$STATUS_FILE"; } # whole, then renamed
+# oldestWaiting: when PostgreSQL archived the oldest file not sent yet (its file time). The Doctor counts the writes
+# outside the bucket from there: a quiet server makes no WAL, so the age of the last send alone is not a loss
+oldest_waiting() {
+  local s
+  s=$(find "$WAL" -maxdepth 1 -type f ! -name '.*' -printf '%T@\n' 2>/dev/null | sort -n | awk 'NR == 1 { printf "%d", $1 }') || true
+  [ -z "$s" ] || date -u -d "@$s" +%FT%TZ 2>/dev/null || true
+}
+status() {
+  printf '{"at":"%s","ok":%s,"waiting":%s,"oldestWaiting":"%s","lastSent":"%s","error":"%s","archive":"on"}\n' \
+    "$(date -u +%FT%TZ)" "$1" "$(find "$WAL" -maxdepth 1 -type f ! -name '.*' | wc -l | tr -d ' ')" "$(oldest_waiting)" \
+    "$(cat "$WAL/.last-sent" 2>/dev/null || true)" "$2" > "$WAL/.$STATUS_FILE.tmp" &&
+    mv -f "$WAL/.$STATUS_FILE.tmp" "$WAL/$STATUS_FILE" # whole, then renamed
+  if [ "$MODE" = base ]; then doctor_copy "$WAL/$STATUS_FILE" wal-base-status.json; else doctor_copy "$WAL/$STATUS_FILE" wal-status.json; fi
+}
 # disk guard: never let WAL that could NOT be sent fill the disk the database lives on. Run only when a send failed or
 # cannot work (never before a send: what a send would clear is never dropped). Under 10 % free, the oldest waiting
 # clear WAL files are dropped (a restore to a minute then has a gap; the nightly pg_dump is untouched), and it is said.

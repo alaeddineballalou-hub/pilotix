@@ -734,6 +734,7 @@ export * from './landing';
 export * from './pageshield';
 export * from './site';
 export * from './doctor';
+export * from './walcheck';
 export * from './roads';
 export * from './clientscore';
 export * from './pro';

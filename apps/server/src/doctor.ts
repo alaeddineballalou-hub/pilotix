@@ -899,6 +899,8 @@ export const DISMISSABLE: Record<string, DoctorAction[]> = {
   socialLinks: ['solve', 'ignore'],
   certs: ['solve', 'ignore'],
   backup: ['solve', 'ignore'],
+  // S-07a3: the change log (WAL) off the server
+  wal: ['solve', 'ignore'],
   dataIssues: ['solve', 'ignore'],
   diskSoon: ['solve', 'ignore'],
   memoryLeak: ['solve', 'ignore'],

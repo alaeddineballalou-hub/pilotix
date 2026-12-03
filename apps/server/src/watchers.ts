@@ -19,6 +19,8 @@ import type { CoreService, ShopRef } from "./core.service";
 import { checkSmtp, mailConfigured, sendMail } from "./mail";
 import { doctorState, liveVersion } from "./doctor";
 import { offsiteStatus } from "./offsite";
+import { walCheck } from "./walwatch";
+import type { WalCheck, WalProblem } from "@pilotix/shared";
 import { doctorAlertMail } from "./mails";
 import { alertWhatsApp, refreshAlertSender } from "./alertwa";
 
@@ -65,6 +67,8 @@ class WatchState {
     certs: { host: string; days: number | null; error?: string }[];
     links: { name: string; why: "error" | "expires"; days: number | null }[];
     backup: { configured: boolean; hours: number | null; error: string | null };
+    /** the change log (WAL) sent off the server every minute (S-07a3); null: archiving off everywhere */
+    wal: WalCheck | null;
   } | null = null;
   data: { at: number; findings: DataFinding[]; shops: number } | null = null;
   runs = 0;
@@ -284,7 +288,9 @@ export async function runOutside(c: CoreService) {
       : null,
     error: o?.lastError ?? null,
   };
-  watchState.outside = { at: Date.now(), smtp, certs, links, backup };
+  // the change log (WAL) sent off the server every minute (S-07a3)
+  const wal = await walCheck(c).catch(() => null);
+  watchState.outside = { at: Date.now(), smtp, certs, links, backup, wal };
   return watchState.outside;
 }
 
@@ -656,6 +662,40 @@ export function watchItems(samples: Sample[], now = Date.now()): DoctorItem[] {
           : {}),
       });
     }
+    // the change log (WAL) off the server: red when writes older than 15 min are not in the bucket (S-07a3)
+    const wl = o.wal;
+    if (wl)
+      items.push({
+        id: "wal",
+        level: wl.level,
+        area: "outside",
+        params: { min: wl.sentMinutes ?? 0, risk: wl.riskMinutes },
+        ...(wl.problems.length || wl.error
+          ? {
+              list: [
+                ...wl.problems.map((p) => ({
+                  label: WAL_LABEL[p],
+                  n:
+                    p === "baseLate"
+                      ? (wl.baseHours ?? 0)
+                      : p === "envOnPgOff" || p === "envOffPgOn"
+                        ? 0
+                        : wl.riskMinutes,
+                  unit: (p === "baseLate"
+                    ? wl.baseHours === null
+                      ? "text"
+                      : "hours"
+                    : p === "envOnPgOff" || p === "envOffPgOn" || !wl.riskMinutes
+                      ? "text"
+                      : "min") as DoctorLine["unit"],
+                })),
+                ...(wl.error
+                  ? [{ label: wl.error.slice(0, 140), n: 0, unit: "text" as const }]
+                  : []),
+              ],
+            }
+          : {}),
+      });
   }
 
   // the data checker
@@ -695,6 +735,17 @@ export function watchItems(samples: Sample[], now = Date.now()): DoctorItem[] {
   items.push(...judge(samples, now));
   return items;
 }
+
+/** Each WAL problem in the Doctor's list (French, like the other labels; S-07a3). */
+const WAL_LABEL: Record<WalProblem, string> = {
+  envOnPgOff: "deploy/.env dit « on » mais PostgreSQL n’archive pas : relancer install.sh la nuit (PostgreSQL redémarre une fois)",
+  envOffPgOn: "PostgreSQL archive mais deploy/.env dit « off » : rien ne part, les fichiers s’entassent sur le disque",
+  pgFailing: "PostgreSQL n’arrive pas à copier son journal dans /opt/pilotix-wal",
+  shipFailing: "L’envoi de la minute a échoué",
+  shipStopped: "L’envoi de la minute ne tourne plus (cron, verrou)",
+  shipMissing: "PostgreSQL archive mais l’envoi n’a jamais tourné (cron de install.sh)",
+  baseLate: "Copie complète de la nuit en échec ou trop vieille",
+};
 
 const DATA_LABEL: Record<DataFinding["check"], string> = {
   totals: "total différent de ses produits",
@@ -830,6 +881,7 @@ const TITLE: Record<string, string> = {
   certs: "Certificat de site qui expire",
   socialLinks: "Lien Meta / TikTok cassé ou qui expire",
   backup: "Sauvegarde hors serveur en retard",
+  wal: "Journal de la base pas envoyé hors du serveur (plus de 15 min de données en risque)",
   dataIssues: "Données incohérentes (trace d’un bug)",
   diskSoon: "Le disque sera plein dans quelques jours",
   memoryLeak: "La mémoire du serveur grandit sans arrêt (fuite)",
