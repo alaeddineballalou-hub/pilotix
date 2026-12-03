@@ -462,7 +462,7 @@
       "okTitle": "Sauvegarde hors serveur faite il y a {{hours}} h"
     },
     "wal": {
-      "title": "Journal de la base : {{risk}} min de données pas encore hors du serveur",
+      "title": "Journal de la base hors du serveur à vérifier ({{risk}} min de données en risque)",
       "why": "Au-delà de 15 min, une panne du serveur ferait perdre ces commandes :",
       "fix": "Lisez la ligne ci-dessous ; /var/log/pilotix-wal.log sur le serveur dit l’erreur. Donnez-la à Claude.",
       "short": "Journal hors serveur (15 min)",

@@ -881,7 +881,7 @@ const TITLE: Record<string, string> = {
   certs: "Certificat de site qui expire",
   socialLinks: "Lien Meta / TikTok cassé ou qui expire",
   backup: "Sauvegarde hors serveur en retard",
-  wal: "Journal de la base pas envoyé hors du serveur (plus de 15 min de données en risque)",
+  wal: "Journal de la base hors du serveur : à vérifier (voir la liste)",
   dataIssues: "Données incohérentes (trace d’un bug)",
   diskSoon: "Le disque sera plein dans quelques jours",
   memoryLeak: "La mémoire du serveur grandit sans arrêt (fuite)",

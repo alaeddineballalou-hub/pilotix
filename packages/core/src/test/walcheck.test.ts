@@ -59,7 +59,7 @@ test('PostgreSQL cannot archive: red', () => {
   const r = judgeWal({ ship: ship(), base: null, pg: pg({ lastArchivedAt: ago(30), lastFailedAt: ago(0), failedWal: '000000010000000000000042' }), now: NOW })!;
   assert.equal(r.level, 'bad');
   assert.ok(r.problems.includes('pgFailing'));
-  assert.ok(r.riskMinutes >= 5);
+  assert.equal(r.riskMinutes, 30, 'counted from the last success, not 5 min');
   const healed = judgeWal({ ship: ship(), base: null, pg: pg({ lastArchivedAt: ago(1), lastFailedAt: ago(30) }), now: NOW })!;
   assert.equal(healed.level, 'ok', 'an old failure followed by a success is over');
 });
@@ -74,12 +74,13 @@ test('deploy/.env and PostgreSQL disagree on archive_mode: red both ways', () =>
   assert.ok(!b.problems.includes('shipStopped'));
 });
 
-test('PostgreSQL archives but no status file: the sending never ran', () => {
+test('PostgreSQL archives but no status file yet: amber (first rollout)', () => {
   const r = judgeWal({ ship: null, base: null, pg: pg({ lastArchivedAt: ago(2) }), now: NOW })!;
   assert.equal(r.level, 'warn');
   assert.ok(r.problems.includes('shipMissing'));
   const late = judgeWal({ ship: null, base: null, pg: pg({ lastArchivedAt: ago(40) }), now: NOW })!;
-  assert.equal(late.level, 'bad');
+  assert.equal(late.level, 'warn', 'amber, never red: the server code can be live before the host script writes its first file');
+  assert.equal(late.riskMinutes, 0);
 });
 
 test('files written before S-07a3 (no archive field, no oldestWaiting) still read', () => {

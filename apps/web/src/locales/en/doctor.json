@@ -462,7 +462,7 @@
       "okTitle": "Off-site backup done {{hours}} h ago"
     },
     "wal": {
-      "title": "Database change log: {{risk}} min of data not off the server yet",
+      "title": "Database change log off the server needs a look ({{risk}} min of data at risk)",
       "why": "Past 15 min, a server failure would lose these orders:",
       "fix": "Read the line below; /var/log/pilotix-wal.log on the server gives the error. Give it to Claude.",
       "short": "Change log off the server (15 min)",

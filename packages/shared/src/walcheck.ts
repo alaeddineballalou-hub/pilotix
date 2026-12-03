@@ -121,21 +121,21 @@ export function judgeWal(i: WalCheckInput): WalCheck | null {
   };
   if (ship && ship.waiting > 0) older(time(ship.oldestWaiting) ?? (lastSent ?? shipAt));
   // archived by PostgreSQL after the sending's last run: waits for the next minute (a few minutes allowed)
-  if (archived !== null && (shipAt === null || archived > shipAt) && minutes(now, archived) >= WAL_PICKUP_MINUTES)
+  if (archived !== null && shipAt !== null && archived > shipAt && minutes(now, archived) >= WAL_PICKUP_MINUTES)
     older(archived);
   // PostgreSQL cannot archive (still failing: its last failure is newer than its last success)
   if (failed !== null && (archived === null || failed > archived)) {
     problems.push('pgFailing');
     // the file it cannot copy holds writes up to 5 minutes (archive_timeout) older than the first failure seen;
-    // only the last failure is known, so the risk counts from the last success when there is one
-    older(archived !== null ? Math.max(archived, failed - 5 * 60_000) : failed - 5 * 60_000);
+    // only the last failure is known, so the risk counts from the older of the last success and 5 min before it
+    older(archived !== null ? Math.min(archived, failed - 5 * 60_000) : failed - 5 * 60_000);
     worse('bad');
   }
   const riskMinutes = riskSince === null ? 0 : minutes(now, riskSince);
 
   if (pgOn && !ship) {
     problems.push('shipMissing');
-    worse(riskMinutes > WAL_RPO_MINUTES ? 'bad' : 'warn');
+    worse('warn'); // the server's code can be live minutes before the host script writes its first file
   }
   if (ship && !ship.ok) {
     problems.push('shipFailing');
