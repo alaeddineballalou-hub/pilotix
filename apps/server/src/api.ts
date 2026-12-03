@@ -27,7 +27,7 @@ import {
 import { APP_FILTER, Reflector, REQUEST } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import * as core from '@pilotix/core';
-import { ACCOUNT_LIMITS, maskPhone, normalizePhone, mayUseRoute, ProCard, Session } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, maskPhone, normalizePhone, mayUseRoute, PAGES_ROBOTS_TXT, pageVisitor, ProCard, Session, shieldPage } from '@pilotix/shared';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { brotliCompressSync, constants as zlibConst, gzipSync } from 'node:zlib';
 import { z } from 'zod';
@@ -290,14 +290,21 @@ export async function tokenVersion(db: core.Db, id: number): Promise<number> {
 let proxyWarned = false;
 
 const escHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-/** The home of a shop's own domain: its name and its landing pages (from its llms.txt list). */
-function storeIndexHtml(llms: string): string {
-  const name = (llms.match(/^# (.+)$/m)?.[1] ?? 'Boutique').trim();
-  const items = [...llms.matchAll(/^- \[(.+?)\]\((https?:\/\/[^)\s]+)\): ([^—\n]+)/gm)]
-    .map((m) => `<li><a href="${escHtml(m[2])}"><b>${escHtml(m[1].replace(/\\([[\]\\])/g, '$1'))}</b><span>${escHtml(m[3].trim())}</span></a></li>`)
-    .join('');
-  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(name)}</title><meta name="description" content="${escHtml(name)} — التوصيل لجميع الولايات والدفع عند الاستلام"><style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#f6f7f9;color:#14213d}main{max-width:720px;margin:0 auto;padding:20px 16px}h1{font-size:24px;margin:8px 0 4px}p{color:#5b6577;margin:0 0 18px}ul{list-style:none;padding:0;margin:0;display:grid;gap:10px}a{display:flex;justify-content:space-between;gap:12px;padding:14px 16px;background:#fff;border:1px solid #e3e8f0;border-radius:12px;color:inherit;text-decoration:none}a span{color:#0f766e;font-weight:700;white-space:nowrap}</style></head><body><main><h1>${escHtml(name)}</h1><p>🚚 التوصيل لجميع الولايات · الدفع عند الاستلام</p><ul>${items || '<li>—</li>'}</ul></main></body></html>`;
+/**
+ * The home of a shop's own domain without a published website: the shop's name only. It listed every live page with
+ * its price until 3 Dec 2026 — the whole shop in one visit for any robot (« I don't want any page to give information »,
+ * the owner); its customers come from the ads, straight to a page.
+ */
+function storeHomeHtml(name: string): string {
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(name)}</title><meta name="robots" content="noindex"><style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#f6f7f9;color:#14213d}main{max-width:720px;margin:0 auto;padding:20px 16px}h1{font-size:24px;margin:8px 0 4px}p{color:#5b6577;margin:0}</style></head><body><main><h1>${escHtml(name)}</h1><p>🚚 التوصيل لجميع الولايات · الدفع عند الاستلام</p></main></body></html>`;
 }
+
+/**
+ * The wall in front of the landing pages, the groups and a shop's home (shared › pageVisitor): a robot that says what
+ * it is gets this « no » and nothing of the page (no shop is looked up for it). The ads' robots are never answered so.
+ */
+const robotNo = (res: any) =>
+  res.status(403).header('Content-Type', 'text/plain; charset=utf-8').header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex, nofollow').send('403');
 
 /**
  * A shop's own domain sends the customer to another of its addresses (its home, a page: core.domainFallback). 302,
@@ -954,11 +961,16 @@ class ApiController {
     const missing = () => res.status(404).header('Content-Type', 'text/plain; charset=utf-8').send('Page introuvable');
     if (!ref || ref.shop.status !== 'active') return missing();
     const site = `https://${host.replace(/:\d+$/, '')}`;
-    // every public file of the pages (photos, videos, the catalogue's pictures, Dellal's photos): Meta downloads them
-    if (page === 'robots.txt') return res.status(200).header('Content-Type', 'text/plain; charset=utf-8').send('User-agent: *\nAllow: /\nAllow: /api/lp/\nAllow: /api/s/*/lp/\nDisallow: /api/\n');
+    // the « no robots » sign (shared › PAGES_ROBOTS_TXT): the photos and videos Meta downloads stay open, the ads' robots
+    // and link previews may read everything
+    if (page === 'robots.txt') return res.status(200).header('Content-Type', 'text/plain; charset=utf-8').header('Cache-Control', 'public, max-age=3600').send(PAGES_ROBOTS_TXT);
+    // the shop's list for AI assistants is gone (3 Dec 2026): it gave any robot every page with its price in one visit
+    if (page === 'llms.txt') return missing();
+    // the wall: a robot that says what it is gets no home, no website, no page
+    if (pageVisitor(req.headers['user-agent']) === 'robot') return robotNo(res);
     const shop = intake(ref);
     if (!page) {
-      // the boutique's website (Landing pages › Website) once it is published; else the simple list of its pages below.
+      // the boutique's website (Landing pages › Website) once it is published; else only its name (below).
       // ?lang=fr / ?lang=en: the same page in another of the site's languages. A service's site (Rendez-vous): ?s=<id>
       // chooses a session in the booking form, ?err=… says why the last booking was refused, ?billet=… is a ticket.
       const api = `${site}/api${ref.shop.primary ? '' : `/s/${ref.shop.slug}`}`;
@@ -975,13 +987,15 @@ class ApiController {
           bookUrl: `${api}/site/book`, ...(err ? { err } : {}), ...(pick ? { pick } : {}), ...(billet ? { ticket: billet } : {}),
         })
         .catch(() => null);
-      // a ticket carries a person's name: never kept by a cache
-      if (w?.html) return sendText(req, res.status(200).header('Content-Type', 'text/html; charset=utf-8').header('Cache-Control', billet || err ? 'private, no-store' : 'public, max-age=60'), w.html);
+      // a ticket carries a person's name: never kept by a cache; the rest kept by the visitor's own browser only (the
+      // wall answers robots differently: never one shared copy for everyone)
+      if (w?.html) return sendText(req, res.status(200).header('Content-Type', 'text/html; charset=utf-8').header('Cache-Control', billet || err ? 'private, no-store' : 'private, max-age=60'), w.html);
     }
-    if (!page || page === 'llms.txt') {
+    if (!page) {
+      // no website: the shop's name only (its title line in landing.llms), never the list of its pages
       const r: any = await this.core.call(shop, 'landing.llms', await this.core.systemSession(shop), { site, pagesBase: `${site}/` });
-      if (page === 'llms.txt') return sendText(req, res.status(200).header('Content-Type', 'text/plain; charset=utf-8').header('Cache-Control', 'public, max-age=3600'), r.text);
-      return sendText(req, res.status(200).header('Content-Type', 'text/html; charset=utf-8').header('Cache-Control', 'public, max-age=300'), storeIndexHtml(r.text));
+      const name = (String(r.text).match(/^# (.+)$/m)?.[1] ?? 'Boutique').trim();
+      return sendText(req, res.status(200).header('Content-Type', 'text/html; charset=utf-8').header('Cache-Control', 'private, max-age=300'), storeHomeHtml(name));
     }
     return this.sendLanding(shop, page, req, res, { api: `${site}/api${ref.shop.primary ? '' : `/s/${ref.shop.slug}`}`, url: `${site}/${page}` });
   }
@@ -1002,15 +1016,14 @@ class ApiController {
     return toOwnPage(res, to);
   }
 
-  /** /api/s/<store>/llms.txt: a shop's pages for AI assistants (the platform's /llms.txt links to every shop's). */
+  /**
+   * /api/s/<store>/llms.txt: a shop's pages for AI assistants until 3 Dec 2026 — every live page with its price, for any
+   * robot. Closed with the pages' other robot locks (shared › pageshield.ts): « not found », as for a shop without pages.
+   */
   @Public()
   @Get('s/:store/llms.txt')
-  async storeLlms(@Param('store') store: string, @Req() req: { headers: Record<string, string | undefined> }, @Res() res: any) {
-    const ref = await this.publicShop(store).catch(() => null);
-    if (!ref || ref.shop.demo) return res.status(404).header('Content-Type', 'text/plain; charset=utf-8').send('Boutique introuvable');
-    const shop = intake(ref);
-    const r: any = await this.core.call(shop, 'landing.llms', await this.core.systemSession(shop), { site: this.core.landingBase() });
-    return sendText(req, res.status(200).header('Content-Type', 'text/plain; charset=utf-8').header('Cache-Control', 'public, max-age=3600'), r.text);
+  storeLlms(@Res() res: any) {
+    return res.status(404).header('Content-Type', 'text/plain; charset=utf-8').header('Cache-Control', 'no-store').send('Introuvable');
   }
 
   // ---------------------------------------------------------------- passwords: one account, every store
@@ -1630,6 +1643,8 @@ class ApiController {
   // ---------------------------------------------------------------- landing pages (public, no login)
   /** The page of one product: a single small HTML file (no app bundle), never cached (it carries a fresh challenge). */
   private async sendLanding(ref: ShopRef, slug: string, req: { url?: string; headers: Record<string, string | undefined> }, res: any, own?: { api: string; url: string }) {
+    // the wall (shared › pageVisitor): a robot that says what it is gets no page — the ads' robots always get it
+    if (pageVisitor(req.headers['user-agent']) === 'robot') return robotNo(res);
     // on the shop's own domain (own), a page that is not there (an old link, a page taken offline) leads to its home
     const missing = () => {
       const to = own ? core.domainFallback(`/${slug}`) : null;
@@ -1660,7 +1675,9 @@ class ApiController {
       if (visitor && !had) res.header('Set-Cookie', visitorCookie(visitor));
       // the main photo asked for as soon as these headers arrive, before the page itself
       if (r.link) res.header('Link', r.link);
-      return sendText(req, res, r.html);
+      // the page's text scrambled for this one visit (shared › shieldPage): a robot reading it gets the name and the main
+      // photo, never the price, the offers, the delivery prices, the pixel or the description; browsers show it as before
+      return sendText(req, res, shieldPage(r.html));
     } catch (e: any) {
       // no such page, or landing pages not in the shop's plan
       if (e instanceof core.AppError && (e.code === 'not_found' || e.code === 'forbidden')) return missing();
@@ -1744,21 +1761,22 @@ class ApiController {
     return { landing: !!this.core.landingHost() && hostOf(req) === this.core.landingHost() };
   }
 
-  /** /llms.txt (Caddy sends it here): shop #1 and its live landing pages, for AI assistants (cached an hour). */
+  /**
+   * /llms.txt (Caddy sends it here): until 3 Dec 2026, shop #1's live pages with their prices and a link to every other
+   * shop's list — the whole platform's catalogue for any robot. Closed with the pages' other robot locks
+   * (shared › pageshield.ts, the owner: « I don't want any page to give information »): « not found ».
+   */
   @Public()
   @Get('llms.txt')
-  async llmsTxt(@Req() req: { headers: Record<string, string | undefined> }, @Res() res: any) {
-    const p = await this.core.primary();
-    const r: any = await this.core.call(p, 'landing.llms', await this.core.systemSession(p), { site: this.core.landingBase() });
-    // the other shops of the server: each one's own list (its pages, prices, descriptions)
-    const others = [];
-    for (const s of await core.loadShops(this.core.t)) {
-      if (s.primary || s.demo || s.status !== 'active') continue;
-      const ref = await this.core.shop({ id: s.id });
-      if (ref && !ref.status.locked) others.push(`- [${s.name.replace(/[[\]\\]/g, '')}](${this.core.landingBase()}/api/s/${s.slug}/llms.txt)`);
-    }
-    const text = others.length ? `${r.text.trimEnd()}\n\n## Boutiques\n\n${others.join('\n')}\n` : r.text;
-    return sendText(req, res.status(200).header('Content-Type', 'text/plain; charset=utf-8').header('Cache-Control', 'public, max-age=3600'), text);
+  llmsTxt(@Res() res: any) {
+    return res.status(404).header('Content-Type', 'text/plain; charset=utf-8').header('Cache-Control', 'no-store').send('Introuvable');
+  }
+
+  /** go.<domain>/robots.txt (Caddy sends it here): the pages' « no robots » sign, the same as every shop's own domain. */
+  @Public()
+  @Get('pages-robots.txt')
+  pagesRobots(@Res() res: any) {
+    return res.status(200).header('Content-Type', 'text/plain; charset=utf-8').header('Cache-Control', 'public, max-age=3600').send(PAGES_ROBOTS_TXT);
   }
 
   /** Communes of a wilaya, [French name, Arabic name] (asked when the customer picks a wilaya; cached a month). */

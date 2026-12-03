@@ -91,7 +91,8 @@
 		import server
 	}
 
-	# for AI assistants: the shop and its landing pages (made by the server); no ai-catalog.json (a 404, not the app's page)
+	# the list for AI assistants: closed since 3 Dec 2026 (the server answers « not found »: it gave any robot every page
+	# with its price); no ai-catalog.json either (a 404, not the app's page)
 	handle /llms.txt {
 		rewrite * /api/llms.txt
 		import server
@@ -204,20 +205,17 @@ go.{$DOMAIN} {
 		rewrite * /api/s/{re.page.1}/{re.page.2}
 		import server
 	}
+	# the list for AI assistants: closed since 3 Dec 2026 (the server answers « not found »)
 	handle /llms.txt {
 		rewrite * /api/llms.txt
 		import server
 	}
-	# the planned posts' photos and videos, and the product photos Dellal sends, stay open to robots: Meta fetches them
+	# the pages' « no robots » sign, made by the server (the same as every shop's own domain: shared › PAGES_ROBOTS_TXT).
+	# The planned posts' photos and videos, and the product photos Dellal sends, stay open to robots: Meta fetches them
 	# from there (a story's video is refused from a site whose robots.txt closes it)
 	handle /robots.txt {
-		respond "User-agent: *
-Allow: /
-Allow: /api/lp/pic/
-Allow: /api/lp/vid/
-Allow: /api/lp/dp/
-Disallow: /api/
-" 200
+		rewrite * /api/pages-robots.txt
+		import server
 	}
 	# anything else (the home, the app's addresses, its server): the platform's site, which decides
 	handle {

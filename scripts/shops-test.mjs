@@ -2,7 +2,7 @@
 // test mailbox of scripts/smtp-sink.cjs): accounts (one e-mail, one password, every store of the person), the control
 // room (two-step login, new stores and their owner's invitation, plans, limits, payments and receipts, sign-ups,
 // messages, reminders), « Créer ma boutique », « Ajouter une boutique », the store picker, the owner's rights, stores
-// never seeing each other's data, landing pages and llms.txt per store, own domains, deleting a store.
+// never seeing each other's data, landing pages per store (closed to robots), own domains, deleting a store.
 //   API=http://localhost:3000/api MAILS_DIR=/tmp/mails DATABASE_URL=… REDIS_URL=… node scripts/shops-test.mjs
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -445,20 +445,22 @@ await section('Stores never see each other’s data', async () => {
   ok('neither another store nor shop #1 sees them');
 });
 
-await section('Landing pages and llms.txt of a store', async () => {
+await section('Landing pages of a store, closed to robots (3 Dec 2026)', async () => {
   await rpc(ctx.owner1.token, 'landing.save', { productId: ctx.product, slug: 'bague-argent', title: 'خاتم فضة', color: '#0f766e', price: 4500, description: 'خاتم فضة عيار 925' });
+  const { landingPrice, unshieldPage } = require('@pilotix/shared');
   let page = await fetch(`${API}/s/${ctx.owner1.slug}/bague-argent`);
   const html = await page.text();
   assert.equal(page.status, 200);
-  assert.ok(html.includes('خاتم فضة'));
-  ok('the page at <site>/<store>/<page>');
-  page = await fetch(`${API}/s/${ctx.owner1.slug}/llms.txt`);
-  const llms = await page.text();
-  assert.equal(page.status, 200);
-  assert.ok(llms.includes(`# ${ctx.owner1.name}`) && llms.includes(`/${ctx.owner1.slug}/bague-argent`), llms.slice(0, 200));
-  ok('the store’s llms.txt lists its page');
-  assert.ok((await (await fetch(`${API}/llms.txt`)).text()).includes(`/api/s/${ctx.owner1.slug}/llms.txt`));
-  ok('the platform’s llms.txt links the store’s');
+  assert.ok(html.includes('خاتم فضة'), 'its name stays for the link previews');
+  assert.ok(!html.includes(landingPrice(4500)) && !html.includes('عيار 925'), 'robots reading the page get neither its price nor its description');
+  assert.ok(unshieldPage(html).includes(landingPrice(4500)) && unshieldPage(html).includes('عيار 925'), 'a browser shows both');
+  ok('the page at <site>/<store>/<page>: its price and description only in a browser');
+  page = await fetch(`${API}/s/${ctx.owner1.slug}/bague-argent`, { headers: { 'User-Agent': 'python-requests/2.31.0' } });
+  assert.equal(page.status, 403);
+  ok('a robot that says what it is gets no page');
+  assert.equal((await fetch(`${API}/s/${ctx.owner1.slug}/llms.txt`)).status, 404);
+  assert.equal((await fetch(`${API}/llms.txt`)).status, 404);
+  ok('no list of the store’s pages and prices for AI assistants, neither the store’s nor the platform’s');
 });
 
 // ---------------------------------------------------------------- archives

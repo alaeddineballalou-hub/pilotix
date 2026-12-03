@@ -90,8 +90,9 @@ r = await get('/domain-check?domain=no-such-shop.example');
 check(r.status === 404, 'no HTTPS certificate for a domain no shop has', r.status);
 r = await get(`/domain-check?domain=direct.${new URL(SITE).hostname}`);
 check(r.status === 200, 'the backup door (direct.<site>, without Cloudflare) may get its HTTPS certificate', r.status);
+// the list of the pages and their prices for AI assistants is closed (3 Dec 2026: robots read the whole shop in it)
 r = await get('/llms.txt');
-check(r.status === 200 && /^# /.test(r.text), 'llms.txt for AI assistants', r.text.slice(0, 80));
+check(r.status === 404, 'no llms.txt (the pages and their prices are not listed for robots)', r.status);
 // the demo lives only in the Pilotix artifact (25 Nov 2026): the live site has no demo door any more
 r = await get('/auth/demo');
 check(r.status === 404, 'no demo door on the live site (the demo is only in the Pilotix artifact)', r.status);

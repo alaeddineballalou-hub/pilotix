@@ -2,14 +2,17 @@
 // database, whose site is http://localhost:3010 (PUBLIC_URL, pilotix.online) and whose pages live at
 // http://127.0.0.1:3010 (LANDING_URL, go.pilotix.online). Checks: the server turns the pages' address on once it
 // answers there, a page served there calls that address, the old addresses at the site move there (what followed them
-// kept), the links the app shows and the lists for AI assistants use it, and its certificate is allowed.
+// kept), the links the app shows use it, and its certificate is allowed. Since 3 Dec 2026 the page's text is scrambled
+// for robots (shared › shieldPage): its own address is read in the page as a browser puts it back (unshieldPage).
 //   DATABASE_URL=… REDIS_URL=… JWT_SECRET=… node scripts/landing-host-test.mjs   (after npm run seed:demo)
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const { unshieldPage } = createRequire(import.meta.url)(join(ROOT, 'packages/shared/dist/index.js'));
 const PORT = 3010;
 const SITE = `http://localhost:${PORT}`;
 // another name of this machine (PAGES_URL: a name of /etc/hosts, to check the road of LANDING_CHECK_VIA too)
@@ -86,8 +89,10 @@ try {
 
   // served at its own address: it calls that address, and names it as its own
   const page = await fetch(`${PAGES}/api/s/${store}/${slug}?fbclid=abc`);
-  const html = await page.text();
-  assert.equal(page.status, 200, html.slice(0, 200));
+  const sent = await page.text();
+  assert.equal(page.status, 200, sent.slice(0, 200));
+  assert.ok(!sent.includes(`${PAGES}/api/lp/${slug}/order`), 'robots reading the page get none of its settings');
+  const html = unshieldPage(sent);
   assert.ok(html.includes(`${PAGES}/api/lp/${slug}/order`), 'the page posts its orders to the pages’ address');
   assert.ok(!html.includes(`${SITE}/api/`), 'the page calls the app’s site');
   assert.ok(html.includes(`${PAGES}/${store}/${slug}`), 'the page names its own address');
@@ -109,10 +114,16 @@ try {
   assert.equal((await fetch(`${PAGES}/api/s/${store}/nexiste-pas-${run}`)).status, 404);
   ok('at the pages’ address: the first addresses open, unknown pages are 404');
 
-  // the lists for AI assistants link the pages at their address
-  const llms = await (await fetch(`${SITE}/api/llms.txt`)).text();
-  assert.ok(llms.includes(`${PAGES}/${store}/${slug}`), llms.slice(0, 300));
-  ok('llms.txt links the pages at their address');
+  // the list for AI assistants is closed (3 Dec 2026: every page with its price, for any robot); the pages' « no robots »
+  // sign closes them to robots, only the photos and videos Meta downloads stay open
+  assert.equal((await fetch(`${SITE}/api/llms.txt`)).status, 404);
+  const robots = await (await fetch(`${PAGES}/api/pages-robots.txt`)).text();
+  assert.match(robots, /User-agent: \*\n(?:Allow: \/api\/[^\n]+\n)+Disallow: \/\n/);
+  // a robot that says what it is gets no page; Meta's robot gets it
+  const as = (ua) => fetch(`${PAGES}/api/s/${store}/${slug}`, { headers: { 'User-Agent': ua } });
+  assert.equal((await as('Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)')).status, 403);
+  assert.equal((await as('facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)')).status, 200);
+  ok('no list for AI assistants, a « no robots » sign, robots refused, Meta’s robot served');
 
   // the pages' address may get its certificate; other names do not
   assert.equal((await fetch(`${SITE}/api/domain-check?domain=${new URL(PAGES).hostname}`)).status, 200);

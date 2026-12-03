@@ -659,8 +659,10 @@ export async function landingPage(ctx: Ctx, slug: string, o: HtmlOpts): Promise<
 }
 
 /**
- * /llms.txt: the shop for AI assistants and search agents (llmstxt.org) — a title, one line about the shop, and a link
- * to every live landing page with its price and the start of its description.
+ * The shop in short (llmstxt.org's shape) — a title, one line about the shop, and a link to every live landing page with
+ * its price and the start of its description. Served as /llms.txt for AI assistants until 3 Dec 2026, now never given
+ * out (the owner: « I don't want any page to give information »; shared › pageshield.ts): the server reads only its
+ * title line, the name on a shop's home.
  */
 export async function landingLlms(db: Db, site: string, pagesBase?: string): Promise<string> {
   const base = pagesBase ?? `${site}/${await landingStore(db)}/`;
