@@ -159,6 +159,9 @@ button.pxn-tr:focus-visible { outline: 2px solid #F7A823; outline-offset: -2px; 
 .pxn-views button.swap b { color: #C77700; }
 .pxn-swapto { display: block; font-size: 12px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pxn-swapto .old { color: var(--coral); }
+.pxn-swapc h3 { margin: 0 0 6px; }
+.pxn-swapc p { margin: 4px 0 0; }
+.pxn-swapc .small { margin-top: 10px; line-height: 1.45; }
 .pxn-swapn b { font-family: var(--f-display); font-size: 26px; font-weight: 700; color: #C77700; }
 .pxn-views button { all: unset; box-sizing: border-box; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .pxn-views button > span { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800; color: var(--muted); }

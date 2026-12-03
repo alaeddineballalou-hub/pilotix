@@ -902,7 +902,7 @@ export function PhoneAnnule({ onTable, start, showLastCall }: { onTable?: () => 
 function SwapStats({ n: count, fees, label }: { n: number; fees: number | null; label?: string | null }) {
   const { t } = useTranslation();
   return (
-    <section className="pxn-card">
+    <section className="pxn-card pxn-swapc">
       <h3>{t('orders.ph.swapped')}</h3>
       <p className="pxn-swapn">
         <b className="ltr">{n(count)}</b> · {label ?? t('orders.ph.per.sinceStart')}
