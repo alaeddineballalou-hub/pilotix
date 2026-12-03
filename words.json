@@ -572,8 +572,20 @@
    "words": "Server errors kept 30 days with the version: see what last night's update broke"
   },
   "S-15e": {
-   "hash": "c023b36a0a18",
-   "words": "Screen errors show the real code line, the last 10 steps and « Copier pour Claude »"
+   "hash": "b5b89d6ed7a3",
+   "words": "Screen errors show the real code line, last 10 steps, « Copier pour Claude » (in 3 steps)"
+  },
+  "S-15e1": {
+   "hash": "4080e6b87989",
+   "words": "Screen errors show the page, device and last 10 steps, with « Copier pour Claude »"
+  },
+  "S-15e2": {
+   "hash": "e25eb224c632",
+   "words": "Screen errors show the real line of code (the code map stays private on the server)"
+  },
+  "S-15e3": {
+   "hash": "33e1581fa968",
+   "words": "Chrome extension errors reach the Doctor too; the phone app part waits for your yes"
   },
   "R-06": {
    "hash": "6ecc33f047c0",
