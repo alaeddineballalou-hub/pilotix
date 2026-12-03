@@ -552,8 +552,8 @@
    "words": "Server sends database changes to Backblaze every 5 min; turned on only with your yes"
   },
   "S-07a3": {
-   "hash": "4f84dc56835a",
-   "words": "Alert if the Backblaze copy is late; restore retested: back in 2 h, 15 min lost at most"
+   "hash": "d2e2f5d1dc96",
+   "words": "Alert if Backblaze copies are late or off; restore retested: back in 2 h, 15 min lost max"
   },
   "S-15a": {
    "hash": "6318fc0fc1ac",
