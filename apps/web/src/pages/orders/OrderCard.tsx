@@ -1,6 +1,6 @@
 import { OrderNotes } from './OrderNotes';
 // The order card of the original app: a drawer on the right with Client, Produits, Livraison, Historique and every action.
-import { API_COURIER_KINDS, canSetFollow, CANCEL_REASONS, CONF_NEEDS_WHY, WHY_MIN_WORDS, whyOk, CONF_DONE_BAD, CONF_TONE, FAKE_REASONS, CONF_NEEDS_DATE, CONF_NEEDS_REASON, ConfStatus, FAIL_REASONS, FOLLOW_FINAL, FOLLOW_STATUSES, FollowStatus, Order, ORDER_LIMITS, OrderEvent, RETURN_REASONS, CONF_CONFIRMED, FOLLOW_DELIVERED } from '@pilotix/shared';
+import { API_COURIER_KINDS, canSetFollow, CANCEL_REASONS, CONF_NEEDS_WHY, WHY_MIN_WORDS, whyOk, CONF_DONE_BAD, CONF_TONE, FAKE_REASONS, CONF_NEEDS_DATE, CONF_NEEDS_REASON, ConfStatus, FAIL_REASONS, FOLLOW_FINAL, FOLLOW_STATUSES, FollowStatus, Order, ORDER_LIMITS, OrderEvent, RETURN_REASONS, CONF_CONFIRMED, FOLLOW_DELIVERED, SUB_SWAP_OUT } from '@pilotix/shared';
 import { WhyBox } from '../confirmation/WhyBox';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useEffect, useMemo, useState } from 'react';
@@ -266,7 +266,8 @@ function Body({ o, events, onClose }: { o: Order; events?: OrderEvent[]; onClose
         {o.companyId ? t('orders.card.changeCompany') : t('orders.card.chooseCompany')}
       </button>,
     );
-  if (has('suivi', 'depot') && apiKind && !sent && o.confStatus === 'confirmed' && rightOn('act:orders.send'))
+  // (a « Swappé » order: its parcel went to another customer, there is nothing to send — the server refuses it too)
+  if (has('suivi', 'depot') && apiKind && !sent && o.confStatus === 'confirmed' && o.subStatus !== SUB_SWAP_OUT && rightOn('act:orders.send'))
     actions.push(
       <button key="send" className="btn small ok" disabled={busy} onClick={send}>
         {t('orders.card.sendTo', { name: company!.name })}
@@ -541,8 +542,20 @@ function Body({ o, events, onClose }: { o: Order; events?: OrderEvent[]; onClose
           )}
           <dt>{t('orders.card.tracking')}</dt>
           <dd>
-            <CopyCode code={trackOf(o)} />
+            {/* « Swappé »: the tracking its parcel had at the company (the order itself lost it with the parcel) */}
+            <CopyCode code={o.swapOut?.tracking ?? trackOf(o)} />
           </dd>
+          {o.swapOut?.toRef && (
+            <>
+              <dt>{t('orders.card.swapTo')}</dt>
+              <dd>
+                <button type="button" className="linkish ltr" onClick={() => o.swapOut?.toId && openOrder(o.swapOut.toId)}>
+                  {o.swapOut.toRef}
+                  {o.swapOut.toTracking ? ` · ${o.swapOut.toTracking}` : ''}
+                </button>
+              </dd>
+            </>
+          )}
           {o.extStatus && (
             <>
               <dt>{t('orders.card.extStatus')}</dt>

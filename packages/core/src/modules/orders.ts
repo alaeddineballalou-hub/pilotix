@@ -1,4 +1,4 @@
-import { CONF_MANAGERS, DELIVERY_TEAM, isLivreurOnly, isShopManager, isShopOwner, ORDER_LIMITS, ORDER_STAFF, ORDER_TEAM, PARCEL_TEAM } from '@pilotix/shared';
+import { CONF_MANAGERS, DELIVERY_TEAM, isLivreurOnly, isShopManager, isShopOwner, ORDER_LIMITS, ORDER_STAFF, ORDER_TEAM, PARCEL_TEAM, type SwapOut } from '@pilotix/shared';
 import {
   API_COURIER_KINDS,
   canSetConf,
@@ -2374,6 +2374,7 @@ function orderExtraProcs() {
       if (shopMoney(ctx)) return r;
       return {
         ...r,
+        swapped: { ...r.swapped, fees: null },
         returns: { ...r.returns, fees: null, swapFees: null, companies: r.returns.companies.map((c) => ({ ...c, fees: null, swapFees: null })) },
       };
     }),
@@ -2394,6 +2395,16 @@ function orderExtraProcs() {
       for (const r of rows)
         out[String(num(r.id))] = { ...lostKind(String(r.s), r.note, r.came), note: teamNote(r.note), asked: CONF_NEEDS_WHY.includes(r.s) && !AUTO_NO_ANSWER.test(r.note ?? '') };
       return out;
+    }),
+    /** Annulé › Swappés: each order's old tracking, the order that got its parcel, its swap fee (the shop's money only). */
+    'orders.swapsOut': proc([...ORDER_STAFF], z.object({ ids: z.array(id).max(500) }), async (ctx, i) => {
+      if (!i.ids.length || noOrderAccess(ctx)) return {} as Record<string, SwapOut>;
+      const own = onlyOwnDeliveries(ctx);
+      const ok = await ctx.db.query(
+        `SELECT o.id FROM orders o WHERE o.id = ANY($1)${own ? ' AND o.livreur_id = $2' : ''}${andSql(listScopeSql(ctx))}`,
+        own ? [i.ids, ctx.session.profile.id] : [i.ids],
+      );
+      return swapsOut(ctx.db, ok.map((r: any) => num(r.id)), shopMoney(ctx));
     }),
     /** The reason given for these orders: why they were cancelled at the confirmation (conf) or came back (back). */
     'orders.reasons': proc(null, z.object({ ids: z.array(id).max(500), of: z.enum(['conf', 'back']) }), async (ctx, i) => {
@@ -2522,6 +2533,28 @@ export const shopMoney = (ctx: Ctx) => agencyOf(ctx) === null && isShopOwner(ctx
  *  its status changed, like their lists (statusday.ts), and the delivery rates are Suivi › Statistiques': out of every
  *  parcel whose delivery ended in the period — delivered, returned, swapped or lost (the owner's rule, 30 Nov 2026). */
 /** `team`: Commandes › Annulé's numbers follow its lists (an agent manager: his team's orders, listScopeSql). */
+/**
+ * Orders whose parcel their company gave to another customer (« Annulé · swappé », the owner's rule, 3 Dec 2026: « it
+ * goes back to returned but under swappé »): the tracking each had (kept on its swap step: the order itself lost it), the
+ * order that got the parcel and its tracking now, and the swap fee counted on it (`money`: else null).
+ */
+export async function swapsOut(db: Db, ids: number[], money: boolean): Promise<Record<string, SwapOut>> {
+  const out: Record<string, SwapOut> = {};
+  if (!ids.length) return out;
+  const rows = await db.query(
+    `SELECT o.id, ${swapFeeSql()} AS fee, s.data->>'tracking' AS tracking, b.id AS to_id, b.ref AS to_ref, b.tracking AS to_tracking
+       FROM orders o
+       LEFT JOIN LATERAL (SELECT e.data FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.data->>'swap_to' IS NOT NULL
+                          ORDER BY e.at DESC, e.id DESC LIMIT 1) s ON true
+       LEFT JOIN orders b ON b.id = (s.data->>'swap_to')::bigint
+      WHERE o.id = ANY($1) AND o.follow_status = 'cancelled' AND o.sub_status = 'annule_swappe'`,
+    [ids],
+  );
+  for (const r of rows)
+    out[String(num(r.id))] = { tracking: r.tracking ?? null, toId: numOrNull(r.to_id), toRef: r.to_ref ?? null, toTracking: r.to_tracking ?? null, fee: money ? num(r.fee) : null };
+  return out;
+}
+
 export async function cancelReport(ctx: Ctx, i: { from: string; to: string }, team = false) {
   const scope = andSql(team ? listScopeSql(ctx) : rowScopeSql(ctx));
   const C = await ctx.db.query(
@@ -2578,6 +2611,13 @@ export async function cancelReport(ctx: Ctx, i: { from: string; to: string }, te
      WHERE x.done_at >= $1 AND x.done_at < $2 GROUP BY 1, 2, 3, 4`,
     [i.from, i.to],
   );
+  // the parcels their company gave to another customer (« Swappés »), on the day of the swap — Annulé's third list
+  const SW = await ctx.db.query(
+    `SELECT count(*)::int AS n, coalesce(sum(${swapFeeSql()}), 0) AS fees FROM sales o
+      WHERE o.follow_status = 'cancelled' AND o.sub_status = 'annule_swappe' AND ${followChangedHintSql('o', '$1', '$2')}
+        AND ${cancelDaySql('o')} >= $1 AND ${cancelDaySql('o')} < $2${scope}`,
+    [i.from, i.to],
+  );
   // (the swaps' fees: Bilan des livraisons, on the swap day)
   const d = await deliveredReport(ctx, i, 'sales', team);
   type Co = { companyId: number | null; name: string; kind: string | null; returns: number; delivered: number; done: number; fees: number; swaps: number; swapFees: number };
@@ -2620,6 +2660,8 @@ export async function cancelReport(ctx: Ctx, i: { from: string; to: string }, te
     .map((c) => ({ companyId: c.companyId, name: c.name, kind: c.kind, returns: c.returns, delivered: c.delivered, rate: share(c.returns, c.done), fees: c.fees, swaps: c.swaps, swapFees: c.swapFees }))
     .sort((a, b) => b.returns - a.returns);
   return {
+    /** « Swappés »: nothing comes back to the depot; what they cost is their swap fee */
+    swapped: { n: num(SW[0]?.n), fees: num(SW[0]?.fees) as number | null },
     conf: { n: C.length, amount, confirmed, rate: rate(C.length, confirmed), byStatus, reasons: topReasons(C as any), kinds: lostKinds(C), agents },
     returns: {
       n: B.length,
@@ -2706,7 +2748,8 @@ export const ordersProcs = {
       const sw = (await ctx.db.query(`SELECT ${swapFeeSql()} AS fee, (SELECT e.data->>'swap_same' FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.data->>'swap_to' IS NOT NULL ORDER BY e.at DESC, e.id DESC LIMIT 1) AS same FROM orders o WHERE o.id = $1`, [id]))[0];
       if (num(sw?.fee) > 0) courierFees = { delivery: null, ret: null, weight: 0, weightRet: 0, kg: null, declaredKg: declared, exact: false, swap: { fee: num(sw.fee), same: sw.same === 'true' } };
     }
-    return { ...o, pay: await payOf(ctx.db, o), courierFees };
+    const swapOut = o.followStatus === 'cancelled' && o.subStatus === 'annule_swappe' ? ((await swapsOut(ctx.db, [id], true))[String(id)] ?? null) : null;
+    return { ...o, pay: await payOf(ctx.db, o), courierFees, swapOut };
   }),
   'orders.events': proc(null, z.object({ id }), async (ctx, { id }) => {
     const o = await getOrder(ctx, id);

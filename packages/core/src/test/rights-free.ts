@@ -52,7 +52,7 @@ export const FREE_ACTIONS: readonly string[] = [
   'orders.deliveredReport', 'orders.events', 'orders.formData', 'orders.get', 'orders.lastChange', 'orders.list',
   'orders.logCall', 'orders.lookups', 'orders.lostWhy', 'orders.next', 'orders.note', 'orders.origin', 'orders.quote', 'orders.reasons',
   'orders.reorderLink',
-  'orders.setFollow', 'orders.setSub', 'orders.setTracking', 'orders.sync', 'orders.uiMeta', 'orders.undo',
+  'orders.setFollow', 'orders.setSub', 'orders.setTracking', 'orders.swapsOut', 'orders.sync', 'orders.uiMeta', 'orders.undo',
   'orders.undoMany', 'orders.update',
   'parcel.changeSync', 'parcel.info',
   'pay.answer', 'pay.mine', 'pay.noPlan', 'pay.planChoices', 'pay.rows', 'pay.teamPlans',

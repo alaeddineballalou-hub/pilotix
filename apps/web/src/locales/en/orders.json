@@ -27,7 +27,8 @@
     "rate": "Delivery rate",
     "rateS": "delivered ÷ (delivered + returned)",
     "onWay": "On the way to the depot",
-    "onWayS": "returns not received yet"
+    "onWayS": "returns not received yet",
+    "annuleSw": "{{conf}} at confirmation · {{ret}} returns · {{swap}} swapped"
   },
   "find": {
     "placeholder": "Customer name, phone, ref. PX…, tracking no.",
@@ -439,8 +440,9 @@
     "deleteAsk": "It goes for good, with its history. Only an order that has not left, with no after-sales ticket or claim.",
     "deleteOk": "Yes, delete",
     "deleted": "Order deleted",
-    "feesSwapSame": "swap fee (same wilaya), counted like a return",
-    "feesSwapOther": "swap fee (another wilaya), counted like a return"
+    "feesSwapSame": "swap fee (same wilaya), instead of a return fee",
+    "feesSwapOther": "swap fee (other wilaya), instead of a return fee",
+    "swapTo": "Went to"
   },
   "ph": {
     "per": {
@@ -540,7 +542,8 @@
     "empty": {
       "livre": "No order delivered in this period.",
       "conf": "No order cancelled in this period.",
-      "back": "No return in this period."
+      "back": "No return in this period.",
+      "swap": "No swap in this period."
     },
     "more_one": "Show 1 more",
     "more_other": "Show {{count}} more",
@@ -561,7 +564,14 @@
     "lSwaps_one": "Swap fees · {{count}} swap",
     "lSwaps_other": "Swap fees · {{count}} swaps",
     "recentOnly_one": "The list shows the last 30 days: 1 older order can be found with 5 digits in « All ».",
-    "recentOnly_other": "The list shows the last 30 days: {{count}} older orders can be found with 5 digits in « All »."
+    "recentOnly_other": "The list shows the last 30 days: {{count}} older orders can be found with 5 digits in « All ».",
+    "swapped": "Swapped",
+    "swappedOne": "Swapped",
+    "swapFee": "swap fee {{v}}",
+    "swapFees": "swap fees {{v}}",
+    "swapNoStock": "nothing comes back to the depot",
+    "swapCost": "Swap fees:",
+    "swapHow": "The parcel went to another customer: nothing comes back to the depot, no product goes back into stock. Only the swap fee (50 or 100 DA) is counted, instead of a return fee."
   },
   "ad": {
     "title": "Ad (where the order came from)",

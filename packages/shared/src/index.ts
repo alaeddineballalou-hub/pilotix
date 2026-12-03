@@ -479,6 +479,16 @@ export interface OrderPay {
   ref: string | null;
 }
 
+/** An order whose parcel its company gave to another customer (« Annulé · swappé »): the tracking it had, where the parcel
+ *  went (the order and its tracking now) and the swap fee counted on it (null: not shown to this person). */
+export interface SwapOut {
+  tracking: string | null;
+  toId: number | null;
+  toRef: string | null;
+  toTracking: string | null;
+  fee: number | null;
+}
+
 export interface Order {
   id: number;
   ref: string;
@@ -576,6 +586,8 @@ export interface Order {
    *  its « Surpoids » (Tarifs) on the weight declared; `swap`: its parcel given to another customer — the company's swap
    *  fee (same wilaya or another), counted on this order like a return fee */
   courierFees?: { delivery: number | null; ret: number | null; weight: number; weightRet: number; kg: number | null; declaredKg: number; exact: boolean; byRule?: boolean; swap?: { fee: number; same: boolean } } | null;
+  /** its parcel given to another customer (« Swappé »): its old tracking, and the order that got the parcel (orders.get) */
+  swapOut?: SwapOut | null;
   /** the Meta ad's name (from the ads Pilotix reads), for the ad id in utm */
   adName?: string | null;
   agentName?: string | null;

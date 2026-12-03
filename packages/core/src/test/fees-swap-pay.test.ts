@@ -86,7 +86,7 @@ test('a swapped parcel: its swap fee counts on the order whose customer did not 
   assert.equal(r.swapFee, 100, 'another wilaya: 100 DA');
   assert.equal(r.to.deliveryCost, 400, 'the new order keeps its own delivery price');
   const ev = (await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND kind = 'follow_status' ORDER BY id DESC LIMIT 1`, [a.id]))[0];
-  assert.match(ev.note, /frais d’échange 100 DA \(autre wilaya\), comptés sur PX\d+ comme un retour/);
+  assert.match(ev.note, /frais swap 100 DA \(autre wilaya\), comptés sur PX\d+ à la place des frais de retour/);
   // the old order's card: what the company takes for the swap
   const card: any = await call('orders.get', admin, { id: Number(a.id) });
   assert.deepEqual(card.courierFees?.swap, { fee: 100, same: false });
@@ -100,6 +100,22 @@ test('a swapped parcel: its swap fee counts on the order whose customer did not 
   assert.equal(before.total.netToReceive - after.total.netToReceive, 100);
   const back: any = await call('orders.cancelReport', admin, day);
   assert.ok(back.returns.swapFees >= 100 && back.returns.fees >= back.returns.swapFees);
+  // Annulé › Swappés (the owner, 3 Dec 2026: « it goes back to returned but under swappé »): the old order is counted
+  // there — not in the returns — with its old tracking, where the parcel went and its swap fee; nothing to send again
+  const week = { from: new Date(Date.now() - 7 * 86_400_000).toISOString(), to: day.to };
+  const rep: any = await call('orders.cancelReport', admin, week);
+  assert.ok(rep.swapped.n >= 1 && rep.swapped.fees >= 100, JSON.stringify(rep.swapped));
+  const list: any = await call('orders.list', admin, { follow: ['cancelled'], subStatus: 'annule_swappe', dateField: 'cancel_at', from: week.from, to: week.to, pageSize: 500 });
+  assert.ok(list.rows.some((o: any) => o.id === Number(a.id)), 'in the Swappés list');
+  assert.equal(list.total, rep.swapped.n, 'the tile counts its list');
+  const oldNo = (await db.query(`SELECT data->>'tracking' AS t FROM order_events WHERE order_id = $1 AND data->>'swap_to' IS NOT NULL`, [a.id]))[0].t;
+  const out: any = await call('orders.swapsOut', admin, { ids: [Number(a.id)] });
+  assert.deepEqual(out[String(a.id)], { tracking: oldNo, toId: Number(b.id), toRef: r.to.ref, toTracking: r.to.tracking ?? null, fee: 100 });
+  assert.equal(((await call('orders.get', admin, { id: Number(a.id) })) as any).swapOut.tracking, oldNo);
+  // an agent without the shop's money: no fee
+  assert.equal(((await call('orders.swapsOut', suivi, { ids: [Number(a.id)] })) as any)[String(a.id)]?.fee ?? null, null);
+  const again: any = await call('delivery.send', admin, { ids: [Number(a.id)] });
+  assert.equal(again.results[0]?.ok, false, 'a swapped order is never sent again');
 });
 
 test('a company’s « Alertes »: one or many of its statuses send the order to Suivi › Alertes', async () => {

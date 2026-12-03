@@ -50,7 +50,7 @@ export async function writeSwap(tx: Db, A: any, B: any, w: SwapWrite) {
   const n = w.note ? ` · ${w.note}` : '';
   const viaApi = !!sent;
   // A keeps the swap fee (its own swap step), counted like a return fee everywhere a return fee counts
-  const fee = w.swapFee ? ` · frais d’échange ${w.swapFee} DA (${w.sameWilaya ? 'même wilaya' : 'autre wilaya'}), comptés sur ${A.ref} comme un retour` : '';
+  const fee = w.swapFee ? ` · frais swap ${w.swapFee} DA (${w.sameWilaya ? 'même wilaya' : 'autre wilaya'}), comptés sur ${A.ref} à la place des frais de retour` : '';
   await addEvent(tx, num(A.id), me, 'follow_status', A.follow_status, 'cancelled', `Colis swappé vers ${B.ref}${w.how}${fee}${n}`, {
     swap_to: num(B.id),
     tracking: A.tracking,

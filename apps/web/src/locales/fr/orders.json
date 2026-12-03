@@ -27,7 +27,8 @@
     "rate": "Taux de livraison",
     "rateS": "livrées ÷ (livrées + retournées)",
     "onWay": "En route vers le dépôt",
-    "onWayS": "retours pas encore reçus"
+    "onWayS": "retours pas encore reçus",
+    "annuleSw": "{{conf}} à la confirmation · {{ret}} retours · {{swap}} swappés"
   },
   "find": {
     "placeholder": "Nom du client, téléphone, réf. PX…, n° de suivi",
@@ -439,8 +440,9 @@
     "deleteAsk": "Elle disparaît pour de bon, avec son historique. Seulement une commande qui n’est pas partie, sans ticket SAV ni réclamation.",
     "deleteOk": "Oui, supprimer",
     "deleted": "Commande supprimée",
-    "feesSwapSame": "frais de swap (même wilaya), comptés comme un retour",
-    "feesSwapOther": "frais de swap (autre wilaya), comptés comme un retour"
+    "feesSwapSame": "frais swap (même wilaya), à la place des frais de retour",
+    "feesSwapOther": "frais swap (autre wilaya), à la place des frais de retour",
+    "swapTo": "Parti vers"
   },
   "ph": {
     "per": {
@@ -540,7 +542,8 @@
     "empty": {
       "livre": "Aucune commande livrée sur cette période.",
       "conf": "Aucune commande annulée sur cette période.",
-      "back": "Aucun retour sur cette période."
+      "back": "Aucun retour sur cette période.",
+      "swap": "Aucun swap sur cette période."
     },
     "more_one": "Voir 1 de plus",
     "more_other": "Voir {{count}} de plus",
@@ -561,7 +564,14 @@
     "lSwaps_one": "Frais de swap · {{count}} swap",
     "lSwaps_other": "Frais de swap · {{count}} swaps",
     "recentOnly_one": "La liste montre les 30 derniers jours : 1 commande plus ancienne se trouve avec 5 chiffres dans « Tous ».",
-    "recentOnly_other": "La liste montre les 30 derniers jours : {{count}} commandes plus anciennes se trouvent avec 5 chiffres dans « Tous »."
+    "recentOnly_other": "La liste montre les 30 derniers jours : {{count}} commandes plus anciennes se trouvent avec 5 chiffres dans « Tous ».",
+    "swapped": "Swappés",
+    "swappedOne": "Swappé",
+    "swapFee": "frais swap {{v}}",
+    "swapFees": "frais swap {{v}}",
+    "swapNoStock": "rien ne revient au dépôt",
+    "swapCost": "Frais swap :",
+    "swapHow": "Le colis est parti chez un autre client : rien ne revient au dépôt, aucun produit n’est remis en stock. Seuls les frais swap (50 ou 100 DA) sont comptés, à la place des frais de retour."
   },
   "ad": {
     "title": "Publicité (d’où vient la commande)",

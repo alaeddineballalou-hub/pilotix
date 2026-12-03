@@ -4,7 +4,7 @@
 // list as cards, with a search and a sheet of filters that says how many orders it will show.
 // On a computer the same screen is laid out wide: the road and the period across, the numbers in a column on the left
 // (they stay in view), the cards in a grid on the right; « Tableau » goes back to the big table.
-import { CONF_DONE_BAD, LOST_TYPES, Order, SALES_CHANNELS, WILAYAS, FOLLOW_BACK } from '@pilotix/shared';
+import { CONF_DONE_BAD, LOST_TYPES, Order, SALES_CHANNELS, SUB_SWAP_OUT, WILAYAS, FOLLOW_BACK, type SwapOut } from '@pilotix/shared';
 import { useQueries } from '@tanstack/react-query';
 import { ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -34,7 +34,8 @@ import './phone.css';
 type DRep = Out<'orders.deliveredReport'>;
 type Agg = DRep['total'];
 type CRep = Out<'orders.cancelReport'>;
-type Kind = 'livre' | 'conf' | 'back';
+/** swap: Annulé › Swappés, the orders whose parcel the company gave to another customer (the owner, 3 Dec 2026) */
+type Kind = 'livre' | 'conf' | 'back' | 'swap';
 
 // ---------------------------------------------------------------- the period (one for both pages)
 type PerKey = 'month' | 'lastmonth' | '30d' | '7d' | 'all' | 'custom';
@@ -93,7 +94,10 @@ const activeCount = (f: PF) => (['company', 'wilaya', 'channel', 'agent', 'cashe
 
 function listInput(kind: Kind, range: { from: string; to: string }, f: PF, q: string, size: number): ListFilter {
   const x: ListFilter =
-    kind === 'livre' ? { follow: ['delivered'], dateField: 'delivered_at' } : kind === 'conf' ? { conf: [...CONF_DONE_BAD], dateField: 'conf_at' } : { follow: [...FOLLOW_BACK], dateField: 'cancel_at' };
+    kind === 'livre' ? { follow: ['delivered'], dateField: 'delivered_at' }
+    : kind === 'conf' ? { conf: [...CONF_DONE_BAD], dateField: 'conf_at' }
+    : kind === 'swap' ? { follow: ['cancelled'], subStatus: SUB_SWAP_OUT, dateField: 'cancel_at' }
+    : { follow: [...FOLLOW_BACK], dateField: 'cancel_at' };
   // a search looks at every date
   if (q) x.q = q;
   else {
@@ -109,7 +113,7 @@ function listInput(kind: Kind, range: { from: string; to: string }, f: PF, q: st
   if (kind === 'livre' && f.cashed) x.cashed = f.cashed === 'yes';
   if (kind === 'conf' && f.conf) x.conf = [f.conf as (typeof CONF_DONE_BAD)[number]];
   if (kind === 'back' && f.follow) x.follow = [f.follow];
-  if (kind !== 'livre' && f.reason !== undefined) x.reason = { of: kind, text: f.reason };
+  if ((kind === 'conf' || kind === 'back') && f.reason !== undefined) x.reason = { of: kind, text: f.reason };
   if (kind === 'conf' && f.lt) x.lost = { type: f.lt as NonNullable<ListFilter['lost']>['type'], ...(f.lr ? { reason: f.lr } : {}) };
   x.sort = f.sort === 'amount' ? 'total' : kind === 'livre' ? 'delivered_at' : 'updated_at';
   x.dir = f.sort === 'old' ? 'asc' : 'desc';
@@ -169,7 +173,7 @@ function DoneTiles({ on, per }: { on: 'livrees' | 'annulees'; per: Period }) {
   return (
     <nav className="pxn-ends" aria-label={t('nav.sub.termine')}>
       {tile('livrees', 'checkcircle', t('orders.kpi.livre'), delivered, t('orders.kpi.livreRate', { pct: pct(r && done ? r.returns.delivered / done : null, 1) }), 'ok')}
-      {tile('annulees', 'xcircle', t('orders.kpi.annule'), r ? r.conf.n + r.returns.n : undefined, t('orders.kpi.annuleS', { conf: r?.conf.n ?? 0, ret: r?.returns.n ?? 0 }), 'bad')}
+      {tile('annulees', 'xcircle', t('orders.kpi.annule'), r ? r.conf.n + r.returns.n + r.swapped.n : undefined, t('orders.kpi.annuleSw', { conf: r?.conf.n ?? 0, ret: r?.returns.n ?? 0, swap: r?.swapped.n ?? 0 }), 'bad')}
     </nav>
   );
 }
@@ -826,9 +830,9 @@ export function PhoneAnnule({ onTable, start, showLastCall }: { onTable?: () => 
   const { has } = useSession();
   const wide = !useIsPhone();
   const per = usePeriod();
-  const [view, setView] = useState<'conf' | 'back'>(() => {
+  const [view, setView] = useState<'conf' | 'back' | 'swap'>(() => {
     const last = store.get('orders-ph-view');
-    return start ?? (last === 'back' || last === 'conf' ? last : has('confirmation') ? 'conf' : 'back');
+    return start ?? (last === 'back' || last === 'conf' || last === 'swap' ? last : has('confirmation') ? 'conf' : 'back');
   });
   const [f, setF] = useState<PF>(NO_F);
   const { ref, show } = useShow(f, setF);
@@ -840,18 +844,18 @@ export function PhoneAnnule({ onTable, start, showLastCall }: { onTable?: () => 
   const swap = useSwap();
   const rep = useRpc('orders.cancelReport', per.range);
   const r = rep.data;
-  const pick = (v: 'conf' | 'back') => {
+  const pick = (v: 'conf' | 'back' | 'swap') => {
     setView(v);
     store.set('orders-ph-view', v);
     setF({ ...NO_F, sort: f.sort });
   };
-  const tile = (v: 'conf' | 'back', icon: string, label: string, count: number | undefined, rate: number | null | undefined, rateKey: string) => (
+  const tile = (v: 'conf' | 'back' | 'swap', icon: string, label: string, count: number | undefined, rate: number | null | undefined, rateKey: string, sub?: string) => (
     <button type="button" role="tab" id={`pxn-v-${v}`} aria-selected={view === v} aria-controls="pxn-vp" className={`${v}${view === v ? ' on' : ''}`} onClick={() => pick(v)}>
       <span>
         <Icon name={icon} /> {label}
       </span>
       <b className="ltr">{count === undefined ? '…' : n(count)}</b>
-      <small>{rate !== undefined && rate !== null ? t(rateKey, { pct: pct(rate, 1) }) : per.label ?? t('orders.ph.per.sinceStart')}</small>
+      <small>{sub ?? (rate !== undefined && rate !== null ? t(rateKey, { pct: pct(rate, 1) }) : per.label ?? t('orders.ph.per.sinceStart'))}</small>
     </button>
   );
   return (
@@ -864,6 +868,7 @@ export function PhoneAnnule({ onTable, start, showLastCall }: { onTable?: () => 
       <div className="pxn-views" role="tablist" aria-label={t('orders.kpi.annule')}>
         {tile('conf', 'ban', t('orders.ph.atConf'), r?.conf.n, r?.conf.rate, 'orders.ph.confRate')}
         {tile('back', 'undo', t('orders.ph.returns'), r?.returns.n, r?.returns.rate, 'orders.ph.backRate')}
+        {tile('swap', 'refresh', t('orders.ph.swapped'), r?.swapped.n, null, '', r?.swapped.fees != null ? t('orders.ph.swapFees', { v: da(r.swapped.fees) }) : t('orders.ph.swapNoStock'))}
       </div>
       <div id="pxn-vp" role="tabpanel" aria-labelledby={`pxn-v-${view}`} className="pxn-vp">
         <div className="pxn-side">
@@ -877,16 +882,38 @@ export function PhoneAnnule({ onTable, start, showLastCall }: { onTable?: () => 
           </section>
         ) : view === 'conf' ? (
           <ConfStats r={r.conf} label={per.label} f={f} show={show} />
+        ) : view === 'swap' ? (
+          <SwapStats n={r.swapped.n} fees={r.swapped.fees} label={per.label} />
         ) : (
           <BackStats r={r.returns} label={per.label} f={f} show={show} />
         )}
         </div>
         <div ref={ref} className="pxn-anchor pxn-main">
-          <PhoneList key={view} kind={view} title={view === 'conf' ? t('orders.cancelledConf') : t('orders.ph.listBack')} per={per} f={f} setF={setF} act={view === 'back' ? swap.button : undefined} showLastCall={showLastCall} />
+          <PhoneList key={view} kind={view} title={view === 'conf' ? t('orders.cancelledConf') : view === 'swap' ? t('orders.ph.swapped') : t('orders.ph.listBack')} per={per} f={f} setF={setF} act={view === 'back' ? swap.button : undefined} showLastCall={showLastCall} />
         </div>
       </div>
       {swap.dialogs}
     </div>
+  );
+}
+
+/** Annulé › Swappés' side card: how many parcels went to another customer, their swap fees (the shop's money only), and
+ *  that nothing comes back to the depot for them (the owner, 3 Dec 2026). */
+function SwapStats({ n: count, fees, label }: { n: number; fees: number | null; label?: string | null }) {
+  const { t } = useTranslation();
+  return (
+    <section className="pxn-card">
+      <h3>{t('orders.ph.swapped')}</h3>
+      <p className="pxn-swapn">
+        <b className="ltr">{n(count)}</b> · {label ?? t('orders.ph.per.sinceStart')}
+      </p>
+      {fees !== null && (
+        <p>
+          {t('orders.ph.swapCost')} <b className="ltr">{da(fees)}</b>
+        </p>
+      )}
+      <p className="muted small">{t('orders.ph.swapHow')}</p>
+    </section>
   );
 }
 
@@ -896,7 +923,7 @@ type Company = Out<'orders.lookups'>['companies'][number];
 /** The seller of an order of a list over every seller (an agency's « Tous les vendeurs »). */
 const sellerOf = (o: Order) => (o as { seller?: { id: number; name: string } }).seller;
 
-function OrderRow({ o, kind, coKind, fee, why, lost, act, resp, showLastCall }: { o: Order; kind: Kind; coKind: string | null; fee?: number; why?: string | null; lost?: LostWhy; act?: ReactNode; resp?: Shown; showLastCall?: boolean }) {
+function OrderRow({ o, kind, coKind, fee, why, lost, act, resp, showLastCall, out }: { o: Order; kind: Kind; coKind: string | null; fee?: number; why?: string | null; lost?: LostWhy; act?: ReactNode; resp?: Shown; showLastCall?: boolean; out?: SwapOut }) {
   const { t } = useTranslation();
   // the seller sees his agency on its orders, never its agents
   const who = useAgentName();
@@ -908,6 +935,8 @@ function OrderRow({ o, kind, coKind, fee, why, lost, act, resp, showLastCall }: 
       <span className={`pxn-pill ${o.cashed ? 'ok' : 'wn'}`}>{o.cashed ? t('orders.cashedYes') : t('orders.cashedNo')}</span>
     ) : kind === 'conf' ? (
       <span className={`pxn-pill ${o.confStatus === 'duplicate' ? 'off' : 'bad'}`}>{t(`status.conf.${o.confStatus}`)}</span>
+    ) : kind === 'swap' ? (
+      <span className="pxn-pill wn">{t('orders.ph.swappedOne')}</span>
     ) : (
       <span className={`pxn-pill ${o.followStatus === 'returned' ? 'bad' : 'wn'}`}>{t(`status.follow.${o.followStatus ?? 'returning'}`)}</span>
     );
@@ -924,8 +953,18 @@ function OrderRow({ o, kind, coKind, fee, why, lost, act, resp, showLastCall }: 
           <span>
             <span className="ltr">{o.ref}</span> · {seller && <>{seller.name} · </>}{wilayaName(o.wilayaId)} · {namesOf(o.items)}
           </span>
-          {fee ? <small>{t('orders.ph.fee', { v: da(fee) })}</small> : null}
+          {kind === 'swap' ? out?.fee ? <small>{t('orders.ph.swapFee', { v: da(out.fee) })}</small> : null : fee ? <small>{t('orders.ph.fee', { v: da(fee) })}</small> : null}
         </span>
+        {/* where its parcel went: its old tracking → the order that got it and its tracking now */}
+        {kind === 'swap' && out && (
+          <span className="pxn-swapto">
+            <span className="ltr old">{out.tracking ?? '—'}</span> →{' '}
+            <span className="ltr">
+              {out.toRef ?? '—'}
+              {out.toTracking ? ` · ${out.toTracking}` : ''}
+            </span>
+          </span>
+        )}
         {lost ? (
           <>
             {/* the reason, unless the status already says it (« Faux numéro », « Doublon »…) */}
@@ -1061,6 +1100,8 @@ function PhoneList({ kind, title, per, f, setF, act, showLastCall }: { kind: Kin
   // the courier's fee of each parcel: the store's own team (the seller's money), one shop at a time
   const fees = useRpc('orders.companyFees', { ids }, { enabled: kind === 'livre' && ids.length > 0 && has('confirmation', 'suivi', 'depot') && !agency && !together });
   const why = useReasons(rows, kind, together);
+  // Swappés: each one's old tracking, where its parcel went and its swap fee (one shop at a time)
+  const outs = useRpc('orders.swapsOut', { ids }, { enabled: kind === 'swap' && ids.length > 0 && !together });
   const lost = useLostWhy(rows, kind === 'conf', together);
   // the responsible of each return (one seller at a time)
   const resp = useFaults(rows.map((o) => o.id), kind === 'back' && !together);
@@ -1132,7 +1173,7 @@ function PhoneList({ kind, title, per, f, setF, act, showLastCall }: { kind: Kin
         <ul className={`pxn-cards${list.isFetching && list.isPlaceholderData ? ' busy' : ''}`}>
           {rows.map((o) => (
             <li key={`${sellerOf(o)?.id ?? 0}:${o.id}`}>
-              <OrderRow o={o} kind={kind} coKind={coKind(o.companyId)} fee={fees.data?.[String(o.id)]?.fee} why={why(o)} lost={kind === 'conf' ? lost(o) : undefined} act={act?.(o)} resp={resp(o.id)} showLastCall={showLastCall} />
+              <OrderRow o={o} kind={kind} coKind={coKind(o.companyId)} fee={fees.data?.[String(o.id)]?.fee} why={why(o)} lost={kind === 'conf' ? lost(o) : undefined} act={act?.(o)} resp={resp(o.id)} showLastCall={showLastCall} out={outs.data?.[String(o.id)]} />
             </li>
           ))}
         </ul>
