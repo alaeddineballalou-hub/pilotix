@@ -552,8 +552,8 @@
    "words": "Server sends database changes to Backblaze every 5 min; turned on only with your yes"
   },
   "S-07a3": {
-   "hash": "d2e2f5d1dc96",
-   "words": "Alert if Backblaze copies are late or off; restore retested: back in 2 h, 15 min lost max"
+   "hash": "3acf6761245f",
+   "words": "The Doctor turns red and warns you if the Backblaze copies are late or switched off"
   },
   "S-15a": {
    "hash": "6318fc0fc1ac",
@@ -606,6 +606,10 @@
   "R-13": {
    "hash": "906b728407f7",
    "words": "Measure if a cheaper AI answers Dellal's customers as well; nothing changes for shops"
+  },
+  "S-07a4": {
+   "hash": "c5b5c5072c67",
+   "words": "Restore test on the real Backblaze copies, on your PC: back in 2 h, 15 min lost max"
   }
  },
  "decisions": {
