@@ -157,6 +157,18 @@
 [data-theme='dark'] .svc-swchip.wait { background: rgba(247, 168, 35, .16); color: #FEC84B; }
 .svc-swm .svc-swchip.wait + small { color: var(--muted); white-space: normal; max-width: 150px; }
 .svc-card-s .svc-swwhy { display: block; margin-top: 2px; }
+.svc-swm-in { display: none; }
+/* Suivi › Swap on a smaller screen (≤ 1400 px, a laptop or a tablet): the « Match » column is hidden and its chip goes
+   under ZR's status, so « Continuer dans ZR » stays in view */
+@media (max-width: 1400px) {
+  .svc-tbl th.svc-c-waiting, .svc-tbl td.svc-c-waiting { display: none; }
+  .svc-tbl .svc-swm-in { display: block; flex-basis: 100%; }
+  .svc-tbl .svc-swm small { white-space: normal; }
+}
+/* …and on a narrow laptop (the menu beside it), « Dernier appel » leaves the Swap table too (the phone's cards keep it) */
+@media (max-width: 1250px) {
+  .svc-tbl.svt-swap th.svc-c-since, .svc-tbl.svt-swap td.svc-c-since { display: none; }
+}
 .svc-card-s .svc-swm { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .svc-swhint { margin: 2px 0 12px; padding: 10px 14px; border-radius: 12px; background: rgba(247, 168, 35, .08); border: 1px solid rgba(247, 168, 35, .55); color: var(--ink); font-size: 13px; line-height: 1.45; }
 .svc-dlv { display: inline-flex; align-items: center; gap: 5px; color: #137A3B; font-weight: 700; white-space: nowrap; }
@@ -338,8 +350,7 @@
   .svc-tbl td.svc-c-zr .svc-zr span { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .svc-tbl td.svc-c-zr { min-width: 150px; }
   .svc-tbl td.svc-c-tries { min-width: 140px; }
-  /* Suivi › Swap on a tablet: « Dernier appel » hidden (svc-hide-tb), the order under its chip on two lines if needed */
-  .svc-tbl .svc-swm small { white-space: normal; }
+  /* Suivi › Swap on a tablet: « Dernier appel » hidden too (svc-hide-tb), so both buttons are seen whole */
   .svc-zr { max-width: 250px; }
   .svc-panel { grid-template-columns: 1fr; }
 }

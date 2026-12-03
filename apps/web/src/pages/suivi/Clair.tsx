@@ -340,7 +340,7 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
         : tab === 'resolus'
           ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num' }, { k: 'delivered', l: t('suivi.clair.delivered') }, { k: 'saved', l: t('suivi.clair.savedBy') }, { k: 'problem', l: t('suivi.clair.problem'), cls: 'svc-hide-tb' }, { k: 'since', l: t('confirmation.col.time') }]
           : tab === 'swap'
-            ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'swapwhy', l: t('suivi.clair.zr') }, { k: 'waiting', l: t('suivi.swapZr.matchCol') }, { k: 'since', l: t('confirmation.col.time'), cls: 'svc-hide-tb' }, { k: 'act', l: '' }]
+            ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'swapwhy', l: t('suivi.clair.zr') }, { k: 'waiting', l: t('suivi.swapZr.matchCol') }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
           : tab === 'held'
             ? // Bloqué (2 Dec 2026): its « Livré mais annulé » réclamation, how long it waits, and no swap
               [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'heldclaim', l: t('suivi.clair.heldClaim') }, { k: 'heldwait', l: t('suivi.clair.heldWait'), cls: 'num' }, { k: 'heldlock', l: '' }, { k: 'act', l: '' }]
@@ -448,6 +448,10 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
           <span className="svc-zrc">
             <ZrStatus o={o} text={o.extStatus ?? reason} />
             <SwapWhy x={x} />
+            {/* a smaller screen (≤ 1400 px): the « Match » column is hidden, its chip comes here */}
+            <span className="svc-swm-in">
+              <SwapMatch x={x} />
+            </span>
           </span>
         );
       case 'waiting':
