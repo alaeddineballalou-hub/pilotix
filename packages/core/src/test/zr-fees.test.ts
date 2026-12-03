@@ -90,6 +90,18 @@ test('every wilaya has its own line (Alger too): read as before, nothing more as
   assert.deepEqual(calls, ['GET /delivery-pricing/rates']);
 });
 
+test('a stop desk at 10 DA (ZR has no bureau there: In Guezzam, El M’Ghair) is no stop desk price', async () => {
+  const line = (code: string, p: ReturnType<typeof prices>) => ({ toTerritoryId: `w${code}`, toTerritoryCode: code, toTerritoryLevel: 'wilaya', deliveryPrices: p });
+  fakeZr([oran, line('16', prices(500, 380, 150)), line('54', prices(1600, 10, 250)), line('57', prices(950, 10, 150))]);
+  assert.deepEqual(byWilaya(await zr.fees!(company(107))), {
+    16: [500, 380, 150],
+    31: [800, 500, 300],
+    // home and return stay: only the 10 DA stop desk goes
+    54: [1600, null, 250],
+    57: [950, null, 150],
+  });
+});
+
 test('ZR’s communes cannot be read: the other wilayas still get their prices', async () => {
   fakeZr([oran, local('c1', '1601', prices(500, 400, 250))], () => null, true);
   assert.deepEqual(byWilaya(await zr.fees!(company(106))), { 31: [800, 500, 300] });

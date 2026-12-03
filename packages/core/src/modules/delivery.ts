@@ -148,9 +148,11 @@ const DEFAULT_FEES = (w: number) => {
 async function feesOf(db: Db, companyId: number) {
   const rows = await db.query('SELECT wilaya_id, home, desk, return_fee FROM delivery_fees WHERE company_id = $1', [companyId]);
   const by = new Map(rows.map((r: any) => [num(r.wilaya_id), r]));
+  // a home or stop desk price of 0 is « not that way there » (Confirmation reads it so): « — » in « Tarifs », never « 0 DA »
+  const way = (v: unknown) => (num(v) > 0 ? num(v) : null);
   return WILAYAS.map((name, i) => {
     const r: any = by.get(i + 1);
-    return { wilayaId: i + 1, name, home: r ? num(r.home) : null, desk: r ? num(r.desk) : null, returnFee: r ? num(r.return_fee) : null };
+    return { wilayaId: i + 1, name, home: r ? way(r.home) : null, desk: r ? way(r.desk) : null, returnFee: r ? num(r.return_fee) : null };
   });
 }
 

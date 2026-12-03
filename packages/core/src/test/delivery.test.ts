@@ -336,6 +336,10 @@ test('fees grid and status mapping', async () => {
   const fees: any[] = (await call('delivery.fees', admin, { companyId: man })) as any[];
   assert.equal(fees.length, 69);
   assert.deepEqual(fees[15], { wilayaId: 16, name: 'Alger', home: 350, desk: 250, returnFee: 100 });
+  // no stop desk there (kept as 0, like ZR's In Guezzam): « — », not « 0 DA »
+  await call('delivery.saveFees', admin, { companyId: man, rows: [{ wilayaId: 54, home: 1600, desk: 0, returnFee: 250 }] });
+  const far: any[] = (await call('delivery.fees', admin, { companyId: man })) as any[];
+  assert.deepEqual(far[53], { wilayaId: 54, name: 'In Guezzam', home: 1600, desk: null, returnFee: 250 });
   assert.equal(resolveStatus(ADAPTERS.yalidine.statuses, {}, { status: 'Livré' }), 'delivered');
   assert.equal(resolveStatus(ADAPTERS.yalidine.statuses, { 'Livré': 'returned' }, { status: 'Livré' }), 'returned');
   assert.equal(resolveStatus(ADAPTERS.ecotrack.statuses, {}, { key: 'en_livraison', status: 'En livraison · client absent' }), 'out_for_delivery');

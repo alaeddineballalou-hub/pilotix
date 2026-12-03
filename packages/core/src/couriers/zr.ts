@@ -164,10 +164,14 @@ async function zrWilayas(c: CourierCompany, wilayaId: number) {
   return [...new Set([wilayaId, oldWilaya(wilayaId)])].map((code) => ws.find((t: any) => Number(t.code) === code)).filter((t): t is any => !!t);
 }
 
+/** Under this, a ZR price is no price: ZR puts 10 DA on the stop desk of a wilaya where it has no bureau (In Guezzam,
+ *  El M'Ghair, 2 Dec 2026) — « Tarifs » showed « Stop desk 10 DA » there. Its real prices start at 150 DA (a return). */
+const MIN_REAL_PRICE = 100;
 /** One of a price line's prices (home, pickup-point, return): ZR's price with VAT, else the discounted or plain one. */
 function rateOf(rate: any, type: string): number | null {
   const x = (rate?.deliveryPrices ?? []).find((d: any) => d?.deliveryType === type);
-  return x ? Number(x.priceTtc ?? x.discountedPrice ?? x.price) || null : null;
+  const p = x ? Number(x.priceTtc ?? x.discountedPrice ?? x.price) || null : null;
+  return p !== null && p >= MIN_REAL_PRICE ? p : null;
 }
 /** The price most lines have (a tie: the higher one). */
 function mostCommon(prices: (number | null)[]): number | null {
