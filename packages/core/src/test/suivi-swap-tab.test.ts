@@ -288,6 +288,17 @@ test('ZR’s own « no » wins (the owner, 3 Dec 2026: 16-S9ZRCA7RJ0-ZR in Pilot
   assert.equal((await db.query('SELECT ext_swap_ok FROM orders WHERE id = $1', [a]))[0].ext_swap_ok, true);
   assert.ok((await idsOf('swap')).includes(a), 'ZR’s yes: in Swap');
   assert.equal((await card(a)).allowed, true);
+  // ZR's « no » is about that parcel only: a swap taking it elsewhere forgets it on both orders
+  ok = false;
+  await call('delivery.syncOne', live, { orderId: a });
+  assert.equal((await db.query('SELECT ext_swap_ok FROM orders WHERE id = $1', [a]))[0].ext_swap_ok, false);
+  const b = await waitingLike(a);
+  const total = Math.round(Number((await db.query('SELECT total FROM orders WHERE id = $1', [b]))[0].total));
+  await db.query(`UPDATE orders SET phone = '0661000555', phone2 = NULL WHERE id = $1`, [b]);
+  const moved = await as(EMAILS.suivi, zrSays(() => 'Confirmé au bureau · Ne répond pas 3', () => ({ count: 1, at: null, name: 'Nouveau client', phones: ['+213661000555'], amount: total, tracking: '16-SWT-NOK-ZR' }), () => false));
+  const r: any = await call('delivery.syncOne', moved, { orderId: a });
+  assert.equal(r.swaps.length, 1, 'the swap made in ZR is seen');
+  for (const id of [a, b]) assert.equal((await db.query('SELECT ext_swap_ok FROM orders WHERE id = $1', [id]))[0].ext_swap_ok, null, 'a new tracking: ZR’s old answer forgotten');
 });
 
 test('« Swappable » / « En attente de match » (the owner, 3 Dec 2026, choice 1 « Compteurs »): one order for one parcel — two parcels and one order: one swap; two orders: two', async () => {
@@ -326,6 +337,11 @@ test('« Swappable » / « En attente de match » (the owner, 3 Dec 2026, choice
   assert.ok((await idsOf('swap', { bucket: 'nomatch' })).includes(other));
   const rows = (await list('swap')).rows.map((r: any) => r.id);
   assert.ok(rows.indexOf(got[0]) < rows.indexOf(other), 'the ones to swap now first');
+  // a search showing only the other one says the same: who takes the order is decided over the whole list
+  const trk = String((await db.query('SELECT tracking FROM orders WHERE id = $1', [other]))[0].tracking);
+  const only = await list('swap', { q: trk });
+  assert.ok(only.rows.some((r: any) => r.id === other), 'found by its tracking');
+  assert.equal(only.extra[other].bucket, 'nomatch', 'a search never gives it the order the other one takes');
   // a second order: each its own
   const y = await waitingLike(a);
   const s2 = await list('swap');

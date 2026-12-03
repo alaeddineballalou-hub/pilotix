@@ -407,8 +407,8 @@ export interface SwapMatch {
  * the confirmed orders at the depot that could take each parcel — Swap's own rule, swapCandidates: the same products,
  * a bureau of the parcel's company, ZR's southern wilayas only inside their own wilaya — and the one it goes to. One
  * order takes one parcel only: two parcels waiting for the same single order make one swap, the other waits. As many
- * parcels as possible get their own order; each one's own wilaya first (a swap there is 50 DA, 100 DA to another one),
- * then the oldest order.
+ * parcels as possible get their own order (that number never depends on the order of the lines); among the orders that
+ * keep it so, each one's own wilaya first when it can (a swap there is 50 DA, 100 DA to another one), then the oldest.
  */
 async function swapMatches(ctx: Ctx, parcels: Order[]): Promise<Map<number, SwapMatch>> {
   const out = new Map<number, SwapMatch>(parcels.map((p) => [p.id, { waiting: 0, match: null }]));
@@ -1015,7 +1015,7 @@ export async function unswapParcel(ctx: Ctx, orderId: number) {
       const fagentBack = prev && 'fagent' in prev;
       const whBack = prev && 'warehouse' in prev;
       await tx.query(
-        `UPDATE orders SET follow_status='to_prepare', sub_status=NULL, tracking=NULL, ext_id=NULL, label_url=NULL, ext_status=NULL, ext_status_at=NULL, taken_at=NULL,
+        `UPDATE orders SET follow_status='to_prepare', sub_status=NULL, tracking=NULL, ext_id=NULL, label_url=NULL, ext_status=NULL, ext_status_at=NULL, ext_swap_ok=NULL, taken_at=NULL,
            shipped_at=NULL, prepared_at=$2::timestamptz, company_id=COALESCE($3, company_id), delivery_cost=$4, livreur_id=$5,
            follow_agent_id=CASE WHEN $6 THEN $7::bigint ELSE follow_agent_id END, warehouse_id=CASE WHEN $8 THEN $9::bigint ELSE warehouse_id END,
            updated_at=now(), version=version+1 WHERE id=$1`,
@@ -2128,7 +2128,9 @@ async function savedIds(ctx: Ctx): Promise<number[]> {
 }
 
 /** The line of each alert: the last thing done, the call back, who saved it, who cancelled, its counter. */
-async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<number, SuiviRowExtra>, now: number): Promise<Record<number, ClairExtra>> {
+/** `pool` (Swap): the whole list in this person's reach, without the search and the filters — who takes which order is
+ *  decided over it, so a line says the same whatever is typed (`rows` when not given). */
+async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<number, SuiviRowExtra>, now: number, pool?: Order[]): Promise<Record<number, ClairExtra>> {
   const out: Record<number, ClairExtra> = {};
   if (!rows.length) return out;
   const ids = rows.map((o) => o.id);
@@ -2170,7 +2172,7 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
       if (r.name) saver.set(num(r.id), String(r.name));
       how.set(num(r.id), r.relivre ? { how: 'relivrer', from: null } : { how: 'swap', from: r.swap_from ? String(r.swap_from) : null });
     }
-  const matches = tab === 'swap' ? await swapMatches(ctx, rows) : null;
+  const matches = tab === 'swap' ? await swapMatches(ctx, pool ?? rows) : null;
   const saidNo = tab === 'swap' ? await customerSaidNo(ctx, ids) : null;
   // Bloqué: each parcel's open « Livré mais annulé » réclamation (the newest), late after 48 h without the company's answer
   const heldBy = new Map<number, NonNullable<ClairExtra['held']>>();
@@ -2294,7 +2296,13 @@ export const suiviProcs = {
         const more = rows.filter((o) => ex[o.id] && !ex[o.id].tries).map((o) => o.id);
         for (const [id, tr] of await alertTries(ctx.db, more, now)) ex[id].tries = tr;
       }
-      const cx = await clairExtras(ctx, tab, rows, ex, now);
+      // Swap: one order for one parcel is decided over the whole list in this person's reach, never over a search or a
+      // filter (a parcel that loses its order to one not shown would else look « Swappable »)
+      const pool =
+        tab === 'swap' && found.rows.length < Math.min(all.length, 500)
+          ? (await listOrders(ctx, ListInput.parse({ ...tf, ids: all.slice(0, 500), page: 1, pageSize: 500 }), { queue: readQueue(ctx) })).rows.filter((o) => o.shippedAt)
+          : undefined;
+      const cx = await clairExtras(ctx, tab, rows, ex, now, pool);
       const buckets = countBuckets(tab, rows, cx);
       if (i.bucket && i.bucket !== 'all') rows = rows.filter((o) => cx[o.id]?.bucket === i.bucket);
       // Swap: the ones to swap now first (« Swappable »), then the ones waiting for an order

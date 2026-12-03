@@ -320,7 +320,7 @@ async function sendOrdersLocked(ctx: Ctx, orderIds: number[], forceCompanyId?: n
       const cost = s.costs?.delivery ?? (f ? num(r.is_stopdesk ? f.desk : f.home) : null);
       const status = word(kind, 'prepared');
       await ctx.db.query(
-        `UPDATE orders SET company_id=$2, tracking=$3, ext_id=$4, label_url=$5, ext_status=$6, ext_status_at=now(), taken_at=NULL,
+        `UPDATE orders SET company_id=$2, tracking=$3, ext_id=$4, label_url=$5, ext_status=$6, ext_status_at=now(), ext_swap_ok=NULL, taken_at=NULL,
            delivery_cost = COALESCE($7, delivery_cost), send_error = NULL, send_error_at = NULL, updated_at=now(), version=version+1 WHERE id=$1`,
         [s.id, companyId, s.tracking, s.extId, s.labelUrl, status, cost],
       );
@@ -353,7 +353,7 @@ export async function cancelParcel(ctx: Ctx, orderId: number) {
   } else if (KINDS[c.kind].cancel) {
     await courierOf(ctx)('cancel', { companyId: c.id, item: { id: num(o.id), tracking: o.tracking, extId: o.ext_id } }, ctx);
   } else if (KINDS[c.kind].api) throw bad(`${c.name} : annulez le colis depuis l’espace de la société, puis réessayez`);
-  await ctx.db.query('UPDATE orders SET tracking=NULL, ext_id=NULL, label_url=NULL, ext_status=NULL, ext_status_at=NULL, taken_at=NULL, updated_at=now(), version=version+1 WHERE id=$1', [orderId]);
+  await ctx.db.query('UPDATE orders SET tracking=NULL, ext_id=NULL, label_url=NULL, ext_status=NULL, ext_status_at=NULL, ext_swap_ok=NULL, taken_at=NULL, updated_at=now(), version=version+1 WHERE id=$1', [orderId]);
   await ctx.db.query('DELETE FROM parcel_returns WHERE order_id=$1', [orderId]);
   await ctx.db.query('DELETE FROM pickup_bag_parcels WHERE order_id=$1', [orderId]);
   await addEvent(ctx.db, orderId, ctx.session.profile.id, 'company', String(c.id), String(c.id), `Colis annulé chez ${c.name} (${o.tracking})`);
