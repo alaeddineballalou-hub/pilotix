@@ -86,6 +86,42 @@ check "nothing reached the real test bucket" "0" "$(find "$REMOTE" -type f | wc 
 rm -rf "$GUARD" "$DIR/no-bucket" "$DIR/wal/.out" "$DIR/wal/.status.json" "$DIR/wal/.last-sent"
 check "nothing sent" "0" "$(find "$REMOTE" -type f | wc -l | tr -d ' ')"
 
+echo "== 1c2. a big backlog (bucket away for days) and a « full » disk: the guard still works and says so"
+base_env
+printf 'BACKUP_B2_BUCKET=b\nBACKUP_B2_KEY_ID=k\nBACKUP_B2_KEY=k\nBACKUP_PASSPHRASE=%s\nPG_ARCHIVE_MODE=on\n' "$PASS" >> "$DIR/.env"
+mkdir -p "$DIR/wal/.out/wal"
+# 2 000 waiting files, already sealed (no openssl needed): their list is far over a pipe's 64 KB
+for i in $(seq 1 2000); do n=$(printf '0000000100000000%08X' "$i"); : > "$DIR/wal/$n"; : > "$DIR/wal/.out/wal/$n.gz.enc"; done
+echo synthetic > "$DIR/wal/00000002.history"
+touch "$DIR/no-bucket"
+RC=0
+ERR=$(PILOTIX_TEST_REMOTE=$DIR/no-bucket PILOTIX_WAL_FREE_MIN=101 bash deploy/wal-ship.sh 2>&1 >/dev/null) || RC=$?
+check "it ends as a failed send (exit 1), not cut off" "1" "$RC"
+check "every unsent WAL file dropped" "0" "$(find "$DIR/wal" -maxdepth 1 -type f -name '????????????????????????' | wc -l | tr -d ' ')"
+check "the .history file kept" "1" "$(find "$DIR/wal" -maxdepth 1 -name '*.history' | wc -l | tr -d ' ')"
+check "their sealed copies dropped too (the .history one stays)" "00000002.history.gz.enc" "$(ls "$DIR/wal/.out/wal")"
+case "$ERR" in *"DISK ALMOST FULL — 2000 unsent"*) echo "  ✓ said: DISK ALMOST FULL — 2000…" ;; *) echo "  ✗ not said (« ${ERR:0:200} »)"; FAIL=1 ;; esac
+check "the status file says so" "false" "$(sed -E 's/.*"ok":(true|false).*/\1/' "$DIR/wal/.status.json" 2>/dev/null)"
+rm -rf "$DIR/wal"/* "$DIR/wal/.out" "$DIR/wal/.status.json" "$DIR/no-bucket"
+
+echo "== 1c3. a send cut short: what reached the bucket is not sent again; at most a batch a run"
+GUARD=$DIR/guard-bucket
+for i in 1 2 3 4 5; do echo "synthetic $i" > "$DIR/wal/00000001000000000000001$i"; done
+PILOTIX_TEST_REMOTE=$GUARD PILOTIX_TEST_SEND_MAX=2 bash deploy/wal-ship.sh >/dev/null 2>&1 && { echo "  ✗ a cut send said OK"; FAIL=1; } || true
+check "2 files reached the bucket" "2" "$(files "$GUARD/wal")"
+check "their clear copies are gone, 3 wait" "3" "$(files "$DIR/wal")"
+check "3 sealed copies wait" "3" "$(files "$DIR/wal/.out/wal")"
+for i in 6 7; do echo "synthetic $i" > "$DIR/wal/00000001000000000000001$i"; done
+PILOTIX_TEST_REMOTE=$GUARD PILOTIX_WAL_BATCH=1 bash deploy/wal-ship.sh >/dev/null 2>&1 || true
+check "batch of 1: the 3 sealed before + 1 new sent (6 in the bucket)" "6" "$(files "$GUARD/wal")"
+check "batch of 1: 1 waits for the next minute" "1" "$(files "$DIR/wal")"
+LAST=$(PILOTIX_TEST_REMOTE=$GUARD bash deploy/wal-ship.sh 2>&1 || true)
+check "next minute: all 7 in the bucket" "7" "$(files "$GUARD/wal")"
+case "$LAST" in "WAL: 1 file(s) sent"*) echo "  ✓ only the one left was sent (none twice)" ;; *) echo "  ✗ « $LAST »"; FAIL=1 ;; esac
+check "nothing waits" "0" "$(files "$DIR/wal")"
+check "nothing reached the real test bucket" "0" "$(find "$REMOTE" -type f | wc -l | tr -d ' ')"
+rm -rf "$GUARD" "$DIR/wal/.out" "$DIR/wal/.status.json" "$DIR/wal/.last-sent"
+
 echo "== 1d. bucket out of reach night after night: one full copy at most stays on the server (never fills the disk)"
 base_env
 printf 'BACKUP_B2_BUCKET=b\nBACKUP_B2_KEY_ID=k\nBACKUP_B2_KEY=k\nBACKUP_PASSPHRASE=%s\nPG_ARCHIVE_MODE=on\n' "$PASS" >> "$DIR/.env"

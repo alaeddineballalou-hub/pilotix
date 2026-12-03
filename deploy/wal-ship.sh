@@ -45,7 +45,7 @@ STATUS_FILE=.status.json
 [ "$MODE" = base ] && STATUS_FILE=.status-base.json
 status() { printf '{"at":"%s","ok":%s,"waiting":%s,"lastSent":"%s","error":"%s"}\n' "$(date -u +%FT%TZ)" "$1" \
   "$(find "$WAL" -maxdepth 1 -type f ! -name '.*' | wc -l | tr -d ' ')" "$(cat "$WAL/.last-sent" 2>/dev/null || true)" \
-  "$2" > "$WAL/$STATUS_FILE"; }
+  "$2" > "$WAL/.$STATUS_FILE.tmp" && mv -f "$WAL/.$STATUS_FILE.tmp" "$WAL/$STATUS_FILE"; } # whole, then renamed
 # disk guard: never let WAL that could NOT be sent fill the disk the database lives on. Run only when a send failed or
 # cannot work (never before a send: what a send would clear is never dropped). Under 10 % free, the oldest waiting
 # clear WAL files are dropped (a restore to a minute then has a gap; the nightly pg_dump is untouched), and it is said.
@@ -54,16 +54,31 @@ free_pct() { df -P "$WAL" | awk 'NR==2 { gsub("%", "", $5); print 100 - $5 }'; }
 DROPPED=0
 guard() {
   [ "$MODE" = ship ] || return 0
-  while [ "$(free_pct)" -lt "$FREE_MIN" ]; do
-    oldest=$(find "$WAL" -maxdepth 1 -type f ! -name '.*' | sort | head -1)
-    [ -n "$oldest" ] || break
-    rm -f "$oldest" "$WAL/.out/wal/$(basename "$oldest").gz.enc"
+  [ "$(free_pct)" -lt "$FREE_MIN" ] || return 0
+  # the list read once, oldest first; only ordinary WAL files (24 characters): a .history or .backup file matters more
+  # to a restore, and is tiny. A pipe cut short here (head) stopped the script under pipefail when thousands of files
+  # waited (review of 3 Dec 2026: exit 141, no status written): a process substitution's exit never stops it
+  local f
+  while IFS= read -r f; do
+    [ "$(free_pct)" -lt "$FREE_MIN" ] || break
+    rm -f "$f" "$WAL/.out/wal/$(basename "$f").gz.enc"
     DROPPED=$((DROPPED + 1))
-  done
+  done < <(find "$WAL" -maxdepth 1 -type f -name '????????????????????????' | sort)
   [ "$DROPPED" = 0 ] || echo "WAL: DISK ALMOST FULL — $DROPPED unsent WAL file(s) dropped (a restore to a minute has a gap)" >&2
+}
+# after a send cut short (rclone move: a file leaves $OUT/wal only once the bucket has it), the clear copies of the files
+# already sent are removed, so a long backlog shrinks run after run instead of being sent again from the start
+sealed=()
+forget_sent() {
+  [ "$MODE" = ship ] || return 0
+  local f
+  for f in "${sealed[@]+"${sealed[@]}"}"; do
+    [ -f "$WAL/.out/wal/$(basename "$f").gz.enc" ] || rm -f "$f"
+  done
 }
 fail() {
   echo "WAL: NOT SENT — $1" >&2
+  forget_sent
   guard
   status false "$1$([ "$DROPPED" = 0 ] || echo "; disk almost full: $DROPPED WAL file(s) dropped")"
   exit 1
@@ -120,9 +135,12 @@ send() {
   if [ -n "$TEST_REMOTE" ]; then
     # called as « send … || fail »: set -e is off in here, so every step says its own failure
     mkdir -p "$TEST_REMOTE/$sub" 2>/dev/null || return 1
-    local f
+    local f n=0
     for f in "$OUT/$sub"/*; do
       [ -f "$f" ] || continue
+      # PILOTIX_TEST_SEND_MAX: the bucket stops answering after that many files (a send cut short, rehearsal only)
+      [ -z "${PILOTIX_TEST_SEND_MAX:-}" ] || [ "$n" -lt "$PILOTIX_TEST_SEND_MAX" ] || return 1
+      n=$((n + 1))
       cp "$f" "$TEST_REMOTE/$sub/" || return 1
       rm -f "$f"
     done
@@ -150,11 +168,16 @@ if [ "$MODE" = ship ]; then
   # PostgreSQL writes each file as .<name>.tmp, then renames it (archive_command): a name without the dot is complete
   mkdir -p "$OUT/wal"
   rm -f "$OUT/wal"/.*.part 2>/dev/null || true # a seal cut short by a stop: made again below
-  sealed=()
+  # at most $BATCH new files sealed a run, oldest first (the names sort by time): after a long outage each run sends a
+  # part within its 10 minutes, and the next minute goes on (files sealed before are always sent: never twice)
+  BATCH=${PILOTIX_WAL_BATCH:-300}
+  new=0
   for f in "$WAL"/*; do
     [ -f "$f" ] || continue
     name=$(basename "$f")
     if [ ! -f "$OUT/wal/$name.gz.enc" ]; then
+      [ "$new" -lt "$BATCH" ] || break
+      new=$((new + 1))
       seal "$f" "$OUT/wal/.$name.part" || fail "sealing $name failed (gzip or openssl; disk full?)"
       mv "$OUT/wal/.$name.part" "$OUT/wal/$name.gz.enc" || fail "sealing $name failed (could not rename)"
     fi

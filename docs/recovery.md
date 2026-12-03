@@ -43,7 +43,7 @@ the file only when something was written, so on a quiet server the newest WAL se
 anything being lost (the Doctor compares it with the last write, not with the clock alone). Still to do: S-07a3 (the
 Doctor shows the age of the newest WAL sent and turns red above 15 min).
 
-### On the server (S-07a2: ready on its branch, waits for the owner's yes — it restarts PostgreSQL once)
+### On the server (S-07a2, the owner's yes D26: it restarts PostgreSQL once, at a night deploy)
 
 - `deploy/docker-compose.yml` › postgres: `archive_mode=${PG_ARCHIVE_MODE}`, `archive_timeout=300`, each finished WAL
   file copied to `/opt/pilotix-wal` (written as `.<name>.tmp`, then renamed, so only whole files are ever sent).
@@ -62,13 +62,22 @@ Doctor shows the age of the newest WAL sent and turns red above 15 min).
   (`pg_basebackup` stops after 2 h), a send that has held the lock over 20 minutes — each says « WAL: NOT SENT … » in the log and in
   `/opt/pilotix-wal/.status.json` (the nightly full copy: `.status-base.json`, so a quiet minute never hides it; `at`, `ok`, `waiting`, `lastSent`, `error`; no secret), which S-07a3's Doctor reads
   to turn red and alert. Disk guard, only when a send failed or cannot work: under 10 % free, the oldest unsent WAL files are dropped (a gap in the
-  restore to a minute, said in the log and the status) rather than let the database's disk fill.
+  restore to a minute, said in the log and the status) rather than let the database's disk fill; `.history` / `.backup`
+  files are never dropped (it works with thousands of files waiting: rehearsal 1c2).
+- After a long outage: at most 300 new files are sealed a run (oldest first), and a send cut short (10 min) keeps what
+  already reached the bucket — those clear copies are deleted, so the backlog shrinks run after run (rehearsal 1c3).
+- Known limits for S-07a3's Doctor: when `install.sh` runs while a database step is running (`up --no-recreate`),
+  PostgreSQL keeps its old setting until the next install although `.env` says `PG_ARCHIVE_MODE=on`: the Doctor must
+  compare with PostgreSQL's own `archive_mode` and `pg_stat_archiver`. `pg_basebackup -X fetch` can fail on a very busy
+  night (loud; the next night retries).
 - The bucket key needs the `deleteFiles` right for the 8-day clean-up (`--b2-hard-delete`); without it nothing is lost,
   the bucket only grows, and the log says so.
 - First deploy of this change: the new PostgreSQL settings restart PostgreSQL **once** (a few seconds), even while
   archiving stays off; turning it on or off later restarts it once more.
 - Rollback: `WAL_OFF=1` in `deploy/.env`, run `install.sh` (PostgreSQL restarts once); the nightly `pg_dump` and the
-  control room's off-site copy are unchanged either way.
+  control room's off-site copy are unchanged either way. The minute job then stops at once, so WAL files not yet sent
+  stay in `/opt/pilotix-wal` (and `.out/`): first run `bash deploy/wal-ship.sh` by hand while archiving is still on, or
+  delete that folder's content after the rollback.
 - Restore: as in the rehearsal above, from `base/pilotix-base-<day>.tar.gz.enc` (decrypt, gunzip, `tar -xf` into the
   empty data folder) and every `wal/*.gz.enc` after it.
 
