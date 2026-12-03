@@ -96,22 +96,36 @@ test('a group page: its products and their prices are scrambled the same way, it
   assert.deepEqual(b.cfg, cfgOf(plain));
 });
 
-test('the wall: robots that say what they are get no page; people, the ads’ checks and the link previews always do', () => {
+test('the wall: robots that say what they are get no page; the ads’ checks get the plain page; people and previews the page', () => {
+  // the ads platforms' checks read without running the page's script: the plain page (same content, no cloaking)
+  const ad = [
+    'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+    'facebookexternalhit/1.1;line/13.0.0',
+    'meta-externalads/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)',
+    'facebookcatalog/1.0',
+    'Mozilla/5.0 (compatible; Facebot)',
+    'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0 Mobile Safari/537.36 (compatible; AdsBot-Google-Mobile; +http://www.google.com/mobile/adsbot.html)',
+    'Mozilla/5.0 (X11; Linux x86_64; Storebot-Google/1.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+    'Mozilla/5.0 (Linux; Android 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36 (compatible; TikTokSpider; ttspider-feedback@tiktok.com)',
+    'Mozilla/5.0 (Linux; Android 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36 (compatible; Bytespider; spider-feedback@bytedance.com)',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 (compatible; Snap URL Preview Service; bot; snapchat; https://developers.snap.com/robots)',
+  ];
   const page = [
     'Mozilla/5.0 (Linux; Android 13; SM-A536B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36',
     'Mozilla/5.0 (Linux; Android 12; 2201117TG Build/SKQ1.211103.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/440.0.0.31.105;]',
     'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 307.0.0.34.111',
     'Mozilla/5.0 (Linux; Android 10; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0 Mobile Safari/537.36',
     'Mozilla/5.0 (Linux; Android 11; CUBOT_KINGKONG_7 Build/RP1A.200720.011) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/118.0 Mobile Safari/537.36',
-    'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
-    'meta-externalads/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)',
-    'facebookcatalog/1.0',
-    'Mozilla/5.0 (compatible; Facebot)',
-    'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0 Mobile Safari/537.36 (compatible; AdsBot-Google-Mobile; +http://www.google.com/mobile/adsbot.html)',
-    'Mozilla/5.0 (Linux; Android 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36 (compatible; TikTokSpider; ttspider-feedback@tiktok.com)',
+    // phones whose names hold a robot's word (the review's own examples): still phones
+    'Mozilla/5.0 (Linux; Android 11; Robot-edition X1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/118.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Linux; Android 12; RUBY PRO) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/118.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Linux; Android 9; SPIDER X; Crawl Edition) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Linux; Android 10; Python Z2; Scrapbook) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0 Mobile Safari/537.36',
+    'Opera/9.80 (Android; Opera Mini/7.6.40234/191.317; U; fr) Presto/2.12.423 Version/12.16',
     'WhatsApp/2.23.20.0 A',
     'TelegramBot (like TwitterBot)',
-    // a browser driven by a program is how the ads' checks open a page: never refused (else « cloaking »)
+    'Twitterbot/1.0',
+    // a browser driven by a program is how some checks open a page: never refused
     'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0.0.0 Safari/537.36',
     'Dalvik/2.1.0 (Linux; U; Android 11; M2010J19SG Build/RKQ1.201004.002)',
     'okhttp/4.12.0',
@@ -121,17 +135,22 @@ test('the wall: robots that say what they are get no page; people, the ads’ ch
     '',
     '   ',
     'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)',
     'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)',
     'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ChatGPT-User/1.0; +https://openai.com/bot)',
     'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)',
     'Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)',
+    'Mozilla/5.0 (Linux; Android 7.0;) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36 (compatible; PetalBot;+https://webmaster.petalsearch.com/site/petalbot)',
     'meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)',
     'meta-externalfetcher/1.1',
     'meta-webindexer/1.1',
     'Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)',
     'Mozilla/5.0 (compatible; SemrushBot/7~bl; +http://www.semrush.com/bot.html)',
+    'Mozilla/5.0 (compatible; Baiduspider/2.0; +http://www.baidu.com/search/spider.html)',
+    'Screaming Frog SEO Spider/19.0',
     'CCBot/2.0 (https://commoncrawl.org/faq/)',
     'python-requests/2.31.0',
+    'Python-urllib/3.11',
     'curl/8.4.0',
     'Wget/1.21.4',
     'Go-http-client/1.1',
@@ -139,7 +158,9 @@ test('the wall: robots that say what they are get no page; people, the ads’ ch
     'node-fetch/1.0 (+https://github.com/bitinn/node-fetch)',
     'Scrapy/2.11.0 (+https://scrapy.org)',
     'Java/17.0.2',
+    'PostmanRuntime/7.36.0',
   ];
+  for (const ua of ad) assert.equal(pageVisitor(ua), 'ad', ua);
   for (const ua of page) assert.equal(pageVisitor(ua), 'page', ua);
   for (const ua of robot) assert.equal(pageVisitor(ua), 'robot', ua);
   assert.equal(pageVisitor(undefined), 'robot');
@@ -150,7 +171,8 @@ test('the « no robots » sign: Pilotix’s own AI Spy (and every polite robot) 
     assert.equal(robotsAllow(PAGES_ROBOTS_TXT, path), false, `AI Spy: ${path}`);
   for (const path of ['/api/lp/pic/12/a.jpg', '/api/lp/vid/3/b.mp4', '/api/lp/dp/7/c.jpg', '/api/lp/pp/26/m-ab12.webp', '/api/lp/hd/9/480-x.webp', '/api/s/baby-joy-dz/lp/vid/3/b.mp4', '/api/s/baby-joy-dz/lp/icon/3'])
     assert.equal(robotsAllow(PAGES_ROBOTS_TXT, path), true, `photos and videos: ${path}`);
-  for (const agent of ['facebookexternalhit', 'meta-externalads', 'adsbot-google', 'tiktokspider', 'whatsapp'])
+  // every robot the wall lets through is named in the sign (a polite one never stops at it)
+  for (const agent of ['facebookexternalhit', 'facebot', 'facebookcatalog', 'meta-externalads', 'adsbot-google', 'storebot-google', 'tiktokspider', 'bytespider', 'snapchat', 'pinterestbot', 'whatsapp', 'telegrambot', 'twitterbot', 'linkedinbot', 'discordbot', 'slackbot', 'skypeuripreview', 'viber'])
     for (const path of ['/balancoire-simple', '/baby-joy-dz/balancoire-simple', '/api/lp/pic/12/a.jpg'])
       assert.equal(robotsAllow(PAGES_ROBOTS_TXT, path, agent), true, `${agent}: ${path}`);
   assert.equal(robotsAllow(PAGES_ROBOTS_TXT, '/balancoire-simple', 'gptbot'), false);

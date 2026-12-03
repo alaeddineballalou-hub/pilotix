@@ -6,11 +6,14 @@
 //    only the product's name and its main photo (the link previews), never the rest.
 //  - pageVisitor: the robots that say what they are (search, AI, SEO, archives, scripts) get no page at all.
 //  - PAGES_ROBOTS_TXT: the pages' « no robots » sign (Pilotix's own AI Spy follows it: « Site bloqué »).
-// The one line never crossed: every visitor gets the same page — a person, Meta's and TikTok's ad checks, the link
+// The one line never crossed: every visitor gets the same content — a person, Meta's and TikTok's ad checks, the link
 // previews. A page shown to an ad check and hidden from the customers (or the reverse) is « cloaking », and Meta closes
-// ad accounts for it. So the ads' own robots are never refused, and nothing here is shown to one and hidden from another.
-// What no lock can stop, said plainly: a person (or a program driving a real browser like one, as the ad checks do)
-// who opens the page sees it; and the ad's own picture is public in Meta's Ad Library.
+// ad accounts for it. The ads' checks read pages without running their JavaScript (Meta's facebookexternalhit does
+// not run it), so they get the page plainly, as the server builds it: the same content a phone shows once its script ran
+// (found by the independent review, 3 Dec 2026: scrambled, they would have read an empty page).
+// What no lock can stop, said plainly: a person (or a program driving a real browser like one) who opens the page sees
+// it; a program calling itself one of the ads' checks gets the plain page; the key travels in the page, so someone who
+// writes a decoder for Pilotix's pages can read them; and the ad's own picture is public in Meta's Ad Library.
 
 /** The one line about a page that robots and link previews read (its head): never its price, offers or description. */
 export const PAGE_DESCRIPTION = 'التوصيل لجميع الولايات والدفع عند الاستلام.';
@@ -106,31 +109,37 @@ export function unshieldPage(html: string): string {
 }
 
 /**
- * The ads' own robots and the link previews of the apps people share links in: always the page — the same page as
- * everyone. Meta (ad checks, link previews, the catalogue: facebookexternalhit, Facebot, facebookcatalog,
- * meta-externalads), Google Ads (AdsBot), TikTok and ByteDance, Snapchat, Pinterest, X, LinkedIn, Microsoft Ads, and
- * the messengers (WhatsApp, Telegram, Viber, Discord, Slack, Skype / Teams).
+ * The ads platforms' checks, which read a page without running its JavaScript: they get the plain page (« ad »), the
+ * content a phone shows once the page's script ran. Meta (facebookexternalhit, Facebot, facebookcatalog,
+ * facebookplatform, meta-externalads), Google Ads and Shopping (AdsBot, Mediapartners, Storebot), Microsoft Ads
+ * (adidxbot, BingPreview), TikTok / ByteDance, Snapchat, Pinterest. Their in-app browsers, matched too, get that same
+ * plain page: it works as before.
  */
-const AD_ROBOTS =
-  /facebookexternalhit|facebot|facebookcatalog|meta-externalads|adsbot|mediapartners-google|google-adwords|google-display-ads|adidxbot|bingpreview|tiktok|bytedance|bytespider|snapchat|snap url preview|pinterest|twitterbot|linkedinbot|whatsapp|telegrambot|viber|discordbot|slackbot|skypeuripreview/i;
+const AD_CHECKS =
+  /facebookexternalhit|facebot|facebookcatalog|facebookplatform|meta-externalads|adsbot|mediapartners-google|google-adwords|google-display-ads|storebot-google|adidxbot|bingpreview|tiktok|bytedance|bytespider|snapchat|snap url preview|pinterest/i;
+/** The link previews of the apps people share links in: they read the head (the name, the main photo), always given. */
+const PREVIEWS = /whatsapp|telegrambot|twitterbot|linkedinbot|viber|discordbot|slackbot|skypeuripreview/i;
 /**
- * Robots and programs that say what they are: search, AI and SEO robots, archives (« …bot », crawler, spider), Meta's AI
- * robots (meta-externalagent, meta-webindexer, meta-externalfetcher), and scripts / HTTP libraries. Never a browser: a
- * browser driven by a program (headless) is how the ad checks open a page too. (No look-behind in these patterns: this
- * file is in the app's bundle too, and older iPhones refuse the whole bundle over one.)
+ * Robots and programs that say what they are, by their own names — never a plain word a phone's name could hold
+ * (« Robot », « Ruby », « Spider » phones stay phones): « …bot/ » (Googlebot/2.1, GPTBot/1.2…), search, AI and SEO
+ * robots by name, Meta's AI robots (meta-externalagent, meta-externalfetcher, meta-webindexer), archives, and the
+ * scripts and HTTP libraries' own names. Never a browser: a browser driven by a program (headless) gets the page, as a
+ * person does. (No look-behind in these patterns: this file is in the app's bundle too, and older iPhones refuse the
+ * whole bundle over one.)
  */
 const DECLARED_ROBOTS =
-  /bot\b|crawl|spider|slurp|scrap|fetcher|externalagent|webindexer|chatgpt|claude|anthropic|perplexity|cohere|googleother|inspectiontool|archiver|sitebulb|python|curl\/|wget|go-http-client|java\/|apache-httpclient|node-fetch|axios\/|libwww|lwp::|guzzle|postman|insomnia|httpie|winhttp|aiohttp|httpx|ruby|php\/|perl\//i;
+  /[a-z0-9]bot\/|googlebot|bingbot|yandex|baiduspider|duckduckbot|petalbot|applebot|amazonbot|gptbot|chatgpt-user|oai-searchbot|claudebot|claude-user|claude-searchbot|claude-web|anthropic-ai|perplexitybot|perplexity-user|ccbot|cohere-ai|diffbot|youbot|meta-externalagent|meta-externalfetcher|meta-webindexer|googleother|google-inspectiontool|google-extended|feedfetcher|semrushbot|ahrefsbot|mj12bot|dotbot|dataforseobot|blexbot|serpstatbot|seznambot|sogou|exabot|ia_archiver|archive\.org_bot|screaming frog|sitebulb|spider\/|crawler\/|^python|aiohttp|httpx|^curl\/|^wget\/|go-http-client|^java\/|apache-httpclient|node-fetch|^axios\/|libwww-perl|lwp::|guzzlehttp|postmanruntime|insomnia|httpie|winhttp|scrapy|^ruby|^php\//i;
 
 /**
- * Who asks for a page (the wall in front of the pages, a shop's home and its website): « robot » = a robot that says
- * what it is (no page, a 403); « page » = everyone else, the ads' robots and link previews first. A request without a
- * browser name is a robot. The CUBOT phones are phones (« CUBOT X30 » is no « …bot »).
+ * Who asks for a page (the wall in front of the pages, a shop's home and its website): « ad » = an ads platform's check
+ * (the plain page); « robot » = a robot that says what it is (no page, a 403); « page » = everyone else, link previews
+ * included (the page, its text scrambled). A request without a browser name is a robot. The CUBOT phones are phones.
  */
-export function pageVisitor(ua: string | null | undefined): 'page' | 'robot' {
+export function pageVisitor(ua: string | null | undefined): 'ad' | 'page' | 'robot' {
   const u = String(ua ?? '').trim();
   if (!u) return 'robot';
-  if (AD_ROBOTS.test(u)) return 'page';
+  if (AD_CHECKS.test(u)) return 'ad';
+  if (PREVIEWS.test(u)) return 'page';
   return DECLARED_ROBOTS.test(u.replace(/cubot/gi, 'cu-phone')) ? 'robot' : 'page';
 }
 
@@ -140,7 +149,7 @@ const MEDIA = ['pic', 'vid', 'dp', 'pp', 'hd', 'img', 'icon', 'ph'];
 /**
  * The « no robots » sign of the pages' addresses (go.<domain> and every shop's own domain). Robots in general: only the
  * photos and videos Meta fetches stay open (a story's video is refused from a site whose robots.txt closes it). The
- * ads' robots and link previews (AD_ROBOTS) are named and may read everything, the pages included.
+ * ads' checks and the link previews (AD_CHECKS, PREVIEWS: the same robots) are named and may read everything.
  */
 export const PAGES_ROBOTS_TXT = [
   '# The pages are for the people who come from the ads, not for robots. Photos and videos stay open: Meta downloads them.',
@@ -149,7 +158,11 @@ export const PAGES_ROBOTS_TXT = [
   'Disallow: /',
   '',
   '# The ads (Meta, Google Ads, TikTok…) and link previews: they see the same pages as every customer',
-  ...['facebookexternalhit', 'Facebot', 'facebookcatalog', 'meta-externalads', 'AdsBot-Google', 'AdsBot-Google-Mobile', 'Mediapartners-Google', 'TikTokSpider', 'Bytespider', 'Twitterbot', 'LinkedInBot', 'Pinterestbot', 'WhatsApp', 'TelegramBot'].map((a) => `User-agent: ${a}`),
+  ...[
+    'facebookexternalhit', 'Facebot', 'facebookcatalog', 'meta-externalads', 'AdsBot-Google', 'AdsBot-Google-Mobile', 'Mediapartners-Google',
+    'Storebot-Google', 'adidxbot', 'BingPreview', 'TikTokSpider', 'Bytespider', 'Snapchat', 'Pinterestbot',
+    'WhatsApp', 'TelegramBot', 'Twitterbot', 'LinkedInBot', 'Viber', 'Discordbot', 'Slackbot', 'Slackbot-LinkExpanding', 'SkypeUriPreview',
+  ].map((a) => `User-agent: ${a}`),
   'Allow: /',
   '',
 ].join('\n');

@@ -119,11 +119,15 @@ try {
   assert.equal((await fetch(`${SITE}/api/llms.txt`)).status, 404);
   const robots = await (await fetch(`${PAGES}/api/pages-robots.txt`)).text();
   assert.match(robots, /User-agent: \*\n(?:Allow: \/api\/[^\n]+\n)+Disallow: \/\n/);
-  // a robot that says what it is gets no page; Meta's robot gets it
+  // a robot that says what it is gets no page; Meta's check gets the plain page (it does not run the page's script):
+  // the same content a phone shows
   const as = (ua) => fetch(`${PAGES}/api/s/${store}/${slug}`, { headers: { 'User-Agent': ua } });
   assert.equal((await as('Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)')).status, 403);
-  assert.equal((await as('facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)')).status, 200);
-  ok('no list for AI assistants, a « no robots » sign, robots refused, Meta’s robot served');
+  const meta = await as('facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)');
+  const metaHtml = await meta.text();
+  assert.equal(meta.status, 200);
+  assert.ok(metaHtml.includes(`${PAGES}/api/lp/${slug}/order`) && metaHtml.includes('<form'), 'Meta’s check reads the page without running its script');
+  ok('no list for AI assistants, a « no robots » sign, robots refused, Meta’s check served the plain page');
 
   // the pages' address may get its certificate; other names do not
   assert.equal((await fetch(`${SITE}/api/domain-check?domain=${new URL(PAGES).hostname}`)).status, 200);

@@ -1643,8 +1643,9 @@ class ApiController {
   // ---------------------------------------------------------------- landing pages (public, no login)
   /** The page of one product: a single small HTML file (no app bundle), never cached (it carries a fresh challenge). */
   private async sendLanding(ref: ShopRef, slug: string, req: { url?: string; headers: Record<string, string | undefined> }, res: any, own?: { api: string; url: string }) {
-    // the wall (shared › pageVisitor): a robot that says what it is gets no page — the ads' robots always get it
-    if (pageVisitor(req.headers['user-agent']) === 'robot') return robotNo(res);
+    // the wall (shared › pageVisitor): a robot that says what it is gets no page — the ads' checks always get it, plainly
+    const who = pageVisitor(req.headers['user-agent']);
+    if (who === 'robot') return robotNo(res);
     // on the shop's own domain (own), a page that is not there (an old link, a page taken offline) leads to its home
     const missing = () => {
       const to = own ? core.domainFallback(`/${slug}`) : null;
@@ -1676,8 +1677,9 @@ class ApiController {
       // the main photo asked for as soon as these headers arrive, before the page itself
       if (r.link) res.header('Link', r.link);
       // the page's text scrambled for this one visit (shared › shieldPage): a robot reading it gets the name and the main
-      // photo, never the price, the offers, the delivery prices, the pixel or the description; browsers show it as before
-      return sendText(req, res, shieldPage(r.html));
+      // photo, never the price, the offers, the delivery prices, the pixel or the description; browsers show it as before.
+      // The ads' checks read without running the page's script: the page as built here, the same content (no cloaking)
+      return sendText(req, res, who === 'ad' ? r.html : shieldPage(r.html));
     } catch (e: any) {
       // no such page, or landing pages not in the shop's plan
       if (e instanceof core.AppError && (e.code === 'not_found' || e.code === 'forbidden')) return missing();
