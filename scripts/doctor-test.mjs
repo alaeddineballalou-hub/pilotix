@@ -365,6 +365,16 @@ check(r.status === 201 || r.status === 200, 'a good report is taken', r);
   check(crash && !crash.message.includes('0555123456') && /téléphone/.test(crash.message), 'the error too, phone number hidden, the device said', crash);
   check(errs.find((x) => x.source === 'Navigateur · suivi')?.level === 'warn', 'a slow action is a warning, not an error');
 }
+// S-15e: an error carries the last steps on that screen and which copy of Pilotix; its 30-day group keeps them
+check((await rep([{ kind: 'error', page: 'x', message: 'y', device: 'phone', steps: Array.from({ length: 11 }, () => 'Page a') }])).status === 400, 'more than 10 steps is refused');
+check((await rep([{ kind: 'error', page: 'x', message: 'y', device: 'phone', copy: 'extension-pirate' }])).status === 400, 'an unknown copy is refused');
+r = await rep([{ kind: 'error', page: 'depot', message: 'Cannot read properties of null (reading "commune")', device: 'phone', copy: 'app', steps: ['Page accueil', 'Lien → depot', 'Bouton « Scanner »'] }]);
+check(r.status === 201 || r.status === 200, 'an error with its steps is taken', r);
+{
+  const hist = (await req('/platform/doctor', {}, OWN)).data.history ?? [];
+  const g = hist.find((x) => x.source === 'Navigateur · depot');
+  check(g?.sample?.copy === 'app' && g.sample.page === 'depot' && g.sample.steps.join(' | ') === 'Page accueil | Lien → depot | Bouton « Scanner »' && g.sample.role, 'the 30-day group shows the page, the copy, the role and the steps', g);
+}
 let limited = false;
 for (let i = 0; i < 61 && !limited; i++) limited = (await rep([{ kind: 'slow', page: 'x', message: 'z', device: 'computer' }])).status === 429;
 check(limited, 'one screen cannot flood the server (60 reports per 15 minutes)');

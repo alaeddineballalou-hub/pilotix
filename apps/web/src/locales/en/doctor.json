@@ -578,7 +578,21 @@
     "shops_one": "{{count}} shop",
     "shops_other": "{{count}} shops",
     "none": "No error for 30 days.",
-    "help": "Each error kept 30 days, even after an update: how many times, how many people and shops, the version live the first and the last time. “New”: never seen before this version. “Back”: came back after “Solved”."
+    "help": "Each error kept 30 days, even after an update: how many times, how many people and shops, the version live the first and the last time. “New”: never seen before this version. “Back”: came back after “Solved”.",
+    "where": "Last time: page {{page}} · {{device}} · {{copy}} · role {{role}}",
+    "device": {
+      "phone": "phone",
+      "computer": "computer"
+    },
+    "copy": {
+      "site": "the site",
+      "app": "the phone app"
+    },
+    "steps_one": "{{count}} step before the error",
+    "steps_other": "{{count}} steps before the error",
+    "copied": "Copied: paste it to Claude and say “fix”.",
+    "copyFailed": "Could not copy on this device.",
+    "copyFor": "Copy for Claude"
   },
   "cf": {
     "title": "Cloudflare: robot check for every shop",

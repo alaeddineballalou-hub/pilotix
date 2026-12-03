@@ -13,7 +13,7 @@
  * this screen at that moment, so the owner sees where the road was cut (Control room › Doctor › Coupures).
  * The same problem is told once per 10 minutes per screen; at most 10 a send, every 20 s; nothing in the demo.
  */
-import { isAppPage, isPublicRoot, roadVerdict, type RoadTest } from '@pilotix/shared';
+import { browserStep, isAppPage, isPublicRoot, roadVerdict, STEPS_MAX, type RoadTest } from '@pilotix/shared';
 
 type Kind = 'error' | 'loop' | 'slow' | 'cut' | 'door';
 export interface ClientReport {
@@ -26,7 +26,32 @@ export interface ClientReport {
   /** a cut: when it started and ended on this screen (ms) */
   start?: number;
   end?: number;
+  /** S-15e: an error: the last steps on this screen before it (no personal data: shared browserStep) */
+  steps?: string[];
+  /** S-15e: an error: the site in a browser, or the phone app's window */
+  copy?: 'site' | 'app';
 }
+
+// ---------------------------------------------------------------- S-15e: the last steps before an error
+const steps: string[] = [];
+function noteStep(s: string | null) {
+  if (!s || steps[steps.length - 1] === s) return;
+  steps.push(s);
+  if (steps.length > STEPS_MAX) steps.splice(0, steps.length - STEPS_MAX);
+}
+/** A click: a link by the page it opens, a button by its own words (never one in a list's line: shared browserStep). */
+function noteClick(e: Event) {
+  const t = e.target as Element | null;
+  const el = t && typeof t.closest === 'function' ? t.closest('a[href],button,[role="button"]') : null;
+  if (!el) return;
+  if (el.tagName === 'A') return noteStep(browserStep({ kind: 'link', href: el.getAttribute('href') ?? '' }));
+  // a card that acts as a button (role=button, not a <button>) holds a whole order (a customer's name): never its words;
+  // a <button>: its own words, never its title (a phone hides there) — S-15e review
+  const inRow = el.tagName !== 'BUTTON' || !!el.closest('tr,li,[role="row"],[role="listitem"],[data-private]');
+  noteStep(browserStep({ kind: 'button', inRow, text: inRow ? '' : el.getAttribute('aria-label') || el.textContent || '' }));
+}
+const notePage = () => noteStep(browserStep({ kind: 'page', page: page() }));
+const copy = (): 'site' | 'app' => (typeof navigator !== 'undefined' && /\bPilotixApp\b/.test(navigator.userAgent) ? 'app' : 'site');
 
 /** What a report may carry besides its sentence. */
 export type ReportExtra = Pick<ClientReport, 'roads' | 'start' | 'end'>;
@@ -73,7 +98,8 @@ export function report(kind: Kind, message: string, extra?: ReportExtra) {
   if (now - (told.get(key) ?? 0) < QUIET_MS) return;
   told.set(key, now);
   if (told.size > 300) for (const [k, t] of told) if (now - t > QUIET_MS) told.delete(k);
-  if (queue.length < 30) queue.push({ kind, page: p, message, device: device(), ...extra });
+  const ctx = kind === 'error' ? { steps: [...steps], copy: copy() } : {};
+  if (queue.length < 30) queue.push({ kind, page: p, message, device: device(), ...ctx, ...extra });
 }
 
 /** Every action asked (lib/backend's rpc): counts it for the loop check, and reports a slow one. */
@@ -107,6 +133,11 @@ function firstLine(msg: string, stack?: string): string {
 export function startWatch(send: (items: ClientReport[]) => Promise<unknown>) {
   if (sender) return;
   sender = send;
+  // S-15e: the steps (the page opened, the links and buttons pressed), kept on this screen only, sent with an error
+  notePage();
+  window.addEventListener('hashchange', notePage);
+  window.addEventListener('popstate', notePage);
+  document.addEventListener('click', noteClick, true);
   window.addEventListener('error', (e) => {
     const err = e.error as { stack?: string } | undefined;
     if (!e.message || noise(e.message, String(err?.stack ?? e.filename ?? ''))) return;
@@ -195,4 +226,4 @@ export function noteNetOk() {
 }
 
 /** Tests only. */
-export const _watch = { queue, told, calls, flush, reset: () => (queue.splice(0), told.clear(), calls.clear(), cut?.timer && clearInterval(cut.timer), (cut = null)) };
+export const _watch = { queue, told, calls, steps, flush, reset: () => (queue.splice(0), steps.splice(0), told.clear(), calls.clear(), cut?.timer && clearInterval(cut.timer), (cut = null)) };

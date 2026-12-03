@@ -2,6 +2,7 @@
 //   - Pilotix Doctor (each shop, Dashboard › Doctor): the shop's business — stock, orders waiting, returns, agents, cash.
 //   - Doctor (Pilotix's control room): the server, the database, background jobs, errors in the code, silent shops.
 // Both answer with the same items; the app writes the sentences (doctor.c.<id> in the locales).
+import { isAppPage, isPublicRoot } from './links';
 import type { DoctorCut } from './roads';
 
 /** bad = act today · warn = look soon · ok = checked, fine · info = nothing to judge yet */
@@ -102,6 +103,85 @@ export interface DoctorErrorGroup {
   isNew: boolean;
   /** seen again after « Résolu » */
   cameBack: boolean;
+  /** S-15e: a browser error: where it happened the last time and the steps before it (absent: a server error) */
+  sample?: DoctorErrorSample;
+}
+
+/** S-15e: where a browser error happened the last time, and the last steps on that screen (no personal data). */
+export interface DoctorErrorSample {
+  page: string;
+  device: 'phone' | 'computer';
+  /** which copy of Pilotix: the site in a browser, or the phone app's window */
+  copy: 'site' | 'app';
+  /** the person's roles in the shop (« admin », « agent+livreur »…) */
+  role: string;
+  /** the last steps on that screen before the error, oldest first (at most STEPS_MAX) */
+  steps: string[];
+  at: string;
+}
+
+/** S-15e: steps kept per screen and sent with an error. */
+export const STEPS_MAX = 10;
+/** S-15e: the longest text of one step. */
+export const STEP_LEN = 60;
+/** S-15e: a button's words longer than this are not told (a card, or data). */
+export const BUTTON_WORDS = 25;
+
+/** S-15e: a screen's sample has the right shape (the server checks what it reads back from Redis with it too). */
+export function browserSampleOk(x: unknown): x is Omit<DoctorErrorSample, 'at'> {
+  const o = x as Partial<DoctorErrorSample> | null;
+  return (
+    !!o &&
+    typeof o === 'object' &&
+    typeof o.page === 'string' &&
+    (o.device === 'phone' || o.device === 'computer') &&
+    (o.copy === 'site' || o.copy === 'app') &&
+    typeof o.role === 'string' &&
+    Array.isArray(o.steps) &&
+    o.steps.length <= STEPS_MAX &&
+    o.steps.every((t) => typeof t === 'string')
+  );
+}
+
+/**
+ * S-15e: one step for the Doctor, from what was done on a screen (web lib/watch); null: not told. No personal data:
+ * a page by its name; a link only by the page it opens; a button by its own short words (at most BUTTON_WORDS), but
+ * never one inside a list's line, a card acting as a button or one marked `data-private` (a customer's name, a phone:
+ * `inRow`), digits blurred, nothing with « @ ».
+ */
+export function browserStep(s: { kind: 'page' | 'link' | 'button'; page?: string; href?: string; text?: string; inRow?: boolean }): string | null {
+  const name = (x: string | undefined) => (x && /^[a-z][a-z0-9-]{0,29}$/i.test(x) ? x.toLowerCase() : '');
+  if (s.kind === 'page') {
+    const p = name(s.page);
+    return p ? `Page ${p}` : null;
+  }
+  if (s.kind === 'link') {
+    // « #/<page>/… » in the preview; « /<boutique>/<page>/… » on the site (like web lib/watch › page)
+    const h = (s.href ?? '').replace(/^https?:\/\/[^/]+/, '').replace(/^#?\/?/, '');
+    const parts = h.split(/[?#]/)[0].split('/').filter(Boolean);
+    const p = name(parts.length > 1 && !isAppPage(parts[0]) && !isPublicRoot(parts[0]) ? parts[1] : parts[0]);
+    return p ? `Lien → ${p}` : 'Lien';
+  }
+  if (s.inRow) return 'Bouton dans une ligne';
+  const t = (s.text ?? '').replace(/\s+/g, ' ').trim();
+  // a long text is a card or a sentence with data in it, not a button's own words (S-15e review)
+  if (!t || t.length > BUTTON_WORDS || /@/.test(t) || !/\p{L}/u.test(t)) return 'Bouton';
+  return `Bouton « ${t.replace(/\d+/g, '#')} »`.slice(0, STEP_LEN);
+}
+
+/** S-15e: the « Copier pour Claude » text of an error group: message, where, version, steps; paste it and say « fix ». */
+export function errorForClaude(g: DoctorErrorGroup): string {
+  const s = g.sample;
+  const lines = [
+    `Erreur Pilotix (Doctor › Erreurs sur 30 jours) — ${g.level === 'error' ? 'erreur' : 'avertissement'}`,
+    `Message : ${g.message}`,
+    `Où : ${g.source}${s ? ` · page ${s.page} · ${s.device === 'phone' ? 'téléphone' : 'ordinateur'} · ${s.copy === 'app' ? "l'app téléphone" : 'le site'} · rôle ${s.role}` : ''}`,
+    `Version : 1re fois ${g.firstVersion} · dernière ${g.lastVersion}`,
+    `Vue ${g.count} fois du ${g.firstAt} au ${g.lastAt} · ${g.people} personne(s) · ${g.shops} boutique(s)${g.isNew ? ' · nouvelle depuis la mise à jour' : ''}${g.cameBack ? ' · revenue après Résolu' : ''}`,
+  ];
+  if (s?.steps.length) lines.push('Derniers pas avant l’erreur :', ...s.steps.map((x, i) => `${i + 1}. ${x}`));
+  lines.push('', 'Trouve la cause dans le code de Pilotix et corrige-la (AGENTS.md).');
+  return lines.join('\n');
 }
 export interface ServerDoctorReport {
   checkedAt: string;

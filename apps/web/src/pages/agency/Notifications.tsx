@@ -259,7 +259,7 @@ function People(p: { roles: readonly Role[]; chosen: readonly number[]; people: 
   return (
     <div className="px-nt-people">
       {p.chosen.map((id) => (
-        <button key={id} type="button" className="px-nt-person" disabled={p.disabled} onClick={() => p.onChange(p.chosen.filter((y) => y !== id))} aria-label={t('notifs.removePerson', { who: p.names.get(id) ?? `#${id}` })}>
+        <button key={id} type="button" className="px-nt-person" data-private disabled={p.disabled} onClick={() => p.onChange(p.chosen.filter((y) => y !== id))} aria-label={t('notifs.removePerson', { who: p.names.get(id) ?? `#${id}` })}>
           {p.names.get(id) ?? `#${id}`} <Icon name="x" />
         </button>
       ))}

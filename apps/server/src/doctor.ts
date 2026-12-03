@@ -9,7 +9,7 @@
 // What it keeps lives in memory and is written to Redis every minute and when the server stops (keepDoctor below), so
 // an update or a restart keeps the last 24 h of errors and the jobs' last runs (ledger S-15a).
 import { ConsoleLogger } from '@nestjs/common';
-import { DoctorAction, DoctorError, DoctorErrorGroup, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
+import { browserSampleOk, DoctorAction, DoctorError, DoctorErrorGroup, DoctorErrorSample, STEP_LEN, STEPS_MAX, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
 import IORedis from 'ioredis';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -117,6 +117,26 @@ export interface Hist {
   resolvedAt: number | null;
   /** seen again after « Résolu »: when (null: not) */
   backAt: number | null;
+  /** S-15e: a browser error: where it happened the last time and the steps before it (absent: a server error) */
+  sample?: Sample;
+}
+
+/** S-15e: the sample as kept (its time in ms). */
+export type Sample = Omit<DoctorErrorSample, 'at'> & { at: number };
+/** S-15e: what a screen tells about its error (api.ts › clientReport); the time is the server's. */
+export type SampleIn = Omit<DoctorErrorSample, 'at'>;
+
+/** S-15e: a sample made safe to keep: steps and role masked (phones, e-mails) and cut short, or null if malformed. */
+function cleanSample(x: unknown, at: number): Sample | null {
+  if (!browserSampleOk(x)) return null;
+  return {
+    page: x.page.slice(0, 40),
+    device: x.device,
+    copy: x.copy,
+    role: maskPersonal(x.role).slice(0, 60),
+    steps: x.steps.map((t) => maskPersonal(t).slice(0, STEP_LEN)).slice(-STEPS_MAX),
+    at,
+  };
 }
 
 /** S-15d: the error groups are kept 30 days. */
@@ -203,7 +223,7 @@ export class DoctorState {
   }
 
   /** S-15d: one more time for the group of this line (all shops together). */
-  private remember(level: 'error' | 'warn', source: string, shop: string | null, text: string, now: number) {
+  private remember(level: 'error' | 'warn', source: string, shop: string | null, text: string, now: number, sample?: SampleIn) {
     const who = currentRequestWho();
     const sh = shop ?? (who.shop && shopOk(who.shop) ? who.shop : null);
     const hk = histKeyOf(level, source, text);
@@ -219,6 +239,9 @@ export class DoctorState {
     h.count++;
     if (sh && !h.shops.includes(sh) && h.shops.length < HIST_SHOPS) h.shops.push(sh);
     if (who.who && !h.people.includes(who.who) && h.people.length < HIST_PEOPLE) h.people.push(who.who);
+    // S-15e: a browser error keeps where it happened the last time and the steps before it
+    const smp = sample ? cleanSample(sample, now) : null;
+    if (smp) h.sample = smp;
     // seen again after « Résolu »: it came back
     if (h.resolvedAt !== null && now >= h.resolvedAt) {
       h.resolvedAt = null;
@@ -272,6 +295,7 @@ export class DoctorState {
         lastVersion: h.lastVersion,
         isNew: this.isNew(h),
         cameBack: h.backAt !== null,
+        ...(h.sample ? { sample: { ...h.sample, steps: [...h.sample.steps], at: iso(h.sample.at) } } : {}),
       }))
       .sort((a, b) => Number(b.isNew || b.cameBack) - Number(a.isNew || a.cameBack) || (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1) || b.lastAt.localeCompare(a.lastAt));
   }
@@ -312,7 +336,7 @@ export class DoctorState {
   }
 
   /** One line the server wrote (error / warning). Numbers are blurred so the same bug groups together. */
-  record(level: 'error' | 'warn', source: string, raw: unknown) {
+  record(level: 'error' | 'warn', source: string, raw: unknown, sample?: SampleIn) {
     let text = raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : JSON.stringify(raw);
     if (!text) return;
     text = maskPersonal(text);
@@ -334,7 +358,7 @@ export class DoctorState {
     s.message = text;
     s.times.push(now);
     if (s.times.length > MAX_TIMES) s.times.splice(0, s.times.length - MAX_TIMES);
-    this.remember(level, source, shop, text, now);
+    this.remember(level, source, shop, text, now, sample);
     this.changes++;
   }
 
@@ -351,7 +375,7 @@ export class DoctorState {
       fails: [...this.failDays.entries()].map(([d, m]) => [d, [...m.entries()]]),
       streaks: [...this.streaks.entries()],
       couriers: [...this.couriers.entries()].map(([k, c]) => [k, { ...c }]),
-      history: [...this.history.entries()].map(([k, h]) => [k, { ...h, shops: [...h.shops], people: [...h.people] }]),
+      history: [...this.history.entries()].map(([k, h]) => [k, { ...h, shops: [...h.shops], people: [...h.people], ...(h.sample ? { sample: { ...h.sample, steps: [...h.sample.steps] } } : {}) }]),
       versions: [...this.versions.entries()],
     };
   }
@@ -461,6 +485,11 @@ export class DoctorState {
         resolvedAt: numOrNull(o.resolvedAt),
         backAt: numOrNull(o.backAt),
       };
+      // S-15e: the sample read back like a new one (malformed: left out, the group kept)
+      const saved = o.sample as Partial<Sample> | undefined;
+      const sat = numOrNull(saved?.at);
+      const smp = saved && sat !== null && sat <= now ? cleanSample(saved, sat) : null;
+      if (smp) old.sample = smp;
       const key = histKeyOf(old.level, old.source, old.message);
       const cur = this.history.get(key);
       if (!cur) {
@@ -475,6 +504,7 @@ export class DoctorState {
       cur.count += old.count;
       for (const x of old.shops) if (!cur.shops.includes(x) && cur.shops.length < HIST_SHOPS) cur.shops.push(x);
       for (const x of old.people) if (!cur.people.includes(x) && cur.people.length < HIST_PEOPLE) cur.people.push(x);
+      if (old.sample && (!cur.sample || cur.sample.at < old.sample.at)) cur.sample = old.sample;
       if (cur.resolvedAt === null && cur.backAt === null) {
         // nothing pressed since the start: the saved state goes on; seen since a « Résolu » saved before, it came back
         if (old.resolvedAt !== null) cur.backAt = cur.lastAt >= old.resolvedAt ? cur.lastAt : null;

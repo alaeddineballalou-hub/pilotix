@@ -1,13 +1,13 @@
 // Control room › Doctor: the health of the Pilotix server — machine, database, background jobs, errors in the code,
 // shops that went silent, settings. Looks again every 15 seconds and when you come back to the page (no button). In the preview (no server) it shows an example.
 import type { DoctorCut, DoctorItem, DoctorTurnstile, RoadVerdict, ServerDoctorReport } from '@pilotix/shared';
-import { doctorScore, doctorSort, roadTone } from '@pilotix/shared';
+import { doctorScore, doctorSort, errorForClaude, roadTone } from '@pilotix/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { clock, dur, n, shortWhen, when } from '../../lib/format';
 import { doctorDismiss, doctorWatch, serverDoctor, turnstileSync } from '../../lib/platform';
-import { Card, ErrorBox, Icon, Loading } from '../../ui/kit';
+import { Card, copyText, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { toast } from '../../ui/toast';
 import { DoctorHero, DoctorList, fmtParams } from '../doctor/parts';
 
@@ -216,6 +216,28 @@ export function DoctorPage({ demo, owner }: { demo?: boolean; owner?: boolean })
                         {t('doctor.hist.people', { count: h.people })} · {t('doctor.hist.shops', { count: h.shops })}
                         {h.shopList.length ? ` (${h.shopList.join(', ')})` : ''} · {t('doctor.hist.first')} {shortWhen(h.firstAt)} <b className="ltr">{h.firstVersion.slice(0, 8)}</b> · {t('doctor.hist.last')} {shortWhen(h.lastAt)} <b className="ltr">{h.lastVersion.slice(0, 8)}</b>
                       </div>
+                      {h.sample && (
+                        <div className="muted small">
+                          {t('doctor.hist.where', { page: h.sample.page, device: t(`doctor.hist.device.${h.sample.device}`), copy: t(`doctor.hist.copy.${h.sample.copy}`), role: h.sample.role })}
+                          {h.sample.steps.length > 0 && (
+                            <details>
+                              <summary>{t('doctor.hist.steps', { count: h.sample.steps.length })}</summary>
+                              <ol className="small">
+                                {h.sample.steps.map((s, j) => (
+                                  <li key={j}>{s}</li>
+                                ))}
+                              </ol>
+                            </details>
+                          )}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        className="btn small ghost"
+                        onClick={() => void copyText(errorForClaude(h)).then((ok) => toast(t(ok ? 'doctor.hist.copied' : 'doctor.hist.copyFailed'), ok ? 'ok' : 'bad'))}
+                      >
+                        <Icon name="copy" /> {t('doctor.hist.copyFor')}
+                      </button>
                     </div>
                   </li>
                 ))}
@@ -578,6 +600,23 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
     // S-15d: the 30-day groups (an example)
     history: [
       { level: 'error', source: 'API', message: 'TypeError: Cannot read properties of undefined (reading "wilaya")', firstAt: ago(95), lastAt: ago(17), count: 9, people: 4, shops: 2, shopList: ['boutique-amine', 'maison-sara'], firstVersion: 'f64961de1a2b', lastVersion: 'f64961de1a2b', isNew: true, cameBack: false },
+      // S-15e: a browser error, with where it happened and the steps before it (an example)
+      {
+        level: 'error',
+        source: 'Navigateur · confirmation',
+        message: 'Erreur : TypeError: Cannot read properties of null (reading "commune") — assets/index-3f2a.js:1:48213 (agent, téléphone)',
+        firstAt: ago(40),
+        lastAt: ago(6),
+        count: 5,
+        people: 2,
+        shops: 1,
+        shopList: ['boutique-amine'],
+        firstVersion: 'f64961de1a2b',
+        lastVersion: 'f64961de1a2b',
+        isNew: true,
+        cameBack: false,
+        sample: { page: 'confirmation', device: 'phone', copy: 'site', role: 'agent', at: ago(6), steps: ['Page accueil', 'Lien → confirmation', 'Bouton « Suivante »', 'Bouton dans une ligne', 'Bouton « Changer la wilaya »', 'Bouton « Enregistrer »'] },
+      },
       { level: 'error', source: 'Courier sync', message: 'ZR: 401 Unauthorized (token expired)', firstAt: ago(9 * 24 * 60), lastAt: ago(3), count: 212, people: 0, shops: 1, shopList: ['boutique-amine'], firstVersion: '92d289c2a0c1', lastVersion: 'f64961de1a2b', isNew: false, cameBack: true },
       { level: 'warn', source: 'Sheets sync', message: 'Commandes site: 3 ligne(s) refusée(s)', firstAt: ago(21 * 24 * 60), lastAt: ago(48), count: 63, people: 0, shops: 1, shopList: ['maison-sara'], firstVersion: '2df07c3a3b11', lastVersion: 'f64961de1a2b', isNew: false, cameBack: false },
     ],

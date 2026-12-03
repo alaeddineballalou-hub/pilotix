@@ -204,5 +204,62 @@ step('the version live');
   check(doc.liveVersion() === 'abc123def456' && new doc.DoctorState().version === 'abc123def456', 'APP_VERSION (deploy/install.sh: the git sha) is the version live');
 }
 
+// ---------------------------------------------------------------- 7. S-15e: a browser error's place and last steps
+step('S-15e: the steps before a browser error (no personal data), « Copier pour Claude »');
+{
+  const sh = require(join(ROOT, 'packages/shared/dist/index.js'));
+  const bs = sh.browserStep;
+  check(bs({ kind: 'page', page: 'confirmation' }) === 'Page confirmation', 'a page by its name');
+  check(bs({ kind: 'page', page: '0555123456' }) === null && bs({ kind: 'page', page: '' }) === null, 'a page that is not a plain name is not told');
+  check(bs({ kind: 'link', href: '#/suivi/123?q=0555123456' }) === 'Lien → suivi', 'a link only by the page it opens (no id, no search)');
+  check(bs({ kind: 'link', href: '/boutique-amine/suivi/123' }) === 'Lien → suivi' && bs({ kind: 'link', href: 'https://pilotix.online/boutique-amine/confirmation' }) === 'Lien → confirmation', 'on the site (« /<boutique>/<page> »): the page, not the shop', [bs({ kind: 'link', href: '/boutique-amine/suivi/123' })]);
+  check(bs({ kind: 'link', href: 'tel:0555123456' }) === 'Lien' && bs({ kind: 'link', href: 'mailto:a@b.dz' }) === 'Lien', 'a phone or e-mail link: « Lien » only');
+  check(bs({ kind: 'button', text: '  Enregistrer\n ' }) === 'Bouton « Enregistrer »', 'a button by its own words');
+  check(bs({ kind: 'button', text: 'Mohamed Benali 0555123456', inRow: true }) === 'Bouton dans une ligne', 'a button in a list line: never its words (a name, a phone)');
+  check(bs({ kind: 'button', text: 'Appeler 0555123456' }) === 'Bouton « Appeler # »', 'digits blurred');
+  check(bs({ kind: 'button', text: 'ali@mail.dz' }) === 'Bouton' && bs({ kind: 'button', text: '12 500' }) === 'Bouton', 'an e-mail or only numbers: « Bouton »');
+  check(bs({ kind: 'button', text: 'x'.repeat(200) }) === 'Bouton', 'a long text (a card, a sentence with data) is not told');
+  check(bs({ kind: 'button', text: 'Mohamed Benali · CMD-1234 · Oran ⏱ 3 j en dépôt' }) === 'Bouton', 'a card with a customer name outside a list: « Bouton »');
+  const src = (await import('node:fs')).readFileSync(join(ROOT, 'apps/web/src/lib/watch.ts'), 'utf8');
+  check(/tagName !== 'BUTTON'/.test(src) && !/getAttribute\('title'\)/.test(src), 'the watcher never reads a card’s words nor a button’s title (a phone hides there)');
+  for (const [f, cls] of [['apps/web/src/pages/pos/Sell.tsx', 'pos-who-b'], ['apps/web/src/layout/AccountMenu.tsx', 'px-me-btn'], ['apps/web/src/pages/admin/Notifications.tsx', 'px-nt-person'], ['apps/web/src/pages/agency/Notifications.tsx', 'px-nt-person']])
+    check(new RegExp(`className="[^"]*${cls}"\\s+data-private`).test((await import('node:fs')).readFileSync(join(ROOT, f), 'utf8')), `a button that shows a person’s name is data-private (${f})`);
+
+  const s = new doc.DoctorState('aaaa1111aaaa');
+  const sample = { page: 'confirmation', device: 'phone', copy: 'app', role: 'agent', steps: ['Page accueil', 'Bouton « Appeler 0555123456 »', 'Lien → confirmation'] };
+  s.record('error', 'Navigateur · confirmation', '[shop-a] Erreur : x is null (agent, téléphone)', sample);
+  s.record('error', 'API', 'boom 1');
+  let g = group(s, 'x is null');
+  check(g.sample && g.sample.page === 'confirmation' && g.sample.device === 'phone' && g.sample.copy === 'app' && g.sample.role === 'agent' && g.sample.steps.length === 3 && typeof g.sample.at === 'string', 'a browser error keeps its page, device, copy, role and steps', g);
+  check(!JSON.stringify(g.sample).includes('0555123456'), 'a phone in a step is masked', g.sample);
+  check(group(s, 'boom').sample === undefined, 'a server error has no sample');
+  s.record('error', 'Navigateur · confirmation', '[shop-b] Erreur : x is null (agent, téléphone)', { ...sample, page: 'suivi', steps: ['Page suivi'] });
+  g = group(s, 'x is null');
+  check(g.count === 2 && g.sample.page === 'suivi' && g.sample.steps.join() === 'Page suivi', 'the last time wins');
+  s.record('error', 'Navigateur · confirmation', '[shop-b] Erreur : x is null (agent, téléphone)', { page: 'x', device: 'tablet', copy: 'site', role: 'a', steps: [] });
+  check(group(s, 'x is null').count === 3 && group(s, 'x is null').sample.page === 'suivi', 'a malformed sample is not kept (the error still counted)');
+  s.record('error', 'Navigateur · confirmation', '[shop-b] Erreur : x is null (agent, téléphone)', { ...sample, steps: Array.from({ length: 11 }, () => 'Page a') });
+  check(group(s, 'x is null').sample.page === 'suivi', 'more than 10 steps: not kept');
+
+  // kept across a restart; a malformed copy left out, its group kept
+  const snap = JSON.parse(JSON.stringify(s.snapshot()));
+  const t = new doc.DoctorState('aaaa1111aaaa');
+  t.restore(snap);
+  check(group(t, 'x is null').sample?.steps.join() === 'Page suivi', 'the sample is kept across a restart');
+  for (const e of snap.history) if (e[1].sample) e[1].sample.steps = 'Page a';
+  const u = new doc.DoctorState('aaaa1111aaaa');
+  u.restore(snap);
+  check(group(u, 'x is null') && group(u, 'x is null').sample === undefined, 'a malformed saved sample is left out, the group kept');
+  const old = JSON.parse(JSON.stringify(s.snapshot()));
+  for (const e of old.history) delete e[1].sample;
+  const v = new doc.DoctorState('aaaa1111aaaa');
+  v.restore(old);
+  check(group(v, 'x is null') && group(v, 'x is null').sample === undefined, 'a copy written before S-15e is still read');
+
+  const text = sh.errorForClaude(group(s, 'x is null'));
+  check(/x is null/.test(text) && /page suivi/.test(text) && /aaaa1111aaaa/.test(text) && /1\. Page suivi/.test(text) && /rôle agent/.test(text), '« Copier pour Claude »: message, where, version, steps', text);
+  check(!/Derniers pas/.test(sh.errorForClaude(group(s, 'boom'))), 'a server error: no steps in the text');
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall passed');
 process.exit(failed ? 1 : 0);

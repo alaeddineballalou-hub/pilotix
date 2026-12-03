@@ -578,7 +578,21 @@
     "shops_one": "{{count}} boutique",
     "shops_other": "{{count}} boutiques",
     "none": "Aucune erreur depuis 30 jours.",
-    "help": "Chaque erreur gardée 30 jours, même après une mise à jour : combien de fois, combien de personnes et de boutiques, la version en ligne la 1re et la dernière fois. « Nouvelle » : jamais vue avant cette version. « Revenue » : revenue après « Résolu »."
+    "help": "Chaque erreur gardée 30 jours, même après une mise à jour : combien de fois, combien de personnes et de boutiques, la version en ligne la 1re et la dernière fois. « Nouvelle » : jamais vue avant cette version. « Revenue » : revenue après « Résolu ».",
+    "where": "Dernière fois : page {{page}} · {{device}} · {{copy}} · rôle {{role}}",
+    "device": {
+      "phone": "téléphone",
+      "computer": "ordinateur"
+    },
+    "copy": {
+      "site": "le site",
+      "app": "l'app téléphone"
+    },
+    "steps_one": "{{count}} pas avant l'erreur",
+    "steps_other": "{{count}} pas avant l'erreur",
+    "copied": "Copié : collez-le à Claude et dites « corrige ».",
+    "copyFailed": "Copie impossible sur cet appareil.",
+    "copyFor": "Copier pour Claude"
   },
   "cf": {
     "title": "Cloudflare : vérification anti-robots de toutes les boutiques",

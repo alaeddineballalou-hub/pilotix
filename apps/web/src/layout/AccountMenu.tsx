@@ -44,7 +44,7 @@ export function AccountMenu({ session, onLogout, lang, onTheme }: { session: Ses
   );
   return (
     <div className="px-me" ref={box}>
-      <button type="button" className="px-me-btn" aria-haspopup="menu" aria-expanded={open} aria-label={t('shell.account', { name: p.name })} onClick={() => setOpen((v) => !v)}>
+      <button type="button" className="px-me-btn" data-private aria-haspopup="menu" aria-expanded={open} aria-label={t('shell.account', { name: p.name })} onClick={() => setOpen((v) => !v)}>
         {cur?.logo ? <BoutiqueLogo name={cur.name} logo={cur.logo} size={34} /> : <Avatar p={p} />}
         <span className="px-me-t">
           <b>{cur?.name || shop?.name || p.name}</b>

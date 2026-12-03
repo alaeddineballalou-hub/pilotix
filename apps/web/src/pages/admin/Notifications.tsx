@@ -305,7 +305,7 @@ function Detail(p: {
           ))}
         <div className="px-nt-people">
           {r.people.map((id) => (
-            <button key={id} type="button" className="px-nt-person" disabled={!r.on} onClick={() => p.onEdit((x) => ({ ...x, people: x.people.filter((y) => y !== id) }))} aria-label={t('notifs.removePerson', { who: p.names.get(id) ?? `#${id}` })}>
+            <button key={id} type="button" className="px-nt-person" data-private disabled={!r.on} onClick={() => p.onEdit((x) => ({ ...x, people: x.people.filter((y) => y !== id) }))} aria-label={t('notifs.removePerson', { who: p.names.get(id) ?? `#${id}` })}>
               {p.names.get(id) ?? `#${id}`} <Icon name="x" />
             </button>
           ))}

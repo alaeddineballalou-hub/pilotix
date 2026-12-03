@@ -318,7 +318,7 @@ function Ticket(p: TicketProps) {
         <span className="pos-grow" />
         {p.customer ? (
           <span className="pos-who">
-            <button type="button" className="btn pos-who-b" onClick={p.onCustomer} title={p.customer.phone}>
+            <button type="button" className="btn pos-who-b" data-private onClick={p.onCustomer} title={p.customer.phone}>
               <Icon name="user" />
               <span className="pos-ell">{p.customer.name}</span>
               {p.customer.level && <ScoreChip s={{ score: p.customer.score ?? 0, level: p.customer.level }} short />}

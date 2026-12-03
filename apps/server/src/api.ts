@@ -27,7 +27,7 @@ import {
 import { APP_FILTER, Reflector, REQUEST } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import * as core from '@pilotix/core';
-import { ACCOUNT_LIMITS, maskPhone, normalizePhone, mayUseRoute, PAGES_ROBOTS_TXT, pageVisitor, ProCard, Session, shieldPage } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, maskPhone, normalizePhone, mayUseRoute, PAGES_ROBOTS_TXT, pageVisitor, ProCard, Session, shieldPage, STEP_LEN, STEPS_MAX } from '@pilotix/shared';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { brotliCompressSync, constants as zlibConst, gzipSync } from 'node:zlib';
 import { z } from 'zod';
@@ -122,6 +122,9 @@ const ClientReports = z.object({
         roads: z.object({ edge: z.boolean().nullable(), cf: z.boolean().nullable(), direct: z.boolean().nullable(), net: z.boolean().nullable(), app: z.boolean().nullable() }).optional(),
         start: z.number().optional(),
         end: z.number().optional(),
+        // S-15e: an error: the last steps on that screen (web lib/watch, shared browserStep) and which copy of Pilotix
+        steps: z.array(z.string().max(STEP_LEN)).max(STEPS_MAX).optional(),
+        copy: z.enum(['site', 'app']).optional(),
       }),
     )
     .min(1)
@@ -896,7 +899,9 @@ class ApiController {
     for (const r of items.data.items) {
       const what = r.kind === 'loop' ? 'Boucle' : r.kind === 'slow' ? 'Lent' : r.kind === 'cut' ? 'Coupure' : r.kind === 'door' ? 'Porte de secours' : 'Erreur';
       const source = r.kind === 'cut' ? 'Navigateur · coupures' : r.kind === 'door' ? 'Navigateur · porte de secours' : `Navigateur · ${r.page}`;
-      doctorState.record(r.kind === 'error' || r.kind === 'loop' ? 'error' : 'warn', source, `[${req.shop.shop.slug}] ${what} : ${r.message} (${role}, ${r.device === 'phone' ? 'téléphone' : 'ordinateur'})`);
+      // S-15e: an error keeps where it happened and the steps before it on its 30-day group (Doctor › « Copier pour Claude »)
+      const sample = r.kind === 'error' ? { page: r.page, device: r.device, copy: r.copy ?? ('site' as const), role, steps: r.steps ?? [] } : undefined;
+      doctorState.record(r.kind === 'error' || r.kind === 'loop' ? 'error' : 'warn', source, `[${req.shop.shop.slug}] ${what} : ${r.message} (${role}, ${r.device === 'phone' ? 'téléphone' : 'ordinateur'})`, sample);
       // Doctor › Coupures: a cut that ended, or the opening of the backup door (a cut that began), with its internet company
       if ((r.kind === 'cut' || r.kind === 'door') && r.start !== undefined) {
         const seen = { start: r.start, end: r.kind === 'cut' ? (r.end ?? null) : null, shop: req.shop.shop.slug, device: r.device, page: r.page, roads: r.roads ?? null, via: r.kind };
