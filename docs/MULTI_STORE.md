@@ -53,7 +53,7 @@ Read `README.md` › "Several shops on one server" and `packages/core/src/platfo
 - **Automatic:** reminders e-mailed at 8:00, Algeria time (trial ending, paid period ending, grace, locked: once per end date); a free
   month to the store that brought another one, at that store's first payment.
 - **Own domains** (p002, another session the same day): Caddy on-demand HTTPS, `/api/domain-check`,
-  `/api/domain/<page>`; llms.txt per shop (`/api/s/<store>/llms.txt`, linked from the platform's). The Doctor (server and
+  `/api/domain/<page>`; llms.txt per shop (`/api/s/<store>/llms.txt`; closed since 3 Dec 2026, robot wall). The Doctor (server and
   per shop). That session also made a first sign-up and store picker with a password per shop; p003 replaced them with
   the accounts above (its `platform.signups` and `platform.email_checks` tables stay, unused).
 
@@ -103,7 +103,7 @@ would need another look (PostgreSQL catalog size).
 3. **Sign up and « Ajouter une boutique ».** Public sign-up (email, password, store name checked live for uniqueness),
    email verification, rate limits and a maximum number of stores per account against spam; the same form from the
    account menu adds a store.
-4. **Store-aware links, webhooks and jobs.** `/<store>/<page>`, `/api/hooks/<store>/…`, job loop, llms.txt per store,
+4. **Store-aware links, webhooks and jobs.** `/<store>/<page>`, `/api/hooks/<store>/…`, job loop, llms.txt per store (closed since 3 Dec 2026),
    robots.txt, Meta events with the store's own pixel and token.
 5. **Platform admin** (the owner of pilotix.online): list of stores and accounts, suspend / reactivate, usage.
 6. **Moving production.** Full backup, rehearsal on a copy of the production database, then the real move during a quiet

@@ -181,7 +181,8 @@ the schema `platform`. The server owner's shop is shop #1 (schema `public`, as b
   carry no shop: they open shop #1.
 - **Own domain:** a shop's administrator writes its domain in Landing pages › Réglages; once its A record points to the
   server (`PUBLIC_IP` in `deploy/.env` when the platform's domain is behind Cloudflare), Caddy gets its HTTPS
-  certificate on the first visit and `https://myshop.com/<page>` serves the shop's pages (`/` lists them, `/llms.txt`).
+  certificate on the first visit and `https://myshop.com/<page>` serves the shop's pages (`/` shows the shop's name only;
+  robots and spy tools get no page and no list since 3 Dec 2026: `packages/shared/src/pageshield.ts`).
 - **Doctor:** the control room's Doctor watches the server (machine, database, jobs, errors, silent shops); each shop's
   Dashboard has its own Pilotix Doctor.
 - **Archives (Management › Archives):** accounts, products and depots a shop no longer needs are archived (closed and out
