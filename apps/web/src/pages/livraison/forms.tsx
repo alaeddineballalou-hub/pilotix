@@ -16,6 +16,30 @@ import { toast } from '../../ui/toast';
 export type Company = Out<'delivery.companies'>[number];
 type Kinds = Out<'delivery.kinds'>;
 
+// ---------------------------------------------------------------- where the parcel goes when sent
+/** The company's « Où va le colis quand on l’envoie ? »: two cards, « Prêt à expédier » (true, the default) or
+ *  « Pas encore expédié » (false). Saved in the company's settings as `validate`. */
+export function SendChoice({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+  const { t } = useTranslation();
+  const opt = (v: boolean, title: string, sub: string) => (
+    <button type="button" role="radio" aria-checked={value === v} className={'send-opt' + (value === v ? ' on' : '')} onClick={() => onChange(v)}>
+      <b>
+        {value === v && <Icon name="checkcircle" />} {title}
+      </b>
+      <span>{sub}</span>
+    </button>
+  );
+  return (
+    <div className="send-choice" role="radiogroup" aria-label={label}>
+      <p className="send-q">{label}</p>
+      <div className="send-opts">
+        {opt(true, t('livraison.send.ready'), t('livraison.send.readySub'))}
+        {opt(false, t('livraison.send.waiting'), t('livraison.send.waitingSub'))}
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- company form
 export interface CompanyDraft {
   id?: number;
@@ -104,6 +128,7 @@ export function CompanyForm({ initial, kinds, onClose, keysSet = [] }: { initial
           <input type="checkbox" checked={d.active} onChange={(e) => setD({ ...d, active: e.target.checked })} /> {t('livraison.form.active')}
         </label>
       </div>
+      {info.api && d.kind !== 'custom' && !info.fields.some((f) => f.look === 'send') && <p className="muted small send-none">{t('livraison.send.none')}</p>}
       {info.fields.length > 0 && <h3>{t('livraison.form.keys')}</h3>}
       <div className="grid2">
         {info.fields
@@ -113,6 +138,8 @@ export function CompanyForm({ initial, kinds, onClose, keysSet = [] }: { initial
             <Field key={f.key} label={f.label} hint={keysSet.includes(f.key) ? t('livraison.form.keySaved') : t('livraison.form.keyMissing')}>
               <input type="password" autoComplete="new-password" value={secret[f.key] ?? ''} placeholder={keysSet.includes(f.key) ? '••••••••' : ''} onChange={(e) => setSecret({ ...secret, [f.key]: e.target.value })} />
             </Field>
+          ) : f.look === 'send' ? (
+            <SendChoice key={f.key} label={f.label} value={d.settings[f.key] !== false && d.settings[f.key] !== 'false'} onChange={(v) => set(f.key, v)} />
           ) : f.type === 'check' ? (
             <label key={f.key} className="row" style={{ gap: 8, gridColumn: '1 / -1' }}>
               <input type="checkbox" checked={!!d.settings[f.key]} onChange={(e) => set(f.key, e.target.checked)} /> {f.label}

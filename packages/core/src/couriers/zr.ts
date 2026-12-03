@@ -16,7 +16,7 @@
 import { normalizePhone, oldWilaya } from '@pilotix/shared';
 import { cacheKeyOf } from './types';
 import type { BagAdded, BagInfo, ChangeInput, ChangeState, ClaimCategory, ClaimFound, ClaimMessage, ClaimState, CourierAdapter, CourierBags, CourierCompany, CourierStep, CourierSwapSeen, Desk, FeeRow, Helpers, Parcel, ParcelInfo, SwapInput, SwapSent, TrackItem } from './types';
-import { ASK_AGAIN_MS, baseUrl, bestMatch, CourierError, cut, http, intl, LIST_KEPT_MS, listClock, needKeys, sleep, timeUp } from './util';
+import { ASK_AGAIN_MS, baseUrl, bestMatch, CourierError, cut, flag, http, intl, LIST_KEPT_MS, listClock, needKeys, sleep, timeUp } from './util';
 
 const STATUSES: CourierAdapter['statuses'] = {
   commande_recue: null, en_traitement: null, appel_confirmation: null, commande_confirmee: null, en_preparation: null, pret_a_expedier: null,
@@ -770,6 +770,32 @@ async function zrStates(c: CourierCompany) {
   return [...seen.values()].sort((a, b) => a.rank - b.rank).map(({ key, label, color }) => ({ key, label, color }));
 }
 
+/** ZR's state of a parcel just sent, by the company's setting: « Prêt à expédier » (validate on, the default) or
+ *  « Pas encore expédié » (ZR's first state, « Commande reçue »). Its id is read from ZR's statuses, kept an hour;
+ *  null when ZR's statuses can't be read (the parcel then goes in ZR's own first state). */
+export const SEND_STATE = { ready: 'pret_a_expedier', waiting: 'commande_recue' } as const;
+const stateIds = new Map<string, { at: number; ids: Map<string, string> }>();
+export async function sendState(c: CourierCompany): Promise<string | null> {
+  const want = flag(c, 'validate', true) ? SEND_STATE.ready : SEND_STATE.waiting;
+  const key = cacheKeyOf(c);
+  let had = stateIds.get(key);
+  if (!had || listClock.now() - had.at > LIST_KEPT_MS) {
+    try {
+      const items = await pages(c, '/workflows/search', {}, 1);
+      const flows = items.filter((w) => w.isDefault).length ? items.filter((w) => w.isDefault) : items;
+      const ids = new Map<string, string>();
+      for (const w of flows) for (const s of (w.states ?? []) as any[]) if (s?.name && s?.id && !ids.has(String(s.name))) ids.set(String(s.name), String(s.id));
+      had = { at: listClock.now(), ids };
+      stateIds.set(key, had);
+    } catch (e: any) {
+      if (keysRefused(e)) throw e;
+      console.warn(`[zr] ${c.name}: statuts ZR illisibles, colis envoyé dans l’état par défaut de ZR — ${e?.message}`);
+      return null;
+    }
+  }
+  return had.ids.get(want) ?? null;
+}
+
 async function zrServices(c: CourierCompany) {
   needKeys(c, 'api_key', 'tenant');
   const r = await http(c.name, url(c, '/delivery-pricing/service-pricing'), { headers: h(c) });
@@ -982,9 +1008,20 @@ export const zr: CourierAdapter = {
       if (had) return had;
     }
     const body = await parcelBody(c, p, helpers);
+    // where the parcel goes at ZR (the company's setting « Où va le colis quand on l’envoie ? »)
+    const stateId = await sendState(c);
+    if (stateId) body.stateId = stateId;
     let r: any;
     try {
-      r = await http(c.name, url(c, '/parcels'), { method: 'POST', headers: h(c), json: body });
+      try {
+        r = await http(c.name, url(c, '/parcels'), { method: 'POST', headers: h(c), json: body });
+      } catch (e: any) {
+        // ZR refused the state (a 400 makes no parcel): sent again in ZR's own first state, never blocked for it
+        if (!stateId || e?.status !== 400 || !/state/i.test(String(e?.message))) throw e;
+        console.warn(`[zr] ${c.name}: état refusé par ZR, colis ${p.ref} envoyé sans état choisi — ${e?.message}`);
+        delete body.stateId;
+        r = await http(c.name, url(c, '/parcels'), { method: 'POST', headers: h(c), json: body });
+      }
     } catch (e: any) {
       // no answer in time (or ZR's own server error): ZR may have made the parcel anyway — looked for at once, by itself
       if (!unsure(e)) throw e;

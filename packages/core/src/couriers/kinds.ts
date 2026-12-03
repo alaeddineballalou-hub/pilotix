@@ -9,6 +9,8 @@ export interface KindField {
   type: 'secret' | 'text' | 'check';
   default?: string | boolean;
   hint?: string;
+  /** send = the « where the parcel goes when sent » choice, shown as two cards: true = « Prêt à expédier », false = « Pas encore expédié » */
+  look?: 'send';
 }
 
 export interface KindInfo {
@@ -58,6 +60,7 @@ export const KINDS: Record<CourierKind, KindInfo> = {
       { key: 'tenant', label: 'Tenant (X-Tenant)', type: 'secret' },
       { key: 'base_url', label: 'Adresse de l’API', type: 'text', default: 'https://api.zrexpress.app' },
       { key: 'label_format', label: 'Format des étiquettes ZR', type: 'text', default: 'a6', hint: 'a6 : une étiquette 10 × 15 cm par page (imprimante d’étiquettes) · a4 : quatre par page' },
+      { key: 'validate', label: 'Où va le colis quand on l’envoie ?', type: 'check', look: 'send', default: true },
     ],
   },
   zr_legacy: {
@@ -67,7 +70,7 @@ export const KINDS: Record<CourierKind, KindInfo> = {
       { key: 'token', label: 'Token', type: 'secret' },
       { key: 'key', label: 'Clé (key)', type: 'secret' },
       { key: 'base_url', label: 'Adresse de l’API', type: 'text', default: 'https://procolis.com/api_v1' },
-      { key: 'validate', label: 'Colis « prêt à expédier » dès l’envoi', type: 'check', default: true },
+      { key: 'validate', label: 'Où va le colis quand on l’envoie ?', type: 'check', look: 'send', default: true },
     ],
   },
   yalidine: {
@@ -86,7 +89,7 @@ export const KINDS: Record<CourierKind, KindInfo> = {
     fields: [
       { key: 'token', label: 'Token API', type: 'secret' },
       { key: 'base_url', label: 'Adresse de la société', type: 'text', default: 'https://platform.dhd-dz.com' },
-      { key: 'validate', label: 'Valider le colis dès l’envoi', type: 'check', default: true },
+      { key: 'validate', label: 'Où va le colis quand on l’envoie ?', type: 'check', look: 'send', default: true },
       { key: 'ask_collection', label: 'Demander le ramassage (sinon vous déposez les colis)', type: 'check', default: true },
       { key: 'fragile', label: 'Colis fragiles', type: 'check', default: false },
     ],
@@ -98,7 +101,7 @@ export const KINDS: Record<CourierKind, KindInfo> = {
       { key: 'api_token', label: 'Token API', type: 'secret' },
       { key: 'user_guid', label: 'User GUID', type: 'secret' },
       { key: 'base_url', label: 'Adresse de l’API', type: 'text', default: 'https://app.noest-dz.com' },
-      { key: 'validate', label: 'Valider le colis dès l’envoi (sinon il reste en brouillon chez NOEST)', type: 'check', default: true },
+      { key: 'validate', label: 'Où va le colis quand on l’envoie ?', type: 'check', look: 'send', default: true },
       { key: 'can_open', label: 'Le client peut ouvrir le colis', type: 'check', default: false },
     ],
   },
@@ -136,7 +139,7 @@ export const KINDS: Record<CourierKind, KindInfo> = {
       { key: 'token', label: 'Token', type: 'secret' },
       { key: 'key', label: 'Clé (key)', type: 'secret' },
       { key: 'base_url', label: 'Adresse de l’API', type: 'text', default: 'https://ecom-dz.net' },
-      { key: 'validate', label: 'Colis « à expédier » dès l’envoi', type: 'check', default: true },
+      { key: 'validate', label: 'Où va le colis quand on l’envoie ?', type: 'check', look: 'send', default: true },
     ],
   },
   mdm: {

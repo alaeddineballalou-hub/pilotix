@@ -648,5 +648,12 @@
       "twice": "Cette commune de la société va déjà à une autre commune",
       "hand": "Pas chez la société (dit par une personne)"
     }
+  },
+  "send": {
+    "ready": "Prêt à expédier",
+    "readySub": "Le colis est validé tout de suite chez la société.",
+    "waiting": "Pas encore expédié",
+    "waitingSub": "Il attend : vous le validez vous-même chez la société.",
+    "none": "Cette société ne permet pas encore de choisir où va le colis à l’envoi : il arrive dans son état habituel."
   }
 }

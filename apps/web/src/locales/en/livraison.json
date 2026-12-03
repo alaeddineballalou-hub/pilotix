@@ -661,5 +661,12 @@
       "twice": "This company commune already goes to another commune",
       "hand": "Not at the company (said by a person)"
     }
+  },
+  "send": {
+    "ready": "Ready to ship",
+    "readySub": "The parcel is validated at the company right away.",
+    "waiting": "Not shipped yet",
+    "waitingSub": "It waits: you validate it yourself at the company.",
+    "none": "This company doesn’t let you choose yet where the parcel goes when sent: it arrives in its usual state."
   }
 }
