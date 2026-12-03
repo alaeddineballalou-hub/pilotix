@@ -94,7 +94,7 @@ export const SiteDocInput = z
  */
 async function siteProducts(db: Db, imgBase: string | null): Promise<SiteProduct[]> {
   const rows = await db.query(
-    `SELECT DISTINCT ON (l.product_id) l.id, l.slug, l.product_id, COALESCE(NULLIF(l.title, ''), p.name) AS title, COALESCE(l.price, p.price) AS price, l.old_price, l.images
+    `SELECT DISTINCT ON (l.product_id) l.id, l.slug, l.product_id, COALESCE(NULLIF(l.title, ''), p.name) AS title, COALESCE(NULLIF(p.price, 0), l.price, 0) AS price, l.old_price, l.images
        FROM landing_pages l JOIN products p ON p.id = l.product_id
       WHERE l.active AND p.active
       ORDER BY l.product_id, l.updated_at DESC`,

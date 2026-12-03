@@ -87,7 +87,7 @@ test('Team on: a team number is a test — no order, not blocked, nothing for Me
   assert.equal(r.on, true);
   const mine = r.tests.filter((x: any) => x.phone === phone);
   assert.equal(mine.length, 4);
-  assert.equal(mine[0].total, 9950);
+  assert.equal(mine[0].total, 12900);
   assert.equal(mine[0].slug, SLUG);
 });
 

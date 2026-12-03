@@ -76,7 +76,7 @@ async function loadProducts(db: Db, ids?: number[]): Promise<Prod[]> {
        s AS (SELECT s.variant_id, sum(s.qty)::int AS qty FROM stock s JOIN warehouses wh ON wh.id = s.warehouse_id AND wh.active GROUP BY 1)
      SELECT p.id, p.name, p.brand, p.price, g.min_left,
        EXISTS (SELECT 1 FROM stock t JOIN product_variants tv ON tv.id = t.variant_id WHERE tv.product_id = p.id) AS tracked,
-       l.slug, l.title, l.price AS l_price, l.old_price, l.description, l.variant_label, l.images, l.link_use,
+       l.slug, l.title, CASE WHEN p.price > 0 THEN NULL ELSE l.price END AS l_price, l.old_price, l.description, l.variant_label, l.images, l.link_use,
        (SELECT COALESCE(json_agg(json_build_object('id', v.id, 'title', v.title, 'price', v.price,
           'left', COALESCE(s.qty, 0) - COALESCE(r.n, 0)) ORDER BY v.id), '[]'::json)
         FROM product_variants v LEFT JOIN s ON s.variant_id = v.id LEFT JOIN r ON r.variant_id = v.id

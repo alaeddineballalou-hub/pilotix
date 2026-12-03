@@ -8,7 +8,7 @@ import { Db, iso, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
 import { autoSettings, getSetting } from '../settings';
 // (landing.ts imports this file too: only functions from it here, used once both are loaded)
-import { b64, followedRefs, HtmlOpts, imageRows, ImgRef, landingIconUrl, productContext, productPhotoSets, randomId, readImgs, viewImages } from './landing';
+import { b64, followedRefs, HtmlOpts, imageRows, ImgRef, landingIconUrl, productContext, productPhotoSets, randomId, readImgs, shownPriceOf, viewImages } from './landing';
 
 import { addressOwner, addressTaken, APP_WORD, groupRowAt, keepFormerAddress, landingSettings, landingStore } from './landingquery';
 import { LINK_USE, linkUseDb, readLinkUse } from './pagelinks';
@@ -111,7 +111,7 @@ async function renderRow(ctx: Ctx, g: GroupRowIn, o: Pick<HtmlOpts, 'mode' | 'im
       pageId: it.pageId,
       slug: String(l.slug),
       title: String(l.title || pc.name),
-      price: numOrNull(l.price) ?? pc.price,
+      price: shownPriceOf(numOrNull(l.price), pc),
       oldPrice: numOrNull(l.old_price),
       image,
       soldOut: ((l.stock_mode === 'hide' || stopOut) && pc.soldOut) || pc.allOff,

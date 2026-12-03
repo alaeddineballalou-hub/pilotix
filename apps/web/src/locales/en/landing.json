@@ -85,7 +85,7 @@
     "aiUndo": "Undo",
     "aiNeedProduct": "Choose the product first.",
     "price": "Price on the page",
-    "priceHint": "Empty: the product price ({{price}})",
+    "priceHint": "The product price ({{price}}) and its colours always come first. This price is used only if the product has none.",
     "oldPrice": "Old price (struck out)",
     "oldPriceHint": "Shows the discount in %. Empty: nothing.",
     "sImages": "Pictures",
