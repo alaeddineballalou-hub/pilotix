@@ -314,3 +314,17 @@ The next run applies it.
   you add the 4 lines to `deploy/.env` and run `sudo bash /opt/pilotix/deploy/install.sh` once at night (recommended)
   B) yes, but wait for S-07a3 (the Doctor's red light when the copies stop) and go live together  C) not now
 - Answer: A — yes — the autopilot puts it on `main`, it goes on the Deploy page for your « Déployer cette nuit »; then you add the 4 lines to `deploy/.env` and run `sudo bash /opt/pilotix/deploy/install.sh` once at night. 2 Dec 2026 20:17 (the owner on the Development Pilotix page)
+
+### D27 — Try the « bring back to a chosen minute » on the server's real copies (S-07a4): who runs it
+- Status: open
+- Holds: S-07a4
+- Why it needs you: it opens the **real** copies sent to Backblaze (customers' names and phones). The autopilot never
+  touches production data, even a copy on the PC, and the copies exist only after you added the 4 `BACKUP_…` lines (D26).
+- In simple words: the Doctor now turns red if the server stops sending its « change notebook » (S-07a3, on the Deploy
+  page). To be sure we can really bring the shop back to any minute, it must be tried once on the real copies, on your
+  PC only, then deleted — like the night-copy test of D25. Only you can let real customer data be opened.
+- Options: A) once the 4 lines are on the server and one night has passed, you open a Claude chat on the PC and say
+  « run S-07a4 »: it downloads the last full copy and the change notebook from Backblaze, brings the database back to
+  a chosen minute, writes only the times and counts (no names) into `docs/recovery.md`, then deletes everything
+  (recommended)  B) skip it: trust the test on made-up data (`scripts/wal-ship-test.sh`)
+- Answer:
