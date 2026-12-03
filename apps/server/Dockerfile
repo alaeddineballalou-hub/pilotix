@@ -20,8 +20,10 @@ ENV NODE_ENV=production
 ARG APP_VERSION=
 ENV APP_VERSION=$APP_VERSION
 COPY --from=build /app /app
-# the planned posts' videos (a volume in deploy/docker-compose.yml): the server's own folder
-RUN mkdir -p /data/media && chown node:node /data/media
+# the planned posts' videos (a volume in deploy/docker-compose.yml): the server's own folder. AI Spy's socket folders
+# (/run/spy: the spy reader's door for the server; /run/spyctl: the spy guard's control line): its user's, so the
+# shared folders start as its own (docker-compose.yml › spysock, spyctl)
+RUN mkdir -p /data/media /run/spy /run/spyctl && chown node:node /data/media /run/spy /run/spyctl
 USER node
 EXPOSE 3000
 CMD ["sh", "-c", "node apps/server/dist/migrate.js && node apps/server/dist/main.js"]

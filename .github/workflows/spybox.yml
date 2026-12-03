@@ -1,0 +1,56 @@
+# AI Spy's browser box with the real images (owner's yes, 3 Dec 2026; deploy/docker-compose.yml › spybrowser, spyguard):
+# its seal, then one real read of a public page through the spy guard (scripts/spybox-test.sh).
+# Apart from « Pilotix CI » on purpose: the box never stops an update (deploy/install.sh starts it once the site runs),
+# so its check never stops a deploy either. It runs when the box's own files change.
+name: AI Spy browser box
+
+on:
+  push:
+    branches: [main, 'preview/**']
+    paths:
+      - deploy/docker-compose.yml
+      - deploy/spybrowser.Dockerfile
+      - deploy/spybrowser/**
+      - apps/server/Dockerfile
+      - deploy/spybox-start.sh
+      - deploy/spybox-seal.sh
+      - apps/server/src/spyguard.ts
+      - apps/server/src/spyreader.ts
+      - packages/core/src/spy-browser.ts
+      - packages/core/src/spy-server.ts
+      - packages/core/src/publicfetch.ts
+      - packages/core/package.json
+      - scripts/spybox-test.sh
+      - .github/workflows/spybox.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spybox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  box:
+    name: AI Spy browser box (sealed network, real images)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # the same start as on the server (deploy/spybox-start.sh, as root there): its line must say OK
+      - name: Start the box, its reader and its guard as the server does; a real neighbour (Redis)
+        run: |
+          printf 'POSTGRES_PASSWORD=ci\nJWT_SECRET=ci\nDOMAIN=example.com\n' > "$RUNNER_TEMP/ci.env"
+          C="docker compose -f deploy/docker-compose.yml --env-file $RUNNER_TEMP/ci.env"
+          docker version --format 'Docker {{.Server.Version}}'
+          sudo bash deploy/spybox-start.sh "$C" "$RUNNER_TEMP/ci.env" | tee "$RUNNER_TEMP/start.log"
+          grep -q '^AI Spy browser: OK' "$RUNNER_TEMP/start.log"
+          $C build server
+          $C up -d redis
+          docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep -E 'spy|server' || true
+      # a service of this machine on all its addresses: the box must never reach it
+      - name: Its seal, and one real read through the reader and the guard
+        run: |
+          python3 -m http.server 8099 --bind 0.0.0.0 >/dev/null 2>&1 &
+          bash scripts/spybox-test.sh "$RUNNER_TEMP/ci.env" 8099

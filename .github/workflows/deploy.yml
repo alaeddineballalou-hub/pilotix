@@ -205,6 +205,14 @@ jobs:
           grep -h '^Server:' "$RUNNER_TEMP/update.log" || echo "No « Server: » line in the update (an older install.sh)"
           grep -q '^Server: OK' "$RUNNER_TEMP/update.log"
 
+      # AI Spy's browser box (started after the site: it never stops an update): its line as a note, a warning when it
+      # did not start (AI Spy then reads pages without it)
+      - name: AI Spy's browser box
+        continue-on-error: true
+        run: |
+          line=$(grep -h -A12 '^AI Spy browser:' "$RUNNER_TEMP/update.log" | awk 'NR == 1 || /^    \| /' | tr '\n' ' ' | cut -c1-900)
+          if grep -qE '^AI Spy browser: (OK|OFF \(SPY_BROWSER_BOX=0)' "$RUNNER_TEMP/update.log"; then echo "::notice title=AI Spy browser::$line"; else echo "::warning title=AI Spy browser::${line:-no « AI Spy browser: » line in the update}"; fi
+
       # the real site, from outside, without changing anything in it: the server and the website are this version,
       # and each public door answers as it should (scripts/live-check.mjs)
       - uses: actions/checkout@v4

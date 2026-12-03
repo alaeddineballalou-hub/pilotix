@@ -185,6 +185,11 @@ else
   safe_log 2000 40
 fi
 
+# AI Spy's browser box, its spy reader and its spy guard: started only once the site runs, so their first download
+# (about 1.2 GB, once) or a failure never stops an update; kept only on a sealed network (deploy/spybox-start.sh: one
+# line « AI Spy browser: … »). Off: SPY_BROWSER_BOX=0 in deploy/.env
+bash deploy/spybox-start.sh "$C" deploy/.env || true
+
 # first administrator, asked until one exists (so a run that stopped half-way asks again next time)
 ADMINS=$($C exec -T postgres psql -U pilotix -d pilotix -tAc "SELECT count(*) FROM profiles WHERE 'admin' = ANY(roles)" 2>/dev/null | tr -dc '0-9' || true)
 if [ "${ADMINS:-0}" = 0 ]; then

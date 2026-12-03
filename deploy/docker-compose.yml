@@ -83,9 +83,15 @@ services:
       # FIREBASE_SERVICE_ACCOUNT (deploy/update.sh › secrets); empty: no notifications to the app's phones
       FIREBASE_SERVICE_ACCOUNT_B64: ${FIREBASE_SERVICE_ACCOUNT_B64:-}
       MEDIA_DIR: /data/media
+      # AI Spy reads a competitor's page as a browser shows it, when the page's own text has no price
+      # (packages/core/src/spy-browser.ts): it asks the spy reader below through a socket file (spysock, read only here).
+      # The server shares no network with the reader, the guard or the browser box. Not running (or SPY_BROWSER_BOX=0 in
+      # deploy/.env): AI Spy reads the page's own text only, as before
+      SPY_BROWSER: unix:/run/spy/reader.sock
     # the nightly backups (read only): the control room shows the last one and the disk space left; the planned posts'
-    # videos (CM AI agent › Planner), kept until they are posted (and a week more), whatever the updates
-    volumes: ["/opt/pilotix-backups:/backups:ro", "media:/data/media"]
+    # videos (CM AI agent › Planner), kept until they are posted (and a week more), whatever the updates; AI Spy's
+    # reader's door (read only)
+    volumes: ["/opt/pilotix-backups:/backups:ro", "media:/data/media", "spysock:/run/spy:ro"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }
@@ -104,9 +110,95 @@ services:
     volumes: [caddydata:/data, caddyconfig:/config]
     depends_on: [server]
 
+  # AI Spy's browser (owner's yes, 3 Dec 2026; reviewed by another AI model): Playwright's browser server in a box of
+  # its own. A competitor's page runs its own code in it, so the box has nothing to give and nowhere to go: no secrets,
+  # its files read only, no special rights, memory and processes capped, and its network (spy) has no way out: no
+  # internet, no database, no Redis, not the server, no address of this machine. Its only neighbours are the spy reader
+  # and the spy guard. Started by deploy/install.sh once the site runs (--profile spy), with the two below.
+  spybrowser:
+    <<: *logs
+    profiles: [spy]
+    build:
+      context: ..
+      dockerfile: deploy/spybrowser.Dockerfile
+    restart: unless-stopped
+    init: true
+    networks: [spy]
+    read_only: true
+    tmpfs: ["/tmp:size=512m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 512
+
+  # AI Spy's spy reader: reads a page with the browser box for the server (packages/core/src/spy-browser.ts ›
+  # startSpyReader). The server's image without its secrets, on the box's network only. The server asks it through a
+  # socket file (spysock); for each read it opens the box's way out through the spy guard's control line (spyctl). Its own
+  # memory cap: a huge page, or a broken box, costs it, never the server.
+  spyreader:
+    <<: *logs
+    profiles: [spy]
+    build:
+      context: ..
+      dockerfile: apps/server/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-}
+    restart: unless-stopped
+    command: ["node", "apps/server/dist/spyreader.js"]
+    environment:
+      NODE_ENV: production
+      SPY_BOX: ws://spybrowser:3000/spy
+      SPY_GUARD_URL: http://spyguard:3128
+    networks: [spy]
+    volumes: ["spysock:/run/spy", "spyctl:/run/spyctl"]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 64
+
+  # AI Spy's spy guard: the box's only way out (packages/core/src/spy-browser.ts › startSpyGuard): the public internet
+  # only (never a private address), ports 80 and 443 only, and only while the spy reader holds its control line (spyctl:
+  # these two only). The server's image without its secrets; never on the server's network.
+  spyguard:
+    <<: *logs
+    profiles: [spy]
+    build:
+      context: ..
+      dockerfile: apps/server/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-}
+    restart: unless-stopped
+    command: ["node", "apps/server/dist/spyguard.js"]
+    environment:
+      NODE_ENV: production
+    networks: [spy, spyout]
+    volumes: ["spyctl:/run/spyctl"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 64
+
+networks:
+  # the browser box, the spy reader and the spy guard only: no way out (internal), and no address of this machine on it
+  # (« isolated », Docker 28+: a page in the box cannot reach this machine's own services, SSH included).
+  # deploy/install.sh checks that its bridge (pxspy) holds no address before it keeps the box running.
+  spy:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: pxspy
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  # the spy guard's way to the internet
+  spyout: {}
+
 volumes:
   pgdata:
   redisdata:
   caddydata:
   caddyconfig:
   media:
+  # AI Spy: the spy reader's door for the server, and the spy guard's control line (spyreader, spyguard above)
+  spysock:
+  spyctl:

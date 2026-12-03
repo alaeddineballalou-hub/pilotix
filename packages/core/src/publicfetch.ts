@@ -86,6 +86,9 @@ export function privateAddress(ip: string): boolean {
   return true;
 }
 
+/** May the server connect to this IP: the public internet only (any address with PILOTIX_ALLOW_PRIVATE_URLS=1). */
+export const publicAddressAllowed = (ip: string): boolean => allowPrivate() || !privateAddress(ip);
+
 const refused = (who: string) => new AppError('bad_request', `${who} : adresse refusée (réseau interne)`);
 /** Names that only exist inside a network (and single-word names, which a server resolves inside its own). */
 const INSIDE_NAME = /(^|\.)(localhost|local|localdomain|internal|intranet|lan|home|corp|private|home\.arpa)$/;

@@ -1,0 +1,8 @@
+{
+  "name": "pilotix-spybrowser",
+  "private": true,
+  "description": "AI Spy browser box: Playwright browser server (deploy/spybrowser.Dockerfile). Same version as packages/core.",
+  "dependencies": {
+    "playwright-core": "1.65.1"
+  }
+}

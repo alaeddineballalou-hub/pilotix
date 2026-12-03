@@ -6,10 +6,13 @@
 //  - videoFile(url): a competitor's video for Pilotix's own copy (called by the server's spyVideo hook, not through runSpy)
 //  - 'site'   → { url }: a competitor's page read once: shop builder, price, crossed price, order form (58 or 69 wilayas)
 //    never forced: the site's « no robots » rule (robots.txt) is followed, and a protection wall against robots (Cloudflare's
-//    check, DDoS-Guard…) is taken as a no: one try, nothing to get round it, the reason kept (SpySite.blocked)
+//    check, DDoS-Guard…) is taken as a no: one try, nothing to get round it, the reason kept (SpySite.blocked). A page
+//    whose own text has no price (its JavaScript builds it) is read once more as a browser shows it, under the same
+//    rules, when a browser is set up (spy-browser.ts, SPY_BROWSER; 3 Dec 2026)
 // Addresses come from ads (other people's data): only public http(s) hosts are fetched, never the server's own network.
 import { AppError, Ctx } from './rpc';
 import { publicFetch } from './publicfetch';
+import { showPage } from './spy-browser';
 import { builderOf, fbVideoUrl, fromLibrary, pricesIn, RawAd, SpySearchResult, SpySite, SpySiteBlock } from './modules/spy';
 
 const UA = 'Mozilla/5.0 (Linux; Android 13; SM-A536B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
@@ -281,7 +284,28 @@ async function site(a: { url: string }, ctx: Ctx): Promise<SpySite> {
     const theirs = await robotsOf(final.origin, now);
     if (theirs.txt !== null && !robotsAllow(theirs.txt, final.pathname + final.search)) return no('robots');
   }
-  return readSite(html, final.toString(), now);
+  const plain = readSite(html, final.toString(), now);
+  if (plain.price !== null) return plain;
+  // no price in the page's own text: a page its JavaScript builds. Read it once as a browser shows it (spy-browser.ts:
+  // off unless a browser is set up), under the same rules; nothing better from it, the plain reading stands.
+  const shown = await showPage(final.toString(), { userAgent: UA }).catch(() => null);
+  if (!shown || shown.status < 200 || shown.status >= 300) return plain;
+  // a wall shown to the browser is a no too, never got round
+  if (wallIn(shown.status, { get: (n) => shown.headers[n.toLowerCase()] ?? null }, shown.html)) return plain;
+  let end = final;
+  try {
+    end = new URL(shown.url);
+  } catch {
+    /* the address it was opened at */
+  }
+  // sent on by its JavaScript to another page or site: that page's « no robots » sign counts too (what it showed is not
+  // kept); the same site's sign is read again for its new page (reviewed 3 Dec 2026)
+  if (end.href !== final.href) {
+    const theirs = await robotsOf(end.origin, now);
+    if (theirs.down || (theirs.txt !== null && !robotsAllow(theirs.txt, end.pathname + end.search))) return plain;
+  }
+  const seen = readSite(shown.html, end.toString(), now);
+  return seen.price !== null ? seen : plain;
 }
 
 /**
