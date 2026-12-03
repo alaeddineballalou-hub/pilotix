@@ -587,22 +587,26 @@ function ProductsTab() {
                   <div className="pd-variant-head">
                     <span>Variant / Photo</span><span>SKU</span><span>Weight</span><span>Purchase</span><span>Sale</span><span>Margin</span><span>Max. discount</span><span>Stock</span><span>Status</span>
                   </div>
-                  {detailed.map((v) => (
+                  {detailed.map((v) => {
+                    // each line at its own prices (an empty one sells at the product's), as the orders charge it
+                    const price = v.price ?? p.price, cost = v.cost ?? p.cost, maxDiscount = v.maxDiscount ?? p.maxDiscount;
+                    return (
                     <div key={v.id} className="pd-variant-line">
                       <b style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{(v.photo || p.photo) ? <img src={v.photo || p.photo || ''} alt="" className="pd-variant-photo" /> : <Icon name="package" />}{v.title}</b>
                       <span className="ltr">{v.sku}</span>
                       <span>{v.weightKg == null ? '—' : `${v.weightKg} kg`}</span>
-                      <span className="ltr">{da(p.cost)}</span>
-                      <span className="ltr">{da(p.price)}</span>
-                      <span className="ltr">{da(p.price - p.cost)}</span>
-                      <span className="ltr">{p.maxDiscount == null ? '—' : da(p.maxDiscount)}</span>
+                      <span className="ltr">{da(cost)}</span>
+                      <span className="ltr">{da(price)}</span>
+                      <span className="ltr">{da(price - cost)}</span>
+                      <span className="ltr">{maxDiscount == null ? '—' : da(maxDiscount)}</span>
                       <span>{n(stockByVariant.get(v.id) ?? 0)}</span>
                       <label className="pd-availability">
                         <input type="checkbox" checked={v.active} disabled={availability.isPending || !p.active} aria-label={`Variant ${v.title} available for orders`} onChange={(e) => availability.mutate({ variantId: v.id, active: e.target.checked })} />
                         <span className="pd-switch-track" aria-hidden="true" /> <span className="pd-switch-state">{v.active && p.active ? "ON" : "OFF"}</span>
                       </label>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
               </div>

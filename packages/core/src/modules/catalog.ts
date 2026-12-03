@@ -636,6 +636,32 @@ async function freeSku(db: Db, table: 'products' | 'product_variants', base: str
   return `${base}-${Date.now()}`;
 }
 
+/**
+ * A product sold in colours / sizes takes the prices its variants are sold at (the owner, 3 Dec 2026: « 2200 » given to
+ * every variant of « pot toilette ferdi » left the product at 2000 — the form hides the product's own « Prix » box once
+ * it has variants, and the list, the landing pages, Dellal, Pilot Comments and the ads read the product's price).
+ * For the selling price, the purchase price and the maximum discount, each on its own: when every variant on sale has its
+ * own value and they all agree, the product takes it. A variant left empty sells at the product's price, so then nothing
+ * moves (its price would change with it); variants with different prices leave the product as it is.
+ */
+export async function followVariantPrices(db: Db, productId: number, userId: number | null) {
+  const vs = await db.query(`SELECT price, cost, max_discount FROM product_variants WHERE product_id = $1 AND active AND title <> ''`, [productId]);
+  if (!vs.length) return;
+  const agreed = (col: 'price' | 'cost' | 'max_discount'): number | undefined => {
+    if (vs.some((v: any) => v[col] == null)) return undefined;
+    const vals = new Set(vs.map((v: any) => num(v[col])));
+    return vals.size === 1 ? [...vals][0] : undefined;
+  };
+  const cur = (await db.query('SELECT price, cost, max_discount FROM products WHERE id = $1', [productId]))[0];
+  if (!cur) return;
+  const before = { price: num(cur.price), cost: num(cur.cost), max_discount: numOrNull(cur.max_discount) };
+  const price = agreed('price'), cost = agreed('cost'), maxDiscount = agreed('max_discount');
+  const after = { price: price ?? before.price, cost: cost ?? before.cost, max_discount: maxDiscount === undefined ? before.max_discount : maxDiscount };
+  if (after.price === before.price && after.cost === before.cost && after.max_discount === before.max_discount) return;
+  await db.query('UPDATE products SET price = $2, cost = $3, max_discount = $4 WHERE id = $1', [productId, after.price, after.cost, after.max_discount]);
+  await logProductChange(db, productId, userId, before, after, 'Prix des variantes');
+}
+
 export async function saveProduct(ctx: Ctx, i: z.infer<typeof ProductInput>): Promise<CatalogProduct> {
   const guide = i.guide === undefined ? null : checkGuide(i.guide);
   let fixes: TrFix[] = [];
@@ -766,6 +792,8 @@ export async function saveProduct(ctx: Ctx, i: z.infer<typeof ProductInput>): Pr
     const plain = after.find((v: any) => v.title === '');
     if (!hasNamed && !plain) await tx.query('INSERT INTO product_variants (product_id, title, sku) VALUES ($1, \'\', $2)', [productId, await freeSku(tx, 'product_variants', `${sku}-1`)]);
     else if (plain) await tx.query('UPDATE product_variants SET active = $2 WHERE id = $1', [plain.id, !hasNamed]);
+    // sold in colours / sizes: the product's own prices follow them (its « Prix » box is hidden then)
+    if (hasNamed) await followVariantPrices(tx, productId, ctx.session.profile.id);
     // « Stock minimum d'alerte »: a new product, or a changed level, applies to every variant in every active depot
     if (!i.isService && i.alertQty !== undefined && (!cur || i.alertQty !== num(cur.alert_qty)))
       await tx.query(
