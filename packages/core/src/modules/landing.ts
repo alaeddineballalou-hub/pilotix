@@ -400,8 +400,20 @@ export function pageOptionName(name: string): string {
 /** The boutique's logo on its pages: inside the page (no other request), when it is small enough. */
 const pageLogo = (url: string | null) => (url && url.length <= 60_000 ? url : null);
 
-/** The price of one piece: the page's own price (a promotion) first, then the variant's, then the product's. */
-const unitPriceOf = (pagePrice: number | null, pc: ProductCtx, variantId: number | null) => pagePrice ?? pc.variants.find((v) => v.id === variantId)?.price ?? pc.price;
+/**
+ * The owner's choice A (3 Dec 2026, « fix the price problem A »: a page kept 10 500 DA while its product's colours
+ * were 9 800, the ad said 9 800): the product's price always wins. A colour's own price first, then the product's;
+ * the page's own price only for a product that has no price.
+ */
+export const basePriceOf = (pagePrice: number | null, productPrice: number) => (productPrice > 0 ? productPrice : (pagePrice ?? 0));
+/** The price of one piece: the variant's own price, else the product's (basePriceOf). */
+export const unitPriceOf = (pagePrice: number | null, pc: Pick<ProductCtx, 'price' | 'variants'>, variantId: number | null) => {
+  const v = pc.variants.find((x) => x.id === variantId)?.price;
+  return v != null && v > 0 ? v : basePriceOf(pagePrice, pc.price);
+};
+/** The price a page shows before a colour is chosen: its cheapest colour, else the product's (basePriceOf). */
+export const shownPriceOf = (pagePrice: number | null, pc: Pick<ProductCtx, 'price' | 'variants'>) =>
+  pc.variants.length ? Math.min(...pc.variants.map((v) => unitPriceOf(pagePrice, pc, v.id))) : basePriceOf(pagePrice, pc.price);
 
 /**
  * The variants as the page shows them: their price when it is not the page's, sold out ones marked (when asked), and
@@ -409,7 +421,7 @@ const unitPriceOf = (pagePrice: number | null, pc: ProductCtx, variantId: number
  */
 function viewVariants(l: any, pc: ProductCtx, hide: boolean): LandingView['variants'] {
   const page = numOrNull(l.price);
-  const shown = page ?? pc.price;
+  const shown = shownPriceOf(page, pc);
   const on = pc.variants.map((v) => {
     const price = unitPriceOf(page, pc, v.id);
     return { id: v.id, title: v.title, ...(v.titleAr ? { label: v.titleAr } : {}), ...(price !== shown ? { price } : {}), ...(hide && v.available !== null && v.available <= 0 ? { out: true } : {}) };
@@ -612,7 +624,7 @@ export async function landingPage(ctx: Ctx, slug: string, o: HtmlOpts): Promise<
     slug,
     title: l.title || pc.name,
     color: l.color,
-    price: numOrNull(l.price) ?? pc.price,
+    price: shownPriceOf(numOrNull(l.price), pc),
     oldPrice: numOrNull(l.old_price),
     description: l.description,
     descImages: await descriptionImages(ctx.db, String(l.description ?? ''), o.imgBase),
@@ -668,7 +680,7 @@ export async function landingLlms(db: Db, site: string, pagesBase?: string): Pro
   const base = pagesBase ?? `${site}/${await landingStore(db)}/`;
   const shop = await getSetting(db, 'shop');
   const rows = await db.query(
-    `SELECT l.slug, COALESCE(NULLIF(l.title, ''), p.name) AS title, COALESCE(l.price, p.price) AS price, l.description
+    `SELECT l.slug, COALESCE(NULLIF(l.title, ''), p.name) AS title, COALESCE(NULLIF(p.price, 0), l.price, 0) AS price, l.description
      FROM landing_pages l JOIN products p ON p.id = l.product_id WHERE l.active AND p.active ORDER BY l.id`,
   );
   const md = (t: string) => t.replace(/[\[\]\\]/g, (c) => `\\${c}`).replace(/\s+/g, ' ').trim();
@@ -921,7 +933,7 @@ export async function pageSeen(ctx: Ctx, i: z.infer<typeof SeenInput>): Promise<
     );
   // opened from a group (?g=<group>): a click of that group on this product
   if (q.group) await groupOf(db, q.group, num(l.id), true, true);
-  const price = numOrNull(l.price) ?? num((await db.query('SELECT price FROM products WHERE id = $1', [l.product_id]))[0]?.price);
+  const price = basePriceOf(numOrNull(l.price), num((await db.query('SELECT price FROM products WHERE id = $1', [l.product_id]))[0]?.price));
   return { counted: true, events: await queueVisit(ctx, l, { ...visit, slug: i.slug, landingId: num(l.id), productId: num(l.product_id), price }) };
 }
 
@@ -1549,7 +1561,8 @@ export async function captureLead(ctx: Ctx, i: z.infer<typeof CaptureInput>): Pr
   const variant = named.find((v: any) => num(v.id) === i.variant) ?? null;
   // a product without variants keeps its stock on its plain variant (as a submitted order does)
   const variantId = variant ? num(variant.id) : named.length ? null : numOrNull(vars.find((v: any) => v.active && v.title === '')?.id);
-  const unitPrice = numOrNull(l.price) ?? numOrNull(variant?.price) ?? num(l.p_price);
+  const vPrice = numOrNull(variant?.price);
+  const unitPrice = vPrice != null && vPrice > 0 ? vPrice : basePriceOf(numOrNull(l.price), num(l.p_price));
   const name = i.name.trim().replace(/\s+/g, ' ').slice(0, 120);
   const wilayaId = i.wilaya && i.wilaya >= 1 && i.wilaya <= 69 ? i.wilaya : null;
   const qty = Math.max(1, Math.min(99, i.qty ?? 1));

@@ -46,7 +46,8 @@ test('the page is one small HTML file with the form, the colour and the descript
   const r: any = await call('landing.html', admin, { slug: SLUG, mode: 'live', post: '/api/lp/x/order', geo: '/api/lp/geo/', imgBase: '/api/lp/img/' });
   assert.match(r.html, /^<!doctype html><html lang="ar" dir="rtl">/);
   assert.ok(r.html.includes('--c:#db2777'));
-  assert.ok(r.html.includes('9950.00 دج'));
+  // the owner's choice A (3 Dec 2026): the product's price (12 900) wins over the page's own (9 950)
+  assert.ok(r.html.includes('12900.00 دج'));
   assert.ok(r.html.includes('<li>خفيفة</li>'));
   assert.ok(r.html.includes('اطلب الآن'));
   // (with its product's HD photo and its sizes, as every product on sale has one: Produits › « Prêt »)
@@ -72,7 +73,7 @@ test('llms.txt: a title, then a link to every live page with its price', async (
   const r: any = await call('landing.llms', admin, { site: 'https://shop.example' });
   assert.match(r.text, /^# \S/);
   const { store }: any = await call('landing.store', admin, {});
-  assert.ok(r.text.includes(`- [عربة أطفال](https://shop.example/${store}/${SLUG}): 9950.00 دج — خفيفة قابلة للطي`));
+  assert.ok(r.text.includes(`- [عربة أطفال](https://shop.example/${store}/${SLUG}): 12900.00 دج — خفيفة قابلة للطي`));
 });
 
 test('page address: site/<store>/<page>, the store from the shop name or chosen in Réglages, reserved names refused', async () => {
@@ -93,14 +94,14 @@ test('page address: site/<store>/<page>, the store from the shop name or chosen 
   assert.deepEqual(await call('landing.store', admin, {}), before);
 });
 
-test('a normal customer becomes a new order, at the page price', async () => {
+test('a normal customer becomes a new order, at the product price (the owner’s choice A, 3 Dec 2026)', async () => {
   const input = await human();
   assert.deepEqual(await call('landing.submit', admin, input), { ok: true });
   const o = (await db.query(`SELECT o.*, i.unit_price, i.variant_id FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.phone = $1`, [input.phone]))[0];
   assert.ok(o, 'order created');
   assert.equal(o.conf_status, 'new');
   assert.equal(o.source, `Landing · ${SLUG}`);
-  assert.equal(Number(o.unit_price), 9950);
+  assert.equal(Number(o.unit_price), 12900);
   assert.equal(Number(o.variant_id), variantId);
 });
 

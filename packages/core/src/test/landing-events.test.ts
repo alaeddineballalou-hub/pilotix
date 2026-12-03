@@ -435,7 +435,7 @@ test('visit: a page in front of a person Meta can recognise is sent by the serve
   // the same view said twice (the page shown again from the phone's memory): one event
   assert.equal((await seenOf({ vid: v.vid }, t0 + 1000)).events, 0);
   const [row] = await events(`event_id = $1`, [`pv-${v.vid}`]);
-  assert.deepEqual([row.event_name, row.pixel_id, row.platform, row.status, Number(row.value)], ['PageView', PIXEL, 'meta', 'queued', 9950]);
+  assert.deepEqual([row.event_name, row.pixel_id, row.platform, row.status, Number(row.value)], ['PageView', PIXEL, 'meta', 'queued', 12900]);
   const kept = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
   assert.equal(kept.fbc, `fb.1.${t0}.IwAR0click${v.vid}`, 'the ad click, as the pixel writes it');
   assert.deepEqual([kept.ip, kept.ua, kept.pid], ['10.9.0.7', UA, productId]);
@@ -455,7 +455,7 @@ test('visit: a page in front of a person Meta can recognise is sent by the serve
     assert.equal(e.event_time, Math.floor(t0 / 1000));
     assert.deepEqual(e.user_data, { client_user_agent: UA, client_ip_address: '10.9.0.7', fbc: kept.fbc });
   }
-  assert.deepEqual(got[1].custom_data, { content_ids: [String(productId)], content_type: 'product_group', value: 9950, currency: 'DZD' });
+  assert.deepEqual(got[1].custom_data, { content_ids: [String(productId)], content_type: 'product_group', value: 12900, currency: 'DZD' });
   assert.equal(sent.filter((x) => x.args.events.some((e: any) => e.event_id === `pv-${v.vid}`))[0].args.pixelId, PIXEL);
   const [after] = await events(`event_id = $1`, [`pv-${v.vid}`]);
   assert.deepEqual([after.status, after.payload], ['sent', null], 'the browser’s data is not kept once sent');

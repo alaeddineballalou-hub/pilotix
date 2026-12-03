@@ -85,7 +85,7 @@
     "aiUndo": "Revenir à avant",
     "aiNeedProduct": "Choisissez d’abord le produit.",
     "price": "Prix sur la page",
-    "priceHint": "Vide : le prix du produit ({{price}})",
+    "priceHint": "Le prix du produit ({{price}}) et de ses couleurs passe toujours avant. Ce prix sert seulement si le produit n’a pas de prix.",
     "oldPrice": "Ancien prix (barré)",
     "oldPriceHint": "Affiche la remise en %. Vide : rien.",
     "sImages": "Photos",

@@ -264,8 +264,9 @@ test('server: the catalog is made once, only what changed goes, product sets, Me
   calls.length = 0;
   await call('metacatalog.send', mk, { id: list.id });
   assert.deepEqual(calls.map((c) => c.action), ['catalogSet']);
-  // the page's price changes: only the 3 lines of that product go again (every few minutes, « mise à jour toute seule »)
-  await db.query(`UPDATE landing_pages SET price = 2700 WHERE product_id = $1`, [pid]);
+  // the product's price changes: only the 3 lines of that product go again (every few minutes, « mise à jour toute seule »).
+  // The product's price, not the page's own: the owner's choice A (3 Dec 2026), the product's price always wins
+  await db.query(`UPDATE products SET price = 2700 WHERE id = $1`, [pid]);
   calls.length = 0;
   validation = [{ id: `${pid}-x`, message: 'nope' }];
   const run: any = await call('metacatalog.run', admin, {});
@@ -497,7 +498,7 @@ test('server: the same lists on TikTok — its catalog, products, sets, answers,
   assert.deepEqual(calls.filter((c) => c.action === 'ttCatalogUpload').map((c) => c.args.products.length), [1]);
   // TikTok refuses the set for a while: Meta's sending goes on, the page says why, the next run sends the list again
   setFails = true;
-  await db.query(`UPDATE landing_pages SET price = 2700 WHERE product_id = $1`, [pid]);
+  await db.query(`UPDATE products SET price = 2700 WHERE id = $1`, [pid]);
   const r2: any = await call('metacatalog.send', mk, { id: list.id });
   assert.match(r2.tiktok.error, /limite/);
   assert.equal((await db.query(`SELECT tt_sent_at FROM meta_catalog_lists WHERE id = $1`, [list.id]))[0].tt_sent_at, null);
