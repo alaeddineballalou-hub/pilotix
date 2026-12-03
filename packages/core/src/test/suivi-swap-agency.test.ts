@@ -19,6 +19,19 @@ async function as(schema: string, email: string, extra: Partial<Ctx> = {}): Prom
   return { db, session: await login(db, email, DEMO_PASSWORD), now: () => Date.now(), emit: () => {}, t, shop: shopCtx(s, st), ...extra };
 }
 
+/** Ali closed the alert as the customer asked on a call: its alert, his call, then « Annuler » (the owner, 3 Dec 2026: only
+ *  then a parcel can be swapped — ZR's « Commande annulée » alone keeps it an alert, to call) */
+async function closedOnCall(db: any, id: number, by: number) {
+  await db.query(`UPDATE orders SET follow_status = 'returning' WHERE id = $1`, [id]);
+  await db.query(
+    `INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES
+       ($1, NULL, 'follow_status', 'out_for_delivery', 'alert', 'ZR : Sortie en livraison · Commande annulée', now() - interval '2 hours'),
+       ($1, $2, 'call', NULL, NULL, NULL, now() - interval '1 hour'),
+       ($1, $2, 'follow_status', 'alert', 'returning', 'Le client annule lui-même (suivi)', now() - interval '30 minutes')`,
+    [id, by],
+  );
+}
+
 before(async () => {
   const { PGlite } = await import('@electric-sql/pglite');
   t = pgliteTenancy(new PGlite() as any);
@@ -45,6 +58,7 @@ test('an agency’s « Tous les vendeurs »: its Swap list, the bubble finds the
        follow_agency_id = $3, follow_agent_id = $4 WHERE id = $1`,
     [mine, zr, agencyId, aliHere],
   );
+  await closedOnCall(db, mine, aliHere);
   // the seller's own team's parcel (no agency): never the agency's
   await db.query(
     `UPDATE orders SET company_id = $2, follow_status = 'alert', sub_status = NULL, ext_status = 'Sortie en livraison · Commande annulée', tracking = '16-AGSWAP2-ZR', ext_id = 'zr-ag-2',
@@ -83,6 +97,7 @@ test('an agency’s « Tous les vendeurs »: each line of ZR’s « Swaps » lis
        follow_agency_id = $3, follow_agent_id = $4 WHERE id = $1`,
     [mine, zr, agencyId, aliHere],
   );
+  await closedOnCall(db, mine, aliHere);
   await db.query(
     `UPDATE orders SET company_id = $2, follow_status = 'alert', sub_status = NULL, ext_status = 'Sortie en livraison · Commande annulée', tracking = '16-AGROWS2-ZR', ext_id = 'zr-agr-2',
        follow_agency_id = NULL, conf_agency_id = NULL WHERE id = $1`,

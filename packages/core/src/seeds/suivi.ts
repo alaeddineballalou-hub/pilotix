@@ -59,7 +59,8 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
 
 /** Completed examples use the real swap rules, including stock, fees and tracking transfer; then two ZR parcels whose
  *  customer cancelled (or never answered) that ZR still lets swap, each with an order asking for exactly its products,
- *  and a third one no order asks for yet (« En attente de match »). */
+ *  and a third one no order asks for yet (« En attente de match ») — their alerts closed by the demo's suivi agent (the
+ *  owner's rule, 3 Dec 2026); and a fourth, ZR's « Commande annulée » nobody called yet, still an alert. */
 export async function seedSwaps(db: Db, now: number): Promise<void> {
   const { swapParcel } = await import('../modules/suivi');
   const session = await login(db, 'admin@demo.pilotix.dz', DEMO_PASSWORD);
@@ -145,6 +146,43 @@ export async function seedSwaps(db: Db, now: number): Promise<void> {
         `ZR : ${w}`,
         JSON.stringify({ courier: true }),
       ]);
+  }
+  // the owner's rule (3 Dec 2026: « no swap only goes to swap when reaching three times the client and not respond or
+  // client cancel after calling him it should go out from suivi to be able to be swapable »): these parcels are in Swap
+  // because Nadia closed their alerts — « Commande annulée »: she called (the phone button), the customer said no,
+  // « Annuler »; « Ne répond pas 3 »: three « Pas de réponse », the last one cancelled it by itself
+  if (suivi !== null) {
+    const closed = [...open, ...(lone ? [num(lone.id)] : [])];
+    for (const id of closed) {
+      const r = (await db.query(`SELECT ext_status, (SELECT max(e.at) FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.to_value = 'alert') AS at FROM orders o WHERE o.id = $1`, [id]))[0];
+      if (!r?.at) continue;
+      const t0 = Date.parse(new Date(r.at).toISOString());
+      const at = (min: number) => new Date(Math.min(t0 + min * 60_000, now - 60_000)).toISOString();
+      const noAnswer = String(r.ext_status ?? '').includes('Ne répond pas');
+      if (noAnswer) {
+        for (const m of [5, 10, 15])
+          await db.query(`INSERT INTO order_events (order_id, at, user_id, kind, from_value, to_value, note) VALUES ($1,$2,$3,'call',NULL,'no_answer','Pas de réponse')`, [id, at(m), suivi]);
+        await db.query(`INSERT INTO order_events (order_id, at, user_id, kind, from_value, to_value, note) VALUES ($1,$2,$3,'suivi_motif','lost','unreachable','Injoignable')`, [id, at(16), suivi]);
+      } else await db.query(`INSERT INTO order_events (order_id, at, user_id, kind, from_value, to_value, note) VALUES ($1,$2,$3,'call',NULL,NULL,NULL)`, [id, at(5), suivi]);
+      const note = noAnswer ? 'Traité · Perdu · Injoignable — annulée automatiquement après 3 appels sans réponse' : 'Le client annule lui-même (suivi)';
+      await db.query(`INSERT INTO order_events (order_id, at, user_id, kind, from_value, to_value, note) VALUES ($1,$2,$3,'follow_status','alert','returning',$4)`, [id, at(noAnswer ? 16 : 8), suivi, note]);
+      await db.query(`UPDATE orders SET follow_status = 'returning', sub_status = NULL, returning_at = $2, updated_at = $2 WHERE id = $1`, [id, at(noAnswer ? 16 : 8)]);
+    }
+    // …and one ZR « Commande annulée » nobody called yet: in Nouvelles alertes, its « Annuler » locked until a call
+    const fresh = (
+      await db.query(
+        `SELECT a.id, a.follow_status FROM orders a JOIN delivery_companies c ON c.id = a.company_id
+          WHERE c.kind = 'zr' AND a.follow_status = 'out_for_delivery' AND a.shipped_at IS NOT NULL AND a.tracking IS NOT NULL AND NOT a.is_exchange
+            AND NOT (a.id = ANY($1)) ORDER BY a.id DESC LIMIT 1`,
+        [closed],
+      )
+    )[0];
+    if (fresh) {
+      const w = 'Sortie en livraison · Commande annulée';
+      const at = new Date(now - 50 * 60_000).toISOString();
+      await db.query(`UPDATE orders SET follow_status = 'alert', sub_status = NULL, ext_status = $2, ext_status_at = $3, follow_agent_id = $4, updated_at = $3 WHERE id = $1`, [fresh.id, w, at, suivi]);
+      await db.query(`INSERT INTO order_events (order_id, at, user_id, kind, from_value, to_value, note, data) VALUES ($1,$2,NULL,'follow_status','out_for_delivery','alert',$3,$4)`, [fresh.id, at, `ZR : ${w}`, JSON.stringify({ courier: true })]);
+    }
   }
 }
 

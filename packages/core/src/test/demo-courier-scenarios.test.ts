@@ -48,6 +48,8 @@ test('fake tracking creates an alert and a claim, cancellation sends its parcel 
   assert.equal((await call('orders.get', ctx, { id: orderId }) as any).followStatus, 'alert');
   const claim: any = await call('suivi.claimCreate', ctx, { orderId, reason: 'relivrer', details: 'Démo : client joint', message: 'Merci de relivrer', viaApi: true });
   assert.ok(claim.id);
+  // « Annuler » only after a call saved (the owner, 3 Dec 2026)
+  await call('orders.logCall', ctx, { id: orderId });
   await call('suivi.act', ctx, { id: orderId, action: 'cancel', by: 'client', note: 'Démo : client annule' });
   const o: any = await call('orders.get', ctx, { id: orderId });
   assert.equal(o.followStatus, 'returning');

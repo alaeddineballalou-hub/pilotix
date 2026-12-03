@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
 import { createOrder } from '../modules/orders';
+import { AGENT_DEFAULT, giveBack, type Agent } from '../modules/assign';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -196,4 +197,32 @@ test('only administrators and the people they ticked open the Affectation', asyn
   // only the administrator gives that right
   await assert.rejects(call('users.update', m2, { id: (await as(EMAILS.conf)).session.profile.id, canAffect: true }));
   await call('users.update', admin, { id: m.session.profile.id, canAffect: false });
+});
+
+// 3 Dec 2026 — PX1272 was given back and given again 143 times (30 Nov – 2 Dec 2026), never called: its agent worked in his
+// agency's space, so his account in the store looked absent 3 minutes after his last click (« Rendue à la file : agent
+// absent depuis plus de 60 min »), and he got it back at once. Away is read where his presence is (Agent.seenAt).
+test('an absent agent gives back only when away where he works: an agency’s agent at work in its space keeps his alerts', async () => {
+  const p = (await as(EMAILS.suivi)).session.profile.id;
+  // he never opens the store's own space: his account here was never seen
+  await db.query('UPDATE profiles SET last_seen_at = NULL WHERE id = $1', [p]);
+  const o = Number((await db.query(`SELECT id FROM orders WHERE shipped_at IS NOT NULL AND tracking IS NOT NULL AND NOT is_exchange ORDER BY id DESC LIMIT 1`))[0].id);
+  await db.query(`UPDATE orders SET follow_status = 'alert', follow_agent_id = $2, locked_by = NULL, locked_until = NULL WHERE id = $1`, [o, p]);
+  await db.query('DELETE FROM order_events WHERE order_id = $1 AND user_id = $2', [o, p]);
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES ($1, NULL, 'assign', NULL, $2, 'Affectation automatique (suivi) · a confirmé la commande', now() - interval '10 minutes')`, [o, String(p)]);
+  const now = Date.now();
+  const area = { ...base.follow, offlineMin: 60 };
+  // as agencyPlan sees him: not on line this very minute (no click for 5 minutes), last seen in his agency's space
+  const him = (seenMinutesAgo: number): Agent => ({
+    id: p, name: 'Agent', agencyId: 1, agencyProducts: null, presence: 'online', online: false, free: false, cfg: { ...AGENT_DEFAULT },
+    email: '', load: 1, elsewhere: 0, notHere: false, lastAt: now - 10 * 60_000, seenAt: now - seenMinutesAgo * 60_000,
+  });
+  const agentOf = async () => (await db.query('SELECT follow_agent_id FROM orders WHERE id = $1', [o]))[0].follow_agent_id;
+  assert.equal(await giveBack(db, 'follow', area, [him(5)], now), 0, 'at work 5 minutes ago: nothing given back');
+  assert.equal(Number(await agentOf()), p, 'still his');
+  // really away for longer than « offlineMin »: back to the queue (with his other untouched alerts)
+  assert.ok((await giveBack(db, 'follow', area, [him(61)], now)) >= 1);
+  assert.equal(await agentOf(), null);
+  const ev = await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND kind = 'note' ORDER BY at DESC, id DESC LIMIT 1`, [o]);
+  assert.match(ev[0].note, /Rendue à la file : agent absent depuis plus de 60 min/);
 });

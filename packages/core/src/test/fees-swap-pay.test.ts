@@ -76,6 +76,16 @@ test('a swapped parcel: its swap fee counts on the order whose customer did not 
      SELECT $2, product_id, variant_id, name, variant_title, qty, unit_price, purchase_price, is_upsell, for_product_id FROM order_items WHERE order_id = $1`,
     [a.id, b.id],
   );
+  // the team closed its alert first (the owner, 3 Dec 2026: no swap before — the customer cancelled on a call): its alert,
+  // a call, then « Annuler »
+  await db.query(`DELETE FROM order_events WHERE order_id = $1 AND kind = 'follow_status' AND to_value = 'alert'`, [a.id]);
+  await db.query(
+    `INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES
+       ($1, NULL, 'follow_status', 'out_for_delivery', 'alert', 'ZR : Sortie en livraison · Commande annulée', now() - interval '6 days'),
+       ($1, $2, 'call', NULL, NULL, NULL, now() - interval '5 days 12 hours'),
+       ($1, $2, 'follow_status', 'alert', 'returning', 'Le client annule lui-même (suivi)', now() - interval '5 days')`,
+    [a.id, suivi.session.profile.id],
+  );
   // its delivery was cancelled 5 days ago: today it is not one of the day's returns, only its swap is (the Bilan counts a
   // return on the day its delivery was cancelled: owner, 30 Nov 2026)
   await db.query(`UPDATE orders SET returning_at = now() - interval '5 days' WHERE id = $1`, [a.id]);

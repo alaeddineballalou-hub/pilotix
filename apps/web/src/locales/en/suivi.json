@@ -50,7 +50,7 @@
     "traites": "Orders the team saved these 30 days: delivered after « Deliver again » or after a swap. A parcel sent again and still on the road is followed in Claims.",
     "livres": "Parcels delivered in the last 30 days.",
     "annules": "Parcels cancelled by the customer, still with the courier or the livreur, on their way back to the depot. To give one directly to another customer: Suivi → Swap.",
-    "swap": "The parcels a swap can take now. ZR: while it accepts it (« Commande annulée » or « Ne répond pas 3 », before the return), ZR makes it through its API in one click. Other companies and our livreurs: the parcels coming back. Below: the parcels already swapped.",
+    "swap": "The parcels a swap can take now. ZR: once the team closed the alert (all the calls unanswered, or the customer cancelled on the phone), while ZR accepts it (« Commande annulée » or « Ne répond pas 3 », before the return) — ZR makes it through its API in one click. Other companies and our livreurs: the parcels coming back. Below: the parcels already swapped.",
     "bloques": "Parcels with no new status for several days (Preferences). Call the company, the livreur or the customer, then say what you did. Still no news 2 days later: a claim goes by itself (companies with an API).",
     "held": "Parcels delivered and paid that ZR shows as “Cancelled” or “Out for delivery”: the “Delivered but cancelled” claim is at ZR. No swap here. A parcel leaves by itself when ZR says “Delivered”, or closes the claim keeping “Cancelled”."
   },
@@ -916,6 +916,7 @@
     "curWork": "In progress",
     "relivrer": "Deliver again",
     "cancel": "Cancel",
+    "cancelLocked": "Call the customer first: « Cancel » opens after 1 saved call.",
     "modify": "Change",
     "mod": {
       "address": "Address / commune",
@@ -1096,9 +1097,9 @@
     "go": "Continue in ZR",
     "goTip": "Opens ZR’s « Swaps » page, the parcel’s number copied. Logged in to ZR with the Pilotix extension, the bubble helps you.",
     "copied": "{{n}} copied. In ZR: « Create a swap request », paste it: the Pilotix bubble shows the orders that can take it.",
-    "whyClient": "The customer cancelled",
+    "whyClient": "The customer cancelled on the phone",
     "whyCalls": "No answer after your calls",
-    "hint": "Only the parcels ZR can still swap: the customer cancelled, or does not answer after your calls (2 swaps at most per parcel). « Swappable »: a confirmed order at the depot wants the same product, swap it in ZR. « Waiting for a match »: no order yet. One order = one swap. Swapped: it goes to « Out for delivery »; delivered: « Saved orders ».",
+    "hint": "Only the parcels whose alert the team closed: all your calls unanswered, or the customer cancelled on the phone — ZR’s « Commande annulée » alone is not enough. And only what ZR can still swap (2 swaps at most per parcel). « Swappable »: a confirmed order at the depot wants the same product, swap it in ZR. « Waiting for a match »: no order yet. One order = one swap. Swapped: it goes to « Out for delivery »; delivered: « Saved orders ».",
     "matchCol": "Match",
     "swappable": "Swappable",
     "noMatch": "Waiting",

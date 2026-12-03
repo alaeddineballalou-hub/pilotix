@@ -38,7 +38,17 @@ test('confirmation agent can claim an alert and swap a parcel once it is returni
   const claim: any = await call('suivi.claimCreate', ctx, { orderId: fromId, reason: 'late', message: 'Relance démo', viaApi: false });
   assert.ok(claim.id);
   await assert.rejects(call('suivi.swap', ctx, { fromId, toId }), /en retour/);
+  // its alert closed by the team (the owner, 3 Dec 2026: no swap before): a call, then the customer said no — « En retour »
+  // by a person
   await db.query("UPDATE orders SET follow_status='returning' WHERE id=$1", [fromId]);
+  await db.query(`DELETE FROM order_events WHERE order_id = $1 AND kind = 'follow_status' AND to_value = 'alert'`, [fromId]);
+  await db.query(
+    `INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES
+       ($1, NULL, 'follow_status', 'out_for_delivery', 'alert', 'Alerte', now() - interval '2 hours'),
+       ($1, $2, 'call', NULL, NULL, NULL, now() - interval '1 hour'),
+       ($1, $2, 'follow_status', 'alert', 'returning', 'Le client annule lui-même (suivi)', now() - interval '30 minutes')`,
+    [fromId, ctx.session.profile.id],
+  );
   await sameItems(fromId, toId);
   await call('suivi.swapCandidates', ctx, { fromId });
   const result: any = await call('suivi.swap', ctx, { fromId, toId });

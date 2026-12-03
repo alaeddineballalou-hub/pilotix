@@ -219,6 +219,8 @@ test('a « Relivrer » réclamation marked « Perdue » (the company said no): t
 test('« Client annule » with a company that has no swap API: the parcel goes back — in Annulés « Client annulé », never in Swap', async () => {
   const kind = (await db.query(`SELECT kind FROM delivery_companies WHERE kind NOT IN ('zr') ORDER BY id LIMIT 1`))[0]?.kind;
   const id = await freshAlert(kind);
+  // the customer said no on a call (one saved first, the owner, 3 Dec 2026)
+  await call('orders.logCall', suivi, { id });
   await call('suivi.act', suivi, { id, action: 'cancel', by: 'client' });
   assert.equal((await db.query('SELECT follow_status FROM orders WHERE id = $1', [id]))[0].follow_status, 'returning');
   // Swap: only what ZR can still swap (the owner, 1 Dec 2026); a swap by hand of a parcel coming back is « bientôt »

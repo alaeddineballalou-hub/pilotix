@@ -24,7 +24,7 @@ import { actedAtSql, relivreSql, saverSql, savedSql, swapFromSql } from './alert
 import { tellGiven, tellTaken } from './inbox';
 import type { ClaimCategory, ClaimFound, ClaimMessage, ClaimSent, ClaimState, ParcelInfo, SwapSent, TrackItem } from '../couriers/types';
 import type { CourierKind } from '@pilotix/shared';
-import { FOLLOW_ON_ROAD, itemsKey, oldWilaya, sameOldWilaya, SWAP_API_KINDS, SWAP_SAME_WILAYA_ONLY, swapWayOf, wilayaFamily, WILAYAS, ZR_MAX_SWAPS, zrSwapSituation } from '@pilotix/shared';
+import { FOLLOW_ON_ROAD, itemsKey, oldWilaya, sameOldWilaya, SWAP_API_KINDS, SWAP_SAME_WILAYA_ONLY, swapWayOf, wilayaFamily, WILAYAS, ZR_MAX_SWAPS } from '@pilotix/shared';
 import { CLAIM_REASONS, CLAIM_SPACES, claimReasonsOf } from '@pilotix/shared';
 import { withNewWilayas } from '../newwilayas';
 import { CLAIM_DONE, HELD_FROM, HELD_SQL, refuseHeld } from './held';
@@ -301,9 +301,10 @@ export async function heldIds(ctx: Ctx): Promise<number[]> {
 
 /**
  * Suivi › Swap (the owner, 1 Dec 2026: « in swap it show us only what can be swapped; once done it disappears from there
- * and goes back to en livraison »): the parcels their company still lets swap — ZR: the customer cancelled, or never
- * answered (after the team's calls: swapGate), the parcel still at its destination, given to another customer fewer than
- * 2 times, not sent back on the road by the team (swapNotNow). A parcel coming back is Terminé's: nothing can be done
+ * and goes back to en livraison »): the parcels their company still lets swap — ZR: once the team closed the alert, the
+ * customer cancelling on a call or never answering all the team's calls (swapGate, the owner's rule of 3 Dec 2026), the
+ * parcel still at its destination, given to another customer fewer than 2 times, not sent back on the road by the team
+ * (swapNotNow). A parcel coming back is Terminé's: nothing can be done
  * with it any more. (The other companies' and our
  * livreurs' swaps of a parcel coming back: « bientôt », not listed.) Shown here only: out of the alerts' lists (alertSplit).
  */
@@ -337,7 +338,8 @@ const sentences = (m: Map<number, SwapWhy | null>) => new Map<number, string | n
  * After swapWayOf (ZR still takes a swap of it), the one rule of Suivi › Swap and of the Pilotix bubble on ZR's « Swaps »
  * page: why each parcel is not to swap now, in plain words (null: it is). The team sent it back on the road (« Relivrer »,
  * « Modifier »: ZR's « Commande annulée » it still shows is older than that — a new one from ZR makes it an alert again);
- * the owner's rule (swapGate: the customer cancelled, or all the team's calls made); ZR's 2 swaps at most.
+ * the owner's rule (swapGate: the team closed the alert — the customer cancelled on a call, or all the team's calls
+ * made); ZR's 2 swaps at most.
  */
 export async function swapNotNow(ctx: Ctx, ids: number[]): Promise<Map<number, string | null>> {
   return sentences(await swapNotNowWhy(ctx, ids));
@@ -469,11 +471,14 @@ async function swapWaiting(ctx: Ctx, parcels: Order[]): Promise<Map<number, numb
 }
 
 /**
- * The owner's swap rule (30 Nov 2026, read with ZR's « Swaps » rules): « swap can happen only if annulé par le client, or
- * client ne répond pas in En cours after all attempts ». A ZR parcel: ZR's « Commande annulée » (the customer cancelled)
- * lets it at once, and so does a person's « Perdu » for a reason the customer gave himself (Refus du client…); ZR's « Ne
- * répond pas 3 » is not enough: all the calls of its alert are made first, in Alertes en cours (Préférences › Appels du
- * Suivi). null: the swap can be made; else why not, in plain words. A parcel of another company, coming back: unchanged.
+ * The owner's swap rule (3 Dec 2026, replacing his 30 Nov one where ZR's « Commande annulée » let a swap at once: « no
+ * swap only goes to swap when reaching three times the client and not respond or client cancel after calling him it
+ * should go out from suivi to be able to be swapable »). A ZR parcel is swapped only once the team closed its alert:
+ * after all its calls without an answer (Préférences › Appels du Suivi, 3: the last « Pas de réponse » cancels it by
+ * itself), or the customer cancelling on a call — « Annuler », or « Perdu » for a reason the customer gave himself, with
+ * at least one call saved in Pilotix since the alert. ZR's « Commande annulée » or « Ne répond pas 3 » alone never: the
+ * parcel stays an alert, in Nouvelles alertes / Alertes en cours, for the team to call. null: the swap can be made; else
+ * why not, in plain words. A parcel of another company, coming back: unchanged.
  */
 export async function swapGate(ctx: Ctx, ids: number[]): Promise<Map<number, string | null>> {
   return sentences(await swapGateWhy(ctx, ids));
@@ -482,34 +487,96 @@ export async function swapGate(ctx: Ctx, ids: number[]): Promise<Map<number, str
 async function swapGateWhy(ctx: Ctx, ids: number[]): Promise<Map<number, SwapWhy | null>> {
   const out = new Map<number, SwapWhy | null>();
   if (!ids.length) return out;
-  const rows = await ctx.db.query(`SELECT o.id, o.ext_status, c.kind FROM orders o LEFT JOIN delivery_companies c ON c.id = o.company_id WHERE o.id = ANY($1)`, [ids]);
-  const asked = rows.filter((r: any) => SWAP_API_KINDS.includes(r.kind) && zrSwapSituation(r.ext_status) === 'no_answer');
-  const said = await customerSaidNo(ctx, asked.map((r: any) => num(r.id)));
-  const tries = await alertTries(ctx.db, asked.map((r: any) => num(r.id)), ctx.now());
+  const rows = await ctx.db.query(`SELECT o.id, c.kind FROM orders o LEFT JOIN delivery_companies c ON c.id = o.company_id WHERE o.id = ANY($1)`, [ids]);
+  const asked = rows.filter((r: any) => SWAP_API_KINDS.includes(r.kind));
+  const askedIds = asked.map((r: any) => num(r.id));
+  const closed = await closedByTeam(ctx.db, askedIds);
+  const said = await customerSaidNo(ctx, askedIds);
+  const calls = await alertCalls(ctx.db, askedIds);
+  const tries = await alertTries(ctx.db, askedIds, ctx.now());
   for (const r of rows) {
     const id = num(r.id);
-    if (!asked.includes(r) || said.has(id)) {
+    if (!asked.includes(r)) {
       out.set(id, null);
       continue;
     }
     const t = tries.get(id);
     const need = t?.need ?? 3;
     const done = t?.done ?? 0;
-    out.set(id, t && t.done >= t.need ? null : { why: `Swap seulement si le client a annulé, ou après les ${need} appels dans Alertes en cours (${done} faits)`, short: `${done}/${need} appels` });
+    const ok = closed.has(id) && (done >= need || (said.has(id) && (calls.get(id) ?? 0) > 0));
+    out.set(
+      id,
+      ok ? null : { why: `Swap seulement quand l’équipe a fermé l’alerte : ${need} appels sans réponse, ou le client a annulé au téléphone (${done}/${need} appels faits)`, short: `${done}/${need} appels` },
+    );
   }
   return out;
 }
 
+/** When the parcel last became an alert (SQL, for an order `o`); NULL: it never was one. */
+const ALERT_SINCE = `(SELECT max(a.at) FROM order_events a WHERE a.order_id = o.id AND a.kind = 'follow_status' AND a.to_value = 'alert')`;
+/** The same, or when it left (an alert whose start was never written, old data): the Confirmation's calls, before the
+ *  parcel left, never count. NULL: never shipped. */
+const WORK_SINCE = `COALESCE(${ALERT_SINCE}, o.shipped_at)`;
+
 /**
- * The parcels whose customer said no himself: ZR's « Commande annulée », the team's « Perdu » since the alert came for a
- * reason the customer gave (Management › Motifs du Suivi: « client », e.g. Refus du client), or « Annuler » (the customer
- * said it on the phone). Suivi › Swap's « Client a annulé »; the others there never answered all the team's calls.
+ * The calls saved in Pilotix on each alert since the parcel last became one (the owner, 3 Dec 2026: « Annuler » only after
+ * calling the customer, at least one call): the phone button, « Pas de réponse », « Occupé », and a « Rappel » set with the
+ * customer — never a livreur's own call. The Confirmation's calls, before the parcel left, never count. An alert whose
+ * start was never written (old data): its calls since it left. A parcel never shipped: 0.
+ */
+export async function alertCalls(db: Db, ids: number[]): Promise<Map<number, number>> {
+  const out = new Map<number, number>(ids.map((id) => [id, 0]));
+  if (!ids.length) return out;
+  const rows = await db.query(
+    `SELECT o.id, (SELECT count(*)::int FROM order_events c WHERE c.order_id = o.id AND c.user_id IS NOT NULL AND c.at >= ${WORK_SINCE}
+                     AND (c.kind = 'call' OR (c.kind = 'note' AND c.to_value = 'suivi_rappel'))
+                     -- a livreur's own call to the customer is not the team's (only the suivi team cancels)
+                     AND NOT EXISTS (SELECT 1 FROM profiles p WHERE p.id = c.user_id AND 'livreur' = ANY(p.roles) AND NOT ('suivi' = ANY(p.roles)))) AS n
+       FROM orders o WHERE o.id = ANY($1) AND ${WORK_SINCE} IS NOT NULL`,
+    [ids],
+  );
+  for (const r of rows) out.set(num(r.id), num(r.n));
+  return out;
+}
+
+/**
+ * « Annuler » (or « Perdu ») on an alert only after calling the customer (the owner, 3 Dec 2026, his « okkey go ahed » to
+ * « Annuler stays locked until at least 1 call is saved »): at least one call saved in Pilotix since the alert (alertCalls)
+ * — the server refuses it before, whatever the page shows. The last « Pas de réponse » cancels by itself: not this way.
+ */
+export async function callFirst(db: Db, o: Pick<Order, 'id' | 'ref'>): Promise<void> {
+  if (((await alertCalls(db, [o.id])).get(o.id) ?? 0) > 0) return;
+  throw bad(`${o.ref} : appelez d’abord le client — « Annuler » s’ouvre après au moins 1 appel enregistré dans Pilotix (le bouton d’appel, « Pas de réponse » ou « Occupé »)`);
+}
+
+/**
+ * The parcels whose alert the team closed (« it should go out from suivi to be able to be swapable », the owner, 3 Dec
+ * 2026): no longer an alert, and sent back by a person since it last became one — the last « Pas de réponse » (in the
+ * agent's name), « Annuler » or « Perdu » — but not « annulé trop tôt » (before the calls, for another reason). Sent back by
+ * the company's own news (ZR's « Retour »…): not the team's.
+ */
+async function closedByTeam(db: Db, ids: number[]): Promise<Set<number>> {
+  if (!ids.length) return new Set();
+  const rows = await db.query(
+    `SELECT o.id FROM orders o
+      WHERE o.id = ANY($1) AND o.follow_status <> 'alert' AND COALESCE(o.sub_status, '') <> 'annule_trop_tot' AND ${WORK_SINCE} IS NOT NULL
+        AND EXISTS (SELECT 1 FROM order_events r WHERE r.order_id = o.id AND r.kind = 'follow_status' AND r.to_value = 'returning' AND r.user_id IS NOT NULL AND r.at >= ${WORK_SINCE})`,
+    [ids],
+  );
+  return new Set(rows.map((r: any) => num(r.id)));
+}
+
+/**
+ * The parcels whose customer said no himself, to the team, since the alert came: the team's « Perdu » for a reason the
+ * customer gave (Management › Motifs du Suivi: « client », e.g. Refus du client), or « Annuler » (the customer said it on
+ * the phone). Suivi › Swap's « Client a annulé »; the others there never answered all the team's calls. ZR's « Commande
+ * annulée » alone is the driver's word, not the customer's to the team (the owner, 3 Dec 2026): it does not count.
  */
 async function customerSaidNo(ctx: Ctx, ids: number[]): Promise<Set<number>> {
   if (!ids.length) return new Set();
-  const since = `coalesce((SELECT max(a.at) FROM order_events a WHERE a.order_id = o.id AND a.kind = 'follow_status' AND a.to_value = 'alert'), '-infinity'::timestamptz)`;
+  const since = `coalesce(${ALERT_SINCE}, '-infinity'::timestamptz)`;
   const rows = await ctx.db.query(
-    `SELECT o.id, o.ext_status, o.sub_status,
+    `SELECT o.id, o.sub_status,
        (SELECT l.to_value FROM order_events l WHERE l.order_id = o.id AND l.kind = 'suivi_motif' AND l.from_value = 'lost' AND l.user_id IS NOT NULL AND l.at >= ${since}
         ORDER BY l.at DESC, l.id DESC LIMIT 1) AS lost_motif,
        EXISTS (SELECT 1 FROM order_events r WHERE r.order_id = o.id AND r.kind = 'follow_status' AND r.to_value = 'returning' AND r.user_id IS NOT NULL AND r.at >= ${since}) AS sent_back
@@ -517,9 +584,9 @@ async function customerSaidNo(ctx: Ctx, ids: number[]): Promise<Set<number>> {
     [ids],
   );
   const client = new Set((await getSetting(ctx.db, 'suiviMotifs')).lost.filter((m) => m.client).map((m) => m.key));
-  // ZR's « Commande annulée » (the customer cancelled at the door); the team's « Perdu » for his own reason; « Annuler »
-  // (the customer said it on the phone: the parcel sent back by a person, with no motif and not « annulé trop tôt »)
-  const said = (r: any) => zrSwapSituation(r.ext_status) === 'cancelled' || (r.lost_motif ? client.has(String(r.lost_motif)) : !!r.sent_back && r.sub_status !== 'annule_trop_tot');
+  // the team's « Perdu » for his own reason; « Annuler » (the customer said it on the phone: the parcel sent back by a
+  // person, with no motif and not « annulé trop tôt »)
+  const said = (r: any) => (r.lost_motif ? client.has(String(r.lost_motif)) : !!r.sent_back && r.sub_status !== 'annule_trop_tot');
   return new Set(rows.filter(said).map((r: any) => num(r.id)));
 }
 
@@ -744,9 +811,9 @@ export async function zrSwapCard(ctx: Ctx, tracking: string) {
     const why = from.extSwapOk === false ? `${head.companyName ?? 'La société'} ne le swappe plus (colis sur le retour)` : from.extStatus ? `${head.companyName ?? 'La société'} : ${from.extStatus}` : null;
     return { found: true as const, parcel, allowed: false as const, why, readAgain: onTheRoad };
   }
-  // the same rule as Suivi › Swap (swapNotNow): sent back on the road by the team, the owner's rule (the customer
-  // cancelled, or all the team's calls made in Alertes en cours — ZR's « Ne répond pas 3 » alone is not enough), ZR's 2
-  // swaps at most. The bubble shows no order then, and says why
+  // the same rule as Suivi › Swap (swapNotNow): sent back on the road by the team, the owner's rule (the team closed the
+  // alert: the customer cancelled on a call, or all the team's calls made — ZR's « Commande annulée » or « Ne répond pas
+  // 3 » alone is not enough, 3 Dec 2026), ZR's 2 swaps at most. The bubble shows no order then, and says why
   const blocked = (await swapNotNow(ctx, [from.id])).get(from.id);
   if (blocked) return { found: true as const, parcel, allowed: false as const, why: blocked, readAgain: false };
   const c = await swapCandidates(ctx, from.id);
@@ -2050,7 +2117,8 @@ async function notLockedByOther(ctx: Ctx, oid: number) {
  *  new / in progress too (the owner: one Suivi row for everyone, the agency's, no tab « Erreurs »): nothing is hidden;
  *  `errors` only keeps the old address #/suivi/erreurs working. */
 async function alertSplit(ctx: Ctx): Promise<{ fresh: number[]; working: number[]; errors: number[] }> {
-  // a parcel Suivi › Swap shows is there only (the owner, 1 Dec 2026): out of Nouvelles alertes and Alertes en cours
+  // a parcel Suivi › Swap shows is there only (the owner, 1 Dec 2026): out of Nouvelles alertes and Alertes en cours (since
+  // 3 Dec 2026 a parcel is in Swap only once the team closed its alert: an alert is never there)
   const swap = new Set(await swappableIds(ctx));
   // …and one « Bloqué » (its « Livré mais annulé » réclamation open) is in Bloqué only (the owner, 2 Dec 2026)
   const held = new Set(await heldIds(ctx));
@@ -2094,12 +2162,15 @@ export interface ClairExtra {
    *  take the parcel */
   savedHow?: 'relivrer' | 'swap' | null;
   swapFrom?: string | null;
-  /** Swap: the customer cancelled (« Client annule », someone in Pilotix) or the company did */
+  /** Swap: the customer cancelled (« Client annule », someone in Pilotix) or the company did (Annulés) */
   cancelBy: 'client' | 'zr' | null;
   /** Annulés: what was said when the parcel turned back (the company's words, « Refusé par le client »…) */
   backWhy: string | null;
   /** which counter the line is in */
   bucket: string;
+  /** at least one call saved in Pilotix since the parcel last became an alert (alertCalls): « Annuler » opens only then
+   *  (the owner, 3 Dec 2026) */
+  called?: boolean;
   /** Suivi › Swap: the confirmed orders at the depot that could take the parcel (swapMatches) */
   waiting?: number;
   /** Suivi › Swap: the order it goes to (« Swappable »: one order for one parcel); null: none now (« En attente de match ») */
@@ -2174,6 +2245,8 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
     }
   const matches = tab === 'swap' ? await swapMatches(ctx, pool ?? rows) : null;
   const saidNo = tab === 'swap' ? await customerSaidNo(ctx, ids) : null;
+  // « Annuler » only after a call (the owner, 3 Dec 2026): whether one is saved since the alert
+  const calls = await alertCalls(ctx.db, ids);
   // Bloqué: each parcel's open « Livré mais annulé » réclamation (the newest), late after 48 h without the company's answer
   const heldBy = new Map<number, NonNullable<ClairExtra['held']>>();
   if (tab === 'held')
@@ -2230,8 +2303,10 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
       cancelBy: tab === 'swap' || tab === 'annules' ? (backBy.get(o.id) ? 'client' : 'zr') : null,
       backWhy: backWhy.get(o.id) ?? null,
       bucket,
-      // Suivi › Swap: its orders, the one it goes to, and why it can be swapped — the customer said no (ZR « Commande
-      // annulée », or « Perdu » for his own reason), or never answered all the team's calls
+      called: (calls.get(o.id) ?? 0) > 0,
+      // Suivi › Swap: its orders, the one it goes to, and why it can be swapped — the customer said no to the team on a
+      // call (« Annuler », or « Perdu » for his own reason), or never answered all the team's calls (the owner, 3 Dec
+      // 2026: ZR's « Commande annulée » alone, never)
       ...(matches ? { waiting: matches.get(o.id)?.waiting ?? 0, match: matches.get(o.id)?.match ?? null, swapWhy: saidNo!.has(o.id) ? ('client' as const) : ('calls' as const) } : {}),
       ...(tab === 'held' ? { held: heldBy.get(o.id) ?? null } : {}),
     };
@@ -2572,13 +2647,18 @@ export const suiviProcs = {
         ctx.emit({ type: 'order', id: i.id });
         return { order: await getOrder(ctx, i.id), claim, claimError: null as string | null, swap: null, back: false };
       }
+      await callFirst(ctx.db, cur);
       const tr = (await alertTries(ctx.db, [i.id], ctx.now())).get(i.id);
       const enough = !!tr && tr.done >= tr.need;
       const early = !enough && !m.client;
       if (early && (!i.early || !note)) throw bad(`${cur.ref} : faites d’abord ${tr?.need ?? 3} appels (${tr?.done ?? 0} faits), ou dites pourquoi vous annulez avant`);
       // the owner's rule (30 Nov 2026): a swap only when the customer cancelled, or after all the calls
-      if (i.swapTo && early) throw bad(`${cur.ref} : swap seulement si le client a annulé, ou après les ${tr?.need ?? 3} appels (${tr?.done ?? 0} faits)`);
+      if (i.swapTo && early) throw bad(`${cur.ref} : swap seulement quand l’équipe a fermé l’alerte : ${tr?.need ?? 3} appels sans réponse, ou le client a annulé au téléphone (${tr?.done ?? 0}/${tr?.need ?? 3} appels faits)`);
       if (i.swapTo) {
+        // the owner's rule (swapGate) before anything is written: a ZR parcel is swapped only once its alert is closed
+        // (3 Dec 2026), never straight from it; another company's, as before
+        const why = (await swapGate(ctx, [i.id])).get(i.id);
+        if (why) throw bad(`${cur.ref} : ${why}`);
         await addEvent(ctx.db, i.id, me, 'suivi_motif', 'lost', m.key, m.fr);
         const swap = await swapParcel(ctx, i.id, i.swapTo, [`Traité · Perdu · ${m.fr}`, early ? 'annulé trop tôt' : '', note].filter(Boolean).join(' — '));
         return { order: await getOrder(ctx, i.id), claim: null, claimError: null, swap, back: false };
@@ -2791,6 +2871,7 @@ export const suiviProcs = {
       const cur = await getOrder(ctx, i.id);
       if (cur.followStatus === 'alert') {
         await notLockedByOther(ctx, i.id);
+        await callFirst(ctx.db, cur);
         const tr = (await alertTries(ctx.db, [i.id], ctx.now())).get(i.id);
         const enough = !!tr && tr.done >= tr.need;
         if (!enough && i.by !== 'client') {

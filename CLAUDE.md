@@ -53,10 +53,16 @@ check is fine); the deploy refuses a changed or removed line without `owner-rule
 - Each « Pas de réponse » is the next try at once; the last one (Préférences, 3) cancels the alert by itself (« Perdu ·
   Injoignable », in the agent's name). « Occupé » and the phone button alone keep the try.
 - The Suivi lists' first column: the parcel's tracking and the customer's number, not the order's number.
-- Suivi › Swap lists only what ZR can still swap (« Commande annulée », or « Ne répond pas 3 » after the team's 3 calls;
-  still at its destination; fewer than 2 swaps; not sent back on the road by the team; not « Bloqué »), and only there —
-  never in Nouvelles alertes / En cours. Pilotix's own swap button stays greyed « bientôt », « Continuer dans ZR » opens ZR.
+- Suivi › Swap lists only the parcels whose alert the team closed (3 Dec 2026: « no swap only goes to swap when reaching
+  three times the client and not respond or client cancel after calling him it should go out from suivi to be able to be
+  swapable »): all the team's calls unanswered (the last « Pas de réponse » cancels it), or the customer cancelling on a
+  call (« Annuler » after a saved call). ZR's « Commande annulée » or « Ne répond pas 3 » alone keeps it an alert, to call.
+  And only what ZR can still swap (still at its destination; fewer than 2 swaps; not sent back on the road by the team;
+  not « Bloqué »), and only there — never in Nouvelles alertes / En cours. Pilotix's own swap button stays greyed « bientôt », « Continuer dans ZR » opens ZR.
   Swapped: « En livraison » on its new order; « Sauvé » only once delivered. Terminé shows no Swap.
+- « Annuler » (and « Perdu ») on an alert only after at least one call saved in Pilotix since the alert — the phone
+  button, « Pas de réponse », « Occupé » or a « Rappel »; the Confirmation's calls never count; the server refuses it
+  before (3 Dec 2026, his « okkey go ahed » to « Annuler stays locked until at least 1 call is saved »).
 - An agency's « Tous les vendeurs » has the store admin's Suivi, with its own orders only.
 - Suivi › Bloqué (2 Dec 2026: « when something blocked we can't swap it until its done anuler or done livre »): a parcel
   whose « Livré mais annulé » réclamation reached the company and is open is there only — no alert list, no Swap, and the

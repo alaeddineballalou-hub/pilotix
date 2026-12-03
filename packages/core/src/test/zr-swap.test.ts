@@ -56,6 +56,17 @@ async function cancelledAtZr(w: number, status = 'Sortie en livraison · Command
     `zr-uuid-${id}`,
     `16-TEST${id}-ZR`,
   ]);
+  // the team closed its alert as the customer said on a call — only then a swap (the owner, 3 Dec 2026: « client cancel
+  // after calling him it should go out from suivi to be able to be swapable »)
+  await db.query(`DELETE FROM order_events WHERE order_id = $1 AND (kind IN ('call', 'suivi_motif') OR (kind = 'follow_status' AND to_value = 'alert'))`, [id]);
+  await db.query(`UPDATE orders SET follow_status = 'returning' WHERE id = $1`, [id]);
+  await db.query(
+    `INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES
+       ($1, NULL, 'follow_status', 'out_for_delivery', 'alert', $2, now() - interval '2 hours'),
+       ($1, (SELECT min(id) FROM profiles WHERE 'suivi' = ANY(roles)), 'call', NULL, NULL, NULL, now() - interval '1 hour'),
+       ($1, (SELECT min(id) FROM profiles WHERE 'suivi' = ANY(roles)), 'follow_status', 'alert', 'returning', 'Le client annule lui-même (suivi)', now() - interval '30 minutes')`,
+    [id, `ZR : ${status}`],
+  );
   return id;
 }
 /** A confirmed order waiting at the depot (home delivery, no parcel made yet), in wilaya `w`, asking for what `like` asks. */
@@ -418,7 +429,7 @@ test('a swap made in ZR › « Swaps »: the sync puts the parcel on its new cus
   phones = ['+213661000999'];
   await call('delivery.syncOne', admin, { orderId: a2 });
   await call('delivery.syncOne', admin, { orderId: a2 });
-  assert.equal((await row(a2)).follow_status, 'alert');
+  assert.equal((await row(a2)).follow_status, 'returning', 'nothing moves: as the team left it');
   const notes = await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND kind = 'note' AND data->>'swap_seen' IS NOT NULL`, [a2]);
   assert.equal(notes.length, 1, 'said once');
   assert.match(notes[0].note, /aucune commande confirmée en attente à ce numéro/);

@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { callWhen, da, when, wilayaName } from '../../lib/format';
 import { useRpc } from '../../lib/query';
 import { AgencyChip, Empty, Icon, RemovableChip } from '../../ui/kit';
+import { toast } from '../../ui/toast';
 import { useAgentName } from '../../lib/agentName';
 import { AssignOptions, type AssignTo } from '../../ui/assignOptions';
 import { Sheet } from '../../ui/Sheet';
@@ -759,6 +760,25 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
   );
 }
 
+/** « Annuler » on an alert: only after a call saved in Pilotix (the owner, 3 Dec 2026: « client cancel after calling
+ *  him », his « okkey go ahed » to « Annuler stays locked until at least 1 call is saved »). Before that it stays greyed and
+ *  says why on a tap — the server refuses it too (suivi.act, suivi.resolve). */
+export function CancelButton({ o, x, onCancel, className = 'svc-sec rd' }: { o: Order; x?: ClairX; onCancel: () => void; className?: string }) {
+  const { t } = useTranslation();
+  const locked = o.followStatus === 'alert' && x?.called === false;
+  return (
+    <button
+      type="button"
+      className={`${className}${locked ? ' locked' : ''}`}
+      aria-disabled={locked || undefined}
+      title={locked ? t('suivi.clair.cancelLocked') : undefined}
+      onClick={locked ? () => toast(t('suivi.clair.cancelLocked'), 'info', 6000) : onCancel}
+    >
+      <Icon name={locked ? 'lock' : 'xcircle'} /> {t('suivi.clair.cancel')}
+    </button>
+  );
+}
+
 /** The « Statut » menu of an alert: two calls that count and a call back. (« Réclamation » left it for « Relivrer », the
  *  owner, 30 Nov 2026; « Client annule » for its own button « Annuler », 1 Dec 2026.) */
 export function StatusMenu({ x, onPick, onClose }: { o: Order; x?: ClairX; onPick: (k: StatusKey) => void; onClose: () => void }) {
@@ -969,11 +989,7 @@ export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivre
             <Icon name="refresh" /> {t('suivi.clair.relivrer')}
           </button>
         )}
-        {onCancel && (
-          <button type="button" className="svc-sec rd" onClick={onCancel}>
-            <Icon name="xcircle" /> {t('suivi.clair.cancel')}
-          </button>
-        )}
+        {onCancel && <CancelButton o={o} x={x} onCancel={onCancel} />}
         {modify && <ModifyMenu o={o} />}
         {onPaid && (
           <button type="button" className="svc-sec gr" onClick={onPaid}>

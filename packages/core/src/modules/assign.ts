@@ -58,6 +58,10 @@ export interface Agent {
   notHere: boolean;
   /** when he was last given something (ms), to break ties */
   lastAt: number;
+  /** when he was last seen where his presence is read (ms; 0: never): the store's space for its own agents, his agency's
+   *  space for an agency's — the same place `online` comes from, so giveBack never takes an agency's agent at work in
+   *  his agency's space for absent (that loop gave PX1272 back and again 143 times, 30 Nov – 2 Dec 2026) */
+  seenAt?: number;
 }
 
 /** An agent's open items (p: his profile, $2: the statuses that do not count). */
@@ -92,6 +96,7 @@ export async function agentsOf(db: Db, area: Area, cfg: Assign, now: number): Pr
       elsewhere: 0,
       notHere: false,
       lastAt: r.last_at ? Date.parse(new Date(r.last_at).toISOString()) : 0,
+      seenAt: seen,
     };
   });
 }
@@ -265,31 +270,43 @@ export async function giveTo(db: Db, area: Area, itemId: number, agentId: number
   return true;
 }
 
-/** What an agent not seen for « offlineMin » minutes got automatically and never touched goes back to the queue. */
-async function giveBack(db: Db, area: Area, a: AssignArea, list: Agent[], now: number): Promise<number> {
-  const gone = list.filter((x) => !x.online && x.lastAt > 0).map((x) => x.id);
-  if (!gone.length) return 0;
-  const cutoff = new Date(now - a.offlineMin * 60_000).toISOString();
+/**
+ * What an agent not seen for « offlineMin » minutes got automatically and never touched goes back to the queue. « Not
+ * seen » is read where his presence is (Agent.seenAt): an agency's agent works in his agency's space, never in the store's
+ * — reading the store's account made him « absent » 3 minutes after his last click, the alert went back to the queue and
+ * came back to him at once, in a loop (PX1272: 143 times, 30 Nov – 2 Dec 2026). Only an agent with no `seenAt` (none
+ * today) is still checked on the store's account.
+ */
+export async function giveBack(db: Db, area: Area, a: AssignArea, list: Agent[], now: number): Promise<number> {
+  const cutoffMs = now - a.offlineMin * 60_000;
+  const away = list.filter((x) => !x.online && x.lastAt > 0 && (x.seenAt === undefined || x.seenAt < cutoffMs));
+  const gone = away.filter((x) => x.seenAt !== undefined).map((x) => x.id);
+  // (no `seenAt`: his account here says whether he is away)
+  const unknown = away.filter((x) => x.seenAt === undefined).map((x) => x.id);
+  if (!gone.length && !unknown.length) return 0;
+  const cutoff = new Date(cutoffMs).toISOString();
   const rows =
     area === 'conf'
       ? await db.query(
           `UPDATE orders o SET agent_id = NULL, assigned_at = NULL, updated_at = now()
-            WHERE o.agent_id = ANY($1) AND o.conf_status IN ('new', 'to_check') AND o.attempts = 0 AND o.last_call_at IS NULL
-              AND EXISTS (SELECT 1 FROM profiles p WHERE p.id = o.agent_id AND (p.last_seen_at IS NULL OR p.last_seen_at < $2::timestamptz))
+            WHERE (o.agent_id = ANY($1)
+                   OR (o.agent_id = ANY($3) AND EXISTS (SELECT 1 FROM profiles p WHERE p.id = o.agent_id AND (p.last_seen_at IS NULL OR p.last_seen_at < $2::timestamptz))))
+              AND o.conf_status IN ('new', 'to_check') AND o.attempts = 0 AND o.last_call_at IS NULL
               AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.kind = 'assign' AND e.user_id IS NULL AND e.to_value = o.agent_id::text)
               AND NOT EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.user_id = o.agent_id AND e.at >= o.assigned_at)
             RETURNING o.id`,
-          [gone, cutoff],
+          [gone, cutoff, unknown],
         )
       : await db.query(
           `UPDATE orders o SET follow_agent_id = NULL, updated_at = now()
-            WHERE o.follow_agent_id = ANY($1) AND o.follow_status = 'alert'
-              AND EXISTS (SELECT 1 FROM profiles p WHERE p.id = o.follow_agent_id AND (p.last_seen_at IS NULL OR p.last_seen_at < $2::timestamptz))
+            WHERE (o.follow_agent_id = ANY($1)
+                   OR (o.follow_agent_id = ANY($3) AND EXISTS (SELECT 1 FROM profiles p WHERE p.id = o.follow_agent_id AND (p.last_seen_at IS NULL OR p.last_seen_at < $2::timestamptz))))
+              AND o.follow_status = 'alert'
               AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.kind = 'assign' AND e.user_id IS NULL AND e.to_value = o.follow_agent_id::text)
               AND NOT EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.user_id = o.follow_agent_id
                                 AND e.at >= (SELECT max(x.at) FROM order_events x WHERE x.order_id = o.id AND x.kind = 'assign'))
             RETURNING o.id`,
-          [gone, cutoff],
+          [gone, cutoff, unknown],
         );
   for (const r of rows) await addEvent(db, num(r.id), null, 'note', null, 'event', `Rendue à la file : agent absent depuis plus de ${a.offlineMin} min`);
   return rows.length;
@@ -420,6 +437,7 @@ async function agencyPlan(ctx: Ctx, area: Area, agencyId: number, now: number): 
       elsewhere: 0,
       notHere: !!ctx.shop && c.shops.length > 0 && !c.shops.includes(ctx.shop.id),
       lastAt: r.last_at ? Date.parse(new Date(r.last_at).toISOString()) : 0,
+      seenAt: seen,
     });
   }
   // the order of the turns: the agency's people, as their accounts here

@@ -180,12 +180,14 @@ test('« Client annule » on an alert: after the seller\'s « Pas de réponse »
   // a call: « Pas de réponse » written, or none (the phone button alone)
   const callAt = (id: number, ago: string, result: 'no_answer' | null = 'no_answer') =>
     db.query(`INSERT INTO order_events (order_id, user_id, kind, to_value, at) VALUES ($1, $2, 'call', $4, now() - $3::interval)`, [id, suivi.session.profile.id, ago, result]);
-  // no call yet: refused, with how many are needed
+  // no call yet: refused — the customer is called first (the owner, 3 Dec 2026)
   const a = await mk();
-  await assert.rejects(call('suivi.act', suivi, { id: a, action: 'cancel' }), /3 appels \(0 faits\)/);
-  // the phone button alone is no try; each « Pas de réponse » is one, even 10 minutes apart (the owner, 1 Dec 2026: two
-  // close together counted for one before — « it does not go to tentative 2 »)
+  await assert.rejects(call('suivi.act', suivi, { id: a, action: 'cancel' }), /appelez d’abord le client/);
+  // the phone button alone is no try: still refused, with how many are needed
   await callAt(a, '5 hours', null);
+  await assert.rejects(call('suivi.act', suivi, { id: a, action: 'cancel' }), /3 appels \(0 faits\)/);
+  // each « Pas de réponse » is one, even 10 minutes apart (the owner, 1 Dec 2026: two close together counted for one
+  // before — « it does not go to tentative 2 »)
   await callAt(a, '4 hours 50 minutes');
   await callAt(a, '4 hours 40 minutes');
   const tr = ((await call('suivi.list', suivi, { tab: 'alertes', pageSize: 500 })) as any).extra[a].tries;
@@ -194,12 +196,15 @@ test('« Client annule » on an alert: after the seller\'s « Pas de réponse »
   await callAt(a, '30 minutes');
   await call('suivi.act', suivi, { id: a, action: 'cancel' });
   assert.equal(await statusOf(a), 'returning');
-  // the customer himself cancels: always allowed
+  // the customer himself cancels on a call: allowed once a call is saved (the owner, 3 Dec 2026), whatever the tries
   const b = await mk();
+  await assert.rejects(call('suivi.act', suivi, { id: b, action: 'cancel', by: 'client' }), /appelez d’abord le client/);
+  await call('orders.logCall', suivi, { id: b });
   await call('suivi.act', suivi, { id: b, action: 'cancel', by: 'client' });
   assert.equal(await statusOf(b), 'returning');
-  // before the tries: a reason is needed, and it shows as « annulé trop tôt »
+  // before the tries (a call made): a reason is needed, and it shows as « annulé trop tôt »
   const c = await mk();
+  await call('orders.logCall', suivi, { id: c });
   await assert.rejects(call('suivi.act', suivi, { id: c, action: 'cancel', by: 'early' }));
   await call('suivi.act', suivi, { id: c, action: 'cancel', by: 'early', note: 'Le client a bloqué le numéro' });
   const rc = (await db.query('SELECT follow_status, sub_status FROM orders WHERE id = $1', [c]))[0];
@@ -239,12 +244,14 @@ test('« Traiter »: Résolu (back on the road, the livreur asked to deliver aga
   const refA = (await db.query('SELECT ref FROM orders WHERE id = $1', [a]))[0].ref;
   const tl = (await call('suivi.list', suivi, { tab: 'enlivraison', q: refA })) as any;
   assert.deepEqual(tl.extra[a].motif, { outcome: 'resolved', label: 'Nouvelle date de livraison' });
-  // Perdu: the customer said it himself (no calls needed)
+  // Perdu: the customer said it himself on a call (one call saved first, the owner, 3 Dec 2026; not all the tries)
   const b = await mk();
+  await call('orders.logCall', suivi, { id: b });
   await call('suivi.resolve', suivi, { id: b, outcome: 'lost', motif: 'refused' });
   assert.equal(await statusOf(b), 'returning');
-  // Perdu « injoignable » before the calls: refused, then « annulé trop tôt » with a reason
+  // Perdu « injoignable » before the calls (one made): refused, then « annulé trop tôt » with a reason
   const c = await mk();
+  await call('orders.logCall', suivi, { id: c });
   await assert.rejects(call('suivi.resolve', suivi, { id: c, outcome: 'lost', motif: 'unreachable' }), /appels/);
   await call('suivi.resolve', suivi, { id: c, outcome: 'lost', motif: 'unreachable', early: true, note: 'numéro coupé' });
   const rc = (await db.query('SELECT follow_status, sub_status FROM orders WHERE id = $1', [c]))[0];
@@ -254,6 +261,7 @@ test('« Traiter »: Résolu (back on the road, the livreur asked to deliver aga
   await assert.rejects(call('suivi.motifsSet', suivi, m));
   await call('suivi.motifsSet', admin2, { ...m, lost: [...m.lost.map((x: any) => (x.key === 'price' ? { ...x, on: false } : x)), { key: 'damaged', fr: 'Colis abîmé', ar: '', on: true, client: true }] });
   const d = await mk();
+  await call('orders.logCall', suivi, { id: d });
   await assert.rejects(call('suivi.resolve', suivi, { id: d, outcome: 'lost', motif: 'price' }), /motif/);
   await call('suivi.resolve', suivi, { id: d, outcome: 'lost', motif: 'damaged' });
   assert.equal(await statusOf(d), 'returning');
@@ -281,6 +289,8 @@ test('« Perdu » with a swap: before the return, the parcel goes to a waiting o
   const c = (await call('suivi.swapCandidates', suivi, { fromId: a })) as any;
   assert.ok(c.rows.some((x: any) => x.id === Number(b.id)));
   assert.ok('fee' in c.rows[0] && 'sameCommune' in c.rows[0] && 'swapFee' in c.rows[0]);
+  // the customer said no on a call (one saved first, the owner, 3 Dec 2026)
+  await call('orders.logCall', suivi, { id: a });
   const r = (await call('suivi.resolve', suivi, { id: a, outcome: 'lost', motif: 'refused', swapTo: Number(b.id) })) as any;
   assert.ok(r.swap);
   const ra = (await db.query('SELECT follow_status, sub_status FROM orders WHERE id = $1', [a]))[0];

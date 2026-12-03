@@ -50,7 +50,7 @@
     "traites": "Commandes sauvées par l’équipe ces 30 jours : livrées après « Relivrer » ou après un swap. Un colis relivré encore en route se suit dans Réclamation.",
     "livres": "Colis livrés ces 30 derniers jours.",
     "annules": "Colis annulés par le client, encore chez ZR ou le livreur, en route vers le dépôt. Pour en donner un directement à un autre client : menu Suivi → Swap.",
-    "swap": "Les colis qu’un swap peut prendre maintenant. ZR : tant qu’il l’accepte (« Commande annulée » ou « Ne répond pas 3 », avant le retour), ZR le fait par API en un clic. Autres sociétés et nos livreurs : les colis en retour. En dessous : les colis déjà swappés.",
+    "swap": "Les colis qu’un swap peut prendre maintenant. ZR : une fois l’alerte fermée par l’équipe (tous les appels sans réponse, ou le client a annulé au téléphone), tant que ZR l’accepte (« Commande annulée » ou « Ne répond pas 3 », avant le retour) — ZR le fait par API en un clic. Autres sociétés et nos livreurs : les colis en retour. En dessous : les colis déjà swappés.",
     "bloques": "Colis sans nouveau statut depuis plusieurs jours (Préférences). Appelez la société, le livreur ou le client, puis dites ce que vous avez fait. Sans nouvelles 2 jours plus tard : une réclamation part toute seule (sociétés avec API).",
     "held": "Colis livrés et payés que ZR dit « Annulé » ou « En livraison » : la réclamation « Livré mais annulé » est chez ZR. Pas de swap ici. Le colis sort tout seul quand ZR met « Livré », ou ferme la réclamation en gardant « Annulé »."
   },
@@ -916,6 +916,7 @@
     "curWork": "En cours",
     "relivrer": "Relivrer",
     "cancel": "Annuler",
+    "cancelLocked": "Appelez d’abord le client : « Annuler » s’ouvre après 1 appel enregistré.",
     "modify": "Modifier",
     "mod": {
       "address": "Adresse / commune",
@@ -1096,9 +1097,9 @@
     "go": "Continuer dans ZR",
     "goTip": "Ouvre la page « Swaps » de ZR, le numéro du colis copié. Connecté à ZR avec l’extension Pilotix, la bulle vous aide.",
     "copied": "{{n}} copié. Dans ZR : « Créer une demande de swap », collez-le : la bulle Pilotix montre les commandes qui peuvent le prendre.",
-    "whyClient": "Le client a annulé",
+    "whyClient": "Le client a annulé au téléphone",
     "whyCalls": "Pas de réponse après vos appels",
-    "hint": "Seulement les colis que ZR peut encore swapper : le client a annulé, ou ne répond pas après vos appels (2 swaps au plus par colis). « Swappable » : une commande confirmée au dépôt veut le même produit, swappez-le dans ZR. « En attente de match » : aucune commande pour l’instant. Une commande = un swap. Swappé : il part dans « En livraison » ; livré : « Commandes sauvées ».",
+    "hint": "Seulement les colis dont l’équipe a fermé l’alerte : tous vos appels sans réponse, ou le client a annulé au téléphone — « Commande annulée » chez ZR seul ne suffit pas. Et seulement ce que ZR peut encore swapper (2 swaps au plus par colis). « Swappable » : une commande confirmée au dépôt veut le même produit, swappez-le dans ZR. « En attente de match » : aucune commande pour l’instant. Une commande = un swap. Swappé : il part dans « En livraison » ; livré : « Commandes sauvées ».",
     "matchCol": "Match",
     "swappable": "Swappable",
     "noMatch": "En attente",

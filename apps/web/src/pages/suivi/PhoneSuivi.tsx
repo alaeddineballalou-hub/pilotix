@@ -32,7 +32,19 @@ import { ScoreChip } from '../../ui/clientScore';
 import { PhoneOf } from '../../ui/PhoneOf';
 
 export type AlertClock = { kind: 'call' | 'solve'; dueAt: string; left: number; state: 'ok' | 'soon' | 'late' };
-export type PExtra = { rotateAt?: number | null; stuck?: import('./Stuck').StuckInfo | null; motif?: { outcome: 'resolved' | 'lost'; label: string } | null; clock?: AlertClock | null; tries?: AlertTries | null; companyKind: string | null; livreurPhone: string | null; alertReason: string | null; claim: PClaim | null } & PSaved;
+export type PExtra = {
+  rotateAt?: number | null;
+  stuck?: import('./Stuck').StuckInfo | null;
+  motif?: { outcome: 'resolved' | 'lost'; label: string } | null;
+  clock?: AlertClock | null;
+  tries?: AlertTries | null;
+  companyKind: string | null;
+  livreurPhone: string | null;
+  alertReason: string | null;
+  claim: PClaim | null;
+  /** at least one call saved since the parcel became an alert: « Annuler » opens only then (the owner, 3 Dec 2026) */
+  called?: boolean;
+} & PSaved;
 /** « Commandes sauvées » (the owner, 30 Nov 2026): who saved the order and how (« Relivrer », or a swap from `swapFrom`);
  *  `swapBlock`: ZR would take a swap of it, but the owner's rule says not yet (the customer did not cancel, the calls are
  *  not all made) */
@@ -661,11 +673,17 @@ export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, cl
               <Icon name="refresh" /> {t('suivi.clair.relivrer')}
             </button>
           )}
-          {clair.onCancel && (
-            <button type="button" className="svc-sec rd" onClick={clair.onCancel}>
-              <Icon name="xcircle" /> {t('suivi.clair.cancel')}
-            </button>
-          )}
+          {/* « Annuler » only after a call saved in Pilotix (the owner, 3 Dec 2026): greyed with a lock, a tap says why */}
+          {clair.onCancel &&
+            (o.followStatus === 'alert' && x?.called === false ? (
+              <button type="button" className="svc-sec rd locked" aria-disabled onClick={() => toast(t('suivi.clair.cancelLocked'), 'info', 6000)}>
+                <Icon name="lock" /> {t('suivi.clair.cancel')}
+              </button>
+            ) : (
+              <button type="button" className="svc-sec rd" onClick={clair.onCancel}>
+                <Icon name="xcircle" /> {t('suivi.clair.cancel')}
+              </button>
+            ))}
           {clair.modify && <ModifyMenu o={o} phone />}
           {/* « Livré mais annulé »: its own line under the others, the whole width */}
           {clair.onPaid && (

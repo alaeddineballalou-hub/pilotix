@@ -220,6 +220,9 @@
 .svc-sec.rd { color: #D92D20; border-color: #D92D20; }
 .svc-sec.rd:hover { background: rgba(217, 45, 32, .06); border-color: #D92D20; }
 [data-theme='dark'] .svc-sec.rd { color: #F97066; border-color: #F97066; }
+/* « Annuler » before any call saved (the owner, 3 Dec 2026): greyed with a lock, a tap says why */
+.svc-sec.rd.locked, [data-theme='dark'] .svc-sec.rd.locked { color: var(--muted); border-color: var(--line); background: var(--surface); cursor: not-allowed; }
+.svc-sec.rd.locked:hover { background: var(--surface); border-color: var(--line); }
 /* « Livré mais annulé » (the owner, 2 Dec 2026): green, the customer received and paid */
 .svc-sec.gr { color: #15803D; border-color: #16A34A; background: #F0FDF4; }
 .svc-sec.gr:hover { background: #DCFCE7; border-color: #15803D; }

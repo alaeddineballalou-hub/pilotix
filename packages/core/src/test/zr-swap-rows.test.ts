@@ -66,12 +66,19 @@ const callAgo = (id: number, hoursAgo: number) =>
 /** `to` got the parcel of `from` (a swap made at ZR, a day ago) */
 const swappedFrom = (to: number, from: number) =>
   db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, data, at) VALUES ($1, NULL, 'follow_status', 'to_prepare', 'out_for_delivery', 'Swap', jsonb_build_object('swap_from', $2::bigint), now() - interval '1 day')`, [to, from]);
+/** the customer cancels on the phone: a call saved (the phone button), then « Annuler » — the alert closed by the team,
+ *  the only way to a swap with ZR's « Commande annulée » (the owner, 3 Dec 2026) */
+const customerCancels = async (id: number) => {
+  await call('orders.logCall', suivi, { id });
+  await call('suivi.act', suivi, { id, action: 'cancel', by: 'client' });
+};
 const rows = async (trackings: string[], who: Ctx = suivi) => ((await call('suivi.zrSwapRows', who, { trackings })) as any).rows as any[];
 const card = async (id: number, who: Ctx = suivi) => (await call('suivi.zrSwapCard', who, { tracking: await trackingOf(id) })) as any;
 
 test('each line says what the bubble says: swappable with the orders waiting, or why not (its sentence and a few words)', async () => {
   const a = await alertAt('Sortie en livraison · Commande annulée');
   await waitingLike(a);
+  await customerCancels(a);
   const b = await alertAt('Sortie en livraison · Ne répond pas 3');
   await callAgo(b, 2);
   const c = await alertAt('Sortie en livraison · Commande annulée');
@@ -107,13 +114,17 @@ test('each line says what the bubble says: swappable with the orders waiting, or
 
 test('the team’s 3 calls made: swappable; a parcel swapped twice: « 2/2 swaps »; « Modifier »: « Modifié »', async () => {
   const a = await alertAt('Sortie en livraison · Ne répond pas 3');
-  for (const h of [3, 2, 1]) await callAgo(a, h);
+  for (const h of [3, 2]) await callAgo(a, h);
+  // the 3rd « Pas de réponse » closes the alert by itself
+  await call('suivi.callResult', suivi, { id: a, result: 'no_answer' });
   const [ra] = await rows([await trackingOf(a)]);
   assert.equal(ra.allowed, true, 'all the calls made');
   // ZR: 2 swaps at most
   const x = await alertAt('Sortie en livraison · Commande annulée');
   const y = await alertAt('Sortie en livraison · Commande annulée');
   const z = await alertAt('Sortie en livraison · Commande annulée');
+  await customerCancels(y);
+  await customerCancels(z);
   await swappedFrom(y, x);
   await swappedFrom(z, y);
   const [ry, rz] = await rows([await trackingOf(y), await trackingOf(z)]);
@@ -130,6 +141,7 @@ test('the team’s 3 calls made: swappable; a parcel swapped twice: « 2/2 swaps
 test('ZR’s southern wilayas: « même wilaya » only, and only the orders of its own wilaya are counted', async () => {
   const a = await alertAt('Sortie en livraison · Commande annulée');
   await db.query('UPDATE orders SET wilaya_id = 11 WHERE id = $1', [a]);
+  await customerCancels(a);
   const t = await trackingOf(a);
   const before = (await rows([t]))[0];
   assert.deepEqual([before.allowed, before.sameWilayaOnly], [true, true]);

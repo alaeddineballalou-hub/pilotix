@@ -103,9 +103,18 @@ test('LOCKED « Pas de réponse »: the next try at once; « Occupé » and the 
   assert.deepEqual([m.from_value, m.to_value, Number(m.user_id)], ['lost', 'unreachable', suivi.session.profile.id], '« Perdu · Injoignable », the agent’s');
 });
 
-test('LOCKED Suivi › Swap: only what ZR can still swap, and only there; swapped: « En livraison », « Sauvé » once delivered', async () => {
-  // ZR « Commande annulée »: in Swap, never in Nouvelles alertes / En cours; the bubble on ZR's « Swaps » the same
+// Changed 3 Dec 2026 — the owner: « no swap only goes to swap when reaching three times the client and not respond or
+// client cancel after calling him it should go out from suivi to be able to be swapable » (ZR's « Commande annulée » let a
+// swap at once before)
+test('LOCKED Suivi › Swap: only once the team closed the alert (its calls unanswered, or the customer cancelling on a call), only what ZR can still swap, and only there; swapped: « En livraison », « Sauvé » once delivered', async () => {
+  // ZR « Commande annulée » alone (the driver's word): an alert to call, never in Swap; the bubble on ZR's « Swaps » the same
   const a = await alertAt('Sortie en livraison · Commande annulée');
+  assert.ok(!(await idsOf('swap')).includes(a));
+  assert.ok((await idsOf('alertes_new')).includes(a), 'a new alert, to call');
+  assert.equal((await card(a)).allowed, false);
+  // the customer cancels on a call (the phone button, then « Annuler »): out of the alerts, in Swap only; the bubble too
+  await call('orders.logCall', suivi, { id: a });
+  await call('suivi.act', suivi, { id: a, action: 'cancel', by: 'client' });
   assert.ok((await idsOf('swap')).includes(a));
   assert.ok(!(await idsOf('alertes_new')).includes(a) && !(await idsOf('alertes_encours')).includes(a));
   assert.equal((await card(a)).allowed, true);
@@ -114,11 +123,18 @@ test('LOCKED Suivi › Swap: only what ZR can still swap, and only there; swappe
   assert.ok(!(await idsOf('swap')).includes(b));
   for (let n = 0; n < 3; n++) await call('suivi.callResult', suivi, { id: b, result: 'no_answer' });
   assert.ok((await idsOf('swap')).includes(b));
-  // never: on its way back, sent back on the road by the team, a 3rd swap, another company
+  // never: on its way back, sent back on the road by the team, a 3rd swap, another company — each closed by the team
+  // first where it matters, so only its own reason keeps it out
+  const closes = async (id: number) => {
+    await call('orders.logCall', suivi, { id });
+    await call('suivi.act', suivi, { id, action: 'cancel', by: 'client' });
+  };
   const back = await alertAt('Dispatch dans une autre wilaya · Commande annulée');
+  await closes(back);
   const relivre = await alertAt('Sortie en livraison · Commande annulée');
   await db.query(`UPDATE orders SET follow_status = 'out_for_delivery', sub_status = 'alert_traitee' WHERE id = $1`, [relivre]);
   const [x, y, z] = [await alertAt('Sortie en livraison · Commande annulée'), await alertAt('Sortie en livraison · Commande annulée'), await alertAt('Sortie en livraison · Commande annulée')];
+  await closes(z);
   const swapped = (to: number, from: number) =>
     db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, data, at) VALUES ($1, NULL, 'follow_status', 'to_prepare', 'out_for_delivery', 'Swap', jsonb_build_object('swap_from', $2::bigint), now() - interval '1 day')`, [to, from]);
   await swapped(y, x);
@@ -216,4 +232,22 @@ test('LOCKED Suivi › Swap « only what ZR can still swap »: ZR’s own « no 
   assert.equal(swapWayOf({ ...parcel, extSwapOk: true }, 'zr'), 'api');
   assert.equal(swapWayOf({ ...parcel, extSwapOk: false }, 'zr'), null, 'ZR said no: never in Swap (on its way back, at its sorting center)');
   assert.equal(swapWayOf({ ...parcel, extStatus: 'Vers wilaya · Ne répond pas 3', extSwapOk: true }, 'zr'), null, 'its words still say no: a yes never adds one');
+});
+
+// Added 3 Dec 2026 — the owner's « okkey go ahed » to « «Annuler» stays locked until at least 1 call is saved » (with the
+// rule above: « client cancel after calling him »)
+test('LOCKED « Annuler » only after a call saved in Pilotix since the alert; the Confirmation’s calls never count', async () => {
+  const id = await alertAt('Sortie en livraison · Commande annulée');
+  const client = ((await call('suivi.motifs', suivi, {})) as any).lost.find((m: any) => m.on && m.client).key;
+  await assert.rejects(call('suivi.act', suivi, { id, action: 'cancel', by: 'client' }), /appelez d’abord le client/);
+  await assert.rejects(call('suivi.act', suivi, { id, action: 'cancel', by: 'early', note: 'doublon' }), /appelez d’abord le client/);
+  await assert.rejects(call('suivi.resolve', suivi, { id, outcome: 'lost', motif: client }), /appelez d’abord le client/);
+  assert.equal((await st(id)).follow_status, 'alert', 'nothing moved');
+  // a call before the alert (the Confirmation's): not this alert's
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES ($1, $2, 'call', NULL, NULL, NULL, now() - interval '5 days')`, [id, suivi.session.profile.id]);
+  await assert.rejects(call('suivi.act', suivi, { id, action: 'cancel', by: 'client' }), /appelez d’abord le client/);
+  // the phone button: « Annuler » opens
+  await call('orders.logCall', suivi, { id });
+  await call('suivi.act', suivi, { id, action: 'cancel', by: 'client' });
+  assert.equal((await st(id)).follow_status, 'returning');
 });
