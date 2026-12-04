@@ -27,12 +27,16 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // S-15e4: a crash of the app or of a plugin is kept for Control room › Doctor (website: lib/appErrors)
+        AppErrorsPlugin.watchCrashes(this);
         // the app updating itself (website: lib/appUpdate); a plugin of the app is registered before the bridge starts
         registerPlugin(AppUpdatePlugin.class);
         // « Envoyer des photos »: the photos given to WhatsApp, in the customer's chat (website: lib/waShare)
         registerPlugin(WaSharePlugin.class);
         // notifications through Firebase (website: lib/push), the ring of « Bloquer jusqu'à l'appel » and the taps on them
         registerPlugin(PilotixPushPlugin.class);
+        // the app's own errors (its pages and its crashes) handed to a signed-in page for the Doctor (S-15e4)
+        registerPlugin(AppErrorsPlugin.class);
         super.onCreate(savedInstanceState);
         keepPagesBetweenTheBars();
         if (

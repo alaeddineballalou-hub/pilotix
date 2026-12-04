@@ -5,7 +5,8 @@
 //   3. « Résolu », then seen again: « came back »; the alert errorsNew is red for new or come-back errors (P0-07)
 //   4. kept across a restart (the Redis copy), 30 days then forgotten, old copies still read, malformed left out
 //   5. no personal data: masked messages, people only as short fingerprints
-//   6-8. the version live; a browser error's place and steps (S-15e); the Chrome extension's errors (S-15e3)
+//   6-9. the version live; a browser error's place and steps (S-15e); the Chrome extension's errors (S-15e3); the
+//        phone app's own errors (S-15e4)
 //   node scripts/errorhistory-test.mjs
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -293,6 +294,56 @@ step('S-15e3: the Chrome extension’s errors reach the Doctor with copy « exte
   const { spawnSync } = await import('node:child_process');
   const r = spawnSync(process.execPath, [join(ROOT, 'apps/extension/test/errors.test.mjs')], { encoding: 'utf8' });
   check(r.status === 0, 'apps/extension/test/errors.test.mjs passes', (r.stdout + r.stderr).split('\n').filter((l) => /✖|not ok|Error/.test(l)).slice(0, 5));
+}
+
+// ---------------------------------------------------------------- 9. S-15e4: the phone app's own errors
+step('S-15e4: the phone app’s own errors reach the Doctor with copy « app », page « app-<piece> »');
+{
+  const sh = require(join(ROOT, 'packages/shared/dist/index.js'));
+  const fs = await import('node:fs');
+  check(sh.APP_PIECES.every((p) => sh.appPieceOf(sh.appPiecePage(p)) === p && sh.browserStep({ kind: 'page', page: sh.appPiecePage(p) }) === `Page app-${p}`), 'each piece of the app is a page the Doctor can name');
+  check(sh.appPieceOf('commandes') === null && sh.appPieceOf('app-nope') === null && sh.appPieceOf('app-start-x') === null, 'a site page is not an app piece');
+  const ai = sh.appErrorItems;
+  const one = (it, build = 57) => ai({ build, items: [it] });
+  check(ai(null).length === 0 && ai({ items: 'x' }).length === 0 && one({ piece: 'nope', message: 'x' }).length === 0 && one({ piece: 'native', message: ' ' }).length === 0, 'nothing malformed, no unknown piece, no empty message');
+  const w = one({ piece: 'native', message: 'IllegalStateException: no view — AppUpdatePlugin.install:123' })[0];
+  check(w && w.message === 'IllegalStateException: no view — AppUpdatePlugin.install:123 · app 57' && w.steps.join('|') === 'Page app-native', 'the message with the app’s build; the step is the piece', w);
+  check(one({ piece: 'start', message: 'x' }, '57; rm')[0]?.message === 'x' && one({ piece: 'start', message: 'x' }, 0)[0]?.message === 'x' && one({ piece: 'start', message: 'm'.repeat(500) })[0].message.length <= 300, 'a build that is not digits is left out; the message cut short');
+  check(ai({ build: 1, items: Array.from({ length: 15 }, (_, i) => ({ piece: 'offline', message: `e${i}` })) }).length === 10, 'at most 10 errors a time');
+  // the relay (web lib/appErrors): forgotten in the app only once sent
+  const fake = (list, sendOk = true) => {
+    const calls = [];
+    const sent = [];
+    const ask = async (m, o) => {
+      calls.push([m, o]);
+      if (m === 'list') return list;
+    };
+    const send = async (items) => {
+      if (!sendOk) throw new Error('401');
+      sent.push(...items);
+    };
+    return { calls, sent, ask, send };
+  };
+  let f = fake({ build: 57, upTo: 4, items: [{ piece: 'native', message: 'boom' }, { piece: 'bad', message: 'x' }] });
+  check((await sh.relayAppErrors(f.ask, f.send)) === 1 && f.sent.length === 1 && JSON.stringify(f.calls[1]) === JSON.stringify(['clear', { upTo: 4 }]), 'sent, then forgotten up to the last id', f.calls);
+  f = fake({ build: 57, upTo: 4, items: [{ piece: 'native', message: 'boom' }] }, false);
+  check((await sh.relayAppErrors(f.ask, f.send)) === 0 && !f.calls.some((c) => c[0] === 'clear'), 'not taken (signed out, no network): nothing forgotten', f.calls);
+  f = fake({ upTo: 0, items: [] });
+  check((await sh.relayAppErrors(f.ask, f.send)) === 0 && f.calls.length === 1, 'nothing kept: nothing sent, nothing cleared', f.calls);
+  check((await sh.relayAppErrors(async () => { throw new Error('no plugin'); }, async () => {})) === 0, 'an app that cannot answer: no throw');
+  // the Doctor's group and « Copier pour Claude »
+  const s = new doc.DoctorState('cccc3333cccc');
+  const sample = { page: 'app-native', device: 'phone', copy: 'app', role: 'admin', steps: ['Page app-native'] };
+  s.record('error', 'App · native', '[shop-a] Erreur : IllegalStateException: no view — AppUpdatePlugin.install:123 · app 57 (admin, téléphone)', sample);
+  const g = group(s, 'IllegalStateException');
+  check(g && g.sample?.copy === 'app' && g.sample.page === 'app-native' && g.source === 'App · native', 'an app error keeps its copy, piece and step', g);
+  const text = sh.errorForClaude(g);
+  check(/l'app téléphone/.test(text) && /AppUpdatePlugin\.install:123/.test(text) && /app 57/.test(text), '« Copier pour Claude » says the app, its place, its build', text);
+  check(fs.readFileSync(join(ROOT, 'apps/server/src/api.ts'), 'utf8').includes("r.copy === 'app' && appPieceOf(r.page) ? `App · ${appPieceOf(r.page)}`"), 'the server names the app’s pieces « App · <piece> »');
+  // the app's own checks (no build step: plain node)
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.execPath, [join(ROOT, 'mobile/test/errors.test.mjs')], { encoding: 'utf8' });
+  check(r.status === 0, 'mobile/test/errors.test.mjs passes', (r.stdout + r.stderr).split('\n').filter((l) => /✖|not ok|Error/.test(l)).slice(0, 5));
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall passed');

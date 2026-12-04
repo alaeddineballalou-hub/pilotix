@@ -619,6 +619,10 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   pieces are `EXT_PIECES`; `apps/extension/errors.js › PIECES` is a copy (the extension has no build step), pinned equal
   by `apps/extension/test/errors.test.mjs`. Which words a button step may keep is `browserStep` alone: the extension
   sends raw words and the web page keeps them only through it (`lib/watch › reportExtension`).
+- **Doctor: phone app pieces (S-15e4).** The phone app's own pieces (`start`, `offline`, `native`) are `@pilotix/shared ›
+  APP_PIECES`; `mobile/android/…/AppErrorsPlugin.java › knownPiece` and `mobile/www/errors.js › PIECE` are copies (the
+  app's code can't import the shared package), pinned equal by `mobile/test/errors.test.mjs`. What the site checks and
+  sends is `appErrorItems` / `relayAppErrors` alone.
 
 ## 9. Couriers and geography
 

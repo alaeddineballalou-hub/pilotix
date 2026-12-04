@@ -30,6 +30,7 @@ import { AGENCY_PAGES, MARKETER_PAGES, PAGES } from './pages/registry';
 import { Loading } from './ui/kit';
 import { Toasts } from './ui/toast';
 import { ExtBridgeHost } from './ui/ExtBridgeHost';
+import { startAppErrors } from './lib/appErrors';
 import { installEdgeScroll } from './ui/edgeScroll';
 import { installEdgeFade } from './ui/edgeFade';
 import { installMotion } from './ui/motion';
@@ -373,6 +374,8 @@ await arriveThroughDoor();
 
 // the browser watcher: errors, loops and slow actions to Control room › Doctor (only on a real server)
 startWatch(sendClientReport);
+// S-15e4: inside the phone app, its own errors (start page, offline page, Android code) go there too (lib/appErrors)
+startAppErrors(sendClientReport);
 
 // English and Arabic texts come in their own file (lib/i18n.ts): draw the app once the reader's language is there
 await i18nReady;
