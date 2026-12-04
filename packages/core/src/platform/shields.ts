@@ -78,6 +78,9 @@ const PROTECTED: { path: string; prefix: boolean }[] = [
   { path: '/api/platform/rpc/p.shields.', prefix: true },
   { path: '/api/platform/rpc/p.me', prefix: false },
   { path: '/api/platform/rpc/p.dashboard', prefix: false },
+  // the control room's own health views (Doctor, Sauvegardes): what tells the owner a shield went wrong
+  { path: '/api/platform/doctor', prefix: false },
+  { path: '/api/platform/health', prefix: false },
 ];
 
 /**
@@ -86,7 +89,8 @@ const PROTECTED: { path: string; prefix: boolean }[] = [
  * the door in every shop, whatever way of writing it the caller chose.
  */
 export function shieldRequestPath(url: string): string {
-  let p = String(url ?? '').split(/[?#]/, 1)[0];
+  // an absolute-form request line (GET http://host/api/… HTTP/1.1): Fastify still routes it, so the shield reads its path
+  let p = String(url ?? '').replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, '').split(/[?#]/, 1)[0];
   try {
     p = decodeURIComponent(p);
   } catch {
