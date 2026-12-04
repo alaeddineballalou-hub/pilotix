@@ -230,6 +230,9 @@ export function landingDescriptionHtml(text: string, images?: Record<number, Lan
 }
 
 export const landingPrice = (v: number) => `${Math.round(v)}.00 دج`;
+/** The most pieces a customer can order in one order on a landing page (the owner, 4 Dec 2026: « maximum order limit for
+ *  one client in one order is 3 »). The team can still add more on the phone (upsell). */
+export const LANDING_MAX_QTY = 3;
 
 /** The page's left edge, product pages and groups (owner's choice, 20 Nov 2026): no scroll bar, a light shade in its place.
  * The shade lies under the buy bar (z-index 9) and lets every touch and click through. */
@@ -252,7 +255,7 @@ label{display:block;font-size:14px;font-weight:600;margin:10px 0 4px}
 input,select{width:100%;font:inherit;padding:11px 12px;border:1px solid #d1d5db;border-radius:10px;background:#fff;color:inherit;min-height:46px}
 input:focus,select:focus{outline:2px solid var(--c);outline-offset:-1px;border-color:var(--c)}
 .r2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ltr{direction:ltr;text-align:right}
-.pcw{display:flex;gap:8px;align-items:center}.pcw input{flex:1;letter-spacing:1px}.pcw button{height:46px;padding:0 16px;border:1px solid var(--c);border-radius:10px;background:#fff;color:var(--c);font-weight:700;cursor:pointer}input.ok{border-color:#16a34a}#sdr b{color:#16a34a}.q{display:flex;align-items:center;gap:8px}.q button{width:46px;height:46px;border:1px solid #d1d5db;border-radius:10px;background:#fff;font-size:22px;cursor:pointer;color:var(--t)}.q input{text-align:center;width:70px;flex:0 0 70px}
+.pcw{display:flex;gap:8px;align-items:center}.pcw input{flex:1;letter-spacing:1px}.pcw button{height:46px;padding:0 16px;border:1px solid var(--c);border-radius:10px;background:#fff;color:var(--c);font-weight:700;cursor:pointer}input.ok{border-color:#16a34a}#sdr b{color:#16a34a}.q{display:flex;align-items:center;gap:8px}.q button{width:46px;height:46px;border:1px solid #d1d5db;border-radius:10px;background:#fff;font-size:22px;cursor:pointer;color:var(--t)}.q button:disabled{opacity:.35}.q input{text-align:center;width:70px;flex:0 0 70px}
 .e{color:#dc2626;font-size:13px;min-height:0;margin-top:3px}.e:empty{display:none}.bad{border-color:#dc2626}
 .sum{background:var(--cl);border-radius:10px;padding:10px 12px;margin-top:14px;font-size:15px}.sum div{display:flex;justify-content:space-between;gap:8px}.sum .tt{font-weight:800;font-size:17px;border-top:1px dashed #cbd5e1;margin-top:6px;padding-top:6px}
 .go{display:block;width:100%;margin-top:14px;padding:14px;border:0;border-radius:12px;background:var(--c);color:#fff;font:inherit;font-size:19px;font-weight:800;cursor:pointer;box-shadow:0 4px 14px ${shade(c, 0.55)}}
@@ -327,11 +330,11 @@ x.onload=function(){var r=null;try{r=JSON.parse(x.responseText)}catch(e){}done(x
 if(C.mode=='preview'&&kind!='geo'&&kind!='code')return kind=='order'&&setTimeout(function(){done({ok:true},200)},400);var id=++seq;cb[id]=function(r){done(r,r?200:0)};parent.postMessage({lp:kind,id:id,body:body,slug:C.slug},'*')}
 var w=$('w'),cm=$('cm'),qt=$('qt'),vr=$('vr');
 function money(v){return Math.round(v)+'.00 \\u062f\\u062c'}
-function qv(){return Math.max(1,Math.min(99,parseInt(ar2(qt.value))||1))}
+function qv(){return Math.max(1,Math.min(${LANDING_MAX_QTY},parseInt(ar2(qt.value))||1))}
 function unit(){var p=vr&&C.vp[vr.value];return p!=null?p:C.price}
 function fz(){var g=vr&&C.vf&&C.vf[vr.value];return g&&C.fs&&C.fs[g]?C.fs[g]:C.fees}
 var P=null;function pdisc(s){return!P||s<P.min?0:Math.min(s,P.pct?Math.round(s*P.pct/100):P.amount)}
-function sum(){var q=qv();vrows(q);var fee=fz()[w.value],s0=tot(),dc=pdisc(s0),s=s0-dc,pr=d.querySelector('.pr');var sdr=$('sdr');if(sdr){sdr.style.display=dc?'':'none';$('sd').textContent='-'+money(dc);$('sdc').textContent=P?P.code:''}$('pp').textContent=money(unit());if(C.op&&pr)pr.className=unit()<C.op?'pr':'pr no';$('s1').textContent=money(s0);
+function sum(){var q=qv();vrows(q);$('qp').disabled=q>=${LANDING_MAX_QTY};$('qx').hidden=q<${LANDING_MAX_QTY};var fee=fz()[w.value],s0=tot(),dc=pdisc(s0),s=s0-dc,pr=d.querySelector('.pr');var sdr=$('sdr');if(sdr){sdr.style.display=dc?'':'none';$('sd').textContent='-'+money(dc);$('sdc').textContent=P?P.code:''}$('pp').textContent=money(unit());if(C.op&&pr)pr.className=unit()<C.op?'pr':'pr no';$('s1').textContent=money(s0);
 $('s2').textContent=!w.value?'\\u0627\\u062e\\u062a\\u0631 \\u0627\\u0644\\u0648\\u0644\\u0627\\u064a\\u0629':fee==null?'\\u064a\\u062d\\u062f\\u062f \\u0639\\u0646\\u062f \\u0627\\u0644\\u062a\\u0623\\u0643\\u064a\\u062f':fee?money(fee):'\\u0645\\u062c\\u0627\\u0646\\u064a';$('s3').textContent=money(s+(fee||0))}
 w.onchange=function(){cm.innerHTML='<option value="">\\u2026</option>';cm.disabled=true;sum();if(!w.value)return;var v=w.value;ask('geo',v,function(r){if(w.value!=v)return;var h='<option value="">\\u0627\\u062e\\u062a\\u0631 \\u0627\\u0644\\u0628\\u0644\\u062f\\u064a\\u0629</option>';
 (r||[]).forEach(function(c){var n=c[1]||c[0];h+='<option value="'+c[0].replace(/"/g,'&quot;')+'" data-n="'+n.replace(/"/g,'&quot;')+'">'+n+(c[2]?' (\\u0633\\u0627\\u0628\\u0642\\u0627\\u064b '+c[2]+')':'')+'</option>'});cm.innerHTML=h;cm.disabled=false})};
@@ -354,7 +357,7 @@ function tot(){if(!vrs)return unit()*qv();var s=0,l=lines();for(var i=0;i<l.leng
 function vtx(){var a=rowsOf(),t=[];for(var i=0;i<a.length;i++){var r=rv(a[i]);if(r.value)t.push(r.options[r.selectedIndex].text)}return t.length?' \u2014 '+t.join('\u060c '):''}
 if(vrs)vbind(rowsOf()[0]);
 var pc=$('pc');if(pc){var pe=$('pce'),pcg=function(){var v=pc.value.trim().toUpperCase().replace(/\\s+/g,'');pe.textContent='';P=null;if(!v)return sum();ask('code',{code:v,total:tot()},function(r){var o=r&&r.ok;if(o)P={code:r.code,pct:r.pct||0,amount:r.amount||0,min:r.min||0};pc.className=o?'ltr ok':'ltr bad';pe.style.color=o?'#16a34a':'';pe.textContent=o?'\u2714 '+(r.pct?'-'+r.pct+'%':'-'+money(r.amount)):r&&r.reason=='small'?'\u0627\u0644\u062d\u062f \u0627\u0644\u0623\u062f\u0646\u0649 '+money(r.min||0):'\u0643\u0648\u062f \u063a\u064a\u0631 \u0635\u0627\u0644\u062d';sum()})};$('pcb').onclick=pcg;pc.onchange=pcg}
-$('qm').onclick=function(){qt.value=Math.max(1,qv()-1);sum();lead()};$('qp').onclick=function(){qt.value=Math.min(99,qv()+1);sum();lead()};qt.oninput=sum;
+$('qm').onclick=function(){qt.value=Math.max(1,qv()-1);sum();lead()};$('qp').onclick=function(){qt.value=Math.min(${LANDING_MAX_QTY},qv()+1);sum();lead()};qt.oninput=function(){if(ar2(qt.value)>${LANDING_MAX_QTY})qt.value=${LANDING_MAX_QTY};sum()};
 var done=0,lt=null,last='';
 function form(){return{name:f.nm.value.trim(),phone:nph(f.ph.value),wilaya:+w.value||0,commune:cm.value,variant:vr?+vr.value||null:null,qty:qv(),items:vrs?lines():null,hp:f.web.value,ch:C.ch,fp:fp,did:did,vid:C.vid,utm:utm,fbp:ck('_fbp'),fbc:ck('_fbc'),ttp:ck('_ttp'),promo:P?P.code:'',url:C.mode=='live'?location.href.slice(0,500):''}}
 function lead(now){if(!C.lead||done||busy)return;var b=form();if(!/^0[567]\\d{8}$/.test(b.phone))return;var k=JSON.stringify([b.name,b.phone,b.wilaya,b.commune,b.variant,b.qty]);if(k==last)return;clearTimeout(lt);lt=null;
@@ -495,7 +498,7 @@ ${head}<meta name="theme-color" content="${c}">${img ? `<link rel="preload" as="
 <label for="ph">رقم الهاتف</label><input id="ph" name="ph" class="ltr" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="05XX XX XX XX"><div class="e" id="phe"></div>
 <div class="r2"><div><label for="w">الولاية</label><select id="w" name="w"><option value="">اختر الولاية</option>${wil}</select><div class="e" id="we"></div></div>
 <div><label for="cm">البلدية</label><select id="cm" name="cm" disabled><option value="">اختر الولاية أولاً</option></select><div class="e" id="cme"></div></div></div>
-${variants}<label for="qt">الكمية</label><div class="q"><button type="button" id="qm" aria-label="-">−</button><input id="qt" name="qt" inputmode="numeric" value="1" maxlength="2"><button type="button" id="qp" aria-label="+">+</button></div>
+${variants}<label for="qt">الكمية</label><div class="q"><button type="button" id="qm" aria-label="-">−</button><input id="qt" name="qt" inputmode="numeric" value="1" maxlength="1"><button type="button" id="qp" aria-label="+">+</button></div><p class="nt" id="qx" hidden>الحد الأقصى ${LANDING_MAX_QTY} قطع لكل طلب</p>
 <div class="hp" aria-hidden="true"><label for="web">Website</label><input id="web" name="web" tabindex="-1" autocomplete="off"></div>
 ${v.promo ? `<label for="pc">كود الخصم (اختياري)</label><div class="pcw"><input id="pc" name="pc" class="ltr" maxlength="20" autocomplete="off" placeholder="BJ-7K3P"><button type="button" id="pcb">تطبيق</button></div><div class="e" id="pce"></div>` : ''}
 <div class="sum"><div><span>سعر المنتج</span><b id="s1"></b></div><div id="sdr" style="display:none"><span>الخصم <i id="sdc" class="ltr"></i></span><b id="sd"></b></div><div><span>التوصيل</span><b id="s2"></b></div><div class="tt"><span>المجموع</span><b id="s3"></b></div></div>

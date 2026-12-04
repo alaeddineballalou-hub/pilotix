@@ -53,8 +53,9 @@ test('the page is one small HTML file with the form, the colour and the descript
   // (with its product's HD photo and its sizes, as every product on sale has one: Produits › « Prêt »)
   // 32 000 until 20 Nov 2026: the shade on the left edge (the owner's choice) adds about 230 bytes; 32 500 until 21 Nov
   // 2026: the page saying it is in front of a person (its visit counted then, and sent to Meta by the server) adds
-  // about 420 (≈ 170 once compressed, as the page travels)
-  assert.ok(Buffer.byteLength(r.html) < 33_000, `page is ${Buffer.byteLength(r.html)} bytes`);
+  // about 420 (≈ 170 once compressed, as the page travels); 33 000 until 4 Dec 2026: the owner's « 3 pieces at most in one
+  // order » (the « + » stops at 3 and a line says why) adds about 190
+  assert.ok(Buffer.byteLength(r.html) < 33_500, `page is ${Buffer.byteLength(r.html)} bytes`);
   assert.ok(!/<script src=/.test(r.html), 'no external script');
 });
 

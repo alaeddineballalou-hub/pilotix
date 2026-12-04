@@ -24,6 +24,7 @@ import {
   LANDING_DEFAULT_COLOR,
   LANDING_DESC_IMAGES_MAX,
   LANDING_LIMITS,
+  LANDING_MAX_QTY,
   landingDescriptionImageIds,
   LandingImage,
   landingMetaDescription,
@@ -1292,14 +1293,24 @@ async function recordSubmission(ctx: Ctx, db: Db, i: z.infer<typeof SubmitInput>
   const wilayaId = i.wilaya && i.wilaya >= 1 && i.wilaya <= 69 ? i.wilaya : 0;
   // the pieces: one variant each when the page sent them (the same variant twice is one line ×2), else the old way
   const asked = pc.variants.length && i.items?.length ? i.items : [{ variant: i.variant, qty: i.qty ?? 1 }];
+  // at most LANDING_MAX_QTY pieces in one order (the owner, 4 Dec 2026): the page cannot ask for more; a page opened before
+  // the rule, or a hand-made request, keeps the first ones, in the order the customer picked them
+  let room = LANDING_MAX_QTY;
+  const kept = asked
+    .map((x) => {
+      const q = Math.max(0, Math.min(x.qty, room));
+      room -= q;
+      return { ...x, qty: q };
+    })
+    .filter((x, k) => x.qty >= 1 || k === 0);
   const pieces: { variant: (typeof pc.variants)[number] | null; qty: number }[] = [];
-  for (const x of asked) {
+  for (const x of kept) {
     const v = pc.variants.find((y) => y.id === x.variant) ?? null;
     const same = pieces.find((p) => p.variant?.id === v?.id && !!v);
     if (same) same.qty += x.qty;
     else pieces.push({ variant: v, qty: x.qty });
   }
-  const qty = Math.max(1, Math.min(99, pieces.reduce((n, p) => n + p.qty, 0)));
+  const qty = Math.max(1, Math.min(LANDING_MAX_QTY, pieces.reduce((n, p) => n + p.qty, 0)));
   const variant = pieces[0]?.variant ?? null;
   const ip = i.meta.ip ?? '';
   const device = i.did ? `d:${i.did}` : `f:${i.fp}:${ip}`;
@@ -1565,7 +1576,7 @@ export async function captureLead(ctx: Ctx, i: z.infer<typeof CaptureInput>): Pr
   const unitPrice = vPrice != null && vPrice > 0 ? vPrice : basePriceOf(numOrNull(l.price), num(l.p_price));
   const name = i.name.trim().replace(/\s+/g, ' ').slice(0, 120);
   const wilayaId = i.wilaya && i.wilaya >= 1 && i.wilaya <= 69 ? i.wilaya : null;
-  const qty = Math.max(1, Math.min(99, i.qty ?? 1));
+  const qty = Math.max(1, Math.min(LANDING_MAX_QTY, i.qty ?? 1));
   const fbc = fbcOf(i.meta.fbc ?? '', i.fbc, i.utm, now);
   const fbp = i.meta.fbp || i.fbp;
   const had = (
