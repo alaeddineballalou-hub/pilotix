@@ -341,4 +341,4 @@ The next run applies it.
 - Options: A) yes — the autopilot puts it on `main` tonight after 22:00 Algiers time (the new app goes to the phones,
   the site part goes on the Deploy page for your « Déployer cette nuit ») (recommended)  B) not now: keep it on its
   branch
-- Answer:
+- Answer: A — yes — the autopilot puts it on `main` tonight after 22:00 Algiers time (the new app goes to the phones, the site part goes on the Deploy page for your « Déployer cette nuit »). 4 Dec 2026 10:34 (the owner on the Development Pilotix page)
