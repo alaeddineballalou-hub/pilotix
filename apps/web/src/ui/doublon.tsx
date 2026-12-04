@@ -87,6 +87,8 @@ export function DoublonHost() {
   const twins = data?.twins ?? [];
   const mine = new Set((me?.items ?? []).map((i) => i.productId).filter(Boolean));
   // case B: another order of the same product is already confirmed — this one can only be cancelled
+  // the twins still being confirmed: « C'est un doublon » turns them into « Doublon » (one already confirmed stays)
+  const pending = twins.filter((x) => !isConfirmed(x.confStatus));
   const locked = twins.some((x) => isConfirmed(x.confStatus) && x.items.some((i) => i.productId && mine.has(i.productId)));
   const act = async (fn: () => Promise<unknown>, msg: string, risk = false) => {
     if (risk && !(await askRisk(cur.o))) return;
@@ -167,7 +169,13 @@ export function DoublonHost() {
             </div>
           )}
           {data && !!twins.length && (
-            <p className="muted small dupw-note">{t(locked ? 'confirmation.dupw.noteLocked' : 'confirmation.dupw.note', { refs: twins.map((x) => x.ref).join(', ') })}</p>
+            <p className="muted small dupw-note">
+              {locked
+                ? t('confirmation.dupw.noteLocked')
+                : pending.length
+                  ? t('confirmation.dupw.note', { refs: pending.map((x) => x.ref).join(', ') })
+                  : t('confirmation.dupw.noteKept', { refs: twins.map((x) => x.ref).join(', ') })}
+            </p>
           )}
           {err && <div className="form-err">{err}</div>}
         </div>
@@ -183,10 +191,12 @@ export function DoublonHost() {
               </button>
             ) : (
               <>
-                <button type="button" className="btn primary" disabled={busy} onClick={() => confirmAs('doublon')}>
-                  {t('confirmation.dupw.isDoublon')}
-                </button>
-                <button type="button" className="btn" disabled={busy} onClick={() => confirmAs('both')}>
+                {!!pending.length && (
+                  <button type="button" className="btn primary" disabled={busy} onClick={() => confirmAs('doublon')}>
+                    {t('confirmation.dupw.isDoublon')}
+                  </button>
+                )}
+                <button type="button" className={`btn${pending.length ? '' : ' primary'}`} disabled={busy} onClick={() => confirmAs('both')}>
                   {t('confirmation.dupw.keepBoth')}
                 </button>
                 <button type="button" className="btn ghost" disabled={busy} onClick={cancelThis}>

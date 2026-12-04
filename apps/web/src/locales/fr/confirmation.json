@@ -1375,6 +1375,7 @@
     },
     "note": "Si vous confirmez en premier, {{refs}} passe en « Doublon ». Pas compté contre l’autre équipe ni contre le client.",
     "noteLocked": "Vous ne pouvez plus confirmer cette commande.",
+    "noteKept": "{{refs}} est déjà confirmée avec un autre produit : elle reste. Confirmez celle-ci si le client veut aussi ce produit.",
     "isDoublon": "C’est un doublon : je confirme celle-ci",
     "keepBoth": "Garder les deux",
     "cancelThis": "Annuler celle-ci · Doublon",

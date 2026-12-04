@@ -1375,6 +1375,7 @@
     },
     "note": "If you confirm first, {{refs}} becomes « Duplicate ». Not counted against the other team or the client.",
     "noteLocked": "You can no longer confirm this order.",
+    "noteKept": "{{refs}} is already confirmed with another product: it stays. Confirm this one if the client also wants this product.",
     "isDoublon": "It’s a duplicate: I confirm this one",
     "keepBoth": "Keep both",
     "cancelThis": "Cancel this one · Duplicate",
