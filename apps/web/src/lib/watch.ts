@@ -13,7 +13,7 @@
  * this screen at that moment, so the owner sees where the road was cut (Control room › Doctor › Coupures).
  * The same problem is told once per 10 minutes per screen; at most 10 a send, every 20 s; nothing in the demo.
  */
-import { browserStep, extPage, isAppPage, isPublicRoot, roadVerdict, STEPS_MAX, type DoctorCopy, type ExtErrorItem, type RoadTest } from '@pilotix/shared';
+import { appPiecePage, browserStep, extPage, isAppPage, isPublicRoot, roadVerdict, STEPS_MAX, type AppErrorItem, type DoctorCopy, type ExtErrorItem, type RoadTest } from '@pilotix/shared';
 
 type Kind = 'error' | 'loop' | 'slow' | 'cut' | 'door';
 export interface ClientReport {
@@ -127,6 +127,15 @@ export function noteCall(name: string, ms: number) {
  */
 export function extensionReports(items: ExtErrorItem[]): ClientReport[] {
   return items.slice(0, 10).map((e) => ({ kind: 'error', page: extPage(e.piece), message: e.message, device: device(), steps: e.steps, copy: 'extension' }));
+}
+
+/**
+ * S-15e4: the phone app's own errors (its start page, its offline page, its Android code; shared appErrorItems) as this
+ * screen's reports, copy « app », page « app-<piece> ». Sent at once by lib/appErrors, not queued: the app forgets them
+ * only once the server took them.
+ */
+export function appReports(items: AppErrorItem[]): ClientReport[] {
+  return items.slice(0, 10).map((e) => ({ kind: 'error', page: appPiecePage(e.piece), message: e.message, device: device(), steps: e.steps, copy: 'app' }));
 }
 
 /** A page's own error (the error box of a page that crashed). */

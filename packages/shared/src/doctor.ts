@@ -176,6 +176,77 @@ function extButton(b: unknown): string | null {
   return browserStep({ kind: 'button', inRow, text: inRow ? '' : s.text.slice(0, 100) });
 }
 
+/**
+ * S-15e4: the pieces of the phone app (mobile/) that tell the Doctor their own errors, outside the site's window: its
+ * start page (« Connexion à Pilotix… », mobile/www/index.html), its page shown when a page can't load (offline.html) and
+ * its Android code (a crash of the app or of one of its plugins; mobile/android/…/AppErrorsPlugin.java names the same).
+ * Its page in the Doctor is « app-<piece> »; the copy stays « app ».
+ */
+export const APP_PIECES = ['start', 'offline', 'native'] as const;
+export type AppPiece = (typeof APP_PIECES)[number];
+export const isAppPiece = (x: unknown): x is AppPiece => (APP_PIECES as readonly unknown[]).includes(x);
+export const appPiecePage = (piece: AppPiece) => `app-${piece}`;
+/** S-15e4: the piece of a page « app-<piece> », or null: a page of the site itself. */
+export const appPieceOf = (page: string): AppPiece | null => {
+  const p = /^app-([a-z]+)$/.exec(page)?.[1];
+  return isAppPiece(p) ? p : null;
+};
+/** S-15e4: the app's build (GitHub's build number, Android's version code): digits only. */
+export const APP_BUILD_RE = /^\d{1,9}$/;
+
+/** S-15e4: one phone app error ready for the Doctor: its piece, its message (+ the app's build), its one step (the piece). */
+export interface AppErrorItem {
+  piece: AppPiece;
+  message: string;
+  steps: string[];
+}
+
+/**
+ * S-15e4: what the app's AppErrors plugin hands the site ({ build, items: [{ piece, message }] }), checked: at most 10
+ * errors of a known piece; a message cut to 300 (the build added only when it is digits). No button steps: the app's own
+ * pages have one button (« Réessayer ») and its Android code none; the step is the piece's page, through browserStep.
+ */
+export function appErrorItems(d: unknown): AppErrorItem[] {
+  const o = d as { build?: unknown; items?: unknown } | null;
+  if (!o || typeof o !== 'object' || !Array.isArray(o.items)) return [];
+  const b = typeof o.build === 'number' ? String(o.build) : o.build;
+  const build = typeof b === 'string' && APP_BUILD_RE.test(b) && b !== '0' ? b : '';
+  const out: AppErrorItem[] = [];
+  for (const it of o.items.slice(0, 10)) {
+    const e = it as { piece?: unknown; message?: unknown } | null;
+    if (!e || typeof e !== 'object' || !isAppPiece(e.piece) || typeof e.message !== 'string') continue;
+    const msg = e.message.replace(/\s+/g, ' ').trim();
+    if (!msg) continue;
+    const step = browserStep({ kind: 'page', page: appPiecePage(e.piece) });
+    out.push({ piece: e.piece, message: `${msg.slice(0, 280)}${build ? ` · app ${build}` : ''}`.slice(0, 300), steps: step ? [step] : [] });
+  }
+  return out;
+}
+
+/**
+ * S-15e4: one relay of the app's errors (website lib/appErrors): ask the app's AppErrors plugin for them (`list`), send
+ * the checked ones, and only once the send went through tell the app to forget them up to the last id it gave
+ * (`clear`): an error kept meanwhile stays for the next relay. A failed ask or send forgets nothing. Returns how many
+ * were sent; never throws.
+ */
+export async function relayAppErrors(
+  ask: (method: 'list' | 'clear', options?: { upTo: number }) => Promise<unknown>,
+  send: (items: AppErrorItem[]) => Promise<unknown>,
+): Promise<number> {
+  try {
+    const got = (await ask('list')) as { upTo?: unknown } | null;
+    const upTo = got && typeof got === 'object' && typeof got.upTo === 'number' && Number.isFinite(got.upTo) ? got.upTo : null;
+    if (upTo === null || upTo <= 0) return 0;
+    const items = appErrorItems(got);
+    // ones the check left out (malformed, unknown piece) are forgotten with the others: they could never be sent
+    if (items.length) await send(items);
+    await ask('clear', { upTo });
+    return items.length;
+  } catch {
+    return 0;
+  }
+}
+
 /** S-15e: steps kept per screen and sent with an error. */
 export const STEPS_MAX = 10;
 /** S-15e: the longest text of one step. */
