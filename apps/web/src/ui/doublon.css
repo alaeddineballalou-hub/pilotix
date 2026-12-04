@@ -23,4 +23,6 @@
   .dupw-foot .btn { width: 100%; min-height: 44px; }
   .dupw-table { font-size: 12px; }
   .dupw-table th, .dupw-table td { padding: 8px; }
+  .dupw-table thead th { white-space: normal; }
+  .dupw-st { display: block; width: fit-content; margin: 4px 0 0; }
 }
