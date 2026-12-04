@@ -328,3 +328,17 @@ The next run applies it.
   a chosen minute, writes only the times and counts (no names) into `docs/recovery.md`, then deletes everything
   (recommended)  B) skip it: trust the test on made-up data (`scripts/wal-ship-test.sh`)
 - Answer:
+
+### D28 — Phone app: send its own errors to the Doctor (S-15e4): may it go on `main`?
+- Status: open
+- Holds: S-15e4
+- Why it needs you: the change touches `mobile/`, and a push to `main` that changes `mobile/` publishes a new app to
+  every phone (CLAUDE.md: ask the owner first). Ready and reviewed on branch `preview/ap-S-15e4` (commit 5387ec0c6).
+- In simple words: today, when the phone app itself breaks (its « Connexion à Pilotix… » screen, its « no internet »
+  screen, or a crash of the app), nobody sees it. With this change the app keeps these errors (only the kind of error
+  and where in the app's code, never a customer's name or phone) and gives them to Pilotix once you are signed in, so
+  they show in Centre de contrôle › Doctor as « App · … ». Only you can decide when a new app goes to the phones.
+- Options: A) yes — the autopilot puts it on `main` tonight after 22:00 Algiers time (the new app goes to the phones,
+  the site part goes on the Deploy page for your « Déployer cette nuit ») (recommended)  B) not now: keep it on its
+  branch
+- Answer:
