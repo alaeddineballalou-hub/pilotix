@@ -51,7 +51,7 @@ import { clientFee, getSetting } from '../settings';
 import { feeRowOf, feeWilayaSql, withNewWilayas } from '../newwilayas';
 import { getPrefs } from './prefs';
 import { channelGuard, guardNote, type GuardMode } from './guard';
-import { activeDuplicate, activeDuplicateSql, duplicateMessage, precedingDuplicate } from './orderduplicates';
+import { activeDuplicate, activeDuplicateSql, duplicateMessage, notKeptBothSql, precedingDuplicate } from './orderduplicates';
 import { assignNow, getAssign } from './assign';
 import { tellAgencyOrderStatus, tellDelegated } from './agencybell';
 import { type FollowMove, tellFollow, tellGiven, tellTaken } from './inbox';
@@ -78,6 +78,25 @@ import { AUTO_NO_ANSWER, lostKind, teamNote } from './leadkind';
 export const STOPDESK_NOTE = '🏬 Ce client a refusé 2 colis : livraison au bureau (stop-desk) uniquement. Proposez-lui le stop-desk le plus proche.';
 
 // ---------------------------------------------------------------- reading
+/**
+ * `d` is a twin of `o` (« Doublon ») — besides the same phone and a status still alive: still active, or not yet at the
+ * depot and made in the 15 days before; never a pair the agent kept (« Garder les deux »).
+ */
+const TWIN_SQL = `((${activeDuplicateSql('d')}) OR ((d.follow_status IS NULL OR d.follow_status IN (${SQL_FOLLOW_TO_PREPARE})) AND d.created_at > o.created_at - interval '15 days'))
+          AND ${notKeptBothSql('d', 'o.id')}`;
+const TWIN_STATUSES = `'{to_check,new,no_answer,busy,callback,postponed,confirmed,no_stock}'`;
+/** a twin still being confirmed: « C'est un doublon » turns it into « Doublon » */
+const DUP_PENDING = ['to_check', 'new', 'no_answer', 'busy', 'callback', 'postponed'];
+
+/** The other orders of the same client shown in the « Doublon » window (the same rule as the badge). */
+export async function twinsOf(db: Db, oid: number): Promise<{ id: number; ref: string; conf_status: string }[]> {
+  return (await db.query(
+    `SELECT d.id, d.ref, d.conf_status FROM orders o JOIN sales d ON d.phone = o.phone AND d.id <> o.id
+      WHERE o.id = $1 AND d.conf_status = ANY(${TWIN_STATUSES}) AND ${TWIN_SQL} ORDER BY d.id`,
+    [oid],
+  )).map((r: any) => ({ id: num(r.id), ref: String(r.ref), conf_status: String(r.conf_status) }));
+}
+
 const ORDER_COLS = `o.*,
   GREATEST(o.last_call_at, (SELECT e.at FROM order_events e
     WHERE e.order_id = o.id AND e.kind = 'call' ORDER BY e.at DESC LIMIT 1)) AS last_recorded_call_at,
@@ -89,8 +108,8 @@ const ORDER_COLS = `o.*,
   c.blacklisted AS c_blacklisted, c.delivered AS c_delivered, c.returned AS c_returned, c.stopdesk_only AS c_stopdesk, c.refusals AS c_refusals,
   (SELECT lk.phone FROM customers lk WHERE lk.id = o.looks_like_customer_id) AS looks_like_phone,
   CASE WHEN o.utm->>'ad_id' IS NOT NULL THEN (SELECT ad.name FROM ads ad WHERE ad.id = o.utm->>'ad_id') END AS ad_name,
-  EXISTS (SELECT 1 FROM sales d WHERE d.phone = o.phone AND d.id <> o.id AND d.conf_status = ANY('{to_check,new,no_answer,busy,callback,postponed,confirmed,no_stock}')
-          AND ((${activeDuplicateSql('d')}) OR ((d.follow_status IS NULL OR d.follow_status IN (${SQL_FOLLOW_TO_PREPARE})) AND d.created_at > o.created_at - interval '15 days'))) AS possible_dup,
+  EXISTS (SELECT 1 FROM sales d WHERE d.phone = o.phone AND d.id <> o.id AND d.conf_status = ANY(${TWIN_STATUSES})
+          AND ${TWIN_SQL}) AS possible_dup,
   CASE WHEN o.locked_until > now() THEN o.locked_by END AS lock_id,
   CASE WHEN o.locked_until > now() THEN (SELECT lp.name FROM profiles lp WHERE lp.id = o.locked_by) END AS lock_name`;
 
@@ -1431,6 +1450,12 @@ export const ConfInput = z.object({
   clientId: z.string().min(8).max(64).optional(),
   /** Requested attempt number from older clients. The next attempt is calculated from the saved count. */
   tryN: z.number().int().min(1).max(ORDER_LIMITS.tryMax).optional(),
+  /**
+   * « Doublon » (the owner, 3 Dec 2026): confirming one order whose client has another order still alive needs the
+   * agent's choice, made in the compare window. `doublon`: this one is the real order, the others still being confirmed
+   * become « Doublon » (in every team of the seller: the first one to confirm wins). `both`: the client wants both.
+   */
+  dup: z.enum(['doublon', 'both']).optional(),
 });
 
 export const reorderHash = async (token: string) => Array.from(
@@ -1613,6 +1638,8 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
         blocked.push({ id: oid, ref: cur.ref, reason: why });
         continue;
       }
+      /** this order's twins, when it is being confirmed (« Doublon ») */
+      let twins: { id: number; ref: string; conf_status: string }[] = [];
       const moveBlock = confBlock(cur.follow_status, input.status);
       if (moveBlock) throw bad(moveBlock);
       let status = input.status;
@@ -1690,6 +1717,10 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
         const twin = !cur.is_exchange ? await activeDuplicate(tx, cur.phone, productIds, oid) : null;
         const chk = await checkOrder(tx, oid, ctx);
         let why = twin ? duplicateMessage(twin) : chk.blocker;
+        // the other orders of the same client (« Doublon »): the agent compares and chooses first (one order at a time)
+        twins = !cur.is_exchange && status === 'confirmed' && cur.conf_status !== 'confirmed' && cur.conf_status !== 'no_stock' ? await twinsOf(tx, oid) : [];
+        if (!why && twins.length && (!input.dup || input.ids.length !== 1))
+          why = `${cur.ref} : doublon possible (${twins.map((x) => x.ref).join(', ')}). Comparez les commandes et choisissez « C’est un doublon » ou « Garder les deux » avant de confirmer.`;
         // refused 2 parcels: only at the desk (lifted once they receive and pay one)
         if (!why && !cur.is_stopdesk && !cur.is_exchange && (await tx.query('SELECT stopdesk_only FROM customers WHERE id = $1', [cur.customer_id]))[0]?.stopdesk_only)
           why = `${cur.ref} : ce client a refusé 2 colis, il est livré au bureau (stop-desk) uniquement. Choisissez un stop-desk avant de confirmer.`;
@@ -1778,6 +1809,27 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
         await tx.query(`UPDATE notifications SET status = 'skipped', error = 'Changement annulé' WHERE order_id = $1 AND status = 'queued' AND created_at = $2::timestamptz`, [oid, undo.line.at]);
         await tx.query('DELETE FROM order_events WHERE order_id = $1 AND id = ANY($2)', [oid, undo.eventIds]);
         await addEvent(tx, oid, me, 'undo', undo.line.what, status, null, { area: 'conf', by: undo.line.by, at: undo.line.at });
+      }
+      // (confirmed « sans stock » too: the agent's call is done)
+      if (!undo && stamped && twins.length && input.dup) {
+        for (const tw of twins) {
+          if (input.dup === 'both') {
+            await addEvent(tx, oid, me, 'note', null, null, `Garder les deux : ${tw.ref} (le client veut les deux commandes)`, { dupKept: tw.id });
+            continue;
+          }
+          // « C'est un doublon »: the twins still being confirmed become « Doublon », by Pilotix (the other team's name
+          // is never shown); one already confirmed stays (the server refused this confirmation if it is the same product)
+          const t = (await tx.query(`SELECT id, ref, customer_id, conf_status, follow_status, shipped_at, tracking, attempts, next_call_at, agent_id, conf_agency_id, phone, is_exchange, landing_id, conversation_id, commune, is_stopdesk, stopdesk_id
+             FROM orders WHERE id = $1 FOR UPDATE`, [tw.id]))[0];
+          if (!t || !(DUP_PENDING as string[]).includes(t.conf_status)) continue;
+          await tx.query(`UPDATE orders SET conf_status = 'duplicate', next_call_at = NULL, updated_at = now(), version = version + 1 WHERE id = $1`, [t.id]);
+          await addEvent(tx, num(t.id), null, 'conf_status', t.conf_status, 'duplicate', `Doublon de ${cur.ref} : confirmée en premier par une autre équipe`, {
+            att: num(t.attempts), nca: t.next_call_at ? iso(t.next_call_at) : null, dupOf: oid,
+          });
+          await onConfChange(tx, notify, t, t.conf_status, 'duplicate', ctx.now(), num(t.attempts));
+          await onLandingConf(tx, landing, t, t.conf_status, 'duplicate', ctx.now(), null, me);
+          changed.push(num(t.id));
+        }
       }
       if (cur.conf_status === 'confirmed' && !confirmed && !cur.shipped_at) freed.push(oid);
       if (leavesDepot && (FOLLOW_TO_PREPARE as readonly string[]).includes(cur.follow_status) && cur.tracking) ghosts.push(oid);
@@ -2852,6 +2904,32 @@ export const ordersProcs = {
     return updateOrder(ctx, i);
   }),
   'orders.setConf': proc(['confirmation'], ConfInput, (ctx, i) => setConf(ctx, i)),
+  /**
+   * The « Doublon » window (the owner's choice 3, 3 Dec 2026): this order and the client's other orders side by side.
+   * Shared by every team of the seller (his agents, his agencies, his community managers); the other team is never
+   * named (« Une autre équipe »). Read by whoever sees this order.
+   */
+  'orders.twins': proc(['confirmation'], z.object({ id }), async (ctx, { id }) => {
+    await getOrder(ctx, id);
+    const me = ctx.session.profile.id;
+    const ids = [id, ...(await twinsOf(ctx.db, id)).map((x) => x.id)];
+    const rows = await ctx.db.query(
+      `SELECT o.id, o.ref, o.created_at, o.conf_status, o.follow_status, o.attempts, o.agent_id, o.wilaya_id, o.commune, o.is_stopdesk, o.total,
+         (SELECT coalesce(json_agg(json_build_object('productId', i.product_id, 'name', i.name, 'variantTitle', i.variant_title, 'qty', i.qty) ORDER BY i.id), '[]')
+            FROM order_items i WHERE i.order_id = o.id) AS items
+         FROM orders o WHERE o.id = ANY($1::bigint[])`,
+      [ids],
+    );
+    const view = (r: any) => ({
+      id: num(r.id), ref: String(r.ref), createdAt: iso(r.created_at), confStatus: r.conf_status as ConfStatus, followStatus: r.follow_status ?? null,
+      attempts: num(r.attempts), wilayaId: numOrNull(r.wilaya_id), commune: r.commune ?? null, isStopdesk: !!r.is_stopdesk, total: num(r.total),
+      items: (r.items ?? []) as { productId: number | null; name: string; variantTitle: string | null; qty: number }[],
+      mine: r.agent_id != null && num(r.agent_id) === me,
+    });
+    const all = rows.map(view);
+    const self = all.find((x) => x.id === id)!;
+    return { order: self, twins: ids.slice(1).map((t) => all.find((x) => x.id === t)!).filter(Boolean) };
+  }),
   'orders.reorderLink': proc(['confirmation'], z.object({ id, draft: z.string().uuid().optional() }), async (ctx, { id }) => {
     await getOrder(ctx, id);
     const token = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');

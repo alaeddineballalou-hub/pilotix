@@ -10,6 +10,7 @@ import { useRpc, useRpcFor } from '../../lib/query';
 import { useScope } from '../../lib/seller';
 import { store } from '../../lib/store';
 import { Kpi, Loading, StatusBadge } from '../../ui/kit';
+import { DoublonFlag } from '../../ui/doublon';
 import { toast } from '../../ui/toast';
 import { Detail } from './Detail';
 import { choiceLabel, currentLabel, StatusChoice, telHref, waHref, choiceAllowed } from './shared';
@@ -113,7 +114,7 @@ export function Focus({ initialId, onClose, onNext, seller, allSellers }: { init
             <StatusBadge kind="conf" status={o.confStatus} />
             {o.confStatus === 'no_answer' && <span className="badge t-mid">{currentLabel(t, o.confStatus, o.attempts)}</span>}
             {o.followStatus && <StatusBadge kind="follow" status={o.followStatus} sub={o.subStatus} />}
-            {o.possibleDuplicate && <span className="flag dup">{t('confirmation.dup')}</span>}
+            {o.possibleDuplicate && <DoublonFlag o={o} label={t('confirmation.dup')} />}
             {o.blacklisted && <span className="flag">{t('confirmation.blacklist')}</span>}
             <TrustFlags o={o} />
             {o.clientScore && <ScoreChip s={o.clientScore} />}

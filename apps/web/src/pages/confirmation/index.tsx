@@ -12,6 +12,7 @@ import { SellerScope } from '../../lib/seller';
 import { seesAll as seesEveryOrder, useConfView, useSession } from '../../lib/session';
 import { store } from '../../lib/store';
 import { AgencyChip, ErrorBox, Field, Help, Icon, Loading, Pager, RemovableChip, SortTh, StageBar, StatusBadge } from '../../ui/kit';
+import { DoublonFlag } from '../../ui/doublon';
 import { AgentFilter, agencyPick } from '../../ui/filters';
 import { useAgentName } from '../../lib/agentName';
 import { AssignOptions, assignPicks } from '../../ui/assignOptions';
@@ -458,7 +459,7 @@ export function Queue({
             <b>{r.customerName}</b>
             <HeldChip o={r} />
             {r.clientScore && !scoreCol && <ScoreChip s={r.clientScore} short />}
-            {r.possibleDuplicate && <span className="flag dup">{t('confirmation.dup')}</span>}
+            {r.possibleDuplicate && <DoublonFlag o={r} label={t('confirmation.dup')} />}
             {r.blacklisted && <span className="flag">{t('confirmation.blacklist')}</span>}
           </>
         );

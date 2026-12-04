@@ -16,6 +16,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { da, fromLocalInput, wilayaName } from '../../lib/format';
 import i18n from '../../lib/i18n';
 import { Icon, Loading, StatusBadge } from '../../ui/kit';
+import { askDoublon } from '../../ui/doublon';
 import { PhoneOf } from '../../ui/PhoneOf';
 import { GuideButton } from '../depot/guide';
 import { Float } from '../../ui/Float';
@@ -424,7 +425,11 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
     }
   };
   // a « Risqué » customer: the agent reads why first, and chooses
-  const confirm = async () => (await askRisk(order)) && run(() => rpc('orders.setConf', { ids: [order.id], status: 'confirmed' }), t('confirmation.d6.confirmed', { ref: order.ref }));
+  // « Doublon »: the agent compares the orders and chooses in its window (it confirms there)
+  const confirm = async () =>
+    order.possibleDuplicate
+      ? (await saveFirst()) && (await askDoublon(order)) && (qc.invalidateQueries(), onDone?.(order.id), true)
+      : (await askRisk(order)) && run(() => rpc('orders.setConf', { ids: [order.id], status: 'confirmed' }), t('confirmation.d6.confirmed', { ref: order.ref }));
   /** nothing left for a product: confirmed « sans stock », it waits for stock (oldest first) before the depot */
   const confirmNoStock = async () => (await askRisk(order)) && run(() => rpc('orders.setConf', { ids: [order.id], status: 'no_stock' }), t('confirmation.chk.doneNoStock', { ref: order.ref }));
 

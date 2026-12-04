@@ -1,0 +1,218 @@
+import { CONF_CONFIRMED, type ConfStatus } from '@pilotix/shared';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { rpc } from '../lib/backend';
+import { da, dateTime, wilayaName } from '../lib/format';
+import { askRisk } from './clientScore';
+import { Icon } from './kit';
+import { toast } from './toast';
+import './doublon.css';
+
+// ---------------------------------------------------------------- « Doublon » (the owner's choice 3, 3 Dec 2026)
+// The badge opens a window that puts the client's orders side by side, differences in red. Shared by every team of the
+// seller; the other team is never named. The agent decides here, before confirming: « C'est un doublon » (this one is
+// the real order: the others still being confirmed become « Doublon », the first team to confirm wins) or « Garder les
+// deux ». The other order already confirmed with the same product: only « Annuler celle-ci · Doublon ».
+
+/** what an order carries (lists, orders.get) */
+type DupOrder = { id: number; ref: string; possibleDuplicate?: boolean; clientScore?: Parameters<typeof askRisk>[0]['clientScore'] };
+let asking: { o: DupOrder; resolve: (done: boolean) => void } | null = null;
+const listeners = new Set<() => void>();
+const ping = () => listeners.forEach((f) => f());
+
+/**
+ * Opens the window for an order with the badge. Resolves true once the agent chose and Pilotix saved it (confirmed,
+ * kept both, or cancelled as « Doublon »), false when he closed it. Resolves false at once for an order without twins.
+ */
+export function askDoublon(o: DupOrder): Promise<boolean> {
+  if (!o.possibleDuplicate) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    asking?.resolve(false);
+    asking = { o, resolve };
+    ping();
+  });
+}
+
+type Twins = Awaited<ReturnType<typeof loadTwins>>;
+const loadTwins = (id: number) => rpc('orders.twins', { id });
+type Row = Twins['order'];
+
+const productsOf = (r: Row) => r.items.map((i) => `${i.name}${i.variantTitle ? ` · ${i.variantTitle}` : ''} ×${i.qty}`).join(', ') || '—';
+const placeOf = (r: Row) => [wilayaName(r.wilayaId), r.commune].filter((x) => x && x !== '—').join(' · ') || '—';
+const isConfirmed = (s: ConfStatus) => (CONF_CONFIRMED as ConfStatus[]).includes(s);
+
+/** Mounted once (main.tsx), next to the « Risqué » question. */
+export function DoublonHost() {
+  const { t } = useTranslation();
+  const [, setN] = useState(0);
+  const [data, setData] = useState<Twins | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const f = () => setN((x) => x + 1);
+    listeners.add(f);
+    return () => {
+      listeners.delete(f);
+    };
+  }, []);
+  const cur = asking;
+  const done = (ok: boolean) => {
+    const a = asking;
+    asking = null;
+    setData(null);
+    setErr(null);
+    ping();
+    a?.resolve(ok);
+  };
+  useEffect(() => {
+    if (!cur) return;
+    let live = true;
+    setData(null);
+    setErr(null);
+    loadTwins(cur.o.id).then((d) => live && setData(d), (e) => live && setErr(e.message));
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      done(false);
+    };
+    window.addEventListener('keydown', k, true);
+    return () => {
+      live = false;
+      window.removeEventListener('keydown', k, true);
+    };
+  }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!cur) return null;
+
+  const me = data?.order;
+  const twins = data?.twins ?? [];
+  const mine = new Set((me?.items ?? []).map((i) => i.productId).filter(Boolean));
+  // case B: another order of the same product is already confirmed — this one can only be cancelled
+  const locked = twins.some((x) => isConfirmed(x.confStatus) && x.items.some((i) => i.productId && mine.has(i.productId)));
+  const act = async (fn: () => Promise<unknown>, msg: string, risk = false) => {
+    if (risk && !(await askRisk(cur.o))) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await fn();
+      toast(msg, 'ok');
+      done(true);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const confirmAs = (dup: 'doublon' | 'both') =>
+    act(() => rpc('orders.setConf', { ids: [cur.o.id], status: 'confirmed', dup }), t(dup === 'doublon' ? 'confirmation.dupw.doneDoublon' : 'confirmation.dupw.doneBoth', { ref: cur.o.ref }), true);
+  const cancelThis = () => act(() => rpc('orders.setConf', { ids: [cur.o.id], status: 'duplicate' }), t('confirmation.dupw.doneCancel', { ref: cur.o.ref }));
+
+  const lines: { k: string; v: (r: Row) => string; diff?: boolean }[] = [
+    { k: 'team', v: (r) => (r.id === me?.id ? t('confirmation.dupw.thisOne') : r.mine ? t('confirmation.dupw.you') : t('confirmation.dupw.other')) },
+    { k: 'received', v: (r) => dateTime(r.createdAt) },
+    { k: 'product', v: productsOf, diff: true },
+    { k: 'place', v: placeOf, diff: true },
+    { k: 'mode', v: (r) => t(r.isStopdesk ? 'confirmation.dupw.desk' : 'confirmation.dupw.home'), diff: true },
+    { k: 'total', v: (r) => da(r.total), diff: true },
+  ];
+  const cols = me ? [me, ...twins] : [];
+  return (
+    <div className="modal-wrap dupw-wrap" onMouseDown={(e) => e.target === e.currentTarget && done(false)}>
+      <div className="modal dupw" role="dialog" aria-modal="true" aria-labelledby="dupw-t">
+        <div className="modal-head">
+          <h2 id="dupw-t">
+            <Icon name="copy" /> {t(locked ? 'confirmation.dupw.titleLocked' : 'confirmation.dupw.title')}
+          </h2>
+          <button type="button" className="icon-btn" onClick={() => done(false)} aria-label={t('common.close')}>
+            <Icon name="x" />
+          </button>
+        </div>
+        <div className="modal-body">
+          <p className="muted small dupw-lead">{t(locked ? 'confirmation.dupw.leadLocked' : 'confirmation.dupw.lead')}</p>
+          {!data && !err && <div className="muted small">{t('common.loading')}</div>}
+          {data && !twins.length && <div className="muted small">{t('confirmation.dupw.none')}</div>}
+          {data && !!twins.length && (
+            <div className="dupw-scroll">
+              <table className="dupw-table">
+                <thead>
+                  <tr>
+                    <th />
+                    {cols.map((r) => (
+                      <th key={r.id} className={r.id === me!.id ? 'dupw-me' : ''}>
+                        <span className="ltr">{r.ref}</span>{' '}
+                        <span className={`dupw-st${isConfirmed(r.confStatus) ? ' ok' : ''}`}>
+                          {t(`status.conf.${r.confStatus}`)}
+                          {r.confStatus === 'no_answer' && r.attempts ? ` ${String(r.attempts).padStart(2, '0')}` : ''}
+                        </span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.map((l) => {
+                    const vals = cols.map(l.v);
+                    const differs = !!l.diff && new Set(vals).size > 1;
+                    return (
+                      <tr key={l.k}>
+                        <th scope="row">{t(`confirmation.dupw.k.${l.k}`)}</th>
+                        {vals.map((v, i) => (
+                          <td key={cols[i].id} className={`${differs ? 'dupw-diff' : ''}${cols[i].id === me!.id ? ' dupw-me' : ''}`}>
+                            {v}
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {data && !!twins.length && (
+            <p className="muted small dupw-note">{t(locked ? 'confirmation.dupw.noteLocked' : 'confirmation.dupw.note', { refs: twins.map((x) => x.ref).join(', ') })}</p>
+          )}
+          {err && <div className="form-err">{err}</div>}
+        </div>
+        {data && (
+          <div className="modal-foot dupw-foot">
+            {!twins.length ? (
+              <button type="button" className="btn" onClick={() => done(false)}>
+                {t('common.close')}
+              </button>
+            ) : locked ? (
+              <button type="button" className="btn primary" disabled={busy} onClick={cancelThis}>
+                {t('confirmation.dupw.cancelThis')}
+              </button>
+            ) : (
+              <>
+                <button type="button" className="btn primary" disabled={busy} onClick={() => confirmAs('doublon')}>
+                  {t('confirmation.dupw.isDoublon')}
+                </button>
+                <button type="button" className="btn" disabled={busy} onClick={() => confirmAs('both')}>
+                  {t('confirmation.dupw.keepBoth')}
+                </button>
+                <button type="button" className="btn ghost" disabled={busy} onClick={cancelThis}>
+                  {t('confirmation.dupw.cancelThis')}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The badge itself: a button that opens the window (everywhere the badge shows). */
+export function DoublonFlag({ o, label, after }: { o: DupOrder; label: string; after?: () => void }) {
+  return (
+    <button
+      type="button"
+      className="flag dup dup-btn"
+      onClick={(e) => {
+        e.stopPropagation();
+        askDoublon(o).then((ok) => ok && after?.());
+      }}
+    >
+      {label} <Icon name="chevron" className="dup-chev" />
+    </button>
+  );
+}

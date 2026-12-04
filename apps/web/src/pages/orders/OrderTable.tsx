@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { da, when, wilaya, wilayaName } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
 import { AgencyChip, BulkBar, Empty, Loading, Pager, RemovableChip, SortTh, StatusBadge } from '../../ui/kit';
+import { DoublonFlag } from '../../ui/doublon';
 import { useAgentName } from '../../lib/agentName';
 import { useAction } from '../../lib/query';
 import { managesAgents, useSession } from '../../lib/session';
@@ -155,7 +156,7 @@ export function OrderTable(p: OrderTableProps) {
           <td key={c} data-l={label[c]}>
             <b className="ltr">{o.ref}</b>
             <small>{when(o.createdAt)}</small>
-            {o.possibleDuplicate && <span className="flag dup">{t('orders.flag.dup')}</span>}
+            {o.possibleDuplicate && <DoublonFlag o={o} label={t('orders.flag.dup')} />}
             {o.blacklisted && <span className="flag">{t('orders.flag.black')}</span>}
             <TrustFlags o={o} />
             <OriginChip o={o} />

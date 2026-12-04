@@ -13,6 +13,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { featureIsOn } from '../../lib/features';
 import { useSession } from '../../lib/session';
 import { ErrorBox, Field, Icon, Loading, StatusBadge, TicketTag } from '../../ui/kit';
+import { askDoublon, DoublonFlag } from '../../ui/doublon';
 import { askRisk, ScoreCard } from '../../ui/clientScore';
 import { dropActions, toast } from '../../ui/toast';
 import { Modal } from '../../ui/modal';
@@ -133,7 +134,7 @@ export default function OrderCard({ id, onClose }: { id: number; onClose: () => 
                   <span className="ord-ref ltr">{o.ref}</span>
                   <span className={`badge t-${o.confStatus === 'no_answer' ? 'mid' : CONF_TONE[o.confStatus]}`}>{confLabel(t, o)}</span>
                   {o.followStatus ? <StatusBadge kind="follow" status={o.followStatus} sub={o.subStatus} /> : <span className="muted">—</span>}
-                  {o.possibleDuplicate && <span className="flag dup">{t('orders.flag.dup')}</span>}
+                  {o.possibleDuplicate && <DoublonFlag o={o} label={t('orders.flag.dup')} />}
                   {o.blacklisted && <span className="flag">{t('orders.flag.black')}</span>}
             <TrustFlags o={o} />
                 </div>
@@ -246,6 +247,8 @@ function Body({ o, events, onClose }: { o: Order; events?: OrderEvent[]; onClose
             return;
           }
           if (CONF_NEEDS_DATE.includes(s) || CONF_NEEDS_REASON.includes(s) || (s === 'no_answer' && (messageAttempt(o.attempts, limits.data?.messageAtTry ?? 3) || finalAttempt(o.attempts, limits.data?.cancelAfterNoAnswer ?? 0)))) setPanel({ kind: 'conf', status: s });
+          // « Doublon »: the agent compares and chooses in its window (it confirms there)
+          else if (s === 'confirmed' && o.possibleDuplicate) askDoublon(o);
           else if (s === 'confirmed' || s === 'no_stock') askRisk(o).then((ok) => {
               if (ok) run(() => rpc('orders.setConf', { ids: [o.id], status: s }), t(`status.conf.${s}`), true);
             });

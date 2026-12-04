@@ -1353,5 +1353,33 @@
       "done": "{{ref}} : motif changé en « {{v}} »",
       "tap": "Changer le motif de {{ref}} (maintenant : {{v}})"
     }
+  },
+  "dupw": {
+    "title": "Doublon possible",
+    "titleLocked": "Déjà confirmée par une autre équipe",
+    "lead": "Choisissez avant de confirmer. Les différences sont en rouge.",
+    "leadLocked": "Une autre commande du même produit est déjà confirmée. Vous pouvez seulement annuler celle-ci.",
+    "none": "Plus de doublon : l’autre commande n’est plus en cours.",
+    "thisOne": "Celle-ci",
+    "you": "Vous",
+    "other": "Une autre équipe",
+    "home": "Domicile",
+    "desk": "Bureau",
+    "k": {
+      "team": "Équipe",
+      "received": "Reçue",
+      "product": "Produit",
+      "place": "Adresse",
+      "mode": "Livraison",
+      "total": "Total"
+    },
+    "note": "Si vous confirmez en premier, {{refs}} passe en « Doublon ». Pas compté contre l’autre équipe ni contre le client.",
+    "noteLocked": "Vous ne pouvez plus confirmer cette commande.",
+    "isDoublon": "C’est un doublon : je confirme celle-ci",
+    "keepBoth": "Garder les deux",
+    "cancelThis": "Annuler celle-ci · Doublon",
+    "doneDoublon": "{{ref}} confirmée, l’autre commande passe en Doublon",
+    "doneBoth": "{{ref}} confirmée, les deux commandes sont gardées",
+    "doneCancel": "{{ref}} annulée · Doublon"
   }
 }

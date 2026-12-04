@@ -21,6 +21,7 @@ import { startFreshness } from './lib/freshness';
 import { startAppUpdates } from './lib/appUpdate';
 import { AppUpdateHost } from './ui/AppUpdate';
 import { RiskAskHost } from './ui/clientScore';
+import { DoublonHost } from './ui/doublon';
 import { initSeller } from './lib/seller';
 import { SessionProvider, useSession } from './lib/session';
 import { useCanRules } from './lib/pilot';
@@ -386,6 +387,7 @@ createRoot(document.getElementById('root')!).render(
         <SessionProvider>
           <App />
           <ModalHost />
+          <DoublonHost />
           <RiskAskHost />
           <Toasts />
           <AppUpdateHost />
