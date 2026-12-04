@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, rpc, type ProcName } from '../lib/backend';
+import { ApiError, inBrowserDemo, rpc, sendClientReport, type ProcName } from '../lib/backend';
+import { extensionReports } from '../lib/watch';
 import { getSpyScreen, startExtBridge } from '../lib/extBridge';
 import { da } from '../lib/format';
 import { ambientSeller, type Seller } from '../lib/seller';
@@ -83,6 +84,14 @@ export function ExtBridgeHost() {
               : t('spy.site.readNone');
         toast(msg, r.saved ? 'ok' : 'info');
         return r;
+      },
+      // S-15e3: the extension's errors, sent now; not taken (logged out, the demo, no network): the extension keeps them
+      async extError(items) {
+        if (inBrowserDemo()) return false;
+        return sendClientReport(extensionReports(items)).then(
+          () => true,
+          () => false,
+        );
       },
       rpc: (name, input) =>
         (name === 'suivi.zrSwapCard' || name === 'delivery.syncOne' ? bubbleRpc(name, input) : name === 'suivi.zrSwapRows' ? rowsRpc(input) : rpc(name as ProcName, input as never)).catch(plain),

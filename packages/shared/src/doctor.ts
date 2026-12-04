@@ -111,8 +111,8 @@ export interface DoctorErrorGroup {
 export interface DoctorErrorSample {
   page: string;
   device: 'phone' | 'computer';
-  /** which copy of Pilotix: the site in a browser, or the phone app's window */
-  copy: 'site' | 'app';
+  /** which copy of Pilotix: the site in a browser, the phone app's window, or the Chrome extension (S-15e3) */
+  copy: DoctorCopy;
   /** the person's roles in the shop (« admin », « agent+livreur »…) */
   role: string;
   /** the last steps on that screen before the error, oldest first (at most STEPS_MAX) */
@@ -120,6 +120,60 @@ export interface DoctorErrorSample {
   /** S-15e2: the site's own version that ran it (its build's git sha; absent: an older site, or a build without it) */
   site?: string;
   at: string;
+}
+
+/** S-15e: the copies of Pilotix a browser error comes from (S-15e3: + the Chrome extension, apps/extension). */
+export const DOCTOR_COPIES = ['site', 'app', 'extension'] as const;
+export type DoctorCopy = (typeof DOCTOR_COPIES)[number];
+
+/**
+ * S-15e3: the pieces of the Chrome extension that tell the Doctor their errors (apps/extension/errors.js names the
+ * same): its service worker, its own pages (the popup, the customer card on WhatsApp Web, the Ads Manager panel) and its
+ * scripts on other sites. Its page in the Doctor is « ext-<piece> ».
+ */
+export const EXT_PIECES = ['worker', 'popup', 'card', 'adspanel', 'bridge', 'whatsapp', 'library', 'adsmanager', 'zr'] as const;
+export type ExtPiece = (typeof EXT_PIECES)[number];
+export const isExtPiece = (x: unknown): x is ExtPiece => (EXT_PIECES as readonly unknown[]).includes(x);
+export const extPage = (piece: ExtPiece) => `ext-${piece}`;
+/** S-15e3: the extension's version as its manifest says it (« 2.6.0 »). */
+export const EXT_VERSION_RE = /^\d{1,5}(\.\d{1,5}){0,3}$/;
+
+/** S-15e3: one extension error ready for the Doctor: its piece, its message (+ the extension's version), its steps. */
+export interface ExtErrorItem {
+  piece: ExtPiece;
+  message: string;
+  steps: string[];
+}
+
+/**
+ * S-15e3: what the extension's bridge hands the page ({ version, items: [{ piece, message, steps: [{ text, inRow }] }] },
+ * apps/extension/errors.js), checked: at most 10 errors of a known piece; a message cut to 300 (the version added only
+ * when it is numbers and dots); the steps of that piece's screen through browserStep like the site's own (a button's
+ * words only when it is not in a list's line: a step is « in a line » unless it says `inRow: false`), at most STEPS_MAX.
+ */
+export function extErrorItems(d: unknown): ExtErrorItem[] {
+  const o = d as { version?: unknown; items?: unknown } | null;
+  if (!o || typeof o !== 'object' || !Array.isArray(o.items)) return [];
+  const version = typeof o.version === 'string' && EXT_VERSION_RE.test(o.version) ? o.version : '';
+  const out: ExtErrorItem[] = [];
+  for (const it of o.items.slice(0, 10)) {
+    const e = it as { piece?: unknown; message?: unknown; steps?: unknown } | null;
+    if (!e || typeof e !== 'object' || !isExtPiece(e.piece) || typeof e.message !== 'string') continue;
+    const msg = e.message.replace(/\s+/g, ' ').trim();
+    if (!msg) continue;
+    const steps: string[] = [];
+    const raw = Array.isArray(e.steps) ? e.steps.slice(-STEPS_MAX) : [];
+    for (const x of [browserStep({ kind: 'page', page: extPage(e.piece) }), ...raw.map((b) => extButton(b))])
+      if (x && steps[steps.length - 1] !== x) steps.push(x);
+    out.push({ piece: e.piece, message: `${msg.slice(0, 280)}${version ? ` · extension ${version}` : ''}`.slice(0, 300), steps: steps.slice(-STEPS_MAX) });
+  }
+  return out;
+}
+function extButton(b: unknown): string | null {
+  const s = b as { text?: unknown; inRow?: unknown } | null;
+  if (!s || typeof s !== 'object' || typeof s.text !== 'string') return null;
+  const inRow = s.inRow !== false;
+  return browserStep({ kind: 'button', inRow, text: inRow ? '' : s.text.slice(0, 100) });
 }
 
 /** S-15e: steps kept per screen and sent with an error. */
@@ -137,7 +191,7 @@ export function browserSampleOk(x: unknown): x is Omit<DoctorErrorSample, 'at'> 
     typeof o === 'object' &&
     typeof o.page === 'string' &&
     (o.device === 'phone' || o.device === 'computer') &&
-    (o.copy === 'site' || o.copy === 'app') &&
+    (DOCTOR_COPIES as readonly unknown[]).includes(o.copy) &&
     typeof o.role === 'string' &&
     Array.isArray(o.steps) &&
     o.steps.length <= STEPS_MAX &&
@@ -178,7 +232,7 @@ export function errorForClaude(g: DoctorErrorGroup): string {
   const lines = [
     `Erreur Pilotix (Doctor › Erreurs sur 30 jours) — ${g.level === 'error' ? 'erreur' : 'avertissement'}`,
     `Message : ${g.message}`,
-    `Où : ${g.source}${s ? ` · page ${s.page} · ${s.device === 'phone' ? 'téléphone' : 'ordinateur'} · ${s.copy === 'app' ? "l'app téléphone" : 'le site'} · rôle ${s.role}` : ''}`,
+    `Où : ${g.source}${s ? ` · page ${s.page} · ${s.device === 'phone' ? 'téléphone' : 'ordinateur'} · ${s.copy === 'app' ? "l'app téléphone" : s.copy === 'extension' ? "l'extension Chrome" : 'le site'} · rôle ${s.role}` : ''}`,
     `Version : 1re fois ${g.firstVersion} · dernière ${g.lastVersion}${s?.site ? ` · site ${s.site}` : ''}`,
     `Vue ${g.count} fois du ${g.firstAt} au ${g.lastAt} · ${g.people} personne(s) · ${g.shops} boutique(s)${g.isNew ? ' · nouvelle depuis la mise à jour' : ''}${g.cameBack ? ' · revenue après Résolu' : ''}`,
   ];

@@ -16,6 +16,8 @@
 //  - Meta's Ads Manager (adsmanager.js, adspanel.html): Pilotix's numbers of each ad, asked like any other action.
 //  - Envoyer photos on WhatsApp Web: wa.js. The customer card on WhatsApp Web: wa-card.js puts card.html beside the
 //    chat; its quick replies come back here ('wa-insert') to go into that chat's message box.
+//  - The extension's own errors (errors.js, S-15e3): kept here and handed to an open Pilotix tab, which tells the Doctor.
+import './errors.js';
 import { checkSearch, fbVideoUrl, fromLibrary, libraryUrl, pageLibraryUrl, readAdLibrary } from './parse.js';
 import { addPagePhotos, addPictures } from './pictures.js';
 import { BUILT_IN, SITES_KEY, originPattern, pilotixOrigin, scriptId } from './sites.js';
@@ -272,7 +274,7 @@ const saveSites = (list) => chrome.storage.local.set({ [SITES_KEY]: [...new Set(
 const scriptFor = (origin) => ({
   id: scriptId(origin),
   matches: [originPattern(origin)],
-  js: ['bridge.js'],
+  js: ['errors.js', 'bridge.js'],
   runAt: 'document_start',
   allFrames: false,
   persistAcrossSessions: true,
@@ -294,7 +296,7 @@ async function syncRegistrations() {
   if (sites.length !== stored.length) await saveSites(sites);
   const want = new Map(sites.map((o) => [scriptId(o), o]));
   const have = (await chrome.scripting.getRegisteredContentScripts()).filter((s) => s.id.startsWith('pilotix-'));
-  const stale = have.filter((s) => !want.has(s.id) || s.matches?.[0] !== originPattern(want.get(s.id)) || s.persistAcrossSessions === false);
+  const stale = have.filter((s) => !want.has(s.id) || s.matches?.[0] !== originPattern(want.get(s.id)) || s.persistAcrossSessions === false || (s.js ?? []).join() !== scriptFor(want.get(s.id)).js.join()); // S-15e3: + errors.js
   if (stale.length) await chrome.scripting.unregisterContentScripts({ ids: stale.map((s) => s.id) });
   const kept = new Set(have.filter((s) => !stale.includes(s)).map((s) => s.id));
   const missing = sites.filter((o) => !kept.has(scriptId(o))).map(scriptFor);
@@ -423,6 +425,29 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     (e) => reply({ ok: false, message: String(e?.message ?? e) }),
   );
   return true; // the reply comes later
+});
+
+// ---------------------------------------------------------------- the extension's own errors to Pilotix's Doctor (S-15e3)
+// errors.js keeps them; an open Pilotix page that knows « ext-error » (bridge.js, web lib/extBridge) tells the Doctor
+globalThis.pilotixErrors?.setDeliver(async (payload) => {
+  for (const t of await pilotixTabs()) {
+    const r = await chrome.tabs.sendMessage(t.id, { type: 'ext-error', ...payload }).catch(() => null);
+    if (r?.ok) return true;
+  }
+  return false;
+});
+// an error of a page or a script of the extension (errors.js there)
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (sender.id !== chrome.runtime.id || msg?.kind !== 'pilotix-error') return false;
+  globalThis.pilotixErrors?.take(msg.item, sender.url);
+  return false;
+});
+// a Pilotix tab loaded: the errors waiting can go now
+chrome.tabs.onUpdated.addListener((_id, change, tab) => {
+  if (change.status !== 'complete' || !tab?.url) return;
+  void storedSites().then((own) => {
+    if ([...BUILT_IN, ...own].some((o) => tab.url === o || tab.url.startsWith(`${o}/`))) globalThis.pilotixErrors?.retry();
+  });
 });
 
 // ---------------------------------------------------------------- Facebook's ad library: an ad kept in AI Spy from there

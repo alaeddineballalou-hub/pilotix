@@ -13,7 +13,7 @@
  * this screen at that moment, so the owner sees where the road was cut (Control room › Doctor › Coupures).
  * The same problem is told once per 10 minutes per screen; at most 10 a send, every 20 s; nothing in the demo.
  */
-import { browserStep, isAppPage, isPublicRoot, roadVerdict, STEPS_MAX, type RoadTest } from '@pilotix/shared';
+import { browserStep, extPage, isAppPage, isPublicRoot, roadVerdict, STEPS_MAX, type DoctorCopy, type ExtErrorItem, type RoadTest } from '@pilotix/shared';
 
 type Kind = 'error' | 'loop' | 'slow' | 'cut' | 'door';
 export interface ClientReport {
@@ -29,7 +29,7 @@ export interface ClientReport {
   /** S-15e: an error: the last steps on this screen before it (no personal data: shared browserStep) */
   steps?: string[];
   /** S-15e: an error: the site in a browser, or the phone app's window */
-  copy?: 'site' | 'app';
+  copy?: DoctorCopy;
   /** S-15e2: an error: this site's own version (its build's git sha, deploy/web.Dockerfile); absent outside that build */
   site?: string;
 }
@@ -118,6 +118,15 @@ export function noteCall(name: string, ms: number) {
     calls.set(name, []);
   }
   if (ms >= SLOW_MS) report('slow', `${name} a pris ${Math.round(ms / 1000)} s`);
+}
+
+/**
+ * S-15e3: the Chrome extension's errors (shared extErrorItems: checked, steps through browserStep) as this screen's
+ * reports, copy « extension ». Sent at once by the caller (ui/ExtBridgeHost), not queued: the extension forgets them
+ * only once the server took them.
+ */
+export function extensionReports(items: ExtErrorItem[]): ClientReport[] {
+  return items.slice(0, 10).map((e) => ({ kind: 'error', page: extPage(e.piece), message: e.message, device: device(), steps: e.steps, copy: 'extension' }));
 }
 
 /** A page's own error (the error box of a page that crashed). */

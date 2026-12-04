@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Pilotix",
-  "version": "2.5.1",
+  "version": "2.6.0",
   "description": "Pilotix dans votre Chrome : AI Spy, WhatsApp Web (photos, fiche client), vos chiffres dans les pubs Meta et les swaps ZR.",
   "minimum_chrome_version": "116",
   "background": {
@@ -30,6 +30,7 @@
         "https://direct.pilotix.online/*"
       ],
       "js": [
+        "errors.js",
         "bridge.js"
       ],
       "run_at": "document_start"
@@ -39,6 +40,7 @@
         "https://web.whatsapp.com/*"
       ],
       "js": [
+        "errors.js",
         "whatsapp.js",
         "wa-card.js"
       ],
@@ -50,6 +52,7 @@
         "https://web.facebook.com/ads/library*"
       ],
       "js": [
+        "errors.js",
         "library.js"
       ],
       "run_at": "document_idle"
@@ -60,6 +63,7 @@
         "https://business.facebook.com/adsmanager/*"
       ],
       "js": [
+        "errors.js",
         "adsmanager.js"
       ],
       "run_at": "document_idle"
@@ -69,6 +73,7 @@
         "https://app.zrexpress.app/*"
       ],
       "js": [
+        "errors.js",
         "zrform.js",
         "zrface.js",
         "zr.js",

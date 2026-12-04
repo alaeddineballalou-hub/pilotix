@@ -5,6 +5,7 @@
 //   3. « Résolu », then seen again: « came back »; the alert errorsNew is red for new or come-back errors (P0-07)
 //   4. kept across a restart (the Redis copy), 30 days then forgotten, old copies still read, malformed left out
 //   5. no personal data: masked messages, people only as short fingerprints
+//   6-8. the version live; a browser error's place and steps (S-15e); the Chrome extension's errors (S-15e3)
 //   node scripts/errorhistory-test.mjs
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -259,6 +260,39 @@ step('S-15e: the steps before a browser error (no personal data), « Copier pour
   const text = sh.errorForClaude(group(s, 'x is null'));
   check(/x is null/.test(text) && /page suivi/.test(text) && /aaaa1111aaaa/.test(text) && /1\. Page suivi/.test(text) && /rôle agent/.test(text), '« Copier pour Claude »: message, where, version, steps', text);
   check(!/Derniers pas/.test(sh.errorForClaude(group(s, 'boom'))), 'a server error: no steps in the text');
+}
+
+// ---------------------------------------------------------------- 8. S-15e3: the Chrome extension's own errors
+step('S-15e3: the Chrome extension’s errors reach the Doctor with copy « extension »');
+{
+  const sh = require(join(ROOT, 'packages/shared/dist/index.js'));
+  const fs = await import('node:fs');
+  check(sh.DOCTOR_COPIES.includes('extension') && sh.EXT_PIECES.every((p) => sh.browserStep({ kind: 'page', page: sh.extPage(p) }) === `Page ext-${p}`), 'each piece of the extension is a page the Doctor can name');
+  check(sh.EXT_VERSION_RE.test('2.6.0') && !sh.EXT_VERSION_RE.test('2.6.0; x') && !sh.EXT_VERSION_RE.test(''), 'the extension’s version: numbers and dots only');
+  const s = new doc.DoctorState('bbbb2222bbbb');
+  const sample = { page: 'ext-popup', device: 'computer', copy: 'extension', role: 'admin', steps: ['Page ext-popup', 'Bouton « Lire la page »'] };
+  s.record('error', 'Extension · popup', '[shop-a] Erreur : y is undefined — popup.js:12:3 · extension 2.6.0 (admin, ordinateur)', sample);
+  const g = group(s, 'y is undefined');
+  check(g && g.sample?.copy === 'extension' && g.sample.page === 'ext-popup' && g.source === 'Extension · popup', 'an extension error keeps its copy, piece and steps', g);
+  const text = sh.errorForClaude(g);
+  check(/l'extension Chrome/.test(text) && /popup\.js:12:3/.test(text) && /extension 2\.6\.0/.test(text), '« Copier pour Claude » says the extension, its file and line, its version', text);
+  s.record('error', 'Extension · ext-x', '[shop-a] Erreur : z (admin, ordinateur)', { ...sample, copy: 'chrome' });
+  check(group(s, 'z')?.sample === undefined, 'another copy name: the sample is left out');
+  // the page's check of what the extension's bridge hands it (shared extErrorItems, web lib/extBridge)
+  const ex = sh.extErrorItems;
+  const one = (it, version = '2.6.0') => ex({ version, items: [it] });
+  check(ex(null).length === 0 && ex({ items: 'x' }).length === 0 && one({ piece: 'nope', message: 'x' }).length === 0 && one({ piece: 'zr', message: '  ' }).length === 0, 'nothing malformed, no unknown piece, no empty message');
+  check(ex({ items: Array.from({ length: 15 }, (_, i) => ({ piece: 'zr', message: `e${i}` })) }).length === 10, 'at most 10 errors a time');
+  const w = one({ piece: 'popup', message: 'y is undefined — popup.js:12:3', steps: [{ text: 'Lire la page', inRow: false }, { text: 'Mohamed Benali 0555123456' }, { text: 'Appeler 0555123456', inRow: false }, { text: 'ali@mail.dz', inRow: false }, 'x', null] })[0];
+  check(w && w.piece === 'popup' && w.message === 'y is undefined — popup.js:12:3 · extension 2.6.0', 'the message with the extension’s version', w);
+  check(w && w.steps.join(' | ') === 'Page ext-popup | Bouton « Lire la page » | Bouton dans une ligne | Bouton « Appeler # » | Bouton', 'the steps through browserStep: « in a line » unless told otherwise, digits blurred, no e-mail', w?.steps);
+  check(one({ piece: 'zr', message: 'x' }, '2.6.0; rm -rf')[0]?.message === 'x' && one({ piece: 'zr', message: 'm'.repeat(500) })[0].message.length <= 300, 'a version that is not numbers and dots is left out; the message cut short');
+  check(one({ piece: 'card', message: 'x', steps: Array.from({ length: 30 }, (_, i) => ({ text: `B${'a'.repeat(i % 3)}`, inRow: false })) })[0].steps.length <= sh.STEPS_MAX, 'at most 10 steps');
+  check(/copy: z\.enum\(DOCTOR_COPIES\)/.test(fs.readFileSync(join(ROOT, 'apps/server/src/api.ts'), 'utf8')), 'the server takes the shared list of copies');
+  // the extension's own checks (no build step: plain node)
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.execPath, [join(ROOT, 'apps/extension/test/errors.test.mjs')], { encoding: 'utf8' });
+  check(r.status === 0, 'apps/extension/test/errors.test.mjs passes', (r.stdout + r.stderr).split('\n').filter((l) => /✖|not ok|Error/.test(l)).slice(0, 5));
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall passed');

@@ -586,7 +586,8 @@
     },
     "copy": {
       "site": "the site",
-      "app": "the phone app"
+      "app": "the phone app",
+      "extension": "the Chrome extension"
     },
     "steps_one": "{{count}} step before the error",
     "steps_other": "{{count}} steps before the error",

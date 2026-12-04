@@ -614,6 +614,12 @@ The web is typed from the core `REGISTRY` (`Out<'…'>`, `POut<'…'>`). Places 
   the `min={0}` floors and the planner's caption boxes (they already read the server's `cm.plan.list › limits`).
   With this row, every web form limit that repeats a server zod limit reads one constant (C-06f closed).
 
+- **Doctor: copies and extension pieces (S-15e3).** The copies a browser error comes from (`site`, `app`, `extension`)
+  are `@pilotix/shared › DOCTOR_COPIES`, read by the server's `client-report` check and `browserSampleOk`. The extension's
+  pieces are `EXT_PIECES`; `apps/extension/errors.js › PIECES` is a copy (the extension has no build step), pinned equal
+  by `apps/extension/test/errors.test.mjs`. Which words a button step may keep is `browserStep` alone: the extension
+  sends raw words and the web page keeps them only through it (`lib/watch › reportExtension`).
+
 ## 9. Couriers and geography
 
 Couriers. Canonical: `shared/index.ts` `COURIER_KINDS` :130, `API_COURIER_KINDS` :134, `LABEL_COURIER_KINDS` :137;

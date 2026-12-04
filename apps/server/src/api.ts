@@ -27,7 +27,7 @@ import {
 import { APP_FILTER, Reflector, REQUEST } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import * as core from '@pilotix/core';
-import { ACCOUNT_LIMITS, maskPhone, normalizePhone, mayUseRoute, PAGES_ROBOTS_TXT, pageVisitor, ProCard, Session, shieldPage, STEP_LEN, STEPS_MAX } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, DOCTOR_COPIES, maskPhone, normalizePhone, mayUseRoute, PAGES_ROBOTS_TXT, pageVisitor, ProCard, Session, shieldPage, STEP_LEN, STEPS_MAX } from '@pilotix/shared';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { brotliCompressSync, constants as zlibConst, gzipSync } from 'node:zlib';
 import { z } from 'zod';
@@ -125,7 +125,8 @@ const ClientReports = z.object({
         end: z.number().optional(),
         // S-15e: an error: the last steps on that screen (web lib/watch, shared browserStep) and which copy of Pilotix
         steps: z.array(z.string().max(STEP_LEN)).max(STEPS_MAX).optional(),
-        copy: z.enum(['site', 'app']).optional(),
+        // S-15e3: + 'extension': the Chrome extension's errors, handed to this screen by its bridge (web lib/extBridge)
+        copy: z.enum(DOCTOR_COPIES).optional(),
         // S-15e2: the site's own version (its build's git sha, web.Dockerfile › VITE_APP_VERSION): a browser may still run an older one
         site: z.string().regex(/^[0-9a-f]{7,40}$/).optional(),
       }),
@@ -901,7 +902,7 @@ class ApiController {
     const role = (req.session.roles ?? []).join('+') || '—';
     for (const r of items.data.items) {
       const what = r.kind === 'loop' ? 'Boucle' : r.kind === 'slow' ? 'Lent' : r.kind === 'cut' ? 'Coupure' : r.kind === 'door' ? 'Porte de secours' : 'Erreur';
-      const source = r.kind === 'cut' ? 'Navigateur · coupures' : r.kind === 'door' ? 'Navigateur · porte de secours' : `Navigateur · ${r.page}`;
+      const source = r.kind === 'cut' ? 'Navigateur · coupures' : r.kind === 'door' ? 'Navigateur · porte de secours' : r.copy === 'extension' ? `Extension · ${r.page.replace(/^ext-/, '')}` : `Navigateur · ${r.page}`;
       // S-15e: an error keeps where it happened and the steps before it on its 30-day group (Doctor › « Copier pour Claude »)
       const sample = r.kind === 'error' ? { page: r.page, device: r.device, copy: r.copy ?? ('site' as const), role, steps: r.steps ?? [], ...(r.site ? { site: r.site } : {}) } : undefined;
       // S-15e2: « /assets/index-….js:1:48213 » back to the real file and line (the site's private source maps, sourcemaps.ts)

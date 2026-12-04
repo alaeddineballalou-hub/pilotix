@@ -5,10 +5,14 @@
 //                     { source: 'pilotix-ext', id, type: 'rpc', name, input }
 //                         an action for the extension's pieces on other sites (the customer card on WhatsApp Web,
 //                         buttons on Facebook's ad library, numbers in Ads Manager, the bubble on ZR's « Swaps »)
-//   page → extension  { source: 'pilotix-page', id, type: 'site-price-done' | 'rpc-done', ok, … }
+//                     { source: 'pilotix-ext', id, type: 'ext-error', version, items: [{ piece, message, steps }] }
+//                         S-15e3: the extension's own errors (apps/extension/errors.js): sent to the Doctor from here
+//                         (shared extErrorItems, lib/watch › extensionReports), copy « extension »; « ok » once sent
+//   page → extension  { source: 'pilotix-page', id, type: 'site-price-done' | 'rpc-done' | 'ext-error-done', ok, … }
 // The extension checks the action and the site it comes from first (apps/extension/actions.js); this page checks the
 // action against its own list (EXT_ACTIONS), and the server the rights of whoever is logged in here.
 // <html data-pilotix-answers> tells the extension this page can answer (an older Pilotix page cannot: it is skipped).
+import { extErrorItems, type ExtErrorItem } from '@pilotix/shared';
 
 const PAGE = 'pilotix-page';
 const EXT = 'pilotix-ext';
@@ -26,6 +30,8 @@ export interface ExtPageRead {
 export interface ExtHandlers {
   sitePrice(p: ExtPageRead): Promise<{ saved: number; read: unknown }>;
   rpc(name: string, input: unknown): Promise<unknown>;
+  /** S-15e3: the extension's errors to the Doctor; true once the server took them */
+  extError(items: ExtErrorItem[]): Promise<boolean>;
 }
 
 /** The ad on screen in AI Spy (set by the page): used when the page read by Chrome matches no ad's address. */
@@ -76,6 +82,10 @@ export function startExtBridge(h: ExtHandlers): () => void {
       } catch (err) {
         reply(d.id, d.type, { ok: false, message: errText(err) });
       }
+    } else if (d.type === 'ext-error') {
+      // S-15e3: ok only once the server took them (logged out, the demo, a failure: the extension keeps them for later)
+      const items = extErrorItems(d);
+      reply(d.id, d.type, { ok: items.length ? await h.extError(items).catch(() => false) : true });
     } else if (d.type === 'rpc') {
       if (typeof d.name !== 'string' || !EXT_ACTIONS.has(d.name)) return reply(d.id, d.type, { ok: false, message: 'Action refusée' });
       try {

@@ -7,7 +7,7 @@
 //                     wa-send { phone, text, photos }: Envoyer photos on WhatsApp Web
 //   bridge → page   window message { source: 'pilotix-ext', type: 'ready' | 'pong' | 'progress' | 'result' | 'error' |
 //                   'wa-result', id… }
-//   worker → bridge chrome message { type: 'site-price' | 'rpc', … }: something an extension page or another site's
+//   worker → bridge chrome message { type: 'site-price' | 'rpc' | 'ext-error', … }: something an extension page or another site's
 //                   script (WhatsApp Web, Facebook's ad library, Ads Manager) needs from Pilotix; the bridge posts
 //                   { source: 'pilotix-ext', id, type, … } to the page, which answers { source: 'pilotix-page', id,
 //                   type: '<type>-done', ok, … } (apps/web/src/lib/spyExtension.ts and extBridge.ts), or nothing after a
@@ -141,7 +141,7 @@
 
   chrome.runtime.onMessage.addListener((msg, sender, answer) => {
     if (!alive() || sender.id !== chrome.runtime.id || !msg || typeof msg !== 'object') return false;
-    if ((msg.type === 'site-price' || msg.type === 'rpc') && !root.hasAttribute('data-pilotix-answers')) {
+    if ((msg.type === 'site-price' || msg.type === 'rpc' || msg.type === 'ext-error') && !root.hasAttribute('data-pilotix-answers')) {
       // an older Pilotix page (before 2.0), or one still loading: it cannot answer
       answer({ ok: false, message: 'Rechargez l’onglet Pilotix, puis réessayez.' });
       return false;
@@ -162,6 +162,11 @@
             : { ok: false, message: '' },
         ),
       );
+      return true;
+    }
+    if (msg.type === 'ext-error' && Array.isArray(msg.items)) {
+      // S-15e3: the extension's own errors (errors.js): this page tells the Doctor (an older page does not answer: kept)
+      askPage('ext-error', { version: String(msg.version ?? ''), items: msg.items.slice(0, 10) }, 20_000).then((r) => answer({ ok: !!r?.ok }));
       return true;
     }
     if (msg.type === 'rpc' && typeof msg.name === 'string') {
