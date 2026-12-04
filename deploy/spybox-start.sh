@@ -46,7 +46,9 @@ fi
 # the three running for good (not starting again and again), the reader's door and the guard's control line in place
 ready=0
 for _ in $(seq 1 15); do
-  running=$($C --profile spy ps --status running --services 2>/dev/null | sort | tr '\n' ' ')
+  # only the three: « ps » lists the site's own boxes too (postgres, server, web…), and on the server (3 Dec 2026) the
+  # three were declared « not started properly » while they ran, and stopped
+  running=$($C --profile spy ps --status running --services 2>/dev/null | grep -xE 'spybrowser|spyguard|spyreader' | sort | tr '\n' ' ')
   if [ "$running" = "spybrowser spyguard spyreader " ] &&
     $C --profile spy exec -T spyreader node -e "process.exit(require('fs').lstatSync('/run/spy/reader.sock').isSocket()?0:1)" >/dev/null 2>&1 &&
     $C --profile spy exec -T spyguard node -e "process.exit(require('fs').lstatSync('/run/spyctl/guard.sock').isSocket()?0:1)" >/dev/null 2>&1; then

@@ -3,7 +3,7 @@
 // « no robots » sign and the walls against robots stay a no. Needs a Chrome / Chromium on the machine (GitHub's runners
 // have one): without it, these tests are skipped and say so.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import { connect } from 'node:net';
@@ -408,4 +408,20 @@ test('the box’s seal in docker-compose.yml: no network has the server and any 
   assert.match(start, /ip -o addr show dev pxspy \| grep -q inet; then\n  off /, 'any address of this machine left there: the three stop');
   assert.match(start, /spybox-seal\.sh" on/, 'and this machine refuses the box’s network, after a restart too');
   assert.match(readFileSync(join(ROOT, 'deploy/spybox-seal.sh'), 'utf8'), /-w -I INPUT -i pxspy -j DROP/);
+});
+
+test('AI Spy start: « running » counts only the three spy boxes, never the site’s own (3 Dec 2026: OFF on the server)', () => {
+  // the exact line of deploy/spybox-start.sh, run with a docker compose that lists the site's boxes too, as on the server
+  const start = readFileSync(join(ROOT, 'deploy/spybox-start.sh'), 'utf8');
+  const inner = /^\s*running=\$\((.+)\)$/m.exec(start)?.[1];
+  assert.ok(inner, 'the line that lists the running boxes');
+  const dir = mkdtempSync(join(tmpdir(), 'spyps-'));
+  try {
+    const fake = join(dir, 'compose');
+    writeFileSync(fake, '#!/usr/bin/env bash\nprintf "postgres\\nredis\\nserver\\nspybrowser\\nspyguard\\nspyreader\\nweb\\n"\n', { mode: 0o755 });
+    const out = execFileSync('bash', ['-c', `C=${JSON.stringify(fake)}; printf '%s' "$(${inner})"`], { encoding: 'utf8' });
+    assert.equal(out, 'spybrowser spyguard spyreader ', 'the three, the way the check waits for them');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
