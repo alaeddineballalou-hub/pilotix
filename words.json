@@ -584,8 +584,12 @@
    "words": "Screen errors show the real line of code (the code map stays private on the server)"
   },
   "S-15e3": {
-   "hash": "33e1581fa968",
-   "words": "Chrome extension errors reach the Doctor too; the phone app part waits for your yes"
+   "hash": "6cfe842649a7",
+   "words": "Chrome extension errors reach the Doctor too, with the last steps (no personal data)"
+  },
+  "S-15e4": {
+   "hash": "254ddcaac3dd",
+   "words": "Phone app errors and crashes reach the Doctor too; goes in the app only with your yes"
   },
   "R-06": {
    "hash": "6ecc33f047c0",
