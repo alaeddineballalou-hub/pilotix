@@ -499,6 +499,13 @@
       "fix": "Ouvrez « Erreurs sur 30 jours » : copiez le message et donnez-le à Claude. « Résolu » quand c’est corrigé.",
       "short": "Erreurs nouvelles",
       "okTitle": "Aucune erreur nouvelle depuis la mise à jour"
+    },
+    "shields": {
+      "title": "{{count}} bouclier(s) actif(s), {{blocked}} qui bloque(nt)",
+      "why": "Une porte du serveur est fermée ou surveillée depuis Boucliers. Elle se rouvre seule à l’heure de fin.",
+      "fix": "Ouvrez Boucliers : levez-le dès que la vraie correction est en ligne.",
+      "short": "Boucliers",
+      "okTitle": "Aucun bouclier : toutes les portes sont ouvertes"
     }
   },
   "gauge": {

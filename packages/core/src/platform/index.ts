@@ -25,3 +25,4 @@ export * from './sessions';
 export * from './sealing';
 export * from './totp';
 export * from './appUpdate';
+export * from './shields';

@@ -7,6 +7,7 @@ import { EXAM_PLAN_SQL, EXAM_SQL, pilotixLessonsSql } from '../modules/pilotexam
 import { CASES_SQL } from '../modules/pilotcases';
 import { AI_USAGE_SQL } from './aiusage';
 import { CREDITS_SQL } from './credits';
+import { SHIELDS_SQL } from './shields';
 import { SPY_SEARCHES_SQL } from './spykey';
 import { LAHJA_PLATFORM_SQL } from '../modules/lahja';
 import { DARIJA_BOOK_SQL, DARIJA_DRAFT_SQL } from '../modules/darijabook';
@@ -855,6 +856,8 @@ export const PLATFORM_MIGRATIONS: [string, string][] = [
   ['p045_notification_devices', NOTIFICATION_DEVICES_SQL],
   // the alerts a store lets its agency send: their column, never made on the servers that had already run p005
   ['p046_agency_alerts', AGENCY_ALERTS_SQL],
+  // Pilotix shield (P1-00): a door of the server switched off for a while, with no deploy and no restart (shields.ts)
+  ['p047_shields', SHIELDS_SQL],
 ];
 
 /** Creates or updates the platform's tables. */

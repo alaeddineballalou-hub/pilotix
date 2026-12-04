@@ -487,6 +487,7 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
     { id: 'memory', level: 'warn', area: 'server', params: { pct: 84.2, total: 7936 } },
     { id: 'disk', level: 'bad', area: 'server', params: { pct: 91.4, free: 6420 } },
     { id: 'restarted', level: 'ok', area: 'server', params: { minutes: 4210 } },
+    { id: 'shields', level: 'warn', area: 'server', params: { count: 2, blocked: 1 }, href: '#/platform/shields', list: [{ label: '⛔ POST /api/hooks/orders/*', n: 170, unit: 'min' }, { label: '👁 /api/lp/geo/*', n: 50, unit: 'min' }] },
     { id: 'dbPing', level: 'ok', area: 'database', params: { ms: 3 } },
     { id: 'dbConnections', level: 'ok', area: 'database', params: { used: 18, max: 100, waiting: 0 } },
     { id: 'dbSlow', level: 'ok', area: 'database', params: { count: 0 } },

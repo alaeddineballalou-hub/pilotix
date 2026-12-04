@@ -34,6 +34,7 @@
     "designs": "Sign-in pages",
     "couriers": "Delivery companies",
     "protection": "Pilotix Protection System",
+    "shields": "Shields",
     "pilot": "Pilot AI",
     "credits": "AI credits"
   },
@@ -335,7 +336,10 @@
     "couriers_todoAdded": "Task added ({{company}}): {{title}}",
     "couriers_todoRemoved": "Task deleted ({{company}}): {{title}}",
     "claimAccept": "“I paid” accepted: {{amount}} ({{months}} months)",
-    "claimRefuse": "“I paid” refused: {{amount}} — {{reason}}"
+    "claimRefuse": "“I paid” refused: {{amount}} — {{reason}}",
+    "shieldsAdd": "Shield up ({{mode}}): {{method}} {{path}} — {{reason}}",
+    "shieldsMode": "Shield #{{id}} now « {{mode}} »: {{method}} {{path}}",
+    "shieldsLift": "Shield #{{id}} lifted: {{method}} {{path}}"
   },
   "plan": {
     "new": "New plan",
@@ -2102,5 +2106,39 @@
     "waError": "WhatsApp: error ({{error}})",
     "pack": "Pack of {{n}} AI credits",
     "acceptPackAsk": "Accept the purchase of « {{shop}} »: {{amount}} for {{n}} credits?"
+  },
+  "sh": {
+    "sub": "Close one dangerous server door in a minute, with no deploy and no restart. It reopens by itself at its end time (24 h at most).",
+    "how": "Start with « Watch »: nothing is blocked, it only counts what would be. Then « Block »: the door answers « closed for a while » (503). Every server applies it within 10 seconds.",
+    "never": "Never closed: /api/health, the Pilotix team’s login and the shield pages.",
+    "add": "New shield",
+    "method": "Method",
+    "any": "Any",
+    "path": "Path",
+    "pathHint": "Exact (/api/hooks/cron) or everything starting with (/api/hooks/orders/*). Covers every shop and both addresses.",
+    "reason": "Reason",
+    "reasonHint": "What is dangerous, in a few words",
+    "duration": "Until",
+    "mins_one": "{{count}} min",
+    "mins_other": "{{count}} min",
+    "hours_one": "{{count}} h",
+    "hours_other": "{{count}} h",
+    "watch": "Watch",
+    "block": "Block",
+    "create": "Put the shield up",
+    "active": "Active shields",
+    "none": "No shield: every door is open.",
+    "ended": "Last ended shields",
+    "endsAt": "until {{date}}",
+    "left": "{{min}} min left",
+    "hits": "{{n}} request(s) caught",
+    "by": "by {{name}}",
+    "toBlock": "Switch to « Block »",
+    "toWatch": "Back to « Watch »",
+    "lift": "Lift",
+    "liftConfirm": "Lift this shield? The door reopens everywhere within 10 seconds.",
+    "lifted": "lifted by {{name}}",
+    "expired": "ended by itself",
+    "done": "Shield up: applied everywhere within 10 seconds"
   }
 }
