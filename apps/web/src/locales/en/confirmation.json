@@ -1358,7 +1358,7 @@
     "title": "Possible duplicate",
     "titleLocked": "Already confirmed by another team",
     "lead": "Choose before confirming. Differences are in red.",
-    "leadLocked": "Another order of the same product is already confirmed. You can only cancel this one.",
+    "leadLocked": "Another order of the same product is already confirmed. Call the client, then confirm this one or cancel it.",
     "none": "No more duplicate: the other order is no longer open.",
     "thisOne": "This one",
     "you": "You",
@@ -1374,13 +1374,25 @@
       "total": "Total"
     },
     "note": "If you confirm first, {{refs}} becomes « Duplicate ». Not counted against the other team or the client.",
-    "noteLocked": "You can no longer confirm this order.",
+    "noteLocked": "If you confirm, both orders go out: the other one is not touched.",
     "noteKept": "{{refs}} is already confirmed with another product: it stays. Confirm this one if the client also wants this product.",
     "isDoublon": "It’s a duplicate: I confirm this one",
     "keepBoth": "Keep both",
+    "confirmThis": "Confirm this one",
     "cancelThis": "Cancel this one · Duplicate",
     "doneDoublon": "{{ref}} confirmed, the other order becomes Duplicate",
     "doneBoth": "{{ref}} confirmed, both orders kept",
-    "doneCancel": "{{ref}} cancelled · Duplicate"
+    "doneCancel": "{{ref}} cancelled · Duplicate",
+    "where": {
+      "notGone": "{{ref}} not shipped yet — it is at the depot",
+      "gone": "{{ref}} already shipped — with {{company}}, on its way to the client",
+      "deliveredMsg": "{{ref}} already delivered to the client",
+      "back": "{{ref}} shipped then came back (return)",
+      "courier": "the delivery company",
+      "confirmed": "Confirmed",
+      "prepared": "Prepared",
+      "shipped": "Shipped",
+      "delivered": "Delivered"
+    }
   }
 }

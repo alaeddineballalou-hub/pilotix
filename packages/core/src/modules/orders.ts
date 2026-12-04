@@ -1716,7 +1716,9 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
         const productIds = (await tx.query('SELECT product_id FROM order_items WHERE order_id = $1 AND product_id IS NOT NULL', [oid])).map((r: any) => num(r.product_id));
         const twin = !cur.is_exchange ? await activeDuplicate(tx, cur.phone, productIds, oid) : null;
         const chk = await checkOrder(tx, oid, ctx);
-        let why = twin ? duplicateMessage(twin) : chk.blocker;
+        // « Confirmer celle-ci » (the owner, 4 Dec 2026): the other order already confirmed with the same product no longer
+        // blocks « Garder les deux » — the client may have changed his mind; both orders go on, the other one untouched
+        let why = twin && !(input.dup === 'both' && input.ids.length === 1) ? duplicateMessage(twin) : chk.blocker;
         // the other orders of the same client (« Doublon »): the agent compares and chooses first (one order at a time)
         twins = !cur.is_exchange && status === 'confirmed' && cur.conf_status !== 'confirmed' && cur.conf_status !== 'no_stock' ? await twinsOf(tx, oid) : [];
         if (!why && twins.length && (!input.dup || input.ids.length !== 1))
@@ -2915,9 +2917,10 @@ export const ordersProcs = {
     const ids = [id, ...(await twinsOf(ctx.db, id)).map((x) => x.id)];
     const rows = await ctx.db.query(
       `SELECT o.id, o.ref, o.created_at, o.conf_status, o.follow_status, o.attempts, o.agent_id, o.wilaya_id, o.commune, o.is_stopdesk, o.total,
+         o.confirmed_at, o.prepared_at, o.shipped_at, o.delivered_at, o.returned_at, co.name AS company_name,
          (SELECT coalesce(json_agg(json_build_object('productId', i.product_id, 'name', i.name, 'variantTitle', i.variant_title, 'qty', i.qty) ORDER BY i.id), '[]')
             FROM order_items i WHERE i.order_id = o.id) AS items
-         FROM orders o WHERE o.id = ANY($1::bigint[])`,
+         FROM orders o LEFT JOIN delivery_companies co ON co.id = o.company_id WHERE o.id = ANY($1::bigint[])`,
       [ids],
     );
     const view = (r: any) => ({
@@ -2925,6 +2928,9 @@ export const ordersProcs = {
       attempts: num(r.attempts), wilayaId: numOrNull(r.wilaya_id), commune: r.commune ?? null, isStopdesk: !!r.is_stopdesk, total: num(r.total),
       items: (r.items ?? []) as { productId: number | null; name: string; variantTitle: string | null; qty: number }[],
       mine: r.agent_id != null && num(r.agent_id) === me,
+      // where it is (the owner, 4 Dec 2026: « show us history and where the order is shipped or not »)
+      confirmedAt: isoOrNull(r.confirmed_at), preparedAt: isoOrNull(r.prepared_at), shippedAt: isoOrNull(r.shipped_at),
+      deliveredAt: isoOrNull(r.delivered_at), returnedAt: isoOrNull(r.returned_at), companyName: r.company_name ?? null,
     });
     const all = rows.map(view);
     const self = all.find((x) => x.id === id)!;

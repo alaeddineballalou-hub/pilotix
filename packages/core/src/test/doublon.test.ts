@@ -77,15 +77,23 @@ test('« Garder les deux »: both orders go on, no more badge, the other is conf
   assert.equal(await status(b), 'confirmed');
 });
 
-test('the other order already confirmed (same product): this one can only be cancelled', async () => {
+test('the other order already confirmed (same product): cancel this one, or confirm it and keep both (4 Dec 2026)', async () => {
   const tel = phone();
   const a = await make(tel);
   await conf(a);
   const b = await make(tel);
-  await assert.rejects(conf(b, 'both'), /est une commande active du même produit/);
+  await assert.rejects(conf(b), /est une commande active du même produit/);
   await assert.rejects(conf(b, 'doublon'), /est une commande active du même produit/);
   await call('orders.setConf', admin, { ids: [b], status: 'duplicate' });
   assert.equal(await status(b), 'duplicate');
+  assert.equal(await status(a), 'confirmed');
+  // « Confirmer celle-ci »: confirmed, the other order is left as it is
+  const c = await make(tel);
+  const w: any = await call('orders.twins', admin, { id: c });
+  assert.ok(w.twins[0].confirmedAt);
+  assert.equal(w.twins[0].shippedAt, null);
+  await conf(c, 'both');
+  assert.equal(await status(c), 'confirmed');
   assert.equal(await status(a), 'confirmed');
 });
 

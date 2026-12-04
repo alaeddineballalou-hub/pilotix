@@ -1358,7 +1358,7 @@
     "title": "Doublon possible",
     "titleLocked": "Déjà confirmée par une autre équipe",
     "lead": "Choisissez avant de confirmer. Les différences sont en rouge.",
-    "leadLocked": "Une autre commande du même produit est déjà confirmée. Vous pouvez seulement annuler celle-ci.",
+    "leadLocked": "Une autre commande du même produit est déjà confirmée. Appelez le client, puis confirmez celle-ci ou annulez-la.",
     "none": "Plus de doublon : l’autre commande n’est plus en cours.",
     "thisOne": "Celle-ci",
     "you": "Vous",
@@ -1374,13 +1374,25 @@
       "total": "Total"
     },
     "note": "Si vous confirmez en premier, {{refs}} passe en « Doublon ». Pas compté contre l’autre équipe ni contre le client.",
-    "noteLocked": "Vous ne pouvez plus confirmer cette commande.",
+    "noteLocked": "Si vous confirmez, les deux commandes partent : l’autre n’est pas touchée.",
     "noteKept": "{{refs}} est déjà confirmée avec un autre produit : elle reste. Confirmez celle-ci si le client veut aussi ce produit.",
     "isDoublon": "C’est un doublon : je confirme celle-ci",
     "keepBoth": "Garder les deux",
+    "confirmThis": "Confirmer celle-ci",
     "cancelThis": "Annuler celle-ci · Doublon",
     "doneDoublon": "{{ref}} confirmée, l’autre commande passe en Doublon",
     "doneBoth": "{{ref}} confirmée, les deux commandes sont gardées",
-    "doneCancel": "{{ref}} annulée · Doublon"
+    "doneCancel": "{{ref}} annulée · Doublon",
+    "where": {
+      "notGone": "{{ref}} pas encore partie — elle est au dépôt",
+      "gone": "{{ref}} déjà partie — chez {{company}}, en route vers le client",
+      "deliveredMsg": "{{ref}} déjà livrée au client",
+      "back": "{{ref}} partie puis revenue (retour)",
+      "courier": "la société de livraison",
+      "confirmed": "Confirmée",
+      "prepared": "Préparée",
+      "shipped": "Expédiée",
+      "delivered": "Livrée"
+    }
   }
 }

@@ -12,7 +12,8 @@ import './doublon.css';
 // The badge opens a window that puts the client's orders side by side, differences in red. Shared by every team of the
 // seller; the other team is never named. The agent decides here, before confirming: « C'est un doublon » (this one is
 // the real order: the others still being confirmed become « Doublon », the first team to confirm wins) or « Garder les
-// deux ». The other order already confirmed with the same product: only « Annuler celle-ci · Doublon ».
+// deux ». The other order already confirmed with the same product (4 Dec 2026): it shows where that order is (shipped or
+// not, its steps with dates) and the agent, after asking the client, either cancels this one or confirms it (both go on).
 
 /** what an order carries (lists, orders.get) */
 type DupOrder = { id: number; ref: string; possibleDuplicate?: boolean; clientScore?: Parameters<typeof askRisk>[0]['clientScore'] };
@@ -106,6 +107,7 @@ export function DoublonHost() {
   };
   const confirmAs = (dup: 'doublon' | 'both') =>
     act(() => rpc('orders.setConf', { ids: [cur.o.id], status: 'confirmed', dup }), t(dup === 'doublon' ? 'confirmation.dupw.doneDoublon' : 'confirmation.dupw.doneBoth', { ref: cur.o.ref }), true);
+  const confirmThis = () => confirmAs('both');
   const cancelThis = () => act(() => rpc('orders.setConf', { ids: [cur.o.id], status: 'duplicate' }), t('confirmation.dupw.doneCancel', { ref: cur.o.ref }));
 
   const lines: { k: string; v: (r: Row) => string; diff?: boolean }[] = [
@@ -168,6 +170,7 @@ export function DoublonHost() {
               </table>
             </div>
           )}
+          {data && twins.filter((x) => isConfirmed(x.confStatus)).map((x) => <Where key={x.id} r={x} />)}
           {data && !!twins.length && (
             <p className="muted small dupw-note">
               {locked
@@ -186,9 +189,14 @@ export function DoublonHost() {
                 {t('common.close')}
               </button>
             ) : locked ? (
-              <button type="button" className="btn primary" disabled={busy} onClick={cancelThis}>
-                {t('confirmation.dupw.cancelThis')}
-              </button>
+              <>
+                <button type="button" className="btn" disabled={busy} onClick={cancelThis}>
+                  {t('confirmation.dupw.cancelThis')}
+                </button>
+                <button type="button" className="btn primary" disabled={busy} onClick={confirmThis}>
+                  {t('confirmation.dupw.confirmThis')}
+                </button>
+              </>
             ) : (
               <>
                 {!!pending.length && (
@@ -207,6 +215,44 @@ export function DoublonHost() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Where the other order is: left the depot or not (banner), then its steps with their dates. */
+function Where({ r }: { r: Row }) {
+  const { t } = useTranslation();
+  const back = !!r.returnedAt || r.followStatus === 'returning' || r.followStatus === 'returned';
+  const gone = !!r.shippedAt;
+  const tone = !gone ? 'ok' : r.deliveredAt && !back ? 'done' : 'bad';
+  const msg = !gone
+    ? t('confirmation.dupw.where.notGone', { ref: r.ref })
+    : r.deliveredAt && !back
+      ? t('confirmation.dupw.where.deliveredMsg', { ref: r.ref })
+      : back
+        ? t('confirmation.dupw.where.back', { ref: r.ref })
+        : t('confirmation.dupw.where.gone', { ref: r.ref, company: r.companyName || t('confirmation.dupw.where.courier') });
+  const steps: { k: string; at: string | null }[] = [
+    { k: 'confirmed', at: r.confirmedAt },
+    { k: 'prepared', at: r.preparedAt },
+    { k: 'shipped', at: r.shippedAt },
+    { k: 'delivered', at: r.deliveredAt },
+  ];
+  const last = steps.reduce((n, x, i) => (x.at ? i : n), -1);
+  return (
+    <div className="dupw-where">
+      <div className={`dupw-banner ${tone}`}>
+        <Icon name={gone ? 'truck' : 'package'} /> <span>{msg}</span>
+      </div>
+      <ol className="dupw-steps">
+        {steps.map((x, i) => (
+          <li key={x.k} className={`${x.at ? 'on' : ''}${i === last ? ' cur' : ''}`}>
+            <span className="dupw-dot" aria-hidden="true" />
+            <span className="dupw-sk">{t(`confirmation.dupw.where.${x.k}`)}</span>
+            <span className="dupw-sd">{x.at ? dateTime(x.at) : '—'}</span>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
