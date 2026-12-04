@@ -20,6 +20,7 @@ import { turnstileStatus } from './turnstile';
 import { apiDayOf, apiDays, currentRequestId, currentRequestWho } from './apistats';
 import { readSamples, robotReport, watchItems } from './watchers';
 import { listCuts } from './cuts';
+import { shieldGate, shieldItem } from './shields';
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -1026,6 +1027,8 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
   items.push({ id: 'disk', level: lv(dk?.used ?? null, 0.8, 0.9), area: 'server', params: { pct: dk ? pct(dk.used) : 0, free: dk ? Math.round(dk.totalMb * (1 - dk.used)) : 0 } });
   const appUp = Math.round(process.uptime());
   items.push({ id: 'restarted', level: appUp < 15 * 60 ? 'warn' : 'ok', area: 'server', params: { minutes: Math.round(appUp / 60) } });
+  // Pilotix shield (P1-00): every live shield, so a closed door is never forgotten (« Bloquer » = warn, « Surveiller » = info)
+  items.push(shieldItem(shieldGate.live(now), now));
 
   // ------------------------------------------------------------ the database
   let dbPing: number | null = null;

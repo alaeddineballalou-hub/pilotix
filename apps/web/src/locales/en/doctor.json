@@ -499,6 +499,13 @@
       "fix": "Open “Errors over 30 days”: copy the message and give it to Claude. “Solved” once fixed.",
       "short": "New errors",
       "okTitle": "No new error since the update"
+    },
+    "shields": {
+      "title": "{{count}} active shield(s), {{blocked}} blocking",
+      "why": "A server door is closed or watched from Shields. It reopens by itself at its end time.",
+      "fix": "Open Shields: lift it as soon as the real fix is live.",
+      "short": "Shields",
+      "okTitle": "No shield: every door is open"
     }
   },
   "gauge": {

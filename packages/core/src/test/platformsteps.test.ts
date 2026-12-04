@@ -116,6 +116,7 @@ const DONE: [string, string][] = [
   ['p044_social_ads_picked', 'a87cdca05b6b'],
   ['p045_notification_devices', '48235afb1b45'],
   ['p046_agency_alerts', '5bbf1b24ee86'],
+  ['p047_shields', '1f8f6bf5d8d6'],
 ];
 
 test('the old platform steps never change: a change to the platform’s tables is a new step at the end', () => {
