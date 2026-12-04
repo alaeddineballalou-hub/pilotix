@@ -122,6 +122,27 @@ check((await r1('../../etc/passwd.js')) === null && urls.length === 2, 'a path i
 check((await sm.webMapReader('', fakeFetch)('index-AbCdEf1234.js')) === null, 'no WEB_MAPS_URL (local, CI, demo) → nothing asked');
 const notMap = sm.webMapReader('http://web:8079', async () => new Response('{"hello":1}', { status: 200 }));
 check((await notMap('index-NotAMap1234.js')) === null, 'an answer that is not a map → null');
+// the web box not answering at all (an update in progress) is asked again after 30 s; a 404 stays remembered 10 minutes
+const realNow = Date.now;
+try {
+  const t0 = realNow();
+  Date.now = () => t0;
+  const asked3 = [];
+  const flaky = sm.webMapReader('http://web:8079', async (u) => {
+    asked3.push(u);
+    if (u.includes('Down')) throw new TypeError('fetch failed');
+    return new Response('not found', { status: 404 });
+  });
+  check((await flaky('index-Down1234.js')) === null && (await flaky('index-Down1234.js')) === null && asked3.length === 1, 'no answer: null, not asked again at once', asked3);
+  await flaky('index-Gone1234.js');
+  Date.now = () => t0 + 31_000;
+  await flaky('index-Down1234.js');
+  await flaky('index-Gone1234.js');
+  check(asked3.filter((u) => u.includes('Down')).length === 2, 'no answer: asked again after 30 s', asked3);
+  check(asked3.filter((u) => u.includes('Gone')).length === 1, 'a 404: still not asked again after 30 s', asked3);
+} finally {
+  Date.now = realNow;
+}
 
 // ---------------------------------------------------------------- 4. private-maps.sh
 step('4. scripts/private-maps.sh: no map left in the site');
@@ -160,6 +181,7 @@ check(/sourcemap: mode !== 'artifact' && process\.env\.WEB_PRIVATE_MAPS === '1' 
 const docker = readFileSync(join(ROOT, 'deploy/web.Dockerfile'), 'utf8');
 check(/WEB_PRIVATE_MAPS=1/.test(docker) && /private-maps\.sh apps\/web\/dist \/maps/.test(docker) && /COPY --from=build \/maps \/maps/.test(docker), 'web.Dockerfile: maps made, moved out of the site, kept in /maps');
 check(/find \/srv -name '\*\.map'/.test(docker), 'web.Dockerfile: the build stops if a map is in /srv');
+check(/\|\| \{[^}]*WEB_PRIVATE_MAPS=0 npm run build:server -w @pilotix\/web; \}/.test(docker), 'web.Dockerfile: a build that fails with maps runs again without them');
 const caddy = readFileSync(join(ROOT, 'deploy/Caddyfile'), 'utf8');
 check(/http:\/\/:8079 \{[\s\S]*?root \* \/maps/.test(caddy), 'Caddyfile: the maps only on port 8079, from /maps');
 const compose = readFileSync(join(ROOT, 'deploy/docker-compose.yml'), 'utf8');

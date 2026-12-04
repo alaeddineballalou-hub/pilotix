@@ -13,7 +13,9 @@ ENV VITE_API_URL=https://${DOMAIN} VITE_BASE=/ VITE_DEMO=0 VITE_APP_VERSION=${AP
 # No type check here: Pilotix CI checks the types on GitHub, and deploy.yml only puts live a version whose CI is green.
 # Checking them again on the server ran out of memory (« JavaScript heap out of memory », 25 Nov 2026: two deploys
 # failed) while the running app shares the same machine.
-RUN npm run build:server -w @pilotix/web
+# S-15e2: the maps cost the build about 400 MB more (1.4 → 1.8 GB measured on 4 Dec 2026). If the build with them fails
+# (e.g. out of memory), it runs again without them: the site still goes live, its errors just keep the minified place.
+RUN npm run build:server -w @pilotix/web || { echo 'S-15e2: build with source maps failed, building without them'; WEB_PRIVATE_MAPS=0 npm run build:server -w @pilotix/web; }
 # S-15e2: every map moved out of the site's folder to /maps (same paths), never served to a browser; the build stops if
 # a map, or a « sourceMappingURL » line pointing to one, is still in the site
 RUN sh scripts/private-maps.sh apps/web/dist /maps

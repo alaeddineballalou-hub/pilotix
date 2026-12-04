@@ -152,9 +152,12 @@ export async function mapPlaces(text: string, read: MapReader): Promise<string> 
 /** Maps kept in memory (a few: one file per site version is asked again and again); a missing one remembered a while. */
 const KEEP = 4;
 const MISSING_MS = 10 * 60_000;
+/** The web box did not answer at all (a timeout, a refused connection, e.g. during an update): asked again soon. */
+const NO_ANSWER_MS = 30_000;
 /** A map bigger than this is not read (the site's biggest is a few MB). */
 const MAX_BYTES = 40 * 1024 * 1024;
 const kept = new Map<string, RawMap>();
+/** file → until when it is not asked again */
 const missing = new Map<string, number>();
 
 /** Reads `<WEB_MAPS_URL>/assets/<file>.map` from the web box (deploy/Caddyfile › :8079); null without the setting. */
@@ -169,9 +172,11 @@ export function webMapReader(base = process.env.WEB_MAPS_URL ?? '', fetcher: typ
       return hit;
     }
     const miss = missing.get(file);
-    if (miss && Date.now() - miss < MISSING_MS) return null;
+    if (miss && Date.now() < miss) return null;
+    let answered = false;
     try {
       const r = await fetcher(`${root}/assets/${file}.map`, { signal: AbortSignal.timeout(3000), redirect: 'error' });
+      answered = true;
       const size = Number(r.headers.get('content-length') ?? 0);
       if (!r.ok || size > MAX_BYTES) throw new Error(`HTTP ${r.status}`);
       const body = await r.text();
@@ -182,8 +187,9 @@ export function webMapReader(base = process.env.WEB_MAPS_URL ?? '', fetcher: typ
       while (kept.size > KEEP) kept.delete(kept.keys().next().value as string);
       return kept.get(file)!;
     } catch {
-      missing.set(file, Date.now());
-      if (missing.size > 200) for (const [k, t] of missing) if (Date.now() - t > MISSING_MS) missing.delete(k);
+      // a real answer (404, not a map, too big) is remembered 10 minutes; no answer at all (box down, timeout) 30 seconds
+      missing.set(file, Date.now() + (answered ? MISSING_MS : NO_ANSWER_MS));
+      if (missing.size > 200) for (const [k, t] of missing) if (Date.now() >= t) missing.delete(k);
       return null;
     }
   };
