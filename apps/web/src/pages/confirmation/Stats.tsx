@@ -511,14 +511,16 @@ function EcBar({ s }: { s: EcS }) {
 /** Each agent today; « Équipe » adds up the lines (never an average of agents). */
 function EcAgents({ D, tools }: { D: Ec; tools?: ReactNode }) {
   const { t } = useTranslation();
-  const cols = ['cCalls', 'cOnTime', 'cLate', 'cReached', 'cTries'] as const;
+  // « En cours » first: each agent's orders in En cours right now (the owner, 4 Dec 2026)
+  const cols = ['cInProgress', 'cCalls', 'cOnTime', 'cLate', 'cReached', 'cTries'] as const;
   const head = (k: (typeof cols)[number]) => t(`confirmation.ecs.${k}`);
-  const cells = (a: EcS & { late: number }, judge: boolean, lateRed: boolean) => {
+  const cells = (a: EcS & { late: number; inProgress: number }, judge: boolean, lateRed: boolean) => {
     const ot = pOf(a.onTime, a.calls);
     const re = pOf(ecReached(a), ecReached(a) + a.never);
     const tr = ecTries(a);
     const bad = (b: boolean) => (b ? ' bad' : '');
     return [
+      <td key="i" className="num ltr" data-l={head('cInProgress')}>{n(a.inProgress)}</td>,
       <td key="c" className="num ltr" data-l={head('cCalls')}>{n(a.calls)}</td>,
       <td key="o" className={`num ltr${bad(judge && ot !== null && ot < 75)}`} data-l={head('cOnTime')}>{pctTxt(ot)}</td>,
       <td key="l" className={`num ltr${bad(lateRed && a.late > 0)}`} data-l={head('cLate')}>{n(a.late)}</td>,
@@ -561,7 +563,7 @@ function EcAgents({ D, tools }: { D: Ec; tools?: ReactNode }) {
             {D.agents.length > 1 && (
               <tr className="tot">
                 <td data-l={t('confirmation.nv.cAgent')}>{t('confirmation.nv.teamRow')}</td>
-                {cells({ ...D.agentsTotal, late: D.agents.reduce((s, a) => s + a.late, 0) }, false, false)}
+                {cells({ ...D.agentsTotal, late: D.agents.reduce((s, a) => s + a.late, 0), inProgress: D.agents.reduce((s, a) => s + a.inProgress, 0) }, false, false)}
               </tr>
             )}
           </tbody>

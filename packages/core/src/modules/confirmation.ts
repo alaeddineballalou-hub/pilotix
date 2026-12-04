@@ -813,6 +813,8 @@ export interface EcAgent extends EcSum {
   name: string;
   /** his En cours orders whose call back is late, now */
   late: number;
+  /** his orders in En cours right now (the owner, 4 Dec 2026: « by agency or team member number of en cours ») */
+  inProgress: number;
 }
 export interface EcTeam extends EcSum {
   key: string;
@@ -960,10 +962,11 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
   const who = await names(ctx.db);
   const ownB = backs.filter((b) => inW(W0, b.at) && b.agencyId === ownA && ours(b.by));
   const ownC = closes.filter((c) => inW(W0, c.at) && c.agencyId === ownA && c.agentId !== null && ours(c.agentId));
-  const ownLate = rows.filter((o) => o.late && o.agencyId === ownA && o.agentId !== null && ours(o.agentId));
-  const ids = new Set<number>([...ownB.map((b) => b.by), ...ownC.map((c) => c.agentId!), ...ownLate.map((o) => o.agentId!)]);
+  const ownProg = rows.filter((o) => o.agencyId === ownA && o.agentId !== null && ours(o.agentId));
+  const ownLate = ownProg.filter((o) => o.late);
+  const ids = new Set<number>([...ownB.map((b) => b.by), ...ownC.map((c) => c.agentId!), ...ownProg.map((o) => o.agentId!)]);
   const agents: EcAgent[] = [...ids]
-    .map((id) => ({ id: AP ? AP.get(id)! : id, name: who.get(id) ?? '—', ...sumOf(ownB.filter((b) => b.by === id), ownC.filter((c) => c.agentId === id)), late: ownLate.filter((o) => o.agentId === id).length }))
+    .map((id) => ({ id: AP ? AP.get(id)! : id, name: who.get(id) ?? '—', ...sumOf(ownB.filter((b) => b.by === id), ownC.filter((c) => c.agentId === id)), late: ownLate.filter((o) => o.agentId === id).length, inProgress: ownProg.filter((o) => o.agentId === id).length }))
     .sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name));
   // the store's owner and administrators (not inside one of his teams): each team side by side, the load per agent
   const dir = director && !opened;

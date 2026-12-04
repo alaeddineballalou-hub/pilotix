@@ -105,6 +105,10 @@ test('En cours › Statistiques: today only, the closed orders add up, a manager
     assert.equal(t.calls, s.agents.reduce((n: number, a: any) => n + a.calls, 0), `${who}: the team line adds up its agents`);
     assert.equal(t.confirmed + t.saidNo + t.never, s.agents.reduce((n: number, a: any) => n + a.confirmed + a.saidNo + a.never, 0));
     assert.ok(t.calls <= s.today.calls);
+    // each agent's orders in En cours right now (the owner, 4 Dec 2026): never more than the tab, each one his own late ones
+    const prog = s.agents.reduce((n: number, a: any) => n + a.inProgress, 0);
+    assert.ok(prog <= s.live.inProgress, `${who}: the agents' En cours ⊂ the tab`);
+    for (const a of s.agents) assert.ok(a.late <= a.inProgress, `${who}: an agent's late orders ⊂ his En cours`);
     if (who === 'manager') {
       assert.equal(s.director, false);
       assert.equal(s.teams, null, 'a manager never sees the other teams');
