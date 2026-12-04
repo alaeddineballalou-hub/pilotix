@@ -222,7 +222,7 @@ export function DoublonFlag({ o, label, after }: { o: DupOrder; label: string; a
         askDoublon(o).then((ok) => ok && after?.());
       }}
     >
-      {label} <Icon name="chevron" className="dup-chev" />
+      {label}
     </button>
   );
 }

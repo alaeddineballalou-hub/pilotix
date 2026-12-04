@@ -7,6 +7,7 @@ import { LastCallCell } from '../../ui/LastCallCell';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HeldChip } from './hold';
+import { DoublonFlag } from '../../ui/doublon';
 import { da, when, wilayaName } from '../../lib/format';
 import { namesOf } from '../../lib/items';
 import { Icon, StatusBadge } from '../../ui/kit';
@@ -209,6 +210,7 @@ export function PhoneCards({ rows, empty, onOpen, pick, showAgent, rowKey, edit,
                   <div className="pxp-top">
                     <b className="pxp-name">{o.customerName}</b>
                     <HeldChip o={o} />
+                    {o.possibleDuplicate && <DoublonFlag o={o} label={t('confirmation.dup')} />}
                     {o.deadline && <Countdown d={o.deadline} short />}
                   </div>
                   {/* « Score client » as in the table: the score, and « Abandonnée » or « Non abandonnée » under it (side by side
@@ -394,6 +396,7 @@ export function PhoneOrder({ order, onClose, onDone }: { order: Order; onClose: 
         <div className="pxp-ot">
           <b>
             <span className="ltr">{order.ref}</span> · {order.customerName}
+            {order.possibleDuplicate && <DoublonFlag o={order} label={t('confirmation.dup')} />}
           </b>
           <small>
             {t(`status.channel.${order.channel}`)} · {when(order.createdAt)}
