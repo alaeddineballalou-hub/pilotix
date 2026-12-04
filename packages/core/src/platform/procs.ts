@@ -13,6 +13,7 @@ import { clearCourierTestKeys, courierTestState, saveCourierTestKeys } from './c
 import { addWatchItems, courierUsage, removeCourier, removedCouriers, removeWatchItem, restoreCourier, setWatchStatus, watchState } from './courierWatch';
 import { protectionStats } from './reputation';
 import { latestApp } from './appUpdate';
+import { activeShields, cleanShieldPath, listShields, SHIELD_LIMITS as SHL, SHIELD_METHODS, shieldRow } from './shields';
 import { syncAgency } from '../modules/agencies';
 import { SLUG_LOCKED } from '../modules/boutiques';
 import { moveOwner } from './owner';
@@ -2004,6 +2005,61 @@ export const PLATFORM_REGISTRY = {
     const r = await saveAiBill(ctx.t, { rate: i.rate });
     await audit(ctx, 'ai.rate', null, { rate: r.rate });
     return r;
+  }),
+
+  // ---------------------------------------------------------------- Pilotix shield (P1-00, shields.ts)
+  /** Boucliers: the live shields and the last ones that ended (owner and managers). */
+  'p.shields.list': pproc(MANAGERS, z.object({}), async (ctx) => listShields(ctx.t, ctx.now())),
+
+  /** A new shield: a door closed (« Bloquer ») or only watched (« Surveiller ») until its end time, 24 h at most. */
+  'p.shields.add': pproc(
+    MANAGERS,
+    z.object({
+      method: z.enum(SHIELD_METHODS),
+      path: z.string().max(SHL.pathMax),
+      mode: z.enum(['watch', 'block']),
+      reason: z.string().trim().min(SHL.reasonMin, 'Écrivez la raison (quelques mots)').max(SHL.reasonMax),
+      minutes: z.number().int().min(SHL.minutesMin).max(SHL.minutesMax, '24 h au plus : il se lève tout seul'),
+    }),
+    async (ctx, i) => {
+      let path: string;
+      try {
+        path = cleanShieldPath(i.path);
+      } catch (e) {
+        throw bad((e as Error).message);
+      }
+      const now = ctx.now();
+      if ((await activeShields(ctx.t, now)).length >= SHL.activeMax) throw bad(`${SHL.activeMax} boucliers actifs au plus : levez-en un d’abord`);
+      const endsAt = new Date(now + i.minutes * 60_000).toISOString();
+      const r = (
+        await ctx.t.platform.query(
+          'INSERT INTO platform.shields (method, path, mode, reason, ends_at, created_at, created_by) VALUES ($1,$2,$3,$4,$5::timestamptz,$6::timestamptz,$7) RETURNING *',
+          [i.method, path, i.mode, i.reason, endsAt, new Date(now).toISOString(), ctx.staff.name],
+        )
+      )[0];
+      await audit(ctx, 'shields.add', null, { id: Number(r.id), method: i.method, path, mode: i.mode, reason: i.reason, endsAt });
+      return shieldRow(r);
+    },
+  ),
+
+  /** « Surveiller » ↔ « Bloquer » for a live shield. */
+  'p.shields.mode': pproc(MANAGERS, z.object({ id: Id, mode: z.enum(['watch', 'block']) }), async (ctx, i) => {
+    const r = (
+      await ctx.t.platform.query('UPDATE platform.shields SET mode = $2 WHERE id = $1 AND lifted_at IS NULL AND ends_at > $3::timestamptz RETURNING *', [i.id, i.mode, new Date(ctx.now()).toISOString()])
+    )[0];
+    if (!r) throw notFound('Ce bouclier est déjà levé ou terminé');
+    await audit(ctx, 'shields.mode', null, { id: i.id, method: r.method, path: r.path, mode: i.mode });
+    return shieldRow(r);
+  }),
+
+  /** « Lever »: the door opens again at once (every server process within 10 s). */
+  'p.shields.lift': pproc(MANAGERS, z.object({ id: Id }), async (ctx, i) => {
+    const r = (
+      await ctx.t.platform.query('UPDATE platform.shields SET lifted_at = $2::timestamptz, lifted_by = $3 WHERE id = $1 AND lifted_at IS NULL AND ends_at > $2::timestamptz RETURNING *', [i.id, new Date(ctx.now()).toISOString(), ctx.staff.name])
+    )[0];
+    if (!r) throw notFound('Ce bouclier est déjà levé ou terminé');
+    await audit(ctx, 'shields.lift', null, { id: i.id, method: r.method, path: r.path });
+    return shieldRow(r);
   }),
 };
 

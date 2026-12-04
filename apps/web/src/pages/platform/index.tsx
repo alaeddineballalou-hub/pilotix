@@ -28,6 +28,7 @@ import { ProtectionPage } from './Protection';
 import { Receipt } from './Receipt';
 import { Settings } from './Settings';
 import { Signups } from './Signups';
+import { ShieldsPage } from './Shields';
 import { ShopDetail } from './ShopDetail';
 import { Shops } from './Shops';
 import { StaffPage } from './Staff';
@@ -39,6 +40,7 @@ const SECTIONS: Section[] = [
   { id: 'dashboard', icon: 'grid' },
   { id: 'doctor', icon: 'sparkles', roles: ['owner', 'manager'] },
   { id: 'protection', icon: 'shield', roles: ['owner', 'manager'] },
+  { id: 'shields', icon: 'shield', roles: ['owner', 'manager'] },
   { id: 'pilot', icon: 'sparkles' },
   { id: 'shops', icon: 'store' },
   { id: 'couriers', icon: 'truck' },
@@ -67,7 +69,7 @@ export function PlatformApp({ parts }: { parts: string[] }) {
   }, []);
   // the preview has no server: only the Doctor, the sign-in designs, the delivery companies, the Protection System and
   // Pilot AI can be seen there, with an example
-  if (DEMO_ONLY) return ['doctor', 'designs', 'couriers', 'protection', 'pilot'].includes(parts[0] ?? '') ? <PlatformShell staff={DEMO_STAFF} parts={parts} demo onLogout={() => (location.hash = '#/accueil')} /> : <ServerOnly />;
+  if (DEMO_ONLY) return ['doctor', 'designs', 'couriers', 'protection', 'shields', 'pilot'].includes(parts[0] ?? '') ? <PlatformShell staff={DEMO_STAFF} parts={parts} demo onLogout={() => (location.hash = '#/accueil')} /> : <ServerOnly />;
   if (!staff) return <PlatformLogin onDone={setStaff} />;
   // a receipt alone on its page (printed, or saved as PDF from the browser)
   if (parts[0] === 'receipt' && /^\d+$/.test(parts[1] ?? '')) return <Receipt id={Number(parts[1])} />;
@@ -211,6 +213,7 @@ function PlatformShell({ staff, parts, onLogout, demo }: { staff: Staff; parts: 
   else if (cur === 'couriers') page = <CouriersPage demo={demo} />;
   else if (cur === 'doctor') page = <DoctorPage demo={demo} owner={demo || staff?.role === 'owner'} />;
   else if (cur === 'protection') page = <ProtectionPage demo={demo} />;
+  else if (cur === 'shields') page = <ShieldsPage demo={demo} />;
   else if (cur === 'payments') page = <Payments staff={staff} />;
   else if (cur === 'pilot') page = <PilotAiPage staff={staff} tab={parts[1]} demo={demo} />;
   else if (cur === 'signups') page = <Signups />;

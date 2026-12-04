@@ -121,6 +121,11 @@ export function auditText(t: TFunction, a: AuditRow): string {
     case 'couriers.todoAdded':
     case 'couriers.todoRemoved':
       return t(`platform.log.${a.action.replace('.', '_')}`, { company: d.name ?? d.company ?? '', title: d.title ?? '' });
+    case 'shields.add':
+    case 'shields.mode':
+      return t(a.action === 'shields.add' ? 'platform.log.shieldsAdd' : 'platform.log.shieldsMode', { id: d.id ?? '', mode: t(`platform.sh.${d.mode}`, { defaultValue: d.mode ?? '' }), method: d.method === '*' ? t('platform.sh.any') : (d.method ?? ''), path: d.path ?? '', reason: d.reason ?? '' });
+    case 'shields.lift':
+      return t('platform.log.shieldsLift', { id: d.id ?? '', method: d.method === '*' ? t('platform.sh.any') : (d.method ?? ''), path: d.path ?? '' });
     default:
       return a.action;
   }

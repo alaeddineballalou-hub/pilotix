@@ -104,6 +104,8 @@ jobs:
         run: node scripts/doctor-test.mjs
       - name: API counts per route and per day, and the request id on every log line (S-15b)
         run: node scripts/apistats-test.mjs
+      - name: Pilotix shield — a door closed from the control room within 10 s, no deploy, no restart (P1-00)
+        run: node scripts/shields-test.mjs
       - name: The Doctor's job backlog, failed jobs per day and courier sync delay (S-15c)
         run: node scripts/jobhealth-test.mjs
       - name: The Doctor's 30-day error history, the version live, new and come-back errors (S-15d)

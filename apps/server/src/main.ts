@@ -29,6 +29,7 @@ import { keepLimits, stopKeepingLimits } from './limits';
 import { LiveModule } from './live';
 import { McpModule } from './mcp';
 import { startSecretBox } from './secretbox';
+import { guardRequests, shieldGate, startShields } from './shields';
 
 /**
  * The login counters and the Doctor's errors and jobs, written down when the server stops (read back at the start: see
@@ -40,6 +41,7 @@ class LimitsKeeper implements OnApplicationShutdown {
     await stopKeepingLimits();
     await stopKeepingDoctor();
     await stopKeepingApiStats();
+    await shieldGate.stop();
   }
 }
 
@@ -107,6 +109,9 @@ async function bootstrap() {
   } catch {
     /* no public address (development): as configured */
   }
+  // Pilotix shield (P1-00, shields.ts): a door switched off from the control room answers 503 here, right after the
+  // request id's hook, before the body is read and before any route runs
+  guardRequests(app.getHttpAdapter().getInstance(), undefined, origins);
   app.enableCors({ origin: origins, credentials: true });
   app.enableShutdownHooks();
   // the failed logins counted before an update still count after it
@@ -115,6 +120,8 @@ async function bootstrap() {
   await keepDoctor(config.redisUrl);
   // and the API's counts per route and per day (S-15b)
   await keepApiStats(config.redisUrl);
+  // the live shields, read now and every 10 s
+  await startShields(app.get(CoreService));
   await app.listen(config.port, '0.0.0.0');
   new Logger('Pilotix').log(`Server ready on port ${config.port}`);
   // what was saved readable before (an older version, no DATA_KEY yet): sealed now, in the background

@@ -34,6 +34,7 @@
     "designs": "Pages de connexion",
     "couriers": "Sociétés de livraison",
     "protection": "Pilotix Protection System",
+    "shields": "Boucliers",
     "pilot": "Pilot AI",
     "credits": "Crédits IA"
   },
@@ -335,7 +336,10 @@
     "couriers_todoAdded": "Tâche ajoutée ({{company}}) : {{title}}",
     "couriers_todoRemoved": "Tâche supprimée ({{company}}) : {{title}}",
     "claimAccept": "« J’ai payé » validé : {{amount}} ({{months}} mois)",
-    "claimRefuse": "« J’ai payé » refusé : {{amount}} — {{reason}}"
+    "claimRefuse": "« J’ai payé » refusé : {{amount}} — {{reason}}",
+    "shieldsAdd": "Bouclier posé ({{mode}}) : {{method}} {{path}} — {{reason}}",
+    "shieldsMode": "Bouclier #{{id}} en « {{mode}} » : {{method}} {{path}}",
+    "shieldsLift": "Bouclier #{{id}} levé : {{method}} {{path}}"
   },
   "plan": {
     "new": "Nouvelle formule",
@@ -2102,5 +2106,39 @@
     "waError": "WhatsApp : erreur ({{error}})",
     "pack": "Pack de {{n}} crédits IA",
     "acceptPackAsk": "Valider l’achat de « {{shop}} » : {{amount}} pour {{n}} crédits ?"
+  },
+  "sh": {
+    "sub": "Fermez une porte dangereuse du serveur en une minute, sans mise en ligne ni redémarrage. Elle se rouvre seule à l’heure de fin (24 h au plus).",
+    "how": "Commencez par « Surveiller » : rien n’est bloqué, on compte seulement ce qui le serait. Puis « Bloquer » : la porte répond « fermée un moment » (503). Chaque serveur l’applique en 10 secondes.",
+    "never": "Jamais fermées : /api/health, la connexion de l’équipe Pilotix et les pages des boucliers.",
+    "add": "Nouveau bouclier",
+    "method": "Méthode",
+    "any": "Toutes",
+    "path": "Chemin",
+    "pathHint": "Exact (/api/hooks/cron) ou tout ce qui commence par (/api/hooks/orders/*). Couvre toutes les boutiques et les deux adresses.",
+    "reason": "Raison",
+    "reasonHint": "Ce qui est dangereux, en quelques mots",
+    "duration": "Jusqu’à",
+    "mins_one": "{{count}} min",
+    "mins_other": "{{count}} min",
+    "hours_one": "{{count}} h",
+    "hours_other": "{{count}} h",
+    "watch": "Surveiller",
+    "block": "Bloquer",
+    "create": "Poser le bouclier",
+    "active": "Boucliers actifs",
+    "none": "Aucun bouclier : toutes les portes sont ouvertes.",
+    "ended": "Derniers boucliers terminés",
+    "endsAt": "jusqu’à {{date}}",
+    "left": "encore {{min}} min",
+    "hits": "{{n}} requête(s) attrapée(s)",
+    "by": "par {{name}}",
+    "toBlock": "Passer en « Bloquer »",
+    "toWatch": "Revenir à « Surveiller »",
+    "lift": "Lever",
+    "liftConfirm": "Lever ce bouclier ? La porte se rouvre partout en 10 secondes.",
+    "lifted": "levé par {{name}}",
+    "expired": "terminé tout seul",
+    "done": "Bouclier posé : appliqué partout en 10 secondes"
   }
 }
