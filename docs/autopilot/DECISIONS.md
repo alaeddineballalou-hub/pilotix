@@ -327,7 +327,7 @@ The next run applies it.
   « run S-07a4 »: it downloads the last full copy and the change notebook from Backblaze, brings the database back to
   a chosen minute, writes only the times and counts (no names) into `docs/recovery.md`, then deletes everything
   (recommended)  B) skip it: trust the test on made-up data (`scripts/wal-ship-test.sh`)
-- Answer:
+- Answer: A — once the 4 lines are on the server and one night has passed, you open a Claude chat on the PC and say « run S-07a4 »: it downloads the last full copy and the change notebook from Backblaze, brings the database back to a chosen minute, writes only the times and counts (no names) into `docs/recovery.md`, then deletes everything. 4 Dec 2026 10:34 (the owner on the Development Pilotix page)
 
 ### D28 — Phone app: send its own errors to the Doctor (S-15e4): may it go on `main`?
 - Status: open
