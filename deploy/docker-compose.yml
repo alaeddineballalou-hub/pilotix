@@ -56,6 +56,8 @@ services:
       PORT: "3000"
       DATABASE_URL: postgres://pilotix:${POSTGRES_PASSWORD}@postgres:5432/pilotix
       REDIS_URL: redis://redis:6379
+      # S-15e2: the site's private source maps, from the web box on the boxes' own network (deploy/Caddyfile › :8079)
+      WEB_MAPS_URL: http://web:8079
       JWT_SECRET: ${JWT_SECRET:?missing in deploy/.env}
       # seals the secrets saved in the database (made by install.sh; never change it: apps/server/src/secretbox.ts)
       DATA_KEY: ${DATA_KEY:-}
@@ -103,6 +105,8 @@ services:
       dockerfile: deploy/web.Dockerfile
       args:
         DOMAIN: ${DOMAIN}
+        # S-15e2: the site tells its version with its errors (deploy/install.sh)
+        APP_VERSION: ${APP_VERSION:-}
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN}

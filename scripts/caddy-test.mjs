@@ -27,6 +27,11 @@ const FILES = {
   'mentions-legales.html': '<!doctype html><title>Mentions légales</title>',
   'couriers/zr.webp': 'RIFF-made-up-webp',
 };
+const MAP_FILES = {
+  'assets/index-Tst0000001.js.map': '{"version":3,"sources":["../../src/main.tsx"],"mappings":"AAAA"}',
+  'assets/notes.txt.map': 'SECRET',
+  'secret.txt': 'SECRET',
+};
 
 if (process.argv[2] === '--make') {
   const dir = process.argv[3];
@@ -36,6 +41,11 @@ if (process.argv[2] === '--make') {
   for (const [name, body] of Object.entries(FILES)) {
     mkdirSync(dirname(join(dir, 'srv', name)), { recursive: true });
     writeFileSync(join(dir, 'srv', name), body);
+  }
+  // S-15e2: the web box's /maps (deploy/web.Dockerfile), with a file that must never be handed out
+  for (const [name, body] of Object.entries(MAP_FILES)) {
+    mkdirSync(dirname(join(dir, 'maps', name)), { recursive: true });
+    writeFileSync(join(dir, 'maps', name), body);
   }
   const real = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../deploy/Caddyfile'), 'utf8');
   const site = '{$DOMAIN}, www.{$DOMAIN} {';
@@ -144,6 +154,24 @@ for (const path of ['/', '/assets/index-Tst0000001.js', '/assets/index-b1ZlSFhK.
   const r = await ask(path);
   const ok = /default-src 'self'/.test(r.h('content-security-policy')) && r.h('x-frame-options') === 'DENY' && r.h('x-content-type-options') === 'nosniff';
   check(ok, `${path}: CSP, X-Frame-Options DENY, nosniff`, `${r.status} csp=${!!r.h('content-security-policy')} xfo=${r.h('x-frame-options')} nosniff=${r.h('x-content-type-options')}`);
+}
+
+// S-15e2: the site's source maps sit in /maps (outside /srv) and only port 8079 (the boxes' own network) hands them out
+const MAPS = (process.env.MAPS_BASE || '').replace(/\/+$/, '');
+if (MAPS) {
+  console.log("\nThe site's source maps: never on the site, only on the boxes' own port, one kind of file");
+  const pub = await ask('/assets/index-Tst0000001.js.map');
+  check(pub.status === 404 && !pub.text.includes('mappings'), '/assets/…js.map on the site: 404 (not in /srv)', show(pub));
+  const inner = async (path) => {
+    const r = await fetch(MAPS + path, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+    return { status: r.status, text: await r.text() };
+  };
+  const m = await inner('/assets/index-Tst0000001.js.map');
+  check(m.status === 200 && m.text.includes('"mappings"'), 'port 8079: the map, for the Pilotix server', `${m.status}`);
+  for (const path of ['/', '/index.html', '/assets/index-Tst0000001.js', '/secret.txt', '/assets/../secret.txt', '/assets/%2e%2e/secret.txt', '/assets/notes.txt.map']) {
+    const r = await inner(path);
+    check(r.status === 404 && !r.text.includes('SECRET'), `port 8079 ${path}: 404`, `${r.status}`);
+  }
 }
 
 console.log(failed ? `\n❌ ${failed} check(s) failed` : '\n✅ every case answers as it should');

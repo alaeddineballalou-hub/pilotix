@@ -30,7 +30,12 @@ export interface ClientReport {
   steps?: string[];
   /** S-15e: an error: the site in a browser, or the phone app's window */
   copy?: 'site' | 'app';
+  /** S-15e2: an error: this site's own version (its build's git sha, deploy/web.Dockerfile); absent outside that build */
+  site?: string;
 }
+
+/** S-15e2: the site's version, set by the server's build only (a git sha), so its error is matched with the right maps. */
+const SITE_VERSION = /^[0-9a-f]{7,40}$/.test(String(import.meta.env.VITE_APP_VERSION ?? '')) ? String(import.meta.env.VITE_APP_VERSION) : '';
 
 // ---------------------------------------------------------------- S-15e: the last steps before an error
 const steps: string[] = [];
@@ -98,7 +103,7 @@ export function report(kind: Kind, message: string, extra?: ReportExtra) {
   if (now - (told.get(key) ?? 0) < QUIET_MS) return;
   told.set(key, now);
   if (told.size > 300) for (const [k, t] of told) if (now - t > QUIET_MS) told.delete(k);
-  const ctx = kind === 'error' ? { steps: [...steps], copy: copy() } : {};
+  const ctx = kind === 'error' ? { steps: [...steps], copy: copy(), ...(SITE_VERSION ? { site: SITE_VERSION } : {}) } : {};
   if (queue.length < 30) queue.push({ kind, page: p, message, device: device(), ...ctx, ...extra });
 }
 

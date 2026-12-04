@@ -117,6 +117,8 @@ export interface DoctorErrorSample {
   role: string;
   /** the last steps on that screen before the error, oldest first (at most STEPS_MAX) */
   steps: string[];
+  /** S-15e2: the site's own version that ran it (its build's git sha; absent: an older site, or a build without it) */
+  site?: string;
   at: string;
 }
 
@@ -139,7 +141,8 @@ export function browserSampleOk(x: unknown): x is Omit<DoctorErrorSample, 'at'> 
     typeof o.role === 'string' &&
     Array.isArray(o.steps) &&
     o.steps.length <= STEPS_MAX &&
-    o.steps.every((t) => typeof t === 'string')
+    o.steps.every((t) => typeof t === 'string') &&
+    (o.site === undefined || (typeof o.site === 'string' && /^[0-9a-f]{7,40}$/.test(o.site)))
   );
 }
 
@@ -176,7 +179,7 @@ export function errorForClaude(g: DoctorErrorGroup): string {
     `Erreur Pilotix (Doctor › Erreurs sur 30 jours) — ${g.level === 'error' ? 'erreur' : 'avertissement'}`,
     `Message : ${g.message}`,
     `Où : ${g.source}${s ? ` · page ${s.page} · ${s.device === 'phone' ? 'téléphone' : 'ordinateur'} · ${s.copy === 'app' ? "l'app téléphone" : 'le site'} · rôle ${s.role}` : ''}`,
-    `Version : 1re fois ${g.firstVersion} · dernière ${g.lastVersion}`,
+    `Version : 1re fois ${g.firstVersion} · dernière ${g.lastVersion}${s?.site ? ` · site ${s.site}` : ''}`,
     `Vue ${g.count} fois du ${g.firstAt} au ${g.lastAt} · ${g.people} personne(s) · ${g.shops} boutique(s)${g.isNew ? ' · nouvelle depuis la mise à jour' : ''}${g.cameBack ? ' · revenue après Résolu' : ''}`,
   ];
   if (s?.steps.length) lines.push('Derniers pas avant l’erreur :', ...s.steps.map((x, i) => `${i + 1}. ${x}`));

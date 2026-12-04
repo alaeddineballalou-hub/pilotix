@@ -253,3 +253,17 @@ https:// {
 http:// {
 	redir https://{host}{uri} permanent
 }
+
+# S-15e2: the site's source maps, for the Pilotix server only (apps/server/src/sourcemaps.ts › WEB_MAPS_URL). Port 8079
+# lives on the boxes' own network: deploy/docker-compose.yml publishes 80 and 443 alone, so no browser reaches it. Only
+# « /assets/<file>.js.map » from /maps (outside the site's /srv); anything else: 404.
+http://:8079 {
+	@map path_regexp ^/assets/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.js\.map$
+	handle @map {
+		root * /maps
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}

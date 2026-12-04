@@ -29,10 +29,11 @@ jobs:
       - name: Missing files answer 404, pages are never kept (scripts/caddy-test.mjs)
         run: |
           node scripts/caddy-test.mjs --make "$RUNNER_TEMP/caddytest"
-          docker run -d --name caddytest -e DOMAIN=example.com -p 8080:8080 \
+          docker run -d --name caddytest -e DOMAIN=example.com -p 8080:8080 -p 8079:8079 \
             -v "$RUNNER_TEMP/caddytest/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$RUNNER_TEMP/caddytest/srv:/srv:ro" \
+            -v "$RUNNER_TEMP/caddytest/maps:/maps:ro" \
             caddy:2-alpine caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
-          BASE=http://localhost:8080 node scripts/caddy-test.mjs || { docker logs caddytest 2>&1 | tail -40; exit 1; }
+          BASE=http://localhost:8080 MAPS_BASE=http://localhost:8079 node scripts/caddy-test.mjs || { docker logs caddytest 2>&1 | tail -40; exit 1; }
 
   core:
     name: Core rules (tests on PostgreSQL in-process)
@@ -107,6 +108,8 @@ jobs:
         run: node scripts/jobhealth-test.mjs
       - name: The Doctor's 30-day error history, the version live, new and come-back errors (S-15d)
         run: node scripts/errorhistory-test.mjs
+      - name: Browser errors back to the real file and line, the site's source maps kept private (S-15e2)
+        run: node scripts/sourcemap-test.mjs
       - name: End-to-end test of the landing pages' own address (go.<domain>; a second server on port 3010)
         run: node scripts/landing-host-test.mjs
       - name: End-to-end test of the saved secrets kept sealed (DATA_KEY; a second server on port 3030)

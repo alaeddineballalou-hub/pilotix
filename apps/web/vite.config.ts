@@ -43,7 +43,11 @@ export default defineConfig(({ mode }) => {
     worker: { format: 'es', rollupOptions: { output: names } },
     build: {
       target: 'es2022',
-      sourcemap: false,
+      // S-15e2: the site never sends its source maps (no map file in what is served, no « sourceMappingURL » line in the
+      // code). Only the server's build (deploy/web.Dockerfile, WEB_PRIVATE_MAPS=1) writes them « hidden », then moves them
+      // out of the site's folder to the web box's /maps, read by the Pilotix server alone (apps/server/src/sourcemaps.ts).
+      // The demo builds (artifact, GitHub Pages) never make them.
+      sourcemap: mode !== 'artifact' && process.env.WEB_PRIVATE_MAPS === '1' ? 'hidden' : false,
       chunkSizeWarningLimit: 1500,
       outDir: mode === 'artifact' ? 'dist-artifact' : 'dist',
       rollupOptions: { output: names },

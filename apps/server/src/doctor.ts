@@ -135,6 +135,7 @@ function cleanSample(x: unknown, at: number): Sample | null {
     copy: x.copy,
     role: maskPersonal(x.role).slice(0, 60),
     steps: x.steps.map((t) => maskPersonal(t).slice(0, STEP_LEN)).slice(-STEPS_MAX),
+    ...(x.site ? { site: x.site } : {}),
     at,
   };
 }
