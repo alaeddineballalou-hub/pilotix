@@ -18,6 +18,7 @@ export class ShieldGate {
   private watched = new Map<number, { n: number; sample: string }>();
   private timer: NodeJS.Timeout | null = null;
   private failing = false;
+  private t: core.Tenancy | null = null;
   private readonly log = new Logger('Shield');
   /** when the list was last read (null: never yet) */
   loadedAt: number | null = null;
@@ -39,7 +40,8 @@ export class ShieldGate {
     if (!s) return null;
     this.counts.set(s.id, (this.counts.get(s.id) ?? 0) + 1);
     if (s.mode === 'watch') {
-      const w = this.watched.get(s.id) ?? { n: 0, sample: `${String(method).toUpperCase()} ${core.shieldRequestPath(url)}` };
+      // the shield's own path, never the request's (a webhook key could sit in it)
+      const w = this.watched.get(s.id) ?? { n: 0, sample: `${String(method).toUpperCase()} ${s.path}` };
       w.n++;
       this.watched.set(s.id, w);
     }
@@ -71,12 +73,13 @@ export class ShieldGate {
   /** Reads the shields now (before the server opens) and every 10 s after. */
   async start(t: core.Tenancy) {
     if (this.timer) return;
+    this.t = t;
     this.timer = setInterval(() => void this.refresh(t), core.SHIELD_LIMITS.refreshMs);
     this.timer.unref?.();
     await this.refresh(t);
   }
 
-  async stop(t?: core.Tenancy) {
+  async stop(t: core.Tenancy | null = this.t) {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (t) await core.addShieldHits(t, this.counts, Date.now()).catch(() => undefined);
@@ -104,7 +107,7 @@ export function guardRequests(fastify: any, gate: ShieldGate = shieldGate, origi
       .code(503)
       .header('retry-after', String(core.shieldRetryAfter(s, Date.now())))
       .header('cache-control', 'no-store')
-      .send({ statusCode: 503, error: 'Service Unavailable', message: core.SHIELD_MESSAGE, shield: s.id });
+      .send({ statusCode: 503, error: 'Service Unavailable', message: core.SHIELD_MESSAGE });
   });
 }
 
