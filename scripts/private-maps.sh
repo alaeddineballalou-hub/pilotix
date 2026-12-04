@@ -16,7 +16,7 @@ if [ -n "$(find . -name '*.map')" ]; then
   echo "private-maps: a source map is still in the site" >&2
   exit 1
 fi
-if grep -rlE '^//[#@] sourceMappingURL=' --include='*.js' --include='*.mjs' --include='*.css' . >&2; then
+if grep -rlE '^(//|/\*)[#@] sourceMappingURL=' --include='*.js' --include='*.mjs' --include='*.css' . >&2; then
   echo "private-maps: the files above still point to a source map" >&2
   exit 1
 fi

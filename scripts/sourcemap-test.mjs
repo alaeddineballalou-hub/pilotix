@@ -146,6 +146,10 @@ check(existsSync(join(kept, 'assets/index-AbCdEf1234.js.map')) && existsSync(joi
 writeFileSync(join(site, 'assets/index-AbCdEf1234.js'), 'console.log(1);\n//# sourceMappingURL=index-AbCdEf1234.js.map\n');
 const pointing = sh([site, join(tmp, 'kept2')]);
 check(pointing.code !== 0, 'a « sourceMappingURL » line left in the site stops the build', pointing.out);
+rmSync(join(site, 'assets/index-AbCdEf1234.js'));
+writeFileSync(join(site, 'assets/index-AbCdEf1234.css'), 'body{}\n/*# sourceMappingURL=index-AbCdEf1234.css.map */\n');
+check(sh([site, join(tmp, 'kept4')]).code !== 0, 'a style file’s « /*# sourceMappingURL » line stops the build too');
+rmSync(join(site, 'assets/index-AbCdEf1234.css'));
 writeFileSync(join(site, 'assets/index-AbCdEf1234.js'), 'const s = "//# sourceMappingURL= inside a string";\n');
 check(sh([site, join(tmp, 'kept3')]).code === 0, 'the words inside the code (not a line of their own) do not stop it');
 
