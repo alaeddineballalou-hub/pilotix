@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
+import { precedingDuplicate } from '../modules/orderduplicates';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -95,6 +96,8 @@ test('the other order already confirmed (same product): cancel this one, or conf
   await conf(c, 'both');
   assert.equal(await status(c), 'confirmed');
   assert.equal(await status(a), 'confirmed');
+  // the depot can prepare it too (kept both: not held back as the later twin)
+  assert.equal(await precedingDuplicate(db, c), null);
 });
 
 test('several orders at once: an order with a twin is left out, the others go on', async () => {
