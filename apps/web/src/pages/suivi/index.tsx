@@ -1072,7 +1072,9 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   const rows = (q.data?.rows ?? []) as ParcelRow[];
   const extra = (q.data?.extra ?? {}) as Record<number, ClairX>;
   // a line of « Tous les vendeurs » carries its own details (order numbers repeat from one seller to another)
-  const xOf = (o: ParcelRow): ClairX | undefined => (o.seller ? ((o.extra ?? undefined) as ClairX | undefined) : extra[o.id]);
+  // (the opened alert found again in « Alertes en cours », `again` below: its own details)
+  const extraAgain = useRef<Record<number, ClairX>>({});
+  const xOf = (o: ParcelRow): ClairX | undefined => (o.seller ? ((o.extra ?? undefined) as ClairX | undefined) : (extra[o.id] ?? extraAgain.current[o.id]));
   const picked = rows.filter((o) => sel.has(clairKey(o)));
   const give = async (all: ParcelRow[], agentId: number | null) => {
     // « Désassigner » leaves the agency's alerts with it: the seller takes one back by giving it to one of his people
@@ -1137,7 +1139,25 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [dlg, setDlg] = useState<CDialog>(null);
-  const opened = rows.find((r) => parcelKey(r) === openKey) ?? null;
+  // The opened alert stays open when it leaves this list (the owner, 5 Dec 2026, a video: an agent called from a new alert,
+  // the call moved it to « Alertes en cours », and back from the call the alert was gone — no « Pas de réponse » to save).
+  // It shows its last known line until the agent closes it.
+  // Pilotix looks for it in « Alertes en cours » (fresh: its tries, its last call) and keeps it open there; an alert
+  // that left the alerts (Relivrer, Modifier, cancelled) closes as before.
+  const seen = useRef<ParcelRow | null>(null);
+  const found = rows.find((r) => parcelKey(r) === openKey) ?? null;
+  if (found) seen.current = found;
+  else if (!openKey || (seen.current && parcelKey(seen.current) !== openKey)) seen.current = null;
+  const lost = !found ? seen.current : null;
+  const again = useRpc(
+    'suivi.list',
+    { ...listIn, tab: 'alertes_encours', page: 1, pageSize: 20, q: lost?.ref ?? '' },
+    { enabled: !!lost && tab === 'alertes_new' },
+  );
+  const fresh = lost ? (((again.data?.rows ?? []) as ParcelRow[]).find((r) => parcelKey(r) === parcelKey(lost)) ?? null) : null;
+  if (again.data?.extra) extraAgain.current = again.data.extra as Record<number, ClairX>;
+  const looking = !!lost && tab === 'alertes_new' && (again.isPending || again.isFetching);
+  const opened = found ?? fresh ?? (looking ? lost : null);
   // « Alerte suivante »: the most urgent alert, taken (15 minutes) by this agent (as before)
   const [focus, setFocus] = useState<{ id: number; x: Extra | null; seller?: number } | null>(null);
   const [nexting, setNexting] = useState(false);
