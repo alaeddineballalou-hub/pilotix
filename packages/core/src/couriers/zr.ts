@@ -636,6 +636,16 @@ async function changeRequest(c: CourierCompany, i: ChangeInput, helpers: Helpers
   const cur = await http(c.name, url(c, `/parcels/${encodeURIComponent(i.item.extId || i.item.tracking)}`), { headers: h(c) });
   if (!cur?.id) throw new CourierError(`Colis ${i.item.tracking} introuvable chez ZR`);
   const parcelId = String(cur.id);
+  // « Domicile → Stop desk » for a parcel ZR already has at a pickup point (the owner, 5 Dec 2026, PX1658: ZR's
+  // « Confirmé au bureau » — the customer comes to the office — while Pilotix still said Domicile): ZR refuses any
+  // address for it (« … is set to 'Pickup Point' delivery. Please switch to 'Home' … »). Same office: nothing to ask
+  // ZR, Pilotix only follows it; another office: the request with that office (and its address).
+  const curType = String(cur.deliveryType?.name ?? cur.deliveryType?.value ?? cur.deliveryType ?? '').toLowerCase();
+  if (i.kind === 'delivery' && i.stopdesk && curType === 'pickup-point') {
+    const { hubId } = await changedPlace(c, i, helpers, p);
+    const curHub = String(cur.deliveryAddress?.hubId ?? cur.hubDeliveryId ?? '');
+    if (!hubId || hubId === curHub) return { extId: `direct:${parcelId}:${Date.now()}`, approved: true, direct: true };
+  }
   // A parcel ZR has not locked yet (not picked up) is changed DIRECTLY: ZR refuses a request for it
   // (« … is not in a locked state and can be modified directly »). Instant, and it uses none of the parcel's changes.
   if (cur.state?.isLocked === false) {

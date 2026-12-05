@@ -175,3 +175,22 @@ test('« Pas encore enlevé » never shown for a ZR parcel ZR already has (taken
   assert.equal(takenNotDirect({ kind: 'zr', taken_at: null }, info).direct, true, 'not taken yet: still direct');
   assert.equal(takenNotDirect({ kind: 'yalidine', taken_at: '2026-11-24T15:54:00Z' }, info).direct, true, 'other companies unchanged');
 });
+
+// ---------------------------------------------------------------- PX1658 (the owner, 5 Dec 2026): already at the office
+test('« Stop desk » for a parcel ZR already has at that office (« Confirmé au bureau »): nothing asked from ZR, done', async () => {
+  const calls: string[] = [];
+  globalThis.fetch = (async (u: string, o: any) => {
+    const m = `${o?.method ?? 'GET'} ${String(u).replace(/^.*\/api\/v1/, '')}`;
+    calls.push(m);
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+    if (m === 'GET /parcels/p-1') return json({ id: 'p-1', deliveryType: 'pickup-point', deliveryAddress: { hubId: 'h-1' }, state: { name: 'Confirmé au bureau', isLocked: true } });
+    if (m === 'POST /hubs/search') return json({ items: [{ id: 'h-1', name: 'Hub Mostaganem', isPickupPoint: true, address: { cityTerritoryId: 'c', districtTerritoryId: 'd' } }], hasNext: false, totalPages: 1 });
+    if (m.startsWith('POST /hubs/')) return json({ id: 'h-1', name: 'Hub Mostaganem', isPickupPoint: true, address: { cityTerritoryId: 'c', districtTerritoryId: 'd' } });
+    if (m === 'POST /parcel-modification-requests') return json({ detail: "Parcel p-1 is set to 'Pickup Point' delivery. Please switch to 'Home' if you want to set a delivery address." }, 400);
+    return json({});
+  }) as typeof fetch;
+  const r: any = await zr.change!(c, { item, kind: 'delivery', stopdesk: true, hubExtId: 'h-1' } as any, {} as any, { ...parcel, wilaya_id: 27, commune: 'Mesra' });
+  assert.equal(r.approved, true);
+  assert.equal(r.direct, true);
+  assert.ok(!calls.some((x) => x.includes('modification-requests') || x.startsWith('PATCH')), calls.join(' | '));
+});
