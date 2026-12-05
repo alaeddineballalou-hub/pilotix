@@ -33,7 +33,7 @@ const KIND_ICON: Record<ChangeKind, string> = { amount: 'coins', delivery: 'home
 const TONE: Record<Change['status'], string> = { pending: 't-warn', approved: 't-ok', refused: 't-bad', cancelled: 't-off', failed: 't-bad' };
 
 /** ZR's view of the parcel; one query shared by the block, the sheets and the order card. */
-export const useParcelInfo = (o: Order, on = true) => useRpc('parcel.info', { orderId: o.id }, { enabled: on && !!o.tracking && !!o.companyId, staleTime: 30_000, refetchInterval: (q) => q.state.data?.info?.delivery?.type === 'pickup-point' || q.state.data?.info?.delivery?.type === 'home' ? 30_000 : false });
+export const useParcelInfo = (o: Order, on = true) => useRpc('parcel.info', { orderId: o.id }, { enabled: on && !!o.tracking && !!o.companyId, staleTime: 30_000, refetchInterval: (q) => o.followStatus === 'alert' && q.state.data?.companyKind === 'zr' ? 30_000 : false });
 
 const placeOf = (t: T, v: Values) =>
   v.stopdesk ? `${t('suivi.courier.desk')} ${v.stopdeskName ?? ''}`.trim() : [t('suivi.courier.home'), [wilayaName(v.wilayaId ?? null), v.commune, v.address].filter(Boolean).join(', ')].filter(Boolean).join(' · ');

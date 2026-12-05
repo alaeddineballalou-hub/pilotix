@@ -593,7 +593,7 @@ export const parcelsProcs = {
     const o = await parcelOf(ctx.db, orderId);
     const changes = (await ctx.db.query(`${CHANGES_SQL} WHERE ch.order_id = $1 ORDER BY ch.created_at DESC`, [orderId])).map(toChange);
     const back = (await ctx.db.query('SELECT tracking, ext_id FROM parcel_returns WHERE order_id = $1', [orderId]))[0];
-    const base = { companyId: numOrNull(o.company_id), companyName: (o.company_name as string | null) ?? null, returnTracking: (back?.tracking as string | undefined) ?? null, changes, caps: capsOf(o) };
+    const base = { companyKind: (o.kind as CourierKind | null) ?? null, companyId: numOrNull(o.company_id), companyName: (o.company_name as string | null) ?? null, returnTracking: (back?.tracking as string | undefined) ?? null, changes, caps: capsOf(o) };
     if (!servesFrom(o)) return { ...base, supported: false, info: null as ParcelInfo | null, returnInfo: null as ReturnLeg | null, error: null as string | null };
     const returnInfo = back ? await returnLeg(ctx, o, back) : null;
     if (isDemo(ctx)) return { ...base, supported: true, info: takenNotDirect(o, await demoInfo(ctx.db, o)), returnInfo, error: null };

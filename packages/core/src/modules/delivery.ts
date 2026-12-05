@@ -463,14 +463,15 @@ export async function syncZrDestination(ctx: Ctx, companyId: number, orderId: nu
     if (!o || !SYNCABLE.includes(o.follow_status)) return false;
     // A pending address/delivery request has its own approval and application path.
     if ((await tx.query("SELECT 1 FROM parcel_changes WHERE order_id=$1 AND status='pending' AND kind IN ('delivery','address') LIMIT 1", [orderId])).length) return false;
-    let next: { stopdesk: boolean; deskId: number | null; wilaya: number; commune: string; address?: string; label: string };
+    let next: { stopdesk: boolean; deskId: number | null; wilaya: number; commune: string; communeCode: number | null; address?: string; label: string };
     if (dest.type === 'pickup-point') {
       if (!dest.hubId) return false;
       const desks = await tx.query('SELECT id, name, wilaya_id, commune FROM stopdesks WHERE company_id=$1 AND ext_id=$2', [companyId, dest.hubId]);
       if (desks.length !== 1 || !desks[0].wilaya_id) return false;
       const d = desks[0];
       if (o.is_stopdesk && num(o.stopdesk_id) === num(d.id)) return false;
-      next = { stopdesk: true, deskId: num(d.id), wilaya: num(d.wilaya_id), commune: d.commune ?? '', label: 'Stop desk ' + d.name };
+      const com = COMMUNE_LIST.filter((x) => x.wilaya === num(d.wilaya_id) && x.fr === d.commune);
+      next = { stopdesk: true, deskId: num(d.id), wilaya: num(d.wilaya_id), commune: d.commune ?? '', communeCode: com.length === 1 ? com[0].code : null, label: 'Stop desk ' + d.name };
     } else {
       if (!o.is_stopdesk || !dest.districtId || dest.street === null) return false;
       // Reverse the existing, verified commune link; no approximate name matching.
@@ -478,11 +479,11 @@ export async function syncZrDestination(ctx: Ctx, companyId: number, orderId: nu
       if (links.length !== 1) return false;
       const com = COMMUNE_LIST.find((x) => x.code === num(links[0].commune_code));
       if (!com) return false;
-      next = { stopdesk: false, deskId: null, wilaya: com.wilaya, commune: com.fr, address: dest.street, label: 'Domicile ' + com.fr };
+      next = { stopdesk: false, deskId: null, wilaya: com.wilaya, commune: com.fr, communeCode: com.code, address: dest.street, label: 'Domicile ' + com.fr };
     }
     await tx.query(`UPDATE orders SET is_stopdesk=$2, stopdesk_id=$3, wilaya_id=$4, commune=$5,
-      address=COALESCE($6,address), updated_at=now(), version=version+1 WHERE id=$1`,
-      [orderId, next.stopdesk, next.deskId, next.wilaya, next.commune, next.address ?? null]);
+      address=COALESCE($6,address), commune_code=$7, updated_at=now(), version=version+1 WHERE id=$1`,
+      [orderId, next.stopdesk, next.deskId, next.wilaya, next.commune, next.address ?? null, next.communeCode]);
     await addEvent(tx, orderId, null, 'edit', null, null, 'ZR : option de livraison modifiée chez le transporteur — ' + next.label);
     return true;
   });
