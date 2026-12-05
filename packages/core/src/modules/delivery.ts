@@ -3,7 +3,7 @@ import { duplicateMessage, precedingDuplicate } from './orderduplicates';
 // own livreurs and their round ("Ma tournée"). Courier APIs run on the server only (ctx.server.courier → couriers/index.ts);
 // in the browser preview every courier answer is simulated.
 import { sealDeep, sealString } from '../secretbox';
-import { CALL_TEAM, CONF_CONFIRMED, COURIER_KINDS, courierCardOf, CourierKind, DELIVERY_TEAM, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, isLivreurOnly, itemsKey, normalizePhone, Order, ORDER_TEAM, PARCEL_TEAM, Session, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE, SUB_TAKEN_UNSCANNED, SUIVI_MANAGERS, wilayaAndOld, WILAYAS } from '@pilotix/shared';
+import { CALL_TEAM, COMMUNE_LIST, CONF_CONFIRMED, COURIER_KINDS, courierCardOf, CourierKind, DELIVERY_TEAM, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, isLivreurOnly, itemsKey, normalizePhone, Order, ORDER_TEAM, PARCEL_TEAM, Session, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE, SUB_TAKEN_UNSCANNED, SUIVI_MANAGERS, wilayaAndOld, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { ADAPTERS } from '../couriers/adapters';
 import { DEFAULT_TEMPLATE, PLACEHOLDERS, checkTemplate, custom } from '../couriers/custom';
@@ -454,6 +454,40 @@ async function watchedParcels(ctx: Ctx, c: CompanyRow, onlyIds?: number[]) {
   return rows;
 }
 
+/** Reconcile only verified ZR delivery destinations. No agent action, COD change or alert resolution is invented. */
+export async function syncZrDestination(ctx: Ctx, companyId: number, orderId: number, tracking: string, extId: string | null, dest: NonNullable<TrackResult['destination']>): Promise<boolean> {
+  return ctx.db.tx(async (tx) => {
+    const o = (await tx.query(`SELECT id, is_stopdesk, stopdesk_id, wilaya_id, commune, follow_status
+      FROM orders WHERE id=$1 AND company_id=$2 AND tracking=$3 AND ext_id IS NOT DISTINCT FROM $4 FOR UPDATE`,
+      [orderId, companyId, tracking, extId]))[0];
+    if (!o || !SYNCABLE.includes(o.follow_status)) return false;
+    // A pending address/delivery request has its own approval and application path.
+    if ((await tx.query("SELECT 1 FROM parcel_changes WHERE order_id=$1 AND status='pending' AND kind IN ('delivery','address') LIMIT 1", [orderId])).length) return false;
+    let next: { stopdesk: boolean; deskId: number | null; wilaya: number; commune: string; address?: string; label: string };
+    if (dest.type === 'pickup-point') {
+      if (!dest.hubId) return false;
+      const desks = await tx.query('SELECT id, name, wilaya_id, commune FROM stopdesks WHERE company_id=$1 AND ext_id=$2', [companyId, dest.hubId]);
+      if (desks.length !== 1 || !desks[0].wilaya_id) return false;
+      const d = desks[0];
+      if (o.is_stopdesk && num(o.stopdesk_id) === num(d.id)) return false;
+      next = { stopdesk: true, deskId: num(d.id), wilaya: num(d.wilaya_id), commune: d.commune ?? '', label: 'Stop desk ' + d.name };
+    } else {
+      if (!o.is_stopdesk || !dest.districtId || dest.street === null) return false;
+      // Reverse the existing, verified commune link; no approximate name matching.
+      const links = await tx.query("SELECT commune_code FROM courier_communes WHERE company_id=$1 AND ext_id=$2 AND state='ok'", [companyId, dest.districtId]);
+      if (links.length !== 1) return false;
+      const com = COMMUNE_LIST.find((x) => x.code === num(links[0].commune_code));
+      if (!com) return false;
+      next = { stopdesk: false, deskId: null, wilaya: com.wilaya, commune: com.fr, address: dest.street, label: 'Domicile ' + com.fr };
+    }
+    await tx.query(`UPDATE orders SET is_stopdesk=$2, stopdesk_id=$3, wilaya_id=$4, commune=$5,
+      address=COALESCE($6,address), updated_at=now(), version=version+1 WHERE id=$1`,
+      [orderId, next.stopdesk, next.deskId, next.wilaya, next.commune, next.address ?? null]);
+    await addEvent(tx, orderId, null, 'edit', null, null, 'ZR : option de livraison modifiée chez le transporteur — ' + next.label);
+    return true;
+  });
+}
+
 /** `full`: the sync every 30 minutes (not the fast one every 5): it also reads, in turn, the finished parcels the company
  *  has not paid yet (WATCH_SQL); a webhook or a single parcel (`onlyIds`) reads them at once. */
 /** `by`: the person who asked this read (« J’ai fait le swap dans ZR »): a swap seen now is his (« Sauvée par », his pay) */
@@ -568,6 +602,7 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
         continue;
       }
     }
+    if (c.kind === 'zr' && a.destination && !endedIds.has(a.id) && !watchIds.has(a.id) && await syncZrDestination(ctx, c.id, a.id, p.tracking, p.ext_id ?? null, a.destination)) changed++;
     // The scenario picker supplies an already mapped status; ordinary sync still honors the shop's courier mapping.
     let to = scenario ?? resolveStatus(defaults, c.statusMap, a, ADAPTERS[c.kind]?.situations);
     // what the company charges for it (its prices, the weight it counted): counted instead of the price list
@@ -1720,9 +1755,9 @@ export const deliveryProcs = {
   /** Asks every courier with an API for the status of its parcels on the road and updates them. */
   'delivery.sync': proc([...PARCEL_TEAM], z.object({ companyId: id.optional(), fast: z.boolean().optional(), oldNotes: z.boolean().optional() }), async (ctx, i) => {
     // fast (every 5 minutes): the companies that tell Pilotix themselves (webhook on) are left to their webhook and
-    // checked only in the full sync (every 30 minutes), in case a call was lost
+    // checked only in the full sync (every 30 minutes), except ZR: its status webhook may miss delivery-option-only changes.
     const list = (await companies(ctx.db)).filter(
-      (c) => c.active && KINDS[c.kind]?.api && c.hasKeys && (!i.companyId || c.id === i.companyId) && !(i.fast && String((c.settings as any).webhook_id ?? '')),
+      (c) => c.active && KINDS[c.kind]?.api && c.hasKeys && (!i.companyId || c.id === i.companyId) && !(i.fast && c.kind !== 'zr' && String((c.settings as any).webhook_id ?? '')),
     );
     const out: { company: string; checked: number; changed: number; failed?: number; errors?: { ref: string; error: string }[]; error?: string }[] = [];
     for (const c of list) {
