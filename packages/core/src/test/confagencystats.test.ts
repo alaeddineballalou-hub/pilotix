@@ -137,6 +137,12 @@ test('an agency’s chief and chefs d’équipe: Nouvelles, En cours and Confirm
   const ecOran: any = await call('confirmation.enCours', inOran(chief), {});
   assert.equal(ecOran.live.inProgress, 1);
   assert.equal(ecOran.agency, true);
+  // each agent's orders in En cours, in the chief's and in a chef d'équipe's table (the owner, 4–5 Dec 2026)
+  const ecLine = (x: any, id: number) => x.agents.find((a: any) => a.id === id)?.inProgress;
+  for (const view of [ec, ecOran, await call('confirmation.enCours', inOran(hakim), {}) as any]) {
+    assert.equal(ecLine(view, raniaAg.id), 1, 'Rania: 1 order in En cours');
+    assert.equal(view.agents.reduce((n: number, a: any) => n + a.inProgress, 0), 1);
+  }
 
   // ---- Confirmées: per agent (each once), per seller, per product (named with its seller), one agent
   const KF = { per: '30', basis: 'created' } as const;

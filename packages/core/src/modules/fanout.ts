@@ -376,7 +376,8 @@ export const EC_FAN: Fan = {
       today,
       prev: addUp(outs.map((o) => o.prev), EC_SUM),
       live,
-      agents: addAgents(parts, [...EC_SUM, 'late'], 'calls'),
+      // each agent's orders in En cours too, added up over the sellers (the owner, 5 Dec 2026)
+      agents: addAgents(parts, [...EC_SUM, 'late', 'inProgress'], 'calls'),
       agentsTotal: addUp(outs.map((o) => o.agentsTotal), EC_SUM),
       director: false,
       team: null,
