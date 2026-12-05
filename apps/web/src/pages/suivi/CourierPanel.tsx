@@ -33,7 +33,7 @@ const KIND_ICON: Record<ChangeKind, string> = { amount: 'coins', delivery: 'home
 const TONE: Record<Change['status'], string> = { pending: 't-warn', approved: 't-ok', refused: 't-bad', cancelled: 't-off', failed: 't-bad' };
 
 /** ZR's view of the parcel; one query shared by the block, the sheets and the order card. */
-export const useParcelInfo = (o: Order, on = true) => useRpc('parcel.info', { orderId: o.id }, { enabled: on && !!o.tracking && !!o.companyId, staleTime: 30_000 });
+export const useParcelInfo = (o: Order, on = true) => useRpc('parcel.info', { orderId: o.id }, { enabled: on && !!o.tracking && !!o.companyId, staleTime: 30_000, refetchInterval: (q) => o.followStatus === 'alert' && q.state.data?.companyKind === 'zr' ? 30_000 : false });
 
 const placeOf = (t: T, v: Values) =>
   v.stopdesk ? `${t('suivi.courier.desk')} ${v.stopdeskName ?? ''}`.trim() : [t('suivi.courier.home'), [wilayaName(v.wilayaId ?? null), v.commune, v.address].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
@@ -99,7 +99,7 @@ function useChangeForm(o: Order, d: Info, initial: ChangeKind | null | undefined
   const [kind, setKind] = useState<ChangeKind>(() => (initial && !off(initial) ? initial : KINDS.find((k) => !off(k)) ?? 'phone'));
   const [amount, setAmount] = useState(String(o.total));
   const [priceToo, setPriceToo] = useState(priceShown);
-  const [desk, setDesk] = useState(!o.isStopdesk);
+  const [desk, setDesk] = useState(!(info.delivery.type === 'pickup-point' ? true : info.delivery.type === 'home' ? false : o.isStopdesk));
   const [w, setW] = useState(o.wilayaId);
   const [commune, setCommune] = useState(o.commune ?? '');
   const [address, setAddress] = useState(o.address ?? '');
@@ -200,7 +200,7 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
       )}
       {kind === 'delivery' && (
         <>
-          <p className="muted small">{t('suivi.courier.nowPlace', { v: o.isStopdesk ? t('suivi.courier.desk') : t('suivi.courier.home') })}</p>
+          <p className="muted small">{t('suivi.courier.nowPlace', { v: (info.delivery.type === 'pickup-point' ? true : info.delivery.type === 'home' ? false : o.isStopdesk) ? t('suivi.courier.desk') : t('suivi.courier.home') })}{info.delivery.type === 'pickup-point' && info.delivery.hub ? ` · ${info.delivery.hub}` : ''}</p>
           <div className="pxz-seg">
             <button type="button" className={f.desk ? 'on' : ''} onClick={() => f.setDesk(true)}>
               {t('suivi.courier.toDesk')}
@@ -325,7 +325,7 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
   const { info, name, kind } = f;
   const hub = info.delivery.hub;
   const nowOf = (k: ChangeKind) =>
-    k === 'amount' ? da(o.total) : k === 'phone' ? o.phone : k === 'delivery' ? (o.isStopdesk ? `${t('suivi.courier.desk')}${hub ? ` · ${hub}` : ''}` : t('suivi.courier.home')) : [wilayaName(o.wilayaId), o.commune].filter(Boolean).join(', ');
+    k === 'amount' ? da(o.total) : k === 'phone' ? o.phone : k === 'delivery' ? ((info.delivery.type === 'pickup-point' ? true : info.delivery.type === 'home' ? false : o.isStopdesk) ? `${t('suivi.courier.desk')}${hub ? ` · ${hub}` : ''}` : t('suivi.courier.home')) : [wilayaName(o.wilayaId), o.commune].filter(Boolean).join(', ');
   const diff = f.amountOk ? Math.round(f.amt) - o.total : 0;
   const delta = f.priceChanges ? diff < 0 ? <em>−{da(-diff)}</em> : <em className="up">+{da(diff)}</em> : null;
   const priceAfter = f.priceChanges && kind !== 'amount' ? ` · ${da(Math.round(f.amt))}` : '';

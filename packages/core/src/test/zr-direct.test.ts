@@ -194,3 +194,29 @@ test('« Stop desk » for a parcel ZR already has at that office (« Confirmé a
   assert.equal(r.direct, true);
   assert.ok(!calls.some((x) => x.includes('modification-requests') || x.startsWith('PATCH')), calls.join(' | '));
 });
+
+test('already pickup-point at selected hub, changed COD is sent as amount only and not silently approved', async () => {
+  const bodies: any[] = [];
+  globalThis.fetch = (async (u: string, o: any) => {
+    const m = `${o?.method ?? 'GET'} ${String(u).replace(/^.*\/api\/v1/, '')}`;
+    if (m === 'GET /parcels/p-1') return new Response(JSON.stringify({ id: 'p-1', amount: 3200, deliveryType: { name: 'Pickup Point' }, deliveryAddress: { hubId: 'h-1' }, state: { isLocked: true } }), { status: 200 });
+    if (m === 'POST /parcel-modification-requests') {
+      bodies.push(JSON.parse(o.body));
+      return new Response(JSON.stringify({ id: 'req-cod' }), { status: 200 });
+    }
+    throw Error('Unexpected request: ' + m);
+  }) as typeof fetch;
+  const r = await zr.change!(c, { item, kind: 'delivery', stopdesk: true, hubExtId: 'h-1', amount: 3000 }, {} as any, parcel);
+  assert.equal(r.approved, null);
+  assert.equal(r.extId, 'req-cod');
+  assert.deepEqual(bodies, [{ parcelId: 'p-1', amount: 3000 }]);
+});
+
+test('tracking reports ZR delivery option and actual destination hub even if state did not change', async () => {
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    id: 'p-1', state: { name: 'Confirmé au bureau' },
+    deliveryType: { name: 'Pickup Point' }, deliveryAddress: { hubId: 'actual-desk', districtTerritoryId: 'd1' }, lastLocationHubId: 'sorting-hub'
+  }), { status: 200 })) as typeof fetch;
+  const [r] = await zr.track(c, [item]);
+  assert.deepEqual(r.destination, { type: 'pickup-point', hubId: 'actual-desk', districtId: 'd1', street: null });
+});

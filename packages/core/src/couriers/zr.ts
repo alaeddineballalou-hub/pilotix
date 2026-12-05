@@ -601,7 +601,7 @@ async function parcelInfo(c: CourierCompany, it: TrackItem, o: { office?: boolea
     phoneChanges: n(p?.phoneChangeCount),
     phoneChangeLimit: n(p?.applicablePhoneChangeThreshold),
     phoneChangePrice: n(p?.phoneChangePrice),
-    delivery: { type: word(p?.deliveryType), hub: a.hubName ?? null, city: a.city ?? null, district: a.district ?? null, street: a.street ?? null },
+    delivery: { type: zrDeliveryType(p?.deliveryType) ?? word(p?.deliveryType), hub: a.hubName ?? null, city: a.city ?? null, district: a.district ?? null, street: a.street ?? null },
     amount: n(p?.amount),
     deliveryPrice: n(p?.deliveryPrice),
     returnPrice: n(p?.returnPrice),
@@ -630,6 +630,21 @@ async function parcelInfo(c: CourierCompany, it: TrackItem, o: { office?: boolea
   };
 }
 
+/** Normalize ZR's actual delivery mode; never infer it from a workflow status or sorting hub. */
+export function zrDeliveryType(value: any): 'home' | 'pickup-point' | null {
+  const raw = String(value?.value ?? value?.name ?? value ?? '').toLowerCase().trim().replace(/[ _]+/g, '-');
+  return raw === 'home' ? 'home' : raw === 'pickup-point' ? 'pickup-point' : null;
+}
+function zrDestination(p: any) {
+  const type = zrDeliveryType(p?.deliveryType);
+  if (!type) return undefined;
+  const a = p.deliveryAddress ?? {};
+  const id = a.hubId ?? p.hubId ?? p.hubDeliveryId;
+  return { type, hubId: type === 'pickup-point' && id ? String(id) : null,
+    districtId: a.districtTerritoryId ? String(a.districtTerritoryId) : null,
+    street: typeof a.street === 'string' ? a.street : null };
+}
+
 // ---------------------------------------------------------------- modification requests (demandes de modification)
 async function changeRequest(c: CourierCompany, i: ChangeInput, helpers: Helpers, p: Parcel | null) {
   needKeys(c, 'api_key', 'tenant');
@@ -640,11 +655,16 @@ async function changeRequest(c: CourierCompany, i: ChangeInput, helpers: Helpers
   // « Confirmé au bureau » — the customer comes to the office — while Pilotix still said Domicile): ZR refuses any
   // address for it (« … is set to 'Pickup Point' delivery. Please switch to 'Home' … »). Same office: nothing to ask
   // ZR, Pilotix only follows it; another office: the request with that office (and its address).
-  const curType = String(cur.deliveryType?.name ?? cur.deliveryType?.value ?? cur.deliveryType ?? '').toLowerCase();
+  const curType = zrDeliveryType(cur.deliveryType);
   if (i.kind === 'delivery' && i.stopdesk && curType === 'pickup-point') {
-    const { hubId } = await changedPlace(c, i, helpers, p);
-    const curHub = String(cur.deliveryAddress?.hubId ?? cur.hubDeliveryId ?? '');
-    if (!hubId || hubId === curHub) return { extId: `direct:${parcelId}:${Date.now()}`, approved: true, direct: true };
+    const curHub = zrDestination(cur)?.hubId;
+    if (i.hubExtId && curHub === i.hubExtId) {
+      // The place is already correct. Never silently approve a requested COD change.
+      if (i.amount == null || (cur.amount != null && Number(cur.amount) === Math.round(i.amount)))
+        return { extId: `direct:${parcelId}:${Date.now()}`, approved: true, direct: true, synced: true };
+      // Process a changed amount as an amount-only operation, with the usual locked-state fallback.
+      i = { ...i, kind: 'amount' };
+    }
   }
   // A parcel ZR has not locked yet (not picked up) is changed DIRECTLY: ZR refuses a request for it
   // (« … is not in a locked state and can be modified directly »). Instant, and it uses none of the parcel's changes.
@@ -696,15 +716,16 @@ async function changeDirect(c: CourierCompany, i: ChangeInput, helpers: Helpers,
     await at('amount', { parcelId, amount: Math.round(i.amount) });
   } else {
     const { next, hubId, address } = await changedPlace(c, i, helpers, p);
-    await at('deliveryAddress', { parcelId, deliveryAddress: address, ...(hubId ? { hubId } : {}) });
-    if (i.amount != null && i.amount >= 0) await at('amount', { parcelId, amount: Math.round(i.amount) });
+    await at('deliveryAddress', { parcelId, deliveryAddress: address, ...(i.kind === 'delivery' ? { deliveryType: next.is_stopdesk ? 'pickup-point' : 'home' } : {}), ...(hubId ? { hubId } : {}) });
     if (i.kind === 'delivery') {
       // Domicile ↔ Stop desk: checked on ZR's side, never shown as done when ZR kept the old type
       const want = next.is_stopdesk ? 'pickup-point' : 'home';
       const after = await http(c.name, url(c, `/parcels/${encodeURIComponent(parcelId)}`), { headers: h(c) }).catch(() => null);
-      const got = String(after?.deliveryType?.name ?? after?.deliveryType ?? '').toLowerCase();
-      if (got && got !== want) throw new CourierError(`ZR a changé l’adresse mais pas le type de livraison (${got}). Supprimez le colis et renvoyez-le, ou changez-le après l’enlèvement.`);
+      const got = zrDeliveryType(after?.deliveryType);
+      if (got !== want || (hubId && zrDestination(after)?.hubId !== hubId))
+        throw new CourierError('ZR n’a pas confirmé le nouveau type de livraison ou bureau. Vérifiez le colis chez ZR avant de réessayer.');
     }
+    if (i.amount != null && i.amount >= 0) await at('amount', { parcelId, amount: Math.round(i.amount) });
   }
   return { extId: `direct:${parcelId}:${Date.now()}`, approved: true, direct: true };
 }
@@ -724,14 +745,16 @@ async function changeByRequest(c: CourierCompany, i: ChangeInput, helpers: Helpe
   }
   const a = cur.deliveryAddress ?? {};
   const current = { cityTerritoryId: a.cityTerritoryId, districtTerritoryId: a.districtTerritoryId, street: cut(a.street || a.district || '-', 200) };
-  const body: Record<string, unknown> = { parcelId, deliveryAddress: current };
+  const body: Record<string, unknown> = { parcelId, ...(zrDeliveryType(cur.deliveryType) === 'pickup-point' ? {} : { deliveryAddress: current }) };
   if (i.kind === 'amount') {
     if (i.amount == null || !(i.amount >= 0)) throw new CourierError('Le nouveau montant manque');
     body.amount = Math.round(i.amount);
   } else {
     // the new place: a stop desk (its hub) or a home address, as for a new parcel
     const { next, hubId, address } = await changedPlace(c, i, helpers, p);
-    body.deliveryAddress = address;
+    // A pickup-point parcel must not receive a home address when changing its bureau.
+    if (next.is_stopdesk && zrDeliveryType(cur.deliveryType) === 'pickup-point') delete body.deliveryAddress;
+    else body.deliveryAddress = address;
     body.deliveryType = next.is_stopdesk ? 'pickup-point' : 'home';
     if (hubId) body.hubId = hubId;
     // the amount can change with the place (another fee, a discount agreed with the customer)
@@ -1087,7 +1110,7 @@ export const zr: CourierAdapter = {
       if (!key) continue;
       const situation = r.situation && (r.situation.name || r.situation.description);
       const mapped = STATUSES[key];
-      out.push({ id: it.id, key, status: (r.state.description || key) + (situation ? ` · ${situation}` : ''), at: r.lastStateUpdateAt ?? null, mapped: r.isReturn && mapped !== 'returned' ? ('returning' as const) : undefined, costs: costsOf(r), ...swapSeen(r), ...zrSwapOk(r) });
+      out.push({ id: it.id, key, status: (r.state.description || key) + (situation ? ` · ${situation}` : ''), at: r.lastStateUpdateAt ?? null, mapped: r.isReturn && mapped !== 'returned' ? ('returning' as const) : undefined, costs: costsOf(r), ...swapSeen(r), ...zrSwapOk(r), ...(zrDestination(r) ? { destination: zrDestination(r) } : {}) });
     }
     return out;
   },

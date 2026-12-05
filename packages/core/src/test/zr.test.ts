@@ -317,3 +317,37 @@ test('payment request: another date, or withdrawn (preview)', async () => {
   await call('caisse.payRequestCancel', admin, { id: Number(r.id) });
   assert.equal((await db.query('SELECT count(*)::int AS n FROM courier_pay_requests WHERE company_id = $1', [zr]))[0].n, 0);
 });
+
+test('ZR external destination change on an alert is synchronized once, without changing COD or alert status', async () => {
+  const { syncZrDestination } = await import('../modules/delivery');
+  const zr = await companyId('zr');
+  const [oid] = await handedToZr(1);
+  await db.query("UPDATE orders SET follow_status='alert', is_stopdesk=false, stopdesk_id=NULL WHERE id=$1", [oid]);
+  const old = (await db.query('SELECT tracking, ext_id, total, wilaya_id FROM orders WHERE id=$1', [oid]))[0];
+  const sd = (await db.query("INSERT INTO stopdesks (company_id,wilaya_id,commune,name,address,ext_id) VALUES ($1,$2,'Centre','ZR Sync Test','Rue 1','external-sync-test-desk') RETURNING id", [zr, old.wilaya_id]))[0];
+  const ctx = await as(EMAILS.admin);
+  const dest = { type: 'pickup-point' as const, hubId: 'external-sync-test-desk', districtId: null, street: null };
+  assert.equal(await syncZrDestination(ctx,zr,oid,old.tracking,old.ext_id ?? null,dest), true);
+  assert.equal(await syncZrDestination(ctx,zr,oid,old.tracking,old.ext_id ?? null,dest), false);
+  const after = (await db.query('SELECT is_stopdesk,stopdesk_id,total,follow_status FROM orders WHERE id=$1',[oid]))[0];
+  assert.equal(after.is_stopdesk,true);
+  assert.equal(Number(after.stopdesk_id),Number(sd.id));
+  assert.equal(Number(after.total),Number(old.total));
+  assert.equal(after.follow_status,'alert');
+  const ev = await db.query("SELECT user_id FROM order_events WHERE order_id=$1 AND note LIKE 'ZR : option de livraison modifiée%'",[oid]);
+  assert.equal(ev.length,1);
+  assert.equal(ev[0].user_id,null);
+  // A carrier response with an unknown destination must not overwrite a verified one.
+  assert.equal(await syncZrDestination(ctx,zr,oid,old.tracking,old.ext_id ?? null,{ ...dest, hubId: 'unknown' }), false);
+  const { COMMUNE_LIST } = await import('@pilotix/shared');
+  const com = COMMUNE_LIST.find((x) => x.wilaya === 16 && x.fr === 'Hydra') ?? COMMUNE_LIST.find((x) => x.wilaya === 16)!;
+  await db.query("INSERT INTO courier_communes (company_id,commune_code,wilaya_id,state,ext_id,ext_name) VALUES ($1,$2,$3,'ok','external-sync-test-home',$4) ON CONFLICT (company_id,commune_code) DO UPDATE SET state='ok',ext_id=EXCLUDED.ext_id,ext_name=EXCLUDED.ext_name",[zr,com.code,com.wilaya,com.fr]);
+  assert.equal(await syncZrDestination(ctx,zr,oid,old.tracking,old.ext_id ?? null,{type:'home',hubId:null,districtId:'external-sync-test-home',street:'Rue test'}), true);
+  const home = (await db.query('SELECT is_stopdesk,stopdesk_id,commune_code,address,total,follow_status FROM orders WHERE id=$1',[oid]))[0];
+  assert.equal(home.is_stopdesk,false);
+  assert.equal(home.stopdesk_id,null);
+  assert.equal(Number(home.commune_code),com.code);
+  assert.equal(home.address,'Rue test');
+  assert.equal(Number(home.total),Number(old.total));
+  assert.equal(home.follow_status,'alert');
+});

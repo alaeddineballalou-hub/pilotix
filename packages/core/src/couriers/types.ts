@@ -119,6 +119,8 @@ export interface TrackResult {
   /** the courier's own « can this parcel be swapped now » (ZR: its « swap.isEligibleForSwap »); absent: it does not say.
    *  Kept on the order (ext_swap_ok): Suivi › Swap follows it (shared/swap.ts › swapWayOf). */
   swapOk?: boolean;
+  /** ZR's actual delivery destination, not its last physical location. */
+  destination?: { type: 'home' | 'pickup-point'; hubId: string | null; districtId: string | null; street: string | null };
 }
 
 /** A swap the courier made (in its own space, or by its API), as its parcel says now. */
@@ -465,7 +467,7 @@ export interface CourierAdapter {
   /** The parcel's past statuses with their times, oldest first (to write the courier's own words in old history lines). */
   steps?(c: CourierCompany, item: TrackItem): Promise<CourierStep[]>;
   /** Modification requests (price, home / stop desk, address, phone) and their answers. */
-  change?(c: CourierCompany, i: ChangeInput, h: Helpers, p: Parcel | null): Promise<{ extId: string; approved: boolean | null; direct?: boolean }>;
+  change?(c: CourierCompany, i: ChangeInput, h: Helpers, p: Parcel | null): Promise<{ extId: string; approved: boolean | null; direct?: boolean; synced?: boolean }>;
   changeStates?(c: CourierCompany, extIds: string[]): Promise<ChangeState[]>;
   /** withdraws a modification request the courier has not answered yet */
   changeCancel?(c: CourierCompany, extId: string): Promise<void>;

@@ -229,7 +229,9 @@ export function OfficeBox({ o, x }: { o: Order; x?: PExtra }) {
   if (!zr || !OFFICE_WHEN.includes(o.followStatus ?? '')) return null;
   const office = info?.office && (info.office.name || info.office.phones.length) ? info.office : null;
   const lv = info?.livreur && livreurInBox(o, x) ? info.livreur : null;
-  if (!office && !lv) return null;
+  const destination = info?.delivery;
+  const actualPlace = destination?.type === 'pickup-point' || destination?.type === 'home' ? destination : null;
+  if (!office && !lv && !actualPlace) return null;
   const co = o.companyName || '';
   const first = office?.phones[0];
   const call = office ? t('suivi.clair.officeCall', { name: office.name || co, phone: first ?? '' }) : '';
@@ -240,6 +242,16 @@ export function OfficeBox({ o, x }: { o: Order; x?: PExtra }) {
   const lvHub = lv?.hub?.trim() && !sameName(lv.hub, office?.name) ? lv.hub.trim() : null;
   return (
     <div className="svc-office">
+      {actualPlace && (
+        <div className="svc-orow">
+          <span className="svc-office-ic" aria-hidden="true"><Icon name="mappin" /></span>
+          <span className="svc-office-tx">
+            <small>{t('suivi.col.delivery')} · {co}</small>
+            <b>{actualPlace.type === 'pickup-point' ? t('suivi.courier.desk') : t('suivi.courier.home')}</b>
+            <span dir="auto">{actualPlace.type === 'pickup-point' ? actualPlace.hub || [actualPlace.district, actualPlace.city].filter(Boolean).join(', ') : [actualPlace.district, actualPlace.city, actualPlace.street].filter(Boolean).join(', ')}</span>
+          </span>
+        </div>
+      )}
       {office && (
         <div className="svc-orow">
           <span className="svc-office-ic" aria-hidden="true">
