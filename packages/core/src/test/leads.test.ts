@@ -198,7 +198,8 @@ function fakeServer(leads: Record<string, MetaLead>, o: { refuse?: boolean } = {
 }
 const metaLead = (id: string, formId: string, phone: string, extra: Partial<MetaLead> = {}): MetaLead => ({
   id,
-  createdTime: '2026-11-05T09:12:00+0000',
+  // an hour ago (a fixed day was 30 days old on 5 Dec 2026: the waiting leads past 30 days are left, runWaiting)
+  createdTime: new Date(Date.now() - 3_600_000).toISOString().replace(/\.\d{3}Z$/, '+0000'),
   formId,
   adId: '238400009',
   adName: 'Écharpe – vidéo',
