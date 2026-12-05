@@ -4,6 +4,7 @@ import { CANCEL_REASONS, whyOk, communeLabel, communeListOf, communeSearchText, 
 import { useQueryClient } from '@tanstack/react-query';
 import { rpc } from '../../lib/backend';
 import { defaultNext, useBarSlot } from './shared';
+import { orderSaveAction } from './orderSave';
 import { AttemptMessageLock, finalAttempt, messageAttempt, type OpenedMessage } from './AttemptMessage';
 import { WhyBox } from './WhyBox';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -123,8 +124,6 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
   const [cAddr, setCAddr] = useState(order.address ?? '');
   /** the status picked in "Changer le statut": applied only with Enregistrer */
   const [pend, setPend] = useState<Pend | null>(null);
-  /** Enregistrer needs a new status: a status picked in the menu that differs from the current one (another call attempt always counts) */
-  const canSave = !!pend && (pend.status === 'try' || pend.status !== order.confStatus);
   useEffect(() => setPend(null), [order.id, order.confStatus, order.version]);
   useEffect(() => {
     setDisc(Math.max(0, order.discount - (order.promoDiscount ?? 0)));
@@ -187,6 +186,8 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
   const coChanged = !desk && co !== order.companyId;
   const codeChanged = code.trim() !== (order.promoCode ?? '');
   const dirty = key(L) !== key(initial) || fee !== order.deliveryFee || disc !== Math.max(0, order.discount - (order.promoDiscount ?? 0)) || codeChanged || geoChanged || clientChanged || desk !== order.isStopdesk || (desk && deskId !== order.stopdeskId) || coChanged;
+  const saveAction = orderSaveAction(order.confStatus, pend?.status, editable, dirty);
+  const canSave = saveAction !== null;
   /** another wilaya: pick its commune, forget a bureau of the old one, and take that wilaya's price from the grid */
   const pickWilaya = (w: number) => {
     setGeoPick(null);
@@ -383,7 +384,7 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
   const sansStock = !blockedNow && !!C && C.canConfirm && C.noStock;
   const stillNoStock = sansStock && order.confStatus === 'no_stock';
   const cartBody = L.map((l) => ({ productId: l.productId, variantId: l.variantId, qty: l.qty, unitPrice: l.unitPrice, isUpsell: l.isUpsell, ...(l.forProductId ? { forProductId: l.forProductId } : {}) }));
-  /** Saves the cart and the delivery when they changed (before any status change). Returns false when it could not. */
+  /** Validates and saves order edits, on their own or before a status change. */
   const saveFirst = async (): Promise<boolean> => {
     if (!L.length) return setErr(t('confirmation.d.keepOne')), false;
     if (!pendingAbandoned && desk && !deskId) return setErr(t('confirmation.dl.needDesk')), setPicker(true), false;
@@ -423,6 +424,22 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
     } finally {
       setBusy(false);
     }
+  };
+  const saveEdits = async () => {
+    setErr('');
+    setBusy(true);
+    try {
+      if (await saveFirst()) await qc.invalidateQueries();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () => {
+    if (busy) return;
+    if (saveAction === 'status' && pend) return run(pend.fn, pend.ok, pend.tone, pend.status !== 'busy' || freshTry(order));
+    if (saveAction === 'edits') return saveEdits();
   };
   // a « Risqué » customer: the agent reads why first, and chooses
   // « Doublon »: the agent compares the orders and chooses in its window (it confirms there)
@@ -836,7 +853,7 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
           className={`qd6-savebtn ${canSave ? 'on' : ''}`}
           disabled={busy || !canSave}
           title={canSave ? undefined : t('confirmation.d6.pickStatus')}
-          onClick={() => pend && run(pend.fn, pend.ok, pend.tone, pend.status !== 'busy' || freshTry(order))}
+          onClick={save}
         >
           <Icon name="check" />
           {t('common.save')}
