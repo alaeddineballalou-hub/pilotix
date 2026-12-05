@@ -916,7 +916,7 @@
     "curWork": "En cours",
     "relivrer": "Relivrer",
     "cancel": "Annuler",
-    "cancelLocked": "Appelez d’abord le client : « Annuler » s’ouvre après 1 appel enregistré.",
+    "cancelLocked": "Appelez d’abord le client ou écrivez une note équipe : « Annuler » s’ouvre après 1 appel enregistré ou une note équipe.",
     "modify": "Modifier",
     "mod": {
       "address": "Adresse / commune",

@@ -916,7 +916,7 @@
     "curWork": "In progress",
     "relivrer": "Deliver again",
     "cancel": "Cancel",
-    "cancelLocked": "Call the customer first: « Cancel » opens after 1 saved call.",
+    "cancelLocked": "Call the customer first or write a team note: « Cancel » opens after 1 saved call or a team note.",
     "modify": "Change",
     "mod": {
       "address": "Address / commune",

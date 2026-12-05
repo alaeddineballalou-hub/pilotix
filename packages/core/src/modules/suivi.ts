@@ -545,8 +545,24 @@ export async function alertCalls(db: Db, ids: number[]): Promise<Map<number, num
  * — the server refuses it before, whatever the page shows. The last « Pas de réponse » cancels by itself: not this way.
  */
 export async function callFirst(db: Db, o: Pick<Order, 'id' | 'ref'>): Promise<void> {
-  if (((await alertCalls(db, [o.id])).get(o.id) ?? 0) > 0) return;
-  throw bad(`${o.ref} : appelez d’abord le client — « Annuler » s’ouvre après au moins 1 appel enregistré dans Pilotix (le bouton d’appel, « Pas de réponse » ou « Occupé »)`);
+  if (((await alertCalls(db, [o.id])).get(o.id) ?? 0) > 0 || (await teamNoted(db, [o.id])).has(o.id)) return;
+  throw bad(`${o.ref} : appelez d’abord le client ou écrivez une note équipe — « Annuler » s’ouvre après au moins 1 appel enregistré dans Pilotix (le bouton d’appel, « Pas de réponse » ou « Occupé ») ou une note équipe`);
+}
+
+/**
+ * The alerts with a « Note équipe » written by a person since the parcel last became one (the owner, 5 Dec 2026, his
+ * « 2 » to « a team note like this one is enough to cancel »: the livreur already reached the customer, who refused —
+ * « client impolie … elle a refusé la commande 05/12 »). « Annuler » opens then too, as after a call.
+ */
+export async function teamNoted(db: Db, ids: number[]): Promise<Set<number>> {
+  if (!ids.length) return new Set();
+  const rows = await db.query(
+    `SELECT o.id FROM orders o WHERE o.id = ANY($1) AND ${WORK_SINCE} IS NOT NULL
+        AND EXISTS (SELECT 1 FROM order_events c WHERE c.order_id = o.id AND c.user_id IS NOT NULL AND c.at >= ${WORK_SINCE}
+                     AND c.kind = 'note' AND c.to_value = 'internal' AND length(trim(coalesce(c.note, ''))) > 0)`,
+    [ids],
+  );
+  return new Set(rows.map((r: any) => num(r.id)));
 }
 
 /**
@@ -2247,6 +2263,7 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
   const saidNo = tab === 'swap' ? await customerSaidNo(ctx, ids) : null;
   // « Annuler » only after a call (the owner, 3 Dec 2026): whether one is saved since the alert
   const calls = await alertCalls(ctx.db, ids);
+  const noted = await teamNoted(ctx.db, ids);
   // Bloqué: each parcel's open « Livré mais annulé » réclamation (the newest), late after 48 h without the company's answer
   const heldBy = new Map<number, NonNullable<ClairExtra['held']>>();
   if (tab === 'held')
@@ -2303,7 +2320,8 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
       cancelBy: tab === 'swap' || tab === 'annules' ? (backBy.get(o.id) ? 'client' : 'zr') : null,
       backWhy: backWhy.get(o.id) ?? null,
       bucket,
-      called: (calls.get(o.id) ?? 0) > 0,
+      // « Annuler » opens: a call saved, or a « Note équipe » (the owner, 5 Dec 2026)
+      called: (calls.get(o.id) ?? 0) > 0 || noted.has(o.id),
       // Suivi › Swap: its orders, the one it goes to, and why it can be swapped — the customer said no to the team on a
       // call (« Annuler », or « Perdu » for his own reason), or never answered all the team's calls (the owner, 3 Dec
       // 2026: ZR's « Commande annulée » alone, never)

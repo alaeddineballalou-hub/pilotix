@@ -251,3 +251,18 @@ test('LOCKED « Annuler » only after a call saved in Pilotix since the alert; t
   await call('suivi.act', suivi, { id, action: 'cancel', by: 'client' });
   assert.equal((await st(id)).follow_status, 'returning');
 });
+
+// Added 5 Dec 2026 — the owner's « 2 » to « a team note like this one is enough to cancel » (the livreur reached the
+// customer, who refused: « client impolie … elle a refusé la commande 05/12 »)
+test('LOCKED « Annuler » opens after a « Note équipe » written since the alert, as after a call', async () => {
+  const id = await alertAt('Sortie en livraison · Commande annulée');
+  await assert.rejects(call('suivi.act', suivi, { id, action: 'cancel', by: 'client' }), /appelez d’abord le client/);
+  // the customer's own note (« Note origine ») and an empty one: not the team's
+  await call('orders.note', suivi, { id, field: 'customer', note: 'appelez après 18h' });
+  await assert.rejects(call('suivi.act', suivi, { id, action: 'cancel', by: 'client' }), /appelez d’abord le client/);
+  await call('orders.note', suivi, { id, field: 'internal', note: 'le livreur l’a contacté, elle a refusé la commande' });
+  const row = ((await call('suivi.list', suivi, { tab: 'alertes_new' })) as any).extra?.[id];
+  if (row) assert.equal(row.called, true, 'the page opens « Annuler » too');
+  await call('suivi.act', suivi, { id, action: 'cancel', by: 'client' });
+  assert.equal((await st(id)).follow_status, 'returning');
+});
