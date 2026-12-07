@@ -79,9 +79,9 @@ export function changeOff(t: T, o: Order, d: Info, k: ChangeKind): string | null
   return k === 'phone'
     ? info.canChangePhone
       ? null
-      : t('suivi.courier.ph.offNo', { name })
+      : (info.modifyWhy ?? t('suivi.courier.ph.offNo', { name }))
     : !info.canModify
-      ? t('suivi.courier.ph.offNo', { name })
+      ? (info.modifyWhy ?? t('suivi.courier.ph.offNo', { name }))
       : info.pendingChange
         ? t('suivi.courier.ph.offPending')
         : k === 'address' && o.isStopdesk

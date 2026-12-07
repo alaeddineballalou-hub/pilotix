@@ -340,6 +340,9 @@ export interface ParcelInfo {
   /** a modification request / a phone change can be made; one is already waiting */
   canModify: boolean;
   canChangePhone: boolean;
+  /** why the courier refuses any change now, in plain words (ZR: the parcel already in a return bag) — shown instead of
+   *  letting the agent fill the form and meet the courier's refusal (the owner, 7 Dec 2026, PX2058) */
+  modifyWhy?: string | null;
   /** not locked at the courier yet: a change is made directly (instant, uses none of the parcel's changes) */
   direct?: boolean;
   pendingChange: boolean;

@@ -194,3 +194,24 @@ test('« Stop desk » for a parcel ZR already has at that office (« Confirmé a
   assert.equal(r.direct, true);
   assert.ok(!calls.some((x) => x.includes('modification-requests') || x.startsWith('PATCH')), calls.join(' | '));
 });
+
+// ---------------------------------------------------------------- PX2058 (the owner, 7 Dec 2026): already in a return bag
+test('a parcel ZR put in a return bag: never sent, the reason in plain French, even when ZR says « eligible »', async () => {
+  const calls: string[] = [];
+  globalThis.fetch = (async (u: string, o: any) => {
+    const m = `${o?.method ?? 'GET'} ${String(u).replace(/^.*\/api\/v1/, '')}`;
+    calls.push(m);
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+    if (m === 'GET /parcels/p-1') return json({ id: 'p-1', canBeReturned: true, bagId: 'bag-7', isEligibleForModification: true, deliveryType: 'pickup-point', state: { name: 'Vers wilaya', isLocked: true } });
+    return json({ detail: "The modification for the parcel with id 'p-1' cannot be created for a parcel flagged as can-be-returned and already in a return bag." }, 400);
+  }) as typeof fetch;
+  await assert.rejects(zr.change!(c, { item, kind: 'delivery', stopdesk: false, wilayaId: 23, commune: 'Annaba' } as any, {} as any, { ...parcel }), /sac retour/);
+  assert.ok(!calls.some((x) => x.includes('modification-requests') || x.startsWith('PATCH')), calls.join(' | '));
+});
+
+test('ZR’s refusal it did not say before: in plain French', async () => {
+  const { zrChangeError } = await import('../couriers/zr');
+  assert.match(zrChangeError("… cannot be created for a parcel flagged as can-be-returned and already in a return bag."), /sac retour/);
+  assert.match(zrChangeError("Parcel x is set to 'Pickup Point' delivery. Please switch to 'Home' …"), /stop desk/);
+  assert.equal(zrChangeError('something new'), 'something new');
+});

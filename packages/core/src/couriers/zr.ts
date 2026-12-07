@@ -591,9 +591,10 @@ async function parcelInfo(c: CourierCompany, it: TrackItem, o: { office?: boolea
     livreur: dp && (dp.firstName || dp.lastName) ? { name: [dp.firstName, dp.lastName].filter(Boolean).join(' '), phone: localPhone(phoneOf(dp.phone)), hub: dp.hub?.name ?? null } : null,
     office,
     risk: rm && rm.score != null ? { score: numOf(rm.score), level: rm.level ?? null, orders: numOf(rm.completedOrders), returns: numOf(rm.returns) } : null,
-    // not locked yet (not picked up): everything can still be changed directly
-    canModify: p?.state?.isLocked === false || !!p?.isEligibleForModification,
-    canChangePhone: p?.state?.isLocked === false || !!p?.isEligibleForPhoneChange,
+    // not locked yet (not picked up): everything can still be changed directly; never once ZR closed it (zrNoChange)
+    canModify: !zrNoChange(p) && (p?.state?.isLocked === false || !!p?.isEligibleForModification),
+    canChangePhone: !zrNoChange(p) && (p?.state?.isLocked === false || !!p?.isEligibleForPhoneChange),
+    modifyWhy: zrNoChange(p),
     direct: p?.state?.isLocked === false,
     pendingChange: !!p?.hasActiveModificationRequest,
     modifications: n(p?.modificationCount),
@@ -631,10 +632,44 @@ async function parcelInfo(c: CourierCompany, it: TrackItem, o: { office?: boolea
 }
 
 // ---------------------------------------------------------------- modification requests (demandes de modification)
+/**
+ * Why ZR refuses any change of this parcel now, in plain words (null: it may accept). ZR's own « eligible » flag can
+ * still say yes (the owner, 7 Dec 2026, PX2058: « … cannot be created for a parcel flagged as can-be-returned and
+ * already in a return bag »): Pilotix reads the parcel itself, shows why in « Modifier », and never sends.
+ */
+export function zrNoChange(p: any): string | null {
+  if (!p) return null;
+  if (p.canBeReturned && (p.bagId || p.returnBagId)) return 'ZR a déjà mis ce colis dans un sac retour : il revient, ZR ne le modifie plus. Swap si possible, sinon attendez son retour.';
+  if (p.returnedAt) return 'Ce colis est déjà revenu chez ZR : ZR ne le modifie plus.';
+  if (p.deliveredAt) return 'Ce colis est déjà livré : ZR ne le modifie plus.';
+  return null;
+}
+
+/** ZR's refusals in plain French (its words stay after, for support): the known ones, else ZR's own message. */
+export function zrChangeError(msg: string): string {
+  const m = String(msg || '');
+  if (/can-be-returned|return bag/i.test(m)) return 'ZR a déjà mis ce colis dans un sac retour : il revient, ZR ne le modifie plus. Swap si possible, sinon attendez son retour.';
+  if (/is set to 'Pickup Point'/i.test(m)) return 'ZR a déjà ce colis en stop desk : changez le bureau, pas l’adresse.';
+  if (/active modification request|already .*pending/i.test(m)) return 'Une demande de modification attend déjà ZR pour ce colis : attendez sa réponse ou annulez-la.';
+  if (/threshold|limit|quota|maximum/i.test(m)) return 'ZR n’accepte plus de modification pour ce colis (limite atteinte).';
+  return m;
+}
+
 async function changeRequest(c: CourierCompany, i: ChangeInput, helpers: Helpers, p: Parcel | null) {
+  try {
+    return await changeRequestAt(c, i, helpers, p);
+  } catch (e: any) {
+    if (e instanceof CourierError || e?.message) throw new CourierError(zrChangeError(String(e.message)));
+    throw e;
+  }
+}
+
+async function changeRequestAt(c: CourierCompany, i: ChangeInput, helpers: Helpers, p: Parcel | null) {
   needKeys(c, 'api_key', 'tenant');
   const cur = await http(c.name, url(c, `/parcels/${encodeURIComponent(i.item.extId || i.item.tracking)}`), { headers: h(c) });
   if (!cur?.id) throw new CourierError(`Colis ${i.item.tracking} introuvable chez ZR`);
+  const no = zrNoChange(cur);
+  if (no) throw new CourierError(no);
   const parcelId = String(cur.id);
   // « Domicile → Stop desk » for a parcel ZR already has at a pickup point (the owner, 5 Dec 2026, PX1658: ZR's
   // « Confirmé au bureau » — the customer comes to the office — while Pilotix still said Domicile): ZR refuses any
