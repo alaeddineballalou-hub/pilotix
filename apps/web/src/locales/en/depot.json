@@ -357,6 +357,15 @@
     "pushDenied": "Notifications blocked: allow them for Pilotix in the browser settings, otherwise alerts only ring with the app open."
   },
   "ns": {
+    "orderCount": "Orders: {{n}}",
+    "alertCount": "{{n}} overdue",
+    "product": "Product / variant",
+    "units": "Missing units",
+    "orders": "Orders",
+    "oldest": "Oldest",
+    "unitCount": "{{n}} to restock",
+    "requested": "needed",
+    "other": "Other waiting orders",
     "tab": "No stock",
     "intro_one": "Confirmed without stock. When stock comes back, the oldest go to « À préparer » by themselves. Alert after {{count}} day.",
     "intro_other": "Confirmed without stock. When stock comes back, the oldest go to « À préparer » by themselves. Alert after {{count}} days.",

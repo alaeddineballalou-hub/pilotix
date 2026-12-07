@@ -108,7 +108,7 @@ export async function noStockList(db: Db, now: number, scope = '') {
   const ids = rows.map((r: any) => num(r.id));
   const items = ids.length
     ? await db.query(
-        `SELECT i.order_id, i.variant_id, i.qty, p.name, COALESCE(v.title, i.variant_title, '') AS title, p.active AND COALESCE(v.active, true) AS on_sale
+        `SELECT i.order_id, i.product_id, i.variant_id, i.qty, p.name, COALESCE(v.title, i.variant_title, '') AS title, p.active AND COALESCE(v.active, true) AS on_sale
            FROM order_items i JOIN products p ON p.id = i.product_id LEFT JOIN product_variants v ON v.id = i.variant_id
           WHERE i.order_id = ANY($1) AND NOT p.is_service ORDER BY i.id`,
         [ids],
@@ -131,7 +131,7 @@ export async function noStockList(db: Db, now: number, scope = '') {
         .filter((i: any) => num(i.order_id) === num(r.id))
         .map((i: any) => {
           const l = i.variant_id ? (left.get(num(i.variant_id)) ?? 0) : 0;
-          return { name: i.name as string, variant: (i.title as string) || '', qty: num(i.qty), left: Math.max(0, l), missing: !i.on_sale || l < num(i.qty), off: !i.on_sale };
+          return { productId: num(i.product_id), variantId: i.variant_id == null ? null : num(i.variant_id), name: i.name as string, variant: (i.title as string) || '', qty: num(i.qty), left: Math.max(0, l), missing: !i.on_sale || l < num(i.qty), off: !i.on_sale };
         }),
     };
   });

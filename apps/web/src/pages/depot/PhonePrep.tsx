@@ -21,6 +21,7 @@ import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
 import { useIsPhone } from '../../lib/useMedia';
 import { bigOf, VariantPill } from './VariantPill';
+import { noStockGroups } from './noStockGroups';
 import '../confirmation/phone.css';
 import '../suivi/phone.css';
 import './phone.css';
@@ -70,49 +71,74 @@ function NoStockTab() {
   const q = useRpc('depot.noStock', {}, { refetchInterval: 60_000 });
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loading />;
-  const { list, days } = q.data;
+  const { list, days, late } = q.data;
+  const { groups, ungrouped, orderLines } = noStockGroups(list);
+  const wait = (o: (typeof list)[number]) => (
+    <span className={`ns-wait${o.late ? ' late' : o.days ? ' waiting' : ''}`}>
+      {o.late && <Icon name="alert" />}
+      {o.days === 0 ? t('depot.ns.today') : t('depot.ns.days', { count: o.days })}
+    </span>
+  );
+  const orders = (entries: { order: (typeof list)[number]; qty?: number }[]) => (
+    <ul className="ns-orders">
+      {entries.map(({ order, qty }) => (
+        <li key={order.id}>
+          <span className="ns-who"><b className="ltr">{order.ref}</b><span>{order.customerName} · {wilayaName(order.wilayaId)}</span></span>
+          {qty !== undefined && <span className="ns-demand"><b className="ltr">×{n(qty)}</b> {t('depot.ns.requested')}</span>}
+          {wait(order)}
+          <ul className="ns-items">
+            {(orderLines.get(order) ?? order.items).map((item, index) => (
+              <li key={index} className={item.missing ? 'miss' : ''}>
+                <span>{item.name}{item.variant ? ` · ${item.variant}` : ''} <b className="ltr">×{n(item.qty)}</b></span>
+                <em>{item.off ? t('depot.ns.off') : item.missing ? t('depot.ns.left', { n: n(item.left) }) : t('depot.ns.ok')}</em>
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
   return (
-    <>
-      <p className="ns-intro">
-        <Icon name="clock" />
-        <span>{t('depot.ns.intro', { count: days })}</span>
-      </p>
-      {!list.length ? (
-        <div className="pxd-empty">
-          <p className="muted">{t('depot.ns.empty')}</p>
+    <section className="ns-board" aria-label={t('depot.ns.tab')}>
+      <header className="ns-heading">
+        <h2>{t('depot.ns.tab')}</h2>
+        <div className="ns-stats">
+          <span>{t('depot.ns.orderCount', { n: n(list.length) })}</span>
+          {late > 0 && <span className="ns-wait late"><Icon name="alert" />{t('depot.ns.alertCount', { n: n(late) })}</span>}
         </div>
+        <p className="ns-intro"><Icon name="clock" /><span>{t('depot.ns.intro', { count: days })}</span></p>
+      </header>
+      {!list.length ? (
+        <div className="pxd-empty"><p className="muted">{t('depot.ns.empty')}</p></div>
       ) : (
-        <ul className="pxd-list ns-list">
-          {list.map((o) => (
-            <li key={o.id} className={`ns-card${o.late ? ' late' : ''}`}>
-              <div className="ns-top">
-                <span className="ns-who">
-                  <b className="ltr">{o.ref}</b>
-                  <span>
-                    {o.customerName} · {wilayaName(o.wilayaId)}
-                  </span>
-                </span>
-                <span className={`ns-wait${o.late ? ' late' : ''}`}>
-                  {o.late && <Icon name="alert" />}
-                  {o.days === 0 ? t('depot.ns.today') : t('depot.ns.days', { count: o.days })}
-                </span>
-              </div>
-              <ul className="ns-items">
-                {o.items.map((i, k) => (
-                  <li key={k} className={i.missing ? 'miss' : ''}>
-                    <span>
-                      {i.name}
-                      {i.variant ? ` · ${i.variant}` : ''} <b className="ltr">×{i.qty}</b>
-                    </span>
-                    <em>{i.off ? t('depot.ns.off') : i.missing ? t('depot.ns.left', { n: i.left }) : t('depot.ns.ok')}</em>
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="ns-columns" aria-hidden="true">
+            <span>{t('depot.ns.product')}</span><span>{t('depot.ns.units')}</span><span>{t('depot.ns.orders')}</span><span>{t('depot.ns.oldest')}</span>
+          </div>
+          {groups.map((group) => {
+            const oldest = group.orders[0].order;
+            return (
+              <details key={group.key}>
+                <summary className="ns-group">
+                  <Icon name="chevron" />
+                  <span className="ns-who"><b>{group.item.name}</b>{group.item.variant && <span>{group.item.variant}</span>}</span>
+                  <span className="ns-units">{group.missing === null ? t('depot.ns.off') : t('depot.ns.unitCount', { n: n(group.missing) })}</span>
+                  <span>{t('depot.ns.orderCount', { n: n(group.orders.length) })}</span>
+                  {wait(oldest)}
+                </summary>
+                {orders(group.orders)}
+              </details>
+            );
+          })}
+          {!!ungrouped.length && (
+            <details>
+              <summary className="ns-other"><Icon name="chevron" />{t('depot.ns.other')} · {t('depot.ns.orderCount', { n: n(ungrouped.length) })}</summary>
+              {orders(ungrouped.map((order) => ({ order })))}
+            </details>
+          )}
+        </>
       )}
-    </>
+    </section>
   );
 }
 

@@ -157,6 +157,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Confirmation order save regression tests
         run: node --experimental-strip-types --test apps/web/test/confirmation-order-save.test.mjs
+      - name: Depot shortage grouping regression tests
+        run: node --experimental-strip-types --test apps/web/test/depot-no-stock-groups.test.mjs
       - name: Build for GitHub Pages (with the demo)
         run: npm run build -w @pilotix/web
         env:
