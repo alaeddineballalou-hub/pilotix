@@ -13,6 +13,7 @@ import { useFullScreen } from '../../lib/fullScreen';
 import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { store } from '../../lib/store';
+import { useAdsAccount } from './account';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Formulaires } from './Formulaires';
 import { Campagnes } from './Campagnes';
@@ -138,12 +139,12 @@ function Pub() {
   const [dates, setDates] = useState(false);
   const [marketerId, setMarketerId] = useState<number | null>(null);
   // the ad account shown (7 Dec 2026), the same choice as on a computer
-  const [accountId, setAccountId] = useState<string | null>(() => (store.get('ads-account') as string | null) || null);
+  const [accountId, chooseAccount] = useAdsAccount();
   const [prod, setProd] = useState<number | null>(null);
   const [adset, setAdset] = useState<Adset | null>(null);
   const q = useRpc('ads.overview', { ...range, productId: null, marketerId, accountId });
   const prev = useRpc('ads.overview', { ...prevOf(range), productId: null, marketerId, accountId });
-  const months = useRpc('ads.months', { to: range.to, marketerId });
+  const months = useRpc('ads.months', { to: range.to, marketerId, accountId });
   const sync = useAction('ads.sync', { success: t('ads.refreshed') });
   const choose = (k: PKey) => {
     setP(k);
@@ -180,10 +181,7 @@ function Pub() {
           className="pxm-sel"
           value={d.accountId ?? 'all'}
           aria-label={t('ads.account')}
-          onChange={(e) => {
-            setAccountId(e.target.value);
-            store.set('ads-account', e.target.value);
-          }}
+          onChange={(e) => chooseAccount(e.target.value)}
         >
           {d.accounts.map((a) => (
             <option key={a.id} value={a.id}>

@@ -12,7 +12,7 @@ import { ADS_PILOT_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Out, rpc } from '../../../lib/backend';
 import { useRpc } from '../../../lib/query';
-import { store } from '../../../lib/store';
+import { useAdsAccount } from '../account';
 import { useScope } from '../../../lib/seller';
 import { useIsPhone } from '../../../lib/useMedia';
 import { Empty, ErrorBox, Icon, Loading } from '../../../ui/kit';
@@ -41,14 +41,10 @@ export function CampaignTree({ base }: { base: string }) {
   const { t } = useTranslation();
   const phone = useIsPhone();
   // the ad account shown (7 Dec 2026, « Look only »): the same choice as Simple; new ads go to the launch account only
-  const [accountId, setAccountId] = useState<string | null>(() => store.get('ads-account') || null);
+  const [accountId, choose] = useAdsAccount();
   const q = useRpc('ads.tree.state', { accountId }, { refetchInterval: 120_000 });
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loading />;
-  const choose = (v: string) => {
-    setAccountId(v);
-    store.set('ads-account', v);
-  };
   return (
     <section className={`card pa-tree${q.data.canAdd ? '' : ' pa-view-only'}`} aria-label={t('pilotads.tree.title')}>
       {q.data.accounts.length > 1 && (

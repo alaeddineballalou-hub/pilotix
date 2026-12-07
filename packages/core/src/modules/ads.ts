@@ -181,6 +181,19 @@ export async function visibleAdsets(ctx: Ctx, marketerId?: number | null): Promi
     .filter(mine ? adsetInScope(ctx) : () => true);
 }
 
+/**
+ * The ad account Publicité shows: only its ad sets count (nothing = the main one; 'all' or no account = every one).
+ * `scope`: the suffix of a closed month's key for it (none when the shop has one ad account or shows them all, so the
+ * months closed before 7 Dec 2026 stay where they were).
+ */
+async function pickAccount(db: Db, accountId: string | null | undefined) {
+  const meta = await getSetting(db, 'meta');
+  const accounts = await adAccounts(db, meta);
+  const main = String(meta.adAccountId ?? '').replace(/^act_/, '');
+  const pick = accountId === 'all' ? null : accountId ? accountId.replace(/^act_/, '') : accounts.length ? main || accounts[0].id : null;
+  return { accounts, pick, scope: pick && accounts.length > 1 ? `:a${pick}` : '' };
+}
+
 /** The shop's ad accounts with their names (Pilot AI › Comptes), main one first. */
 async function adAccounts(db: Db, meta: { adAccountId: string; adAccountIds?: string[] }): Promise<{ id: string; name: string }[]> {
   const ids = [...new Set((meta.adAccountIds?.length ? meta.adAccountIds : meta.adAccountId ? [meta.adAccountId] : []).map((x) => String(x).replace(/^act_/, '')))];
@@ -490,6 +503,7 @@ const Period = z.object({
   // for every ad account, nothing = the shop's main ad account
   accountId: z.string().regex(/^(all|(act_)?\d{3,25})$/).nullable().optional(),
 });
+const AccountPick = z.string().regex(/^(all|(act_)?\d{3,25})$/).nullable().optional();
 const ACCOUNT_LABELS_KEY = 'ads_account_labels';
 
 async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
@@ -509,11 +523,7 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
   }
   const owner = isOwner(ctx);
   const fx = await fxTable(ctx.db);
-  const meta0 = await getSetting(ctx.db, 'meta');
-  const accounts = await adAccounts(ctx.db, meta0);
-  const main = String(meta0.adAccountId ?? '').replace(/^act_/, '');
-  // the picked ad account: only its ad sets count on the page (no picker = the main one; 'all' = every ad account)
-  const pick = i.accountId === 'all' ? null : i.accountId ? i.accountId.replace(/^act_/, '') : accounts.length ? main || accounts[0].id : null;
+  const { accounts, pick } = await pickAccount(ctx.db, i.accountId);
   // before Meta was read again no ad set knows its account yet: they all stay (else the page would be empty)
   const labeled = (await ctx.db.query('SELECT 1 FROM adsets WHERE account_id IS NOT NULL LIMIT 1')).length > 0;
   const inAccount = (s: AdsetRow) => pick === null || s.accountId === pick || (!labeled && !s.accountId);
@@ -781,8 +791,8 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
 }
 
 /** Month-by-month table (6 months ending with `to`'s month), with closed months frozen. */
-async function months(ctx: Ctx, to: string, marketerId: number | null) {
-  const scope = isOwner(ctx) && !marketerId ? 'all' : `m${isOwner(ctx) ? marketerId : ctx.session.profile.id}`;
+async function months(ctx: Ctx, to: string, marketerId: number | null, accountId: string | null) {
+  const scope = (isOwner(ctx) && !marketerId ? 'all' : `m${isOwner(ctx) ? marketerId : ctx.session.profile.id}`) + (await pickAccount(ctx.db, accountId)).scope;
   const closes = new Map((await ctx.db.query('SELECT ym, data, closed_at FROM ad_month_closes WHERE scope = $1', [scope])).map((r: any) => [String(r.ym), { data: r.data, at: isoOrNull(r.closed_at) }]));
   const out: ({ ym: string; closed: boolean; closedAt: string | null } & MonthRow)[] = [];
   const end = new Date(Date.parse(to.slice(0, 7) + '-01T00:00:00Z'));
@@ -798,7 +808,7 @@ async function months(ctx: Ctx, to: string, marketerId: number | null) {
     }
     const from = `${ym}-01`;
     const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-    const o = await overview(ctx, { from, to: last, marketerId });
+    const o = await overview(ctx, { from, to: last, marketerId, accountId });
     out.push({ ym, closed: false, closedAt: null, ...monthRow(o) });
   }
   return out.reverse();
@@ -814,11 +824,13 @@ const monthRow = (o: Awaited<ReturnType<typeof overview>>) => {
 // ---------------------------------------------------------------- procedures
 export const adsProcs = {
   'ads.overview': proc(['marketer'], Period, (ctx, i) => overview(ctx, i)),
-  'ads.months': proc(['marketer'], z.object({ to: Day, marketerId: z.number().int().positive().nullable().optional() }), (ctx, i) => months(ctx, i.to, i.marketerId ?? null)),
+  'ads.months': proc(['marketer'], z.object({ to: Day, marketerId: z.number().int().positive().nullable().optional(), accountId: AccountPick }), (ctx, i) =>
+    months(ctx, i.to, i.marketerId ?? null, i.accountId ?? null),
+  ),
   /** Freezes a month's figures as they are now ("clôturer"); reopening deletes the freeze. */
-  'ads.closeMonth': proc(['marketer'], z.object({ ym: Ym, close: z.boolean().default(true), marketerId: z.number().int().positive().nullable().optional() }), async (ctx, i) => {
+  'ads.closeMonth': proc(['marketer'], z.object({ ym: Ym, close: z.boolean().default(true), marketerId: z.number().int().positive().nullable().optional(), accountId: AccountPick }), async (ctx, i) => {
     const owner = isOwner(ctx);
-    const scope = owner && !i.marketerId ? 'all' : `m${owner ? i.marketerId : ctx.session.profile.id}`;
+    const scope = (owner && !i.marketerId ? 'all' : `m${owner ? i.marketerId : ctx.session.profile.id}`) + (await pickAccount(ctx.db, i.accountId)).scope;
     if (!i.close) {
       if (!owner) throw forbidden('Seul le propriétaire peut rouvrir un mois');
       await ctx.db.query('DELETE FROM ad_month_closes WHERE ym = $1 AND scope = $2', [i.ym, scope]);
@@ -827,7 +839,7 @@ export const adsProcs = {
     const now = new Date(ctx.now()).toISOString().slice(0, 7);
     if (i.ym >= now) throw bad('Un mois se clôture une fois terminé');
     const last = new Date(Date.UTC(Number(i.ym.slice(0, 4)), Number(i.ym.slice(5, 7)), 0)).toISOString().slice(0, 10);
-    const o = await overview(ctx, { from: `${i.ym}-01`, to: last, marketerId: i.marketerId ?? null });
+    const o = await overview(ctx, { from: `${i.ym}-01`, to: last, marketerId: i.marketerId ?? null, accountId: i.accountId ?? null });
     await ctx.db.query(
       `INSERT INTO ad_month_closes (ym, scope, data, closed_by) VALUES ($1,$2,$3,$4) ON CONFLICT (ym, scope) DO UPDATE SET data = EXCLUDED.data, closed_by = EXCLUDED.closed_by, closed_at = now()`,
       [i.ym, scope, JSON.stringify(monthRow(o)), ctx.session.profile.id],

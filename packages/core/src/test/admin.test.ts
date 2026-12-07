@@ -270,3 +270,18 @@ test('ads: Publicité shows the ad sets of one ad account, the main one first (7
   assert.deepEqual(ids(await call('ads.overview', owner, { ...period, accountId: '5550002' })), ['acc2-set']);
   assert.deepEqual(ids(await call('ads.overview', owner, { ...period, accountId: 'all' })), ['acc1-set', 'acc2-set']);
 });
+
+test('ads: month by month follows the ad account, and a month closed on one account stays there (7 Dec 2026)', async () => {
+  await setSetting(db, 'meta', { adAccountId: '5550001', adAccountIds: ['5550001', '5550002'], hasToken: true });
+  const owner = await as(EMAILS.vendeur);
+  const to = `${YM}-28`;
+  const one: any[] = await call('ads.months', owner, { to, accountId: '5550001' });
+  const all: any[] = await call('ads.months', owner, { to, accountId: 'all' });
+  const ym = one.find((m) => m.ym === YM);
+  assert.ok(ym.spendUsd < all.find((m) => m.ym === YM).spendUsd, 'one account spends less than all of them');
+  await call('ads.closeMonth', owner, { ym: YM, close: true, accountId: '5550002' });
+  assert.equal((await db.query(`SELECT 1 FROM ad_month_closes WHERE ym = $1 AND scope = 'all:a5550002'`, [YM])).length, 1);
+  assert.equal(((await call('ads.months', owner, { to, accountId: '5550002' })) as any[]).find((m) => m.ym === YM).closed, true);
+  assert.equal(((await call('ads.months', owner, { to, accountId: 'all' })) as any[]).find((m) => m.ym === YM).closed, false);
+  await call('ads.closeMonth', owner, { ym: YM, close: false, accountId: '5550002' });
+});

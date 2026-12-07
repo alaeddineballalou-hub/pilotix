@@ -8,6 +8,7 @@ import { da, n, pct, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { store } from '../../lib/store';
+import { useAdsAccount } from './account';
 import { Empty, ErrorBox, Help, Icon, Loading, StageBar } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
 import { Marketer } from './Marketer';
@@ -120,11 +121,7 @@ export function Publicite(_: Partial<PageProps> = {}) {
   const [productId, setProductId] = useState<number | null>(null);
   const [marketerId, setMarketerId] = useState<number | null>(null);
   // the ad account shown (7 Dec 2026): nothing = the shop's main one, 'all' = every ad account
-  const [accountId, setAccountId] = useState<string | null>(() => (store.get('ads-account') as string | null) || null);
-  const chooseAccount = (v: string) => {
-    setAccountId(v);
-    store.set('ads-account', v);
-  };
+  const [accountId, chooseAccount] = useAdsAccount();
   const [pick, setPick] = useState<{ id: string; name: string; productIds: number[] } | null>(null);
   const [adset, setAdset] = useState<{ id: string; name: string } | null>(null);
   const input = { from: range.from, to: range.to, productId, marketerId, accountId };
@@ -340,7 +337,7 @@ export function Publicite(_: Partial<PageProps> = {}) {
             setPeriod('custom');
             const last = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).toISOString().slice(0, 10);
             setRange({ from: `${ym}-01`, to: last });
-          }} who={owner && !marketerId ? t('ads.monthsWho') : t('ads.monthsMine')} />
+          }} who={owner && !marketerId ? (d.accounts.length > 1 && d.accountId ? (d.accounts.find((a) => a.id === d.accountId)?.name ?? d.accountId) : t('ads.monthsWho')) : t('ads.monthsMine')} />
           {pick && <PickProduct adset={pick} catalog={d.catalog} onClose={() => setPick(null)} />}
           {adset && <AdsetDetail adset={adset} from={range.from} to={range.to} lang={i18n.language} onClose={() => setAdset(null)} />}
         </>
@@ -653,8 +650,9 @@ function DaysCard({ d, lang }: { d: Overview; lang: string }) {
 }
 
 function MonthsCard({ to, marketerId, owner, who, lang, onOpen }: { to: string; marketerId: number | null; owner: boolean; who: string; lang: string; onOpen: (ym: string) => void }) {
+  const [accountId] = useAdsAccount();
   const { t } = useTranslation();
-  const q = useRpc('ads.months', { to, marketerId });
+  const q = useRpc('ads.months', { to, marketerId, accountId });
   const close = useAction('ads.closeMonth', { success: (r) => (r ? t('ads.closedOk') : '') });
   const reopen = useAction('ads.closeMonth', { success: t('ads.reopened') });
   const nowYm = new Date(Date.now() + 3_600_000).toISOString().slice(0, 7);
@@ -721,13 +719,13 @@ function MonthsCard({ to, marketerId, owner, who, lang, onOpen }: { to: string; 
                       <span className="row nowrap" style={{ gap: 6 }}>
                         <span className="badge t-off">{t('ads.closed')}</span>
                         {owner && (
-                          <button type="button" className="btn-ghost" onClick={() => reopen.mutate({ ym: m.ym, close: false, marketerId })}>
+                          <button type="button" className="btn-ghost" onClick={() => reopen.mutate({ ym: m.ym, close: false, marketerId, accountId })}>
                             {t('ads.reopen')}
                           </button>
                         )}
                       </span>
                     ) : m.ym < nowYm ? (
-                      <button type="button" className="btn-mini" onClick={() => close.mutate({ ym: m.ym, close: true, marketerId })}>
+                      <button type="button" className="btn-mini" onClick={() => close.mutate({ ym: m.ym, close: true, marketerId, accountId })}>
                         {t('ads.close')}
                       </button>
                     ) : null}

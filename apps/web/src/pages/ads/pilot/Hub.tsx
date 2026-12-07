@@ -10,6 +10,7 @@ import type { Out } from '../../../lib/backend';
 import { da, n, since, wilayaName } from '../../../lib/format';
 import { useAction, useRpc } from '../../../lib/query';
 import { store } from '../../../lib/store';
+import { useAdsAccount } from '../account';
 import { Empty, ErrorBox, Icon, Loading } from '../../../ui/kit';
 import { Modal } from '../../../ui/modal';
 import { Audiences } from './Audiences';
@@ -236,7 +237,7 @@ function SimplePubs({ ctl, base }: { ctl: Ctl | null; base: string }) {
   const [days, setDays] = useState<7 | 30>(() => (store.get('ads-simple-days') === '30' ? 30 : 7));
   const range = { from: algDay(-(days - 1)), to: algDay() };
   // the ad account shown (7 Dec 2026): the same choice as « Pro » (nothing = the main one, 'all' = every ad account)
-  const [accountId, setAccountId] = useState<string | null>(() => store.get('ads-account') || null);
+  const [accountId, chooseAccount] = useAdsAccount();
   const q = useRpc('ads.overview', { ...range, productId: null, marketerId: null, accountId });
   const d = q.data;
   const objs = useMemo(() => new Map((ctl?.objects ?? []).map((o) => [o.id, o])), [ctl]);
@@ -265,10 +266,7 @@ function SimplePubs({ ctl, base }: { ctl: Ctl | null; base: string }) {
               className="pa-account-pick"
               value={d.accountId ?? 'all'}
               aria-label={t('ads.account')}
-              onChange={(e) => {
-                setAccountId(e.target.value);
-                store.set('ads-account', e.target.value);
-              }}
+              onChange={(e) => chooseAccount(e.target.value)}
             >
               {d.accounts.map((a) => (
                 <option key={a.id} value={a.id}>
