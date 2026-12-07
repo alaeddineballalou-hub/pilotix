@@ -235,3 +235,31 @@ test('ZR sends an alert back (in a return bag) with the same words: « En retour
   assert.ok(!(await notes(b)).some((n) => /Alerte ratée/.test(n)), 'the team acted on b');
   assert.ok(!(await listIds('alertes_new')).includes(a) && !(await listIds('alertes_encours')).includes(a), 'no longer an alert');
 });
+
+// the owner, 7 Dec 2026: « the zr reading should work with webhook so things updated instantly once change on zr
+// change on our side ». ZR calls only for some changes: with its webhook on, the open alerts are still read every 5 minutes.
+test('webhook on: the fast sync (every 5 minutes) still reads the open alerts, and only them', async () => {
+  const [a, o] = await parcels(2, 'out_for_delivery', 'Sortie en livraison');
+  const words = 'Confirmé au bureau · Commande annulée';
+  await raisedBefore(a, null, words, null, 'ZR : Confirmé au bureau · Commande annulée');
+  await db.query(`UPDATE delivery_companies SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{settings}', COALESCE(config->'settings', '{}'::jsonb) || '{"webhook_id":"ep_test"}'::jsonb) WHERE id = $1`, [zr]);
+  try {
+    const seen: number[] = [];
+    const ctx = await as(EMAILS.suivi, {
+      courier: async (action: string, input: any) => {
+        if (action !== 'track') return [];
+        const list = (input?.parcels ?? input?.items ?? []) as any[];
+        for (const p of list) seen.push(Number(p.id ?? p.orderId));
+        return [{ id: a, key: 'confirme_au_bureau', status: words, at: null, goingBack: true }];
+      },
+      meta: async () => null,
+      hashPassword: async (v: string) => v,
+    } as any);
+    await call('delivery.sync', ctx, { companyId: zr, fast: true });
+    assert.equal((await st(a)).follow_status, 'returning', 'the alert sent back is read at once');
+    assert.equal((await st(o)).follow_status, 'out_for_delivery');
+    if (seen.length) assert.ok(!seen.includes(o), 'a parcel on its way is left to the webhook');
+  } finally {
+    await db.query(`UPDATE delivery_companies SET config = jsonb_set(config, '{settings}', (config->'settings') - 'webhook_id') WHERE id = $1`, [zr]);
+  }
+});

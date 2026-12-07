@@ -1758,6 +1758,19 @@ export const deliveryProcs = {
         out.push({ company: c.name, checked: 0, changed: 0, error: e?.message ?? 'Erreur' });
       }
     }
+    // a company with its webhook on still has its open alerts read every 5 minutes: a change it sends no call for
+    // (a return bag, a parcel sent back) must not wait for the full sync while the team works on the alert
+    const hooked = i.fast
+      ? (await companies(ctx.db)).filter((c) => c.active && KINDS[c.kind]?.api && c.hasKeys && (!i.companyId || c.id === i.companyId) && String((c.settings as any).webhook_id ?? ''))
+      : [];
+    for (const c of hooked) {
+      try {
+        const ids = (await ctx.db.query(`SELECT id FROM orders WHERE company_id = $1 AND follow_status IN ('alert', 'failed') ORDER BY id DESC LIMIT 200`, [c.id])).map((r: any) => num(r.id));
+        if (ids.length) out.push(await syncCompany(ctx, c, ids));
+      } catch (e: any) {
+        out.push({ company: c.name, checked: 0, changed: 0, error: e?.message ?? 'Erreur' });
+      }
+    }
     if (out.some((x) => x.changed)) ctx.emit({ type: 'orders' });
     // ZR's answers to the modification requests (applied to the orders), and how far it is with the pickup bags
     // each step's failure is returned (shown to the suivi) instead of being dropped

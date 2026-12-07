@@ -859,14 +859,16 @@ async function zrServices(c: CourierCompany) {
 const webhook: NonNullable<CourierAdapter['webhook']> = {
   async on(c, hookUrl, key) {
     needKeys(c, 'api_key', 'tenant');
-    const body = { url: hookUrl, description: 'Pilotix : statuts des colis en direct', headers: { 'X-Pilotix-Key': key } };
+    const body = { url: hookUrl, description: 'Pilotix : chaque changement des colis en direct', headers: { 'X-Pilotix-Key': key } };
     let r: any;
     try {
-      r = await http(c.name, url(c, '/webhooks/endpoints'), { method: 'POST', headers: h(c), json: { ...body, eventTypes: ['parcel.state.updated'] } });
+      // every event, not only the status: a return bag, a swap, a modification, an address or amount change must
+      // reach Pilotix at once too (each call makes Pilotix read the whole parcel again from ZR)
+      r = await http(c.name, url(c, '/webhooks/endpoints'), { method: 'POST', headers: h(c), json: body });
     } catch (e: any) {
       if (keysRefused(e)) throw e;
-      // an account that names its events differently: every event
-      r = await http(c.name, url(c, '/webhooks/endpoints'), { method: 'POST', headers: h(c), json: body });
+      // an account that wants its events named: the status ones at least
+      r = await http(c.name, url(c, '/webhooks/endpoints'), { method: 'POST', headers: h(c), json: { ...body, eventTypes: ['parcel.state.updated'] } });
     }
     const id = r?.id || (typeof r === 'string' ? r : null);
     if (!id) throw new CourierError('ZR n’a pas renvoyé de numéro de webhook');
