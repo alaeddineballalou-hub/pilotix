@@ -15,8 +15,39 @@ import { Filters } from '../ai/agent';
 import { ProductForm } from './ProductForm';
 import { PurchaseForm, type PurchasePrefill } from './PurchaseForm';
 import { bidi } from './stockui';
+import { rightOn } from '../../lib/rights';
 
 type Tab = 'purchases' | 'products';
+
+/** The Stock page's line: « N choses à valider » for a manager, « N saisies refusées » for the buyer; a tap opens the list. */
+export function ApprovalBanner({ open }: { open?: boolean }) {
+  const { t } = useTranslation();
+  const [show, setShow] = useState(!!open);
+  const count = useRpc('approval.count', {});
+  const approver = rightOn('act:stock.approve');
+  const c = count.data;
+  const waiting = approver ? (c?.purchases ?? 0) + (c?.products ?? 0) : 0;
+  const back = c?.refusedMine ?? 0;
+  const close = () => {
+    setShow(false);
+    if (location.hash.endsWith('/valider')) history.replaceState(null, '', location.hash.replace(/\/valider$/, ''));
+  };
+  return (
+    <>
+      {(waiting > 0 || back > 0) && (
+        <button type="button" className={`pd-apv-banner ${waiting ? '' : 'back'}`} onClick={() => setShow(true)}>
+          <Icon name={waiting ? 'clock' : 'alert'} />
+          <span>
+            <b>{waiting ? t('produits.approve.banner', { count: waiting }) : t('produits.approve.bannerBack', { count: back })}</b>
+            <small>{waiting ? [c?.purchases ? t('produits.approve.subPu', { count: c.purchases }) : '', c?.products ? t('produits.approve.subPr', { count: c.products }) : ''].filter(Boolean).join(' · ') : t('produits.approve.bannerBackSub')}</small>
+          </span>
+          <Icon name="chevron" className="pd-chev" />
+        </button>
+      )}
+      {show && <Approvals onClose={close} />}
+    </>
+  );
+}
 
 export function Approvals({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
@@ -92,7 +123,9 @@ function PurchaseCard({ p, canApprove, mine, onFix }: { p: PurchaseT; canApprove
     <article className={`pd-apv-card ${p.approval}`}>
       <header className="pd-apv-h">
         <span>
-          <b className="ltr">{p.ref}</b> · {p.supplierName ?? t('produits.buy.noSupplier')}
+          <b>
+            <span className="ltr">{p.ref}</span> · {p.supplierName ?? t('produits.buy.noSupplier')}
+          </b>
           <small>
             {p.userName ?? '—'} · {dateTime(p.at)} · {p.warehouseName}
           </small>

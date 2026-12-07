@@ -1024,3 +1024,4 @@ a.chip.lp-nolp:hover { text-decoration: underline; }
   :root:not([data-theme="light"]) .pd-apv-banner, :root:not([data-theme="light"]) .pd-apv-note { background: #3D2A08; border-color: #6B4A12; }
   :root:not([data-theme="light"]) .pd-apv-banner.back, :root:not([data-theme="light"]) .pd-apv-note.refused { background: #42150F; border-color: #6B2A20; }
 }
+.pd-apv-top { margin-bottom: 12px; }

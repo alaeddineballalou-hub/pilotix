@@ -64,7 +64,9 @@ export const FREE_ACTIONS: readonly string[] = [
   'pilot.get', 'pilot.preview', 'pilot.save', 'pilot.test',
   'prefs.get',
   'promo.check', 'promo.codes',
-  'purchases.get', 'purchases.list',
+  'purchases.drop', 'purchases.get', 'purchases.list',
+  // Double vérification: the list and its count (what each sees is decided inside), dropping one's own waiting purchase
+  'approval.count', 'approval.list',
   'push.key', 'push.subscribe', 'push.unsubscribe', 'push.test',
   'inbox.list', 'inbox.read', 'inbox.readAll',
   'roles.custom.delete', 'roles.custom.list', 'roles.custom.save',

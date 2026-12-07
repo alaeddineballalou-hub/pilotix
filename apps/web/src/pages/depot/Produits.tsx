@@ -29,7 +29,7 @@ import './produits.css';
 import { AssignedCatalog } from './AssignedCatalog';
 import { Guides } from './Guides';
 import { rightOn, tabOn } from '../../lib/rights';
-import { Approvals } from './Approvals';
+import { ApprovalBanner } from './Approvals';
 import { ProduitsSettings } from './ProduitsSettings';
 
 /** the page's tabs: the menu's list (packages/shared/src/menu.ts), shared with Utilisateurs › Rôles */
@@ -39,7 +39,18 @@ const ICONS: Record<Tab, string> = { stock: 'package', inventaire: 'clipboard', 
 
 export function Produits(props: PageProps) {
   const { session, has } = useSession();
-  return !session?.profile.agencyId && has('depot') ? <DepotProduits {...props} /> : <AssignedCatalog {...props} />;
+  if (!session?.profile.agencyId && has('depot')) return <DepotProduits {...props} />;
+  // an agent manager (not Dépôt) sees the catalogue — and what waits for his « OK, j'accepte » (Double vérification)
+  return (
+    <>
+      {!session?.profile.agencyId && rightOn('act:stock.approve') && (
+        <div className="pd-apv-top">
+          <ApprovalBanner open={props.sub === 'stock' && props.rest?.[0] === 'valider'} />
+        </div>
+      )}
+      <AssignedCatalog {...props} />
+    </>
+  );
 }
 
 function DepotProduits({ sub, rest }: PageProps) {
@@ -144,10 +155,6 @@ function StockTab({ valider }: { valider?: boolean }) {
   // owner's phone design, 7 Dec 2026)
   const [sumOpen, setSumOpen] = useState(false);
   const [quick, setQuick] = useState<'product' | 'buy' | null>(null);
-  // Double vérification (7 Dec 2026): what waits for a manager's « OK, j'accepte », and the buyer's own sent back
-  const [apv, setApv] = useState(!!valider);
-  const apvCount = useRpc('approval.count', {});
-  const approver = rightOn('act:stock.approve');
   const st = useRpc('catalog.stock', { withHidden: true });
   const prods = useRpc('catalog.products', {});
   const photoOf = useMemo(() => new Map((prods.data ?? []).map((p) => [p.id, p.photo])), [prods.data]);
@@ -197,30 +204,7 @@ function StockTab({ valider }: { valider?: boolean }) {
           )}
         </div>
       )}
-      {(() => {
-        const c = apvCount.data;
-        const waiting = approver ? (c?.purchases ?? 0) + (c?.products ?? 0) : 0;
-        const back = c?.refusedMine ?? 0;
-        if (!waiting && !back) return null;
-        return (
-          <button type="button" className={`pd-apv-banner ${waiting ? '' : 'back'}`} onClick={() => setApv(true)}>
-            <Icon name={waiting ? 'clock' : 'alert'} />
-            <span>
-              <b>{waiting ? t('produits.approve.banner', { count: waiting }) : t('produits.approve.bannerBack', { count: back })}</b>
-              <small>{waiting ? t('produits.approve.bannerSub', { pu: c?.purchases ?? 0, pr: c?.products ?? 0 }) : t('produits.approve.bannerBackSub')}</small>
-            </span>
-            <Icon name="chevron" className="pd-chev" />
-          </button>
-        );
-      })()}
-      {apv && (
-        <Approvals
-          onClose={() => {
-            setApv(false);
-            if (valider) history.replaceState(null, '', '#/produits/stock');
-          }}
-        />
-      )}
+      <ApprovalBanner open={valider} />
       {quick === 'product' && <ProductForm id={null} tab="product" onClose={() => setQuick(null)} />}
       {quick === 'buy' && <PurchaseForm onClose={() => setQuick(null)} />}
       <section className="card pd-card pd-stockcard">

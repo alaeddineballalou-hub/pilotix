@@ -1165,13 +1165,24 @@
     "banner_few": "{{count}} أشياء للتأكيد",
     "banner_many": "{{count}} شيئًا للتأكيد",
     "banner_other": "{{count}} شيء للتأكيد",
-    "bannerSub": "{{pu}} شراء · {{pr}} منتج جديد",
     "bannerBack_zero": "لا إدخال مرفوض",
     "bannerBack_one": "إدخال واحد مرفوض",
     "bannerBack_two": "إدخالان مرفوضان",
     "bannerBack_few": "{{count}} إدخالات مرفوضة",
     "bannerBack_many": "{{count}} إدخالًا مرفوضًا",
     "bannerBack_other": "{{count}} إدخال مرفوض",
-    "bannerBackSub": "للتصحيح، مع سبب المدير"
+    "bannerBackSub": "للتصحيح، مع سبب المدير",
+    "subPu_zero": "لا شراء",
+    "subPu_one": "شراء واحد",
+    "subPu_two": "شراءان",
+    "subPu_few": "{{count}} مشتريات",
+    "subPu_many": "{{count}} شراءً",
+    "subPu_other": "{{count}} شراء",
+    "subPr_zero": "لا منتج",
+    "subPr_one": "منتج جديد واحد",
+    "subPr_two": "منتجان جديدان",
+    "subPr_few": "{{count}} منتجات جديدة",
+    "subPr_many": "{{count}} منتجًا جديدًا",
+    "subPr_other": "{{count}} منتج جديد"
   }
 }

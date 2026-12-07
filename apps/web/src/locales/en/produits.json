@@ -1005,9 +1005,12 @@
     "priceLine": "sale {{price}} · cost {{cost}}",
     "banner_one": "{{count}} thing to approve",
     "banner_other": "{{count}} things to approve",
-    "bannerSub": "{{pu}} purchase(s) · {{pr}} new product(s)",
     "bannerBack_one": "{{count}} entry refused",
     "bannerBack_other": "{{count}} entries refused",
-    "bannerBackSub": "To correct, with the manager’s reason"
+    "bannerBackSub": "To correct, with the manager’s reason",
+    "subPu_one": "{{count}} purchase",
+    "subPu_other": "{{count}} purchases",
+    "subPr_one": "{{count}} new product",
+    "subPr_other": "{{count}} new products"
   }
 }

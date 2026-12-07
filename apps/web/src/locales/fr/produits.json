@@ -1005,9 +1005,12 @@
     "priceLine": "vente {{price}} · achat {{cost}}",
     "banner_one": "{{count}} chose à valider",
     "banner_other": "{{count}} choses à valider",
-    "bannerSub": "{{pu}} achat(s) · {{pr}} nouveau(x) produit(s)",
     "bannerBack_one": "{{count}} saisie refusée",
     "bannerBack_other": "{{count}} saisies refusées",
-    "bannerBackSub": "À corriger, avec la raison du manager"
+    "bannerBackSub": "À corriger, avec la raison du manager",
+    "subPu_one": "{{count}} achat",
+    "subPu_other": "{{count}} achats",
+    "subPr_one": "{{count}} nouveau produit",
+    "subPr_other": "{{count}} nouveaux produits"
   }
 }

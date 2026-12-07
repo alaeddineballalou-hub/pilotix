@@ -53,7 +53,7 @@ test('an Acheteur: his purchase waits, the manager’s OK brings the stock in', 
   assert.ok(list.purchases.some((p: any) => p.id === r.id && p.approval === 'pending'));
   await call('purchases.approve', manager, { id: r.id, checked: true });
   assert.equal(await qty(vid, wid), q0 + 7, 'in at the OK');
-  const after: any = await call('purchases.get', manager, { id: r.id });
+  const after: any = await call('purchases.get', await as(EMAILS.admin), { id: r.id });
   assert.equal(after.approval, null);
   // once is enough
   await assert.rejects(call('purchases.approve', manager, { id: r.id, checked: true }), /déjà validé/);
@@ -89,7 +89,7 @@ test('an Acheteur’s new product stays off sale until the OK', async () => {
   const row = (await db.query('SELECT active, approval FROM products WHERE id = $1', [p.id]))[0];
   assert.equal(row.active, false);
   assert.equal(row.approval, 'pending');
-  await assert.rejects(call('catalog.setAvailability', manager, { productId: p.id, active: true }), /OK, j’accepte/);
+  await assert.rejects(call('catalog.setAvailability', buyer, { productId: p.id, active: true }), /OK, j’accepte/);
   await call('catalog.approveProduct', manager, { id: p.id, checked: true });
   assert.equal((await db.query('SELECT approval FROM products WHERE id = $1', [p.id]))[0].approval, null);
 });
