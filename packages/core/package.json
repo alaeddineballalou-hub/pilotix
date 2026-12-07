@@ -11,12 +11,12 @@
   "dependencies": {
     "@pilotix/shared": "2.0.0",
     "bcryptjs": "2.4.3",
-    "playwright-core": "1.65.1",
-    "sharp": "^0.35.5",
+    "playwright-core": "1.65.2",
+    "sharp": "^0.35.6",
     "zod": "3.25.76"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.17",
+    "@electric-sql/pglite": "0.6.1",
     "@types/bcryptjs": "2.4.6",
     "@types/node": "20.19.43",
     "typescript": "5.9.3"
