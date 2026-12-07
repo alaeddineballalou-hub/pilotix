@@ -103,7 +103,7 @@ function NoStockTab() {
       <header className="ns-heading">
         <h2>{t('depot.ns.tab')}</h2>
         <div className="ns-stats">
-          <span>{t('depot.ns.orderCount', { n: n(list.length) })}</span>
+          <span>{t('depot.ns.orderCount', { count: list.length, n: n(list.length) })}</span>
           {late > 0 && <span className="ns-wait late"><Icon name="alert" />{t('depot.ns.alertCount', { n: n(late) })}</span>}
         </div>
         <p className="ns-intro"><Icon name="clock" /><span>{t('depot.ns.intro', { count: days })}</span></p>
@@ -123,7 +123,7 @@ function NoStockTab() {
                   <Icon name="chevron" />
                   <span className="ns-who"><b>{group.item.name}</b>{group.item.variant && <span>{group.item.variant}</span>}</span>
                   <span className="ns-units">{group.missing === null ? t('depot.ns.off') : t('depot.ns.unitCount', { n: n(group.missing) })}</span>
-                  <span>{t('depot.ns.orderCount', { n: n(group.orders.length) })}</span>
+                  <span>{t('depot.ns.orderCount', { count: group.orders.length, n: n(group.orders.length) })}</span>
                   {wait(oldest)}
                 </summary>
                 {orders(group.orders)}
@@ -132,7 +132,7 @@ function NoStockTab() {
           })}
           {!!ungrouped.length && (
             <details>
-              <summary className="ns-other"><Icon name="chevron" />{t('depot.ns.other')} · {t('depot.ns.orderCount', { n: n(ungrouped.length) })}</summary>
+              <summary className="ns-other"><Icon name="chevron" />{t('depot.ns.other')} · {t('depot.ns.orderCount', { count: ungrouped.length, n: n(ungrouped.length) })}</summary>
               {orders(ungrouped.map((order) => ({ order })))}
             </details>
           )}

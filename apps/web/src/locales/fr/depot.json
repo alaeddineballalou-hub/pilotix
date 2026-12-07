@@ -357,7 +357,8 @@
     "pushDenied": "Notifications bloquées : autorisez-les pour Pilotix dans les réglages du navigateur, sinon les alertes ne sonnent que l’application ouverte."
   },
   "ns": {
-    "orderCount": "{{n}} commandes",
+    "orderCount_one": "{{n}} commande",
+    "orderCount_other": "{{n}} commandes",
     "alertCount": "{{n}} en alerte",
     "product": "Produit / variante",
     "units": "Unités manquantes",
