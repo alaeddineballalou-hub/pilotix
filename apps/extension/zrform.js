@@ -106,7 +106,7 @@
     L.push({ key: 'wilaya', label: 'Wilaya', value: `${c.wilaya}. ${c.wilayaName}`, copy: c.wilayaName, ok: sameWilaya(zr.wilaya, c) });
     if (home) {
       const com = c.zrCommune || c.commune;
-      L.push({ key: 'commune', label: 'Commune', value: com, copy: com, ok: !!norm(com) && norm(zr.commune) === norm(com) });
+      L.push({ key: 'commune', label: 'Commune', value: com, copy: com, ok: !!norm(com) && sameCommune(zr.commune, c) });
       L.push({ key: 'street', label: 'Rue', value: c.street || '—', copy: c.street, ok: norm(zr.street) === norm(c.street) });
     } else {
       // a bureau: ZR lists its own; the agent picks the order's one there
@@ -120,13 +120,43 @@
    * the exact one: a parcel sent to the wrong town is worse than a box left red.
    */
   function pick(key, labels, c) {
-    const want = key === 'commune' ? norm(c.zrCommune || c.commune) : '';
+    const wants = key === 'commune' ? [...new Set([c.zrCommune, c.commune].map(norm).filter(Boolean).flatMap((w) => [w, ...(COMMUNE_ALIAS[w] ?? [])]))] : [];
     const hits = [];
     labels.forEach((l, i) => {
-      if (key === 'wilaya' ? sameWilaya(l, c) : key === 'type' ? typeOf(l) === c.type : !!want && norm(l) === want) hits.push(i);
+      if (key === 'wilaya' ? sameWilaya(l, c) : key === 'type' ? typeOf(l) === c.type : wants.includes(norm(l))) hits.push(i);
     });
-    return hits.length === 1 ? hits[0] : -1;
+    if (hits.length === 1) return hits[0];
+    if (hits.length > 1 || key !== 'commune' || !wants.length) return -1;
+    // ZR spells a commune a bit differently (« Chelghoum Laid » / « Chelghoum Lahd »): the one closest name, only when it
+    // is close (a letter or two) and no other name is as close — else the agent picks it
+    let best = -1;
+    let bestD = Infinity;
+    let next = Infinity;
+    labels.forEach((l, i) => {
+      const n = norm(l);
+      if (!n) return;
+      const d = Math.min(...wants.map((w) => dist(n, w)));
+      if (d < bestD) [best, bestD, next] = [i, d, bestD];
+      else if (d < next) next = d;
+    });
+    // a letter for every 4 (3 at most); and every other name of the list at least 2 letters further
+    const room = Math.min(3, Math.ceil(Math.min(...wants.map((w) => w.length)) / 4));
+    return best >= 0 && bestD <= room && next >= bestD + 2 ? best : -1;
   }
+  /** Communes ZR writes in short (after `norm`): Pilotix's name → ZR's */
+  const COMMUNE_ALIAS = Object.freeze({ bordjbouarreridj: ['bbarreridj'], lemsane: ['lemcene'] });
+  /** how many letters to change to go from `a` to `b` */
+  function dist(a, b) {
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  /** Is ZR's commune `s` the order's? (the same names as `pick`) */
+  const sameCommune = (s, c) => !!norm(s) && pick('commune', [s], c) === 0;
 
-  globalThis.__pilotixZrForm = Object.freeze({ norm, phoneKey, amount, wilayaCode, sameWilaya, searchWords, typeOf, TYPE_LABEL, da, spaced, lines, pick });
+  globalThis.__pilotixZrForm = Object.freeze({ norm, phoneKey, amount, wilayaCode, sameWilaya, searchWords, typeOf, TYPE_LABEL, da, spaced, lines, pick, sameCommune });
 })();

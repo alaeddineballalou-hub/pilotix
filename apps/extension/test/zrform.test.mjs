@@ -79,9 +79,32 @@ test('in ZR’s lists, only the one exact option is chosen', () => {
   assert.equal(F.pick('commune', communes, { commune: 'Bab-Ezzouar', zrCommune: null }), 2);
   // ZR's own name, found by Pilotix (matchCommune), comes first
   assert.equal(F.pick('commune', communes, { commune: 'Mohammadia', zrCommune: 'El Mohammadia' }), 3);
-  // nearly the same name is never guessed: the agent picks it (a parcel sent to the wrong town is worse)
-  assert.equal(F.pick('commune', communes, { commune: 'Mohammadia', zrCommune: null }), -1);
+  // a close spelling only when no other name of the list is near: else the agent picks it (a parcel sent to the wrong
+  // town is worse)
+  assert.equal(F.pick('commune', communes, { commune: 'Mohammadia', zrCommune: null }), 3);
   assert.equal(F.pick('commune', communes, { commune: 'Bab', zrCommune: null }), -1);
+  assert.equal(F.pick('commune', ['Sidi Ali', 'Sidi Amar'], { commune: 'Sidi Ami', zrCommune: null }), -1);
+  assert.equal(F.pick('commune', ['Oued Sly', 'Oued Fodda'], { commune: 'Ouled Sly', zrCommune: null }), 0);
+});
+
+// 7 Dec 2026 (the owner: « still not working with wilaya and commune »): ZR's list writes « Bir-El-Ater », Pilotix « Bir El
+// Ater » — typed in ZR's search, nothing came, the commune stayed empty. Pilotix now opens ZR's whole list and finds it
+// there. Seen on ZR's own lists (54 wilayas): every Pilotix commune ZR has is found, and the right one.
+test('a commune ZR spells another way is still found, and only the right one', () => {
+  const tebessa = ['Bir Dheheb', 'Bir Mokkadem', 'Bir-El-Ater', 'El Kouif', 'El-Aouinet', 'El-Houidjbet', 'Guorriguer', 'Telidjen', 'Tebessa'];
+  const want = (commune) => tebessa[F.pick('commune', tebessa, { commune, zrCommune: null })];
+  assert.equal(want('Bir El Ater'), 'Bir-El-Ater');
+  assert.equal(want('El Aouinet'), 'El-Aouinet');
+  assert.equal(want('Lahouidjbet'), 'El-Houidjbet');
+  assert.equal(want('Gourrigueur'), 'Guorriguer');
+  assert.equal(want('Thlidjene'), 'Telidjen');
+  assert.equal(want('Bir'), undefined);
+  assert.equal(F.pick('commune', ['Bordj Ghedir', 'B. B. Arreridj'], { commune: 'Bordj Bou Arreridj', zrCommune: null }), 1);
+  assert.equal(F.pick('commune', ['Lemcene', 'Sefiane'], { commune: 'Lemsane', zrCommune: null }), 0);
+  // the box's check says the same as the list
+  assert.equal(F.sameCommune('Bir-El-Ater', { commune: 'Bir El Ater', zrCommune: null }), true);
+  assert.equal(F.sameCommune('El Kouif', { commune: 'Bir El Ater', zrCommune: null }), false);
+  assert.equal(F.sameCommune('', { commune: 'Bir El Ater', zrCommune: null }), false);
 });
 
 // 2 Dec 2026 (the owner's video): ZR's swap window writes the wilaya without its number (« Tébessa », « Relizane »),

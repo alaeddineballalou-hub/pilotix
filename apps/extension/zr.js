@@ -116,11 +116,29 @@
   async function choose(w, key, c, words) {
     const input = selectIn(w);
     if (!input) return false;
+    const optsNow = () => [...(w.querySelector('.custom-select__option') ? w : document).querySelectorAll('.custom-select__option')];
+    // first ZR's whole list, nothing typed: Pilotix finds the name itself (ZR's search misses « Bir El Ater » for its
+    // « Bir-El-Ater »). ZR may still be reading a new wilaya's communes: Pilotix waits for them
+    put(input, '');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true }));
+    const whole = await until(() => {
+      const opts = optsNow();
+      if (!opts.length) return null;
+      const i = F.pick(key, opts.map((o) => o.textContent || ''), c);
+      return i >= 0 ? opts[i] : null;
+    }, key === 'commune' ? 4000 : 1500);
+    if (whole) {
+      whole.scrollIntoView?.({ block: 'nearest' });
+      whole.click();
+      await sleep(150);
+      input.blur();
+      return true;
+    }
     for (const word of words) {
       put(input, word);
       const t0 = Date.now();
       const opt = await until(() => {
-        const opts = [...(w.querySelector('.custom-select__option') ? w : document).querySelectorAll('.custom-select__option')];
+        const opts = optsNow();
         const i = F.pick(key, opts.map((o) => o.textContent || ''), c);
         if (i >= 0) return opts[i];
         // ZR says « Aucune option » for this word: the next word at once (not 3.5 s each)
