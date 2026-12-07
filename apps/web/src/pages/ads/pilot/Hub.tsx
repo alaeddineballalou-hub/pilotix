@@ -259,30 +259,32 @@ function SimplePubs({ ctl, base }: { ctl: Ctl | null; base: string }) {
           <h2>{t('pilotads.simple.title')}</h2>
           <p className="muted">{t('pilotads.simple.sub')}</p>
         </div>
-        {!!d.accounts.length && (
-          <select
-            className="pa-account-pick"
-            value={d.accountId ?? 'all'}
-            aria-label={t('ads.account')}
-            onChange={(e) => {
-              setAccountId(e.target.value);
-              store.set('ads-account', e.target.value);
-            }}
-          >
-            {d.accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
+        <div className="pa-simple-tools">
+          {!!d.accounts.length && (
+            <select
+              className="pa-account-pick"
+              value={d.accountId ?? 'all'}
+              aria-label={t('ads.account')}
+              onChange={(e) => {
+                setAccountId(e.target.value);
+                store.set('ads-account', e.target.value);
+              }}
+            >
+              {d.accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+              {d.accounts.length > 1 && <option value="all">{t('ads.allAccounts')}</option>}
+            </select>
+          )}
+          <div className="pa-mode pa-days" role="radiogroup" aria-label={t('pilotads.simple.days')}>
+            {([7, 30] as const).map((v) => (
+              <button key={v} type="button" role="radio" aria-checked={days === v} className={days === v ? 'on' : ''} onClick={() => pick(v)}>
+                {t('pilotads.simple.lastDays', { n: v })}
+              </button>
             ))}
-            {d.accounts.length > 1 && <option value="all">{t('ads.allAccounts')}</option>}
-          </select>
-        )}
-        <div className="pa-mode pa-days" role="radiogroup" aria-label={t('pilotads.simple.days')}>
-          {([7, 30] as const).map((v) => (
-            <button key={v} type="button" role="radio" aria-checked={days === v} className={days === v ? 'on' : ''} onClick={() => pick(v)}>
-              {t('pilotads.simple.lastDays', { n: v })}
-            </button>
-          ))}
+          </div>
         </div>
       </div>
       {!fxOk && <div className="warnbox">{t('ads.fxMissing')}</div>}
