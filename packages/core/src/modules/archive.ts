@@ -40,6 +40,10 @@ export const USER_REFS: readonly Ref[] = [
   ['applied_actions', 'user_id', 'orders'],
   ['stock_movements', 'user_id', 'stock'],
   ['purchases', 'created_by', 'stock'],
+  // Double vérification: the manager who said OK or refused; the Acheteur who entered a new product
+  ['purchases', 'approval_by', 'stock'],
+  ['products', 'approval_by', 'stock'],
+  ['products', 'approval_from', 'stock'],
   ['productions', 'created_by', 'stock'],
   ['inventories', 'created_by', 'stock'],
   ['depot_restock', 'updated_by', 'stock'],
