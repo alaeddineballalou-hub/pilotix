@@ -269,7 +269,7 @@ function StockTab() {
                             </small>
                           </span>
                         </span>
-                        <span className={`pd-gq num ${group.state}`} data-l={t('produits.stock.available')}>
+                        <span className={`pd-gq num ${group.state}`} data-l={t('produits.stock.availableShort')}>
                           <b className="ltr">{n(group.available)}</b>
                         </span>
                         <span className="pd-gr num" data-l={t('produits.stock.reserved')}>

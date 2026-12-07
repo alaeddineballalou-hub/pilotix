@@ -113,6 +113,7 @@
     "groupVariants_few": "{{count}} متغيرات",
     "groupVariants_many": "{{count}} متغيرًا",
     "groupVariants_other": "{{count}} متغير",
+    "availableShort": "متوفر",
     "sumPieces": "{{n}} قطعة",
     "sumToBuy": "{{n}} لإعادة الشراء",
     "quickProduct": "منتج",

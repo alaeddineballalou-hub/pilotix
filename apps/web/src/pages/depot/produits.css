@@ -944,26 +944,26 @@ a.chip.lp-nolp:hover { text-decoration: underline; }
   .pd-stockcard .ai-filter.on b { min-width: 17px; height: 17px; padding: 0 5px; }
   .pd-stockcard .pd-sort { font-size: 12.5px; }
   .pd-stockcard .pd-sort select { min-height: 30px; padding: 3px 8px; border-radius: 999px; font-size: 12.5px; }
-  .pd-stockcard .pd-tools-a select { height: 30px; font-size: 12.5px; }
+  .pd-stockcard .pd-tools-a select, .pd-stockcard .pd-sort select { height: 34px; min-height: 34px; font-size: 13px; }
 }
 @container (max-width: 719px) {
   .pd-gval { display: inline; }
   .pd-group.pd-g2 { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-areas: "who who who who who" "q r o b s"; gap: 10px 5px; padding: 12px; }
-  .pd-g2 > .pd-gt, .pd-g2 > .pd-gv { display: none; }
-  .pd-g2 > .num { display: flex; flex-direction: column-reverse; align-items: center; justify-content: center; gap: 1px; min-height: 48px; padding: 6px 2px; border-radius: 10px; background: var(--raise); text-align: center; }
+  .pd-g2 > .num { display: flex; flex-direction: column-reverse; align-items: center; justify-content: center; gap: 1px; min-height: 48px; padding: 6px 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: center; }
+  .pd-group.pd-g2 > .pd-gt, .pd-group.pd-g2 > .pd-gv { display: none; }
   .pd-g2 > .num .ltr { font-size: 16px; font-weight: 700; color: var(--ink); }
-  .pd-g2 > .num[data-l]::before { font-size: 10.5px; font-weight: 600; max-width: 100%; }
+  .pd-g2 > .num[data-l]::before { font-size: 10.5px; font-weight: 600; max-width: 100%; white-space: normal; line-height: 1.15; }
   .pd-g2 > .pd-gq.out .ltr { color: var(--coral); }
   .pd-g2 > .pd-gq.low .ltr { color: #B7791F; }
-  .pd-g2 > .pd-gs { background: #E3F5EC; }
+  .pd-g2 > .pd-gs { border-color: #BFE6D0; background: #E3F5EC; }
   .pd-g2 > .pd-gs .ltr { color: #146C43; }
 }
-@container (max-width: 359px) {
+@container (max-width: 319px) {
   .pd-g2 > .num .ltr { font-size: 14.5px; }
   .pd-g2 > .num[data-l]::before { font-size: 9.5px; }
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .pd-g2 > .pd-gs { background: #12372A; }
+  :root:not([data-theme="light"]) .pd-g2 > .pd-gs { border-color: #1F5A40; background: #12372A; }
   :root:not([data-theme="light"]) .pd-g2 > .pd-gs .ltr { color: #8FE0B8; }
 }
 

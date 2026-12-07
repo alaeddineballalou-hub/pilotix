@@ -105,6 +105,7 @@
     "entryCostLast": "Required for every entry. Last price: {{cost}}.",
     "groupVariants_one": "{{count}} variant",
     "groupVariants_other": "{{count}} variants",
+    "availableShort": "Available",
     "sumPieces": "{{n}} pieces",
     "sumToBuy": "{{n}} to buy again",
     "quickProduct": "Product",

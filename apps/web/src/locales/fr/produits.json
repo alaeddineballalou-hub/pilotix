@@ -105,6 +105,7 @@
     "entryCostLast": "Obligatoire à chaque entrée. Dernier prix : {{cost}}.",
     "groupVariants_one": "{{count}} variante",
     "groupVariants_other": "{{count}} variantes",
+    "availableShort": "Dispo",
     "sumPieces": "{{n}} pièces",
     "sumToBuy": "{{n}} à racheter",
     "quickProduct": "Produit",
