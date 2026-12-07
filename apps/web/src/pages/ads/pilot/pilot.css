@@ -52,9 +52,9 @@
 .pa-simple-head h2 { font-size: 20px; }
 .pa-simple-head p { margin: 4px 0 0; }
 /* the ad account shown (7 Dec 2026), next to « 7 / 30 derniers jours » */
-.pa-simple-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.pa-account-pick { max-width: 260px; min-height: 42px; }
-@media (max-width: 560px) { .pa-simple-tools { width: 100%; } .pa-account-pick { max-width: none; width: 100%; } }
+.pa-simple-tools { display: flex; align-items: center; gap: 10px; margin-inline-start: auto; }
+.pa-account-pick { width: auto; min-width: 180px; max-width: 260px; min-height: 42px; }
+@media (max-width: 560px) { .pa-simple-tools { width: 100%; flex-direction: column; align-items: stretch; margin-inline-start: 0; } .pa-account-pick { max-width: none; width: 100%; } }
 .pa-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
 .pa-pcard { display: flex; flex-direction: column; gap: 12px; padding: 18px; position: relative; overflow: hidden; }
 .pa-pcard::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: 4px; background: var(--line); }
