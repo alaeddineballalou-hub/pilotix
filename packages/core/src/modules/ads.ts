@@ -79,7 +79,7 @@ export async function syncMeta(ctx: Ctx, from: string, to: string, force = false
   const last = await getRaw<{ at: string; from: string; to: string } | null>(ctx.db, SYNC_KEY, null);
   if (!force && last && last.from <= from && last.to >= to && ctx.now() - Date.parse(last.at) < SYNC_EVERY_MS) return null;
   const r = (await ctx.server.meta('insights', { from, to }, ctx)) as {
-    adsets: { id: string; name: string; campaign: string; status: string | null; currency?: string }[];
+    adsets: { id: string; name: string; campaign: string; status: string | null; currency?: string; accountId?: string }[];
     ads: { id: string; adsetId: string; name: string; status: string | null; isVideo: boolean }[];
     adsetDays: any[];
     adDays: any[];
@@ -93,10 +93,10 @@ export async function syncMeta(ctx: Ctx, from: string, to: string, force = false
   await ctx.db.tx(async (tx) => {
     for (const s of r.adsets)
       await tx.query(
-        `INSERT INTO adsets (id, name, campaign, status, currency, updated_at) VALUES ($1,$2,$3,$4,$5,now())
+        `INSERT INTO adsets (id, name, campaign, status, currency, account_id, updated_at) VALUES ($1,$2,$3,$4,$5,$6,now())
          ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, campaign = EXCLUDED.campaign, status = EXCLUDED.status,
-           currency = coalesce(EXCLUDED.currency, adsets.currency), updated_at = now()`,
-        [s.id, s.name, s.campaign, s.status, s.currency ?? null],
+           currency = coalesce(EXCLUDED.currency, adsets.currency), account_id = coalesce(EXCLUDED.account_id, adsets.account_id), updated_at = now()`,
+        [s.id, s.name, s.campaign, s.status, s.currency ?? null, s.accountId ?? null],
       );
     for (const a of r.ads)
       await tx.query(
@@ -113,8 +113,9 @@ export async function syncMeta(ctx: Ctx, from: string, to: string, force = false
     }
     for (const d of r.adsetDays)
       await tx.query(
-        `INSERT INTO adsets (id, name, campaign, currency) VALUES ($1,$2,$3,$4) ON CONFLICT (id) DO UPDATE SET currency = coalesce(EXCLUDED.currency, adsets.currency)`,
-        [d.adsetId, d.adsetName || d.adsetId, d.campaign || null, d.currency ?? null],
+        `INSERT INTO adsets (id, name, campaign, currency, account_id) VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (id) DO UPDATE SET currency = coalesce(EXCLUDED.currency, adsets.currency), account_id = coalesce(EXCLUDED.account_id, adsets.account_id)`,
+        [d.adsetId, d.adsetName || d.adsetId, d.campaign || null, d.currency ?? null, d.accountId ?? null],
       );
     for (const d of r.adsetDays)
       await tx.query(
@@ -150,6 +151,8 @@ export interface AdsetRow {
   marketerName: string | null;
   /** its products (or group) follow the landing pages its ads send people to (adlinks.ts): never chosen by hand */
   linkAuto: boolean;
+  /** the Meta ad account it comes from (digits, no act_); null = not read since 7 Dec 2026 */
+  accountId: string | null;
 }
 
 export async function visibleAdsets(ctx: Ctx, marketerId?: number | null): Promise<AdsetRow[]> {
@@ -173,8 +176,17 @@ export async function visibleAdsets(ctx: Ctx, marketerId?: number | null): Promi
       marketerId: r.marketer_id === null ? null : num(r.marketer_id),
       marketerName: r.marketer_name ?? null,
       linkAuto: !!r.link_auto,
+      accountId: r.account_id ? String(r.account_id).replace(/^act_/, '') : null,
     }))
     .filter(mine ? adsetInScope(ctx) : () => true);
+}
+
+/** The shop's ad accounts with their names (Pilot AI › Comptes), main one first. */
+async function adAccounts(db: Db, meta: { adAccountId: string; adAccountIds?: string[] }): Promise<{ id: string; name: string }[]> {
+  const ids = [...new Set((meta.adAccountIds?.length ? meta.adAccountIds : meta.adAccountId ? [meta.adAccountId] : []).map((x) => String(x).replace(/^act_/, '')))];
+  const v = (await getRaw<any>(db, 'social_ads', null)) ?? {};
+  const named = new Map<string, string>((Array.isArray(v.accounts) ? v.accounts : []).map((x: any) => [String(x.adAccountId).replace(/^act_/, ''), String(x.name ?? '')]));
+  return ids.map((id) => ({ id, name: named.get(id) || id }));
 }
 
 /** DZD per USD for each month (latest earlier rate when a month has none). */
@@ -469,14 +481,26 @@ export function adAdvice(life: ReturnType<typeof sumDays>, week: ReturnType<type
 }
 
 // ---------------------------------------------------------------- the overview
-const Period = z.object({ from: Day, to: Day, productId: z.number().int().positive().nullable().optional(), marketerId: z.number().int().positive().nullable().optional() });
+const Period = z.object({
+  from: Day,
+  to: Day,
+  productId: z.number().int().positive().nullable().optional(),
+  marketerId: z.number().int().positive().nullable().optional(),
+  // the account picker (7 Dec 2026, the owner: « it show all adset from all accounts »): an ad account's digits, 'all'
+  // for every ad account, nothing = the shop's main ad account
+  accountId: z.string().regex(/^(all|(act_)?\d{3,25})$/).nullable().optional(),
+});
+const ACCOUNT_LABELS_KEY = 'ads_account_labels';
 
 async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
   if (i.to < i.from) throw bad('La date de fin est avant la date de début');
   if (Date.parse(i.to) - Date.parse(i.from) > 400 * 86_400_000) throw bad('Période trop longue (400 jours au plus)');
   let syncWarning: string | null = null;
   try {
-    const synced = await syncMeta(ctx, i.from, i.to);
+    // once: read Meta again so every ad set gets its ad account (the picker needs it)
+    const labeled = await getRaw<boolean>(ctx.db, ACCOUNT_LABELS_KEY, false);
+    const synced = await syncMeta(ctx, i.from, i.to, !labeled);
+    if (synced && !synced.missing && !labeled) await setRaw(ctx.db, ACCOUNT_LABELS_KEY, true);
     // some ad accounts read, others not: their numbers are the ones saved before, and the page says so
     if (synced?.missing)
       syncWarning = `Meta n’a pas donné les chiffres de ${synced.missing} compte${synced.missing > 1 ? 's' : ''} pub cette fois${synced.why ? ` (${synced.why.replace(/[.\s]+$/, '')})` : ''} : leurs chiffres sont ceux d’avant.`;
@@ -485,8 +509,16 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
   }
   const owner = isOwner(ctx);
   const fx = await fxTable(ctx.db);
-  const sets = await visibleAdsets(ctx, i.marketerId);
-  const all = owner && !i.marketerId ? sets : await visibleAdsets({ ...ctx, session: { ...ctx.session, isAdmin: true } } as Ctx);
+  const meta0 = await getSetting(ctx.db, 'meta');
+  const accounts = await adAccounts(ctx.db, meta0);
+  const main = String(meta0.adAccountId ?? '').replace(/^act_/, '');
+  // the picked ad account: only its ad sets count on the page (no picker = the main one; 'all' = every ad account)
+  const pick = i.accountId === 'all' ? null : i.accountId ? i.accountId.replace(/^act_/, '') : accounts.length ? main || accounts[0].id : null;
+  // before Meta was read again no ad set knows its account yet: they all stay (else the page would be empty)
+  const labeled = (await ctx.db.query('SELECT 1 FROM adsets WHERE account_id IS NOT NULL LIMIT 1')).length > 0;
+  const inAccount = (s: AdsetRow) => pick === null || s.accountId === pick || (!labeled && !s.accountId);
+  const sets = (await visibleAdsets(ctx, i.marketerId)).filter(inAccount);
+  const all = owner && !i.marketerId ? sets : (await visibleAdsets({ ...ctx, session: { ...ctx.session, isAdmin: true } } as Ctx)).filter(inAccount);
   const ids = sets.map((s) => s.id);
   const prevFrom = addDays(i.to, -13);
   const rows = await insights(ctx.db, all.map((s) => s.id), i.from < prevFrom ? i.from : prevFrom, i.to);
@@ -741,6 +773,9 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
     days,
     // a marketer partner's person: only the products the store gave the marketer
     catalog: givenProducts(ctx) ? products.filter((p) => givenProducts(ctx)!.has(p.id)) : products,
+    /** the account picker: the shop's ad accounts (Pilot AI › Comptes) and the one shown */
+    accounts,
+    accountId: pick,
     marketers: owner ? (await ctx.db.query(`SELECT id, name FROM profiles WHERE ('marketer' = ANY(roles) OR 'vendeur' = ANY(roles)) AND active ORDER BY name`)).map((r: any) => ({ id: num(r.id), name: r.name as string })) : [],
   };
 }

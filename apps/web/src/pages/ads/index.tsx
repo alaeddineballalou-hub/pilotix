@@ -119,9 +119,15 @@ export function Publicite(_: Partial<PageProps> = {}) {
   const [range, setRange] = useState(() => rangeOf(period));
   const [productId, setProductId] = useState<number | null>(null);
   const [marketerId, setMarketerId] = useState<number | null>(null);
+  // the ad account shown (7 Dec 2026): nothing = the shop's main one, 'all' = every ad account
+  const [accountId, setAccountId] = useState<string | null>(() => (store.get('ads-account') as string | null) || null);
+  const chooseAccount = (v: string) => {
+    setAccountId(v);
+    store.set('ads-account', v);
+  };
   const [pick, setPick] = useState<{ id: string; name: string; productIds: number[] } | null>(null);
   const [adset, setAdset] = useState<{ id: string; name: string } | null>(null);
-  const input = { from: range.from, to: range.to, productId, marketerId };
+  const input = { from: range.from, to: range.to, productId, marketerId, accountId };
   const q = useRpc('ads.overview', input);
   const sync = useAction('ads.sync', { success: t('ads.refreshed') });
 
@@ -184,6 +190,19 @@ export function Publicite(_: Partial<PageProps> = {}) {
             </button>
           )}
         </div>
+        {!!d?.accounts.length && (
+          <label className="field" style={{ maxWidth: 320 }}>
+            <span className="lab">{t('ads.account')}</span>
+            <select value={d.accountId ?? 'all'} onChange={(e) => chooseAccount(e.target.value)}>
+              {d.accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+              {d.accounts.length > 1 && <option value="all">{t('ads.allAccounts')}</option>}
+            </select>
+          </label>
+        )}
         {owner && !!d?.marketers.length && (
           <label className="field" style={{ maxWidth: 320 }}>
             <span className="lab">{t('ads.marketer')}</span>

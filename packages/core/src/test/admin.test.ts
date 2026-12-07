@@ -238,3 +238,35 @@ test('ads rules: advice and diagnostics', () => {
   assert.equal(adsetDiagnostic(week({ lpv: 30, purchases: 0, spendCents: 300 }), week({}), null, null).k, 'page');
   assert.equal(adsetDiagnostic(week({ purchases: 2 }), week({}), null, null).k, 'scale');
 });
+
+test('ads: Publicité shows the ad sets of one ad account, the main one first (7 Dec 2026)', async () => {
+  await metaAds(db, 'act_5550001', 'EAAG-test-token-' + 'z'.repeat(40));
+  await setSetting(db, 'meta', { adAccountId: '5550001', adAccountIds: ['5550001', '5550002'], hasToken: true });
+  const day = (adsetId: string, accountId: string) => ({
+    day: `${YM}-03`, adsetId, adsetName: adsetId, campaign: 'C', spendCents: 1_000, impressions: 100, reach: 90, clicks: 5, lpv: 4, purchases: 1, video3s: 0, thruplays: 0, currency: 'USD', accountId,
+  });
+  const server: Ctx['server'] = {
+    courier: async () => ({}),
+    hashPassword: async (p) => p,
+    meta: async () => ({
+      adsets: [
+        { id: 'acc1-set', name: 'Main', campaign: 'C', status: 'ACTIVE', currency: 'USD', accountId: '5550001' },
+        { id: 'acc2-set', name: 'Other', campaign: 'C', status: 'ACTIVE', currency: 'USD', accountId: '5550002' },
+      ],
+      ads: [],
+      adsetDays: [day('acc1-set', '5550001'), day('acc2-set', '5550002')],
+      adDays: [],
+    }),
+  };
+  const owner = await as(EMAILS.vendeur, server);
+  const period = { from: `${YM}-01`, to: `${YM}-05` };
+  const ids = (ov: any) => ov.adsets.map((x: any) => x.id).filter((x: string) => x.startsWith('acc')).sort();
+  const main: any = await call('ads.overview', owner, period);
+  assert.equal(main.accountId, '5550001');
+  assert.deepEqual(main.accounts.map((x: any) => x.id), ['5550001', '5550002']);
+  assert.deepEqual(ids(main), ['acc1-set']);
+  // an ad set never read with an account (an old account): not on any account's page
+  assert.ok(!main.adsets.some((x: any) => x.id === '120200004'));
+  assert.deepEqual(ids(await call('ads.overview', owner, { ...period, accountId: '5550002' })), ['acc2-set']);
+  assert.deepEqual(ids(await call('ads.overview', owner, { ...period, accountId: 'all' })), ['acc1-set', 'acc2-set']);
+});

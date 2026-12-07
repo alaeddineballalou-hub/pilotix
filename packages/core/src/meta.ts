@@ -554,7 +554,9 @@ export async function runMeta(action: string, args: unknown, ctx: Ctx): Promise<
         ]);
         // spend comes in the account's own money: Publicité counts a DZD account in dinars (see ../modules/ads.ts)
         const currency = String(account?.currency || 'USD').toUpperCase();
-        out.adsets.push(...adsets.map((s: any) => ({ id: String(s.id), name: String(s.name ?? ''), campaign: String(s.campaign?.name ?? ''), status: s.effective_status ?? null, currency })));
+        // the ad account each ad set comes from (Publicité's account picker, 7 Dec 2026)
+        const accountId = act.replace(/^act_/, '');
+        out.adsets.push(...adsets.map((s: any) => ({ id: String(s.id), name: String(s.name ?? ''), campaign: String(s.campaign?.name ?? ''), status: s.effective_status ?? null, currency, accountId })));
         out.ads.push(
           ...ads.map((x: any) => ({
             id: String(x.id),
@@ -564,7 +566,7 @@ export async function runMeta(action: string, args: unknown, ctx: Ctx): Promise<
             isVideo: !!x.creative?.video_id || x.creative?.object_type === 'VIDEO',
           })),
         );
-        out.adsetDays.push(...adsetRows.map((r) => toDay(r, 'adset', currency)));
+        out.adsetDays.push(...adsetRows.map((r) => ({ ...toDay(r, 'adset', currency), accountId })));
         out.adDays.push(...adRows.map((r) => toDay(r, 'ad', currency)));
         read++;
       } catch (e) {

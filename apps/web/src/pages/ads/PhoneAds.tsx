@@ -137,10 +137,12 @@ function Pub() {
   const [range, setRange] = useState(() => rangeOf(p));
   const [dates, setDates] = useState(false);
   const [marketerId, setMarketerId] = useState<number | null>(null);
+  // the ad account shown (7 Dec 2026), the same choice as on a computer
+  const [accountId, setAccountId] = useState<string | null>(() => (store.get('ads-account') as string | null) || null);
   const [prod, setProd] = useState<number | null>(null);
   const [adset, setAdset] = useState<Adset | null>(null);
-  const q = useRpc('ads.overview', { ...range, productId: null, marketerId });
-  const prev = useRpc('ads.overview', { ...prevOf(range), productId: null, marketerId });
+  const q = useRpc('ads.overview', { ...range, productId: null, marketerId, accountId });
+  const prev = useRpc('ads.overview', { ...prevOf(range), productId: null, marketerId, accountId });
   const months = useRpc('ads.months', { to: range.to, marketerId });
   const sync = useAction('ads.sync', { success: t('ads.refreshed') });
   const choose = (k: PKey) => {
@@ -172,6 +174,24 @@ function Pub() {
             <input type="date" value={range.to} min={range.from} onChange={(e) => e.target.value && (setP('custom'), setRange({ ...range, to: e.target.value }))} />
           </label>
         </div>
+      )}
+      {!!d?.accounts.length && (
+        <select
+          className="pxm-sel"
+          value={d.accountId ?? 'all'}
+          aria-label={t('ads.account')}
+          onChange={(e) => {
+            setAccountId(e.target.value);
+            store.set('ads-account', e.target.value);
+          }}
+        >
+          {d.accounts.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+          {d.accounts.length > 1 && <option value="all">{t('ads.allAccounts')}</option>}
+        </select>
       )}
       {owner && !!d?.marketers.length && (
         <select className="pxm-sel" value={marketerId ?? ''} aria-label={t('ads.marketer')} onChange={(e) => setMarketerId(e.target.value ? Number(e.target.value) : null)}>
