@@ -47,6 +47,7 @@ export const PAGES: Record<string, ComponentType<PageProps>> = {
   landing: P(() => import('./landing'), 'Landing'),
   caisse: P(() => import('./caisse'), 'Caisse'),
   macaisse: P(() => import('./caisse'), 'MaCaisse'),
+  paie: P(() => import('./paie'), 'StorePaie'),
   // Point de vente: the boutique's counter, once an administrator turns it on (Management › Modules)
   pos: P(() => import('./pos'), 'Pos'),
   rendezvous: P(() => import('./rdv'), 'Rendezvous'),
@@ -77,6 +78,7 @@ export const AGENCY_PAGES: Record<string, ComponentType<PageProps>> = {
   sav: P(() => import('./agency/work'), 'AgencySav'),
   produits: P(() => import('./depot/AssignedCatalog'), 'AgencyProducts'),
   gains: P(() => import('./caisse'), 'MesGains'),
+  paie: P(() => import('./paie'), 'AgencyPaie'),
   caisse: P(() => import('./agency/caisse'), 'AgencyCaisse'),
   equipe: P(() => import('./agency'), 'AgencyTeam'),
   vendeurs: P(() => import('./agency'), 'Vendeurs'),

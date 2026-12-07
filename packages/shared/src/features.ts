@@ -118,6 +118,8 @@ const PAGE_PARENT: Record<string, [string, string | null]> = {
   spy: ['marketing', 'spy'],
   // Influenceurs: a line of Partenaires (#/influenceurs), its plan switch still Marketing's Influenceurs (marketing/influenceurs)
   influenceurs: ['marketing', 'influenceurs'],
+  // Paie et tarifs: with Caisse › Paie (the same plan switch)
+  paie: ['caisse', 'paie'],
 };
 
 /** The features a page of the app needs (with its sub-page, e.g. produits + achats). Pages not listed need none. */

@@ -269,5 +269,31 @@
     "title_other": "{{count}} people without a pay plan",
     "go": "Give a plan ›"
   },
-  "owedAgency": "The agency owes you"
+  "owedAgency": "The agency owes you",
+  "tarifs": {
+    "tab": {
+      "modeles": "Templates",
+      "personnes": "People",
+      "prix": "Seller prices",
+      "agences": "Agencies",
+      "acces": "Access"
+    },
+    "lead": {
+      "modeles": "Your fee templates: confirmation, follow-up, salary… One template serves several people.",
+      "personnes": "Who is on which template, and their pay: ready, asked, paid.",
+      "prix": "What each seller pays the agency. This price replaces the seller’s fees, only on the orders given to the agency.",
+      "agences": "An order given to an agency is paid at the agency’s price. Your own agents keep your fees.",
+      "acces": "Besides the admin, who may manage the pay."
+    },
+    "agences": {
+      "text": "The agencies’ prices are in Partners › Agencies. They count only on the orders you give them.",
+      "open": "See the agencies"
+    },
+    "acces": {
+      "title": "Can manage the pay",
+      "help": "This person manages the templates, the people and the payments (and, for an agency, the seller prices). Never their own pay, never an admin’s.",
+      "can": "Can manage the pay",
+      "saved": "Access saved"
+    }
+  }
 }

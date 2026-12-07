@@ -11,10 +11,11 @@ const money=(x:number)=>Math.round(x).toLocaleString('fr-FR')+' DA';
 const number=(x:string)=>Math.max(0,Number(x)||0);
 const FIELD={maxWidth:220};
 type Plan={id:number;kind:'billing'|'agent';name:string;configuration:ManagementPlanConfig;active:boolean};
-export function ManagementPlans({ agency = false, initialKind = 'billing' }: { agency?: boolean; initialKind?: 'billing'|'agent' } = {}){
-  return agency?<AgencyPaymentPlans initialKind={initialKind}/>:<StoreManagementPlans agency={agency} initialKind={initialKind}/>;
+/** `agentOnly`: Paie et tarifs › Modèles (the fee templates only, no « Facturation »). */
+export function ManagementPlans({ agency = false, initialKind = 'billing', agentOnly = false }: { agency?: boolean; initialKind?: 'billing'|'agent'; agentOnly?: boolean } = {}){
+  return agency?<AgencyPaymentPlans initialKind={initialKind}/>:<StoreManagementPlans agency={agency} initialKind={agentOnly?'agent':initialKind} agentOnly={agentOnly}/>;
 }
-function StoreManagementPlans({ agency = false, initialKind = 'billing' }: { agency?: boolean; initialKind?: 'billing'|'agent' } = {}){
+function StoreManagementPlans({ agency = false, initialKind = 'billing', agentOnly = false }: { agency?: boolean; initialKind?: 'billing'|'agent'; agentOnly?: boolean } = {}){
   const { t }=useTranslation();
   const [month,setMonth]=useState(()=>{const d=new Date(Date.now()+3600000);return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}`});
   const q=useRpc('management.plans',{});
@@ -59,8 +60,8 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing' }: { age
       <h2>Plans de paiement</h2>
       <p className="muted">Créez un plan, puis affectez-le aux {kind==='billing'?(agency?'contrats vendeurs et à leurs produits':'produits'):'agents'}. Les montants facturés et les salaires restent séparés.</p>
       <div className="row agx-actions">
-        {!agency && <button className={'btn '+(kind==='billing'?'primary':'')} onClick={()=>changeKind('billing')}>Facturation</button>}
-        {!agency && <button className={'btn '+(kind==='agent'?'primary':'')} onClick={()=>changeKind('agent')}>Agent Pay</button>}
+        {!agency && !agentOnly && <button className={'btn '+(kind==='billing'?'primary':'')} onClick={()=>changeKind('billing')}>Facturation</button>}
+        {!agency && !agentOnly && <button className={'btn '+(kind==='agent'?'primary':'')} onClick={()=>changeKind('agent')}>Agent Pay</button>}
         <button className="btn" onClick={()=>{if(!dirty||confirm('Quitter les modifications non enregistrées ?'))start()}}>+ Créer un plan</button>
       </div>
       {q.isLoading?<p>Chargement…</p>:q.error?<p className="form-err">{q.error.message}</p>:<div className="agx-pe-grid">{plans.map(x=><button type="button" key={x.id} className="btn" onClick={()=>{if(!dirty||confirm('Quitter les modifications non enregistrées ?'))select(x)}} style={{textAlign:'left'}}>{x.name} · {x.configuration.method==='tier'?'Tranches':x.configuration.method==='percent'?'%':x.configuration.method==='fixed'?'Fixe':'Forfait'}</button>)}</div>}
@@ -123,7 +124,7 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing' }: { age
       {previewError?<p className="form-err">{previewError}</p>:preview&&<div><p>Forfait/salaire : <b>{money(preview.monthly)}</b></p><p>Commissions : <b>{money(preview.main)}</b></p><p>Bonus : <b>{money(preview.bonus)}</b></p>{!suiviPlan&&<p>Upsell : <b>{money(preview.upsell)}</b></p>}<h2>Total : {money(preview.total)}</h2></div>}
     </section>}
     {!agency&&kind==='agent'?<section className="card"><h2>Donner les plans</h2>
-      <p className="muted">Chaque personne reçoit un plan par travail (confirmation, suivi, superviseur, dépôt) dans <a href="#/caisse/paie">Caisse › Paie</a>. Une personne sans plan est signalée en rouge : sa paie n’est pas comptée.</p>
+      <p className="muted">Chaque personne reçoit un plan par travail (confirmation, suivi, superviseur, dépôt) dans <a href="#/paie/personnes">Paie et tarifs › Personnes</a>. Une personne sans plan est signalée en rouge : sa paie n’est pas comptée.</p>
     </section>:<section className="card"><h2>Affecter les plans</h2>
       <p className="muted">{agency&&kind==='billing'?'Le vendeur doit accepter chaque proposition dans Agences → son contrat. Les nouveaux tarifs commencent à son acceptation.':`Sélectionnez un plan par ${kind==='billing'?'produit':'agent'} et cliquez sur Appliquer.`} Une commande confirmée sous un plan conserve ce plan jusqu’à sa livraison. Les opérations antérieures conservent leurs règles. Modifier un modèle ne change pas ses affectations : réaffectez-le pour appliquer une nouvelle version.</p>
       {agency&&kind==='billing'?<>
@@ -153,7 +154,7 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing' }: { age
         {payroll.data.closedAt?<p>Paie validée le {new Date(payroll.data.closedAt).toLocaleString('fr-FR')}. Montants conservés.</p>:<button className="btn primary" disabled={closePay.isPending||month>=new Date(Date.now()+3600000).toISOString().slice(0,7)} onClick={()=>{if(confirm('Valider définitivement la paie de ce mois ?'))closePay.mutate({month})}}>Valider la paie du mois terminé</button>}
       </>}
     </section>}
-    {!agency&&<p className="muted small">Les plans boutique sont enregistrés séparément des contrats agence. La paie de chaque agent se calcule avec son plan dans Caisse › Paie.</p>}
+    {!agency&&<p className="muted small">Les plans boutique sont enregistrés séparément des contrats agence. La paie de chaque agent se calcule avec son plan dans Paie et tarifs › Personnes.</p>}
   </div>;
 }
 function Assignment({label,plans,current,busy,action,empty,onApply}:{label:string;plans:Plan[];current:number|null;busy:boolean;action:string;empty:string;onApply:(id:number|null)=>void}) {

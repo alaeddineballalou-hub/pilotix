@@ -5,8 +5,15 @@ import { bad, Ctx, forbidden, notFound } from '../rpc';
 import type { Tenancy } from '../platform/tenancy';
 import type { Link } from './agencies';
 import { teamCountsSql } from './carts';
+import { payBoss } from './paymanagers';
 
 export const json = (x: any): any => typeof x === 'string' ? JSON.parse(x) : x;
+/** The agency's seller prices (Paie et tarifs › Prix vendeurs): its admin, or a person he chose. */
+async function agencyPayBoss(ctx: Ctx) {
+  if (ctx.shop?.kind !== 'agency' || !ctx.t) throw forbidden('Réservé à l’administrateur de l’agence');
+  await payBoss(ctx);
+  return ctx.t;
+}
 export function agencyAdmin(ctx: Ctx) {
   if (!ctx.session.isAdmin || ctx.shop?.kind !== 'agency' || !ctx.t) throw forbidden('Réservé à l’administrateur de l’agence');
   return ctx.t;
@@ -189,7 +196,7 @@ export async function contractBill(t:Tenancy,L:Link,month:string,counts:AgencyCo
 }
 
 export async function billingTargets(ctx:Ctx) {
-  const t=agencyAdmin(ctx);
+  const t=await agencyPayBoss(ctx);
   const links=await t.platform.query(`SELECT l.id,l.products,s.name,s.schema_name FROM platform.agency_links l JOIN platform.shops s ON s.id=l.store_id WHERE l.agency_id=$1 AND l.status='active' ORDER BY s.name,l.id`,[ctx.shop!.id]);
   const out=[];
   for(const l of links) {
@@ -200,7 +207,7 @@ export async function billingTargets(ctx:Ctx) {
   return out;
 }
 export async function proposeBilling(ctx:Ctx,i:{linkId:number;productId:number;planId:number|null}) {
-  const t=agencyAdmin(ctx);
+  const t=await agencyPayBoss(ctx);
   const l=(await t.platform.query(`SELECT l.*,s.schema_name FROM platform.agency_links l JOIN platform.shops s ON s.id=l.store_id WHERE l.id=$1 AND l.agency_id=$2 AND l.status='active'`,[i.linkId,ctx.shop!.id]))[0];
   if(!l)throw notFound('Contrat actif introuvable');
   if(i.productId) {

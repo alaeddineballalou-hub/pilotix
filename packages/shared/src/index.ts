@@ -410,6 +410,8 @@ export interface Session {
   isAdmin: boolean;
   /** administrator, or given the right to create accounts and set passwords */
   canManageUsers?: boolean;
+  /** Paie et tarifs: the administrator, or a person he chose to manage the pay */
+  canPay?: boolean;
   /** the shop and its subscription (a multi-shop server only) */
   shop?: ShopInfo;
   /** this e-mail is also a Pilotix staff account (the menu shows the way to the control room) */

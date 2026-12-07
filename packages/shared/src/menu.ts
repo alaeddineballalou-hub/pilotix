@@ -34,6 +34,9 @@ export const MENU_TABS = {
   utilisateurs: ['roles', 'admins', 'agents', 'managers'],
   management: ['plans', 'statuts', 'affectation', 'prix', 'canaux', 'alertes', 'livreur', 'modules', 'archive'],
   profil: ['infos', 'parametres', 'parrainage', 'assistants', 'securite'],
+  // Paie et tarifs (owner, 7 Dec 2026: « all in one place »): the fee templates, who is on which (and paying), the
+  // agencies' prices (read only), who may manage the pay
+  paie: ['modeles', 'personnes', 'agences', 'acces'],
 } as const;
 
 /** When a line is shown, beyond the roles (the app works them out: apps/web/src/layout/nav.ts). */
@@ -102,6 +105,8 @@ export interface MenuItem {
   rules?: boolean;
   /** also shown to the people allowed to set the Affectation */
   affect?: boolean;
+  /** also shown to the people the administrator chose to manage the pay (Paie et tarifs › Accès) */
+  payBoss?: boolean;
   /** the group's lines */
   children?: MenuLine[];
   /** pages of the group: it is lit on them */
@@ -255,6 +260,8 @@ export const STORE_MENU: MenuItem[] = [
   { id: 'marketing', icon: 'megaphone', roles: ['marketer'], subs: MENU_TABS.marketing, tabNames: { prefix: 'nav' } },
   { id: 'landing', icon: 'globe', roles: ['marketer'] },
   { id: 'caisse', icon: 'wallet', roles: [], subs: MENU_TABS.caisse },
+  // Paie et tarifs: the admin, and the people he chose (owner, 7 Dec 2026)
+  { id: 'paie', icon: 'wallet', roles: [], payBoss: true, subs: MENU_TABS.paie },
   // an employee's own caisse
   { id: 'macaisse', icon: 'wallet', roles: ['confirmation', 'suivi', 'depot', 'agent_manager'], cond: 'notAdmin' },
   // Partenaires: couriers, the store's livreurs, confirmation agencies, marketers (administrators), influenceurs
@@ -306,7 +313,7 @@ export const SPACES: Space[] = [
   { id: 'cm', icon: 'chat', items: ['messages', 'cm', 'confirmees', 'enroute', 'codepromo'], counts: ['msgs', 'cm'] },
   { id: 'service', icon: 'phone', items: ['dashboard', 'confirmation', 'rendezvous', 'enlivraison', 'suivi', 'confirmees', 'enroute', 'livrees', 'tout', 'sav', 'auto', 'assign', 'affectation', 'autochecks', 'automessages', 'autoreglages', 'clients', 'codepromo'], counts: ['conf', 'rdv', 'suivi', 'sav', 'notify'] },
   { id: 'depot', icon: 'package', items: ['dashboard', 'depot', 'scanner', 'produits', 'pos', 'tournee', 'livreurs'], counts: ['depot', 'lowStock'] },
-  { id: 'finance', icon: 'wallet', items: ['caisse', 'macaisse'], counts: [] },
+  { id: 'finance', icon: 'wallet', items: ['caisse', 'paie', 'macaisse'], counts: [] },
   { id: 'admin', icon: 'usercog', items: ['utilisateurs', 'management', 'reglages', 'livraison', 'agences', 'marketers', 'comptes'], counts: [] },
 ];
 /** Is this menu item or group line on the screen? */

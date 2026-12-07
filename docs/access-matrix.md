@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-908 actions: 91 for every logged-in person, 287 for the administrator only, 530 for some roles; 415 ask a right.
+910 actions: 105 for every logged-in person, 275 for the administrator only, 530 for some roles; 415 ask a right.
 
 ## Actions
 
@@ -561,8 +561,8 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `making.make` | ✓ |  |  |  | ✓ |  |  |  |  | — |
 | `making.saveRecipe` | ✓ |  |  |  | ✓ |  |  |  |  | — |
 | `management.agentScores` |  |  |  |  |  |  |  |  |  | — |
-| `management.billingPropose` |  |  |  |  |  |  |  |  |  | — |
-| `management.billingTargets` |  |  |  |  |  |  |  |  |  | — |
+| `management.billingPropose` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `management.billingTargets` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `management.bonusAssign` |  |  |  |  |  |  |  |  |  | — |
 | `management.bonusClone` |  |  |  |  |  |  |  |  |  | — |
 | `management.bonusDelete` |  |  |  |  |  |  |  |  |  | — |
@@ -573,12 +573,12 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `management.myBonuses` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `management.payroll` |  |  |  |  |  |  |  |  |  | — |
 | `management.payrollClose` |  |  |  |  |  |  |  |  |  | — |
-| `management.planArchive` |  |  |  |  |  |  |  |  |  | — |
+| `management.planArchive` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `management.planAssign` |  |  |  |  |  |  |  |  |  | — |
-| `management.planClone` |  |  |  |  |  |  |  |  |  | — |
-| `management.planDelete` |  |  |  |  |  |  |  |  |  | — |
-| `management.planSave` |  |  |  |  |  |  |  |  |  | — |
-| `management.plans` |  |  |  |  |  |  |  |  |  | — |
+| `management.planClone` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `management.planDelete` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `management.planSave` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `management.plans` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `me.delete` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `me.get` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `me.invite` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
@@ -701,21 +701,23 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `partners.revoke` | ✓ |  |  |  |  |  | ✓ |  |  | `page:influenceurs` and `act:partners.manage` |
 | `partners.routeOrder` |  |  |  |  |  |  |  |  |  | `page:influenceurs` |
 | `partners.setWork` |  |  |  |  |  |  |  |  |  | `page:influenceurs` |
+| `pay.access` |  |  |  |  |  |  |  |  |  | — |
+| `pay.accessSet` |  |  |  |  |  |  |  |  |  | — |
 | `pay.answer` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `pay.ask` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | `act:pay.ask` |
 | `pay.askCancel` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | `act:pay.ask` |
-| `pay.assign` |  |  |  |  |  |  |  |  |  | — |
-| `pay.board` |  |  |  |  |  |  |  |  |  | — |
-| `pay.cancel` |  |  |  |  |  |  |  |  |  | — |
+| `pay.assign` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `pay.board` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `pay.cancel` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.mine` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `pay.noPlan` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.noPlanPush` |  |  |  |  |  |  |  |  |  | — |
-| `pay.pay` |  |  |  |  |  |  |  |  |  | — |
-| `pay.person` |  |  |  |  |  |  |  |  |  | — |
+| `pay.pay` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `pay.person` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.planChoices` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `pay.refuse` |  |  |  |  |  |  |  |  |  | — |
+| `pay.refuse` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.rows` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
-| `pay.settings` |  |  |  |  |  |  |  |  |  | — |
+| `pay.settings` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.teamPlans` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `photos.add` | ✓ |  |  |  | ✓ |  |  |  |  | `act:stock.products` |
 | `photos.list` | ✓ |  |  |  | ✓ |  |  |  |  | — |
@@ -1054,6 +1056,7 @@ agency working in the store: like Confirmation, unless « no ».
 | `tab:marketing/marketer` | marketer |  |  |  |
 | `page:landing` | marketer |  |  |  |
 | `page:caisse` | — (administrator only) |  |  |  |
+| `page:paie` | — (administrator only) |  |  |  |
 | `page:macaisse` | confirmation, suivi, depot, agent_manager |  |  |  |
 | `page:livraison` | — (administrator only) |  |  |  |
 | `page:livreurs` | — (administrator only) |  |  |  |

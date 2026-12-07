@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { proc, forbidden, bad, notFound } from '../rpc';
 import { agentPlanTask, expandRoles, PLAN_LIMITS, simulateManagementPlan, validatePriceBrackets } from '@pilotix/shared';
 
+import { payBoss } from './paymanagers';
 import { agencyAdmin, agencyAgentScores, agencyPayroll, billingTargets, json, period, proposeBilling } from './planledger';
 
 const Amount = z.number().finite().min(0).max(PLAN_LIMITS.amountMax);
@@ -42,8 +43,10 @@ async function livePlanIds(ctx:any, db:any):Promise<Set<number>> {
   return ids;
 }
 
-function needSellerAdmin(ctx: any) {
-  if (ctx.shop?.kind === 'marketer' || !ctx.session?.isAdmin) throw forbidden('Réservé à l’administrateur de la boutique ou de l’agence');
+/** The fee templates and the agency's seller prices (Paie et tarifs): the admin, or a person he chose. */
+async function needSellerAdmin(ctx: any) {
+  if (ctx.shop?.kind === 'marketer') throw forbidden('Réservé à l’administrateur de la boutique ou de l’agence');
+  await payBoss(ctx);
 }
 function validPlan(c: z.infer<typeof Config>, kind: 'billing'|'agent') {
   if (kind === 'billing' && c.agentTask !== undefined) throw bad('Le type confirmation / suivi est réservé aux plans Agent Pay');
@@ -69,8 +72,8 @@ function validPlan(c: z.infer<typeof Config>, kind: 'billing'|'agent') {
   catch(e) { throw bad(e instanceof Error?e.message:'Configuration invalide'); }
 }
 export const managementPlanProcs = {
-  'management.plans': proc([], z.object({}), async ctx => {
-    needSellerAdmin(ctx);
+  'management.plans': proc(null, z.object({}), async ctx => {
+    await needSellerAdmin(ctx);
     const plans = await ctx.db.query('SELECT id, kind, name, configuration, active FROM management_payment_plans ORDER BY id DESC');
     const assignments = await ctx.db.query('SELECT target_kind, target_id, plan_id FROM management_plan_assignments');
     const blockedPlanIds=[...await livePlanIds(ctx,ctx.db)];
@@ -79,8 +82,8 @@ export const managementPlanProcs = {
     return { blockedPlanIds,historicPlanIds,plans: plans.map(p=>({id:Number(p.id),kind:p.kind,name:p.name,configuration:typeof p.configuration==='string'?JSON.parse(p.configuration):p.configuration,active:p.active})),
       assignments:assignments.map(a=>({targetKind:a.target_kind as string,targetId:Number(a.target_id),planId:Number(a.plan_id)})) };
   }),
-  'management.planSave': proc([], z.object({ id:Id.optional(),kind:Kind,name:z.string().trim().min(1).max(PLAN_LIMITS.nameMax),configuration:Config }), async (ctx,i) => {
-    needSellerAdmin(ctx);
+  'management.planSave': proc(null, z.object({ id:Id.optional(),kind:Kind,name:z.string().trim().min(1).max(PLAN_LIMITS.nameMax),configuration:Config }), async (ctx,i) => {
+    await needSellerAdmin(ctx);
     const configuration = i.kind === 'agent' ? { ...i.configuration, agentTask: agentPlanTask(i.configuration) } : i.configuration;
     validPlan(configuration, i.kind);
     if (i.id) {
@@ -94,15 +97,15 @@ export const managementPlanProcs = {
     const saved=(await ctx.db.query('INSERT INTO management_payment_plans (kind,name,configuration) VALUES ($1,$2,$3) RETURNING id',[i.kind,i.name,JSON.stringify(configuration)]))[0];
     return { id:Number(saved.id) };
   }),
-  'management.planClone': proc([], z.object({id:Id}), async (ctx,i) => {
-    needSellerAdmin(ctx);
+  'management.planClone': proc(null, z.object({id:Id}), async (ctx,i) => {
+    await needSellerAdmin(ctx);
     const old=(await ctx.db.query('SELECT kind,name,configuration FROM management_payment_plans WHERE id=$1',[i.id]))[0];
     if (!old) throw notFound('Plan introuvable');
     const r=(await ctx.db.query("INSERT INTO management_payment_plans(kind,name,configuration) VALUES($1,$2,$3) RETURNING id",[old.kind,old.name+' — Copie',JSON.stringify(json(old.configuration))]))[0];
     return {id:Number(r.id)};
   }),
   'management.planAssign': proc([], z.object({targetKind:z.enum(['product','agent']),targetId:Id,planId:Id.nullable()}), async (ctx,i)=>{
-    needSellerAdmin(ctx);
+    await needSellerAdmin(ctx);
     if(ctx.shop?.kind==='agency' && i.targetKind==='product') throw bad('Affectez un plan au contrat vendeur et à ses produits');
     await ctx.db.tx(async db=>{
       const target=(await db.query(i.targetKind==='product'?'SELECT id FROM products WHERE id=$1 FOR UPDATE':'SELECT id,roles,agency_id,active FROM profiles WHERE id=$1 FOR UPDATE',[i.targetId]))[0];
@@ -124,8 +127,8 @@ export const managementPlanProcs = {
     });
     return {ok:true};
   }),
-  'management.billingTargets': proc([],z.object({}),billingTargets),
-  'management.billingPropose': proc([],z.object({linkId:Id,productId:z.number().int().min(0).default(0),planId:Id.nullable()}),proposeBilling),
+  'management.billingTargets': proc(null,z.object({}),billingTargets),
+  'management.billingPropose': proc(null,z.object({linkId:Id,productId:z.number().int().min(0).default(0),planId:Id.nullable()}),proposeBilling),
   'management.payroll': proc([],z.object({month:z.string()}),(ctx,i)=>agencyPayroll(ctx,i.month)),
   /** Facturation › Agents: each agent's month and score out of 100 (confirmation × delivery, follow-up delivery). */
   'management.agentScores': proc([],z.object({month:z.string()}),(ctx,i)=>agencyAgentScores(ctx,i.month)),
@@ -137,8 +140,8 @@ export const managementPlanProcs = {
     if(!pay.closedAt)await ctx.db.query('INSERT INTO management_payrolls(month,details,total,closed_at) VALUES($1,$2,$3,$4) ON CONFLICT(month) DO NOTHING',[i.month,JSON.stringify(pay.rows),pay.total,new Date(ctx.now()).toISOString()]);
     return {ok:true};
   }),
-  'management.planDelete': proc([],z.object({id:Id}),async(ctx,i)=>{
-    needSellerAdmin(ctx);
+  'management.planDelete': proc(null,z.object({id:Id}),async(ctx,i)=>{
+    await needSellerAdmin(ctx);
     return ctx.db.tx(async db=>{
       const p=(await db.query('SELECT id FROM management_payment_plans WHERE id=$1 AND active FOR UPDATE',[i.id]))[0];
       if(!p)throw notFound('Plan introuvable');
@@ -149,8 +152,8 @@ export const managementPlanProcs = {
       return {ok:true,archived:!!history};
     });
   }),
-  'management.planArchive': proc([],z.object({id:Id}),async(ctx,i)=>{
-    needSellerAdmin(ctx);
+  'management.planArchive': proc(null,z.object({id:Id}),async(ctx,i)=>{
+    await needSellerAdmin(ctx);
     if((await livePlanIds(ctx,ctx.db)).has(i.id))throw bad('Retirez les affectations actives avant d’archiver ce plan');
     await ctx.db.query('UPDATE management_payment_plans SET active=false,updated_at=now() WHERE id=$1',[i.id]);
     return {ok:true};

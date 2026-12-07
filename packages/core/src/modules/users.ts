@@ -1,4 +1,5 @@
 import { ACCOUNT_LIMITS, ADMIN_LIMITS, SHOP_PAGES_LIMITS, CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { payManagers } from './paymanagers';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { Db, isoOrNull, num, numOrNull } from '../db';
@@ -249,7 +250,8 @@ export const usersProcs = {
     const p = await profileById(ctx.db, ctx.session.profile.id);
     if (!p || !p.active) throw new AppError('unauthorized', 'Votre compte est désactivé');
     // with the person's rights in this boutique (Utilisateurs › Rôles): the menu, the tabs and the buttons follow them
-    return sessionWithRights(ctx.db, makeSession(p), ctx.shop);
+    const s = await sessionWithRights(ctx.db, makeSession(p), ctx.shop);
+    return { ...s, canPay: s.isAdmin || (ctx.shop?.kind !== 'marketer' && (await payManagers(ctx.db)).includes(p.id)) };
   }),
   'me.language': proc(null, z.object({ language: z.enum(LANGUAGES) }), async (ctx, i) => {
     await ctx.db.query('UPDATE profiles SET language=$2 WHERE id=$1', [ctx.session.profile.id, i.language]);

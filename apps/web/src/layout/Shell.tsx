@@ -18,7 +18,7 @@ import { toast } from '../ui/toast';
 import { Field, Icon, StageBar, TicketTag } from '../ui/kit';
 import { Modal } from '../ui/modal';
 import { PhoneOf } from '../ui/PhoneOf';
-import { canSee, canSeeChild, isSoonItem, isSoonLine, menuView, NAV, NavChild, NavItem, SpaceId } from './nav';
+import { canSee, canSeeChild, payBossSees, isSoonItem, isSoonLine, menuView, NAV, NavChild, NavItem, SpaceId } from './nav';
 import { useCanRules } from '../lib/pilot';
 import { AccountMenu } from './AccountMenu';
 import { Bell } from './Bell';
@@ -234,7 +234,7 @@ function WorkspaceShell({ page, sub, children, nav = NAV, space = 'store' }: She
     nav,
     {
       // « Bientôt » (control room › Réglages): shown greyed to the people who would see it, opens nothing
-      item: (n) => canSee(n, roles, isAdmin, !!session!.canManageUsers, canRules, !!session!.profile.canAffect) || soonItem(n),
+      item: (n) => canSee(n, roles, isAdmin, !!session!.canManageUsers, canRules, !!session!.profile.canAffect) || payBossSees(n, session!.canPay) || soonItem(n),
       line: (c) => soonLine(c) || canSeeChild(c, roles, isAdmin, canRules) && (!agency || !work.loaded || (c.id === 'confirmation' ? work.tasks.has('confirmation') : c.id === 'alertes' ? work.tasks.has('suivi') : ['suivi', 'enlivraison', 'livrees'].includes(c.id) ? work.tasks.has('suivi') || work.tasks.has('confirmation') : true)),
     },
     scrPicked,

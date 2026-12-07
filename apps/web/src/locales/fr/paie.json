@@ -269,5 +269,31 @@
     "title_other": "{{count}} personnes sans plan de paie",
     "go": "Donner un plan ›"
   },
-  "owedAgency": "L’agence te doit"
+  "owedAgency": "L’agence te doit",
+  "tarifs": {
+    "tab": {
+      "modeles": "Modèles",
+      "personnes": "Personnes",
+      "prix": "Prix vendeurs",
+      "agences": "Agences",
+      "acces": "Accès"
+    },
+    "lead": {
+      "modeles": "Vos modèles de frais : confirmation, suivi, salaire… Un modèle sert à plusieurs personnes.",
+      "personnes": "Qui est sur quel modèle, et sa paie : prête, demandée, payée.",
+      "prix": "Ce que chaque vendeur paie à l’agence. Ce prix remplace les frais du vendeur, seulement sur les commandes données à l’agence.",
+      "agences": "Une commande donnée à une agence se paie au prix de l’agence. Vos propres agents gardent vos frais.",
+      "acces": "En plus de l’administrateur, qui peut gérer la paie."
+    },
+    "agences": {
+      "text": "Les prix des agences sont dans Partenaires › Agences. Ils comptent seulement sur les commandes que vous leur donnez.",
+      "open": "Voir les agences"
+    },
+    "acces": {
+      "title": "Peut gérer la paie",
+      "help": "Cette personne gère les modèles, les personnes et les paiements (et, pour une agence, les prix vendeurs). Jamais sa propre paie, jamais celle d’un administrateur.",
+      "can": "Peut gérer la paie",
+      "saved": "Accès enregistré"
+    }
+  }
 }

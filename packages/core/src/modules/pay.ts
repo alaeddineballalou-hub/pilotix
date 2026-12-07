@@ -18,6 +18,7 @@ import { Db, iso, num } from '../db';
 import type { Tenancy } from '../platform/tenancy';
 import { bad, Ctx, forbidden, notFound, proc, withActionLock } from '../rpc';
 import { can } from './rights';
+import { PAY_MANAGERS_KEY, payBoss, payManagers } from './paymanagers';
 import { getSetting } from '../settings';
 import { getRaw, setRaw } from './admin';
 import { caisseChoices } from './caisses';
@@ -706,6 +707,20 @@ async function balanceOf(ctx: Ctx, key: string) {
 // ---------------------------------------------------------------- procedures
 const me = (ctx: Ctx) => ctx.session.profile.id;
 
+/** A pay manager who is not an admin never touches his own pay, nor an admin's. */
+async function notHisOwn(ctx: Ctx, personId: number) {
+  if (ctx.session.isAdmin) return;
+  if (personId === me(ctx)) throw forbidden('Votre propre paie est gérée par l’administrateur');
+  const r = (await ctx.db.query('SELECT roles FROM profiles WHERE id = $1', [personId]))[0];
+  if (r && (r.roles as string[]).includes('admin')) throw forbidden('La paie d’un administrateur est gérée par l’administrateur');
+}
+/** payProc for the owner's side: the admin or a person he chose. */
+const bossProc: typeof proc = (_roles, input, run) =>
+  payProc(null, input, async (ctx, i) => {
+    await payBoss(ctx);
+    return run(ctx, i);
+  });
+
 /** Agent pay is a store's (payIsOn): in a partner's space, or a plan without Caisse › Paie, every action answers no. */
 const PAY_OFF = 'La paie des agents n’est pas disponible ici';
 const payProc: typeof proc = (roles, input, run) =>
@@ -827,9 +842,11 @@ export const payProcs = {
 
   // ---------- the owner (Caisse › Paie)
   /** Everyone paid here: alerts, plans per job, ready / open / waiting money, acompte requests, settings, caisses. */
-  'pay.board': payProc([], z.object({}), async (ctx) => {
+  'pay.board': bossProc([], z.object({}), async (ctx) => {
     const now = ctx.now();
-    const people = await payPeople(ctx.db);
+    const adminSet = ctx.session.isAdmin ? new Set<number>() : new Set(await admins(ctx.db));
+    // a pay manager who is not an admin: never his own row, never an admin's
+    const people = (await payPeople(ctx.db)).filter((p) => ctx.session.isAdmin || (p.id !== me(ctx) && !adminSet.has(p.id)));
     const out = [];
     for (const p of people) {
       const l = await payLedger(ctx.db, p.id, now);
@@ -859,21 +876,25 @@ export const payProcs = {
   }),
 
   /** One person seen by the owner (the same page as his Ma caisse). */
-  'pay.person': payProc([], z.object({ personId: Id }), async (ctx, i) => personView(ctx, i.personId)),
+  'pay.person': bossProc([], z.object({ personId: Id }), async (ctx, i) => {
+    await notHisOwn(ctx, i.personId);
+    return personView(ctx, i.personId);
+  }),
 
-  'pay.assign': payProc([], z.object({ personId: Id, task: z.enum(PAY_TASKS), planId: Id.nullable() }), async (ctx, i) => {
+  'pay.assign': bossProc([], z.object({ personId: Id, task: z.enum(PAY_TASKS), planId: Id.nullable() }), async (ctx, i) => {
+    await notHisOwn(ctx, i.personId);
     await assignPayPlan(ctx.db, ctx.now(), i.personId, i.task, i.planId, me(ctx));
     return { ok: true };
   }),
 
-  'pay.settings': payProc([], z.object({ calendar: Calendar, acompte: Acompte }), async (ctx, i) => {
+  'pay.settings': bossProc([], z.object({ calendar: Calendar, acompte: Acompte }), async (ctx, i) => {
     await setRaw(ctx.db, PAY_CALENDAR_KEY, i.calendar, me(ctx));
     await setRaw(ctx.db, PAY_ACOMPTE_KEY, i.acompte, me(ctx));
     return { ok: true };
   }),
 
   /** Pays everything ready for one person, or an acompte he asked, from a caisse. */
-  'pay.pay': payProc(
+  'pay.pay': bossProc(
     [],
     z.union([
       z.object({ kind: z.literal('pay'), personId: Id, caisse: CaisseKey, amount: Money }),
@@ -887,6 +908,7 @@ export const payProcs = {
       if (i.kind === 'acompte') {
         const r = (await ctx.db.query(`SELECT * FROM pay_requests WHERE id = $1`, [i.requestId]))[0];
         if (!r || r.status !== 'pending') throw notFound('Cette demande n’est plus en attente');
+        await notHisOwn(ctx, num(r.profile_id));
         if (i.amount > num(r.amount)) throw bad(`Au plus ${num(r.amount)} DA (le montant demandé)`);
         return withActionLock(ctx.db, `pay:${num(r.profile_id)}`, by, 'Un autre paiement de cette personne est en cours, réessayez', async () => {
           const bal = await balanceOf(ctx, i.caisse);
@@ -896,6 +918,7 @@ export const payProcs = {
           return { id };
         });
       }
+      await notHisOwn(ctx, i.personId);
       return withActionLock(ctx.db, `pay:${i.personId}`, by, 'Un autre paiement de cette personne est en cours, réessayez', async () => {
         const l = await payLedger(ctx.db, i.personId, now);
         if (!l.ready.periods.length || l.ready.total <= 0) throw bad('Rien n’est prêt à payer pour cette personne');
@@ -912,18 +935,20 @@ export const payProcs = {
     },
   ),
 
-  'pay.refuse': payProc([], z.object({ requestId: Id, reason: z.string().trim().max(CAISSE_LIMITS.payNoteMax).optional() }), async (ctx, i) => {
+  'pay.refuse': bossProc([], z.object({ requestId: Id, reason: z.string().trim().max(CAISSE_LIMITS.payNoteMax).optional() }), async (ctx, i) => {
     const r = (await ctx.db.query(`SELECT * FROM pay_requests WHERE id = $1 AND status = 'pending'`, [i.requestId]))[0];
     if (!r) throw notFound('Cette demande n’est plus en attente');
+    await notHisOwn(ctx, num(r.profile_id));
     await ctx.db.query(`UPDATE pay_requests SET status = 'refused', decided_by = $2, decided_at = $3, reason = $4 WHERE id = $1`, [i.requestId, me(ctx), new Date(ctx.now()).toISOString(), i.reason || null]);
     await sendPush(ctx, [num(r.profile_id)], { title: 'Acompte refusé', body: `${num(r.amount)} DA${i.reason ? ` · ${i.reason}` : ''}`, tag: `pay-ask-${num(r.profile_id)}`, url: mineUrl(ctx.db) }).catch(() => 0);
     return { ok: true };
   }),
 
   /** Cancels a payment (an acompte, or the person's last pay): its money goes back into the caisse. */
-  'pay.cancel': payProc([], z.object({ paymentId: Id }), async (ctx, i) => {
+  'pay.cancel': bossProc([], z.object({ paymentId: Id }), async (ctx, i) => {
     const p = (await ctx.db.query('SELECT * FROM pay_payments WHERE id = $1', [i.paymentId]))[0];
     if (!p || p.status === 'cancelled') throw notFound('Paiement introuvable');
+    await notHisOwn(ctx, num(p.profile_id));
     if (p.kind === 'pay') {
       const last = (await ctx.db.query(`SELECT id FROM pay_payments WHERE profile_id = $1 AND kind = 'pay' AND status <> 'cancelled' ORDER BY period_to DESC, id DESC LIMIT 1`, [p.profile_id]))[0];
       if (num(last?.id) !== i.paymentId) throw bad('Annulez d’abord le dernier paiement de cette personne');
@@ -934,6 +959,23 @@ export const payProcs = {
       if (p.cash_move_id) await tx.query('UPDATE cash_moves SET cancelled_at = $2 WHERE id = $1 AND cancelled_at IS NULL', [p.cash_move_id, at]);
       if (p.request_id) await tx.query(`UPDATE pay_requests SET status = 'pending', decided_by = NULL, decided_at = NULL WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM pay_requests x WHERE x.profile_id = $2 AND x.status = 'pending')`, [p.request_id, p.profile_id]);
     });
+    return { ok: true };
+  }),
+
+  /** Paie et tarifs › Accès: who besides the admin manages the pay (the admin only). */
+  'pay.access': proc([], z.object({}), async (ctx) => {
+    const ids = await payManagers(ctx.db);
+    const people = (await ctx.db.query(`SELECT id, name, roles FROM profiles WHERE active AND archived_at IS NULL AND agency_id IS NULL AND NOT ('admin' = ANY(roles)) ORDER BY name`)).map((r: any) => ({ id: num(r.id), name: String(r.name), roles: r.roles as string[], on: ids.includes(num(r.id)) }));
+    return { people };
+  }),
+  'pay.accessSet': proc([], z.object({ personId: Id, on: z.boolean() }), async (ctx, i) => {
+    const p = (await ctx.db.query(`SELECT id, roles FROM profiles WHERE id = $1 AND active AND agency_id IS NULL`, [i.personId]))[0];
+    if (!p) throw notFound('Personne introuvable');
+    if ((p.roles as string[]).includes('admin')) throw bad('Un administrateur gère déjà la paie');
+    const ids = new Set(await payManagers(ctx.db));
+    if (i.on) ids.add(i.personId);
+    else ids.delete(i.personId);
+    await setRaw(ctx.db, PAY_MANAGERS_KEY, [...ids].sort((a, b) => a - b), me(ctx));
     return { ok: true };
   }),
 };

@@ -52,6 +52,8 @@ export interface NavItem {
   rules?: boolean;
   /** also shown to the people the administrator lets set the Affectation automatique */
   affect?: boolean;
+  /** also shown to the people the administrator chose to manage the pay (Paie et tarifs › Accès) */
+  payBoss?: boolean;
   /** menu children: the item is a group (Commandes, Pilot AI) */
   children?: NavChild[];
   /** pages of the group: it is highlighted on them, and shows its bar under the header when the sidebar is folded */
@@ -137,6 +139,9 @@ export function canSee(item: NavItem, roles: Role[], isAdmin: boolean, canManage
 }
 
 /** « Bientôt »: a page of the menu (not a group) the person would see, closed for now by Pilotix (greyed, opens nothing). */
+/** Paie et tarifs: also the people the administrator chose to manage the pay (session.canPay), within the shop's plan. */
+export const payBossSees = (item: NavItem, canPay: boolean | undefined) => !!item.payBoss && !!canPay && pageIsOn(item.id);
+
 export const isSoonItem = (item: NavItem, roles: Role[], isAdmin: boolean, canManageUsers = false, canRules = false, canAffect = false) =>
   !item.children && canSee(item, roles, isAdmin, canManageUsers, canRules, canAffect, rightOn, pageIsSoon);
 
@@ -231,6 +236,9 @@ export const AGENCY_NAV: NavItem[] = [
   { id: 'gains', icon: 'wallet', roles: ['confirmation', 'suivi', 'agent_manager'], onlyIf: (_r, admin) => !admin },
   // « Caisse » (owner, 7 Dec 2026): the admin: prices − fees = profit, live; a chef d'équipe: his team's fees
   { id: 'caisse', icon: 'coins', roles: ['agent_manager'] },
+  // « Paie et tarifs » (owner, 7 Dec 2026: « all in one place »): fee templates, who is on which and paying, the sellers'
+  // prices; the admin and the people he chose
+  { id: 'paie', icon: 'wallet', roles: [], payBoss: true },
   // sorted by who: « Équipe » = the agency's people (accounts, who gets which order, pay, scores); « Vendeurs » = its
   // sellers (the list, their plans and prices, the bills)
   {

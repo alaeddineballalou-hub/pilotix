@@ -5,7 +5,7 @@ import { Legal, PhoneStep, Signup, SignupConfirm, StorePicker, VerifyEmail } fro
 import { LockScreen } from './layout/LockScreen';
 import { Login } from './layout/Login';
 import { ResetPassword } from './layout/ResetPassword';
-import { AGENCY_NAV, canSee, canSeeChild, homeFor, isPlainAgent, lineFor, MARKETER_NAV, NAV, NavChild, NavItem } from './layout/nav';
+import { AGENCY_NAV, canSee, canSeeChild, payBossSees, homeFor, isPlainAgent, lineFor, MARKETER_NAV, NAV, NavChild, NavItem } from './layout/nav';
 import { applyTheme, Shell } from './layout/Shell';
 import { ApiError, DEMO_ONLY, inBrowserDemo, sendClientReport, server } from './lib/backend';
 import { useMcpTicket } from './lib/mcpAsk';
@@ -306,7 +306,7 @@ function App() {
   }
   let item = nav.find((n) => n.id === page);
   const extra = space === 'store' && ['livrees', 'retournees'].includes(page ?? '') && pageIsOn(page ?? '');
-  const allowed = (item && canSee(item, session.roles, session.isAdmin, !!session.canManageUsers, canRules, !!session.profile.canAffect)) || (extra && (session.isAdmin || session.roles.some((r) => ['confirmation', 'suivi', 'depot'].includes(r))));
+  const allowed = (item && (canSee(item, session.roles, session.isAdmin, !!session.canManageUsers, canRules, !!session.profile.canAffect) || payBossSees(item, session.canPay))) || (extra && (session.isAdmin || session.roles.some((r) => ['confirmation', 'suivi', 'depot'].includes(r))));
   if (!page || !allowed || !pages[page]) {
     const home = homeOf();
     go(`#/${home}`, { replace: true });

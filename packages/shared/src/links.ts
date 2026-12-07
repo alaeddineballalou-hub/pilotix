@@ -53,6 +53,8 @@ export const APP_PAGES = [
   'landing',
   'caisse',
   'macaisse',
+  // Paie et tarifs (owner, 7 Dec 2026)
+  'paie',
   // Point de vente (a module the boutique turns on in Management › Modules)
   'pos',
   // Rendez-vous (a module too: the bookings of a service's sessions)
