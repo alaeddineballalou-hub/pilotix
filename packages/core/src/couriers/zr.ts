@@ -1122,7 +1122,7 @@ export const zr: CourierAdapter = {
       if (!key) continue;
       const situation = r.situation && (r.situation.name || r.situation.description);
       const mapped = STATUSES[key];
-      out.push({ id: it.id, key, status: (r.state.description || key) + (situation ? ` · ${situation}` : ''), at: r.lastStateUpdateAt ?? null, mapped: r.isReturn && mapped !== 'returned' ? ('returning' as const) : undefined, costs: costsOf(r), ...swapSeen(r), ...zrSwapOk(r) });
+      out.push({ id: it.id, key, status: (r.state.description || key) + (situation ? ` · ${situation}` : ''), at: r.lastStateUpdateAt ?? null, mapped: r.isReturn && mapped !== 'returned' ? ('returning' as const) : undefined, costs: costsOf(r), ...swapSeen(r), ...zrSwapOk(r), ...(r.canBeReturned && (r.bagId || r.returnBagId) ? { goingBack: true } : {}) });
     }
     return out;
   },

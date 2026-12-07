@@ -119,6 +119,9 @@ export interface TrackResult {
   /** the courier's own « can this parcel be swapped now » (ZR: its « swap.isEligibleForSwap »); absent: it does not say.
    *  Kept on the order (ext_swap_ok): Suivi › Swap follows it (shared/swap.ts › swapWayOf). */
   swapOk?: boolean;
+  /** the courier is sending it back already, whatever its status words still say (ZR: « can be returned » and in a return
+   *  bag — PX2058 stayed « Confirmé au bureau · Commande annulée » at ZR): the sync puts it « En retour » */
+  goingBack?: boolean;
 }
 
 /** A swap the courier made (in its own space, or by its API), as its parcel says now. */

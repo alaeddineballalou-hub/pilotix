@@ -214,3 +214,24 @@ test('the fast sync (every 5 minutes) leaves the finished parcels to the full on
   await sync([[n, 'retourne', 'Retourné']]);
   assert.equal((await st(n)).follow_status, 'returning');
 });
+
+// ---------------------------------------------------------------- the owner, 7 Dec 2026 (PX2058): « suivi should read
+// always and update itself when anything change so if alert open and then no one act and it return it should alone
+// update itself and mark allert as missed »
+const syncRaw = async (answers: any[]) =>
+  call('delivery.sync', await as(EMAILS.suivi, { courier: async (action: string) => (action === 'track' ? answers : []), meta: async () => null, hashPassword: async (v: string) => v } as any), { companyId: zr });
+
+test('ZR sends an alert back (in a return bag) with the same words: « En retour » by itself, « Alerte ratée » when nobody acted', async () => {
+  const [a, b] = await parcels(2, 'out_for_delivery', 'Sortie en livraison');
+  const words = 'Confirmé au bureau · Commande annulée';
+  await raisedBefore(a, null, words, null, 'ZR : Confirmé au bureau · Commande annulée');
+  await raisedBefore(b, null, words, null, 'ZR : Confirmé au bureau · Commande annulée');
+  // the team called b, nobody touched a
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, at) VALUES ($1, $2, 'call', now() - interval '1 hour')`, [b, me]);
+  await syncRaw([a, b].map((id) => ({ id, key: 'confirme_au_bureau', status: words, at: null, goingBack: true })));
+  assert.equal((await st(a)).follow_status, 'returning');
+  assert.equal((await st(b)).follow_status, 'returning');
+  assert.ok((await notes(a)).some((n) => /Alerte ratée/.test(n)), JSON.stringify(await notes(a)));
+  assert.ok(!(await notes(b)).some((n) => /Alerte ratée/.test(n)), 'the team acted on b');
+  assert.ok(!(await listIds('alertes_new')).includes(a) && !(await listIds('alertes_encours')).includes(a), 'no longer an alert');
+});

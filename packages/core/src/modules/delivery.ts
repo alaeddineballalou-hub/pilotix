@@ -511,6 +511,8 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
   const defaults = ADAPTERS[c.kind]?.statuses ?? {};
   const byStatus = new Map<FollowStatus, number[]>();
   const courierNotes = new Map<number, string>();
+  /** the alerts the company sends back at this reading (« Alerte ratée » if nobody of the team acted) */
+  const alertsBack = new Set<number>();
   let changed = 0;
   let feesChanged = 0;
   let weightRule: WeightRule | null = null;
@@ -570,6 +572,9 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     }
     // The scenario picker supplies an already mapped status; ordinary sync still honors the shop's courier mapping.
     let to = scenario ?? resolveStatus(defaults, c.statusMap, a, ADAPTERS[c.kind]?.situations);
+    // the company is already sending it back (ZR: in a return bag) while its words still say otherwise: « En retour »
+    // (the owner, 7 Dec 2026: « suivi should read always and update itself when anything change »)
+    if (!scenario && a.goingBack && to !== 'returned' && to !== 'delivered' && to !== 'lost') to = 'returning';
     // what the company charges for it (its prices, the weight it counted): counted instead of the price list
     // (a company without its prices by API only says the weight it found: its « Surpoids » counts on that weight)
     // its own prices for the parcel (delivery, return — 0 for a free return) come first, like ZR's; with only a weight,
@@ -692,12 +697,25 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     if (returnFixed) corrections.set(a.id, ['returning', to!]);
     if (p.follow_status === 'returning' && to !== 'delivered' && to !== 'lost' && !returnFixed) continue;
     if (to && to !== p.follow_status) {
+      if (p.follow_status === 'alert' && to === 'returning') alertsBack.add(a.id);
       if (to === 'alert' && problem) problemAlerts.push(a.id);
       else byStatus.set(to, [...(byStatus.get(to) ?? []), a.id]);
       // the history line always says what the company said (« ZR : Sortie en livraison »), never « Statut ZR » alone
-      courierNotes.set(a.id, courierNote(c.name, a.status || a.key));
+      courierNotes.set(a.id, courierNote(c.name, a.goingBack ? `${a.status || a.key} · sac retour` : a.status || a.key));
     }
   }
+  // (read before the moves: the company's own lines are not the team's)
+  const actedBefore = new Set<number>(
+    alertsBack.size
+      ? (
+          await ctx.db.query(
+            `SELECT o.id FROM orders o WHERE o.id = ANY($1) AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.user_id IS NOT NULL
+               AND e.at >= (SELECT max(a.at) FROM order_events a WHERE a.order_id = o.id AND a.kind = 'follow_status' AND a.to_value = 'alert'))`,
+            [[...alertsBack]],
+          )
+        ).map((r: any) => num(r.id))
+      : [],
+  );
   const sys = asCourier(ctx);
   // each parcel moves only from the status it had when the company was asked (an agent may have changed it meanwhile:
   // an alert raised, a swap — never overwritten by an older answer)
@@ -709,6 +727,14 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     const r = await setFollow(sys, { ids: list, status, note: courierNote(c.name, null), ...(status === 'alert' ? { subStatus: null } : {}) }, { system: true, courier: true, by: c.name, expect, courierNotes });
     changed += r.changed.length;
     for (const id of r.changed) moved.add(id);
+  }
+  // An alert the company sent back while nobody of the team did anything on it since it came: « Alerte ratée », said in its
+  // history (the owner, 7 Dec 2026: « if alert open and then no one act and it return it should alone update itself and
+  // mark alert as missed »). Suivi's stats count it in « ratées » the same way (suiviTabStats › missed).
+  const missed = [...alertsBack].filter((id) => moved.has(id));
+  if (missed.length) {
+    for (const id of missed)
+      if (!actedBefore.has(id)) await addEvent(ctx.db, id, null, 'note', null, 'event', `Alerte ratée : ${c.name} renvoie le colis et personne de l’équipe n’a traité l’alerte`, { missedAlert: true });
   }
   // a problem to fix (« Commune erronée », « Bloqué »…): an alert of its own, in Suivi › Erreurs
   if (problemAlerts.length) {
