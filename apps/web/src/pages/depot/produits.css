@@ -944,7 +944,8 @@ a.chip.lp-nolp:hover { text-decoration: underline; }
   .pd-stockcard .ai-filter.on b { min-width: 17px; height: 17px; padding: 0 5px; }
   .pd-stockcard .pd-sort { font-size: 12.5px; }
   .pd-stockcard .pd-sort select { min-height: 30px; padding: 3px 8px; border-radius: 999px; font-size: 12.5px; }
-  .pd-stockcard .pd-tools-a select, .pd-stockcard .pd-sort select { height: 34px; min-height: 34px; font-size: 13px; }
+  .pd-stockcard .pd-tools-a select, .pd-stockcard .pd-sort select { height: 34px !important; min-height: 34px !important; padding-block: 0 !important; font-size: 13px; }
+  .pd-stockcard .pd-sort { align-self: flex-start; }
 }
 @container (max-width: 719px) {
   .pd-gval { display: inline; }
