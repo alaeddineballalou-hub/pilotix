@@ -11,7 +11,8 @@
     "utilisateurs": "Users",
     "reglages": "Settings",
     "affectation": "Assignment",
-    "gains": "My earnings"
+    "gains": "My earnings",
+    "caisse": "Cash"
   },
   "badge": "Agency",
   "create": "Create my agency",
@@ -782,5 +783,43 @@
     "liste": "My sellers",
     "plans": "Plans & prices",
     "factures": "Bills"
+  },
+  "caisse": {
+    "tabCaisse": "Cash",
+    "tabTarifs": "Rates",
+    "live": "Live",
+    "price": "Price (sellers pay)",
+    "fees": "Fees (agents)",
+    "profit": "Profit",
+    "teamFees": "My team’s fees",
+    "myGains": "My earnings",
+    "orders": "Orders",
+    "by": {
+      "seller": "By seller",
+      "product": "By product",
+      "agent": "By agent",
+      "team": "By team"
+    },
+    "col": {
+      "name": "Name",
+      "orders": "Orders",
+      "price": "Price",
+      "fees": "Fees",
+      "profit": "Profit"
+    },
+    "fixedSeller": "Sellers’ fixed (monthly, bonuses)",
+    "fixedSalary": "Fixed salaries",
+    "all": "All",
+    "filters": "Filters",
+    "seller": "Seller",
+    "product": "Product",
+    "agent": "Agent",
+    "team": "Team",
+    "empty": "Nothing this month for these filters.",
+    "chefNote": "You see your earnings and your team’s fees. Seller prices and profit stay with the admin.",
+    "tarifsText": "Step 2: seller prices and agent fees in one place. For now they are here:",
+    "tarifsSellers": "Seller prices",
+    "tarifsAgents": "Agent fees",
+    "clear": "Clear"
   }
 }

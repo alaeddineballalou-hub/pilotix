@@ -11,7 +11,8 @@
     "utilisateurs": "Utilisateurs",
     "reglages": "Réglages",
     "affectation": "Affectation",
-    "gains": "Mes gains"
+    "gains": "Mes gains",
+    "caisse": "Caisse"
   },
   "badge": "Agence",
   "create": "Créer mon agence",
@@ -782,5 +783,43 @@
     "liste": "Mes vendeurs",
     "plans": "Plans & prix",
     "factures": "Factures"
+  },
+  "caisse": {
+    "tabCaisse": "Caisse",
+    "tabTarifs": "Tarifs",
+    "live": "En direct",
+    "price": "Prix (vendeurs paient)",
+    "fees": "Frais (agents)",
+    "profit": "Profit",
+    "teamFees": "Frais de mon équipe",
+    "myGains": "Mes gains",
+    "orders": "Commandes",
+    "by": {
+      "seller": "Par vendeur",
+      "product": "Par produit",
+      "agent": "Par agent",
+      "team": "Par équipe"
+    },
+    "col": {
+      "name": "Nom",
+      "orders": "Commandes",
+      "price": "Prix",
+      "fees": "Frais",
+      "profit": "Profit"
+    },
+    "fixedSeller": "Fixe vendeurs (mensuel, primes)",
+    "fixedSalary": "Salaires fixes",
+    "all": "Tous",
+    "filters": "Filtres",
+    "seller": "Vendeur",
+    "product": "Produit",
+    "agent": "Agent",
+    "team": "Équipe",
+    "empty": "Rien ce mois-ci pour ces filtres.",
+    "chefNote": "Vous voyez vos gains et les frais de votre équipe. Les prix des vendeurs et le profit restent à l’administrateur.",
+    "tarifsText": "Étape 2 : prix des vendeurs et frais des agents au même endroit. En attendant, ils sont ici :",
+    "tarifsSellers": "Prix des vendeurs",
+    "tarifsAgents": "Frais des agents",
+    "clear": "Effacer"
   }
 }

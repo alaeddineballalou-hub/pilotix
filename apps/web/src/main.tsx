@@ -119,7 +119,7 @@ function useAddressBoutique(slug: string | null | undefined, logged: boolean, ro
 
 const ALIASES: Record<string, [string, string?]> = { livreurs: ['dashboard', 'livreurs'], publicite: ['marketing', 'publicite'], marketer: ['marketing', 'marketer'] };
 /** An agency's older links: its team is « Utilisateurs », its prices are in « Réglages ». */
-const AGENCY_ALIASES: Record<string, [string, string?]> = { tarifs: ['vendeurs', 'plans'], macaisse: ['gains'], caisse: ['equipe', 'paie'], affectation: ['equipe', 'repartition'] };
+const AGENCY_ALIASES: Record<string, [string, string?]> = { tarifs: ['vendeurs', 'plans'], macaisse: ['gains'], affectation: ['equipe', 'repartition'] };
 /**
  * A confirmation agency's menu is sorted by who: « Équipe » (its people: accounts, who gets which order, their pay, their
  * scores) and « Vendeurs » (its sellers: the list, their plans and prices, the bills). An old link opens the new place.

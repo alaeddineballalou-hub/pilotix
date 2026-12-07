@@ -27,6 +27,7 @@ import { assignProcs } from './modules/assign';
 import { agencyBellProcs } from './modules/agencybell';
 import { agencyAssignProcs } from './modules/agencyassign';
 import { agencyStatsProcs } from './modules/agencystats';
+import { agencyCaisseProcs } from './modules/agencycaisse';
 import { undoProcs } from './modules/undo';
 import { originProcs } from './modules/origin';
 import { coverageProcs } from './modules/coverage';
@@ -148,6 +149,7 @@ export const REGISTRY = {
   ...agencyAssignProcs,
   ...agencyBellProcs,
   ...agencyStatsProcs,
+  ...agencyCaisseProcs,
   ...undoProcs,
   ...originProcs,
   ...photoShareProcs,

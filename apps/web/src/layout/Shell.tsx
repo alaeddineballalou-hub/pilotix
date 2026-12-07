@@ -98,7 +98,7 @@ export function useMenuCounts(seller: Seller | null = null, enabled = true) {
 }
 
 /** Live count shown on each menu item: [count key, colour]. */
-const ITEM_COUNT: Record<string, [string, string]> = {
+const STORE_COUNT: Record<string, [string, string]> = {
   accueil: ['new', 'nc-n'],
   dashboard: ['late', 'nc-a'],
   scanner: ['toShip', 'nc-n'],
@@ -110,6 +110,9 @@ const ITEM_COUNT: Record<string, [string, string]> = {
   caisse: ['uncashed', 'nc-c'],
   livraison: ['toShip', 'nc-n'],
 };
+
+/** An agency's « Caisse » is its money page (prices − fees), not a store's cash still outside: no count there. */
+const countOf = (id: string, agency: boolean): [string, string] | undefined => (agency && id === 'caisse' ? undefined : STORE_COUNT[id]);
 
 function Count({ v, tone }: { v: number; tone: string }) {
   return (
@@ -366,10 +369,10 @@ function WorkspaceShell({ page, sub, children, nav = NAV, space = 'store' }: She
           ) : soonItem(n) ? (
             <SoonLine key={n.id} icon={n.icon} label={label(n.id)} />
           ) : (
-            <a key={n.id} href={`#/${n.id}`} className={`nav-item ${page === n.id ? 'on' : ''}`} data-page={n.id} aria-current={page === n.id ? 'page' : undefined} title={`${label(n.id)}${ITEM_COUNT[n.id] && counts[ITEM_COUNT[n.id][0]] !== undefined ? ` · ${counts[ITEM_COUNT[n.id][0]]}` : ''}`}>
+            <a key={n.id} href={`#/${n.id}`} className={`nav-item ${page === n.id ? 'on' : ''}`} data-page={n.id} aria-current={page === n.id ? 'page' : undefined} title={`${label(n.id)}${countOf(n.id, agency) && counts[countOf(n.id, agency)![0]] !== undefined ? ` · ${counts[countOf(n.id, agency)![0]]}` : ''}`}>
               <Icon name={n.icon} className="ic" />
               <span className="nav-l">{label(n.id)}</span>
-              {ITEM_COUNT[n.id] && counts[ITEM_COUNT[n.id][0]] !== undefined && <Count v={counts[ITEM_COUNT[n.id][0]]} tone={ITEM_COUNT[n.id][1]} />}
+              {countOf(n.id, agency) && counts[countOf(n.id, agency)![0]] !== undefined && <Count v={counts[countOf(n.id, agency)![0]]} tone={countOf(n.id, agency)![1]} />}
             </a>
           ),
         )}

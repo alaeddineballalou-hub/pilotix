@@ -229,6 +229,8 @@ export const AGENCY_NAV: NavItem[] = [
   { id: 'produits', icon: 'layers', roles: ['confirmation', 'suivi', 'agent_manager'], subs: ['produits', 'stock'] },
   // « Mes gains »: what the agency owes me (my orders in every seller's store), my plans, my acomptes
   { id: 'gains', icon: 'wallet', roles: ['confirmation', 'suivi', 'agent_manager'], onlyIf: (_r, admin) => !admin },
+  // « Caisse » (owner, 7 Dec 2026): the admin: prices − fees = profit, live; a chef d'équipe: his team's fees
+  { id: 'caisse', icon: 'coins', roles: ['agent_manager'] },
   // sorted by who: « Équipe » = the agency's people (accounts, who gets which order, pay, scores); « Vendeurs » = its
   // sellers (the list, their plans and prices, the bills)
   {

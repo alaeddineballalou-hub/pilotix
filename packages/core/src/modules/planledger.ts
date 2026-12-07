@@ -28,7 +28,7 @@ function chosen(terms:Term[], target:number, at:string):Term|undefined {
 }
 const cutoff = (to:string, now:number) => new Date(Math.min(Date.parse(to)-1,now)).toISOString();
 function inRange(at:any, from:string, to:string) { return !!at && iso(at)>=from && iso(at)<to; }
-interface Operation { price:number; product:number; primary:boolean; upsell:number; originalQty:number; deliveredQty:number; confirmed:string|null; delivered:string|null; row:any; }
+export interface Operation { price:number; product:number; primary:boolean; upsell:number; originalQty:number; deliveredQty:number; confirmed:string|null; delivered:string|null; row:any; }
 async function operations(db:Db, agency:number, from:string, to:string):Promise<Operation[]> {
   const rows=await db.query(`SELECT o.*,
     (SELECT jsonb_agg(jsonb_build_object('productId',i.product_id,'variantId',i.variant_id,'qty',i.qty,'unitPrice',i.unit_price,'isUpsell',i.is_upsell) ORDER BY i.id)
@@ -64,7 +64,7 @@ async function operations(db:Db, agency:number, from:string, to:string):Promise<
   return result;
 }
 interface Bucket { term:Term; main:number; upsell:number; count:number; upsells:number; }
-function addEvent(buckets:Map<number,Bucket>, t:Term, o:Operation, event:'confirmed'|'delivered', upsellOwner=true) {
+function addEvent(buckets:Map<number,Bucket>, t:Term, o:Operation, event:'confirmed'|'delivered', upsellOwner=true, rec?:OrderPrice) {
   if(!t.config) return;
   const p=t.config;
   // Old contracts were per order; modern rules can assess each distinct product line.
@@ -75,6 +75,7 @@ function addEvent(buckets:Map<number,Bucket>, t:Term, o:Operation, event:'confir
     {productPrice:o.price,operations:main?1:0,upsells:up?1:0,incrementalValue:o.upsell,originalQty:o.originalQty,deliveredQty:o.deliveredQty});
   const b=buckets.get(t.id)??{term:t,main:0,upsell:0,count:0,upsells:0};
   b.main+=calc.main; b.upsell+=calc.upsell;b.count+=main?1:0;b.upsells+=up?1:0;buckets.set(t.id,b);
+  rec?.(o,calc.main+calc.upsell);
 }
 function planLines(buckets:Map<number,Bucket>, active:Term[]):BillLine[] {
   const lines:BillLine[]=[];
@@ -120,7 +121,24 @@ export async function bonusLines(db:Db,targetKind:'seller'|'agent',targetId:numb
   return lines;
 }
 /** A contract's actual bill, using accepted rules at the time of each operation. */
-export async function contractBill(t:Tenancy,L:Link,month:string,counts:AgencyCounts,now:number) {
+/** One order event under the contract's price list (per confirmed, per delivered, per upsell). */
+function legacyPart(o:Operation,event:'confirmed'|'delivered',p:{perConfirmed:number;perDelivered:number;perUpsell:number},rec:OrderPrice,upsold=o.upsell>0) {
+  const a=event==='confirmed'?num(p.perConfirmed):num(p.perDelivered)+(upsold?num(p.perUpsell):0);
+  if(a>0)rec(o,Math.round(a));
+}
+/** A contract with no accepted plan: every order event of the month under its price list (first product line only). */
+function legacyParts(ops:Operation[],L:Link,from:string,to:string,rec:OrderPrice) {
+  for(const o of ops){
+    if(!o.primary)continue;
+    if(o.confirmed&&inRange(o.confirmed,from,to)&&num(o.row.conf_agency_id)===L.info.agency.id)legacyPart(o,'confirmed',L.info.prices,rec);
+    // the same orders agencyCounts counts (its upsell: has_upsell)
+    if(o.delivered&&inRange(o.delivered,from,to))legacyPart(o,'delivered',L.info.prices,rec,!!o.row.has_upsell);
+  }
+}
+/** Caisse agence: each order's part of a seller's bill (its plan or price-list amounts). Fixed amounts (monthly, bonuses)
+ *  belong to no order: they are the bill's total minus these parts. */
+export type OrderPrice=(o:Operation,amount:number)=>void;
+export async function contractBill(t:Tenancy,L:Link,month:string,counts:AgencyCounts,now:number,rec?:OrderPrice) {
   const {from,to}=period(month);
   const monthly=!!L.info.startedAt&&L.info.startedAt<to&&(!L.info.endedAt||L.info.endedAt>=from);
   const legacy=()=>partnerBill(L.info.kind,L.info.prices,counts,{monthly});
@@ -137,6 +155,7 @@ export async function contractBill(t:Tenancy,L:Link,month:string,counts:AgencyCo
   }
   const bonuses=await bonusLines(t.shop(L.agencySchema),'seller',L.info.id,monthEvents,cutoff(to,now));
   if(!rows.length) {
+    if(rec)legacyParts(allOps,L,from,to,rec);
     const b=legacy();const lines=[...b.lines,...bonuses];return {lines,total:lines.reduce((n,l)=>n+l.amount,0)};
   }
   const terms=rows.map(r=>term(r,'product_id'));
@@ -152,9 +171,10 @@ export async function contractBill(t:Tenancy,L:Link,month:string,counts:AgencyCo
       // Once confirmed under a plan, the whole order (including later delivery/upsell) keeps that copy.
       const original=o.confirmed?chosen(terms,o.product,o.confirmed):undefined;
       const use=original?.config?original:chosen(terms,o.product,at!);
-      if(use?.config) addEvent(buckets,use,o,event);
+      if(use?.config) addEvent(buckets,use,o,event,true,rec);
       else if(!oldEvents.has(String(o.row.id)+':'+event)) {
         oldEvents.add(String(o.row.id)+':'+event);
+        if(rec)legacyPart(o,event,L.info.prices,rec);
         if(event==='confirmed')old.confirmed++;
         else{old.delivered++;if(o.upsell>0)old.upsells++;}
       }

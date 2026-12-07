@@ -607,6 +607,29 @@ export async function agencyEarnings(t: Tenancy, agencyId: number, months: strin
   return out;
 }
 
+/**
+ * Caisse agence: what each seller pays the agency for a month — the same total as Facturation (the bill asked for, else
+ * the contract's bill on the month's numbers) — with each order's part of it (`contractBill`'s own amounts). What no order
+ * carries (the fixed monthly amount, bonuses, a bill already asked for that differs) is `fixed` = total − the parts.
+ */
+export async function agencyOrderPrices(t: Tenancy, agencyId: number, month: string, now: number) {
+  const links = (await t.platform.query(`${LINK_SQL} WHERE l.agency_id = $1 AND l.started_at IS NOT NULL ORDER BY s.name, l.id`, [agencyId]))
+    .map(toLink)
+    .filter((L: Link) => L.info.kind === 'agency');
+  const { from, to } = monthBounds(month);
+  const out: { storeId: number; store: string; schema: string | null; total: number; fixed: number; parts: { orderId: number; product: number; amount: number }[] }[] = [];
+  for (const L of links) {
+    if (!workedIn(L.info, from, to)) continue;
+    const b = (await t.platform.query('SELECT * FROM platform.agency_bills WHERE link_id = $1 AND month = $2', [L.info.id, month]))[0];
+    const saved = b ? toBill(b) : null;
+    const parts: { orderId: number; product: number; amount: number }[] = [];
+    const bill = await contractBill(t, L, month, await linkCounts(t, L, month, now), now, (o, amount) => parts.push({ orderId: num(o.row.id), product: o.product, amount }));
+    const total = saved ? saved.amount : bill.total;
+    out.push({ storeId: L.info.store.id, store: L.info.store.name, schema: L.storeOk ? L.storeSchema : null, total, fixed: total - parts.reduce((n, p) => n + p.amount, 0), parts });
+  }
+  return out;
+}
+
 /** This month's numbers of each link that works (or worked) with someone. */
 async function monthCounts(t: Tenancy, links: Link[], now: number) {
   const month = monthNow(now);

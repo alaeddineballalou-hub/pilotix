@@ -77,6 +77,7 @@ export const AGENCY_PAGES: Record<string, ComponentType<PageProps>> = {
   sav: P(() => import('./agency/work'), 'AgencySav'),
   produits: P(() => import('./depot/AssignedCatalog'), 'AgencyProducts'),
   gains: P(() => import('./caisse'), 'MesGains'),
+  caisse: P(() => import('./agency/caisse'), 'AgencyCaisse'),
   equipe: P(() => import('./agency'), 'AgencyTeam'),
   vendeurs: P(() => import('./agency'), 'Vendeurs'),
   facturation: P(() => import('./agency'), 'Facturation'),

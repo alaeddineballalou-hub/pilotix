@@ -1,0 +1,29 @@
+/* Caisse agence (design 1 « Cartes », 7 Dec 2026): the Profit card in Pilotix navy with orange figures. */
+.acx .card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.acx-live { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--ok); }
+.acx-live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: acx-pulse 1.6s ease-in-out infinite; }
+@keyframes acx-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .acx-live::before { animation: none; } }
+html[data-theme] .acx .kpi.acx-profit, html[data-skin][data-theme] .acx .kpi.acx-profit { background: #1B2A47 !important; border-color: #1B2A47 !important; color: #fff; }
+.acx .kpi.acx-profit .l { color: #C9D2E3; }
+.acx .kpi.acx-profit .v, .acx .kpi.acx-profit .v * { color: #F7A823; }
+.acx .kpi.acx-profit.acx-neg .v, .acx .kpi.acx-profit.acx-neg .v * { color: #FF9C8F; }
+.acx .kpi.acx-profit svg { opacity: 0.25; }
+.acx-filters { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end; margin: 14px 0 6px; }
+.acx-f { display: grid; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; flex: 1 1 150px; max-width: 240px; }
+.acx-f select { width: 100%; min-height: 40px; border-radius: 12px; }
+.acx-by { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 4px; scrollbar-width: none; }
+.acx-by .chip { height: 36px; padding: 0 16px; border-radius: 20px; border: 0; cursor: pointer; white-space: nowrap; background: var(--surface); color: var(--muted); font-size: 13px; }
+.acx-by .chip.on { background: #F7A823; color: #1B2A47; }
+.acx-tbl .acx-fee { color: var(--warn); }
+.acx-tbl .acx-pos { color: var(--ok); }
+.acx-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+@media (max-width: 760px) {
+  .acx .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px; }
+  .acx .kpi.acx-profit { grid-column: 1 / -1; order: -1; }
+  .acx .kpi { min-height: 0; padding: 12px; }
+  .acx .kpi .v { font-size: 22px; }
+  .acx-f { flex: 1 1 calc(50% - 10px); max-width: none; }
+  .acx-by { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .acx-by .chip { justify-content: center; }
+}
