@@ -163,9 +163,20 @@
     const win = swapWindow();
     if (!win) return { done: 0, left: ['la fenêtre de ZR est fermée'] };
     let f = win.f;
-    const red = new Set(F.lines(c, zrNow(f)).filter((l) => l.ok === false).map((l) => l.key));
+    const redNow = () => new Set(F.lines(c, zrNow(f)).filter((l) => l.ok === false).map((l) => l.key));
+    let red = redNow();
     let done = 0;
     const left = [];
+    // the new client's name FIRST: ZR empties the wilaya, the commune, the street and the phone when it is typed (seen 7
+    // Dec 2026 — the name typed last emptied the wilaya and commune Pilotix had just chosen)
+    if (red.has('name')) {
+      if (f.name && (await setText(f.name, c.name))) done++;
+      else left.push('Nom');
+      await sleep(400);
+      f = fieldsOf(win.el);
+      red = redNow();
+      red.delete('name');
+    }
     if (red.has('type')) {
       if (await choose(f.type, 'type', c, [c.type === 'home' ? 'domicile' : 'stop'])) done++;
       else left.push('Livraison');
@@ -188,7 +199,7 @@
       else left.push('Commune');
     }
     const text = { name: c.name, phone: c.phone ?? '', phone2: c.phone2 ?? '', street: c.street, price: String(c.total) };
-    for (const k of ['name', 'phone', 'phone2', 'street', 'price']) {
+    for (const k of ['phone', 'phone2', 'street', 'price']) {
       if (!red.has(k)) continue;
       if (f[k] && (await setText(f[k], text[k]))) done++;
       else left.push(LABEL[k]);
