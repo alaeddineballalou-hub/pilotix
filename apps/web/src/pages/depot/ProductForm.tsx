@@ -100,6 +100,8 @@ function Form({ p, onClose, onCreated, t, tab: firstTab, focus, waiting }: { p: 
   const [relQ, setRelQ] = useState('');
   // the second tab: the product's sales guide (what the agents read during a call, what Dellal and CM AI answer with)
   const [tab, setTab] = useState<'product' | 'guide'>(firstTab ?? 'product');
+  // a phone: the rare fields (barcode, brand, external id, page link, seller) wait behind « Plus de détails »
+  const [rare, setRare] = useState(false);
   const { i18n } = useTranslation();
   const [guide, setGuide] = useState<GuideForm>(() => guideToForm(p?.guide ?? null, p?.guideTr, readLang(i18n.language), p?.guidePics));
   // saved: Pilot AI translates the guide's new lines into the other languages
@@ -306,12 +308,13 @@ function Form({ p, onClose, onCreated, t, tab: firstTab, focus, waiting }: { p: 
           submit();
         }}
       >
-        <section className="pf-sec">
+        <section className="pf-sec pf-basic">
           <h3>{t('produits.form.basic')}</h3>
           <div className="pf-grid4">
             <Field label={<Req>{t('produits.form.name')}</Req>}>
               <input required value={f.name} onChange={(e) => set('name', e.target.value)} />
             </Field>
+            <div className={`pf-rare ${rare ? 'open' : ''}`}>
             <Field label={t('produits.form.barcode')}>
               <input className="ltr" value={f.barcode} onChange={(e) => set('barcode', e.target.value)} />
             </Field>
@@ -339,7 +342,14 @@ function Form({ p, onClose, onCreated, t, tab: firstTab, focus, waiting }: { p: 
                 ))}
               </select>
             </Field>
+            </div>
           </div>
+          <button type="button" className="pf-rare-btn" aria-expanded={rare} onClick={() => setRare((o) => !o)}>
+            <span>
+              <b>{t('produits.form.rareMore')}</b> <small>{t('produits.form.rareWhat')}</small>
+            </span>
+            <Icon name="chevron" className={`pd-chev ${rare ? 'open' : ''}`} />
+          </button>
           {/* the product's description is its Guide de vente: one text, written in the other tab */}
           <div className="pf-desc-guide">
             <Icon name="book" />
@@ -359,7 +369,7 @@ function Form({ p, onClose, onCreated, t, tab: firstTab, focus, waiting }: { p: 
           </div>
         </section>
 
-        <div className="pf-two">
+        <div className="pf-two pf-prices">
           {!variantPricing && <section className="pf-sec" data-focus="prices">
             <h3>{t('produits.form.pricing')}</h3>
             <div className="grid2">
@@ -445,7 +455,7 @@ function Form({ p, onClose, onCreated, t, tab: firstTab, focus, waiting }: { p: 
           </section>
         </div>
 
-        <section className="pf-sec">
+        <section className="pf-sec pf-variants">
           <div className="pf-head">
             <h3>{t('produits.form.variants')}</h3>
             {!optMode && (
@@ -503,7 +513,7 @@ function Form({ p, onClose, onCreated, t, tab: firstTab, focus, waiting }: { p: 
           )}
         </section>
 
-        <section className="pf-sec" data-focus="photo">
+        <section className="pf-sec pf-photo" data-focus="photo">
           <ProductPhotos ref={photos} productId={p?.id ?? null} lines={photoLines} photo={f.photo} onMain={setMainPhoto} onLine={setLinePhoto} />
         </section>
 

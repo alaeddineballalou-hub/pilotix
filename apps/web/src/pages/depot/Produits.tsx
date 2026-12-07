@@ -22,6 +22,7 @@ import { Inventaire } from './Inventaire';
 import { useDebounced } from './OrderList';
 import { ImportDialog } from './ImportDialog';
 import { FormFocus, ProductForm } from './ProductForm';
+import { PurchaseForm } from './PurchaseForm';
 import { AlertDialog, BrokenDialog, MoveDialog, TransferDialog } from './StockDialogs';
 import { bidi, Delta, DepotSelect, LevelBar, matches, nameOf, RowMenu, StockRowT, Toolbar, useDepots } from './stockui';
 import './produits.css';
@@ -138,6 +139,10 @@ function StockTab() {
   const [dlg, setDlg] = useState<Dialog>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [sort, setSort] = useState<StockSort>('name');
+  // a phone: the 4 number boxes fold into one line (open on a tap), and « + Produit » · « Acheter » sit under it (the
+  // owner's phone design, 7 Dec 2026)
+  const [sumOpen, setSumOpen] = useState(false);
+  const [quick, setQuick] = useState<'product' | 'buy' | null>(null);
   const st = useRpc('catalog.stock', { withHidden: true });
   const prods = useRpc('catalog.products', {});
   const photoOf = useMemo(() => new Map((prods.data ?? []).map((p) => [p.id, p.photo])), [prods.data]);
@@ -154,15 +159,42 @@ function StockTab() {
   const pieces = sum((r) => Math.max(0, r.qty));
   const reserved = sum((r) => r.reserved);
   const toBuy = inDepot.filter(isLow).length;
+  const canProduct = tabOn('produits', 'produits');
+  const canBuy = tabOn('produits', 'achats');
   return (
     <>
+      <button type="button" className="pd-ksum" aria-expanded={sumOpen} onClick={() => setSumOpen((o) => !o)}>
+        <span>
+          <b className="ltr">{da(value)}</b> · {t('produits.stock.sumPieces', { n: n(pieces) })}
+          {toBuy > 0 && <b className="bad"> · {t('produits.stock.sumToBuy', { n: n(toBuy) })}</b>}
+        </span>
+        <Icon name="chevron" className={`pd-chev ${sumOpen ? 'open' : ''}`} />
+      </button>
       <Kpis>
         <Kpi label={t('produits.stock.kValue')} value={da(value)} sub={t('produits.stock.kValueSub')} icon="coins" />
         <Kpi label={t('produits.stock.kPieces')} value={n(pieces)} sub={t('produits.stock.kPiecesSub', { count: inDepot.filter((r) => r.qty > 0).length })} icon="package" />
         <Kpi label={t('produits.stock.kReserved')} value={n(reserved)} sub={t('produits.stock.kReservedSub')} icon="clock" />
         <Kpi label={t('produits.stock.kToBuy')} value={n(toBuy)} sub={t('produits.stock.kToBuySub')} icon="alert" tone={toBuy ? 'bad' : undefined} href="#/produits/alertes" />
       </Kpis>
-      <section className="card pd-card">
+      {(canProduct || canBuy) && (
+        <div className="pd-quick">
+          {canProduct && (
+            <button type="button" className="btn primary" onClick={() => setQuick('product')}>
+              <Icon name="plus" />
+              {t('produits.stock.quickProduct')}
+            </button>
+          )}
+          {canBuy && (
+            <button type="button" className="btn pd-quick-buy" onClick={() => setQuick('buy')}>
+              <Icon name="receipt" />
+              {t('produits.stock.quickBuy')}
+            </button>
+          )}
+        </div>
+      )}
+      {quick === 'product' && <ProductForm id={null} tab="product" onClose={() => setQuick(null)} />}
+      {quick === 'buy' && <PurchaseForm onClose={() => setQuick(null)} />}
+      <section className="card pd-card pd-stockcard">
         <Toolbar action={many ? <DepotSelect value={wh} onChange={setWh} all={t('produits.ui.allDepots')} label={t('produits.stock.depot')} /> : undefined}>
           <SearchBox value={q} onChange={setQ} placeholder={t('produits.stock.searchPh')} />
           <Filters<StockFilter>
@@ -232,6 +264,7 @@ function StockTab() {
                             <b className="pd-gname">{group.productName}</b>
                             <small className="pd-gcount">
                               {t('produits.stock.groupVariants', { count: group.rows.length })}
+                              <span className="pd-gval"> · <span className="ltr">{da(group.value)}</span></span>
                               {group.broken > 0 && <span className="bk"> · {t('produits.stock.brokenChip', { n: n(group.broken) })}</span>}
                             </small>
                           </span>

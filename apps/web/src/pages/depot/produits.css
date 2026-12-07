@@ -919,3 +919,65 @@ a.chip.lp-nolp:hover { text-decoration: underline; }
 .pd-availability.is-locked .pd-switch-state { white-space: nowrap; }
 .pd-ready-banner { display: flex; gap: 10px; align-items: center; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--c-warn-tint); color: var(--c-warn-ink); font-size: 14px; }
 .pd-ready-banner svg { flex: none; }
+
+/* ===== Stock on a phone (the owner's design, 7 Dec 2026: his choice 5 with choice 2's cards and « Vendu ») =====
+   - the 4 number boxes fold into one line (value · pieces · to buy again), opened by a tap;
+   - « + Produit » and « Acheter » under it, one tap each;
+   - small filters;
+   - a card per product: photo and name, then 5 boxes — Dispo · Réservé · En cours · Retour · Vendu — the value next to
+     the number of variants. A computer keeps its table. */
+.pd-ksum, .pd-quick { display: none; }
+.pd-gval { display: none; }
+@media (max-width: 760px) {
+  .pd .ai-head.ai-sec .ai-name p { display: none; }
+  .pd-ksum { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 46px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; text-align: start; cursor: pointer; }
+  .pd-ksum > span { min-width: 0; }
+  .pd-ksum .bad { color: var(--coral); }
+  .pd-ksum[aria-expanded="false"] + .kpis { display: none; }
+  .pd-quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; }
+  .pd-quick > .btn { height: 46px; justify-content: center; font-size: 15px; font-weight: 800; border-radius: 14px; }
+  .pd-quick > .pd-quick-buy { border-color: transparent; background: var(--navy); color: var(--on-navy, #FFFFFF); }
+  /* small filters: one line that slides */
+  .pd-stockcard .ai-filters { flex-wrap: nowrap; margin: 0 -12px; padding: 0 12px; overflow-x: auto; }
+  .pd-stockcard .ai-filter { height: 30px; padding: 0 10px; gap: 5px; font-size: 12.5px; }
+  .pd-stockcard .ai-filter b { font-size: 11px; }
+  .pd-stockcard .ai-filter.on b { min-width: 17px; height: 17px; padding: 0 5px; }
+  .pd-stockcard .pd-sort { font-size: 12.5px; }
+  .pd-stockcard .pd-sort select { min-height: 30px; padding: 3px 8px; border-radius: 999px; font-size: 12.5px; }
+  .pd-stockcard .pd-tools-a select { height: 30px; font-size: 12.5px; }
+}
+@container (max-width: 719px) {
+  .pd-gval { display: inline; }
+  .pd-group.pd-g2 { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-areas: "who who who who who" "q r o b s"; gap: 10px 5px; padding: 12px; }
+  .pd-g2 > .pd-gt, .pd-g2 > .pd-gv { display: none; }
+  .pd-g2 > .num { display: flex; flex-direction: column-reverse; align-items: center; justify-content: center; gap: 1px; min-height: 48px; padding: 6px 2px; border-radius: 10px; background: var(--raise); text-align: center; }
+  .pd-g2 > .num .ltr { font-size: 16px; font-weight: 700; color: var(--ink); }
+  .pd-g2 > .num[data-l]::before { font-size: 10.5px; font-weight: 600; max-width: 100%; }
+  .pd-g2 > .pd-gq.out .ltr { color: var(--coral); }
+  .pd-g2 > .pd-gq.low .ltr { color: #B7791F; }
+  .pd-g2 > .pd-gs { background: #E3F5EC; }
+  .pd-g2 > .pd-gs .ltr { color: #146C43; }
+}
+@container (max-width: 359px) {
+  .pd-g2 > .num .ltr { font-size: 14.5px; }
+  .pd-g2 > .num[data-l]::before { font-size: 9.5px; }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pd-g2 > .pd-gs { background: #12372A; }
+  :root:not([data-theme="light"]) .pd-g2 > .pd-gs .ltr { color: #8FE0B8; }
+}
+
+/* « Nouveau produit » on a phone (7 Dec 2026): what a product needs first — name, photos, prices, variants — then the
+   rest; barcode, brand, external id, page link and seller fold behind « Plus de détails ». A computer is unchanged. */
+.pf-rare { display: contents; }
+.pf-rare-btn { display: none; }
+@media (max-width: 760px) {
+  .pf > .pf-basic { order: 1; }
+  .pf > .pf-photo { order: 2; }
+  .pf > .pf-prices { order: 3; }
+  .pf > .pf-variants { order: 4; }
+  .pf > :not(.pf-basic):not(.pf-photo):not(.pf-prices):not(.pf-variants) { order: 5; }
+  .pf-rare:not(.open) { display: none; }
+  .pf-rare-btn { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; text-align: start; cursor: pointer; }
+  .pf-rare-btn small { color: var(--muted); font-size: 12.5px; }
+}
