@@ -28,7 +28,8 @@ import { bidi, Delta, DepotSelect, LevelBar, matches, nameOf, RowMenu, StockRowT
 import './produits.css';
 import { AssignedCatalog } from './AssignedCatalog';
 import { Guides } from './Guides';
-import { tabOn } from '../../lib/rights';
+import { rightOn, tabOn } from '../../lib/rights';
+import { Approvals } from './Approvals';
 import { ProduitsSettings } from './ProduitsSettings';
 
 /** the page's tabs: the menu's list (packages/shared/src/menu.ts), shared with Utilisateurs › Rôles */
@@ -57,7 +58,7 @@ function DepotProduits({ sub, rest }: PageProps) {
   return (
     <div className="pd">
       <SectionHeader icon="layers" title={t('produits.title')} about={t(`produits.about.${tab}`)} tabs={tabs} current={tab} end={cfg} />
-      {tab === 'stock' && <StockTab />}
+      {tab === 'stock' && <StockTab key={arg ?? ''} valider={arg === 'valider'} />}
       {tab === 'inventaire' && <Inventaire />}
       {tab === 'produits' && <ProductsTab />}
       {tab === 'guides' && <Guides manager initial={arg && /^\d+$/.test(arg) ? Number(arg) : undefined} />}
@@ -130,7 +131,7 @@ function sortGroups(gs: GroupStats[], sort: StockSort): GroupStats[] {
   return gs;
 }
 
-function StockTab() {
+function StockTab({ valider }: { valider?: boolean }) {
   const { t } = useTranslation();
   const { depots, many } = useDepots();
   const [q, setQ] = useState('');
@@ -143,6 +144,10 @@ function StockTab() {
   // owner's phone design, 7 Dec 2026)
   const [sumOpen, setSumOpen] = useState(false);
   const [quick, setQuick] = useState<'product' | 'buy' | null>(null);
+  // Double vérification (7 Dec 2026): what waits for a manager's « OK, j'accepte », and the buyer's own sent back
+  const [apv, setApv] = useState(!!valider);
+  const apvCount = useRpc('approval.count', {});
+  const approver = rightOn('act:stock.approve');
   const st = useRpc('catalog.stock', { withHidden: true });
   const prods = useRpc('catalog.products', {});
   const photoOf = useMemo(() => new Map((prods.data ?? []).map((p) => [p.id, p.photo])), [prods.data]);
@@ -191,6 +196,30 @@ function StockTab() {
             </button>
           )}
         </div>
+      )}
+      {(() => {
+        const c = apvCount.data;
+        const waiting = approver ? (c?.purchases ?? 0) + (c?.products ?? 0) : 0;
+        const back = c?.refusedMine ?? 0;
+        if (!waiting && !back) return null;
+        return (
+          <button type="button" className={`pd-apv-banner ${waiting ? '' : 'back'}`} onClick={() => setApv(true)}>
+            <Icon name={waiting ? 'clock' : 'alert'} />
+            <span>
+              <b>{waiting ? t('produits.approve.banner', { count: waiting }) : t('produits.approve.bannerBack', { count: back })}</b>
+              <small>{waiting ? t('produits.approve.bannerSub', { pu: c?.purchases ?? 0, pr: c?.products ?? 0 }) : t('produits.approve.bannerBackSub')}</small>
+            </span>
+            <Icon name="chevron" className="pd-chev" />
+          </button>
+        );
+      })()}
+      {apv && (
+        <Approvals
+          onClose={() => {
+            setApv(false);
+            if (valider) history.replaceState(null, '', '#/produits/stock');
+          }}
+        />
       )}
       {quick === 'product' && <ProductForm id={null} tab="product" onClose={() => setQuick(null)} />}
       {quick === 'buy' && <PurchaseForm onClose={() => setQuick(null)} />}
@@ -523,6 +552,7 @@ function ProductsTab() {
                     <small>
                       {detailed.length === 0 && <span className="ltr">{p.sku}</span>}
                       {p.isService && <span className="chip">{t('produits.products.service')}</span>}
+                      {p.approval && <span className={`pd-pill ${p.approval === 'pending' ? 'low' : 'out'}`}>{t(`produits.approve.state_${p.approval}`)}</span>}
                       {p.parts.length > 0 && <span className="chip">{t('produits.products.parts', { n: p.parts.length })}</span>}
                       {missing.length > 0 &&
                         READY_STEPS.filter((m) => missing.includes(m)).map((m) =>

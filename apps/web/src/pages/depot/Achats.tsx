@@ -151,7 +151,7 @@ export function Achats({ open }: { open?: number }) {
                     </span>
                   </span>
                   <span className="a-state">
-                    <PayBadge due={r.due} paid={r.paid} />
+                    {r.approval ? <span className={`pd-pill ${r.approval === 'pending' ? 'low' : 'out'}`}>{t(`produits.approve.state_${r.approval}`)}</span> : <PayBadge due={r.due} paid={r.paid} />}
                   </span>
                 </div>
               ))}
@@ -306,6 +306,15 @@ function PurchaseDetail({ id, onClose }: { id: number; onClose: () => void }) {
         <ErrorBox error={p.error} onRetry={() => p.refetch()} />
       ) : (
         <div className="pd-form">
+          {d.approval && (
+            <p className={`pd-apv-note ${d.approval}`}>
+              <Icon name={d.approval === 'pending' ? 'clock' : 'alert'} />
+              <span>
+                <b>{t(`produits.approve.state_${d.approval}`)}</b>
+                {d.approval === 'pending' ? ` — ${t('produits.approve.noStockYet')}` : d.approvalNote ? ` — ${d.approvalNote}` : ''}
+              </span>
+            </p>
+          )}
           <dl className="ai-kv pd-kv">
             <dt>{t('produits.buys.date')}</dt>
             <dd>{dateTime(d.at)}</dd>
@@ -345,6 +354,19 @@ function PurchaseDetail({ id, onClose }: { id: number; onClose: () => void }) {
               <small>{d.extras.map((x) => `${x.label} ${da(x.amount)}`).join(' · ')}</small>
             </div>
           )}
+          {d.approval ? (
+            <div className="pd-total">
+              <span>
+                <small>{t('produits.buy.total', { count: d.pieces })}</small>
+                <b className="ltr">{da(d.total)}</b>
+              </span>
+              <span>
+                <small>{t('produits.approve.paidAtOk')}</small>
+                <b className="ltr">{da(d.pendingPaid)}</b>
+              </span>
+            </div>
+          ) : (
+          <>
           <div className="pd-total">
             <span>
               <small>{t('produits.buy.total', { count: d.pieces })}</small>
@@ -384,6 +406,8 @@ function PurchaseDetail({ id, onClose }: { id: number; onClose: () => void }) {
             </button>
           </div>
           {d.paidAt && <p className="pd-note">{t('produits.buys.lastPay', { when: dateTime(d.paidAt) })}</p>}
+          </>
+          )}
         </div>
       )}
     </Modal>

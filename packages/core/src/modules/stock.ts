@@ -9,6 +9,8 @@ import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
 import { logProductChange, moveStock, stockRows, StockLine, transferBatches } from './catalog';
 import { CaisseKey, checkCaisse } from './cash';
+import { can } from './rights';
+import { askApproval } from './approval';
 
 const id = z.number().int().positive();
 const money = z.number().int().min(0).max(100_000_000);
@@ -213,7 +215,7 @@ async function listSuppliers(db: Db, all: boolean, ids?: number[]): Promise<Supp
   if (ids) w.add('s.id = ANY(?)', ids);
   const rows = await db.query(
     `SELECT s.*, count(pu.id)::int AS n, COALESCE(sum(pu.total), 0)::bigint AS total, COALESCE(sum(pu.paid), 0)::bigint AS paid, max(pu.created_at) AS last
-     FROM suppliers s LEFT JOIN purchases pu ON pu.supplier_id = s.id ${w.sql}
+     FROM suppliers s LEFT JOIN purchases pu ON pu.supplier_id = s.id AND pu.approval IS NULL ${w.sql}
      GROUP BY s.id ORDER BY s.active DESC, lower(s.name), s.id`,
     w.params,
   );
@@ -254,6 +256,8 @@ export const PurchaseInput = z.object({
     )
     .min(1)
     .max(500),
+  /** a purchase sent back by the manager (« Refuser »), corrected and sent again: the same purchase */
+  resendOf: id.optional(),
   /** paid to the supplier at once (DA) */
   paid: money.default(0),
   /** the caisse that money leaves (default: the owner's main caisse; an employee's own caisse) */
@@ -313,6 +317,12 @@ export interface PurchaseRow {
   paidAt: string | null;
   userName: string | null;
   note: string;
+  /** null: received (its stock is in); waiting for the manager's OK; sent back with a reason */
+  approval: 'pending' | 'refused' | null;
+  approvalNote: string;
+  createdBy: number | null;
+  /** what will be paid to the supplier at the OK (a purchase still waiting) */
+  pendingPaid: number;
 }
 export interface PurchaseLine {
   variantId: number;
@@ -334,6 +344,8 @@ const PURCHASE_SELECT = `SELECT pu.*, s.name AS sname, wh.name AS wname, u.name 
 const toPurchase = (r: any): PurchaseRow => ({
   id: num(r.id), ref: r.ref, at: iso(r.created_at), supplierId: numOrNull(r.supplier_id), supplierName: r.sname ?? null, warehouseId: num(r.warehouse_id), warehouseName: r.wname,
   lines: num(r.nlines), pieces: num(r.pieces), total: num(r.total), paid: num(r.paid), due: num(r.total) - num(r.paid), paidAt: isoOrNull(r.paid_at), userName: r.uname ?? null, note: r.note ?? '',
+  approval: r.approval === 'pending' || r.approval === 'refused' ? r.approval : null, approvalNote: r.approval_note ?? '', createdBy: numOrNull(r.created_by),
+  pendingPaid: num((typeof r.pending === 'string' ? JSON.parse(r.pending) : r.pending)?.paid ?? 0),
 });
 
 export async function getPurchase(db: Db, pid: number): Promise<PurchaseRow & { lineItems: PurchaseLine[]; extras: { label: string; amount: number }[]; extraTotal: number; spread: 'value' | 'qty' | 'weight' | null }> {
@@ -353,16 +365,17 @@ export async function getPurchase(db: Db, pid: number): Promise<PurchaseRow & { 
 }
 
 export async function createPurchase(ctx: Ctx, i: z.infer<typeof PurchaseInput>) {
+  // Double vérification (7 Dec 2026): without « Achats sans validation », the purchase waits for a manager's OK — its
+  // lines are written, nothing comes in (no stock, no money, no new price) until then (receivePurchase)
+  const direct = await can(ctx, 'act:stock.direct');
   const pid = await ctx.db.tx(async (tx) => {
     const w = await activeDepot(tx, i.warehouseId);
-    let supplier: string | null = null;
     if (i.supplierId) {
       const s = (await tx.query('SELECT name, active FROM suppliers WHERE id = $1', [i.supplierId]))[0];
       if (!s) throw notFound('Fournisseur introuvable');
       if (!s.active) throw bad(`Le fournisseur « ${s.name} » est archivé`);
-      supplier = s.name;
     }
-    const vars = await stockable(tx, i.lines.map((l) => l.variantId));
+    await stockable(tx, i.lines.map((l) => l.variantId));
     const total = i.lines.reduce((s, l) => s + l.qty * l.unitCost, 0);
     const extras = i.extras.filter((x) => x.amount > 0);
     const extraTotal = extras.reduce((s, x) => s + x.amount, 0);
@@ -380,28 +393,80 @@ export async function createPurchase(ctx: Ctx, i: z.infer<typeof PurchaseInput>)
     const landed = spreadCosts(i.lines.map((l) => ({ qty: l.qty, unitCost: l.unitCost, weightKg: info.get(l.variantId)?.w ?? null, label: info.get(l.variantId)?.label })), extraTotal, i.spread);
     if (total > 2_000_000_000) throw bad('Montant trop grand');
     if (i.paid > total) throw bad('Le montant payé dépasse le total de l’achat');
-    const pid = await nextId(tx, 'purchases');
-    const ref = `ACH-${pad(pid)}`;
-    await tx.query('INSERT INTO purchases (id, ref, supplier_id, warehouse_id, total, paid, paid_at, note, created_by, extras, extra_total, spread) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', [
-      pid, ref, i.supplierId, w.id, total, i.paid, i.paid > 0 ? new Date(ctx.now()).toISOString() : null, i.note, me(ctx), JSON.stringify(extras), extraTotal, extraTotal > 0 ? i.spread : null,
-    ]);
-    if (i.paid > 0) {
-      const k = supplierCaisse(ctx, i.caisse);
-      await checkCaisse(tx, k);
-      await supplierCash(tx, k, i.paid, ref, supplier, me(ctx));
+    // the caisse the money will leave: checked now (the buyer's own caisse when it is not the owner)
+    const caisse = i.paid > 0 ? supplierCaisse(ctx, i.caisse) : null;
+    if (caisse) await checkCaisse(tx, caisse);
+    const pending = { paid: i.paid, caisse, updateCost: i.updateCost, lots: i.lines.filter((l) => withLots.has(l.variantId)).map((l) => ({ variantId: l.variantId, lot: l.lot ?? '', expiresOn: l.expiresOn ?? null })) };
+    let pid: number;
+    if (i.resendOf) {
+      // a purchase sent back (« Refuser »), corrected: the same purchase, waiting again
+      const old = (await tx.query('SELECT id, approval, created_by FROM purchases WHERE id = $1 FOR UPDATE', [i.resendOf]))[0];
+      if (!old) throw notFound('Achat introuvable');
+      if (old.approval !== 'refused' && old.approval !== 'pending') throw bad('Cet achat est déjà validé : il ne se renvoie plus');
+      if (num(old.created_by) !== me(ctx) && !(await can(ctx, 'act:stock.approve'))) throw forbidden('Seul celui qui a saisi cet achat (ou un manager) le corrige');
+      pid = i.resendOf;
+      await tx.query('DELETE FROM purchase_lines WHERE purchase_id = $1', [pid]);
+      await tx.query(
+        `UPDATE purchases SET supplier_id=$2, warehouse_id=$3, total=$4, paid=0, paid_at=NULL, note=$5, extras=$6, extra_total=$7, spread=$8,
+           approval='pending', approval_note='', approval_by=NULL, approval_at=NULL, pending=$9 WHERE id=$1`,
+        [pid, i.supplierId, w.id, total, i.note, JSON.stringify(extras), extraTotal, extraTotal > 0 ? i.spread : null, JSON.stringify(pending)],
+      );
+    } else {
+      pid = await nextId(tx, 'purchases');
+      await tx.query('INSERT INTO purchases (id, ref, supplier_id, warehouse_id, total, paid, paid_at, note, created_by, extras, extra_total, spread, approval, pending) VALUES ($1,$2,$3,$4,$5,0,NULL,$6,$7,$8,$9,$10,$11,$12)', [
+        pid, `ACH-${pad(pid)}`, i.supplierId, w.id, total, i.note, me(ctx), JSON.stringify(extras), extraTotal, extraTotal > 0 ? i.spread : null, 'pending', JSON.stringify(pending),
+      ]);
     }
-    for (const [k, l] of i.lines.entries()) {
-      // the stock comes in at what it really cost: its price plus its share of the costs
-      const cost = landed[k].landed;
-      await tx.query('INSERT INTO purchase_lines (purchase_id, variant_id, qty, unit_cost, extra_share, landed_cost) VALUES ($1,$2,$3,$4,$5,$6)', [pid, l.variantId, l.qty, l.unitCost, landed[k].share, extraTotal > 0 ? cost : null]);
-      await moveStock(tx, { variantId: l.variantId, warehouseId: w.id, delta: l.qty, reason: 'purchase', userId: me(ctx), note: `Achat ${ref}${supplier ? ` — ${supplier}` : ''}`, purchaseId: pid, unitCost: cost });
-      if (withLots.has(l.variantId)) {
-        await tx.query('INSERT INTO stock_batches (variant_id, warehouse_id, lot, expires_on, qty, received, purchase_id) VALUES ($1,$2,$3,$4,$5,$5,$6)', [
-          l.variantId, w.id, l.lot || ref, l.expiresOn, l.qty, pid,
-        ]);
-      }
+    for (const [k, l] of i.lines.entries())
+      await tx.query('INSERT INTO purchase_lines (purchase_id, variant_id, qty, unit_cost, extra_share, landed_cost) VALUES ($1,$2,$3,$4,$5,$6)', [pid, l.variantId, l.qty, l.unitCost, landed[k].share, extraTotal > 0 ? landed[k].landed : null]);
+    if (direct) await receivePurchase(tx, ctx, pid, null);
+    return pid;
+  });
+  if (!direct) await askApproval(ctx, 'purchase', pid);
+  ctx.emit({ type: 'stock' });
+  return getPurchase(ctx.db, pid);
+}
+
+/**
+ * A purchase comes in: its pieces in the depot (at what they really cost), its lots, the money paid to the supplier out
+ * of its caisse, the products' new purchase price. Right away for someone who may (« Achats sans validation »), at the
+ * manager's « OK, j'accepte » for the others (`approver`: his name, written on the stock's moves).
+ */
+export async function receivePurchase(tx: Db, ctx: Ctx, pid: number, approver: string | null) {
+  const r = (await tx.query('SELECT pu.*, s.name AS supplier FROM purchases pu LEFT JOIN suppliers s ON s.id = pu.supplier_id WHERE pu.id = $1 FOR UPDATE OF pu', [pid]))[0];
+  if (!r) throw notFound('Achat introuvable');
+  if (r.approval !== 'pending') throw bad(r.approval === 'refused' ? 'Cet achat a été refusé : il attend d’être corrigé' : 'Cet achat est déjà validé');
+  const ref = String(r.ref);
+  const supplier: string | null = r.supplier ?? null;
+  const w = await activeDepot(tx, num(r.warehouse_id));
+  const lines = await tx.query('SELECT variant_id, qty, unit_cost, landed_cost FROM purchase_lines WHERE purchase_id = $1 ORDER BY id', [pid]);
+  await stockable(tx, lines.map((l: any) => num(l.variant_id)));
+  const pend = (typeof r.pending === 'string' ? JSON.parse(r.pending) : r.pending) ?? {};
+  const lots = new Map<number, { lot: string; expiresOn: string | null }>((pend.lots ?? []).map((x: any) => [num(x.variantId), { lot: String(x.lot ?? ''), expiresOn: x.expiresOn ?? null }]));
+  const lotsOn = (await getSetting(tx, 'stockBatches')).on;
+  const withLots = lotsOn
+    ? new Map((await tx.query(`SELECT v.id, p.name, v.title FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ANY($1) AND p.has_batches`, [lines.map((l: any) => num(l.variant_id))])).map((x: any) => [num(x.id), label(x.name, x.title)]))
+    : new Map<number, string>();
+  const ls = lines.map((l: any) => ({ variantId: num(l.variant_id), qty: num(l.qty), unitCost: numOrNull(l.landed_cost) ?? num(l.unit_cost) }));
+  for (const l of ls) {
+    // the stock comes in at what it really cost: its price plus its share of the costs
+    await moveStock(tx, { variantId: l.variantId, warehouseId: w.id, delta: l.qty, reason: 'purchase', userId: me(ctx), note: `Achat ${ref}${supplier ? ` — ${supplier}` : ''}${approver ? ` · validé par ${approver}` : ''}`, purchaseId: pid, unitCost: l.unitCost });
+    if (withLots.has(l.variantId)) {
+      const lot = lots.get(l.variantId);
+      if (!lot?.expiresOn) throw bad(`Date d’expiration obligatoire pour « ${withLots.get(l.variantId)} » (produit avec lots)`);
+      await tx.query('INSERT INTO stock_batches (variant_id, warehouse_id, lot, expires_on, qty, received, purchase_id) VALUES ($1,$2,$3,$4,$5,$5,$6)', [
+        l.variantId, w.id, lot.lot || ref, lot.expiresOn, l.qty, pid,
+      ]);
     }
-    if (i.updateCost) {
+  }
+  const paid = Math.max(0, num(pend.paid ?? 0));
+  if (paid > 0 && pend.caisse) {
+    await checkCaisse(tx, String(pend.caisse));
+    await supplierCash(tx, String(pend.caisse), paid, ref, supplier, numOrNull(r.created_by) ?? me(ctx));
+  }
+  if (pend.updateCost) {
+    const i = { lines: ls };
+    const landed = ls.map((l: { unitCost: number }) => ({ landed: l.unitCost }));
       // Show the last purchase cost per variant; all historic receipt costs
       // remain unchanged on purchase_lines and stock_movements.
       for (const [k, l0] of i.lines.entries()) {
@@ -418,11 +483,11 @@ export async function createPurchase(ctx: Ctx, i: z.infer<typeof PurchaseInput>)
             { cost: row.product_cost }, { cost: line.unitCost }, `Achat ${ref}`);
         }
       }
-    }
-    return pid;
-  });
-  ctx.emit({ type: 'stock' });
-  return getPurchase(ctx.db, pid);
+  }
+  const at = new Date(ctx.now()).toISOString();
+  await tx.query('UPDATE purchases SET approval = NULL, pending = NULL, paid = $2, paid_at = $3, approval_by = $4, approval_at = $5 WHERE id = $1', [
+    pid, paid, paid > 0 ? at : null, approver ? me(ctx) : null, approver ? at : null,
+  ]);
 }
 
 // ---------------------------------------------------------------- procedures
@@ -498,7 +563,7 @@ export async function forecast(ctx: Ctx, i: z.infer<typeof ForecastInput>): Prom
   const last = selling.length
     ? await ctx.db.query(
         `SELECT DISTINCT ON (l.variant_id) l.variant_id, l.unit_cost, pu.created_at, pu.ref, s.id AS sid, s.name AS sname
-         FROM purchase_lines l JOIN purchases pu ON pu.id = l.purchase_id LEFT JOIN suppliers s ON s.id = pu.supplier_id
+         FROM purchase_lines l JOIN purchases pu ON pu.id = l.purchase_id AND pu.approval IS NULL LEFT JOIN suppliers s ON s.id = pu.supplier_id
          WHERE l.variant_id = ANY($1) ORDER BY l.variant_id, pu.created_at DESC, l.id DESC`,
         [selling],
       )
@@ -686,7 +751,7 @@ export const stockProcs = {
     const last = vids.length
       ? await ctx.db.query(
           `SELECT DISTINCT ON (l.variant_id) l.variant_id, l.unit_cost, pu.created_at, pu.ref, s.id AS sid, s.name AS sname
-           FROM purchase_lines l JOIN purchases pu ON pu.id = l.purchase_id LEFT JOIN suppliers s ON s.id = pu.supplier_id
+           FROM purchase_lines l JOIN purchases pu ON pu.id = l.purchase_id AND pu.approval IS NULL LEFT JOIN suppliers s ON s.id = pu.supplier_id
            WHERE l.variant_id = ANY($1) ORDER BY l.variant_id, pu.created_at DESC, l.id DESC`,
           [vids],
         )
@@ -814,13 +879,16 @@ export const stockProcs = {
       q: z.string().max(100).optional(),
       /** only the purchases not fully paid to the supplier */
       unpaid: z.boolean().default(false),
+      approval: z.enum(['pending', 'refused']).optional(),
       page: z.number().int().min(1).default(1),
       pageSize: z.number().int().min(1).max(200).default(30),
     }),
     async (ctx, f) => {
       const w = new Where();
       if (f.supplierId) w.add('pu.supplier_id = ?', f.supplierId);
-      if (f.unpaid) w.add('pu.paid < pu.total');
+      if (f.unpaid) w.add('pu.approval IS NULL AND pu.paid < pu.total');
+      // « À valider »: waiting for the manager's OK; « Refusés »: sent back to the one who entered them
+      if (f.approval) w.add('pu.approval = ?', f.approval);
       if (f.q?.trim()) {
         const q = f.q.trim();
         w.add(
@@ -836,7 +904,7 @@ export const stockProcs = {
       const monthStart = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1) - 3_600_000).toISOString();
       const s = (await ctx.db.query(
         `SELECT COALESCE(sum(total - paid), 0)::bigint AS due, count(*) FILTER (WHERE paid < total)::int AS unpaid, count(*)::int AS n,
-                count(*) FILTER (WHERE created_at >= $1)::int AS mn, COALESCE(sum(total) FILTER (WHERE created_at >= $1), 0)::bigint AS mt FROM purchases`,
+                count(*) FILTER (WHERE created_at >= $1)::int AS mn, COALESCE(sum(total) FILTER (WHERE created_at >= $1), 0)::bigint AS mt FROM purchases WHERE approval IS NULL`,
         [monthStart],
       ))[0];
       const page: Page<PurchaseRow> = { rows: rows.map(toPurchase), total, page: f.page, pageSize: f.pageSize };
@@ -852,8 +920,9 @@ export const stockProcs = {
     const k = supplierCaisse(ctx, i.caisse);
     await checkCaisse(ctx.db, k);
     await ctx.db.tx(async (tx) => {
-      const r = (await tx.query('SELECT p.ref, p.total, p.paid, p.created_by, s.name AS supplier FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = $1 FOR UPDATE OF p', [i.id]))[0];
+      const r = (await tx.query('SELECT p.ref, p.total, p.paid, p.created_by, p.approval, s.name AS supplier FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = $1 FOR UPDATE OF p', [i.id]))[0];
       if (!r) throw notFound('Achat introuvable');
+      if (r.approval) throw bad('Cet achat attend encore l’OK du manager : il se paie une fois validé');
       if (i.paid > num(r.total)) throw bad('Le montant payé dépasse le total de l’achat');
       if (i.paid === num(r.paid)) return;
       // an employee pays only his own purchases, and never « un-pays » one (that would put the money back in his caisse)

@@ -12,7 +12,7 @@ import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
 import { bidi, MoneyInput, PickItem, ProductPicker, Stepper, useDepots } from './stockui';
 
-export type PurchasePrefill = { supplierId?: number | null; warehouseId?: number; lines?: { variantId: number; qty: number; unitCost?: number }[] };
+export type PurchasePrefill = { supplierId?: number | null; warehouseId?: number; lines?: { variantId: number; qty: number; unitCost?: number }[]; /** a purchase sent back by the manager, corrected */ resendOf?: number; note?: string };
 type Line = { variantId: number; label: string; sku: string; qty: number | ''; unitCost: number | ''; lot?: string; expiresOn?: string };
 
 export function PurchaseForm({ prefill, onClose }: { prefill?: PurchasePrefill; onClose: () => void }) {
@@ -24,7 +24,8 @@ export function PurchaseForm({ prefill, onClose }: { prefill?: PurchasePrefill; 
   const items: PickItem[] = useMemo(
     () =>
       (prods.data ?? [])
-        .filter((p) => p.active && !p.isService)
+        // a new product still waiting for the manager's OK can be bought already (its stock waits with it)
+        .filter((p) => (p.active || !!p.approval) && !p.isService)
         .flatMap((p) => p.variants.filter((v) => v.active).map((v) => ({ variantId: v.id, label: v.title ? `${p.name} ${v.title}` : p.name, sku: v.sku, cost: p.cost, note: t('produits.buy.lastCost', { price: da(p.cost) }) }))),
     [prods.data, t],
   );
@@ -40,12 +41,16 @@ export function PurchaseForm({ prefill, onClose }: { prefill?: PurchasePrefill; 
   const [extra, setExtra] = useState<Line[] | null>(null);
   const [paid, setPaid] = useState<number | ''>(0);
   const [updateCost, setUpdateCost] = useState(true);
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(prefill?.note ?? '');
   const [busy, setBusy] = useState(false);
   // costs around the purchase (transport, customs…): spread on the products, the way chosen each time
   const [costs, setCosts] = useState<{ label: string; amount: number | '' }[]>([]);
   const [spread, setSpread] = useState<'value' | 'qty' | 'weight' | null>(null);
-  const create = useAction('purchases.create', { success: (r) => t('produits.buy.saved', { ref: bidi(r.ref), pieces: r.pieces, depot: bidi(r.warehouseName) }), onDone: onClose });
+  // without « Achats sans validation » (an Acheteur), the purchase waits for a manager's « OK, j'accepte »
+  const create = useAction('purchases.create', {
+    success: (r) => (r.approval === 'pending' ? t('produits.approve.sent', { ref: bidi(r.ref) }) : t('produits.buy.saved', { ref: bidi(r.ref), pieces: r.pieces, depot: bidi(r.warehouseName) })),
+    onDone: onClose,
+  });
 
   // the lines start from the prefill once the product names are known
   const lines: Line[] =
@@ -92,7 +97,7 @@ export function PurchaseForm({ prefill, onClose }: { prefill?: PurchasePrefill; 
       setBusy(false);
       setSupplier(String(supplierId));
     }
-    create.mutate({ supplierId, warehouseId: depot, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty as number, unitCost: l.unitCost as number, ...(lotted.has(l.variantId) ? { lot: (l.lot ?? '').trim() || undefined, expiresOn: l.expiresOn } : {}) })), paid: paidV, updateCost, note: note.trim(), extras: costs.filter((c) => c.amount !== '' && c.amount > 0).map((c) => ({ label: c.label.trim(), amount: c.amount as number })), spread: costTotal > 0 ? spread ?? undefined : undefined });
+    create.mutate({ ...(prefill?.resendOf ? { resendOf: prefill.resendOf } : {}), supplierId, warehouseId: depot, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty as number, unitCost: l.unitCost as number, ...(lotted.has(l.variantId) ? { lot: (l.lot ?? '').trim() || undefined, expiresOn: l.expiresOn } : {}) })), paid: paidV, updateCost, note: note.trim(), extras: costs.filter((c) => c.amount !== '' && c.amount > 0).map((c) => ({ label: c.label.trim(), amount: c.amount as number })), spread: costTotal > 0 ? spread ?? undefined : undefined });
   };
 
   return (

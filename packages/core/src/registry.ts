@@ -38,6 +38,7 @@ import { promoProcs } from './modules/promo';
 import { rightsProcs } from './modules/rights';
 import { catalogProcs } from './modules/catalog';
 import { readinessProcs } from './modules/readiness';
+import { approvalProcs } from './modules/approval';
 import { hdPhotoProcs } from './modules/hdphotos';
 import { guideProcs } from './modules/guidedraft';
 import { productImportProcs } from './modules/productimport';
@@ -119,6 +120,7 @@ export const REGISTRY = {
   ...doctorProcs,
   ...catalogProcs,
   ...readinessProcs,
+  ...approvalProcs,
   ...hdPhotoProcs,
   ...guideProcs,
   ...productImportProcs,

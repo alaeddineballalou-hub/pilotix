@@ -84,6 +84,11 @@ const ACTS: readonly ActIn[] = [
   { id: 'stock.prices', in: 'produits', roles: ['depot'] },
   { id: 'stock.move', in: 'produits', roles: ['depot'] },
   { id: 'stock.purchases', in: 'produits', roles: ['depot'] },
+  // Double vérification (the owner, 7 Dec 2026): a purchase or a new product entered by someone without « direct » waits
+  // for the « OK, j'accepte » of someone with « approve » (the stock goes up, the product can go on sale, only then).
+  // An « Acheteur » is a role made from Dépôt with « direct » taken away; nothing changes for the others.
+  { id: 'stock.direct', in: 'produits', roles: ['depot'], person: true },
+  { id: 'stock.approve', in: 'produits', roles: ['agent_manager', 'vendeur'] },
   { id: 'stock.guides', in: 'produits', roles: AGENTS },
   { id: 'pos.sell', in: 'pos', roles: ['depot'] },
   { id: 'pos.cancel', in: 'pos', roles: ['vendeur'] },

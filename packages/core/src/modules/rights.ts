@@ -359,6 +359,11 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'stock.fixBroken': 'act:stock.move',
   'purchases.create': 'act:stock.purchases',
   'purchases.pay': 'act:stock.purchases',
+  // the manager's « OK, j'accepte » (Double vérification, 7 Dec 2026)
+  'purchases.approve': 'act:stock.approve',
+  'purchases.refuse': 'act:stock.approve',
+  'catalog.approveProduct': 'act:stock.approve',
+  'catalog.refuseProduct': 'act:stock.approve',
   'suppliers.save': 'act:stock.purchases',
   'catalog.saveGuide': 'act:stock.guides',
   'catalog.guidePhotoAdd': 'act:stock.guides',

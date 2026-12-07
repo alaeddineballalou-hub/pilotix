@@ -71,7 +71,7 @@ export async function syncReadiness(ctx: Ctx): Promise<number> {
   if (notReady.length)
     changed += (await ctx.db.query(`UPDATE products SET active = false, ready_off = true WHERE id = ANY($1::bigint[]) AND active RETURNING id`, [notReady])).length;
   if (ready.length)
-    changed += (await ctx.db.query(`UPDATE products SET active = true, ready_off = false WHERE id = ANY($1::bigint[]) AND ready_off RETURNING id`, [ready])).length;
+    changed += (await ctx.db.query(`UPDATE products SET active = true, ready_off = false WHERE id = ANY($1::bigint[]) AND ready_off AND approval IS NULL RETURNING id`, [ready])).length;
   if (changed) ctx.emit({ type: 'stock' });
   return changed;
 }

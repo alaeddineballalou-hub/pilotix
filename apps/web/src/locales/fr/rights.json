@@ -113,6 +113,8 @@
       "prices": "Changer les prix des produits",
       "move": "Changer le stock",
       "purchases": "Acheter chez les fournisseurs",
+      "direct": "Achats et nouveaux produits sans validation",
+      "approve": "Valider les achats et les nouveaux produits",
       "guides": "Écrire les guides de vente"
     },
     "pos": {
@@ -215,6 +217,8 @@
       "prices": "Le prix de vente de chaque produit",
       "move": "Entrées, sorties, transferts, casse",
       "purchases": "Achats, paiements, fournisseurs",
+      "direct": "Sans : un manager doit appuyer « OK, j’accepte » (Acheteur)",
+      "approve": "« OK, j’accepte » ou « Refuser » avec la raison",
       "guides": "Et les traduire"
     },
     "pos": {

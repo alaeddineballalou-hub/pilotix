@@ -17,6 +17,7 @@ import { assignedProductIds } from './productscope';
 import { checkGuide, GuideInput, HAS_GUIDE, productDescriptions, readGuide, saveGuide, TrFix, TrInput } from './guide';
 import { photoStore, purgePhotos } from './hdphotos';
 import { assertReady } from './readiness';
+import { can } from './rights';
 import { lessonsFromGuide } from './lahja';
 import { montageProductId, MontageInput, ProductMontage, readMontage } from './montage';
 
@@ -41,6 +42,9 @@ export interface Part {
 }
 export interface CatalogProduct {
   id: number;
+  /** Double vérification: a new product waiting for a manager's OK, or sent back to its author (null: as before) */
+  approval?: 'pending' | 'refused' | null;
+  approvalNote?: string;
   name: string;
   sku: string;
   price: number;
@@ -146,6 +150,8 @@ function toProduct(p: any, vars: any[]): CatalogProduct {
     photo: p.photo ?? null,
     isService: !!p.is_service,
     hasBatches: !!p.has_batches,
+    approval: p.approval === 'pending' || p.approval === 'refused' ? p.approval : null,
+    approvalNote: p.approval_note ?? '',
     active: !!p.active,
     fixedPrice: !!p.fixed_price,
     maxDiscount: numOrNull(p.max_discount),
@@ -746,6 +752,18 @@ export async function saveProduct(ctx: Ctx, i: z.infer<typeof ProductInput>): Pr
         ))[0].id,
       );
     }
+    // Double vérification (the owner, 7 Dec 2026): a NEW product entered by someone without « Achats et nouveaux produits
+    // sans validation » waits, off sale, for a manager's « OK, j'accepte » (modules/approval.ts); refused, corrected by its
+    // author, it waits again. Pilotix's « Prêt » puts it on sale by itself only once it is accepted (readiness.ts).
+    const waits = cur ? !!cur.approval : !(await can(ctx, 'act:stock.direct'));
+    if (waits) {
+      if (cur && cur.approval === 'refused' && num(cur.approval_from) !== ctx.session.profile.id && !(await can(ctx, 'act:stock.approve'))) throw forbidden('Ce produit a été refusé : seul celui qui l’a saisi (ou un manager) le corrige');
+      await tx.query(
+        `UPDATE products SET active = false, ready_off = true, approval = 'pending', approval_from = COALESCE(approval_from, $2),
+           approval_note = CASE WHEN approval = 'refused' THEN '' ELSE approval_note END WHERE id = $1`,
+        [productId, ctx.session.profile.id],
+      );
+    }
     // Montage: kept on the product; the shop's one « Montage » service is made the first time one is turned on
     if (i.montage !== undefined) {
       if (i.montage && i.isService) throw bad('Un service ne peut pas avoir de montage');
@@ -1214,7 +1232,11 @@ export const catalogProcs = {
     active: z.boolean(),
   }).refine((x) => Number(!!x.productId) + Number(!!x.variantId) === 1, 'Choisissez un produit ou une variante'), async (ctx, i) => {
     // Produits › « Prêt »: a product that is not Ready cannot be switched on (it goes on sale by itself once it is)
-    if (i.productId && i.active) await assertReady(ctx, i.productId);
+    if (i.productId && i.active) {
+      const ap = (await ctx.db.query('SELECT approval FROM products WHERE id = $1', [i.productId]))[0]?.approval;
+      if (ap) throw bad(ap === 'refused' ? 'Ce produit a été refusé par le manager : corrigez-le, il sera revu' : 'Ce produit attend l’« OK, j’accepte » d’un manager');
+      await assertReady(ctx, i.productId);
+    }
     await ctx.db.tx(async (tx) => {
       if (i.productId) {
         const product = (await tx.query('SELECT id FROM products WHERE id = $1 AND archived_at IS NULL FOR UPDATE', [i.productId]))[0];

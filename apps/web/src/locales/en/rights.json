@@ -113,6 +113,8 @@
       "prices": "Change the products' prices",
       "move": "Change the stock",
       "purchases": "Buy from the suppliers",
+      "direct": "Purchases and new products without approval",
+      "approve": "Approve purchases and new products",
       "guides": "Write the sales guides"
     },
     "pos": {
@@ -215,6 +217,8 @@
       "prices": "Each product's selling price",
       "move": "In, out, transfers, breakage",
       "purchases": "Purchases, payments, suppliers",
+      "direct": "Without it: a manager must press « OK » (Buyer)",
+      "approve": "« OK, I agree » or « Refuse » with the reason",
       "guides": "And translate them"
     },
     "pos": {

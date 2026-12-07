@@ -56,6 +56,21 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
     }
   }
 
+  // Double vérification (7 Dec 2026): one purchase entered by the depot today, waiting for a manager's « OK, j'accepte »
+  // (nothing of it is in the stock yet)
+  {
+    const pick = [3, 7].filter((x) => x < vars.length).map((x, j) => ({ vid: num(vars[x].id), qty: 20 + j * 10, cost: Math.max(200, num(vars[x].cost)) }));
+    if (pick.length) {
+      const total = pick.reduce((s, l) => s + l.qty * l.cost, 0);
+      const pid = num((await db.query(`SELECT nextval(pg_get_serial_sequence('purchases', 'id')) AS id`))[0].id);
+      await db.query(
+        `INSERT INTO purchases (id, ref, supplier_id, warehouse_id, total, paid, paid_at, note, created_by, created_at, approval, pending) VALUES ($1,$2,$3,$4,$5,0,NULL,'',$6,$7,'pending',$8)`,
+        [pid, `ACH-${String(pid).padStart(4, '0')}`, sids[1], main, total, depot, at(0), JSON.stringify({ paid: 0, caisse: null, updateCost: false, lots: [] })],
+      );
+      for (const l of pick) await db.query('INSERT INTO purchase_lines (purchase_id, variant_id, qty, unit_cost) VALUES ($1,$2,$3,$4)', [pid, l.vid, l.qty, l.cost]);
+    }
+  }
+
   // one inventory ten days ago in the main depot: most counts right, a few pieces missing, one found
   const counted = await db.query('SELECT s.variant_id, s.qty, p.cost FROM stock s JOIN product_variants v ON v.id = s.variant_id JOIN products p ON p.id = v.product_id WHERE s.warehouse_id = $1 AND s.qty > 3 ORDER BY s.variant_id LIMIT 12', [main]);
   if (counted.length) {
