@@ -634,6 +634,8 @@
     "title": "Vos campagnes",
     "sub": "Comme sur Facebook, en plus simple : allumez, éteignez, ajoutez.",
     "account": "Compte pub :",
+    "launchAcct": "Compte pour lancer : {{name}}",
+    "viewOnly": "Ici, vous regardez seulement : les nouvelles pubs partent dans le compte pour lancer.",
     "subPhone": "Touchez pour entrer, la flèche pour revenir.",
     "search": "Chercher un nom",
     "level": {

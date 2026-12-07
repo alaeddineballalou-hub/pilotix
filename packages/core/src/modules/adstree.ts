@@ -9,11 +9,13 @@ import { ADS_PILOT_LIMITS, CIRCLE_SETTING, circleValues } from '@pilotix/shared'
 import { z } from 'zod';
 import { num } from '../db';
 import { bad, Ctx, forbidden, proc, withActionLock } from '../rpc';
+import { getSetting } from '../settings';
 import { getRaw } from './admin';
 import { fxTable, isOwner, visibleAdsets } from './ads';
 import { account, BID_LIMITS_KEY } from './adslaunch';
-import { syncStructure } from './adsmgr';
+import { syncStructure, type AccountHealth } from './adsmgr';
 import { checkSettings } from './pilotchecks';
+import { launchAccounts } from './social';
 import { campaignKind, emptyCampaign, GOAL_META, GOALS, goalsOfObjective, isGone, isOn, type Goal } from './pilotads';
 
 const algDay = (ms: number) => new Date(ms + 3_600_000).toISOString().slice(0, 10);
@@ -43,7 +45,7 @@ const fakeId = (ctx: Ctx) => `2387${String(Math.floor(ctx.now() % 1e10)).padStar
  * whose ad account is not known yet waits for the next read). What Meta deleted or archived is left out. `prefill`:
  * what a new ad set in TEST or SCALE starts from (the life ad circle, Pilot Checks, the bid limits typed before).
  */
-async function treeState(ctx: Ctx) {
+async function treeState(ctx: Ctx, want: string | null = null) {
   try {
     await syncStructure(ctx);
   } catch {
@@ -51,7 +53,19 @@ async function treeState(ctx: Ctx) {
   }
   const owner = isOwner(ctx);
   const rate = (await fxTable(ctx.db))(algDay(ctx.now()).slice(0, 7));
-  const acct = await account(ctx);
+  const launch = await account(ctx);
+  // the account picker (7 Dec 2026, the owner's « Look only »): another of the shop's ad accounts is shown, new ads still
+  // go to the launch one only (its « + » buttons are not drawn there)
+  const meta = await getSetting(ctx.db, 'meta');
+  const ticked = [...new Set((meta.adAccountIds?.length ? meta.adAccountIds : meta.adAccountId ? [meta.adAccountId] : []).map((x) => String(x).replace(/^act_/, '')))];
+  const known = await getRaw<AccountHealth[]>(ctx.db, 'pilot_ads_accounts', []);
+  const linked = (await launchAccounts(ctx.db))?.accounts ?? [];
+  const nameOf = (id: string) => known.find((a) => a.id === id)?.name || linked.find((a) => a.id === id)?.name || id;
+  const wanted = want ? want.replace(/^act_/, '') : '';
+  const acct =
+    launch && wanted && wanted !== launch.id && ticked.includes(wanted)
+      ? { id: wanted, name: nameOf(wanted), currency: (known.find((a) => a.id === wanted)?.currency ?? linked.find((a) => a.id === wanted)?.currency ?? launch.currency).toUpperCase(), status: null }
+      : launch;
   const currency = acct?.currency ?? 'USD';
   // no ad account linked: nothing to show
   const acctId = acct?.id ?? '';
@@ -139,6 +153,10 @@ async function treeState(ctx: Ctx) {
     currency,
     rate,
     account: acct ? { id: acct.id, name: acct.name } : null,
+    /** the account shown is the one new ads go to (its « + » buttons are drawn) */
+    canAdd: !!acct && acct.id === launch?.id,
+    /** the picker: the shop's ad accounts (the launch one first) */
+    accounts: launch ? [launch.id, ...ticked.filter((x) => x !== launch.id)].map((id) => ({ id, name: id === launch.id ? launch.name || nameOf(id) : nameOf(id), launch: id === launch.id })) : [],
     campaigns,
     adsets,
     ads,
@@ -261,7 +279,9 @@ const MetaId = z.string().regex(/^\d{6,25}$/);
 
 export const adsTreeProcs = {
   /** the campaigns, their ad sets and their ads, as the tree shows them */
-  'ads.tree.state': proc(['marketer'], z.object({}), (ctx) => treeState(ctx)),
+  'ads.tree.state': proc(['marketer'], z.object({ accountId: z.string().regex(/^(all|(act_)?\d{3,25})$/).nullable().optional() }), (ctx, i) =>
+    treeState(ctx, i.accountId && i.accountId !== 'all' ? i.accountId : null),
+  ),
   /** « Campagne vide »: TEST, SCALE, or another one with its goal */
   'ads.tree.campaign': proc(
     ['marketer'],

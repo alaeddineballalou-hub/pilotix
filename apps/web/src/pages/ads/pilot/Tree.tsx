@@ -12,6 +12,7 @@ import { ADS_PILOT_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Out, rpc } from '../../../lib/backend';
 import { useRpc } from '../../../lib/query';
+import { store } from '../../../lib/store';
 import { useScope } from '../../../lib/seller';
 import { useIsPhone } from '../../../lib/useMedia';
 import { Empty, ErrorBox, Icon, Loading } from '../../../ui/kit';
@@ -39,11 +40,32 @@ export const launchAt = (base: string, campaignId?: string | null, adsetId?: str
 export function CampaignTree({ base }: { base: string }) {
   const { t } = useTranslation();
   const phone = useIsPhone();
-  const q = useRpc('ads.tree.state', {}, { refetchInterval: 120_000 });
+  // the ad account shown (7 Dec 2026, « Look only »): the same choice as Simple; new ads go to the launch account only
+  const [accountId, setAccountId] = useState<string | null>(() => store.get('ads-account') || null);
+  const q = useRpc('ads.tree.state', { accountId }, { refetchInterval: 120_000 });
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   if (!q.data) return <Loading />;
+  const choose = (v: string) => {
+    setAccountId(v);
+    store.set('ads-account', v);
+  };
   return (
-    <section className="card pa-tree" aria-label={t('pilotads.tree.title')}>
+    <section className={`card pa-tree${q.data.canAdd ? '' : ' pa-view-only'}`} aria-label={t('pilotads.tree.title')}>
+      {q.data.accounts.length > 1 && (
+        <div className="pa-tree-pick">
+          <label className="field">
+            <span className="lab">{t('ads.account')}</span>
+            <select value={q.data.account?.id ?? ''} onChange={(e) => choose(e.target.value)}>
+              {q.data.accounts.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.launch ? t('pilotads.tree.launchAcct', { name: x.name }) : x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!q.data.canAdd && <p className="pa-tree-viewnote">{t('pilotads.tree.viewOnly')}</p>}
+        </div>
+      )}
       {phone ? <PhoneTree tree={q.data} base={base} /> : <DeskTree tree={q.data} base={base} />}
       <p className="pa-tree-note">
         <Icon name="lock" />

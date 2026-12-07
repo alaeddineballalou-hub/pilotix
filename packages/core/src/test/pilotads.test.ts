@@ -894,3 +894,25 @@ test('no daily maximum and no « Plafond du jour » any more: a shop saved befor
   assert.ok((await db.query(`SELECT 1 FROM ad_actions WHERE object_id = $1 AND rule_key = 'cap' AND op = 'resume' AND status = 'done'`, [a])).length);
   await db.query(`UPDATE adsets SET status = 'ACTIVE' WHERE id = $1`, [b]);
 });
+
+test('the tree: another ticked ad account is only looked at, new ads stay in the launch one (7 Dec 2026)', async () => {
+  await setSetting(db, 'meta', { ...(await getSetting(db, 'meta')), adAccountId: '120211887', adAccountIds: ['120211887', '777000111'] });
+  await db.query(`INSERT INTO ad_campaigns (id, account_id, name, status) VALUES ('9770001', '777000111', 'Autre compte', 'ACTIVE') ON CONFLICT (id) DO NOTHING`);
+  await db.query(`INSERT INTO adsets (id, name, campaign_id, account_id, status) VALUES ('9770002', 'Set autre compte', '9770001', 'act_777000111', 'ACTIVE') ON CONFLICT (id) DO NOTHING`);
+  const main: any = await call('ads.tree.state', await owner(), {});
+  assert.equal(main.account.id, '120211887');
+  assert.equal(main.canAdd, true);
+  assert.deepEqual(main.accounts.map((a: any) => [a.id, a.launch]), [['120211887', true], ['777000111', false]]);
+  assert.ok(!main.campaigns.some((c: any) => c.id === '9770001'));
+  const other: any = await call('ads.tree.state', await owner(), { accountId: '777000111' });
+  assert.equal(other.account.id, '777000111');
+  assert.equal(other.canAdd, false);
+  assert.deepEqual(other.campaigns.map((c: any) => c.id), ['9770001']);
+  assert.deepEqual(other.adsets.map((s: any) => s.id), ['9770002']);
+  // an account the shop does not count: the launch one
+  const odd: any = await call('ads.tree.state', await owner(), { accountId: '555000999' });
+  assert.equal(odd.account.id, '120211887');
+  await db.query(`DELETE FROM adsets WHERE id = '9770002'`);
+  await db.query(`DELETE FROM ad_campaigns WHERE id = '9770001'`);
+  await setSetting(db, 'meta', { ...(await getSetting(db, 'meta')), adAccountIds: ['120211887'] });
+});

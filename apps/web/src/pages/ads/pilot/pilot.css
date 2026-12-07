@@ -722,3 +722,9 @@ html[data-skin][data-theme] .pa-hand .btn.small { min-height: 44px; height: auto
   .pa-into-row { grid-template-columns: minmax(0, 1fr); }
   .pa-tree-panel .pa-ib, .pa-tree-row .pa-ib { width: 40px; height: 40px; }
 }
+
+/* Pro: the ad account picker (7 Dec 2026); another account than the launch one is only looked at (no « + ») */
+.pa-tree-pick { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.pa-tree-pick .field { max-width: 320px; flex: 1 1 220px; margin: 0; }
+.pa-tree-viewnote { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--sky-soft, var(--raise)); color: var(--muted); font-size: 13px; flex: 1 1 260px; }
+.pa-view-only .pa-tree-adds, .pa-view-only .pa-tree-add, .pa-view-only a[href*="/lancer"] { display: none !important; }

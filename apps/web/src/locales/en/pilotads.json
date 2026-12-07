@@ -634,6 +634,8 @@
     "title": "Your campaigns",
     "sub": "Like Facebook, simpler: turn on, turn off, add.",
     "account": "Ad account:",
+    "launchAcct": "Launch account: {{name}}",
+    "viewOnly": "Here you only look: new ads go to the launch account.",
     "subPhone": "Tap to go in, the arrow to go back.",
     "search": "Search a name",
     "level": {
