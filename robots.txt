@@ -1,0 +1,33 @@
+# The app and its API are private. The shops' pages are for the people who come from the ads, not for robots (3 Dec 2026):
+# only their photos and videos stay open, under /api/s/<boutique>/lp/ (the main boutique's under /api/lp/).
+User-agent: *
+Allow: /api/lp/pic/
+Allow: /api/lp/vid/
+Allow: /api/lp/dp/
+Allow: /api/lp/pp/
+Allow: /api/lp/hd/
+Allow: /api/lp/img/
+Allow: /api/lp/icon/
+Allow: /api/lp/ph/
+Allow: /api/s/*/lp/pic/
+Allow: /api/s/*/lp/vid/
+Allow: /api/s/*/lp/dp/
+Allow: /api/s/*/lp/pp/
+Allow: /api/s/*/lp/hd/
+Allow: /api/s/*/lp/img/
+Allow: /api/s/*/lp/icon/
+Allow: /api/s/*/lp/ph/
+Disallow: /api/
+Disallow: /live
+
+# Meta downloads the photos and videos a boutique posts (Pilot Content), sends in messages (Pilot Message) or puts
+# in its catalogue (Marketing › Catalogue), and checks the ads' pages. Its robots read this group only: every
+# boutique's files and pages, by plain prefix.
+User-agent: facebookexternalhit
+User-agent: Facebot
+User-agent: facebookcatalog
+User-agent: meta-externalads
+Allow: /api/lp/
+Allow: /api/s/
+Disallow: /api/
+Disallow: /live
