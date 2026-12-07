@@ -235,7 +235,9 @@ function SimplePubs({ ctl, base }: { ctl: Ctl | null; base: string }) {
   const { t } = useTranslation();
   const [days, setDays] = useState<7 | 30>(() => (store.get('ads-simple-days') === '30' ? 30 : 7));
   const range = { from: algDay(-(days - 1)), to: algDay() };
-  const q = useRpc('ads.overview', { ...range, productId: null, marketerId: null });
+  // the ad account shown (7 Dec 2026): the same choice as « Pro » (nothing = the main one, 'all' = every ad account)
+  const [accountId, setAccountId] = useState<string | null>(() => store.get('ads-account') || null);
+  const q = useRpc('ads.overview', { ...range, productId: null, marketerId: null, accountId });
   const d = q.data;
   const objs = useMemo(() => new Map((ctl?.objects ?? []).map((o) => [o.id, o])), [ctl]);
   const pick = (v: 7 | 30) => {
@@ -257,6 +259,24 @@ function SimplePubs({ ctl, base }: { ctl: Ctl | null; base: string }) {
           <h2>{t('pilotads.simple.title')}</h2>
           <p className="muted">{t('pilotads.simple.sub')}</p>
         </div>
+        {!!d.accounts.length && (
+          <select
+            className="pa-account-pick"
+            value={d.accountId ?? 'all'}
+            aria-label={t('ads.account')}
+            onChange={(e) => {
+              setAccountId(e.target.value);
+              store.set('ads-account', e.target.value);
+            }}
+          >
+            {d.accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+            {d.accounts.length > 1 && <option value="all">{t('ads.allAccounts')}</option>}
+          </select>
+        )}
         <div className="pa-mode pa-days" role="radiogroup" aria-label={t('pilotads.simple.days')}>
           {([7, 30] as const).map((v) => (
             <button key={v} type="button" role="radio" aria-checked={days === v} className={days === v ? 'on' : ''} onClick={() => pick(v)}>
