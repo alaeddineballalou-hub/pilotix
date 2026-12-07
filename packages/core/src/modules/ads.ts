@@ -524,9 +524,10 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
   const owner = isOwner(ctx);
   const fx = await fxTable(ctx.db);
   const { accounts, pick } = await pickAccount(ctx.db, i.accountId);
-  // before Meta was read again no ad set knows its account yet: they all stay (else the page would be empty)
+  // an ad set whose account is not known: kept while the shop has one ad account, or before Meta was read again (no
+  // ad set knows its account yet: else the page would be empty); with several, it is an unticked account's
   const labeled = (await ctx.db.query('SELECT 1 FROM adsets WHERE account_id IS NOT NULL LIMIT 1')).length > 0;
-  const inAccount = (s: AdsetRow) => pick === null || s.accountId === pick || (!labeled && !s.accountId);
+  const inAccount = (s: AdsetRow) => pick === null || s.accountId === pick || (!s.accountId && (accounts.length <= 1 || !labeled));
   const sets = (await visibleAdsets(ctx, i.marketerId)).filter(inAccount);
   const all = owner && !i.marketerId ? sets : (await visibleAdsets({ ...ctx, session: { ...ctx.session, isAdmin: true } } as Ctx)).filter(inAccount);
   const ids = sets.map((s) => s.id);

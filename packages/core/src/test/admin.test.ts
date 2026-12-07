@@ -260,6 +260,8 @@ test('ads: Publicité shows the ad sets of one ad account, the main one first (7
   };
   const owner = await as(EMAILS.vendeur, server);
   const period = { from: `${YM}-01`, to: `${YM}-05` };
+  // (a test before read this period less than 30 minutes ago)
+  await db.query(`DELETE FROM settings WHERE key = 'ads_last_sync'`);
   const ids = (ov: any) => ov.adsets.map((x: any) => x.id).filter((x: string) => x.startsWith('acc')).sort();
   const main: any = await call('ads.overview', owner, period);
   assert.equal(main.accountId, '5550001');
