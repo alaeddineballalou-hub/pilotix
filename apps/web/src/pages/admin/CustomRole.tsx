@@ -97,7 +97,7 @@ export function NewRoleModal({ bases, onClose }: { bases: readonly CustomBase[];
             <b>{t('rights.custom.buyerReady')}</b>
             <small>{t('rights.custom.buyerAbout')}</small>
           </span>
-          <Icon name="chevron" />
+          <Icon name="plus" />
         </button>
       )}
       <form id="px-role-form" onSubmit={submit}>

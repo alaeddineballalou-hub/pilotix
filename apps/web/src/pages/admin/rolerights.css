@@ -163,4 +163,6 @@
 .rr-ready:hover { border-color: var(--ai-dot-2, #F28C1B); }
 .rr-ready > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .rr-ready small { color: var(--muted); font-size: 12.5px; }
-.rr-ready > .bji:first-child { flex: none; width: 22px; height: 22px; color: #B7791F; }
+.rr-ready > :first-child { flex: none; width: 24px; height: 24px; color: #B7791F; }
+.rr-ready > :last-child { flex: none; width: 20px; height: 20px; }
+.rr-ready svg { width: 100%; height: 100%; }
