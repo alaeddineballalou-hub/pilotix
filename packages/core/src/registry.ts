@@ -82,6 +82,7 @@ import { campaignsProcs } from './modules/campaigns';
 import { metacatalogProcs } from './modules/metacatalog';
 import { partnersProcs } from './modules/partners';
 import { statsProcs } from './modules/stats';
+import { teamTreeProcs } from './modules/teamplace';
 import { boardProcs } from './modules/board';
 import { boutiqueProcs } from './modules/boutiques';
 import { boutiqueCopyProcs } from './modules/boutiquecopy';
@@ -116,6 +117,8 @@ export const REGISTRY = {
   // Confirmation › « Bloquer jusqu'à l'appel »: a new order covers the plain agent's screen and rings until he calls
   ...confBlockProcs,
   ...statsProcs,
+  // team levels (the owner, 8 Dec 2026): each person's boss and the people under a chef
+  ...teamTreeProcs,
   ...boardProcs,
   ...doctorProcs,
   ...catalogProcs,

@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-917 actions: 105 for every logged-in person, 275 for the administrator only, 537 for some roles; 419 ask a right.
+919 actions: 107 for every logged-in person, 275 for the administrator only, 537 for some roles; 419 ask a right.
 
 ## Actions
 
@@ -932,6 +932,8 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `suivi.zrSwapRows` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | `act:suivi.swap` |
 | `suppliers.list` | ✓ |  |  |  | ✓ |  |  |  |  | — |
 | `suppliers.save` | ✓ |  |  |  | ✓ |  |  |  |  | `act:stock.purchases` |
+| `teams.of` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `teams.place` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `tournee.checkIn` |  |  |  |  |  | ✓ |  |  |  | `page:tournee` |
 | `tournee.take` |  |  |  |  |  | ✓ |  |  |  | `page:tournee` |
 | `users.addToBoutiques` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |

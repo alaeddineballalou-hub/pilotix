@@ -12,6 +12,7 @@ import { bad, Ctx, forbidden, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { agencyOrderPrices, monthNow } from './agencies';
 import { payRows, paySpace, termsOf } from './pay';
+import { treeOf } from './teamtree';
 
 const Id = z.number().int().positive();
 export const CaisseIn = z.object({
@@ -67,8 +68,11 @@ export async function agencyCaisse(ctx: Ctx, i: In) {
     for (const a of t.agentIds) if (!teamOfAgent.has(a)) teamOfAgent.set(a, t.id);
     if (t.managerId && !teamOfAgent.has(t.managerId)) teamOfAgent.set(t.managerId, t.id);
   }
-  const myTeams = teams.filter((t) => t.managerId === me);
-  const allowed: Set<number> | null = admin ? null : new Set([me, ...myTeams.flatMap((t) => t.agentIds)]);
+  // a chef: his team and the teams of the chefs under him (team levels, 8 Dec 2026)
+  const mine = new Set(treeOf(teams, me));
+  const myTeams = teams.filter((t) => t.managerId !== null && mine.has(Number(t.managerId)));
+  // a chef: everyone under him, down the tree (team levels, 8 Dec 2026)
+  const allowed: Set<number> | null = admin ? null : new Set(treeOf(teams, me));
 
   // the sellers' prices, order by order (the admin only)
   const prices = admin ? await agencyOrderPrices(ctx.t, ctx.shop.id, i.month, now) : [];

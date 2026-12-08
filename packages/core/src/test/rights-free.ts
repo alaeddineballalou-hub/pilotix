@@ -76,5 +76,7 @@ export const FREE_ACTIONS: readonly string[] = [
   'suivi.claimCategories', 'suivi.claims', 'suivi.claimsLate', 'suivi.contacts', 'suivi.counts', 'suivi.findOrders',
   'suivi.motifStats', 'suivi.motifs', 'suivi.swapCandidates', 'suivi.swapTarget',
   'suppliers.list',
+  // team levels: the owner or a chef with « Peut créer des comptes » (teamplace.ts checks it)
+  'teams.of', 'teams.place',
   'users.addToBoutiques', 'users.boutiques', 'users.create', 'users.list', 'users.phoneCheck', 'users.update',
 ];

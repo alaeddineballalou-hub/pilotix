@@ -10,6 +10,7 @@ import { isShopManager, isShopOwner } from '@pilotix/shared';
 import { AgencySellerWork, normalizePhone } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx, forbidden, hasRole } from '../rpc';
+import { underSql } from './teamtree';
 
 /** A list of ids from the database (bigint[]: numbers or strings), null kept. */
 export function idsOrNull(v: unknown): number[] | null {
@@ -54,7 +55,14 @@ export function agencyLead(ctx: Ctx): boolean {
  * a chief of the agency or the agency's Répartition. Like a store's own agent, he never takes a free one.
  */
 function agencyMineSql(ctx: Ctx, alias: string, task: 'conf' | 'follow', free = false): string {
-  if (agencyLead(ctx)) return '';
+  if (agencyLead(ctx)) {
+    // a chef d'équipe (not the agency's chief): his tree's orders and the free ones (the owner, 8 Dec 2026)
+    const team = ctx.session.profile.agencyTeam;
+    if (!team) return '';
+    const ids = team.filter((x) => Number.isSafeInteger(x) && x > 0);
+    const col = `${alias}.${task === 'conf' ? 'agent_id' : 'follow_agent_id'}`;
+    return ` AND (${col} IS NULL${ids.length ? ` OR ${col} IN (${ids.join(',')})` : ''})`;
+  }
   const me = Number(ctx.session.profile.id);
   if (!Number.isSafeInteger(me) || me <= 0) throw forbidden();
   return ` AND ${task === 'conf' ? `${alias}.agent_id = ${me}` : followMineSql(ctx, alias, free)}`;
@@ -118,7 +126,7 @@ export function confSeeSql(ctx: Ctx, alias = 'o', free = false): string {
   // built into SQL: only a whole positive number goes there
   if (!Number.isSafeInteger(me) || me <= 0) throw forbidden();
   if (ctx.session.roles.includes('agent_manager'))
-    return `(${alias}.agent_id IS NULL OR ${alias}.agent_id = ${me} OR ${alias}.agent_id IN (SELECT a.v::bigint FROM settings s, jsonb_array_elements(CASE WHEN jsonb_typeof(s.value) = 'array' THEN s.value ELSE '[]'::jsonb END) t, jsonb_array_elements_text(COALESCE(t->'agentIds', '[]'::jsonb)) a(v) WHERE s.key = 'teams' AND (t->>'managerId') = '${me}'))`;
+    return `(${alias}.agent_id IS NULL OR ${alias}.agent_id = ${me} OR ${alias}.agent_id IN ${underSql(me)})`;
   return `${alias}.agent_id = ${me}`;
 }
 
@@ -128,9 +136,7 @@ function followMineSql(ctx: Ctx, alias: string, free = false): string {
   if (!Number.isSafeInteger(me) || me <= 0) throw forbidden();
   const assigned = `${alias}.follow_agent_id`;
   if (ctx.session.roles.includes('agent_manager'))
-    return `(${assigned} IS NULL OR ${assigned} = ${me} OR ${assigned} IN (SELECT a.v::bigint FROM settings s,
-      jsonb_array_elements(CASE WHEN jsonb_typeof(s.value) = 'array' THEN s.value ELSE '[]'::jsonb END) t,
-      jsonb_array_elements_text(COALESCE(t->'agentIds', '[]'::jsonb)) a(v) WHERE s.key = 'teams' AND (t->>'managerId') = '${me}'))`;
+    return `(${assigned} IS NULL OR ${assigned} = ${me} OR ${assigned} IN ${underSql(me)})`;
   return `(${assigned} = ${me}${free ? ` OR ${assigned} IS NULL` : ''} OR (${alias}.locked_by = ${me} AND ${alias}.locked_until > now()))`;
 }
 
@@ -175,8 +181,7 @@ export function teamListSql(ctx: Ctx, alias = 'o'): string {
   const me = Number(s.profile.id);
   // built into SQL: only a whole positive number goes there
   if (!Number.isSafeInteger(me) || me <= 0) throw forbidden();
-  const team = `(SELECT a.v::bigint FROM settings s, jsonb_array_elements(CASE WHEN jsonb_typeof(s.value) = 'array' THEN s.value ELSE '[]'::jsonb END) t,
-    jsonb_array_elements_text(COALESCE(t->'agentIds', '[]'::jsonb)) a(v) WHERE s.key = 'teams' AND (t->>'managerId') = '${me}')`;
+  const team = underSql(me);
   return `(${alias}.agent_id = ${me} OR ${alias}.follow_agent_id = ${me} OR ${alias}.created_by = ${me} OR ${alias}.agent_id IN ${team} OR ${alias}.follow_agent_id IN ${team} OR ${alias}.created_by IN ${team})`;
 }
 
@@ -623,6 +628,8 @@ export async function agencyGate(name: string, ctx: Ctx, input: unknown): Promis
     // an agency pays its people with the agent pay (Facturation › Paie, « Mes gains »)
     if (kind === 'agency' && name.startsWith('pay.')) return;
     if (kind === 'agency' && AGENCY_COL_PRESETS.has(name)) return;
+    // team levels: each person's boss and the people under a chef (teamtree.ts checks who may)
+    if (kind === 'agency' && (name === 'teams.of' || name === 'teams.place')) return;
     if (sellerProcsOf(kind).has(name)) throw bad('Choisissez un vendeur en haut de la page');
     throw forbidden(kind === 'agency' ? 'Pas dans l’espace d’une agence' : 'Pas dans l’espace d’un marketer');
   }

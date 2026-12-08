@@ -15,6 +15,7 @@ import { readSheet } from './sheets';
 import { linkedAds } from './social';
 import { cancelOverLimit } from './noanswer';
 import { activeDuplicateSql } from './orderduplicates';
+import { deepTeams } from './teamtree';
 
 // ---------------------------------------------------------------- small helpers
 /** A random key (webhooks, cron). Works in Node 22 and browsers. */
@@ -106,7 +107,8 @@ export interface PayLine {
 export async function computePayroll(db: Db, ym: string) {
   const { from, to } = monthRange(ym);
   const plans = await getSetting(db, 'payPlans');
-  const teams = await getSetting(db, 'teams');
+  // each chef paid on everyone under him, down the tree (team levels, 8 Dec 2026)
+  const teams = deepTeams(await getSetting(db, 'teams'));
   // a confirmation agency's agents are paid by their agency (it sends its own bill), never by these payslips
   const people = await db.query(`SELECT id, name, roles, active FROM profiles WHERE agency_id IS NULL ORDER BY name`);
   const P = new Map(people.map((p: any) => [num(p.id), p]));

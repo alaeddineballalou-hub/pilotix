@@ -10,6 +10,7 @@ import { getSetting } from '../settings';
 import { partnerAgencies } from './agencies';
 import { agencyLead, agencyOf } from './agencyscope';
 import { assignedProductIds } from './productscope';
+import { underOf } from './teamtree';
 
 /** A person one may pick in an « Agent » filter (key: an agency's person, the same in each of its sellers' stores). */
 export interface AgentPick {
@@ -53,7 +54,8 @@ export async function agentFilterOf(ctx: Ctx): Promise<AgentFilter | null> {
   }
   if (ctx.session.roles.includes('agent_manager')) {
     const me = Number(ctx.session.profile.id);
-    const team = (await getSetting(ctx.db, 'teams')).filter((t) => Number(t.managerId) === me).flatMap((t) => t.agentIds.map(Number));
+    // everyone under him, down the tree (team levels, 8 Dec 2026)
+    const team = underOf(await getSetting(ctx.db, 'teams'), me);
     const rows = await ctx.db.query(`SELECT id, name, roles, active FROM profiles WHERE id = ANY($1::bigint[]) AND agency_id IS NULL ORDER BY active DESC, name`, [[me, ...team]]);
     return { agents: rows.map(pick), agencies: [] };
   }
