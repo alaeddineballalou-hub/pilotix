@@ -86,7 +86,14 @@ test('an agency: its chief and chefs d’équipe give its orders to its agents; 
   const noraC = at(await as(t, ag.id, 'nora@closer.dz', PW));
   const raniaC = at(await as(t, ag.id, 'rania@closer.dz', PW));
 
-  // the chef d'équipe sees every order of the agency, the free ones too; his list of agents is the agency's only
+  // the chef d'équipe sees only what the agency's chief gave him and his team's, never the free ones (the owner, 8 Dec
+  // 2026: « admin gives to the chef, the chef gives to his team »); his list of agents is the agency's only
+  const inAg = async (email: string) => Number((await chief.db.query('SELECT id FROM profiles WHERE email = $1', [email]))[0].id);
+  await call('teams.place', chief, { id: await inAg('hakim@closer.dz'), boss: null, people: [await inAg('nora@closer.dz'), await inAg('rania@closer.dz')] });
+  const hakim0 = at(await as(t, ag.id, 'hakim@closer.dz', PW));
+  assert.deepEqual(ids(await call('confirmation.list', hakim0, { sub: 'nouvelles' })), []);
+  await assert.rejects(call('orders.assignAgent', hakim0, { ids: [o1.id], agentId: nora }), /pas à votre équipe|pas confiée à votre agence/);
+  await call('orders.assignAgent', at(chief), { ids: [o1.id, o2.id, o3.id], agentId: await here('hakim@closer.dz') });
   assert.deepEqual(ids(await call('confirmation.list', hakim, { sub: 'nouvelles' })).sort(), [o1.id, o2.id, o3.id].sort());
   const meta: any = await call('confirmation.meta', hakim, {});
   assert.deepEqual(meta.agents.map((a: any) => a.name), ['Hakim', 'Nora', 'Rania', 'Samir']);
@@ -128,10 +135,10 @@ test('an agency: its chief and chefs d’équipe give its orders to its agents; 
   // and takes an order back: nobody's again, Rania no longer sees it
   await call('orders.assignAgent', chiefC, { ids: [o3.id], agentId: null });
   assert.deepEqual(ids(await call('confirmation.list', raniaC, { sub: 'nouvelles' })), []);
-  // a chef d'équipe may take a free order himself with « Commande suivante », like a store's manager
-  const free = ((await call('orders.next', hakim, { skip: [o1.id] })) as any).id;
-  assert.ok([o2.id, o3.id].includes(free));
-  await call('confirmation.release', hakim, { id: free });
+  // « Commande suivante » gives a chef d'équipe his own orders, never a free one (o3 is free again)
+  const next = ((await call('orders.next', hakim, { skip: [o1.id] })) as any).id;
+  assert.equal(next, o2.id);
+  await call('confirmation.release', hakim, { id: next });
 
   // « Tous les vendeurs »: the agency's confirmation agents, with their account in each seller's store
   const people: any[] = (await call('agency.givePeople', at(chief), {})) as any[];
@@ -178,6 +185,8 @@ test('an order one of the agency’s agents has open: its chief and its chefs d�
 
   const o1 = await order(admin, shop.products.VELO, '0661000201');
   const o2 = await order(admin, shop.products.VELO, '0661000202');
+  // the agency's chief gives them to Hakim, Hakim to Moh (a chef never gives a free order: the owner, 8 Dec 2026)
+  await call('orders.assignAgent', at(chief), { ids: [o1.id, o2.id], agentId: Number((await shop.db.query('SELECT id FROM profiles WHERE email = $1', ['hakim@closer.dz']))[0].id) });
   await call('orders.assignAgent', hakim, { ids: [o1.id, o2.id], agentId: moh });
 
   // Moh presses « Commande suivante »: the order is his for 10 minutes; the chef d'équipe's list says « 🔒 Moh », and he

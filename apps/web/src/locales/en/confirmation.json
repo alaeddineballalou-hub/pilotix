@@ -1295,5 +1295,15 @@
       "shipped": "Shipped",
       "delivered": "Delivered"
     }
+  },
+  "asNew": {
+    "title_one": "Assign {{count}} order in progress",
+    "title_other": "Assign {{count}} orders in progress",
+    "to": "To",
+    "box": "Send as new",
+    "status": "Status → New",
+    "tries": "Tries → 0",
+    "history": "Old history hidden (the administrator sees it)",
+    "go": "Assign"
   }
 }

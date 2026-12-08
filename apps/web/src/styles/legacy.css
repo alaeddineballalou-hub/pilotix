@@ -1433,3 +1433,11 @@ input.bjsav-q{width:76px!important}.bjsav-pp{display:flex;flex-direction:column;
 button.px-team-chip { cursor: pointer; }
 .px-team-chip.on { background: var(--c-accent, #f5a623); border-color: var(--c-accent, #f5a623); color: var(--c-on-accent, #fff); }
 .px-team-chip em { font-style: normal; font-weight: 400; }
+
+/* « Envoyer comme nouvelle » (the owner, 8 Dec 2026, design 5): the box, then an orange summary of what starts again */
+.asnew { display: flex; flex-direction: column; gap: 12px; }
+.asnew-to { margin: 0; }
+.asnew-check { display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 500; }
+.asnew-check input { width: 18px; height: 18px; accent-color: var(--px-orange, #F7A823); }
+.asnew-sum { margin: 0; padding: 10px 14px; list-style: none; border-radius: 12px; background: rgb(247 168 35 / .14); color: #8A4B00; line-height: 1.7; }
+[data-theme="dark"] .asnew-sum { color: #FAC775; }

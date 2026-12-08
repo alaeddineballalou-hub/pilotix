@@ -46,6 +46,8 @@ test('the bell: new order, taken, delivered, back, alert, callback, depot — ea
   const o = (await db.query(`SELECT id, ref FROM orders WHERE conf_status = 'new' ORDER BY id LIMIT 1`))[0];
   const oid = num(o.id);
   await db.query('UPDATE orders SET agent_id = $2 WHERE id = $1', [oid, R]);
+  // both in Yacine's team: a chef gives only inside his team (the owner, 8 Dec 2026)
+  await setSetting(db, 'teams', [{ id: 'ty', name: 'Équipe Yacine', managerId: Y, agentIds: [S, R] }]);
   await call('orders.assignAgent', yacine, { ids: [oid], agentId: S });
   const s1 = await mine(samira);
   assert.equal(s1.unread, 1);
@@ -110,7 +112,7 @@ test('the bell: new order, taken, delivered, back, alert, callback, depot — ea
   // outside the call hours, a new order waits in the bell without ringing the phone
   sent.length = 0;
   const o2 = (await db.query(`SELECT id FROM orders WHERE conf_status = 'new' AND agent_id IS NULL ORDER BY id LIMIT 1`))[0];
-  await call('orders.assignAgent', yacine, { ids: [num(o2.id)], agentId: S });
+  await call('orders.assignAgent', admin, { ids: [num(o2.id)], agentId: S }); // a free order: the administrator gives it (8 Dec 2026)
   assert.equal((await mine(samira)).items[0].kind, 'order');
   assert.equal(sent.length, 0);
 
@@ -137,7 +139,7 @@ test('the bell: new order, taken, delivered, back, alert, callback, depot — ea
   // in the person's language
   await db.query(`UPDATE profiles SET language = 'ar' WHERE id = $1`, [S]);
   const o3 = (await db.query(`SELECT id FROM orders WHERE conf_status = 'new' AND agent_id IS NULL ORDER BY id LIMIT 1`))[0];
-  await call('orders.assignAgent', yacine, { ids: [num(o3.id)], agentId: S });
+  await call('orders.assignAgent', admin, { ids: [num(o3.id)], agentId: S }); // a free order: the administrator gives it (8 Dec 2026)
   assert.equal((await mine(samira)).items[0].title, 'طلب جديد لك');
 
   // read: one line, then all; only one's own lines

@@ -103,9 +103,10 @@ test('who sees which orders: an agent his own, an agent manager his team (not an
   assert.ok(sS.includes(x) && !sS.includes(y) && !sS.includes(z), 'Samira: only hers');
   for (const id of sS) assert.equal(Number((await db.query('SELECT agent_id FROM orders WHERE id = $1', [id]))[0].agent_id), S);
   const sY = await seen(yacine);
-  assert.ok(sY.includes(x) && sY.includes(z) && !sY.includes(y), 'Yacine: his team and the free ones, not Amel\'s team');
+  // the owner, 8 Dec 2026: a chef sees what the administrator gave him and his team, never the free ones
+  assert.ok(sY.includes(x) && !sY.includes(z) && !sY.includes(y), 'Yacine: his team only, not the free ones, not Amel\'s team');
   const sA = await seen(amel);
-  assert.ok(sA.includes(y) && sA.includes(z) && !sA.includes(x), 'Amel: her team and the free ones');
+  assert.ok(sA.includes(y) && !sA.includes(z) && !sA.includes(x), 'Amel: her team only');
   for (const c of [owner, admin]) {
     const all = await seen(c);
     assert.ok(all.includes(x) && all.includes(y) && all.includes(z), 'the owner sees every order');
@@ -127,6 +128,8 @@ test('who sees which orders: an agent his own, an agent manager his team (not an
   await assert.rejects(call('orders.assignAgent', samira, { ids: [z], agentId: S }), /autre agent|manager/);
   await assert.rejects(call('orders.setConf', samira, { ids: [z], status: 'busy' }), /autre agent|manager/);
   
+  // the administrator gives it to her chef, her chef to her (the owner, 8 Dec 2026)
+  await call('orders.assignAgent', admin, { ids: [z], agentId: yacine.session.profile.id });
   await call('orders.assignAgent', yacine, { ids: [z], agentId: S });
   assert.equal(((await call('confirmation.hold', samira, { id: z })) as any).ok, true);
   await call('confirmation.release', samira, { id: z });

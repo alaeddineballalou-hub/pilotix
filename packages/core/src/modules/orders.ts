@@ -59,7 +59,7 @@ import { notifyContext, onConfChange, onFollowChange, onOrderCreated, sendInPrev
 import { landingCounts, landingSettings, onLandingConf, onLandingFollow, queueChatEvent, queueChatPurchase } from './landingquery';
 import { rdvMenuCount } from './rdv';
 import { lowStockCount, RESERVED } from './stockquery';
-import { agencyLead, agencyOf, agencyRowSql, andSql, listScopeSql, ownRowSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
+import { agencyLead, agencyOf, agencyRowSql, chefTree, takesFree, andSql, listScopeSql, ownRowSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
 import { settleTickets } from './tickets';
 import { addDepotAlert, alertsDepot, DepotChange, itemsText, mayHaveLabel } from './depotalerts';
 import { blockerText, checkLines, checkOrder, deliverCheck } from './confirmcheck';
@@ -234,7 +234,7 @@ export const triedSince = async (ctx: Ctx) => new Date(slotStartOf(ctx.now(), aw
  *  $3 skipped, $4 the start of the current call slot): an agent only his own orders (his manager gives them — an
  *  agency's agent: his agency's chiefs or its Répartition); a manager, the owner or an admin also one nobody has yet —
  *  and so do a confirmation agency's chief and its chefs d'équipe. */
-const nextFrom = (ctx: Ctx) => `FROM orders o WHERE conf_status = ANY($1) AND o.conf_agency_id IS NOT DISTINCT FROM ${agencyOf(ctx) ?? 'NULL'} AND (${mayOverrideHold(ctx) || agencyLead(ctx) ? 'agent_id IS NULL OR ' : ''}agent_id = $2) AND NOT (id = ANY($3))
+const nextFrom = (ctx: Ctx) => `FROM orders o WHERE conf_status = ANY($1) AND o.conf_agency_id IS NOT DISTINCT FROM ${agencyOf(ctx) ?? 'NULL'} AND (${takesFree(ctx) ? 'agent_id IS NULL OR ' : ''}agent_id = $2) AND NOT (id = ANY($3))
   AND ${dueNowSql(4)} AND (locked_until IS NULL OR locked_until < now() OR locked_by = $2)${andSql(queueSql(ctx, 'conf', 'o', { free: true }))}
   ORDER BY (next_call_at IS NOT NULL) DESC, next_call_at ASC, created_at ASC`;
 
@@ -2829,6 +2829,15 @@ export const ordersProcs = {
     // Affectation automatique › « réinitialiser l'historique »: an agent given an order again sees it from his turn
     // (its creation and its notes stay); managers see everything
     const me = ctx.session.profile.id;
+    // « Envoyer comme nouvelle » (the owner, 8 Dec 2026): everyone but the owner sees the order from that moment (its
+    // creation and Pilotix's own notes stay)
+    if (!isShopOwner(ctx.session)) {
+      const fresh = rows.filter((r: any) => r.kind === 'assign' && (typeof r.data === 'string' ? JSON.parse(r.data) : r.data)?.asNew).at(-1);
+      if (fresh) {
+        const t = Date.parse(new Date(fresh.at).toISOString());
+        rows = rows.filter((r: any) => r.kind === 'created' || (r.kind === 'note' && r.user_id === null) || Date.parse(new Date(r.at).toISOString()) >= t);
+      }
+    }
     if (!isShopManager(ctx.session)) {
       const cfg = await getAssign(ctx.db);
       const mine = o.agentId === me && cfg.conf.hideHistory ? 'conf' : o.followAgentId === me && cfg.follow.hideHistory ? 'follow' : null;
@@ -2957,10 +2966,19 @@ export const ordersProcs = {
   }),
   'orders.setFollow': proc([...DELIVERY_TEAM], FollowInput, (ctx, i) => setFollow(ctx, i)),
 
-  'orders.assignAgent': proc([...CONF_MANAGERS], z.object({ ids, agentId: id.nullable() }), async (ctx, { ids, agentId }) => {
+  'orders.assignAgent': proc([...CONF_MANAGERS], z.object({ ids, agentId: id.nullable(), asNew: z.boolean().optional() }), async (ctx, { ids, agentId, asNew }) => {
     // a confirmation agency's chief and its chefs d'équipe: the managers of the agency's orders (agencyscope.ts: give)
     const manager = isShopManager(ctx.session) || agencyLead(ctx);
     if (!manager && agentId !== ctx.session.profile.id) throw forbidden('Seul un manager peut assigner à quelqu’un d’autre');
+    // a chef d'équipe (not the owner, not the agency's chief) gives only his tree's orders, only to his tree (the owner,
+    // 8 Dec 2026: « admin gives to the chef, the chef gives to his team »)
+    const tree = await chefTree(ctx);
+    if (tree) {
+      if (agentId !== null && !tree.includes(agentId)) throw forbidden('Vous donnez les commandes seulement aux personnes de votre équipe');
+    }
+    // « Envoyer comme nouvelle » (the owner, 8 Dec 2026): the owner and the chefs (on their team's orders) only
+    if (asNew && !manager) throw forbidden('Seul un chef d’équipe ou l’administrateur envoie une commande comme nouvelle');
+    if (asNew && agentId === null) throw bad('Choisissez l’agent qui reçoit la commande comme nouvelle');
     // the bell: the new agent is told, and the one it was taken from (never the person who did it: inbox.ts)
     const given = new Map<number, number[]>();
     const taken = new Map<number, { id: number; to: number | null }[]>();
@@ -2986,12 +3004,23 @@ export const ordersProcs = {
           back.push(oid);
         }
         if (!manager && cur.agent_id && num(cur.agent_id) !== ctx.session.profile.id) throw forbidden();
+        if (tree && (cur.agent_id == null || !tree.includes(num(cur.agent_id)))) throw forbidden(`${cur.ref} n’est pas à votre équipe : l’administrateur vous la donne d’abord`);
         // an agent never takes an order nobody has: his manager gives it (an agency's agent: his agency's chiefs)
         if (!manager && !cur.agent_id) throw forbidden('Votre manager vous donne les commandes');
         // the agent of an order that left is the one paid for it: only the administrator changes it then
         if (cur.shipped_at && !ctx.session.isAdmin) throw bad(`${cur.ref} est déjà partie : seul l’administrateur change son agent`);
+        // « Envoyer comme nouvelle »: only an order still being confirmed (« En cours ») starts again from zero
+        if (asNew && (!(CONF_TODO as string[]).includes(cur.conf_status) || cur.shipped_at)) throw bad(`${cur.ref} n’est plus en confirmation : elle ne peut pas repartir comme nouvelle`);
         await tx.query('UPDATE orders SET agent_id=$2, assigned_at = CASE WHEN $2::bigint IS NULL THEN NULL ELSE now() END, updated_at=now() WHERE id=$1', [oid, agentId]);
-        await addEvent(tx, oid, ctx.session.profile.id, 'assign', cur.agent_id ? String(cur.agent_id) : null, agentId ? String(agentId) : null);
+        await addEvent(tx, oid, ctx.session.profile.id, 'assign', cur.agent_id ? String(cur.agent_id) : null, agentId ? String(agentId) : null, asNew ? 'Envoyée comme nouvelle' : null, asNew ? { asNew: true } : undefined);
+        if (asNew) {
+          // status back to « Nouvelle » (« À vérifier » keeps its fake check), tries back to 0; the old lines stay in the
+          // database, hidden from everyone but the owner (orders.events)
+          const to = cur.conf_status === 'to_check' ? 'to_check' : 'new';
+          await tx.query(`UPDATE orders SET conf_status = $2, attempts = 0, next_call_at = NULL, last_call_at = NULL, locked_by = NULL, locked_until = NULL,
+            version = version + 1 WHERE id = $1`, [oid, to]);
+          if (cur.conf_status !== to) await addEvent(tx, oid, ctx.session.profile.id, 'conf_status', cur.conf_status, to, 'Envoyée comme nouvelle', { asNew: true });
+        }
         const was = numOrNull(cur.agent_id);
         if (was === agentId) continue;
         if (agentId) given.set(agentId, [...(given.get(agentId) ?? []), oid]);
