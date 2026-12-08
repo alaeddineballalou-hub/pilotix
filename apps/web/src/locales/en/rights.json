@@ -341,6 +341,9 @@
     "fieldHint": "Optional. It changes what its starting role does, for this person.",
     "fieldLocked": "“{{name}}” was made by someone else: only they and the administrator change it.",
     "none": "None: the role as it is",
-    "chipHint": "Role made in the shop"
+    "chipHint": "Role made in the shop",
+    "buyerName": "Buyer",
+    "buyerReady": "Ready-made role: Buyer",
+    "buyerAbout": "Buys and adds products, nothing else. What he enters waits for a manager’s « OK »."
   }
 }

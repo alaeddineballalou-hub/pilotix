@@ -341,6 +341,9 @@
     "fieldHint": "Facultatif. Il change ce que fait son rôle de départ, pour cette personne.",
     "fieldLocked": "« {{name}} » a été fait par quelqu’un d’autre : seuls lui et l’administrateur le changent.",
     "none": "Aucun : le rôle tel quel",
-    "chipHint": "Rôle fait dans la boutique"
+    "chipHint": "Rôle fait dans la boutique",
+    "buyerName": "Acheteur",
+    "buyerReady": "Rôle prêt : Acheteur",
+    "buyerAbout": "Achète et ajoute les produits, rien d’autre. Ce qu’il saisit attend l’« OK, j’accepte » d’un manager."
   }
 }

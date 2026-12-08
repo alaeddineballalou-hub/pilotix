@@ -27,6 +27,14 @@ function toggled(e: Edit, d: RightDef, on: boolean, baseHas: ReadonlySet<string>
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 /** « + Nouveau rôle »: its name and the role it starts from (one the person has); then its editor opens. */
+/**
+ * The ready-made « Acheteur » (Double vérification, the owner, 8 Dec 2026): made from Dépôt, it only buys and enters the
+ * products — Produits & stock (Stock, Produits, Achats), the purchase prices, his own caisse — and without « Achats et
+ * nouveaux produits sans validation »: what he enters waits for a manager's « OK, j'accepte ».
+ */
+const BUYER_KEEP = new Set(['page:produits', 'tab:produits/stock', 'tab:produits/produits', 'tab:produits/achats', 'act:stock.products', 'act:stock.purchases', 'act:costs', 'page:macaisse']);
+const buyerOff = () => RIGHTS.filter((d) => !d.locked && byDefault('depot', d) && !BUYER_KEEP.has(d.id)).map((d) => d.id);
+
 export function NewRoleModal({ bases, onClose }: { bases: readonly CustomBase[]; onClose: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -51,6 +59,22 @@ export function NewRoleModal({ bases, onClose }: { bases: readonly CustomBase[];
       setBusy(false);
     }
   };
+  const makeBuyer = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      const nm = t('rights.custom.buyerName');
+      const r = await rpc('roles.custom.save', { name: nm, base: 'depot', off: buyerOff() });
+      await qc.invalidateQueries();
+      toast(t('rights.custom.created', { name: nm }), 'ok');
+      onClose();
+      location.hash = `#/utilisateurs/roles/${r.id}`;
+    } catch (x: any) {
+      setErr(String(x?.message ?? x));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Modal
       title={t('rights.custom.newTitle')}
@@ -66,6 +90,16 @@ export function NewRoleModal({ bases, onClose }: { bases: readonly CustomBase[];
         </>
       }
     >
+      {bases.includes('depot') && (
+        <button type="button" className="rr-ready" disabled={busy} onClick={makeBuyer}>
+          <Icon name="receipt" />
+          <span>
+            <b>{t('rights.custom.buyerReady')}</b>
+            <small>{t('rights.custom.buyerAbout')}</small>
+          </span>
+          <Icon name="chevron" />
+        </button>
+      )}
       <form id="px-role-form" onSubmit={submit}>
         <Field label={t('rights.custom.name')} hint={t('rights.custom.nameHint')}>
           <input value={name} onChange={(e) => setName(e.target.value)} required minLength={ADMIN_LIMITS.customRoleNameMin} maxLength={ADMIN_LIMITS.customRoleNameMax} autoFocus autoComplete="off" placeholder={t('rights.custom.namePh')} />

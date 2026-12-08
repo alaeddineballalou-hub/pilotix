@@ -108,7 +108,7 @@ export function Approvals({ onClose }: { onClose: () => void }) {
   );
 }
 
-type PurchaseT = { id: number; ref: string; total: number; pieces: number; at: string; supplierName: string | null; warehouseName: string; userName: string | null; approval: 'pending' | 'refused'; note: string; paidAtOk: number; lines: { label: string; qty: number; unitCost: number; photo: string | null }[] };
+type PurchaseT = { id: number; ref: string; total: number; pieces: number; at: string; supplierName: string | null; warehouseName: string; userName: string | null; approval: 'pending' | 'refused'; note: string; paidAtOk: number; lines: { label: string; qty: number; each: number | null; photo: string | null }[] };
 
 /** One purchase: who, where, what, how much — and the manager's two buttons (or the buyer's). */
 function PurchaseCard({ p, canApprove, mine, onFix }: { p: PurchaseT; canApprove: boolean; mine: boolean; onFix: () => void }) {
@@ -138,7 +138,7 @@ function PurchaseCard({ p, canApprove, mine, onFix }: { p: PurchaseT; canApprove
             <span className="pd-thumb">{l.photo ? <img src={l.photo} alt="" loading="lazy" /> : <Icon name="package" />}</span>
             <b>{l.label}</b>
             <span className="ltr">
-              {n(l.qty)} × {da(l.unitCost)}
+              {n(l.qty)} × {l.each === null ? '—' : da(l.each)}
             </span>
           </li>
         ))}
@@ -208,7 +208,7 @@ function PurchaseCard({ p, canApprove, mine, onFix }: { p: PurchaseT; canApprove
   );
 }
 
-type ProductT = { id: number; name: string; photo: string | null; price: number; cost: number; userName: string | null; approval: 'pending' | 'refused'; note: string; variants: { title: string; price: number | null; cost: number | null }[] };
+type ProductT = { id: number; name: string; photo: string | null; price: number; buyPrice: number | null; userName: string | null; approval: 'pending' | 'refused'; note: string; variants: { title: string; price: number | null }[] };
 
 function ProductCard({ p, canApprove, mine, onFix }: { p: ProductT; canApprove: boolean; mine: boolean; onFix: () => void }) {
   const { t } = useTranslation();
@@ -225,7 +225,7 @@ function ProductCard({ p, canApprove, mine, onFix }: { p: ProductT; canApprove: 
           <span>
             <b>{p.name}</b>
             <small>
-              {p.userName ?? '—'} · {t('produits.approve.priceLine', { price: bidi(da(p.price)), cost: bidi(da(p.cost)) })}
+              {p.userName ?? '—'} · {t('produits.approve.priceLine', { price: bidi(da(p.price)), cost: bidi(p.buyPrice === null ? '—' : da(p.buyPrice)) })}
             </small>
           </span>
         </span>

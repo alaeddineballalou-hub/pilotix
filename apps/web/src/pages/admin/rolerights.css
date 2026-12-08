@@ -157,3 +157,10 @@
   .rr-line.g > .rr-in { margin-inline-start: 24px; }
 }
 .chip.px-chip-custom { background: var(--c-accent-tint); color: var(--c-accent-ink); border-color: transparent; }
+
+/* « + Nouveau rôle »: the ready-made Acheteur (Double vérification, 8 Dec 2026) */
+.rr-ready { display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: 14px; padding: 12px 14px; border: 1.5px dashed var(--line); border-radius: 14px; background: var(--raise); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.rr-ready:hover { border-color: var(--ai-dot-2, #F28C1B); }
+.rr-ready > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rr-ready small { color: var(--muted); font-size: 12.5px; }
+.rr-ready > .bji:first-child { flex: none; width: 22px; height: 22px; color: #B7791F; }

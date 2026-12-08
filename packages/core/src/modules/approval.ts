@@ -114,19 +114,21 @@ export const approvalProcs = {
         approval: r.approval as 'pending' | 'refused',
         note: String(r.approval_note ?? ''),
         paidAtOk: num((typeof r.pending === 'string' ? JSON.parse(r.pending) : r.pending)?.paid ?? 0),
-        lines: ((r.lines ?? []) as any[]).map((l) => ({ label: String(l.label), qty: num(l.qty), unitCost: num(l.unitCost), photo: (l.photo ?? null) as string | null })),
+        // the purchase prices: shown here to the one who must check them, even when his role hides them elsewhere (the
+        // owner, 8 Dec 2026: « prices only in À valider »); their names are not the purchase-price keys index.ts takes out
+        lines: ((r.lines ?? []) as any[]).map((l) => ({ label: String(l.label), qty: num(l.qty), each: canApprove || num(r.created_by) === me(ctx) ? num(l.unitCost) : null, photo: (l.photo ?? null) as string | null })),
       })),
       products: products.map((r: any) => ({
         id: num(r.id),
         name: String(r.name),
         photo: (r.photo ?? null) as string | null,
         price: num(r.price),
-        cost: num(r.cost),
+        buyPrice: canApprove || numOrNull(r.approval_from) === me(ctx) ? num(r.cost) : null,
         userName: (r.uname ?? null) as string | null,
         createdBy: numOrNull(r.approval_from),
         approval: r.approval as 'pending' | 'refused',
         note: String(r.approval_note ?? ''),
-        variants: ((r.variants ?? []) as any[]).filter((v) => v.title).map((v) => ({ title: String(v.title), price: numOrNull(v.price), cost: numOrNull(v.cost) })),
+        variants: ((r.variants ?? []) as any[]).filter((v) => v.title).map((v) => ({ title: String(v.title), price: numOrNull(v.price) })),
       })),
     };
   }),
