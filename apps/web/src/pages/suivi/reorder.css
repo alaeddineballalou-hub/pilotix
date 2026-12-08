@@ -1,0 +1,54 @@
+/* Suivi › « Recommander » (Reorder.tsx): the problems window's look (.svc-wq), with its choices as round chips. */
+.rco .modal-body, .rco .pxk-body { gap: 14px; }
+.rco-q, .rco-real { display: flex; flex-direction: column; gap: 8px; }
+.rco-lab { font-size: 13px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rco-lab .bji { width: 16px; height: 16px; }
+.rco-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rco-chip { all: unset; box-sizing: border-box; min-height: 38px; padding: 7px 14px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); font-size: 13.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; }
+.rco-chip.on { background: var(--navy, #1B2A47); border-color: var(--navy, #1B2A47); color: #fff; }
+.rco-chip:disabled { opacity: .4; cursor: default; }
+.rco-chip:focus-visible { outline: 2px solid #F28B1E; outline-offset: 2px; }
+.rco-real { border: 2px solid #F7A823; border-radius: 16px; padding: 12px; background: color-mix(in srgb, #FFF3E6 60%, transparent); }
+.rco-real.bad { border-color: #D6453D; background: color-mix(in srgb, #FCE7E5 60%, transparent); }
+.rco-was { color: var(--muted); font-size: 12.5px; text-decoration: line-through; }
+.rco-lines { display: flex; flex-direction: column; gap: 8px; }
+.rco-line { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 38px; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.rco-pic { width: 40px; height: 40px; border-radius: 12px; background: var(--sky-soft, #F3EFEA); display: grid; place-items: center; }
+.rco-pic .bji { width: 18px; height: 18px; }
+.rco-name { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.rco-name b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rco-name select { height: 34px; border: 1.5px solid var(--line); border-radius: 10px; padding: 0 8px; font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); max-width: 100%; }
+.rco-del { all: unset; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; color: #B42318; cursor: pointer; }
+.rco-del:disabled { opacity: .3; cursor: default; }
+.rco-del .bji { width: 16px; height: 16px; }
+.rco-plus { all: unset; align-self: flex-start; display: inline-flex; gap: 6px; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1.5px dashed var(--line); font-size: 13px; font-weight: 700; color: #A4480A; cursor: pointer; }
+.rco-plus .bji { width: 14px; height: 14px; }
+.rco-add { display: flex; flex-direction: column; gap: 6px; }
+.rco-add input { height: 40px; border: 1.5px solid var(--line); border-radius: 12px; padding: 0 12px; font: inherit; font-size: 16px; background: var(--surface); color: var(--ink); }
+.rco-add ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; max-height: 200px; overflow: auto; background: var(--surface); }
+.rco-add li button { all: unset; box-sizing: border-box; width: 100%; min-height: 40px; padding: 8px 12px; display: flex; justify-content: space-between; gap: 8px; cursor: pointer; font-size: 13.5px; }
+.rco-add li button:hover { background: var(--sky-soft, #F3EFEA); }
+.rco-add li.muted { padding: 10px 12px; }
+.rco-tag { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; align-self: flex-start; }
+.rco-tag .bji { width: 13px; height: 13px; }
+.rco-tag.ok { background: #E3F5EA; color: #137A3B; }
+.rco-tag.bad { background: #FCE7E5; color: #B42318; }
+.rco-tag.or { background: #FFF2DA; color: #8A5A00; }
+.rco-warn { color: #B42318; font-size: 12.5px; }
+.rco-pay { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px dashed var(--line); font-size: 13.5px; flex-wrap: wrap; }
+.rco-go { white-space: nowrap !important; background: linear-gradient(135deg, #F7A823, #F28B1E) !important; color: #1B2A47 !important; border: 0 !important; }
+[data-theme='dark'] .rco-real { background: color-mix(in srgb, #3A2E14 50%, transparent); }
+[data-theme='dark'] .rco-real.bad { background: color-mix(in srgb, #3A1E1C 50%, transparent); }
+[data-theme='dark'] .rco-tag.ok { background: #16301F; color: #7BD99B; }
+[data-theme='dark'] .rco-tag.bad { background: #3A1E1C; color: #FF8A80; }
+[data-theme='dark'] .rco-tag.or { background: #33280F; color: #FFC870; }
+@media (max-width: 520px) {
+  .rco-line { grid-template-columns: minmax(0, 1fr) auto 34px; }
+  .rco-pic { display: none; }
+  .rco-to { display: none; }
+}
+/* the alert's « Recommander » button (computer panel, phone page): Pilotix's orange */
+.svc-sec.rco-btn { color: #A4480A; border-color: #F28B1E; background: #FFF3E6; }
+.svc-sec.rco-btn:hover { background: #FFE9CC; border-color: #F28B1E; }
+.svc-sec.rco-btn.locked, [data-theme='dark'] .svc-sec.rco-btn.locked { color: var(--muted); border-color: var(--line); background: var(--surface); cursor: not-allowed; }
+[data-theme='dark'] .svc-sec.rco-btn:not(.locked) { color: #FFD08A; border-color: #F28B1E; background: #3A2E14; }

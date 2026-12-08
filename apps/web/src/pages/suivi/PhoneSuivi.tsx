@@ -350,6 +350,8 @@ export interface ClairPage {
   onRelivrer?: () => void;
   /** « Annuler » (it was « Client annule » in the « Statut » menu): who is at fault, then Annulés */
   onCancel?: () => void;
+  /** « Recommander » (the owner, 8 Dec 2026): the customer refused the parcel — a new order or a cancel, the fault */
+  onReorder?: () => void;
   /** « Livré mais annulé » (the owner, 2 Dec 2026, choice 5): the customer received and paid — its réclamation, then Bloqué */
   onPaid?: () => void;
   onHistory: () => void;
@@ -685,6 +687,17 @@ export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, cl
               </button>
             ))}
           {clair.modify && <ModifyMenu o={o} phone />}
+          {/* « Recommander »: its own line, the whole width; locked like « Annuler » until a call (the owner, 8 Dec 2026) */}
+          {clair.onReorder &&
+            (o.followStatus === 'alert' && x?.called === false ? (
+              <button type="button" className="svc-sec rco-btn svc-wide locked" aria-disabled onClick={() => toast(t('suivi.clair.cancelLocked'), 'info', 6000)}>
+                <Icon name="lock" /> {t('suivi.reorder.button')}
+              </button>
+            ) : (
+              <button type="button" className="svc-sec rco-btn svc-wide" onClick={clair.onReorder}>
+                <Icon name="refresh" /> {t('suivi.reorder.button')}
+              </button>
+            ))}
           {/* « Livré mais annulé »: its own line under the others, the whole width */}
           {clair.onPaid && (
             <button type="button" className="svc-sec gr svc-wide" onClick={clair.onPaid}>

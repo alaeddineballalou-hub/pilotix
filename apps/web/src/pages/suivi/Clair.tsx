@@ -763,7 +763,7 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
 /** « Annuler » on an alert: only after a call saved in Pilotix (the owner, 3 Dec 2026: « client cancel after calling
  *  him », his « okkey go ahed » to « Annuler stays locked until at least 1 call is saved »). Before that it stays greyed and
  *  says why on a tap — the server refuses it too (suivi.act, suivi.resolve). */
-export function CancelButton({ o, x, onCancel, className = 'svc-sec rd' }: { o: Order; x?: ClairX; onCancel: () => void; className?: string }) {
+export function CancelButton({ o, x, onCancel, className = 'svc-sec rd', label, icon = 'xcircle' }: { o: Order; x?: ClairX; onCancel: () => void; className?: string; label?: string; icon?: string }) {
   const { t } = useTranslation();
   const locked = o.followStatus === 'alert' && x?.called === false;
   return (
@@ -774,7 +774,7 @@ export function CancelButton({ o, x, onCancel, className = 'svc-sec rd' }: { o: 
       title={locked ? t('suivi.clair.cancelLocked') : undefined}
       onClick={locked ? () => toast(t('suivi.clair.cancelLocked'), 'info', 6000) : onCancel}
     >
-      <Icon name={locked ? 'lock' : 'xcircle'} /> {t('suivi.clair.cancel')}
+      <Icon name={locked ? 'lock' : icon} /> {label ?? t('suivi.clair.cancel')}
     </button>
   );
 }
@@ -904,7 +904,7 @@ export function HistorySheet({ o, onClose }: { o: Order; onClose: () => void }) 
  *  (an alert only), « Relivrer », « Annuler » and « Modifier » (the owner, 1 Dec 2026: « Réclamation » always goes with
  *  « Relivrer », no button of its own), and « Livré mais annulé » (the owner, 2 Dec 2026, choice 5: the customer received
  *  and paid, ZR says otherwise — its réclamation, then Bloqué); the order, the customer and the history on the right. */
-export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivrer, onCancel, onPaid, modify }: { o: Order; x?: ClairX; reason: string | null; statusOpen: boolean; onStatus: () => void; menu: ReactNode; onRelivrer?: () => void; onCancel?: () => void; onPaid?: () => void; modify?: boolean }) {
+export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivrer, onCancel, onReorder, onPaid, modify }: { o: Order; x?: ClairX; reason: string | null; statusOpen: boolean; onStatus: () => void; menu: ReactNode; onRelivrer?: () => void; onCancel?: () => void; onReorder?: () => void; onPaid?: () => void; modify?: boolean }) {
   const { t } = useTranslation();
   const ev = useRpc('orders.events', { id: o.id }, { staleTime: 15_000 });
   const meta = useRpc('orders.uiMeta', {}, { staleTime: 5 * 60_000 });
@@ -990,6 +990,8 @@ export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivre
           </button>
         )}
         {onCancel && <CancelButton o={o} x={x} onCancel={onCancel} />}
+        {/* « Recommander » (the owner, 8 Dec 2026): the customer refused it — locked like « Annuler » until a call */}
+        {onReorder && <CancelButton o={o} x={x} onCancel={onReorder} className="svc-sec rco-btn" label={t('suivi.reorder.button')} icon="refresh" />}
         {modify && <ModifyMenu o={o} />}
         {onPaid && (
           <button type="button" className="svc-sec gr" onClick={onPaid}>

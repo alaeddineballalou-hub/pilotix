@@ -57,7 +57,7 @@ const Answers = z
     badlyPacked: z.boolean().optional(),
   })
   .default({});
-type Ans = z.infer<typeof Answers>;
+export type Ans = z.infer<typeof Answers>;
 
 /** the parcels that came back, on the day the Retours count them (orders.ts › cancelReport): the day the delivery was
  *  cancelled (statusday.ts, the owner's rule, 30 Nov 2026) */
@@ -277,6 +277,51 @@ export function autoReason(f: Facts): FaultReason {
   const quiet = !f.suiviLost && f.alertAt !== null && !f.acted;
   if (quiet && ['refused', 'unreachable', 'client_cancelled', 'other', 'changed_mind'].includes(r)) return 'alert_ignored';
   return r;
+}
+
+/** The person of a team an agent picked himself (« Recommander »: Pilotix proposes, he may say another team). */
+function decisionOf(team: FaultTeam, f: Facts): Decision {
+  if (team === 'confirmation') return { team, personId: f.confirmer, personLabel: null };
+  if (team === 'depot') return { team, personId: f.preparer, personLabel: null };
+  if (team === 'suivi') return { team, personId: f.followAgentId, personLabel: null };
+  if (team === 'livreur' || team === 'societe') return { team, personId: null, personLabel: f.courier };
+  if (team === 'produit') return { team, personId: null, personLabel: f.product };
+  return { team, personId: null, personLabel: null };
+}
+
+/** Who Pilotix would name for `reason` on this order, from the agent's answers (« Recommander » shows it before). */
+export async function proposeFault(db: Db, orderId: number, reason: FaultReason, answers: Ans = {}): Promise<Decision> {
+  const facts = (await loadFacts(db, [orderId])).get(orderId);
+  if (!facts) throw notFound('Commande introuvable');
+  return decide(reason, facts, answers);
+}
+
+/**
+ * Writes an order's problems line (faults.report, Suivi's « Recommander »): Pilotix decides who from the agent's answers
+ * (decide), or the team the agent picked (`team`, « Recommander » only). An admin's decision stands: refused after it.
+ */
+export async function saveFault(
+  db: Db,
+  by: number,
+  orderId: number,
+  a: { moment: FaultMoment; reason: FaultReason; answers?: Ans; note?: string | null; photo?: string | null; ticketId?: number | null; team?: FaultTeam | null },
+): Promise<Decision> {
+  const facts = (await loadFacts(db, [orderId])).get(orderId);
+  if (!facts) throw notFound('Commande introuvable');
+  const d = a.team ? decisionOf(a.team, facts) : decide(a.reason, facts, a.answers ?? {});
+  const cur = (await db.query('SELECT decided_at FROM order_faults WHERE order_id = $1', [orderId]))[0];
+  // an admin's decision stands: a new report after it changes nothing
+  if (cur?.decided_at) throw bad('Déjà décidé par l’admin');
+  await db.query(
+    `INSERT INTO order_faults (order_id, moment, reason, team, person_id, person_label, reported_by, answers, note, photo, ticket_id, cost, at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
+     ON CONFLICT (order_id) DO UPDATE SET moment = EXCLUDED.moment, reason = EXCLUDED.reason, team = EXCLUDED.team, person_id = EXCLUDED.person_id,
+       person_label = EXCLUDED.person_label, reported_by = EXCLUDED.reported_by, answers = EXCLUDED.answers, note = EXCLUDED.note,
+       photo = coalesce(EXCLUDED.photo, order_faults.photo), ticket_id = coalesce(EXCLUDED.ticket_id, order_faults.ticket_id),
+       contest_by = NULL, contest_note = NULL, contest_at = NULL, updated_at = now()`,
+    [orderId, a.moment, a.reason, d.team, d.personId, d.personLabel, by, JSON.stringify(a.answers ?? {}), a.note || null, a.photo ?? null, a.ticketId ?? null, a.moment === 'sav' ? 0 : facts.cost],
+  );
+  return d;
 }
 
 /** The parcels of `ids` that came back and have no line yet get one, decided by the rules (by itself, once). */
@@ -851,21 +896,7 @@ export const faultsProcs = {
       if (ask === 'sealed' && i.answers.sealed === undefined) throw bad('La boîte était-elle fermée d’usine ?');
       // after delivery the customer has the product: his photo shows it (before it, the depot checks the parcel back)
       if (i.moment === 'sav' && FAULT_SEEN.has(i.reason) && !i.photo) throw bad('Ajoutez la photo du client');
-      const facts = (await loadFacts(ctx.db, [orderId])).get(orderId);
-      if (!facts) throw notFound('Commande introuvable');
-      const d = decide(i.reason, facts, i.answers);
-      const cur = (await ctx.db.query('SELECT decided_at FROM order_faults WHERE order_id = $1', [orderId]))[0];
-      // an admin's decision stands: a new report after it changes nothing
-      if (cur?.decided_at) throw bad('Déjà décidé par l’admin');
-      await ctx.db.query(
-        `INSERT INTO order_faults (order_id, moment, reason, team, person_id, person_label, reported_by, answers, note, photo, ticket_id, cost, at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
-         ON CONFLICT (order_id) DO UPDATE SET moment = EXCLUDED.moment, reason = EXCLUDED.reason, team = EXCLUDED.team, person_id = EXCLUDED.person_id,
-           person_label = EXCLUDED.person_label, reported_by = EXCLUDED.reported_by, answers = EXCLUDED.answers, note = EXCLUDED.note,
-           photo = coalesce(EXCLUDED.photo, order_faults.photo), ticket_id = coalesce(EXCLUDED.ticket_id, order_faults.ticket_id),
-           contest_by = NULL, contest_note = NULL, contest_at = NULL, updated_at = now()`,
-        [orderId, i.moment, i.reason, d.team, d.personId, d.personLabel, ctx.session.profile.id, JSON.stringify(i.answers ?? {}), i.note || null, i.photo ?? null, i.ticketId ?? null, i.moment === 'sav' ? 0 : facts.cost],
-      );
+      await saveFault(ctx.db, ctx.session.profile.id, orderId, { moment: i.moment, reason: i.reason, answers: i.answers, note: i.note || null, photo: i.photo ?? null, ticketId: i.ticketId ?? null });
       // the agent never learns who it is: only that it is noted
       return { ok: true };
     },

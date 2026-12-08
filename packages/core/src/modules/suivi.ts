@@ -27,6 +27,7 @@ import type { CourierKind } from '@pilotix/shared';
 import { FOLLOW_ON_ROAD, itemsKey, oldWilaya, sameOldWilaya, SWAP_API_KINDS, SWAP_SAME_WILAYA_ONLY, swapWayOf, wilayaFamily, WILAYAS, ZR_MAX_SWAPS } from '@pilotix/shared';
 import { CLAIM_REASONS, CLAIM_SPACES, claimReasonsOf } from '@pilotix/shared';
 import { withNewWilayas } from '../newwilayas';
+import { parcelContents, withRealItems } from './parcelcontent';
 import { CLAIM_DONE, HELD_FROM, HELD_SQL, refuseHeld } from './held';
 
 const id = z.number().int().positive();
@@ -353,12 +354,15 @@ export async function swapNotNowWhy(ctx: Ctx, ids: number[]): Promise<Map<number
   );
   // « Bloqué » (the owner, 2 Dec 2026: « we can't swap it until it's done annulé or done livré »)
   const held = new Set<number>((await ctx.db.query(`SELECT o.id FROM orders o WHERE o.id = ANY($1) AND ${HELD_SQL('o')}`, [ids])).map((r: any) => num(r.id)));
-  const rest = ids.filter((id) => !treated.has(id) && !held.has(id));
+  // « Endommagé » (the owner, 8 Dec 2026: « if it's damaged it can not be swapped »)
+  const damaged = new Set<number>([...(await parcelContents(ctx.db, ids)).values()].filter((c) => c.damaged).map((c) => c.orderId));
+  const rest = ids.filter((id) => !treated.has(id) && !held.has(id) && !damaged.has(id));
   const gate = await swapGateWhy(ctx, rest);
   const made = await swapsMade(ctx.db, rest.filter((id) => !gate.get(id)));
   for (const id of ids) {
     const sub = treated.get(id);
     if (held.has(id)) out.set(id, { why: 'Bloqué : réclamation « Livré mais annulé » chez ZR, pas de swap tant qu’elle n’est pas finie', short: 'Bloqué' });
+    else if (damaged.has(id)) out.set(id, { why: 'Endommagé : un colis abîmé n’est jamais swappé, il revient au dépôt (stock cassé)', short: 'Endommagé' });
     else if (sub)
       out.set(
         id,
@@ -412,7 +416,9 @@ export interface SwapMatch {
  * parcels as possible get their own order (that number never depends on the order of the lines); among the orders that
  * keep it so, each one's own wilaya first when it can (a swap there is 50 DA, 100 DA to another one), then the oldest.
  */
-async function swapMatches(ctx: Ctx, parcels: Order[]): Promise<Map<number, SwapMatch>> {
+async function swapMatches(ctx: Ctx, given: Order[]): Promise<Map<number, SwapMatch>> {
+  // each parcel as it really is when the agent wrote it (« Recommander »)
+  const parcels = await withRealItems(ctx.db, given);
   const out = new Map<number, SwapMatch>(parcels.map((p) => [p.id, { waiting: 0, match: null }]));
   const products = [...new Set(parcels.flatMap((p) => p.items.map((i) => i.productId)))];
   if (!products.length) return out;
@@ -705,7 +711,9 @@ const swapAccess = (ctx: Ctx) => (hasRole(ctx.session, 'suivi') ? ('swap' as con
 const swapScopeSql = (ctx: Ctx) => (swapAccess(ctx) ? agencyRowSql(ctx) : rowScopeSql(ctx));
 
 async function swapCandidates(ctx: Ctx, fromId: number, q?: string) {
-  const from = await getOrder(ctx, fromId);
+  // what is really in the parcel when the agent wrote it (« Recommander »: the owner, 8 Dec 2026, « based on the product
+  // real, not the one in bordereau »)
+  const [from] = await withRealItems(ctx.db, [await getOrder(ctx, fromId)]);
   const head = await swapHead(ctx.db, fromId);
   // ZR: a parcel in one of its 11 southern wilayas only goes to a customer of the same wilaya
   // « same wilaya » as the company sees it: a new wilaya (2026) is still its old one for a company that counts 58
@@ -961,7 +969,8 @@ export async function swapParcel(ctx: Ctx, fromId: number, toId: number, note?: 
   const me = ctx.session.profile.id;
   // one swap at a time per parcel: a double click never sends (and pays) the same swap twice at its company
   return withActionLock(ctx.db, `swap:${fromId}`, me, 'Un swap est déjà en cours pour ce colis', async () => {
-    const [fa, fb] = [await getOrder(ctx, fromId), await getOrder(ctx, toId, ctx.db, swapAccess(ctx))];
+    // (the parcel: what is really in it when the agent wrote it, « Recommander »)
+    const [[fa], fb] = [await withRealItems(ctx.db, [await getOrder(ctx, fromId)]), await getOrder(ctx, toId, ctx.db, swapAccess(ctx))];
     // the parcel must still be with the company (or the livreur), the order confirmed and still at the depot — checked
     // before anything is asked to the company
     if (!fa.shippedAt || !(SWAP_FROM as readonly string[]).includes(fa.followStatus ?? '')) throw bad(`${fa.ref} : le colis n’est pas chez la société ou le livreur`);
@@ -2120,7 +2129,7 @@ export async function stuckAutoClaims(ctx: Ctx) {
 }
 
 /** A parcel another agent took with « Alerte suivante » (15 minutes): he is calling, nobody else acts on it. */
-async function notLockedByOther(ctx: Ctx, oid: number) {
+export async function notLockedByOther(ctx: Ctx, oid: number) {
   const r = (await ctx.db.query(
     `SELECT o.ref, p.name FROM orders o JOIN profiles p ON p.id = o.locked_by WHERE o.id = $1 AND o.locked_until > now() AND o.locked_by <> $2 AND o.follow_status = 'alert'`,
     [oid, ctx.session.profile.id],

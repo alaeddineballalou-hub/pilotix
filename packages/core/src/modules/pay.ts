@@ -270,7 +270,7 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     const os = await src.db.query(
       `SELECT o.id, o.ref, o.agent_id, o.confirmed_at, o.delivered_at, o.follow_status, o.orig_items, ${ITEMS}
          FROM sales o
-        WHERE o.agent_id = ANY($1) AND ($5::bigint IS NULL OR o.conf_agency_id = $5)
+        WHERE o.agent_id = ANY($1) AND ($5::bigint IS NULL OR o.conf_agency_id = $5) AND NOT o.no_conf_pay
           AND ((o.follow_status = ANY($4) AND o.delivered_at >= $2 AND o.delivered_at < $3) OR (o.confirmed_at >= $2 AND o.confirmed_at < $3))`,
       [who, F, T, PAID, src.agency],
     );
@@ -291,7 +291,7 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     const back = await src.db.query(
       `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.agent_id, o.orig_items, ${ITEMS}
          FROM pay_takebacks m JOIN sales o ON o.id = m.order_id
-        WHERE o.agent_id = ANY($1) AND ($4::bigint IS NULL OR o.conf_agency_id = $4) AND m.at >= $2 AND m.at < $3`,
+        WHERE o.agent_id = ANY($1) AND ($4::bigint IS NULL OR o.conf_agency_id = $4) AND NOT o.no_conf_pay AND m.at >= $2 AND m.at < $3`,
       [who, F, T, src.agency],
     );
     for (const o of back) await takeBack(task, o, true, task === 'superviseur' ? (names.get(num(o.agent_id)) ?? null) : null);
@@ -493,7 +493,7 @@ async function coming(db: Db, personId: number, terms: PayTerm[], now: number) {
     const os =
       task === 'suivi'
         ? await src.db.query(`SELECT o.id, o.orig_items, ${ITEMS} FROM sales o WHERE o.follow_agent_id = ANY($1) AND ($2::bigint IS NULL OR o.follow_agency_id = $2) AND o.conf_status = 'confirmed' AND ${road}`, [src.ids, src.agency])
-        : await src.db.query(`SELECT o.id, o.orig_items, ${ITEMS} FROM sales o WHERE o.agent_id = ANY($1) AND ($2::bigint IS NULL OR o.conf_agency_id = $2) AND o.conf_status = 'confirmed' AND ${road}`, [task === 'confirmation' ? src.ids : await teamOf(db, personId), src.agency]);
+        : await src.db.query(`SELECT o.id, o.orig_items, ${ITEMS} FROM sales o WHERE o.agent_id = ANY($1) AND ($2::bigint IS NULL OR o.conf_agency_id = $2) AND o.conf_status = 'confirmed' AND NOT o.no_conf_pay AND ${road}`, [task === 'confirmation' ? src.ids : await teamOf(db, personId), src.agency]);
     for (const o of os) {
       const s = payOrderShape(o.items, o.orig_items, services);
       const { fee } = planFee(tm.config!, s.price);

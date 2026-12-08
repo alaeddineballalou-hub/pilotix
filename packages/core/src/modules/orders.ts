@@ -64,6 +64,7 @@ import { settleTickets } from './tickets';
 import { addDepotAlert, alertsDepot, DepotChange, itemsText, mayHaveLabel } from './depotalerts';
 import { blockerText, checkLines, checkOrder, deliverCheck } from './confirmcheck';
 import { releaseNoStock } from './nostock';
+import { parcelContentOf } from './parcelcontent';
 import { checkPromo, normCode, PROMO_REASON, takePromo } from './promo';
 import { applyTrust, lookAlikeNote, lookAlikeOf } from './trust';
 import { companyLock, pilotMayRun, pilotPick, setPick, type Pick } from './pilot';
@@ -840,6 +841,9 @@ export async function createOrder(
     came?: OrderCame;
     /** the order it replaces (Suivi's reactivation link, suivilink.ts): never its twin while that parcel comes back */
     replaces?: number;
+    /** the prices and discount the customer already agreed on the order it replaces (Suivi's « Recommander »,
+     *  reorder.ts: only that order's own prices are kept, never typed ones) — not a new price cut */
+    agreedPrices?: boolean;
   } = {},
 ): Promise<Order> {
   const phone = normalizePhone(input.phone);
@@ -885,7 +889,7 @@ export async function createOrder(
     // a lower unit price typed by an employee is a discount: together they stay within the products' maximum
     // (prices worked out by Pilotix itself — a landing page, the AI seller — are already the shop's own prices; an order a
     // person types in a chat is a person's)
-    if (!ctx.session.isAdmin && !opts.landingId && !(opts.conversationId && came !== 'hand') && priced.priceCut + input.discount > priced.maxDiscount)
+    if (!ctx.session.isAdmin && !opts.landingId && !opts.agreedPrices && !(opts.conversationId && came !== 'hand') && priced.priceCut + input.discount > priced.maxDiscount)
       throw bad(`Prix trop bas : la baisse de prix et la remise dépassent la remise maximale (${priced.maxDiscount} DA)`);
     // the welcome code (Referral › Code promo): off the products' total, checked before (minimum order); the only discount
     // allowed above the products' maximum
@@ -2069,6 +2073,22 @@ export async function setFollow(
         // depot. Only the pieces that really left come back, and the depot counts that product again (the shelf decides:
         // a report that was wrong is set right there)
         const never = new Map<number, number>();
+        // « Recommander » (the owner, 8 Dec 2026): a refused parcel whose agent wrote what is really in it puts that back,
+        // not what the order says (its stock was set right when it was written: modules/reorder.ts); a damaged one goes
+        // to the broken stock (« Stock cassé », never sold)
+        const real = back ? await parcelContentOf(tx, oid) : null;
+        if (back && real && (real.damaged || real.items.length)) {
+          // (catalog.ts reads this module: loaded when used)
+          const { brokenMove, moveStock } = await import('./catalog');
+          const lines = real.items.length
+            ? real.items.filter((l) => l.variantId !== null).map((l) => ({ variantId: l.variantId as number, qty: l.qty }))
+            : items.map((it: any) => ({ variantId: num(it.variant_id), qty: num(it.qty) }));
+          for (const l of lines) {
+            if (real.damaged)
+              await brokenMove(tx, { variantId: l.variantId, warehouseId: num(cur.warehouse_id), sellable: 0, broken: l.qty, reason: 'broken_return', orderId: oid, userId: me, note: `Endommagé au retour (${cur.ref})` });
+            else await moveStock(tx, { variantId: l.variantId, warehouseId: num(cur.warehouse_id), delta: l.qty, reason: 'returned', orderId: oid, userId: me, note: 'Vrai contenu du colis' });
+          }
+        } else {
         if (back) {
           const qtyOf = new Map(items.map((it: any) => [num(it.id), num(it.qty)]));
           for (const r of await tx.query('SELECT id, item_id, ordered, missing FROM stock_recounts WHERE order_id = $1 ORDER BY id', [oid]))
@@ -2095,6 +2115,7 @@ export async function setFollow(
         }
         // a parcel back in stock: the oldest « sans stock » orders it can serve go to « À préparer »
         if (back) await releaseNoStock(tx, me, items.map((it: any) => num(it.variant_id)), { now: ctx.now() });
+        }
       }
       if (leaves || to === 'delivered') await setCourierCost(tx, [oid]);
       // counted once per order, even if the status goes back and forth

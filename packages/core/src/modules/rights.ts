@@ -292,6 +292,11 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'suivi.customerMessage': 'act:suivi.treat',
   'suivi.resolve': 'act:suivi.treat',
   'suivi.act': 'act:suivi.treat',
+  // « Recommander » (the owner, 8 Dec 2026): it cancels the alert like « Annuler », the same right
+  'suivi.reorder': 'act:suivi.treat',
+  'suivi.reorderInfo': 'act:suivi.treat',
+  'suivi.reorderCatalog': 'act:suivi.treat',
+  'suivi.reorderFault': 'act:suivi.treat',
   'suivi.next': 'act:suivi.treat',
   'suivi.release': 'act:suivi.treat',
   'suivi.unassign': 'act:suivi.treat',

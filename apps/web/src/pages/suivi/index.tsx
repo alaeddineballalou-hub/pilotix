@@ -32,6 +32,7 @@ import { store } from '../../lib/store';
 import { CopyCode } from '../../ui/CopyCode';
 import { useIsPhone } from '../../lib/useMedia';
 import { useViewMode, ViewSwitch } from '../../ui/ViewSwitch';
+import { Reorder } from './Reorder';
 import { AlertClock, AlertTries, CancelSheet, ClaimAnswer, ClockChip, TriesChip, ParcelAction, ParcelCards, ParcelPage, MotifChip, SavedChip, SavedTag, type PClaim, type PSaved } from './PhoneSuivi';
 import { Traiter } from './Traiter';
 import { SuiviSettings } from './Settings';
@@ -993,6 +994,8 @@ type CDialog =
   | { kind: 'sheet'; data: SwapResult & { fresh?: boolean }; seller?: ParcelRow['seller'] }
   | { kind: 'rappel'; o: ParcelRow }
   | { kind: 'fault'; o: ParcelRow }
+  /** « Recommander » (the owner, 8 Dec 2026): the customer refused the parcel — a new order or a cancel, the fault, what is in it */
+  | { kind: 'reorder'; o: ParcelRow }
   | { kind: 'hist'; o: ParcelRow }
   /** the customer's message before the call is saved (Suivi › Réglages › « Messages au client »): after the alert's first
    *  call without an answer, or the cancel one with its link at the last « Pas de réponse » */
@@ -1261,6 +1264,8 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   // « Annuler » (the owner, 1 Dec 2026: its own button, it was « Client annule » in the « Statut » menu): the problems
   // report first (who is responsible; no photo, the customer never had it), then Annulés (a swap can still take it)
   const cancelOf = (o: ParcelRow) => (h.canWork(o) ? () => (setMenu(false), setDlg({ kind: 'fault', o })) : undefined);
+  // « Recommander » (the owner, 8 Dec 2026): on an alert the customer refused, the same people as « Annuler »
+  const reorderOf = (o: ParcelRow) => (h.canWork(o) && o.followStatus === 'alert' ? () => (setMenu(false), setDlg({ kind: 'reorder', o })) : undefined);
   const cancelClient = (o: ParcelRow) =>
     rpc('suivi.act', { id: o.id, action: 'cancel', by: 'client' }, o.seller?.id).then(
       () => {
@@ -1353,6 +1358,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
                   menu={h.canWork(o) ? menuFor(o) : null}
                   onRelivrer={h.canWork(o) ? relivrer(o) : undefined}
                   onCancel={cancelOf(o)}
+                  onReorder={reorderOf(o)}
                   onPaid={paidOf(o)}
                   modify={modOf(o)}
                 />
@@ -1382,7 +1388,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
           onClose={() => (setOpenKey(null), setMenu(false))}
           clair={
             h.canWork(opened)
-              ? { statusLabel: t('suivi.clair.status'), menuOpen: menu, onStatus: () => setMenu((v) => !v), menu: menuFor(opened), onRelivrer: relivrer(opened), onCancel: cancelOf(opened), onPaid: paidOf(opened), onHistory: () => setDlg({ kind: 'hist', o: opened }), modify: modOf(opened) }
+              ? { statusLabel: t('suivi.clair.status'), menuOpen: menu, onStatus: () => setMenu((v) => !v), menu: menuFor(opened), onRelivrer: relivrer(opened), onCancel: cancelOf(opened), onReorder: reorderOf(opened), onPaid: paidOf(opened), onHistory: () => setDlg({ kind: 'hist', o: opened }), modify: modOf(opened) }
               : { statusLabel: t('suivi.clair.status'), menuOpen: false, onStatus: () => {}, menu: null, onHistory: () => setDlg({ kind: 'hist', o: opened }), modify: modOf(opened) }
           }
         /></ParcelScope>
@@ -1415,6 +1421,13 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
           busy={msg.busy}
           error={msg.error}
           onFinish={(m) => void finishMsg(dlg.o, dlg.k, m)}
+        /></ParcelScope>
+      )}
+      {dlg?.kind === 'reorder' && (
+        <ParcelScope order={dlg.o}><Reorder
+          o={dlg.o}
+          onClose={() => setDlg(null)}
+          onDone={() => setOpenKey(null)}
         /></ParcelScope>
       )}
       {dlg?.kind === 'fault' && (

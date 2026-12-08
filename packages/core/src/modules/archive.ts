@@ -37,6 +37,8 @@ export const USER_REFS: readonly Ref[] = [
   ['order_faults', 'reported_by', 'orders'],
   ['order_faults', 'contest_by', 'orders'],
   ['order_faults', 'decided_by', 'orders'],
+  // « Recommander »: who wrote what was really in a refused parcel
+  ['parcel_contents', 'created_by', 'orders'],
   ['applied_actions', 'user_id', 'orders'],
   ['stock_movements', 'user_id', 'stock'],
   ['purchases', 'created_by', 'stock'],

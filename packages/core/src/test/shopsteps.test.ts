@@ -164,6 +164,7 @@ const DONE: [string, string][] = [
   ['146_page_purchase', 'b3fff1af7e8b'],
   ['147_zr_swap_ok', '0e404c9a136e'],
   ['148_stock_approval', 'ed4da894ee8b'],
+  ['149_reorder', '7f4347770f10'],
 ];
 
 test('the old shop steps never change: a change to the shops’ tables is a new step at the end', () => {

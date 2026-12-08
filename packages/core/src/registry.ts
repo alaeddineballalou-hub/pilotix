@@ -48,6 +48,7 @@ import { cmSocialProcs } from './modules/cmsocial';
 import { confirmationProcs } from './modules/confirmation';
 import { noAnswerProcs } from './modules/noanswer';
 import { suiviLinkProcs } from './modules/suivilink';
+import { reorderProcs } from './modules/reorder';
 import { confBlockProcs } from './modules/confblock';
 import { customersProcs } from './modules/customers';
 import { welcomeProcs } from './modules/welcome';
@@ -113,6 +114,7 @@ export const REGISTRY = {
   ...confirmationProcs,
   ...noAnswerProcs,
   ...suiviLinkProcs,
+  ...reorderProcs,
   // Confirmation › « Bloquer jusqu'à l'appel »: a new order covers the plain agent's screen and rings until he calls
   ...confBlockProcs,
   ...statsProcs,
