@@ -1337,7 +1337,7 @@
       "noUpsell": "No upsell",
       "notDelivered": "Gone, not delivered",
       "notFinal": "Clean, not delivered",
-      "final": "Qualified leads"
+      "final": "Final rate"
     },
     "fix": {
       "title": "Change the reason",

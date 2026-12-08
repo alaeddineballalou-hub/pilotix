@@ -1337,7 +1337,7 @@
       "noUpsell": "Sans upsell",
       "notDelivered": "Parties, pas livrées",
       "notFinal": "Propres, pas livrées",
-      "final": "Leads qualifiés"
+      "final": "Taux final"
     },
     "fix": {
       "title": "Changer le motif",
