@@ -105,13 +105,17 @@ test('store agents open their own orders; managers supervise the store', async (
   assert.equal(((await call('orders.cancelReport', boss, day)) as any).conf.n, 2);
   const mc: any = await call('orders.counts', M.ctx, {});
   assert.equal(mc.lists.cancelledConf, 1);
-  // the work queues keep their rule: the manager still gives out the free orders in Confirmation
+  // the work queues: a chef sees a free order only once the administrator gives it to him (the owner, 8 Dec 2026)
   const free: any = await call('orders.create', boss, { customerName: 'Libre', phone: '0662999999', wilayaId: 16, commune: 'Kouba', address: 'Rue', items: [{ productId: (await boss.db.query('SELECT id FROM products LIMIT 1'))[0].id, variantId: null, qty: 1 }] });
   // nobody's yet, as an order that came by itself (one the owner types is his own: routing.ts)
   await boss.db.query('UPDATE orders SET agent_id = NULL WHERE id = $1', [free.id]);
   const queue: any = await call('confirmation.list', M.ctx, { sub: 'nouvelles' });
-  assert.ok(queue.rows.some((r: any) => r.id === Number(free.id)));
+  assert.ok(!queue.rows.some((r: any) => r.id === Number(free.id)));
   assert.ok(!((await call('orders.list', M.ctx, {})) as any).rows.some((r: any) => r.id === Number(free.id)));
+  await call('orders.assignAgent', boss, { ids: [free.id], agentId: M.id });
+  await boss.db.query('UPDATE orders SET locked_by = NULL, locked_until = NULL WHERE id = $1', [free.id]);
+  const given: any = await call('confirmation.list', M.ctx, { sub: 'nouvelles' });
+  assert.ok(given.rows.some((r: any) => r.id === Number(free.id)));
 });
 
 test('« Commande suivante », an order he typed and a SAV ticket given to him stay the agent\'s own; a free order only once his manager gives it', async () => {

@@ -1406,5 +1406,15 @@
       "shipped": "Expédiée",
       "delivered": "Livrée"
     }
+  },
+  "asNew": {
+    "title_one": "Assigner {{count}} commande en cours",
+    "title_other": "Assigner {{count}} commandes en cours",
+    "to": "Vers",
+    "box": "Envoyer comme nouvelle",
+    "status": "Statut → Nouvelle",
+    "tries": "Tentatives → 0",
+    "history": "Ancien historique caché (l’administrateur le voit)",
+    "go": "Assigner"
   }
 }

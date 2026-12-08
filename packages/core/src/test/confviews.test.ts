@@ -31,16 +31,17 @@ test('En cours › Statistiques count the orders of the En cours list, for the o
   assert.ok(mgr.live.inProgress < owner.live.inProgress, 'a manager never counts another team');
 });
 
-test('Nouvelles › Statistiques: a manager sees his team and the orders no agent has yet, never another team', async () => {
+test('Nouvelles › Statistiques: a manager sees his team only, never the free orders nor another team', async () => {
   const now = Date.now();
   const owner: any = await call('confirmation.firstCall', await at(EMAILS.vendeur, now), KF);
   const mgr: any = await call('confirmation.firstCall', await at(EMAILS.manager, now), KF);
   const mgr2: any = await call('confirmation.firstCall', await at(EMAILS.manager2, now), KF);
   assert.ok(owner.waiting > 0);
   assert.ok(mgr.waiting <= owner.waiting && mgr2.waiting <= owner.waiting);
-  // the free orders are every manager's to give out: the same number for all
-  assert.equal(mgr.waitingNoAgent, owner.waitingNoAgent);
-  assert.equal(mgr2.waitingNoAgent, owner.waitingNoAgent);
+  // the free orders are the administrator's to give out (the owner, 8 Dec 2026): no chef counts them
+  assert.ok(owner.waitingNoAgent > 0);
+  assert.equal(mgr.waitingNoAgent, 0);
+  assert.equal(mgr2.waitingNoAgent, 0);
   // the two teams' own waiting orders add up to at most the shop's
   assert.ok(mgr.waiting - mgr.waitingNoAgent + (mgr2.waiting - mgr2.waitingNoAgent) <= owner.waiting - owner.waitingNoAgent);
   for (const name of ['confirmation.period', 'confirmation.confirmed', 'confirmation.overview'] as const) {

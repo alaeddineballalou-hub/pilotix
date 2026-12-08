@@ -10,7 +10,8 @@ import { isShopManager, isShopOwner } from '@pilotix/shared';
 import { AgencySellerWork, normalizePhone } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx, forbidden, hasRole } from '../rpc';
-import { underSql } from './teamtree';
+import { getSetting } from '../settings';
+import { treeOf, underSql } from './teamtree';
 
 /** A list of ids from the database (bigint[]: numbers or strings), null kept. */
 export function idsOrNull(v: unknown): number[] | null {
@@ -61,6 +62,8 @@ function agencyMineSql(ctx: Ctx, alias: string, task: 'conf' | 'follow', free = 
     if (!team) return '';
     const ids = team.filter((x) => Number.isSafeInteger(x) && x > 0);
     const col = `${alias}.${task === 'conf' ? 'agent_id' : 'follow_agent_id'}`;
+    // Confirmation: only what the agency's chief gave his tree, never the free ones (the owner, 8 Dec 2026)
+    if (task === 'conf') return ids.length ? ` AND ${col} IN (${ids.join(',')})` : ' AND false';
     return ` AND (${col} IS NULL${ids.length ? ` OR ${col} IN (${ids.join(',')})` : ''})`;
   }
   const me = Number(ctx.session.profile.id);
@@ -125,9 +128,33 @@ export function confSeeSql(ctx: Ctx, alias = 'o', free = false): string {
   const me = Number(ctx.session.profile.id);
   // built into SQL: only a whole positive number goes there
   if (!Number.isSafeInteger(me) || me <= 0) throw forbidden();
+  // a chef d'équipe: only the orders the administrator gave him and his tree's, never the free ones (the owner, 8 Dec
+  // 2026: « admin gives to the chef, the chef gives to his team »)
   if (ctx.session.roles.includes('agent_manager'))
-    return `(${alias}.agent_id IS NULL OR ${alias}.agent_id = ${me} OR ${alias}.agent_id IN ${underSql(me)})`;
+    return `(${alias}.agent_id = ${me} OR ${alias}.agent_id IN ${underSql(me)})`;
   return `${alias}.agent_id = ${me}`;
+}
+
+/**
+ * A chef d'équipe's people in Confirmation (himself and everyone under him), in this store's ids; null for whoever
+ * is not limited to a tree (the owner, the agency's chief) and for plain agents. He gives orders only inside it.
+ */
+export async function chefTree(ctx: Ctx): Promise<number[] | null> {
+  if (isShopOwner(ctx.session)) return null;
+  if (agencyOf(ctx) !== null) {
+    if (!agencyLead(ctx)) return null;
+    const t = ctx.session.profile.agencyTeam;
+    return t ? t.map(Number) : null;
+  }
+  if (!ctx.session.roles.includes('agent_manager')) return null;
+  return treeOf(await getSetting(ctx.db, 'teams'), Number(ctx.session.profile.id));
+}
+
+/** Who takes the free orders (no agent yet) in Confirmation: the owner and an agency's chief, never a chef d'équipe. */
+export function takesFree(ctx: Ctx): boolean {
+  if (isShopOwner(ctx.session)) return true;
+  if (agencyOf(ctx) !== null) return agencyLead(ctx) && !ctx.session.profile.agencyTeam;
+  return false;
 }
 
 function followMineSql(ctx: Ctx, alias: string, free = false): string {

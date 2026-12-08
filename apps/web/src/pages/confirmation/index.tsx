@@ -1,6 +1,7 @@
 // Confirmation: Nouvelles › En cours › Confirmées (+ Terminées). Same screens as the original app.
 import { MENU_TABS, menuTabName, ORDER_LIMITS, SALES_CHANNELS, SalesChannel, WILAYAS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
+import { AsNewDialog } from './AsNewDialog';
 import { Fragment, lazy, ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rpc } from '../../lib/backend';
@@ -356,7 +357,18 @@ export function Queue({
       toast(e.message, 'bad');
     }
   };
+  // an order already being worked (« En cours »: tried, or not new any more) moved to someone else: the window asks
+  // whether it goes as new (the owner, 8 Dec 2026, design 5)
+  const [asNewAsk, setAsNewAsk] = useState<{ rs: Row[]; agentId: number } | null>(null);
   const assign = async (rs: Row[], agentId: number | null) => {
+    const working = rs.filter((r) => r.agentId && r.agentId !== agentId && (r.attempts > 0 || !['new', 'to_check'].includes(r.confStatus)) && ['to_check', 'new', 'no_answer', 'busy', 'callback', 'postponed'].includes(r.confStatus));
+    if (agentId !== null && working.length) {
+      setAsNewAsk({ rs, agentId });
+      return;
+    }
+    await giveNow(rs, agentId, false);
+  };
+  const giveNow = async (rs: Row[], agentId: number | null, asNew: boolean) => {
     try {
       if (combined) {
         const person = agentId === null ? null : agencyPeople.data?.[agentId - 1];
@@ -366,7 +378,7 @@ export function Queue({
             toast(t('agency.work.giveNotThere', { name: person?.name, sellers: rs.find((r) => r.seller?.id === seller)?.seller?.name }), 'bad');
             continue;
           }
-          await rpc('orders.assignAgent', { ids: rs.filter((r) => r.seller?.id === seller).map((r) => r.id), agentId: person?.at[seller] ?? null }, seller);
+          await rpc('orders.assignAgent', { ids: rs.filter((r) => r.seller?.id === seller).map((r) => r.id), agentId: person?.at[seller] ?? null, ...(asNew ? { asNew } : {}) }, seller);
         }
       } else {
         // « Désassigner » leaves the agency's orders with it: the seller takes them back by giving them to his people
@@ -375,7 +387,7 @@ export function Queue({
           toast(t('confirmation.agencyKeeps'), 'bad');
           return;
         }
-        await rpc('orders.assignAgent', { ids: mine.map((r) => r.id), agentId });
+        await rpc('orders.assignAgent', { ids: mine.map((r) => r.id), agentId, ...(asNew ? { asNew } : {}) });
         rs = mine;
       }
       const name = options.find((a) => a.id === agentId)?.name;
@@ -984,6 +996,17 @@ export function Queue({
       </div>
       {/* next to the other questions of this page (outside the card), like « Supprimer » */}
       {cancelling && <CancelAskFor o={cancelling} onClose={() => setCancelling(null)} />}
+      {asNewAsk && (
+        <AsNewDialog
+          n={asNewAsk.rs.length}
+          name={combined ? (agencyPeople.data?.[asNewAsk.agentId - 1]?.name ?? '') : (options.find((a) => a.id === asNewAsk.agentId)?.name ?? '')}
+          onClose={() => setAsNewAsk(null)}
+          onConfirm={async (asNew) => {
+            await giveNow(asNewAsk.rs, asNewAsk.agentId, asNew);
+            setAsNewAsk(null);
+          }}
+        />
+      )}
       {delAsk && (
         <Modal
           title={t('confirmation.del.title', { count: delAsk.length })}

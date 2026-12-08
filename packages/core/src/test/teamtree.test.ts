@@ -79,9 +79,38 @@ test('a manager sees his chefs’ agents; a chef only his own; a chef places onl
   assert.deepEqual(await ids(kc), [oS]);
   assert.deepEqual(await ids(lc), [oS]);
   assert.deepEqual(await ids(oc), [oN]);
-  // Confirmation: the free order too, to give it out
+  // Confirmation: never the free order — the administrator gives it to a chef first (the owner, 8 Dec 2026)
   const conf = async (c: Ctx) => ((await call('confirmation.list', c, { sub: 'nouvelles' })) as any).rows.map((r: any) => Number(r.id)).sort((a: number, b: number) => a - b);
+  assert.deepEqual(await conf(kc), [oS]);
+  // a chef gives only inside his tree: Karim cannot take the free one nor give to Omar's Nadia
+  await assert.rejects(call('orders.assignAgent', kc, { ids: [oFree], agentId: S }), /pas à votre équipe/);
+  await assert.rejects(call('orders.assignAgent', kc, { ids: [oS], agentId: N }), /votre équipe/);
+  // the administrator gives the free one to Karim: he sees it and gives it two levels down
+  await call('orders.assignAgent', boss, { ids: [oFree], agentId: K });
+  await boss.db.query('UPDATE orders SET locked_by = NULL, locked_until = NULL');
   assert.deepEqual(await conf(kc), [oS, oFree].sort((a, b) => a - b));
+  await call('orders.assignAgent', kc, { ids: [oFree], agentId: S });
+  assert.deepEqual(await conf(await as(t, shopId, 's@tree.dz')), [oS, oFree].sort((a, b) => a - b));
+
+  // « Envoyer comme nouvelle » (the owner, 8 Dec 2026): Samira tried once; Karim moves it to Lina as new — « Nouvelle »,
+  // tries back to 0, the old lines hidden from everyone but the owner
+  const sc = await as(t, shopId, 's@tree.dz');
+  await call('orders.setConf', sc, { ids: [oFree], status: 'no_answer' });
+  const row = async () => (await boss.db.query('SELECT conf_status, attempts, agent_id FROM orders WHERE id = $1', [oFree]))[0];
+  assert.equal((await row()).conf_status, 'no_answer');
+  assert.equal(Number((await row()).attempts), 1);
+  await assert.rejects(call('orders.assignAgent', sc, { ids: [oFree], agentId: S, asNew: true }), /chef d’équipe ou l’administrateur/);
+  await assert.rejects(call('orders.assignAgent', oc, { ids: [oFree], agentId: N, asNew: true }), /votre équipe/);
+  await call('orders.assignAgent', kc, { ids: [oFree], agentId: L, asNew: true });
+  const r = await row();
+  assert.deepEqual([r.conf_status, Number(r.attempts), Number(r.agent_id)], ['new', 0, L]);
+  const kinds = async (c: Ctx) => ((await call('orders.events', c, { id: oFree })) as any[]).map((e: any) => `${e.kind}:${e.toValue ?? ''}`);
+  assert.ok(!(await kinds(await as(t, shopId, 'l@tree.dz'))).includes('conf_status:no_answer'), 'Lina never sees the old call');
+  assert.ok(!(await kinds(kc)).includes('conf_status:no_answer'), 'the chef neither');
+  assert.ok((await kinds(boss)).includes('conf_status:no_answer'), 'the owner still sees it');
+  // only an order still being confirmed starts again
+  await boss.db.query(`UPDATE orders SET conf_status = 'confirmed' WHERE id = $1`, [oS]);
+  await assert.rejects(call('orders.assignAgent', kc, { ids: [oS], agentId: L, asNew: true }), /plus en confirmation/);
 
   // a chef given « Peut créer des comptes » places only his own people
   await boss.db.query('UPDATE profiles SET can_manage_users = true WHERE id = $1', [L]);
