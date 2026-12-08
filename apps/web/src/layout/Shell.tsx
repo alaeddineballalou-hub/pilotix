@@ -32,8 +32,6 @@ const DepotAlert = lazy(() => import('./DepotAlert').then((m) => ({ default: m.D
 const AutoPushAsk = lazy(() => import('./AutoPushAsk').then((m) => ({ default: m.AutoPushAsk })));
 
 const AgentBanner = lazy(() => import('../pages/confirmation/AgentBanner').then((m) => ({ default: m.AgentBanner })));
-// « Bloquer jusqu'à l'appel »: a new order covers a plain agent's Pilotix until he calls and saves a result
-const NewOrderGate = lazy(() => import('../pages/confirmation/NewOrderBlock').then((m) => ({ default: m.NewOrderGate })));
 
 type Theme = 'light' | 'dark' | null;
 const darkQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -476,13 +474,6 @@ function WorkspaceShell({ page, sub, children, nav = NAV, space = 'store' }: She
             ) : (
               <AgentBanner />
             )}
-          </Suspense>
-        )}
-        {/* a store's plain confirmation agent (never a manager, the owner, an administrator nor a community manager
-            whose role only includes Confirmation): the server says when */}
-        {!partner && !isAdmin && session!.profile.roles.includes('confirmation') && !roles.includes('agent_manager') && !roles.includes('vendeur') && (
-          <Suspense fallback={null}>
-            <NewOrderGate />
           </Suspense>
         )}
         {!partner && !isAdmin && roles.includes('depot') && (

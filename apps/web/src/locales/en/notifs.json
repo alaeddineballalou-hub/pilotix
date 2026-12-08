@@ -18,7 +18,6 @@
   "off": "Off",
   "offNote": "Off: nobody gets it.",
   "nobody": "Nobody",
-  "shortBlock": "Agent (blocked screen)",
   "short": {
     "agent": "Agent",
     "suivi": "Follow-up",
@@ -78,14 +77,9 @@
     "depot": "The depot team"
   },
   "how": {
-    "notif": "Notification",
-    "block": "Blocked screen"
+    "notif": "Notification"
   },
   "notGet": "Does not get it",
-  "blockHint": "The agent’s blocked screen is set in Confirmation (« Block until the call »).",
-  "blockOpen": "Open Confirmation",
-  "blockHintHere": "The agent’s blocked screen is set in « Calls » (« Block until the call »).",
-  "blockOpenHere": "Open « Calls »",
   "depotNote": "The depot’s red alerts (an order changed or cancelled at the depot) are set in Depot › Settings.",
   "depotNoteHere": "The depot’s red alerts (an order changed or cancelled at the depot) are set in « Depot alerts ».",
   "depotOpenHere": "Open « Depot alerts »",
@@ -121,8 +115,6 @@
   },
   "preview": "Preview",
   "pvOthers": "The others (manager, owners, depot…)",
-  "blockPvT": "New order to call",
-  "blockPvB": "Amina B. · Stroller · Algiers",
   "team": {
     "order": {
       "t": "New order",

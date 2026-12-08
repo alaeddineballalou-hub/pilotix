@@ -27,7 +27,6 @@ import { Countdown, RotateChip } from './Countdown';
 import { LastCallCell } from '../../ui/LastCallCell';
 import { Detail } from './Detail';
 import { Focus } from './Focus';
-import { HeldChip } from './hold';
 import { useIsPhone } from '../../lib/useMedia';
 import { CancelAskFor, notShipped, PhoneCards, PhoneOrder, PickBar, PickToggle } from './PhoneList';
 import { type ConfStage, StageTag, stageName } from './stages';
@@ -457,7 +456,6 @@ export function Queue({
         return (
           <>
             <b>{r.customerName}</b>
-            <HeldChip o={r} />
             {r.clientScore && !scoreCol && <ScoreChip s={r.clientScore} short />}
             {r.possibleDuplicate && <DoublonFlag o={r} label={t('confirmation.dup')} />}
             {r.blacklisted && <span className="flag">{t('confirmation.blacklist')}</span>}

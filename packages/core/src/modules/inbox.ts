@@ -256,9 +256,6 @@ export async function tellGiven(ctx: Ctx, area: 'conf' | 'follow', given: Map<nu
   const bits = await orderBits(ctx.db, [...given.values()].flat());
   const names = await namesOf(ctx.db, [...given.keys(), ...(o.by ? [o.by] : [])]);
   const by = o.by ? names.get(o.by) ?? '' : '';
-  // Confirmation › « Bloquer jusqu'à l'appel » on: the new order already covers a plain agent's screen and rings
-  // (confblock.ts): his line stays quiet in the bell
-  const blocked = area === 'conf' ? await blockedAgents(ctx, [...given.keys()]) : new Set<number>();
   const url = area === 'conf' ? '#/confirmation/nouvelles' : '#/suivi/alertes';
   for (const [agent, ids] of given) {
     const list = ids.map((i) => bits.get(i)).filter((x): x is Bits => !!x);
@@ -268,7 +265,6 @@ export async function tellGiven(ctx: Ctx, area: 'conf' | 'follow', given: Map<nu
     if (selfOn(rule, selfRole))
       await tell(ctx, [agent], {
         kind,
-        silent: blocked.has(agent),
         count: list.length,
         orderId: one?.id ?? null,
         url,
@@ -299,17 +295,6 @@ export async function tellGiven(ctx: Ctx, area: 'conf' | 'follow', given: Map<nu
       }),
     });
   }
-}
-
-/** The store's plain confirmation agents among these, when « Bloquer jusqu'à l'appel » is on (confblock.ts › plainAgent). */
-async function blockedAgents(ctx: Ctx, ids: number[]): Promise<Set<number>> {
-  if (!ids.length || !(await getSetting(ctx.db, 'confBlock')).on) return new Set();
-  const rows = await ctx.db.query(
-    `SELECT id FROM profiles WHERE id = ANY($1) AND 'confirmation' = ANY(roles) AND agency_id IS NULL
-        AND NOT ('admin' = ANY(roles) OR 'agent_manager' = ANY(roles) OR 'vendeur' = ANY(roles))`,
-    [ids],
-  );
-  return new Set(rows.map((r: any) => num(r.id)));
 }
 
 /** Orders taken from their agent (a rotation, a manager): one line per person. `to`: who has each order now. */
@@ -672,7 +657,7 @@ export const inboxProcs = {
   'inbox.run': proc([], z.object({}), (ctx) => inboxRun(ctx)),
   /**
    * Management › Notifications (administrators): each kind's rule, who it can go to, Pilotix's defaults, the people who
-   * can be chosen, and « Bloquer jusqu'à l'appel » (the agent's new order on a blocked screen: set in Confirmation).
+   * can be chosen and the shop's calling hours.
    */
   'notify.get': proc([], z.object({}), async (ctx) => {
     const people = await ctx.db.query(`SELECT id, name, roles FROM profiles WHERE active AND agency_id IS NULL ORDER BY name`);
@@ -682,7 +667,6 @@ export const inboxProcs = {
       can: NOTIFY_CAN,
       defaults: DEFAULT_NOTIFY,
       people: people.map((p: any) => ({ id: num(p.id), name: String(p.name ?? '').trim(), roles: (p.roles ?? []) as string[] })),
-      block: !!(await getSetting(ctx.db, 'confBlock')).on,
       slots: calls.slots.map((s) => ({ from: s.from, to: s.to })),
     };
   }),

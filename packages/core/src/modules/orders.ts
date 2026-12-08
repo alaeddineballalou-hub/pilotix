@@ -1622,22 +1622,15 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
     const notify = await notifyContext(tx);
     const landing = await landingSettings(tx);
     for (const oid of input.ids) {
-      const cur = (await tx.query(`SELECT id, ref, customer_id, conf_status, follow_status, shipped_at, tracking, attempts, next_call_at, agent_id, conf_agency_id, phone, is_exchange, landing_id, conversation_id, commune, is_stopdesk, stopdesk_id,
-         CASE WHEN locked_until > now() AND locked_by <> $2 THEN (SELECT p.name FROM profiles p WHERE p.id = locked_by) END AS held_by
-         FROM orders WHERE id = $1 FOR UPDATE`, [oid, me]))[0];
+      const cur = (await tx.query(`SELECT id, ref, customer_id, conf_status, follow_status, shipped_at, tracking, attempts, next_call_at, agent_id, conf_agency_id, phone, is_exchange, landing_id, conversation_id, commune, is_stopdesk, stopdesk_id
+         FROM orders WHERE id = $1 FOR UPDATE`, [oid]))[0];
       if (!cur) continue;
-      // another agent has this order open (« Commande suivante » or opened from a list, 10 minutes): only he changes it
-      // (an admin or a manager can still act on it)
-      // an agent changes only his own orders — his manager gives them (an agent manager, the owner: any he sees; an
+      // no lock on an open order any more (owner, 8 Dec 2026: « each agent can see only his order and we remove the lock
+      // … agent manager can modify the order of his agent or reassign it »).
+      // An agent changes only his own orders — his manager gives them (an agent manager, the owner: any he sees; an
       // agency's agent: those its chief or a chef d'équipe gave him)
       if (!mayOverrideHold(ctx) && !agencyLead(ctx) && (cur.agent_id == null || num(cur.agent_id) !== me)) {
         const why = cur.agent_id == null ? `${cur.ref} : cette commande ne vous est pas donnée — votre manager vous la donne` : `${cur.ref} : cette commande est donnée à un autre agent`;
-        if (input.ids.length === 1) throw bad(why);
-        blocked.push({ id: oid, ref: cur.ref, reason: why });
-        continue;
-      }
-      if (cur.held_by != null && !mayOverrideHold(ctx) && !agencyLead(ctx)) {
-        const why = `${cur.ref} : ${cur.held_by || 'un autre agent'} est sur cette commande`;
         if (input.ids.length === 1) throw bad(why);
         blocked.push({ id: oid, ref: cur.ref, reason: why });
         continue;

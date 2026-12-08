@@ -156,3 +156,16 @@ test('« pas de réponse »: « Commande suivante » gives it again in the next 
   await db.query('UPDATE orders SET last_call_at = $2 WHERE id = $1', [id, new Date(start - 60_000).toISOString()]);
   assert.equal(await next(), id);
 });
+
+// Owner, 8 Dec 2026: « each agent can see only his order and we remove the lock … agent manager can modify the order of
+// his agent or reassign it ». An order open on his manager's screen no longer stops the agent it is given to.
+test('no lock: the agent still changes his own order while his manager has it open', async () => {
+  const samira = await as(EMAILS.conf);
+  const yacine = await as(EMAILS.manager);
+  const me = samira.session.profile.id;
+  const id = (await db.query(`SELECT id FROM orders WHERE conf_status = 'new' AND agent_id = $1 ORDER BY id LIMIT 1`, [me]))[0].id as number;
+  await db.query(`UPDATE orders SET locked_by = $2, locked_until = now() + interval '10 minutes' WHERE id = $1`, [id, yacine.session.profile.id]);
+  await call('orders.setConf', samira, { ids: [id], status: 'no_answer' });
+  assert.equal((await db.query('SELECT conf_status FROM orders WHERE id = $1', [id]))[0].conf_status, 'no_answer');
+  await db.query('UPDATE orders SET locked_by = NULL, locked_until = NULL WHERE id = $1', [id]);
+});

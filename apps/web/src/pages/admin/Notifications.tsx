@@ -66,7 +66,7 @@ export function NotificationsCfg({ kinds, embedded = false, folds = [] }: { kind
   const summary = (k: Kind) => {
     const r = rules[k];
     if (!r.on) return t('notifs.off');
-    const parts = r.who.map((w) => (k === 'order' && w === 'agent' && data.block ? t('notifs.shortBlock') : t(`notifs.short.${w}`)));
+    const parts = r.who.map((w) => t(`notifs.short.${w}`));
     if (r.people.length) parts.push(t('notifs.peopleN', { count: r.people.length }));
     return parts.length ? parts.join(' · ') : t('notifs.nobody');
   };
@@ -164,7 +164,6 @@ export function NotificationsCfg({ kinds, embedded = false, folds = [] }: { kind
               rule={rules[sel]}
               def={data.defaults[sel]}
               can={data.can[sel] as readonly Who[]}
-              block={data.block}
               people={data.people}
               names={names}
               changed={changed.includes(sel)}
@@ -214,7 +213,6 @@ function Detail(p: {
   rule: Rule;
   def: Rule;
   can: readonly Who[];
-  block: boolean;
   people: Data['people'];
   names: Map<number, string>;
   changed: boolean;
@@ -227,7 +225,6 @@ function Detail(p: {
   const [adding, setAdding] = useState('');
   const flip = (w: Who) => p.onEdit((x) => ({ ...x, who: x.who.includes(w) ? x.who.filter((y) => y !== w) : p.can.filter((y) => y === w || x.who.includes(y)) }));
   const roleDesc = (w: Who) => t(`notifs.roleDesc.${w}_${k}`, { defaultValue: t(`notifs.roleDesc.${w}`) });
-  const blocked = k === 'order' && p.block;
   const listen = () => {
     unlockAudio();
     window.setTimeout(() => bellSound(k as BellSound, LOUD.has(k)), 30);
@@ -267,31 +264,13 @@ function Detail(p: {
                 </span>
               </label>
               {on ? (
-                w === 'agent' && blocked ? (
-                  <span className="px-nt-how block" title={t('notifs.blockHint')}>
-                    <Icon name="lock" /> {t('notifs.how.block')}
-                  </span>
-                ) : (
-                  <span className="px-nt-how">{t('notifs.how.notif')}</span>
-                )
+                <span className="px-nt-how">{t('notifs.how.notif')}</span>
               ) : (
                 <span className="px-nt-not">{t('notifs.notGet')}</span>
               )}
             </div>
           );
         })}
-        {blocked && r.who.includes('agent') && (
-          <p className="px-nt-note">
-            <Icon name="lock" /> {t(p.folds.includes('appels') ? 'notifs.blockHintHere' : 'notifs.blockHint')}{' '}
-            {p.folds.includes('appels') ? (
-              <button type="button" className="px-nt-link" onClick={() => openFold('appels')}>
-                {t('notifs.blockOpenHere')}
-              </button>
-            ) : (
-              <a href="#/confirmation/reglages">{t('notifs.blockOpen')}</a>
-            )}
-          </p>
-        )}
         {k === 'depot' &&
           (p.folds.includes('alertes') ? (
             <p className="px-nt-note">
@@ -362,19 +341,9 @@ function Detail(p: {
         <section>
           <b className="px-nt-sh">{t('notifs.preview')}</b>
           <div className="px-nt-previews">
-            {selfShown &&
-              (blocked ? (
-                <div className="px-nt-pv">
-                  <small className="px-nt-pvw">{t(`notifs.role.${selfRole}`)}</small>
-                  <div className="px-nt-blockpv">
-                    <span>{t('notifs.how.block')}</span>
-                    <b>{t('notifs.blockPvT')}</b>
-                    <small>{t('notifs.blockPvB')}</small>
-                  </div>
-                </div>
-              ) : (
-                <Pop who={t(`notifs.role.${selfRole}`)} k={k} title={plain(t(`bell.sample.${k}.t`))} body={t(`bell.sample.${k}.b`)} />
-              ))}
+            {selfShown && (
+              <Pop who={t(`notifs.role.${selfRole}`)} k={k} title={plain(t(`bell.sample.${k}.t`))} body={t(`bell.sample.${k}.b`)} />
+            )}
             {others && <Pop who={t('notifs.pvOthers')} k={k} title={plain(t(`notifs.team.${k}.t`))} body={t(`notifs.team.${k}.b`)} />}
           </div>
         </section>

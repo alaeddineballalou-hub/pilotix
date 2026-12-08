@@ -86,24 +86,6 @@ test('a server with only the Firebase key still tells the app phone (and its tes
   assert.deepEqual(((await call('push.test', me, { endpoint: WEB })) as any).sent, false, 'no browser keys here');
 });
 
-test('« Bloquer jusqu’à l’appel »: the test ring reaches the app phone with `ring` and its one-time answer address', async () => {
-  const samira = await as(EMAILS.conf, both);
-  const yacine = await as(EMAILS.manager, both);
-  await call('confirmation.blockSet', yacine, { on: true });
-  app.length = 0;
-  const r: any = await call('confirmation.phoneTest', samira, { endpoint: APP });
-  assert.equal(r.sent, 1);
-  const p = app[app.length - 1].payload;
-  assert.equal(p.ring, true, 'the app rings its loud ring');
-  assert.equal(p.alarm, true);
-  assert.match(String(p.ack), /^https:\/\/pilotix\.test\/api\/push\/ack\/[a-f0-9]{32}$/);
-  // the app posts it back when the message arrives: the phone counts as ringing
-  const code = String(p.ack).split('/').pop();
-  assert.equal(((await call('push.ack', await as(EMAILS.admin), { code })) as any).ok, true);
-  assert.ok((await rowOf(APP)).ack_at, 'heard back from the phone');
-  await setSetting(db, 'confBlock', { on: false, by: null, at: null });
-});
-
 test('an app phone Firebase says is gone is forgotten; the browser stays', async () => {
   const me = await as(EMAILS.conf, both);
   gone.add(TOKEN);

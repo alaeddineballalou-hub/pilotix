@@ -483,8 +483,6 @@ class DemoBackend implements Backend {
         if (import.meta.env.VITE_DEMO_ONLY === '1') await core.seedPos(db);
         // and Rendez-vous turned on: a training's three sessions and their bookings (the designs of 24 Nov 2026)
         if (import.meta.env.VITE_DEMO_ONLY === '1') await core.seedRdv(db);
-        // the preview opened in Claude: « Bloquer jusqu'à l'appel » on, Rania has two new orders to call (her « Essayer » link)
-        if (import.meta.env.VITE_DEMO_ONLY === '1') await core.seedBlockDemo(db);
         // the demo database is rebuilt on every reload: put back the column presets and screen choices kept in this browser
         await core.demoRestore(db, store.json<import('@pilotix/core').DemoKeep | null>('demo-keep', null)).catch(() => {});
         return { core, db, t };

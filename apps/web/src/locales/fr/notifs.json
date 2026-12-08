@@ -18,7 +18,6 @@
   "off": "Éteinte",
   "offNote": "Éteinte : personne ne la reçoit.",
   "nobody": "Personne",
-  "shortBlock": "Agent (écran bloqué)",
   "short": {
     "agent": "Agent",
     "suivi": "Suivi",
@@ -78,14 +77,9 @@
     "depot": "L’équipe du dépôt"
   },
   "how": {
-    "notif": "Notification",
-    "block": "Écran bloqué"
+    "notif": "Notification"
   },
   "notGet": "Ne la reçoit pas",
-  "blockHint": "L’écran bloqué de l’agent se règle dans Confirmation (« Bloquer jusqu’à l’appel »).",
-  "blockOpen": "Ouvrir Confirmation",
-  "blockHintHere": "L’écran bloqué de l’agent se règle dans « Appels » (« Bloquer jusqu’à l’appel »).",
-  "blockOpenHere": "Ouvrir « Appels »",
   "depotNote": "Les alertes rouges du dépôt (une commande changée ou annulée au dépôt) se règlent dans Dépôt › Réglages.",
   "depotNoteHere": "Les alertes rouges du dépôt (une commande changée ou annulée au dépôt) se règlent dans « Alertes dépôt ».",
   "depotOpenHere": "Ouvrir « Alertes dépôt »",
@@ -121,8 +115,6 @@
   },
   "preview": "Aperçu",
   "pvOthers": "Les autres (manager, propriétaires, dépôt…)",
-  "blockPvT": "Nouvelle commande à appeler",
-  "blockPvB": "Amina B. · Poussette · Alger",
   "team": {
     "order": {
       "t": "Nouvelle commande",

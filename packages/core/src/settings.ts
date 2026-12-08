@@ -162,19 +162,10 @@ export interface SettingsMap {
   /** Dépôt alerts (an order still in the depot was changed or cancelled): who gets them; [] = every depot agent */
   depotAlerts: { to: number[] };
   /**
-   * Confirmation › « Bloquer jusqu'à l'appel » (modules/confblock.ts): a new order given to a plain agent covers his whole
-   * Pilotix and rings until he calls and saves a result. Switched on or off by the managers only; off in a new shop.
-   */
-  confBlock: { on: boolean; by: string | null; at: string | null };
-  /** The notifications already sent for the new orders still waiting (order id → its agent, when, how many): kept only while they wait */
-  confRings: Record<string, { a: number; at: number; n: number }>;
-  /**
    * « C'est l'heure d'appeler » (inbox.ts › dueRun): the start of the last call slot whose tries were told (one line per
    * agent at the start of each slot), and the agency agents' callbacks already told (tag → when), kept a few hours.
    */
   dueRings: { slot: number; calls: Record<string, number> };
-  /** « Bloquer jusqu'à l'appel »: each agent's shift (profile id → minutes after midnight, Algiers), typed by the managers */
-  confShifts: Record<string, { from: number; to: number }>;
   /**
    * Management › Notifications (modules/inbox.ts › notifyRules): Pilotix's own notifications in the bell — each kind
    * on or off, who gets it (the order's people by their role, the managers, the owners, the depot, chosen people) and
@@ -330,10 +321,7 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   goals: { monthlyRevenue: 3_000_000 },
   caisses: { bankHidden: false },
   depotAlerts: { to: [] },
-  confBlock: { on: false, by: null, at: null },
-  confRings: {},
   dueRings: { slot: 0, calls: {} },
-  confShifts: {},
   agencyNotify: {},
   agencyNotifyPeople: {},
   agencyRules: {},

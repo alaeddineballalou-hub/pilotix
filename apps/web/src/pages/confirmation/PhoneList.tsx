@@ -6,7 +6,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { LastCallCell } from '../../ui/LastCallCell';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { HeldChip } from './hold';
 import { DoublonFlag } from '../../ui/doublon';
 import { da, when, wilayaName } from '../../lib/format';
 import { namesOf } from '../../lib/items';
@@ -209,7 +208,6 @@ export function PhoneCards({ rows, empty, onOpen, pick, showAgent, rowKey, edit,
                 <div className="pxp-main">
                   <div className="pxp-top">
                     <b className="pxp-name">{o.customerName}</b>
-                    <HeldChip o={o} />
                     {o.possibleDuplicate && <DoublonFlag o={o} label={t('confirmation.dup')} />}
                     {o.deadline && <Countdown d={o.deadline} short />}
                   </div>

@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-921 actions: 105 for every logged-in person, 275 for the administrator only, 541 for some roles; 423 ask a right.
+914 actions: 105 for every logged-in person, 274 for the administrator only, 535 for some roles; 423 ask a right.
 
 ## Actions
 
@@ -306,9 +306,6 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `confirmation.addColPreset` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.banner` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.block` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
-| `confirmation.blockGet` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
-| `confirmation.blockSet` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
-| `confirmation.blocking` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.catalog` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.colActive` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `confirmation.colPresets` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
@@ -333,16 +330,12 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `confirmation.nouvelles` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | depends on the call |
 | `confirmation.overview` | ✓ | ✓ |  |  |  |  |  |  |  | `tab:dashboard/confirmation` |
 | `confirmation.period` | ✓ | ✓ |  |  |  |  |  |  |  | `tab:dashboard/confirmation` |
-| `confirmation.phoneHeard` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
-| `confirmation.phoneTest` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.photoShare` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `act:conf.photos` |
 | `confirmation.photoThumbs` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
-| `confirmation.pushRun` |  |  |  |  |  |  |  |  |  | — |
 | `confirmation.release` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.riskStats` | ✓ | ✓ |  |  |  |  |  |  |  | `tab:dashboard/confirmation` |
 | `confirmation.setColActive` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `confirmation.setTry` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
-| `confirmation.shiftSet` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.thumbs` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `coverage.refresh` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `coverage.refreshDesks` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |

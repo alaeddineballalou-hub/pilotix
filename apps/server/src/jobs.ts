@@ -116,7 +116,6 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       return r;
     }
     if (name === 'depot-push') return call('depot.pushRun');
-    if (name === 'conf-push') return call('confirmation.pushRun');
     if (name === 'noanswer-sweep') {
       const r: any = await call('confirmation.noAnswerSweep');
       if (r?.cancelled) new Logger('No answer').log(`${tag} ${r.cancelled} order(s) over the shop's limit cancelled: ${r.refs.slice(0, 20).join(', ')}`);
@@ -312,8 +311,13 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     await this.queue.add('auto-run', {}, { repeat: { every: 60_000 }, jobId: 'auto-run', removeOnComplete: 20, removeOnFail: 50 });
     // dépôt alerts: the phones of the people who get them ring again until they open the app
     await this.queue.add('depot-push', {}, { repeat: { every: 30_000 }, jobId: 'depot-push', removeOnComplete: 20, removeOnFail: 50 });
-    // Confirmation › « Bloquer jusqu'à l'appel »: a new order waiting rings the agent's devices (then every 5 minutes)
-    await this.queue.add('conf-push', {}, { repeat: { every: 30_000 }, jobId: 'conf-push', removeOnComplete: 20, removeOnFail: 50 });
+    // Confirmation › « Bloquer jusqu'à l'appel » is gone (owner, 8 Dec 2026: « remove it too yes »): Redis keeps its old
+    // repeat timer, removed here
+    try {
+      for (const r of await this.queue.getRepeatableJobs()) if (r.name === 'conf-push') await this.queue.removeRepeatableByKey(r.key);
+    } catch (e) {
+      this.log.warn(`conf-push: old timer not removed (${(e as Error).message})`);
+    }
     await this.queue.add('coverage-refresh', {}, { repeat: { pattern: '20 2 * * *', tz: 'Africa/Algiers' }, jobId: 'coverage-refresh', removeOnComplete: 20, removeOnFail: 50 });
     await this.queue.add('communes-guard', {}, { repeat: { pattern: '40 2 * * *', tz: 'Africa/Algiers' }, jobId: 'communes-guard', removeOnComplete: 20, removeOnFail: 50 });
     await this.queue.add('desks-refresh', {}, { repeat: { pattern: '13 * * * *' }, jobId: 'desks-refresh', removeOnComplete: 20, removeOnFail: 50 });

@@ -18,7 +18,6 @@ import { CustomerMessagesCard } from '../admin/CustomerMessages';
 import { NotificationsCfg } from '../admin/Notifications';
 import { CaseSwitches, CONF_KINDS, useCasesOn } from '../notify/CaseSwitches';
 import { Automations } from '../notify/Automations';
-import { BlockSwitch } from './BlockSwitch';
 
 /** Confirmation's notifications in the bell: a new order, a call-back, an order taken away, an order cancelled. */
 const CONF_NOTIFS = ['order', 'callback', 'taken', 'cancelled'] as const;
@@ -29,7 +28,6 @@ export function ConfSettings() {
   const admin = !!session?.isAdmin;
   const affect = admin || !!session?.profile.canAffect;
   // what each folded card says (the same answers the cards use inside: nothing is asked twice)
-  const block = useRpc('confirmation.blockGet', {}, { staleTime: 30_000 });
   const assign = useRpc('assign.get', {}, { enabled: affect, staleTime: 30_000 });
   const pay = useRpc('admin.pay.get', {}, { enabled: admin });
   const msgs = useCasesOn(CONF_KINDS, admin);
@@ -37,14 +35,11 @@ export function ConfSettings() {
   const st = useRpc('admin.statuses.get', {}, { enabled: admin });
   // its four notifications in the bell (they were only in Management › Notifications)
   const nt = useRpc('notify.get', {}, { enabled: admin });
-  const canBlock = !!block.data?.canSwitch;
-  if (!admin && block.isLoading) return <Loading />;
 
   const mode = assign.data?.cfg.conf.mode;
   const calls = pay.data?.calls;
   const callsState = [
     calls ? t(calls.cancelAfterNoAnswer ? 'confirmation.cfg.appels.s' : 'confirmation.cfg.appels.s0', { first: calls.firstMinutes, n: calls.cancelAfterNoAnswer }) : '',
-    block.data?.on ? t('confirmation.cfg.appels.block') : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -59,10 +54,9 @@ export function ConfSettings() {
           <Affectation areas={['conf']} embedded />
         </Fold>
       )}
-      {(admin || canBlock) && (
+      {admin && (
         <Fold id="appels" icon="phone" title={t('confirmation.cfg.appels.t')} desc={t('confirmation.cfg.appels.d')} state={callsState || null}>
-          {admin && <CallsForm />}
-          <BlockSwitch />
+          <CallsForm />
         </Fold>
       )}
       {admin && (

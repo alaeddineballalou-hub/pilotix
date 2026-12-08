@@ -73,7 +73,7 @@ export async function ringBell(ctx: Ctx, people: readonly number[], make: (lang:
 export function kindOfTag(tag: unknown): BellKind {
   const t = typeof tag === 'string' ? tag : '';
   if (t.startsWith('depot-') || t === 'private-backup') return 'depot';
-  // a livreur's new parcels (livreur.ts), a new order to call (« Bloquer jusqu'à l'appel »: confblock.ts)
+  // a livreur's new parcels (livreur.ts); « conf-new- »: the old « Bloquer jusqu'à l'appel » rings still in the phones
   if (t.startsWith('assigned-') || t.startsWith('conf-new-')) return 'order';
   return 'info';
 }
