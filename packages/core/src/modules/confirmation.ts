@@ -1154,7 +1154,7 @@ export const CfInput = KfInput.extend({
  * opens the orders counted… and why »), and the boxes each one is split into: why an order was lost (Terminé ›
  * Annulé's types), where a confirmed one is, how far a pending one got.
  */
-export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'noUpsell', 'notDelivered', 'notFinal'] as const;
+export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'noUpsell', 'notDelivered', 'notFinal', 'final'] as const;
 export type CfSet = (typeof CF_SETS)[number];
 // A rate opens the orders that pull it down (the owner's answer « a », 2 Dec 2026): Qualité → the bad leads, Taux conf.
 // → the clean leads not confirmed, Upsell → the confirmed without one, Taux livr. → the parcels gone and not delivered,
@@ -1173,14 +1173,17 @@ export const CF_KINDS: Record<CfSet, readonly string[]> = {
   noUpsell: [],
   notDelivered: ['road', 'back'],
   notFinal: ['client', 'cart', 'pending', 'depot', 'road', 'back', 'cancelled'],
+  // Taux final's bubble (the owner, 8 Dec 2026, his « 3 » then « okk »): every clean lead and where it is now — livré,
+  // en route, en préparation (not out of the depot yet: no company took it), en confirmation, annulé
+  final: ['delivered', 'road', 'depot', 'pending', 'client', 'cart', 'back', 'cancelled'],
 };
 export const CfOrdersInput = CfInput.extend({
   /** a line of the table, by its key (u12 an agent, t3 a team, a2 an agency, p40 a product, none), or every line (all) */
   line: z.string().max(40).default('all'),
   /** the number pressed */
   set: z.enum(CF_SETS),
-  /** one of its boxes (CF_KINDS), or all of them */
-  kind: z.string().max(20).optional(),
+  /** one of its boxes (CF_KINDS), or several joined by « , » (Taux final's « Annulé »), or all of them */
+  kind: z.string().max(80).optional(),
   offset: z.number().int().min(0).max(100_000).default(0),
   // (2000: « Voir plus » reaches the whole list; « Tous les vendeurs » asks each seller for its first ones up to the
   // page asked, fanout.ts › CFO_FAN)
@@ -1205,7 +1208,7 @@ async function cfLeads(ctx: Ctx, i: z.infer<typeof CfInput>) {
   const ownA = AP ? agencyOf(ctx) : null;
   const pid = (aid: number | null) => (aid === null ? null : AP ? (AP.get(aid) ?? null) : aid);
   const rows = await ctx.db.query(
-    `SELECT id, conf_status, follow_status, agent_id, conf_agency_id, has_upsell, came, attempts, created_at FROM sales WHERE ${periodSql(i.basis, 'sales')}${statsSql(ctx, 'sales')}`,
+    `SELECT id, conf_status, follow_status, taken_at, agent_id, conf_agency_id, has_upsell, came, attempts, created_at FROM sales WHERE ${periodSql(i.basis, 'sales')}${statsSql(ctx, 'sales')}`,
     [isoT(R.a), isoT(R.b)],
   );
   let O = rows
@@ -1214,6 +1217,8 @@ async function cfLeads(ctx: Ctx, i: z.infer<typeof CfInput>) {
       id: num(o.id),
       status: String(o.conf_status),
       follow: (o.follow_status ?? null) as string | null,
+      // the delivery company took the parcel (a dispatched one it has not taken is still in the depot)
+      taken: !!o.taken_at,
       agentId: numOrNull(o.agent_id),
       agencyId: numOrNull(o.conf_agency_id),
       up: !!o.has_upsell,
@@ -1390,16 +1395,20 @@ const CF_IN: Record<CfSet, (o: { lead: Lead; fake: boolean; up: boolean; follow:
   notDelivered: (o) => o.lead === 'confirmed' && shippedOf(o.follow) && !deliveredOf(o.follow),
   // qualified − delivered
   notFinal: (o) => o.lead === 'refused' || o.lead === 'pending' || (o.lead === 'confirmed' && !deliveredOf(o.follow)),
+  // every clean lead (as qualified), split by where it is now
+  final: (o) => o.lead === 'confirmed' || o.lead === 'refused' || o.lead === 'pending',
 };
 
 /** The box of a lead in the number pressed (CF_KINDS). */
-function cfKind(set: CfSet, o: { lead: Lead; fake: boolean; status: string; note: string | null; came: string | null; follow: string | null; attempts: number }): string {
+function cfKind(set: CfSet, o: { lead: Lead; fake: boolean; status: string; note: string | null; came: string | null; follow: string | null; taken?: boolean; attempts: number }): string {
   if (set === 'noUpsell') return '';
   if (set === 'leads') return o.lead === 'confirmed' ? 'confirmed' : o.lead === 'pending' ? 'pending' : o.fake ? 'fake' : 'cancelled';
   if (o.lead === 'confirmed') {
     if (set === 'qualified') return 'confirmed';
     const f = o.follow;
     if (f === null) return 'depot';
+    // Taux final: « En préparation » = not out of the depot yet, as Confirmées counts it (NOT_SENT)
+    if (set === 'final' && f === 'shipped' && !o.taken) return 'depot';
     return OK.includes(f) ? 'delivered' : BACK.includes(f) ? 'back' : ROUTE.includes(f) ? 'road' : f === 'cancelled' ? 'cancelled' : 'depot';
   }
   if (o.lead === 'pending') return set === 'pending' ? (o.attempts <= 0 ? 'new' : o.attempts >= 3 ? 't3' : `t${o.attempts}`) : 'pending';
@@ -1426,7 +1435,8 @@ async function confirmeesOrders(ctx: Ctx, i: z.infer<typeof CfOrdersInput>) {
   const K = new Map(xs.map((o) => [o.id, cfKind(i.set, o)]));
   const boxes = new Map<string, number>();
   for (const k of K.values()) boxes.set(k, (boxes.get(k) ?? 0) + 1);
-  const pick = i.kind ? xs.filter((o) => K.get(o.id) === i.kind) : xs;
+  const want = i.kind ? new Set(i.kind.split(',')) : null;
+  const pick = want ? xs.filter((o) => want.has(K.get(o.id)!)) : xs;
   // newest first: by the day its confirmation changed (« changement de statut ») or it came in (« date de création »)
   const when = (o: (typeof xs)[number]) => (i.basis === 'updated' ? (o.at ?? o.created) : o.created);
   pick.sort((a, b) => Date.parse(when(b)) - Date.parse(when(a)) || b.id - a.id);

@@ -179,10 +179,10 @@ test('Confirmées › Statistiques: the « Fake » column, and every number open
   const now = Date.now();
   const KF30 = { per: '30', basis: 'updated' } as const;
   await assert.rejects(call('confirmation.confirmeesOrders', await at(EMAILS.conf, now), { ...KF30, set: 'leads' }), /Accès refusé/);
-  const SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'noUpsell', 'notDelivered', 'notFinal'] as const;
+  const SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'noUpsell', 'notDelivered', 'notFinal', 'final'] as const;
   // a rate opens what pulls it down (the owner's « a »): Qualité, Taux conf., Upsell, Taux livr., Taux final
   const want = (r: any, set: (typeof SETS)[number]) =>
-    ({ bad: r.leads - r.qualified, notConfirmed: r.qualified - r.confirmed, noUpsell: r.confirmed - r.upsell, notDelivered: r.shipped - r.delivered, notFinal: r.qualified - r.delivered } as Record<string, number>)[set] ?? r[set];
+    ({ bad: r.leads - r.qualified, notConfirmed: r.qualified - r.confirmed, noUpsell: r.confirmed - r.upsell, notDelivered: r.shipped - r.delivered, notFinal: r.qualified - r.delivered, final: r.qualified } as Record<string, number>)[set] ?? r[set];
   for (const who of ['vendeur', 'manager'] as const) {
     const ctx = await at(EMAILS[who], now);
     for (const by of ['people', 'product'] as const) {
@@ -206,6 +206,14 @@ test('Confirmées › Statistiques: the « Fake » column, and every number open
           if (set === 'cancelled') assert.ok(!o.boxes.some((b: any) => b.k === 'fake'), 'no « Fake » box in « Annulées »');
           if (set === 'pending' || set === 'confirmed' || set === 'noUpsell' || set === 'notDelivered') for (const r of o.rows) assert.equal(r.lost, null);
           if (set === 'bad') for (const r of o.rows) assert.ok(['fake', 'noAnswer', 'duplicate'].includes(r.lost?.type), 'a bad lead is a fake, a no-answer or a duplicate');
+          // Taux final's bubble (8 Dec 2026): every clean lead, its « Livré » box is the table's delivered
+          if (set === 'final') assert.equal(o.boxes.find((b: any) => b.k === 'delivered')?.n ?? 0, line.delivered, `${who} ${line.key}: Livré is the delivered`);
+          // several boxes at once (Taux final's « Annulé »): their orders together
+          if (set === 'final' && o.boxes.length > 1) {
+            const two = o.boxes.slice(0, 2);
+            const both: any = await call('confirmation.confirmeesOrders', ctx, { ...KF30, by, line: line.key, set, kind: two.map((b: any) => b.k).join(','), limit: 100 });
+            assert.equal(both.count, two[0].n + two[1].n);
+          }
           // a box (« Client annule », « Fake »…): only its orders, as many as it says
           const b = o.boxes[0];
           if (b) {

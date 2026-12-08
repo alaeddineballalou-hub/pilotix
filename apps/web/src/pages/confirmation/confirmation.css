@@ -308,6 +308,22 @@ html[data-theme="dark"] .px-sx-rs-row .bk { background: var(--line); }
 .px-sx-peek .li small { flex: none; color: var(--muted); font-size: 12px; }
 .px-sx-peek .go { all: unset; box-sizing: border-box; display: block; width: 100%; margin-top: 12px; padding: 11px 16px; border-radius: 999px; background: var(--c-accent-grad); color: var(--c-on-accent); font-size: 14px; font-weight: 700; text-align: center; cursor: pointer; }
 .px-sx-peek .go:focus-visible { outline: 2px solid var(--c-on-accent); outline-offset: 2px; }
+/* Taux final's bubble (the owner, 8 Dec 2026, design 3): the clean leads in 5 boxes, each opens its orders */
+.px-sx-fin { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+.px-sx-fin .all { grid-column: span 2; padding: 8px 10px; border-radius: 12px; background: rgb(127 127 127 / .1); text-align: center; }
+.px-sx-fin .all .ok { color: var(--c-ok-ink); }
+.px-sx-fin button { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 6px; border-radius: 12px; text-align: center; cursor: pointer; transition: transform .12s, box-shadow .12s; }
+.px-sx-fin button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 0 0 1.5px currentColor; }
+.px-sx-fin button:focus-visible { box-shadow: 0 0 0 2px currentColor; }
+.px-sx-fin button:disabled { cursor: default; opacity: .55; }
+.px-sx-fin button b { font-size: 17px; }
+.px-sx-fin button small { font-size: 11px; opacity: .85; }
+.px-sx-fin .wide { grid-column: span 2; }
+.px-sx-fin .ok { background: var(--c-ok-tint); color: var(--c-ok-ink); }
+.px-sx-fin .wn { background: var(--c-warn-tint); color: var(--c-warn-ink); }
+.px-sx-fin .pr { background: var(--c-mk-tint); color: var(--c-mk-ink); }
+.px-sx-fin .off { background: rgb(127 127 127 / .1); color: var(--c-muted); }
+.px-sx-fin .bad { background: var(--c-bad-tint); color: var(--c-bad-ink); }
 .px-sx-peek .wait { display: grid; gap: 8px; margin: 4px 0; }
 .px-sx-peek .wait i { height: 12px; border-radius: 6px; background: var(--sky-soft, #F1EEE9); animation: px-cfo-pulse 1.2s ease-in-out infinite; }
 .px-sx-peek .wait i:nth-child(2) { width: 80%; }

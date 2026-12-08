@@ -1531,6 +1531,7 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
       noUpsell: r.confirmed - r.upsell,
       notDelivered: r.shipped - r.delivered,
       notFinal: r.qualified - r.delivered,
+      final: r.qualified,
     },
   });
   const rate = (ln: CfLine, set: CfSet, k: (typeof cols)[number], p: number | null) => drill.num(ln, set, pctTxt(p), { what: head(k), v: pctTxt(p) });
@@ -1558,7 +1559,7 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
       <td key="t" className="num ltr" data-l={head('cTaux')}>{rate(ln, 'notConfirmed', 'cTaux', cfConf(r))}</td>,
       <td key="u" className={`num ltr${bad(u !== null && tu !== null && tu > 0 && u < tu / 2)}`} data-l={head('cUpsell')}>{rate(ln, 'noUpsell', 'cUpsell', u)}</td>,
       <td key="l" className={`num ltr${bad(l !== null && tl !== null && l <= tl - 10)}`} data-l={head('cLivr')}>{rate(ln, 'notDelivered', 'cLivr', l)}</td>,
-      <td key="f" className="num ltr" data-l={head('cFinal')}>{rate(ln, 'notFinal', 'cFinal', cfFinal(r))}</td>,
+      <td key="f" className="num ltr" data-l={head('cFinal')}>{rate(ln, 'final', 'cFinal', cfFinal(r))}</td>,
     ];
   };
   const name = (r: Cf['table'][number]) => (r.kind === 'none' ? t(D.director && people ? 'confirmation.cfs.noTeam' : 'confirmation.cfs.noAgent') : r.name);

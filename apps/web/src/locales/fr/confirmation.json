@@ -1336,7 +1336,8 @@
       "notConfirmed": "Pas confirmées",
       "noUpsell": "Sans upsell",
       "notDelivered": "Parties, pas livrées",
-      "notFinal": "Propres, pas livrées"
+      "notFinal": "Propres, pas livrées",
+      "final": "Leads qualifiés"
     },
     "fix": {
       "title": "Changer le motif",
@@ -1352,6 +1353,17 @@
       "save": "Enregistrer",
       "done": "{{ref}} : motif changé en « {{v}} »",
       "tap": "Changer le motif de {{ref}} (maintenant : {{v}})"
+    },
+    "fin": {
+      "total": "Leads qualifiés",
+      "delivered": "Livré",
+      "road": "En route",
+      "depot": "En préparation",
+      "depotSub": "pas encore sortie",
+      "pending": "En confirmation",
+      "pendingSub": "pas encore confirmée",
+      "lost": "Annulé",
+      "lostSub": "{{before}} au téléphone · {{after}} après confirmation"
     }
   },
   "dupw": {

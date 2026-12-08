@@ -1336,7 +1336,8 @@
       "notConfirmed": "Not confirmed",
       "noUpsell": "No upsell",
       "notDelivered": "Gone, not delivered",
-      "notFinal": "Clean, not delivered"
+      "notFinal": "Clean, not delivered",
+      "final": "Qualified leads"
     },
     "fix": {
       "title": "Change the reason",
@@ -1352,6 +1353,17 @@
       "save": "Save",
       "done": "{{ref}}: reason changed to « {{v}} »",
       "tap": "Change the reason of {{ref}} (now: {{v}})"
+    },
+    "fin": {
+      "total": "Qualified leads",
+      "delivered": "Delivered",
+      "road": "On the road",
+      "depot": "Being prepared",
+      "depotSub": "not out yet",
+      "pending": "Being confirmed",
+      "pendingSub": "not confirmed yet",
+      "lost": "Cancelled",
+      "lostSub": "{{before}} on the phone · {{after}} after confirmation"
     }
   },
   "dupw": {

@@ -32,7 +32,17 @@ import '../orders/phone.css';
 /** the numbers of a line, a tab each in the window */
 export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending'] as const;
 /** what pulls each rate down (the owner's answer « a », 2 Dec 2026): Qualité, Taux conf., Upsell, Taux livr., Taux final */
-export const RATE_SETS = ['bad', 'notConfirmed', 'noUpsell', 'notDelivered', 'notFinal'] as const;
+export const RATE_SETS = ['bad', 'notConfirmed', 'noUpsell', 'notDelivered', 'notFinal', 'final'] as const;
+// Taux final's bubble (the owner, 8 Dec 2026, design « 3 »): every clean lead in 5 boxes, each opens its orders
+const LOST_KINDS = ['client', 'cart', 'back', 'cancelled'];
+const FIN_BOXES = [
+  { id: 'delivered', ks: ['delivered'], cls: 'ok' },
+  { id: 'road', ks: ['road'], cls: 'wn' },
+  { id: 'depot', ks: ['depot'], cls: 'pr', sub: 'depotSub' },
+  { id: 'pending', ks: ['pending'], cls: 'off', sub: 'pendingSub' },
+  { id: 'lost', ks: LOST_KINDS, cls: 'bad', wide: true },
+] as const;
+const FIN_TONE: Record<(typeof FIN_BOXES)[number]['id'], CounterTone> = { delivered: 'ok', road: 'soon', depot: 'info', pending: 'off', lost: 'late' };
 export type CfSet = (typeof CF_SETS)[number] | (typeof RATE_SETS)[number];
 /** the header word of each number's column */
 const SET_COL: Record<(typeof CF_SETS)[number], string> = { leads: 'cLeads', qualified: 'cQualified', confirmed: 'cConfirmed', cancelled: 'cCancelled', fake: 'cFake', pending: 'cPending' };
@@ -147,7 +157,7 @@ type Fixing = { r: Row; seller: Seller | null; el: HTMLElement };
 export function useCfDrill(base: Base, sub: string) {
   const { t } = useTranslation();
   const [peek, setPeek] = useState<{ line: CfLine; set: CfSet; el: HTMLElement; rate?: CfRate } | null>(null);
-  const [open, setOpen] = useState<{ line: CfLine; set: CfSet } | null>(null);
+  const [open, setOpen] = useState<{ line: CfLine; set: CfSet; kind?: string | null } | null>(null);
   const timer = useRef<number>();
   // each line as the table shows it now (it refreshes every minute): the bubble and the window read their numbers here
   const lines = useRef(new Map<string, CfLine>());
@@ -206,14 +216,14 @@ export function useCfDrill(base: Base, sub: string) {
           rate={peek.rate}
           onEnter={() => window.clearTimeout(timer.current)}
           onLeave={() => later(() => setPeek(null), 220)}
-          onAll={() => {
+          onAll={(kind) => {
             setPeek(null);
-            setOpen({ line: peek.line, set: peek.set });
+            setOpen({ line: peek.line, set: peek.set, kind: kind ?? null });
           }}
           onClose={() => setPeek(null)}
         />
       )}
-      {open && <Window base={base} sub={sub} line={live(open.line)} set={open.set} onClose={() => setOpen(null)} />}
+      {open && <Window base={base} sub={sub} line={live(open.line)} set={open.set} kind={open.kind ?? null} onClose={() => setOpen(null)} />}
     </>
   );
   return { num, layer };
@@ -234,7 +244,7 @@ function useCanHover() {
 }
 
 /** The bubble: why in short (the boxes as bars), the 3 latest orders, then « Voir les N commandes ». */
-function Peek({ base, sub, line, set, el, rate, onEnter, onLeave, onAll, onClose }: { base: Base; sub: string; line: CfLine; set: CfSet; el: HTMLElement; rate?: CfRate; onEnter: () => void; onLeave: () => void; onAll: () => void; onClose: () => void }) {
+function Peek({ base, sub, line, set, el, rate, onEnter, onLeave, onAll, onClose }: { base: Base; sub: string; line: CfLine; set: CfSet; el: HTMLElement; rate?: CfRate; onEnter: () => void; onLeave: () => void; onAll: (kind?: string) => void; onClose: () => void }) {
   const { t } = useTranslation();
   const { q, seller } = useOrders(base, line.key, set, 3);
   const D = q.data;
@@ -271,7 +281,7 @@ function Peek({ base, sub, line, set, el, rate, onEnter, onLeave, onAll, onClose
         <b className="ltr">{n(total)}</b>
       </div>
       <small className="sub">{sub}</small>
-      {rate && <p className="down">{t('confirmation.cfo.down', { what: rate.what, v: rate.v })}</p>}
+      {rate && set !== 'final' && <p className="down">{t('confirmation.cfo.down', { what: rate.what, v: rate.v })}</p>}
       {q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : !D ? (
@@ -282,7 +292,8 @@ function Peek({ base, sub, line, set, el, rate, onEnter, onLeave, onAll, onClose
         </div>
       ) : (
         <>
-          {D.boxes.length > 0 && (
+          {set === 'final' && <FinalBoxes boxes={D.boxes} total={D.total} rate={rate?.v} onPick={onAll} />}
+          {set !== 'final' && D.boxes.length > 0 && (
             <div className="bars">
               {D.boxes.map((b) => (
                 <div key={b.k} className="bar">
@@ -295,7 +306,7 @@ function Peek({ base, sub, line, set, el, rate, onEnter, onLeave, onAll, onClose
               ))}
             </div>
           )}
-          {D.rows.length > 0 && (
+          {set !== 'final' && D.rows.length > 0 && (
             <>
               <div className="lt">{t('confirmation.cfo.last')}</div>
               {(D.rows as Row[]).map((r) => (
@@ -324,7 +335,7 @@ function Peek({ base, sub, line, set, el, rate, onEnter, onLeave, onAll, onClose
               ))}
             </>
           )}
-          <button type="button" className="go" onClick={onAll}>
+          <button type="button" className="go" onClick={() => onAll()}>
             {t('confirmation.cfo.seeAll', { count: total })} ›
           </button>
         </>
@@ -334,11 +345,43 @@ function Peek({ base, sub, line, set, el, rate, onEnter, onLeave, onAll, onClose
   );
 }
 
+/** Taux final's 5 boxes (design 3): Livré, En route, En préparation, En confirmation, Annulé — a press opens its orders. */
+function FinalBoxes({ boxes, total, rate, onPick }: { boxes: { k: string; n: number }[]; total: number; rate?: string; onPick: (kind: string) => void }) {
+  const { t } = useTranslation();
+  const of = (ks: readonly string[]) => boxes.filter((b) => ks.includes(b.k)).reduce((s, b) => s + b.n, 0);
+  const before = of(['client', 'cart']);
+  const after = of(['back', 'cancelled']);
+  return (
+    <div className="px-sx-fin">
+      <div className="all">
+        {t('confirmation.cfo.fin.total')} <b className="ltr">{n(total)}</b>
+        {rate && (
+          <>
+            {' · '}
+            <b className="ltr ok">{rate}</b>
+          </>
+        )}
+      </div>
+      {FIN_BOXES.map((x) => {
+        const v = of(x.ks);
+        return (
+          <button key={x.id} type="button" className={`${x.cls}${'wide' in x ? ' wide' : ''}`} disabled={!v} onClick={() => onPick(x.ks.join(','))}>
+            <span dir="auto">{t(`confirmation.cfo.fin.${x.id}`)}</span>
+            <b className="ltr">{n(v)}</b>
+            {'sub' in x && <small dir="auto">{t(`confirmation.cfo.fin.${x.sub}`)}</small>}
+            {x.id === 'lost' && v > 0 && <small dir="auto">{t('confirmation.cfo.fin.lostSub', { before: n(before), after: n(after) })}</small>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** The window: a tab per number of the line, the boxes of the number (a filter each), and its orders, each with why. */
-function Window({ base, sub, line, set: first, onClose }: { base: Base; sub: string; line: CfLine; set: CfSet; onClose: () => void }) {
+function Window({ base, sub, line, set: first, kind: kind0 = null, onClose }: { base: Base; sub: string; line: CfLine; set: CfSet; kind?: string | null; onClose: () => void }) {
   const { t } = useTranslation();
   const [set, setSet] = useState<CfSet>(first);
-  const [kind, setKind] = useState<string | null>(null);
+  const [kind, setKind] = useState<string | null>(kind0);
   const [limit, setLimit] = useState(30);
   const { q, seller } = useOrders(base, line.key, set, limit, kind);
   const D = q.data;
@@ -389,7 +432,17 @@ function Window({ base, sub, line, set: first, onClose }: { base: Base; sub: str
         <Loading />
       ) : (
         <>
-          {D.boxes.length > 1 && <Counters className="px-cfo-k" items={D.boxes.map((b) => ({ k: b.k, n: b.n, tone: TONE[b.k] ?? 'off', label: boxLabel(t, set, b.k) }))} value={kind} onChange={(k) => { setKind(k); setLimit(30); }} />}
+          {set === 'final' ? (
+            // Taux final: the bubble's 5 boxes as the filters
+            <Counters
+              className="px-cfo-k"
+              items={FIN_BOXES.map((x) => ({ k: x.ks.join(','), n: D.boxes.filter((b) => (x.ks as readonly string[]).includes(b.k)).reduce((s, b) => s + b.n, 0), tone: FIN_TONE[x.id], label: t(`confirmation.cfo.fin.${x.id}`) })).filter((x) => x.n > 0)}
+              value={kind}
+              onChange={(k) => { setKind(k); setLimit(30); }}
+            />
+          ) : (
+            D.boxes.length > 1 && <Counters className="px-cfo-k" items={D.boxes.map((b) => ({ k: b.k, n: b.n, tone: TONE[b.k] ?? 'off', label: boxLabel(t, set, b.k) }))} value={kind} onChange={(k) => { setKind(k); setLimit(30); }} />
+          )}
           {D.rows.length ? (
             <ul className={`pxn-cards px-cfo-list${q.isFetching ? ' busy' : ''}`}>
               {(D.rows as Row[]).map((r) => (
