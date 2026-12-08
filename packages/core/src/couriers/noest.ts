@@ -17,8 +17,10 @@ import { cacheKeyOf } from './types';
 import type { ChangeInput, CourierAdapter, CourierCompany, FeeRow, Helpers, Parcel, ParcelInfo } from './types';
 import { baseUrl, chunks, CourierError, cut, errText, flag, http, HttpOpts, humanize, needKeys, sleep, timeUp, weighed } from './util';
 
+// « Colis Ramassé » (validation_collect_colis): NOEST's driver took the parcel, it has left the depot — out of Dépôt ›
+// Dispatchées (the owner, 8 Dec 2026, PX2003 and PX2109 stuck there for days: « fix it for this courier »).
 const STATUSES: CourierAdapter['statuses'] = {
-  upload: null, customer_validation: null, validation_collect_colis: null, pickedup: 'shipped', validation_reception_admin: 'shipped', validation_reception: 'shipped',
+  upload: null, customer_validation: null, validation_collect_colis: 'shipped', pickedup: 'shipped', validation_reception_admin: 'shipped', validation_reception: 'shipped',
   fdr_activated: 'out_for_delivery', sent_to_redispatch: 'shipped', nouvel_tentative_asked_by_customer: 'failed', colis_suspendu: 'alert', livre: 'delivered',
   livred: 'delivered', non_livre: 'failed', livraison_echoue_recu: 'returning', return_asked_by_customer: 'returning', return_asked_by_hub: 'returning',
   retour_dispatched_to_partenaires: 'returning', return_dispatched_to_partenaire: 'returning', colis_retour_transmit_to_partner: 'returning',
