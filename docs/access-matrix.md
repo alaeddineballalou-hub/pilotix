@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-910 actions: 105 for every logged-in person, 275 for the administrator only, 530 for some roles; 415 ask a right.
+917 actions: 105 for every logged-in person, 275 for the administrator only, 537 for some roles; 419 ask a right.
 
 ## Actions
 
@@ -143,6 +143,8 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `agency.sellers` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `agency.setAgents` |  |  |  |  |  |  |  |  |  | — |
 | `agency.team` |  |  |  |  |  |  |  |  |  | — |
+| `approval.count` | ✓ | ✓ |  |  | ✓ |  |  |  |  | — |
+| `approval.list` | ✓ | ✓ |  |  | ✓ |  |  |  |  | — |
 | `archive.delete` |  |  |  |  |  |  |  |  |  | — |
 | `archive.list` |  |  |  |  |  |  |  |  |  | — |
 | `archive.removeProduct` |  |  |  |  |  |  |  |  |  | — |
@@ -212,6 +214,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `cash.livreurs` | ✓ |  |  | ✓ |  | ✓ |  |  |  | — |
 | `cash.receive` |  |  |  |  |  |  |  |  |  | — |
 | `catalog.alerts` | ✓ |  |  |  | ✓ |  |  |  |  | — |
+| `catalog.approveProduct` | ✓ | ✓ |  |  |  |  |  |  |  | `act:stock.approve` |
 | `catalog.assigned` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | — |
 | `catalog.depots` | ✓ |  |  |  | ✓ |  |  |  |  | — |
 | `catalog.feeGrids` | ✓ |  |  |  | ✓ |  |  |  |  | — |
@@ -233,6 +236,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `catalog.product` | ✓ |  |  |  | ✓ |  |  |  |  | — |
 | `catalog.products` | ✓ |  |  |  | ✓ |  |  |  |  | — |
 | `catalog.readiness` | ✓ |  |  |  | ✓ |  |  |  |  | — |
+| `catalog.refuseProduct` | ✓ | ✓ |  |  |  |  |  |  |  | `act:stock.approve` |
 | `catalog.saveGuide` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | `act:stock.guides` |
 | `catalog.saveMontage` | ✓ |  |  |  | ✓ |  |  |  |  | `act:stock.products` |
 | `catalog.saveProduct` | ✓ |  |  |  | ✓ |  |  |  |  | `act:stock.products` |
@@ -760,10 +764,13 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `promo.settings.get` | ✓ |  |  |  |  |  | ✓ |  |  | `page:codepromo` |
 | `promo.settings.save` | ✓ |  |  |  |  |  | ✓ |  |  | `page:codepromo` and `act:promo.settings` |
 | `promo.stats` | ✓ |  |  |  |  |  | ✓ |  |  | `page:codepromo` |
+| `purchases.approve` | ✓ | ✓ |  |  |  |  |  |  |  | `act:stock.approve` |
 | `purchases.create` | ✓ |  |  |  | ✓ |  |  |  |  | `act:stock.purchases` |
+| `purchases.drop` | ✓ | ✓ |  |  | ✓ |  |  |  |  | — |
 | `purchases.get` | ✓ |  |  |  | ✓ |  |  |  |  | — |
 | `purchases.list` | ✓ |  |  |  | ✓ |  |  |  |  | — |
 | `purchases.pay` | ✓ |  |  |  | ✓ |  |  |  |  | `act:stock.purchases` |
+| `purchases.refuse` | ✓ | ✓ |  |  |  |  |  |  |  | `act:stock.approve` |
 | `push.ack` |  |  |  |  |  |  |  |  |  | — |
 | `push.key` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `push.subscribe` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
@@ -1094,6 +1101,8 @@ agency working in the store: like Confirmation, unless « no ».
 | `act:stock.prices` | depot |  |  |  |
 | `act:stock.move` | depot |  |  |  |
 | `act:stock.purchases` | depot |  |  |  |
+| `act:stock.direct` | depot |  | one person |  |
+| `act:stock.approve` | agent_manager, vendeur |  |  |  |
 | `act:stock.guides` | confirmation, suivi, depot |  |  |  |
 | `act:pos.sell` | depot |  |  |  |
 | `act:pos.cancel` | vendeur |  |  |  |
