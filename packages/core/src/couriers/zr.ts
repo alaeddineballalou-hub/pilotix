@@ -421,7 +421,7 @@ async function zrAddress(c: CourierCompany, p: Parcel, helpers: Helpers) {
     if (!p.stopdesk_ext_id) throw new CourierError('Choisissez le bureau ZR (stop desk) de la commande');
     const hub = (await hubs(c)).list.find((x) => String(x.id) === String(p.stopdesk_ext_id));
     if (!hub) throw new CourierError(`Bureau ZR introuvable : réimportez les stop desks de ${c.name}`);
-    return { hubId: String(hub.id), address: { cityTerritoryId: hub.address?.cityTerritoryId, districtTerritoryId: hub.address?.districtTerritoryId, street: cut(p.address || hub.name, 200) } };
+    return { hubId: String(hub.id), hub, address: { cityTerritoryId: hub.address?.cityTerritoryId, districtTerritoryId: hub.address?.districtTerritoryId, street: cut(p.address || hub.name, 200) } };
   }
   // a new wilaya (2026): ZR's own if it has it, else (or when the commune is not there yet) the one it was part of
   const ws = await zrWilayas(c, Number(p.wilaya_id));
@@ -649,7 +649,7 @@ export function zrNoChange(p: any): string | null {
 export function zrChangeError(msg: string): string {
   const m = String(msg || '');
   if (/can-be-returned|return bag/i.test(m)) return 'ZR a déjà mis ce colis dans un sac retour : il revient, ZR ne le modifie plus. Swap si possible, sinon attendez son retour.';
-  if (/is set to 'Pickup Point'/i.test(m)) return 'ZR a déjà ce colis en stop desk : changez le bureau, pas l’adresse.';
+  if (/is set to 'Pickup Point'/i.test(m)) return `ZR refuse une adresse pour un colis en stop desk : choisissez seulement le bureau (« Vers un stop desk »). ZR : ${m}`;
   if (/active modification request|already .*pending/i.test(m)) return 'Une demande de modification attend déjà ZR pour ce colis : attendez sa réponse ou annulez-la.';
   if (/threshold|limit|quota|maximum/i.test(m)) return 'ZR n’accepte plus de modification pour ce colis (limite atteinte).';
   return m;
@@ -675,7 +675,7 @@ async function changeRequestAt(c: CourierCompany, i: ChangeInput, helpers: Helpe
   // « Confirmé au bureau » — the customer comes to the office — while Pilotix still said Domicile): ZR refuses any
   // address for it (« … is set to 'Pickup Point' delivery. Please switch to 'Home' … »). Same office: nothing to ask
   // ZR, Pilotix only follows it; another office: the request with that office (and its address).
-  const curType = String(cur.deliveryType?.name ?? cur.deliveryType?.value ?? cur.deliveryType ?? '').toLowerCase();
+  const curType = zrType(cur);
   if (i.kind === 'delivery' && i.stopdesk && curType === 'pickup-point') {
     const { hubId } = await changedPlace(c, i, helpers, p);
     const curHub = String(cur.deliveryAddress?.hubId ?? cur.hubDeliveryId ?? '');
@@ -702,6 +702,33 @@ async function changeRequestAt(c: CourierCompany, i: ChangeInput, helpers: Helpe
   }
 }
 
+/** The delivery type ZR has for a parcel now: 'pickup-point', 'home' or '' (not said). ZR answers it as a word or as
+ *  { value, name, description }. */
+export function zrType(cur: any): '' | 'home' | 'pickup-point' {
+  const d = cur?.deliveryType;
+  const v = String((d && typeof d === 'object' ? d.value ?? d.name ?? d.description : d) ?? '').toLowerCase().replace(/[\s_]+/g, '-');
+  if (!v) return '';
+  return /pickup|point|bureau|desk|relais/.test(v) ? 'pickup-point' : 'home';
+}
+
+/**
+ * The body of a ZR modification request, exactly as ZR's own site builds it (its « Demande de modification » window,
+ * read in app.zrexpress.app on 8 Dec 2026): a stop desk is { deliveryType: 'pickup-point', hubId } with NO
+ * deliveryAddress; a home is { deliveryType: 'home', deliveryAddress } with no hubId. Pilotix sent both, so ZR refused
+ * every « Vers un stop desk » (« … is set to 'Pickup Point' delivery. Please switch to 'Home' if you want to set a
+ * delivery address »: PX1658 on 5 Dec, PX2167 on 8 Dec 2026, the owner: « fix it once for all »). An amount alone
+ * keeps the parcel's own type and place the same way.
+ */
+export function zrRequestBody(parcelId: string, type: 'home' | 'pickup-point', place: { hubId?: string | null; address?: unknown }, amount?: number | null) {
+  const body: Record<string, unknown> = { parcelId, deliveryType: type };
+  if (type === 'pickup-point') {
+    if (place.hubId) body.hubId = String(place.hubId);
+    else if (amount == null) throw new CourierError('Choisissez le bureau ZR (stop desk)');
+  } else body.deliveryAddress = place.address;
+  if (amount != null && amount >= 0) body.amount = Math.round(amount);
+  return body;
+}
+
 /** The new place of a parcel (stop desk or home), as for a new parcel. */
 async function changedPlace(c: CourierCompany, i: ChangeInput, helpers: Helpers, p: Parcel | null) {
   if (!p) throw new CourierError('Commande introuvable');
@@ -714,8 +741,8 @@ async function changedPlace(c: CourierCompany, i: ChangeInput, helpers: Helpers,
     address: i.address ?? p.address,
   };
   if (i.kind === 'address' && next.is_stopdesk) throw new CourierError('Colis livré en stop desk : changez plutôt le bureau (Domicile ↔ Stop desk)');
-  const { hubId, address } = await zrAddress(c, next, helpers);
-  return { next, hubId, address };
+  const { hubId, hub, address } = await zrAddress(c, next, helpers);
+  return { next, hubId, hub: (hub ?? null) as any, address };
 }
 
 /** Changes a parcel that is not locked yet straight at ZR (amount, address / stop desk, phone). */
@@ -730,8 +757,10 @@ async function changeDirect(c: CourierCompany, i: ChangeInput, helpers: Helpers,
     if (i.amount == null || !(i.amount >= 0)) throw new CourierError('Le nouveau montant manque');
     await at('amount', { parcelId, amount: Math.round(i.amount) });
   } else {
-    const { next, hubId, address } = await changedPlace(c, i, helpers, p);
-    await at('deliveryAddress', { parcelId, deliveryAddress: address, ...(hubId ? { hubId } : {}) });
+    const { next, hubId, hub, address } = await changedPlace(c, i, helpers, p);
+    // ZR's site sends a stop desk's own address (its street included) with its hub
+    const place = hub ? { cityTerritoryId: hub.address?.cityTerritoryId, districtTerritoryId: hub.address?.districtTerritoryId, street: cut(hub.address?.street || hub.name, 200) } : address;
+    await at('deliveryAddress', { parcelId, deliveryAddress: place, ...(hubId ? { hubId } : {}) });
     if (i.amount != null && i.amount >= 0) await at('amount', { parcelId, amount: Math.round(i.amount) });
     if (i.kind === 'delivery') {
       // Domicile ↔ Stop desk: checked on ZR's side, never shown as done when ZR kept the old type
@@ -757,20 +786,17 @@ async function changeByRequest(c: CourierCompany, i: ChangeInput, helpers: Helpe
     // a phone change is applied by ZR at once (within its quota)
     return { extId: String(r?.id || (typeof r === 'string' ? r : parcelId)), approved: true };
   }
-  const a = cur.deliveryAddress ?? {};
-  const current = { cityTerritoryId: a.cityTerritoryId, districtTerritoryId: a.districtTerritoryId, street: cut(a.street || a.district || '-', 200) };
-  const body: Record<string, unknown> = { parcelId, deliveryAddress: current };
+  let body: Record<string, unknown>;
   if (i.kind === 'amount') {
     if (i.amount == null || !(i.amount >= 0)) throw new CourierError('Le nouveau montant manque');
-    body.amount = Math.round(i.amount);
+    // the amount alone: the parcel keeps its own type and place at ZR
+    const a = cur.deliveryAddress ?? {};
+    const type = zrType(cur) || 'home';
+    body = zrRequestBody(parcelId, type, { hubId: a.hubId ?? cur.hubDeliveryId, address: { cityTerritoryId: a.cityTerritoryId, districtTerritoryId: a.districtTerritoryId, street: cut(a.street || a.district || '-', 200) } }, i.amount);
   } else {
-    // the new place: a stop desk (its hub) or a home address, as for a new parcel
+    // the new place: a stop desk (its hub only) or a home address; the amount can change with it
     const { next, hubId, address } = await changedPlace(c, i, helpers, p);
-    body.deliveryAddress = address;
-    body.deliveryType = next.is_stopdesk ? 'pickup-point' : 'home';
-    if (hubId) body.hubId = hubId;
-    // the amount can change with the place (another fee, a discount agreed with the customer)
-    if (i.amount != null && i.amount >= 0) body.amount = Math.round(i.amount);
+    body = zrRequestBody(parcelId, next.is_stopdesk ? 'pickup-point' : 'home', { hubId, address }, i.amount);
   }
   const r = await http(c.name, url(c, '/parcel-modification-requests'), { method: 'POST', headers: h(c), json: body });
   const id = r?.id || (typeof r === 'string' ? r : null);

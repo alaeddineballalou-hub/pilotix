@@ -72,6 +72,14 @@ const riskLevel = (risk: NonNullable<Info['info']>['risk']) =>
 
 // ---------------------------------------------------------------- the request, shared by the dialog and the sheet
 /** Why this change can not be asked now (null: it can) — the request forms and Suivi's « Modifier » menu. */
+/** Is the parcel at a stop desk at the company now? Its own word first (ZR « Confirmé au bureau » moves it there while
+ *  Pilotix still says Domicile: PX1658, PX2167), else the order's. */
+export function atDesk(o: Order, d: Info): boolean {
+  const ty = String(d.info?.delivery?.type ?? '').toLowerCase();
+  if (!ty) return !!o.isStopdesk;
+  return /pickup|point|bureau|desk|relais/.test(ty);
+}
+
 export function changeOff(t: T, o: Order, d: Info, k: ChangeKind): string | null {
   const info = d.info;
   const name = d.companyName ?? '';
@@ -84,7 +92,7 @@ export function changeOff(t: T, o: Order, d: Info, k: ChangeKind): string | null
       ? (info.modifyWhy ?? t('suivi.courier.ph.offNo', { name }))
       : info.pendingChange
         ? t('suivi.courier.ph.offPending')
-        : k === 'address' && o.isStopdesk
+        : k === 'address' && atDesk(o, d)
           ? t('suivi.courier.ph.offDesk')
           : null;
 }
@@ -99,7 +107,7 @@ function useChangeForm(o: Order, d: Info, initial: ChangeKind | null | undefined
   const [kind, setKind] = useState<ChangeKind>(() => (initial && !off(initial) ? initial : KINDS.find((k) => !off(k)) ?? 'phone'));
   const [amount, setAmount] = useState(String(o.total));
   const [priceToo, setPriceToo] = useState(priceShown);
-  const [desk, setDesk] = useState(!o.isStopdesk);
+  const [desk, setDesk] = useState(!atDesk(o, d));
   const [w, setW] = useState(o.wilayaId);
   const [commune, setCommune] = useState(o.commune ?? '');
   const [address, setAddress] = useState(o.address ?? '');
@@ -200,7 +208,7 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
       )}
       {kind === 'delivery' && (
         <>
-          <p className="muted small">{t('suivi.courier.nowPlace', { v: o.isStopdesk ? t('suivi.courier.desk') : t('suivi.courier.home') })}</p>
+          <p className="muted small">{t('suivi.courier.nowPlace', { v: atDesk(o, d) ? `${t('suivi.courier.desk')}${info.delivery.hub ? ` · ${info.delivery.hub}` : ''}` : t('suivi.courier.home') })}</p>
           <div className="pxz-seg">
             <button type="button" className={f.desk ? 'on' : ''} onClick={() => f.setDesk(true)}>
               {t('suivi.courier.toDesk')}
@@ -325,7 +333,7 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
   const { info, name, kind } = f;
   const hub = info.delivery.hub;
   const nowOf = (k: ChangeKind) =>
-    k === 'amount' ? da(o.total) : k === 'phone' ? o.phone : k === 'delivery' ? (o.isStopdesk ? `${t('suivi.courier.desk')}${hub ? ` · ${hub}` : ''}` : t('suivi.courier.home')) : [wilayaName(o.wilayaId), o.commune].filter(Boolean).join(', ');
+    k === 'amount' ? da(o.total) : k === 'phone' ? o.phone : k === 'delivery' ? (atDesk(o, d) ? `${t('suivi.courier.desk')}${hub ? ` · ${hub}` : ''}` : t('suivi.courier.home')) : [wilayaName(o.wilayaId), o.commune].filter(Boolean).join(', ');
   const diff = f.amountOk ? Math.round(f.amt) - o.total : 0;
   const delta = f.priceChanges ? diff < 0 ? <em>−{da(-diff)}</em> : <em className="up">+{da(diff)}</em> : null;
   const priceAfter = f.priceChanges && kind !== 'amount' ? ` · ${da(Math.round(f.amt))}` : '';

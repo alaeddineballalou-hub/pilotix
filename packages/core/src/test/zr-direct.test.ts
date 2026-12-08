@@ -152,6 +152,8 @@ test('the same for Domicile → Stop desk: the request carries the stop desk (pi
   assert.equal(req.deliveryType, 'pickup-point');
   assert.equal(req.hubId, 'h-1');
   assert.equal(req.parcelId, 'p-1');
+  // ZR's own site sends no address with a stop desk: with one, ZR refuses (PX2167, 8 Dec 2026)
+  assert.ok(!('deliveryAddress' in req), JSON.stringify(req));
 });
 
 test('another refusal of the direct change is shown as it is (no request sent)', async () => {
@@ -214,4 +216,102 @@ test('ZR’s refusal it did not say before: in plain French', async () => {
   assert.match(zrChangeError("… cannot be created for a parcel flagged as can-be-returned and already in a return bag."), /sac retour/);
   assert.match(zrChangeError("Parcel x is set to 'Pickup Point' delivery. Please switch to 'Home' …"), /stop desk/);
   assert.equal(zrChangeError('something new'), 'something new');
+});
+
+// ---------------------------------------------------------------- PX2167 (the owner, 8 Dec 2026: « fix it once for all »)
+// ZR's own site (app.zrexpress.app, its « Demande de modification » window) sends a stop desk as
+// { deliveryType: 'pickup-point', hubId } with NO deliveryAddress, and a home as { deliveryType: 'home',
+// deliveryAddress } with no hubId. This fake ZR refuses exactly like the real one when both come.
+function strictZr(parcel: Record<string, unknown>, hubsList: any[] = []) {
+  const calls: string[] = [];
+  const bodies: Record<string, any> = {};
+  globalThis.fetch = (async (u: string, o: any) => {
+    const m = `${o?.method ?? 'GET'} ${String(u).replace(/^.*\/api\/v1/, '')}`;
+    calls.push(m);
+    if (o?.body) bodies[m] = JSON.parse(o.body);
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+    if (m === 'GET /parcels/p-1') return json({ id: 'p-1', customer: { name: 'Ali' }, ...parcel });
+    if (m === 'POST /hubs/search') return json({ items: hubsList, hasNext: false, totalPages: 1 });
+    if (m === 'POST /parcel-modification-requests') {
+      const b = bodies[m];
+      if (b.deliveryType === 'pickup-point' && b.deliveryAddress)
+        return json({ detail: "Parcel p-1 is set to 'Pickup Point' delivery. Please switch to 'Home' if you want to set a delivery address." }, 400);
+      if (b.deliveryType === 'pickup-point' && !b.hubId) return json({ detail: 'hubId is required' }, 400);
+      if (b.deliveryType === 'home' && !b.deliveryAddress) return json({ detail: 'deliveryAddress is required' }, 400);
+      return json({ id: 'req-9' });
+    }
+    return json({});
+  }) as typeof fetch;
+  return { calls, bodies };
+}
+/** a company of its own each time: ZR's hub list is kept per company for an hour */
+let nth = 0;
+const fresh = () => { const n = ++nth; return { ...c, id: 1000 + n, secret: { api_key: `k-${n}`, tenant: `t-${n}` } } as unknown as CourierCompany; };
+const HUBS = [
+  { id: 'h-1', name: 'Hub Ghardaia 47', isPickupPoint: true, address: { cityTerritoryId: 'w-47', districtTerritoryId: 'd-47', street: 'Rue du hub 1' } },
+  { id: 'h-2', name: 'Hub Metlili 47', isPickupPoint: true, address: { cityTerritoryId: 'w-47', districtTerritoryId: 'd-48', street: 'Rue du hub 2' } },
+];
+
+test('PX2167: at home, out for delivery → « Vers un stop desk »: ZR accepts (hub only, no address)', async () => {
+  const { bodies } = strictZr({ deliveryType: 'home', state: { name: 'Sortie en livraison', isLocked: true }, deliveryAddress: { cityTerritoryId: 'w-47', districtTerritoryId: 'd-47', street: 'x' } }, HUBS);
+  const r: any = await zr.change!(fresh(), { item, kind: 'delivery', stopdesk: true, hubExtId: 'h-1', amount: 8950 } as any, {} as any, { ...parcel, wilaya_id: 47, commune: 'Ghardaia' });
+  assert.equal(r.extId, 'req-9');
+  assert.deepEqual(bodies['POST /parcel-modification-requests'], { parcelId: 'p-1', deliveryType: 'pickup-point', hubId: 'h-1', amount: 8950 });
+});
+
+test('already at a stop desk → another stop desk: ZR accepts (the new hub only)', async () => {
+  const { bodies } = strictZr({ deliveryType: { value: 'pickup-point', name: 'Pickup Point' }, deliveryAddress: { hubId: 'h-1' }, state: { name: 'Confirmé au bureau', isLocked: true } }, HUBS);
+  const r: any = await zr.change!(fresh(), { item, kind: 'delivery', stopdesk: true, hubExtId: 'h-2' } as any, {} as any, { ...parcel, wilaya_id: 47, commune: 'Metlili' });
+  assert.equal(r.extId, 'req-9');
+  assert.deepEqual(bodies['POST /parcel-modification-requests'], { parcelId: 'p-1', deliveryType: 'pickup-point', hubId: 'h-2' });
+});
+
+test('the amount alone on a parcel ZR has at a stop desk: its type and hub kept, no address (ZR accepts)', async () => {
+  const { bodies } = strictZr({ deliveryType: 'pickup-point', deliveryAddress: { hubId: 'h-1', cityTerritoryId: 'w-47', districtTerritoryId: 'd-47' }, state: { name: 'Confirmé au bureau', isLocked: true } });
+  const r: any = await zr.change!(fresh(), { item, kind: 'amount', amount: 7000 }, {} as any, null);
+  assert.equal(r.extId, 'req-9');
+  assert.deepEqual(bodies['POST /parcel-modification-requests'], { parcelId: 'p-1', deliveryType: 'pickup-point', hubId: 'h-1', amount: 7000 });
+});
+
+test('the amount alone on a parcel at home: home and its address kept, no hub (ZR accepts)', async () => {
+  const { bodies } = strictZr({ deliveryType: 'home', deliveryAddress: { cityTerritoryId: 'w-47', districtTerritoryId: 'd-47', street: 'Cité 5' }, state: { name: 'En livraison', isLocked: true } });
+  await zr.change!(fresh(), { item, kind: 'amount', amount: 7000 }, {} as any, null);
+  const b = bodies['POST /parcel-modification-requests'];
+  assert.equal(b.deliveryType, 'home');
+  assert.deepEqual(b.deliveryAddress, { cityTerritoryId: 'w-47', districtTerritoryId: 'd-47', street: 'Cité 5' });
+  assert.ok(!('hubId' in b));
+});
+
+test('« Vers le domicile »: home with its address, never a hub', async () => {
+  const { zrRequestBody } = await import('../couriers/zr');
+  const address = { cityTerritoryId: 'w-47', districtTerritoryId: 'd-47', street: 'Cité 5' };
+  assert.deepEqual(zrRequestBody('p-1', 'home', { hubId: 'h-1', address }), { parcelId: 'p-1', deliveryType: 'home', deliveryAddress: address });
+  assert.deepEqual(zrRequestBody('p-1', 'pickup-point', { hubId: 'h-1', address }, 5000), { parcelId: 'p-1', deliveryType: 'pickup-point', hubId: 'h-1', amount: 5000 });
+  assert.throws(() => zrRequestBody('p-1', 'pickup-point', { address }), /bureau/);
+});
+
+test('not locked yet: a stop desk is changed directly with the hub’s own address, as ZR’s site does', async () => {
+  const { calls, bodies } = strictZr({ deliveryType: 'pickup-point', deliveryAddress: { hubId: 'h-1' }, state: { name: 'Prêt à expédier', isLocked: false } }, HUBS);
+  const r: any = await zr.change!(fresh(), { item, kind: 'delivery', stopdesk: true, hubExtId: 'h-2' } as any, {} as any, { ...parcel, wilaya_id: 47, commune: 'Metlili' });
+  assert.equal(r.direct, true);
+  assert.ok(!calls.some((x) => x.includes('modification-requests')));
+  assert.deepEqual(bodies['PATCH /parcels/p-1/deliveryAddress'], { parcelId: 'p-1', deliveryAddress: { cityTerritoryId: 'w-47', districtTerritoryId: 'd-48', street: 'Rue du hub 2' }, hubId: 'h-2' });
+});
+
+test('ZR’s delivery type, however ZR writes it', async () => {
+  const { zrType } = await import('../couriers/zr');
+  assert.equal(zrType({ deliveryType: 'pickup-point' }), 'pickup-point');
+  assert.equal(zrType({ deliveryType: { value: 'pickup-point', name: 'Pickup Point' } }), 'pickup-point');
+  assert.equal(zrType({ deliveryType: { name: 'Pickup Point' } }), 'pickup-point');
+  assert.equal(zrType({ deliveryType: 'home' }), 'home');
+  assert.equal(zrType({ deliveryType: { value: 'home', name: 'Home' } }), 'home');
+  assert.equal(zrType({}), '');
+});
+
+test('ZR still refusing an address on a stop desk: the true reason, and ZR’s own words', async () => {
+  const { zrChangeError } = await import('../couriers/zr');
+  const m = zrChangeError("Parcel x is set to 'Pickup Point' delivery. Please switch to 'Home' if you want to set a delivery address.");
+  assert.match(m, /seulement le bureau/);
+  assert.match(m, /Pickup Point/);
+  assert.doesNotMatch(m, /a déjà ce colis/);
 });
