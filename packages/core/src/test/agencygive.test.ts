@@ -163,6 +163,9 @@ test('an order one of the agency’s agents has open: its chief and its chefs d�
   await call('users.create', chief, { phone: tph(), name: 'Hakim', email: 'hakim@closer.dz', password: PW, roles: ['agent_manager'] });
   await call('users.create', chief, { phone: tph(), name: 'Moh', email: 'moh@closer.dz', password: PW, roles: ['confirmation'] });
   await call('users.create', chief, { phone: tph(), name: 'Nora', email: 'nora@closer.dz', password: PW, roles: ['confirmation'] });
+  // team levels (the owner, 8 Dec 2026): Hakim is above Moh (and Nora) — the people under him are his
+  const inAg = async (email: string) => Number((await chief.db.query('SELECT id FROM profiles WHERE email = $1', [email]))[0].id);
+  await call('teams.place', chief, { id: await inAg('hakim@closer.dz'), boss: null, people: [await inAg('moh@closer.dz'), await inAg('nora@closer.dz')] });
   const moh = Number((await shop.db.query('SELECT id FROM profiles WHERE email = $1', ['moh@closer.dz']))[0].id);
   const at = (c: Ctx): Ctx => ({ ...c, seller: shop.id });
   const hakim = at(await as(t, ag.id, 'hakim@closer.dz', PW));

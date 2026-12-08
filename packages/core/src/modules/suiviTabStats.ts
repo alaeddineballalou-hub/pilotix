@@ -13,6 +13,7 @@ import { agencyLead, agencyOf, andSql, queueSql, suiviQueue } from './agencyscop
 import { agencyNames } from './agencies';
 import { getPrefs } from './prefs';
 import { deliveryDoneSql, deliveryOutcomeSql, followChangedHintSql } from './statusday';
+import { underOf } from './teamtree';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -153,7 +154,7 @@ async function suiviTabStats(ctx: Ctx, i: z.infer<typeof input>) {
   const managed = ctx.deliveryStatsRestricted
     ? new Set([me, ...(ctx.deliveryStatsTeams ?? []).flatMap((x) => x.agentIds)])
     : manager
-      ? new Set([me, ...teams.filter((x) => x.managerId === me).flatMap((x) => x.agentIds)])
+      ? new Set([me, ...underOf(teams, me)])
       : null;
   const names = new Map<number, string>((await ctx.db.query('SELECT id, name FROM profiles')).map((r: any) => [num(r.id), String(r.name ?? '')]));
   const agencies = agencyId === null ? new Map((await agencyNames(ctx)).map((x) => [x.id, x.name])) : new Map<number, string>();

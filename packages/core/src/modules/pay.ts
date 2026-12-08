@@ -25,6 +25,7 @@ import { caisseChoices } from './caisses';
 import { caisseLabelOf, CaisseKey, checkCaisse } from './cash';
 import { sendPush } from './push';
 import { hadAlertSql, saverSql, swappedInSql } from './alerttouch';
+import { underOf } from './teamtree';
 
 const STAFF = PAID_STAFF;
 export const PAY_CALENDAR_KEY = 'payCalendar';
@@ -137,7 +138,8 @@ function termAt(list: PayTerm[], task: PayTask, t: number): PayTerm | null {
 async function teamOf(db: Db, managerId: number): Promise<number[]> {
   const teams = await getSetting(db, 'teams');
   const ids = new Set<number>([managerId]);
-  for (const t of teams) if (t.managerId === managerId) for (const a of t.agentIds) ids.add(a);
+  // everyone under him, down the tree (team levels, 8 Dec 2026: a manager is paid on the whole tree)
+  for (const a of underOf(teams, managerId)) ids.add(a);
   return [...ids];
 }
 

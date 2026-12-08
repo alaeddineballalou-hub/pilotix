@@ -563,6 +563,16 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
   const payNeed = payHere && payQ.data ? payTasksIn(payKind, roles) : [];
   const plansFor = (k: PayTask) => (payQ.data?.plans ?? []).filter((p) => p.task === k);
 
+  // team levels (the owner, 8 Dec 2026, choice 1 « Dans la fiche »): his boss and, for a chef, the people under him
+  const teamHere = !mk && (isAdmin || !!session?.canManageUsers) && !roles.includes('admin') && !roles.includes('vendeur') && roles.some((r) => TEAM_ROLES.includes(r));
+  const [team, setTeam] = useState<TeamPick>({ boss: undefined, people: undefined });
+  const placeTeam = async (id: number) => {
+    if (!teamHere || (team.boss === undefined && team.people === undefined)) return;
+    const cur = await rpc('teams.of', { id });
+    await rpc('teams.place', { id, boss: team.boss !== undefined ? team.boss : cur.boss, people: roles.includes('agent_manager') ? (team.people ?? cur.people) : null });
+    void qc.invalidateQueries();
+  };
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!roles.length) return setErr(t('admin.users.needRole'));
@@ -588,11 +598,16 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
     };
     // this boutique's own role made here (never sent to the other boutiques: it does not exist there)
     const customPart = maker && customPick !== undefined ? { customRole: customPick } : {};
-    if (user) update.mutate({ id: user.id, ...base, ...customPart, ...(password ? { password } : {}) });
+    const teamErr = (x: unknown) => toast(x instanceof Error ? x.message : t('common.error'), 'bad', 8000);
+    if (user)
+      void placeTeam(user.id)
+        .then(() => update.mutate({ id: user.id, ...base, ...customPart, ...(password ? { password } : {}) }))
+        .catch(teamErr);
     else
       void create
         .mutateAsync({ ...base, ...customPart, password })
-        .then(async () => {
+        .then(async (made) => {
+          await placeTeam(Number((made as { id: number }).id)).catch(teamErr);
           if (!multi || !others.length) return;
           const r = await rpc('users.addToBoutiques', { shops: others, user: { ...base, password } });
           void qc.invalidateQueries();
@@ -700,6 +715,7 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
             </div>
           </Field>
         )}
+        {teamHere && <TeamField userId={user?.id ?? null} chef={roles.includes('agent_manager')} value={team} onChange={setTeam} />}
         {agency && <SellersField value={sellers} onChange={setSellers} />}
         {multi && (
           <Field label={t('admin.users.boutiques')} hint={t('admin.users.boutiquesHint')}>
@@ -804,6 +820,82 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
         </div>
       )}
     </Modal>
+  );
+}
+
+/** The roles that sit in a team (team levels): a chef d'équipe and the people who work orders. */
+const TEAM_ROLES: Role[] = ['agent_manager', 'confirmation', 'suivi', 'sav', 'cm'];
+/** undefined: unchanged (the server keeps what it has) */
+type TeamPick = { boss: number | null | undefined; people: number[] | undefined };
+
+/**
+ * « Son équipe » in the form (the owner, 8 Dec 2026, choice 1 « Dans la fiche »): his level (Agent, Chef d'équipe,
+ * Manager = a chef with chefs under him), his boss and, for a chef, the people right under him. One boss each: picking
+ * someone who is with another chef moves him (teamtree.ts › place).
+ */
+function TeamField({ userId, chef, value, onChange }: { userId: number | null; chef: boolean; value: TeamPick; onChange: (v: TeamPick) => void }) {
+  const { t } = useTranslation();
+  const q = useRpc('teams.of', { id: userId }, { staleTime: 30_000 });
+  if (!q.data) return null;
+  const d = q.data;
+  const byId = new Map(d.all.map((p) => [p.id, p]));
+  const under = new Set(d.under);
+  const boss = value.boss !== undefined ? value.boss : d.boss;
+  const people = value.people ?? d.people;
+  const hasChefUnder = people.some((id) => byId.get(id)?.chef);
+  const level = !chef ? 'levelAgent' : hasChefUnder ? 'levelManager' : 'levelChef';
+  // everyone under him with the ticks of now: each one picked and the people under them
+  const liveUnder = people.reduce((n, id) => n + 1 + (byId.get(id)?.under ?? 0), 0);
+  // a boss: a chef who is not him and not under him (a loop); a limited chef: only inside his tree
+  const bosses = d.all.filter((p) => p.chef && p.id !== userId && !under.has(p.id) && p.mine);
+  // under him: anyone but him and his own boss line
+  const pickable = d.all.filter((p) => p.id !== userId && p.id !== boss && (p.mine || p.boss === null));
+  const flip = (id: number) => onChange({ ...value, people: people.includes(id) ? people.filter((x) => x !== id) : [...people, id] });
+  return (
+    <Field label={t('admin.users.team.teamField')} hint={t('admin.users.team.teamHint')}>
+      <div className="px-team">
+        <div className="px-team-level">
+          {(['levelAgent', 'levelChef', 'levelManager'] as const).map((k) => (
+            <span key={k} className={`px-team-chip${k === level ? ' on' : ''}`}>
+              {t(`admin.users.team.${k}`)}
+            </span>
+          ))}
+          {chef && liveUnder > 0 && <span className="muted small">{t('admin.users.team.under', { n: liveUnder })}</span>}
+        </div>
+        <label className="px-team-row">
+          <span>{t('admin.users.team.boss')}</span>
+          <select value={boss ?? ''} onChange={(e) => onChange({ ...value, boss: e.target.value ? Number(e.target.value) : null })}>
+            <option value="">{t('admin.users.team.bossNone')}</option>
+            {bosses.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · {t(p.under > 0 && d.all.some((x) => x.boss === p.id && x.chef) ? 'admin.users.team.levelManager' : 'admin.users.team.levelChef')}
+              </option>
+            ))}
+          </select>
+        </label>
+        {chef ? (
+          <div className="px-team-row">
+            <span>{t('admin.users.team.people')}</span>
+            <div className="px-team-people">
+              {pickable.map((p) => {
+                const on = people.includes(p.id);
+                const other = !on && p.boss !== null && p.boss !== userId ? byId.get(p.boss)?.name : null;
+                return (
+                  <button type="button" key={p.id} className={`px-team-chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => flip(p.id)}>
+                    {on && <Icon name="check" />} {p.name}
+                    {p.chef && <em> · {t('admin.users.team.levelChef')}</em>}
+                    {other && <em> · {t('admin.users.team.at', { name: other })}</em>}
+                  </button>
+                );
+              })}
+            </div>
+            <small className="muted">{t('admin.users.team.peopleHint')}</small>
+          </div>
+        ) : (
+          <small className="muted">{t('admin.users.team.teamOnlyChef')}</small>
+        )}
+      </div>
+    </Field>
   );
 }
 

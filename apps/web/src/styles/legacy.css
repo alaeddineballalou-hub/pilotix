@@ -1424,3 +1424,12 @@ input.bjsav-q{width:76px!important}.bjsav-pp{display:flex;flex-direction:column;
 .px-paycell .chip { display: inline-flex; flex-direction: column; align-items: flex-start; height: auto; min-height: 0; max-width: 100%; white-space: normal; line-height: 1.3; padding: 4px 10px; border-radius: 10px; text-align: start; overflow-wrap: anywhere; }
 .px-paychip small { color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; }
 .px-paychip-none { background: var(--c-bad-tint, #FCE7E5); color: var(--c-bad-ink, #B42318); border-color: color-mix(in srgb, var(--c-bad-line, #D6453D) 40%, transparent); font-weight: 600; }
+/* Utilisateurs › Modifier › « Son équipe » (team levels, 8 Dec 2026) */
+.px-team { display: grid; gap: 10px; padding: 10px 12px; border: 1px solid var(--line, #e5e7eb); border-radius: 12px; }
+.px-team-level, .px-team-people { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.px-team-row { display: grid; gap: 6px; }
+.px-team-row > span { font-size: 13px; font-weight: 600; color: var(--navy); }
+.px-team-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line, #e5e7eb); background: var(--sky-soft); color: var(--navy); font: inherit; font-size: 13px; font-weight: 600; cursor: default; }
+button.px-team-chip { cursor: pointer; }
+.px-team-chip.on { background: var(--c-accent, #f5a623); border-color: var(--c-accent, #f5a623); color: var(--c-on-accent, #fff); }
+.px-team-chip em { font-style: normal; font-weight: 400; }

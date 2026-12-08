@@ -144,7 +144,23 @@
     "payMissing": "sans plan",
     "payMissingHint": "Pas de plan pour ce travail : la personne n’est pas payée pour lui. Ouvrez la fiche pour choisir un plan.",
     "payNone": "Pas de plan",
-    "payPlansHintAdmin": "Un administrateur peut être payé pour un travail (choisissez son plan) ou pas du tout (« Pas de plan »)."
+    "payPlansHintAdmin": "Un administrateur peut être payé pour un travail (choisissez son plan) ou pas du tout (« Pas de plan »).",
+    "team": {
+      "teamField": "Son équipe",
+      "teamHint": "Une personne a un seul chef. Un chef d’équipe qui a d’autres chefs sous lui est un Manager : il voit tout le monde sous lui.",
+      "levelAgent": "Agent",
+      "levelChef": "Chef d’équipe",
+      "levelManager": "Manager",
+      "under": "{{n}} personne(s) sous lui",
+      "boss": "Son chef (au-dessus de lui)",
+      "bossNone": "Aucun chef",
+      "people": "Ses agents et chefs (sous lui)",
+      "peopleHint": "Touchez pour ajouter ou retirer. Une personne déjà chez un autre chef change de chef.",
+      "at": "chez {{name}}",
+      "free": "sans chef",
+      "teamSaved": "Équipe enregistrée",
+      "teamOnlyChef": "Cochez « Chef d’équipe » pour mettre des personnes sous lui."
+    }
   },
   "status": {
     "groups": {

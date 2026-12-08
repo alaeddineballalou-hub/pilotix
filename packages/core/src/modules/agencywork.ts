@@ -14,6 +14,7 @@ import { LINK_SQL, Link, toLink } from './agencies';
 import { FANOUT, FanScope, fanOut, nextAcross, Runner } from './fanout';
 import { profileById } from './users';
 import { getSetting } from '../settings';
+import { deepTeams, treeOf } from './teamtree';
 
 export type { Runner } from './fanout';
 
@@ -57,11 +58,19 @@ export async function sellersOf(ctx: Ctx): Promise<AgencySeller[]> {
 async function storeCtx(ctx: Ctx, w: Work, action?: string): Promise<Ctx> {
   const c = await storeCtxOf(ctx, w);
   if (ctx.shop?.kind !== 'agency') return c;
-  const next = { ...c, session: { ...c.session, profile: { ...c.session.profile, agencyLead: hasRole(ctx.session, 'agent_manager') } } };
+  const lead = hasRole(ctx.session, 'agent_manager');
+  // a chef d'équipe (not the chief): his tree only, in this store's ids (the owner, 8 Dec 2026)
+  let agencyTeam: number[] | undefined;
+  if (lead && !isShopOwner(ctx.session)) {
+    const tree = treeOf(await getSetting(ctx.db, 'teams'), Number(ctx.session.profile.id));
+    agencyTeam = (await c.db.query('SELECT id FROM profiles WHERE agency_id = $1 AND agency_profile_id = ANY($2::bigint[])', [ctx.shop.id, tree])).map((r: any) => num(r.id));
+  }
+  const next = { ...c, session: { ...c.session, profile: { ...c.session.profile, agencyLead: lead, ...(agencyTeam ? { agencyTeam } : {}) } } };
   if (action === 'suivi.stats' || action === 'suivi.statsOn' || action === 'suivi.tabStats') {
     const teams = await getSetting(ctx.db,'teams');
     const admin = isShopOwner(ctx.session);
-    const own = admin ? teams : teams.filter(t=>t.managerId===ctx.session.profile.id);
+    // a chef: his teams, each stretched down the tree (team levels, 8 Dec 2026)
+    const own = admin ? teams : deepTeams(teams).filter(t=>t.managerId===ctx.session.profile.id);
     const members = await c.db.query('SELECT id,agency_profile_id FROM profiles WHERE agency_id=$1 AND active',[ctx.shop.id]);
     const mapped = own.map(t=>({id:t.id,name:t.name,agentIds:members.filter(m=>t.agentIds.includes(Number(m.agency_profile_id))||t.managerId===Number(m.agency_profile_id)).map(m=>num(m.id))}));
     // Agency admins may see all of their agency's assigned orders; team managers only their own team.

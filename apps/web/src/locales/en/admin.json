@@ -144,7 +144,23 @@
     "payMissing": "no plan",
     "payMissingHint": "No plan for this job: the person is not paid for it. Open the person to pick a plan.",
     "payNone": "No plan",
-    "payPlansHintAdmin": "An administrator can be paid for a job (pick its plan) or not at all (« No plan »)."
+    "payPlansHintAdmin": "An administrator can be paid for a job (pick its plan) or not at all (« No plan »).",
+    "team": {
+      "teamField": "His team",
+      "teamHint": "A person has one boss. A team lead with other leads under him is a Manager: he sees everyone under him.",
+      "levelAgent": "Agent",
+      "levelChef": "Team lead",
+      "levelManager": "Manager",
+      "under": "{{n}} people under him",
+      "boss": "His boss (above him)",
+      "bossNone": "No boss",
+      "people": "His agents and leads (under him)",
+      "peopleHint": "Tap to add or remove. Someone already with another boss changes boss.",
+      "at": "with {{name}}",
+      "free": "no boss",
+      "teamSaved": "Team saved",
+      "teamOnlyChef": "Tick « Team lead » to put people under him."
+    }
   },
   "status": {
     "groups": {

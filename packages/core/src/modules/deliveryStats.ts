@@ -13,6 +13,7 @@ import { agencyLead, agencyOf, andSql, queueSql } from './agencyscope';
 import { actedAtSql } from './alerttouch';
 import { PICKED_UP_SQL } from './orders';
 import { deliveryDoneSql, deliveryOutcomeSql, followChangedHintSql } from './statusday';
+import { underOf } from './teamtree';
 
 export const canDeliveryStats = (ctx: Ctx) => agencyOf(ctx) !== null
   ? agencyLead(ctx) && ctx.session.roles.includes('suivi')
@@ -68,7 +69,7 @@ async function deliveryStats(ctx:Ctx,i:z.infer<typeof input>) {
   // A manager's statistics contain only assigned orders in their follow-up teams, not the free queue.
   const manager=agencyOf(ctx)===null&&!isShopOwner(ctx.session);
   const restricted=manager||ctx.deliveryStatsRestricted===true;
-  const managed=ctx.deliveryStatsRestricted ? [...new Set([ctx.session.profile.id,...(ctx.deliveryStatsTeams??[]).flatMap(t=>t.agentIds)])] : manager ? [...new Set([ctx.session.profile.id,...teams.filter(t=>t.managerId===ctx.session.profile.id).flatMap(t=>t.agentIds)])] : [];
+  const managed=ctx.deliveryStatsRestricted ? [...new Set([ctx.session.profile.id,...(ctx.deliveryStatsTeams??[]).flatMap(t=>t.agentIds)])] : manager ? [...new Set([ctx.session.profile.id,...underOf(teams,ctx.session.profile.id)])] : [];
   const inRange=(x:string)=>`(${x} >= $1 AND ${x} < $2)`;
   // `o` = the orders that left or finished in the period, each with the day it finished. The inner query first keeps the
   // orders with a date or a history step in the period (a cheap hint), so the days read from the history and the costly

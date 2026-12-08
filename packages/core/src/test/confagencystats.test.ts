@@ -77,6 +77,9 @@ test('an agency’s chief and chefs d’équipe: Nouvelles, En cours and Confirm
   await call('users.create', chief, { phone: tph(), name: 'Hakim', email: 'hakim@closer.dz', password: PW, roles: ['agent_manager'] });
   const noraAg: any = await call('users.create', chief, { phone: tph(), name: 'Nora', email: 'nora@closer.dz', password: PW, roles: ['confirmation'] });
   const raniaAg: any = await call('users.create', chief, { phone: tph(), name: 'Rania', email: 'rania@closer.dz', password: PW, roles: ['confirmation'] });
+  // team levels (the owner, 8 Dec 2026): a chef d'équipe sees the people under him — Nora and Rania are Hakim's
+  const hakimAg = Number((await chief.db.query('SELECT id FROM profiles WHERE email = $1', ['hakim@closer.dz']))[0].id);
+  await call('teams.place', chief, { id: hakimAg, boss: null, people: [noraAg.id, raniaAg.id] });
   const oranAdmin = await as(t, oran.id, oran.email, PW);
   const algerAdmin = await as(t, alger.id, alger.email, PW);
   await call('users.create', oranAdmin, { phone: tph(), name: 'Samia', email: 'samia@oran.dz', password: PW, roles: ['confirmation'] });
@@ -110,7 +113,7 @@ test('an agency’s chief and chefs d’équipe: Nouvelles, En cours and Confirm
   assert.deepEqual(nvOran.agents.map((a: any) => [a.name, a.id, a.called]).sort(), [['Nora', noraAg.id, 1], ['Rania', raniaAg.id, 1]]);
   assert.deepEqual(nvOran.perAgent && [nvOran.perAgent.orders, nvOran.perAgent.agents], [2, 2]);
   assert.equal(nvOran.sellers, null, 'one seller: no « Par vendeur »');
-  // a chef d'équipe sees the same (the agency is one team)
+  // a chef d'équipe with both agents under him sees the same
   const hakim = await as(t, ag.id, 'hakim@closer.dz', PW);
   const nvHakim: any = await call('confirmation.nouvelles', inOran(hakim), {});
   assert.deepEqual(nvHakim.agents.map((a: any) => a.id).sort(), nvOran.agents.map((a: any) => a.id).sort());
