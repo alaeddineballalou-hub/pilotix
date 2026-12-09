@@ -158,7 +158,8 @@ test('suivi: a claim on a ZR parcel is created at ZR right away (API), then foll
 
 test('sav: create a ticket, then an exchange creates a linked order at the depot', async () => {
   const ctx = await as(EMAILS.suivi);
-  const o = (await db.query(`SELECT o.id FROM orders o WHERE o.follow_status='delivered' AND EXISTS (SELECT 1 FROM order_items i JOIN product_variants v ON v.product_id=i.product_id AND v.id <> i.variant_id WHERE i.order_id=o.id) LIMIT 1`))[0];
+  // one of the Suivi agent's own parcels (a store agent works on his own only), whatever order the rows come in
+  const o = (await db.query(`SELECT o.id FROM orders o WHERE o.follow_status='delivered' AND o.follow_agent_id = $1 AND EXISTS (SELECT 1 FROM order_items i JOIN product_variants v ON v.product_id=i.product_id AND v.id <> i.variant_id WHERE i.order_id=o.id) ORDER BY o.id LIMIT 1`, [ctx.session.profile.id]))[0];
   const orderId = Number(o.id);
   const t: any = await call('sav.create', ctx, { orderId, type: 'wrong', wish: 'exchange', details: 'Mauvaise taille' });
   assert.equal(t.status, 'open');
