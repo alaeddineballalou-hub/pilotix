@@ -10,7 +10,7 @@ export const FREE_ACTIONS: readonly string[] = [
   'pay.assign', 'pay.board', 'pay.cancel', 'pay.pay', 'pay.person', 'pay.refuse', 'pay.settings',
   'admin.companies', 'admin.roles', 'admin.statuses.get', 'admin.users.resetPassword',
   'agency.analytics', 'agency.caisse', 'agency.dash', 'agency.givePeople', 'agency.home', 'agency.products', 'agency.sellerChoices', 'agency.sellers',
-  'assign.get', 'assign.run', 'assign.set',
+  'assign.chef.get', 'assign.chef.set', 'assign.get', 'assign.run', 'assign.set',
   'auto.alertMine', 'auto.pushTest',
   'boutiques.copy', 'boutiques.copyPreview', 'boutiques.list', 'boutiques.save',
   'caisse.list', 'caisse.mine', 'caisse.view',
