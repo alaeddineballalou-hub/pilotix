@@ -1,4 +1,4 @@
-import { ACCOUNT_LIMITS, ADMIN_LIMITS, SHOP_PAGES_LIMITS, CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, ADMIN_LIMITS, AGENCY_JOBS, SHOP_PAGES_LIMITS, CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
 import { payManagers } from './paymanagers';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -6,6 +6,7 @@ import { Db, isoOrNull, num, numOrNull } from '../db';
 import { AppError, bad, Ctx, forbidden, makeSession, notFound, proc } from '../rpc';
 import { can, giveCustomRole, personHas, rightsApply, ROLE_FR, sessionWithRights, setPersonTicks } from './rights';
 import { idsOrNull, sellersOrNull } from './agencyscope';
+import { keepOneClient, rolesForJob, writeJob } from './agencyjobs';
 
 export const toProfile = (r: any): Profile => ({
   id: num(r.id),
@@ -192,6 +193,8 @@ const NewUser = z.object({
     .optional(),
   /** in a boutique: a role made in Utilisateurs › Rôles ('c3'), null: none, left out: as it is */
   customRole: z.string().regex(CUSTOM_ID).nullable().optional(),
+  /** in a confirmation agency: the person's job (agencyjobs.ts); it sets the role, whatever `roles` says */
+  job: z.enum(AGENCY_JOBS).optional(),
 });
 
 /**
@@ -449,6 +452,8 @@ export const usersProcs = {
   }),
   'users.create': proc(null, NewUser, async (ctx, b) => {
     await needUserManager(ctx);
+    // an agency's job sets the one role the server checks for this person
+    if (b.job) b = { ...b, roles: await rolesForJob(ctx, b.job, b.sellers, null) };
     // never a password guessed in a few tries (shared/passwords.ts)
     const weak = passwordProblem(b.password);
     if (weak) throw bad(weak);
@@ -475,6 +480,7 @@ export const usersProcs = {
       if (!b.roles.includes('admin')) await setPersonTicks(ctx, num(r.id), { canManageUsers: b.canManageUsers, canAssign: b.canAssign, canAffect: b.canAffect });
       // An Administrator template records the role name while the administrator keeps full access.
       if (b.customRole) await giveCustomRole(ctx, num(r.id), b.customRole, b.roles);
+      if (b.job) await writeJob(ctx, num(r.id), b.job);
       return toProfile(r);
     } catch (e: any) {
       if (String(e?.code) === '23505' || /unique|duplicate/i.test(e?.message)) throw bad('Cet email est déjà utilisé');
@@ -483,12 +489,19 @@ export const usersProcs = {
   }),
   'users.update': proc(null, NewUser.partial().extend({ id: z.number().int().positive(), active: z.boolean().optional() }), async (ctx, b) => {
     await needCanEdit(ctx, b.id);
+    // an agency's job sets the one role the server checks for this person (a Client manager: one client)
+    if (b.job) {
+      const had = sellersOrNull((await ctx.db.query('SELECT agency_sellers FROM profiles WHERE id = $1', [b.id]))[0]?.agency_sellers);
+      b = { ...b, roles: await rolesForJob(ctx, b.job, b.sellers, had) };
+    }
     const weak = b.password ? passwordProblem(b.password) : null;
     if (weak) throw bad(weak);
     if ((await ctx.db.query('SELECT 1 FROM profiles WHERE id = $1 AND agency_id IS NOT NULL', [b.id])).length)
       throw forbidden('Ce compte appartient à une agence de confirmation (ou à un marketer) : seule elle le gère');
     needGrantable(ctx, b, ((await ctx.db.query('SELECT roles FROM profiles WHERE id = $1', [b.id]))[0]?.roles ?? []) as string[]);
     const sellers = await agencyFields(ctx, b);
+    if (!b.job && b.sellers !== undefined && b.roles === undefined)
+      await keepOneClient(ctx, b.id, ((await ctx.db.query('SELECT roles FROM profiles WHERE id = $1', [b.id]))[0]?.roles ?? []) as string[], sellers ?? null);
     if (b.id === ctx.session.profile.id && (b.active === false || (b.roles && !b.roles.includes('admin')))) throw forbidden('Vous ne pouvez pas retirer votre propre accès administrateur');
     // an account closed earlier and opened again takes a place of the plan; so does a new livreur
     const before = (await ctx.db.query('SELECT active, roles, archived_at, email FROM profiles WHERE id = $1', [b.id]))[0];
@@ -548,6 +561,9 @@ export const usersProcs = {
       const now = (r.roles ?? []) as string[];
       await giveCustomRole(ctx, b.id, b.customRole, now);
     }
+    // an agency's job: the one given, or (roles changed without one) the job the new role reads as
+    if (b.job) await writeJob(ctx, b.id, b.job);
+    else if (b.roles !== undefined) await writeJob(ctx, b.id, null);
     // no longer working here (closed, or without the role): his work still to do goes back to the team
     if (before?.active) await releaseWork(ctx, b.id, !!r.active, (r.roles ?? []) as Role[], (before.roles ?? []) as Role[]);
     return toProfile(r);

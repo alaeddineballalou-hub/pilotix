@@ -11,6 +11,7 @@ export * from './upsell';
 export * from './features';
 export * from './account-limits';
 export * from './agency';
+export * from './agency-jobs';
 export * from './couriers';
 export * from './links';
 export * from './passwords';

@@ -514,7 +514,8 @@
       "suivi": "Agents de suivi",
       "managers": "Chefs d’équipe",
       "admins": "Administrateurs",
-      "affectations": "Affectations"
+      "affectations": "Affectations",
+      "roles": "Rôles"
     },
     "title": {
       "all": "Votre équipe",
@@ -822,5 +823,52 @@
     "tarifsSellers": "Prix des vendeurs",
     "tarifsAgents": "Frais des agents",
     "clear": "Effacer"
+  },
+  "jobs": {
+    "title": "Rôles de votre agence",
+    "help": "Activez les rôles que votre agence utilise. Un rôle désactivé n’apparaît plus dans le choix du poste.",
+    "levels": {
+      "administration": "Administration",
+      "superviseur": "Superviseur",
+      "agents": "Agents"
+    },
+    "names": {
+      "directeur": "Directeur",
+      "client_manager": "Client manager",
+      "superviseur": "Agent superviseur",
+      "confirmation": "Agent confirmation",
+      "suivi": "Agent suivi",
+      "cold_calls": "Agent cold calls",
+      "reclamation": "Agent réclamation",
+      "sav": "Agent SAV",
+      "cm_seller": "CM seller"
+    },
+    "base": {
+      "directeur": "Voit toute l’équipe sous lui, dirige seulement",
+      "client_manager": "Chef d’équipe d’un seul client",
+      "superviseur": "Chef d’équipe",
+      "confirmation": "Confirmation",
+      "suivi": "Suivi",
+      "cold_calls": "Arrive bientôt",
+      "reclamation": "SAV",
+      "sav": "SAV",
+      "cm_seller": "Arrive bientôt"
+    },
+    "soon": "Bientôt",
+    "people_one": "{{count}} personne",
+    "people_other": "{{count}} personnes",
+    "on": "Activé",
+    "off": "Désactivé",
+    "field": "Poste",
+    "fieldHint": "Le poste décide de ce que la personne voit et fait dans Pilotix.",
+    "admin": "Administrateur (tous les droits)",
+    "oneClient": "Un Client manager travaille pour un seul client : choisissez-en exactement un ci-dessous.",
+    "clientFrom": "Client de {{name}} (son Client manager) : repris automatiquement.",
+    "pyramid": "Votre pyramide",
+    "pyramidHelp": "Qui est le chef de qui. Changez le chef d’une personne dans sa fiche.",
+    "noBoss": "Sans chef",
+    "open": "Ouvrir",
+    "close": "Fermer",
+    "nobody": "Personne pour l’instant"
   }
 }

@@ -514,7 +514,8 @@
       "suivi": "Follow-up agents",
       "managers": "Team leads",
       "admins": "Administrators",
-      "affectations": "Assignments"
+      "affectations": "Assignments",
+      "roles": "Roles"
     },
     "title": {
       "all": "Your team",
@@ -822,5 +823,52 @@
     "tarifsSellers": "Seller prices",
     "tarifsAgents": "Agent fees",
     "clear": "Clear"
+  },
+  "jobs": {
+    "title": "Your agency’s roles",
+    "help": "Turn on the roles your agency uses. A role turned off is no longer offered as a job.",
+    "levels": {
+      "administration": "Administration",
+      "superviseur": "Supervisor",
+      "agents": "Agents"
+    },
+    "names": {
+      "directeur": "Director",
+      "client_manager": "Client manager",
+      "superviseur": "Agent supervisor",
+      "confirmation": "Confirmation agent",
+      "suivi": "Follow-up agent",
+      "cold_calls": "Cold calls agent",
+      "reclamation": "Claims agent",
+      "sav": "After-sales agent",
+      "cm_seller": "CM seller"
+    },
+    "base": {
+      "directeur": "Sees the whole team under him, only leads",
+      "client_manager": "Team lead for one client",
+      "superviseur": "Team lead",
+      "confirmation": "Confirmation",
+      "suivi": "Follow-up",
+      "cold_calls": "Coming soon",
+      "reclamation": "After-sales",
+      "sav": "After-sales",
+      "cm_seller": "Coming soon"
+    },
+    "soon": "Soon",
+    "people_one": "{{count}} person",
+    "people_other": "{{count}} people",
+    "on": "On",
+    "off": "Off",
+    "field": "Job",
+    "fieldHint": "The job decides what the person sees and does in Pilotix.",
+    "admin": "Administrator (all rights)",
+    "oneClient": "A client manager works for one client only: pick exactly one below.",
+    "clientFrom": "Client of {{name}} (their client manager): filled in automatically.",
+    "pyramid": "Your pyramid",
+    "pyramidHelp": "Who is whose boss. Change a person’s boss in their form.",
+    "noBoss": "No boss",
+    "open": "Open",
+    "close": "Close",
+    "nobody": "Nobody yet"
   }
 }

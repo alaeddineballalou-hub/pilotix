@@ -1,4 +1,4 @@
-import { CallSettings, CustomerMessages, DEFAULT_CALL_SETTINGS, DEFAULT_CUSTOMER_MESSAGES, DEFAULT_SCORE_RULES, DEFAULT_SUIVI_MESSAGES, PILOT_DEFAULT, type ConfStatus, type PilotConfig, type ScoreRules } from '@pilotix/shared';
+import { type AgencyJobSetup, CallSettings, CustomerMessages, DEFAULT_AGENCY_JOB_SETUP, DEFAULT_CALL_SETTINGS, DEFAULT_CUSTOMER_MESSAGES, DEFAULT_SCORE_RULES, DEFAULT_SUIVI_MESSAGES, PILOT_DEFAULT, type ConfStatus, type PilotConfig, type ScoreRules } from '@pilotix/shared';
 import type { Db } from './db';
 import { effectiveGrid } from './newwilayas';
 
@@ -184,6 +184,8 @@ export interface SettingsMap {
   agencyRules: Record<string, { on?: boolean; roles?: string[]; people?: number[]; phone?: 'work' | 'always' | 'never' }>;
   agencyKpis: Record<string, { threshold: number; roles: string[]; people?: number[] }>;
   agencyKpiState: Record<string, boolean>;
+  /** an agency's jobs (shared/agency-jobs.ts): the jobs its administrator turned off, each person's job — read with agencyjobs.ts › jobSetup */
+  agencyJobs: AgencyJobSetup;
   notify: Record<string, { on?: boolean; who?: string[]; people?: number[]; phone?: 'work' | 'always' | 'never' }>;
   /** Management › Stock: « Lots et dates d'expiration » (off: no lot anywhere), and how many days before its date a lot is « bientôt périmé » */
   stockBatches: { on: boolean; warnDays: number };
@@ -333,6 +335,7 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   agencyRules: {},
   agencyKpis: {},
   agencyKpiState: {},
+  agencyJobs: DEFAULT_AGENCY_JOB_SETUP,
   notify: {},
   stockBatches: { on: false, warnDays: 30 },
   stockMaking: { on: false },

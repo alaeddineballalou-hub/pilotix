@@ -83,6 +83,7 @@ import { metacatalogProcs } from './modules/metacatalog';
 import { partnersProcs } from './modules/partners';
 import { statsProcs } from './modules/stats';
 import { teamTreeProcs } from './modules/teamplace';
+import { agencyJobProcs } from './modules/agencyjobs';
 import { boardProcs } from './modules/board';
 import { boutiqueProcs } from './modules/boutiques';
 import { boutiqueCopyProcs } from './modules/boutiquecopy';
@@ -119,6 +120,7 @@ export const REGISTRY = {
   ...statsProcs,
   // team levels (the owner, 8 Dec 2026): each person's boss and the people under a chef
   ...teamTreeProcs,
+  ...agencyJobProcs,
   ...boardProcs,
   ...doctorProcs,
   ...catalogProcs,

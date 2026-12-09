@@ -1,6 +1,6 @@
 // Utilisateurs: the Rôles table and one list per role, with the create / edit form (users.create / users.update).
-import { ACCOUNT_LIMITS, ADMIN_LIMITS, AgencySellerWork, CUSTOM_ID, expandRoles, LANGUAGES, payTasksIn, Profile, RIGHTS, RIGHTS_ROLES, type RightsRole, Role, type RoleRights, roleRightsSet, ROLES, roleSummary, type PayTask } from '@pilotix/shared';
-import { FormEvent, useState } from 'react';
+import { ACCOUNT_LIMITS, ADMIN_LIMITS, type AgencyJob, AgencySellerWork, jobFromRoles, CUSTOM_ID, expandRoles, LANGUAGES, payTasksIn, Profile, RIGHTS, RIGHTS_ROLES, type RightsRole, Role, type RoleRights, roleRightsSet, ROLES, roleSummary, type PayTask } from '@pilotix/shared';
+import { FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { canSee, NAV } from '../../layout/nav';
 import { rpc } from '../../lib/backend';
@@ -18,6 +18,7 @@ import { RoleRightsPage } from './RoleRights';
 import { CustomRolePage, DeleteRoleButton, NewRoleModal } from './CustomRole';
 import './rolerights.css';
 import { usePartnerKind, useTp } from '../agency/parts';
+import { JobField, type JobPick, JobsPage, Pyramid, rolesOfPick, useJobName, useJobs } from '../agency/Jobs';
 import { useAllMode } from '../../layout/AllBoutiques';
 import { BoutiqueLogo } from '../../layout/Boutiques';
 import { useQueryClient } from '@tanstack/react-query';
@@ -40,7 +41,8 @@ const NO_NEW: Role[] = ['vendeur', 'marketer'];
 const noNewKey = (r: Role | null) => (r === 'marketer' ? 'admin.users.noNewMarketer' : 'admin.users.noNewSeller');
 /** A confirmation agency's Utilisateurs: everyone, then one list per role of an agency. */
 // (each agent's pay plan is chosen in his form and in Équipe › Paie: one place writes it)
-const AGENCY_SUBS = ['equipe', 'agents', 'suivi', 'managers', 'admins'] as const;
+// « Rôles » (the owner, 9 Dec 2026): the agency's administrator turns its jobs on or off (Jobs.tsx)
+const AGENCY_SUBS = ['equipe', 'roles', 'agents', 'suivi', 'managers', 'admins'] as const;
 const AGENCY_SUB_ROLE: Record<string, Role> = { agents: 'confirmation', suivi: 'suivi', managers: 'agent_manager', admins: 'admin' };
 /** The roles of an agency's people: its chief, its supervisors, its agents. */
 const AGENCY_ROLES: Role[] = ['admin', 'agent_manager', 'confirmation', 'suivi', 'sav'];
@@ -85,7 +87,7 @@ export function UsersPage({ sub, rest, agency }: { sub?: string; rest?: string[]
     const all: readonly string[] = mk ? MARKETER_SUBS : AGENCY_SUBS;
     const k = all.includes(sub ?? '') ? sub! : 'equipe';
     const role = (mk ? MARKETER_SUB_ROLE : AGENCY_SUB_ROLE)[k] ?? null;
-    const subs = all.filter((x) => session?.isAdmin || x !== 'admins');
+    const subs = all.filter((x) => session?.isAdmin || (x !== 'admins' && x !== 'roles'));
     const kk = subs.includes(k) ? k : 'equipe';
     // an agency: Équipe › Personnes (its role lists as small filters); a marketer: Utilisateurs
     const base = mk ? '#/utilisateurs' : '#/equipe/personnes';
@@ -102,7 +104,14 @@ export function UsersPage({ sub, rest, agency }: { sub?: string; rest?: string[]
             ))}
           </nav>
         )}
-        <RoleList agency role={role} onNew={() => setForm({ user: null, role })} onEdit={(u) => setForm({ user: u, role })} />
+        {!mk && kk === 'roles' ? (
+          <JobsPage />
+        ) : (
+          <>
+            {!mk && kk === 'equipe' && <TeamPyramid onEdit={(u) => setForm({ user: u, role })} />}
+            <RoleList agency role={role} onNew={() => setForm({ user: null, role })} onEdit={(u) => setForm({ user: u, role })} />
+          </>
+        )}
         {form && <UserForm agency user={form.user} role={form.role} onClose={() => setForm(null)} />}
       </>
     );
@@ -131,6 +140,15 @@ export function UsersPage({ sub, rest, agency }: { sub?: string; rest?: string[]
       {form && <UserForm user={form.user} role={form.role} onClose={() => setForm(null)} />}
     </>
   );
+}
+
+/** Équipe › Personnes of a confirmation agency: the pyramid above the list (Jobs.tsx). */
+function TeamPyramid({ onEdit }: { onEdit: (u: Profile) => void }) {
+  const q = useRpc('users.list', {});
+  const choices = useRpc('agency.sellerChoices', {}, { staleTime: 60_000 });
+  const sellerName = (id: number) => choices.data?.find((c) => c.store.id === id)?.store.name ?? '…';
+  if (!q.data) return null;
+  return <Pyramid users={q.data} sellerName={sellerName} onEdit={onEdit} />;
 }
 
 /**
@@ -319,6 +337,9 @@ function RoleList({ role, onNew, onEdit, agency }: { role: Role | null; onNew: (
   const { session, me } = useSession();
   const roleName = useRoleName(agency);
   const q = useRpc('users.list', role ? { role } : {});
+  // a confirmation agency: each person's job (Jobs.tsx) in place of the role underneath
+  const jobs = useJobs().data;
+  const jobName = useJobName();
   const choices = useRpc('agency.sellerChoices', {}, { enabled: !!agency, staleTime: 60_000 });
   const sellerName = (id: number) => choices.data?.find((c) => c.store.id === id)?.store.name ?? '…';
   /** the store's owner (who created it): only they change their own account */
@@ -402,11 +423,15 @@ function RoleList({ role, onNew, onEdit, agency }: { role: Role | null; onNew: (
                       <span className="ltr">{u.phone || '—'}</span>
                     </td>
                     <td data-l={t('admin.users.colRoles')}>
-                      {u.roles.map((r) => (
-                        <span key={r} className="chip">
-                          {roleName(r)}
-                        </span>
-                      ))}
+                      {agency && jobs?.people[String(u.id)] ? (
+                        <span className="chip">{jobName(jobs.people[String(u.id)] as AgencyJob)}</span>
+                      ) : (
+                        u.roles.map((r) => (
+                          <span key={r} className="chip">
+                            {roleName(r)}
+                          </span>
+                        ))
+                      )}
                       {customOf?.[String(u.id)] && (
                         <span className="chip px-chip-custom" title={t('rights.custom.chipHint')}>
                           ★ {customOf[String(u.id)].name}
@@ -503,6 +528,7 @@ function RoleList({ role, onNew, onEdit, agency }: { role: Role | null; onNew: (
 function UserForm({ user, role, onClose, agency }: { user: Profile | null; role: Role | null; onClose: () => void; agency?: boolean }) {
   const { t } = useTranslation();
   const mk = usePartnerKind() === 'marketer';
+  const tp = useTp();
   const { me, session } = useSession();
   const isAdmin = !!session?.isAdmin;
   const roleName = useRoleName(agency);
@@ -533,6 +559,16 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
     const first: Role = role ?? (agency && mk ? 'marketer' : 'confirmation');
     return giveable(first) ? [first] : [];
   });
+  // a confirmation agency (the owner, 9 Dec 2026): one « Poste » in place of the role ticks; the server sets the role from it
+  const jobsHere = !!agency && !mk;
+  const jobsQ = useJobs();
+  const savedJob: JobPick | null = user ? (user.roles.includes('admin') ? 'admin' : ((jobsQ.data?.people[String(user.id)] as AgencyJob | undefined) ?? jobFromRoles(user.roles))) : jobFromRoles(role ? [role] : ['confirmation']);
+  const [jobPick, setJobPick] = useState<JobPick | null | undefined>(undefined);
+  const job: JobPick | null = jobPick !== undefined ? jobPick : savedJob;
+  const pickJob = (v: JobPick) => {
+    setJobPick(v);
+    setRoles(rolesOfPick(v));
+  };
   const [language, setLanguage] = useState(user?.language ?? 'fr');
   const [company, setCompany] = useState<number | null>(user?.livreurCompanyId ?? null);
   const [err, setErr] = useState('');
@@ -573,8 +609,29 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
     void qc.invalidateQueries();
   };
 
+  // under a Client manager (anywhere above him): his client is this person's, filled in by itself
+  const inherits = jobsHere && !!job && job !== 'admin' && job !== 'directeur' && job !== 'client_manager';
+  const usersQ = useRpc('users.list', {}, { enabled: inherits });
+  const treeQ = useRpc('teams.of', { id: user?.id ?? null }, { enabled: inherits && teamHere, staleTime: 30_000 });
+  const clientMgr = (() => {
+    if (!inherits || !treeQ.data || !usersQ.data || !jobsQ.data) return null;
+    const bossOf = new Map(treeQ.data.all.map((p) => [p.id, p.boss] as const));
+    let b: number | null = team.boss !== undefined ? team.boss : treeQ.data.boss;
+    for (let n = 0; b !== null && n < 30; n++) {
+      if (jobsQ.data.people[String(b)] === 'client_manager') return usersQ.data.find((u) => u.id === b) ?? null;
+      b = bossOf.get(b) ?? null;
+    }
+    return null;
+  })();
+  const clientOf = clientMgr?.agencySellers?.length === 1 ? clientMgr.agencySellers : null;
+  useEffect(() => {
+    if (clientOf && JSON.stringify(clientOf) !== JSON.stringify(sellers)) setSellers(clientOf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(clientOf)]);
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (jobsHere && !job) return setErr(t('admin.users.needRole'));
     if (!roles.length) return setErr(t('admin.users.needRole'));
     const missing = payNeed.filter((k) => !planOf(k) && plansFor(k).length > 0);
     if (missing.length) return setErr(t('admin.users.payNeed', { jobs: missing.map((k) => t(`paie.tasks.${k}`)).join(', ') }));
@@ -594,6 +651,7 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
       // them in Utilisateurs › Rôles › Une personne à part
       ...(isAdmin && agency ? { canManageUsers: manage && !roles.includes('admin'), canAssign: assign && !roles.includes('admin'), canAffect: affect && !roles.includes('admin') } : {}),
       ...(agency ? { sellers } : {}),
+      ...(jobsHere && job && job !== 'admin' ? { job } : {}),
       ...(payHere && payPlans.length ? { plans: payPlans } : {}),
     };
     // this boutique's own role made here (never sent to the other boutiques: it does not exist there)
@@ -649,6 +707,9 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required={!user} minLength={ACCOUNT_LIMITS.passwordMin} autoComplete="new-password" />
           </Field>
         </div>
+        {jobsHere ? (
+          <JobField value={job} onChange={pickJob} canAdmin={isAdmin} had={savedJob} />
+        ) : (
         <Field label={t('admin.users.roles')} hint={t('admin.users.rolesHint')}>
           <div className="row" style={{ flexWrap: 'wrap', gap: '6px 14px' }}>
             {(agency ? (mk ? MARKETER_ROLES : AGENCY_ROLES) : ROLE_ORDER)
@@ -661,6 +722,7 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
               ))}
           </div>
         </Field>
+        )}
         {maker && ((cq.data?.roles.length ?? 0) > 0 || !!customNow) && (
           <Field label={t('rights.custom.field')} hint={customLocked ? t('rights.custom.fieldLocked', { name: customNow?.name ?? '' }) : t('rights.custom.fieldHint')}>
             <select
@@ -716,7 +778,12 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
           </Field>
         )}
         {teamHere && <TeamField userId={user?.id ?? null} chef={roles.includes('agent_manager')} value={team} onChange={setTeam} />}
-        {agency && <SellersField value={sellers} onChange={setSellers} />}
+        {jobsHere && job === 'client_manager' && <p className="muted small">{tp('jobs.oneClient')}</p>}
+        {clientOf && clientMgr ? (
+          <p className="muted small">{tp('jobs.clientFrom', { name: clientMgr.name })}</p>
+        ) : (
+          agency && <SellersField value={sellers} onChange={setSellers} />
+        )}
         {multi && (
           <Field label={t('admin.users.boutiques')} hint={t('admin.users.boutiquesHint')}>
             <div className="row" style={{ flexWrap: 'wrap', gap: '8px 16px' }}>

@@ -1,0 +1,35 @@
+/* Équipe › Rôles and the pyramid (Jobs.tsx): Pilotix's own surfaces, lines and tab colours. */
+.agx-jobs-level { margin-top: 14px; }
+.agx-jobs-level h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--muted, #6F7C88); }
+.agx-jobs-n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 999px; background: var(--sk-tab-on-bg, #FFE9CC); color: var(--sk-tab-on-ink, #6B3A00); font-size: 12px; }
+.agx-jobs-level ul { list-style: none; margin: 0; padding: 0; }
+.agx-job { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.agx-job-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.agx-job-main small { color: var(--muted, #6F7C88); }
+.agx-job.is-soon .agx-job-main b { color: var(--muted, #6F7C88); }
+.agx-job-soon { background: var(--sk-tab-on-bg, #FFE9CC); color: var(--sk-tab-on-ink, #6B3A00); }
+.agx-job-switch input[type='checkbox'] { appearance: none; -webkit-appearance: none; position: relative; width: 38px; height: 22px; margin: 0; border-radius: 999px; background: var(--line); cursor: pointer; transition: background 0.15s; flex-shrink: 0; }
+.agx-job-switch input[type='checkbox']::after { content: ''; position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
+.agx-job-switch input[type='checkbox']:checked { background: var(--ok, #2E9E5B); }
+.agx-job-switch input[type='checkbox']:checked::after { transform: translateX(16px); }
+[dir='rtl'] .agx-job-switch input[type='checkbox']:checked::after { transform: translateX(-16px); }
+.agx-job-switch input[type='checkbox']:disabled { cursor: not-allowed; opacity: 0.55; }
+.agx-job-switch input[type='checkbox']:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* the pyramid: each level indented under its boss, a line down the side */
+.agx-pyr-tree, .agx-pyr-tree ul { list-style: none; margin: 0; padding: 0; }
+.agx-pyr-tree ul { margin-inline-start: 14px; padding-inline-start: 14px; border-inline-start: 2px solid var(--line); }
+.agx-pyr-node { margin: 8px 0; }
+.agx-pyr-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.agx-pyr-card { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 180px; max-width: 100%; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise, var(--surface)); color: var(--ink); text-align: start; cursor: pointer; font: inherit; }
+.agx-pyr-card:hover { border-color: color-mix(in srgb, var(--ink) 30%, var(--line)); }
+.agx-pyr-card b { font-size: 13px; }
+.agx-pyr-card span { font-size: 14px; }
+.agx-pyr-card em { font-style: normal; color: var(--muted, #6F7C88); }
+.agx-pyr-card.is-lead { background: var(--surface); font-weight: 500; }
+.agx-pyr-card.is-client { background: var(--ok-soft, #E7F5EC); border-color: transparent; }
+.agx-pyr-toggle { white-space: nowrap; }
+@media (max-width: 560px) {
+  .agx-pyr-tree ul { margin-inline-start: 6px; padding-inline-start: 10px; }
+  .agx-pyr-card { min-width: 0; width: 100%; }
+}
