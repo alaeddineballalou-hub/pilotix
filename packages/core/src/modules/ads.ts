@@ -1036,10 +1036,14 @@ export const adsProcs = {
    * "Actualiser": pulls Meta now (server). In the demo there is nothing to pull. A marketer partner's person refreshes
    * no more often than the automatic refresh (every 30 minutes): the Meta connection, and its limits, are the store's.
    */
-  'ads.sync': proc(['marketer'], z.object({ from: Day, to: Day }), async (ctx, i) => {
+  // `auto`: the night job (meta-sync). A shop that never linked Meta has nothing to pull: skipped, not an error (the
+  // owner, 9 Dec 2026, choice 1: meta-review-3 sent a red alert every night for a job it can never do). A person who
+  // presses « Actualiser » without Meta still gets the sentence that says how to link it.
+  'ads.sync': proc(['marketer'], z.object({ from: Day, to: Day, auto: z.boolean().optional() }), async (ctx, i) => {
     if (!ctx.server) return { ok: true, demo: true, at: null as string | null };
     const partner = !!ctx.session.profile.agencyId;
     const meta = await getSetting(ctx.db, 'meta');
+    if (i.auto && (!meta.adAccountId || !meta.hasToken)) return { ok: true, demo: false, at: null as string | null, skipped: 'no-meta' as const };
     if (!meta.adAccountId || !meta.hasToken)
       throw bad(partner ? 'Meta n’est pas connecté chez ce vendeur : il lie son compte Facebook dans Pilot AI › Comptes.' : 'Meta n’est pas connecté : l’administrateur lie le compte Facebook dans Pilot AI › Comptes (et coche le compte pub).');
     const r = await syncMeta(ctx, i.from, i.to, !partner);

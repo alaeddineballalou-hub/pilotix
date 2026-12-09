@@ -92,7 +92,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     // the last 3 days (Algeria time): yesterday's results are final only the next day
     if (name === 'meta-sync') {
       const day = (d: number) => new Date(Date.now() + 3_600_000 - d * 86_400_000).toISOString().slice(0, 10);
-      return call('ads.sync', { from: day(3), to: day(0) });
+      // auto: a shop that never linked Meta is skipped (no nightly red alert for it)
+      return call('ads.sync', { from: day(3), to: day(0), auto: true });
     }
     if (name === 'landing-run') return call('landing.run');
     if (name === 'dellal-followups') return call('dellal.followUps');
