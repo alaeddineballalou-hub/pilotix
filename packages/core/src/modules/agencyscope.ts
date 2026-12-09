@@ -385,6 +385,8 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   'orders.get': order('id'),
   'orders.events': order('id'),
   'orders.origin': order('id'),
+  // « Doublon » window (3 Dec 2026): the client's other orders, read on one of the agency's own orders
+  'orders.twins': order('id'),
   'orders.update': order('id'),
   'orders.note': order('id'),
   'orders.logCall': order('id'),
