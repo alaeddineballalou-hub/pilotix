@@ -112,6 +112,27 @@ test('a manager sees his chefs’ agents; a chef only his own; a chef places onl
   assert.ok(!(await kinds(await as(t, shopId, 'l@tree.dz'))).includes('conf_status:no_answer'), 'Lina never sees the old call');
   assert.ok(!(await kinds(kc)).includes('conf_status:no_answer'), 'the chef neither');
   assert.ok((await kinds(boss)).includes('conf_status:no_answer'), 'the owner still sees it');
+  // « À vérifier » keeps its fake check when sent as new
+  const oChk = await order(S);
+  await boss.db.query(`UPDATE orders SET conf_status = 'to_check', attempts = 1 WHERE id = $1`, [oChk]);
+  await call('orders.assignAgent', kc, { ids: [oChk], agentId: L, asNew: true });
+  assert.deepEqual(Object.values((await boss.db.query('SELECT conf_status, attempts::int AS a FROM orders WHERE id = $1', [oChk]))[0]), ['to_check', 0]);
+  // someone is on it (on a call): the chef waits, only the owner takes it (the owner, 9 Dec 2026)
+  await boss.db.query(`UPDATE orders SET locked_by = $2, locked_until = now() + interval '10 minutes' WHERE id = $1`, [oChk, L]);
+  await assert.rejects(call('orders.assignAgent', kc, { ids: [oChk], agentId: S, asNew: true }), /Lina est sur/);
+  await call('orders.assignAgent', boss, { ids: [oChk], agentId: S, asNew: true });
+  // by its number, a chef never reaches another team's order in Confirmation: open, status, hold, edit (9 Dec 2026)
+  await assert.rejects(call('orders.get', kc, { id: oN }), /pas à votre équipe/);
+  await assert.rejects(call('orders.setConf', kc, { ids: [oN], status: 'busy' }), /pas à votre équipe/);
+  await assert.rejects(call('confirmation.hold', kc, { id: oN }), /pas à votre équipe/);
+  await assert.rejects(call('orders.update', kc, { id: oN, address: 'Ailleurs' }), /pas à votre équipe/);
+  // Suivi is unchanged (locked): a chef without the suivi role still sees the alert of a free order on the road
+  const oAlert = await order(null);
+  await boss.db.query(`UPDATE orders SET conf_status = 'confirmed', shipped_at = now(), follow_status = 'alert' WHERE id = $1`, [oAlert]);
+  const alertsOf = async (c: Ctx) => ((await call('suivi.list', c, { tab: 'alertes' })) as any).rows?.map((r: any) => Number(r.id)) ?? [];
+  assert.ok((await alertsOf(kc)).includes(oAlert), 'Karim still sees the free alert in Suivi');
+  assert.ok((await call('orders.get', kc, { id: oAlert })) as any, 'and opens it');
+
   // only an order still being confirmed starts again
   await boss.db.query(`UPDATE orders SET conf_status = 'confirmed' WHERE id = $1`, [oS]);
   await assert.rejects(call('orders.assignAgent', kc, { ids: [oS], agentId: L, asNew: true }), /plus en confirmation/);

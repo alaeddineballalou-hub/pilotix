@@ -59,7 +59,7 @@ import { notifyContext, onConfChange, onFollowChange, onOrderCreated, sendInPrev
 import { landingCounts, landingSettings, onLandingConf, onLandingFollow, queueChatEvent, queueChatPurchase } from './landingquery';
 import { rdvMenuCount } from './rdv';
 import { lowStockCount, RESERVED } from './stockquery';
-import { agencyLead, agencyOf, agencyRowSql, chefTree, takesFree, andSql, listScopeSql, ownRowSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
+import { type Queue, agencyLead, agencyOf, agencyRowSql, chefTree, guardTree, takesFree, andSql, listScopeSql, ownRowSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
 import { settleTickets } from './tickets';
 import { addDepotAlert, alertsDepot, DepotChange, itemsText, mayHaveLabel } from './depotalerts';
 import { blockerText, checkLines, checkOrder, deliverCheck } from './confirmcheck';
@@ -295,6 +295,7 @@ export async function getOrder(ctx: Ctx, id: number, db: Db = ctx.db, access?: '
   // swap, any order of the shop that can take the parcel (the owner's choice, 25 Nov 2026; an agency's: its own only)
   const own = access === 'swap' && hasRole(ctx.session, 'suivi') ? '' : ownRowSql(ctx);
   if (own && !(await db.query(`SELECT 1 FROM orders o WHERE o.id = $1 AND ${own}`, [id])).length) throw forbidden('Cette commande est donnée à un autre agent');
+  await guardTree(ctx, [id], db);
   // a confirmation agency's agent: only the orders the store gives the agency, for their tasks
   const ag = agencyOf(ctx);
   if (ag !== null && !sav) {
@@ -449,7 +450,7 @@ export async function teamMembers(db: Db, teamId: string): Promise<number[]> {
  * sees his team's orders there (listScopeSql). The work lists (Suivi, Confirmation) keep their queues.
  * `countOnly`: only how many orders the list shows (`total`), no row read — a menu's number counted by its list itself.
  */
-export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: 'conf' | 'follow'; team?: boolean; countOnly?: boolean } = {}): Promise<Page<Order>> {
+export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: Queue; team?: boolean; countOnly?: boolean } = {}): Promise<Page<Order>> {
   if (noOrderAccess(ctx)) return { rows: [], total: 0, page: f.page, pageSize: f.pageSize };
   const w = new Where();
   if (onlyOwnDeliveries(ctx)) w.add('o.livreur_id = ?', ctx.session.profile.id);
@@ -1183,6 +1184,7 @@ async function needEditRights(ctx: Ctx, tx: Db, cur: any, input: z.infer<typeof 
 
 export async function updateOrder(ctx: Ctx, input: z.infer<typeof UpdateInput>): Promise<Order> {
   await guardHands(ctx, [input.id]);
+  await guardTree(ctx, [input.id]);
   await precheckUpdate(ctx, input);
   const cancelled = await cancelBeforeMove(ctx, input);
   const order = await ctx.db.tx(async (tx) => {
@@ -1529,6 +1531,7 @@ export const mayOverrideHold = (ctx: Ctx) => isShopManager(ctx.session);
 /** Keeps an order for this agent 10 minutes (opened from a list): his other held orders are given back. Held by another
  *  agent: nothing changes, and the answer says who has it. */
 export async function holdOrder(ctx: Ctx, id: number): Promise<{ ok: boolean; by: string | null; until: string | null }> {
+  await guardTree(ctx, [id]);
   const me = ctx.session.profile.id;
   return ctx.db.tx(async (tx) => {
     const got = await tx.query(
@@ -1593,6 +1596,7 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
   const undo = opts.undo;
   if (undo && input.ids.length !== 1) throw bad('Une seule commande à la fois');
   await guardHands(ctx, input.ids);
+  await guardTree(ctx, input.ids);
   if (!undo && CONF_MOVES.needsDate.includes(input.status) && !input.nextCallAt) throw bad('Choisissez la date du prochain appel');
   if (!undo && CONF_MOVES.needsReason.includes(input.status) && !input.reason) throw bad('Indiquez la raison');
   // the owner's rule (1 Dec 2026): a cancel by a person or a fake says why, so Terminé › Annulé always shows it
@@ -2993,7 +2997,8 @@ export const ordersProcs = {
         if (!target || numOrNull(target.agency_id) !== agency) throw forbidden('L’affectation est réservée à l’équipe qui gère la confirmation');
       }
       for (const oid of ids) {
-        const cur = (await tx.query('SELECT ref, agent_id, shipped_at, conf_agency_id, conf_status FROM orders WHERE id=$1 FOR UPDATE', [oid]))[0];
+        const cur = (await tx.query(`SELECT o.ref, o.agent_id, o.shipped_at, o.conf_agency_id, o.conf_status, o.locked_by, p.name AS holder
+          FROM orders o LEFT JOIN profiles p ON p.id = o.locked_by AND o.locked_until > now() WHERE o.id=$1 FOR UPDATE OF o`, [oid]))[0];
         if (!cur) continue;
         if (numOrNull(cur.conf_agency_id) !== agency) {
           if (!takesBack || cur.conf_agency_id == null) throw forbidden('L’affectation est réservée à l’équipe qui gère la confirmation');
@@ -3011,6 +3016,9 @@ export const ordersProcs = {
         if (cur.shipped_at && !ctx.session.isAdmin) throw bad(`${cur.ref} est déjà partie : seul l’administrateur change son agent`);
         // « Envoyer comme nouvelle »: only an order still being confirmed (« En cours ») starts again from zero
         if (asNew && (!(CONF_TODO as string[]).includes(cur.conf_status) || cur.shipped_at)) throw bad(`${cur.ref} n’est plus en confirmation : elle ne peut pas repartir comme nouvelle`);
+        // someone has it open (on a call): only the owner takes it from him (the owner, 9 Dec 2026)
+        if (asNew && cur.holder && num(cur.locked_by) !== ctx.session.profile.id && !isShopOwner(ctx.session))
+          throw bad(`${cur.holder} est sur ${cur.ref} : attendez qu’il termine`);
         await tx.query('UPDATE orders SET agent_id=$2, assigned_at = CASE WHEN $2::bigint IS NULL THEN NULL ELSE now() END, updated_at=now() WHERE id=$1', [oid, agentId]);
         await addEvent(tx, oid, ctx.session.profile.id, 'assign', cur.agent_id ? String(cur.agent_id) : null, agentId ? String(agentId) : null, asNew ? 'Envoyée comme nouvelle' : null, asNew ? { asNew: true } : undefined);
         if (asNew) {
@@ -3022,7 +3030,11 @@ export const ordersProcs = {
           if (cur.conf_status !== to) await addEvent(tx, oid, ctx.session.profile.id, 'conf_status', cur.conf_status, to, 'Envoyée comme nouvelle', { asNew: true });
         }
         const was = numOrNull(cur.agent_id);
-        if (was === agentId) continue;
+        // sent as new to the agent who has it: he is told too (it starts again for him)
+        if (was === agentId) {
+          if (asNew && agentId) given.set(agentId, [...(given.get(agentId) ?? []), oid]);
+          continue;
+        }
         if (agentId) given.set(agentId, [...(given.get(agentId) ?? []), oid]);
         if (was) taken.set(was, [...(taken.get(was) ?? []), { id: oid, to: agentId }]);
       }

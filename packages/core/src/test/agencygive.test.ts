@@ -94,8 +94,8 @@ test('an agency: its chief and chefs d’équipe give its orders to its agents; 
   assert.deepEqual(ids(await call('confirmation.list', hakim0, { sub: 'nouvelles' })), []);
   // his « Assigner un agent » (all the sellers): only his team
   const names = ((await call('agency.givePeople', at(await as(t, ag.id, 'hakim@closer.dz', PW)), {})) as any[]).map((p: any) => p.name).sort();
-  assert.ok(names.length > 0 && names.every((n: string) => /Nora|Rania|Hakim/i.test(n)), `only his team: ${names}`);
-  await assert.rejects(call('orders.assignAgent', hakim0, { ids: [o1.id], agentId: nora }), /pas à votre équipe|pas confiée à votre agence/);
+  assert.deepEqual(names, ['Hakim', 'Nora', 'Rania']);
+  await assert.rejects(call('orders.assignAgent', hakim0, { ids: [o1.id], agentId: nora }), /pas confiée à votre agence/);
   await call('orders.assignAgent', at(chief), { ids: [o1.id, o2.id, o3.id], agentId: await here('hakim@closer.dz') });
   assert.deepEqual(ids(await call('confirmation.list', hakim, { sub: 'nouvelles' })).sort(), [o1.id, o2.id, o3.id].sort());
   const meta: any = await call('confirmation.meta', hakim, {});
