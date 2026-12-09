@@ -37,6 +37,9 @@ export interface AssignArea {
   toConfirmer: boolean;
   /** Rotation: what nobody acted on in time moves to another agent */
   rotation: AssignRotation;
+  /** Confirmation (the owner, 9 Dec 2026, choice 1): a new order goes first to a chef d'équipe in turn (×2: two in a
+   *  row), then the chef's own split (chefAssign) gives it to his team */
+  chefs?: boolean;
 }
 
 /** Rotation (piece B): an order (Confirmation) or an alert (Suivi) its agent did not act on in time goes to another one. */
@@ -228,6 +231,9 @@ export interface SettingsMap {
   autoAssign: { conf: AssignArea; follow: AssignArea; agents: Record<string, AssignAgent>; order: number[]; womenProducts: number[] };
   /** where each turn stands (Tour de rôle): per area and scope, the last agent and how many he got in a row */
   autoAssignTurn: Record<string, { last: number | null; n: number }>;
+  /** each chef d'équipe's own split of the orders he gets (Confirmation › Réglages › « Affectation de mon équipe »):
+   *  manual: they stay with him, he gives them by hand; turn / load: to his team, as the shop's own split */
+  chefAssign: Record<string, 'manual' | 'turn' | 'load'>;
   /** Management › Motifs du Suivi: why an alert ends « Résolu » (relancé) or « Perdu »; `client`: the customer said it
    *  himself (a « Perdu » allowed before the agent's calls) */
   suiviMotifs: { resolved: SuiviMotif[]; lost: SuiviMotif[] };
@@ -349,6 +355,7 @@ export const DEFAULT_SETTINGS: SettingsMap = {
     womenProducts: [],
   },
   autoAssignTurn: {},
+  chefAssign: {},
   suiviMotifs: {
     // « Relivrer » (the owner, 1 Dec 2026): the driver's three added; an address, a phone or a desk is « Modifier »'s
     // (suivi.ts › suiviMotifsOf does the same for the lists shops saved before)

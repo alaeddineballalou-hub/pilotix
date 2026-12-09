@@ -99,8 +99,20 @@ export function Affectation({ agency = false, areas = ['conf', 'follow'], embedd
     const on = list.filter((x) => x.online && !agentOf(x.id).out);
     return (
       <>
+        {/* chefs first (the owner, 9 Dec 2026, choice 1): new orders go to a chef d'équipe in turn, then his own split */}
+        {k === 'conf' && (
+          <section className="pf-group">
+            <label className="pf-row">
+              <span className="pf-text">
+                <b>{t('admin.aa.chefs')}</b>
+                <small>{t('admin.aa.chefsHint')}</small>
+              </span>
+              <input type="checkbox" role="switch" className="pf-sw" checked={!!a.chefs} onChange={(e) => setArea(k, { chefs: e.target.checked })} />
+            </label>
+          </section>
+        )}
         <section className="pf-group">
-          <h3>{t('admin.aa.how')}</h3>
+          <h3>{t(k === 'conf' && a.chefs ? 'admin.aa.howNoChef' : 'admin.aa.how')}</h3>
           <div className="aa-modes" role="radiogroup" aria-label={t('admin.aa.how')}>
             {MODES.map((m) => (
               <label key={m} className={`aa-mode ${a.mode === m ? 'on' : ''}`}>
@@ -663,4 +675,61 @@ function AccessModal({
 /** A confirmation agency's « Affectation » (its menu, under Facturation): its orders in every store, to its own agents. */
 export function AgencyAffectation() {
   return <Affectation agency />;
+}
+
+/**
+ * A chef d'équipe's own split (Confirmation › Réglages; the owner, 9 Dec 2026): how the orders he gets go to his team
+ * — Manuel (he gives them by hand), Tour de rôle, Moins chargé — and who of his people is in or out.
+ */
+export function ChefAffectation() {
+  const { t } = useTranslation();
+  const q = useRpc('assign.chef.get', {}, { refetchInterval: 30_000 });
+  const [mode, setMode] = useState<'manual' | 'turn' | 'load' | null>(null);
+  const [out, setOut] = useState<number[] | null>(null);
+  const save = useAction('assign.chef.set', { success: t('admin.aa.saved'), onDone: () => (setMode(null), setOut(null)) });
+  if (q.isLoading) return <Loading />;
+  if (q.error) return <ErrorBox error={q.error} />;
+  const d = q.data!;
+  const m = mode ?? d.mode;
+  const o = out ?? d.people.filter((x) => x.out).map((x) => x.id);
+  const dirty = mode !== null || out !== null;
+  return (
+    <div className="aa-chef">
+      {!d.on && <p className="aa-note">{t('admin.aa.chefOff')}</p>}
+      {!d.top && <p className="aa-note">{t('admin.aa.chefNotTop')}</p>}
+      <section className="pf-group">
+        <h3>{t('admin.aa.chefHow')}</h3>
+        <div className="aa-modes" role="radiogroup" aria-label={t('admin.aa.chefHow')}>
+          {(['manual', 'turn', 'load'] as const).map((x) => (
+            <label key={x} className={`aa-mode ${m === x ? 'on' : ''}`}>
+              <input type="radio" name="aa-chef" checked={m === x} onChange={() => setMode(x)} />
+              <Icon name={MODE_ICON[x]} />
+              <b>{t(`admin.aa.mode.${x}`)}</b>
+              <small>{t(`admin.aa.chefModeHint.${x}`)}</small>
+            </label>
+          ))}
+        </div>
+      </section>
+      <section className="pf-group">
+        <h3>{t('admin.aa.chefTeam', { n: d.people.length })}</h3>
+        {d.people.length === 0 && <p className="muted small">{t('admin.aa.chefNobody')}</p>}
+        {d.people.map((p) => (
+          <label key={p.id} className="pf-row">
+            <span className="pf-text">
+              <b>
+                <span className={`aa-dot ${p.online ? 'ok' : ''}`} aria-hidden /> {p.name}
+              </b>
+              <small>{t(p.online ? 'admin.aa.chefPersonOn' : 'admin.aa.chefPersonOff', { n: p.load })}</small>
+            </span>
+            <input type="checkbox" role="switch" className="pf-sw" checked={!o.includes(p.id)} aria-label={t('admin.aa.chefIn', { name: p.name })} onChange={(e) => setOut(e.target.checked ? o.filter((x) => x !== p.id) : [...o, p.id])} />
+          </label>
+        ))}
+      </section>
+      <div className="aa-save">
+        <button className="btn primary" disabled={!dirty || save.isPending} onClick={() => save.mutate({ mode: m, out: o })}>
+          {t('common.save')}
+        </button>
+      </div>
+    </div>
+  );
 }
