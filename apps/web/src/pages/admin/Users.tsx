@@ -110,7 +110,7 @@ export function UsersPage({ sub, rest, agency }: { sub?: string; rest?: string[]
         ) : (
           <>
             {!mk && kk === 'equipe' && <TeamPyramid onEdit={(u) => setForm({ user: u, role })} onAdd={(under) => setForm({ user: null, role: null, under })} />}
-            <RoleList agency role={role} onNew={() => setForm({ user: null, role })} onEdit={(u) => setForm({ user: u, role })} />
+            <RoleList agency role={role} onNew={!mk && kk === 'equipe' ? undefined : () => setForm({ user: null, role })} onEdit={(u) => setForm({ user: u, role })} />
           </>
         )}
         {form && <UserForm agency user={form.user} role={form.role} under={form.under} onClose={() => setForm(null)} />}
@@ -365,7 +365,7 @@ function RolesTable({ onNew }: { onNew: () => void }) {
   );
 }
 
-function RoleList({ role, onNew, onEdit, agency }: { role: Role | null; onNew: () => void; onEdit: (u: Profile) => void; agency?: boolean }) {
+function RoleList({ role, onNew, onEdit, agency }: { role: Role | null; onNew?: () => void; onEdit: (u: Profile) => void; agency?: boolean }) {
   const { t } = useTranslation();
   const tp = useTp();
   const { session, me } = useSession();
@@ -406,7 +406,7 @@ function RoleList({ role, onNew, onEdit, agency }: { role: Role | null; onNew: (
                 <Icon name="archive" /> {t('admin.users.archives')}
               </a>
             )}
-            {(agency || !role || !NO_NEW.includes(role)) && (
+            {onNew && (agency || !role || !NO_NEW.includes(role)) && (
               <button className="btn primary" onClick={onNew}>
                 {agency ? t('agency.users.new') : t(`admin.users.newBtn.${role}`)}
               </button>
