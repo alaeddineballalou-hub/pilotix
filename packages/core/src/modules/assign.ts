@@ -17,7 +17,7 @@ import { addEvent } from './orders';
 import { tellGiven, tellTaken } from './inbox';
 import { tellAgencyAssignments } from './agencybell';
 import { loadShop } from '../platform/shops';
-import { bossOf, underOf } from './teamtree';
+import { bossOf } from './teamtree';
 
 export type Area = 'conf' | 'follow';
 type Assign = SettingsMap['autoAssign'];
@@ -371,21 +371,29 @@ export async function withSisters(ctx: Ctx, area: Area, list: Agent[], a: Assign
 /** Gives the items to the agents of `list` under `cfg` (one run); the agents' loads are kept up to date. */
 // ---------------------------------------------------------------- chefs d'équipe first (the owner, 9 Dec 2026)
 // « The order should be assigned auto to chef d'équipe … then chef d'équipe assign order to his team … auto as well »,
-// then « 1 » (Tour de rôle between chefs). Confirmation only. A new order goes to a top chef (no boss) in turn — a chef
-// ×2 gets two in a row —, then: his split on Manuel, it stays with him and he gives it by hand; on Tour de rôle or
-// Moins chargé, it goes straight to one of his people (his whole tree), under the same rules as the shop's split
-// (on line, hours, maximum, channels…). A chef is skipped when he can take nothing now: on Manuel, he is not on line;
-// else nobody of his team can take it. An agent in no chef's tree gets nothing from this split.
+// then « 1 » (Tour de rôle between chefs), and his picture of The Closer: each level gives only to the level right
+// under it (directeur → managers → superviseur → agents). Confirmation only. A new order goes to a top chef (no boss)
+// in turn — a chef ×2 gets two in a row. Then each chef, by his own split: on Manuel he keeps it and gives it by hand;
+// on Tour de rôle / Moins chargé it goes to one of the people right under him — an agent takes it (same rules as the
+// shop's split: on line, hours, maximum, channels…), a chef passes it on with his own split. A chef who can take
+// nothing now is skipped (on Manuel: not on line; else nobody under him can take it). Levels themselves (who is under
+// whom) are the `teams` tree; this only follows it.
 export interface ChefGroup {
   chef: { id: number; name: string; online: boolean; weight: number };
   mode: 'manual' | 'turn' | 'load';
-  members: Agent[];
+  /** his agents right under him */
+  agents: Agent[];
+  /** the chefs right under him */
+  kids: ChefGroup[];
 }
 
+/** Every agent in this chef's levels. */
+const agentsUnder = (g: ChefGroup): Agent[] => [...g.agents, ...g.kids.flatMap(agentsUnder)];
+
 /**
- * The top chefs of a space and their people, as `list`'s accounts. `teams` and `modes` are the space's (a store's or an
- * agency's); `toHere` turns one of the space's ids into its account in `list` (an agency's people have other ids in a
- * store), `chefs` gives each chef's state there.
+ * The top chefs of a space, each with his levels, as `list`'s accounts. `teams` and `modes` are the space's (a store's
+ * or an agency's); `toHere` turns one of the space's ids into its account in `list` (an agency's people have other ids
+ * in a store), `chefs` gives each chef's state there.
  */
 export function chefGroupsOf(
   teams: SettingsMap['teams'],
@@ -395,61 +403,88 @@ export function chefGroupsOf(
   weights: Record<string, AssignAgent>,
   toHere: (id: number) => number | null = (x) => x,
 ): ChefGroup[] {
-  const out: ChefGroup[] = [];
-  for (const c of chefs) {
-    if (bossOf(teams, c.id) !== null) continue;
-    const tree = new Set(underOf(teams, c.id).map(toHere).filter((x): x is number => x !== null));
+  const byId = new Map(chefs.map((c) => [c.id, c]));
+  const build = (c: { id: number; name: string; online: boolean }, seen: Set<number>): ChefGroup | null => {
     const here = toHere(c.id);
     const mode = modes[String(c.id)] ?? 'manual';
     // a chef with no account here can only pass orders on, never keep them
-    if (here === null && mode === 'manual') continue;
-    out.push({
-      chef: { id: here ?? c.id, name: c.name, online: c.online, weight: Math.max(1, weights[String(c.id)]?.weight ?? 1) },
-      mode,
-      members: list.filter((x) => tree.has(x.id) && x.id !== here),
-    });
-  }
-  return out;
+    if (here === null && mode === 'manual') return null;
+    seen.add(c.id);
+    const direct = (teams.find((t) => Number(t.managerId) === c.id)?.agentIds ?? []).map(Number);
+    const kids: ChefGroup[] = [];
+    const agents: Agent[] = [];
+    for (const d of direct) {
+      if (seen.has(d)) continue;
+      const k = byId.get(d);
+      if (k) {
+        const g = build(k, seen);
+        if (g) kids.push(g);
+        continue;
+      }
+      const h = toHere(d);
+      const a = h === null ? undefined : list.find((x) => x.id === h);
+      if (a) agents.push(a);
+    }
+    return { chef: { id: here ?? c.id, name: c.name, online: c.online, weight: Math.max(1, weights[String(c.id)]?.weight ?? 1) }, mode, agents, kids };
+  };
+  return chefs.filter((c) => bossOf(teams, c.id) === null).map((c) => build(c, new Set())).filter((g): g is ChefGroup => !!g);
 }
 
-/** The chef for this item in turn, and who in his team gets it (null: he keeps it), or null: no chef can take it now. */
+/** In turn between candidates (×weight: that many in a row), or null. */
+function inTurn<T extends { id: number; weight: number }>(all: T[], ok: T[], key: string, turns: SettingsMap['autoAssignTurn'], commit: boolean): T | null {
+  if (!ok.length) return null;
+  const st = turns[key] ?? { last: null, n: 0 };
+  let g = ok.find((x) => x.id === st.last && st.n < x.weight);
+  let next = { last: g?.id ?? null, n: st.n + 1 };
+  if (!g) {
+    const start = all.findIndex((x) => x.id === st.last);
+    for (let k = 1; k <= all.length && !g; k++) {
+      const c = all[(start + k + all.length) % all.length];
+      g = ok.find((x) => x.id === c.id);
+    }
+    if (!g) return null;
+    next = { last: g.id, n: 1 };
+  }
+  if (commit) turns[key] = next;
+  return g;
+}
+
+/**
+ * Where this chef's split sends the item: an agent under him, or null (he keeps it: Manuel), with the chefs it went
+ * through — or undefined: he can take nothing now.
+ */
+function pickIn(g: ChefGroup, item: Item, cfg: Assign, turns: SettingsMap['autoAssignTurn'], now: number, commit: boolean): { agent: Agent | null; holder: number; path: string[] } | undefined {
+  if (g.mode === 'manual') return g.chef.online ? { agent: null, holder: g.chef.id, path: [g.chef.name] } : undefined;
+  type C = { id: number; weight: number; load: number; lastAt: number; agent?: Agent; kid?: ChefGroup };
+  const all: C[] = [
+    ...g.agents.map((a) => ({ id: a.id, weight: Math.max(1, a.cfg.weight ?? 1), load: a.load, lastAt: a.lastAt, agent: a })),
+    ...g.kids.map((k) => ({ id: k.chef.id, weight: k.chef.weight, load: agentsUnder(k).reduce((n, a) => n + a.load, 0), lastAt: 0, kid: k })),
+  ];
+  const ok = all.filter((c) => (c.agent ? cannot(c.agent, item, cfg.conf, now) === null : pickIn(c.kid!, item, cfg, turns, now, false) !== undefined));
+  let pick: C | null = null;
+  if (g.mode === 'turn') pick = inTurn(all, ok, `conf:chef:${g.chef.id}`, turns, commit);
+  else pick = [...ok].sort((x, y) => x.load - y.load || x.lastAt - y.lastAt || x.id - y.id)[0] ?? null;
+  if (!pick) return undefined;
+  if (pick.agent) return { agent: pick.agent, holder: pick.agent.id, path: [g.chef.name] };
+  const r = pickIn(pick.kid!, item, cfg, turns, now, commit);
+  return r && { ...r, path: [g.chef.name, ...r.path] };
+}
+
+/** The top chef for this item in turn, then down his levels: who gets it (an agent, or a chef on Manuel), or null. */
 export function pickChef(
   groups: ChefGroup[],
   item: Item,
   cfg: Assign,
   turns: SettingsMap['autoAssignTurn'],
   now: number,
-): { group: ChefGroup; agent: Agent | null; why: string } | null {
-  const a = cfg.conf;
-  const agentFor = (g: ChefGroup, commit: boolean) => {
-    if (g.mode === 'manual') return null;
-    // each chef's own turns, apart from the shop's and from the other chefs'
-    const pre = `chef${g.chef.id}|`;
-    const sub: SettingsMap['autoAssignTurn'] = {};
-    for (const [k, v] of Object.entries(turns)) if (k.startsWith(pre)) sub[k.slice(pre.length)] = { ...v };
-    const order = g.members.map((x) => x.id);
-    const p = pickAgent(g.members, item, 'conf', { ...cfg, order, conf: { ...a, mode: g.mode } }, sub, now);
-    if (p && commit) for (const [k, v] of Object.entries(sub)) turns[pre + k] = v;
-    return p?.agent ?? null;
-  };
-  const can = (g: ChefGroup) => (g.mode === 'manual' ? g.chef.online : !!agentFor(g, false));
-  const ok = groups.filter(can);
-  if (!ok.length) return null;
-  const key = 'conf:chefs';
-  const st = turns[key] ?? { last: null, n: 0 };
-  let g = ok.find((x) => x.chef.id === st.last && st.n < x.chef.weight);
-  if (g) turns[key] = { last: g.chef.id, n: st.n + 1 };
-  else {
-    const start = groups.findIndex((x) => x.chef.id === st.last);
-    for (let k = 1; k <= groups.length && !g; k++) {
-      const c = groups[(start + k + groups.length) % groups.length];
-      g = ok.find((x) => x.chef.id === c.chef.id);
-    }
-    if (!g) return null;
-    turns[key] = { last: g.chef.id, n: 1 };
-  }
-  const agent = agentFor(g, true);
-  return { group: g, agent, why: `tour de rôle · chef ${g.chef.name}${agent ? ` · ${MODE_FR[g.mode]}` : ''}` };
+): { holder: number; agent: Agent | null; why: string } | null {
+  const all = groups.map((g) => ({ id: g.chef.id, weight: g.chef.weight, g }));
+  const ok = all.filter((x) => pickIn(x.g, item, cfg, turns, now, false) !== undefined);
+  const top = inTurn(all, ok, 'conf:chefs', turns, true);
+  if (!top) return null;
+  const r = pickIn(top.g, item, cfg, turns, now, true);
+  if (!r) return null;
+  return { holder: r.holder, agent: r.agent, why: `tour de rôle · ${r.path.join(' → ')}` };
 }
 
 /** The top chefs of the store's own space and their people (its own orders). */
@@ -488,9 +523,9 @@ async function giveItems(ctx: Ctx, area: Area, items: Item[], list: Agent[], cfg
         if (!c) continue;
         if (!c.agent) {
           // on Manuel, the chef keeps it and gives it by hand
-          if (await giveTo(ctx.db, area, it.id, c.group.chef.id, c.why)) {
+          if (await giveTo(ctx.db, area, it.id, c.holder, c.why)) {
             assigned++;
-            given.set(c.group.chef.id, [...(given.get(c.group.chef.id) ?? []), it.id]);
+            given.set(c.holder, [...(given.get(c.holder) ?? []), it.id]);
           }
           continue;
         }
@@ -983,10 +1018,11 @@ export const assignProcs = {
     const chefId = await chefFor(ctx, i.chefId);
     const [cfg, teams, modes] = await Promise.all([getAssign(ctx.db), getSetting(ctx.db, 'teams'), getSetting(ctx.db, 'chefAssign')]);
     const now = ctx.now();
-    const tree = underOf(teams, chefId);
+    // the people right under him: his split gives only to them (a chef there passes it on with his own split)
+    const tree = (teams.find((t) => Number(t.managerId) === chefId)?.agentIds ?? []).map(Number);
     const rows = tree.length
       ? await ctx.db.query(
-          `SELECT p.id, p.name, p.presence, p.last_seen_at, 'confirmation' = ANY(p.roles) AS conf, ${loadOf('conf')} AS load FROM profiles p WHERE p.active AND p.id = ANY($1) ORDER BY p.name`,
+          `SELECT p.id, p.name, p.presence, p.last_seen_at, 'confirmation' = ANY(p.roles) AS conf, 'agent_manager' = ANY(p.roles) AS chef, ${loadOf('conf')} AS load FROM profiles p WHERE p.active AND p.id = ANY($1) ORDER BY p.name`,
           [tree, cfg.conf.excluded],
         )
       : [];
@@ -996,8 +1032,8 @@ export const assignProcs = {
       top: bossOf(teams, chefId) === null,
       mode: modes[String(chefId)] ?? 'manual',
       people: rows
-        .filter((r: any) => r.conf)
-        .map((r: any) => ({ id: num(r.id), name: String(r.name), online: isOnline(r, now), load: num(r.load), out: !!cfg.agents[String(r.id)]?.out })),
+        .filter((r: any) => r.conf || r.chef)
+        .map((r: any) => ({ id: num(r.id), name: String(r.name), chef: !!r.chef, online: isOnline(r, now), load: num(r.load), out: !!cfg.agents[String(r.id)]?.out })),
     };
   }),
 
@@ -1007,7 +1043,7 @@ export const assignProcs = {
     async (ctx, i) => {
       const chefId = await chefFor(ctx, i.chefId);
       const teams = await getSetting(ctx.db, 'teams');
-      const tree = new Set(underOf(teams, chefId));
+      const tree = new Set((teams.find((t) => Number(t.managerId) === chefId)?.agentIds ?? []).map(Number));
       const modes = { ...(await getSetting(ctx.db, 'chefAssign')), [String(chefId)]: i.mode };
       await setSetting(ctx.db, 'chefAssign', modes, ctx.session.profile.id);
       // in or out of the split: only his own people
