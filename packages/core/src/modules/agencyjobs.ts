@@ -12,6 +12,7 @@ import {
   jobFromRoles,
   jobIsOpen,
   ONE_CLIENT_JOBS,
+  ONE_PERSON_JOBS,
   type Role,
 } from '@pilotix/shared';
 import { z } from 'zod';
@@ -70,6 +71,12 @@ export async function rolesForJob(
   // a job turned off since: its holders keep it (their form still saves), nobody new gets it
   const keeps = !!person && jobOf(setup, person.id, person.roles) === job;
   if (!jobIsOpen(setup, job) && !keeps) throw bad('Ce poste est désactivé dans votre agence (Équipe › Rôles)');
+  // one Directeur per agency (the owner, 9 Dec 2026: « directeur only one »)
+  if (ONE_PERSON_JOBS.includes(job) && !keeps) {
+    const rows = await ctx.db.query('SELECT id, name, roles FROM profiles WHERE active AND archived_at IS NULL');
+    const other = (rows as any[]).find((r) => num(r.id) !== person?.id && jobOf(setup, num(r.id), (r.roles ?? []) as string[]) === job);
+    if (other) throw bad(`Votre agence a déjà un Directeur (${String(other.name ?? '')}) : un seul Directeur par agence`);
+  }
   if (ONE_CLIENT_JOBS.includes(job)) {
     const s = sellers !== undefined ? sellers : had;
     if (!s || s.length !== 1) throw bad('Un Client manager travaille pour un seul client : choisissez-en exactement un');

@@ -159,3 +159,16 @@ test('the pyramid: a job sits only under the jobs above it', async () => {
   await assert.rejects(call('teams.place', chief, { id: dir.id, boss: cm.id, people: null }), /ne peut pas être sous/, 'the Directeur under nobody');
   await assert.rejects(call('teams.place', chief, { id: sup.id, boss: null, people: [dir.id] }), /ne peut pas être sous/, 'nobody above his job under him');
 });
+
+test('one Directeur per agency', async () => {
+  const { chief } = await setup();
+  const mk = (name: string, job: string) => call('users.create', chief, { phone: tph(), name, email: `${name.toLowerCase()}@closer.dz`, password: PW, roles: ['confirmation'], job }) as Promise<any>;
+  const dir = await mk('Yacine', 'directeur');
+  await assert.rejects(mk('Karim', 'directeur'), /déjà un Directeur \(Yacine\)/);
+  const other = await mk('Karim', 'superviseur');
+  await assert.rejects(call('users.update', chief, { id: other.id, job: 'directeur' }), /un seul Directeur/);
+  // the Directeur himself still saves; once he is another job, someone else may be Directeur
+  await call('users.update', chief, { id: dir.id, name: 'Yacine B', job: 'directeur' });
+  await call('users.update', chief, { id: dir.id, job: 'superviseur' });
+  await call('users.update', chief, { id: other.id, job: 'directeur' });
+});

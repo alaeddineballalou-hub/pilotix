@@ -43,6 +43,9 @@ export const AGENCY_JOB_ROLE: Record<AgencyJob, Role> = {
 /** Jobs shown « Bientôt »: never given, never turned on, until they are built. */
 export const AGENCY_JOBS_SOON: readonly AgencyJob[] = ['cold_calls', 'cm_seller'];
 
+/** Jobs held by one person only in an agency: its Directeur (the owner, 9 Dec 2026). */
+export const ONE_PERSON_JOBS: readonly AgencyJob[] = ['directeur'];
+
 /** A Client manager works for exactly one client (seller). */
 export const ONE_CLIENT_JOBS: readonly AgencyJob[] = ['client_manager'];
 

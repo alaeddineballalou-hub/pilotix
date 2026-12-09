@@ -879,6 +879,7 @@
     "addTop": "Ajouter un Directeur",
     "newUnder": "Nouveau sous {{name}}",
     "newTop": "Nouveau Directeur",
-    "extras": "Droits en plus"
+    "extras": "Droits en plus",
+    "loose": "Sans chef pour l’instant : ouvrez une fiche pour choisir son chef."
   }
 }

@@ -3,6 +3,19 @@
 // decides what each job may do (agencyjobs.ts): these screens only show it.
 import { AGENCY_JOB_LEVEL, AGENCY_JOB_LEVELS, AGENCY_JOB_ROLE, AGENCY_JOBS, AGENCY_UNDER, type AgencyJob, fitsUnder, type Profile, type Role } from '@pilotix/shared';
 import { useState } from 'react';
+
+/** On a narrow screen the chart is wider than the page: start with the Directeur in the middle. */
+function centerTop(el: HTMLDivElement | null) {
+  if (!el || el.dataset.centered) return;
+  el.dataset.centered = '1';
+  requestAnimationFrame(() => {
+    const top = el.querySelector<HTMLElement>('.agx-org-card');
+    if (!top) return;
+    const a = el.getBoundingClientRect();
+    const b = top.getBoundingClientRect();
+    el.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
+  });
+}
 import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { Card, Empty, ErrorBox, Field, Loading } from '../../ui/kit';
@@ -100,7 +113,9 @@ export function JobField({
   const tp = useTp();
   const q = useJobs();
   const d = q.data;
-  const open = (j: AgencyJob) => !!d && !d.soon.includes(j) && (!d.off.includes(j) || had === j);
+  // one Directeur per agency: taken once someone else holds it
+  const taken = (j: AgencyJob) => j === 'directeur' && had !== 'directeur' && (d?.count.directeur ?? 0) > 0;
+  const open = (j: AgencyJob) => !!d && !d.soon.includes(j) && (!d.off.includes(j) || had === j) && !taken(j);
   const shown = (j: AgencyJob) => !allowed || allowed.includes(j) || had === j;
   return (
     <Field label={tp('jobs.field')} hint={tp('jobs.fieldHint')}>
@@ -207,54 +222,80 @@ export function Pyramid({
       return next;
     });
 
-  const draw = (n: Node, depth: number): JSX.Element => {
+  const draw = (n: Node): JSX.Element => {
     const u = byId.get(n.id)!;
     const j = jobOf(n.id);
     const under = kids(n.id);
     const open = isOpen(n.id);
-    const lead = j === 'directeur' || j === 'client_manager' || j === 'superviseur';
     const client = j === 'client_manager' && u.agencySellers?.length === 1 ? sellerName(u.agencySellers[0].store) : null;
     return (
-      <li key={n.id} className={`agx-pyr-node lv-${j ? AGENCY_JOB_LEVEL[j] : 'agents'}`}>
-        <div className="agx-pyr-row">
-          <button type="button" className={`agx-pyr-card${lead ? ' is-lead' : ''}${j === 'client_manager' ? ' is-client' : ''}`} onClick={() => onEdit(u)}>
+      <li key={n.id}>
+        <div className="agx-org-box">
+          <button type="button" className={`agx-org-card lv-${j ? AGENCY_JOB_LEVEL[j] : 'agents'}${j === 'client_manager' ? ' is-client' : ''}`} onClick={() => onEdit(u)}>
             <b>{j ? jobName(j) : '—'}</b>
-            <span>
-              {n.name}
-              {client && <em> · {client}</em>}
-            </span>
+            <span>{n.name}</span>
+            {client && <em>{client}</em>}
           </button>
-          {onAdd && j && jobsUnder(j).length > 0 && (
-            <button type="button" className="btn small agx-pyr-add" onClick={() => onAdd({ id: n.id, name: n.name, job: j })}>
-              + {tp('jobs.addUnder')}
-            </button>
-          )}
-          {under.length > 0 && j === 'client_manager' && (
-            <button type="button" className="btn small agx-pyr-toggle" aria-expanded={open} onClick={() => flip(n.id)}>
-              {open ? tp('jobs.close') : `${tp('jobs.open')} (${under.length})`}
-            </button>
-          )}
+          <div className="agx-org-acts">
+            {onAdd && j && jobsUnder(j).length > 0 && (
+              <button type="button" className="agx-org-add" onClick={() => onAdd({ id: n.id, name: n.name, job: j })} aria-label={`${tp('jobs.addUnder')} · ${n.name}`}>
+                + {tp('jobs.addUnder')}
+              </button>
+            )}
+            {under.length > 0 && j === 'client_manager' && (
+              <button type="button" className="agx-org-toggle" aria-expanded={open} onClick={() => flip(n.id)}>
+                {open ? tp('jobs.close') : `${tp('jobs.open')} (${under.length})`}
+              </button>
+            )}
+          </div>
         </div>
-        {under.length > 0 && open && <ul>{under.map((c) => draw(c, depth + 1))}</ul>}
+        {under.length > 0 && open && <ul>{under.map((c) => draw(c))}</ul>}
       </li>
     );
   };
 
+  // the pyramid from the top down: the Directeur first, then each level below; people without a chef yet, apart
   const top = kids(null);
+  const roots = top.filter((n) => jobOf(n.id) === 'directeur');
+  const loose = top.filter((n) => jobOf(n.id) !== 'directeur');
+  const hasDirecteur = (jobs.data.count.directeur ?? 0) > 0;
   return (
     <Card
       title={tp('jobs.pyramid')}
       help={tp('jobs.pyramidHelp')}
       className="agx-pyr"
       actions={
-        onAdd && (
+        onAdd &&
+        !hasDirecteur && (
           <button type="button" className="btn small" onClick={() => onAdd(null)}>
             + {tp('jobs.addTop')}
           </button>
         )
       }
     >
-      {top.length ? <ul className="agx-pyr-tree">{top.map((n) => draw(n, 0))}</ul> : <Empty>{tp('jobs.nobody')}</Empty>}
+      {roots.length ? (
+        <div className="agx-org-scroll" ref={centerTop}>
+          <ul className="agx-org">{roots.map((n) => draw(n))}</ul>
+        </div>
+      ) : (
+        <Empty>{tp('jobs.nobody')}</Empty>
+      )}
+      {loose.length > 0 && (
+        <div className="agx-org-loose">
+          <p className="muted small">{tp('jobs.loose')}</p>
+          <div className="agx-org-loose-list">
+            {loose.map((n) => {
+              const j = jobOf(n.id);
+              return (
+                <button key={n.id} type="button" className="agx-org-card" onClick={() => onEdit(byId.get(n.id)!)}>
+                  <b>{j ? jobName(j) : '—'}</b>
+                  <span>{n.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </Card>
   );
 }

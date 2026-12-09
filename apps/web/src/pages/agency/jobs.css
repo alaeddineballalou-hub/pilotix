@@ -40,3 +40,35 @@
 .agx-extras { margin: 8px 0; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .agx-extras > summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--muted, #6F7C88); }
 .agx-extras[open] > summary { margin-bottom: 8px; }
+
+/* the pyramid from the top down (the owner, 9 Dec 2026): each chef above, his people side by side below, lines between */
+.agx-org-scroll { overflow-x: auto; padding-bottom: 8px; }
+.agx-org, .agx-org ul { list-style: none; margin: 0; padding: 0; display: flex; justify-content: center; }
+.agx-org { min-width: max-content; margin: 0 auto; }
+.agx-org ul { position: relative; padding-top: 22px; }
+.agx-org li { position: relative; display: flex; flex-direction: column; align-items: center; padding: 22px 6px 0; }
+.agx-org > li { padding-top: 0; }
+/* the line up to the chef, and the line across the brothers */
+.agx-org ul > li::before, .agx-org ul > li::after { content: ''; position: absolute; top: 0; width: 50%; height: 22px; border-top: 2px solid var(--line); }
+.agx-org ul > li::before { inset-inline-end: 50%; }
+.agx-org ul > li::after { inset-inline-start: 50%; border-inline-start: 2px solid var(--line); }
+.agx-org ul > li:only-child::before, .agx-org ul > li:only-child::after { border-top: 0; }
+.agx-org ul > li:only-child { padding-top: 22px; }
+.agx-org ul > li:first-child::before, .agx-org ul > li:last-child::after { border-top: 0; }
+.agx-org ul > li:last-child::before { border-inline-end: 2px solid var(--line); border-start-end-radius: 8px; }
+.agx-org ul > li:first-child::after { border-start-start-radius: 8px; }
+/* the line down from a chef to his people */
+.agx-org ul::before { content: ''; position: absolute; top: 0; inset-inline-start: 50%; height: 22px; border-inline-start: 2px solid var(--line); }
+.agx-org-box { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.agx-org-card { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 132px; max-width: 170px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--raise, var(--surface)); color: var(--ink); text-align: center; cursor: pointer; font: inherit; }
+.agx-org-card:hover { border-color: color-mix(in srgb, var(--ink) 30%, var(--line)); }
+.agx-org-card b { font-size: 12px; }
+.agx-org-card span { font-size: 13px; }
+.agx-org-card em { font-style: normal; font-size: 12px; color: var(--muted, #6F7C88); }
+.agx-org-card.lv-administration { background: var(--surface); font-weight: 500; }
+.agx-org-card.is-client { background: var(--ok-soft, #E7F5EC); border-color: transparent; }
+.agx-org-acts { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+.agx-org-add, .agx-org-toggle { border: 1px dashed var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 2px 10px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.agx-org-toggle { border-style: solid; }
+.agx-org-loose { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.agx-org-loose-list { display: flex; flex-wrap: wrap; gap: 8px; }

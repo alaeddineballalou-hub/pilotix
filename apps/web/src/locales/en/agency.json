@@ -879,6 +879,7 @@
     "addTop": "Add a Director",
     "newUnder": "New under {{name}}",
     "newTop": "New Director",
-    "extras": "Extra rights"
+    "extras": "Extra rights",
+    "loose": "No boss yet: open a person to pick their boss."
   }
 }
