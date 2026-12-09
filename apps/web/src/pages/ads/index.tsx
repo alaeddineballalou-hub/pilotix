@@ -543,8 +543,8 @@ function Diagnostics({ adsets }: { adsets: Overview['adsets'] }) {
  * ad, where it runs (campaign, ad set) and its 4 rates. Colours: good / medium / weak (Pilotix's first limits).
  */
 // Hook above 30 %, Hold above 40 % (the owner, 9 Dec 2026); orange: two thirds of the way. Frequency: lower is better
-// (the ad rules' fatigue line, 2.2). Qualité: as in the products table.
-const RATE_LIMITS = { hook: [0.3, 0.2], hold: [0.4, 0.27], lpvRate: [0.65, 0.5], conv: [0.08, 0.04], quality: [0.9, 0.8] } as const;
+// (the ad rules' fatigue line, 2.2). Qualité: Confirmation › Statistiques' leads qualifiés ÷ leads, red under 90 %.
+const RATE_LIMITS = { hook: [0.3, 0.2], hold: [0.4, 0.27], lpvRate: [0.65, 0.5], conv: [0.08, 0.04], quality: [0.9, 0.9] } as const;
 function ProductVideos({ productId, from, to, accountId }: { productId: number; from: string; to: string; accountId: string }) {
   const { t } = useTranslation();
   const q = useRpc('ads.productAds', { productId, from, to, accountId });

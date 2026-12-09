@@ -24,7 +24,7 @@ test('a product’s videos: its ads only, with campaign, ad set and the 4 rates'
   await db.query(`INSERT INTO ad_daily (day, ad_id, adset_id, spend_cents, impressions, reach, clicks, lpv, video_3s, thruplays) VALUES ('2026-12-01', 't-ad1', 't-set', 1000, 1000, 600, 100, 70, 300, 60)`);
   // 7 orders came from that ad (one of them a duplicate, never counted)
   const ids = (await db.query('SELECT id FROM orders ORDER BY id LIMIT 7')).map((r: any) => Number(r.id));
-  await db.query(`UPDATE orders SET utm = jsonb_build_object('ad_id', 't-ad1'), created_at = '2026-12-01T10:00:00Z' WHERE id = ANY($1)`, [ids]);
+  await db.query(`UPDATE orders SET utm = jsonb_build_object('ad_id', 't-ad1'), created_at = '2026-12-01T10:00:00Z', conf_status = 'new' WHERE id = ANY($1)`, [ids]);
   await db.query(`UPDATE orders SET conf_status = 'duplicate' WHERE id = $1`, [ids[0]]);
   // and one was a fake
   await db.query(`UPDATE orders SET conf_status = 'fake' WHERE id = $1`, [ids[1]]);
@@ -40,7 +40,8 @@ test('a product’s videos: its ads only, with campaign, ad set and the 4 rates'
   assert.equal(a.hook, 0.5);
   assert.equal(a.hold, 0.2);
   assert.ok(Math.abs(a.frequency - 1000 / 600) < 1e-9);
-  assert.ok(Math.abs(a.quality - 5 / 6) < 1e-9);
+  // Qualité, as in Confirmation › Statistiques: qualified ÷ leads, the duplicate a lead and never qualified, the fake neither
+  assert.ok(Math.abs(a.quality - 5 / 7) < 1e-9);
   assert.equal(a.lpvRate, 0.7);
   assert.equal(a.orders, 6);
   assert.ok(Math.abs(a.conv - 6 / 70) < 1e-9);

@@ -258,5 +258,5 @@
   "vOrders_other": "{{count}} commandes",
   "vFreq": "Fréquence",
   "vFreqTip": "Impressions ÷ personnes touchées : combien de fois chacun a vu la pub. Au-dessus de 2,2 : les gens se lassent.",
-  "vQualityTip": "Commandes de cette pub qui ne sont pas des fakes ÷ toutes ses commandes."
+  "vQualityTip": "Leads qualifiés ÷ leads, comme dans Confirmation › Statistiques : sans faux, concurrent, doublon, mauvais numéro ni « jamais répondu ». Rouge sous 90 %."
 }
