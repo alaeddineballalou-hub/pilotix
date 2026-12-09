@@ -247,7 +247,7 @@ const CSS = (c: string) => `:root{--c:${c};--cd:${shade(c, -0.25)};--cl:${shade(
 .g{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.g>*{min-width:0}@media(min-width:860px){.g{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.gal{position:sticky;top:12px}}
 .card{background:#fff;border:1px solid var(--b);border-radius:14px;padding:14px}
 .main{display:block;width:100%;height:auto;aspect-ratio:var(--r,1);object-fit:cover;border-radius:10px;background:var(--cl) center/cover no-repeat}
-.th{display:flex;gap:6px;margin-top:8px;overflow-x:auto}.th:before,.th:after{content:'';margin:auto}.th button{flex:none;padding:0;border:2px solid transparent;border-radius:7px;background:none;cursor:pointer;line-height:0}
+.th{display:flex;gap:6px;margin-top:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.th::-webkit-scrollbar{display:none}.th:before,.th:after{content:'';margin:auto}.th button{flex:none;padding:0;border:2px solid transparent;border-radius:7px;background:none;cursor:pointer;line-height:0}
 .th button.on{border-color:var(--c)}.th img{width:40px;height:50px;object-fit:cover;border-radius:5px;background:var(--cl)}
 h1{font-size:22px;line-height:1.3;margin:0 0 4px}.pr{display:flex;align-items:baseline;gap:10px;margin:0 0 12px;flex-wrap:wrap}
 .pr b{color:var(--c);font-size:26px}.pr s{color:var(--m);font-size:16px}.pr.no s,.pr.no .off{display:none}.off{background:#fee2e2;color:#b91c1c;border-radius:99px;padding:1px 8px;font-size:13px;font-weight:700}
