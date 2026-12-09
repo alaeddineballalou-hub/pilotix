@@ -82,8 +82,9 @@ test('store agents open their own orders; managers supervise the store', async (
   // the search of the SAV and of the claims finds his own orders only
   assert.deepEqual(((await call('sav.findOrder', b, { q: oA.phone })) as any[]).length, 0);
   assert.deepEqual(((await call('sav.findOrder', b, { q: oB.phone })) as any[]).map((o) => o.id), [oB.id]);
-  // Managers open any order and keep the store's customers. Suivi sees orders assigned to that agent.
-  assert.equal(((await call('orders.get', M.ctx, { id: oA.id })) as any).id, oA.id);
+  // A chef opens only his team's orders in Confirmation (the owner, 9 Dec 2026), and keeps the store's customers. Suivi
+  // sees orders assigned to that agent.
+  await assert.rejects(call('orders.get', M.ctx, { id: oA.id }), /pas à votre équipe/);
   assert.equal(((await call('customers.list', M.ctx, {})) as any).rows.length, 2);
   await assert.rejects(call('orders.get', S.ctx, { id: oA.id }), /donnée à un autre agent/);
   await boss.db.query('UPDATE orders SET follow_agent_id=$2 WHERE id=$1', [oA.id, S.id]);
@@ -94,6 +95,7 @@ test('store agents open their own orders; managers supervise the store', async (
   assert.equal(((await call('orders.list', M.ctx, {})) as any).rows.length, 0);
   assert.equal(((await call('orders.counts', M.ctx, {})) as any).lists.all, 0);
   await setSetting(boss.db, 'teams', [{ id: 't1', name: 'Équipe A', managerId: M.id, agentIds: [A.id] }]);
+  assert.equal(((await call('orders.get', M.ctx, { id: oA.id })) as any).id, oA.id);
   assert.deepEqual(((await call('orders.list', M.ctx, {})) as any).rows.map((r: any) => r.id), [oA.id]);
   assert.equal(((await call('orders.counts', M.ctx, {})) as any).lists.all, 1);
   assert.equal(((await call('orders.list', boss, {})) as any).rows.length, 2);

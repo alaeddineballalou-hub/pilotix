@@ -54,16 +54,16 @@ export function agencyLead(ctx: Ctx): boolean {
 /**
  * A plain agent of an agency (not its chief, not a chef d'équipe), in Confirmation: only the orders given to him — by
  * a chief of the agency or the agency's Répartition. Like a store's own agent, he never takes a free one.
+ * A chef d'équipe (not the agency's chief): his tree's orders; in Confirmation never the free ones (the owner, 8 Dec
+ * 2026), in Suivi (`suivi`: the alerts of the orders he confirms) the free ones too, as before (Suivi is locked).
  */
-function agencyMineSql(ctx: Ctx, alias: string, task: 'conf' | 'follow', free = false): string {
+function agencyMineSql(ctx: Ctx, alias: string, task: 'conf' | 'follow', free = false, suivi = false): string {
   if (agencyLead(ctx)) {
-    // a chef d'équipe (not the agency's chief): his tree's orders and the free ones (the owner, 8 Dec 2026)
     const team = ctx.session.profile.agencyTeam;
     if (!team) return '';
     const ids = team.filter((x) => Number.isSafeInteger(x) && x > 0);
     const col = `${alias}.${task === 'conf' ? 'agent_id' : 'follow_agent_id'}`;
-    // Confirmation: only what the agency's chief gave his tree, never the free ones (the owner, 8 Dec 2026)
-    if (task === 'conf') return ids.length ? ` AND ${col} IN (${ids.join(',')})` : ' AND false';
+    if (task === 'conf' && !suivi) return ids.length ? ` AND ${col} IN (${ids.join(',')})` : ' AND false';
     return ` AND (${col} IS NULL${ids.length ? ` OR ${col} IN (${ids.join(',')})` : ''})`;
   }
   const me = Number(ctx.session.profile.id);
@@ -99,11 +99,15 @@ function productSql(ctx: Ctx, alias: string): string {
  * agent those given to him), the store's own agents the orders no agency handles, managers and administrators every
  * order ('').
  */
-export function queueSql(ctx: Ctx, task: 'conf' | 'follow', alias = 'o', opts: { free?: boolean } = {}): string {
+export type Queue = 'conf' | 'follow' | 'suivi_conf';
+export function queueSql(ctx: Ctx, queue: Queue, alias = 'o', opts: { free?: boolean } = {}): string {
+  // Suivi read through the orders one confirms: Confirmation's people, with the free orders' alerts for a chef (as before)
+  const suivi = queue === 'suivi_conf';
+  const task = suivi ? 'conf' : queue;
   const a = agencyOf(ctx);
   // an agency's people: the agency shares its orders out itself (its chiefs by hand, or its Répartition)
-  if (a !== null) return ctx.session.roles.includes(ROLE[task]) ? `${alias}.${COL[task]} = ${a}${agencyMineSql(ctx, alias, task, !!opts.free)}${productSql(ctx, alias)}` : 'false';
-  const who = task === 'conf' ? confSeeSql(ctx, alias, !!opts.free) : followMineSql(ctx, alias, !!opts.free);
+  if (a !== null) return ctx.session.roles.includes(ROLE[task]) ? `${alias}.${COL[task]} = ${a}${agencyMineSql(ctx, alias, task, !!opts.free, suivi)}${productSql(ctx, alias)}` : 'false';
+  const who = task === 'conf' ? confSeeSql(ctx, alias, suivi) : followMineSql(ctx, alias, !!opts.free);
   const join = (x: string) => [x, who].filter(Boolean).join(' AND ');
   if (isShopManager(ctx.session)) return who;
   return join(`${alias}.${COL[task]} IS NULL`);
@@ -113,17 +117,16 @@ export function queueSql(ctx: Ctx, task: 'conf' | 'follow', alias = 'o', opts: {
  * The queue the Suivi page reads: a suivi agent the alerts given to him, anyone else the alerts of the orders he
  * confirms (an agent manager his team's and the free ones, the owner every one). The menu's Suivi number uses it too.
  */
-export const suiviQueue = (ctx: Ctx) => (hasRole(ctx.session, 'suivi') ? ('follow' as const) : ('conf' as const));
+export const suiviQueue = (ctx: Ctx) => (hasRole(ctx.session, 'suivi') ? ('follow' as const) : ('suivi_conf' as const));
 
 /**
  * Who sees which orders in Confirmation:
  * - the owner (Vendeur) and the administrators: every order of the shop ('');
- * - an agent manager: the orders of his team's agents and his own, and the orders no agent has yet (to give them out),
- *   never another agent manager's team;
- * - an agent: only the orders given to him — by his manager or the automatic assignment. He never takes an order
- *   nobody has yet (`free` is for the managers: « Commande suivante » may give them one).
+ * - a chef d'équipe (agent manager): the orders the administrator gave him and his tree's, never another team's and
+ *   never the free ones (the owner, 8 Dec 2026); in Suivi (`suivi`, Suivi is locked) the free ones too, as before;
+ * - an agent: only the orders given to him — by his chef or the automatic assignment. He never takes a free order.
  */
-export function confSeeSql(ctx: Ctx, alias = 'o', free = false): string {
+export function confSeeSql(ctx: Ctx, alias = 'o', suivi = false): string {
   if (isShopOwner(ctx.session)) return '';
   const me = Number(ctx.session.profile.id);
   // built into SQL: only a whole positive number goes there
@@ -131,7 +134,7 @@ export function confSeeSql(ctx: Ctx, alias = 'o', free = false): string {
   // a chef d'équipe: only the orders the administrator gave him and his tree's, never the free ones (the owner, 8 Dec
   // 2026: « admin gives to the chef, the chef gives to his team »)
   if (ctx.session.roles.includes('agent_manager'))
-    return `(${alias}.agent_id = ${me} OR ${alias}.agent_id IN ${underSql(me)})`;
+    return `(${suivi ? `${alias}.agent_id IS NULL OR ` : ''}${alias}.agent_id = ${me} OR ${alias}.agent_id IN ${underSql(me)})`;
   return `${alias}.agent_id = ${me}`;
 }
 
@@ -148,6 +151,22 @@ export async function chefTree(ctx: Ctx): Promise<number[] | null> {
   }
   if (!ctx.session.roles.includes('agent_manager')) return null;
   return treeOf(await getSetting(ctx.db, 'teams'), Number(ctx.session.profile.id));
+}
+
+/**
+ * A chef d'équipe reaches, by its number, only his tree's orders while they are in Confirmation (not shipped, no
+ * Suivi yet): opening, changing the status, holding, editing (the owner, 8 Dec 2026: a chef sees only his tree). An
+ * order already on the road follows Suivi's own rules (locked), untouched here.
+ */
+export async function guardTree(ctx: Ctx, ids: number[], db = ctx.db): Promise<void> {
+  const tree = await chefTree(ctx);
+  if (!tree || !ids.length) return;
+  const out = (await db.query(
+    `SELECT ref FROM orders WHERE id = ANY($1::bigint[]) AND shipped_at IS NULL AND follow_status IS NULL
+        AND (agent_id IS NULL OR NOT (agent_id = ANY($2::bigint[]))) LIMIT 1`,
+    [ids, tree],
+  ))[0];
+  if (out) throw forbidden(`${out.ref} n’est pas à votre équipe`);
 }
 
 /** Who takes the free orders (no agent yet) in Confirmation: the owner and an agency's chief, never a chef d'équipe. */
