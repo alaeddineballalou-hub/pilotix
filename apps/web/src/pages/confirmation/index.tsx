@@ -10,7 +10,7 @@ import { da, dateTime, n, when, wilaya, wilayaName } from '../../lib/format';
 import { openOrderForm } from '../../lib/modals';
 import { useRpc, useRpcFor } from '../../lib/query';
 import { SellerScope } from '../../lib/seller';
-import { seesAll as seesEveryOrder, useConfView, useSession } from '../../lib/session';
+import { isChef, seesAll as seesEveryOrder, useConfView, useSession } from '../../lib/session';
 import { store } from '../../lib/store';
 import { AgencyChip, ErrorBox, Field, Help, Icon, Loading, Pager, RemovableChip, SortTh, StageBar, StatusBadge } from '../../ui/kit';
 import { DoublonFlag } from '../../ui/doublon';
@@ -176,7 +176,7 @@ function ConfirmationOne({ sub: rawSub, rest }: PageProps) {
   // (the gear only for who has something to change there: an administrator, a person allowed to share the orders, or the
   // store's own managers and owners (« Bloquer jusqu'à l'appel »; not a confirmation agency's people))
   // (+ every chef d'équipe, an agency's too: « Affectation de mon équipe », the owner 9 Dec 2026)
-  const mine = !!session?.isAdmin || !!session?.profile.canAffect || manager || !!session?.roles.includes('agent_manager');
+  const mine = !!session?.isAdmin || !!session?.profile.canAffect || manager || isChef(session);
   const cfg = tabOn('confirmation', 'reglages') && mine ? { key: 'reglages', label: t(menuTabName('confirmation', 'reglages')), href: '#/confirmation/reglages' } : null;
   // « Statistiques » of this tab (#/confirmation/<tab>/stats): behind the chart next to the gear, never over the list (the
   // owner, 1 Dec 2026: the box above the list and the « Liste / Statistiques » switch of Confirmées left for it)

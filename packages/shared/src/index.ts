@@ -402,6 +402,8 @@ export interface Profile {
   agencySellers?: AgencySellerWork[] | null;
   /** a marketer's chief (or manager) working in this store: sees every ad set of the marketer's people here */
   agencyLead?: boolean;
+  /** in an agency's own space: this person is a chef d'équipe there (AgentView drops « agent_manager » from the roles) */
+  agencyChef?: boolean;
   /** a confirmation agency's chef d'équipe working in this store: his store ids and those of everyone under him in the
    *  agency (team levels, 8 Dec 2026); unset for the agency's chief (every order of the agency) */
   agencyTeam?: number[];

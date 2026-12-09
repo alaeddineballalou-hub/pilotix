@@ -9,7 +9,7 @@ import { ADMIN_LIMITS } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAction, useRpc } from '../../lib/query';
-import { useSession } from '../../lib/session';
+import { isChef, useSession } from '../../lib/session';
 import { Loading } from '../../ui/kit';
 import { Fold, SettingsPage } from '../../ui/PageSettings';
 import { Affectation, ChefAffectation } from '../admin/Affectation';
@@ -55,7 +55,7 @@ export function ConfSettings() {
         </Fold>
       )}
       {/* a chef d'équipe: how the orders he gets go to his team (the owner, 9 Dec 2026) */}
-      {session?.roles.includes('agent_manager') && (
+      {isChef(session) && (
         <Fold id="equipe" icon="users" title={t('admin.aa.chefTitle')} desc={t('admin.aa.chefDesc')} state={null}>
           <ChefAffectation />
         </Fold>

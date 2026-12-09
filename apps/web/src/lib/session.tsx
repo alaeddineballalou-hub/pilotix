@@ -76,6 +76,8 @@ export function confViewOf(s: Session | null | undefined): ConfView {
   if (s.roles.includes('agent_manager') || !!s.profile.agencyLead || (inAgency && s.isAdmin)) return 'admin';
   return 'agent';
 }
+/** A chef d'équipe: in a store (his role), or in an agency's own space (AgentView keeps it apart from the roles). */
+export const isChef = (s: Session | null | undefined) => !!s && (s.roles.includes('agent_manager') || !!s.profile.agencyChef);
 export const useConfView = () => confViewOf(useContext(Ctx).session);
 
 /** The session as the browser keeps it for offline use. */
@@ -221,7 +223,9 @@ export function AgentView({ children, tasks }: { children: ReactNode; tasks?: re
           : own.filter((r) => r === 'confirmation' || r === 'suivi' || r === 'sav')
     ).filter((r) => !tasks || tasks.includes(r)) as Role[];
     const agencyLead = s.session.shop?.kind === 'agency' && lead;
-    const session: Session = { ...s.session, isAdmin: false, canManageUsers: false, roles, profile: { ...s.session.profile, agencyId: s.session.shop?.id ?? -1, agencyLead } };
+    // a real chef d'équipe of the agency (not its chief): his « Affectation de mon équipe » (the owner, 9 Dec 2026)
+    const agencyChef = s.session.shop?.kind === 'agency' && own.includes('agent_manager');
+    const session: Session = { ...s.session, isAdmin: false, canManageUsers: false, roles, profile: { ...s.session.profile, agencyId: s.session.shop?.id ?? -1, agencyLead, agencyChef } };
     return { ...s, session, has: (...want: Role[]) => want.some((r) => roles.includes(r)) };
   }, [s, tasks]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
