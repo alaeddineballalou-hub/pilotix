@@ -293,9 +293,17 @@ test('live statuses (webhook): turned on at ZR with a key; a call with the key r
   const info: any = await call('delivery.zr', live, { companyId: zr });
   assert.equal(info.webhook.on, true);
   assert.equal(info.services[0].price, 50);
+  // no call from ZR yet: said (9 Dec 2026, « Activés » while ZR's own page listed no Pilotix address)
+  assert.equal(info.seen.lastAt, null);
+  assert.equal(info.seen.today, 0);
   await assert.rejects(call('delivery.hook', live, { companyId: zr, key: 'wrong', trackings: [tracking], extIds: [] }), /Clé du webhook invalide/);
   const r: any = await call('delivery.hook', live, { companyId: zr, key, trackings: [String(tracking).toLowerCase()], extIds: [] });
   assert.equal(r.checked, 1);
+  // each call of ZR is written down: its time and a count for the day
+  const seen: any = (await call('delivery.zr', live, { companyId: zr })).seen;
+  assert.ok(seen.lastAt, 'the call is written down');
+  assert.equal(seen.today, 1);
+  assert.ok(seen.badKeyAt, 'a call with a wrong key is written down too');
   assert.deepEqual(calls.filter((c) => c[0] === 'track').map((c) => c[1].items.map((i: any) => i.id)), [[oid]]);
   assert.equal((await db.query('SELECT follow_status FROM orders WHERE id = $1', [oid]))[0].follow_status, 'delivered');
   // editing the company keeps the webhook

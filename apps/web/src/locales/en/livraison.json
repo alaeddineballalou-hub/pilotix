@@ -266,7 +266,10 @@
       "exchanges": "SAV exchanges sent as {{name}} exchanges, with their return",
       "journey": "Journey, SMS, driver and the customer’s return risk on each parcel",
       "pay": "Payments: request, date, received into the cash box"
-    }
+    },
+    "hookSeen": "Last call received: {{when}} · {{n}} today",
+    "hookNever": "No call from {{name}} received since Pilotix counts them. Turn off then on again, and check {{name}}’s Webhooks page.",
+    "hookBadKey": "A call with a wrong key: {{when}}. Turn off then on again."
   },
   "ph": {
     "tab": {

@@ -4,7 +4,7 @@ import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Out, rpc } from '../../lib/backend';
 import { useAction, useRpc } from '../../lib/query';
-import { da, dateTime, wilaya } from '../../lib/format';
+import { da, dateTime, when, wilaya } from '../../lib/format';
 import { Empty, ErrorBox, Field, Icon, Loading } from '../../ui/kit';
 import { Seg } from '../../ui/Sheet';
 import './zr.css';
@@ -1038,6 +1038,13 @@ export function ZrModal({ company, onClose }: { company: Company; onClose: () =>
               </p>
             )}
             {d.webhook.error && <p className="badbox">{d.webhook.error}</p>}
+            {/* each call of the company, written down (9 Dec 2026: « Activés » while ZR's own page listed no Pilotix address) */}
+            {d.webhook.on && (
+              <p className={d.seen.lastAt ? 'muted small' : 'badbox'}>
+                {d.seen.lastAt ? t('livraison.zr.hookSeen', { when: when(d.seen.lastAt), n: d.seen.today }) : t('livraison.zr.hookNever', { name })}
+              </p>
+            )}
+            {d.seen.badKeyAt && <p className="badbox">{t('livraison.zr.hookBadKey', { when: when(d.seen.badKeyAt) })}</p>}
           </section>
           <section className="lvz-sec">
             <h3>{t('livraison.zr.pricesTitle', { name })}</h3>

@@ -916,6 +916,10 @@ const webhook: NonNullable<CourierAdapter['webhook']> = {
   },
 };
 
+/** The pause between two parcel reads at ZR (its reads are rate limited). Tests set it to 0. */
+export let zrReadGapMs = 300;
+export const setZrReadGap = (ms: number) => void (zrReadGapMs = ms);
+
 /** An answer that does not say whether ZR made the parcel: none in time, a network cut, or ZR's own server error. */
 const unsure = (e: any) => e?.status === 502 || /: erreur 5\d\d$/.test(String(e?.message ?? ''));
 /** how long ZR is given to finish a parcel it was slow to make, before Pilotix looks for it (tests set it to 0) */
@@ -1133,15 +1137,28 @@ export const zr: CourierAdapter = {
       returnExtId: r?.returnParcelId ? String(r.returnParcelId) : null,
     };
   },
+  // ZR's own rule (docs.zrexpress.app › « Webhooks vs Polling », read 9 Dec 2026): reading parcels one by one is rate
+  // limited (429); space the reads out and back off. Its webhook is the real way (« Statuts en direct »). Pilotix read up
+  // to ~500 parcels in one burst every 30 minutes, ZR answered « trop de demandes » (38 times at 08:01 on 9 Dec 2026)
+  // and the whole round was lost, the parcels already read included. Now: a pause between reads, and on a 429 that
+  // stays after the wait, the parcels read so far are kept; the others are read first next time (oldest read first).
   async track(c, items) {
     const out = [];
+    let first = true;
     for (const it of items) {
       if (timeUp()) break;
+      if (!first) await sleep(zrReadGapMs);
+      first = false;
       let r: any;
       try {
         r = await http(c.name, url(c, `/parcels/${encodeURIComponent(it.extId || it.tracking)}`), { headers: h(c) });
       } catch (e: any) {
-        if (String(e.message).includes('refuse les clés') || e.status === 429) throw e;
+        if (String(e.message).includes('refuse les clés')) throw e;
+        // ZR still says « too many » after the wait: stop here, keep what was read (nothing read at all: said as before)
+        if (e.status === 429) {
+          if (!out.length) throw e;
+          break;
+        }
         // told to the suivi (sync result) instead of being skipped in silence: the parcel would never update again
         out.push({ id: it.id, status: '', error: e.status === 404 ? 'ZR ne trouve pas ce colis' : String(e.message ?? 'Erreur').slice(0, 200) });
         continue;

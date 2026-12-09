@@ -438,6 +438,36 @@ async function demoCosts(ctx: Ctx, companyId: number, ids: number[], weighed: bo
   return new Map(rows.map((r: any) => [num(r.id), { delivery: num(r.is_stopdesk ? r.desk : r.home), ret: num(r.return_fee), kg: weighed ? zrWeighs(num(r.id), r.kg) : null }]));
 }
 
+// ---------------------------------------------------------------- the company's webhook calls, written down
+// ZR's webhook page listed no Pilotix address while Pilotix said « Activés » (the owner, 9 Dec 2026): nothing showed
+// whether ZR's calls ever came. Each call is written down (its time, a count per day, a wrong key apart), shown in
+// « ZR depuis Pilotix › Statuts en direct ».
+export interface HookSeen {
+  lastAt: string | null;
+  day: string | null;
+  today: number;
+  badKeyAt: string | null;
+}
+const hookKey = (companyId: number) => `courierHook:${companyId}`;
+async function noteHook(ctx: Ctx, companyId: number, what: 'ok' | 'badKey') {
+  const now = new Date(ctx.now()).toISOString();
+  const day = now.slice(0, 10);
+  const had = ((await ctx.db.query('SELECT value FROM settings WHERE key = $1', [hookKey(companyId)]))[0]?.value ?? {}) as Partial<HookSeen>;
+  const next: HookSeen =
+    what === 'ok'
+      ? { lastAt: now, day, today: had.day === day ? (had.today ?? 0) + 1 : 1, badKeyAt: had.badKeyAt ?? null }
+      : { lastAt: had.lastAt ?? null, day: had.day ?? null, today: had.today ?? 0, badKeyAt: now };
+  await ctx.db.query(
+    `INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [hookKey(companyId), JSON.stringify(next)],
+  );
+}
+export async function hookSeen(ctx: Ctx, companyId: number): Promise<HookSeen> {
+  const v = ((await ctx.db.query('SELECT value FROM settings WHERE key = $1', [hookKey(companyId)]))[0]?.value ?? {}) as Partial<HookSeen>;
+  const today = new Date(ctx.now()).toISOString().slice(0, 10);
+  return { lastAt: v.lastAt ?? null, day: v.day ?? null, today: v.day === today ? (v.today ?? 0) : 0, badKeyAt: v.badKeyAt ?? null };
+}
+
 // ---------------------------------------------------------------- status sync
 /** A company's finished parcels it has not paid yet (WATCH_SQL), its last news under WATCH_DAYS old: these ids, or the
  *  next WATCH_BATCH in turn (a cursor per company in the settings, back to the start once all were read). */
@@ -1648,6 +1678,7 @@ export const deliveryProcs = {
           { key: 'officeHoldingFreeHours', label: 'Heures de garde gratuites', price: 72 },
         ],
         servicesError: null as string | null,
+        seen: { lastAt: extId ? new Date(ctx.now() - 4 * 60_000).toISOString() : null, day: null, today: extId ? 37 : 0, badKeyAt: null } as HookSeen,
       };
     let webhook = { on: false, extId, url: null as string | null, error: null as string | null };
     if (extId) {
@@ -1665,7 +1696,7 @@ export const deliveryProcs = {
     } catch (e: any) {
       servicesError = e?.message ?? 'Erreur';
     }
-    return { webhook, hookUrl, services, servicesError };
+    return { webhook, hookUrl, services, servicesError, seen: await hookSeen(ctx, c.id) };
   }),
 
   /** Turns instant status updates on: ZR calls Pilotix on every status change (no waiting for the 30-minute sync). */
@@ -1721,7 +1752,11 @@ export const deliveryProcs = {
   'delivery.hook': proc([], z.object({ companyId: id, key: z.string().max(200), trackings: z.array(z.string().max(80)).max(200).default([]), extIds: z.array(z.string().max(80)).max(200).default([]) }), async (ctx, i) => {
     const row = (await ctx.db.query('SELECT credentials FROM delivery_companies WHERE id = $1', [i.companyId]))[0];
     const key = String((parseJson(row?.credentials) as Record<string, unknown>).webhook_key ?? '');
-    if (!row || !key || !sameSecret(key, i.key)) throw bad('Clé du webhook invalide');
+    if (!row || !key || !sameSecret(key, i.key)) {
+      if (row) await noteHook(ctx, i.companyId, 'badKey');
+      throw bad('Clé du webhook invalide');
+    }
+    await noteHook(ctx, i.companyId, 'ok');
     const c = await companyOr404(ctx.db, i.companyId);
     const ids = i.trackings.length || i.extIds.length
       ? (await ctx.db.query('SELECT id FROM orders WHERE company_id = $1 AND (upper(tracking) = ANY($2) OR ext_id = ANY($3))', [c.id, i.trackings.map((x) => x.toUpperCase()), i.extIds])).map((r: any) => num(r.id))

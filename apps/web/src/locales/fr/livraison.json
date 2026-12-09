@@ -266,7 +266,10 @@
       "exchanges": "Échanges SAV envoyés comme échanges {{name}}, avec leur retour",
       "journey": "Parcours, SMS, livreur et risque de retour du client sur chaque colis",
       "pay": "Paiements : demande, date, réception dans la caisse"
-    }
+    },
+    "hookSeen": "Dernier appel reçu : {{when}} · {{n}} aujourd’hui",
+    "hookNever": "Aucun appel de {{name}} reçu depuis que Pilotix les compte. Désactivez puis réactivez, et vérifiez la page Webhooks de {{name}}.",
+    "hookBadKey": "Un appel avec une mauvaise clé : {{when}}. Désactivez puis réactivez."
   },
   "ph": {
     "tab": {
