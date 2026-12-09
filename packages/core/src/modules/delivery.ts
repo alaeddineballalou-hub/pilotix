@@ -1681,7 +1681,12 @@ export const deliveryProcs = {
         seen: { lastAt: extId ? new Date(ctx.now() - 4 * 60_000).toISOString() : null, day: null, today: extId ? 37 : 0, badKeyAt: null } as HookSeen,
       };
     let webhook = { on: false, extId, url: null as string | null, error: null as string | null };
-    if (extId) {
+    if (extId === 'manual') {
+      // kept by hand in ZR's Webhooks page: its address (with its key) to see there; ZR's calls are the proof (seen)
+      const row = (await ctx.db.query('SELECT credentials FROM delivery_companies WHERE id = $1', [c.id]))[0];
+      const key = String((parseJson(row?.credentials) as Record<string, unknown>).webhook_key ?? '');
+      webhook = { ...webhook, on: !!key, url: hookUrl && key ? `${hookUrl}?key=${key}` : null };
+    } else if (extId) {
       try {
         const w = (await courierOf(ctx)('webhookGet', { companyId, extId }, ctx)) as { on: boolean; url: string | null } | null;
         webhook = w ? { ...webhook, on: w.on, url: w.url } : { ...webhook, error: `${c.name} ne connaît plus ce webhook : réactivez-le` };
@@ -1735,6 +1740,27 @@ export const deliveryProcs = {
     const mode = KINDS[c.kind]?.webhook ?? null;
     const extId = String((c.settings as any).webhook_id ?? '') || null;
     return { mode, on: !!extId, pollMinutes: 5 };
+  }),
+
+  /**
+   * ZR's webhook kept by hand (the owner, 9 Dec 2026: « it should show in zr as well »): the one Pilotix makes through
+   * ZR's API works (17 calls in 10 minutes) but never shows on ZR's own Webhooks page. Once the same address is added by
+   * hand there, Pilotix deletes its own copy (else ZR calls twice for each change) and keeps the key: the company's
+   * calls carry it. Pilotix then reads nothing at ZR about it (« manual »), as with Yalidine.
+   */
+  'delivery.webhookByHand': proc([], z.object({ companyId: id }), async (ctx, { companyId }) => {
+    const c = await companyOr404(ctx.db, companyId);
+    if (!KINDS[c.kind]?.zr) throw bad(`${c.name} : pas disponible avec cette société`);
+    const row = (await ctx.db.query('SELECT credentials FROM delivery_companies WHERE id = $1', [c.id]))[0];
+    const key = String((parseJson(row?.credentials) as Record<string, unknown>).webhook_key ?? '');
+    const extId = String((c.settings as any).webhook_id ?? '');
+    if (!key || !extId) throw bad('Activez d’abord les statuts en direct : l’adresse à mettre dans ZR vient avec');
+    if (extId !== 'manual' && !isDemo(ctx)) await courierOf(ctx)('webhookOff', { companyId, extId }, ctx);
+    await ctx.db.query(
+      `UPDATE delivery_companies SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{settings}', COALESCE(config->'settings', '{}'::jsonb) || jsonb_build_object('webhook_id', 'manual')) WHERE id = $1`,
+      [c.id],
+    );
+    return { ok: true };
   }),
 
   'delivery.webhookOff': proc([], z.object({ companyId: id }), async (ctx, { companyId }) => {

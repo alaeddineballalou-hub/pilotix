@@ -990,6 +990,7 @@ export function ZrModal({ company, onClose }: { company: Company; onClose: () =>
   const q = useRpc('delivery.zr', { companyId: company.id });
   const on = useAction('delivery.webhookOn', { success: t('livraison.zr.hookOnDone', { name: company.name }) });
   const off = useAction('delivery.webhookOff', { success: t('livraison.zr.hookOffDone') });
+  const byHand = useAction('delivery.webhookByHand', { success: t('livraison.zr.byHandDone', { name: company.name }) });
   const d = q.data;
   const name = company.name;
   return (
@@ -1045,6 +1046,19 @@ export function ZrModal({ company, onClose }: { company: Company; onClose: () =>
               </p>
             )}
             {d.seen.badKeyAt && <p className="badbox">{t('livraison.zr.hookBadKey', { when: when(d.seen.badKeyAt) })}</p>}
+            {/* ZR's own Webhooks page never shows the address made through its API (9 Dec 2026): added there by hand, then
+                Pilotix deletes its own copy so ZR calls once */}
+            {d.webhook.on &&
+              (d.webhook.extId === 'manual' ? (
+                <p className="muted small">{t('livraison.zr.byHandOn', { name })}</p>
+              ) : (
+                <div className="lvz-byhand">
+                  <p className="muted small">{t('livraison.zr.byHandHelp', { name })}</p>
+                  <button className="btn small" disabled={byHand.isPending} onClick={() => byHand.mutate({ companyId: company.id })}>
+                    {t('livraison.zr.byHand', { name })}
+                  </button>
+                </div>
+              ))}
           </section>
           <section className="lvz-sec">
             <h3>{t('livraison.zr.pricesTitle', { name })}</h3>

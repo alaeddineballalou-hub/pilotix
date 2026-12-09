@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-914 actions: 105 for every logged-in person, 274 for the administrator only, 535 for some roles; 423 ask a right.
+915 actions: 105 for every logged-in person, 275 for the administrator only, 535 for some roles; 423 ask a right.
 
 ## Actions
 
@@ -404,6 +404,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `delivery.syncOne` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | `act:suivi.swap` |
 | `delivery.test` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.tournee` | ✓ |  |  | ✓ | ✓ | ✓ |  |  |  | — |
+| `delivery.webhookByHand` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.webhookOff` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.webhookOn` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.zr` |  |  |  |  |  |  |  |  |  | — |

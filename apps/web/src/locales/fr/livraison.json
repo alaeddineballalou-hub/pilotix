@@ -269,7 +269,11 @@
     },
     "hookSeen": "Dernier appel reçu : {{when}} · {{n}} aujourd’hui",
     "hookNever": "Aucun appel de {{name}} reçu depuis que Pilotix les compte. Désactivez puis réactivez, et vérifiez la page Webhooks de {{name}}.",
-    "hookBadKey": "Un appel avec une mauvaise clé : {{when}}. Désactivez puis réactivez."
+    "hookBadKey": "Un appel avec une mauvaise clé : {{when}}. Désactivez puis réactivez.",
+    "byHandHelp": "Pour voir ce webhook dans la page Webhooks de {{name}} : ajoutez-y l’adresse ci-dessus à la main (« Add Endpoint »), puis appuyez ici. Pilotix supprime sa copie cachée pour que {{name}} n’appelle qu’une fois.",
+    "byHand": "Ajouté dans {{name}} : supprimer la copie cachée",
+    "byHandDone": "Gardé dans la page Webhooks de {{name}} : la copie cachée est supprimée",
+    "byHandOn": "Gardé à la main dans la page Webhooks de {{name}}."
   },
   "ph": {
     "tab": {
