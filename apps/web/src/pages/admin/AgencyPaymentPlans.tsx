@@ -1,8 +1,9 @@
 // Payment plans workspace for the Confirmation Agency. Templates, bonuses and assignments are separate.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { agentPlanTask, DEFAULT_MANAGEMENT_PLAN, expandRoles, PLAN_LIMITS, planPriceBrackets, simulateManagementPlan, type ManagementPlanConfig, type Role, validatePriceBrackets } from '@pilotix/shared';
+import { agentPlanTask, type AgentPlanTask, DEFAULT_MANAGEMENT_PLAN, expandRoles, PAY_TASK_ROLE, PAY_TASKS_DELIVERED_ONLY, type PayTask, PLAN_LIMITS, planPriceBrackets, simulateManagementPlan, type ManagementPlanConfig, type Role, validatePriceBrackets } from '@pilotix/shared';
 import { useAction, useRpc } from '../../lib/query';
+import { rpc } from '../../lib/backend';
 import { BillLines } from '../agency/parts';
 import { PlanSummary } from './PlanSummary';
 import pilotixLogo from '../../assets/logo-dark.svg';
@@ -16,6 +17,24 @@ const nn=(v:string)=>Math.max(0,Number(v)||0);
 const int=(v:string)=>Math.floor(nn(v));
 const copy=<T,>(x:T):T=>structuredClone(x);
 const MODES=[['fixed','Salaire + Prime fixe'],['percent','Salaire + Prime en pourcentage'],['tier','Système de paliers de prix'],['none','Salaire fixe']] as const;
+/** The agency's jobs that have their own pay (the owner, 9 Dec 2026: a plan for each role), with what counts for each. */
+const TASKS:readonly [AgentPlanTask,string,string][]=[
+  ['directeur','Directeur','Chaque commande livrée de l’agence, chez tous les vendeurs.'],
+  ['client_manager','Client manager','Chaque commande livrée de l’agence chez son client.'],
+  ['superviseur','Agent superviseur','Chaque commande livrée de son équipe (lui compris).'],
+  ['confirmation','Agent confirmation','Chaque commande qu’il a confirmée.'],
+  ['suivi','Agent suivi','Chaque commande livrée qu’il a suivie.'],
+  ['sav','Agent SAV','Chaque commande sauvée par lui (Relivrer ou swap), une fois livrée.'],
+  ['reclamation','Agent réclamation','Chaque commande sauvée par lui (Relivrer ou swap), une fois livrée.'],
+];
+const taskName=(k:AgentPlanTask)=>TASKS.find(x=>x[0]===k)?.[1]??k;
+/** Paid on delivered orders only, no choice of moment, no upsell (all but confirmation and superviseur). */
+const deliveredOnly=(k:AgentPlanTask)=>(PAY_TASKS_DELIVERED_ONLY as readonly string[]).includes(k);
+/** How a person is paid (the owner's 5 choices, 9 Dec 2026): each one is a method, with or without the monthly salary. */
+type Way='salary'|'per'|'percent'|'tier'|'mix';
+const WAYS:readonly [Way,string,string][]=[['salary','Salaire fixe','le même chaque mois'],['per','Par commande','DA pour chacune'],['percent','Pourcentage','% du prix'],['tier','Paliers de prix','produit plus cher, plus de DA'],['mix','Fixe + commande','les deux ensemble']];
+const wayOf=(c:ManagementPlanConfig):Way=>c.method==='none'?'salary':c.method==='percent'?'percent':c.method==='tier'?'tier':c.monthly>0?'mix':'per';
+const wayPatch=(w:Way,c:ManagementPlanConfig):Partial<ManagementPlanConfig>=>w==='salary'?{method:'none',rate:0}:w==='per'?{method:'fixed',monthly:0}:w==='mix'?{method:'fixed'}:{method:w};
 const UPS=[['double','Double confirmation'],['qty','QTY — Quantité supplémentaire'],['percent','Pourcentage du prix unitaire'],['fixed','Montant fixe']] as const;
 const blankPlan=(kind:Kind):ManagementPlanConfig=>({...copy(DEFAULT_MANAGEMENT_PLAN),...(kind==='agent'?{agentTask:'confirmation' as const}:{}),bonus:{enabled:false,threshold:100,amount:0},upsell:{enabled:false,method:'double',rate:0,trigger:'delivered',ruleVersion:2}});
 const editable=(p:ManagementPlanConfig):ManagementPlanConfig=>({...copy(p),ranges:copy(planPriceBrackets(p)),bonus:{...p.bonus,enabled:false},upsell:{...p.upsell,method:p.upsell.method==='qty'?'qty':p.upsell.method,trigger:'delivered',ruleVersion:2}});
@@ -30,6 +49,13 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
   const { t }=useTranslation();
   const [tab,setTab]=useState<Tab>(initialKind);
   const q=useRpc('management.plans',{});
+  // Pilotix makes one plan for each open job that has none (management.rolePlans), then the list shows it
+  const agentTab=!only||only.includes('agent');
+  // (once the list is loaded: asked while it loads, the same question would get the old answer)
+  const refetchPlans=q.refetch;
+  const listed=q.isSuccess&&!q.isFetching;
+  const madeOnce=useRef(false);
+  useEffect(()=>{if(!agentTab||!listed||madeOnce.current)return;madeOnce.current=true;rpc('management.rolePlans',{}).then(r=>{if(r.made)void refetchPlans()}).catch(()=>0)},[agentTab,listed,refetchPlans]);
   const bq=useRpc('management.bonuses',{});
   const contracts=useRpc('management.billingTargets',{});
   const users=useRpc('users.list',{activeOnly:true});
@@ -47,6 +73,8 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
   const [bonusOfferValues,setBonusOfferValues]=useState<Record<number,{agentId:string;amount:string}>>({});
   const [assignmentKind,setAssignmentKind]=useState<TargetKind>(assignOnly??'seller');
   const [error,setError]=useState('');
+  // the box picked (« Fixe + commande » with a salary still at 0 reads as « Par commande » from the plan alone)
+  const [wayPick,setWayPick]=useState<Way|null>(null);
   const plans=(q.data?.plans??[]).filter(p=>p.active) as Plan[];
   const selectedPlan=editing?plans.find(p=>p.id===editing.id):undefined;
   const planLinked=!!selectedPlan && (q.data?.blockedPlanIds??[]).includes(selectedPlan.id);
@@ -55,13 +83,14 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
   const offers=bq.data?.offers??[];
   const planError=editing?getPlanError(editing.configuration,editing.name):'';
   const canEdit=!!editing&&!planLinked;
-  const suiviPlan=editing?.kind==='agent'&&agentPlanTask(editing.configuration)==='suivi';
+  const suiviPlan=editing?.kind==='agent'&&deliveredOnly(agentPlanTask(editing.configuration));
+  const planTask=editing?.kind==='agent'?agentPlanTask(editing.configuration):null;
   const legacyReadOnly=!!planLinked&&!!selectedPlan&&selectedPlan.configuration.upsell.ruleVersion!==2;
   const patch=(change:Partial<ManagementPlanConfig>)=>{
     setEditing(p=>p?{...p,configuration:{...p.configuration,...change}}:p);setError('');
   };
-  const selectPlan=(p:Plan)=>{const linked=(q.data?.blockedPlanIds??[]).includes(p.id);const config=p.kind==='agent'?{...p.configuration,agentTask:agentPlanTask(p.configuration)}:p.configuration;setEditing({id:p.id,kind:p.kind,name:p.name,configuration:linked?copy(config):editable(config)});setError('')};
-  const newPlan=(kind:Kind)=>{setEditing({id:null,kind,name:'Nouveau plan',configuration:blankPlan(kind)});setError('')};
+  const selectPlan=(p:Plan)=>{const linked=(q.data?.blockedPlanIds??[]).includes(p.id);const config=p.kind==='agent'?{...p.configuration,agentTask:agentPlanTask(p.configuration)}:p.configuration;setEditing({id:p.id,kind:p.kind,name:p.name,configuration:linked?copy(config):editable(config)});setWayPick(null);setError('')};
+  const newPlan=(kind:Kind)=>{setEditing({id:null,kind,name:'Nouveau plan',configuration:blankPlan(kind)});setWayPick(null);setError('')};
   const saveCurrent=()=>{if(!editing||planError||planLinked)return;save.mutate({...(editing.id?{id:editing.id}:{}),kind:editing.kind,name:editing.name,configuration:editing.configuration},{onSuccess:r=>setEditing(p=>p?{...p,id:r.id}:p)})};
   const removeCurrent=()=>{if(!editing?.id||planLinked)return;if(!confirm(planHistorical?'Archiver cette tarification de l’ancien contrat ? L’historique sera conservé.':'Supprimer cette tarification non affectée ?'))return;remove.mutate({id:editing.id},{onSuccess:()=>setEditing(null)})};
   useEffect(()=>{setEditing(null);setError('')},[tab]);
@@ -82,7 +111,7 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
         {q.isLoading?<p>Chargement…</p>:q.error?<p className="form-err">{q.error.message}</p>:
           <div className="ppm-cards">{plans.filter(p=>p.kind===tab).map(p=>
             <button key={p.id} type="button" className={'ppm-plan-card '+(editing?.id===p.id?'on':'')} onClick={()=>selectPlan(p)}>
-              <b>{p.name}</b>{p.kind==='agent'&&<small>{agentPlanTask(p.configuration)==='suivi'?'Plan de suivi':'Plan de confirmation'}</small>}<small>{MODES.find(m=>m[0]===p.configuration.method)?.[1]}</small>
+              <b>{p.name}</b>{p.kind==='agent'&&<small>{taskName(agentPlanTask(p.configuration))}</small>}<small>{p.kind==='agent'?WAYS.find(w=>w[0]===wayOf(p.configuration))?.[1]:MODES.find(m=>m[0]===p.configuration.method)?.[1]}</small>
               {(q.data?.blockedPlanIds??[]).includes(p.id)?
                 <span className="ppm-pill">Affecté</span>:(q.data?.historicPlanIds??[]).includes(p.id)?
                 <span className="ppm-pill clear">Ancien contrat</span>:<span className="ppm-pill clear">Libre</span>}
@@ -95,21 +124,25 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
         {legacyReadOnly&&selectedPlan&&<div className="agx-note"><b>Conditions historiques acceptées (non modifiables)</b><PlanSummary plan={selectedPlan.configuration}/></div>}
         <div className="ppm-grid">
           <label className="field"><span className="lab">Nom du plan</span><input disabled={!canEdit} maxLength={PLAN_LIMITS.nameMax} value={editing.name} onChange={e=>setEditing(p=>p?{...p,name:e.target.value}:p)}/></label>
-          {tab==='agent'&&<label className="field"><span className="lab">Type de plan Agent Pay</span><select disabled={!canEdit} value={agentPlanTask(editing.configuration)} onChange={e=>{
-            const task=e.target.value as 'confirmation'|'suivi';
-            patch({agentTask:task,...(task==='suivi'?{trigger:'delivered',upsell:{...editing.configuration.upsell,enabled:false,rate:0,trigger:'delivered',ruleVersion:2}}:{})});
-          }}><option value="confirmation">Plan de confirmation</option><option value="suivi">Plan de suivi</option></select></label>}
-          {/* D24 A: agency agent plans pay confirmation and suivi only; a shop's dépôt agents are paid by its Caisse › Paie (`core/modules/pay.ts`) */}
+          {tab==='agent'&&<label className="field"><span className="lab">Rôle payé</span><select disabled={!canEdit} value={agentPlanTask(editing.configuration)} onChange={e=>{
+            const task=e.target.value as AgentPlanTask;
+            patch({agentTask:task,...(deliveredOnly(task)||task==='superviseur'?{trigger:'delivered'}:{}),...(deliveredOnly(task)?{upsell:{...editing.configuration.upsell,enabled:false,rate:0,trigger:'delivered',ruleVersion:2}}:{})});
+          }}>{TASKS.map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label>}
+          {tab==='agent'&&planTask&&<p className="agx-note">Ce qui compte : {TASKS.find(x=>x[0]===planTask)?.[2]}</p>}
+          {/* D24 A: a shop's dépôt agents are paid by its Caisse › Paie (`core/modules/pay.ts`), never by an agency plan */}
           {tab==='agent'&&<p className="agx-note">{t('admin.agentPlanDepot')}</p>}
-          <label className="field"><span className="lab">Mode de calcul</span><select disabled={!canEdit} value={editing.configuration.method} onChange={e=>patch({method:e.target.value as ManagementPlanConfig['method']})}>
-            {MODES.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
-          {editing.configuration.method!=='none'&&!suiviPlan&&<label className="field"><span className="lab">Commission principale déclenchée</span><select disabled={!canEdit} value={editing.configuration.trigger} onChange={e=>patch({trigger:e.target.value as 'confirmed'|'delivered'})}>
+          {tab==='agent'?<div className="field ppm-ways"><span className="lab">Comment est-il payé ?</span>
+            <div className="ppm-way-grid" role="radiogroup" aria-label="Comment est-il payé ?">{WAYS.map(([w,label,hint])=>
+              <button key={w} type="button" role="radio" aria-checked={(wayPick??wayOf(editing.configuration))===w} disabled={!canEdit} className={'ppm-way '+((wayPick??wayOf(editing.configuration))===w?'on':'')} onClick={()=>{setWayPick(w);patch(wayPatch(w,editing.configuration))}}><b>{label}</b><small>{hint}</small></button>)}</div>
+          </div>:<label className="field"><span className="lab">Mode de calcul</span><select disabled={!canEdit} value={editing.configuration.method} onChange={e=>patch({method:e.target.value as ManagementPlanConfig['method']})}>
+            {MODES.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>}
+          {editing.configuration.method!=='none'&&!suiviPlan&&planTask!=='superviseur'&&<label className="field"><span className="lab">Commission principale déclenchée</span><select disabled={!canEdit} value={editing.configuration.trigger} onChange={e=>patch({trigger:e.target.value as 'confirmed'|'delivered'})}>
             <option value="confirmed">Commande confirmée</option><option value="delivered">Commande livrée</option></select></label>}
-          {suiviPlan&&<p className="agx-note">Une commission par commande livrée attribuée à cet agent en suivi.</p>}
+          {(suiviPlan||planTask==='superviseur')&&editing.configuration.method!=='none'&&<p className="agx-note">Payé quand la commande est livrée.</p>}
           {(editing.configuration.method==='fixed'||editing.configuration.method==='percent')&&<label className="field"><span className="lab">{editing.configuration.method==='fixed'?(suiviPlan?'Prime fixe / commande livrée (DA)':'Prime fixe / opération (DA)'):'Prime (% du prix unitaire produit)'}</span>
             <input disabled={!canEdit} type="number" min={0} max={editing.configuration.method==='percent'?PLAN_LIMITS.percentMax:PLAN_LIMITS.amountMax} value={editing.configuration.rate} onChange={e=>patch({rate:nn(e.target.value)})}/></label>}
-          <label className="field"><span className="lab">{tab==='agent'?'Salaire fixe mensuel (DA)':'Forfait mensuel vendeur (DA)'}</span>
-            <input disabled={!canEdit} type="number" min={0} value={editing.configuration.monthly} onChange={e=>patch({monthly:nn(e.target.value)})}/></label>
+          {(tab!=='agent'||(wayPick??wayOf(editing.configuration))!=='per')&&<label className="field"><span className="lab">{tab==='agent'?'Salaire fixe mensuel (DA)':'Forfait mensuel vendeur (DA)'}</span>
+            <input disabled={!canEdit} type="number" min={0} value={editing.configuration.monthly} onChange={e=>patch({monthly:nn(e.target.value)})}/></label>}
         </div>
         {editing.configuration.method==='tier'&&<div className="ppm-section">
           <div className="ppm-row"><h3>Système de paliers de prix</h3><small>{planPriceBrackets(editing.configuration).length} paliers</small></div>
@@ -254,8 +287,8 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
   </div>;
 }
 function getPlanError(p:ManagementPlanConfig,name:string) {
-  if(p.agentTask==='suivi'&&p.trigger!=='delivered')return 'Un plan de suivi est rémunéré à la livraison';
-  if(p.agentTask==='suivi'&&p.upsell.enabled)return 'Les plans de suivi ne comptent pas les upsells';
+  if(p.agentTask&&(deliveredOnly(p.agentTask)||p.agentTask==='superviseur')&&p.trigger!=='delivered')return 'Ce plan est rémunéré à la livraison';
+  if(p.agentTask&&deliveredOnly(p.agentTask)&&p.upsell.enabled)return 'Ce plan ne compte pas les upsells';
   if(!name.trim()||name.length>PLAN_LIMITS.nameMax)return `Nom obligatoire (maximum ${PLAN_LIMITS.nameMax} caractères)`;
   if([p.rate,p.monthly,p.upsell.rate,...planPriceBrackets(p).map(t=>t.amount)].some(v=>!Number.isFinite(v)||v<0||v>PLAN_LIMITS.amountMax))return `Montant invalide (0 à ${String(PLAN_LIMITS.amountMax).replace(/\B(?=(\d{3})+(?!\d))/g,' ')} DA)`;
   if(p.method==='percent'&&p.rate>PLAN_LIMITS.percentMax)return `Pourcentage supérieur à ${PLAN_LIMITS.percentMax} %`;
@@ -282,9 +315,9 @@ function PlanAssignment({label,plans,current,onApply,busy,action,agentRoles}:{la
   const [value,setValue]=useState(current===null?'':String(current));
   useEffect(()=>setValue(current===null?'':String(current)),[current]);
   // a plan's job needs its role (a team leader's plan: agent_manager)
-  const roleOf=(p:Plan):Role=>{const k=agentPlanTask(p.configuration);return k==='superviseur'?'agent_manager':k};
+  const roleOf=(p:Plan):Role=>PAY_TASK_ROLE[agentPlanTask(p.configuration) as PayTask] as Role;
   const incompatible=(p:Plan)=>p.kind==='agent'&&!!agentRoles&&!expandRoles(agentRoles).includes(roleOf(p));
   return <div className="ppm-assignment"><label className="field"><span className="lab">{label}</span><select value={value} disabled={busy} onChange={e=>setValue(e.target.value)}>
-    <option value="">Aucun plan / retirer</option>{plans.map(p=><option key={p.id} value={p.id} disabled={incompatible(p)}>{p.name}{p.kind==='agent'?' · '+(agentPlanTask(p.configuration)==='suivi'?'Suivi':'Confirmation'):''}{incompatible(p)?' (rôle incompatible)':''}</option>)}
+    <option value="">Aucun plan / retirer</option>{plans.map(p=><option key={p.id} value={p.id} disabled={incompatible(p)}>{p.name}{p.kind==='agent'?' · '+taskName(agentPlanTask(p.configuration)):''}{incompatible(p)?' (rôle incompatible)':''}</option>)}
   </select></label><button className="btn" disabled={busy||plans.some(p=>String(p.id)===value&&incompatible(p))} onClick={()=>onApply(value?Number(value):null)}>{action}</button></div>;
 }

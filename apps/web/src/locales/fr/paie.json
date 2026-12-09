@@ -154,7 +154,11 @@
     "confirmation": "Confirmation",
     "suivi": "Suivi",
     "superviseur": "Superviseur",
-    "depot": "Dépôt"
+    "depot": "Dépôt",
+    "directeur": "Directeur",
+    "client_manager": "Client manager",
+    "sav": "SAV",
+    "reclamation": "Réclamation"
   },
   "weekdays": [
     "dimanche",

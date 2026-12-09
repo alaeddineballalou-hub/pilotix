@@ -18,8 +18,11 @@ test('D24 A: the agent plan form shows the dépôt line, in FR, EN and AR', () =
   }
 });
 
-test('D24 A: an agency agent plan still offers confirmation and suivi only (no dépôt plan)', () => {
-  const select = FORM.match(/Type de plan Agent Pay[\s\S]*?<\/select>/)?.[0] ?? '';
-  const options = [...select.matchAll(/<option value="([a-z]+)"/g)].map(m => m[1]);
-  assert.deepEqual(options, ['confirmation', 'suivi']);
+// 9 Dec 2026, the owner: « include the pay plans for agent and our users, it should be created for each role » — an
+// agency plan now pays each of its jobs (shared/pay.ts › AGENCY_PAY_TASKS); still never a dépôt plan.
+test('D24 A: an agency agent plan offers the agency\'s jobs, never a dépôt plan', () => {
+  const list = FORM.match(/const TASKS:[\s\S]*?\];/)?.[0] ?? '';
+  const jobs = [...list.matchAll(/\['([a-z_]+)',/g)].map(m => m[1]);
+  assert.deepEqual(jobs, ['directeur', 'client_manager', 'superviseur', 'confirmation', 'suivi', 'sav', 'reclamation']);
+  assert.ok(!jobs.includes('depot'));
 });

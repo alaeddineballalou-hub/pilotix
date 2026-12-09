@@ -4,7 +4,13 @@
 // « prête à payer ». Algiers is UTC+1 all year.
 import { featureOn } from './features';
 
-export const PAY_TASKS = ['confirmation', 'suivi', 'superviseur', 'depot'] as const;
+/**
+ * The jobs a person is paid for. The last four exist in a confirmation agency only (its jobs, agency-jobs.ts; the owner,
+ * 9 Dec 2026: « include the pay plans for agent and our users, it should be created for each role »): the Directeur (all
+ * the agency's delivered orders), a Client manager (his client's), an SAV and a réclamation agent (the « Commandes
+ * sauvées » they saved, alerttouch.ts › saverSql).
+ */
+export const PAY_TASKS = ['confirmation', 'suivi', 'superviseur', 'depot', 'directeur', 'client_manager', 'sav', 'reclamation'] as const;
 export type PayTask = (typeof PAY_TASKS)[number];
 
 /**
@@ -16,8 +22,30 @@ export function payIsOn(shop: { kind?: string | null; features?: readonly string
   return (!shop?.kind || shop.kind === 'store') && featureOn(shop?.features, 'caisse/paie');
 }
 
-/** In an agency, people are paid for confirmation and suivi only (a supervisor may confirm too). */
-export function payTasksIn(kind: string | null | undefined, roles: readonly string[], allowed = false): PayTask[] {
+/** The jobs of a confirmation agency that have their own pay (an agency's job → its pay job). */
+export const AGENCY_PAY_TASKS: readonly PayTask[] = ['directeur', 'client_manager', 'superviseur', 'confirmation', 'suivi', 'sav', 'reclamation'];
+const JOB_PAY_TASK: Record<string, PayTask | undefined> = {
+  directeur: 'directeur',
+  client_manager: 'client_manager',
+  superviseur: 'superviseur',
+  confirmation: 'confirmation',
+  suivi: 'suivi',
+  sav: 'sav',
+  reclamation: 'reclamation',
+};
+/** An agency person's pay job, from their job (cold calls, CM seller: none yet). A Superviseur may confirm too. */
+export function payTasksOfJob(job: string, allowed = false): PayTask[] {
+  const t = JOB_PAY_TASK[job];
+  if (!t) return [];
+  return allowed && t === 'superviseur' ? ['confirmation', 'superviseur'] : [t];
+}
+
+/**
+ * The jobs a person is paid for here. In an agency, their job decides (`job`); with none (its administrator, or a call
+ * that does not know the job), confirmation and suivi only, as before jobs existed.
+ */
+export function payTasksIn(kind: string | null | undefined, roles: readonly string[], allowed = false, job?: string | null): PayTask[] {
+  if (kind === 'agency' && job) return payTasksOfJob(job, allowed);
   const l = allowed ? payTasksAllowed(roles) : payTasksOf(roles);
   return kind === 'agency' ? l.filter((t) => t === 'confirmation' || t === 'suivi') : l;
 }
@@ -48,14 +76,25 @@ export function payTasksOf(roles: readonly string[]): PayTask[] {
  * any job (or for none: never required).
  */
 export function payTasksAllowed(roles: readonly string[]): PayTask[] {
-  if (roles.includes('admin')) return [...PAY_TASKS];
+  if (roles.includes('admin')) return ['confirmation', 'suivi', 'superviseur', 'depot'];
   const out = payTasksOf(roles);
   if (out.includes('superviseur') && !out.includes('confirmation')) out.unshift('confirmation');
   return out;
 }
 
 /** The role a plan's job needs. */
-export const PAY_TASK_ROLE: Record<PayTask, string> = { confirmation: 'confirmation', suivi: 'suivi', superviseur: 'agent_manager', depot: 'depot' };
+export const PAY_TASK_ROLE: Record<PayTask, string> = {
+  confirmation: 'confirmation',
+  suivi: 'suivi',
+  superviseur: 'agent_manager',
+  depot: 'depot',
+  directeur: 'agent_manager',
+  client_manager: 'agent_manager',
+  sav: 'sav',
+  reclamation: 'sav',
+};
+/** The pay jobs paid on orders delivered and never on an upsell (all but confirmation, superviseur and dépôt). */
+export const PAY_TASKS_DELIVERED_ONLY: readonly PayTask[] = ['suivi', 'directeur', 'client_manager', 'sav', 'reclamation'];
 
 const H = 3_600_000;
 const DAY = 24 * H;

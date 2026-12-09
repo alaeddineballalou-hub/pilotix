@@ -170,7 +170,11 @@
     "confirmation": "التأكيد",
     "suivi": "المتابعة",
     "superviseur": "المشرف",
-    "depot": "المستودع"
+    "depot": "المستودع",
+    "directeur": "المدير",
+    "client_manager": "مسؤول العميل",
+    "sav": "خدمة ما بعد البيع",
+    "reclamation": "الشكاوى"
   },
   "weekdays": [
     "الأحد",

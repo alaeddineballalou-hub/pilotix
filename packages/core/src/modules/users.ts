@@ -1,4 +1,4 @@
-import { ACCOUNT_LIMITS, ADMIN_LIMITS, AGENCY_JOBS, SHOP_PAGES_LIMITS, CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, ADMIN_LIMITS, AGENCY_JOBS, SHOP_PAGES_LIMITS, CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, PAY_TASKS, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
 import { payManagers } from './paymanagers';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -188,7 +188,7 @@ const NewUser = z.object({
     .optional(),
   /** the pay plan of each job ticked (Confirmation, Suivi…): required when the shop has a plan for that job */
   plans: z
-    .array(z.object({ task: z.enum(['confirmation', 'suivi', 'superviseur', 'depot']), planId: z.number().int().positive() }))
+    .array(z.object({ task: z.enum(PAY_TASKS), planId: z.number().int().positive() }))
     .max(4)
     .optional(),
   /** in a boutique: a role made in Utilisateurs › Rôles ('c3'), null: none, left out: as it is */
@@ -466,7 +466,7 @@ export const usersProcs = {
     // an agency's person: every seller unless the chief chose some
     const sellers = await agencyFields(ctx, b);
     const { payPlansOnSave } = await import('./pay');
-    await payPlansOnSave(ctx, { personId: null, roles: b.roles, active: true, plans: b.plans, write: false });
+    await payPlansOnSave(ctx, { personId: null, roles: b.roles, active: true, plans: b.plans, write: false, job: b.job });
     const phone = await teamPhone(ctx, b.phone, { id: null, email: b.email });
     const hash = await teamPasswordHash(ctx, b.email, b.password);
     try {
@@ -476,7 +476,7 @@ export const usersProcs = {
           [b.name, b.email.toLowerCase(), phone, hash, b.roles, b.language, b.livreurCompanyId ?? null, !!b.canManageUsers && !b.roles.includes('admin'), sellers ? JSON.stringify(sellers) : null, !!b.canAssign && !b.roles.includes('admin'), !!b.canAffect && !b.roles.includes('admin'), ctx.session.profile.id || null],
         )
       )[0];
-      await payPlansOnSave(ctx, { personId: num(r.id), roles: b.roles, active: true, plans: b.plans, write: true });
+      await payPlansOnSave(ctx, { personId: num(r.id), roles: b.roles, active: true, plans: b.plans, write: true, job: b.job });
       // a store: the ticks are the person's own « en plus » of Utilisateurs › Rôles
       if (!b.roles.includes('admin')) await setPersonTicks(ctx, num(r.id), { canManageUsers: b.canManageUsers, canAssign: b.canAssign, canAffect: b.canAffect });
       // An Administrator template records the role name while the administrator keeps full access.
@@ -537,7 +537,7 @@ export const usersProcs = {
     // a job ticked now (or plans sent by the form): its pay plan
     const { payPlansOnSave } = await import('./pay');
     const payCheck = b.roles !== undefined || b.plans !== undefined;
-    if (payCheck) await payPlansOnSave(ctx, { personId: b.id, roles: nextRoles, active: willBeActive, plans: b.plans, write: false });
+    if (payCheck) await payPlansOnSave(ctx, { personId: b.id, roles: nextRoles, active: willBeActive, plans: b.plans, write: false, job: b.job });
     let r: any;
     try {
       r = (
@@ -557,7 +557,7 @@ export const usersProcs = {
     }
     if (!r) throw notFound();
     if (b.sellers !== undefined) r = (await ctx.db.query('UPDATE profiles SET agency_sellers = $2 WHERE id = $1 RETURNING *', [b.id, sellers ? JSON.stringify(sellers) : null]))[0];
-    if (payCheck) await payPlansOnSave(ctx, { personId: b.id, roles: (r.roles ?? []) as string[], active: !!r.active, plans: b.plans, write: true });
+    if (payCheck) await payPlansOnSave(ctx, { personId: b.id, roles: (r.roles ?? []) as string[], active: !!r.active, plans: b.plans, write: true, job: b.job });
     if (!((r.roles ?? []) as string[]).includes('admin')) await setPersonTicks(ctx, b.id, { canManageUsers: b.canManageUsers, canAssign: b.canAssign, canAffect: b.canAffect });
     // a role made in Utilisateurs › Rôles: given, taken back, or gone with the role it starts from
     if (b.customRole !== undefined || b.roles !== undefined) {

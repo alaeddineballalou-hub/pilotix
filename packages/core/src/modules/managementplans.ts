@@ -1,14 +1,15 @@
 import { z } from 'zod';
 import { proc, forbidden, bad, notFound } from '../rpc';
-import { agentPlanTask, expandRoles, PLAN_LIMITS, simulateManagementPlan, validatePriceBrackets } from '@pilotix/shared';
+import { AGENCY_JOBS, agentPlanTask, DEFAULT_MANAGEMENT_PLAN, expandRoles, jobIsOpen, type ManagementPlanConfig, PAY_TASK_ROLE, payTasksOfJob, PLAN_LIMITS, type Role, simulateManagementPlan, validatePriceBrackets } from '@pilotix/shared';
 
 import { payBoss } from './paymanagers';
+import { jobSetup } from './agencyjobs';
 import { agencyAdmin, agencyAgentScores, agencyPayroll, billingTargets, json, period, proposeBilling } from './planledger';
 
 const Amount = z.number().finite().min(0).max(PLAN_LIMITS.amountMax);
 const Pct = z.number().finite().min(0).max(PLAN_LIMITS.percentMax);
 const Config = z.object({
-  agentTask: z.enum(['confirmation','suivi','superviseur','depot']).optional(),
+  agentTask: z.enum(['confirmation','suivi','superviseur','depot','directeur','client_manager','sav','reclamation']).optional(),
   method: z.enum(['none','fixed','percent','tier']),
   trigger: z.enum(['confirmed','delivered','prepared']),
   rate: Amount,
@@ -48,6 +49,10 @@ async function needSellerAdmin(ctx: any) {
   if (ctx.shop?.kind === 'marketer') throw forbidden('Réservé à l’administrateur de la boutique ou de l’agence');
   await payBoss(ctx);
 }
+/** The pay jobs that exist in a confirmation agency only (shared/pay.ts › PAY_TASKS). */
+const AGENCY_ONLY = ['directeur', 'client_manager', 'sav', 'reclamation'] as const;
+/** The name of the plan Pilotix makes for each job (management.rolePlans). */
+const ROLE_PLAN_NAME: Record<string, string> = { directeur: 'Directeur', client_manager: 'Client manager', superviseur: 'Agent superviseur', confirmation: 'Agent confirmation', suivi: 'Agent suivi', sav: 'Agent SAV', reclamation: 'Agent réclamation' };
 function validPlan(c: z.infer<typeof Config>, kind: 'billing'|'agent') {
   if (kind === 'billing' && c.agentTask !== undefined) throw bad('Le type confirmation / suivi est réservé aux plans Agent Pay');
   if (kind === 'agent' && agentPlanTask(c) === 'suivi') {
@@ -58,6 +63,11 @@ function validPlan(c: z.infer<typeof Config>, kind: 'billing'|'agent') {
   if (kind === 'agent' && agentPlanTask(c) === 'depot') {
     if (c.trigger !== 'prepared') throw bad('Un plan de dépôt est rémunéré à la préparation');
     if (c.upsell.enabled) throw bad('Les plans de dépôt ne comptent pas les upsells');
+  }
+  // an agency's Directeur, Client manager, SAV and réclamation agents: paid when the orders are delivered, no upsell
+  if (kind === 'agent' && (AGENCY_ONLY as readonly string[]).includes(agentPlanTask(c))) {
+    if (c.trigger !== 'delivered') throw bad('Ce plan est rémunéré à la livraison');
+    if (c.upsell.enabled) throw bad('Ce plan ne compte pas les upsells');
   }
   if (kind === 'agent' && agentPlanTask(c) === 'superviseur' && c.trigger !== 'delivered') throw bad('Un plan de superviseur est rémunéré à la livraison des commandes de son équipe');
   if ((kind === 'billing' || agentPlanTask(c) !== 'depot') && c.trigger === 'prepared') throw bad('Seul un plan de dépôt est rémunéré à la préparation');
@@ -72,6 +82,39 @@ function validPlan(c: z.infer<typeof Config>, kind: 'billing'|'agent') {
   catch(e) { throw bad(e instanceof Error?e.message:'Configuration invalide'); }
 }
 export const managementPlanProcs = {
+  /**
+   * An agency: one agent plan for each of its open jobs that has none yet (the owner, 9 Dec 2026: « it should be created
+   * for each role »). Made as a salary of 0 DA, paid at delivery: its admin picks how it pays and the amounts. Under a
+   * lock, so two pages opened at once make each plan once. Returns how many it made.
+   */
+  'management.rolePlans': proc(null, z.object({}), async ctx => {
+    if (ctx.shop?.kind !== 'agency') return { made: 0 };
+    await needSellerAdmin(ctx);
+    const setup = await jobSetup(ctx.db);
+    return ctx.db.tx(async db => {
+      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`role-plans:${ctx.shop!.id}`]);
+      const have = new Set((await db.query(`SELECT configuration FROM management_payment_plans WHERE kind = 'agent' AND active`)).map((r: any) => agentPlanTask(json(r.configuration))));
+      let made = 0;
+      for (const job of AGENCY_JOBS) {
+        const task = payTasksOfJob(job)[0];
+        if (!task || !jobIsOpen(setup, job) || have.has(task)) continue;
+        const configuration: ManagementPlanConfig = {
+          ...DEFAULT_MANAGEMENT_PLAN,
+          agentTask: task,
+          method: 'none',
+          trigger: 'delivered',
+          rate: 0,
+          monthly: 0,
+          bonus: { enabled: false, threshold: 100, amount: 0 },
+          upsell: { enabled: false, method: 'double', rate: 0, trigger: 'delivered', ruleVersion: 2 },
+        };
+        await db.query(`INSERT INTO management_payment_plans (kind, name, configuration) VALUES ('agent', $1, $2)`, [`Plan ${ROLE_PLAN_NAME[task]}`, JSON.stringify(configuration)]);
+        have.add(task);
+        made++;
+      }
+      return { made };
+    });
+  }),
   'management.plans': proc(null, z.object({}), async ctx => {
     await needSellerAdmin(ctx);
     const plans = await ctx.db.query('SELECT id, kind, name, configuration, active FROM management_payment_plans ORDER BY id DESC');
@@ -86,6 +129,7 @@ export const managementPlanProcs = {
     await needSellerAdmin(ctx);
     const configuration = i.kind === 'agent' ? { ...i.configuration, agentTask: agentPlanTask(i.configuration) } : i.configuration;
     validPlan(configuration, i.kind);
+    if (i.kind === 'agent' && ctx.shop?.kind !== 'agency' && (AGENCY_ONLY as readonly string[]).includes(agentPlanTask(configuration))) throw bad('Ce travail existe seulement dans une agence');
     if (i.id) {
       const old = (await ctx.db.query('SELECT kind FROM management_payment_plans WHERE id=$1 AND active=true',[i.id]))[0];
       if (!old) throw notFound('Plan introuvable');
@@ -117,7 +161,7 @@ export const managementPlanProcs = {
       if (i.targetKind === 'agent' && config) {
         validPlan(config, 'agent');
         const task = agentPlanTask(config);
-        const role = task === 'superviseur' ? 'agent_manager' : task;
+        const role = PAY_TASK_ROLE[task] as Role;
         if (!expandRoles(target.roles).includes(role)) throw bad(`Ce plan de ${task} nécessite un agent avec le rôle ${role}`);
         config.agentTask = task;
       }

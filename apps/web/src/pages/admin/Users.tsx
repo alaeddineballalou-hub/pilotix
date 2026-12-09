@@ -1,6 +1,6 @@
 // Utilisateurs: the Rôles table and one list per role, with the create / edit form (users.create / users.update).
 import { ACCOUNT_LIMITS, ADMIN_LIMITS, type AgencyJob, LEADING_JOBS, AgencySellerWork, jobFromRoles, CUSTOM_ID, expandRoles, LANGUAGES, payTasksIn, Profile, RIGHTS, RIGHTS_ROLES, type RightsRole, Role, type RoleRights, roleRightsSet, ROLES, roleSummary, type PayTask } from '@pilotix/shared';
-import { FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { canSee, NAV } from '../../layout/nav';
 import { rpc } from '../../lib/backend';
@@ -643,12 +643,30 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
   // agent pay: a plan for each job ticked (required when the shop has a plan for that job)
   const payHere = payOn() && (isAdmin || !!session?.canManageUsers);
   const payQ = useRpc('pay.planChoices', { personId: user?.id ?? null }, { enabled: payHere });
+  // an agency: Pilotix makes the plan of each job that has none (management.rolePlans), once the choices are loaded
+  const payListed = payQ.isSuccess && !payQ.isFetching;
+  const rolePlansAsked = useRef(false);
+  const refetchPay = payQ.refetch;
+  useEffect(() => {
+    if (!agency || !payHere || !payListed || rolePlansAsked.current) return;
+    rolePlansAsked.current = true;
+    rpc('management.rolePlans', {})
+      .then((r) => r.made && void refetchPay())
+      .catch(() => 0);
+  }, [agency, payHere, payListed, refetchPay]);
   const [plans, setPlans] = useState<Partial<Record<PayTask, number | null>>>({});
   const current = (k: PayTask) => payQ.data?.current.find((c) => c.task === k)?.planId ?? null;
-  const planOf = (k: PayTask) => (k in plans ? (plans[k] ?? null) : current(k));
+  // the job's own plan, when there is only one (an agency: Pilotix makes one plan for each role)
+  const onlyPlan = (k: PayTask) => {
+    const l = (payQ.data?.plans ?? []).filter((p) => p.task === k);
+    return l.length === 1 ? l[0].id : null;
+  };
+  const planOf = (k: PayTask) => (k in plans ? (plans[k] ?? null) : (current(k) ?? onlyPlan(k)));
   const payKind = payQ.data?.kind ?? 'store';
-  const payJobs = payHere && payQ.data ? payTasksIn(payKind, roles, true) : [];
-  const payNeed = payHere && payQ.data ? payTasksIn(payKind, roles) : [];
+  // an agency person is paid for their job (Directeur, Client manager, SAV…), not only their role
+  const payJob = jobsHere && job && job !== 'admin' ? job : null;
+  const payJobs = payHere && payQ.data ? payTasksIn(payKind, roles, true, payJob) : [];
+  const payNeed = payHere && payQ.data ? payTasksIn(payKind, roles, false, payJob) : [];
   const plansFor = (k: PayTask) => (payQ.data?.plans ?? []).filter((p) => p.task === k);
 
   // team levels (the owner, 8 Dec 2026, choice 1 « Dans la fiche »): his boss and, for a chef, the people under him

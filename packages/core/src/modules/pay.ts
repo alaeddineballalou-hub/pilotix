@@ -24,7 +24,8 @@ import { getRaw, setRaw } from './admin';
 import { caisseChoices } from './caisses';
 import { caisseLabelOf, CaisseKey, checkCaisse } from './cash';
 import { sendPush } from './push';
-import { hadAlertSql, saverSql, swappedInSql } from './alerttouch';
+import { hadAlertSql, savedSql, saverSql, swappedInSql } from './alerttouch';
+import { jobSetup } from './agencyjobs';
 import { underOf } from './teamtree';
 
 const STAFF = PAID_STAFF;
@@ -53,7 +54,17 @@ export function paySpace(ctx: Ctx): void {
 }
 const kindOf = (db: Db) => (SPACE.has(db) ? 'agency' : 'store');
 /** The jobs a person must have a plan for here (allowed: may have). */
-const tasksOf = (db: Db, roles: string[], allowed = false) => payTasksIn(kindOf(db), roles, allowed);
+/** The jobs a person is paid for here: in an agency, from their job (`job`; agencyjobs.ts). */
+const tasksOf = (db: Db, roles: string[], allowed = false, job?: string | null) => payTasksIn(kindOf(db), roles, allowed, job);
+/**
+ * In an agency: each person's job as saved (profile id, roles → job); none for a person saved before jobs existed, who
+ * stays paid by their roles as before (confirmation and suivi), never losing a job's pay; elsewhere none.
+ */
+async function jobsHere(db: Db): Promise<(id: number, roles: readonly string[]) => string | null> {
+  if (!SPACE.has(db)) return () => null;
+  const setup = await jobSetup(db);
+  return (id, roles) => (roles.includes('admin') ? null : (setup.people[String(id)] ?? null));
+}
 /** Where to open the pay pages (an agency: Facturation › Paie and « Mes gains »). */
 const boardUrl = (db: Db) => (SPACE.has(db) ? '#/equipe/paie' : '#/caisse/paie');
 const mineUrl = (db: Db) => (SPACE.has(db) ? '#/gains' : '#/macaisse');
@@ -68,7 +79,8 @@ interface Source {
   /** the seller's name (an agency) */
   store: string | null;
 }
-async function sourcesOf(db: Db, personId: number): Promise<Source[]> {
+/** `all`: every seller's store linked to the agency, even one where this person has no profile (the Directeur). */
+async function sourcesOf(db: Db, personId: number, all = false): Promise<Source[]> {
   const a = SPACE.get(db);
   if (!a) return [{ db, ids: [personId], agency: null, store: null }];
   const me = (await db.query('SELECT email FROM profiles WHERE id = $1', [personId]))[0];
@@ -82,7 +94,7 @@ async function sourcesOf(db: Db, personId: number): Promise<Source[]> {
   for (const l of links) {
     const sdb = a.t.shop(String(l.schema_name));
     const ids = (await sdb.query('SELECT id FROM profiles WHERE agency_id = $1 AND (agency_profile_id = $2 OR (agency_profile_id IS NULL AND lower(email) = $3))', [a.agencyId, personId, email])).map((r: any) => num(r.id));
-    if (ids.length) out.push({ db: sdb, ids, agency: a.agencyId, store: String(l.name ?? '') });
+    if (ids.length || all) out.push({ db: sdb, ids, agency: a.agencyId, store: String(l.name ?? '') });
   }
   return out;
 }
@@ -142,6 +154,15 @@ async function teamOf(db: Db, managerId: number): Promise<number[]> {
   for (const a of underOf(teams, managerId)) ids.add(a);
   return [...ids];
 }
+
+/** An agency Superviseur's team in one seller's store: their profiles there (team: the agency's profile ids). */
+async function teamIn(src: Source, team: number[]): Promise<number[]> {
+  if (!src.agency) return team;
+  const there = (await src.db.query('SELECT id FROM profiles WHERE agency_id = $1 AND agency_profile_id = ANY($2)', [src.agency, team])).map((r: any) => num(r.id));
+  return [...new Set([...src.ids, ...there])];
+}
+/** The orders an agency Directeur or Client manager is paid on: the agency confirmed or followed them. */
+const AGENCY_ORDER = `(o.conf_agency_id = $5 OR o.follow_agency_id = $5)`;
 
 // ---------------------------------------------------------------- what one order pays
 type Item = { p: number; v: number | null; q: number; u: number; n: string };
@@ -262,13 +283,14 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
   };
 
   // confirmation (his own orders) and team leader (his team's orders): at delivery, or at confirmation for such a plan
-  const sources = agencySpace ? await sourcesOf(db, personId) : [{ db, ids: [personId], agency: null, store: null } as Source];
+  const sources = agencySpace ? await sourcesOf(db, personId, tasks.has('directeur')) : [{ db, ids: [personId], agency: null, store: null } as Source];
   for (const src of sources) {
   services = src.db === db ? services : await servicesOf(src.db);
   store = src.store;
   for (const task of ['confirmation', 'superviseur'] as const) {
-    if (!tasks.has(task) || (task === 'superviseur' && src.agency)) continue;
-    const who = task === 'confirmation' ? src.ids : await teamOf(db, personId);
+    if (!tasks.has(task) || !src.ids.length) continue;
+    // an agency's Superviseur: his team's orders in this seller's store (9 Dec 2026; before, only his salary)
+    const who = task === 'confirmation' ? src.ids : await teamIn(src, await teamOf(db, personId));
     const os = await src.db.query(
       `SELECT o.id, o.ref, o.agent_id, o.confirmed_at, o.delivered_at, o.follow_status, o.orig_items, ${ITEMS}
          FROM sales o
@@ -297,6 +319,49 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
       [who, F, T, src.agency],
     );
     for (const o of back) await takeBack(task, o, true, task === 'superviseur' ? (names.get(num(o.agent_id)) ?? null) : null);
+  }
+  // an agency's Directeur (every seller's store) and Client manager (his client's store): each delivered order the
+  // agency confirmed or followed there (the owner, 9 Dec 2026: the plan's kind and amounts are the admin's choice)
+  for (const task of ['directeur', 'client_manager'] as const) {
+    if (!tasks.has(task) || !src.agency || (task === 'client_manager' && !src.ids.length)) continue;
+    const os = await src.db.query(
+      `SELECT o.id, o.ref, o.delivered_at, o.orig_items, ${ITEMS} FROM sales o
+        WHERE o.follow_status = ANY($4) AND o.delivered_at >= $2 AND o.delivered_at < $3 AND ${AGENCY_ORDER} AND $1::bigint[] IS NOT NULL`,
+      [src.ids, F, T, PAID, src.agency],
+    );
+    for (const o of os) {
+      const tm = termAt(terms, task, Date.parse(iso(o.delivered_at)));
+      if (tm && tm.config!.trigger === 'delivered') push(task, tm, o, 'delivered', iso(o.delivered_at), true, false, null);
+    }
+    const back = await src.db.query(
+      `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.orig_items, ${ITEMS}
+         FROM pay_takebacks m JOIN sales o ON o.id = m.order_id
+        WHERE m.at >= $2 AND m.at < $3 AND ${AGENCY_ORDER.replace(/\$5/g, '$4')} AND $1::bigint[] IS NOT NULL`,
+      [src.ids, F, T, src.agency],
+    );
+    for (const o of back) await takeBack(task, o, false, null);
+  }
+  // an agency's SAV and réclamation agents: each « Commande sauvée » they saved (alerttouch.ts: « Relivrer » on its last
+  // alert, or a swap), paid when delivered — the same rule as the suivi's saved alerts; one saver per parcel
+  for (const task of ['sav', 'reclamation'] as const) {
+    if (!tasks.has(task) || !src.ids.length) continue;
+    const os = await src.db.query(
+      `SELECT o.id, o.ref, o.delivered_at, o.orig_items, ${ITEMS} FROM sales o
+        WHERE o.follow_status = ANY($4) AND o.delivered_at >= $2 AND o.delivered_at < $3 AND o.delivered_at >= $5::timestamptz
+          AND ${savedSql('o')} AND ${saverSql('o')} = ANY($1)`,
+      [src.ids, F, T, PAID, ALERT_PAY_FROM],
+    );
+    for (const o of os) {
+      const tm = termAt(terms, task, Date.parse(iso(o.delivered_at)));
+      if (tm && tm.config!.trigger === 'delivered') push(task, tm, o, 'delivered', iso(o.delivered_at), true, false, null);
+    }
+    const back = await src.db.query(
+      `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.orig_items, ${ITEMS}
+         FROM pay_takebacks m JOIN sales o ON o.id = m.order_id
+        WHERE m.suivi_by = ANY($1) AND m.at >= $2 AND m.at < $3 AND (${hadAlertSql('o')} OR ${swappedInSql('o')})`,
+      [src.ids, F, T],
+    );
+    for (const o of back) await takeBack(task, o, false, null);
   }
   // suivi: the parcels he followed that were delivered (no follow-up agent: whoever set « Livré »). A parcel that was an
   // alert (delivered from ALERT_PAY_FROM): paid only when a suivi agent sent its last alert back on the road with
@@ -487,20 +552,30 @@ export async function payLedger(db: Db, personId: number, now: number) {
 async function coming(db: Db, personId: number, terms: PayTerm[], now: number) {
   const out = { count: 0, amount: 0 };
   const road = `(o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared','shipped','out_for_delivery','failed','alert','in_exchange'))`;
-  for (const src of await sourcesOf(db, personId)) {
+  for (const src of await sourcesOf(db, personId, !!termAt(terms, 'directeur', now))) {
   const services = new Set<number>((await src.db.query('SELECT id FROM products WHERE is_service')).map((r: any) => num(r.id)));
   for (const task of ['confirmation', 'superviseur', 'suivi'] as const) {
     const tm = termAt(terms, task, now);
-    if (!tm || tm.config!.trigger !== 'delivered' || (task === 'superviseur' && src.agency)) continue;
+    if (!tm || tm.config!.trigger !== 'delivered' || !src.ids.length) continue;
     const os =
       task === 'suivi'
         ? await src.db.query(`SELECT o.id, o.orig_items, ${ITEMS} FROM sales o WHERE o.follow_agent_id = ANY($1) AND ($2::bigint IS NULL OR o.follow_agency_id = $2) AND o.conf_status = 'confirmed' AND ${road}`, [src.ids, src.agency])
-        : await src.db.query(`SELECT o.id, o.orig_items, ${ITEMS} FROM sales o WHERE o.agent_id = ANY($1) AND ($2::bigint IS NULL OR o.conf_agency_id = $2) AND o.conf_status = 'confirmed' AND NOT o.no_conf_pay AND ${road}`, [task === 'confirmation' ? src.ids : await teamOf(db, personId), src.agency]);
+        : await src.db.query(`SELECT o.id, o.orig_items, ${ITEMS} FROM sales o WHERE o.agent_id = ANY($1) AND ($2::bigint IS NULL OR o.conf_agency_id = $2) AND o.conf_status = 'confirmed' AND NOT o.no_conf_pay AND ${road}`, [task === 'confirmation' ? src.ids : await teamIn(src, await teamOf(db, personId)), src.agency]);
     for (const o of os) {
       const s = payOrderShape(o.items, o.orig_items, services);
       const { fee } = planFee(tm.config!, s.price);
       out.count++;
       out.amount += fee;
+    }
+  }
+  // an agency's Directeur and Client manager: the agency's orders on the road there
+  for (const task of ['directeur', 'client_manager'] as const) {
+    const tm = termAt(terms, task, now);
+    if (!tm || !src.agency || (task === 'client_manager' && !src.ids.length)) continue;
+    const os = await src.db.query(`SELECT o.id, o.orig_items, ${ITEMS} FROM sales o WHERE (o.conf_agency_id = $1 OR o.follow_agency_id = $1) AND o.conf_status = 'confirmed' AND ${road}`, [src.agency]);
+    for (const o of os) {
+      out.count++;
+      out.amount += planFee(tm.config!, payOrderShape(o.items, o.orig_items, services).price).fee;
     }
   }
   }
@@ -542,9 +617,10 @@ async function payPeople(db: Db) {
   const rows = await db.query(`SELECT id, name, roles, created_by FROM profiles WHERE active AND archived_at IS NULL AND agency_id IS NULL ORDER BY name`);
   // an administrator is paid only if he was given a plan (he may have none)
   const withPlan = new Set((await db.query('SELECT DISTINCT profile_id FROM pay_plan_slots')).map((r: any) => num(r.profile_id)));
+  const job = await jobsHere(db);
   return rows
     .map((r: any) => ({ id: num(r.id), name: String(r.name), roles: (r.roles ?? []) as string[], createdBy: r.created_by === null || r.created_by === undefined ? null : num(r.created_by) }))
-    .map((p: { id: number; name: string; roles: string[]; createdBy: number | null }) => ({ ...p, required: tasksOf(db, p.roles), allowed: tasksOf(db, p.roles, true) }))
+    .map((p: { id: number; name: string; roles: string[]; createdBy: number | null }) => ({ ...p, required: tasksOf(db, p.roles, false, job(p.id, p.roles)), allowed: tasksOf(db, p.roles, true, job(p.id, p.roles)) }))
     .filter((p: { id: number; required: PayTask[] }) => p.required.length > 0 || withPlan.has(p.id));
 }
 
@@ -571,8 +647,9 @@ async function personView(ctx: Ctx, personId: number) {
   );
   const person = (await ctx.db.query('SELECT id, name, roles FROM profiles WHERE id = $1', [personId]))[0];
   const roles = ((person?.roles ?? []) as string[]) ?? [];
+  const job = (await jobsHere(ctx.db))(personId, roles);
   return {
-    person: { id: personId, name: String(person?.name ?? ''), required: tasksOf(ctx.db, roles), allowed: tasksOf(ctx.db, roles, true) },
+    person: { id: personId, name: String(person?.name ?? ''), required: tasksOf(ctx.db, roles, false, job), allowed: tasksOf(ctx.db, roles, true, job) },
     calendar: l.cal,
     plans: plansNow(l.terms, now),
     start: l.start,
@@ -592,10 +669,11 @@ async function personView(ctx: Ctx, personId: number) {
 
 // ---------------------------------------------------------------- giving plans
 /** Gives (or takes away) a person's plan for one job. The first plan of a job counts from the start of the pay period. */
-export async function assignPayPlan(db: Db, now: number, personId: number, task: PayTask, planId: number | null, by: number | null) {
+export async function assignPayPlan(db: Db, now: number, personId: number, task: PayTask, planId: number | null, by: number | null, job?: string | null) {
   const target = (await db.query('SELECT id, roles, active, agency_id FROM profiles WHERE id = $1', [personId]))[0];
   if (!target || !target.active || target.agency_id) throw notFound('Choisissez une personne active de votre équipe');
-  if (!tasksOf(db, target.roles ?? [], true).includes(task)) throw bad('Cette personne ne fait pas ce travail : donnez-lui d’abord le rôle dans Utilisateurs');
+  // the job the person is being saved with (Utilisateurs), else the one saved
+  if (!tasksOf(db, target.roles ?? [], true, job || (await jobsHere(db))(personId, target.roles ?? [])).includes(task)) throw bad('Cette personne ne fait pas ce travail : donnez-lui d’abord le rôle dans Utilisateurs');
   const plan = planId === null ? null : (await db.query(`SELECT * FROM management_payment_plans WHERE id = $1 AND kind = 'agent' AND active`, [planId]))[0];
   if (planId !== null && !plan) throw bad('Plan introuvable ou archivé');
   const config = plan ? (json(plan.configuration) as ManagementPlanConfig) : null;
@@ -637,13 +715,15 @@ async function planChoices(db: Db) {
  */
 export async function payPlansOnSave(
   ctx: Ctx,
-  p: { personId: number | null; roles: string[]; active: boolean; plans: { task: PayTask; planId: number }[] | undefined; write: boolean },
+  p: { personId: number | null; roles: string[]; active: boolean; plans: { task: PayTask; planId: number }[] | undefined; write: boolean; job?: string | null },
 ): Promise<void> {
   if (!payIsOn(ctx.shop)) return;
   paySpace(ctx);
   if (!p.active) return;
-  const need = tasksOf(ctx.db, p.roles);
-  const allowed = tasksOf(ctx.db, p.roles, true);
+  // an agency person's job: the one the form sends, else the one saved (agencyjobs.ts)
+  const job = p.job ? p.job : p.personId ? (await jobsHere(ctx.db))(p.personId, p.roles) : null;
+  const need = tasksOf(ctx.db, p.roles, false, job);
+  const allowed = tasksOf(ctx.db, p.roles, true, job);
   const choices = await planChoices(ctx.db);
   const now = ctx.now();
   const terms = p.personId ? ((await termsOf(ctx.db, [p.personId])).get(p.personId) ?? []) : [];
@@ -653,14 +733,14 @@ export async function payPlansOnSave(
     if (!c || c.task !== task) throw bad('Plan de paie introuvable, archivé ou fait pour un autre travail');
   }
   if (!p.write) {
-    const LABEL: Record<PayTask, string> = { confirmation: 'Confirmation', suivi: 'Suivi', superviseur: 'Superviseur', depot: 'Dépôt' };
+    const LABEL: Record<PayTask, string> = { confirmation: 'Confirmation', suivi: 'Suivi', superviseur: 'Superviseur', depot: 'Dépôt', directeur: 'Directeur', client_manager: 'Client manager', sav: 'SAV', reclamation: 'Réclamation' };
     const missing = need.filter((t) => !given.has(t) && !termAt(terms, t, now) && choices.some((c) => c.task === t));
     if (missing.length) throw bad(`Choisissez le plan de paie : ${missing.map((t) => LABEL[t]).join(', ')}`);
     return;
   }
   for (const [task, planId] of given) {
     if (termAt(terms, task, now)?.planId === planId) continue;
-    await assignPayPlan(ctx.db, now, p.personId!, task, planId, me(ctx));
+    await assignPayPlan(ctx.db, now, p.personId!, task, planId, me(ctx), job);
   }
 }
 
@@ -670,7 +750,7 @@ async function noPlanFor(ctx: Ctx) {
   return ctx.session.isAdmin ? all : all.filter((x) => x.createdBy === ctx.session.profile.id);
 }
 
-const TASK_FR: Record<PayTask, string> = { confirmation: 'confirmation', suivi: 'suivi', superviseur: 'superviseur', depot: 'dépôt' };
+const TASK_FR: Record<PayTask, string> = { confirmation: 'confirmation', suivi: 'suivi', superviseur: 'superviseur', depot: 'dépôt', directeur: 'directeur', client_manager: 'client manager', sav: 'SAV', reclamation: 'réclamation' };
 const PUSHED_KEY = 'payNoPlanPushedOn';
 
 // ---------------------------------------------------------------- paying
