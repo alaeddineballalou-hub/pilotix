@@ -644,8 +644,8 @@ export function Queue({
     <>
       {showCombinedFocus && combined?.next(() => setShowCombinedFocus(false))}
       {focus !== null && <Focus initialId={focus === 'ask' ? null : focus} onClose={() => setFocus(null)} />}
-      {/* « px-full »: the page around this table takes the whole width of the screen (styles/legacy.css) */}
-      <div className={`card qcard px-full px-d-${dens}`}>
+      {/* the page around this table takes the whole width of the screen, like every page (styles/legacy.css › .page) */}
+      <div className={`card qcard px-d-${dens}`}>
         <div className={`card-head px-qhead${showAssign ? ' px-ahead' : ''}`}>
           <h2>
             {title} <span className={`badge t-${SUB_TONE[sub]} ltr`}>{n(list.data?.total ?? 0)}</span>
