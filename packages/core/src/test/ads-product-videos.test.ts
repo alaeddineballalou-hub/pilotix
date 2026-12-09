@@ -1,0 +1,42 @@
+// Marketing › Publicité › a product's videos (the owner, 9 Dec 2026, choice 1 with the ad set and campaign): each ad of
+// the product, where it runs and its 4 rates — Hook, Hold, LPV, Conversion (Pilotix's own orders ÷ pages opened).
+import assert from 'node:assert/strict';
+import { before, test } from 'node:test';
+import { call, Ctx, Db } from '../index';
+import { EMAILS, setup } from './harness';
+
+let db: Db;
+let as: (email: string) => Promise<Ctx>;
+before(async () => {
+  ({ db, as } = await setup(60));
+});
+
+test('a product’s videos: its ads only, with campaign, ad set and the 4 rates', async () => {
+  const pid = Number((await db.query('SELECT id FROM products ORDER BY id LIMIT 1'))[0].id);
+  const other = Number((await db.query('SELECT id FROM products ORDER BY id OFFSET 1 LIMIT 1'))[0].id);
+  await db.query(`INSERT INTO adsets (id, name, campaign, product_ids, status) VALUES ('t-set', 'Algérie 25-45', 'TEST · Lit', $1, 'ACTIVE')`, [[pid]]);
+  await db.query(
+    `INSERT INTO ads (id, adset_id, name, status, is_video, link_product_id) VALUES
+       ('t-ad1', 't-set', 'Vidéo maman', 'ACTIVE', true, $1), ('t-ad2', 't-set', 'Autre produit', 'ACTIVE', true, $2), ('t-ad3', 't-set', 'Page inconnue', 'ACTIVE', true, NULL)`,
+    [pid, other],
+  );
+  // 1 000 impressions, 300 views of 3 s, 60 full views, 100 clicks, 70 pages opened
+  await db.query(`INSERT INTO ad_daily (day, ad_id, adset_id, spend_cents, impressions, clicks, lpv, video_3s, thruplays) VALUES ('2026-12-01', 't-ad1', 't-set', 1000, 1000, 100, 70, 300, 60)`);
+  // 7 orders came from that ad (one of them a duplicate, never counted)
+  const ids = (await db.query('SELECT id FROM orders ORDER BY id LIMIT 7')).map((r: any) => Number(r.id));
+  await db.query(`UPDATE orders SET utm = jsonb_build_object('ad_id', 't-ad1'), created_at = '2026-12-01T10:00:00Z' WHERE id = ANY($1)`, [ids]);
+  await db.query(`UPDATE orders SET conf_status = 'duplicate' WHERE id = $1`, [ids[0]]);
+  const owner = await as(EMAILS.vendeur);
+  const r: any = await call('ads.productAds', owner, { productId: pid, from: '2026-12-01', to: '2026-12-02', accountId: 'all' });
+  const names = r.ads.map((a: any) => a.name).sort();
+  // its own ad, and the ad whose page is not known yet (its ad set sells the product); never another product's ad
+  assert.deepEqual(names, ['Page inconnue', 'Vidéo maman']);
+  const a = r.ads.find((x: any) => x.id === 't-ad1');
+  assert.equal(a.campaign, 'TEST · Lit');
+  assert.equal(a.adset, 'Algérie 25-45');
+  assert.equal(a.hook, 0.3);
+  assert.equal(a.hold, 0.2);
+  assert.equal(a.lpvRate, 0.7);
+  assert.equal(a.orders, 6);
+  assert.ok(Math.abs(a.conv - 6 / 70) < 1e-9);
+});

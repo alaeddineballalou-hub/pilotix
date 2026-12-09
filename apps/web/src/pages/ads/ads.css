@@ -167,3 +167,9 @@ html[data-theme='dark'] .lc-stop:focus-visible, html[data-theme='dark'] .lc-in:f
 #ads .ad-sums .pos { color: var(--ok); }
 #ads .ad-sums .neg { color: var(--coral); }
 @media (max-width: 640px) { #ads .ad-sums { grid-template-columns: 1fr; } }
+/* A product's videos (9 Dec 2026): one line per ad, its 4 rates coloured good / medium / weak */
+#ads table.ad-vids td.ok { color: var(--ok); font-weight: 600; }
+#ads table.ad-vids td.mid { color: var(--warn); font-weight: 600; }
+#ads table.ad-vids td.neg { color: var(--coral); font-weight: 600; }
+#ads .ad-vname { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+#ads .ad-vname .bji { width: 16px; height: 16px; color: var(--muted); flex: none; }

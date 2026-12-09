@@ -250,7 +250,10 @@ export function Publicite(_: Partial<PageProps> = {}) {
             <Kpis d={d} fxOk={fxOk} />
             <Diagnostics adsets={d.adsets} />
             {productId ? (
-              <ProfitLines d={d} owner={owner && !marketerId} />
+              <>
+                <ProfitLines d={d} owner={owner && !marketerId} />
+                <ProductVideos productId={productId} from={range.from} to={range.to} accountId={d.accountId ?? 'all'} />
+              </>
             ) : !d.products.length ? (
               <Empty>{t('ads.noProducts')}</Empty>
             ) : (
@@ -532,6 +535,74 @@ function Diagnostics({ adsets }: { adsets: Overview['adsets'] }) {
         </details>
       </div>
     </details>
+  );
+}
+
+/**
+ * A product's videos (the owner, 9 Dec 2026, his choice 1 « but showing the ad set and campaign source »): one line per
+ * ad, where it runs (campaign, ad set) and its 4 rates. Colours: good / medium / weak (Pilotix's first limits).
+ */
+const RATE_LIMITS = { hook: [0.3, 0.2], hold: [0.15, 0.1], lpvRate: [0.65, 0.5], conv: [0.08, 0.04] } as const;
+function ProductVideos({ productId, from, to, accountId }: { productId: number; from: string; to: string; accountId: string }) {
+  const { t } = useTranslation();
+  const q = useRpc('ads.productAds', { productId, from, to, accountId });
+  const tone = (k: keyof typeof RATE_LIMITS, v: number | null) => (v === null ? '' : v >= RATE_LIMITS[k][0] ? 'ok' : v >= RATE_LIMITS[k][1] ? 'mid' : 'neg');
+  const ads = q.data?.ads ?? [];
+  return (
+    <section className="card" id="ad-videos">
+      <div className="card-head">
+        <h2>
+          {t('ads.videos')}
+          <span className="count">{ads.length}</span>
+        </h2>
+        <span className="note">{t('ads.videosNote')}</span>
+      </div>
+      {q.isLoading ? (
+        <Loading />
+      ) : q.error ? (
+        <ErrorBox error={q.error} onRetry={() => q.refetch()} />
+      ) : !ads.length ? (
+        <Empty>{t('ads.videosNone')}</Empty>
+      ) : (
+        <div className="tbl-wrap">
+          <table className="ad-vids">
+            <thead>
+              <tr>
+                <th>{t('ads.vColAd')}</th>
+                <th>{t('ads.vColCampaign')}</th>
+                <th>{t('ads.vColAdset')}</th>
+                <th className="num" title={t('ads.vHookTip')}>{t('ads.vHook')}</th>
+                <th className="num" title={t('ads.vHoldTip')}>{t('ads.vHold')}</th>
+                <th className="num" title={t('ads.vLpvTip')}>{t('ads.vLpv')}</th>
+                <th className="num" title={t('ads.vConvTip')}>{t('ads.vConv')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ads.map((a) => (
+                <tr key={a.id}>
+                  <td data-l={t('ads.vColAd')}>
+                    <span className="ad-vname">
+                      <Icon name={a.isVideo ? 'play' : 'image'} />
+                      {a.name}
+                    </span>
+                    {a.status && a.status !== 'ACTIVE' && <small className="ad-cart">{adStatusLabel(a.status, t)}</small>}
+                  </td>
+                  <td data-l={t('ads.vColCampaign')}>{a.campaign || '—'}</td>
+                  <td data-l={t('ads.vColAdset')}>{a.adset}</td>
+                  <td className={`num ${tone('hook', a.hook)}`} data-l={t('ads.vHook')}>{pct(a.hook)}</td>
+                  <td className={`num ${tone('hold', a.hold)}`} data-l={t('ads.vHold')}>{pct(a.hold)}</td>
+                  <td className={`num ${tone('lpvRate', a.lpvRate)}`} data-l={t('ads.vLpv')}>{pct(a.lpvRate)}</td>
+                  <td className={`num ${tone('conv', a.conv)}`} data-l={t('ads.vConv')}>
+                    {pct(a.conv, 1)}
+                    <small className="ad-cart">{t('ads.vOrders', { count: a.orders })}</small>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
