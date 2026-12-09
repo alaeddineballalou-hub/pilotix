@@ -92,11 +92,15 @@ test('an agency: its chief and chefs d’équipe give its orders to its agents; 
   await call('teams.place', chief, { id: await inAg('hakim@closer.dz'), boss: null, people: [await inAg('nora@closer.dz'), await inAg('rania@closer.dz')] });
   const hakim0 = at(await as(t, ag.id, 'hakim@closer.dz', PW));
   assert.deepEqual(ids(await call('confirmation.list', hakim0, { sub: 'nouvelles' })), []);
+  // his « Assigner un agent » (all the sellers): only his team
+  const names = ((await call('agency.givePeople', at(await as(t, ag.id, 'hakim@closer.dz', PW)), {})) as any[]).map((p: any) => p.name).sort();
+  assert.ok(names.length > 0 && names.every((n: string) => /Nora|Rania|Hakim/i.test(n)), `only his team: ${names}`);
   await assert.rejects(call('orders.assignAgent', hakim0, { ids: [o1.id], agentId: nora }), /pas à votre équipe|pas confiée à votre agence/);
   await call('orders.assignAgent', at(chief), { ids: [o1.id, o2.id, o3.id], agentId: await here('hakim@closer.dz') });
   assert.deepEqual(ids(await call('confirmation.list', hakim, { sub: 'nouvelles' })).sort(), [o1.id, o2.id, o3.id].sort());
   const meta: any = await call('confirmation.meta', hakim, {});
-  assert.deepEqual(meta.agents.map((a: any) => a.name), ['Hakim', 'Nora', 'Rania', 'Samir']);
+  // his team only — not Samir, the agency's chief (the owner, 8 Dec 2026)
+  assert.deepEqual(meta.agents.map((a: any) => a.name), ['Hakim', 'Nora', 'Rania']);
   assert.equal(meta.manager, true);
 
   // a plain agent: nothing given yet → nothing to see, « Commande suivante » gives nothing, a free order stays closed

@@ -82,6 +82,10 @@ test('a manager sees his chefs’ agents; a chef only his own; a chef places onl
   // Confirmation: never the free order — the administrator gives it to a chef first (the owner, 8 Dec 2026)
   const conf = async (c: Ctx) => ((await call('confirmation.list', c, { sub: 'nouvelles' })) as any).rows.map((r: any) => Number(r.id)).sort((a: number, b: number) => a - b);
   assert.deepEqual(await conf(kc), [oS]);
+  // « Assigner un agent » lists only his tree; the owner's lists everyone
+  const listed = async (c: Ctx) => ((await call('confirmation.meta', c, {})) as any).agents.map((a: any) => a.id).sort((a: number, b: number) => a - b);
+  assert.deepEqual(await listed(kc), [K, L, S].sort((a, b) => a - b));
+  assert.ok((await listed(boss)).includes(N));
   // a chef gives only inside his tree: Karim cannot take the free one nor give to Omar's Nadia
   await assert.rejects(call('orders.assignAgent', kc, { ids: [oFree], agentId: S }), /pas à votre équipe/);
   await assert.rejects(call('orders.assignAgent', kc, { ids: [oS], agentId: N }), /votre équipe/);

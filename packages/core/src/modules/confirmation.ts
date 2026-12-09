@@ -8,7 +8,7 @@ import { bad, Ctx, forbidden, hasRole, proc } from '../rpc';
 import { getSetting, setSetting, type SettingsMap } from '../settings';
 import { addEvent, ConfInput, dueNowSql, getOrder, highestGridFee, holdOrder, lineGrids, ListInput, listOrders, setConf, teamMembers, triedSince, withClientScores } from './orders';
 import { landingSettings, onLandingConf } from './landingquery';
-import { agencyLead, agencyOf, andSql, queueSql } from './agencyscope';
+import { agencyLead, agencyOf, andSql, chefTree, queueSql } from './agencyscope';
 import { HAS_GUIDE } from './guide';
 import { assignedProductIds } from './productscope';
 import { readMontage } from './montage';
@@ -1941,11 +1941,13 @@ export const confirmationProcs = {
         : // an agency's people: its own confirmation agents here, never the store's team (its chiefs give them its orders)
           ctx.db.query(`SELECT id, name FROM profiles WHERE active AND agency_id = $1 AND 'confirmation' = ANY(roles) ORDER BY name`, [agency]),
     ]);
+    // a chef d'équipe: only his tree in « Assigner un agent » (the server refuses anyone else: orders.assignAgent)
+    const tree = await chefTree(ctx);
     return {
       shopName: shop.name,
       whatsappTemplate: shop.whatsappTemplate,
       calls,
-      agents: agents.map((a: any) => ({ id: num(a.id), name: a.name as string })),
+      agents: agents.filter((a: any) => !tree || tree.includes(num(a.id))).map((a: any) => ({ id: num(a.id), name: a.name as string })),
       // the seller's « Assigner un agent »: his confirmation agency, as one line (orders.giveAgency)
       agencies: agency === null && hasRole(ctx.session, 'vendeur') ? await confirmationAgencies(ctx).catch(() => []) : [],
       teams: (await getSetting(ctx.db, 'teams')).map((t) => ({ id: t.id, name: t.name })),
