@@ -263,7 +263,7 @@ export async function insights(db: Db, ids: string[], from: string, to: string):
 }
 
 /** What moneyOf reads of each order (on `o`, an order of the `sales` view). */
-const MONEY_COLS = `o.id, o.created_at, o.conf_status, o.follow_status, o.total, o.delivery_cost, o.has_upsell, o.company_id, o.wilaya_id,
+const MONEY_COLS = `o.id, o.ref, o.created_at, o.conf_status, o.follow_status, o.total, o.delivery_cost, o.has_upsell, o.company_id, o.wilaya_id,
             (SELECT COALESCE(sum(i.qty * i.purchase_price), 0) FROM order_items i WHERE i.order_id = o.id) AS achat,
             (SELECT COALESCE(sum(i.qty), 0) FROM order_items i WHERE i.order_id = o.id) AS qty,
             -- the return fee the company itself counted (its API: price + weight fee), else its price list
@@ -327,6 +327,8 @@ export interface Money {
   ref: number;
   /** attacks (fake, wrong number, no answer after N calls, « n'a pas commandé »): never a real lead, never the team */
   att: number;
+  /** the attacks' order numbers (the products table's « Fake », pressed: the list), at most ATT_REFS_MAX */
+  attRefs?: string[];
   d: number; // delivered
   r: number; // returned
   enRoute: number; // still on the road (not counted yet)
@@ -355,6 +357,7 @@ export const confirmedOrder = (o: { conf_status: unknown; conf_note?: string | n
 /** Profit of a set of orders, line by line (the original "Bénéfice réel · ligne par ligne"). share = fraction counted (marketer share). */
 export async function moneyOf(db: Db, orders: any[], pubDzd: number, share = 1): Promise<Money> {
   const plans = await getSetting(db, 'payPlans');
+  const attRefs: string[] = [];
   let n = 0, cart = 0, run = 0, c = 0, ref = 0, att = 0, d = 0, r = 0, x = 0, sw = 0, enRoute = 0, qty = 0, rev = 0, achat = 0, liv = 0, conf = 0, ret = 0;
   for (const o of orders) {
     n++;
@@ -366,7 +369,10 @@ export async function moneyOf(db: Db, orders: any[], pubDzd: number, share = 1):
     // not cancelled, not on its way back
     if (lead === 'confirmed' && !RUN_DONE.includes(String(o.follow_status ?? ''))) run++;
     else if (lead === 'refused') ref++;
-    else if (lead === 'attack') att++;
+    else if (lead === 'attack') {
+      att++;
+      if (o.ref && attRefs.length < ATT_REFS_MAX) attRefs.push(String(o.ref));
+    }
     const fs = o.follow_status as string | null;
     if (fs === 'delivered' || fs === 'exchanged') {
       d++;
@@ -391,8 +397,11 @@ export async function moneyOf(db: Db, orders: any[], pubDzd: number, share = 1):
   const m = { n: k(n), cart: k(cart), run: k(run), c: k(c), ref: k(ref), att: k(att), d: k(d), r: k(r), x: k(x), sw: k(sw), enRoute: k(enRoute), qty: k(qty), rev: k(rev), achat: k(achat), liv: k(liv), conf: k(conf), ret: k(ret) };
   const avant = m.rev - m.achat - m.liv - m.conf - m.ret;
   const pub = Math.round(pubDzd);
-  return { ...m, avant, pub, net: avant - pub };
+  return { ...m, attRefs, avant, pub, net: avant - pub };
 }
+
+/** How many fake order numbers a product row carries (the list behind its « Fake »). */
+export const ATT_REFS_MAX = 50;
 
 // ---------------------------------------------------------------- advice and diagnostics (simple rules)
 export type Advice = { k: 'scale' | 'keep' | 'price' | 'cutdel' | 'cut' | 'loss' | 'wait'; tone: 'ok' | 'mid' | 'bad' | 'off' };

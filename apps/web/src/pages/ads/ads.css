@@ -140,3 +140,27 @@ html[data-theme='dark'] .lc-stop:focus-visible, html[data-theme='dark'] .lc-in:f
 .ads-connect { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .ads-connect > span { flex: 1 1 260px; }
 .ads-connect .btn { flex: none; min-height: 40px; }
+/* Résultats par produit (9 Dec 2026): 5 groups, a line before each group, the totals at the end */
+#ads table.ad-prod th, #ads table.ad-prod td { white-space: nowrap; }
+#ads table.ad-prod .ad-g { border-inline-start: 1px solid var(--line); }
+#ads table.ad-prod .ad-strong { font-weight: 600; }
+#ads table.ad-prod td.pos { color: var(--ok); }
+#ads table.ad-prod tr.ad-grp th { text-align: center; color: var(--ink); font-weight: 600; font-size: 12.5px; border-inline-start: 1px solid var(--line); padding: 6px 8px; }
+#ads table.ad-prod tr.ad-grp th:first-child { border: 0; background: transparent; }
+#ads table.ad-prod tr.ad-grp .g1 { background: var(--sky-soft); }
+#ads table.ad-prod tr.ad-grp .g2 { background: var(--ok-soft); }
+#ads table.ad-prod tr.ad-grp .g3 { background: var(--warn-soft); }
+#ads table.ad-prod tr.ad-grp .g4 { background: var(--coral-soft); }
+#ads table.ad-prod tr.ad-grp .g5 { background: var(--surface); }
+#ads table.ad-prod tfoot td { font-weight: 600; border-top: 2px solid var(--line); }
+#ads .ad-fake { border: 0; background: var(--coral-soft); color: var(--coral); border-radius: 8px; padding: 2px 9px; font: inherit; font-weight: 600; cursor: pointer; }
+#ads .ad-fakes { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+#ads .ad-fakes-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#ads .ad-fakes-l { display: flex; flex-wrap: wrap; gap: 6px; }
+#ads .ad-sums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+#ads .ad-sums > div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+#ads .ad-sums span { font-size: 12.5px; color: var(--muted); }
+#ads .ad-sums b { font-size: 20px; }
+#ads .ad-sums .pos { color: var(--ok); }
+#ads .ad-sums .neg { color: var(--coral); }
+@media (max-width: 640px) { #ads .ad-sums { grid-template-columns: 1fr; } }
