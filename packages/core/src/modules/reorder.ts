@@ -39,12 +39,14 @@ export const ReorderIn = z.object({
   real: z.array(Line).max(REORDER_LIMITS.linesMax).optional(),
   /** damaged: it was badly packed (the depot's fault, else the delivery company's) */
   badlyPacked: z.boolean().optional(),
-  /** the team the agent picked (Pilotix's proposal when absent) */
-  team: teamZ.optional(),
+  /** the team at fault: always chosen by the agent (Pilotix proposes one) — the owner, 9 Dec 2026: « la faute est
+   *  obligatoire avec note » */
+  team: teamZ,
   /** the new order's lines (want) */
   items: z.array(Line).min(1).max(REORDER_LIMITS.linesMax).optional(),
   address: z.string().trim().max(REORDER_LIMITS.addressMax).optional(),
-  note: z.string().trim().max(REORDER_LIMITS.noteMax).optional(),
+  /** why (the owner, 9 Dec 2026: « obligatoire avec note ») */
+  note: z.string().trim().min(REORDER_LIMITS.noteMin, 'Écrivez une note : pourquoi le client a refusé, qui est en faute').max(REORDER_LIMITS.noteMax),
 });
 export type ReorderIn = z.infer<typeof ReorderIn>;
 
@@ -191,7 +193,7 @@ export async function reorder(ctx: Ctx, i: ReorderIn) {
         reason: FAULT_REASON[i.reason],
         answers: answersOf(i.reason, real, i.badlyPacked),
         note: [`Recommander : ${REASON_FR[i.reason]}`, i.note].filter(Boolean).join(' — ').slice(0, 500),
-        team: i.team ?? null,
+        team: i.team,
       });
 
       // 2. the parcel's real content and the stock set right (once: the alert is cancelled just after)

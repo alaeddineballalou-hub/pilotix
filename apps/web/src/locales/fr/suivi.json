@@ -1156,7 +1156,7 @@
     "countsFor": "Compte pour (1er confirmateur)",
     "paid": "payé",
     "notPaid": "pas payé (faute Confirmation)",
-    "note": "Note (facultatif)",
+    "note": "Note",
     "notePh": "Ex. le client a reçu 2 vélos au lieu d’un",
     "callFirst": "Appelez d’abord le client (ou écrivez une note équipe) : « Recommander » s’ouvre ensuite, comme « Annuler ».",
     "realNeeded": "Écrivez ce qu’il y a vraiment dans le colis.",
@@ -1174,6 +1174,8 @@
     "add": "Ajouter un article",
     "searchPh": "Nom du produit…",
     "none": "Aucun produit",
-    "toDepot": "dépôt"
+    "toDepot": "dépôt",
+    "teamNeeded": "Choisissez qui est en faute.",
+    "noteNeeded": "Écrivez une note : pourquoi le client a refusé, qui est en faute."
   }
 }

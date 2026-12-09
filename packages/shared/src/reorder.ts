@@ -10,6 +10,7 @@
 //    and the swap looks for a customer who asks for exactly that (« based on the product real, not the one in
 //    bordereau »);
 //  - another reason: as any parcel the customer cancelled.
+// The team at fault and a note are always required (the owner, 9 Dec 2026: « la faute est obligatoire avec note »).
 // One relaunch per customer's order: a relaunched order refused again is only cancelled (the owner, 8 Dec 2026: his
 // « yes » to « one time only »).
 
@@ -32,6 +33,8 @@ export const REORDER_LIMITS = {
   /** lines of the real content and of the new order */
   linesMax: 20,
   qtyMax: 99,
+  /** the note is required (the owner, 9 Dec 2026: « la faute est obligatoire avec note ») */
+  noteMin: 5,
   noteMax: 500,
   addressMax: 300,
 } as const;

@@ -52,3 +52,6 @@
 .svc-sec.rco-btn:hover { background: #FFE9CC; border-color: #F28B1E; }
 .svc-sec.rco-btn.locked, [data-theme='dark'] .svc-sec.rco-btn.locked { color: var(--muted); border-color: var(--line); background: var(--surface); cursor: not-allowed; }
 [data-theme='dark'] .svc-sec.rco-btn:not(.locked) { color: #FFD08A; border-color: #F28B1E; background: #3A2E14; }
+/* required: the team at fault and the note (the owner, 9 Dec 2026) */
+.rco-req { color: #B42318; font-weight: 700; }
+.rco textarea { width: 100%; min-height: 64px; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 16px; background: var(--surface); color: var(--ink); resize: vertical; box-sizing: border-box; }

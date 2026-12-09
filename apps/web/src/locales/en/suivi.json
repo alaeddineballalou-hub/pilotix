@@ -1156,7 +1156,7 @@
     "countsFor": "Counts for (first confirmer)",
     "paid": "paid",
     "notPaid": "not paid (Confirmation's fault)",
-    "note": "Note (optional)",
+    "note": "Note",
     "notePh": "E.g. the customer got 2 bikes instead of one",
     "callFirst": "Call the customer first (or write a team note): « Reorder » then opens, like « Cancel ».",
     "realNeeded": "Write what is really in the parcel.",
@@ -1174,6 +1174,8 @@
     "add": "Add an item",
     "searchPh": "Product name…",
     "none": "No product",
-    "toDepot": "depot"
+    "toDepot": "depot",
+    "teamNeeded": "Pick whose fault it is.",
+    "noteNeeded": "Write a note: why the customer refused, whose fault it is."
   }
 }

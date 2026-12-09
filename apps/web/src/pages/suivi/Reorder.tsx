@@ -164,7 +164,11 @@ export function Reorder({ o, onClose, onDone }: { o: Order; onClose: () => void;
           ? t('suivi.reorder.realSame')
           : want && !items.length
             ? t('suivi.reorder.itemsNeeded')
-            : null;
+            : !chosen
+              ? t('suivi.reorder.teamNeeded')
+              : note.trim().length < REORDER_LIMITS.noteMin
+                ? t('suivi.reorder.noteNeeded')
+                : null;
 
   const send = async () => {
     setBusy(true);
@@ -176,10 +180,10 @@ export function Reorder({ o, onClose, onDone }: { o: Order; onClose: () => void;
         reason,
         real: realLines,
         badlyPacked: reason === 'broken' ? badlyPacked : undefined,
-        team: team ?? undefined,
+        team: chosen!,
         items: want ? items.map((l) => ({ productId: l.productId, variantId: l.variantId, qty: l.qty })) : undefined,
         address: want && address.trim() !== (d?.address ?? '') ? address.trim() : undefined,
-        note: note.trim() || undefined,
+        note: note.trim(),
       });
       toast(r.made ? t(r.made.confStatus === 'to_check' ? 'suivi.reorder.doneCheck' : 'suivi.reorder.done', { old: r.cancelled, ref: r.made.ref }) : t('suivi.reorder.doneCancel', { old: r.cancelled }), 'ok', 7000);
       void qc.invalidateQueries();
@@ -307,7 +311,7 @@ export function Reorder({ o, onClose, onDone }: { o: Order; onClose: () => void;
 
           <div className="rco-q">
             <span className="rco-lab">
-              {t('suivi.reorder.teamQ')}{' '}
+              {t('suivi.reorder.teamQ')} <span className="rco-req">*</span>{' '}
               {proposed && proposed !== 'unknown' && <span className="rco-tag or">{t('suivi.reorder.proposed', { team: t(`suivi.reorder.team.${proposed}`, { defaultValue: proposed }) })}</span>}
             </span>
             <div className="rco-chips" role="radiogroup" aria-label={t('suivi.reorder.teamQ')}>
@@ -328,9 +332,12 @@ export function Reorder({ o, onClose, onDone }: { o: Order; onClose: () => void;
             </div>
           )}
 
+          {/* required, with the team (the owner, 9 Dec 2026: « la faute est obligatoire avec note ») */}
           <label className="field">
-            <span className="lab">{t('suivi.reorder.note')}</span>
-            <input value={note} maxLength={REORDER_LIMITS.noteMax} placeholder={t('suivi.reorder.notePh')} onChange={(e) => setNote(e.target.value)} />
+            <span className="lab">
+              {t('suivi.reorder.note')} <span className="rco-req">*</span>
+            </span>
+            <textarea rows={2} required value={note} maxLength={REORDER_LIMITS.noteMax} placeholder={t('suivi.reorder.notePh')} aria-required="true" onChange={(e) => setNote(e.target.value)} />
           </label>
           {(why || err) && <p className="svc-err">{err || why}</p>}
         </>

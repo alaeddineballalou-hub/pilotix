@@ -84,11 +84,20 @@ const backAtDepot = async (id: number) => call('orders.setFollow', admin, { ids:
 
 test('the locked rule of « Annuler » holds: no call or team note since the alert → refused; only on an alert', async () => {
   const id = await alertParcel();
-  await assert.rejects(reorder({ id, want: true, reason: 'other', items: [{ productId: P, variantId: V1, qty: 2 }] }), /appelez d’abord le client/);
+  await assert.rejects(reorder({ id, want: true, reason: 'other', items: [{ productId: P, variantId: V1, qty: 2 }], team: 'livreur', note: 'Le client a refusé le colis à la porte' }), /appelez d’abord le client/);
   assert.equal((await orderRow(id)).follow_status, 'alert', 'nothing changed');
   await db.query(`UPDATE orders SET follow_status = 'out_for_delivery' WHERE id = $1`, [id]);
   await called(id);
-  await assert.rejects(reorder({ id, want: false, reason: 'other' }), /n’est pas en alerte/);
+  await assert.rejects(reorder({ id, want: false, reason: 'other', team: 'livreur', note: 'Le client a refusé le colis à la porte' }), /n’est pas en alerte/);
+});
+
+test('the team at fault and a note are required (the owner, 9 Dec 2026: « la faute est obligatoire avec note »)', async () => {
+  const id = await alertParcel(2);
+  await called(id);
+  await assert.rejects(call('suivi.reorder', suivi, { id, want: false, reason: 'other', note: 'Le client a refusé le colis' }), /team|Required|requis|obligatoire|Invalid/i);
+  await assert.rejects(call('suivi.reorder', suivi, { id, want: false, reason: 'other', team: 'livreur' }), /note|Required|Invalid/i);
+  await assert.rejects(call('suivi.reorder', suivi, { id, want: false, reason: 'other', team: 'livreur', note: ' ok ' }), /Écrivez une note/);
+  assert.equal((await orderRow(id)).follow_status, 'alert', 'nothing changed');
 });
 
 test('wrong quantity, the customer still wants it: old cancelled, Dépôt at fault, real content kept, stock set right, new order at the depot for the confirmer', async () => {
@@ -96,10 +105,10 @@ test('wrong quantity, the customer still wants it: old cancelled, Dépôt at fau
   await called(id);
   const s0 = await stockOf(V1);
   // the same content as the order: refused (« Autre raison », or correct it)
-  await assert.rejects(reorder({ id, want: true, reason: 'wrong_qty', real: [{ productId: P, variantId: V1, qty: 2 }], items: [{ productId: P, variantId: V1, qty: 2 }] }), /même que la commande/);
+  await assert.rejects(reorder({ id, want: true, reason: 'wrong_qty', real: [{ productId: P, variantId: V1, qty: 2 }], items: [{ productId: P, variantId: V1, qty: 2 }], team: 'depot', note: 'Le client a refusé le colis à la porte' }), /même que la commande/);
   // no real content written: refused
-  await assert.rejects(reorder({ id, want: true, reason: 'wrong_qty', items: [{ productId: P, variantId: V1, qty: 2 }] }), /vraiment dans le colis/);
-  const r = await reorder({ id, want: true, reason: 'wrong_qty', real: [{ productId: P, variantId: V1, qty: 1 }], items: [{ productId: P, variantId: V1, qty: 2 }], address: 'Cité 200 logements, bloc B' });
+  await assert.rejects(reorder({ id, want: true, reason: 'wrong_qty', items: [{ productId: P, variantId: V1, qty: 2 }], team: 'depot', note: 'Le client a refusé le colis à la porte' }), /vraiment dans le colis/);
+  const r = await reorder({ id, want: true, reason: 'wrong_qty', real: [{ productId: P, variantId: V1, qty: 1 }], items: [{ productId: P, variantId: V1, qty: 2 }], address: 'Cité 200 logements, bloc B', team: 'depot', note: 'Le client a refusé le colis à la porte' });
   // the old order: cancelled at once, as « Annuler » after a call
   const old = await orderRow(id);
   assert.equal(old.follow_status, 'returning');
@@ -128,7 +137,7 @@ test('wrong quantity, the customer still wants it: old cancelled, Dépôt at fau
 test('one relaunch only: a relaunched order refused again can only be cancelled', async () => {
   const id = await alertParcel(2);
   await called(id);
-  const r = await reorder({ id, want: true, reason: 'other', items: [{ productId: P, variantId: V1, qty: 2 }] });
+  const r = await reorder({ id, want: true, reason: 'other', items: [{ productId: P, variantId: V1, qty: 2 }], team: 'livreur', note: 'Le client a refusé le colis à la porte' });
   const again = r.made.id as number;
   used.add(again);
   // its parcel leaves and comes back refused: an alert again
@@ -138,8 +147,8 @@ test('one relaunch only: a relaunched order refused again can only be cancelled'
   await called(again);
   const info: any = await call('suivi.reorderInfo', suivi, { id: again });
   assert.equal(info.canReorder, false);
-  await assert.rejects(reorder({ id: again, want: true, reason: 'other', items: [{ productId: P, variantId: V1, qty: 2 }] }), /qu’une fois/);
-  const c = await reorder({ id: again, want: false, reason: 'other' });
+  await assert.rejects(reorder({ id: again, want: true, reason: 'other', items: [{ productId: P, variantId: V1, qty: 2 }], team: 'livreur', note: 'Le client a refusé le colis à la porte' }), /qu’une fois/);
+  const c = await reorder({ id: again, want: false, reason: 'other', team: 'livreur', note: 'Le client a refusé le colis à la porte' });
   assert.equal(c.made, null);
   assert.equal((await orderRow(again)).follow_status, 'returning');
 });
@@ -149,8 +158,8 @@ test('the Confirmation at fault: the new order is never paid to the confirmation
   const b = await alertParcel(2);
   await called(a);
   await called(b);
-  const ra = await reorder({ id: a, want: true, reason: 'wrong_qty', real: [{ productId: P, variantId: V1, qty: 1 }], items: [{ productId: P, variantId: V1, qty: 1 }], team: 'confirmation' });
-  const rb = await reorder({ id: b, want: true, reason: 'wrong_qty', real: [{ productId: P, variantId: V1, qty: 1 }], items: [{ productId: P, variantId: V1, qty: 1 }] });
+  const ra = await reorder({ id: a, want: true, reason: 'wrong_qty', real: [{ productId: P, variantId: V1, qty: 1 }], items: [{ productId: P, variantId: V1, qty: 1 }], team: 'confirmation', note: 'Le client a refusé le colis à la porte' });
+  const rb = await reorder({ id: b, want: true, reason: 'wrong_qty', real: [{ productId: P, variantId: V1, qty: 1 }], items: [{ productId: P, variantId: V1, qty: 1 }], team: 'depot', note: 'Le client a refusé le colis à la porte' });
   assert.equal((await faultOf(a)).team, 'confirmation', 'the agent’s pick stands');
   assert.equal((await orderRow(ra.made.id)).no_conf_pay, true);
   assert.equal((await orderRow(rb.made.id)).no_conf_pay, false);
@@ -170,7 +179,7 @@ test('wrong colour, the customer does not want it any more: only cancelled; stoc
   const id = await alertParcel(2);
   await called(id);
   const [v1, v2] = [await stockOf(V1), await stockOf(V2)];
-  const r = await reorder({ id, want: false, reason: 'wrong_variant', real: [{ productId: P, variantId: V2, qty: 2 }] });
+  const r = await reorder({ id, want: false, reason: 'wrong_variant', real: [{ productId: P, variantId: V2, qty: 2 }], team: 'depot', note: 'Le client a refusé le colis à la porte' });
   assert.equal(r.made, null, 'no new order');
   assert.equal((await orderRow(id)).follow_status, 'returning');
   // the customer saw another colour than the order's: the depot sent the wrong one
@@ -212,7 +221,7 @@ test('damaged: never swapped; the new order goes; the parcel comes back into the
   const id = await alertParcel(2);
   await called(id);
   const s0 = await stockOf(V1);
-  const r = await reorder({ id, want: true, reason: 'broken', badlyPacked: false, items: [{ productId: P, variantId: V1, qty: 2 }] });
+  const r = await reorder({ id, want: true, reason: 'broken', badlyPacked: false, items: [{ productId: P, variantId: V1, qty: 2 }], team: 'societe', note: 'Le client a refusé le colis à la porte' });
   // not badly packed: the delivery company broke it
   assert.equal((await faultOf(id)).team, 'societe');
   assert.equal(r.swap, false);
@@ -239,15 +248,15 @@ test('another reason, the same pieces: the old discount kept, no real content, t
   assert.equal(g.team, 'unknown', 'not written yet: to say');
   const same: any = await call('suivi.reorderFault', suivi, { id, reason: 'wrong_qty', real: [{ productId: P, variantId: V1, qty: 2 }] });
   assert.equal(same.team, 'unknown', 'the order’s own pieces (the window’s first state): no team proposed yet');
-  const r = await reorder({ id, want: true, reason: 'other', items: [{ productId: P, variantId: V1, qty: 2 }] });
+  const r = await reorder({ id, want: true, reason: 'other', items: [{ productId: P, variantId: V1, qty: 2 }], team: 'livreur', note: 'Le client a refusé le colis à la porte' });
   assert.equal(await contentOf(id), undefined);
   assert.equal(Number((await orderRow(r.made.id)).discount), 300);
   // a second « Recommander » on the same parcel: it is no longer an alert
-  await assert.rejects(reorder({ id, want: true, reason: 'other', items: [{ productId: P, variantId: V1, qty: 2 }] }), /n’est pas en alerte/);
+  await assert.rejects(reorder({ id, want: true, reason: 'other', items: [{ productId: P, variantId: V1, qty: 2 }], team: 'livreur', note: 'Le client a refusé le colis à la porte' }), /n’est pas en alerte/);
 });
 
 test('someone without the Suivi role is refused', async () => {
   const id = await alertParcel(2);
   const conf = await as(EMAILS.conf);
-  await assert.rejects(call('suivi.reorder', conf, { id, want: false, reason: 'other' }), /Accès refusé|refus/);
+  await assert.rejects(call('suivi.reorder', conf, { id, want: false, reason: 'other', team: 'livreur', note: 'Le client a refusé le colis' }), /Accès refusé|refus/);
 });
