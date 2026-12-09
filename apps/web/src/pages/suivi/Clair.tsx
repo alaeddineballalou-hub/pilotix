@@ -332,10 +332,11 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
   const key = (o: ClairRow) => `${o.seller?.id ?? 0}:${o.id}`;
   // an error (Erreurs) is drawn like a new alert: its fix button, its clock
   const v = drawnAs(tab);
-  // a manager's alert lists: « Agent manager » then « Agent suivi », right after the customer (the owner's design 1,
-  // 9 Dec 2026: « the same for alerts ») — they take the place of the name under the customer
-  const twoCols = !!pick && (v === 'alertes_new' || tab === 'alertes_encours');
-  const whoCols = twoCols ? [{ k: 'mgr', l: t('suivi.col.fmanager') }, { k: 'fag', l: t('suivi.col.fagent') }] : [];
+  // a manager's alert lists: « Agent manager » and « Agent suivi » (the owner's design 1, 9 Dec 2026: « the same for
+  // alerts ») sit under the customer, side by side: as columns they pushed « Temps », « Dernier appel » and the call
+  // button off a computer's screen
+  const twoCols = false;
+  const whoCols: { k: string; l: string }[] = [];
   const cols: { k: string; l: string; cls?: string }[] =
     v === 'alertes_new'
       ? // (no « Wilaya » column: « Commune, Wilaya » is under the customer on every list, the owner, 1 Dec 2026)
@@ -392,7 +393,18 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
                   </span>
                 ) : o.followAgentName ? (
                   <span className="svc-agent" onClick={(e) => e.stopPropagation()}>
-                    <RemovableChip name={o.followAgentName} removeLabel={t('suivi.removeAgent')} onRemove={pick.removeAgent ? () => pick.removeAgent!(o) : undefined} />
+                    {o.followAgentIsManager ? (
+                      // with its manager, not given to a suivi agent yet
+                      <>
+                        <RemovableChip name={o.followManagerName ?? o.followAgentName} tone="mgr" removeLabel={t('suivi.removeAgent')} onRemove={pick.removeAgent ? () => pick.removeAgent!(o) : undefined} />
+                        <small className="muted">{t('confirmation.toGive')}</small>
+                      </>
+                    ) : (
+                      <>
+                        {o.followManagerName && <RemovableChip name={o.followManagerName} tone="mgr" />}
+                        <RemovableChip name={o.followAgentName} removeLabel={t('suivi.removeAgent')} onRemove={pick.removeAgent ? () => pick.removeAgent!(o) : undefined} />
+                      </>
+                    )}
                   </span>
                 ) : (
                   <small className="muted">{t('suivi.give.nobody')}</small>
