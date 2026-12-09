@@ -1139,7 +1139,8 @@ function Toolbar(p: {
     const ro = new ResizeObserver(check);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [nSel, p.manager, !!p.onDelete]);
+  // (the menus' people come later: the bar measures itself again then — « Assigner un manager » can make it wrap)
+  }, [nSel, p.manager, !!p.onDelete, p.managers?.length ?? 0, p.agents.length]);
   return (
     <div ref={barRef} className="qacts" role="toolbar" aria-label={t('confirmation.tb.label')}>
       <span className={`qa-info ${nSel ? 'on' : ''}`}>
