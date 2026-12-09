@@ -33,3 +33,10 @@
   .agx-pyr-tree ul { margin-inline-start: 6px; padding-inline-start: 10px; }
   .agx-pyr-card { min-width: 0; width: 100%; }
 }
+
+/* choice 5: « + Ajouter sous lui » on each chef's card, his chef as a chip in the form, the extra rights folded */
+.agx-pyr-add { white-space: nowrap; border-style: dashed; }
+.agx-boss-chip { display: inline-flex; padding: 6px 12px; border-radius: 999px; background: var(--sk-tab-on-bg, #FFE9CC); color: var(--sk-tab-on-ink, #6B3A00); font-weight: 600; }
+.agx-extras { margin: 8px 0; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.agx-extras > summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--muted, #6F7C88); }
+.agx-extras[open] > summary { margin-bottom: 8px; }

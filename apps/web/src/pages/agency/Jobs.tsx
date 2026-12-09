@@ -1,7 +1,7 @@
 // An agency's jobs (shared/agency-jobs.ts, the owner, 9 Dec 2026): Équipe › Rôles (its administrator turns each job on
 // or off), the « Poste » field of a person's form, and the pyramid on Équipe › Personnes (who is whose boss). The server
 // decides what each job may do (agencyjobs.ts): these screens only show it.
-import { AGENCY_JOB_LEVEL, AGENCY_JOB_LEVELS, AGENCY_JOB_ROLE, AGENCY_JOBS, type AgencyJob, type Profile, type Role } from '@pilotix/shared';
+import { AGENCY_JOB_LEVEL, AGENCY_JOB_LEVELS, AGENCY_JOB_ROLE, AGENCY_JOBS, AGENCY_UNDER, type AgencyJob, fitsUnder, type Profile, type Role } from '@pilotix/shared';
 import { useState } from 'react';
 import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
@@ -83,21 +83,35 @@ export type JobPick = AgencyJob | 'admin';
 export const rolesOfPick = (p: JobPick): Role[] => (p === 'admin' ? ['admin'] : [AGENCY_JOB_ROLE[p]]);
 
 /** The « Poste » field: the jobs turned on, by level (and the one the person has, even turned off since). */
-export function JobField({ value, onChange, canAdmin, had }: { value: JobPick | null; onChange: (v: JobPick) => void; canAdmin: boolean; had: JobPick | null }) {
+export function JobField({
+  value,
+  onChange,
+  canAdmin,
+  had,
+  allowed,
+}: {
+  value: JobPick | null;
+  onChange: (v: JobPick) => void;
+  canAdmin: boolean;
+  had: JobPick | null;
+  /** the jobs that fit under the chef (choice 5): only these are offered; undefined: every job */
+  allowed?: readonly AgencyJob[];
+}) {
   const tp = useTp();
   const q = useJobs();
   const d = q.data;
   const open = (j: AgencyJob) => !!d && !d.soon.includes(j) && (!d.off.includes(j) || had === j);
+  const shown = (j: AgencyJob) => !allowed || allowed.includes(j) || had === j;
   return (
     <Field label={tp('jobs.field')} hint={tp('jobs.fieldHint')}>
       <select value={value ?? ''} required onChange={(e) => onChange(e.target.value as JobPick)}>
         <option value="" disabled>
           …
         </option>
-        {canAdmin && <option value="admin">{tp('jobs.admin')}</option>}
-        {AGENCY_JOB_LEVELS.map((lv) => (
+        {canAdmin && !allowed && <option value="admin">{tp('jobs.admin')}</option>}
+        {AGENCY_JOB_LEVELS.filter((lv) => AGENCY_JOBS.some((j) => AGENCY_JOB_LEVEL[j] === lv && shown(j))).map((lv) => (
           <optgroup key={lv} label={tp(`jobs.levels.${lv}`)}>
-            {AGENCY_JOBS.filter((j) => AGENCY_JOB_LEVEL[j] === lv).map((j) => (
+            {AGENCY_JOBS.filter((j) => AGENCY_JOB_LEVEL[j] === lv && shown(j)).map((j) => (
               <option key={j} value={j} disabled={!open(j)}>
                 {tp(`jobs.names.${j}`)}
                 {d?.soon.includes(j) ? ` · ${tp('jobs.soon')}` : ''}
@@ -110,13 +124,64 @@ export function JobField({ value, onChange, canAdmin, had }: { value: JobPick | 
   );
 }
 
+/** The jobs that may sit right under a chef with this job (null: at the top). */
+export const jobsUnder = (boss: AgencyJob | null): readonly AgencyJob[] => AGENCY_UNDER[boss ?? 'top'];
+
+/**
+ * « Son chef » (choice 5): only the people whose job sits right above his job, each named by their job; a Directeur has
+ * nobody above him. `fixed`: added from a chef's card, his chef is that chef.
+ */
+export function BossField({ userId, job, value, onChange, fixed }: { userId: number | null; job: AgencyJob | null; value: number | null; onChange: (v: number | null) => void; fixed?: { name: string; job: AgencyJob } | null }) {
+  const tp = useTp();
+  const jobName = useJobName();
+  const jobs = useJobs();
+  const tree = useRpc('teams.of', { id: userId }, { staleTime: 30_000 });
+  if (fixed)
+    return (
+      <Field label={tp('jobs.boss')}>
+        <span className="chip agx-boss-chip">
+          {fixed.name} · {jobName(fixed.job)}
+        </span>
+      </Field>
+    );
+  if (!tree.data || !jobs.data || !job) return null;
+  const under = new Set(tree.data.under);
+  const jobOf = (id: number) => (jobs.data!.people[String(id)] ?? null) as AgencyJob | null;
+  const bosses = tree.data.all.filter((p) => p.id !== userId && !under.has(p.id) && p.mine && (() => { const bj = jobOf(p.id); return !!bj && fitsUnder(job, bj); })());
+  const top = fitsUnder(job, null);
+  const wrong = value !== null && !bosses.some((b) => b.id === value);
+  return (
+    <Field label={tp('jobs.boss')} hint={top ? tp('jobs.bossTop') : bosses.length ? (wrong ? <span className="form-err">{tp('jobs.bossWrong')}</span> : undefined) : tp('jobs.bossNone')}>
+      <select value={wrong ? '' : (value ?? '')} required={!top && bosses.length > 0} disabled={top} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+        <option value="">{top ? tp('jobs.noBoss') : '…'}</option>
+        {bosses.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.name} · {jobName(jobOf(b.id)!)}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
 type Node = { id: number; name: string; boss: number | null };
 
 /**
  * Équipe › Personnes: the pyramid, from the agency's boss tree (teams.of) and each person's job. A Client manager's
  * team is closed until opened (the owner's « open full diagram, then only client manager 2 and 3 »).
  */
-export function Pyramid({ users, sellerName, onEdit }: { users: Profile[]; sellerName: (id: number) => string; onEdit: (u: Profile) => void }) {
+export function Pyramid({
+  users,
+  sellerName,
+  onEdit,
+  onAdd,
+}: {
+  users: Profile[];
+  sellerName: (id: number) => string;
+  onEdit: (u: Profile) => void;
+  /** « + Ajouter sous lui » (choice 5): a new person under this chef (null: at the top); undefined: cannot add */
+  onAdd?: (under: { id: number; name: string; job: AgencyJob } | null) => void;
+}) {
   const tp = useTp();
   const jobName = useJobName();
   const jobs = useJobs();
@@ -125,7 +190,6 @@ export function Pyramid({ users, sellerName, onEdit }: { users: Profile[]; selle
   if (!jobs.data || !tree.data) return null;
   const byId = new Map(users.filter((u) => u.active && !u.archived).map((u) => [u.id, u] as const));
   const nodes: Node[] = tree.data.all.filter((p) => byId.has(p.id)).map((p) => ({ id: p.id, name: p.name, boss: p.boss !== null && byId.has(p.boss) ? p.boss : null }));
-  if (!nodes.length) return null;
   const kids = (id: number | null) => nodes.filter((n) => n.boss === id).sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name, 'fr'));
   const jobOf = (id: number) => (jobs.data!.people[String(id)] ?? null) as AgencyJob | null;
   const rank = (id: number) => {
@@ -160,6 +224,11 @@ export function Pyramid({ users, sellerName, onEdit }: { users: Profile[]; selle
               {client && <em> · {client}</em>}
             </span>
           </button>
+          {onAdd && j && jobsUnder(j).length > 0 && (
+            <button type="button" className="btn small agx-pyr-add" onClick={() => onAdd({ id: n.id, name: n.name, job: j })}>
+              + {tp('jobs.addUnder')}
+            </button>
+          )}
           {under.length > 0 && j === 'client_manager' && (
             <button type="button" className="btn small agx-pyr-toggle" aria-expanded={open} onClick={() => flip(n.id)}>
               {open ? tp('jobs.close') : `${tp('jobs.open')} (${under.length})`}
@@ -173,7 +242,18 @@ export function Pyramid({ users, sellerName, onEdit }: { users: Profile[]; selle
 
   const top = kids(null);
   return (
-    <Card title={tp('jobs.pyramid')} help={tp('jobs.pyramidHelp')} className="agx-pyr">
+    <Card
+      title={tp('jobs.pyramid')}
+      help={tp('jobs.pyramidHelp')}
+      className="agx-pyr"
+      actions={
+        onAdd && (
+          <button type="button" className="btn small" onClick={() => onAdd(null)}>
+            + {tp('jobs.addTop')}
+          </button>
+        )
+      }
+    >
       {top.length ? <ul className="agx-pyr-tree">{top.map((n) => draw(n, 0))}</ul> : <Empty>{tp('jobs.nobody')}</Empty>}
     </Card>
   );

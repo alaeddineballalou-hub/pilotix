@@ -865,11 +865,20 @@
     "oneClient": "A client manager works for one client only.",
     "clientFrom": "Client of {{name}} (their client manager): filled in automatically.",
     "pyramid": "Your pyramid",
-    "pyramidHelp": "Who is whose boss. Change a person’s boss in their form.",
+    "pyramidHelp": "Who is whose boss. Add a person under their boss with « + Add under him ».",
     "noBoss": "No boss",
     "open": "Open",
     "close": "Close",
     "nobody": "Nobody yet",
-    "client": "Client"
+    "client": "Client",
+    "boss": "Their boss",
+    "bossTop": "The Director is at the top: nobody above him.",
+    "bossNone": "Nobody at this level yet: add their boss first.",
+    "bossWrong": "This boss is no longer at the right level for this job: pick another.",
+    "addUnder": "Add under him",
+    "addTop": "Add a Director",
+    "newUnder": "New under {{name}}",
+    "newTop": "New Director",
+    "extras": "Extra rights"
   }
 }

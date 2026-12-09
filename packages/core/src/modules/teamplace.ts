@@ -1,10 +1,11 @@
 // The form « Modifier » of a person: his boss and, for a chef, the people right under him (teamtree.ts holds the tree).
 import { z } from 'zod';
-import { isShopOwner } from '@pilotix/shared';
+import { fitsUnder, isShopOwner } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
 import { getSetting, setSetting } from '../settings';
 import { bossOf, place, Team, treeOf, underOf } from './teamtree';
+import { jobOf, jobSetup } from './agencyjobs';
 
 /** Who may set the tree: the owner / admin, or a chef given « Peut créer des comptes » — only inside his own tree. */
 function limitOf(ctx: Ctx, teams: readonly Team[]): Set<number> | null {
@@ -58,6 +59,18 @@ export const teamTreeProcs = {
       }
       if (i.people?.length && !P.get(i.id)!.roles.includes('agent_manager')) throw bad('Seul un chef d’équipe a des personnes sous lui');
       i.people?.forEach(known);
+      // a confirmation agency: the pyramid (shared/agency-jobs.ts › AGENCY_UNDER), each job under the jobs above it
+      if (ctx.shop?.kind === 'agency') {
+        const setup = await jobSetup(ctx.db);
+        const job = (id: number) => jobOf(setup, id, P.get(id)!.roles);
+        const fits = (who: number, boss: number) => {
+          const j = job(who);
+          const bj = job(boss);
+          if (j && bj && !fitsUnder(j, bj)) throw bad(`${names.get(who)} ne peut pas être sous ${names.get(boss)} : un poste se place sous le poste juste au-dessus (Équipe › Personnes)`);
+        };
+        if (i.boss !== null) fits(i.id, i.boss);
+        for (const p of i.people ?? []) fits(p, i.id);
+      }
       if (lim) {
         // a chef with « Peut créer des comptes »: only his own people, under himself or one of his people
         const me = Number(ctx.session.profile.id);

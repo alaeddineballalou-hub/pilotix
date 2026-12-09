@@ -77,3 +77,25 @@ export function jobFromRoles(roles: readonly string[]): AgencyJob | null {
   if (roles.includes('confirmation')) return 'confirmation';
   return null;
 }
+
+/**
+ * The pyramid (the owner's choice 5, 9 Dec 2026: people are added under their chef): the jobs that may sit right under
+ * each job. A Directeur leads Client managers; a Client manager leads a Superviseur, the réclamation, SAV and CM seller
+ * agents (and agents directly when his client has no Superviseur); a Superviseur leads the confirmation, suivi and cold
+ * calls agents. `top`: the jobs with nobody above them.
+ */
+export const AGENCY_UNDER: Record<AgencyJob | 'top', readonly AgencyJob[]> = {
+  top: ['directeur'],
+  directeur: ['client_manager'],
+  client_manager: ['superviseur', 'reclamation', 'sav', 'cm_seller', 'confirmation', 'suivi', 'cold_calls'],
+  superviseur: ['confirmation', 'suivi', 'cold_calls'],
+  confirmation: [],
+  suivi: [],
+  cold_calls: [],
+  reclamation: [],
+  sav: [],
+  cm_seller: [],
+};
+
+/** May a person with job `job` sit right under a chef with job `boss` (null: at the top)? */
+export const fitsUnder = (job: AgencyJob, boss: AgencyJob | null): boolean => AGENCY_UNDER[boss ?? 'top'].includes(job);

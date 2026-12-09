@@ -143,3 +143,19 @@ test('review: no back door around a Client manager’s one client or a job turne
   const sara = await as(t, A, 'sara2@closer.dz', PW);
   await assert.rejects(call('agency.jobs.get', sara, {}));
 });
+
+// choice 5 (9 Dec 2026): each job sits under the job right above it, checked by the server when a chef is set
+test('the pyramid: a job sits only under the jobs above it', async () => {
+  const { chief, stores } = await setup();
+  const mk = (name: string, job: string, extra: object = {}) => call('users.create', chief, { phone: tph(), name, email: `${name.toLowerCase()}@closer.dz`, password: PW, roles: ['confirmation'], job, ...extra }) as Promise<any>;
+  const dir = await mk('Yacine', 'directeur');
+  const cm = await mk('Sofiane', 'client_manager', { sellers: [{ store: stores[0], products: null }] });
+  const sup = await mk('Riad', 'superviseur');
+  const agent = await mk('Nora', 'confirmation');
+  await call('teams.place', chief, { id: cm.id, boss: dir.id, people: null });
+  await call('teams.place', chief, { id: sup.id, boss: cm.id, people: null });
+  await call('teams.place', chief, { id: agent.id, boss: sup.id, people: null });
+  await assert.rejects(call('teams.place', chief, { id: agent.id, boss: dir.id, people: null }), /ne peut pas être sous/, 'an agent never right under the Directeur');
+  await assert.rejects(call('teams.place', chief, { id: dir.id, boss: cm.id, people: null }), /ne peut pas être sous/, 'the Directeur under nobody');
+  await assert.rejects(call('teams.place', chief, { id: sup.id, boss: null, people: [dir.id] }), /ne peut pas être sous/, 'nobody above his job under him');
+});

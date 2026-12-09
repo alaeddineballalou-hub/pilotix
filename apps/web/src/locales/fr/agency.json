@@ -865,11 +865,20 @@
     "oneClient": "Un Client manager travaille pour un seul client.",
     "clientFrom": "Client de {{name}} (son Client manager) : repris automatiquement.",
     "pyramid": "Votre pyramide",
-    "pyramidHelp": "Qui est le chef de qui. Changez le chef d’une personne dans sa fiche.",
+    "pyramidHelp": "Qui est le chef de qui. Ajoutez une personne sous son chef avec « + Ajouter sous lui ».",
     "noBoss": "Sans chef",
     "open": "Ouvrir",
     "close": "Fermer",
     "nobody": "Personne pour l’instant",
-    "client": "Client"
+    "client": "Client",
+    "boss": "Son chef",
+    "bossTop": "Le Directeur est en haut : personne au-dessus de lui.",
+    "bossNone": "Personne à ce niveau encore : ajoutez d’abord son chef.",
+    "bossWrong": "Ce chef n’est plus au bon niveau pour ce poste : choisissez-en un autre.",
+    "addUnder": "Ajouter sous lui",
+    "addTop": "Ajouter un Directeur",
+    "newUnder": "Nouveau sous {{name}}",
+    "newTop": "Nouveau Directeur",
+    "extras": "Droits en plus"
   }
 }
