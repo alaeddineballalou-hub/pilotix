@@ -183,6 +183,8 @@ export const agencyWorkProcs = {
     if (ctx.shop?.kind !== 'agency') throw forbidden('Réservé aux agences de confirmation');
     // one person, one e-mail: the agency keeps it the same in every store (agencies.ts: syncLink)
     const people = new Map<string, GivePerson>();
+    // a chef d'équipe (not the chief) gives Confirmation orders only to his tree (the owner, 8 Dec 2026)
+    const tree = task === 'confirmation' && !isShopOwner(ctx.session) ? treeOf(await getSetting(ctx.db, 'teams'), Number(ctx.session.profile.id)) : null;
     for (const w of await sellerWork(ctx)) {
       if (!w.L.info.tasks.includes(task)) continue;
       // the people agencyscope.ts › giveTo lets that store give it to: the agency's own, with that role there
@@ -191,6 +193,7 @@ export const agencyWorkProcs = {
         [ctx.shop.id, task],
       );
       for (const r of rows as any[]) {
+        if (tree && !tree.includes(num(r.agency_profile_id))) continue;
         const email = String(r.email);
         const p = people.get(email) ?? { key: r.agency_profile_id ? String(num(r.agency_profile_id)) : email, name: String(r.name), at: {} };
         p.at[w.L.info.store.id] = num(r.id);
