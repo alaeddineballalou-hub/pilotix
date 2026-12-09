@@ -21,6 +21,7 @@ import { featureIsOn } from '../../lib/features';
 import { useIsPhone } from '../../lib/useMedia';
 import { AdsetButtons, PubHub, useControls } from './pilot/Hub';
 import { adStatusLabel } from './adStatus';
+import { freqText, freqTone, rateTone } from './videoRates';
 import './ads.css';
 import { tabOn } from '../../lib/rights';
 
@@ -540,15 +541,12 @@ function Diagnostics({ adsets }: { adsets: Overview['adsets'] }) {
 
 /**
  * A product's videos (the owner, 9 Dec 2026, his choice 1 « but showing the ad set and campaign source »): one line per
- * ad, where it runs (campaign, ad set) and its 4 rates. Colours: good / medium / weak (Pilotix's first limits).
+ * ad, where it runs (campaign, ad set) and its rates, coloured by videoRates.ts.
  */
-// Hook above 30 %, Hold above 40 % (the owner, 9 Dec 2026); orange: two thirds of the way. Frequency: lower is better
-// (the ad rules' fatigue line, 2.2). Qualité: Confirmation › Statistiques' leads qualifiés ÷ leads, red under 90 %.
-const RATE_LIMITS = { hook: [0.3, 0.2], hold: [0.4, 0.27], lpvRate: [0.65, 0.5], conv: [0.08, 0.04], quality: [0.9, 0.9] } as const;
 function ProductVideos({ productId, from, to, accountId }: { productId: number; from: string; to: string; accountId: string }) {
   const { t } = useTranslation();
   const q = useRpc('ads.productAds', { productId, from, to, accountId });
-  const tone = (k: keyof typeof RATE_LIMITS, v: number | null) => (v === null ? '' : v >= RATE_LIMITS[k][0] ? 'ok' : v >= RATE_LIMITS[k][1] ? 'mid' : 'neg');
+  const tone = rateTone;
   const ads = q.data?.ads ?? [];
   return (
     <section className="card" id="ad-videos">
@@ -595,8 +593,8 @@ function ProductVideos({ productId, from, to, accountId }: { productId: number; 
                   <td data-l={t('ads.vColAdset')}>{a.adset}</td>
                   <td className={`num ${tone('hook', a.hook)}`} data-l={t('ads.vHook')}>{pct(a.hook)}</td>
                   <td className={`num ${tone('hold', a.hold)}`} data-l={t('ads.vHold')}>{pct(a.hold)}</td>
-                  <td className={`num ${a.frequency === null ? '' : a.frequency < 2.2 ? 'ok' : a.frequency < 2.5 ? 'mid' : 'neg'}`} data-l={t('ads.vFreq')}>
-                    {a.frequency === null ? '—' : a.frequency.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                  <td className={`num ${freqTone(a.frequency)}`} data-l={t('ads.vFreq')}>
+                    {freqText(a.frequency)}
                   </td>
                   <td className={`num ${tone('lpvRate', a.lpvRate)}`} data-l={t('ads.vLpv')} title={a.message ? t('ads.vMessageTip') : undefined}>
                     {a.message ? '—' : pct(a.lpvRate)}

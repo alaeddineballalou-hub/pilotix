@@ -155,3 +155,16 @@
 .ads-connect { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .ads-connect > span { flex: 1 1 220px; }
 .ads-connect .btn { flex: none; min-height: 44px; }
+/* A product's videos (9 Dec 2026): one card per ad, 6 rates in a 3 × 2 grid */
+.pxm-vid { display: flex; flex-direction: column; gap: 6px; }
+.pxm-vt { display: flex; align-items: center; gap: 8px; }
+.pxm-vt > .bji { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.pxm-vt b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pxm-vsrc { color: var(--muted); font-size: 12.5px; }
+.pxm-v6 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.pxm-v6 > span { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; }
+.pxm-v6 small { color: var(--muted); font-size: 11.5px; }
+.pxm-v6 b { font-size: 15px; }
+.pxm-v6 b.ok { color: var(--ok); }
+.pxm-v6 b.mid { color: var(--warn); }
+.pxm-v6 b.neg { color: var(--coral); }
