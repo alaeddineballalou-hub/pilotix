@@ -141,12 +141,15 @@ html[data-theme='dark'] .lc-stop:focus-visible, html[data-theme='dark'] .lc-in:f
 .ads-connect > span { flex: 1 1 260px; }
 .ads-connect .btn { flex: none; min-height: 40px; }
 /* Résultats par produit (9 Dec 2026): 5 groups, a line before each group, the totals at the end */
-#ads table.ad-prod th, #ads table.ad-prod td { white-space: nowrap; }
+#ads table.ad-prod th, #ads table.ad-prod td { white-space: nowrap; font-size: 13px; padding-inline: 6px; }
+#ads table.ad-prod thead tr:last-child th { white-space: normal; line-height: 1.2; min-width: 52px; vertical-align: bottom; }
+/* the product's name stays in view when the table scrolls sideways */
+#ads table.ad-prod tr > :first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
 #ads table.ad-prod .ad-g { border-inline-start: 1px solid var(--line); }
 #ads table.ad-prod .ad-strong { font-weight: 600; }
 #ads table.ad-prod td.pos { color: var(--ok); }
 #ads table.ad-prod tr.ad-grp th { text-align: center; color: var(--ink); font-weight: 600; font-size: 12.5px; border-inline-start: 1px solid var(--line); padding: 6px 8px; }
-#ads table.ad-prod tr.ad-grp th:first-child { border: 0; background: transparent; }
+#ads table.ad-prod tr.ad-grp th:first-child { border: 0; background: var(--surface); }
 #ads table.ad-prod tr.ad-grp .g1 { background: var(--sky-soft); }
 #ads table.ad-prod tr.ad-grp .g2 { background: var(--ok-soft); }
 #ads table.ad-prod tr.ad-grp .g3 { background: var(--warn-soft); }

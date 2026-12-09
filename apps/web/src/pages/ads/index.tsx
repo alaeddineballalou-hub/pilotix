@@ -395,7 +395,7 @@ function ProductsTable({ d, fxOk, onOpen }: { d: Overview; fxOk: boolean; onOpen
           <tbody>
             {rows.map(({ p, m, toCall, run }) => (
               <tr key={p.productId} className="ov-row" tabIndex={0} onClick={() => onOpen(p.productId)} onKeyDown={(e) => e.key === 'Enter' && onOpen(p.productId)}>
-                <td data-l={t('ads.colProduct')}>{p.name}</td>
+                <td data-l={t('ads.colProduct')} title={p.name}>{p.name}</td>
                 <td className="num ad-g" data-l={t('ads.colSpend')}>{usd(p.spendUsd)}</td>
                 {/* every order of the product, its abandoned carts in it (said under the number) */}
                 <td className="num" data-l={t('ads.colLeads')}>
