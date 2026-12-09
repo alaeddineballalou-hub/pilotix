@@ -417,3 +417,7 @@
 .svc-wq-notes .ok { color: #12A150; }
 .svc-wq-notes .or { color: #C2410C; }
 .svc-wq-notes .bl { color: #2459D6; }
+
+/* a manager's alert lists: its agent manager (orange) and its suivi agent (blue) side by side under the customer (the
+   owner's design 1, 9 Dec 2026) */
+.svc-agent { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
