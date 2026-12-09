@@ -61,7 +61,7 @@ export type CombinedConfirmation = {
   filters?: { fields: (show: AllKey[]) => ReactNode; count: number; clear: () => void };
 };
 type SortKey = 'created_at' | 'confirmed_at' | 'next_call_at' | 'total' | 'customer_name' | 'deadline' | 'score' | 'last_recorded_call_at';
-type ColKey = 'order' | 'source' | 'tracking' | 'creator' | 'channel' | 'product' | 'variant' | 'sku' | 'chrono' | 'tries' | 'name' | 'score' | 'phone' | 'wilaya' | 'commune' | 'agent' | 'fagent' | 'total' | 'time' | 'created' | 'stock' | 'desk' | 'passed' | 'confirmed' | 'follow' | 'next' | 'status';
+type ColKey = 'order' | 'source' | 'tracking' | 'creator' | 'channel' | 'product' | 'variant' | 'sku' | 'chrono' | 'tries' | 'name' | 'score' | 'phone' | 'wilaya' | 'commune' | 'manager' | 'agent' | 'fagent' | 'total' | 'time' | 'created' | 'stock' | 'desk' | 'passed' | 'confirmed' | 'follow' | 'next' | 'status';
 interface Filters {
   wilayaId?: number;
   agentId?: number | 'none';
@@ -103,6 +103,8 @@ const columnsOf = (sub: Sub): { k: ColKey; sort?: SortKey }[] => [
   { k: 'phone' },
   { k: 'wilaya' },
   { k: 'commune' },
+  // « Agent manager » then « Agent confirmation » (the owner's design 1, 9 Dec 2026)
+  { k: 'manager' },
   { k: 'agent' },
   { k: 'fagent' },
   { k: 'total', sort: 'total' },
@@ -233,6 +235,12 @@ export function Queue({
   const catalog = useRpc('confirmation.catalog', {}, { enabled: !combined, staleTime: 5 * 60_000 });
   const agencyPeople = useRpcFor(null, 'agency.givePeople', {}, { enabled: !!combined?.agency && manager });
   const options = combined ? (agencyPeople.data ?? []).map((p, i) => ({ id: i + 1, name: p.name })) : meta.data?.agents ?? [];
+  // « Assigner un manager » (the owner's design 1, 9 Dec 2026): the chefs d'équipe the orders go to first (a chef: the
+  // chefs under him); « Assigner un agent » keeps the others (himself too: he can take an order back)
+  const managerOpts = combined
+    ? (agencyPeople.data ?? []).map((p, i) => ({ id: i + 1, name: p.name, chef: !!p.chef, key: p.key })).filter((p) => p.chef && p.key !== String(session?.profile.id)).map(({ id, name }) => ({ id, name }))
+    : meta.data?.managers ?? [];
+  const agentOpts = options.filter((a) => !managerOpts.some((m) => m.id === a.id));
   const COLS = useMemo(() => columnsOf(sub), [sub]);
   const colsKey = `conf-cols3-${sub}`;
   // columns saved with the account; a chosen preset is used by every list until the columns are changed by hand
@@ -482,10 +490,22 @@ export function Queue({
         return wilayaName(r.wilayaId);
       case 'commune':
         return r.commune || '—';
+      case 'manager': {
+        // its chef d'équipe (the team tree); the seller sees his agency's orders as the agency's, never its people
+        if (who.confAgency(r) || !r.managerName) return <span className="muted">—</span>;
+        // waiting with the manager: he can be taken off it, like an agent
+        return r.agentIsManager ? (
+          <RemovableChip name={r.managerName} tone="mgr" removeLabel={t('confirmation.removeAgent')} onRemove={manager ? () => assign([r], null) : undefined} />
+        ) : (
+          <RemovableChip name={r.managerName} tone="mgr" />
+        );
+      }
       case 'agent': {
         // the seller never sees his agency's agents: its orders show the agency (taken back from « Assigner un agent »)
         const ag = who.confAgency(r);
         if (ag) return <AgencyChip name={ag} />;
+        // with its manager, not given to an agent yet
+        if (r.agentId && r.agentIsManager) return <span className="muted">— {t('confirmation.toGive')}</span>;
         return r.agentId ? <RemovableChip name={r.agentName ?? '—'} removeLabel={t('confirmation.removeAgent')} onRemove={manager ? () => assign([r], null) : undefined} /> : <span className="muted">—</span>;
       }
       case 'fagent':
@@ -640,7 +660,8 @@ export function Queue({
         <Toolbar
           rows={selected}
           manager={manager}
-          agents={options}
+          agents={agentOpts}
+          managers={managerOpts}
           agencies={agencies}
           waHref={wa}
           onClear={() => setSel(new Set())}
@@ -870,7 +891,7 @@ export function Queue({
                   <PickBar
                     n={selected.length}
                     // the seller's agency first (its orders go to the agency, never to one of its agents), then his team
-                    options={assignPicks(t, { agencies, agents: options })}
+                    options={assignPicks(t, { agencies, agents: agentOpts, managers: managerOpts })}
                     placeholderHidden
                     anyAgent={selected.some((r) => r.agentId && !who.confAgency(r))}
                     onGive={(v) => (v?.startsWith('a') ? giveAgency(selected, Number(v.slice(1))) : assign(selected, v ? Number(v) : null))}
@@ -1085,6 +1106,8 @@ function Toolbar(p: {
   rows: Row[];
   manager: boolean;
   agents: { id: number; name: string }[];
+  /** « Assigner un manager » (the owner's design 1, 9 Dec 2026): the chefs d'équipe; none: no button */
+  managers?: { id: number; name: string }[];
   waHref: (r: Row) => string;
   onClear: () => void;
   onAssign: (rows: Row[], id: number | null) => void;
@@ -1128,6 +1151,28 @@ function Toolbar(p: {
         )}
       </span>
       <span className="qa-grp">
+        {p.manager && !!p.managers?.length && (
+          <label className={`btn small qa-btn qa-wrap qa-mgr ${none ? 'is-dis' : ''}`} title={none ? tip : t('confirmation.tb.assignManager')}>
+            <span className="qa-ic">
+              <Icon name="usercog" />
+            </span>
+            <select
+              className="qa-sel"
+              aria-label={t('confirmation.tb.assignManager')}
+              disabled={none}
+              value=""
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (v) p.onAssign(p.rows, v);
+              }}
+            >
+              <option value="" hidden>
+                {t('confirmation.tb.assignManager')}
+              </option>
+              <AssignOptions to={{ agencies: [], agents: p.managers }} />
+            </select>
+          </label>
+        )}
         {p.manager && (
           <label className={`btn small qa-btn qa-wrap ${none ? 'is-dis' : ''}`} title={none ? tip : t('confirmation.tb.assign')}>
             <span className="qa-ic">

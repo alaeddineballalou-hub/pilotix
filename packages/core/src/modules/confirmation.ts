@@ -9,6 +9,7 @@ import { getSetting, setSetting, type SettingsMap } from '../settings';
 import { addEvent, ConfInput, dueNowSql, getOrder, highestGridFee, holdOrder, lineGrids, ListInput, listOrders, setConf, teamMembers, triedSince, withClientScores } from './orders';
 import { landingSettings, onLandingConf } from './landingquery';
 import { agencyLead, agencyOf, andSql, chefTree, queueSql } from './agencyscope';
+import { managerPicks, withConfManagers } from './ordermanagers';
 import { HAS_GUIDE } from './guide';
 import { assignedProductIds } from './productscope';
 import { readMontage } from './montage';
@@ -1952,6 +1953,8 @@ export const confirmationProcs = {
       agencies: agency === null && hasRole(ctx.session, 'vendeur') ? await confirmationAgencies(ctx).catch(() => []) : [],
       teams: (await getSetting(ctx.db, 'teams')).map((t) => ({ id: t.id, name: t.name })),
       manager: isManager(ctx) || agencyLead(ctx),
+      // « Assigner un manager » (the owner, 9 Dec 2026, design 1): the chefs d'équipe the orders go to first
+      managers: isManager(ctx) || agencyLead(ctx) ? await managerPicks(ctx, 'confirmation').catch(() => []) : [],
     };
   }),
 
@@ -2038,7 +2041,11 @@ export const confirmationProcs = {
   }),
 
   /** One page of a confirmation list, with SKUs, creator and call deadline per row. */
-  'confirmation.list': proc(['confirmation'], QueueInput, (ctx, i) => queueList(ctx, i)),
+  // each row with its « Agent manager » (the owner, 9 Dec 2026, design 1: ordermanagers.ts)
+  'confirmation.list': proc(['confirmation'], QueueInput, async (ctx, i) => {
+    const out = await queueList(ctx, i);
+    return { ...out, rows: await withConfManagers(ctx, out.rows) };
+  }),
 
   /** Products for the open row: variants, packs, linked products, and the client delivery price of the order. */
   'confirmation.catalog': proc(['confirmation'], z.object({}), async (ctx) => {

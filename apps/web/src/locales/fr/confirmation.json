@@ -116,6 +116,7 @@
     "phone": "Téléphone",
     "wilaya": "Wilaya",
     "commune": "Commune",
+    "manager": "Agent manager",
     "agent": "Agent confirmation",
     "total": "Total",
     "time": "Dernier appel",
@@ -166,9 +167,11 @@
     "tipNone": "Cochez d’abord une ou plusieurs commandes",
     "tipOne": "Choisissez une seule commande",
     "duplicate": "Dupliquer",
+    "assignManager": "Assigner un manager",
     "assign": "Assigner un agent",
     "agencyGroup": "Votre agence",
     "teamGroup": "Votre équipe",
+    "managerGroup": "Agents managers",
     "agencyHint": "Elle choisit son agent",
     "status": "Statut de confirmation",
     "block": "Bloquer le client",
@@ -1305,5 +1308,6 @@
     "tries": "Tentatives → 0",
     "history": "Ancien historique caché (l’administrateur le voit)",
     "go": "Assigner"
-  }
+  },
+  "toGive": "à donner"
 }

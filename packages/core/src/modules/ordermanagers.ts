@@ -1,0 +1,140 @@
+// « Agent manager » of an order (the owner, 9 Dec 2026, design 1: « we affect the order to the agent manager and he
+// affects it to his agent de confirmation, and the same for alerts »). The tables show two columns: « Agent manager »
+// and « Agent confirmation » (Suivi: « Agent manager » and « Agent suivi »).
+//
+// Nothing new is stored: the manager is read from who holds the order and the team tree (Utilisateurs › Modifier ›
+// « Son équipe », teamtree.ts):
+//  - held by a chef d'équipe himself: he is its manager, and it waits for him to give it to one of his agents (« à
+//    donner »);
+//  - held by an agent: his chef is its manager (one boss at most); none when he has no chef.
+// An agency's orders read the agency's own tree and roles: its people have other ids in a store (one e-mail each).
+// On the store's side an agency's order shows the agency only, never its people (owner's rule, 26 Nov 2026).
+import { type Db, num } from '../db';
+import type { Ctx } from '../rpc';
+import { getSetting } from '../settings';
+import { loadShop } from '../platform/shops';
+import { agencyOf, chefTree } from './agencyscope';
+import { bossOf } from './teamtree';
+
+export interface ManagerOf {
+  /** the manager's account in this store (null: none here) */
+  id: number | null;
+  name: string;
+  /** the person is the manager himself: the order waits for him to give it to an agent */
+  self: boolean;
+}
+
+const rolesOf = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : String(v ?? '').replace(/[{}]/g, '').split(',').filter(Boolean));
+
+/** A confirmation agency's own database, from a store (null: not reachable here). */
+async function agencyDb(ctx: Ctx, agencyId: number): Promise<Db | null> {
+  const t = ctx.t;
+  if (!t) return null;
+  const s = await loadShop(t, { id: agencyId }).catch(() => null);
+  return s && s.kind === 'agency' ? t.shop(s.schema) : null;
+}
+
+/** The agent manager of each of these people (this store's ids): themselves when they are a chef d'équipe, else their chef. */
+export async function managersOf(ctx: Ctx, ids: readonly (number | null | undefined)[]): Promise<Map<number, ManagerOf>> {
+  const out = new Map<number, ManagerOf>();
+  const want = [...new Set(ids.filter((x): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x > 0))];
+  if (!want.length) return out;
+  const people = await ctx.db.query(`SELECT id, name, roles, agency_id, lower(email) AS email FROM profiles WHERE id = ANY($1::bigint[])`, [want]);
+  // the store's own team: its tree and its chefs
+  const own = people.filter((p: any) => p.agency_id == null);
+  if (own.length) {
+    const teams = await getSetting(ctx.db, 'teams');
+    const bosses = new Map<number, number>();
+    for (const p of own as any[]) {
+      const id = num(p.id);
+      if (rolesOf(p.roles).includes('agent_manager')) out.set(id, { id, name: String(p.name), self: true });
+      else {
+        const b = bossOf(teams, id);
+        if (b) bosses.set(id, Number(b));
+      }
+    }
+    if (bosses.size) {
+      const rows = await ctx.db.query('SELECT id, name FROM profiles WHERE id = ANY($1::bigint[])', [[...new Set(bosses.values())]]);
+      const names = new Map<number, string>(rows.map((r: any) => [num(r.id), String(r.name)]));
+      for (const [id, b] of bosses) if (names.has(b)) out.set(id, { id: b, name: names.get(b)!, self: false });
+    }
+  }
+  // an agency's people: the agency's tree and roles, matched by e-mail
+  const byAgency = new Map<number, any[]>();
+  for (const p of people as any[]) if (p.agency_id != null) byAgency.set(num(p.agency_id), [...(byAgency.get(num(p.agency_id)) ?? []), p]);
+  for (const [agencyId, list] of byAgency) {
+    const adb = await agencyDb(ctx, agencyId);
+    if (!adb) continue;
+    const [teams, crew] = await Promise.all([getSetting(adb, 'teams'), adb.query('SELECT id, name, roles, lower(email) AS email FROM profiles')]);
+    const byEmail = new Map<string, any>(crew.map((r: any) => [String(r.email), r]));
+    const byId = new Map<number, any>(crew.map((r: any) => [num(r.id), r]));
+    const found = new Map<number, any>();
+    for (const p of list) {
+      const a = byEmail.get(String(p.email));
+      if (!a) continue;
+      const id = num(p.id);
+      if (rolesOf(a.roles).includes('agent_manager')) {
+        out.set(id, { id, name: String(p.name), self: true });
+        continue;
+      }
+      const b = bossOf(teams, num(a.id));
+      const boss = b ? byId.get(Number(b)) : undefined;
+      if (boss) found.set(id, boss);
+    }
+    if (!found.size) continue;
+    // the chefs' own accounts in this store
+    const mails = [...new Set([...found.values()].map((b) => String(b.email)))];
+    const acc = await ctx.db.query('SELECT id, lower(email) AS email FROM profiles WHERE agency_id = $1 AND lower(email) = ANY($2::text[])', [agencyId, mails]);
+    const accOf = new Map<string, number>(acc.map((r: any) => [String(r.email), num(r.id)]));
+    for (const [id, boss] of found) out.set(id, { id: accOf.get(String(boss.email)) ?? null, name: String(boss.name), self: false });
+  }
+  return out;
+}
+
+/** Confirmation's rows with their « Agent manager » (`managerName`; `agentIsManager`: held by the manager, « à donner »). */
+export async function withConfManagers<T extends { agentId: number | null; confAgencyId?: number | null }>(ctx: Ctx, rows: T[]): Promise<(T & { managerName: string | null; agentIsManager: boolean })[]> {
+  const storeSide = agencyOf(ctx) === null;
+  // the store's side never reads an agency's people
+  const seen = (r: T) => r.agentId !== null && !(storeSide && r.confAgencyId != null);
+  const m = await managersOf(ctx, rows.filter(seen).map((r) => r.agentId));
+  return rows.map((r) => {
+    const x = seen(r) ? m.get(r.agentId!) : undefined;
+    return { ...r, managerName: x?.name ?? null, agentIsManager: !!x?.self };
+  });
+}
+
+/** Suivi's rows with their « Agent manager » (`followManagerName`; `followAgentIsManager`: held by the manager). */
+export async function withFollowManagers<T extends { followAgentId: number | null; followAgencyId?: number | null }>(ctx: Ctx, rows: T[]): Promise<(T & { followManagerName: string | null; followAgentIsManager: boolean })[]> {
+  const storeSide = agencyOf(ctx) === null;
+  const seen = (r: T) => r.followAgentId !== null && !(storeSide && r.followAgencyId != null);
+  const m = await managersOf(ctx, rows.filter(seen).map((r) => r.followAgentId));
+  return rows.map((r) => {
+    const x = seen(r) ? m.get(r.followAgentId!) : undefined;
+    return { ...r, followManagerName: x?.name ?? null, followAgentIsManager: !!x?.self };
+  });
+}
+
+/**
+ * « Assigner un manager »: the chefs d'équipe an order (or an alert) can be given to, as their accounts in this store —
+ * the store's own, or in an agency's space the agency's (its roles decide, its people matched by e-mail). A chef sees
+ * the chefs under him only (never himself: his orders are his already). `task`: the store role they need there.
+ */
+export async function managerPicks(ctx: Ctx, task: 'confirmation' | 'suivi'): Promise<{ id: number; name: string }[]> {
+  const agency = agencyOf(ctx);
+  let list: { id: number; name: string }[];
+  if (agency === null) {
+    const rows = await ctx.db.query(`SELECT id, name FROM profiles WHERE active AND agency_id IS NULL AND 'agent_manager' = ANY(roles) ORDER BY name`);
+    list = rows.map((r: any) => ({ id: num(r.id), name: String(r.name) }));
+  } else {
+    const adb = await agencyDb(ctx, agency);
+    if (!adb) return [];
+    const chefs = await adb.query(`SELECT lower(email) AS email FROM profiles WHERE active AND 'agent_manager' = ANY(roles)`);
+    const mails = chefs.map((r: any) => String(r.email));
+    if (!mails.length) return [];
+    const rows = await ctx.db.query(`SELECT id, name FROM profiles WHERE active AND agency_id = $1 AND $2 = ANY(roles) AND lower(email) = ANY($3::text[]) ORDER BY name`, [agency, task, mails]);
+    list = rows.map((r: any) => ({ id: num(r.id), name: String(r.name) }));
+  }
+  const tree = await chefTree(ctx);
+  const me = Number(ctx.session.profile.id);
+  return list.filter((p) => p.id !== me && (!tree || tree.includes(p.id)));
+}

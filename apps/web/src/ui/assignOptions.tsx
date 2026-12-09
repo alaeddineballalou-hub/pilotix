@@ -9,6 +9,9 @@ export interface AssignTo {
   agencies: { id: number; name: string }[];
   /** the giver's own people */
   agents: { id: number; name: string }[];
+  /** the chefs d'équipe the orders go to first (« Assigner un manager », the owner, 9 Dec 2026): the phone's bar puts
+   *  them first, under « Agents managers » */
+  managers?: { id: number; name: string }[];
 }
 
 /** A choice of the phone's bar: `group` puts it under a title, `ic` / `av` / `sub` draw an icon or initials and a small line. */
@@ -52,8 +55,10 @@ export function AssignOptions({ to }: { to: AssignTo }) {
 
 /** The same choices for the phone's bar (confirmation/PhoneList › PickBar). */
 export function assignPicks(t: (k: string) => string, to: AssignTo): PickOption[] {
+  const managers = to.managers ?? [];
   return [
     ...to.agencies.map((a) => ({ value: `a${a.id}`, label: a.name, group: t('confirmation.tb.agencyGroup'), ic: 'briefcase', sub: t('confirmation.tb.agencyHint') })),
-    ...to.agents.map((a) => ({ value: String(a.id), label: a.name, group: to.agencies.length ? t('confirmation.tb.teamGroup') : undefined, av: initialsOf(a.name) })),
+    ...managers.map((a) => ({ value: String(a.id), label: a.name, group: t('confirmation.tb.managerGroup'), av: initialsOf(a.name) })),
+    ...to.agents.filter((a) => !managers.some((m) => m.id === a.id)).map((a) => ({ value: String(a.id), label: a.name, group: to.agencies.length || managers.length ? t('confirmation.tb.teamGroup') : undefined, av: initialsOf(a.name) })),
   ];
 }

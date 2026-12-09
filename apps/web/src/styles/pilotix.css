@@ -1503,6 +1503,8 @@ html body .px-qhead .btn.px-qnew:hover { border-color: #F7A823; color: #C97A0E; 
 .px-rmchip:hover:not(:disabled) .px-rmchip-x, .px-rmchip:focus-visible .px-rmchip-x { visibility: visible; }
 .px-rmchip:focus-visible { outline: 2px solid var(--coral); outline-offset: 2px; }
 .px-rmchip:disabled { opacity: .6; cursor: progress; }
+/* « Agent manager » (the owner's design 1, 9 Dec 2026): the chef d'équipe's chip in Pilotix orange, his agent's stays blue */
+.badge.t-mgr { background: var(--c-accent-tint, #FFF3E6); color: var(--c-accent-ink, #A4480A); }
 /* Phones have no hover: show a small ✕ after the name instead. */
 @media (hover: none) { .px-rmchip { display: inline-flex; gap: 6px; } .px-rmchip > span { grid-area: auto; } .px-rmchip-x { display: none; } .px-rmchip::after { content: '✕'; color: var(--coral); } }
 /* upsell, counted by itself: a green box in the order's summary and a small tag on the lines that carry it */

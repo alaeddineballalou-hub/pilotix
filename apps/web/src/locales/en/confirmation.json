@@ -116,6 +116,7 @@
     "phone": "Phone",
     "wilaya": "Wilaya",
     "commune": "Commune",
+    "manager": "Agent manager",
     "agent": "Confirmation agent",
     "total": "Total",
     "time": "Last call",
@@ -166,9 +167,11 @@
     "tipNone": "Tick one or more orders first",
     "tipOne": "Choose a single order",
     "duplicate": "Duplicate",
+    "assignManager": "Assign a manager",
     "assign": "Assign an agent",
     "agencyGroup": "Your agency",
     "teamGroup": "Your team",
+    "managerGroup": "Agent managers",
     "agencyHint": "It picks its own agent",
     "status": "Confirmation status",
     "block": "Block the customer",
@@ -1305,5 +1308,6 @@
     "tries": "Tries → 0",
     "history": "Old history hidden (the administrator sees it)",
     "go": "Assign"
-  }
+  },
+  "toGive": "to give out"
 }
