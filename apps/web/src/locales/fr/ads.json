@@ -247,13 +247,16 @@
   "vColCampaign": "Campagne",
   "vColAdset": "Ad set",
   "vHook": "Hook",
-  "vHookTip": "Vues de 3 secondes ÷ impressions : la vidéo arrête-t-elle le pouce ?",
+  "vHookTip": "Vues de 3 secondes ÷ personnes touchées (vues uniques). Bon : au-dessus de 30 %.",
   "vHold": "Hold",
-  "vHoldTip": "Vues complètes (ThruPlay) ÷ vues de 3 secondes : les gens restent-ils ?",
+  "vHoldTip": "Vues complètes (ThruPlay) ÷ vues de 3 secondes. Bon : au-dessus de 40 %.",
   "vLpv": "LPV",
   "vLpvTip": "Pages ouvertes ÷ clics : les clics arrivent-ils sur la page ?",
   "vConv": "Conversion",
   "vConvTip": "Commandes Pilotix de cette pub ÷ pages ouvertes (pas les « achats » de Meta, qui comptent les fakes).",
   "vOrders_one": "{{count}} commande",
-  "vOrders_other": "{{count}} commandes"
+  "vOrders_other": "{{count}} commandes",
+  "vFreq": "Fréquence",
+  "vFreqTip": "Impressions ÷ personnes touchées : combien de fois chacun a vu la pub. Au-dessus de 2,2 : les gens se lassent.",
+  "vQualityTip": "Commandes de cette pub qui ne sont pas des fakes ÷ toutes ses commandes."
 }

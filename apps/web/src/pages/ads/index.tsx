@@ -542,7 +542,9 @@ function Diagnostics({ adsets }: { adsets: Overview['adsets'] }) {
  * A product's videos (the owner, 9 Dec 2026, his choice 1 « but showing the ad set and campaign source »): one line per
  * ad, where it runs (campaign, ad set) and its 4 rates. Colours: good / medium / weak (Pilotix's first limits).
  */
-const RATE_LIMITS = { hook: [0.3, 0.2], hold: [0.15, 0.1], lpvRate: [0.65, 0.5], conv: [0.08, 0.04] } as const;
+// Hook above 30 %, Hold above 40 % (the owner, 9 Dec 2026); orange: two thirds of the way. Frequency: lower is better
+// (the ad rules' fatigue line, 2.2). Qualité: as in the products table.
+const RATE_LIMITS = { hook: [0.3, 0.2], hold: [0.4, 0.27], lpvRate: [0.65, 0.5], conv: [0.08, 0.04], quality: [0.9, 0.8] } as const;
 function ProductVideos({ productId, from, to, accountId }: { productId: number; from: string; to: string; accountId: string }) {
   const { t } = useTranslation();
   const q = useRpc('ads.productAds', { productId, from, to, accountId });
@@ -573,8 +575,10 @@ function ProductVideos({ productId, from, to, accountId }: { productId: number; 
                 <th>{t('ads.vColAdset')}</th>
                 <th className="num" title={t('ads.vHookTip')}>{t('ads.vHook')}</th>
                 <th className="num" title={t('ads.vHoldTip')}>{t('ads.vHold')}</th>
+                <th className="num" title={t('ads.vFreqTip')}>{t('ads.vFreq')}</th>
                 <th className="num" title={t('ads.vLpvTip')}>{t('ads.vLpv')}</th>
                 <th className="num" title={t('ads.vConvTip')}>{t('ads.vConv')}</th>
+                <th className="num" title={t('ads.vQualityTip')}>{t('ads.colQuality')}</th>
               </tr>
             </thead>
             <tbody>
@@ -591,11 +595,15 @@ function ProductVideos({ productId, from, to, accountId }: { productId: number; 
                   <td data-l={t('ads.vColAdset')}>{a.adset}</td>
                   <td className={`num ${tone('hook', a.hook)}`} data-l={t('ads.vHook')}>{pct(a.hook)}</td>
                   <td className={`num ${tone('hold', a.hold)}`} data-l={t('ads.vHold')}>{pct(a.hold)}</td>
+                  <td className={`num ${a.frequency === null ? '' : a.frequency < 2.2 ? 'ok' : a.frequency < 2.5 ? 'mid' : 'neg'}`} data-l={t('ads.vFreq')}>
+                    {a.frequency === null ? '—' : a.frequency.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                  </td>
                   <td className={`num ${tone('lpvRate', a.lpvRate)}`} data-l={t('ads.vLpv')}>{pct(a.lpvRate)}</td>
                   <td className={`num ${tone('conv', a.conv)}`} data-l={t('ads.vConv')}>
                     {pct(a.conv, 1)}
                     <small className="ad-cart">{t('ads.vOrders', { count: a.orders })}</small>
                   </td>
+                  <td className={`num ${tone('quality', a.quality)}`} data-l={t('ads.colQuality')}>{pct(a.quality)}</td>
                 </tr>
               ))}
             </tbody>
