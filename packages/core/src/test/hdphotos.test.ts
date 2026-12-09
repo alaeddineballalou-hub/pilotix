@@ -162,9 +162,9 @@ test('the preview keeps its HD photos; Dellal sends the colour asked first, and 
   const kept = (await db.query(`SELECT meta FROM conv_messages WHERE conversation_id = $1 AND role = 'agent' AND meta ? 'photos'`, [c]))[0].meta.photos[0];
   assert.equal(kept.thumb, MINI('chart'));
 
-  // the limits: 8 photos for one colour
-  for (let i = 3; i <= 8; i++) await add(preview, { variantId: red, tag: `red-${i}` });
-  await assert.rejects(add(preview, { variantId: red, tag: 'red-9' }), /8 photos au plus/);
+  // the limits: 50 photos for one colour
+  for (let i = 3; i <= 50; i++) await add(preview, { variantId: red, tag: `red-${i}` });
+  await assert.rejects(add(preview, { variantId: red, tag: 'red-51' }), /50 photos au plus/);
   await assert.rejects(call('photos.add', preview, { productId: pid, variantId: null, kind: 'photo', data: Buffer.from('GIF89a'.padEnd(200, 'x')).toString('base64'), w: 10, h: 10, thumb: THUMB('x') }), /JPEG/);
   await db.query(`DELETE FROM product_photos`);
 });

@@ -18,7 +18,7 @@ const Id = z.number().int().positive();
 
 /** how many photos, and how big: a photo of 2048 px weighs 0.3 to 1.5 MB; its small copy 15 to 40 KB. A product with many
  *  colours and sizes has one photo or more for each line: 120 for the whole product. */
-export const HD = { perProduct: 120, perVariant: 8, sizeCharts: 2, maxBytes: 3_400_000, maxSide: 4096, thumbMax: 120_000, miniMax: 30_000, smallMax: 60_000 } as const;
+export const HD = { perProduct: 120, perVariant: 50, sizeCharts: 2, maxBytes: 3_400_000, maxSide: 4096, thumbMax: 120_000, miniMax: 30_000, smallMax: 60_000 } as const;
 
 type Store = { kind: 'r2'; conf: StoreConf } | { kind: 'local' } | { kind: 'off' };
 
