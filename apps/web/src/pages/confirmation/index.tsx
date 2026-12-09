@@ -65,6 +65,8 @@ type ColKey = 'order' | 'source' | 'tracking' | 'creator' | 'channel' | 'product
 interface Filters {
   wilayaId?: number;
   agentId?: number | 'none';
+  /** « Agent manager » (the owner, 9 Dec 2026): his orders and his whole team's */
+  managerId?: number;
   /** the seller's agency line of « Agent »: the orders given to it */
   confAgencyId?: number;
   teamId?: string;
@@ -241,6 +243,11 @@ export function Queue({
     ? (agencyPeople.data ?? []).map((p, i) => ({ id: i + 1, name: p.name, chef: !!p.chef, key: p.key })).filter((p) => p.chef && p.key !== String(session?.profile.id)).map(({ id, name }) => ({ id, name }))
     : meta.data?.managers ?? [];
   const agentOpts = options.filter((a) => !managerOpts.some((m) => m.id === a.id));
+  // the « Agent manager » filter: this store's chefs, or in an agency's « Tous les vendeurs » its chefs by their id in the
+  // agency (each seller's store finds its own account: agencywork.ts › localPeople)
+  const managerFilterOpts = combined
+    ? (agencyPeople.data ?? []).filter((p) => p.chef && /^\d+$/.test(p.key)).map((p) => ({ id: Number(p.key), name: p.name }))
+    : meta.data?.managers ?? [];
   const COLS = useMemo(() => columnsOf(sub), [sub]);
   const colsKey = `conf-cols3-${sub}`;
   // columns saved with the account; a chosen preset is used by every list until the columns are changed by hand
@@ -773,6 +780,18 @@ export function Queue({
                     setFilter({ agentId: v === 'none' ? 'none' : v && !agencyPick(v) ? Number(v) : undefined, confAgencyId: agencyPick(v) ?? undefined });
                   }}
                 />
+                {(managerFilterOpts.length > 0 || !!f.managerId) && (
+                  <Field label={t('confirmation.col.manager')}>
+                    <select value={f.managerId ?? ''} onChange={(e) => setFilter({ managerId: e.target.value ? Number(e.target.value) : undefined })}>
+                      <option value="">{t('confirmation.f.allM')}</option>
+                      {managerFilterOpts.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
                 {(meta.data?.teams.length ?? 0) > 0 && (
                   <Field label={t('confirmation.f.team')}>
                     <select value={f.teamId ?? ''} onChange={(e) => setFilter({ teamId: e.target.value || undefined })}>

@@ -402,6 +402,8 @@ export const ListInput = z.object({
   teamId: z.string().max(40).optional(),
   /** the suivi agent of the order; none: nobody yet · any: someone has it */
   followAgentId: z.union([id, z.literal('none'), z.literal('any')]).optional(),
+  /** parcels followed by any of these people (an agent manager's team, ordermanagers.ts) */
+  followAgentIds: z.array(id).max(500).optional(),
   /** the orders given to this agency to confirm / to follow (the seller's agency line of the « Agent » filters) */
   confAgencyId: id.optional(),
   followAgencyId: id.optional(),
@@ -481,6 +483,7 @@ export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: Queue; 
   if (f.followAgentId === 'none') w.add('o.follow_agent_id IS NULL');
   else if (f.followAgentId === 'any') w.add('o.follow_agent_id IS NOT NULL');
   else if (f.followAgentId) w.add('o.follow_agent_id = ?', f.followAgentId);
+  if (f.followAgentIds) w.add('o.follow_agent_id = ANY(?)', f.followAgentIds);
   if (f.confAgencyId) w.add('o.conf_agency_id = ?', f.confAgencyId);
   if (f.followAgencyId) w.add('o.follow_agency_id = ?', f.followAgencyId);
   if (f.variantId) w.add('EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.variant_id = ?)', f.variantId);

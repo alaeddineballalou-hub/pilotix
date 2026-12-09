@@ -13,7 +13,7 @@ import { tellDelegated } from './agencybell';
 import { cancelParcel, swapFees } from './delivery';
 import { addEvent, FollowInput, getOrder, listOrders, ListInput, REORDER_CODE_RE, reorderHash, reorderLinkOrder, setFollow, teamMembers, withClientScores } from './orders';
 import { agencyLead, agencyOf, agencyRowSql, andSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
-import { managerPicks, withFollowManagers } from './ordermanagers';
+import { managerPicks, managerTeam, withFollowManagers } from './ordermanagers';
 import { findOrders } from './sav';
 import { SWAP_FROM, writeSwap } from './swapwrite';
 import { applyTrust, DRIVER_CLAIMS } from './trust';
@@ -1825,6 +1825,8 @@ const ListSuivi = z.object({
   followAgentId: ListInput.shape.followAgentId,
   /** the parcels this agency follows (the seller's agency line of « Agent suivi ») */
   followAgencyId: ListInput.shape.followAgencyId,
+  /** « Agent manager » (the owner, 9 Dec 2026): the alerts this manager or anyone under him holds */
+  followManagerId: z.number().int().positive().optional(),
   productId: ListInput.shape.productId,
   variantId: ListInput.shape.variantId,
   companyId: ListInput.shape.companyId,
@@ -1858,8 +1860,9 @@ const SUIVI_DATE: Record<SuiviTab, ListInput['dateField']> = {
 };
 
 /** The filters chosen on the list, as orders.list reads them (the tab's own period stays unless a date is chosen). */
-function suiviFilters(i: z.infer<typeof ListSuivi>, base: Partial<ListInput>): Partial<ListInput> {
+function suiviFilters(i: z.infer<typeof ListSuivi>, base: Partial<ListInput>, team?: number[]): Partial<ListInput> {
   const out: Partial<ListInput> = {};
+  if (team) out.followAgentIds = team;
   for (const k of ['followAgentId', 'followAgencyId', 'productId', 'variantId', 'companyId', 'livreurId', 'wilayaId'] as const) if (i[k] !== undefined) (out as any)[k] = i[k];
   if (i.from || i.to) {
     out.dateField = SUIVI_DATE[i.tab];
@@ -2361,6 +2364,8 @@ export const suiviProcs = {
     // « Toutes / Non affectées / Affectées » on the alerts (the owner's ask, 25 Nov 2026), with its numbers: for the
     // owner, the agent managers and a confirmation agency's chiefs — never a suivi agent
     const boss = (i.tab === 'alertes' || i.tab === 'alertes_new' || i.tab === 'alertes_encours' || i.tab === 'erreurs') && (isShopManager(ctx.session) || agencyLead(ctx));
+    // « Agent manager »: his alerts and his whole team's (ordermanagers.ts)
+    const team = i.followManagerId ? await managerTeam(ctx, i.followManagerId) : undefined;
     const empty = { rows: [] as Order[], total: 0, page: 1, pageSize: i.pageSize ?? 50, extra: {} as Record<number, SuiviRowExtra & Partial<ClairExtra>>, assign: boss ? { free: 0, given: 0 } : null, buckets: null as Record<string, number> | null };
     // « Suivi · Clair »: the four lists of the alert bar, each with its counters over the whole list (search and filters
     // too), the line's last result, its counter, and the most urgent first
@@ -2386,7 +2391,7 @@ export const suiviProcs = {
                     : await swappableIds(ctx);
       if (!all.length) return { ...empty, buckets: zero };
       const tf = tabFilter(tab, ctx.now(), agencyOf(ctx) !== null && hasRole(ctx.session, 'suivi'));
-      const base: Partial<ListInput> = { ...tf, ...suiviFilters(i, tf), ids: all.slice(0, 500), q: i.q };
+      const base: Partial<ListInput> = { ...tf, ...suiviFilters(i, tf, team), ids: all.slice(0, 500), q: i.q };
       const who = (side: 'free' | 'given') => ({ followAgentId: side === 'free' ? ('none' as const) : ('any' as const) });
       const found = await listOrders(ctx, ListInput.parse({ ...base, ...(i.assigned ? who(i.assigned) : {}), page: 1, pageSize: 500 }), { queue: readQueue(ctx) });
       const count = async (side: 'free' | 'given') => (await listOrders(ctx, ListInput.parse({ ...base, ...who(side), page: 1, pageSize: 1 }), { queue: readQueue(ctx) })).total;
@@ -2428,7 +2433,7 @@ export const suiviProcs = {
     // (the new alerts, the ones in progress, Résolu and Swap: the Clair lists above)
     const ids = stuck ? [...stuck.keys()].slice(0, 500) : null;
     const tf = tabFilter(i.tab, ctx.now(), agencyOf(ctx) !== null && hasRole(ctx.session, 'suivi'));
-    const base: Partial<ListInput> = { ...tf, ...suiviFilters(i, tf), ...(ids ? { ids } : {}), q: i.q };
+    const base: Partial<ListInput> = { ...tf, ...suiviFilters(i, tf, team), ...(ids ? { ids } : {}), q: i.q };
     const who = (side: 'free' | 'given') => ({ followAgentId: side === 'free' ? ('none' as const) : ('any' as const) });
     const page = await listOrders(ctx, ListInput.parse({ ...base, ...(i.assigned ? who(i.assigned) : {}), page: i.page, pageSize: i.pageSize }), { queue: readQueue(ctx) });
     // the switch's numbers: this list (its search and filters, not its agent filter) with nobody on it / someone

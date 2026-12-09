@@ -238,7 +238,9 @@ export function PhoneCards({ rows, empty, onOpen, pick, showAgent, rowKey, edit,
                     {stages ? o.followStatus && <StageTag o={o} /> : o.confStatus === 'confirmed' && o.followStatus && <StatusBadge kind="follow" status={o.followStatus} sub={o.subStatus} />}
                     {o.attempts > 0 && dots === undefined && <small>{t('confirmation.focus.calls', { n: o.attempts })}</small>}
                     <RotateChip at={o.rotateAt} />
-                    {showAgent && <AgentTag name={who.conf(o)} agency={!!who.confAgency(o)} />}
+                    {/* « Agent manager » then the agent (the owner's design 1, 9 Dec 2026, « 5 »: on the phone too) */}
+                    {showAgent && !who.confAgency(o) && o.managerName && <ManagerTag name={o.managerName} />}
+                    {showAgent && (o.agentIsManager && !who.confAgency(o) ? <ToGiveTag /> : <AgentTag name={who.conf(o)} agency={!!who.confAgency(o)} />)}
                   </div>
                 </div>
                 {/* ticking: no call (or ✕) by mistake */}
@@ -262,6 +264,27 @@ export function AgentTag({ name, agency = false }: { name?: string | null; /** t
     <span className={`pxp-ag${name ? '' : ' free'}${agency ? ' is-agency' : ''}`}>
       <Icon name={agency ? 'briefcase' : 'user'} />
       <span>{name || t('confirmation.ph.free')}</span>
+    </span>
+  );
+}
+
+/** The order's agent manager, on a phone card (the owner's design 1, 9 Dec 2026): his name in Pilotix orange. */
+export function ManagerTag({ name }: { name: string }) {
+  return (
+    <span className="pxp-ag pxp-mgr" title={name}>
+      <Icon name="usercog" />
+      <span>{name}</span>
+    </span>
+  );
+}
+
+/** With its manager, not given to an agent yet: « à donner ». */
+export function ToGiveTag() {
+  const { t } = useTranslation();
+  return (
+    <span className="pxp-ag free">
+      <Icon name="user" />
+      <span>{t('confirmation.toGive')}</span>
     </span>
   );
 }

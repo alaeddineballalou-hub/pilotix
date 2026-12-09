@@ -9,7 +9,7 @@ import { getSetting, setSetting, type SettingsMap } from '../settings';
 import { addEvent, ConfInput, dueNowSql, getOrder, highestGridFee, holdOrder, lineGrids, ListInput, listOrders, setConf, teamMembers, triedSince, withClientScores } from './orders';
 import { landingSettings, onLandingConf } from './landingquery';
 import { agencyLead, agencyOf, andSql, chefTree, queueSql } from './agencyscope';
-import { managerPicks, withConfManagers } from './ordermanagers';
+import { managerPicks, managerTeam, withConfManagers } from './ordermanagers';
 import { HAS_GUIDE } from './guide';
 import { assignedProductIds } from './productscope';
 import { readMontage } from './montage';
@@ -255,6 +255,8 @@ const QueueInput = z.object({
   bucket: z.enum(['late', 'soon', 'ontime', 'now', 'later', 'postponed']).optional(),
   /** a team from the settings: its manager and its agents */
   teamId: z.string().max(40).optional(),
+  /** « Agent manager » (the owner, 9 Dec 2026): the orders this manager or anyone under him holds */
+  managerId: id.optional(),
   productId: id.optional(),
   variantId: id.optional(),
   channel: ListInput.shape.channel,
@@ -303,6 +305,13 @@ export function bucketOf(sub: 'nouvelles' | 'attente', o: { confStatus: string }
 
 /** The people of a team (its manager and agents); an unknown team matches nobody. */
 const teamAgents = (ctx: Ctx, teamId: string) => teamMembers(ctx.db, teamId);
+/** The people a list's « Équipe » and « Agent manager » filters keep (both: those in both), undefined: no such filter. */
+async function agentIdsOf(ctx: Ctx, i: { teamId?: string; managerId?: number }): Promise<number[] | undefined> {
+  const team = i.teamId ? await teamAgents(ctx, i.teamId) : undefined;
+  const mgr = i.managerId ? await managerTeam(ctx, i.managerId) : undefined;
+  if (team && mgr) return team.filter((x) => mgr.includes(x));
+  return team ?? mgr;
+}
 
 async function queueList(ctx: Ctx, i: z.infer<typeof QueueInput>) {
   const allowed = CONF_SUBS[i.sub] as readonly ConfStatus[];
@@ -335,7 +344,7 @@ async function queueList(ctx: Ctx, i: z.infer<typeof QueueInput>) {
     q: i.q,
     wilayaId: i.wilayaId,
     agentId: i.sub === 'livrees' && !ctx.session.isAdmin && !isManager(ctx) && !agencyLead(ctx) ? ctx.session.profile.id : i.agentId,
-    agentIds: i.teamId ? await teamAgents(ctx, i.teamId) : undefined,
+    agentIds: await agentIdsOf(ctx, i),
     confAgencyId: i.confAgencyId,
     productId: i.productId,
     variantId: i.variantId,

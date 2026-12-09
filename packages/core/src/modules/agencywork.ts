@@ -136,8 +136,8 @@ export async function sellerCall(name: string, ctx: Ctx, input: unknown, run: Ru
 /** The lists whose « Agent » filters name a person (« Tous les vendeurs »: the agency's person, filters.options' key). */
 const PERSON_FIELDS: Record<string, readonly string[]> = {
   'orders.list': ['agentId', 'followAgentId'],
-  'confirmation.list': ['agentId'],
-  'suivi.list': ['followAgentId'],
+  'confirmation.list': ['agentId', 'managerId'],
+  'suivi.list': ['followAgentId', 'followManagerId'],
   'sav.list': ['agentId'],
 };
 
