@@ -856,6 +856,63 @@ export const adsProcs = {
     );
     return { ok: true };
   }),
+  /**
+   * A product's videos (the owner, 9 Dec 2026: « when pressed a product it shows me all videos with its own statistique »):
+   * every ad whose page sells the product, in the ad sets this person sees (and the ad account picked), with where it runs
+   * (campaign › ad set) and its 4 rates over the period — Hook (3 s views ÷ impressions), Hold (ThruPlay ÷ 3 s views),
+   * LPV (landing page views ÷ clicks), Conversion (Pilotix's own orders from that ad ÷ landing page views; not Meta's
+   * purchases, which count fakes).
+   */
+  'ads.productAds': proc(['marketer'], z.object({ productId: z.number().int().positive(), from: Day, to: Day, accountId: AccountPick }), async (ctx, i) => {
+    const acc = (await pickAccount(ctx.db, i.accountId)).pick;
+    const sets = new Map((await visibleAdsets(ctx)).filter((s) => !acc || !s.accountId || s.accountId === acc).map((s) => [s.id, s]));
+    if (!sets.size) return { ads: [] };
+    const rows = await ctx.db.query(
+      `SELECT a.id, a.name, a.status, a.is_video, a.adset_id,
+              COALESCE(sum(d.impressions), 0)::bigint AS imp, COALESCE(sum(d.clicks), 0)::bigint AS clicks,
+              COALESCE(sum(d.lpv), 0)::bigint AS lpv, COALESCE(sum(d.video_3s), 0)::bigint AS v3,
+              COALESCE(sum(d.thruplays), 0)::bigint AS tp, COALESCE(sum(d.spend_cents), 0)::bigint AS cents
+         FROM ads a LEFT JOIN ad_daily d ON d.ad_id = a.id AND d.day BETWEEN $3 AND $4
+        WHERE a.adset_id = ANY($2)
+          -- its page sells the product; an ad whose page Pilotix does not know yet: its ad set sells the product
+          AND (a.link_product_id = $1 OR (a.link_product_id IS NULL AND a.link_group_id IS NULL AND a.adset_id = ANY($5)))
+        GROUP BY a.id, a.name, a.status, a.is_video, a.adset_id`,
+      [i.productId, [...sets.keys()], i.from, i.to, [...sets.values()].filter((x) => x.productIds.includes(i.productId)).map((x) => x.id)],
+    );
+    const ids = rows.map((r: any) => String(r.id));
+    const orders = new Map<string, number>(
+      ids.length
+        ? (
+            await ctx.db.query(
+              `SELECT o.utm->>'ad_id' AS ad, count(*)::int AS n FROM sales o
+                WHERE o.utm->>'ad_id' = ANY($1) AND o.conf_status <> 'duplicate' AND o.created_at >= $2 AND o.created_at < $3 GROUP BY 1`,
+              [ids, dayStart(i.from), dayStart(addDays(i.to, 1))],
+            )
+          ).map((r: any) => [String(r.ad), num(r.n)] as [string, number])
+        : [],
+    );
+    const ads = rows.map((r: any) => {
+      const s = sets.get(String(r.adset_id))!;
+      const [imp, clicks, lpv, v3, tp] = [num(r.imp), num(r.clicks), num(r.lpv), num(r.v3), num(r.tp)];
+      const n = orders.get(String(r.id)) ?? 0;
+      return {
+        id: String(r.id),
+        name: String(r.name),
+        status: (r.status as string | null) ?? null,
+        isVideo: !!r.is_video,
+        campaign: (s.campaign as string | null) ?? null,
+        adset: s.name as string,
+        spendCents: num(r.cents),
+        orders: n,
+        hook: r.is_video && imp ? div(v3, imp) : null,
+        hold: r.is_video && v3 ? div(tp, v3) : null,
+        lpvRate: div(lpv, clicks),
+        conv: div(n, lpv),
+      };
+    });
+    ads.sort((a, b) => b.spendCents - a.spendCents);
+    return { ads };
+  }),
   /** Ad set detail: Meta day by day and its ads (copies) with advice. */
   'ads.adset': proc(['marketer'], z.object({ id: z.string().min(1).max(40), from: Day, to: Day }), async (ctx, i) => {
     const s = (await visibleAdsets(ctx)).find((x) => x.id === i.id);

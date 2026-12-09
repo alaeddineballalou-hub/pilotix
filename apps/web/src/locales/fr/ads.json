@@ -239,5 +239,21 @@
   "fakeList_one": "{{count}} fake — {{name}}",
   "fakeList_other": "{{count}} fakes — {{name}}",
   "fakeMore": "et {{count}} de plus",
-  "fakeClose": "Fermer"
+  "fakeClose": "Fermer",
+  "videos": "Vidéos du produit",
+  "videosNote": "Chaque pub de ce produit, où elle tourne et ses 4 taux sur la période.",
+  "videosNone": "Aucune pub liée à ce produit sur cette période.",
+  "vColAd": "Vidéo",
+  "vColCampaign": "Campagne",
+  "vColAdset": "Ad set",
+  "vHook": "Hook",
+  "vHookTip": "Vues de 3 secondes ÷ impressions : la vidéo arrête-t-elle le pouce ?",
+  "vHold": "Hold",
+  "vHoldTip": "Vues complètes (ThruPlay) ÷ vues de 3 secondes : les gens restent-ils ?",
+  "vLpv": "LPV",
+  "vLpvTip": "Pages ouvertes ÷ clics : les clics arrivent-ils sur la page ?",
+  "vConv": "Conversion",
+  "vConvTip": "Commandes Pilotix de cette pub ÷ pages ouvertes (pas les « achats » de Meta, qui comptent les fakes).",
+  "vOrders_one": "{{count}} commande",
+  "vOrders_other": "{{count}} commandes"
 }
