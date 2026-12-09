@@ -21,6 +21,7 @@ import { Catalogue } from './Catalogue';
 import { featureIsOn } from '../../lib/features';
 import { PubHub } from './pilot/Hub';
 import { adStatusLabel } from './adStatus';
+import { freqText, freqTone, rateTone } from './videoRates';
 import '../confirmation/phone.css';
 import '../suivi/phone.css';
 import '../sav/phone.css';
@@ -232,7 +233,7 @@ function Pub() {
           <p className="pxv-help pxm-foot">{d.demo ? t('ads.demoTip') : ''}</p>
         </>
       )}
-      {prod !== null && <ProductPage id={prod} range={range} marketerId={marketerId} label={t(`mkph.when.${p}`)} onClose={() => setProd(null)} onAdset={setAdset} />}
+      {prod !== null && <ProductPage id={prod} range={range} marketerId={marketerId} accountId={accountId ?? 'all'} label={t(`mkph.when.${p}`)} onClose={() => setProd(null)} onAdset={setAdset} />}
       {adset && <AdsetPage a={adset} range={range} onClose={() => setAdset(null)} />}
     </>
   );
@@ -635,7 +636,7 @@ function AdsetList({ d, onOpen }: { d: Ov; onOpen: (a: Adset) => void }) {
 }
 
 // ---------------------------------------------------------------- one product, full screen
-function ProductPage({ id, range, marketerId, label, onClose, onAdset }: { id: number; range: { from: string; to: string }; marketerId: number | null; label: string; onClose: () => void; onAdset: (a: Adset) => void }) {
+function ProductPage({ id, range, marketerId, accountId, label, onClose, onAdset }: { id: number; range: { from: string; to: string }; marketerId: number | null; accountId: string; label: string; onClose: () => void; onAdset: (a: Adset) => void }) {
   const { t } = useTranslation();
   useFullScreen(onClose);
   const q = useRpc('ads.overview', { ...range, productId: id, marketerId });
@@ -677,11 +678,57 @@ function ProductPage({ id, range, marketerId, label, onClose, onAdset }: { id: n
               </section>
             )}
             <Dash d={d} prev={prev.data ?? null} label={label} onAdset={onAdset} product />
+            <PhoneVideos productId={id} range={range} accountId={accountId} />
             <AdsetList d={d} onOpen={onAdset} />
           </>
         )}
       </div>
     </div>
+  );
+}
+
+/** A product's videos on the phone (the computer's « Vidéos du produit »): one card per ad, its campaign › ad set, its rates. */
+function PhoneVideos({ productId, range, accountId }: { productId: number; range: { from: string; to: string }; accountId: string }) {
+  const { t } = useTranslation();
+  const q = useRpc('ads.productAds', { productId, ...range, accountId });
+  const ads = q.data?.ads ?? [];
+  if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
+  if (!ads.length) return null;
+  return (
+    <>
+      <div className="pxm-lbl">{t('ads.videos')} · {ads.length}</div>
+      {ads.map((a) => {
+        const cells: [string, string, string][] = [
+          [t('ads.vHook'), pct(a.hook), rateTone('hook', a.hook)],
+          [t('ads.vHold'), pct(a.hold), rateTone('hold', a.hold)],
+          [t('ads.vFreq'), freqText(a.frequency), freqTone(a.frequency)],
+          [t('ads.vLpv'), a.message ? '—' : pct(a.lpvRate), a.message ? '' : rateTone('lpvRate', a.lpvRate)],
+          [t('ads.vConv'), pct(a.conv, 1), rateTone('conv', a.conv)],
+          [t('ads.colQuality'), pct(a.quality), rateTone('quality', a.quality)],
+        ];
+        return (
+          <section key={a.id} className="pxs-sec pxm-vid">
+            <span className="pxm-vt">
+              <Icon name={a.isVideo ? 'play' : 'image'} />
+              <b>{a.name}</b>
+              {a.message && <span className="pxm-adv m">{t('ads.vMessage')}</span>}
+            </span>
+            <small className="pxm-vsrc">
+              {a.campaign || '—'} › {a.adset}
+            </small>
+            <span className="pxm-v6">
+              {cells.map(([l, v, c]) => (
+                <span key={l}>
+                  <small>{l}</small>
+                  <b className={`ltr ${c}`}>{v}</b>
+                </span>
+              ))}
+            </span>
+            <small className="pxm-vsrc">{a.message ? t('ads.vChats', { won: a.messagesWon, count: a.messages }) : t('ads.vOrders', { count: a.orders })}</small>
+          </section>
+        );
+      })}
+    </>
   );
 }
 
