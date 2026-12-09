@@ -269,11 +269,7 @@
     },
     "hookSeen": "Last call received: {{when}} · {{n}} today",
     "hookNever": "No call from {{name}} received since Pilotix counts them. Turn off then on again, and check {{name}}’s Webhooks page.",
-    "hookBadKey": "A call with a wrong key: {{when}}. Turn off then on again.",
-    "byHandHelp": "To see this webhook on {{name}}’s Webhooks page: add the address above there by hand (« Add Endpoint »), then press here. Pilotix deletes its hidden copy so {{name}} calls only once.",
-    "byHand": "Added in {{name}}: delete the hidden copy",
-    "byHandDone": "Kept on {{name}}’s Webhooks page: the hidden copy is deleted",
-    "byHandOn": "Kept by hand on {{name}}’s Webhooks page."
+    "hookBadKey": "A call with a wrong key: {{when}}. Turn off then on again."
   },
   "ph": {
     "tab": {

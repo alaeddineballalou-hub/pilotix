@@ -310,16 +310,6 @@ test('live statuses (webhook): turned on at ZR with a key; a call with the key r
   const c: any = (await call('delivery.companies', live, {}) as any[]).find((x: any) => x.id === zr);
   await call('delivery.saveCompany', live, { id: zr, name: c.name, kind: 'zr', active: true, settings: { base_url: 'https://api.zrexpress.app' }, secret: {} });
   assert.equal(((await call('delivery.companies', live, {})) as any[]).find((x: any) => x.id === zr).settings.webhook_id, 'hook-1');
-  // kept by hand in ZR's Webhooks page (9 Dec 2026): Pilotix deletes its own copy at ZR, keeps the key, ZR calls still work
-  const before = calls.filter((x) => x[0] === 'webhookOff').length;
-  await call('delivery.webhookByHand', live, { companyId: zr });
-  assert.equal(calls.filter((x) => x[0] === 'webhookOff').length, before + 1, 'its own copy deleted at ZR');
-  const hand: any = await call('delivery.zr', live, { companyId: zr });
-  assert.equal(hand.webhook.extId, 'manual');
-  assert.equal(hand.webhook.on, true);
-  assert.ok(String(hand.webhook.url).endsWith(`?key=${key}`), 'the address to keep in ZR, with its key');
-  const again: any = await call('delivery.hook', live, { companyId: zr, key, trackings: [String(tracking)], extIds: [] });
-  assert.equal(again.checked, 1);
 });
 
 test('payment request: another date, or withdrawn (preview)', async () => {
