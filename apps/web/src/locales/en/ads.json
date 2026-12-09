@@ -258,5 +258,9 @@
   "vOrders_other": "{{count}} orders",
   "vFreq": "Frequency",
   "vFreqTip": "Impressions ÷ people reached: how many times each person saw the ad. Above 2.2: people get tired of it.",
-  "vQualityTip": "Qualified leads ÷ leads, as in Confirmation › Statistics: no fake, competitor, duplicate, wrong number or « never answered ». Red under 90 %."
+  "vQualityTip": "Qualified leads ÷ leads, as in Confirmation › Statistics: no fake, competitor, duplicate, wrong number or « never answered ». Red under 90 %.",
+  "vChats_one": "{{won}} / {{count}} message",
+  "vChats_other": "{{won}} / {{count}} messages",
+  "vMessage": "Message",
+  "vMessageTip": "Message ad: it opens a chat, not a page. Conversion = chats that ordered ÷ chats started."
 }

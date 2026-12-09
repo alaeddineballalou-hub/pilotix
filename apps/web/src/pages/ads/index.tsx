@@ -598,10 +598,13 @@ function ProductVideos({ productId, from, to, accountId }: { productId: number; 
                   <td className={`num ${a.frequency === null ? '' : a.frequency < 2.2 ? 'ok' : a.frequency < 2.5 ? 'mid' : 'neg'}`} data-l={t('ads.vFreq')}>
                     {a.frequency === null ? '—' : a.frequency.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                   </td>
-                  <td className={`num ${tone('lpvRate', a.lpvRate)}`} data-l={t('ads.vLpv')}>{pct(a.lpvRate)}</td>
+                  <td className={`num ${tone('lpvRate', a.lpvRate)}`} data-l={t('ads.vLpv')} title={a.message ? t('ads.vMessageTip') : undefined}>
+                    {a.message ? '—' : pct(a.lpvRate)}
+                    {a.message && <small className="ad-cart">{t('ads.vMessage')}</small>}
+                  </td>
                   <td className={`num ${tone('conv', a.conv)}`} data-l={t('ads.vConv')}>
                     {pct(a.conv, 1)}
-                    <small className="ad-cart">{t('ads.vOrders', { count: a.orders })}</small>
+                    <small className="ad-cart">{a.message ? t('ads.vChats', { won: a.messagesWon, count: a.messages }) : t('ads.vOrders', { count: a.orders })}</small>
                   </td>
                   <td className={`num ${tone('quality', a.quality)}`} data-l={t('ads.colQuality')}>{pct(a.quality)}</td>
                 </tr>
