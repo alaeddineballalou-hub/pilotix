@@ -107,3 +107,39 @@ test('jobs belong to agencies only', async () => {
   await assert.rejects(call('agency.jobs.get', seller, {}));
   await assert.rejects(call('users.create', seller, { phone: tph(), name: 'Ali', email: 'ali@boutique.dz', password: PW, roles: ['confirmation'], job: 'confirmation' }), /agence/);
 });
+
+// the independent review (9 Dec 2026): every other path keeps the rules
+test('review: no back door around a Client manager’s one client or a job turned off', async () => {
+  const { t, A, chief, stores, adb } = await setup();
+  const cm: any = await call('users.create', chief, { phone: tph(), name: 'Sofiane', email: 'sofiane@closer.dz', password: PW, roles: ['agent_manager'], job: 'client_manager', sellers: [{ store: stores[0], products: null }] });
+  // Vendeurs › « Qui travaille pour ce vendeur »: taking his client away (0) or adding a second (2) is refused, nothing written
+  const links = (await t.platform.query('SELECT id, store_id FROM platform.agency_links WHERE agency_id = $1 ORDER BY id', [A])).map((r: any) => ({ id: Number(r.id), store: Number(r.store_id) }));
+  const sellersOf = async () => (await adb.query('SELECT agency_sellers FROM profiles WHERE id = $1', [cm.id]))[0].agency_sellers;
+  const before = JSON.stringify(await sellersOf());
+  await assert.rejects(call('agency.setAgents', chief, { id: links[0].id, people: [] }), /Sofiane est Client manager/);
+  await assert.rejects(call('agency.setAgents', chief, { id: links[1].id, people: [cm.id] }), /Sofiane est Client manager/);
+  assert.equal(JSON.stringify(await sellersOf()), before);
+
+  // a job turned off: roles sent without a job do not bring it back, nor does opening a closed holder again
+  const sav: any = await call('users.create', chief, { phone: tph(), name: 'Hichem', email: 'hichem2@closer.dz', password: PW, roles: ['sav'], job: 'sav' });
+  await call('users.update', chief, { id: sav.id, active: false });
+  await call('agency.jobs.turn', chief, { job: 'sav', on: false });
+  await assert.rejects(call('users.create', chief, { phone: tph(), name: 'Lina', email: 'lina2@closer.dz', password: PW, roles: ['sav'] }), /désactivé/);
+  await assert.rejects(call('users.update', chief, { id: sav.id, active: true }), /désactivé/);
+  // given another job, he opens again
+  await call('users.update', chief, { id: sav.id, active: true, job: 'reclamation' });
+
+  // a holder of a job turned off since still saves his form (the same job is sent back)
+  const rec: any = await call('users.create', chief, { phone: tph(), name: 'Sara', email: 'sara2@closer.dz', password: PW, roles: ['sav'], job: 'reclamation' });
+  await call('agency.jobs.turn', chief, { job: 'reclamation', on: true });
+  const { attachProfile } = await import('../platform');
+  const schema = (await loadShop(t, { id: A }))!.schema;
+  // nobody may turn off a job two people hold; the holders still save
+  await assert.rejects(call('agency.jobs.turn', chief, { job: 'reclamation', on: false }), /Hichem|Sara/);
+  await call('users.update', chief, { id: rec.id, name: 'Sara B', job: 'reclamation' });
+
+  // an agent reads no pyramid
+  await attachProfile(t, schema, rec.id);
+  const sara = await as(t, A, 'sara2@closer.dz', PW);
+  await assert.rejects(call('agency.jobs.get', sara, {}));
+});

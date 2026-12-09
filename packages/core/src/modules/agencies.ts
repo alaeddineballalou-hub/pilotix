@@ -48,6 +48,7 @@ import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
 import { can } from './rights';
 import { cleanPrices } from '../platform/shops';
 import { agencyOf, sellersOrNull } from './agencyscope';
+import { keepOneClient } from './agencyjobs';
 import { contractBill, contractTerms, decideTerms } from './planledger';
 import { sellerBonusTerms } from './bonusrules';
 import { marketerMonth } from './marketers';
@@ -860,13 +861,19 @@ export const agencyProcs = {
     if ([...want].some((pid) => !people.some((p) => p.id === pid))) throw bad('Personne introuvable dans votre équipe (ou compte désactivé)');
     // « every seller » becomes the list of the sellers of today, without this one
     const open = (await t.platform.query(`SELECT store_id FROM platform.agency_links WHERE agency_id = $1 AND status IN ('pending', 'active') ORDER BY id`, [id])).map((r: any) => num(r.store_id));
+    const changes: { id: number; next: AgencySellerWork[] }[] = [];
     for (const p of people) {
       const has = workFor(p, store);
       if (want.has(p.id) === !!has) continue;
       const cur: AgencySellerWork[] = p.sellers ?? open.map((s) => ({ store: s, products: null }));
       const next = want.has(p.id) ? [...cur.filter((w) => w.store !== store), { store, products: null }] : cur.filter((w) => w.store !== store);
-      await ctx.db.query('UPDATE profiles SET agency_sellers = $2 WHERE id = $1', [p.id, JSON.stringify(next)]);
-      await tellAgency(ctx, id, 'access', '#/dashboard', { people: [p.id] });
+      // a Client manager keeps exactly one client (agencyjobs.ts): checked for everyone before anything is written
+      await keepOneClient(ctx, p.id, p.roles, next, p.name);
+      changes.push({ id: p.id, next });
+    }
+    for (const c of changes) {
+      await ctx.db.query('UPDATE profiles SET agency_sellers = $2 WHERE id = $1', [c.id, JSON.stringify(c.next)]);
+      await tellAgency(ctx, id, 'access', '#/dashboard', { people: [c.id] });
     }
     return { ok: true, problems: await syncLink(t, L.info.id) };
   }),

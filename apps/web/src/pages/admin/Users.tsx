@@ -585,6 +585,9 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
   const [jobPick, setJobPick] = useState<JobPick | null | undefined>(undefined);
   const job: JobPick | null = jobPick !== undefined ? jobPick : savedJob;
   const pickJob = (v: JobPick) => {
+    // leaving Client manager: his one client is not kept (the new job works for its own sellers)
+    if (job === 'client_manager' && v !== 'client_manager') setSellers(null);
+    if (v === 'client_manager' && sellers?.length !== 1) setSellers(null);
     setJobPick(v);
     setRoles(rolesOfPick(v));
   };

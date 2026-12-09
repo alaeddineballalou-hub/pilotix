@@ -6,7 +6,7 @@ import { Db, isoOrNull, num, numOrNull } from '../db';
 import { AppError, bad, Ctx, forbidden, makeSession, notFound, proc } from '../rpc';
 import { can, giveCustomRole, personHas, rightsApply, ROLE_FR, sessionWithRights, setPersonTicks } from './rights';
 import { idsOrNull, sellersOrNull } from './agencyscope';
-import { keepOneClient, rolesForJob, writeJob } from './agencyjobs';
+import { keepOneClient, needOpenJob, needOpenToReopen, rolesForJob, writeJob } from './agencyjobs';
 
 export const toProfile = (r: any): Profile => ({
   id: num(r.id),
@@ -454,6 +454,7 @@ export const usersProcs = {
     await needUserManager(ctx);
     // an agency's job sets the one role the server checks for this person
     if (b.job) b = { ...b, roles: await rolesForJob(ctx, b.job, b.sellers, null) };
+    else await needOpenJob(ctx, b.roles);
     // never a password guessed in a few tries (shared/passwords.ts)
     const weak = passwordProblem(b.password);
     if (weak) throw bad(weak);
@@ -490,10 +491,12 @@ export const usersProcs = {
   'users.update': proc(null, NewUser.partial().extend({ id: z.number().int().positive(), active: z.boolean().optional() }), async (ctx, b) => {
     await needCanEdit(ctx, b.id);
     // an agency's job sets the one role the server checks for this person (a Client manager: one client)
-    if (b.job) {
-      const had = sellersOrNull((await ctx.db.query('SELECT agency_sellers FROM profiles WHERE id = $1', [b.id]))[0]?.agency_sellers);
-      b = { ...b, roles: await rolesForJob(ctx, b.job, b.sellers, had) };
-    }
+    const was = (await ctx.db.query('SELECT agency_sellers, roles, active FROM profiles WHERE id = $1', [b.id]))[0];
+    const person = { id: b.id, roles: (was?.roles ?? []) as string[] };
+    if (b.job) b = { ...b, roles: await rolesForJob(ctx, b.job, b.sellers, sellersOrNull(was?.agency_sellers), person) };
+    else if (b.roles !== undefined) await needOpenJob(ctx, b.roles, person);
+    // opened again: only with a job still open here
+    if (!b.job && b.active === true && was && !was.active) await needOpenToReopen(ctx, b.id, b.roles ?? person.roles);
     const weak = b.password ? passwordProblem(b.password) : null;
     if (weak) throw bad(weak);
     if ((await ctx.db.query('SELECT 1 FROM profiles WHERE id = $1 AND agency_id IS NOT NULL', [b.id])).length)
