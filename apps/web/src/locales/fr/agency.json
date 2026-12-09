@@ -862,13 +862,14 @@
     "field": "Poste",
     "fieldHint": "Le poste décide de ce que la personne voit et fait dans Pilotix.",
     "admin": "Administrateur (tous les droits)",
-    "oneClient": "Un Client manager travaille pour un seul client : choisissez-en exactement un ci-dessous.",
+    "oneClient": "Un Client manager travaille pour un seul client.",
     "clientFrom": "Client de {{name}} (son Client manager) : repris automatiquement.",
     "pyramid": "Votre pyramide",
     "pyramidHelp": "Qui est le chef de qui. Changez le chef d’une personne dans sa fiche.",
     "noBoss": "Sans chef",
     "open": "Ouvrir",
     "close": "Fermer",
-    "nobody": "Personne pour l’instant"
+    "nobody": "Personne pour l’instant",
+    "client": "Client"
   }
 }

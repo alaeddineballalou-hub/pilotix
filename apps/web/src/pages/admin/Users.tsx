@@ -142,6 +142,25 @@ export function UsersPage({ sub, rest, agency }: { sub?: string; rest?: string[]
   );
 }
 
+/** A Client manager's one client (agency jobs): a single choice, never « every seller ». */
+function ClientField({ value, onChange }: { value: AgencySellerWork[] | null; onChange: (v: AgencySellerWork[] | null) => void }) {
+  const tp = useTp();
+  const choices = useRpc('agency.sellerChoices', {}, { staleTime: 60_000 });
+  const cur = value?.length === 1 ? value[0].store : '';
+  return (
+    <Field label={tp('jobs.client')} hint={tp('jobs.oneClient')}>
+      <select value={cur} required onChange={(e) => onChange(e.target.value ? [{ store: Number(e.target.value), products: null }] : null)}>
+        <option value="">…</option>
+        {(choices.data ?? []).map((c) => (
+          <option key={c.store.id} value={c.store.id}>
+            {c.store.name}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
 /** Équipe › Personnes of a confirmation agency: the pyramid above the list (Jobs.tsx). */
 function TeamPyramid({ onEdit }: { onEdit: (u: Profile) => void }) {
   const q = useRpc('users.list', {});
@@ -778,8 +797,9 @@ function UserForm({ user, role, onClose, agency }: { user: Profile | null; role:
           </Field>
         )}
         {teamHere && <TeamField userId={user?.id ?? null} chef={roles.includes('agent_manager')} value={team} onChange={setTeam} />}
-        {jobsHere && job === 'client_manager' && <p className="muted small">{tp('jobs.oneClient')}</p>}
-        {clientOf && clientMgr ? (
+        {jobsHere && job === 'client_manager' ? (
+          <ClientField value={sellers} onChange={setSellers} />
+        ) : clientOf && clientMgr ? (
           <p className="muted small">{tp('jobs.clientFrom', { name: clientMgr.name })}</p>
         ) : (
           agency && <SellersField value={sellers} onChange={setSellers} />

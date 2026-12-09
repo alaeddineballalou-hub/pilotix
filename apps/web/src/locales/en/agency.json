@@ -862,13 +862,14 @@
     "field": "Job",
     "fieldHint": "The job decides what the person sees and does in Pilotix.",
     "admin": "Administrator (all rights)",
-    "oneClient": "A client manager works for one client only: pick exactly one below.",
+    "oneClient": "A client manager works for one client only.",
     "clientFrom": "Client of {{name}} (their client manager): filled in automatically.",
     "pyramid": "Your pyramid",
     "pyramidHelp": "Who is whose boss. Change a person’s boss in their form.",
     "noBoss": "No boss",
     "open": "Open",
     "close": "Close",
-    "nobody": "Nobody yet"
+    "nobody": "Nobody yet",
+    "client": "Client"
   }
 }
