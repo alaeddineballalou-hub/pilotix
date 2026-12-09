@@ -93,7 +93,8 @@ export const managementPlanProcs = {
     const setup = await jobSetup(ctx.db);
     return ctx.db.tx(async db => {
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`role-plans:${ctx.shop!.id}`]);
-      const have = new Set((await db.query(`SELECT configuration FROM management_payment_plans WHERE kind = 'agent' AND active`)).map((r: any) => agentPlanTask(json(r.configuration))));
+      // any plan of the job, archived too: one the admin archived is not made again
+      const have = new Set((await db.query(`SELECT configuration FROM management_payment_plans WHERE kind = 'agent'`)).map((r: any) => agentPlanTask(json(r.configuration))));
       let made = 0;
       for (const job of AGENCY_JOBS) {
         const task = payTasksOfJob(job)[0];
@@ -161,6 +162,8 @@ export const managementPlanProcs = {
       if (i.targetKind === 'agent' && config) {
         validPlan(config, 'agent');
         const task = agentPlanTask(config);
+        // the agency's own jobs are paid by Paie (pay.ts) only, never here too (a salary would be paid twice)
+        if ((AGENCY_ONLY as readonly string[]).includes(task)) throw bad('Donnez ce plan dans la fiche de la personne (Utilisateurs)');
         const role = PAY_TASK_ROLE[task] as Role;
         if (!expandRoles(target.roles).includes(role)) throw bad(`Ce plan de ${task} nécessite un agent avec le rôle ${role}`);
         config.agentTask = task;

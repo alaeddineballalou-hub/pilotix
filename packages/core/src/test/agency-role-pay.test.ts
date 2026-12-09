@@ -155,6 +155,24 @@ test('pay jobs: one plan made for each open job, the Directeur, Client manager, 
     assert.deepEqual(await earned(sav.id), [['sav', 'o', 40]]);
     // Nora: her own confirmations (2 × 100)
     assert.deepEqual(await earned(nora.id), [['confirmation', 'o', 100], ['confirmation', 'o', 100]]);
+
+    // review fixes (9 Dec 2026):
+    // an order whose fault was the Confirmation's (no_conf_pay) pays no Directeur either
+    await sellers[1].db.query('UPDATE orders SET no_conf_pay = true WHERE id = $1', [o3]);
+    assert.equal((await earned(dir.id)).length, 2);
+    // another agency's parcel never pays this agency's SAV agent, even saved by him
+    await sellers[0].db.query('UPDATE orders SET conf_agency_id = NULL, follow_agency_id = NULL WHERE id = $1', [o2]);
+    assert.deepEqual(await earned(sav.id), []);
+    await sellers[0].db.query('UPDATE orders SET conf_agency_id = $2, follow_agency_id = $2 WHERE id = $1', [o2, A]);
+    // a job change ends the old job's plan: the Directeur moved to SAV is no longer paid as Directeur
+    clock += M;
+    await rpc(chief, 'users.update', { id: dir.id, job: 'sav', plans: [{ task: 'sav', planId: byTask.get('sav').id }] });
+    const last = async (task: string) => (await chief.db.query('SELECT configuration FROM pay_plan_terms WHERE profile_id = $1 AND task = $2 ORDER BY effective_at DESC, id DESC LIMIT 1', [dir.id, task]))[0];
+    assert.equal((await last('directeur')).configuration, null, 'his Directeur plan stopped');
+    assert.ok((await last('sav')).configuration, 'his SAV plan started');
+    // a plan the admin archived is not made again
+    await rpc(chief, 'management.planArchive', { id: byTask.get('reclamation')?.id ?? (await rpc(chief, 'management.plans')).plans.find((x: any) => x.configuration.agentTask === 'reclamation').id });
+    assert.equal((await rpc(chief, 'management.rolePlans')).made, 0);
   } finally {
     await pg.close();
   }
