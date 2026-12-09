@@ -297,6 +297,11 @@ test('an agency: signs up, checked by Pilotix, works for a store on the products
   assert.deepEqual(((await call('confirmation.list', n, { sub: 'nouvelles' })) as any).rows.map((o: any) => o.id), []);
   assert.equal(((await call('orders.next', n, {})) as any).id, null);
   await assert.rejects(call('orders.get', n, { id: o1.id }), /ne vous est pas donnée/);
+  // the « Doublon » window (9 Dec 2026): the agency's chief opens it on the agency's own orders, never on others
+  const c: Ctx = { ...chief, seller: shop.id };
+  assert.equal(((await call('orders.twins', c, { id: o1.id })) as any).order.id, o1.id);
+  await assert.rejects(call('orders.twins', c, { id: o2.id }), /agence/);
+  await assert.rejects(call('orders.twins', n, { id: o1.id }), /ne vous est pas donnée/);
   const noraHere = Number((await shop.db.query(`SELECT id FROM profiles WHERE email = 'nora@agence.dz'`))[0].id);
   await assert.rejects(call('orders.assignAgent', admin, { ids: [o1.id], agentId: noraHere }), /équipe qui gère la confirmation/);
   // the seller's « Désassigner » leaves the agency's order with it (he takes it back by giving it to one of his people)

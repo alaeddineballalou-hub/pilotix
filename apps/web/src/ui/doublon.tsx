@@ -2,6 +2,7 @@ import { CONF_CONFIRMED, type ConfStatus } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rpc } from '../lib/backend';
+import { ambientSeller, type Seller, useScope } from '../lib/seller';
 import { da, dateTime, wilayaName } from '../lib/format';
 import { askRisk } from './clientScore';
 import { Icon } from './kit';
@@ -16,8 +17,10 @@ import './doublon.css';
 // not, its steps with dates) and the agent, after asking the client, either cancels this one or confirms it (both go on).
 
 /** what an order carries (lists, orders.get) */
-type DupOrder = { id: number; ref: string; possibleDuplicate?: boolean; clientScore?: Parameters<typeof askRisk>[0]['clientScore'] };
-let asking: { o: DupOrder; resolve: (done: boolean) => void } | null = null;
+type DupOrder = { id: number; ref: string; possibleDuplicate?: boolean; seller?: { id: number } | null; clientScore?: Parameters<typeof askRisk>[0]['clientScore'] };
+// `seller`: in a partner's space, the store this order belongs to (9 Dec 2026: the agency's people got « Pas dans
+// l'espace d'une agence » because the window asked without it)
+let asking: { o: DupOrder; seller: Seller | undefined; resolve: (done: boolean) => void } | null = null;
 const listeners = new Set<() => void>();
 const ping = () => listeners.forEach((f) => f());
 
@@ -25,17 +28,20 @@ const ping = () => listeners.forEach((f) => f());
  * Opens the window for an order with the badge. Resolves true once the agent chose and Pilotix saved it (confirmed,
  * kept both, or cancelled as « Doublon »), false when he closed it. Resolves false at once for an order without twins.
  */
-export function askDoublon(o: DupOrder): Promise<boolean> {
+export function askDoublon(o: DupOrder, scope?: Seller | null): Promise<boolean> {
   if (!o.possibleDuplicate) return Promise.resolve(false);
+  // the order's own store first (« Tous les vendeurs »), else the seller of the part of the screen it was opened from
+  const at = scope ?? ambientSeller();
+  const seller = o.seller?.id ?? (at === 'all' ? undefined : at);
   return new Promise((resolve) => {
     asking?.resolve(false);
-    asking = { o, resolve };
+    asking = { o, seller, resolve };
     ping();
   });
 }
 
 type Twins = Awaited<ReturnType<typeof loadTwins>>;
-const loadTwins = (id: number) => rpc('orders.twins', { id });
+const loadTwins = (id: number, seller?: Seller) => rpc('orders.twins', { id }, seller);
 type Row = Twins['order'];
 
 const productsOf = (r: Row) => r.items.map((i) => `${i.name}${i.variantTitle ? ` · ${i.variantTitle}` : ''} ×${i.qty}`).join(', ') || '—';
@@ -70,7 +76,7 @@ export function DoublonHost() {
     let live = true;
     setData(null);
     setErr(null);
-    loadTwins(cur.o.id).then((d) => live && setData(d), (e) => live && setErr(e.message));
+    loadTwins(cur.o.id, cur.seller).then((d) => live && setData(d), (e) => live && setErr(e.message));
     const k = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
@@ -106,9 +112,9 @@ export function DoublonHost() {
     }
   };
   const confirmAs = (dup: 'doublon' | 'both') =>
-    act(() => rpc('orders.setConf', { ids: [cur.o.id], status: 'confirmed', dup }), t(dup === 'doublon' ? 'confirmation.dupw.doneDoublon' : 'confirmation.dupw.doneBoth', { ref: cur.o.ref }), true);
+    act(() => rpc('orders.setConf', { ids: [cur.o.id], status: 'confirmed', dup }, cur.seller), t(dup === 'doublon' ? 'confirmation.dupw.doneDoublon' : 'confirmation.dupw.doneBoth', { ref: cur.o.ref }), true);
   const confirmThis = () => confirmAs('both');
-  const cancelThis = () => act(() => rpc('orders.setConf', { ids: [cur.o.id], status: 'duplicate' }), t('confirmation.dupw.doneCancel', { ref: cur.o.ref }));
+  const cancelThis = () => act(() => rpc('orders.setConf', { ids: [cur.o.id], status: 'duplicate' }, cur.seller), t('confirmation.dupw.doneCancel', { ref: cur.o.ref }));
 
   const lines: { k: string; v: (r: Row) => string; diff?: boolean }[] = [
     { k: 'team', v: (r) => (r.id === me?.id ? t('confirmation.dupw.thisOne') : r.mine ? t('confirmation.dupw.you') : t('confirmation.dupw.other')) },
@@ -259,13 +265,14 @@ function Where({ r }: { r: Row }) {
 
 /** The badge itself: a button that opens the window (everywhere the badge shows). */
 export function DoublonFlag({ o, label, after }: { o: DupOrder; label: string; after?: () => void }) {
+  const scope = useScope();
   return (
     <button
       type="button"
       className="flag dup dup-btn"
       onClick={(e) => {
         e.stopPropagation();
-        askDoublon(o).then((ok) => ok && after?.());
+        askDoublon(o, scope).then((ok) => ok && after?.());
       }}
     >
       {label}
