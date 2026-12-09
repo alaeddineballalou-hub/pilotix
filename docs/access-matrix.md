@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-918 actions: 109 for every logged-in person, 274 for the administrator only, 535 for some roles; 423 ask a right.
+919 actions: 109 for every logged-in person, 274 for the administrator only, 536 for some roles; 424 ask a right.
 
 ## Actions
 
@@ -101,6 +101,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `ads.pilot.run` |  |  |  |  |  |  |  |  |  | `tab:marketing/publicite` |
 | `ads.pilot.save` | ✓ |  |  |  |  |  |  |  |  | `tab:marketing/publicite` and `act:ads.owner` |
 | `ads.pilot.state` | ✓ |  |  |  |  |  | ✓ |  |  | `tab:marketing/publicite` |
+| `ads.productAds` | ✓ |  |  |  |  |  | ✓ |  |  | `tab:marketing/publicite` |
 | `ads.report.where` | ✓ |  |  |  |  |  | ✓ |  |  | `tab:marketing/publicite` |
 | `ads.setFx` | ✓ |  |  |  |  |  |  |  |  | `tab:marketing/publicite` and `act:ads.owner` |
 | `ads.setMarketer` | ✓ |  |  |  |  |  |  |  |  | `tab:marketing/publicite` and `act:ads.owner` |

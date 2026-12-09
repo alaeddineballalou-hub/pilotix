@@ -30,7 +30,8 @@ test('a product’s videos: its ads only, with campaign, ad set and the 4 rates'
   await db.query(`UPDATE orders SET conf_status = 'fake' WHERE id = $1`, [ids[1]]);
   const owner = await as(EMAILS.vendeur);
   const r: any = await call('ads.productAds', owner, { productId: pid, from: '2026-12-01', to: '2026-12-02', accountId: 'all' });
-  const names = r.ads.map((a: any) => a.name).sort();
+  // (the demo data has its own ads on this product too: only this test's three ads are looked at)
+  const names = r.ads.filter((a: any) => String(a.id).startsWith('t-ad')).map((a: any) => a.name).sort();
   // its own ad, and the ad whose page is not known yet (its ad set sells the product); never another product's ad
   assert.deepEqual(names, ['Page inconnue', 'Vidéo maman']);
   const a = r.ads.find((x: any) => x.id === 't-ad1');
