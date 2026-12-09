@@ -258,5 +258,5 @@
   "vOrders_other": "{{count}} orders",
   "vFreq": "Frequency",
   "vFreqTip": "Impressions ÷ people reached: how many times each person saw the ad. Above 2.2: people get tired of it.",
-  "vQualityTip": "Orders from this ad that are not fakes ÷ all its orders."
+  "vQualityTip": "Qualified leads ÷ leads, as in Confirmation › Statistics: no fake, competitor, duplicate, wrong number or « never answered ». Red under 90 %."
 }

@@ -882,19 +882,30 @@ export const adsProcs = {
       [i.productId, [...sets.keys()], i.from, i.to, [...sets.values()].filter((x) => x.productIds.includes(i.productId)).map((x) => x.id)],
     );
     const ids = rows.map((r: any) => String(r.id));
-    // the orders that came from each ad: how many, and how many were fakes (« Qualité » as in the products table)
-    const orders = new Map<string, { n: number; att: number }>();
-    if (ids.length)
-      for (const o of await moneyRows(ctx.db, `o.utm->>'ad_id' = ANY($1) AND o.created_at >= $2 AND o.created_at < $3`, [ids, dayStart(i.from), dayStart(addDays(i.to, 1))], `, o.utm->>'ad_id' AS ad`)) {
-        const k = String(o.ad);
-        const c = orders.get(k) ?? orders.set(k, { n: 0, att: 0 }).get(k)!;
+    // the orders that came from each ad (duplicates left out) and its lead quality, the Confirmation statistics' own rule
+    // (the owner, 9 Dec 2026: « it comes from my team statistique lead qualifié / lead »): qualified = confirmed, refused
+    // by a real client or still to call — never a fake, a competitor, a wrong number, « never answered » or a duplicate
+    const orders = new Map<string, { n: number; leads: number; qualified: number }>();
+    if (ids.length) {
+      const span = [ids, dayStart(i.from), dayStart(addDays(i.to, 1))];
+      const of = (k: string) => orders.get(k) ?? orders.set(k, { n: 0, leads: 0, qualified: 0 }).get(k)!;
+      for (const o of await moneyRows(ctx.db, `o.utm->>'ad_id' = ANY($1) AND o.created_at >= $2 AND o.created_at < $3`, span, `, o.utm->>'ad_id' AS ad`)) {
+        const c = of(String(o.ad));
         c.n++;
-        if (leadOf(String(o.conf_status), o.conf_note ?? null) === 'attack') c.att++;
+        c.leads++;
+        if (['confirmed', 'refused', 'pending'].includes(leadOf(String(o.conf_status), o.conf_note ?? null))) c.qualified++;
       }
+      for (const r of await ctx.db.query(
+        `SELECT o.utm->>'ad_id' AS ad, count(*)::int AS n FROM sales o
+          WHERE o.utm->>'ad_id' = ANY($1) AND o.created_at >= $2 AND o.created_at < $3 AND o.conf_status = 'duplicate' GROUP BY 1`,
+        span,
+      ))
+        of(String(r.ad)).leads += num(r.n);
+    }
     const ads = rows.map((r: any) => {
       const s = sets.get(String(r.adset_id))!;
       const [imp, clicks, lpv, v3, tp, reach] = [num(r.imp), num(r.clicks), num(r.lpv), num(r.v3), num(r.tp), num(r.reach)];
-      const { n, att } = orders.get(String(r.id)) ?? { n: 0, att: 0 };
+      const { n, leads, qualified } = orders.get(String(r.id)) ?? { n: 0, leads: 0, qualified: 0 };
       return {
         id: String(r.id),
         name: String(r.name),
@@ -909,7 +920,7 @@ export const adsProcs = {
         hook: r.is_video && reach ? div(v3, reach) : null,
         hold: r.is_video && v3 ? div(tp, v3) : null,
         frequency: div(imp, reach),
-        quality: div(n - att, n),
+        quality: div(qualified, leads),
         lpvRate: div(lpv, clicks),
         conv: div(n, lpv),
       };
