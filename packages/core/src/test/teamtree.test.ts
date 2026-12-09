@@ -117,10 +117,6 @@ test('a manager sees his chefs’ agents; a chef only his own; a chef places onl
   await boss.db.query(`UPDATE orders SET conf_status = 'to_check', attempts = 1 WHERE id = $1`, [oChk]);
   await call('orders.assignAgent', kc, { ids: [oChk], agentId: L, asNew: true });
   assert.deepEqual(Object.values((await boss.db.query('SELECT conf_status, attempts::int AS a FROM orders WHERE id = $1', [oChk]))[0]), ['to_check', 0]);
-  // someone is on it (on a call): the chef waits, only the owner takes it (the owner, 9 Dec 2026)
-  await boss.db.query(`UPDATE orders SET locked_by = $2, locked_until = now() + interval '10 minutes' WHERE id = $1`, [oChk, L]);
-  await assert.rejects(call('orders.assignAgent', kc, { ids: [oChk], agentId: S, asNew: true }), /Lina est sur/);
-  await call('orders.assignAgent', boss, { ids: [oChk], agentId: S, asNew: true });
   // by its number, a chef never reaches another team's order in Confirmation: open, status, hold, edit (9 Dec 2026)
   await assert.rejects(call('orders.get', kc, { id: oN }), /pas à votre équipe/);
   await assert.rejects(call('orders.setConf', kc, { ids: [oN], status: 'busy' }), /pas à votre équipe/);

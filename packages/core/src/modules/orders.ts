@@ -2997,8 +2997,7 @@ export const ordersProcs = {
         if (!target || numOrNull(target.agency_id) !== agency) throw forbidden('L’affectation est réservée à l’équipe qui gère la confirmation');
       }
       for (const oid of ids) {
-        const cur = (await tx.query(`SELECT o.ref, o.agent_id, o.shipped_at, o.conf_agency_id, o.conf_status, o.locked_by, p.name AS holder
-          FROM orders o LEFT JOIN profiles p ON p.id = o.locked_by AND o.locked_until > now() WHERE o.id=$1 FOR UPDATE OF o`, [oid]))[0];
+        const cur = (await tx.query('SELECT ref, agent_id, shipped_at, conf_agency_id, conf_status FROM orders WHERE id=$1 FOR UPDATE', [oid]))[0];
         if (!cur) continue;
         if (numOrNull(cur.conf_agency_id) !== agency) {
           if (!takesBack || cur.conf_agency_id == null) throw forbidden('L’affectation est réservée à l’équipe qui gère la confirmation');
@@ -3016,9 +3015,6 @@ export const ordersProcs = {
         if (cur.shipped_at && !ctx.session.isAdmin) throw bad(`${cur.ref} est déjà partie : seul l’administrateur change son agent`);
         // « Envoyer comme nouvelle »: only an order still being confirmed (« En cours ») starts again from zero
         if (asNew && (!(CONF_TODO as string[]).includes(cur.conf_status) || cur.shipped_at)) throw bad(`${cur.ref} n’est plus en confirmation : elle ne peut pas repartir comme nouvelle`);
-        // someone has it open (on a call): only the owner takes it from him (the owner, 9 Dec 2026)
-        if (asNew && cur.holder && num(cur.locked_by) !== ctx.session.profile.id && !isShopOwner(ctx.session))
-          throw bad(`${cur.holder} est sur ${cur.ref} : attendez qu’il termine`);
         await tx.query('UPDATE orders SET agent_id=$2, assigned_at = CASE WHEN $2::bigint IS NULL THEN NULL ELSE now() END, updated_at=now() WHERE id=$1', [oid, agentId]);
         await addEvent(tx, oid, ctx.session.profile.id, 'assign', cur.agent_id ? String(cur.agent_id) : null, agentId ? String(agentId) : null, asNew ? 'Envoyée comme nouvelle' : null, asNew ? { asNew: true } : undefined);
         if (asNew) {
