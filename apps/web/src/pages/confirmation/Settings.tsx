@@ -12,7 +12,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { Loading } from '../../ui/kit';
 import { Fold, SettingsPage } from '../../ui/PageSettings';
-import { Affectation } from '../admin/Affectation';
+import { Affectation, ChefAffectation } from '../admin/Affectation';
 import { CallsForm, Statuts } from '../admin/Statuts';
 import { CustomerMessagesCard } from '../admin/CustomerMessages';
 import { NotificationsCfg } from '../admin/Notifications';
@@ -52,6 +52,12 @@ export function ConfSettings() {
       {affect && (
         <Fold id="qui" icon="users" title={t('confirmation.cfg.qui.t')} desc={t('confirmation.cfg.qui.d')} state={mode ? t(`admin.aa.mode.${mode}`) : null}>
           <Affectation areas={['conf']} embedded />
+        </Fold>
+      )}
+      {/* a chef d'équipe: how the orders he gets go to his team (the owner, 9 Dec 2026) */}
+      {session?.roles.includes('agent_manager') && (
+        <Fold id="equipe" icon="users" title={t('admin.aa.chefTitle')} desc={t('admin.aa.chefDesc')} state={null}>
+          <ChefAffectation />
         </Fold>
       )}
       {admin && (

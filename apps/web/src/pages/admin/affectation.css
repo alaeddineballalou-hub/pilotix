@@ -77,3 +77,6 @@
   .aa-rot .pf-row:has(select) > .pf-text { flex: 1 1 100%; }
   .aa-rot-sel { width: 100% !important; }
 }
+/* a chef d'équipe's own split (Confirmation › Réglages › « Affectation de mon équipe ») */
+.aa-chef .aa-note { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
+.aa-chef .aa-save { display: flex; justify-content: flex-end; margin-top: 12px; }

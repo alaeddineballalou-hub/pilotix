@@ -17,6 +17,7 @@ import { addEvent } from './orders';
 import { tellGiven, tellTaken } from './inbox';
 import { tellAgencyAssignments } from './agencybell';
 import { loadShop } from '../platform/shops';
+import { bossOf, underOf } from './teamtree';
 
 export type Area = 'conf' | 'follow';
 type Assign = SettingsMap['autoAssign'];
@@ -368,7 +369,103 @@ export async function withSisters(ctx: Ctx, area: Area, list: Agent[], a: Assign
 }
 
 /** Gives the items to the agents of `list` under `cfg` (one run); the agents' loads are kept up to date. */
-async function giveItems(ctx: Ctx, area: Area, items: Item[], list: Agent[], cfg: Assign, turns: SettingsMap['autoAssignTurn'], now: number) {
+// ---------------------------------------------------------------- chefs d'équipe first (the owner, 9 Dec 2026)
+// « The order should be assigned auto to chef d'équipe … then chef d'équipe assign order to his team … auto as well »,
+// then « 1 » (Tour de rôle between chefs). Confirmation only. A new order goes to a top chef (no boss) in turn — a chef
+// ×2 gets two in a row —, then: his split on Manuel, it stays with him and he gives it by hand; on Tour de rôle or
+// Moins chargé, it goes straight to one of his people (his whole tree), under the same rules as the shop's split
+// (on line, hours, maximum, channels…). A chef is skipped when he can take nothing now: on Manuel, he is not on line;
+// else nobody of his team can take it. An agent in no chef's tree gets nothing from this split.
+export interface ChefGroup {
+  chef: { id: number; name: string; online: boolean; weight: number };
+  mode: 'manual' | 'turn' | 'load';
+  members: Agent[];
+}
+
+/**
+ * The top chefs of a space and their people, as `list`'s accounts. `teams` and `modes` are the space's (a store's or an
+ * agency's); `toHere` turns one of the space's ids into its account in `list` (an agency's people have other ids in a
+ * store), `chefs` gives each chef's state there.
+ */
+export function chefGroupsOf(
+  teams: SettingsMap['teams'],
+  modes: SettingsMap['chefAssign'],
+  list: Agent[],
+  chefs: { id: number; name: string; online: boolean }[],
+  weights: Record<string, AssignAgent>,
+  toHere: (id: number) => number | null = (x) => x,
+): ChefGroup[] {
+  const out: ChefGroup[] = [];
+  for (const c of chefs) {
+    if (bossOf(teams, c.id) !== null) continue;
+    const tree = new Set(underOf(teams, c.id).map(toHere).filter((x): x is number => x !== null));
+    const here = toHere(c.id);
+    const mode = modes[String(c.id)] ?? 'manual';
+    // a chef with no account here can only pass orders on, never keep them
+    if (here === null && mode === 'manual') continue;
+    out.push({
+      chef: { id: here ?? c.id, name: c.name, online: c.online, weight: Math.max(1, weights[String(c.id)]?.weight ?? 1) },
+      mode,
+      members: list.filter((x) => tree.has(x.id) && x.id !== here),
+    });
+  }
+  return out;
+}
+
+/** The chef for this item in turn, and who in his team gets it (null: he keeps it), or null: no chef can take it now. */
+export function pickChef(
+  groups: ChefGroup[],
+  item: Item,
+  cfg: Assign,
+  turns: SettingsMap['autoAssignTurn'],
+  now: number,
+): { group: ChefGroup; agent: Agent | null; why: string } | null {
+  const a = cfg.conf;
+  const agentFor = (g: ChefGroup, commit: boolean) => {
+    if (g.mode === 'manual') return null;
+    // each chef's own turns, apart from the shop's and from the other chefs'
+    const pre = `chef${g.chef.id}|`;
+    const sub: SettingsMap['autoAssignTurn'] = {};
+    for (const [k, v] of Object.entries(turns)) if (k.startsWith(pre)) sub[k.slice(pre.length)] = { ...v };
+    const order = g.members.map((x) => x.id);
+    const p = pickAgent(g.members, item, 'conf', { ...cfg, order, conf: { ...a, mode: g.mode } }, sub, now);
+    if (p && commit) for (const [k, v] of Object.entries(sub)) turns[pre + k] = v;
+    return p?.agent ?? null;
+  };
+  const can = (g: ChefGroup) => (g.mode === 'manual' ? g.chef.online : !!agentFor(g, false));
+  const ok = groups.filter(can);
+  if (!ok.length) return null;
+  const key = 'conf:chefs';
+  const st = turns[key] ?? { last: null, n: 0 };
+  let g = ok.find((x) => x.chef.id === st.last && st.n < x.chef.weight);
+  if (g) turns[key] = { last: g.chef.id, n: st.n + 1 };
+  else {
+    const start = groups.findIndex((x) => x.chef.id === st.last);
+    for (let k = 1; k <= groups.length && !g; k++) {
+      const c = groups[(start + k + groups.length) % groups.length];
+      g = ok.find((x) => x.chef.id === c.chef.id);
+    }
+    if (!g) return null;
+    turns[key] = { last: g.chef.id, n: 1 };
+  }
+  const agent = agentFor(g, true);
+  return { group: g, agent, why: `tour de rôle · chef ${g.chef.name}${agent ? ` · ${MODE_FR[g.mode]}` : ''}` };
+}
+
+/** The top chefs of the store's own space and their people (its own orders). */
+async function ownChefGroups(db: Db, list: Agent[], cfg: Assign, now: number): Promise<ChefGroup[]> {
+  const [teams, modes] = await Promise.all([getSetting(db, 'teams'), getSetting(db, 'chefAssign')]);
+  const rows = await db.query(`SELECT id, name, presence, last_seen_at FROM profiles WHERE active AND 'agent_manager' = ANY(roles) ORDER BY id`);
+  const chefs = rows.map((r: any) => ({ id: num(r.id), name: String(r.name), online: isOnline(r, now) }));
+  return chefGroupsOf(teams, modes, list, chefs, cfg.agents);
+}
+
+const isOnline = (r: { last_seen_at?: unknown; presence?: unknown }, now: number) => {
+  const seen = r.last_seen_at ? Date.parse(new Date(r.last_seen_at as string).toISOString()) : 0;
+  return now - seen < ONLINE_MS && r.presence !== 'idle';
+};
+
+async function giveItems(ctx: Ctx, area: Area, items: Item[], list: Agent[], cfg: Assign, turns: SettingsMap['autoAssignTurn'], now: number, groups?: ChefGroup[]) {
   const a = cfg[area];
   const score = a.mode === 'smart' ? await smartScorer(ctx.db, area) : undefined;
   const forWomen = new Set(cfg.womenProducts);
@@ -381,7 +478,25 @@ async function giveItems(ctx: Ctx, area: Area, items: Item[], list: Agent[], cfg
     if (area === 'follow' && a.when !== 'shipped' && !it.alert) continue;
     it.woman = isWomanName(it.name) || it.productIds.some((p) => forWomen.has(p));
     const prev = await prevAgent(ctx.db, area, it, a);
-    const pick = pickAgent(list, it, area, cfg, turns, now, { prev, score: score ? (x) => score(x, it) : undefined });
+    let pick: { agent: Agent; why: string } | null = null;
+    if (area === 'conf' && groups) {
+      // chefs first: the customer's other order still goes back to its agent, if he can take it
+      const same = prev ? list.find((x) => x.id === prev && cannot(x, it, a, now) === null) : undefined;
+      if (same) pick = { agent: same, why: 'même client' };
+      else {
+        const c = pickChef(groups, it, cfg, turns, now);
+        if (!c) continue;
+        if (!c.agent) {
+          // on Manuel, the chef keeps it and gives it by hand
+          if (await giveTo(ctx.db, area, it.id, c.group.chef.id, c.why)) {
+            assigned++;
+            given.set(c.group.chef.id, [...(given.get(c.group.chef.id) ?? []), it.id]);
+          }
+          continue;
+        }
+        pick = { agent: c.agent, why: c.why };
+      }
+    } else pick = pickAgent(list, it, area, cfg, turns, now, { prev, score: score ? (x) => score(x, it) : undefined });
     if (!pick) continue;
     if (await giveTo(ctx.db, area, it.id, pick.agent.id, pick.why)) {
       pick.agent.load++;
@@ -400,14 +515,14 @@ async function giveItems(ctx: Ctx, area: Area, items: Item[], list: Agent[], cfg
  * A confirmation agency's own « Affectation » for its orders in this store (null: it has none, or it is on Manuel):
  * its settings and its people as the agency sees them (on line in the agency's space), as their accounts in this store.
  */
-async function agencyPlan(ctx: Ctx, area: Area, agencyId: number, now: number): Promise<{ cfg: Assign; list: Agent[]; adb: Db } | null> {
+async function agencyPlan(ctx: Ctx, area: Area, agencyId: number, now: number): Promise<{ cfg: Assign; list: Agent[]; adb: Db; groups?: ChefGroup[] } | null> {
   const t = ctx.t;
   if (!t) return null;
   const s = await loadShop(t, { id: agencyId }).catch(() => null);
   if (!s || s.kind !== 'agency') return null;
   const adb = t.shop(s.schema);
   const cfg = await getAssign(adb);
-  if (cfg[area].mode === 'manual') return null;
+  if (cfg[area].mode === 'manual' && !(area === 'conf' && cfg.conf.chefs)) return null;
   const team = await adb.query(`SELECT id, lower(email) AS email, presence, last_seen_at FROM profiles WHERE active AND $1 = ANY(roles)`, [ROLE[area]]);
   const byEmail = new Map<string, any>(team.map((r: any) => [String(r.email), r]));
   const rows = await ctx.db.query(
@@ -445,7 +560,18 @@ async function agencyPlan(ctx: Ctx, area: Area, agencyId: number, now: number): 
   const here = (aid: number | null) => (aid ? (ids.get(String(team.find((m: any) => num(m.id) === aid)?.email ?? '')) ?? null) : null);
   const order = cfg.order.map(here).filter((x): x is number => !!x);
   const a = cfg[area];
-  return { cfg: { ...cfg, order, [area]: { ...a, rotation: { ...a.rotation, target: here(a.rotation.target) } } }, list, adb };
+  // chefs first (the agency's own tree, its own ids; each chef's account here by e-mail)
+  let groups: ChefGroup[] | undefined;
+  if (area === 'conf' && a.chefs) {
+    const [teams, modes] = await Promise.all([getSetting(adb, 'teams'), getSetting(adb, 'chefAssign')]);
+    const ppl = await adb.query(`SELECT id, name, lower(email) AS email, roles, presence, last_seen_at FROM profiles WHERE active`);
+    const emailOf = new Map<number, string>(ppl.map((r: any) => [num(r.id), String(r.email)]));
+    const acct = new Map<string, number>((rows as any[]).map((r) => [String(r.email), num(r.id)]));
+    const toHere = (aid: number) => acct.get(emailOf.get(aid) ?? '') ?? null;
+    const chefs = (ppl as any[]).filter((r) => (r.roles as string[]).includes('agent_manager')).map((r) => ({ id: num(r.id), name: String(r.name), online: isOnline(r, now) }));
+    groups = chefGroupsOf(teams, modes, list, chefs, cfg.agents, toHere);
+  }
+  return { cfg: { ...cfg, order, [area]: { ...a, rotation: { ...a.rotation, target: here(a.rotation.target) } } }, list, adb, groups };
 }
 
 /**
@@ -462,14 +588,17 @@ export async function runArea(ctx: Ctx, area: Area, ids?: number[], cfgIn?: Assi
   let moved = 0;
   // the store's own orders
   const own = items.filter((x) => x.agencyId === null);
-  if (a.mode !== 'manual' && !only) {
+  // « chefs first » gives on its own, whatever the shop's way (its turns are between chefs)
+  const chefsOn = area === 'conf' && !!a.chefs;
+  if ((a.mode !== 'manual' || chefsOn) && !only) {
     const list = (await agentsOf(ctx.db, area, cfg, now)).filter((x) => x.agencyId === null);
     await withSisters(ctx, area, list, a);
     if (!ids) back += await giveBack(ctx.db, area, a, list, now);
     const turns = { ...(await getSetting(ctx.db, 'autoAssignTurn')) };
     if (!ids) moved += await rotate(ctx, area, list, cfg, turns, now, null);
-    assigned += await giveItems(ctx, area, own, list, cfg, turns, now);
-    if (a.mode === 'turn') await setSetting(ctx.db, 'autoAssignTurn', turns);
+    const groups = chefsOn ? await ownChefGroups(ctx.db, list, cfg, now) : undefined;
+    assigned += await giveItems(ctx, area, own, list, cfg, turns, now, groups);
+    if (a.mode === 'turn' || groups) await setSetting(ctx.db, 'autoAssignTurn', turns);
   }
   // each agency's orders, under the agency's own settings
   const agencies = [...new Set(items.map((x) => x.agencyId).filter((x): x is number => x !== null))];
@@ -486,8 +615,8 @@ export async function runArea(ctx: Ctx, area: Area, ids?: number[], cfgIn?: Assi
     const turns = { ...(await getSetting(plan.adb, 'autoAssignTurn')) };
     if (!ids) moved += await rotate(ctx, area, plan.list, plan.cfg, turns, now, ag);
     const mine = items.filter((x) => x.agencyId === ag);
-    if (mine.length) assigned += await giveItems(ctx, area, mine, plan.list, plan.cfg, turns, now);
-    if (plan.cfg[area].mode === 'turn') await setSetting(plan.adb, 'autoAssignTurn', turns);
+    if (mine.length) assigned += await giveItems(ctx, area, mine, plan.list, plan.cfg, turns, now, area === 'conf' ? plan.groups : undefined);
+    if (plan.cfg[area].mode === 'turn' || (area === 'conf' && plan.groups)) await setSetting(plan.adb, 'autoAssignTurn', turns);
   }
   if (assigned || back || moved) ctx.emit({ type: 'orders' });
   return { assigned, back, moved, waiting: items.length - assigned };
@@ -767,6 +896,7 @@ export const AreaIn = z.object({
   womenToWomen: z.boolean().default(false),
   when: z.enum(['alert', 'shipped']).default('alert'),
   toConfirmer: z.boolean().default(false),
+  chefs: z.boolean().default(false),
   rotation: z
     .object({
       on: z.boolean(),
@@ -797,6 +927,17 @@ export const AgentIn = z.object({
 });
 
 /** Administrators, and the roles or people given it « en plus » (Utilisateurs › Rôles: « Affectation »). */
+/** Whose split: the chef himself (a chef d'équipe), or — for the Affectation's people — the chef named. */
+async function chefFor(ctx: Ctx, asked: number | null): Promise<number> {
+  const me = Number(ctx.session.profile.id);
+  if (asked !== null && asked !== me) {
+    await needAffect(ctx);
+    return asked;
+  }
+  if (!(ctx.session.roles as string[]).includes('agent_manager')) throw forbidden('Réservé aux chefs d’équipe');
+  return me;
+}
+
 async function needAffect(ctx: Ctx) {
   if (!(await can(ctx, 'x:affect'))) throw forbidden('Seul l’administrateur (ou une personne qu’il a choisie) règle l’affectation');
 }
@@ -829,6 +970,55 @@ export const assignProcs = {
       for (const [k, v] of Object.entries(i.agents)) if (v.from !== null && v.to !== null && v.from === v.to) throw bad(`Agent ${k} : l’heure de début et de fin sont pareilles`);
       await setSetting(ctx.db, 'autoAssign', await withRotation(ctx.db, i), ctx.session.profile.id);
       await shareShops(ctx, i.agents);
+      return { ok: true };
+    },
+  ),
+
+  /**
+   * A chef d'équipe's own split (Confirmation › Réglages › « Affectation de mon équipe »; the owner, 9 Dec 2026): how the
+   * orders he gets go to his people, and who of them is in or out of the split. The chef for himself; the administrator
+   * (or whom he chose for the Affectation) for any chef. Works in a store and in an agency's space alike.
+   */
+  'assign.chef.get': proc(null, z.object({ chefId: z.number().int().positive().nullable().default(null) }), async (ctx, i) => {
+    const chefId = await chefFor(ctx, i.chefId);
+    const [cfg, teams, modes] = await Promise.all([getAssign(ctx.db), getSetting(ctx.db, 'teams'), getSetting(ctx.db, 'chefAssign')]);
+    const now = ctx.now();
+    const tree = underOf(teams, chefId);
+    const rows = tree.length
+      ? await ctx.db.query(
+          `SELECT p.id, p.name, p.presence, p.last_seen_at, 'confirmation' = ANY(p.roles) AS conf, ${loadOf('conf')} AS load FROM profiles p WHERE p.active AND p.id = ANY($1) ORDER BY p.name`,
+          [tree, cfg.conf.excluded],
+        )
+      : [];
+    return {
+      chefId,
+      on: !!cfg.conf.chefs,
+      top: bossOf(teams, chefId) === null,
+      mode: modes[String(chefId)] ?? 'manual',
+      people: rows
+        .filter((r: any) => r.conf)
+        .map((r: any) => ({ id: num(r.id), name: String(r.name), online: isOnline(r, now), load: num(r.load), out: !!cfg.agents[String(r.id)]?.out })),
+    };
+  }),
+
+  'assign.chef.set': proc(
+    null,
+    z.object({ chefId: z.number().int().positive().nullable().default(null), mode: z.enum(['manual', 'turn', 'load']), out: z.array(z.number().int().positive()).max(500) }),
+    async (ctx, i) => {
+      const chefId = await chefFor(ctx, i.chefId);
+      const teams = await getSetting(ctx.db, 'teams');
+      const tree = new Set(underOf(teams, chefId));
+      const modes = { ...(await getSetting(ctx.db, 'chefAssign')), [String(chefId)]: i.mode };
+      await setSetting(ctx.db, 'chefAssign', modes, ctx.session.profile.id);
+      // in or out of the split: only his own people
+      const cfg = await getSetting(ctx.db, 'autoAssign');
+      const agents = { ...(cfg.agents ?? {}) };
+      for (const id of tree) {
+        const k = String(id);
+        const out = i.out.includes(id);
+        if (!!agents[k]?.out !== out) agents[k] = { ...AGENT_DEFAULT, ...(agents[k] ?? {}), out };
+      }
+      await setSetting(ctx.db, 'autoAssign', { ...cfg, agents }, ctx.session.profile.id);
       return { ok: true };
     },
   ),

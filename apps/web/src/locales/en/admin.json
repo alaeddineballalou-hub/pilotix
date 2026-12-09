@@ -927,7 +927,25 @@
       "same": "Unchanged",
       "note": "The agent sees the time left on the order (↻). Every move is written in the order’s history."
     },
-    "ranMoved": "{{n}} given · {{b}} taken back · {{m}} moved"
+    "ranMoved": "{{n}} given · {{b}} taken back · {{m}} moved",
+    "chefs": "Team leads first",
+    "chefsHint": "Each new order goes to a team lead, in turn (a lead ×2 gets two in a row). Then each lead gives it to his team, the way he chose. A lead whose team can't take the order is skipped.",
+    "howNoChef": "Split without leads (if there is no lead)",
+    "chefTitle": "My team’s assignment",
+    "chefDesc": "How the orders you get go to your team.",
+    "chefOff": "The administrator hasn’t turned « Team leads first » on yet: nothing comes to you on its own for now.",
+    "chefNotTop": "You’re under another lead: he gets the orders and gives them to his whole team.",
+    "chefHow": "The orders I get",
+    "chefModeHint": {
+      "manual": "They stay with me, I give them by hand.",
+      "turn": "To my team, in turn.",
+      "load": "To whoever in my team has the fewest orders."
+    },
+    "chefTeam": "My team ({{n}})",
+    "chefNobody": "Nobody in your team: the administrator sets it in Users › Edit.",
+    "chefPersonOn": "Online · {{n}} open",
+    "chefPersonOff": "Offline · {{n}} open",
+    "chefIn": "{{name}} gets orders"
   },
   "stockCfg": {
     "title": "Stock",
