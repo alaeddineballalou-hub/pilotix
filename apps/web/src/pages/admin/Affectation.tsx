@@ -99,20 +99,21 @@ export function Affectation({ agency = false, areas = ['conf', 'follow'], embedd
     const on = list.filter((x) => x.online && !agentOf(x.id).out);
     return (
       <>
-        {/* chefs first (the owner, 9 Dec 2026, choice 1): new orders go to a chef d'équipe in turn, then his own split */}
-        {k === 'conf' && (
+        {/* chefs first (the owner, 9 Dec 2026, choice 1): new orders go to a chef d'équipe in turn, then his own split —
+            Suivi's alerts too (the owner's « 4 », 9 Dec 2026) */}
+        {(
           <section className="pf-group">
             <label className="pf-row">
               <span className="pf-text">
                 <b>{t('admin.aa.chefs')}</b>
-                <small>{t('admin.aa.chefsHint')}</small>
+                <small>{t(k === 'conf' ? 'admin.aa.chefsHint' : 'admin.aa.chefsHintFollow')}</small>
               </span>
               <input type="checkbox" role="switch" className="pf-sw" checked={!!a.chefs} onChange={(e) => setArea(k, { chefs: e.target.checked })} />
             </label>
           </section>
         )}
         <section className="pf-group">
-          <h3>{t(k === 'conf' && a.chefs ? 'admin.aa.howNoChef' : 'admin.aa.how')}</h3>
+          <h3>{t(a.chefs ? 'admin.aa.howNoChef' : 'admin.aa.how')}</h3>
           <div className="aa-modes" role="radiogroup" aria-label={t('admin.aa.how')}>
             {MODES.map((m) => (
               <label key={m} className={`aa-mode ${a.mode === m ? 'on' : ''}`}>

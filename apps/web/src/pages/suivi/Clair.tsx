@@ -16,6 +16,7 @@ import { useAgentName } from '../../lib/agentName';
 import { AssignOptions, type AssignTo } from '../../ui/assignOptions';
 import { Sheet } from '../../ui/Sheet';
 import { AskCall, AskMsg, HistoryButton } from '../confirmation/History';
+import { AgentTag, ManagerTag, ToGiveTag } from '../confirmation/PhoneList';
 import { rpc } from '../../lib/backend';
 import { useQueryClient } from '@tanstack/react-query';
 import { LastCallCell } from '../../ui/LastCallCell';
@@ -332,11 +333,11 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
   const key = (o: ClairRow) => `${o.seller?.id ?? 0}:${o.id}`;
   // an error (Erreurs) is drawn like a new alert: its fix button, its clock
   const v = drawnAs(tab);
-  // a manager's alert lists: « Agent manager » and « Agent suivi » (the owner's design 1, 9 Dec 2026: « the same for
-  // alerts ») sit under the customer, side by side: as columns they pushed « Temps », « Dernier appel » and the call
-  // button off a computer's screen
-  const twoCols = false;
-  const whoCols: { k: string; l: string }[] = [];
+  // a manager's alert lists: « Agent manager » then « Agent suivi », right after the customer (the owner's design 1,
+  // 9 Dec 2026: « the same for alerts », then « 2 »: columns as in Confirmation, the table scrolls sideways when the
+  // screen is short) — they take the place of the names under the customer
+  const twoCols = !!pick && (v === 'alertes_new' || tab === 'alertes_encours');
+  const whoCols = twoCols ? [{ k: 'mgr', l: t('suivi.col.fmanager') }, { k: 'fag', l: t('suivi.col.fagent') }] : [];
   const cols: { k: string; l: string; cls?: string }[] =
     v === 'alertes_new'
       ? // (no « Wilaya » column: « Commune, Wilaya » is under the customer on every list, the owner, 1 Dec 2026)
@@ -707,8 +708,9 @@ function SwapMatch({ x }: { x?: ClairX }) {
 }
 
 /** The phone's lines: a card each, the buttons on the right. */
-export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: ClairTab; rows: ClairRow[]; extra: Record<number, ClairX>; reasonOf: (o: Order, x?: ClairX) => string | null; h: ClairHandlers; pick?: ClairPick }) {
+export function ClairCards({ tab, rows, extra, reasonOf, h, pick, showWho }: { tab: ClairTab; rows: ClairRow[]; extra: Record<number, ClairX>; reasonOf: (o: Order, x?: ClairX) => string | null; h: ClairHandlers; pick?: ClairPick; /** a manager's cards: its agent manager and its suivi agent (the owner's design 1, 9 Dec 2026, « 5 ») */ showWho?: boolean }) {
   const { t } = useTranslation();
+  const who = useAgentName();
   if (!rows.length) return <ClairEmpty tab={tab} />;
   // an error (Erreurs) is drawn like a new alert: its fix button, its clock
   const v = drawnAs(tab);
@@ -745,6 +747,18 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick }: { tab: Clair
               <div className="svc-card-s">
                 <Place o={o} />
               </div>
+              {showWho && (
+                <div className="svc-card-s svc-who">
+                  {who.storeSide && o.followAgencyId ? (
+                    <AgentTag name={who.follow(o)} agency />
+                  ) : (
+                    <>
+                      {o.followManagerName && <ManagerTag name={o.followManagerName} />}
+                      {o.followAgentIsManager ? <ToGiveTag /> : <AgentTag name={o.followAgentName} />}
+                    </>
+                  )}
+                </div>
+              )}
               <div className="svc-card-s"><LastCallCell at={o.lastRecordedCallAt} labelled /></div>
               {v === 'alertes_new' && (
                 <div className="svc-card-s" onClick={(e) => e.stopPropagation()}>

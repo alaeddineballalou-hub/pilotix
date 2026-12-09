@@ -453,20 +453,21 @@ function inTurn<T extends { id: number; weight: number }>(all: T[], ok: T[], key
  * Where this chef's split sends the item: an agent under him, or null (he keeps it: Manuel), with the chefs it went
  * through — or undefined: he can take nothing now.
  */
-function pickIn(g: ChefGroup, item: Item, cfg: Assign, turns: SettingsMap['autoAssignTurn'], now: number, commit: boolean): { agent: Agent | null; holder: number; path: string[] } | undefined {
+function pickIn(g: ChefGroup, item: Item, cfg: Assign, turns: SettingsMap['autoAssignTurn'], now: number, commit: boolean, area: Area = 'conf'): { agent: Agent | null; holder: number; path: string[] } | undefined {
   if (g.mode === 'manual') return g.chef.online ? { agent: null, holder: g.chef.id, path: [g.chef.name] } : undefined;
   type C = { id: number; weight: number; load: number; lastAt: number; agent?: Agent; kid?: ChefGroup };
   const all: C[] = [
     ...g.agents.map((a) => ({ id: a.id, weight: Math.max(1, a.cfg.weight ?? 1), load: a.load, lastAt: a.lastAt, agent: a })),
     ...g.kids.map((k) => ({ id: k.chef.id, weight: k.chef.weight, load: agentsUnder(k).reduce((n, a) => n + a.load, 0), lastAt: 0, kid: k })),
   ];
-  const ok = all.filter((c) => (c.agent ? cannot(c.agent, item, cfg.conf, now) === null : pickIn(c.kid!, item, cfg, turns, now, false) !== undefined));
+  const ok = all.filter((c) => (c.agent ? cannot(c.agent, item, cfg[area], now) === null : pickIn(c.kid!, item, cfg, turns, now, false, area) !== undefined));
   let pick: C | null = null;
-  if (g.mode === 'turn') pick = inTurn(all, ok, `conf:chef:${g.chef.id}`, turns, commit);
+  // (each area keeps its own turns: Confirmation's keys stay as they were)
+  if (g.mode === 'turn') pick = inTurn(all, ok, `${area}:chef:${g.chef.id}`, turns, commit);
   else pick = [...ok].sort((x, y) => x.load - y.load || x.lastAt - y.lastAt || x.id - y.id)[0] ?? null;
   if (!pick) return undefined;
   if (pick.agent) return { agent: pick.agent, holder: pick.agent.id, path: [g.chef.name] };
-  const r = pickIn(pick.kid!, item, cfg, turns, now, commit);
+  const r = pickIn(pick.kid!, item, cfg, turns, now, commit, area);
   return r && { ...r, path: [g.chef.name, ...r.path] };
 }
 
@@ -477,12 +478,14 @@ export function pickChef(
   cfg: Assign,
   turns: SettingsMap['autoAssignTurn'],
   now: number,
+  /** Suivi too (the owner, 9 Dec 2026: « the same for alerts », then « 4 »): an alert goes to a chef first */
+  area: Area = 'conf',
 ): { holder: number; agent: Agent | null; why: string } | null {
   const all = groups.map((g) => ({ id: g.chef.id, weight: g.chef.weight, g }));
-  const ok = all.filter((x) => pickIn(x.g, item, cfg, turns, now, false) !== undefined);
-  const top = inTurn(all, ok, 'conf:chefs', turns, true);
+  const ok = all.filter((x) => pickIn(x.g, item, cfg, turns, now, false, area) !== undefined);
+  const top = inTurn(all, ok, `${area}:chefs`, turns, true);
   if (!top) return null;
-  const r = pickIn(top.g, item, cfg, turns, now, true);
+  const r = pickIn(top.g, item, cfg, turns, now, true, area);
   if (!r) return null;
   return { holder: r.holder, agent: r.agent, why: `tour de rôle · ${r.path.join(' → ')}` };
 }
@@ -514,12 +517,12 @@ async function giveItems(ctx: Ctx, area: Area, items: Item[], list: Agent[], cfg
     it.woman = isWomanName(it.name) || it.productIds.some((p) => forWomen.has(p));
     const prev = await prevAgent(ctx.db, area, it, a);
     let pick: { agent: Agent; why: string } | null = null;
-    if (area === 'conf' && groups) {
+    if (groups) {
       // chefs first: the customer's other order still goes back to its agent, if he can take it
       const same = prev ? list.find((x) => x.id === prev && cannot(x, it, a, now) === null) : undefined;
       if (same) pick = { agent: same, why: 'même client' };
       else {
-        const c = pickChef(groups, it, cfg, turns, now);
+        const c = pickChef(groups, it, cfg, turns, now, area);
         if (!c) continue;
         if (!c.agent) {
           // on Manuel, the chef keeps it and gives it by hand
@@ -557,7 +560,7 @@ async function agencyPlan(ctx: Ctx, area: Area, agencyId: number, now: number): 
   if (!s || s.kind !== 'agency') return null;
   const adb = t.shop(s.schema);
   const cfg = await getAssign(adb);
-  if (cfg[area].mode === 'manual' && !(area === 'conf' && cfg.conf.chefs)) return null;
+  if (cfg[area].mode === 'manual' && !cfg[area].chefs) return null;
   const team = await adb.query(`SELECT id, lower(email) AS email, presence, last_seen_at FROM profiles WHERE active AND $1 = ANY(roles)`, [ROLE[area]]);
   const byEmail = new Map<string, any>(team.map((r: any) => [String(r.email), r]));
   const rows = await ctx.db.query(
@@ -597,7 +600,7 @@ async function agencyPlan(ctx: Ctx, area: Area, agencyId: number, now: number): 
   const a = cfg[area];
   // chefs first (the agency's own tree, its own ids; each chef's account here by e-mail)
   let groups: ChefGroup[] | undefined;
-  if (area === 'conf' && a.chefs) {
+  if (a.chefs) {
     const [teams, modes] = await Promise.all([getSetting(adb, 'teams'), getSetting(adb, 'chefAssign')]);
     const ppl = await adb.query(`SELECT id, name, lower(email) AS email, roles, presence, last_seen_at FROM profiles WHERE active`);
     const emailOf = new Map<number, string>(ppl.map((r: any) => [num(r.id), String(r.email)]));
@@ -623,8 +626,9 @@ export async function runArea(ctx: Ctx, area: Area, ids?: number[], cfgIn?: Assi
   let moved = 0;
   // the store's own orders
   const own = items.filter((x) => x.agencyId === null);
-  // « chefs first » gives on its own, whatever the shop's way (its turns are between chefs)
-  const chefsOn = area === 'conf' && !!a.chefs;
+  // « chefs first » gives on its own, whatever the shop's way (its turns are between chefs) — Confirmation and, since the
+  // owner's « 4 » (9 Dec 2026), Suivi's alerts
+  const chefsOn = !!a.chefs;
   if ((a.mode !== 'manual' || chefsOn) && !only) {
     const list = (await agentsOf(ctx.db, area, cfg, now)).filter((x) => x.agencyId === null);
     await withSisters(ctx, area, list, a);
@@ -650,8 +654,8 @@ export async function runArea(ctx: Ctx, area: Area, ids?: number[], cfgIn?: Assi
     const turns = { ...(await getSetting(plan.adb, 'autoAssignTurn')) };
     if (!ids) moved += await rotate(ctx, area, plan.list, plan.cfg, turns, now, ag);
     const mine = items.filter((x) => x.agencyId === ag);
-    if (mine.length) assigned += await giveItems(ctx, area, mine, plan.list, plan.cfg, turns, now, area === 'conf' ? plan.groups : undefined);
-    if (plan.cfg[area].mode === 'turn' || (area === 'conf' && plan.groups)) await setSetting(plan.adb, 'autoAssignTurn', turns);
+    if (mine.length) assigned += await giveItems(ctx, area, mine, plan.list, plan.cfg, turns, now, plan.groups);
+    if (plan.cfg[area].mode === 'turn' || plan.groups) await setSetting(plan.adb, 'autoAssignTurn', turns);
   }
   if (assigned || back || moved) ctx.emit({ type: 'orders' });
   return { assigned, back, moved, waiting: items.length - assigned };
@@ -1022,17 +1026,17 @@ export const assignProcs = {
     const tree = (teams.find((t) => Number(t.managerId) === chefId)?.agentIds ?? []).map(Number);
     const rows = tree.length
       ? await ctx.db.query(
-          `SELECT p.id, p.name, p.presence, p.last_seen_at, 'confirmation' = ANY(p.roles) AS conf, 'agent_manager' = ANY(p.roles) AS chef, ${loadOf('conf')} AS load FROM profiles p WHERE p.active AND p.id = ANY($1) ORDER BY p.name`,
+          `SELECT p.id, p.name, p.presence, p.last_seen_at, 'confirmation' = ANY(p.roles) AS conf, 'suivi' = ANY(p.roles) AS follow, 'agent_manager' = ANY(p.roles) AS chef, ${loadOf('conf')} AS load FROM profiles p WHERE p.active AND p.id = ANY($1) ORDER BY p.name`,
           [tree, cfg.conf.excluded],
         )
       : [];
     return {
       chefId,
-      on: !!cfg.conf.chefs,
+      on: !!cfg.conf.chefs || !!cfg.follow.chefs,
       top: bossOf(teams, chefId) === null,
       mode: modes[String(chefId)] ?? 'manual',
       people: rows
-        .filter((r: any) => r.conf || r.chef)
+        .filter((r: any) => r.conf || r.follow || r.chef)
         .map((r: any) => ({ id: num(r.id), name: String(r.name), chef: !!r.chef, online: isOnline(r, now), load: num(r.load), out: !!cfg.agents[String(r.id)]?.out })),
     };
   }),

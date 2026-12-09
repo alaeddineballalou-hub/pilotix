@@ -561,6 +561,8 @@ type Dialog =
 interface SuiviF {
   q: string;
   fagent: string;
+  /** « Agent manager » (the owner, 9 Dec 2026): his alerts and his whole team's */
+  fmanager: string;
   product: string;
   variant: string;
   company: string;
@@ -569,7 +571,7 @@ interface SuiviF {
   from: string;
   to: string;
 }
-const NO_SF: SuiviF = { q: '', fagent: '', product: '', variant: '', company: '', livreur: '', wilaya: '', from: '', to: '' };
+const NO_SF: SuiviF = { q: '', fagent: '', fmanager: '', product: '', variant: '', company: '', livreur: '', wilaya: '', from: '', to: '' };
 
 /** The filters as suivi.list reads them. */
 function suiviInput(f: SuiviF, q: string): Partial<In<'suivi.list'>> {
@@ -578,6 +580,7 @@ function suiviInput(f: SuiviF, q: string): Partial<In<'suivi.list'>> {
   // (the seller's agency line: the parcels it follows)
   if (agencyPick(f.fagent)) x.followAgencyId = agencyPick(f.fagent)!;
   else if (f.fagent) x.followAgentId = f.fagent === 'none' ? 'none' : Number(f.fagent);
+  if (f.fmanager) x.followManagerId = Number(f.fmanager);
   if (f.product) x.productId = Number(f.product);
   if (f.product && f.variant) x.variantId = Number(f.variant);
   if (f.company) x.companyId = f.company === 'none' ? 'none' : Number(f.company);
@@ -586,6 +589,31 @@ function suiviInput(f: SuiviF, q: string): Partial<In<'suivi.list'>> {
   if (f.from) x.from = dayIso(f.from);
   if (f.to) x.to = dayIso(f.to, true);
   return x;
+}
+
+/**
+ * « Agent manager » (the owner, 9 Dec 2026): the alerts of this manager and of his whole team. One seller: his store's
+ * chefs; an agency's « Tous les vendeurs »: its chefs by their id in the agency (each seller finds its own account).
+ */
+function ManagerFilter({ value, onChange, all }: { value: string; onChange: (v: string) => void; all?: boolean }) {
+  const { t } = useTranslation();
+  const one = useRpc('suivi.giveTo', {}, { enabled: !all, staleTime: 5 * 60_000, retry: false });
+  const many = useRpcFor(null, 'agency.givePeople', { task: 'suivi' }, { enabled: !!all, staleTime: 5 * 60_000, retry: false });
+  const opts = all ? (many.data ?? []).filter((p) => p.chef && /^\d+$/.test(p.key)).map((p) => ({ id: Number(p.key), name: p.name })) : one.data?.managers ?? [];
+  if (!opts.length && !value) return null;
+  return (
+    <label className="field more-f">
+      <span className="lab">{t('suivi.col.fmanager')}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{t('confirmation.f.allM')}</option>
+        {opts.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 }
 
 /** Recherche, Agent suivi (for the managers), Produit, Société, Livreur, Wilaya, Du / Au. */
@@ -606,6 +634,7 @@ function SuiviFilters({ f, set, combined }: { f: SuiviF; set: (patch: Partial<Su
         {on > 0 && <b className="ltr"> · {on}</b>}
       </button>
       {!combined && boss && <AgentFilter kind="follow" value={f.fagent} onChange={(v) => set({ fagent: v })} />}
+      {!combined && boss && <ManagerFilter value={f.fmanager} onChange={(v) => set({ fmanager: v })} />}
       {!combined && <>
         <ProductFilter product={f.product} variant={f.variant} onChange={(v) => set(v)} />
         <CompanyFilter value={f.company} onChange={(v) => set({ company: v })} />
@@ -642,7 +671,7 @@ function ClairFilters({ f, set, phone, all }: { f: SuiviF; set: (patch: Partial<
   const boss = managesAgents(session) || !!session?.profile.agencyLead;
   const opts = useFilterOptions();
   const sellers = useSellersOptions(!!all)?.boutiques ?? [];
-  const inPanel: (keyof SuiviF)[] = phone ? ['fagent', 'product', 'variant', 'company', 'livreur', 'wilaya', 'from', 'to'] : ['fagent', 'variant', 'company', 'livreur'];
+  const inPanel: (keyof SuiviF)[] = phone ? ['fagent', 'fmanager', 'product', 'variant', 'company', 'livreur', 'wilaya', 'from', 'to'] : ['fagent', 'fmanager', 'variant', 'company', 'livreur'];
   const on = inPanel.filter((k) => f[k]).length;
   const anyOn = (Object.keys(NO_SF) as (keyof SuiviF)[]).some((k) => k !== 'q' && f[k]);
   const [pSeller, pId] = f.product.split(':');
@@ -717,6 +746,7 @@ function ClairFilters({ f, set, phone, all }: { f: SuiviF; set: (patch: Partial<
             )}
             {/* « Tous les vendeurs »: the agency's own people, once each (filters.options over the sellers) */}
             {boss && <AgentFilter kind="follow" value={f.fagent} onChange={(v) => set({ fagent: v })} />}
+            {boss && <ManagerFilter value={f.fmanager} onChange={(v) => set({ fmanager: v })} all={all} />}
             {all ? (
               <AllFields f={sellersF(f)} set={setSellers} show={['company', 'livreur']} />
             ) : (
@@ -1340,7 +1370,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       ) : q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : phone ? (
-        <ClairCards tab={tab} rows={rows} extra={extra} reasonOf={reasonOf} h={h} pick={pickOf} />
+        <ClairCards tab={tab} rows={rows} extra={extra} reasonOf={reasonOf} h={h} pick={pickOf} showWho={showAssign} />
       ) : (
         <ClairTable
           tab={tab}

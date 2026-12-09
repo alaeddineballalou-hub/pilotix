@@ -14,7 +14,7 @@ import type { Ctx } from '../rpc';
 import { getSetting } from '../settings';
 import { loadShop } from '../platform/shops';
 import { agencyOf, chefTree } from './agencyscope';
-import { bossOf } from './teamtree';
+import { bossOf, treeOf } from './teamtree';
 
 export interface ManagerOf {
   /** the manager's account in this store (null: none here) */
@@ -112,6 +112,26 @@ export async function withFollowManagers<T extends { followAgentId: number | nul
     const x = seen(r) ? m.get(r.followAgentId!) : undefined;
     return { ...r, followManagerName: x?.name ?? null, followAgentIsManager: !!x?.self };
   });
+}
+
+/**
+ * The « Agent manager » filter (the owner, 9 Dec 2026): this manager and everyone under him, down the whole tree, as
+ * their accounts in this store — the orders (or alerts) any of them holds. An agency's manager: the agency's tree.
+ */
+export async function managerTeam(ctx: Ctx, managerId: number): Promise<number[]> {
+  const me = (await ctx.db.query('SELECT id, agency_id, lower(email) AS email FROM profiles WHERE id = $1', [managerId]))[0];
+  if (!me) return [managerId];
+  if (me.agency_id == null) return treeOf(await getSetting(ctx.db, 'teams'), managerId);
+  const agencyId = num(me.agency_id);
+  const adb = await agencyDb(ctx, agencyId);
+  if (!adb) return [managerId];
+  const crew = await adb.query('SELECT id, lower(email) AS email FROM profiles');
+  const mine = crew.find((r: any) => String(r.email) === String(me.email));
+  if (!mine) return [managerId];
+  const tree = new Set(treeOf(await getSetting(adb, 'teams'), num(mine.id)));
+  const mails = crew.filter((r: any) => tree.has(num(r.id))).map((r: any) => String(r.email));
+  const here = await ctx.db.query('SELECT id FROM profiles WHERE agency_id = $1 AND lower(email) = ANY($2::text[])', [agencyId, mails]);
+  return [...new Set([managerId, ...here.map((r: any) => num(r.id))])];
 }
 
 /**
