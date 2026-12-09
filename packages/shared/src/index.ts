@@ -601,6 +601,13 @@ export interface Order {
   /** the Meta ad's name (from the ads Pilotix reads), for the ad id in utm */
   adName?: string | null;
   agentName?: string | null;
+  /** « Agent manager » (the owner, 9 Dec 2026, design 1): the chef d'équipe of its confirmation agent — or the agent
+   *  himself when the order waits with its chef (`agentIsManager`: « à donner »). Read from the team tree (ordermanagers.ts) */
+  managerName?: string | null;
+  agentIsManager?: boolean;
+  /** the same in Suivi: the chef of its suivi agent, or the agent himself when the alert waits with its chef */
+  followManagerName?: string | null;
+  followAgentIsManager?: boolean;
   /** the agent who has this order open now (« Commande suivante » or opened from a list, 10 minutes), when it is not over */
   lockedBy?: { id: number; name: string; until: string } | null;
   followAgentName?: string | null;

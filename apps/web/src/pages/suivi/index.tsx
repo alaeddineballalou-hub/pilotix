@@ -1042,8 +1042,13 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   // account in every seller's store — an alert goes to the one of its own seller's store (as Confirmation's)
   const agencyPeople = useRpcFor(null, 'agency.givePeople', { task: 'suivi' }, { enabled: showAssign && !!allSellers, staleTime: 5 * 60_000, retry: false });
   const giveTo: AssignTo = allSellers
-    ? { agencies: [], agents: (agencyPeople.data ?? []).map((p, i) => ({ id: i + 1, name: p.name })) }
-    : { agencies: giveList.data?.agencies ?? [], agents: giveList.data?.agents ?? [] };
+    ? {
+        agencies: [],
+        agents: (agencyPeople.data ?? []).map((p, i) => ({ id: i + 1, name: p.name })),
+        // « Assigner un manager » (the owner's design 1, 9 Dec 2026): the agency's chefs d'équipe (not me)
+        managers: (agencyPeople.data ?? []).map((p, i) => ({ id: i + 1, name: p.name, chef: !!p.chef, key: p.key })).filter((p) => p.chef && p.key !== String(session?.profile.id)).map(({ id, name }) => ({ id, name })),
+      }
+    : { agencies: giveList.data?.agencies ?? [], agents: giveList.data?.agents ?? [], managers: giveList.data?.managers ?? [] };
   const giveOpts = assignPicks(t, giveTo);
   // an agency's alert (the store's side) keeps the agency: « Désassigner » never takes it back
   const atAgency = (o: ParcelRow) => who.storeSide && !!o.followAgencyId;

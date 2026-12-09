@@ -13,6 +13,7 @@ import { tellDelegated } from './agencybell';
 import { cancelParcel, swapFees } from './delivery';
 import { addEvent, FollowInput, getOrder, listOrders, ListInput, REORDER_CODE_RE, reorderHash, reorderLinkOrder, setFollow, teamMembers, withClientScores } from './orders';
 import { agencyLead, agencyOf, agencyRowSql, andSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
+import { managerPicks, withFollowManagers } from './ordermanagers';
 import { findOrders } from './sav';
 import { SWAP_FROM, writeSwap } from './swapwrite';
 import { applyTrust, DRIVER_CLAIMS } from './trust';
@@ -2420,7 +2421,7 @@ export const suiviProcs = {
       const pageRows = await withClientScores(ctx, rows.slice((i.page - 1) * i.pageSize, i.page * i.pageSize));
       const extra: Record<number, SuiviRowExtra & Partial<ClairExtra>> = {};
       for (const o of pageRows) extra[o.id] = { ...ex[o.id], ...cx[o.id] };
-      return { rows: pageRows, total, page: i.page, pageSize: i.pageSize, extra, assign, buckets };
+      return { rows: await withFollowManagers(ctx, pageRows), total, page: i.page, pageSize: i.pageSize, extra, assign, buckets };
     }
     const stuck = i.tab === 'bloques' ? await stuckParcels(ctx) : null;
     if (stuck && !stuck.size) return empty;
@@ -2438,10 +2439,10 @@ export const suiviProcs = {
       for (const o of page.rows) if (ex[o.id]) ex[o.id].stuck = stuck.get(o.id) ?? null;
       // the longest without news first
       const rows = await withClientScores(ctx, [...page.rows].sort((a, b) => (stuck.get(b.id)?.days ?? 0) - (stuck.get(a.id)?.days ?? 0)));
-      return { ...page, rows, extra: ex as Record<number, SuiviRowExtra & Partial<ClairExtra>>, assign, buckets: null as Record<string, number> | null };
+      return { ...page, rows: await withFollowManagers(ctx, rows), extra: ex as Record<number, SuiviRowExtra & Partial<ClairExtra>>, assign, buckets: null as Record<string, number> | null };
     }
     const rows = await withClientScores(ctx, page.rows);
-    return { ...page, rows, extra: (await extras(ctx, rows, ctx.now())) as Record<number, SuiviRowExtra & Partial<ClairExtra>>, assign, buckets: null as Record<string, number> | null };
+    return { ...page, rows: await withFollowManagers(ctx, rows), extra: (await extras(ctx, rows, ctx.now())) as Record<number, SuiviRowExtra & Partial<ClairExtra>>, assign, buckets: null as Record<string, number> | null };
   }),
 
   /**
@@ -2775,6 +2776,8 @@ export const suiviProcs = {
     return {
       agencies: agency === null && hasRole(ctx.session, 'vendeur') ? await taskAgencies(ctx, 'suivi').catch(() => []) : [],
       agents: agents.map((a: any) => ({ id: num(a.id), name: String(a.name) })),
+      // « Assigner un manager » (the owner, 9 Dec 2026: « the same for alerts »): the chefs d'équipe first
+      managers: await managerPicks(ctx, 'suivi').catch(() => []),
     };
   }),
 
@@ -2791,7 +2794,8 @@ export const suiviProcs = {
       const p = (await ctx.db.query('SELECT roles, agency_id, active FROM profiles WHERE id = $1', [agentId]))[0];
       if (!p || !p.active || numOrNull(p.agency_id) !== agency) throw forbidden('L’affectation est réservée à l’équipe qui gère le suivi');
       const roles: string[] = Array.isArray(p.roles) ? p.roles : String(p.roles ?? '').replace(/[{}]/g, '').split(',');
-      if (!roles.some((r) => FOLLOW_GIVE_ROLES.includes(r))) throw bad('Cette personne ne fait pas le suivi');
+      // (a chef d'équipe gets them too: he gives them to his suivi agents — the owner, 9 Dec 2026)
+      if (!roles.some((r) => FOLLOW_GIVE_ROLES.includes(r) || r === 'agent_manager')) throw bad('Cette personne ne fait pas le suivi');
     }
     const given = new Map<number, number[]>();
     const taken = new Map<number, { id: number; to: number | null }[]>();

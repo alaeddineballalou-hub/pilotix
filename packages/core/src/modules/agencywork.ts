@@ -168,6 +168,8 @@ export interface GivePerson {
   name: string;
   /** seller (store) id → their account there */
   at: Record<number, number>;
+  /** a chef d'équipe of the agency: « Assigner un manager » (the owner, 9 Dec 2026, design 1) */
+  chef?: boolean;
 }
 
 export const agencyWorkProcs = {
@@ -185,6 +187,8 @@ export const agencyWorkProcs = {
     const people = new Map<string, GivePerson>();
     // a chef d'équipe (not the chief) gives Confirmation orders only to his tree (the owner, 8 Dec 2026)
     const tree = task === 'confirmation' && !isShopOwner(ctx.session) ? treeOf(await getSetting(ctx.db, 'teams'), Number(ctx.session.profile.id)) : null;
+    // the agency's chefs d'équipe (its own roles decide)
+    const chefs = new Set<string>((await ctx.db.query(`SELECT lower(email) AS email FROM profiles WHERE active AND 'agent_manager' = ANY(roles)`)).map((r: any) => String(r.email)));
     for (const w of await sellerWork(ctx)) {
       if (!w.L.info.tasks.includes(task)) continue;
       // the people agencyscope.ts › giveTo lets that store give it to: the agency's own, with that role there
@@ -195,7 +199,7 @@ export const agencyWorkProcs = {
       for (const r of rows as any[]) {
         if (tree && !tree.includes(num(r.agency_profile_id))) continue;
         const email = String(r.email);
-        const p = people.get(email) ?? { key: r.agency_profile_id ? String(num(r.agency_profile_id)) : email, name: String(r.name), at: {} };
+        const p = people.get(email) ?? { key: r.agency_profile_id ? String(num(r.agency_profile_id)) : email, name: String(r.name), at: {}, chef: chefs.has(email) };
         p.at[w.L.info.store.id] = num(r.id);
         people.set(email, p);
       }

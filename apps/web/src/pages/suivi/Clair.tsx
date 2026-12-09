@@ -332,12 +332,16 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
   const key = (o: ClairRow) => `${o.seller?.id ?? 0}:${o.id}`;
   // an error (Erreurs) is drawn like a new alert: its fix button, its clock
   const v = drawnAs(tab);
+  // a manager's alert lists: « Agent manager » then « Agent suivi », right after the customer (the owner's design 1,
+  // 9 Dec 2026: « the same for alerts ») — they take the place of the name under the customer
+  const twoCols = !!pick && (v === 'alertes_new' || tab === 'alertes_encours');
+  const whoCols = twoCols ? [{ k: 'mgr', l: t('suivi.col.fmanager') }, { k: 'fag', l: t('suivi.col.fagent') }] : [];
   const cols: { k: string; l: string; cls?: string }[] =
     v === 'alertes_new'
       ? // (no « Wilaya » column: « Commune, Wilaya » is under the customer on every list, the owner, 1 Dec 2026)
-        [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'time', l: t('suivi.clair.time'), cls: 'num' }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
+        [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, ...whoCols, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num svc-hide-tb' }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'time', l: t('suivi.clair.time'), cls: 'num' }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
       : tab === 'alertes_encours'
-        ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'tries', l: t('suivi.clair.triesCol') }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
+        ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, ...whoCols, { k: 'zr', l: t('suivi.clair.zr') }, { k: 'tries', l: t('suivi.clair.triesCol') }, { k: 'since', l: t('confirmation.col.time') }, { k: 'act', l: '' }]
         : tab === 'resolus'
           ? [{ k: 'order', l: t('suivi.clair.trackCol') }, { k: 'client', l: t('suivi.col.client') }, { k: 'product', l: t('suivi.col.products'), cls: 'svc-hide-tb' }, { k: 'amount', l: t('suivi.clair.amount'), cls: 'num' }, { k: 'delivered', l: t('suivi.clair.delivered') }, { k: 'saved', l: t('suivi.clair.savedBy') }, { k: 'problem', l: t('suivi.clair.problem'), cls: 'svc-hide-tb' }, { k: 'since', l: t('confirmation.col.time') }]
           : tab === 'swap'
@@ -376,7 +380,7 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
         return (
           <span className="svc-cli">
             <CoBadge o={o} x={x} />
-            {pick ? (
+            {pick && !twoCols ? (
               // a manager's list: who has the alert, under the customer (✕ takes it back)
               <span className="svc-cli-t">
                 <b>{o.customerName}</b>
@@ -401,6 +405,26 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
               </span>
             )}
           </span>
+        );
+      case 'mgr': {
+        // its suivi agent's chef d'équipe (the team tree); an agency's alert on the store's side: the agency only
+        if ((who.storeSide && o.followAgencyId) || !o.followManagerName) return <span className="muted">—</span>;
+        return (
+          <span onClick={(e) => e.stopPropagation()}>
+            <RemovableChip name={o.followManagerName} tone="mgr" removeLabel={t('suivi.removeAgent')} onRemove={o.followAgentIsManager && pick?.removeAgent ? () => pick.removeAgent!(o) : undefined} />
+          </span>
+        );
+      }
+      case 'fag':
+        if (who.storeSide && o.followAgencyId) return <AgencyChip name={who.follow(o)!} />;
+        // with its manager, not given to a suivi agent yet
+        if (o.followAgentId && o.followAgentIsManager) return <small className="muted">— {t('confirmation.toGive')}</small>;
+        return o.followAgentName ? (
+          <span onClick={(e) => e.stopPropagation()}>
+            <RemovableChip name={o.followAgentName} removeLabel={t('suivi.removeAgent')} onRemove={pick?.removeAgent ? () => pick.removeAgent!(o) : undefined} />
+          </span>
+        ) : (
+          <small className="muted">{t('suivi.give.nobody')}</small>
         );
       case 'product':
         return <span className="svc-clamp">{namesOf(o.items)}</span>;
@@ -567,6 +591,28 @@ export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onClear }: 
         )}
       </span>
       <span className="qa-grp">
+        {!!to.managers?.length && (
+          <label className={`btn small qa-btn qa-wrap qa-mgr ${none ? 'is-dis' : ''}`} title={none ? tip : t('confirmation.tb.assignManager')}>
+            <span className="qa-ic">
+              <Icon name="usercog" />
+            </span>
+            <select
+              className="qa-sel"
+              aria-label={t('confirmation.tb.assignManager')}
+              disabled={none}
+              value=""
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (v) onGive(rows, v);
+              }}
+            >
+              <option value="" hidden>
+                {t('confirmation.tb.assignManager')}
+              </option>
+              <AssignOptions to={{ agencies: [], agents: to.managers }} />
+            </select>
+          </label>
+        )}
         <label className={`btn small qa-btn qa-wrap ${none ? 'is-dis' : ''}`} title={none ? tip : t('confirmation.tb.assign')}>
           <span className="qa-ic">
             <Icon name="userplus" />
@@ -590,7 +636,7 @@ export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onClear }: 
             <option value="" hidden>
               {t('confirmation.tb.assign')}
             </option>
-            <AssignOptions to={to} />
+            <AssignOptions to={{ agencies: to.agencies, agents: to.agents.filter((a) => !to.managers?.some((m) => m.id === a.id)) }} />
           </select>
         </label>
         <button
