@@ -247,13 +247,16 @@
   "vColCampaign": "Campaign",
   "vColAdset": "Ad set",
   "vHook": "Hook",
-  "vHookTip": "3-second views ÷ impressions: does the video stop the thumb?",
+  "vHookTip": "3-second views ÷ people reached (unique views). Good: above 30 %.",
   "vHold": "Hold",
-  "vHoldTip": "Full views (ThruPlay) ÷ 3-second views: do people stay?",
+  "vHoldTip": "Full views (ThruPlay) ÷ 3-second views. Good: above 40 %.",
   "vLpv": "LPV",
   "vLpvTip": "Pages opened ÷ clicks: do the clicks reach the page?",
   "vConv": "Conversion",
   "vConvTip": "Pilotix orders from this ad ÷ pages opened (not Meta's « purchases », which count fakes).",
   "vOrders_one": "{{count}} order",
-  "vOrders_other": "{{count}} orders"
+  "vOrders_other": "{{count}} orders",
+  "vFreq": "Frequency",
+  "vFreqTip": "Impressions ÷ people reached: how many times each person saw the ad. Above 2.2: people get tired of it.",
+  "vQualityTip": "Orders from this ad that are not fakes ÷ all its orders."
 }
