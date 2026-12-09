@@ -902,10 +902,25 @@ export const adsProcs = {
       ))
         of(String(r.ad)).leads += num(r.n);
     }
+    // message ads (the owner, 9 Dec 2026: « conversion rate for message converted / message entered », « for message lpv is
+    // - only »): the chats each ad started (Messenger / Instagram / WhatsApp name it: « pub <id> ») and those that ordered
+    const chats = new Map<string, { in: number; won: number }>();
+    if (ids.length)
+      for (const r of await ctx.db.query(
+        `SELECT substring(c.source from '^pub ([0-9]+)') AS ad, count(*)::int AS n, count(*) FILTER (WHERE c.orders_count > 0 OR c.order_id IS NOT NULL)::int AS won
+           FROM conversations c
+          WHERE c.source ~ '^pub [0-9]+' AND substring(c.source from '^pub ([0-9]+)') = ANY($1) AND c.created_at >= $2 AND c.created_at < $3
+          GROUP BY 1`,
+        [ids, dayStart(i.from), dayStart(addDays(i.to, 1))],
+      ))
+        chats.set(String(r.ad), { in: num(r.n), won: num(r.won) });
     const ads = rows.map((r: any) => {
       const s = sets.get(String(r.adset_id))!;
       const [imp, clicks, lpv, v3, tp, reach] = [num(r.imp), num(r.clicks), num(r.lpv), num(r.v3), num(r.tp), num(r.reach)];
       const { n, leads, qualified } = orders.get(String(r.id)) ?? { n: 0, leads: 0, qualified: 0 };
+      const chat = chats.get(String(r.id)) ?? { in: 0, won: 0 };
+      // a message ad: it opens chats, not a page
+      const message = chat.in > 0 && lpv === 0;
       return {
         id: String(r.id),
         name: String(r.name),
@@ -921,8 +936,11 @@ export const adsProcs = {
         hold: r.is_video && v3 ? div(tp, v3) : null,
         frequency: div(imp, reach),
         quality: div(qualified, leads),
-        lpvRate: div(lpv, clicks),
-        conv: div(n, lpv),
+        message,
+        messages: chat.in,
+        messagesWon: chat.won,
+        lpvRate: message ? null : div(lpv, clicks),
+        conv: message ? div(chat.won, chat.in) : div(n, lpv),
       };
     });
     ads.sort((a, b) => b.spendCents - a.spendCents);

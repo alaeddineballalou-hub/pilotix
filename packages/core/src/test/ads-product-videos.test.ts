@@ -46,3 +46,20 @@ test('a product’s videos: its ads only, with campaign, ad set and the 4 rates'
   assert.equal(a.orders, 6);
   assert.ok(Math.abs(a.conv - 6 / 70) < 1e-9);
 });
+
+test('a message ad: LPV « — », conversion = chats that ordered ÷ chats started', async () => {
+  const pid = Number((await db.query('SELECT id FROM products ORDER BY id LIMIT 1'))[0].id);
+  await db.query(`INSERT INTO adsets (id, name, campaign, product_ids, status) VALUES ('m-set', 'Messenger', 'Messages', $1, 'ACTIVE')`, [[pid]]);
+  await db.query(`INSERT INTO ads (id, adset_id, name, status, is_video, link_product_id) VALUES ('9990001', 'm-set', 'Écrivez-nous', 'ACTIVE', true, $1)`, [pid]);
+  await db.query(`INSERT INTO ad_daily (day, ad_id, adset_id, spend_cents, impressions, reach, clicks, lpv, video_3s, thruplays) VALUES ('2026-12-01', '9990001', 'm-set', 500, 800, 500, 40, 0, 200, 90)`);
+  // 4 chats from that ad, 1 ordered
+  for (let k = 0; k < 4; k++)
+    await db.query(`INSERT INTO conversations (channel, external_id, source, created_at, orders_count) VALUES ('messenger', $1, 'pub 9990001', '2026-12-01T09:00:00Z', $2)`, [`m-${k}`, k === 0 ? 1 : 0]);
+  const owner = await as(EMAILS.vendeur);
+  const r: any = await call('ads.productAds', owner, { productId: pid, from: '2026-12-01', to: '2026-12-02', accountId: 'all' });
+  const a = r.ads.find((x: any) => x.id === '9990001');
+  assert.equal(a.message, true);
+  assert.equal(a.lpvRate, null);
+  assert.deepEqual([a.messagesWon, a.messages], [1, 4]);
+  assert.equal(a.conv, 0.25);
+});

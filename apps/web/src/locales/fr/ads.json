@@ -258,5 +258,9 @@
   "vOrders_other": "{{count}} commandes",
   "vFreq": "Fréquence",
   "vFreqTip": "Impressions ÷ personnes touchées : combien de fois chacun a vu la pub. Au-dessus de 2,2 : les gens se lassent.",
-  "vQualityTip": "Leads qualifiés ÷ leads, comme dans Confirmation › Statistiques : sans faux, concurrent, doublon, mauvais numéro ni « jamais répondu ». Rouge sous 90 %."
+  "vQualityTip": "Leads qualifiés ÷ leads, comme dans Confirmation › Statistiques : sans faux, concurrent, doublon, mauvais numéro ni « jamais répondu ». Rouge sous 90 %.",
+  "vChats_one": "{{won}} / {{count}} message",
+  "vChats_other": "{{won}} / {{count}} messages",
+  "vMessage": "Message",
+  "vMessageTip": "Pub message : elle ouvre une discussion, pas une page. Conversion = discussions qui ont commandé ÷ discussions entrées."
 }
