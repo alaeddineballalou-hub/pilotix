@@ -929,7 +929,7 @@
     },
     "ranMoved": "{{n}} given · {{b}} taken back · {{m}} moved",
     "chefs": "Team leads first",
-    "chefsHint": "Each new order goes to a team lead, in turn (a lead ×2 gets two in a row). Then each lead gives it to his team, the way he chose. A lead whose team can't take the order is skipped.",
+    "chefsHint": "Each new order goes to a top team lead, in turn (a lead ×2 gets two in a row). Then each lead gives it only to the people right under him, the way he chose, down to an agent. A lead whose team can't take the order is skipped.",
     "howNoChef": "Split without leads (if there is no lead)",
     "chefTitle": "My team’s assignment",
     "chefDesc": "How the orders you get go to your team.",
@@ -938,14 +938,15 @@
     "chefHow": "The orders I get",
     "chefModeHint": {
       "manual": "They stay with me, I give them by hand.",
-      "turn": "To my team, in turn.",
-      "load": "To whoever in my team has the fewest orders."
+      "turn": "To the people right under me, in turn.",
+      "load": "To whoever right under me has the fewest orders."
     },
-    "chefTeam": "My team ({{n}})",
+    "chefTeam": "Right under me ({{n}})",
     "chefNobody": "Nobody in your team: the administrator sets it in Users › Edit.",
     "chefPersonOn": "Online · {{n}} open",
     "chefPersonOff": "Offline · {{n}} open",
-    "chefIn": "{{name}} gets orders"
+    "chefIn": "{{name}} gets orders",
+    "chefPersonChef": "Lead · passes it to his team, the way he chose"
   },
   "stockCfg": {
     "title": "Stock",

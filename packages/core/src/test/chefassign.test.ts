@@ -73,7 +73,7 @@ test('chefs first: in turn between chefs, then each chef’s own split, only ins
   assert.ok(!to.includes(X), 'nobody outside a chef’s team');
   assert.ok(!to.includes(L), 'Bilal on Manuel keeps them');
   const why = (await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND kind = 'assign' ORDER BY id DESC LIMIT 1`, [ids[0]]))[0]?.note;
-  assert.match(String(why), /chef Rayan/);
+  assert.match(String(why), /tour de rôle · Rayan/);
 
   // Rayan's team all off line: his turn is skipped, the order goes to Bilal
   await db.query(`UPDATE profiles SET last_seen_at = now() - interval '1 hour' WHERE id = ANY($1)`, [[S, N]]);
@@ -102,4 +102,55 @@ test('chefs first: in turn between chefs, then each chef’s own split, only ins
   await call('assign.chef.set', rayan, { mode: 'turn', out: [N, L] });
   assert.equal(((await getSetting(db, 'autoAssign')) as any).agents[String(L)]?.out ?? false, false, 'Lyes is Bilal’s: Rayan cannot take him out');
   assert.equal(((await getSetting(db, 'autoAssign')) as any).agents[String(N)].out, true);
+});
+
+// One level at a time (his picture of The Closer, 9 Dec 2026): directeur → managers → superviseur → agents. A chef gives
+// only to the people right under him; a chef there passes it on with his own split.
+test('levels: each chef gives only one step down, a chef under him passes it on', async () => {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const t = pgliteTenancy(new PGlite() as any);
+  await migrate(t.shop('public'), (sql) => t.exec('public', sql));
+  await seedBase(t.shop('public'), { email: 'owner@boutique.dz', password: 'Owner-Password-1', name: 'Amine' });
+  await migrateAll(t);
+  const mail: any = await startSignup(t, { name: 'Boss', email: 'boss@levels.dz', phone: tph(), password: PW, storeName: 'Store Levels', language: 'fr', terms: true }, null);
+  const shopId = ((await confirmSignup(t, mail.token)) as any).shop.id as number;
+  const boss = await as(t, shopId, 'boss@levels.dz');
+  const db = boss.db;
+  const pid = Number((await db.query(`INSERT INTO products (name, sku, price) VALUES ('Lampe', 'LAMPE', 5000) RETURNING id`))[0].id);
+  const person = async (name: string, email: string, roles: string[]) => Number(((await call('users.create', boss, { name, email, phone: tph(), password: PW, roles })) as any).id);
+  const D = await person('Directeur', 'd@levels.dz', ['agent_manager']);
+  const M = await person('Manager', 'm@levels.dz', ['agent_manager']);
+  const S = await person('Superviseur', 's@levels.dz', ['agent_manager']);
+  const A1 = await person('Agent1', 'a1@levels.dz', ['confirmation']);
+  const A2 = await person('Agent2', 'a2@levels.dz', ['confirmation']);
+  const A3 = await person('Agent3', 'a3@levels.dz', ['confirmation']); // right under the manager, beside the superviseur
+  await call('teams.place', boss, { id: D, boss: null, people: [M] });
+  await call('teams.place', boss, { id: M, boss: D, people: [S, A3] });
+  await call('teams.place', boss, { id: S, boss: M, people: [A1, A2] });
+  await db.query(`UPDATE profiles SET last_seen_at = now(), presence = 'online' WHERE id = ANY($1)`, [[D, M, S, A1, A2, A3]]);
+  const cfg: any = await getSetting(db, 'autoAssign');
+  await setSetting(db, 'autoAssign', { ...cfg, conf: { ...cfg.conf, mode: 'manual', chefs: true, speedFirst: false, sameClient: false } });
+  for (const [email, mode] of [['d@levels.dz', 'turn'], ['m@levels.dz', 'turn'], ['s@levels.dz', 'turn']] as const) await call('assign.chef.set', await as(t, shopId, email), { mode, out: [] });
+  // the directeur's card shows only the people right under him
+  const dcard: any = await call('assign.chef.get', await as(t, shopId, 'd@levels.dz'), {});
+  assert.deepEqual(dcard.people.map((p: any) => p.id), [M]);
+  let n = 0;
+  const order = async () => Number(((await call('orders.create', boss, { customerName: `C${++n}`, phone: `0664${String(n).padStart(6, '0')}`, wilayaId: 16, commune: 'Kouba', address: 'Rue', items: [{ productId: pid, variantId: null, qty: 1 }] })) as any).id);
+  const ids = [await order(), await order(), await order(), await order()];
+  await db.query(`UPDATE orders SET agent_id = NULL WHERE id = ANY($1)`, [ids]);
+  await runArea(boss, 'conf');
+  const to = (await db.query(`SELECT agent_id FROM orders WHERE id = ANY($1) ORDER BY id`, [ids])).map((r: any) => Number(r.agent_id));
+  // the manager in turn between his superviseur and Agent3; the superviseur in turn between Agent1 and Agent2
+  assert.ok(to.every((a: number) => [A1, A2, A3].includes(a)), JSON.stringify(to));
+  assert.equal(to.filter((a: number) => a === A3).length, 2, 'Agent3 (right under the manager) gets every other one');
+  assert.equal(to.filter((a: number) => a === A1).length, 1);
+  const why = (await db.query(`SELECT note FROM order_events WHERE order_id = ANY($1) AND kind = 'assign' AND note LIKE '%Superviseur%' LIMIT 1`, [ids]))[0]?.note;
+  assert.match(String(why), /Directeur → Manager → Superviseur/);
+  // the superviseur on Manuel: what reaches him stays with him
+  await call('assign.chef.set', await as(t, shopId, 's@levels.dz'), { mode: 'manual', out: [] });
+  const more = [await order(), await order()];
+  await db.query(`UPDATE orders SET agent_id = NULL WHERE id = ANY($1)`, [more]);
+  await runArea(boss, 'conf');
+  const to2 = (await db.query(`SELECT agent_id FROM orders WHERE id = ANY($1) ORDER BY id`, [more])).map((r: any) => Number(r.agent_id));
+  assert.deepEqual([...to2].sort(), [S, A3].sort());
 });

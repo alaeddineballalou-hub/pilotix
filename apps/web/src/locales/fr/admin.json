@@ -929,7 +929,7 @@
     },
     "ranMoved": "{{n}} donnée(s) · {{b}} reprise(s) · {{m}} changée(s) d’agent",
     "chefs": "D’abord aux chefs d’équipe",
-    "chefsHint": "Chaque nouvelle commande va à un chef d’équipe, chacun son tour (un chef ×2 en reçoit deux de suite). Ensuite, chaque chef la donne à son équipe, comme il l’a choisi. Un chef dont personne ne peut prendre la commande est sauté.",
+    "chefsHint": "Chaque nouvelle commande va à un chef d’équipe du haut, chacun son tour (un chef ×2 en reçoit deux de suite). Ensuite, chaque chef la donne seulement aux personnes juste sous lui, comme il l’a choisi, jusqu’à un agent. Un chef dont personne ne peut prendre la commande est sauté.",
     "howNoChef": "Répartition sans chef (si aucun chef)",
     "chefTitle": "Affectation de mon équipe",
     "chefDesc": "Comment les commandes qu’on vous donne partent à votre équipe.",
@@ -938,14 +938,15 @@
     "chefHow": "Les commandes que je reçois",
     "chefModeHint": {
       "manual": "Elles restent chez moi, je les donne à la main.",
-      "turn": "À mon équipe, chacun son tour.",
-      "load": "À celui de mon équipe qui a le moins de commandes."
+      "turn": "Aux personnes juste sous moi, chacune son tour.",
+      "load": "À celle juste sous moi qui a le moins de commandes."
     },
-    "chefTeam": "Mon équipe ({{n}})",
+    "chefTeam": "Juste sous moi ({{n}})",
     "chefNobody": "Personne dans votre équipe : l’administrateur la fait dans Utilisateurs › Modifier.",
     "chefPersonOn": "En ligne · {{n}} en cours",
     "chefPersonOff": "Hors ligne · {{n}} en cours",
-    "chefIn": "{{name}} reçoit des commandes"
+    "chefIn": "{{name}} reçoit des commandes",
+    "chefPersonChef": "Chef · la passe à son équipe, comme il l’a choisi"
   },
   "stockCfg": {
     "title": "Stock",

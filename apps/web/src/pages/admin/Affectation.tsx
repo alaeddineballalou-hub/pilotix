@@ -719,9 +719,11 @@ export function ChefAffectation() {
               <b>
                 <span className={`aa-dot ${p.online ? 'ok' : ''}`} aria-hidden /> {p.name}
               </b>
-              <small>{t(p.online ? 'admin.aa.chefPersonOn' : 'admin.aa.chefPersonOff', { n: p.load })}</small>
+              <small>{p.chef ? t('admin.aa.chefPersonChef') : t(p.online ? 'admin.aa.chefPersonOn' : 'admin.aa.chefPersonOff', { n: p.load })}</small>
             </span>
-            <input type="checkbox" role="switch" className="pf-sw" checked={!o.includes(p.id)} aria-label={t('admin.aa.chefIn', { name: p.name })} onChange={(e) => setOut(e.target.checked ? o.filter((x) => x !== p.id) : [...o, p.id])} />
+            {!p.chef && (
+              <input type="checkbox" role="switch" className="pf-sw" checked={!o.includes(p.id)} aria-label={t('admin.aa.chefIn', { name: p.name })} onChange={(e) => setOut(e.target.checked ? o.filter((x) => x !== p.id) : [...o, p.id])} />
+            )}
           </label>
         ))}
       </section>
