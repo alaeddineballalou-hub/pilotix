@@ -2,6 +2,7 @@
 import { communesFiledUnder } from '@pilotix/shared';
 import { AppError } from '../rpc';
 import { publicFetch } from '../publicfetch';
+import { isZr, zrHeard, zrTurn } from './zrgate';
 
 export class CourierError extends AppError {
   /** the company refused the keys (401 / 403): its own answer, as it said it (shown as it is when it matters) */
@@ -94,6 +95,9 @@ export interface HttpOpts {
   timeout?: number;
   /** an address a shop typed itself (« API personnalisée »): never a redirect (every address is public-only anyway) */
   publicOnly?: boolean;
+  /** a background read (a sync's parcel reads…): at ZR it leaves a reserve for the people working and gives up rather
+   *  than wait long, and is not tried again after a 429 (zrgate.ts) */
+  low?: boolean;
 }
 
 /**
@@ -106,7 +110,8 @@ export function watchAnswers(who: string, fn: (method: string, url: string, data
   return () => answerWatchers.delete(who);
 }
 
-/** fetch with timeout, one retry on 429, and French errors naming the courier. */
+/** fetch with timeout, one retry on 429 (not for ZR's background reads), and French errors naming the courier.
+ *  ZR: every call waits its turn under ZR's published limits (zrgate.ts). */
 export async function http(who: string, url: string, o: HttpOpts = {}, retried = false): Promise<any> {
   const headers: Record<string, string> = { Accept: o.binary ? 'application/pdf, */*' : 'application/json', ...(o.headers ?? {}) };
   let body: string | undefined;
@@ -120,6 +125,10 @@ export async function http(who: string, url: string, o: HttpOpts = {}, retried =
     headers['Content-Type'] = 'application/x-www-form-urlencoded';
     body = f.toString();
   }
+  const method = o.method ?? (body ? 'POST' : 'GET');
+  const zr = isZr(url);
+  // (`ourWait`: Pilotix itself stopped waiting for a turn; ZR was not asked and said nothing)
+  if (zr) await zrTurn(url, method, String(headers['X-Api-Key'] ?? ''), !!o.low, who, (m) => Object.assign(new CourierError(m, 429), { ourWait: true }));
   let res: Response;
   try {
     // every courier address (a company's own, one a shop typed in its settings, an « API personnalisée »): public
@@ -129,7 +138,12 @@ export async function http(who: string, url: string, o: HttpOpts = {}, retried =
     if (e instanceof AppError) throw new CourierError(e.message, 400);
     throw new CourierError(`${who} ne répond pas (${e?.name === 'AbortError' || e?.name === 'TimeoutError' ? 'trop lent' : e?.message ?? 'erreur réseau'})`, 502);
   }
-  if (res.status === 429 && !retried) {
+  if (zr) {
+    zrHeard(res.status, res.headers);
+    // ZR: the pause its Retry-After asked is kept by zrTurn for every caller; a person's action tries once more after it,
+    // a background read stops there (ZR: « ne les relancez pas en boucle »)
+    if (res.status === 429 && !retried && !o.low) return http(who, url, o, true);
+  } else if (res.status === 429 && !retried) {
     const wait = Math.min(20, Number(res.headers.get('retry-after')) || 5);
     await sleep(wait * 1000);
     return http(who, url, o, true);

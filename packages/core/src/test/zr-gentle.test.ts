@@ -10,7 +10,7 @@ const c = { id: 1, name: 'ZR', kind: 'zr', secret: { api_key: 'k', tenant: 't' }
 const real = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = real;
-  setZrReadGap(300);
+  setZrReadGap(0);
 });
 const items = [1, 2, 3, 4].map((n) => ({ id: n, tracking: `T-${n}`, extId: `p-${n}` }));
 

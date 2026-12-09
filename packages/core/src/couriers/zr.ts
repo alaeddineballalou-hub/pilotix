@@ -551,7 +551,7 @@ const bags: CourierBags = {
 async function parcelSteps(c: CourierCompany, it: TrackItem): Promise<CourierStep[]> {
   needKeys(c, 'api_key', 'tenant');
   const pid = encodeURIComponent(await parcelUuid(c, it));
-  const r = await http(c.name, url(c, `/parcels/${pid}/state-history`), { headers: h(c) });
+  const r = await http(c.name, url(c, `/parcels/${pid}/state-history`), { headers: h(c), low: true });
   return listOf(r)
     .map((x): CourierStep => ({
       at: zrIso(x.createdAt) ?? '',
@@ -916,8 +916,8 @@ const webhook: NonNullable<CourierAdapter['webhook']> = {
   },
 };
 
-/** The pause between two parcel reads at ZR (its reads are rate limited). Tests set it to 0. */
-export let zrReadGapMs = 300;
+/** An extra pause between two parcel reads at ZR. 0: zrgate.ts already keeps every call under ZR's limits (9 Dec 2026). */
+export let zrReadGapMs = 0;
 export const setZrReadGap = (ms: number) => void (zrReadGapMs = ms);
 
 /** An answer that does not say whether ZR made the parcel: none in time, a network cut, or ZR's own server error. */
@@ -1140,8 +1140,10 @@ export const zr: CourierAdapter = {
   // ZR's own rule (docs.zrexpress.app › « Webhooks vs Polling », read 9 Dec 2026): reading parcels one by one is rate
   // limited (429); space the reads out and back off. Its webhook is the real way (« Statuts en direct »). Pilotix read up
   // to ~500 parcels in one burst every 30 minutes, ZR answered « trop de demandes » (38 times at 08:01 on 9 Dec 2026)
-  // and the whole round was lost, the parcels already read included. Now: a pause between reads, and on a 429 that
-  // stays after the wait, the parcels read so far are kept; the others are read first next time (oldest read first).
+  // and the whole round was lost, the parcels already read included. Then: the parcels read so far are kept on a 429; the
+  // others are read first next time (oldest read first). Now (ZR's « Limites d'appels », 9 Dec 2026): every read waits
+  // its turn under ZR's limits (zrgate.ts) as a background read; when its turn is too far off, the round simply stops
+  // there without an error (ZR refused nothing) and the next sync goes on from the oldest.
   async track(c, items) {
     const out = [];
     let first = true;
@@ -1151,12 +1153,12 @@ export const zr: CourierAdapter = {
       first = false;
       let r: any;
       try {
-        r = await http(c.name, url(c, `/parcels/${encodeURIComponent(it.extId || it.tracking)}`), { headers: h(c) });
+        r = await http(c.name, url(c, `/parcels/${encodeURIComponent(it.extId || it.tracking)}`), { headers: h(c), low: true });
       } catch (e: any) {
         if (String(e.message).includes('refuse les clés')) throw e;
         // ZR still says « too many » after the wait: stop here, keep what was read (nothing read at all: said as before)
         if (e.status === 429) {
-          if (!out.length) throw e;
+          if (!out.length && !e.ourWait) throw e;
           break;
         }
         // told to the suivi (sync result) instead of being skipped in silence: the parcel would never update again
