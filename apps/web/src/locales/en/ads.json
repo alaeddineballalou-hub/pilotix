@@ -241,7 +241,7 @@
   "fakeMore": "and {{count}} more",
   "fakeClose": "Close",
   "videos": "Product videos",
-  "videosNote": "Each ad of this product, where it runs and its 4 rates over the period.",
+  "videosNote": "Each ad of this product, where it runs and its numbers over the period.",
   "videosNone": "No ad linked to this product over this period.",
   "vColAd": "Video",
   "vColCampaign": "Campaign",
