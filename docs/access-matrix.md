@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-919 actions: 109 for every logged-in person, 274 for the administrator only, 536 for some roles; 424 ask a right.
+922 actions: 111 for every logged-in person, 275 for the administrator only, 536 for some roles; 424 ask a right.
 
 ## Actions
 
@@ -127,6 +127,8 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `agency.find` |  |  |  |  |  |  |  |  |  | — |
 | `agency.givePeople` |  | ✓ |  |  |  |  |  |  |  | — |
 | `agency.home` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `agency.jobs.get` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `agency.jobs.turn` |  |  |  |  |  |  |  |  |  | — |
 | `agency.link` |  |  |  |  |  |  |  |  |  | — |
 | `agency.linkPrices` |  |  |  |  |  |  |  |  |  | — |
 | `agency.money` |  |  |  |  |  |  |  |  |  | — |
@@ -579,6 +581,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `management.planDelete` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `management.planSave` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `management.plans` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `management.rolePlans` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `me.delete` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `me.get` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `me.invite` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
