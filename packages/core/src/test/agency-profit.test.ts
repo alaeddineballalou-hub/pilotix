@@ -176,10 +176,17 @@ test('agency profit: the Directeur gets 30 % of the net profit (sellers paid −
     const given20th = ((await termsOf(chief.db, [dir.id])).get(dir.id) ?? []).map((x) => ({ ...x, at: at('2026-10-20T09:00:00') }));
     assert.equal((await profitShares(chief.db, given20th, '2026-12', clock))[0].month, '2026-11');
 
-    // only the agency's admin (or a person he chose for the pay); never a store
+    // the agency's admin only (the owner, 10 Dec 2026): never a person he gave the pay to (« Accès »), the Directeur
+    // included, never an agent, never a store
+    await rpc(chief, 'pay.accessSet', { personId: dir.id, on: true });
+    const boss = await as(t, A, 'yacine@closer.dz', PW, now);
+    await rpc(boss, 'pay.board');
+    await assert.rejects(rpc(boss, 'management.netProfit', { month: '2026-10' }), /Accès refusé/);
+    await assert.rejects(rpc(boss, 'management.chargeAdd', { month: '2026-12', label: 'Loyer', amount: 1 }), /Accès refusé/);
+    await assert.rejects(rpc(boss, 'management.chargeDelete', { id: oct.charges[0].id }), /Accès refusé/);
     const agent = await as(t, A, 'nora@closer.dz', PW, now);
-    await assert.rejects(rpc(agent, 'management.netProfit', { month: '2026-10' }), /administrateur|refusé|Réservé/i);
-    await assert.rejects(rpc(seller, 'management.netProfit', { month: '2026-10' }), /Réservé|refusé/i);
+    await assert.rejects(rpc(agent, 'management.netProfit', { month: '2026-10' }), /Accès refusé/);
+    await assert.rejects(rpc(seller, 'management.netProfit', { month: '2026-10' }), /Réservé à une agence/);
   } finally {
     await pg.close();
   }

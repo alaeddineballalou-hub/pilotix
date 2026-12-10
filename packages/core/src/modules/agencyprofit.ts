@@ -20,7 +20,6 @@ import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import { AppError, bad, Ctx, forbidden, notFound, proc, takeActionLocks } from '../rpc';
 import { jobSetup } from './agencyjobs';
-import { needSellerAdmin } from './managementplans';
 import { agencySpaceOf, payRows, PayRow, PayTerm, paySpace, termAt, termsOf } from './pay';
 import { agencyBonusTotals, period } from './planledger';
 
@@ -256,16 +255,19 @@ async function whileNoSharerPaid<T>(ctx: Ctx, fn: () => Promise<T>): Promise<T> 
   }
 }
 
-/** An agency's admin, or a person he chose for the pay (Paie et tarifs). */
+/**
+ * The agency's administrators only (the owner, 10 Dec 2026: « Only me, the admin »): the agency's profit, everyone's pay
+ * and what makes the Directeur's share — never the people he gave the pay to (« Accès »), never the Directeur himself.
+ */
 async function here(ctx: Ctx) {
   if (ctx.shop?.kind !== 'agency' || !ctx.t) throw forbidden('Réservé à une agence');
-  await needSellerAdmin(ctx);
+  if (!ctx.session.isAdmin) throw forbidden('Réservé à l’administrateur de l’agence');
   paySpace(ctx);
 }
 
 export const agencyProfitProcs = {
   /** Paie et tarifs › Charges: a month's net profit, each cost on its own line, its charges, and the Directeur's share. */
-  'management.netProfit': proc(null, z.object({ month: MonthStr }), async (ctx, i) => {
+  'management.netProfit': proc([], z.object({ month: MonthStr }), async (ctx, i) => {
     await here(ctx);
     const now = ctx.now();
     if (i.month > monthOf(now)) throw bad('Ce mois n’a pas encore commencé');
@@ -288,7 +290,7 @@ export const agencyProfitProcs = {
   }),
   /** Add a charge of a month (rent, internet, phone credit…). */
   'management.chargeAdd': proc(
-    null,
+    [],
     z.object({ month: MonthStr, label: z.string().trim().min(1).max(80), amount: z.number().int().min(1).max(PLAN_LIMITS.amountMax), note: z.string().trim().max(200).nullable().optional() }),
     async (ctx, i) => {
       await here(ctx);
@@ -303,7 +305,7 @@ export const agencyProfitProcs = {
     },
   ),
   /** Remove a charge (its month not locked). */
-  'management.chargeDelete': proc(null, z.object({ id: Id }), async (ctx, i) => {
+  'management.chargeDelete': proc([], z.object({ id: Id }), async (ctx, i) => {
     await here(ctx);
     return whileNoSharerPaid(ctx, () =>
       ctx.db.tx(async (db) => {

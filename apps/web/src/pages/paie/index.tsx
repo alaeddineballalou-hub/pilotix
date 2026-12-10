@@ -5,7 +5,8 @@
 //   - Personnes: who is on which template, and paying them (the pay board)
 //   - Prix vendeurs (an agency): what each seller pays the agency
 //   - Agences (a seller): the agencies' prices, used only on the orders given to them; his own agents keep his fees
-//   - Charges (an agency; the owner, 9–10 Dec 2026): the month's charges and net profit, and the Directeur's share of it
+//   - Charges (an agency's admin only; the owner, 9–10 Dec 2026): the month's charges and net profit, and the
+//     Directeur's share of it
 //   - Accès (the admin): who else manages the pay
 import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +28,8 @@ function Page({ sub, agency }: PageProps & { agency: boolean }) {
   const { t } = useTranslation();
   const { session } = useSession();
   const admin = !!session?.isAdmin;
-  const tabs: Tab[] = ['modeles', 'personnes', agency ? 'prix' : 'agences', ...(agency ? (['charges'] as const) : []), ...(admin ? (['acces'] as const) : [])];
+  // Charges: the agency's admin only (the owner, 10 Dec 2026: its profit and the Directeur's share are his alone)
+  const tabs: Tab[] = ['modeles', 'personnes', agency ? 'prix' : 'agences', ...(agency && admin ? (['charges'] as const) : []), ...(admin ? (['acces'] as const) : [])];
   const tab: Tab = tabs.includes(sub as Tab) ? (sub as Tab) : 'modeles';
   const L = (k: string) => t(`paie.tarifs.${k}`);
   return (
