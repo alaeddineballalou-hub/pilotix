@@ -869,13 +869,14 @@ export async function payPlansOnSave(
  * A person whose job changed outside Utilisateurs (the agency's administrator leaving the Directeur job: agencyjobs.ts):
  * each plan of a job they no longer do stops now.
  */
-export async function stopJobPlans(ctx: Ctx, personId: number): Promise<void> {
+export async function stopJobPlans(ctx: Ctx, personId: number, job?: string | null): Promise<void> {
   if (!payIsOn(ctx.shop)) return;
   paySpace(ctx);
   const person = (await ctx.db.query('SELECT roles FROM profiles WHERE id = $1', [personId]))[0];
   if (!person) return;
   const roles = (person.roles ?? []) as string[];
-  const allowed = tasksOf(ctx.db, roles, true, (await jobsHere(ctx.db))(personId, roles));
+  // `job`: the job he is about to have (null: none), before it is saved — else the one saved
+  const allowed = tasksOf(ctx.db, roles, true, job !== undefined ? job : (await jobsHere(ctx.db))(personId, roles));
   const now = ctx.now();
   const terms = (await termsOf(ctx.db, [personId])).get(personId) ?? [];
   for (const task of PAY_TASKS) if (!allowed.includes(task) && termAt(terms, task, now)) await assignPayPlan(ctx.db, now, personId, task, null, me(ctx));
@@ -1196,7 +1197,11 @@ export const payProcs = {
   /** `from`: the instant a changed plan counts from, in the time not paid yet (design 5); none: from now. */
   'pay.assign': bossProc([], z.object({ personId: Id, task: z.enum(PAY_TASKS), planId: Id.nullable(), from: z.string().datetime().optional() }), async (ctx, i) => {
     await notHisOwn(ctx, i.personId);
-    await assignPayPlan(ctx.db, ctx.now(), i.personId, i.task, i.planId, me(ctx), undefined, i.from ? Date.parse(i.from) : null);
+    const run = () => assignPayPlan(ctx.db, ctx.now(), i.personId, i.task, i.planId, me(ctx), undefined, i.from ? Date.parse(i.from) : null);
+    // a change counted from a past day never runs while this person is being paid (pay.pay holds the same mark): the days
+    // it reads as not paid yet stay so until it is written (second review, 10 Dec 2026)
+    if (i.from) await withActionLock(ctx.db, `pay:${i.personId}`, me(ctx), 'Un paiement de cette personne est en cours, réessayez', run);
+    else await run();
     return { ok: true };
   }),
 

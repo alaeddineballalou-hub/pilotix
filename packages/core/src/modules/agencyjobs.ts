@@ -161,6 +161,9 @@ export const agencyJobProcs = {
     if (!ctx.session.isAdmin) throw forbidden('Seul l’administrateur de l’agence se nomme lui-même Directeur');
     const me = ctx.session.profile.id;
     const k = String(me);
+    // leaving it: his Directeur plan stops first (pay.ts reads this module: loaded when needed) — if saving the job then
+    // fails, he stays Directeur without its plan (a red alert), never paid as Directeur without the job (second review)
+    if (!i.on && (await jobSetup(ctx.db)).people[k] === 'directeur') await (await import('./pay')).stopJobPlans(ctx, me, null);
     await changeSetup(ctx, async (setup, tx) => {
       if (!i.on) {
         if (setup.people[k] !== 'directeur') return null;
@@ -175,8 +178,6 @@ export const agencyJobProcs = {
       setup.people[k] = 'directeur';
       return setup;
     });
-    // (pay.ts reads this module: loaded when needed)
-    if (!i.on) await (await import('./pay')).stopJobPlans(ctx, me);
     return { on: i.on };
   }),
 

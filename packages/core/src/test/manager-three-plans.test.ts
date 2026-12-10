@@ -164,8 +164,16 @@ test('an agency: the manager’s three plans, « Fait aussi », his team paid on
     // (his first Directeur plan counts from the start of the pay period, as every first plan: the agency's 5 deliveries)
     assert.deepEqual((mine.rows ?? mine).filter((x: any) => x.kind === 'order' && x.task === 'directeur').map((x: any) => x.amount), [10, 10, 10, 10, 10]);
     assert.ok((await chief.db.query('SELECT 1 FROM profiles WHERE id = $1 AND $2 = ANY(roles)', [admin, 'admin'])).length, 'he keeps every right');
-    // leaving the job stops his Directeur plan
+    // leaving the job stops his Directeur plan — first: when saving the job then fails, he stays Directeur without its
+    // plan (a red alert), never paid as Directeur without the job (second review, 10 Dec 2026)
     clock += M;
+    const lastDir = async () => (await chief.db.query("SELECT configuration FROM pay_plan_terms WHERE profile_id = $1 AND task = 'directeur' ORDER BY effective_at DESC, id DESC LIMIT 1", [admin]))[0];
+    await t.exec('public', `CREATE FUNCTION test_jobs_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'saving the jobs fails (test)'; END $$;
+      CREATE TRIGGER test_jobs_fail BEFORE UPDATE ON settings FOR EACH ROW WHEN (NEW.key = 'agencyJobs') EXECUTE FUNCTION test_jobs_fail();`);
+    await assert.rejects(rpc(chief, 'agency.jobs.meDirecteur', { on: false }), /saving the jobs fails/);
+    assert.equal((await rpc(chief, 'agency.jobs.get')).people[String(admin)], 'directeur', 'still the Directeur');
+    assert.equal((await lastDir()).configuration, null, 'but his Directeur plan stopped');
+    await t.exec('public', 'DROP TRIGGER test_jobs_fail ON settings; DROP FUNCTION test_jobs_fail();');
     await rpc(chief, 'agency.jobs.meDirecteur', { on: false });
     assert.equal((await rpc(chief, 'agency.jobs.get')).people[String(admin)], undefined);
     const last = (await chief.db.query("SELECT configuration FROM pay_plan_terms WHERE profile_id = $1 AND task = 'directeur' ORDER BY effective_at DESC, id DESC LIMIT 1", [admin]))[0];

@@ -93,7 +93,7 @@ export function accessMatrixMarkdown(): string {
     '',
     '1. **Role check** (`rpc.ts › dispatch`): the roles written on the action (`proc([…])`). The administrator passes every',
     '   one. A role counts with what it includes (`ROLE_INCLUDES`: a vendeur is also confirmation, suivi, depot and marketer;',
-    '   an agent manager and a community manager are also confirmation).',
+    '   an agent manager is also confirmation and suivi; a community manager is also confirmation).',
     '2. **Rights** (`modules/rights.ts › rightsGate`, in a store only): the page, tab or button rights the action asks, as',
     '   the shop\'s Utilisateurs › Rôles left them. By default each role has the rights listed at the end; the administrator',
     '   and a partner\'s agents (agency, not marketer) are not asked.',

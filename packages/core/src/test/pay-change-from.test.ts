@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_MANAGEMENT_PLAN } from '@pilotix/shared';
 import { call, Ctx, login, migrate, migrateAll, pgliteTenancy, provisionShop, seedBase, shopCtx, shopStatus } from '../index';
+import { withActionLock } from '../rpc';
 import { recordPayment } from '../modules/pay';
 
 const PW = 'Boutique-Owner-Password-123';
@@ -54,6 +55,12 @@ test('a changed plan counts from today, or from a day not paid yet; paid days ne
     const nora = await rpc('users.create', { name: 'Nora', email: 'nora@example.dz', phone: '0710000003', password: PW, roles: ['confirmation', 'suivi'], plans: [{ task: 'confirmation', planId: a.id }] });
     const s = await rpc('management.planSave', { name: 'Suivi 50', kind: 'agent', configuration: { ...plan(50), agentTask: 'suivi' } });
     await assert.rejects(rpc('pay.assign', { personId: nora.id, task: 'suivi', planId: s.id, from: alg('2026-12-05') }), /premier plan/);
+
+    // Adel being paid at that moment: a change from a past day waits (second review, 10 Dec 2026: the days it reads as not
+    // paid yet must stay so until it is written)
+    await withActionLock(db, `pay:${adel.id}`, admin.session.profile.id, 'busy', async () => {
+      await assert.rejects(rpc('pay.assign', { personId: adel.id, task: 'confirmation', planId: b.id, from: alg('2026-12-01') }), /paiement de cette personne est en cours/);
+    });
 
     // « Aujourd'hui »: the December orders stay on the old plan
     await rpc('pay.assign', { personId: adel.id, task: 'confirmation', planId: b.id });
