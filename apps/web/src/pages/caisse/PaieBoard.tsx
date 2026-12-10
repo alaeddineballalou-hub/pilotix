@@ -14,7 +14,7 @@ import { Sheet } from '../../ui/Sheet';
 import { toast } from '../../ui/toast';
 import { Paie as OldPaie } from '../admin/Paie';
 import { Orders, PlansCard, ReadyLine, Summary } from './MaPaie';
-import { boardWithPlans } from './paieChange';
+import { boardWithPlans, fromChoices, fromDay } from './paieChange';
 import { caisseText, calendarText, PaymentRows, period, PayPayment, payDay, payWhat, shortDay } from './paieParts';
 import { inFilter, MonthCard, NO_FILTER, PayFilter, PayFilters, teamOfFn } from './PaieMonth';
 import './paie.css';
@@ -307,21 +307,38 @@ function PaySheet({ b, f, onClose }: { b: Board; f: PayFor; onClose: () => void 
 }
 
 /** One plan per job for this person (the first plan of a job counts from the start of the pay period). */
+type FromKind = 'now' | 'unpaid' | 'month' | 'other';
+
 function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => void }) {
   const { t } = useTranslation();
   const start = useMemo(() => Object.fromEntries(p.allowed.map((k) => [k, p.plans.find((x) => x.task === k)?.planId ?? null])) as Record<string, number | null>, [p]);
   const [pick, setPick] = useState<Record<string, number | null>>(start);
+  // « Compte à partir du » (the owner's design 5): a changed plan counts from today unless he picks a day not paid yet
+  const [from, setFrom] = useState<Record<string, { kind: FromKind; day: string }>>({});
+  const days = useMemo(() => fromChoices(p.paidUntil ?? null, b.now), [p.paidUntil, b.now]);
   const assign = useAction('pay.assign', { silent: false });
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const changed = (k: string) => pick[k] !== start[k];
+  // a change of a plan he already has (his first plan counts from the start of the period, as before)
+  const asks = (k: string) => changed(k) && start[k] !== null;
+  const fromOf = (k: string): string | undefined => {
+    const f = from[k];
+    if (!asks(k) || !f || f.kind === 'now') return undefined;
+    if (f.kind === 'unpaid') return days.unpaid ?? undefined;
+    if (f.kind === 'month') return days.month ?? undefined;
+    return f.day ? fromDay(f.day, p.paidUntil ?? null) : undefined;
+  };
+  const dayMissing = p.allowed.some((k) => asks(k) && from[k]?.kind === 'other' && !from[k]?.day);
   const save = async () => {
     setBusy(true);
     try {
       for (const k of p.allowed) {
-        if (pick[k] === start[k]) continue;
-        await assign.mutateAsync({ personId: p.id, task: k, planId: pick[k] });
+        if (!changed(k)) continue;
+        const at = fromOf(k);
+        await assign.mutateAsync({ personId: p.id, task: k, planId: pick[k], ...(at ? { from: at } : {}) });
         // on the line at once: reading the board again takes seconds (paieChange.ts)
-        qc.setQueriesData<Board>({ queryKey: ['pay.board'] }, (old) => (old ? boardWithPlans(old, p.id, { [k]: pick[k] }, new Date().toISOString()) : old));
+        qc.setQueriesData<Board>({ queryKey: ['pay.board'] }, (old) => (old ? boardWithPlans(old, p.id, { [k]: pick[k] }, at ?? new Date().toISOString()) : old));
       }
       toast(t('paie.board.plans.saved'), 'ok');
       onClose();
@@ -336,29 +353,64 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
       <div className="pp-form">
         {p.allowed.map((k) => {
           const list = b.plans.filter((x) => x.task === k);
+          const f = from[k] ?? { kind: 'now' as FromKind, day: '' };
+          const set = (kind: FromKind) => setFrom((x) => ({ ...x, [k]: { kind, day: x[k]?.day ?? '' } }));
+          const pill = (kind: FromKind, label: string) => (
+            <button key={kind} type="button" className={`pp-from-pill${f.kind === kind ? ' on' : ''}`} aria-pressed={f.kind === kind} onClick={() => set(kind)}>
+              {label}
+            </button>
+          );
           return (
-            <label key={k} className="pp-field">
-              <span>
-                {t(`paie.tasks.${k}`)} <em className={p.required.includes(k) ? 'pp-req' : 'pp-muted'}>{p.required.includes(k) ? t('paie.board.plans.required') : t('paie.board.plans.optional')}</em>
-              </span>
-              {list.length ? (
-                <select value={pick[k] ?? ''} onChange={(e) => setPick((x) => ({ ...x, [k]: e.target.value ? Number(e.target.value) : null }))}>
-                  <option value="">{t('paie.board.plans.none')}</option>
-                  {list.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="pp-note warn">
-                  {t('paie.board.plans.noPlans')} <a href={plansHref(b)}>{t('paie.board.plans.create')}</a>
+            <div key={k} className="pp-task">
+              <label className="pp-field">
+                <span>
+                  {t(`paie.tasks.${k}`)} <em className={p.required.includes(k) ? 'pp-req' : 'pp-muted'}>{p.required.includes(k) ? t('paie.board.plans.required') : t('paie.board.plans.optional')}</em>
                 </span>
+                {list.length ? (
+                  <select value={pick[k] ?? ''} onChange={(e) => setPick((x) => ({ ...x, [k]: e.target.value ? Number(e.target.value) : null }))}>
+                    <option value="">{t('paie.board.plans.none')}</option>
+                    {list.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="pp-note warn">
+                    {t('paie.board.plans.noPlans')} <a href={plansHref(b)}>{t('paie.board.plans.create')}</a>
+                  </span>
+                )}
+              </label>
+              {asks(k) && (
+                <>
+                  <small className="pp-before">{t('paie.board.plans.before', { name: p.plans.find((x) => x.task === k)?.name ?? '' })}</small>
+                  <div className="pp-from" role="group" aria-label={t('paie.board.plans.from')}>
+                    <b>{t('paie.board.plans.from')}</b>
+                    <div className="pp-from-pills">
+                      {pill('now', t('paie.board.plans.fromNow'))}
+                      {days.unpaid && pill('unpaid', shortDay(days.unpaid))}
+                      {days.month && pill('month', shortDay(days.month))}
+                      {days.min < days.max && pill('other', t('paie.board.plans.fromOther'))}
+                    </div>
+                    {f.kind === 'other' && (
+                      <input
+                        type="date"
+                        className="pp-from-day"
+                        aria-label={t('paie.board.plans.fromOther')}
+                        min={days.min}
+                        max={days.max}
+                        value={f.day}
+                        onChange={(e) => setFrom((x) => ({ ...x, [k]: { kind: 'other', day: e.target.value } }))}
+                      />
+                    )}
+                    <small>{t('paie.board.plans.fromNote')}</small>
+                  </div>
+                </>
               )}
-            </label>
+            </div>
           );
         })}
-        <button type="button" className="btn primary big" disabled={busy || p.allowed.every((k) => pick[k] === start[k])} onClick={save}>
+        <button type="button" className="btn primary big" disabled={busy || dayMissing || p.allowed.every((k) => !changed(k))} onClick={save}>
           {t('paie.board.plans.save')}
         </button>
         <p className="pp-muted small">

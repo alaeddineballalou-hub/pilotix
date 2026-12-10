@@ -136,7 +136,8 @@ const json = (x: unknown) => (typeof x === 'string' ? JSON.parse(x) : x);
 export async function termsOf(db: Db, ids: number[]): Promise<Map<number, PayTerm[]>> {
   const out = new Map<number, PayTerm[]>();
   if (!ids.length) return out;
-  for (const r of await db.query('SELECT * FROM pay_plan_terms WHERE profile_id = ANY($1) ORDER BY effective_at, id', [ids])) {
+  // (a term replaced by a change counted from an earlier day is kept written, never counted: assignPayPlan › from)
+  for (const r of await db.query('SELECT * FROM pay_plan_terms WHERE profile_id = ANY($1) AND voided_at IS NULL ORDER BY effective_at, id', [ids])) {
     const l = out.get(num(r.profile_id)) ?? [];
     l.push({ id: num(r.id), task: r.task as PayTask, planId: r.plan_id === null ? null : num(r.plan_id), name: String(r.name), config: r.configuration ? (json(r.configuration) as ManagementPlanConfig) : null, at: Date.parse(iso(r.effective_at)) });
     out.set(num(r.profile_id), l);
@@ -764,8 +765,14 @@ async function personView(ctx: Ctx, personId: number) {
 }
 
 // ---------------------------------------------------------------- giving plans
-/** Gives (or takes away) a person's plan for one job. The first plan of a job counts from the start of the pay period. */
-export async function assignPayPlan(db: Db, now: number, personId: number, task: PayTask, planId: number | null, by: number | null, job?: string | null) {
+/**
+ * Gives (or takes away: null) this person's plan for one job. His first plan for it counts from the start of the pay
+ * period not paid yet; a change counts from now, or from `from` — a day he chose in the time not paid yet (the owner,
+ * 10 Dec 2026: « when we change it app ask if it counts last month with that or we use the old plan for past month did
+ * not pay », his design 5 « Date au choix »). Days already paid never change: their pay was counted and handed over.
+ * The plans given for that job from that day on are replaced: kept written (voided_at), never counted again.
+ */
+export async function assignPayPlan(db: Db, now: number, personId: number, task: PayTask, planId: number | null, by: number | null, job?: string | null, from?: number | null) {
   const target = (await db.query('SELECT id, roles, active, agency_id FROM profiles WHERE id = $1', [personId]))[0];
   if (!target || !target.active || target.agency_id) throw notFound('Choisissez une personne active de votre équipe');
   // the job the person is being saved with (Utilisateurs), else the one saved
@@ -777,8 +784,21 @@ export async function assignPayPlan(db: Db, now: number, personId: number, task:
   const before = (await db.query('SELECT 1 FROM pay_plan_terms WHERE profile_id = $1 AND task = $2 LIMIT 1', [personId, task])).length > 0;
   const cal = await payCalendarOf(db);
   const paid = (await db.query(`SELECT max(period_to) AS t FROM pay_payments WHERE profile_id = $1 AND kind = 'pay' AND status <> 'cancelled'`, [personId]))[0]?.t;
-  const at = before ? now : Math.max(payPeriodAt(cal, now).from, paid ? Date.parse(iso(paid)) : 0);
+  let at = before ? now : Math.max(payPeriodAt(cal, now).from, paid ? Date.parse(iso(paid)) : 0);
+  if (from !== undefined && from !== null) {
+    if (!before) throw bad('Le premier plan compte depuis le début de la période de paie : la date se choisit quand le plan change');
+    // the time not paid yet starts where payLedger says (paidUntil): his first plan, or the end of his last pay
+    const terms = (await termsOf(db, [personId])).get(personId) ?? [];
+    const floor = Math.max(terms.length ? Math.min(...terms.map((t) => t.at)) : now, paid ? Date.parse(iso(paid)) : -Infinity);
+    const day = new Date(floor + 3_600_000).toISOString().slice(0, 10).split('-').reverse().join('/'); // Algiers
+    if (!Number.isFinite(from) || from < floor) throw bad(`Ces jours sont déjà payés : choisissez une date à partir du ${day}`);
+    if (from > now) throw bad('Choisissez aujourd’hui ou un jour passé');
+    at = from;
+  }
   await db.tx(async (tx) => {
+    // a change counted from an earlier day: the plans given for this job from that day on are replaced (kept written)
+    if (from !== undefined && from !== null)
+      await tx.query('UPDATE pay_plan_terms SET voided_at = now() WHERE profile_id = $1 AND task = $2 AND voided_at IS NULL AND effective_at >= $3', [personId, task, new Date(at).toISOString()]);
     await tx.query('INSERT INTO pay_plan_terms (profile_id, task, plan_id, name, configuration, effective_at, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)', [
       personId,
       task,
@@ -1155,6 +1175,8 @@ export const payProcs = {
         open: l.open,
         waiting: l.payments.filter((x) => x.status === 'paid' || x.status === 'not_received'),
         lastPaid: l.payments.find((x) => x.kind === 'pay' && x.status !== 'cancelled') ?? null,
+        // where the time not paid yet starts: a changed plan may count from there (« Changer », design 5)
+        paidUntil: l.paidUntil,
         request: req ? { id: num(req.id), amount: num(req.amount), note: (req.note as string | null) ?? null, askedAt: iso(req.asked_at) } : null,
       });
     }
@@ -1171,9 +1193,10 @@ export const payProcs = {
     return personView(ctx, i.personId);
   }),
 
-  'pay.assign': bossProc([], z.object({ personId: Id, task: z.enum(PAY_TASKS), planId: Id.nullable() }), async (ctx, i) => {
+  /** `from`: the instant a changed plan counts from, in the time not paid yet (design 5); none: from now. */
+  'pay.assign': bossProc([], z.object({ personId: Id, task: z.enum(PAY_TASKS), planId: Id.nullable(), from: z.string().datetime().optional() }), async (ctx, i) => {
     await notHisOwn(ctx, i.personId);
-    await assignPayPlan(ctx.db, ctx.now(), i.personId, i.task, i.planId, me(ctx));
+    await assignPayPlan(ctx.db, ctx.now(), i.personId, i.task, i.planId, me(ctx), undefined, i.from ? Date.parse(i.from) : null);
     return { ok: true };
   }),
 

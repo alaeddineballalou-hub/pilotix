@@ -147,7 +147,7 @@ async function paidMonths(db: Db): Promise<(month: string) => number | null> {
     await db.query(
       `SELECT pp.id, pp.period_from, pp.period_to FROM pay_payments pp
         WHERE pp.kind = 'pay' AND pp.status <> 'cancelled'
-          AND pp.profile_id IN (SELECT t.profile_id FROM pay_plan_terms t WHERE t.task = 'directeur' AND COALESCE((t.configuration->>'profitRate')::numeric, 0) > 0)
+          AND pp.profile_id IN (SELECT t.profile_id FROM pay_plan_terms t WHERE t.task = 'directeur' AND t.voided_at IS NULL AND COALESCE((t.configuration->>'profitRate')::numeric, 0) > 0)
         ORDER BY pp.id`,
     )
   ).map((r: any) => ({ id: num(r.id), from: Date.parse(iso(r.period_from)), to: Date.parse(iso(r.period_to)) }));
@@ -231,7 +231,7 @@ async function sharers(db: Db): Promise<{ id: number; name: string }[]> {
   return (
     await db.query(
       `SELECT DISTINCT p.id, p.name FROM profiles p JOIN pay_plan_terms t ON t.profile_id = p.id
-        WHERE t.task = 'directeur' AND COALESCE((t.configuration->>'profitRate')::numeric, 0) > 0 ORDER BY p.name, p.id`,
+        WHERE t.task = 'directeur' AND t.voided_at IS NULL AND COALESCE((t.configuration->>'profitRate')::numeric, 0) > 0 ORDER BY p.name, p.id`,
     )
   ).map((r: any) => ({ id: num(r.id), name: String(r.name) }));
 }

@@ -33,3 +33,45 @@ export function boardWithPlans<B extends BoardLike>(b: B, personId: number, pick
   const noPlan = missing.length ? [...others, { id: personId, name: person.name, createdBy: was?.createdBy ?? null, missing }] : others;
   return { ...b, people, alerts: { ...b.alerts, noPlan } } as B;
 }
+
+// ---------------------------------------------------------------- « Compte à partir du » (design 5)
+// The owner, 10 Dec 2026: « when we change it app ask if it counts last month with that or we use the old plan for past
+// month did not pay »; his choice 5 « Date au choix »: Aujourd'hui, the start of the time not paid yet, the 1st of the
+// month, or another day — only days not paid yet. Algiers is UTC+1 all year (no summer time).
+const ALGIERS = 3_600_000;
+
+/** The day (YYYY-MM-DD, Algiers) of an instant. */
+export const algiersDay = (ms: number): string => new Date(ms + ALGIERS).toISOString().slice(0, 10);
+
+/** The first instant of a day (YYYY-MM-DD) in Algiers. */
+export const algiersDayStart = (day: string): number => Date.parse(`${day}T00:00:00.000Z`) - ALGIERS;
+
+export interface FromChoices {
+  /** the start of the time not paid yet, when it is before today */
+  unpaid: string | null;
+  /** the 1st of this month, when it is after the start of the time not paid yet and before today */
+  month: string | null;
+  /** the days « Autre date » takes (YYYY-MM-DD): from the first day not paid yet to today */
+  min: string;
+  max: string;
+}
+
+/** The days a changed plan may count from, for a person paid until `paidUntil` (null: never paid, no plan yet). */
+export function fromChoices(paidUntil: string | null, now: string): FromChoices {
+  const n = Date.parse(now);
+  const today = algiersDayStart(algiersDay(n));
+  const floor = paidUntil ? Date.parse(paidUntil) : today;
+  const month = algiersDayStart(`${algiersDay(n).slice(0, 8)}01`);
+  return {
+    unpaid: floor < today ? new Date(floor).toISOString() : null,
+    month: month > floor && month < today ? new Date(month).toISOString() : null,
+    min: algiersDay(Math.min(floor, n)),
+    max: algiersDay(n),
+  };
+}
+
+/** The instant a day picked in « Autre date » counts from: its start in Algiers, never before the time not paid yet. */
+export function fromDay(day: string, paidUntil: string | null): string {
+  const start = algiersDayStart(day);
+  return new Date(paidUntil ? Math.max(start, Date.parse(paidUntil)) : start).toISOString();
+}

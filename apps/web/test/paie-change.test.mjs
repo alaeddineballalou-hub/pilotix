@@ -44,3 +44,31 @@ test('a plan unknown to the board, or made for another job, changes nothing', ()
   assert.deepEqual(boardWithPlans(board(), 1, { confirmation: 30 }, NOW).people[0], board().people[0]);
   assert.deepEqual(boardWithPlans(board(), 42, { confirmation: 11 }, NOW), board());
 });
+
+// « Compte à partir du » (the owner's design 5, 10 Dec 2026): only the days not paid yet
+test('the days a changed plan may count from: the unpaid start, the 1st of the month, another day up to today', async () => {
+  const { fromChoices, fromDay, algiersDay } = await import('../src/pages/caisse/paieChange.ts');
+  // paid until 8 Nov (Algiers midnight), today 10 Dec 13:16 Algiers
+  const paidUntil = '2026-11-07T23:00:00.000Z';
+  const c = fromChoices(paidUntil, NOW);
+  assert.equal(c.unpaid, paidUntil);
+  assert.equal(c.month, '2026-11-30T23:00:00.000Z', '1 déc., Algiers midnight');
+  assert.deepEqual([c.min, c.max], ['2026-11-08', '2026-12-10']);
+  // another day: its Algiers midnight, never before the unpaid start
+  assert.equal(fromDay('2026-11-20', paidUntil), '2026-11-19T23:00:00.000Z');
+  assert.equal(fromDay('2026-11-01', paidUntil), paidUntil);
+  assert.equal(algiersDay(Date.parse('2026-11-30T23:30:00.000Z')), '2026-12-01');
+});
+
+test('no past day to choose when everything before today is paid; the 1st of the month only after the unpaid start', async () => {
+  const { fromChoices } = await import('../src/pages/caisse/paieChange.ts');
+  // paid until today's midnight: only « Aujourd'hui »
+  const c = fromChoices('2026-12-09T23:00:00.000Z', NOW);
+  assert.deepEqual([c.unpaid, c.month, c.min, c.max], [null, null, '2026-12-10', '2026-12-10']);
+  // paid until 1 Dec: the unpaid start is the 1st — one choice, not two
+  const d = fromChoices('2026-11-30T23:00:00.000Z', NOW);
+  assert.deepEqual([d.unpaid, d.month], ['2026-11-30T23:00:00.000Z', null]);
+  // paid until 5 Dec: the 1st is paid, never offered
+  const e = fromChoices('2026-12-04T23:00:00.000Z', NOW);
+  assert.deepEqual([e.unpaid, e.month, e.min], ['2026-12-04T23:00:00.000Z', null, '2026-12-05']);
+});

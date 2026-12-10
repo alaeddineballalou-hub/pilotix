@@ -240,7 +240,12 @@
       "create": "Create a plan",
       "save": "Save",
       "saved": "Saved",
-      "more": "A new plan? You make it here:"
+      "more": "A new plan? You make it here:",
+      "before": "before: {{name}}",
+      "from": "Counts from:",
+      "fromNow": "Today",
+      "fromOther": "Other date…",
+      "fromNote": "only the days not paid yet"
     },
     "refuseSheet": {
       "title": "Refuse {{name}}’s advance ({{v}})?",

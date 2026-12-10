@@ -240,7 +240,12 @@
       "create": "Créer un plan",
       "save": "Enregistrer",
       "saved": "Enregistré",
-      "more": "Un nouveau plan ? Il se crée ici :"
+      "more": "Un nouveau plan ? Il se crée ici :",
+      "before": "avant : {{name}}",
+      "from": "Compte à partir du :",
+      "fromNow": "Aujourd’hui",
+      "fromOther": "Autre date…",
+      "fromNote": "seulement les jours pas encore payés"
     },
     "refuseSheet": {
       "title": "Refuser l’acompte de {{name}} ({{v}}) ?",
