@@ -364,7 +364,8 @@ async function moneyOf(ctx: Ctx, month: string) {
     let com = 0;
     let sal = 0;
     for (const r of rows) {
-      if (r.kind === 'salary') {
+      // a monthly line, not an order's: the salary, and a Directeur's share of the month before's profit (agencyprofit.ts)
+      if (r.kind === 'salary' || r.kind === 'profit') {
         sal += r.amount;
         continue;
       }

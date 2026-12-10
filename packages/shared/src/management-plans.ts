@@ -18,6 +18,12 @@ export interface ManagementPlanConfig {
   /** Variable-length editable ranges; legacy plans use tiers+thresholds. */
   ranges?: EditablePriceBracket[];
   monthly: number;
+  /**
+   * An agency Directeur only (the owner, 9 Dec 2026: « salaire + 30 % from net profit after all charge »): this % of the
+   * agency's net profit of each month (money received from the sellers − the team's pay and bonuses − the month's
+   * charges), a loss carried to the next months; with a monthly salary, never per order. 0 / absent = none.
+   */
+  profitRate?: number;
   bonus: { enabled: boolean; threshold: number; amount: number };
   upsell: { enabled: boolean; method: ManagementUpsellMethod; rate: number; trigger: 'confirmed' | 'delivered'; ruleVersion?: 2 };
 }

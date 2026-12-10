@@ -30,7 +30,11 @@
       "confirmation": "My orders",
       "superviseur": "My team",
       "suivi": "Follow-up",
-      "depot": "Depot"
+      "depot": "Depot",
+      "directeur": "Director",
+      "client_manager": "Client manager",
+      "sav": "After-sales",
+      "reclamation": "Claims"
     },
     "empty": "No paid order in this period yet.",
     "salary": "Monthly salary",
@@ -48,7 +52,8 @@
     "less": "Show less",
     "more_one": "Show the order",
     "more_other": "Show all {{count}}",
-    "total": "Total earned"
+    "total": "Total earned",
+    "profit": "Profit share · {{month}}"
   },
   "payments": {
     "title": "My payments",
@@ -280,14 +285,16 @@
       "personnes": "People",
       "prix": "Seller prices",
       "agences": "Agencies",
-      "acces": "Access"
+      "acces": "Access",
+      "charges": "Charges"
     },
     "lead": {
       "modeles": "Your fee templates: confirmation, follow-up, salary… One template serves several people.",
       "personnes": "Who is on which template, and their pay: ready, asked, paid.",
       "prix": "What each seller pays the agency. This price replaces the seller’s fees, only on the orders given to the agency.",
       "agences": "An order given to an agency is paid at the agency’s price. Your own agents keep your fees.",
-      "acces": "Besides the admin, who may manage the pay."
+      "acces": "Besides the admin, who may manage the pay.",
+      "charges": "The agency’s charges and the month’s net profit: what the sellers paid, minus everyone’s pay and the charges. The Director gets his % of this profit."
     },
     "agences": {
       "text": "The agencies’ prices are in Partners › Agencies. They count only on the orders you give them.",
@@ -298,6 +305,69 @@
       "help": "This person manages the templates, the people and the payments (and, for an agency, the seller prices). Never their own pay, never an admin’s.",
       "can": "Can manage the pay",
       "saved": "Access saved"
+    }
+  },
+  "charges": {
+    "month": "Month",
+    "title": "This month’s charges",
+    "help": "Rent, electricity, internet, phone credit… What the agency pays on top of the pay.",
+    "label": "What",
+    "labelPh": "E.g. Rent",
+    "amount": "Amount (DA)",
+    "note": "Note (optional)",
+    "add": "Add",
+    "added": "Charge added",
+    "removed": "Charge removed",
+    "remove": "Remove",
+    "removeSure": "Remove?",
+    "none": "No charge this month.",
+    "total": "Total charges",
+    "by": "by {{name}} · {{d}}",
+    "suggest": {
+      "loyer": "Rent",
+      "electricite": "Electricity",
+      "internet": "Internet",
+      "credit": "Phone credit",
+      "materiel": "Equipment",
+      "transport": "Transport"
+    },
+    "locked": "The Director’s pay for this month is already paid: this month’s charges no longer change.",
+    "net": {
+      "title": "Net profit · {{month}}",
+      "received": "Received from sellers",
+      "receivedHelp": "The bills marked “received” this month",
+      "noBills": "No bill received this month.",
+      "agents": "Agents’ fees",
+      "chefs": "The heads",
+      "charges": "Agency charges",
+      "monthResult": "Month’s result",
+      "carried": "Loss carried over",
+      "carriedHelp": "Loss of the months before, not made up yet",
+      "result": "Net profit",
+      "loss": "Loss",
+      "lossNote": "A loss of {{v}}: it moves to next month. The Director gets his share only once it is made up.",
+      "running": "Month in progress: the figures move until the end of the month.",
+      "nobody": "Nobody",
+      "group": {
+        "confirmation": "Confirmation",
+        "suivi": "Follow-up",
+        "sav": "After-sales and claims",
+        "bonus": "Agents’ bonuses",
+        "other": "Others",
+        "superviseur": "Agent managers",
+        "client_manager": "Client managers",
+        "directeur": "Director’s salary"
+      }
+    },
+    "share": {
+      "title": "Director’s share · {{name}}",
+      "of": "{{rate}}% of {{v}}",
+      "running": "Counted on {{d}}, when the month is over.",
+      "past": "In his pay since {{d}}.",
+      "paid": "Paid with his pay.",
+      "zero": "No share this month: no profit.",
+      "none": "No plan has a share of the profit. For the Director, choose “Fixed + % profit” in Templates.",
+      "open": "Open Templates"
     }
   }
 }

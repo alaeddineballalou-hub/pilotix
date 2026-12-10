@@ -30,7 +30,11 @@
       "confirmation": "Mes commandes",
       "superviseur": "Mon équipe",
       "suivi": "Suivi",
-      "depot": "Dépôt"
+      "depot": "Dépôt",
+      "directeur": "Directeur",
+      "client_manager": "Client manager",
+      "sav": "SAV",
+      "reclamation": "Réclamation"
     },
     "empty": "Pas encore de commande payée dans cette période.",
     "salary": "Salaire mensuel",
@@ -48,7 +52,8 @@
     "less": "Voir moins",
     "more_one": "Voir la commande",
     "more_other": "Voir les {{count}}",
-    "total": "Total gagné"
+    "total": "Total gagné",
+    "profit": "Part du bénéfice · {{month}}"
   },
   "payments": {
     "title": "Mes paiements",
@@ -280,14 +285,16 @@
       "personnes": "Personnes",
       "prix": "Prix vendeurs",
       "agences": "Agences",
-      "acces": "Accès"
+      "acces": "Accès",
+      "charges": "Charges"
     },
     "lead": {
       "modeles": "Vos modèles de frais : confirmation, suivi, salaire… Un modèle sert à plusieurs personnes.",
       "personnes": "Qui est sur quel modèle, et sa paie : prête, demandée, payée.",
       "prix": "Ce que chaque vendeur paie à l’agence. Ce prix remplace les frais du vendeur, seulement sur les commandes données à l’agence.",
       "agences": "Une commande donnée à une agence se paie au prix de l’agence. Vos propres agents gardent vos frais.",
-      "acces": "En plus de l’administrateur, qui peut gérer la paie."
+      "acces": "En plus de l’administrateur, qui peut gérer la paie.",
+      "charges": "Les charges de l’agence et le bénéfice net du mois : ce que les vendeurs ont payé, moins la paie de chacun et les charges. Le Directeur touche son % sur ce bénéfice."
     },
     "agences": {
       "text": "Les prix des agences sont dans Partenaires › Agences. Ils comptent seulement sur les commandes que vous leur donnez.",
@@ -298,6 +305,69 @@
       "help": "Cette personne gère les modèles, les personnes et les paiements (et, pour une agence, les prix vendeurs). Jamais sa propre paie, jamais celle d’un administrateur.",
       "can": "Peut gérer la paie",
       "saved": "Accès enregistré"
+    }
+  },
+  "charges": {
+    "month": "Mois",
+    "title": "Charges du mois",
+    "help": "Loyer, électricité, internet, crédit téléphone… Ce que l’agence paie en plus de la paie.",
+    "label": "Quoi",
+    "labelPh": "Ex. : Loyer",
+    "amount": "Montant (DA)",
+    "note": "Note (facultatif)",
+    "add": "Ajouter",
+    "added": "Charge ajoutée",
+    "removed": "Charge supprimée",
+    "remove": "Supprimer",
+    "removeSure": "Supprimer ?",
+    "none": "Aucune charge ce mois-ci.",
+    "total": "Total des charges",
+    "by": "par {{name}} · {{d}}",
+    "suggest": {
+      "loyer": "Loyer",
+      "electricite": "Électricité",
+      "internet": "Internet",
+      "credit": "Crédit téléphone",
+      "materiel": "Matériel",
+      "transport": "Transport"
+    },
+    "locked": "La paie du Directeur pour ce mois est déjà payée : les charges de ce mois ne changent plus.",
+    "net": {
+      "title": "Bénéfice net · {{month}}",
+      "received": "Reçu des vendeurs",
+      "receivedHelp": "Les factures marquées « reçu » ce mois-ci",
+      "noBills": "Aucune facture reçue ce mois-ci.",
+      "agents": "Frais des agents",
+      "chefs": "Les chefs",
+      "charges": "Charges de l’agence",
+      "monthResult": "Résultat du mois",
+      "carried": "Perte reportée",
+      "carriedHelp": "Perte des mois d’avant, pas encore rattrapée",
+      "result": "Bénéfice net",
+      "loss": "Perte",
+      "lossNote": "Perte de {{v}} : elle passe au mois prochain. Le Directeur touche sa part seulement quand elle est rattrapée.",
+      "running": "Mois en cours : les chiffres bougent jusqu’à la fin du mois.",
+      "nobody": "Personne",
+      "group": {
+        "confirmation": "Confirmation",
+        "suivi": "Suivi",
+        "sav": "SAV et réclamation",
+        "bonus": "Primes des agents",
+        "other": "Autres",
+        "superviseur": "Agent managers",
+        "client_manager": "Client managers",
+        "directeur": "Salaire du Directeur"
+      }
+    },
+    "share": {
+      "title": "Part du Directeur · {{name}}",
+      "of": "{{rate}} % de {{v}}",
+      "running": "Comptée le {{d}}, quand le mois est fini.",
+      "past": "Dans sa paie depuis le {{d}}.",
+      "paid": "Payée avec sa paie.",
+      "zero": "Pas de part ce mois-ci : pas de bénéfice.",
+      "none": "Aucun plan n’a une part du bénéfice. Pour le Directeur, choisissez « Fixe + % bénéfice » dans Modèles.",
+      "open": "Ouvrir Modèles"
     }
   }
 }

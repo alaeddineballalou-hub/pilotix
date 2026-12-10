@@ -5,6 +5,7 @@
 //   - Personnes: who is on which template, and paying them (the pay board)
 //   - Prix vendeurs (an agency): what each seller pays the agency
 //   - Agences (a seller): the agencies' prices, used only on the orders given to them; his own agents keep his fees
+//   - Charges (an agency; the owner, 9–10 Dec 2026): the month's charges and net profit, and the Directeur's share of it
 //   - Accès (the admin): who else manages the pay
 import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,14 +19,15 @@ import './paie.css';
 const PaieBoard = lazy(() => import('../caisse/PaieBoard').then((m) => ({ default: m.PaieBoard })));
 const AgencyPaymentPlans = lazy(() => import('../admin/AgencyPaymentPlans').then((m) => ({ default: m.AgencyPaymentPlans })));
 const ManagementPlans = lazy(() => import('../admin/ManagementPlans').then((m) => ({ default: m.ManagementPlans })));
+const Charges = lazy(() => import('./Charges').then((m) => ({ default: m.Charges })));
 
-type Tab = 'modeles' | 'personnes' | 'prix' | 'agences' | 'acces';
+type Tab = 'modeles' | 'personnes' | 'prix' | 'agences' | 'charges' | 'acces';
 
 function Page({ sub, agency }: PageProps & { agency: boolean }) {
   const { t } = useTranslation();
   const { session } = useSession();
   const admin = !!session?.isAdmin;
-  const tabs: Tab[] = ['modeles', 'personnes', agency ? 'prix' : 'agences', ...(admin ? (['acces'] as const) : [])];
+  const tabs: Tab[] = ['modeles', 'personnes', agency ? 'prix' : 'agences', ...(agency ? (['charges'] as const) : []), ...(admin ? (['acces'] as const) : [])];
   const tab: Tab = tabs.includes(sub as Tab) ? (sub as Tab) : 'modeles';
   const L = (k: string) => t(`paie.tarifs.${k}`);
   return (
@@ -42,6 +44,8 @@ function Page({ sub, agency }: PageProps & { agency: boolean }) {
             <AgencyPaymentPlans bare noPayroll initialKind="billing" only={['billing', 'assignment']} assign="seller" />
           ) : tab === 'agences' ? (
             <Agences />
+          ) : tab === 'charges' ? (
+            <Charges />
           ) : (
             <Acces />
           )}

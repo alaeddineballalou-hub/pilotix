@@ -182,7 +182,7 @@ const TASK_ORDER: PayTask[] = ['confirmation', 'superviseur', 'suivi', 'depot'];
 
 /** The orders of the open period, newest first, each with what it paid me. */
 export function Orders({ d }: { d: PayMine }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const tasks = TASK_ORDER.filter((k) => d.rows.some((r) => r.task === k));
   const [only, setOnly] = useState<PayTask | null>(null);
   const [all, setAll] = useState(false);
@@ -228,8 +228,12 @@ export function Orders({ d }: { d: PayMine }) {
             <li key={`${r.kind}-${r.task}-${r.orderId ?? 'm'}-${r.event}-${i}`} className={r.kind === 'correction' ? 'pp-back' : undefined}>
               <div className="pp-grow">
                 <b>
-                  {r.kind === 'salary' ? t('paie.orders.salary') : r.product || r.ref}
-                  {r.kind !== 'salary' && <span className="pp-muted ltr pp-ref">{r.ref}</span>}
+                  {r.kind === 'salary'
+                    ? t('paie.orders.salary')
+                    : r.kind === 'profit'
+                      ? t('paie.orders.profit', { month: new Date(`${r.product}-15T12:00:00Z`).toLocaleDateString(i18n.language, { month: 'long', year: 'numeric' }) })
+                      : r.product || r.ref}
+                  {r.kind !== 'salary' && r.kind !== 'profit' && <span className="pp-muted ltr pp-ref">{r.ref}</span>}
                 </b>
                 <small>
                   {/* a delivery already paid that stopped being « Livrée »: taken back from this pay */}
@@ -250,7 +254,7 @@ export function Orders({ d }: { d: PayMine }) {
                       {r.upsell > 0 && <em className="pp-up"> · {t('paie.orders.upsell', { count: r.extra })}</em>}
                     </>
                   )}
-                  {r.kind === 'salary' && r.plan}
+                  {(r.kind === 'salary' || r.kind === 'profit') && r.plan}
                 </small>
               </div>
               {r.kind === 'order' && r.step !== null && steps.get(r.task)?.[r.step] && <span className="pp-step">{steps.get(r.task)![r.step]}</span>}

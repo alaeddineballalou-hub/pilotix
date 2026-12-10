@@ -31,10 +31,12 @@ const taskName=(k:AgentPlanTask)=>TASKS.find(x=>x[0]===k)?.[1]??k;
 /** Paid on delivered orders only, no choice of moment, no upsell (all but confirmation and superviseur). */
 const deliveredOnly=(k:AgentPlanTask)=>(PAY_TASKS_DELIVERED_ONLY as readonly string[]).includes(k);
 /** How a person is paid (the owner's 5 choices, 9 Dec 2026): each one is a method, with or without the monthly salary. */
-type Way='salary'|'per'|'percent'|'tier'|'mix';
-const WAYS:readonly [Way,string,string][]=[['salary','Salaire fixe','le même chaque mois'],['per','Par commande','DA pour chacune'],['percent','Pourcentage','% du prix'],['tier','Paliers de prix','produit plus cher, plus de DA'],['mix','Fixe + commande','les deux ensemble']];
-const wayOf=(c:ManagementPlanConfig):Way=>c.method==='none'?'salary':c.method==='percent'?'percent':c.method==='tier'?'tier':c.monthly>0?'mix':'per';
-const wayPatch=(w:Way,c:ManagementPlanConfig):Partial<ManagementPlanConfig>=>w==='salary'?{method:'none',rate:0}:w==='per'?{method:'fixed',monthly:0}:w==='mix'?{method:'fixed'}:{method:w};
+type Way='salary'|'per'|'percent'|'tier'|'mix'|'profit';
+const WAYS:readonly [Way,string,string][]=[['salary','Salaire fixe','le même chaque mois'],['per','Par commande','DA pour chacune'],['percent','Pourcentage','% du prix'],['tier','Paliers de prix','produit plus cher, plus de DA'],['mix','Fixe + commande','les deux ensemble'],['profit','Fixe + % bénéfice','bénéfice net du mois']];
+/** « Fixe + % bénéfice »: the Directeur's plan only (the owner, 9 Dec 2026: « salaire + 30 % from net profit after all charge »). */
+const waysFor=(task:AgentPlanTask|null)=>WAYS.filter(([w])=>w!=='profit'||task==='directeur');
+const wayOf=(c:ManagementPlanConfig):Way=>(c.profitRate??0)>0?'profit':c.method==='none'?'salary':c.method==='percent'?'percent':c.method==='tier'?'tier':c.monthly>0?'mix':'per';
+const wayPatch=(w:Way,c:ManagementPlanConfig):Partial<ManagementPlanConfig>=>w==='profit'?{method:'none',rate:0,profitRate:c.profitRate||30}:{profitRate:0,...(w==='salary'?{method:'none',rate:0}:w==='per'?{method:'fixed',monthly:0}:w==='mix'?{method:'fixed'}:{method:w})};
 const UPS=[['double','Double confirmation'],['qty','QTY — Quantité supplémentaire'],['percent','Pourcentage du prix unitaire'],['fixed','Montant fixe']] as const;
 const blankPlan=(kind:Kind):ManagementPlanConfig=>({...copy(DEFAULT_MANAGEMENT_PLAN),...(kind==='agent'?{agentTask:'confirmation' as const}:{}),bonus:{enabled:false,threshold:100,amount:0},upsell:{enabled:false,method:'double',rate:0,trigger:'delivered',ruleVersion:2}});
 const editable=(p:ManagementPlanConfig):ManagementPlanConfig=>({...copy(p),ranges:copy(planPriceBrackets(p)),bonus:{...p.bonus,enabled:false},upsell:{...p.upsell,method:p.upsell.method==='qty'?'qty':p.upsell.method,trigger:'delivered',ruleVersion:2}});
@@ -126,13 +128,13 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
           <label className="field"><span className="lab">Nom du plan</span><input disabled={!canEdit} maxLength={PLAN_LIMITS.nameMax} value={editing.name} onChange={e=>setEditing(p=>p?{...p,name:e.target.value}:p)}/></label>
           {tab==='agent'&&<label className="field"><span className="lab">Rôle payé</span><select disabled={!canEdit} value={agentPlanTask(editing.configuration)} onChange={e=>{
             const task=e.target.value as AgentPlanTask;
-            patch({agentTask:task,...(deliveredOnly(task)||task==='superviseur'?{trigger:'delivered'}:{}),...(deliveredOnly(task)?{upsell:{...editing.configuration.upsell,enabled:false,rate:0,trigger:'delivered',ruleVersion:2}}:{})});
+            patch({agentTask:task,...(task!=='directeur'?{profitRate:0}:{}),...(deliveredOnly(task)||task==='superviseur'?{trigger:'delivered'}:{}),...(deliveredOnly(task)?{upsell:{...editing.configuration.upsell,enabled:false,rate:0,trigger:'delivered',ruleVersion:2}}:{})});
           }}>{TASKS.map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label>}
           {tab==='agent'&&planTask&&<p className="agx-note">Ce qui compte : {TASKS.find(x=>x[0]===planTask)?.[2]}</p>}
           {/* D24 A: a shop's dépôt agents are paid by its Caisse › Paie (`core/modules/pay.ts`), never by an agency plan */}
           {tab==='agent'&&<p className="agx-note">{t('admin.agentPlanDepot')}</p>}
           {tab==='agent'?<div className="field ppm-ways"><span className="lab">Comment est-il payé ?</span>
-            <div className="ppm-way-grid" role="radiogroup" aria-label="Comment est-il payé ?">{WAYS.map(([w,label,hint])=>
+            <div className="ppm-way-grid" role="radiogroup" aria-label="Comment est-il payé ?">{waysFor(planTask).map(([w,label,hint])=>
               <button key={w} type="button" role="radio" aria-checked={(wayPick??wayOf(editing.configuration))===w} disabled={!canEdit} className={'ppm-way '+((wayPick??wayOf(editing.configuration))===w?'on':'')} onClick={()=>{setWayPick(w);patch(wayPatch(w,editing.configuration))}}><b>{label}</b><small>{hint}</small></button>)}</div>
           </div>:<label className="field"><span className="lab">Mode de calcul</span><select disabled={!canEdit} value={editing.configuration.method} onChange={e=>patch({method:e.target.value as ManagementPlanConfig['method']})}>
             {MODES.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>}
@@ -143,6 +145,9 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
             <input disabled={!canEdit} type="number" min={0} max={editing.configuration.method==='percent'?PLAN_LIMITS.percentMax:PLAN_LIMITS.amountMax} value={editing.configuration.rate} onChange={e=>patch({rate:nn(e.target.value)})}/></label>}
           {(tab!=='agent'||(wayPick??wayOf(editing.configuration))!=='per')&&<label className="field"><span className="lab">{tab==='agent'?'Salaire fixe mensuel (DA)':'Forfait mensuel vendeur (DA)'}</span>
             <input disabled={!canEdit} type="number" min={0} value={editing.configuration.monthly} onChange={e=>patch({monthly:nn(e.target.value)})}/></label>}
+          {tab==='agent'&&(wayPick??wayOf(editing.configuration))==='profit'&&<label className="field"><span className="lab">% du bénéfice net du mois</span>
+            <input disabled={!canEdit} type="number" min={1} max={100} value={editing.configuration.profitRate??0} onChange={e=>patch({profitRate:Math.min(100,nn(e.target.value))})}/>
+            <small className="agx-note">Bénéfice net = reçu des vendeurs − paie de l’équipe − primes − charges du mois ; une perte passe au mois suivant. Détail dans Paie et tarifs › Charges.</small></label>}
         </div>
         {editing.configuration.method==='tier'&&<div className="ppm-section">
           <div className="ppm-row"><h3>Système de paliers de prix</h3><small>{planPriceBrackets(editing.configuration).length} paliers</small></div>
@@ -289,6 +294,8 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
 function getPlanError(p:ManagementPlanConfig,name:string) {
   if(p.agentTask&&(deliveredOnly(p.agentTask)||p.agentTask==='superviseur')&&p.trigger!=='delivered')return 'Ce plan est rémunéré à la livraison';
   if(p.agentTask&&deliveredOnly(p.agentTask)&&p.upsell.enabled)return 'Ce plan ne compte pas les upsells';
+  if((p.profitRate??0)>0&&(p.agentTask!=='directeur'||p.method!=='none'))return 'Une part du bénéfice va avec le plan du Directeur et un salaire fixe';
+  if((p.profitRate??0)>100)return 'La part du bénéfice ne peut pas dépasser 100 %';
   if(!name.trim()||name.length>PLAN_LIMITS.nameMax)return `Nom obligatoire (maximum ${PLAN_LIMITS.nameMax} caractères)`;
   if([p.rate,p.monthly,p.upsell.rate,...planPriceBrackets(p).map(t=>t.amount)].some(v=>!Number.isFinite(v)||v<0||v>PLAN_LIMITS.amountMax))return `Montant invalide (0 à ${String(PLAN_LIMITS.amountMax).replace(/\B(?=(\d{3})+(?!\d))/g,' ')} DA)`;
   if(p.method==='percent'&&p.rate>PLAN_LIMITS.percentMax)return `Pourcentage supérieur à ${PLAN_LIMITS.percentMax} %`;

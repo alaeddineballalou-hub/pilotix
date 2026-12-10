@@ -26,6 +26,7 @@ import { caisseLabelOf, CaisseKey, checkCaisse } from './cash';
 import { sendPush } from './push';
 import { hadAlertSql, savedSql, saverSql, swappedInSql } from './alerttouch';
 import { jobSetup } from './agencyjobs';
+import { profitRows } from './agencyprofit';
 import { underOf } from './teamtree';
 
 const STAFF = PAID_STAFF;
@@ -53,6 +54,8 @@ export function paySpace(ctx: Ctx): void {
   if (ctx.shop?.kind === 'agency' && ctx.t && ctx.shop.id) SPACE.set(ctx.db, { t: ctx.t, agencyId: ctx.shop.id });
 }
 const kindOf = (db: Db) => (SPACE.has(db) ? 'agency' : 'store');
+/** This db's agency (paySpace), or null: a store. */
+export const agencySpaceOf = (db: Db): AgencySpace | null => SPACE.get(db) ?? null;
 /** The jobs a person must have a plan for here (allowed: may have). */
 /** The jobs a person is paid for here: in an agency, from their job (`job`; agencyjobs.ts). */
 const tasksOf = (db: Db, roles: string[], allowed = false, job?: string | null) => payTasksIn(kindOf(db), roles, allowed, job);
@@ -140,7 +143,7 @@ export async function termsOf(db: Db, ids: number[]): Promise<Map<number, PayTer
 }
 
 /** The plan of this job in force at t (null: none, or it was taken away). */
-function termAt(list: PayTerm[], task: PayTask, t: number): PayTerm | null {
+export function termAt(list: PayTerm[], task: PayTask, t: number): PayTerm | null {
   let best: PayTerm | null = null;
   for (const x of list) if (x.task === task && x.at <= t && (!best || x.at > best.at || (x.at === best.at && x.id > best.id))) best = x;
   return best?.config ? best : null;
@@ -208,7 +211,8 @@ export function upsellFee(p: ManagementPlanConfig, fee: number, price: number, e
 
 export interface PayRow {
   /** correction: a delivery already paid that stopped being « Livrée » (a minus line, `at` = when it stopped) */
-  kind: 'order' | 'salary' | 'correction';
+  /** profit: an agency Directeur's share of a month's net profit (agencyprofit.ts), on the 1st of the next month */
+  kind: 'order' | 'salary' | 'correction' | 'profit';
   task: PayTask;
   orderId: number | null;
   ref: string | null;
@@ -237,7 +241,7 @@ const ITEMS = `(SELECT jsonb_agg(jsonb_build_object('p', i.product_id, 'v', i.va
    FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id) AS items`;
 
 /** Everything a person earned in [from, to), job by job, under the plans in force at each event. */
-export async function payRows(db: Db, personId: number, terms: PayTerm[], from: number, to: number): Promise<PayRow[]> {
+export async function payRows(db: Db, personId: number, terms: PayTerm[], from: number, to: number, opts: { profit?: boolean } = {}): Promise<PayRow[]> {
   const F = new Date(from).toISOString();
   const T = new Date(to).toISOString();
   const tasks = new Set(terms.map((t) => t.task));
@@ -425,6 +429,9 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
         rows.push({ kind: 'salary', task, orderId: null, ref: null, product: '', price: 0, qty: 0, ordered: 0, extra: 0, at: new Date(m).toISOString(), event: 'month', step: null, base: Math.round(tm.config!.monthly), upsell: 0, amount: Math.round(tm.config!.monthly), agent: null, plan: tm.name });
     }
   }
+  // an agency Directeur's share of the month before's net profit, on the 1st of each month (agencyprofit.ts); never
+  // when the net profit itself is being counted (`profit: false`: the team's pay, his salary in it, not his share)
+  if (opts.profit !== false && tasks.has('directeur') && SPACE.has(db)) rows.push(...(await profitRows(db, personId, terms, from, to)));
   return rows.sort((a, b) => b.at.localeCompare(a.at));
 }
 

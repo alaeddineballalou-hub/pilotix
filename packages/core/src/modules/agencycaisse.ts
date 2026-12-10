@@ -110,7 +110,8 @@ export async function agencyCaisse(ctx: Ctx, i: In) {
   for (const p of people) {
     for (const r of await payRows(ctx.db, p.id, terms.get(p.id) ?? [], from, to)) {
       if (p.id === me) myGains += r.amount;
-      if (r.kind === 'salary') {
+      // a monthly line, not an order's: the salary, and a Directeur's share of the month before's profit (agencyprofit.ts)
+      if (r.kind === 'salary' || r.kind === 'profit') {
         salaries.set(p.id, (salaries.get(p.id) ?? 0) + r.amount);
         continue;
       }

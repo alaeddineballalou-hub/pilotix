@@ -17,6 +17,8 @@ const Config = z.object({
   thresholds: z.tuple([Amount,Amount]).optional(),
   ranges: z.array(z.object({from:z.number().int().min(0),to:z.number().int().min(0).nullable(),amount:Amount})).min(1).max(PLAN_LIMITS.rangesMax).optional(),
   monthly: Amount,
+  // an agency Directeur's share of the month's net profit, in % (shared/management-plans.ts › profitRate)
+  profitRate: z.number().int().min(0).max(100).optional(),
   bonus: z.object({ enabled:z.boolean(),threshold:z.number().int().min(0).max(PLAN_LIMITS.bonusThresholdMax),amount:Amount }),
   upsell: z.object({ enabled:z.boolean(),method:z.enum(['double','qty','fixed','percent']),rate:Amount,trigger:z.enum(['confirmed','delivered']),ruleVersion:z.literal(2).optional() }),
 }).strict();
@@ -45,7 +47,7 @@ async function livePlanIds(ctx:any, db:any):Promise<Set<number>> {
 }
 
 /** The fee templates and the agency's seller prices (Paie et tarifs): the admin, or a person he chose. */
-async function needSellerAdmin(ctx: any) {
+export async function needSellerAdmin(ctx: any) {
   if (ctx.shop?.kind === 'marketer') throw forbidden('Réservé à l’administrateur de la boutique ou de l’agence');
   await payBoss(ctx);
 }
@@ -68,6 +70,12 @@ function validPlan(c: z.infer<typeof Config>, kind: 'billing'|'agent') {
   if (kind === 'agent' && (AGENCY_ONLY as readonly string[]).includes(agentPlanTask(c))) {
     if (c.trigger !== 'delivered') throw bad('Ce plan est rémunéré à la livraison');
     if (c.upsell.enabled) throw bad('Ce plan ne compte pas les upsells');
+  }
+  // a share of the net profit: an agency Directeur's plan only, with his monthly salary, never per order (the owner,
+  // 9 Dec 2026: « salaire + 30 % from net profit after all charge »)
+  if ((c.profitRate ?? 0) > 0) {
+    if (kind !== 'agent' || agentPlanTask(c) !== 'directeur') throw bad('Une part du bénéfice est réservée au plan du Directeur');
+    if (c.method !== 'none') throw bad('Une part du bénéfice va avec un salaire fixe, pas avec une commission par commande');
   }
   if (kind === 'agent' && agentPlanTask(c) === 'superviseur' && c.trigger !== 'delivered') throw bad('Un plan de superviseur est rémunéré à la livraison des commandes de son équipe');
   if ((kind === 'billing' || agentPlanTask(c) !== 'depot') && c.trigger === 'prepared') throw bad('Seul un plan de dépôt est rémunéré à la préparation');

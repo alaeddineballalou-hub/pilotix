@@ -9,6 +9,8 @@ export const FREE_ACTIONS: readonly string[] = [
   'management.billingPropose', 'management.billingTargets', 'management.planArchive', 'management.planClone', 'management.planDelete', 'management.plans', 'management.planSave',
   // an agency's plan for each job (owner, 9 Dec 2026): made by its admin or a person he chose (payBoss inside)
   'management.rolePlans',
+  // an agency's charges and net profit, the Directeur's share (owner, 9–10 Dec 2026): its admin or a person he chose (payBoss inside)
+  'management.netProfit', 'management.chargeAdd', 'management.chargeDelete',
   // an agency's jobs (owner, 9 Dec 2026): read by its admin, its chefs and who manages accounts (agencyjobs.ts › readsJobs inside)
   'agency.jobs.get',
   'pay.assign', 'pay.board', 'pay.cancel', 'pay.pay', 'pay.person', 'pay.refuse', 'pay.settings',

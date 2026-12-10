@@ -319,6 +319,52 @@ export async function agencyPayroll(ctx:Ctx,month:string) {
 }
 
 /**
+ * The agents' bonuses won in a month, by agent (profile id → DA): the same rule and amounts as Facturation › Agents
+ * (agencyPayroll above: each agent's confirmed / delivered orders of the month in the sellers' stores, `bonusLines`).
+ * Bonuses only — that page's plans are not counted (Paie et tarifs pays the agency's people: the owner, 10 Dec 2026).
+ * For the agency's net profit (agencyprofit.ts).
+ */
+export async function agencyBonusTotals(t: Tenancy, db: Db, agencyId: number, month: string, now: number): Promise<Map<number, number>> {
+  const {from,to}=period(month);
+  const people=await db.query('SELECT id,email FROM profiles WHERE agency_id IS NULL');
+  const terms=(await db.query('SELECT * FROM management_agent_terms WHERE effective_at<$1 ORDER BY effective_at,id',[to])).map(r=>term(r,'profile_id'));
+  const links=await t.platform.query(`SELECT l.id,s.schema_name,l.started_at,l.ended_at
+    FROM platform.agency_links l JOIN platform.shops s ON s.id=l.store_id
+    WHERE l.agency_id=$1 AND l.started_at IS NOT NULL AND s.status<>'deleted'`,[agencyId]);
+  const bySchema=new Map<string,any[]>();
+  for(const l of links)bySchema.set(String(l.schema_name),[...(bySchema.get(String(l.schema_name))??[]),l]);
+  const byEmail=new Map(people.map((p:any)=>[String(p.email).toLowerCase(),num(p.id)]));
+  const owned=new Set(people.map((p:any)=>num(p.id)));
+  const events=new Map<number,BonusEvent[]>();
+  for(const [schema,contractLinks] of bySchema) {
+    const sdb=t.shop(schema);
+    const profiles=await sdb.query('SELECT id,email,agency_profile_id FROM profiles WHERE agency_id=$1',[agencyId]);
+    const ids=new Map(profiles.map((p:any)=>[num(p.id),p.agency_profile_id==null?byEmail.get(String(p.email).toLowerCase()):owned.has(num(p.agency_profile_id))?num(p.agency_profile_id):undefined]));
+    for(const o of await operations(sdb,agencyId,from,to))for(const event of ['confirmed','delivered'] as const) {
+      const at=o[event];if(!inRange(at,from,to))continue;
+      const link=contractLinks.find(l=>iso(l.started_at)<=at!&&(!l.ended_at||at!<iso(l.ended_at)));
+      if(!link)continue;
+      const conf=num(o.row.conf_agency_id)===agencyId?ids.get(num(o.row.agent_id)):undefined;
+      const follow=event==='delivered'&&num(o.row.follow_agency_id)===agencyId?ids.get(num(o.row.follow_agent_id)):undefined;
+      for(const [task,id] of [['confirmation',conf],['suivi',follow]] as const){
+        if(!id)continue;
+        const history=terms.filter(x=>x.target===id);
+        const current=chosen(history,id,at!);
+        const use=task==='confirmation'&&o.confirmed?chosen(history,id,o.confirmed):current;
+        const bonusConfig=current?.config??use?.config;
+        if(!bonusConfig||agentPlanTask(bonusConfig)===task){const es=events.get(id)??[];es.push({id:String(o.row.id),at:at!,event,linkId:num(link.id)});events.set(id,es);}
+      }
+    }
+  }
+  const out=new Map<number,number>();
+  for(const [id,es] of events){
+    const sum=(await bonusLines(db,'agent',id,es,cutoff(to,now))).reduce((n,l)=>n+l.amount,0);
+    if(sum)out.set(id,sum);
+  }
+  return out;
+}
+
+/**
  * Facturation › Agents: each of the agency's agents' month in its sellers' stores and a score out of 100.
  * Confirmation: of the orders given to them (created in the month), how many they confirmed × how many of those were
  * delivered (of the finished ones). Suivi: of the parcels they followed that ended in the month, how many were delivered.
