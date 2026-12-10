@@ -33,6 +33,11 @@ test('a product’s videos: its ads only, with campaign, ad set and the 4 rates'
   await db.query(`UPDATE orders SET conf_status = 'cancelled' WHERE id = $1`, [ids[3]]);
   // (no earlier reason on them: a cancel with no note is a real client's no)
   await db.query(`DELETE FROM order_events WHERE kind = 'conf_status' AND order_id = ANY($1)`, [ids]);
+  // a dinar ad account's ad on the same product: 2 500 DA spent, the month's dollar at 250 DA
+  await db.query(`INSERT INTO fx_rates (ym, rate) VALUES ('2026-12', 250) ON CONFLICT (ym) DO UPDATE SET rate = 250`);
+  await db.query(`INSERT INTO adsets (id, name, campaign, product_ids, status, currency) VALUES ('dz-set', 'Compte DZ', 'TEST · DZ', $1, 'ACTIVE', 'DZD')`, [[pid]]);
+  await db.query(`INSERT INTO ads (id, adset_id, name, status, is_video, link_product_id) VALUES ('dz-ad1', 'dz-set', 'Vidéo DZ', 'ACTIVE', true, $1)`, [pid]);
+  await db.query(`INSERT INTO ad_daily (day, ad_id, adset_id, spend_cents, impressions, reach, clicks, lpv, video_3s, thruplays) VALUES ('2026-12-01', 'dz-ad1', 'dz-set', 250000, 100, 80, 10, 8, 30, 10)`);
   const owner = await as(EMAILS.vendeur);
   const r: any = await call('ads.productAds', owner, { productId: pid, from: '2026-12-01', to: '2026-12-02', accountId: 'all' });
   // (the demo data has its own ads on this product too: only this test's three ads are looked at)
@@ -54,6 +59,21 @@ test('a product’s videos: its ads only, with campaign, ad set and the 4 rates'
   assert.equal(a.confirmed, 1);
   assert.equal(a.confRate, 0.5);
   assert.ok(Math.abs(a.conv - 6 / 70) < 1e-9);
+  // its whole line as a product's (the owner, 10 Dec 2026: « I want it to be like this for video as well »): 6 leads
+  // and the duplicate apart, 1 fake, 1 confirmed, 1 cancelled by the client, its spend in dinars
+  assert.equal(a.money.n, 6);
+  assert.equal(a.money.dup, 1);
+  assert.equal(a.money.att, 1);
+  assert.equal(a.money.c, 1);
+  assert.equal(a.money.ref, 1);
+  assert.equal(a.spendDzd, 2500);
+  assert.equal(a.money.pub, 2500);
+  assert.equal(a.advice.k, 'wait');
+  // a dinar account: its dinars as Meta gave them, its dollars ÷ the month's rate (never the dinars taken as dollars)
+  const dz = r.ads.find((x: any) => x.id === 'dz-ad1');
+  assert.equal(dz.spendDzd, 2500);
+  assert.equal(dz.spendUsd, 10);
+  assert.equal(dz.money.pub, 2500);
 });
 
 test('a message ad: LPV « — », conversion = chats that ordered ÷ chats started', async () => {

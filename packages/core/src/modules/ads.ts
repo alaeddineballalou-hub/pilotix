@@ -957,6 +957,10 @@ export const adsProcs = {
     // (the owner, 9 Dec 2026: « it comes from my team statistique lead qualifié / lead »): qualified = confirmed, refused
     // by a real client or still to call — never a fake, a competitor, a wrong number, « never answered » or a duplicate
     const orders = new Map<string, { n: number; leads: number; qualified: number; conf: number; refused: number }>();
+    // each ad's orders, for its whole line as a product's (the owner, 10 Dec 2026: « I want it to be like this for video
+    // as well », the products table's row: Sponsor, Confirmation, Livraison, Taux final, Bénéfice) and its duplicates
+    const rowsOf = new Map<string, any[]>();
+    const dups = new Map<string, number>();
     if (ids.length) {
       const span = [ids, dayStart(i.from), dayStart(addDays(i.to, 1))];
       const of = (k: string) => orders.get(k) ?? orders.set(k, { n: 0, leads: 0, qualified: 0, conf: 0, refused: 0 }).get(k)!;
@@ -968,13 +972,40 @@ export const adsProcs = {
         if (lead === 'confirmed' || lead === 'refused' || lead === 'pending') c.qualified++;
         if (lead === 'confirmed') c.conf++;
         if (lead === 'refused') c.refused++;
+        (rowsOf.get(String(o.ad)) ?? rowsOf.set(String(o.ad), []).get(String(o.ad))!).push(o);
       }
       for (const r of await ctx.db.query(
         `SELECT o.utm->>'ad_id' AS ad, count(*)::int AS n FROM sales o
           WHERE o.utm->>'ad_id' = ANY($1) AND o.created_at >= $2 AND o.created_at < $3 AND o.conf_status = 'duplicate' GROUP BY 1`,
         span,
-      ))
+      )) {
         of(String(r.ad)).leads += num(r.n);
+        dups.set(String(r.ad), num(r.n));
+      }
+    }
+    // each ad's spend in dollars and in dinars, day by day as the products table counts it: a dinar ad account's day as
+    // Meta gave it (its dollars: ÷ the rate of its month), a dollar account's day × the rate of its month
+    const fx = await fxTable(ctx.db);
+    const spend = new Map<string, { usd: number; dzd: number }>();
+    if (ids.length)
+      for (const r of await ctx.db.query(
+        `SELECT d.ad_id, d.day::text AS dtext, d.spend_cents, s.currency FROM ad_daily d LEFT JOIN adsets s ON s.id = d.adset_id
+          WHERE d.ad_id = ANY($1) AND d.day BETWEEN $2 AND $3`,
+        [ids, i.from, i.to],
+      )) {
+        const day = dayStr(r.dtext);
+        const sp = daySpend(fx, day, num(r.spend_cents), r.currency);
+        const rate = fx(day.slice(0, 7));
+        const o = spend.get(String(r.ad_id)) ?? spend.set(String(r.ad_id), { usd: 0, dzd: 0 }).get(String(r.ad_id))!;
+        o.usd += sp.spendCents / 100;
+        o.dzd += sp.dzdCents != null ? sp.dzdCents / 100 : rate === null ? 0 : (sp.spendCents / 100) * rate;
+      }
+    // its money, as a product's: the product's own price for « Prix + »
+    const price = num((await ctx.db.query('SELECT price FROM products WHERE id = $1', [i.productId]))[0]?.price) || null;
+    const money = new Map<string, Money>();
+    for (const id of ids) {
+      const m = await moneyOf(ctx.db, rowsOf.get(id) ?? [], spend.get(id)?.dzd ?? 0);
+      money.set(id, { ...m, attRefs: undefined, dup: dups.get(id) ?? 0 });
     }
     // message ads (the owner, 9 Dec 2026: « conversion rate for message converted / message entered », « for message lpv is
     // - only »): the chats each ad started (Messenger / Instagram / WhatsApp name it: « pub <id> ») and those that ordered
@@ -1002,11 +1033,16 @@ export const adsProcs = {
         isVideo: !!r.is_video,
         campaign: (s.campaign as string | null) ?? null,
         adset: s.name as string,
-        spendCents: num(r.cents),
+        // (dollar cents: the order of the list)
+        spendCents: Math.round((spend.get(String(r.id))?.usd ?? 0) * 100),
         // the owner, 10 Dec 2026: « add cost with dollar for each video and how much order and taux de confirmation of
-        // it »: its spend ($, the ad account's), its orders, and its taux conf. as the products table counts it
-        // (confirmed ÷ confirmed + cancelled by a real client: the ones still to call left out)
-        spendUsd: num(r.cents) / 100,
+        // it »: its spend ($), its orders, and its taux conf. as the products table counts it (confirmed ÷ confirmed +
+        // cancelled by a real client: the ones still to call left out)
+        spendUsd: spend.get(String(r.id))?.usd ?? 0,
+        spendDzd: Math.round(spend.get(String(r.id))?.dzd ?? 0),
+        /** its line as a product's (Money: leads, fakes, confirmed, delivered, returns, profit…) and its advice */
+        money: money.get(String(r.id))!,
+        advice: (({ k, tone }) => ({ k, tone }))(productAdvice(money.get(String(r.id))!, price)),
         orders: n,
         confirmed: conf,
         confRate: div(conf, conf + refused),

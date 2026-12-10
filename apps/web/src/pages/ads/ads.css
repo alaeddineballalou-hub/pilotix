@@ -205,3 +205,22 @@ html[data-theme='dark'] .lc-stop:focus-visible, html[data-theme='dark'] .lc-in:f
 #ads .ad-why { font-size: 11px; font-weight: 600; color: var(--muted); }
 #ads .ad-why.w-fake { color: var(--coral); }
 #ads .ad-why.w-wrong { color: var(--warn); }
+/* 10 Dec 2026: a product's videos are lines of the table (the product's columns), their Meta rates on a line under each */
+#ads table.ad-prod > tbody > tr.ad-vrow > td { background: var(--surface); border-bottom: 0; }
+#ads table.ad-prod > tbody > tr.ad-vrow > td:first-child { padding-inline-start: 26px; }
+#ads tr.ad-vrow .ad-vname { display: flex; max-width: 100%; min-width: 0; }
+#ads tr.ad-vrow .ad-vname .ad-pn { min-width: 0; }
+#ads .ad-vsrc { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; padding-inline-start: 22px; }
+#ads .ad-msg { flex: none; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--warn-soft); color: var(--ink); }
+#ads span.ad-fake { cursor: default; }
+#ads table.ad-prod > tbody > tr.ad-vrates > td { border-bottom: 1px solid var(--line); }
+#ads table.ad-prod > tbody > tr.ad-vrates.last > td { border-bottom: 2px solid var(--line); }
+#ads tr.ad-vrates .ad-sub-in { padding: 0 12px 10px 48px; }
+#ads .ad-vr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+#ads .ad-vr-c { display: inline-flex; align-items: baseline; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--card, transparent); border: 1px solid var(--line); }
+#ads .ad-vr-c small { color: var(--muted); font-size: 12px; }
+#ads .ad-vr-c b { font-size: 13.5px; font-weight: 700; }
+#ads .ad-vr-c b.ok { color: var(--ok); }
+#ads .ad-vr-c b.mid { color: var(--warn); }
+#ads .ad-vr-c b.neg { color: var(--coral); }
+#ads .ad-vr-m { color: var(--muted); font-size: 12px; }

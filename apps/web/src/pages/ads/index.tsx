@@ -23,6 +23,7 @@ import { AdsetButtons, PubHub, useControls } from './pilot/Hub';
 import { adStatusLabel } from './adStatus';
 import { freqText, freqTone, RATE_LIMITS, rateTone } from './videoRates';
 import { openOrder } from '../../lib/modals';
+import type { Out } from '../../lib/backend';
 import './ads.css';
 import { tabOn } from '../../lib/rights';
 
@@ -400,6 +401,45 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
         {v}
       </td>
     ));
+  // a video's line (the owner, 10 Dec 2026: « I want it to be like this for video as well »): the product's own columns,
+  // counted on the orders that came from that ad (its link), and its advice by the products' rule
+  const videoCells = (a: VideoAd) => {
+    const m = a.money;
+    const toCall = Math.max(0, m.n - m.c - m.ref - m.att);
+    return (
+      <>
+        <td data-l={t('ads.vColAd')}>
+          <span className="ad-vname">
+            <Icon name={a.isVideo ? 'play' : 'image'} />
+            <span className="ad-pn" title={a.name}>
+              {a.name}
+            </span>
+            {a.message && <span className="ad-msg">{t('ads.vMessage')}</span>}
+          </span>
+          <small className="ad-vsrc" title={`${a.campaign || '—'} › ${a.adset}`}>
+            {a.status && a.status !== 'ACTIVE' ? `${adStatusLabel(a.status, t)} · ` : ''}
+            {a.campaign || '—'} › {a.adset}
+          </small>
+        </td>
+        <td className="num ad-g" data-l={t('ads.colSpend')}>{usd(a.spendUsd)}</td>
+        <td className="num" data-l={t('ads.colLeads')}>
+          {n(m.n)}
+          {!!m.cart && <small className="ad-cart">{t('ads.leadsCarts', { count: m.cart })}</small>}
+        </td>
+        <QualityCell good={m.n - m.att} leads={m.n + (m.dup ?? 0)} dup={m.dup ?? 0} />
+        <td className="num" data-l={t('ads.colFake')}>
+          {m.att ? <span className="ad-fake">{n(m.att)}</span> : n(0)}
+        </td>
+        {tds({ n: m.n, att: m.att, c: m.c, toCall, ref: m.ref, d: m.d, run: m.run ?? 0, r: m.r, ret: m.ret, pub: m.pub }, null)}
+        <td className={`num ad-g ${m.net < 0 ? 'neg' : 'pos'}`} data-l={t('ads.colProfit')}>{money(m.net)}</td>
+        <td data-l={t('ads.colAdvice')}>
+          <span className={`badge t-${a.advice.tone}`} title={t(`ads.adviceLong.${a.advice.k}`)}>
+            {t(`ads.advice.${a.advice.k}`)}
+          </span>
+        </td>
+      </>
+    );
+  };
   return (
     <>
       <div className="tbl-wrap ad-prod-wrap">
@@ -485,15 +525,12 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
                       </span>
                     </td>
                   </tr>
-                  {here && (
+                  {here?.kind === 'videos' && <VideoRows productId={pid} from={from} to={to} accountId={accountId} cells={videoCells} />}
+                  {here && here.kind !== 'videos' && (
                     <tr className="ad-sub">
                       <td colSpan={20}>
                         <div className="ad-sub-in">
-                          {here.kind === 'videos' ? (
-                            <VideosTable productId={pid} from={from} to={to} accountId={accountId} />
-                          ) : (
-                            <OrdersOf productId={pid} name={p.name} kind={here.kind} from={from} to={to} accountId={accountId} onClose={() => setOpen(null)} />
-                          )}
+                          <OrdersOf productId={pid} name={p.name} kind={here.kind} from={from} to={to} accountId={accountId} onClose={() => setOpen(null)} />
                         </div>
                       </td>
                     </tr>
@@ -533,6 +570,62 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
         </div>
       )}
     </>
+  );
+}
+
+type VideoAd = Out<'ads.productAds'>['ads'][number];
+
+/**
+ * A product's videos as lines of the products table, under its row (the owner, 10 Dec 2026: « I want it to be like this
+ * for video as well but under it the hook hold frequency lpv conversion »): each ad with the product's columns, then its
+ * Meta rates on a line under it.
+ */
+function VideoRows({ productId, from, to, accountId, cells }: { productId: number; from: string; to: string; accountId: string; cells: (a: VideoAd) => ReactNode }) {
+  const { t } = useTranslation();
+  const q = useRpc('ads.productAds', { productId, from, to, accountId });
+  const ads = q.data?.ads ?? [];
+  const sub = (x: ReactNode, cls = '') => (
+    <tr className={`ad-sub ${cls}`}>
+      <td colSpan={20}>
+        <div className="ad-sub-in">{x}</div>
+      </td>
+    </tr>
+  );
+  if (q.isLoading) return sub(<Loading />);
+  if (q.error) return sub(<ErrorBox error={q.error} onRetry={() => q.refetch()} />);
+  if (!ads.length) return sub(<Empty>{t('ads.videosNone')}</Empty>);
+  return (
+    <>
+      {ads.map((a, k) => (
+        <Fragment key={a.id}>
+          <tr className="ad-vrow">{cells(a)}</tr>
+          {sub(<VideoRates a={a} />, `ad-vrates${k === ads.length - 1 ? ' last' : ''}`)}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** A video's Meta rates, under its line: Hook, Hold, Fréquence, LPV, Conversion, coloured by videoRates.ts. */
+function VideoRates({ a }: { a: VideoAd }) {
+  const { t } = useTranslation();
+  const items: [string, string, string, string][] = [
+    [t('ads.vHook'), pct(a.hook), rateTone('hook', a.hook), t('ads.vHookTip')],
+    [t('ads.vHold'), pct(a.hold), rateTone('hold', a.hold), t('ads.vHoldTip')],
+    [t('ads.vFreq'), freqText(a.frequency), freqTone(a.frequency), t('ads.vFreqTip')],
+    [t('ads.vLpv'), a.message ? '—' : pct(a.lpvRate), a.message ? '' : rateTone('lpvRate', a.lpvRate), a.message ? t('ads.vMessageTip') : t('ads.vLpvTip')],
+    [t('ads.vConv'), pct(a.conv, 1), rateTone('conv', a.conv), t('ads.vConvTip')],
+  ];
+  return (
+    <div className="ad-vr">
+      {items.map(([l, v, c, tip]) => (
+        <span key={l} className="ad-vr-c" title={tip}>
+          <small>{l}</small>
+          <b className={`ltr ${c}`}>{v}</b>
+        </span>
+      ))}
+      {a.message && <small className="ad-vr-m">{t('ads.vChats', { won: a.messagesWon, count: a.messages })}</small>}
+    </div>
   );
 }
 
