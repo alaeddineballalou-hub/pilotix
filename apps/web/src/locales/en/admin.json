@@ -933,7 +933,7 @@
     "chefsHintFollow": "Each new alert goes first to a top team lead, the way you choose below. Then each lead gives it only to the people right under him, the way he chose, down to a follow-up agent. A lead nobody under can take the alert is skipped.",
     "chefsHow": "How to split between team leads?",
     "chefsModeHint": {
-      "manual": "Nothing goes by itself: you give them to the leads (« Assign a manager »), then each lead to his team.",
+      "manual": "Nothing goes by itself: you give them to the leads (« Assign a manager »), then each lead to his team.",
       "turn": "Each lead in turn (a lead ×2 gets two in a row).",
       "load": "To the lead whose team has the fewest open, his box counted."
     },

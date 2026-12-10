@@ -933,7 +933,7 @@
     "chefsHintFollow": "Chaque nouvelle alerte va d’abord à un chef d’équipe du haut, comme vous le choisissez dessous. Ensuite, chaque chef la donne seulement aux personnes juste sous lui, comme il l’a choisi, jusqu’à un agent de suivi. Un chef dont personne ne peut prendre l’alerte est sauté.",
     "chefsHow": "Comment répartir entre les chefs d’équipe ?",
     "chefsModeHint": {
-      "manual": "Rien ne part tout seul : vous les donnez aux chefs (« Assigner un manager »), puis chaque chef à son équipe.",
+      "manual": "Rien ne part tout seul : vous les donnez aux chefs (« Assigner un manager »), puis chaque chef à son équipe.",
       "turn": "Chaque chef son tour (un chef ×2 en reçoit deux de suite).",
       "load": "Au chef dont l’équipe en a le moins en cours, sa case comptée."
     },
