@@ -26,7 +26,7 @@ import { caisseLabelOf, CaisseKey, checkCaisse } from './cash';
 import { sendPush } from './push';
 import { hadAlertSql, savedSql, saverSql, swappedInSql } from './alerttouch';
 import { jobSetup } from './agencyjobs';
-import { profitRows } from './agencyprofit';
+import { keepPaidNets, profitRows } from './agencyprofit';
 import { underOf } from './teamtree';
 
 const STAFF = PAID_STAFF;
@@ -1026,6 +1026,9 @@ export const payProcs = {
         const to = l.ready.periods[l.ready.periods.length - 1].to;
         const rows = l.rows.filter((r) => Date.parse(r.at) >= Date.parse(from) && Date.parse(r.at) < Date.parse(to));
         const id = await recordPayment(ctx.db, { personId: i.personId, kind: 'pay', from, to, amount: i.amount, caisse: i.caisse, by, at: new Date(now).toISOString(), details: { periods: l.ready.periods, orders: rows.filter((r) => r.kind === 'order').length, earned: rows.reduce((s, r) => s + r.amount, 0) } });
+        // an agency Directeur's share just paid: the months it was counted on keep their net as it is now (agencyprofit.ts;
+        // never a reason to undo the payment: the next look keeps it otherwise)
+        if (SPACE.has(ctx.db) && l.terms.some((t) => t.task === 'directeur' && (t.config?.profitRate ?? 0) > 0)) await keepPaidNets(ctx.db, l.terms, now).catch(() => undefined);
         await sendPush(ctx, [i.personId], { title: 'Ta paie est payée', body: `${ctx.session.profile.name} a payé ${i.amount} DA (${periodText(from, to)}). Tu l’as reçue ? Réponds dans ${mineName(ctx.db)}.`, tag: `pay-${id}`, url: mineUrl(ctx.db) }).catch(() => 0);
         return { id };
       });

@@ -13,8 +13,9 @@
 // - His share starts with the first month his plan covers whole (a plan given on the 20th: from the next month; the
 //   salaries follow the same rule), and of month M is a pay line on the 1st of M+1 (pay.ts › payRows, kind 'profit'),
 //   next to his salary — only once month M is over (a weekly pay never shows a share of a month still running).
-// - Once a pay holding that line is paid, month M's charges are locked and its net is kept as it was then
-//   (settings › agencyProfitNets): the months after it carry on from it, and are the only ones counted again.
+// - Once a pay holding that line is paid, month M's charges are locked and its net is kept as it was then (pay.pay
+//   keeps it at once; settings › agencyProfitNets): the months after it carry on from it, and are the only ones
+//   counted again.
 import { PLAN_LIMITS } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
@@ -233,6 +234,14 @@ async function sharers(db: Db): Promise<{ id: number; name: string }[]> {
         WHERE t.task = 'directeur' AND COALESCE((t.configuration->>'profitRate')::numeric, 0) > 0 ORDER BY p.name, p.id`,
     )
   ).map((r: any) => ({ id: num(r.id), name: String(r.name) }));
+}
+
+/**
+ * pay.pay, right after a Directeur's pay is recorded (under its « pay:<id> » mark): the months whose share it holds keep
+ * their net as it is now, the one the share was just paid on (not as it may be at the next look).
+ */
+export async function keepPaidNets(db: Db, terms: PayTerm[], now: number): Promise<void> {
+  await profitShares(db, terms, monthOf(now), now);
 }
 
 /** Month M's charges are locked once a pay holding a sharer's line of M (the 1st of M+1) is paid. */

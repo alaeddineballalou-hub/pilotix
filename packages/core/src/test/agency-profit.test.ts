@@ -167,6 +167,17 @@ test('agency profit: the Directeur gets 30 % of the net profit (sellers paid −
     const dec2 = await view('2026-12');
     assert.deepEqual([dec2.locked, dec2.shares[0].carried, dec2.shares[0].base, dec2.shares[0].amount], [false, 160_000, 90_000, 27_000]);
 
+    // his pay of January (salary + December's share, on 1 Jan) paid from Paie on 2 Feb: December's net is kept at that
+    // moment — a change to December just after it (before anyone looks) shows on its page, never in the kept net
+    clock = at('2027-02-02T10:00:00');
+    const ready = (await rpc(chief, 'pay.person', { personId: dir.id })).ready;
+    assert.equal(ready.total, 77_000, 'his January salary and December’s share');
+    await rpc(chief, 'pay.pay', { kind: 'pay', personId: dir.id, caisse: 'main', amount: 77_000 });
+    await chief.db.query(`INSERT INTO agency_charges (month, label, amount) VALUES ('2026-12', 'Oubli', 100000)`);
+    const dec3 = await view('2026-12');
+    assert.deepEqual([dec3.locked, dec3.net, dec3.paidNet], [true, 150_000, 250_000]);
+    clock = at('2027-01-10T10:00:00');
+
     // no charge while a Directeur's pay is being made (pay.pay holds « pay:<his id> »)
     await chief.db.query(`INSERT INTO action_locks (key, user_id) VALUES ($1, NULL)`, [`pay:${dir.id}`]);
     await assert.rejects(rpc(chief, 'management.chargeAdd', { month: '2026-12', label: 'Loyer', amount: 1_000 }), /paiement du Directeur est en cours/);
