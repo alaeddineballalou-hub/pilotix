@@ -7,7 +7,7 @@
 //    their agency's orders and products. A fresh item goes first to someone not already on a call.
 //  - A known customer goes back to the agent who has his other open order.
 //  - An agent not seen for « offlineMin » minutes gives back what he got automatically and never touched.
-import { addWorkMinutes, ADMIN_LIMITS, algiersHour, CONF_STATUSES, CONF_TODO, isWomanName, FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { addWorkMinutes, ADMIN_LIMITS, algiersHour, CONF_STATUSES, CONF_TODO, isWomanName, FOLLOW_ON_ROAD, payIsOn } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
@@ -19,6 +19,7 @@ import { tellAgencyAssignments } from './agencybell';
 import { loadShop } from '../platform/shops';
 import { bossOf } from './teamtree';
 import { managerTeam } from './ordermanagers';
+import { canManagePay } from './paymanagers';
 
 export type Area = 'conf' | 'follow';
 type Assign = SettingsMap['autoAssign'];
@@ -413,6 +414,8 @@ export async function withSisters(ctx: Ctx, area: Area, list: Agent[], a: Assign
 export interface ChefGroup {
   chef: { id: number; name: string; online: boolean; weight: number };
   mode: 'manual' | 'turn' | 'load';
+  /** his own maximum per agent (« Affectation de mon équipe »; 0: none of his, the area's stays) */
+  max?: number;
   /** what waits « à donner » in his box now (« Moins chargé » between managers counts it with his team's) */
   waiting?: number;
   /** his agents right under him */
@@ -436,6 +439,7 @@ export function chefGroupsOf(
   chefs: { id: number; name: string; online: boolean }[],
   weights: Record<string, AssignAgent>,
   toHere: (id: number) => number | null = (x) => x,
+  maxes: SettingsMap['chefMax'] = {},
 ): ChefGroup[] {
   const byId = new Map(chefs.map((c) => [c.id, c]));
   const build = (c: { id: number; name: string; online: boolean }, seen: Set<number>): ChefGroup | null => {
@@ -459,7 +463,7 @@ export function chefGroupsOf(
       const a = h === null ? undefined : list.find((x) => x.id === h);
       if (a) agents.push(a);
     }
-    return { chef: { id: here ?? c.id, name: c.name, online: c.online, weight: Math.max(1, weights[String(c.id)]?.weight ?? 1) }, mode, agents, kids };
+    return { chef: { id: here ?? c.id, name: c.name, online: c.online, weight: Math.max(1, weights[String(c.id)]?.weight ?? 1) }, mode, max: Math.max(0, Math.floor(Number(maxes[String(c.id)] ?? 0)) || 0), agents, kids };
   };
   return chefs.filter((c) => bossOf(teams, c.id) === null).map((c) => build(c, new Set())).filter((g): g is ChefGroup => !!g);
 }
@@ -495,11 +499,15 @@ function pickIn(g: ChefGroup, item: Item, cfg: Assign, turns: SettingsMap['autoA
     ...g.agents.map((a) => ({ id: a.id, weight: Math.max(1, a.cfg.weight ?? 1), load: a.load, lastAt: a.lastAt, agent: a })),
     ...g.kids.map((k) => ({ id: k.chef.id, weight: k.chef.weight, load: agentsUnder(k).reduce((n, a) => n + a.load, 0), lastAt: 0, kid: k })),
   ];
-  const ok = all.filter((c) => (c.agent ? cannot(c.agent, item, cfg[area], now) === null : pickIn(c.kid!, item, cfg, turns, now, false, area) !== undefined));
+  // his own maximum per agent (the owner, 10 Dec 2026), on top of the area's: one of his people holding that many gets
+  // nothing more by his split
+  const full = (a: Agent) => !!g.max && a.load >= g.max;
+  const ok = all.filter((c) => (c.agent ? !full(c.agent) && cannot(c.agent, item, cfg[area], now) === null : pickIn(c.kid!, item, cfg, turns, now, false, area) !== undefined));
   let pick: C | null = null;
   // (each area keeps its own turns: Confirmation's keys stay as they were)
   if (g.mode === 'turn') pick = inTurn(all, ok, `${area}:chef:${g.chef.id}`, turns, commit);
-  else pick = [...ok].sort((x, y) => x.load - y.load || x.lastAt - y.lastAt || x.id - y.id)[0] ?? null;
+  // « Moins chargé »: the fewest open items per his part (×2 holds twice as many), as between the managers
+  else pick = [...ok].sort((x, y) => x.load / x.weight - y.load / y.weight || x.lastAt - y.lastAt || x.id - y.id)[0] ?? null;
   if (!pick) return undefined;
   if (pick.agent) return { agent: pick.agent, holder: pick.agent.id, chef: g.chef.id, path: [g.chef.name] };
   const r = pickIn(pick.kid!, item, cfg, turns, now, commit, area);
@@ -555,10 +563,10 @@ function flatGroups(gs: ChefGroup[]): ChefGroup[] {
 
 /** The top chefs of the store's own space and their people (its own orders). */
 async function ownChefGroups(db: Db, list: Agent[], cfg: Assign, now: number): Promise<ChefGroup[]> {
-  const [teams, modes] = await Promise.all([getSetting(db, 'teams'), getSetting(db, 'chefAssign')]);
+  const [teams, modes, maxes] = await Promise.all([getSetting(db, 'teams'), getSetting(db, 'chefAssign'), getSetting(db, 'chefMax')]);
   const rows = await db.query(`SELECT id, name, presence, last_seen_at FROM profiles WHERE active AND 'agent_manager' = ANY(roles) ORDER BY id`);
   const chefs = rows.map((r: any) => ({ id: num(r.id), name: String(r.name), online: isOnline(r, now) }));
-  return chefGroupsOf(teams, modes, list, chefs, cfg.agents);
+  return chefGroupsOf(teams, modes, list, chefs, cfg.agents, undefined, maxes);
 }
 
 const isOnline = (r: { last_seen_at?: unknown; presence?: unknown }, now: number) => {
@@ -707,13 +715,13 @@ async function agencyPlan(ctx: Ctx, area: Area, agencyId: number, now: number, b
   // chefs first (the agency's own tree, its own ids; each chef's account here by e-mail)
   let groups: ChefGroup[] | undefined;
   if (a.chefs || boxes) {
-    const [teams, modes] = await Promise.all([getSetting(adb, 'teams'), getSetting(adb, 'chefAssign')]);
+    const [teams, modes, maxes] = await Promise.all([getSetting(adb, 'teams'), getSetting(adb, 'chefAssign'), getSetting(adb, 'chefMax')]);
     const ppl = await adb.query(`SELECT id, name, lower(email) AS email, roles, presence, last_seen_at FROM profiles WHERE active`);
     const emailOf = new Map<number, string>(ppl.map((r: any) => [num(r.id), String(r.email)]));
     const acct = new Map<string, number>((rows as any[]).map((r) => [String(r.email), num(r.id)]));
     const toHere = (aid: number) => acct.get(emailOf.get(aid) ?? '') ?? null;
     const chefs = (ppl as any[]).filter((r) => (r.roles as string[]).includes('agent_manager')).map((r) => ({ id: num(r.id), name: String(r.name), online: isOnline(r, now) }));
-    groups = chefGroupsOf(teams, modes, list, chefs, cfg.agents, toHere);
+    groups = chefGroupsOf(teams, modes, list, chefs, cfg.agents, toHere, maxes);
     if (a.chefsMode === 'load') groups = await withWaiting(ctx.db, area, groups);
   }
   return { cfg: { ...cfg, order, [area]: { ...a, rotation: { ...a.rotation, target: here(a.rotation.target) } } }, list, adb, groups, normal };
@@ -1206,7 +1214,7 @@ export const assignProcs = {
    */
   'assign.chef.get': proc(null, z.object({ chefId: z.number().int().positive().nullable().default(null) }), async (ctx, i) => {
     const chefId = await chefFor(ctx, i.chefId);
-    const [cfg, teams, modes] = await Promise.all([getAssign(ctx.db), getSetting(ctx.db, 'teams'), getSetting(ctx.db, 'chefAssign')]);
+    const [cfg, teams, modes, maxes] = await Promise.all([getAssign(ctx.db), getSetting(ctx.db, 'teams'), getSetting(ctx.db, 'chefAssign'), getSetting(ctx.db, 'chefMax')]);
     const now = ctx.now();
     // the people right under him: his split gives only to them (a chef there passes it on with his own split)
     const tree = (teams.find((t) => Number(t.managerId) === chefId)?.agentIds ?? []).map(Number);
@@ -1223,28 +1231,70 @@ export const assignProcs = {
       on: !!cfg.conf.chefs || !!cfg.follow.chefs,
       top: bossOf(teams, chefId) === null,
       mode: modes[String(chefId)] ?? 'manual',
+      // his own maximum per agent (0: none of his) and the area's, which stays (the smaller one counts)
+      max: Math.max(0, Number(maxes[String(chefId)] ?? 0) || 0),
+      areaMax: cfg.conf.max,
+      // the pay plans: only with the pay access the admin gives (Paie et tarifs › Accès; the owner, 7 Dec 2026) — his
+      // screen then reads and changes them with the pay's own actions (pay.board / pay.assign check it again)
+      canPay: payIsOn(ctx.shop) && (await canManagePay(ctx)),
       people: rows
         .filter((r: any) => r.conf || r.follow || r.chef)
-        .map((r: any) => ({ id: num(r.id), name: String(r.name), chef: !!r.chef, online: isOnline(r, now), load: loads ? (loads.get(String(r.email)) ?? 0) : num(r.load), out: !!cfg.agents[String(r.id)]?.out })),
+        .map((r: any) => {
+          const c = { ...AGENT_DEFAULT, ...(cfg.agents[String(r.id)] ?? {}) };
+          return {
+            id: num(r.id),
+            name: String(r.name),
+            chef: !!r.chef,
+            conf: !!r.conf,
+            follow: !!r.follow,
+            online: isOnline(r, now),
+            load: loads ? (loads.get(String(r.email)) ?? 0) : num(r.load),
+            out: !!c.out,
+            // his hours and his part, the same ones as the admin's Affectation › Agents (one place)
+            from: c.from,
+            to: c.to,
+            weight: Math.max(1, c.weight ?? 1),
+            inHours: inHours(c, now),
+          };
+        }),
     };
   }),
 
   'assign.chef.set': proc(
     null,
-    z.object({ chefId: z.number().int().positive().nullable().default(null), mode: z.enum(['manual', 'turn', 'load']), out: z.array(z.number().int().positive()).max(500) }),
+    z.object({
+      chefId: z.number().int().positive().nullable().default(null),
+      mode: z.enum(['manual', 'turn', 'load']),
+      out: z.array(z.number().int().positive()).max(500),
+      // his own maximum per agent (0: none of his); not sent: unchanged
+      max: z.number().int().min(0).max(ADMIN_LIMITS.assign.maxPerAgent).optional(),
+      // his people's hours and part (the owner, 10 Dec 2026: « hours work for each of his team »); not sent: unchanged
+      people: z
+        .record(z.object({ from: z.number().int().min(0).max(24).nullable(), to: z.number().int().min(0).max(24).nullable(), weight: z.number().int().min(1).max(3) }))
+        .optional(),
+    }),
     async (ctx, i) => {
       const chefId = await chefFor(ctx, i.chefId);
       const teams = await getSetting(ctx.db, 'teams');
       const tree = new Set((teams.find((t) => Number(t.managerId) === chefId)?.agentIds ?? []).map(Number));
+      // hours and parts: his own people only, and hours that make sense
+      for (const [k, v] of Object.entries(i.people ?? {})) {
+        if (!tree.has(Number(k))) throw forbidden('Seulement les personnes juste sous vous');
+        if ((v.from === null) !== (v.to === null)) throw bad('Choisissez le début et la fin des heures');
+        if (v.from !== null && v.from === v.to) throw bad('L’heure de début et de fin sont pareilles');
+      }
       const modes = { ...(await getSetting(ctx.db, 'chefAssign')), [String(chefId)]: i.mode };
       await setSetting(ctx.db, 'chefAssign', modes, ctx.session.profile.id);
-      // in or out of the split: only his own people
+      if (i.max !== undefined) await setSetting(ctx.db, 'chefMax', { ...(await getSetting(ctx.db, 'chefMax')), [String(chefId)]: i.max }, ctx.session.profile.id);
+      // in or out of the split, hours, part: only his own people
       const cfg = await getSetting(ctx.db, 'autoAssign');
       const agents = { ...(cfg.agents ?? {}) };
       for (const id of tree) {
         const k = String(id);
         const out = i.out.includes(id);
         if (!!agents[k]?.out !== out) agents[k] = { ...AGENT_DEFAULT, ...(agents[k] ?? {}), out };
+        const p = i.people?.[k];
+        if (p) agents[k] = { ...AGENT_DEFAULT, ...(agents[k] ?? {}), from: p.from, to: p.to, weight: p.weight };
       }
       await setSetting(ctx.db, 'autoAssign', { ...cfg, agents }, ctx.session.profile.id);
       return { ok: true };

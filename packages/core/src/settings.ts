@@ -240,6 +240,9 @@ export interface SettingsMap {
   /** each chef d'équipe's own split of the orders he gets (Confirmation › Réglages › « Affectation de mon équipe »):
    *  manual: they stay with him, he gives them by hand; turn / load: to his team, as the shop's own split */
   chefAssign: Record<string, 'manual' | 'turn' | 'load'>;
+  /** each chef d'équipe's own maximum per agent (« Affectation de mon équipe », the owner, 10 Dec 2026): his split gives
+   *  nothing more to one of his people holding this many open items (0 or none: no maximum of his; the area's stays) */
+  chefMax: Record<string, number>;
   /** rule 3 of the agent manager's box (the owner, 10 Dec 2026), done once per area: the orders (alerts) a manager held
    *  as their agent moved into his box */
   managerBoxMoved: Record<string, boolean>;
@@ -366,6 +369,7 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   },
   autoAssignTurn: {},
   chefAssign: {},
+  chefMax: {},
   managerBoxMoved: {},
   suiviMotifs: {
     // « Relivrer » (the owner, 1 Dec 2026): the driver's three added; an address, a phone or a desk is « Modifier »'s

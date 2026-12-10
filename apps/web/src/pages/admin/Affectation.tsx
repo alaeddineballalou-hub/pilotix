@@ -8,6 +8,7 @@ import type { Out } from '../../lib/backend';
 import { useAction, useRpc } from '../../lib/query';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
+import { toast } from '../../ui/toast';
 import '../livraison/prefs.css';
 import './affectation.css';
 
@@ -705,20 +706,88 @@ export function AgencyAffectation() {
 
 /**
  * A chef d'équipe's own split (Confirmation › Réglages; the owner, 9 Dec 2026): how the orders he gets go to his team
- * — Manuel (he gives them by hand), Tour de rôle, Moins chargé — and who of his people is in or out.
+ * — Manuel (he gives them by hand), Tour de rôle, Moins chargé — and, for each person right under him (the owner, 10 Dec
+ * 2026: « hours work for each of his team … affect the plan of confirmation », his design 2 « Cartes »): in or out of the
+ * split, hours, part (×1 ×2 ×3) and pay plan; and his own maximum per agent. Hours and part are the same ones as the
+ * admin's Affectation › Agents (one place). The pay plan only with the admin's pay access (Paie et tarifs › Accès): it is
+ * read and changed with the pay's own actions (pay.board / pay.assign), which check that access again.
  */
+type Hrs = { from: number | null; to: number | null; weight: number };
+type Chef = Out<'assign.chef.get'>;
+type ChefPerson = Chef['people'][number];
+type PayBoard = Out<'pay.board'>;
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
+
 export function ChefAffectation() {
   const { t } = useTranslation();
   const q = useRpc('assign.chef.get', {}, { refetchInterval: 30_000 });
+  // the pay plans: only with the admin's pay access
+  const board = useRpc('pay.board', {}, { enabled: !!q.data?.canPay, staleTime: 30_000 });
   const [mode, setMode] = useState<'manual' | 'turn' | 'load' | null>(null);
   const [out, setOut] = useState<number[] | null>(null);
-  const save = useAction('assign.chef.set', { success: t('admin.aa.saved'), onDone: () => (setMode(null), setOut(null)) });
+  const [max, setMax] = useState<number | null>(null);
+  const [hrs, setHrs] = useState<Record<string, Hrs>>({});
+  // `${person}:${task}` → the plan picked
+  const [plans, setPlans] = useState<Record<string, number | null>>({});
+  const [busy, setBusy] = useState(false);
+  const save = useAction('assign.chef.set', { silent: true });
+  const assign = useAction('pay.assign', { silent: true });
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
   const d = q.data!;
+  const b: PayBoard | undefined = d.canPay ? board.data : undefined;
   const m = mode ?? d.mode;
   const o = out ?? d.people.filter((x) => x.out).map((x) => x.id);
-  const dirty = mode !== null || out !== null;
+  const mx = max ?? d.max;
+  const hoursOf = (p: ChefPerson): Hrs => hrs[String(p.id)] ?? { from: p.from, to: p.to, weight: p.weight };
+  const setHours = (p: ChefPerson, h: Partial<Hrs>) => setHrs((x) => ({ ...x, [String(p.id)]: { ...hoursOf(p), ...h } }));
+  const payOf = (id: number) => b?.people.find((x) => x.id === id);
+  const planNow = (id: number, task: string) => payOf(id)?.plans.find((x) => x.task === task)?.planId ?? null;
+  const planPicked = (id: number, task: string) => (`${id}:${task}` in plans ? plans[`${id}:${task}`] : planNow(id, task));
+  const planChanges = Object.entries(plans).filter(([k, v]) => {
+    const [id, task] = k.split(':');
+    return v !== planNow(Number(id), task);
+  });
+  const hoursChanged = d.people.filter((p) => {
+    const h = hrs[String(p.id)];
+    return !!h && (h.from !== p.from || h.to !== p.to || h.weight !== p.weight);
+  });
+  const dirty = mode !== null || out !== null || (max !== null && max !== d.max) || hoursChanged.length > 0 || planChanges.length > 0;
+  const team = d.people.filter((p) => !p.chef);
+
+  const doSave = async () => {
+    const bad = hoursChanged.find((p) => {
+      const h = hoursOf(p);
+      return h.from !== null && h.from === h.to;
+    });
+    if (bad) return toast(t('admin.aa.chefHoursBad', { name: bad.name }), 'bad');
+    setBusy(true);
+    try {
+      await save.mutateAsync({
+        mode: m,
+        out: o,
+        ...(max !== null ? { max } : {}),
+        ...(hoursChanged.length ? { people: Object.fromEntries(hoursChanged.map((p) => [String(p.id), hoursOf(p)])) } : {}),
+      });
+      // each plan changed, one by one (the pay's own action: a new plan counts from now)
+      for (const [k, planId] of planChanges) {
+        const [id, task] = k.split(':');
+        await assign.mutateAsync({ personId: Number(id), task: task as never, planId });
+      }
+      toast(t('admin.aa.saved'), 'ok');
+      setMode(null);
+      setOut(null);
+      setMax(null);
+      setHrs({});
+      setPlans({});
+    } catch (e: any) {
+      toast(e?.message ?? t('common.error'), 'bad');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="aa-chef">
       {!d.on && <p className="aa-note">{t('admin.aa.chefOff')}</p>}
@@ -736,26 +805,128 @@ export function ChefAffectation() {
           ))}
         </div>
       </section>
+      <section className="pf-group aa-max">
+        <div className="pf-row">
+          <span className="pf-text">
+            <b>{t('admin.aa.chefMax')}</b>
+            <small>{t('admin.aa.chefMaxHint', { n: d.areaMax })}</small>
+          </span>
+          <span className="pf-num">
+            <input
+              type="number"
+              min={0}
+              max={ADMIN_LIMITS.assign.maxPerAgent}
+              value={mx}
+              aria-label={t('admin.aa.chefMax')}
+              onChange={(e) => setMax(Math.max(0, Math.min(ADMIN_LIMITS.assign.maxPerAgent, Math.floor(Number(e.target.value) || 0))))}
+            />
+            <span>{t('admin.aa.chefMaxUnit')}</span>
+          </span>
+        </div>
+      </section>
       <section className="pf-group">
         <h3>{t('admin.aa.chefTeam', { n: d.people.length })}</h3>
         {d.people.length === 0 && <p className="muted small">{t('admin.aa.chefNobody')}</p>}
-        {d.people.map((p) => (
-          <label key={p.id} className="pf-row">
-            <span className="pf-text">
-              <b>
-                <span className={`aa-dot ${p.online ? 'ok' : ''}`} aria-hidden /> {p.name}
-              </b>
-              <small>{p.chef ? t('admin.aa.chefPersonChef') : t(p.online ? 'admin.aa.chefPersonOn' : 'admin.aa.chefPersonOff', { n: p.load })}</small>
-            </span>
-            {!p.chef && (
-              <input type="checkbox" role="switch" className="pf-sw" checked={!o.includes(p.id)} aria-label={t('admin.aa.chefIn', { name: p.name })} onChange={(e) => setOut(e.target.checked ? o.filter((x) => x !== p.id) : [...o, p.id])} />
-            )}
-          </label>
-        ))}
+        <div className="aa-cards">
+          {d.people.map((p) => {
+            if (p.chef)
+              return (
+                <div key={p.id} className="aa-card">
+                  <div className="aa-card-h">
+                    <span className={`aa-dot ${p.online ? 'ok' : ''}`} aria-hidden />
+                    <b>{p.name}</b>
+                    <small>{t('admin.aa.chefPersonChef')}</small>
+                  </div>
+                </div>
+              );
+            const h = hoursOf(p);
+            const isOut = o.includes(p.id);
+            const job = [p.conf ? t('admin.aa.role.conf') : '', p.follow ? t('admin.aa.role.follow') : ''].filter(Boolean).join(' · ');
+            const state = isOut ? t('admin.aa.st.out') : !p.inHours ? t('admin.aa.st.hours') : t(p.online ? 'admin.aa.st.free' : 'admin.aa.st.off');
+            const pay = payOf(p.id);
+            return (
+              <div key={p.id} className={`aa-card ${isOut ? 'out' : ''}`}>
+                <div className="aa-card-h">
+                  <span className={`aa-dot ${p.online && !isOut ? 'ok' : ''}`} aria-hidden />
+                  <b>{p.name}</b>
+                  <small>
+                    {[job, state, t('admin.aa.chefLoad', { n: p.load })].filter(Boolean).join(' · ')}
+                  </small>
+                  <input type="checkbox" role="switch" className="pf-sw" checked={!isOut} aria-label={t('admin.aa.chefIn', { name: p.name })} onChange={(e) => setOut(e.target.checked ? o.filter((x) => x !== p.id) : [...o, p.id])} />
+                </div>
+                <div className="aa-line">
+                  {t('admin.aa.col.hours')}
+                  <span className="aa-hours">
+                    <select value={h.from ?? ''} aria-label={`${p.name} · ${t('admin.aa.from')}`} onChange={(e) => setHours(p, e.target.value === '' ? { from: null, to: null } : { from: Number(e.target.value), to: h.to ?? 17 })}>
+                      <option value="">{t('admin.aa.anyTime')}</option>
+                      {HOURS.map((x) => (
+                        <option key={x} value={x}>
+                          {hh(x)}
+                        </option>
+                      ))}
+                    </select>
+                    {h.from !== null && (
+                      <>
+                        <span>→</span>
+                        <select value={h.to ?? ''} aria-label={`${p.name} · ${t('admin.aa.to')}`} onChange={(e) => setHours(p, { to: Number(e.target.value) })}>
+                          {HOURS.map((x) => (
+                            <option key={x} value={x}>
+                              {hh(x)}
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    )}
+                  </span>
+                </div>
+                <div className="aa-line">
+                  <span title={t('admin.aa.chefPartTip')}>{t('admin.aa.col.weight')}</span>
+                  <span className="aa-seg" role="group" aria-label={`${p.name} · ${t('admin.aa.col.weight')}`}>
+                    {[1, 2, 3].map((w) => (
+                      <button key={w} type="button" className={h.weight === w ? 'on' : ''} aria-pressed={h.weight === w} onClick={() => setHours(p, { weight: w })}>
+                        ×{w}
+                      </button>
+                    ))}
+                  </span>
+                </div>
+                {!d.canPay ? (
+                  <div className="aa-line">
+                    {t('admin.aa.chefPlan')}
+                    <span className="aa-lock">🔒 {t('admin.aa.chefPlanLocked')}</span>
+                  </div>
+                ) : !b ? null : (
+                  (pay?.allowed ?? []).map((task) => {
+                    const list = b.plans.filter((x) => x.task === task);
+                    const v = planPicked(p.id, task);
+                    const need = !!pay?.required.includes(task) && v === null;
+                    return (
+                      <div key={task} className="aa-line">
+                        {(pay?.allowed.length ?? 0) > 1 ? `${t('admin.aa.chefPlan')} · ${t(`paie.tasks.${task}`)}` : t('admin.aa.chefPlan')}
+                        {list.length ? (
+                          <select className={need ? 'aa-noplan' : ''} value={v ?? ''} aria-label={`${p.name} · ${t('admin.aa.chefPlan')} ${t(`paie.tasks.${task}`)}`} onChange={(e) => setPlans((x) => ({ ...x, [`${p.id}:${task}`]: e.target.value ? Number(e.target.value) : null }))}>
+                            <option value="">{t('paie.board.plans.none')}</option>
+                            {list.map((x) => (
+                              <option key={x.id} value={x.id}>
+                                {x.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="aa-lock">{t('paie.board.plans.noPlans')}</span>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {team.length > 0 && <p className="aa-chef-note">{d.canPay ? t('admin.aa.chefNotePay') : t('admin.aa.chefNoteLocked')}</p>}
       </section>
       <div className="aa-save">
-        <button className="btn primary" disabled={!dirty || save.isPending} onClick={() => save.mutate({ mode: m, out: o })}>
-          {t('common.save')}
+        <button className="btn primary" disabled={!dirty || busy} onClick={() => void doSave()}>
+          {busy ? '…' : t('common.save')}
         </button>
       </div>
     </div>
