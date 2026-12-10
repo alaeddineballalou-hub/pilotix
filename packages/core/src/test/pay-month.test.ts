@@ -167,3 +167,56 @@ test('a pay manager who is not an admin: never his own month, never an admin’s
   await call('pay.accessSet', admin, { personId: vid, on: false });
   await assert.rejects(call('pay.month', vendeur, { month }), /administrateur/);
 });
+
+test('real orders (the owner, 10 Dec 2026): another product added pays its own step; a product changed pays no upsell, and the new product’s step', async () => {
+  const admin = await as(EMAILS.admin);
+  const rania = await as(EMAILS.conf2);
+  const rid = rania.session.profile.id;
+  const d: any = await call('orders.formData', rania, {});
+  const price = (pr: any, v: any) => Number(v.price ?? pr.price);
+  const ps = d.products.filter((p: any) => p.active && !p.isService && p.variants.length);
+  const P = ps[0];
+  // (2 of the second one cost more than the first: changed for 2, the customer pays more)
+  const Q = ps.find((x: any) => x.id !== P.id && price(x, x.variants[0]) !== price(P, P.variants[0]) && 2 * price(x, x.variants[0]) > price(P, P.variants[0]));
+  assert.ok(Q, 'two products at two prices');
+  const pP = price(P, P.variants[0]);
+  const pQ = price(Q, Q.variants[0]);
+  const lo = Math.min(pP, pQ);
+  // two steps: up to the cheaper price 11 DA, above it 22 DA; an upsell piece pays its own product's step
+  const plan = {
+    ...structuredClone(DEFAULT_MANAGEMENT_PLAN),
+    agentTask: 'confirmation',
+    method: 'tier',
+    trigger: 'delivered',
+    ranges: [
+      { from: 0, to: lo, amount: 11 },
+      { from: lo + 1, to: null, amount: 22 },
+    ],
+    upsell: { enabled: true, method: 'qty', rate: 0, trigger: 'delivered', ruleVersion: 2 },
+  };
+  const step = (p: number) => (p <= lo ? 11 : 22);
+  const planId = (await db.query(`INSERT INTO management_payment_plans (kind, name, configuration, active) VALUES ('agent', 'Conf 2 paliers', $1, true) RETURNING id`, [JSON.stringify(plan)]))[0].id;
+  await db.query('DELETE FROM pay_plan_terms WHERE profile_id = $1', [rid]);
+  await db.query(`INSERT INTO pay_plan_terms (profile_id, task, plan_id, name, configuration, effective_at) VALUES ($1, 'confirmation', $2, 'Conf 2 paliers', $3, '2020-01-01T00:00:00Z')`, [rid, planId, JSON.stringify(plan)]);
+
+  const item = (pr: any, qty = 1) => ({ productId: pr.id, variantId: pr.variants[0].id, qty });
+  const order = async (phone: string, first: any[], then: any[]) => {
+    const o: any = await call('orders.create', rania, { customerName: 'Paie upsell', phone, wilayaId: 16, commune: 'Kouba', items: first });
+    await call('orders.update', rania, { id: o.id, items: then });
+    // confirmed by Rania, delivered just now
+    await db.query(`UPDATE orders SET agent_id = $2, conf_status = 'confirmed', confirmed_at = now(), follow_status = 'delivered', delivered_at = now() WHERE id = $1`, [o.id, rid]);
+    return Number(o.id);
+  };
+  const added = await order('0555000611', [item(P)], [item(P), item(Q)]);
+  const changed = await order('0555000612', [item(P)], [item(Q)]);
+  const changedTwo = await order('0555000613', [item(P)], [item(Q, 2)]);
+  const now = Date.now();
+  const rows: any[] = await call('pay.rows', admin, { personId: rid, from: new Date(now - 3_600_000).toISOString(), to: new Date(now + 60_000).toISOString() });
+  const row = (id: number) => rows.find((r) => r.orderId === id && r.kind === 'order');
+  // another product added: the first product's step for the order, the added one's step for its upsell
+  assert.deepEqual([row(added).price, row(added).base, row(added).extra, row(added).upsell], [pP, step(pP), 1, step(pQ)]);
+  // the product changed: no upsell (even when the new one is dearer), the new product's step
+  assert.deepEqual([row(changed).price, row(changed).base, row(changed).extra, row(changed).upsell], [pQ, step(pQ), 0, 0]);
+  // changed for 2 of the new one: the second piece is the upsell
+  assert.deepEqual([row(changedTwo).price, row(changedTwo).extra, row(changedTwo).upsell], [pQ, 1, step(pQ)]);
+});
