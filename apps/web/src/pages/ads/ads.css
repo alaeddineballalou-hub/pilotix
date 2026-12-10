@@ -173,6 +173,10 @@ html[data-theme='dark'] .lc-stop:focus-visible, html[data-theme='dark'] .lc-in:f
 #ads table.ad-vids td.neg { color: var(--coral); font-weight: 600; }
 #ads .ad-vname { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 #ads .ad-vname .bji { width: 16px; height: 16px; color: var(--muted); flex: none; }
+/* a tablet: the names keep a readable width (the table scrolls sideways) instead of one word per line */
+#ads table.ad-vids > * > tr > :nth-child(1) { min-width: 160px; }
+#ads table.ad-vids > * > tr > :nth-child(2) { min-width: 120px; }
+#ads table.ad-vids > * > tr > :nth-child(3) { min-width: 170px; }
 /* 10 Dec 2026: a product's row opens its videos, or a number's orders, under it (inside the table, kept in view when
    the table scrolls sideways); every count is a button */
 #ads .ad-prod-wrap { container-type: inline-size; }
