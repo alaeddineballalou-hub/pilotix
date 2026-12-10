@@ -172,50 +172,64 @@ type Item = { p: number; v: number | null; q: number; u: number; n: string };
 type Orig = { productId: number; variantId: number | null; qty: number; unitPrice: number };
 
 /**
- * The order's main product (its price decides the plan's step) and the real upsell: the extra pieces delivered, product
- * by product, each upsold product with its own price (the owner, 10 Dec 2026: « by the added product's price »). A
- * colour or a size changed is the same product: never an upsell (his choice, 10 Dec 2026) — the variants of a product
- * count together. Services (« Montage ») never count.
+ * The order's main product (its price decides the plan's step) and the real upsell (the owner, 10 Dec 2026: « the
+ * upsell is only when the client pay for another product or more qti, changing the product is not upsell, and
+ * confirmation plan will use the new pallier for it of the new product not the old one »):
+ * - a colour or a size changed is the same product: its variants count together;
+ * - a product changed for another, piece for piece, is no upsell: the new product takes its place, and the order's step
+ *   is then the new product's;
+ * - the upsell is each piece the customer pays for above the pieces he first ordered (more of a product, or another
+ *   product added), each paid at its own product's price;
+ * - a gift (0 DA) and a service (« Montage ») never count; nor anything when the customer pays no more than he first
+ *   ordered (`gain`: the order's upsell value, which Pilotix counts from his first order and the remises: shared
+ *   upsellOf — a remise as big as what was added, the same price for more pieces).
  */
-export function payOrderShape(itemsRaw: unknown, origRaw: unknown, services: Set<number>) {
-  const live = ((json(itemsRaw) as Item[] | null) ?? []).filter((i) => !services.has(num(i.p)));
-  const key = (p: number, v: number | null) => `${p}:${v ?? ''}`;
-  const origList = ((json(origRaw) as Orig[] | null) ?? live.map((i) => ({ productId: i.p, variantId: i.v, qty: i.q, unitPrice: i.u }))).filter((i) => !services.has(num(i.productId)));
-  // each line as delivered (product and variant)
-  const liveQty = new Map<string, { q: number; u: number; n: string }>();
+export function payOrderShape(itemsRaw: unknown, origRaw: unknown, services: Set<number>, gain?: number) {
+  const lines = ((json(itemsRaw) as Item[] | null) ?? []).filter((i) => !services.has(num(i.p)));
+  // the pieces the customer pays for (a gift at 0 DA is not one)
+  const live = lines.filter((i) => num(i.q) > 0 && num(i.u) > 0);
+  const origAll = ((json(origRaw) as Orig[] | null) ?? lines.map((i) => ({ productId: i.p, variantId: i.v, qty: i.q, unitPrice: i.u }))).filter((o) => !services.has(num(o.productId)));
+  const origList = origAll.filter((o) => num(o.qty) > 0 && num(o.unitPrice) > 0);
+  // product by product (its variants together), in the order of the lines
+  const origQty = new Map<number, number>();
+  for (const o of origList) origQty.set(num(o.productId), (origQty.get(num(o.productId)) ?? 0) + num(o.qty));
+  const byProduct = new Map<number, { q: number; value: number; first: Item }>();
   for (const i of live) {
-    const k = key(num(i.p), i.v);
-    const e = liveQty.get(k) ?? { q: 0, u: num(i.u), n: String(i.n ?? '') };
-    e.q += num(i.q);
-    liveQty.set(k, e);
-  }
-  // the upsell, product by product (its variants together)
-  const origByProduct = new Map<number, number>();
-  for (const o of origList) origByProduct.set(num(o.productId), (origByProduct.get(num(o.productId)) ?? 0) + num(o.qty));
-  const liveByProduct = new Map<number, { q: number; value: number }>();
-  for (const i of live) {
-    const e = liveByProduct.get(num(i.p)) ?? { q: 0, value: 0 };
+    const e = byProduct.get(num(i.p)) ?? { q: 0, value: 0, first: i };
     e.q += num(i.q);
     e.value += num(i.q) * num(i.u);
-    liveByProduct.set(num(i.p), e);
+    byProduct.set(num(i.p), e);
   }
-  const extras: { productId: number; price: number; qty: number }[] = [];
-  for (const [productId, e] of liveByProduct) {
-    const more = Math.max(0, e.q - (origByProduct.get(productId) ?? 0));
-    if (more > 0 && e.q > 0) extras.push({ productId, price: Math.round(e.value / e.q), qty: more });
+  // the pieces first ordered that are gone: changed for another product (or taken off)
+  let changed = 0;
+  for (const [p, q] of origQty) changed += Math.max(0, q - (byProduct.get(p)?.q ?? 0));
+  // the pieces above what was first ordered, product by product: a product changed takes the new products' pieces
+  // first (in the order of the lines), then more of a product first ordered; what is left is the upsell
+  const grew = [...byProduct]
+    .map(([productId, e], at) => ({ productId, price: Math.round(e.value / e.q), more: e.q - (origQty.get(productId) ?? 0), isNew: !origQty.has(productId), at }))
+    .filter((g) => g.more > 0);
+  let swap = changed;
+  const left: { productId: number; price: number; qty: number; at: number }[] = [];
+  for (const g of [...grew].sort((a, b) => Number(b.isNew) - Number(a.isNew) || a.at - b.at)) {
+    const taken = Math.min(swap, g.more);
+    swap -= taken;
+    if (g.more > taken) left.push({ productId: g.productId, price: g.price, qty: g.more - taken, at: g.at });
   }
+  const extras = gain !== undefined && gain <= 0 ? [] : left.sort((a, b) => a.at - b.at).map(({ productId, price, qty }) => ({ productId, price, qty }));
   const extra = extras.reduce((n, x) => n + x.qty, 0);
-  // the main product: the first one ordered; its price as delivered in that variant, else as first ordered (as before)
-  const firstOrig = origList[0];
-  const first = firstOrig ? key(num(firstOrig.productId), firstOrig.variantId) : live[0] ? key(num(live[0].p), live[0].v) : null;
-  const mainLine = first ? liveQty.get(first) : undefined;
-  const mainId = firstOrig ? num(firstOrig.productId) : live[0] ? num(live[0].p) : null;
-  const mainItem = mainId === null ? undefined : live.find((i) => num(i.p) === mainId);
-  const price = mainLine ? mainLine.u : firstOrig ? num(firstOrig.unitPrice) : 0;
-  const name = mainLine?.n || (mainItem ? String(mainItem.n ?? '') : '') || live[0]?.n || '';
-  // its pieces delivered and first ordered, all its variants together
-  const qty = mainId === null ? 0 : (liveByProduct.get(mainId)?.q ?? 0);
-  const ordered = mainId === null ? 0 : (origByProduct.get(mainId) ?? 0);
+  // the main product: the first one ordered, while it is delivered; changed for another: the new one (the first line
+  // not first ordered), else the first product delivered
+  const firstOrig = origList[0] ?? origAll[0];
+  const firstId = firstOrig ? num(firstOrig.productId) : null;
+  const mainId = firstId !== null && byProduct.has(firstId) ? firstId : ([...byProduct.keys()].find((p) => !origQty.has(p)) ?? [...byProduct.keys()][0] ?? firstId);
+  const main = mainId === null ? undefined : byProduct.get(mainId);
+  // its price as delivered (the variant first ordered, else its first line); nothing delivered: as first ordered
+  const sameVariant = main && firstOrig && mainId === firstId ? live.find((i) => num(i.p) === mainId && String(i.v ?? '') === String(firstOrig.variantId ?? '')) : undefined;
+  const price = main ? num((sameVariant ?? main.first).u) : firstOrig ? num(firstOrig.unitPrice) : 0;
+  const name = (main ? String(main.first.n ?? '') : '') || String(lines.find((i) => num(i.p) === mainId)?.n ?? lines[0]?.n ?? '');
+  // its pieces delivered, and first ordered (for a product changed: the pieces of the one it took the place of)
+  const qty = main?.q ?? 0;
+  const ordered = mainId !== null && origQty.has(mainId) ? origQty.get(mainId)! : firstId !== null ? (origQty.get(firstId) ?? 0) : 0;
   return { price, name, qty, ordered, extra, extras };
 }
 
@@ -297,7 +311,7 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
   let store: string | null = null;
   const make = (task: PayTask, term: PayTerm, o: any, event: PayRow['event'], at: string, withBase: boolean, withUpsell: boolean, agentRaw: string | null): PayRow | null => {
     const agent = agentRaw ?? store;
-    const s = payOrderShape(o.items, o.orig_items, services);
+    const s = payOrderShape(o.items, o.orig_items, services, o.upsell_value === undefined || o.upsell_value === null ? undefined : num(o.upsell_value));
     const { fee, step } = planFee(term.config!, s.price);
     const base = withBase ? fee : 0;
     const up = withUpsell && (task === 'confirmation' || task === 'superviseur') ? upsellPay(term.config!, s.extras) : 0;
@@ -340,7 +354,7 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     // an agency's Superviseur: his team's orders in this seller's store (9 Dec 2026; before, only his salary)
     const who = task === 'confirmation' ? src.ids : await teamIn(src, await teamOf(db, personId));
     const os = await src.db.query(
-      `SELECT o.id, o.ref, o.agent_id, o.confirmed_at, o.delivered_at, o.follow_status, o.orig_items, ${ITEMS}
+      `SELECT o.id, o.ref, o.agent_id, o.confirmed_at, o.delivered_at, o.follow_status, o.orig_items, o.upsell_value, ${ITEMS}
          FROM sales o
         WHERE o.agent_id = ANY($1) AND ($5::bigint IS NULL OR o.conf_agency_id = $5) AND NOT o.no_conf_pay
           AND ((o.follow_status = ANY($4) AND o.delivered_at >= $2 AND o.delivered_at < $3) OR (o.confirmed_at >= $2 AND o.confirmed_at < $3))`,
@@ -361,7 +375,7 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     }
     // (its delivery paid the confirmation, or only the upsell for a plan paid at confirmation)
     const back = await src.db.query(
-      `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.agent_id, o.orig_items, ${ITEMS}
+      `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.agent_id, o.orig_items, o.upsell_value, ${ITEMS}
          FROM pay_takebacks m JOIN sales o ON o.id = m.order_id
         WHERE o.agent_id = ANY($1) AND ($4::bigint IS NULL OR o.conf_agency_id = $4) AND NOT o.no_conf_pay AND m.at >= $2 AND m.at < $3`,
       [who, F, T, src.agency],

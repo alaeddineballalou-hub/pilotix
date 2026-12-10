@@ -100,6 +100,34 @@ test('the jobs that need a plan; a plan in 5 price steps; the real upsell (servi
   assert.equal(upsellPay(up('double'), both.extras), 200);
   assert.equal(upsellPay(up('qty'), swap.extras), 0);
   assert.equal(upsellPay({ ...up('qty'), upsell: { ...up('qty').upsell, enabled: false } }, pot.extras), 0);
+
+  // the owner, 10 Dec 2026: « the upsell is only when the client pay for another product or more qti, changing the
+  // product is not upsell, and confirmation plan will use the new pallier for it of the new product not the old one »
+  const pP = { p: 1, v: 10, q: 1, u: 10500, n: 'Poussette' };
+  const potL = { p: 2, v: null, q: 1, u: 1800, n: 'Pot' };
+  const chair = { p: 3, v: null, q: 1, u: 4000, n: 'Chaise' };
+  // a poussette changed for a pot: no upsell, the pot's step
+  const changed = payOrderShape([potL], ordered, new Set());
+  assert.deepEqual([changed.extras, changed.extra, changed.price, changed.name, changed.qty, changed.ordered], [[], 0, 1800, 'Pot', 1, 1], 'a product changed: no upsell, the new step');
+  assert.equal(planFee(plan, changed.price).fee, 50, 'the pot’s step, never the poussette’s');
+  // changed for 2 pots: one takes the poussette's place, the second is more: 1 upsell piece
+  assert.deepEqual(payOrderShape([{ ...potL, q: 2 }], ordered, new Set()).extras, [{ productId: 2, price: 1800, qty: 1 }]);
+  // changed for a chair, and a pot added: the chair takes its place (its step), the pot is the upsell
+  const chairPot = payOrderShape([chair, potL], ordered, new Set());
+  assert.deepEqual([chairPot.price, chairPot.name, chairPot.extras], [4000, 'Chaise', [{ productId: 2, price: 1800, qty: 1 }]]);
+  // a gift (0 DA) is never an upsell, nor the main product
+  const gift = payOrderShape([pP, { p: 5, v: null, q: 1, u: 0, n: 'Cadeau' }], ordered, new Set());
+  assert.deepEqual([gift.extras, gift.price, gift.name], [[], 10500, 'Poussette']);
+  // a pot and a poussette first ordered; the pot changed for a second poussette: nothing more paid for, no upsell
+  const two = [{ productId: 1, variantId: 10, qty: 1, unitPrice: 10500 }, { productId: 2, variantId: null, qty: 1, unitPrice: 1800 }];
+  assert.deepEqual(payOrderShape([{ ...pP, q: 2 }], two, new Set()).extras, []);
+  // 2 poussettes first ordered; one changed for a pot: no upsell, the poussette stays the main product
+  const halfChanged = payOrderShape([pP, potL], [{ productId: 1, variantId: 10, qty: 2, unitPrice: 10500 }], new Set());
+  assert.deepEqual([halfChanged.extras, halfChanged.price], [[], 10500]);
+  // the customer pays no more than he first ordered (a remise as big as the pot, the same price for more pieces):
+  // nothing; he pays more: the pot
+  assert.deepEqual(payOrderShape([pP, potL], ordered, new Set(), 0).extras, []);
+  assert.deepEqual(payOrderShape([pP, potL], ordered, new Set(), 1800).extras, [{ productId: 2, price: 1800, qty: 1 }]);
 });
 
 test('only the owner sees Caisse › Paie; an agent sees only his own pay', async () => {
