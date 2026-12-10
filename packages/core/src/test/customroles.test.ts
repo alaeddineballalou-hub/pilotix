@@ -31,9 +31,8 @@ test('a role made here: from a role its maker has, never more than its maker, se
   const yacine = await as(EMAILS.manager);
   const amel = await as(EMAILS.manager2);
 
-  // from a role they have: an agent manager is also Confirmation and Suivi (the owner, 10 Dec 2026: « confirmation and
-  // suivi for him when he do the job him »), never Dépôt
-  assert.deepEqual((await call('roles.custom.list', yacine, {})).bases, ['agent_manager', 'confirmation', 'suivi']);
+  // from a role they have: an agent manager is also Confirmation, never Dépôt
+  assert.deepEqual((await call('roles.custom.list', yacine, {})).bases, ['agent_manager', 'confirmation']);
   await assert.rejects(call('roles.custom.save', yacine, { name: 'Préparateur', base: 'depot' }), /rôle que vous avez vous-même/);
 
   // « Agent junior »: Confirmation without « Annuler une commande »; what he asks beyond his own rights is not kept
@@ -103,8 +102,7 @@ test('a role made here: from a role its maker has, never more than its maker, se
     call('users.create', yacine, { name: 'Nour Benali', email: 'nour.depot@test.dz', phone: '0550123456', password: 'Pilotix-Essai-2026!', roles: ['depot'] }),
     /pas « Dépôt »/,
   );
-  // (Suivi comes with his job now — the owner, 10 Dec 2026 — so he may give it; a role he does not have stays refused)
-  await assert.rejects(call('users.update', yacine, { id: R, roles: ['confirmation', 'livreur'] }), /pas « Livreur »/);
+  await assert.rejects(call('users.update', yacine, { id: R, roles: ['confirmation', 'suivi'] }), /pas « Suivi »/);
   await call('users.update', yacine, { id: N, roles: ['suivi'], name: 'Nadia Belkacem' });
 
   // taken back by its maker or the administrator only (it may have taken rights away); deleted once nobody has it

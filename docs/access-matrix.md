@@ -8,7 +8,7 @@ it differs from the code._
 
 1. **Role check** (`rpc.ts › dispatch`): the roles written on the action (`proc([…])`). The administrator passes every
    one. A role counts with what it includes (`ROLE_INCLUDES`: a vendeur is also confirmation, suivi, depot and marketer;
-   an agent manager is also confirmation and suivi; a community manager is also confirmation).
+   an agent manager and a community manager are also confirmation).
 2. **Rights** (`modules/rights.ts › rightsGate`, in a store only): the page, tab or button rights the action asks, as
    the shop's Utilisateurs › Rôles left them. By default each role has the rights listed at the end; the administrator
    and a partner's agents (agency, not marketer) are not asked.
@@ -218,7 +218,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `cash.due` |  |  |  |  |  |  |  |  |  | — |
 | `cash.history` |  |  |  |  |  |  |  |  |  | — |
 | `cash.livreurCollect` |  |  |  |  |  |  |  |  |  | — |
-| `cash.livreurs` | ✓ | ✓ |  | ✓ |  | ✓ |  |  |  | — |
+| `cash.livreurs` | ✓ |  |  | ✓ |  | ✓ |  |  |  | — |
 | `cash.receive` |  |  |  |  |  |  |  |  |  | — |
 | `catalog.alerts` | ✓ |  |  |  | ✓ |  |  |  |  | — |
 | `catalog.approveProduct` | ✓ | ✓ |  |  |  |  |  |  |  | `act:stock.approve` |
@@ -376,9 +376,9 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `customers.waCard` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | — |
 | `delivery.alertStatuses` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.alertWords` |  |  |  |  |  |  |  |  |  | — |
-| `delivery.cancel` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | `act:orders.parcelCancel` |
+| `delivery.cancel` | ✓ |  |  | ✓ | ✓ |  |  |  |  | `act:orders.parcelCancel` |
 | `delivery.companies` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `delivery.demoScenario` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
+| `delivery.demoScenario` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
 | `delivery.fees` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `delivery.feesInfo` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `delivery.hook` |  |  |  |  |  |  |  |  |  | — |
@@ -386,15 +386,15 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `delivery.importFees` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.importStopdesks` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.kinds` |  |  |  |  |  |  |  |  |  | — |
-| `delivery.label` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
-| `delivery.labels` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
+| `delivery.label` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
+| `delivery.labels` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
 | `delivery.live` |  |  |  |  |  |  |  |  |  | — |
-| `delivery.livreurs` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
+| `delivery.livreurs` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
 | `delivery.overweight` | ✓ | ✓ |  | ✓ |  |  |  |  |  | — |
 | `delivery.preview` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.removeCompany` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.removeStopdesk` |  |  |  |  |  |  |  |  |  | — |
-| `delivery.routeSheet` | ✓ | ✓ |  | ✓ | ✓ | ✓ |  |  |  | — |
+| `delivery.routeSheet` | ✓ |  |  | ✓ | ✓ | ✓ |  |  |  | — |
 | `delivery.saveAlertStatuses` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.saveCompany` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.saveFees` |  |  |  |  |  |  |  |  |  | — |
@@ -404,13 +404,13 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `delivery.saveStopdesk` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.saveSwapFees` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.saveWeightRule` |  |  |  |  |  |  |  |  |  | — |
-| `delivery.send` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | `act:orders.send` |
+| `delivery.send` | ✓ |  |  | ✓ | ✓ |  |  |  |  | `act:orders.send` |
 | `delivery.statuses` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.stopdesks` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `delivery.sync` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
+| `delivery.sync` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
 | `delivery.syncOne` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | `act:suivi.swap` |
 | `delivery.test` |  |  |  |  |  |  |  |  |  | — |
-| `delivery.tournee` | ✓ | ✓ |  | ✓ | ✓ | ✓ |  |  |  | — |
+| `delivery.tournee` | ✓ |  |  | ✓ | ✓ | ✓ |  |  |  | — |
 | `delivery.webhookOff` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.webhookOn` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.zr` |  |  |  |  |  |  |  |  |  | — |
@@ -652,7 +652,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `orders.create` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | `act:orders.create` |
 | `orders.customerMessage` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `orders.delete` |  |  |  |  |  |  |  |  |  | — |
-| `orders.deliveredReport` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
+| `orders.deliveredReport` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
 | `orders.duplicate` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `act:orders.create` |
 | `orders.events` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `orders.formData` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
@@ -671,9 +671,9 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `orders.reorderLink` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `orders.reorderPage` |  |  |  |  |  |  |  |  |  | — |
 | `orders.setConf` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | depends on the call |
-| `orders.setFollow` | ✓ | ✓ |  | ✓ | ✓ | ✓ |  |  |  | — |
-| `orders.setSub` | ✓ | ✓ |  | ✓ |  |  |  |  |  | — |
-| `orders.setTracking` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
+| `orders.setFollow` | ✓ |  |  | ✓ | ✓ | ✓ |  |  |  | — |
+| `orders.setSub` | ✓ |  |  | ✓ |  |  |  |  |  | — |
+| `orders.setTracking` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
 | `orders.swapsOut` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `orders.sync` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `orders.twins` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
@@ -681,7 +681,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `orders.undo` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `orders.undoMany` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `orders.update` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
-| `parcel.action` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.parcel` |
+| `parcel.action` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.parcel` |
 | `parcel.change` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.parcel` |
 | `parcel.changeCancel` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.parcel` |
 | `parcel.changeSync` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
@@ -738,12 +738,12 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `pickup.create` | ✓ |  |  |  | ✓ |  |  |  |  | `act:depot.pickup` |
 | `pickup.createMany` | ✓ |  |  |  | ✓ |  |  |  |  | `act:depot.pickup` |
 | `pickup.drop` | ✓ |  |  |  | ✓ |  |  |  |  | `act:depot.pickup` |
-| `pickup.label` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
-| `pickup.overview` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
-| `pickup.parcels` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
+| `pickup.label` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
+| `pickup.overview` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
+| `pickup.parcels` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
 | `pickup.remove` | ✓ |  |  |  | ✓ |  |  |  |  | `act:depot.pickup` |
-| `pickup.sync` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
-| `pickup.waiting` | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | — |
+| `pickup.sync` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
+| `pickup.waiting` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
 | `pilot.get` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `pilot.preview` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pilot.run` |  |  |  |  |  |  |  |  |  | — |
@@ -921,23 +921,23 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `suivi.motifStats` | ✓ | ✓ |  | ✓ |  |  |  |  |  | — |
 | `suivi.motifs` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `suivi.motifsSet` |  |  |  |  |  |  |  |  |  | — |
-| `suivi.next` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
+| `suivi.next` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
 | `suivi.reactivateLink` |  |  |  |  |  |  |  |  |  | — |
-| `suivi.release` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
-| `suivi.reorder` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
-| `suivi.reorderCatalog` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
-| `suivi.reorderFault` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
-| `suivi.reorderInfo` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
+| `suivi.release` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
+| `suivi.reorder` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
+| `suivi.reorderCatalog` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
+| `suivi.reorderFault` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
+| `suivi.reorderInfo` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
 | `suivi.resolve` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
 | `suivi.stats` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | depends on the call |
 | `suivi.statsOn` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | depends on the call |
-| `suivi.stuckDone` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
+| `suivi.stuckDone` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
 | `suivi.swap` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | `act:suivi.swap` |
 | `suivi.swapCandidates` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | — |
 | `suivi.swapTarget` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | — |
 | `suivi.tabStats` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | depends on the call |
-| `suivi.treat` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
-| `suivi.unassign` | ✓ | ✓ |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
+| `suivi.treat` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
+| `suivi.unassign` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
 | `suivi.unswap` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | `act:suivi.swap` |
 | `suivi.zrSwapCard` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | `act:suivi.swap` |
 | `suivi.zrSwapRows` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | `act:suivi.swap` |
@@ -1099,10 +1099,10 @@ agency working in the store: like Confirmation, unless « no ».
 | `act:orders.export` | confirmation, suivi, depot |  |  | hidden only |
 | `act:costs` | vendeur, depot | no |  |  |
 | `act:conf.photos` | confirmation |  |  |  |
-| `act:suivi.treat` | suivi |  |  |  |
+| `act:suivi.treat` | suivi, agent_manager |  |  |  |
 | `act:suivi.claim` | suivi, confirmation, depot |  |  |  |
 | `act:suivi.swap` | suivi, confirmation |  |  |  |
-| `act:suivi.parcel` | suivi |  |  |  |
+| `act:suivi.parcel` | suivi, agent_manager |  |  |  |
 | `act:depot.prepare` | depot |  |  |  |
 | `act:depot.dispatch` | depot |  |  |  |
 | `act:depot.returns` | depot |  |  |  |

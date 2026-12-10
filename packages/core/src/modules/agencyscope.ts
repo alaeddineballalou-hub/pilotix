@@ -6,8 +6,8 @@
 // - The store's own team works on the orders no agency handles; its administrators see every order, its managers too —
 //   but their order lists (Commandes › Toutes les commandes, Livré, Annulé) show their team's orders (teamListSql).
 // - A partner's own space (its team, prices, sellers, payments) answers only the partner's own actions.
-import { isShopManager, isShopOwner, jobSuiviOnly } from '@pilotix/shared';
-import { AgencySellerWork, normalizePhone } from '@pilotix/shared';
+import { isShopManager, isShopOwner } from '@pilotix/shared';
+import { AgencySellerWork, normalizePhone, type Role } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx, forbidden, hasRole } from '../rpc';
 import { getSetting } from '../settings';
@@ -120,9 +120,24 @@ export function queueSql(ctx: Ctx, queue: Queue, alias = 'o', opts: { free?: boo
 /**
  * The queue the Suivi page reads: a suivi agent the alerts given to him, anyone else the alerts of the orders he
  * confirms (an agent manager his team's and the free ones, the owner every one). The menu's Suivi number uses it too.
- * An agent manager keeps his manager's queue with the Suivi his job brings (shared › jobSuiviOnly).
  */
-export const suiviQueue = (ctx: Ctx) => (hasRole(ctx.session, 'suivi') && !jobSuiviOnly(ctx.session) ? ('follow' as const) : ('suivi_conf' as const));
+export const suiviQueue = (ctx: Ctx) => (hasRole(ctx.session, 'suivi') ? ('follow' as const) : ('suivi_conf' as const));
+
+/**
+ * An agent manager works an alert himself only when it is given to him (the owner, 10 Dec 2026, « Only his own alerts »:
+ * he calls the client, « Relivrer », « Annuler », « Modifier » on it — never the courier's other actions, never someone
+ * else's alert): for that alert alone he acts as its suivi agent would. Anyone with one of `roles` (the Suivi; the
+ * shop's owner) keeps the old rule. In a store only: an agency's people keep their own rules.
+ */
+export async function ownAlertCtx(ctx: Ctx, orderId: number, roles: readonly Role[] = ['suivi']): Promise<Ctx> {
+  if (hasRole(ctx.session, ...roles)) return ctx;
+  if (agencyOf(ctx) !== null || !ctx.session.roles.includes('agent_manager')) throw forbidden('Réservé au suivi');
+  const me = Number(ctx.session.profile.id);
+  const o = (await ctx.db.query('SELECT follow_agent_id, follow_status, follow_agency_id FROM orders WHERE id = $1', [orderId]))[0];
+  if (!o || o.follow_status !== 'alert' || o.follow_agency_id !== null || Number(o.follow_agent_id) !== me)
+    throw forbidden('Un agent manager traite seulement les alertes qui lui sont données : donnez-la-vous d’abord (« Assigner un agent »)');
+  return { ...ctx, session: { ...ctx.session, roles: [...ctx.session.roles, 'suivi'] } };
+}
 
 /**
  * Who sees which orders in Confirmation:

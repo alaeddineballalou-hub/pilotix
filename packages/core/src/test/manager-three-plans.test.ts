@@ -1,6 +1,7 @@
 // The owner, 10 Dec 2026, on Équipe › Paie:
 // - « agent manager he has thre plan superviseur of his team and confirmation and suivi for him when he do the job him
-//   so he cann assign order to himself if there is no one or somthing wrong » — his three plans, and the suivi rights;
+//   so he cann assign order to himself if there is no one or somthing wrong » — his three plans; and « Only his own
+//   alerts »: no Suivi role, he works only the alerts given to him (manager-own-alert.test.ts);
 // - « any one with two roles agent de confirmation and agent de suivi will need to enter both plan » (« Fait aussi »);
 // - the Superviseur pays « once per delivered order his team confirmed or saved » (choice 1), and « No, only his own
 //   plan »: what he does himself is paid by his own Confirmation or Suivi plan, never by the Superviseur one;
@@ -27,7 +28,7 @@ async function as(t: Tenancy, shopId: number, email: string, password: string, n
   return { db, session: await login(db, email, password), now, emit: () => {}, shop: shopCtx(s, shopStatus(s, now(), 3)), t };
 }
 
-test('the rules: an agent manager has three plans and the suivi; « Fait aussi » asks for both plans', () => {
+test('the rules: an agent manager has three plans but no Suivi role; « Fait aussi » asks for both plans', () => {
   assert.deepEqual(payTasksOf(['agent_manager']), ['superviseur', 'confirmation', 'suivi'], 'a store’s agent manager');
   assert.deepEqual(payTasksOf(['agent_manager', 'suivi']), ['superviseur', 'confirmation', 'suivi'], 'never twice');
   assert.deepEqual(payTasksOf(['confirmation', 'suivi']), ['confirmation', 'suivi']);
@@ -39,7 +40,7 @@ test('the rules: an agent manager has three plans and the suivi; « Fait aussi �
   assert.deepEqual(payTasksIn('agency', ['agent_manager'], false, 'directeur'), ['directeur'], 'the Directeur and the Client manager keep one plan');
   assert.deepEqual(payTasksIn('agency', ['admin'], false, null), [], 'the administrator: nothing, until he is the Directeur');
   assert.deepEqual(payTasksIn('agency', ['admin'], false, 'directeur'), ['directeur']);
-  assert.ok(expandRoles(['agent_manager']).includes('suivi'), 'the agent manager works the alerts himself');
+  assert.deepEqual(expandRoles(['agent_manager']), ['agent_manager', 'confirmation'], '« Only his own alerts »: no Suivi role');
   assert.deepEqual(rolesOfJob('confirmation', ['confirmation', 'suivi']), ['confirmation', 'suivi']);
   assert.deepEqual(rolesOfJob('suivi', ['confirmation']), ['suivi', 'confirmation']);
   assert.deepEqual(rolesOfJob('sav', ['suivi']), ['sav'], 'only confirmation ↔ suivi');

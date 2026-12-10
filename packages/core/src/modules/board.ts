@@ -1,7 +1,7 @@
 // Team boards (Dashboard › Confirmation, Suivi, Dépôt, Livreurs, SAV, and the Accueil): for a period, each member's
 // numbers next to the team's and to the period before, day by day, the reasons given, and what is late right now — so a
 // manager sees where the team stands, who needs help and on what; and an agent sees their own day next to the team's.
-import { addWorkMinutes, claimReasonsOf, CONF_CONFIRMED, CONF_TODO, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, jobSuiviOnly, nextDue, ORDER_TEAM, SHOP_MANAGERS } from '@pilotix/shared';
+import { addWorkMinutes, claimReasonsOf, CONF_CONFIRMED, CONF_TODO, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, nextDue, ORDER_TEAM, SHOP_MANAGERS } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
 import { Ctx, proc } from '../rpc';
@@ -584,8 +584,7 @@ async function myDay(ctx: Ctx, r: R) {
   const out: { area: Area; me: { v: V; p: V; days: Day[]; reasons: Reason[] } | null; team: V; prev: V; avg: V; teamDays: Day[]; size: number; rank: number | null; rankOf: string }[] = [];
   const areas: Area[] = [];
   if (s.roles.includes('confirmation')) areas.push('confirmation');
-  // (an agent manager's Suivi from his job alone: his Accueil stays a manager's — shared › jobSuiviOnly)
-  if (s.roles.includes('suivi') && !jobSuiviOnly(s)) areas.push('suivi');
+  if (s.roles.includes('suivi')) areas.push('suivi');
   if (s.roles.includes('depot')) areas.push('depot');
   for (const area of areas) {
     let teamId: string | undefined;

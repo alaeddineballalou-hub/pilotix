@@ -33,13 +33,12 @@ export const ROLES = ['admin', 'vendeur', 'agent_manager', 'confirmation', 'suiv
 export type Role = (typeof ROLES)[number];
 
 /**
- * Roles that bring other roles with them. An agent manager does the confirmation and the suivi himself when nobody is
- * free or something is wrong (the owner, 10 Dec 2026: « he cann assign order to himself if there is no one or somthing
- * wrong »; and « Suivi rights » for him, shops and agencies).
+ * Roles that bring other roles with them. An agent manager has no Suivi role: he works only the alerts given to him
+ * (the owner, 10 Dec 2026, « Only his own alerts »: core agencyscope.ts › ownAlertCtx).
  */
 export const ROLE_INCLUDES: Partial<Record<Role, Role[]>> = {
   vendeur: ['confirmation', 'suivi', 'depot', 'marketer'],
-  agent_manager: ['confirmation', 'suivi'],
+  agent_manager: ['confirmation'],
   cm: ['confirmation'],
 };
 
@@ -61,14 +60,6 @@ export const isShopOwner = (s: RoleHolder): boolean => s.isAdmin || s.roles.incl
 
 /** A manager of the shop's agents: the shop's owner (`isShopOwner`) or an « agent_manager ». */
 export const isShopManager = (s: RoleHolder): boolean => isShopOwner(s) || s.roles.includes('agent_manager');
-
-/**
- * An agent manager whose Suivi comes with his job (ROLE_INCLUDES), not from his account: he acts on alerts and is paid
- * for them, and keeps a manager's screens — his team's Suivi lists, his Doctor, his Accueil. One saved with the Suivi role
- * as well reads the suivi agent's screens, as before.
- */
-export const jobSuiviOnly = (s: RoleHolder & { readonly profile: { readonly roles: readonly string[] } }): boolean =>
-  !isShopOwner(s) && s.roles.includes('agent_manager') && !s.profile.roles.includes('suivi');
 
 /** Has one of these roles, or is an administrator (core `hasRole`, the MCP tools' role check: ledger C-04b). */
 export const hasAnyRole = (s: RoleHolder, roles: readonly string[]): boolean => s.isAdmin || roles.some((r) => s.roles.includes(r));

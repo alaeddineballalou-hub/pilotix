@@ -69,10 +69,11 @@ const ACTS: readonly ActIn[] = [
   // everywhere (products, orders, dashboards)
   { id: 'costs', in: 'general', roles: ['vendeur', 'depot'], noAgence: true },
   { id: 'conf.photos', in: 'confirmation', roles: CONF },
-  { id: 'suivi.treat', in: 'suivi', roles: ['suivi'] },
+  // (an agent manager: on the alerts given to him only — the owner, 10 Dec 2026, « Only his own alerts »)
+  { id: 'suivi.treat', in: 'suivi', roles: ['suivi', 'agent_manager'] },
   { id: 'suivi.claim', in: 'suivi', roles: ['suivi', 'confirmation', 'depot'] },
   { id: 'suivi.swap', in: 'suivi', roles: ['suivi', 'confirmation'] },
-  { id: 'suivi.parcel', in: 'suivi', roles: ['suivi'] },
+  { id: 'suivi.parcel', in: 'suivi', roles: ['suivi', 'agent_manager'] },
   { id: 'depot.prepare', in: 'depot', roles: ['depot'] },
   { id: 'depot.dispatch', in: 'depot', roles: ['depot'] },
   { id: 'depot.returns', in: 'depot', roles: ['depot'] },

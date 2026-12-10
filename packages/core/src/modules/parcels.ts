@@ -8,7 +8,8 @@ import { word } from '../couriers/demo';
 import { KINDS } from '../couriers/kinds';
 import type { ChangeInput, ChangeState, ParcelInfo } from '../couriers/types';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
-import { bad, Ctx, notFound, proc, withActionLock } from '../rpc';
+import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
+import { ownAlertCtx } from './agencyscope';
 import { addEvent, FollowInput, readOrig, setCourierCost, setFollow, upsellFor } from './orders';
 import { reportWrongQty } from './faults';
 import { SUB_MODIFIED } from '../couriers/alertstart';
@@ -606,19 +607,26 @@ export const parcelsProcs = {
   }),
 
   /** Sends a modification request to the courier (a phone change is applied at once). */
-  'parcel.change': proc(['suivi'], ChangeIn, (ctx, i) =>
+  // (« Modifier »: an agent manager on an alert given to him only — agencyscope.ts › ownAlertCtx)
+  'parcel.change': proc(['suivi', 'agent_manager'], ChangeIn, async (ctx0, i) => {
+    const ctx = await ownAlertCtx(ctx0, i.orderId);
     // one request at a time per parcel: a double click never sends (and pays) the same change twice
-    withActionLock(ctx.db, `parcelchange:${i.orderId}`, ctx.session.profile.id, 'Une demande de modification est déjà en cours d’envoi pour ce colis', () => requestChange(ctx, i)),
-  ),
+    return withActionLock(ctx.db, `parcelchange:${i.orderId}`, ctx.session.profile.id, 'Une demande de modification est déjà en cours d’envoi pour ce colis', () => requestChange(ctx, i));
+  }),
 
   /** « Mauvaise quantité »: fewer pieces than the order says — the new price to the company, the fault, the depot's
    *  recount; the order's pieces and price change when the company accepts. */
-  'parcel.wrongQty': proc(['suivi'], WrongQtyIn, (ctx, i) =>
-    withActionLock(ctx.db, `parcelchange:${i.orderId}`, ctx.session.profile.id, 'Une demande de modification est déjà en cours d’envoi pour ce colis', () => wrongQty(ctx, i)),
-  ),
+  'parcel.wrongQty': proc(['suivi', 'agent_manager'], WrongQtyIn, async (ctx0, i) => {
+    const ctx = await ownAlertCtx(ctx0, i.orderId);
+    return withActionLock(ctx.db, `parcelchange:${i.orderId}`, ctx.session.profile.id, 'Une demande de modification est déjà en cours d’envoi pour ce colis', () => wrongQty(ctx, i));
+  }),
 
   /** The courier's answers to the requests still waiting (one order, or every one). */
-  'parcel.changeSync': proc([...PARCEL_TEAM], z.object({ orderId: id.optional() }), async (ctx, i) => syncChanges(ctx, i.orderId)),
+  'parcel.changeSync': proc([...PARCEL_TEAM, 'agent_manager'], z.object({ orderId: id.optional() }), async (ctx, i) => {
+    // an agent manager: the answers on an alert given to him only
+    if (!hasRole(ctx.session, ...PARCEL_TEAM) && !i.orderId) throw forbidden('Réservé au suivi');
+    return syncChanges(i.orderId ? await ownAlertCtx(ctx, i.orderId, PARCEL_TEAM) : ctx, i.orderId);
+  }),
 
   /** Asks the courier for a return, a new delivery try, or leaves a note for its agents (from Pilotix, no courier site). */
   'parcel.action': proc(['suivi'], z.object({ orderId: id, action: z.enum(['askReturn', 'retry', 'note']), text: z.string().trim().max(PARCEL_LIMITS.actionTextMax).default('') }), async (ctx, i) =>
@@ -640,9 +648,11 @@ export const parcelsProcs = {
   ),
 
   /** Withdraws a request the courier has not answered yet. */
-  'parcel.changeCancel': proc(['suivi'], z.object({ id }), async (ctx, i) => {
-    const ch = (await ctx.db.query(`SELECT ch.*, c.name AS company_name FROM parcel_changes ch JOIN delivery_companies c ON c.id = ch.company_id WHERE ch.id = $1`, [i.id]))[0];
+  'parcel.changeCancel': proc(['suivi', 'agent_manager'], z.object({ id }), async (ctx0, i) => {
+    const ch = (await ctx0.db.query(`SELECT ch.*, c.name AS company_name FROM parcel_changes ch JOIN delivery_companies c ON c.id = ch.company_id WHERE ch.id = $1`, [i.id]))[0];
     if (!ch) throw notFound('Demande introuvable');
+    // an agent manager: a request on an alert given to him only
+    const ctx = await ownAlertCtx(ctx0, num(ch.order_id));
     if (ch.status !== 'pending') throw bad('La société a déjà répondu à cette demande');
     if (!isDemo(ctx) && ch.ext_id) await courier(ctx, 'changeCancel', { companyId: num(ch.company_id), extId: ch.ext_id });
     await ctx.db.query(`UPDATE parcel_changes SET status = 'cancelled', decided_at = now() WHERE id = $1`, [ch.id]);

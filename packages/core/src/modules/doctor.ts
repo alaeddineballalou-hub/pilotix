@@ -9,7 +9,7 @@
 //   - suivi agent: their own parcels (stuck, alerts, their delivery rate);
 //   - dépôt: stock and orders waiting to leave;  marketer: orders dropping, fake orders (the ads' quality).
 // Someone with several roles gets each part. Nobody else (livreur) gets any check.
-import { isShopOwner, jobSuiviOnly } from '@pilotix/shared';
+import { isShopOwner } from '@pilotix/shared';
 import { algiersDayStart, CONF_DONE_BAD, CONF_TODO, DoctorItem, DoctorLine, doctorScore, doctorSort, FOLLOW_ON_ROAD, payIsOn, ShopDoctorReport, SQL_CONF_CONFIRMED, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { z } from 'zod';
 import { iso, num } from '../db';
@@ -56,8 +56,7 @@ export async function doctorScope(ctx: Ctx): Promise<DoctorScope> {
     CONF_MINE.forEach((c) => checks.add(c));
   }
   if (team.includes('suivi')) SUIVI_TEAM.forEach((c) => checks.add(c));
-  // (an agent manager's Suivi from his job alone: his Doctor stays a manager's — shared › jobSuiviOnly)
-  else if (s.roles.includes('suivi') && !jobSuiviOnly(s)) {
+  else if (s.roles.includes('suivi')) {
     mineSuivi = true;
     SUIVI_MINE.forEach((c) => checks.add(c));
   }

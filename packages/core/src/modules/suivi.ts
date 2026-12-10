@@ -12,7 +12,7 @@ import { taskAgencies } from './agencies';
 import { tellDelegated } from './agencybell';
 import { cancelParcel, swapFees } from './delivery';
 import { addEvent, FollowInput, getOrder, listOrders, ListInput, REORDER_CODE_RE, reorderHash, reorderLinkOrder, setFollow, teamMembers, withClientScores } from './orders';
-import { agencyLead, agencyOf, agencyRowSql, andSql, chefTree, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
+import { agencyLead, agencyOf, agencyRowSql, andSql, chefTree, ownAlertCtx, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
 import { boxesFor, managerPicks, managerTeam, withFollowManagers } from './ordermanagers';
 import { findOrders } from './sav';
 import { SWAP_FROM, writeSwap } from './swapwrite';
@@ -2456,7 +2456,7 @@ export const suiviProcs = {
    * moves to En cours (someone acted on it).
    */
   'suivi.callResult': proc(
-    ['suivi'],
+    ['suivi', 'agent_manager'],
     z.object({
       id,
       result: z.enum(['no_answer', 'busy', 'callback']),
@@ -2468,7 +2468,9 @@ export const suiviProcs = {
       note: z.string().max(1000).nullable().optional(),
       reorderToken: z.string().regex(/^[A-Za-z0-9]{10}$/).optional(),
     }),
-    async (ctx, i) => {
+    async (ctx0, i) => {
+      // an agent manager: only an alert given to him (agencyscope.ts › ownAlertCtx)
+      const ctx = await ownAlertCtx(ctx0, i.id);
       const cur = await getOrder(ctx, i.id);
       if (cur.followStatus !== 'alert') throw bad(`${cur.ref} n’est pas en alerte`);
       await refuseHeld(ctx.db, i.id);
@@ -2633,7 +2635,7 @@ export const suiviProcs = {
    * always with a motif.
    */
   'suivi.resolve': proc(
-    ['suivi'],
+    ['suivi', 'agent_manager'],
     z.object({
       id,
       outcome: z.enum(['resolved', 'lost']),
@@ -2647,7 +2649,10 @@ export const suiviProcs = {
       /** « Perdu »: before the return, the parcel goes to this waiting order instead (swap) */
       swapTo: id.nullable().optional(),
     }),
-    async (ctx, i) => {
+    async (ctx0, i) => {
+      // an agent manager: only an alert given to him (agencyscope.ts › ownAlertCtx), never a swap into another order
+      const ctx = await ownAlertCtx(ctx0, i.id);
+      if (i.swapTo && !hasRole(ctx0.session, 'suivi')) throw forbidden('Le swap reste au suivi');
       const cur = await getOrder(ctx, i.id);
       if (cur.followStatus !== 'alert') throw bad(`${cur.ref} n’est pas en alerte`);
       await refuseHeld(ctx.db, i.id);
@@ -2950,7 +2955,7 @@ export const suiviProcs = {
 
   /** Client annule / Livré / Nouvelle alerte from the Suivi lists. */
   'suivi.act': proc(
-    ['suivi'],
+    ['suivi', 'agent_manager'],
     z.object({
       id,
       action: z.enum(['cancel', 'delivered', 'realert']),
@@ -2958,7 +2963,10 @@ export const suiviProcs = {
       /** « Client annule » on an alert: the customer said it himself (always allowed), or before the tries (a reason, « annulé trop tôt ») */
       by: z.enum(['client', 'early']).optional(),
     }),
-    async (ctx, i) => {
+    async (ctx0, i) => {
+    // an agent manager: « Annuler » only, on an alert given to him (agencyscope.ts › ownAlertCtx)
+    const ctx = await ownAlertCtx(ctx0, i.id);
+    if (i.action !== 'cancel' && !hasRole(ctx0.session, 'suivi')) throw forbidden('Réservé au suivi');
     // « Bloqué »: nothing until its company answers the « Livré mais annulé » réclamation (held.ts)
     await refuseHeld(ctx.db, i.id);
     if (i.action === 'cancel') {

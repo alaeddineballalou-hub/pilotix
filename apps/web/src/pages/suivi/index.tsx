@@ -1273,7 +1273,11 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
     skip.current = [];
     skipBy.current = new Map();
   };
-  const works = canFollow && treats;
+  // an agent manager (the owner, 10 Dec 2026, « Only his own alerts »): an alert given to him, as its suivi agent — the
+  // calls, « Relivrer », « Annuler », « Modifier », « Livré mais annulé »; « Recommander » stays with the suivi agents (the
+  // server checks it too: core agencyscope.ts › ownAlertCtx)
+  const myAlert = (o: Order) => !canFollow && !agency && has('agent_manager') && o.followStatus === 'alert' && !o.followAgencyId && o.followAgentId === Number(session?.profile.id);
+  const worksOn = (o: Order) => treats && (canFollow || myAlert(o));
   const h: ClairHandlers = {
     onOpen: (o) => {
       if (!opensHere) return openOrder(o.id, o.seller?.id);
@@ -1282,7 +1286,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
     },
     onSwap: (o) => setDlg({ kind: 'swap', o }),
     canSwap: (o) => canHandle && !!o.swapWay && rightOn('act:suivi.swap'),
-    canWork: (o) => works && (!o.seller || !allSellers?.canWork || allSellers.canWork(o.seller.id)),
+    canWork: (o) => worksOn(o) && (!o.seller || !allSellers?.canWork || allSellers.canWork(o.seller.id)),
   };
   // « Pas de réponse » / « Occupé » saved (with the message sent to the customer, when one went)
   const saveCall = async (o: ParcelRow, k: 'no_answer' | 'busy', m?: OpenedMessage) => {
@@ -1330,7 +1334,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   // report first (who is responsible; no photo, the customer never had it), then Annulés (a swap can still take it)
   const cancelOf = (o: ParcelRow) => (h.canWork(o) ? () => (setMenu(false), setDlg({ kind: 'fault', o })) : undefined);
   // « Recommander » (the owner, 8 Dec 2026): on an alert the customer refused, the same people as « Annuler »
-  const reorderOf = (o: ParcelRow) => (h.canWork(o) && o.followStatus === 'alert' ? () => (setMenu(false), setDlg({ kind: 'reorder', o })) : undefined);
+  const reorderOf = (o: ParcelRow) => (canFollow && h.canWork(o) && o.followStatus === 'alert' ? () => (setMenu(false), setDlg({ kind: 'reorder', o })) : undefined);
   const cancelClient = (o: ParcelRow) =>
     rpc('suivi.act', { id: o.id, action: 'cancel', by: 'client' }, o.seller?.id).then(
       () => {
@@ -1341,7 +1345,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       (e) => toast(e.message, 'bad'),
     );
   const menuFor = (o: ParcelRow) => <StatusMenu o={o} x={xOf(o)} onPick={(k) => void pick(o, k)} onClose={() => setMenu(false)} />;
-  const relivrer = (o: ParcelRow) => (works && o.followStatus === 'alert' ? () => setDlg({ kind: 'treat', o, start: 'resolved' }) : undefined);
+  const relivrer = (o: ParcelRow) => (worksOn(o) && o.followStatus === 'alert' ? () => setDlg({ kind: 'treat', o, start: 'resolved' }) : undefined);
   // an agency's « Tous les vendeurs »: the sellers that give it their Suivi (as « Relivrer »)
   const sellerWorks = (o: ParcelRow) => !o.seller || !allSellers?.canWork || allSellers.canWork(o.seller.id);
   // (« Réclamation » has no button of its own since 1 Dec 2026: « Relivrer » always sends it first)
@@ -1349,11 +1353,11 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
   // (Utilisateurs › Rôles: « Modifier le colis »); our own livreur has none. An agency's people too, on its own alerts (the
   // owner, 1 Dec 2026: « same as admin »; the server keeps them to the agency's parcels: agencyscope.ts). On an alert, the
   // company taking it sends the parcel back « En livraison » (parcels.ts › backOnRoad)
-  const modOf = (o: ParcelRow) => canFollow && rightOn('act:suivi.parcel') && sellerWorks(o) && !!o.tracking && !!o.companyId && xOf(o)?.companyKind !== 'own';
+  const modOf = (o: ParcelRow) => (canFollow || myAlert(o)) && rightOn('act:suivi.parcel') && sellerWorks(o) && !!o.tracking && !!o.companyId && xOf(o)?.companyKind !== 'own';
   // « Livré mais annulé » (the owner, 2 Dec 2026, choice 5): the customer received and paid, the company says « Annulé » —
   // its réclamation (description only, « Mise à jour des situations » at ZR), then the parcel waits in Bloqué (no swap)
   const paidOf = (o: ParcelRow) =>
-    works && o.followStatus === 'alert' && rightOn('act:suivi.claim') && sellerWorks(o) ? () => (setMenu(false), setDlg({ kind: 'claim', o, toLivreur: xOf(o)?.companyKind === 'own', reason: 'delivpaid' })) : undefined;
+    worksOn(o) && o.followStatus === 'alert' && rightOn('act:suivi.claim') && sellerWorks(o) ? () => (setMenu(false), setDlg({ kind: 'claim', o, toLivreur: xOf(o)?.companyKind === 'own', reason: 'delivpaid' })) : undefined;
   const title = t(`suivi.clair.tab.${tab}`);
   return (
     <div className="card">
