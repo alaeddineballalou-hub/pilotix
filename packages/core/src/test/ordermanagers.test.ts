@@ -167,6 +167,15 @@ test('Suivi: an alert goes to a chef first, into his box; the box is never its a
   assert.deepEqual(await boxOf(db, z, 'follow'), { agent: T, manager: null });
   // « Agent manager » in Suivi: Moh's team
   assert.deepEqual((await managerTeam(boss, M)).sort(), [M, S].sort());
+
+  // Moh (no Suivi role) sees an alert in his Suivi box even when someone outside his team confirmed it
+  const C = await person('Chahra', 'c@sv.dz', ['confirmation']); // in no team
+  const v = await alert();
+  await db.query(`UPDATE orders SET agent_id = $2 WHERE id = $1`, [v, C]);
+  const seen = async () => ((await call('suivi.list', moh, { tab: 'alertes', pageSize: 500 })) as any).rows.map((r: any) => r.id);
+  assert.ok(!(await seen()).includes(v), 'not his before');
+  await call('suivi.assignManager', boss, { ids: [v], managerId: M });
+  assert.ok((await seen()).includes(v), 'in his Suivi box: in his list');
 });
 
 test('the shop’s own split leaves the box empty; a box’s order turns inside its manager’s team only', async () => {

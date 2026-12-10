@@ -66,7 +66,9 @@ function agencyMineSql(ctx: Ctx, alias: string, task: 'conf' | 'follow', free = 
     // (or in the box of one of its agent managers — the owner, 10 Dec 2026: two assignments)
     const box = `${alias}.${task === 'conf' ? 'conf_manager_id' : 'follow_manager_id'}`;
     if (task === 'conf' && !suivi) return ids.length ? ` AND (${col} IN (${ids.join(',')}) OR ${box} IN (${ids.join(',')}))` : ' AND false';
-    return ` AND (${col} IS NULL${ids.length ? ` OR ${col} IN (${ids.join(',')}) OR ${box} IN (${ids.join(',')})` : ''})`;
+    // (Suivi read through Confirmation: an alert in the Suivi box of one of its agent managers too)
+    const followBox = suivi && task === 'conf' && ids.length ? ` OR ${alias}.follow_manager_id IN (${ids.join(',')})` : '';
+    return ` AND (${col} IS NULL${ids.length ? ` OR ${col} IN (${ids.join(',')}) OR ${box} IN (${ids.join(',')})` : ''}${followBox})`;
   }
   const me = Number(ctx.session.profile.id);
   if (!Number.isSafeInteger(me) || me <= 0) throw forbidden();
@@ -137,8 +139,9 @@ export function confSeeSql(ctx: Ctx, alias = 'o', suivi = false): string {
   // 2026: « admin gives to the chef, the chef gives to his team »)
   // (its agent, or its agent manager's box: an order waiting « à donner » with him or a chef under him — the owner,
   // 10 Dec 2026: two assignments)
+  // (Suivi: an alert waiting in his Suivi box, or a chef's under him, too — whoever confirmed it)
   if (ctx.session.roles.includes('agent_manager'))
-    return `(${suivi ? `${alias}.agent_id IS NULL OR ` : ''}${alias}.agent_id = ${me} OR ${alias}.agent_id IN ${underSql(me)} OR ${alias}.conf_manager_id = ${me} OR ${alias}.conf_manager_id IN ${underSql(me)})`;
+    return `(${suivi ? `${alias}.agent_id IS NULL OR ${alias}.follow_manager_id = ${me} OR ${alias}.follow_manager_id IN ${underSql(me)} OR ` : ''}${alias}.agent_id = ${me} OR ${alias}.agent_id IN ${underSql(me)} OR ${alias}.conf_manager_id = ${me} OR ${alias}.conf_manager_id IN ${underSql(me)})`;
   return `${alias}.agent_id = ${me}`;
 }
 
