@@ -30,8 +30,9 @@ export const initialsOf = (name: string) =>
     .join('')
     .toUpperCase();
 
-/** The <option>s of a <select>: the agency's group, then the team's (no titles when there is no agency). */
-export function AssignOptions({ to }: { to: AssignTo }) {
+/** The <option>s of a <select>: the agency's group, then the team's (no titles when there is no agency). `peopleGroup`:
+ *  the people's title under the agency (« Agents managers » in « Assigner un manager »). */
+export function AssignOptions({ to, peopleGroup }: { to: AssignTo; peopleGroup?: string }) {
   const { t } = useTranslation();
   const people = to.agents.map((a) => (
     <option key={a.id} value={a.id} data-av={initialsOf(a.name)}>
@@ -48,7 +49,7 @@ export function AssignOptions({ to }: { to: AssignTo }) {
           </option>
         ))}
       </optgroup>
-      <optgroup label={t('confirmation.tb.teamGroup')}>{people}</optgroup>
+      <optgroup label={peopleGroup ?? t('confirmation.tb.teamGroup')}>{people}</optgroup>
     </>
   );
 }

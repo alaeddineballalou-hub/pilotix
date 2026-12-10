@@ -598,6 +598,8 @@ export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onManager, 
   const tip = t('confirmation.tb.tipNone');
   // (no agents for the admin when the team has managers: they give to their agents — suivi/index.tsx › giveShown)
   const agents = to.agents.filter((a) => !to.managers?.some((m) => m.id === a.id));
+  // (then the agency joins « Assigner un manager », the owner, 10 Dec 2026)
+  const agencyUp = !agents.length && !!to.managers?.length;
   return (
     <div className="qacts svc-give" role="toolbar" aria-label={t('suivi.give.bar')}>
       <span className={`qa-info ${n ? 'on' : ''}`}>
@@ -620,18 +622,24 @@ export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onManager, 
               disabled={none}
               value=""
               onChange={(e) => {
-                const v = Number(e.target.value);
+                const raw = e.target.value;
+                if (raw.startsWith('a')) {
+                  const ag = Number(raw.slice(1));
+                  if (ag) onGiveAgency(rows, ag);
+                  return;
+                }
+                const v = Number(raw);
                 if (v) onManager?.(rows, v);
               }}
             >
               <option value="" hidden>
                 {t('confirmation.tb.assignManager')}
               </option>
-              <AssignOptions to={{ agencies: [], agents: to.managers }} />
+              <AssignOptions to={{ agencies: agencyUp ? to.agencies : [], agents: to.managers }} peopleGroup={t('confirmation.tb.managerGroup')} />
             </select>
           </label>
         )}
-        {(agents.length > 0 || to.agencies.length > 0) && <label className={`btn small qa-btn qa-wrap ${none ? 'is-dis' : ''}`} title={none ? tip : t('confirmation.tb.assign')}>
+        {(agents.length > 0 || (!agencyUp && to.agencies.length > 0)) && <label className={`btn small qa-btn qa-wrap ${none ? 'is-dis' : ''}`} title={none ? tip : t('confirmation.tb.assign')}>
           <span className="qa-ic">
             <Icon name="userplus" />
           </span>
