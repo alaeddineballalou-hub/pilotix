@@ -721,7 +721,7 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
       const m = p.money;
       return { n: s.n + m.n, cart: (s.cart ?? 0) + (m.cart ?? 0), run: (s.run ?? 0) + (m.run ?? 0), c: s.c + m.c, ref: s.ref + m.ref, att: s.att + m.att, d: s.d + m.d, r: s.r + m.r, x: (s.x ?? 0) + (m.x ?? 0), sw: (s.sw ?? 0) + (m.sw ?? 0), dup: (s.dup ?? 0) + (m.dup ?? 0), enRoute: s.enRoute + m.enRoute, qty: s.qty + m.qty, rev: s.rev + m.rev, achat: s.achat + m.achat, liv: s.liv + m.liv, conf: s.conf + m.conf, ret: s.ret + m.ret, avant: s.avant + m.avant, pub: s.pub + m.pub, net: s.net + m.net };
     },
-    { n: 0, cart: 0, run: 0, c: 0, ref: 0, att: 0, d: 0, r: 0, x: 0, sw: 0, enRoute: 0, qty: 0, rev: 0, achat: 0, liv: 0, conf: 0, ret: 0, avant: 0, pub: 0, net: 0 },
+    { n: 0, cart: 0, run: 0, c: 0, ref: 0, att: 0, d: 0, r: 0, x: 0, sw: 0, dup: 0, enRoute: 0, qty: 0, rev: 0, achat: 0, liv: 0, conf: 0, ret: 0, avant: 0, pub: 0, net: 0 },
   );
   // spend of unlinked ad sets still counts as ads spend for the shop total (a group's ad sets are the group's)
   const unlinked = inPeriod.filter((r) => {
