@@ -163,6 +163,8 @@ jobs:
         run: node --test apps/web/test/render-order.test.mjs
       - name: Agency « Tous les vendeurs » Réglages gear regression test
         run: node --test apps/web/test/agency-all-reglages.test.mjs
+      - name: Paie « Changer » regression tests (the saved plan shows at once)
+        run: node --experimental-strip-types --test apps/web/test/paie-change.test.mjs
       - name: Build for GitHub Pages (with the demo)
         run: npm run build -w @pilotix/web
         env:

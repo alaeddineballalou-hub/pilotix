@@ -4,14 +4,17 @@
 // calculation below for now.
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
 import { CAISSE_LIMITS, payPeriodAt, type PayCalendar } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { da, daKeep, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { ErrorBox, Help, Icon, Loading } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
+import { toast } from '../../ui/toast';
 import { Paie as OldPaie } from '../admin/Paie';
 import { Orders, PlansCard, ReadyLine, Summary } from './MaPaie';
+import { boardWithPlans } from './paieChange';
 import { caisseText, calendarText, PaymentRows, period, PayPayment, payDay, payWhat, shortDay } from './paieParts';
 import { inFilter, MonthCard, NO_FILTER, PayFilter, PayFilters, teamOfFn } from './PaieMonth';
 import './paie.css';
@@ -309,11 +312,18 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
   const start = useMemo(() => Object.fromEntries(p.allowed.map((k) => [k, p.plans.find((x) => x.task === k)?.planId ?? null])) as Record<string, number | null>, [p]);
   const [pick, setPick] = useState<Record<string, number | null>>(start);
   const assign = useAction('pay.assign', { silent: false });
+  const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      for (const k of p.allowed) if (pick[k] !== start[k]) await assign.mutateAsync({ personId: p.id, task: k, planId: pick[k] });
+      for (const k of p.allowed) {
+        if (pick[k] === start[k]) continue;
+        await assign.mutateAsync({ personId: p.id, task: k, planId: pick[k] });
+        // on the line at once: reading the board again takes seconds (paieChange.ts)
+        qc.setQueriesData<Board>({ queryKey: ['pay.board'] }, (old) => (old ? boardWithPlans(old, p.id, { [k]: pick[k] }, new Date().toISOString()) : old));
+      }
+      toast(t('paie.board.plans.saved'), 'ok');
       onClose();
     } catch {
       /* the error is shown by useAction */
