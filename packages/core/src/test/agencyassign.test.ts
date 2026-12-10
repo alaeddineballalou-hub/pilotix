@@ -163,3 +163,36 @@ test('the agency own rotation: a late agency order goes to its chosen agent (her
   assert.equal(await agentOf(own.id), noraS);
   assert.equal((await rotateTimes(admin, 'conf', [own.id])).has(own.id), false);
 });
+
+// « Affectation de mon équipe » for an agency's chef d'équipe, in the agency's own space (the owner's picture, 10 Dec
+// 2026: Moh's Confirmation › Réglages said « Pas dans l'espace d'une agence »): his people, their open orders in the
+// stores the agency works for, and his split saved where the agency's Affectation reads it.
+test('an agency chef sets his own team split in the agency space', async () => {
+  const { t, p } = await server();
+  const shop = await store(t, p, 'Boutique Blida', 'karim@blida.dz');
+  const ag = await agency(t, 'Agence Chef', 'samir@chef.dz');
+  const chief = await as(t, ag.id, 'samir@chef.dz', PW);
+  await call('agency.prices', chief, { prices: PRICES });
+  await p('p.agencies.verify', { id: ag.id, verified: true });
+  const admin = await as(t, shop.id, 'karim@blida.dz', PW);
+  const { id: linkId } = (await call('partners.request', admin, { agencyId: ag.id, tasks: ['confirmation'], products: [shop.products.VELO] })) as any;
+  await call('agency.answer', chief, { id: linkId, accept: true });
+  const moh: any = await call('users.create', chief, { phone: tph(), name: 'Moh', email: 'moh@chef.dz', password: PW, roles: ['agent_manager'] });
+  const nora: any = await call('users.create', chief, { phone: tph(), name: 'Nora', email: 'nora@chef.dz', password: PW, roles: ['confirmation'] });
+  await call('agency.setAgents', chief, { id: linkId, people: [moh.id, nora.id] });
+  await call('teams.place', chief, { id: moh.id, boss: null, people: [nora.id] });
+  // Nora holds one of the agency's orders in the store
+  const noraS = Number((await shop.db.query('SELECT id FROM profiles WHERE email = $1', ['nora@chef.dz']))[0].id);
+  const o = await order(admin, shop.products.VELO, '0661000300');
+  await shop.db.query('UPDATE orders SET agent_id = $2 WHERE id = $1', [o.id, noraS]);
+
+  const mohCtx = await as(t, ag.id, 'moh@chef.dz', PW);
+  const mine: any = await call('assign.chef.get', mohCtx, {});
+  assert.equal(mine.chefId, moh.id);
+  assert.deepEqual(mine.people.map((x: any) => [x.name, x.load]), [['Nora', 1]], 'her open order in the store');
+  await call('assign.chef.set', mohCtx, { mode: 'turn', out: [] });
+  const adb = t.shop((await loadShop(t, { id: ag.id }))!.schema);
+  assert.equal((await adb.query(`SELECT value FROM settings WHERE key = 'chefAssign'`))[0].value[String(moh.id)], 'turn');
+  // a plain agent of the agency has no split of his own
+  await assert.rejects(call('assign.chef.get', await as(t, ag.id, 'nora@chef.dz', PW), {}), /chefs d’équipe/);
+});

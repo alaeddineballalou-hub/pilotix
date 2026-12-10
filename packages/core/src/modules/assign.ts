@@ -1130,6 +1130,29 @@ export const AgentIn = z.object({
 
 /** Administrators, and the roles or people given it « en plus » (Utilisateurs › Rôles: « Affectation »). */
 /** Whose split: the chef himself (a chef d'équipe), or — for the Affectation's people — the chef named. */
+/**
+ * In an agency's space: each of its people's open items in every store it works for, by e-mail (its own space holds no
+ * orders). Null in a store.
+ */
+async function agencyLoads(ctx: Ctx, area: Area, excluded: string[]): Promise<Map<string, number> | null> {
+  if (ctx.shop?.kind !== 'agency' || !ctx.t) return null;
+  const out = new Map<string, number>();
+  const stores = await ctx.t.platform.query(
+    `SELECT s.schema_name AS schema FROM platform.agency_links l JOIN platform.shops s ON s.id = l.store_id
+      WHERE l.agency_id = $1 AND l.status = 'active' AND s.status NOT IN ('archived', 'deleted')`,
+    [ctx.shop.id],
+  );
+  for (const st of stores as any[]) {
+    try {
+      const rows = await ctx.t.shop(String(st.schema)).query(`SELECT lower(p.email) AS email, ${loadOf(area)} AS load FROM profiles p WHERE p.active AND p.agency_id = $1`, [ctx.shop.id, excluded]);
+      for (const r of rows as any[]) out.set(String(r.email), (out.get(String(r.email)) ?? 0) + num(r.load));
+    } catch {
+      // a store being moved or repaired: counted next time
+    }
+  }
+  return out;
+}
+
 async function chefFor(ctx: Ctx, asked: number | null): Promise<number> {
   const me = Number(ctx.session.profile.id);
   if (asked !== null && asked !== me) {
@@ -1189,10 +1212,12 @@ export const assignProcs = {
     const tree = (teams.find((t) => Number(t.managerId) === chefId)?.agentIds ?? []).map(Number);
     const rows = tree.length
       ? await ctx.db.query(
-          `SELECT p.id, p.name, p.presence, p.last_seen_at, 'confirmation' = ANY(p.roles) AS conf, 'suivi' = ANY(p.roles) AS follow, 'agent_manager' = ANY(p.roles) AS chef, ${loadOf('conf')} AS load FROM profiles p WHERE p.active AND p.id = ANY($1) ORDER BY p.name`,
+          `SELECT p.id, p.name, lower(p.email) AS email, p.presence, p.last_seen_at, 'confirmation' = ANY(p.roles) AS conf, 'suivi' = ANY(p.roles) AS follow, 'agent_manager' = ANY(p.roles) AS chef, ${loadOf('conf')} AS load FROM profiles p WHERE p.active AND p.id = ANY($1) ORDER BY p.name`,
           [tree, cfg.conf.excluded],
         )
       : [];
+    // (an agency's people: their orders are in the stores it works for)
+    const loads = tree.length ? await agencyLoads(ctx, 'conf', cfg.conf.excluded) : null;
     return {
       chefId,
       on: !!cfg.conf.chefs || !!cfg.follow.chefs,
@@ -1200,7 +1225,7 @@ export const assignProcs = {
       mode: modes[String(chefId)] ?? 'manual',
       people: rows
         .filter((r: any) => r.conf || r.follow || r.chef)
-        .map((r: any) => ({ id: num(r.id), name: String(r.name), chef: !!r.chef, online: isOnline(r, now), load: num(r.load), out: !!cfg.agents[String(r.id)]?.out })),
+        .map((r: any) => ({ id: num(r.id), name: String(r.name), chef: !!r.chef, online: isOnline(r, now), load: loads ? (loads.get(String(r.email)) ?? 0) : num(r.load), out: !!cfg.agents[String(r.id)]?.out })),
     };
   }),
 
