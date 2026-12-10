@@ -218,7 +218,7 @@
   "grpFinal": "Final rate",
   "grpProfit": "Profit",
   "colQuality": "Quality",
-  "colQualityTip": "Leads that are not fakes ÷ all leads.",
+  "colQualityTip": "Qualified leads ÷ leads, duplicates included. Not qualified: Fake (also « did not order » and competitor), Wrong number, No answer (cancelled after all the calls) and Duplicate. Red under 90 %.",
   "colFake": "Fake",
   "colFakeTip": "Wrong number, « did not order », competitor, no answer after all calls. Click to see the list.",
   "colToCall": "Ongoing",
@@ -262,5 +262,7 @@
   "vChats_one": "{{won}} / {{count}} message",
   "vChats_other": "{{won}} / {{count}} messages",
   "vMessage": "Message",
-  "vMessageTip": "Message ad: it opens a chat, not a page. Conversion = chats that ordered ÷ chats started."
+  "vMessageTip": "Message ad: it opens a chat, not a page. Conversion = chats that ordered ÷ chats started.",
+  "dupCount_one": "{{count}} duplicate",
+  "dupCount_other": "{{count}} duplicates"
 }

@@ -298,6 +298,24 @@ export async function ordersOf(db: Db, productIds: number[], from: string, to: s
   return withReturnWeight(db, rows);
 }
 
+/**
+ * The duplicates (« doublon ») among the orders of these products (first product, the period): left out of the money and
+ * of « Leads », but a bad lead for « Qualité » (the owner, 10 Dec 2026: « yes », doublons count as bad, as in
+ * Confirmation › Statistiques). With `g`: the group page an order came from.
+ */
+export async function dupsOf(db: Db, productIds: number[], from: string, to: string): Promise<{ product_id: number; g: string | null }[]> {
+  if (!productIds.length) return [];
+  return db.query(
+    `WITH firsts AS (
+       SELECT DISTINCT ON (i.order_id) i.order_id, i.product_id FROM order_items i ORDER BY i.order_id, i.is_upsell, i.id
+     )
+     SELECT f.product_id, o.utm->>'g' AS g
+     FROM sales o JOIN firsts f ON f.order_id = o.id
+     WHERE f.product_id = ANY($1) AND o.created_at >= $2 AND o.created_at < $3 AND o.conf_status = 'duplicate'`,
+    [productIds, dayStart(from), dayStart(addDays(to, 1))],
+  );
+}
+
 /** The same rows as ordersOf, for the orders `where` picks (SQL on `o`, its parameters from $1); `extra`: more columns. */
 export async function moneyRows(db: Db, where: string, params: unknown[], extra = '') {
   return withReturnWeight(db, await db.query(`SELECT ${MONEY_COLS}${extra} FROM sales o WHERE (${where}) AND o.conf_status <> 'duplicate'`, params));
@@ -320,6 +338,8 @@ async function withReturnWeight(db: Db, rows: any[]) {
 // ---------------------------------------------------------------- money
 export interface Money {
   n: number; // orders received (leads): the products table's « Leads », and the rules that still read it
+  /** duplicates, not in `n`: a bad lead for « Qualité » ((n − att) ÷ (n + dup)), the products table only */
+  dup?: number;
   /** abandoned carts among the leads (`n`): « dont X paniers » */
   cart?: number;
   c: number; // confirmed (confirmed, or confirmed waiting for stock): what the ads count
@@ -607,10 +627,13 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
     return a ? (mySpend.get(pid)?.usd ?? 0) / a : 0;
   };
 
+  const dups = new Map<number, number>();
+  for (const o of (await dupsOf(ctx.db, myProducts, i.from, i.to)).filter((o) => !fromGroup(o))) dups.set(num(o.product_id), (dups.get(num(o.product_id)) ?? 0) + 1);
+
   const productRows: { productId: number; name: string; spendUsd: number; spendDzd: number; money: Money; advice: ReturnType<typeof productAdvice> }[] = [];
   for (const pid of myProducts) {
     const sp = mySpend.get(pid) ?? { usd: 0, dzd: 0 };
-    const m = await moneyOf(ctx.db, byProduct.get(pid) ?? [], sp.dzd, shareOf(pid));
+    const m: Money = { ...(await moneyOf(ctx.db, byProduct.get(pid) ?? [], sp.dzd, shareOf(pid))), dup: Math.round((dups.get(pid) ?? 0) * shareOf(pid)) };
     const adv = productAdvice(m, P.get(pid)?.price ?? null);
     productRows.push({ productId: pid, name: P.get(pid)?.name ?? `#${pid}`, spendUsd: sp.usd, spendDzd: Math.round(sp.dzd), money: m, advice: adv });
   }
@@ -696,7 +719,7 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
   const money: Money = [...tot, ...groupRows].reduce(
     (s, p) => {
       const m = p.money;
-      return { n: s.n + m.n, cart: (s.cart ?? 0) + (m.cart ?? 0), run: (s.run ?? 0) + (m.run ?? 0), c: s.c + m.c, ref: s.ref + m.ref, att: s.att + m.att, d: s.d + m.d, r: s.r + m.r, x: (s.x ?? 0) + (m.x ?? 0), sw: (s.sw ?? 0) + (m.sw ?? 0), enRoute: s.enRoute + m.enRoute, qty: s.qty + m.qty, rev: s.rev + m.rev, achat: s.achat + m.achat, liv: s.liv + m.liv, conf: s.conf + m.conf, ret: s.ret + m.ret, avant: s.avant + m.avant, pub: s.pub + m.pub, net: s.net + m.net };
+      return { n: s.n + m.n, cart: (s.cart ?? 0) + (m.cart ?? 0), run: (s.run ?? 0) + (m.run ?? 0), c: s.c + m.c, ref: s.ref + m.ref, att: s.att + m.att, d: s.d + m.d, r: s.r + m.r, x: (s.x ?? 0) + (m.x ?? 0), sw: (s.sw ?? 0) + (m.sw ?? 0), dup: (s.dup ?? 0) + (m.dup ?? 0), enRoute: s.enRoute + m.enRoute, qty: s.qty + m.qty, rev: s.rev + m.rev, achat: s.achat + m.achat, liv: s.liv + m.liv, conf: s.conf + m.conf, ret: s.ret + m.ret, avant: s.avant + m.avant, pub: s.pub + m.pub, net: s.net + m.net };
     },
     { n: 0, cart: 0, run: 0, c: 0, ref: 0, att: 0, d: 0, r: 0, x: 0, sw: 0, enRoute: 0, qty: 0, rev: 0, achat: 0, liv: 0, conf: 0, ret: 0, avant: 0, pub: 0, net: 0 },
   );

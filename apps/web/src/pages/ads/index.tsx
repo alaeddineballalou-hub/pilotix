@@ -21,7 +21,7 @@ import { featureIsOn } from '../../lib/features';
 import { useIsPhone } from '../../lib/useMedia';
 import { AdsetButtons, PubHub, useControls } from './pilot/Hub';
 import { adStatusLabel } from './adStatus';
-import { freqText, freqTone, rateTone } from './videoRates';
+import { freqText, freqTone, RATE_LIMITS, rateTone } from './videoRates';
 import './ads.css';
 import { tabOn } from '../../lib/rights';
 
@@ -318,6 +318,21 @@ type Overview = NonNullable<ReturnType<typeof useRpc<'ads.overview'>>['data']>;
  * Taux final (delivered of all leads, cost per delivered with the return fees), Bénéfice — and the totals at the end.
  * Each rate leaves out what is still going on (to call, on the road), so a good product is not shown as bad.
  */
+/**
+ * « Qualité » of the products table (the owner, 10 Dec 2026): the leads Confirmation did not mark Fake (also « n'a pas
+ * commandé », concurrent), Faux numéro or Ne répond pas, and not a doublon, ÷ every lead with the doublons; red under 90 %.
+ */
+function QualityCell({ good, leads, dup }: { good: number; leads: number; dup: number }) {
+  const { t } = useTranslation();
+  const v = leads > 0 ? good / leads : null;
+  return (
+    <td className={`num ${v === null ? '' : v >= RATE_LIMITS.quality[0] ? 'pos' : 'neg'}`} data-l={t('ads.colQuality')}>
+      {pct(v)}
+      {dup > 0 && <small className="ad-cart">{t('ads.dupCount', { count: dup })}</small>}
+    </td>
+  );
+}
+
 function ProductsTable({ d, fxOk, onOpen }: { d: Overview; fxOk: boolean; onOpen: (id: number) => void }) {
   const { t } = useTranslation();
   const [fakes, setFakes] = useState<number | null>(null);
@@ -332,10 +347,10 @@ function ProductsTable({ d, fxOk, onOpen }: { d: Overview; fxOk: boolean; onOpen
   const tot = rows.reduce(
     (s, { m, toCall, run }) => ({
       usd: s.usd, n: s.n + m.n, att: s.att + m.att, c: s.c + m.c, toCall: s.toCall + toCall, ref: s.ref + m.ref,
-      d: s.d + m.d, run: s.run + run, r: s.r + m.r, ret: s.ret + m.ret, pub: s.pub + m.pub,
+      d: s.d + m.d, run: s.run + run, r: s.r + m.r, ret: s.ret + m.ret, pub: s.pub + m.pub, dup: s.dup + (m.dup ?? 0),
       gain: s.gain + Math.max(0, m.net), loss: s.loss + Math.min(0, m.net),
     }),
-    { usd: d.products.reduce((s, p) => s + p.spendUsd, 0), n: 0, att: 0, c: 0, toCall: 0, ref: 0, d: 0, run: 0, r: 0, ret: 0, pub: 0, gain: 0, loss: 0 },
+    { usd: d.products.reduce((s, p) => s + p.spendUsd, 0), n: 0, att: 0, c: 0, toCall: 0, ref: 0, d: 0, run: 0, r: 0, ret: 0, pub: 0, dup: 0, gain: 0, loss: 0 },
   );
   type X = { n: number; att: number; c: number; toCall: number; ref: number; d: number; run: number; r: number; ret: number; pub: number };
   // the columns after « Fake », in order: [label key, value, class]
@@ -410,7 +425,7 @@ function ProductsTable({ d, fxOk, onOpen }: { d: Overview; fxOk: boolean; onOpen
                     </small>
                   )}
                 </td>
-                <td className="num" data-l={t('ads.colQuality')}>{pct(r(m.n - m.att, m.n))}</td>
+                <QualityCell good={m.n - m.att} leads={m.n + (m.dup ?? 0)} dup={m.dup ?? 0} />
                 <td className="num" data-l={t('ads.colFake')}>
                   {m.att ? (
                     <button type="button" className="ad-fake" onClick={(e) => (e.stopPropagation(), setFakes(fakes === p.productId ? null : p.productId))}>
@@ -435,7 +450,7 @@ function ProductsTable({ d, fxOk, onOpen }: { d: Overview; fxOk: boolean; onOpen
               <td data-l="">{t('ads.total')}</td>
               <td className="num ad-g" data-l={t('ads.colSpend')}>{usd(tot.usd)}</td>
               <td className="num" data-l={t('ads.colLeads')}>{n(tot.n)}</td>
-              <td className="num" data-l={t('ads.colQuality')}>{pct(r(tot.n - tot.att, tot.n))}</td>
+              <QualityCell good={tot.n - tot.att} leads={tot.n + tot.dup} dup={tot.dup} />
               <td className="num" data-l={t('ads.colFake')}>{n(tot.att)}</td>
               {tds(tot)}
               <td className={`num ad-g ${tot.gain + tot.loss < 0 ? 'neg' : 'pos'}`} data-l={t('ads.colProfit')}>{money(tot.gain + tot.loss)}</td>

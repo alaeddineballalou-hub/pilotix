@@ -218,7 +218,7 @@
   "grpFinal": "Taux final",
   "grpProfit": "Bénéfice",
   "colQuality": "Qualité",
-  "colQualityTip": "Leads qui ne sont pas des fakes ÷ tous les leads.",
+  "colQualityTip": "Leads qualifiés ÷ leads, doublons compris. Pas qualifié : Fake (aussi « n'a pas commandé » et concurrent), Faux numéro, Ne répond pas (annulée après tous les appels) et Doublon. Rouge sous 90 %.",
   "colFake": "Fake",
   "colFakeTip": "Faux numéro, « n'a pas commandé », concurrent, pas de réponse après tous les appels. Cliquez pour voir la liste.",
   "colToCall": "En cours",
@@ -262,5 +262,7 @@
   "vChats_one": "{{won}} / {{count}} message",
   "vChats_other": "{{won}} / {{count}} messages",
   "vMessage": "Message",
-  "vMessageTip": "Pub message : elle ouvre une discussion, pas une page. Conversion = discussions qui ont commandé ÷ discussions entrées."
+  "vMessageTip": "Pub message : elle ouvre une discussion, pas une page. Conversion = discussions qui ont commandé ÷ discussions entrées.",
+  "dupCount_one": "{{count}} doublon",
+  "dupCount_other": "{{count}} doublons"
 }
