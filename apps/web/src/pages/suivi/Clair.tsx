@@ -395,19 +395,11 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
                     <AgencyChip name={who.follow(o)!} />
                   </span>
                 ) : o.followAgentName ? (
+                  // an agent manager holding it works it himself (the owner, 10 Dec 2026: « Agent suivi : Yacine », never
+                  // « à donner »): his name once, as its agent
                   <span className="svc-agent" onClick={(e) => e.stopPropagation()}>
-                    {o.followAgentIsManager ? (
-                      // with its manager, not given to a suivi agent yet
-                      <>
-                        <RemovableChip name={o.followManagerName ?? o.followAgentName} tone="mgr" removeLabel={t('suivi.removeAgent')} onRemove={pick.removeAgent ? () => pick.removeAgent!(o) : undefined} />
-                        <small className="muted">{t('confirmation.toGive')}</small>
-                      </>
-                    ) : (
-                      <>
-                        {o.followManagerName && <RemovableChip name={o.followManagerName} tone="mgr" />}
-                        <RemovableChip name={o.followAgentName} removeLabel={t('suivi.removeAgent')} onRemove={pick.removeAgent ? () => pick.removeAgent!(o) : undefined} />
-                      </>
-                    )}
+                    {o.followManagerName && !o.followAgentIsManager && <RemovableChip name={o.followManagerName} tone="mgr" />}
+                    <RemovableChip name={o.followAgentName} removeLabel={t('suivi.removeAgent')} onRemove={pick.removeAgent ? () => pick.removeAgent!(o) : undefined} />
                   </span>
                 ) : (
                   <small className="muted">{t('suivi.give.nobody')}</small>
@@ -433,8 +425,9 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
       }
       case 'fag':
         if (who.storeSide && o.followAgencyId) return <AgencyChip name={who.follow(o)!} />;
-        // in its manager's box, not given to a suivi agent yet (« à donner »)
-        if ((o.followAgentId && o.followAgentIsManager) || (!o.followAgentId && o.followManagerId)) return <small className="muted">— {t('confirmation.toGive')}</small>;
+        // in its manager's box, not given to a suivi agent yet (« à donner »); an agent manager holding it works it himself
+        // (the owner, 10 Dec 2026: « Agent suivi : Yacine »)
+        if (!o.followAgentId && o.followManagerId) return <small className="muted">— {t('confirmation.toGive')}</small>;
         return o.followAgentName ? (
           <span onClick={(e) => e.stopPropagation()}>
             <RemovableChip name={o.followAgentName} removeLabel={t('suivi.removeAgent')} onRemove={pick?.removeAgent ? () => pick.removeAgent!(o) : undefined} />
@@ -766,8 +759,9 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick, showWho }: { t
                     <AgentTag name={who.follow(o)} agency />
                   ) : (
                     <>
-                      {o.followManagerName && <ManagerTag name={o.followManagerName} />}
-                      {o.followAgentIsManager || (!o.followAgentId && o.followManagerId) ? <ToGiveTag /> : <AgentTag name={o.followAgentName} />}
+                      {/* an agent manager holding it works it himself (« Agent suivi : Yacine »): his name once */}
+                      {o.followManagerName && !o.followAgentIsManager && <ManagerTag name={o.followManagerName} />}
+                      {!o.followAgentId && o.followManagerId ? <ToGiveTag /> : <AgentTag name={o.followAgentName} />}
                     </>
                   )}
                 </div>
@@ -1062,7 +1056,8 @@ export function AlertPanel({ o, x, reason, statusOpen, onStatus, menu, onRelivre
       </section>
       <div className="svc-pbar">
         {statusOpen && menu}
-        {o.followStatus === 'alert' && (
+        {/* only for who can work it: no « Changer le statut » that does nothing (the owner, 10 Dec 2026) */}
+        {o.followStatus === 'alert' && !!menu && (
           <button type="button" className="svc-stat" aria-haspopup="menu" aria-expanded={statusOpen} onClick={onStatus}>
             <Icon name="menu" /> {t('suivi.clair.change')}
             <span className="svc-cur">{t(x?.last ? 'suivi.clair.curWork' : 'suivi.clair.curNew')}</span>

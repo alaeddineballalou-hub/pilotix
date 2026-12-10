@@ -368,6 +368,8 @@ export interface ParcelAction {
 
 export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, clair }: { o: Order; x?: PExtra; reason: string | null; actions: ParcelAction[]; onClaim?: () => void; onClose: () => void; onSkip?: () => void; clair?: ClairPage }) {
   const { t } = useTranslation();
+  // Suivi · Clair's « Statut »: an alert, for who can work it (its menu)
+  const clairStatus = !!clair && o.followStatus === 'alert' && !!clair.menu;
   const qc = useQueryClient();
   const meta = useRpc('orders.uiMeta', {}, { staleTime: 5 * 60_000 });
   const names = new Map(Object.entries(meta.data?.names ?? {}));
@@ -662,10 +664,12 @@ export function ParcelPage({ o, x, reason, actions, onClaim, onClose, onSkip, cl
       {/* Suivi · Clair: « Statut » (its menu above), « Relivrer », « Annuler », « Modifier »; else always there: the actions,
           then the note field */}
       {clair ? (
-        // more than two buttons: two rows (« Statut », « Relivrer » over « Annuler », « Modifier »)
-        <div className={`pxs-bar svc-pbar${barClass([o.followStatus === 'alert', clair.onRelivrer, clair.onCancel, clair.modify].filter(Boolean).length)}`}>
+        // more than two buttons: two rows (« Statut », « Relivrer » over « Annuler », « Modifier »); « Statut » only for who
+        // can work it, and no bar at all with nothing to press (the owner, 10 Dec 2026)
+        !(clairStatus || clair.onRelivrer || clair.onCancel || clair.modify || clair.onReorder || clair.onPaid) ? null :
+        <div className={`pxs-bar svc-pbar${barClass([clairStatus, clair.onRelivrer, clair.onCancel, clair.modify].filter(Boolean).length)}`}>
           {clair.menuOpen && clair.menu}
-          {o.followStatus === 'alert' && (
+          {clairStatus && (
             <button type="button" className="svc-stat" aria-haspopup="menu" aria-expanded={clair.menuOpen} onClick={clair.onStatus}>
               {clair.statusLabel} <Icon name="chevron" />
             </button>
