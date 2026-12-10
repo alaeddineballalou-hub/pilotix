@@ -226,7 +226,9 @@ export function Queue({
 }) {
   const phone = useIsPhone();
   const { t } = useTranslation();
-  const { has } = useSession();
+  // session first: « Assigner un manager » below reads it (10 Dec 2026: read before its line, an agency's Confirmation
+  // with a chef d'équipe crashed « Cannot access … before initialization »; test/render-order.test.mjs)
+  const { has, session } = useSession();
   const qc = useQueryClient();
   // « Attribuer »: the store's managers and owner — and a confirmation agency's chief and chefs d'équipe
   const canGive = useCanGive();
@@ -283,7 +285,6 @@ export function Queue({
   const [showCombinedFocus, setShowCombinedFocus] = useState(false);
   const [blockAsk, setBlockAsk] = useState<Row[] | null>(null);
   const [delAsk, setDelAsk] = useState<Row[] | null>(null);
-  const { session } = useSession();
   const seesAllNow = seesEveryOrder(session);
   useEffect(() => {
     const id = setTimeout(() => (setQd(q.trim()), setPage(1)), 350);

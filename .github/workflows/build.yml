@@ -159,6 +159,8 @@ jobs:
         run: node --experimental-strip-types --test apps/web/test/confirmation-order-save.test.mjs
       - name: Depot shortage grouping regression tests
         run: node --experimental-strip-types --test apps/web/test/depot-no-stock-groups.test.mjs
+      - name: Render order regression test (a value read before its own line)
+        run: node --test apps/web/test/render-order.test.mjs
       - name: Build for GitHub Pages (with the demo)
         run: npm run build -w @pilotix/web
         env:
