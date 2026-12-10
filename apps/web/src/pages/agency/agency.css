@@ -31,6 +31,9 @@ html body .card.agx-banner { flex-direction: row; gap: 14px; align-items: flex-s
 .agx-steps a { color: inherit; }
 html body .card.agx-alert { flex-direction: row; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; font-weight: 600; background: var(--c-info-tint) !important; }
 .agx-alert span:not(.bji) { flex: 1; }
+/* the agency's automatic orders, on its card (the owner's rule, 26 Nov 2026, shown on 10 Dec 2026) */
+.agx-auto { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--c-accent-tint); color: var(--c-accent-ink); font-size: 13px; font-weight: 600; line-height: 1.4; }
+.agx-auto .bji { flex: none; width: 16px; height: 16px; margin-top: 1px; }
 .agx-note { margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: var(--c-info-tint); font-size: 13.5px; line-height: 1.45; }
 .agx-note.warn { background: var(--c-warn-tint); }
 .agx-note b { display: block; margin-bottom: 4px; }

@@ -190,6 +190,22 @@ export function ProductPicker({ products, value, onChange, taken, kind }: { prod
   );
 }
 
+/**
+ * How an agency gets the seller's orders by itself (the owner's rule, 26 Nov 2026: by channel, not product, nothing to
+ * tick — kept on 10 Dec 2026, his « 1 »: shown clearly on its card): the landing pages' orders go to it, the others
+ * stay with his own team (routing.ts).
+ */
+function AutoRule({ l }: { l: AgencyLinkInfo }) {
+  const { t } = useTranslation();
+  if (l.kind !== 'agency') return null;
+  return (
+    <p className="agx-auto">
+      <Icon name="zap" />
+      <span>{t('agency.store.autoRule', { name: l.agency.name })}</span>
+    </p>
+  );
+}
+
 /** The products given to a marketer, in words; an agency's orders (owner's rule, 26 Nov 2026: by channel, not product). */
 function ProductsText({ l, products }: { l: AgencyLinkInfo; products: Product[] }) {
   const { t } = useTranslation();
@@ -422,8 +438,15 @@ function AgencyCard({ l, c, products }: { l: AgencyLinkInfo; c?: AgencyCounts & 
         {l.pricesNew && <span className="chip agx-st agx-st-wait">{t('agency.store.newPrices')}</span>}
       </header>
       {l.kind === 'agency' && <TaskChips tasks={l.tasks} />}
+      <AutoRule l={l} />
       <p className="small muted">
-        <ProductsText l={l} products={products} /> · {l.agents.length ? tp('nAgents', { count: l.agents.length }) : tp('store.noAgentYet')}
+        {l.kind !== 'agency' && (
+          <>
+            <ProductsText l={l} products={products} />
+            {' · '}
+          </>
+        )}
+        {l.agents.length ? tp('nAgents', { count: l.agents.length }) : tp('store.noAgentYet')}
       </p>
       <CountsLine c={c ?? NO_COUNTS} total={c?.total ?? 0} kind={l.kind} />
       <span className="agx-go">
@@ -545,9 +568,13 @@ function AgencyDetail({ id, kind }: { id: number; kind: PartnerKind }) {
           }
         >
           {l.kind === 'agency' && <TaskChips tasks={l.tasks} />}
-          <p className="small">
-            <ProductsText l={l} products={products} />
-          </p>
+          {l.kind === 'agency' ? (
+            <AutoRule l={l} />
+          ) : (
+            <p className="small">
+              <ProductsText l={l} products={products} />
+            </p>
+          )}
         </Card>
         <Card title={t('agency.pricesTitle')} help={tp('store.pricesHelp')}>
           <PriceList p={l.prices} kind={l.kind} />

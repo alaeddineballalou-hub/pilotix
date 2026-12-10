@@ -448,6 +448,7 @@
     "productsGiven": "Les produits que vous donnez",
     "channelRule": "Ses commandes : celles de vos pages de vente, tous les produits. Une commande tapée par une personne de votre équipe reste à cette personne. Une seule agence par travail.",
     "landingOrders": "Les commandes des pages de vente",
+    "autoRule": "Automatique : les commandes de vos pages de vente vont à {{name}}. Les autres restent à votre équipe.",
     "alreadyActive": "Cette agence travaille déjà pour vous.",
     "received": "Demandes d’agences",
     "agencyAsks": "Cette agence veut travailler pour vous :",
