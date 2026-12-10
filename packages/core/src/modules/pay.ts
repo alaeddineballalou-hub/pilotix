@@ -1001,6 +1001,7 @@ export const payProcs = {
       const to = Math.min(Date.UTC(y, m, 1) - HOUR, now);
       // everyone who has (or had) a plan here, the ones who left too; never another space's agents
       const adminSet = new Set(await admins(ctx.db));
+      const seen = (id: number) => ctx.session.isAdmin || (id !== me(ctx) && !adminSet.has(id));
       const everyone = (
         await ctx.db.query(
           `SELECT p.id, p.name, (p.active AND p.archived_at IS NULL) AS is_on FROM profiles p
@@ -1008,14 +1009,15 @@ export const payProcs = {
         )
       )
         .map((r: any) => ({ id: num(r.id), name: String(r.name), active: r.is_on === true }))
-        .filter((p: { id: number }) => ctx.session.isAdmin || (p.id !== me(ctx) && !adminSet.has(p.id)));
+        .filter((p: { id: number }) => seen(p.id));
       // the teams (Affectation › Équipes): a person's team is the one he leads, else the one he is in
       const teams = (await getSetting(ctx.db, 'teams')).map((t) => ({ id: t.id, name: t.name, managerId: t.managerId, agentIds: t.agentIds }));
       const teamOf = new Map<number, string>();
       for (const t of teams) if (t.managerId && !teamOf.has(t.managerId)) teamOf.set(t.managerId, t.id);
       for (const t of teams) for (const a of t.agentIds) if (!teamOf.has(a)) teamOf.set(a, t.id);
       const teamName = new Map(teams.map((t) => [t.id, t.name]));
-      const inTeam = (id: number) => !i.teamId || (i.teamId === 'none' ? !teamOf.has(id) : teamOf.get(id) === i.teamId || teams.some((t) => t.id === i.teamId && (t.managerId === id || t.agentIds.includes(id))));
+      // one team per person, the same on the board's list below (the web reads the same teams)
+      const inTeam = (id: number) => !i.teamId || (i.teamId === 'none' ? !teamOf.has(id) : teamOf.get(id) === i.teamId);
       const shown = everyone.filter((p) => inTeam(p.id) && (!i.personId || p.id === i.personId));
       const terms = await termsOf(ctx.db, shown.map((p) => p.id));
       const OTHER = new Set<PayTask>(['depot', 'sav', 'reclamation', 'directeur', 'client_manager'] as PayTask[]);
@@ -1026,6 +1028,8 @@ export const payProcs = {
       for (const p of shown) {
         const list = terms.get(p.id) ?? [];
         const rows = list.length && to > from ? await payRows(ctx.db, p.id, list, from, to, { now }) : [];
+        // not paid here this month (his plan began after it, or was taken back before its end) and no line: not listed
+        if (!rows.length && !PAY_TASKS.some((task) => termAt(list, task, to - 1))) continue;
         const sum = { confirmation: 0, equipe: 0, suivi: 0, autres: 0, salaire: 0, part: 0, upsell: 0 };
         const orders = new Set<string>();
         for (const r of rows) {
@@ -1036,8 +1040,9 @@ export const payProcs = {
             else if (r.task === 'superviseur') sum.equipe += r.amount;
             else if (r.task === 'suivi') sum.suivi += r.amount;
             else if (OTHER.has(r.task)) sum.autres += r.amount;
+            // (a delivery taken back takes its upsell back too: its line is negative)
+            sum.upsell += r.upsell;
             if (r.kind === 'order') {
-              sum.upsell += r.upsell;
               if (r.orderId !== null) {
                 // each store numbers its own orders: in an agency, one order is its store and its number
                 const key = `${r.store ?? ''}#${r.orderId}`;
@@ -1058,8 +1063,9 @@ export const payProcs = {
         month: i.month,
         current,
         running: i.month === current,
-        // (the board's people to pay are filtered by these too: each team with its chef and its agents)
-        teams,
+        // (the board's people to pay are filtered by these too: each team with its chef and its agents — for a pay
+        // manager who is not an admin, without his own id nor an admin's)
+        teams: ctx.session.isAdmin ? teams : teams.map((t) => ({ ...t, managerId: t.managerId !== null && seen(t.managerId) ? t.managerId : null, agentIds: t.agentIds.filter(seen) })),
         everyone: everyone.map((p) => ({ ...p, teamId: teamOf.get(p.id) ?? null })),
         people,
         totals,

@@ -38,10 +38,8 @@ async function fromRows(admin: Ctx, personId: number, month: string) {
       else if (r.task === 'superviseur') s.equipe += r.amount;
       else if (r.task === 'suivi') s.suivi += r.amount;
       else s.autres += r.amount;
-      if (r.kind === 'order') {
-        s.upsell += r.upsell;
-        s.orders.add(r.orderId);
-      }
+      s.upsell += r.upsell;
+      if (r.kind === 'order') s.orders.add(r.orderId);
     }
   }
   return s;
@@ -81,6 +79,16 @@ test('each person’s month: the same money as his pay lines, cut by job; the sa
     // an order pays its agent, his chef and its suivi: counted once in the month's orders
     assert.ok(m.totals.orders > 0 && m.totals.orders < m.people.reduce((n: number, p: any) => n + p.orders, 0));
   }
+  // someone given a plan this month only: in this month, never in the months before it
+  const imane = (await as('imane@demo.pilotix.dz')).session.profile.id;
+  await db.query(`INSERT INTO pay_plan_terms (profile_id, task, plan_id, name, configuration, effective_at) VALUES ($1, 'confirmation', $2, 'Conf 100', $3, $4)`, [
+    imane,
+    planId,
+    JSON.stringify(plan),
+    new Date(bounds(monthAgo(0)).from).toISOString(),
+  ]);
+  assert.ok((await call('pay.month', admin, { month: monthAgo(0) })).people.some((p: any) => p.id === imane), 'paid here this month');
+  assert.ok(!(await call('pay.month', admin, { month: monthAgo(1) })).people.some((p: any) => p.id === imane), 'not before his plan');
   // a month not begun yet: refused; a wrong month: refused
   await assert.rejects(call('pay.month', admin, { month: monthAgo(-1) }), /pas encore commencé/);
   await assert.rejects(call('pay.month', admin, { month: '2026-13' }), /Mois invalide/);
@@ -117,6 +125,14 @@ test('filters: a team (its manager and its agents), the people with no team, one
   assert.equal(one.everyone.find((p: any) => p.id === samira).teamId, 'tA');
   // the team's numbers are the same as in the whole list
   for (const p of a.people) assert.equal(p.total, all.people.find((x: any) => x.id === p.id).total);
+  // one team per person (the one he leads, else the one he is in), the same as the board's list below
+  await setSetting(db, 'teams', [
+    { id: 'tA', name: 'Équipe A', managerId: yacine, agentIds: [samira] },
+    { id: 'tB', name: 'Équipe B', managerId: null, agentIds: [yacine, rania] },
+  ]);
+  const b: any = await call('pay.month', admin, { month, teamId: 'tB' });
+  assert.deepEqual(b.people.map((p: any) => p.id), [rania], 'Yacine leads Équipe A: he is there, not in B');
+  assert.equal(b.everyone.find((p: any) => p.id === yacine).teamId, 'tA');
 });
 
 test('a pay manager who is not an admin: never his own month, never an admin’s; anyone else is refused', async () => {
@@ -128,6 +144,7 @@ test('a pay manager who is not an admin: never his own month, never an admin’s
   const month = monthAgo(0);
   await assert.rejects(call('pay.month', vendeur, { month }), /administrateur/);
   await assert.rejects(call('pay.month', conf, { month }), /administrateur/);
+  const samira = conf.session.profile.id;
   // both paid here: the vendeur and the admin get a plan
   const plan = { ...structuredClone(DEFAULT_MANAGEMENT_PLAN), agentTask: 'confirmation', method: 'fixed', trigger: 'delivered', rate: 10, monthly: 1000 };
   const planId = (await db.query(`INSERT INTO management_payment_plans (kind, name, configuration, active) VALUES ('agent', 'Conf 10', $1, true) RETURNING id`, [JSON.stringify(plan)]))[0].id;
@@ -143,6 +160,10 @@ test('a pay manager who is not an admin: never his own month, never an admin’s
   }
   // asking for his own month by name gives nothing either
   assert.deepEqual((await call('pay.month', vendeur, { month, personId: vid })).people, []);
+  // the teams he gets for the filters: without his own id nor an admin's
+  await setSetting(db, 'teams', [{ id: 'tV', name: 'Équipe V', managerId: aid, agentIds: [vid, samira] }]);
+  assert.deepEqual((await call('pay.month', vendeur, { month })).teams, [{ id: 'tV', name: 'Équipe V', managerId: null, agentIds: [samira] }]);
+  assert.deepEqual((await call('pay.month', admin, { month })).teams[0].agentIds, [vid, samira], 'the admin sees the whole team');
   await call('pay.accessSet', admin, { personId: vid, on: false });
   await assert.rejects(call('pay.month', vendeur, { month }), /administrateur/);
 });
