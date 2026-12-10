@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-922 actions: 111 for every logged-in person, 275 for the administrator only, 536 for some roles; 424 ask a right.
+924 actions: 111 for every logged-in person, 275 for the administrator only, 538 for some roles; 426 ask a right.
 
 ## Actions
 
@@ -639,6 +639,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `orders.agencyNames` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `orders.assignAgent` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | depends on the call |
 | `orders.assignCompany` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
+| `orders.assignManager` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | depends on the call |
 | `orders.cancelReport` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `orders.companyFees` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `orders.confirmCheck` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
@@ -891,6 +892,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `strat.state` | ✓ |  |  |  |  |  | ✓ |  |  | `tab:marketing/strategies` |
 | `suivi.act` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
 | `suivi.assign` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | depends on the call |
+| `suivi.assignManager` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | depends on the call |
 | `suivi.callResult` | ✓ |  |  | ✓ |  |  |  |  |  | `act:suivi.treat` |
 | `suivi.claimCategories` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `suivi.claimCreate` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | `act:suivi.claim` |

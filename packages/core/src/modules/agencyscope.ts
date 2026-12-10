@@ -63,8 +63,10 @@ function agencyMineSql(ctx: Ctx, alias: string, task: 'conf' | 'follow', free = 
     if (!team) return '';
     const ids = team.filter((x) => Number.isSafeInteger(x) && x > 0);
     const col = `${alias}.${task === 'conf' ? 'agent_id' : 'follow_agent_id'}`;
-    if (task === 'conf' && !suivi) return ids.length ? ` AND ${col} IN (${ids.join(',')})` : ' AND false';
-    return ` AND (${col} IS NULL${ids.length ? ` OR ${col} IN (${ids.join(',')})` : ''})`;
+    // (or in the box of one of its agent managers — the owner, 10 Dec 2026: two assignments)
+    const box = `${alias}.${task === 'conf' ? 'conf_manager_id' : 'follow_manager_id'}`;
+    if (task === 'conf' && !suivi) return ids.length ? ` AND (${col} IN (${ids.join(',')}) OR ${box} IN (${ids.join(',')}))` : ' AND false';
+    return ` AND (${col} IS NULL${ids.length ? ` OR ${col} IN (${ids.join(',')}) OR ${box} IN (${ids.join(',')})` : ''})`;
   }
   const me = Number(ctx.session.profile.id);
   if (!Number.isSafeInteger(me) || me <= 0) throw forbidden();
@@ -133,8 +135,10 @@ export function confSeeSql(ctx: Ctx, alias = 'o', suivi = false): string {
   if (!Number.isSafeInteger(me) || me <= 0) throw forbidden();
   // a chef d'équipe: only the orders the administrator gave him and his tree's, never the free ones (the owner, 8 Dec
   // 2026: « admin gives to the chef, the chef gives to his team »)
+  // (its agent, or its agent manager's box: an order waiting « à donner » with him or a chef under him — the owner,
+  // 10 Dec 2026: two assignments)
   if (ctx.session.roles.includes('agent_manager'))
-    return `(${suivi ? `${alias}.agent_id IS NULL OR ` : ''}${alias}.agent_id = ${me} OR ${alias}.agent_id IN ${underSql(me)})`;
+    return `(${suivi ? `${alias}.agent_id IS NULL OR ` : ''}${alias}.agent_id = ${me} OR ${alias}.agent_id IN ${underSql(me)} OR ${alias}.conf_manager_id = ${me} OR ${alias}.conf_manager_id IN ${underSql(me)})`;
   return `${alias}.agent_id = ${me}`;
 }
 
@@ -163,7 +167,7 @@ export async function guardTree(ctx: Ctx, ids: number[], db = ctx.db): Promise<v
   if (!tree || !ids.length) return;
   const out = (await db.query(
     `SELECT ref FROM orders WHERE id = ANY($1::bigint[]) AND shipped_at IS NULL AND follow_status IS NULL
-        AND (agent_id IS NULL OR NOT (agent_id = ANY($2::bigint[]))) LIMIT 1`,
+        AND NOT (COALESCE(agent_id = ANY($2::bigint[]), false) OR COALESCE(conf_manager_id = ANY($2::bigint[]), false)) LIMIT 1`,
     [ids, tree],
   ))[0];
   if (out) throw forbidden(`${out.ref} n’est pas à votre équipe`);
@@ -321,14 +325,14 @@ const swapPair: Gate = (ctx, i) => ownOrders(ctx, [...nums(i?.fromId), ...nums(i
  * the products of those orders — or take them back (nobody's). Never to the store's team.
  */
 const giveTo =
-  (role: 'confirmation' | 'suivi'): Gate =>
+  (role: 'confirmation' | 'suivi', key: 'agentId' | 'managerId' = 'agentId'): Gate =>
   async (ctx, i) => {
     const what = role === 'suivi' ? { them: 'les alertes', who: 'un agent de suivi' } : { them: 'les commandes', who: 'un agent de confirmation' };
     if (!agencyLead(ctx)) throw forbidden(`Seul le chef de l’agence ou un chef d’équipe donne ${what.them}`);
     const ids = [...new Set(nums(i?.ids))];
     await ownOrders(ctx, ids);
-    if (i?.agentId === null || i?.agentId === undefined) return;
-    const p = (await ctx.db.query(`SELECT name, agency_products FROM profiles WHERE id = $1 AND active AND agency_id = $2 AND $3 = ANY(roles)`, [i.agentId, agencyOf(ctx), role]))[0];
+    if (i?.[key] === null || i?.[key] === undefined) return;
+    const p = (await ctx.db.query(`SELECT name, agency_products FROM profiles WHERE id = $1 AND active AND agency_id = $2 AND $3 = ANY(roles)`, [i[key], agencyOf(ctx), role]))[0];
     if (!p) throw forbidden(`Cette personne n’est pas ${what.who} de votre agence chez ce vendeur`);
     const products = idsOrNull(p.agency_products);
     if (!products) return;
@@ -337,6 +341,9 @@ const giveTo =
   };
 const give = giveTo('confirmation');
 const giveFollow = giveTo('suivi');
+// « Assigner un manager » (the owner, 9–10 Dec 2026): to one of the agency's agent managers here
+const giveManager = giveTo('confirmation', 'managerId');
+const giveManagerFollow = giveTo('suivi', 'managerId');
 
 /**
  * A customer the agency calls (one of its orders), or one of the store's confirmation agent's own customers. The id and
@@ -397,6 +404,7 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   'orders.setFollow': order('ids'),
   // « Attribuer »: the agency's chiefs give its orders to its agents
   'orders.assignAgent': give,
+  'orders.assignManager': giveManager,
   // « ↶ Annuler »: the last change of one of the agency's orders
   'orders.lastChange': order('id'),
   'orders.undo': order('id'),
@@ -478,6 +486,7 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   // Suivi › « Assigner un agent »: the agency's chiefs give its alerts to its suivi agents (its list: its own people)
   'suivi.giveTo': lead,
   'suivi.assign': giveFollow,
+  'suivi.assignManager': giveManagerFollow,
   'suivi.act': order('id'),
   'suivi.reorder': order('id'),
   'suivi.reorderInfo': order('id'),

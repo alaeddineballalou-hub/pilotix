@@ -6,7 +6,7 @@ import { rpc } from '../../lib/backend';
 import { when, wilayaName, syncProblems } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
 import { useAction, useRpc, useRpcFor } from '../../lib/query';
-import { managesAgents, useSession } from '../../lib/session';
+import { isChef, managesAgents, useSession } from '../../lib/session';
 import { SellerScope, useScope } from '../../lib/seller';
 import { AgencyChip, Empty, ErrorBox, Icon, Loading, Pager, RemovableChip, StatusBadge } from '../../ui/kit';
 import { useAgentName } from '../../lib/agentName';
@@ -1079,7 +1079,10 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
         managers: (agencyPeople.data ?? []).map((p, i) => ({ id: i + 1, name: p.name, chef: !!p.chef, key: p.key })).filter((p) => p.chef && p.key !== String(session?.profile.id)).map(({ id, name }) => ({ id, name })),
       }
     : { agencies: giveList.data?.agencies ?? [], agents: giveList.data?.agents ?? [], managers: giveList.data?.managers ?? [] };
-  const giveOpts = assignPicks(t, giveTo);
+  // the admin gives to the managers, each manager to his own agents (the owner, 10 Dec 2026: « NO ADMIN GIVE TO
+  // MANAGER »): with chefs d'équipe, only a chef has « Assigner un agent » (the admin keeps the agency and « Désassigner »)
+  const giveShown: AssignTo = !giveTo.managers?.length || isChef(session) ? giveTo : { ...giveTo, agents: [] };
+  const giveOpts = assignPicks(t, giveShown);
   // an agency's alert (the store's side) keeps the agency: « Désassigner » never takes it back
   const atAgency = (o: ParcelRow) => who.storeSide && !!o.followAgencyId;
   const [assign, setAssignState] = useState<Assign>('all');
@@ -1159,7 +1162,33 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       toast(e?.message ?? String(e), 'bad');
     }
   };
-  const giveChoice = (rs: ParcelRow[], v: string | null) => (v?.startsWith('a') ? giveAgency(rs, Number(v.slice(1))) : give(rs, v ? Number(v) : null));
+  // « Assigner un manager » (the owner, 10 Dec 2026: two assignments): into the agent manager's Suivi box, never as the agent
+  const giveManager = async (rs: ParcelRow[], managerId: number | null) => {
+    try {
+      const bySeller = new Map<number | undefined, number[]>();
+      for (const o of rs) bySeller.set(o.seller?.id, [...(bySeller.get(o.seller?.id) ?? []), o.id]);
+      const person = allSellers && managerId !== null ? agencyPeople.data?.[managerId - 1] : undefined;
+      let n = 0;
+      for (const [seller, ids] of bySeller) {
+        const to = allSellers && managerId !== null ? (seller === undefined ? undefined : person?.at[seller]) : managerId;
+        if (to === undefined) {
+          toast(t('agency.work.giveNotThere', { name: person?.name ?? '', sellers: rs.find((o) => o.seller?.id === seller)?.seller?.name ?? '' }), 'bad');
+          continue;
+        }
+        await rpc('suivi.assignManager', { ids, managerId: to }, seller);
+        n += ids.length;
+      }
+      if (!n) return;
+      const name = giveTo.managers?.find((m) => m.id === managerId)?.name ?? '';
+      toast(managerId ? t('confirmation.toManager', { n, name }) : t('confirmation.managerOff', { n }), 'ok');
+      setSel(new Set());
+      setPicking(false);
+      void qc.invalidateQueries();
+    } catch (e: any) {
+      toast(e?.message ?? String(e), 'bad');
+    }
+  };
+  const giveChoice = (rs: ParcelRow[], v: string | null) => (v?.startsWith('a') ? giveAgency(rs, Number(v.slice(1))) : v?.startsWith('m') ? giveManager(rs, Number(v.slice(1))) : give(rs, v ? Number(v) : null));
   // giving alerts out, « Tous les vendeurs » too (the owner, 1 Dec 2026: « same as admin »): each one in its own seller
   const pickOf: ClairPick | undefined = showAssign && (!phone || picking)
     ? {
@@ -1172,6 +1201,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
         }),
         all: (on) => setSel(on ? new Set(rows.map(clairKey)) : new Set()),
         removeAgent: (o) => void give([o as ParcelRow], null),
+        removeManager: (o) => void giveManager([o as ParcelRow], null),
       }
     : undefined;
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -1358,10 +1388,11 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
       {!phone && showAssign && rows.length > 0 && (
         <GiveBar
           rows={picked}
-          to={giveTo}
+          to={giveShown}
           removable={picked.some((o) => o.followAgentId && !atAgency(o as ParcelRow))}
           onGive={(rs, id) => void give(rs as ParcelRow[], id)}
           onGiveAgency={(rs, id) => void giveAgency(rs as ParcelRow[], id)}
+          onManager={(rs, id) => void giveManager(rs as ParcelRow[], id)}
           onClear={() => setSel(new Set())}
         />
       )}

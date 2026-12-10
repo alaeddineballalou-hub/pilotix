@@ -2,11 +2,14 @@
 // affects it to his agent de confirmation, and the same for alerts »). The tables show two columns: « Agent manager »
 // and « Agent confirmation » (Suivi: « Agent manager » and « Agent suivi »).
 //
-// Nothing new is stored: the manager is read from who holds the order and the team tree (Utilisateurs › Modifier ›
-// « Son équipe », teamtree.ts):
-//  - held by a chef d'équipe himself: he is its manager, and it waits for him to give it to one of his agents (« à
-//    donner »);
-//  - held by an agent: his chef is its manager (one boss at most); none when he has no chef.
+// Two boxes, two assignments (the owner, 10 Dec 2026: « when we assign to the agent manager we do not assign him as
+// agent confirmation »): the manager is stored in his own box (orders.conf_manager_id, follow_manager_id), the agent in
+// his (agent_id, follow_agent_id). His three rules:
+//  1. a new manager keeps the order's agent when he is in the manager's team, else the order waits « à donner »;
+//  2. an agent given an order straight away brings his chef into the manager box (chefOf);
+//  3. orders a manager held as their agent before (9–10 Dec 2026) move into his box, their agent empty (assign.ts).
+// An order with nothing in its manager box (before 10 Dec 2026) still shows one, read from the team tree: held by a
+// chef himself = he is its manager and it waits « à donner »; held by an agent = his chef.
 // An agency's orders read the agency's own tree and roles: its people have other ids in a store (one e-mail each).
 // On the store's side an agency's order shows the agency only, never its people (owner's rule, 26 Nov 2026).
 import { type Db, num } from '../db';
@@ -91,27 +94,59 @@ export async function managersOf(ctx: Ctx, ids: readonly (number | null | undefi
   return out;
 }
 
-/** Confirmation's rows with their « Agent manager » (`managerName`; `agentIsManager`: held by the manager, « à donner »). */
-export async function withConfManagers<T extends { agentId: number | null; confAgencyId?: number | null }>(ctx: Ctx, rows: T[]): Promise<(T & { managerName: string | null; agentIsManager: boolean })[]> {
+/**
+ * Confirmation's rows with their « Agent manager »: `managerName` (its box, or read from the tree for an order with an
+ * empty box) and `agentIsManager` (an older order whose agent is a manager: it waits « à donner »).
+ */
+export async function withConfManagers<T extends { agentId: number | null; confAgencyId?: number | null; confManagerId?: number | null; confManagerName?: string | null }>(ctx: Ctx, rows: T[]): Promise<(T & { managerName: string | null; agentIsManager: boolean })[]> {
   const storeSide = agencyOf(ctx) === null;
   // the store's side never reads an agency's people
-  const seen = (r: T) => r.agentId !== null && !(storeSide && r.confAgencyId != null);
-  const m = await managersOf(ctx, rows.filter(seen).map((r) => r.agentId));
+  const hidden = (r: T) => storeSide && r.confAgencyId != null;
+  const old = (r: T) => !hidden(r) && r.confManagerId == null && r.agentId !== null;
+  const m = await managersOf(ctx, rows.filter(old).map((r) => r.agentId));
   return rows.map((r) => {
-    const x = seen(r) ? m.get(r.agentId!) : undefined;
+    if (hidden(r)) return { ...r, managerName: null, agentIsManager: false };
+    if (r.confManagerId != null) return { ...r, managerName: r.confManagerName ?? null, agentIsManager: false };
+    const x = old(r) ? m.get(r.agentId!) : undefined;
     return { ...r, managerName: x?.name ?? null, agentIsManager: !!x?.self };
   });
 }
 
-/** Suivi's rows with their « Agent manager » (`followManagerName`; `followAgentIsManager`: held by the manager). */
-export async function withFollowManagers<T extends { followAgentId: number | null; followAgencyId?: number | null }>(ctx: Ctx, rows: T[]): Promise<(T & { followManagerName: string | null; followAgentIsManager: boolean })[]> {
+/** Suivi's rows with their « Agent manager » (`followManagerName`; `followAgentIsManager`: an older alert held by its manager). */
+export async function withFollowManagers<T extends { followAgentId: number | null; followAgencyId?: number | null; followManagerId?: number | null; followManagerName?: string | null }>(ctx: Ctx, rows: T[]): Promise<(T & { followManagerName: string | null; followAgentIsManager: boolean })[]> {
   const storeSide = agencyOf(ctx) === null;
-  const seen = (r: T) => r.followAgentId !== null && !(storeSide && r.followAgencyId != null);
-  const m = await managersOf(ctx, rows.filter(seen).map((r) => r.followAgentId));
+  const hidden = (r: T) => storeSide && r.followAgencyId != null;
+  const old = (r: T) => !hidden(r) && r.followManagerId == null && r.followAgentId !== null;
+  const m = await managersOf(ctx, rows.filter(old).map((r) => r.followAgentId));
   return rows.map((r) => {
-    const x = seen(r) ? m.get(r.followAgentId!) : undefined;
+    if (hidden(r)) return { ...r, followManagerName: null, followAgentIsManager: false };
+    if (r.followManagerId != null) return { ...r, followManagerName: r.followManagerName ?? null, followAgentIsManager: false };
+    const x = old(r) ? m.get(r.followAgentId!) : undefined;
     return { ...r, followManagerName: x?.name ?? null, followAgentIsManager: !!x?.self };
   });
+}
+
+/**
+ * Rule 2 (the owner, 10 Dec 2026): the chef an agent brings into the manager box when he is given an order straight
+ * away — his chef d'équipe in the tree, as his account in this store (an agency's person: the agency's tree), or null.
+ */
+export async function chefOf(ctx: Ctx, agentId: number): Promise<number | null> {
+  const m = await managersOf(ctx, [agentId]);
+  const x = m.get(agentId);
+  if (!x || x.self) return null;
+  return x.id;
+}
+
+/**
+ * Rule 2, read before the change (a transaction never waits on another read): for these orders' boxes, whether the
+ * agent is in that manager's team (keep the box), and the agent's own chef (else). Returns the box each order gets.
+ */
+export async function boxesFor(ctx: Ctx, ids: number[], agentId: number, col: 'conf_manager_id' | 'follow_manager_id'): Promise<(box: number | null) => number | null> {
+  const boxes = [...new Set((await ctx.db.query(`SELECT DISTINCT ${col} AS m FROM orders WHERE id = ANY($1::bigint[]) AND ${col} IS NOT NULL`, [ids])).map((r: any) => num(r.m)))];
+  const keep = new Set<number>();
+  for (const b of boxes) if ((await managerTeam(ctx, b)).includes(agentId)) keep.add(b);
+  const chef = await chefOf(ctx, agentId);
+  return (box) => (box !== null && keep.has(box) ? box : chef);
 }
 
 /**

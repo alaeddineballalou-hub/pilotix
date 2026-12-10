@@ -265,6 +265,7 @@ export const PROC_RIGHTS: Record<string, Need> = {
   // a confirmation agency's chief and its chefs d'équipe give the agency's orders to its own agents: the agency decides
   // that, not the store's « Rôles » (agencyscope.ts checks who and to whom)
   'orders.assignAgent': (i, ctx) => (i.agentId !== ctx.session.profile.id && !agencyLead(ctx) ? 'act:orders.give' : null),
+  'orders.assignManager': (_i, ctx) => (!agencyLead(ctx) ? 'act:orders.give' : null),
   // the seller gives orders to his confirmation agency (« Assigner un agent » › the agency)
   'orders.giveAgency': 'act:orders.give',
   'customers.setBlacklist': 'act:orders.blacklist',
@@ -304,6 +305,8 @@ export const PROC_RIGHTS: Record<string, Need> = {
   // store's managers; an agency's chief and chefs d'équipe give their agency's alerts without it, and a plain agent never
   // gives (suivi.assign refuses him: it checks who and to whom)
   'suivi.assign': (_i, ctx) => (!agencyLead(ctx) && ctx.session.roles.some((r) => r === 'agent_manager' || r === 'vendeur') ? 'act:orders.give' : null),
+  // « Assigner un manager » (the owner, 9–10 Dec 2026): the same right as giving to an agent
+  'suivi.assignManager': (_i, ctx) => (!agencyLead(ctx) && ctx.session.roles.some((r) => r === 'agent_manager' || r === 'vendeur') ? 'act:orders.give' : null),
   // its list (the store's agency doing the Suivi, then the giver's own people) and the agency's line (the seller)
   'suivi.giveTo': (_i, ctx) => (!agencyLead(ctx) && ctx.session.roles.some((r) => r === 'agent_manager' || r === 'vendeur') ? 'act:orders.give' : null),
   'suivi.giveAgency': 'act:orders.give',

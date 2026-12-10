@@ -216,6 +216,8 @@ export interface ClairPick {
   toggle: (o: ClairRow) => void;
   all: (on: boolean) => void;
   removeAgent?: (o: ClairRow) => void;
+  /** ✕ on the agent manager: empties his box (the owner, 10 Dec 2026: two assignments) */
+  removeManager?: (o: ClairRow) => void;
 }
 export const clairKey = (o: ClairRow) => `${o.seller?.id ?? 0}:${o.id}`;
 
@@ -420,18 +422,19 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
           </span>
         );
       case 'mgr': {
-        // its suivi agent's chef d'équipe (the team tree); an agency's alert on the store's side: the agency only
+        // its agent manager's box (an older alert: its agent's chef); an agency's alert on the store's side: the agency only
         if ((who.storeSide && o.followAgencyId) || !o.followManagerName) return <span className="muted">—</span>;
+        const off = o.followAgentIsManager ? pick?.removeAgent : o.followManagerId ? pick?.removeManager : undefined;
         return (
           <span onClick={(e) => e.stopPropagation()}>
-            <RemovableChip name={o.followManagerName} tone="mgr" removeLabel={t('suivi.removeAgent')} onRemove={o.followAgentIsManager && pick?.removeAgent ? () => pick.removeAgent!(o) : undefined} />
+            <RemovableChip name={o.followManagerName} tone="mgr" removeLabel={t('confirmation.removeManager')} onRemove={off ? () => off(o) : undefined} />
           </span>
         );
       }
       case 'fag':
         if (who.storeSide && o.followAgencyId) return <AgencyChip name={who.follow(o)!} />;
-        // with its manager, not given to a suivi agent yet
-        if (o.followAgentId && o.followAgentIsManager) return <small className="muted">— {t('confirmation.toGive')}</small>;
+        // in its manager's box, not given to a suivi agent yet (« à donner »)
+        if ((o.followAgentId && o.followAgentIsManager) || (!o.followAgentId && o.followManagerId)) return <small className="muted">— {t('confirmation.toGive')}</small>;
         return o.followAgentName ? (
           <span onClick={(e) => e.stopPropagation()}>
             <RemovableChip name={o.followAgentName} removeLabel={t('suivi.removeAgent')} onRemove={pick?.removeAgent ? () => pick.removeAgent!(o) : undefined} />
@@ -588,11 +591,13 @@ export function ClairTable({ tab, rows, extra, reasonOf, openKey, open, h, pick 
 
 /** The computer's bar over a manager's alerts (the owner, 26 Nov 2026: like Confirmation's): the ticked alerts to the
  *  seller's agency or to someone of the giver's own team, or back to nobody (an agency's alerts stay with it). */
-export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onClear }: { rows: ClairRow[]; to: AssignTo; removable: boolean; onGive: (rows: ClairRow[], agentId: number | null) => void; onGiveAgency: (rows: ClairRow[], agencyId: number) => void; onClear: () => void }) {
+export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onManager, onClear }: { rows: ClairRow[]; to: AssignTo; removable: boolean; onGive: (rows: ClairRow[], agentId: number | null) => void; onGiveAgency: (rows: ClairRow[], agencyId: number) => void; /** into the manager's box (suivi.assignManager), never as the agent */ onManager?: (rows: ClairRow[], managerId: number) => void; onClear: () => void }) {
   const { t } = useTranslation();
   const n = rows.length;
   const none = n === 0;
   const tip = t('confirmation.tb.tipNone');
+  // (no agents for the admin when the team has managers: they give to their agents — suivi/index.tsx › giveShown)
+  const agents = to.agents.filter((a) => !to.managers?.some((m) => m.id === a.id));
   return (
     <div className="qacts svc-give" role="toolbar" aria-label={t('suivi.give.bar')}>
       <span className={`qa-info ${n ? 'on' : ''}`}>
@@ -616,7 +621,7 @@ export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onClear }: 
               value=""
               onChange={(e) => {
                 const v = Number(e.target.value);
-                if (v) onGive(rows, v);
+                if (v) onManager?.(rows, v);
               }}
             >
               <option value="" hidden>
@@ -626,7 +631,7 @@ export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onClear }: 
             </select>
           </label>
         )}
-        <label className={`btn small qa-btn qa-wrap ${none ? 'is-dis' : ''}`} title={none ? tip : t('confirmation.tb.assign')}>
+        {(agents.length > 0 || to.agencies.length > 0) && <label className={`btn small qa-btn qa-wrap ${none ? 'is-dis' : ''}`} title={none ? tip : t('confirmation.tb.assign')}>
           <span className="qa-ic">
             <Icon name="userplus" />
           </span>
@@ -649,9 +654,9 @@ export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onClear }: 
             <option value="" hidden>
               {t('confirmation.tb.assign')}
             </option>
-            <AssignOptions to={{ agencies: to.agencies, agents: to.agents.filter((a) => !to.managers?.some((m) => m.id === a.id)) }} />
+            <AssignOptions to={{ agencies: to.agencies, agents }} />
           </select>
-        </label>
+        </label>}
         <button
           type="button"
           className="btn small qa-btn qa-danger"
@@ -754,7 +759,7 @@ export function ClairCards({ tab, rows, extra, reasonOf, h, pick, showWho }: { t
                   ) : (
                     <>
                       {o.followManagerName && <ManagerTag name={o.followManagerName} />}
-                      {o.followAgentIsManager ? <ToGiveTag /> : <AgentTag name={o.followAgentName} />}
+                      {o.followAgentIsManager || (!o.followAgentId && o.followManagerId) ? <ToGiveTag /> : <AgentTag name={o.followAgentName} />}
                     </>
                   )}
                 </div>

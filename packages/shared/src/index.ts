@@ -573,6 +573,11 @@ export interface Order {
   /** the confirmation agency that confirms / follows this order (null: the store's own team) */
   confAgencyId?: number | null;
   followAgencyId?: number | null;
+  /** « Agent manager » in its own box (the owner, 10 Dec 2026: two assignments, the manager and the agent): Confirmation */
+  confManagerId?: number | null;
+  confManagerName?: string | null;
+  /** the same in Suivi (its name: followManagerName) */
+  followManagerId?: number | null;
   items: OrderItem[];
   // computed
   possibleDuplicate?: boolean;

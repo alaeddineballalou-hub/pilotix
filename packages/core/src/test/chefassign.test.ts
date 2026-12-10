@@ -63,15 +63,22 @@ test('chefs first: in turn between chefs, then each chef’s own split, only ins
   const ids = [await order(), await order(), await order(), await order(), await order(), await order()];
   await db.query(`UPDATE orders SET agent_id = NULL WHERE id = ANY($1)`, [ids]);
   await runArea(boss, 'conf');
-  const got = new Map<number, number>((await db.query(`SELECT id, agent_id FROM orders WHERE id = ANY($1) ORDER BY id`, [ids])).map((r: any) => [Number(r.id), Number(r.agent_id)]));
-  const to = ids.map((i) => got.get(i));
-  // Rayan ×2 then Bilal, in turn: R R B R R B — Rayan's go to Samira / Nadia (fewest open), Bilal keeps his
-  const byTeam = to.map((a) => (a === S || a === N ? 'R' : a === B ? 'B' : `?${a}`));
+  const got = new Map<number, { a: number | null; m: number | null }>(
+    (await db.query(`SELECT id, agent_id, conf_manager_id FROM orders WHERE id = ANY($1) ORDER BY id`, [ids])).map((r: any) => [
+      Number(r.id),
+      { a: r.agent_id == null ? null : Number(r.agent_id), m: r.conf_manager_id == null ? null : Number(r.conf_manager_id) },
+    ]),
+  );
+  const to = ids.map((i) => got.get(i)!);
+  // Rayan ×2 then Bilal, in turn: R R B R R B — Rayan's go to Samira / Nadia (fewest open), Bilal keeps his in his box:
+  // never as their agent (the owner, 10 Dec 2026: « when we assign to the agent manager we do not assign him as agent »)
+  const byTeam = to.map((x) => (x.a === S || x.a === N ? 'R' : x.a === null && x.m === B ? 'B' : `?${JSON.stringify(x)}`));
   assert.deepEqual(byTeam, ['R', 'R', 'B', 'R', 'R', 'B']);
-  const rs = to.filter((a) => a === S || a === N);
+  assert.ok(to.filter((x) => x.a !== null).every((x) => x.m === R), 'Rayan’s: Rayan in their manager box');
+  const rs = to.filter((x) => x.a === S || x.a === N).map((x) => x.a);
   assert.equal(rs.filter((a) => a === S).length, 2, 'moins chargé: Samira and Nadia get two each');
-  assert.ok(!to.includes(X), 'nobody outside a chef’s team');
-  assert.ok(!to.includes(L), 'Bilal on Manuel keeps them');
+  assert.ok(!to.some((x) => x.a === X), 'nobody outside a chef’s team');
+  assert.ok(!to.some((x) => x.a === L || x.a === B), 'Bilal on Manuel keeps them in his box: neither he nor Lyes is their agent');
   const why = (await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND kind = 'assign' ORDER BY id DESC LIMIT 1`, [ids[0]]))[0]?.note;
   assert.match(String(why), /tour de rôle · Rayan/);
 
@@ -80,7 +87,9 @@ test('chefs first: in turn between chefs, then each chef’s own split, only ins
   const o7 = await order();
   await db.query(`UPDATE orders SET agent_id = NULL WHERE id = $1`, [o7]);
   await runArea(boss, 'conf');
-  assert.equal(Number((await db.query(`SELECT agent_id FROM orders WHERE id = $1`, [o7]))[0].agent_id), B);
+  const r7 = (await db.query(`SELECT agent_id, conf_manager_id FROM orders WHERE id = $1`, [o7]))[0];
+  assert.equal(r7.agent_id, null, 'Bilal is not its agent');
+  assert.equal(Number(r7.conf_manager_id), B, 'it waits in Bilal’s box');
 
   // Bilal on Tour de rôle: his order goes to Lyes; with everyone off line, the order waits
   await call('assign.chef.set', bilal, { mode: 'turn', out: [] });
@@ -151,6 +160,7 @@ test('levels: each chef gives only one step down, a chef under him passes it on'
   const more = [await order(), await order()];
   await db.query(`UPDATE orders SET agent_id = NULL WHERE id = ANY($1)`, [more]);
   await runArea(boss, 'conf');
-  const to2 = (await db.query(`SELECT agent_id FROM orders WHERE id = ANY($1) ORDER BY id`, [more])).map((r: any) => Number(r.agent_id));
-  assert.deepEqual([...to2].sort(), [S, A3].sort());
+  const to2 = (await db.query(`SELECT agent_id, conf_manager_id FROM orders WHERE id = ANY($1) ORDER BY id`, [more])).map((r: any) => [r.agent_id == null ? null : Number(r.agent_id), Number(r.conf_manager_id)]);
+  // one waits in the superviseur's box (no agent), the other goes to Agent3 with the manager in its box
+  assert.deepEqual([...to2].sort(), [[null, S], [A3, M]].sort());
 });

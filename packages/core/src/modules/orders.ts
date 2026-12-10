@@ -53,6 +53,7 @@ import { getPrefs } from './prefs';
 import { channelGuard, guardNote, type GuardMode } from './guard';
 import { activeDuplicate, activeDuplicateSql, duplicateMessage, notKeptBothSql, precedingDuplicate } from './orderduplicates';
 import { assignNow, getAssign } from './assign';
+import { boxesFor, managerPicks, managerTeam } from './ordermanagers';
 import { tellAgencyOrderStatus, tellDelegated } from './agencybell';
 import { type FollowMove, tellFollow, tellGiven, tellTaken } from './inbox';
 import { notifyContext, onConfChange, onFollowChange, onOrderCreated, sendInPreview } from './notify';
@@ -104,7 +105,9 @@ const ORDER_COLS = `o.*,
   (SELECT coalesce(json_agg(json_build_object('id', i.id, 'productId', i.product_id, 'variantId', i.variant_id, 'name', i.name,
      'variantTitle', i.variant_title, 'qty', i.qty, 'unitPrice', i.unit_price, 'purchasePrice', i.purchase_price, 'isUpsell', i.is_upsell, 'forProductId', i.for_product_id) ORDER BY i.id), '[]')
    FROM order_items i WHERE i.order_id = o.id) AS items_json,
-  ag.name AS agent_name, fa.name AS follow_agent_name, co.name AS company_name, co.kind AS company_kind, lv.name AS livreur_name, cr.name AS creator_name,
+  ag.name AS agent_name, fa.name AS follow_agent_name,
+  (SELECT pm.name FROM profiles pm WHERE pm.id = o.conf_manager_id) AS conf_manager_name,
+  (SELECT pm.name FROM profiles pm WHERE pm.id = o.follow_manager_id) AS follow_manager_name, co.name AS company_name, co.kind AS company_kind, lv.name AS livreur_name, cr.name AS creator_name,
   CASE WHEN o.is_exchange THEN (SELECT k.ref FROM complaints k WHERE k.exchange_order_id = o.id ORDER BY k.id DESC LIMIT 1) END AS sav_ref,
   c.blacklisted AS c_blacklisted, c.delivered AS c_delivered, c.returned AS c_returned, c.stopdesk_only AS c_stopdesk, c.refusals AS c_refusals,
   (SELECT lk.phone FROM customers lk WHERE lk.id = o.looks_like_customer_id) AS looks_like_phone,
@@ -206,6 +209,11 @@ export function toOrder(r: any): Order {
     version: num(r.version),
     confAgencyId: numOrNull(r.conf_agency_id),
     followAgencyId: numOrNull(r.follow_agency_id),
+    // « Agent manager » in its own box (the owner, 10 Dec 2026): never the agent's box
+    confManagerId: numOrNull(r.conf_manager_id),
+    confManagerName: (r.conf_manager_name as string | null) ?? null,
+    followManagerId: numOrNull(r.follow_manager_id),
+    followManagerName: (r.follow_manager_name as string | null) ?? null,
     sendError: (r.send_error as string | null) ?? null,
     cancelByHand: !!r.cancel_by_hand,
     pilotBy: (r.pilot_by as string | null) ?? null,
@@ -402,8 +410,11 @@ export const ListInput = z.object({
   teamId: z.string().max(40).optional(),
   /** the suivi agent of the order; none: nobody yet · any: someone has it */
   followAgentId: z.union([id, z.literal('none'), z.literal('any')]).optional(),
-  /** parcels followed by any of these people (an agent manager's team, ordermanagers.ts) */
-  followAgentIds: z.array(id).max(500).optional(),
+  /** « Agent manager » filter (ordermanagers.ts › managerTeam): orders whose manager is one of these people — or, with
+   *  no manager in its box (before 10 Dec 2026), whose agent is */
+  managerTeam: z.array(id).max(500).optional(),
+  /** the same in Suivi */
+  followManagerTeam: z.array(id).max(500).optional(),
   /** the orders given to this agency to confirm / to follow (the seller's agency line of the « Agent » filters) */
   confAgencyId: id.optional(),
   followAgencyId: id.optional(),
@@ -483,7 +494,8 @@ export async function listOrders(ctx: Ctx, f: ListInput, opts: { queue?: Queue; 
   if (f.followAgentId === 'none') w.add('o.follow_agent_id IS NULL');
   else if (f.followAgentId === 'any') w.add('o.follow_agent_id IS NOT NULL');
   else if (f.followAgentId) w.add('o.follow_agent_id = ?', f.followAgentId);
-  if (f.followAgentIds) w.add('o.follow_agent_id = ANY(?)', f.followAgentIds);
+  if (f.managerTeam) w.add('(o.conf_manager_id = ANY(?) OR (o.conf_manager_id IS NULL AND o.agent_id = ANY(?)))', f.managerTeam, f.managerTeam);
+  if (f.followManagerTeam) w.add('(o.follow_manager_id = ANY(?) OR (o.follow_manager_id IS NULL AND o.follow_agent_id = ANY(?)))', f.followManagerTeam, f.followManagerTeam);
   if (f.confAgencyId) w.add('o.conf_agency_id = ?', f.confAgencyId);
   if (f.followAgencyId) w.add('o.follow_agency_id = ?', f.followAgencyId);
   if (f.variantId) w.add('EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.variant_id = ?)', f.variantId);
@@ -2994,31 +3006,40 @@ export const ordersProcs = {
     // 26 Nov 2026: he never sees nor picks the agency's agents); « Désassigner » leaves the agency's orders with it
     const takesBack = agency === null && hasRole(ctx.session, 'vendeur');
     const back: number[] = [];
+    // rule 2 of the agent manager's box, read first
+    const boxFor = agentId !== null ? await boxesFor(ctx, ids, agentId, 'conf_manager_id') : null;
     await ctx.db.tx(async (tx) => {
       if (agentId !== null) {
         const target = (await tx.query('SELECT agency_id FROM profiles WHERE id = $1 AND active', [agentId]))[0];
         if (!target || numOrNull(target.agency_id) !== agency) throw forbidden('L’affectation est réservée à l’équipe qui gère la confirmation');
       }
       for (const oid of ids) {
-        const cur = (await tx.query('SELECT ref, agent_id, shipped_at, conf_agency_id, conf_status FROM orders WHERE id=$1 FOR UPDATE', [oid]))[0];
+        const cur = (await tx.query('SELECT ref, agent_id, conf_manager_id, shipped_at, conf_agency_id, conf_status FROM orders WHERE id=$1 FOR UPDATE', [oid]))[0];
         if (!cur) continue;
         if (numOrNull(cur.conf_agency_id) !== agency) {
           if (!takesBack || cur.conf_agency_id == null) throw forbidden('L’affectation est réservée à l’équipe qui gère la confirmation');
           if (agentId === null) continue;
           if (!(CONF_TODO as string[]).includes(cur.conf_status)) throw bad(`${cur.ref} est déjà traitée par l’agence : elle y reste`);
-          await tx.query('UPDATE orders SET conf_agency_id = NULL, locked_by = NULL, locked_until = NULL, version = version + 1 WHERE id = $1', [oid]);
+          // (the agency's agent manager stays with the agency)
+          await tx.query('UPDATE orders SET conf_agency_id = NULL, conf_manager_id = NULL, locked_by = NULL, locked_until = NULL, version = version + 1 WHERE id = $1', [oid]);
+          cur.conf_manager_id = null;
           await addEvent(tx, oid, ctx.session.profile.id, 'note', String(cur.conf_agency_id), null, 'Équipe responsable : confirmation');
           back.push(oid);
         }
         if (!manager && cur.agent_id && num(cur.agent_id) !== ctx.session.profile.id) throw forbidden();
-        if (tree && (cur.agent_id == null || !tree.includes(num(cur.agent_id)))) throw forbidden(`${cur.ref} n’est pas à votre équipe : l’administrateur vous la donne d’abord`);
+        // (his tree's: its agent, or its agent manager — an order waiting « à donner » in his box or a chef's under him)
+        const inTree = (x: unknown) => x != null && !!tree?.includes(num(x));
+        if (tree && !inTree(cur.agent_id) && !inTree(cur.conf_manager_id)) throw forbidden(`${cur.ref} n’est pas à votre équipe : l’administrateur vous la donne d’abord`);
         // an agent never takes an order nobody has: his manager gives it (an agency's agent: his agency's chiefs)
         if (!manager && !cur.agent_id) throw forbidden('Votre manager vous donne les commandes');
         // the agent of an order that left is the one paid for it: only the administrator changes it then
         if (cur.shipped_at && !ctx.session.isAdmin) throw bad(`${cur.ref} est déjà partie : seul l’administrateur change son agent`);
         // « Envoyer comme nouvelle »: only an order still being confirmed (« En cours ») starts again from zero
         if (asNew && (!(CONF_TODO as string[]).includes(cur.conf_status) || cur.shipped_at)) throw bad(`${cur.ref} n’est plus en confirmation : elle ne peut pas repartir comme nouvelle`);
-        await tx.query('UPDATE orders SET agent_id=$2, assigned_at = CASE WHEN $2::bigint IS NULL THEN NULL ELSE now() END, updated_at=now() WHERE id=$1', [oid, agentId]);
+        // the agent manager's box (the owner, 10 Dec 2026, rule 2): an agent outside its manager's team — or given an
+        // order with nobody in the box — brings his own chef there; taken off (null), the order waits in its manager's box
+        const box = boxFor ? boxFor(numOrNull(cur.conf_manager_id)) : numOrNull(cur.conf_manager_id);
+        await tx.query('UPDATE orders SET agent_id=$2, conf_manager_id = $3, assigned_at = CASE WHEN $2::bigint IS NULL THEN NULL ELSE now() END, updated_at=now() WHERE id=$1', [oid, agentId, box]);
         await addEvent(tx, oid, ctx.session.profile.id, 'assign', cur.agent_id ? String(cur.agent_id) : null, agentId ? String(agentId) : null, asNew ? 'Envoyée comme nouvelle' : null, asNew ? { asNew: true } : undefined);
         if (asNew) {
           // status back to « Nouvelle » (« À vérifier » keeps its fake check), tries back to 0; the old lines stay in the
@@ -3048,6 +3069,59 @@ export const ordersProcs = {
   }),
 
   /**
+   * « Assigner un manager » (the owner, 9–10 Dec 2026: « we have two affectations, to the agent manager and to the agent:
+   * when we assign to the agent manager we do not assign him as agent confirmation »): the order goes into an agent
+   * manager's box, never his agent box. Rule 1: its agent stays when he is in the manager's team, else it waits « à
+   * donner » (an older order that this manager held as its agent moves into his box). null: the box is emptied, the
+   * agent stays. Then the manager's own split (Tour de rôle, Moins chargé) gives what waits; on Manuel he gives it.
+   */
+  'orders.assignManager': proc([...CONF_MANAGERS], z.object({ ids, managerId: id.nullable() }), async (ctx, { ids, managerId }) => {
+    if (!(isShopManager(ctx.session) || agencyLead(ctx))) throw forbidden('Seul un manager donne les commandes à un agent manager');
+    const tree = await chefTree(ctx);
+    const me = Number(ctx.session.profile.id);
+    let name = '';
+    if (managerId !== null) {
+      // the chefs one may give to (a chef: those under him, or himself to take an order back into his box)
+      const ok = (await managerPicks(ctx, 'confirmation')).some((p) => p.id === managerId) || (tree !== null && managerId === me);
+      if (!ok) throw forbidden(tree ? 'Vous donnez seulement aux agents managers de votre équipe' : 'Cette personne n’est pas un agent manager');
+      name = String((await ctx.db.query('SELECT name FROM profiles WHERE id = $1', [managerId]))[0]?.name ?? '');
+    }
+    const agency = agencyOf(ctx);
+    const team = managerId !== null ? await managerTeam(ctx, managerId) : [];
+    const waits: number[] = [];
+    const taken = new Map<number, { id: number; to: number | null }[]>();
+    await ctx.db.tx(async (tx) => {
+      for (const oid of ids) {
+        const cur = (await tx.query('SELECT ref, agent_id, conf_manager_id, shipped_at, conf_agency_id, conf_status FROM orders WHERE id = $1 FOR UPDATE', [oid]))[0];
+        if (!cur) continue;
+        if (numOrNull(cur.conf_agency_id) !== agency) throw forbidden('L’affectation est réservée à l’équipe qui gère la confirmation');
+        const inTree = (x: unknown) => x != null && !!tree?.includes(num(x));
+        if (tree && !inTree(cur.agent_id) && !inTree(cur.conf_manager_id)) throw forbidden(`${cur.ref} n’est pas à votre équipe : l’administrateur vous la donne d’abord`);
+        if (cur.shipped_at && !ctx.session.isAdmin) throw bad(`${cur.ref} est déjà partie : seul l’administrateur change son manager`);
+        const was = numOrNull(cur.conf_manager_id);
+        const agent = numOrNull(cur.agent_id);
+        // rule 1 (a manager is never kept as the agent: his older orders go into his box)
+        const keep = agent !== null && agent !== managerId && (managerId === null || team.includes(agent));
+        const next = keep ? agent : managerId === null ? agent : null;
+        if (was === managerId && next === agent) continue;
+        await tx.query(
+          `UPDATE orders SET conf_manager_id = $2, agent_id = $3, assigned_at = CASE WHEN $3::bigint IS NULL THEN NULL ELSE assigned_at END,
+             updated_at = now() WHERE id = $1`,
+          [oid, managerId, next],
+        );
+        await addEvent(tx, oid, me, 'note', was === null ? null : String(was), managerId === null ? null : String(managerId), managerId === null ? 'Agent manager retiré' : `Agent manager : ${name}`);
+        if (agent !== null && next === null) taken.set(agent, [...(taken.get(agent) ?? []), { id: oid, to: null }]);
+        if (managerId !== null && next === null && (CONF_TODO as string[]).includes(cur.conf_status) && !cur.shipped_at) waits.push(oid);
+      }
+    });
+    ctx.emit({ type: 'orders' });
+    if (taken.size) await tellTaken(ctx, taken, { by: me }).catch(() => {});
+    // his split gives what waits in his box at once (Manuel: nothing moves, he gives it himself)
+    for (const oid of waits) await assignNow(ctx, 'conf', oid);
+    return { ok: true, n: ids.length };
+  }),
+
+  /**
    * « Assigner un agent » › the agency (owner's rule, 26 Nov 2026): the seller gives orders still to confirm to his
    * confirmation agency — the agency, never one of its agents (its chiefs or its Répartition give them out). He takes them
    * back by giving them to one of his own people (orders.assignAgent).
@@ -3065,7 +3139,7 @@ export const ordersProcs = {
         if (!cur || cur.is_exchange || numOrNull(cur.conf_agency_id) === agencyId) continue;
         if (!(CONF_TODO as string[]).includes(cur.conf_status)) throw bad(`${cur.ref} n’est plus à confirmer`);
         await tx.query(
-          `UPDATE orders SET conf_agency_id = $2, agent_id = NULL, assigned_at = NULL, locked_by = NULL, locked_until = NULL,
+          `UPDATE orders SET conf_agency_id = $2, agent_id = NULL, conf_manager_id = NULL, assigned_at = NULL, locked_by = NULL, locked_until = NULL,
              route_product_id = COALESCE(route_product_id, (SELECT product_id FROM order_items WHERE order_id = $1 ORDER BY id LIMIT 1)),
              updated_at = now(), version = version + 1 WHERE id = $1`,
           [oid, agencyId],
