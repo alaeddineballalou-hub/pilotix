@@ -239,6 +239,7 @@
       "noPlans": "No plan for this job.",
       "create": "Create a plan",
       "save": "Save",
+      "saved": "Saved",
       "more": "A new plan? You make it here:"
     },
     "refuseSheet": {

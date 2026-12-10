@@ -239,6 +239,7 @@
       "noPlans": "Aucun plan pour ce travail.",
       "create": "Créer un plan",
       "save": "Enregistrer",
+      "saved": "Enregistré",
       "more": "Un nouveau plan ? Il se crée ici :"
     },
     "refuseSheet": {

@@ -28,6 +28,10 @@ const Id = z.number().int().positive();
 async function livePlanIds(ctx:any, db:any):Promise<Set<number>> {
   const assigned=await db.query('SELECT DISTINCT plan_id FROM management_plan_assignments');
   const ids=new Set<number>(assigned.map((r:any)=>Number(r.plan_id)));
+  // a plan given to someone in Paie (pay.ts › pay_plan_slots) is in use too (the owner, 10 Dec 2026: its card said
+  // « Libre » while Adel had it). Its holders keep the copy they were given (pay_plan_terms): new prices would reach
+  // nobody, so it is locked like an old contract's and duplicated instead
+  for(const r of await db.query('SELECT DISTINCT plan_id FROM pay_plan_slots'))ids.add(Number(r.plan_id));
   if(ctx.shop?.kind==='agency'){
     const seller=await db.query(`
       SELECT DISTINCT bt.plan_id
@@ -201,7 +205,8 @@ export const managementPlanProcs = {
       const p=(await db.query('SELECT id FROM management_payment_plans WHERE id=$1 AND active FOR UPDATE',[i.id]))[0];
       if(!p)throw notFound('Plan introuvable');
       if((await livePlanIds(ctx,db)).has(i.id))throw bad('Plan toujours affecté à un contrat actif ou à un agent');
-      const history=(await db.query("SELECT 1 FROM management_billing_terms WHERE plan_id=$1 UNION ALL SELECT 1 FROM management_agent_terms WHERE plan_id=$1 LIMIT 1",[i.id])).length;
+      // (a plan someone once had in Paie keeps that history too: deleting it failed on its pay_plan_terms)
+      const history=(await db.query("SELECT 1 FROM management_billing_terms WHERE plan_id=$1 UNION ALL SELECT 1 FROM management_agent_terms WHERE plan_id=$1 UNION ALL SELECT 1 FROM pay_plan_terms WHERE plan_id=$1 LIMIT 1",[i.id])).length;
       if(history)await db.query('UPDATE management_payment_plans SET active=false,updated_at=now() WHERE id=$1',[i.id]);
       else await db.query('DELETE FROM management_payment_plans WHERE id=$1',[i.id]);
       return {ok:true,archived:!!history};
