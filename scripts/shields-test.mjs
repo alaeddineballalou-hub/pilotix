@@ -59,6 +59,8 @@ step('the rules: paths, protected doors, which shield catches a request');
   check(core.shieldFor(list, 'POST', '/api/hooks/%63ron', now) === cron, 'percent-escapes do not get past it');
   check(core.shieldFor(list, 'POST', '/api/hooks/x/../cron', now) === cron, '« .. » does not get past it');
   check(core.shieldFor(list, 'POST', '/API/HOOKS/CRON', now) === cron, 'capitals do not get past it');
+  check(core.shieldFor(list, 'POST', '/api/hooks/orders/%2e%2e', now) === orders && core.shieldFor(list, 'POST', '/api/hooks/orders/..', now) === orders, '« .. » at the end does not get out of a prefix the router still sends there (review round 2)');
+  check(core.shieldFor([sh('*', '/api/hooks/*')], 'GET', '/api/hooks/a/%2e%2e/%2e%2e/rpc/x', now) !== null && core.shieldFor([sh('*', '/api/*')], 'GET', '/api/health', now) === null, '… nor in the middle, and /api/health itself stays open');
   check(core.shieldFor(list, 'POST', 'http://evil.example/api/hooks/cron', now) === cron && core.shieldFor(list, 'POST', 'HTTPS://x:1/api/hooks/cron?k=1', now) === cron, 'an absolute-form request line does not get past it (review round 1)');
   check(core.shieldFor([sh('*', '/api/*')], 'GET', 'http://evil.example/api/health', now) === null, '… nor turns a protected door into a closed one');
   check(core.shieldFor([sh('GET', '/api/lp/x')], 'HEAD', '/api/lp/x', now) !== null, 'GET covers HEAD (the same route)');
