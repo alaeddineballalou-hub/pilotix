@@ -1,7 +1,7 @@
 // An agency's jobs (shared/agency-jobs.ts, the owner, 9 Dec 2026): Équipe › Rôles (its administrator turns each job on
 // or off), the « Poste » field of a person's form, and the pyramid on Équipe › Personnes (who is whose boss). The server
 // decides what each job may do (agencyjobs.ts): these screens only show it.
-import { AGENCY_JOB_LEVEL, AGENCY_JOB_LEVELS, AGENCY_JOB_ROLE, AGENCY_JOBS, AGENCY_UNDER, type AgencyJob, fitsUnder, type Profile, type Role } from '@pilotix/shared';
+import { AGENCY_JOB_LEVEL, AGENCY_JOB_LEVELS, AGENCY_JOB_ROLE, AGENCY_JOBS, AGENCY_UNDER, type AgencyJob, fitsUnder, JOB_ALSO, type Profile, type Role } from '@pilotix/shared';
 import { useState } from 'react';
 
 /** On a narrow screen the chart is wider than the page: start with the Directeur in the middle. */
@@ -139,6 +139,30 @@ export function JobField({
   );
 }
 
+/**
+ * « Fait aussi » (the owner, 10 Dec 2026: « any one with two roles agent de confirmation and agent de suivi will need to
+ * enter both plan »): an agent of confirmation who does the suivi too, or the other way round. Its role is added to his
+ * (the server keeps it: agencyjobs.ts › rolesForJob) and his pay asks for both plans.
+ */
+export function JobAlso({ job, roles, onChange }: { job: JobPick | null; roles: Role[]; onChange: (roles: Role[]) => void }) {
+  const tp = useTp();
+  const also = job && job !== 'admin' ? JOB_ALSO[job] : undefined;
+  if (!also) return null;
+  const on = roles.includes(also);
+  return (
+    <label className="agx-also">
+      <input type="checkbox" checked={on} onChange={() => onChange(on ? roles.filter((r) => r !== also) : [...roles, also])} />
+      <span>
+        <b>{tp(`jobs.also.${also}`)}</b>
+        <small>{tp('jobs.alsoHint')}</small>
+      </span>
+    </label>
+  );
+}
+
+/** A job that sits right under the Directeur (a Client manager). */
+const fitsUnderDir = (j: AgencyJob | null) => !!j && fitsUnder(j, 'directeur');
+
 /** The jobs that may sit right under a chef with this job (null: at the top). */
 export const jobsUnder = (boss: AgencyJob | null): readonly AgencyJob[] => AGENCY_UNDER[boss ?? 'top'];
 
@@ -200,6 +224,8 @@ export function Pyramid({
   const tp = useTp();
   const jobName = useJobName();
   const jobs = useJobs();
+  const { session } = useSession();
+  const meDir = useAction('agency.jobs.meDirecteur', { success: (r) => (r.on ? tp('jobs.meTopDone') : tp('jobs.meLeaveDone')) });
   const tree = useRpc('teams.of', { id: null }, { staleTime: 30_000 });
   const [opened, setOpened] = useState<Set<number>>(new Set());
   if (!jobs.data || !tree.data) return null;
@@ -222,10 +248,18 @@ export function Pyramid({
       return next;
     });
 
+  // the agency's administrator named the Directeur (agency.jobs.meDirecteur, the owner, 10 Dec 2026): he has no place in
+  // the boss tree (he leads everyone already); drawn at the top, over the jobs that sit right under the Directeur
+  const adminDir = users.find((u) => u.active && !u.archived && u.roles.includes('admin') && jobs.data!.people[String(u.id)] === 'directeur') ?? null;
+  const top = kids(null);
+  const underDir = adminDir ? top.filter((n) => fitsUnderDir(jobOf(n.id))) : [];
+  const isMe = (id: number) => !!session?.isAdmin && session.profile.id === id;
+
   const draw = (n: Node): JSX.Element => {
-    const u = byId.get(n.id)!;
+    const u = byId.get(n.id) ?? (adminDir && n.id === adminDir.id ? adminDir : null)!;
     const j = jobOf(n.id);
-    const under = kids(n.id);
+    const self = !!adminDir && n.id === adminDir.id;
+    const under = self ? underDir : kids(n.id);
     const open = isOpen(n.id);
     const client = j === 'client_manager' && u.agencySellers?.length === 1 ? sellerName(u.agencySellers[0].store) : null;
     return (
@@ -237,7 +271,12 @@ export function Pyramid({
             {client && <em>{client}</em>}
           </button>
           <div className="agx-org-acts">
-            {onAdd && j && jobsUnder(j).length > 0 && (
+            {self && isMe(n.id) && (
+              <button type="button" className="agx-org-toggle" disabled={meDir.isPending} onClick={() => meDir.mutate({ on: false })}>
+                {tp('jobs.meLeave')}
+              </button>
+            )}
+            {onAdd && !self && j && jobsUnder(j).length > 0 && (
               <button type="button" className="agx-org-add" onClick={() => onAdd({ id: n.id, name: n.name, job: j })} aria-label={`${tp('jobs.addUnder')} · ${n.name}`}>
                 + {tp('jobs.addUnder')}
               </button>
@@ -255,9 +294,8 @@ export function Pyramid({
   };
 
   // the pyramid from the top down: the Directeur first, then each level below; people without a chef yet, apart
-  const top = kids(null);
-  const roots = top.filter((n) => jobOf(n.id) === 'directeur');
-  const loose = top.filter((n) => jobOf(n.id) !== 'directeur');
+  const roots = adminDir ? [{ id: adminDir.id, name: adminDir.name, boss: null }] : top.filter((n) => jobOf(n.id) === 'directeur');
+  const loose = top.filter((n) => jobOf(n.id) !== 'directeur' && !underDir.includes(n));
   const hasDirecteur = (jobs.data.count.directeur ?? 0) > 0;
   return (
     <Card
@@ -265,12 +303,20 @@ export function Pyramid({
       help={tp('jobs.pyramidHelp')}
       className="agx-pyr"
       actions={
-        onAdd &&
-        !hasDirecteur && (
-          <button type="button" className="btn small" onClick={() => onAdd(null)}>
-            + {tp('jobs.addTop')}
-          </button>
-        )
+        !hasDirecteur && (onAdd || session?.isAdmin) ? (
+          <span className="agx-pyr-acts">
+            {session?.isAdmin && (
+              <button type="button" className="btn small primary" disabled={meDir.isPending} onClick={() => meDir.mutate({ on: true })}>
+                {tp('jobs.meTop')}
+              </button>
+            )}
+            {onAdd && (
+              <button type="button" className="btn small" onClick={() => onAdd(null)}>
+                + {tp('jobs.addTop')}
+              </button>
+            )}
+          </span>
+        ) : undefined
       }
     >
       {roots.length ? (

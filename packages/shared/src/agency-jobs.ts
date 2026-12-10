@@ -40,6 +40,19 @@ export const AGENCY_JOB_ROLE: Record<AgencyJob, Role> = {
   cm_seller: 'cm',
 };
 
+/**
+ * The other job an agent may do too, beside his own (« Fait aussi », the owner, 10 Dec 2026: « any one with two roles
+ * agent de confirmation and agent de suivi will need to enter both plan »): its role is added to his, and Paie asks for
+ * both plans (pay.ts › payTasksOfJob). An agent manager does both already (ROLE_INCLUDES).
+ */
+export const JOB_ALSO: Partial<Record<AgencyJob, Role>> = { confirmation: 'suivi', suivi: 'confirmation' };
+
+/** The roles of a job, with its « Fait aussi » role when the person has it (`roles`: what the form sends). */
+export const rolesOfJob = (job: AgencyJob, roles: readonly string[] = []): Role[] => {
+  const also = JOB_ALSO[job];
+  return also && roles.includes(also) ? [AGENCY_JOB_ROLE[job], also] : [AGENCY_JOB_ROLE[job]];
+};
+
 /** Jobs shown « Bientôt »: never given, never turned on, until they are built. */
 export const AGENCY_JOBS_SOON: readonly AgencyJob[] = ['cold_calls', 'cm_seller'];
 

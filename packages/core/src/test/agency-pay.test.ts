@@ -13,9 +13,11 @@ test('agency pay: the jobs paid there', () => {
   assert.equal(payIsOn({ kind: 'agency', features: [] }), true);
   assert.equal(payIsOn({ kind: 'marketer', features: null }), false);
   assert.deepEqual(payTasksIn('agency', ['confirmation', 'suivi']), ['confirmation', 'suivi']);
-  assert.deepEqual(payTasksIn('agency', ['agent_manager']), []);
-  assert.deepEqual(payTasksIn('agency', ['agent_manager'], true), ['confirmation']);
-  assert.deepEqual(payTasksIn('store', ['agent_manager']), ['superviseur']);
+  // an agent manager: his team, and his own confirmation and suivi (the owner, 10 Dec 2026: « agent manager he has thre
+  // plan »); an agency's one saved before jobs existed reads as its Superviseur
+  assert.deepEqual(payTasksIn('agency', ['agent_manager']), ['superviseur', 'confirmation', 'suivi']);
+  assert.deepEqual(payTasksIn('agency', ['agent_manager'], true), ['superviseur', 'confirmation', 'suivi']);
+  assert.deepEqual(payTasksIn('store', ['agent_manager']), ['superviseur', 'confirmation', 'suivi']);
   // an administrator: never required, may have a plan for any job
   assert.deepEqual(payTasksIn('store', ['admin']), []);
   assert.deepEqual(payTasksIn('store', ['admin'], true), ['confirmation', 'suivi', 'superviseur', 'depot']);
@@ -82,12 +84,17 @@ test('agency pay: a plan per job when added, orders counted in the sellers\' sto
     assert.deepEqual(board.people.find((p: any) => p.id === nora.id).missing, []);
 
     // someone added (by a user manager) without a plan: red alert to the admins and to him, a push once a day
-    const lead = await rpc(chief, 'users.create', { name: 'Lina', email: 'lina@example.dz', phone: '0710000003', password: PW, roles: ['agent_manager'] });
+    // an agent manager: his team (Superviseur) and his own confirmation and suivi (the owner, 10 Dec 2026: « agent manager
+    // he has thre plan superviseur of his team and confirmation and suivi for him »); this agency has no Superviseur plan yet
+    const leadBase = { name: 'Lina', email: 'lina@example.dz', phone: '0710000003', password: PW, roles: ['agent_manager'] };
+    await assert.rejects(rpc(chief, 'users.create', leadBase), /plan de paie : Confirmation, Suivi/);
+    const lead = await rpc(chief, 'users.create', { ...leadBase, plans: [{ task: 'confirmation', planId: conf.id }, { task: 'suivi', planId: suivi.id }] });
     await chief.db.query('UPDATE profiles SET can_manage_users = true WHERE id = $1', [lead.id]);
     const leadCtx = await as(agency, 'lina@example.dz');
     const sami = Number((await chief.db.query("INSERT INTO profiles (name, email, phone, password_hash, roles, created_by) VALUES ('Sami','sami@example.dz','0710000004','x',ARRAY['suivi'],$1) RETURNING id", [lead.id]))[0].id);
     assert.deepEqual((await rpc(leadCtx, 'pay.noPlan', {})).people.map((p: any) => [p.id, p.missing]), [[sami, ['suivi']]]);
-    assert.deepEqual((await rpc(chief, 'pay.noPlan', {})).people.map((p: any) => p.id), [sami]);
+    // the admins: Sami, and Lina without her Superviseur plan (none made yet: the red alert says to make one)
+    assert.deepEqual((await rpc(chief, 'pay.noPlan', {})).people.map((p: any) => [p.id, p.missing]), [[lead.id, ['superviseur']], [sami, ['suivi']]]);
     assert.deepEqual((await rpc(me, 'pay.noPlan', {})).people, []);
     assert.ok((await rpc(chief, 'pay.noPlanPush', {})).sent >= 2);
     assert.equal((await rpc(chief, 'pay.noPlanPush', {})).skipped, 'today');
@@ -104,9 +111,12 @@ test('agency pay: a plan per job when added, orders counted in the sellers\' sto
     await assert.rejects(rpc(leadCtx, 'pay.person', { personId: nora.id }));
     assert.ok((await rpc(leadCtx, 'pay.teamPlans', {})).every((p: any) => p.plans.length === 0), 'a user manager sees who has no plan, not the plans');
     assert.equal((await rpc(me, 'pay.mine', {})).open.earned, 150, 'his own: yes');
-    // adding the job later asks its plan too
-    await assert.rejects(rpc(chief, 'users.update', { id: lead.id, roles: ['agent_manager', 'suivi'] }), /plan de paie : Suivi/);
-    await rpc(chief, 'users.update', { id: lead.id, roles: ['agent_manager', 'suivi'], plans: [{ task: 'suivi', planId: suivi.id }] });
+    // adding the job later asks its plan too: a confirmation agent who starts the suivi
+    const karim = await rpc(chief, 'users.create', { name: 'Karim', email: 'karim@example.dz', phone: '0710000005', password: PW, roles: ['confirmation'], plans: [{ task: 'confirmation', planId: conf.id }] });
+    await assert.rejects(rpc(chief, 'users.update', { id: karim.id, roles: ['confirmation', 'suivi'] }), /plan de paie : Suivi/);
+    await rpc(chief, 'users.update', { id: karim.id, roles: ['confirmation', 'suivi'], plans: [{ task: 'suivi', planId: suivi.id }] });
+    // an agent manager's suivi is already one of his three plans: nothing more to ask
+    await rpc(chief, 'users.update', { id: lead.id, roles: ['agent_manager', 'suivi'] });
   } finally {
     await pg.close();
   }

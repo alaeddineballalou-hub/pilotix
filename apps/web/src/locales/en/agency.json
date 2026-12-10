@@ -881,6 +881,15 @@
     "newUnder": "New under {{name}}",
     "newTop": "New Director",
     "extras": "Extra rights",
-    "loose": "No boss yet: open a person to pick their boss."
+    "loose": "No boss yet: open a person to pick their boss.",
+    "also": {
+      "suivi": "Also does the suivi",
+      "confirmation": "Also does the confirmation"
+    },
+    "alsoHint": "Pilotix asks for both pay plans.",
+    "meTop": "I am the Directeur",
+    "meTopDone": "You are the Directeur: give yourself your plan in Team › Pay.",
+    "meLeave": "Stop being the Directeur",
+    "meLeaveDone": "You are no longer the Directeur."
   }
 }

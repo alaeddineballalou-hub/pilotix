@@ -453,7 +453,7 @@ export const usersProcs = {
   'users.create': proc(null, NewUser, async (ctx, b) => {
     await needUserManager(ctx);
     // an agency's job sets the one role the server checks for this person
-    if (b.job) b = { ...b, roles: await rolesForJob(ctx, b.job, b.sellers, null) };
+    if (b.job) b = { ...b, roles: await rolesForJob(ctx, b.job, b.sellers, null, undefined, b.roles) };
     else await needOpenJob(ctx, b.roles);
     // never a password guessed in a few tries (shared/passwords.ts)
     const weak = passwordProblem(b.password);
@@ -493,7 +493,7 @@ export const usersProcs = {
     // an agency's job sets the one role the server checks for this person (a Client manager: one client)
     const was = (await ctx.db.query('SELECT agency_sellers, roles, active FROM profiles WHERE id = $1', [b.id]))[0];
     const person = { id: b.id, roles: (was?.roles ?? []) as string[] };
-    if (b.job) b = { ...b, roles: await rolesForJob(ctx, b.job, b.sellers, sellersOrNull(was?.agency_sellers), person) };
+    if (b.job) b = { ...b, roles: await rolesForJob(ctx, b.job, b.sellers, sellersOrNull(was?.agency_sellers), person, b.roles) };
     else if (b.roles !== undefined) await needOpenJob(ctx, b.roles, person);
     // opened again: only with a job still open here
     if (!b.job && b.active === true && was && !was.active) await needOpenToReopen(ctx, b.id, b.roles ?? person.roles);

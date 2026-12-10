@@ -2774,9 +2774,12 @@ export const suiviProcs = {
   'suivi.giveTo': proc(['agent_manager', 'vendeur', 'suivi', 'confirmation'], z.object({}), async (ctx) => {
     if (!followManager(ctx)) throw forbidden('Seul un manager donne les alertes à un agent');
     const agency = agencyOf(ctx);
+    // an agent manager: himself too, to work an alert himself when nobody can (the owner, 10 Dec 2026: « so he cann
+    // assign order to himself if there is no one or somthing wrong »; suivi.assign takes an agent manager)
     const agents = await ctx.db.query(
-      `SELECT id, name FROM profiles WHERE active AND roles && $1::text[] AND agency_id IS NOT DISTINCT FROM $2::integer ORDER BY name`,
-      [FOLLOW_GIVE_ROLES, agency],
+      `SELECT id, name FROM profiles WHERE active AND agency_id IS NOT DISTINCT FROM $2::integer
+         AND (roles && $1::text[] OR (id = $3 AND 'agent_manager' = ANY(roles))) ORDER BY name`,
+      [FOLLOW_GIVE_ROLES, agency, Number(ctx.session.profile.id)],
     );
     return {
       agencies: agency === null && hasRole(ctx.session, 'vendeur') ? await taskAgencies(ctx, 'suivi').catch(() => []) : [],

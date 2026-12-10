@@ -881,6 +881,15 @@
     "newUnder": "Nouveau sous {{name}}",
     "newTop": "Nouveau Directeur",
     "extras": "Droits en plus",
-    "loose": "Sans chef pour l’instant : ouvrez une fiche pour choisir son chef."
+    "loose": "Sans chef pour l’instant : ouvrez une fiche pour choisir son chef.",
+    "also": {
+      "suivi": "Fait aussi le suivi",
+      "confirmation": "Fait aussi la confirmation"
+    },
+    "alsoHint": "Pilotix demande ses deux plans de paie.",
+    "meTop": "Je suis le Directeur",
+    "meTopDone": "Vous êtes le Directeur : donnez-vous votre plan dans Équipe › Paie.",
+    "meLeave": "Ne plus être le Directeur",
+    "meLeaveDone": "Vous n’êtes plus le Directeur."
   }
 }

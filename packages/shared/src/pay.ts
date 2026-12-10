@@ -33,19 +33,36 @@ const JOB_PAY_TASK: Record<string, PayTask | undefined> = {
   sav: 'sav',
   reclamation: 'reclamation',
 };
-/** An agency person's pay job, from their job (cold calls, CM seller: none yet). A Superviseur may confirm too. */
-export function payTasksOfJob(job: string, allowed = false): PayTask[] {
+/**
+ * An agency person's pay jobs, from their job (cold calls, CM seller: none yet), each one required:
+ * - the agent manager (Superviseur) has three plans: his team's work, and his own confirmation and suivi when he does
+ *   the job himself (the owner, 10 Dec 2026: « agent manager he has thre plan superviseur of his team and confirmation
+ *   and suivi for him when he do the job him »);
+ * - an agent of confirmation who also does the suivi (« Fait aussi », his roles), or the other way round, has both
+ *   (« any one with two roles agent de confirmation and agent de suivi will need to enter both plan »).
+ */
+export function payTasksOfJob(job: string, roles: readonly string[] = []): PayTask[] {
   const t = JOB_PAY_TASK[job];
   if (!t) return [];
-  return allowed && t === 'superviseur' ? ['confirmation', 'superviseur'] : [t];
+  if (t === 'superviseur') return [...MANAGER_PAY_TASKS];
+  if (t === 'confirmation' && roles.includes('suivi')) return ['confirmation', 'suivi'];
+  if (t === 'suivi' && roles.includes('confirmation')) return ['suivi', 'confirmation'];
+  return [t];
 }
 
+/** An agent manager's plans: his team (Superviseur), then his own confirmation and suivi (the owner, 10 Dec 2026). */
+export const MANAGER_PAY_TASKS: readonly PayTask[] = ['superviseur', 'confirmation', 'suivi'];
+
 /**
- * The jobs a person is paid for here. In an agency, their job decides (`job`); with none (its administrator, or a call
- * that does not know the job), confirmation and suivi only, as before jobs existed.
+ * The jobs a person is paid for here. In an agency, their job decides (`job`); a person saved before jobs existed is
+ * paid by their roles as before (confirmation and suivi), an agent manager among them as the Superviseur job (his three
+ * plans); its administrator, by nothing (unless he holds the Directeur job: `job`).
  */
 export function payTasksIn(kind: string | null | undefined, roles: readonly string[], allowed = false, job?: string | null): PayTask[] {
-  if (kind === 'agency' && job) return payTasksOfJob(job, allowed);
+  if (kind === 'agency') {
+    const j = job || (roles.includes('agent_manager') && !roles.includes('admin') ? 'superviseur' : null);
+    if (j) return payTasksOfJob(j, roles);
+  }
   const l = allowed ? payTasksAllowed(roles) : payTasksOf(roles);
   return kind === 'agency' ? l.filter((t) => t === 'confirmation' || t === 'suivi') : l;
 }
@@ -60,26 +77,23 @@ export interface PayAcompte {
 }
 export const DEFAULT_PAY_ACOMPTE: PayAcompte = { max: 0, fromDay: 1 };
 
-/** The jobs a person MUST have a pay plan for, from the roles given to them (owners and vendeurs are not paid here). */
+/**
+ * The jobs a person MUST have a pay plan for, from the roles given to them (owners and vendeurs are not paid here). An
+ * agent manager has three: his team (Superviseur), and his own confirmation and suivi (MANAGER_PAY_TASKS).
+ */
 export function payTasksOf(roles: readonly string[]): PayTask[] {
   if (roles.includes('admin') || roles.includes('vendeur')) return [];
-  const out: PayTask[] = [];
-  if (roles.includes('confirmation')) out.push('confirmation');
-  if (roles.includes('agent_manager')) out.push('superviseur');
-  if (roles.includes('suivi')) out.push('suivi');
+  const out: PayTask[] = roles.includes('agent_manager') ? [...MANAGER_PAY_TASKS] : [];
+  if (roles.includes('confirmation') && !out.includes('confirmation')) out.push('confirmation');
+  if (roles.includes('suivi') && !out.includes('suivi')) out.push('suivi');
   if (roles.includes('depot')) out.push('depot');
   return out;
 }
 
-/**
- * The jobs a person MAY have a plan for: a supervisor may also confirm orders himself; an administrator may be paid for
- * any job (or for none: never required).
- */
+/** The jobs a person MAY have a plan for: his own (payTasksOf); an administrator, any job (or none: never required). */
 export function payTasksAllowed(roles: readonly string[]): PayTask[] {
   if (roles.includes('admin')) return ['confirmation', 'suivi', 'superviseur', 'depot'];
-  const out = payTasksOf(roles);
-  if (out.includes('superviseur') && !out.includes('confirmation')) out.unshift('confirmation');
-  return out;
+  return payTasksOf(roles);
 }
 
 /** The role a plan's job needs. */

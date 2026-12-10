@@ -128,7 +128,8 @@ test('a seller never adds another seller: « Vendeur » is never given, the ones
   const old = (await db.query(`INSERT INTO profiles (name, email, phone, password_hash, roles) VALUES ('Ancien Vendeur', 'ancien.vendeur@demo.pilotix.dz', $1, 'x', '{vendeur}') RETURNING id`, [tph()]))[0];
   const kept: any = await call('users.update', admin, { id: Number(old.id), name: 'Ancien Vendeur 2', roles: ['vendeur'] });
   assert.deepEqual(kept.roles, ['vendeur']);
-  const gone: any = await call('users.update', admin, { id: Number(old.id), roles: ['agent_manager'], plans: await planOf(db, 'superviseur') });
+  // (an agent manager: his team's Superviseur plan and his own Confirmation and Suivi ones — the owner, 10 Dec 2026)
+  const gone: any = await call('users.update', admin, { id: Number(old.id), roles: ['agent_manager'], plans: [...(await planOf(db, 'superviseur')), ...(await planOf(db)), ...(await planOf(db, 'suivi'))] });
   assert.deepEqual(gone.roles, ['agent_manager']);
 });
 

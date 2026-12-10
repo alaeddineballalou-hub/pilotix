@@ -18,7 +18,7 @@ import { RoleRightsPage } from './RoleRights';
 import { CustomRolePage, DeleteRoleButton, NewRoleModal } from './CustomRole';
 import './rolerights.css';
 import { usePartnerKind, useTp } from '../agency/parts';
-import { BossField, JobField, type JobPick, JobsPage, jobsUnder, Pyramid, rolesOfPick, useJobName, useJobs } from '../agency/Jobs';
+import { BossField, JobAlso, JobField, type JobPick, JobsPage, jobsUnder, Pyramid, rolesOfPick, useJobName, useJobs } from '../agency/Jobs';
 import { useAllMode } from '../../layout/AllBoutiques';
 import { BoutiqueLogo } from '../../layout/Boutiques';
 import { useQueryClient } from '@tanstack/react-query';
@@ -664,7 +664,8 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
   const planOf = (k: PayTask) => (k in plans ? (plans[k] ?? null) : (current(k) ?? onlyPlan(k)));
   const payKind = payQ.data?.kind ?? 'store';
   // an agency person is paid for their job (Directeur, Client manager, SAV…), not only their role
-  const payJob = jobsHere && job && job !== 'admin' ? job : null;
+  // (the administrator: his Directeur job when he named himself the Directeur, the owner, 10 Dec 2026)
+  const payJob = jobsHere && job && job !== 'admin' ? job : jobsHere && job === 'admin' && user && jobsQ.data?.people[String(user.id)] === 'directeur' ? 'directeur' : null;
   const payJobs = payHere && payQ.data ? payTasksIn(payKind, roles, true, payJob) : [];
   const payNeed = payHere && payQ.data ? payTasksIn(payKind, roles, false, payJob) : [];
   const plansFor = (k: PayTask) => (payQ.data?.plans ?? []).filter((p) => p.task === k);
@@ -784,7 +785,10 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
           </Field>
         </div>
         {jobsHere ? (
-          <JobField value={job} onChange={pickJob} canAdmin={isAdmin} had={user ? savedJob : null} allowed={allowedJobs} />
+          <>
+            <JobField value={job} onChange={pickJob} canAdmin={isAdmin} had={user ? savedJob : null} allowed={allowedJobs} />
+            <JobAlso job={job} roles={roles} onChange={setRoles} />
+          </>
         ) : (
         <Field label={t('admin.users.roles')} hint={t('admin.users.rolesHint')}>
           <div className="row" style={{ flexWrap: 'wrap', gap: '6px 14px' }}>

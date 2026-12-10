@@ -32,7 +32,9 @@ test('caisse agence: prices − fees = profit, per seller, product, agent and te
     const suivi = await rpc(chief, 'management.planSave', { name: 'Suivi 50', kind: 'agent', configuration: plan('suivi', 50) });
     const nora = await rpc(chief, 'users.create', { name: 'Nora', email: 'nora@example.dz', phone: '0710000002', password: PW, roles: ['confirmation', 'suivi'], plans: [{ task: 'confirmation', planId: conf.id }, { task: 'suivi', planId: suivi.id }] });
     const sami = await rpc(chief, 'users.create', { name: 'Sami', email: 'sami@example.dz', phone: '0710000003', password: PW, roles: ['confirmation'], plans: [{ task: 'confirmation', planId: conf.id }] });
-    const lina = await rpc(chief, 'users.create', { name: 'Lina', email: 'lina@example.dz', phone: '0710000004', password: PW, roles: ['agent_manager'] });
+    // an agent manager has his own confirmation and suivi plans too (the owner, 10 Dec 2026: « agent manager he has thre
+    // plan superviseur of his team and confirmation and suivi for him »); this agency has no Superviseur plan yet
+    const lina = await rpc(chief, 'users.create', { name: 'Lina', email: 'lina@example.dz', phone: '0710000004', password: PW, roles: ['agent_manager'], plans: [{ task: 'confirmation', planId: conf.id }, { task: 'suivi', planId: suivi.id }] });
     await setSetting(chief.db, 'teams', [{ id: 't1', name: 'Équipe Lina', managerId: lina.id, agentIds: [nora.id] }]);
 
     // the seller pays 300 per delivered order and 1 000 a month
@@ -90,7 +92,8 @@ test('caisse agence: prices − fees = profit, per seller, product, agent and te
     assert.deepEqual([lc.admin, lc.totals.price, lc.totals.profit, lc.totals.fees], [false, 0, 0, 150]);
     assert.ok(lc.by.agent.every((x: any) => x.price === 0 && x.profit === 0));
     assert.deepEqual(lc.by.agent.map((x: any) => x.name), ['Nora']);
-    assert.deepEqual(lc.choices.agents.map((x: any) => x.name), ['Nora']);
+    // the choices: herself (she has her own plans) and her team, never Sami of another team
+    assert.deepEqual(lc.choices.agents.map((x: any) => x.name), ['Lina', 'Nora']);
     // a plain agent: « Mes gains », not this page
     const me = await as(agency, 'nora@example.dz');
     await assert.rejects(rpc(me, 'agency.caisse', { month }), /refus|Mes gains/i);

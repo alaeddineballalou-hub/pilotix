@@ -6,7 +6,7 @@
 // - The store's own team works on the orders no agency handles; its administrators see every order, its managers too —
 //   but their order lists (Commandes › Toutes les commandes, Livré, Annulé) show their team's orders (teamListSql).
 // - A partner's own space (its team, prices, sellers, payments) answers only the partner's own actions.
-import { isShopManager, isShopOwner } from '@pilotix/shared';
+import { isShopManager, isShopOwner, jobSuiviOnly } from '@pilotix/shared';
 import { AgencySellerWork, normalizePhone } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx, forbidden, hasRole } from '../rpc';
@@ -120,8 +120,9 @@ export function queueSql(ctx: Ctx, queue: Queue, alias = 'o', opts: { free?: boo
 /**
  * The queue the Suivi page reads: a suivi agent the alerts given to him, anyone else the alerts of the orders he
  * confirms (an agent manager his team's and the free ones, the owner every one). The menu's Suivi number uses it too.
+ * An agent manager keeps his manager's queue with the Suivi his job brings (shared › jobSuiviOnly).
  */
-export const suiviQueue = (ctx: Ctx) => (hasRole(ctx.session, 'suivi') ? ('follow' as const) : ('suivi_conf' as const));
+export const suiviQueue = (ctx: Ctx) => (hasRole(ctx.session, 'suivi') && !jobSuiviOnly(ctx.session) ? ('follow' as const) : ('suivi_conf' as const));
 
 /**
  * Who sees which orders in Confirmation:
@@ -139,9 +140,10 @@ export function confSeeSql(ctx: Ctx, alias = 'o', suivi = false): string {
   // 2026: « admin gives to the chef, the chef gives to his team »)
   // (its agent, or its agent manager's box: an order waiting « à donner » with him or a chef under him — the owner,
   // 10 Dec 2026: two assignments)
-  // (Suivi: an alert waiting in his Suivi box, or a chef's under him, too — whoever confirmed it)
+  // (Suivi: an alert waiting in his Suivi box, or a chef's under him, too — whoever confirmed it; and an alert given to
+  // him to work himself — the owner, 10 Dec 2026: « so he cann assign order to himself »)
   if (ctx.session.roles.includes('agent_manager'))
-    return `(${suivi ? `${alias}.agent_id IS NULL OR ${alias}.follow_manager_id = ${me} OR ${alias}.follow_manager_id IN ${underSql(me)} OR ` : ''}${alias}.agent_id = ${me} OR ${alias}.agent_id IN ${underSql(me)} OR ${alias}.conf_manager_id = ${me} OR ${alias}.conf_manager_id IN ${underSql(me)})`;
+    return `(${suivi ? `${alias}.agent_id IS NULL OR ${alias}.follow_manager_id = ${me} OR ${alias}.follow_manager_id IN ${underSql(me)} OR ${alias}.follow_agent_id = ${me} OR ` : ''}${alias}.agent_id = ${me} OR ${alias}.agent_id IN ${underSql(me)} OR ${alias}.conf_manager_id = ${me} OR ${alias}.conf_manager_id IN ${underSql(me)})`;
   return `${alias}.agent_id = ${me}`;
 }
 

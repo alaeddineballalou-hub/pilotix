@@ -2,7 +2,6 @@
 // sets the one Pilotix role the server checks for them (AGENCY_JOB_ROLE). The job itself is kept in the agency's
 // `agencyJobs` setting (profile id → job); a person saved before jobs existed reads as the job of their role.
 import {
-  AGENCY_JOB_ROLE,
   AGENCY_JOBS,
   AGENCY_JOBS_SOON,
   type AgencyJob,
@@ -14,6 +13,7 @@ import {
   ONE_CLIENT_JOBS,
   ONE_PERSON_JOBS,
   type Role,
+  rolesOfJob,
 } from '@pilotix/shared';
 import { z } from 'zod';
 import type { Db } from '../db';
@@ -47,9 +47,12 @@ async function changeSetup(ctx: Ctx, change: (s: AgencyJobSetup, tx: Db) => Prom
 /** Who reads the agency's jobs: its administrators, its chefs (Directeur, Client manager, Superviseur), who manages accounts. */
 const readsJobs = (ctx: Ctx) => ctx.session.isAdmin || ctx.session.roles.includes('agent_manager') || !!ctx.session.canManageUsers;
 
-/** This person's job: the one saved, else the one their role reads as (null: an administrator). */
+/**
+ * This person's job: the one saved, else the one their role reads as. An administrator has none, unless he named
+ * himself the Directeur (the owner, 10 Dec 2026: « why i can not put myself as directeur »; agency.jobs.meDirecteur).
+ */
 export const jobOf = (setup: AgencyJobSetup, id: number, roles: readonly string[]): AgencyJob | null =>
-  roles.includes('admin') ? null : (setup.people[String(id)] ?? jobFromRoles(roles));
+  roles.includes('admin') ? (setup.people[String(id)] === 'directeur' ? 'directeur' : null) : (setup.people[String(id)] ?? jobFromRoles(roles));
 
 const isAgency = (ctx: Ctx) => ctx.shop?.kind === 'agency';
 
@@ -64,6 +67,7 @@ export async function rolesForJob(
   sellers: readonly { store: number }[] | null | undefined,
   had: readonly { store: number }[] | null | undefined,
   person?: { id: number; roles: readonly string[] },
+  sent?: readonly string[],
 ): Promise<Role[]> {
   if (!isAgency(ctx)) throw bad('Les postes sont ceux d’une agence de confirmation');
   const setup = await jobSetup(ctx.db);
@@ -81,7 +85,8 @@ export async function rolesForJob(
     const s = sellers !== undefined ? sellers : had;
     if (!s || s.length !== 1) throw bad('Un Client manager travaille pour un seul client : choisissez-en exactement un');
   }
-  return [AGENCY_JOB_ROLE[job]];
+  // its « Fait aussi » role when the form sends it (shared rolesOfJob: confirmation ↔ suivi)
+  return rolesOfJob(job, sent ?? []);
 }
 
 /** A person's clients changed without a new job: a Client manager still works for exactly one client. */
@@ -144,6 +149,35 @@ export const agencyJobProcs = {
       count[j] += 1;
     }
     return { off: setup.off, soon: [...AGENCY_JOBS_SOON], people, count };
+  }),
+
+  /**
+   * The agency's administrator names himself the Directeur, or stops being it (the owner, 10 Dec 2026: « why i can not
+   * put myself as directeur »). His roles never change (he keeps every right); only his job is written, so Paie asks
+   * for his Directeur plan. One Directeur per agency; when he stops, his Directeur plan stops too.
+   */
+  'agency.jobs.meDirecteur': proc([], z.object({ on: z.boolean() }), async (ctx, i) => {
+    if (!isAgency(ctx)) throw forbidden('Les postes sont ceux d’une agence de confirmation');
+    if (!ctx.session.isAdmin) throw forbidden('Seul l’administrateur de l’agence se nomme lui-même Directeur');
+    const me = ctx.session.profile.id;
+    const k = String(me);
+    await changeSetup(ctx, async (setup, tx) => {
+      if (!i.on) {
+        if (setup.people[k] !== 'directeur') return null;
+        delete setup.people[k];
+        return setup;
+      }
+      if (setup.people[k] === 'directeur') return null;
+      if (!jobIsOpen(setup, 'directeur')) throw bad('Le poste Directeur est désactivé dans votre agence (Équipe › Rôles)');
+      const rows = await tx.query('SELECT id, name, roles FROM profiles WHERE active AND archived_at IS NULL');
+      const other = (rows as any[]).find((r) => num(r.id) !== me && jobOf(setup, num(r.id), (r.roles ?? []) as string[]) === 'directeur');
+      if (other) throw bad(`Votre agence a déjà un Directeur (${String(other.name ?? '')}) : un seul Directeur par agence`);
+      setup.people[k] = 'directeur';
+      return setup;
+    });
+    // (pay.ts reads this module: loaded when needed)
+    if (!i.on) await (await import('./pay')).stopJobPlans(ctx, me);
+    return { on: i.on };
   }),
 
   /** Équipe › Rôles: the agency's administrator turns a job on or off (off: once nobody active holds it). */

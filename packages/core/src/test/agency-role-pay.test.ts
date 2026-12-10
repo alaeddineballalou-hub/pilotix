@@ -28,8 +28,9 @@ async function as(t: Tenancy, shopId: number, email: string, password: string, n
 test('pay jobs: an agency person is paid for their job; a store never gets the agency-only jobs', () => {
   assert.deepEqual(payTasksIn('agency', ['agent_manager'], false, 'directeur'), ['directeur']);
   assert.deepEqual(payTasksIn('agency', ['agent_manager'], false, 'client_manager'), ['client_manager']);
-  assert.deepEqual(payTasksIn('agency', ['agent_manager'], false, 'superviseur'), ['superviseur']);
-  assert.deepEqual(payTasksIn('agency', ['agent_manager'], true, 'superviseur'), ['confirmation', 'superviseur'], 'a Superviseur may confirm too');
+  // the agent manager's three plans (the owner, 10 Dec 2026: « agent manager he has thre plan »)
+  assert.deepEqual(payTasksIn('agency', ['agent_manager'], false, 'superviseur'), ['superviseur', 'confirmation', 'suivi']);
+  assert.deepEqual(payTasksIn('agency', ['agent_manager'], true, 'superviseur'), ['superviseur', 'confirmation', 'suivi'], 'all three asked for');
   assert.deepEqual(payTasksIn('agency', ['sav'], false, 'reclamation'), ['reclamation']);
   assert.deepEqual(payTasksIn('agency', ['confirmation'], false, 'cold_calls'), [], 'Bientôt: no pay yet');
   // no job saved: as before (confirmation and suivi)
@@ -106,7 +107,8 @@ test('pay jobs: one plan made for each open job, the Directeur, Client manager, 
     await assert.rejects(rpc(chief, 'users.create', { phone: tph(), name: 'Sans', email: 'sans@closer.dz', password: PW, roles: ['confirmation'], job: 'directeur' }), /plan de paie : Directeur/);
     const dir = await made('Yacine', 'directeur', 'directeur');
     const cm = await made('Sofiane', 'client_manager', 'client_manager', { sellers: [{ store: stores[0], products: null }] });
-    const sup = await made('Riad', 'superviseur', 'superviseur');
+    // (an agent manager: his three plans, 10 Dec 2026)
+    const sup = (await rpc(chief, 'users.create', { phone: tph(), name: 'Riad', email: 'riad@closer.dz', password: PW, roles: ['agent_manager'], job: 'superviseur', plans: ['superviseur', 'confirmation', 'suivi'].map((task) => ({ task, planId: byTask.get(task).id })) })) as { id: number };
     const nora = await made('Nora', 'confirmation', 'confirmation');
     const sav = await made('Leila', 'sav', 'sav');
     await rpc(chief, 'teams.place', { id: nora.id, boss: sup.id, people: null });

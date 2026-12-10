@@ -72,3 +72,12 @@
 .agx-org-toggle { border-style: solid; }
 .agx-org-loose { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .agx-org-loose-list { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* « Fait aussi » under the « Poste » field (JobAlso): the other job he does too */
+.agx-also { display: flex; align-items: flex-start; gap: 10px; margin: -2px 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--raise, var(--surface)); border: 1px solid var(--line); cursor: pointer; }
+.agx-also input { margin-top: 3px; width: 18px; height: 18px; flex: none; accent-color: var(--c-accent-2, #F28B1E); }
+.agx-also span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.agx-also b { font-size: 14px; font-weight: 600; }
+.agx-also small { font-size: 12.5px; color: var(--muted, #6F7C88); }
+/* the pyramid's buttons when it has no Directeur: « Je suis le Directeur » and « Ajouter un Directeur » */
+.agx-pyr-acts { display: inline-flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }

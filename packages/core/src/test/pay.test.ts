@@ -39,7 +39,8 @@ test('pay days: every 15 days, every month, every week, chosen days — periods 
 
 test('the jobs that need a plan; a plan in 5 price steps; the real upsell (services never count)', () => {
   assert.deepEqual(payTasksOf(['confirmation']), ['confirmation']);
-  assert.deepEqual(payTasksOf(['agent_manager', 'suivi']), ['superviseur', 'suivi']);
+  // an agent manager: his team and his own confirmation and suivi (the owner, 10 Dec 2026: « agent manager he has thre plan »)
+  assert.deepEqual(payTasksOf(['agent_manager', 'suivi']), ['superviseur', 'confirmation', 'suivi']);
   assert.deepEqual(payTasksOf(['admin', 'confirmation']), []);
   assert.deepEqual(payTasksOf(['vendeur']), []);
   assert.deepEqual(payTasksOf(['livreur']), []);
