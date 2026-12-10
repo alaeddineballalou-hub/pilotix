@@ -357,7 +357,8 @@
         "superviseur": "Agent managers",
         "client_manager": "Client managers",
         "directeur": "Director’s salary"
-      }
+      },
+      "paidNet": "This month is already paid: the Director’s share was counted on a result of {{v}}. The figures moved since; his share did not."
     },
     "share": {
       "title": "Director’s share · {{name}}",
@@ -367,7 +368,8 @@
       "paid": "Paid with his pay.",
       "zero": "No share this month: no profit.",
       "none": "No plan has a share of the profit. For the Director, choose “Fixed + % profit” in Templates.",
-      "open": "Open Templates"
+      "open": "Open Templates",
+      "notYet": "No share this month: the Director’s plan with a profit share counts from its first whole month."
     }
   }
 }

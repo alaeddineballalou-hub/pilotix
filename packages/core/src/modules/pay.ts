@@ -241,7 +241,7 @@ const ITEMS = `(SELECT jsonb_agg(jsonb_build_object('p', i.product_id, 'v', i.va
    FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id) AS items`;
 
 /** Everything a person earned in [from, to), job by job, under the plans in force at each event. */
-export async function payRows(db: Db, personId: number, terms: PayTerm[], from: number, to: number, opts: { profit?: boolean } = {}): Promise<PayRow[]> {
+export async function payRows(db: Db, personId: number, terms: PayTerm[], from: number, to: number, opts: { profit?: boolean; now?: number } = {}): Promise<PayRow[]> {
   const F = new Date(from).toISOString();
   const T = new Date(to).toISOString();
   const tasks = new Set(terms.map((t) => t.task));
@@ -429,9 +429,10 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
         rows.push({ kind: 'salary', task, orderId: null, ref: null, product: '', price: 0, qty: 0, ordered: 0, extra: 0, at: new Date(m).toISOString(), event: 'month', step: null, base: Math.round(tm.config!.monthly), upsell: 0, amount: Math.round(tm.config!.monthly), agent: null, plan: tm.name });
     }
   }
-  // an agency Directeur's share of the month before's net profit, on the 1st of each month (agencyprofit.ts); never
-  // when the net profit itself is being counted (`profit: false`: the team's pay, his salary in it, not his share)
-  if (opts.profit !== false && tasks.has('directeur') && SPACE.has(db)) rows.push(...(await profitRows(db, personId, terms, from, to)));
+  // an agency Directeur's share of the month before's net profit, on the 1st of each month once that month is over
+  // (agencyprofit.ts; `now`: the caller's clock); never when the net profit itself is being counted (`profit: false`:
+  // the team's pay, his salary in it, not his share)
+  if (opts.profit !== false && tasks.has('directeur') && SPACE.has(db)) rows.push(...(await profitRows(db, personId, terms, from, to, opts.now ?? Date.now())));
   return rows.sort((a, b) => b.at.localeCompare(a.at));
 }
 
@@ -528,7 +529,7 @@ export async function payLedger(db: Db, personId: number, now: number) {
   const start = Math.min(...terms.map((t) => t.at));
   const pays = live.filter((p) => p.kind === 'pay');
   const paidUntil = Math.max(start, ...pays.map((p) => Date.parse(p.to!)));
-  const rows = await payRows(db, personId, terms, paidUntil, current.to);
+  const rows = await payRows(db, personId, terms, paidUntil, current.to, { now });
   const acomptes = live.filter((p) => p.kind === 'acompte' && Date.parse(p.paidAt) >= paidUntil);
   const acompteIn = (a: number, b: number) => acomptes.filter((p) => Date.parse(p.paidAt) >= a && Date.parse(p.paidAt) < b).reduce((s, p) => s + p.amount, 0);
   const periods: PayPeriodSum[] = [];
@@ -835,7 +836,7 @@ export const payProcs = {
     const pid = i.personId ?? me(ctx);
     if (pid !== me(ctx) && !ctx.session.isAdmin) throw forbidden('Vous ne voyez que votre propre paie');
     const terms = (await termsOf(ctx.db, [pid])).get(pid) ?? [];
-    return payRows(ctx.db, pid, terms, Date.parse(i.from), Date.parse(i.to));
+    return payRows(ctx.db, pid, terms, Date.parse(i.from), Date.parse(i.to), { now: ctx.now() });
   }),
 
   /** Asks an acompte (never more than the room left). */

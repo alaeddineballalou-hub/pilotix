@@ -357,7 +357,8 @@
         "superviseur": "Agent managers",
         "client_manager": "Client managers",
         "directeur": "Salaire du Directeur"
-      }
+      },
+      "paidNet": "Ce mois est déjà payé : la part du Directeur a été comptée sur un résultat de {{v}}. Les chiffres ont bougé depuis ; sa part, non."
     },
     "share": {
       "title": "Part du Directeur · {{name}}",
@@ -367,7 +368,8 @@
       "paid": "Payée avec sa paie.",
       "zero": "Pas de part ce mois-ci : pas de bénéfice.",
       "none": "Aucun plan n’a une part du bénéfice. Pour le Directeur, choisissez « Fixe + % bénéfice » dans Modèles.",
-      "open": "Ouvrir Modèles"
+      "open": "Ouvrir Modèles",
+      "notYet": "Pas de part ce mois-ci : le plan du Directeur avec une part du bénéfice compte à partir de son premier mois entier."
     }
   }
 }

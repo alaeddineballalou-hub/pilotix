@@ -248,6 +248,7 @@ function NetCard({ net }: { net: Net }) {
         </li>
       </ul>
       {result < 0 && <p className="agx-note warn">{L('lossNote', { v: da(-result) })}</p>}
+      {net.paidNet !== null && <p className="agx-note">{L('paidNet', { v: signed(net.paidNet) })}</p>}
       {net.shares.length ? (
         net.shares.map((s) => (
           <div key={s.id} className={`pch-share${s.amount > 0 ? '' : ' zero'}`}>
@@ -259,6 +260,8 @@ function NetCard({ net }: { net: Net }) {
             <b className="num ltr pch-share-v">{da(s.amount)}</b>
           </div>
         ))
+      ) : net.planned ? (
+        <p className="agx-note pch-noshare">{S('notYet')}</p>
       ) : (
         <div className="agx-note pch-noshare">
           <span>{S('none')}</span>

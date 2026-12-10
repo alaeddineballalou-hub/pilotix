@@ -359,7 +359,7 @@ async function moneyOf(ctx: Ctx, month: string) {
   let commissions = 0;
   let salaries = 0;
   for (const p of people) {
-    const rows = await payRows(ctx.db, p.id, terms.get(p.id) ?? [], Date.parse(from), Math.min(Date.parse(to), now));
+    const rows = await payRows(ctx.db, p.id, terms.get(p.id) ?? [], Date.parse(from), Math.min(Date.parse(to), now), { now });
     const orders = new Set<string>();
     let com = 0;
     let sal = 0;

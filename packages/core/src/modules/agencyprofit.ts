@@ -10,12 +10,15 @@
 //   He said the agency's people are paid from Paie et tarifs (10 Dec), so that page's pay is the one counted.
 // - A loss is carried (his choice, 9 Dec): the Directeur's % applies only to the profit above the best total reached
 //   since his share started (a high-water mark), so a month in loss is made up before he gets his % again.
-// - His share of month M is a pay line on the 1st of M+1 (pay.ts › payRows, kind 'profit'), next to his salary.
-// - Once a pay holding that line is paid, month M's charges are locked (the share would change after it was paid).
+// - His share starts with the first month his plan covers whole (a plan given on the 20th: from the next month; the
+//   salaries follow the same rule), and of month M is a pay line on the 1st of M+1 (pay.ts › payRows, kind 'profit'),
+//   next to his salary — only once month M is over (a weekly pay never shows a share of a month still running).
+// - Once a pay holding that line is paid, month M's charges are locked and its net is kept as it was then
+//   (settings › agencyProfitNets): the months after it carry on from it, and are the only ones counted again.
 import { PLAN_LIMITS } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
-import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
+import { AppError, bad, Ctx, forbidden, notFound, proc, takeActionLocks } from '../rpc';
 import { jobSetup } from './agencyjobs';
 import { needSellerAdmin } from './managementplans';
 import { agencySpaceOf, payRows, PayRow, PayTerm, paySpace, termAt, termsOf } from './pay';
@@ -129,20 +132,69 @@ export interface ShareMonth {
   plan: string | null;
 }
 
+/** The first month a plan starting at `start` covers whole (a start at 00:00 on the 1st: that month). */
+const firstWholeMonth = (start: number) => {
+  const m = monthOf(start);
+  return Date.parse(period(m).from) < start ? nextMonth(m) : m;
+};
+
 /**
- * One person's share, month by month, from the first month his plan had a share of the profit to `last`: the
- * month's net, the loss carried into it, the part his % applies to, his % and his share (rounded to the dinar).
- * `memo` keeps each month's net for the rest of the call.
+ * Who has (or had) a share of the profit: their pays (not cancelled) say which months' shares are paid. Returns, for a
+ * month, the id of the pay holding its share's line (the 1st of the month after it), or null: not paid yet.
+ */
+async function paidMonths(db: Db): Promise<(month: string) => number | null> {
+  const pays = (
+    await db.query(
+      `SELECT pp.id, pp.period_from, pp.period_to FROM pay_payments pp
+        WHERE pp.kind = 'pay' AND pp.status <> 'cancelled'
+          AND pp.profile_id IN (SELECT t.profile_id FROM pay_plan_terms t WHERE t.task = 'directeur' AND COALESCE((t.configuration->>'profitRate')::numeric, 0) > 0)
+        ORDER BY pp.id`,
+    )
+  ).map((r: any) => ({ id: num(r.id), from: Date.parse(iso(r.period_from)), to: Date.parse(iso(r.period_to)) }));
+  return (month) => {
+    const at = Date.parse(period(month).to);
+    return pays.find((p) => p.from <= at && at < p.to)?.id ?? null;
+  };
+}
+
+/** The nets kept when their month's share was paid: month → { net, pay: the id of that pay }. */
+const KEPT = 'agencyProfitNets';
+async function keptNets(db: Db): Promise<Record<string, { net: number; pay: number }>> {
+  const v = (await db.query('SELECT value FROM settings WHERE key = $1', [KEPT]))[0]?.value;
+  const o = typeof v === 'string' ? JSON.parse(v) : v;
+  return o && typeof o === 'object' ? o : {};
+}
+async function keepNet(db: Db, month: string, net: number, pay: number) {
+  await db.query(`INSERT INTO settings (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = settings.value || EXCLUDED.value, updated_at = now()`, [
+    KEPT,
+    JSON.stringify({ [month]: { net, pay } }),
+  ]);
+}
+
+/**
+ * One person's share, month by month, from the first month his plan covered whole with a share of the profit to `last`:
+ * the month's net, the loss carried into it, the part his % applies to, his % and his share (rounded to the dinar).
+ * A month whose share was paid counts with the net kept then (no recount); `memo` keeps each month's net for the call.
  */
 export async function profitShares(db: Db, terms: PayTerm[], last: string, now: number, memo = new Map<string, Promise<NetMonth>>()): Promise<ShareMonth[]> {
   const starts = terms.filter((t) => t.task === 'directeur' && (t.config?.profitRate ?? 0) > 0).map((t) => t.at);
   if (!starts.length) return [];
+  const paidBy = await paidMonths(db);
+  const kept = await keptNets(db);
   const out: ShareMonth[] = [];
   let cum = 0;
   let best = 0;
-  for (let m = monthOf(Math.min(...starts)); m <= last; m = nextMonth(m)) {
-    if (!memo.has(m)) memo.set(m, agencyNet(db, m, now));
-    const net = (await memo.get(m)!).net;
+  for (let m = firstWholeMonth(Math.min(...starts)); m <= last; m = nextMonth(m)) {
+    const pay = paidBy(m);
+    const k = kept[m];
+    let net: number;
+    if (pay !== null && k && k.pay === pay && Number.isFinite(k.net)) net = k.net;
+    else {
+      if (!memo.has(m)) memo.set(m, agencyNet(db, m, now));
+      net = (await memo.get(m)!).net;
+      // its share is paid now: its net stays as it is, for the months after it
+      if (pay !== null && Date.parse(period(m).to) <= now) await keepNet(db, m, net, pay);
+    }
     const carried = best - cum;
     cum += net;
     const base = Math.max(0, cum - best);
@@ -155,13 +207,13 @@ export async function profitShares(db: Db, terms: PayTerm[], last: string, now: 
 }
 
 /**
- * pay.ts › payRows: a Directeur's share lines in [from, to) — on the 1st of each month, the share of the month before.
- * The month before has ended by then, so it is counted whole.
+ * pay.ts › payRows: a Directeur's share lines in [from, to) — on the 1st of each month, the share of the month before,
+ * once that month is over (`now`: a pay period reaching past the coming 1st never shows a share of a month still running).
  */
-export async function profitRows(db: Db, personId: number, terms: PayTerm[], from: number, to: number): Promise<PayRow[]> {
+export async function profitRows(db: Db, personId: number, terms: PayTerm[], from: number, to: number, now: number): Promise<PayRow[]> {
   if (!terms.some((t) => t.task === 'directeur' && (t.config?.profitRate ?? 0) > 0)) return [];
   const firsts: number[] = [];
-  for (let m = Date.parse(period(monthOf(from)).from); m < to; m = Date.parse(period(nextMonth(monthOf(m))).from)) if (m >= from) firsts.push(m);
+  for (let m = Date.parse(period(monthOf(from)).from); m < to && m <= now; m = Date.parse(period(nextMonth(monthOf(m))).from)) if (m >= from) firsts.push(m);
   if (!firsts.length) return [];
   const last = monthOf(firsts[firsts.length - 1] - 1);
   const shares = new Map((await profitShares(db, terms, last, firsts[firsts.length - 1])).map((s) => [s.month, s]));
@@ -186,16 +238,22 @@ async function sharers(db: Db): Promise<{ id: number; name: string }[]> {
 
 /** Month M's charges are locked once a pay holding a sharer's line of M (the 1st of M+1) is paid. */
 async function monthLocked(db: Db, month: string): Promise<boolean> {
-  const at = period(month).to;
-  return (
-    await db.query(
-      `SELECT 1 FROM pay_payments pp
-        WHERE pp.kind = 'pay' AND pp.status <> 'cancelled' AND pp.period_from <= $1 AND $1 < pp.period_to
-          AND pp.profile_id IN (SELECT t.profile_id FROM pay_plan_terms t WHERE t.task = 'directeur' AND COALESCE((t.configuration->>'profitRate')::numeric, 0) > 0)
-        LIMIT 1`,
-      [at],
-    )
-  ).length > 0;
+  return (await paidMonths(db))(month) !== null;
+}
+
+/**
+ * A charge changes a Directeur's share: never while one of his pays is being made (pay.pay holds « pay:<his id> »), so a
+ * charge never lands on a month whose share is being paid.
+ */
+async function whileNoSharerPaid<T>(ctx: Ctx, fn: () => Promise<T>): Promise<T> {
+  const keys = (await sharers(ctx.db)).map((p) => `pay:${p.id}`);
+  const lock = await takeActionLocks(ctx.db, keys, ctx.session.profile.id || null);
+  try {
+    if (lock.taken.size < keys.length) throw new AppError('conflict', 'Un paiement du Directeur est en cours, réessayez dans un instant');
+    return await fn();
+  } finally {
+    await lock.release();
+  }
 }
 
 /** An agency's admin, or a person he chose for the pay (Paie et tarifs). */
@@ -221,7 +279,12 @@ export const agencyProfitProcs = {
       const s = (await profitShares(ctx.db, terms.get(p.id) ?? [], i.month, now, memo)).find((x) => x.month === i.month);
       if (s && s.rate > 0) shares.push({ id: p.id, name: p.name, rate: s.rate, carried: s.carried, base: s.base, amount: s.amount });
     }
-    return { ...net, current: monthOf(now), running: i.month === monthOf(now), locked: await monthLocked(ctx.db, i.month), shares };
+    // a month whose share is paid: the net kept then, when the month's numbers moved since (a late change)
+    const pay = (await paidMonths(ctx.db))(i.month);
+    const kept = pay === null ? undefined : (await keptNets(ctx.db))[i.month];
+    const paidNet = kept && kept.pay === pay && kept.net !== net.net ? kept.net : null;
+    // `planned`: someone has a plan with a share (a month before it began shows none)
+    return { ...net, current: monthOf(now), running: i.month === monthOf(now), locked: pay !== null, paidNet, planned: people.length > 0, shares };
   }),
   /** Add a charge of a month (rent, internet, phone credit…). */
   'management.chargeAdd': proc(
@@ -230,22 +293,26 @@ export const agencyProfitProcs = {
     async (ctx, i) => {
       await here(ctx);
       if (i.month > monthOf(ctx.now())) throw bad('Ce mois n’a pas encore commencé');
-      return ctx.db.tx(async (db) => {
-        if (await monthLocked(db, i.month)) throw bad('La paie du Directeur pour ce mois est déjà payée : ses charges ne changent plus');
-        const r = (await db.query('INSERT INTO agency_charges (month, label, amount, note, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id', [i.month, i.label, i.amount, i.note || null, ctx.session.profile.id]))[0];
-        return { id: num(r.id) };
-      });
+      return whileNoSharerPaid(ctx, () =>
+        ctx.db.tx(async (db) => {
+          if (await monthLocked(db, i.month)) throw bad('La paie du Directeur pour ce mois est déjà payée : ses charges ne changent plus');
+          const r = (await db.query('INSERT INTO agency_charges (month, label, amount, note, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id', [i.month, i.label, i.amount, i.note || null, ctx.session.profile.id]))[0];
+          return { id: num(r.id) };
+        }),
+      );
     },
   ),
   /** Remove a charge (its month not locked). */
   'management.chargeDelete': proc(null, z.object({ id: Id }), async (ctx, i) => {
     await here(ctx);
-    return ctx.db.tx(async (db) => {
-      const c = (await db.query('SELECT month FROM agency_charges WHERE id = $1 FOR UPDATE', [i.id]))[0];
-      if (!c) throw notFound('Charge introuvable');
-      if (await monthLocked(db, String(c.month))) throw bad('La paie du Directeur pour ce mois est déjà payée : ses charges ne changent plus');
-      await db.query('DELETE FROM agency_charges WHERE id = $1', [i.id]);
-      return { ok: true };
-    });
+    return whileNoSharerPaid(ctx, () =>
+      ctx.db.tx(async (db) => {
+        const c = (await db.query('SELECT month FROM agency_charges WHERE id = $1 FOR UPDATE', [i.id]))[0];
+        if (!c) throw notFound('Charge introuvable');
+        if (await monthLocked(db, String(c.month))) throw bad('La paie du Directeur pour ce mois est déjà payée : ses charges ne changent plus');
+        await db.query('DELETE FROM agency_charges WHERE id = $1', [i.id]);
+        return { ok: true };
+      }),
+    );
   }),
 };
