@@ -1169,6 +1169,8 @@ function Toolbar(p: {
   const none = nSel === 0;
   const tip = t('confirmation.tb.tipNone');
   const tipOne = t('confirmation.tb.tipOne');
+  // the admin with managers gives to them or to his agency only (the owner, 10 Dec 2026): the agency joins that menu
+  const agencyUp = !p.agents.length && !!p.managers?.length;
   // the bar measures itself: when the labels don't fit on one line, the small buttons become icons
   const barRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -1185,7 +1187,7 @@ function Toolbar(p: {
     ro.observe(el);
     return () => ro.disconnect();
   // (the menus' people come later: the bar measures itself again then — « Assigner un manager » can make it wrap)
-  }, [nSel, p.manager, !!p.onDelete, p.managers?.length ?? 0, p.agents.length]);
+  }, [nSel, p.manager, !!p.onDelete, p.managers?.length ?? 0, p.agents.length, p.agencies?.length ?? 0]);
   return (
     <div ref={barRef} className="qacts" role="toolbar" aria-label={t('confirmation.tb.label')}>
       <span className={`qa-info ${nSel ? 'on' : ''}`}>
@@ -1208,19 +1210,25 @@ function Toolbar(p: {
               disabled={none}
               value=""
               onChange={(e) => {
-                const v = Number(e.target.value);
+                const raw = e.target.value;
+                if (raw.startsWith('a')) {
+                  const ag = Number(raw.slice(1));
+                  if (ag) p.onGiveAgency?.(p.rows, ag);
+                  return;
+                }
+                const v = Number(raw);
                 if (v) p.onManager?.(p.rows, v);
               }}
             >
               <option value="" hidden>
                 {t('confirmation.tb.assignManager')}
               </option>
-              <AssignOptions to={{ agencies: [], agents: p.managers }} />
+              <AssignOptions to={{ agencies: agencyUp ? p.agencies ?? [] : [], agents: p.managers }} peopleGroup={t('confirmation.tb.managerGroup')} />
             </select>
           </label>
         )}
         {/* (none for the admin when the team has managers: they give to their agents) */}
-        {p.manager && (p.agents.length > 0 || !!p.agencies?.length) && (
+        {p.manager && (p.agents.length > 0 || (!agencyUp && !!p.agencies?.length)) && (
           <label className={`btn small qa-btn qa-wrap ${none ? 'is-dis' : ''}`} title={none ? tip : t('confirmation.tb.assign')}>
             <span className="qa-ic">
               <Icon name="userplus" />
