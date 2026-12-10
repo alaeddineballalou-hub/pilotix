@@ -30,7 +30,7 @@ import { bad, Ctx, forbidden, hasRole, notFound, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { feeWilayaSql } from '../newwilayas';
 import { getRaw, setRaw } from './admin';
-import { leadOf } from './leadkind';
+import { attackOf, leadOf } from './leadkind';
 import { knownKg, ruleFee, swapFeeSql, weightRuleOf, type WeightRule } from './courierfees';
 import { checkRules } from './pilotchecks';
 import { adDaySpend, productShares } from './adlinks';
@@ -303,13 +303,13 @@ export async function ordersOf(db: Db, productIds: number[], from: string, to: s
  * of « Leads », but a bad lead for « Qualité » (the owner, 10 Dec 2026: « yes », doublons count as bad, as in
  * Confirmation › Statistiques). With `g`: the group page an order came from.
  */
-export async function dupsOf(db: Db, productIds: number[], from: string, to: string): Promise<{ product_id: number; g: string | null }[]> {
+export async function dupsOf(db: Db, productIds: number[], from: string, to: string): Promise<{ id: number; product_id: number; g: string | null; ref: string | null; created_at: string }[]> {
   if (!productIds.length) return [];
   return db.query(
     `WITH firsts AS (
        SELECT DISTINCT ON (i.order_id) i.order_id, i.product_id FROM order_items i ORDER BY i.order_id, i.is_upsell, i.id
      )
-     SELECT f.product_id, o.utm->>'g' AS g
+     SELECT o.id, f.product_id, o.utm->>'g' AS g, o.ref, o.created_at
      FROM sales o JOIN firsts f ON f.order_id = o.id
      WHERE f.product_id = ANY($1) AND o.created_at >= $2 AND o.created_at < $3 AND o.conf_status = 'duplicate'`,
     [productIds, dayStart(from), dayStart(addDays(to, 1))],
@@ -534,6 +534,9 @@ const Period = z.object({
 });
 const AccountPick = z.string().regex(/^(all|(act_)?\d{3,25})$/).nullable().optional();
 const ACCOUNT_LABELS_KEY = 'ads_account_labels';
+/** The numbers of « Résultats par produit » that open their list of orders (ads.productOrders), and the list's length. */
+export const LIST_KINDS = ['leads', 'fake', 'confirmed', 'toCall', 'cancelled', 'delivered', 'run', 'returns', 'dup'] as const;
+const LIST_MAX = 200;
 
 async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
   if (i.to < i.from) throw bad('La date de fin est avant la date de début');
@@ -887,6 +890,51 @@ export const adsProcs = {
    * LPV (landing page views ÷ clicks), Conversion (Pilotix's own orders from that ad ÷ landing page views; not Meta's
    * purchases, which count fakes).
    */
+  /**
+   * The orders behind a number of « Résultats par produit » (the owner, 10 Dec 2026: « en cours and annulées and other is
+   * not clickable »): the same orders and the same rule as the number (ordersOf + moneyOf, dupsOf), newest first, at most
+   * LIST_MAX. A fake says which kind (Fake — also « n'a pas commandé » and a competitor —, Faux numéro, Ne répond pas).
+   * The store's owner only: a marketer's numbers are his share of the product, not a list of the shop's orders.
+   */
+  'ads.productOrders': proc(
+    ['marketer'],
+    z.object({ productId: z.number().int().positive(), from: Day, to: Day, accountId: AccountPick, kind: z.enum(LIST_KINDS) }),
+    async (ctx, i) => {
+      const none: { id: number; ref: string; why: 'fake' | 'wrong' | 'noAnswer' | null }[] = [];
+      if (!isOwner(ctx)) return { hidden: true, total: 0, orders: none };
+      // the orders that came through a group's page are the group's, as in overview › fromGroup
+      const { accounts, pick } = await pickAccount(ctx.db, i.accountId);
+      const labeled = (await ctx.db.query('SELECT 1 FROM adsets WHERE account_id IS NOT NULL LIMIT 1')).length > 0;
+      const inAccount = (s: AdsetRow) => pick === null || s.accountId === pick || (!s.accountId && (accounts.length <= 1 || !labeled));
+      const groupIds = [...new Set((await visibleAdsets(ctx)).filter(inAccount).map((s) => s.groupId).filter((g): g is number => g !== null))];
+      const slugs = new Set<string>();
+      if (groupIds.length) {
+        for (const x of await ctx.db.query('SELECT slug FROM landing_groups WHERE id = ANY($1)', [groupIds])) slugs.add(String(x.slug));
+        for (const f of await ctx.db.query('SELECT slug FROM landing_old_slugs WHERE group_id = ANY($1)', [groupIds]).catch(() => [])) slugs.add(String(f.slug));
+      }
+      const mine = (o: any) => !(o.g !== null && o.g !== undefined && slugs.has(String(o.g)));
+      const rows: any[] = (i.kind === 'dup' ? await dupsOf(ctx.db, [i.productId], i.from, i.to) : await ordersOf(ctx.db, [i.productId], i.from, i.to)).filter(mine);
+      const fits = (o: any) => {
+        const lead = leadOf(String(o.conf_status), o.conf_note ?? null);
+        const fs = String(o.follow_status ?? '');
+        if (i.kind === 'fake') return lead === 'attack';
+        if (i.kind === 'confirmed') return lead === 'confirmed';
+        if (i.kind === 'toCall') return lead === 'pending';
+        if (i.kind === 'cancelled') return lead === 'refused';
+        if (i.kind === 'delivered') return fs === 'delivered' || fs === 'exchanged';
+        if (i.kind === 'run') return lead === 'confirmed' && !RUN_DONE.includes(fs);
+        if (i.kind === 'returns') return fs === 'returned' || fs === 'lost';
+        // « leads »: every order of the product; « dup »: the rows are the duplicates already
+        return true;
+      };
+      const list = rows.filter(fits).sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      return {
+        hidden: false,
+        total: list.length,
+        orders: list.slice(0, LIST_MAX).map((o) => ({ id: num(o.id), ref: String(o.ref ?? `#${o.id}`), why: i.kind === 'fake' ? attackOf(String(o.conf_status), o.conf_note ?? null) : null })),
+      };
+    },
+  ),
   'ads.productAds': proc(['marketer'], z.object({ productId: z.number().int().positive(), from: Day, to: Day, accountId: AccountPick }), async (ctx, i) => {
     const acc = (await pickAccount(ctx.db, i.accountId)).pick;
     const sets = new Map((await visibleAdsets(ctx)).filter((s) => !acc || !s.accountId || s.accountId === acc).map((s) => [s.id, s]));

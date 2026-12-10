@@ -264,5 +264,34 @@
   "vMessage": "Message",
   "vMessageTip": "Message ad: it opens a chat, not a page. Conversion = chats that ordered ÷ chats started.",
   "dupCount_one": "{{count}} duplicate",
-  "dupCount_other": "{{count}} duplicates"
+  "dupCount_other": "{{count}} duplicates",
+  "rowVideosTip": "Click to see this product's videos here; click again to close them.",
+  "openProduct": "Open the product's page",
+  "listOwnerOnly": "The list of orders is for the shop's owner.",
+  "listNone": "No orders.",
+  "list": {
+    "leads_one": "{{count}} lead — {{name}}",
+    "leads_other": "{{count}} leads — {{name}}",
+    "fake_one": "{{count}} fake — {{name}}",
+    "fake_other": "{{count}} fakes — {{name}}",
+    "confirmed_one": "{{count}} confirmed — {{name}}",
+    "confirmed_other": "{{count}} confirmed — {{name}}",
+    "toCall_one": "{{count}} ongoing (still to call) — {{name}}",
+    "toCall_other": "{{count}} ongoing (still to call) — {{name}}",
+    "cancelled_one": "{{count}} cancelled — {{name}}",
+    "cancelled_other": "{{count}} cancelled — {{name}}",
+    "delivered_one": "{{count}} delivered — {{name}}",
+    "delivered_other": "{{count}} delivered — {{name}}",
+    "run_one": "{{count}} on the way — {{name}}",
+    "run_other": "{{count}} on the way — {{name}}",
+    "returns_one": "{{count}} return — {{name}}",
+    "returns_other": "{{count}} returns — {{name}}",
+    "dup_one": "{{count}} duplicate — {{name}}",
+    "dup_other": "{{count}} duplicates — {{name}}"
+  },
+  "why": {
+    "fake": "Fake",
+    "wrong": "Wrong number",
+    "noAnswer": "No answer"
+  }
 }

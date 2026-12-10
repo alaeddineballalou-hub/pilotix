@@ -264,5 +264,34 @@
   "vMessage": "Message",
   "vMessageTip": "Pub message : elle ouvre une discussion, pas une page. Conversion = discussions qui ont commandé ÷ discussions entrées.",
   "dupCount_one": "{{count}} doublon",
-  "dupCount_other": "{{count}} doublons"
+  "dupCount_other": "{{count}} doublons",
+  "rowVideosTip": "Cliquez pour voir les vidéos de ce produit ici ; encore une fois pour les fermer.",
+  "openProduct": "Ouvrir la page du produit",
+  "listOwnerOnly": "La liste des commandes est pour le propriétaire de la boutique.",
+  "listNone": "Aucune commande.",
+  "list": {
+    "leads_one": "{{count}} lead — {{name}}",
+    "leads_other": "{{count}} leads — {{name}}",
+    "fake_one": "{{count}} fake — {{name}}",
+    "fake_other": "{{count}} fakes — {{name}}",
+    "confirmed_one": "{{count}} confirmée — {{name}}",
+    "confirmed_other": "{{count}} confirmées — {{name}}",
+    "toCall_one": "{{count}} en cours (encore à appeler) — {{name}}",
+    "toCall_other": "{{count}} en cours (encore à appeler) — {{name}}",
+    "cancelled_one": "{{count}} annulée — {{name}}",
+    "cancelled_other": "{{count}} annulées — {{name}}",
+    "delivered_one": "{{count}} livrée — {{name}}",
+    "delivered_other": "{{count}} livrées — {{name}}",
+    "run_one": "{{count}} en cours de livraison — {{name}}",
+    "run_other": "{{count}} en cours de livraison — {{name}}",
+    "returns_one": "{{count}} retour — {{name}}",
+    "returns_other": "{{count}} retours — {{name}}",
+    "dup_one": "{{count}} doublon — {{name}}",
+    "dup_other": "{{count}} doublons — {{name}}"
+  },
+  "why": {
+    "fake": "Fake",
+    "wrong": "Faux numéro",
+    "noAnswer": "Ne répond pas"
+  }
 }

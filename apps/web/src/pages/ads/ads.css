@@ -141,13 +141,13 @@ html[data-theme='dark'] .lc-stop:focus-visible, html[data-theme='dark'] .lc-in:f
 .ads-connect > span { flex: 1 1 260px; }
 .ads-connect .btn { flex: none; min-height: 40px; }
 /* Résultats par produit (9 Dec 2026): 5 groups, a line before each group, the totals at the end */
-#ads table.ad-prod th, #ads table.ad-prod td { white-space: nowrap; font-size: 13px; padding-inline: 6px; }
-#ads table.ad-prod thead tr:last-child th { white-space: normal; line-height: 1.2; min-width: 52px; vertical-align: bottom; }
+#ads table.ad-prod > * > tr > th, #ads table.ad-prod > * > tr > td { white-space: nowrap; font-size: 13px; padding-inline: 6px; }
+#ads table.ad-prod > thead > tr:last-child > th { white-space: normal; line-height: 1.2; min-width: 52px; vertical-align: bottom; }
 /* the product's name stays in view when the table scrolls sideways */
-#ads table.ad-prod tr > :first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
-#ads table.ad-prod .ad-g { border-inline-start: 1px solid var(--line); }
+#ads table.ad-prod > * > tr:not(.ad-sub) > :first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+#ads table.ad-prod > * > tr > .ad-g { border-inline-start: 1px solid var(--line); }
 #ads table.ad-prod .ad-strong { font-weight: 600; }
-#ads table.ad-prod td.pos { color: var(--ok); }
+#ads table.ad-prod > * > tr > td.pos { color: var(--ok); }
 #ads table.ad-prod tr.ad-grp th { text-align: center; color: var(--ink); font-weight: 600; font-size: 12.5px; border-inline-start: 1px solid var(--line); padding: 6px 8px; }
 #ads table.ad-prod tr.ad-grp th:first-child { border: 0; background: var(--surface); }
 #ads table.ad-prod tr.ad-grp .g1 { background: var(--sky-soft); }
@@ -155,7 +155,7 @@ html[data-theme='dark'] .lc-stop:focus-visible, html[data-theme='dark'] .lc-in:f
 #ads table.ad-prod tr.ad-grp .g3 { background: var(--warn-soft); }
 #ads table.ad-prod tr.ad-grp .g4 { background: var(--coral-soft); }
 #ads table.ad-prod tr.ad-grp .g5 { background: var(--surface); }
-#ads table.ad-prod tfoot td { font-weight: 600; border-top: 2px solid var(--line); }
+#ads table.ad-prod > tfoot > tr > td { font-weight: 600; border-top: 2px solid var(--line); }
 #ads .ad-fake { border: 0; background: var(--coral-soft); color: var(--coral); border-radius: 8px; padding: 2px 9px; font: inherit; font-weight: 600; cursor: pointer; }
 #ads .ad-fakes { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 #ads .ad-fakes-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -173,3 +173,31 @@ html[data-theme='dark'] .lc-stop:focus-visible, html[data-theme='dark'] .lc-in:f
 #ads table.ad-vids td.neg { color: var(--coral); font-weight: 600; }
 #ads .ad-vname { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 #ads .ad-vname .bji { width: 16px; height: 16px; color: var(--muted); flex: none; }
+/* 10 Dec 2026: a product's row opens its videos, or a number's orders, under it (inside the table, kept in view when
+   the table scrolls sideways); every count is a button */
+#ads .ad-prod-wrap { container-type: inline-size; }
+#ads table.ad-prod > tbody > tr.ad-prow { cursor: pointer; }
+#ads table.ad-prod > tbody > tr.ad-prow.open > td { background: var(--sky-soft); }
+#ads table.ad-prod > tbody > tr.ad-sub > td { padding: 0; white-space: normal; background: var(--surface); border-bottom: 2px solid var(--line); }
+#ads .ad-sub-in { position: sticky; inset-inline-start: 0; width: 100cqw; box-sizing: border-box; padding: 10px 12px 14px; }
+#ads .ad-sub-in table.ad-vids { background: var(--card, transparent); }
+#ads .ad-pname { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+#ads .ad-pn { overflow: hidden; text-overflow: ellipsis; }
+#ads .ad-chev { display: inline-flex; color: var(--muted); }
+#ads .ad-chev .bji { width: 14px; height: 14px; transform: rotate(-90deg); transition: transform 0.15s ease; }
+[dir='rtl'] #ads .ad-chev .bji { transform: rotate(90deg); }
+#ads .ad-chev.on .bji, [dir='rtl'] #ads .ad-chev.on .bji { transform: none; }
+#ads .ad-popen { border: 0; background: transparent; padding: 2px; color: var(--muted); cursor: pointer; border-radius: 6px; display: inline-flex; flex: none; }
+#ads .ad-popen:hover { color: var(--ink); background: var(--line); }
+#ads .ad-popen .bji { width: 14px; height: 14px; }
+#ads .ad-numlink { border: 0; background: transparent; padding: 1px 5px; margin: -1px -5px; font: inherit; color: inherit; cursor: pointer; border-radius: 6px; text-decoration: underline dotted; text-underline-offset: 3px; }
+#ads .ad-numlink:hover, #ads .ad-numlink.on { background: var(--sky-soft); color: var(--ink); text-decoration: none; }
+#ads button.ad-cart.ad-numlink { margin: 0 0 0 auto; padding: 0 4px; }
+#ads .ad-fake.on { box-shadow: 0 0 0 2px var(--coral); }
+#ads .ad-list { display: flex; flex-direction: column; gap: 8px; }
+#ads .ad-list-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#ads .ad-list-l { display: flex; flex-wrap: wrap; gap: 6px; }
+#ads .ad-list-l .chip { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+#ads .ad-why { font-size: 11px; font-weight: 600; color: var(--muted); }
+#ads .ad-why.w-fake { color: var(--coral); }
+#ads .ad-why.w-wrong { color: var(--warn); }

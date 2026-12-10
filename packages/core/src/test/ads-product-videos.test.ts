@@ -64,3 +64,33 @@ test('a message ad: LPV « — », conversion = chats that ordered ÷ chats star
   assert.deepEqual([a.messagesWon, a.messages], [1, 4]);
   assert.equal(a.conv, 0.25);
 });
+
+test('a number of « Résultats par produit » opens its orders (the owner, 10 Dec 2026): the same rule as the number', async () => {
+  // a product that is the first product of at least 4 orders, put on a day no other order has
+  const [row] = await db.query(
+    `SELECT pid, array_agg(id ORDER BY id) AS ids FROM (
+       SELECT o.id, (SELECT i.product_id FROM order_items i WHERE i.order_id = o.id ORDER BY i.is_upsell, i.id LIMIT 1) AS pid FROM orders o
+     ) x WHERE pid IS NOT NULL GROUP BY pid HAVING count(*) >= 4 ORDER BY count(*) DESC LIMIT 1`,
+  );
+  const pid = Number(row.pid);
+  const [a, b, c, d] = row.ids.slice(0, 4).map(Number);
+  await db.query(`UPDATE orders SET created_at = '2031-04-02T09:00:00Z', utm = '{}'::jsonb WHERE id = ANY($1)`, [[a, b, c, d]]);
+  await db.query(`UPDATE orders SET conf_status = 'fake' WHERE id = $1`, [a]);
+  await db.query(`UPDATE orders SET conf_status = 'wrong_number' WHERE id = $1`, [b]);
+  await db.query(`UPDATE orders SET conf_status = 'new' WHERE id = $1`, [c]);
+  await db.query(`UPDATE orders SET conf_status = 'duplicate' WHERE id = $1`, [d]);
+  const owner = await as(EMAILS.vendeur);
+  const list = async (kind: string) => (await call('ads.productOrders', owner, { productId: pid, from: '2031-04-02', to: '2031-04-02', accountId: 'all', kind })) as any;
+  const fakes = await list('fake');
+  assert.equal(fakes.total, 2);
+  assert.deepEqual(fakes.orders.map((o: any) => [o.id, o.why]).sort(), [[a, 'fake'], [b, 'wrong']].sort());
+  // still to call; every lead (never the duplicate); the duplicate apart
+  assert.deepEqual((await list('toCall')).orders.map((o: any) => o.id), [c]);
+  assert.deepEqual((await list('leads')).orders.map((o: any) => o.id).sort(), [a, b, c].sort());
+  assert.deepEqual((await list('dup')).orders.map((o: any) => o.id), [d]);
+  // a marketer: his numbers are his share of the product, never the shop's list of orders
+  const marketer = await as(EMAILS.marketer);
+  const m: any = await call('ads.productOrders', marketer, { productId: pid, from: '2031-04-02', to: '2031-04-02', accountId: 'all', kind: 'fake' });
+  assert.equal(m.hidden, true);
+  assert.equal(m.orders.length, 0);
+});

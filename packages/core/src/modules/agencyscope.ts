@@ -622,6 +622,7 @@ export const MARKETER_AGENT_PROCS: Record<string, Gate> = {
   'ads.closeMonth': free,
   'ads.adset': free,
   'ads.productAds': free,
+  'ads.productOrders': free,
   'ads.link': free,
   'ads.sync': free,
   // Pilot Ads: their ad sets' buttons, Pilote auto's suggestions, their launches (adsmgr.ts / adslaunch.ts check the scope)
