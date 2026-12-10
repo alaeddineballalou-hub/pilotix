@@ -240,7 +240,7 @@ export function PhoneCards({ rows, empty, onOpen, pick, showAgent, rowKey, edit,
                     <RotateChip at={o.rotateAt} />
                     {/* « Agent manager » then the agent (the owner's design 1, 9 Dec 2026, « 5 »: on the phone too) */}
                     {showAgent && !who.confAgency(o) && o.managerName && <ManagerTag name={o.managerName} />}
-                    {showAgent && (o.agentIsManager && !who.confAgency(o) ? <ToGiveTag /> : <AgentTag name={who.conf(o)} agency={!!who.confAgency(o)} />)}
+                    {showAgent && ((o.agentIsManager || (!o.agentId && o.confManagerId)) && !who.confAgency(o) ? <ToGiveTag /> : <AgentTag name={who.conf(o)} agency={!!who.confAgency(o)} />)}
                   </div>
                 </div>
                 {/* ticking: no call (or ✕) by mistake */}

@@ -1310,5 +1310,8 @@
     "history": "Old history hidden (the administrator sees it)",
     "go": "Assign"
   },
-  "toGive": "to give out"
+  "toGive": "to give out",
+  "toManager": "{{n}} given to agent manager {{name}}",
+  "managerOff": "Agent manager removed from {{n}} order(s)",
+  "removeManager": "Remove the agent manager"
 }

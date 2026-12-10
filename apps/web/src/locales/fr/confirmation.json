@@ -1310,5 +1310,8 @@
     "history": "Ancien historique caché (l’administrateur le voit)",
     "go": "Assigner"
   },
-  "toGive": "à donner"
+  "toGive": "à donner",
+  "toManager": "{{n}} donnée(s) à l’agent manager {{name}}",
+  "managerOff": "Agent manager retiré de {{n}} commande(s)",
+  "removeManager": "Retirer l’agent manager"
 }

@@ -12,8 +12,8 @@ import { taskAgencies } from './agencies';
 import { tellDelegated } from './agencybell';
 import { cancelParcel, swapFees } from './delivery';
 import { addEvent, FollowInput, getOrder, listOrders, ListInput, REORDER_CODE_RE, reorderHash, reorderLinkOrder, setFollow, teamMembers, withClientScores } from './orders';
-import { agencyLead, agencyOf, agencyRowSql, andSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
-import { managerPicks, managerTeam, withFollowManagers } from './ordermanagers';
+import { agencyLead, agencyOf, agencyRowSql, andSql, chefTree, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
+import { boxesFor, managerPicks, managerTeam, withFollowManagers } from './ordermanagers';
 import { findOrders } from './sav';
 import { SWAP_FROM, writeSwap } from './swapwrite';
 import { applyTrust, DRIVER_CLAIMS } from './trust';
@@ -1862,7 +1862,7 @@ const SUIVI_DATE: Record<SuiviTab, ListInput['dateField']> = {
 /** The filters chosen on the list, as orders.list reads them (the tab's own period stays unless a date is chosen). */
 function suiviFilters(i: z.infer<typeof ListSuivi>, base: Partial<ListInput>, team?: number[]): Partial<ListInput> {
   const out: Partial<ListInput> = {};
-  if (team) out.followAgentIds = team;
+  if (team) out.followManagerTeam = team;
   for (const k of ['followAgentId', 'followAgencyId', 'productId', 'variantId', 'companyId', 'livreurId', 'wilayaId'] as const) if (i[k] !== undefined) (out as any)[k] = i[k];
   if (i.from || i.to) {
     out.dateField = SUIVI_DATE[i.tab];
@@ -2791,6 +2791,54 @@ export const suiviProcs = {
    *  the alert: it stays where it is (« assign » is not one of the actions that move an alert to En cours).
    *  The seller takes an alert back from his agency by giving it to one of his own people; « Désassigner » leaves the
    *  agency's alerts with it (the owner, 30 Nov 2026, as in Confirmation). */
+  /**
+   * « Assigner un manager » on alerts (the owner, 9–10 Dec 2026: « the same for alerts », two assignments): the alert
+   * goes into an agent manager's Suivi box, never his agent box. Rule 1: its suivi agent stays when he is in the
+   * manager's team, else it waits « à donner ». null: the box is emptied, the agent stays. Then the manager's own split
+   * gives what waits (Manuel: he gives it himself).
+   */
+  'suivi.assignManager': proc(['agent_manager', 'vendeur', 'suivi', 'confirmation'], z.object({ ids: z.array(id).min(1).max(500), managerId: id.nullable() }), async (ctx, { ids, managerId }) => {
+    if (!followManager(ctx)) throw forbidden('Seul un manager donne les alertes à un agent manager');
+    const tree = await chefTree(ctx);
+    const me = Number(ctx.session.profile.id);
+    let name = '';
+    if (managerId !== null) {
+      const ok = (await managerPicks(ctx, 'suivi')).some((p) => p.id === managerId) || (tree !== null && managerId === me);
+      if (!ok) throw forbidden(tree ? 'Vous donnez seulement aux agents managers de votre équipe' : 'Cette personne n’est pas un agent manager');
+      name = String((await ctx.db.query('SELECT name FROM profiles WHERE id = $1', [managerId]))[0]?.name ?? '');
+    }
+    const agency = agencyOf(ctx);
+    const team = managerId !== null ? await managerTeam(ctx, managerId) : [];
+    const waits: number[] = [];
+    const taken = new Map<number, { id: number; to: number | null }[]>();
+    await ctx.db.tx(async (tx) => {
+      for (const oid of ids) {
+        const cur = (await tx.query('SELECT ref, follow_agent_id, follow_manager_id, follow_agency_id FROM orders WHERE id = $1 FOR UPDATE', [oid]))[0];
+        if (!cur) continue;
+        if (numOrNull(cur.follow_agency_id) !== agency) throw forbidden('L’affectation est réservée à l’équipe qui gère le suivi');
+        const was = numOrNull(cur.follow_manager_id);
+        const agent = numOrNull(cur.follow_agent_id);
+        // rule 1 (a manager is never kept as the agent: his older alerts go into his box)
+        const keep = agent !== null && agent !== managerId && (managerId === null || team.includes(agent));
+        const next = keep ? agent : managerId === null ? agent : null;
+        if (was === managerId && next === agent) continue;
+        await tx.query(
+          `UPDATE orders SET follow_manager_id = $2, follow_agent_id = $3,
+             locked_by = CASE WHEN $3::bigint IS NULL THEN NULL ELSE locked_by END, locked_until = CASE WHEN $3::bigint IS NULL THEN NULL ELSE locked_until END,
+             updated_at = now() WHERE id = $1`,
+          [oid, managerId, next],
+        );
+        await addEvent(tx, oid, me, 'note', was === null ? null : String(was), managerId === null ? null : String(managerId), managerId === null ? 'Agent manager (suivi) retiré' : `Agent manager (suivi) : ${name}`);
+        if (agent !== null && next === null) taken.set(agent, [...(taken.get(agent) ?? []), { id: oid, to: null }]);
+        if (managerId !== null && next === null) waits.push(oid);
+      }
+    });
+    ctx.emit({ type: 'orders' });
+    if (taken.size) await tellTaken(ctx, taken, { by: me, area: 'follow' }).catch(() => {});
+    for (const oid of waits) await assignNow(ctx, 'follow', oid);
+    return { ok: true, n: ids.length };
+  }),
+
   'suivi.assign': proc(['agent_manager', 'vendeur', 'suivi', 'confirmation'], z.object({ ids: z.array(id).min(1).max(500), agentId: id.nullable() }), async (ctx, { ids, agentId }) => {
     if (!followManager(ctx)) throw forbidden('Seul un manager donne les alertes à un agent');
     const agency = agencyOf(ctx);
@@ -2805,9 +2853,11 @@ export const suiviProcs = {
     const given = new Map<number, number[]>();
     const taken = new Map<number, { id: number; to: number | null }[]>();
     const me = ctx.session.profile.id;
+    // rule 2 of the agent manager's box, read first
+    const boxFor = agentId !== null ? await boxesFor(ctx, ids, agentId, 'follow_manager_id') : null;
     await ctx.db.tx(async (tx) => {
       for (const oid of ids) {
-        const cur = (await tx.query('SELECT ref, follow_agent_id, follow_agency_id FROM orders WHERE id = $1 FOR UPDATE', [oid]))[0];
+        const cur = (await tx.query('SELECT ref, follow_agent_id, follow_manager_id, follow_agency_id FROM orders WHERE id = $1 FOR UPDATE', [oid]))[0];
         if (!cur) continue;
         const side = numOrNull(cur.follow_agency_id);
         if (side !== agency) {
@@ -2816,13 +2866,18 @@ export const suiviProcs = {
           // the store's side, an alert of its agency: « Désassigner » leaves it there; only the seller takes it back
           if (agentId === null) continue;
           if (!takesBack) throw forbidden(`${cur.ref} est chez votre agence : seul le vendeur peut la reprendre`);
-          await tx.query('UPDATE orders SET follow_agency_id = NULL, locked_by = NULL, locked_until = NULL, version = version + 1 WHERE id = $1', [oid]);
+          // (the agency's agent manager stays with the agency)
+          await tx.query('UPDATE orders SET follow_agency_id = NULL, follow_manager_id = NULL, locked_by = NULL, locked_until = NULL, version = version + 1 WHERE id = $1', [oid]);
+          cur.follow_manager_id = null;
           await addEvent(tx, oid, me, 'note', String(side), null, 'Équipe responsable : suivi');
         }
         const was = numOrNull(cur.follow_agent_id);
         if (was === agentId) continue;
+        // the agent manager's box (the owner, 10 Dec 2026, rule 2): an agent outside its manager's team — or given an
+        // alert with nobody in the box — brings his own chef there; taken off, the alert waits in its manager's box
+        const box = boxFor ? boxFor(numOrNull(cur.follow_manager_id)) : numOrNull(cur.follow_manager_id);
         // the lock of « Alerte suivante » goes too: the new agent can work it at once
-        await tx.query('UPDATE orders SET follow_agent_id = $2, locked_by = NULL, locked_until = NULL, updated_at = now() WHERE id = $1', [oid, agentId]);
+        await tx.query('UPDATE orders SET follow_agent_id = $2, follow_manager_id = $3, locked_by = NULL, locked_until = NULL, updated_at = now() WHERE id = $1', [oid, agentId, box]);
         await addEvent(tx, oid, me, 'assign', was ? String(was) : null, agentId ? String(agentId) : null, 'Suivi', { area: 'follow' });
         if (agentId) given.set(agentId, [...(given.get(agentId) ?? []), oid]);
         if (was) taken.set(was, [...(taken.get(was) ?? []), { id: oid, to: agentId }]);

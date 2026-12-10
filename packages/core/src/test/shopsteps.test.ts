@@ -167,6 +167,7 @@ const DONE: [string, string][] = [
   ['149_reorder', '7f4347770f10'],
   ['150_agency_pay_jobs', 'd3261e1f719f'],
   ['151_agency_charges', '4a49dcc0da4a'],
+  ['152_order_managers', '29995b28d6fa'],
 ];
 
 test('the old shop steps never change: a change to the shops’ tables is a new step at the end', () => {

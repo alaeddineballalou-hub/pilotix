@@ -58,7 +58,8 @@ export function assignPicks(t: (k: string) => string, to: AssignTo): PickOption[
   const managers = to.managers ?? [];
   return [
     ...to.agencies.map((a) => ({ value: `a${a.id}`, label: a.name, group: t('confirmation.tb.agencyGroup'), ic: 'briefcase', sub: t('confirmation.tb.agencyHint') })),
-    ...managers.map((a) => ({ value: String(a.id), label: a.name, group: t('confirmation.tb.managerGroup'), av: initialsOf(a.name) })),
+    // (`m…`: into the manager's box, never as the agent — the owner, 10 Dec 2026)
+    ...managers.map((a) => ({ value: `m${a.id}`, label: a.name, group: t('confirmation.tb.managerGroup'), av: initialsOf(a.name) })),
     ...to.agents.filter((a) => !managers.some((m) => m.id === a.id)).map((a) => ({ value: String(a.id), label: a.name, group: to.agencies.length || managers.length ? t('confirmation.tb.teamGroup') : undefined, av: initialsOf(a.name) })),
   ];
 }

@@ -245,6 +245,9 @@ export function Queue({
     ? (agencyPeople.data ?? []).map((p, i) => ({ id: i + 1, name: p.name, chef: !!p.chef, key: p.key })).filter((p) => p.chef && p.key !== String(session?.profile.id)).map(({ id, name }) => ({ id, name }))
     : meta.data?.managers ?? [];
   const agentOpts = options.filter((a) => !managerOpts.some((m) => m.id === a.id));
+  // the admin gives to the managers, each manager to his own agents (the owner, 10 Dec 2026: « NO ADMIN GIVE TO
+  // MANAGER »): with chefs d'équipe, only a chef has « Assigner un agent » (the admin keeps the agency and « Désassigner »)
+  const agentPick = !managerOpts.length || isChef(session);
   // the « Agent manager » filter: this store's chefs, or in an agency's « Tous les vendeurs » its chefs by their id in the
   // agency (each seller's store finds its own account: agencywork.ts › localPeople)
   const managerFilterOpts = combined
@@ -384,6 +387,28 @@ export function Queue({
     }
     await giveNow(rs, agentId, false);
   };
+  // « Assigner un manager » (the owner, 10 Dec 2026: two assignments): into the agent manager's box — never his agent box
+  const giveManager = async (rs: Row[], managerId: number | null) => {
+    try {
+      if (combined) {
+        const person = managerId === null ? null : agencyPeople.data?.[managerId - 1];
+        const shops = [...new Set(rs.flatMap((r) => (r.seller ? [r.seller.id] : [])))];
+        for (const seller of shops) {
+          if (managerId !== null && !person?.at[seller]) {
+            toast(t('agency.work.giveNotThere', { name: person?.name, sellers: rs.find((r) => r.seller?.id === seller)?.seller?.name }), 'bad');
+            continue;
+          }
+          await rpc('orders.assignManager', { ids: rs.filter((r) => r.seller?.id === seller).map((r) => r.id), managerId: person?.at[seller] ?? null }, seller);
+        }
+      } else await rpc('orders.assignManager', { ids: rs.map((r) => r.id), managerId });
+      const name = managerOpts.find((m) => m.id === managerId)?.name ?? '';
+      toast(managerId ? t('confirmation.toManager', { n: rs.length, name }) : t('confirmation.managerOff', { n: rs.length }), 'ok');
+      setSel(new Set());
+      qc.invalidateQueries();
+    } catch (e: any) {
+      toast(e.message, 'bad');
+    }
+  };
   const giveNow = async (rs: Row[], agentId: number | null, asNew: boolean) => {
     try {
       if (combined) {
@@ -499,21 +524,18 @@ export function Queue({
       case 'commune':
         return r.commune || '—';
       case 'manager': {
-        // its chef d'équipe (the team tree); the seller sees his agency's orders as the agency's, never its people
+        // its agent manager's box (an older order: its agent's chef); the seller sees his agency's orders as the agency's
         if (who.confAgency(r) || !r.managerName) return <span className="muted">—</span>;
-        // waiting with the manager: he can be taken off it, like an agent
-        return r.agentIsManager ? (
-          <RemovableChip name={r.managerName} tone="mgr" removeLabel={t('confirmation.removeAgent')} onRemove={manager ? () => assign([r], null) : undefined} />
-        ) : (
-          <RemovableChip name={r.managerName} tone="mgr" />
-        );
+        // ✕ empties the box (an older order held by its manager as its agent: takes it back)
+        const off = !manager ? undefined : r.agentIsManager ? () => assign([r], null) : r.confManagerId ? () => giveManager([r], null) : undefined;
+        return <RemovableChip name={r.managerName} tone="mgr" removeLabel={t('confirmation.removeManager')} onRemove={off} />;
       }
       case 'agent': {
         // the seller never sees his agency's agents: its orders show the agency (taken back from « Assigner un agent »)
         const ag = who.confAgency(r);
         if (ag) return <AgencyChip name={ag} />;
-        // with its manager, not given to an agent yet
-        if (r.agentId && r.agentIsManager) return <span className="muted">— {t('confirmation.toGive')}</span>;
+        // in its manager's box, not given to an agent yet (« à donner »)
+        if ((r.agentId && r.agentIsManager) || (!r.agentId && r.confManagerId)) return <span className="muted">— {t('confirmation.toGive')}</span>;
         return r.agentId ? <RemovableChip name={r.agentName ?? '—'} removeLabel={t('confirmation.removeAgent')} onRemove={manager ? () => assign([r], null) : undefined} /> : <span className="muted">—</span>;
       }
       case 'fagent':
@@ -668,8 +690,9 @@ export function Queue({
         <Toolbar
           rows={selected}
           manager={manager}
-          agents={agentOpts}
+          agents={agentPick ? agentOpts : []}
           managers={managerOpts}
+          onManager={(rs, id) => giveManager(rs, id)}
           agencies={agencies}
           waHref={wa}
           onClear={() => setSel(new Set())}
@@ -911,10 +934,10 @@ export function Queue({
                   <PickBar
                     n={selected.length}
                     // the seller's agency first (its orders go to the agency, never to one of its agents), then his team
-                    options={assignPicks(t, { agencies, agents: agentOpts, managers: managerOpts })}
+                    options={assignPicks(t, { agencies, agents: agentPick ? agentOpts : [], managers: managerOpts })}
                     placeholderHidden
                     anyAgent={selected.some((r) => r.agentId && !who.confAgency(r))}
-                    onGive={(v) => (v?.startsWith('a') ? giveAgency(selected, Number(v.slice(1))) : assign(selected, v ? Number(v) : null))}
+                    onGive={(v) => (v?.startsWith('a') ? giveAgency(selected, Number(v.slice(1))) : v?.startsWith('m') ? giveManager(selected, Number(v.slice(1))) : assign(selected, v ? Number(v) : null))}
                   />
                 )}
                 {(() => {
@@ -1128,6 +1151,8 @@ function Toolbar(p: {
   agents: { id: number; name: string }[];
   /** « Assigner un manager » (the owner's design 1, 9 Dec 2026): the chefs d'équipe; none: no button */
   managers?: { id: number; name: string }[];
+  /** into the manager's box (orders.assignManager), never as the agent */
+  onManager?: (rows: Row[], managerId: number) => void;
   waHref: (r: Row) => string;
   onClear: () => void;
   onAssign: (rows: Row[], id: number | null) => void;
@@ -1184,7 +1209,7 @@ function Toolbar(p: {
               value=""
               onChange={(e) => {
                 const v = Number(e.target.value);
-                if (v) p.onAssign(p.rows, v);
+                if (v) p.onManager?.(p.rows, v);
               }}
             >
               <option value="" hidden>
@@ -1194,7 +1219,8 @@ function Toolbar(p: {
             </select>
           </label>
         )}
-        {p.manager && (
+        {/* (none for the admin when the team has managers: they give to their agents) */}
+        {p.manager && (p.agents.length > 0 || !!p.agencies?.length) && (
           <label className={`btn small qa-btn qa-wrap ${none ? 'is-dis' : ''}`} title={none ? tip : t('confirmation.tb.assign')}>
             <span className="qa-ic">
               <Icon name="userplus" />

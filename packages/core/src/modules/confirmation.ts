@@ -305,12 +305,9 @@ export function bucketOf(sub: 'nouvelles' | 'attente', o: { confStatus: string }
 
 /** The people of a team (its manager and agents); an unknown team matches nobody. */
 const teamAgents = (ctx: Ctx, teamId: string) => teamMembers(ctx.db, teamId);
-/** The people a list's « Équipe » and « Agent manager » filters keep (both: those in both), undefined: no such filter. */
-async function agentIdsOf(ctx: Ctx, i: { teamId?: string; managerId?: number }): Promise<number[] | undefined> {
-  const team = i.teamId ? await teamAgents(ctx, i.teamId) : undefined;
-  const mgr = i.managerId ? await managerTeam(ctx, i.managerId) : undefined;
-  if (team && mgr) return team.filter((x) => mgr.includes(x));
-  return team ?? mgr;
+/** The people a list's « Équipe » filter keeps, undefined: no such filter. */
+async function agentIdsOf(ctx: Ctx, i: { teamId?: string }): Promise<number[] | undefined> {
+  return i.teamId ? await teamAgents(ctx, i.teamId) : undefined;
 }
 
 async function queueList(ctx: Ctx, i: z.infer<typeof QueueInput>) {
@@ -345,6 +342,8 @@ async function queueList(ctx: Ctx, i: z.infer<typeof QueueInput>) {
     wilayaId: i.wilayaId,
     agentId: i.sub === 'livrees' && !ctx.session.isAdmin && !isManager(ctx) && !agencyLead(ctx) ? ctx.session.profile.id : i.agentId,
     agentIds: await agentIdsOf(ctx, i),
+    // « Agent manager »: the orders in his box or his whole team's (its manager box, or an older order's agent)
+    managerTeam: i.managerId ? await managerTeam(ctx, i.managerId) : undefined,
     confAgencyId: i.confAgencyId,
     productId: i.productId,
     variantId: i.variantId,
