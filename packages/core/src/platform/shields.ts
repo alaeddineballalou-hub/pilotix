@@ -88,7 +88,7 @@ const PROTECTED: { path: string; prefix: boolean }[] = [
  * slash, lower case, and a shop's own links (/api/s/<shop>/…) the same as the first shop's (/api/…): one shield covers
  * the door in every shop, whatever way of writing it the caller chose.
  */
-export function shieldRequestPath(url: string): string {
+export function shieldRequestPath(url: string, keepDots = false): string {
   // an absolute-form request line (GET http://host/api/… HTTP/1.1): Fastify still routes it, so the shield reads its path
   let p = String(url ?? '').replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, '').split(/[?#]/, 1)[0];
   try {
@@ -99,8 +99,9 @@ export function shieldRequestPath(url: string): string {
   p = p.replace(/\\/g, '/');
   const out: string[] = [];
   for (const seg of p.split('/')) {
-    if (!seg || seg === '.') continue;
-    if (seg === '..') out.pop();
+    if (!seg || (seg === '.' && !keepDots)) continue;
+    // keepDots: the path as the router reads it (it never resolves « . » / « .. »), see shieldFor
+    if (seg === '..' && !keepDots) out.pop();
     else out.push(seg);
   }
   let path = `/${out.join('/')}`.toLowerCase();
@@ -160,9 +161,14 @@ export function shieldCatches(s: Pick<Shield, 'method' | 'path' | 'endsAt' | 'li
 export function shieldFor<S extends Pick<Shield, 'method' | 'path' | 'endsAt' | 'liftedAt' | 'mode'>>(list: readonly S[], method: string, url: string, now: number): S | null {
   if (!list.length) return null;
   const path = shieldRequestPath(url);
+  // the router does not resolve « . » / « .. » (/api/hooks/orders/%2e%2e still reaches hooks/orders/:channel): a shield
+  // catches the request when it covers either way of reading it, unless the resolved one is a protected door (review
+  // P1-00, round 2)
+  const literal = shieldRequestPath(url, true);
+  const both = literal !== path && !shieldProtected(path);
   let watch: S | null = null;
   for (const s of list) {
-    if (!shieldCatches(s, method, path, now)) continue;
+    if (!shieldCatches(s, method, path, now) && (!both || !shieldCatches(s, method, literal, now))) continue;
     if (s.mode === 'block') return s;
     watch ??= s;
   }
