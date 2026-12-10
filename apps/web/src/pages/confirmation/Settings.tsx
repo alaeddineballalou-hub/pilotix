@@ -22,11 +22,15 @@ import { Automations } from '../notify/Automations';
 /** Confirmation's notifications in the bell: a new order, a call-back, an order taken away, an order cancelled. */
 const CONF_NOTIFS = ['order', 'callback', 'taken', 'cancelled'] as const;
 
-export function ConfSettings() {
+/**
+ * `teamOnly`: only « Affectation de mon équipe » — a confirmation agency's « Tous les vendeurs » (agency/work.tsx), where
+ * nothing else of this page is the agency's own (its other cards are one store's settings).
+ */
+export function ConfSettings({ teamOnly = false }: { teamOnly?: boolean } = {}) {
   const { t } = useTranslation();
   const { session } = useSession();
-  const admin = !!session?.isAdmin;
-  const affect = admin || !!session?.profile.canAffect;
+  const admin = !teamOnly && !!session?.isAdmin;
+  const affect = !teamOnly && (admin || !!session?.profile.canAffect);
   // what each folded card says (the same answers the cards use inside: nothing is asked twice)
   const assign = useRpc('assign.get', {}, { enabled: affect, staleTime: 30_000 });
   const pay = useRpc('admin.pay.get', {}, { enabled: admin });

@@ -2,16 +2,19 @@
 // - one seller: the store's own Confirmation and Suivi screens, as the agency's agents see them there;
 // - « Tous les vendeurs »: every seller's orders in one list (each with its seller), opened one at a time inside its
 //   store; « Commande suivante » takes the customer who waits the most, whatever the seller.
+import { menuTabName } from '@pilotix/shared';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rpc } from '../../lib/backend';
 import { useRpc, useRpcFor } from '../../lib/query';
+import { tabOn } from '../../lib/rights';
 import { SellerScope, setSeller, useSeller } from '../../lib/seller';
 import { useSellers } from '../../lib/sellers';
-import { AgentView, useConfView, useSession } from '../../lib/session';
+import { AgentView, isChef, useConfView, useSession } from '../../lib/session';
 import { Empty, Icon, Loading, StageBar } from '../../ui/kit';
 import { toast } from '../../ui/toast';
 import { type CombinedConfirmation, Confirmation, Queue } from '../confirmation';
+import { ConfSettings } from '../confirmation/Settings';
 import { ConfirmedStatsPage, StatsSection } from '../confirmation/Stats';
 import { Focus } from '../confirmation/Focus';
 import type { PageProps } from '../registry';
@@ -161,6 +164,19 @@ export function AllConfirmation({ sub: raw, rest, scope }: PageProps & { scope?:
   // « Statistiques » of the tab: the chart next to the gear (#/confirmation/<tab>/stats), never over the list (1 Dec 2026)
   const statsOpen = stats && rest?.[0] === 'stats';
   const chart = stats ? { on: statsOpen, href: statsOpen ? `#/confirmation/${sub}` : `#/confirmation/${sub}/stats`, label: t('confirmation.cview.stats') } : null;
+  // « Réglages » of a chef d'équipe of the agency: his « Affectation de mon équipe », kept in the agency's space, the same
+  // whatever seller is picked — so on « Tous les vendeurs » too (the owner, 10 Dec 2026: Moh's page there had no gear;
+  // it showed only with one seller picked). Not on a store's « Toutes les boutiques » (scope): each boutique has its own.
+  const { session } = useSession();
+  const cfg = !scope && isChef(session) && tabOn('confirmation', 'reglages') ? { key: 'reglages', label: t(menuTabName('confirmation', 'reglages')), href: '#/confirmation/reglages' } : null;
+  const bar = SUBS.map((k) => ({ key: k, label: t(`confirmation.sub.${k}`), href: `#/confirmation/${k}`, count: c?.[k] }));
+  if (raw === 'reglages' && cfg)
+    return (
+      <>
+        <StageBar items={bar} current="reglages" end={cfg} chart={chart && { ...chart, on: false }} />
+        <ConfSettings teamOnly />
+      </>
+    );
   const queue = (
     <Queue key={sub} sub={sub} focusId={null} combined={{
       agency: !scope, chip: scope?.chip ?? <span className="chip agx-all-chip"><Icon name="store" /> {t('agency.pick.allShort')}</span>,
@@ -170,7 +186,7 @@ export function AllConfirmation({ sub: raw, rest, scope }: PageProps & { scope?:
   );
   return (
     <>
-      <StageBar items={SUBS.map((k) => ({ key: k, label: t(`confirmation.sub.${k}`), href: `#/confirmation/${k}`, count: c?.[k] }))} current={sub} chart={chart} />
+      <StageBar items={bar} current={sub} end={cfg} chart={chart} />
       {statsOpen ? (sub === 'confirmees' ? <ConfirmedStatsPage /> : <StatsSection sub={sub} shown onClose={() => (location.hash = `#/confirmation/${sub}`)} />) : queue}
     </>
   );

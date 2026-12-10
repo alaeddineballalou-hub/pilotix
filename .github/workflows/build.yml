@@ -161,6 +161,8 @@ jobs:
         run: node --experimental-strip-types --test apps/web/test/depot-no-stock-groups.test.mjs
       - name: Render order regression test (a value read before its own line)
         run: node --test apps/web/test/render-order.test.mjs
+      - name: Agency « Tous les vendeurs » Réglages gear regression test
+        run: node --test apps/web/test/agency-all-reglages.test.mjs
       - name: Build for GitHub Pages (with the demo)
         run: npm run build -w @pilotix/web
         env:
