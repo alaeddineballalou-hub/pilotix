@@ -13,7 +13,7 @@ const SEARCH_FROM = 12;
 
 /** `ic`, `av`, `sub`: an <option data-ic="briefcase" data-av="NA" data-sub="…"> draws an icon or a person's initials
  *  before its name and a small line under it (Suivi › « Assigner un agent »: the agency, then the team's people). */
-type Row = { i: number; label: string; disabled: boolean; group: string | null; ic?: string; av?: string; sub?: string };
+type Row = { i: number; value: string; label: string; disabled: boolean; group: string | null; ic?: string; av?: string; sub?: string };
 
 /** the <select> a click or a key lands on, when it is one we open */
 function ours(t: EventTarget | null): HTMLSelectElement | null {
@@ -107,7 +107,7 @@ function List({ sel, anchor, mouse, onClose }: { sel: HTMLSelectElement; anchor:
       [...sel.options]
         .map((o, i) => ({ o, i }))
         .filter(({ o }) => !o.hidden)
-        .map(({ o, i }) => ({ i, label: (o.label || o.text).trim(), disabled: o.disabled || (o.parentElement instanceof HTMLOptGroupElement && o.parentElement.disabled), group: o.parentElement instanceof HTMLOptGroupElement ? o.parentElement.label : null, ic: o.dataset.ic, av: o.dataset.av, sub: o.dataset.sub })),
+        .map(({ o, i }) => ({ i, value: o.value, label: (o.label || o.text).trim(), disabled: o.disabled || (o.parentElement instanceof HTMLOptGroupElement && o.parentElement.disabled), group: o.parentElement instanceof HTMLOptGroupElement ? o.parentElement.label : null, ic: o.dataset.ic, av: o.dataset.av, sub: o.dataset.sub })),
     [sel],
   );
   const cur = sel.selectedIndex;
@@ -122,8 +122,13 @@ function List({ sel, anchor, mouse, onClose }: { sel: HTMLSelectElement; anchor:
   const pick = (r: Row) => {
     if (r.disabled) return;
     onClose();
-    if (sel.selectedIndex !== r.i) {
-      sel.selectedIndex = r.i;
+    // the choice by its value, where it is now: the select's options can change while the list is open (a list that
+    // loads later, 10 Dec 2026: « Yacine » picked, the alerts went to Mouna — one row up after the agency came in)
+    const now = [...sel.options].findIndex((o) => !o.hidden && o.value === r.value && (o.label || o.text).trim() === r.label);
+    const at = now >= 0 ? now : [...sel.options].findIndex((o) => !o.hidden && o.value === r.value);
+    if (at < 0) return;
+    if (sel.selectedIndex !== at) {
+      sel.selectedIndex = at;
       sel.dispatchEvent(new Event('input', { bubbles: true }));
       sel.dispatchEvent(new Event('change', { bubbles: true }));
     }
