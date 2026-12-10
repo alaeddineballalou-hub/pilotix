@@ -13,6 +13,7 @@ import { Sheet } from '../../ui/Sheet';
 import { Paie as OldPaie } from '../admin/Paie';
 import { Orders, PlansCard, ReadyLine, Summary } from './MaPaie';
 import { caisseText, calendarText, PaymentRows, period, PayPayment, payDay, payWhat, shortDay } from './paieParts';
+import { inFilter, MonthCard, NO_FILTER, PayFilter, PayFilters, teamOfFn } from './PaieMonth';
 import './paie.css';
 
 type Board = Out<'pay.board'>;
@@ -28,15 +29,22 @@ export function PaieBoard() {
   const [plansFor, setPlansFor] = useState<Person | null>(null);
   const [refuse, setRefuse] = useState<Person | null>(null);
   const [settings, setSettings] = useState(false);
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<{ id: number; name: string } | null>(null);
+  // Mois · Équipe · Agent (the owner, 10 Dec 2026): the month card, and the people to pay below by team and agent
+  const [f, setF] = useState<PayFilter>(NO_FILTER);
+  const mq = useRpc('pay.month', { month: f.month, ...(f.team ? { teamId: f.team } : {}), ...(f.agent ? { personId: Number(f.agent) } : {}) });
   const b = q.data;
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   if (!b) return <Loading />;
-  const ready = b.people.reduce((s, p) => s + Math.max(0, p.ready.total), 0);
-  const asks = b.people.filter((p) => p.request);
-  const waiting = b.people.reduce((s, p) => s + p.waiting.filter((w) => w.status === 'paid').length, 0);
-  const running = b.people.reduce((s, p) => s + p.open.earned, 0);
+  const teamOf = teamOfFn(mq.data?.teams ?? []);
+  const people = b.people.filter((p) => inFilter(f, teamOf, p.id));
+  const filtered = people.length !== b.people.length;
+  const ready = people.reduce((s, p) => s + Math.max(0, p.ready.total), 0);
+  const asks = people.filter((p) => p.request);
+  const waiting = people.reduce((s, p) => s + p.waiting.filter((w) => w.status === 'paid').length, 0);
+  const running = people.reduce((s, p) => s + p.open.earned, 0);
   const byId = (id: number) => b.people.find((p) => p.id === id) ?? null;
+  const see = (id: number) => setOpen({ id, name: byId(id)?.name ?? mq.data?.everyone.find((p) => p.id === id)?.name ?? '' });
   return (
     <div className="pp pb">
       <div className="pb-top">
@@ -77,17 +85,30 @@ export function PaieBoard() {
             <b>{t('paie.board.notReceived', { name: x.name, v: da(x.amount) })}</b>
             <span>{t('paie.board.notReceivedSub', { d: when(x.at) })}</span>
           </div>
-          <button type="button" className="btn" onClick={() => setOpen(x.personId)}>
+          <button type="button" className="btn" onClick={() => see(x.personId)}>
             {t('paie.board.see')}
           </button>
         </section>
       ))}
 
-      <section className="pp-sum four" aria-label={t('paie.board.title')}>
+      <PayFilters f={f} onChange={setF} data={mq.data} />
+      {mq.error ? (
+        <ErrorBox error={mq.error} onRetry={() => mq.refetch()} />
+      ) : !mq.data ? (
+        <Loading />
+      ) : (
+        <MonthCard data={mq.data} loading={mq.isPlaceholderData} onOpen={(id, name) => setOpen({ id, name })} />
+      )}
+
+      <div className="pb-sec">
+        <h2>{t('paie.month.toPay')}</h2>
+        <span className="pp-muted">{filtered ? t('paie.month.toPayFiltered', { count: people.length }) : t('paie.month.toPaySub')}</span>
+      </div>
+      <section className="pp-sum four" aria-label={t('paie.month.toPay')}>
         <div className="pp-cell lead">
           <span>{t('paie.board.kpi.ready')}</span>
           <b className="ltr">{da(ready)}</b>
-          <small>{t('paie.board.kpi.readySub', { count: b.people.filter((p) => p.ready.total > 0).length })}</small>
+          <small>{t('paie.board.kpi.readySub', { count: people.filter((p) => p.ready.total > 0).length })}</small>
         </div>
         <div className="pp-cell">
           <span>{t('paie.board.kpi.requests')}</span>
@@ -106,9 +127,9 @@ export function PaieBoard() {
         </div>
       </section>
 
-      {!b.people.length ? (
+      {!people.length ? (
         <section className="pp-card">
-          <p className="pp-empty">{t('paie.board.empty')}</p>
+          <p className="pp-empty">{b.people.length ? t('paie.month.noneHere') : t('paie.board.empty')}</p>
         </section>
       ) : (
         <section className="pp-card pb-list">
@@ -119,10 +140,10 @@ export function PaieBoard() {
             <span>{t('paie.board.col.request')}</span>
             <span>{t('paie.board.col.state')}</span>
           </div>
-          {b.people.map((p) => (
+          {people.map((p) => (
             <div key={p.id} className="pb-row">
               <div className="pb-who">
-                <button type="button" className="pp-link" onClick={() => setOpen(p.id)}>
+                <button type="button" className="pp-link" onClick={() => see(p.id)}>
                   {p.name}
                 </button>
                 <small>{p.plans.length ? t('paie.board.openLine', { v: da(p.open.earned), d: payDay(p.open.to) }) : t('paie.board.noCount')}</small>
@@ -215,7 +236,7 @@ export function PaieBoard() {
       {plansFor && <PlansSheet b={b} p={plansFor} onClose={() => setPlansFor(null)} />}
       {refuse && refuse.request && <RefuseSheet p={refuse} onClose={() => setRefuse(null)} />}
       {settings && <SettingsSheet b={b} onClose={() => setSettings(false)} />}
-      {open !== null && <PersonSheet id={open} name={byId(open)?.name ?? ''} onClose={() => setOpen(null)} />}
+      {open !== null && <PersonSheet id={open.id} name={open.name} onClose={() => setOpen(null)} />}
     </div>
   );
 }

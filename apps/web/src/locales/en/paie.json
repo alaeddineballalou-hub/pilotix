@@ -371,5 +371,56 @@
       "open": "Open Templates",
       "notYet": "No share this month: the Director’s plan with a profit share counts from its first whole month."
     }
+  },
+  "month": {
+    "filters": "Pay filters",
+    "month": "Month",
+    "current": "{{m}} (current)",
+    "clear": "Clear",
+    "noTeam": "No team",
+    "title": "{{m}} · what each person earned",
+    "help": "What each person earned from the 1st to the last day of the month (Algiers time), with the same rules as their pay: their confirmations, their team’s share for a team leader, follow-up, their salary. Paying does not change: it still follows your pay days.",
+    "running": "Current month · up to now",
+    "kpi": {
+      "total": "Month total",
+      "people_one": "{{count}} person",
+      "people_other": "{{count}} people",
+      "orders": "Earned per order",
+      "ordersSub": "confirmation, team, follow-up…",
+      "upsell": "upsell included: {{v}}",
+      "salaries": "Fixed salaries",
+      "salariesSub": "once a month",
+      "part": "+ profit share: {{v}}",
+      "count": "Paid orders",
+      "countSub": "each order counted once"
+    },
+    "col": {
+      "person": "Person",
+      "confirmation": "Confirmation",
+      "equipe": "Their team",
+      "suivi": "Follow-up",
+      "autres": "Other",
+      "salaire": "Salary",
+      "part": "Profit share",
+      "total": "Total",
+      "all": "Total"
+    },
+    "hint": {
+      "equipe": "What a team leader earns on their team’s orders",
+      "autres": "Other jobs: depot, after-sales, claims, Director, client manager",
+      "part": "The share of the previous month’s net profit (Director), counted on the 1st"
+    },
+    "lead": "Leader · {{team}}",
+    "orders_one": "{{count}} paid order",
+    "orders_other": "{{count}} paid orders",
+    "upsellIn": "upsell {{v}} included",
+    "empty": "Nobody has pay this month with these filters.",
+    "foot": "From the 1st to the last day of the month, Algiers time. Tap a name to see their pay.",
+    "footRunning": "From the 1st of the month until now, Algiers time: the total grows until the month ends. Tap a name to see their pay.",
+    "toPay": "To pay",
+    "toPaySub": "on your pay days",
+    "toPayFiltered_one": "{{count}} person with these filters",
+    "toPayFiltered_other": "{{count}} people with these filters",
+    "noneHere": "Nobody to pay with these filters."
   }
 }

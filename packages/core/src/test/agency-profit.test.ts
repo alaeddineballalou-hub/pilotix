@@ -116,6 +116,13 @@ test('agency profit: the Directeur gets 30 % of the net profit (sellers paid −
     assert.deepEqual(await lines('2026-11-01T00:00:00', '2026-12-01T00:00:00'), [['profit', '2026-10', 39_000], ['salary', '', 50_000]]);
     assert.deepEqual(await lines('2026-12-01T00:00:00', '2027-01-01T00:00:00'), [['salary', '', 50_000]], 'a month in loss: no share');
     assert.deepEqual(await lines('2027-01-01T00:00:00', '2027-02-01T00:00:00'), [['profit', '2026-12', 27_000], ['salary', '', 50_000]]);
+    // Paie by month (the owner, 10 Dec 2026): November is his salary and October's share (its line of 1 Nov), apart
+    const month = await rpc(chief, 'pay.month', { month: '2026-11' });
+    assert.equal(month.running, false);
+    const ym = month.people.find((x: any) => x.id === dir.id);
+    assert.deepEqual([ym.salaire, ym.part, ym.autres, ym.total], [50_000, 39_000, 0, 89_000]);
+    assert.equal(month.people.find((x: any) => x.id === nora.id).salaire, 100_000);
+    assert.equal(month.totals.total, 189_000);
     // an agent has no share line
     assert.ok(!((await rpc(chief, 'pay.rows', { personId: nora.id, from: new Date(at('2026-11-01T00:00:00')).toISOString(), to: new Date(at('2026-12-01T00:00:00')).toISOString() })) as any[]).some((r: any) => r.kind === 'profit'));
     // the agency's other money pages count his share as a monthly line, with his salary — never as an order's fee (no

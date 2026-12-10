@@ -171,13 +171,17 @@ const AGENCY_ORDER = `(o.conf_agency_id = $5 OR o.follow_agency_id = $5) AND NOT
 type Item = { p: number; v: number | null; q: number; u: number; n: string };
 type Orig = { productId: number; variantId: number | null; qty: number; unitPrice: number };
 
-/** The order's main product (its price decides the plan's step) and the real upsell (extra articles delivered). */
+/**
+ * The order's main product (its price decides the plan's step) and the real upsell: the extra pieces delivered, product
+ * by product, each upsold product with its own price (the owner, 10 Dec 2026: « by the added product's price »). A
+ * colour or a size changed is the same product: never an upsell (his choice, 10 Dec 2026) — the variants of a product
+ * count together. Services (« Montage ») never count.
+ */
 export function payOrderShape(itemsRaw: unknown, origRaw: unknown, services: Set<number>) {
   const live = ((json(itemsRaw) as Item[] | null) ?? []).filter((i) => !services.has(num(i.p)));
   const key = (p: number, v: number | null) => `${p}:${v ?? ''}`;
   const origList = ((json(origRaw) as Orig[] | null) ?? live.map((i) => ({ productId: i.p, variantId: i.v, qty: i.q, unitPrice: i.u }))).filter((i) => !services.has(num(i.productId)));
-  const origQty = new Map<string, number>();
-  for (const o of origList) origQty.set(key(num(o.productId), o.variantId), (origQty.get(key(num(o.productId), o.variantId)) ?? 0) + num(o.qty));
+  // each line as delivered (product and variant)
   const liveQty = new Map<string, { q: number; u: number; n: string }>();
   for (const i of live) {
     const k = key(num(i.p), i.v);
@@ -185,22 +189,60 @@ export function payOrderShape(itemsRaw: unknown, origRaw: unknown, services: Set
     e.q += num(i.q);
     liveQty.set(k, e);
   }
-  let extra = 0;
-  for (const [k, e] of liveQty) extra += Math.max(0, e.q - (origQty.get(k) ?? 0));
-  const first = origList[0] ? key(num(origList[0].productId), origList[0].variantId) : live[0] ? key(num(live[0].p), live[0].v) : null;
-  const main = first ? liveQty.get(first) : undefined;
-  const price = main ? main.u : origList[0] ? num(origList[0].unitPrice) : 0;
-  const name = main?.n || live[0]?.n || '';
-  const qty = main?.q ?? 0;
-  const ordered = first ? (origQty.get(first) ?? 0) : 0;
-  return { price, name, qty, ordered, extra };
+  // the upsell, product by product (its variants together)
+  const origByProduct = new Map<number, number>();
+  for (const o of origList) origByProduct.set(num(o.productId), (origByProduct.get(num(o.productId)) ?? 0) + num(o.qty));
+  const liveByProduct = new Map<number, { q: number; value: number }>();
+  for (const i of live) {
+    const e = liveByProduct.get(num(i.p)) ?? { q: 0, value: 0 };
+    e.q += num(i.q);
+    e.value += num(i.q) * num(i.u);
+    liveByProduct.set(num(i.p), e);
+  }
+  const extras: { productId: number; price: number; qty: number }[] = [];
+  for (const [productId, e] of liveByProduct) {
+    const more = Math.max(0, e.q - (origByProduct.get(productId) ?? 0));
+    if (more > 0 && e.q > 0) extras.push({ productId, price: Math.round(e.value / e.q), qty: more });
+  }
+  const extra = extras.reduce((n, x) => n + x.qty, 0);
+  // the main product: the first one ordered; its price as delivered in that variant, else as first ordered (as before)
+  const firstOrig = origList[0];
+  const first = firstOrig ? key(num(firstOrig.productId), firstOrig.variantId) : live[0] ? key(num(live[0].p), live[0].v) : null;
+  const mainLine = first ? liveQty.get(first) : undefined;
+  const mainId = firstOrig ? num(firstOrig.productId) : live[0] ? num(live[0].p) : null;
+  const mainItem = mainId === null ? undefined : live.find((i) => num(i.p) === mainId);
+  const price = mainLine ? mainLine.u : firstOrig ? num(firstOrig.unitPrice) : 0;
+  const name = mainLine?.n || (mainItem ? String(mainItem.n ?? '') : '') || live[0]?.n || '';
+  // its pieces delivered and first ordered, all its variants together
+  const qty = mainId === null ? 0 : (liveByProduct.get(mainId)?.q ?? 0);
+  const ordered = mainId === null ? 0 : (origByProduct.get(mainId) ?? 0);
+  return { price, name, qty, ordered, extra, extras };
 }
 
 /** The plan's amount for one order (C-08: one formula, `@pilotix/shared` management-plans.ts, also read by the plan
  *  simulator). Re-exported for the tests that import it from here. */
 export { planFee };
 
-/** Paie's upsell for one order (each extra article counts). Management plans count it their own way (D23 A). */
+/**
+ * Paie's upsell for one order, from its upsold products (payOrderShape › extras), each at its own price (the owner,
+ * 10 Dec 2026): « QTY » the plan's amount for that price, per extra piece; « Pourcentage » the % of that price, per
+ * extra piece; « Double » the plan's amount for that price once per upsold product (more pieces of the main product: the
+ * order's commission once more, as before); « Montant fixe » once per order. Management plans count it their own way
+ * (D23 A).
+ */
+export function upsellPay(p: ManagementPlanConfig, extras: readonly { price: number; qty: number }[]): number {
+  const lines = extras.filter((x) => x.qty > 0);
+  if (!p.upsell.enabled || !lines.length) return 0;
+  if (p.upsell.method === 'fixed') return Math.round(p.upsell.rate);
+  let total = 0;
+  for (const x of lines) {
+    if (p.upsell.method === 'qty') total += planFee(p, x.price).fee * x.qty;
+    else if (p.upsell.method === 'double') total += planFee(p, x.price).fee;
+    else total += Math.round((x.price * p.upsell.rate) / 100) * x.qty;
+  }
+  return total;
+}
+/** The same, for extra pieces of one product at one price (`fee`: the plan's amount for that price). */
 export function upsellFee(p: ManagementPlanConfig, fee: number, price: number, extra: number) {
   if (!p.upsell.enabled || extra <= 0) return 0;
   if (p.upsell.method === 'qty') return fee * extra;
@@ -235,6 +277,8 @@ export interface PayRow {
   plan: string;
   /** a correction: when it had been delivered (the delivery paid then, taken back) */
   was?: string;
+  /** an agency's row: the seller's store the order is in (its ids are that store's own) */
+  store?: string | null;
 }
 
 const ITEMS = `(SELECT jsonb_agg(jsonb_build_object('p', i.product_id, 'v', i.variant_id, 'q', i.qty, 'u', i.unit_price, 'n', p.name) ORDER BY i.id)
@@ -256,9 +300,9 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     const s = payOrderShape(o.items, o.orig_items, services);
     const { fee, step } = planFee(term.config!, s.price);
     const base = withBase ? fee : 0;
-    const up = withUpsell && (task === 'confirmation' || task === 'superviseur') ? upsellFee(term.config!, fee, s.price, s.extra) : 0;
+    const up = withUpsell && (task === 'confirmation' || task === 'superviseur') ? upsellPay(term.config!, s.extras) : 0;
     if (!base && !up && !(withBase && term.config!.method !== 'none')) return null;
-    return { kind: 'order', task, orderId: num(o.id), ref: String(o.ref), product: s.name, price: s.price, qty: s.qty, ordered: s.ordered, extra: withUpsell ? s.extra : 0, at, event, step, base, upsell: up, amount: base + up, agent, plan: term.name };
+    return { kind: 'order', task, orderId: num(o.id), ref: String(o.ref), product: s.name, price: s.price, qty: s.qty, ordered: s.ordered, extra: withUpsell ? s.extra : 0, at, event, step, base, upsell: up, amount: base + up, agent, plan: term.name, store };
   };
   const push = (...a: Parameters<typeof make>) => {
     const r = make(...a);
@@ -938,6 +982,91 @@ export const payProcs = {
   }),
 
   // ---------- the owner (Caisse › Paie)
+  /**
+   * Paie by calendar month (the owner, 10 Dec 2026: « filter per team per agent per month »): what each person earned
+   * in the month, split by job — his own confirmations, his team's part (a chef), the suivi, the other jobs — then the
+   * salaries and, for an agency's Directeur, his share of the profit. The payment itself keeps its pay days. A pay
+   * manager who is not an admin never sees his own row nor an admin's (as « pay.board »).
+   */
+  'pay.month': bossProc(
+    [],
+    z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois invalide (AAAA-MM)'), teamId: z.string().max(80).optional(), personId: Id.optional() }),
+    async (ctx, i) => {
+      const now = ctx.now();
+      const HOUR = 3_600_000;
+      const current = new Date(now + HOUR).toISOString().slice(0, 7);
+      if (i.month > current) throw bad('Ce mois n’a pas encore commencé');
+      const [y, m] = i.month.split('-').map(Number);
+      const from = Date.UTC(y, m - 1, 1) - HOUR;
+      const to = Math.min(Date.UTC(y, m, 1) - HOUR, now);
+      // everyone who has (or had) a plan here, the ones who left too; never another space's agents
+      const adminSet = new Set(await admins(ctx.db));
+      const everyone = (
+        await ctx.db.query(
+          `SELECT p.id, p.name, (p.active AND p.archived_at IS NULL) AS is_on FROM profiles p
+            WHERE p.agency_id IS NULL AND EXISTS (SELECT 1 FROM pay_plan_terms t WHERE t.profile_id = p.id) ORDER BY p.name, p.id`,
+        )
+      )
+        .map((r: any) => ({ id: num(r.id), name: String(r.name), active: r.is_on === true }))
+        .filter((p: { id: number }) => ctx.session.isAdmin || (p.id !== me(ctx) && !adminSet.has(p.id)));
+      // the teams (Affectation › Équipes): a person's team is the one he leads, else the one he is in
+      const teams = (await getSetting(ctx.db, 'teams')).map((t) => ({ id: t.id, name: t.name, managerId: t.managerId, agentIds: t.agentIds }));
+      const teamOf = new Map<number, string>();
+      for (const t of teams) if (t.managerId && !teamOf.has(t.managerId)) teamOf.set(t.managerId, t.id);
+      for (const t of teams) for (const a of t.agentIds) if (!teamOf.has(a)) teamOf.set(a, t.id);
+      const teamName = new Map(teams.map((t) => [t.id, t.name]));
+      const inTeam = (id: number) => !i.teamId || (i.teamId === 'none' ? !teamOf.has(id) : teamOf.get(id) === i.teamId || teams.some((t) => t.id === i.teamId && (t.managerId === id || t.agentIds.includes(id))));
+      const shown = everyone.filter((p) => inTeam(p.id) && (!i.personId || p.id === i.personId));
+      const terms = await termsOf(ctx.db, shown.map((p) => p.id));
+      const OTHER = new Set<PayTask>(['depot', 'sav', 'reclamation', 'directeur', 'client_manager'] as PayTask[]);
+      type MonthRow = { id: number; name: string; teamId: string | null; team: string | null; lead: boolean; orders: number; confirmation: number; equipe: number; suivi: number; autres: number; salaire: number; part: number; upsell: number; total: number };
+      const people: MonthRow[] = [];
+      // the orders that paid someone this month, each once (an order pays its agent, his chef and its suivi)
+      const paidOrders = new Set<string>();
+      for (const p of shown) {
+        const list = terms.get(p.id) ?? [];
+        const rows = list.length && to > from ? await payRows(ctx.db, p.id, list, from, to, { now }) : [];
+        const sum = { confirmation: 0, equipe: 0, suivi: 0, autres: 0, salaire: 0, part: 0, upsell: 0 };
+        const orders = new Set<string>();
+        for (const r of rows) {
+          if (r.kind === 'salary') sum.salaire += r.amount;
+          else if (r.kind === 'profit') sum.part += r.amount;
+          else {
+            if (r.task === 'confirmation') sum.confirmation += r.amount;
+            else if (r.task === 'superviseur') sum.equipe += r.amount;
+            else if (r.task === 'suivi') sum.suivi += r.amount;
+            else if (OTHER.has(r.task)) sum.autres += r.amount;
+            if (r.kind === 'order') {
+              sum.upsell += r.upsell;
+              if (r.orderId !== null) {
+                // each store numbers its own orders: in an agency, one order is its store and its number
+                const key = `${r.store ?? ''}#${r.orderId}`;
+                orders.add(key);
+                paidOrders.add(key);
+              }
+            }
+          }
+        }
+        const total = sum.confirmation + sum.equipe + sum.suivi + sum.autres + sum.salaire + sum.part;
+        const t = teamOf.get(p.id) ?? null;
+        people.push({ id: p.id, name: p.name, teamId: t, team: t ? (teamName.get(t) ?? null) : null, lead: !!t && teams.some((x) => x.id === t && x.managerId === p.id), orders: orders.size, ...sum, total });
+      }
+      people.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+      const keys = ['confirmation', 'equipe', 'suivi', 'autres', 'salaire', 'part', 'upsell', 'total'] as const;
+      const totals = { ...(Object.fromEntries(keys.map((k) => [k, people.reduce((n, p) => n + p[k], 0)])) as Record<(typeof keys)[number], number>), orders: paidOrders.size };
+      return {
+        month: i.month,
+        current,
+        running: i.month === current,
+        // (the board's people to pay are filtered by these too: each team with its chef and its agents)
+        teams,
+        everyone: everyone.map((p) => ({ ...p, teamId: teamOf.get(p.id) ?? null })),
+        people,
+        totals,
+      };
+    },
+  ),
+
   /** Everyone paid here: alerts, plans per job, ready / open / waiting money, acompte requests, settings, caisses. */
   'pay.board': bossProc([], z.object({}), async (ctx) => {
     const now = ctx.now();

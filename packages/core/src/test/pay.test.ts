@@ -6,7 +6,7 @@ import { before, test } from 'node:test';
 import { DEFAULT_MANAGEMENT_PLAN, payIsOn, payPeriodAt, payPeriods, payTasksOf } from '@pilotix/shared';
 import { call, Ctx, Db } from '../index';
 import { PAY_CARRY_OVER } from '../migrations/098_pay';
-import { payOrderShape, planFee } from '../modules/pay';
+import { payOrderShape, planFee, upsellPay } from '../modules/pay';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -74,6 +74,32 @@ test('the jobs that need a plan; a plan in 5 price steps; the real upsell (servi
   // the same quantity as ordered: no upsell; another product added: 1 extra
   assert.equal(payOrderShape([{ p: 1, v: 10, q: 1, u: 3400, n: 'x' }], [{ productId: 1, variantId: 10, qty: 1, unitPrice: 3400 }], new Set()).extra, 0);
   assert.equal(payOrderShape([{ p: 1, v: 10, q: 1, u: 3400, n: 'x' }, { p: 2, v: null, q: 1, u: 900, n: 'y' }], [{ productId: 1, variantId: 10, qty: 1, unitPrice: 3400 }], new Set()).extra, 1);
+
+  // the owner, 10 Dec 2026: a colour or a size changed is never an upsell; another product added is paid at its own price
+  const ordered = [{ productId: 1, variantId: 10, qty: 1, unitPrice: 10500 }];
+  const swap = payOrderShape([{ p: 1, v: 11, q: 1, u: 10500, n: 'Poussette' }], ordered, new Set());
+  assert.deepEqual([swap.extra, swap.extras, swap.qty, swap.ordered, swap.price], [0, [], 1, 1, 10500], 'red → black: no upsell');
+  const swapMore = payOrderShape([{ p: 1, v: 11, q: 2, u: 10500, n: 'Poussette' }], ordered, new Set());
+  assert.deepEqual(swapMore.extras, [{ productId: 1, price: 10500, qty: 1 }], 'black instead of red, and one more: one extra piece');
+  const pot = payOrderShape([{ p: 1, v: 10, q: 1, u: 10500, n: 'Poussette' }, { p: 2, v: null, q: 1, u: 1800, n: 'Pot' }], ordered, new Set());
+  assert.deepEqual([pot.price, pot.extras], [10500, [{ productId: 2, price: 1800, qty: 1 }]], 'a pot added: the order keeps the poussette’s step');
+  const up = (method: 'qty' | 'double' | 'percent' | 'fixed', rate = 0) => ({ ...plan, upsell: { enabled: true, method, rate, trigger: 'delivered' as const, ruleVersion: 2 as const } });
+  // a pot (1 800 DA) added to a poussette (10 500 DA): the pot's own step (50), never the poussette's (150)
+  assert.equal(upsellPay(up('qty'), pot.extras), 50);
+  assert.equal(upsellPay(up('double'), pot.extras), 50);
+  assert.equal(upsellPay(up('percent', 3), pot.extras), 54);
+  assert.equal(upsellPay(up('fixed', 120), pot.extras), 120);
+  // a poussette added to a pot: the poussette's step
+  const big = payOrderShape([{ p: 2, v: null, q: 1, u: 1800, n: 'Pot' }, { p: 1, v: 10, q: 1, u: 10500, n: 'Poussette' }], [{ productId: 2, variantId: null, qty: 1, unitPrice: 1800 }], new Set());
+  assert.equal(upsellPay(up('qty'), big.extras), 150);
+  // more of the same product: as before (QTY per piece, Double once, % per piece)
+  const three = payOrderShape([{ p: 1, v: 10, q: 3, u: 10500, n: 'Poussette' }], ordered, new Set());
+  assert.deepEqual([upsellPay(up('qty'), three.extras), upsellPay(up('double'), three.extras), upsellPay(up('percent', 3), three.extras)], [300, 150, 630]);
+  // two products upsold: each at its price; a colour swap only: nothing
+  const both = payOrderShape([{ p: 1, v: 10, q: 2, u: 10500, n: 'Poussette' }, { p: 2, v: null, q: 1, u: 1800, n: 'Pot' }], ordered, new Set());
+  assert.equal(upsellPay(up('double'), both.extras), 200);
+  assert.equal(upsellPay(up('qty'), swap.extras), 0);
+  assert.equal(upsellPay({ ...up('qty'), upsell: { ...up('qty').upsell, enabled: false } }, pot.extras), 0);
 });
 
 test('only the owner sees Caisse › Paie; an agent sees only his own pay', async () => {

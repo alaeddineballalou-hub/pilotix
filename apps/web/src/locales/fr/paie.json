@@ -371,5 +371,56 @@
       "open": "Ouvrir Modèles",
       "notYet": "Pas de part ce mois-ci : le plan du Directeur avec une part du bénéfice compte à partir de son premier mois entier."
     }
+  },
+  "month": {
+    "filters": "Filtres de la paie",
+    "month": "Mois",
+    "current": "{{m}} (en cours)",
+    "clear": "Effacer",
+    "noTeam": "Sans équipe",
+    "title": "{{m}} · ce que chacun a gagné",
+    "help": "Ce que chaque personne a gagné du 1er au dernier jour du mois (heure d’Alger), avec les mêmes règles que sa paie : ses confirmations, la part de son équipe pour un chef d’équipe, le suivi, son salaire. Le paiement ne change pas : il suit toujours vos jours de paie.",
+    "running": "Mois en cours · jusqu’à maintenant",
+    "kpi": {
+      "total": "Total du mois",
+      "people_one": "{{count}} personne",
+      "people_other": "{{count}} personnes",
+      "orders": "Gagné par commande",
+      "ordersSub": "confirmation, équipe, suivi…",
+      "upsell": "dont upsell : {{v}}",
+      "salaries": "Salaires fixes",
+      "salariesSub": "une fois par mois",
+      "part": "+ part du bénéfice : {{v}}",
+      "count": "Commandes payées",
+      "countSub": "chaque commande comptée une fois"
+    },
+    "col": {
+      "person": "Personne",
+      "confirmation": "Confirmation",
+      "equipe": "Son équipe",
+      "suivi": "Suivi",
+      "autres": "Autres",
+      "salaire": "Salaire",
+      "part": "Part du bénéfice",
+      "total": "Total",
+      "all": "Total"
+    },
+    "hint": {
+      "equipe": "Ce qu’un chef d’équipe gagne sur les commandes de son équipe",
+      "autres": "Les autres travaux : dépôt, SAV, réclamation, Directeur, client manager",
+      "part": "La part du bénéfice net du mois d’avant (Directeur), comptée le 1er du mois"
+    },
+    "lead": "Chef · {{team}}",
+    "orders_one": "{{count}} commande payée",
+    "orders_other": "{{count}} commandes payées",
+    "upsellIn": "dont upsell {{v}}",
+    "empty": "Personne n’a de paie ce mois-ci avec ces filtres.",
+    "foot": "Du 1er au dernier jour du mois, heure d’Alger. Appuyez sur un nom pour voir sa paie.",
+    "footRunning": "Du 1er du mois à maintenant, heure d’Alger : le total grandit jusqu’à la fin du mois. Appuyez sur un nom pour voir sa paie.",
+    "toPay": "À payer",
+    "toPaySub": "selon vos jours de paie",
+    "toPayFiltered_one": "{{count}} personne avec ces filtres",
+    "toPayFiltered_other": "{{count}} personnes avec ces filtres",
+    "noneHere": "Personne à payer avec ces filtres."
   }
 }

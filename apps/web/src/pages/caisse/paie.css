@@ -188,6 +188,42 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
 .pb-livreurs summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .pb-livreurs[open] summary { margin-bottom: 8px; }
 
+/* ---------- Paie by month, team and agent (PaieMonth.tsx; the owner, 10 Dec 2026) */
+.pm-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; padding: 14px 18px; border-radius: var(--pp-r); background: var(--surface); box-shadow: 0 2px 10px rgba(31, 38, 51, .06); }
+.pm-filters .field { flex: 0 1 220px; min-width: 160px; }
+.pm-filters .pm-f-month { flex-basis: 250px; }
+.pm-filters select { width: 100%; min-height: 42px; border-radius: 12px; }
+.pm-clear { margin-inline-start: auto; height: 42px !important; border-radius: 999px !important; padding: 0 16px !important; display: inline-flex; align-items: center; gap: 6px; }
+.pm-card { transition: opacity .15s; }
+.pm-card.is-loading { opacity: .55; }
+.pm-head { align-items: center; flex-wrap: wrap; }
+/* the title wraps as text: its « ? » stays at the end of the words, never alone on a line */
+.pm-head h2 { display: block; }
+.pm-head h2 > .px-help { margin-inline-start: 6px; vertical-align: -2px; }
+.pm-card .pm-sum { box-shadow: inset 0 0 0 1px var(--pp-rule); border-radius: 18px; overflow: hidden; }
+.pm-total { background: var(--navy); }
+.pm-total > b { color: var(--on-navy) !important; }
+.pm-total > span, .pm-total > small { color: color-mix(in srgb, var(--on-navy) 76%, transparent) !important; }
+.pm-scroll { overflow-x: auto; margin: 0 -4px; padding: 0 4px; scrollbar-width: thin; }
+.pm-table { width: 100%; border-collapse: collapse; font-size: 14.5px; color: var(--ink); }
+.pm-table th, .pm-table td { padding: 11px 12px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--pp-rule); }
+.pm-table thead th { padding-top: 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); border-bottom-color: var(--line); white-space: nowrap; }
+.pm-table .num { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pm-table td.zero { color: var(--muted); }
+.pm-table tbody th { font-weight: 400; min-width: 150px; }
+.pm-table tbody th .pp-link { font-size: 15px; }
+.pm-table tbody th small, .pm-tot small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--muted); font-weight: 400; white-space: normal; }
+.pm-tot b { font-weight: 700; font-size: 15.5px; }
+.pm-th[title] { text-decoration: underline dotted color-mix(in srgb, var(--muted) 60%, transparent); text-underline-offset: 3px; cursor: help; }
+.pm-table tbody tr:last-child th, .pm-table tbody tr:last-child td { border-bottom: 0; }
+.pm-table tfoot th, .pm-table tfoot td { border-top: 2px solid var(--ink); border-bottom: 0; font-weight: 700; padding-top: 12px; }
+.pm-table tfoot th { font-weight: 700; }
+@media (hover: hover) { .pm-table tbody tr:hover > * { background: color-mix(in srgb, var(--sky-soft) 55%, transparent); } }
+.pm-cards { display: none; list-style: none; margin: 0; padding: 0; }
+.pm-foot { font-size: 13px; }
+.pb-sec { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.pb-sec h2 { font-size: 18px; }
+
 /* ---------- phones */
 @media (max-width: 760px) {
   .pp { gap: 12px; }
@@ -220,6 +256,21 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
   .pb-ready, .pb-req { flex-direction: row !important; flex-wrap: wrap; align-items: baseline; gap: 6px 10px !important; }
   .pb-ready .btn, .pb-req .pb-btns { flex: 1 1 100%; }
   .pb-ready .btn { height: 44px; }
+  .pm-filters { padding: 12px 14px; gap: 8px 10px; }
+  .pm-filters .field, .pm-filters .pm-f-month { flex: 1 1 100%; min-width: 0; }
+  .pm-clear { flex: 1 1 100%; justify-content: center; margin-inline-start: 0; }
+  .pm-scroll { display: none; }
+  .pm-cards { display: flex; flex-direction: column; }
+  .pm-cards li { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; }
+  .pm-cards li + li { border-top: 1px solid var(--pp-rule); }
+  .pm-c-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .pm-c-top .pp-link { font-size: 15.5px; }
+  .pm-c-top b { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pm-cards small { font-size: 12.5px; color: var(--muted); }
+  .pm-c-parts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .pm-part { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--sky-soft); font-size: 12.5px; color: var(--muted); }
+  .pm-part b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pm-up { font-size: 12.5px; color: var(--c-ok-ink, #137A3B); font-weight: 600; align-self: center; }
 }
 
 /* the home page's red alert: people without a pay plan (NoPlanAlert) */
