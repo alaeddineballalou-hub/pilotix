@@ -224,3 +224,4 @@ html[data-theme='dark'] .lc-stop:focus-visible, html[data-theme='dark'] .lc-in:f
 #ads .ad-vr-c b.mid { color: var(--warn); }
 #ads .ad-vr-c b.neg { color: var(--coral); }
 #ads .ad-vr-m { color: var(--muted); font-size: 12px; }
+#ads .ad-vr-act { margin-inline-start: auto; padding-inline-start: 8px; }

@@ -1033,6 +1033,8 @@ export const adsProcs = {
         isVideo: !!r.is_video,
         campaign: (s.campaign as string | null) ?? null,
         adset: s.name as string,
+        // (its ad set: whose budget its « − / + » change, the owner, 10 Dec 2026)
+        adsetId: String(r.adset_id),
         // (dollar cents: the order of the list)
         spendCents: Math.round((spend.get(String(r.id))?.usd ?? 0) * 100),
         // the owner, 10 Dec 2026: « add cost with dollar for each video and how much order and taux de confirmation of

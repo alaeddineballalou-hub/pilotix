@@ -24,6 +24,7 @@ import { adStatusLabel } from './adStatus';
 import { freqText, freqTone, RATE_LIMITS, rateTone } from './videoRates';
 import { openOrder } from '../../lib/modals';
 import type { Out } from '../../lib/backend';
+import { VideoActions } from './VideoActions';
 import './ads.css';
 import { tabOn } from '../../lib/rights';
 
@@ -625,6 +626,9 @@ function VideoRates({ a }: { a: VideoAd }) {
         </span>
       ))}
       {a.message && <small className="ad-vr-m">{t('ads.vChats', { won: a.messagesWon, count: a.messages })}</small>}
+      <span className="ad-vr-act">
+        <VideoActions ad={a} />
+      </span>
     </div>
   );
 }
@@ -768,6 +772,7 @@ function VideosTable({ productId, from, to, accountId }: { productId: number; fr
                 <th className="num" title={t('ads.vLpvTip')}>{t('ads.vLpv')}</th>
                 <th className="num" title={t('ads.vConvTip')}>{t('ads.vConv')}</th>
                 <th className="num" title={t('ads.vQualityTip')}>{t('ads.colQuality')}</th>
+                <th>{t('pilotads.btn.col')}</th>
               </tr>
             </thead>
             <tbody>
@@ -802,6 +807,9 @@ function VideosTable({ productId, from, to, accountId }: { productId: number; fr
                     {a.message && <small className="ad-cart">{t('ads.vChats', { won: a.messagesWon, count: a.messages })}</small>}
                   </td>
                   <td className={`num ${tone('quality', a.quality)}`} data-l={t('ads.colQuality')}>{pct(a.quality)}</td>
+                  <td data-l={t('pilotads.btn.col')}>
+                    <VideoActions ad={a} />
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -1,0 +1,15 @@
+/* A video's buttons (10 Dec 2026): on / off, and its ad set's budget − / + */
+.vact { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.vact button { font: inherit; cursor: pointer; }
+.vact button:disabled { opacity: .4; cursor: not-allowed; }
+.vact-on { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.vact-on:hover:not(:disabled) { border-color: var(--coral); color: var(--coral); }
+.vact-on.is-off:hover:not(:disabled) { border-color: var(--ok); color: var(--ok); }
+.vact-on .bji, .vact-on svg { width: 15px; height: 15px; }
+.vact-bud { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 4px 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); white-space: nowrap; }
+.vact-bud small { color: var(--muted); font-size: 12px; margin-inline-end: 2px; }
+.vact-bud b { font-size: 13px; font-weight: 700; padding: 0 2px; }
+.vact-bud button { width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--sky-soft); color: var(--ink); font-size: 16px; font-weight: 700; line-height: 1; display: inline-grid; place-items: center; padding: 0; }
+.vact-bud button:hover:not(:disabled) { background: var(--navy, var(--ink)); color: #fff; }
+.vact-wait { display: inline-grid; place-items: center; color: var(--warn); }
+.vact-wait svg { width: 15px; height: 15px; }

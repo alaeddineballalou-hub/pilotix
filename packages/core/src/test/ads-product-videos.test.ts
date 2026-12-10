@@ -47,6 +47,8 @@ test('a product’s videos: its ads only, with campaign, ad set and the 4 rates'
   const a = r.ads.find((x: any) => x.id === 't-ad1');
   assert.equal(a.campaign, 'TEST · Lit');
   assert.equal(a.adset, 'Algérie 25-45');
+  // (its ad set: whose budget its « − / + » change)
+  assert.equal(a.adsetId, 't-set');
   // Hook: 3 s views ÷ unique views (the owner, 9 Dec 2026); Hold: ThruPlay ÷ 3 s views; Frequency: impressions ÷ people
   assert.equal(a.hook, 0.5);
   assert.equal(a.hold, 0.2);

@@ -22,6 +22,7 @@ import { featureIsOn } from '../../lib/features';
 import { PubHub } from './pilot/Hub';
 import { adStatusLabel } from './adStatus';
 import { freqText, freqTone, rateTone } from './videoRates';
+import { VideoActions } from './VideoActions';
 import '../confirmation/phone.css';
 import '../suivi/phone.css';
 import '../sav/phone.css';
@@ -728,6 +729,7 @@ function PhoneVideos({ productId, range, accountId }: { productId: number; range
               ))}
             </span>
             {a.message && <small className="pxm-vsrc">{t('ads.vChats', { won: a.messagesWon, count: a.messages })}</small>}
+            <VideoActions ad={a} />
           </section>
         );
       })}
