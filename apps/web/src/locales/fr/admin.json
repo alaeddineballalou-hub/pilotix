@@ -929,8 +929,15 @@
     },
     "ranMoved": "{{n}} donnée(s) · {{b}} reprise(s) · {{m}} changée(s) d’agent",
     "chefs": "D’abord aux chefs d’équipe",
-    "chefsHint": "Chaque nouvelle commande va à un chef d’équipe du haut, chacun son tour (un chef ×2 en reçoit deux de suite). Ensuite, chaque chef la donne seulement aux personnes juste sous lui, comme il l’a choisi, jusqu’à un agent. Un chef dont personne ne peut prendre la commande est sauté.",
-    "chefsHintFollow": "Chaque nouvelle alerte va à un chef d’équipe du haut, chacun son tour (un chef ×2 en reçoit deux de suite). Ensuite, chaque chef la donne seulement aux personnes juste sous lui, comme il l’a choisi, jusqu’à un agent de suivi. Un chef dont personne ne peut prendre l’alerte est sauté.",
+    "chefsHint": "Chaque nouvelle commande va d’abord à un chef d’équipe du haut, comme vous le choisissez dessous. Ensuite, chaque chef la donne seulement aux personnes juste sous lui, comme il l’a choisi, jusqu’à un agent. Un chef dont personne ne peut prendre la commande est sauté.",
+    "chefsHintFollow": "Chaque nouvelle alerte va d’abord à un chef d’équipe du haut, comme vous le choisissez dessous. Ensuite, chaque chef la donne seulement aux personnes juste sous lui, comme il l’a choisi, jusqu’à un agent de suivi. Un chef dont personne ne peut prendre l’alerte est sauté.",
+    "chefsHow": "Comment répartir entre les chefs d’équipe ?",
+    "chefsModeHint": {
+      "manual": "Rien ne part tout seul : vous les donnez aux chefs (« Assigner un manager »), puis chaque chef à son équipe.",
+      "turn": "Chaque chef son tour (un chef ×2 en reçoit deux de suite).",
+      "load": "Au chef dont l’équipe en a le moins en cours, sa case comptée."
+    },
+    "badgeChefs": "Chefs : {{m}}",
     "howNoChef": "Répartition sans chef (si aucun chef)",
     "chefTitle": "Affectation de mon équipe",
     "chefDesc": "Comment les commandes et les alertes qu’on vous donne partent à votre équipe.",

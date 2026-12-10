@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { Fold, SettingsPage } from '../../ui/PageSettings';
-import { Affectation } from '../admin/Affectation';
+import { Affectation, areaLabel } from '../admin/Affectation';
 import { CustomerMessagesCard } from '../admin/CustomerMessages';
 import { NotificationsCfg } from '../admin/Notifications';
 import { Statuts } from '../admin/Statuts';
@@ -34,7 +34,7 @@ export function SuiviSettings() {
   const stats = useRpc('notify.stats', { days: 7 }, { enabled: admin }).data;
   const nt = useRpc('notify.get', {}, { enabled: admin });
   const st = useRpc('admin.statuses.get', {}, { enabled: admin });
-  const mode = assign.data?.cfg.follow.mode;
+  const mode = assign.data?.cfg.follow;
   const p = prefs.data?.prefs;
   const statuses = st.data ? activeStatuses(st.data, ['suivi', 'livraison']) : null;
   const notifsOn = nt.data ? SUIVI_NOTIFS.filter((k) => nt.data!.rules[k].on).length : null;
@@ -43,7 +43,7 @@ export function SuiviSettings() {
   return (
     <SettingsPage title={t('suivi.cfg.title')}>
       {affect && (
-        <Fold id="qui" icon="users" title={t('suivi.cfg.qui.t')} desc={t('suivi.cfg.qui.d')} state={mode ? t(`admin.aa.mode.${mode}`) : null}>
+        <Fold id="qui" icon="users" title={t('suivi.cfg.qui.t')} desc={t('suivi.cfg.qui.d')} state={mode ? areaLabel(t, mode) : null}>
           <Affectation areas={['follow']} embedded />
         </Fold>
       )}

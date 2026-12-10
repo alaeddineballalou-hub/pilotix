@@ -41,6 +41,12 @@ const AGENT0: AgentCfg = {
  * `areas`: the parts shown (Confirmation › Réglages: its own part and the agents; Management: the rest). `embedded`: inside
  * another card (no card of its own, no title).
  */
+/** The way an area gives by itself: the chefs' (« D'abord aux chefs d'équipe ») or the agents'. */
+export const areaMode = (a: { mode: string; chefs?: boolean; chefsMode?: string }) => (a.chefs ? a.chefsMode ?? 'turn' : a.mode);
+/** Its short name (a tab's badge, a folded card's state): « Chefs : Tour de rôle » or « Moins chargé ». */
+export const areaLabel = (t: (k: string, o?: Record<string, unknown>) => string, a: { mode: string; chefs?: boolean; chefsMode?: string }) =>
+  a.chefs ? t('admin.aa.badgeChefs', { m: t(`admin.aa.mode.${areaMode(a)}`) }) : t(`admin.aa.mode.${a.mode}`);
+
 export function Affectation({ agency = false, areas = ['conf', 'follow'], embedded = false }: { agency?: boolean; areas?: readonly ('conf' | 'follow')[]; embedded?: boolean } = {}) {
   const { t } = useTranslation();
   // the same page and the same answers; the agency's own actions in its space
@@ -110,6 +116,25 @@ export function Affectation({ agency = false, areas = ['conf', 'follow'], embedd
               </span>
               <input type="checkbox" role="switch" className="pf-sw" checked={!!a.chefs} onChange={(e) => setArea(k, { chefs: e.target.checked })} />
             </label>
+            {/* admin → chefs, its own choice (the owner, 10 Dec 2026: « three types of affectation … each one has his
+                own affectation auto »): the same three as each chef's « Affectation de mon équipe » */}
+            {a.chefs && (
+              <div className="pf-row pf-col">
+                <span className="pf-text">
+                  <b>{t('admin.aa.chefsHow')}</b>
+                </span>
+                <div className="aa-modes" role="radiogroup" aria-label={t('admin.aa.chefsHow')}>
+                  {MODES.map((m) => (
+                    <label key={m} className={`aa-mode ${(a.chefsMode ?? 'turn') === m ? 'on' : ''}`}>
+                      <input type="radio" name={`aa-chefs-${k}`} checked={(a.chefsMode ?? 'turn') === m} onChange={() => setArea(k, { chefsMode: m as 'manual' | 'turn' | 'load' })} />
+                      <Icon name={MODE_ICON[m]} />
+                      <b>{t(`admin.aa.mode.${m}`)}</b>
+                      <small>{t(`admin.aa.chefsModeHint.${m}`)}</small>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         )}
         <section className="pf-group">
@@ -448,7 +473,7 @@ export function Affectation({ agency = false, areas = ['conf', 'follow'], embedd
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
             <span className="aa-full">{t(`admin.aa.tab.${k}`)}</span>
             <span className="aa-short">{t(`admin.aa.role.${k === 'follow' ? 'follow' : k === 'conf' ? 'conf' : 'agents'}`)}</span>
-            {k !== 'agents' && <span className={`aa-badge ${v[k].mode === 'manual' ? '' : 'on'}`}>{t(`admin.aa.mode.${v[k].mode}`)}</span>}
+            {k !== 'agents' && <span className={`aa-badge ${areaMode(v[k]) === 'manual' ? '' : 'on'}`}>{areaLabel(t, v[k])}</span>}
           </button>
         ))}
       </div>

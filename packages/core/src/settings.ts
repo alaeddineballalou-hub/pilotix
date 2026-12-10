@@ -40,6 +40,10 @@ export interface AssignArea {
   /** Confirmation (the owner, 9 Dec 2026, choice 1): a new order goes first to a chef d'équipe in turn (×2: two in a
    *  row), then the chef's own split (chefAssign) gives it to his team */
   chefs?: boolean;
+  /** How the admin's orders go to the agents managers when `chefs` is on (the owner, 10 Dec 2026: « three types of
+   *  affectation … each one has his own affectation auto »): manual — they wait, the admin gives them (« Assigner un
+   *  manager »); turn — each manager in turn (×2: two in a row); load — the manager whose team has the fewest open */
+  chefsMode?: 'manual' | 'turn' | 'load';
 }
 
 /** Rotation (piece B): an order (Confirmation) or an alert (Suivi) its agent did not act on in time goes to another one. */
@@ -354,8 +358,8 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   coverageRefresh: { at: null, results: [] },
   communesGuard: { at: null, companies: [], codesFilled: 0 },
   autoAssign: {
-    conf: { mode: 'manual', by: 'all', excluded: ['confirmed', 'no_stock', 'cancelled', 'duplicate', 'wrong_number', 'fake'], max: 30, offlineMin: 15, sameClient: true, respectAccess: true, hideHistory: false, speedFirst: true, womenToWomen: false, when: 'alert', toConfirmer: false, rotation: { on: false, statuses: ['new', 'no_answer', 'busy'], minutes: 30, noCall: true, toLeadAfter: 2, setStatus: '', target: null } },
-    follow: { mode: 'manual', by: 'all', excluded: [], max: 15, offlineMin: 15, sameClient: true, respectAccess: true, hideHistory: false, speedFirst: true, womenToWomen: false, when: 'alert', toConfirmer: false, rotation: { on: false, statuses: [], minutes: 120, noCall: true, toLeadAfter: 2, setStatus: '', target: null } },
+    conf: { mode: 'manual', by: 'all', excluded: ['confirmed', 'no_stock', 'cancelled', 'duplicate', 'wrong_number', 'fake'], max: 30, offlineMin: 15, sameClient: true, respectAccess: true, hideHistory: false, speedFirst: true, womenToWomen: false, when: 'alert', toConfirmer: false, chefsMode: 'turn', rotation: { on: false, statuses: ['new', 'no_answer', 'busy'], minutes: 30, noCall: true, toLeadAfter: 2, setStatus: '', target: null } },
+    follow: { mode: 'manual', by: 'all', excluded: [], max: 15, offlineMin: 15, sameClient: true, respectAccess: true, hideHistory: false, speedFirst: true, womenToWomen: false, when: 'alert', toConfirmer: false, chefsMode: 'turn', rotation: { on: false, statuses: [], minutes: 120, noCall: true, toLeadAfter: 2, setStatus: '', target: null } },
     agents: {},
     order: [],
     womenProducts: [],

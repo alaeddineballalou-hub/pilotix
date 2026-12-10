@@ -29,6 +29,14 @@ const AGENCY_COL: Record<Area, string> = { conf: 'conf_agency_id', follow: 'foll
 export const ONLINE_MS = 3 * 60_000;
 export const MODE_FR: Record<AssignArea['mode'], string> = { manual: 'manuel', turn: 'tour de rôle', load: 'moins chargé', smart: 'smart' };
 
+/**
+ * The admin's level gives new items by itself: his agents' split — or, with « D'abord aux chefs d'équipe », the agents
+ * managers' (the owner, 10 Dec 2026: Manuel there = the admin gives them by hand, « Assigner un manager »).
+ */
+export const adminAuto = (a: AssignArea) => (a.chefs ? (a.chefsMode ?? 'turn') !== 'manual' : a.mode !== 'manual');
+/** « D'abord aux chefs d'équipe » giving by itself (Tour de rôle or Moins chargé between the managers). */
+const chefsAuto = (a: AssignArea) => !!a.chefs && (a.chefsMode ?? 'turn') !== 'manual';
+
 export const AGENT_DEFAULT: AssignAgent = { out: false, weight: 1, channels: [], products: [], from: null, to: null, langs: [], senior: false, shops: [], woman: false };
 
 /** The shop's choices, every missing one filled with the default (a choice added later starts there). */
@@ -405,6 +413,8 @@ export async function withSisters(ctx: Ctx, area: Area, list: Agent[], a: Assign
 export interface ChefGroup {
   chef: { id: number; name: string; online: boolean; weight: number };
   mode: 'manual' | 'turn' | 'load';
+  /** what waits « à donner » in his box now (« Moins chargé » between managers counts it with his team's) */
+  waiting?: number;
   /** his agents right under him */
   agents: Agent[];
   /** the chefs right under him */
@@ -508,11 +518,34 @@ export function pickChef(
 ): { holder: number; agent: Agent | null; chef: number; why: string } | null {
   const all = groups.map((g) => ({ id: g.chef.id, weight: g.chef.weight, g }));
   const ok = all.filter((x) => pickIn(x.g, item, cfg, turns, now, false, area) !== undefined);
-  const top = inTurn(all, ok, `${area}:chefs`, turns, true);
+  // « Moins chargé » (the owner, 10 Dec 2026): the manager whose whole team holds the fewest open orders, his box's
+  // waiting ones counted — per his weight (×2 takes twice as many); else each in turn
+  const load = cfg[area].chefsMode === 'load';
+  const top = load ? ([...ok].sort((x, y) => teamLoad(x.g) / x.weight - teamLoad(y.g) / y.weight || x.id - y.id)[0] ?? null) : inTurn(all, ok, `${area}:chefs`, turns, true);
   if (!top) return null;
   const r = pickIn(top.g, item, cfg, turns, now, true, area);
   if (!r) return null;
-  return { holder: r.holder, agent: r.agent, chef: r.chef, why: `tour de rôle · ${r.path.join(' → ')}` };
+  return { holder: r.holder, agent: r.agent, chef: r.chef, why: `${load ? 'moins chargé' : 'tour de rôle'} · ${r.path.join(' → ')}` };
+}
+
+/** A manager's whole team's open orders, and what waits in his and his chefs' boxes. */
+function teamLoad(g: ChefGroup): number {
+  return agentsUnder(g).reduce((s, a) => s + a.load, 0) + flatGroups([g]).reduce((s, x) => s + (x.waiting ?? 0), 0);
+}
+
+/** Each manager's box: what waits « à donner » there now (« Moins chargé » between managers). */
+async function withWaiting(db: Db, area: Area, groups: ChefGroup[]): Promise<ChefGroup[]> {
+  const all = flatGroups(groups);
+  if (!all.length) return groups;
+  const rows = await db.query(
+    area === 'conf'
+      ? `SELECT conf_manager_id AS m, count(*) AS n FROM orders WHERE conf_manager_id = ANY($1::bigint[]) AND agent_id IS NULL AND conf_status = ANY($2) AND NOT is_exchange AND shipped_at IS NULL GROUP BY 1`
+      : `SELECT follow_manager_id AS m, count(*) AS n FROM orders WHERE follow_manager_id = ANY($1::bigint[]) AND follow_agent_id IS NULL AND follow_status = ANY('{shipped,out_for_delivery,failed,alert,in_exchange}'::text[]) GROUP BY 1`,
+    area === 'conf' ? [all.map((g) => g.chef.id), CONF_TODO] : [all.map((g) => g.chef.id)],
+  );
+  const n = new Map<number, number>(rows.map((r: any) => [num(r.m), num(r.n)]));
+  for (const g of all) g.waiting = n.get(g.chef.id) ?? 0;
+  return groups;
 }
 
 /** Every chef's group, at every level (an agent manager's box is split by his own group). */
@@ -546,6 +579,12 @@ async function giveItems(
   box: { groups?: ChefGroup[]; normal: boolean } = { normal: true },
 ) {
   const a = cfg[area];
+  // what waits in each box, kept true during the run (« Moins chargé » between managers reads it)
+  const every = flatGroups([...(groups ?? []), ...(box.groups ?? [])]);
+  const moveWaiting = (from: ChefGroup | null, to: number | null) => {
+    if (from) from.waiting = Math.max(0, (from.waiting ?? 0) - 1);
+    if (to !== null) for (const x of every) if (x.chef.id === to) x.waiting = (x.waiting ?? 0) + 1;
+  };
   const score = a.mode === 'smart' ? await smartScorer(ctx.db, area) : undefined;
   const forWomen = new Set(cfg.womenProducts);
   let assigned = 0;
@@ -567,7 +606,10 @@ async function giveItems(
       if (!r) continue;
       if (!r.agent) {
         // a chef under him on Manuel: into that chef's box
-        if (r.chef !== it.box && (await giveToManager(ctx.db, area, it.id, r.chef, r.path.join(' → ')))) assigned++;
+        if (r.chef !== it.box && (await giveToManager(ctx.db, area, it.id, r.chef, r.path.join(' → ')))) {
+          assigned++;
+          moveWaiting(g, r.chef);
+        }
         continue;
       }
       pick = { agent: r.agent, why: `agent manager · ${r.path.join(' → ')}`, chef: r.chef };
@@ -584,7 +626,10 @@ async function giveItems(
         if (!c) continue;
         if (!c.agent) {
           // on Manuel, the chef keeps it in his box — never as its agent (the owner, 10 Dec 2026) — and gives it by hand
-          if (await giveToManager(ctx.db, area, it.id, c.chef, c.why)) assigned++;
+          if (await giveToManager(ctx.db, area, it.id, c.chef, c.why)) {
+            assigned++;
+            moveWaiting(null, c.chef);
+          }
           continue;
         }
         pick = { agent: c.agent, why: c.why, chef: c.chef };
@@ -595,6 +640,7 @@ async function giveItems(
     // manager » column reads the agent's chef from the tree, and an absent agent's order goes back to everyone)
     const chef = pick.chef !== undefined ? pick.chef : stale ? null : undefined;
     if (await giveTo(ctx.db, area, it.id, pick.agent.id, pick.why, chef)) {
+      if (g) moveWaiting(g, null);
       pick.agent.load++;
       pick.agent.lastAt = now;
       assigned++;
@@ -618,8 +664,8 @@ async function agencyPlan(ctx: Ctx, area: Area, agencyId: number, now: number, b
   if (!s || s.kind !== 'agency') return null;
   const adb = t.shop(s.schema);
   const cfg = await getAssign(adb);
-  // (on Manuel with no chefs first: only what waits in an agent manager's box, split by his own way)
-  const normal = cfg[area].mode !== 'manual' || !!cfg[area].chefs;
+  // (on Manuel — or the managers on Manuel — only what waits in an agent manager's box, split by his own way)
+  const normal = adminAuto(cfg[area]);
   if (!normal && !boxes) return null;
   const team = await adb.query(`SELECT id, lower(email) AS email, presence, last_seen_at FROM profiles WHERE active AND $1 = ANY(roles)`, [ROLE[area]]);
   const byEmail = new Map<string, any>(team.map((r: any) => [String(r.email), r]));
@@ -668,6 +714,7 @@ async function agencyPlan(ctx: Ctx, area: Area, agencyId: number, now: number, b
     const toHere = (aid: number) => acct.get(emailOf.get(aid) ?? '') ?? null;
     const chefs = (ppl as any[]).filter((r) => (r.roles as string[]).includes('agent_manager')).map((r) => ({ id: num(r.id), name: String(r.name), online: isOnline(r, now) }));
     groups = chefGroupsOf(teams, modes, list, chefs, cfg.agents, toHere);
+    if (a.chefsMode === 'load') groups = await withWaiting(ctx.db, area, groups);
   }
   return { cfg: { ...cfg, order, [area]: { ...a, rotation: { ...a.rotation, target: here(a.rotation.target) } } }, list, adb, groups, normal };
 }
@@ -728,8 +775,8 @@ export async function runArea(ctx: Ctx, area: Area, ids?: number[], cfgIn?: Assi
   const own = items.filter((x) => x.agencyId === null);
   // « chefs first » gives on its own, whatever the shop's way (its turns are between chefs) — Confirmation and, since the
   // owner's « 4 » (9 Dec 2026), Suivi's alerts
-  const chefsOn = !!a.chefs;
-  const normal = a.mode !== 'manual' || chefsOn;
+  const chefsOn = chefsAuto(a);
+  const normal = adminAuto(a);
   // what waits « à donner » in an agent manager's box: his own split gives it, even on Manuel (the owner, 10 Dec 2026)
   const ownBox = own.some((x) => x.box !== undefined);
   if ((normal || ownBox) && !only) {
@@ -738,7 +785,7 @@ export async function runArea(ctx: Ctx, area: Area, ids?: number[], cfgIn?: Assi
     if (normal && !ids) back += await giveBack(ctx.db, area, a, list, now);
     const turns = { ...(await getSetting(ctx.db, 'autoAssignTurn')) };
     if (normal && !ids) moved += await rotate(ctx, area, list, cfg, turns, now, null);
-    const groups = chefsOn ? await ownChefGroups(ctx.db, list, cfg, now) : undefined;
+    const groups = chefsOn ? await ownChefGroups(ctx.db, list, cfg, now).then((g) => (a.chefsMode === 'load' ? withWaiting(ctx.db, area, g) : g)) : undefined;
     const boxGroups = ownBox ? (groups ?? (await ownChefGroups(ctx.db, list, cfg, now))) : undefined;
     assigned += await giveItems(ctx, area, own, list, cfg, turns, now, groups, { groups: boxGroups, normal });
     if (a.mode === 'turn' || groups || boxGroups) await setSetting(ctx.db, 'autoAssignTurn', turns);
@@ -758,7 +805,7 @@ export async function runArea(ctx: Ctx, area: Area, ids?: number[], cfgIn?: Assi
     if (plan.normal && !ids) back += await giveBack(ctx.db, area, plan.cfg[area], plan.list, now);
     const turns = { ...(await getSetting(plan.adb, 'autoAssignTurn')) };
     if (plan.normal && !ids) moved += await rotate(ctx, area, plan.list, plan.cfg, turns, now, ag);
-    const chefsFirst = plan.cfg[area].chefs ? plan.groups : undefined;
+    const chefsFirst = chefsAuto(plan.cfg[area]) ? plan.groups : undefined;
     if (mine.length) assigned += await giveItems(ctx, area, mine, plan.list, plan.cfg, turns, now, chefsFirst, { groups: plan.groups, normal: plan.normal });
     if (plan.cfg[area].mode === 'turn' || plan.groups) await setSetting(plan.adb, 'autoAssignTurn', turns);
   }
@@ -1051,6 +1098,7 @@ export const AreaIn = z.object({
   when: z.enum(['alert', 'shipped']).default('alert'),
   toConfirmer: z.boolean().default(false),
   chefs: z.boolean().default(false),
+  chefsMode: z.enum(['manual', 'turn', 'load']).default('turn'),
   rotation: z
     .object({
       on: z.boolean(),

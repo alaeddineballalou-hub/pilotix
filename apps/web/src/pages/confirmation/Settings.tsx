@@ -12,7 +12,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { isChef, useSession } from '../../lib/session';
 import { Loading } from '../../ui/kit';
 import { Fold, SettingsPage } from '../../ui/PageSettings';
-import { Affectation, ChefAffectation } from '../admin/Affectation';
+import { Affectation, areaLabel, ChefAffectation } from '../admin/Affectation';
 import { CallsForm, Statuts } from '../admin/Statuts';
 import { CustomerMessagesCard } from '../admin/CustomerMessages';
 import { NotificationsCfg } from '../admin/Notifications';
@@ -36,7 +36,7 @@ export function ConfSettings() {
   // its four notifications in the bell (they were only in Management › Notifications)
   const nt = useRpc('notify.get', {}, { enabled: admin });
 
-  const mode = assign.data?.cfg.conf.mode;
+  const mode = assign.data?.cfg.conf;
   const calls = pay.data?.calls;
   const callsState = [
     calls ? t(calls.cancelAfterNoAnswer ? 'confirmation.cfg.appels.s' : 'confirmation.cfg.appels.s0', { first: calls.firstMinutes, n: calls.cancelAfterNoAnswer }) : '',
@@ -50,7 +50,7 @@ export function ConfSettings() {
   return (
     <SettingsPage title={t('confirmation.cfg.title')}>
       {affect && (
-        <Fold id="qui" icon="users" title={t('confirmation.cfg.qui.t')} desc={t('confirmation.cfg.qui.d')} state={mode ? t(`admin.aa.mode.${mode}`) : null}>
+        <Fold id="qui" icon="users" title={t('confirmation.cfg.qui.t')} desc={t('confirmation.cfg.qui.d')} state={mode ? areaLabel(t, mode) : null}>
           <Affectation areas={['conf']} embedded />
         </Fold>
       )}

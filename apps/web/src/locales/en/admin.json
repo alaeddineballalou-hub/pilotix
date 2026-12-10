@@ -929,8 +929,15 @@
     },
     "ranMoved": "{{n}} given · {{b}} taken back · {{m}} moved",
     "chefs": "Team leads first",
-    "chefsHint": "Each new order goes to a top team lead, in turn (a lead ×2 gets two in a row). Then each lead gives it only to the people right under him, the way he chose, down to an agent. A lead whose team can't take the order is skipped.",
-    "chefsHintFollow": "Each new alert goes to a top team lead, in turn (a lead ×2 gets two in a row). Then each lead gives it only to the people right under him, the way he chose, down to a follow-up agent. A lead whose team can't take the alert is skipped.",
+    "chefsHint": "Each new order goes first to a top team lead, the way you choose below. Then each lead gives it only to the people right under him, the way he chose, down to an agent. A lead nobody under can take the order is skipped.",
+    "chefsHintFollow": "Each new alert goes first to a top team lead, the way you choose below. Then each lead gives it only to the people right under him, the way he chose, down to a follow-up agent. A lead nobody under can take the alert is skipped.",
+    "chefsHow": "How to split between team leads?",
+    "chefsModeHint": {
+      "manual": "Nothing goes by itself: you give them to the leads (« Assign a manager »), then each lead to his team.",
+      "turn": "Each lead in turn (a lead ×2 gets two in a row).",
+      "load": "To the lead whose team has the fewest open, his box counted."
+    },
+    "badgeChefs": "Leads: {{m}}",
     "howNoChef": "Split without leads (if there is no lead)",
     "chefTitle": "My team’s assignment",
     "chefDesc": "How the orders and alerts you get go to your team.",

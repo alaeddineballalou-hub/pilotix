@@ -164,3 +164,70 @@ test('levels: each chef gives only one step down, a chef under him passes it on'
   // one waits in the superviseur's box (no agent), the other goes to Agent3 with the manager in its box
   assert.deepEqual([...to2].sort(), [[null, S], [A3, M]].sort());
 });
+
+// Admin → agents managers, its own choice (the owner, 10 Dec 2026: « three types of affectation … each one has his
+// own affectation auto »): Tour de rôle (as before), Moins chargé — the manager whose whole team holds the fewest open
+// orders, what waits in his box counted — or Manuel: nothing goes by itself, the admin gives them (« Assigner un
+// manager ») and the manager's own split takes it from there.
+test('admin → managers: Moins chargé to the lightest team, Manuel waits for the admin', async () => {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const t = pgliteTenancy(new PGlite() as any);
+  await migrate(t.shop('public'), (sql) => t.exec('public', sql));
+  await seedBase(t.shop('public'), { email: 'owner@boutique.dz', password: 'Owner-Password-1', name: 'Amine' });
+  await migrateAll(t);
+  const mail: any = await startSignup(t, { name: 'Boss', email: 'boss@lighter.dz', phone: tph(), password: PW, storeName: 'Store Lighter', language: 'fr', terms: true }, null);
+  const shopId = ((await confirmSignup(t, mail.token)) as any).shop.id as number;
+  const boss = await as(t, shopId, 'boss@lighter.dz');
+  const db = boss.db;
+  const pid = Number((await db.query(`INSERT INTO products (name, sku, price) VALUES ('Lampe', 'LAMPE', 5000) RETURNING id`))[0].id);
+  const person = async (name: string, email: string, roles: string[]) => Number(((await call('users.create', boss, { name, email, phone: tph(), password: PW, roles })) as any).id);
+  const R = await person('Rayan', 'r@lighter.dz', ['agent_manager']);
+  const B = await person('Bilal', 'b@lighter.dz', ['agent_manager']);
+  const S = await person('Samira', 's@lighter.dz', ['confirmation']);
+  const L = await person('Lyes', 'l@lighter.dz', ['confirmation']);
+  await call('teams.place', boss, { id: R, boss: null, people: [S] });
+  await call('teams.place', boss, { id: B, boss: null, people: [L] });
+  await db.query(`UPDATE profiles SET last_seen_at = now(), presence = 'online' WHERE id = ANY($1)`, [[R, B, S, L]]);
+  await call('assign.chef.set', await as(t, shopId, 'r@lighter.dz'), { mode: 'turn', out: [] });
+  await call('assign.chef.set', await as(t, shopId, 'b@lighter.dz'), { mode: 'turn', out: [] });
+  let n = 0;
+  const order = async () => {
+    const id = Number(((await call('orders.create', boss, { customerName: `C${++n}`, phone: `0665${String(n).padStart(6, '0')}`, wilayaId: 16, commune: 'Kouba', address: 'Rue', items: [{ productId: pid, variantId: null, qty: 1 }] })) as any).id);
+    await db.query(`UPDATE orders SET agent_id = NULL, conf_manager_id = NULL WHERE id = $1`, [id]);
+    return id;
+  };
+  const who = async (id: number) => {
+    const r = (await db.query(`SELECT agent_id, conf_manager_id FROM orders WHERE id = $1`, [id]))[0];
+    return { a: r.agent_id == null ? null : Number(r.agent_id), m: r.conf_manager_id == null ? null : Number(r.conf_manager_id) };
+  };
+  // Rayan's team holds 3 open orders, Bilal's 1 — and one waits in Bilal's box: 2 against 3
+  for (let i = 0; i < 3; i++) await db.query(`UPDATE orders SET agent_id = $2, assigned_at = now() WHERE id = $1`, [await order(), S]);
+  await db.query(`UPDATE orders SET agent_id = $2, assigned_at = now() WHERE id = $1`, [await order(), L]);
+  await db.query(`UPDATE orders SET conf_manager_id = $2 WHERE id = $1`, [await order(), B]);
+
+  // the admin: « D'abord aux chefs d'équipe », Moins chargé between them (his own split stays on Manuel)
+  const cfg: any = await getSetting(db, 'autoAssign');
+  const save = (chefsMode: string) => setSetting(db, 'autoAssign', { ...cfg, conf: { ...cfg.conf, mode: 'manual', chefs: true, chefsMode, speedFirst: false, sameClient: false } });
+  await save('load');
+  const a = await order();
+  await runArea(boss, 'conf');
+  // the box order went to Lyes first (Bilal's own split), then the new one: Bilal's team 2 · Rayan's 3 → Bilal again
+  assert.deepEqual(await who(a), { a: L, m: B });
+  const why = (await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND kind = 'assign' ORDER BY id DESC LIMIT 1`, [a]))[0]?.note;
+  assert.match(String(why), /moins chargé · Bilal/);
+  // two more: Bilal's team now 3 = Rayan's 3 → the lower id (Rayan), then Rayan 4 · Bilal 3 → Bilal
+  const [b, c] = [await order(), await order()];
+  await runArea(boss, 'conf');
+  assert.deepEqual([await who(b), await who(c)], [{ a: S, m: R }, { a: L, m: B }]);
+
+  // Manuel: a new order stays free — the admin gives it to Rayan, and Rayan's own split gives it to Samira at once
+  await save('manual');
+  const d = await order();
+  await runArea(boss, 'conf');
+  assert.deepEqual(await who(d), { a: null, m: null }, 'nothing goes by itself');
+  await call('orders.assignManager', boss, { ids: [d], managerId: R });
+  assert.deepEqual(await who(d), { a: S, m: R });
+  // the settings keep the choice (the Affectation page's input)
+  const set: any = await call('assign.get', boss, {});
+  assert.equal(set.cfg.conf.chefsMode, 'manual');
+});
