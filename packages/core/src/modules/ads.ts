@@ -956,15 +956,18 @@ export const adsProcs = {
     // the orders that came from each ad (duplicates left out) and its lead quality, the Confirmation statistics' own rule
     // (the owner, 9 Dec 2026: « it comes from my team statistique lead qualifié / lead »): qualified = confirmed, refused
     // by a real client or still to call — never a fake, a competitor, a wrong number, « never answered » or a duplicate
-    const orders = new Map<string, { n: number; leads: number; qualified: number }>();
+    const orders = new Map<string, { n: number; leads: number; qualified: number; conf: number; refused: number }>();
     if (ids.length) {
       const span = [ids, dayStart(i.from), dayStart(addDays(i.to, 1))];
-      const of = (k: string) => orders.get(k) ?? orders.set(k, { n: 0, leads: 0, qualified: 0 }).get(k)!;
+      const of = (k: string) => orders.get(k) ?? orders.set(k, { n: 0, leads: 0, qualified: 0, conf: 0, refused: 0 }).get(k)!;
       for (const o of await moneyRows(ctx.db, `o.utm->>'ad_id' = ANY($1) AND o.created_at >= $2 AND o.created_at < $3`, span, `, o.utm->>'ad_id' AS ad`)) {
         const c = of(String(o.ad));
         c.n++;
         c.leads++;
-        if (['confirmed', 'refused', 'pending'].includes(leadOf(String(o.conf_status), o.conf_note ?? null))) c.qualified++;
+        const lead = leadOf(String(o.conf_status), o.conf_note ?? null);
+        if (lead === 'confirmed' || lead === 'refused' || lead === 'pending') c.qualified++;
+        if (lead === 'confirmed') c.conf++;
+        if (lead === 'refused') c.refused++;
       }
       for (const r of await ctx.db.query(
         `SELECT o.utm->>'ad_id' AS ad, count(*)::int AS n FROM sales o
@@ -988,7 +991,7 @@ export const adsProcs = {
     const ads = rows.map((r: any) => {
       const s = sets.get(String(r.adset_id))!;
       const [imp, clicks, lpv, v3, tp, reach] = [num(r.imp), num(r.clicks), num(r.lpv), num(r.v3), num(r.tp), num(r.reach)];
-      const { n, leads, qualified } = orders.get(String(r.id)) ?? { n: 0, leads: 0, qualified: 0 };
+      const { n, leads, qualified, conf, refused } = orders.get(String(r.id)) ?? { n: 0, leads: 0, qualified: 0, conf: 0, refused: 0 };
       const chat = chats.get(String(r.id)) ?? { in: 0, won: 0 };
       // a message ad: it opens chats, not a page
       const message = chat.in > 0 && lpv === 0;
@@ -1000,7 +1003,13 @@ export const adsProcs = {
         campaign: (s.campaign as string | null) ?? null,
         adset: s.name as string,
         spendCents: num(r.cents),
+        // the owner, 10 Dec 2026: « add cost with dollar for each video and how much order and taux de confirmation of
+        // it »: its spend ($, the ad account's), its orders, and its taux conf. as the products table counts it
+        // (confirmed ÷ confirmed + cancelled by a real client: the ones still to call left out)
+        spendUsd: num(r.cents) / 100,
         orders: n,
+        confirmed: conf,
+        confRate: div(conf, conf + refused),
         // the owner, 9 Dec 2026: « hook rate 3second / unique views above 30, hold should be above 40 thruplays / 3
         // seconnd play, and frequency and lead quality from that ad ». Unique views: Meta's reach, added day by day.
         hook: r.is_video && reach ? div(v3, reach) : null,

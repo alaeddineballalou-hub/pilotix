@@ -699,6 +699,9 @@ function PhoneVideos({ productId, range, accountId }: { productId: number; range
       <div className="pxm-lbl">{t('ads.videos')} · {ads.length}</div>
       {ads.map((a) => {
         const cells: [string, string, string][] = [
+          [t('ads.colSpend'), usd(a.spendUsd), ''],
+          [t('ads.vOrdersCol'), n(a.orders), ''],
+          [t('ads.colConfRate'), pct(a.confRate), ''],
           [t('ads.vHook'), pct(a.hook), rateTone('hook', a.hook)],
           [t('ads.vHold'), pct(a.hold), rateTone('hold', a.hold)],
           [t('ads.vFreq'), freqText(a.frequency), freqTone(a.frequency)],
@@ -724,7 +727,7 @@ function PhoneVideos({ productId, range, accountId }: { productId: number; range
                 </span>
               ))}
             </span>
-            <small className="pxm-vsrc">{a.message ? t('ads.vChats', { won: a.messagesWon, count: a.messages }) : t('ads.vOrders', { count: a.orders })}</small>
+            {a.message && <small className="pxm-vsrc">{t('ads.vChats', { won: a.messagesWon, count: a.messages })}</small>}
           </section>
         );
       })}

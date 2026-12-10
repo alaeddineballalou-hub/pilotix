@@ -28,6 +28,11 @@ test('a product’s videos: its ads only, with campaign, ad set and the 4 rates'
   await db.query(`UPDATE orders SET conf_status = 'duplicate' WHERE id = $1`, [ids[0]]);
   // and one was a fake
   await db.query(`UPDATE orders SET conf_status = 'fake' WHERE id = $1`, [ids[1]]);
+  // one confirmed, one cancelled by a real client: taux conf. 1 ÷ 2 (the 3 others are still to call)
+  await db.query(`UPDATE orders SET conf_status = 'confirmed' WHERE id = $1`, [ids[2]]);
+  await db.query(`UPDATE orders SET conf_status = 'cancelled' WHERE id = $1`, [ids[3]]);
+  // (no earlier reason on them: a cancel with no note is a real client's no)
+  await db.query(`DELETE FROM order_events WHERE kind = 'conf_status' AND order_id = ANY($1)`, [ids]);
   const owner = await as(EMAILS.vendeur);
   const r: any = await call('ads.productAds', owner, { productId: pid, from: '2026-12-01', to: '2026-12-02', accountId: 'all' });
   // (the demo data has its own ads on this product too: only this test's three ads are looked at)
@@ -45,6 +50,9 @@ test('a product’s videos: its ads only, with campaign, ad set and the 4 rates'
   assert.ok(Math.abs(a.quality - 5 / 7) < 1e-9);
   assert.equal(a.lpvRate, 0.7);
   assert.equal(a.orders, 6);
+  assert.equal(a.spendUsd, 10);
+  assert.equal(a.confirmed, 1);
+  assert.equal(a.confRate, 0.5);
   assert.ok(Math.abs(a.conv - 6 / 70) < 1e-9);
 });
 

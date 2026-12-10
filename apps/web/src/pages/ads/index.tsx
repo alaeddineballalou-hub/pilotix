@@ -666,6 +666,9 @@ function VideosTable({ productId, from, to, accountId }: { productId: number; fr
                 <th>{t('ads.vColAd')}</th>
                 <th>{t('ads.vColCampaign')}</th>
                 <th>{t('ads.vColAdset')}</th>
+                <th className="num">{t('ads.colSpend')}</th>
+                <th className="num">{t('ads.vOrdersCol')}</th>
+                <th className="num" title={t('ads.vConfRateTip')}>{t('ads.colConfRate')}</th>
                 <th className="num" title={t('ads.vHookTip')}>{t('ads.vHook')}</th>
                 <th className="num" title={t('ads.vHoldTip')}>{t('ads.vHold')}</th>
                 <th className="num" title={t('ads.vFreqTip')}>{t('ads.vFreq')}</th>
@@ -686,6 +689,12 @@ function VideosTable({ productId, from, to, accountId }: { productId: number; fr
                   </td>
                   <td data-l={t('ads.vColCampaign')}>{a.campaign || '—'}</td>
                   <td data-l={t('ads.vColAdset')}>{a.adset}</td>
+                  <td className="num" data-l={t('ads.colSpend')}>{usd(a.spendUsd)}</td>
+                  <td className="num" data-l={t('ads.vOrdersCol')}>{n(a.orders)}</td>
+                  <td className="num" data-l={t('ads.colConfRate')}>
+                    {pct(a.confRate)}
+                    {a.confirmed > 0 && <small className="ad-cart">{t('ads.vConfirmed', { count: a.confirmed })}</small>}
+                  </td>
                   <td className={`num ${tone('hook', a.hook)}`} data-l={t('ads.vHook')}>{pct(a.hook)}</td>
                   <td className={`num ${tone('hold', a.hold)}`} data-l={t('ads.vHold')}>{pct(a.hold)}</td>
                   <td className={`num ${freqTone(a.frequency)}`} data-l={t('ads.vFreq')}>
@@ -697,7 +706,7 @@ function VideosTable({ productId, from, to, accountId }: { productId: number; fr
                   </td>
                   <td className={`num ${tone('conv', a.conv)}`} data-l={t('ads.vConv')}>
                     {pct(a.conv, 1)}
-                    <small className="ad-cart">{a.message ? t('ads.vChats', { won: a.messagesWon, count: a.messages }) : t('ads.vOrders', { count: a.orders })}</small>
+                    {a.message && <small className="ad-cart">{t('ads.vChats', { won: a.messagesWon, count: a.messages })}</small>}
                   </td>
                   <td className={`num ${tone('quality', a.quality)}`} data-l={t('ads.colQuality')}>{pct(a.quality)}</td>
                 </tr>
