@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-930 actions: 112 for every logged-in person, 279 for the administrator only, 539 for some roles; 427 ask a right.
+932 actions: 114 for every logged-in person, 279 for the administrator only, 539 for some roles; 427 ask a right.
 
 ## Actions
 
@@ -584,6 +584,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `management.planAssign` |  |  |  |  |  |  |  |  |  | — |
 | `management.planClone` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `management.planDelete` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `management.planPreview` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `management.planSave` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `management.plans` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `management.rolePlans` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
@@ -718,6 +719,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `pay.assign` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.board` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.cancel` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `pay.history` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.mine` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `pay.month` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.noPlan` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |

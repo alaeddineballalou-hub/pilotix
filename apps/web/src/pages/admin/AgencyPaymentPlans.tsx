@@ -6,6 +6,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { rpc } from '../../lib/backend';
 import { BillLines } from '../agency/parts';
 import { PlanSummary } from './PlanSummary';
+import { PlanApply, type PlanApplyChoice } from './PlanApply';
 import pilotixLogo from '../../assets/logo-dark.svg';
 
 type Kind='billing'|'agent';
@@ -21,7 +22,7 @@ const MODES=[['fixed','Salaire + Prime fixe'],['percent','Salaire + Prime en pou
 const TASKS:readonly [AgentPlanTask,string,string][]=[
   ['directeur','Directeur','Chaque commande livrée de l’agence, chez tous les vendeurs.'],
   ['client_manager','Client manager','Chaque commande livrée de l’agence chez son client.'],
-  ['superviseur','Agent superviseur','Chaque commande livrée de son équipe (lui compris).'],
+  ['superviseur','Agent superviseur','Chaque commande livrée de son équipe (pas les siennes : elles comptent dans ses autres plans).'],
   ['confirmation','Agent confirmation','Chaque commande qu’il a confirmée.'],
   ['suivi','Agent suivi','Chaque commande livrée qu’il a suivie.'],
   ['sav','Agent SAV','Chaque commande sauvée par lui (Relivrer ou swap), une fois livrée.'],
@@ -63,7 +64,7 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
   const users=useRpc('users.list',{activeOnly:true});
   const [month,setMonth]=useState(ym);
   const payroll=useRpc('management.payroll',{month},{enabled:!noPayroll&&(!only||only.includes('agent'))});
-  const save=useAction('management.planSave',{success:'Plan enregistré'});
+  const save=useAction('management.planSave',{success:r=>'people' in r&&typeof r.people==='number'&&r.people>0?`Plan enregistré · nouveaux prix pour ${r.people} personne${r.people>1?'s':''}`:'Plan enregistré'});
   const clone=useAction('management.planClone',{success:'Plan dupliqué'});
   const remove=useAction('management.planDelete',{success:r=>r.archived?'Plan archivé pour conserver les historiques':'Plan supprimé'});
   const assign=useAction('management.planAssign',{success:'Plan agent affecté'});
@@ -79,7 +80,14 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
   const [wayPick,setWayPick]=useState<Way|null>(null);
   const plans=(q.data?.plans??[]).filter(p=>p.active) as Plan[];
   const selectedPlan=editing?plans.find(p=>p.id===editing.id):undefined;
-  const planLinked=!!selectedPlan && (q.data?.blockedPlanIds??[]).includes(selectedPlan.id);
+  // « Affecté »: in use, never deleted · locked: an active contract's, duplicated to change · held: given to people in
+  // Paie, its new prices ask from when and for whom (PlanApply, Paie step 1)
+  const blockedIds=q.data?.blockedPlanIds??[];
+  const lockedIds=q.data?.lockedPlanIds??blockedIds;
+  const planLinked=!!selectedPlan && lockedIds.includes(selectedPlan.id);
+  const planInUse=!!selectedPlan && blockedIds.includes(selectedPlan.id);
+  const planHeld=!!selectedPlan && !planLinked && (q.data?.heldPlanIds??[]).includes(selectedPlan.id);
+  const [applyOpen,setApplyOpen]=useState(false);
   const planHistorical=!!selectedPlan && (q.data?.historicPlanIds??[]).includes(selectedPlan.id);
   const requests=bq.data?.requests??[];
   const offers=bq.data?.offers??[];
@@ -91,11 +99,12 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
   const patch=(change:Partial<ManagementPlanConfig>)=>{
     setEditing(p=>p?{...p,configuration:{...p.configuration,...change}}:p);setError('');
   };
-  const selectPlan=(p:Plan)=>{const linked=(q.data?.blockedPlanIds??[]).includes(p.id);const config=p.kind==='agent'?{...p.configuration,agentTask:agentPlanTask(p.configuration)}:p.configuration;setEditing({id:p.id,kind:p.kind,name:p.name,configuration:linked?copy(config):editable(config)});setWayPick(null);setError('')};
+  const selectPlan=(p:Plan)=>{const linked=lockedIds.includes(p.id);const config=p.kind==='agent'?{...p.configuration,agentTask:agentPlanTask(p.configuration)}:p.configuration;setEditing({id:p.id,kind:p.kind,name:p.name,configuration:linked?copy(config):editable(config)});setWayPick(null);setError('')};
   const newPlan=(kind:Kind)=>{setEditing({id:null,kind,name:'Nouveau plan',configuration:blankPlan(kind)});setWayPick(null);setError('')};
-  const saveCurrent=()=>{if(!editing||planError||planLinked)return;save.mutate({...(editing.id?{id:editing.id}:{}),kind:editing.kind,name:editing.name,configuration:editing.configuration},{onSuccess:r=>setEditing(p=>p?{...p,id:r.id}:p)})};
-  const removeCurrent=()=>{if(!editing?.id||planLinked)return;if(!confirm(planHistorical?'Archiver cette tarification de l’ancien contrat ? L’historique sera conservé.':'Supprimer cette tarification non affectée ?'))return;remove.mutate({id:editing.id},{onSuccess:()=>setEditing(null)})};
-  useEffect(()=>{setEditing(null);setError('')},[tab]);
+  const saveCurrent=()=>{if(!editing||planError||planLinked)return;if(planHeld&&editing.id){setApplyOpen(true);return}save.mutate({...(editing.id?{id:editing.id}:{}),kind:editing.kind,name:editing.name,configuration:editing.configuration},{onSuccess:r=>setEditing(p=>p?{...p,id:r.id}:p)})};
+  const applyCurrent=(apply:PlanApplyChoice)=>{if(!editing?.id)return;save.mutate({id:editing.id,kind:editing.kind,name:editing.name,configuration:editing.configuration,apply},{onSuccess:()=>setApplyOpen(false)})};
+  const removeCurrent=()=>{if(!editing?.id||planInUse)return;if(!confirm(planHistorical?'Archiver cette tarification de l’ancien contrat ? L’historique sera conservé.':'Supprimer cette tarification non affectée ?'))return;remove.mutate({id:editing.id},{onSuccess:()=>setEditing(null)})};
+  useEffect(()=>{setEditing(null);setError('');setApplyOpen(false)},[tab]);
   const agentRows=(users.data??[]).filter(u=>u.roles.some(r=>['confirmation','suivi','agent_manager'].includes(r)));
   return <div className="ppm agx-page">
     {!bare&&<header className="ppm-head">
@@ -114,19 +123,20 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
           <div className="ppm-cards">{plans.filter(p=>p.kind===tab).map(p=>
             <button key={p.id} type="button" className={'ppm-plan-card '+(editing?.id===p.id?'on':'')} onClick={()=>selectPlan(p)}>
               <b>{p.name}</b>{p.kind==='agent'&&<small>{taskName(agentPlanTask(p.configuration))}</small>}<small>{p.kind==='agent'?WAYS.find(w=>w[0]===wayOf(p.configuration))?.[1]:MODES.find(m=>m[0]===p.configuration.method)?.[1]}</small>
-              {(q.data?.blockedPlanIds??[]).includes(p.id)?
+              {blockedIds.includes(p.id)?
                 <span className="ppm-pill">Affecté</span>:(q.data?.historicPlanIds??[]).includes(p.id)?
                 <span className="ppm-pill clear">Ancien contrat</span>:<span className="ppm-pill clear">Libre</span>}
             </button>)}</div>}
       </section>
       {editing&&editing.kind===tab&&<section className="card ppm-panel">
-        <div className="ppm-row"><h2>{editing.id?'Configuration du plan':'Nouveau plan'}</h2>{planLinked&&<span className="ppm-pill">🔒 Plan affecté</span>}</div>
+        <div className="ppm-row"><h2>{editing.id?'Configuration du plan':'Nouveau plan'}</h2>{planLinked?<span className="ppm-pill">🔒 Plan affecté</span>:planHeld&&<span className="ppm-pill">Affecté</span>}</div>
         {planLinked&&<p className="agx-note">Ce plan est lié à un vendeur actif ou à un agent. Dupliquez-le pour modifier les tarifs.</p>}
+        {planHeld&&<p className="agx-note">{t('paie.apply.held')}</p>}
         {!planLinked&&planHistorical&&<p className="agx-note">Ancien contrat : la tarification peut être archivée ; les factures passées restent intactes.</p>}
         {legacyReadOnly&&selectedPlan&&<div className="agx-note"><b>Conditions historiques acceptées (non modifiables)</b><PlanSummary plan={selectedPlan.configuration}/></div>}
         <div className="ppm-grid">
           <label className="field"><span className="lab">Nom du plan</span><input disabled={!canEdit} maxLength={PLAN_LIMITS.nameMax} value={editing.name} onChange={e=>setEditing(p=>p?{...p,name:e.target.value}:p)}/></label>
-          {tab==='agent'&&<label className="field"><span className="lab">Rôle payé</span><select disabled={!canEdit} value={agentPlanTask(editing.configuration)} onChange={e=>{
+          {tab==='agent'&&<label className="field"><span className="lab">Rôle payé</span><select disabled={!canEdit||planHeld} title={planHeld?t('paie.apply.sameJob'):undefined} value={agentPlanTask(editing.configuration)} onChange={e=>{
             const task=e.target.value as AgentPlanTask;
             patch({agentTask:task,...(task!=='directeur'?{profitRate:0}:{}),...(deliveredOnly(task)||task==='superviseur'?{trigger:'delivered'}:{}),...(deliveredOnly(task)?{upsell:{...editing.configuration.upsell,enabled:false,rate:0,trigger:'delivered',ruleVersion:2}}:{})});
           }}>{TASKS.map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label>}
@@ -188,8 +198,9 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
         <div className="row agx-actions">
           <button type="button" className="btn primary" disabled={!canEdit||!!planError||save.isPending} onClick={saveCurrent}>Enregistrer</button>
           <button type="button" className="btn" disabled={!editing.id||clone.isPending} onClick={()=>clone.mutate({id:editing.id!},{onSuccess:()=>setEditing(null)})}>Dupliquer</button>
-          <button type="button" className="btn" disabled={!editing.id||planLinked||remove.isPending} onClick={removeCurrent}>{planHistorical?'Archiver':'Supprimer'}</button>
+          <button type="button" className="btn" disabled={!editing.id||planInUse||remove.isPending} onClick={removeCurrent}>{planHistorical?'Archiver':'Supprimer'}</button>
         </div>
+        {applyOpen&&editing.id&&<PlanApply id={editing.id} name={editing.name} configuration={editing.configuration} busy={save.isPending} onCancel={()=>setApplyOpen(false)} onConfirm={applyCurrent}/>}
       </section>}
       {tab==='agent'&&!noPayroll&&<section className="card ppm-panel">
         <div className="ppm-row"><h2>Paie des agents</h2><label className="field"><span className="lab">Mois</span><input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>

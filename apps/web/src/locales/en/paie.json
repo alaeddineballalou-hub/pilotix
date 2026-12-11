@@ -94,7 +94,7 @@
     "per": {
       "confirmation": "For each order you confirm that gets delivered, by the product price (without delivery):",
       "confirmationConfirmed": "For each order you confirm, by the product price (without delivery):",
-      "superviseur": "For each delivered order of your team (yours too), by the product price:",
+      "superviseur": "For each delivered order of your team (not yours: they count in your other plans), by the product price:",
       "suivi": "For each parcel you follow that gets delivered:",
       "depot": "For each parcel you prepare (the first time):"
     },
@@ -245,7 +245,17 @@
       "from": "Counts from:",
       "fromNow": "Today",
       "fromOther": "Other date…",
-      "fromNote": "only the days not paid yet"
+      "fromNote": "only the days not paid yet",
+      "titleGone": "Stop the plans · {{name}}",
+      "helpGone": "{{name}} is no longer active: pick the day each plan stops.",
+      "gone": "left",
+      "offJob": "not their job any more",
+      "stop": "No plan (stop it)",
+      "since": "Counts since {{d}}",
+      "redate": "Change this day",
+      "redateCancel": "Keep this day",
+      "redateFrom": "New first day:",
+      "redateNote": "The same plan at the same prices: only its first day changes. Days already paid never change."
     },
     "refuseSheet": {
       "title": "Refuse {{name}}’s advance ({{v}})?",
@@ -277,7 +287,38 @@
       "cancelled": "Payment cancelled: the money is back in the caisse.",
       "lastOnly": "First cancel this person’s latest payment."
     },
-    "noCount": "No plan: nothing is counted"
+    "noCount": "No plan: nothing is counted",
+    "salaryRule": "Fixed salary: the whole month, in the pay that holds the 1st of the month. {{month}}’s is in the pay of {{d}}.",
+    "offJob_one": "{{count}} person has a plan for a job they no longer do",
+    "offJob_other": "{{count}} people have a plan for a job they no longer do",
+    "offJobSub": "This plan still counts in their pay (a salary, for example). Stop it if it should not.",
+    "offJobBtn": "See and stop",
+    "offJobShort": "not their job any more",
+    "offJobTitle": "{{task}}: not their job any more, but this plan still counts",
+    "gone": {
+      "title": "Left",
+      "sub": "No longer active. Their last pay is paid here; their plans can only be stopped.",
+      "left": "Left on {{d}}",
+      "unknown": "Leaving day unknown: stop their plans on the right day",
+      "noPlan": "No plan left",
+      "stop": "Stop their plans"
+    },
+    "history": {
+      "title": "Plan history",
+      "empty": "No plan given yet.",
+      "since": "counts since {{d}}",
+      "replaced": "replaced on {{d}}",
+      "stopped": "Plan stopped",
+      "why": {
+        "first": "first plan",
+        "change": "plan changed",
+        "stop": "plan stopped",
+        "redate": "first day changed",
+        "edit": "plan prices changed",
+        "job": "job removed",
+        "old": "reason not written (before 11 Dec 2026)"
+      }
+    }
   },
   "noPlanAlert": {
     "title_one": "{{count}} person without a pay plan",
@@ -428,5 +469,28 @@
     "toPayFiltered_one": "{{count}} person with these filters",
     "toPayFiltered_other": "{{count}} people with these filters",
     "noneHere": "Nobody to pay with these filters."
+  },
+  "apply": {
+    "title": "New prices · {{name}}",
+    "sub_one": "This plan is given to {{count}} person.",
+    "sub_other": "This plan is given to {{count}} people.",
+    "subNone": "Nobody works with this plan right now.",
+    "from": "The new prices count from:",
+    "fromNow": "Today",
+    "fromOther": "Other date…",
+    "fromNote": "Days already paid never change.",
+    "who": "For whom?",
+    "whoPeople_one": "The person who has it",
+    "whoPeople_other": "The {{count}} people who have it",
+    "whoPeopleSub": "Their pay follows the new prices.",
+    "whoNobody": "Only the next ones",
+    "whoNobodySub": "Their pay does not change.",
+    "money": "Their pay before → after",
+    "ready": "Ready:",
+    "open": "Running:",
+    "confirm": "Save the new prices",
+    "cancel": "Cancel",
+    "held": "This plan is given to people in Pay. When you save, you pick from which day the new prices count and for whom, and you see their pay before and after.",
+    "sameJob": "A plan given to people keeps its job: duplicate it for another job."
   }
 }

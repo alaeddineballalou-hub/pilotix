@@ -556,6 +556,8 @@ export const usersProcs = {
       throw e;
     }
     if (!r) throw notFound();
+    // turned off: the day he left (no salary for a month that starts after it, Paie step 1, 11 Dec 2026); back: not gone
+    if (before && !!before.active !== !!r.active) r = (await ctx.db.query('UPDATE profiles SET left_at = $2 WHERE id = $1 RETURNING *', [b.id, r.active ? null : new Date(ctx.now()).toISOString()]))[0];
     if (b.sellers !== undefined) r = (await ctx.db.query('UPDATE profiles SET agency_sellers = $2 WHERE id = $1 RETURNING *', [b.id, sellers ? JSON.stringify(sellers) : null]))[0];
     if (payCheck) await payPlansOnSave(ctx, { personId: b.id, roles: (r.roles ?? []) as string[], active: !!r.active, plans: b.plans, write: true, job: b.job });
     if (!((r.roles ?? []) as string[]).includes('admin')) await setPersonTicks(ctx, b.id, { canManageUsers: b.canManageUsers, canAssign: b.canAssign, canAffect: b.canAffect });

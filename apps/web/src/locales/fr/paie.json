@@ -94,7 +94,7 @@
     "per": {
       "confirmation": "Pour chaque commande que tu confirmes et qui est livrée, selon le prix du produit (sans la livraison) :",
       "confirmationConfirmed": "Pour chaque commande que tu confirmes, selon le prix du produit (sans la livraison) :",
-      "superviseur": "Pour chaque commande livrée de ton équipe (les tiennes aussi), selon le prix du produit :",
+      "superviseur": "Pour chaque commande livrée de ton équipe (pas les tiennes : elles comptent dans tes autres plans), selon le prix du produit :",
       "suivi": "Pour chaque colis que tu suis et qui est livré :",
       "depot": "Pour chaque colis que tu prépares (la première fois) :"
     },
@@ -245,7 +245,17 @@
       "from": "Compte à partir du :",
       "fromNow": "Aujourd’hui",
       "fromOther": "Autre date…",
-      "fromNote": "seulement les jours pas encore payés"
+      "fromNote": "seulement les jours pas encore payés",
+      "titleGone": "Arrêter les plans · {{name}}",
+      "helpGone": "{{name}} n’est plus actif : choisissez le jour où chaque plan s’arrête.",
+      "gone": "parti",
+      "offJob": "plus son travail",
+      "stop": "Aucun plan (l’arrêter)",
+      "since": "Compte depuis le {{d}}",
+      "redate": "Changer ce jour",
+      "redateCancel": "Ne pas changer ce jour",
+      "redateFrom": "Nouveau premier jour :",
+      "redateNote": "Le même plan, aux mêmes prix : seul son premier jour change. Les jours déjà payés ne changent jamais."
     },
     "refuseSheet": {
       "title": "Refuser l’acompte de {{name}} ({{v}}) ?",
@@ -277,7 +287,38 @@
       "cancelled": "Paiement annulé : l’argent est revenu dans la caisse.",
       "lastOnly": "Annulez d’abord le dernier paiement de cette personne."
     },
-    "noCount": "Pas de plan : rien n’est compté"
+    "noCount": "Pas de plan : rien n’est compté",
+    "salaryRule": "Salaire fixe : le mois entier, dans la paie qui contient le 1er du mois. Celui de {{month}} est dans la paie du {{d}}.",
+    "offJob_one": "{{count}} personne a un plan sur un travail qu’elle ne fait plus",
+    "offJob_other": "{{count}} personnes ont un plan sur un travail qu’elles ne font plus",
+    "offJobSub": "Ce plan compte encore dans leur paie (par exemple un salaire). Arrêtez-le s’il n’a plus lieu d’être.",
+    "offJobBtn": "Voir et arrêter",
+    "offJobShort": "plus son travail",
+    "offJobTitle": "{{task}} : il ne fait plus ce travail, mais ce plan compte encore",
+    "gone": {
+      "title": "Partis",
+      "sub": "Plus actifs. Leur dernière paie se paie ici ; leurs plans peuvent seulement s’arrêter.",
+      "left": "Parti le {{d}}",
+      "unknown": "Jour de départ inconnu : arrêtez ses plans au bon jour",
+      "noPlan": "Plus de plan",
+      "stop": "Arrêter ses plans"
+    },
+    "history": {
+      "title": "Historique des plans",
+      "empty": "Aucun plan donné pour l’instant.",
+      "since": "compte depuis le {{d}}",
+      "replaced": "remplacé le {{d}}",
+      "stopped": "Plan arrêté",
+      "why": {
+        "first": "premier plan",
+        "change": "plan changé",
+        "stop": "plan arrêté",
+        "redate": "premier jour changé",
+        "edit": "prix du plan modifiés",
+        "job": "travail retiré",
+        "old": "raison non notée (avant le 11 déc. 2026)"
+      }
+    }
   },
   "noPlanAlert": {
     "title_one": "{{count}} personne sans plan de paie",
@@ -428,5 +469,28 @@
     "toPayFiltered_one": "{{count}} personne avec ces filtres",
     "toPayFiltered_other": "{{count}} personnes avec ces filtres",
     "noneHere": "Personne à payer avec ces filtres."
+  },
+  "apply": {
+    "title": "Nouveaux prix · {{name}}",
+    "sub_one": "Ce plan est donné à {{count}} personne.",
+    "sub_other": "Ce plan est donné à {{count}} personnes.",
+    "subNone": "Personne ne travaille avec ce plan en ce moment.",
+    "from": "Les nouveaux prix comptent à partir du :",
+    "fromNow": "Aujourd’hui",
+    "fromOther": "Autre date…",
+    "fromNote": "Les jours déjà payés ne changent jamais.",
+    "who": "Pour qui ?",
+    "whoPeople_one": "La personne qui l’a",
+    "whoPeople_other": "Les {{count}} personnes qui l’ont",
+    "whoPeopleSub": "Leur paie suit les nouveaux prix.",
+    "whoNobody": "Seulement les prochaines",
+    "whoNobodySub": "Leur paie ne change pas.",
+    "money": "Leur paie avant → après",
+    "ready": "Prête :",
+    "open": "En cours :",
+    "confirm": "Enregistrer les nouveaux prix",
+    "cancel": "Annuler",
+    "held": "Ce plan est donné à des personnes dans Paie. En enregistrant, vous choisirez à partir de quel jour les nouveaux prix comptent et pour qui, et vous verrez leur paie avant et après.",
+    "sameJob": "Un plan donné à des personnes garde son travail : dupliquez-le pour un autre travail."
   }
 }

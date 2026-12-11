@@ -1,0 +1,215 @@
+// Paie, step 1 (the owner, 11 Dec 2026: « Fix all of them and see all use cases that can happen, any problem we may cause
+// and find solution to it »). What went wrong that day, each now fixed from the screen and checked here:
+// - Mohamed's suivi counted from the 11th only, and its start could move only by switching plans twice → « redate »;
+// - a plan in use was locked (« Dupliquez-le ») → its new prices reach its holders from a day the owner picks, or nobody,
+//   with the money before and after shown first;
+// - a plan on a job someone no longer does paid in silence (5 000 DA) → listed with his plans, and stopped from there;
+// - rayan, turned off, still earned a salary → no salary for a month that starts after the day he left; someone turned off
+//   who is still owed money is listed apart, and his plans can only be stopped;
+// - nobody could tell who changed a plan → every change says who, when and why (pay.history).
+// Days already paid never change, in every one of these.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DEFAULT_MANAGEMENT_PLAN } from '@pilotix/shared';
+import { call, Ctx, login, migrate, migrateAll, pgliteTenancy, provisionShop, seedBase, shopCtx, shopStatus } from '../index';
+import { recordPayment } from '../modules/pay';
+
+const PW = 'Boutique-Owner-Password-123';
+const plan = (rate: number, task: 'confirmation' | 'suivi' = 'confirmation') => ({ ...structuredClone(DEFAULT_MANAGEMENT_PLAN), agentTask: task, method: 'fixed' as const, trigger: 'delivered' as const, rate });
+const salary = (monthly: number) => ({ ...plan(0, 'suivi'), method: 'none' as const, monthly });
+// Algiers is UTC+1: a day's midnight there
+const alg = (day: string) => new Date(Date.parse(`${day}T00:00:00.000Z`) - 3_600_000).toISOString();
+
+async function shop() {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const pg = new PGlite();
+  const t = pgliteTenancy(pg as any);
+  await migrate(t.shop('public'), (s) => t.exec('public', s));
+  await seedBase(t.shop('public'), { name: 'Pilotix', email: 'platform@example.dz', password: PW });
+  await migrateAll(t);
+  const bplan = (await t.platform.query("SELECT id FROM platform.plans WHERE code='business'"))[0];
+  const store = await provisionShop(t, { name: 'The Closer', owner: { name: 'Ala Owner', email: 'ala@example.dz' }, password: PW, verified: true, kind: 'store', planId: Number(bplan.id), trialDays: 30 });
+  // 11 Dec 2026, 10:00 in Algiers; pay every month on the 8th (THE CLOSER)
+  const clock = { now: Date.parse('2026-12-11T09:00:00.000Z') };
+  const admin: Ctx = { db: t.shop(store.schema), session: await login(t.shop(store.schema), 'ala@example.dz', PW), shop: shopCtx(store, shopStatus(store, clock.now, 3)), t, now: () => clock.now, emit: () => {} };
+  const db = admin.db;
+  const rpc = (name: string, input: any = {}) => call(name, admin, input) as Promise<any>;
+  await db.query("UPDATE profiles SET phone='0710000001' WHERE id=$1", [admin.session.profile.id]);
+  await rpc('pay.settings', { calendar: { every: 'month', day: 8 }, acompte: { max: 0, fromDay: 1 } });
+  const product = Number((await db.query("INSERT INTO products(name,sku,price) VALUES('Vélo','VELO',9000) RETURNING id"))[0].id);
+  let n = 0;
+  /** An order confirmed by `agent`, followed by `follow` (or nobody), delivered on `day` at 10:00 UTC. */
+  const delivered = async (day: string, agent: number, follow: number | null = null) => {
+    n++;
+    const o = await rpc('orders.create', { customerName: 'Client', phone: `0661${String(n).padStart(6, '0')}`, wilayaId: 31, commune: 'Oran', items: [{ productId: product, variantId: null, qty: 1 }] });
+    const at = Date.parse(`${day}T10:00:00.000Z`);
+    await db.query("UPDATE orders SET conf_status='confirmed', confirmed_at=$2, agent_id=$3, follow_status='delivered', delivered_at=$4, follow_agent_id=$5 WHERE id=$1", [o.id, new Date(at - 86_400_000).toISOString(), agent, new Date(at).toISOString(), follow]);
+    return Number(o.id);
+  };
+  const person = async (name: string, roles: string[], plans: { task: string; planId: number }[]) => {
+    n++;
+    return (await rpc('users.create', { name, email: `${name.toLowerCase()}@example.dz`, phone: `0720${String(n).padStart(6, '0')}`, password: PW, roles, plans })).id as number;
+  };
+  /** Moves the start of a person's plans for a job to `day` (the start Pilotix gave them, written by hand here). */
+  const since = (id: number, task: string, day: string) => db.query('UPDATE pay_plan_terms SET effective_at = $3 WHERE profile_id = $1 AND task = $2', [id, task, alg(day)]);
+  const line = async (id: number) => ((await rpc('pay.board')).people as any[]).find((p) => p.id === id);
+  const money = async (id: number) => {
+    const l = await line(id);
+    return l ? [l.ready.total, l.open.earned] : null;
+  };
+  // every order line from 1 Nov to the next pay day (8 Jan), smallest first
+  const rows = async (id: number, task: string) => ((await rpc('pay.rows', { personId: id, from: alg('2026-11-01'), to: alg('2027-01-08') })) as any[]).filter((r) => r.task === task && r.kind === 'order').map((r) => r.amount).sort((a, b) => a - b);
+  return { pg, db, admin, rpc, clock, delivered, person, since, line, money, rows };
+}
+
+test('a plan’s start day moves without changing the plan, a plan in use changes from a chosen day, and every change says who and when', async () => {
+  const s = await shop();
+  const { db, rpc } = s;
+  try {
+    const conf = await rpc('management.planSave', { name: 'Conf 100', kind: 'agent', configuration: plan(100) });
+    const suivi = await rpc('management.planSave', { name: 'Suivi 50', kind: 'agent', configuration: plan(50, 'suivi') });
+    // Mohamed: confirmation since 1 Nov, suivi given on the 11th only (as on 11 Dec 2026)
+    const moh = await s.person('Mohamed', ['confirmation', 'suivi'], [
+      { task: 'confirmation', planId: conf.id },
+      { task: 'suivi', planId: suivi.id },
+    ]);
+    await s.since(moh, 'confirmation', '2026-11-01');
+    await s.since(moh, 'suivi', '2026-12-11');
+    await s.delivered('2026-11-20', moh, moh);
+    await s.delivered('2026-12-03', moh, moh);
+    await s.delivered('2026-12-09', moh, moh);
+    // ready: 1 Nov – 7 Dec (20 Nov and 3 Dec); running: from 8 Dec (9 Dec)
+    assert.deepEqual(await s.money(moh), [200, 100]);
+    assert.deepEqual(await s.rows(moh, 'suivi'), [], 'no suivi before the 11th');
+
+    // « Changer le jour de début »: since 1 Dec, the same plan and prices — the parcels of 3 and 9 Dec now count
+    await rpc('pay.assign', { personId: moh, task: 'suivi', planId: suivi.id, from: alg('2026-12-01'), redate: true });
+    assert.deepEqual(await s.rows(moh, 'suivi'), [50, 50]);
+    assert.deepEqual(await s.money(moh), [250, 150]);
+    // later (5 Dec): before it no suivi plan again, so only the 9 Dec parcel counts
+    s.clock.now += 60_000;
+    await rpc('pay.assign', { personId: moh, task: 'suivi', planId: suivi.id, from: alg('2026-12-05'), redate: true });
+    assert.deepEqual(await s.rows(moh, 'suivi'), [50]);
+    // the plan's own prices change later for the next people only: Mohamed keeps the copy he was given, even when its day moves
+    s.clock.now += 60_000;
+    await rpc('management.planSave', { id: suivi.id, name: 'Suivi 50', kind: 'agent', configuration: plan(70, 'suivi'), apply: { people: false } });
+    assert.deepEqual(await s.rows(moh, 'suivi'), [50], 'for nobody: Mohamed keeps 50');
+    await rpc('pay.assign', { personId: moh, task: 'suivi', planId: suivi.id, from: alg('2026-12-01'), redate: true });
+    assert.deepEqual(await s.rows(moh, 'suivi'), [50, 50], 'a moved plan keeps its prices');
+    // a day to come, before his first plan, a job without a plan: refused, nothing changes
+    await assert.rejects(rpc('pay.assign', { personId: moh, task: 'suivi', planId: suivi.id, from: alg('2026-12-12'), redate: true }), /aujourd’hui ou un jour passé/);
+    await assert.rejects(rpc('pay.assign', { personId: moh, task: 'suivi', planId: suivi.id, from: alg('2026-10-25'), redate: true }), /premier plan/);
+    await assert.rejects(rpc('pay.assign', { personId: moh, task: 'superviseur', planId: suivi.id, from: alg('2026-12-01'), redate: true }), /pas de plan/);
+    assert.deepEqual(await s.rows(moh, 'suivi'), [50, 50]);
+
+    // a plan in use: never saved without saying from when, and for whom
+    const listed = await rpc('management.plans');
+    assert.ok(listed.heldPlanIds.includes(conf.id) && listed.blockedPlanIds.includes(conf.id) && !listed.lockedPlanIds.includes(conf.id), 'a plan given in Paie is « Affecté » and can still change');
+    await assert.rejects(rpc('management.planSave', { id: conf.id, name: 'Conf 100', kind: 'agent', configuration: plan(120) }), /à partir de quel jour/);
+    // the money before and after, shown first: from 1 Dec the December orders go 100 → 120
+    const seen = await rpc('management.planPreview', { id: conf.id, configuration: plan(120), from: alg('2026-12-01') });
+    assert.equal(seen.error, null);
+    assert.deepEqual(
+      seen.people.map((p: any) => [p.name, p.before.ready, p.after.ready, p.before.open, p.after.open]),
+      [['Mohamed', 250, 270, 150, 170]],
+    );
+    await rpc('management.planSave', { id: conf.id, name: 'Conf 100', kind: 'agent', configuration: plan(120), apply: { people: true, from: alg('2026-12-01') } });
+    assert.deepEqual(await s.rows(moh, 'confirmation'), [100, 120, 120], 'November keeps 100, December takes 120');
+    assert.deepEqual(await s.money(moh), [270, 170]);
+
+    // who changed what, when and why: the newest first, the replaced ones marked
+    const h = (await rpc('pay.history', { personId: moh })).items as any[];
+    assert.deepEqual(
+      h.map((x) => [x.task, x.reason, x.voidedAt === null]),
+      [
+        ['confirmation', 'edit', true],
+        ['suivi', 'redate', true],
+        ['suivi', 'redate', false],
+        ['suivi', 'redate', false],
+        ['suivi', 'first', false],
+        ['confirmation', 'first', true],
+      ],
+    );
+    assert.equal(h[0].by, 'Ala Owner');
+    assert.ok(h[0].createdAt, 'written with its day');
+    const suiviNow = h.filter((x) => x.task === 'suivi' && x.voidedAt === null);
+    assert.deepEqual(suiviNow.map((x) => [x.reason, x.since]), [['redate', alg('2026-12-01')]], 'one suivi plan counts, since 1 Dec');
+
+    // paid until 8 Dec: those days never change any more
+    await recordPayment(db, { personId: moh, kind: 'pay', from: alg('2026-11-01'), to: alg('2026-12-08'), amount: 270, caisse: 'main', by: s.admin.session.profile.id, at: alg('2026-12-10'), status: 'received' });
+    await assert.rejects(rpc('pay.assign', { personId: moh, task: 'suivi', planId: suivi.id, from: alg('2026-12-03'), redate: true }), /déjà payés : choisissez une date à partir du 08\/12\/2026/);
+    await assert.rejects(rpc('pay.assign', { personId: moh, task: 'suivi', planId: suivi.id, from: alg('2026-12-10'), redate: true }), /a commencé dans une paie déjà payée/);
+    await assert.rejects(
+      rpc('management.planSave', { id: conf.id, name: 'Conf 100', kind: 'agent', configuration: plan(150), apply: { people: true, from: alg('2026-12-01') } }),
+      /Déjà payé ou avant le premier plan pour Mohamed : choisissez une date à partir du 08\/12\/2026/,
+    );
+    const kept = (await db.query('SELECT configuration FROM management_payment_plans WHERE id = $1', [conf.id]))[0].configuration;
+    assert.equal((typeof kept === 'string' ? JSON.parse(kept) : kept).rate, 120, 'a refused change writes nothing');
+    // for nobody: the plan's prices change, Mohamed keeps his
+    await rpc('management.planSave', { id: conf.id, name: 'Conf 100', kind: 'agent', configuration: plan(150), apply: { people: false } });
+    assert.deepEqual(await s.rows(moh, 'confirmation'), [100, 120, 120], 'unchanged: he keeps his copy');
+
+    // only the people who pay see someone's plan history or the money a plan change makes
+    const agent: Ctx = { ...s.admin, session: await login(db, 'mohamed@example.dz', PW) };
+    await assert.rejects(call('pay.history', agent, { personId: moh }));
+    await assert.rejects(call('management.planPreview', agent, { id: conf.id, configuration: plan(150) }));
+    await assert.rejects(call('pay.assign', agent, { personId: moh, task: 'suivi', planId: suivi.id, from: alg('2026-12-09'), redate: true }));
+  } finally {
+    await s.pg.close();
+  }
+});
+
+test('a plan on a job he no longer does shows and stops; someone turned off earns no salary after he left and is listed apart', async () => {
+  const s = await shop();
+  const { db, rpc } = s;
+  try {
+    const conf = await rpc('management.planSave', { name: 'Conf 100', kind: 'agent', configuration: plan(100) });
+    const five = await rpc('management.planSave', { name: 'Suivi 5000', kind: 'agent', configuration: salary(5000) });
+    // Belkis does the confirmation only, but a suivi plan with a 5 000 DA salary was left on her (as on 11 Dec 2026)
+    const belkis = await s.person('Belkis', ['confirmation'], [{ task: 'confirmation', planId: conf.id }]);
+    await s.since(belkis, 'confirmation', '2026-11-01');
+    await db.query("INSERT INTO pay_plan_terms (profile_id, task, plan_id, name, configuration, effective_at) VALUES ($1, 'suivi', $2, 'Suivi 5000', $3, $4)", [belkis, five.id, JSON.stringify(salary(5000)), alg('2026-11-01')]);
+    let b = await s.line(belkis);
+    assert.ok(!b.allowed.includes('suivi') && b.plans.some((x: any) => x.task === 'suivi'), 'the hidden plan is in her plans, for the screen to show it');
+    assert.deepEqual(await s.money(belkis), [10000, 5000], 'November and December (ready), January (8 Jan pay)');
+    // « Aucun plan » since 1 Nov: no salary at all
+    await rpc('pay.assign', { personId: belkis, task: 'suivi', planId: null, from: alg('2026-11-01') });
+    b = await s.line(belkis);
+    assert.ok(!b.plans.some((x: any) => x.task === 'suivi'));
+    assert.deepEqual(await s.money(belkis), [0, 0]);
+
+    // rayan: suivi with a 5 000 DA salary since 8 Nov
+    const rayan = await s.person('Rayan', ['suivi'], [{ task: 'suivi', planId: five.id }]);
+    await s.since(rayan, 'suivi', '2026-11-08');
+    assert.deepEqual(await s.money(rayan), [5000, 5000]);
+    // turned off today: December's salary stays (he worked on the 1st), January's never comes
+    await rpc('users.update', { id: rayan, active: false });
+    const left = (await db.query('SELECT left_at FROM profiles WHERE id = $1', [rayan]))[0].left_at;
+    assert.equal(new Date(left).toISOString(), new Date(s.clock.now).toISOString());
+    let r = await s.line(rayan);
+    assert.deepEqual(r.off, { leftAt: new Date(s.clock.now).toISOString() }, 'listed apart, with the day he left');
+    assert.deepEqual([r.ready.total, r.open.earned, r.required, r.allowed, r.missing], [5000, 0, [], [], []]);
+    assert.ok(!(await rpc('pay.board')).alerts.noPlan.some((x: any) => x.id === rayan), 'never « sans plan »');
+    // his plans can be stopped, never given
+    await assert.rejects(rpc('pay.assign', { personId: rayan, task: 'suivi', planId: five.id }), /personne active/);
+    await assert.rejects(rpc('pay.assign', { personId: rayan, task: 'suivi', planId: five.id, from: alg('2026-12-01'), redate: true }), /personne active/);
+    await rpc('pay.assign', { personId: rayan, task: 'suivi', planId: null, from: alg('2026-12-01') });
+    assert.equal(await s.line(rayan), undefined, 'nothing owed any more: off the list');
+    // back at work: no longer gone
+    await rpc('users.update', { id: rayan, active: true });
+    assert.equal((await db.query('SELECT left_at FROM profiles WHERE id = $1', [rayan]))[0].left_at, null);
+
+    // turned off before 11 Dec 2026 (the day he left is unknown): his salary still counts until the owner stops it here
+    const yanis = await s.person('Yanis', ['suivi'], [{ task: 'suivi', planId: five.id }]);
+    await s.since(yanis, 'suivi', '2026-11-08');
+    await db.query('UPDATE profiles SET active = false WHERE id = $1', [yanis]);
+    const y = await s.line(yanis);
+    assert.deepEqual([y.off, y.ready.total, y.open.earned], [{ leftAt: null }, 5000, 5000]);
+    await rpc('pay.assign', { personId: yanis, task: 'suivi', planId: null, from: alg('2026-12-01') });
+    assert.equal(await s.line(yanis), undefined);
+    const h = (await rpc('pay.history', { personId: yanis })).items as any[];
+    assert.deepEqual([h[0].reason, h[0].name, h[0].since, h[0].by], ['stop', 'Plan retiré', alg('2026-12-01'), 'Ala Owner']);
+  } finally {
+    await s.pg.close();
+  }
+});

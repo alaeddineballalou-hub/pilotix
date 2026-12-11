@@ -25,13 +25,14 @@ const Config = z.object({
 const Kind = z.enum(['billing','agent']);
 const Id = z.number().int().positive();
 /** Only current assignments block deletion. Historical accepted contract terms remain immutable. */
-async function livePlanIds(ctx:any, db:any):Promise<Set<number>> {
+async function livePlanIds(ctx:any, db:any, forEdit=false):Promise<Set<number>> {
   const assigned=await db.query('SELECT DISTINCT plan_id FROM management_plan_assignments');
   const ids=new Set<number>(assigned.map((r:any)=>Number(r.plan_id)));
   // a plan given to someone in Paie (pay.ts › pay_plan_slots) is in use too (the owner, 10 Dec 2026: its card said
-  // « Libre » while Adel had it). Its holders keep the copy they were given (pay_plan_terms): new prices would reach
-  // nobody, so it is locked like an old contract's and duplicated instead
-  for(const r of await db.query('SELECT DISTINCT plan_id FROM pay_plan_slots'))ids.add(Number(r.plan_id));
+  // « Libre » while Adel had it): never deleted or archived. Its prices can change (`forEdit`, Paie step 1, 11 Dec 2026:
+  // « Dupliquez-le » made Mohamed move to another plan and back): the change then reaches its holders from a day the owner
+  // picks, or nobody (management.planSave › apply)
+  if(!forEdit)for(const r of await db.query('SELECT DISTINCT plan_id FROM pay_plan_slots'))ids.add(Number(r.plan_id));
   if(ctx.shop?.kind==='agency'){
     const seller=await db.query(`
       SELECT DISTINCT bt.plan_id
@@ -132,13 +133,21 @@ export const managementPlanProcs = {
     await needSellerAdmin(ctx);
     const plans = await ctx.db.query('SELECT id, kind, name, configuration, active FROM management_payment_plans ORDER BY id DESC');
     const assignments = await ctx.db.query('SELECT target_kind, target_id, plan_id FROM management_plan_assignments');
+    // in use (« Affecté »: never deleted or archived) / locked (an active contract: duplicated to change)
     const blockedPlanIds=[...await livePlanIds(ctx,ctx.db)];
+    const lockedPlanIds=[...await livePlanIds(ctx,ctx.db,true)];
+    // agent plans given to people in Paie: their new prices ask from when, and for whom (Paie step 1)
+    const heldPlanIds=(await ctx.db.query('SELECT DISTINCT plan_id FROM pay_plan_slots')).map((r:any)=>Number(r.plan_id));
     const past=await ctx.db.query('SELECT plan_id FROM management_billing_terms WHERE plan_id IS NOT NULL UNION SELECT plan_id FROM management_agent_terms WHERE plan_id IS NOT NULL');
     const historicPlanIds=[...new Set(past.map(r=>Number(r.plan_id)))];
-    return { blockedPlanIds,historicPlanIds,plans: plans.map(p=>({id:Number(p.id),kind:p.kind,name:p.name,configuration:typeof p.configuration==='string'?JSON.parse(p.configuration):p.configuration,active:p.active})),
+    return { blockedPlanIds,lockedPlanIds,heldPlanIds,historicPlanIds,plans: plans.map(p=>({id:Number(p.id),kind:p.kind,name:p.name,configuration:typeof p.configuration==='string'?JSON.parse(p.configuration):p.configuration,active:p.active})),
       assignments:assignments.map(a=>({targetKind:a.target_kind as string,targetId:Number(a.target_id),planId:Number(a.plan_id)})) };
   }),
-  'management.planSave': proc(null, z.object({ id:Id.optional(),kind:Kind,name:z.string().trim().min(1).max(PLAN_LIMITS.nameMax),configuration:Config }), async (ctx,i) => {
+  /**
+   * `apply`: for an agent plan given to people in Paie (Paie step 1, 11 Dec 2026), from when its new prices count (`from`,
+   * a day not paid yet; none: now) and whether its holders get them (`people`; false: only the people given it next).
+   */
+  'management.planSave': proc(null, z.object({ id:Id.optional(),kind:Kind,name:z.string().trim().min(1).max(PLAN_LIMITS.nameMax),configuration:Config,apply:z.object({from:z.string().datetime().optional(),people:z.boolean()}).optional() }), async (ctx,i) => {
     await needSellerAdmin(ctx);
     const configuration = i.kind === 'agent' ? { ...i.configuration, agentTask: agentPlanTask(i.configuration) } : i.configuration;
     validPlan(configuration, i.kind);
@@ -147,12 +156,36 @@ export const managementPlanProcs = {
       const old = (await ctx.db.query('SELECT kind FROM management_payment_plans WHERE id=$1 AND active=true',[i.id]))[0];
       if (!old) throw notFound('Plan introuvable');
       if (old.kind !== i.kind) throw bad('Le type de plan ne peut pas changer');
-      if((await livePlanIds(ctx,ctx.db)).has(i.id))throw bad('Plan affecté (contrat actif) : dupliquez-le avant modification');
+      if((await livePlanIds(ctx,ctx.db,true)).has(i.id))throw bad('Plan affecté (contrat actif) : dupliquez-le avant modification');
+      const held=i.kind==='agent'&&(await ctx.db.query('SELECT 1 FROM pay_plan_slots WHERE plan_id=$1 LIMIT 1',[i.id])).length>0;
+      if(held){
+        if(!i.apply)throw bad('Plan affecté : choisissez à partir de quel jour les nouveaux prix comptent, ou dupliquez-le');
+        const was=(await ctx.db.query('SELECT configuration FROM management_payment_plans WHERE id=$1',[i.id]))[0];
+        const task=agentPlanTask(configuration);
+        if(agentPlanTask(json(was.configuration))!==task)throw bad('Ce plan sert à des personnes : son travail ne change pas. Dupliquez-le pour un autre travail');
+        const now=ctx.now();
+        const from=i.apply.from?Date.parse(i.apply.from):null;
+        if(from!==null&&from>now)throw bad('Choisissez aujourd’hui ou un jour passé');
+        const { planHolders, assignPayPlan } = await import('./pay');
+        // checked for everyone before anything is written: a day already paid for one of them changes nothing
+        const people=i.apply.people?await planHolders(ctx.db,i.id,task as any,now,from):[];
+        await ctx.db.query('UPDATE management_payment_plans SET name=$2,configuration=$3,updated_at=now() WHERE id=$1',[i.id,i.name,JSON.stringify(configuration)]);
+        for(const p of people)await assignPayPlan(ctx.db,now,p.id,task as any,i.id,ctx.session.profile.id,undefined,from,'edit');
+        return { id:i.id, people:people.length };
+      }
       await ctx.db.query('UPDATE management_payment_plans SET name=$2,configuration=$3,updated_at=now() WHERE id=$1',[i.id,i.name,JSON.stringify(configuration)]);
       return { id:i.id };
     }
     const saved=(await ctx.db.query('INSERT INTO management_payment_plans (kind,name,configuration) VALUES ($1,$2,$3) RETURNING id',[i.kind,i.name,JSON.stringify(configuration)]))[0];
     return { id:Number(saved.id) };
+  }),
+  /** The money before and after new prices of an agent plan in use, for each person on it (Paie step 1). */
+  'management.planPreview': proc(null, z.object({ id:Id,configuration:Config,from:z.string().datetime().optional() }), async (ctx,i) => {
+    await needSellerAdmin(ctx);
+    const configuration={ ...i.configuration, agentTask:agentPlanTask(i.configuration) };
+    validPlan(configuration,'agent');
+    const { planPreview } = await import('./pay');
+    return planPreview(ctx.db,ctx.now(),i.id,configuration,i.from?Date.parse(i.from):null);
   }),
   'management.planClone': proc(null, z.object({id:Id}), async (ctx,i) => {
     await needSellerAdmin(ctx);

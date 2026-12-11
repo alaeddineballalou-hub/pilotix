@@ -14,7 +14,7 @@ import { Sheet } from '../../ui/Sheet';
 import { toast } from '../../ui/toast';
 import { Paie as OldPaie } from '../admin/Paie';
 import { Orders, PlansCard, ReadyLine, Summary } from './MaPaie';
-import { boardWithPlans, fromChoices, fromDay } from './paieChange';
+import { algiersDay, algiersDayStart, boardWithPlans, fromChoices, fromDay } from './paieChange';
 import { caisseText, calendarText, PaymentRows, period, PayPayment, payDay, payWhat, shortDay } from './paieParts';
 import { inFilter, MonthCard, NO_FILTER, PayFilter, PayFilters, teamOfFn } from './PaieMonth';
 import './paie.css';
@@ -24,9 +24,22 @@ type Board = Out<'pay.board'>;
 const plansHref = (b: Board) => (b.cashless ? '#/equipe/paie' : '#/management/plans');
 type Person = Board['people'][number];
 type PayFor = { kind: 'pay'; person: Person } | { kind: 'acompte'; person: Person; request: NonNullable<Person['request']> };
+/**
+ * His plans on a job he no longer does (Paie step 1, 11 Dec 2026): they still count — Belkis, Yakoub and Amandine kept a
+ * 5 000 DA suivi salary nobody could see, because the board showed only the plans of their jobs. Shown in red, to stop.
+ */
+const offJob = (p: Person) => p.plans.filter((x) => !p.allowed.includes(x.task));
+
+/** « Salaire fixe »: a whole month, in the pay that holds the 1st of the month (pay.ts › payRows), written on the board. */
+function salaryRule(b: Board, lang: string): { month: string; d: string } | null {
+  if (b.calendar.every === 'days' && !b.calendar.days.length) return null;
+  const first = algiersDayStart(`${algiersDay(Date.parse(b.now)).slice(0, 8)}01`);
+  const month = new Intl.DateTimeFormat(lang, { month: 'long', timeZone: 'Africa/Algiers' }).format(first);
+  return { month, d: payDay(new Date(payPeriodAt(b.calendar, first).to).toISOString()) };
+}
 
 export function PaieBoard() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const q = useRpc('pay.board', {});
   const [payFor, setPayFor] = useState<PayFor | null>(null);
   const [plansFor, setPlansFor] = useState<Person | null>(null);
@@ -40,14 +53,55 @@ export function PaieBoard() {
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   if (!b) return <Loading />;
   const teamOf = teamOfFn(mq.data?.teams ?? []);
-  const people = b.people.filter((p) => inFilter(f, teamOf, p.id));
-  const filtered = people.length !== b.people.length;
+  // the team, then the people turned off whose pay still counts (Paie step 1: listed apart, never in the totals)
+  const team = b.people.filter((p) => !p.off);
+  const people = team.filter((p) => inFilter(f, teamOf, p.id));
+  const gone = b.people.filter((p) => !!p.off && inFilter(f, teamOf, p.id));
+  const filtered = people.length !== team.length;
   const ready = people.reduce((s, p) => s + Math.max(0, p.ready.total), 0);
   const asks = people.filter((p) => p.request);
   const waiting = people.reduce((s, p) => s + p.waiting.filter((w) => w.status === 'paid').length, 0);
   const running = people.reduce((s, p) => s + p.open.earned, 0);
+  const hidden = team.map((p) => ({ p, list: offJob(p) })).filter((x) => x.list.length > 0);
+  const rule = salaryRule(b, i18n.language);
   const byId = (id: number) => b.people.find((p) => p.id === id) ?? null;
   const see = (id: number) => setOpen({ id, name: byId(id)?.name ?? mq.data?.everyone.find((p) => p.id === id)?.name ?? '' });
+  const readyCell = (p: Person) => (
+    <div className="pb-ready">
+      {p.ready.total > 0 ? (
+        <>
+          <b className="ltr">{da(p.ready.total)}</b>
+          <small>
+            {period(p.ready.periods[0].from, p.ready.periods[p.ready.periods.length - 1].to)} · {t('paie.board.since', { d: shortDay(p.ready.periods[p.ready.periods.length - 1].to) })}
+          </small>
+          <button type="button" className="btn primary small" onClick={() => setPayFor({ kind: 'pay', person: p })}>
+            {t('paie.board.payBtn', { v: da(p.ready.total) })}
+          </button>
+        </>
+      ) : (
+        <span className="pp-muted">{t('paie.board.nothingReady')}</span>
+      )}
+    </div>
+  );
+  const stateCell = (p: Person) => (
+    <div className="pb-state">
+      {p.waiting.length ? (
+        p.waiting.map((w) => (
+          <span key={w.id} className={`pp-pill ${w.status === 'not_received' ? 'bad' : 'warn'}`}>
+            <Icon name={w.status === 'not_received' ? 'alert' : 'hourglass'} />
+            {w.status === 'not_received' ? t('paie.board.notRec', { v: da(w.amount) }) : t('paie.board.waiting', { v: da(w.amount) })}
+          </span>
+        ))
+      ) : p.lastPaid ? (
+        <span className="pp-pill ok">
+          <Icon name="check" />
+          {t('paie.board.allGood')}
+        </span>
+      ) : (
+        <span className="pp-pill off">{t('paie.board.notYet')}</span>
+      )}
+    </div>
+  );
   return (
     <div className="pp pb">
       <div className="pb-top">
@@ -61,6 +115,7 @@ export function PaieBoard() {
           <Icon name="settings" /> {t('paie.board.settings')}
         </button>
       </div>
+      {rule && <p className="pp-muted pb-rule">{t('paie.board.salaryRule', rule)}</p>}
 
       {b.alerts.noPlan.length > 0 && (
         <section className="pb-alert" role="alert">
@@ -74,6 +129,25 @@ export function PaieBoard() {
                   <b>{x.name}</b> · {x.missing.map((k) => t(`paie.tasks.${k}`)).join(', ')}
                   <button type="button" className="btn small" onClick={() => byId(x.id) && setPlansFor(byId(x.id))}>
                     {t('paie.board.givePlan')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+      {hidden.length > 0 && (
+        <section className="pb-alert" role="alert">
+          <Icon name="alert" />
+          <div className="pp-grow">
+            <b>{t('paie.board.offJob', { count: hidden.length })}</b>
+            <span>{t('paie.board.offJobSub')}</span>
+            <ul>
+              {hidden.map(({ p, list }) => (
+                <li key={p.id}>
+                  <b>{p.name}</b> · {list.map((x) => `${t(`paie.tasks.${x.task}`)} : ${x.name}`).join(', ')}
+                  <button type="button" className="btn small" onClick={() => setPlansFor(p)}>
+                    {t('paie.board.offJobBtn')}
                   </button>
                 </li>
               ))}
@@ -132,7 +206,7 @@ export function PaieBoard() {
 
       {!people.length ? (
         <section className="pp-card">
-          <p className="pp-empty">{b.people.length ? t('paie.month.noneHere') : t('paie.board.empty')}</p>
+          <p className="pp-empty">{team.length ? t('paie.month.noneHere') : t('paie.board.empty')}</p>
         </section>
       ) : (
         <section className="pp-card pb-list">
@@ -163,25 +237,17 @@ export function PaieBoard() {
                     </span>
                   );
                 })}
+                {offJob(p).map((pl) => (
+                  <span key={`off-${pl.task}`} className="pp-pill bad" title={t('paie.board.offJobTitle', { task: t(`paie.tasks.${pl.task}`) })}>
+                    <Icon name="alert" />
+                    {pl.name} · {t('paie.board.offJobShort')}
+                  </span>
+                ))}
                 <button type="button" className="pp-link small" onClick={() => setPlansFor(p)}>
                   {t('paie.board.change')}
                 </button>
               </div>
-              <div className="pb-ready">
-                {p.ready.total > 0 ? (
-                  <>
-                    <b className="ltr">{da(p.ready.total)}</b>
-                    <small>
-                      {period(p.ready.periods[0].from, p.ready.periods[p.ready.periods.length - 1].to)} · {t('paie.board.since', { d: shortDay(p.ready.periods[p.ready.periods.length - 1].to) })}
-                    </small>
-                    <button type="button" className="btn primary small" onClick={() => setPayFor({ kind: 'pay', person: p })}>
-                      {t('paie.board.payBtn', { v: da(p.ready.total) })}
-                    </button>
-                  </>
-                ) : (
-                  <span className="pp-muted">{t('paie.board.nothingReady')}</span>
-                )}
-              </div>
+              {readyCell(p)}
               <div className={`pb-req${p.request ? '' : ' empty'}`}>
                 {p.request ? (
                   <>
@@ -204,26 +270,53 @@ export function PaieBoard() {
                   <span className="pp-muted">—</span>
                 )}
               </div>
-              <div className="pb-state">
-                {p.waiting.length ? (
-                  p.waiting.map((w) => (
-                    <span key={w.id} className={`pp-pill ${w.status === 'not_received' ? 'bad' : 'warn'}`}>
-                      <Icon name={w.status === 'not_received' ? 'alert' : 'hourglass'} />
-                      {w.status === 'not_received' ? t('paie.board.notRec', { v: da(w.amount) }) : t('paie.board.waiting', { v: da(w.amount) })}
-                    </span>
-                  ))
-                ) : p.lastPaid ? (
-                  <span className="pp-pill ok">
-                    <Icon name="check" />
-                    {t('paie.board.allGood')}
-                  </span>
-                ) : (
-                  <span className="pp-pill off">{t('paie.board.notYet')}</span>
-                )}
-              </div>
+              {stateCell(p)}
             </div>
           ))}
         </section>
+      )}
+
+      {gone.length > 0 && (
+        <>
+          <div className="pb-sec">
+            <h2>{t('paie.board.gone.title')}</h2>
+            <span className="pp-muted">{t('paie.board.gone.sub')}</span>
+          </div>
+          <section className="pp-card pb-list pb-gone" aria-label={t('paie.board.gone.title')}>
+            {gone.map((p) => (
+              <div key={p.id} className="pb-row">
+                <div className="pb-who">
+                  <button type="button" className="pp-link" onClick={() => see(p.id)}>
+                    {p.name}
+                  </button>
+                  <small>{p.off?.leftAt ? t('paie.board.gone.left', { d: shortDay(p.off.leftAt) }) : t('paie.board.gone.unknown')}</small>
+                </div>
+                <div className="pb-plans">
+                  {p.plans.length ? (
+                    p.plans.map((pl) => (
+                      <span key={pl.task} className="pp-pill bad" title={t(`paie.tasks.${pl.task}`)}>
+                        <Icon name="alert" />
+                        {pl.name}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="pp-pill off">{t('paie.board.gone.noPlan')}</span>
+                  )}
+                  {p.plans.length > 0 && (
+                    <button type="button" className="pp-link small" onClick={() => setPlansFor(p)}>
+                      {t('paie.board.gone.stop')}
+                    </button>
+                  )}
+                </div>
+                {readyCell(p)}
+                <div className="pb-req empty">
+                  <span className="pp-muted">—</span>
+                </div>
+                {stateCell(p)}
+              </div>
+            ))}
+          </section>
+        </>
       )}
 
       {!b.cashless && (
@@ -309,19 +402,30 @@ function PaySheet({ b, f, onClose }: { b: Board; f: PayFor; onClose: () => void 
 /** One plan per job for this person (the first plan of a job counts from the start of the pay period). */
 type FromKind = 'now' | 'unpaid' | 'month' | 'other';
 
+/**
+ * Each job's plan for this person: change it, stop it, or move the day it counts from (« Changer ce jour », Paie step 1:
+ * the same plan and prices, only its first day moves). A plan on a job he no longer does, and every plan of someone
+ * turned off, can only be stopped.
+ */
 function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => void }) {
   const { t } = useTranslation();
-  const start = useMemo(() => Object.fromEntries(p.allowed.map((k) => [k, p.plans.find((x) => x.task === k)?.planId ?? null])) as Record<string, number | null>, [p]);
+  const gone = !!p.off;
+  // his jobs, then the plans he still has on a job he no longer does
+  const tasks = useMemo(() => [...p.allowed, ...p.plans.map((x) => x.task).filter((k) => !p.allowed.includes(k))], [p]);
+  const start = useMemo(() => Object.fromEntries(tasks.map((k) => [k, p.plans.find((x) => x.task === k)?.planId ?? null])) as Record<string, number | null>, [p, tasks]);
   const [pick, setPick] = useState<Record<string, number | null>>(start);
   // « Compte à partir du » (the owner's design 5): a changed plan counts from today unless he picks a day not paid yet
   const [from, setFrom] = useState<Record<string, { kind: FromKind; day: string }>>({});
+  const [redate, setRedate] = useState<Record<string, boolean>>({});
   const days = useMemo(() => fromChoices(p.paidUntil ?? null, b.now), [p.paidUntil, b.now]);
   const assign = useAction('pay.assign', { silent: false });
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const changed = (k: string) => pick[k] !== start[k];
-  // a change of a plan he already has (his first plan counts from the start of the period, as before)
-  const asks = (k: string) => changed(k) && start[k] !== null;
+  // the plan stays, its first day moves
+  const moving = (k: string) => !gone && !changed(k) && start[k] !== null && !!redate[k];
+  // a change of a plan he already has (his first plan counts from the start of the period, as before), or a move
+  const asks = (k: string) => (changed(k) && start[k] !== null) || moving(k);
   const fromOf = (k: string): string | undefined => {
     const f = from[k];
     if (!asks(k) || !f || f.kind === 'now') return undefined;
@@ -329,13 +433,22 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
     if (f.kind === 'month') return days.month ?? undefined;
     return f.day ? fromDay(f.day, p.paidUntil ?? null) : undefined;
   };
-  const dayMissing = p.allowed.some((k) => asks(k) && from[k]?.kind === 'other' && !from[k]?.day);
+  const dayMissing = tasks.some((k) => (moving(k) && !fromOf(k)) || (asks(k) && from[k]?.kind === 'other' && !from[k]?.day));
+  const toggleMove = (k: string) => {
+    setRedate((x) => ({ ...x, [k]: !x[k] }));
+    // a move needs a day: the 1st of this month, else the first day not paid yet, else one to pick
+    setFrom((x) => ({ ...x, [k]: { kind: days.month ? 'month' : days.unpaid ? 'unpaid' : 'other', day: '' } }));
+  };
   const save = async () => {
     setBusy(true);
     try {
-      for (const k of p.allowed) {
-        if (!changed(k)) continue;
+      for (const k of tasks) {
         const at = fromOf(k);
+        if (moving(k)) {
+          if (at) await assign.mutateAsync({ personId: p.id, task: k, planId: start[k], from: at, redate: true });
+          continue;
+        }
+        if (!changed(k)) continue;
         await assign.mutateAsync({ personId: p.id, task: k, planId: pick[k], ...(at ? { from: at } : {}) });
         // on the line at once: reading the board again takes seconds (paieChange.ts)
         qc.setQueriesData<Board>({ queryKey: ['pay.board'] }, (old) => (old ? boardWithPlans(old, p.id, { [k]: pick[k] }, at ?? new Date().toISOString()) : old));
@@ -349,10 +462,13 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
     }
   };
   return (
-    <Sheet title={t('paie.board.plans.title', { name: p.name })} sub={t('paie.board.plans.help')} onClose={onClose}>
+    <Sheet title={t(gone ? 'paie.board.plans.titleGone' : 'paie.board.plans.title', { name: p.name })} sub={gone ? t('paie.board.plans.helpGone', { name: p.name }) : t('paie.board.plans.help')} onClose={onClose}>
       <div className="pp-form">
-        {p.allowed.map((k) => {
-          const list = b.plans.filter((x) => x.task === k);
+        {tasks.map((k) => {
+          const off = gone || !p.allowed.includes(k);
+          const held = p.plans.find((x) => x.task === k);
+          // off his jobs: the plan he has, or none (stopped)
+          const list = off ? b.plans.filter((x) => x.id === start[k]) : b.plans.filter((x) => x.task === k);
           const f = from[k] ?? { kind: 'now' as FromKind, day: '' };
           const set = (kind: FromKind) => setFrom((x) => ({ ...x, [k]: { kind, day: x[k]?.day ?? '' } }));
           const pill = (kind: FromKind, label: string) => (
@@ -360,20 +476,28 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
               {label}
             </button>
           );
+          const move = moving(k);
           return (
             <div key={k} className="pp-task">
               <label className="pp-field">
                 <span>
-                  {t(`paie.tasks.${k}`)} <em className={p.required.includes(k) ? 'pp-req' : 'pp-muted'}>{p.required.includes(k) ? t('paie.board.plans.required') : t('paie.board.plans.optional')}</em>
+                  {t(`paie.tasks.${k}`)}{' '}
+                  {off ? (
+                    <em className="pp-req">{gone ? t('paie.board.plans.gone') : t('paie.board.plans.offJob')}</em>
+                  ) : (
+                    <em className={p.required.includes(k) ? 'pp-req' : 'pp-muted'}>{p.required.includes(k) ? t('paie.board.plans.required') : t('paie.board.plans.optional')}</em>
+                  )}
                 </span>
-                {list.length ? (
+                {list.length || off ? (
                   <select value={pick[k] ?? ''} onChange={(e) => setPick((x) => ({ ...x, [k]: e.target.value ? Number(e.target.value) : null }))}>
-                    <option value="">{t('paie.board.plans.none')}</option>
+                    <option value="">{off ? t('paie.board.plans.stop') : t('paie.board.plans.none')}</option>
                     {list.map((x) => (
                       <option key={x.id} value={x.id}>
                         {x.name}
                       </option>
                     ))}
+                    {/* a plan archived since: still his, shown by its name */}
+                    {start[k] !== null && !list.some((x) => x.id === start[k]) && <option value={start[k]!}>{held?.name ?? ''}</option>}
                   </select>
                 ) : (
                   <span className="pp-note warn">
@@ -381,13 +505,21 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
                   </span>
                 )}
               </label>
+              {held && !changed(k) && !gone && (
+                <div className="pp-since">
+                  <small>{t('paie.board.plans.since', { d: shortDay(held.since) })}</small>
+                  <button type="button" className="pp-link small" aria-expanded={move} onClick={() => toggleMove(k)}>
+                    {move ? t('paie.board.plans.redateCancel') : t('paie.board.plans.redate')}
+                  </button>
+                </div>
+              )}
               {asks(k) && (
                 <>
-                  <small className="pp-before">{t('paie.board.plans.before', { name: p.plans.find((x) => x.task === k)?.name ?? '' })}</small>
-                  <div className="pp-from" role="group" aria-label={t('paie.board.plans.from')}>
-                    <b>{t('paie.board.plans.from')}</b>
+                  {!move && <small className="pp-before">{t('paie.board.plans.before', { name: held?.name ?? '' })}</small>}
+                  <div className="pp-from" role="group" aria-label={move ? t('paie.board.plans.redateFrom') : t('paie.board.plans.from')}>
+                    <b>{move ? t('paie.board.plans.redateFrom') : t('paie.board.plans.from')}</b>
                     <div className="pp-from-pills">
-                      {pill('now', t('paie.board.plans.fromNow'))}
+                      {!move && pill('now', t('paie.board.plans.fromNow'))}
                       {days.unpaid && pill('unpaid', shortDay(days.unpaid))}
                       {days.month && pill('month', shortDay(days.month))}
                       {days.min < days.max && pill('other', t('paie.board.plans.fromOther'))}
@@ -403,20 +535,22 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
                         onChange={(e) => setFrom((x) => ({ ...x, [k]: { kind: 'other', day: e.target.value } }))}
                       />
                     )}
-                    <small>{t('paie.board.plans.fromNote')}</small>
+                    <small>{move ? t('paie.board.plans.redateNote') : t('paie.board.plans.fromNote')}</small>
                   </div>
                 </>
               )}
             </div>
           );
         })}
-        <button type="button" className="btn primary big" disabled={busy || dayMissing || p.allowed.every((k) => !changed(k))} onClick={save}>
+        <button type="button" className="btn primary big" disabled={busy || dayMissing || tasks.every((k) => !changed(k) && !moving(k))} onClick={save}>
           {t('paie.board.plans.save')}
         </button>
-        <p className="pp-muted small">
-          {t('paie.board.plans.more')}{' '}
-          <a href={plansHref(b)}>{b.cashless ? `${t('agency.nav.equipe')} › ${t('agency.teamTabs.paie')}` : `${t('nav.management')} › ${t('admin.subs.plans')}`}</a>
-        </p>
+        {!gone && (
+          <p className="pp-muted small">
+            {t('paie.board.plans.more')}{' '}
+            <a href={plansHref(b)}>{b.cashless ? `${t('agency.nav.equipe')} › ${t('agency.teamTabs.paie')}` : `${t('nav.management')} › ${t('admin.subs.plans')}`}</a>
+          </p>
+        )}
       </div>
     </Sheet>
   );
@@ -575,9 +709,53 @@ function PersonSheet({ id, name, onClose }: { id: number; name: string; onClose:
           </section>
           {d.plans.length ? <Orders d={d} /> : null}
           {d.plans.length ? <PlansCard d={d} /> : null}
+          <PlanHistory id={id} />
         </div>
       )}
     </Sheet>
+  );
+}
+
+/**
+ * Every plan this person was given, newest first: which job, from which day, why, who and when (Paie step 1, 11 Dec 2026:
+ * Mohamed's confirmation plan was given again at 120/150 on 11 Dec and nobody could say by whom). A line replaced since
+ * (a plan changed again, a first day moved) stays, greyed. Lines written before 11 Dec 2026 have no day or reason.
+ */
+function PlanHistory({ id }: { id: number }) {
+  const { t } = useTranslation();
+  const q = useRpc('pay.history', { personId: id });
+  const items = q.data?.items ?? [];
+  return (
+    <section className="pp-card">
+      <div className="pp-head">
+        <h2>{t('paie.board.history.title')}</h2>
+      </div>
+      {q.error ? (
+        <ErrorBox error={q.error} onRetry={() => q.refetch()} />
+      ) : !q.data ? (
+        <Loading />
+      ) : !items.length ? (
+        <p className="pp-empty">{t('paie.board.history.empty')}</p>
+      ) : (
+        <ul className="pp-rows pb-hist">
+          {items.map((x) => (
+            <li key={x.id} className={x.voidedAt ? 'off' : ''}>
+              <div className="pp-grow">
+                <b>
+                  {t(`paie.tasks.${x.task}`)} · {x.planId === null ? t('paie.board.history.stopped') : x.name}
+                </b>
+                <small>
+                  {t('paie.board.history.since', { d: shortDay(x.since) })} · {t(`paie.board.history.why.${x.reason ?? 'old'}`)}
+                  {x.by ? ` · ${x.by}` : ''}
+                  {x.createdAt ? ` · ${when(x.createdAt)}` : ''}
+                </small>
+                {x.voidedAt && <small>{t('paie.board.history.replaced', { d: when(x.voidedAt) })}</small>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

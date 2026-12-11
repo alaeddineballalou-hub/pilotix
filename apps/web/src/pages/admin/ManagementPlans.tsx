@@ -6,6 +6,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { PlanSummary } from './PlanSummary';
 import { BillLines } from '../agency/parts';
 import { AgencyPaymentPlans } from './AgencyPaymentPlans';
+import { PlanApply } from './PlanApply';
 
 const money=(x:number)=>Math.round(x).toLocaleString('fr-FR')+' DA';
 const number=(x:string)=>Math.max(0,Number(x)||0);
@@ -25,13 +26,15 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing', agentOn
   const closePay=useAction('management.payrollClose',{success:'Paie validée et conservée'});
   const products=useRpc('catalog.search',{q:'',limit:100},{enabled:!agency});
   const users=useRpc('users.list',{activeOnly:true});
-  const save=useAction('management.planSave',{success:'Plan enregistré',onDone:(r)=>{setDirty(false);setEditing(p=>p?{...p,id:r.id}:p)}});
+  const save=useAction('management.planSave',{success:r=>'people' in r&&typeof r.people==='number'&&r.people>0?`Plan enregistré · nouveaux prix pour ${r.people} personne${r.people>1?'s':''}`:'Plan enregistré',onDone:(r)=>{setDirty(false);setApplyOpen(false);setEditing(p=>p?{...p,id:r.id}:p)}});
   const clone=useAction('management.planClone',{success:'Plan dupliqué'});
   const archive=useAction('management.planArchive',{success:'Plan archivé'});
   const assign=useAction('management.planAssign',{success:'Affectation enregistrée'});
   const [kind,setKind]=useState<'billing'|'agent'>(initialKind);
   const [editing,setEditing]=useState<Plan|null>(null);
   const [dirty,setDirty]=useState(false);
+  // a plan given to people in Paie: its new prices ask from when and for whom (PlanApply, Paie step 1)
+  const [applyOpen,setApplyOpen]=useState(false);
   const [price,setPrice]=useState(16950);
   const [count,setCount]=useState(100);
   const [upsells,setUpsells]=useState(10);
@@ -43,6 +46,7 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing', agentOn
   useEffect(()=>{setEditing(null);setDirty(false)},[kind]);
   const changeKind=(next:'billing'|'agent')=>{if(!dirty||confirm('Quitter les modifications non enregistrées ?'))setKind(next)};
   const p=editing?.configuration;
+  const held=!!editing&&editing.id>0&&(q.data?.heldPlanIds??[]).includes(editing.id);
   const suiviPlan=kind==='agent'&&p&&agentPlanTask(p)==='suivi';
   // a dépôt plan pays each prepared order, a team leader's each delivered order of his team: neither has a choice of event; suivi and dépôt never count upsells
   const task=kind==='agent'&&p?agentPlanTask(p):null;
@@ -70,7 +74,7 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing', agentOn
       <h2>{editing.id?'Modifier':'Nouveau plan'} — {editing.name}</h2>
       <div className="agx-pe-grid">
         <label className="field"><span className="lab">Nom du plan</span><input value={editing.name} maxLength={PLAN_LIMITS.nameMax} onChange={e=>{setEditing(x=>x?{...x,name:e.target.value}:x);setDirty(true)}} /></label>
-        {kind==='agent'&&<label className="field"><span className="lab">Type de plan Agent Pay</span><select value={agentPlanTask(p)} onChange={e=>{
+        {kind==='agent'&&<label className="field"><span className="lab">Type de plan Agent Pay</span><select disabled={held} title={held?t('paie.apply.sameJob'):undefined} value={agentPlanTask(p)} onChange={e=>{
           const next=e.target.value as AgentPlanTask;
           const off={...p.upsell,enabled:false,rate:0,trigger:'delivered' as const,ruleVersion:2 as const};
           change({agentTask:next,...(next==='suivi'?{trigger:'delivered',upsell:off}:next==='depot'?{trigger:'prepared',upsell:off}:{trigger:p.trigger==='confirmed'&&next==='confirmation'?'confirmed':'delivered'})});
@@ -80,7 +84,7 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing', agentOn
         </select></label>
         {p.method!=='none'&&!fixedEvent&&<label className="field"><span className="lab">Événement rémunéré</span><select value={p.trigger} onChange={e=>change({trigger:e.target.value as 'confirmed'|'delivered'})}><option value="confirmed">Commande confirmée</option><option value="delivered">Commande livrée</option></select></label>}
         {suiviPlan&&<p className="agx-note">Commande livrée · agent de suivi attribué à la commande uniquement.</p>}
-        {task==='superviseur'&&<p className="agx-note">Commande livrée · chaque commande confirmée par son équipe (lui compris), selon le prix du produit.</p>}
+        {task==='superviseur'&&<p className="agx-note">Commande livrée · chaque commande confirmée par son équipe (pas les siennes : elles comptent dans ses autres plans), selon le prix du produit.</p>}
         {task==='depot'&&<p className="agx-note">Commande préparée · la première personne qui la prépare.</p>}
         {(p.method==='fixed'||p.method==='percent')&&<label className="field"><span className="lab">{p.method==='fixed'?'Tarif (DA)':'Pourcentage (%)'}</span><input style={FIELD} type="number" min={0} max={p.method==='percent'?PLAN_LIMITS.percentMax:PLAN_LIMITS.amountMax} value={p.rate} onChange={e=>change({rate:number(e.target.value)})}/></label>}
         <label className="field"><span className="lab">{kind==='agent'?'Salaire mensuel (DA)':'Forfait mensuel client (DA)'}</span><input style={FIELD} type="number" min={0} value={p.monthly} onChange={e=>change({monthly:number(e.target.value)})}/></label>
@@ -110,11 +114,13 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing', agentOn
         {p.upsell.enabled&&<p className="agx-note">{t(kind==='agent'?'admin.upsellWays.shop':'admin.upsellWays.agency')}</p>}
       </fieldset>}
       {invalid&&<p className="form-err">Double confirmation nécessite une commission de confirmation active.</p>}
+      {held&&<p className="agx-note">{t('paie.apply.held')}</p>}
       <div className="row agx-actions">
-        <button className="btn primary" disabled={save.isPending||!dirty||!editing.name.trim()||!!previewError||invalid} onClick={()=>save.mutate({...(editing.id?{id:editing.id}:{}),kind,name:editing.name,configuration:p})}>Enregistrer le plan</button>
+        <button className="btn primary" disabled={save.isPending||!dirty||!editing.name.trim()||!!previewError||invalid} onClick={()=>held?setApplyOpen(true):save.mutate({...(editing.id?{id:editing.id}:{}),kind,name:editing.name,configuration:p})}>Enregistrer le plan</button>
         {editing.id>0&&<button className="btn" disabled={clone.isPending} onClick={()=>clone.mutate({id:editing.id})}>Dupliquer</button>}
         {editing.id>0&&<button className="btn" disabled={archive.isPending} onClick={()=>{if(confirm('Archiver ce plan ?')){archive.mutate({id:editing.id});setEditing(null)}}}>Archiver</button>}
       </div>
+      {applyOpen&&held&&<PlanApply id={editing.id} name={editing.name} configuration={p} busy={save.isPending} onCancel={()=>setApplyOpen(false)} onConfirm={apply=>save.mutate({id:editing.id,kind,name:editing.name,configuration:p,apply})}/>}
     </section>}
     {p&&<section className="card">
       <h2>Simulation (sans modifier les factures)</h2>
