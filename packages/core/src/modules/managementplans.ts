@@ -180,6 +180,8 @@ export const managementPlanProcs = {
           if(locked&&people.some(p=>!locked.includes(p.id)))throw conflict('Ce plan vient d’être donné à quelqu’un d’autre : réessayez');
           // all or nothing: the plan and each person's copy
           await ctx.db.tx(async tx=>{
+            // the transaction is another handle: it reads the agency's people the agency's way too (second review)
+            paySpace({ ...ctx, db:tx });
             await tx.query('UPDATE management_payment_plans SET name=$2,configuration=$3,updated_at=now() WHERE id=$1',[i.id,i.name,JSON.stringify(configuration)]);
             for(const p of people)await assignPayPlan(tx,now,p.id,task as any,i.id!,by,undefined,p.from,'edit');
           });

@@ -127,6 +127,14 @@ test('agency pay: a plan per job when added, orders counted in the sellers\' sto
     assert.deepEqual([hers.before.open, hers.after.open], [150, 180]);
     await rpc(chief, 'management.planSave', { id: conf.id, name: 'Conf 100', kind: 'agent', configuration: plan('confirmation', 130), apply: { people: true, from: since } });
     assert.equal((await rpc(me, 'pay.mine', {})).open.earned, 180);
+    // a job only an agency has (SAV): read the agency's way inside the change's transaction too (second review)
+    const savCfg = { ...structuredClone(DEFAULT_MANAGEMENT_PLAN), agentTask: 'sav' as const, method: 'fixed' as const, trigger: 'delivered' as const, rate: 40, upsell: { ...DEFAULT_MANAGEMENT_PLAN.upsell, enabled: false } };
+    const savPlan = await rpc(chief, 'management.planSave', { name: 'SAV 40', kind: 'agent', configuration: savCfg });
+    const hichem = await rpc(chief, 'users.create', { name: 'Hichem', email: 'hichem@example.dz', phone: '0710000006', password: PW, roles: ['sav'], job: 'sav', plans: [{ task: 'sav', planId: savPlan.id }] });
+    const savSince = new Date((await chief.db.query("SELECT effective_at FROM pay_plan_terms WHERE profile_id = $1 AND task = 'sav'", [hichem.id]))[0].effective_at).toISOString();
+    await rpc(chief, 'management.planSave', { id: savPlan.id, name: 'SAV 40', kind: 'agent', configuration: { ...savCfg, rate: 60 }, apply: { people: true, from: savSince } });
+    const his = (await chief.db.query("SELECT configuration FROM pay_plan_terms WHERE profile_id = $1 AND task = 'sav' AND voided_at IS NULL ORDER BY id DESC LIMIT 1", [hichem.id]))[0].configuration;
+    assert.equal((typeof his === 'string' ? JSON.parse(his) : his).rate, 60);
   } finally {
     await pg.close();
   }
