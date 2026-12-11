@@ -350,3 +350,60 @@ test('turning someone off or archiving him stops his pay plans from the day chos
     await s.pg.close();
   }
 });
+
+test('a plan already stopped later still counts until then: turned off from an earlier day, it stops from there too; an archived person paid past his plans leaves « Partis »', async () => {
+  // second review of « Désactiver » / « Archiver » (11 Dec 2026): only the plans in force today were stopped
+  const s = await shop();
+  const { db, rpc } = s;
+  try {
+    const conf = await rpc('management.planSave', { name: 'Conf 100', kind: 'agent', configuration: plan(100) });
+    const five = await rpc('management.planSave', { name: 'Suivi 5000', kind: 'agent', configuration: salary(5000) });
+    // Aya: confirmation, and a 5 000 DA suivi salary since 8 Nov, stopped from 5 Dec
+    const aya = await s.person('Aya', ['confirmation', 'suivi'], [
+      { task: 'confirmation', planId: conf.id },
+      { task: 'suivi', planId: five.id },
+    ]);
+    await s.since(aya, 'confirmation', '2026-11-08');
+    await s.since(aya, 'suivi', '2026-11-08');
+    await s.delivered('2026-11-20', aya);
+    await rpc('pay.assign', { personId: aya, task: 'suivi', planId: null, from: alg('2026-12-05') });
+    // the salary of December still counts (its 1st is before the 5th)
+    assert.deepEqual(await s.money(aya), [5100, 0]);
+    // « Désactiver » from 1 Dec: the suivi salary stops from the 1st too, the order of 20 Nov stays owed
+    await rpc('users.update', { id: aya, active: false, plansFrom: alg('2026-12-01') });
+    const off = await s.line(aya);
+    assert.deepEqual([off.ready.total, off.open.earned, off.plans], [100, 0, []]);
+    const h = (await rpc('pay.history', { personId: aya })).items as any[];
+    assert.deepEqual(
+      h.filter((x) => x.voidedAt === null && x.reason === 'stop').map((x) => [x.task, x.since]).sort(),
+      [
+        ['confirmation', alg('2026-12-01')],
+        ['suivi', alg('2026-12-01')],
+      ],
+    );
+    assert.equal(h.filter((x) => x.voidedAt !== null && x.task === 'suivi' && x.since === alg('2026-12-05')).length, 1, 'the later stop is replaced');
+
+    // the day refused: nothing written, she stays at work (one step with the stop)
+    const ben = await s.person('Ben', ['confirmation'], [{ task: 'confirmation', planId: conf.id }]);
+    await s.since(ben, 'confirmation', '2026-11-08');
+    await recordPayment(db, { personId: ben, kind: 'pay', from: alg('2026-11-08'), to: alg('2026-12-08'), amount: 100, caisse: 'main', by: s.admin.session.profile.id, at: alg('2026-12-09'), status: 'received' });
+    await assert.rejects(rpc('archive.set', { kind: 'users', ids: [ben], archived: true, plansFrom: alg('2026-12-01') }), /Déjà payé pour Ben/);
+    assert.deepEqual(
+      { ...(await db.query('SELECT active, archived_at FROM profiles WHERE id = $1', [ben]))[0] },
+      { active: true, archived_at: null },
+    );
+    // archived from the day after his last pay: nothing owed, so not in « Partis »
+    await rpc('archive.set', { kind: 'users', ids: [ben], archived: true, plansFrom: alg('2026-12-08') });
+    assert.equal(await s.line(ben), undefined);
+
+    // archived before 11 Dec 2026 (his plan never stopped), paid past its start: still listed, his salary still counts
+    const cyr = await s.person('Cyr', ['suivi'], [{ task: 'suivi', planId: five.id }]);
+    await s.since(cyr, 'suivi', '2026-11-08');
+    await recordPayment(db, { personId: cyr, kind: 'pay', from: alg('2026-11-08'), to: alg('2026-11-20'), amount: 100, caisse: 'main', by: s.admin.session.profile.id, at: alg('2026-11-21'), status: 'received' });
+    await db.query('UPDATE profiles SET active = false, archived_at = now() WHERE id = $1', [cyr]);
+    const c = await s.line(cyr);
+    assert.deepEqual([c.off.archived, c.ready.total], [true, 5000]);
+  } finally {
+    await s.pg.close();
+  }
+});

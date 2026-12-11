@@ -657,7 +657,10 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
   }, [agency, payHere, payListed, refetchPay]);
   const [plans, setPlans] = useState<Partial<Record<PayTask, number | null>>>({});
   // turned off or archived: from which day his pay plans stop (the owner's choice 1, 11 Dec 2026)
-  const leavePlans = payHere && !!session?.canPay && user ? (payQ.data?.current ?? []).map((c) => ({ task: c.task, name: c.name })) : [];
+  // (his plans still loading, or those of the person seen before: « Désactiver » and « Archiver » wait, so the day is
+  // always asked when he has some)
+  const leaveWait = payHere && !!session?.canPay && !!user && (payQ.isLoading || payQ.isPlaceholderData);
+  const leavePlans = payHere && !!session?.canPay && user && !leaveWait ? (payQ.data?.current ?? []).map((c) => ({ task: c.task, name: c.name })) : [];
   const current = (k: PayTask) => payQ.data?.current.find((c) => c.task === k)?.planId ?? null;
   // the job's own plan, when there is only one (an agency: Pilotix makes one plan for each role)
   const onlyPlan = (k: PayTask) => {
@@ -981,7 +984,7 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
                   onConfirm={(from) => toggle.mutate({ id: user.id, active: false, ...(from ? { plansFrom: from } : {}) })}
                 />
               ) : (
-                <ConfirmButton className="btn small danger" question={t('admin.users.deactivateConfirm')} onConfirm={() => toggle.mutate({ id: user.id, active: false })}>
+                <ConfirmButton className="btn small danger" disabled={leaveWait} question={t('admin.users.deactivateConfirm')} onConfirm={() => toggle.mutate({ id: user.id, active: false })}>
                   {t('admin.users.deactivate')}
                 </ConfirmButton>
               )
@@ -1004,7 +1007,7 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
             />
           )}
           {canArchive && !leavePlans.length && (
-            <ConfirmButton className="btn small ghost" disabled={archive.isPending} question={t('admin.users.archiveConfirm')} onConfirm={() => archive.mutate({ kind: 'users', ids: [user.id], archived: true })}>
+            <ConfirmButton className="btn small ghost" disabled={archive.isPending || leaveWait} question={t('admin.users.archiveConfirm')} onConfirm={() => archive.mutate({ kind: 'users', ids: [user.id], archived: true })}>
               <Icon name="archive" /> {t('admin.users.archive')}
             </ConfirmButton>
           )}

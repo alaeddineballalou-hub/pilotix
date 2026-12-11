@@ -1,4 +1,4 @@
-import { ACCOUNT_LIMITS, ADMIN_LIMITS, AGENCY_JOBS, SHOP_PAGES_LIMITS, CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, PAY_TASKS, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, ADMIN_LIMITS, AGENCY_JOBS, SHOP_PAGES_LIMITS, CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, PAY_TASKS, payIsOn, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
 import { payManagers } from './paymanagers';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -542,29 +542,32 @@ export const usersProcs = {
     const { payPlansOnSave } = await import('./pay');
     const payCheck = b.roles !== undefined || b.plans !== undefined;
     if (payCheck) await payPlansOnSave(ctx, { personId: b.id, roles: nextRoles, active: willBeActive, plans: b.plans, write: false, job: b.job });
-    // turned off with his pay plans stopped from the day chosen (the owner, 11 Dec 2026, his choice 1): before anything else
-    // is written, so a day already paid refuses it all; only those who manage the pay stop someone's plans
-    if (b.plansFrom && before?.active && b.active === false) {
-      await (await import('./paymanagers')).payBoss(ctx);
-      await (await import('./pay')).stopAllPlans(ctx, [b.id], Date.parse(b.plansFrom));
-    }
     let r: any;
-    try {
-      r = (
-        await ctx.db.query(
-          `UPDATE profiles SET name=COALESCE($2,name), email=COALESCE($3,email), phone=COALESCE($4,phone), password_hash=COALESCE($5,password_hash),
-             roles=COALESCE($6,roles), language=COALESCE($7,language), active=COALESCE($8,active), livreur_company_id=COALESCE($9,livreur_company_id),
-             can_manage_users = CASE WHEN 'admin' = ANY(COALESCE($6,roles)) THEN false ELSE COALESCE($10,can_manage_users) END,
-             can_assign = CASE WHEN 'admin' = ANY(COALESCE($6,roles)) THEN false ELSE COALESCE($11,can_assign) END,
-             can_affect = CASE WHEN 'admin' = ANY(COALESCE($6,roles)) THEN false ELSE COALESCE($12,can_affect) END,
-             token_version = token_version + CASE WHEN $5::text IS NOT NULL OR $8 = false THEN 1 ELSE 0 END WHERE id=$1 RETURNING *`,
-          [b.id, b.name ?? null, b.email?.toLowerCase() ?? null, phone, b.password ? await hashPassword(b.password) : null, b.roles ?? null, b.language ?? null, b.active ?? null, b.livreurCompanyId ?? null, b.canManageUsers ?? null, b.canAssign ?? null, b.canAffect ?? null],
-        )
-      )[0];
-    } catch (e: any) {
-      if (String(e?.code) === '23505' || /unique|duplicate|déjà utilisé/i.test(e?.message)) throw bad('Cet email est déjà utilisé');
-      throw e;
-    }
+    const passwordHash = b.password ? await hashPassword(b.password) : null;
+    const save = async (db: Db) => {
+      try {
+        r = (
+          await db.query(
+            `UPDATE profiles SET name=COALESCE($2,name), email=COALESCE($3,email), phone=COALESCE($4,phone), password_hash=COALESCE($5,password_hash),
+               roles=COALESCE($6,roles), language=COALESCE($7,language), active=COALESCE($8,active), livreur_company_id=COALESCE($9,livreur_company_id),
+               can_manage_users = CASE WHEN 'admin' = ANY(COALESCE($6,roles)) THEN false ELSE COALESCE($10,can_manage_users) END,
+               can_assign = CASE WHEN 'admin' = ANY(COALESCE($6,roles)) THEN false ELSE COALESCE($11,can_assign) END,
+               can_affect = CASE WHEN 'admin' = ANY(COALESCE($6,roles)) THEN false ELSE COALESCE($12,can_affect) END,
+               token_version = token_version + CASE WHEN $5::text IS NOT NULL OR $8 = false THEN 1 ELSE 0 END WHERE id=$1 RETURNING *`,
+            [b.id, b.name ?? null, b.email?.toLowerCase() ?? null, phone, passwordHash, b.roles ?? null, b.language ?? null, b.active ?? null, b.livreurCompanyId ?? null, b.canManageUsers ?? null, b.canAssign ?? null, b.canAffect ?? null],
+          )
+        )[0];
+      } catch (e: any) {
+        if (String(e?.code) === '23505' || /unique|duplicate|déjà utilisé/i.test(e?.message)) throw bad('Cet email est déjà utilisé');
+        throw e;
+      }
+    };
+    // turned off with his pay plans stopped from the day chosen (the owner, 11 Dec 2026, his choice 1): in one step with
+    // turning him off, so a day already paid refuses both; only those who manage the pay stop someone's plans
+    if (b.plansFrom && before?.active && b.active === false && payIsOn(ctx.shop)) {
+      await (await import('./paymanagers')).payBoss(ctx);
+      await (await import('./pay')).stopAllPlans(ctx, [b.id], Date.parse(b.plansFrom), save);
+    } else await save(ctx.db);
     if (!r) throw notFound();
     // turned off or back at work: the time he is away counts no salary (Paie step 1, pay.ts › markAway)
     if (before && !!before.active !== !!r.active) await (await import('./pay')).markAway(ctx.db, b.id, !!r.active, ctx.now());

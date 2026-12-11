@@ -734,7 +734,18 @@ async function payLeavers(db: Db) {
   const rows = await db.query(
     `SELECT p.id, p.name, p.roles, p.archived_at, (SELECT max(a.from_at) FROM pay_away a WHERE a.profile_id = p.id AND a.to_at IS NULL) AS left_at FROM profiles p
       WHERE NOT p.active AND p.agency_id IS NULL
-        AND EXISTS (SELECT 1 FROM pay_plan_terms t WHERE t.profile_id = p.id AND t.voided_at IS NULL) ORDER BY p.name`,
+        AND EXISTS (SELECT 1 FROM pay_plan_terms t WHERE t.profile_id = p.id AND t.voided_at IS NULL)
+        -- archived too, while something can still be owed to him: a payment he has not confirmed, a plan still in force
+        -- (archived before 11 Dec 2026), or days of a plan not paid yet; paid past his last plan, his pay is not worked
+        -- out again on every visit
+        AND (p.archived_at IS NULL
+          OR EXISTS (SELECT 1 FROM pay_payments x WHERE x.profile_id = p.id AND x.status IN ('paid', 'not_received'))
+          OR EXISTS (SELECT 1 FROM pay_plan_terms t WHERE t.profile_id = p.id AND t.voided_at IS NULL AND t.plan_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM pay_plan_terms u WHERE u.profile_id = p.id AND u.task = t.task AND u.voided_at IS NULL
+                 AND (u.effective_at > t.effective_at OR (u.effective_at = t.effective_at AND u.id > t.id))))
+          OR (SELECT max(t.effective_at) FROM pay_plan_terms t WHERE t.profile_id = p.id AND t.voided_at IS NULL)
+             > COALESCE((SELECT max(x.period_to) FROM pay_payments x WHERE x.profile_id = p.id AND x.kind = 'pay' AND x.status <> 'cancelled'), '-infinity'::timestamptz))
+      ORDER BY p.name`,
   );
   // archived too: what is still owed to him stays in sight until it is paid (« Archiver » stops his plans, 11 Dec 2026)
   return rows.map((r: any) => ({ id: num(r.id), name: String(r.name), roles: (r.roles ?? []) as string[], leftAt: r.left_at ? iso(r.left_at) : null, archived: !!r.archived_at }));
@@ -755,11 +766,15 @@ export async function markAway(db: Db, personId: number, active: boolean, at: nu
  * Stops every plan in force of these people from `from` (null: now), all or nothing (the owner, 11 Dec 2026, about rayan:
  * « I should be able to delete him », his choice 1: turning someone off or archiving him asks from which day his pay
  * plans stop). A day before someone's first plan counts from that plan. Days already paid never change: one person paid
- * past the day refuses it all, and a past day waits for a pay in progress (pay.pay holds the same mark). Returns how many
- * plans were stopped. A store without Caisse › Paie: nothing to stop.
+ * past the day refuses it all, and a past day waits for a pay in progress (pay.pay holds the same mark). `then`: the write
+ * that goes with it (turning him off, archiving), done in the same transaction, so both happen or neither. Returns how
+ * many plans were stopped. A store without Caisse › Paie: nothing to stop (`then` is still done).
  */
-export async function stopAllPlans(ctx: Ctx, ids: number[], from: number | null): Promise<number> {
-  if (!payIsOn(ctx.shop) || !ids.length) return 0;
+export async function stopAllPlans(ctx: Ctx, ids: number[], from: number | null, then: (db: Db) => Promise<void> = async () => {}): Promise<number> {
+  if (!payIsOn(ctx.shop) || !ids.length) {
+    await then(ctx.db);
+    return 0;
+  }
   paySpace(ctx);
   const now = ctx.now();
   if (from !== null && !Number.isFinite(from)) throw bad('Choisissez le jour où ses plans s’arrêtent');
@@ -775,11 +790,14 @@ export async function stopAllPlans(ctx: Ctx, ids: number[], from: number | null)
   let earliest = -Infinity;
   for (const id of ids) {
     const list = terms.get(id) ?? [];
-    const tasks = PAY_TASKS.filter((t) => !!termAt(list, t, now));
+    if (!list.length) continue;
+    const at = from === null ? null : Math.max(from, Math.min(...list.map((t) => t.at)));
+    // every job that still counts from that day, not only those in force now: a plan already stopped on the 5th still
+    // counts from the 1st to the 5th, so it is stopped from the 1st too (that later stop is replaced)
+    const base = at ?? now;
+    const tasks = PAY_TASKS.filter((t) => !!termAt(list, t, base) || list.some((x) => x.task === t && x.at > base && !!x.config));
     if (!tasks.length) continue;
-    let at: number | null = null;
-    if (from !== null) {
-      at = Math.max(from, Math.min(...list.map((t) => t.at)));
+    if (at !== null) {
       const paid = (await ctx.db.query(`SELECT max(period_to) AS t FROM pay_payments WHERE profile_id = $1 AND kind = 'pay' AND status <> 'cancelled'`, [id]))[0]?.t;
       const floor = paid ? Date.parse(iso(paid)) : -Infinity;
       if (at < floor) {
@@ -790,12 +808,16 @@ export async function stopAllPlans(ctx: Ctx, ids: number[], from: number | null)
     for (const task of tasks) todo.push({ id, task, at });
   }
   if (late.length) throw bad(`Déjà payé pour ${late.join(', ')} : choisissez une date à partir du ${dayText(earliest)}`);
-  if (!todo.length) return 0;
+  if (!todo.length) {
+    await then(ctx.db);
+    return 0;
+  }
   const by = ctx.session.profile.id;
   const write = () =>
     ctx.db.tx(async (tx) => {
       paySpace({ ...ctx, db: tx });
       for (const t of todo) await assignPayPlan(tx, now, t.id, t.task, null, by, undefined, t.at, 'stop');
+      await then(tx);
     });
   if (from === null) {
     await write();

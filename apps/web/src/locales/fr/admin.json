@@ -165,8 +165,8 @@
       "stopFrom_one": "Son plan de paie s’arrête à partir du :",
       "stopFrom_other": "Ses {{count}} plans de paie s’arrêtent à partir du :",
       "keep": "Les garder",
-      "keepNote": "Ses plans restent. Tant qu’il est désactivé, aucun salaire ne compte ; ses commandes livrées comptent toujours.",
-      "note": "Après ce jour, plus rien ne compte pour lui. Les jours déjà payés ne changent jamais ; ce qui lui reste à payer reste dans Paie › Partis.",
+      "keepNote": "Ses plans restent. Tant que le compte est désactivé, aucun salaire ne compte ; ses commandes livrées comptent toujours.",
+      "note": "Après ce jour, plus rien ne lui est compté. Les jours déjà payés ne changent jamais ; ce qui lui reste à payer reste dans Paie › Partis.",
       "cancel": "Non",
       "yesOff": "Désactiver",
       "yesArchive": "Archiver"
