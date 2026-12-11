@@ -2,6 +2,7 @@
   "title": "My profile",
   "tInfos": "Profile",
   "tSettings": "Settings",
+  "tCalls": "Calls",
   "tRef": "Referral",
   "tSec": "Security",
   "tAi": "AI assistants",
@@ -98,5 +99,74 @@
   "nMonths": "{{n}} month(s)",
   "phoneLock": "This is your account’s number (one account per number). To change it, write to Pilotix.",
   "refMoved": "Referrals now live in the menu: Referral › Referral.",
-  "refOpen": "Open referrals"
+  "refOpen": "Open referrals",
+  "rec": {
+    "title": "Call recording test",
+    "why": "Before recording the calls with customers, Pilotix checks that your phone allows it. It takes 2 minutes.",
+    "last": "Last test · {{when}}",
+    "pill": {
+      "ok": "Can record",
+      "blocked": "Blocked",
+      "iphone": "Not possible"
+    },
+    "reason": {
+      "google_dialer": "Google’s Phone app",
+      "no_recording": "no recording found",
+      "unreadable": "recording cannot be read"
+    },
+    "place": {
+      "old": "First update the Pilotix app (« New version of the app »), then come back here.",
+      "web": "This test runs in the Pilotix app, not in the browser: open Pilotix with the app on this phone.",
+      "pc": "This test runs in the Pilotix app on your Android phone: open My profile › Calls in the app."
+    },
+    "broken": "The test does not answer. Close the Pilotix app, open it again and try again.",
+    "s1": {
+      "t": "Access to the calls",
+      "d": "Pilotix only looks at the time and length of your last call, and looks for its recording. No number is sent.",
+      "denied": "You said no. Open the Pilotix app’s settings, then allow the call log and audio.",
+      "btn": "Allow",
+      "settings": "Open the settings"
+    },
+    "s2": {
+      "t": "Automatic recording on",
+      "d": "In your phone’s « {{app}} » app, open the settings and turn on automatic recording of all calls.",
+      "phoneApp": "Phone",
+      "google": "Your phone calls with Google’s Phone app: it keeps its recordings to itself, Pilotix cannot read them."
+    },
+    "s3": {
+      "t": "Test call",
+      "d": "Call a colleague for at least 10 seconds, hang up, come back here, then tap « Check ».",
+      "noCall": "No call longer than 5 seconds in the last 24 hours. Make the test call, then « Check ».",
+      "btn": "Check",
+      "again": "Check again",
+      "checking": "Checking…"
+    },
+    "res": {
+      "ok": {
+        "t": "This phone can record",
+        "d": "Pilotix found and read the recording of your test call."
+      },
+      "iphone": {
+        "t": "Not possible on iPhone",
+        "d": "Apple never gives call recordings to apps: this phone’s calls cannot be recorded."
+      },
+      "blocked_google_dialer": {
+        "t": "Blocked: Google’s Phone app",
+        "d": "Its recordings stay inside the app, Pilotix cannot read them. Talk to your manager."
+      },
+      "blocked_no_recording": {
+        "t": "No recording found",
+        "d": "Turn on automatic recording (step 2), make another test call, then « Check again »."
+      },
+      "blocked_unreadable": {
+        "t": "Blocked: recording cannot be read",
+        "d": "Pilotix found the recording but cannot open it. Talk to your manager."
+      }
+    },
+    "sent": "Result sent to your manager",
+    "sentAt": "Result sent to your manager · {{when}}",
+    "sending": "Sending the result to your manager…",
+    "notSent": "Result not sent. Check the internet.",
+    "resend": "Send again"
+  }
 }

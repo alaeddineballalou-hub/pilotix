@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-932 actions: 114 for every logged-in person, 279 for the administrator only, 539 for some roles; 427 ask a right.
+936 actions: 114 for every logged-in person, 279 for the administrator only, 543 for some roles; 427 ask a right.
 
 ## Actions
 
@@ -195,6 +195,10 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `caisse.settings` |  |  |  |  |  |  |  |  |  | — |
 | `caisse.transfer` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | `act:caisse.transfer` |
 | `caisse.view` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
+| `callrec.ask` | ✓ | ✓ |  |  |  |  |  |  |  | — |
+| `callrec.mine` | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | — |
+| `callrec.report` | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | — |
+| `callrec.team` | ✓ | ✓ |  |  |  |  |  |  |  | — |
 | `campaigns.audience` | ✓ |  |  |  |  |  | ✓ |  |  | `tab:marketing/campagnes` |
 | `campaigns.check` | ✓ |  |  |  |  |  | ✓ |  |  | `tab:marketing/campagnes` |
 | `campaigns.get` | ✓ |  |  |  |  |  | ✓ |  |  | `tab:marketing/campagnes` |

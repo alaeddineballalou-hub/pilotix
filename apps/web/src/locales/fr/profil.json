@@ -2,6 +2,7 @@
   "title": "Mon profil",
   "tInfos": "Profil",
   "tSettings": "Paramètres",
+  "tCalls": "Appels",
   "tRef": "Parrainage",
   "tSec": "Sécurité",
   "tAi": "Assistants IA",
@@ -98,5 +99,74 @@
   "nMonths": "{{n}} mois",
   "phoneLock": "C’est le numéro de votre compte (un seul compte par numéro). Pour le changer, écrivez à Pilotix.",
   "refMoved": "Le parrainage est maintenant dans le menu : Referral › Parrainage.",
-  "refOpen": "Ouvrir le parrainage"
+  "refOpen": "Ouvrir le parrainage",
+  "rec": {
+    "title": "Test d’enregistrement des appels",
+    "why": "Avant d’enregistrer les appels avec les clients, Pilotix vérifie que votre téléphone le permet. Ça prend 2 minutes.",
+    "last": "Dernier test · {{when}}",
+    "pill": {
+      "ok": "Peut enregistrer",
+      "blocked": "Bloqué",
+      "iphone": "Impossible"
+    },
+    "reason": {
+      "google_dialer": "app Téléphone de Google",
+      "no_recording": "aucun enregistrement trouvé",
+      "unreadable": "enregistrement illisible"
+    },
+    "place": {
+      "old": "Mettez d’abord l’app Pilotix à jour (« Nouvelle version de l’app »), puis revenez ici.",
+      "web": "Ce test se fait dans l’app Pilotix, pas dans le navigateur : ouvrez Pilotix avec l’app sur ce téléphone.",
+      "pc": "Ce test se fait dans l’app Pilotix sur votre téléphone Android : ouvrez Mon profil › Appels dans l’app."
+    },
+    "broken": "Le test ne répond pas. Fermez l’app Pilotix, rouvrez-la et réessayez.",
+    "s1": {
+      "t": "Accès aux appels",
+      "d": "Pilotix regarde seulement l’heure et la durée de votre dernier appel, et cherche son enregistrement. Aucun numéro n’est envoyé.",
+      "denied": "Vous avez refusé. Ouvrez les réglages de l’app Pilotix, puis autorisez le journal d’appels et l’audio.",
+      "btn": "Autoriser",
+      "settings": "Ouvrir les réglages"
+    },
+    "s2": {
+      "t": "Enregistrement automatique activé",
+      "d": "Dans l’app « {{app}} » de votre téléphone, ouvrez les paramètres et activez l’enregistrement automatique de tous les appels.",
+      "phoneApp": "Téléphone",
+      "google": "Votre téléphone appelle avec l’app Téléphone de Google : elle garde ses enregistrements pour elle, Pilotix ne peut pas les lire."
+    },
+    "s3": {
+      "t": "Appel test",
+      "d": "Appelez un collègue au moins 10 secondes, raccrochez, revenez ici, puis appuyez sur « Vérifier ».",
+      "noCall": "Aucun appel de plus de 5 secondes dans les dernières 24 heures. Faites l’appel test, puis « Vérifier ».",
+      "btn": "Vérifier",
+      "again": "Vérifier encore",
+      "checking": "Vérification…"
+    },
+    "res": {
+      "ok": {
+        "t": "Ce téléphone peut enregistrer",
+        "d": "Pilotix a trouvé et lu l’enregistrement de votre appel test."
+      },
+      "iphone": {
+        "t": "Impossible sur iPhone",
+        "d": "Apple ne donne jamais les enregistrements des appels aux applis : les appels de ce téléphone ne pourront pas être enregistrés."
+      },
+      "blocked_google_dialer": {
+        "t": "Bloqué : app Téléphone de Google",
+        "d": "Ses enregistrements restent dans l’app, Pilotix ne peut pas les lire. Parlez-en à votre responsable."
+      },
+      "blocked_no_recording": {
+        "t": "Aucun enregistrement trouvé",
+        "d": "Activez l’enregistrement automatique (étape 2), refaites un appel test, puis « Vérifier encore »."
+      },
+      "blocked_unreadable": {
+        "t": "Bloqué : enregistrement illisible",
+        "d": "Pilotix a trouvé l’enregistrement mais ne peut pas l’ouvrir. Parlez-en à votre responsable."
+      }
+    },
+    "sent": "Résultat envoyé à votre responsable",
+    "sentAt": "Résultat envoyé à votre responsable · {{when}}",
+    "sending": "Envoi du résultat à votre responsable…",
+    "notSent": "Résultat pas envoyé. Vérifiez internet.",
+    "resend": "Renvoyer"
+  }
 }

@@ -49,6 +49,7 @@ on from the first step that isn't ✅.
 | 8 | Scanner: test the website's camera scanner in the app (camera permission is in) | ⏭️ |
 | 9 | The app updates itself (« Nouvelle version de l'app », one tap; « Mise à jour obligatoire » in the control room) | 🔨 9 Nov 2026: built; the fixed key is made by GitHub (DEPLOY_SSH_KEY); one last install by hand |
 | 10 | iPhone (`npx cap add ios`, Mac build on GitHub, Apple account) | ⏭️ |
+| 11 | Call recording, step 1: the phone check (`CallRecPlugin.java`, Mon profil › Appels; the owner's « A and the app check », 11 Dec 2026) | 🔨 built on `preview/call-check`; not tried on a real phone yet |
 
 ## Facts and decisions
 

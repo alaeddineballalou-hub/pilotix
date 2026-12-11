@@ -33,7 +33,8 @@ export const MENU_TABS = {
   livraison: ['societes', 'api', 'livreurs'],
   utilisateurs: ['roles', 'admins', 'agents', 'managers'],
   management: ['plans', 'statuts', 'affectation', 'prix', 'canaux', 'alertes', 'livreur', 'modules', 'archive'],
-  profil: ['infos', 'parametres', 'parrainage', 'assistants', 'securite'],
+  // « Appels » (11 Dec 2026): the phone check for call recording, for the people who call (shared callrec.ts › CALLERS)
+  profil: ['infos', 'parametres', 'appels', 'parrainage', 'assistants', 'securite'],
   // Paie et tarifs (owner, 7 Dec 2026: « all in one place »): the fee templates, who is on which (and paying), the
   // agencies' prices (read only), who may manage the pay
   paie: ['modeles', 'personnes', 'agences', 'acces'],

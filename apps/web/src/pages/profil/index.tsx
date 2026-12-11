@@ -1,6 +1,6 @@
-// "Mon profil" (#/profil/infos | parametres | parrainage | assistants | securite): my name, phone and picture, my app
-// settings, inviting friends to Pilotix (referral), the AI assistants linked to my account, and my password / deleting
-// my account.
+// "Mon profil" (#/profil/infos | parametres | appels | parrainage | assistants | securite): my name, phone and picture,
+// my app settings, my phone's check for call recording (Calls.tsx), inviting friends to Pilotix (referral), the AI
+// assistants linked to my account, and my password / deleting my account.
 import { ACCOUNT_LIMITS, LANGUAGES, Language, Profile } from '@pilotix/shared';
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,10 +18,12 @@ import { toast } from '../../ui/toast';
 import type { PageProps } from '../registry';
 import { Assistants } from './Assistants';
 import { Avatar } from './Avatar';
+import { Calls } from './Calls';
 
 const TABS = [
   ['infos', 'tInfos', 'usercog'],
   ['parametres', 'tSettings', 'settings'],
+  ['appels', 'tCalls', 'phone'],
   ['parrainage', 'tRef', 'gift'],
   ['assistants', 'tAi', 'sparkles'],
   ['securite', 'tSec', 'lock'],
@@ -73,7 +75,9 @@ export function Profil({ sub }: PageProps) {
   // Referral › Referral is the owner's (the administrators of the store)
   // an AI assistant is linked to a person's account in a store (not a partner's space, not a demo: no server, or everyone's accounts)
   const canLink = !agencyPerson && backend.kind !== 'demo' && !session!.shop?.demo;
-  const tabs = TABS.filter(([k]) => (k !== 'parrainage' || (!agencyPerson && session!.isAdmin)) && (k !== 'assistants' || canLink));
+  // Appels: the phone check for call recording, for the people who call (and the administrators, to try it)
+  const calls = session!.isAdmin || session!.roles.some((r) => r === 'confirmation' || r === 'suivi' || r === 'sav');
+  const tabs = TABS.filter(([k]) => (k !== 'parrainage' || (!agencyPerson && session!.isAdmin)) && (k !== 'assistants' || canLink) && (k !== 'appels' || calls));
   const tab: Tab = tabs.some((x) => x[0] === sub) ? (sub as Tab) : 'infos';
   // a bar wider than the screen (a phone): the current tab is brought into view, not left behind the edge
   const bar = useRef<HTMLElement>(null);
@@ -106,7 +110,7 @@ export function Profil({ sub }: PageProps) {
           </a>
         ))}
       </nav>
-      {tab === 'infos' ? <Infos p={p} /> : tab === 'parametres' ? <Settings /> : tab === 'parrainage' ? <RefMoved /> : tab === 'assistants' ? <Assistants /> : <Security p={p} />}
+      {tab === 'infos' ? <Infos p={p} /> : tab === 'parametres' ? <Settings /> : tab === 'appels' ? <Calls /> : tab === 'parrainage' ? <RefMoved /> : tab === 'assistants' ? <Assistants /> : <Security p={p} />}
     </div>
   );
 }

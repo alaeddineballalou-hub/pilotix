@@ -200,6 +200,8 @@ export const NOT_REFS: readonly string[] = [
   'password_resets.profile_id',
   // the bell's lines go with the account (what it was told, not what it did)
   'inbox.profile_id',
+  // the person's phone check for call recording (modules/callrec.ts): his phone's state, not something he did
+  'phone_checks.profile_id',
   'action_locks.user_id',
   'settings.updated_by',
   // Pilot Checks: who last changed a rule (the change list keeps the history: pilot_check_log)

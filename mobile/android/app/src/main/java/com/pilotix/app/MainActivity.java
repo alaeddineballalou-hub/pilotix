@@ -33,6 +33,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(WaSharePlugin.class);
         // notifications through Firebase (website: lib/push), the ring of « Bloquer jusqu'à l'appel » and the taps on them
         registerPlugin(PilotixPushPlugin.class);
+        // call recording, step 1: the phone check (website: lib/callRec, Mon profil › Appels)
+        registerPlugin(CallRecPlugin.class);
         super.onCreate(savedInstanceState);
         keepPagesBetweenTheBars();
         if (

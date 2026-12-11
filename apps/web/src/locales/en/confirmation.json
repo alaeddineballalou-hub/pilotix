@@ -953,6 +953,36 @@
     "notifs": {
       "d": "New order, call-back, no longer yours, cancelled: who gets them, and when the phone rings",
       "s": "{{on}} of {{all}} on"
+    },
+    "rec": {
+      "t": "Call recording",
+      "d": "The phone of each person who calls: can it record?",
+      "how": "Each person does the test once in the Pilotix Android app: My profile › Calls. Their last result shows here.",
+      "none": "Nobody to show.",
+      "ask_one": "Ask {{count}} person to do the test",
+      "ask_other": "Ask {{count}} people to do the test",
+      "asked_one": "Request sent to {{count}} person",
+      "asked_other": "Request sent to {{count}} people",
+      "already": "Already asked less than an hour ago.",
+      "notYet": "Has not done the test yet",
+      "at": "Tested {{when}}",
+      "sOk_one": "{{count}} ready",
+      "sOk_other": "{{count}} ready",
+      "sBad_one": "{{count}} blocked",
+      "sBad_other": "{{count}} blocked",
+      "sWait_one": "{{count}} waiting",
+      "sWait_other": "{{count}} waiting",
+      "pill": {
+        "ok": "Can record",
+        "blocked": "Blocked",
+        "iphone": "Not possible",
+        "wait": "Waiting"
+      },
+      "why": {
+        "google_dialer": "Google’s Phone app",
+        "no_recording": "no recording found",
+        "unreadable": "recording cannot be read"
+      }
     }
   },
   "counters": {

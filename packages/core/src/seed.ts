@@ -487,8 +487,30 @@ export async function seedDemo(db: Db, opts: { orders?: number; now?: number; ex
   if (expanded && users.cm) await seedCmOrders(db, users.cm, now);
   // agent pay (the full demo): a delivery already paid that its company corrected, taken back from Samira's next pay
   if (expanded) await seedPayTakeback(db, users, now);
+  // call recording, step 1 (11 Dec 2026): the phones the team already checked in the app (Confirmation › Réglages ›
+  // « Enregistrement des appels »); Nadia has not done it yet (« En attente »). Fixed values: nothing random is used.
+  await seedPhoneChecks(db, users, now);
 
   return { users, orders: N, todo: CONF_TODO.length };
+}
+
+/** The demo team's phone checks (modules/callrec.ts): ready, Google's app, an iPhone, no recording found. */
+async function seedPhoneChecks(db: Db, users: Record<string, number>, now: number) {
+  const rows: [string, string, string | null, string, string, string, string | null, string | null, string | null, string | null, number][] = [
+    ['conf1', 'ok', null, 'samsung', 'Galaxy A15', 'Android 14', 'com.samsung.android.dialer', 'Téléphone', 'Recordings/Call/', 'm4a', 3],
+    ['manager1', 'ok', null, 'samsung', 'Galaxy A35', 'Android 15', 'com.samsung.android.dialer', 'Téléphone', 'Recordings/Call/', 'm4a', 5],
+    ['conf2', 'blocked', 'google_dialer', 'Xiaomi', 'Redmi Note 13', 'Android 14', 'com.google.android.dialer', 'Téléphone', null, null, 4],
+    ['conf3', 'iphone', null, 'Apple', 'iPhone', 'iOS 17.5', null, null, null, null, 6],
+    ['manager2', 'blocked', 'no_recording', 'OPPO', 'A78', 'Android 13', 'com.android.contacts', 'Téléphone', null, null, 26],
+  ];
+  for (const [key, status, reason, brand, model, os, dialer, dialerName, folder, ext, hoursAgo] of rows) {
+    if (!users[key]) continue;
+    await db.query(
+      `INSERT INTO phone_checks (profile_id, status, reason, brand, model, os, dialer, dialer_name, folder, ext, checked_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (profile_id) DO NOTHING`,
+      [users[key], status, reason, brand, model, os, dialer, dialerName, folder, ext, new Date(now - hoursAgo * 3_600_000).toISOString()],
+    );
+  }
 }
 
 /** A 4 × 5 px JPEG: the demo's HD photos stand for real ones (only their size counts for « Prêt »). */

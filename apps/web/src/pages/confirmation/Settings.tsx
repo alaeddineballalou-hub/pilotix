@@ -2,14 +2,15 @@
 // of the bar with a gear). Everything Confirmation needs: who gets the new orders (the Confirmation part of Affectation),
 // the calls (first call, call-backs, tries, call slots, auto-cancel, « Bloquer jusqu'à l'appel »), the messages to the
 // customer (the automatic ones, the two the agents send a customer who does not answer, the agents' WhatsApp text), the
-// slow queue alert and the statuses (ui/PageSettings).
+// slow queue alert and the statuses (ui/PageSettings), and the team's phones for call recording (PhoneChecks.tsx).
 // Each card keeps who may change it today (the server checks it too): an administrator everything, the agent managers and
 // the owners the « Bloquer » switch, the people allowed to share the orders (« Affectation ») their card.
-import { ADMIN_LIMITS } from '@pilotix/shared';
+import { ADMIN_LIMITS, isShopOwner } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAction, useRpc } from '../../lib/query';
-import { isChef, useSession } from '../../lib/session';
+import { isChef, useInAgency, useSession } from '../../lib/session';
+import { useScope } from '../../lib/seller';
 import { Loading } from '../../ui/kit';
 import { Fold, SettingsPage } from '../../ui/PageSettings';
 import { Affectation, areaLabel, ChefAffectation } from '../admin/Affectation';
@@ -18,6 +19,7 @@ import { CustomerMessagesCard } from '../admin/CustomerMessages';
 import { NotificationsCfg } from '../admin/Notifications';
 import { CaseSwitches, CONF_KINDS, useCasesOn } from '../notify/CaseSwitches';
 import { Automations } from '../notify/Automations';
+import { phoneSummary, PhoneChecks, usePhoneChecks } from './PhoneChecks';
 
 /** Confirmation's notifications in the bell: a new order, a call-back, an order taken away, an order cancelled. */
 const CONF_NOTIFS = ['order', 'callback', 'taken', 'cancelled'] as const;
@@ -50,6 +52,14 @@ export function ConfSettings({ teamOnly = false }: { teamOnly?: boolean } = {}) 
   const queue = auto.data?.s.queue;
   const statuses = st.data ? activeStatuses(st.data, ['confirmation']) : null;
   const notifsOn = nt.data ? CONF_NOTIFS.filter((k) => nt.data!.rules[k].on).length : null;
+  // call recording, step 1: the team's phones (the owner and the administrators everyone who calls, a chef his team) —
+  // in the space's own page only: a confirmation agency's « Tous les vendeurs » (its own team: its chief, agencyLead,
+  // and its chefs; callrec.* is not a seller's action, so it runs in the agency's space) yes, one seller's store seen
+  // from the agency no (those are the seller's people, core callrec.ts answers only the space's own)
+  const scope = useScope();
+  const inAgency = useInAgency();
+  const recSee = !!session && (scope === null || (scope === 'all' && inAgency)) && (isShopOwner(session) || isChef(session) || !!session.profile.agencyLead);
+  const rec = usePhoneChecks(recSee);
 
   return (
     <SettingsPage title={t('confirmation.cfg.title')}>
@@ -67,6 +77,11 @@ export function ConfSettings({ teamOnly = false }: { teamOnly?: boolean } = {}) 
       {admin && (
         <Fold id="appels" icon="phone" title={t('confirmation.cfg.appels.t')} desc={t('confirmation.cfg.appels.d')} state={callsState || null}>
           <CallsForm />
+        </Fold>
+      )}
+      {recSee && (
+        <Fold id="enreg" icon="phone" title={t('confirmation.cfg.rec.t')} desc={t('confirmation.cfg.rec.d')} state={rec.data ? phoneSummary(t, rec.data.rows) || null : null}>
+          <PhoneChecks />
         </Fold>
       )}
       {admin && (

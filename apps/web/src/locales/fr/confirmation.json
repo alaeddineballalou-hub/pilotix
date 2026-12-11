@@ -953,6 +953,36 @@
     "notifs": {
       "d": "Nouvelle commande, rappel, plus à vous, annulée : qui les reçoit, et quand le téléphone sonne",
       "s": "{{on}} sur {{all}} allumées"
+    },
+    "rec": {
+      "t": "Enregistrement des appels",
+      "d": "Le téléphone de chaque personne qui appelle : peut-il enregistrer ?",
+      "how": "Chaque personne fait le test une fois dans l’app Pilotix Android : Mon profil › Appels. Son dernier résultat s’affiche ici.",
+      "none": "Personne à afficher.",
+      "ask_one": "Demander le test à {{count}} personne",
+      "ask_other": "Demander le test à {{count}} personnes",
+      "asked_one": "Demande envoyée à {{count}} personne",
+      "asked_other": "Demande envoyée à {{count}} personnes",
+      "already": "Déjà demandé il y a moins d’une heure.",
+      "notYet": "Pas encore fait le test",
+      "at": "Testé {{when}}",
+      "sOk_one": "{{count}} prêt",
+      "sOk_other": "{{count}} prêts",
+      "sBad_one": "{{count}} bloqué",
+      "sBad_other": "{{count}} bloqués",
+      "sWait_one": "{{count}} en attente",
+      "sWait_other": "{{count}} en attente",
+      "pill": {
+        "ok": "Peut enregistrer",
+        "blocked": "Bloqué",
+        "iphone": "Impossible",
+        "wait": "En attente"
+      },
+      "why": {
+        "google_dialer": "app Téléphone de Google",
+        "no_recording": "aucun enregistrement trouvé",
+        "unreadable": "enregistrement illisible"
+      }
     }
   },
   "counters": {

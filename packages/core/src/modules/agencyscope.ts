@@ -393,6 +393,9 @@ const lead: Gate = (ctx) => {
 
 export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   'me.get': free,
+  // his own phone's check for call recording (Mon profil › Appels): saved in his agency's space too (callrec.ts)
+  'callrec.report': free,
+  'callrec.mine': free,
   'me.language': free,
   'me.password': free,
   'me.ui': free,
@@ -721,6 +724,9 @@ export async function agencyGate(name: string, ctx: Ctx, input: unknown): Promis
     // space — its Affectation reads them there (assign.ts › agencyPlan). Refused here before: the owner's picture of Moh's
     // Confirmation › Réglages, 10 Dec 2026, « Pas dans l'espace d'une agence »
     if (kind === 'agency' && (name === 'assign.chef.get' || name === 'assign.chef.set')) return;
+    // call recording, step 1 (11 Dec 2026): the agency's own people check their phones there, its chief and chefs see
+    // their team's phones (callrec.ts keeps each to the people he may see)
+    if (kind === 'agency' && name.startsWith('callrec.')) return;
     if (sellerProcsOf(kind).has(name)) throw bad('Choisissez un vendeur en haut de la page');
     throw forbidden(kind === 'agency' ? 'Pas dans l’espace d’une agence' : 'Pas dans l’espace d’un marketer');
   }

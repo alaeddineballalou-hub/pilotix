@@ -1,0 +1,46 @@
+// Call recording, step 1: the phone check, inside the Pilotix Android app (mobile/…/CallRecPlugin.java). The page asks the
+// app what the phone allows and whether its own recorder saved the last call where Pilotix can read it
+// (shared callrec.ts › phoneVerdict decides). Nothing the app gives carries a phone number or a file name.
+// Android lets no app record a call itself; an iPhone never gives its recordings to an app.
+import type { PhoneFacts } from '@pilotix/shared';
+import { isIos } from './waShare';
+
+type Cap = { PluginHeaders?: { name: string }[]; nativePromise?: (plugin: string, method: string, options?: object) => Promise<unknown> };
+const cap = () => (typeof window === 'undefined' ? undefined : (window as unknown as { Capacitor?: Cap }).Capacitor);
+const hasPlugin = () => !!cap()?.PluginHeaders?.some((h) => h.name === 'CallRec') && !!cap()?.nativePromise;
+const native = <T>(method: string, options: object = {}) => cap()!.nativePromise!('CallRec', method, options) as Promise<T>;
+/** inside the Pilotix app (mobile/capacitor.config.json adds « PilotixApp » to its user agent) */
+const inApp = () => /\bPilotixApp\b/.test(navigator.userAgent);
+
+/**
+ * Where this page runs: the app with the check · an app made before it (to update) · an iPhone (never possible) · an
+ * Android phone's browser (the check needs the app) · a computer.
+ */
+export type CheckPlace = 'app' | 'old-app' | 'iphone' | 'android-web' | 'pc';
+export function checkPlace(): CheckPlace {
+  if (hasPlugin()) return 'app';
+  if (isIos()) return 'iphone';
+  if (inApp()) return 'old-app';
+  return /Android/i.test(navigator.userAgent) ? 'android-web' : 'pc';
+}
+
+/** What the phone allows now, its make and its calling app (no question asked). */
+export const phoneFacts = () => native<PhoneFacts>('facts');
+/** Asks the person for the calls list and the audio files (Android's two questions), then the same facts. */
+export const askPhone = () => native<PhoneFacts>('ask');
+/** The whole check: the facts, the last answered call of the day and the recording made around it. */
+export const checkPhone = () => native<PhoneFacts>('check');
+/** The Pilotix app's page in Android's settings (its permissions), after a « Don't allow » that Android remembers. */
+export const openPhoneSettings = () => native<void>('openSettings');
+
+/** An iPhone's version as Safari says it (« OS 17_5 » → « iOS 17.5 »), or null. */
+export function iosVersion(): string | null {
+  const m = /OS (\d+)[_.](\d+)/.exec(navigator.userAgent);
+  return m ? `iOS ${m[1]}.${m[2]}` : null;
+}
+
+/** « samsung » + « SM-A155F » → « Samsung SM-A155F »: the make as the phone gives it, its first letter big when it is all small. */
+export function phoneLabel(brand: string | null | undefined, model: string | null | undefined): string {
+  const b = brand && brand === brand.toLowerCase() ? brand.charAt(0).toUpperCase() + brand.slice(1) : brand;
+  return [b, model].filter(Boolean).join(' ');
+}

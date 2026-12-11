@@ -168,7 +168,8 @@ export function AllConfirmation({ sub: raw, rest, scope }: PageProps & { scope?:
   // whatever seller is picked — so on « Tous les vendeurs » too (the owner, 10 Dec 2026: Moh's page there had no gear;
   // it showed only with one seller picked). Not on a store's « Toutes les boutiques » (scope): each boutique has its own.
   const { session } = useSession();
-  const cfg = !scope && isChef(session) && tabOn('confirmation', 'reglages') ? { key: 'reglages', label: t(menuTabName('confirmation', 'reglages')), href: '#/confirmation/reglages' } : null;
+  // The agency's administrator too (11 Dec 2026): « Enregistrement des appels », his whole team's phones, is there.
+  const cfg = !scope && (isChef(session) || !!session?.profile.agencyLead) && tabOn('confirmation', 'reglages') ? { key: 'reglages', label: t(menuTabName('confirmation', 'reglages')), href: '#/confirmation/reglages' } : null;
   const bar = SUBS.map((k) => ({ key: k, label: t(`confirmation.sub.${k}`), href: `#/confirmation/${k}`, count: c?.[k] }));
   if (raw === 'reglages' && cfg)
     return (

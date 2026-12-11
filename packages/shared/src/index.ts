@@ -774,6 +774,7 @@ export * from './modules';
 export * from './rdv';
 export * from './pay';
 export * from './appUpdate';
+export * from './callrec';
 export * from './menu';
 export * from './rights';
 export * from './pilotchecks';

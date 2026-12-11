@@ -71,6 +71,14 @@
     <queries>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
+        <!-- the phone check for call recording (CallRecPlugin): the name of the phone's calling app -->
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
     </queries>
 
     <!-- Permissions -->
@@ -86,4 +94,9 @@
     <!-- the ring screen over the locked screen (« Bloquer jusqu'à l'appel »), and the ring's buzz -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- the phone check for call recording (CallRecPlugin, Mon profil › Appels): the time and length of the last call
+         (never its number) and the recording the phone's own recorder made of it; Android asks the person for both -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 </manifest>

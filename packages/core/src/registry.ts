@@ -100,6 +100,7 @@ import { createurProcs } from './modules/createur';
 import { studioProcs } from './modules/studio';
 import { montageProcs } from './modules/montage';
 import { strategiesProcs } from './modules/strategies';
+import { callrecProcs } from './modules/callrec';
 
 export const REGISTRY = {
   // Espace créateur: the AI credits and the AI tools that use them (subtitles, post texts, hook ideas)
@@ -114,6 +115,8 @@ export const REGISTRY = {
   ...usersProcs,
   ...sheetsProcs,
   ...confirmationProcs,
+  // call recording, step 1: each agent's phone checked in the Pilotix app (Mon profil › Appels) and the managers' list
+  ...callrecProcs,
   ...noAnswerProcs,
   ...suiviLinkProcs,
   ...reorderProcs,

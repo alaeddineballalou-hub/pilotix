@@ -319,6 +319,8 @@ export const usersProcs = {
       )
     )[0];
     if (num(open?.road) || num(open?.cash)) throw bad('Vous avez encore des colis ou de l’argent à verser : réglez-les avec le dépôt avant de supprimer votre compte');
+    // my phone's check for call recording (modules/callrec.ts) is my phone's state, not work: it leaves with me
+    await ctx.db.query('DELETE FROM phone_checks WHERE profile_id = $1', [me]);
     // Anyone who did any work (an order confirmed, a status changed, a payment, a stock move…) keeps their place in
     // that history: the account is emptied (name, email, phone, picture, password) and closed, never deleted, so
     // nobody can erase their own trail. Only an account that never did anything is really removed.
