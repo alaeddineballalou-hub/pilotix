@@ -329,7 +329,7 @@
     "fix": {
       "btn": "Corriger",
       "title": "Corriger la paie de {{name}}",
-      "sub": "Tapez le montant juste. Pilotix écrit la différence comme une ligne « Correction », avec votre nom et la raison : rien de ce qui est déjà compté ne change.",
+      "sub": "Tapez le montant juste, avec la raison.",
       "which": "Quelle paie ?",
       "ready": "Prête à payer",
       "open": "En cours",
@@ -338,7 +338,7 @@
       "reasonPh": "Ex. : parti avant le 1er décembre",
       "diff": "Différence : {{v}}",
       "same": "C’est déjà ce montant.",
-      "seen": "{{name}} voit cette correction et sa raison dans sa page de paie. Vous pouvez l’annuler tant que cette paie n’est pas payée.",
+      "seen": "Pilotix écrit la différence comme une ligne « Correction » à votre nom : rien de ce qui est déjà compté ne change. {{name}} la voit, avec sa raison, dans sa page de paie. Annulable tant que cette paie n’est pas payée.",
       "save": "Enregistrer la correction",
       "done": "Paie de {{name}} corrigée",
       "tag": "corrigée {{v}}"

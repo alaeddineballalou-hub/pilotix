@@ -329,7 +329,7 @@
     "fix": {
       "btn": "Correct",
       "title": "Correct {{name}}’s pay",
-      "sub": "Type the right amount. Pilotix writes the difference as a « Correction » line, with your name and the reason: nothing already counted changes.",
+      "sub": "Type the right amount, with the reason.",
       "which": "Which pay?",
       "ready": "Ready to pay",
       "open": "Running",
@@ -338,7 +338,7 @@
       "reasonPh": "E.g.: left before 1 December",
       "diff": "Difference: {{v}}",
       "same": "It is already this amount.",
-      "seen": "{{name}} sees this correction and its reason on their pay page. You can undo it as long as this pay is not paid.",
+      "seen": "Pilotix writes the difference as a « Correction » line in your name: nothing already counted changes. {{name}} sees it, with its reason, on their pay page. It can be undone until this pay is paid.",
       "save": "Save the correction",
       "done": "{{name}}’s pay corrected",
       "tag": "corrected {{v}}"
