@@ -412,7 +412,8 @@ async function namesOf(db: Db, kind: ArchiveKind, ids: number[]) {
 }
 
 /** Archives (closes and hides) what can be: not oneself, no livreur with parcels or cash, no stock left, not the default depot. */
-export async function archiveSet(ctx: Ctx, kind: ArchiveKind, ids: number[], archived: boolean): Promise<{ done: number; skipped: Skipped[] }> {
+/** `plansFrom`: archived people's pay plans stop from that day (none: now; Paie, the owner's choice 1, 11 Dec 2026). */
+export async function archiveSet(ctx: Ctx, kind: ArchiveKind, ids: number[], archived: boolean, plansFrom: number | null = null): Promise<{ done: number; skipped: Skipped[] }> {
   const ids1 = [...new Set(ids)];
   const names = await namesOf(ctx.db, kind, ids1);
   const skipped: Skipped[] = ids1.filter((id) => !names.has(id)).map((id) => ({ id, name: '', reason: 'missing' as const }));
@@ -437,10 +438,13 @@ export async function archiveSet(ctx: Ctx, kind: ArchiveKind, ids: number[], arc
           [ok],
         );
         if (money.length) throw bad(`Il reste de l’argent dans la caisse de ${money.map((m: any) => m.name).join(', ')} : transférez-le d’abord vers une autre caisse (Caisse › Transférer).`);
+        // their pay plans stop from the day chosen, before anything else is written (a day already paid refuses it all):
+        // an archived person never earns again (the owner, 11 Dec 2026: rayan, off, still counted a 5 000 DA salary)
+        const { markAway, stopAllPlans } = await import('./pay');
+        await stopAllPlans(ctx, ok, plansFrom);
         await ctx.db.query('UPDATE profiles SET archived_at = now(), active = false, token_version = token_version + 1 WHERE id = ANY($1)', [ok]);
         for (const w of was) if (w.active) await releaseWork(ctx, num(w.id), false, [], (w.roles ?? []) as Role[]);
         // those still at work until now: no salary for a month that starts after today (Paie step 1, pay.ts › markAway)
-        const { markAway } = await import('./pay');
         for (const w of was) if (w.active) await markAway(ctx.db, num(w.id), false, ctx.now());
       }
       else await ctx.db.query(`UPDATE ${TABLE[kind]} SET archived_at = now(), active = false WHERE id = ANY($1)`, [ok]);
@@ -518,7 +522,7 @@ export const archiveProcs = {
     return { deleted: 1 };
   }),
   'archive.list': proc([], ListInput, (ctx, i) => archiveList(ctx, i)),
-  'archive.set': proc([], IdsInput.extend({ archived: z.boolean() }), (ctx, i) => archiveSet(ctx, i.kind, i.ids, i.archived)),
+  'archive.set': proc([], IdsInput.extend({ archived: z.boolean(), plansFrom: z.string().datetime().optional() }), (ctx, i) => archiveSet(ctx, i.kind, i.ids, i.archived, i.plansFrom ? Date.parse(i.plansFrom) : null)),
   'archive.delete': proc([], IdsInput, async (ctx, i) => {
     if (i.kind === 'users' && i.ids.includes(ctx.session.profile.id)) throw bad('Vous ne pouvez pas supprimer votre propre compte ici');
     return archiveDelete(ctx, i.kind, i.ids);

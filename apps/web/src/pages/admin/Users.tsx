@@ -13,6 +13,7 @@ import { Card, copyText, Empty, ErrorBox, Field, Icon, Loading, StageBar } from 
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
 import { ConfirmButton } from './bits';
+import { LeaveConfirm } from './LeaveConfirm';
 import { TeamEditor } from '../dashboard/Teams';
 import { RoleRightsPage } from './RoleRights';
 import { CustomRolePage, DeleteRoleButton, NewRoleModal } from './CustomRole';
@@ -655,6 +656,8 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
       .catch(() => 0);
   }, [agency, payHere, payListed, refetchPay]);
   const [plans, setPlans] = useState<Partial<Record<PayTask, number | null>>>({});
+  // turned off or archived: from which day his pay plans stop (the owner's choice 1, 11 Dec 2026)
+  const leavePlans = payHere && !!session?.canPay && user ? (payQ.data?.current ?? []).map((c) => ({ task: c.task, name: c.name })) : [];
   const current = (k: PayTask) => payQ.data?.current.find((c) => c.task === k)?.planId ?? null;
   // the job's own plan, when there is only one (an agency: Pilotix makes one plan for each role)
   const onlyPlan = (k: PayTask) => {
@@ -966,15 +969,41 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
           )}
           {user.id !== me &&
             (user.active ? (
-              <ConfirmButton className="btn small danger" question={t('admin.users.deactivateConfirm')} onConfirm={() => toggle.mutate({ id: user.id, active: false })}>
-                {t('admin.users.deactivate')}
-              </ConfirmButton>
+              leavePlans.length ? (
+                <LeaveConfirm
+                  label={t('admin.users.deactivate')}
+                  question={t('admin.users.deactivateConfirm')}
+                  yes={t('admin.users.leave.yesOff')}
+                  plans={leavePlans}
+                  paidUntil={payQ.data?.paidUntil ?? null}
+                  keep
+                  busy={toggle.isPending}
+                  onConfirm={(from) => toggle.mutate({ id: user.id, active: false, ...(from ? { plansFrom: from } : {}) })}
+                />
+              ) : (
+                <ConfirmButton className="btn small danger" question={t('admin.users.deactivateConfirm')} onConfirm={() => toggle.mutate({ id: user.id, active: false })}>
+                  {t('admin.users.deactivate')}
+                </ConfirmButton>
+              )
             ) : (
               <button type="button" className="btn small ok" onClick={() => toggle.mutate({ id: user.id, active: true })}>
                 {t('admin.users.activate')}
               </button>
             ))}
-          {canArchive && (
+          {canArchive && leavePlans.length > 0 && (
+            <LeaveConfirm
+              className="btn small ghost"
+              label={t('admin.users.archive')}
+              question={t('admin.users.archiveConfirm')}
+              yes={t('admin.users.leave.yesArchive')}
+              plans={leavePlans}
+              paidUntil={payQ.data?.paidUntil ?? null}
+              keep={false}
+              busy={archive.isPending}
+              onConfirm={(from) => archive.mutate({ kind: 'users', ids: [user.id], archived: true, ...(from ? { plansFrom: from } : {}) })}
+            />
+          )}
+          {canArchive && !leavePlans.length && (
             <ConfirmButton className="btn small ghost" disabled={archive.isPending} question={t('admin.users.archiveConfirm')} onConfirm={() => archive.mutate({ kind: 'users', ids: [user.id], archived: true })}>
               <Icon name="archive" /> {t('admin.users.archive')}
             </ConfirmButton>

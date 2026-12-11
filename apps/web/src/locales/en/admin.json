@@ -160,6 +160,16 @@
       "free": "no boss",
       "teamSaved": "Team saved",
       "teamOnlyChef": "Tick « Team lead » to put people under him."
+    },
+    "leave": {
+      "stopFrom_one": "Their pay plan stops from:",
+      "stopFrom_other": "Their {{count}} pay plans stop from:",
+      "keep": "Keep them",
+      "keepNote": "Their plans stay. While turned off, no salary counts; their delivered orders still count.",
+      "note": "After this day nothing counts for them. Days already paid never change; what is still owed stays in Pay › Left.",
+      "cancel": "No",
+      "yesOff": "Turn off",
+      "yesArchive": "Archive"
     }
   },
   "status": {

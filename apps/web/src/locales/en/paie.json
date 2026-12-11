@@ -305,7 +305,8 @@
       "left": "Left on {{d}}",
       "unknown": "Leaving day unknown: stop their plans on the right day",
       "noPlan": "No plan left",
-      "stop": "Stop their plans"
+      "stop": "Stop their plans",
+      "archived": "Archived"
     },
     "history": {
       "title": "Plan history",

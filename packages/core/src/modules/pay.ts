@@ -16,7 +16,7 @@ import { agentPlanTask, CAISSE_LIMITS, planFee, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import type { Tenancy } from '../platform/tenancy';
-import { bad, Ctx, forbidden, notFound, proc, withActionLock } from '../rpc';
+import { AppError, bad, Ctx, forbidden, notFound, proc, takeActionLocks, withActionLock } from '../rpc';
 import { can } from './rights';
 import { PAY_MANAGERS_KEY, payBoss, payManagers } from './paymanagers';
 import { getSetting } from '../settings';
@@ -732,11 +732,12 @@ async function payPeople(db: Db) {
  */
 async function payLeavers(db: Db) {
   const rows = await db.query(
-    `SELECT p.id, p.name, p.roles, (SELECT max(a.from_at) FROM pay_away a WHERE a.profile_id = p.id AND a.to_at IS NULL) AS left_at FROM profiles p
-      WHERE NOT p.active AND p.archived_at IS NULL AND p.agency_id IS NULL
+    `SELECT p.id, p.name, p.roles, p.archived_at, (SELECT max(a.from_at) FROM pay_away a WHERE a.profile_id = p.id AND a.to_at IS NULL) AS left_at FROM profiles p
+      WHERE NOT p.active AND p.agency_id IS NULL
         AND EXISTS (SELECT 1 FROM pay_plan_terms t WHERE t.profile_id = p.id AND t.voided_at IS NULL) ORDER BY p.name`,
   );
-  return rows.map((r: any) => ({ id: num(r.id), name: String(r.name), roles: (r.roles ?? []) as string[], leftAt: r.left_at ? iso(r.left_at) : null }));
+  // archived too: what is still owed to him stays in sight until it is paid (« Archiver » stops his plans, 11 Dec 2026)
+  return rows.map((r: any) => ({ id: num(r.id), name: String(r.name), roles: (r.roles ?? []) as string[], leftAt: r.left_at ? iso(r.left_at) : null, archived: !!r.archived_at }));
 }
 
 /**
@@ -748,6 +749,70 @@ export async function markAway(db: Db, personId: number, active: boolean, at: nu
   const when = new Date(at).toISOString();
   if (active) await db.query('UPDATE pay_away SET to_at = $2 WHERE profile_id = $1 AND to_at IS NULL', [personId, when]);
   else await db.query('INSERT INTO pay_away (profile_id, from_at) SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM pay_away WHERE profile_id = $1 AND to_at IS NULL)', [personId, when]);
+}
+
+/**
+ * Stops every plan in force of these people from `from` (null: now), all or nothing (the owner, 11 Dec 2026, about rayan:
+ * « I should be able to delete him », his choice 1: turning someone off or archiving him asks from which day his pay
+ * plans stop). A day before someone's first plan counts from that plan. Days already paid never change: one person paid
+ * past the day refuses it all, and a past day waits for a pay in progress (pay.pay holds the same mark). Returns how many
+ * plans were stopped. A store without Caisse › Paie: nothing to stop.
+ */
+export async function stopAllPlans(ctx: Ctx, ids: number[], from: number | null): Promise<number> {
+  if (!payIsOn(ctx.shop) || !ids.length) return 0;
+  paySpace(ctx);
+  const now = ctx.now();
+  if (from !== null && !Number.isFinite(from)) throw bad('Choisissez le jour où ses plans s’arrêtent');
+  // « Aujourd’hui » sent by a screen whose clock is a little ahead: now
+  if (from !== null && from > now) {
+    if (from - now > 3_600_000) throw bad('Choisissez aujourd’hui ou un jour passé');
+    from = now;
+  }
+  const terms = await termsOf(ctx.db, ids);
+  const names = new Map<number, string>((await ctx.db.query('SELECT id, name FROM profiles WHERE id = ANY($1)', [ids])).map((r: any) => [num(r.id), String(r.name)]));
+  const todo: { id: number; task: PayTask; at: number | null }[] = [];
+  const late: string[] = [];
+  let earliest = -Infinity;
+  for (const id of ids) {
+    const list = terms.get(id) ?? [];
+    const tasks = PAY_TASKS.filter((t) => !!termAt(list, t, now));
+    if (!tasks.length) continue;
+    let at: number | null = null;
+    if (from !== null) {
+      at = Math.max(from, Math.min(...list.map((t) => t.at)));
+      const paid = (await ctx.db.query(`SELECT max(period_to) AS t FROM pay_payments WHERE profile_id = $1 AND kind = 'pay' AND status <> 'cancelled'`, [id]))[0]?.t;
+      const floor = paid ? Date.parse(iso(paid)) : -Infinity;
+      if (at < floor) {
+        late.push(names.get(id) ?? String(id));
+        earliest = Math.max(earliest, floor);
+      }
+    }
+    for (const task of tasks) todo.push({ id, task, at });
+  }
+  if (late.length) throw bad(`Déjà payé pour ${late.join(', ')} : choisissez une date à partir du ${dayText(earliest)}`);
+  if (!todo.length) return 0;
+  const by = ctx.session.profile.id;
+  const write = () =>
+    ctx.db.tx(async (tx) => {
+      paySpace({ ...ctx, db: tx });
+      for (const t of todo) await assignPayPlan(tx, now, t.id, t.task, null, by, undefined, t.at, 'stop');
+    });
+  if (from === null) {
+    await write();
+    return todo.length;
+  }
+  const keys = [...new Set(todo.map((t) => t.id))].sort((a, b) => a - b).map((id) => `pay:${id}`);
+  const lock = await takeActionLocks(ctx.db, keys, by);
+  if (lock.taken.size < keys.length) {
+    await lock.release();
+    throw new AppError('conflict', 'Un paiement de cette personne est en cours, réessayez');
+  }
+  try {
+    await write();
+  } finally {
+    await lock.release();
+  }
+  return todo.length;
 }
 
 /** Whom a pay manager who is not an administrator never sees nor changes: himself and the administrators (pay.board). */
@@ -1153,9 +1218,12 @@ export const payProcs = {
     if (!(await can(ctx, 'x:users'))) throw forbidden();
     const now = ctx.now();
     const terms = i.personId ? ((await termsOf(ctx.db, [i.personId])).get(i.personId) ?? []) : [];
+    // where his time not paid yet starts (payLedger › paidUntil): « Désactiver » / « Archiver » stop his plans from a day after it
+    const paid = i.personId ? (await ctx.db.query(`SELECT max(period_to) AS t FROM pay_payments WHERE profile_id = $1 AND kind = 'pay' AND status <> 'cancelled'`, [i.personId]))[0]?.t : null;
     return {
       plans: await planChoices(ctx.db),
-      current: PAY_TASKS.map((task) => termAt(terms, task, now)).filter((t): t is PayTerm => !!t).map((t) => ({ task: t.task, planId: t.planId })),
+      current: PAY_TASKS.map((task) => termAt(terms, task, now)).filter((t): t is PayTerm => !!t).map((t) => ({ task: t.task, planId: t.planId, name: t.name })),
+      paidUntil: terms.length ? new Date(Math.max(Math.min(...terms.map((t) => t.at)), paid ? Date.parse(iso(paid)) : -Infinity)).toISOString() : null,
       tasks: { confirmation: tasksOf(ctx.db, ['confirmation']), suivi: tasksOf(ctx.db, ['suivi']), agent_manager: tasksOf(ctx.db, ['agent_manager'], true), depot: tasksOf(ctx.db, ['depot']) },
       kind: kindOf(ctx.db),
       plansUrl: SPACE.has(ctx.db) ? '#/equipe/paie' : '#/management/plans',
@@ -1332,7 +1400,7 @@ export const payProcs = {
         paidUntil: l.paidUntil,
         request: req ? { id: num(req.id), amount: num(req.amount), note: (req.note as string | null) ?? null, askedAt: iso(req.asked_at) } : null,
         // turned off (Paie step 1): his last pay is paid here and his plans can only be stopped; null: working here
-        off: null as { leftAt: string | null } | null,
+        off: null as { leftAt: string | null; archived: boolean } | null,
       });
     }
     // people turned off whose pay still counts: listed apart, never as « sans plan »
@@ -1355,7 +1423,7 @@ export const payProcs = {
         lastPaid: l.payments.find((x) => x.kind === 'pay' && x.status !== 'cancelled') ?? null,
         paidUntil: l.paidUntil,
         request: null,
-        off: { leftAt: p.leftAt },
+        off: { leftAt: p.leftAt, archived: p.archived },
       });
     }
     const plans = (await ctx.db.query(`SELECT id, name, configuration FROM management_payment_plans WHERE kind = 'agent' AND active ORDER BY name`)).map((r: any) => {

@@ -313,3 +313,8 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
 .pa-change s { color: var(--muted); }
 .pa-change b.up { color: var(--c-ok-ink, #137A3B); font-size: 13px; }
 .pa-change b.down { color: var(--c-bad-ink, #B42318); font-size: 13px; }
+/* Utilisateurs › « Désactiver » / « Archiver » someone with pay plans: from which day they stop (admin/LeaveConfirm.tsx) */
+.pp-leave { display: flex; flex-direction: column; gap: 10px; flex: 1 1 100%; min-width: 0; }
+.pp-leave > .small { font-weight: 600; color: var(--ink); }
+.pp-leave-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.pb-gone .pb-arch { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 6px; padding: 1px 8px; border-radius: 999px; background: var(--sky-soft); color: var(--muted); font-size: 12px; font-weight: 600; }

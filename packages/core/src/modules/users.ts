@@ -492,7 +492,7 @@ export const usersProcs = {
       throw e;
     }
   }),
-  'users.update': proc(null, NewUser.partial().extend({ id: z.number().int().positive(), active: z.boolean().optional() }), async (ctx, b) => {
+  'users.update': proc(null, NewUser.partial().extend({ id: z.number().int().positive(), active: z.boolean().optional(), plansFrom: z.string().datetime().optional() }), async (ctx, b) => {
     await needCanEdit(ctx, b.id);
     // an agency's job sets the one role the server checks for this person (a Client manager: one client)
     const was = (await ctx.db.query('SELECT agency_sellers, roles, active FROM profiles WHERE id = $1', [b.id]))[0];
@@ -542,6 +542,12 @@ export const usersProcs = {
     const { payPlansOnSave } = await import('./pay');
     const payCheck = b.roles !== undefined || b.plans !== undefined;
     if (payCheck) await payPlansOnSave(ctx, { personId: b.id, roles: nextRoles, active: willBeActive, plans: b.plans, write: false, job: b.job });
+    // turned off with his pay plans stopped from the day chosen (the owner, 11 Dec 2026, his choice 1): before anything else
+    // is written, so a day already paid refuses it all; only those who manage the pay stop someone's plans
+    if (b.plansFrom && before?.active && b.active === false) {
+      await (await import('./paymanagers')).payBoss(ctx);
+      await (await import('./pay')).stopAllPlans(ctx, [b.id], Date.parse(b.plansFrom));
+    }
     let r: any;
     try {
       r = (
@@ -560,7 +566,6 @@ export const usersProcs = {
       throw e;
     }
     if (!r) throw notFound();
-    // turned off: the day he left (no salary for a month that starts after it, Paie step 1, 11 Dec 2026); back: not gone
     // turned off or back at work: the time he is away counts no salary (Paie step 1, pay.ts › markAway)
     if (before && !!before.active !== !!r.active) await (await import('./pay')).markAway(ctx.db, b.id, !!r.active, ctx.now());
     if (b.sellers !== undefined) r = (await ctx.db.query('UPDATE profiles SET agency_sellers = $2 WHERE id = $1 RETURNING *', [b.id, sellers ? JSON.stringify(sellers) : null]))[0];

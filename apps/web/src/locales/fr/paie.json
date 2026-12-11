@@ -305,7 +305,8 @@
       "left": "Parti le {{d}}",
       "unknown": "Jour de départ inconnu : arrêtez ses plans au bon jour",
       "noPlan": "Plus de plan",
-      "stop": "Arrêter ses plans"
+      "stop": "Arrêter ses plans",
+      "archived": "Archivé"
     },
     "history": {
       "title": "Historique des plans",

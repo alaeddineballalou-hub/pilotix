@@ -289,7 +289,10 @@ export function PaieBoard() {
                   <button type="button" className="pp-link" onClick={() => see(p.id)}>
                     {p.name}
                   </button>
-                  <small>{p.off?.leftAt ? t('paie.board.gone.left', { d: shortDay(p.off.leftAt) }) : t('paie.board.gone.unknown')}</small>
+                  <small>
+                    {p.off?.archived && <span className="pb-arch">{t('paie.board.gone.archived')}</span>}
+                    {p.off?.leftAt ? t('paie.board.gone.left', { d: shortDay(p.off.leftAt) }) : t('paie.board.gone.unknown')}
+                  </small>
                 </div>
                 <div className="pb-plans">
                   {p.plans.length ? (

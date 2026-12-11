@@ -227,7 +227,7 @@ test('a plan on a job he no longer does shows and stops; someone turned off earn
     await rpc('users.update', { id: rayan, active: false });
     assert.deepEqual(await away(rayan), [[new Date(s.clock.now).toISOString(), null]]);
     let r = await s.line(rayan);
-    assert.deepEqual(r.off, { leftAt: new Date(s.clock.now).toISOString() }, 'listed apart, with the day he left');
+    assert.deepEqual(r.off, { leftAt: new Date(s.clock.now).toISOString(), archived: false }, 'listed apart, with the day he left');
     assert.deepEqual([r.ready.total, r.open.earned, r.required, r.allowed, r.missing], [5000, 0, [], [], []]);
     assert.ok(!(await rpc('pay.board')).alerts.noPlan.some((x: any) => x.id === rayan), 'never « sans plan »');
     // his plans can be stopped, never given
@@ -256,7 +256,7 @@ test('a plan on a job he no longer does shows and stops; someone turned off earn
     await s.since(yanis, 'suivi', '2026-11-08');
     await db.query('UPDATE profiles SET active = false WHERE id = $1', [yanis]);
     const y = await s.line(yanis);
-    assert.deepEqual([y.off, y.ready.total, y.open.earned], [{ leftAt: null }, 5000, 5000]);
+    assert.deepEqual([y.off, y.ready.total, y.open.earned], [{ leftAt: null, archived: false }, 5000, 5000]);
     await rpc('pay.assign', { personId: yanis, task: 'suivi', planId: null, from: alg('2026-12-01') });
     assert.equal(await s.line(yanis), undefined);
     const h = (await rpc('pay.history', { personId: yanis })).items as any[];
@@ -269,6 +269,83 @@ test('a plan on a job he no longer does shows and stops; someone turned off earn
     s.clock.now += 86_400_000;
     await rpc('archive.set', { kind: 'users', ids: [yanis], archived: true });
     assert.deepEqual(await away(yanis), [], 'turned off earlier: still unknown');
+  } finally {
+    await s.pg.close();
+  }
+});
+
+test('turning someone off or archiving him stops his pay plans from the day chosen; a paid day or a pay in progress refuses it all', async () => {
+  // the owner, 11 Dec 2026, about rayan: « I should be able to delete him », his choice 1
+  const s = await shop();
+  const { db, rpc } = s;
+  try {
+    const conf = await rpc('management.planSave', { name: 'Conf 100', kind: 'agent', configuration: plan(100) });
+    const five = await rpc('management.planSave', { name: 'Suivi 5000', kind: 'agent', configuration: salary(5000) });
+    // Sofia: confirmation, and a 5 000 DA suivi salary, since 8 Nov
+    const sofia = await s.person('Sofia', ['confirmation', 'suivi'], [
+      { task: 'confirmation', planId: conf.id },
+      { task: 'suivi', planId: five.id },
+    ]);
+    await s.since(sofia, 'confirmation', '2026-11-08');
+    await s.since(sofia, 'suivi', '2026-11-08');
+    await s.delivered('2026-11-20', sofia);
+    await s.delivered('2026-12-03', sofia);
+    assert.deepEqual(await s.money(sofia), [5200, 5000]);
+    // the form knows her plans and where her time not paid yet starts
+    const ch = await rpc('pay.planChoices', { personId: sofia });
+    assert.equal(ch.paidUntil, alg('2026-11-08'));
+    assert.deepEqual(ch.current.map((c: any) => [c.task, c.name]), [['confirmation', 'Conf 100'], ['suivi', 'Suivi 5000']]);
+
+    // while she is being paid: refused, nothing written
+    await db.query('INSERT INTO action_locks (key, user_id) VALUES ($1, NULL)', [`pay:${sofia}`]);
+    await assert.rejects(rpc('users.update', { id: sofia, active: false, plansFrom: alg('2026-12-01') }), /en cours/);
+    await db.query('DELETE FROM action_locks WHERE key = $1', [`pay:${sofia}`]);
+    assert.equal((await db.query('SELECT active FROM profiles WHERE id = $1', [sofia]))[0].active, true);
+    // « Désactiver » from 1 Dec: from that day nothing counts (the 3 Dec order, the salaries of December and January)
+    await rpc('users.update', { id: sofia, active: false, plansFrom: alg('2026-12-01') });
+    const off = await s.line(sofia);
+    assert.deepEqual([off.off.archived, off.ready.total, off.open.earned, off.plans], [false, 100, 0, []]);
+    const h = (await rpc('pay.history', { personId: sofia })).items as any[];
+    assert.deepEqual(
+      h.filter((x) => x.voidedAt === null && x.reason === 'stop').map((x) => [x.task, x.since]),
+      [
+        ['suivi', alg('2026-12-01')],
+        ['confirmation', alg('2026-12-01')],
+      ],
+    );
+
+    // a day already paid refuses it all: Tom is paid until 8 Dec
+    const tom = await s.person('Tom', ['confirmation'], [{ task: 'confirmation', planId: conf.id }]);
+    await s.since(tom, 'confirmation', '2026-11-08');
+    await recordPayment(db, { personId: tom, kind: 'pay', from: alg('2026-11-08'), to: alg('2026-12-08'), amount: 100, caisse: 'main', by: s.admin.session.profile.id, at: alg('2026-12-09'), status: 'received' });
+    await assert.rejects(rpc('users.update', { id: tom, active: false, plansFrom: alg('2026-12-01') }), /Déjà payé pour Tom : choisissez une date à partir du 08\/12\/2026/);
+    assert.equal((await db.query('SELECT active FROM profiles WHERE id = $1', [tom]))[0].active, true, 'nothing written');
+
+    // « Les garder »: no day sent, her plan stays (no salary while she is away)
+    const lea = await s.person('Lea', ['suivi'], [{ task: 'suivi', planId: five.id }]);
+    await rpc('users.update', { id: lea, active: false });
+    assert.equal((await rpc('pay.planChoices', { personId: lea })).current.length, 1);
+
+    // only those who manage the pay stop someone's plans
+    const uma = await s.person('Uma', ['confirmation'], [{ task: 'confirmation', planId: conf.id }]);
+    await db.query('UPDATE profiles SET can_manage_users = true WHERE id = $1', [uma]);
+    const umaCtx: Ctx = { ...s.admin, session: await login(db, 'uma@example.dz', PW) };
+    const ines = await s.person('Ines', ['confirmation'], [{ task: 'confirmation', planId: conf.id }]);
+    await assert.rejects(call('users.update', umaCtx, { id: ines, active: false, plansFrom: alg('2026-12-01') }), /gère la paie/);
+    assert.equal((await db.query('SELECT active FROM profiles WHERE id = $1', [ines]))[0].active, true);
+
+    // « Archiver » from 1 Dec: archived, nothing more counts, what is still owed stays in « Partis »
+    const zoe = await s.person('Zoe', ['confirmation'], [{ task: 'confirmation', planId: conf.id }]);
+    await s.since(zoe, 'confirmation', '2026-11-08');
+    await s.delivered('2026-11-25', zoe);
+    await s.delivered('2026-12-05', zoe);
+    await rpc('archive.set', { kind: 'users', ids: [zoe], archived: true, plansFrom: alg('2026-12-01') });
+    const z = await s.line(zoe);
+    assert.deepEqual([z.off.archived, z.ready.total, z.plans.length], [true, 100, 0]);
+    // without a day (Management › Archives): from now
+    const max = await s.person('Max', ['suivi'], [{ task: 'suivi', planId: five.id }]);
+    await rpc('archive.set', { kind: 'users', ids: [max], archived: true });
+    assert.deepEqual((await rpc('pay.planChoices', { personId: max })).current, []);
   } finally {
     await s.pg.close();
   }
