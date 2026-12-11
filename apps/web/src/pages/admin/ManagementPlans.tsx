@@ -26,7 +26,7 @@ function StoreManagementPlans({ agency = false, initialKind = 'billing', agentOn
   const closePay=useAction('management.payrollClose',{success:'Paie validée et conservée'});
   const products=useRpc('catalog.search',{q:'',limit:100},{enabled:!agency});
   const users=useRpc('users.list',{activeOnly:true});
-  const save=useAction('management.planSave',{success:r=>'people' in r&&typeof r.people==='number'&&r.people>0?`Plan enregistré · nouveaux prix pour ${r.people} personne${r.people>1?'s':''}`:'Plan enregistré',onDone:(r)=>{setDirty(false);setApplyOpen(false);setEditing(p=>p?{...p,id:r.id}:p)}});
+  const save=useAction('management.planSave',{success:r=>'people' in r&&typeof r.people==='number'&&r.people>0?t('paie.apply.saved',{count:r.people}):'Plan enregistré',onDone:(r)=>{setDirty(false);setApplyOpen(false);setEditing(p=>p?{...p,id:r.id}:p)}});
   const clone=useAction('management.planClone',{success:'Plan dupliqué'});
   const archive=useAction('management.planArchive',{success:'Plan archivé'});
   const assign=useAction('management.planAssign',{success:'Affectation enregistrée'});

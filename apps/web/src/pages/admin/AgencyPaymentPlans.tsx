@@ -64,7 +64,7 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
   const users=useRpc('users.list',{activeOnly:true});
   const [month,setMonth]=useState(ym);
   const payroll=useRpc('management.payroll',{month},{enabled:!noPayroll&&(!only||only.includes('agent'))});
-  const save=useAction('management.planSave',{success:r=>'people' in r&&typeof r.people==='number'&&r.people>0?`Plan enregistré · nouveaux prix pour ${r.people} personne${r.people>1?'s':''}`:'Plan enregistré'});
+  const save=useAction('management.planSave',{success:r=>'people' in r&&typeof r.people==='number'&&r.people>0?t('paie.apply.saved',{count:r.people}):'Plan enregistré'});
   const clone=useAction('management.planClone',{success:'Plan dupliqué'});
   const remove=useAction('management.planDelete',{success:r=>r.archived?'Plan archivé pour conserver les historiques':'Plan supprimé'});
   const assign=useAction('management.planAssign',{success:'Plan agent affecté'});

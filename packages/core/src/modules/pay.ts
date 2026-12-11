@@ -507,14 +507,14 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     }
   }
   // a monthly salary: once a month, in the period holding the 1st of the month. Someone turned off earns none for a month
-  // that starts after the day he left (Paie step 1, 11 Dec 2026: rayan, off, still counted 5 000 DA in December)
-  const gone = (await db.query('SELECT active, left_at FROM profiles WHERE id = $1', [personId]))[0];
-  const leftAt = gone && !gone.active && gone.left_at ? Date.parse(iso(gone.left_at)) : null;
+  // that starts while he is away (Paie step 1, 11 Dec 2026: rayan, off, still counted 5 000 DA in December; back at
+  // work later, the months he was away never come back: pay_away)
+  const away = (await db.query('SELECT from_at, to_at FROM pay_away WHERE profile_id = $1', [personId])).map((r: any) => ({ from: Date.parse(iso(r.from_at)), to: r.to_at ? Date.parse(iso(r.to_at)) : Infinity }));
   for (const task of PAY_TASKS) {
     if (!tasks.has(task)) continue;
     for (let m = payMonthStart(from); m < to; m = payMonthStart(m + 32 * 86_400_000)) {
       if (m < from) continue;
-      if (leftAt !== null && m >= leftAt) continue;
+      if (away.some((a) => m >= a.from && m < a.to)) continue;
       const tm = termAt(terms, task, m);
       if (tm && tm.config!.monthly > 0)
         rows.push({ kind: 'salary', task, orderId: null, ref: null, product: '', price: 0, qty: 0, ordered: 0, extra: 0, at: new Date(m).toISOString(), event: 'month', step: null, base: Math.round(tm.config!.monthly), upsell: 0, amount: Math.round(tm.config!.monthly), agent: null, plan: tm.name });
@@ -732,11 +732,27 @@ async function payPeople(db: Db) {
  */
 async function payLeavers(db: Db) {
   const rows = await db.query(
-    `SELECT p.id, p.name, p.roles, p.left_at FROM profiles p
+    `SELECT p.id, p.name, p.roles, (SELECT max(a.from_at) FROM pay_away a WHERE a.profile_id = p.id AND a.to_at IS NULL) AS left_at FROM profiles p
       WHERE NOT p.active AND p.archived_at IS NULL AND p.agency_id IS NULL
         AND EXISTS (SELECT 1 FROM pay_plan_terms t WHERE t.profile_id = p.id AND t.voided_at IS NULL) ORDER BY p.name`,
   );
   return rows.map((r: any) => ({ id: num(r.id), name: String(r.name), roles: (r.roles ?? []) as string[], leftAt: r.left_at ? iso(r.left_at) : null }));
+}
+
+/**
+ * A person turned off (`active` false: « Désactiver », archived, his account deleted, an old owner) or back at work
+ * (true), at `at`: the time he is away is written (pay_away) and no salary counts for a month that starts in it. People
+ * turned off before 11 Dec 2026 have none: the day they left is unknown (« Partis » says so).
+ */
+export async function markAway(db: Db, personId: number, active: boolean, at: number) {
+  const when = new Date(at).toISOString();
+  if (active) await db.query('UPDATE pay_away SET to_at = $2 WHERE profile_id = $1 AND to_at IS NULL', [personId, when]);
+  else await db.query('INSERT INTO pay_away (profile_id, from_at) SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM pay_away WHERE profile_id = $1 AND to_at IS NULL)', [personId, when]);
+}
+
+/** Whom a pay manager who is not an administrator never sees nor changes: himself and the administrators (pay.board). */
+export async function payKeep(ctx: Ctx): Promise<Set<number>> {
+  return ctx.session.isAdmin ? new Set<number>() : new Set<number>([ctx.session.profile.id, ...(await admins(ctx.db))]);
 }
 
 /** Red alerts for the owners: people without a plan for one of their jobs, payments an agent says he did not get. */
@@ -841,7 +857,7 @@ const dayText = (ms: number) => new Date(ms + 3_600_000).toISOString().slice(0, 
  * then reach them from a day not paid yet, instead of « Dupliquez-le »). Someone turned off, or no longer doing this job,
  * keeps the copy he was given. Throws, naming them, when `from` is a day already paid (or before the first plan) for one.
  */
-export async function planHolders(db: Db, planId: number, task: PayTask, now: number, from: number | null) {
+export async function planHolders(db: Db, planId: number, task: PayTask, now: number, from: number | null, keep: ReadonlySet<number> = new Set()) {
   const rows = await db.query(
     `SELECT p.id, p.name, p.roles FROM pay_plan_slots s JOIN profiles p ON p.id = s.profile_id
       WHERE s.plan_id = $1 AND s.task = $2 AND p.active AND p.agency_id IS NULL ORDER BY p.name`,
@@ -849,7 +865,9 @@ export async function planHolders(db: Db, planId: number, task: PayTask, now: nu
   );
   const terms = await termsOf(db, rows.map((r: any) => num(r.id)));
   const job = await jobsHere(db);
-  const out: { id: number; name: string }[] = [];
+  const people: { id: number; name: string; from: number | null }[] = [];
+  // a pay manager who is not an administrator: never his own pay, never an administrator's (they keep their copy)
+  const kept: string[] = [];
   const late: string[] = [];
   let earliest = -Infinity;
   for (const r of rows) {
@@ -858,42 +876,56 @@ export async function planHolders(db: Db, planId: number, task: PayTask, now: nu
     const list = terms.get(id) ?? [];
     if (termAt(list, task, now)?.planId !== planId) continue;
     if (!tasksOf(db, roles, true, job(id, roles)).includes(task)) continue;
+    if (keep.has(id)) {
+      kept.push(String(r.name));
+      continue;
+    }
+    let at: number | null = null;
     if (from !== null) {
+      // since when he has this plan without a break: a day before it stays with the plan he had then (second review:
+      // given on 9 Dec, new prices « from 1 Dec » never replace his 1–8 Dec)
+      const mine = list.filter((t) => t.task === task && t.at <= now).sort((a, b) => a.at - b.at);
+      let since = now;
+      for (let k = mine.length - 1; k >= 0 && mine[k].planId === planId; k--) since = mine[k].at;
+      at = Math.max(from, since);
       const paid = (await db.query(`SELECT max(period_to) AS t FROM pay_payments WHERE profile_id = $1 AND kind = 'pay' AND status <> 'cancelled'`, [id]))[0]?.t;
-      const floor = Math.max(list.length ? Math.min(...list.map((t) => t.at)) : now, paid ? Date.parse(iso(paid)) : -Infinity);
-      if (from < floor) {
+      const floor = paid ? Date.parse(iso(paid)) : -Infinity;
+      if (at < floor) {
         late.push(String(r.name));
         earliest = Math.max(earliest, floor);
       }
     }
-    out.push({ id, name: String(r.name) });
+    people.push({ id, name: String(r.name), from: at });
   }
-  if (late.length) throw bad(`Déjà payé ou avant le premier plan pour ${late.join(', ')} : choisissez une date à partir du ${dayText(earliest)}`);
-  return out;
+  if (late.length) throw bad(`Déjà payé pour ${late.join(', ')} : choisissez une date à partir du ${dayText(earliest)}`);
+  return { people, kept };
 }
 
-/** The money before and after new prices for a plan in use, for each person on it: shown before saving (Paie step 1). */
-export async function planPreview(db: Db, now: number, planId: number, config: ManagementPlanConfig, from: number | null) {
+/**
+ * Each person on this plan, his money before and after new prices counted from `from` (none: now) — what
+ * management.planSave › apply would write for him, from the same day (Paie step 1). `keep`: as planHolders.
+ */
+export async function planPreview(db: Db, now: number, planId: number, config: ManagementPlanConfig, from: number | null, keep: ReadonlySet<number> = new Set()) {
   const task = agentPlanTask(config) as PayTask;
   const plan = (await db.query('SELECT name FROM management_payment_plans WHERE id = $1', [planId]))[0];
-  const at = from ?? now;
-  let error: string | null = null;
-  let people: { id: number; name: string }[];
+  let error: string | null = from !== null && from > now ? 'Choisissez aujourd’hui ou un jour passé' : null;
+  let list: Awaited<ReturnType<typeof planHolders>>;
   try {
-    people = await planHolders(db, planId, task, now, from);
+    list = await planHolders(db, planId, task, now, error ? null : from, keep);
   } catch (e: any) {
     error = String(e?.message ?? e);
-    people = await planHolders(db, planId, task, now, null);
+    list = await planHolders(db, planId, task, now, null, keep);
   }
   const out = [];
-  for (const p of people) {
-    const list = (await termsOf(db, [p.id])).get(p.id) ?? [];
-    const before = await payLedger(db, p.id, now, list);
+  for (const p of list.people) {
+    const terms = (await termsOf(db, [p.id])).get(p.id) ?? [];
+    const at = p.from ?? now;
+    const before = await payLedger(db, p.id, now, terms);
     const next: PayTerm = { id: Number.MAX_SAFE_INTEGER, task, planId, name: String(plan?.name ?? ''), config: { ...config, agentTask: task } as ManagementPlanConfig, at };
-    const after = await payLedger(db, p.id, now, [...list.filter((t) => !(t.task === task && t.at >= at)), next]);
-    out.push({ id: p.id, name: p.name, before: { ready: before.ready.total, open: before.open.earned }, after: { ready: after.ready.total, open: after.open.earned } });
+    const after = await payLedger(db, p.id, now, [...terms.filter((t) => !(t.task === task && t.at >= at)), next]);
+    out.push({ id: p.id, name: p.name, from: p.from === null ? null : new Date(p.from).toISOString(), before: { ready: before.ready.total, open: before.open.earned }, after: { ready: after.ready.total, open: after.open.earned } });
   }
-  return { people: out, error };
+  return { people: out, kept: list.kept, error };
 }
 
 /**
@@ -1306,7 +1338,8 @@ export const payProcs = {
     // people turned off whose pay still counts: listed apart, never as « sans plan »
     for (const p of (await payLeavers(ctx.db)).filter((p) => ctx.session.isAdmin || (p.id !== me(ctx) && !adminSet.has(p.id)))) {
       const l = await payLedger(ctx.db, p.id, now);
-      if (!l.ready.total && !l.open.earned && !l.open.net) continue;
+      const waiting = l.payments.filter((x) => x.status === 'paid' || x.status === 'not_received');
+      if (!l.ready.total && !l.open.earned && !l.open.net && !waiting.length) continue;
       out.push({
         id: p.id,
         name: p.name,
@@ -1318,7 +1351,7 @@ export const payProcs = {
         owed: l.owed,
         ready: l.ready,
         open: l.open,
-        waiting: l.payments.filter((x) => x.status === 'paid' || x.status === 'not_received'),
+        waiting,
         lastPaid: l.payments.find((x) => x.kind === 'pay' && x.status !== 'cancelled') ?? null,
         paidUntil: l.paidUntil,
         request: null,
@@ -1358,11 +1391,13 @@ export const payProcs = {
     await notHisOwn(ctx, i.personId);
     const rows = await ctx.db.query(
       `SELECT t.id, t.task, t.plan_id, t.name, t.configuration, t.effective_at, t.voided_at, t.created_at, t.reason, u.name AS by_name
-         FROM pay_plan_terms t LEFT JOIN profiles u ON u.id = t.created_by WHERE t.profile_id = $1 ORDER BY t.id DESC LIMIT 100`,
+         FROM pay_plan_terms t LEFT JOIN profiles u ON u.id = t.created_by WHERE t.profile_id = $1 ORDER BY t.id DESC LIMIT 201`,
       [i.personId],
     );
     return {
-      items: rows.map((r: any) => ({
+      // the 200 newest; `more`: older ones exist
+      more: rows.length > 200,
+      items: rows.slice(0, 200).map((r: any) => ({
         id: num(r.id),
         task: r.task as PayTask,
         planId: r.plan_id === null ? null : num(r.plan_id),

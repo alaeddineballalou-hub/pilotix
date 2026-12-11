@@ -14,6 +14,8 @@ export const FREE_ACTIONS: readonly string[] = [
   'pay.assign', 'pay.board', 'pay.cancel', 'pay.pay', 'pay.person', 'pay.refuse', 'pay.settings',
   // Paie by month, team and agent (owner, 10 Dec 2026): the same people as « pay.board » (payBoss inside)
   'pay.month',
+  // Paie step 1 (owner, 11 Dec 2026): a person's plan history, and the money a plan change makes (payBoss inside)
+  'pay.history', 'management.planPreview',
   'admin.companies', 'admin.roles', 'admin.statuses.get', 'admin.users.resetPassword',
   'agency.analytics', 'agency.caisse', 'agency.dash', 'agency.givePeople', 'agency.home', 'agency.products', 'agency.sellerChoices', 'agency.sellers',
   'assign.chef.get', 'assign.chef.set', 'assign.get', 'assign.run', 'assign.set',

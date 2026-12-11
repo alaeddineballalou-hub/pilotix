@@ -255,7 +255,10 @@
       "redate": "Changer ce jour",
       "redateCancel": "Ne pas changer ce jour",
       "redateFrom": "Nouveau premier jour :",
-      "redateNote": "Le même plan, aux mêmes prix : seul son premier jour change. Les jours déjà payés ne changent jamais."
+      "redateNote": "Le même plan, aux mêmes prix : seul son premier jour change. Les jours déjà payés ne changent jamais.",
+      "redatePick": "Choisissez le nouveau premier jour.",
+      "redateEarlier": "Plus tôt : du {{from}} au {{to}}, ce plan comptera aussi, à la place de ce qui comptait ces jours-là.",
+      "redateLater": "Plus tard : du {{from}} au {{to}}, ce plan ne comptera plus (le plan d’avant compte, ou aucun)."
     },
     "refuseSheet": {
       "title": "Refuser l’acompte de {{name}} ({{v}}) ?",
@@ -317,7 +320,8 @@
         "edit": "prix du plan modifiés",
         "job": "travail retiré",
         "old": "raison non notée (avant le 11 déc. 2026)"
-      }
+      },
+      "more": "Les 200 derniers changements."
     }
   },
   "noPlanAlert": {
@@ -491,6 +495,11 @@
     "confirm": "Enregistrer les nouveaux prix",
     "cancel": "Annuler",
     "held": "Ce plan est donné à des personnes dans Paie. En enregistrant, vous choisirez à partir de quel jour les nouveaux prix comptent et pour qui, et vous verrez leur paie avant et après.",
-    "sameJob": "Un plan donné à des personnes garde son travail : dupliquez-le pour un autre travail."
+    "sameJob": "Un plan donné à des personnes garde son travail : dupliquez-le pour un autre travail.",
+    "fromHim": "à partir du {{d}}, le jour où il a reçu ce plan",
+    "kept_one": "{{names}} garde ses prix : votre propre paie et celle d’un administrateur ne changent que par l’administrateur.",
+    "kept_other": "{{names}} gardent leurs prix : votre propre paie et celle d’un administrateur ne changent que par l’administrateur.",
+    "saved_one": "Plan enregistré · nouveaux prix pour {{count}} personne",
+    "saved_other": "Plan enregistré · nouveaux prix pour {{count}} personnes"
   }
 }

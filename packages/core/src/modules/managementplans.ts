@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { proc, forbidden, bad, notFound } from '../rpc';
+import { proc, forbidden, bad, notFound, takeActionLocks, AppError } from '../rpc';
+/** A change that met another one in progress: try again. */
+const conflict=(m:string)=>new AppError('conflict',m);
 import { AGENCY_JOBS, agentPlanTask, DEFAULT_MANAGEMENT_PLAN, expandRoles, jobIsOpen, type ManagementPlanConfig, PAY_TASK_ROLE, payTasksOfJob, PLAN_LIMITS, type Role, simulateManagementPlan, validatePriceBrackets } from '@pilotix/shared';
 
 import { payBoss } from './paymanagers';
@@ -166,12 +168,27 @@ export const managementPlanProcs = {
         const now=ctx.now();
         const from=i.apply.from?Date.parse(i.apply.from):null;
         if(from!==null&&from>now)throw bad('Choisissez aujourd’hui ou un jour passé');
-        const { planHolders, assignPayPlan } = await import('./pay');
-        // checked for everyone before anything is written: a day already paid for one of them changes nothing
-        const people=i.apply.people?await planHolders(ctx.db,i.id,task as any,now,from):[];
-        await ctx.db.query('UPDATE management_payment_plans SET name=$2,configuration=$3,updated_at=now() WHERE id=$1',[i.id,i.name,JSON.stringify(configuration)]);
-        for(const p of people)await assignPayPlan(ctx.db,now,p.id,task as any,i.id,ctx.session.profile.id,undefined,from,'edit');
-        return { id:i.id, people:people.length };
+        const { planHolders, assignPayPlan, payKeep } = await import('./pay');
+        // a pay manager who is not an administrator never changes his own pay or an administrator's (second review)
+        const keep=await payKeep(ctx);
+        const by=ctx.session.profile.id;
+        const write=async(locked:number[]|null)=>{
+          // checked for everyone before anything is written: a day already paid for one of them changes nothing
+          const { people }=i.apply!.people?await planHolders(ctx.db,i.id!,task as any,now,from,keep):{ people:[] as { id:number; from:number|null }[] };
+          if(locked&&people.some(p=>!locked.includes(p.id)))throw conflict('Ce plan vient d’être donné à quelqu’un d’autre : réessayez');
+          // all or nothing: the plan and each person's copy
+          await ctx.db.tx(async tx=>{
+            await tx.query('UPDATE management_payment_plans SET name=$2,configuration=$3,updated_at=now() WHERE id=$1',[i.id,i.name,JSON.stringify(configuration)]);
+            for(const p of people)await assignPayPlan(tx,now,p.id,task as any,i.id!,by,undefined,p.from,'edit');
+          });
+          return { id:i.id!, people:people.length };
+        };
+        if(from===null||!i.apply.people)return write(null);
+        // counted from a past day: never while one of them is being paid (pay.pay and pay.assign hold the same marks)
+        const ids=(await planHolders(ctx.db,i.id,task as any,now,null,keep)).people.map(p=>p.id).sort((a,b)=>a-b);
+        const lock=await takeActionLocks(ctx.db,ids.map(id=>`pay:${id}`),by);
+        if(lock.taken.size<ids.length){await lock.release();throw conflict('Un paiement de l’une de ces personnes est en cours, réessayez');}
+        try{return await write(ids)}finally{await lock.release()}
       }
       await ctx.db.query('UPDATE management_payment_plans SET name=$2,configuration=$3,updated_at=now() WHERE id=$1',[i.id,i.name,JSON.stringify(configuration)]);
       return { id:i.id };
@@ -184,8 +201,8 @@ export const managementPlanProcs = {
     await needSellerAdmin(ctx);
     const configuration={ ...i.configuration, agentTask:agentPlanTask(i.configuration) };
     validPlan(configuration,'agent');
-    const { planPreview } = await import('./pay');
-    return planPreview(ctx.db,ctx.now(),i.id,configuration,i.from?Date.parse(i.from):null);
+    const { planPreview, payKeep } = await import('./pay');
+    return planPreview(ctx.db,ctx.now(),i.id,configuration,i.from?Date.parse(i.from):null,await payKeep(ctx));
   }),
   'management.planClone': proc(null, z.object({id:Id}), async (ctx,i) => {
     await needSellerAdmin(ctx);

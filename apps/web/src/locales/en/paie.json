@@ -255,7 +255,10 @@
       "redate": "Change this day",
       "redateCancel": "Keep this day",
       "redateFrom": "New first day:",
-      "redateNote": "The same plan at the same prices: only its first day changes. Days already paid never change."
+      "redateNote": "The same plan at the same prices: only its first day changes. Days already paid never change.",
+      "redatePick": "Pick the new first day.",
+      "redateEarlier": "Earlier: from {{from}} to {{to}}, this plan counts too, instead of what counted on those days.",
+      "redateLater": "Later: from {{from}} to {{to}}, this plan no longer counts (the plan before counts, or none)."
     },
     "refuseSheet": {
       "title": "Refuse {{name}}’s advance ({{v}})?",
@@ -317,7 +320,8 @@
         "edit": "plan prices changed",
         "job": "job removed",
         "old": "reason not written (before 11 Dec 2026)"
-      }
+      },
+      "more": "The last 200 changes."
     }
   },
   "noPlanAlert": {
@@ -491,6 +495,11 @@
     "confirm": "Save the new prices",
     "cancel": "Cancel",
     "held": "This plan is given to people in Pay. When you save, you pick from which day the new prices count and for whom, and you see their pay before and after.",
-    "sameJob": "A plan given to people keeps its job: duplicate it for another job."
+    "sameJob": "A plan given to people keeps its job: duplicate it for another job.",
+    "fromHim": "from {{d}}, the day they got this plan",
+    "kept_one": "{{names}} keeps their prices: your own pay and an administrator’s change only by the administrator.",
+    "kept_other": "{{names}} keep their prices: your own pay and an administrator’s change only by the administrator.",
+    "saved_one": "Plan saved · new prices for {{count}} person",
+    "saved_other": "Plan saved · new prices for {{count}} people"
   }
 }

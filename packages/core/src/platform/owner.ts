@@ -85,6 +85,8 @@ export async function moveOwner(t: Tenancy, s: Shop, n: NewOwner): Promise<Owner
     if (was?.active) {
       // closed now: every session of theirs and their assistant links end; their orders still to do go back to the team
       await tx.query('UPDATE profiles SET active = false, token_version = token_version + 1 WHERE id = $1', [was.id]);
+      // no salary for a month that starts after today, if he had one (Paie step 1)
+      await (await import('../modules/pay')).markAway(tx, num(was.id), false, Date.now());
       // (whatever their roles: an administrator may hold orders too, and nobody else would see them)
       await releaseWorkIn(tx, null, num(was.id), false, [], ['confirmation', 'suivi']);
     }

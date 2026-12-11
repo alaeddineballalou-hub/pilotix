@@ -72,6 +72,7 @@ export function PlanApply({ id, name, configuration, busy, onCancel, onConfirm }
                 {q.data.error}
               </p>
             )}
+            {q.data.kept.length > 0 && <p className="pp-note">{t('paie.apply.kept', { names: q.data.kept.join(', '), count: q.data.kept.length })}</p>}
             {list.length > 0 && (
               <div className="pp-field">
                 <span>{t('paie.apply.money')}</span>
@@ -80,6 +81,7 @@ export function PlanApply({ id, name, configuration, busy, onCancel, onConfirm }
                     <li key={x.id}>
                       <div className="pp-grow">
                         <b>{x.name}</b>
+                        {people && x.from && from && Date.parse(x.from) > Date.parse(from) && <small>{t('paie.apply.fromHim', { d: shortDay(x.from) })}</small>}
                         <small>
                           {t('paie.apply.ready')} <Change a={x.before.ready} b={people ? x.after.ready : x.before.ready} />
                         </small>

@@ -436,8 +436,12 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
   const dayMissing = tasks.some((k) => (moving(k) && !fromOf(k)) || (asks(k) && from[k]?.kind === 'other' && !from[k]?.day));
   const toggleMove = (k: string) => {
     setRedate((x) => ({ ...x, [k]: !x[k] }));
-    // a move needs a day: the 1st of this month, else the first day not paid yet, else one to pick
-    setFrom((x) => ({ ...x, [k]: { kind: days.month ? 'month' : days.unpaid ? 'unpaid' : 'other', day: '' } }));
+    // no day chosen for him (second review: a default 1st of the month moved an 8 Nov plan later without a word)
+    setFrom((x) => {
+      const next = { ...x };
+      delete next[k];
+      return next;
+    });
   };
   const save = async () => {
     setBusy(true);
@@ -505,7 +509,7 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
                   </span>
                 )}
               </label>
-              {held && !changed(k) && !gone && (
+              {held && !changed(k) && !gone && !(p.paidUntil && Date.parse(held.since) < Date.parse(p.paidUntil)) && (
                 <div className="pp-since">
                   <small>{t('paie.board.plans.since', { d: shortDay(held.since) })}</small>
                   <button type="button" className="pp-link small" aria-expanded={move} onClick={() => toggleMove(k)}>
@@ -535,6 +539,16 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
                         onChange={(e) => setFrom((x) => ({ ...x, [k]: { kind: 'other', day: e.target.value } }))}
                       />
                     )}
+                    {move && held && (() => {
+                      const at = fromOf(k);
+                      if (!at) return <small>{t('paie.board.plans.redatePick')}</small>;
+                      if (Date.parse(at) === Date.parse(held.since)) return null;
+                      return Date.parse(at) < Date.parse(held.since) ? (
+                        <p className="pp-note">{t('paie.board.plans.redateEarlier', { from: shortDay(at), to: shortDay(held.since) })}</p>
+                      ) : (
+                        <p className="pp-note warn">{t('paie.board.plans.redateLater', { from: shortDay(held.since), to: shortDay(at) })}</p>
+                      );
+                    })()}
                     <small>{move ? t('paie.board.plans.redateNote') : t('paie.board.plans.fromNote')}</small>
                   </div>
                 </>
@@ -737,6 +751,8 @@ function PlanHistory({ id }: { id: number }) {
       ) : !items.length ? (
         <p className="pp-empty">{t('paie.board.history.empty')}</p>
       ) : (
+        <>
+        {q.data.more && <p className="pp-muted small">{t('paie.board.history.more')}</p>}
         <ul className="pp-rows pb-hist">
           {items.map((x) => (
             <li key={x.id} className={x.voidedAt ? 'off' : ''}>
@@ -754,6 +770,7 @@ function PlanHistory({ id }: { id: number }) {
             </li>
           ))}
         </ul>
+        </>
       )}
     </section>
   );

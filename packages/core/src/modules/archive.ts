@@ -128,6 +128,7 @@ export const USER_REFS: readonly Ref[] = [
   ['pay_payments', 'paid_by', 'cash'],
   ['pay_payments', 'cancelled_by', 'cash'],
   ['pay_takebacks', 'suivi_by', 'cash'],
+  ['pay_away', 'profile_id', 'cash'],
   // « Mauvaise quantité »: who asked the depot to recount a product, who counted it
   ['stock_recounts', 'created_by', 'stock'],
   ['stock_recounts', 'counted_by', 'stock'],
@@ -276,8 +277,8 @@ export interface ArchiveRow {
   stock: number;
 }
 
-/** A person's pay plans alone are not work done (given when he was added): deleted with him. */
-const GOES_WITH_USER = new Set(['pay_plan_slots.profile_id', 'pay_plan_terms.profile_id']);
+/** A person's pay plans alone, and the times he was away, are not work done: deleted with him. */
+const GOES_WITH_USER = new Set(['pay_plan_slots.profile_id', 'pay_plan_terms.profile_id', 'pay_away.profile_id']);
 
 // ---------------------------------------------------------------- what is used
 /** For each id, what it is linked to (one query per column for the whole list). */
@@ -434,9 +435,11 @@ export async function archiveSet(ctx: Ctx, kind: ArchiveKind, ids: number[], arc
           [ok],
         );
         if (money.length) throw bad(`Il reste de l’argent dans la caisse de ${money.map((m: any) => m.name).join(', ')} : transférez-le d’abord vers une autre caisse (Caisse › Transférer).`);
-        // the day he left (Paie step 1): no salary for a month that starts after it (pay.ts › payRows)
-        await ctx.db.query('UPDATE profiles SET archived_at = now(), active = false, token_version = token_version + 1, left_at = CASE WHEN active THEN $2::timestamptz ELSE left_at END WHERE id = ANY($1)', [ok, new Date(ctx.now()).toISOString()]);
+        await ctx.db.query('UPDATE profiles SET archived_at = now(), active = false, token_version = token_version + 1 WHERE id = ANY($1)', [ok]);
         for (const w of was) if (w.active) await releaseWork(ctx, num(w.id), false, [], (w.roles ?? []) as Role[]);
+        // those still at work until now: no salary for a month that starts after today (Paie step 1, pay.ts › markAway)
+        const { markAway } = await import('./pay');
+        for (const w of was) if (w.active) await markAway(ctx.db, num(w.id), false, ctx.now());
       }
       else await ctx.db.query(`UPDATE ${TABLE[kind]} SET archived_at = now(), active = false WHERE id = ANY($1)`, [ok]);
     }
@@ -467,6 +470,7 @@ export async function archiveDelete(ctx: Ctx, kind: ArchiveKind, ids: number[]):
         await tx.query('DELETE FROM referrals WHERE referrer_id = ANY($1)', [free]);
         await tx.query('DELETE FROM pay_plan_slots WHERE profile_id = ANY($1)', [free]);
         await tx.query('DELETE FROM pay_plan_terms WHERE profile_id = ANY($1)', [free]);
+        await tx.query('DELETE FROM pay_away WHERE profile_id = ANY($1)', [free]);
         await tx.query('DELETE FROM profiles WHERE id = ANY($1) AND archived_at IS NOT NULL', [free]);
         // the teams (Paie, tableau de bord) forget them
         const teams = await getSetting(tx, 'teams');
