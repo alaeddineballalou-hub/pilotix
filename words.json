@@ -732,6 +732,14 @@
   "D26": {
    "hash": "b465bcc1e427",
    "words": "The 5-minute database copies to Backblaze (S-07a2). You chose A: it goes on main and on the Deploy page for your yes; then you add the 4 Backblaze lines on the server and run the install once, at night."
+  },
+  "D27": {
+   "hash": "926010255a5a",
+   "words": "The restore test on the real Backblaze copies (S-07a4). You chose A: once the 4 lines are on the server and a night has passed, you say « run S-07a4 » in a Claude chat on your PC; it keeps only times and counts, then deletes everything."
+  },
+  "D28": {
+   "hash": "c663fbb37af3",
+   "words": "Phone app errors sent to the Doctor (S-15e4). You chose A: yes. But the autopilot may never push the phone app, so D29 asks who does it."
   }
  }
 }
