@@ -129,6 +129,10 @@ export const USER_REFS: readonly Ref[] = [
   ['pay_payments', 'cancelled_by', 'cash'],
   ['pay_takebacks', 'suivi_by', 'cash'],
   ['pay_away', 'profile_id', 'cash'],
+  // « Corriger » a pay (11 Dec 2026): whose pay, who corrected it, who undid it — money history, kept with the person
+  ['pay_corrections', 'profile_id', 'cash'],
+  ['pay_corrections', 'created_by', 'cash'],
+  ['pay_corrections', 'voided_by', 'cash'],
   // « Mauvaise quantité »: who asked the depot to recount a product, who counted it
   ['stock_recounts', 'created_by', 'stock'],
   ['stock_recounts', 'counted_by', 'stock'],

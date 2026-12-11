@@ -53,7 +53,8 @@
     "more_one": "Voir la commande",
     "more_other": "Voir les {{count}}",
     "total": "Total gagné",
-    "profit": "Part du bénéfice · {{month}}"
+    "profit": "Part du bénéfice · {{month}}",
+    "fix": "Correction"
   },
   "payments": {
     "title": "Mes paiements",
@@ -324,7 +325,28 @@
         "old": "raison non notée (avant le 11 déc. 2026)"
       },
       "more": "Les 200 derniers changements."
-    }
+    },
+    "fix": {
+      "btn": "Corriger",
+      "title": "Corriger la paie de {{name}}",
+      "sub": "Tapez le montant juste. Pilotix écrit la différence comme une ligne « Correction », avec votre nom et la raison : rien de ce qui est déjà compté ne change.",
+      "which": "Quelle paie ?",
+      "ready": "Prête à payer",
+      "open": "En cours",
+      "amount": "Nouveau montant",
+      "reason": "Raison (obligatoire)",
+      "reasonPh": "Ex. : parti avant le 1er décembre",
+      "diff": "Différence : {{v}}",
+      "same": "C’est déjà ce montant.",
+      "seen": "{{name}} voit cette correction et sa raison dans sa page de paie. Vous pouvez l’annuler tant que cette paie n’est pas payée.",
+      "save": "Enregistrer la correction",
+      "done": "Paie de {{name}} corrigée",
+      "tag": "corrigée {{v}}"
+    },
+    "zero_one": "{{count}} personne à 0 DA cachée",
+    "zero_other": "{{count}} personnes à 0 DA cachées",
+    "zeroShow": "Afficher",
+    "zeroHide": "Cacher"
   },
   "noPlanAlert": {
     "title_one": "{{count}} personne sans plan de paie",
@@ -445,7 +467,8 @@
       "salariesSub": "une fois par mois",
       "part": "+ part du bénéfice : {{v}}",
       "count": "Commandes payées",
-      "countSub": "chaque commande comptée une fois"
+      "countSub": "chaque commande comptée une fois",
+      "fixes": "Corrections : {{v}}"
     },
     "col": {
       "person": "Personne",
@@ -456,12 +479,14 @@
       "salaire": "Salaire",
       "part": "Part du bénéfice",
       "total": "Total",
-      "all": "Total"
+      "all": "Total",
+      "correction": "Corrections"
     },
     "hint": {
       "equipe": "Ce qu’un chef d’équipe gagne sur les commandes de son équipe",
       "autres": "Les autres travaux : dépôt, SAV, réclamation, Directeur, client manager",
-      "part": "La part du bénéfice net du mois d’avant (Directeur), comptée le 1er du mois"
+      "part": "La part du bénéfice net du mois d’avant (Directeur), comptée le 1er du mois",
+      "correction": "Les montants corrigés avec « Corriger » (+ ou −)"
     },
     "lead": "Chef · {{team}}",
     "orders_one": "{{count}} commande payée",
@@ -503,5 +528,16 @@
     "kept_other": "{{names}} gardent leurs prix : votre propre paie et celle d’un administrateur ne changent que par l’administrateur.",
     "saved_one": "Plan enregistré · nouveaux prix pour {{count}} personne",
     "saved_other": "Plan enregistré · nouveaux prix pour {{count}} personnes"
-  }
+  },
+  "fixes": {
+    "title": "Corrections",
+    "ready": "Paie prête",
+    "open": "Paie en cours",
+    "paid": "payée",
+    "undo": "Annuler",
+    "undoAsk": "Annuler cette correction ({{v}}) ? La paie revient à {{was}}.",
+    "undone": "Correction annulée",
+    "voided": "Annulée par {{by}} · {{d}}"
+  },
+  "fixIn": "correction {{v}}"
 }

@@ -12,7 +12,7 @@ import { addMonth, monthLabel } from '../agency/parts';
 export type Month = Out<'pay.month'>;
 type Row = Month['people'][number];
 /** The month's parts, in the order of the table (the owner's words: his confirmations, his team, the suivi…). */
-const PARTS = ['confirmation', 'equipe', 'suivi', 'autres', 'salaire', 'part'] as const;
+const PARTS = ['confirmation', 'equipe', 'suivi', 'autres', 'salaire', 'part', 'correction'] as const;
 type Part = (typeof PARTS)[number];
 
 /** This month, Algiers time. */
@@ -96,15 +96,18 @@ export function PayFilters({ f, onChange, data }: { f: PayFilter; onChange: (f: 
 
 export function MonthCard({ data, loading, onOpen }: { data: Month; loading: boolean; onOpen: (id: number, name: string) => void }) {
   const { t, i18n } = useTranslation();
-  const rows = data.people;
+  // the people at 0 DA this month are not listed (the owner, 11 Dec 2026: « always people with 0 pay we do not show them »)
+  const rows = data.people.filter((r) => r.total !== 0);
   const tot = data.totals;
   // the parts someone has this month (Confirmation, Salaire and Total always)
   const cols = PARTS.filter((k) => k === 'confirmation' || k === 'salaire' || rows.some((r) => r[k] !== 0));
+  // the table's last line adds up the lines shown (someone at 0 may still have a salary and its correction)
+  const colSum = (k: Part) => rows.reduce((n, r) => n + r[k], 0);
   const byOrders = tot.confirmation + tot.equipe + tot.suivi + tot.autres;
   const sub = (r: Row) =>
     [r.team ? (r.lead ? t('paie.month.lead', { team: r.team }) : r.team) : t('paie.month.noTeam'), r.orders ? t('paie.month.orders', { count: r.orders }) : null].filter(Boolean).join(' · ');
   const head = (k: Part) => (
-    <span className="pm-th" title={k === 'autres' || k === 'part' || k === 'equipe' ? t(`paie.month.hint.${k}`) : undefined}>
+    <span className="pm-th" title={k === 'autres' || k === 'part' || k === 'equipe' || k === 'correction' ? t(`paie.month.hint.${k}`) : undefined}>
       {t(`paie.month.col.${k}`)}
     </span>
   );
@@ -136,7 +139,7 @@ export function MonthCard({ data, loading, onOpen }: { data: Month; loading: boo
         <div className="pp-cell">
           <span>{t('paie.month.kpi.salaries')}</span>
           <b className="ltr">{da(tot.salaire)}</b>
-          <small>{tot.part > 0 ? t('paie.month.kpi.part', { v: da(tot.part) }) : t('paie.month.kpi.salariesSub')}</small>
+          <small>{tot.correction !== 0 ? t('paie.month.kpi.fixes', { v: tot.correction < 0 ? `−${da(-tot.correction)}` : `+${da(tot.correction)}` }) : tot.part > 0 ? t('paie.month.kpi.part', { v: da(tot.part) }) : t('paie.month.kpi.salariesSub')}</small>
         </div>
         <div className="pp-cell">
           <span>{t('paie.month.kpi.count')}</span>
@@ -191,7 +194,7 @@ export function MonthCard({ data, loading, onOpen }: { data: Month; loading: boo
                     <th scope="row">{t('paie.month.col.all')}</th>
                     {cols.map((k) => (
                       <td key={k} className="num">
-                        <span className="ltr">{da(tot[k])}</span>
+                        <span className="ltr">{da(colSum(k))}</span>
                       </td>
                     ))}
                     <td className="num pm-tot">

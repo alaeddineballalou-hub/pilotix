@@ -318,3 +318,14 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
 .pp-leave > .small { font-weight: 600; color: var(--ink); }
 .pp-leave-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .pb-gone .pb-arch { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 6px; padding: 1px 8px; border-radius: 999px; background: var(--sky-soft); color: var(--muted); font-size: 12px; font-weight: 600; }
+/* « Corriger » a pay and the people at 0 DA (PaieBoard.tsx; the owner, 11 Dec 2026) */
+.pb-ready .pb-fix { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; font-size: 13px; }
+.pb-ready .pb-fix .bji svg { width: 14px; height: 14px; }
+.pb-ready .pb-fixed { color: var(--c-warn-ink, #8A5A00); font-weight: 600; }
+.pb-zero-line { margin: -4px 0 0; font-size: 13.5px; }
+.pb-row.pb-zero { opacity: .7; }
+.pp-note.ok { background: var(--c-ok-tint, #E3F6EA); color: var(--c-ok-ink, #137A3B); }
+.pp-fixrow b { color: var(--c-warn-ink, #8A5A00); }
+.pp-fixes li .pp-grow small + small { margin-top: 1px; }
+.pp-fixes li .btn.small { align-self: center; border-radius: 999px; padding: 0 12px; height: 32px; }
+@media (max-width: 760px) { .pb-ready .pb-fix { flex: 0 0 auto; } }

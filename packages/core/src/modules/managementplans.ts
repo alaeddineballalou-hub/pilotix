@@ -26,15 +26,22 @@ const Config = z.object({
 }).strict();
 const Kind = z.enum(['billing','agent']);
 const Id = z.number().int().positive();
+/**
+ * Someone still at work here (the owner, 11 Dec 2026: « can be archived for the one we do not need »: rayan, gone, kept
+ * « Agent de confirmation » locked forever). A plan only people who left still have is no longer in use: it can be
+ * archived, and their copies (pay_plan_terms, management_agent_terms) keep counting what they were given.
+ */
+const AT_WORK=(id:string)=>`EXISTS (SELECT 1 FROM profiles w WHERE w.id=${id} AND w.active AND w.archived_at IS NULL)`;
 /** Only current assignments block deletion. Historical accepted contract terms remain immutable. */
 async function livePlanIds(ctx:any, db:any, forEdit=false):Promise<Set<number>> {
-  const assigned=await db.query('SELECT DISTINCT plan_id FROM management_plan_assignments');
+  // (an agent's plan: only while that agent is still at work; a product's: always)
+  const assigned=await db.query(`SELECT DISTINCT a.plan_id FROM management_plan_assignments a WHERE a.target_kind<>'agent' OR ${AT_WORK('a.target_id')}`);
   const ids=new Set<number>(assigned.map((r:any)=>Number(r.plan_id)));
   // a plan given to someone in Paie (pay.ts › pay_plan_slots) is in use too (the owner, 10 Dec 2026: its card said
   // « Libre » while Adel had it): never deleted or archived. Its prices can change (`forEdit`, Paie step 1, 11 Dec 2026:
   // « Dupliquez-le » made Mohamed move to another plan and back): the change then reaches its holders from a day the owner
-  // picks, or nobody (management.planSave › apply)
-  if(!forEdit)for(const r of await db.query('SELECT DISTINCT plan_id FROM pay_plan_slots'))ids.add(Number(r.plan_id));
+  // picks, or nobody (management.planSave › apply). Only the people still at work hold it (AT_WORK).
+  if(!forEdit)for(const r of await db.query(`SELECT DISTINCT s.plan_id FROM pay_plan_slots s WHERE ${AT_WORK('s.profile_id')}`))ids.add(Number(r.plan_id));
   if(ctx.shop?.kind==='agency'){
     const seller=await db.query(`
       SELECT DISTINCT bt.plan_id
@@ -139,7 +146,7 @@ export const managementPlanProcs = {
     const blockedPlanIds=[...await livePlanIds(ctx,ctx.db)];
     const lockedPlanIds=[...await livePlanIds(ctx,ctx.db,true)];
     // agent plans given to people in Paie: their new prices ask from when, and for whom (Paie step 1)
-    const heldPlanIds=(await ctx.db.query('SELECT DISTINCT plan_id FROM pay_plan_slots')).map((r:any)=>Number(r.plan_id));
+    const heldPlanIds=(await ctx.db.query(`SELECT DISTINCT s.plan_id FROM pay_plan_slots s WHERE ${AT_WORK('s.profile_id')}`)).map((r:any)=>Number(r.plan_id));
     const past=await ctx.db.query('SELECT plan_id FROM management_billing_terms WHERE plan_id IS NOT NULL UNION SELECT plan_id FROM management_agent_terms WHERE plan_id IS NOT NULL');
     const historicPlanIds=[...new Set(past.map(r=>Number(r.plan_id)))];
     return { blockedPlanIds,lockedPlanIds,heldPlanIds,historicPlanIds,plans: plans.map(p=>({id:Number(p.id),kind:p.kind,name:p.name,configuration:typeof p.configuration==='string'?JSON.parse(p.configuration):p.configuration,active:p.active})),
@@ -159,7 +166,8 @@ export const managementPlanProcs = {
       if (!old) throw notFound('Plan introuvable');
       if (old.kind !== i.kind) throw bad('Le type de plan ne peut pas changer');
       if((await livePlanIds(ctx,ctx.db,true)).has(i.id))throw bad('Plan affecté (contrat actif) : dupliquez-le avant modification');
-      const held=i.kind==='agent'&&(await ctx.db.query('SELECT 1 FROM pay_plan_slots WHERE plan_id=$1 LIMIT 1',[i.id])).length>0;
+      // (held by someone still at work: the people who left keep the copy they were given, planHolders)
+      const held=i.kind==='agent'&&(await ctx.db.query(`SELECT 1 FROM pay_plan_slots s WHERE s.plan_id=$1 AND ${AT_WORK('s.profile_id')} LIMIT 1`,[i.id])).length>0;
       if(held){
         if(!i.apply)throw bad('Plan affecté : choisissez à partir de quel jour les nouveaux prix comptent, ou dupliquez-le');
         const was=(await ctx.db.query('SELECT configuration FROM management_payment_plans WHERE id=$1',[i.id]))[0];

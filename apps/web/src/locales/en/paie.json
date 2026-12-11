@@ -53,7 +53,8 @@
     "more_one": "Show the order",
     "more_other": "Show all {{count}}",
     "total": "Total earned",
-    "profit": "Profit share · {{month}}"
+    "profit": "Profit share · {{month}}",
+    "fix": "Correction"
   },
   "payments": {
     "title": "My payments",
@@ -324,7 +325,28 @@
         "old": "reason not written (before 11 Dec 2026)"
       },
       "more": "The last 200 changes."
-    }
+    },
+    "fix": {
+      "btn": "Correct",
+      "title": "Correct {{name}}’s pay",
+      "sub": "Type the right amount. Pilotix writes the difference as a « Correction » line, with your name and the reason: nothing already counted changes.",
+      "which": "Which pay?",
+      "ready": "Ready to pay",
+      "open": "Running",
+      "amount": "New amount",
+      "reason": "Reason (required)",
+      "reasonPh": "E.g.: left before 1 December",
+      "diff": "Difference: {{v}}",
+      "same": "It is already this amount.",
+      "seen": "{{name}} sees this correction and its reason on their pay page. You can undo it as long as this pay is not paid.",
+      "save": "Save the correction",
+      "done": "{{name}}’s pay corrected",
+      "tag": "corrected {{v}}"
+    },
+    "zero_one": "{{count}} person at 0 DA hidden",
+    "zero_other": "{{count}} people at 0 DA hidden",
+    "zeroShow": "Show",
+    "zeroHide": "Hide"
   },
   "noPlanAlert": {
     "title_one": "{{count}} person without a pay plan",
@@ -445,7 +467,8 @@
       "salariesSub": "once a month",
       "part": "+ profit share: {{v}}",
       "count": "Paid orders",
-      "countSub": "each order counted once"
+      "countSub": "each order counted once",
+      "fixes": "Corrections: {{v}}"
     },
     "col": {
       "person": "Person",
@@ -456,12 +479,14 @@
       "salaire": "Salary",
       "part": "Profit share",
       "total": "Total",
-      "all": "Total"
+      "all": "Total",
+      "correction": "Corrections"
     },
     "hint": {
       "equipe": "What a team leader earns on their team’s orders",
       "autres": "Other jobs: depot, after-sales, claims, Director, client manager",
-      "part": "The share of the previous month’s net profit (Director), counted on the 1st"
+      "part": "The share of the previous month’s net profit (Director), counted on the 1st",
+      "correction": "Amounts corrected with « Correct » (+ or −)"
     },
     "lead": "Leader · {{team}}",
     "orders_one": "{{count}} paid order",
@@ -503,5 +528,16 @@
     "kept_other": "{{names}} keep their prices: your own pay and an administrator’s change only by the administrator.",
     "saved_one": "Plan saved · new prices for {{count}} person",
     "saved_other": "Plan saved · new prices for {{count}} people"
-  }
+  },
+  "fixes": {
+    "title": "Corrections",
+    "ready": "Pay ready",
+    "open": "Pay running",
+    "paid": "paid",
+    "undo": "Undo",
+    "undoAsk": "Undo this correction ({{v}})? The pay goes back to {{was}}.",
+    "undone": "Correction undone",
+    "voided": "Undone by {{by}} · {{d}}"
+  },
+  "fixIn": "correction {{v}}"
 }

@@ -13,7 +13,7 @@ import { ErrorBox, Help, Icon, Loading } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 import { toast } from '../../ui/toast';
 import { Paie as OldPaie } from '../admin/Paie';
-import { Orders, PlansCard, ReadyLine, Summary } from './MaPaie';
+import { Corrections, Orders, PlansCard, ReadyLine, Summary } from './MaPaie';
 import { algiersDay, algiersDayStart, boardWithPlans, fromChoices, fromDay } from './paieChange';
 import { caisseText, calendarText, PaymentRows, period, PayPayment, payDay, payWhat, shortDay } from './paieParts';
 import { inFilter, MonthCard, NO_FILTER, PayFilter, PayFilters, teamOfFn } from './PaieMonth';
@@ -29,6 +29,16 @@ type PayFor = { kind: 'pay'; person: Person } | { kind: 'acompte'; person: Perso
  * 5 000 DA suivi salary nobody could see, because the board showed only the plans of their jobs. Shown in red, to stop.
  */
 const offJob = (p: Person) => p.plans.filter((x) => !p.allowed.includes(x.task));
+/**
+ * Nothing at all for this person (the owner, 11 Dec 2026: « always people with 0 pay we do not show them »): 0 DA ready
+ * and 0 DA running, no acompte asked, no payment waiting for his answer, no plan missing nor left on a job he no longer
+ * does (those stay: they are alerts). Hidden from « À payer », behind « Afficher ».
+ */
+const atZero = (p: Person) => p.ready.total === 0 && p.open.earned === 0 && !p.request && !p.waiting.length && !p.missing.length && !offJob(p).length;
+/** A pay that can be corrected (« Corriger »): a pay ready, or a plan counting now (or money in the period running). */
+const fixable = (p: Person) => p.ready.periods.length > 0 || p.plans.length > 0 || p.open.earned !== 0;
+/** +1 200 DA / −5 000 DA */
+const signed = (v: number) => (v < 0 ? `−${da(-v)}` : `+${da(v)}`);
 
 /** « Salaire fixe »: a whole month, in the pay that holds the 1st of the month (pay.ts › payRows), written on the board. */
 function salaryRule(b: Board, lang: string): { month: string; d: string } | null {
@@ -46,6 +56,8 @@ export function PaieBoard() {
   const [refuse, setRefuse] = useState<Person | null>(null);
   const [settings, setSettings] = useState(false);
   const [open, setOpen] = useState<{ id: number; name: string } | null>(null);
+  const [fixFor, setFixFor] = useState<Person | null>(null);
+  const [showZero, setShowZero] = useState(false);
   // Mois · Équipe · Agent (the owner, 10 Dec 2026): the month card, and the people to pay below by team and agent
   const [f, setF] = useState<PayFilter>(NO_FILTER);
   const mq = useRpc('pay.month', { month: f.month, ...(f.team ? { teamId: f.team } : {}), ...(f.agent ? { personId: Number(f.agent) } : {}) });
@@ -56,6 +68,9 @@ export function PaieBoard() {
   // the team, then the people turned off whose pay still counts (Paie step 1: listed apart, never in the totals)
   const team = b.people.filter((p) => !p.off);
   const people = team.filter((p) => inFilter(f, teamOf, p.id));
+  // the people at 0 DA: counted, not listed (unless « Afficher »)
+  const zero = people.filter(atZero);
+  const listed = showZero ? people : people.filter((p) => !atZero(p));
   const gone = b.people.filter((p) => !!p.off && inFilter(f, teamOf, p.id));
   const filtered = people.length !== team.length;
   const ready = people.reduce((s, p) => s + Math.max(0, p.ready.total), 0);
@@ -66,23 +81,33 @@ export function PaieBoard() {
   const rule = salaryRule(b, i18n.language);
   const byId = (id: number) => b.people.find((p) => p.id === id) ?? null;
   const see = (id: number) => setOpen({ id, name: byId(id)?.name ?? mq.data?.everyone.find((p) => p.id === id)?.name ?? '' });
-  const readyCell = (p: Person) => (
-    <div className="pb-ready">
-      {p.ready.total > 0 ? (
-        <>
-          <b className="ltr">{da(p.ready.total)}</b>
-          <small>
-            {period(p.ready.periods[0].from, p.ready.periods[p.ready.periods.length - 1].to)} · {t('paie.board.since', { d: shortDay(p.ready.periods[p.ready.periods.length - 1].to) })}
-          </small>
-          <button type="button" className="btn primary small" onClick={() => setPayFor({ kind: 'pay', person: p })}>
-            {t('paie.board.payBtn', { v: da(p.ready.total) })}
+  const readyCell = (p: Person) => {
+    // what « Corriger » changed in the pay ready (shown on the line, so nobody wonders where the money went)
+    const fixed = p.ready.periods.reduce((s, x) => s + (x.corrected ?? 0), 0);
+    return (
+      <div className="pb-ready">
+        {p.ready.total > 0 ? (
+          <>
+            <b className="ltr">{da(p.ready.total)}</b>
+            <small>
+              {period(p.ready.periods[0].from, p.ready.periods[p.ready.periods.length - 1].to)} · {t('paie.board.since', { d: shortDay(p.ready.periods[p.ready.periods.length - 1].to) })}
+            </small>
+            <button type="button" className="btn primary small" onClick={() => setPayFor({ kind: 'pay', person: p })}>
+              {t('paie.board.payBtn', { v: da(p.ready.total) })}
+            </button>
+          </>
+        ) : (
+          <span className="pp-muted">{t('paie.board.nothingReady')}</span>
+        )}
+        {fixed !== 0 && <small className="pb-fixed ltr">{t('paie.board.fix.tag', { v: signed(fixed) })}</small>}
+        {fixable(p) && (
+          <button type="button" className="pp-link small pb-fix" onClick={() => setFixFor(p)}>
+            <Icon name="pencil" /> {t('paie.board.fix.btn')}
           </button>
-        </>
-      ) : (
-        <span className="pp-muted">{t('paie.board.nothingReady')}</span>
-      )}
-    </div>
-  );
+        )}
+      </div>
+    );
+  };
   const stateCell = (p: Person) => (
     <div className="pb-state">
       {p.waiting.length ? (
@@ -204,7 +229,7 @@ export function PaieBoard() {
         </div>
       </section>
 
-      {!people.length ? (
+      {!listed.length ? (
         <section className="pp-card">
           <p className="pp-empty">{team.length ? t('paie.month.noneHere') : t('paie.board.empty')}</p>
         </section>
@@ -217,8 +242,8 @@ export function PaieBoard() {
             <span>{t('paie.board.col.request')}</span>
             <span>{t('paie.board.col.state')}</span>
           </div>
-          {people.map((p) => (
-            <div key={p.id} className="pb-row">
+          {listed.map((p) => (
+            <div key={p.id} className={`pb-row${atZero(p) ? ' pb-zero' : ''}`}>
               <div className="pb-who">
                 <button type="button" className="pp-link" onClick={() => see(p.id)}>
                   {p.name}
@@ -274,6 +299,14 @@ export function PaieBoard() {
             </div>
           ))}
         </section>
+      )}
+      {zero.length > 0 && (
+        <p className="pp-muted pb-zero-line">
+          {t('paie.board.zero', { count: zero.length })} ·{' '}
+          <button type="button" className="pp-link small" aria-expanded={showZero} onClick={() => setShowZero((x) => !x)}>
+            {showZero ? t('paie.board.zeroHide') : t('paie.board.zeroShow')}
+          </button>
+        </p>
       )}
 
       {gone.length > 0 && (
@@ -332,6 +365,7 @@ export function PaieBoard() {
       )}
 
       {payFor && <PaySheet b={b} f={payFor} onClose={() => setPayFor(null)} />}
+      {fixFor && <CorrectSheet p={fixFor} onClose={() => setFixFor(null)} />}
       {plansFor && <PlansSheet b={b} p={plansFor} onClose={() => setPlansFor(null)} />}
       {refuse && refuse.request && <RefuseSheet p={refuse} onClose={() => setRefuse(null)} />}
       {settings && <SettingsSheet b={b} onClose={() => setSettings(false)} />}
@@ -366,6 +400,7 @@ function PaySheet({ b, f, onClose }: { b: Board; f: PayFor; onClose: () => void 
                     {t('paie.earnedSub', { count: x.orders, upsells: x.upsells })}
                     {x.back > 0 ? ` · ${t('paie.minusBack', { v: daKeep(x.back) })}` : ''}
                     {x.acomptes > 0 ? ` · ${t('paie.minusAcompte', { v: daKeep(x.acomptes) })}` : ''}
+                    {x.corrected ? ` · ${t('paie.fixIn', { v: signed(x.corrected) })}` : ''}
                   </small>
                 </div>
                 <b className="ltr pp-amt">{da(x.net)}</b>
@@ -574,6 +609,68 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
   );
 }
 
+/**
+ * « Corriger » (the owner, 11 Dec 2026: « remove any payment for rayan make it 0 the payment should be editable »): the pay
+ * ready (or the one running) set to the amount typed, with a reason. The server writes the difference as its own line
+ * (pay.correct); undone from the person's page while that pay is not paid.
+ */
+function CorrectSheet({ p, onClose }: { p: Person; onClose: () => void }) {
+  const { t } = useTranslation();
+  const hasReady = p.ready.periods.length > 0;
+  // the period running: someone with a plan counting now, or money already in it
+  const hasOpen = p.plans.length > 0 || p.open.earned !== 0;
+  const [part, setPart] = useState<'ready' | 'open'>(hasReady ? 'ready' : 'open');
+  const nowOf = (k: 'ready' | 'open') => (k === 'ready' ? p.ready.total : p.open.earned);
+  const [v, setV] = useState(String(Math.max(0, nowOf(part))));
+  const [why, setWhy] = useState('');
+  const amount = Math.round(Number(v));
+  const valid = v.trim() !== '' && Number.isFinite(amount) && amount >= 0 && amount <= 10_000_000;
+  const diff = valid ? amount - nowOf(part) : 0;
+  const save = useAction('pay.correct', { success: t('paie.board.fix.done', { name: p.name }), onDone: onClose });
+  const last = hasReady ? p.ready.periods[p.ready.periods.length - 1] : null;
+  const pick = (k: 'ready' | 'open') => {
+    setPart(k);
+    setV(String(Math.max(0, nowOf(k))));
+  };
+  const choice = (k: 'ready' | 'open', label: string, span: string, value: number) => (
+    <button key={k} type="button" role="radio" aria-checked={part === k} className={part === k ? 'on' : ''} onClick={() => pick(k)}>
+      <b>{label}</b>
+      <small>
+        {span} · <span className="ltr">{da(value)}</span>
+      </small>
+    </button>
+  );
+  return (
+    <Sheet title={t('paie.board.fix.title', { name: p.name })} sub={t('paie.board.fix.sub')} onClose={onClose}>
+      <div className="pp-form">
+        <div className="pp-field">
+          <span>{t('paie.board.fix.which')}</span>
+          <div className="pp-choice" role="radiogroup">
+            {hasReady && last && choice('ready', t('paie.board.fix.ready'), period(p.ready.periods[0].from, last.to), p.ready.total)}
+            {hasOpen && choice('open', t('paie.board.fix.open'), period(p.open.from, p.open.to), p.open.earned)}
+          </div>
+        </div>
+        <label className="pp-field">
+          <span>{t('paie.board.fix.amount')}</span>
+          <span className="pp-amount">
+            <input type="number" inputMode="numeric" min={0} max={10_000_000} value={v} onChange={(e) => setV(e.target.value)} autoFocus />
+            <em>DA</em>
+          </span>
+        </label>
+        {valid && <p className={`pp-note ${diff === 0 ? '' : diff < 0 ? 'warn' : 'ok'}`}>{diff === 0 ? t('paie.board.fix.same') : t('paie.board.fix.diff', { v: signed(diff) })}</p>}
+        <label className="pp-field">
+          <span>{t('paie.board.fix.reason')}</span>
+          <input maxLength={CAISSE_LIMITS.payNoteMax} value={why} placeholder={t('paie.board.fix.reasonPh')} onChange={(e) => setWhy(e.target.value)} />
+        </label>
+        <p className="pp-muted small">{t('paie.board.fix.seen', { name: p.name })}</p>
+        <button type="button" className="btn primary big" disabled={save.isPending || !valid || diff === 0 || why.trim().length < 2} onClick={() => save.mutate({ personId: p.id, part, amount, reason: why.trim() })}>
+          <Icon name="check" /> {t('paie.board.fix.save')}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
 function RefuseSheet({ p, onClose }: { p: Person; onClose: () => void }) {
   const { t } = useTranslation();
   const [r, setR] = useState('');
@@ -697,7 +794,12 @@ function PersonSheet({ id, name, onClose }: { id: number; name: string; onClose:
   const { t } = useTranslation();
   const q = useRpc('pay.person', { personId: id });
   const cancel = useAction('pay.cancel', { success: t('paie.board.person.cancelled') });
+  const undo = useAction('pay.correctUndo', { success: t('paie.fixes.undone') });
   const d = q.data;
+  const onUndo = (c: NonNullable<typeof d>['corrections'][number]) => {
+    if (c.was === null || !window.confirm(t('paie.fixes.undoAsk', { v: signed(c.amount), was: da(c.was) }))) return;
+    undo.mutate({ correctionId: c.id });
+  };
   const lastPay = d?.payments.find((p) => p.kind === 'pay' && p.status !== 'cancelled');
   const onCancel = (p: PayPayment) => {
     if (p.kind === 'pay' && p.id !== lastPay?.id) return alertLast();
@@ -725,7 +827,8 @@ function PersonSheet({ id, name, onClose }: { id: number; name: string; onClose:
             <ReadyLine d={d} />
             <PaymentRows items={d.payments} onCancel={onCancel} />
           </section>
-          {d.plans.length ? <Orders d={d} /> : null}
+          <Corrections d={d} onUndo={onUndo} />
+          {d.plans.length || d.rows.length ? <Orders d={d} /> : null}
           {d.plans.length ? <PlansCard d={d} /> : null}
           <PlanHistory id={id} />
         </div>

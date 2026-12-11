@@ -63,6 +63,7 @@ function MaPaie({ gains = false }: { gains?: boolean }) {
                   <ReadyLine d={d} />
                   <PaymentRows items={d.payments.slice(0, 6)} />
                 </section>
+                <Corrections d={d} />
               </div>
               <div className="pp-col pp-side">
                 <PlansCard d={d} compact />
@@ -225,17 +226,26 @@ export function Orders({ d }: { d: PayMine }) {
       ) : (
         <ul className="pp-rows">
           {shown.map((r, i) => (
-            <li key={`${r.kind}-${r.task}-${r.orderId ?? 'm'}-${r.event}-${i}`} className={r.kind === 'correction' ? 'pp-back' : undefined}>
+            <li key={`${r.kind}-${r.task}-${r.orderId ?? r.correctionId ?? 'm'}-${r.event}-${i}`} className={r.kind === 'correction' ? 'pp-back' : r.kind === 'adjust' ? 'pp-fixrow' : undefined}>
               <div className="pp-grow">
                 <b>
                   {r.kind === 'salary'
                     ? t('paie.orders.salary')
                     : r.kind === 'profit'
                       ? t('paie.orders.profit', { month: new Date(`${r.product}-15T12:00:00Z`).toLocaleDateString(i18n.language, { month: 'long', year: 'numeric' }) })
-                      : r.product || r.ref}
-                  {r.kind !== 'salary' && r.kind !== 'profit' && <span className="pp-muted ltr pp-ref">{r.ref}</span>}
+                      : r.kind === 'adjust'
+                        ? t('paie.orders.fix')
+                        : r.product || r.ref}
+                  {r.kind !== 'salary' && r.kind !== 'profit' && r.kind !== 'adjust' && <span className="pp-muted ltr pp-ref">{r.ref}</span>}
                 </b>
                 <small>
+                  {/* « Corriger »: the owner's correction, its reason, who wrote it and when */}
+                  {r.kind === 'adjust' && (
+                    <>
+                      {r.reason}
+                      {r.by ? ` · ${r.by}` : ''} · {when(r.at)}
+                    </>
+                  )}
                   {/* a delivery already paid that stopped being « Livrée »: taken back from this pay */}
                   {r.kind === 'correction' && (
                     <>
@@ -280,6 +290,56 @@ export function Orders({ d }: { d: PayMine }) {
           </span>
         </div>
       )}
+    </section>
+  );
+}
+
+type Fix = PayMine['corrections'][number];
+/**
+ * The corrections written on this pay (« Corriger », the owner, 11 Dec 2026): why, what was to pay and what was set, who
+ * and when; an undone one stays, greyed. `onUndo`: the owner's page (only while that pay is not paid).
+ */
+export function Corrections({ d, onUndo }: { d: PayMine; onUndo?: (c: Fix) => void }) {
+  const { t } = useTranslation();
+  if (!d.corrections?.length) return null;
+  return (
+    <section className="pp-card">
+      <div className="pp-head">
+        <h2>{t('paie.fixes.title')}</h2>
+      </div>
+      <ul className="pp-rows pb-hist pp-fixes">
+        {d.corrections.map((c) => (
+          <li key={c.id} className={c.voidedAt ? 'off' : undefined}>
+            <div className="pp-grow">
+              <b>{c.reason}</b>
+              <small>
+                {t(`paie.fixes.${c.part}`)}
+                {c.from && c.to ? ` · ${period(c.from, c.to)}` : ''}
+                {c.was !== null && c.made !== null ? (
+                  <>
+                    {' · '}
+                    <span className="ltr">
+                      {da(c.was)} → {da(c.made)}
+                    </span>
+                  </>
+                ) : null}
+              </small>
+              <small>
+                {c.by ? `${c.by} · ` : ''}
+                {when(c.createdAt)}
+                {c.paid ? ` · ${t('paie.fixes.paid')}` : ''}
+              </small>
+              {c.voidedAt && <small>{t('paie.fixes.voided', { by: c.voidedBy ?? '', d: when(c.voidedAt) })}</small>}
+            </div>
+            <span className="pp-amtc">{c.amount < 0 ? <b className="ltr pp-amt minus">−{da(-c.amount)}</b> : <b className="ltr pp-amt">+{da(c.amount)}</b>}</span>
+            {onUndo && !c.voidedAt && !c.paid && (
+              <button type="button" className="btn small" onClick={() => onUndo(c)}>
+                {t('paie.fixes.undo')}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

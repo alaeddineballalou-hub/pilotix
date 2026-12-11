@@ -183,11 +183,13 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
             {(editing.configuration.upsell.method==='percent'||editing.configuration.upsell.method==='fixed')&&
               <label className="field ppm-input"><span className="lab">{editing.configuration.upsell.method==='percent'?'Pourcentage du prix unitaire (%)':'Montant fixe upsell (DA)'}</span>
                 <input type="number" disabled={!canEdit} min={0} max={editing.configuration.upsell.method==='percent'?PLAN_LIMITS.percentMax:PLAN_LIMITS.amountMax} value={editing.configuration.upsell.rate} onChange={e=>patch({upsell:{...editing.configuration.upsell,rate:nn(e.target.value)}})}/></label>}
-            <p className="agx-note">{editing.configuration.upsell.method==='double'?'Double : si QTY livrée > QTY initiale, total = 2 × commission normale.':' '}
-              {editing.configuration.upsell.method==='qty'?'QTY : prime supplémentaire = (QTY livrée − QTY initiale) × commission normale.':''}
-              {editing.configuration.upsell.method==='percent'?'Pourcentage : prime supplémentaire = prix UNITAIRE produit × taux / 100. Jamais sur le total de commande.':''}
-              {editing.configuration.upsell.method==='fixed'?'Fixe : une prime fixe par ligne produit avec quantité augmentée.':''}
-              {' '}Prime générée uniquement après livraison, sur la ligne produit concernée. Une confirmation déjà payée est conservée et n'est pas payée une deuxième fois.</p>
+            {/* what Paie really pays (pay.ts › upsellPay, the owner's rule of 10 Dec 2026: each product added at its own price) */}
+            <p className="agx-note">{editing.configuration.upsell.method==='double'?'Double confirmation : pour chaque produit en plus (un autre produit, ou plus de pièces du même), une prime de plus au palier du prix de CE produit, une fois par produit. Ex. : le client ajoute un produit à 4 500 DA → + la prime du palier 2 001 – 5 000 DA.':' '}
+              {editing.configuration.upsell.method==='qty'?'QTY : la prime du palier du prix du produit en plus, pour CHAQUE pièce en plus.':''}
+              {editing.configuration.upsell.method==='percent'?'Pourcentage : prix UNITAIRE du produit en plus × taux / 100, pour chaque pièce en plus. Jamais sur le total de commande.':''}
+              {editing.configuration.upsell.method==='fixed'?'Fixe : un montant fixe, une fois par commande avec upsell.':''}
+              {' '}Changer de produit, de couleur ou de taille n’est pas un upsell (« Montage » non plus). Prime générée uniquement après livraison. Une confirmation déjà payée est conservée et n'est pas payée une deuxième fois.</p>
+            {planTask==='superviseur'&&<p className="agx-note">Superviseur : la même règle sur chaque commande de son équipe, avec SES paliers.</p>}
             {/* D23 A: management plans count an upsell once per order; Caisse › Paie counts each extra article */}
             <p className="agx-note">{t('admin.upsellWays.agency')}</p>
           </>}

@@ -271,7 +271,8 @@ export function upsellFee(p: ManagementPlanConfig, fee: number, price: number, e
 export interface PayRow {
   /** correction: a delivery already paid that stopped being « Livrée » (a minus line, `at` = when it stopped) */
   /** profit: an agency Directeur's share of a month's net profit (agencyprofit.ts), on the 1st of the next month */
-  kind: 'order' | 'salary' | 'correction' | 'profit';
+  /** adjust: a correction the owner wrote on this pay (« Corriger », pay_corrections): + or −, never an order */
+  kind: 'order' | 'salary' | 'correction' | 'profit' | 'adjust';
   task: PayTask;
   orderId: number | null;
   ref: string | null;
@@ -296,6 +297,10 @@ export interface PayRow {
   was?: string;
   /** an agency's row: the seller's store the order is in (its ids are that store's own) */
   store?: string | null;
+  /** an adjust row: the correction's id, why it was written and by whom (its `agent` stays null: never a store) */
+  correctionId?: number;
+  reason?: string;
+  by?: string | null;
 }
 
 const ITEMS = `(SELECT jsonb_agg(jsonb_build_object('p', i.product_id, 'v', i.variant_id, 'q', i.qty, 'u', i.unit_price, 'n', p.name) ORDER BY i.id)
@@ -520,6 +525,19 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
         rows.push({ kind: 'salary', task, orderId: null, ref: null, product: '', price: 0, qty: 0, ordered: 0, extra: 0, at: new Date(m).toISOString(), event: 'month', step: null, base: Math.round(tm.config!.monthly), upsell: 0, amount: Math.round(tm.config!.monthly), agent: null, plan: tm.name });
     }
   }
+  // « Corriger » (the owner, 11 Dec 2026: « the payment should be editable »): each correction written on this person's
+  // pay, a line of its own (+ or −) where it was put, never an order; an undone one (voided) never counts. Its job is the
+  // one he was paid for then (an agency's net profit groups it there), else his first.
+  for (const c of await db.query(
+    `SELECT c.id, c.at, c.amount, c.reason, u.name AS by_name FROM pay_corrections c LEFT JOIN profiles u ON u.id = c.created_by
+      WHERE c.profile_id = $1 AND c.voided_at IS NULL AND c.at >= $2 AND c.at < $3`,
+    [personId, F, T],
+  )) {
+    const at = Date.parse(iso(c.at));
+    const task: PayTask = PAY_TASKS.find((k) => tasks.has(k) && !!termAt(terms, k, at)) ?? terms[0]?.task ?? 'confirmation';
+    const amount = num(c.amount);
+    rows.push({ kind: 'adjust', task, orderId: null, ref: null, product: String(c.reason), price: 0, qty: 0, ordered: 0, extra: 0, at: iso(c.at), event: 'month', step: null, base: amount, upsell: 0, amount, agent: null, plan: '', correctionId: num(c.id), reason: String(c.reason), by: (c.by_name as string | null) ?? null });
+  }
   // an agency Directeur's share of the month before's net profit, on the 1st of each month once that month is over
   // (agencyprofit.ts; `now`: the caller's clock); never when the net profit itself is being counted (`profit: false`:
   // the team's pay, his salary in it, not his share)
@@ -592,6 +610,8 @@ export interface PayPeriodSum {
   upsells: number;
   /** deliveries paid before that stopped being « Livrée » in this period, taken back (a positive amount) */
   back: number;
+  /** the owner's corrections in this period (« Corriger »), + or −: already in `earned` */
+  corrected: number;
 }
 
 const sumRows = (rows: PayRow[], from: number, to: number) => {
@@ -604,6 +624,7 @@ const sumRows = (rows: PayRow[], from: number, to: number) => {
     orders: r.filter((x) => x.kind === 'order').length,
     upsells: r.reduce((s, x) => s + x.extra, 0),
     back: r.filter((x) => x.kind === 'correction').reduce((s, x) => s - x.amount, 0),
+    corrected: r.filter((x) => x.kind === 'adjust').reduce((s, x) => s + x.amount, 0),
   };
 };
 
@@ -616,7 +637,7 @@ export async function payLedger(db: Db, personId: number, now: number, override?
   const live = payments.filter((p) => p.status !== 'cancelled');
   const current = payPeriodAt(cal, now);
   if (!terms.length) {
-    return { cal, terms, start: null as string | null, paidUntil: null as string | null, ready: { periods: [] as PayPeriodSum[], total: 0 }, open: { from: new Date(current.from).toISOString(), to: new Date(current.to).toISOString(), earned: 0, acomptes: 0, net: 0, orders: 0, upsells: 0, back: 0 }, owed: 0, rows: [] as PayRow[], payments };
+    return { cal, terms, start: null as string | null, paidUntil: null as string | null, ready: { periods: [] as PayPeriodSum[], total: 0 }, open: { from: new Date(current.from).toISOString(), to: new Date(current.to).toISOString(), earned: 0, acomptes: 0, net: 0, orders: 0, upsells: 0, back: 0, corrected: 0 }, owed: 0, rows: [] as PayRow[], payments };
   }
   const start = Math.min(...terms.map((t) => t.at));
   const pays = live.filter((p) => p.kind === 'pay');
@@ -630,13 +651,13 @@ export async function payLedger(db: Db, personId: number, now: number, override?
     if (p.to > now || from >= p.to) continue;
     const s = sumRows(rows, from, p.to);
     const a = acompteIn(from, p.to);
-    periods.push({ from: new Date(from).toISOString(), to: new Date(p.to).toISOString(), earned: s.earned, acomptes: a, net: s.earned - a, orders: s.orders, upsells: s.upsells, back: s.back });
+    periods.push({ from: new Date(from).toISOString(), to: new Date(p.to).toISOString(), earned: s.earned, acomptes: a, net: s.earned - a, orders: s.orders, upsells: s.upsells, back: s.back, corrected: s.corrected });
   }
   const readyTotal = periods.reduce((s, p) => s + p.net, 0);
   const oFrom = Math.max(current.from, paidUntil);
   const os = sumRows(rows, oFrom, current.to);
   const oa = acompteIn(oFrom, current.to);
-  const open = { from: new Date(oFrom).toISOString(), to: new Date(current.to).toISOString(), earned: os.earned, acomptes: oa, net: os.earned - oa + Math.min(0, readyTotal), orders: os.orders, upsells: os.upsells, back: os.back };
+  const open = { from: new Date(oFrom).toISOString(), to: new Date(current.to).toISOString(), earned: os.earned, acomptes: oa, net: os.earned - oa + Math.min(0, readyTotal), orders: os.orders, upsells: os.upsells, back: os.back, corrected: os.corrected };
   return {
     cal,
     terms,
@@ -882,7 +903,37 @@ async function personView(ctx: Ctx, personId: number) {
     requests,
     /** the open period's orders (newest first) */
     rows: l.rows.filter((r) => Date.parse(r.at) >= Date.parse(l.open.from)).slice(0, 300),
+    /** the corrections written on his pay (« Corriger »), newest first: counting, undone, or in a pay already paid */
+    corrections: await correctionsOf(ctx.db, personId, l.paidUntil),
   };
+}
+
+/** A person's corrections (« Corriger », 11 Dec 2026), the 30 newest: what was to pay, what was set, why, who, when. */
+async function correctionsOf(db: Db, personId: number, paidUntil: string | null) {
+  const paid = paidUntil ? Date.parse(paidUntil) : -Infinity;
+  const rows = await db.query(
+    `SELECT c.*, u.name AS by_name, v.name AS voided_by_name FROM pay_corrections c
+       LEFT JOIN profiles u ON u.id = c.created_by LEFT JOIN profiles v ON v.id = c.voided_by
+      WHERE c.profile_id = $1 ORDER BY c.created_at DESC, c.id DESC LIMIT 30`,
+    [personId],
+  );
+  return rows.map((r: any) => ({
+    id: num(r.id),
+    at: iso(r.at),
+    amount: num(r.amount),
+    reason: String(r.reason),
+    part: (r.part === 'open' ? 'open' : 'ready') as 'ready' | 'open',
+    from: r.period_from ? iso(r.period_from) : null,
+    to: r.period_to ? iso(r.period_to) : null,
+    was: r.was === null || r.was === undefined ? null : num(r.was),
+    made: r.made === null || r.made === undefined ? null : num(r.made),
+    by: (r.by_name as string | null) ?? null,
+    createdAt: iso(r.created_at),
+    voidedAt: r.voided_at ? iso(r.voided_at) : null,
+    voidedBy: (r.voided_by_name as string | null) ?? null,
+    // inside a pay already paid: it stays as it is (never undone)
+    paid: Date.parse(iso(r.at)) < paid,
+  }));
 }
 
 // ---------------------------------------------------------------- giving plans
@@ -1342,7 +1393,7 @@ export const payProcs = {
       const shown = everyone.filter((p) => inTeam(p.id) && (!i.personId || p.id === i.personId));
       const terms = await termsOf(ctx.db, shown.map((p) => p.id));
       const OTHER = new Set<PayTask>(['depot', 'sav', 'reclamation', 'directeur', 'client_manager'] as PayTask[]);
-      type MonthRow = { id: number; name: string; teamId: string | null; team: string | null; lead: boolean; orders: number; confirmation: number; equipe: number; suivi: number; autres: number; salaire: number; part: number; upsell: number; total: number };
+      type MonthRow = { id: number; name: string; teamId: string | null; team: string | null; lead: boolean; orders: number; confirmation: number; equipe: number; suivi: number; autres: number; salaire: number; part: number; correction: number; upsell: number; total: number };
       const people: MonthRow[] = [];
       // the orders that paid someone this month, each once (an order pays its agent, his chef and its suivi)
       const paidOrders = new Set<string>();
@@ -1351,11 +1402,13 @@ export const payProcs = {
         const rows = list.length && to > from ? await payRows(ctx.db, p.id, list, from, to, { now }) : [];
         // not paid here this month (his plan began after it, or was taken back before its end) and no line: not listed
         if (!rows.length && !PAY_TASKS.some((task) => termAt(list, task, to - 1))) continue;
-        const sum = { confirmation: 0, equipe: 0, suivi: 0, autres: 0, salaire: 0, part: 0, upsell: 0 };
+        const sum = { confirmation: 0, equipe: 0, suivi: 0, autres: 0, salaire: 0, part: 0, correction: 0, upsell: 0 };
         const orders = new Set<string>();
         for (const r of rows) {
           if (r.kind === 'salary') sum.salaire += r.amount;
           else if (r.kind === 'profit') sum.part += r.amount;
+          // the owner's corrections (« Corriger »): a part of their own, in the total
+          else if (r.kind === 'adjust') sum.correction += r.amount;
           else {
             if (r.task === 'confirmation') sum.confirmation += r.amount;
             else if (r.task === 'superviseur') sum.equipe += r.amount;
@@ -1373,12 +1426,12 @@ export const payProcs = {
             }
           }
         }
-        const total = sum.confirmation + sum.equipe + sum.suivi + sum.autres + sum.salaire + sum.part;
+        const total = sum.confirmation + sum.equipe + sum.suivi + sum.autres + sum.salaire + sum.part + sum.correction;
         const t = teamOf.get(p.id) ?? null;
         people.push({ id: p.id, name: p.name, teamId: t, team: t ? (teamName.get(t) ?? null) : null, lead: !!t && teams.some((x) => x.id === t && x.managerId === p.id), orders: orders.size, ...sum, total });
       }
       people.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-      const keys = ['confirmation', 'equipe', 'suivi', 'autres', 'salaire', 'part', 'upsell', 'total'] as const;
+      const keys = ['confirmation', 'equipe', 'suivi', 'autres', 'salaire', 'part', 'correction', 'upsell', 'total'] as const;
       const totals = { ...(Object.fromEntries(keys.map((k) => [k, people.reduce((n, p) => n + p[k], 0)])) as Record<(typeof keys)[number], number>), orders: paidOrders.size };
       return {
         month: i.month,
@@ -1553,6 +1606,69 @@ export const payProcs = {
       });
     },
   ),
+
+  /**
+   * « Corriger » (the owner, 11 Dec 2026: « remove any payment for rayan make it 0 the payment should be editable »): sets
+   * the amount of a pay not paid yet — the pay ready (`ready`: what « Payer » would pay) or the period running (`open`) —
+   * with a reason. Nothing counted is changed: the difference is written as its own line (pay_corrections), with who, when
+   * and why, inside that pay (the last period ready, or now in the period running), so the month it belongs to shows it
+   * too. Under the same mark as pay.pay: never while this person is being paid.
+   */
+  'pay.correct': bossProc(
+    [],
+    z.object({ personId: Id, part: z.enum(['ready', 'open']), amount: z.number().int().min(0).max(10_000_000), reason: z.string().trim().min(2, 'Écrivez la raison de la correction').max(CAISSE_LIMITS.payNoteMax) }),
+    async (ctx, i) => {
+      await notHisOwn(ctx, i.personId);
+      const by = me(ctx);
+      return withActionLock(ctx.db, `pay:${i.personId}`, by, 'Un paiement de cette personne est en cours, réessayez', async () => {
+        const now = ctx.now();
+        const l = await payLedger(ctx.db, i.personId, now);
+        if (!l.terms.length) throw bad('Cette personne n’a pas de paie à corriger');
+        let at: number;
+        let from: string;
+        let to: string;
+        let was: number;
+        if (i.part === 'ready') {
+          if (!l.ready.periods.length) throw bad('Rien n’est prêt à payer pour cette personne : corrigez sa paie en cours');
+          const last = l.ready.periods[l.ready.periods.length - 1];
+          from = l.ready.periods[0].from;
+          to = last.to;
+          was = l.ready.total;
+          at = Date.parse(last.to) - 1;
+        } else {
+          from = l.open.from;
+          to = l.open.to;
+          was = l.open.earned;
+          // (a moment ago, inside the period: the month card reads up to now, never including it)
+          at = Math.min(Math.max(now - 1, Date.parse(l.open.from)), Date.parse(l.open.to) - 1);
+        }
+        const delta = i.amount - was;
+        if (delta === 0) throw bad(`C’est déjà ${i.amount} DA`);
+        const r = await ctx.db.query(
+          `INSERT INTO pay_corrections (profile_id, at, amount, reason, part, period_from, period_to, was, made, created_by, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+          [i.personId, new Date(at).toISOString(), delta, i.reason, i.part, from, to, was, i.amount, by, new Date(now).toISOString()],
+        );
+        return { id: num(r[0].id), was, amount: i.amount };
+      });
+    },
+  ),
+
+  /** Undoes a correction of a pay not paid yet: it stays written (voided, who and when), never counted again. */
+  'pay.correctUndo': bossProc([], z.object({ correctionId: Id }), async (ctx, i) => {
+    const c = (await ctx.db.query('SELECT * FROM pay_corrections WHERE id = $1', [i.correctionId]))[0];
+    if (!c || c.voided_at) throw notFound('Correction introuvable ou déjà annulée');
+    const pid = num(c.profile_id);
+    await notHisOwn(ctx, pid);
+    const by = me(ctx);
+    return withActionLock(ctx.db, `pay:${pid}`, by, 'Un paiement de cette personne est en cours, réessayez', async () => {
+      const paid = (await ctx.db.query(`SELECT max(period_to) AS t FROM pay_payments WHERE profile_id = $1 AND kind = 'pay' AND status <> 'cancelled'`, [pid]))[0]?.t;
+      if (paid && Date.parse(iso(c.at)) < Date.parse(iso(paid))) throw bad('Cette paie est déjà payée : sa correction reste');
+      const done = await ctx.db.query('UPDATE pay_corrections SET voided_at = $2, voided_by = $3 WHERE id = $1 AND voided_at IS NULL RETURNING id', [i.correctionId, new Date(ctx.now()).toISOString(), by]);
+      if (!done.length) throw notFound('Correction introuvable ou déjà annulée');
+      return { ok: true };
+    });
+  }),
 
   'pay.refuse': bossProc([], z.object({ requestId: Id, reason: z.string().trim().max(CAISSE_LIMITS.payNoteMax).optional() }), async (ctx, i) => {
     const r = (await ctx.db.query(`SELECT * FROM pay_requests WHERE id = $1 AND status = 'pending'`, [i.requestId]))[0];
