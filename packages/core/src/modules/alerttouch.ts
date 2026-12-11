@@ -87,3 +87,12 @@ export const swapperSql = (o: string) => `(SELECT coalesce(s.user_id, (SELECT l.
 export const savedSql = (o: string) => `(${relivreSql(o)} OR ${swappedInSql(o)})`;
 /** who saved it (« Sauvée par », the one paid): the one who pressed « Relivrer », else the one who made the swap */
 export const saverSql = (o: string) => `coalesce(${relivreurSql(o)}, CASE WHEN ${swappedInSql(o)} THEN ${swapperSql(o)} END)`;
+
+/**
+ * Its last alert was treated by the team — « Relivrer », « Modifier », « Annuler » (a person moved it out of « alert »)
+ * — and it is no alert again since: its agent manager and its suivi agent stay as they are, only the administrator
+ * changes them (the owner, 11 Dec 2026, « Alert treated »: the Suivi agent manager is paid on it, ordermanagers.ts).
+ */
+export const alertTreatedSql = (o: string) => `(${o}.follow_status IS DISTINCT FROM 'alert' AND EXISTS (SELECT 1 FROM order_events t
+   WHERE t.order_id = ${o}.id AND t.kind = 'follow_status' AND t.from_value = 'alert' AND t.to_value IS DISTINCT FROM 'alert' AND ${byPerson('t')}
+     AND t.at >= (SELECT max(a.at) FROM order_events a WHERE a.order_id = ${o}.id AND a.kind = 'follow_status' AND a.to_value = 'alert')))`;

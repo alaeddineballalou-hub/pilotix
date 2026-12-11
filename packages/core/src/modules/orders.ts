@@ -53,7 +53,7 @@ import { getPrefs } from './prefs';
 import { channelGuard, guardNote, type GuardMode } from './guard';
 import { activeDuplicate, activeDuplicateSql, duplicateMessage, notKeptBothSql, precedingDuplicate } from './orderduplicates';
 import { assignNow, getAssign } from './assign';
-import { boxesFor, managerPicks, managerTeam } from './ordermanagers';
+import { boxAtLock, boxesFor, confLocked, fixesLocked, managerPicks, managerTeam } from './ordermanagers';
 import { tellAgencyOrderStatus, tellDelegated } from './agencybell';
 import { type FollowMove, tellFollow, tellGiven, tellTaken } from './inbox';
 import { notifyContext, onConfChange, onFollowChange, onOrderCreated, sendInPreview } from './notify';
@@ -1033,6 +1033,9 @@ export async function createOrder(
   });
   // made already confirmed (by an agent): a « Risqué » customer is kept like « Confirmer quand même »
   if (!order.isExchange && (order.confStatus === 'confirmed' || order.confStatus === 'no_stock')) await recordRiskConfirms(ctx, [order.id], me, db);
+  // made already confirmed by its agent: his chef goes into its agent manager box now (ordermanagers.ts › boxAtLock)
+  if (db === ctx.db && !order.isExchange && order.agentId && (order.confStatus === 'confirmed' || order.confStatus === 'no_stock'))
+    await boxAtLock(ctx, [order.id], 'conf').catch((e) => console.error(`[agent manager] box of a new confirmed order: ${(e as Error)?.message ?? e}`));
   // an order that came by itself (the shop's site, a conversation of Pilot Message): the people who confirm
   // hear of it, in this boutique and in their other ones (a landing page says it itself)
   const byItself = !input.isExchange && !opts.landingId && (input.via === 'api' || !!opts.conversationId);
@@ -1862,6 +1865,9 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
   if (ghosts.length) await (await import('./dispatch')).cancelGhosts(ctx, ghosts);
   for (const id of cancelledForAgency) await tellAgencyOrderStatus(ctx, id, 'cancelled', me).catch(() => {});
   if (!undo) await recordRiskConfirms(ctx, fresh.filter((x) => changed.includes(x)), me);
+  // confirmed with nobody in its agent manager box: the chef it shows goes there now — the box is the pay, locked from
+  // here (the owner, 11 Dec 2026; ordermanagers.ts › boxAtLock)
+  if (!undo) await boxAtLock(ctx, fresh.filter((x) => changed.includes(x)), 'conf').catch((e) => console.error(`[agent manager] box at confirmation: ${(e as Error)?.message ?? e}`));
   await sendInPreview(ctx);
   ctx.emit({ type: 'orders', orderIds: changed });
   return { changed, noStock, blocked, autoCancelled, busyTried };
@@ -2158,6 +2164,12 @@ export async function setFollow(
   });
   // the bell: delivered, back, cancelled → the agent who confirmed it; an alert, a failed attempt → its Suivi agent
   await tellFollow(ctx, moves, opts.system ? null : me).catch(() => {});
+  // an alert a person treated (« Relivrer », « Modifier », « Annuler »…) with nobody in its Suivi box: the chef it shows
+  // goes there now — its suivi agent's, else this person's (the owner, 11 Dec 2026; ordermanagers.ts › boxAtLock)
+  if (!opts.system) {
+    const treated = moves.filter((m) => m.from === 'alert' && m.to !== 'alert').map((m) => m.id);
+    await boxAtLock(ctx, treated, 'follow', me).catch((e) => console.error(`[agent manager] box of a treated alert: ${(e as Error)?.message ?? e}`));
+  }
   // SAV ticket parcels: delivered → ticket Livré, returned (scanned at the depot) → ticket Annulé
   if (['delivered', 'exchanged', 'returned'].includes(input.status) && (await settleTickets(ctx.db, me))) ctx.emit({ type: 'sav' });
   // cancelled with its parcel at a courier: cancelled there too (or put on « À annuler à la main »)
@@ -3033,10 +3045,11 @@ export const ordersProcs = {
         if (tree && !inTree(cur.agent_id) && !inTree(cur.conf_manager_id)) throw forbidden(`${cur.ref} n’est pas à votre équipe : l’administrateur vous la donne d’abord`);
         // an agent never takes an order nobody has: his manager gives it (an agency's agent: his agency's chiefs)
         if (!manager && !cur.agent_id) throw forbidden('Votre manager vous donne les commandes');
-        // the agent of an order that left is the one paid for it: only the administrator changes it then
-        if (cur.shipped_at && !ctx.session.isAdmin) throw bad(`${cur.ref} est déjà partie : seul l’administrateur change son agent`);
         // « Envoyer comme nouvelle »: only an order still being confirmed (« En cours ») starts again from zero
         if (asNew && (!(CONF_TODO as string[]).includes(cur.conf_status) || cur.shipped_at)) throw bad(`${cur.ref} n’est plus en confirmation : elle ne peut pas repartir comme nouvelle`);
+        // the agent of an order confirmed (or gone) is the one paid for it: only the administrator changes it then (the
+        // owner, 11 Dec 2026: « once is confirmed or after that we cant », « Admin only »)
+        if (confLocked(cur) && !fixesLocked(ctx)) throw bad(`${cur.ref} est déjà confirmée : seul l’administrateur change son agent`);
         // the agent manager's box (the owner, 10 Dec 2026, rule 2): an agent outside its manager's team — or given an
         // order with nobody in the box — brings his own chef there; taken off (null), the order waits in its manager's box
         const box = boxFor ? boxFor(numOrNull(cur.conf_manager_id)) : numOrNull(cur.conf_manager_id);
@@ -3098,7 +3111,9 @@ export const ordersProcs = {
         if (numOrNull(cur.conf_agency_id) !== agency) throw forbidden('L’affectation est réservée à l’équipe qui gère la confirmation');
         const inTree = (x: unknown) => x != null && !!tree?.includes(num(x));
         if (tree && !inTree(cur.agent_id) && !inTree(cur.conf_manager_id)) throw forbidden(`${cur.ref} n’est pas à votre équipe : l’administrateur vous la donne d’abord`);
-        if (cur.shipped_at && !ctx.session.isAdmin) throw bad(`${cur.ref} est déjà partie : seul l’administrateur change son manager`);
+        // its agent manager is the one paid for it (the Superviseur plan): once confirmed (or gone), only the
+        // administrator changes it (the owner, 11 Dec 2026: « once is confirmed or after that we cant », « Admin only »)
+        if (confLocked(cur) && !fixesLocked(ctx)) throw bad(`${cur.ref} est déjà confirmée : seul l’administrateur change son agent manager`);
         const was = numOrNull(cur.conf_manager_id);
         const agent = numOrNull(cur.agent_id);
         // rule 1 (a manager is never kept as the agent: his older orders go into his box)

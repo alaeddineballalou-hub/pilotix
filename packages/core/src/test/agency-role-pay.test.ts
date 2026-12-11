@@ -118,14 +118,16 @@ test('pay jobs: one plan made for each open job, the Directeur, Client manager, 
     const there = async (s: Ctx, id: number) => Number((await s.db.query('SELECT id FROM profiles WHERE agency_id = $1 AND agency_profile_id = $2', [A, id]))[0]?.id ?? 0);
     const noraA = await there(sellers[0], nora.id);
     const savA = await there(sellers[0], sav.id);
-    assert.ok(noraA && savA, 'the agency people have a profile in the seller’s store');
+    const supA = await there(sellers[0], sup.id);
+    assert.ok(noraA && savA && supA, 'the agency people have a profile in the seller’s store');
 
     // orders: in store A, Nora confirms two, both delivered; one of them was an alert Leila (SAV) saved with « Relivrer »;
     // in store B, one order the agency confirmed, delivered
     const productIn = async (s: Ctx) => Number((await s.db.query("INSERT INTO products(name,sku,price) VALUES('Vélo','VELO',9000) RETURNING id"))[0].id);
-    const order = async (s: Ctx, product: number, agent: number | null) => {
+    // (Nora's went to Riad first, her agent manager: his box is his pay — the owner, 11 Dec 2026)
+    const order = async (s: Ctx, product: number, agent: number | null, box: number | null = null) => {
       const o = await rpc(s, 'orders.create', { customerName: 'Client', phone: `0661${String(++phoneN).padStart(6, '0')}`, wilayaId: 31, commune: 'Oran', items: [{ productId: product, variantId: null, qty: 1 }] });
-      await s.db.query("UPDATE orders SET conf_status='confirmed', confirmed_at=$2, agent_id=$3, conf_agency_id=$4, follow_agency_id=$4 WHERE id=$1", [o.id, new Date(clock - 4 * H).toISOString(), agent, A]);
+      await s.db.query("UPDATE orders SET conf_status='confirmed', confirmed_at=$2, agent_id=$3, conf_agency_id=$4, follow_agency_id=$4, conf_manager_id=$5 WHERE id=$1", [o.id, new Date(clock - 4 * H).toISOString(), agent, A, box]);
       return Number(o.id);
     };
     const deliver = async (s: Ctx, id: number, at: number) => {
@@ -134,8 +136,8 @@ test('pay jobs: one plan made for each open job, the Directeur, Client manager, 
     };
     const pA = await productIn(sellers[0]);
     const pB = await productIn(sellers[1]);
-    const o1 = await order(sellers[0], pA, noraA);
-    const o2 = await order(sellers[0], pA, noraA);
+    const o1 = await order(sellers[0], pA, noraA, supA);
+    const o2 = await order(sellers[0], pA, noraA, supA);
     const o3 = await order(sellers[1], pB, null);
     await sellers[0].db.query("INSERT INTO order_events (order_id, at, kind, to_value) VALUES ($1, $2, 'follow_status', 'alert')", [o2, new Date(clock - 3 * H).toISOString()]);
     await sellers[0].db.query("INSERT INTO order_events (order_id, at, user_id, kind, from_value, to_value) VALUES ($1, $2, $3, 'follow_status', 'alert', 'shipped')", [o2, new Date(clock - 2 * H).toISOString(), savA]);
@@ -151,7 +153,7 @@ test('pay jobs: one plan made for each open job, the Directeur, Client manager, 
     assert.deepEqual(await earned(dir.id), [['directeur', 'o', 10], ['directeur', 'o', 10], ['directeur', 'o', 10]]);
     // Client manager: his client's only (store A: 2 × 20)
     assert.deepEqual(await earned(cm.id), [['client_manager', 'o', 20], ['client_manager', 'o', 20]]);
-    // Superviseur: his team's (Nora's 2 × 30)
+    // Superviseur: the orders in his agent manager box (Nora's 2 × 30)
     assert.deepEqual(await earned(sup.id), [['superviseur', 'o', 30], ['superviseur', 'o', 30]]);
     // SAV: the one he saved (40), never the other
     assert.deepEqual(await earned(sav.id), [['sav', 'o', 40]]);

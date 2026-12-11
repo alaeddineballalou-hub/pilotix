@@ -35,12 +35,15 @@ export async function writeSwap(tx: Db, A: any, B: any, w: SwapWrite) {
   if (B.follow_status === 'to_prepare') await releasePicked(tx, num(B.id));
   // The parcel (and its stock, already out of the depot) goes to B: no new stock out for B, no return for A. B is
   // followed like any parcel on the road: by its own suivi agent, else by the one who followed A (the same team)
-  const fAgent = numOrNull(B.follow_agent_id) ?? (numOrNull(A.follow_agency_id) === numOrNull(B.follow_agency_id) ? numOrNull(A.follow_agent_id) : null);
+  const sameSide = numOrNull(A.follow_agency_id) === numOrNull(B.follow_agency_id);
+  const fAgent = numOrNull(B.follow_agent_id) ?? (sameSide ? numOrNull(A.follow_agent_id) : null);
+  // and its Suivi agent manager, A's when B has none (the owner, 11 Dec 2026: the box is the pay — a swap saves B)
+  const fManager = numOrNull(B.follow_manager_id) ?? (sameSide ? numOrNull(A.follow_manager_id) : null);
   await tx.query(
     `UPDATE orders SET company_id=$2, delivery_cost=$3, tracking=$4, ext_id=$5, label_url=$6, ext_status=NULL, ext_status_at=NULL, ext_swap_ok=NULL, taken_at=NULL,
        warehouse_id=COALESCE($7, warehouse_id), livreur_id=$8, follow_status='out_for_delivery', sub_status='livraison_swappe',
-       prepared_at=COALESCE(prepared_at, $9::timestamptz), shipped_at=$9::timestamptz, follow_agent_id=$10, updated_at=now(), version=version+1 WHERE id=$1`,
-    [B.id, A.company_id, num(A.delivery_cost) || num(B.delivery_cost), sent?.tracking ?? A.tracking, sent?.parcelExtId ?? A.ext_id, sent ? null : A.label_url, A.warehouse_id, A.livreur_id, w.nowIso, fAgent],
+       prepared_at=COALESCE(prepared_at, $9::timestamptz), shipped_at=$9::timestamptz, follow_agent_id=$10, follow_manager_id=$11, updated_at=now(), version=version+1 WHERE id=$1`,
+    [B.id, A.company_id, num(A.delivery_cost) || num(B.delivery_cost), sent?.tracking ?? A.tracking, sent?.parcelExtId ?? A.ext_id, sent ? null : A.label_url, A.warehouse_id, A.livreur_id, w.nowIso, fAgent, fManager],
   );
   await tx.query(
     `UPDATE orders SET follow_status='cancelled', sub_status='annule_swappe', tracking=NULL, ext_id=NULL, label_url=NULL, ext_status=NULL, ext_status_at=NULL, ext_swap_ok=NULL, taken_at=NULL,

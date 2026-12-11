@@ -13,7 +13,7 @@ import { tellDelegated } from './agencybell';
 import { cancelParcel, swapFees } from './delivery';
 import { addEvent, FollowInput, getOrder, listOrders, ListInput, REORDER_CODE_RE, reorderHash, reorderLinkOrder, setFollow, teamMembers, withClientScores } from './orders';
 import { agencyLead, agencyOf, agencyRowSql, andSql, chefTree, ownAlertCtx, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
-import { boxesFor, managerPicks, managerTeam, withFollowManagers } from './ordermanagers';
+import { boxAtLock, boxesFor, fixesLocked, managerPicks, managerTeam, withFollowManagers } from './ordermanagers';
 import { findOrders } from './sav';
 import { SWAP_FROM, writeSwap } from './swapwrite';
 import { applyTrust, DRIVER_CLAIMS } from './trust';
@@ -21,7 +21,7 @@ import { KINDS } from '../couriers/kinds';
 import { type CommuneName, intl, matchCommune } from '../couriers/util';
 import { demoClaimFound, demoClaimState } from '../couriers/demo';
 import { SUB_ERREUR, SUB_MODIFIED } from '../couriers/alertstart';
-import { actedAtSql, relivreSql, saverSql, savedSql, swapFromSql } from './alerttouch';
+import { actedAtSql, alertTreatedSql, relivreSql, saverSql, savedSql, swapFromSql } from './alerttouch';
 import { tellGiven, tellTaken } from './inbox';
 import type { ClaimCategory, ClaimFound, ClaimMessage, ClaimSent, ClaimState, ParcelInfo, SwapSent, TrackItem } from '../couriers/types';
 import type { CourierKind } from '@pilotix/shared';
@@ -1052,6 +1052,8 @@ export async function swapParcel(ctx: Ctx, fromId: number, toId: number, note?: 
         swapFee,
       };
     });
+    // the swap saves B: nobody in its Suivi box (neither had one), the chef it shows goes there (ordermanagers.ts)
+    await boxAtLock(ctx, [toId], 'follow', me).catch((e) => console.error(`[agent manager] box of a swapped order: ${(e as Error)?.message ?? e}`));
     ctx.emit({ type: 'orders' });
     return res;
   });
@@ -2821,9 +2823,12 @@ export const suiviProcs = {
     const taken = new Map<number, { id: number; to: number | null }[]>();
     await ctx.db.tx(async (tx) => {
       for (const oid of ids) {
-        const cur = (await tx.query('SELECT ref, follow_agent_id, follow_manager_id, follow_agency_id FROM orders WHERE id = $1 FOR UPDATE', [oid]))[0];
+        const cur = (await tx.query(`SELECT o.ref, o.follow_agent_id, o.follow_manager_id, o.follow_agency_id, ${alertTreatedSql('o')} AS treated FROM orders o WHERE o.id = $1 FOR UPDATE`, [oid]))[0];
         if (!cur) continue;
         if (numOrNull(cur.follow_agency_id) !== agency) throw forbidden('L’affectation est réservée à l’équipe qui gère le suivi');
+        // its agent manager is paid on it: once its alert is treated, only the administrator changes him (the owner,
+        // 11 Dec 2026, « Alert treated », « Admin only »)
+        if (cur.treated && !fixesLocked(ctx)) throw bad(`${cur.ref} : son alerte est déjà traitée, seul l’administrateur change son agent manager`);
         const was = numOrNull(cur.follow_manager_id);
         const agent = numOrNull(cur.follow_agent_id);
         // rule 1 (a manager is never kept as the agent: his older alerts go into his box)
@@ -2865,7 +2870,7 @@ export const suiviProcs = {
     const boxFor = agentId !== null ? await boxesFor(ctx, ids, agentId, 'follow_manager_id') : null;
     await ctx.db.tx(async (tx) => {
       for (const oid of ids) {
-        const cur = (await tx.query('SELECT ref, follow_agent_id, follow_manager_id, follow_agency_id FROM orders WHERE id = $1 FOR UPDATE', [oid]))[0];
+        const cur = (await tx.query(`SELECT o.ref, o.follow_agent_id, o.follow_manager_id, o.follow_agency_id, ${alertTreatedSql('o')} AS treated FROM orders o WHERE o.id = $1 FOR UPDATE`, [oid]))[0];
         if (!cur) continue;
         const side = numOrNull(cur.follow_agency_id);
         if (side !== agency) {
@@ -2881,6 +2886,9 @@ export const suiviProcs = {
         }
         const was = numOrNull(cur.follow_agent_id);
         if (was === agentId) continue;
+        // once its alert is treated, its suivi agent and its agent manager stay (the owner, 11 Dec 2026, « Alert
+        // treated », « Admin only »)
+        if (cur.treated && !fixesLocked(ctx)) throw bad(`${cur.ref} : son alerte est déjà traitée, seul l’administrateur change son agent suivi`);
         // the agent manager's box (the owner, 10 Dec 2026, rule 2): an agent outside its manager's team — or given an
         // alert with nobody in the box — brings his own chef there; taken off, the alert waits in its manager's box
         const box = boxFor ? boxFor(numOrNull(cur.follow_manager_id)) : numOrNull(cur.follow_manager_id);

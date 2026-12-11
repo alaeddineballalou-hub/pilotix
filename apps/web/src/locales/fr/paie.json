@@ -94,7 +94,7 @@
     "per": {
       "confirmation": "Pour chaque commande que tu confirmes et qui est livrée, selon le prix du produit (sans la livraison) :",
       "confirmationConfirmed": "Pour chaque commande que tu confirmes, selon le prix du produit (sans la livraison) :",
-      "superviseur": "Pour chaque commande livrée de ton équipe (pas les tiennes : elles comptent dans tes autres plans), selon le prix du produit :",
+      "superviseur": "Pour chaque commande livrée dont tu es l’agent manager (les tiennes aussi, en plus de tes autres plans), selon le prix du produit :",
       "suivi": "Pour chaque colis que tu suis et qui est livré :",
       "depot": "Pour chaque colis que tu prépares (la première fois) :"
     },

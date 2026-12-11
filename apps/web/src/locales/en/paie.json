@@ -94,7 +94,7 @@
     "per": {
       "confirmation": "For each order you confirm that gets delivered, by the product price (without delivery):",
       "confirmationConfirmed": "For each order you confirm, by the product price (without delivery):",
-      "superviseur": "For each delivered order of your team (not yours: they count in your other plans), by the product price:",
+      "superviseur": "For each delivered order you are the agent manager of (yours too, on top of your other plans), by the product price:",
       "suivi": "For each parcel you follow that gets delivered:",
       "depot": "For each parcel you prepare (the first time):"
     },

@@ -1,7 +1,7 @@
 // Agent pay (a seller's boutique): Caisse › Paie for the owner, Ma caisse for each agent.
-//   - Each person has one plan per job they do (confirmation, suivi, superviseur = his team's delivered orders, his own
-//     included, dépôt = each order he prepares first). A plan is copied when it is given (pay_plan_terms): editing the plan
-//     later never changes past pay. The first plan of a job counts from the start of the current pay period (the periods
+//   - Each person has one plan per job they do (confirmation, suivi, superviseur = the orders in his agent manager box,
+//     his own work included — from 1 Dec 2026; before, his team's —, dépôt = each order he prepares first). A plan is
+//     copied when it is given (pay_plan_terms): editing the plan later never changes past pay. The first plan of a job counts from the start of the current pay period (the periods
 //     before were paid the old way). Nobody may stay without a plan: the owner sees a red alert (Co-Pilot, Caisse › Paie).
 //   - An order earns under the plan in force at its event (delivered; confirmed for a plan paid at confirmation; prepared
 //     for the dépôt). The upsell is real only when more articles are delivered than the customer first ordered (services
@@ -28,6 +28,7 @@ import { hadAlertSql, savedSql, saverSql, swappedInSql } from './alerttouch';
 import { jobSetup } from './agencyjobs';
 import { keepPaidNets, profitRows } from './agencyprofit';
 import { underOf } from './teamtree';
+import { MANAGER_BOX_FROM } from './ordermanagers';
 
 const STAFF = PAID_STAFF;
 export const PAY_CALENDAR_KEY = 'payCalendar';
@@ -347,56 +348,76 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     rows.push({ ...r, kind: 'correction', at: iso(o.stopped_at), was, base: -r.base, upsell: -r.upsell, amount: -r.amount, extra: 0 });
   };
 
-  // confirmation (his own orders) and team leader (his team's orders): at delivery, or at confirmation for such a plan
+  // confirmation (his own orders) and the agent manager (the Superviseur plan): at delivery, or at confirmation for such
+  // a plan. The Superviseur (the owner, 11 Dec 2026: « he get paid on all orders that he is agent manager on it on
+  // superviseur plan », « Both plans »): from MANAGER_BOX_FROM the orders in his agent manager box — or in the box of a
+  // chef under him (a Manager is paid on the whole tree, 8 Dec 2026) — his own work included; an order with an empty box
+  // that he did himself is his (he holds it as its chef). Before that moment: his team's orders, as they were paid then.
+  const BOX = Date.parse(MANAGER_BOX_FROM);
   const sources = agencySpace ? await sourcesOf(db, personId, tasks.has('directeur') || tasks.has('superviseur')) : [{ db, ids: [personId], agency: null, store: null } as Source];
   for (const src of sources) {
   services = src.db === db ? services : await servicesOf(src.db);
   store = src.store;
   for (const task of ['confirmation', 'superviseur'] as const) {
     if (!tasks.has(task) || (task === 'confirmation' && !src.ids.length)) continue;
-    // an agency's Superviseur: his team's orders in this seller's store (9 Dec 2026; before, only his salary); a manager's
-    // team never holds himself (teamUnder)
-    const who = task === 'confirmation' ? src.ids : await teamIn(src, await teamUnder(db, personId));
-    if (!who.length) continue;
+    // an agency's Superviseur: in this seller's store (9 Dec 2026; before, only his salary). `who`: his team, never
+    // himself (teamUnder, the rule before MANAGER_BOX_FROM); `boxes`: his accounts here and the chefs under him
+    const sup = task === 'superviseur';
+    const who = sup ? await teamIn(src, await teamUnder(db, personId)) : src.ids;
+    const self = sup ? src.ids : [];
+    const boxes = sup ? [...new Set([...src.ids, ...who])] : [];
+    if (!who.length && !boxes.length) continue;
+    /** the order pays him for an event at `at` (his Confirmation plan: every order he confirmed) */
+    const his = (o: any, at: number) =>
+      !sup || (at >= BOX ? (o.conf_manager_id == null ? self.includes(num(o.agent_id)) : boxes.includes(num(o.conf_manager_id))) : who.includes(num(o.agent_id)));
     const os = await src.db.query(
-      `SELECT o.id, o.ref, o.agent_id, o.confirmed_at, o.delivered_at, o.follow_status, o.orig_items, o.upsell_value, ${ITEMS}
+      `SELECT o.id, o.ref, o.agent_id, o.conf_manager_id, o.confirmed_at, o.delivered_at, o.follow_status, o.orig_items, o.upsell_value, ${ITEMS}
          FROM sales o
-        WHERE o.agent_id = ANY($1) AND ($5::bigint IS NULL OR o.conf_agency_id = $5) AND NOT o.no_conf_pay
+        WHERE (o.agent_id = ANY($1::bigint[]) OR o.conf_manager_id = ANY($6::bigint[])) AND ($5::bigint IS NULL OR o.conf_agency_id = $5) AND NOT o.no_conf_pay
           AND ((o.follow_status = ANY($4) AND o.delivered_at >= $2 AND o.delivered_at < $3) OR (o.confirmed_at >= $2 AND o.confirmed_at < $3))`,
-      [who, F, T, PAID, src.agency],
+      [[...who, ...self], F, T, PAID, src.agency, boxes],
     );
     for (const o of os) {
-      const agent = task === 'superviseur' ? (names.get(num(o.agent_id)) ?? null) : null;
+      const agent = sup ? (names.get(num(o.agent_id)) ?? null) : null;
       const del = o.delivered_at && PAID.includes(o.follow_status) ? Date.parse(iso(o.delivered_at)) : null;
       const conf = o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null;
-      if (del !== null && del >= from && del < to) {
+      if (del !== null && del >= from && del < to && his(o, del)) {
         const tm = termAt(terms, task, del);
         if (tm) push(task, tm, o, 'delivered', iso(o.delivered_at), tm.config!.trigger === 'delivered', true, agent);
       }
-      if (conf !== null && conf >= from && conf < to) {
+      if (conf !== null && conf >= from && conf < to && his(o, conf)) {
         const tm = termAt(terms, task, conf);
         if (tm && tm.config!.trigger === 'confirmed') push(task, tm, o, 'confirmed', iso(o.confirmed_at), true, false, agent);
       }
     }
-    // (its delivery paid the confirmation, or only the upsell for a plan paid at confirmation)
+    // (its delivery paid the confirmation, or only the upsell for a plan paid at confirmation; the Superviseur: by the
+    // rule of the moment it had been delivered)
     const back = await src.db.query(
-      `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.agent_id, o.orig_items, o.upsell_value, ${ITEMS}
+      `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.agent_id, o.conf_manager_id, o.orig_items, o.upsell_value, ${ITEMS}
          FROM pay_takebacks m JOIN sales o ON o.id = m.order_id
-        WHERE o.agent_id = ANY($1) AND ($4::bigint IS NULL OR o.conf_agency_id = $4) AND NOT o.no_conf_pay AND m.at >= $2 AND m.at < $3`,
-      [who, F, T, src.agency],
+        WHERE (o.agent_id = ANY($1::bigint[]) OR o.conf_manager_id = ANY($5::bigint[])) AND ($4::bigint IS NULL OR o.conf_agency_id = $4) AND NOT o.no_conf_pay AND m.at >= $2 AND m.at < $3`,
+      [[...who, ...self], F, T, src.agency, boxes],
     );
-    for (const o of back) await takeBack(task, o, true, task === 'superviseur' ? (names.get(num(o.agent_id)) ?? null) : null);
-    if (task !== 'superviseur') continue;
-    // and his team's suivi: each « Commande sauvée » one of them saved (« Relivrer » on its last alert, or a swap), once
-    // per order — one his team confirmed is counted above, never twice (the owner, 10 Dec 2026, choice 1: « once per
-    // delivered order his team confirmed or saved »). Paid at delivery, without upsell (an upsell is the confirmation's).
-    const counted = (a: string) => `NOT COALESCE(o.agent_id = ANY($1) AND (${a}::bigint IS NULL OR o.conf_agency_id = ${a}) AND NOT o.no_conf_pay, false)`;
+    for (const o of back) if (his(o, Date.parse(iso(o.was)))) await takeBack(task, o, true, sup ? (names.get(num(o.agent_id)) ?? null) : null);
+    if (!sup) continue;
+    // and the saved alerts (« Relivrer » on its last alert, or a swap), once per order — one counted above, never twice
+    // (the owner, 10 Dec 2026, choice 1: « once per delivered order his team confirmed or saved »): from
+    // MANAGER_BOX_FROM those in his Suivi box (or saved by himself with nobody in it), before it those one of his team
+    // saved. Paid at delivery, without upsell (an upsell is the confirmation's).
+    /** SQL: the order paid him above (its delivery from MANAGER_BOX_FROM: by its Confirmation box) */
+    const confHis = (agency: string, mine: string, box: string) =>
+      `COALESCE((CASE WHEN o.conf_manager_id IS NULL THEN o.agent_id = ANY(${mine}::bigint[]) ELSE o.conf_manager_id = ANY(${box}::bigint[]) END) AND (${agency}::bigint IS NULL OR o.conf_agency_id = ${agency}) AND NOT o.no_conf_pay, false)`;
+    /** SQL: the order paid him above (before MANAGER_BOX_FROM: confirmed by his team) */
+    const teamHis = (agency: string) => `COALESCE(o.agent_id = ANY($1::bigint[]) AND (${agency}::bigint IS NULL OR o.conf_agency_id = ${agency}) AND NOT o.no_conf_pay, false)`;
     const saved = await src.db.query(
       `SELECT o.id, o.ref, o.delivered_at, o.orig_items, ${saverSql('o')} AS saver, ${ITEMS}
          FROM sales o
         WHERE o.follow_status = ANY($4) AND o.delivered_at >= $2 AND o.delivered_at < $3 AND o.delivered_at >= $5::timestamptz
-          AND ($6::bigint IS NULL OR o.follow_agency_id = $6) AND ${savedSql('o')} AND ${saverSql('o')} = ANY($1) AND ${counted('$6')}`,
-      [who, F, T, PAID, ALERT_PAY_FROM, src.agency],
+          AND ($6::bigint IS NULL OR o.follow_agency_id = $6) AND ${savedSql('o')}
+          AND (CASE WHEN o.delivered_at >= $9::timestamptz
+                 THEN (CASE WHEN o.follow_manager_id IS NULL THEN ${saverSql('o')} = ANY($7::bigint[]) ELSE o.follow_manager_id = ANY($8::bigint[]) END) AND NOT ${confHis('$6', '$7', '$8')}
+                 ELSE ${saverSql('o')} = ANY($1::bigint[]) AND NOT ${teamHis('$6')} END)`,
+      [who, F, T, PAID, ALERT_PAY_FROM, src.agency, self, boxes, MANAGER_BOX_FROM],
     );
     for (const o of saved) {
       const tm = termAt(terms, 'superviseur', Date.parse(iso(o.delivered_at)));
@@ -405,9 +426,12 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     const savedBack = await src.db.query(
       `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.orig_items, ${ITEMS}
          FROM pay_takebacks m JOIN sales o ON o.id = m.order_id
-        WHERE m.suivi_by = ANY($1) AND m.at >= $2 AND m.at < $3 AND m.delivered_at >= $4::timestamptz AND ${savedSql('o')}
-          AND ($5::bigint IS NULL OR o.follow_agency_id = $5) AND ${counted('$5')}`,
-      [who, F, T, ALERT_PAY_FROM, src.agency],
+        WHERE m.at >= $2 AND m.at < $3 AND m.delivered_at >= $4::timestamptz AND ${savedSql('o')}
+          AND ($5::bigint IS NULL OR o.follow_agency_id = $5)
+          AND (CASE WHEN m.delivered_at >= $8::timestamptz
+                 THEN (CASE WHEN o.follow_manager_id IS NULL THEN m.suivi_by = ANY($6::bigint[]) ELSE o.follow_manager_id = ANY($7::bigint[]) END) AND NOT ${confHis('$5', '$6', '$7')}
+                 ELSE m.suivi_by = ANY($1::bigint[]) AND NOT ${teamHis('$5')} END)`,
+      [who, F, T, ALERT_PAY_FROM, src.agency, self, boxes, MANAGER_BOX_FROM],
     );
     for (const o of savedBack) await takeBack('superviseur', o, false, null);
   }
@@ -662,7 +686,15 @@ async function coming(db: Db, personId: number, terms: PayTerm[], now: number) {
     const os =
       task === 'suivi'
         ? await src.db.query(`SELECT o.id, o.orig_items, ${ITEMS} FROM sales o WHERE o.follow_agent_id = ANY($1) AND ($2::bigint IS NULL OR o.follow_agency_id = $2) AND o.conf_status = 'confirmed' AND ${road}`, [src.ids, src.agency])
-        : await src.db.query(`SELECT o.id, o.orig_items, ${ITEMS} FROM sales o WHERE o.agent_id = ANY($1) AND ($2::bigint IS NULL OR o.conf_agency_id = $2) AND o.conf_status = 'confirmed' AND NOT o.no_conf_pay AND ${road}`, [task === 'confirmation' ? src.ids : await teamIn(src, await teamUnder(db, personId)), src.agency]);
+        : task === 'confirmation'
+          ? await src.db.query(`SELECT o.id, o.orig_items, ${ITEMS} FROM sales o WHERE o.agent_id = ANY($1) AND ($2::bigint IS NULL OR o.conf_agency_id = $2) AND o.conf_status = 'confirmed' AND NOT o.no_conf_pay AND ${road}`, [src.ids, src.agency])
+          : // the agent manager: the orders in his box or a chef's under him (an empty box: his own work), as payRows
+            await src.db.query(
+              `SELECT o.id, o.orig_items, ${ITEMS} FROM sales o
+                WHERE (CASE WHEN o.conf_manager_id IS NULL THEN o.agent_id = ANY($1::bigint[]) ELSE o.conf_manager_id = ANY($3::bigint[]) END)
+                  AND ($2::bigint IS NULL OR o.conf_agency_id = $2) AND o.conf_status = 'confirmed' AND NOT o.no_conf_pay AND ${road}`,
+              [src.ids, src.agency, [...new Set([...src.ids, ...(await teamIn(src, await teamUnder(db, personId)))])]],
+            );
     for (const o of os) {
       const s = payOrderShape(o.items, o.orig_items, services);
       const { fee } = planFee(tm.config!, s.price);
