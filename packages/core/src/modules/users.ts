@@ -334,8 +334,8 @@ export const usersProcs = {
       const scrap = await hashPassword(globalThis.crypto.randomUUID() + globalThis.crypto.randomUUID());
       await ctx.db.query(
         `UPDATE profiles SET name = 'Compte supprimé', email = 'deleted-' || id || '@pilotix.invalid', phone = NULL, avatar = NULL,
-           password_hash = $2, active = false, token_version = token_version + 1 WHERE id = $1`,
-        [me, scrap],
+           password_hash = $2, active = false, token_version = token_version + 1, left_at = CASE WHEN active THEN $3::timestamptz ELSE left_at END WHERE id = $1`,
+        [me, scrap, new Date(ctx.now()).toISOString()],
       );
       return { ok: true };
     }

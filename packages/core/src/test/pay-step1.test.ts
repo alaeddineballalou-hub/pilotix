@@ -209,6 +209,15 @@ test('a plan on a job he no longer does shows and stops; someone turned off earn
     assert.equal(await s.line(yanis), undefined);
     const h = (await rpc('pay.history', { personId: yanis })).items as any[];
     assert.deepEqual([h[0].reason, h[0].name, h[0].since, h[0].by], ['stop', 'Plan retiré', alg('2026-12-01'), 'Ala Owner']);
+
+    // archived (Utilisateurs › Archiver) also writes the day he left; an already turned-off person keeps his
+    const karim = await s.person('Karim', ['suivi'], [{ task: 'suivi', planId: five.id }]);
+    await rpc('archive.set', { kind: 'users', ids: [karim], archived: true });
+    const gone = (await db.query('SELECT left_at FROM profiles WHERE id = $1', [karim]))[0].left_at;
+    assert.equal(new Date(gone).toISOString(), new Date(s.clock.now).toISOString());
+    s.clock.now += 86_400_000;
+    await rpc('archive.set', { kind: 'users', ids: [yanis], archived: true });
+    assert.equal((await db.query('SELECT left_at FROM profiles WHERE id = $1', [yanis]))[0].left_at, null, 'turned off earlier: still unknown');
   } finally {
     await s.pg.close();
   }

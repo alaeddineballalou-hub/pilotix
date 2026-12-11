@@ -434,7 +434,8 @@ export async function archiveSet(ctx: Ctx, kind: ArchiveKind, ids: number[], arc
           [ok],
         );
         if (money.length) throw bad(`Il reste de l’argent dans la caisse de ${money.map((m: any) => m.name).join(', ')} : transférez-le d’abord vers une autre caisse (Caisse › Transférer).`);
-        await ctx.db.query('UPDATE profiles SET archived_at = now(), active = false, token_version = token_version + 1 WHERE id = ANY($1)', [ok]);
+        // the day he left (Paie step 1): no salary for a month that starts after it (pay.ts › payRows)
+        await ctx.db.query('UPDATE profiles SET archived_at = now(), active = false, token_version = token_version + 1, left_at = CASE WHEN active THEN $2::timestamptz ELSE left_at END WHERE id = ANY($1)', [ok, new Date(ctx.now()).toISOString()]);
         for (const w of was) if (w.active) await releaseWork(ctx, num(w.id), false, [], (w.roles ?? []) as Role[]);
       }
       else await ctx.db.query(`UPDATE ${TABLE[kind]} SET archived_at = now(), active = false WHERE id = ANY($1)`, [ok]);
