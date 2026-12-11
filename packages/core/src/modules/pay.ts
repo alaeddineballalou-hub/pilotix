@@ -1135,6 +1135,8 @@ export async function payPlansOnSave(
   const terms = p.personId ? ((await termsOf(ctx.db, [p.personId])).get(p.personId) ?? []) : [];
   const given = new Map((p.plans ?? []).filter((x) => allowed.includes(x.task)).map((x) => [x.task, x.planId]));
   for (const [task, planId] of given) {
+    // his plan, unchanged: kept even when archived since (a plan only people who left had can be archived, 11 Dec 2026)
+    if (termAt(terms, task, now)?.planId === planId) continue;
     const c = choices.find((x) => x.id === planId);
     if (!c || c.task !== task) throw bad('Plan de paie introuvable, archivé ou fait pour un autre travail');
   }
@@ -1654,7 +1656,10 @@ export const payProcs = {
     },
   ),
 
-  /** Undoes a correction of a pay not paid yet: it stays written (voided, who and when), never counted again. */
+  /**
+   * Undoes a correction of a pay not paid yet: it stays written (voided, who and when), never counted again. Only the
+   * newest one still counting (independent review, 11 Dec 2026: undoing an older one left a total nobody typed).
+   */
   'pay.correctUndo': bossProc([], z.object({ correctionId: Id }), async (ctx, i) => {
     const c = (await ctx.db.query('SELECT * FROM pay_corrections WHERE id = $1', [i.correctionId]))[0];
     if (!c || c.voided_at) throw notFound('Correction introuvable ou déjà annulée');
@@ -1664,6 +1669,8 @@ export const payProcs = {
     return withActionLock(ctx.db, `pay:${pid}`, by, 'Un paiement de cette personne est en cours, réessayez', async () => {
       const paid = (await ctx.db.query(`SELECT max(period_to) AS t FROM pay_payments WHERE profile_id = $1 AND kind = 'pay' AND status <> 'cancelled'`, [pid]))[0]?.t;
       if (paid && Date.parse(iso(c.at)) < Date.parse(iso(paid))) throw bad('Cette paie est déjà payée : sa correction reste');
+      if ((await ctx.db.query('SELECT 1 FROM pay_corrections WHERE profile_id = $1 AND voided_at IS NULL AND id > $2 LIMIT 1', [pid, i.correctionId])).length)
+        throw bad('Annulez d’abord la correction la plus récente');
       const done = await ctx.db.query('UPDATE pay_corrections SET voided_at = $2, voided_by = $3 WHERE id = $1 AND voided_at IS NULL RETURNING id', [i.correctionId, new Date(ctx.now()).toISOString(), by]);
       if (!done.length) throw notFound('Correction introuvable ou déjà annulée');
       return { ok: true };

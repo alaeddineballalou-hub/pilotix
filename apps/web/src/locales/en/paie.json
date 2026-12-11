@@ -346,7 +346,8 @@
     "zero_one": "{{count}} person at 0 DA hidden",
     "zero_other": "{{count}} people at 0 DA hidden",
     "zeroShow": "Show",
-    "zeroHide": "Hide"
+    "zeroHide": "Hide",
+    "allZero": "Nobody has money to receive for now."
   },
   "noPlanAlert": {
     "title_one": "{{count}} person without a pay plan",
@@ -535,7 +536,7 @@
     "open": "Pay running",
     "paid": "paid",
     "undo": "Undo",
-    "undoAsk": "Undo this correction ({{v}})? The pay goes back to {{was}}.",
+    "undoAsk": "Undo this correction ({{v}})? It will no longer count in the pay.",
     "undone": "Correction undone",
     "voided": "Undone by {{by}} · {{d}}"
   },

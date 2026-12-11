@@ -114,11 +114,14 @@ test('« Corriger »: the pay is paid with the corrected amount, the period runn
     assert.deepEqual(await s.money(sofia), [200, 100]);
 
     // the pay ready: 200 → 150
-    await rpc('pay.correct', { personId: sofia, part: 'ready', amount: 150, reason: 'Une commande comptée deux fois' });
+    const first = await rpc('pay.correct', { personId: sofia, part: 'ready', amount: 150, reason: 'Une commande comptée deux fois' });
     assert.deepEqual(await s.money(sofia), [150, 100]);
     // the period running: 100 → 250 (a line of +150, now, never an order)
     await rpc('pay.correct', { personId: sofia, part: 'open', amount: 250, reason: 'Prime de fin d’année' });
     assert.deepEqual(await s.money(sofia), [150, 250]);
+    // only the newest one can be undone (independent review: undoing an older one left a total nobody typed)
+    await assert.rejects(rpc('pay.correctUndo', { correctionId: first.id }), /la plus récente/);
+    assert.deepEqual(await s.money(sofia), [150, 250], 'nothing undone');
     const rows = (await rpc('pay.rows', { personId: sofia, from: alg('2026-11-01'), to: alg('2027-01-08') })) as any[];
     assert.deepEqual(
       rows.filter((x) => x.kind === 'adjust').map((x) => [x.amount, x.reason, x.by, x.orderId, x.agent]),
@@ -192,11 +195,18 @@ test('a plan only people who left still have can be archived; a plan someone at 
     // the plan someone at work has: still refused
     await assert.rejects(rpc('management.planDelete', { id: conf.id }), /toujours affecté/);
     assert.ok(adel > 0);
-    // its prices change for the next people only, with no question about rayan (he keeps his copy)
+    // its prices change for the next people only, with no question about Lina, gone with her plan kept (her copy stays)
     const free = await rpc('management.planSave', { name: 'Libre', kind: 'agent', configuration: plan(60) });
     const gone = await s.person('Lina', ['confirmation'], [{ task: 'confirmation', planId: free.id }]);
     await db.query('UPDATE profiles SET active = false WHERE id = $1', [gone]);
     await rpc('management.planSave', { id: free.id, name: 'Libre', kind: 'agent', configuration: plan(70) });
+    // archived while she is away; back at work, the form sends her plan as it is: kept, not refused (independent review)
+    assert.equal((await rpc('management.planDelete', { id: free.id })).archived, true);
+    await rpc('users.update', { id: gone, active: true, plans: [{ task: 'confirmation', planId: free.id }] });
+    const back = await rpc('pay.planChoices', { personId: gone });
+    assert.deepEqual(back.current.map((c: any) => [c.task, c.planId]), [['confirmation', free.id]]);
+    // another archived plan is still refused
+    await assert.rejects(rpc('users.update', { id: adel, plans: [{ task: 'confirmation', planId: free.id }] }), /introuvable, archivé/);
   } finally {
     await s.pg.close();
   }

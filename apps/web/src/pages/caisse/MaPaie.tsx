@@ -302,6 +302,8 @@ type Fix = PayMine['corrections'][number];
 export function Corrections({ d, onUndo }: { d: PayMine; onUndo?: (c: Fix) => void }) {
   const { t } = useTranslation();
   if (!d.corrections?.length) return null;
+  // only the newest one still counting can be undone (pay.correctUndo), while its pay is not paid
+  const newest = d.corrections.find((c) => !c.voidedAt)?.id ?? null;
   return (
     <section className="pp-card">
       <div className="pp-head">
@@ -332,7 +334,7 @@ export function Corrections({ d, onUndo }: { d: PayMine; onUndo?: (c: Fix) => vo
               {c.voidedAt && <small>{t('paie.fixes.voided', { by: c.voidedBy ?? '', d: when(c.voidedAt) })}</small>}
             </div>
             <span className="pp-amtc">{c.amount < 0 ? <b className="ltr pp-amt minus">−{da(-c.amount)}</b> : <b className="ltr pp-amt">+{da(c.amount)}</b>}</span>
-            {onUndo && !c.voidedAt && !c.paid && (
+            {onUndo && c.id === newest && !c.paid && (
               <button type="button" className="btn small" onClick={() => onUndo(c)}>
                 {t('paie.fixes.undo')}
               </button>

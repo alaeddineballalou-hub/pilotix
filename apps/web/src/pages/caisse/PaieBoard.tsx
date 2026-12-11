@@ -31,10 +31,11 @@ type PayFor = { kind: 'pay'; person: Person } | { kind: 'acompte'; person: Perso
 const offJob = (p: Person) => p.plans.filter((x) => !p.allowed.includes(x.task));
 /**
  * Nothing at all for this person (the owner, 11 Dec 2026: « always people with 0 pay we do not show them »): 0 DA ready
- * and 0 DA running, no acompte asked, no payment waiting for his answer, no plan missing nor left on a job he no longer
- * does (those stay: they are alerts). Hidden from « À payer », behind « Afficher ».
+ * and 0 DA running — acomptes counted: one paid above what he earned is money he owes, and he stays —, no acompte
+ * asked, no payment waiting for his answer, no plan missing nor left on a job he no longer does (those stay: they are
+ * alerts). Hidden from « À payer », behind « Afficher ».
  */
-const atZero = (p: Person) => p.ready.total === 0 && p.open.earned === 0 && !p.request && !p.waiting.length && !p.missing.length && !offJob(p).length;
+const atZero = (p: Person) => p.ready.total === 0 && p.open.earned === 0 && p.open.net === 0 && !p.request && !p.waiting.length && !p.missing.length && !offJob(p).length;
 /** A pay that can be corrected (« Corriger »): a pay ready, or a plan counting now (or money in the period running). */
 const fixable = (p: Person) => p.ready.periods.length > 0 || p.plans.length > 0 || p.open.earned !== 0;
 /** +1 200 DA / −5 000 DA */
@@ -231,7 +232,7 @@ export function PaieBoard() {
 
       {!listed.length ? (
         <section className="pp-card">
-          <p className="pp-empty">{team.length ? t('paie.month.noneHere') : t('paie.board.empty')}</p>
+          <p className="pp-empty">{!team.length ? t('paie.board.empty') : people.length ? t('paie.board.allZero') : t('paie.month.noneHere')}</p>
         </section>
       ) : (
         <section className="pp-card pb-list">
@@ -797,7 +798,7 @@ function PersonSheet({ id, name, onClose }: { id: number; name: string; onClose:
   const undo = useAction('pay.correctUndo', { success: t('paie.fixes.undone') });
   const d = q.data;
   const onUndo = (c: NonNullable<typeof d>['corrections'][number]) => {
-    if (c.was === null || !window.confirm(t('paie.fixes.undoAsk', { v: signed(c.amount), was: da(c.was) }))) return;
+    if (!window.confirm(t('paie.fixes.undoAsk', { v: signed(c.amount) }))) return;
     undo.mutate({ correctionId: c.id });
   };
   const lastPay = d?.payments.find((p) => p.kind === 'pay' && p.status !== 'cancelled');

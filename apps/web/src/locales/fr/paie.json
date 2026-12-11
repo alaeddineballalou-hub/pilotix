@@ -346,7 +346,8 @@
     "zero_one": "{{count}} personne à 0 DA cachée",
     "zero_other": "{{count}} personnes à 0 DA cachées",
     "zeroShow": "Afficher",
-    "zeroHide": "Cacher"
+    "zeroHide": "Cacher",
+    "allZero": "Personne n’a d’argent à recevoir pour l’instant."
   },
   "noPlanAlert": {
     "title_one": "{{count}} personne sans plan de paie",
@@ -535,7 +536,7 @@
     "open": "Paie en cours",
     "paid": "payée",
     "undo": "Annuler",
-    "undoAsk": "Annuler cette correction ({{v}}) ? La paie revient à {{was}}.",
+    "undoAsk": "Annuler cette correction ({{v}}) ? Elle ne comptera plus dans la paie.",
     "undone": "Correction annulée",
     "voided": "Annulée par {{by}} · {{d}}"
   },
