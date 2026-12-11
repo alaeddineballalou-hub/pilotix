@@ -102,6 +102,11 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       const r: any = await call('dellal.catchUp');
       if (r?.error && r.error !== r.prevError) new Logger('Dellal safety net').warn(`${tag} ${r.error}`);
       else if (r?.found) new Logger('Dellal safety net').log(`${tag} ${r.found} message(s) Meta had not sent`);
+      if (r?.outside) new Logger('Dellal safety net').log(`${tag} ${r.outside} reply(ies) written outside Pilotix`);
+      // the old chats, read once from Meta a few at a time (dellal › historyMessages): nothing once done
+      const h: any = await call('dellal.history').catch((e: any) => ({ error: String(e?.message ?? e) }));
+      if (h?.error && h.error !== h.prevError) new Logger('Dellal old chats').warn(`${tag} ${h.error}`);
+      else if (h?.added) new Logger('Dellal old chats').log(`${tag} ${h.added} old message(s) put in their chats (${h.chats} chat(s) read)`);
       return r;
     }
     if (name === 'cm-sweep') return call('cm.sweep');

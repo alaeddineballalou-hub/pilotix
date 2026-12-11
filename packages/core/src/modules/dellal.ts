@@ -419,7 +419,7 @@ export async function unsentMessage(ctx: Ctx, m: z.infer<typeof UnsentInput>): P
   const gone = rows.map((r: any) => num(r.id));
   await ctx.db.query(`UPDATE conv_messages SET body = $2, meta = $3::jsonb WHERE id = ANY($1::bigint[])`, [gone, UNSENT_BODY, JSON.stringify({ unsent: { at: new Date(ctx.now()).toISOString() } })]);
   // the list showed its words when it was the conversation's last message
-  const last = (await ctx.db.query(`SELECT id FROM conv_messages WHERE conversation_id = $1 AND role <> 'tool' ORDER BY id DESC LIMIT 1`, [convId]))[0];
+  const last = (await ctx.db.query(`SELECT id FROM conv_messages WHERE conversation_id = $1 AND role <> 'tool' ORDER BY created_at DESC, id DESC LIMIT 1`, [convId]))[0];
   if (last && gone.includes(num(last.id))) await ctx.db.query(`UPDATE conversations SET last_preview = $2 WHERE id = $1`, [convId, UNSENT_BODY]);
   ctx.emit({ type: 'chat', data: { dellal: convId } });
   return { conversationId: convId, messageIds: gone };
@@ -432,13 +432,18 @@ export const OutsideInput = z.object({
   externalId: z.string().min(1).max(120),
   accountId: z.string().max(120).nullable().optional(),
   messageId: z.string().max(200).nullable().optional(),
-  /** the app that wrote it (Meta Business Suite's inbox…); Instagram does not say */
+  /** the app that wrote it (Meta Business Suite's inbox…); Instagram does not say, nor do the chats read again */
   appId: z.string().max(40).nullable().optional(),
   text: z.string().min(1).max(4000),
   /** a photo, a sticker…: no words */
   media: z.boolean().optional(),
   /** when it was sent (Meta's time) */
   at: z.string().max(40).nullable().optional(),
+  /**
+   * how Pilotix learnt of it: Meta's webhook at once (default), the safety net reading the chats again a few minutes later
+   * (net), or the old chats read once (history: it is put in its place in time, and changes nothing in the chat)
+   */
+  via: z.enum(['webhook', 'net', 'history']).optional(),
 });
 /**
  * Within this time of the customer's message, a reply written outside Pilotix is the Page's own automatic one (Meta
@@ -452,22 +457,40 @@ export const OUTSIDE_AUTO_MS = 10_000;
  * in Pilotix, so the customer never gets two answers (owner, 11 Dec 2026: « it appears directly so they won't send two
  * messages »). Within 10 seconds of the customer's message it is the Page's automatic reply: shown, Dellal goes on. Only
  * chats Pilotix already has. Pilotix's own messages come back from Meta too: their app (left out by parseMetaEchoes),
- * their message id, or the same words sent by Pilotix in the chat in the last minutes tell them apart; a photo whose app
- * Meta does not name (Instagram) could be Dellal's own (send_photos): it is left out.
+ * their message id, or the same words sent by Pilotix in the chat within 5 minutes of it tell them apart; a photo the
+ * webhook brings without its app (Instagram) could be Dellal's own photos being saved: it is left out.
+ * An old one (via history, owner: « make sure all messages even old ones appear ») is put in its place in time: Dellal is
+ * not stopped, the chat stays as it is (read, unread, its line in the list unless it is the newest message).
  */
 export async function outsideReply(ctx: Ctx, m: z.infer<typeof OutsideInput>): Promise<{ conversationId: number; messageId: number; paused: boolean } | { skipped: string }> {
-  const conv = (await ctx.db.query(`SELECT id, last_customer_at FROM conversations WHERE channel = $1 AND external_id = $2`, [m.channel, m.externalId]))[0];
+  const conv = (await ctx.db.query(`SELECT id FROM conversations WHERE channel = $1 AND external_id = $2`, [m.channel, m.externalId]))[0];
   if (!conv) return { skipped: 'Conversation inconnue de Pilotix' };
   const cid = num(conv.id);
+  const via = m.via ?? 'webhook';
   if (m.messageId && (await ctx.db.query(`SELECT 1 FROM conv_messages WHERE conversation_id = $1 AND external_id = $2`, [cid, m.messageId])).length) return { skipped: 'Déjà dans la conversation' };
-  if (m.media && !m.appId) return { skipped: 'Photo sans application connue' };
-  if (await sentByPilotix(ctx.db, cid, m)) return { skipped: 'Envoyé par Pilotix' };
+  if (m.media && !m.appId && via === 'webhook') return { skipped: 'Photo sans application connue' };
   const sent = m.at ? Date.parse(m.at) : NaN;
   const at = new Date(Number.isFinite(sent) ? sent : ctx.now()).toISOString();
-  // Meta may bring the customer's message a moment after the Page's automatic answer to it: 5 seconds before count too
-  const gap = Date.parse(at) - (conv.last_customer_at ? Date.parse(iso(conv.last_customer_at)) : NaN);
+  if (await sentByPilotix(ctx.db, cid, m, at)) return { skipped: 'Envoyé par Pilotix' };
+  // the customer's message just before it (Meta may bring it a moment after the Page's automatic answer: 5 seconds after count)
+  const before = (await ctx.db.query(`SELECT max(created_at) AS t FROM conv_messages WHERE conversation_id = $1 AND role = 'customer' AND created_at <= $2::timestamptz + interval '5 seconds'`, [cid, at]))[0]?.t;
+  const gap = Date.parse(at) - (before ? Date.parse(iso(before)) : NaN);
   const auto = Number.isFinite(gap) && gap >= -5_000 && gap <= OUTSIDE_AUTO_MS;
-  const outside = { from: m.channel === 'instagram' ? 'instagram' : 'facebook', ...(auto ? { auto: true } : {}), ...(m.appId ? { app: m.appId } : {}) };
+  const outside = {
+    from: m.channel === 'instagram' ? 'instagram' : 'facebook',
+    ...(auto ? { auto: true } : {}),
+    ...(m.appId ? { app: m.appId } : {}),
+    ...(via === 'history' ? { history: true } : {}),
+  };
+  if (via === 'history') {
+    const r = await ctx.db.query(
+      `INSERT INTO conv_messages (conversation_id, role, body, external_id, meta, created_at) VALUES ($1, 'staff', $2, $3, $4::jsonb, $5::timestamptz) ON CONFLICT DO NOTHING RETURNING id`,
+      [cid, m.text, m.messageId ?? null, JSON.stringify({ outside }), at],
+    );
+    if (!r[0]) return { skipped: 'Déjà dans la conversation' };
+    await ctx.db.query(`UPDATE conversations SET last_message_at = $2::timestamptz, last_preview = $3 WHERE id = $1 AND (last_message_at IS NULL OR last_message_at < $2::timestamptz)`, [cid, at, m.text.slice(0, 140)]);
+    return { conversationId: cid, messageId: num(r[0].id), paused: false };
+  }
   const mid = await addMessage(ctx.db, cid, { role: 'staff', body: m.text, externalId: m.messageId ?? null, at, meta: { outside } });
   if (!mid) return { skipped: 'Déjà dans la conversation' };
   // a person of the shop answered: Dellal stops (« Reprendre la main » / « Rendre à Dellal » as usual), the chat is read
@@ -477,16 +500,17 @@ export async function outsideReply(ctx: Ctx, m: z.infer<typeof OutsideInput>): P
 }
 
 /**
- * Did Pilotix send these words in this chat in the last 5 minutes (Dellal, the team, Pilot Comments, a code)? A long
+ * Did Pilotix send these words in this chat within 5 minutes of `at` (Dellal, the team, Pilot Comments, a code)? A long
  * answer goes in pieces (dellal-server › chunks: 1 000 letters on Instagram): one piece is part of it. A photo: Dellal
- * sent photos there.
+ * sent photos there then.
  */
-async function sentByPilotix(db: Db, convId: number, m: { text: string; media?: boolean }): Promise<boolean> {
+async function sentByPilotix(db: Db, convId: number, m: { text: string; media?: boolean }, at: string): Promise<boolean> {
   const rows = await db.query(
     `SELECT body, meta FROM conv_messages
-      WHERE conversation_id = $1 AND role IN ('agent', 'staff') AND created_at > now() - interval '5 minutes' AND NOT (COALESCE(meta, '{}'::jsonb) ? 'outside')
+      WHERE conversation_id = $1 AND role IN ('agent', 'staff') AND created_at BETWEEN $2::timestamptz - interval '5 minutes' AND $2::timestamptz + interval '5 minutes'
+        AND NOT (COALESCE(meta, '{}'::jsonb) ? 'outside')
       ORDER BY id DESC LIMIT 30`,
-    [convId],
+    [convId, at],
   );
   if (m.media) return rows.some((r: any) => Array.isArray(r.meta?.photos));
   const flat = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -1528,7 +1552,7 @@ function photoLine(p: any, body: string): string {
 }
 
 async function history(db: Db, convId: number): Promise<AiMsg[]> {
-  const rows = (await db.query(`SELECT role, body, meta FROM conv_messages WHERE conversation_id = $1 AND role <> 'tool' ORDER BY id DESC LIMIT 40`, [convId])).reverse();
+  const rows = (await db.query(`SELECT role, body, meta FROM conv_messages WHERE conversation_id = $1 AND role <> 'tool' ORDER BY created_at DESC, id DESC LIMIT 40`, [convId])).reverse();
   const out: AiMsg[] = [];
   for (const r of rows) {
     const role = r.role === 'customer' ? 'user' : 'assistant';
@@ -1747,7 +1771,7 @@ export async function seePhotos(ctx: Ctx, convId: number, ask: PhotoAsk | null, 
  */
 /** The last message is the welcome code's fixed message, and the customer's words before it only asked for the code. */
 async function promoAnsweredAll(db: Db, convId: number): Promise<boolean> {
-  const rows = await db.query(`SELECT role, body, meta FROM conv_messages WHERE conversation_id = $1 AND role <> 'tool' ORDER BY id DESC LIMIT 6`, [convId]);
+  const rows = await db.query(`SELECT role, body, meta FROM conv_messages WHERE conversation_id = $1 AND role <> 'tool' ORDER BY created_at DESC, id DESC LIMIT 6`, [convId]);
   if (!rows[0] || rows[0].role !== 'agent' || !rows[0].meta?.promo) return false;
   const said: string[] = [];
   for (const r of rows.slice(1)) {
@@ -1761,7 +1785,7 @@ async function promoAnsweredAll(db: Db, convId: number): Promise<boolean> {
 
 /** Every message the customer wrote since the last answer was taken back (unsentMessage): Dellal has nothing to answer. */
 async function unsentAll(db: Db, convId: number): Promise<boolean> {
-  const rows = await db.query(`SELECT role, meta FROM conv_messages WHERE conversation_id = $1 AND role <> 'tool' ORDER BY id DESC LIMIT 20`, [convId]);
+  const rows = await db.query(`SELECT role, meta FROM conv_messages WHERE conversation_id = $1 AND role <> 'tool' ORDER BY created_at DESC, id DESC LIMIT 20`, [convId]);
   let seen = 0;
   for (const r of rows) {
     if (r.role !== 'customer') break;
@@ -2274,7 +2298,7 @@ export async function runFollowUps(ctx: Ctx): Promise<{ sent: number }> {
              WHEN 3 THEN c.last_customer_at < now() - make_interval(hours => $7)
              ELSE c.last_customer_at < now() - make_interval(hours => $8) END
        AND (c.follow_ups = 0 OR c.last_message_at < now() - make_interval(hours => $3))
-       AND (SELECT role FROM conv_messages m WHERE m.conversation_id = c.id AND m.role <> 'tool' ORDER BY id DESC LIMIT 1) = 'agent'
+       AND (SELECT role FROM conv_messages m WHERE m.conversation_id = c.id AND m.role <> 'tool' ORDER BY m.created_at DESC, m.id DESC LIMIT 1) = 'agent'
        -- a customer answering a delivery message (Pilot Automations) already ordered: no sales follow-up
        AND NOT EXISTS (SELECT 1 FROM conv_messages m WHERE m.conversation_id = c.id AND m.meta ? 'notify')
      LIMIT 50`,
@@ -2345,7 +2369,7 @@ const wantOf = (items: { name: string; variantTitle?: string | null; qty: number
 /** One quiet chat: its order with what is known (his number, the product he asked about), or why not. */
 async function autoOrderOf(ctx: Ctx, s: DellalSettings, row: any): Promise<{ ref: string | null; why?: string }> {
   const db = ctx.db;
-  const msgs = (await db.query(`SELECT role, body, meta FROM conv_messages WHERE conversation_id = $1 ORDER BY id DESC LIMIT 80`, [row.id])).reverse();
+  const msgs = (await db.query(`SELECT role, body, meta FROM conv_messages WHERE conversation_id = $1 ORDER BY created_at DESC, id DESC LIMIT 80`, [row.id])).reverse();
   const said = msgs.filter((m: any) => m.role === 'customer').map((m: any) => String(m.body ?? '')).slice(-20);
   // his number: the last one he typed, else the conversation's (WhatsApp, or the one he gave for a call back)
   let phone: string | null = null;
@@ -2443,6 +2467,8 @@ export const CATCHUP_KEY = 'dellal_catchup';
 export interface CatchUpRun {
   at: string;
   found: number;
+  /** replies written outside Pilotix it brought (the webhook did not) */
+  outside?: number;
   error: string | null;
   okAt: string | null;
 }
@@ -2467,13 +2493,17 @@ export async function catchUpMessages(ctx: Ctx): Promise<CatchUpRun & { skipped?
   const since = Math.max(ctx.now() - 24 * 3_600_000, Number.isFinite(from) ? from : ctx.now() - 30 * 60_000);
   type Caught = { channel: 'messenger' | 'instagram'; externalId: string; accountId: string | null; name: string | null; text: string; messageId: string | null; at: string };
   let list: Caught[] = [];
+  // the Page's own messages in those chats (dellal-server › ownMessages): replies written outside Pilotix
+  let mine: { channel: 'messenger' | 'instagram'; externalId: string; messageId: string | null; text: string; at: string }[] = [];
   let error: string | null = null;
   try {
     const r = (await ctx.server.dellal('catchUp', { token, pageId: s.messengerPageId, igId: s.instagramId || null, igToken, igKind: s.igLoginKind || null, igLoginId: s.instagramLoginId || null, since }, ctx)) as {
       messages?: Caught[];
       errors?: string[];
+      mine?: typeof mine;
     } | null;
     list = Array.isArray(r?.messages) ? r.messages : [];
+    mine = Array.isArray(r?.mine) ? r.mine : [];
     if (r?.errors?.length) error = r.errors.join(' · ').slice(0, 300);
   } catch (e: any) {
     error = String(e?.message ?? e).slice(0, 300);
@@ -2493,12 +2523,129 @@ export async function catchUpMessages(ctx: Ctx): Promise<CatchUpRun & { skipped?
     found++;
     convs.add(r.conversationId);
   }
+  // a reply the shop wrote outside Pilotix that the webhook did not bring (« message_echoes » not ticked, or lost): it shows,
+  // and Dellal stops in that chat before it answers (outsideReply); Pilotix's own ones are told apart there
+  let outside = 0;
+  for (const o of mine) {
+    const r = await outsideReply(ctx, { ...o, via: 'net' }).catch(() => null);
+    if (r && 'messageId' in r) outside++;
+  }
   // Dellal answers each chat once, after all its new messages are in (it decides: its chats only, its hours…)
   for (const id of convs) await runAgent(ctx, id).catch(() => null);
-  const run: CatchUpRun = { at, found, error, okAt: error ? (last?.okAt ?? null) : at };
+  const run: CatchUpRun = { at, found, outside, error, okAt: error ? (last?.okAt ?? null) : at };
   await setRaw(ctx.db, CATCHUP_KEY, run);
   // the server's log says a reason once, not every 3 minutes
   return { ...run, prevError: last?.error ?? null };
+}
+
+// ---------------------------------------------------------------- the old chats, read once from Meta
+/** Where reading the old chats stands (historyMessages): the next chat after `after`; `done` once every chat was read. */
+export interface HistoryRun {
+  after: number;
+  done: boolean;
+  chats: number;
+  added: number;
+  at: string | null;
+  error: string | null;
+  /** the chat Meta refused last time: refused again, it is passed (never stuck on one chat) */
+  failedId?: number | null;
+}
+const HISTORY_KEY = 'dellal_history';
+/** Chats asked of Meta per run (two questions each; Meta takes 2 a second per Page). */
+const HISTORY_CHATS = 30;
+/** The newest messages are the webhook's and the safety net's (they stop Dellal; the old ones never do). */
+const HISTORY_FRESH_MS = 30 * 60_000;
+/** One message of an old chat as dellal-server › historyMeta reads it: the shop's own (mine) or the customer's. */
+type OldMessage = { messageId: string | null; at: string; mine: boolean; text: string; media: boolean };
+
+/**
+ * The old chats, read once from Meta after this update, a few at a time every 3 minutes (with the safety net): each chat
+ * Pilotix has gets what Meta still keeps of it (its last 20 messages: Meta gives no more) and Pilotix lacks — the replies
+ * the shop wrote outside Pilotix (Meta Business Suite…) and a customer's message Meta never sent — each in its place in
+ * time (owner, 11 Dec 2026: « make sure all messages even old ones appear »). Nothing else changes: Dellal does not answer,
+ * the chat keeps its mode and its unread count. The last 30 minutes are the webhook's and the safety net's.
+ */
+export async function historyMessages(ctx: Ctx): Promise<HistoryRun & { skipped?: string; prevError?: string | null }> {
+  const at = new Date(ctx.now()).toISOString();
+  const last = await getRaw<HistoryRun | null>(ctx.db, HISTORY_KEY, null);
+  const run: HistoryRun = { after: last?.after ?? 0, done: !!last?.done, chats: last?.chats ?? 0, added: last?.added ?? 0, at, error: null, failedId: null };
+  if (run.done) return { ...run, at: last?.at ?? null, skipped: 'Déjà fait' };
+  if (!ctx.server?.dellal) return { ...run, skipped: 'preview' };
+  const s = await dellalSettings(ctx.db);
+  const token = await dellalSecret(ctx.db, 'pageToken');
+  if (!token || !s.messengerPageId) return { ...run, skipped: 'Aucune page Facebook reliée' };
+  const ig = await dellalSecret(ctx.db, 'igToken');
+  const igToken = ig ? await renewIgLogin(ctx, s, ig) : null;
+  const rows = await ctx.db.query(`SELECT id, channel, external_id FROM conversations WHERE channel IN ('messenger', 'instagram') AND id > $1 ORDER BY id LIMIT ${HISTORY_CHATS}`, [run.after]);
+  if (!rows.length) {
+    run.done = true;
+    await setRaw(ctx.db, HISTORY_KEY, run);
+    return { ...run, prevError: last?.error ?? null };
+  }
+  type Read = { chats?: { id: number; messages?: OldMessage[] }[]; error?: string | null; failedId?: number | null };
+  let r: Read | null = null;
+  try {
+    r = (await ctx.server.dellal(
+      'history',
+      {
+        token,
+        pageId: s.messengerPageId,
+        igId: s.instagramId || null,
+        igToken,
+        igKind: s.igLoginKind || null,
+        igLoginId: s.instagramLoginId || null,
+        chats: rows.map((x: any) => ({ id: num(x.id), channel: x.channel, externalId: String(x.external_id) })),
+      },
+      ctx,
+    )) as Read | null;
+  } catch (e: any) {
+    run.error = String(e?.message ?? e).slice(0, 300);
+  }
+  const fresh = ctx.now() - HISTORY_FRESH_MS;
+  const byId = new Map<number, any>(rows.map((x: any) => [num(x.id), x]));
+  for (const chat of r?.chats ?? []) {
+    const row = byId.get(num(chat.id));
+    if (!row) continue;
+    let added = 0;
+    for (const m of chat.messages ?? []) {
+      if (!(Date.parse(m.at) < fresh)) continue;
+      if (m.mine) {
+        const x = await outsideReply(ctx, { channel: row.channel, externalId: String(row.external_id), messageId: m.messageId, text: m.text, media: m.media, at: m.at, via: 'history' }).catch(() => null);
+        if (x && 'messageId' in x) added++;
+      } else if (await historyCustomer(ctx.db, num(row.id), m)) added++;
+    }
+    if (added) ctx.emit({ type: 'chat', data: { dellal: num(row.id) } });
+    run.added += added;
+    run.chats++;
+    run.after = num(row.id);
+  }
+  if (r?.error) {
+    run.error = String(r.error).slice(0, 300);
+    run.failedId = r.failedId ?? null;
+    // the same chat refused twice in a row: it is passed, the others are read
+    if (run.failedId && run.failedId === last?.failedId && run.failedId > run.after) run.after = run.failedId;
+  }
+  await setRaw(ctx.db, HISTORY_KEY, run);
+  return { ...run, prevError: last?.error ?? null };
+}
+
+/** A customer's message Meta kept and Pilotix never got (an old chat read again): in its place in time, nothing else moves. */
+async function historyCustomer(db: Db, convId: number, m: OldMessage): Promise<boolean> {
+  if (m.messageId && (await db.query(`SELECT 1 FROM conv_messages WHERE conversation_id = $1 AND external_id = $2`, [convId, m.messageId])).length) return false;
+  // already here: the same words within 3 minutes (Meta writes a message's id two ways); a photo or a voice note: any
+  // message of his then (Pilotix keeps them in its own words)
+  const near = await db.query(
+    `SELECT 1 FROM conv_messages WHERE conversation_id = $1 AND role = 'customer' AND created_at BETWEEN $2::timestamptz - interval '3 minutes' AND $2::timestamptz + interval '3 minutes' AND ($3::boolean OR body = $4) LIMIT 1`,
+    [convId, m.at, !!m.media, m.text],
+  );
+  if (near.length) return false;
+  const r = await db.query(
+    `INSERT INTO conv_messages (conversation_id, role, body, external_id, meta, created_at) VALUES ($1, 'customer', $2, $3, $4::jsonb, $5::timestamptz) ON CONFLICT DO NOTHING RETURNING id`,
+    [convId, m.text, m.messageId ?? null, JSON.stringify({ history: true }), m.at],
+  );
+  if (!r[0]) return false;
+  await db.query(`UPDATE conversations SET last_message_at = $2::timestamptz, last_preview = $3 WHERE id = $1 AND (last_message_at IS NULL OR last_message_at < $2::timestamptz)`, [convId, m.at, m.text.slice(0, 140)]);
+  return true;
 }
 
 /**
@@ -2522,7 +2669,7 @@ export async function runAutoOrders(ctx: Ctx): Promise<{ ordered: number; skippe
        AND (c.mode = 'ai' OR (c.mode = 'handoff' AND c.handoff_reason LIKE 'À rappeler au %'))
        AND c.last_message_at < $1 AND c.last_message_at > $2
        AND (c.auto_checked_at IS NULL OR c.auto_checked_at < COALESCE(c.last_customer_at, c.created_at))
-       AND (SELECT role FROM conv_messages m WHERE m.conversation_id = c.id AND m.role <> 'tool' ORDER BY id DESC LIMIT 1) = 'agent'
+       AND (SELECT role FROM conv_messages m WHERE m.conversation_id = c.id AND m.role <> 'tool' ORDER BY m.created_at DESC, m.id DESC LIMIT 1) = 'agent'
        -- a customer answering a delivery message (Pilot Automations) already ordered
        AND NOT EXISTS (SELECT 1 FROM conv_messages m WHERE m.conversation_id = c.id AND m.meta ? 'notify')
      ORDER BY c.last_message_at LIMIT 50`,
@@ -2550,7 +2697,7 @@ const me = (ctx: Ctx) => ctx.session.profile.id;
 
 async function messagesOf(db: Db, convId: number): Promise<ConvMessage[]> {
   const rows = await db.query(
-    `SELECT m.*, p.name AS user_name FROM conv_messages m LEFT JOIN profiles p ON p.id = m.user_id WHERE m.conversation_id = $1 ORDER BY m.id DESC LIMIT 300`,
+    `SELECT m.*, p.name AS user_name FROM conv_messages m LEFT JOIN profiles p ON p.id = m.user_id WHERE m.conversation_id = $1 ORDER BY m.created_at DESC, m.id DESC LIMIT 300`,
     [convId],
   );
   return rows.reverse().map((r: any) => ({ id: num(r.id), role: r.role, body: r.body, userName: r.user_name ?? null, meta: r.meta ?? null, sendError: r.send_error ?? null, at: iso(r.created_at) }));
@@ -2716,7 +2863,7 @@ export const dellalProcs = {
     await ctx.db.query(`UPDATE conversations SET mode = $2, assigned_to = CASE WHEN $2 = 'human' THEN $3::bigint ELSE NULL END, handoff_reason = CASE WHEN $2 = 'ai' THEN NULL ELSE handoff_reason END WHERE id = $1`, [i.id, i.mode, me(ctx)]);
     let answered = false;
     if (i.mode === 'ai') {
-      const lastRole = (await ctx.db.query(`SELECT role FROM conv_messages WHERE conversation_id = $1 AND role <> 'tool' ORDER BY id DESC LIMIT 1`, [i.id]))[0]?.role;
+      const lastRole = (await ctx.db.query(`SELECT role FROM conv_messages WHERE conversation_id = $1 AND role <> 'tool' ORDER BY created_at DESC, id DESC LIMIT 1`, [i.id]))[0]?.role;
       // more than 24 hours after the customer's last message, Meta takes no answer from Dellal: it waits for the next one
       const conv = await getConv(ctx.db, i.id);
       if (lastRole === 'customer' && replyWindow(conv.channel, conv.lastCustomerAt, ctx.now(), conv.adWindowUntil) === 'open') answered = !!(await runAgent(ctx, i.id)).reply;
@@ -2958,6 +3105,8 @@ export const dellalProcs = {
   'dellal.autoOrders': proc([], z.object({}), (ctx) => runAutoOrders(ctx)),
   /** Every 3 minutes on the server: the safety net (catchUpMessages) brings in the messages Meta did not send. */
   'dellal.catchUp': proc([], z.object({}), (ctx) => catchUpMessages(ctx)),
+  /** With the safety net, until done: the old chats read once from Meta, what Pilotix lacks put in its place (historyMessages). */
+  'dellal.history': proc([], z.object({}), (ctx) => historyMessages(ctx)),
   /** Server: the webhook verify token and which channel a page / number id belongs to. */
   'dellal.routing': proc([], z.object({}), async (ctx) => {
     const s = await dellalSettings(ctx.db);

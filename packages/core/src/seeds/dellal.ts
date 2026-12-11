@@ -120,6 +120,17 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
         ['staff', 'Ih khti, tkhalssi ghir ki testalmi 😊 Nsajjelhalek ?', undefined, { outside: { from: 'facebook', app: '263902037430900' } }],
       ],
     },
+    {
+      // a reply written from the Instagram app before Pilotix took them, brought back from Meta into its place in time
+      // (dellal › historyMessages): it shows with « Envoyé depuis Instagram », and Dellal was not stopped
+      channel: 'instagram', ext: 'igsid-demo-old', name: '@yasmine.k', mode: 'ai', at: now - 26 * 60_000,
+      msgs: [
+        ['customer', 'Salam, le berceau kayen f l blanc ?'],
+        ['staff', 'Wa alikoum salam 😊 Ih kayen f l blanc. Mnin nti ?', undefined, { outside: { from: 'instagram', history: true } }],
+        ['customer', 'Men Blida. Nsajjel ?'],
+        ['agent', 'Mrigla 😊 Livraison l Blida l dar, w tkhalssi ki testalmi. Ateni smitek w numéro dyalek bach nsajjel ✅'],
+      ],
+    },
   ];
   for (const c of convs) {
     const last = c.msgs.filter((m) => m[0] !== 'tool').pop()!;

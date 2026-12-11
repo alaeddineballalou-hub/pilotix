@@ -927,6 +927,7 @@ export async function runDellal(action: string, args: unknown, ctx: Ctx): Promis
   if (action === 'photoLinks') return photoLinks(ctx, args as { photos: PhotosArgs['photos']; side?: number });
   if (action === 'landingHd') return landingHd(ctx, args as { key: string | null; data: string | null; width: number });
   if (action === 'catchUp') return catchUpMeta(args as CatchUpArgs);
+  if (action === 'history') return historyMeta(args as HistoryArgs);
   if (action === 'igRefresh') return igRefresh(String((args as any)?.token ?? ''));
   if (action === 'igFollows') return igFollows(ctx, args as { externalId: string });
   if (action === 'profile') return chatProfile(ctx, args as { channel: string; externalId: string });
@@ -1011,9 +1012,11 @@ async function askSmaller(url: (n: number) => string, n: number, who: string, ti
  * one chat at a time, the last messages of each of them. When Meta says a question is too big, it is asked again for
  * fewer. A chat Meta does not answer is said in `errors` (it is read again next time); the others still come in.
  */
-export async function catchUpMeta(a: CatchUpArgs, o: { pauseMs?: number; budgetMs?: number } = {}): Promise<{ messages: CaughtMessage[]; errors: string[] }> {
+export async function catchUpMeta(a: CatchUpArgs, o: { pauseMs?: number; budgetMs?: number } = {}): Promise<{ messages: CaughtMessage[]; errors: string[]; mine: OwnMessage[] }> {
   const messages: CaughtMessage[] = [];
   const errors: string[] = [];
+  // the Page's own messages in the same chats: a reply written outside Pilotix the webhook did not bring (ownMessages)
+  const mine: OwnMessage[] = [];
   const own = [a.pageId, a.igId ?? '', a.igLoginId ?? ''].filter(Boolean);
   const end = Date.now() + (o.budgetMs ?? CATCHUP_BUDGET_MS);
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -1063,6 +1066,7 @@ export async function catchUpMeta(a: CatchUpArgs, o: { pauseMs?: number; budgetM
       try {
         const got = await askSmaller((n) => `${base}/${enc(String(c.id))}?fields=${enc(`messages.limit(${n}){id,created_time,from,to,message}`)}&access_token=${enc(key)}`, 6, who, Math.min(25_000, left));
         messages.push(...missedMessages([{ updated_time: c.updated_time, messages: got.data?.messages }], { platform, own, accountId, since: a.since }));
+        mine.push(...ownMessages([{ messages: got.data?.messages }], { platform, own, since: a.since, before: Date.now() - OWN_SETTLE_MS }));
       } catch (e: any) {
         missed++;
         why ||= String(e?.message ?? e);
@@ -1070,7 +1074,117 @@ export async function catchUpMeta(a: CatchUpArgs, o: { pauseMs?: number; budgetM
     }
     if (missed) errors.push(`${why} (${missed} discussion${missed > 1 ? 's' : ''} sur ${changed.length} pas lue${missed > 1 ? 's' : ''} : relue${missed > 1 ? 's' : ''} au prochain passage)`);
   }
-  return { messages, errors };
+  return { messages, errors, mine };
+}
+
+/**
+ * How old a Page's message must be before the safety net takes it as written outside Pilotix: by then Pilotix has saved
+ * its own messages (one being sent while the chats are read is not saved yet; it is taken at the next run, saved).
+ */
+export const OWN_SETTLE_MS = 2 * 60_000;
+/** A message the Page (or its Instagram account) wrote, found by reading the chats again: to which customer, when. */
+export type OwnMessage = { channel: 'messenger' | 'instagram'; externalId: string; messageId: string | null; text: string; at: string };
+
+/**
+ * In one read of the chats (each with its newest messages first): the shop's own messages since `since` and before
+ * `before`, oldest first per chat, each with the one customer it went to. dellal › catchUpMessages keeps the ones written
+ * outside Pilotix (Meta Business Suite…) that the webhook did not bring: « message_echoes » not ticked yet, or lost by Meta.
+ * A message with no words (a photo) or not to exactly one customer is left out.
+ */
+export function ownMessages(convs: any[], o: { platform: 'messenger' | 'instagram'; own: string[]; since: number; before: number }): OwnMessage[] {
+  const out: OwnMessage[] = [];
+  for (const c of convs) {
+    const msgs: any[] = Array.isArray(c?.messages?.data) ? c.messages.data : [];
+    const chat: OwnMessage[] = [];
+    for (const m of msgs) {
+      const from = String(m?.from?.id ?? '');
+      const t = Date.parse(String(m?.created_time ?? ''));
+      if (!from || !o.own.includes(from) || !(t >= o.since) || !(t < o.before)) continue;
+      const to: string[] = Array.isArray(m?.to?.data) ? m.to.data.map((x: any) => String(x?.id ?? '')).filter((x: string) => !!x && !o.own.includes(x)) : [];
+      const text = String(m?.message ?? '').trim();
+      if (to.length !== 1 || !text) continue;
+      chat.push({ channel: o.platform, externalId: to[0], messageId: m?.id ? String(m.id) : null, text: text.slice(0, 4000), at: new Date(t).toISOString() });
+    }
+    out.push(...chat.reverse());
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- the old chats, read once from Meta
+/** A chat Pilotix has, to read again from Meta (dellal › historyMessages). */
+export type HistoryChat = { id: number; channel: 'messenger' | 'instagram'; externalId: string };
+/** One of its messages as Meta keeps it: the shop's own (mine) or the customer's; a photo, a sticker… has its label. */
+export type HistoryMessage = { messageId: string | null; at: string; mine: boolean; text: string; media: boolean };
+type HistoryArgs = Omit<CatchUpArgs, 'since'> & { chats: HistoryChat[] };
+/** Meta gives the details of a chat's last 20 messages only (older ones answer « deleted »). */
+export const HISTORY_MAX_MESSAGES = 20;
+/** One run's time: the chats not read by then are read at the next run. */
+const HISTORY_BUDGET_MS = 40_000;
+
+/**
+ * The chats Pilotix has, read again from Meta (the Conversations API, with the Page's key; Instagram's own login when the
+ * boutique has one): each chat found by its customer (user_id), then its last messages — Meta gives only the last 20 of a
+ * chat. dellal › historyMessages adds what Pilotix does not have: the replies the shop wrote outside Pilotix before
+ * Pilotix took them (owner, 11 Dec 2026: « make sure all messages even old ones appear »), and a customer's message Meta
+ * lost. Meta takes 2 questions a second per Page there: one at a time, a little apart. A question Meta refuses stops the
+ * run (the chats before it are returned; the rest is read next time).
+ */
+export async function historyMeta(a: HistoryArgs, o: { pauseMs?: number; budgetMs?: number } = {}): Promise<{ chats: { id: number; messages: HistoryMessage[] }[]; error: string | null; failedId: number | null }> {
+  const chats: { id: number; messages: HistoryMessage[] }[] = [];
+  const own = [a.pageId, a.igId ?? '', a.igLoginId ?? ''].filter(Boolean);
+  const end = Date.now() + (o.budgetMs ?? HISTORY_BUDGET_MS);
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const pause = o.pauseMs ?? 600;
+  for (const c of a.chats) {
+    const left = end - Date.now();
+    if (left < 5_000) break;
+    const platform = c.channel;
+    const who = platform === 'instagram' ? 'Instagram' : 'Messenger';
+    // no Instagram account linked: nothing to read there
+    if (platform === 'instagram' && !a.igId && !a.igToken) {
+      chats.push({ id: c.id, messages: [] });
+      continue;
+    }
+    const viaLogin = platform === 'instagram' && !!a.igToken;
+    const unified = viaLogin && a.igKind === 'unified' && !!a.igLoginId;
+    const base = unified ? UNI_GRAPH : viaLogin ? IG_GRAPH : GRAPH;
+    const key = viaLogin ? a.igToken! : a.token;
+    const inbox = unified ? enc(a.igLoginId!) : viaLogin ? 'me' : enc(a.pageId);
+    try {
+      await wait(pause);
+      const found = await postJson(`${base}/${inbox}/conversations?platform=${platform}&user_id=${enc(c.externalId)}&fields=id&access_token=${enc(key)}`, null, {}, who, 'GET', Math.min(25_000, left));
+      const conv = Array.isArray(found?.data) && found.data[0]?.id ? String(found.data[0].id) : null;
+      if (!conv) {
+        chats.push({ id: c.id, messages: [] });
+        continue;
+      }
+      await wait(pause);
+      const got = await askSmaller(
+        (n) => `${base}/${enc(conv)}?fields=${enc(`messages.limit(${n}){id,created_time,from,message,attachments{mime_type},sticker}`)}&access_token=${enc(key)}`,
+        HISTORY_MAX_MESSAGES,
+        who,
+        Math.min(25_000, Math.max(3_000, end - Date.now())),
+      );
+      const rows: any[] = Array.isArray(got.data?.messages?.data) ? got.data.messages.data : [];
+      const messages: HistoryMessage[] = [];
+      for (const m of rows) {
+        const t = Date.parse(String(m?.created_time ?? ''));
+        const from = String(m?.from?.id ?? '');
+        if (!Number.isFinite(t) || !from) continue;
+        const text = String(m?.message ?? '').trim();
+        const att = Array.isArray(m?.attachments?.data) ? m.attachments.data[0] : null;
+        const mime = String(att?.mime_type ?? '');
+        const label = text || (m?.sticker ? MEDIA.sticker : att ? (mime.startsWith('image/') ? MEDIA.image : mime.startsWith('video/') ? MEDIA.video : mime.startsWith('audio/') ? MEDIA.audio : MEDIA.file) : '');
+        if (!label) continue;
+        messages.push({ messageId: m?.id ? String(m.id) : null, at: new Date(t).toISOString(), mine: own.includes(from), text: label.slice(0, 4000), media: !text });
+      }
+      // Meta gives the newest first: oldest first here
+      chats.push({ id: c.id, messages: messages.reverse() });
+    } catch (e: any) {
+      return { chats, error: `${who} : ${String(e?.message ?? e).slice(0, 200)}`, failedId: c.id };
+    }
+  }
+  return { chats, error: null, failedId: null };
 }
 
 /**

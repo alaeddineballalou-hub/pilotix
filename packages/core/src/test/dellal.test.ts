@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db, ServerHooks } from '../index';
 import { UNSENT_BODY } from '@pilotix/shared';
-import { catchUpMeta, chunks, missedMessages, parseMetaAdIssues, parseMetaEchoes, parseMetaEdits, parseMetaReactions, parseMetaUnsends, parseMetaWebhook, runDellal, uniAccounts } from '../dellal-server';
+import { catchUpMeta, chunks, historyMeta, missedMessages, ownMessages, OWN_SETTLE_MS, parseMetaAdIssues, parseMetaEchoes, parseMetaEdits, parseMetaReactions, parseMetaUnsends, parseMetaWebhook, runDellal, uniAccounts } from '../dellal-server';
 import { getRaw, setRaw } from '../modules/admin';
 import { findPlace, playbookFor } from '../modules/dellal';
 import { checkDarija, fixDarija, parseAvoid } from '../modules/darija';
@@ -1671,4 +1671,214 @@ test('Pilot Content’s numbers: the ones Meta shows on the post (Facebook: ever
     globalThis.fetch = real;
     await db.query(`DELETE FROM settings WHERE key = 'secret_dellal_page_token'`);
   }
+});
+
+test('safety net: the Page’s own messages of the chats it reads, older than 2 minutes, each to its one customer', () => {
+  const now = Date.now();
+  const ago = (min: number) => new Date(now - min * 60_000).toISOString().replace('.000Z', '+0000');
+  const to = (id: string) => ({ data: [{ id }] });
+  const own = ownMessages(
+    [
+      {
+        messages: {
+          data: [
+            { id: 'a4', created_time: ago(1), from: { id: 'page-1' }, to: to('u1'), message: 'Trop récent' },
+            { id: 'a3', created_time: ago(5), from: { id: 'page-1' }, to: to('u1'), message: 'Rani hna khouya' },
+            { id: 'a2', created_time: ago(6), from: { id: 'u1' }, to: to('page-1'), message: 'salam' },
+            { id: 'a1', created_time: ago(7), from: { id: 'page-1' }, to: to('u1'), attachments: { data: [{ mime_type: 'image/jpeg' }] } },
+            { id: 'a0', created_time: ago(90), from: { id: 'page-1' }, to: to('u1'), message: 'Trop vieux' },
+          ],
+        },
+      },
+    ],
+    { platform: 'messenger', own: ['page-1'], since: now - 30 * 60_000, before: now - OWN_SETTLE_MS },
+  );
+  // just sent (maybe Pilotix's own, not saved yet): next run; no words; before `since`; the customer's own: left out
+  assert.deepEqual(
+    own.map((x) => [x.channel, x.externalId, x.messageId, x.text]),
+    [['messenger', 'u1', 'a3', 'Rani hna khouya']],
+  );
+});
+
+test('safety net: a reply written outside Pilotix that the webhook did not bring comes in and Dellal stops; Pilotix’s own words are not taken', async () => {
+  const server = fakeServer([], []);
+  const base = server.dellal!;
+  let mine: any[] = [];
+  server.dellal = async (action, args, ctx) => (action === 'catchUp' ? { messages: [], errors: [], mine } : base(action, args, ctx));
+  const sys = await as(EMAILS.admin, server);
+  const keep = await getRaw<any>(db, 'dellal', {});
+  const keepToken = await getRaw<any>(db, 'secret_dellal_page_token', null);
+  await setRaw(db, 'dellal', { ...keep, messengerPageId: 'page-out', instagramId: '' });
+  await setRaw(db, 'secret_dellal_page_token', 'PAGE-OUT');
+  const r: any = await call('dellal.receive', sys, { channel: 'messenger', externalId: 'psid-net-out', text: 'Salam, kayen l berceau ?', messageId: 'c_net_1' });
+  const min = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+  await db.query(`UPDATE conv_messages SET created_at = $2 WHERE conversation_id = $1`, [r.conversationId, min(10)]);
+  await db.query(`UPDATE conversations SET last_customer_at = $2 WHERE id = $1`, [r.conversationId, min(10)]);
+  await db.query(`INSERT INTO conv_messages (conversation_id, role, body, created_at) VALUES ($1, 'agent', 'Ih kayen 😊 Mnin nti ?', $2)`, [r.conversationId, min(9)]);
+  mine = [
+    // Dellal's own answer, read back from Meta: the same words Pilotix sent then
+    { channel: 'messenger', externalId: 'psid-net-out', messageId: 'm_net_d', text: 'Ih kayen 😊 Mnin nti ?', at: min(9) },
+    // the team, from Meta Business Suite
+    { channel: 'messenger', externalId: 'psid-net-out', messageId: 'm_net_s', text: 'Rani nchouf m3ak khti', at: min(4) },
+  ];
+  const run: any = await call('dellal.catchUp', sys, {});
+  assert.equal(run.outside, 1);
+  const c = (await db.query(`SELECT mode, unread FROM conversations WHERE id = $1`, [r.conversationId]))[0];
+  assert.deepEqual([c.mode, c.unread], ['human', 0], 'a person answered: Dellal stops');
+  const rows = await db.query(`SELECT role, body, meta FROM conv_messages WHERE conversation_id = $1 AND meta ? 'outside'`, [r.conversationId]);
+  assert.deepEqual(rows.map((x: any) => [x.role, x.body, x.meta.outside]), [['staff', 'Rani nchouf m3ak khti', { from: 'facebook' }]]);
+  // read again: never twice
+  assert.equal(((await call('dellal.catchUp', sys, {})) as any).outside, 0);
+  await setRaw(db, 'dellal', keep);
+  await setRaw(db, 'secret_dellal_page_token', keepToken);
+});
+
+test('old chats from Meta: each chat found by its customer, its last 20 messages read (oldest first); a refusal says which chat', async () => {
+  const now = Date.now();
+  const ago = (min: number) => new Date(now - min * 60_000).toISOString().replace('.000Z', '+0000');
+  const asked: string[] = [];
+  const real = globalThis.fetch;
+  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  let refuse = false;
+  globalThis.fetch = (async (input: any) => {
+    const url = new URL(String(input));
+    const path = url.pathname.replace(/^\/v[\d.]+\//, '');
+    const q = url.searchParams;
+    asked.push(path.endsWith('/conversations') ? `${path}?${q.get('platform')}&user_id=${q.get('user_id')}` : `${path} ${q.get('fields')?.match(/limit\(\d+\)/)?.[0]}`);
+    if (refuse) return reply({ error: { message: '(#10) refusé', code: 10 } }, 400);
+    if (path === 'page-h/conversations') return reply({ data: q.get('user_id') === 'psid-h' ? [{ id: 't_1' }] : [] });
+    if (path === 't_1')
+      return reply({
+        messages: {
+          data: [
+            { id: 'm3', created_time: ago(60), from: { id: 'page-h' }, message: 'Rani hna khouya' },
+            { id: 'm2', created_time: ago(61), from: { id: 'psid-h' }, attachments: { data: [{ mime_type: 'image/jpeg' }] } },
+            { id: 'm1', created_time: ago(62), from: { id: 'psid-h' }, message: 'salam' },
+          ],
+        },
+      });
+    return reply({ error: { message: `unexpected ${path}` } }, 400);
+  }) as typeof fetch;
+  try {
+    const chats = [
+      { id: 1, channel: 'messenger' as const, externalId: 'psid-h' },
+      { id: 2, channel: 'messenger' as const, externalId: 'psid-none' },
+      { id: 3, channel: 'instagram' as const, externalId: 'igsid-x' },
+    ];
+    const r = await historyMeta({ token: 'T', pageId: 'page-h', igId: null, chats }, { pauseMs: 0 });
+    assert.deepEqual([r.error, r.failedId], [null, null]);
+    assert.deepEqual(
+      r.chats.map((c) => [c.id, c.messages.map((m) => [m.messageId, m.mine, m.text, m.media])]),
+      [
+        [
+          1,
+          [
+            ['m1', false, 'salam', false],
+            ['m2', false, '[photo envoyée]', true],
+            ['m3', true, 'Rani hna khouya', false],
+          ],
+        ],
+        [2, []],
+        // no Instagram account linked: nothing asked
+        [3, []],
+      ],
+    );
+    // Meta gives a chat's last 20 messages only: 20 are asked
+    assert.deepEqual(asked, ['page-h/conversations?messenger&user_id=psid-h', 't_1 limit(20)', 'page-h/conversations?messenger&user_id=psid-none']);
+    refuse = true;
+    const no = await historyMeta({ token: 'T', pageId: 'page-h', igId: null, chats }, { pauseMs: 0 });
+    assert.deepEqual([no.chats.length, no.failedId], [0, 1]);
+    assert.match(String(no.error), /^Messenger : .*refusé/);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test('old chats: what Meta keeps and Pilotix lacks goes in its place in time (the replies written outside Pilotix, a lost customer message), once; nothing else moves', async () => {
+  const admin = await as(EMAILS.admin);
+  const asked: any[] = [];
+  let answer: (chats: any[]) => any = (chats) => ({ chats: chats.map((c: any) => ({ id: c.id, messages: [] })), error: null, failedId: null });
+  const server = fakeServer([], []);
+  const base = server.dellal!;
+  server.dellal = async (action, args, ctx) => (action === 'history' ? (asked.push(args), answer((args as any).chats)) : base(action, args, ctx));
+  const sys = await as(EMAILS.admin, server);
+  const keep = await getRaw<any>(db, 'dellal', {});
+  const keepToken = await getRaw<any>(db, 'secret_dellal_page_token', null);
+  await setRaw(db, 'dellal', { ...keep, messengerPageId: 'page-old', instagramId: '' });
+  await setRaw(db, 'secret_dellal_page_token', 'PAGE-OLD');
+  await db.query(`DELETE FROM settings WHERE key = 'dellal_history'`);
+  // a few chats per run (every 3 minutes on the server): run until done
+  const all = async () => {
+    for (let i = 0; i < 100; i++) {
+      const run: any = await call('dellal.history', sys, {});
+      if (run.done) return run;
+    }
+    throw new Error('never done');
+  };
+  // a chat of two days ago: the customer, Dellal's answer (its id kept)
+  const r: any = await call('dellal.receive', sys, { channel: 'messenger', externalId: 'psid-old', text: 'Salam, ch7al la poussette ?', messageId: 'm_c1' });
+  const cid = r.conversationId;
+  const t = (min: number) => new Date(Date.now() - 2 * 86_400_000 + min * 60_000).toISOString();
+  await db.query(`UPDATE conv_messages SET created_at = $2 WHERE conversation_id = $1`, [cid, t(0)]);
+  await db.query(`INSERT INTO conv_messages (conversation_id, role, body, external_id, created_at) VALUES ($1, 'agent', 'Salam 😊 12 900 DA. Mnin nti ?', 'm_d1', $2)`, [cid, t(1)]);
+  await db.query(`UPDATE conversations SET mode = 'ai', unread = 0, last_customer_at = $2, last_message_at = $3, last_preview = 'Salam 😊 12 900 DA. Mnin nti ?' WHERE id = $1`, [cid, t(0), t(1)]);
+  answer = (chats) => ({
+    chats: chats.map((c: any) => ({
+      id: c.id,
+      messages:
+        c.externalId === 'psid-old'
+          ? [
+              // already here: the customer's (its id), Dellal's (its id)
+              { messageId: 'm_c1', at: t(0), mine: false, text: 'Salam, ch7al la poussette ?', media: false },
+              { messageId: 'm_d1', at: t(1), mine: true, text: 'Salam 😊 12 900 DA. Mnin nti ?', media: false },
+              // Meta never sent it to the webhook
+              { messageId: 'm_c2', at: t(2), mine: false, text: 'Men Oran', media: false },
+              // the team, from Meta Business Suite: a text and a photo
+              { messageId: 'm_s1', at: t(3), mine: true, text: 'Livraison l Oran 600 DA l dar 😊', media: false },
+              { messageId: 'm_s2', at: t(4), mine: true, text: '[photo envoyée]', media: true },
+              // the last 30 minutes are the webhook's and the safety net's
+              { messageId: 'm_new', at: new Date().toISOString(), mine: true, text: 'Nsajjel ?', media: false },
+            ]
+          : [],
+    })),
+    error: null,
+    failedId: null,
+  });
+  events.length = 0;
+  const done: any = await all();
+  assert.ok(done.chats >= 1);
+  const shown: any = await call('dellal.conversation', admin, { id: cid });
+  assert.deepEqual(
+    shown.messages.map((m: any) => [m.role, m.body, m.meta?.outside ?? null]),
+    [
+      ['customer', 'Salam, ch7al la poussette ?', null],
+      ['agent', 'Salam 😊 12 900 DA. Mnin nti ?', null],
+      ['customer', 'Men Oran', null],
+      ['staff', 'Livraison l Oran 600 DA l dar 😊', { from: 'facebook', history: true }],
+      ['staff', '[photo envoyée]', { from: 'facebook', history: true }],
+    ],
+    'in their place in time, each once',
+  );
+  // nothing else moved: Dellal not stopped, nothing unread; the list shows the chat's newest message
+  const c = (await db.query(`SELECT mode, unread, last_preview FROM conversations WHERE id = $1`, [cid]))[0];
+  assert.deepEqual([c.mode, c.unread, c.last_preview], ['ai', 0, '[photo envoyée]']);
+  assert.ok(events.some((e: any) => e?.type === 'chat' && e?.data?.dellal === cid), 'the open screens show them');
+  // once done: nothing more is asked of Meta
+  asked.length = 0;
+  assert.equal(((await call('dellal.history', sys, {})) as any).skipped, 'Déjà fait');
+  assert.equal(asked.length, 0);
+  // read again from the start: never twice
+  await db.query(`DELETE FROM settings WHERE key = 'dellal_history'`);
+  await all();
+  assert.equal((await db.query(`SELECT count(*)::int AS n FROM conv_messages WHERE conversation_id = $1`, [cid]))[0].n, 5);
+  // Meta refuses a chat twice in a row: it is passed, never stuck there
+  await db.query(`DELETE FROM settings WHERE key = 'dellal_history'`);
+  answer = (chats) => ({ chats: [], error: 'Messenger : (#10) refusé', failedId: chats[0].id });
+  const r1: any = await call('dellal.history', sys, {});
+  const r2: any = await call('dellal.history', sys, {});
+  assert.deepEqual([r1.after, r1.error], [0, 'Messenger : (#10) refusé']);
+  assert.equal(r2.after, r1.failedId);
+  await db.query(`DELETE FROM settings WHERE key = 'dellal_history'`);
+  await setRaw(db, 'dellal', keep);
+  await setRaw(db, 'secret_dellal_page_token', keepToken);
 });
