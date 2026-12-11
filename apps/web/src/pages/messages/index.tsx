@@ -4,6 +4,7 @@
 // (the customer opens as a panel) and one on a phone, where a conversation takes the whole screen.
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useBoutiques } from '../../layout/Boutiques';
 import { useMenuCounts } from '../../layout/Shell';
 import { backend, serverUrl, shopApi } from '../../lib/backend';
 import { CHAT_ORDER_CHANNEL, DELLAL_LIMITS, inAdWindow, staffWindow, UNSENT_BODY } from '@pilotix/shared';
@@ -208,6 +209,8 @@ function ConvRow({ c, on, name, onClick }: { c: Conv; on: boolean; name: string;
 function Thread({ id, name, info, onInfo, onBack }: { id: number; name: string; info: boolean; onInfo: (v: boolean) => void; onBack: () => void }) {
   const { t } = useTranslation();
   const { has, session } = useSession();
+  // the boutique open now: its name is who wrote a reply sent from outside Pilotix (its Facebook Page, its Instagram)
+  const page = useBoutiques().data?.find((b) => b.current)?.name || session?.shop?.name;
   const q = useRpc('dellal.conversation', { id }, { refetchInterval: 10_000 });
   const [body, setBody] = useState('');
   const reply = useAction('dellal.reply', { onDone: (r) => (setBody(''), r.sendError && toast(r.sendError, 'bad')) });
@@ -285,7 +288,7 @@ function Thread({ id, name, info, onInfo, onBack }: { id: number; name: string; 
         <Bubbles
           messages={messages}
           name={name}
-          page={session?.shop?.name}
+          page={page}
           foot={(m) => (
             <>
               <LahjaFix m={m} name={name} />
