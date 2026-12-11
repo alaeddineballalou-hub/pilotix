@@ -421,6 +421,7 @@
     "checkout": "InitiateCheckout (طلب بدأ)",
     "chatFb": "ماسنجر (محادثة)",
     "chatIg": "إنستغرام (محادثة)",
+    "chatWa": "واتساب (محادثة)",
     "st": {
       "sent": "أُرسل",
       "simulated": "محاكاة (تجريبي)",

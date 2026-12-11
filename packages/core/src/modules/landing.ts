@@ -1966,7 +1966,7 @@ function tiktokEvent(
  */
 async function buildChatEvent(db: Db, e: any, nowS: number): Promise<{ event?: Record<string, unknown>; skip?: string }> {
   const o = (
-    await db.query(`SELECT o.ref, o.total, o.conf_status, c.channel, c.external_id FROM orders o LEFT JOIN conversations c ON c.id = o.conversation_id WHERE o.id = $1`, [e.order_id])
+    await db.query(`SELECT o.ref, o.total, o.conf_status, c.channel, c.external_id, c.ctwa_clid FROM orders o LEFT JOIN conversations c ON c.id = o.conversation_id WHERE o.id = $1`, [e.order_id])
   )[0];
   if (!o) return { skip: 'Commande supprimée' };
   // a chat's Lead: any order of a real person (a cancelled one was still a lead); its Purchase and Delivered: a kept order
@@ -1974,6 +1974,9 @@ async function buildChatEvent(db: Db, e: any, nowS: number): Promise<{ event?: R
   if (lead ? NOT_A_LEAD.includes(o.conf_status) : (CONF_DONE_BAD as string[]).includes(o.conf_status)) return { skip: lead ? 'Commande fausse ou en double : pas de Lead' : `Commande annulée ou fausse : pas de ${e.event_name}` };
   const [channel, accountId] = String(e.pixel_id).split(':');
   if (!o.external_id || o.channel !== channel) return { skip: 'Conversation introuvable' };
+  // WhatsApp: Meta ties the sale to its ad only by the « Click to WhatsApp » ad's click id
+  const clid = String(o.ctwa_clid ?? '').trim();
+  if (channel === 'whatsapp' && !clid) return { skip: 'Ce chat WhatsApp ne vient pas d’une pub : Meta ne peut pas le compter' };
   // dated when it happened, not when it leaves
   const t = happenedS(e, nowS);
   if (nowS - t > META_MAX_AGE - 3600) return { skip: 'Plus de 7 jours : Meta ne l’accepte plus' };
@@ -1985,7 +1988,12 @@ async function buildChatEvent(db: Db, e: any, nowS: number): Promise<{ event?: R
       event_id: e.event_id,
       action_source: 'business_messaging',
       messaging_channel: channel,
-      user_data: channel === 'instagram' ? { instagram_business_account_id: accountId, ig_sid: String(o.external_id) } : { page_id: accountId, page_scoped_user_id: String(o.external_id) },
+      user_data:
+        channel === 'whatsapp'
+          ? { whatsapp_business_account_id: accountId, ctwa_clid: clid }
+          : channel === 'instagram'
+            ? { instagram_business_account_id: accountId, ig_sid: String(o.external_id) }
+            : { page_id: accountId, page_scoped_user_id: String(o.external_id) },
       custom_data: { currency: 'DZD', value: num(o.total), order_id: o.ref },
     },
   };
@@ -2309,6 +2317,15 @@ export async function sendMetaEvents(ctx: Ctx, limit = 300): Promise<{ sent: num
     // Page's key (Meta's two doors: « Facebook et Instagram » asks for the content rights only)
     if (platform === 'chat') {
       const adsKey = String((await db.query(`SELECT value FROM settings WHERE key = 'secret_meta_token'`))[0]?.value ?? '');
+      // a WhatsApp chat: the key « Connecter WhatsApp » gave (it reaches the WhatsApp Business account; Meta asks it for
+      // whatsapp_business_manage_events), else the ads key
+      if (pixelId.startsWith('whatsapp:')) {
+        const waToken = String((await db.query(`SELECT value FROM settings WHERE key = 'secret_dellal_wa_token'`))[0]?.value ?? '');
+        const token = waToken || adsKey;
+        if (!token) await wait(ids, 'Clé WhatsApp manquante : connectez WhatsApp (Pilot AI › Comptes)', 30);
+        else await send(key, token, list);
+        continue;
+      }
       const pageToken = String((await db.query(`SELECT value FROM settings WHERE key = 'secret_dellal_page_token'`))[0]?.value ?? '');
       const token = adsKey || pageToken;
       if (!token) await wait(ids, 'Clé Meta manquante : liez « Publicité Meta » ou la page (Pilot AI › Comptes)', 30);

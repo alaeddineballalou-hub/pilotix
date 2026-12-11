@@ -212,23 +212,25 @@ export async function queuePurchase(db: Db, s: LandingSettings, orderId: number,
 }
 
 /**
- * Queues the Meta « Purchase » of an order taken in a Messenger or Instagram chat (Conversions API for Business
- * Messaging: the chat's dataset, the customer's PSID / IGSID). Same rules as a landing page's: never for an exchange or an
- * order marked fake / duplicate / wrong number / cancelled; once per order (Meta does not deduplicate chat events).
- * Its « pixel » is the Page (messenger:<page id>) or the Instagram account (instagram:<ig id>) that took the chat.
- * Dated when the order came in (orderAt); it leaves now.
+ * Queues the Meta « Purchase » of an order taken in a Messenger, Instagram or WhatsApp chat (Conversions API for
+ * Business Messaging: the chat's dataset, the customer's PSID / IGSID, or for WhatsApp the « Click to WhatsApp » ad's
+ * click id). Same rules as a landing page's: never for an exchange or an order marked fake / duplicate / wrong number /
+ * cancelled; once per order (Meta does not deduplicate chat events). Its « pixel » is the Page (messenger:<page id>),
+ * the Instagram account (instagram:<ig id>) or the WhatsApp Business account (whatsapp:<waba id>) that took the chat.
+ * A WhatsApp chat counts only when it came from a « Click to WhatsApp » ad (its click id is kept: Meta has no other way
+ * to tie the sale to an ad). Dated when the order came in (orderAt); it leaves now.
  */
 export async function queueChatPurchase(db: Db, orderId: number, now: number): Promise<void> {
   await guarded(db, async (db) => {
     const o = (
       await db.query(
-        `SELECT o.id, o.ref, o.total, o.conf_status, o.is_exchange, o.landing_id, o.created_at, c.channel, c.external_id, c.account_id
+        `SELECT o.id, o.ref, o.total, o.conf_status, o.is_exchange, o.landing_id, o.created_at, c.channel, c.external_id, c.account_id, c.ctwa_clid
          FROM orders o JOIN conversations c ON c.id = o.conversation_id WHERE o.id = $1`,
         [orderId],
       )
     )[0];
     if (!o || o.landing_id || o.is_exchange || (CONF_DONE_BAD as string[]).includes(o.conf_status)) return;
-    if (!['messenger', 'instagram'].includes(o.channel) || !o.external_id) return;
+    if (!chatCounts(o)) return;
     const target = await chatTarget(db, o.channel, o.account_id);
     if (!target) return;
     await db.query(
@@ -240,7 +242,8 @@ export async function queueChatPurchase(db: Db, orderId: number, now: number): P
 }
 
 /**
- * The other events of an order taken in a Messenger or Instagram chat, the same a landing page's order sends: « Lead »
+ * The other events of an order taken in a Messenger, Instagram or WhatsApp chat (WhatsApp: one that came from a « Click
+ * to WhatsApp » ad), the same a landing page's order sends: « Lead »
  * when the order is taken (the customer gave his number: a page's form sent), « Delivered » when the parcel reached
  * him. Kept under the page's names here; Meta's names for a chat (LeadSubmitted, OrderDelivered: Conversions API for
  * Business Messaging takes a fixed list) are put when it is sent (landing › buildChatEvent). Once per order. A fake
@@ -250,14 +253,14 @@ export async function queueChatEvent(db: Db, orderId: number, name: 'Lead' | 'De
   await guarded(db, async (db) => {
     const o = (
       await db.query(
-        `SELECT o.id, o.ref, o.total, o.conf_status, o.is_exchange, o.landing_id, c.channel, c.external_id, c.account_id
+        `SELECT o.id, o.ref, o.total, o.conf_status, o.is_exchange, o.landing_id, c.channel, c.external_id, c.account_id, c.ctwa_clid
          FROM orders o JOIN conversations c ON c.id = o.conversation_id WHERE o.id = $1`,
         [orderId],
       )
     )[0];
     if (!o || o.landing_id || o.is_exchange) return;
     if ((name === 'Lead' ? NOT_A_LEAD : (CONF_DONE_BAD as string[])).includes(o.conf_status)) return;
-    if (!['messenger', 'instagram'].includes(o.channel) || !o.external_id) return;
+    if (!chatCounts(o)) return;
     const target = await chatTarget(db, o.channel, o.account_id);
     if (!target) return;
     const at = new Date(now).toISOString();
@@ -269,8 +272,25 @@ export async function queueChatEvent(db: Db, orderId: number, name: 'Lead' | 'De
   });
 }
 
-/** The Page or the Instagram account a chat came to: the conversation's own, else the one linked in Pilot Message. */
+/**
+ * A chat whose orders Meta can hear about: Messenger and Instagram (the customer's PSID / IGSID), and WhatsApp only when
+ * the chat came from a « Click to WhatsApp » ad (Meta's click id, ctwa_clid: without it Meta cannot tie the sale to an ad).
+ */
+const chatCounts = (o: { channel: unknown; external_id: unknown; ctwa_clid?: unknown }): boolean =>
+  !!o.external_id && (o.channel === 'messenger' || o.channel === 'instagram' || (o.channel === 'whatsapp' && !!String(o.ctwa_clid ?? '').trim()));
+
+/**
+ * The Page or the Instagram account a chat came to: the conversation's own, else the one linked in Pilot Message. A
+ * WhatsApp chat: the shop's WhatsApp Business account (the one « Connecter WhatsApp » linked; its number's id, which the
+ * conversation keeps, is not what Meta's dataset is made from).
+ */
 async function chatTarget(db: Db, channel: string, accountId: unknown): Promise<string | null> {
+  if (channel === 'whatsapp') {
+    const n = (await db.query(`SELECT value FROM settings WHERE key = 'notify'`))[0]?.value ?? {};
+    const v = typeof n === 'string' ? JSON.parse(n) : n;
+    const waba = String(v?.wabaId ?? '').trim();
+    return /^\d{5,30}$/.test(waba) ? `whatsapp:${waba}` : null;
+  }
   const own = String(accountId ?? '').trim();
   let id = /^\d{5,30}$/.test(own) ? own : '';
   if (!id) {
@@ -426,7 +446,7 @@ export async function onLandingConf(
   userId: number | null = null,
 ) {
   if (row.is_exchange) return;
-  // an order taken in a Messenger / Instagram chat: its Purchase at the same moment the shop chose for its pages
+  // an order taken in a chat (Messenger, Instagram, WhatsApp from an ad): its Purchase at the moment the shop chose for its pages
   if (!row.landing_id && row.conversation_id) {
     if (CONFIRMED.includes(to) && !CONFIRMED.includes(String(from))) await queueChatPurchase(db, num(row.id), now);
     return;
@@ -476,7 +496,7 @@ async function queueDelivered(db: Db, s: LandingSettings, orderId: number, now: 
 export async function onLandingFollow(db: Db, s: LandingSettings, row: { id: number; landing_id?: unknown; conversation_id?: unknown; is_exchange?: boolean }, from: string | null, to: string, now: number) {
   if (row.is_exchange || !(DELIVERED.includes(to) && !DELIVERED.includes(String(from)))) return;
   if (row.landing_id) await queueDelivered(db, s, num(row.id), now);
-  // an order taken in a Messenger / Instagram chat: the same « Delivered » (Meta's OrderDelivered)
+  // an order taken in a chat (Messenger, Instagram, WhatsApp from an ad): the same « Delivered » (Meta's OrderDelivered)
   else if (row.conversation_id) await queueChatEvent(db, num(row.id), 'Delivered', now);
 }
 

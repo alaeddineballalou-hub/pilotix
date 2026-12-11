@@ -362,8 +362,10 @@ function Events() {
                   {e.ref && <span className="ltr">{e.ref}</span>}
                   {e.customer && <span dir="auto">{e.customer}</span>}
                   {e.value !== null && <span className="ltr">{da(e.value)}</span>}
-                  {/^(messenger|instagram):/.test(e.pixelId) ? (
-                    <span className="muted">{t(e.pixelId.startsWith('instagram:') ? 'landing.ev.chatIg' : 'landing.ev.chatFb')}</span>
+                  {/^(messenger|instagram|whatsapp):/.test(e.pixelId) ? (
+                    <span className="muted">
+                      {t(e.pixelId.startsWith('instagram:') ? 'landing.ev.chatIg' : e.pixelId.startsWith('whatsapp:') ? 'landing.ev.chatWa' : 'landing.ev.chatFb')}
+                    </span>
                   ) : (
                     <span className="ltr muted">pixel {e.pixelId}</span>
                   )}

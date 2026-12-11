@@ -1592,6 +1592,11 @@ export interface Incoming {
   payload?: string;
   /** Messenger / Instagram: only where the person comes from (an ad, a ?ref= link), no message (text is empty) */
   referral?: boolean;
+  /**
+   * WhatsApp: Meta's click id when the chat starts from a « Click to WhatsApp » ad (referral.ctwa_clid). It is what lets
+   * the order taken in this chat be told to Meta (Conversions API for Business Messaging, landing › buildChatEvent).
+   */
+  ctwaClid?: string;
 }
 
 const MEDIA: Record<string, string> = {
@@ -1709,6 +1714,8 @@ export function parseMetaWebhook(body: any): Incoming[] {
               : m.referral?.headline
                 ? `pub « ${String(m.referral.headline).slice(0, 80)} »`
                 : null,
+            // a « Click to WhatsApp » ad: Meta's click id, so the sale made in this chat can be told to Meta
+            ...(m.referral?.ctwa_clid ? { ctwaClid: String(m.referral.ctwa_clid).slice(0, 500) } : {}),
           });
         }
       }

@@ -7,6 +7,11 @@
   "pixelOff": "Pixel not linked yet",
   "articles_one": "{{n}} item",
   "articles_other": "{{n}} items",
+  "deleteBtn": "Delete the catalog",
+  "deleteAsk": "Delete your catalog at Meta?\n\nCatalog ads that use it stop. Your lists and products stay in Pilotix: the next send makes a new catalog with all your lists.",
+  "deleteMissing": "Meta can no longer find this catalog: it may already be deleted, or Pilotix lost access to it.\n\nForget it in Pilotix? Then check in Meta Business Suite that it is gone.",
+  "deleted": "Catalog deleted at Meta. Your lists stay here.",
+  "forgotten": "Catalog forgotten in Pilotix. Your lists stay here.",
   "tt": {
     "off": "Your lists can go to TikTok too.",
     "bc": "Business Center",

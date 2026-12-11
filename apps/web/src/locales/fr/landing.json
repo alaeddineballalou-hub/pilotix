@@ -393,6 +393,7 @@
     "checkout": "InitiateCheckout (commande commencée)",
     "chatFb": "Messenger (conversation)",
     "chatIg": "Instagram (conversation)",
+    "chatWa": "WhatsApp (conversation)",
     "st": {
       "sent": "Envoyé",
       "simulated": "Simulé (démo)",

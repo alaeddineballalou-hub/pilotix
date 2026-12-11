@@ -337,6 +337,24 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
     )[0];
     for (const [k, p] of pages.entries()) await db.query('INSERT INTO landing_group_clicks (group_id, page_id, clicks) VALUES ($1,$2,$3)', [g.id, p.id, 90 - k * 13]);
   }
+  // the WhatsApp chat that came from an ad (seeds/dellal): a « Click to WhatsApp » ad, so its order's Lead was told to
+  // Meta for the shop's WhatsApp Business account (Landing pages › Événements: « WhatsApp (conversation) »)
+  const nv = (await db.query(`SELECT value FROM settings WHERE key = 'notify'`))[0]?.value ?? {};
+  const waba = String((typeof nv === 'string' ? JSON.parse(nv) : nv)?.wabaId ?? '');
+  const wa = (
+    await db.query(
+      `SELECT c.id, o.id AS order_id, o.ref, o.total, o.created_at FROM conversations c JOIN orders o ON o.conversation_id = c.id
+       WHERE c.channel = 'whatsapp' AND c.source LIKE 'pub%' ORDER BY c.id LIMIT 1`,
+    )
+  )[0];
+  if (wa && /^\d{5,30}$/.test(waba)) {
+    await db.query(`UPDATE conversations SET ctwa_clid = 'ARAkDemoCtwaClid-BebeConfort' WHERE id = $1`, [wa.id]);
+    await db.query(
+      `INSERT INTO meta_events (pixel_id, event_name, event_id, order_id, value, at, send_after, platform, status, sent_at)
+       VALUES ($1, 'Lead', $2, $3, $4, $5, $5, 'chat', 'simulated', $5) ON CONFLICT DO NOTHING`,
+      [`whatsapp:${waba}`, `chat-lead-${wa.ref}`, wa.order_id, num(wa.total), wa.created_at],
+    );
+  }
   void p2;
 }
 

@@ -44,20 +44,29 @@ async function sendCapi(a: { pixelId: string; token: string; events: unknown[]; 
   };
 }
 
-/** The dataset of each Page / Instagram account (Meta gives back the same one every time: kept for the server's life). */
+/** The dataset of each Page / Instagram / WhatsApp Business account (Meta gives back the same one every time: kept for the server's life). */
 const chatDatasets = new Map<string, string>();
 
-/** Meta's refusal of a chat event, sorted like sendCapi's (a permission not granted yet waits: it comes with App Review). */
-function chatError(res: Response, data: any): AppError {
+/**
+ * Meta's refusal of a chat event, sorted like sendCapi's (a permission not granted yet waits: it comes with App Review).
+ * A WhatsApp chat's key is the one « Connecter WhatsApp » gave: its words say so.
+ */
+function chatError(res: Response, data: any, whatsapp = false): AppError {
   const e = data?.error;
-  if (e?.code === 190) return new AppError('bad_request', 'Jeton de la Page expiré ou révoqué : liez le compte à nouveau (Pilot AI › Comptes).');
+  if (e?.code === 190)
+    return new AppError('bad_request', whatsapp ? 'Jeton WhatsApp expiré ou révoqué : connectez WhatsApp à nouveau (Pilot AI › Comptes).' : 'Jeton de la Page expiré ou révoqué : liez le compte à nouveau (Pilot AI › Comptes).');
   if (e?.code === 4 || e?.code === 17 || e?.code === 613 || res.status === 429) return new AppError('conflict', 'Meta limite les demandes pour l’instant.');
   if (e?.code === 10 || e?.code === 200 || /permission/i.test(String(e?.message ?? '')))
-    return new AppError('bad_request', 'Meta refuse page_events / instagram_manage_events à cette clé : cochez-les dans la clé Meta Ads (Pilot AI › Comptes), ou réessayez après l’App Review.');
+    return new AppError(
+      'bad_request',
+      whatsapp
+        ? 'Meta refuse whatsapp_business_manage_events à cette clé : connectez WhatsApp à nouveau (Pilot AI › Comptes), ou réessayez après l’App Review.'
+        : 'Meta refuse page_events / instagram_manage_events à cette clé : cochez-les dans la clé Meta Ads (Pilot AI › Comptes), ou réessayez après l’App Review.',
+    );
   return new AppError('bad_request', `Meta : ${e?.error_user_msg ?? e?.message ?? res.statusText}`);
 }
 
-async function graphPost(url: string, body: Record<string, unknown>): Promise<any> {
+async function graphPost(url: string, body: Record<string, unknown>, whatsapp = false): Promise<any> {
   let res: Response;
   try {
     res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
@@ -65,26 +74,28 @@ async function graphPost(url: string, body: Record<string, unknown>): Promise<an
     throw new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.');
   }
   const data: any = await res.json().catch(() => ({}));
-  if (!res.ok || data?.error) throw chatError(res, data);
+  if (!res.ok || data?.error) throw chatError(res, data, whatsapp);
   return data;
 }
 
 /**
- * Sends the Purchases of chat orders (Conversions API for Business Messaging). target is « messenger:<page id> » or
- * « instagram:<ig id> »: its dataset is asked first (POST /{id}/dataset gives the one already there, or makes it), then
- * the events go to /{dataset}/events. The token goes in the body, never in a URL; 15 s at most per call.
+ * Sends the Purchases of chat orders (Conversions API for Business Messaging). target is « messenger:<page id> »,
+ * « instagram:<ig id> » or « whatsapp:<WhatsApp Business account id> »: its dataset is asked first (POST /{id}/dataset
+ * gives the one already there, or makes it), then the events go to /{dataset}/events. The token goes in the body, never
+ * in a URL; 15 s at most per call.
  */
 async function sendChatCapi(a: { target: string; token: string; events: unknown[] }): Promise<{ received: number; dataset: string }> {
-  const m = /^(messenger|instagram):(\d{5,30})$/.exec(a.target);
-  if (!m) throw new AppError('bad_request', 'Page ou compte Instagram invalide');
-  if (!a.token) throw new AppError('bad_request', 'Jeton de la Page manquant');
+  const m = /^(messenger|instagram|whatsapp):(\d{5,30})$/.exec(a.target);
+  if (!m) throw new AppError('bad_request', 'Page, compte Instagram ou compte WhatsApp invalide');
+  const wa = m[1] === 'whatsapp';
+  if (!a.token) throw new AppError('bad_request', wa ? 'Jeton WhatsApp manquant' : 'Jeton de la Page manquant');
   let dataset = chatDatasets.get(a.target);
   if (!dataset) {
-    dataset = String((await graphPost(`${GRAPH_CAPI}/${m[2]}/dataset`, { access_token: a.token }))?.id ?? '');
+    dataset = String((await graphPost(`${GRAPH_CAPI}/${m[2]}/dataset`, { access_token: a.token }, wa))?.id ?? '');
     if (!/^\d{5,30}$/.test(dataset)) throw new AppError('bad_request', 'Meta n’a pas donné de jeu de données pour cette conversation.');
     chatDatasets.set(a.target, dataset);
   }
-  const data = await graphPost(`${GRAPH_CAPI}/${dataset}/events`, { data: a.events, access_token: a.token });
+  const data = await graphPost(`${GRAPH_CAPI}/${dataset}/events`, { data: a.events, access_token: a.token }, wa);
   return { received: Number(data?.events_received ?? 0), dataset };
 }
 
@@ -264,6 +275,7 @@ async function graphWrite(path: string, body: Record<string, unknown>, token: st
 function catalogError(e: any, fallback: string): AppError {
   const code = Number(e?.code);
   if (code === 190) return new AppError('bad_request', 'Le compte Meta n’est plus relié : reliez-le à nouveau dans Pilot AI › Comptes.');
+  if (code === 3970) return new AppError('bad_request', 'Meta refuse : seul un administrateur de ce catalogue peut le supprimer (Meta Business Suite › Catalogues).');
   if (code === 10 || code === 200 || code === 3 || (code >= 200 && code < 300))
     return new AppError('bad_request', 'Meta refuse : Pilotix n’a pas la permission de gérer vos catalogues. Reliez Meta à nouveau dans Pilot AI › Comptes et acceptez « catalogue ».');
   if (code === 80014 || code === 4 || code === 17 || code === 613) return new AppError('conflict', 'Meta limite les envois pour l’instant : réessayez dans quelques minutes.');
@@ -278,6 +290,9 @@ function catalogError(e: any, fallback: string): AppError {
  *  - 'catalogStatus' → { catalogId, handle }: how a batch ended, line by line
  *  - 'catalogSet'    → { catalogId, setId?, name, ids }: a list as a product set (made, or changed)
  *  - 'catalogSetDelete' → { setId }
+ *  - 'catalogDelete' → { catalogId }: the whole catalog, at Meta (the owner's « Supprimer le catalogue »). Its product sets
+ *    go with it, even one a running ad uses (that ad stops: the page said so before). { missing: true }: Meta no longer
+ *    finds it
  */
 async function runCatalog(action: string, args: any, token: string, acts: string[]): Promise<unknown> {
   const enc = encodeURIComponent;
@@ -328,6 +343,29 @@ async function runCatalog(action: string, args: any, token: string, acts: string
   }
   if (action === 'catalogSetDelete') {
     await graphWrite(enc(String(args.setId)), {}, token, 'DELETE').catch(() => null);
+    return { ok: true };
+  }
+  if (action === 'catalogDelete') {
+    const catalogId = String(args?.catalogId ?? '');
+    if (!/^\d{5,30}$/.test(catalogId)) throw new AppError('bad_request', 'Catalogue Meta invalide');
+    let res: Response;
+    try {
+      res = await fetch(`${GRAPH}/${enc(catalogId)}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ allow_delete_catalog_with_live_product_set: true, access_token: token }),
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch {
+      throw new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.');
+    }
+    const data: any = await res.json().catch(() => ({}));
+    // « does not exist, cannot be loaded due to missing permissions… » (100 / 33): already deleted (in Meta Business
+    // Suite, or by a first try whose answer was lost), or Pilotix lost access to it. Meta does not say which: the page
+    // asks the owner before Pilotix forgets it
+    if (Number(data?.error?.code) === 100 && Number(data?.error?.error_subcode) === 33) return { missing: true };
+    if (!res.ok || data?.error) throw catalogError(data?.error, res.statusText);
+    if (data?.success === false) throw new AppError('bad_request', 'Meta n’a pas supprimé le catalogue : réessayez.');
     return { ok: true };
   }
   throw new AppError('bad_request', `Action Meta inconnue : ${action}`);

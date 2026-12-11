@@ -286,6 +286,8 @@ export const IncomingInput = z.object({
   text: z.string().min(1).max(4000),
   messageId: z.string().max(200).nullable().optional(),
   source: z.string().max(200).nullable().optional(),
+  /** WhatsApp: Meta's click id of the « Click to WhatsApp » ad the chat came from (kept on the conversation) */
+  ctwaClid: z.string().max(500).nullable().optional(),
   /** a voice note (written as text: dellal-server › transcribe) or a photo (read by Pilot AI before Dellal answers): where
    *  the server fetches it */
   media: z
@@ -306,14 +308,15 @@ export async function receiveMessage(ctx: Ctx, m: z.infer<typeof IncomingInput> 
     const cust = phone ? (await tx.query('SELECT id FROM customers WHERE phone = $1', [phone]))[0] : null;
     const c = (
       await tx.query(
-        `INSERT INTO conversations (channel, external_id, account_id, customer_name, phone, customer_id, source, ad_window_until)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::timestamptz)
+        `INSERT INTO conversations (channel, external_id, account_id, customer_name, phone, customer_id, source, ad_window_until, ctwa_clid)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::timestamptz,$11)
          ON CONFLICT (channel, external_id) DO UPDATE SET
            customer_name = COALESCE(conversations.customer_name, EXCLUDED.customer_name),
            phone = COALESCE(conversations.phone, EXCLUDED.phone),
            customer_id = COALESCE(conversations.customer_id, EXCLUDED.customer_id),
            account_id = COALESCE(EXCLUDED.account_id, conversations.account_id),
            source = COALESCE(EXCLUDED.source, conversations.source),
+           ctwa_clid = COALESCE(EXCLUDED.ctwa_clid, conversations.ctwa_clid),
            ad_window_until = CASE
              WHEN EXCLUDED.ad_window_until IS NOT NULL THEN GREATEST(EXCLUDED.ad_window_until, COALESCE(conversations.ad_window_until, EXCLUDED.ad_window_until))
              WHEN conversations.ad_click_at IS NOT NULL AND $9::boolean THEN GREATEST($10::timestamptz, COALESCE(conversations.ad_window_until, $10::timestamptz))
@@ -321,8 +324,10 @@ export async function receiveMessage(ctx: Ctx, m: z.infer<typeof IncomingInput> 
            ad_click_at = NULL
          RETURNING id, phone, customer_id`,
         // Meta: a chat that starts from a « send message » ad stays open up to 7 days after the first message that follows
-        // the click (this message carries the ad: « pub <id> »; or the click came alone just before: ad_click_at)
-        [m.channel, m.externalId, m.accountId ?? null, m.name ?? null, phone, cust?.id ?? null, m.source ?? null, metaChat && isAdSource(m.source) ? adUntil : null, metaChat, adUntil],
+        // the click (this message carries the ad: « pub <id> »; or the click came alone just before: ad_click_at).
+        // WhatsApp: the last « Click to WhatsApp » ad the customer came from (its click id, ctwa_clid) is the one Meta
+        // counts when the order taken in this chat is told to it (landing › buildChatEvent).
+        [m.channel, m.externalId, m.accountId ?? null, m.name ?? null, phone, cust?.id ?? null, m.source ?? null, metaChat && isAdSource(m.source) ? adUntil : null, metaChat, adUntil, m.channel === 'whatsapp' ? (m.ctwaClid ?? null) : null],
       )
     )[0];
     const id = num(c.id);

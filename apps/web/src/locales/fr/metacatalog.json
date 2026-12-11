@@ -7,6 +7,11 @@
   "pixelOff": "Pixel pas encore relié",
   "articles_one": "{{n}} article",
   "articles_other": "{{n}} articles",
+  "deleteBtn": "Supprimer le catalogue",
+  "deleteAsk": "Supprimer votre catalogue chez Meta ?\n\nLes pubs catalogue qui l’utilisent s’arrêtent. Vos listes et vos produits restent dans Pilotix : le prochain envoi crée un nouveau catalogue avec toutes vos listes.",
+  "deleteMissing": "Meta ne trouve plus ce catalogue : il est peut-être déjà supprimé, ou Pilotix n’y a plus accès.\n\nL’oublier dans Pilotix ? Vérifiez ensuite dans Meta Business Suite qu’il n’existe plus.",
+  "deleted": "Catalogue supprimé chez Meta. Vos listes restent ici.",
+  "forgotten": "Catalogue oublié dans Pilotix. Vos listes restent ici.",
   "tt": {
     "off": "Vos listes peuvent aussi partir sur TikTok.",
     "bc": "Business Center",

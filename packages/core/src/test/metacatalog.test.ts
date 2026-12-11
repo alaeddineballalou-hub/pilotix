@@ -657,3 +657,149 @@ test('server: a colour that runs low leaves the ads even in a list not « mise �
   const back = calls.filter((c) => c.action === 'catalogBatch').flatMap((c) => c.args.requests);
   assert.equal(back.find((x: any) => x.data.id === `${pid}-${v}`).data.availability, 'in stock');
 });
+
+test('server: « Supprimer le catalogue » — the owner deletes the whole catalog at Meta, the lists stay and the next send makes a new one with every sent list; never a marketer', async () => {
+  const { db, as } = await setup(120);
+  const calls: { action: string; args: any }[] = [];
+  let missing = false;
+  const server: any = {
+    publicUrl: 'https://pilotix.test',
+    publicApi: 'https://pilotix.test/api',
+    pagesUrl: () => 'https://go.pilotix.test',
+    courier: async () => null,
+    hashPassword: async (x: string) => x,
+    meta: async (action: string, args: any) => {
+      calls.push({ action, args });
+      if (action === 'catalogDelete') return missing ? { missing: true } : { ok: true };
+      if (action === 'catalogSetup') return { catalogId: '222200000000002', businessId: 'b1', businessName: 'Ma boutique', pixelsLinked: true };
+      if (action === 'catalogBatch') return { handle: `h${calls.length}`, errors: [] };
+      if (action === 'catalogSet') return { setId: args.setId ?? `set-${args.name}` };
+      return { ok: true };
+    },
+  };
+  await setRaw(db, META_TOKEN_KEY, 'tok');
+  await setRaw(db, 'meta', { adAccountId: '123', hasToken: true });
+  await db.query(`DELETE FROM meta_catalog_lists`);
+  await db.query(`DELETE FROM meta_catalog_items`);
+  const catalog = (catalogId: string) => setRaw(db, 'metacatalog', { catalogId, businessName: 'Ma boutique', pixelsLinked: true, at: '2026-12-01T10:00:00.000Z' });
+  await catalog('111100000000001');
+  // two products Meta can take (a page and a 900 px JPEG picture)
+  const ready = async (sku: string) => {
+    const pid = Number((await db.query(`SELECT id FROM products WHERE sku = $1`, [sku]))[0].id);
+    const img = Number((await db.query(`INSERT INTO landing_images (w, h, t160, w480, w960, jpg) VALUES (900, 900, 'x', 'y', 'z', $1) RETURNING id`, [JPEG]))[0].id);
+    await db.query(`UPDATE landing_pages SET images = $2 WHERE product_id = $1`, [pid, JSON.stringify([{ id: img }])]);
+    return pid;
+  };
+  const ens = await ready('PX-ENS');
+  const sac = await ready('PX-SAC');
+  // two sent lists: « Bébé » (its product set at Meta and at TikTok) and « Sacs » (not « mise à jour toute seule »)
+  const list = async (name: string, setId: string, auto: boolean, pid: number) => {
+    const id = Number(
+      (await db.query(`INSERT INTO meta_catalog_lists (name, position, set_id, sent_at, tt_set_id, tt_sent_at, auto_update) VALUES ($1, 1, $2, now(), 'tt1', now(), $3) RETURNING id`, [name, setId, auto]))[0].id,
+    );
+    await db.query(`INSERT INTO meta_catalog_list_products (list_id, product_id, position, added_at) VALUES ($1, $2, 1, now())`, [id, pid]);
+    await db.query(`INSERT INTO meta_catalog_items (retailer_id, product_id, status, sent_at) VALUES ($1, $2, 'ok', now())`, [`${pid}-1`, pid]);
+    return id;
+  };
+  const bebe = await list('Bébé', 'set1', true, ens);
+  const sacs = await list('Sacs', 'set9', false, sac);
+  await db.query(`INSERT INTO meta_catalog_batches (handle, ids, sent_at) VALUES ('h-open', $1, now())`, [[`${ens}-1`]]);
+
+  // a marketer sees no button and is refused; the owner sees it
+  const mk = await as(EMAILS.marketer, server);
+  const owner = await as(EMAILS.vendeur, server);
+  assert.equal(((await call('metacatalog.board', mk, {})) as any).catalog.canDelete, false);
+  assert.equal(((await call('metacatalog.board', owner, {})) as any).catalog.canDelete, true);
+  await assert.rejects(call('metacatalog.deleteCatalog', mk, {}), /Accès refusé|propriétaire/);
+  assert.equal(calls.length, 0, 'nothing reached Meta');
+
+  // Meta no longer finds it (deleted in Meta Business Suite, or access lost): nothing changes until the owner says to forget it
+  missing = true;
+  assert.deepEqual(await call('metacatalog.deleteCatalog', owner, {}), { ok: false, missing: true });
+  assert.equal(((await call('metacatalog.board', owner, {})) as any).catalog.connected, true);
+  assert.equal((await db.query(`SELECT count(*)::int AS n FROM meta_catalog_items`))[0].n, 2);
+  missing = false;
+  calls.length = 0;
+
+  // the owner deletes it: one call to Meta, for that catalog
+  assert.deepEqual(await call('metacatalog.deleteCatalog', owner, {}), { ok: true, missing: false });
+  assert.deepEqual(calls.map((c) => [c.action, c.args]), [['catalogDelete', { catalogId: '111100000000001' }]]);
+  const b: any = await call('metacatalog.board', owner, {});
+  assert.equal(b.catalog.connected, false);
+  assert.equal(b.articles, 0);
+  // the lists stay in Pilotix (and at TikTok), without Meta's product sets; Meta's lines and open batch are forgotten
+  for (const id of [bebe, sacs]) {
+    const l = (await db.query(`SELECT * FROM meta_catalog_lists WHERE id = $1`, [id]))[0];
+    assert.equal(l.set_id, null);
+    assert.ok(l.sent_at);
+    assert.equal(l.tt_set_id, 'tt1');
+  }
+  assert.deepEqual(b.lists.find((x: any) => x.id === bebe).productIds, [ens]);
+  assert.equal((await db.query(`SELECT count(*)::int AS n FROM meta_catalog_items`))[0].n, 0);
+  assert.ok((await db.query(`SELECT done_at FROM meta_catalog_batches WHERE handle = 'h-open'`))[0].done_at);
+  await assert.rejects(call('metacatalog.deleteCatalog', owner, {}), /pas de catalogue/);
+
+  // the background job sends nothing to Meta any more; the next « Envoyer » makes a new catalog and sends the products of
+  // every sent list to it, « Sacs » too (not « mise à jour toute seule », not sent again by hand)
+  calls.length = 0;
+  await call('metacatalog.run', await as(EMAILS.admin, server), {});
+  assert.equal(calls.filter((c) => c.action.startsWith('catalog')).length, 0);
+  await call('metacatalog.send', owner, { id: bebe });
+  const made = calls.find((c) => c.action === 'catalogSetup');
+  assert.ok(made, 'a new catalog is made');
+  assert.equal(made!.args.catalogId, undefined, 'not the deleted one');
+  const groups = new Set(calls.filter((c) => c.action === 'catalogBatch').flatMap((c) => c.args.requests.map((r: any) => String(r.data.item_group_id))));
+  assert.deepEqual([...groups].sort(), [String(ens), String(sac)].sort());
+  assert.ok(calls.filter((c) => c.action === 'catalogBatch').every((c) => c.args.catalogId === '222200000000002'));
+  // once Meta has read them, the next round gives « Sacs » its product set again
+  await db.query(`UPDATE meta_catalog_items SET status = 'ok'`);
+  calls.length = 0;
+  await call('metacatalog.run', await as(EMAILS.admin, server), {});
+  assert.ok(calls.some((c) => c.action === 'catalogSet' && c.args.name === 'Sacs' && c.args.catalogId === '222200000000002'));
+  assert.equal((await db.query(`SELECT set_id FROM meta_catalog_lists WHERE id = $1`, [sacs]))[0].set_id, 'set-Sacs');
+  assert.equal(((await call('metacatalog.board', owner, {})) as any).catalog.connected, true);
+
+  // a catalog id Meta never gave (the preview's « demo-catalog » kept by a shop that went live): forgotten here, Meta not asked
+  await catalog('demo-catalog');
+  calls.length = 0;
+  assert.deepEqual(await call('metacatalog.deleteCatalog', owner, {}), { ok: true, missing: false });
+  assert.equal(calls.length, 0);
+  // « forget »: the owner's second OK when Meta no longer finds it — Pilotix forgets it without asking Meta again
+  await catalog('333300000000003');
+  assert.deepEqual(await call('metacatalog.deleteCatalog', owner, { forget: true }), { ok: true, missing: false });
+  assert.equal(calls.length, 0);
+  assert.equal(((await call('metacatalog.board', owner, {})) as any).catalog.connected, false);
+});
+
+test('server: Meta is asked to delete the catalog with a DELETE (its live product sets too); a refusal is said plainly', async () => {
+  const { db, as } = await setup(120);
+  const { runMeta } = await import('../meta');
+  await setRaw(db, META_TOKEN_KEY, 'tok');
+  await setRaw(db, 'meta', { adAccountId: '123', hasToken: true });
+  const admin = await as(EMAILS.admin);
+  const real = globalThis.fetch;
+  const seen: { url: string; method: string; body: any }[] = [];
+  let answer: any = { success: true };
+  globalThis.fetch = (async (url: string, init: any) => {
+    seen.push({ url: String(url), method: String(init?.method ?? 'GET'), body: init?.body ? JSON.parse(init.body) : null });
+    return new Response(JSON.stringify(answer), { status: answer.error ? 400 : 200 });
+  }) as any;
+  try {
+    assert.deepEqual(await runMeta('catalogDelete', { catalogId: '111100000000001' }, admin), { ok: true });
+    assert.equal(seen[0].method, 'DELETE');
+    assert.match(seen[0].url, /\/111100000000001$/);
+    assert.equal(seen[0].body.allow_delete_catalog_with_live_product_set, true);
+    assert.equal(seen[0].body.access_token, 'tok');
+    assert.ok(!seen[0].url.includes('tok'), 'the key never in a URL');
+    answer = { error: { code: 3970, message: 'You must be assigned as an admin of this product catalog before you delete it.' } };
+    await assert.rejects(runMeta('catalogDelete', { catalogId: '111100000000001' }, admin), /administrateur de ce catalogue/);
+    // « does not exist, cannot be loaded due to missing permissions… »: said back, never taken as deleted
+    answer = { error: { code: 100, error_subcode: 33, type: 'GraphMethodException', message: 'Unsupported delete request.' } };
+    assert.deepEqual(await runMeta('catalogDelete', { catalogId: '111100000000001' }, admin), { missing: true });
+    answer = { error: { code: 100, message: 'Invalid parameter' } };
+    await assert.rejects(runMeta('catalogDelete', { catalogId: '111100000000001' }, admin), /Meta : Invalid parameter/);
+    await assert.rejects(runMeta('catalogDelete', { catalogId: 'demo-catalog' }, admin), /invalide/);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

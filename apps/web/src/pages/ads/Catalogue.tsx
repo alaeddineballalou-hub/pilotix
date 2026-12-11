@@ -134,6 +134,15 @@ function Networks({ d }: { d: Board }) {
       else toast(r.on ? t('metacatalog.tt.onDone', { count: r.sent }) : t('metacatalog.tt.offDone'), 'ok');
     },
   });
+  // « Supprimer le catalogue » (the owner only): the whole catalog at Meta; the lists stay here. Meta no longer finding it
+  // (already deleted, or Pilotix lost access): forgotten here only after a second OK
+  const forget = useAction('metacatalog.deleteCatalog', { success: t('metacatalog.forgotten') });
+  const drop = useAction('metacatalog.deleteCatalog', {
+    onDone: (r) => {
+      if (!r.missing) toast(t('metacatalog.deleted'), 'ok');
+      else if (window.confirm(t('metacatalog.deleteMissing'))) forget.mutate({ forget: true });
+    },
+  });
   const m = d.catalog;
   const k = d.tiktok;
   return (
@@ -158,6 +167,11 @@ function Networks({ d }: { d: Board }) {
           {m.connected && <span>{m.pixelsLinked ? t('metacatalog.pixelOn') : t('metacatalog.pixelOff')}</span>}
           {m.connected && <span className="ct-count">{t('metacatalog.articles', { count: d.articles, n: n(d.articles) })}</span>}
         </span>
+        {m.connected && m.canDelete && (
+          <button type="button" className="lf-link mute ct-net-del" disabled={drop.isPending || forget.isPending} onClick={() => window.confirm(t('metacatalog.deleteAsk')) && drop.mutate({})}>
+            {t('metacatalog.deleteBtn')}
+          </button>
+        )}
       </div>
       <div className="ct-net">
         <b className="ct-net-name">TikTok</b>

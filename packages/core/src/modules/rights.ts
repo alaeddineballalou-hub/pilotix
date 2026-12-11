@@ -450,6 +450,7 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'metacatalog.listRemove': 'act:catalog.send',
   'metacatalog.listAuto': 'act:catalog.send',
   'metacatalog.tiktok': 'act:catalog.send',
+  'metacatalog.deleteCatalog': 'act:catalog.send',
   'mk.pay': 'act:marketers.pay',
   'mk.unpay': 'act:marketers.pay',
   'mk.price': 'act:marketers.pay',

@@ -1019,7 +1019,8 @@ export async function createOrder(
     await addEvent(tx, oid, me, 'created', null, conf, input.isExchange ? `Échange de la commande #${input.originalOrderId}` : null, by);
     if (confirmed) await addEvent(tx, oid, me, 'follow_status', null, 'to_prepare', null, by);
     for (const n of trustNotes) await addEvent(tx, oid, null, 'note', null, 'event', n);
-    // Meta (a Messenger / Instagram chat's order): « at order », or made already confirmed with « at confirmation »
+    // Meta (a Messenger / Instagram chat's order, or a WhatsApp one from a « Click to WhatsApp » ad): « at order », or made
+    // already confirmed with « at confirmation »
     if (opts.conversationId && !input.isExchange) {
       const at = (await landingSettings(tx)).purchaseAt;
       if (at === 'order' || (at === 'confirmed' && confirmed)) await queueChatPurchase(tx, oid, ctx.now());

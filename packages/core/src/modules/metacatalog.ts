@@ -10,7 +10,7 @@
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { ADS_LIMITS, algiersDayStart, landingDescriptionText, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
-import { bad, Ctx, notFound, proc, publicApi } from '../rpc';
+import { bad, Ctx, forbidden, hasRole, notFound, proc, publicApi } from '../rpc';
 import { getSetting } from '../settings';
 import { getRaw, META_TOKEN_KEY } from './admin';
 import { LinkUse, pageLinks, prefixFor, readLinkUse } from './pagelinks';
@@ -337,19 +337,35 @@ async function pixelIds(db: Db): Promise<string[]> {
   return [...new Set([...ids, legacy].filter((x) => /^\d{5,20}$/.test(x)))];
 }
 
-async function ensureCatalog(ctx: Ctx): Promise<CatalogSettings> {
+/**
+ * What Pilotix knows of the shop's catalog at Meta (its lines, the lists' product sets, the batches Meta has not answered
+ * yet), forgotten: the catalog was deleted (« Supprimer le catalogue »), or a new one is made. TikTok's is not touched.
+ */
+async function forgetMetaCopy(db: Db, at: string) {
+  await db.query(`UPDATE meta_catalog_lists SET set_id = NULL WHERE set_id IS NOT NULL`);
+  await db.query(`DELETE FROM meta_catalog_items`);
+  await db.query(`UPDATE meta_catalog_batches SET done_at = $1 WHERE done_at IS NULL`, [at]);
+}
+
+/**
+ * The shop's catalog at Meta, made the first time (and again after « Supprimer le catalogue »). `made`: made now — what
+ * Pilotix knew of an older catalog is forgotten first (a send that was still running when it was deleted may have
+ * written lines of the old one: they would hide products from the new one).
+ */
+async function ensureCatalog(ctx: Ctx): Promise<CatalogSettings & { made?: boolean }> {
   const s = await catalogSettings(ctx.db);
   if (s.catalogId) return s;
+  await forgetMetaCopy(ctx.db, iso(new Date(ctx.now())));
   if (simulated(ctx)) {
     const v = { ...s, catalogId: 'demo-catalog', businessName: 'BabyJoy DZ', pixelsLinked: true, at: iso(new Date(ctx.now())) };
     await saveSettings(ctx.db, v);
-    return v;
+    return { ...v, made: true };
   }
   const shop = String((await getSetting(ctx.db, 'shop')).name ?? '') || 'Boutique';
   const r: any = await ctx.server!.meta('catalogSetup', { name: `Pilotix · ${shop}`, pixelIds: await pixelIds(ctx.db) }, ctx);
   const v = { catalogId: String(r.catalogId), businessName: String(r.businessName ?? ''), pixelsLinked: !!r.pixelsLinked, at: iso(new Date(ctx.now())) };
   await saveSettings(ctx.db, v);
-  return v;
+  return { ...v, made: true };
 }
 
 /** Products in at least one sent list: what the catalog must hold. */
@@ -361,13 +377,16 @@ async function wanted(db: Db): Promise<number[]> {
  * Sends to Meta what changed for these products (all of them with `force`), and takes out of the catalog the lines of
  * products no longer in any sent list. Returns what was sent.
  */
-async function syncProducts(ctx: Ctx, productIds: number[], o: { force?: boolean } = {}): Promise<{ sent: number; removed: number; errors: number }> {
+async function syncProducts(ctx: Ctx, asked: number[], o: { force?: boolean } = {}): Promise<{ sent: number; removed: number; errors: number }> {
   const db = ctx.db;
   const at = iso(new Date(ctx.now()));
   const s = await ensureCatalog(ctx);
   const w = await whereOf(ctx);
   // only the products a sent list still has go (the others leave the catalog below)
   const all = new Set(await wanted(db));
+  // a new catalog (the first, or after « Supprimer le catalogue »): every product of every sent list goes to it, so
+  // each list gets its product set again (runCatalog makes it once Meta has read them)
+  const productIds = s.made ? [...new Set([...asked, ...all])] : asked;
   const go = productIds.filter((x) => all.has(x));
   const prods = go.length ? await loadProducts(db, go) : [];
   const have = new Map<string, { hash: string | null; status: string }>();
@@ -838,7 +857,16 @@ async function board(ctx: Ctx) {
     };
   });
   return {
-    catalog: { connected: !!s.catalogId, businessName: s.businessName, pixelsLinked: s.pixelsLinked, live: !simulated(ctx), ready: metaOk, base: w.prefix ? w.prefix.replace(/\/+$/, '') : `${w.pages}/${w.store}` },
+    catalog: {
+      connected: !!s.catalogId,
+      businessName: s.businessName,
+      pixelsLinked: s.pixelsLinked,
+      live: !simulated(ctx),
+      ready: metaOk,
+      base: w.prefix ? w.prefix.replace(/\/+$/, '') : `${w.pages}/${w.store}`,
+      /** « Supprimer le catalogue »: the owner only */
+      canDelete: canDeleteCatalog(ctx),
+    },
     tiktok: {
       /** the TikTok Ads account is linked (Pilot AI › Comptes) */
       linked: await ttLinked(ctx),
@@ -855,6 +883,35 @@ async function board(ctx: Ctx) {
     needJpeg: [...needJpeg].slice(0, 40).map(([pic, url]) => ({ id: pic, url })),
     articles: items.filter((i: any) => i.status === 'ok' || i.status === 'pending').length,
   };
+}
+
+/** Who may delete the shop's catalog at Meta: the owner (and the administrator), never a marketer. */
+const canDeleteCatalog = (ctx: Ctx) => hasRole(ctx.session, 'vendeur');
+
+/**
+ * « Supprimer le catalogue » (the owner, 11 Dec 2026, for Meta's App Review of catalog_management: Pilotix makes, changes
+ * and deletes the catalog): the whole catalog at Meta, with its product sets (an ad that uses one stops: the page asks
+ * first). In Pilotix the lists and their products stay; Meta's copy is forgotten (its items, its sets, the batches it
+ * had not answered), so nothing goes to Meta until the next « Envoyer », which makes a new catalog and sends every sent
+ * list's products to it again. TikTok's catalog is not touched. Meta no longer finding it: `missing`, nothing changes
+ * until the owner says to forget it (`forget`).
+ */
+async function deleteCatalog(ctx: Ctx, i: { forget?: boolean }): Promise<{ ok: boolean; missing: boolean }> {
+  if (!canDeleteCatalog(ctx)) throw forbidden('Seul le propriétaire supprime le catalogue chez Meta.');
+  const s = await catalogSettings(ctx.db);
+  if (!s.catalogId) throw bad('Il n’y a pas de catalogue Meta à supprimer.');
+  // a catalog id Meta never gave (the preview's « demo-catalog ») has nothing to delete there. « forget »: the owner said
+  // OK to forgetting one Meta no longer finds (already deleted, or Pilotix lost access to it)
+  if (!simulated(ctx) && !i.forget && /^\d{5,30}$/.test(s.catalogId)) {
+    const r: any = await ctx.server!.meta('catalogDelete', { catalogId: s.catalogId }, ctx);
+    // nothing changes in Pilotix: the page asks the owner whether to forget it (Meta says the same when Pilotix lost access)
+    if (r?.missing) return { ok: false, missing: true };
+  }
+  await ctx.db.tx(async (tx) => {
+    await saveSettings(tx, { ...DEFAULTS });
+    await forgetMetaCopy(tx, iso(new Date(ctx.now())));
+  });
+  return { ok: true, missing: false };
 }
 
 /** A product's small picture (the first of its page). */
@@ -1154,6 +1211,9 @@ export const metacatalogProcs = {
     await db.query(`UPDATE meta_catalog_lists SET sent_at = $2, changed_at = NULL, updated_at = $2 WHERE id = $1`, [i.id, iso(new Date(ctx.now()))]);
     return { sent: r.sent, errors: r.errors, blocked, ready: prods.length - blocked.length, meta, tiktok: ttOut };
   }),
+
+  /** « Supprimer le catalogue »: the shop's whole catalog at Meta (the owner only; the lists stay in Pilotix). */
+  'metacatalog.deleteCatalog': proc(['vendeur'], z.object({ forget: z.boolean().optional() }), (ctx, i) => deleteCatalog(ctx, i)),
 
   /**
    * « Envoyer aussi à TikTok » on or off. On: the TikTok catalog is made the first time (in the account's Business
