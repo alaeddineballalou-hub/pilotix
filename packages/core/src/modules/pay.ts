@@ -4,7 +4,9 @@
 //     copied when it is given (pay_plan_terms): editing the plan later never changes past pay. The first plan of a job counts from the start of the current pay period (the periods
 //     before were paid the old way). Nobody may stay without a plan: the owner sees a red alert (Co-Pilot, Caisse › Paie).
 //   - An order earns under the plan in force at its event (delivered; confirmed for a plan paid at confirmation; prepared
-//     for the dépôt). The upsell is real only when more articles are delivered than the customer first ordered (services
+//     for the dépôt) — except the Confirmation and Superviseur plans of a delivery from MANAGER_BOX_FROM: the plan of the
+//     day it was confirmed (planDay; the owner, 11 Dec 2026, choice 2); it is still paid in the month it is delivered.
+//     The upsell is real only when more articles are delivered than the customer first ordered (services
 //     like « Montage » never count): each extra article pays the order's amount once more (QTY), as the plan says.
 //   - Pay days come from the shop's calendar (shared payPeriodAt). A closed period not paid yet is « prête à payer ».
 //     The owner pays everything ready at once, from a caisse he picks (a « Salaire » expense); only the last pay can be
@@ -144,6 +146,17 @@ export async function termsOf(db: Db, ids: number[]): Promise<Map<number, PayTer
     out.set(num(r.profile_id), l);
   }
   return out;
+}
+
+/**
+ * The day whose plan pays a delivered order its Confirmation and Superviseur pay (the owner, 11 Dec 2026, choice 2 out
+ * of « creation day · confirmation day · delivery day »: « 2 »): the day it was confirmed — the day the agent did the
+ * work —, and the same day decides the agent manager rule (his box from MANAGER_BOX_FROM, his team's before). The pay
+ * month stays its delivery day. A delivery before MANAGER_BOX_FROM keeps the rule it was paid by (its delivery day); an
+ * order never confirmed here (an old import): its delivery day.
+ */
+export function planDay(confirmedAt: number | null, deliveredAt: number): number {
+  return deliveredAt < Date.parse(MANAGER_BOX_FROM) || confirmedAt === null ? deliveredAt : confirmedAt;
 }
 
 /** The plan of this job in force at t (null: none, or it was taken away). */
@@ -339,9 +352,10 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     }));
     return pays.some((p) => p.from <= delivered && delivered < p.to && p.at <= stopped);
   };
-  const takeBack = async (task: PayTask, o: any, withUpsell: boolean, agent: string | null) => {
+  /** `planAt`: the day whose plan had paid it (planDay), when not its delivery day */
+  const takeBack = async (task: PayTask, o: any, withUpsell: boolean, agent: string | null, planAt?: number) => {
     const was = iso(o.was);
-    const tm = termAt(terms, task, Date.parse(was));
+    const tm = termAt(terms, task, planAt ?? Date.parse(was));
     if (!tm || (tm.config!.trigger !== 'delivered' && !withUpsell)) return;
     const r = make(task, tm, o, 'delivered', was, tm.config!.trigger === 'delivered', withUpsell, agent);
     if (!r || r.amount <= 0 || !(await paidBefore(Date.parse(was), Date.parse(iso(o.stopped_at))))) return;
@@ -353,6 +367,7 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
   // superviseur plan », « Both plans »): from MANAGER_BOX_FROM the orders in his agent manager box — or in the box of a
   // chef under him (a Manager is paid on the whole tree, 8 Dec 2026) — his own work included; an order with an empty box
   // that he did himself is his (he holds it as its chef). Before that moment: his team's orders, as they were paid then.
+  // A delivery: the plan, and that rule, of the day it was confirmed (planDay, choice 2 of 11 Dec 2026).
   const BOX = Date.parse(MANAGER_BOX_FROM);
   const sources = agencySpace ? await sourcesOf(db, personId, tasks.has('directeur') || tasks.has('superviseur')) : [{ db, ids: [personId], agency: null, store: null } as Source];
   for (const src of sources) {
@@ -381,8 +396,9 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
       const agent = sup ? (names.get(num(o.agent_id)) ?? null) : null;
       const del = o.delivered_at && PAID.includes(o.follow_status) ? Date.parse(iso(o.delivered_at)) : null;
       const conf = o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null;
-      if (del !== null && del >= from && del < to && his(o, del)) {
-        const tm = termAt(terms, task, del);
+      const day = del === null ? null : planDay(conf, del);
+      if (del !== null && day !== null && del >= from && del < to && his(o, day)) {
+        const tm = termAt(terms, task, day);
         if (tm) push(task, tm, o, 'delivered', iso(o.delivered_at), tm.config!.trigger === 'delivered', true, agent);
       }
       if (conf !== null && conf >= from && conf < to && his(o, conf)) {
@@ -391,49 +407,56 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
       }
     }
     // (its delivery paid the confirmation, or only the upsell for a plan paid at confirmation; the Superviseur: by the
-    // rule of the moment it had been delivered)
+    // rule of the day whose plan paid it, planDay)
     const back = await src.db.query(
-      `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.agent_id, o.conf_manager_id, o.orig_items, o.upsell_value, ${ITEMS}
+      `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.agent_id, o.conf_manager_id, o.confirmed_at, o.orig_items, o.upsell_value, ${ITEMS}
          FROM pay_takebacks m JOIN sales o ON o.id = m.order_id
         WHERE (o.agent_id = ANY($1::bigint[]) OR o.conf_manager_id = ANY($5::bigint[])) AND ($4::bigint IS NULL OR o.conf_agency_id = $4) AND NOT o.no_conf_pay AND m.at >= $2 AND m.at < $3`,
       [[...who, ...self], F, T, src.agency, boxes],
     );
-    for (const o of back) if (his(o, Date.parse(iso(o.was)))) await takeBack(task, o, true, sup ? (names.get(num(o.agent_id)) ?? null) : null);
+    for (const o of back) {
+      const day = planDay(o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null, Date.parse(iso(o.was)));
+      if (his(o, day)) await takeBack(task, o, true, sup ? (names.get(num(o.agent_id)) ?? null) : null, day);
+    }
     if (!sup) continue;
     // and the saved alerts (« Relivrer » on its last alert, or a swap), once per order — one counted above, never twice
     // (the owner, 10 Dec 2026, choice 1: « once per delivered order his team confirmed or saved »): from
     // MANAGER_BOX_FROM those in his Suivi box (or saved by himself with nobody in it), before it those one of his team
-    // saved. Paid at delivery, without upsell (an upsell is the confirmation's).
-    /** SQL: the order paid him above (its delivery from MANAGER_BOX_FROM: by its Confirmation box) */
-    const confHis = (agency: string, mine: string, box: string) =>
-      `COALESCE((CASE WHEN o.conf_manager_id IS NULL THEN o.agent_id = ANY(${mine}::bigint[]) ELSE o.conf_manager_id = ANY(${box}::bigint[]) END) AND (${agency}::bigint IS NULL OR o.conf_agency_id = ${agency}) AND NOT o.no_conf_pay, false)`;
-    /** SQL: the order paid him above (before MANAGER_BOX_FROM: confirmed by his team) */
-    const teamHis = (agency: string) => `COALESCE(o.agent_id = ANY($1::bigint[]) AND (${agency}::bigint IS NULL OR o.conf_agency_id = ${agency}) AND NOT o.no_conf_pay, false)`;
+    // saved. Paid at delivery (the plan of its delivery day: Suivi work), without upsell (an upsell is the confirmation's).
+    // « Counted above »: the confirmation part pays him for it — its rule and a Superviseur plan on its planDay; an order
+    // confirmed before his plan began, then saved under it, is paid by the save.
+    const confPays = (o: any, delivered: number) => {
+      if ((src.agency !== null && num(o.conf_agency_id) !== src.agency) || o.no_conf_pay === true) return false;
+      const day = planDay(o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null, delivered);
+      return his(o, day) && !!termAt(terms, 'superviseur', day);
+    };
     const saved = await src.db.query(
-      `SELECT o.id, o.ref, o.delivered_at, o.orig_items, ${saverSql('o')} AS saver, ${ITEMS}
+      `SELECT o.id, o.ref, o.delivered_at, o.orig_items, o.agent_id, o.conf_manager_id, o.confirmed_at, o.conf_agency_id, o.no_conf_pay, ${saverSql('o')} AS saver, ${ITEMS}
          FROM sales o
         WHERE o.follow_status = ANY($4) AND o.delivered_at >= $2 AND o.delivered_at < $3 AND o.delivered_at >= $5::timestamptz
           AND ($6::bigint IS NULL OR o.follow_agency_id = $6) AND ${savedSql('o')}
           AND (CASE WHEN o.delivered_at >= $9::timestamptz
-                 THEN (CASE WHEN o.follow_manager_id IS NULL THEN ${saverSql('o')} = ANY($7::bigint[]) ELSE o.follow_manager_id = ANY($8::bigint[]) END) AND NOT ${confHis('$6', '$7', '$8')}
-                 ELSE ${saverSql('o')} = ANY($1::bigint[]) AND NOT ${teamHis('$6')} END)`,
+                 THEN (CASE WHEN o.follow_manager_id IS NULL THEN ${saverSql('o')} = ANY($7::bigint[]) ELSE o.follow_manager_id = ANY($8::bigint[]) END)
+                 ELSE ${saverSql('o')} = ANY($1::bigint[]) END)`,
       [who, F, T, PAID, ALERT_PAY_FROM, src.agency, self, boxes, MANAGER_BOX_FROM],
     );
     for (const o of saved) {
-      const tm = termAt(terms, 'superviseur', Date.parse(iso(o.delivered_at)));
+      const at = Date.parse(iso(o.delivered_at));
+      if (confPays(o, at)) continue;
+      const tm = termAt(terms, 'superviseur', at);
       if (tm && tm.config!.trigger === 'delivered') push('superviseur', tm, o, 'delivered', iso(o.delivered_at), true, false, names.get(num(o.saver)) ?? null);
     }
     const savedBack = await src.db.query(
-      `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.orig_items, ${ITEMS}
+      `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.orig_items, o.agent_id, o.conf_manager_id, o.confirmed_at, o.conf_agency_id, o.no_conf_pay, ${ITEMS}
          FROM pay_takebacks m JOIN sales o ON o.id = m.order_id
         WHERE m.at >= $2 AND m.at < $3 AND m.delivered_at >= $4::timestamptz AND ${savedSql('o')}
           AND ($5::bigint IS NULL OR o.follow_agency_id = $5)
           AND (CASE WHEN m.delivered_at >= $8::timestamptz
-                 THEN (CASE WHEN o.follow_manager_id IS NULL THEN m.suivi_by = ANY($6::bigint[]) ELSE o.follow_manager_id = ANY($7::bigint[]) END) AND NOT ${confHis('$5', '$6', '$7')}
-                 ELSE m.suivi_by = ANY($1::bigint[]) AND NOT ${teamHis('$5')} END)`,
+                 THEN (CASE WHEN o.follow_manager_id IS NULL THEN m.suivi_by = ANY($6::bigint[]) ELSE o.follow_manager_id = ANY($7::bigint[]) END)
+                 ELSE m.suivi_by = ANY($1::bigint[]) END)`,
       [who, F, T, ALERT_PAY_FROM, src.agency, self, boxes, MANAGER_BOX_FROM],
     );
-    for (const o of savedBack) await takeBack('superviseur', o, false, null);
+    for (const o of savedBack) if (!confPays(o, Date.parse(iso(o.was)))) await takeBack('superviseur', o, false, null);
   }
   // an agency's Directeur (every seller's store) and Client manager (his client's store): each delivered order the
   // agency confirmed or followed there (the owner, 9 Dec 2026: the plan's kind and amounts are the admin's choice)
@@ -674,28 +697,31 @@ export async function payLedger(db: Db, personId: number, now: number, override?
   };
 }
 
-/** Orders still on their way that will pay this person when delivered (an estimate under today's plans). */
+/** Orders still on their way that will pay this person when delivered (an estimate: the Confirmation and Superviseur
+ *  plans of the day each was confirmed, planDay; the suivi under today's plan). */
 async function coming(db: Db, personId: number, terms: PayTerm[], now: number) {
   const out = { count: 0, amount: 0 };
   const road = `(o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared','shipped','out_for_delivery','failed','alert','in_exchange'))`;
-  for (const src of await sourcesOf(db, personId, !!termAt(terms, 'directeur', now) || !!termAt(terms, 'superviseur', now))) {
+  for (const src of await sourcesOf(db, personId, !!termAt(terms, 'directeur', now) || terms.some((x) => x.task === 'superviseur'))) {
   const services = new Set<number>((await src.db.query('SELECT id FROM products WHERE is_service')).map((r: any) => num(r.id)));
   for (const task of ['confirmation', 'superviseur', 'suivi'] as const) {
-    const tm = termAt(terms, task, now);
-    if (!tm || tm.config!.trigger !== 'delivered' || (task !== 'superviseur' && !src.ids.length)) continue;
+    if (!terms.some((x) => x.task === task) || (task !== 'superviseur' && !src.ids.length)) continue;
     const os =
       task === 'suivi'
         ? await src.db.query(`SELECT o.id, o.orig_items, ${ITEMS} FROM sales o WHERE o.follow_agent_id = ANY($1) AND ($2::bigint IS NULL OR o.follow_agency_id = $2) AND o.conf_status = 'confirmed' AND ${road}`, [src.ids, src.agency])
         : task === 'confirmation'
-          ? await src.db.query(`SELECT o.id, o.orig_items, ${ITEMS} FROM sales o WHERE o.agent_id = ANY($1) AND ($2::bigint IS NULL OR o.conf_agency_id = $2) AND o.conf_status = 'confirmed' AND NOT o.no_conf_pay AND ${road}`, [src.ids, src.agency])
+          ? await src.db.query(`SELECT o.id, o.orig_items, o.confirmed_at, ${ITEMS} FROM sales o WHERE o.agent_id = ANY($1) AND ($2::bigint IS NULL OR o.conf_agency_id = $2) AND o.conf_status = 'confirmed' AND NOT o.no_conf_pay AND ${road}`, [src.ids, src.agency])
           : // the agent manager: the orders in his box or a chef's under him (an empty box: his own work), as payRows
             await src.db.query(
-              `SELECT o.id, o.orig_items, ${ITEMS} FROM sales o
+              `SELECT o.id, o.orig_items, o.confirmed_at, ${ITEMS} FROM sales o
                 WHERE (CASE WHEN o.conf_manager_id IS NULL THEN o.agent_id = ANY($1::bigint[]) ELSE o.conf_manager_id = ANY($3::bigint[]) END)
                   AND ($2::bigint IS NULL OR o.conf_agency_id = $2) AND o.conf_status = 'confirmed' AND NOT o.no_conf_pay AND ${road}`,
               [src.ids, src.agency, [...new Set([...src.ids, ...(await teamIn(src, await teamUnder(db, personId)))])]],
             );
     for (const o of os) {
+      // (delivered from now on: the plan of its confirmation day, as payRows will pay it)
+      const tm = termAt(terms, task, task === 'suivi' ? now : planDay(o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null, Math.max(now, Date.parse(MANAGER_BOX_FROM))));
+      if (!tm || tm.config!.trigger !== 'delivered') continue;
       const s = payOrderShape(o.items, o.orig_items, services);
       const { fee } = planFee(tm.config!, s.price);
       out.count++;
@@ -1374,10 +1400,13 @@ export const payProcs = {
       const shown = everyone.filter((p) => inTeam(p.id) && (!i.personId || p.id === i.personId));
       const terms = await termsOf(ctx.db, shown.map((p) => p.id));
       const OTHER = new Set<PayTask>(['depot', 'sav', 'reclamation', 'directeur', 'client_manager'] as PayTask[]);
-      type MonthRow = { id: number; name: string; teamId: string | null; team: string | null; lead: boolean; orders: number; confirmation: number; equipe: number; suivi: number; autres: number; salaire: number; part: number; upsell: number; total: number };
+      type MonthRow = { id: number; name: string; teamId: string | null; team: string | null; lead: boolean; orders: number; confirmation: number; equipe: number; suivi: number; autres: number; salaire: number; part: number; upsell: number; upsells: number; total: number };
       const people: MonthRow[] = [];
       // the orders that paid someone this month, each once (an order pays its agent, his chef and its suivi)
       const paidOrders = new Set<string>();
+      // the extra pieces (the real upsell) of those orders, each order once (the owner, 11 Dec 2026: « Show in the table
+      // upsell as well »: its own column, the money and the pieces)
+      const allExtra = new Map<string, number>();
       for (const p of shown) {
         const list = terms.get(p.id) ?? [];
         const rows = list.length && to > from ? await payRows(ctx.db, p.id, list, from, to, { now }) : [];
@@ -1385,6 +1414,7 @@ export const payProcs = {
         if (!rows.length && !PAY_TASKS.some((task) => termAt(list, task, to - 1))) continue;
         const sum = { confirmation: 0, equipe: 0, suivi: 0, autres: 0, salaire: 0, part: 0, upsell: 0 };
         const orders = new Set<string>();
+        const extra = new Map<string, number>();
         for (const r of rows) {
           if (r.kind === 'salary') sum.salaire += r.amount;
           else if (r.kind === 'profit') sum.part += r.amount;
@@ -1401,17 +1431,27 @@ export const payProcs = {
                 const key = `${r.store ?? ''}#${r.orderId}`;
                 orders.add(key);
                 paidOrders.add(key);
+                // (an order he is paid twice on — his Confirmation and his Superviseur plan — has its pieces once)
+                if (r.extra > 0) {
+                  extra.set(key, Math.max(extra.get(key) ?? 0, r.extra));
+                  allExtra.set(key, Math.max(allExtra.get(key) ?? 0, r.extra));
+                }
               }
             }
           }
         }
         const total = sum.confirmation + sum.equipe + sum.suivi + sum.autres + sum.salaire + sum.part;
         const t = teamOf.get(p.id) ?? null;
-        people.push({ id: p.id, name: p.name, teamId: t, team: t ? (teamName.get(t) ?? null) : null, lead: !!t && teams.some((x) => x.id === t && x.managerId === p.id), orders: orders.size, ...sum, total });
+        const upsells = [...extra.values()].reduce((n, x) => n + x, 0);
+        people.push({ id: p.id, name: p.name, teamId: t, team: t ? (teamName.get(t) ?? null) : null, lead: !!t && teams.some((x) => x.id === t && x.managerId === p.id), orders: orders.size, ...sum, upsells, total });
       }
       people.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
       const keys = ['confirmation', 'equipe', 'suivi', 'autres', 'salaire', 'part', 'upsell', 'total'] as const;
-      const totals = { ...(Object.fromEntries(keys.map((k) => [k, people.reduce((n, p) => n + p[k], 0)])) as Record<(typeof keys)[number], number>), orders: paidOrders.size };
+      const totals = {
+        ...(Object.fromEntries(keys.map((k) => [k, people.reduce((n, p) => n + p[k], 0)])) as Record<(typeof keys)[number], number>),
+        orders: paidOrders.size,
+        upsells: [...allExtra.values()].reduce((n, x) => n + x, 0),
+      };
       return {
         month: i.month,
         current,

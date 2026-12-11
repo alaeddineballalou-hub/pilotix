@@ -216,6 +216,9 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
 .pm-table tbody th small, .pm-tot small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--muted); font-weight: 400; white-space: normal; }
 .pm-tot b { font-weight: 700; font-size: 15.5px; }
 .pm-th[title] { text-decoration: underline dotted color-mix(in srgb, var(--muted) 60%, transparent); text-underline-offset: 3px; cursor: help; }
+/* the upsell column: already inside Confirmation and Son équipe — its money in green, its pieces under it */
+.pm-table td.pm-upcol:not(.zero) { color: var(--c-ok-ink, #137A3B); font-weight: 600; }
+.pm-table td.pm-upcol small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--muted); font-weight: 400; }
 .pm-table tbody tr:last-child th, .pm-table tbody tr:last-child td { border-bottom: 0; }
 .pm-table tfoot th, .pm-table tfoot td { border-top: 2px solid var(--ink); border-bottom: 0; font-weight: 700; padding-top: 12px; }
 .pm-table tfoot th { font-weight: 700; }
@@ -271,7 +274,8 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
   .pm-c-parts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
   .pm-part { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--sky-soft); font-size: 12.5px; color: var(--muted); }
   .pm-part b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .pm-up { font-size: 12.5px; color: var(--c-ok-ink, #137A3B); font-weight: 600; align-self: center; }
+  .pm-part-up { background: color-mix(in srgb, var(--c-ok-ink, #137A3B) 11%, transparent); }
+  .pm-part-up b { color: var(--c-ok-ink, #137A3B); }
 }
 
 /* the home page's red alert: people without a pay plan (NoPlanAlert) */

@@ -455,18 +455,21 @@
       "autres": "Autres",
       "salaire": "Salaire",
       "part": "Part du bénéfice",
+      "upsell": "Upsell",
       "total": "Total",
       "all": "Total"
     },
     "hint": {
       "equipe": "Ce qu’un chef d’équipe gagne sur les commandes de son équipe",
       "autres": "Les autres travaux : dépôt, SAV, réclamation, Directeur, client manager",
-      "part": "La part du bénéfice net du mois d’avant (Directeur), comptée le 1er du mois"
+      "part": "La part du bénéfice net du mois d’avant (Directeur), comptée le 1er du mois",
+      "upsell": "Les pièces en plus que le client a payées, et ce qu’elles rapportent. Déjà compté dans Confirmation et Son équipe : pas en plus du total."
     },
     "lead": "Chef · {{team}}",
     "orders_one": "{{count}} commande payée",
     "orders_other": "{{count}} commandes payées",
-    "upsellIn": "dont upsell {{v}}",
+    "pieces_one": "{{count}} pièce",
+    "pieces_other": "{{count}} pièces",
     "empty": "Personne n’a de paie ce mois-ci avec ces filtres.",
     "foot": "Du 1er au dernier jour du mois, heure d’Alger. Appuyez sur un nom pour voir sa paie.",
     "footRunning": "Du 1er du mois à maintenant, heure d’Alger : le total grandit jusqu’à la fin du mois. Appuyez sur un nom pour voir sa paie.",

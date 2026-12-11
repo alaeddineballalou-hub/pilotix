@@ -455,18 +455,21 @@
       "autres": "Other",
       "salaire": "Salary",
       "part": "Profit share",
+      "upsell": "Upsell",
       "total": "Total",
       "all": "Total"
     },
     "hint": {
       "equipe": "What a team leader earns on their team’s orders",
       "autres": "Other jobs: depot, after-sales, claims, Director, client manager",
-      "part": "The share of the previous month’s net profit (Director), counted on the 1st"
+      "part": "The share of the previous month’s net profit (Director), counted on the 1st",
+      "upsell": "The extra pieces the customer paid for, and what they earn. Already counted in Confirmation and Their team: not added to the total."
     },
     "lead": "Leader · {{team}}",
     "orders_one": "{{count}} paid order",
     "orders_other": "{{count}} paid orders",
-    "upsellIn": "upsell {{v}} included",
+    "pieces_one": "{{count}} piece",
+    "pieces_other": "{{count}} pieces",
     "empty": "Nobody has pay this month with these filters.",
     "foot": "From the 1st to the last day of the month, Algiers time. Tap a name to see their pay.",
     "footRunning": "From the 1st of the month until now, Algiers time: the total grows until the month ends. Tap a name to see their pay.",
