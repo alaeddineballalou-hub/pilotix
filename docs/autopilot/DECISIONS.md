@@ -316,7 +316,7 @@ The next run applies it.
 - Answer: A — yes — the autopilot puts it on `main`, it goes on the Deploy page for your « Déployer cette nuit »; then you add the 4 lines to `deploy/.env` and run `sudo bash /opt/pilotix/deploy/install.sh` once at night. 2 Dec 2026 20:17 (the owner on the Development Pilotix page)
 
 ### D27 — Try the « bring back to a chosen minute » on the server's real copies (S-07a4): who runs it
-- Status: open
+- Status: closed
 - Holds: S-07a4
 - Why it needs you: it opens the **real** copies sent to Backblaze (customers' names and phones). The autopilot never
   touches production data, even a copy on the PC, and the copies exist only after you added the 4 `BACKUP_…` lines (D26).
@@ -330,7 +330,7 @@ The next run applies it.
 - Answer: A — once the 4 lines are on the server and one night has passed, you open a Claude chat on the PC and say « run S-07a4 »: it downloads the last full copy and the change notebook from Backblaze, brings the database back to a chosen minute, writes only the times and counts (no names) into `docs/recovery.md`, then deletes everything. 4 Dec 2026 10:34 (the owner on the Development Pilotix page)
 
 ### D28 — Phone app: send its own errors to the Doctor (S-15e4): may it go on `main`?
-- Status: open
+- Status: closed
 - Holds: S-15e4
 - Why it needs you: the change touches `mobile/`, and a push to `main` that changes `mobile/` publishes a new app to
   every phone (CLAUDE.md: ask the owner first). Ready and reviewed on branch `preview/ap-S-15e4` (commit 5387ec0c6).
@@ -342,3 +342,17 @@ The next run applies it.
   the site part goes on the Deploy page for your « Déployer cette nuit ») (recommended)  B) not now: keep it on its
   branch
 - Answer: A — yes — the autopilot puts it on `main` tonight after 22:00 Algiers time (the new app goes to the phones, the site part goes on the Deploy page for your « Déployer cette nuit »). 4 Dec 2026 10:34 (the owner on the Development Pilotix page)
+  → 11 Dec 2026 (autopilot): the autopilot is never allowed to push a change to `mobile/` (its own fixed rules), so it
+  cannot do A itself. S-15e4 stays `held` on its branch; the question of who pushes it is **D29**.
+
+### D29 — Phone app errors (S-15e4): who puts the branch on `main`
+- Status: open
+- Holds: S-15e4
+- Why it needs you: you said yes (D28 A), but the autopilot's fixed rules forbid it from ever pushing `mobile/` (a push
+  there sends a new app to every phone), so a person must start that push.
+- In simple words: the change is ready (branch `preview/ap-S-15e4`, reviewed). Only the push is missing, and the robot
+  is not allowed to send a new app to the phones. After 22:00 Algiers time, open a Claude chat on the PC and say
+  « push S-15e4 »: it rebases the branch on `main`, reruns the checks, pushes it, and puts the site part on your Deploy
+  page.
+- Options: A) you open a Claude chat after 22:00 and say « push S-15e4 » (recommended)  B) not now: keep it on its branch
+- Answer:
