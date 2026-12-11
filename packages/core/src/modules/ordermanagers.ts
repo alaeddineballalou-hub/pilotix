@@ -12,12 +12,41 @@
 // chef himself = he is its manager and it waits « à donner »; held by an agent = his chef.
 // An agency's orders read the agency's own tree and roles: its people have other ids in a store (one e-mail each).
 // On the store's side an agency's order shows the agency only, never its people (owner's rule, 26 Nov 2026).
+//
+// The box is the pay (the owner, 11 Dec 2026: « when we put someone as agent manager the order must go to him first and
+// then go to his agent, we can deassign it any time, once is confirmed or after that we cant, he get paid on all orders
+// that he is agent manager on it on superviseur plan »; his choices: « Both plans », « Admin only », « Alert treated »,
+// « From 1 Dec »):
+//  - the Superviseur plan pays the orders in his box from MANAGER_BOX_FROM (pay.ts), his own work included;
+//  - once an order is confirmed (or shipped), or an alert treated, only the administrator changes its agent manager or
+//    its agent (fixesLocked);
+//  - an order confirmed (an alert treated) with nobody in its box gets the chef it shows at that moment (boxAtLock);
+//    the December orders already past it get theirs once (fillOldBoxes, run by the Affectation job).
+import { CONF_CONFIRMED, FOLLOW_FINAL } from '@pilotix/shared';
 import { type Db, num } from '../db';
 import type { Ctx } from '../rpc';
-import { getSetting } from '../settings';
+import { getSetting, setSetting } from '../settings';
 import { loadShop } from '../platform/shops';
-import { agencyOf, chefTree } from './agencyscope';
+import { agencyLead, agencyOf, chefTree } from './agencyscope';
+import { savedSql, saverSql } from './alerttouch';
 import { bossOf, treeOf } from './teamtree';
+
+/** From this moment the Superviseur plan pays the orders in the agent manager's box (before it: his team's, as they
+ *  were paid then). The December orders' empty boxes are filled first (fillOldBoxes). */
+export const MANAGER_BOX_FROM = '2026-12-01T00:00:00+01:00';
+
+/**
+ * Who still changes an order's agent manager or its agent once it is confirmed (or shipped), or an alert's once it was
+ * treated (the owner, 11 Dec 2026, « Admin only »): the store's administrator, and on an agency's orders the agency's
+ * chief (its administrator) — never a chef d'équipe, never an agent: the box is the pay.
+ */
+export function fixesLocked(ctx: Ctx): boolean {
+  if (agencyOf(ctx) === null) return ctx.session.isAdmin;
+  return agencyLead(ctx) && ctx.session.profile.agencyTeam === undefined;
+}
+
+/** The order is confirmed (or gone): its agent manager and its agent stay as they are. */
+export const confLocked = (cur: { conf_status: string; shipped_at: unknown }) => (CONF_CONFIRMED as string[]).includes(String(cur.conf_status)) || !!cur.shipped_at;
 
 export interface ManagerOf {
   /** the manager's account in this store (null: none here) */
@@ -192,4 +221,89 @@ export async function managerPicks(ctx: Ctx, task: 'confirmation' | 'suivi'): Pr
   const tree = await chefTree(ctx);
   const me = Number(ctx.session.profile.id);
   return list.filter((p) => p.id !== me && (!tree || tree.includes(p.id)));
+}
+
+/**
+ * The box is fixed at the lock (the owner, 11 Dec 2026: the box is the pay, locked once confirmed — an alert once
+ * treated): an order confirmed (an alert treated) with nobody in its box gets the agent manager it shows — its agent's
+ * chef, or the chef himself when he did it (an alert: its suivi agent, else `actor`, the person who treated it). Before
+ * the lock nothing is written: an order still to give keeps its empty box, so the Affectation works as before.
+ */
+export async function boxAtLock(ctx: Ctx, ids: readonly number[], area: 'conf' | 'follow', actor?: number | null): Promise<number> {
+  if (!ids.length) return 0;
+  const box = area === 'conf' ? 'conf_manager_id' : 'follow_manager_id';
+  const rows = await ctx.db.query(`SELECT id, ${area === 'conf' ? 'agent_id' : 'follow_agent_id'} AS a FROM orders WHERE id = ANY($1::bigint[]) AND ${box} IS NULL`, [[...ids]]);
+  const list = (rows as any[]).map((r) => ({ id: num(r.id), a: r.a == null ? (actor ?? null) : num(r.a) })).filter((r): r is { id: number; a: number } => r.a !== null);
+  if (!list.length) return 0;
+  const chefs = await managersOf(ctx, list.map((r) => r.a));
+  let n = 0;
+  for (const r of list) {
+    const x = chefs.get(r.a);
+    if (x?.id == null) continue;
+    n += (await ctx.db.query(`UPDATE orders SET ${box} = $2 WHERE id = $1 AND ${box} IS NULL RETURNING id`, [r.id, x.id])).length;
+  }
+  return n;
+}
+
+/**
+ * Once per area (the owner, 11 Dec 2026, « From 1 Dec »: the Superviseur plan goes by the box from 1 Dec 2026, so the
+ * December orders get their box first): every order past its lock — confirmed (or gone); an alert saved (« Relivrer »,
+ * « Modifier », a swap) — that can still pay from MANAGER_BOX_FROM (made, confirmed or delivered since, or not finished)
+ * with an empty box gets the agent manager it shows today: its agent's chef, or the chef himself when he did the work
+ * (Suivi: the alert's agent, else the person who saved it). The others get theirs at their own lock (boxAtLock).
+ * Each filled order gets a history line by Pilotix with `data.boxFill` (the way back: empty the box on those orders).
+ * Run by the Affectation job (assign.ts › runArea); a failure is kept in the setting and tried again at the next run.
+ */
+export async function fillOldBoxes(ctx: Ctx, area: 'conf' | 'follow'): Promise<number> {
+  const done = await getSetting(ctx.db, 'managerBoxFilled');
+  if (done[area]?.at) return 0;
+  try {
+    const box = area === 'conf' ? 'conf_manager_id' : 'follow_manager_id';
+    /** made, confirmed or delivered from MANAGER_BOX_FROM ($1), or confirmed ($2) and not finished ($3) */
+    const paysFrom = `(o.created_at >= $1::timestamptz OR o.confirmed_at >= $1::timestamptz OR o.delivered_at >= $1::timestamptz
+      OR (o.conf_status = ANY($2) AND (o.follow_status IS NULL OR NOT (o.follow_status = ANY($3)))))`;
+    const rows =
+      area === 'conf'
+        ? await ctx.db.query(
+            `SELECT o.id, o.agent_id AS a FROM orders o
+              WHERE o.conf_manager_id IS NULL AND o.agent_id IS NOT NULL AND NOT o.is_exchange
+                AND (o.conf_status = ANY($2) OR o.shipped_at IS NOT NULL) AND ${paysFrom}`,
+            [MANAGER_BOX_FROM, CONF_CONFIRMED, FOLLOW_FINAL],
+          )
+        : await ctx.db.query(
+            `SELECT x.id, x.a FROM (
+               SELECT o.id, COALESCE(o.follow_agent_id, ${saverSql('o')}) AS a FROM orders o
+                WHERE o.follow_manager_id IS NULL AND ${savedSql('o')} AND ${paysFrom}) x
+              WHERE x.a IS NOT NULL`,
+            [MANAGER_BOX_FROM, CONF_CONFIRMED, FOLLOW_FINAL],
+          );
+    const chefs = await managersOf(ctx, rows.map((r: any) => num(r.a)));
+    const byBox = new Map<number, { name: string; ids: number[] }>();
+    for (const r of rows as any[]) {
+      const x = chefs.get(num(r.a));
+      if (!x || x.id === null) continue;
+      const g = byBox.get(x.id) ?? { name: x.name, ids: [] };
+      g.ids.push(num(r.id));
+      byBox.set(x.id, g);
+    }
+    let n = 0;
+    for (const [managerId, g] of byBox) {
+      const set = (await ctx.db.query(`UPDATE orders SET ${box} = $2 WHERE id = ANY($1::bigint[]) AND ${box} IS NULL RETURNING id`, [g.ids, managerId])).map((r: any) => num(r.id));
+      if (!set.length) continue;
+      await ctx.db.query(
+        `INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, data) SELECT x, NULL, 'note', NULL, $2, $3, $4 FROM unnest($1::bigint[]) x`,
+        [set, String(managerId), `${area === 'conf' ? 'Agent manager' : 'Agent manager (suivi)'} : ${g.name} — mis par Pilotix (règle du 11 déc. 2026)`, JSON.stringify({ boxFill: area })],
+      );
+      n += set.length;
+    }
+    // (read again: the other area may have written its own line meanwhile)
+    await setSetting(ctx.db, 'managerBoxFilled', { ...(await getSetting(ctx.db, 'managerBoxFilled')), [area]: { at: new Date(ctx.now()).toISOString(), n } });
+    return n;
+  } catch (e) {
+    // kept where the next run (and we) can see it; the run tries again
+    await getSetting(ctx.db, 'managerBoxFilled')
+      .then((now) => setSetting(ctx.db, 'managerBoxFilled', { ...now, [area]: { error: String((e as Error)?.message ?? e).slice(0, 300) } }))
+      .catch(() => {});
+    throw e;
+  }
 }

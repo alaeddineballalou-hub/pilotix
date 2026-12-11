@@ -1,5 +1,5 @@
 // Confirmation: Nouvelles › En cours › Confirmées (+ Terminées). Same screens as the original app.
-import { MENU_TABS, menuTabName, ORDER_LIMITS, SALES_CHANNELS, SalesChannel, WILAYAS } from '@pilotix/shared';
+import { CONF_CONFIRMED, MENU_TABS, menuTabName, ORDER_LIMITS, SALES_CHANNELS, SalesChannel, WILAYAS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { AsNewDialog } from './AsNewDialog';
 import { Fragment, lazy, ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -233,6 +233,9 @@ export function Queue({
   // « Attribuer »: the store's managers and owner — and a confirmation agency's chief and chefs d'équipe
   const canGive = useCanGive();
   const manager = canGive && (!combined || combined.agency);
+  // an order confirmed (or gone) keeps its agent manager and its agent: only the administrator changes them (the owner,
+  // 11 Dec 2026, « Admin only »; ordermanagers.ts › fixesLocked)
+  const lockedFor = (r: Row) => !session?.isAdmin && ((CONF_CONFIRMED as string[]).includes(r.confStatus) || !!r.shippedAt);
   const meta = useRpc('confirmation.meta', {}, { enabled: !combined, staleTime: 5 * 60_000 });
   // who works each order (the seller sees his agency, never its agents)
   const who = useAgentName();
@@ -526,8 +529,9 @@ export function Queue({
       case 'manager': {
         // its agent manager's box (an older order: its agent's chef); the seller sees his agency's orders as the agency's
         if (who.confAgency(r) || !r.managerName) return <span className="muted">—</span>;
-        // ✕ empties the box (an older order held by its manager as its agent: takes it back)
-        const off = !manager ? undefined : r.agentIsManager ? () => assign([r], null) : r.confManagerId ? () => giveManager([r], null) : undefined;
+        // ✕ empties the box (an older order held by its manager as its agent: takes it back) — once confirmed, only the
+        // administrator (the owner, 11 Dec 2026: the box is the pay; the server says the same)
+        const off = !manager || lockedFor(r) ? undefined : r.agentIsManager ? () => assign([r], null) : r.confManagerId ? () => giveManager([r], null) : undefined;
         return <RemovableChip name={r.managerName} tone="mgr" removeLabel={t('confirmation.removeManager')} onRemove={off} />;
       }
       case 'agent': {
@@ -536,7 +540,7 @@ export function Queue({
         if (ag) return <AgencyChip name={ag} />;
         // in its manager's box, not given to an agent yet (« à donner »)
         if ((r.agentId && r.agentIsManager) || (!r.agentId && r.confManagerId)) return <span className="muted">— {t('confirmation.toGive')}</span>;
-        return r.agentId ? <RemovableChip name={r.agentName ?? '—'} removeLabel={t('confirmation.removeAgent')} onRemove={manager ? () => assign([r], null) : undefined} /> : <span className="muted">—</span>;
+        return r.agentId ? <RemovableChip name={r.agentName ?? '—'} removeLabel={t('confirmation.removeAgent')} onRemove={manager && !lockedFor(r) ? () => assign([r], null) : undefined} /> : <span className="muted">—</span>;
       }
       case 'fagent':
         return who.storeSide && r.followAgencyId ? <AgencyChip name={who.follow(r)!} /> : <RemovableChip name={who.follow(r)} />;

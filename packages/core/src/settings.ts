@@ -248,6 +248,9 @@ export interface SettingsMap {
   /** rule 3 of the agent manager's box (the owner, 10 Dec 2026), done once per area: the orders (alerts) a manager held
    *  as their agent moved into his box */
   managerBoxMoved: Record<string, boolean>;
+  /** the December orders' empty agent manager boxes filled once per area (the owner, 11 Dec 2026, « From 1 Dec »:
+   *  ordermanagers.ts › fillOldBoxes): when, how many; or the error of a run that failed (tried again) */
+  managerBoxFilled: Record<string, { at?: string; n?: number; error?: string }>;
   /** Management › Motifs du Suivi: why an alert ends « Résolu » (relancé) or « Perdu »; `client`: the customer said it
    *  himself (a « Perdu » allowed before the agent's calls) */
   suiviMotifs: { resolved: SuiviMotif[]; lost: SuiviMotif[] };
@@ -374,6 +377,7 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   chefAssign: {},
   chefMax: {},
   managerBoxMoved: {},
+  managerBoxFilled: {},
   suiviMotifs: {
     // « Relivrer » (the owner, 1 Dec 2026): the driver's three added; an address, a phone or a desk is « Modifier »'s
     // (suivi.ts › suiviMotifsOf does the same for the lists shops saved before)

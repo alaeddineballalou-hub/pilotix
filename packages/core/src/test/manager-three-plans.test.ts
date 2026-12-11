@@ -4,7 +4,10 @@
 //   alerts »: no Suivi role, he works only the alerts given to him (manager-own-alert.test.ts);
 // - « any one with two roles agent de confirmation and agent de suivi will need to enter both plan » (« Fait aussi »);
 // - the Superviseur pays « once per delivered order his team confirmed or saved » (choice 1), and « No, only his own
-//   plan »: what he does himself is paid by his own Confirmation or Suivi plan, never by the Superviseur one;
+//   plan »: what he does himself is paid by his own Confirmation or Suivi plan, never by the Superviseur one — changed
+//   on 11 Dec 2026: « he get paid on all orders that he is agent manager on it on superviseur plan or any plan linked to
+//   the post, when he assign order to himself to confim he get paid as the post confimation same for suivi » (« Both
+//   plans »): the Superviseur pays every order in his agent manager box, his own work too (agent-manager-box.test.ts);
 // - « why i can not put myself as directeur »: the agency's administrator names himself the Directeur.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -12,6 +15,7 @@ import { DEFAULT_MANAGEMENT_PLAN, expandRoles, payTasksIn, payTasksOf, rolesOfJo
 import { call, Ctx, login, migrate, migrateAll, PCtx, pgliteTenancy, platformCall, seedBase, shopCtx, shopStatus, staffLogin, Tenancy } from '../index';
 import { confirmSignup, loadShop, passwordFromLink, startSignup } from '../platform';
 import { syncAgency } from '../modules/agencies';
+import { fillOldBoxes } from '../modules/ordermanagers';
 
 let phoneN = 0;
 const tph = () => `075${String(++phoneN).padStart(7, '0')}`;
@@ -117,14 +121,17 @@ test('an agency: the manager’s three plans, « Fait aussi », his team paid on
     assert.ok(noraS && samiS && mohS);
 
     // orders: A Nora confirmed; B Nora confirmed, alert, Sami « Relivrer »; C the store's own work, alert, Sami
-    // « Relivrer »; D Moh confirmed himself; E Moh confirmed, alert, Sami « Relivrer »
+    // « Relivrer »; D Moh confirmed himself; E Moh confirmed, alert, Sami « Relivrer ». Each went to Moh first: his
+    // agent manager box (the owner, 11 Dec 2026: « the order must go to him first and then go to his agent »). F Nora
+    // confirmed, given to her straight with nobody in the box; G Lina (not in his team) confirmed, in Moh's box
     const product = Number((await seller.db.query("INSERT INTO products(name,sku,price) VALUES('Vélo','VELO',9000) RETURNING id"))[0].id);
-    const order = async (agent: number | null) => {
+    const order = async (agent: number | null, box: number | null = agent ? mohS : null) => {
       const o = await rpc(seller, 'orders.create', { customerName: 'Client', phone: `0662${String(++phoneN).padStart(6, '0')}`, wilayaId: 31, commune: 'Oran', items: [{ productId: product, variantId: null, qty: 1 }] });
-      await seller.db.query("UPDATE orders SET conf_status='confirmed', confirmed_at=$2, agent_id=$3, conf_agency_id=$4, follow_agency_id=$5 WHERE id=$1", [o.id, new Date(clock - 4 * H).toISOString(), agent, agent ? A : null, A]);
+      await seller.db.query("UPDATE orders SET conf_status='confirmed', confirmed_at=$2, agent_id=$3, conf_agency_id=$4, follow_agency_id=$5, conf_manager_id=$6 WHERE id=$1", [o.id, new Date(clock - 4 * H).toISOString(), agent, agent ? A : null, A, box]);
       return Number(o.id);
     };
-    const saved = async (id: number, by: number) => {
+    const saved = async (id: number, by: number, box: number | null = mohS) => {
+      await seller.db.query('UPDATE orders SET follow_manager_id = $2 WHERE id = $1', [id, box]);
       await seller.db.query("INSERT INTO order_events (order_id, at, kind, to_value) VALUES ($1, $2, 'follow_status', 'alert')", [id, new Date(clock - 3 * H).toISOString()]);
       await seller.db.query("INSERT INTO order_events (order_id, at, user_id, kind, from_value, to_value) VALUES ($1, $2, $3, 'follow_status', 'alert', 'shipped')", [id, new Date(clock - 2 * H).toISOString(), by]);
     };
@@ -137,22 +144,41 @@ test('an agency: the manager’s three plans, « Fait aussi », his team paid on
     const oC = await order(null);
     const oD = await order(mohS);
     const oE = await order(mohS);
+    const linaS = await there(lina.id);
+    const oF = await order(noraS, null);
+    const oG = await order(linaS, mohS);
     await saved(oB, samiS);
     await saved(oC, samiS);
     await saved(oE, samiS);
-    for (const [i, id] of [oA, oB, oC, oD, oE].entries()) await deliver(id, clock - (60 - i) * M);
+    for (const [i, id] of [oA, oB, oC, oD, oE, oF, oG].entries()) await deliver(id, clock - (60 - i) * M);
 
     const letter = new Map<string, string>();
-    for (const [l, id] of [['A', oA], ['B', oB], ['C', oC], ['D', oD], ['E', oE]] as const) letter.set(String((await seller.db.query('SELECT ref FROM orders WHERE id = $1', [id]))[0].ref), l);
+    for (const [l, id] of [['A', oA], ['B', oB], ['C', oC], ['D', oD], ['E', oE], ['F', oF], ['G', oG]] as const) letter.set(String((await seller.db.query('SELECT ref FROM orders WHERE id = $1', [id]))[0].ref), l);
     const earned = async (id: number) => {
       const r = await rpc(chief, 'pay.rows', { personId: id, from: new Date(clock - 30 * DAY).toISOString(), to: new Date(clock + DAY).toISOString() });
       return (r.rows ?? r).filter((x: any) => x.kind === 'order').map((x: any) => `${x.task} ${letter.get(x.ref)} ${x.amount}`).sort();
     };
-    // Moh: his team's A, B (once, though confirmed and saved), C (saved), E (saved by Sami; Moh's own confirmation pays
-    // his Confirmation plan); his own D and E are his Confirmation plan, never the Superviseur one
-    assert.deepEqual(await earned(moh.id), ['confirmation D 100', 'confirmation E 100', 'superviseur A 30', 'superviseur B 30', 'superviseur C 30', 'superviseur E 30']);
-    assert.deepEqual(await earned(nora.id), ['confirmation A 100', 'confirmation B 100']);
+    // Moh (the owner, 11 Dec 2026, « Both plans »): every order in his box — A, B (once, though confirmed and saved), C
+    // (saved, in his Suivi box), D and E (his own: his Confirmation plan too), G (Lina's, but in his box); never F (his
+    // team's, but nobody in its box: the box is the pay)
+    assert.deepEqual(await earned(moh.id), ['confirmation D 100', 'confirmation E 100', 'superviseur A 30', 'superviseur B 30', 'superviseur C 30', 'superviseur D 30', 'superviseur E 30', 'superviseur G 30']);
+    assert.deepEqual(await earned(nora.id), ['confirmation A 100', 'confirmation B 100', 'confirmation F 100']);
     assert.deepEqual(await earned(sami.id), ['suivi B 60', 'suivi C 60', 'suivi E 60']);
+
+    // once confirmed, only the agency's chief changes an order's agent manager or its agent, never its chef d'équipe (the
+    // owner, 11 Dec 2026: « once is confimed or after that we cant », « Admin only »)
+    const at = (c: Ctx): Ctx => ({ ...c, seller: store });
+    const mohC = at(await as(t, A, 'moh@closer.dz', PW, now));
+    await assert.rejects(rpc(mohC, 'orders.assignManager', { ids: [oA], managerId: null }), /déjà confirmée : seul l’administrateur change son agent manager/);
+    await assert.rejects(rpc(mohC, 'orders.assignAgent', { ids: [oA], agentId: mohS }), /déjà confirmée : seul l’administrateur change son agent/);
+    assert.equal(Number((await seller.db.query('SELECT conf_manager_id FROM orders WHERE id = $1', [oA]))[0].conf_manager_id), mohS, 'his box stays');
+    // the chief may: F given again to Nora brings her chef into its empty box (rule 2)
+    await rpc(at(chief), 'orders.assignAgent', { ids: [oF], agentId: noraS });
+    assert.equal(Number((await seller.db.query('SELECT conf_manager_id FROM orders WHERE id = $1', [oF]))[0].conf_manager_id), mohS, 'the chief fixes it');
+    // a December order with an empty box gets, once, the agency's chef it shows (his account in the store, by e-mail)
+    const oH = await order(noraS, null);
+    assert.equal(await fillOldBoxes(seller, 'conf'), 1);
+    assert.equal(Number((await seller.db.query('SELECT conf_manager_id FROM orders WHERE id = $1', [oH]))[0].conf_manager_id), mohS);
 
     // the agency's administrator names himself the Directeur: one per agency; Paie asks for his Directeur plan
     const admin = chief.session.profile.id;
@@ -162,8 +188,8 @@ test('an agency: the manager’s three plans, « Fait aussi », his team paid on
     await assert.rejects(person('Yacine', 'directeur', ['agent_manager'], [['directeur', pid('directeur')]]), /déjà un Directeur/);
     await rpc(chief, 'pay.assign', { personId: admin, task: 'directeur', planId: pid('directeur') });
     const mine = await rpc(chief, 'pay.rows', { personId: admin, from: new Date(clock - 30 * DAY).toISOString(), to: new Date(clock + DAY).toISOString() });
-    // (his first Directeur plan counts from the start of the pay period, as every first plan: the agency's 5 deliveries)
-    assert.deepEqual((mine.rows ?? mine).filter((x: any) => x.kind === 'order' && x.task === 'directeur').map((x: any) => x.amount), [10, 10, 10, 10, 10]);
+    // (his first Directeur plan counts from the start of the pay period, as every first plan: the agency's 7 deliveries)
+    assert.deepEqual((mine.rows ?? mine).filter((x: any) => x.kind === 'order' && x.task === 'directeur').map((x: any) => x.amount), [10, 10, 10, 10, 10, 10, 10]);
     assert.ok((await chief.db.query('SELECT 1 FROM profiles WHERE id = $1 AND $2 = ANY(roles)', [admin, 'admin'])).length, 'he keeps every right');
     // leaving the job stops his Directeur plan — first: when saving the job then fails, he stays Directeur without its
     // plan (a red alert), never paid as Directeur without the job (second review, 10 Dec 2026)

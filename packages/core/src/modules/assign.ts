@@ -18,7 +18,7 @@ import { tellGiven, tellTaken } from './inbox';
 import { tellAgencyAssignments } from './agencybell';
 import { loadShop } from '../platform/shops';
 import { bossOf } from './teamtree';
-import { managerTeam } from './ordermanagers';
+import { fillOldBoxes, managerTeam } from './ordermanagers';
 import { canManagePay } from './paymanagers';
 
 export type Area = 'conf' | 'follow';
@@ -775,6 +775,10 @@ export async function runArea(ctx: Ctx, area: Area, ids?: number[], cfgIn?: Assi
   const now = ctx.now();
   // rule 3 (the owner, 10 Dec 2026), once: what a manager held as its agent moves into his box
   if (!ids && !only) await moveHeldByManagers(ctx, area).catch(() => {});
+  // then, once: the December orders' empty boxes get the chef they show (the owner, 11 Dec 2026, « From 1 Dec »: the
+  // Superviseur is paid by the box); a failure is kept in its setting, tried again at the next run, and never stops
+  // the Affectation
+  if (!ids && !only) await fillOldBoxes(ctx, area).catch((e) => console.error(`[agent manager] December boxes (${area}) not filled: ${(e as Error)?.message ?? e}`));
   const items = (await waiting(ctx.db, area, ids)).filter((x) => !only || x.agencyId === only.agency);
   let assigned = 0;
   let back = 0;

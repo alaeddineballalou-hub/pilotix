@@ -29,6 +29,7 @@ import { courierParcel } from '../couriers/newwilayas';
 import { removedCouriers } from '../platform/courierWatch';
 import { addEvent, getOrder, listOrders, setCourierCost, setFollow } from './orders';
 import { notifyContext, onFollowChange } from './notify';
+import { boxAtLock } from './ordermanagers';
 import { communeErrors } from './communelinks';
 import { recipients } from './depotalerts';
 import { sendPush } from './push';
@@ -1055,6 +1056,8 @@ export async function catchSwapSeen(ctx: Ctx, c: CompanyRow, aId: number, seen: 
     });
     return `${A.ref} → ${B.ref}`;
   });
+  // the swap saves B: nobody in its Suivi box, the chef it shows goes there (ordermanagers.ts › boxAtLock)
+  if (done) await boxAtLock(ctx, [bId], 'follow', by ?? null).catch((e) => console.error(`[agent manager] box of a swapped order: ${(e as Error)?.message ?? e}`));
   return done;
 }
 /** Does the company's answer say it has the parcel? Any word but its « before pickup » ones — those that change nothing
