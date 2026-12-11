@@ -109,8 +109,8 @@ export const SOCIAL = {
     'instagram_branded_content_ads_brand',
     'facebook_branded_content_ads_brand',
   ],
-  /** what each Page sends to Pilotix's webhook */
-  pageFields: 'messages,messaging_postbacks,messaging_referrals,message_edits,message_reactions,feed',
+  /** what each Page sends to Pilotix's webhook (message_echoes: the replies the shop writes outside Pilotix, shown in the chat) */
+  pageFields: 'messages,messaging_postbacks,messaging_referrals,message_edits,message_reactions,message_echoes,feed',
   /** and its ads' lead forms, when the account gave Pilotix their permission (Facebook refuses the whole list without it) */
   leadFields: 'leadgen',
 } as const;

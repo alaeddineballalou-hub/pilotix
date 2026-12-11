@@ -207,7 +207,7 @@ function ConvRow({ c, on, name, onClick }: { c: Conv; on: boolean; name: string;
 
 function Thread({ id, name, info, onInfo, onBack }: { id: number; name: string; info: boolean; onInfo: (v: boolean) => void; onBack: () => void }) {
   const { t } = useTranslation();
-  const { has } = useSession();
+  const { has, session } = useSession();
   const q = useRpc('dellal.conversation', { id }, { refetchInterval: 10_000 });
   const [body, setBody] = useState('');
   const reply = useAction('dellal.reply', { onDone: (r) => (setBody(''), r.sendError && toast(r.sendError, 'bad')) });
@@ -285,6 +285,7 @@ function Thread({ id, name, info, onInfo, onBack }: { id: number; name: string; 
         <Bubbles
           messages={messages}
           name={name}
+          page={session?.shop?.name}
           foot={(m) => (
             <>
               <LahjaFix m={m} name={name} />

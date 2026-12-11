@@ -57,7 +57,10 @@
     "edited": "modifié",
     "editedBefore": "Avant : {{text}}",
     "reaction": "Le client a réagi {{emoji}}",
-    "unsent": "Message retiré par le client"
+    "unsent": "Message retiré par le client",
+    "outsideFacebook": "Envoyé depuis Facebook",
+    "outsideInstagram": "Envoyé depuis Instagram",
+    "outsideAuto": "réponse automatique"
   },
   "side": {
     "customer": "Client",

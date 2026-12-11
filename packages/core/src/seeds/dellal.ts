@@ -20,7 +20,7 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
   // the high chair's sales guide (seeds/catalog.ts): Dellal reads it before answering a question about the product
   const chair = num((await db.query(`SELECT id FROM products WHERE sku = 'PX-CHA'`))[0]?.id);
   const price = p ? p.price : 12900;
-  const convs: { channel: string; ext: string; name: string; phone?: string | null; mode: string; reason?: string; orderId?: number | null; source?: string; /** a chat that came from an ad: days Meta keeps it open */ adDays?: number; at: number; msgs: [string, string, number?, object?][] }[] = [
+  const convs: { channel: string; ext: string; name: string; phone?: string | null; mode: string; reason?: string; orderId?: number | null; source?: string; /** a chat that came from an ad: days Meta keeps it open */ adDays?: number; /** answered from outside Pilotix: nobody of the team holds it */ outside?: boolean; at: number; msgs: [string, string, number?, object?][] }[] = [
     {
       channel: 'whatsapp', ext: order ? '213' + String(order.phone).slice(1) : '213661234518', name: order?.customer_name ?? 'Karim', phone: order?.phone ?? null, mode: 'ai', orderId: order ? num(order.id) : null, source: 'pub « Bébé confort »', at: now - 25 * 60_000,
       msgs: [
@@ -109,13 +109,24 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
         ['agent', 'Bonsoir Amel, elle est toujours disponible 😊 Tu la veux en gris ou en noir ?'],
       ],
     },
+    {
+      // a person of the shop answered from Facebook (Meta Business Suite), outside Pilotix: the reply shows here at once,
+      // « Envoyé depuis Facebook » under it, and Dellal stopped there (dellal › outsideReply); nobody of Pilotix holds it
+      channel: 'messenger', ext: 'psid-demo-fb', name: 'Hanane D.', mode: 'human', outside: true, at: now - 4 * 60_000,
+      msgs: [
+        ['customer', 'Salam, la poussette kayna f l bleu ?'],
+        ['agent', 'Wa alikoum salam 😊 Ih kayna f l bleu ✅ Mnin nti ?'],
+        ['customer', 'Men Oran. Nkhalass ki nestalem ?'],
+        ['staff', 'Ih khti, tkhalssi ghir ki testalmi 😊 Nsajjelhalek ?', undefined, { outside: { from: 'facebook', app: '263902037430900' } }],
+      ],
+    },
   ];
   for (const c of convs) {
     const last = c.msgs.filter((m) => m[0] !== 'tool').pop()!;
     const r = await db.query(
       `INSERT INTO conversations (channel, external_id, customer_name, phone, mode, handoff_reason, assigned_to, order_id, orders_count, source, last_message_at, last_customer_at, last_preview, unread, created_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14) RETURNING id`,
-      [c.channel, c.ext, c.name, c.phone ?? null, c.mode, c.reason ?? null, c.mode === 'human' ? users.suivi : null, c.orderId ?? null, c.orderId ? 1 : 0, c.source ?? null, iso(c.at), last[1].slice(0, 140), last[0] === 'customer' ? 1 : 0, iso(c.at - c.msgs.length * 60_000)],
+      [c.channel, c.ext, c.name, c.phone ?? null, c.mode, c.reason ?? null, c.mode === 'human' && !c.outside ? users.suivi : null, c.orderId ?? null, c.orderId ? 1 : 0, c.source ?? null, iso(c.at), last[1].slice(0, 140), last[0] === 'customer' ? 1 : 0, iso(c.at - c.msgs.length * 60_000)],
     );
     const cid = num(r[0].id);
     for (const [k, [role, body, uid, meta]] of c.msgs.entries())

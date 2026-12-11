@@ -116,15 +116,30 @@ async function tiktok(path: string, o: { token?: string; query?: Record<string, 
 /**
  * Subscribes a Page to Pilotix's webhook: its messages and comments, and its ads' lead forms when the account gave their
  * permission (without it Facebook refuses the whole list: asked again without the forms, so the messages still come).
+ * The replies written outside Pilotix (message_echoes) refused the same way: asked again without them, never at the cost
+ * of the customers' messages.
  */
 async function subscribePage(pageId: string, token: string): Promise<{ leads: boolean }> {
-  try {
-    await graph(`${pageId}/subscribed_apps`, { subscribed_fields: `${SOCIAL.pageFields},${SOCIAL.leadFields}`, access_token: token }, 'POST');
-    return { leads: true };
-  } catch {
-    await graph(`${pageId}/subscribed_apps`, { subscribed_fields: SOCIAL.pageFields, access_token: token }, 'POST');
-    return { leads: false };
+  const noEchoes = SOCIAL.pageFields
+    .split(',')
+    .filter((f) => f !== 'message_echoes')
+    .join(',');
+  const tries: [string, boolean][] = [
+    [`${SOCIAL.pageFields},${SOCIAL.leadFields}`, true],
+    [SOCIAL.pageFields, false],
+    [`${noEchoes},${SOCIAL.leadFields}`, true],
+    [noEchoes, false],
+  ];
+  let refused: unknown = null;
+  for (const [fields, leads] of tries) {
+    try {
+      await graph(`${pageId}/subscribed_apps`, { subscribed_fields: fields, access_token: token }, 'POST');
+      return { leads };
+    } catch (e) {
+      refused = e;
+    }
   }
+  throw refused;
 }
 
 /** A https address Meta gave for a picture, or null (Meta changes these addresses now and then: « Tester » reads them again). */
@@ -1320,6 +1335,8 @@ export async function testMetaApp(t: Tenancy, publicUrl: string): Promise<Social
       one('page', ['leadgen'], 'appHookLeads');
       // edited messages and reactions (Dellal reads the new text, the team sees the ❤️)
       one('page', ['message_edits', 'message_reactions'], 'appHookEdits');
+      // the replies the shop writes outside Pilotix (Meta Business Suite…): shown in the chat, Dellal stops there
+      one('page', ['message_echoes'], 'appHookEchoes');
       one('instagram', ['messages', 'comments'], 'appHookIg');
       // the ad accounts' ads rejected or with a problem (Co-Pilot)
       one('ad_account', ['with_issues_ad_objects', 'in_process_ad_objects'], 'appHookAds');

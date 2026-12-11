@@ -907,6 +907,8 @@ test('« Tester », part by part: the key and what Facebook gave it, the Page (s
     'app.appHook': 'ok',
     'app.appHookLeads': 'warn',
     'app.appHookEdits': 'warn',
+    // the replies written outside Pilotix (Meta Business Suite…): « message_echoes » not ticked in the app yet
+    'app.appHookEchoes': 'warn',
     'app.appHookIg': 'warn',
     'app.appHookAds': 'warn',
     'app.reach': 'ok',
@@ -924,6 +926,7 @@ test('« Tester », part by part: the key and what Facebook gave it, the Page (s
   assert.equal(find(r, 'pageHook').params.fixed, 1);
   assert.ok(calls.some((c) => /9002\/subscribed_apps/.test(c.url) && c.method === 'POST'), 'subscribed again');
   assert.equal(find(app, 'appHookIg').params.list, 'messages, comments');
+  assert.equal(find(app, 'appHookEchoes').params.list, 'message_echoes');
   // Publicité: the ad account's numbers were read as Publicité reads them, with the account's key
   assert.ok(calls.some((c) => /act_3004\/insights/.test(c.url) && /access_token=LONG_USER_TOKEN/.test(c.url)));
   assert.deepEqual([find(r, 'ads').params, find(r, 'adsRead').params], [{ count: 1, bad: 0 }, { name: 'Compte 3004' }]);
@@ -932,7 +935,7 @@ test('« Tester », part by part: the key and what Facebook gave it, the Page (s
   // Meta's own word on the key (debug_token) comes first when it gives the permissions: every one given, a key without an end
   probe.scopes = [...ALL_PERMS, 'ads_management', 'pages_manage_ads', 'business_management', 'leads_retrieval', 'catalog_management', 'pages_manage_posts', 'instagram_content_publish', 'read_insights', 'instagram_manage_insights'];
   probe.expiresAt = 0;
-  probe.pageSubs = [{ id: APPS.meta.appId, subscribed_fields: ['messages', 'messaging_postbacks', 'messaging_referrals', 'message_edits', 'message_reactions', 'feed', 'leadgen'] }];
+  probe.pageSubs = [{ id: APPS.meta.appId, subscribed_fields: ['messages', 'messaging_postbacks', 'messaging_referrals', 'message_edits', 'message_reactions', 'message_echoes', 'feed', 'leadgen'] }];
   calls.length = 0;
   const full: any = await call('social.test', a, { linkId: karim.id });
   assert.ok(!calls.some((c) => /me\/permissions/.test(c.url)), 'debug_token said the permissions');

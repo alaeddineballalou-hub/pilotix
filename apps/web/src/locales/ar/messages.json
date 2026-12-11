@@ -57,7 +57,10 @@
     "edited": "معدّلة",
     "editedBefore": "قبل: {{text}}",
     "reaction": "تفاعل الزبون {{emoji}}",
-    "unsent": "رسالة حذفها الزبون"
+    "unsent": "رسالة حذفها الزبون",
+    "outsideFacebook": "أُرسلت من فيسبوك",
+    "outsideInstagram": "أُرسلت من إنستغرام",
+    "outsideAuto": "رد تلقائي"
   },
   "side": {
     "customer": "الزبون",

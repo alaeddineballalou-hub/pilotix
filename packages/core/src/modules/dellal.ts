@@ -425,6 +425,78 @@ export async function unsentMessage(ctx: Ctx, m: z.infer<typeof UnsentInput>): P
   return { conversationId: convId, messageIds: gone };
 }
 
+// ---------------------------------------------------------------- replies written outside Pilotix
+export const OutsideInput = z.object({
+  channel: z.enum(['messenger', 'instagram']),
+  /** the customer the Page wrote to */
+  externalId: z.string().min(1).max(120),
+  accountId: z.string().max(120).nullable().optional(),
+  messageId: z.string().max(200).nullable().optional(),
+  /** the app that wrote it (Meta Business Suite's inbox…); Instagram does not say */
+  appId: z.string().max(40).nullable().optional(),
+  text: z.string().min(1).max(4000),
+  /** a photo, a sticker…: no words */
+  media: z.boolean().optional(),
+  /** when it was sent (Meta's time) */
+  at: z.string().max(40).nullable().optional(),
+});
+/**
+ * Within this time of the customer's message, a reply written outside Pilotix is the Page's own automatic one (Meta
+ * Business Suite's instant reply, away message, FAQ): it shows, and Dellal goes on. A person never answers this fast.
+ */
+export const OUTSIDE_AUTO_MS = 10_000;
+
+/**
+ * A reply the shop wrote outside Pilotix (Meta Business Suite, the Messenger or Instagram app; dellal-server ›
+ * parseMetaEchoes): it shows in the chat at once (« Envoyé depuis Facebook ») and Dellal stops there, as after a reply typed
+ * in Pilotix, so the customer never gets two answers (owner, 11 Dec 2026: « it appears directly so they won't send two
+ * messages »). Within 10 seconds of the customer's message it is the Page's automatic reply: shown, Dellal goes on. Only
+ * chats Pilotix already has. Pilotix's own messages come back from Meta too: their app (left out by parseMetaEchoes),
+ * their message id, or the same words sent by Pilotix in the chat in the last minutes tell them apart; a photo whose app
+ * Meta does not name (Instagram) could be Dellal's own (send_photos): it is left out.
+ */
+export async function outsideReply(ctx: Ctx, m: z.infer<typeof OutsideInput>): Promise<{ conversationId: number; messageId: number; paused: boolean } | { skipped: string }> {
+  const conv = (await ctx.db.query(`SELECT id, last_customer_at FROM conversations WHERE channel = $1 AND external_id = $2`, [m.channel, m.externalId]))[0];
+  if (!conv) return { skipped: 'Conversation inconnue de Pilotix' };
+  const cid = num(conv.id);
+  if (m.messageId && (await ctx.db.query(`SELECT 1 FROM conv_messages WHERE conversation_id = $1 AND external_id = $2`, [cid, m.messageId])).length) return { skipped: 'Déjà dans la conversation' };
+  if (m.media && !m.appId) return { skipped: 'Photo sans application connue' };
+  if (await sentByPilotix(ctx.db, cid, m)) return { skipped: 'Envoyé par Pilotix' };
+  const sent = m.at ? Date.parse(m.at) : NaN;
+  const at = new Date(Number.isFinite(sent) ? sent : ctx.now()).toISOString();
+  // Meta may bring the customer's message a moment after the Page's automatic answer to it: 5 seconds before count too
+  const gap = Date.parse(at) - (conv.last_customer_at ? Date.parse(iso(conv.last_customer_at)) : NaN);
+  const auto = Number.isFinite(gap) && gap >= -5_000 && gap <= OUTSIDE_AUTO_MS;
+  const outside = { from: m.channel === 'instagram' ? 'instagram' : 'facebook', ...(auto ? { auto: true } : {}), ...(m.appId ? { app: m.appId } : {}) };
+  const mid = await addMessage(ctx.db, cid, { role: 'staff', body: m.text, externalId: m.messageId ?? null, at, meta: { outside } });
+  if (!mid) return { skipped: 'Déjà dans la conversation' };
+  // a person of the shop answered: Dellal stops (« Reprendre la main » / « Rendre à Dellal » as usual), the chat is read
+  if (!auto) await ctx.db.query(`UPDATE conversations SET mode = 'human', unread = 0 WHERE id = $1`, [cid]);
+  ctx.emit({ type: 'chat', data: { dellal: cid } });
+  return { conversationId: cid, messageId: mid, paused: !auto };
+}
+
+/**
+ * Did Pilotix send these words in this chat in the last 5 minutes (Dellal, the team, Pilot Comments, a code)? A long
+ * answer goes in pieces (dellal-server › chunks: 1 000 letters on Instagram): one piece is part of it. A photo: Dellal
+ * sent photos there.
+ */
+async function sentByPilotix(db: Db, convId: number, m: { text: string; media?: boolean }): Promise<boolean> {
+  const rows = await db.query(
+    `SELECT body, meta FROM conv_messages
+      WHERE conversation_id = $1 AND role IN ('agent', 'staff') AND created_at > now() - interval '5 minutes' AND NOT (COALESCE(meta, '{}'::jsonb) ? 'outside')
+      ORDER BY id DESC LIMIT 30`,
+    [convId],
+  );
+  if (m.media) return rows.some((r: any) => Array.isArray(r.meta?.photos));
+  const flat = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
+  const said = flat(m.text);
+  return rows.some((r: any) => {
+    const b = flat(r.body);
+    return b === said || (b.length > 900 && said.length > 0 && b.includes(said));
+  });
+}
+
 /**
  * Pilot Comments: the private message sent to someone who commented a post opens (or continues) their conversation here,
  * with the comment as their first words, so Dellal knows what they asked when they answer.
@@ -1492,6 +1564,11 @@ async function history(db: Db, convId: number): Promise<AiMsg[]> {
   if (tail?.role === 'agent' && tail.meta?.promo && out.length > 1 && out[out.length - 1].role === 'assistant') {
     const p = out.pop()!;
     out[out.length - 1].content += `\n(Note système : la boutique vient d’envoyer au client ce message automatique : « ${String(p.content).slice(0, 400)} ». Ne le répète pas ; réponds au reste de son message.)`;
+  }
+  // the Page's automatic reply (Meta Business Suite, outsideReply) just after the customer's words: a note on them too
+  else if (tail?.role === 'staff' && tail.meta?.outside?.auto && rows[rows.length - 2]?.role === 'customer' && out.length > 1 && out[out.length - 1].role === 'assistant') {
+    const p = out.pop()!;
+    out[out.length - 1].content += `\n(Note système : la page a envoyé au client ce message automatique : « ${String(p.content).replace(/^\[équipe\] /, '').slice(0, 400)} ». Ne le répète pas ; réponds à son message.)`;
   }
   // the AI conversation starts with the customer: what the shop wrote before stays as context of their first message
   const before: string[] = [];
@@ -2871,6 +2948,8 @@ export const dellalProcs = {
   'dellal.reacted': proc([], ReactedInput, (ctx, i) => reactedMessage(ctx, i)),
   /** Server: Instagram's « unsend » (dellal-server › parseMetaUnsends): the message's words go. */
   'dellal.unsent': proc([], UnsentInput, (ctx, i) => unsentMessage(ctx, i)),
+  /** Server: a reply the shop wrote outside Pilotix (dellal-server › parseMetaEchoes): it shows in the chat, Dellal stops. */
+  'dellal.outside': proc([], OutsideInput, (ctx, i) => outsideReply(ctx, i)),
   /** Server: let Dellal answer a conversation now. */
   'dellal.answer': proc([], z.object({ id }), (ctx, { id }) => runAgent(ctx, id)),
   /** Server (every 15 min): one follow-up for quiet customers. */

@@ -259,6 +259,10 @@
       "ok": "Meta app: edited messages and reactions (❤️ 👍) reach Pilotix.",
       "warn": "Meta app, “Page” line of Webhooks: subscribe {{list}} to see edited messages and reactions."
     },
+    "appHookEchoes": {
+      "ok": "Meta app: replies written outside Pilotix (Meta Business Suite…) show in Messages.",
+      "warn": "Meta app, “Page” line of Webhooks: subscribe {{list}} to see in Pilotix the replies written from Facebook."
+    },
     "appHookIg": {
       "ok": "Meta app: Instagram messages and comments reach Pilotix.",
       "warn": "Meta app, “Instagram” line of Webhooks: subscribe {{list}}."

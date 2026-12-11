@@ -1776,6 +1776,48 @@ export function parseMetaUnsends(body: any): { channel: 'messenger' | 'instagram
   return out;
 }
 
+/**
+ * The Page's own messages coming back from Meta (Messenger « message_echoes »; Instagram sends them with « messages »):
+ * a reply the shop wrote outside Pilotix (Meta Business Suite, the Messenger or Instagram app…) then shows in its chat and
+ * Dellal stops there (dellal › outsideReply). Pilotix's own messages come back too: the ones written by an app of
+ * `ownAppIds` (Pilotix's Meta app) are left out here; Instagram does not name the app, so outsideReply also checks the
+ * words Pilotix sent. The customer is the one the Page wrote to (recipient).
+ */
+export function parseMetaEchoes(
+  body: any,
+  ownAppIds: readonly string[] = [],
+): { channel: 'messenger' | 'instagram'; externalId: string; accountId: string | null; messageId: string | null; appId: string | null; text: string; media: boolean; at: string | null }[] {
+  const obj = body?.object;
+  if (obj !== 'page' && obj !== 'instagram') return [];
+  const ours = new Set(ownAppIds.map((x) => String(x ?? '').trim()).filter(Boolean));
+  const out: ReturnType<typeof parseMetaEchoes> = [];
+  for (const entry of Array.isArray(body?.entry) ? body.entry : [])
+    for (const ev of Array.isArray(entry?.messaging) ? entry.messaging : []) {
+      const m = ev?.message;
+      // is_self: an Instagram account writing to itself, never a customer
+      if (!m?.is_echo || m.is_deleted || m.is_self || !ev?.recipient?.id) continue;
+      const appId = m.app_id != null && String(m.app_id).trim() ? String(m.app_id).trim().slice(0, 40) : null;
+      if (appId && ours.has(appId)) continue;
+      const atts: any[] = Array.isArray(m.attachments) ? m.attachments : [];
+      const att = atts[0] ?? null;
+      const sticker = att?.type === 'image' && !!att?.payload?.sticker_id;
+      const text = String(m.text ?? (att ? (sticker ? MEDIA.sticker : MEDIA[att.type] ?? '[pièce jointe]') : '')).trim();
+      if (!text) continue;
+      const ts = Number(ev.timestamp);
+      out.push({
+        channel: obj === 'page' ? 'messenger' : 'instagram',
+        externalId: String(ev.recipient.id),
+        accountId: ev?.sender?.id ? String(ev.sender.id) : null,
+        messageId: m.mid ? String(m.mid).slice(0, 200) : null,
+        appId,
+        text: text.slice(0, 4000),
+        media: !m.text && !!att,
+        at: Number.isFinite(ts) && ts > 0 ? new Date(ts).toISOString() : null,
+      });
+    }
+  return out;
+}
+
 /** A customer reacted to a message (❤️ 👍…) or took the reaction back (« message_reactions »). */
 export function parseMetaReactions(body: any): { channel: 'messenger' | 'instagram'; externalId: string; messageId: string; emoji: string | null }[] {
   const obj = body?.object;

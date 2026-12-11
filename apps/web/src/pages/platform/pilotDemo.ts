@@ -1024,6 +1024,7 @@ export function demoAnswer(name: string, input: any): unknown {
           { key: 'appHook', group: 'app', state: 'ok', detail: null },
           { key: 'appHookLeads', group: 'app', state: 'ok', detail: null },
           { key: 'appHookEdits', group: 'app', state: 'ok', detail: null },
+          { key: 'appHookEchoes', group: 'app', state: 'ok', detail: null },
           { key: 'appHookIg', group: 'app', state: 'warn', params: { list: 'messages, comments' }, detail: null },
           { key: 'appHookAds', group: 'app', state: 'ok', detail: null },
           { key: 'reach', group: 'app', state: 'ok', detail: null },

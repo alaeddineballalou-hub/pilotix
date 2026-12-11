@@ -259,6 +259,10 @@
       "ok": "App Meta : les messages modifiés et les réactions (❤️ 👍) arrivent à Pilotix.",
       "warn": "App Meta, ligne « Page » des Webhooks : abonnez {{list}} pour voir les messages modifiés et les réactions."
     },
+    "appHookEchoes": {
+      "ok": "App Meta : les réponses écrites hors de Pilotix (Meta Business Suite…) s’affichent dans les messages.",
+      "warn": "App Meta, ligne « Page » des Webhooks : abonnez {{list}} pour voir dans Pilotix les réponses écrites depuis Facebook."
+    },
     "appHookIg": {
       "ok": "App Meta : les messages et commentaires Instagram arrivent à Pilotix.",
       "warn": "App Meta, ligne « Instagram » des Webhooks : abonnez {{list}}."

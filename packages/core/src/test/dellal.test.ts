@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db, ServerHooks } from '../index';
 import { UNSENT_BODY } from '@pilotix/shared';
-import { catchUpMeta, chunks, missedMessages, parseMetaAdIssues, parseMetaEdits, parseMetaReactions, parseMetaUnsends, parseMetaWebhook, runDellal, uniAccounts } from '../dellal-server';
+import { catchUpMeta, chunks, missedMessages, parseMetaAdIssues, parseMetaEchoes, parseMetaEdits, parseMetaReactions, parseMetaUnsends, parseMetaWebhook, runDellal, uniAccounts } from '../dellal-server';
 import { getRaw, setRaw } from '../modules/admin';
 import { findPlace, playbookFor } from '../modules/dellal';
 import { checkDarija, fixDarija, parseAvoid } from '../modules/darija';
@@ -12,8 +12,10 @@ import { EMAILS, setup } from './harness';
 
 let db: Db;
 let as: (email: string, server?: Ctx['server']) => Promise<Ctx>;
+/** what went to the open screens (live updates) */
+let events: unknown[];
 before(async () => {
-  ({ db, as } = await setup(150));
+  ({ db, as, events } = await setup(150));
 });
 
 /** A fake server: the AI answers with a scripted list of responses, and sent messages are recorded. */
@@ -1161,6 +1163,95 @@ test('Messenger: an edited message takes its new text (the first one kept), a re
   assert.equal((await db.query(`SELECT meta FROM conv_messages WHERE external_id = 'm_out_1'`))[0].meta?.reaction, undefined);
   // an edit of a message nobody knows: nothing
   assert.equal(await call('dellal.edited', sys, { ...edits[0], messageId: 'nope' }), null);
+});
+
+test('a reply written outside Pilotix (Meta Business Suite) shows in the chat at once and Dellal stops; Pilotix’s own copies and the Page’s automatic reply never stop it', async () => {
+  const admin = await as(EMAILS.admin);
+  const g: any = await call('dellal.settings.get', admin, {});
+  await call('dellal.settings.save', admin, { ...g.settings, enabled: true, nightReplies: true, secrets: { ai: 'sk-ant-test-1234567890' } });
+  const asked: any[] = [];
+  const sent: any[] = [];
+  const server = fakeServer([], sent);
+  server.dellal = async (action, args) =>
+    action === 'send' ? (sent.push(args), { ok: true, messageId: `m_out_${sent.length}` }) : action === 'complete' ? (asked.push(args), { content: [{ type: 'text', text: 'Mrahba 😊' }], stop_reason: 'end_turn' }) : { ok: true };
+  const sys = await as(EMAILS.admin, server);
+  // the webhook's shapes: Messenger's « message_echoes », Instagram's echo inside « messages » (the customer is the one the Page wrote to)
+  const echo = (o: { mid: string; text?: string; app?: string | number; ts?: number; att?: any; obj?: string; self?: boolean }) => ({
+    object: o.obj ?? 'page',
+    entry: [
+      {
+        id: 'p1',
+        messaging: [
+          {
+            sender: { id: 'p1' },
+            recipient: { id: 'psid-out' },
+            timestamp: o.ts ?? Date.now(),
+            message: { is_echo: true, mid: o.mid, ...(o.app !== undefined ? { app_id: o.app } : {}), ...(o.text ? { text: o.text } : {}), ...(o.att ? { attachments: [o.att] } : {}), ...(o.self ? { is_self: true } : {}) },
+          },
+        ],
+      },
+    ],
+  });
+  const fb = parseMetaEchoes(echo({ mid: 'e1', text: 'Ih khti, kayna ✅', app: 263902037430900, ts: 1765440000000 }), ['999']);
+  assert.deepEqual(fb, [{ channel: 'messenger', externalId: 'psid-out', accountId: 'p1', messageId: 'e1', appId: '263902037430900', text: 'Ih khti, kayna ✅', media: false, at: new Date(1765440000000).toISOString() }]);
+  assert.deepEqual(parseMetaEchoes(echo({ mid: 'e2', text: 'x', app: '999' }), ['999']), [], 'Pilotix’s own app: its own copy');
+  assert.deepEqual(parseMetaWebhook(echo({ mid: 'e3', text: 'x', app: 1 })), [], 'never taken as the customer’s message');
+  assert.deepEqual(parseMetaEchoes(echo({ mid: 'e4', text: 'note', obj: 'instagram', self: true })), [], 'an Instagram account writing to itself');
+  assert.deepEqual(parseMetaEchoes({ object: 'page', entry: [{ messaging: [{ sender: { id: 'psid-out' }, recipient: { id: 'p1' }, message: { mid: 'c1', text: 'salam' } }] }] }), [], 'a customer’s message is no echo');
+  const ig = parseMetaEchoes(echo({ mid: 'e5', obj: 'instagram', att: { type: 'image', payload: { url: 'https://scontent.cdninstagram.com/x.jpg' } } }));
+  assert.deepEqual([ig[0].channel, ig[0].appId, ig[0].text, ig[0].media], ['instagram', null, '[photo envoyée]', true]);
+
+  // a chat Pilotix does not have: nothing (only the chats it already has are kept in step)
+  assert.deepEqual(await call('dellal.outside', sys, { ...fb[0], externalId: 'psid-nobody' }), { skipped: 'Conversation inconnue de Pilotix' });
+  const who = { channel: 'messenger' as const, externalId: 'psid-out' };
+  const r: any = await call('dellal.receive', sys, { ...who, text: 'Salam, la poussette kayna f l bleu ?', messageId: 'c_in_1' });
+  const conv = async () => (await db.query('SELECT mode, unread, last_preview FROM conversations WHERE id = $1', [r.conversationId]))[0];
+  // a message Pilotix sent (Dellal, the team): Meta's copy of it is no reply from outside — by its id, or by its words
+  // (Instagram's copies name no app; a long answer goes in pieces: one piece is part of it)
+  const long = `${'Ih kayna f l bleu w f l gris. '.repeat(40)}Mnin nti ?`;
+  await db.query(`INSERT INTO conv_messages (conversation_id, role, body, external_id) VALUES ($1,'agent',$2,'m_dellal_1'), ($1,'agent',$3,NULL)`, [r.conversationId, 'Wa alikoum salam 😊 Ih kayna ✅ Mnin nti ?', long]);
+  assert.deepEqual(await call('dellal.outside', sys, { ...who, messageId: 'm_dellal_1', text: 'Wa alikoum salam 😊 Ih kayna ✅ Mnin nti ?' }), { skipped: 'Déjà dans la conversation' });
+  assert.deepEqual(await call('dellal.outside', sys, { ...who, messageId: 'other-id', text: 'Wa alikoum salam 😊  Ih kayna ✅\nMnin nti ?' }), { skipped: 'Envoyé par Pilotix' });
+  assert.deepEqual(await call('dellal.outside', sys, { ...who, messageId: 'piece-2', text: long.slice(1000) }), { skipped: 'Envoyé par Pilotix' });
+  // a photo whose app Meta does not name: it could be Dellal's own photos, left out
+  assert.deepEqual(await call('dellal.outside', sys, { ...who, messageId: 'ph1', text: '[photo envoyée]', media: true }), { skipped: 'Photo sans application connue' });
+  assert.equal((await conv()).mode, 'ai');
+
+  // the Page's automatic reply (Meta Business Suite's instant reply) 2 seconds after the customer's message: shown, Dellal goes on
+  const auto: any = await call('dellal.outside', sys, { ...who, messageId: 'auto1', appId: '263902037430900', text: 'Merci pour votre message, on vous répond vite !', at: new Date(Date.now() + 2000).toISOString() });
+  assert.equal(auto.paused, false);
+  assert.equal((await conv()).mode, 'ai');
+  assert.deepEqual((await db.query(`SELECT meta FROM conv_messages WHERE external_id = 'auto1'`))[0].meta.outside, { from: 'facebook', auto: true, app: '263902037430900' });
+  // Dellal still answers; the automatic reply is a note on the customer's words, never Dellal's own answer to repeat
+  await db.query(`DELETE FROM conv_messages WHERE conversation_id = $1 AND external_id IS NULL AND role = 'agent'`, [r.conversationId]);
+  await db.query(`DELETE FROM conv_messages WHERE external_id = 'm_dellal_1'`);
+  const ans: any = await call('dellal.answer', sys, { id: r.conversationId });
+  assert.ok(ans.reply, 'Dellal answered');
+  const read = JSON.stringify(asked[asked.length - 1]?.messages ?? '');
+  assert.match(read, /la page a envoyé au client ce message automatique : « Merci pour votre message, on vous répond vite ! »/);
+
+  // a person of the shop answers from Meta Business Suite a minute later: shown at once on the open screens, Dellal stops
+  events.length = 0;
+  const human: any = await call('dellal.outside', sys, { ...who, messageId: 'h1', appId: '263902037430900', text: 'Ih khti, tkhalssi ghir ki testalmi 😊', at: new Date(Date.now() + 60_000).toISOString() });
+  assert.equal(human.paused, true);
+  assert.deepEqual(Object.values(await conv()), ['human', 0, 'Ih khti, tkhalssi ghir ki testalmi 😊']);
+  const row = (await db.query(`SELECT role, user_id, meta FROM conv_messages WHERE external_id = 'h1'`))[0];
+  assert.deepEqual([row.role, row.user_id, row.meta.outside], ['staff', null, { from: 'facebook', app: '263902037430900' }]);
+  assert.ok(events.some((e: any) => e?.type === 'chat' && e?.data?.dellal === r.conversationId), 'the open screens refresh at once');
+  // the screen gets it with its line « Envoyé depuis Facebook »
+  const shown: any = await call('dellal.conversation', admin, { id: r.conversationId });
+  assert.deepEqual(shown.messages.filter((m: any) => m.meta?.outside).map((m: any) => [m.role, m.userName, !!m.meta.outside.auto]), [
+    ['staff', null, true],
+    ['staff', null, false],
+  ]);
+  // Meta sends the same copy again: never twice
+  assert.deepEqual(await call('dellal.outside', sys, { ...who, messageId: 'h1', appId: '263902037430900', text: 'Ih khti, tkhalssi ghir ki testalmi 😊' }), { skipped: 'Déjà dans la conversation' });
+  // the customer writes again: Dellal stays quiet, the person who answered goes on (« Rendre à Dellal » gives it back)
+  const before = asked.length;
+  await call('dellal.receive', sys, { ...who, text: 'Ok merci, men Oran', messageId: 'c_in_2' });
+  const quiet: any = await call('dellal.answer', sys, { id: r.conversationId });
+  assert.deepEqual([quiet.reply, quiet.skipped, asked.length], [null, 'Une personne a repris la conversation', before]);
+  await call('dellal.settings.save', admin, { ...g.settings, secrets: {} });
 });
 
 test('Instagram: a message the customer unsends loses its words, photos and preview; Dellal answers none of it', async () => {

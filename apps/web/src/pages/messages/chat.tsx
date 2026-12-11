@@ -68,12 +68,15 @@ function SentPhotos({ photos }: { photos: { thumb?: string | null; label?: strin
 export function Bubbles({
   messages,
   name,
+  page,
   pending,
   foot,
   empty,
 }: {
   messages: Msg[];
   name: string;
+  /** the boutique's name: who wrote a reply sent from outside Pilotix (its Facebook Page, its Instagram) */
+  page?: string | null;
   pending?: string | null;
   foot?: (m: Msg) => ReactNode;
   /** what an empty conversation says (default: « no message yet ») */
@@ -84,7 +87,18 @@ export function Bubbles({
   useEffect(() => {
     box.current?.scrollTo({ top: box.current.scrollHeight });
   }, [messages.length, pending]);
-  const author = (m: Msg) => (m.role === 'customer' ? t('messages.thread.customer') : m.role === 'agent' ? (m.meta?.promo ? t('messages.promoAuthor') : m.meta?.cm ? t('nav.cm') : m.meta?.notify ? t('nav.notify') : name) : m.userName ?? t('messages.thread.team'));
+  const author = (m: Msg) =>
+    m.role === 'customer'
+      ? t('messages.thread.customer')
+      : m.role === 'agent'
+        ? m.meta?.promo
+          ? t('messages.promoAuthor')
+          : m.meta?.cm
+            ? t('nav.cm')
+            : m.meta?.notify
+              ? t('nav.notify')
+              : name
+        : m.userName ?? (m.meta?.outside && page ? page : t('messages.thread.team'));
   const rows: ReactNode[] = [];
   let prev: Msg | null = null;
   for (const m of messages) {
@@ -154,6 +168,16 @@ export function Bubbles({
           <small className="ai-before" dir="auto">
             {t('messages.thread.editedBefore', { text: '' })}
             <s>{String(m.meta.edited.before)}</s>
+          </small>
+        )}
+        {/* written outside Pilotix (Meta Business Suite, the Messenger / Instagram app): owner's choice 4, 11 Dec 2026 */}
+        {m.role === 'staff' && m.meta?.outside && (
+          <small className="ai-outside">
+            <Icon name="externallink" />
+            <span>
+              {t(m.meta.outside.from === 'instagram' ? 'messages.thread.outsideInstagram' : 'messages.thread.outsideFacebook')}
+              {m.meta.outside.auto ? ` · ${t('messages.thread.outsideAuto')}` : ''}
+            </span>
           </small>
         )}
         {m.sendError && <small className="ai-err">⚠ {m.sendError}</small>}

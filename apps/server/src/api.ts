@@ -324,6 +324,11 @@ const latest = new Map<string, number>();
 const running = new Map<string, Promise<unknown>>();
 /** CM AI agent: one answer at a time per shop (comments arrive in bursts under an ad). */
 const cmQueues = new Map<number, Promise<unknown>>();
+/**
+ * A reply written outside Pilotix waits this long before it is shown: Pilotix's own sending has written its message by
+ * then (its copy from Meta is told apart), and the customer's message sent just before it has arrived.
+ */
+const ECHO_WAIT_MS = 4000;
 function optionalDellal(): any {
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -2234,12 +2239,16 @@ class ApiController {
     const leads: any[] = !linked && m?.parseMetaLeads ? m.parseMetaLeads(body) : [];
     // Instagram: a customer took a message back (« unsend »): its words go from Pilotix too
     const unsends: any[] = !linked && m?.parseMetaUnsends ? m.parseMetaUnsends(body) : [];
+    // the replies the shop wrote outside Pilotix (Meta Business Suite…): shown in the chat, Dellal stops there. The shop's
+    // own Meta app is not known here: Pilotix's copies are told apart by their words (dellal › outsideReply)
+    const echoes: any[] = !linked && m?.parseMetaEchoes ? m.parseMetaEchoes(body) : [];
     void this.handleIncoming(ref, list);
     void this.handleComments(ref, comments);
     void this.handleStatuses(ref, statuses);
     void this.handleLeads(ref, leads);
     void this.handleEdits(ref, [], [], unsends);
-    return { ok: true, received: list.length + comments.length + statuses.length + leads.length + unsends.length };
+    this.handleEchoes(ref, echoes);
+    return { ok: true, received: list.length + comments.length + statuses.length + leads.length + unsends.length + echoes.length };
   }
 
   // ---------------------------------------------------------------- linked accounts (Pilot AI › Comptes)
@@ -2322,10 +2331,14 @@ class ApiController {
     }
     const m = optionalDellal();
     let received = 0;
+    // the Page's own messages come back from Meta: Pilotix's (written with this app) are not replies from outside
+    const ownApp = body?.object === 'page' || body?.object === 'instagram' ? ((await core.socialApps(this.core.t).catch(() => null))?.meta.appId ?? '') : '';
     for (const r of await core.routeMeta(this.core.t, body)) {
       const ref = await this.core.shop({ id: r.shopId });
       if (!ref || ref.shop.status !== 'active') continue;
       const list: any[] = m?.parseMetaWebhook ? m.parseMetaWebhook(r.body) : [];
+      // the replies the shop wrote outside Pilotix (Meta Business Suite, the Messenger / Instagram app)
+      const echoes: any[] = m?.parseMetaEchoes ? m.parseMetaEchoes(r.body, ownApp ? [ownApp] : []) : [];
       const comments: any[] = m?.parseMetaComments ? m.parseMetaComments(r.body) : [];
       // Marketing › Formulaires: a form of the Page's ads was sent
       const leads: any[] = m?.parseMetaLeads ? m.parseMetaLeads(r.body) : [];
@@ -2343,7 +2356,8 @@ class ApiController {
       void this.handleEdits(ref, edits, reactions, unsends);
       void this.handleAdIssues(ref, adIssues);
       void this.handleStatuses(ref, statuses);
-      received += list.length + comments.length + leads.length + edits.length + reactions.length + unsends.length + adIssues.length + statuses.length;
+      this.handleEchoes(ref, echoes);
+      received += list.length + comments.length + leads.length + edits.length + reactions.length + unsends.length + adIssues.length + statuses.length + echoes.length;
     }
     return { ok: true, received };
   }
@@ -2492,6 +2506,22 @@ class ApiController {
     for (const e of edits) await this.core.call(ref, 'dellal.edited', session, e).catch((x: any) => log.warn(`[${ref.shop.slug}] edited message: ${x?.message ?? x}`));
     for (const r of reactions) await this.core.call(ref, 'dellal.reacted', session, r).catch((x: any) => log.warn(`[${ref.shop.slug}] reaction: ${x?.message ?? x}`));
     for (const u of unsends) await this.core.call(ref, 'dellal.unsent', session, u).catch((x: any) => log.warn(`[${ref.shop.slug}] unsent message: ${x?.message ?? x}`));
+  }
+
+  /**
+   * The replies the shop wrote outside Pilotix (Meta Business Suite, the Messenger / Instagram app): a few seconds later
+   * (ECHO_WAIT_MS) each one shows in its chat on every open screen and Dellal stops there, so nobody answers the customer
+   * twice (dellal › outsideReply).
+   */
+  private handleEchoes(ref: ShopRef, list: any[]) {
+    if (!list.length) return;
+    const log = new Logger('Dellal');
+    setTimeout(() => {
+      void (async () => {
+        const session = await this.core.systemSession(ref);
+        for (const e of list) await this.core.call(ref, 'dellal.outside', session, e).catch((x: any) => log.warn(`[${ref.shop.slug}] reply written outside Pilotix: ${x?.message ?? x}`));
+      })().catch((x: any) => log.warn(`[${ref.shop.slug}] replies written outside Pilotix: ${x?.message ?? x}`));
+    }, ECHO_WAIT_MS);
   }
 
   /** Co-Pilot › Publicités: what Meta said about the boutique's ads (rejected, a problem, fine again). */

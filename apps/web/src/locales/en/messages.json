@@ -57,7 +57,10 @@
     "edited": "edited",
     "editedBefore": "Before: {{text}}",
     "reaction": "The customer reacted {{emoji}}",
-    "unsent": "Message removed by the customer"
+    "unsent": "Message removed by the customer",
+    "outsideFacebook": "Sent from Facebook",
+    "outsideInstagram": "Sent from Instagram",
+    "outsideAuto": "automatic reply"
   },
   "side": {
     "customer": "Customer",
