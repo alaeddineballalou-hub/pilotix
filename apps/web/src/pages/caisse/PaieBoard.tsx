@@ -520,12 +520,13 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
               {asks(k) && (
                 <>
                   {!move && <small className="pp-before">{t('paie.board.plans.before', { name: held?.name ?? '' })}</small>}
-                  <div className="pp-from" role="group" aria-label={move ? t('paie.board.plans.redateFrom') : t('paie.board.plans.from')}>
-                    <b>{move ? t('paie.board.plans.redateFrom') : t('paie.board.plans.from')}</b>
+                  <div className="pp-from" role="group" aria-label={move ? t('paie.board.plans.redateFrom') : pick[k] === null ? t('paie.board.plans.stopFrom') : t('paie.board.plans.from')}>
+                    <b>{move ? t('paie.board.plans.redateFrom') : pick[k] === null ? t('paie.board.plans.stopFrom') : t('paie.board.plans.from')}</b>
                     <div className="pp-from-pills">
                       {!move && pill('now', t('paie.board.plans.fromNow'))}
-                      {days.unpaid && pill('unpaid', shortDay(days.unpaid))}
-                      {days.month && pill('month', shortDay(days.month))}
+                      {/* moving: never the day it already counts from */}
+                      {days.unpaid && !(move && held && Date.parse(days.unpaid) === Date.parse(held.since)) && pill('unpaid', shortDay(days.unpaid))}
+                      {days.month && !(move && held && Date.parse(days.month) === Date.parse(held.since)) && pill('month', shortDay(days.month))}
                       {days.min < days.max && pill('other', t('paie.board.plans.fromOther'))}
                     </div>
                     {f.kind === 'other' && (

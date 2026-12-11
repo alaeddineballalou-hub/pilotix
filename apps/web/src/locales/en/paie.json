@@ -258,7 +258,8 @@
       "redateNote": "The same plan at the same prices: only its first day changes. Days already paid never change.",
       "redatePick": "Pick the new first day.",
       "redateEarlier": "Earlier: from {{from}} to {{to}}, this plan counts too, instead of what counted on those days.",
-      "redateLater": "Later: from {{from}} to {{to}}, this plan no longer counts (the plan before counts, or none)."
+      "redateLater": "Later: from {{from}} to {{to}}, this plan no longer counts (the plan before counts, or none).",
+      "stopFrom": "Stops from:"
     },
     "refuseSheet": {
       "title": "Refuse {{name}}’s advance ({{v}})?",

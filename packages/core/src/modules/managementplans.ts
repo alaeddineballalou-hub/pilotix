@@ -168,7 +168,9 @@ export const managementPlanProcs = {
         const now=ctx.now();
         const from=i.apply.from?Date.parse(i.apply.from):null;
         if(from!==null&&from>now)throw bad('Choisissez aujourd’hui ou un jour passé');
-        const { planHolders, assignPayPlan, payKeep } = await import('./pay');
+        const { planHolders, assignPayPlan, payKeep, paySpace } = await import('./pay');
+        // an agency's people: their jobs and their orders in each seller's store (pay.ts › paySpace)
+        paySpace(ctx);
         // a pay manager who is not an administrator never changes his own pay or an administrator's (second review)
         const keep=await payKeep(ctx);
         const by=ctx.session.profile.id;
@@ -201,7 +203,8 @@ export const managementPlanProcs = {
     await needSellerAdmin(ctx);
     const configuration={ ...i.configuration, agentTask:agentPlanTask(i.configuration) };
     validPlan(configuration,'agent');
-    const { planPreview, payKeep } = await import('./pay');
+    const { planPreview, payKeep, paySpace } = await import('./pay');
+    paySpace(ctx);
     return planPreview(ctx.db,ctx.now(),i.id,configuration,i.from?Date.parse(i.from):null,await payKeep(ctx));
   }),
   'management.planClone': proc(null, z.object({id:Id}), async (ctx,i) => {

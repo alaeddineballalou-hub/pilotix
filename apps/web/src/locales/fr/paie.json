@@ -258,7 +258,8 @@
       "redateNote": "Le même plan, aux mêmes prix : seul son premier jour change. Les jours déjà payés ne changent jamais.",
       "redatePick": "Choisissez le nouveau premier jour.",
       "redateEarlier": "Plus tôt : du {{from}} au {{to}}, ce plan comptera aussi, à la place de ce qui comptait ces jours-là.",
-      "redateLater": "Plus tard : du {{from}} au {{to}}, ce plan ne comptera plus (le plan d’avant compte, ou aucun)."
+      "redateLater": "Plus tard : du {{from}} au {{to}}, ce plan ne comptera plus (le plan d’avant compte, ou aucun).",
+      "stopFrom": "S’arrête à partir du :"
     },
     "refuseSheet": {
       "title": "Refuser l’acompte de {{name}} ({{v}}) ?",
@@ -291,7 +292,7 @@
       "lastOnly": "Annulez d’abord le dernier paiement de cette personne."
     },
     "noCount": "Pas de plan : rien n’est compté",
-    "salaryRule": "Salaire fixe : le mois entier, dans la paie qui contient le 1er du mois. Celui de {{month}} est dans la paie du {{d}}.",
+    "salaryRule": "Salaire fixe : le mois entier, dans la paie qui contient le 1er du mois. Celui de {{month}} est dans la paie du {{d}}",
     "offJob_one": "{{count}} personne a un plan sur un travail qu’elle ne fait plus",
     "offJob_other": "{{count}} personnes ont un plan sur un travail qu’elles ne font plus",
     "offJobSub": "Ce plan compte encore dans leur paie (par exemple un salaire). Arrêtez-le s’il n’a plus lieu d’être.",

@@ -117,6 +117,16 @@ test('agency pay: a plan per job when added, orders counted in the sellers\' sto
     await rpc(chief, 'users.update', { id: karim.id, roles: ['confirmation', 'suivi'], plans: [{ task: 'suivi', planId: suivi.id }] });
     // an agent manager's suivi is already one of his three plans: nothing more to ask
     await rpc(chief, 'users.update', { id: lead.id, roles: ['agent_manager', 'suivi'] });
+
+    // Paie step 1 in an agency (the owner's picture, 11 Dec 2026: « Pas dans l’espace d’une agence »): the money a plan
+    // change makes is read in the sellers' stores, and the change reaches its people from the day chosen
+    const since = new Date((await chief.db.query("SELECT effective_at FROM pay_plan_terms WHERE profile_id = $1 AND task = 'confirmation' AND voided_at IS NULL ORDER BY effective_at LIMIT 1", [nora.id]))[0].effective_at).toISOString();
+    const seen = await rpc(chief, 'management.planPreview', { id: conf.id, configuration: plan('confirmation', 130), from: since });
+    assert.equal(seen.error, null);
+    const hers = seen.people.find((p: any) => p.id === nora.id);
+    assert.deepEqual([hers.before.open, hers.after.open], [150, 180]);
+    await rpc(chief, 'management.planSave', { id: conf.id, name: 'Conf 100', kind: 'agent', configuration: plan('confirmation', 130), apply: { people: true, from: since } });
+    assert.equal((await rpc(me, 'pay.mine', {})).open.earned, 180);
   } finally {
     await pg.close();
   }
