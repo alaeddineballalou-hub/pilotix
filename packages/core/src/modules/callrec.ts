@@ -2,13 +2,15 @@
 //  - callrec.report: a person's phone, checked in the Pilotix app (Mon profil › Appels): ok / blocked and why / iPhone.
 //    Saved in every space where he works (each of his boutiques, his agency), so each of their managers sees it.
 //  - callrec.mine: his own phone's last check.
-//  - callrec.team: the managers' list (Confirmation › Réglages › « Enregistrement des appels »): the administrator and the
-//    owner see everyone who calls, a chef d'équipe himself and everyone under him (teamtree.ts), the same people Pilotix
-//    already shows him. Not done yet: « En attente ».
+//  - callrec.team: the managers' list (Confirmation › Réglages › « Enregistrement des appels »): the administrators see
+//    everyone who calls, a chef d'équipe himself and everyone under him (teamtree.ts), the same people Pilotix already
+//    shows him. Never the seller (vendeur): the owner, 11 Dec 2026, « the one who is able to hear the recording only the
+//    admin or chef manager or agent manager cuz the seller can not listen to it », then « hide it » for this list too.
+//    Not done yet: « En attente ».
 //  - callrec.ask: « Demander le test »: a line in the bell (and the phones) of the people asked, only among those, once
 //    an hour per person.
 // Nothing here carries a phone number or a file name.
-import { CALLERS, isShopOwner, PHONE_CHECK_LIMITS as L, PHONE_CHECK_ORDER, PHONE_CHECK_REASONS, PHONE_CHECK_STATUSES, SHOP_MANAGERS, type Language, type PhoneCheckRow } from '@pilotix/shared';
+import { CALLERS, PHONE_CHECK_LIMITS as L, PHONE_CHECK_ORDER, PHONE_CHECK_REASONS, PHONE_CHECK_STATUSES, type Language, type PhoneCheckRow } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import { membershipsOf } from '../platform/accounts';
@@ -82,13 +84,14 @@ const toCheck = (r: any): PhoneCheckRow['check'] =>
     : null;
 
 /**
- * The people this person may see in the list: the administrator and the owner everyone who calls, a chef d'équipe
- * himself and everyone under him; the space's own people only (an agency's agents are in its own space), active, not
- * archived. Anyone else: nobody.
+ * The people this person may see in the list: an administrator everyone who calls, a chef d'équipe himself and
+ * everyone under him; the space's own people only (an agency's agents are in its own space), active, not archived.
+ * Anyone else, the seller (vendeur) too: nobody.
  */
 async function visible(ctx: Ctx): Promise<{ id: number; name: string }[]> {
   const s = ctx.session;
-  const all = isShopOwner(s);
+  // the administrators (a store's, an agency's chief): everyone; the seller (vendeur) alone: nobody (11 Dec 2026)
+  const all = s.isAdmin;
   const chef = !all && s.profile.roles.includes('agent_manager');
   if (!all && !chef) return [];
   const rows = await ctx.db.query(
@@ -127,7 +130,7 @@ export const callrecProcs = {
   }),
 
   /** The managers' list: each person they see, with his phone's last check (null: « En attente »), the problems first. */
-  'callrec.team': proc([...SHOP_MANAGERS], z.object({}), async (ctx): Promise<{ rows: PhoneCheckRow[] }> => {
+  'callrec.team': proc(['agent_manager'], z.object({}), async (ctx): Promise<{ rows: PhoneCheckRow[] }> => {
     const people = await visible(ctx);
     if (!people.length) return { rows: [] };
     const checks = new Map<number, any>();
@@ -139,7 +142,7 @@ export const callrecProcs = {
   }),
 
   /** « Demander le test »: a line in the bell of each person asked (and his phone), only among the people this manager sees. */
-  'callrec.ask': proc([...SHOP_MANAGERS], z.object({ ids: z.array(z.number().int().positive()).min(1).max(L.askMax) }), async (ctx, i) => {
+  'callrec.ask': proc(['agent_manager'], z.object({ ids: z.array(z.number().int().positive()).min(1).max(L.askMax) }), async (ctx, i) => {
     const mine = new Set((await visible(ctx)).map((p) => p.id));
     const ids = [...new Set(i.ids)];
     if (ids.some((id) => !mine.has(id))) throw bad('Personne hors de votre équipe');

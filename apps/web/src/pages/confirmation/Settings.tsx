@@ -5,7 +5,7 @@
 // slow queue alert and the statuses (ui/PageSettings), and the team's phones for call recording (PhoneChecks.tsx).
 // Each card keeps who may change it today (the server checks it too): an administrator everything, the agent managers and
 // the owners the « Bloquer » switch, the people allowed to share the orders (« Affectation ») their card.
-import { ADMIN_LIMITS, isShopOwner } from '@pilotix/shared';
+import { ADMIN_LIMITS } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAction, useRpc } from '../../lib/query';
@@ -52,13 +52,14 @@ export function ConfSettings({ teamOnly = false }: { teamOnly?: boolean } = {}) 
   const queue = auto.data?.s.queue;
   const statuses = st.data ? activeStatuses(st.data, ['confirmation']) : null;
   const notifsOn = nt.data ? CONF_NOTIFS.filter((k) => nt.data!.rules[k].on).length : null;
-  // call recording, step 1: the team's phones (the owner and the administrators everyone who calls, a chef his team) —
+  // call recording, step 1: the team's phones (the administrators everyone who calls, a chef his team; never the seller,
+  // vendeur: the owner, 11 Dec 2026, « the seller can not listen to it », then « hide it ») —
   // in the space's own page only: a confirmation agency's « Tous les vendeurs » (its own team: its chief, agencyLead,
   // and its chefs; callrec.* is not a seller's action, so it runs in the agency's space) yes, one seller's store seen
   // from the agency no (those are the seller's people, core callrec.ts answers only the space's own)
   const scope = useScope();
   const inAgency = useInAgency();
-  const recSee = !!session && (scope === null || (scope === 'all' && inAgency)) && (isShopOwner(session) || isChef(session) || !!session.profile.agencyLead);
+  const recSee = !!session && (scope === null || (scope === 'all' && inAgency)) && (session.isAdmin || isChef(session) || !!session.profile.agencyLead);
   const rec = usePhoneChecks(recSee);
 
   return (

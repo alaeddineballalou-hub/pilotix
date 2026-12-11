@@ -195,10 +195,10 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `caisse.settings` |  |  |  |  |  |  |  |  |  | — |
 | `caisse.transfer` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | `act:caisse.transfer` |
 | `caisse.view` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
-| `callrec.ask` | ✓ | ✓ |  |  |  |  |  |  |  | — |
+| `callrec.ask` |  | ✓ |  |  |  |  |  |  |  | — |
 | `callrec.mine` | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | — |
 | `callrec.report` | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | — |
-| `callrec.team` | ✓ | ✓ |  |  |  |  |  |  |  | — |
+| `callrec.team` |  | ✓ |  |  |  |  |  |  |  | — |
 | `campaigns.audience` | ✓ |  |  |  |  |  | ✓ |  |  | `tab:marketing/campagnes` |
 | `campaigns.check` | ✓ |  |  |  |  |  | ✓ |  |  | `tab:marketing/campagnes` |
 | `campaigns.get` | ✓ |  |  |  |  |  | ✓ |  |  | `tab:marketing/campagnes` |

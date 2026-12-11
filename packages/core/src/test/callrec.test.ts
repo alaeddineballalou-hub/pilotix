@@ -45,12 +45,17 @@ test('the check: what is missing first, then the result (Google’s app blocked 
   assert.deepEqual(phoneVerdict({ ...allowed, dialer: GOOGLE_DIALER, call: c, recording: { readable: true } }), { status: 'ok', reason: null });
 });
 
-test('the owner sees everyone who calls, the problems first; never the depot, the livreurs, the marketer or the owners', async () => {
-  const r = await call('callrec.team', vendeur, {});
+test('the administrator sees everyone who calls, the problems first; never the depot, the livreurs, the marketer or the owners', async () => {
+  const r = await call('callrec.team', admin, {});
   assert.deepEqual(names(r), ['Nadia:pending', 'Amel:blocked', 'Rania:blocked', 'Imane:iphone', 'Samira:ok', 'Yacine:ok']);
   const rania = r.rows.find((x: any) => x.name === 'Rania').check;
   assert.deepEqual([rania.reason, rania.brand, rania.model, rania.dialerName], ['google_dialer', 'Xiaomi', 'Redmi Note 13', 'Téléphone']);
-  assert.deepEqual(names(await call('callrec.team', admin, {})), names(r), 'the administrator: the same list');
+});
+
+test('the seller (vendeur) sees no list and asks nobody (the owner, 11 Dec 2026: « the seller can not listen to it »)', async () => {
+  await assert.rejects(call('callrec.team', vendeur, {}), /Accès refusé/);
+  const nadiaId = Number((await db.query('SELECT id FROM profiles WHERE email = $1', [EMAILS.suivi]))[0].id);
+  await assert.rejects(call('callrec.ask', vendeur, { ids: [nadiaId] }), /Accès refusé/);
 });
 
 test('a chef d’équipe sees himself and his team only; an agent and the depot see no list', async () => {
@@ -103,7 +108,7 @@ test('« Demander le test »: a line in the bell of the people asked, only among
   assert.deepEqual(await call('callrec.ask', yacine, { ids: [samiraId] }), { asked: 0, already: 1 }, 'once an hour: nobody rung twice');
   const line = (await db.query(`SELECT kind, title, url FROM inbox WHERE profile_id = $1 AND tag = 'callrec-ask'`, [samiraId]))[0];
   assert.deepEqual({ ...line }, { kind: 'info', title: 'Test d’enregistrement des appels', url: '#/profil/appels' });
-  assert.deepEqual(await call('callrec.ask', vendeur, { ids: [nadiaId] }), { asked: 1, already: 0 }, 'the owner asks anyone who calls');
+  assert.deepEqual(await call('callrec.ask', admin, { ids: [nadiaId] }), { asked: 1, already: 0 }, 'the administrator asks anyone who calls');
 });
 
 test('a phone check goes with its account: deleted with it, never counted as work', async () => {
