@@ -248,7 +248,8 @@ export async function boxAtLock(ctx: Ctx, ids: readonly number[], area: 'conf' |
 /**
  * Once per area (the owner, 11 Dec 2026, « From 1 Dec »: the Superviseur plan goes by the box from 1 Dec 2026, so the
  * December orders get their box first): every order past its lock — confirmed (or gone); an alert saved (« Relivrer »,
- * « Modifier », a swap) — that can still pay from MANAGER_BOX_FROM (made, confirmed or delivered since, or not finished)
+ * « Modifier », a swap) — that can still pay from MANAGER_BOX_FROM (Confirmation: confirmed since, as pay.ts › planDay;
+ * Suivi: made, confirmed or delivered since, or not finished)
  * with an empty box gets the agent manager it shows today: its agent's chef, or the chef himself when he did the work
  * (Suivi: the alert's agent, else the person who saved it). The others get theirs at their own lock (boxAtLock).
  * Each filled order gets a history line by Pilotix with `data.boxFill` (the way back: empty the box on those orders).
@@ -262,13 +263,16 @@ export async function fillOldBoxes(ctx: Ctx, area: 'conf' | 'follow'): Promise<n
     /** made, confirmed or delivered from MANAGER_BOX_FROM ($1), or confirmed ($2) and not finished ($3) */
     const paysFrom = `(o.created_at >= $1::timestamptz OR o.confirmed_at >= $1::timestamptz OR o.delivered_at >= $1::timestamptz
       OR (o.conf_status = ANY($2) AND (o.follow_status IS NULL OR NOT (o.follow_status = ANY($3)))))`;
+    /** the Confirmation box pays by the day it was confirmed (pay.ts › planDay, choice 2 of 11 Dec 2026): confirmed from
+     *  MANAGER_BOX_FROM; never confirmed here, by its delivery from then (or still to come). November stays as it was. */
+    const confFrom = `(o.confirmed_at >= $1::timestamptz OR (o.confirmed_at IS NULL AND (o.delivered_at IS NULL OR o.delivered_at >= $1::timestamptz)))`;
     const rows =
       area === 'conf'
         ? await ctx.db.query(
             `SELECT o.id, o.agent_id AS a FROM orders o
               WHERE o.conf_manager_id IS NULL AND o.agent_id IS NOT NULL AND NOT o.is_exchange
-                AND (o.conf_status = ANY($2) OR o.shipped_at IS NOT NULL) AND ${paysFrom}`,
-            [MANAGER_BOX_FROM, CONF_CONFIRMED, FOLLOW_FINAL],
+                AND (o.conf_status = ANY($2) OR o.shipped_at IS NOT NULL) AND ${confFrom}`,
+            [MANAGER_BOX_FROM, CONF_CONFIRMED],
           )
         : await ctx.db.query(
             `SELECT x.id, x.a FROM (

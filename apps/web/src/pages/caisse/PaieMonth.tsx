@@ -14,6 +14,9 @@ type Row = Month['people'][number];
 /** The month's parts, in the order of the table (the owner's words: his confirmations, his team, the suivi…). */
 const PARTS = ['confirmation', 'equipe', 'suivi', 'autres', 'salaire', 'part'] as const;
 type Part = (typeof PARTS)[number];
+/** a column: a part of the total, or the upsell — already inside Confirmation and Son équipe, never added again (the
+ *  owner, 11 Dec 2026: « Show in the table upsell as well »: its money and its pieces, after the parts it is in) */
+type Col = Part | 'upsell';
 
 /** This month, Algiers time. */
 export function monthNow() {
@@ -100,13 +103,23 @@ export function MonthCard({ data, loading, onOpen }: { data: Month; loading: boo
   const tot = data.totals;
   // the parts someone has this month (Confirmation, Salaire and Total always)
   const cols = PARTS.filter((k) => k === 'confirmation' || k === 'salaire' || rows.some((r) => r[k] !== 0));
+  // the upsell column, always there, right after the order parts it is part of
+  const at = cols.indexOf('equipe') >= 0 ? cols.indexOf('equipe') + 1 : cols.indexOf('confirmation') + 1;
+  const view: Col[] = [...cols.slice(0, at), 'upsell', ...cols.slice(at)];
   const byOrders = tot.confirmation + tot.equipe + tot.suivi + tot.autres;
   const sub = (r: Row) =>
     [r.team ? (r.lead ? t('paie.month.lead', { team: r.team }) : r.team) : t('paie.month.noTeam'), r.orders ? t('paie.month.orders', { count: r.orders }) : null].filter(Boolean).join(' · ');
-  const head = (k: Part) => (
-    <span className="pm-th" title={k === 'autres' || k === 'part' || k === 'equipe' ? t(`paie.month.hint.${k}`) : undefined}>
+  const head = (k: Col) => (
+    <span className="pm-th" title={k === 'autres' || k === 'part' || k === 'equipe' || k === 'upsell' ? t(`paie.month.hint.${k}`) : undefined}>
       {t(`paie.month.col.${k}`)}
     </span>
+  );
+  /** the upsell's cell: its money (green), then its pieces */
+  const upCell = (money: number, pieces: number, key: string) => (
+    <td key={key} className={`num pm-upcol${money || pieces ? '' : ' zero'}`}>
+      <span className="ltr">{money ? da(money) : '—'}</span>
+      {pieces > 0 && <small>{t('paie.month.pieces', { count: pieces })}</small>}
+    </td>
   );
   return (
     <section className={`pp-card pm-card${loading ? ' is-loading' : ''}`} aria-busy={loading}>
@@ -154,8 +167,8 @@ export function MonthCard({ data, loading, onOpen }: { data: Month; loading: boo
               <thead>
                 <tr>
                   <th scope="col">{t('paie.month.col.person')}</th>
-                  {cols.map((k) => (
-                    <th key={k} scope="col" className="num">
+                  {view.map((k) => (
+                    <th key={k} scope="col" className={k === 'upsell' ? 'num pm-upcol' : 'num'}>
                       {head(k)}
                     </th>
                   ))}
@@ -173,14 +186,17 @@ export function MonthCard({ data, loading, onOpen }: { data: Month; loading: boo
                       </button>
                       <small>{sub(r)}</small>
                     </th>
-                    {cols.map((k) => (
-                      <td key={k} className={`num${r[k] ? '' : ' zero'}`}>
-                        <span className="ltr">{r[k] ? da(r[k]) : '—'}</span>
-                      </td>
-                    ))}
+                    {view.map((k) =>
+                      k === 'upsell' ? (
+                        upCell(r.upsell, r.upsells, k)
+                      ) : (
+                        <td key={k} className={`num${r[k] ? '' : ' zero'}`}>
+                          <span className="ltr">{r[k] ? da(r[k]) : '—'}</span>
+                        </td>
+                      ),
+                    )}
                     <td className="num pm-tot">
                       <b className="ltr">{da(r.total)}</b>
-                      {r.upsell > 0 && <small>{t('paie.month.upsellIn', { v: da(r.upsell) })}</small>}
                     </td>
                   </tr>
                 ))}
@@ -189,11 +205,15 @@ export function MonthCard({ data, loading, onOpen }: { data: Month; loading: boo
                 <tfoot>
                   <tr>
                     <th scope="row">{t('paie.month.col.all')}</th>
-                    {cols.map((k) => (
-                      <td key={k} className="num">
-                        <span className="ltr">{da(tot[k])}</span>
-                      </td>
-                    ))}
+                    {view.map((k) =>
+                      k === 'upsell' ? (
+                        upCell(tot.upsell, tot.upsells, k)
+                      ) : (
+                        <td key={k} className="num">
+                          <span className="ltr">{da(tot[k])}</span>
+                        </td>
+                      ),
+                    )}
                     <td className="num pm-tot">
                       <b className="ltr">{da(tot.total)}</b>
                     </td>
@@ -223,7 +243,13 @@ export function MonthCard({ data, loading, onOpen }: { data: Month; loading: boo
                         <b className="ltr">{da(r[k])}</b>
                       </span>
                     ))}
-                  {r.upsell > 0 && <span className="pm-up">{t('paie.month.upsellIn', { v: da(r.upsell) })}</span>}
+                  {(r.upsell !== 0 || r.upsells > 0) && (
+                    <span className="pm-part pm-part-up">
+                      <span>{t('paie.month.col.upsell')}</span>
+                      <b className="ltr">{da(r.upsell)}</b>
+                      {r.upsells > 0 && <span>{t('paie.month.pieces', { count: r.upsells })}</span>}
+                    </span>
+                  )}
                 </div>
               </li>
             ))}
