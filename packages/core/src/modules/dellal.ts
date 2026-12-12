@@ -2549,6 +2549,9 @@ export interface HistoryRun {
   error: string | null;
   /** the chat Meta refused last time: refused again, it is passed (never stuck on one chat) */
   failedId?: number | null;
+  /** the channels read (none: Messenger and Instagram). Instagram alone: read again with the check of the customer
+   *  (database step 158, 12 Dec 2026) */
+  channels?: ('messenger' | 'instagram')[];
 }
 const HISTORY_KEY = 'dellal_history';
 /** Chats asked of Meta per run (two questions each; Meta takes 2 a second per Page). */
@@ -2568,7 +2571,7 @@ type OldMessage = { messageId: string | null; at: string; mine: boolean; text: s
 export async function historyMessages(ctx: Ctx): Promise<HistoryRun & { skipped?: string; prevError?: string | null }> {
   const at = new Date(ctx.now()).toISOString();
   const last = await getRaw<HistoryRun | null>(ctx.db, HISTORY_KEY, null);
-  const run: HistoryRun = { after: last?.after ?? 0, done: !!last?.done, chats: last?.chats ?? 0, added: last?.added ?? 0, at, error: null, failedId: null };
+  const run: HistoryRun = { after: last?.after ?? 0, done: !!last?.done, chats: last?.chats ?? 0, added: last?.added ?? 0, at, error: null, failedId: null, ...(last?.channels?.length ? { channels: last.channels } : {}) };
   if (run.done) return { ...run, at: last?.at ?? null, skipped: 'Déjà fait' };
   if (!ctx.server?.dellal) return { ...run, skipped: 'preview' };
   const s = await dellalSettings(ctx.db);
@@ -2576,7 +2579,8 @@ export async function historyMessages(ctx: Ctx): Promise<HistoryRun & { skipped?
   if (!token || !s.messengerPageId) return { ...run, skipped: 'Aucune page Facebook reliée' };
   const ig = await dellalSecret(ctx.db, 'igToken');
   const igToken = ig ? await renewIgLogin(ctx, s, ig) : null;
-  const rows = await ctx.db.query(`SELECT id, channel, external_id FROM conversations WHERE channel IN ('messenger', 'instagram') AND id > $1 ORDER BY id LIMIT ${HISTORY_CHATS}`, [run.after]);
+  const channels = run.channels?.length ? run.channels : ['messenger', 'instagram'];
+  const rows = await ctx.db.query(`SELECT id, channel, external_id FROM conversations WHERE channel = ANY($2::text[]) AND id > $1 ORDER BY id LIMIT ${HISTORY_CHATS}`, [run.after, channels]);
   if (!rows.length) {
     run.done = true;
     await setRaw(ctx.db, HISTORY_KEY, run);

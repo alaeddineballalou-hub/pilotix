@@ -1118,6 +1118,17 @@ export type HistoryMessage = { messageId: string | null; at: string; mine: boole
 type HistoryArgs = Omit<CatchUpArgs, 'since'> & { chats: HistoryChat[] };
 /** Meta gives the details of a chat's last 20 messages only (older ones answer « deleted »). */
 export const HISTORY_MAX_MESSAGES = 20;
+
+/**
+ * The chat `user` is in, from Meta's answer to « conversations?user_id=…&fields=id,participants »: null when none of the
+ * chats it gives has him among its participants. Meta can give the inbox's newest chats instead of his (Instagram, 11 Dec
+ * 2026: the old messages of a few chats went into 17 other chats), so the first one is never taken on trust.
+ */
+export function chatOf(found: any, user: string): string | null {
+  const list: any[] = Array.isArray(found?.data) ? found.data : [];
+  const hit = list.find((x) => x?.id && Array.isArray(x?.participants?.data) && x.participants.data.some((p: any) => String(p?.id ?? '') === user));
+  return hit ? String(hit.id) : null;
+}
 /** One run's time: the chats not read by then are read at the next run. */
 const HISTORY_BUDGET_MS = 40_000;
 
@@ -1152,8 +1163,10 @@ export async function historyMeta(a: HistoryArgs, o: { pauseMs?: number; budgetM
     const inbox = unified ? enc(a.igLoginId!) : viaLogin ? 'me' : enc(a.pageId);
     try {
       await wait(pause);
-      const found = await postJson(`${base}/${inbox}/conversations?platform=${platform}&user_id=${enc(c.externalId)}&fields=id&access_token=${enc(key)}`, null, {}, who, 'GET', Math.min(25_000, left));
-      const conv = Array.isArray(found?.data) && found.data[0]?.id ? String(found.data[0].id) : null;
+      const found = await postJson(`${base}/${inbox}/conversations?platform=${platform}&user_id=${enc(c.externalId)}&fields=${enc('id,participants')}&access_token=${enc(key)}`, null, {}, who, 'GET', Math.min(25_000, left));
+      // only the chat this customer is in: Meta can answer the inbox's newest chats instead (Instagram, 11 Dec 2026: one
+      // customer's messages went into 17 other chats)
+      const conv = chatOf(found, c.externalId);
       if (!conv) {
         chats.push({ id: c.id, messages: [] });
         continue;
@@ -1166,6 +1179,11 @@ export async function historyMeta(a: HistoryArgs, o: { pauseMs?: number; budgetM
         Math.min(25_000, Math.max(3_000, end - Date.now())),
       );
       const rows: any[] = Array.isArray(got.data?.messages?.data) ? got.data.messages.data : [];
+      // a message written by someone else than this customer or the shop: not his chat, nothing is taken from it
+      if (rows.some((m) => { const f = String(m?.from?.id ?? ''); return !!f && f !== c.externalId && !own.includes(f); })) {
+        chats.push({ id: c.id, messages: [] });
+        continue;
+      }
       const messages: HistoryMessage[] = [];
       for (const m of rows) {
         const t = Date.parse(String(m?.created_time ?? ''));

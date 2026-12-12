@@ -4,6 +4,7 @@ import { before, test } from 'node:test';
 import { call, Ctx, Db, ServerHooks } from '../index';
 import { UNSENT_BODY } from '@pilotix/shared';
 import { catchUpMeta, chunks, historyMeta, missedMessages, ownMessages, OWN_SETTLE_MS, parseMetaAdIssues, parseMetaEchoes, parseMetaEdits, parseMetaReactions, parseMetaUnsends, parseMetaWebhook, runDellal, uniAccounts } from '../dellal-server';
+import { MIGRATIONS } from '../db';
 import { getRaw, setRaw } from '../modules/admin';
 import { findPlace, playbookFor } from '../modules/dellal';
 import { checkDarija, fixDarija, parseAvoid } from '../modules/darija';
@@ -14,8 +15,10 @@ let db: Db;
 let as: (email: string, server?: Ctx['server']) => Promise<Ctx>;
 /** what went to the open screens (live updates) */
 let events: unknown[];
+/** the test database itself (several SQL statements at once: a database step) */
+let pg: { exec: (sql: string) => Promise<unknown> };
 before(async () => {
-  ({ db, as, events } = await setup(150));
+  ({ db, as, events, pg } = await setup(150));
 });
 
 /** A fake server: the AI answers with a scripted list of responses, and sent messages are recorded. */
@@ -1746,7 +1749,25 @@ test('old chats from Meta: each chat found by its customer, its last 20 messages
     const q = url.searchParams;
     asked.push(path.endsWith('/conversations') ? `${path}?${q.get('platform')}&user_id=${q.get('user_id')}` : `${path} ${q.get('fields')?.match(/limit\(\d+\)/)?.[0]}`);
     if (refuse) return reply({ error: { message: '(#10) refusé', code: 10 } }, 400);
-    if (path === 'page-h/conversations') return reply({ data: q.get('user_id') === 'psid-h' ? [{ id: 't_1' }] : [] });
+    if (path === 'page-h/conversations') {
+      const u = q.get('user_id');
+      const chat = (id: string, who: string) => ({ id, participants: { data: [{ id: who }, { id: 'page-h' }] } });
+      // Meta can answer the inbox's newest chats before (or instead of) this customer's own (Instagram, 11 Dec 2026)
+      if (u === 'psid-h') return reply({ data: [chat('t_9', 'psid-other'), chat('t_1', 'psid-h')] });
+      if (u === 'psid-wrong') return reply({ data: [chat('t_9', 'psid-other')] });
+      if (u === 'psid-mixed') return reply({ data: [chat('t_m', 'psid-mixed')] });
+      return reply({ data: [] });
+    }
+    // a chat whose messages are not all his or the shop's
+    if (path === 't_m')
+      return reply({
+        messages: {
+          data: [
+            { id: 'x2', created_time: ago(50), from: { id: 'psid-other' }, message: 'machi howa' },
+            { id: 'x1', created_time: ago(51), from: { id: 'psid-mixed' }, message: 'salam' },
+          ],
+        },
+      });
     if (path === 't_1')
       return reply({
         messages: {
@@ -1764,6 +1785,8 @@ test('old chats from Meta: each chat found by its customer, its last 20 messages
       { id: 1, channel: 'messenger' as const, externalId: 'psid-h' },
       { id: 2, channel: 'messenger' as const, externalId: 'psid-none' },
       { id: 3, channel: 'instagram' as const, externalId: 'igsid-x' },
+      { id: 4, channel: 'messenger' as const, externalId: 'psid-wrong' },
+      { id: 5, channel: 'messenger' as const, externalId: 'psid-mixed' },
     ];
     const r = await historyMeta({ token: 'T', pageId: 'page-h', igId: null, chats }, { pauseMs: 0 });
     assert.deepEqual([r.error, r.failedId], [null, null]);
@@ -1781,10 +1804,21 @@ test('old chats from Meta: each chat found by its customer, its last 20 messages
         [2, []],
         // no Instagram account linked: nothing asked
         [3, []],
+        // Meta answered someone else's chat only: nothing taken from it
+        [4, []],
+        // a message of someone else in it: not his chat, nothing taken
+        [5, []],
       ],
     );
-    // Meta gives a chat's last 20 messages only: 20 are asked
-    assert.deepEqual(asked, ['page-h/conversations?messenger&user_id=psid-h', 't_1 limit(20)', 'page-h/conversations?messenger&user_id=psid-none']);
+    // Meta gives a chat's last 20 messages only: 20 are asked; a chat he is not in is never read
+    assert.deepEqual(asked, [
+      'page-h/conversations?messenger&user_id=psid-h',
+      't_1 limit(20)',
+      'page-h/conversations?messenger&user_id=psid-none',
+      'page-h/conversations?messenger&user_id=psid-wrong',
+      'page-h/conversations?messenger&user_id=psid-mixed',
+      't_m limit(20)',
+    ]);
     refuse = true;
     const no = await historyMeta({ token: 'T', pageId: 'page-h', igId: null, chats }, { pauseMs: 0 });
     assert.deepEqual([no.chats.length, no.failedId], [0, 1]);
@@ -1881,4 +1915,70 @@ test('old chats: what Meta keeps and Pilotix lacks goes in its place in time (th
   await db.query(`DELETE FROM settings WHERE key = 'dellal_history'`);
   await setRaw(db, 'dellal', keep);
   await setRaw(db, 'secret_dellal_page_token', keepToken);
+});
+
+test('database step 158: the old messages brought into Instagram chats leave (Meta gave other chats), each chat gets its own last message back, Instagram alone is read again; Messenger keeps them', async () => {
+  const step = MIGRATIONS.find(([name]) => name === '158_instagram_history_cleanup')?.[1];
+  assert.ok(step, 'the step is in the list');
+  const chat = async (channel: string, ext: string, last: string, preview: string) =>
+    Number((await db.query(`INSERT INTO conversations (channel, external_id, customer_name, mode, last_message_at, last_preview) VALUES ($1, $2, 'Client', 'ai', $3::timestamptz, $4) RETURNING id`, [channel, ext, last, preview]))[0].id);
+  const add = (conv: number, role: string, body: string, at: string, meta: object = {}) =>
+    db.query(`INSERT INTO conv_messages (conversation_id, role, body, meta, created_at) VALUES ($1, $2, $3, $4::jsonb, $5::timestamptz)`, [conv, role, body, JSON.stringify(meta), at]);
+  const old = { from: 'instagram', history: true };
+  // its last message came from another customer's chat (the list showed it)
+  const a = await chat('instagram', 'ig-158-a', '2026-12-11T15:45:07Z', 'Salam, tu es toujours là ?');
+  await add(a, 'customer', 'Chhal had l7aja ?', '2026-12-10T09:00:00Z');
+  await add(a, 'agent', 'Rahi b 2 300 DA', '2026-12-10T09:00:05Z');
+  await add(a, 'customer', 'Svp chhal livraison tlemcen', '2026-12-11T12:31:45Z', { history: true });
+  await add(a, 'staff', 'Pour Tlemcen, la livraison coûte 950 DA', '2026-12-11T12:31:58Z', { outside: old });
+  await add(a, 'staff', 'Salam, tu es toujours là ?', '2026-12-11T15:45:07Z', { outside: old });
+  // its own newest message stays its last; a reply written on Instagram that came live stays
+  const b = await chat('instagram', 'ig-158-b', '2026-12-11T20:30:00Z', 'Rani hna');
+  await add(b, 'customer', 'Wach kayen ?', '2026-12-11T20:00:00Z');
+  await add(b, 'staff', 'Pour Tlemcen, la livraison coûte 950 DA', '2026-12-11T12:31:58Z', { outside: old });
+  await add(b, 'staff', 'Rani hna', '2026-12-11T20:30:00Z', { outside: { from: 'instagram' } });
+  // Messenger's old messages were right: they stay
+  const c = await chat('messenger', 'psid-158-c', '2026-12-11T12:00:00Z', 'Merci khouya');
+  await add(c, 'customer', 'salam', '2026-12-11T11:00:00Z');
+  await add(c, 'staff', 'Merci khouya', '2026-12-11T12:00:00Z', { outside: { from: 'facebook', history: true } });
+  await setRaw(db, 'dellal_history', { after: 99999, done: true, chats: 3, added: 5, at: '2026-12-11T20:00:00Z', error: null, failedId: null });
+
+  await pg.exec(step!);
+
+  const words = async (conv: number) => (await db.query(`SELECT role, body FROM conv_messages WHERE conversation_id = $1 ORDER BY created_at, id`, [conv])).map((r: any) => `${r.role}: ${r.body}`);
+  assert.deepEqual(await words(a), ['customer: Chhal had l7aja ?', 'agent: Rahi b 2 300 DA']);
+  assert.deepEqual(await words(b), ['customer: Wach kayen ?', 'staff: Rani hna']);
+  assert.deepEqual(await words(c), ['customer: salam', 'staff: Merci khouya']);
+  const last = async (id: number) => {
+    const r = (await db.query(`SELECT last_message_at, last_preview FROM conversations WHERE id = $1`, [id]))[0];
+    return [new Date(r.last_message_at).toISOString(), r.last_preview];
+  };
+  assert.deepEqual(await last(a), ['2026-12-10T09:00:05.000Z', 'Rahi b 2 300 DA'], 'its own last message back in the list');
+  assert.deepEqual(await last(b), ['2026-12-11T20:30:00.000Z', 'Rani hna']);
+  assert.deepEqual(await last(c), ['2026-12-11T12:00:00.000Z', 'Merci khouya']);
+  assert.deepEqual(await getRaw(db, 'dellal_history', null), { after: 0, done: false, chats: 0, added: 0, at: null, error: null, failedId: null, channels: ['instagram'] });
+
+  // read again: Instagram's chats only, now checked by their customer (dellal-server › chatOf)
+  const asked: any[] = [];
+  const server = fakeServer([], []);
+  const base = server.dellal!;
+  server.dellal = async (action, args, ctx) => (action === 'history' ? (asked.push(...(args as any).chats), { chats: (args as any).chats.map((x: any) => ({ id: x.id, messages: [] })), error: null, failedId: null }) : base(action, args, ctx));
+  const sys = await as(EMAILS.admin, server);
+  const keep = await getRaw<any>(db, 'dellal', {});
+  const keepToken = await getRaw<any>(db, 'secret_dellal_page_token', null);
+  try {
+    await setRaw(db, 'dellal', { ...keep, messengerPageId: 'page-158' });
+    await setRaw(db, 'secret_dellal_page_token', 'PAGE-158');
+    let run: any = null;
+    for (let i = 0; i < 100 && !run?.done; i++) run = await call('dellal.history', sys, {});
+    assert.equal(run.done, true);
+    assert.ok(asked.length >= 2);
+    assert.deepEqual([...new Set(asked.map((x) => x.channel))], ['instagram'], 'Messenger is not read again');
+    assert.ok(asked.some((x) => x.id === a) && asked.some((x) => x.id === b));
+    assert.deepEqual((await getRaw<any>(db, 'dellal_history', null)).channels, ['instagram']);
+  } finally {
+    await setRaw(db, 'dellal', keep);
+    if (keepToken === null) await db.query(`DELETE FROM settings WHERE key = 'secret_dellal_page_token'`);
+    else await setRaw(db, 'secret_dellal_page_token', keepToken);
+  }
 });
