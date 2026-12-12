@@ -5,7 +5,8 @@
 //     before were paid the old way). Nobody may stay without a plan: the owner sees a red alert (Co-Pilot, Caisse › Paie).
 //   - An order earns under the plan in force at its event (delivered; confirmed for a plan paid at confirmation; prepared
 //     for the dépôt) — except the Confirmation and Superviseur plans of a delivery from MANAGER_BOX_FROM: the plan of the
-//     day it was confirmed (planDay; the owner, 11 Dec 2026, choice 2); it is still paid in the month it is delivered.
+//     day it was confirmed (planDay; the owner, 11 Dec 2026, choice 2) — confirmed before his first plan: that first
+//     plan (termFor, 12 Dec 2026) —; it is still paid in the month it is delivered.
 //     The upsell is real only when more articles are delivered than the customer first ordered (services
 //     like « Montage » never count): each extra article pays the order's amount once more (QTY), as the plan says.
 //   - Pay days come from the shop's calendar (shared payPeriodAt). A closed period not paid yet is « prête à payer ».
@@ -164,6 +165,23 @@ export function termAt(list: PayTerm[], task: PayTask, t: number): PayTerm | nul
   let best: PayTerm | null = null;
   for (const x of list) if (x.task === task && x.at <= t && (!best || x.at > best.at || (x.at === best.at && x.id > best.id))) best = x;
   return best?.config ? best : null;
+}
+
+/**
+ * The plan that pays a delivery whose plan day is `day` (planDay) and delivered at `delivered`: the plan in force that
+ * day. Nobody had given him this job's plan yet that day (confirmed before his first plan, delivered after it began):
+ * his first plan (the owner, 12 Dec 2026: « Pay with first plan » — his old sheet paid by the month of delivery, so the
+ * order is paid by nobody else). `first`: that case — a plan paid at confirmation never paid it then, its delivery
+ * pays it whole. A plan taken away before that day (he had left): nothing.
+ */
+export function termFor(list: PayTerm[], task: PayTask, day: number, delivered: number): { term: PayTerm; first: boolean } | null {
+  const now = termAt(list, task, day);
+  if (now) return { term: now, first: false };
+  if (list.some((x) => x.task === task && x.at <= day)) return null;
+  let start = Infinity;
+  for (const x of list) if (x.task === task && x.at > day && x.at <= delivered && x.at < start) start = x.at;
+  const term = start === Infinity ? null : termAt(list, task, start);
+  return term ? { term, first: true } : null;
 }
 
 /**
@@ -352,12 +370,16 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     }));
     return pays.some((p) => p.from <= delivered && delivered < p.to && p.at <= stopped);
   };
-  /** `planAt`: the day whose plan had paid it (planDay), when not its delivery day */
+  /** `planAt`: the day whose plan had paid it (planDay, then termFor — as its delivery was paid), when not its delivery day */
   const takeBack = async (task: PayTask, o: any, withUpsell: boolean, agent: string | null, planAt?: number) => {
     const was = iso(o.was);
-    const tm = termAt(terms, task, planAt ?? Date.parse(was));
-    if (!tm || (tm.config!.trigger !== 'delivered' && !withUpsell)) return;
-    const r = make(task, tm, o, 'delivered', was, tm.config!.trigger === 'delivered', withUpsell, agent);
+    const at = termAt(terms, task, Date.parse(was));
+    const p = planAt === undefined ? (at ? { term: at, first: false } : null) : termFor(terms, task, planAt, Date.parse(was));
+    if (!p) return;
+    const tm = p.term;
+    const base = tm.config!.trigger === 'delivered' || p.first;
+    if (!base && !withUpsell) return;
+    const r = make(task, tm, o, 'delivered', was, base, withUpsell, agent);
     if (!r || r.amount <= 0 || !(await paidBefore(Date.parse(was), Date.parse(iso(o.stopped_at))))) return;
     rows.push({ ...r, kind: 'correction', at: iso(o.stopped_at), was, base: -r.base, upsell: -r.upsell, amount: -r.amount, extra: 0 });
   };
@@ -398,8 +420,9 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
       const conf = o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null;
       const day = del === null ? null : planDay(conf, del);
       if (del !== null && day !== null && del >= from && del < to && his(o, day)) {
-        const tm = termAt(terms, task, day);
-        if (tm) push(task, tm, o, 'delivered', iso(o.delivered_at), tm.config!.trigger === 'delivered', true, agent);
+        // (no plan of his that day, confirmed before his first plan: his first plan, the whole of it — termFor)
+        const p = termFor(terms, task, day, del);
+        if (p) push(task, p.term, o, 'delivered', iso(o.delivered_at), p.term.config!.trigger === 'delivered' || p.first, true, agent);
       }
       if (conf !== null && conf >= from && conf < to && his(o, conf)) {
         const tm = termAt(terms, task, conf);
@@ -423,12 +446,12 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     // (the owner, 10 Dec 2026, choice 1: « once per delivered order his team confirmed or saved »): from
     // MANAGER_BOX_FROM those in his Suivi box (or saved by himself with nobody in it), before it those one of his team
     // saved. Paid at delivery (the plan of its delivery day: Suivi work), without upsell (an upsell is the confirmation's).
-    // « Counted above »: the confirmation part pays him for it — its rule and a Superviseur plan on its planDay; an order
-    // confirmed before his plan began, then saved under it, is paid by the save.
+    // « Counted above »: the confirmation part pays him for it — its rule on its planDay, and a Superviseur plan for it
+    // (termFor); when it does not (his plan was taken away that day), a save under his plan pays it.
     const confPays = (o: any, delivered: number) => {
       if ((src.agency !== null && num(o.conf_agency_id) !== src.agency) || o.no_conf_pay === true) return false;
       const day = planDay(o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null, delivered);
-      return his(o, day) && !!termAt(terms, 'superviseur', day);
+      return his(o, day) && !!termFor(terms, 'superviseur', day, delivered);
     };
     const saved = await src.db.query(
       `SELECT o.id, o.ref, o.delivered_at, o.orig_items, o.agent_id, o.conf_manager_id, o.confirmed_at, o.conf_agency_id, o.no_conf_pay, ${saverSql('o')} AS saver, ${ITEMS}
@@ -720,8 +743,10 @@ async function coming(db: Db, personId: number, terms: PayTerm[], now: number) {
             );
     for (const o of os) {
       // (delivered from now on: the plan of its confirmation day, as payRows will pay it)
-      const tm = termAt(terms, task, task === 'suivi' ? now : planDay(o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null, Math.max(now, Date.parse(MANAGER_BOX_FROM))));
-      if (!tm || tm.config!.trigger !== 'delivered') continue;
+      const est = Math.max(now, Date.parse(MANAGER_BOX_FROM));
+      const p = task === 'suivi' ? (termAt(terms, task, now) ? { term: termAt(terms, task, now)!, first: false } : null) : termFor(terms, task, planDay(o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null, est), est);
+      const tm = p?.term;
+      if (!tm || (tm.config!.trigger !== 'delivered' && !p!.first)) continue;
       const s = payOrderShape(o.items, o.orig_items, services);
       const { fee } = planFee(tm.config!, s.price);
       out.count++;
@@ -1431,8 +1456,9 @@ export const payProcs = {
                 const key = `${r.store ?? ''}#${r.orderId}`;
                 orders.add(key);
                 paidOrders.add(key);
-                // (an order he is paid twice on — his Confirmation and his Superviseur plan — has its pieces once)
-                if (r.extra > 0) {
+                // (an order he is paid twice on — his Confirmation and his Superviseur plan — has its pieces once;
+                // only an upsell his plan pays: the money and the pieces count the same orders)
+                if (r.extra > 0 && r.upsell > 0) {
                   extra.set(key, Math.max(extra.get(key) ?? 0, r.extra));
                   allExtra.set(key, Math.max(allExtra.get(key) ?? 0, r.extra));
                 }
