@@ -515,7 +515,7 @@
     "otherWilayaSwap": "C’est un swap chez {{name}}",
     "otherWilayaSwapPrice": "C’est un swap chez {{name}} · {{v}}",
     "toSwap": "Envoyer au Swap",
-    "toSwapWhy": "Pourquoi le swap ? ex. le client veut le bureau de Reghaia",
+    "toSwapWhy": "Pourquoi le swap ? ex. le client veut Reghaia",
     "toSwapNeedWhy": "Écrivez pourquoi.",
     "toSwapDone": "Envoyé au Swap : il est maintenant dans Suivi › Swap.",
     "toSwapHint": "L’alerte se ferme, sans les 3 appels. Ensuite, faites le swap dans {{name}}.",

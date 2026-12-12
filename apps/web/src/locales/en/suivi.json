@@ -515,7 +515,7 @@
     "otherWilayaSwap": "That is a swap at {{name}}",
     "otherWilayaSwapPrice": "That is a swap at {{name}} · {{v}}",
     "toSwap": "Send to Swap",
-    "toSwapWhy": "Why the swap? e.g. the customer wants the Reghaia office",
+    "toSwapWhy": "Why the swap? e.g. the customer wants Reghaia",
     "toSwapNeedWhy": "Write why.",
     "toSwapDone": "Sent to Swap: it is now in Suivi › Swap.",
     "toSwapHint": "The alert closes, without the 3 calls. Then make the swap in {{name}}.",
