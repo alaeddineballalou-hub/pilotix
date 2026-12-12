@@ -65,6 +65,8 @@ html[data-theme] .acx .kpi.acx-profit, html[data-skin][data-theme] .acx .kpi.acx
      phone: 2 × 2 (below) */
   .acp .pp-head > .pp-tabs.acp-tabs { flex: 1 1 100%; display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 2px; overflow: visible; -webkit-mask-image: none; mask-image: none; }
   .acp .pp-head > .pp-tabs.acp-tabs button { min-width: 0; padding: 0 6px; font-size: 13px; }
+  /* a chef's 3 tabs */
+  .acp .pp-head > .pp-tabs.acp-tabs.acp-tabs3 { grid-template-columns: repeat(3, auto); }
 }
 /* a narrow card (a tablet, a small laptop): the phone's cards (paie.css), so Profit and Marge never hide past the
    right edge of a table that scrolls */
@@ -80,8 +82,12 @@ html[data-theme] .acx .kpi.acx-profit, html[data-skin][data-theme] .acx .kpi.acx
   .acp-card .pm-c-parts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
   .acp-card .pm-part { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--sky-soft); font-size: 12.5px; color: var(--muted); }
   .acp-card .pm-part b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .acp-card .pm-up { font-size: 12.5px; color: var(--c-ok-ink, #137A3B); font-weight: 600; align-self: center; }
 }
 /* a small phone (360–375 px): the 4 tabs on 2 lines, whole words */
 @container (max-width: 311px) {
   .acp .pp-head > .pp-tabs.acp-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* a chef's 3 short tabs still fit side by side */
+  .acp .pp-head > .pp-tabs.acp-tabs.acp-tabs3 { grid-template-columns: repeat(3, auto); }
 }
+.acp .acp-profit > small a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }

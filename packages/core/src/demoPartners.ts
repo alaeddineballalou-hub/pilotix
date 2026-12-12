@@ -5,7 +5,7 @@
 import { DEMO_AGENCY_TEAM, DEMO_MARKETER_TEAM, DEMO_PARTNER_ACCOUNTS } from '@pilotix/shared';
 import { num } from './db';
 import { DEMO_BOUTIQUES, seedDemoBoutiques } from './demoBoutiques';
-import { getSetting } from './settings';
+import { getSetting, setSetting } from './settings';
 import type { Ctx } from './rpc';
 import { dispatch, makeSession, Procedure } from './rpc';
 import { REGISTRY } from './registry';
@@ -138,6 +138,15 @@ export async function seedDemoPartners(t: Tenancy, opts: { now?: number } = {}):
     ['ali.agence@demo.pilotix.dz', 'suivi', suiviPlan.id],
   ] as const)
     await run(chiefA, 'pay.assign', { personId: await aid(email), task, planId });
+  // its chef d'équipe (the Caisse, 12 Dec 2026: « how much he made from each person »): Riad Bouzid leads Nora and
+  // Yasmine, is paid 30 DA on each delivered order of theirs (Superviseur) and 120 DA on his own (Confirmation)
+  const riad = await aid('riad.agence@demo.pilotix.dz');
+  await setSetting(t.shop(agency.schema), 'teams', [
+    { id: 'demo-riad', name: 'Équipe Riad', managerId: riad, agentIds: [await aid('nora.agence@demo.pilotix.dz'), await aid('yasmine.agence@demo.pilotix.dz')] },
+  ]);
+  const supPlan = await run(chiefA, 'management.planSave', { kind: 'agent', name: 'Superviseur · 30 DA par livrée de son équipe', configuration: { ...base, agentTask: 'superviseur', rate: 30 } });
+  await run(chiefA, 'pay.assign', { personId: riad, task: 'superviseur', planId: supPlan.id });
+  await run(chiefA, 'pay.assign', { personId: riad, task: 'confirmation', planId: confPlan.id });
   await t.shop(agency.schema).query('UPDATE pay_plan_terms SET effective_at = $1', [new Date(now - 40 * DAY).toISOString()]);
   await t.shop(agency.schema).query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', ['payAcompte', JSON.stringify({ max: 5000, fromDay: 1 })]);
   // a plan left on a job she does not do (Paie step 1, 11 Dec 2026: an agent's suivi salary that nobody could see,

@@ -289,8 +289,10 @@ export interface PayRow {
   base: number;
   upsell: number;
   amount: number;
-  /** a team leader's row: the agent who confirmed it */
+  /** a team leader's row: the agent who confirmed (or saved) it; another row of an agency's person: its seller's store */
   agent: string | null;
+  /** a team leader's row: that agent, as this space knows him (its own profile id); else null */
+  agentId?: number | null;
   plan: string;
   /** a correction: when it had been delivered (the delivery paid then, taken back) */
   was?: string;
@@ -322,14 +324,35 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
   const names = new Map<number, string>((await db.query('SELECT id, name FROM profiles')).map((r: any) => [num(r.id), String(r.name)]));
   const rows: PayRow[] = [];
   let store: string | null = null;
-  const make = (task: PayTask, term: PayTerm, o: any, event: PayRow['event'], at: string, withBase: boolean, withUpsell: boolean, agentRaw: string | null): PayRow | null => {
+  const make = (task: PayTask, term: PayTerm, o: any, event: PayRow['event'], at: string, withBase: boolean, withUpsell: boolean, agentRaw: string | null, agentId: number | null = null): PayRow | null => {
     const agent = agentRaw ?? store;
     const s = payOrderShape(o.items, o.orig_items, services, o.upsell_value === undefined || o.upsell_value === null ? undefined : num(o.upsell_value));
     const { fee, step } = planFee(term.config!, s.price);
     const base = withBase ? fee : 0;
     const up = withUpsell && (task === 'confirmation' || task === 'superviseur') ? upsellPay(term.config!, s.extras) : 0;
     if (!base && !up && !(withBase && term.config!.method !== 'none')) return null;
-    return { kind: 'order', task, orderId: num(o.id), ref: String(o.ref), product: s.name, price: s.price, qty: s.qty, ordered: s.ordered, extra: withUpsell ? s.extra : 0, at, event, step, base, upsell: up, amount: base + up, agent, plan: term.name, store };
+    return { kind: 'order', task, orderId: num(o.id), ref: String(o.ref), product: s.name, price: s.price, qty: s.qty, ordered: s.ordered, extra: withUpsell ? s.extra : 0, at, event, step, base, upsell: up, amount: base + up, agent, agentId, plan: term.name, store };
+  };
+  // a team leader's row names the agent whose work it is. In an agency, the seller's store knows him by its own id: his
+  // profile there points to the agency's (agency_profile_id, else his e-mail), as sourcesOf finds him (before 12 Dec 2026
+  // the store's id was read as the agency's: a wrong name, or the store's)
+  let mails: Map<string, number> | null = null;
+  const agentsOf = async (src: Source): Promise<(id: unknown) => number | null> => {
+    const known = (id: unknown) => (id === null || id === undefined ? null : num(id));
+    if (!src.agency) return known;
+    if (!mails) {
+      mails = new Map();
+      for (const r of await db.query('SELECT id, lower(email) AS email FROM profiles WHERE agency_id IS NULL ORDER BY id')) if (r.email && !mails.has(String(r.email))) mails.set(String(r.email), num(r.id));
+    }
+    const ours = new Map<number, number>();
+    for (const r of await src.db.query('SELECT id, agency_profile_id, lower(email) AS email FROM profiles WHERE agency_id = $1', [src.agency])) {
+      const own = r.agency_profile_id !== null && r.agency_profile_id !== undefined ? num(r.agency_profile_id) : r.email ? (mails.get(String(r.email)) ?? null) : null;
+      if (own !== null) ours.set(num(r.id), own);
+    }
+    return (id) => {
+      const x = known(id);
+      return x === null ? null : (ours.get(x) ?? null);
+    };
   };
   const push = (...a: Parameters<typeof make>) => {
     const r = make(...a);
@@ -348,11 +371,11 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     }));
     return pays.some((p) => p.from <= delivered && delivered < p.to && p.at <= stopped);
   };
-  const takeBack = async (task: PayTask, o: any, withUpsell: boolean, agent: string | null) => {
+  const takeBack = async (task: PayTask, o: any, withUpsell: boolean, agent: string | null, agentId: number | null = null) => {
     const was = iso(o.was);
     const tm = termAt(terms, task, Date.parse(was));
     if (!tm || (tm.config!.trigger !== 'delivered' && !withUpsell)) return;
-    const r = make(task, tm, o, 'delivered', was, tm.config!.trigger === 'delivered', withUpsell, agent);
+    const r = make(task, tm, o, 'delivered', was, tm.config!.trigger === 'delivered', withUpsell, agent, agentId);
     if (!r || r.amount <= 0 || !(await paidBefore(Date.parse(was), Date.parse(iso(o.stopped_at))))) return;
     rows.push({ ...r, kind: 'correction', at: iso(o.stopped_at), was, base: -r.base, upsell: -r.upsell, amount: -r.amount, extra: 0 });
   };
@@ -362,6 +385,8 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
   for (const src of sources) {
   services = src.db === db ? services : await servicesOf(src.db);
   store = src.store;
+  const agentOf = tasks.has('superviseur') ? await agentsOf(src) : () => null;
+  const nameOf = (id: number | null) => (id === null ? null : (names.get(id) ?? null));
   for (const task of ['confirmation', 'superviseur'] as const) {
     if (!tasks.has(task) || (task === 'confirmation' && !src.ids.length)) continue;
     // an agency's Superviseur: his team's orders in this seller's store (9 Dec 2026; before, only his salary); a manager's
@@ -376,16 +401,17 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
       [who, F, T, PAID, src.agency],
     );
     for (const o of os) {
-      const agent = task === 'superviseur' ? (names.get(num(o.agent_id)) ?? null) : null;
+      const agentId = task === 'superviseur' ? agentOf(o.agent_id) : null;
+      const agent = nameOf(agentId);
       const del = o.delivered_at && PAID.includes(o.follow_status) ? Date.parse(iso(o.delivered_at)) : null;
       const conf = o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null;
       if (del !== null && del >= from && del < to) {
         const tm = termAt(terms, task, del);
-        if (tm) push(task, tm, o, 'delivered', iso(o.delivered_at), tm.config!.trigger === 'delivered', true, agent);
+        if (tm) push(task, tm, o, 'delivered', iso(o.delivered_at), tm.config!.trigger === 'delivered', true, agent, agentId);
       }
       if (conf !== null && conf >= from && conf < to) {
         const tm = termAt(terms, task, conf);
-        if (tm && tm.config!.trigger === 'confirmed') push(task, tm, o, 'confirmed', iso(o.confirmed_at), true, false, agent);
+        if (tm && tm.config!.trigger === 'confirmed') push(task, tm, o, 'confirmed', iso(o.confirmed_at), true, false, agent, agentId);
       }
     }
     // (its delivery paid the confirmation, or only the upsell for a plan paid at confirmation)
@@ -395,7 +421,10 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
         WHERE o.agent_id = ANY($1) AND ($4::bigint IS NULL OR o.conf_agency_id = $4) AND NOT o.no_conf_pay AND m.at >= $2 AND m.at < $3`,
       [who, F, T, src.agency],
     );
-    for (const o of back) await takeBack(task, o, true, task === 'superviseur' ? (names.get(num(o.agent_id)) ?? null) : null);
+    for (const o of back) {
+      const agentId = task === 'superviseur' ? agentOf(o.agent_id) : null;
+      await takeBack(task, o, true, nameOf(agentId), agentId);
+    }
     if (task !== 'superviseur') continue;
     // and his team's suivi: each « Commande sauvée » one of them saved (« Relivrer » on its last alert, or a swap), once
     // per order — one his team confirmed is counted above, never twice (the owner, 10 Dec 2026, choice 1: « once per
@@ -410,16 +439,20 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     );
     for (const o of saved) {
       const tm = termAt(terms, 'superviseur', Date.parse(iso(o.delivered_at)));
-      if (tm && tm.config!.trigger === 'delivered') push('superviseur', tm, o, 'delivered', iso(o.delivered_at), true, false, names.get(num(o.saver)) ?? null);
+      const saverId = agentOf(o.saver);
+      if (tm && tm.config!.trigger === 'delivered') push('superviseur', tm, o, 'delivered', iso(o.delivered_at), true, false, nameOf(saverId), saverId);
     }
     const savedBack = await src.db.query(
-      `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.orig_items, ${ITEMS}
+      `SELECT m.delivered_at AS was, m.at AS stopped_at, m.suivi_by AS saver, o.id, o.ref, o.orig_items, ${ITEMS}
          FROM pay_takebacks m JOIN sales o ON o.id = m.order_id
         WHERE m.suivi_by = ANY($1) AND m.at >= $2 AND m.at < $3 AND m.delivered_at >= $4::timestamptz AND ${savedSql('o')}
           AND ($5::bigint IS NULL OR o.follow_agency_id = $5) AND ${counted('$5')}`,
       [who, F, T, ALERT_PAY_FROM, src.agency],
     );
-    for (const o of savedBack) await takeBack('superviseur', o, false, null);
+    for (const o of savedBack) {
+      const saverId = agentOf(o.saver);
+      await takeBack('superviseur', o, false, nameOf(saverId), saverId);
+    }
   }
   // an agency's Directeur (every seller's store) and Client manager (his client's store): each delivered order the
   // agency confirmed or followed there (the owner, 9 Dec 2026: the plan's kind and amounts are the admin's choice)

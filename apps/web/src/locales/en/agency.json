@@ -791,30 +791,9 @@
     "tabCaisse": "Cash",
     "tabTarifs": "Rates",
     "live": "Live",
-    "teamFees": "My team’s fees",
-    "myGains": "My earnings",
-    "by": {
-      "seller": "By seller",
-      "product": "By product",
-      "agent": "By agent",
-      "team": "By team"
-    },
-    "col": {
-      "name": "Name",
-      "orders": "Orders",
-      "fees": "Fees"
-    },
-    "fixedSalary": "Fixed salaries",
-    "all": "All",
-    "product": "Product",
-    "agent": "Agent",
-    "team": "Team",
-    "empty": "Nothing this month for these filters.",
-    "chefNote": "You see your earnings and your team’s fees. Seller prices and profit stay with the admin.",
     "tarifsText": "Step 2: seller prices and agent fees in one place. For now they are here:",
     "tarifsSellers": "Seller prices",
     "tarifsAgents": "Agent fees",
-    "clear": "Clear",
     "p": {
       "filters": "Cash filters",
       "seller": "Seller",
@@ -866,6 +845,42 @@
       "seeTeams": "See « Teams »",
       "foot": "From the 1st to the last day of the month, Algiers time.",
       "footRunning": "From the 1st of the month until now, Algiers time: the figures move until the month ends."
+    },
+    "c": {
+      "kpi": {
+        "total": "My earnings this month",
+        "totalSub": "See my pay",
+        "team": "From my team",
+        "teamSub_one": "{{count}} order from my team",
+        "teamSub_other": "{{count}} orders from my team",
+        "own": "My own work",
+        "ownSub": "my own orders and alerts",
+        "fixed": "Salary",
+        "fixedSub": "once a month"
+      },
+      "title": "{{m}} · what I earned from each person",
+      "help": "Only your money, with the same rules as your pay: what you earned on the orders of each person in your team (« Team »), on your own orders, and your salary.",
+      "tab": {
+        "people": "People",
+        "products": "Products",
+        "sellers": "Sellers"
+      },
+      "col": {
+        "people": "Person",
+        "products": "Product",
+        "sellers": "Seller",
+        "total": "I earned"
+      },
+      "row": {
+        "meSub": "my own orders and my salary",
+        "unknown": "Unknown agent",
+        "unknownSub": "an order of my team whose agent is no longer known",
+        "salaries": "Salary",
+        "salariesProduct": "tied to no product",
+        "salariesSeller": "tied to no seller"
+      },
+      "empty": "No earnings yet this month.",
+      "note": "Only your money: seller prices, the profit and other people’s pay stay with the admin."
     }
   },
   "jobs": {

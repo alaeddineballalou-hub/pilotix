@@ -153,6 +153,9 @@ test('pay jobs: one plan made for each open job, the Directeur, Client manager, 
     assert.deepEqual(await earned(cm.id), [['client_manager', 'o', 20], ['client_manager', 'o', 20]]);
     // Superviseur: his team's (Nora's 2 × 30)
     assert.deepEqual(await earned(sup.id), [['superviseur', 'o', 30], ['superviseur', 'o', 30]]);
+    // each names Nora as the agency knows her (the seller's store has its own id for her: 12 Dec 2026)
+    const teamRows = async () => ((await rpc(chief, 'pay.rows', { personId: sup.id, from: new Date(clock - 30 * DAY).toISOString(), to: new Date(clock + DAY).toISOString() })) as any[]).filter((x) => x.task === 'superviseur');
+    assert.deepEqual((await teamRows()).map((x) => [x.agent, x.agentId]), [['Nora', nora.id], ['Nora', nora.id]]);
     // SAV: the one he saved (40), never the other
     assert.deepEqual(await earned(sav.id), [['sav', 'o', 40]]);
     // Nora: her own confirmations (2 × 100)
@@ -175,6 +178,15 @@ test('pay jobs: one plan made for each open job, the Directeur, Client manager, 
     // a plan the admin archived is not made again
     await rpc(chief, 'management.planArchive', { id: byTask.get('reclamation')?.id ?? (await rpc(chief, 'management.plans')).plans.find((x: any) => x.configuration.agentTask === 'reclamation').id });
     assert.equal((await rpc(chief, 'management.rolePlans')).made, 0);
+    // a parcel his team saved (Nora sends an alert back on the road with « Relivrer »), not confirmed by his team: his
+    // Superviseur row names her too
+    const o4 = await order(sellers[0], pA, null);
+    await sellers[0].db.query("UPDATE orders SET follow_agency_id = $2 WHERE id = $1", [o4, A]);
+    await sellers[0].db.query("INSERT INTO order_events (order_id, at, kind, to_value) VALUES ($1, $2, 'follow_status', 'alert')", [o4, new Date(clock - 3 * H).toISOString()]);
+    await sellers[0].db.query("INSERT INTO order_events (order_id, at, user_id, kind, from_value, to_value) VALUES ($1, $2, $3, 'follow_status', 'alert', 'shipped')", [o4, new Date(clock - 2 * H).toISOString(), noraA]);
+    await deliver(sellers[0], o4, clock - 20 * M);
+    const saved = (await teamRows()).filter((x) => x.orderId === o4);
+    assert.deepEqual(saved.map((x) => [x.amount, x.agent, x.agentId]), [[30, 'Nora', nora.id]]);
   } finally {
     await pg.close();
   }

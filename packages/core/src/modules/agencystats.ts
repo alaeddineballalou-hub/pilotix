@@ -369,11 +369,13 @@ async function moneyOf(ctx: Ctx, month: string) {
         sal += r.amount;
         continue;
       }
-      const sid = r.agent === null ? undefined : idOf.get(r.agent);
+      // its seller: the row's store (a chef's « Son équipe » row names its agent, not the store)
+      const seller = r.store ?? r.agent;
+      const sid = seller === null ? undefined : idOf.get(seller);
       if (one !== null && sid !== one) continue;
       com += r.amount;
-      orders.add(`${r.agent}:${r.orderId}`);
-      if (sid !== undefined) sellerOf(sid, r.agent!).cost += r.amount;
+      orders.add(`${seller}:${r.orderId}`);
+      if (sid !== undefined) sellerOf(sid, seller!).cost += r.amount;
     }
     if (one !== null) sal = 0;
     commissions += com;
