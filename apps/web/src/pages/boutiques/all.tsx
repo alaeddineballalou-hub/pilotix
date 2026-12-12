@@ -712,7 +712,7 @@ type PickRowAll = AllOut<'depot.pickList'>[number];
 /** One product to take: the same name and variant in every boutique kept, with what each boutique's orders need. */
 type PickGroup = { key: string; name: string; variant: string; look: PickRowAll['look']; photo: string | null; need: number; rows: PickRowAll[] };
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-const stockOf = (r: { stock: number; need: number }) => (r.stock <= 0 ? 'bad' : r.stock < r.need ? 'warn' : '');
+const stockOf = (r: { stock: number; need: number; parts?: boolean }) => (r.parts ? '' : r.stock <= 0 ? 'bad' : r.stock < r.need ? 'warn' : '');
 
 /**
  * « À prendre » over the boutiques: the same product of several boutiques on one card (its name and variant) with what
@@ -808,7 +808,7 @@ function AllPick() {
                       {bigOf(g) && <VariantPill r={g} />}
                       <em className={tone}>
                         {one
-                          ? `${one.seller.name} · ${one.stock <= 0 ? t('depot.ph.noStock') : one.stock < one.need ? t('depot.ph.lowStock', { n: one.stock }) : t('depot.ph.inStock', { n: one.stock })}`
+                          ? `${one.seller.name} · ${one.parts ? t('depot.ph.savParts') : one.stock <= 0 ? t('depot.ph.noStock') : one.stock < one.need ? t('depot.ph.lowStock', { n: one.stock }) : t('depot.ph.inStock', { n: one.stock })}`
                           : g.rows.map((r) => `${r.seller.name} ${r.need}`).join(' · ')}
                       </em>
                     </span>
@@ -826,7 +826,7 @@ function AllPick() {
                             <span>
                               <b className="ltr">{n(r.need)}</b> {t('depot.ph.toTake')}
                             </span>
-                            <em className={stockOf(r)}>{r.stock <= 0 ? t('depot.ph.noStock') : r.stock < r.need ? t('depot.ph.lowStock', { n: r.stock }) : t('depot.ph.inStock', { n: r.stock })}</em>
+                            <em className={stockOf(r)}>{r.parts ? t('depot.ph.savParts') : r.stock <= 0 ? t('depot.ph.noStock') : r.stock < r.need ? t('depot.ph.lowStock', { n: r.stock }) : t('depot.ph.inStock', { n: r.stock })}</em>
                           </span>
                           <button type="button" className="btn small ok" disabled={busy} onClick={() => setSure({ g, rows: [r] })}>
                             <Icon name="check" /> {t('boutiques.all.took', { n: r.need })}

@@ -174,7 +174,8 @@
     "send_one": "Send to dispatch · {{count}}",
     "send_other": "Send to dispatch · {{count}}",
     "stage": "Preparation",
-    "savTag": "SAV · exchange"
+    "savTag": "SAV · exchange",
+    "savParts": "SAV parts: taken apart, not from the stock"
   },
   "stg": {
     "waiting": "Ready to leave",

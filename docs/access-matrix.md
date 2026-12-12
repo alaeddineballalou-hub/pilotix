@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-950 actions: 115 for every logged-in person, 284 for the administrator only, 551 for some roles; 428 ask a right.
+951 actions: 115 for every logged-in person, 284 for the administrator only, 552 for some roles; 429 ask a right.
 
 ## Actions
 
@@ -823,6 +823,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `sav.kpis` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.list` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.orderNote` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
+| `sav.orderParts` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.rate` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.settle` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` and `act:sav.settle` |
 | `sav.stats` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |

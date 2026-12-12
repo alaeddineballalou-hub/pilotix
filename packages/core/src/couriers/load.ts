@@ -4,6 +4,7 @@ import { findCommune, FOLLOW_STATUSES, FollowStatus, WILAYAS, WILAYAS_AR } from 
 import type { CourierKind } from '@pilotix/shared';
 import { Db, num } from '../db';
 import { parcelWeightOf } from '../modules/courierfees';
+import { nothingBackSql } from '../modules/tickets';
 import { notFound } from '../rpc';
 import { getSetting } from '../settings';
 import { requiredKeys } from './kinds';
@@ -58,7 +59,8 @@ export async function loadParcels(db: Db, ids: number[]): Promise<Parcel[]> {
     `SELECT o.*, sd.ext_id AS sd_ext, sd.name AS sd_name, sd.commune AS sd_commune, sd.wilaya_id AS sd_wilaya,
        (SELECT coalesce(json_agg(json_build_object('name', i.name, 'variant', i.variant_title, 'qty', i.qty, 'price', i.unit_price,
           'sku', coalesce(v.sku, p.sku), 'w', p.weight_kg) ORDER BY i.id), '[]')
-        FROM order_items i JOIN products p ON p.id = i.product_id LEFT JOIN product_variants v ON v.id = i.variant_id WHERE i.order_id = o.id) AS items_json
+        FROM order_items i JOIN products p ON p.id = i.product_id LEFT JOIN product_variants v ON v.id = i.variant_id WHERE i.order_id = o.id) AS items_json,
+       ${nothingBackSql('o')} AS nothing_back
      FROM orders o LEFT JOIN stopdesks sd ON sd.id = o.stopdesk_id WHERE o.id = ANY($1) ORDER BY o.id`,
     [ids],
   );
@@ -89,7 +91,8 @@ export async function loadParcels(db: Db, ids: number[]): Promise<Parcel[]> {
       pieces: items.reduce((s, i) => s + num(i.qty), 0),
       weight: Math.max(1, items.reduce((s, i) => s + Number(i.w || 0) * num(i.qty), 0)),
       delivery_note: r.delivery_note ?? '',
-      is_exchange: !!r.is_exchange,
+      // an exchange for the courier = « take the old product back »: never for parts or a missing article (tickets.ts)
+      is_exchange: !!r.is_exchange && !r.nothing_back,
       tracking: r.tracking,
       ext_id: r.ext_id,
       retry: !!r.send_error,

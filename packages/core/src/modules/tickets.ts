@@ -4,6 +4,15 @@
 // Called after every delivery status change and before SAV pages read tickets.
 import { Db } from '../db';
 
+/**
+ * The SAV parcels that bring nothing back: a « Pièce ou article manquant » exchange (kind `parts`) sends the parts or
+ * the missing article, and the customer keeps what he has. One rule for all of Pilotix: the delivery company gets an
+ * ordinary parcel (never its exchange, never « take the old product back »: on 12 Dec 2026 SAV-0001's parts would have
+ * gone to ZR as an exchange of the 2 bikes), the depot prints no return label, the livreur brings nothing back.
+ * `order`: the SQL name of the order row (`o`).
+ */
+export const nothingBackSql = (order: string) => `EXISTS (SELECT 1 FROM complaints k WHERE k.exchange_order_id = ${order}.id AND k.exchange_kind = 'parts')`;
+
 const ACTIVE = `c.status IN ('open','progress')`;
 
 export async function settleTickets(db: Db, userId: number | null) {

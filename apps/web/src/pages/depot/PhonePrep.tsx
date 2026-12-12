@@ -294,7 +294,8 @@ function PickTab({ rows, error, retry, onReady }: { rows?: Row[]; error: Error |
           {rows.map((r) => {
             const k = keyOf(r);
             const isOpen = open === k;
-            const low = r.stock < r.need;
+            // the parts of an SAV parcel are not taken from the stock: no « à acheter » for them
+            const low = !r.parts && r.stock < r.need;
             return (
               <li key={k}>
                 <div className={`pxd-card pk-card${isOpen ? ' open' : ''}`} style={r.look.color?.hex ? ({ '--sw': r.look.color.hex } as CSSProperties) : undefined}>
@@ -313,8 +314,8 @@ function PickTab({ rows, error, retry, onReady }: { rows?: Row[]; error: Error |
                     <span className="pxd-pn pk">
                       <b className="pk-big">{r.name}</b>
                       {bigOf(r) && <VariantPill r={r} />}
-                      <em className={r.stock <= 0 ? 'bad' : low ? 'warn' : ''}>
-                        {r.stock <= 0 ? t('depot.ph.noStock') : low ? t('depot.ph.lowStock', { n: r.stock }) : t('depot.ph.inStock', { n: r.stock })}
+                      <em className={r.parts ? '' : r.stock <= 0 ? 'bad' : low ? 'warn' : ''}>
+                        {r.parts ? t('depot.ph.savParts') : r.stock <= 0 ? t('depot.ph.noStock') : low ? t('depot.ph.lowStock', { n: r.stock }) : t('depot.ph.inStock', { n: r.stock })}
                         {r.restock > 0 && ` · ${t('depot.ph.onBring', { n: r.restock })}`}
                         {r.pool > 0 && ` · ${t('depot.ph.pool', { n: r.pool })}`}
                       </em>

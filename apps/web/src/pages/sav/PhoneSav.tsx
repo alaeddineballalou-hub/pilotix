@@ -25,6 +25,7 @@ import { useSession } from '../../lib/session';
 import { ErrorBox, Icon, Pager, Loading, StatusBadge } from '../../ui/kit';
 import { toast } from '../../ui/toast';
 import { NEW_TYPES, takePendingOrder } from './NewTicket';
+import { draftFrom, exchangeLines, MissingEditor, missingInput, missingLabel, missingProblems, type MissingDraft } from './Missing';
 import { useStaff } from './staff';
 import '../confirmation/phone.css';
 import '../suivi/phone.css';
@@ -361,6 +362,9 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
   const [settle, setSettle] = useState(false);
   const [exFor, setExFor] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  // « Pièce ou article manquant »: the article of the order and every quantity, typed here (never guessed later)
+  const [missing, setMissing] = useState<MissingDraft>([]);
+  const [showMissing, setShowMissing] = useState(false);
   const qc = useQueryClient();
   useEffect(() => {
     const h = setTimeout(() => setDeb(q.trim()), 250);
@@ -384,6 +388,17 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
   const notYet = (found.data ?? []).filter((o) => ON_ROAD.includes(o.followStatus ?? ''));
   const notShipped = (found.data ?? []).length - delivered.length - notYet.length;
   const ready = details.trim().length > 0 && (order || name.trim() || phone.trim());
+  const askMissing = type === 'missing' && !!order;
+  const items = (order?.items ?? []).filter((i) => i.id).map((i) => ({ ...i, id: i.id as number }));
+  const parts = useRpc('sav.orderParts', { orderId: order?.id ?? 0 }, { enabled: askMissing });
+  /** « Ce qui manque » filled in? Otherwise its red boxes show and nothing is sent. */
+  const missingOk = () => {
+    if (!askMissing || !missingProblems(missing, items).length) return true;
+    setShowMissing(true);
+    toast(t('sav.mi.err.fix'), 'bad');
+    return false;
+  };
+  const pickOrder = (o: Order | null) => (setOrder(o), setMissing([]), setShowMissing(false));
   const base = () => ({
     orderId: order?.id ?? null,
     customerName: order ? null : name.trim() || null,
@@ -391,6 +406,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
     type: type as (typeof NEW_TYPES)[number],
     details: details.trim(),
     takeWhenOwned: true,
+    ...(askMissing ? { missing: missingInput(missing) } : {}),
   });
   const create = async (extra: Record<string, unknown> = {}) => {
     setBusy(true);
@@ -406,10 +422,12 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
     }
   };
   const later = async () => {
+    if (!missingOk()) return;
     const r = await create();
     if (r) (toast(t('sav.ph.savedLater', { ref: r.ref }), 'ok'), onClose());
   };
   const exchange = async () => {
+    if (!missingOk()) return;
     const r = await create({ wish: 'exchange' });
     if (r) setExFor(r.id);
   };
@@ -419,7 +437,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
   return (
     <div className="pxp-order pxv-page" role="dialog" aria-modal="true" aria-label={t('sav.ph.newCall')}>
       <header className="pxp-oh">
-        <button type="button" className="pxp-back" aria-label={step === 2 && !preId ? t('common.back') : t('common.close')} onClick={() => (step === 2 && !preId ? (setOrder(null), setWithout(false)) : onClose())}>
+        <button type="button" className="pxp-back" aria-label={step === 2 && !preId ? t('common.back') : t('common.close')} onClick={() => (step === 2 && !preId ? (pickOrder(null), setWithout(false)) : onClose())}>
           <Icon name={step === 2 && !preId ? 'chevl' : 'x'} />
         </button>
         <div className="pxp-ot">
@@ -461,7 +479,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
               <>
                 {delivered.length > 0 && <div className="pxv-lbl">{t('sav.ph.delivered', { count: delivered.length })}</div>}
                 {delivered.map((o) => (
-                  <button key={o.id} type="button" className="pxv-ord" onClick={() => setOrder(o)}>
+                  <button key={o.id} type="button" className="pxv-ord" onClick={() => pickOrder(o)}>
                     <span className="pxs-th" aria-hidden="true">
                       <Icon name="package" />
                     </span>
@@ -534,6 +552,11 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
                 ))}
               </div>
             </section>
+            {askMissing && (
+              <section className="pxs-sec">
+                <MissingEditor items={items} parts={parts.data ?? {}} value={missing} onChange={setMissing} showErrors={showMissing} />
+              </section>
+            )}
             <section className="pxs-sec">
               <h4>{t('sav.ph.says')}</h4>
               <textarea className="pxv-ta" rows={3} value={details} maxLength={SAV_LIMITS.detailsMax} placeholder={t('sav.form.detailsPh')} onChange={(e) => setDetails(e.target.value)} />
@@ -545,7 +568,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
       {step === 2 && (
         <div className="pxs-bar pxv-bar">
           <div className="pxv-ends">
-            <button type="button" className="pxv-end ok" disabled={!ready || busy} onClick={() => setSettle(true)}>
+            <button type="button" className="pxv-end ok" disabled={!ready || busy} onClick={() => missingOk() && setSettle(true)}>
               <Icon name="check" />
               <span>
                 {t('sav.ph.settled')}
@@ -782,6 +805,11 @@ function TicketPage({ id, onClose, onOpen }: { id: number; onClose: () => void; 
             <Icon name={TYPE_ICON[x.type] ?? 'help'} /> {t(`sav.type.${x.type}`)}
           </h4>
           <blockquote className="pxv-quote">{x.details || '—'}</blockquote>
+          {x.missing?.length ? (
+            <p className="pxv-help">
+              <b>{t('sav.mi.title')} :</b> {missingLabel(x.missing, t('sav.mi.wholeShort'))}
+            </p>
+          ) : null}
           {/* what went wrong, for the problems report (Pilotix decides who is responsible) */}
           {order && <SignalFault ticketId={x.id} />}
           {order && <OrderNotes key={order.id} order={order} ticketId={x.id} />}
@@ -964,10 +992,11 @@ function ExchangeForm({ data, onBack, onDone }: { data: SavGet; onBack: () => vo
   const { ticket: x, order, parts, suggestedFee } = data;
   const items = (order?.items ?? []).filter((i) => i.id).map((i) => ({ ...i, id: i.id as number }));
   const cat = useRpc('sav.catalog', {}).data ?? [];
-  const [kind, setKind] = useState<Kind>('same');
+  const [kind, setKind] = useState<Kind>(x.type === 'missing' ? 'parts' : 'same');
   const [lines, setLines] = useState<Record<number, { on: boolean; qty: number; variantId: number | null }>>(() => Object.fromEntries(items.map((i) => [i.id, { on: items.length === 1, qty: i.qty, variantId: null }])));
-  const [partSel, setPartSel] = useState<Record<string, number>>({});
-  const [freePart, setFreePart] = useState('');
+  // « Pièce ou article manquant »: starts from what the ticket's maker typed (Missing.tsx)
+  const [draft, setDraft] = useState<MissingDraft>(() => draftFrom(x.missing));
+  const [showMissing, setShowMissing] = useState(false);
   const [fee, setFee] = useState(suggestedFee);
   const [otherFee, setOtherFee] = useState(false);
   const [note, setNote] = useState('');
@@ -978,7 +1007,6 @@ function ExchangeForm({ data, onBack, onDone }: { data: SavGet; onBack: () => vo
     },
   });
   const byVariant = useMemo(() => new Map(cat.map((v) => [v.variantId, v])), [cat]);
-  const allParts = [...new Set(items.flatMap((i) => (parts[i.productId] ?? []).map((p) => p.name)))];
   const setLine = (iid: number, patch: Partial<{ on: boolean; qty: number; variantId: number | null }>) => setLines((s) => ({ ...s, [iid]: { ...s[iid], ...patch } }));
   const diff = items.reduce((sum, i) => {
     const l = lines[i.id];
@@ -987,18 +1015,22 @@ function ExchangeForm({ data, onBack, onDone }: { data: SavGet; onBack: () => vo
   }, 0);
   const chosen = items.filter((i) => lines[i.id]?.on);
   const needsPick = (kind === 'variant' || kind === 'other_product') && chosen.some((i) => !lines[i.id].variantId);
-  const ps = Object.entries(partSel).map(([name, qty]) => ({ name, qty }));
-  if (freePart.trim()) ps.push({ name: freePart.trim(), qty: 1 });
-  const can = chosen.length > 0 && !needsPick && (kind !== 'parts' || ps.length > 0);
-  const submit = () =>
+  // « Pièce ou article manquant »: the button always answers — what is missing shows in red
+  const can = kind === 'parts' || (chosen.length > 0 && !needsPick);
+  const submit = () => {
+    if (kind === 'parts') {
+      if (missingProblems(draft, items).length) return (setShowMissing(true), toast(t('sav.mi.err.fix'), 'bad'));
+      return ex.mutate({ id: x.id, kind, lines: exchangeLines(draft), parts: [], deliveryFee: fee, note: note.trim() || null });
+    }
     ex.mutate({
       id: x.id,
       kind,
       lines: chosen.map((i) => ({ itemId: i.id, qty: lines[i.id].qty, variantId: kind === 'variant' || kind === 'other_product' ? lines[i.id].variantId : null })),
-      parts: kind === 'parts' ? ps : [],
+      parts: [],
       deliveryFee: fee,
       note: note.trim() || null,
     });
+  };
   const fees = [...new Set([0, suggestedFee])];
 
   return (
@@ -1029,7 +1061,12 @@ function ExchangeForm({ data, onBack, onDone }: { data: SavGet; onBack: () => vo
           </div>
         </section>
 
-        <section className="pxs-sec">
+        {kind === 'parts' && (
+          <section className="pxs-sec">
+            <MissingEditor items={items} parts={parts} value={draft} onChange={setDraft} showErrors={showMissing} />
+          </section>
+        )}
+        {kind !== 'parts' && <section className="pxs-sec">
           <h4>{t('sav.ex.lines')}</h4>
           <div className="pxv-lines">
             {items.map((i) => {
@@ -1092,34 +1129,7 @@ function ExchangeForm({ data, onBack, onDone }: { data: SavGet; onBack: () => vo
               );
             })}
           </div>
-        </section>
-
-        {kind === 'parts' && (
-          <section className="pxs-sec">
-            <h4>{t('sav.ex.parts')}</h4>
-            <div className="pxv-chips">
-              {allParts.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  className={`pxv-chip${p in partSel ? ' on' : ''}`}
-                  aria-pressed={p in partSel}
-                  onClick={() =>
-                    setPartSel((s) => {
-                      const n = { ...s };
-                      if (p in n) delete n[p];
-                      else n[p] = 1;
-                      return n;
-                    })
-                  }
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-            <input className="pxv-in" value={freePart} placeholder={t('sav.ex.partName')} onChange={(e) => setFreePart(e.target.value)} />
-          </section>
-        )}
+        </section>}
 
         <section className="pxs-sec">
           <h4>{t('sav.ex.fee')}</h4>

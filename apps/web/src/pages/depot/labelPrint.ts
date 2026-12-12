@@ -208,8 +208,9 @@ ${o.commune ? `<div class="lbl-com">${e(o.commune)}</div>` : ''}</div></div>
 </section>`;
 }
 
-/** An SAV exchange gets two labels: the parcel to deliver, and the old product to bring back. */
-const isExchange = (o: Order) => !!(o.isExchange || o.savRef);
+/** An SAV exchange gets two labels: the parcel to deliver, and the old product to bring back — never the parts or a
+ *  missing article (« Pièce ou article manquant »): nothing comes back from the customer (core tickets.ts › nothingBackSql). */
+const isExchange = (o: Order) => !!(o.isExchange || o.savRef) && o.savBack !== false;
 
 /** Prints these labels in one go, grouped by delivery company (the labels of one courier come out together). */
 export async function printLabelItems(t: TFunction, items: LabelItem[], shop: LabelShop): Promise<void> {

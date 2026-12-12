@@ -32,6 +32,7 @@ import { communeErrors } from './communelinks';
 import { recipients } from './depotalerts';
 import { sendPush } from './push';
 import { SWAP_FROM, writeSwap } from './swapwrite';
+import { nothingBackSql } from './tickets';
 import { apiFees, companyWeightRule, courierFeesOf, declaredKg, feesByApi, knownKg, parcelWeightOf, ruleFee, saveCourierFees, saveCourierWeight, weightRuleOf, weightRuleSet, wholeKg, type WeightRule } from './courierfees';
 
 const id = z.number().int().positive();
@@ -244,6 +245,7 @@ async function sendOrdersLocked(ctx: Ctx, orderIds: number[], forceCompanyId?: n
   const rows = await ctx.db.query(
     `SELECT o.id, o.ref, o.company_id, o.conf_status, o.follow_status, o.tracking, o.wilaya_id, o.is_stopdesk, c.kind, c.active, c.name AS company_name,
        o.is_exchange, o.original_order_id, oo.company_id AS orig_company, oo.tracking AS orig_tracking, oo.ext_id AS orig_ext,
+       ${nothingBackSql('o')} AS nothing_back,
        (SELECT coalesce(sum(p.weight_kg * it.qty), 0) FROM order_items it JOIN products p ON p.id = it.product_id WHERE it.order_id = o.id) AS kg
      FROM orders o LEFT JOIN delivery_companies c ON c.id = COALESCE($2::bigint, o.company_id) LEFT JOIN orders oo ON oo.id = o.original_order_id
      WHERE o.id = ANY($1) ORDER BY o.id`,
@@ -270,8 +272,9 @@ async function sendOrdersLocked(ctx: Ctx, orderIds: number[], forceCompanyId?: n
     const kind = list[0].kind as CourierKind;
     let sent: ({ id: number; ok: true } & SendResult | { id: number; ok: false; error: string })[] = [];
     // an SAV exchange whose original parcel this company delivered: the company's own exchange (ZR delivers the new
-    // product and brings the old one back with a return parcel of its own); any other parcel is sent as usual
-    const swaps = KINDS[kind]?.zr ? list.filter((r) => r.is_exchange && r.orig_tracking && num(r.orig_company) === companyId) : [];
+    // product and brings the old one back with a return parcel of its own); any other parcel is sent as usual — the
+    // parts or a missing article too: nothing comes back from the customer (tickets.ts › nothingBackSql)
+    const swaps = KINDS[kind]?.zr ? list.filter((r) => r.is_exchange && !r.nothing_back && r.orig_tracking && num(r.orig_company) === companyId) : [];
     const plain = list.filter((r) => !swaps.includes(r));
     const returns = new Map<number, { tracking: string; extId: string | null }>();
     const cred = isDemo(ctx) ? parseJson((await ctx.db.query('SELECT credentials FROM delivery_companies WHERE id=$1', [companyId]))[0]?.credentials) : null;
@@ -1167,7 +1170,7 @@ async function tournee(ctx: Ctx, livreurId: number) {
       WHERE o.livreur_id = $1 AND (
         o.follow_status = 'returning'
         OR (o.is_exchange AND o.follow_status IN ('delivered','in_exchange','exchanged') AND o.updated_at > $2::timestamptz
-            AND NOT EXISTS (SELECT 1 FROM complaints k WHERE k.exchange_order_id = o.id AND k.exchange_kind = 'parts')
+            AND NOT ${nothingBackSql('o')}
             AND NOT EXISTS (SELECT 1 FROM stock_movements m WHERE m.note = 'Échange ' || o.ref || ' : ancien produit reçu au dépôt')))
       ORDER BY o.updated_at DESC LIMIT 100`,
     [livreurId, new Date(ctx.now() - 30 * 86_400_000).toISOString()],

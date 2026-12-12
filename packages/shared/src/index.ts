@@ -334,7 +334,23 @@ export const SAV_WISHES = ['exchange', 'refund', 'part', 'repair', 'info'] as co
 export const SAV_STATUSES = ['open', 'progress', 'resolved', 'closed'] as const;
 export type SavStatus = (typeof SAV_STATUSES)[number];
 export const SAV_TONE: Record<SavStatus, Tone> = { open: 'bad', progress: 'mid', resolved: 'ok', closed: 'off' };
+/** `parts`: « Pièce ou article manquant » — the parts or the whole missing article are sent, nothing comes back. */
 export const EXCHANGE_KINDS = ['same', 'variant', 'other_product', 'parts'] as const;
+/**
+ * « Ce qui manque » (owner, 12 Dec 2026: « we never guess »): one line of the order that a « Pièce ou article manquant »
+ * ticket names, as the person who made the ticket chose it — the whole article (`whole`: how many) or its parts (each
+ * with the quantity that person typed). `name` / `variantTitle`: the line's product and variant (« velo standard »,
+ * « 16P / Gris »), so the depot knows which article the parts belong to.
+ */
+export interface SavMissingLine {
+  itemId: number;
+  productId: number;
+  variantId: number | null;
+  name: string;
+  variantTitle: string;
+  whole: number | null;
+  parts: { name: string; qty: number }[];
+}
 
 // ---------------------------------------------------------------- phone and money
 /**
@@ -560,6 +576,9 @@ export interface Order {
   isExchange: boolean;
   /** SAV ticket this parcel belongs to (exchange parcels are tickets, not orders) */
   savRef: string | null;
+  /** an SAV parcel: does the livreur bring the old product back? false: the parts or a missing article (« Pièce ou
+   *  article manquant »), nothing comes back — no return label; null / absent: not an SAV parcel */
+  savBack?: boolean | null;
   originalOrderId: number | null;
   hasUpsell: boolean;
   /** DA the customer pays for products above what they first ordered (counted by Pilotix, see upsellOf) */
