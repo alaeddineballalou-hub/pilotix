@@ -2,7 +2,7 @@
 //   1. memory (no Redis): the numbers of `@pilotix/shared › LANDING_RATE_LIMITS`, the request after the limit refused,
 //      an IPv6 /64 is one visitor, each door counted apart, a new window after the old one ends, normal use passes
 //   2. Redis (REDIS_URL, own keys beside a real server): every copy shares the counters, a restart keeps them, the key
-//      holds no address and ends with its window; Redis away → counted in memory, nothing refused because of it;
+//      holds no address and ends with its window; Redis away → counted in memory, nothing refused because of it
 //   3. Redis stalled (connected, then silent): one wait of ~300 ms, then left alone 5 s, still counted in memory
 //   node scripts/ratelimit-test.mjs
 import { createRequire } from 'node:module';
