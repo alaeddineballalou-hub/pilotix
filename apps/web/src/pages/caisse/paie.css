@@ -246,6 +246,13 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
 .pm-slip-g { margin-top: 14px; }
 .pm-slip-g h4 { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 0 0 4px; font-size: 14.5px; font-weight: 700; color: var(--ink); }
 .pm-slip-g h4 span { font-size: 12.5px; font-weight: 500; color: var(--muted); text-align: end; }
+.pm-slip-g h4 > b { flex: none; font-weight: inherit; }
+/* a narrow payslip (a phone, the admin's side panel): the plan's name under the job, never squeezing it onto two lines */
+.pm-slip { container-type: inline-size; }
+@container (max-width: 520px) {
+  .pm-slip-g h4 { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .pm-slip-g h4 span { text-align: start; }
+}
 .pm-line { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--pp-rule); font-size: 14px; color: var(--ink); }
 .pm-line > span:last-child { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
 .pm-line.up > span:last-child { color: var(--c-ok-ink); }

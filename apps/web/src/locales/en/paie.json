@@ -576,7 +576,7 @@
     "upIn_other": "incl. upsell {{v}} · {{count}} pieces",
     "mine": {
       "title": "My payslip · {{month}}",
-      "help": "Why you earn what you earn: each price step, each person of your team, each upsell and each take-back. The same total the admin sees for you.",
+      "help": "Your pay for the month, line by line. The same total the admin sees for you.",
       "months": "Pick the month",
       "confirmation": "My confirmations",
       "superviseur": "My team",

@@ -185,7 +185,7 @@ function SlipView({ d, mine = false, onClose, onCaisse, inSheet = false, loading
         groups.map((g) => (
           <div key={g.key} className="pm-slip-g">
             <h4>
-              {g.title}
+              <b>{g.title}</b>
               {g.plans && <span>{g.plans}</span>}
             </h4>
             {g.lines.map((l, i) => (

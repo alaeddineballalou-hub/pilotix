@@ -576,7 +576,7 @@
     "upIn_other": "dont upsell {{v}} · {{count}} pièces",
     "mine": {
       "title": "Ma fiche de paie · {{month}}",
-      "help": "Pourquoi tu gagnes ce que tu gagnes : chaque palier de prix, chaque personne de ton équipe, chaque upsell et chaque reprise. Le même total que l’admin voit pour toi.",
+      "help": "Ta paie du mois, ligne par ligne. Le même total que l’admin voit pour toi.",
       "months": "Choisir le mois",
       "confirmation": "Mes confirmations",
       "superviseur": "Mon équipe",
