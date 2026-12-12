@@ -61,7 +61,8 @@
     "unsent": "Message retiré par le client",
     "outsideFacebook": "Envoyé depuis Facebook",
     "outsideInstagram": "Envoyé depuis Instagram",
-    "outsideAuto": "réponse automatique"
+    "outsideAuto": "réponse automatique",
+    "humanAgentSent": "Envoyé avec la mention « agent humain » de Meta (HUMAN_AGENT)"
   },
   "side": {
     "customer": "Client",

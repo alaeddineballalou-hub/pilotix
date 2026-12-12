@@ -180,6 +180,13 @@ export function Bubbles({
             </span>
           </small>
         )}
+        {/* a person's answer after Meta's 24 hours: it went with Meta's « human agent » tag (owner's yes, 12 Dec 2026) */}
+        {m.role === 'staff' && m.meta?.tag === 'HUMAN_AGENT' && (
+          <small className="ai-outside">
+            <Icon name="user" />
+            <span>{t('messages.thread.humanAgentSent')}</span>
+          </small>
+        )}
         {m.sendError && <small className="ai-err">⚠ {m.sendError}</small>}
         {foot?.(m)}
       </div>,

@@ -3020,6 +3020,8 @@ export const dellalProcs = {
     if (win === 'closed') throw new AppError('bad_request', 'Plus de 24 heures depuis le dernier message du client : Meta ne permet plus de lui répondre ici. Vous pourrez répondre dès qu’il écrira à nouveau.');
     let sendError: string | null = null;
     let sentId: string | null = null;
+    // Meta took it with its « human agent » tag: the message says so under it (Meta App Review, owner's yes 12 Dec 2026)
+    let tagged = false;
     if (conv.channel !== 'test' && ctx.server?.dellal) {
       try {
         // typed by a person after the window: Meta's « human agent » label (never on a message of Dellal's)
@@ -3030,15 +3032,16 @@ export const dellalProcs = {
             ctx,
           ),
         );
+        tagged = win === 'human';
       } catch (e: any) {
         sendError = e?.message ?? 'Envoi impossible';
         if (win === 'open' && windowRefused(sendError)) await dropAdWindow(ctx.db, conv.id);
       }
     }
-    await addMessage(ctx.db, conv.id, { role: 'staff', body: i.body, userId: me(ctx), externalId: sentId, sendError });
+    await addMessage(ctx.db, conv.id, { role: 'staff', body: i.body, userId: me(ctx), externalId: sentId, sendError, ...(tagged ? { meta: { tag: 'HUMAN_AGENT' } } : {}) });
     await ctx.db.query(`UPDATE conversations SET mode = 'human', assigned_to = $2, unread = 0 WHERE id = $1`, [conv.id, me(ctx)]);
     ctx.emit({ type: 'chat', data: { dellal: conv.id } });
-    return { ok: !sendError, sendError };
+    return { ok: !sendError, sendError, tag: tagged ? ('HUMAN_AGENT' as const) : null };
   }),
 
   /** Take over (human) or give the conversation back to Dellal (ai: it answers the last customer message if needed). */

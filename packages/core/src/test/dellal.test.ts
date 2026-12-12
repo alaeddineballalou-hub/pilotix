@@ -1388,14 +1388,20 @@ test('« human agent »: a person of the team answers for 7 days once Meta gave 
   await assert.rejects(call('dellal.reply', admin, { id, body: 'Salam' }), /24 heures/);
   // on: the person's message goes with the label
   sent.length = 0;
-  await call('dellal.reply', on, { id, body: 'Salam, mazal t7ebi ?' });
+  const tagged: any = await call('dellal.reply', on, { id, body: 'Salam, mazal t7ebi ?' });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].humanAgent, true);
   assert.equal(((await call('dellal.conversation', on, { id })) as any).humanAgent, true);
+  // Pilot Message says under the message that it went with the tag (Meta App Review, owner's yes 12 Dec 2026)
+  assert.equal(tagged.tag, 'HUMAN_AGENT');
+  const lastStaff = async () => ((await call('dellal.conversation', on, { id })) as any).messages.filter((m: any) => m.role === 'staff').at(-1);
+  assert.deepEqual((await lastStaff()).meta, { tag: 'HUMAN_AGENT' });
   // inside 24 hours a person's answer is a plain one, permission or not
   await ago('1 hour');
-  await call('dellal.reply', on, { id, body: 'Wakha' });
+  const plain: any = await call('dellal.reply', on, { id, body: 'Wakha' });
   assert.equal(sent.at(-1).humanAgent, undefined);
+  assert.equal(plain.tag, null);
+  assert.equal((await lastStaff()).meta, null);
   // Dellal never uses it: given back 2 days after the customer's last message, it waits
   await db.query(`INSERT INTO conv_messages (conversation_id, role, body) VALUES ($1, 'customer', 'mazal?')`, [id]);
   await ago('2 days');

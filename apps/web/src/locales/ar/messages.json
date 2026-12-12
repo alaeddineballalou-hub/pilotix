@@ -61,7 +61,8 @@
     "unsent": "رسالة حذفها الزبون",
     "outsideFacebook": "أُرسلت من فيسبوك",
     "outsideInstagram": "أُرسلت من إنستغرام",
-    "outsideAuto": "رد تلقائي"
+    "outsideAuto": "رد تلقائي",
+    "humanAgentSent": "أُرسلت بعلامة «موظف بشري» من ميتا (⁦HUMAN_AGENT⁩)"
   },
   "side": {
     "customer": "الزبون",
