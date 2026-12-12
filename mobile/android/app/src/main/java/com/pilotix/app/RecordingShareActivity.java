@@ -18,7 +18,9 @@ import java.util.Locale;
 /**
  * « Pilotix » in the share sheet, for the robot only (CallRobot): the recording Google's « Téléphone » shares is kept
  * in Pilotix's own space (files/callrobot/<the call's start>.<kind>), then Pilotix comes back in front. Its length must
- * be the call's (or it is not that call's recording: dropped). Anything shared to Pilotix outside a robot job is refused.
+ * be the call's (or it is not that call's recording: dropped). Refused: anything shared outside the robot's tap on
+ * « Pilotix », a second file for the same job, a file that is not another app's content (file://, Pilotix's own), or
+ * one sent by an app other than Google's « Téléphone » or Android's share sheet.
  */
 public class RecordingShareActivity extends Activity {
 
@@ -28,7 +30,7 @@ public class RecordingShareActivity extends Activity {
         final CallRobot.Job j = CallRobot.current();
         final Intent in = getIntent();
         final Uri uri = in == null ? null : stream(in);
-        if (j == null || uri == null || !("chooser".equals(j.step) || "receive".equals(j.step))) {
+        if (j == null || uri == null || !"chooser".equals(j.step) || !fromDialer(uri) || !j.claimed.compareAndSet(false, true)) {
             Toast.makeText(this, R.string.robot_only, Toast.LENGTH_LONG).show();
             finish();
             return;
@@ -43,6 +45,16 @@ public class RecordingShareActivity extends Activity {
                 finish();
             });
         }).start();
+    }
+
+    /** Another app's content (never a file path, never Pilotix's own files), sent by Google's app or the share sheet. */
+    private boolean fromDialer(Uri uri) {
+        if (!"content".equals(uri.getScheme())) return false;
+        String auth = uri.getAuthority();
+        if (auth == null || auth.startsWith(getPackageName())) return false;
+        Uri ref = getReferrer();
+        String from = ref == null ? null : ref.getHost();
+        return from == null || from.equals(CallRobot.DIALER) || from.equals("android") || from.endsWith("intentresolver");
     }
 
     @SuppressWarnings("deprecation")
@@ -84,8 +96,8 @@ public class RecordingShareActivity extends Activity {
             part.delete();
             return CallRobot.Result.fail("receive", "length " + seconds + "/" + j.seconds);
         }
-        // no length known: only when the call's row was found by its number
-        if (seconds <= 0 && !j.byDigits && !j.test) {
+        // no length known: never a client call's (it can't be told from another call's); the test only measures
+        if (seconds <= 0 && !j.test) {
             part.delete();
             return CallRobot.Result.fail("receive", "no-length");
         }

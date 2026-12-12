@@ -4,10 +4,11 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Path;
 import android.graphics.Rect;
-import android.os.Build;
+import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -15,6 +16,7 @@ import android.provider.CallLog;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
@@ -22,14 +24,18 @@ import java.util.regex.Pattern;
 
 /**
  * The Pilotix robot's hands (CallRobot says what it is for). A job, on the main thread:
- *  1. list: Google's « Téléphone » opens on its calls list; the call's row (found by its number, else the newest one)
- *     is opened with its own « expand » action, else a tap on the row itself — never on a call button;
- *  2. share: « Partager » under that call's recording;
+ *  1. list: Google's « Téléphone » opens on its calls list; the call's row, found by its number only (never guessed: a
+ *     row shown by a contact's name stops the robot), is opened with its own « expand » action, else a tap on the row
+ *     itself — never on a call button;
+ *  2. share: « Partager » under that call's recording (the closest one below the row);
  *  3. chooser: « Pilotix » in the share sheet (scrolled down when it is further);
  *  4. receive: RecordingShareActivity keeps the file and brings Pilotix back.
  * Outside a job it reads nothing and watches Google's app only. A stopped job brings Pilotix back too, with what the
  * screen showed, every digit hidden (dump: for the Doctor, to fix the robot when Google changes its app).
- * Safety: a call screen showing up right after one of its taps is hung up at once (the robot never calls anyone).
+ * Safety: a call screen (or a call ringing) during a job stops it at once, with no tap and Google's app left in front,
+ * so the agent sees it: the robot never hangs up a call, and never stays on a screen with a call going on.
+ * Privacy: the report keeps the words of buttons and tabs; in the calls list, only words the robot looks for (share,
+ * record…) — every other text there (a name, a number) is only its length; other apps' windows: no words at all.
  */
 public class CallRobotService extends AccessibilityService {
 
@@ -40,11 +46,15 @@ public class CallRobotService extends AccessibilityService {
     private static final Pattern PLAY = Pattern.compile("(?i)(lire|lecture|écouter|play|تشغيل|reproducir|wiedergabe)");
     private static final Pattern CONTACT = Pattern.compile("(?i)(contact|جهة)");
     /** an action named « call » (the row would call the client): only an action's name, or words that start with it */
-    private static final Pattern CALL = Pattern.compile("(?iU)(appeler|rappeler|\\bcall\\b|اتصال|اتصل|llamar|anrufen)");
-    private static final Pattern STARTS_CALL = Pattern.compile("(?iU)^\\s*(appeler|rappeler|call|اتصال|اتصل|llamar|anrufen)\\b");
+    private static final Pattern CALL = Pattern.compile("(?i)(appeler|rappeler|\\bcall\\b|اتصال|اتصل|الاتصال|llamar|anrufen)");
+    private static final Pattern STARTS_CALL = Pattern.compile("(?i)^\\s*(appeler|rappeler|call|اتصال|اتصل|الاتصال|llamar|anrufen)\\b");
     private static final Pattern END_CALL = Pattern.compile("(?i)(raccrocher|terminer l.appel|end call|hang up|إنهاء|colgar|auflegen)");
+    /** the calls list's tab (only a tab: a contact's « Domicile »/« Home » line is never one) */
     private static final Pattern RECENTS = Pattern.compile("(?i)(récents|recents|historique|history|accueil|home|الأخيرة|السجل|recientes)");
-    private static final Pattern EXPAND = Pattern.compile("(?i)(développer|afficher|détails|details|expand|more|plus|عرض|التفاصيل|توسيع)");
+    private static final Pattern TAB = Pattern.compile("(?i)(tab|navigation)");
+    private static final Pattern EXPAND = Pattern.compile("(?i)(développer|détails|details|expand|التفاصيل|توسيع)");
+    /** what the report keeps the words of, in the calls list */
+    private static final Pattern KNOWN = Pattern.compile("(?i)(partager|share|مشاركة|enregistr|record|تسجيل|lire|lecture|play|تشغيل|développer|détails|details|expand|appeler|call|اتصال|raccrocher|supprimer|delete|حذف)");
     private static final int MAX_NODES = 4000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -135,12 +145,13 @@ public class CallRobotService extends AccessibilityService {
             return;
         }
         long now = SystemClock.uptimeMillis();
-        if (now - j.started > CallRobot.JOB_MS || now - j.stepAt > CallRobot.STEP_MS) {
+        // the file is being copied (RecordingShareActivity): only the whole job's time
+        if (now - j.started > CallRobot.JOB_MS || (!"receive".equals(j.step) && now - j.stepAt > CallRobot.STEP_MS)) {
             fail(j, j.step, "time");
             return;
         }
         try {
-            if (callStarted(j)) return;
+            if (callGoingOn(j)) return;
             switch (j.step) {
                 case "list":
                     list(j);
@@ -165,37 +176,43 @@ public class CallRobotService extends AccessibilityService {
         }
     }
 
-    /** A call screen after one of the robot's taps: hung up at once, and the job stops (it must never call anyone). */
-    private boolean callStarted(CallRobot.Job j) {
-        if (j.tappedAt == 0 || SystemClock.uptimeMillis() - j.tappedAt > 6000) return false;
-        for (AccessibilityNodeInfo r : roots(CallRobot.DIALER)) {
-            AccessibilityNodeInfo end = find(r, n -> n.isVisibleToUser() && matches(n, END_CALL));
-            if (end != null) {
-                AccessibilityNodeInfo c = clickable(end);
-                if (c != null) c.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                fail(j, j.step, "call-started");
-                return true;
+    /**
+     * A call going on or ringing (the phone's sound mode), or a call screen in Google's app: the job stops at once, with
+     * no tap, and Google's app stays in front so the agent sees the call (the robot never hangs up, never hides a call).
+     */
+    private boolean callGoingOn(CallRobot.Job j) {
+        boolean call = inCall(this);
+        if (!call) {
+            for (AccessibilityNodeInfo r : roots(CallRobot.DIALER)) {
+                if (find(r, n -> n.isVisibleToUser() && matches(n, END_CALL)) != null) {
+                    call = true;
+                    break;
+                }
             }
         }
-        return false;
+        if (!call) return false;
+        stop(j, j.step, "call-screen", false);
+        return true;
+    }
+
+    static boolean inCall(Context c) {
+        AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return false;
+        int m = am.getMode();
+        return m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_IN_COMMUNICATION || m == AudioManager.MODE_RINGTONE;
     }
 
     private void list(CallRobot.Job j) {
         List<AccessibilityNodeInfo> rs = roots(CallRobot.DIALER);
         if (rs.isEmpty()) return;
-        // the row may be open already (the agent looked at it): its recording's « Partager »
-        if (bestShare(rs) != null) {
-            CallRobot.step(j, "share");
-            share(j);
-            return;
-        }
         AccessibilityNodeInfo row = row(rs, j);
         if (row == null) {
-            // the app opened on another tab: its calls list (« Récents », « Accueil »…)
-            if (SystemClock.uptimeMillis() - j.stepAt > 1500) {
+            // the app opened on another tab: its calls list (« Récents », « Accueil »…), a tab only
+            if (SystemClock.uptimeMillis() - j.stepAt > 1500 && !j.tabTapped) {
                 for (AccessibilityNodeInfo r : rs) {
-                    AccessibilityNodeInfo tab = find(r, n -> n.isVisibleToUser() && matches(n, RECENTS) && clickable(n) != null && !startsCall(n));
+                    AccessibilityNodeInfo tab = find(r, n -> n.isVisibleToUser() && matches(n, RECENTS) && isTab(n) && !startsCall(n));
                     if (tab != null) {
+                        j.tabTapped = true;
                         tap(j, tab);
                         return;
                     }
@@ -203,31 +220,31 @@ public class CallRobotService extends AccessibilityService {
             }
             return;
         }
-        if (openRow(j, row)) CallRobot.step(j, "share");
+        j.row = row;
+        // already open (the agent looked at it): its recording's « Partager » right under it
+        if (shareNear(row) != null || openRow(j, row)) CallRobot.step(j, "share");
     }
 
-    /** The call's row: by its number's last digits, else the list's first row (the newest call). */
+    /** The call's row, by its number's last digits only (a row shown by a name is never guessed). */
     private AccessibilityNodeInfo row(List<AccessibilityNodeInfo> rs, CallRobot.Job j) {
         final String want = CallRobot.last8(j.digits);
-        if (want != null) {
-            for (AccessibilityNodeInfo r : rs) {
-                AccessibilityNodeInfo hit = find(r, n -> n.isVisibleToUser() && endsWith(digitsOf(n), want));
-                if (hit != null) {
-                    j.byDigits = true;
-                    return rowOf(hit);
-                }
-            }
-        }
+        if (want == null) return null;
         for (AccessibilityNodeInfo r : rs) {
-            AccessibilityNodeInfo list = biggestList(r);
-            if (list == null) continue;
-            for (int i = 0; i < list.getChildCount(); i++) {
-                AccessibilityNodeInfo c = list.getChild(i);
-                if (c == null || !c.isVisibleToUser() || heading(c) || !hasWords(c)) continue;
-                if (c.isClickable() || clickableInside(c) != null || has(c, AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND.getId())) return c;
-            }
+            AccessibilityNodeInfo hit = find(r, n -> n.isVisibleToUser() && endsWith(digitsOf(n), want));
+            if (hit != null) return rowOf(hit);
         }
         return null;
+    }
+
+    /** A tab of the app's bar (« Récents »…): its kind or a parent's says so. */
+    private static boolean isTab(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo p = n;
+        for (int up = 0; p != null && up < 3; up++, p = p.getParent()) {
+            CharSequence c = p.getClassName();
+            String id = p.getViewIdResourceName();
+            if ((c != null && TAB.matcher(c).find()) || (id != null && TAB.matcher(id).find())) return true;
+        }
+        return false;
     }
 
     /** Opens the row: its « expand » action, else one named like it, else a tap on the row — never a call. */
@@ -259,31 +276,41 @@ public class CallRobotService extends AccessibilityService {
     }
 
     private void share(CallRobot.Job j) {
-        AccessibilityNodeInfo s = bestShare(roots(CallRobot.DIALER));
+        AccessibilityNodeInfo row = j.row;
+        if (row == null || !row.refresh()) {
+            // the row moved (the list was drawn again): found again by its number
+            row = row(roots(CallRobot.DIALER), j);
+            j.row = row;
+        }
+        if (row == null) return;
+        AccessibilityNodeInfo s = shareNear(row);
         if (s == null) return; // the row is opening: until the step's time
         if (tap(j, s)) CallRobot.step(j, "chooser");
     }
 
-    /** « Partager » of the recording: next to « record »/a play button, never a contact's. */
-    private AccessibilityNodeInfo bestShare(List<AccessibilityNodeInfo> rs) {
+    /**
+     * « Partager » of that row's recording: the closest one at or below the row on the screen (another call's, opened
+     * further down or up, is farther), never a contact's; next to « record » or a play button counts more.
+     */
+    private AccessibilityNodeInfo shareNear(AccessibilityNodeInfo row) {
+        Rect rb = new Rect();
+        row.getBoundsInScreen(rb);
         AccessibilityNodeInfo best = null;
-        int bestScore = Integer.MIN_VALUE;
-        for (AccessibilityNodeInfo r : rs) {
+        long bestScore = Long.MAX_VALUE;
+        for (AccessibilityNodeInfo r : roots(CallRobot.DIALER)) {
             List<AccessibilityNodeInfo> all = new ArrayList<>();
             collect(r, n -> n.isVisibleToUser() && n.isEnabled() && matches(n, SHARE) && !matches(n, CONTACT), all);
             for (AccessibilityNodeInfo n : all) {
-                int score = 0;
-                if (matches(n, RECORDING)) score += 10;
-                AccessibilityNodeInfo p = n.getParent();
-                for (int up = 0; p != null && up < 3; up++, p = p.getParent()) {
-                    if (find(p, x -> matches(x, RECORDING)) != null) {
-                        score += 6 - up;
-                        break;
-                    }
-                }
+                Rect b = new Rect();
+                n.getBoundsInScreen(b);
+                long below = b.top - (long) rb.top;
+                // above the row, or more than a screen's half below it: another row's
+                if (below < 0 || below > 1400) continue;
+                long score = below;
+                if (matches(n, RECORDING)) score -= 300;
                 AccessibilityNodeInfo parent = n.getParent();
-                if (parent != null && find(parent, x -> matches(x, PLAY)) != null) score += 4;
-                if (score > bestScore) {
+                if (parent != null && (find(parent, x -> matches(x, PLAY) || matches(x, RECORDING)) != null)) score -= 200;
+                if (score < bestScore) {
                     bestScore = score;
                     best = n;
                 }
@@ -295,7 +322,7 @@ public class CallRobotService extends AccessibilityService {
     private void chooser(CallRobot.Job j) {
         List<AccessibilityNodeInfo> rs = rootsAll();
         for (AccessibilityNodeInfo r : rs) {
-            if (CallRobot.DIALER.contentEquals(pkg(r))) continue;
+            if (CallRobot.DIALER.contentEquals(pkg(r)) || getPackageName().contentEquals(pkg(r))) continue;
             AccessibilityNodeInfo p = find(r, n -> n.isVisibleToUser() && "Pilotix".equalsIgnoreCase(words(n).trim()));
             if (p != null) {
                 if (tap(j, p)) CallRobot.step(j, "receive");
@@ -305,7 +332,7 @@ public class CallRobotService extends AccessibilityService {
         // not seen yet: further down the sheet (a few times, a moment apart)
         if (j.scrolls < 5 && SystemClock.uptimeMillis() - j.stepAt > 1200L * (j.scrolls + 1)) {
             for (AccessibilityNodeInfo r : rs) {
-                if (CallRobot.DIALER.contentEquals(pkg(r))) continue;
+                if (CallRobot.DIALER.contentEquals(pkg(r)) || getPackageName().contentEquals(pkg(r))) continue;
                 AccessibilityNodeInfo sc = find(r, n -> n.isScrollable() && n.isVisibleToUser());
                 if (sc != null) {
                     sc.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
@@ -316,27 +343,33 @@ public class CallRobotService extends AccessibilityService {
         }
     }
 
-    /** The job stops: what the screen shows (digits hidden), Pilotix back in front, the caller told. */
+    /** The job stops: what the screen shows (no digit, no name), Pilotix back in front, the caller told. */
     void fail(CallRobot.Job j, String step, String reason) {
+        stop(j, step, reason, true);
+    }
+
+    /** `front`: Pilotix back in front (not with a call going on: the agent must see it). */
+    private void stop(CallRobot.Job j, String step, String reason, boolean front) {
         CallRobot.Result r = CallRobot.Result.fail(step, reason);
         try {
             r.dump = dump();
         } catch (RuntimeException ignored) {
             r.dump = null;
         }
-        back(this);
+        if (front && !back(this)) performGlobalAction(GLOBAL_ACTION_BACK);
         quiet();
         CallRobot.end(j, r);
     }
 
-    /** Pilotix in front again (its page as it was). */
-    static void back(android.content.Context c) {
+    /** Pilotix in front again (its page as it was); false: Android refused. */
+    static boolean back(Context c) {
         Intent i = new Intent(c, MainActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         try {
             c.startActivity(i);
+            return true;
         } catch (RuntimeException ignored) {
-            // the agent is elsewhere: Pilotix stays where it is
+            return false;
         }
     }
 
@@ -405,12 +438,12 @@ public class CallRobotService extends AccessibilityService {
         return latin(words(n)).replaceAll("[^0-9]", "");
     }
 
+    /** Every kind of digit (Arabic, Persian, full-width…) as 0-9. */
     static String latin(String s) {
         StringBuilder b = new StringBuilder(s.length());
         for (char ch : s.toCharArray()) {
-            if (ch >= '\u0660' && ch <= '\u0669') b.append((char) ('0' + ch - '\u0660'));
-            else if (ch >= '\u06F0' && ch <= '\u06F9') b.append((char) ('0' + ch - '\u06F0'));
-            else b.append(ch);
+            int d = Character.isDigit(ch) ? Character.digit(ch, 10) : -1;
+            b.append(d >= 0 ? (char) ('0' + d) : ch);
         }
         return b.toString();
     }
@@ -421,13 +454,7 @@ public class CallRobotService extends AccessibilityService {
         return digits.endsWith(want) || digits.contains(want) && digits.length() <= 14;
     }
 
-    private static boolean hasWords(AccessibilityNodeInfo n) {
-        return find(n, x -> words(x).trim().length() > 0) != null;
-    }
 
-    private static boolean heading(AccessibilityNodeInfo n) {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && n.isHeading();
-    }
 
     private static boolean has(AccessibilityNodeInfo n, int action) {
         for (AccessibilityNodeInfo.AccessibilityAction a : n.getActionList()) if (a.getId() == action) return true;
@@ -462,14 +489,6 @@ public class CallRobotService extends AccessibilityService {
         return best != null ? best : n;
     }
 
-    /** The list with the most rows on the screen (the calls). */
-    private static AccessibilityNodeInfo biggestList(AccessibilityNodeInfo root) {
-        List<AccessibilityNodeInfo> lists = new ArrayList<>();
-        collect(root, CallRobotService::isList, lists);
-        AccessibilityNodeInfo best = null;
-        for (AccessibilityNodeInfo l : lists) if (best == null || l.getChildCount() > best.getChildCount()) best = l;
-        return best;
-    }
 
     private static AccessibilityNodeInfo find(AccessibilityNodeInfo root, Predicate<AccessibilityNodeInfo> test) {
         List<AccessibilityNodeInfo> one = new ArrayList<>();
@@ -483,35 +502,41 @@ public class CallRobotService extends AccessibilityService {
 
     private static void walk(AccessibilityNodeInfo root, Predicate<AccessibilityNodeInfo> test, List<AccessibilityNodeInfo> out, int max) {
         if (root == null) return;
-        List<AccessibilityNodeInfo> todo = new ArrayList<>();
+        ArrayDeque<AccessibilityNodeInfo> todo = new ArrayDeque<>();
         todo.add(root);
         int seen = 0;
         while (!todo.isEmpty() && seen < MAX_NODES && out.size() < max) {
-            AccessibilityNodeInfo n = todo.remove(0);
+            AccessibilityNodeInfo n = todo.poll();
             seen++;
-            if (n == null) continue;
             if (test.test(n)) out.add(n);
-            for (int i = 0; i < n.getChildCount(); i++) todo.add(n.getChild(i));
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) todo.add(c);
+            }
         }
     }
 
     /**
-     * What the screen shows, for the Doctor: each window's app, then its elements (kind, id, words, what it can do), every
-     * digit as « # » (no number, no time leaves the phone), 40 letters at most each, 9 000 letters in all.
+     * What the screen shows, for Claude to fix the robot (Mon profil › Appels › « Copier le rapport »): each window's
+     * app, then its elements (kind, id, what it can do). Words: in Google's app, the buttons' and tabs' (outside the
+     * calls list), and in the list only words the robot looks for — any other text there (a name, a number) is its
+     * length only; other apps' windows (the share sheet…): no words but « Pilotix ». Every digit is « # ».
      */
     private String dump() {
         StringBuilder b = new StringBuilder();
+        int[] count = { 0 };
         for (AccessibilityNodeInfo r : rootsAll()) {
+            boolean dialer = CallRobot.DIALER.contentEquals(pkg(r));
             b.append("== ").append(pkg(r)).append('\n');
-            line(b, r, 0);
+            line(b, r, 0, dialer, false, count);
             if (b.length() > 9000) break;
         }
         String s = b.toString();
         return s.length() > 9000 ? s.substring(0, 9000) : s;
     }
 
-    private static void line(StringBuilder b, AccessibilityNodeInfo n, int depth) {
-        if (n == null || depth > 30 || b.length() > 9000) return;
+    private static void line(StringBuilder b, AccessibilityNodeInfo n, int depth, boolean dialer, boolean inList, int[] count) {
+        if (n == null || depth > 30 || b.length() > 9000 || ++count[0] > 1500) return;
         if (n.isVisibleToUser()) {
             for (int i = 0; i < depth; i++) b.append(' ');
             CharSequence cls = n.getClassName();
@@ -519,16 +544,25 @@ public class CallRobotService extends AccessibilityService {
             b.append(c.substring(c.lastIndexOf('.') + 1));
             String id = n.getViewIdResourceName();
             if (id != null) b.append(" #").append(id.substring(id.indexOf('/') + 1));
-            String w = latin(words(n)).replaceAll("[0-9]", "#").replace('\n', ' ');
-            if (!w.isEmpty()) b.append(" \"").append(w.length() > 40 ? w.substring(0, 40) + "…" : w).append('"');
+            String w = latin(words(n)).replaceAll("[0-9]", "#").replace('\n', ' ').trim();
+            if (!w.isEmpty()) {
+                boolean say = dialer ? (!inList || KNOWN.matcher(w).find()) : "Pilotix".equalsIgnoreCase(w);
+                if (say) b.append(" \"").append(w.length() > 40 ? w.substring(0, 40) + "…" : w).append('"');
+                else b.append(" (").append(w.length()).append(')');
+            }
             if (n.isClickable()) b.append(" [tap]");
             if (n.isScrollable()) b.append(" [scroll]");
             for (AccessibilityNodeInfo.AccessibilityAction a : n.getActionList()) {
                 if (a.getId() == AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND.getId()) b.append(" [expand]");
-                else if (a.getLabel() != null) b.append(" [").append(latin(a.getLabel().toString()).replaceAll("[0-9]", "#")).append(']');
+                else if (a.getId() == AccessibilityNodeInfo.AccessibilityAction.ACTION_COLLAPSE.getId()) b.append(" [collapse]");
+                else if (a.getLabel() != null) {
+                    String l = latin(a.getLabel().toString()).replaceAll("[0-9]", "#");
+                    b.append(" [").append(dialer && (!inList || KNOWN.matcher(l).find()) ? l : "action").append(']');
+                }
             }
             b.append('\n');
         }
-        for (int i = 0; i < n.getChildCount(); i++) line(b, n.getChild(i), depth + 1);
+        boolean list = inList || isList(n);
+        for (int i = 0; i < n.getChildCount(); i++) line(b, n.getChild(i), depth + 1, dialer, list, count);
     }
 }

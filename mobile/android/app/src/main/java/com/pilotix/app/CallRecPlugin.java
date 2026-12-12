@@ -12,7 +12,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.CallLog;
 import android.provider.MediaStore;
-import android.media.AudioManager;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.telecom.TelecomManager;
@@ -217,7 +216,21 @@ public class CallRecPlugin extends Plugin {
                     call.resolve(r);
                     return;
                 }
-                CallRobot.Job job = new CallRobot.Job(last[0], last[1], null, true, res -> {
+                // the test call's number: only to find its row on Google's screen (never sent, never kept)
+                String digits = numberOf(last[0]);
+                if (digits == null) {
+                    r.put("robotFail", fail("list", "no-number"));
+                    call.resolve(r);
+                    return;
+                }
+                CallRobot.Job job = new CallRobot.Job(last[0], last[1], digits, true, res -> {
+                    // a file of unknown length can't be told from another call's: not a pass
+                    if (res.ok && res.file != null && res.seconds <= 0) {
+                        res.file.delete();
+                        res.ok = false;
+                        res.step = "receive";
+                        res.reason = "no-length";
+                    }
                     if (res.ok && res.file != null) {
                         JSObject rec = new JSObject();
                         rec.put("folder", "Pilotix robot");
@@ -256,12 +269,20 @@ public class CallRecPlugin extends Plugin {
         return f;
     }
 
+    /** The number of the call that started at `at` (the robot finds its row by it; it never leaves this class). */
+    private String numberOf(long at) {
+        String[] cols = { CallLog.Calls.NUMBER };
+        String[] args = { String.valueOf(at) };
+        try (Cursor c = getContext().getContentResolver().query(CallLog.Calls.CONTENT_URI, cols, CallLog.Calls.DATE + " = ?", args, null)) {
+            return c != null && c.moveToFirst() && !c.isNull(0) ? c.getString(0) : null;
+        }
+    }
+
     /** Why the robot can't take the screen now (null: it can): off, a call going on, the screen off or locked. */
     private String robotBusy() {
         Context c = getContext();
         if (!CallRobot.ready(c) || CallRobotService.instance == null) return "off";
-        AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
-        if (am != null && (am.getMode() == AudioManager.MODE_IN_CALL || am.getMode() == AudioManager.MODE_IN_COMMUNICATION || am.getMode() == AudioManager.MODE_RINGTONE)) return "in-call";
+        if (CallRobotService.inCall(c)) return "in-call";
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
         if (pm != null && !pm.isInteractive()) return "screen-off";
         KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);

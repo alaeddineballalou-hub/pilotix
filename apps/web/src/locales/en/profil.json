@@ -170,7 +170,7 @@
     "resend": "Send again",
     "robot": {
       "t": "Pilotix robot",
-      "d": "Right after each call with a client, the robot opens the Phone app, taps « Share » under the recording and gives it to Pilotix (2 to 3 seconds on screen). It reads nothing else and never calls anyone.",
+      "d": "Right after each call with a client, the robot opens the Phone app, taps « Share » under the recording and gives it to Pilotix (2 to 3 seconds on screen). It sees the screen only during those seconds, and never calls anyone.",
       "how": "In Android's list, tap « Pilotix — call sending », then turn it on.",
       "on": "Turn the robot on",
       "appInfo": "App info",
@@ -178,7 +178,7 @@
       "ready": "The robot is on.",
       "update": "Update the Pilotix app (« New app version »): the new one has the Pilotix robot, which takes these recordings.",
       "auto": "In the Phone app: Settings › Call recording. Turn on automatic recording for numbers that are not in your contacts (your clients).",
-      "test": "Call a colleague for at least 10 seconds (a number not in your contacts, or tap « Record » during the call), hang up, come back here, then « Check »: the robot opens the Phone app for a few seconds.",
+      "test": "Call a colleague for at least 10 seconds, on a number that is not in your contacts (the Phone app records those calls by itself), hang up, come back here, then « Check »: the robot opens the Phone app for a few seconds.",
       "stop": "The robot stopped: {{step}}",
       "copy": "Copy the report for Claude",
       "copied": "Report copied",

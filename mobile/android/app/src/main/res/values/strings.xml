@@ -18,7 +18,7 @@
     <!-- the Pilotix robot (CallRobotService): its name and words in Android's accessibility settings, its name in the
          share sheet, and what Pilotix says to a file shared to it by hand -->
     <string name="robot_label">Pilotix — envoi des appels</string>
-    <string name="robot_about">Pour les téléphones qui appellent avec l’app Téléphone de Google. Juste après un appel avec un de vos clients, Pilotix ouvre l’app Téléphone, appuie sur « Partager » sous l’enregistrement de cet appel et choisit Pilotix, puis revient. Il ne lit rien d’autre et n’appelle jamais. Vos appels personnels restent sur votre téléphone.</string>
+    <string name="robot_about">Pour les téléphones qui appellent avec l’app Téléphone de Google. Juste après un appel avec un de vos clients, Pilotix ouvre l’app Téléphone, appuie sur « Partager » sous l’enregistrement de cet appel et choisit Pilotix, puis revient. Il voit l’écran seulement pendant ces quelques secondes, et n’appelle jamais. Vos appels personnels restent sur votre téléphone.</string>
     <string name="robot_share">Pilotix</string>
     <string name="robot_only">Pilotix prend seulement les enregistrements que son robot lui envoie.</string>
 </resources>

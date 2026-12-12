@@ -67,12 +67,14 @@ function Step({ n, done, title, children }: { n: number; done: boolean; title: s
  */
 function RobotStop({ stop }: { stop: { step: string; reason: string; dump?: string | null; at?: number } }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const copy = () =>
-    void navigator.clipboard
-      ?.writeText(`Robot Pilotix — étape ${stop.step} (${stop.reason})\n${stop.dump ?? ''}`)
-      .then(() => setCopied(true))
-      .catch(() => setCopied(false));
+  const [copied, setCopied] = useState<boolean | 'show'>(false);
+  const text = `Robot Pilotix — étape ${stop.step} (${stop.reason})\n${stop.dump ?? ''}`;
+  // the phone refuses the copy: the report shown, to select by hand
+  const copy = () => {
+    const w = navigator.clipboard?.writeText(text);
+    if (!w) return setCopied('show');
+    void w.then(() => setCopied(true)).catch(() => setCopied('show'));
+  };
   return (
     <div className="px-cr-robot-stop">
       <p className="px-cr-warn small">
@@ -82,9 +84,10 @@ function RobotStop({ stop }: { stop: { step: string; reason: string; dump?: stri
       <p className="muted small">{stop.reason}</p>
       {stop.dump && (
         <button type="button" className="btn small" onClick={copy}>
-          {copied ? t('profil.rec.robot.copied') : t('profil.rec.robot.copy')}
+          {copied === true ? t('profil.rec.robot.copied') : t('profil.rec.robot.copy')}
         </button>
       )}
+      {stop.dump && copied === 'show' && <textarea className="px-cr-robot-dump" readOnly value={text} rows={6} onFocus={(e) => e.currentTarget.select()} />}
     </div>
   );
 }

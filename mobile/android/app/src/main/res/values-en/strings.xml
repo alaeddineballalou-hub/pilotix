@@ -9,6 +9,6 @@
     <string name="ring_open">Open Pilotix</string>
     <string name="ring_quiet">Silence</string>
     <string name="robot_label">Pilotix — call sending</string>
-    <string name="robot_about">For phones that call with Google’s Phone app. Right after a call with one of your clients, Pilotix opens the Phone app, taps « Share » under that call’s recording, picks Pilotix and comes back. It reads nothing else and never calls anyone. Your personal calls stay on your phone.</string>
+    <string name="robot_about">For phones that call with Google’s Phone app. Right after a call with one of your clients, Pilotix opens the Phone app, taps « Share » under that call’s recording, picks Pilotix and comes back. It sees the screen only during those few seconds, and never calls anyone. Your personal calls stay on your phone.</string>
     <string name="robot_only">Pilotix only takes the recordings its robot sends it.</string>
 </resources>

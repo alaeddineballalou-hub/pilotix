@@ -38,6 +38,8 @@ const ROBOT_MAX_MS = 10 * 60_000;
 const ROBOT_TRIES = 2;
 /** what only waits (a call going on, the screen off or locked, the robot busy): tried again, not counted */
 const ROBOT_WAIT = new Set(['in-call', 'screen-off', 'locked', 'busy']);
+/** not the robot's problem (another call came after this one, no call, the robot off here): no report */
+const ROBOT_QUIET = new Set(['not-newest', 'no-call', 'not here', 'off']);
 
 interface Kept {
   /** the calls handled (their start), with when */
@@ -200,9 +202,11 @@ async function round(): Promise<void> {
         }
         robotTries[id] = (robotTries[id] ?? 0) + 1;
         const r: RobotAnswer = await robotFetch(c).catch((e: unknown) => ({ step: 'app', reason: e instanceof Error ? e.message : String(e) }));
-        if (r.ok) c.rec = { id: r.id, bytes: r.bytes, ext: r.ext, seconds: r.seconds };
-        else if (r.step === 'start' && ROBOT_WAIT.has(r.reason)) robotTries[id]--;
-        else robotStopped(r);
+        if (r.ok) {
+          c.rec = { id: r.id, bytes: r.bytes, ext: r.ext, seconds: r.seconds };
+          if (status.robot) tell({ robot: null });
+        } else if (r.step === 'start' && ROBOT_WAIT.has(r.reason)) robotTries[id]--;
+        else if (!ROBOT_QUIET.has(r.reason)) robotStopped(r);
       }
       // the robot's file is whole at once; the phone's recorder may still be writing for a few seconds
       if (!(c.rec && c.rec.id < 0) && now - ended < SETTLE_MS) continue;

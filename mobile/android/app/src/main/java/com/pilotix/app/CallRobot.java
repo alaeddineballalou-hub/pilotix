@@ -5,7 +5,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.view.accessibility.AccessibilityNodeInfo;
 import java.io.File;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The Pilotix robot (the owner, 12 Dec 2026: « DO PILOTIX ROBOT NOW »). On a phone whose calling app is Google's
@@ -14,8 +16,8 @@ import java.io.File;
  * app's call list, opens the call, taps « Partager » under its recording and picks Pilotix; RecordingShareActivity
  * keeps the file in Pilotix's own space, and the website sends it like any other recording (lib/callSync).
  *
- * One job at a time, here: what it is, where it is, how it ended. Nothing is read outside a job, and only Google's app
- * and the share sheet are looked at during one.
+ * One job at a time, here: what it is, where it is, how it ended. Nothing is read outside a job; during one (a few
+ * seconds), the robot sees the screen to find Google's app and the share sheet.
  */
 final class CallRobot {
 
@@ -53,7 +55,7 @@ final class CallRobot {
         }
     }
 
-    /** One call's recording to fetch: its start (the calls list's time), length, its number's digits (null: the newest call). */
+    /** One call's recording to fetch: its start (the calls list's time), length, its number (to find its row on the screen). */
     static final class Job {
 
         final long at;
@@ -65,11 +67,13 @@ final class CallRobot {
         final long started = SystemClock.uptimeMillis();
         volatile String step = "open";
         volatile long stepAt = started;
-        /** the call's row was found by its number (else: the newest row) */
-        volatile boolean byDigits;
+        /** the call's row in Google's list (found by its number), its tab tapped once, the share sheet scrolled */
+        volatile AccessibilityNodeInfo row;
+        volatile boolean tabTapped;
         volatile int scrolls;
-        /** the robot's last tap in Google's app (a call it must never start: CallRobotService › callStarted) */
         volatile long tappedAt;
+        /** the share sheet's file: taken once (a second « Pilotix » from anywhere is refused) */
+        final AtomicBoolean claimed = new AtomicBoolean();
 
         Job(long at, long seconds, String digits, boolean test, Done done) {
             this.at = at;
@@ -171,9 +175,9 @@ final class CallRobot {
         return d.length() >= 8 ? d.substring(d.length() - 8) : null;
     }
 
-    /** How far a recording's length may be from its call's (seconds): within 5 s or 15 %, 20 s at most. */
+    /** How far a recording's length may be from its call's (seconds): within 3 s or 10 %, 10 s at most. */
     static long tolerance(long seconds) {
-        return Math.min(20, Math.max(5, seconds * 15 / 100));
+        return Math.min(10, Math.max(3, seconds / 10));
     }
 
     private CallRobot() {}
