@@ -791,12 +791,8 @@
     "tabCaisse": "Caisse",
     "tabTarifs": "Tarifs",
     "live": "En direct",
-    "price": "Prix (vendeurs paient)",
-    "fees": "Frais (agents)",
-    "profit": "Profit",
     "teamFees": "Frais de mon équipe",
     "myGains": "Mes gains",
-    "orders": "Commandes",
     "by": {
       "seller": "Par vendeur",
       "product": "Par produit",
@@ -806,15 +802,10 @@
     "col": {
       "name": "Nom",
       "orders": "Commandes",
-      "price": "Prix",
-      "fees": "Frais",
-      "profit": "Profit"
+      "fees": "Frais"
     },
-    "fixedSeller": "Fixe vendeurs (mensuel, primes)",
     "fixedSalary": "Salaires fixes",
     "all": "Tous",
-    "filters": "Filtres",
-    "seller": "Vendeur",
     "product": "Produit",
     "agent": "Agent",
     "team": "Équipe",
@@ -823,7 +814,59 @@
     "tarifsText": "Étape 2 : prix des vendeurs et frais des agents au même endroit. En attendant, ils sont ici :",
     "tarifsSellers": "Prix des vendeurs",
     "tarifsAgents": "Frais des agents",
-    "clear": "Effacer"
+    "clear": "Effacer",
+    "p": {
+      "filters": "Filtres de la caisse",
+      "seller": "Vendeur",
+      "allSellers": "Tous les vendeurs",
+      "kpi": {
+        "price": "Prix vendeurs",
+        "priceSub_one": "ce que les vendeurs paient · {{count}} commande",
+        "priceSub_other": "ce que les vendeurs paient · {{count}} commandes",
+        "pay": "Coût de l’équipe",
+        "paySub": "la paie du mois, salaires compris",
+        "profit": "Profit",
+        "profitSub": "prix − coût",
+        "margin": "Marge",
+        "marginSub": "{{v}} de profit par commande",
+        "marginNone": "pas encore de commande payée"
+      },
+      "title": "{{m}} · ce que chacun coûte et rapporte",
+      "help": "Les mêmes chiffres que Paie (ce que chacun a gagné ce mois-ci, par travail), plus ce que les vendeurs paient pour les commandes qu’il a apportées. Le prix d’une commande va à l’agent de l’agence qui l’a confirmée, sinon à son agent de suivi. Profit = prix − coût. Marge = profit ÷ prix.",
+      "by": "Voir par",
+      "tab": {
+        "people": "Personnes",
+        "teams": "Équipes",
+        "products": "Produits",
+        "sellers": "Vendeurs"
+      },
+      "col": {
+        "people": "Personne",
+        "teams": "Équipe",
+        "products": "Produit",
+        "sellers": "Vendeur",
+        "orders": "Commandes",
+        "pay": "Coût",
+        "price": "Prix vendeurs",
+        "profit": "Profit",
+        "margin": "Marge"
+      },
+      "row": {
+        "fixed": "Fixe vendeurs",
+        "fixedSub": "mensuel, primes : liés à aucune commande",
+        "noAgent": "Sans agent de l’agence",
+        "noAgentSub": "commandes sans agent de l’agence dessus",
+        "salaries": "Salaires et part du bénéfice",
+        "salariesProduct": "liés à aucun produit",
+        "salariesSeller": "liés à aucun vendeur"
+      },
+      "empty": "Rien ce mois-ci avec ces filtres.",
+      "note": "Les mêmes colonnes que Paie, plus Prix vendeurs (ce que les vendeurs paient), Profit (prix − coût) et Marge (profit ÷ prix).",
+      "chefRed": "Un chef d’équipe paraît en rouge : son salaire et la part de son équipe sont dans son coût, mais le prix des commandes de son équipe compte chez chaque agent. Son vrai résultat est celui de son équipe.",
+      "seeTeams": "Voir « Équipes »",
+      "foot": "Du 1er au dernier jour du mois, heure d’Alger.",
+      "footRunning": "Du 1er du mois à maintenant, heure d’Alger : les chiffres bougent jusqu’à la fin du mois."
+    }
   },
   "jobs": {
     "title": "Rôles de votre agence",

@@ -1,23 +1,30 @@
-// Caisse agence (owner's choice, 7 Dec 2026: design 1 « Cartes »): three live cards — Prix (what the sellers pay),
-// Frais (what the agents are paid), Profit — then the money split per seller, product, agent or team, with filters.
-// A chef d'équipe sees his own gains and his team's fees only (owner's choice 1); the server decides (agency.caisse).
+// Caisse agence. The server decides who sees what (agency.caisse):
+//   - the admin and the Directeur (the owner, 12 Dec 2026, design 1 « Comme la Paie »: « in caisse we do the same as
+//     this table just one we add profit »; « visible only to the admin and directeur »): Paie's table — each person's
+//     pay cut by job — plus what the sellers pay for the orders he brought, the profit and the margin, per person, team,
+//     product or seller;
+//   - a chef d'équipe (owner's choice 1, 7 Dec 2026): his own gains and his team's fees, never a price or the profit.
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
-import { da, n } from '../../lib/format';
+import { da, n, pct } from '../../lib/format';
 import { useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
-import { ErrorBox, Kpis, Loading, StageBar } from '../../ui/kit';
+import { ErrorBox, Help, Icon, Kpis, Loading, StageBar } from '../../ui/kit';
 import { KpiBox } from '../dashboard/util';
 import type { PageProps } from '../registry';
-import { MonthPicker } from './parts';
+import { addMonth, monthLabel, MonthPicker } from './parts';
+import '../caisse/paie.css';
 import './stats.css';
 import './caisse.css';
 
 type Caisse = Out<'agency.caisse'>;
-type By = 'seller' | 'product' | 'agent' | 'team';
-const BY: By[] = ['seller', 'product', 'agent', 'team'];
+type Profit = Extract<Caisse, { view: 'profit' }>;
+type Chef = Extract<Caisse, { view: 'chef' }>;
+type Line = Profit['people'][number];
+type Filter = { sellerId?: number; product?: string; agentId?: number; teamId?: string };
 
+/** This month, Algiers time. */
 function monthNow() {
   const d = new Date(Date.now() + 3_600_000);
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -58,60 +65,326 @@ function Tarifs() {
 }
 
 function CaisseBody() {
-  const { t } = useTranslation();
-  const L = (k: string) => t(`agency.caisse.${k}`);
   const max = monthNow();
   const [month, setMonth] = useState(max);
-  const [by, setBy] = useState<By>('seller');
-  const [f, setF] = useState<{ sellerId?: number; product?: string; agentId?: number; teamId?: string }>({});
+  const [f, setF] = useState<Filter>({});
   // live: the current month is read again every minute
   const q = useRpc('agency.caisse', { month, ...f }, { refetchInterval: month === max ? 60_000 : false });
   const c = q.data;
+  if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
+  if (!c) return <Loading />;
+  if (c.view === 'profit') return <ProfitView c={c} month={month} max={max} setMonth={setMonth} f={f} setF={setF} loading={q.isPlaceholderData} />;
+  return <ChefView c={c} month={month} max={max} setMonth={setMonth} f={f} setF={setF} />;
+}
+
+// ---------------------------------------------------------------- the admin and the Directeur
+
+type Tab = 'people' | 'teams' | 'products' | 'sellers';
+const TABS: Tab[] = ['people', 'teams', 'products', 'sellers'];
+/** Paie's columns, in its order (Paie › Mois: PaieMonth.tsx) */
+const PARTS = ['confirmation', 'equipe', 'suivi', 'autres', 'salaire', 'part'] as const;
+type Part = (typeof PARTS)[number];
+/** profit ÷ price (null: nothing sold) */
+const marginOf = (x: Pick<Line, 'price' | 'profit'>) => (x.price > 0 ? x.profit / x.price : null);
+const tone = (v: number) => (v > 0 ? ' acp-up' : v < 0 ? ' acp-down' : '');
+
+function ProfitView(p: { c: Profit; month: string; max: string; setMonth: (m: string) => void; f: Filter; setF: (f: Filter) => void; loading: boolean }) {
+  const { c, month, max, setMonth, f, setF, loading } = p;
+  const { t, i18n } = useTranslation();
+  const L = (k: string, o?: Record<string, unknown>) => t(`agency.caisse.p.${k}`, o);
+  const [tab, setTab] = useState<Tab>('people');
+  const rows = c[tab];
+  const tot = c.totals;
+  const m = marginOf(tot);
+  const months = Array.from({ length: 12 }, (_, i) => addMonth(max, -i));
+  const changed = !!(f.sellerId || f.teamId) || month !== max;
+  // the pay columns someone has here (Confirmation and Salaire always, as Paie)
+  const cols = PARTS.filter((k) => k === 'confirmation' || k === 'salaire' || rows.some((r) => r[k] !== 0));
+  const head = (k: Part) => (
+    <span className="pm-th" title={k === 'autres' || k === 'part' || k === 'equipe' ? t(`paie.month.hint.${k}`) : undefined}>
+      {t(`paie.month.col.${k}`)}
+    </span>
+  );
+  const name = (r: Line) => (r.kind === 'noTeam' ? t('paie.month.noTeam') : r.name || L(`row.${r.kind}`));
+  const sub = (r: Line) => {
+    if (r.kind === 'person') return r.sub ? (r.lead ? t('paie.month.lead', { team: r.sub }) : r.sub) : t('paie.month.noTeam');
+    if (r.kind === 'product') return r.sub;
+    if (r.kind === 'salaries') return L(tab === 'sellers' ? 'row.salariesSeller' : 'row.salariesProduct');
+    if (r.kind === 'fixed' || r.kind === 'noAgent') return L(`row.${r.kind}Sub`);
+    return null;
+  };
+  // a chef in red: his team's orders count on his agents' lines (the owner's design 1 note)
+  const chefRed = tab === 'people' && rows.some((r) => r.kind === 'person' && r.lead && r.profit < 0);
+  const title = L('title', { m: monthLabel(month, i18n.language) });
+  return (
+    <div className={`pp acp${loading ? ' is-loading' : ''}`} aria-busy={loading}>
+      <div className="pm-filters" role="group" aria-label={L('filters')}>
+        <label className="field pm-f-month">
+          <span className="lab">{t('paie.month.month')}</span>
+          <select value={month} onChange={(e) => setMonth(e.target.value)}>
+            {months.map((x) => (
+              <option key={x} value={x}>
+                {x === max ? t('paie.month.current', { m: monthLabel(x, i18n.language) }) : monthLabel(x, i18n.language)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!c.sellerLocked && c.choices.sellers.length > 1 && (
+          <label className="field">
+            <span className="lab">{L('seller')}</span>
+            <select value={f.sellerId ? String(f.sellerId) : ''} onChange={(e) => setF({ ...f, sellerId: e.target.value ? Number(e.target.value) : undefined })}>
+              <option value="">{L('allSellers')}</option>
+              {c.choices.sellers.map((s) => (
+                <option key={s.id} value={String(s.id)}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {c.choices.teams.length > 0 && (
+          <label className="field">
+            <span className="lab">{t('filters.team')}</span>
+            <select value={f.teamId ?? ''} onChange={(e) => setF({ ...f, teamId: e.target.value || undefined })}>
+              <option value="">{t('filters.allF')}</option>
+              {c.choices.teams.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+              {(c.choices.noTeam || f.teamId === 'none') && <option value="none">{t('paie.month.noTeam')}</option>}
+            </select>
+          </label>
+        )}
+        {changed && (
+          <button type="button" className="btn small pm-clear" onClick={() => { setF({}); setMonth(max); }}>
+            <Icon name="xcircle" /> {t('paie.month.clear')}
+          </button>
+        )}
+      </div>
+
+      <div className="pp-sum four acp-sum">
+        <div className="pp-cell">
+          <span>{L('kpi.price')}</span>
+          <b className="ltr">{da(tot.price)}</b>
+          <small>{L('kpi.priceSub', { count: tot.orders })}</small>
+        </div>
+        <div className="pp-cell">
+          <span>{L('kpi.pay')}</span>
+          <b className="ltr">{da(tot.pay)}</b>
+          <small>{L('kpi.paySub')}</small>
+        </div>
+        <div className={`pp-cell acp-profit${tot.profit < 0 ? ' neg' : ''}`}>
+          <span>{L('kpi.profit')}</span>
+          <b className="ltr">{da(tot.profit)}</b>
+          <small>{L('kpi.profitSub')}</small>
+        </div>
+        <div className="pp-cell">
+          <span>{L('kpi.margin')}</span>
+          <b className={`ltr${tot.profit < 0 ? ' acp-down' : ''}`}>{pct(m)}</b>
+          <small>{tot.orders > 0 ? L('kpi.marginSub', { v: da(Math.round(tot.profit / tot.orders)) }) : L('kpi.marginNone')}</small>
+        </div>
+      </div>
+
+      <section className="pp-card pm-card acp-card">
+        <div className="pp-head pm-head acp-head">
+          <h2>
+            {title}
+            <Help text={L('help')} label={title} />
+          </h2>
+          {month === max && <span className="acx-live">{t('agency.caisse.live')}</span>}
+          <span className="pp-grow" />
+          <div className="pp-tabs acp-tabs" role="tablist" aria-label={L('by')}>
+            {TABS.map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+                {L(`tab.${k}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {!rows.length ? (
+          <p className="pp-empty">{L('empty')}</p>
+        ) : (
+          <>
+            <div className="pm-scroll">
+              <table className="pm-table acp-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{L(`col.${tab}`)}</th>
+                    <th scope="col" className="num">{L('col.orders')}</th>
+                    {cols.map((k) => (
+                      <th key={k} scope="col" className="num">
+                        {head(k)}
+                      </th>
+                    ))}
+                    <th scope="col" className="num acp-sep">{L('col.pay')}</th>
+                    <th scope="col" className="num">{L('col.price')}</th>
+                    <th scope="col" className="num">{L('col.profit')}</th>
+                    <th scope="col" className="num">{L('col.margin')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.key} className={r.kind === 'person' || r.kind === 'team' || r.kind === 'product' || r.kind === 'seller' ? undefined : 'acp-other'}>
+                      <th scope="row">
+                        <span className="acp-name">{name(r)}</span>
+                        {sub(r) && <small>{sub(r)}</small>}
+                      </th>
+                      <td className={`num${r.orders ? '' : ' zero'}`}>{r.orders ? n(r.orders) : '—'}</td>
+                      {cols.map((k) => (
+                        <td key={k} className={`num${r[k] ? '' : ' zero'}`}>
+                          <span className="ltr">{r[k] ? da(r[k]) : '—'}</span>
+                        </td>
+                      ))}
+                      <td className="num pm-tot acp-sep">
+                        <b className="ltr">{da(r.pay)}</b>
+                        {r.upsell > 0 && <small>{t('paie.month.upsellIn', { v: da(r.upsell) })}</small>}
+                      </td>
+                      <td className={`num${r.price ? '' : ' zero'}`}>
+                        <span className="ltr">{r.price ? da(r.price) : '—'}</span>
+                      </td>
+                      <td className={`num acp-p${tone(r.profit)}`}>
+                        <b className="ltr">{r.profit > 0 ? '+' : ''}{da(r.profit)}</b>
+                      </td>
+                      <td className={`num${marginOf(r) === null ? ' zero' : r.profit < 0 ? ' acp-down' : ''}`}>
+                        <span className="ltr">{pct(marginOf(r))}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                {rows.length > 1 && (
+                  <tfoot>
+                    <tr>
+                      <th scope="row">{t('paie.month.col.all')}</th>
+                      <td className="num">{n(tot.orders)}</td>
+                      {cols.map((k) => (
+                        <td key={k} className="num">
+                          <span className="ltr">{da(tot[k])}</span>
+                        </td>
+                      ))}
+                      <td className="num pm-tot acp-sep">
+                        <b className="ltr">{da(tot.pay)}</b>
+                      </td>
+                      <td className="num">
+                        <span className="ltr">{da(tot.price)}</span>
+                      </td>
+                      <td className={`num acp-p${tone(tot.profit)}`}>
+                        <b className="ltr">{tot.profit > 0 ? '+' : ''}{da(tot.profit)}</b>
+                      </td>
+                      <td className={`num${tot.profit < 0 ? ' acp-down' : ''}`}>
+                        <span className="ltr">{pct(m)}</span>
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+
+            {/* phones: one card per line, the profit first, then the money and only the pay parts it has */}
+            <ul className="pm-cards acp-cards">
+              {rows.map((r) => (
+                <li key={r.key} className={r.kind === 'person' || r.kind === 'team' || r.kind === 'product' || r.kind === 'seller' ? undefined : 'acp-other'}>
+                  <div className="pm-c-top">
+                    <span className="acp-name">{name(r)}</span>
+                    <b className={`ltr${tone(r.profit)}`}>{r.profit > 0 ? '+' : ''}{da(r.profit)}</b>
+                  </div>
+                  {sub(r) && <small>{sub(r)}</small>}
+                  <div className="pm-c-parts">
+                    <span className="pm-part">
+                      <span>{L('col.price')}</span>
+                      <b className="ltr">{da(r.price)}</b>
+                    </span>
+                    <span className="pm-part">
+                      <span>{L('col.pay')}</span>
+                      <b className="ltr">{da(r.pay)}</b>
+                    </span>
+                    {marginOf(r) !== null && (
+                      <span className="pm-part">
+                        <span>{L('col.margin')}</span>
+                        <b className="ltr">{pct(marginOf(r))}</b>
+                      </span>
+                    )}
+                    {r.orders > 0 && (
+                      <span className="pm-part">
+                        <span>{L('col.orders')}</span>
+                        <b className="ltr">{n(r.orders)}</b>
+                      </span>
+                    )}
+                    {cols
+                      .filter((k) => r[k] !== 0)
+                      .map((k) => (
+                        <span key={k} className="pm-part">
+                          <span>{t(`paie.month.col.${k}`)}</span>
+                          <b className="ltr">{da(r[k])}</b>
+                        </span>
+                      ))}
+                  </div>
+                </li>
+              ))}
+              {rows.length > 1 && (
+                <li className="acp-total">
+                  <div className="pm-c-top">
+                    <span className="acp-name">{t('paie.month.col.all')}</span>
+                    <b className={`ltr${tone(tot.profit)}`}>{tot.profit > 0 ? '+' : ''}{da(tot.profit)}</b>
+                  </div>
+                </li>
+              )}
+            </ul>
+          </>
+        )}
+
+        <div className="acp-notes">
+          <p>{L('note')}</p>
+          {chefRed && (
+            <p className="warn">
+              {L('chefRed')}{' '}
+              <button type="button" className="pp-link" onClick={() => setTab('teams')}>
+                {L('seeTeams')}
+              </button>
+            </p>
+          )}
+        </div>
+        <p className="pp-muted pm-foot">{L(month === max ? 'footRunning' : 'foot')}</p>
+      </section>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- a chef d'équipe: his gains and his team's fees
+
+type By = 'seller' | 'product' | 'agent' | 'team';
+const BY: By[] = ['seller', 'product', 'agent', 'team'];
+
+function ChefView({ c, month, max, setMonth, f, setF }: { c: Chef; month: string; max: string; setMonth: (m: string) => void; f: Filter; setF: (f: Filter) => void }) {
+  const { t } = useTranslation();
+  const L = (k: string) => t(`agency.caisse.${k}`);
+  const [by, setBy] = useState<By>('seller');
   return (
     <section className="card agx-money">
       <div className="card-head">
         {month === max && <span className="acx-live">{L('live')}</span>}
         <MonthPicker value={month} max={max} onChange={setMonth} />
       </div>
-      {q.error ? <ErrorBox error={q.error} onRetry={() => q.refetch()} /> : !c ? <Loading /> : (
-        <>
-          <Cards c={c} />
-          {!c.admin && <p className="muted small">{L('chefNote')}</p>}
-          <Filters c={c} f={f} setF={setF} />
-          <div className="acx-by" role="tablist">
-            {BY.filter((k) => c.admin || k !== 'team' || c.choices.teams.length > 1).map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={by === k} className={`chip${by === k ? ' on' : ''}`} onClick={() => setBy(k)}>
-                {L(`by.${k}`)}
-              </button>
-            ))}
-          </div>
-          <Lines c={c} by={by} />
-        </>
-      )}
-    </section>
-  );
-}
-
-function Cards({ c }: { c: Caisse }) {
-  const { t } = useTranslation();
-  const L = (k: string) => t(`agency.caisse.${k}`);
-  if (!c.admin)
-    return (
       <Kpis>
         <KpiBox icon="wallet" label={L('myGains')} value={da(c.myGains)} href="#/gains" />
         <KpiBox icon="users" label={L('teamFees')} value={da(c.totals.fees)} sub={c.totals.salaries ? `${L('fixedSalary')} : ${da(c.totals.salaries)}` : undefined} />
       </Kpis>
-    );
-  return (
-    <Kpis>
-      <KpiBox icon="receipt" label={L('price')} value={da(c.totals.price)} sub={c.totals.sellerFixed ? `${L('fixedSeller')} : ${da(c.totals.sellerFixed)}` : undefined} />
-      <KpiBox icon="users" label={L('fees')} value={da(c.totals.fees)} sub={c.totals.salaries ? `${L('fixedSalary')} : ${da(c.totals.salaries)}` : undefined} />
-      <KpiBox icon="coins" className={`acx-profit${c.totals.profit < 0 ? ' acx-neg' : ''}`} label={L('profit')} value={da(c.totals.profit)} />
-    </Kpis>
+      <p className="muted small">{L('chefNote')}</p>
+      <ChefFilters c={c} f={f} setF={setF} />
+      <div className="acx-by" role="tablist">
+        {BY.filter((k) => k !== 'team' || c.choices.teams.length > 1).map((k) => (
+          <button key={k} type="button" role="tab" aria-selected={by === k} className={`chip${by === k ? ' on' : ''}`} onClick={() => setBy(k)}>
+            {L(`by.${k}`)}
+          </button>
+        ))}
+      </div>
+      <ChefLines c={c} by={by} />
+    </section>
   );
 }
 
-function Filters({ c, f, setF }: { c: Caisse; f: { sellerId?: number; product?: string; agentId?: number; teamId?: string }; setF: (v: typeof f) => void }) {
+function ChefFilters({ c, f, setF }: { c: Chef; f: Filter; setF: (v: Filter) => void }) {
   const { t } = useTranslation();
   const L = (k: string) => t(`agency.caisse.${k}`);
   const any = !!(f.sellerId || f.product || f.agentId || f.teamId);
@@ -126,16 +399,15 @@ function Filters({ c, f, setF }: { c: Caisse; f: { sellerId?: number; product?: 
   );
   return (
     <div className="acx-filters">
-      {c.admin && c.choices.sellers.length > 1 && sel(L('seller'), f.sellerId ? String(f.sellerId) : '', c.choices.sellers.map((s) => ({ v: String(s.id), l: s.name })), (v) => setF({ ...f, sellerId: v ? Number(v) : undefined }))}
       {sel(L('product'), f.product ?? '', c.choices.products.map((p) => ({ v: p.key, l: p.sub ? `${p.name} · ${p.sub}` : p.name })), (v) => setF({ ...f, product: v || undefined }))}
       {sel(L('agent'), f.agentId ? String(f.agentId) : '', c.choices.agents.map((a) => ({ v: String(a.id), l: a.name })), (v) => setF({ ...f, agentId: v ? Number(v) : undefined }))}
-      {c.choices.teams.length > 0 && sel(L('team'), f.teamId ?? '', [...c.choices.teams.map((x) => ({ v: x.id, l: x.name })), ...(c.admin ? [{ v: 'none', l: t('agency.caisse.by.team') + ' : —' }] : [])], (v) => setF({ ...f, teamId: v || undefined }))}
+      {c.choices.teams.length > 0 && sel(L('team'), f.teamId ?? '', c.choices.teams.map((x) => ({ v: x.id, l: x.name })), (v) => setF({ ...f, teamId: v || undefined }))}
       {any && <button type="button" className="btn small" onClick={() => setF({})}>{L('clear')}</button>}
     </div>
   );
 }
 
-function Lines({ c, by }: { c: Caisse; by: By }) {
+function ChefLines({ c, by }: { c: Chef; by: By }) {
   const { t } = useTranslation();
   const L = (k: string) => t(`agency.caisse.${k}`);
   const rows = c.by[by];
@@ -145,11 +417,9 @@ function Lines({ c, by }: { c: Caisse; by: By }) {
       <table className="tbl agx-st-tbl agx-money-tbl acx-tbl">
         <thead>
           <tr>
-            <th>{L(`col.name`)}</th>
+            <th>{L('col.name')}</th>
             <th className="num">{L('col.orders')}</th>
-            {c.admin && <th className="num">{L('col.price')}</th>}
             <th className="num">{L('col.fees')}</th>
-            {c.admin && <th className="num">{L('col.profit')}</th>}
           </tr>
         </thead>
         <tbody>
@@ -160,13 +430,7 @@ function Lines({ c, by }: { c: Caisse; by: By }) {
                 {r.sub && <small className="muted"> · {r.sub}</small>}
               </td>
               <td className="num" data-l={L('col.orders')}>{n(r.orders)}</td>
-              {c.admin && <td className="num" data-l={L('col.price')}>{da(r.price)}</td>}
               <td className="num acx-fee" data-l={L('col.fees')}>{da(r.fees)}</td>
-              {c.admin && (
-                <td className="num" data-l={L('col.profit')}>
-                  <b className={r.profit < 0 ? 'agx-neg' : 'acx-pos'}>{da(r.profit)}</b>
-                </td>
-              )}
             </tr>
           ))}
         </tbody>

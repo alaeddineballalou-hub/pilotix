@@ -298,6 +298,16 @@ export interface PayRow {
   store?: string | null;
 }
 
+/**
+ * Paie › Mois's columns (the owner, 10 Dec 2026): a pay row goes in its job's column — his own confirmations, his team's
+ * part (a chef: « Son équipe »), the suivi, the other jobs — or, a monthly line, the salary or a Directeur's share of
+ * the profit. The agency's Caisse cuts its costs the same way (agencycaisse.ts).
+ */
+export type PayPart = 'confirmation' | 'equipe' | 'suivi' | 'autres' | 'salaire' | 'part';
+export const PAY_PARTS: readonly PayPart[] = ['confirmation', 'equipe', 'suivi', 'autres', 'salaire', 'part'];
+export const payPartOf = (r: Pick<PayRow, 'kind' | 'task'>): PayPart =>
+  r.kind === 'salary' ? 'salaire' : r.kind === 'profit' ? 'part' : r.task === 'confirmation' ? 'confirmation' : r.task === 'superviseur' ? 'equipe' : r.task === 'suivi' ? 'suivi' : 'autres';
+
 const ITEMS = `(SELECT jsonb_agg(jsonb_build_object('p', i.product_id, 'v', i.variant_id, 'q', i.qty, 'u', i.unit_price, 'n', p.name) ORDER BY i.id)
    FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id) AS items`;
 
@@ -1359,7 +1369,6 @@ export const payProcs = {
       const inTeam = (id: number) => !i.teamId || (i.teamId === 'none' ? !teamOf.has(id) : teamOf.get(id) === i.teamId);
       const shown = everyone.filter((p) => inTeam(p.id) && (!i.personId || p.id === i.personId));
       const terms = await termsOf(ctx.db, shown.map((p) => p.id));
-      const OTHER = new Set<PayTask>(['depot', 'sav', 'reclamation', 'directeur', 'client_manager'] as PayTask[]);
       type MonthRow = { id: number; name: string; teamId: string | null; team: string | null; lead: boolean; orders: number; confirmation: number; equipe: number; suivi: number; autres: number; salaire: number; part: number; upsell: number; total: number };
       const people: MonthRow[] = [];
       // the orders that paid someone this month, each once (an order pays its agent, his chef and its suivi)
@@ -1372,13 +1381,8 @@ export const payProcs = {
         const sum = { confirmation: 0, equipe: 0, suivi: 0, autres: 0, salaire: 0, part: 0, upsell: 0 };
         const orders = new Set<string>();
         for (const r of rows) {
-          if (r.kind === 'salary') sum.salaire += r.amount;
-          else if (r.kind === 'profit') sum.part += r.amount;
-          else {
-            if (r.task === 'confirmation') sum.confirmation += r.amount;
-            else if (r.task === 'superviseur') sum.equipe += r.amount;
-            else if (r.task === 'suivi') sum.suivi += r.amount;
-            else if (OTHER.has(r.task)) sum.autres += r.amount;
+          sum[payPartOf(r)] += r.amount;
+          if (r.kind !== 'salary' && r.kind !== 'profit') {
             // (a delivery taken back takes its upsell back too: its line is negative)
             sum.upsell += r.upsell;
             if (r.kind === 'order') {

@@ -27,3 +27,61 @@ html[data-theme] .acx .kpi.acx-profit, html[data-skin][data-theme] .acx .kpi.acx
   .acx-by { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .acx-by .chip { justify-content: center; }
 }
+
+/* ---------- the admin's and the Directeur's Caisse (design 1 « Comme la Paie », 12 Dec 2026): Paie's month table
+   (paie.css: .pp, .pm-*) with the money it brings — Prix vendeurs, Profit, Marge. */
+.acp { transition: opacity .15s; }
+.acp.is-loading { opacity: .55; }
+.acp .pp-sum.acp-sum { grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: hidden; }
+.acp-profit { background: var(--c-ok-tint, #E3F5EA); }
+.acp .acp-profit > span, .acp .acp-profit > small, .acp .acp-profit > b { color: var(--c-ok-ink, #137A3B); }
+.acp-profit.neg { background: var(--c-bad-tint, #FCE7E5); }
+.acp .acp-profit.neg > span, .acp .acp-profit.neg > small, .acp .acp-profit.neg > b { color: var(--c-bad-ink, #B42318); }
+.acp-head { align-items: center; row-gap: 10px; }
+.acp .pp-head > .pp-tabs.acp-tabs { flex-direction: row; gap: 4px; box-shadow: none; background: var(--bg); padding: 4px; }
+.acp .pp-tabs.acp-tabs button { height: 36px; font-size: 14px; }
+.acp-name { font-weight: 500; font-size: 15px; }
+.acp-table th.acp-sep, .acp-table td.acp-sep { border-inline-start: 1px solid var(--pp-rule); }
+.acp-table .acp-p b { font-weight: 700; }
+.acp .acp-up { color: var(--c-ok-ink, #137A3B); }
+.acp .acp-down { color: var(--c-bad-ink, #B42318); }
+.acp-table tr.acp-other > * { background: color-mix(in srgb, var(--sky-soft) 60%, transparent); }
+.acp-table tr.acp-other .acp-name { font-weight: 400; color: var(--muted); }
+.acp-notes { display: flex; flex-wrap: wrap; gap: 10px; }
+.acp-notes p { flex: 1 1 320px; margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--bg); font-size: 13.5px; line-height: 1.45; color: var(--ink); }
+.acp-notes p.warn { background: var(--c-warn-tint, #FFF2DA); color: var(--c-warn-ink, #8A5A00); }
+.acp-notes .pp-link { font-size: 13.5px; }
+.acp-cards li.acp-other .acp-name { color: var(--muted); font-weight: 400; }
+.acp-cards li.acp-total { border-top: 2px solid var(--ink) !important; }
+.acp-cards li.acp-total .acp-name { font-weight: 700; }
+@media (max-width: 760px) {
+  /* 2 × 2: a line between the two columns, and between the two rows */
+  .acp .pp-sum.acp-sum { grid-template-columns: 1fr 1fr; }
+  .acp .pp-sum.acp-sum .pp-cell { border: 0; }
+  .acp .pp-sum.acp-sum .pp-cell:nth-child(2n) { border-inline-start: 1px solid var(--pp-rule); }
+  .acp .pp-sum.acp-sum .pp-cell:nth-child(n + 3) { border-top: 1px solid var(--pp-rule); }
+  .acp-head h2 { flex: 1 1 100%; }
+  /* the 4 tabs side by side, each as wide as its word, none cut (Paie's phone tabs scroll under a fade); a small
+     phone: 2 × 2 (below) */
+  .acp .pp-head > .pp-tabs.acp-tabs { flex: 1 1 100%; display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 2px; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+  .acp .pp-head > .pp-tabs.acp-tabs button { min-width: 0; padding: 0 6px; font-size: 13px; }
+}
+/* a narrow card (a tablet, a small laptop): the phone's cards (paie.css), so Profit and Marge never hide past the
+   right edge of a table that scrolls */
+.acp-card { container-type: inline-size; }
+@container (max-width: 899px) {
+  .acp-card .pm-scroll { display: none; }
+  .acp-card .pm-cards { display: flex; flex-direction: column; }
+  .acp-card .pm-cards li { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; }
+  .acp-card .pm-cards li + li { border-top: 1px solid var(--pp-rule); }
+  .acp-card .pm-c-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .acp-card .pm-c-top b { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .acp-card .pm-cards small { font-size: 12.5px; color: var(--muted); }
+  .acp-card .pm-c-parts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .acp-card .pm-part { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--sky-soft); font-size: 12.5px; color: var(--muted); }
+  .acp-card .pm-part b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+}
+/* a small phone (360–375 px): the 4 tabs on 2 lines, whole words */
+@container (max-width: 311px) {
+  .acp .pp-head > .pp-tabs.acp-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

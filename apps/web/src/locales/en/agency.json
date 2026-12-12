@@ -791,12 +791,8 @@
     "tabCaisse": "Cash",
     "tabTarifs": "Rates",
     "live": "Live",
-    "price": "Price (sellers pay)",
-    "fees": "Fees (agents)",
-    "profit": "Profit",
     "teamFees": "My team’s fees",
     "myGains": "My earnings",
-    "orders": "Orders",
     "by": {
       "seller": "By seller",
       "product": "By product",
@@ -806,15 +802,10 @@
     "col": {
       "name": "Name",
       "orders": "Orders",
-      "price": "Price",
-      "fees": "Fees",
-      "profit": "Profit"
+      "fees": "Fees"
     },
-    "fixedSeller": "Sellers’ fixed (monthly, bonuses)",
     "fixedSalary": "Fixed salaries",
     "all": "All",
-    "filters": "Filters",
-    "seller": "Seller",
     "product": "Product",
     "agent": "Agent",
     "team": "Team",
@@ -823,7 +814,59 @@
     "tarifsText": "Step 2: seller prices and agent fees in one place. For now they are here:",
     "tarifsSellers": "Seller prices",
     "tarifsAgents": "Agent fees",
-    "clear": "Clear"
+    "clear": "Clear",
+    "p": {
+      "filters": "Cash filters",
+      "seller": "Seller",
+      "allSellers": "All sellers",
+      "kpi": {
+        "price": "Seller prices",
+        "priceSub_one": "what the sellers pay · {{count}} order",
+        "priceSub_other": "what the sellers pay · {{count}} orders",
+        "pay": "Team cost",
+        "paySub": "the month’s pay, salaries included",
+        "profit": "Profit",
+        "profitSub": "price − cost",
+        "margin": "Margin",
+        "marginSub": "{{v}} profit per order",
+        "marginNone": "no paid order yet"
+      },
+      "title": "{{m}} · what each one costs and brings",
+      "help": "The same figures as Pay (what each person earned this month, per job), plus what the sellers pay for the orders they brought. An order’s price goes to the agency agent who confirmed it, else to its follow-up agent. Profit = price − cost. Margin = profit ÷ price.",
+      "by": "View by",
+      "tab": {
+        "people": "People",
+        "teams": "Teams",
+        "products": "Products",
+        "sellers": "Sellers"
+      },
+      "col": {
+        "people": "Person",
+        "teams": "Team",
+        "products": "Product",
+        "sellers": "Seller",
+        "orders": "Orders",
+        "pay": "Cost",
+        "price": "Seller prices",
+        "profit": "Profit",
+        "margin": "Margin"
+      },
+      "row": {
+        "fixed": "Sellers’ fixed",
+        "fixedSub": "monthly, bonuses: tied to no order",
+        "noAgent": "No agency agent",
+        "noAgentSub": "orders with no agency agent on them",
+        "salaries": "Salaries and profit share",
+        "salariesProduct": "tied to no product",
+        "salariesSeller": "tied to no seller"
+      },
+      "empty": "Nothing this month with these filters.",
+      "note": "The same columns as Pay, plus Seller prices (what the sellers pay), Profit (price − cost) and Margin (profit ÷ price).",
+      "chefRed": "A team leader shows in red: his salary and his team’s share are his cost, but the price of his team’s orders counts on each agent’s line. His real result is his team’s.",
+      "seeTeams": "See « Teams »",
+      "foot": "From the 1st to the last day of the month, Algiers time.",
+      "footRunning": "From the 1st of the month until now, Algiers time: the figures move until the month ends."
+    }
   },
   "jobs": {
     "title": "Your agency’s roles",

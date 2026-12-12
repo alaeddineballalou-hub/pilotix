@@ -131,7 +131,7 @@ test('agency profit: the Directeur gets 30 % of the net profit (sellers paid −
     const yacine = money.agents.find((a: any) => a.name === 'Yacine');
     assert.deepEqual([yacine.salary, yacine.commissions, yacine.orders], [89_000, 0, 0]);
     const caisse = await rpc(chief, 'agency.caisse', { month: '2026-11' });
-    assert.equal(caisse.totals.salaries, 189_000, 'the two salaries and his share');
+    assert.deepEqual([caisse.totals.salaire, caisse.totals.part, caisse.totals.pay], [150_000, 39_000, 189_000], 'the two salaries and his share');
     assert.ok(!JSON.stringify(caisse).includes('2026-10'), 'no line named after a month');
 
     // once his pay holding October's share (1 Nov) is paid, October's charges are locked; November's are not
