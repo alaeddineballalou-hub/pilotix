@@ -586,6 +586,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
                   </button>
                 </div>
                 {otherFee && <input className="pxv-in ltr" type="number" inputMode="numeric" min={0} step={50} value={feeNow} autoFocus onChange={(e) => setFee(Math.max(0, Number(e.target.value) || 0))} />}
+                <p className="pxv-help">{feeNow === tariff ? t(`sav.ex.feeFrom.${info.data?.feeFrom ?? 'sav'}`) : t('sav.ex.feeChanged', { v: da(tariff) })}</p>
               </section>
             )}
             <section className="pxs-sec">

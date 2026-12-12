@@ -6,9 +6,10 @@ import type { Order, Page, SavMissingLine } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { AppError, bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
-import { addEvent, createOrder, deliveredReport, getOrder, OrderNoteInput, saveOrderNote } from './orders';
+import { addEvent, createOrder, deliveredReport, getOrder, lineGrids, OrderNoteInput, saveOrderNote } from './orders';
 import { agencyLead, agencyOf, ownRowSql, ownTicketSql } from './agencyscope';
-import { savFee } from '../settings';
+import { clientFee, getSetting } from '../settings';
+import { effectiveGrid } from '../newwilayas';
 import { tellAgency, tellDelegated } from './agencybell';
 import { settleTickets } from './tickets';
 import { can } from './rights';
@@ -717,6 +718,32 @@ export async function savStats(ctx: Ctx, from: string, to: string) {
   };
 }
 
+/** Where the delivery price an SAV parcel suggests comes from (savParcelFee). */
+export type SavFeeFrom = 'sav' | 'product' | 'basic' | 'none';
+
+/**
+ * What the customer pays for an SAV parcel, pre-filled and editable (the owner, 12 Dec 2026: « SAV depend on the
+ * product in prix de livraison but if no price use basic »): the SAV tariff of the wilaya when the boutique gave one
+ * (SAV › Réglages › Prix d’un échange), else the delivery price of the order's products in Prix de livraison (a size's
+ * own grid, else its product's; the highest of them, as for an order), else the basic grid's. A grid without a price
+ * for the wilaya counts as none; a wilaya whose SAV tariff is 0 at home and 0 at the stop desk has none (SAV ›
+ * Réglages counts it so).
+ */
+export async function savParcelFee(db: Db, order: Pick<Order, 'wilayaId' | 'isStopdesk' | 'items'>): Promise<{ fee: number; from: SavFeeFrom }> {
+  const sav = effectiveGrid(await getSetting(db, 'savFees'))[String(order.wilayaId)];
+  if (sav && (num(sav.home) || num(sav.desk))) return { fee: num(order.isStopdesk ? sav.desk : sav.home), from: 'sav' };
+  const lines = (order.items ?? []).filter((i) => i.productId);
+  const grids = lines.length ? await lineGrids(db, lines.map((i) => ({ productId: i.productId, variantId: i.variantId ?? null }))) : [null];
+  const basic = await clientFee(db, order.wilayaId, order.isStopdesk, null);
+  let best: { fee: number; from: SavFeeFrom } | null = null;
+  for (const g of new Set(grids)) {
+    const own = g ? await clientFee(db, order.wilayaId, order.isStopdesk, g) : null;
+    const c = own !== null ? { fee: num(own), from: 'product' as const } : basic !== null ? { fee: num(basic), from: 'basic' as const } : null;
+    if (c && (!best || c.fee > best.fee)) best = c;
+  }
+  return best ?? { fee: 0, from: 'none' };
+}
+
 /** sav.create: a new ticket (and, for « Pièce ou article manquant », its parcel to the depot at once). */
 async function createTicket(ctx: Ctx, i: z.infer<typeof CreateInput>) {
   const me = ctx.session.profile.id;
@@ -732,7 +759,7 @@ async function createTicket(ctx: Ctx, i: z.infer<typeof CreateInput>) {
     const agency = numOrNull(order?.agency);
     if (actorAgency !== null && (agency !== actorAgency || !ctx.session.roles.includes('sav'))) throw forbidden('Cette commande n’est pas confiée à votre agence pour le SAV');
     let missing: SavMissingLine[] | null = null;
-    let where: { wilayaId: number; isStopdesk: boolean } | null = null;
+    let where: { wilayaId: number; isStopdesk: boolean; fee: number } | null = null;
     if (i.orderId) {
       const o = await getOrder(ctx, i.orderId, tx, 'sav');
       name = o.customerName;
@@ -748,7 +775,7 @@ async function createTicket(ctx: Ctx, i: z.infer<typeof CreateInput>) {
         // the same missing parts of the same order, still open: already done (a retry, a second agent on the call)
         const same = (await tx.query(`SELECT ref FROM complaints WHERE order_id = $1 AND type = 'missing' AND status IN ('open', 'progress') AND missing = $2::jsonb ORDER BY id DESC LIMIT 1`, [i.orderId, JSON.stringify(missing)]))[0];
         if (same) throw new AppError('conflict', `Déjà fait : ${same.ref} est ouvert pour ce même manquant de ${o.ref}. Ouvrez-le.`);
-        where = { wilayaId: o.wilayaId, isStopdesk: o.isStopdesk };
+        where = { wilayaId: o.wilayaId, isStopdesk: o.isStopdesk, fee: (await savParcelFee(tx, o)).fee };
         notes.push({ at: nowIso, userId: me, text: `Ce qui manque : ${missingText(missing)}` });
       }
     }
@@ -785,7 +812,7 @@ async function createTicket(ctx: Ctx, i: z.infer<typeof CreateInput>) {
       exchangeError = 'votre rôle n’a pas le droit « Échange → dépôt » (Utilisateurs › Rôles) : un responsable l’envoie depuis le ticket';
       await pushNote(ctx.db, created.id, { at: new Date(ctx.now()).toISOString(), userId: me, text: `Pas parti au dépôt : ${exchangeError}` });
     } else try {
-      const fee = i.deliveryFee ?? (await savFee(ctx.db, created.where.wilayaId, created.where.isStopdesk)) ?? 0;
+      const fee = i.deliveryFee ?? created.where.fee;
       const lines = created.missing.map((m) => (m.whole !== null ? { itemId: m.itemId, qty: m.whole, whole: true } : { itemId: m.itemId, qty: 1, parts: m.parts }));
       await createExchange(ctx, { id: created.id, kind: 'parts', lines, parts: [], deliveryFee: fee, note: null });
     } catch (e: any) {
@@ -812,15 +839,15 @@ export const savProcs = {
       ticket: t,
       order,
       exchange,
-      /** SAV tariff for the customer's wilaya (pre-filled on the exchange, editable) */
-      suggestedFee: order ? (await savFee(ctx.db, order.wilayaId, order.isStopdesk)) ?? 0 : 0,
+      /** what the customer pays for the exchange (pre-filled, editable) and where it comes from (savParcelFee) */
+      ...(order ? await savParcelFee(ctx.db, order).then((f) => ({ suggestedFee: f.fee, feeFrom: f.from })) : { suggestedFee: 0, feeFrom: 'none' as SavFeeFrom }),
       parts,
     };
   }),
 
   /**
    * A new « Pièce ou article manquant » ticket: the parts list of each product of the order (Produits › Pièces), to pick
-   * the missing parts from, and the SAV delivery price of its wilaya (what the customer pays, pre-filled, editable).
+   * the missing parts from, and what the customer pays for its parcel (savParcelFee: pre-filled, editable).
    */
   'sav.orderInfo': proc([...SAV_ROLES], z.object({ orderId: id }), async (ctx, { orderId }) => {
     const agency = agencyOf(ctx);
@@ -829,7 +856,8 @@ export const savProcs = {
       if (!r || numOrNull(r.agency) !== agency || !ctx.session.roles.includes('sav')) throw forbidden('Cette commande n’est pas confiée à votre agence pour le SAV');
     }
     const order = await getOrder(ctx, orderId, ctx.db, 'sav');
-    return { parts: await partsOf(ctx.db, order), suggestedFee: (await savFee(ctx.db, order.wilayaId, order.isStopdesk)) ?? 0 };
+    const f = await savParcelFee(ctx.db, order);
+    return { parts: await partsOf(ctx.db, order), suggestedFee: f.fee, feeFrom: f.from };
   }),
 
   /** Products and variants to pick a replacement from. */

@@ -156,7 +156,13 @@
     "submit": "Create the exchange → depot",
     "done": "Exchange {{ref}} sent to the depot: To prepare",
     "feeTariff": "SAV price for this wilaya (editable)",
-    "feeChanged": "SAV price for this wilaya: {{v}}"
+    "feeChanged": "Suggested price: {{v}}",
+    "feeFrom": {
+      "sav": "SAV price for this wilaya (editable)",
+      "product": "Delivery price of the product (editable)",
+      "basic": "Basic delivery price (editable)",
+      "none": "No price for this wilaya: type it"
+    }
   },
   "tag": "Ticket {{ref}}",
   "st": {
