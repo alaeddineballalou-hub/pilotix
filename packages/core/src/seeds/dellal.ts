@@ -146,6 +146,19 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
     // follow_ups = 5: every follow-up of this demo chat is counted as sent, so the follow-up job never writes to it
     if (c.adDays) await db.query('UPDATE conversations SET ad_window_until = $2, follow_ups = 5, followed_up = true WHERE id = $1', [cid, iso(c.at + c.adDays * 86_400_000)]);
   }
+  // Meta's « human agent » tag (App Review, owner's yes 12 Dec 2026): the customer wrote 30 hours ago, a person of the
+  // team answered 2 hours ago, after Meta's 24 hours; the answer says under it that it went with the tag
+  const asked = now - 30 * 3_600_000;
+  const answered = now - 2 * 3_600_000;
+  const reply = 'Désolée pour l’attente : votre commande est prête, elle part demain matin ✅';
+  const h = await db.query(
+    `INSERT INTO conversations (channel, external_id, customer_name, mode, assigned_to, last_message_at, last_customer_at, last_preview, unread, created_at)
+     VALUES ('messenger', 'psid-demo-human', 'Mehdi Z.', 'human', $1, $2, $3, $4, 0, $3) RETURNING id`,
+    [users.suivi ?? null, iso(answered), iso(asked), reply],
+  );
+  const hid = num(h[0].id);
+  await db.query('INSERT INTO conv_messages (conversation_id, role, body, created_at) VALUES ($1, $2, $3, $4)', [hid, 'customer', 'Salam, la chaise haute grise mazal kayna ? Nsajjel liya wa7da', iso(asked)]);
+  await db.query('INSERT INTO conv_messages (conversation_id, role, body, user_id, meta, created_at) VALUES ($1, $2, $3, $4, $5, $6)', [hid, 'staff', reply, users.suivi ?? null, JSON.stringify({ tag: 'HUMAN_AGENT' }), iso(answered)]);
 }
 
 /**
