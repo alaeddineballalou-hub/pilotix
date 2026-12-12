@@ -356,3 +356,17 @@ The next run applies it.
   page.
 - Options: A) you open a Claude chat after 22:00 and say « push S-15e4 » (recommended)  B) not now: keep it on its branch
 - Answer: pushed now (the owner in chat, 12 Dec 2026 14:40: « Now »), by a cloud chat after rebasing and rerunning the checks.
+
+### D30 — Too many orders from one address: answer « 429 » or keep the same silent answer?
+- Status: open
+- Holds: S-04b
+- Why it needs you: the plan (S-04) says « above the limit → 429 », but today the landing pages answer a flood with the
+  usual « merci » and save nothing, on purpose, so a fraudster cannot tell he was stopped. Only you choose what a
+  blocked visitor sees.
+- In simple words: when one address (or one phone number) sends too many orders in 10 minutes, Pilotix already stops
+  saving them. The question is what that visitor sees. A) the same « merci » as always (a fraudster learns nothing; a
+  real customer who somehow reached the limit also thinks it worked). B) an error « trop de commandes, réessayez plus
+  tard » (honest, but a fraudster learns the limit and stays just under it). Nothing changes for normal customers
+  either way: the limit (30 orders in 10 minutes from one address) is far above what a real customer sends.
+- Options: A) keep the same silent answer, nothing saved (recommended)  B) answer 429 with « réessayez plus tard »
+- Answer:
