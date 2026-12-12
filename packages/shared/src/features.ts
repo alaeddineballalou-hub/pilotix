@@ -220,6 +220,8 @@ export const JOB_FEATURES = {
   'noanswer-sweep': null,
   // Pilot AI, every night (`pilotNight`, started before the gate): the shops it reads must have Pilot AI › Messages
   'pilot-ai-night': 'pilotai/messages',
+  // call recording: the recordings older than 30 days deleted, every hour, in every shop and agency (callrec.ts)
+  'callrec-purge': null,
 } as const satisfies Readonly<Record<string, string | null>>;
 
 /** The feature a job needs (null = none; undefined = a job that runs for no shop). */

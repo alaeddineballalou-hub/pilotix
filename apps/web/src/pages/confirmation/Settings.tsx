@@ -19,7 +19,7 @@ import { CustomerMessagesCard } from '../admin/CustomerMessages';
 import { NotificationsCfg } from '../admin/Notifications';
 import { CaseSwitches, CONF_KINDS, useCasesOn } from '../notify/CaseSwitches';
 import { Automations } from '../notify/Automations';
-import { phoneSummary, PhoneChecks, usePhoneChecks } from './PhoneChecks';
+import { phoneSummary, PhoneChecks, usePhoneChecks, useRecState } from './PhoneChecks';
 
 /** Confirmation's notifications in the bell: a new order, a call-back, an order taken away, an order cancelled. */
 const CONF_NOTIFS = ['order', 'callback', 'taken', 'cancelled'] as const;
@@ -61,6 +61,8 @@ export function ConfSettings({ teamOnly = false }: { teamOnly?: boolean } = {}) 
   const inAgency = useInAgency();
   const recSee = !!session && (scope === null || (scope === 'all' && inAgency)) && (session.isAdmin || isChef(session) || !!session.profile.agencyLead);
   const rec = usePhoneChecks(recSee);
+  const recState = useRecState(recSee);
+  const recLine = [recState.data ? t(recState.data.on ? 'callrec.cfg.onShort' : 'callrec.cfg.offShort') : '', rec.data ? phoneSummary(t, rec.data.rows) : ''].filter(Boolean).join(' · ');
 
   return (
     <SettingsPage title={t('confirmation.cfg.title')}>
@@ -81,7 +83,7 @@ export function ConfSettings({ teamOnly = false }: { teamOnly?: boolean } = {}) 
         </Fold>
       )}
       {recSee && (
-        <Fold id="enreg" icon="phone" title={t('confirmation.cfg.rec.t')} desc={t('confirmation.cfg.rec.d')} state={rec.data ? phoneSummary(t, rec.data.rows) || null : null}>
+        <Fold id="enreg" icon="phone" title={t('confirmation.cfg.rec.t')} desc={t('confirmation.cfg.rec.d')} state={recLine || null}>
           <PhoneChecks />
         </Fold>
       )}

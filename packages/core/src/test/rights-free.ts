@@ -22,6 +22,9 @@ export const FREE_ACTIONS: readonly string[] = [
   // call recording, step 1 (11 Dec 2026): one's own phone check; the managers' list and « Demander le test » keep each
   // manager to the people he may see (callrec.ts › visible inside)
   'callrec.ask', 'callrec.mine', 'callrec.report', 'callrec.team',
+  // call recording, step 2 (11 Dec 2026): one's own calls with one's own clients (the app sends them); an order's
+  // recordings, listening and the card keep each chef to his team (callrec.ts › hearScope inside)
+  'callrec.clients', 'callrec.finish', 'callrec.forOrder', 'callrec.listen', 'callrec.part', 'callrec.start', 'callrec.state',
   'auto.alertMine', 'auto.pushTest',
   'boutiques.copy', 'boutiques.copyPreview', 'boutiques.list', 'boutiques.save',
   'caisse.list', 'caisse.mine', 'caisse.view',

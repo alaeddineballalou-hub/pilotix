@@ -657,10 +657,11 @@ export class CoreService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Shops whose scheduled work runs: not archived, not suspended (and not locked unless `evenLocked`). */
-  async jobShops(evenLocked = false, includeAgencies = false): Promise<ShopRef[]> {
+  async jobShops(evenLocked = false, includeAgencies = false, evenArchived = false): Promise<ShopRef[]> {
     const out: ShopRef[] = [];
     for (const s of await core.loadShops(this.t)) {
-      if (s.status === 'archived') continue;
+      // an archived shop: only the jobs that must still clean it (the call recordings' 30 days)
+      if (s.status === 'archived' && !evenArchived) continue;
       if (s.kind !== 'store' && !(includeAgencies && s.kind === 'agency')) continue;
       const ref = await this.shop({ id: s.id });
       if (!ref) continue;

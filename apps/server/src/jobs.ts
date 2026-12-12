@@ -131,6 +131,13 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     if (name === 'pilot-run') return call('pilot.run');
     if (name === 'assign-run') return call('assign.run');
     if (name === 'inbox-run') return call('inbox.run');
+    // call recording: the recordings older than 30 days leave the bucket and Pilotix (the owner, 11 Dec 2026)
+    if (name === 'callrec-purge') {
+      const r: any = await call('callrec.purge');
+      if (r?.removed) new Logger('Call recordings').log(`${tag} ${r.removed} recording(s) older than 30 days deleted`);
+      if (r?.left) new Logger('Call recordings').warn(`${tag} ${r.left} old recording(s) the bucket did not delete: tried again next hour`);
+      return r;
+    }
     if (name === 'coverage-refresh') return call('coverage.refresh');
     if (name === 'communes-guard') {
       const r: any = await call('communes.guard');
@@ -234,7 +241,10 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
         this.running.add(job.name);
         try {
           const f = jobFeature(job.name);
-          const shops = (await this.core.jobShops(false, job.name === 'inbox-run')).filter(
+          // the bell and the call recordings' cleaning run in the agencies' own spaces too
+          // (the call recordings' cleaning: a shop whose subscription stopped, or archived, too — its old calls must still go)
+          const purge = job.name === 'callrec-purge';
+          const shops = (await this.core.jobShops(purge, job.name === 'inbox-run' || purge, purge)).filter(
             // the demo shop only simulates: nothing to run in the background
             (ref) => !ref.shop.demo && f !== undefined && (!f || featureOn(ref.rules.features, f)),
           );
@@ -245,7 +255,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
           // several shops at once (JOB_SHOPS_PARALLEL); a sleeping shop (nobody, no order for weeks) is skipped
           await eachLimited(shops, config.jobShopsParallel, async (ref) => {
             // An agency's KPI work lives in its sellers' orders, so its own activity cannot determine whether it is asleep.
-            if (ref.shop.kind !== 'agency' && !(await this.awake(ref))) return void asleep++;
+            // The 30-day deletion of call recordings runs even in a sleeping shop: its old calls must still go.
+            if (ref.shop.kind !== 'agency' && job.name !== 'callrec-purge' && !(await this.awake(ref))) return void asleep++;
             looked.push(ref.shop.slug);
             try {
               await this.runFor(ref, job.name);
@@ -334,6 +345,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     await this.queue.add('noanswer-sweep', {}, { repeat: { every: 10 * 60_000 }, jobId: 'noanswer-sweep', removeOnComplete: 20, removeOnFail: 50 });
     // the bell (top of every page): a callback whose time came, the depot's new orders to prepare (every 15 min at most)
     await this.queue.add('inbox-run', {}, { repeat: { every: 60_000 }, jobId: 'inbox-run', removeOnComplete: 20, removeOnFail: 50 });
+    // call recording: every hour, the recordings older than 30 days are deleted (modules/callrec.ts › purge)
+    await this.queue.add('callrec-purge', {}, { repeat: { pattern: '7 * * * *' }, jobId: 'callrec-purge', removeOnComplete: 20, removeOnFail: 50 });
     await this.queue.add('landing-run', {}, { repeat: { every: 60_000 }, jobId: 'landing-run', removeOnComplete: 20, removeOnFail: 50 });
     // Google Sheets every 2 minutes. Redis keeps repeat timers: one left from another interval (it was 10 minutes) is removed
     const SHEETS_EVERY = 2 * 60_000;

@@ -5,7 +5,7 @@
 import type { PhoneFacts } from '@pilotix/shared';
 import { isIos } from './waShare';
 
-type Cap = { PluginHeaders?: { name: string }[]; nativePromise?: (plugin: string, method: string, options?: object) => Promise<unknown> };
+type Cap = { PluginHeaders?: { name: string; methods?: { name: string }[] }[]; nativePromise?: (plugin: string, method: string, options?: object) => Promise<unknown> };
 const cap = () => (typeof window === 'undefined' ? undefined : (window as unknown as { Capacitor?: Cap }).Capacitor);
 const hasPlugin = () => !!cap()?.PluginHeaders?.some((h) => h.name === 'CallRec') && !!cap()?.nativePromise;
 const native = <T>(method: string, options: object = {}) => cap()!.nativePromise!('CallRec', method, options) as Promise<T>;
@@ -44,3 +44,25 @@ export function phoneLabel(brand: string | null | undefined, model: string | nul
   const b = brand && brand === brand.toLowerCase() ? brand.charAt(0).toUpperCase() + brand.slice(1) : brand;
   return [b, model].filter(Boolean).join(' ');
 }
+
+// ---------------------------------------------------------------- step 2: the recordings (lib/callSync.ts)
+/** One call with one of the agent's clients, as the app gives it (never another number, never a file's name). */
+export interface PendingCall {
+  /** the number, written like Pilotix writes it (0XXXXXXXXX) */
+  phone: string;
+  /** its start (ms), its length, who called whom */
+  at: number;
+  seconds: number;
+  dir: 'out' | 'in';
+  /** the recording the phone's recorder made of it (its id on the phone, size, kind, length) */
+  rec?: { id: number; bytes: number; ext?: string; seconds?: number };
+}
+
+/** The app knows how to send the recordings (an app made before step 2 only checks the phone: to update). */
+export const canSync = () => !!cap()?.PluginHeaders?.some((h) => h.name === 'CallRec' && !!h.methods?.some((m) => m.name === 'pending')) && !!cap()?.nativePromise;
+/** How many calls were answered a few seconds since `since` (ms): no number is read. */
+export const countCalls = (since: number, minSeconds: number) => native<{ count: number }>('count', { since, minSeconds });
+/** The calls since `since` with these numbers only (the agent's clients), oldest first, each with its recording. */
+export const pendingCalls = (since: number, numbers: string[], minSeconds: number) => native<{ calls: PendingCall[] }>('pending', { since, numbers, minSeconds });
+/** A piece of one of those recordings, base64 (`bytes`: how many it holds; fewer at the file's end). */
+export const readRec = (id: number, offset: number, length: number) => native<{ data: string; bytes: number }>('read', { id, offset, length });

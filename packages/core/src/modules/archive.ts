@@ -23,6 +23,11 @@ type Ref = readonly [table: string, column: string, use: UseKind];
 
 /** Every column that points to an account (profiles.id): an account found in one of them did some work. */
 export const USER_REFS: readonly Ref[] = [
+  // call recording, step 2 (modules/callrec.ts): the calls a person made with clients, and who listened to whose call
+  // (the listens list the administrator reads): their trail, kept like the orders' history
+  ['call_recordings', 'profile_id', 'history'],
+  ['call_listens', 'profile_id', 'history'],
+  ['call_listens', 'agent_id', 'history'],
   ['agency_charges', 'created_by', 'cash'],
   ['management_agent_terms', 'profile_id', 'history'],
   ['management_bonus_offers', 'agent_id', 'history'],

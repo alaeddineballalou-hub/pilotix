@@ -33,6 +33,7 @@ import { useAgentName } from '../../lib/agentName';
 import { PathSection, PilotixMark, pilotixLine } from './OrderPath';
 import { rightOn } from '../../lib/rights';
 import { PhoneOf } from '../../ui/PhoneOf';
+import { CallRecordings } from '../../ui/CallRecordings';
 
 /** Courier kinds with an API (send / label / status / cancel go through the delivery procedures). */
 export const API_KINDS: readonly string[] = API_COURIER_KINDS;
@@ -591,6 +592,8 @@ function Body({ o, events, onClose }: { o: Order; events?: OrderEvent[]; onClose
 
       <section className="card">
         <h3>{t('orders.card.timeline')}</h3>
+        {/* its calls' recordings, for the administrator and the chefs d'équipe (call recording, step 2) */}
+        <CallRecordings orderId={o.id} place="card" />
         {!events ? (
           <Loading />
         ) : (

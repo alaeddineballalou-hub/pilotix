@@ -14,6 +14,8 @@ import android.provider.CallLog;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.telecom.TelecomManager;
+import android.util.Base64;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -23,7 +25,12 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -37,6 +44,13 @@ import java.util.concurrent.Executors;
  *    name, which often holds the number or the contact);
  *  - openSettings: the app's page in Android's settings (after a « Don't allow » that Android remembers).
  * Nothing is sent anywhere from here: the page decides (shared callrec.ts › phoneVerdict) and sends only the result.
+ *
+ * Step 2, the recordings (the owner, 11 Dec 2026; website lib/callSync.ts):
+ *  - count: how many calls were answered a few seconds since a time (no number, no name);
+ *  - pending: the calls since a time with the numbers the page gives (the agent's own clients, from Pilotix): their
+ *    number (written like Pilotix writes it), time, length, way, and the recording made of each (its id, size, kind and
+ *    length — never its name or folder). A call with any other number never leaves this class;
+ *  - read: a piece of one of those recordings (base64), only one that pending gave.
  */
 @CapacitorPlugin(
     name = "CallRec",
@@ -55,6 +69,15 @@ public class CallRecPlugin extends Plugin {
     private static final long DAY_MS = 24L * 3600_000L;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    /** The recordings `pending` gave: the only ones `read` opens. */
+    private final Set<Long> readable = ConcurrentHashMap.newKeySet();
+    /** The client calls `pending` gives, at most; the calls and the audio files it shares out; the biggest piece `read` gives. */
+    private static final int MAX_CALLS = 300;
+    private static final int MAX_ALL_CALLS = 3000;
+    private static final int MAX_FILES = 3000;
+    /** The calls just before the time asked share the files out too (their files never go to a later call). */
+    private static final long SHARE_BEFORE_MS = 15L * 60_000L;
+    private static final int MAX_READ = 2_000_000;
 
     private String audioAlias() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? "audio" : "storage";
@@ -239,6 +262,308 @@ public class CallRecPlugin extends Plugin {
         r.put("bytes", bestBytes);
         r.put("readable", canOpen(ContentUris.withAppendedId(uri, bestId)));
         return r;
+    }
+
+    /** The calls answered a few seconds since `since` (ms): how many — no number is read. */
+    @PluginMethod
+    public void count(PluginCall call) {
+        final long since = call.getLong("since", 0L);
+        final int min = call.getInt("minSeconds", MIN_SECONDS);
+        if (!granted("calls")) {
+            JSObject r = new JSObject();
+            r.put("count", 0);
+            call.resolve(r);
+            return;
+        }
+        worker.execute(() -> {
+            try {
+                String[] cols = { CallLog.Calls._ID };
+                try (Cursor c = getContext().getContentResolver().query(CallLog.Calls.CONTENT_URI, cols, answeredSince(), answeredArgs(since, min), null)) {
+                    JSObject r = new JSObject();
+                    r.put("count", c == null ? 0 : c.getCount());
+                    call.resolve(r);
+                }
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "count failed" : e.getMessage());
+            }
+        });
+    }
+
+    private static String answeredSince() {
+        return CallLog.Calls.DATE + " >= ? AND " + CallLog.Calls.DURATION + " >= ? AND " + CallLog.Calls.TYPE + " IN (?, ?)";
+    }
+
+    private static String[] answeredArgs(long since, int min) {
+        return new String[] {
+            String.valueOf(since),
+            String.valueOf(min),
+            String.valueOf(CallLog.Calls.INCOMING_TYPE),
+            String.valueOf(CallLog.Calls.OUTGOING_TYPE)
+        };
+    }
+
+    /**
+     * The calls since `since` (ms), oldest first, with one of the `numbers` the page gives (written like Pilotix writes
+     * them: 0XXXXXXXXX), each with its recording when the phone's recorder made one. The recordings are shared out among
+     * ALL the calls of that time, personal ones too, each file to the call it fits best (its time and its length): a
+     * personal call's recording never goes to a client's call. Only the client calls leave this class.
+     */
+    @PluginMethod
+    public void pending(PluginCall call) {
+        final long since = call.getLong("since", 0L);
+        final int min = call.getInt("minSeconds", MIN_SECONDS);
+        final Set<String> numbers = new HashSet<>();
+        JSArray given = call.getArray("numbers");
+        try {
+            if (given != null) for (Object o : given.toList()) if (o != null) numbers.add(String.valueOf(o));
+        } catch (Exception e) {
+            call.reject("numbers");
+            return;
+        }
+        final boolean audio = granted(audioAlias());
+        if (!granted("calls") || numbers.isEmpty()) {
+            JSObject r = new JSObject();
+            r.put("calls", new JSArray());
+            call.resolve(r);
+            return;
+        }
+        worker.execute(() -> {
+            try {
+                // every call of the list from 15 minutes before `since`, whatever its length or kind (missed, refused,
+                // a few seconds, blocked): the files are shared out among all of them
+                List<Call> calls = new ArrayList<>();
+                String[] cols = { CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.DURATION, CallLog.Calls.TYPE };
+                String[] args = { String.valueOf(since - SHARE_BEFORE_MS) };
+                try (Cursor c = getContext().getContentResolver().query(CallLog.Calls.CONTENT_URI, cols, CallLog.Calls.DATE + " >= ?", args, CallLog.Calls.DATE + " ASC")) {
+                    while (c != null && c.moveToNext() && calls.size() < MAX_ALL_CALLS) {
+                        Call one = new Call();
+                        one.phone = normalizePhone(c.isNull(0) ? null : c.getString(0));
+                        one.at = c.getLong(1);
+                        one.seconds = c.isNull(2) ? 0 : c.getLong(2);
+                        int type = c.getInt(3);
+                        one.out = type == CallLog.Calls.OUTGOING_TYPE;
+                        one.answered = (type == CallLog.Calls.OUTGOING_TYPE || type == CallLog.Calls.INCOMING_TYPE) && one.seconds >= min && one.at >= since;
+                        calls.add(one);
+                    }
+                }
+                if (audio && !calls.isEmpty()) shareOut(calls, audioFiles((since - SHARE_BEFORE_MS) / 1000 - 60, System.currentTimeMillis() / 1000 + 60));
+                JSArray out = new JSArray();
+                int n = 0;
+                for (Call one : calls) {
+                    // only the answered calls with the agent's own clients leave
+                    if (!one.answered || one.phone == null || !numbers.contains(one.phone) || n >= MAX_CALLS) continue;
+                    n++;
+                    JSObject o = new JSObject();
+                    o.put("phone", one.phone);
+                    o.put("at", one.at);
+                    o.put("seconds", one.seconds);
+                    o.put("dir", one.out ? "out" : "in");
+                    if (one.file != null) {
+                        readable.add(one.file.id);
+                        JSObject f = new JSObject();
+                        f.put("id", one.file.id);
+                        f.put("bytes", one.file.bytes);
+                        if (one.file.ext != null) f.put("ext", one.file.ext);
+                        if (one.file.ms > 0) f.put("seconds", one.file.ms / 1000);
+                        o.put("rec", f);
+                    }
+                    out.put(o);
+                }
+                JSObject r = new JSObject();
+                r.put("calls", out);
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "pending failed" : e.getMessage());
+            }
+        });
+    }
+
+    /** A piece of a recording `pending` gave: `length` bytes from `offset`, base64. */
+    @PluginMethod
+    public void read(PluginCall call) {
+        final Long id = call.getLong("id");
+        final long offset = call.getLong("offset", 0L);
+        final int length = call.getInt("length", 0);
+        if (id == null || !readable.contains(id) || offset < 0 || length <= 0 || length > MAX_READ) {
+            call.reject("not allowed");
+            return;
+        }
+        worker.execute(() -> {
+            Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id);
+            try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new java.io.IOException("cannot open");
+                long left = offset;
+                byte[] scratch = new byte[65536];
+                while (left > 0) {
+                    long k = in.skip(left);
+                    if (k <= 0) {
+                        int r = in.read(scratch, 0, (int) Math.min(scratch.length, left));
+                        if (r < 0) break;
+                        k = r;
+                    }
+                    left -= k;
+                }
+                byte[] buf = new byte[length];
+                int got = 0;
+                while (got < length && left == 0) {
+                    int k = in.read(buf, got, length - got);
+                    if (k < 0) break;
+                    got += k;
+                }
+                JSObject r = new JSObject();
+                r.put("data", Base64.encodeToString(buf, 0, got, Base64.NO_WRAP));
+                r.put("bytes", got);
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "read failed" : e.getMessage());
+            }
+        });
+    }
+
+    /** A call of the phone's list: its number (null: not an Algerian one), start, length, way, and the file it got. */
+    private static final class Call {
+        String phone;
+        long at;
+        long seconds;
+        boolean out;
+        /** answered (made or received), a few seconds at least, since the time asked: one that may leave */
+        boolean answered;
+        Rec file;
+    }
+
+    /** An audio file of the phone: its id, size, length, when it was added (s), a recorder's folder or not, its kind. */
+    private static final class Rec {
+        long id;
+        long bytes;
+        long ms;
+        long added;
+        boolean named;
+        String ext;
+    }
+
+    /** The audio files added in that time (never their name or folder: only whether the folder looks like a recorder's). */
+    private List<Rec> audioFiles(long fromSec, long toSec) {
+        List<Rec> out = new ArrayList<>();
+        ContentResolver cr = getContext().getContentResolver();
+        Uri uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+        boolean relative = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
+        String pathCol = relative ? MediaStore.MediaColumns.RELATIVE_PATH : MediaStore.MediaColumns.DATA;
+        String[] cols = {
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.Audio.AudioColumns.DURATION,
+            MediaStore.MediaColumns.SIZE,
+            pathCol,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.MIME_TYPE
+        };
+        String where = MediaStore.MediaColumns.DATE_ADDED + " >= ? AND " + MediaStore.MediaColumns.DATE_ADDED + " <= ?";
+        String[] args = { String.valueOf(fromSec), String.valueOf(toSec) };
+        try (Cursor c = cr.query(uri, cols, where, args, null)) {
+            while (c != null && c.moveToNext() && out.size() < MAX_FILES) {
+                Rec f = new Rec();
+                f.id = c.getLong(0);
+                f.added = c.isNull(1) ? 0 : c.getLong(1);
+                f.ms = c.isNull(2) ? 0 : c.getLong(2);
+                f.bytes = c.isNull(3) ? 0 : c.getLong(3);
+                if (f.bytes <= 0) continue;
+                f.named = looksLikeCalls(c.isNull(4) ? "" : c.getString(4));
+                String ext = extOf(c.isNull(5) ? null : c.getString(5));
+                f.ext = ext != null ? ext : extOfMime(c.isNull(6) ? null : c.getString(6));
+                out.add(f);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * How well a file fits a call (lower is better), or -1: not this call's file. Added from a minute before the call to
+     * 10 minutes after its end (2 minutes outside a recorder's folder), and as long as the call: within 5 s or 15 % in a
+     * recorder's folder (20 s at most), within 3 s or 10 % elsewhere; a file of unknown length only in a recorder's
+     * folder, added within 2 minutes of the call's end.
+     */
+    static long fit(Call c, Rec f) {
+        long s0 = c.at / 1000;
+        long end = s0 + c.seconds;
+        if (f.added < s0 - 60 || f.added > end + (f.named ? 600 : 120)) return -1;
+        long lenDiff;
+        if (f.ms > 0) {
+            lenDiff = Math.abs(f.ms / 1000 - c.seconds);
+            long tolerance = f.named ? Math.min(20, Math.max(5, c.seconds * 15 / 100)) : Math.max(3, c.seconds / 10);
+            if (lenDiff > tolerance) return -1;
+        } else {
+            if (!f.named || Math.abs(f.added - end) > 120) return -1;
+            lenDiff = 30;
+        }
+        long when = Math.min(Math.abs(f.added - end), Math.abs(f.added - s0));
+        return when + lenDiff * 3 + (f.named ? 0 : 100_000);
+    }
+
+    /** Each file to the call it fits best, the best pairs first; a call gets one file at most, a file one call. */
+    static void shareOut(List<Call> calls, List<Rec> files) {
+        List<long[]> pairs = new ArrayList<>();
+        for (int i = 0; i < calls.size(); i++)
+            for (int j = 0; j < files.size(); j++) {
+                long score = fit(calls.get(i), files.get(j));
+                if (score >= 0) pairs.add(new long[] { score, i, j });
+            }
+        pairs.sort((a, b) -> Long.compare(a[0], b[0]));
+        boolean[] given = new boolean[files.size()];
+        for (long[] p : pairs) {
+            Call c = calls.get((int) p[1]);
+            if (c.file != null || given[(int) p[2]]) continue;
+            c.file = files.get((int) p[2]);
+            given[(int) p[2]] = true;
+        }
+    }
+
+    /** A sound type's kind (audio/mp4 → m4a…), when the file's name has none. */
+    private static String extOfMime(String mime) {
+        if (mime == null) return null;
+        switch (mime.toLowerCase(Locale.ROOT)) {
+            case "audio/mp4":
+            case "audio/m4a":
+            case "audio/x-m4a":
+                return "m4a";
+            case "audio/aac":
+                return "aac";
+            case "audio/amr":
+                return "amr";
+            case "audio/mpeg":
+            case "audio/mp3":
+                return "mp3";
+            case "audio/3gpp":
+                return "3gp";
+            case "audio/ogg":
+                return "ogg";
+            case "audio/opus":
+                return "opus";
+            case "audio/wav":
+            case "audio/x-wav":
+                return "wav";
+            case "audio/webm":
+                return "webm";
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * An Algerian number as Pilotix writes it (shared normalizePhone): 0XXXXXXXXX, from +213, 00213, 213, spaces and
+     * dashes. Null: not one.
+     */
+    static String normalizePhone(String input) {
+        if (input == null) return null;
+        String d = input.replaceAll("[^0-9+]", "");
+        if (d.startsWith("+213")) d = "0" + d.substring(4);
+        else if (d.startsWith("00213")) d = "0" + d.substring(5);
+        else if (d.startsWith("213") && (d.length() == 12 || d.length() == 13)) d = "0" + d.substring(3);
+        d = d.replaceAll("[^0-9]", "");
+        if (d.startsWith("00") && (d.length() == 11 || d.length() == 10)) d = d.substring(1);
+        if (d.length() == 9 && d.matches("[5-7].*")) d = "0" + d;
+        if (d.matches("0[5-7][0-9]{8}")) return d;
+        if (d.matches("0[2-4][0-9]{7}")) return d;
+        return null;
     }
 
     /** A recorder's folder: Recordings/Call (Samsung), MIUI/sound_recorder/call_rec (Xiaomi), Record/PhoneRecord… */

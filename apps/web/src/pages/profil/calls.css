@@ -23,3 +23,10 @@
 .px-cr-note p { margin: 0; color: var(--ink); }
 .px-cr-phone { margin: 12px 0 0; }
 .px-cr-last { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: -6px 0 14px; }
+
+/* step 2: the sending of this phone's recordings (SyncBox) */
+.px-cr-sync { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--raise); }
+.px-cr-sync.on { border-color: var(--c-ok-line, #1F9D57); background: linear-gradient(180deg, var(--c-ok-tint, #E3F5EA), var(--raise) 75%); }
+.px-cr-sync-h { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.px-cr-sync-h .bji { width: 16px; height: 16px; color: var(--c-accent, #F7A823); }
+.px-cr-sync p { margin: 0; }

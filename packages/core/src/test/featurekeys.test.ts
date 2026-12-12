@@ -47,8 +47,9 @@ const OLD_JOB_FEATURES: Record<string, string | null> = {
 /** Jobs handled in jobs.ts before the per-shop gate (they return first): not listed in the map, except Pilot AI's night. */
 const BEFORE_GATE = ['partitions', 'platform-reminders', 'fraud-reputation', 'courier-watch', 'doctor-watch', 'turnstile-sync', 'offsite-backup', 'pilot-ai-night'];
 
-test('JOB_FEATURES: the same map as jobs.ts had, plus the key Pilot AI night read inline', () => {
-  assert.deepEqual({ ...JOB_FEATURES }, { ...OLD_JOB_FEATURES, 'pilot-ai-night': 'pilotai/messages' });
+test('JOB_FEATURES: the same map as jobs.ts had, plus the key Pilot AI night read inline, and the jobs added since', () => {
+  // callrec-purge (11 Dec 2026): the call recordings older than 30 days deleted, in every shop (modules/callrec.ts)
+  assert.deepEqual({ ...JOB_FEATURES }, { ...OLD_JOB_FEATURES, 'pilot-ai-night': 'pilotai/messages', 'callrec-purge': null });
 });
 
 test('jobFeature: the map, undefined for a job it does not list (it then runs for no shop)', () => {

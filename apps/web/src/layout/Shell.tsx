@@ -1,8 +1,9 @@
-import { cmOnly, CONF_DONE_BAD, CONF_TODO, Language, LANGUAGES, LOOKUP_DIGITS, lookupDigits, lookupReady, normalizePhone, CONF_CONFIRMED, FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { CALLERS, cmOnly, CONF_DONE_BAD, CONF_TODO, Language, LANGUAGES, LOOKUP_DIGITS, lookupDigits, lookupReady, normalizePhone, CONF_CONFIRMED, FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { useSwipeMenu } from './swipeMenu';
 import { lazy, ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { backend, rpc } from '../lib/backend';
+import { startCallSync } from '../lib/callSync';
 import { compact, when } from '../lib/format';
 import { applyLanguage } from '../lib/i18n';
 import { openOrder, openOrderForm } from '../lib/modals';
@@ -193,6 +194,14 @@ function WorkspaceShell({ page, sub, children, nav = NAV, space = 'store' }: She
       }),
     [space, isAdmin, roles, t, session, boutiques],
   );
+
+  // Call recording, step 2: the Pilotix Android app sends the recordings of my calls with my own clients (lib/callSync)
+  // — the people who call, in their own space (a store, or their agency's)
+  // (their own roles: never the seller, vendeur, by the roles his includes)
+  const caller = session!.profile.roles.some((r) => (CALLERS as readonly string[]).includes(r));
+  const spaceKey = session!.shop?.slug ?? 'shop';
+  const me = session!.profile.id;
+  useEffect(() => (caller ? startCallSync(spaceKey, me) : undefined), [caller, spaceKey, me]);
 
   // Presence heartbeat, every minute (online / idle after 5 min without activity).
   useEffect(() => {

@@ -490,8 +490,81 @@ export async function seedDemo(db: Db, opts: { orders?: number; now?: number; ex
   // call recording, step 1 (11 Dec 2026): the phones the team already checked in the app (Confirmation › Réglages ›
   // « Enregistrement des appels »); Nadia has not done it yet (« En attente »). Fixed values: nothing random is used.
   await seedPhoneChecks(db, users, now);
+  // call recording, step 2: the app's demo has it on, with a few recorded calls to listen to (not the tests' small demo)
+  if (expanded) await seedCallRecordings(db, users, now);
 
   return { users, orders: N, todo: CONF_TODO.length };
+}
+
+/** A short sound for the demo's recorded calls (1.5 s, a soft tone, WAV): the preview plays it like a real call. */
+function demoCallWav(): string {
+  const rate = 8000;
+  const n = 12_000;
+  const b = new Uint8Array(44 + n);
+  const dv = new DataView(b.buffer);
+  const str = (o: number, s: string) => [...s].forEach((c, k) => (b[o + k] = c.charCodeAt(0)));
+  str(0, 'RIFF');
+  dv.setUint32(4, 36 + n, true);
+  str(8, 'WAVE');
+  str(12, 'fmt ');
+  dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true);
+  dv.setUint16(22, 1, true);
+  dv.setUint32(24, rate, true);
+  dv.setUint32(28, rate, true);
+  dv.setUint16(32, 1, true);
+  dv.setUint16(34, 8, true);
+  str(36, 'data');
+  dv.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    const env = Math.min(1, t * 8, (n / rate - t) * 8);
+    b[44 + i] = 128 + Math.round(40 * env * Math.sin(2 * Math.PI * (t < 0.75 ? 440 : 523) * t));
+  }
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/**
+ * The demo's call recordings (modules/callrec.ts): on since 6 days, a few calls of Samira and Yacine on their latest
+ * orders (one with a call back), and the administrator's listen in « Qui a écouté ». Fixed values: nothing random.
+ */
+async function seedCallRecordings(db: Db, users: Record<string, number>, now: number) {
+  if (!users.conf1 || !users.manager1) return;
+  await setSetting(db, 'callrec', { on: true, since: new Date(now - 6 * 86_400_000).toISOString() });
+  const wav = demoCallWav();
+  const bytes = 44 + 12_000;
+  // their latest orders that came at least an hour ago: the calls come after the order
+  const picks = await db.query(
+    `SELECT id, ref, agent_id, created_at FROM orders WHERE agent_id = ANY($1::bigint[]) AND conf_status IN ('confirmed', 'no_answer', 'callback', 'new')
+        AND created_at <= $2::timestamptz
+      ORDER BY created_at DESC, id DESC LIMIT 4`,
+    [[users.conf1, users.manager1], new Date(now - 3_600_000).toISOString()],
+  );
+  for (const [k, o] of picks.entries()) {
+    const came = new Date(o.created_at).getTime();
+    // minutes after the order came: a first call, and for the first order a call back
+    const calls: ['out' | 'in', number, number][] = k === 0 ? [['out', 102, 6], ['in', 38, 41]] : [['out', 64 + k * 11, 9 + k * 4]];
+    for (const [dir, seconds, minsAfter] of calls) {
+      const at = new Date(Math.min(came + minsAfter * 60_000, now - 60_000)).toISOString();
+      const r = (await db.query(
+        `INSERT INTO call_recordings (profile_id, order_id, order_ref, direction, started_at, seconds, bytes, ext, source, status, store, data)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'wav', 'android', 'ready', 'local', $8) ON CONFLICT DO NOTHING RETURNING id`,
+        [o.agent_id, o.id, o.ref, dir, at, seconds, bytes, wav],
+      ))[0];
+      if (r && k === 0 && dir === 'out' && users.admin)
+        await db.query(`INSERT INTO call_listens (recording_id, profile_id, agent_id, order_id, order_ref, call_at, at) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [
+          num(r.id),
+          users.admin,
+          o.agent_id,
+          o.id,
+          o.ref,
+          at,
+          new Date(now - 12 * 60_000).toISOString(),
+        ]);
+    }
+  }
 }
 
 /** The demo team's phone checks (modules/callrec.ts): ready, Google's app, an iPhone, no recording found. */

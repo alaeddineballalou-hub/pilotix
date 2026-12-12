@@ -108,6 +108,8 @@ export interface SettingsMap {
   customStatuses: { key: string; track: 'conf' | 'follow' | 'sav'; label: string; ar?: string; tone: string; behavesLike: string }[];
   teams: { id: string; name: string; managerId: number | null; agentIds: number[] }[];
   mgrScope: Record<string, string[]>; // manager id → dashboard areas
+  /** Call recording, step 2 (Confirmation › Réglages › « Enregistrement des appels »): off until the space's administrator turns it on (after the ANPDP declaration and telling the clients) */
+  callrec: { on: boolean; since?: string | null };
   payPlans: {
     agent: { threshold: number; below: number; above: number; upsellBonus: number; formOrder: number };
     manager: { perDelivered: number };
@@ -324,6 +326,7 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   customStatuses: [],
   teams: [],
   mgrScope: {},
+  callrec: { on: false },
   payPlans: {
     agent: { threshold: 0, below: 100, above: 150, upsellBonus: 50, formOrder: 0 },
     manager: { perDelivered: 20 },

@@ -187,7 +187,8 @@ export function makeSession(profile: Session['profile']): Session {
 }
 
 /** What an unpaid (locked) shop may still do: read and change the user's own account. */
-const WHEN_LOCKED = new Set(['me.get', 'me.language', 'me.ui', 'me.setUi', 'me.seen', 'me.password', 'me.update', 'boutiques.list', 'billing.claims', 'billing.claim']);
+// callrec.purge: the 30-day deletion of call recordings goes on in a shop whose subscription stopped (the server's job)
+const WHEN_LOCKED = new Set(['me.get', 'me.language', 'me.ui', 'me.setUi', 'me.seen', 'me.password', 'me.update', 'boutiques.list', 'billing.claims', 'billing.claim', 'callrec.purge']);
 export const FEATURE_OFF = 'Cette fonction n’est pas incluse dans votre formule Pilotix';
 export const FEATURE_SOON = 'Bientôt dans Pilotix : cette fonction n’est pas encore ouverte';
 export const SHOP_LOCKED = 'Votre abonnement Pilotix n’est pas actif';

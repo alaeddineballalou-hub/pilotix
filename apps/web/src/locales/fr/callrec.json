@@ -1,0 +1,49 @@
+{
+  "title_one": "Enregistrement de l’appel",
+  "title_other": "Enregistrements des appels ({{count}})",
+  "keep": "Gardés 30 jours",
+  "listen": "Écouter l’appel de {{name}}",
+  "close": "Fermer le lecteur",
+  "someone": "Un agent",
+  "dir": {
+    "out": "Appel sortant",
+    "in": "Appel reçu"
+  },
+  "byHand": "ajouté à la main",
+  "download": "Télécharger (ce format ne se lit pas ici)",
+  "cfg": {
+    "on": "Enregistrement des appels : activé",
+    "off": "Enregistrement des appels : désactivé",
+    "onShort": "Activé",
+    "offShort": "Désactivé",
+    "since": "depuis le {{when}}",
+    "kept_one": "{{count}} enregistrement gardé ({{days}} jours)",
+    "kept_other": "{{count}} enregistrements gardés ({{days}} jours)",
+    "offD": "Aucun appel n’est enregistré.",
+    "switch": "Enregistrer les appels",
+    "noStorage": "Le stockage des enregistrements n’est pas encore configuré sur ce serveur : rien ne peut être gardé.",
+    "law": "Avant d’activer : la loi algérienne (loi 18-07) demande de déclarer cet enregistrement à l’ANPDP et d’informer vos clients (par exemple une phrase au début de l’appel, ou sur vos pages).",
+    "lawDone": "C’est fait : la déclaration est faite et mes clients sont informés.",
+    "turnOn": "Activer l’enregistrement",
+    "turnedOn": "Enregistrement des appels activé",
+    "turnedOff": "Enregistrement des appels désactivé",
+    "who": "L’app Pilotix Android envoie les appels de chaque agent avec ses propres clients. L’administrateur écoute tous les appels, un chef d’équipe ceux de son équipe, le vendeur jamais. Chaque écoute est notée. Effacés après 30 jours.",
+    "whoAgency": "L’app Pilotix Android envoie les appels de chaque agent avec ses propres clients. Ils restent dans votre agence : les vendeurs ne les écoutent jamais. Un appel sur la commande d’un vendeur n’est gardé que si ce vendeur a aussi activé l’enregistrement. Effacés après 30 jours.",
+    "log": "Qui a écouté",
+    "logNone": "Personne n’a encore écouté d’appel.",
+    "logLine": "Appel de {{agent}} · {{ref}} · {{call}}"
+  },
+  "sync": {
+    "t": "Envoi des enregistrements",
+    "off": "L’enregistrement des appels n’est pas activé par votre administrateur.",
+    "idle": "L’envoi démarre…",
+    "on_one": "Envoi automatique actif · {{count}} envoyé aujourd’hui",
+    "on_other": "Envoi automatique actif · {{count}} envoyés aujourd’hui",
+    "last": "Dernier passage : {{when}}",
+    "err": "Dernier essai : {{msg}}",
+    "now": "Envoyer maintenant",
+    "update": "Mettez à jour l’app Pilotix pour envoyer les enregistrements.",
+    "allow": "Autorisez d’abord les appels et les fichiers audio (étape 1).",
+    "how": "Seuls les appels avec vos propres clients partent, quand l’app Pilotix est ouverte. Vos appels personnels restent sur votre téléphone."
+  }
+}

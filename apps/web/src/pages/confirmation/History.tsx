@@ -12,6 +12,7 @@ import { useScope } from '../../lib/seller';
 import { telHref, waHref } from './shared';
 import { copyText, Icon } from '../../ui/kit';
 import { PhoneOf } from '../../ui/PhoneOf';
+import { CallRecordings } from '../../ui/CallRecordings';
 import { toast } from '../../ui/toast';
 import { eventText } from '../orders/OrderCard';
 
@@ -60,6 +61,8 @@ export function HistoryTab({ orderId, refLabel, anchor, onClose }: { orderId: nu
           <Icon name="x" />
         </button>
       </div>
+      {/* its calls' recordings, for the administrator and the chefs d'équipe (call recording, step 2) */}
+      <CallRecordings orderId={orderId} place="tab" />
       {!ev.data ? (
         <div className="px-hist-empty">…</div>
       ) : list.length === 0 ? (

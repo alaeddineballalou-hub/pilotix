@@ -6,7 +6,8 @@
 import { GOOGLE_DIALER, phoneVerdict, type PhoneCheckReason, type PhoneCheckStatus, type PhoneFacts } from '@pilotix/shared';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { askPhone, checkPhone, checkPlace, iosVersion, openPhoneSettings, phoneFacts, phoneLabel } from '../../lib/callRec';
+import { askPhone, canSync, checkPhone, checkPlace, iosVersion, openPhoneSettings, phoneFacts, phoneLabel } from '../../lib/callRec';
+import { syncNow, useCallSync } from '../../lib/callSync';
 import { when as whenOf } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { Icon, Loading } from '../../ui/kit';
@@ -56,6 +57,54 @@ function Step({ n, done, title, children }: { n: number; done: boolean; title: s
         {children}
       </div>
     </li>
+  );
+}
+
+/**
+ * Step 2: how the sending of this phone's recordings goes (lib/callSync): off (the administrator did not turn it on),
+ * on (how many went today, the last round, its error), or what is missing first (the app to update, the permissions).
+ */
+function SyncBox({ allowed }: { allowed: boolean }) {
+  const { t } = useTranslation();
+  const s = useCallSync();
+  const [busy, setBusy] = useState(false);
+  const ready = canSync();
+  const now = async () => {
+    setBusy(true);
+    try {
+      await syncNow();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`px-cr-sync${s.state === 'on' && ready && allowed ? ' on' : ''}`}>
+      <div className="px-cr-sync-h">
+        <Icon name="upload" />
+        <b>{t('callrec.sync.t')}</b>
+      </div>
+      {!ready ? (
+        <p className="small">{t('callrec.sync.update')}</p>
+      ) : !allowed ? (
+        <p className="small">{t('callrec.sync.allow')}</p>
+      ) : s.state === 'off' ? (
+        <p className="small">{t('callrec.sync.off')}</p>
+      ) : (
+        <>
+          <p className="small">
+            <b>{s.state === 'on' ? t('callrec.sync.on', { count: s.sent }) : t('callrec.sync.idle')}</b>
+          </p>
+          {s.at && <p className="muted small">{t('callrec.sync.last', { when: whenOf(new Date(s.at).toISOString()) })}</p>}
+          {s.error && <p className="px-cr-warn small">{t('callrec.sync.err', { msg: s.error })}</p>}
+          <div className="row">
+            <button type="button" className="btn small" disabled={busy} onClick={() => void now()}>
+              {t('callrec.sync.now')}
+            </button>
+          </div>
+        </>
+      )}
+      <p className="muted small">{t('callrec.sync.how')}</p>
+    </div>
   );
 }
 
@@ -231,6 +280,7 @@ export function Calls() {
         </Step>
       </ol>
       {result && <ResultBox r={result} foot={footOf(null)} />}
+      <SyncBox allowed={allowed} />
       {facts.model && (
         <p className="muted small px-cr-phone">
           {phoneLabel(facts.brand, facts.model)}

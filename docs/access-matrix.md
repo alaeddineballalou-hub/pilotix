@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-939 actions: 114 for every logged-in person, 281 for the administrator only, 544 for some roles; 428 ask a right.
+949 actions: 114 for every logged-in person, 284 for the administrator only, 551 for some roles; 428 ask a right.
 
 ## Actions
 
@@ -196,8 +196,18 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `caisse.transfer` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | `act:caisse.transfer` |
 | `caisse.view` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `callrec.ask` |  | ✓ |  |  |  |  |  |  |  | — |
+| `callrec.clients` | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | — |
+| `callrec.finish` | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | — |
+| `callrec.forOrder` |  | ✓ |  |  |  |  |  |  |  | — |
+| `callrec.listen` |  | ✓ |  |  |  |  |  |  |  | — |
+| `callrec.listens` |  |  |  |  |  |  |  |  |  | — |
 | `callrec.mine` | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | — |
+| `callrec.part` | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | — |
+| `callrec.purge` |  |  |  |  |  |  |  |  |  | — |
 | `callrec.report` | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | — |
+| `callrec.setOn` |  |  |  |  |  |  |  |  |  | — |
+| `callrec.start` | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | — |
+| `callrec.state` |  | ✓ |  |  |  |  |  |  |  | — |
 | `callrec.team` |  | ✓ |  |  |  |  |  |  |  | — |
 | `campaigns.audience` | ✓ |  |  |  |  |  | ✓ |  |  | `tab:marketing/campagnes` |
 | `campaigns.check` | ✓ |  |  |  |  |  | ✓ |  |  | `tab:marketing/campagnes` |

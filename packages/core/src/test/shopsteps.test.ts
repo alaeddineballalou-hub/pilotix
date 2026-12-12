@@ -172,6 +172,7 @@ const DONE: [string, string][] = [
   ['154_pay_history', '8dec14d2ab2a'],
   ['155_phone_checks', 'fa27cc3339aa'],
   ['156_whatsapp_ad_click', 'aa872d3c174e'],
+  ['157_call_recordings', '0b0004562c12'],
 ];
 
 test('the old shop steps never change: a change to the shops’ tables is a new step at the end', () => {

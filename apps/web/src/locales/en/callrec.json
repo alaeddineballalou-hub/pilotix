@@ -1,0 +1,49 @@
+{
+  "title_one": "Call recording",
+  "title_other": "Call recordings ({{count}})",
+  "keep": "Kept 30 days",
+  "listen": "Listen to {{name}}’s call",
+  "close": "Close the player",
+  "someone": "An agent",
+  "dir": {
+    "out": "Outgoing call",
+    "in": "Incoming call"
+  },
+  "byHand": "added by hand",
+  "download": "Download (this format does not play here)",
+  "cfg": {
+    "on": "Call recording: on",
+    "off": "Call recording: off",
+    "onShort": "On",
+    "offShort": "Off",
+    "since": "since {{when}}",
+    "kept_one": "{{count}} recording kept ({{days}} days)",
+    "kept_other": "{{count}} recordings kept ({{days}} days)",
+    "offD": "No call is recorded.",
+    "switch": "Record the calls",
+    "noStorage": "Recording storage is not set up on this server yet: nothing can be kept.",
+    "law": "Before turning it on: Algerian law (law 18-07) asks you to declare this recording to the ANPDP and to inform your customers (for example a sentence at the start of the call, or on your pages).",
+    "lawDone": "Done: the declaration is made and my customers are informed.",
+    "turnOn": "Turn on recording",
+    "turnedOn": "Call recording turned on",
+    "turnedOff": "Call recording turned off",
+    "who": "The Pilotix Android app sends each agent’s calls with their own customers. The administrator hears every call, a team lead their team’s, the seller never. Every listen is logged. Deleted after 30 days.",
+    "whoAgency": "The Pilotix Android app sends each agent’s calls with their own customers. They stay in your agency: sellers never hear them. A call on a seller’s order is kept only if that seller has turned recording on too. Deleted after 30 days.",
+    "log": "Who listened",
+    "logNone": "Nobody has listened to a call yet.",
+    "logLine": "{{agent}}’s call · {{ref}} · {{call}}"
+  },
+  "sync": {
+    "t": "Sending recordings",
+    "off": "Call recording is not turned on by your administrator.",
+    "idle": "Sending is starting…",
+    "on_one": "Automatic sending on · {{count}} sent today",
+    "on_other": "Automatic sending on · {{count}} sent today",
+    "last": "Last round: {{when}}",
+    "err": "Last try: {{msg}}",
+    "now": "Send now",
+    "update": "Update the Pilotix app to send the recordings.",
+    "allow": "First allow the calls and the audio files (step 1).",
+    "how": "Only calls with your own customers are sent, while the Pilotix app is open. Your personal calls stay on your phone."
+  }
+}
