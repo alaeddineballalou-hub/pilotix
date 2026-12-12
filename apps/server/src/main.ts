@@ -122,7 +122,7 @@ async function bootstrap() {
   await keepDoctor(config.redisUrl);
   // and the API's counts per route and per day (S-15b)
   await keepApiStats(config.redisUrl);
-  // the landing pages' rate limits, shared by every copy of the server (S-04)
+  // the landing pages' rate limits, shared by every copy of the server (S-04a)
   await keepRateLimits(config.redisUrl);
   // the live shields, read now and every 10 s
   await startShields(app.get(CoreService));

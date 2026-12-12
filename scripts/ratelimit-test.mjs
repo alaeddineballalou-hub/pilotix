@@ -2,7 +2,8 @@
 //   1. memory (no Redis): the numbers of `@pilotix/shared › LANDING_RATE_LIMITS`, the request after the limit refused,
 //      an IPv6 /64 is one visitor, each door counted apart, a new window after the old one ends, normal use passes
 //   2. Redis (REDIS_URL, own keys beside a real server): every copy shares the counters, a restart keeps them, the key
-//      holds no address and ends with its window; Redis away → counted in memory, nothing refused because of it
+//      holds no address and ends with its window; Redis away → counted in memory, nothing refused because of it;
+//   3. Redis stalled (connected, then silent): one wait of ~300 ms, then left alone 5 s, still counted in memory
 //   node scripts/ratelimit-test.mjs
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -104,6 +105,37 @@ if (process.env.REDIS_URL) {
   check((await send('192.0.2.20', 'order', 30)) === 0 && (await send('192.0.2.20', 'order', 1)) === 1, 'the limit still holds, in memory');
   check(Date.now() - t0 < 3000, 'and no request waits for the missing Redis', Date.now() - t0);
   await R.stopRateLimits();
+}
+
+// ---------------------------------------------------------------- 4. Redis stalled (connected, then silent)
+{
+  step('Redis stalled: one wait of ~300 ms, then left alone, counted in memory');
+  const net = await import('node:net');
+  let silent = false;
+  // a fake Redis: answers the client's start (CLIENT SETINFO…, INFO), one answer per command, then never again
+  const fake = net.createServer((sock) =>
+    sock.on('data', (d) => {
+      if (silent) return;
+      for (const cmd of d.toString().split(/(?:^|\r\n)\*\d+\r\n/).filter(Boolean)) {
+        if (/^\$4\r\ninfo\r\n/i.test(cmd)) {
+          const body = '# Server\r\nredis_version:7.0.0\r\nloading:0\r\n';
+          sock.write(`$${Buffer.byteLength(body)}\r\n${body}\r\n`);
+        } else sock.write('+OK\r\n');
+      }
+    }),
+  );
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+  R.clearRateMemory();
+  await R.keepRateLimits(`redis://127.0.0.1:${fake.address().port}`, 'pilotix:rl-stall:');
+  silent = true;
+  const t0 = Date.now();
+  const refused = await send('192.0.2.30', 'book', 40);
+  const took = Date.now() - t0;
+  check(refused === 40 - LANDING_RATE_LIMITS.book.max, 'the limit still holds, in memory (12 pass, 28 refused)', refused);
+  check(took >= R.RATE_REDIS_TIMEOUT_MS - 50, 'the first request waited for Redis', took);
+  check(took < R.RATE_REDIS_TIMEOUT_MS * 3, 'and only once: Redis is left alone after it failed to answer', took);
+  await R.stopRateLimits();
+  fake.close();
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll rate-limit checks passed');
