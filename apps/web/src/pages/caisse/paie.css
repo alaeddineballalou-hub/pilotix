@@ -258,6 +258,12 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
 .pm-slip-acts .pm-caisse { margin-inline-start: auto; font-size: 14px; }
 .pm-slip-orders { margin-top: 10px; border-top: 1px solid var(--pp-rule); }
 .pm-up-in { color: var(--c-ok-ink); font-weight: 600; }
+/* « Mes gains » › « Fiche de paie »: the person's own payslip, month by month (one row of months that scrolls) */
+.pm-mine { display: flex; flex-direction: column; gap: 12px; }
+.pm-mine-help { margin: 0; font-size: 14px; line-height: 1.45; }
+.pm-months { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.pm-months::-webkit-scrollbar { display: none; }
+.pm-slip.is-loading { opacity: .55; transition: opacity .15s; }
 @media (max-width: 1199px) { .pm-split.on { display: block; } .pm-side { display: none; } }
 @media print {
   body * { visibility: hidden !important; }
@@ -272,6 +278,10 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
 /* ---------- phones */
 @media (max-width: 760px) {
   .pp { gap: 12px; }
+  .pm-mine .pm-slip { padding: 14px 14px 16px; border-radius: 16px; }
+  .pm-mine .pm-slip-acts .btn { flex: 1 1 auto; justify-content: center; }
+  .pm-months { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+  [dir="rtl"] .pm-months { -webkit-mask-image: linear-gradient(270deg, #000 85%, transparent); mask-image: linear-gradient(270deg, #000 85%, transparent); }
   .pp-card { padding: 14px 16px; }
   .pp-tabs { align-self: stretch; -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
   [dir="rtl"] .pp-tabs { -webkit-mask-image: linear-gradient(270deg, #000 82%, transparent); mask-image: linear-gradient(270deg, #000 82%, transparent); }

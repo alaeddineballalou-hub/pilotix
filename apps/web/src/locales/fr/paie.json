@@ -1,6 +1,7 @@
 {
   "tabs": {
     "paie": "Ma paie",
+    "slip": "Fiche de paie",
     "acomptes": "Acomptes",
     "plan": "Mon plan",
     "cash": "Argent en main"
@@ -67,6 +68,7 @@
     "orders_one": "{{count}} commande payée",
     "orders_other": "{{count}} commandes payées",
     "unknown": "Agent inconnu",
+    "self": "Mes propres commandes",
     "total": "Total sur mon équipe"
   },
   "payments": {
@@ -570,7 +572,16 @@
     "ordersHide": "Cacher les commandes",
     "caisse": "Sa caisse et ses paiements",
     "upIn_one": "dont upsell {{v}} · {{count}} pièce",
-    "upIn_other": "dont upsell {{v}} · {{count}} pièces"
+    "upIn_other": "dont upsell {{v}} · {{count}} pièces",
+    "mine": {
+      "title": "Ma fiche de paie · {{month}}",
+      "help": "Pourquoi tu gagnes ce que tu gagnes : chaque palier de prix, chaque personne de ton équipe, chaque upsell et chaque reprise. Le même total que l’admin voit pour toi.",
+      "months": "Choisir le mois",
+      "confirmation": "Mes confirmations",
+      "superviseur": "Mon équipe",
+      "self_one": "Mes propres commandes · {{count}}",
+      "self_other": "Mes propres commandes · {{count}}"
+    }
   },
   "apply": {
     "title": "Nouveaux prix · {{name}}",

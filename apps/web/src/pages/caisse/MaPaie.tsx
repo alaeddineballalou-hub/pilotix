@@ -10,11 +10,14 @@ import { useAction, useRpc } from '../../lib/query';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 import { MyCash } from './PhoneCaisse';
+import { MySlip } from './PaieSlip';
 import { calendarText, ConfirmBox, owedSub, PayMine, PaymentRows, period, PlanExplain, payDay, shortDay } from './paieParts';
 import './paie.css';
 
-type Tab = 'paie' | 'acomptes' | 'plan' | 'cash';
-const TABS: Tab[] = ['paie', 'acomptes', 'plan', 'cash'];
+// « Fiche de paie » (the owner, 12 Dec 2026: « build this as well for gain so each one see its gain with details »): my
+// month line by line, the same payslip the admin opens on my name in Paie › Mois
+type Tab = 'paie' | 'slip' | 'acomptes' | 'plan' | 'cash';
+const TABS: Tab[] = ['paie', 'slip', 'acomptes', 'plan', 'cash'];
 
 /** Ma caisse: my pay when the shop has agent pay (a store with Caisse › Paie), else the cash I hold, as before. */
 export function MaCaisse() {
@@ -74,6 +77,7 @@ function MaPaie({ gains = false }: { gains?: boolean }) {
         ) : (
           <NoPlan />
         ))}
+      {tab === 'slip' && (hasPlan ? <MySlip /> : <NoPlan />)}
       {tab === 'acomptes' && (
         <div className="pp-cols">
           <div className="pp-col">
@@ -212,6 +216,7 @@ export function ReadyLine({ d }: { d: PayMine }) {
 /**
  * A chef d'équipe: what he earned from each person of his team in the open period — the same numbers as his line in the
  * admin's Caisse, never a team member's own pay (the owner, 12 Dec 2026: « each user see only his team or himself »).
+ * An order in his box that he did himself pays his Superviseur plan too (11 Dec 2026): « Mes propres commandes ».
  */
 export function TeamCard({ d }: { d: PayMine }) {
   const { t } = useTranslation();
@@ -228,7 +233,7 @@ export function TeamCard({ d }: { d: PayMine }) {
         {d.team.map((x) => (
           <li key={x.agentId ?? 'unknown'}>
             <div className="pp-grow">
-              <b>{x.agentId === null ? t('paie.team.unknown') : x.name}</b>
+              <b>{x.agentId === null ? t('paie.team.unknown') : x.agentId === d.person.id ? t('paie.team.self') : x.name}</b>
               <small>{t('paie.team.orders', { count: x.orders })}</small>
             </div>
             <span className="pp-amtc">

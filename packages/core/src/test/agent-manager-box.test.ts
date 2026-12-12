@@ -338,6 +338,15 @@ test('a delivered order is paid by the plan of the day it was confirmed, in the 
   assert.equal(slipS.rows.reduce((n: number, r: any) => n + r.amount, 0), row(S).total);
   // an agent reads no payslip, his own neither (it is the pay managers'; his own pay is in Ma caisse)
   await assert.rejects(call('pay.slip', await as(t, shopId, 's@day.dz'), { month: '2026-12', personId: S }));
+  // …but her own payslip is in « Mes gains » (the owner, 12 Dec 2026: « build this as well for gain so each one see its
+  // gain with details »): the very slip the admin opens on her name — the same rows, the same total — and only hers
+  const mineS: any = await call('pay.mySlip', await as(t, shopId, 's@day.dz'), { month: '2026-12' });
+  assert.deepEqual([mineS.person.id, mineS.rows, mineS.rows.reduce((n: number, r: any) => n + r.amount, 0)], [S, slipS.rows, row(S).total]);
+  assert.ok(mineS.months.includes('2026-12') && mineS.months.includes('2026-11') && !mineS.months.includes('2026-10'), 'from the month of her first plan');
+  const mineM: any = await call('pay.mySlip', await as(t, shopId, 'm@day.dz'), { month: '2026-12' });
+  assert.deepEqual([mineM.rows, mineM.person.lead], [slipM.rows, true]);
+  // (no month: this one)
+  assert.equal((await call('pay.mySlip', await as(t, shopId, 'm@day.dz'), {}) as any).month, new Date(Date.now() + 3_600_000).toISOString().slice(0, 7));
 
   // q1 comes back in January, after December was paid: taken back as it was paid (the plan of its confirmation day)
   await db.query(

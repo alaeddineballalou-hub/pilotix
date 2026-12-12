@@ -1,6 +1,7 @@
 {
   "tabs": {
     "paie": "My pay",
+    "slip": "Payslip",
     "acomptes": "Advances",
     "plan": "My plan",
     "cash": "Cash in hand"
@@ -67,6 +68,7 @@
     "orders_one": "{{count}} paid order",
     "orders_other": "{{count}} paid orders",
     "unknown": "Unknown agent",
+    "self": "My own orders",
     "total": "Total on my team"
   },
   "payments": {
@@ -570,7 +572,16 @@
     "ordersHide": "Hide the orders",
     "caisse": "Their cash and payments",
     "upIn_one": "incl. upsell {{v}} · {{count}} piece",
-    "upIn_other": "incl. upsell {{v}} · {{count}} pieces"
+    "upIn_other": "incl. upsell {{v}} · {{count}} pieces",
+    "mine": {
+      "title": "My payslip · {{month}}",
+      "help": "Why you earn what you earn: each price step, each person of your team, each upsell and each take-back. The same total the admin sees for you.",
+      "months": "Pick the month",
+      "confirmation": "My confirmations",
+      "superviseur": "My team",
+      "self_one": "My own orders · {{count}}",
+      "self_other": "My own orders · {{count}}"
+    }
   },
   "apply": {
     "title": "New prices · {{name}}",

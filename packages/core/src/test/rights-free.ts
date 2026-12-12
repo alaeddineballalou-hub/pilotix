@@ -75,7 +75,8 @@ export const FREE_ACTIONS: readonly string[] = [
   'orders.setFollow', 'orders.setSub', 'orders.setTracking', 'orders.swapsOut', 'orders.sync', 'orders.twins', 'orders.uiMeta', 'orders.undo',
   'orders.undoMany', 'orders.update',
   'parcel.changeSync', 'parcel.info',
-  'pay.answer', 'pay.mine', 'pay.noPlan', 'pay.planChoices', 'pay.rows', 'pay.teamPlans',
+  // one's own payslip in « Mes gains » (owner, 12 Dec 2026): only one's own month, as « pay.mine » and « pay.rows »
+  'pay.answer', 'pay.mine', 'pay.mySlip', 'pay.noPlan', 'pay.planChoices', 'pay.rows', 'pay.teamPlans',
   'photos.list',
   'pickup.label', 'pickup.overview', 'pickup.parcels', 'pickup.sync', 'pickup.waiting',
   'pilot.get', 'pilot.preview', 'pilot.save', 'pilot.test',

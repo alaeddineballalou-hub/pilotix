@@ -1383,6 +1383,54 @@ const payProc: typeof proc = (roles, input, run) =>
     return run(ctx, i);
   });
 
+/** A calendar month, « AAAA-MM » (a payslip's, Paie › Mois's). */
+const MonthIn = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois invalide (AAAA-MM)');
+
+/**
+ * One person's month, line by line: his payslip — his pay rows over the calendar month (Algiers time), the same as his
+ * line in pay.month and in the agency's Caisse, so every page says the same total. The admin's « Fiche de paie »
+ * (pay.slip) and the person's own one in « Mes gains » (pay.mySlip) both read it.
+ */
+async function slipOf(ctx: Ctx, personId: number, month: string) {
+  const now = ctx.now();
+  const HOUR = 3_600_000;
+  const current = new Date(now + HOUR).toISOString().slice(0, 7);
+  if (month > current) throw bad('Ce mois n’a pas encore commencé');
+  const [y, m] = month.split('-').map(Number);
+  const from = Date.UTC(y, m - 1, 1) - HOUR;
+  const to = Math.min(Date.UTC(y, m, 1) - HOUR, now);
+  const p = (await ctx.db.query('SELECT id, name FROM profiles WHERE id = $1 AND agency_id IS NULL', [personId]))[0];
+  if (!p) throw notFound('Personne introuvable');
+  const list = (await termsOf(ctx.db, [personId])).get(personId) ?? [];
+  const rows = list.length && to > from ? await payRows(ctx.db, personId, list, from, to, { now }) : [];
+  const teams = await getSetting(ctx.db, 'teams');
+  const led = teams.find((t) => t.managerId === personId) ?? null;
+  const team = led ?? teams.find((t) => t.agentIds.includes(personId)) ?? null;
+  return { month, running: month === current, person: { id: num(p.id), name: String(p.name), team: team?.name ?? null, lead: !!led, agents: led ? led.agentIds.length : 0 }, rows };
+}
+
+/** The months a person's own payslip can open: from the month of his first plan to this one, newest first (12 at most). */
+async function slipMonths(ctx: Ctx, personId: number): Promise<string[]> {
+  const HOUR = 3_600_000;
+  const list = (await termsOf(ctx.db, [personId])).get(personId) ?? [];
+  const firstAt = list.filter((x) => x.config !== null).reduce((a, x) => Math.min(a, x.at), Infinity);
+  const current = new Date(ctx.now() + HOUR).toISOString().slice(0, 7);
+  const first = firstAt === Infinity ? current : new Date(firstAt + HOUR).toISOString().slice(0, 7);
+  const out: string[] = [];
+  let [y, m] = current.split('-').map(Number);
+  while (out.length < 12) {
+    const k = `${y}-${String(m).padStart(2, '0')}`;
+    out.push(k);
+    if (k <= first) break;
+    m -= 1;
+    if (m === 0) {
+      m = 12;
+      y -= 1;
+    }
+  }
+  return out;
+}
+
 export const payProcs = {
   /** Ma caisse: my pay (ready, open period, coming), my plans, my acomptes, what was paid and waits for my answer. */
   'pay.mine': payProc([...STAFF], z.object({}), async (ctx) => personView(ctx, me(ctx))),
@@ -1505,7 +1553,7 @@ export const payProcs = {
    */
   'pay.month': bossProc(
     [],
-    z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois invalide (AAAA-MM)'), teamId: z.string().max(80).optional(), personId: Id.optional() }),
+    z.object({ month: MonthIn, teamId: z.string().max(80).optional(), personId: Id.optional() }),
     async (ctx, i) => {
       const now = ctx.now();
       const HOUR = 3_600_000;
@@ -1616,28 +1664,23 @@ export const payProcs = {
    * time), so both always say the same total; seen by the same people (a pay manager who is not an admin: never his own
    * nor an admin's).
    */
-  'pay.slip': bossProc(
-    [],
-    z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois invalide (AAAA-MM)'), personId: Id }),
-    async (ctx, i) => {
-      const now = ctx.now();
-      const HOUR = 3_600_000;
-      const current = new Date(now + HOUR).toISOString().slice(0, 7);
-      if (i.month > current) throw bad('Ce mois n’a pas encore commencé');
-      const [y, m] = i.month.split('-').map(Number);
-      const from = Date.UTC(y, m - 1, 1) - HOUR;
-      const to = Math.min(Date.UTC(y, m, 1) - HOUR, now);
-      if (!ctx.session.isAdmin && (i.personId === me(ctx) || (await admins(ctx.db)).includes(i.personId))) throw forbidden('Vous ne voyez pas cette paie');
-      const p = (await ctx.db.query('SELECT p.id, p.name FROM profiles p WHERE p.id = $1 AND p.agency_id IS NULL AND EXISTS (SELECT 1 FROM pay_plan_terms t WHERE t.profile_id = p.id)', [i.personId]))[0];
-      if (!p) throw notFound('Personne introuvable');
-      const list = (await termsOf(ctx.db, [i.personId])).get(i.personId) ?? [];
-      const rows = to > from ? await payRows(ctx.db, i.personId, list, from, to, { now }) : [];
-      const teams = await getSetting(ctx.db, 'teams');
-      const led = teams.find((t) => t.managerId === i.personId) ?? null;
-      const team = led ?? teams.find((t) => t.agentIds.includes(i.personId)) ?? null;
-      return { month: i.month, running: i.month === current, person: { id: num(p.id), name: String(p.name), team: team?.name ?? null, lead: !!led, agents: led ? led.agentIds.length : 0 }, rows };
-    },
-  ),
+  'pay.slip': bossProc([], z.object({ month: MonthIn, personId: Id }), async (ctx, i) => {
+    if (!ctx.session.isAdmin && (i.personId === me(ctx) || (await admins(ctx.db)).includes(i.personId))) throw forbidden('Vous ne voyez pas cette paie');
+    const p = (await ctx.db.query('SELECT 1 FROM profiles p WHERE p.id = $1 AND p.agency_id IS NULL AND EXISTS (SELECT 1 FROM pay_plan_terms t WHERE t.profile_id = p.id)', [i.personId]))[0];
+    if (!p) throw notFound('Personne introuvable');
+    return slipOf(ctx, i.personId, i.month);
+  }),
+
+  /**
+   * « Mes gains » › « Fiche de paie »: my own payslip for one month (the owner, 12 Dec 2026: « build this as well for
+   * gain so each one see its gain with details »). The very slip the admin opens on my name in Paie › Mois (slipOf), so
+   * my month there, in the agency's Caisse and here is one number; `months`: the months I can open, from my first plan.
+   */
+  'pay.mySlip': payProc([...STAFF], z.object({ month: MonthIn.optional() }), async (ctx, i) => {
+    // (no month: this one, as the server's clock says, Algiers time)
+    const slip = await slipOf(ctx, me(ctx), i.month ?? new Date(ctx.now() + 3_600_000).toISOString().slice(0, 7));
+    return { ...slip, months: await slipMonths(ctx, me(ctx)) };
+  }),
 
   /** Everyone paid here: alerts, plans per job, ready / open / waiting money, acompte requests, settings, caisses. */
   'pay.board': bossProc([], z.object({}), async (ctx) => {

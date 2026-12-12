@@ -1,8 +1,10 @@
 // A person's payslip for one month (the owner, 12 Dec 2026, choice 3 « Fiche de paie »: « can we make this more details
 // if we press on somone it givce us all details »): why he earns what he earns — each price step × its amount, each
 // agent of his team, each upsell and take-back, his salary — then the month's total, the same as his line in the month
-// table (core: modules/pay.ts › pay.slip, the same rows as pay.month). On a computer it stands beside the tables; on a
-// tablet or a phone it opens in a sheet (PaieBoard). « Imprimer · PDF » prints it alone (paie.css › @media print).
+// table (core: modules/pay.ts › slipOf, the same rows as pay.month). The admin's (PaySlip): on a computer it stands
+// beside the tables, on a tablet or a phone it opens in a sheet (PaieBoard). The person's own (MySlip, the same day: «
+// build this as well for gain so each one see its gain with details »): « Mes gains » › « Fiche de paie », month by
+// month. « Imprimer · PDF » prints it alone (paie.css › @media print).
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PayTask } from '@pilotix/shared';
@@ -21,7 +23,7 @@ type Group = { key: string; title: string; plans: string; lines: Line[]; total: 
 
 /** The jobs, in the order of the payslip (the owner's words: his confirmations, his team, the suivi…). */
 const TASKS: PayTask[] = ['confirmation', 'superviseur', 'suivi', 'depot', 'sav', 'reclamation', 'client_manager', 'directeur'];
-const n = (v: number) => v.toLocaleString('fr-FR').replace(/\s/g, ' ');
+const n = (v: number) => v.toLocaleString('fr-FR').replace(/\s/g, ' ');
 const keyOf = (r: Row) => `${r.store ?? ''}#${r.orderId ?? ''}`;
 
 /** « 2 001 – 5 000 DA » for a plan by price steps; null for a fixed amount or a percentage. */
@@ -32,9 +34,25 @@ export function stepText(t: T, from: number | null | undefined, to: number | nul
   return String(t('paie.plan.between', { a: n(from), b: da(to) }));
 }
 
+/**
+ * Whose work a team row is (« Son équipe »): the person himself (an order in his box he did, 11 Dec 2026), an agent
+ * of his team, or nobody known here. Its agentId is that agent as this space knows him; an agency's other rows name
+ * their seller's store in `agent`, never a person.
+ */
+function whoOf(r: Row, selfId: number): { key: string; name: string | null } {
+  if (r.task !== 'superviseur') return { key: '', name: null };
+  if (r.agentId === selfId) return { key: 'self', name: null };
+  if (r.agentId === null || r.agentId === undefined) return { key: 'unknown', name: null };
+  return { key: `p${r.agentId}`, name: r.agent ?? null };
+}
+
+/** A job's title: « Ses confirmations » for the admin, « Mes confirmations » for the person himself. */
+const taskTitle = (t: T, task: PayTask, mine: boolean) => String(mine && (task === 'confirmation' || task === 'superviseur') ? t(`paie.slip.mine.${task}`) : t(`paie.slip.task.${task}`));
+
 /** The payslip's lines, job by job. */
-function groupsOf(rows: Row[], self: string, t: T): Group[] {
+function groupsOf(rows: Row[], selfId: number, t: T, mine: boolean): Group[] {
   const out: Group[] = [];
+  const nameOf = (w: { key: string; name: string | null }) => (w.key === 'unknown' ? String(t('paie.team.unknown')) : (w.name ?? ''));
   for (const task of TASKS) {
     const rs = rows.filter((r) => r.task === task && (r.kind === 'order' || r.kind === 'correction'));
     if (!rs.length) continue;
@@ -42,19 +60,20 @@ function groupsOf(rows: Row[], self: string, t: T): Group[] {
     const lines: Line[] = [];
     if (task === 'superviseur') {
       // his team, agent by agent (an order of his own: « Ses propres commandes »)
-      const by = new Map<string, { n: number; base: number; up: number; pcs: number }>();
+      const by = new Map<string, { who: { key: string; name: string | null }; n: number; base: number; up: number; pcs: number }>();
       for (const r of orders) {
-        const k = r.agent && r.agent !== self ? r.agent : '';
-        const e = by.get(k) ?? { n: 0, base: 0, up: 0, pcs: 0 };
+        const who = whoOf(r, selfId);
+        const e = by.get(who.key) ?? { who, n: 0, base: 0, up: 0, pcs: 0 };
         e.n++;
         e.base += r.base;
         e.up += r.upsell;
         if (r.upsell > 0) e.pcs += r.extra;
-        by.set(k, e);
+        by.set(who.key, e);
       }
-      for (const [k, e] of [...by].sort((a, b) => b[1].base - a[1].base)) {
-        lines.push({ label: String(k ? t('paie.slip.agent', { name: k, count: e.n }) : t('paie.slip.self', { count: e.n })), amount: e.base });
-        if (e.up) lines.push({ label: String(k ? t('paie.slip.upsellOf', { name: k, count: e.pcs }) : t('paie.slip.upsell', { count: e.pcs })), amount: e.up, tone: 'up' });
+      for (const e of [...by.values()].sort((a, b) => b.base - a.base)) {
+        const self = e.who.key === 'self';
+        lines.push({ label: String(self ? t(mine ? 'paie.slip.mine.self' : 'paie.slip.self', { count: e.n }) : t('paie.slip.agent', { name: nameOf(e.who), count: e.n })), amount: e.base });
+        if (e.up) lines.push({ label: String(self ? t('paie.slip.upsell', { count: e.pcs }) : t('paie.slip.upsellOf', { name: nameOf(e.who), count: e.pcs })), amount: e.up, tone: 'up' });
       }
     } else {
       // price step by price step (a plan changed in the month: each plan's steps apart)
@@ -79,11 +98,12 @@ function groupsOf(rows: Row[], self: string, t: T): Group[] {
       if (up) lines.push({ label: String(t('paie.slip.upsell', { count: pcs })), amount: up, tone: 'up' });
     }
     for (const r of rs.filter((x) => x.kind === 'correction')) {
-      lines.push({ label: `${String(t('paie.slip.back', { ref: r.ref ?? '' }))}${r.agent && r.agent !== self ? ` · ${r.agent}` : ''}`, amount: r.amount, tone: 'back' });
+      const who = whoOf(r, selfId);
+      lines.push({ label: `${String(t('paie.slip.back', { ref: r.ref ?? '' }))}${who.key && who.key !== 'self' ? ` · ${nameOf(who)}` : ''}`, amount: r.amount, tone: 'back' });
     }
     out.push({
       key: task,
-      title: String(t(`paie.slip.task.${task}`)),
+      title: taskTitle(t, task, mine),
       plans: [...new Set(rs.map((r) => r.plan).filter(Boolean))].join(' · '),
       lines,
       total: rs.reduce((s, r) => s + r.amount, 0),
@@ -99,23 +119,58 @@ function groupsOf(rows: Row[], self: string, t: T): Group[] {
 
 const money = (v: number, tone?: Tone) => (tone === 'up' ? `+${da(v)}` : v < 0 ? `−${da(-v)}` : da(v));
 
+/** The admin's payslip of one person (Paie › Mois, a name pressed). */
 export function PaySlip({ month, personId, onClose, onCaisse, inSheet = false }: { month: string; personId: number; onClose?: () => void; onCaisse?: () => void; inSheet?: boolean }) {
-  const { t, i18n } = useTranslation();
   const q = useRpc('pay.slip', { month, personId });
-  const [orders, setOrders] = useState(false);
+  if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
+  if (!q.data) return <Loading />;
+  return <SlipView d={q.data} onClose={onClose} onCaisse={onCaisse} inSheet={inSheet} loading={q.isPlaceholderData} />;
+}
+
+/**
+ * « Mes gains » › « Fiche de paie »: my own payslip, month by month (the owner, 12 Dec 2026: « build this as well for
+ * gain so each one see its gain with details »). The very slip the admin opens on my name, so the same total.
+ */
+export function MySlip() {
+  const { t, i18n } = useTranslation();
+  const [month, setMonth] = useState<string | null>(null);
+  const q = useRpc('pay.mySlip', month ? { month } : {});
   const d = q.data;
-  const groups = useMemo(() => (d ? groupsOf(d.rows, d.person.name, t) : []), [d, t]);
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   if (!d) return <Loading />;
-  const total = d.rows.reduce((s, r) => s + r.amount, 0);
-  const who = d.person.lead ? t('paie.month.chefOf', { team: d.person.team ?? '', count: d.person.agents }) : (d.person.team ?? t('paie.month.noTeam'));
-  const sub = [who, monthLabel(d.month, i18n.language), d.running ? t('paie.slip.running') : null].filter(Boolean).join(' · ');
-  const list = d.rows.filter((r) => r.kind === 'order' || r.kind === 'correction');
+  const shown = month ?? d.month;
   return (
-    <section className={`pm-slip${inSheet ? ' in-sheet' : ''}`} aria-label={t('paie.slip.title', { name: d.person.name })}>
+    <div className="pp-narrow pm-mine">
+      <p className="pp-muted pm-mine-help">{t('paie.slip.mine.help')}</p>
+      {d.months.length > 1 && (
+        <div className="pp-chips pm-months" role="group" aria-label={t('paie.slip.mine.months')}>
+          {d.months.map((m) => (
+            <button key={m} type="button" className={m === shown ? 'on' : ''} aria-pressed={m === shown} onClick={() => setMonth(m)}>
+              {monthLabel(m, i18n.language)}
+            </button>
+          ))}
+        </div>
+      )}
+      <SlipView d={d} mine loading={q.isPlaceholderData} />
+    </div>
+  );
+}
+
+function SlipView({ d, mine = false, onClose, onCaisse, inSheet = false, loading = false }: { d: Slip; mine?: boolean; onClose?: () => void; onCaisse?: () => void; inSheet?: boolean; loading?: boolean }) {
+  const { t, i18n } = useTranslation();
+  const [orders, setOrders] = useState(false);
+  const groups = useMemo(() => groupsOf(d.rows, d.person.id, t, mine), [d, t, mine]);
+  const total = d.rows.reduce((s, r) => s + r.amount, 0);
+  const month = monthLabel(d.month, i18n.language);
+  const who = d.person.lead ? t('paie.month.chefOf', { team: d.person.team ?? '', count: d.person.agents }) : (d.person.team ?? t('paie.month.noTeam'));
+  const sub = (mine ? [who, d.running ? t('paie.slip.running') : null] : [who, month, d.running ? t('paie.slip.running') : null]).filter(Boolean).join(' · ');
+  const list = d.rows.filter((r) => r.kind === 'order' || r.kind === 'correction');
+  const title = mine ? t('paie.slip.mine.title', { month }) : t('paie.slip.title', { name: d.person.name });
+  return (
+    <section className={`pm-slip${inSheet ? ' in-sheet' : ''}${loading ? ' is-loading' : ''}`} aria-label={title} aria-busy={loading || undefined}>
       <div className="pm-slip-head">
         <div>
-          {!inSheet && <h3>{t('paie.slip.title', { name: d.person.name })}</h3>}
+          {mine ? <h3>{month}</h3> : !inSheet && <h3>{title}</h3>}
           <p>{sub}</p>
         </div>
         {onClose && (
@@ -169,6 +224,7 @@ export function PaySlip({ month, personId, onClose, onCaisse, inSheet = false }:
         <ul className="pp-rows pm-slip-orders">
           {list.map((r, i) => {
             const step = r.kind === 'order' ? stepText(t, r.stepFrom, r.stepTo) : null;
+            const who = whoOf(r, d.person.id);
             return (
               <li key={`${r.kind}-${r.task}-${keyOf(r)}-${i}`} className={r.kind === 'correction' ? 'pp-back' : undefined}>
                 <div className="pp-grow">
@@ -186,10 +242,10 @@ export function PaySlip({ month, personId, onClose, onCaisse, inSheet = false }:
                           {da(r.price)}
                           {r.qty > 1 ? ` ×${r.qty}` : ''}
                         </span>{' '}
-                        · {t(`paie.orders.event.${r.event}`, { d: when(r.at) })} · {t(`paie.slip.task.${r.task}`)}
+                        · {t(`paie.orders.event.${r.event}`, { d: when(r.at) })} · {taskTitle(t, r.task, mine)}
                       </>
                     )}
-                    {r.agent && r.agent !== d.person.name ? ` · ${t('paie.orders.team', { name: r.agent })}` : ''}
+                    {who.key && who.key !== 'self' ? ` · ${t('paie.orders.team', { name: who.key === 'unknown' ? t('paie.team.unknown') : (who.name ?? '') })}` : ''}
                     {r.store ? ` · ${r.store}` : ''}
                   </small>
                 </div>
