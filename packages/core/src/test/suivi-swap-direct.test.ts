@@ -7,6 +7,7 @@ import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
 import { zrPlace, swapSeen } from '../couriers/zr';
 import { EMAILS, setup } from './harness';
+import { savedSql, saverSql } from '../modules/alerttouch';
 
 let db: Db;
 let as: (email: string, server?: Ctx['server']) => Promise<Ctx>;
@@ -136,6 +137,27 @@ test('choice A: the swap made in ZR to the same customer, another wilaya — the
   // read again: done once
   const again: any = await call('delivery.syncOne', live, { orderId: a });
   assert.equal(again.swaps.length, 0);
+});
+
+test('choice A delivered: a « Commande sauvée », paid to the one who pressed « Envoyer au Swap » (the owner, 12 Dec 2026: « yes »)', async () => {
+  const a = await alertAt('Sortie en livraison · Commande annulée');
+  await call('suivi.act', suivi, { id: a, action: 'toSwap', note: 'le client veut une autre wilaya' });
+  const before = await order(a);
+  const live = await zrSwapped({ name: before.customer_name, phones: [`+213${String(before.phone).slice(1)}`], amount: Math.round(Number(before.total)), tracking: '16-REROUTE2-ZR', place: null });
+  assert.equal(((await call('delivery.syncOne', live, { orderId: a })) as any).swaps.length, 1);
+  const who = async () => (await db.query(`SELECT ${savedSql('o')} AS saved, ${saverSql('o')} AS saver FROM orders o WHERE o.id = $1`, [a]))[0];
+  assert.ok(!(await idsOf('traites')).includes(a), 'on the road: not saved yet');
+  // ZR delivers it
+  await db.query(`UPDATE orders SET follow_status = 'delivered', sub_status = NULL, delivered_at = now() + interval '1 second' WHERE id = $1`, [a]);
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES ($1, NULL, 'follow_status', 'out_for_delivery', 'delivered', 'ZR : Livré', now() + interval '1 second')`, [a]);
+  const w = await who();
+  assert.equal(w.saved, true, 'saved');
+  assert.equal(Number(w.saver), Number(suivi.session.profile.id), 'the one who sent it to Swap: « Sauvée par », the one paid');
+  assert.ok((await idsOf('traites')).includes(a), 'in « Commandes sauvées »');
+  // a plain delivery without any swap is still no « Commande sauvée »
+  const b = await alertAt('Sortie en livraison · Client absent');
+  await db.query(`UPDATE orders SET follow_status = 'delivered', delivered_at = now() WHERE id = $1`, [b]);
+  assert.ok(!(await idsOf('traites')).includes(b));
 });
 
 test('a parcel already on the road again (the order a swap gave it to) is never moved as « the same customer »', async () => {

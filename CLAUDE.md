@@ -64,7 +64,9 @@ check is fine); the deploy refuses a changed or removed line without `owner-rule
   not « Bloqué »), and only there — never in Nouvelles alertes / En cours. Pilotix's own swap button stays greyed « bientôt », « Continuer dans ZR » opens ZR.
   Swapped: « En livraison » on its new order; « Sauvé » only once delivered. Terminé shows no Swap. Swapped in ZR to the
   same customer (same phone, a new tracking: another wilaya): the same order follows it — new tracking, office or address,
-  wilaya, « En livraison » (12 Dec 2026, his « A »; `delivery.ts › reRouteSeen`).
+  wilaya, « En livraison » (12 Dec 2026, his « A »; `delivery.ts › reRouteSeen`). Delivered: « Sauvé » and paid like a
+  swap, to the one who pressed « Envoyer au Swap », else the one who closed its alert « Perdu » (12 Dec 2026, his « yes »;
+  `alerttouch.ts › rerouterSql`).
 - « Annuler » (and « Perdu ») on an alert only after at least one call saved in Pilotix since the alert — the phone
   button, « Pas de réponse », « Occupé » or a « Rappel »; the Confirmation's calls never count; the server refuses it
   before (3 Dec 2026, his « okkey go ahed » to « Annuler stays locked until at least 1 call is saved »).

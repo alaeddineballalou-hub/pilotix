@@ -83,7 +83,23 @@ export const swapFromSql = (o: string) => `(SELECT (s.data->>'swap_from')::bigin
 export const swapperSql = (o: string) => `(SELECT coalesce(s.user_id, (SELECT l.user_id FROM order_events l
      WHERE l.order_id = (s.data->>'swap_from')::bigint AND l.kind = 'suivi_motif' AND l.from_value = 'lost' AND l.user_id IS NOT NULL
      ORDER BY l.at DESC, l.id DESC LIMIT 1)) ${swapIns(o)} ORDER BY s.at DESC, s.id DESC LIMIT 1)`;
-/** saved: « Relivrer » on its last alert, or a swap — a « Commande sauvée » once delivered */
-export const savedSql = (o: string) => `(${relivreSql(o)} OR ${swappedInSql(o)})`;
+/** the line « Colis swappé vers le même client » (delivery.ts › reRouteSeen, the owner's « A » of 12 Dec 2026): the order
+ *  took its own parcel back on the road under a new number, to another wilaya (a swap made in ZR to the same customer) */
+const reroutes = (o: string) => `FROM order_events s
+   WHERE s.order_id = ${o}.id AND s.kind = 'follow_status' AND s.data->>'reroute' = 'true'`;
+/** the order went back on the road by a swap to the same customer (a new number, another wilaya) */
+export const reroutedSql = (o: string) => `EXISTS (SELECT 1 ${reroutes(o)})`;
+/** who made that swap: the person Pilotix saw do it; one seen alone in the company's space: the last one who sent it
+ *  to Swap (« Envoyer au Swap ») before, else the last one who closed its alert « Perdu »; else nobody */
+export const rerouterSql = (o: string) => `(SELECT coalesce(s.user_id,
+     (SELECT w.user_id FROM order_events w WHERE w.order_id = ${o}.id AND w.kind = 'suivi_swap' AND w.to_value = 'asked' AND w.user_id IS NOT NULL
+        AND w.at <= s.at ORDER BY w.at DESC, w.id DESC LIMIT 1),
+     (SELECT l.user_id FROM order_events l WHERE l.order_id = ${o}.id AND l.kind = 'suivi_motif' AND l.from_value = 'lost' AND l.user_id IS NOT NULL
+        AND l.at <= s.at ORDER BY l.at DESC, l.id DESC LIMIT 1)) ${reroutes(o)} ORDER BY s.at DESC, s.id DESC LIMIT 1)`;
+/** saved: « Relivrer » on its last alert, or a swap (another customer's parcel, or its own swapped to the same customer:
+ *  the owner, 12 Dec 2026, « yes » to « this kind of swap counts as « Sauvé » and in the agent's pay ») — a « Commande
+ *  sauvée » once delivered */
+export const savedSql = (o: string) => `(${relivreSql(o)} OR ${swappedInSql(o)} OR ${reroutedSql(o)})`;
 /** who saved it (« Sauvée par », the one paid): the one who pressed « Relivrer », else the one who made the swap */
-export const saverSql = (o: string) => `coalesce(${relivreurSql(o)}, CASE WHEN ${swappedInSql(o)} THEN ${swapperSql(o)} END)`;
+export const saverSql = (o: string) =>
+  `coalesce(${relivreurSql(o)}, CASE WHEN ${swappedInSql(o)} THEN ${swapperSql(o)} END, CASE WHEN ${reroutedSql(o)} THEN ${rerouterSql(o)} END)`;
