@@ -36,7 +36,8 @@ final class RemoteBridge {
         "AppUpdate",
         "WaShare",
         "PilotixPush",
-        "CallRec"
+        "CallRec",
+        "AppErrors"
     };
 
     private RemoteBridge() {}

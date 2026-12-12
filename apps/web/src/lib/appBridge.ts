@@ -19,6 +19,8 @@ const PROBES: { plugin: string; method: string; methods: string[] }[] = [
   { plugin: 'WaShare', method: 'apps', methods: ['apps', 'chat', 'photos'] },
   { plugin: 'PilotixPush', method: 'state', methods: ['state', 'enable', 'openSettings'] },
   { plugin: 'CallRec', method: 'facts', methods: ['facts', 'ask', 'openSettings', 'check'] },
+  // the app's own errors for the Doctor (lib/appErrors; the apps made from 12 Dec 2026, build 57)
+  { plugin: 'AppErrors', method: 'list', methods: ['keep', 'list', 'clear'] },
 ];
 /** Call recording, step 2: the apps that also send the recordings (count, then pending and read). */
 const CALLREC_SEND = ['count', 'pending', 'read'];

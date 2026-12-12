@@ -48,6 +48,8 @@ const V51 = {
   CallRec: { facts: () => ({ brand: 'Google', calls: 'granted' }), count: () => ({ count: 0 }), pending: () => ({ calls: [] }) },
   App: {},
 };
+/** build 57: the app's own errors for the Doctor too */
+const V57 = { ...V51, AppErrors: { list: () => ({ items: [] }) } };
 
 let n = 0;
 /** A page in this world: its window and user agent, and a fresh copy of lib/appBridge. */
@@ -67,13 +69,21 @@ test('version 51 in pilotix.online: the page finds the app and all its plugins',
   await b.appBridgeReady();
   assert.equal(b.appBridgeKnown(), true);
   const h = headers();
-  assert.deepEqual(Object.keys(h).sort(), ['AppUpdate', 'CallRec', 'PilotixPush', 'WaShare']);
+  assert.deepEqual(Object.keys(h).sort(), ['AppUpdate', 'CallRec', 'PilotixPush', 'WaShare'], 'version 51 has no AppErrors');
   assert.ok(h.CallRec.includes('pending') && h.CallRec.includes('read'), 'the app that sends the recordings');
   // the update check reads the real build: no « Nouvelle version » for the version already installed
   assert.deepEqual(await window.Capacitor.nativePromise('AppUpdate', 'info'), { build: 51, version: '1.0.51' });
   // the app's message format (Capacitor's MessageHandler): the plugin, the method and the options
   const c = app.sent.find((x) => x.pluginId === 'AppUpdate' && x.methodName === 'info');
   assert.deepEqual(Object.keys(c).sort(), ['callbackId', 'methodName', 'options', 'pluginId']);
+});
+
+test('build 57: its errors plugin for the Doctor is found too', async () => {
+  const app = fakeApp(V57);
+  const b = await page({ androidBridge: app.bridge });
+  b.installAppBridge();
+  await b.appBridgeReady();
+  assert.deepEqual(headers().AppErrors, ['keep', 'list', 'clear']);
 });
 
 test('an older app: what it lacks is not announced (no plugin, no step-2 sending)', async () => {
