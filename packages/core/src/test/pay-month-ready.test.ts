@@ -140,7 +140,7 @@ test('more acomptes than a month earned: the rest comes off the month waiting fo
     s.clock.now = Date.parse('2027-01-03T09:00:00.000Z');
     const l = await s.line(gamma);
     assert.deepEqual([l.ready.total, l.due.net, l.open.net, l.owed], [-200, 0, 0, 0]);
-    await assert.rejects(rpc('pay.pay', { kind: 'pay', personId: gamma, caisse: 'main', amount: 100 }), /Pas encore prête/);
+    await assert.rejects(rpc('pay.pay', { kind: 'pay', personId: gamma, caisse: 'main', amount: 100 }), /Rien n’est prêt à payer/, 'the month ready nets to less than nothing');
   } finally {
     await s.pg.close();
   }

@@ -1631,7 +1631,7 @@ export const payProcs = {
       return withActionLock(ctx.db, `pay:${i.personId}`, by, 'Un autre paiement de cette personne est en cours, réessayez', async () => {
         const l = await payLedger(ctx.db, i.personId, now);
         if (!l.ready.periods.length || l.ready.total <= 0)
-          throw bad(l.due ? `Pas encore prête : la paie du ${periodText(l.due.from, l.due.to)} est prête le ${dayText(Date.parse(l.due.readyAt))}` : 'Rien n’est prêt à payer pour cette personne');
+          throw bad(!l.ready.periods.length && l.due ? `Pas encore prête : la paie du ${periodText(l.due.from, l.due.to)} est prête le ${dayText(Date.parse(l.due.readyAt))}` : 'Rien n’est prêt à payer pour cette personne');
         if (i.amount !== l.ready.total) throw bad(`Le montant a changé : ${l.ready.total} DA sont prêts, rechargez la page`);
         const bal = await balanceOf(ctx, i.caisse);
         if (bal !== null && bal < i.amount) throw bad(`Solde insuffisant : ${bal} DA dans cette caisse`);
