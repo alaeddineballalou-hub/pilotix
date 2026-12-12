@@ -2,7 +2,11 @@
 // month »; « if he is manager we have two plans the confirmation he confirm and what he takes from his team and if he
 // is doing suivi he has suivi as well »). The filters (Mois · Équipe · Agent) sit at the top of the pay board, and
 // Équipe and Agent filter the people to pay below too. The month card: each person's calendar month cut by job, the
-// same lines as his pay (core: modules/pay.ts › pay.month); the paying itself keeps the pay days.
+// same lines as his pay (core: modules/pay.ts › pay.month); the paying itself keeps the pay days. Since 12 Dec 2026
+// (the owner, choice 3: « we have table to put agent alone and superviseur alone »): three tables — the agents, the
+// superviseurs, the others —, the upsell beside what it was earned on (Confirmation + Son équipe + Upsell = Total), and
+// a name pressed shows his payslip (PaieSlip.tsx) beside them.
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
 import { da } from '../../lib/format';
@@ -11,12 +15,27 @@ import { addMonth, monthLabel } from '../agency/parts';
 
 export type Month = Out<'pay.month'>;
 type Row = Month['people'][number];
-/** The month's parts, in the order of the table (the owner's words: his confirmations, his team, the suivi…). */
-const PARTS = ['confirmation', 'equipe', 'suivi', 'autres', 'salaire', 'part'] as const;
-type Part = (typeof PARTS)[number];
-/** a column: a part of the total, or the upsell — already inside Confirmation and Son équipe, never added again (the
- *  owner, 11 Dec 2026: « Show in the table upsell as well »: its money and its pieces, after the parts it is in) */
-type Col = Part | 'upsell';
+/** The three tables: the agents (paid on the orders they confirm), the superviseurs (their confirmations and their
+ *  team's orders), the others (suivi, dépôt, SAV, Directeur…). */
+type Sec = 'agents' | 'sups' | 'others';
+const SECS: Sec[] = ['agents', 'sups', 'others'];
+const secOf = (r: Row): Sec => (r.jobs.includes('superviseur') || r.equipe !== 0 ? 'sups' : r.jobs.includes('confirmation') || r.confirmation !== 0 ? 'agents' : 'others');
+/** a column; the money ones add up to the Total (the upsell taken out of Confirmation and Son équipe, beside them) */
+type Col = 'orders' | 'conf' | 'own' | 'team' | 'upsell' | 'job' | 'suivi' | 'autres' | 'salaire' | 'part';
+const FIRST: Record<Sec, Col[]> = { agents: ['orders', 'conf', 'upsell'], sups: ['own', 'team', 'upsell'], others: ['job', 'orders'] };
+/** the other parts, shown in a table only when someone in it has them */
+const MORE: Col[] = ['suivi', 'autres', 'salaire', 'part'];
+const MONEY = new Set<Col>(['conf', 'own', 'team', 'upsell', 'suivi', 'autres', 'salaire', 'part']);
+function valueOf(r: Row, c: Col): number {
+  if (c === 'orders') return r.orders;
+  if (c === 'conf' || c === 'own') return r.confirmation - r.confirmationUp;
+  if (c === 'team') return r.equipe - r.equipeUp;
+  if (c === 'upsell') return r.upsell;
+  if (c === 'suivi' || c === 'autres' || c === 'salaire' || c === 'part') return r[c];
+  return 0;
+}
+/** the jobs written in « Travail » (the others' table) */
+const JOB_ORDER = ['suivi', 'depot', 'sav', 'reclamation', 'client_manager', 'directeur'] as const;
 
 /** This month, Algiers time. */
 export function monthNow() {
@@ -97,30 +116,48 @@ export function PayFilters({ f, onChange, data }: { f: PayFilter; onChange: (f: 
   );
 }
 
-export function MonthCard({ data, loading, onOpen }: { data: Month; loading: boolean; onOpen: (id: number, name: string) => void }) {
+export function MonthCard({ data, loading, onOpen, selected = null, side = null }: { data: Month; loading: boolean; onOpen: (id: number, name: string) => void; selected?: number | null; side?: ReactNode }) {
   const { t, i18n } = useTranslation();
   const rows = data.people;
   const tot = data.totals;
-  // the parts someone has this month (Confirmation, Salaire and Total always)
-  const cols = PARTS.filter((k) => k === 'confirmation' || k === 'salaire' || rows.some((r) => r[k] !== 0));
-  // the upsell column, always there, right after the order parts it is part of
-  const at = cols.indexOf('equipe') >= 0 ? cols.indexOf('equipe') + 1 : cols.indexOf('confirmation') + 1;
-  const view: Col[] = [...cols.slice(0, at), 'upsell', ...cols.slice(at)];
   const byOrders = tot.confirmation + tot.equipe + tot.suivi + tot.autres;
-  const sub = (r: Row) =>
-    [r.team ? (r.lead ? t('paie.month.lead', { team: r.team }) : r.team) : t('paie.month.noTeam'), r.orders ? t('paie.month.orders', { count: r.orders }) : null].filter(Boolean).join(' · ');
-  const head = (k: Col) => (
-    <span className="pm-th" title={k === 'autres' || k === 'part' || k === 'equipe' || k === 'upsell' ? t(`paie.month.hint.${k}`) : undefined}>
-      {t(`paie.month.col.${k}`)}
+  /** a table's total line: the sums of its people (an order in two tables is in each, as it pays each) */
+  const totalOf = (list: Row[]): Row => {
+    const z = { ...list[0] };
+    for (const k of ['orders', 'ordersConf', 'ordersEquipe', 'confirmation', 'confirmationUp', 'equipe', 'equipeUp', 'suivi', 'autres', 'salaire', 'part', 'upsell', 'upsells', 'total'] as const) (z as Record<string, unknown>)[k] = list.reduce((n, r) => n + r[k], 0);
+    return z;
+  };
+  const secs = SECS.map((k) => {
+    const list = rows.filter((r) => secOf(r) === k);
+    const cols = [...FIRST[k], ...MORE.filter((c) => list.some((r) => valueOf(r, c) !== 0))];
+    return { k, list, cols, sum: list.length > 1 ? totalOf(list) : null };
+  }).filter((x) => x.list.length > 0);
+  const subOf = (r: Row, k: Sec) => (k === 'sups' && r.lead ? t('paie.month.chefOf', { team: r.team ?? '', count: r.agents }) : (r.team ?? t('paie.month.noTeam')));
+  const jobs = (r: Row) => JOB_ORDER.filter((j) => r.jobs.includes(j)).map((j) => t(`paie.month.job.${j}`)).join(', ') || '—';
+  const head = (c: Col) => (
+    <span className="pm-th" title={c === 'autres' || c === 'part' || c === 'team' || c === 'upsell' ? t(`paie.month.hint.${c === 'team' ? 'equipe' : c}`) : undefined}>
+      {t(`paie.month.col.${c === 'team' ? 'equipe' : c === 'conf' ? 'confirmation' : c}`)}
     </span>
   );
-  /** the upsell's cell: its money (green), then its pieces */
-  const upCell = (money: number, pieces: number, key: string) => (
-    <td key={key} className={`num pm-upcol${money || pieces ? '' : ' zero'}`}>
-      <span className="ltr">{money ? da(money) : '—'}</span>
-      {pieces > 0 && <small>{t('paie.month.pieces', { count: pieces })}</small>}
-    </td>
-  );
+  const cell = (r: Row, c: Col, sum = false) => {
+    const v = valueOf(r, c);
+    if (c === 'job') return <td key={c}>{sum ? '' : jobs(r)}</td>;
+    if (c === 'upsell')
+      return (
+        <td key={c} className={`num pm-upcol${v || r.upsells ? '' : ' zero'}`}>
+          <span className="ltr">{v ? da(v) : '—'}</span>
+          {r.upsells > 0 && <small>{t('paie.month.pieces', { count: r.upsells })}</small>}
+        </td>
+      );
+    if (!MONEY.has(c)) return <td key={c} className={`num${v ? '' : ' zero'}`}>{v || '—'}</td>;
+    const count = c === 'own' ? r.ordersConf : c === 'team' ? r.ordersEquipe : 0;
+    return (
+      <td key={c} className={`num${v ? '' : ' zero'}`}>
+        <span className="ltr">{v ? da(v) : '—'}</span>
+        {!sum && v !== 0 && count > 0 && <small>{t('paie.month.cmd', { count })}</small>}
+      </td>
+    );
+  };
   return (
     <section className={`pp-card pm-card${loading ? ' is-loading' : ''}`} aria-busy={loading}>
       <div className="pp-head pm-head">
@@ -161,100 +198,97 @@ export function MonthCard({ data, loading, onOpen }: { data: Month; loading: boo
       {!rows.length ? (
         <p className="pp-empty">{t('paie.month.empty')}</p>
       ) : (
-        <>
-          <div className="pm-scroll">
-            <table className="pm-table">
-              <thead>
-                <tr>
-                  <th scope="col">{t('paie.month.col.person')}</th>
-                  {view.map((k) => (
-                    <th key={k} scope="col" className={k === 'upsell' ? 'num pm-upcol' : 'num'}>
-                      {head(k)}
-                    </th>
-                  ))}
-                  <th scope="col" className="num">
-                    {t('paie.month.col.total')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id}>
-                    <th scope="row">
-                      <button type="button" className="pp-link" onClick={() => onOpen(r.id, r.name)}>
-                        {r.name}
-                      </button>
-                      <small>{sub(r)}</small>
-                    </th>
-                    {view.map((k) =>
-                      k === 'upsell' ? (
-                        upCell(r.upsell, r.upsells, k)
-                      ) : (
-                        <td key={k} className={`num${r[k] ? '' : ' zero'}`}>
-                          <span className="ltr">{r[k] ? da(r[k]) : '—'}</span>
-                        </td>
-                      ),
+        <div className={`pm-split${side ? ' on' : ''}`}>
+          <div className="pm-tables">
+            {secs.map(({ k, list, cols, sum }) => (
+              <div key={k} className="pm-sec">
+                <h3>
+                  {t(`paie.month.sec.${k}`)}
+                  <small>
+                    {t('paie.month.kpi.people', { count: list.length })} · {t(`paie.month.sec.${k}Sub`)}
+                  </small>
+                </h3>
+                <div className="pm-scroll">
+                  <table className="pm-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">{t('paie.month.col.person')}</th>
+                        {cols.map((c) => (
+                          <th key={c} scope="col" className={c === 'job' ? undefined : c === 'upsell' ? 'num pm-upcol' : 'num'}>
+                            {head(c)}
+                          </th>
+                        ))}
+                        <th scope="col" className="num">
+                          {t('paie.month.col.total')}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {list.map((r) => (
+                        <tr key={r.id} className={selected === r.id ? 'pm-sel' : undefined}>
+                          <th scope="row">
+                            <button type="button" className="pp-link" aria-pressed={selected === r.id} onClick={() => onOpen(r.id, r.name)}>
+                              {r.name}
+                            </button>
+                            <small>{subOf(r, k)}</small>
+                          </th>
+                          {cols.map((c) => cell(r, c))}
+                          <td className="num pm-tot">
+                            <b className="ltr">{da(r.total)}</b>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    {sum && (
+                      <tfoot>
+                        <tr>
+                          <th scope="row">{t('paie.month.col.all')}</th>
+                          {cols.map((c) => cell(sum, c, true))}
+                          <td className="num pm-tot">
+                            <b className="ltr">{da(sum.total)}</b>
+                          </td>
+                        </tr>
+                      </tfoot>
                     )}
-                    <td className="num pm-tot">
-                      <b className="ltr">{da(r.total)}</b>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              {rows.length > 1 && (
-                <tfoot>
-                  <tr>
-                    <th scope="row">{t('paie.month.col.all')}</th>
-                    {view.map((k) =>
-                      k === 'upsell' ? (
-                        upCell(tot.upsell, tot.upsells, k)
-                      ) : (
-                        <td key={k} className="num">
-                          <span className="ltr">{da(tot[k])}</span>
-                        </td>
-                      ),
-                    )}
-                    <td className="num pm-tot">
-                      <b className="ltr">{da(tot.total)}</b>
-                    </td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
+                  </table>
+                </div>
 
-          {/* phones: one card per person, the total first, then only the parts he has */}
-          <ul className="pm-cards">
-            {rows.map((r) => (
-              <li key={r.id}>
-                <div className="pm-c-top">
-                  <button type="button" className="pp-link" onClick={() => onOpen(r.id, r.name)}>
-                    {r.name}
-                  </button>
-                  <b className="ltr">{da(r.total)}</b>
-                </div>
-                <small>{sub(r)}</small>
-                <div className="pm-c-parts">
-                  {cols
-                    .filter((k) => r[k] !== 0)
-                    .map((k) => (
-                      <span key={k} className="pm-part">
-                        <span>{t(`paie.month.col.${k}`)}</span>
-                        <b className="ltr">{da(r[k])}</b>
-                      </span>
-                    ))}
-                  {(r.upsell !== 0 || r.upsells > 0) && (
-                    <span className="pm-part pm-part-up">
-                      <span>{t('paie.month.col.upsell')}</span>
-                      <b className="ltr">{da(r.upsell)}</b>
-                      {r.upsells > 0 && <span>{t('paie.month.pieces', { count: r.upsells })}</span>}
-                    </span>
-                  )}
-                </div>
-              </li>
+                {/* phones: one card per person, the total first, then only the parts he has */}
+                <ul className="pm-cards">
+                  {list.map((r) => (
+                    <li key={r.id}>
+                      <div className="pm-c-top">
+                        <button type="button" className="pp-link" onClick={() => onOpen(r.id, r.name)}>
+                          {r.name}
+                        </button>
+                        <b className="ltr">{da(r.total)}</b>
+                      </div>
+                      <small>{[subOf(r, k), r.orders ? t('paie.month.orders', { count: r.orders }) : null].filter(Boolean).join(' · ')}</small>
+                      <div className="pm-c-parts">
+                        {cols
+                          .filter((c) => MONEY.has(c) && c !== 'upsell' && valueOf(r, c) !== 0)
+                          .map((c) => (
+                            <span key={c} className="pm-part">
+                              <span>{t(`paie.month.col.${c === 'team' ? 'equipe' : c === 'conf' ? 'confirmation' : c}`)}</span>
+                              <b className="ltr">{da(valueOf(r, c))}</b>
+                            </span>
+                          ))}
+                        {(r.upsell !== 0 || r.upsells > 0) && (
+                          <span className="pm-part pm-part-up">
+                            <span>{t('paie.month.col.upsell')}</span>
+                            <b className="ltr">{da(r.upsell)}</b>
+                            {r.upsells > 0 && <span>{t('paie.month.pieces', { count: r.upsells })}</span>}
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
-        </>
+          </div>
+          {side && <aside className="pm-side">{side}</aside>}
+        </div>
       )}
       <p className="pp-muted pm-foot">{t(data.running ? 'paie.month.footRunning' : 'paie.month.foot')}</p>
     </section>

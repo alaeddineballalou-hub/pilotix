@@ -15,7 +15,7 @@
 //   - Acomptes: the agent asks, never more than what he earned in the open period (minus his acomptes) and the shop's
 //     monthly maximum, from the shop's day of the month. An acompte is taken off the pay of the period it was paid in.
 //   - Every payment waits for the agent's answer: « Reçu », or « Pas encore reçu » — the owners are told at once.
-import { agentPlanTask, CAISSE_LIMITS, planFee, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payTasksIn, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
+import { agentPlanTask, CAISSE_LIMITS, planFee, planPriceBrackets, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payTasksIn, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import type { Tenancy } from '../platform/tenancy';
@@ -318,6 +318,9 @@ export interface PayRow {
   at: string;
   event: 'delivered' | 'confirmed' | 'prepared' | 'month';
   step: number | null;
+  /** that price step's limits (a plan by price steps), for the payslip: « 2 001 – 5 000 DA » */
+  stepFrom?: number | null;
+  stepTo?: number | null;
   base: number;
   upsell: number;
   amount: number;
@@ -348,10 +351,11 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     const agent = agentRaw ?? store;
     const s = payOrderShape(o.items, o.orig_items, services, o.upsell_value === undefined || o.upsell_value === null ? undefined : num(o.upsell_value));
     const { fee, step } = planFee(term.config!, s.price);
+    const br = step !== null && term.config!.method === 'tier' ? (planPriceBrackets(term.config!)[step] ?? null) : null;
     const base = withBase ? fee : 0;
     const up = withUpsell && (task === 'confirmation' || task === 'superviseur') ? upsellPay(term.config!, s.extras) : 0;
     if (!base && !up && !(withBase && term.config!.method !== 'none')) return null;
-    return { kind: 'order', task, orderId: num(o.id), ref: String(o.ref), product: s.name, price: s.price, qty: s.qty, ordered: s.ordered, extra: withUpsell ? s.extra : 0, at, event, step, base, upsell: up, amount: base + up, agent, plan: term.name, store };
+    return { kind: 'order', task, orderId: num(o.id), ref: String(o.ref), product: s.name, price: s.price, qty: s.qty, ordered: s.ordered, extra: withUpsell ? s.extra : 0, at, event, step, stepFrom: br ? br.from : null, stepTo: br ? br.to : null, base, upsell: up, amount: base + up, agent, plan: term.name, store };
   };
   const push = (...a: Parameters<typeof make>) => {
     const r = make(...a);
@@ -1425,7 +1429,10 @@ export const payProcs = {
       const shown = everyone.filter((p) => inTeam(p.id) && (!i.personId || p.id === i.personId));
       const terms = await termsOf(ctx.db, shown.map((p) => p.id));
       const OTHER = new Set<PayTask>(['depot', 'sav', 'reclamation', 'directeur', 'client_manager'] as PayTask[]);
-      type MonthRow = { id: number; name: string; teamId: string | null; team: string | null; lead: boolean; orders: number; confirmation: number; equipe: number; suivi: number; autres: number; salaire: number; part: number; upsell: number; upsells: number; total: number };
+      // (the owner, 12 Dec 2026, choice 3: agents, superviseurs and the others in tables of their own, the upsell beside
+      // what it was earned on: `confirmationUp` / `equipeUp` are the upsell inside `confirmation` / `equipe`; `jobs` the
+      // jobs he had a plan for this month; `agents` the people of the team he leads)
+      type MonthRow = { id: number; name: string; teamId: string | null; team: string | null; lead: boolean; agents: number; jobs: PayTask[]; orders: number; ordersConf: number; ordersEquipe: number; confirmation: number; confirmationUp: number; equipe: number; equipeUp: number; suivi: number; autres: number; salaire: number; part: number; upsell: number; upsells: number; total: number };
       const people: MonthRow[] = [];
       // the orders that paid someone this month, each once (an order pays its agent, his chef and its suivi)
       const paidOrders = new Set<string>();
@@ -1437,16 +1444,22 @@ export const payProcs = {
         const rows = list.length && to > from ? await payRows(ctx.db, p.id, list, from, to, { now }) : [];
         // not paid here this month (his plan began after it, or was taken back before its end) and no line: not listed
         if (!rows.length && !PAY_TASKS.some((task) => termAt(list, task, to - 1))) continue;
-        const sum = { confirmation: 0, equipe: 0, suivi: 0, autres: 0, salaire: 0, part: 0, upsell: 0 };
+        const sum = { confirmation: 0, confirmationUp: 0, equipe: 0, equipeUp: 0, suivi: 0, autres: 0, salaire: 0, part: 0, upsell: 0 };
         const orders = new Set<string>();
+        const conf = new Set<string>();
+        const equipe = new Set<string>();
         const extra = new Map<string, number>();
         for (const r of rows) {
           if (r.kind === 'salary') sum.salaire += r.amount;
           else if (r.kind === 'profit') sum.part += r.amount;
           else {
-            if (r.task === 'confirmation') sum.confirmation += r.amount;
-            else if (r.task === 'superviseur') sum.equipe += r.amount;
-            else if (r.task === 'suivi') sum.suivi += r.amount;
+            if (r.task === 'confirmation') {
+              sum.confirmation += r.amount;
+              sum.confirmationUp += r.upsell;
+            } else if (r.task === 'superviseur') {
+              sum.equipe += r.amount;
+              sum.equipeUp += r.upsell;
+            } else if (r.task === 'suivi') sum.suivi += r.amount;
             else if (OTHER.has(r.task)) sum.autres += r.amount;
             // (a delivery taken back takes its upsell back too: its line is negative)
             sum.upsell += r.upsell;
@@ -1456,6 +1469,8 @@ export const payProcs = {
                 const key = `${r.store ?? ''}#${r.orderId}`;
                 orders.add(key);
                 paidOrders.add(key);
+                if (r.task === 'confirmation') conf.add(key);
+                else if (r.task === 'superviseur') equipe.add(key);
                 // (an order he is paid twice on — his Confirmation and his Superviseur plan — has its pieces once;
                 // only an upsell his plan pays: the money and the pieces count the same orders)
                 if (r.extra > 0 && r.upsell > 0) {
@@ -1469,10 +1484,12 @@ export const payProcs = {
         const total = sum.confirmation + sum.equipe + sum.suivi + sum.autres + sum.salaire + sum.part;
         const t = teamOf.get(p.id) ?? null;
         const upsells = [...extra.values()].reduce((n, x) => n + x, 0);
-        people.push({ id: p.id, name: p.name, teamId: t, team: t ? (teamName.get(t) ?? null) : null, lead: !!t && teams.some((x) => x.id === t && x.managerId === p.id), orders: orders.size, ...sum, upsells, total });
+        const led = teams.find((x) => x.managerId === p.id) ?? null;
+        const jobs = PAY_TASKS.filter((task) => !!termAt(list, task, to - 1) || rows.some((r) => r.task === task));
+        people.push({ id: p.id, name: p.name, teamId: t, team: t ? (teamName.get(t) ?? null) : null, lead: !!t && teams.some((x) => x.id === t && x.managerId === p.id), agents: led ? led.agentIds.length : 0, jobs, orders: orders.size, ordersConf: conf.size, ordersEquipe: equipe.size, ...sum, upsells, total });
       }
       people.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-      const keys = ['confirmation', 'equipe', 'suivi', 'autres', 'salaire', 'part', 'upsell', 'total'] as const;
+      const keys = ['confirmation', 'confirmationUp', 'equipe', 'equipeUp', 'suivi', 'autres', 'salaire', 'part', 'upsell', 'total'] as const;
       const totals = {
         ...(Object.fromEntries(keys.map((k) => [k, people.reduce((n, p) => n + p[k], 0)])) as Record<(typeof keys)[number], number>),
         orders: paidOrders.size,
@@ -1489,6 +1506,36 @@ export const payProcs = {
         people,
         totals,
       };
+    },
+  ),
+
+  /**
+   * One person's month, line by line: his payslip (the owner, 12 Dec 2026, choice 3, « Fiche de paie »: pressing a name
+   * in the month table shows why he earns what he earns — each price step × its amount, each agent of his team, each
+   * upsell and take-back, his salary). The same rows as his line in pay.month (payRows over the calendar month, Algiers
+   * time), so both always say the same total; seen by the same people (a pay manager who is not an admin: never his own
+   * nor an admin's).
+   */
+  'pay.slip': bossProc(
+    [],
+    z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois invalide (AAAA-MM)'), personId: Id }),
+    async (ctx, i) => {
+      const now = ctx.now();
+      const HOUR = 3_600_000;
+      const current = new Date(now + HOUR).toISOString().slice(0, 7);
+      if (i.month > current) throw bad('Ce mois n’a pas encore commencé');
+      const [y, m] = i.month.split('-').map(Number);
+      const from = Date.UTC(y, m - 1, 1) - HOUR;
+      const to = Math.min(Date.UTC(y, m, 1) - HOUR, now);
+      if (!ctx.session.isAdmin && (i.personId === me(ctx) || (await admins(ctx.db)).includes(i.personId))) throw forbidden('Vous ne voyez pas cette paie');
+      const p = (await ctx.db.query('SELECT p.id, p.name FROM profiles p WHERE p.id = $1 AND p.agency_id IS NULL AND EXISTS (SELECT 1 FROM pay_plan_terms t WHERE t.profile_id = p.id)', [i.personId]))[0];
+      if (!p) throw notFound('Personne introuvable');
+      const list = (await termsOf(ctx.db, [i.personId])).get(i.personId) ?? [];
+      const rows = to > from ? await payRows(ctx.db, i.personId, list, from, to, { now }) : [];
+      const teams = await getSetting(ctx.db, 'teams');
+      const led = teams.find((t) => t.managerId === i.personId) ?? null;
+      const team = led ?? teams.find((t) => t.agentIds.includes(i.personId)) ?? null;
+      return { month: i.month, running: i.month === current, person: { id: num(p.id), name: String(p.name), team: team?.name ?? null, lead: !!led, agents: led ? led.agentIds.length : 0 }, rows };
     },
   ),
 

@@ -9,6 +9,7 @@ import { CAISSE_LIMITS, payPeriodAt, type PayCalendar } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { da, daKeep, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
+import { useMedia } from '../../lib/useMedia';
 import { ErrorBox, Help, Icon, Loading } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 import { toast } from '../../ui/toast';
@@ -17,6 +18,7 @@ import { Orders, PlansCard, ReadyLine, Summary } from './MaPaie';
 import { algiersDay, algiersDayStart, boardWithPlans, fromChoices, fromDay } from './paieChange';
 import { caisseText, calendarText, PaymentRows, period, PayPayment, payDay, payWhat, shortDay } from './paieParts';
 import { inFilter, MonthCard, NO_FILTER, PayFilter, PayFilters, teamOfFn } from './PaieMonth';
+import { PaySlip } from './PaieSlip';
 import './paie.css';
 
 type Board = Out<'pay.board'>;
@@ -46,6 +48,10 @@ export function PaieBoard() {
   const [refuse, setRefuse] = useState<Person | null>(null);
   const [settings, setSettings] = useState(false);
   const [open, setOpen] = useState<{ id: number; name: string } | null>(null);
+  // a name pressed in the month table: his payslip (choice 3, 12 Dec 2026) — beside the tables on a computer, in a sheet
+  // on a tablet or a phone; pressed again, it closes
+  const [slip, setSlip] = useState<{ id: number; name: string } | null>(null);
+  const wide = useMedia('(min-width: 1200px)');
   // Mois · Équipe · Agent (the owner, 10 Dec 2026): the month card, and the people to pay below by team and agent
   const [f, setF] = useState<PayFilter>(NO_FILTER);
   const mq = useRpc('pay.month', { month: f.month, ...(f.team ? { teamId: f.team } : {}), ...(f.agent ? { personId: Number(f.agent) } : {}) });
@@ -174,7 +180,13 @@ export function PaieBoard() {
       ) : !mq.data ? (
         <Loading />
       ) : (
-        <MonthCard data={mq.data} loading={mq.isPlaceholderData} onOpen={(id, name) => setOpen({ id, name })} />
+        <MonthCard
+          data={mq.data}
+          loading={mq.isPlaceholderData}
+          selected={slip?.id ?? null}
+          onOpen={(id, name) => setSlip((x) => (x?.id === id ? null : { id, name }))}
+          side={wide && slip ? <PaySlip month={mq.data.month} personId={slip.id} onClose={() => setSlip(null)} onCaisse={() => setOpen(slip)} /> : null}
+        />
       )}
 
       <div className="pb-sec">
@@ -335,6 +347,11 @@ export function PaieBoard() {
       {plansFor && <PlansSheet b={b} p={plansFor} onClose={() => setPlansFor(null)} />}
       {refuse && refuse.request && <RefuseSheet p={refuse} onClose={() => setRefuse(null)} />}
       {settings && <SettingsSheet b={b} onClose={() => setSettings(false)} />}
+      {!wide && slip !== null && mq.data && (
+        <Sheet title={t('paie.slip.title', { name: slip.name })} onClose={() => setSlip(null)} tall className="pp-sheet-wide">
+          <PaySlip month={mq.data.month} personId={slip.id} inSheet onCaisse={() => setOpen(slip)} />
+        </Sheet>
+      )}
       {open !== null && <PersonSheet id={open.id} name={open.name} onClose={() => setOpen(null)} />}
     </div>
   );
