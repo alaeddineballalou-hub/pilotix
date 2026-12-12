@@ -4,10 +4,11 @@
 // callrec.ts › phoneVerdict). The result goes to the managers (core callrec.report). An iPhone: never possible, said at
 // once. A computer or a phone's browser: the check needs the app. Nothing sent carries a number or a file name.
 import { GOOGLE_DIALER, phoneVerdict, type PhoneCheckReason, type PhoneCheckStatus, type PhoneFacts } from '@pilotix/shared';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { askPhone, canSync, checkPhone, checkPlace, iosVersion, openPhoneSettings, phoneFacts, phoneLabel } from '../../lib/callRec';
 import { syncNow, useCallSync } from '../../lib/callSync';
+import { appBridgeKnown, useAppBridge } from '../../lib/appBridge';
 import { when as whenOf } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { Icon, Loading } from '../../ui/kit';
@@ -110,7 +111,9 @@ function SyncBox({ allowed }: { allowed: boolean }) {
 
 export function Calls() {
   const { t } = useTranslation();
-  const place = useMemo(() => checkPlace(), []);
+  // in the app, the first moment: its plugins are asked first (lib/appBridge), then the page knows where it is
+  useAppBridge();
+  const place = checkPlace();
   const mine = useRpc('callrec.mine', {});
   const report = useAction('callrec.report', { silent: true });
   const [facts, setFacts] = useState<PhoneFacts | null>(null);
@@ -215,6 +218,7 @@ export function Calls() {
   const last = mine.data?.check ?? null;
   const lastLine = last && !fresh ? <LastLine r={last} when={whenOf(last.at)} /> : null;
 
+  if (!appBridgeKnown()) return <Loading />;
   if (place !== 'app') {
     return (
       <section className="card px-pf-card px-cr">

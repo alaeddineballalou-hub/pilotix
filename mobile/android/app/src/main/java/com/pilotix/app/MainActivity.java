@@ -40,6 +40,8 @@ public class MainActivity extends BridgeActivity {
         // the app's own errors (its pages and its crashes) handed to a signed-in page for the Doctor (S-15e4)
         registerPlugin(AppErrorsPlugin.class);
         super.onCreate(savedInstanceState);
+        // Pilotix's pages get Capacitor's bridge too (Capacitor 8 puts it only in the start page): RemoteBridge
+        RemoteBridge.add(getBridge(), "https://pilotix.online", "https://direct.pilotix.online");
         keepPagesBetweenTheBars();
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

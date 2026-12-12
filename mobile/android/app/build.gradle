@@ -58,6 +58,8 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // Capacitor's bridge in Pilotix's own pages too (RemoteBridge.java); the same version as Capacitor's (variables.gradle)
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     // notifications through Firebase (google-services.json, PilotixMessagingService): the WebView has no Web Push
     implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
     testImplementation "junit:junit:$junitVersion"

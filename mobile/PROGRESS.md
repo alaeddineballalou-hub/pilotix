@@ -59,8 +59,9 @@ on from the first step that isn't ✅.
 - `mobile/capacitor.config.json`: no `server.url`. The app starts on its own page `www/index.html`, and
   `www/door.js` asks both doors at once (5 s max): `https://pilotix.online` wins when it answers, else
   `https://direct.pilotix.online` (the backup door). `server.allowNavigation` = both hosts, so they stay
-  inside the app and get Capacitor's bridge (Android lists allowNavigation hosts in its local server, so
-  their pages are fetched with the WebView's cookies and get the bridge). `server.errorPath = offline.html`
+  inside the app, and Android lets their main frame talk to the app (`window.androidBridge`). Capacitor's
+  own bridge (`window.Capacitor`), though, goes only in the start page: see « Capacitor's bridge in
+  pilotix.online » below (12 Dec 2026). `server.errorPath = offline.html`
   (same `door.js`: tries the other door first; « server » message + 15 s wait when pages fail twice in a
   minute). `appendUserAgent = PilotixApp` (the website/server can tell it runs inside the app),
   navy `#1B2A47` background, start screen 1.5 s.
@@ -91,9 +92,20 @@ on from the first step that isn't ✅.
   opens, Android 13+: `MainActivity.java`; Android stops asking after two « Don't allow »).
 - The backup door needs the DNS record `direct` (A, DNS only / grey cloud) in Cloudflare: the owner's
   step from the Pilot AI chat (30 Oct). Without it, the app just uses the main door.
-- How the live pages work on Android: Capacitor fetches the page's HTML itself (with the WebView's
-  cookies) and adds its bridge, so plugins work on pilotix.online. Other links (WhatsApp, other sites)
-  open outside the app. `tel:` links open the dialer.
+- How the live pages work on Android: other links (WhatsApp, other sites) open outside the app. `tel:` links
+  open the dialer.
+- Capacitor's bridge in pilotix.online (found 12 Dec 2026, the owner's phone, version 51: « Nouvelle version de
+  l'app » again and again, Mon profil › Appels « Mettez d'abord l'app Pilotix à jour »). Capacitor 8 puts its
+  script (`window.Capacitor`, the plugins' list) with `addDocumentStartJavaScript` for the start page's origin
+  only (`https://localhost`), and then gives its local server no script, so pilotix.online's pages never got
+  it on a phone whose WebView has that feature (almost all): the update offer, the app's notifications,
+  WhatsApp photos and the call check could not see the app (this note said the opposite before). Only
+  `window.androidBridge` (Capacitor's message channel, for the allowNavigation hosts) is there. Two fixes:
+  the website builds the part of the bridge it uses from that channel (`apps/web/src/lib/appBridge.ts`:
+  calls, answers, listeners, and which plugins answer, asked once at start), so apps already on phones work
+  after a website update; and the apps made after that day add Capacitor's own script to
+  `https://pilotix.online` and `https://direct.pilotix.online` too (`RemoteBridge.java`, called by
+  `MainActivity`), and the website's then does nothing.
 - The old setup (`apps/web/capacitor.config.json`, which packed a copy of the website inside the app,
   and the `android` / `ios` jobs in `build.yml`) is replaced by `mobile/`. The two jobs are removed from
   `build.yml` on this branch. `apps/web/capacitor.config.json` and the `@capacitor/*` packages in

@@ -39,6 +39,7 @@ import { SelectPicker } from './ui/SelectPicker';
 import { PageGuard } from './ui/PageGuard';
 import { startWatch } from './lib/watch';
 import { arriveThroughDoor, demoDoor, startDoor } from './lib/door';
+import { installAppBridge } from './lib/appBridge';
 // the app's letters (Rubik for Latin, Alexandria for Arabic), shipped with the app
 import './styles/fonts.css';
 import './styles/tokens.css';
@@ -52,6 +53,8 @@ import './styles/app.css';
 import './styles/fields.css';
 import './styles/motion.css';
 
+// inside the Pilotix phone app: the page's bridge to the phone, before anything asks for it (lib/appBridge)
+installAppBridge();
 applyTheme(store.get('theme') as 'light' | 'dark' | null);
 // the Pilotix look (styles/skins.css); also set in index.html so the first paint already has it
 document.documentElement.setAttribute('data-skin', 'doux');

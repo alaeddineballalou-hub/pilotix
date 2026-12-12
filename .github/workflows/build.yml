@@ -167,6 +167,8 @@ jobs:
         run: node --test apps/web/test/agency-all-reglages.test.mjs
       - name: Paie « Changer » regression tests (the saved plan shows at once)
         run: node --experimental-strip-types --test apps/web/test/paie-change.test.mjs
+      - name: Phone app bridge tests (the app's plugins seen from pilotix.online)
+        run: node --experimental-strip-types --test apps/web/test/app-bridge.test.mjs
       - name: Build for GitHub Pages (with the demo)
         run: npm run build -w @pilotix/web
         env:

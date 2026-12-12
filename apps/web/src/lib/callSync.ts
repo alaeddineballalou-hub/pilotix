@@ -15,6 +15,7 @@ import { useSyncExternalStore } from 'react';
 import { ApiError, rpc } from './backend';
 import { canSync, countCalls, pendingCalls, readRec, type PendingCall } from './callRec';
 import { store } from './store';
+import { whenAppKnown } from './appBridge';
 
 const TICK_MS = 2 * 60_000;
 /** a recording still being written */
@@ -82,7 +83,9 @@ let busy = false;
 let clients: { at: number; on: boolean; since: number; phones: string[]; skew: number } | null = null;
 
 /** Starts sending for this person in this space (the Pilotix Android app only); the returned function stops it. */
-export function startCallSync(space: string, profileId: number): () => void {
+export const startCallSync = (space: string, profileId: number): (() => void) => whenAppKnown(() => run(space, profileId));
+
+function run(space: string, profileId: number): () => void {
   if (!canSync()) return () => {};
   key = `callrec-sent-${space}-${profileId}`;
   clients = null;

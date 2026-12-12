@@ -6,6 +6,7 @@
 // (The website itself needs none of this: it moves to each new version by itself, lib/freshness.)
 import { AppInfo, appUpdateNeed, LatestApp } from '@pilotix/shared';
 import { atLocalMidnight } from './midnight';
+import { appBridgeKnown, appBridgeReady } from './appBridge';
 import i18n from './i18n';
 import { appInfo } from './backend';
 import { store } from './store';
@@ -71,6 +72,8 @@ async function check() {
     } catch {
       return; // the server out of reach: asked again later
     }
+    // in the app, the first moment: its plugins asked first (lib/appBridge), or every app would look « old »
+    if (!appBridgeKnown()) await appBridgeReady();
     const updater = hasUpdater();
     const installed = updater ? Number((await native<{ build: number }>('info')).build) || 0 : 0;
     if (updater) {
