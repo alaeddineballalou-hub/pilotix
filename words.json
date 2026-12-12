@@ -740,6 +740,10 @@
   "D28": {
    "hash": "c663fbb37af3",
    "words": "Phone app errors sent to the Doctor (S-15e4). You chose A: yes. But the autopilot may never push the phone app, so D29 asks who does it."
+  },
+  "D29": {
+   "hash": "802653db67b1",
+   "words": "Who puts the phone app errors change (S-15e4) on main. You said « Now » in a chat on 12 Dec: a Claude chat checked it again and pushed it."
   }
  }
 }
