@@ -61,7 +61,7 @@ import { landingCounts, landingSettings, onLandingConf, onLandingFollow, queueCh
 import { rdvMenuCount } from './rdv';
 import { lowStockCount, RESERVED } from './stockquery';
 import { type Queue, agencyLead, agencyOf, agencyRowSql, chefTree, guardTree, takesFree, andSql, listScopeSql, ownRowSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
-import { settleTickets } from './tickets';
+import { nothingBackSql, settleTickets } from './tickets';
 import { addDepotAlert, alertsDepot, DepotChange, itemsText, mayHaveLabel } from './depotalerts';
 import { blockerText, checkLines, checkOrder, deliverCheck } from './confirmcheck';
 import { releaseNoStock } from './nostock';
@@ -109,6 +109,7 @@ const ORDER_COLS = `o.*,
   (SELECT pm.name FROM profiles pm WHERE pm.id = o.conf_manager_id) AS conf_manager_name,
   (SELECT pm.name FROM profiles pm WHERE pm.id = o.follow_manager_id) AS follow_manager_name, co.name AS company_name, co.kind AS company_kind, lv.name AS livreur_name, cr.name AS creator_name,
   CASE WHEN o.is_exchange THEN (SELECT k.ref FROM complaints k WHERE k.exchange_order_id = o.id ORDER BY k.id DESC LIMIT 1) END AS sav_ref,
+  CASE WHEN o.is_exchange THEN NOT ${nothingBackSql('o')} END AS sav_back,
   c.blacklisted AS c_blacklisted, c.delivered AS c_delivered, c.returned AS c_returned, c.stopdesk_only AS c_stopdesk, c.refusals AS c_refusals,
   (SELECT lk.phone FROM customers lk WHERE lk.id = o.looks_like_customer_id) AS looks_like_phone,
   CASE WHEN o.utm->>'ad_id' IS NOT NULL THEN (SELECT ad.name FROM ads ad WHERE ad.id = o.utm->>'ad_id') END AS ad_name,
@@ -177,6 +178,7 @@ export function toOrder(r: any): Order {
     internalNote: r.internal_note,
     isExchange: r.is_exchange,
     savRef: r.sav_ref ?? null,
+    savBack: r.sav_back ?? null,
     originalOrderId: numOrNull(r.original_order_id),
     hasUpsell: r.has_upsell,
     upsellValue: num(r.upsell_value),

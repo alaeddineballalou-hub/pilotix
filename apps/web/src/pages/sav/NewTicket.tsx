@@ -7,6 +7,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { Loading, StatusBadge } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
+import { MissingEditor, missingInput, missingProblems, type MissingDraft } from './Missing';
 import { useStaff } from './staff';
 
 /** Order to start the next new ticket with (set by "Ticket SAV" on an order card, read once). */
@@ -40,6 +41,9 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
   const [details, setDetails] = useState('');
   const [owner, setOwner] = useState('');
   const [err, setErr] = useState('');
+  // « Pièce ou article manquant »: the article of the order and every quantity, typed here (never guessed later)
+  const [missing, setMissing] = useState<MissingDraft>([]);
+  const [showMissing, setShowMissing] = useState(false);
   useEffect(() => {
     const h = setTimeout(() => setDeb(q.trim()), 250);
     return () => clearTimeout(h);
@@ -55,6 +59,9 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pre.data]);
   const found = useRpc('sav.findOrder', { q: deb }, { enabled: deb.length >= 2 && !pick });
+  const askMissing = type === 'missing' && !!pick;
+  const items = (pick?.items ?? []).filter((i) => i.id).map((i) => ({ ...i, id: i.id as number }));
+  const parts = useRpc('sav.orderParts', { orderId: pick?.id ?? 0 }, { enabled: askMissing });
   const create = useAction('sav.create', {
     onDone: (r) => {
       toast(t('sav.form.created', { ref: r.ref }), 'ok');
@@ -65,6 +72,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
     setErr('');
     if (!pick && !without) return setAskWithout(true);
     if (!details.trim()) return setErr(t('sav.form.needDetails'));
+    if (askMissing && missingProblems(missing, items).length) return (setShowMissing(true), setErr(t('sav.mi.err.fix')));
     create.mutate({
       orderId: pick?.id ?? null,
       customerName: pick ? null : name.trim() || null,
@@ -73,6 +81,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
       wish: (wish || null) as (typeof SAV_WISHES)[number] | null,
       details: details.trim(),
       assignedTo: owner ? Number(owner) : null,
+      ...(askMissing ? { missing: missingInput(missing) } : {}),
     });
   };
   return (
@@ -112,7 +121,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
             <span className="ltr">{pick.phone}</span>
             <span>{wilayaName(pick.wilayaId)}</span>
             <StatusBadge kind="follow" status={pick.followStatus} />
-            <button type="button" className="linkish" onClick={() => (setPick(null), setQ(''))}>
+            <button type="button" className="linkish" onClick={() => (setPick(null), setQ(''), setMissing([]), setShowMissing(false))}>
               {t('sav.form.change')}
             </button>
           </div>
@@ -126,7 +135,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
             <Loading />
           ) : found.data?.length ? (
             found.data.map((o) => (
-              <button key={o.id} type="button" onClick={() => (setPick(o), setWithout(false))}>
+              <button key={o.id} type="button" onClick={() => (setPick(o), setWithout(false), setMissing([]), setShowMissing(false))}>
                 <b>
                   <span className="ltr">{o.ref}</span> · {o.customerName}
                 </b>
@@ -185,6 +194,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
           </select>
         </label>
       </div>
+      {askMissing && <MissingEditor items={items} parts={parts.data ?? {}} value={missing} onChange={setMissing} showErrors={showMissing} />}
       <label className="field">
         <span className="lab">{t('sav.form.details')}</span>
         <textarea rows={3} value={details} placeholder={t('sav.form.detailsPh')} onChange={(e) => setDetails(e.target.value)} />

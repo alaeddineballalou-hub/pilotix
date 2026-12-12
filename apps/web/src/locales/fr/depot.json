@@ -174,7 +174,8 @@
     "send_one": "Envoyer au dispatch · {{count}}",
     "send_other": "Envoyer au dispatch · {{count}}",
     "stage": "Préparation",
-    "savTag": "SAV · échange"
+    "savTag": "SAV · échange",
+    "savParts": "Pièces SAV : à prendre à part, pas du stock"
   },
   "stg": {
     "waiting": "Prêts à partir",

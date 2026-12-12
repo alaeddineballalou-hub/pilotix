@@ -1,0 +1,38 @@
+/* « Ce qui manque » (Missing.tsx): the order's article with its variant, « Article entier » or « Pièces », every
+   quantity typed. The Pilotix look (« Doux »): round boxes, the orange edge on what is chosen, navy for a choice made. */
+.pxm { display: flex; flex-direction: column; gap: 10px; }
+.pxm-h { display: flex; flex-direction: column; gap: 2px; }
+.pxm-h b { font-size: 15px; }
+.pxm-h small { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.pxm-ln { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.pxm-ln.on { border: 2px solid #F7A823; }
+.pxm-art { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 10px 12px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: start; cursor: pointer; }
+.pxm-ln.on .pxm-art { padding: 9px 11px; }
+.pxm-ck { flex: none; width: 24px; height: 24px; border-radius: 7px; border: 2px solid #CFC7BA; display: grid; place-items: center; color: #fff; }
+.pxm-ck.on { background: var(--c-accent-2, #F28B1E); border-color: #F28B1E; }
+.pxm-ck .bji { width: 14px; height: 14px; }
+.pxm-an { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pxm-var { padding: 2px 10px; border-radius: 999px; background: #FFE9CC; color: #6B3A00; font-size: 12.5px; font-weight: 700; }
+.pxm-art small { flex: none; color: var(--muted); font-size: 12px; }
+.pxm-body { display: flex; flex-direction: column; gap: 8px; padding: 0 11px 11px; }
+/* on a computer the quantity stays next to its part */
+.pxm-body > * { max-width: 620px; }
+.pxm-modes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+.pxm-mode { height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.pxm-mode.on { background: #1B2A47; border-color: #1B2A47; color: #fff; }
+.pxm-row { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.pxm-pn { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+/* (!important: the app's « input { width: 100% } » would take the whole row) */
+.pxm input.pxm-q { flex: none !important; width: 68px !important; min-width: 0 !important; height: 44px !important; min-height: 0 !important; box-sizing: border-box; padding: 0 6px !important; border-radius: 10px !important; border: 1px solid var(--line) !important; background: var(--field, var(--surface)); color: var(--ink); text-align: center; font-size: 15px; font-weight: 700; }
+.pxm input.pxm-q.bad { border: 2px solid var(--c-bad-line, #D6453D) !important; background: var(--c-bad-tint, #FCE7E5); }
+.pxm-x { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.pxm-x .bji { width: 16px; height: 16px; }
+.pxm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pxm-chip { display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.pxm-chip.on { background: #1B2A47; border-color: #1B2A47; color: #fff; }
+.pxm-chip .bji { width: 14px; height: 14px; }
+.pxm-add { display: flex; gap: 6px; }
+.pxm .pxm-add input { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; height: 44px !important; min-height: 0 !important; box-sizing: border-box; border-radius: 10px !important; }
+.pxm-addb { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0 13px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.pxm-addb .bji { width: 14px; height: 14px; }
+.pxm-err { margin: 0; color: var(--c-bad-ink, #B42318); font-size: 12.5px; font-weight: 600; }

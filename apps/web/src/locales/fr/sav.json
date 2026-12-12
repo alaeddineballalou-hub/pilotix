@@ -86,7 +86,7 @@
     "same": "Même article (neuf)",
     "variant": "Autre couleur / taille",
     "other_product": "Autre produit",
-    "parts": "Pièces seulement"
+    "parts": "Pièce ou article manquant"
   },
   "nobody": "— personne pour l’instant —",
   "nobodyShort": "— personne —",
@@ -318,7 +318,7 @@
     "tariff": "tarif",
     "otherFee": "Autre…",
     "takeBack": "Le livreur apporte le nouvel article et reprend l’ancien.",
-    "partsStay": "Seules les pièces partent ; l’article reste chez le client.",
+    "partsStay": "Rien à reprendre : le client garde ce qu’il a.",
     "sendDepot": "Envoyer au dépôt",
     "notShipped_one": "{{count}} autre commande pas encore expédiée (pas de SAV).",
     "notShipped_other": "{{count}} autres commandes pas encore expédiées (pas de SAV).",
@@ -341,5 +341,28 @@
     },
     "none": "Pas de numéro",
     "statuts": "Les statuts des tickets SAV"
+  },
+  "mi": {
+    "title": "Ce qui manque",
+    "help": "Cochez l’article de la commande, puis « Article entier » ou « Pièces ». Écrivez chaque quantité : rien n’est rempli à votre place.",
+    "ordered_one": "{{count}} commandé",
+    "ordered_other": "{{count}} commandés",
+    "what": "Ce qui manque de cet article",
+    "whole": "Article entier",
+    "parts": "Pièces",
+    "wholeShort": "article entier",
+    "howMany": "Combien manquent ?",
+    "qty": "Qté",
+    "otherPart": "Autre pièce (son nom)",
+    "add": "Ajouter",
+    "remove": "Retirer {{v}}",
+    "err": {
+      "pickLine": "Cochez l’article de la commande.",
+      "pickMode": "Choisissez « Article entier » ou « Pièces ».",
+      "wholeQty": "Écrivez combien (au plus {{n}}).",
+      "qty": "Écrivez la quantité.",
+      "noPart": "Ajoutez au moins une pièce.",
+      "fix": "Ce qui manque : remplissez les cases en rouge."
+    }
   }
 }

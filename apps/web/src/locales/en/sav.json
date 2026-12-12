@@ -86,7 +86,7 @@
     "same": "Same item (new)",
     "variant": "Other colour / size",
     "other_product": "Other product",
-    "parts": "Parts only"
+    "parts": "Missing part or item"
   },
   "nobody": "— nobody for now —",
   "nobodyShort": "— nobody —",
@@ -318,7 +318,7 @@
     "tariff": "rate",
     "otherFee": "Other…",
     "takeBack": "The courier brings the new item and takes the old one back.",
-    "partsStay": "Only the parts leave; the item stays with the customer.",
+    "partsStay": "Nothing to take back: the customer keeps what they have.",
     "sendDepot": "Send to the depot",
     "notShipped_one": "{{count}} other order not shipped yet (no after-sales).",
     "notShipped_other": "{{count}} other orders not shipped yet (no after-sales).",
@@ -341,5 +341,28 @@
     },
     "none": "No number",
     "statuts": "The after-sales tickets’ statuses"
+  },
+  "mi": {
+    "title": "What is missing",
+    "help": "Tick the order’s item, then « Whole item » or « Parts ». Type every quantity: nothing is filled in for you.",
+    "ordered_one": "{{count}} ordered",
+    "ordered_other": "{{count}} ordered",
+    "what": "What is missing from this item",
+    "whole": "Whole item",
+    "parts": "Parts",
+    "wholeShort": "whole item",
+    "howMany": "How many are missing?",
+    "qty": "Qty",
+    "otherPart": "Another part (its name)",
+    "add": "Add",
+    "remove": "Remove {{v}}",
+    "err": {
+      "pickLine": "Tick the order’s item.",
+      "pickMode": "Choose « Whole item » or « Parts ».",
+      "wholeQty": "Type how many (at most {{n}}).",
+      "qty": "Type the quantity.",
+      "noPart": "Add at least one part.",
+      "fix": "What is missing: fill in the boxes in red."
+    }
   }
 }

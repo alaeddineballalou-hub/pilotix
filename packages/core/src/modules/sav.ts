@@ -1,8 +1,8 @@
 // SAV (after-sales tickets): the customer got the order and comes back with a problem.
 // A ticket is "En attente"; it is settled by an exchange (same item, other variant, other product, parts) or a refund.
 // The exchange order goes straight to the depot ("À préparer"); the ticket becomes "Livré" by itself once delivered.
-import { EXCHANGE_KINDS, SAV_LIMITS, SAV_STATUSES, SAV_TYPES, SAV_WISHES, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, FOLLOW_DELIVERED, FOLLOW_FINAL } from '@pilotix/shared';
-import type { Order, Page } from '@pilotix/shared';
+import { EXCHANGE_KINDS, SAV_LIMITS, SAV_MISSING_LIMITS, SAV_STATUSES, SAV_TYPES, SAV_WISHES, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, FOLLOW_DELIVERED, FOLLOW_FINAL } from '@pilotix/shared';
+import type { Order, Page, SavMissingLine } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
@@ -98,6 +98,8 @@ export interface SavTicket {
   exchangeRef: string | null;
   exchangeFollow: string | null;
   exchangeKind: string | null;
+  /** « Ce qui manque » (a « Pièce ou article manquant » ticket): as the person who made the ticket typed it */
+  missing: SavMissingLine[] | null;
   notes: SavNote[];
   createdBy: number | null;
   createdByName: string | null;
@@ -139,6 +141,7 @@ function toTicket(r: any): SavTicket {
     exchangeRef: r.exchange_ref ?? null,
     exchangeFollow: r.exchange_follow ?? null,
     exchangeKind: r.exchange_kind ?? null,
+    missing: (typeof r.missing === 'string' ? JSON.parse(r.missing) : r.missing) ?? null,
     notes,
     createdBy: numOrNull(r.created_by),
     createdByName: r.created_by_name ?? null,
@@ -309,7 +312,62 @@ export async function savKpis(ctx: Ctx) {
 }
 
 const SAV_STATUS_FR: Record<string, string> = { open: 'En attente', progress: 'En traitement', resolved: 'Livré', closed: 'Annulé' };
-const KIND_FR: Record<string, string> = { same: 'Même article (neuf)', variant: 'Autre couleur / taille', other_product: 'Autre produit', parts: 'Pièces seulement' };
+const KIND_FR: Record<string, string> = { same: 'Même article (neuf)', variant: 'Autre couleur / taille', other_product: 'Autre produit', parts: 'Pièce ou article manquant' };
+
+const M = SAV_MISSING_LIMITS;
+const PartInput = z.object({ name: z.string().trim().min(1).max(M.partNameMax), qty: z.number().int().min(1).max(M.partQtyMax) });
+/**
+ * « Ce qui manque », one line of the order (the owner, 12 Dec 2026: « we never guess so the one who entered the ticket
+ * should enter the qty and choose the original variant product for that part »): the whole article (`whole`: how many)
+ * or its parts, every quantity typed by the person — nothing is filled in for him.
+ */
+const MissingLineInput = z.object({
+  itemId: id,
+  whole: z.number().int().min(1).max(999).nullable().optional(),
+  parts: z.array(PartInput).max(M.partsMax).default([]),
+});
+const MissingInput = z.array(MissingLineInput).min(1).max(M.linesMax);
+
+/** Checks « Ce qui manque » against the order's lines; each keeps its product and variant (what the depot reads). */
+function missingOf(o: Order, lines: z.infer<typeof MissingLineInput>[]): SavMissingLine[] {
+  const byId = new Map(o.items.filter((i) => i.id).map((i) => [i.id as number, i]));
+  const seen = new Set<number>();
+  return lines.map((l) => {
+    const it = byId.get(l.itemId);
+    if (!it) throw bad('Ce qui manque : choisissez un article de cette commande');
+    const label = `${it.name}${it.variantTitle ? ` ${it.variantTitle}` : ''}`;
+    if (seen.has(l.itemId)) throw bad(`Ce qui manque : « ${label} » est choisi deux fois`);
+    seen.add(l.itemId);
+    const whole = l.whole ?? null;
+    const parts = (l.parts ?? []).map((p) => ({ name: p.name.trim(), qty: p.qty }));
+    if (whole !== null && parts.length) throw bad(`${label} : l’article entier ou ses pièces, pas les deux`);
+    if (whole === null && !parts.length) throw bad(`${label} : choisissez « Article entier » ou les pièces, avec leur quantité`);
+    if (whole !== null && whole > it.qty) throw bad(`${label} : ${whole} manquant(s), mais ${it.qty} commandé(s)`);
+    const names = new Set(parts.map((p) => p.name.toLowerCase()));
+    if (names.size !== parts.length) throw bad(`${label} : une pièce est écrite deux fois`);
+    return { itemId: l.itemId, productId: it.productId, variantId: it.variantId, name: it.name, variantTitle: it.variantTitle ?? '', whole, parts };
+  });
+}
+
+/** « velo standard 16P / Gris : 1 × Guidon, 1 × Frein » · « 2 × velo standard 16P / Gris (article entier) » */
+export function missingText(lines: SavMissingLine[]) {
+  return lines
+    .map((l) => {
+      const label = `${l.name}${l.variantTitle ? ` ${l.variantTitle}` : ''}`;
+      return l.whole !== null ? `${l.whole} × ${label} (article entier)` : `${label} : ${l.parts.map((p) => `${p.qty} × ${p.name}`).join(', ')}`;
+    })
+    .join(' · ');
+}
+
+/** The depot's line for the parts of one article: « 16P / Gris — Pièces : 1 × Guidon, 1 × Frein » (with the product). */
+const partsLine = (l: SavMissingLine) => `${l.variantTitle ? `${l.variantTitle} — ` : ''}Pièces : ${l.parts.map((p) => `${p.qty} × ${p.name}`).join(', ')}`;
+
+/** The parts list of each product of an order (Produits › Pièces), to pick the missing parts from. */
+async function partsOf(db: Db, order: Order | null) {
+  const pids = order ? [...new Set(order.items.map((i) => i.productId))] : [];
+  const rows = pids.length ? await db.query('SELECT id, parts FROM products WHERE id = ANY($1)', [pids]) : [];
+  return Object.fromEntries(rows.map((p: any) => [num(p.id), ((typeof p.parts === 'string' ? JSON.parse(p.parts) : p.parts) ?? []) as { name: string; max?: number }[]]));
+}
 
 async function pushNote(db: Db, tid: number, note: SavNote) {
   const cur = (await db.query('SELECT notes FROM complaints WHERE id = $1', [tid]))[0];
@@ -327,6 +385,8 @@ const CreateInput = z.object({
   details: z.string().max(SAV_LIMITS.detailsMax).default(''),
   assignedTo: id.nullable().optional(),
   takeWhenOwned: z.boolean().optional(),
+  /** « Ce qui manque »: required on a « Pièce ou article manquant » ticket of an order (missingOf) */
+  missing: MissingInput.optional(),
   /** settled during the call: no parcel, the ticket is born finished */
   settle: z
     .object({ reason: z.enum(SAV_SETTLE), note: z.string().trim().max(SAV_LIMITS.settleNoteMax).default(''), satisfaction: z.number().int().min(1).max(4), satisfactionNote: z.string().trim().max(SAV_LIMITS.satisfactionNoteMax).default('') })
@@ -373,11 +433,15 @@ const ExchangeInput = z.object({
         variantId: id.nullable().optional(),
         /** new product (other_product kind) */
         productId: id.nullable().optional(),
+        /** « Pièce ou article manquant » (parts kind): the whole article is missing — `qty` of it leave */
+        whole: z.boolean().optional(),
+        /** « Pièce ou article manquant » (parts kind): this article's missing parts, each with its typed quantity */
+        parts: z.array(PartInput).max(M.partsMax).optional(),
       }),
     )
     .min(1)
     .max(50),
-  /** parts to send (parts kind): names from the product's parts list */
+  /** an older screen's parts (parts kind): one list for every line it ticked — today each line names its own (lines › parts) */
   parts: z.array(z.object({ name: z.string().min(1).max(120), qty: z.number().int().min(1).max(99) })).max(30).default([]),
   /** delivery paid by the customer */
   deliveryFee: z.number().int().min(0).max(100_000).default(0),
@@ -402,7 +466,21 @@ async function createExchangeLocked(ctx: Ctx, input: z.infer<typeof ExchangeInpu
   const me = ctx.session.profile.id;
   const byId = new Map(o.items.map((i) => [i.id, i]));
   const items: { productId: number; variantId: number | null; qty: number; unitPrice: number; part?: boolean }[] = [];
-  for (const l of input.lines) {
+  // « Pièce ou article manquant »: each line names its whole article or its parts, with the quantities the person typed
+  // (the owner, 12 Dec 2026: « we never guess »); an older screen sent one list of parts for every line it ticked
+  const perLine = input.kind === 'parts' && !input.parts.length;
+  const missing = perLine ? missingOf(o, input.lines.map((l) => ({ itemId: l.itemId, whole: l.whole ? l.qty : null, parts: l.parts ?? [] }))) : null;
+  /** the depot's line of each item pushed: its parts and the article they belong to (null: the item's own variant) */
+  const titles: (string | null)[] = [];
+  if (missing)
+    for (const m of missing) {
+      // a whole article leaves the depot like any article (its stock moves); parts leave without the article's variant,
+      // so its stock does not move — the line keeps the variant's name for the depot (« 16P / Gris — Pièces : … »)
+      if (m.whole !== null) items.push({ productId: m.productId, variantId: m.variantId, qty: m.whole, unitPrice: 0 });
+      else items.push({ productId: m.productId, variantId: null, qty: 1, unitPrice: 0, part: true });
+      titles.push(m.whole !== null ? null : partsLine(m));
+    }
+  else for (const l of input.lines) {
     const it = byId.get(l.itemId);
     if (!it) throw bad('Ligne introuvable dans la commande d’origine');
     if (l.qty > it.qty) throw bad(`Quantité trop élevée pour ${it.name}`);
@@ -433,13 +511,13 @@ async function createExchangeLocked(ctx: Ctx, input: z.infer<typeof ExchangeInpu
       items.push({ productId: pid, variantId: vid, qty: l.qty, unitPrice: Math.max(0, price - it.unitPrice) });
     }
   }
-  if (input.kind === 'parts' && !input.parts.length) throw bad('Choisissez les pièces à envoyer');
-  // what comes back to the depot: the exchanged lines only (a parts exchange: nothing, the article stays with the customer)
+  // what comes back to the depot: the exchanged lines only (parts or a missing article: nothing, the customer keeps
+  // what he has — tickets.ts › nothingBackSql)
   const back =
     input.kind === 'parts'
       ? []
       : input.lines.map((l) => ({ variantId: byId.get(l.itemId)!.variantId, qty: l.qty })).filter((b): b is { variantId: number; qty: number } => !!b.variantId);
-  const partsText = input.parts.map((p) => `${p.qty} × ${p.name}`).join(', ');
+  const partsText = missing ? missingText(missing) : input.parts.map((p) => `${p.qty} × ${p.name}`).join(', ');
   const kindText = KIND_FR[input.kind];
   const nowIso = new Date(ctx.now()).toISOString();
 
@@ -465,8 +543,8 @@ async function createExchangeLocked(ctx: Ctx, input: z.infer<typeof ExchangeInpu
         deliveryFee: input.deliveryFee,
         discount: 0,
         customerNote: o.customerNote,
-        deliveryNote: [input.kind === 'parts' ? `Pièces : ${partsText} (l’article reste chez le client)` : 'Échange : reprendre l’ancien article', input.note].filter(Boolean).join(' · '),
-        internalNote: `SAV ${t.ref} — ${kindText}${partsText ? ` : ${partsText}` : ''}`,
+        deliveryNote: [input.kind === 'parts' ? `${missing ? '' : 'Pièces : '}${partsText} — rien à reprendre au client` : 'Échange : reprendre l’ancien article', input.note].filter(Boolean).join(' · ').slice(0, 1000),
+        internalNote: `SAV ${t.ref} — ${kindText}${partsText ? ` : ${partsText}` : ''}`.slice(0, 1000),
         confirm: false,
         isExchange: true,
         originalOrderId: o.id,
@@ -474,8 +552,12 @@ async function createExchangeLocked(ctx: Ctx, input: z.infer<typeof ExchangeInpu
       tx,
       { savAccess: 'sav' },
     );
-    // the parts line says which parts leave (the depot packs them, not the article)
-    if (input.kind === 'parts') await tx.query(`UPDATE order_items SET variant_id = NULL, variant_title = $2 WHERE order_id = $1`, [ex.id, `Pièces : ${partsText}`.slice(0, 200)]);
+    // the parts line says which parts leave and the article they belong to (the depot packs them, not the article)
+    const lines = input.kind === 'parts' ? await tx.query('SELECT id FROM order_items WHERE order_id = $1 ORDER BY id', [ex.id]) : [];
+    if (missing && lines.length === titles.length) {
+      for (const [k, r] of lines.entries()) if (titles[k]) await tx.query(`UPDATE order_items SET variant_id = NULL, variant_title = $2 WHERE id = $1`, [r.id, titles[k]!.slice(0, 200)]);
+    } else if (input.kind === 'parts')
+      await tx.query(`UPDATE order_items SET variant_id = NULL, variant_title = $2 WHERE order_id = $1 AND variant_id IS NULL`, [ex.id, `Pièces : ${partsText}`.slice(0, 200)]);
     // SAV exchanges skip the call queue: straight to the depot, "À préparer".
     await tx.query(
       `UPDATE orders SET conf_status='confirmed', confirmed_at=$2::timestamptz, agent_id=COALESCE(agent_id,$3), assigned_at=COALESCE(assigned_at,$2::timestamptz),
@@ -485,8 +567,12 @@ async function createExchangeLocked(ctx: Ctx, input: z.infer<typeof ExchangeInpu
     await addEvent(tx, ex.id, me, 'conf_status', ex.confStatus, 'confirmed', `SAV ${t.ref} — ${kindText.toLowerCase()} envoyé au dépôt`);
     await addEvent(tx, ex.id, me, 'follow_status', null, 'to_prepare', `SAV ${t.ref}`);
     await addEvent(tx, o.id, me, 'note', null, 'event', `Échange ${ex.ref} créé (SAV ${t.ref} — ${kindText})`);
-    await tx.query(`UPDATE complaints SET exchange_order_id=$2, exchange_kind=$3, exchange_back=$4::jsonb, status='progress', wish=COALESCE(wish, 'exchange'), updated_at=now() WHERE id=$1`, [t.id, ex.id, input.kind, JSON.stringify(back)]);
-    await pushNote(tx, t.id, { at: nowIso, userId: me, text: `${kindText} ${ex.ref} créé → Dépôt « À préparer »`, status: 'progress' });
+    await tx.query(
+      `UPDATE complaints SET exchange_order_id=$2, exchange_kind=$3, exchange_back=$4::jsonb, status='progress', wish=COALESCE(wish, 'exchange'),
+         missing=COALESCE($5::jsonb, missing), updated_at=now() WHERE id=$1`,
+      [t.id, ex.id, input.kind, JSON.stringify(back), missing ? JSON.stringify(missing) : null],
+    );
+    await pushNote(tx, t.id, { at: nowIso, userId: me, text: `${kindText} ${ex.ref} créé → Dépôt « À préparer »${missing ? ` : ${partsText}` : ''}`, status: 'progress' });
     return ex.id;
   });
   ctx.emit({ type: 'sav', id: t.id });
@@ -636,16 +722,25 @@ export const savProcs = {
     const order = t.orderId ? await getOrder(ctx, t.orderId, ctx.db, 'sav') : null;
     const exchange = t.exchangeOrderId ? await getOrder(ctx, t.exchangeOrderId, ctx.db, 'sav') : null;
     // what the exchange form needs: variants of the products in the order, product parts
-    const pids = order ? [...new Set(order.items.map((i) => i.productId))] : [];
-    const parts = pids.length ? await ctx.db.query('SELECT id, parts FROM products WHERE id = ANY($1)', [pids]) : [];
+    const parts = await partsOf(ctx.db, order);
     return {
       ticket: t,
       order,
       exchange,
       /** SAV tariff for the customer's wilaya (pre-filled on the exchange, editable) */
       suggestedFee: order ? (await savFee(ctx.db, order.wilayaId, order.isStopdesk)) ?? 0 : 0,
-      parts: Object.fromEntries(parts.map((p: any) => [num(p.id), ((typeof p.parts === 'string' ? JSON.parse(p.parts) : p.parts) ?? []) as { name: string; max?: number }[]])),
+      parts,
     };
+  }),
+
+  /** « Ce qui manque » on a new ticket: the parts list of each product of the order (Produits › Pièces), to pick from. */
+  'sav.orderParts': proc([...SAV_ROLES], z.object({ orderId: id }), async (ctx, { orderId }) => {
+    const agency = agencyOf(ctx);
+    if (agency !== null) {
+      const r = (await ctx.db.query(`SELECT ${routedSav('o.id')} AS agency FROM orders o WHERE o.id = $1${savProductScope(ctx, 'o.id')}`, [orderId]))[0];
+      if (!r || numOrNull(r.agency) !== agency || !ctx.session.roles.includes('sav')) throw forbidden('Cette commande n’est pas confiée à votre agence pour le SAV');
+    }
+    return partsOf(ctx.db, await getOrder(ctx, orderId, ctx.db, 'sav'));
   }),
 
   /** Products and variants to pick a replacement from. */
@@ -681,10 +776,18 @@ export const savProcs = {
       const order = i.orderId ? (await tx.query(`SELECT ${routedSav('o.id')} AS agency FROM orders o WHERE o.id = $1${savProductScope(ctx, 'o.id')}`, [i.orderId]))[0] : null;
       const agency = numOrNull(order?.agency);
       if (actorAgency !== null && (agency !== actorAgency || !ctx.session.roles.includes('sav'))) throw forbidden('Cette commande n’est pas confiée à votre agence pour le SAV');
+      let missing: SavMissingLine[] | null = null;
       if (i.orderId) {
         const o = await getOrder(ctx, i.orderId, tx, 'sav');
         name = o.customerName;
         phone = o.phone;
+        // « Pièce ou article manquant »: what is missing is said by the person who makes the ticket — the article of the
+        // order (its variant) and every quantity — never guessed later (the owner, 12 Dec 2026)
+        if (i.type === 'missing') {
+          if (!i.missing?.length) throw bad('Ce qui manque : choisissez l’article de la commande, puis « Article entier » ou ses pièces, avec chaque quantité');
+          missing = missingOf(o, i.missing);
+          notes.push({ at: nowIso, userId: me, text: `Ce qui manque : ${missingText(missing)}` });
+        }
       }
       const assignedTo = i.assignedTo ?? (i.takeWhenOwned && agency === null && actorAgency === null ? me : null);
       if (assignedTo || i.settle) {
@@ -697,9 +800,9 @@ export const savProcs = {
       }
       const r = (
         await tx.query(
-          `INSERT INTO complaints (ref, order_id, customer_name, phone, type, wish, details, status, assigned_to, created_by, notes, created_at, updated_at, sav_agency_id)
-           VALUES ('SAV-' || lpad(nextval('complaint_ref_seq')::text, 4, '0'),$1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$10,$11) RETURNING id, ref`,
-          [i.orderId ?? null, name, phone, i.type, i.wish ?? null, i.details, assignedTo, me, JSON.stringify(notes), nowIso, agency],
+          `INSERT INTO complaints (ref, order_id, customer_name, phone, type, wish, details, status, assigned_to, created_by, notes, created_at, updated_at, sav_agency_id, missing)
+           VALUES ('SAV-' || lpad(nextval('complaint_ref_seq')::text, 4, '0'),$1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$10,$11,$12::jsonb) RETURNING id, ref`,
+          [i.orderId ?? null, name, phone, i.type, i.wish ?? null, i.details, assignedTo, me, JSON.stringify(notes), nowIso, agency, missing ? JSON.stringify(missing) : null],
         )
       )[0];
       if (i.orderId) await addEvent(tx, i.orderId, me, 'note', null, 'event', `Ticket SAV ${r.ref} : ${i.details}`.slice(0, 200));
@@ -721,6 +824,12 @@ export const savProcs = {
       throw bad(`L’échange ${t.exchangeRef} est encore en cours : annulez-le d’abord (ou attendez sa livraison, le ticket se clôt alors tout seul).`);
     const parts: string[] = [];
     if (i.status && i.status !== t.status) parts.push(`Statut : ${SAV_STATUS_FR[i.status]}`);
+    // reopened by hand (« Livré » / « Annulé » back to « En attente » / « En traitement »): it starts again, like
+    // « Rouvrir le ticket » — its old ending (« Réglé au téléphone ») and the satisfaction given with it go, so the
+    // ticket is handled and asked again; the history keeps them (the owner, 12 Dec 2026: SAV-0001 was « Réglé au
+    // téléphone » the minute it was made, its parts never went to the depot)
+    const reopened = (i.status === 'open' || i.status === 'progress') && (t.status === 'resolved' || t.status === 'closed');
+    if (reopened) parts.push('Ticket rouvert');
     if (i.assignedTo !== undefined && (i.assignedTo ?? null) !== t.assignedTo) {
       if (agency !== null && !agencyLead(ctx)) throw forbidden('Votre agence décide de l’affectation du ticket');
       const name = i.assignedTo ? await savAssignee(ctx.db, i.assignedTo, agency, t.orderId) : 'personne';
@@ -733,8 +842,12 @@ export const savProcs = {
       await ticketAgency(ctx, i.id, true, tx);
       await tx.query(
         `UPDATE complaints SET status=$2, assigned_to=$3, wish=$4,
-           resolved_at = CASE WHEN $2 IN ('resolved','closed') THEN COALESCE(resolved_at, now()) ELSE NULL END, updated_at=now() WHERE id=$1`,
-        [i.id, i.status ?? t.status, i.assignedTo !== undefined ? i.assignedTo : t.assignedTo, i.wish !== undefined ? i.wish : t.wish],
+           resolved_at = CASE WHEN $2 IN ('resolved','closed') THEN COALESCE(resolved_at, now()) ELSE NULL END,
+           resolution = CASE WHEN $5::boolean THEN NULL ELSE resolution END, settle_reason = CASE WHEN $5::boolean THEN NULL ELSE settle_reason END,
+           satisfaction = CASE WHEN $5::boolean THEN NULL ELSE satisfaction END, satisfaction_note = CASE WHEN $5::boolean THEN NULL ELSE satisfaction_note END,
+           satisfaction_at = CASE WHEN $5::boolean THEN NULL ELSE satisfaction_at END, satisfaction_by = CASE WHEN $5::boolean THEN NULL ELSE satisfaction_by END,
+           sat_tries = CASE WHEN $5::boolean THEN 0 ELSE sat_tries END, updated_at=now() WHERE id=$1`,
+        [i.id, i.status ?? t.status, i.assignedTo !== undefined ? i.assignedTo : t.assignedTo, i.wish !== undefined ? i.wish : t.wish, reopened],
       );
       await pushNote(tx, i.id, { at: new Date(ctx.now()).toISOString(), userId: me, text: parts.join(' · '), status: i.status ?? null });
     });

@@ -27,6 +27,8 @@ export interface PickRow {
   /** orders waiting for this product */
   orders: number;
   stock: number;
+  /** the parts of an SAV « Pièce ou article manquant » parcel: not taken from the stock (no stock line, nothing to buy) */
+  parts: boolean;
   /** units already taken that wait for a whole order line */
   pool: number;
   /** on the list "À ramener au dépôt" */
@@ -43,7 +45,8 @@ export async function pickList(db: Db): Promise<PickRow[]> {
     `SELECT i.product_id, i.variant_id, p.name, COALESCE(v.title, i.variant_title, '') AS title,
             COALESCE(NULLIF(v.photo, ''), p.photo) AS photo, p.options,
             sum(i.qty - i.picked_qty)::int AS need, count(DISTINCT o.id)::int AS orders,
-            (SELECT COALESCE(sum(s.qty), 0)::int FROM stock s WHERE s.variant_id = i.variant_id) AS stock
+            (SELECT COALESCE(sum(s.qty), 0)::int FROM stock s WHERE s.variant_id = i.variant_id) AS stock,
+            bool_and(i.variant_id IS NULL AND o.is_exchange) AS sav_parts
      FROM order_items i JOIN orders o ON o.id = i.order_id JOIN products p ON p.id = i.product_id
      LEFT JOIN product_variants v ON v.id = i.variant_id
      WHERE o.conf_status = 'confirmed' AND o.follow_status = 'to_prepare' AND NOT p.is_service AND i.picked_qty < i.qty
@@ -62,6 +65,7 @@ export async function pickList(db: Db): Promise<PickRow[]> {
       need: num(r.need),
       orders: num(r.orders),
       stock: num(r.stock),
+      parts: !!r.sav_parts,
       pool: pool.get(k) ?? 0,
       restock: rest.get(k) ?? 0,
       look: variantLook((r.title as string) || '', (typeof r.options === 'string' ? JSON.parse(r.options) : r.options) ?? []),

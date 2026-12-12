@@ -1,6 +1,6 @@
 import { OrderNotes } from '../orders/OrderNotes';
 import { EXCHANGE_KINDS, SAV_STATUSES, SAV_WISHES } from '@pilotix/shared';
-import type { Order } from '@pilotix/shared';
+import type { Order, SavMissingLine } from '@pilotix/shared';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { da, when } from '../../lib/format';
@@ -11,6 +11,7 @@ import { PhoneOf } from '../../ui/PhoneOf';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
 import { Faces, SatBadge } from './PhoneSav';
+import { draftFrom, exchangeLines, MissingEditor, missingLabel, missingProblems, type MissingDraft } from './Missing';
 import { useStaff } from './staff';
 import { SignalFault } from '../faults/FaultSheet';
 
@@ -38,7 +39,8 @@ export function TicketModal({ id, onClose }: { id: number; onClose: () => void }
       </Modal>
     );
   const { ticket: x, order, exchange, parts } = q.data;
-  if (exch && order) return <ExchangeModal ticketId={x.id} ticketRef={x.ref} order={order} parts={parts} suggestedFee={q.data?.suggestedFee ?? 0} onBack={() => setExch(false)} onClose={onClose} />;
+  if (exch && order)
+    return <ExchangeModal ticketId={x.id} ticketRef={x.ref} ticketType={x.type} missing={x.missing} order={order} parts={parts} suggestedFee={q.data?.suggestedFee ?? 0} onBack={() => setExch(false)} onClose={onClose} />;
 
   const openT = x.status === 'open' || x.status === 'progress';
   const st = status ?? x.status;
@@ -143,6 +145,12 @@ export function TicketModal({ id, onClose }: { id: number; onClose: () => void }
           </dd>
           <dt>{t('sav.t.details')}</dt>
           <dd>{x.details || '—'}</dd>
+          {x.missing?.length ? (
+            <>
+              <dt>{t('sav.mi.title')}</dt>
+              <dd>{missingLabel(x.missing, t('sav.mi.wholeShort'))}</dd>
+            </>
+          ) : null}
           <dt>{t('sav.t.created')}</dt>
           <dd>
             {when(x.createdAt)}
@@ -230,14 +238,35 @@ interface LineState {
 }
 
 /** Exchange: lines concerned, how each is replaced, parts, delivery paid → order straight to the depot. */
-function ExchangeModal({ ticketId, ticketRef, order, parts, suggestedFee, onBack, onClose }: { ticketId: number; ticketRef: string; order: Order; parts: Record<number, { name: string; max?: number }[]>; suggestedFee: number; onBack: () => void; onClose: () => void }) {
+function ExchangeModal({
+  ticketId,
+  ticketRef,
+  ticketType,
+  missing,
+  order,
+  parts,
+  suggestedFee,
+  onBack,
+  onClose,
+}: {
+  ticketId: number;
+  ticketRef: string;
+  ticketType: string;
+  /** what the ticket's maker said is missing: the « Pièce ou article manquant » exchange starts from it */
+  missing: SavMissingLine[] | null;
+  order: Order;
+  parts: Record<number, { name: string; max?: number }[]>;
+  suggestedFee: number;
+  onBack: () => void;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const items = order.items.filter((i) => i.id).map((i) => ({ ...i, id: i.id as number }));
   const cat = useRpc('sav.catalog', {}).data ?? [];
-  const [kind, setKind] = useState<Kind>('same');
+  const [kind, setKind] = useState<Kind>(ticketType === 'missing' ? 'parts' : 'same');
+  const [draft, setDraft] = useState<MissingDraft>(() => draftFrom(missing));
+  const [showMissing, setShowMissing] = useState(false);
   const [lines, setLines] = useState<Record<number, LineState>>(() => Object.fromEntries(items.map((i) => [i.id, { on: items.length === 1, qty: i.qty, variantId: null }])));
-  const [partSel, setPartSel] = useState<Record<string, number>>({});
-  const [freePart, setFreePart] = useState('');
   // pre-filled from the SAV tariff (Management › Prix › Tickets SAV), can be changed here
   const [fee, setFee] = useState(suggestedFee);
   const [note, setNote] = useState('');
@@ -249,7 +278,6 @@ function ExchangeModal({ ticketId, ticketRef, order, parts, suggestedFee, onBack
     },
   });
   const byVariant = useMemo(() => new Map(cat.map((v) => [v.variantId, v])), [cat]);
-  const allParts = [...new Set(items.flatMap((i) => (parts[i.productId] ?? []).map((p) => p.name)))];
   const setLine = (iid: number, patch: Partial<LineState>) => setLines((s) => ({ ...s, [iid]: { ...s[iid], ...patch } }));
   const diff = items.reduce((sum, i) => {
     const l = lines[i.id];
@@ -259,15 +287,18 @@ function ExchangeModal({ ticketId, ticketRef, order, parts, suggestedFee, onBack
   }, 0);
   const submit = () => {
     setErr('');
+    // « Pièce ou article manquant »: each article its whole or its parts, every quantity typed (Missing.tsx)
+    if (kind === 'parts') {
+      if (missingProblems(draft, items).length) return (setShowMissing(true), setErr(t('sav.mi.err.fix')));
+      return ex.mutate({ id: ticketId, kind, lines: exchangeLines(draft), parts: [], deliveryFee: fee, note: note.trim() || null });
+    }
     const chosen = items.filter((i) => lines[i.id]?.on);
     if (!chosen.length) return setErr(t('sav.ex.pickLine'));
-    const ps = Object.entries(partSel).map(([name, qty]) => ({ name, qty }));
-    if (freePart.trim()) ps.push({ name: freePart.trim(), qty: 1 });
     ex.mutate({
       id: ticketId,
       kind,
       lines: chosen.map((i) => ({ itemId: i.id, qty: lines[i.id].qty, variantId: kind === 'variant' || kind === 'other_product' ? lines[i.id].variantId : null })),
-      parts: kind === 'parts' ? ps : [],
+      parts: [],
       deliveryFee: fee,
       note: note.trim() || null,
     });
@@ -299,8 +330,9 @@ function ExchangeModal({ ticketId, ticketRef, order, parts, suggestedFee, onBack
             ))}
           </select>
         </label>
-        <h3>{t('sav.ex.lines')}</h3>
-        {items.map((i) => {
+        {kind === 'parts' && <MissingEditor items={items} parts={parts} value={draft} onChange={setDraft} showErrors={showMissing} />}
+        {kind !== 'parts' && <h3>{t('sav.ex.lines')}</h3>}
+        {kind !== 'parts' && items.map((i) => {
           const l = lines[i.id];
           const sib = cat.filter((v) => v.productId === i.productId && v.variantId !== i.variantId);
           const others = cat.filter((v) => v.productId !== i.productId);
@@ -356,32 +388,6 @@ function ExchangeModal({ ticketId, ticketRef, order, parts, suggestedFee, onBack
             </div>
           );
         })}
-        {kind === 'parts' && (
-          <div className="field">
-            <span className="lab">{t('sav.ex.parts')}</span>
-            {allParts.map((p) => (
-              <div key={p} className="row">
-                <label className="check grow">
-                  <input
-                    type="checkbox"
-                    checked={p in partSel}
-                    onChange={(e) =>
-                      setPartSel((s) => {
-                        const n = { ...s };
-                        if (e.target.checked) n[p] = 1;
-                        else delete n[p];
-                        return n;
-                      })
-                    }
-                  />
-                  {p}
-                </label>
-                <input type="number" min={1} max={99} value={partSel[p] ?? 1} style={{ width: 70 }} onChange={(e) => setPartSel((s) => ({ ...s, [p]: Math.max(1, Number(e.target.value) || 1) }))} />
-              </div>
-            ))}
-            <input value={freePart} placeholder={t('sav.ex.partName')} onChange={(e) => setFreePart(e.target.value)} />
-          </div>
-        )}
         <div className="grid2">
           <label className="field">
             <span className="lab">{t('sav.ex.fee')}</span>
