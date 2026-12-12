@@ -489,7 +489,7 @@
     "hint": {
       "equipe": "Ce qu’un chef d’équipe gagne sur les commandes de son équipe",
       "autres": "Les autres travaux : dépôt, SAV, réclamation, Directeur, client manager",
-      "part": "La part du bénéfice net du mois d’avant (Directeur), comptée le 1er du mois"
+      "part": "La part du Directeur sur le bénéfice net du mois, comptée quand le mois est fini"
     },
     "lead": "Chef · {{team}}",
     "orders_one": "{{count}} commande payée",

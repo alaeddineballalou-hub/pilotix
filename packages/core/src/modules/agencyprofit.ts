@@ -11,8 +11,11 @@
 // - A loss is carried (his choice, 9 Dec): the Directeur's % applies only to the profit above the best total reached
 //   since his share started (a high-water mark), so a month in loss is made up before he gets his % again.
 // - His share starts with the first month his plan covers whole (a plan given on the 20th: from the next month; the
-//   salaries follow the same rule), and of month M is a pay line on the 1st of M+1 (pay.ts › payRows, kind 'profit'),
-//   next to his salary — only once month M is over (a weekly pay never shows a share of a month still running).
+//   salaries follow the same rule), and of month M is a pay line (pay.ts › payRows, kind 'profit') at the very end of
+//   month M, so it is paid with M's own pay (the owner, 12 Dec 2026, his choice 1: the Directeur's share in its own
+//   month's pay, ready on the 8th of the month after) — only once month M is over (a weekly pay never shows a share of
+//   a month still running). The months before December 2026 keep their line on the 1st of M+1, where it was counted
+//   (and maybe paid) before: never moved, so never paid twice or lost (`shareLineAt`).
 // - Once a pay holding that line is paid, month M's charges are locked and its net is kept as it was then (pay.pay
 //   keeps it at once; settings › agencyProfitNets): the months after it carry on from it, and are the only ones
 //   counted again.
@@ -25,11 +28,18 @@ import { agencySpaceOf, payRows, PayRow, PayTerm, paySpace, termAt, termsOf } fr
 import { agencyBonusTotals, period } from './planledger';
 
 const MonthStr = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois invalide (AAAA-MM)');
+/** The first month whose share is a line of its own month (the owner, 12 Dec 2026); before it, on the 1st of the next. */
+const OWN_MONTH = '2026-12';
 const Id = z.number().int().positive();
 const HOUR = 3_600_000;
 
 /** The month (AAAA-MM, Algiers time) of a moment. */
 export const monthOf = (t: number) => new Date(t + HOUR).toISOString().slice(0, 7);
+/**
+ * Where month M's share line is, `end` being the 1st of M+1 at 00:00 in Algiers: the last moment of M (its own pay),
+ * from December 2026; before, on `end` (the pay after it), as it was counted then.
+ */
+export const shareLineAt = (end: number) => (monthOf(end - 1) >= OWN_MONTH ? end - 1 : end);
 const nextMonth = (m: string) => monthOf(Date.parse(period(m).to) + HOUR);
 
 /** The lines of the net profit, in the order shown (Paie et tarifs › Charges). */
@@ -140,7 +150,7 @@ const firstWholeMonth = (start: number) => {
 
 /**
  * Who has (or had) a share of the profit: their pays (not cancelled) say which months' shares are paid. Returns, for a
- * month, the id of the pay holding its share's line (the 1st of the month after it), or null: not paid yet.
+ * month, the id of the pay holding its share's line (`shareLineAt`), or null: not paid yet.
  */
 async function paidMonths(db: Db): Promise<(month: string) => number | null> {
   const pays = (
@@ -152,7 +162,7 @@ async function paidMonths(db: Db): Promise<(month: string) => number | null> {
     )
   ).map((r: any) => ({ id: num(r.id), from: Date.parse(iso(r.period_from)), to: Date.parse(iso(r.period_to)) }));
   return (month) => {
-    const at = Date.parse(period(month).to);
+    const at = shareLineAt(Date.parse(period(month).to));
     return pays.find((p) => p.from <= at && at < p.to)?.id ?? null;
   };
 }
@@ -207,13 +217,18 @@ export async function profitShares(db: Db, terms: PayTerm[], last: string, now: 
 }
 
 /**
- * pay.ts › payRows: a Directeur's share lines in [from, to) — on the 1st of each month, the share of the month before,
+ * pay.ts › payRows: a Directeur's share lines in [from, to) — each month's share at the end of that month (`shareLineAt`),
  * once that month is over (`now`: a pay period reaching past the coming 1st never shows a share of a month still running).
  */
 export async function profitRows(db: Db, personId: number, terms: PayTerm[], from: number, to: number, now: number): Promise<PayRow[]> {
   if (!terms.some((t) => t.task === 'directeur' && (t.config?.profitRate ?? 0) > 0)) return [];
+  // the end of each month (the 1st after it) whose share line falls in [from, to); only months already over
   const firsts: number[] = [];
-  for (let m = Date.parse(period(monthOf(from)).from); m < to && m <= now; m = Date.parse(period(nextMonth(monthOf(m))).from)) if (m >= from) firsts.push(m);
+  for (let m = Date.parse(period(monthOf(from)).from); m <= now; m = Date.parse(period(nextMonth(monthOf(m))).from)) {
+    const at = shareLineAt(m);
+    if (at >= to) break;
+    if (at >= from) firsts.push(m);
+  }
   if (!firsts.length) return [];
   const last = monthOf(firsts[firsts.length - 1] - 1);
   const shares = new Map((await profitShares(db, terms, last, firsts[firsts.length - 1])).map((s) => [s.month, s]));
@@ -221,7 +236,7 @@ export async function profitRows(db: Db, personId: number, terms: PayTerm[], fro
   for (const m of firsts) {
     const s = shares.get(monthOf(m - 1));
     if (!s || s.amount <= 0) continue;
-    rows.push({ kind: 'profit', task: 'directeur', orderId: null, ref: null, product: s.month, price: 0, qty: 0, ordered: 0, extra: 0, at: new Date(m).toISOString(), event: 'month', step: null, base: s.amount, upsell: 0, amount: s.amount, agent: null, plan: s.plan ?? '' });
+    rows.push({ kind: 'profit', task: 'directeur', orderId: null, ref: null, product: s.month, price: 0, qty: 0, ordered: 0, extra: 0, at: new Date(shareLineAt(m)).toISOString(), event: 'month', step: null, base: s.amount, upsell: 0, amount: s.amount, agent: null, plan: s.plan ?? '' });
   }
   return rows;
 }

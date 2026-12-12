@@ -565,9 +565,9 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
         rows.push({ kind: 'salary', task, orderId: null, ref: null, product: '', price: 0, qty: 0, ordered: 0, extra: 0, at: new Date(m).toISOString(), event: 'month', step: null, base: Math.round(tm.config!.monthly), upsell: 0, amount: Math.round(tm.config!.monthly), agent: null, plan: tm.name });
     }
   }
-  // an agency Directeur's share of the month before's net profit, on the 1st of each month once that month is over
-  // (agencyprofit.ts; `now`: the caller's clock); never when the net profit itself is being counted (`profit: false`:
-  // the team's pay, his salary in it, not his share)
+  // an agency Directeur's share of a month's net profit, at the end of that month once it is over (agencyprofit.ts ›
+  // shareLineAt; `now`: the caller's clock); never when the net profit itself is being counted (`profit: false`: the
+  // team's pay, his salary in it, not his share)
   if (opts.profit !== false && tasks.has('directeur') && SPACE.has(db)) rows.push(...(await profitRows(db, personId, terms, from, to, opts.now ?? Date.now())));
   return rows.sort((a, b) => b.at.localeCompare(a.at));
 }

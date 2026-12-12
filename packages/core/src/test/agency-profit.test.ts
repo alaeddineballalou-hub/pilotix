@@ -1,7 +1,8 @@
 // An agency's net profit and its Directeur's share (the owner, 9–10 Dec 2026): « salaire + 30 % from net profit after all
 // charge ». Money in = the sellers' bills marked « reçu » in the month; money out = the team's pay (Paie et tarifs), the
 // agents' bonuses and the charges typed in Paie et tarifs › Charges; a loss is carried; the share of month M is a line of
-// his pay on the 1st of M+1; once that pay is paid, month M's charges are locked.
+// M's own pay from December 2026 (the owner, 12 Dec 2026, choice 1), of his pay on the 1st of M+1 before; once that pay
+// is paid, month M's charges are locked.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_MANAGEMENT_PLAN } from '@pilotix/shared';
@@ -108,14 +109,15 @@ test('agency profit: the Directeur gets 30 % of the net profit (sellers paid −
     assert.equal(dec.net, 250_000);
     assert.deepEqual([dec.shares[0].carried, dec.shares[0].base, dec.shares[0].amount], [160_000, 90_000, 27_000]);
 
-    // his pay: the share of a month is a line on the 1st of the next, next to his salary
+    // his pay: October's share is a line on the 1st of November, next to his salary; from December 2026 a month's share
+    // is a line of that month's own pay, at its very end (the owner, 12 Dec 2026, choice 1)
     const lines = async (from: string, to: string) =>
       ((await rpc(chief, 'pay.rows', { personId: dir.id, from: new Date(at(from)).toISOString(), to: new Date(at(to)).toISOString() })) as any[])
         .map((r: any) => [r.kind, r.product, r.amount])
         .sort();
     assert.deepEqual(await lines('2026-11-01T00:00:00', '2026-12-01T00:00:00'), [['profit', '2026-10', 39_000], ['salary', '', 50_000]]);
-    assert.deepEqual(await lines('2026-12-01T00:00:00', '2027-01-01T00:00:00'), [['salary', '', 50_000]], 'a month in loss: no share');
-    assert.deepEqual(await lines('2027-01-01T00:00:00', '2027-02-01T00:00:00'), [['profit', '2026-12', 27_000], ['salary', '', 50_000]]);
+    assert.deepEqual(await lines('2026-12-01T00:00:00', '2027-01-01T00:00:00'), [['profit', '2026-12', 27_000], ['salary', '', 50_000]], 'December’s share in December; November, a month in loss: none');
+    assert.deepEqual(await lines('2027-01-01T00:00:00', '2027-02-01T00:00:00'), [['salary', '', 50_000]]);
     // Paie by month (the owner, 10 Dec 2026): November is his salary and October's share (its line of 1 Nov), apart
     const month = await rpc(chief, 'pay.month', { month: '2026-11' });
     assert.equal(month.running, false);
@@ -160,9 +162,10 @@ test('agency profit: the Directeur gets 30 % of the net profit (sellers paid −
     await rpc(chief, 'pay.settings', { calendar: { every: 'month', day: 1 }, acompte });
     clock = at('2027-01-10T10:00:00');
 
-    // November's share paid too (his pay holding its line of 1 Dec): November's net is kept as it was then — a late
-    // change to November (a charge put in behind the lock) shows on its page, never in December's share
-    await chief.db.query(`INSERT INTO pay_payments (profile_id, kind, period_from, period_to, amount, caisse, status) VALUES ($1, 'pay', $2, $3, 50000, 'main', 'paid')`, [
+    // his pay of December paid (it holds November's share line of 1 Dec, none: a loss, and December's own share):
+    // November's and December's nets are kept as they were then — a late change to November (a charge put in behind the
+    // lock) shows on its page, never in December's share
+    await chief.db.query(`INSERT INTO pay_payments (profile_id, kind, period_from, period_to, amount, caisse, status) VALUES ($1, 'pay', $2, $3, 77000, 'main', 'paid')`, [
       dir.id,
       new Date(at('2026-12-01T00:00:00')).toISOString(),
       new Date(at('2027-01-01T00:00:00')).toISOString(),
@@ -172,14 +175,14 @@ test('agency profit: the Directeur gets 30 % of the net profit (sellers paid −
     const nov2 = await view('2026-11');
     assert.deepEqual([nov2.locked, nov2.net, nov2.paidNet], [true, -200_000, -160_000]);
     const dec2 = await view('2026-12');
-    assert.deepEqual([dec2.locked, dec2.shares[0].carried, dec2.shares[0].base, dec2.shares[0].amount], [false, 160_000, 90_000, 27_000]);
+    assert.deepEqual([dec2.locked, dec2.shares[0].carried, dec2.shares[0].base, dec2.shares[0].amount], [true, 160_000, 90_000, 27_000]);
 
-    // his pay of January (salary + December's share, on 1 Jan) paid from Paie on 2 Feb: December's net is kept at that
-    // moment — a change to December just after it (before anyone looks) shows on its page, never in the kept net
+    // his pay of January paid from Paie on 2 Feb: his salary only (December's share was in December's pay); December's
+    // net was kept when its pay was paid — a change to December after it shows on its page, never in the kept net
     clock = at('2027-02-02T10:00:00');
     const ready = (await rpc(chief, 'pay.person', { personId: dir.id })).ready;
-    assert.equal(ready.total, 77_000, 'his January salary and December’s share');
-    await rpc(chief, 'pay.pay', { kind: 'pay', personId: dir.id, caisse: 'main', amount: 77_000 });
+    assert.equal(ready.total, 50_000, 'his January salary only');
+    await rpc(chief, 'pay.pay', { kind: 'pay', personId: dir.id, caisse: 'main', amount: 50_000 });
     await chief.db.query(`INSERT INTO agency_charges (month, label, amount) VALUES ('2026-12', 'Oubli', 100000)`);
     const dec3 = await view('2026-12');
     assert.deepEqual([dec3.locked, dec3.net, dec3.paidNet], [true, 150_000, 250_000]);
