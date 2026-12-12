@@ -9,7 +9,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PayTask } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
-import { da, when } from '../../lib/format';
+import { da, n, when } from '../../lib/format';
 import { useRpc } from '../../lib/query';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { monthLabel } from '../agency/parts';
@@ -23,7 +23,6 @@ type Group = { key: string; title: string; plans: string; lines: Line[]; total: 
 
 /** The jobs, in the order of the payslip (the owner's words: his confirmations, his team, the suivi…). */
 const TASKS: PayTask[] = ['confirmation', 'superviseur', 'suivi', 'depot', 'sav', 'reclamation', 'client_manager', 'directeur'];
-const n = (v: number) => v.toLocaleString('fr-FR').replace(/\s/g, ' ');
 const keyOf = (r: Row) => `${r.store ?? ''}#${r.orderId ?? ''}`;
 
 /** « 2 001 – 5 000 DA » for a plan by price steps; null for a fixed amount or a percentage. */
