@@ -49,6 +49,7 @@
     "send": "Send",
     "back": "Back",
     "comment": "comment",
+    "modeOff": "{{name}} is off: nobody answers this customer. Answer them.",
     "modeAi": "{{name}} answers this customer.",
     "modeHuman": "You answer this customer: {{name}} is paused here.",
     "handoffBar": "{{name}} hands over to you: {{reason}}",

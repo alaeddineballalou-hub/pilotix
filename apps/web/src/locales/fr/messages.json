@@ -49,6 +49,7 @@
     "send": "Envoyer",
     "back": "Retour",
     "comment": "commentaire",
+    "modeOff": "{{name}} est éteint : personne ne répond à ce client. Répondez-lui.",
     "modeAi": "{{name}} répond à ce client.",
     "modeHuman": "Vous répondez à ce client : {{name}} est en pause ici.",
     "handoffBar": "{{name}} vous passe la main : {{reason}}",

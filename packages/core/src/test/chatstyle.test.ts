@@ -1,7 +1,7 @@
 // How Dellal's messages look before they leave (owner's report « Dellal: how she talks », 12 Dec 2026, « fix all 11 »).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { capEmojis, customerScript, dropGenderSlash, foreignWords, greetOnce, greets, isMetaCommentNote, numbersOf, plainChat, scriptOf, styleNote, styleReply } from '../modules/chatstyle';
+import { capEmojis, customerScript, dropAddress, dropGenderSlash, foreignWords, greetOnce, greets, isMetaCommentNote, noUnaskedSalam, numbersOf, plainChat, scriptOf, styleNote, styleReply } from '../modules/chatstyle';
 
 test('the alphabet of a message, and the one the customer writes in (his last three messages with words)', () => {
   assert.equal(scriptOf('Salam, ch7al la poussette ?'), 'lat');
@@ -77,4 +77,21 @@ test('Meta’s line on a chat opened from a comment is not a reply of the team',
   assert.equal(isMetaCommentNote('You are responding to a user comment to a post on your Page. View comment. (https://www.facebook.com/123_456?comment_id=789)'), true);
   assert.equal(isMetaCommentNote('Merci pour votre commentaire, on vous appelle'), false);
   assert.equal(isMetaCommentNote('lien : comment_id=12'), false);
+});
+
+test('no « wa 3likoum salam » to a customer who did not greet; no « khouya » or « khti » when man or woman is not known', () => {
+  // owner's review, 12 Dec 2026: « Wa 3likoum salam » to « Prix », « شحال » and « . »; « Khouya » to women
+  assert.equal(noUnaskedSalam('Wa 3likoum salam 😊 La dr3a b 9 950 DA.', false), 'Mar7ba bik 😊 La dr3a b 9 950 DA.');
+  assert.equal(noUnaskedSalam('وعليكم السلام، الدراجة بـ 9950 دج', false), 'مرحبا بيك، الدراجة بـ 9950 دج');
+  assert.equal(noUnaskedSalam('Wa 3likoum salam 😊', true), 'Wa 3likoum salam 😊', 'he said salam: she answers it');
+  assert.equal(noUnaskedSalam('Salam 😊 Kifach n3awnek ?', false), 'Salam 😊 Kifach n3awnek ?', 'her own salam is fine');
+  assert.equal(dropAddress('Saha khouya 😊 nab3atlek la photo.', false), 'Saha 😊 nab3atlek la photo.');
+  assert.equal(dropAddress('Khouya, raki mazal hna ?', false), 'Raki mazal hna ?');
+  assert.equal(dropAddress('Salam khouya, la poussette b 9 800 DA.', false), 'Salam, la poussette b 9 800 DA.');
+  assert.equal(dropAddress('مرحبا بيك خويا 🌸 التوصيل لشلف 900 دج', false), 'مرحبا بيك 🌸 التوصيل لشلف 900 دج');
+  assert.equal(dropAddress('Saha khouya 😊', true), 'Saha khti 😊', 'a woman’s name: khti');
+  assert.equal(dropAddress('Wakha, nab3atlek.', false), 'Wakha, nab3atlek.');
+  const s = { script: 'lat', greeted: false, customerGreets: false, recentEmoji: false, woman: false } as const;
+  assert.equal(styleReply('Wa 3likoum salam khouya 😊 La dr3a b 9 950 DA, lkhlas 3and listilam.', s), 'Mar7ba bik 😊 La dr3a b 9 950 DA, lkhlas 3and listilam.');
+  assert.match(styleNote({ ...s, script: 'none' }, null), /jamais en anglais/);
 });

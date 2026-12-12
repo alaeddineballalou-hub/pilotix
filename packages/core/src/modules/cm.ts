@@ -3,7 +3,7 @@
 // Pilot Message, where Dellal continues the sale — and hides spam, insults and phone numbers (competitors copy them).
 // The same rules run on the server (Claude through ctx.server.dellal), in the Pilotix preview opened in Claude
 // (ctx.dellalAi) and, without AI, with a small rule-based "demo brain", so the preview shows the whole flow.
-import { CM_LIMITS, DELLAL_LIMITS, findCommune, normalizePhone, WILAYAS_AR } from '@pilotix/shared';
+import { CM_LIMITS, DELLAL_LIMITS, findCommune, isWomanName, normalizePhone, WILAYAS_AR } from '@pilotix/shared';
 import { z } from 'zod';
 import { guideText, readGuide } from './guide';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -16,6 +16,7 @@ import { darijaGuide } from './darijabook';
 import { vocabBlock, vocabFor } from './vocab';
 import { linkedPage } from './social';
 import { lahjaAvoid, lahjaBlocks, lahjaFor, LahjaWord } from './lahja';
+import { greets, styleReply } from './chatstyle';
 import {
   AiResponse,
   aiKeyed,
@@ -27,6 +28,7 @@ import {
   dellalSecret,
   dellalSettings,
   findPlace,
+  inAlphabet,
   PILOT_CHEAP_MODEL,
   pilotOn,
   polishDarija,
@@ -208,6 +210,33 @@ function named(text: string, products: ProductInfo[]): ProductInfo | null {
   return best;
 }
 
+/** Prices written in a post (« 9950 دج », « 2 300 DA »): not the small numbers (ages, sizes, « 2 في 1 ») nor phone numbers. */
+export const pricesIn = (t: string | null | undefined): number[] =>
+  [...String(t ?? '').matchAll(/\d[\d .\u00A0\u202F]*\d|\d/g)].map((m) => Number(m[0].replace(/[\s.]/g, ''))).filter((n) => n >= 500 && n <= 500_000);
+const pricesOf = (p: ProductInfo): number[] => [p.price, ...p.variants.map((v) => v.price), ...p.packs.map((k) => k.price)];
+/**
+ * The one product sold at a price of the post (its own, a variant's or a pack's). Posts name products in Arabic and the
+ * catalogue in French: « دراجة الأكثر طلبًا … بسعر 9950 دج » is the 9 950 DA bike (owner's review, 12 Dec 2026: Pilot
+ * Comments asked « which product? » under posts that said it). Two products at that price: none (not sure).
+ */
+export function byPrice(all: ProductInfo[], text: string | null | undefined): ProductInfo | null {
+  const prices = pricesIn(text);
+  if (!prices.length) return null;
+  const hits = all.filter((p) => pricesOf(p).some((x) => prices.includes(x)));
+  return hits.length === 1 ? hits[0] : null;
+}
+/**
+ * The post's price when the catalogue does not have it (an ad at 2 500 DA, the swing at 3 800 DA): the team confirms
+ * it. None when one of the post's prices is the product's (an old price beside the new one, « بدل 12000 بسعر 9950 »),
+ * or, for a product not known, when some products have it (two at 4 950 DA: Pilot Comments asks which one).
+ */
+export function unconfirmedPrice(caption: string | null | undefined, product: ProductInfo | null, all: ProductInfo[]): number | null {
+  const prices = pricesIn(caption);
+  if (!prices.length) return null;
+  const sold = (p: ProductInfo) => pricesOf(p).some((x) => prices.includes(x));
+  return (product ? sold(product) : all.some(sold)) ? null : prices[0];
+}
+
 /** Stores one comment (and its post the first time). Null for a duplicate or for the page's own comment. */
 export async function receiveComment(ctx: Ctx, m: z.infer<typeof IncomingComment>): Promise<{ commentId: number; delaySec: number; enabled: boolean } | null> {
   const ds = await dellalSettings(ctx.db);
@@ -294,6 +323,8 @@ export interface CmFacts {
   productGuide?: string | null;
   /** when the post's product is unknown */
   catalog: ProductInfo[];
+  /** a price written in the post that the catalogue does not have (unconfirmedPrice) */
+  postPrice?: number | null;
   place: { wilayaId: number; wilaya: string; commune: string | null; wilayaAr: string; communeAr: string | null; home: number | null; desk: number | null } | null;
   phone: string | null;
   alreadyPrivate: boolean;
@@ -324,8 +355,11 @@ async function gatherFacts(ctx: Ctx, c: CommentLike): Promise<CmFacts> {
   const post = c.postId ? (await db.query('SELECT * FROM cm_posts WHERE id = $1', [c.postId]))[0] : null;
   const all = await searchProducts(db, null, 1000);
   // a product named in the comment itself ("w la chaise haute ch7al ?") wins over the post's product
-  let product: ProductInfo | null = named(c.body, all) ?? (post?.product_id ? all.find((p) => p.product_id === num(post.product_id)) ?? null : null);
-  if (!product && post?.caption) product = named(post.caption, all);
+  const inComment = named(c.body, all);
+  let product: ProductInfo | null = inComment ?? (post?.product_id ? all.find((p) => p.product_id === num(post.product_id)) ?? null : null);
+  if (!product && post?.caption) product = named(post.caption, all) ?? byPrice(all, post.caption);
+  // a price of the post the catalogue does not have: the team confirms it. Not when the comment asks about another product.
+  const postPrice = inComment ? null : unconfirmedPrice(post?.caption, product, all);
   const where = findPlace(c.body);
   const fee: any = where ? await deliveryFee(db, { wilaya: String(where.wilayaId), commune: where.commune ?? undefined }) : null;
   const place = where
@@ -363,6 +397,7 @@ async function gatherFacts(ctx: Ctx, c: CommentLike): Promise<CmFacts> {
     product,
     productGuide: product?.guide ? await readGuide(db, product.product_id).then((g) => (g ? guideText(g.guide, g.upsell) : null)) : null,
     catalog: product ? [] : all.slice(0, 12),
+    postPrice,
     place,
     phone: phoneIn(c.body),
     alreadyPrivate,
@@ -637,7 +672,9 @@ export function cmSystem(f: CmFacts, s: CmSettings, lahja: { all: LahjaWord[]; o
     '6. Réclamation (colis pas reçu, retard, produit abîmé, « arnaque ») → intent complaint, ne masque JAMAIS : en public une excuse courte qui invite en privé, en privé demande le numéro de commande ou de téléphone, handoff = true. Jamais de dispute en public.',
     '7. Spam, lien ou publicité d’une autre page, concurrent, faux concours → intent spam ; insulte, vulgarité, propos haineux → intent insult : hide = true, aucune réponse.',
     `8. Réponse publique : une seule phrase courte (15 mots au plus) en ${LANG_NAME[f.lang]}, comme le commentaire, polie, sans numéro, adresse, nom complet ni détail de commande. Genre inconnu : formes du pluriel (jawbnakom, ta3kom, جاوبناكم).`,
-    '9. N’invente rien : prix, couleurs, stock et délais viennent des informations ci-dessous. Si le produit de la publication est inconnu, demande en privé lequel les intéresse.',
+    '9. N’invente rien : prix, couleurs, stock et délais viennent des informations ci-dessous. Le produit de la publication, quand il est connu ci-dessous, est celui dont la personne parle : réponds sur lui, sans proposer d’autres produits ni demander « lequel ». Seulement s’il est inconnu, demande en privé lequel les intéresse.',
+    `10. Message privé : en ${LANG_NAME[f.lang]}, dans l’écriture du commentaire (${f.lang === 'ar' ? 'lettres arabes, sans phrase en lettres latines' : 'lettres latines, sans mot en lettres arabes'}). Texte simple, sans ** ni listes. « Wa 3likoum salam » seulement si la personne a salué. Homme ou femme inconnu : ni khouya ni khti. Un emoji au plus.`,
+    postPriceRule(f),
     '',
     guide,
     lahjaBlocks(lahja).shared,
@@ -709,11 +746,31 @@ export async function decide(ctx: Ctx, f: CmFacts, s: CmSettings): Promise<CmRun
     d[k] = p.text;
     darija[k === 'publicReply' ? 'public' : 'private'] = p.darija;
   }
+  // the private message in the comment's alphabet, then plain and polite the same way as Dellal's (chatstyle.ts)
+  const script = f.lang === 'ar' ? 'ar' : 'lat';
+  if (d.privateReply) {
+    const a = await inAlphabet(complete, model, d.privateReply, script, f.body);
+    usage.input_tokens += a.usage.input_tokens;
+    usage.output_tokens += a.usage.output_tokens;
+    d.privateReply = a.text;
+  }
+  const style = { script, greeted: false, customerGreets: greets(f.body), recentEmoji: false, woman: isWomanName(f.author) } as const;
+  for (const k of ['publicReply', 'privateReply'] as const) if (d[k]) d[k] = styleReply(d[k], style);
   // the rewrite must not bring back what the guard took out
   return { decision: guard(d, f, s), by: 'ai', model: inPage ? 'claude (page)' : ds.model, usage, darija };
 }
 
 // ---------------------------------------------------------------- acting
+/** The post's price against the catalogue: the team confirms a price the catalogue does not have. */
+function postPriceRule(f: CmFacts): string {
+  if (!f.postPrice) return '';
+  if (f.product && !pricesOf(f.product).includes(f.postPrice))
+    return `11. La publication annonce ${f.postPrice} DA mais le catalogue dit ${f.product.price} DA pour ce produit : ne donne pas de prix, dis qu’un conseiller confirme le prix en privé, handoff = true (raison : « prix de la publication différent du catalogue »).`;
+  if (!f.product)
+    return `11. La publication annonce ${f.postPrice} DA mais aucun produit du catalogue n’a ce prix : ne propose pas d’autres produits, dis qu’un conseiller confirme en privé, handoff = true (raison : « prix de la publication pas dans le catalogue »).`;
+  return '';
+}
+
 const sourceOf = (row: any) => `Commentaire ${CH_NAME[row.channel as CmChannel] ?? row.channel}${row.post_is_ad ? ' (pub)' : ''}${row.post_caption ? ` · « ${String(row.post_caption).slice(0, 50)} »` : ''}`;
 const errText = (e: any) => String(e?.message ?? e ?? 'Erreur').slice(0, 300);
 

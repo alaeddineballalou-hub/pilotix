@@ -8,7 +8,7 @@
 // the product he asked about, for the team to call (runAutoOrders). The same rules run on the server (Claude through ctx.server.dellal) and in
 // the browser preview (a small rule-based "demo brain" with the same tools, so the demo shows the whole flow).
 import { COMMUNE_LIST, CONF_TODO, DELLAL_LIMITS, isWomanName, META_AD_WINDOW_DAYS, normalizePhone, replyWindow, SalesChannel, staffWindow, UNSENT_BODY, WILAYAS } from '@pilotix/shared';
-import { ALPHABET_SYSTEM, alphabetPrompt, ChatStyle, customerScript, foreignWords, greets, hasEmoji, isMetaCommentNote, numbersOf, scriptOf, styleNote, styleReply } from './chatstyle';
+import { ALPHABET_SYSTEM, alphabetPrompt, ChatStyle, customerScript, foreignWords, greets, hasEmoji, isMetaCommentNote, numbersOf, Script, scriptOf, styleNote, styleReply } from './chatstyle';
 import { z } from 'zod';
 import { checkPromo, onlyAsksCode, promoForConversation, promoOnMessage, promoPromptLine, PROMO_REASON } from './promo';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -184,6 +184,8 @@ export interface Conversation {
   followUps: number;
   lastPreview: string | null;
   unread: number;
+  /** Dellal is off and the customer wrote last: nobody answers him unless the team does (« À reprendre ») */
+  waiting?: boolean;
 }
 export interface ConvMessage {
   id: number;
@@ -218,7 +220,21 @@ const toConv = (r: any): Conversation => ({
   followUps: num(r.follow_ups),
   lastPreview: r.last_preview,
   unread: num(r.unread),
+  ...(r.waiting === true ? { waiting: true } : {}),
 });
+
+/**
+ * Dellal is off and the customer of a chat in Dellal's hands wrote last, in the last 24 hours (or inside an ad's window):
+ * nobody answers him unless the team does, so the chat is « À reprendre » (owner's review, 12 Dec 2026: 8 customers
+ * waited for hours after Pilot Comments' first message, their chats saying « Dellal répond à ce client »). His last
+ * message, not the chat's dates (a reply sent from Facebook keeps its own time); one he took back asks nothing.
+ */
+const waitingSql = (off: boolean, c = 'c') =>
+  off
+    ? `(${c}.mode = 'ai' AND (${c}.last_customer_at > now() - interval '24 hours' OR ${c}.ad_window_until > now())
+        AND (SELECT m.role = 'customer' AND m.body IS DISTINCT FROM '${UNSENT_BODY.replace(/'/g, "''")}' FROM conv_messages m
+             WHERE m.conversation_id = ${c}.id AND m.role <> 'tool' ORDER BY m.created_at DESC, m.id DESC LIMIT 1))`
+    : 'false';
 
 /** Did Meta give Pilotix's app the « human agent » permission (the control room's switch)? Never in the preview. */
 async function humanAgentOn(ctx: Ctx): Promise<boolean> {
@@ -794,6 +810,12 @@ export const DELLAL_TOOLS = [
     input_schema: { type: 'object', properties: { reason: { type: 'string' } }, required: ['reason'] },
   },
   {
+    name: 'stop_follow_ups',
+    description:
+      'Le client a dit clairement non : pas intéressé, il a déjà acheté, il ne veut plus, il dit au revoir. Plus aucune relance pour lui (s’il réécrit, tu lui réponds normalement). Pas pour un client qui hésite (« ghali », « nkhamem ») : lui, on le relance.',
+    input_schema: { type: 'object', properties: { reason: { type: 'string', description: 'ce qu’il a dit, en quelques mots' } }, required: ['reason'] },
+  },
+  {
     name: 'send_photos',
     description:
       'Envoie au client les vraies photos d’un produit marqué « photos » (celles de la couleur ou de la taille qu’il veut d’abord), quand il demande une photo (« tswira », « sawerli », « photo », « صورة »…) ou une autre couleur. Les photos partent juste avant ton message : ne dis pas « je vais l’envoyer », dis simplement que la voilà, puis pose UNE question.',
@@ -867,7 +889,7 @@ const UPDATE_ORDER = {
 export function toolsFor(s: Pick<DellalSettings, 'version'>): readonly { name: string; description: string; input_schema: unknown }[] {
   if (s.version !== '001') return DELLAL_TOOLS;
   const by = (n: string) => DELLAL_TOOLS.find((t) => t.name === n)!;
-  return [by('search_products'), by('delivery_fee'), CREATE_ORDER_001, UPDATE_ORDER, by('callback'), by('handoff'), by('send_photos'), by('product_guide'), by('product_photos')];
+  return [by('search_products'), by('delivery_fee'), CREATE_ORDER_001, UPDATE_ORDER, by('callback'), by('handoff'), by('stop_follow_ups'), by('send_photos'), by('product_guide'), by('product_photos')];
 }
 
 /** Version 001: what Dellal tells the customer once his order is in (the team calls). */
@@ -1167,6 +1189,11 @@ async function execTool(t: ToolCtx, name: string, input: any): Promise<any> {
   }
   if (name === 'product_photos' || name === 'send_photos') return photoTool(t, name, input ?? {});
   if (name === 'callback') return callbackFromChat(t, input ?? {});
+  if (name === 'stop_follow_ups') {
+    // the counter past any number of follow-ups; it starts again at 0 when he writes (receive)
+    if (!t.test) await ctx.db.query(`UPDATE conversations SET follow_ups = $2 WHERE id = $1`, [conv.id, FOLLOW_UPS_STOPPED]);
+    return { ok: true, note: 'Plus de relance pour ce client. Réponds-lui poliment, sans insister.' };
+  }
   if (name === 'handoff') {
     const reason = String(input?.reason ?? 'À reprendre').slice(0, 300);
     if (!t.test) await ctx.db.query(`UPDATE conversations SET mode = 'handoff', handoff_reason = $2 WHERE id = $1`, [conv.id, reason]);
@@ -1348,7 +1375,11 @@ async function systemPrompt(
     `- Texte simple : jamais de ** ni de listes à tirets (Messenger et Instagram les montrent tels quels).`,
     `- Homme ou femme : prénom de femme → féminin ; prénom clairement d’homme, ou il le dit → masculin ; sinon pluriel ou formes neutres. Jamais « khouya/khti ».`,
     `- Salue seulement au début de la conversation, ou si le client te salue : jamais « Salam » à chaque message. Un emoji de temps en temps, pas dans chaque message.`,
-    `- Mots du client à bien comprendre : « صاي » (sayi) = c’est bon, d’accord : il confirme ou il a fini (ni « صاية » ni « ساعة »).`,
+    `- Mots du client à bien comprendre : « صاي » (sayi) = c’est bon, d’accord : il confirme ou il a fini (ni « صاية » ni « ساعة »). « قتلي » / « gotli » = « قلتلي », tu m’as dit. « دوح » (douh) = berceau suspendu, balançoire de bébé. Les clients comptent souvent en centimes : « 95 ألف » ou « 95 » pour une livraison = 950 DA, « 380 ألف » = 3 800 DA, « مليون » = 10 000 DA (un nombre qui est déjà un prix en DA, comme « 8800 ألف », reste ce prix).`,
+    `- Un prénom seulement s’il te l’a donné comme son prénom, ou celui de son profil : un mot comme « نوار » (noir) ou « وردي » (rose) est une couleur, jamais un prénom.`,
+    `- Jamais d’anglais. Un client qui envoie seulement une photo, un sticker ou une pièce jointe : réponds en darija.`,
+    `- Le prix d’une pub ou d’une publication ne correspond à aucun produit (search_products avec ce prix ne donne rien) : ne donne pas le prix d’un autre produit comme si c’était lui ; dis qu’un conseiller confirme ce prix et appelle handoff (raison : « prix de la pub pas dans le catalogue »).`,
+    `- Le client dit clairement non (pas intéressé, déjà acheté, il dit au revoir) : réponds poliment une fois, puis appelle stop_follow_ups. Pas pour un client qui hésite.`,
     `- Ne vends jamais une variante dont la quantité disponible est 0 : propose une autre variante.`,
     s.allowDiscount ? `- Remise possible seulement si le client insiste, jamais au-dessus de max_discount du produit.` : `- Pas de remise : les prix sont fixes (packs quantité autorisés).`,
     `- Appelle handoff (puis préviens le client en une phrase) dans ces cas :\n${s.handoffTopics
@@ -1949,27 +1980,24 @@ export async function runAgent(
   // (owner's report, 12 Dec 2026: 92 of 113 customers writing in Arabic letters got Latin letters back); for a customer
   // in Latin letters, Arabic words inside a Latin answer too (« Ma tfakerch fiha ? كاين نكملوا ؟ »)
   if (reply && useAi && (style.script === 'ar' || style.script === 'lat')) {
-    const got = scriptOf(reply);
-    const latMixed = style.script === 'lat' && foreignWords(reply) > 0;
-    if (got !== 'none' && (got !== style.script || latMixed)) {
-      try {
-        const res = await complete({ model, system: ALPHABET_SYSTEM, messages: [{ role: 'user', content: alphabetPrompt(reply, style.script, style.lastSaid) }], tools: [], max_tokens: 1024 });
-        usage = { input_tokens: usage.input_tokens + num(res.usage?.input_tokens), output_tokens: usage.output_tokens + num(res.usage?.output_tokens) };
-        const t = res.content
-          .map((b) => (b.type === 'text' ? b.text : ''))
-          .join('')
-          .trim()
-          .replace(/^[«"]\s*|\s*[»"]$/g, '');
-        if (t && scriptOf(t) === style.script && (style.script !== 'lat' || foreignWords(t) === 0) && numbersOf(t).join() === numbersOf(reply).join()) {
-          reply = t;
-          await addMessage(ctx.db, convId, { role: 'tool', body: `écriture → ${style.script === 'ar' ? 'lettres arabes' : 'lettres latines'}`, meta: { tool: 'alphabet', from: got, to: style.script } });
-        }
-      } catch {
-        /* the answer goes as it is */
-      }
+    const a = await inAlphabet(complete, model, reply, style.script, style.lastSaid);
+    usage = { input_tokens: usage.input_tokens + a.usage.input_tokens, output_tokens: usage.output_tokens + a.usage.output_tokens };
+    if (a.from) {
+      reply = a.text;
+      await addMessage(ctx.db, convId, { role: 'tool', body: `écriture → ${style.script === 'ar' ? 'lettres arabes' : 'lettres latines'}`, meta: { tool: 'alphabet', from: a.from, to: style.script } });
     }
   }
   if (reply && useAi) reply = styleReply(reply, style);
+  // a follow-up the same as one of her last messages is not sent again (owner's review, 12 Dec 2026: chat 2312 got the
+  // same one at 20:00 and at 02:00)
+  if (reply && opts.followUp && style.recent.some((r) => sameWords(r, reply!))) {
+    if (!test) {
+      // it counts as this follow-up: the next run does not pick the chat again (nor pay the AI again) for the same one
+      await ctx.db.query('UPDATE conversations SET follow_ups = follow_ups + 1 WHERE id = $1', [convId]);
+      await addMessage(ctx.db, convId, { role: 'tool', body: 'relance pas envoyée : la même que la précédente', meta: { tool: 'repeat' } });
+    }
+    return { reply: null, handoff: false, orderRef: null, demo: false, skipped: 'Même relance' };
+  }
   const pilotMeta = book ? { pilot: { bookId: book.bookId, version: book.version, arm: book.arm, testId: book.testId, ...(opts.lab ? { lab: opts.lab } : {}) } } : {};
   // the photos go first (« ha tswira »), then the words that go with them
   if (outbox.length) {
@@ -2011,7 +2039,45 @@ export async function runAgent(
 const rawConv = async (db: Db, id: number) => (await db.query('SELECT * FROM conversations WHERE id = $1', [id]))[0];
 
 /** What styleNote and styleReply need to know of this chat (chatstyle.ts), with the customer's newest words. */
-async function chatStyleOf(db: Db, conv: Conversation, now: number): Promise<ChatStyle & { lastSaid: string }> {
+/**
+ * A message in the customer's alphabet: written again by the AI when it is in the other one (or, for a customer in Latin
+ * letters, has Arabic words in it), and kept only if the new one is all in his alphabet with the same numbers. `from`:
+ * the alphabet it was in when it was written again, else null (nothing changed). Dellal's answers and Pilot Comments'.
+ */
+export async function inAlphabet(
+  complete: Complete,
+  model: string,
+  text: string,
+  target: 'ar' | 'lat',
+  customer: string,
+): Promise<{ text: string; from: Script | null; usage: { input_tokens: number; output_tokens: number } }> {
+  const usage = { input_tokens: 0, output_tokens: 0 };
+  const got = scriptOf(text);
+  const mixed = target === 'lat' && foreignWords(text) > 0;
+  if (got === 'none' || (got === target && !mixed)) return { text, from: null, usage };
+  try {
+    const res = await complete({ model, system: ALPHABET_SYSTEM, messages: [{ role: 'user', content: alphabetPrompt(text, target, customer) }], tools: [], max_tokens: 1024 });
+    usage.input_tokens += num(res.usage?.input_tokens);
+    usage.output_tokens += num(res.usage?.output_tokens);
+    const t = res.content
+      .map((b) => (b.type === 'text' ? b.text : ''))
+      .join('')
+      .trim()
+      .replace(/^[«"]\s*|\s*[»"]$/g, '');
+    if (t && scriptOf(t) === target && (target !== 'lat' || foreignWords(t) === 0) && numbersOf(t).join() === numbersOf(text).join()) return { text: t, from: got, usage };
+  } catch {
+    /* the message goes as it is */
+  }
+  return { text, from: null, usage };
+}
+
+/** The same words, whatever the case, spaces, punctuation and emojis. */
+const sameWords = (a: string, b: string) => {
+  const k = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return k(a) !== '' && k(a) === k(b);
+};
+
+async function chatStyleOf(db: Db, conv: Conversation, now: number): Promise<ChatStyle & { lastSaid: string; recent: string[] }> {
   const rows = await db.query(`SELECT role, body, created_at FROM conv_messages WHERE conversation_id = $1 AND role IN ('customer', 'agent') ORDER BY created_at DESC, id DESC LIMIT 30`, [conv.id]);
   const words = (r: any) => String(r.body ?? '');
   const agent = rows.filter((r: any) => r.role === 'agent' && !words(r).startsWith('📷'));
@@ -2026,6 +2092,7 @@ async function chatStyleOf(db: Db, conv: Conversation, now: number): Promise<Cha
     recentEmoji: agent.slice(0, 3).some((r: any) => hasEmoji(words(r))),
     woman: isWomanName(conv.customerName),
     lastSaid: said.length ? words(said[0]) : '',
+    recent: agent.slice(0, 3).map(words),
   };
 }
 
@@ -2123,6 +2190,7 @@ function toolLine(name: string, input: any, out: any): string {
   if (name === 'create_order') return `create_order → ${out?.ref} · ${out?.total} DA`;
   if (name === 'update_order') return `update_order → ${out?.ref ?? ''} · ${(out?.changed ?? []).join(', ')} changé${(out?.changed ?? []).length > 1 ? 's' : ''}`;
   if (name === 'handoff') return `handoff → ${input?.reason ?? ''}`;
+  if (name === 'stop_follow_ups') return `relances arrêtées → ${input?.reason ?? ''}`;
   if (name === 'callback') {
     if (out?.with_order) return `callback → question ajoutée à la commande ${out.ref ?? ''}`;
     if (out?.callback) return `callback → à rappeler au ${out.phone}`;
@@ -2368,6 +2436,8 @@ export const FOLLOW_UP_AFTER_H = [9, 21, 72, 144];
 /** The most follow-ups a chat gets (the owner's report « Dellal: how she talks », 12 Dec 2026: 39 % of her messages were
  *  follow-ups, 16 % of them answered). */
 export const FOLLOW_UP_MAX = 2;
+/** follow_ups set past any count: the customer said no (stop_follow_ups); his next message starts it again at 0 */
+export const FOLLOW_UPS_STOPPED = 100;
 /** No follow-up from 22:00 to 9:00, Algeria time: 49 of 122 went out at night on 11 Dec, none was answered. They wait for
  *  9:00 (inside Meta's window). Answers to a customer who writes at night are not follow-ups: they still go. */
 export const FOLLOW_UP_QUIET = { from: 22, to: 9 };
@@ -2404,6 +2474,10 @@ export async function runFollowUps(ctx: Ctx): Promise<{ sent: number; quiet?: bo
        AND (SELECT role FROM conv_messages m WHERE m.conversation_id = c.id AND m.role <> 'tool' ORDER BY m.created_at DESC, m.id DESC LIMIT 1) = 'agent'
        -- a customer answering a delivery message (Pilot Automations) already ordered: no sales follow-up
        AND NOT EXISTS (SELECT 1 FROM conv_messages m WHERE m.conversation_id = c.id AND m.meta ? 'notify')
+       -- Meta refused a message since the customer's last words (« Cannot message users… »): the next one goes nowhere
+       -- either (owner's review, 12 Dec 2026: chats 2205 and 2345 got follow-ups after Meta's refusals)
+       AND NOT EXISTS (SELECT 1 FROM conv_messages m WHERE m.conversation_id = c.id AND m.role = 'agent' AND m.send_error IS NOT NULL
+                         AND m.created_at >= c.last_customer_at)
      LIMIT 50`,
     [s.followUpHours, max, FOLLOW_UP_GAP_H, FOLLOW_UP_BEFORE_END_MIN, ...FOLLOW_UP_AFTER_H],
   );
@@ -2775,7 +2849,10 @@ export async function runAutoOrders(ctx: Ctx): Promise<{ ordered: number; skippe
        AND (c.mode = 'ai' OR (c.mode = 'handoff' AND c.handoff_reason LIKE 'À rappeler au %'))
        AND c.last_message_at < $1 AND c.last_message_at > $2
        AND (c.auto_checked_at IS NULL OR c.auto_checked_at < COALESCE(c.last_customer_at, c.created_at))
-       AND (SELECT role FROM conv_messages m WHERE m.conversation_id = c.id AND m.role <> 'tool' ORDER BY m.created_at DESC, m.id DESC LIMIT 1) = 'agent'
+       -- Dellal spoke last; or the team must call him back (callback): his last words (« زرالدة », « وي ») need no answer
+       -- from Dellal, his order does (owner's review, 12 Dec 2026: chat 2581 gave name, number, colour and wilaya, no order)
+       AND (c.mode = 'handoff'
+            OR (SELECT role FROM conv_messages m WHERE m.conversation_id = c.id AND m.role <> 'tool' ORDER BY m.created_at DESC, m.id DESC LIMIT 1) = 'agent')
        -- a customer answering a delivery message (Pilot Automations) already ordered
        AND NOT EXISTS (SELECT 1 FROM conv_messages m WHERE m.conversation_id = c.id AND m.meta ? 'notify')
      ORDER BY c.last_message_at LIMIT 50`,
@@ -2894,18 +2971,19 @@ export const dellalProcs = {
     z.object({ tab: z.enum(['all', 'handoff', 'ai', 'team', 'orders']).default('all'), channel: z.enum(DELLAL_CHANNELS).optional(), q: z.string().max(100).optional(), limit: z.number().int().min(1).max(200).default(80) }),
     async (ctx, i) => {
       if (inPreview(ctx)) await runAutoOrders(ctx).catch(() => null);
+      const s = await dellalSettings(ctx.db);
+      const waiting = waitingSql(!s.enabled);
       const w: string[] = [`c.channel <> 'test'`];
       const p: unknown[] = [];
       if (i.channel) w.push(`c.channel = $${p.push(i.channel)}`);
       if (i.q?.trim()) w.push(`(c.customer_name ILIKE '%' || $${p.push(i.q.trim())} || '%' OR c.phone LIKE '%' || $${p.length} || '%' OR c.last_preview ILIKE '%' || $${p.length} || '%')`);
-      const tabW = i.tab === 'handoff' ? `c.mode = 'handoff'` : i.tab === 'ai' ? `c.mode = 'ai'` : i.tab === 'team' ? `c.mode = 'human'` : i.tab === 'orders' ? `c.order_id IS NOT NULL` : 'true';
-      const rows = await ctx.db.query(`SELECT ${CONV_COLS} ${CONV_FROM} WHERE ${[...w, tabW].join(' AND ')} ORDER BY c.last_message_at DESC LIMIT ${i.limit}`, p);
+      const tabW = i.tab === 'handoff' ? `(c.mode = 'handoff' OR ${waiting})` : i.tab === 'ai' ? `c.mode = 'ai'` : i.tab === 'team' ? `c.mode = 'human'` : i.tab === 'orders' ? `c.order_id IS NOT NULL` : 'true';
+      const rows = await ctx.db.query(`SELECT ${CONV_COLS}, ${waiting} AS waiting ${CONV_FROM} WHERE ${[...w, tabW].join(' AND ')} ORDER BY c.last_message_at DESC LIMIT ${i.limit}`, p);
       const k = (await ctx.db.query(
-        `SELECT count(*)::int AS total, count(*) FILTER (WHERE mode = 'handoff')::int AS handoff, count(*) FILTER (WHERE mode = 'ai')::int AS ai, count(*) FILTER (WHERE mode = 'human')::int AS team,
-                count(*) FILTER (WHERE order_id IS NOT NULL)::int AS orders, COALESCE(sum(unread), 0)::int AS unread
-         FROM conversations WHERE channel <> 'test'`,
+        `SELECT count(*)::int AS total, count(*) FILTER (WHERE c.mode = 'handoff' OR ${waiting})::int AS handoff, count(*) FILTER (WHERE c.mode = 'ai')::int AS ai, count(*) FILTER (WHERE c.mode = 'human')::int AS team,
+                count(*) FILTER (WHERE c.order_id IS NOT NULL)::int AS orders, COALESCE(sum(c.unread), 0)::int AS unread
+         FROM conversations c WHERE c.channel <> 'test'`,
       ))[0];
-      const s = await dellalSettings(ctx.db);
       return { rows: rows.map(toConv), counts: { all: num(k.total), handoff: num(k.handoff), ai: num(k.ai), team: num(k.team), orders: num(k.orders), unread: num(k.unread) }, enabled: s.enabled, name: s.name };
     },
   ),

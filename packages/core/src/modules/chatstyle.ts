@@ -90,6 +90,27 @@ export function greetOnce(text: string, greeted: boolean, customerGreets: boolea
   return /^[a-zà-ÿ]/.test(rest) ? rest[0].toUpperCase() + rest.slice(1) : rest;
 }
 
+/** A « wa 3likoum salam » answers a salam: to a customer who did not greet, it becomes « Mar7ba bik » (owner's review,
+ * 12 Dec 2026: « Wa 3likoum salam » to « Prix », « شحال », « . »). */
+const REPLY_SALAM = /^\s*(?:(?:wa\s*)?(?:3|a)?(?:alikoum|likoum|alaykoum)\s+(?:e?s?salam)|و?عليكم\s+السلام)(?![\p{L}\p{N}])/iu;
+export function noUnaskedSalam(text: string, customerGreets: boolean): string {
+  if (customerGreets) return text;
+  const m = text.match(REPLY_SALAM);
+  if (!m) return text;
+  const rest = text.slice(m[0].length);
+  return (scriptOf(text) === 'ar' ? 'مرحبا بيك' : 'Mar7ba bik') + rest;
+}
+
+/** Calling the customer « khouya » or « khti » guesses man or woman: with a woman's name « khti », else neither (owner's
+ * review, 12 Dec 2026: « Khouya » to women, « khti » to men). */
+const ADDRESS = /(?<![\p{L}\p{N}])(?:khouya|khoya|khouia|kho|khti|okhti|خويا|خوي|ختي|اختي|أختي)(?![\p{L}\p{N}])/giu;
+export function dropAddress(text: string, woman: boolean): string {
+  const out = text.replace(ADDRESS, (w) => (woman ? (/[\u0600-\u06FF]/.test(w) ? 'ختي' : 'khti') : ''));
+  if (out === text) return text;
+  const t = tidy(out.replace(/^\s*[,،]\s*/, '').replace(/([,،])\s*[,،]/g, '$1'));
+  return /^[a-zà-ÿ]/.test(t) && /^[A-ZÀ-Ý]/.test(text.trim()) ? t[0].toUpperCase() + t.slice(1) : t;
+}
+
 /** Spaces left by a word taken out: no double space, no space before « , » or « . ». */
 function tidy(t: string): string {
   return t
@@ -114,7 +135,7 @@ export interface ChatStyle {
 
 /** The message, as it leaves: plain text, no gender guess, one greeting per chat, few emojis. */
 export function styleReply(text: string, s: ChatStyle): string {
-  const out = capEmojis(greetOnce(dropGenderSlash(plainChat(text)), s.greeted, s.customerGreets), s.recentEmoji);
+  const out = capEmojis(dropAddress(greetOnce(noUnaskedSalam(dropGenderSlash(plainChat(text)), s.customerGreets), s.greeted, s.customerGreets), s.woman), s.recentEmoji);
   return out.trim() || text;
 }
 
@@ -125,7 +146,7 @@ export function styleNote(s: ChatStyle, name: string | null): string {
       ? 'Le client écrit en lettres arabes : réponds en lettres arabes (darija), sans phrase en lettres latines ; seuls les noms de produits, DA et stop desk peuvent rester en lettres latines.'
       : s.script === 'lat'
         ? 'Le client écrit en lettres latines : réponds en lettres latines (en français s’il écrit en français, sinon en darija avec des chiffres : 3, 7, 9), sans aucun mot en lettres arabes.'
-        : '',
+        : 'Le client n’a pas encore écrit de mots (photo, sticker, pièce jointe) : réponds en darija en lettres latines, jamais en anglais.',
     s.woman
       ? `La cliente s’appelle « ${String(name ?? '').slice(0, 40)} » : c’est une femme, formes féminines (khti, raki, -i), jamais khouya.`
       : 'Homme ou femme : si son prénom ou ses messages ne le disent pas clairement, écris au pluriel ou en formes neutres (mar7ba bikom, rakom, tkhallsou), jamais khouya ni khti, jamais « khouya/khti ».',

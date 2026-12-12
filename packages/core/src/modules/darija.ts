@@ -356,6 +356,9 @@ F. À ne jamais écrire
 G. Régions
 - Comprends les formes régionales du client : qaddach / gaddach (Est), mnih (Oran), ktir (Centre, Ouest), yezzi (Annaba), fin (où), wah (Ouest, Sud) ou ih (Est, Centre). Tu peux les reprendre s’il les emploie ; sinon écris la forme comprise partout (partie B).
 - « صاي » (sayi, ça y est) = c’est bon, d’accord : le client confirme ou a fini. Ce n’est ni « صاية » ni « ساعة ».
+- « قتلي » (gotli) = « قلتلي », tu m’as dit ; « قتلك » = je t’ai dit.
+- « دوح » (douh) = berceau suspendu, balançoire de bébé.
+- Les clients comptent souvent en centimes : « 95 ألف » (ou « 95 » pour une livraison) = 950 DA, « 380 ألف » = 3 800 DA, « مليون » = 10 000 DA.
 - Kabylie : à « Azul », réponds « Azul, tanemirt » puis continue en français simple.
 
 H. Exemples (le ton à viser ; les produits et les prix sont des exemples : prends toujours ceux du catalogue et des outils)

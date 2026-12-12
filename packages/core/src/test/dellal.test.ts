@@ -7,6 +7,7 @@ import { catchUpMeta, chunks, historyMeta, missedMessages, ownMessages, OWN_SETT
 import { MIGRATIONS } from '../db';
 import { getRaw, setRaw } from '../modules/admin';
 import { findPlace, playbookFor, polishDarija, searchProducts } from '../modules/dellal';
+import { lahjaAvoid, lahjaLines, lahjaUsable, LahjaWord } from '../modules/lahja';
 import { checkDarija, fixDarija, parseAvoid } from '../modules/darija';
 import { getSetting, setSetting } from '../settings';
 import { EMAILS, setup } from './harness';
@@ -744,7 +745,8 @@ test('a reply in another dialect is rewritten in Algerian Darija before it is se
   assert.equal(fixer.tools.length, 0);
   assert.match(fixer.messages[0].content, /« daba » \(marocain\)/);
   assert.match(fixer.messages[0].content, /« frero » \(interdit par la boutique\) → khouya/);
-  assert.equal(out.reply, 'D’accord khouya, dorka nab3atlek la photo ta3 la poussette.');
+  // (« khouya » goes: man or woman is not known from this chat, chatstyle.ts › dropAddress)
+  assert.equal(out.reply, 'D’accord, dorka nab3atlek la photo ta3 la poussette.');
   assert.equal(sent[0].text, out.reply, 'the corrected text is what the customer receives');
   const c: any = await call('dellal.conversation', admin, { id: r.conversationId });
   const tool = c.messages.find((m: any) => m.role === 'tool' && m.body.startsWith('darija'));
@@ -778,12 +780,12 @@ test('a reply in another dialect is rewritten in Algerian Darija before it is se
   const r4: any = await call('dellal.test', inPage, { body: 'ch7al la poussette l Oran ?' });
   assert.equal(r4.demo, false);
   assert.equal(reqs.length, 2, 'one answer, one Darija rewrite');
-  assert.deepEqual(reqs[0].tools.map((x: any) => x.name), ['search_products', 'delivery_fee', 'create_order', 'product_guide', 'callback', 'handoff', 'send_photos', 'product_photos']);
+  assert.deepEqual(reqs[0].tools.map((x: any) => x.name), ['search_products', 'delivery_fee', 'create_order', 'product_guide', 'callback', 'handoff', 'stop_follow_ups', 'send_photos', 'product_photos']);
   assert.equal(typeof reqs[0].runTool, 'function');
   assert.match(reqs[0].system, /DARIJA ALGÉRIENNE/);
   assert.equal(reqs[1].tools.length, 0);
   const lastAgent = r4.messages.filter((m: any) => m.role === 'agent').pop();
-  assert.equal(lastAgent.body, 'D’accord khouya, la poussette b 12 900 DA, w l Oran 650 DA la livraison. t9der tchouf le colis 9oddam le livreur.');
+  assert.equal(lastAgent.body, 'D’accord, la poussette b 12 900 DA, w l Oran 650 DA la livraison. t9der tchouf le colis 9oddam le livreur.');
   assert.equal(lastAgent.meta.model, 'claude (page)');
   const lines = r4.messages.filter((m: any) => m.role === 'tool').map((m: any) => m.body);
   assert.ok(lines.some((l: string) => l.startsWith('search_products "poussette"')));
@@ -795,7 +797,7 @@ test('a reply in another dialect is rewritten in Algerian Darija before it is se
   const sys3 = await as(EMAILS.admin, fakeServer([() => (calls++, { content: [{ type: 'text', text: 'Ma tkhafich khti, tqdri tchoufi le colis qoddam le livreur.' }], stop_reason: 'end_turn' }), () => (calls++, { content: [{ type: 'text', text: 'X' }], stop_reason: 'end_turn' })], []));
   const r3: any = await call('dellal.receive', sys3, { channel: 'whatsapp', externalId: '213661909092', text: 'nkhaf ma yjinich', messageId: 'wamid.darija3' });
   const out3: any = await call('dellal.answer', sys3, { id: r3.conversationId });
-  assert.equal(out3.reply, 'Ma tkhafich khti, t9dri tchoufi le colis 9oddam le livreur.');
+  assert.equal(out3.reply, 'Ma tkhafich, t9dri tchoufi le colis 9oddam le livreur.');
   assert.equal(calls, 1);
 });
 
@@ -1428,7 +1430,13 @@ test('« human agent »: a person of the team answers for 7 days once Meta gave 
 
 test('follow-ups: 2 at most (an ad gives no more), never at night, never after the window, none once the customer answers', async () => {
   const sent: any[] = [];
-  const admin = await as(EMAILS.admin, fakeServer([], sent));
+  // each answer of the AI says something new (the same follow-up twice is not sent: next test)
+  let n = 0;
+  const server = fakeServer([], sent);
+  const base = server.dellal!;
+  server.dellal = async (action, args, ctx) =>
+    action === 'send' || action === 'ping' ? base(action, args, ctx) : { content: [{ type: 'text', text: `Mazal t7ab la poussette ? (${++n})` }], stop_reason: 'end_turn' };
+  const admin = await as(EMAILS.admin, server);
   // the follow-ups' clock: today at noon in Algeria (they wait from 22:00 to 9:00)
   const noon = new Date();
   noon.setUTCHours(11, 0, 0, 0);
@@ -2170,4 +2178,168 @@ test('product search: by its name; else by the words of its sales guide (the Dar
   } finally {
     await db.query(`DELETE FROM products WHERE id = $1`, [pid]);
   }
+});
+
+test('Dellal off: a chat whose customer wrote last (in 24 hours) is « À reprendre », marked waiting; on, it stays Dellal’s', async () => {
+  // owner's review, 12 Dec 2026: 8 customers waited for hours, their chats saying « Dellal répond à ce client »
+  const admin = await as(EMAILS.admin);
+  const g: any = await call('dellal.settings.get', admin, {});
+  await call('dellal.settings.save', admin, { ...g.settings, enabled: false, secrets: {} });
+  try {
+    const r: any = await call('dellal.receive', admin, { channel: 'messenger', externalId: 'psid-waiting', text: 'ghalia, ila tnaqssou ndi wa7da', messageId: 'wt_1' });
+    const id = Number(r.conversationId);
+    const handoffTab = async () => ((await call('dellal.inbox', admin, { tab: 'handoff', limit: 200 })) as any).rows.find((x: any) => x.id === id);
+    assert.equal((await handoffTab())?.waiting, true, 'in « À reprendre », marked waiting');
+    const all: any = await call('dellal.inbox', admin, { limit: 200 });
+    assert.equal(all.rows.find((x: any) => x.id === id)?.waiting, true);
+    assert.ok(all.counts.handoff >= 1, 'counted in « À reprendre »');
+    // two days old: Meta no longer lets anyone answer, nothing to do
+    await db.query(`UPDATE conversations SET last_customer_at = now() - interval '2 days', last_message_at = now() - interval '2 days' WHERE id = $1`, [id]);
+    assert.equal(await handoffTab(), undefined);
+    await db.query(`UPDATE conversations SET last_customer_at = now(), last_message_at = now() WHERE id = $1`, [id]);
+    assert.equal((await handoffTab())?.waiting, true);
+    // the team answered (from Pilotix or from Facebook): not waiting any more, whatever the chat's dates say
+    await db.query(`INSERT INTO conv_messages (conversation_id, role, body, created_at) VALUES ($1, 'staff', 'Salam, ndirolek 5% ?', now() + interval '1 minute')`, [id]);
+    assert.equal(await handoffTab(), undefined);
+    // he wrote again, then took it back: it asks nothing
+    await db.query(`INSERT INTO conv_messages (conversation_id, role, body, created_at) VALUES ($1, 'customer', $2, now() + interval '2 minutes')`, [id, UNSENT_BODY]);
+    assert.equal(await handoffTab(), undefined);
+    await db.query(`INSERT INTO conv_messages (conversation_id, role, body, created_at) VALUES ($1, 'customer', 'mazal ?', now() + interval '3 minutes')`, [id]);
+    assert.equal((await handoffTab())?.waiting, true);
+    // Dellal on: she answers her chats herself
+    await call('dellal.settings.save', admin, { ...g.settings, enabled: true, secrets: { ai: 'sk-ant-test-1234567890' } });
+    assert.equal(await handoffTab(), undefined);
+  } finally {
+    await db.query(`UPDATE settings SET value = value || '{"enabled":false}'::jsonb WHERE key = 'dellal'`);
+  }
+});
+
+test('no follow-up after a clear no (stop_follow_ups), nor after Meta refused her message, nor one that repeats her last message', async () => {
+  const sent: any[] = [];
+  let script: any[] = [];
+  let say = 'Wakha, ki t7ab ktebli.';
+  const server = fakeServer([], sent);
+  const base = server.dellal!;
+  server.dellal = async (action, args, ctx) => {
+    if (action === 'send' || action === 'ping') return base(action, args, ctx);
+    return script.shift() ?? { content: [{ type: 'text', text: say }], stop_reason: 'end_turn' };
+  };
+  const admin = await as(EMAILS.admin, server);
+  const noon = new Date();
+  noon.setUTCHours(11, 0, 0, 0);
+  const at12 = { ...admin, now: () => noon.getTime() };
+  const g: any = await call('dellal.settings.get', admin, {});
+  await call('dellal.settings.save', admin, { ...g.settings, enabled: true, followUpHours: 3, followUps: 2, secrets: { ai: 'sk-ant-test-stops' } });
+  const count = async (id: number) => Number((await db.query(`SELECT follow_ups FROM conversations WHERE id = $1`, [id]))[0].follow_ups);
+  const silent = (id: number) => db.query(`UPDATE conversations SET last_customer_at = now() - interval '4 hours', last_message_at = now() - interval '4 hours' WHERE id = $1`, [id]);
+  try {
+    // 1) « la merci, ma n7tajch »: she answers once, then calls stop_follow_ups
+    script = [{ content: [{ type: 'tool_use', id: 'st1', name: 'stop_follow_ups', input: { reason: 'pas intéressé' } }], stop_reason: 'tool_use' }];
+    const r: any = await call('dellal.receive', admin, { channel: 'messenger', externalId: 'psid-said-no', text: 'la merci ma n7tajch', messageId: 'sn_1' });
+    const id = Number(r.conversationId);
+    await call('dellal.answer', admin, { id });
+    assert.equal(await count(id), 100);
+    const tools = await db.query(`SELECT body FROM conv_messages WHERE conversation_id = $1 AND role = 'tool'`, [id]);
+    assert.ok(tools.some((t: any) => t.body === 'relances arrêtées → pas intéressé'));
+    await silent(id);
+    let before = sent.length;
+    await call('dellal.followUps', at12, {});
+    assert.equal(sent.length, before, 'no follow-up after a no');
+    // he writes again: the count starts again
+    await call('dellal.receive', admin, { channel: 'messenger', externalId: 'psid-said-no', text: 'ch7al la poussette ?', messageId: 'sn_2' });
+    assert.equal(await count(id), 0);
+
+    // 2) Meta refused her answer (« Cannot message users who are not available »): no follow-up after it
+    const r2: any = await call('dellal.receive', admin, { channel: 'messenger', externalId: 'psid-refused', text: 'ch7al ?', messageId: 'rf_1' });
+    const id2 = Number(r2.conversationId);
+    await call('dellal.answer', admin, { id: id2 });
+    await db.query(`UPDATE conv_messages SET send_error = 'Messenger : Cannot message users who are not available' WHERE conversation_id = $1 AND role = 'agent'`, [id2]);
+    await silent(id2);
+    before = sent.length;
+    await call('dellal.followUps', at12, {});
+    assert.equal(await count(id2), 0, 'no follow-up after Meta refused');
+
+    // 3) the AI writes the same follow-up as her last message: not sent
+    say = 'Mazal t7ab la poussette ?';
+    const r3: any = await call('dellal.receive', admin, { channel: 'messenger', externalId: 'psid-repeat', text: 'ch7al la poussette ?', messageId: 'rp_1' });
+    const id3 = Number(r3.conversationId);
+    await call('dellal.answer', admin, { id: id3 });
+    await silent(id3);
+    before = sent.length;
+    await call('dellal.followUps', at12, {});
+    assert.equal(sent.length, before, 'the same words again: not sent');
+    const rows = await db.query(`SELECT body FROM conv_messages WHERE conversation_id = $1 AND role = 'tool'`, [id3]);
+    assert.ok(rows.some((t: any) => t.body === 'relance pas envoyée : la même que la précédente'));
+    // it counts as that follow-up: the next run does not ask the AI again for the same one
+    assert.equal(await count(id3), 1);
+    await call('dellal.followUps', at12, {});
+    const again = await db.query(`SELECT count(*)::int AS n FROM conv_messages WHERE conversation_id = $1 AND role = 'tool' AND meta->>'tool' = 'repeat'`, [id3]);
+    assert.equal(again[0].n, 1);
+  } finally {
+    await db.query(`UPDATE settings SET value = value || '{"enabled":false,"followUps":2}'::jsonb WHERE key = 'dellal'`);
+    await db.query(`DELETE FROM settings WHERE key = 'secret_dellal_ai_key'`);
+  }
+});
+
+test('a customer to call back (callback) who gave his number, then wrote « وي », gets his order after 20 minutes', async () => {
+  // owner's review, 12 Dec 2026: chat 2581 gave name, number, colour and Zeralda; Dellal passed it to the team, no order
+  const admin = await as(EMAILS.admin);
+  const g: any = await call('dellal.settings.get', admin, {});
+  await call('dellal.settings.save', admin, { ...g.settings, enabled: true, nightReplies: true, version: '001', secrets: { ai: 'sk-ant-test-1234567890' } });
+  try {
+    const pv = (await db.query(`SELECT p.id AS pid FROM products p WHERE p.name = 'Poussette canne pliable'`))[0];
+    const text = (t: string) => ({ content: [{ type: 'text', text: t }], stop_reason: 'end_turn' });
+    const sys = await as(
+      EMAILS.admin,
+      fakeServer(
+        [
+          text('La poussette canne pliable est à 12 900 DA. Tu es de quelle wilaya ?'),
+          { content: [{ type: 'tool_use', id: 'cb1', name: 'callback', input: { question: 'wach kayen bureau f Zeralda ?', phone: '0661 22 33 44' } }], stop_reason: 'tool_use' },
+          text('Un conseiller va t’appeler au 0661 22 33 44.'),
+        ],
+        [],
+      ),
+    );
+    const m: any = await call('dellal.receive', sys, { channel: 'messenger', externalId: 'psid-callback-order', name: 'Dikra B.', text: 'ch7al la poussette canne pliable ?', messageId: 'cbo_1' });
+    const id = Number(m.conversationId);
+    await call('dellal.answer', sys, { id });
+    await call('dellal.receive', sys, { channel: 'messenger', externalId: 'psid-callback-order', text: '0661 22 33 44, wach kayen bureau f Zeralda ?', messageId: 'cbo_2' });
+    await call('dellal.answer', sys, { id });
+    assert.equal((await db.query(`SELECT mode FROM conversations WHERE id = $1`, [id]))[0].mode, 'handoff');
+    await call('dellal.receive', sys, { channel: 'messenger', externalId: 'psid-callback-order', text: 'وي', messageId: 'cbo_3' });
+    await db.query(`UPDATE conversations SET last_message_at = now() - interval '25 minutes', last_customer_at = now() - interval '25 minutes' WHERE id = $1`, [id]);
+    await call('dellal.autoOrders', admin, {});
+    const os = await db.query('SELECT phone FROM orders WHERE conversation_id = $1', [id]);
+    assert.equal(os.length, 1, 'his order is made');
+    assert.equal(os[0].phone, '0661223344');
+    assert.ok(pv);
+  } finally {
+    await db.query(`UPDATE settings SET value = value || '{"enabled":false}'::jsonb WHERE key = 'dellal'`);
+  }
+});
+
+test('darija lessons that only change the alphabet or man/woman are not used (« Wach » → « كاين », « rak » → « raki »); the others are', () => {
+  // owner's review, 12 Dec 2026: « Wach men produit t7ab ? » became « كاين men produit t7ab ? » in about 40 messages
+  const bad: LahjaWord[] = [
+    { not: 'Wach', use: 'كاين' },
+    { not: 'Wach', use: 'شحال' },
+    { not: 'Kayen', use: 'كاين' },
+    { not: 'livraison', use: 'توصيل' },
+    { not: 'rak', use: 'raki' },
+    { not: 'khouya', use: 'khti' },
+    { not: 'بيك', use: 'بيكي' },
+  ];
+  const good: LahjaWord[] = [
+    { not: 'chnou', use: 'wach' },
+    { not: 'khoya', use: 'khouya' },
+    { not: 'عندنا', use: 'كاين' },
+    { not: 'frero', use: '' },
+    { use: 'mar7ba bik' },
+  ];
+  for (const w of bad) assert.equal(lahjaUsable(w), false, `${w.not} → ${w.use}`);
+  for (const w of good) assert.equal(lahjaUsable(w), true, `${w.not} → ${w.use}`);
+  assert.deepEqual(lahjaAvoid([...bad, ...good]).map((a) => a.term), ['chnou', 'khoya', 'عندنا', 'frero']);
+  const lines = lahjaLines([...bad, ...good]);
+  assert.doesNotMatch(lines, /كاين » au lieu de « Wach|raki/);
+  assert.match(lines, /« wach » au lieu de « chnou »/);
 });

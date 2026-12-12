@@ -160,20 +160,50 @@ export const LAHJA_NO_CHANGE = 'Changez au moins un mot (pas seulement un chiffr
 export const LAHJA_PERSONAL = 'Un nom, un numéro ou un prix n’est pas une leçon de darija : changez seulement la façon de parler.';
 
 // ---------------------------------------------------------------- in Dellal's instructions and in the Darija check
+const AR_LETTERS = /[\u0600-\u06FF]/;
+const LAT_LETTERS = /[A-Za-zÀ-ÿ]/;
+const alphabetOf = (w: string) => (AR_LETTERS.test(w) ? (LAT_LETTERS.test(w) ? 'mix' : 'ar') : LAT_LETTERS.test(w) ? 'lat' : 'none');
+/** Pairs that only say man or woman (« rak » / « raki », « khouya » / « khti »). */
+const GENDER_PAIRS = [
+  ['khouya', 'khti'], ['khoya', 'khti'], ['kho', 'khti'], ['nta', 'nti'], ['ntaya', 'ntiya'], ['خويا', 'ختي'], ['انت', 'انتي'], ['نتا', 'نتي'],
+].flatMap(([a, b]) => [`${a}>${b}`, `${b}>${a}`]);
+/**
+ * A word lesson Dellal and Pilot Comments can use on every message. Not when it only changes the alphabet (« Wach » →
+ * « كاين », « livraison » → « توصيل »: the alphabet follows the customer's own, chatstyle.ts) or only says man or woman
+ * (« rak » → « raki »: that follows the customer's name, chatstyle.ts). Applied everywhere, those turned « Wach men produit
+ * t7ab ? » into « كاين men produit t7ab ? » and every man into a woman (owner's review, 12 Dec 2026). The lessons stay in
+ * the control room; only their use stops.
+ */
+export function lahjaUsable(w: LahjaWord): boolean {
+  if (!w.not || !w.use) return true;
+  const a = w.not.trim().toLowerCase();
+  const b = w.use.trim().toLowerCase();
+  const sa = alphabetOf(a);
+  const sb = alphabetOf(b);
+  if (sa !== 'none' && sb !== 'none' && sa !== sb) return false;
+  if (GENDER_PAIRS.includes(`${a}>${b}`)) return false;
+  // one word, the other with a feminine or plural ending: « rak » / « raki », « bik » / « biki », « راك » / « راكي »
+  const ends = ['i', 'a', 'ي', 'ة'];
+  if (!a.includes(' ') && !b.includes(' ') && ends.some((e) => a + e === b || b + e === a)) return false;
+  return true;
+}
+
 /** One line per word, in the language of Dellal's instructions. */
 export function lahjaLines(words: LahjaWord[]): string {
   return words
+    .filter(lahjaUsable)
     .slice(0, LAHJA.promptLines)
     .map((w) => (w.not ? (w.use ? `- écris « ${w.use} » au lieu de « ${w.not} »` : `- n’écris jamais « ${w.not} »`) : `- utilise « ${w.use} » quand ça va`))
     .join('\n');
 }
 /** The two blocks of the instructions (Dellal's and Pilot Comments's): Pilotix's lessons for every shop, the shop's own. */
 export const lahjaBlocks = (l: { all: LahjaWord[]; own: LahjaWord[] }): { shared: string; own: string } => ({
-  shared: l.all.length ? `LEÇONS DE DARIJA (validées par Pilotix pour toutes les boutiques) :\n${lahjaLines(l.all)}` : '',
-  own: l.own.length ? `LEÇONS DE DARIJA DE LA BOUTIQUE (corrections de l’équipe et ce que tu as appris de ses clients) :\n${lahjaLines(l.own)}` : '',
+  shared: l.all.some(lahjaUsable) ? `LEÇONS DE DARIJA (validées par Pilotix pour toutes les boutiques) :\n${lahjaLines(l.all)}` : '',
+  own: l.own.some(lahjaUsable) ? `LEÇONS DE DARIJA DE LA BOUTIQUE (corrections de l’équipe et ce que tu as appris de ses clients) :\n${lahjaLines(l.own)}` : '',
 });
 /** The words the Darija check removes from every reply (with the right one to put back when there is one). */
-export const lahjaAvoid = (words: LahjaWord[]): { term: string; use?: string }[] => words.filter((w) => w.not && w.not.length >= 2).map((w) => ({ term: w.not!, use: w.use || undefined }));
+export const lahjaAvoid = (words: LahjaWord[]): { term: string; use?: string }[] =>
+  words.filter((w) => w.not && w.not.length >= 2 && lahjaUsable(w)).map((w) => ({ term: w.not!, use: w.use || undefined }));
 
 /**
  * The Darija lessons Dellal uses in this shop: `all` = the ones every shop uses (accepted by Pilotix and pushed to the

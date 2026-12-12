@@ -142,7 +142,7 @@ function Inbox({ selected }: { selected: number | null }) {
             </div>
           </section>
           {selected ? (
-            <Thread id={selected} name={name} info={info} onInfo={setInfo} onBack={() => go(null)} />
+            <Thread id={selected} name={name} off={off} info={info} onInfo={setInfo} onBack={() => go(null)} />
           ) : (
             <div className="ai-pick">
               <span className={`ai-face ${d?.enabled ? 'on' : ''}`} aria-hidden="true">
@@ -180,7 +180,7 @@ function ConvRow({ c, on, name, onClick }: { c: Conv; on: boolean; name: string;
               {/* the customer took their last message back (Instagram « unsend »): its words are gone */}
               {c.lastPreview === UNSENT_BODY ? t('messages.thread.unsent') : c.lastPreview}
             </span>
-            {c.mode === 'handoff' ? (
+            {c.mode === 'handoff' || c.waiting ? (
               <span className="dl-pill dl-handoff">{t('messages.mode.handoff')}</span>
             ) : c.orderRef ? (
               <span className="dl-pill dl-order ltr">{c.orderRef}</span>
@@ -206,7 +206,7 @@ function ConvRow({ c, on, name, onClick }: { c: Conv; on: boolean; name: string;
   );
 }
 
-function Thread({ id, name, info, onInfo, onBack }: { id: number; name: string; info: boolean; onInfo: (v: boolean) => void; onBack: () => void }) {
+function Thread({ id, name, off, info, onInfo, onBack }: { id: number; name: string; off: boolean; info: boolean; onInfo: (v: boolean) => void; onBack: () => void }) {
   const { t } = useTranslation();
   const { has, session } = useSession();
   // the boutique open now: its name is who wrote a reply sent from outside Pilotix (its Facebook Page, its Instagram)
@@ -263,11 +263,18 @@ function Thread({ id, name, info, onInfo, onBack }: { id: number; name: string; 
           </button>
         </header>
         {c.mode === 'ai' ? (
-          <div className="ai-mode ai">
+          // Dellal off: nobody answers this chat unless the team does (owner's review, 12 Dec 2026)
+          <div className={`ai-mode ${off ? 'handoff' : 'ai'}`}>
             <span>
-              <Icon name="sparkles" />
+              <Icon name={off ? 'alert' : 'sparkles'} />
               <span>
-                {t('messages.thread.modeAi', { name })} <span className="ai-hide-s">{t('messages.thread.modeAiHint')}</span>
+                {off ? (
+                  t('messages.thread.modeOff', { name })
+                ) : (
+                  <>
+                    {t('messages.thread.modeAi', { name })} <span className="ai-hide-s">{t('messages.thread.modeAiHint')}</span>
+                  </>
+                )}
               </span>
             </span>
             <button type="button" className="btn small" disabled={mode.isPending} onClick={() => mode.mutate({ id, mode: 'human' })}>
