@@ -98,7 +98,8 @@ the same tabs. **Differs:** the web `attente` tab has no `busy` / `callback`.
   `confirmation.ts:1068` (`ROUTE`), `suivi.ts:46` (`IN_DELIVERY`), `web/pages/sav/PhoneSav.tsx:44`,
   `web/pages/boutiques/all.tsx:262`, `web/pages/suivi/Reclamation.tsx:122`.
 - **Differs:** `core/modules/delivery.ts:1154` `ON_ROAD` (adds `returning`, no `alert`); `suivi.ts:1239` `ROAD` (no
-  `alert`); `ads.ts:362`, `archive.ts:293`, `users.ts:313` (add `returning`); `web/layout/Shell.tsx:81` (3 values).
+  `alert`); `archive.ts:293`, `users.ts:313` (add `returning`); `web/layout/Shell.tsx:81` (3 values). (`ads.ts` ›
+  `moneyOf`'s « en route » reads the constant since 12 Dec 2026: a parcel on its way back is a return there.)
 - `core/modules/courierpay.ts:232` spreads the constant and appends values it already has (harmless).
 
 ### 1.6 `FOLLOW_FINAL` (delivered, returned, exchanged, lost, cancelled)

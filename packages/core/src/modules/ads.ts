@@ -35,7 +35,7 @@ import { type CardFact, cardOf } from './adscard';
 import { knownKg, ruleFee, swapFeeSql, weightRuleOf, type WeightRule } from './courierfees';
 import { checkRules } from './pilotchecks';
 import { adDaySpend, productShares } from './adlinks';
-import { ADS_LIMITS, CONF_NEEDS_REASON } from '@pilotix/shared';
+import { ADS_LIMITS, CONF_NEEDS_REASON, FOLLOW_ON_ROAD } from '@pilotix/shared';
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Ym = z.string().regex(/^\d{4}-\d{2}$/);
@@ -351,8 +351,9 @@ export interface Money {
   /** the attacks' order numbers (the products table's « Fake », pressed: the list), at most ATT_REFS_MAX */
   attRefs?: string[];
   d: number; // delivered
-  r: number; // returned
-  enRoute: number; // still on the road (not counted yet)
+  /** « Retour »: back, lost, or on its way back (« Retour en cours », the owner 12 Dec 2026); its fee counts once back */
+  r: number;
+  enRoute: number; // on the road to the customer (not counted yet)
   /** « En cours »: confirmed and not finished yet — in the depot or on the road, never a cancelled order nor a return */
   run?: number;
   x?: number; // cancelled (by the customer or as fake / wrong number)
@@ -402,9 +403,11 @@ export async function moneyOf(db: Db, orders: any[], pubDzd: number, share = 1):
       achat += num(o.achat);
       liv += num(o.delivery_cost);
       conf += (num(o.total) >= plans.agent.threshold ? plans.agent.above : plans.agent.below) + (o.has_upsell ? plans.agent.upsellBonus : 0);
-    } else if (fs === 'returned' || fs === 'lost') {
+    } else if (fs === 'returned' || fs === 'lost' || fs === 'returning') {
+      // « Retour »: back, lost, or on its way back (« Retour en cours »: never « en route », the owner 12 Dec 2026);
+      // its return fee counts once the parcel is back
       r++;
-      ret += num(o.return_fee);
+      if (fs !== 'returning') ret += num(o.return_fee);
     } else if (fs === 'cancelled' || (CONF_NEEDS_REASON as readonly string[]).includes(o.conf_status)) {
       x++;
       // its parcel given to another customer: the swap fee, like a return fee (the owner's rule, 25 Nov 2026)
@@ -412,7 +415,7 @@ export async function moneyOf(db: Db, orders: any[], pubDzd: number, share = 1):
         sw++;
         ret += num(o.swap_fee);
       }
-    } else if (fs && ['shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange', 'returning'].includes(fs)) enRoute++;
+    } else if (fs && (FOLLOW_ON_ROAD as readonly string[]).includes(fs)) enRoute++;
   }
   const k = (v: number) => Math.round(v * share);
   const m = { n: k(n), cart: k(cart), run: k(run), c: k(c), ref: k(ref), att: k(att), d: k(d), r: k(r), x: k(x), sw: k(sw), enRoute: k(enRoute), qty: k(qty), rev: k(rev), achat: k(achat), liv: k(liv), conf: k(conf), ret: k(ret) };

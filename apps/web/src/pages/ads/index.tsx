@@ -485,7 +485,7 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
               <th className="num">{t('ads.colCpc')}</th>
               <th className="num ad-g">{t('ads.colDelivered')}</th>
               <th className="num" title={t('ads.colRunTip')}>{t('ads.colRun')}</th>
-              <th className="num">{t('ads.colReturns')}</th>
+              <th className="num" title={t('ads.colReturnsTip')}>{t('ads.colReturns')}</th>
               <th className="num" title={t('ads.colRateTip')}>{t('ads.colRate')}</th>
               <th className="num">{t('ads.colCpd')}</th>
               <th className="num ad-g" title={t('ads.colFinalTip')}>{t('ads.colFinal')}</th>

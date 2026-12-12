@@ -6,7 +6,7 @@
 // A launch is sent to Meta all PAUSED (campaign, ad sets, créas, ads), then turned on in one go. A retry after a
 // failure goes on where it stopped (the ids Meta gave are kept) and creates nothing twice. In the demo (no server)
 // nothing leaves Pilotix: the launch gets made-up ids and appears in « Mes pubs » at once.
-import { ADS_PILOT_LIMITS as PL, featureOn, normalizePhone, WILAYAS, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
+import { ADS_PILOT_LIMITS as PL, featureOn, normalizePhone, WILAYAS, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, notFound, proc, publicApi, withActionLock } from '../rpc';
@@ -104,7 +104,7 @@ export async function productLimits(ctx: Ctx, only?: number | number[] | null): 
   const avg = (
     await ctx.db.query(
       `SELECT avg(delivery_cost) FILTER (WHERE follow_status IN (${SQL_FOLLOW_DELIVERED})) AS liv,
-              count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_DELIVERED})) AS d, count(*) FILTER (WHERE follow_status IN ('returned','lost')) AS r
+              count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_DELIVERED})) AS d, count(*) FILTER (WHERE follow_status IN (${SQL_FOLLOW_BACK}, 'lost')) AS r
        FROM sales WHERE created_at >= $1`,
       [new Date(ctx.now() - 90 * 86_400_000).toISOString()],
     )
