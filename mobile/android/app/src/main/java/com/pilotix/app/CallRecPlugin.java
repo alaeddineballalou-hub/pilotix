@@ -12,8 +12,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.CallLog;
 import android.provider.MediaStore;
+import android.media.AudioManager;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.telecom.TelecomManager;
+import android.app.KeyguardManager;
 import android.util.Base64;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -24,6 +27,8 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -51,6 +56,13 @@ import java.util.concurrent.Executors;
  *    number (written like Pilotix writes it), time, length, way, and the recording made of each (its id, size, kind and
  *    length — never its name or folder). A call with any other number never leaves this class;
  *  - read: a piece of one of those recordings (base64), only one that pending gave.
+ *
+ * The Pilotix robot (12 Dec 2026, CallRobot): on a phone whose calling app is Google's « Téléphone », the robot takes a
+ * client call's recording from that app (« Partager » → Pilotix) into Pilotix's own space:
+ *  - robot: right after a client call (the newest of the calls list, with the number the page gives), its recording;
+ *  - check (robot: true): the phone check's test call, through the robot (its file is measured, then dropped);
+ *  - openRobotSettings: Android's accessibility settings, where the agent turns the robot on;
+ *  - forget: a robot's file, once Pilotix has it (pending lists them with negative ids; read opens them).
  */
 @CapacitorPlugin(
     name = "CallRec",
@@ -107,6 +119,9 @@ public class CallRecPlugin extends Plugin {
         }
         r.put("calls", state("calls"));
         r.put("audio", state(audioAlias()));
+        // the robot (CallRobot): turned on in Android's settings and running · its test passed on this phone
+        r.put("robot", CallRobot.ready(getContext()));
+        r.put("robotTested", CallRobot.tested(getContext()));
         return r;
     }
 
@@ -159,10 +174,21 @@ public class CallRecPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Android's accessibility settings: « Pilotix — envoi des appels » to turn on (the robot). */
+    @PluginMethod
+    public void openRobotSettings(PluginCall call) {
+        Intent i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(i);
+        call.resolve();
+    }
+
     @PluginMethod
     public void check(PluginCall call) {
         final JSObject r = snapshot();
         final boolean audio = granted(audioAlias());
+        // a Google « Téléphone » phone with the robot on: the test call's recording through the robot
+        final boolean robot = Boolean.TRUE.equals(call.getBoolean("robot", false)) && CallRobot.DIALER.equals(defaultDialer()) && CallRobot.ready(getContext());
         if (!granted("calls")) {
             call.resolve(r);
             return;
@@ -181,11 +207,159 @@ public class CallRecPlugin extends Plugin {
                         if (rec != null) r.put("recording", rec);
                     }
                 }
-                call.resolve(r);
+                if (last == null || !robot || r.has("recording")) {
+                    call.resolve(r);
+                    return;
+                }
+                String busy = robotBusy();
+                if (busy != null) {
+                    r.put("robotFail", fail("start", busy));
+                    call.resolve(r);
+                    return;
+                }
+                CallRobot.Job job = new CallRobot.Job(last[0], last[1], null, true, res -> {
+                    if (res.ok && res.file != null) {
+                        JSObject rec = new JSObject();
+                        rec.put("folder", "Pilotix robot");
+                        if (res.ext != null) rec.put("ext", res.ext);
+                        if (res.seconds > 0) rec.put("seconds", res.seconds);
+                        rec.put("bytes", res.bytes);
+                        rec.put("readable", true);
+                        r.put("recording", rec);
+                        // the test call (a colleague): measured, never kept
+                        res.file.delete();
+                        CallRobot.setTested(getContext(), true);
+                        r.put("robotTested", true);
+                    } else {
+                        r.put("robotFail", fail(res.step, res.reason));
+                        if (res.dump != null) r.put("robotDump", res.dump);
+                    }
+                    call.resolve(r);
+                });
+                CallRobotService hands = CallRobotService.instance;
+                if (hands == null || !CallRobot.begin(job)) {
+                    r.put("robotFail", fail("start", hands == null ? "off" : "busy"));
+                    call.resolve(r);
+                    return;
+                }
+                hands.start(job);
             } catch (Exception e) {
                 call.reject(e.getMessage() == null ? "check failed" : e.getMessage());
             }
         });
+    }
+
+    private static JSObject fail(String step, String reason) {
+        JSObject f = new JSObject();
+        f.put("step", step == null ? "?" : step);
+        f.put("reason", reason == null ? "?" : reason);
+        return f;
+    }
+
+    /** Why the robot can't take the screen now (null: it can): off, a call going on, the screen off or locked. */
+    private String robotBusy() {
+        Context c = getContext();
+        if (!CallRobot.ready(c) || CallRobotService.instance == null) return "off";
+        AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        if (am != null && (am.getMode() == AudioManager.MODE_IN_CALL || am.getMode() == AudioManager.MODE_IN_COMMUNICATION || am.getMode() == AudioManager.MODE_RINGTONE)) return "in-call";
+        PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+        if (pm != null && !pm.isInteractive()) return "screen-off";
+        KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+        if (km != null && km.isKeyguardLocked()) return "locked";
+        if (CallRobot.current() != null) return "busy";
+        return null;
+    }
+
+    /**
+     * The robot takes the recording of a client call that just ended: `at` (its time in the calls list) and `phone` (the
+     * client's number, from the page) must be the newest call of the list — the robot opens the newest row. Answers
+     * { ok, id (negative: the robot's file, for read), bytes, ext, seconds } or { ok: false, step, reason, dump }.
+     */
+    @PluginMethod
+    public void robot(PluginCall call) {
+        final Long at = call.getLong("at");
+        final String phone = normalizePhone(call.getString("phone"));
+        if (at == null || phone == null) {
+            call.reject("at, phone");
+            return;
+        }
+        if (!granted("calls") || !CallRobot.DIALER.equals(defaultDialer()) || !CallRobot.tested(getContext())) {
+            call.reject("not here");
+            return;
+        }
+        worker.execute(() -> {
+            try {
+                File had = CallRobot.fileOf(getContext(), at);
+                if (had != null) {
+                    call.resolve(robotOk(at, had, 0));
+                    return;
+                }
+                // the newest call of the list (the robot opens the newest row): the one the page names
+                String[] cols = { CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.DURATION, CallLog.Calls.TYPE };
+                long seconds;
+                try (Cursor c = getContext().getContentResolver().query(CallLog.Calls.CONTENT_URI, cols, null, null, CallLog.Calls.DATE + " DESC")) {
+                    if (c == null || !c.moveToFirst()) {
+                        call.resolve(fail("start", "no-call"));
+                        return;
+                    }
+                    int type = c.getInt(3);
+                    boolean answered = (type == CallLog.Calls.OUTGOING_TYPE || type == CallLog.Calls.INCOMING_TYPE) && c.getLong(2) >= MIN_SECONDS;
+                    if (c.getLong(1) != at || !answered || !phone.equals(normalizePhone(c.isNull(0) ? null : c.getString(0)))) {
+                        call.resolve(fail("start", "not-newest"));
+                        return;
+                    }
+                    seconds = c.getLong(2);
+                }
+                String busy = robotBusy();
+                if (busy != null) {
+                    call.resolve(fail("start", busy));
+                    return;
+                }
+                CallRobot.Job job = new CallRobot.Job(at, seconds, phone, false, res -> {
+                    if (res.ok && res.file != null) {
+                        call.resolve(robotOk(at, res.file, res.seconds));
+                        return;
+                    }
+                    JSObject f = fail(res.step, res.reason);
+                    if (res.dump != null) f.put("dump", res.dump);
+                    call.resolve(f);
+                });
+                CallRobotService hands = CallRobotService.instance;
+                if (hands == null || !CallRobot.begin(job)) {
+                    call.resolve(fail("start", hands == null ? "off" : "busy"));
+                    return;
+                }
+                hands.start(job);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "robot failed" : e.getMessage());
+            }
+        });
+    }
+
+    private JSObject robotOk(long at, File f, long seconds) {
+        readable.add(-at);
+        JSObject r = new JSObject();
+        r.put("ok", true);
+        r.put("id", -at);
+        r.put("bytes", f.length());
+        String name = f.getName();
+        r.put("ext", name.substring(name.lastIndexOf('.') + 1));
+        if (seconds > 0) r.put("seconds", seconds);
+        return r;
+    }
+
+    /** A robot's file, once Pilotix has it (or left it): dropped from the phone. Only the robot's own files. */
+    @PluginMethod
+    public void forget(PluginCall call) {
+        final Long id = call.getLong("id");
+        if (id == null || id >= 0) {
+            call.reject("not allowed");
+            return;
+        }
+        File f = CallRobot.fileOf(getContext(), -id);
+        if (f != null) f.delete();
+        readable.remove(id);
+        call.resolve();
     }
 
     /** The last call answered a few seconds in the last day: { its start (ms), its seconds, 1 if the phone made it } — its number is never read. */
@@ -347,6 +521,18 @@ public class CallRecPlugin extends Plugin {
                     }
                 }
                 if (audio && !calls.isEmpty()) shareOut(calls, audioFiles((since - SHARE_BEFORE_MS) / 1000 - 60, System.currentTimeMillis() / 1000 + 60));
+                // the robot's files (CallRobot): each one its own call's, by the call's start
+                CallRobot.clean(getContext());
+                for (Call one : calls) {
+                    if (one.file != null || !one.answered) continue;
+                    File f = CallRobot.fileOf(getContext(), one.at);
+                    if (f == null) continue;
+                    Rec r = new Rec();
+                    r.id = -one.at;
+                    r.bytes = f.length();
+                    r.ext = extOf(f.getName());
+                    one.file = r;
+                }
                 JSArray out = new JSArray();
                 int n = 0;
                 for (Call one : calls) {
@@ -390,7 +576,8 @@ public class CallRecPlugin extends Plugin {
         }
         worker.execute(() -> {
             Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id);
-            try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+            File robot = id < 0 ? CallRobot.fileOf(getContext(), -id) : null;
+            try (InputStream in = id < 0 ? (robot == null ? null : new FileInputStream(robot)) : getContext().getContentResolver().openInputStream(uri)) {
                 if (in == null) throw new java.io.IOException("cannot open");
                 long left = offset;
                 byte[] scratch = new byte[65536];

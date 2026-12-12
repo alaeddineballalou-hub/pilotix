@@ -8,4 +8,7 @@
     <string name="ch_info_about">باقي إشعارات جرس Pilotix</string>
     <string name="ring_open">افتح Pilotix</string>
     <string name="ring_quiet">أوقف الرنين</string>
+    <string name="robot_label">Pilotix — إرسال المكالمات</string>
+    <string name="robot_about">للهواتف التي تتصل بتطبيق الهاتف من Google. مباشرة بعد مكالمة مع أحد زبائنك، يفتح Pilotix تطبيق الهاتف، ويضغط على « مشاركة » تحت تسجيل تلك المكالمة، ويختار Pilotix ثم يعود. لا يقرأ أي شيء آخر ولا يتصل بأحد أبدًا. مكالماتك الشخصية تبقى في هاتفك.</string>
+    <string name="robot_only">لا يقبل Pilotix إلا التسجيلات التي يرسلها له الروبوت.</string>
 </resources>

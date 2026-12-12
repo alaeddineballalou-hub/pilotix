@@ -55,6 +55,37 @@
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="pilotix_info" />
 
+        <!-- the Pilotix robot (CallRobotService, CallRobot): on a phone whose calling app is Google's « Téléphone », the
+             agent turns it on in Android's accessibility settings; right after a client call it takes that call's
+             recording from Google's app (« Partager » → Pilotix). It reads nothing outside that. -->
+        <service
+            android:name=".CallRobotService"
+            android:exported="false"
+            android:label="@string/robot_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/call_robot" />
+        </service>
+        <!-- « Pilotix » in the share sheet, for the robot only (RecordingShareActivity refuses anything else) -->
+        <activity
+            android:name=".RecordingShareActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/robot_share"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -71,6 +102,8 @@
     <queries>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
+        <!-- the Pilotix robot opens Google's « Téléphone » (CallRobotService) -->
+        <package android:name="com.google.android.dialer" />
         <!-- the phone check for call recording (CallRecPlugin): the name of the phone's calling app -->
         <intent>
             <action android:name="android.intent.action.DIAL" />
