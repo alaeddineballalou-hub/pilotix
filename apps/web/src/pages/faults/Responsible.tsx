@@ -3,6 +3,8 @@
 // one team opened: what happened, who (names of the viewer's own team only), the money lost. The « Pas moi » waiting.
 // And on each order of the list: its responsible team (a name only where the viewer may see it), « Préciser » when
 // nobody said what happened yet.
+// SAV › Statistiques (`moment="sav"`, the owner's choice of 12 Dec 2026): the same ranking for the errors said on the
+// SAV tickets (« Erreur de qui ? »), with what to claim back from the supplier and the delivery company.
 import type { FaultTeam } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,8 +19,8 @@ import './faults.css';
 
 type Sum = Extract<Out<'faults.summary'>, { scope: 'all' | 'manager' }>;
 
-export function Responsible({ range, label }: { range: { from: string; to: string }; label: string | null }) {
-  const q = useRpc('faults.summary', range);
+export function Responsible({ range, label, moment }: { range: { from: string; to: string }; label: string | null; moment?: 'sav' }) {
+  const q = useRpc('faults.summary', moment ? { ...range, moment } : range);
   const d = q.data;
   if (!d || d.scope === 'mine') return null;
   return <Card d={d as Sum} label={label} />;
@@ -34,17 +36,20 @@ function Card({ d, label }: { d: Sum; label: string | null }) {
   const [deciding, setDeciding] = useState(false);
   const max = Math.max(1, d.client.n, d.unknown, ...teams.map((x) => x.n));
   const share = (v: number) => pct(d.returns ? v / d.returns : null);
+  const sav = d.moment === 'sav';
+  // what to claim back (SAV): from the supplier, the products; from the delivery company, its parcels
+  const claims = sav ? (['produit', 'societe'] as const).map((k) => d.teams.find((x) => x.team === k)).filter((x) => !!x && x.n > 0 && !!x.people?.length) : [];
   return (
-    <section className="pxn-card pxfa-card" aria-labelledby="pxfa-h">
+    <section className="pxn-card pxfa-card" aria-labelledby={`pxfa-h-${d.moment}`}>
       <header className="pxn-h">
-        <h3 id="pxfa-h">{t('faults.card.title')}</h3>
-        <span>{[label, t('faults.card.sub', { count: d.returns })].filter(Boolean).join(' · ')}</span>
+        <h3 id={`pxfa-h-${d.moment}`}>{sav ? t('faults.card.savTitle') : t('faults.card.title')}</h3>
+        <span>{[label, sav ? t('faults.card.savSub', { count: d.returns }) : t('faults.card.sub', { count: d.returns })].filter(Boolean).join(' · ')}</span>
       </header>
       {d.returns === 0 ? (
-        <p className="pxn-empty">{t('faults.card.none')}</p>
+        <p className="pxn-empty">{sav ? t('faults.card.savNone') : t('faults.card.none')}</p>
       ) : (
         <>
-          <p className="pxfa-sub">{t('faults.card.bars')}</p>
+          <p className="pxfa-sub">{sav ? t('faults.card.savBars') : t('faults.card.bars')}</p>
           <div className="pxfa-rows">
             {teams.map((x) => {
               const on = open === x.team;
@@ -95,16 +100,18 @@ function Card({ d, label }: { d: Sum; label: string | null }) {
                           <Icon name="lock" /> {t('faults.card.hidden')}
                         </p>
                       )}
-                      <div className="pxfa-kv">
-                        <span>{t('faults.card.lost')}</span>
-                        <b className="ltr">{da(x.cost)}</b>
-                      </div>
+                      {!sav && (
+                        <div className="pxfa-kv">
+                          <span>{t('faults.card.lost')}</span>
+                          <b className="ltr">{da(x.cost)}</b>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               );
             })}
-            {zero.length > 0 && <p className="pxfa-zero">{t('faults.card.zero', { list: zero.map((x) => t(`faults.team.${x.team}`)).join(' · ') })}</p>}
+            {zero.length > 0 && <p className="pxfa-zero">{t(sav ? 'faults.card.savZero' : 'faults.card.zero', { list: zero.map((x) => t(`faults.team.${x.team}`)).join(' · ') })}</p>}
             <p className="pxfa-sep">{t('faults.card.notOurs')}</p>
             <div className="pxfa-r static">
               <span className="pxfa-n">
@@ -135,6 +142,19 @@ function Card({ d, label }: { d: Sum; label: string | null }) {
               </>
             )}
           </div>
+          {claims.length > 0 && (
+            <div className="pxfa-claims">
+              {claims.map((x) => (
+                <div key={x!.team} className="pxfa-claim">
+                  <b>
+                    <Icon name={TEAM_ICON[x!.team as FaultTeam]} />
+                    {t(x!.team === 'produit' ? 'faults.card.claimProduit' : 'faults.card.claimSociete', { count: x!.n })}
+                  </b>
+                  <span>{x!.people!.map((p) => (p.n > 1 ? `${p.name} (${n(p.n)})` : p.name)).join(', ')}</span>
+                </div>
+              ))}
+            </div>
+          )}
           {d.waiting.length > 0 && (
             <button type="button" className="pxfa-dec" onClick={() => setDeciding(true)}>
               <Icon name="flag" />

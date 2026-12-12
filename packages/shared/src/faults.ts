@@ -112,3 +112,82 @@ export function faultOfCourierWords(words: string | null | undefined): FaultReas
   if (/annul|report/.test(w)) return 'client_cancelled';
   return 'other';
 }
+
+// ---------------------------------------------------------------- « Erreur de qui ? » on a SAV ticket
+// Design 2 + 5 (the owner's choice, 12 Dec 2026: « I CHOOSE 2 AND 5 »): asked when the ticket is made (« Nouvel appel »
+// on the phone, « Nouveau ticket » on the computer), one question by its problem; Pilotix decides the team and the person
+// with the rules above (core › modules/faults.ts › decide), and the ticket shows it. « Je ne sais pas »: À préciser, to
+// answer later on the ticket. « Aide au montage »: nobody's error, nothing asked. No rule for the problem (a refund, an
+// exchange asked, « Autre »): the team itself is the answer.
+export type SavFaultAsk = 'sealed' | 'matches' | 'defect' | 'who';
+export const SAV_FAULT_ASK = {
+  defect: 'defect',
+  missing: 'sealed',
+  wrong: 'matches',
+  late: 'who',
+  notdelivered: 'who',
+  refund: 'who',
+  exchange: 'who',
+  help: null,
+  other: 'who',
+} as const satisfies Record<string, SavFaultAsk | null>;
+/** the answers of each question, in the order shown */
+export const SAV_FAULT_CHOICES = {
+  sealed: ['sealed', 'open'],
+  matches: ['same', 'other'],
+  defect: ['not_working', 'broken_packed', 'broken_transport'],
+  who: ['depot', 'confirmation', 'societe', 'produit', 'client'],
+} as const satisfies Record<SavFaultAsk, readonly string[]>;
+export const SAV_FAULT_ALL = ['sealed', 'open', 'same', 'other', 'not_working', 'broken_packed', 'broken_transport', 'depot', 'confirmation', 'societe', 'produit', 'client', 'unknown'] as const;
+export type SavFaultChoice = (typeof SAV_FAULT_ALL)[number];
+
+/** The question a SAV ticket's problem asks (null: nobody's error, nothing asked). */
+export function savFaultAsk(type: string): SavFaultAsk | null {
+  return (SAV_FAULT_ASK as Record<string, SavFaultAsk | null>)[type] ?? null;
+}
+
+/** An answer as the rules read it: the reason and what it says, or the team itself (« Je ne sais pas »: À préciser).
+ *  null: nothing asked for this problem, or an answer of another question. */
+export function savFaultPlan(type: string, choice: SavFaultChoice): { reason: FaultReason; answers: { sealed?: boolean; matches?: boolean; badlyPacked?: boolean }; team?: FaultTeam } | null {
+  const ask = savFaultAsk(type);
+  if (!ask) return null;
+  const base: Record<SavFaultAsk, FaultReason> = { sealed: 'missing_part', matches: 'wrong_variant', defect: 'not_working', who: 'other' };
+  if (choice === 'unknown') return { reason: base[ask], answers: {}, team: 'unknown' };
+  if (!(SAV_FAULT_CHOICES[ask] as readonly string[]).includes(choice)) return null;
+  switch (choice) {
+    case 'sealed':
+      return { reason: 'missing_part', answers: { sealed: true } };
+    case 'open':
+      return { reason: 'missing_part', answers: { sealed: false } };
+    case 'same':
+      return { reason: 'wrong_variant', answers: { matches: true } };
+    case 'other':
+      return { reason: 'wrong_variant', answers: { matches: false } };
+    case 'not_working':
+      return { reason: 'not_working', answers: {} };
+    case 'broken_packed':
+      return { reason: 'broken', answers: { badlyPacked: true } };
+    case 'broken_transport':
+      return { reason: 'broken', answers: { badlyPacked: false } };
+    default:
+      return { reason: 'other', answers: {}, team: choice };
+  }
+}
+
+/** The answer a line was saved with (ticked again when the answer is changed on the ticket); null: not one of these. */
+export function savFaultChoiceOf(type: string, line: { reason: string; team: string; answers?: { sealed?: boolean; matches?: boolean; badlyPacked?: boolean } | null }): SavFaultChoice | null {
+  const ask = savFaultAsk(type);
+  if (!ask) return null;
+  for (const c of [...SAV_FAULT_CHOICES[ask], 'unknown'] as SavFaultChoice[]) {
+    const p = savFaultPlan(type, c);
+    if (!p || p.reason !== line.reason) continue;
+    if (p.team && p.team !== line.team) continue;
+    const a = line.answers ?? {};
+    if (p.answers.sealed !== undefined && p.answers.sealed !== a.sealed) continue;
+    if (p.answers.matches !== undefined && p.answers.matches !== a.matches) continue;
+    if (p.answers.badlyPacked !== undefined && p.answers.badlyPacked !== a.badlyPacked) continue;
+    if (!p.team && line.team === 'unknown') continue;
+    return c;
+  }
+  return null;
+}

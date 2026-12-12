@@ -1,7 +1,7 @@
 // SAV (after-sales tickets): the customer got the order and comes back with a problem.
 // A ticket is "En attente"; it is settled by an exchange (same item, other variant, other product, parts) or a refund.
 // The exchange order goes straight to the depot ("À préparer"); the ticket becomes "Livré" by itself once delivered.
-import { EXCHANGE_KINDS, SAV_LIMITS, SAV_MISSING_LIMITS, SAV_STATUSES, SAV_TYPES, SAV_WISHES, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, FOLLOW_DELIVERED, FOLLOW_FINAL } from '@pilotix/shared';
+import { EXCHANGE_KINDS, SAV_FAULT_ALL, SAV_LIMITS, SAV_MISSING_LIMITS, SAV_STATUSES, SAV_TYPES, SAV_WISHES, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, FOLLOW_DELIVERED, FOLLOW_FINAL } from '@pilotix/shared';
 import type { Order, Page, SavMissingLine } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
@@ -12,6 +12,7 @@ import { clientFee, getSetting } from '../settings';
 import { effectiveGrid } from '../newwilayas';
 import { tellAgency, tellDelegated } from './agencybell';
 import { settleTickets } from './tickets';
+import { saveSavFault, savFaultPreview, savFaultsOf, type Decision } from './faults';
 import { can } from './rights';
 import { sideSql } from './routing';
 
@@ -219,7 +220,10 @@ const ListInput = z.object({
   to: z.string().min(10).max(40).optional(),
 });
 
-async function listTickets(ctx: Ctx, f: z.infer<typeof ListInput>): Promise<Page<SavTicket> & { counts: { todo: number; all: number; mine: number; nobody: number; view: number } }> {
+async function listTickets(
+  ctx: Ctx,
+  f: z.infer<typeof ListInput>,
+): Promise<Page<SavTicket & { fault: SavFaultShown | null }> & { counts: { todo: number; all: number; mine: number; nobody: number; view: number } }> {
   if (agencyOf(ctx) === null) await settleDelivered(ctx.db, ctx.session.profile.id);
   const me = ctx.session.profile.id;
   const w = new Where();
@@ -250,8 +254,19 @@ async function listTickets(ctx: Ctx, f: z.infer<typeof ListInput>): Promise<Page
   const order = f.view === 'livres' || f.view === 'annules' || f.view === 'termines' ? 'c.updated_at DESC' : f.view === 'satisfaction' ? 'c.resolved_at ASC NULLS LAST' : 'c.created_at DESC';
   const rows = await ctx.db.query(`${SELECT} ${w.sql} ORDER BY ${order}, c.id DESC LIMIT ${lim} OFFSET ${off}`, w.params);
   const c = (await ctx.db.query(`SELECT count(*) FILTER (WHERE ${ACTIVE})::int AS todo, count(*)::int AS all FROM complaints c${mineOnly ? ` WHERE ${mineOnly}` : ''}`))[0];
-  return { rows: rows.map(toTicket), total, page: f.page, pageSize: f.pageSize, counts: { todo: num(c.todo), all: num(c.all), mine: num(oc.mine), nobody: num(oc.nobody), view: num(oc.n) } };
+  const tickets = rows.map(toTicket);
+  // « Erreur de » of each ticket: its order's line after delivery (a name only where this user may see it); on the row,
+  // so an agency's « Tous les vendeurs » (fanout.ts) keeps it with its seller
+  const fl = await savFaultsOf(ctx, tickets.filter((x) => x.orderId).map((x) => ({ orderId: x.orderId as number, type: x.type })));
+  return {
+    rows: tickets.map((x) => ({ ...x, fault: (x.orderId ? fl.get(x.orderId) : null) ?? null })),
+    total,
+    page: f.page,
+    pageSize: f.pageSize,
+    counts: { todo: num(c.todo), all: num(c.all), mine: num(oc.mine), nobody: num(oc.nobody), view: num(oc.n) },
+  };
 }
+type SavFaultShown = NonNullable<ReturnType<Awaited<ReturnType<typeof savFaultsOf>>['get']>>;
 
 /**
  * The menu's SAV number: the open tickets this person's SAV page shows (its « À traiter ») — a store's agent her own,
@@ -392,6 +407,10 @@ const CreateInput = z.object({
   /** « Pièce ou article manquant »: the delivery the customer pays for the parcel that leaves at once (default: the SAV
    *  price of the wilaya, sav.orderInfo) */
   deliveryFee: z.number().int().min(0).max(100_000).optional(),
+  /** « Erreur de qui ? » (design 2 + 5, the owner's choice, 12 Dec 2026): the answer to its problem's one question, given
+   *  during the call; Pilotix decides who with it (faults.ts › saveSavFault). Asked on screen; an older screen sends none
+   *  (answered later on the ticket). */
+  fault: z.enum(SAV_FAULT_ALL).optional(),
   /** settled during the call: no parcel, the ticket is born finished */
   settle: z
     .object({ reason: z.enum(SAV_SETTLE), note: z.string().trim().max(SAV_LIMITS.settleNoteMax).default(''), satisfaction: z.number().int().min(1).max(4), satisfactionNote: z.string().trim().max(SAV_LIMITS.satisfactionNoteMax).default('') })
@@ -745,6 +764,28 @@ export async function savParcelFee(db: Db, order: Pick<Order, 'wilayaId' | 'isSt
 }
 
 /** sav.create: a new ticket (and, for « Pièce ou article manquant », its parcel to the depot at once). */
+const FAULT_TEAM_FR: Record<string, string> = {
+  depot: 'Dépôt',
+  confirmation: 'Confirmation',
+  societe: 'Société de livraison',
+  produit: 'Fournisseur',
+  livreur: 'Livreur',
+  suivi: 'Suivi',
+  pub: 'Pub',
+  pilotix: 'Pilotix',
+  client: 'personne (le client)',
+  unknown: 'à préciser',
+};
+const faultNote = (d: Decision) => `Erreur de qui ? ${FAULT_TEAM_FR[d.team] ?? d.team}`;
+
+/** The order of a SAV screen, for an agency's agent: only one its agency handles for the SAV. */
+async function savOrderOfAgency(ctx: Ctx, orderId: number) {
+  const agency = agencyOf(ctx);
+  if (agency === null) return;
+  const r = (await ctx.db.query(`SELECT ${routedSav('o.id')} AS agency FROM orders o WHERE o.id = $1${savProductScope(ctx, 'o.id')}`, [orderId]))[0];
+  if (!r || numOrNull(r.agency) !== agency || !ctx.session.roles.includes('sav')) throw forbidden('Cette commande n’est pas confiée à votre agence pour le SAV');
+}
+
 async function createTicket(ctx: Ctx, i: z.infer<typeof CreateInput>) {
   const me = ctx.session.profile.id;
   let name = i.customerName ?? null;
@@ -796,6 +837,11 @@ async function createTicket(ctx: Ctx, i: z.infer<typeof CreateInput>) {
       )
     )[0];
     if (i.orderId) await addEvent(tx, i.orderId, me, 'note', null, 'event', `Ticket SAV ${r.ref} : ${i.details}`.slice(0, 200));
+    // « Erreur de qui ? »: the ticket is born with its error (the person's name stays out of its history: who sees it)
+    if (i.orderId && i.fault) {
+      const d = await saveSavFault(tx, me, i.orderId, num(r.id), i.type, i.fault);
+      if (d) await pushNote(tx, num(r.id), { at: nowIso, userId: me, text: faultNote(d) });
+    }
     if (i.settle) await settleTicket(ctx, tx, num(r.id), i.settle);
     return { id: num(r.id), agency, missing, where };
   });
@@ -839,6 +885,8 @@ export const savProcs = {
       ticket: t,
       order,
       exchange,
+      /** « Erreur de qui ? »: its order's line after delivery, as this user may see it (a name only where allowed) */
+      fault: t.orderId ? (await savFaultsOf(ctx, [{ orderId: t.orderId, type: t.type }])).get(t.orderId) ?? null : null,
       /** what the customer pays for the exchange (pre-filled, editable) and where it comes from (savParcelFee) */
       ...(order ? await savParcelFee(ctx.db, order).then((f) => ({ suggestedFee: f.fee, feeFrom: f.from })) : { suggestedFee: 0, feeFrom: 'none' as SavFeeFrom }),
       parts,
@@ -850,11 +898,7 @@ export const savProcs = {
    * the missing parts from, and what the customer pays for its parcel (savParcelFee: pre-filled, editable).
    */
   'sav.orderInfo': proc([...SAV_ROLES], z.object({ orderId: id }), async (ctx, { orderId }) => {
-    const agency = agencyOf(ctx);
-    if (agency !== null) {
-      const r = (await ctx.db.query(`SELECT ${routedSav('o.id')} AS agency FROM orders o WHERE o.id = $1${savProductScope(ctx, 'o.id')}`, [orderId]))[0];
-      if (!r || numOrNull(r.agency) !== agency || !ctx.session.roles.includes('sav')) throw forbidden('Cette commande n’est pas confiée à votre agence pour le SAV');
-    }
+    await savOrderOfAgency(ctx, orderId);
     const order = await getOrder(ctx, orderId, ctx.db, 'sav');
     const f = await savParcelFee(ctx.db, order);
     return { parts: await partsOf(ctx.db, order), suggestedFee: f.fee, feeFrom: f.from };
@@ -904,6 +948,11 @@ export const savProcs = {
     // téléphone » the minute it was made, its parts never went to the depot)
     const reopened = (i.status === 'open' || i.status === 'progress') && (t.status === 'resolved' || t.status === 'closed');
     if (reopened) parts.push('Ticket rouvert');
+    // its exchange parcel already finished (delivered, back, cancelled): it is let go, like « Rouvrir le ticket » (sav.rate)
+    // does — kept, the ticket closed again by itself the next time a SAV page was read (settleTickets) and a new exchange
+    // was refused (the audit of 12 Dec 2026); the history keeps its ref
+    const unlink = reopened && !!t.exchangeOrderId && (FOLLOW_FINAL as readonly string[]).includes(t.exchangeFollow ?? '');
+    if (unlink) parts.push(`L’échange ${t.exchangeRef} reste dans l’historique`);
     if (i.assignedTo !== undefined && (i.assignedTo ?? null) !== t.assignedTo) {
       if (agency !== null && !agencyLead(ctx)) throw forbidden('Votre agence décide de l’affectation du ticket');
       const name = i.assignedTo ? await savAssignee(ctx.db, i.assignedTo, agency, t.orderId) : 'personne';
@@ -920,8 +969,9 @@ export const savProcs = {
            resolution = CASE WHEN $5::boolean THEN NULL ELSE resolution END, settle_reason = CASE WHEN $5::boolean THEN NULL ELSE settle_reason END,
            satisfaction = CASE WHEN $5::boolean THEN NULL ELSE satisfaction END, satisfaction_note = CASE WHEN $5::boolean THEN NULL ELSE satisfaction_note END,
            satisfaction_at = CASE WHEN $5::boolean THEN NULL ELSE satisfaction_at END, satisfaction_by = CASE WHEN $5::boolean THEN NULL ELSE satisfaction_by END,
-           sat_tries = CASE WHEN $5::boolean THEN 0 ELSE sat_tries END, updated_at=now() WHERE id=$1`,
-        [i.id, i.status ?? t.status, i.assignedTo !== undefined ? i.assignedTo : t.assignedTo, i.wish !== undefined ? i.wish : t.wish, reopened],
+           sat_tries = CASE WHEN $5::boolean THEN 0 ELSE sat_tries END,
+           exchange_order_id = CASE WHEN $6::boolean THEN NULL ELSE exchange_order_id END, updated_at=now() WHERE id=$1`,
+        [i.id, i.status ?? t.status, i.assignedTo !== undefined ? i.assignedTo : t.assignedTo, i.wish !== undefined ? i.wish : t.wish, reopened, unlink],
       );
       await pushNote(tx, i.id, { at: new Date(ctx.now()).toISOString(), userId: me, text: parts.join(' · '), status: i.status ?? null });
     });
@@ -934,6 +984,33 @@ export const savProcs = {
   }),
 
   'sav.exchange': proc([...SAV_ROLES], ExchangeInput, (ctx, i) => createExchange(ctx, i)),
+
+  /** « Erreur de qui ? » before the ticket is made: what Pilotix decides with this answer (the call shows it at once). */
+  'sav.faultPreview': proc([...SAV_ROLES], z.object({ orderId: id, type: z.enum(SAV_TYPES), choice: z.enum(SAV_FAULT_ALL) }), async (ctx, i) => {
+    await savOrderOfAgency(ctx, i.orderId);
+    await getOrder(ctx, i.orderId, ctx.db, 'sav');
+    return savFaultPreview(ctx, i.orderId, i.type, i.choice);
+  }),
+
+  /** « Erreur de qui ? » answered or changed on the ticket (« Je ne sais pas » at the call, a wrong answer). The admin
+   *  already decided the order's line: refused, his decision stands. */
+  'sav.fault': proc([...SAV_ROLES], z.object({ id, choice: z.enum(SAV_FAULT_ALL) }), async (ctx, i) => {
+    await ticketAgency(ctx, i.id, true);
+    const t = await getTicket(ctx.db, i.id);
+    if (!t.orderId) throw bad('Ce ticket n’a pas de commande : pas d’erreur à dire');
+    await getOrder(ctx, t.orderId, ctx.db, 'sav');
+    const me = ctx.session.profile.id;
+    const d = await ctx.db.tx(async (tx) => {
+      const cur = (await tx.query('SELECT decided_at FROM order_faults WHERE order_id = $1', [t.orderId]))[0];
+      if (cur?.decided_at) throw bad('L’admin a déjà décidé pour cette commande : rien ne change');
+      const d = await saveSavFault(tx, me, t.orderId as number, t.id, t.type, i.choice);
+      if (!d) throw bad('Rien à dire pour ce problème');
+      await pushNote(tx, t.id, { at: new Date(ctx.now()).toISOString(), userId: me, text: faultNote(d) });
+      return d;
+    });
+    ctx.emit({ type: 'sav', id: t.id });
+    return { team: d.team, fault: (await savFaultsOf(ctx, [{ orderId: t.orderId, type: t.type }])).get(t.orderId) ?? null };
+  }),
 
   /** "Réglé au téléphone": the problem was solved by talking, no parcel; the customer's satisfaction comes with it. */
   'sav.settle': proc(

@@ -28,6 +28,9 @@ import {
   FAULT_TEAMS,
   faultOfCourierWords,
   kfRange,
+  savFaultChoiceOf,
+  savFaultPlan,
+  type SavFaultChoice,
   type FaultMoment,
   type FaultReason,
   type FaultTeam, SQL_FOLLOW_BACK,
@@ -55,6 +58,8 @@ const Answers = z
     sealed: z.boolean().optional(),
     /** broken: it was badly packed */
     badlyPacked: z.boolean().optional(),
+    /** a wrong article, colour or size (SAV « Erreur de qui ? »): what he got is what the order says */
+    matches: z.boolean().optional(),
   })
   .default({});
 export type Ans = z.infer<typeof Answers>;
@@ -236,8 +241,9 @@ export function decide(reason: FaultReason, f: Facts, a: Ans = {}): Decision {
       return reason === 'bad_number' ? writer('phone') : { team: 'client', personId: null, personLabel: null };
     }
     case 'wrong_variant': {
-      if (!a.variant) return { team: 'unknown', personId: null, personLabel: null };
-      const same = norm(a.variant) === norm(f.variant ?? '');
+      // what he got: said as a colour or size (compared with the order), or « the same as the order » (a SAV ticket)
+      if (a.matches === undefined && !a.variant) return { team: 'unknown', personId: null, personLabel: null };
+      const same = a.matches ?? norm(a.variant ?? '') === norm(f.variant ?? '');
       if (same) return f.last.items?.depot ? depot(f.last.items.user) : conf();
       return depot();
     }
@@ -343,12 +349,65 @@ export async function ensureFaults(db: Db, ids: number[]) {
   }
 }
 
+// ---------------------------------------------------------------- « Erreur de qui ? » on a SAV ticket (design 2 + 5)
+/** A SAV ticket's answer, written as its order's line (moment « sav »), Pilotix deciding with the rules (decide). The
+ *  admin already decided the order's line: it stands, nothing written (null). Nothing asked for this problem: null. */
+export async function saveSavFault(db: Db, by: number, orderId: number, ticketId: number, type: string, choice: SavFaultChoice): Promise<Decision | null> {
+  const plan = savFaultPlan(type, choice);
+  if (!plan) return null;
+  const cur = (await db.query('SELECT decided_at FROM order_faults WHERE order_id = $1', [orderId]))[0];
+  if (cur?.decided_at) return null;
+  return saveFault(db, by, orderId, { moment: 'sav', reason: plan.reason, answers: plan.answers, ticketId, team: plan.team ?? null });
+}
+
+/** What Pilotix would decide for this answer, before the ticket is made (the call shows it at once): the team, and the
+ *  person's name only where the user may see it (shown). */
+export async function savFaultPreview(ctx: Ctx, orderId: number, type: string, choice: SavFaultChoice) {
+  const plan = savFaultPlan(type, choice);
+  if (!plan) return null;
+  const facts = (await loadFacts(ctx.db, [orderId])).get(orderId);
+  if (!facts) throw notFound('Commande introuvable');
+  const d = plan.team ? decisionOf(plan.team, facts) : decide(plan.reason, facts, plan.answers);
+  const s = await scopeOf(ctx);
+  const names = await namesOf(ctx.db, [d.personId]);
+  const named = seesName(s, d.team, d.personId);
+  const cur = (await ctx.db.query('SELECT decided_at FROM order_faults WHERE order_id = $1', [orderId]))[0];
+  return {
+    team: d.team,
+    who: named ? (d.personId ? names.get(d.personId) ?? null : d.personLabel) : null,
+    mine: d.personId !== null && d.personId === s.me,
+    /** the admin already decided this order's line: the answer changes nothing */
+    decided: !!cur?.decided_at,
+  };
+}
+
+/** The « Erreur de qui ? » line of each order (after delivery), as the user may see it, with the answer it was given. */
+export async function savFaultsOf(ctx: Ctx, orders: { orderId: number; type: string }[]) {
+  const out = new Map<number, ReturnType<typeof shown> & { decided: boolean; choice: SavFaultChoice | null }>();
+  const ids = [...new Set(orders.map((o) => o.orderId))];
+  if (!ids.length) return out;
+  const rows = (await ctx.db.query(`SELECT * FROM order_faults WHERE order_id = ANY($1) AND moment = 'sav'`, [ids])).map(toRow);
+  if (!rows.length) return out;
+  const s = await scopeOf(ctx);
+  const names = await namesOf(ctx.db, rows.map((r) => r.person_id));
+  const typeOf = new Map(orders.map((o) => [o.orderId, o.type]));
+  for (const r of rows) out.set(r.order_id, { ...shown(s, r, names), decided: !!r.decided_at, choice: savFaultChoiceOf(typeOf.get(r.order_id) ?? '', { reason: r.reason, team: r.team, answers: r.answers }) });
+  return out;
+}
+
 /** The returns of a period (the Retours of Commandes › Annulé), in the user's scope: the same orders as his list (an
  *  agent manager: his team's, listScopeSql), so the card's numbers match the page's. */
 async function returnsOf(ctx: Ctx, from: string, to: string): Promise<number[]> {
   return (
     await ctx.db.query(`SELECT o.id FROM sales o WHERE ${RETURNS} AND ${followChangedHintSql('o', '$1', '$2')} AND ${BACK_AT} >= $1 AND ${BACK_AT} < $2${andSql(listScopeSql(ctx))}`, [from, to])
   ).map((r: any) => num(r.id));
+}
+
+/** The orders whose SAV error was said in the period (« Erreur de qui ? »), in the user's scope. */
+async function savFaultOrders(ctx: Ctx, from: string, to: string): Promise<number[]> {
+  return (
+    await ctx.db.query(`SELECT f.order_id FROM order_faults f JOIN orders o ON o.id = f.order_id WHERE f.moment = 'sav' AND f.at >= $1 AND f.at < $2${andSql(listScopeSql(ctx))}`, [from, to])
+  ).map((r: any) => num(r.order_id));
 }
 
 // ---------------------------------------------------------------- who sees what
@@ -620,12 +679,14 @@ const late = (o: { wait: number | null }) => o.wait !== null && o.wait > LATE_MS
 
 export const faultsProcs = {
   /** Commandes › Annulé › Retours: who is responsible for the parcels that came back in the period, team by team. */
-  'faults.summary': proc([...ORDER_STAFF], Period, async (ctx, i) => {
+  'faults.summary': proc([...ORDER_STAFF], Period.extend({ moment: z.literal('sav').optional() }), async (ctx, i) => {
     const s = await scopeOf(ctx);
     if (!manages(s)) return { scope: 'mine' as const };
-    const ids = await returnsOf(ctx, i.from, i.to);
-    await ensureFaults(ctx.db, ids);
-    const rows = ids.length ? (await ctx.db.query('SELECT * FROM order_faults WHERE order_id = ANY($1)', [ids])).map(toRow) : [];
+    // SAV › Statistiques (« Erreurs SAV par équipe »): the errors said on the SAV tickets of the period, not the returns
+    const sav = i.moment === 'sav';
+    const ids = sav ? await savFaultOrders(ctx, i.from, i.to) : await returnsOf(ctx, i.from, i.to);
+    if (!sav) await ensureFaults(ctx.db, ids);
+    const rows = ids.length ? (await ctx.db.query(`SELECT * FROM order_faults WHERE order_id = ANY($1)${sav ? ` AND moment = 'sav'` : ''}`, [ids])).map(toRow) : [];
     const names = await namesOf(ctx.db, rows.map((r) => r.person_id));
     const handled = await handledBy(ctx.db, i.from, i.to);
     const teams = FAULT_TEAMS.filter((t) => t !== 'client' && t !== 'unknown').map((team) => {
@@ -646,7 +707,7 @@ export const faultsProcs = {
     // « Pas moi » waiting: every one for the chiefs (they decide), his teams' ones for a manager
     const waits = (
       await ctx.db.query(
-        `SELECT f.* FROM order_faults f JOIN orders o ON o.id = f.order_id WHERE f.contest_at IS NOT NULL AND f.decided_at IS NULL${andSql(listScopeSql(ctx))} ORDER BY f.contest_at DESC LIMIT 50`,
+        `SELECT f.* FROM order_faults f JOIN orders o ON o.id = f.order_id WHERE f.contest_at IS NOT NULL AND f.decided_at IS NULL${sav ? ` AND f.moment = 'sav'` : ''}${andSql(listScopeSql(ctx))} ORDER BY f.contest_at DESC LIMIT 50`,
       )
     )
       .map(toRow)
@@ -655,6 +716,7 @@ export const faultsProcs = {
     const wOrders = await ordersOf(ctx.db, waits.map((r) => r.order_id));
     return {
       scope: s.all ? ('all' as const) : ('manager' as const),
+      moment: sav ? ('sav' as const) : ('return' as const),
       returns: ids.length,
       cost: sum(rows.map((r) => r.cost)),
       teams,

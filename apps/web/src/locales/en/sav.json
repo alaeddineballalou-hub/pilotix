@@ -53,7 +53,8 @@
     "ticket": "Ticket",
     "depot": "Depot / delivery",
     "owner": "Responsible",
-    "since": "Since"
+    "since": "Since",
+    "fault": "Error of"
   },
   "notTreated": "not handled yet",
   "empty": "No ticket here.",
@@ -374,5 +375,64 @@
     "sent": "{{ref}} created: {{ex}} goes to the depot (To prepare)",
     "notSent": "{{ref}} created, but not sent to the depot: {{why}}",
     "notDelivered": "{{ref}} is not delivered: what is missing goes to the depot once the customer has received the order."
+  },
+  "fault": {
+    "title": "Whose error?",
+    "ask": {
+      "sealed": "Was the box sealed by the factory?",
+      "matches": "Did the customer get what the order says?",
+      "defect": "The product:",
+      "who": "No rule for this problem: choose."
+    },
+    "hint": {
+      "sealed": "Ask the customer (WhatsApp photo).",
+      "matches": "In the order: {{what}}",
+      "defect": "Ask the customer for a photo of the product and the box."
+    },
+    "c": {
+      "sealed": "Yes, sealed",
+      "open": "No, opened",
+      "same": "Yes, the same",
+      "other": "No, something else",
+      "not_working": "Does not work",
+      "broken_packed": "Broken, badly packed",
+      "broken_transport": "Broken, well packed",
+      "depot": "Depot",
+      "confirmation": "Confirmation",
+      "societe": "Delivery company",
+      "produit": "Supplier",
+      "client": "Nobody (the customer)",
+      "unknown": "I don’t know"
+    },
+    "of": {
+      "depot": "Depot’s error",
+      "confirmation": "Confirmation’s error",
+      "societe": "Delivery company’s error",
+      "livreur": "Courier driver’s error",
+      "produit": "Supplier’s error",
+      "suivi": "Follow-up’s error",
+      "pub": "Ads’ error",
+      "pilotix": "Pilotix’s error",
+      "client": "Not our error (the customer)",
+      "unknown": "To clarify"
+    },
+    "by": {
+      "depot": "Prepared by {{who}}",
+      "confirmation": "Confirmed by {{who}}",
+      "suivi": "Followed by {{who}}",
+      "produit": "Product: {{who}}",
+      "other": "{{who}}"
+    },
+    "mine": "It’s you",
+    "hidden": "The name: admins and managers only",
+    "how": "Pilotix decides from your answer",
+    "unknownSub": "Answer later here, on the ticket",
+    "decided": "Decided by the admin: no more changes",
+    "decidedPre": "The admin already decided for this order: your answer changes nothing",
+    "change": "Change",
+    "save": "Save",
+    "saved": "Error saved",
+    "need": "Whose error? Answer the question (or « I don’t know »)",
+    "notSaid": "To say"
   }
 }

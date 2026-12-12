@@ -5,6 +5,7 @@ import { da, dur, n, Period, periodRange } from '../../lib/format';
 import { useRpc } from '../../lib/query';
 import { Empty, ErrorBox, Help, Icon, Kpi, Kpis, Loading, PeriodSelect } from '../../ui/kit';
 import { FACES, SatBadge } from './PhoneSav';
+import { Responsible } from '../faults/Responsible';
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)} %`);
 
@@ -60,6 +61,8 @@ export function SavStats() {
             <Breakdown title={t('sav.st.byType')} rows={s.byType.map((r) => ({ label: t(`sav.type.${r.key}`), n: r.n }))} />
             <Breakdown title={t('sav.st.byKind')} rows={s.byKind.map((r) => ({ label: r.key === 'none' ? t('sav.st.noExchange') : t(`sav.kind.${r.key}`), n: r.n }))} />
           </div>
+          {/* « Erreur de qui ? » of the period's tickets, team by team (the admins, the seller and the managers only) */}
+          <Responsible range={periodRange(p)} label={null} moment="sav" />
           <h3 style={{ margin: '6px 0 0' }}>{t('sav.st.byCompany')}</h3>
           {!s.companies.length ? (
             <Empty>{t('sav.st.noParcel')}</Empty>

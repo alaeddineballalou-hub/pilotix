@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-951 actions: 115 for every logged-in person, 285 for the administrator only, 551 for some roles; 429 ask a right.
+953 actions: 115 for every logged-in person, 285 for the administrator only, 553 for some roles; 431 ask a right.
 
 ## Actions
 
@@ -818,6 +818,8 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `sav.catalog` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.create` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` and `act:sav.create` |
 | `sav.exchange` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` and `act:sav.exchange` |
+| `sav.fault` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
+| `sav.faultPreview` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.findOrder` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.get` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.kpis` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |

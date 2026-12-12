@@ -13,7 +13,7 @@ import { toast } from '../../ui/toast';
 import { Faces, SatBadge } from './PhoneSav';
 import { draftFrom, exchangeLines, MissingEditor, missingLabel, missingProblems, type MissingDraft } from './Missing';
 import { useStaff } from './staff';
-import { SignalFault } from '../faults/FaultSheet';
+import { orderedText, SavFaultCard } from '../faults/SavFault';
 
 type Kind = (typeof EXCHANGE_KINDS)[number];
 
@@ -96,11 +96,8 @@ export function TicketModal({ id, onClose }: { id: number; onClose: () => void }
         ) : openT ? (
           <p className="muted small">{t('sav.t.noOrder')}</p>
         ) : null}
-        {order && (
-          <div className="row" style={{ gap: 8 }}>
-            <SignalFault ticketId={x.id} />
-          </div>
-        )}
+        {/* « Erreur de qui ? » (design 2 + 5): Pilotix decided at the call; « Changer » until the admin decides */}
+        {order && <SavFaultCard key={`${x.id}-${q.data.fault?.choice ?? ''}`} ticketId={x.id} orderId={order.id} type={x.type} fault={q.data.fault} ordered={orderedText(order.items)} />}
         {order && <OrderNotes key={order.id} order={order} ticketId={x.id} />}
         {x.satisfaction ? (
           <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>

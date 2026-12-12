@@ -8,7 +8,7 @@ import { OrderNotes } from '../orders/OrderNotes';
 //                            follows it; once delivered, the customer is called back for the satisfaction.
 // SAV is after delivery (cash on delivery): an order not delivered yet goes to Suivi › Réclamation.
 // Pas content / Moyen always come with the reason.
-import { EXCHANGE_KINDS, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, SAV_LIMITS } from '@pilotix/shared';
+import { EXCHANGE_KINDS, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, SAV_LIMITS, savFaultAsk, type SavFaultChoice } from '@pilotix/shared';
 import type { Order } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useEffect, useMemo, useState } from 'react';
@@ -33,7 +33,8 @@ import './phone.css';
 import { FiltersPanel } from '../../ui/filters';
 import { useSavFilters } from './filters';
 import { tabOn } from '../../lib/rights';
-import { SignalFault } from '../faults/FaultSheet';
+import { orderedText, SavFaultAsk, SavFaultCard } from '../faults/SavFault';
+import { TeamChip } from '../faults/parts';
 
 type Stage = 'todo' | 'depot' | 'livraison' | 'satisfaction' | 'termines';
 type Owner = 'me' | 'none' | 'all';
@@ -275,6 +276,12 @@ function TicketRow({ x, stage, onOpen }: { x: TicketRowScope; stage: Stage; onOp
           ) : (
             x.details && <span className="pxv-r3">{x.details}</span>
           )}
+          {/* « Erreur de qui ? »: the team Pilotix decided (a name only where this user may see it) */}
+          {x.fault && (
+            <span className="pxv-r4">
+              <TeamChip team={x.fault.team} who={x.fault.who} mine={x.fault.mine} />
+            </span>
+          )}
         </span>
       </button>
     </li>
@@ -368,6 +375,9 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
   // its parcel leaves at once: the delivery the customer pays (the SAV price of the wilaya until changed)
   const [fee, setFee] = useState<number | null>(null);
   const [otherFee, setOtherFee] = useState(false);
+  // « Erreur de qui ? » (design 2 + 5): the answer to the problem's one question, given during the call
+  const [fault, setFault] = useState<SavFaultChoice | null>(null);
+  const [showFault, setShowFault] = useState(false);
   const qc = useQueryClient();
   useEffect(() => {
     const h = setTimeout(() => setDeb(q.trim()), 250);
@@ -396,14 +406,22 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
   const info = useRpc('sav.orderInfo', { orderId: order?.id ?? 0 }, { enabled: askMissing });
   const tariff = info.data?.suggestedFee ?? 0;
   const feeNow = fee ?? tariff;
-  /** « Ce qui manque » filled in? Otherwise its red boxes show and nothing is sent. */
+  const askFault = !!order && !!savFaultAsk(type);
+  /** « Ce qui manque » filled in, « Erreur de qui ? » answered? Otherwise they show in red and nothing is sent. */
   const missingOk = () => {
-    if (!askMissing || !missingProblems(missing, items).length) return true;
-    setShowMissing(true);
-    toast(t('sav.mi.err.fix'), 'bad');
-    return false;
+    if (askMissing && missingProblems(missing, items).length) {
+      setShowMissing(true);
+      toast(t('sav.mi.err.fix'), 'bad');
+      return false;
+    }
+    if (askFault && !fault) {
+      setShowFault(true);
+      toast(t('sav.fault.need'), 'bad');
+      return false;
+    }
+    return true;
   };
-  const pickOrder = (o: Order | null) => (setOrder(o), setMissing([]), setShowMissing(false), setFee(null), setOtherFee(false));
+  const pickOrder = (o: Order | null) => (setOrder(o), setMissing([]), setShowMissing(false), setFee(null), setOtherFee(false), setFault(null), setShowFault(false));
   const base = () => ({
     orderId: order?.id ?? null,
     customerName: order ? null : name.trim() || null,
@@ -412,6 +430,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
     details: details.trim(),
     takeWhenOwned: true,
     ...(askMissing ? { missing: missingInput(missing) } : {}),
+    ...(askFault && fault ? { fault } : {}),
   });
   const create = async (extra: Record<string, unknown> = {}) => {
     setBusy(true);
@@ -560,7 +579,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
               <h4>{t('sav.form.problem')}</h4>
               <div className="pxv-tiles">
                 {NEW_TYPES.filter((x) => x !== 'refund' && x !== 'exchange').map((x) => (
-                  <button key={x} type="button" className={`pxv-tile${type === x ? ' on' : ''}`} aria-pressed={type === x} onClick={() => setType(x)}>
+                  <button key={x} type="button" className={`pxv-tile${type === x ? ' on' : ''}`} aria-pressed={type === x} onClick={() => x !== type && (setType(x), setFault(null))}>
                     <Icon name={TYPE_ICON[x]} />
                     <span>{t(`sav.ph.type.${x}`)}</span>
                   </button>
@@ -593,6 +612,11 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
               <h4>{t('sav.ph.says')}</h4>
               <textarea className="pxv-ta" rows={3} value={details} maxLength={SAV_LIMITS.detailsMax} placeholder={t('sav.form.detailsPh')} onChange={(e) => setDetails(e.target.value)} />
             </section>
+            {askFault && order && (
+              <section className="pxs-sec pxv-fault">
+                <SavFaultAsk orderId={order.id} type={type} value={fault} onChange={setFault} ordered={orderedText(order.items)} showError={showFault} />
+              </section>
+            )}
           </>
         )}
       </div>
@@ -854,8 +878,8 @@ function TicketPage({ id, onClose, onOpen }: { id: number; onClose: () => void; 
               <b>{t('sav.mi.title')} :</b> {missingLabel(x.missing, t('sav.mi.wholeShort'))}
             </p>
           ) : null}
-          {/* what went wrong, for the problems report (Pilotix decides who is responsible) */}
-          {order && <SignalFault ticketId={x.id} />}
+          {/* « Erreur de qui ? » (design 2 + 5): Pilotix decided at the call; « Changer » until the admin decides */}
+          {order && <SavFaultCard key={`${x.id}-${q.data.fault?.choice ?? ''}`} ticketId={x.id} orderId={order.id} type={x.type} fault={q.data.fault} ordered={orderedText(order.items)} />}
           {order && <OrderNotes key={order.id} order={order} ticketId={x.id} />}
         </section>
 

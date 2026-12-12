@@ -1,4 +1,4 @@
-import { MENU_TABS, menuTabName } from '@pilotix/shared';
+import { MENU_TABS, menuTabName, savFaultAsk } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useIsPhone } from '../../lib/useMedia';
 import { useViewMode, ViewSwitch } from '../../ui/ViewSwitch';
@@ -20,9 +20,10 @@ import { TicketModal } from './Ticket';
 import { tabOn } from '../../lib/rights';
 import { SavSettings } from './Settings';
 import { TableColumnMenu, useTableColumns } from '../../ui/ColumnMenu';
+import { TeamChip } from '../faults/parts';
 
 /** The columns of the SAV list (its own names: a preset made in an order list leaves them as they are). */
-const SAV_COLS = ['no', 'sorder', 'problem', 'wish', 'tstatus', 'depot', 'owner', 'age'] as const;
+const SAV_COLS = ['no', 'sorder', 'problem', 'fault', 'wish', 'tstatus', 'depot', 'owner', 'age'] as const;
 type SavCol = (typeof SAV_COLS)[number];
 
 /** the page's tabs: the menu's list (packages/shared/src/menu.ts), shared with Utilisateurs › Rôles */
@@ -139,6 +140,7 @@ function SavDesktop({ sub }: PageProps) {
     no: t('sav.col.no'),
     sorder: t('sav.col.order'),
     problem: t('sav.col.problem'),
+    fault: t('sav.col.fault'),
     wish: t('sav.col.wish'),
     tstatus: t('sav.col.ticket'),
     depot: t('sav.col.depot'),
@@ -171,6 +173,19 @@ function SavDesktop({ sub }: PageProps) {
               {t(`sav.type.${x.type}`)}
               {x.details && <small>{x.details}</small>}
             </div>
+          </td>
+        );
+      // « Erreur de qui ? » (design 2 + 5): the team Pilotix decided, a name only where this user may see it
+      case 'fault':
+        return (
+          <td key={c} data-l={colLabel[c]}>
+            {x.fault ? (
+              <TeamChip team={x.fault.team} who={x.fault.who} mine={x.fault.mine} />
+            ) : x.orderId && savFaultAsk(x.type) ? (
+              <span className="pxfa-chip unknown">{t('sav.fault.notSaid')}</span>
+            ) : (
+              '—'
+            )}
           </td>
         );
       case 'wish':

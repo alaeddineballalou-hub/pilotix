@@ -282,17 +282,3 @@ function shrink(file: File): Promise<string> {
     img.src = url;
   });
 }
-
-/** « Signaler le problème » on a SAV ticket (after delivery: the customer's photo). */
-export function SignalFault({ ticketId }: { ticketId: number }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" className="pxfa-mini" onClick={() => setOpen(true)}>
-        <Icon name="flag" /> {t('faults.signal')}
-      </button>
-      {open && <FaultSheet ticketId={ticketId} moment="sav" onClose={() => setOpen(false)} />}
-    </>
-  );
-}

@@ -53,7 +53,8 @@
     "ticket": "Ticket",
     "depot": "Dépôt / livraison",
     "owner": "Responsable",
-    "since": "Depuis"
+    "since": "Depuis",
+    "fault": "Erreur de"
   },
   "notTreated": "pas encore traité",
   "empty": "Aucun ticket ici.",
@@ -374,5 +375,64 @@
     "sent": "{{ref}} créé : {{ex}} part au dépôt (À préparer)",
     "notSent": "{{ref}} créé, mais pas parti au dépôt : {{why}}",
     "notDelivered": "{{ref}} n’est pas livrée : ce qui manque part au dépôt une fois la commande reçue par le client."
+  },
+  "fault": {
+    "title": "Erreur de qui ?",
+    "ask": {
+      "sealed": "La boîte était fermée d’usine ?",
+      "matches": "Le client a reçu ce qui est écrit sur la commande ?",
+      "defect": "Le produit :",
+      "who": "Pas de règle pour ce problème : choisissez."
+    },
+    "hint": {
+      "sealed": "Demandez au client (photo WhatsApp).",
+      "matches": "Dans la commande : {{what}}",
+      "defect": "Demandez au client une photo du produit et du carton."
+    },
+    "c": {
+      "sealed": "Oui, fermée",
+      "open": "Non, ouverte",
+      "same": "Oui, la même chose",
+      "other": "Non, autre chose",
+      "not_working": "Ne marche pas",
+      "broken_packed": "Cassé, mal emballé",
+      "broken_transport": "Cassé, bien emballé",
+      "depot": "Dépôt",
+      "confirmation": "Confirmation",
+      "societe": "Société de livraison",
+      "produit": "Fournisseur",
+      "client": "Personne (le client)",
+      "unknown": "Je ne sais pas"
+    },
+    "of": {
+      "depot": "Erreur du Dépôt",
+      "confirmation": "Erreur de la Confirmation",
+      "societe": "Erreur de la Société de livraison",
+      "livreur": "Erreur du livreur",
+      "produit": "Erreur du Fournisseur",
+      "suivi": "Erreur du Suivi",
+      "pub": "Erreur de la Pub",
+      "pilotix": "Erreur de Pilotix",
+      "client": "Pas notre erreur (le client)",
+      "unknown": "À préciser"
+    },
+    "by": {
+      "depot": "Préparé par {{who}}",
+      "confirmation": "Confirmé par {{who}}",
+      "suivi": "Suivi par {{who}}",
+      "produit": "Produit : {{who}}",
+      "other": "{{who}}"
+    },
+    "mine": "C’est vous",
+    "hidden": "Le nom : seulement l’admin et les managers",
+    "how": "Pilotix décide avec votre réponse",
+    "unknownSub": "Répondez plus tard ici, sur le ticket",
+    "decided": "Décidé par l’admin : ne change plus",
+    "decidedPre": "L’admin a déjà décidé pour cette commande : votre réponse ne change rien",
+    "change": "Changer",
+    "save": "Enregistrer",
+    "saved": "Erreur enregistrée",
+    "need": "Erreur de qui ? Répondez à la question (ou « Je ne sais pas »)",
+    "notSaid": "À dire"
   }
 }

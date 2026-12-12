@@ -4,7 +4,7 @@
 .pxfa-card { gap: 10px; }
 .pxfa-sub { margin: -6px 0 0; font-size: 12px; color: var(--muted); }
 .pxfa-rows { display: flex; flex-direction: column; }
-.pxfa-r { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(96px, 128px) 1fr 30px 46px; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; margin: 0 -8px; border-radius: 10px; font-size: 13.5px; cursor: pointer; -webkit-tap-highlight-color: transparent; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.pxfa-r { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(100px, min(184px, 38%)) 1fr 30px 46px; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; margin: 0 -8px; border-radius: 10px; font-size: 13.5px; cursor: pointer; -webkit-tap-highlight-color: transparent; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
 .pxfa-r:first-child { border-top-color: transparent; }
 /* a button keeps its own width: the row takes the card's (the bars need it) */
 button.pxfa-r { width: calc(100% + 16px); }
@@ -12,7 +12,8 @@ button.pxfa-r { width: calc(100% + 16px); }
 .pxfa-r:focus-visible { outline: 2px solid #F7A823; outline-offset: -2px; }
 .pxfa-r.open { background: color-mix(in srgb, #F7A823 10%, var(--surface)); border-top-color: transparent; border-radius: 10px 10px 0 0; }
 .pxfa-r.static { cursor: default; }
-.pxfa-n { display: flex; align-items: center; gap: 7px; font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a long team name (« Société de livraison ») goes on two lines on a phone, never cut */
+.pxfa-n { display: flex; align-items: center; gap: 7px; font-weight: 700; min-width: 0; line-height: 1.2; overflow: hidden; }
 .pxfa-n .bji { width: 16px; height: 16px; flex: none; color: var(--muted); }
 .pxfa-r b { text-align: end; font-variant-numeric: tabular-nums; }
 .pxfa-r small { text-align: end; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -147,3 +148,53 @@ textarea.pxfa-in { min-height: 64px; resize: vertical; }
 .pxfa-rc.done .bji { width: 15px; height: 15px; flex: none; margin-top: 1px; color: #12A150; }
 .pxfa-rcf { display: inline-flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .pxfa-rcf input { width: 96px; height: 36px; padding: 0 10px; border: 1.5px solid var(--line); border-radius: 10px; font: inherit; font-weight: 700; background: var(--surface); color: var(--ink); }
+/* « Erreur de qui ? » on a SAV ticket (design 2 + 5, the owner's choice, 12 Dec 2026): one question during the call,
+   Pilotix decides — the result green (a team), amber (À préciser) or grey (the customer). Navy and orange, round. */
+.pxsf { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pxsf.card { padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); }
+.pxsf-h { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.pxsf-h .bji { width: 14px; height: 14px; }
+.pxsf-q { margin: 0; font-size: 15px; font-weight: 800; line-height: 1.3; color: var(--ink); }
+.pxsf-hint { margin: -4px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.pxsf-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pxsf-opts.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pxsf-opts.who { display: flex; flex-wrap: wrap; }
+.pxsf-o { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; padding: 8px 10px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 800; line-height: 1.2; text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pxsf-o .bji { width: 17px; height: 17px; flex: none; color: var(--muted); }
+.pxsf-opts.who .pxsf-o { min-height: 42px; padding: 0 13px; border-radius: 999px; font-size: 13.5px; }
+.pxsf-o.on { border-color: #F7A823; background: #FFF7EA; box-shadow: 0 0 0 3px #FDE3B8; color: #1B2A47; }
+.pxsf-o.on .bji { color: #A4480A; }
+.pxsf-o:focus-visible, .pxsf-dk:focus-visible { outline: 2px solid #F7A823; outline-offset: 2px; }
+.pxsf-dk { align-self: flex-start; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.pxsf-dk.on { color: #9A4B00; font-weight: 800; }
+.pxsf.err .pxsf-q { color: var(--coral, #C0392B); }
+.pxsf-need { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--coral, #C0392B); }
+.pxsf-res { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border-radius: 12px; background: #E3F4EA; color: #1F5A3D; transition: opacity .15s; }
+.pxsf-res.unknown { background: var(--c-warn-tint, #FFF0DC); color: var(--c-warn-ink, #9A4B00); }
+.pxsf-res.client { background: color-mix(in srgb, var(--line) 60%, var(--surface)); color: var(--ink); }
+.pxsf-res.wait { opacity: .6; }
+.pxsf-ri { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; flex: none; background: rgba(255, 255, 255, .7); }
+.pxsf-ri .bji { width: 18px; height: 18px; }
+.pxsf-rt { display: flex; flex-direction: column; min-width: 0; }
+.pxsf-rt b { font-size: 15px; line-height: 1.25; }
+.pxsf-rt small { font-size: 12.5px; opacity: .85; overflow-wrap: anywhere; }
+.pxsf-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pxsf-row .pxsf-res { flex: 1 1 220px; }
+.pxsf-acts { display: flex; justify-content: flex-end; gap: 8px; }
+.pxsf-acts .pxfa-mini:disabled { opacity: .5; cursor: default; }
+@media (max-width: 420px) {
+  .pxsf-opts.n3 { grid-template-columns: 1fr; }
+  .pxsf-opts.n3 .pxsf-o { justify-content: flex-start; }
+}
+/* the claims under the SAV ranking: what to ask back from the supplier and the delivery company */
+.pxfa-claims { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-top: 4px; }
+.pxfa-claim { display: flex; flex-direction: column; gap: 2px; padding: 9px 11px; border-radius: 12px; border: 1px dashed color-mix(in srgb, #1B2A47 25%, var(--line)); font-size: 12.5px; color: var(--muted); }
+.pxfa-claim b { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--ink); }
+.pxfa-claim b .bji { width: 15px; height: 15px; flex: none; }
+.pxs-sec .pxsf-h { margin: 0; }
+/* the ranking as a card of its own (SAV › Statistiques): the same card as in Commandes › Annulé (orders/phone.css) */
+.pxfa-card { display: flex; flex-direction: column; padding: 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 2px rgb(27 42 71 / .04); }
+.pxfa-card .pxn-h { display: flex; align-items: baseline; gap: 10px; }
+.pxfa-card .pxn-h h3 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 800; line-height: 1.25; }
+.pxfa-card .pxn-h > span { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); }
+.pxfa-card .pxn-empty { margin: 0; font-size: 13px; color: var(--muted); }

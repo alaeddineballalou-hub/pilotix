@@ -9,8 +9,8 @@
     "suivi": "Suivi",
     "pub": "Pub",
     "livreur": "Livreur",
-    "societe": "Société",
-    "produit": "Produit",
+    "societe": "Société de livraison",
+    "produit": "Fournisseur",
     "pilotix": "Pilotix",
     "client": "Client",
     "unknown": "À préciser"
@@ -83,7 +83,17 @@
     "waiting": "« Pas moi » à décider",
     "waitingTeam": "« Pas moi » de ton équipe",
     "noteAll": "Pilotix décide avec ce que l’agent dit. Tu vois tous les noms.",
-    "noteManager": "Tu vois les noms de ton équipe seulement. Les autres équipes : juste le nom de l’équipe."
+    "noteManager": "Tu vois les noms de ton équipe seulement. Les autres équipes : juste le nom de l’équipe.",
+    "savTitle": "Erreurs SAV par équipe",
+    "savSub_one": "{{count}} ticket",
+    "savSub_other": "{{count}} tickets",
+    "savNone": "Aucune erreur dite sur les tickets de cette période.",
+    "savBars": "Barres : le nombre d’erreurs · à droite : la part des tickets",
+    "claimProduit_one": "{{count}} à réclamer au fournisseur",
+    "claimProduit_other": "{{count}} à réclamer au fournisseur",
+    "claimSociete_one": "{{count}} à réclamer à la société de livraison",
+    "claimSociete_other": "{{count}} à réclamer à la société de livraison",
+    "savZero": "Aucune erreur : {{list}}"
   },
   "sheet": {
     "title": "Qu’est-ce qui s’est passé ?",

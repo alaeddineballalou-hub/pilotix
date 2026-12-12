@@ -10,7 +10,7 @@
     "pub": "Ads",
     "livreur": "Courier driver",
     "societe": "Delivery company",
-    "produit": "Product",
+    "produit": "Supplier",
     "pilotix": "Pilotix",
     "client": "Customer",
     "unknown": "To clarify"
@@ -83,7 +83,17 @@
     "waiting": "« Not me » to decide",
     "waitingTeam": "« Not me » from your team",
     "noteAll": "Pilotix decides from what the agent says. You see every name.",
-    "noteManager": "You see your own team’s names only. Other teams: just the team’s name."
+    "noteManager": "You see your own team’s names only. Other teams: just the team’s name.",
+    "savTitle": "SAV errors by team",
+    "savSub_one": "{{count}} ticket",
+    "savSub_other": "{{count}} tickets",
+    "savNone": "No error said on this period’s tickets.",
+    "savBars": "Bars: the number of errors · right: the share of tickets",
+    "claimProduit_one": "{{count}} to claim from the supplier",
+    "claimProduit_other": "{{count}} to claim from the supplier",
+    "claimSociete_one": "{{count}} to claim from the delivery company",
+    "claimSociete_other": "{{count}} to claim from the delivery company",
+    "savZero": "No errors: {{list}}"
   },
   "sheet": {
     "title": "What happened?",
