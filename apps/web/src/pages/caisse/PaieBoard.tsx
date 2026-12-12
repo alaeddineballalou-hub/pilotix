@@ -80,6 +80,7 @@ export function PaieBoard() {
           <b className="ltr">{da(p.ready.total)}</b>
           <small>
             {period(p.ready.periods[0].from, p.ready.periods[p.ready.periods.length - 1].to)} · {t('paie.board.since', { d: shortDay(p.ready.periods[p.ready.periods.length - 1].readyAt) })}
+            {dueOf(p) ? ` · ${t('paie.dueMore', { v: da(dueOf(p)!.net), d: shortDay(dueOf(p)!.readyAt) })}` : ''}
           </small>
           <button type="button" className="btn primary small" onClick={() => setPayFor({ kind: 'pay', person: p })}>
             {t('paie.board.payBtn', { v: da(p.ready.total) })}
