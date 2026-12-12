@@ -315,3 +315,37 @@ test('ZR still refusing an address on a stop desk: the true reason, and ZR’s o
   assert.match(m, /Pickup Point/);
   assert.doesNotMatch(m, /a déjà ce colis/);
 });
+
+// ---------------------------------------------------------------- PX2636 (the owner, 12 Dec 2026: « LIKE THIS »)
+// Blida, out for delivery → a Reghaia (Alger) stop desk: ZR answered only « The requested change is not permitted ». Its
+// own « Demande de modification » window locks the parcel's wilaya: Pilotix says why and sends nothing.
+const OTHER_HUBS = [
+  { id: 'h-bougara', name: 'Hub Bougara 09', isPickupPoint: true, address: { cityTerritoryId: 'w-09', districtTerritoryId: 'd-bougara', street: 'Bougara' } },
+  { id: 'h-reghaia', name: 'Hub Reghaia 16', isPickupPoint: true, address: { cityTerritoryId: 'w-16', districtTerritoryId: 'd-reghaia', street: 'Reghaia' } },
+];
+const BLIDA_LOCKED = { deliveryType: 'home', state: { name: 'Sortie en livraison', isLocked: true }, deliveryAddress: { city: 'Blida', cityTerritoryId: 'w-09', districtTerritoryId: 'd-bouinan', street: 'Bouinan' } };
+
+test('PX2636: a parcel ZR has locked, to a stop desk of another wilaya: refused in plain French, nothing sent to ZR', async () => {
+  const { calls } = strictZr(BLIDA_LOCKED, OTHER_HUBS);
+  await assert.rejects(zr.change!(fresh(), { item, kind: 'delivery', stopdesk: true, hubExtId: 'h-reghaia' } as any, {} as any, { ...parcel, wilaya_id: 9, commune: 'Bouinan' }), /ne change pas la wilaya.*\(Blida\).*swap/);
+  assert.ok(!calls.some((x) => x.includes('modification-requests') || x.startsWith('PATCH')), calls.join(' | '));
+});
+
+test('PX2636: the same parcel to a stop desk of its own wilaya: the request goes, as before', async () => {
+  const { bodies } = strictZr(BLIDA_LOCKED, OTHER_HUBS);
+  const r: any = await zr.change!(fresh(), { item, kind: 'delivery', stopdesk: true, hubExtId: 'h-bougara' } as any, {} as any, { ...parcel, wilaya_id: 9, commune: 'Bouinan' });
+  assert.equal(r.extId, 'req-9');
+  assert.deepEqual(bodies['POST /parcel-modification-requests'], { parcelId: 'p-1', deliveryType: 'pickup-point', hubId: 'h-bougara' });
+});
+
+test('PX2636: another wilaya only when ZR says both; ZR’s « not permitted » in plain French, its words kept', async () => {
+  const { zrOtherWilaya, zrChangeError } = await import('../couriers/zr');
+  assert.equal(zrOtherWilaya(BLIDA_LOCKED, { cityTerritoryId: 'w-09' }), null, 'same wilaya');
+  assert.equal(zrOtherWilaya({ deliveryAddress: {} }, { cityTerritoryId: 'w-16' }), null, 'ZR did not say where it is: ZR decides');
+  assert.equal(zrOtherWilaya(BLIDA_LOCKED, null), null, 'no new place (the amount alone)');
+  assert.match(zrOtherWilaya(BLIDA_LOCKED, { cityTerritoryId: 'w-16' }) ?? '', /\(Blida\)/);
+  const m = 'The requested change is not permitted for parcel with ID 597c0a39-ffab-4bea-8d9d-a0acf48cf159.';
+  const fr = zrChangeError(m);
+  assert.match(fr, /autre wilaya/);
+  assert.ok(fr.endsWith(m), 'ZR’s own words stay, for its support');
+});

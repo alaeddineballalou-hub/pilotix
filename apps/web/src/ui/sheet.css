@@ -72,6 +72,9 @@ textarea.pxk-in { min-height: 80px; padding: 11px 14px !important; line-height: 
 .pxk-opt.on { background: color-mix(in srgb, #F7A823 12%, var(--surface)); font-weight: 800; }
 .pxk-opt.on > i { border: 6px solid #F28B1E; }
 .pxk-opt.on > .bji { color: var(--c-accent-ink); }
+/* the answer marked by a word on its right (« le colis y est »): green until chosen */
+.pxk-opt.here:not(.on) { background: var(--ok-soft, rgba(18, 161, 80, .08)); }
+.pxk-opt > .pxk-mark { flex: none; font-style: normal; font-size: 12px; font-weight: 700; color: var(--ok, #12A150); }
 
 /* two or three ways side by side */
 .pxk-seg { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--sky-soft); }

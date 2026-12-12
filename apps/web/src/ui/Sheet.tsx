@@ -72,17 +72,19 @@ export function Tiles<K extends string>({ value, onChange, items, label, cols = 
 }
 
 /** A list of answers to tap (one), each on its own line. */
-export function Options<K extends string>({ value, onChange, items, label }: { value: K | null; onChange: (k: K) => void; items: { k: K; label: ReactNode; icon?: string; hint?: ReactNode }[]; label: string }) {
+export function Options<K extends string>({ value, onChange, items, label }: { value: K | null; onChange: (k: K) => void; items: { k: K; label: ReactNode; icon?: string; hint?: ReactNode; mark?: ReactNode }[]; label: string }) {
   return (
     <div className="pxk-opts" role="radiogroup" aria-label={label}>
       {items.map((x) => (
-        <button key={x.k} type="button" role="radio" aria-checked={value === x.k} className={`pxk-opt${value === x.k ? ' on' : ''}`} onClick={() => onChange(x.k)}>
+        <button key={x.k} type="button" role="radio" aria-checked={value === x.k} className={`pxk-opt${value === x.k ? ' on' : ''}${x.mark ? ' here' : ''}`} onClick={() => onChange(x.k)}>
           <i aria-hidden="true" />
           {x.icon && <Icon name={x.icon} />}
           <span>
             {x.label}
             {x.hint && <small>{x.hint}</small>}
           </span>
+          {/* a word on the right of one answer (« le colis y est »: the bureau holding the parcel) */}
+          {x.mark && <em className="pxk-mark">{x.mark}</em>}
         </button>
       ))}
     </div>

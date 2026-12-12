@@ -57,7 +57,7 @@ test('ZR’s phones in our format, each once: a text with two numbers, { number1
 test('the office where the parcel is now: its name and phones from « Nos Bureaux »', async () => {
   fakeZr({ lastLocationHubId: 'h-blida', deliveryPerson: { firstName: 'Samir', lastName: 'B.', phone: { number1: '+213770000000' }, hub: { id: 'h-adrar', name: 'Hub Adrar 01' } } });
   const r = await info(company());
-  assert.deepEqual(r.office, { name: 'Hub Blida 09 مكتب البليدة', phones: ['0656935847'] });
+  assert.deepEqual(r.office, { name: 'Hub Blida 09 مكتب البليدة', phones: ['0656935847'], hubId: 'h-blida' });
   assert.equal(r.livreur?.name, 'Samir B.', 'the livreur stays as before');
   // his number in our format too (the owner, 2 Dec 2026: « add livreur phone number on all screen »)
   assert.equal(r.livreur?.phone, '0770000000');
@@ -65,15 +65,15 @@ test('the office where the parcel is now: its name and phones from « Nos Bureau
 
 test('its last place a sorting centre without a phone (in ZR’s list): its livreur’s office with its number; else its stop desk', async () => {
   fakeZr({ lastLocationHubId: 'h-tri', deliveryPerson: { firstName: 'Samir', hub: { id: 'h-oran', name: 'Hub Canastel 31' } } });
-  assert.deepEqual((await info(company())).office, { name: 'Hub Canastel 31', phones: ['0770601317', '0770601318'] });
+  assert.deepEqual((await info(company())).office, { name: 'Hub Canastel 31', phones: ['0770601317', '0770601318'], hubId: 'h-oran' });
   fakeZr({ deliveryAddress: { hubId: 'h-adrar', hubName: 'Stopdesk Adrar' } });
-  assert.deepEqual((await info(company())).office, { name: 'Hub Adrar 01 مكتب أدرار', phones: ['0661110053'] });
+  assert.deepEqual((await info(company())).office, { name: 'Hub Adrar 01 مكتب أدرار', phones: ['0661110053'], hubId: 'h-adrar' });
 });
 
 test('« Nos Bureaux » out of reach: the office’s name alone, the parcel still read; no office known: none', async () => {
   fakeZr({ lastLocationHubId: 'h-unknown', deliveryPerson: { firstName: 'Samir', hub: { id: 'h-oran', name: 'Hub Canastel 31' } } }, { hubsDown: true });
   const r = await info(company());
-  assert.deepEqual(r.office, { name: 'Hub Canastel 31', phones: [] });
+  assert.deepEqual(r.office, { name: 'Hub Canastel 31', phones: [], hubId: 'h-oran' });
   assert.equal(r.state, 'En livraison');
   fakeZr({});
   assert.equal((await info(company())).office, null);
@@ -97,11 +97,20 @@ test('only when asked (the screens): a swap or the nightly checks never ask ZR�
 test('ZR’s bureaus list failing: asked again only a minute later; slow: the parcel’s panel waits 3 s at most', async () => {
   const c = company();
   const seen = fakeZr({ lastLocationHubId: 'h-blida', deliveryPerson: { firstName: 'Samir', hub: { id: 'h-blida', name: 'Hub Blida 09' } } }, { hubsDown: true });
-  for (let i = 0; i < 3; i++) assert.deepEqual((await info(c)).office, { name: 'Hub Blida 09', phones: [] });
+  for (let i = 0; i < 3; i++) assert.deepEqual((await info(c)).office, { name: 'Hub Blida 09', phones: [], hubId: 'h-blida' });
   assert.equal(seen.filter((x) => x === 'POST /hubs/search').length, 1, 'one try, then a minute without asking');
   fakeZr({ lastLocationHubId: 'h-blida', deliveryPerson: { firstName: 'Samir', hub: { id: 'h-blida', name: 'Hub Blida 09' } } }, { hubsSlow: 5_000 });
   const t0 = Date.now();
   const slow = await info(company());
   assert.ok(Date.now() - t0 < 4_500, `waited ${Date.now() - t0} ms`);
-  assert.deepEqual(slow.office, { name: 'Hub Blida 09', phones: [] }, 'the name, while the list comes');
+  assert.deepEqual(slow.office, { name: 'Hub Blida 09', phones: [], hubId: 'h-blida' }, 'the name, while the list comes');
+});
+
+// PX2636 (the owner, 12 Dec 2026: « LIKE THIS »): « Modifier » locks the wilaya of a parcel ZR has locked, as ZR's own
+// « Demande de modification » window does; a parcel not locked yet is changed directly, any wilaya
+test('« Modifier »: the wilaya kept for a parcel ZR has locked (its own window locks it), free before pickup', async () => {
+  fakeZr({ state: { name: 'Sortie en livraison', isLocked: true } });
+  assert.equal((await info(company(), false)).sameWilayaOnly, true);
+  fakeZr({ state: { name: 'Prêt à expédier', isLocked: false } });
+  assert.equal((await info(company(), false)).sameWilayaOnly, false);
 });

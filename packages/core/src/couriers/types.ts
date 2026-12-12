@@ -337,7 +337,7 @@ export interface ParcelInfo {
   livreur: { name: string; phone: string | null; hub: string | null } | null;
   /** the company's office holding the parcel now (ZR: its last office, else its livreur's, else the stop desk), with its
    *  phones in our format (the owner, 2 Dec 2026: « give me the number of the ZR office where it is, to call them ») */
-  office?: { name: string | null; phones: string[] } | null;
+  office?: { name: string | null; phones: string[]; hubId?: string | null } | null;
   /** the customer's return risk at the courier (all its shops): score, level, completed orders, returns */
   risk: { score: number; level: string | null; orders: number; returns: number } | null;
   /** a modification request / a phone change can be made; one is already waiting */
@@ -348,6 +348,9 @@ export interface ParcelInfo {
   modifyWhy?: string | null;
   /** not locked at the courier yet: a change is made directly (instant, uses none of the parcel's changes) */
   direct?: boolean;
+  /** a change keeps the parcel's wilaya: ZR's modification request (its own « Demande de modification » window locks the
+   *  wilaya; PX2636 Blida → a Reghaia stop desk: « The requested change is not permitted », the owner, 12 Dec 2026) */
+  sameWilayaOnly?: boolean;
   pendingChange: boolean;
   modifications: number | null;
   modificationLimit: number | null;

@@ -5,6 +5,7 @@
 // The company is asked what it still accepts only when the menu opens.
 import type { Order } from '@pilotix/shared';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../ui/kit';
 import { ChangeAsk, changeOff, useParcelInfo, type ChangeKind } from './CourierPanel';
@@ -72,7 +73,9 @@ export function ModifyMenu({ o, phone }: { o: Order; phone?: boolean }) {
       <button ref={btn} type="button" className="svc-sec svc-modb" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
         <Icon name="pencil" /> {t('suivi.clair.modify')} <Icon name="chevron" />
       </button>
-      {ask === 'qty' ? <WrongQty o={o} company={co} onClose={() => setAsk(null)} /> : ask && <ChangeAsk o={o} kind={ask} onClose={() => setAsk(null)} />}
+      {/* the window on the page itself, not inside the opened alert: that one is « sticky » (Clair › .svc-openin), and
+          the list's own buttons (‹ › of its pages) were drawn over the window's « Envoyer » on a tablet (PX2636) */}
+      {ask && createPortal(ask === 'qty' ? <WrongQty o={o} company={co} onClose={() => setAsk(null)} /> : <ChangeAsk o={o} kind={ask} onClose={() => setAsk(null)} />, document.body)}
     </span>
   );
 }

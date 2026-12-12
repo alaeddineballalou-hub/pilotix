@@ -37,10 +37,22 @@
 .pxz-kind.on { border-color: #F28B1E; background: color-mix(in srgb, #F7A823 14%, var(--surface)); }
 .pxz-kind:disabled { opacity: .45; cursor: default; }
 .pxz-kind:focus-visible, .pxz-seg button:focus-visible { outline: 2px solid #F7A823; outline-offset: 2px; }
-.pxz-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
+/* flex: none — the window's body is a scrolling column: a long form (a list of bureaus) squashed it to its border */
+.pxz-seg { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
 .pxz-seg button { border: 0; padding: 8px 14px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
 .pxz-seg button.on { background: var(--navy); color: #fff; }
 .pxz-warn { margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-weight: 600; font-size: 13px; }
+/* PX2636: the parcel's wilaya locked (ZR keeps it for a request), the bureaus one per line, another wilaya = a swap */
+.pxz-lockw { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--sky-soft, rgba(27, 42, 71, .05)); color: var(--ink); font-weight: 600; cursor: default; }
+.pxz-lockw .bji { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.pxk-q > .pxz-lockw, .pxz-g2cell > .pxz-lockw { min-height: 48px; border-radius: 12px; }
+.pxz-lockhint { display: block; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+/* the phone's « Adresse »: the locked wilaya next to the commune, as its <label> (sheet.css › .pxk-g2 > label) */
+.pxk-g2 > .pxz-g2cell { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.pxz-desks .pxk-opts { max-height: 280px; overflow-y: auto; }
+.pxz-otherw { display: flex; flex-direction: column; gap: 2px; margin: 10px 0; padding: 10px 12px; border: 1px solid #F28B1E; border-radius: 12px; background: color-mix(in srgb, #F7A823 12%, var(--surface)); color: #8A4A0B; font-size: 13px; line-height: 1.4; }
+.pxz-otherw b { font-weight: 800; }
+html[data-theme="dark"] .pxz-otherw { color: #F7C27A; }
 /* « Modifier » on an alert: back « En livraison » once sent (1 Dec 2026) */
 .pxk-info.pxz-road { margin: 4px 0 2px; padding: 10px 12px; border-radius: 12px; background: var(--ok-soft, rgba(18, 161, 80, .08)); color: var(--ok, #12A150); font-weight: 700; }
 .pxk-foot > .pxk-info.pxz-road { margin: 0; padding: 8px 12px; font-size: 12.5px; }

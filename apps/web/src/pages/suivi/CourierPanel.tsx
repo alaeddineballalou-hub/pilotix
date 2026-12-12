@@ -117,6 +117,13 @@ function useChangeForm(o: Order, d: Info, initial: ChangeKind | null | undefined
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const desks = useRpc('delivery.stopdesks', { companyId: d.companyId ?? 0, wilayaId: w }, { enabled: !!d.companyId && kind === 'delivery' && desk });
+  // ZR keeps the parcel's wilaya for a request (couriers/zr.ts › zrOtherWilaya): locked here, as in ZR's own window
+  // (PX2636, the owner, 12 Dec 2026: « LIKE THIS »)
+  const lockW = !!info.sameWilayaOnly;
+  // the bureau holding the parcel now: marked « le colis y est », first in the list
+  const office = info.office ?? null;
+  const isHere = (x: { extId: string | null; name: string }) => !!office && (office.hubId ? x.extId === office.hubId : !!office.name && x.name === office.name);
+  const deskList = [...(desks.data ?? [])].sort((a, b) => Number(isHere(b)) - Number(isHere(a)));
   const communes = communeListOf(w);
   const amt = Number(amount);
   const amountOk = amount.trim() !== '' && Number.isFinite(amt) && amt >= 0;
@@ -156,7 +163,30 @@ function useChangeForm(o: Order, d: Info, initial: ChangeKind | null | undefined
           ? !!sd
           : !!commune.trim() && (!priceToo || amountOk);
   const deskName = (desks.data ?? []).find((x) => x.id === sd)?.name ?? '';
-  return { info, name, off, kind, setKind, amount, setAmount, amt, amountOk, priceToo, setPriceToo, priceChanges, desk, setDesk, w, setW, commune, setCommune, address, setAddress, sd, setSd, deskName, phone, setPhone, phone2, setPhone2, note, setNote, busy, desks, communes, send, ready };
+  return { info, name, off, kind, setKind, amount, setAmount, amt, amountOk, priceToo, setPriceToo, priceChanges, desk, setDesk, w, setW, lockW, isHere, deskList, commune, setCommune, address, setAddress, sd, setSd, deskName, phone, setPhone, phone2, setPhone2, note, setNote, busy, desks, communes, send, ready };
+}
+
+/** The parcel's wilaya, locked: the company keeps it for a request (ZR's own window locks it too). */
+function LockedWilaya({ w }: { w: number }) {
+  const { t } = useTranslation();
+  return (
+    <span className="pxz-lockw" aria-label={`${t('suivi.courier.wilaya')} : ${wilaya(w)}`}>
+      <span>{wilaya(w)}</span>
+      <Icon name="lock" />
+    </span>
+  );
+}
+
+/** Another wilaya is a swap at the company (its price for another wilaya), never a modification. */
+function OtherWilaya({ info, name }: { info: NonNullable<Info['info']>; name: string }) {
+  const { t } = useTranslation();
+  const price = info.swap?.differentCityPrice ?? null;
+  return (
+    <p className="pxz-otherw">
+      <span>{t('suivi.courier.otherWilaya')}</span>
+      <b>{price ? t('suivi.courier.otherWilayaSwapPrice', { name, v: da(price) }) : t('suivi.courier.otherWilayaSwap', { name })}</b>
+    </p>
+  );
 }
 
 /** « Modifier » on an alert (the owner, 1 Dec 2026): once the company has the request, the parcel is back « En
@@ -208,7 +238,10 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
       )}
       {kind === 'delivery' && (
         <>
-          <p className="muted small">{t('suivi.courier.nowPlace', { v: atDesk(o, d) ? `${t('suivi.courier.desk')}${info.delivery.hub ? ` · ${info.delivery.hub}` : ''}` : t('suivi.courier.home') })}</p>
+          <p className="muted small">
+            {t('suivi.courier.nowPlace', { v: atDesk(o, d) ? `${t('suivi.courier.desk')}${info.delivery.hub ? ` · ${info.delivery.hub}` : ''}` : t('suivi.courier.home') })}
+            {info.office?.name ? ` · ${t('suivi.courier.parcelAt', { v: info.office.name })}` : ''}
+          </p>
           <div className="pxz-seg">
             <button type="button" className={f.desk ? 'on' : ''} onClick={() => f.setDesk(true)}>
               {t('suivi.courier.toDesk')}
@@ -221,30 +254,45 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
       )}
       {(kind === 'address' || kind === 'delivery') && (
         <div className="grid2">
-          <Field label={t('suivi.courier.wilaya')}>
-            <select
-              value={f.w}
-              onChange={(e) => {
-                f.setW(Number(e.target.value));
-                f.setCommune('');
-                f.setSd(null);
-              }}
-            >
-              <WilayaOptions />
-            </select>
-          </Field>
-          {kind === 'delivery' && f.desk ? (
-            <Field label={t('suivi.courier.deskPick')}>
-              <select value={f.sd ?? ''} onChange={(e) => f.setSd(e.target.value ? Number(e.target.value) : null)}>
-                <option value="">{f.desks.data && !f.desks.data.length ? t('suivi.courier.noDesk', { w: wilaya(f.w) }) : '—'}</option>
-                {(f.desks.data ?? []).map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                    {x.commune ? ` · ${x.commune}` : ''}
-                  </option>
-                ))}
+          {f.lockW ? (
+            // locked: no control inside, so not a <label> (a click there would pick nothing)
+            <div className="field" style={kind === 'delivery' && f.desk ? { gridColumn: '1 / -1' } : undefined}>
+              <span className="lab">{t('suivi.courier.wilaya')}</span>
+              <LockedWilaya w={f.w} />
+              <span className="hint">{t('suivi.courier.wilayaLocked', { name })}</span>
+            </div>
+          ) : (
+            <Field label={t('suivi.courier.wilaya')} wide={kind === 'delivery' && f.desk}>
+              <select
+                value={f.w}
+                onChange={(e) => {
+                  f.setW(Number(e.target.value));
+                  f.setCommune('');
+                  f.setSd(null);
+                }}
+              >
+                <WilayaOptions />
               </select>
             </Field>
+          )}
+          {kind === 'delivery' && f.desk ? (
+            // the bureaus one per line (the one holding the parcel first, marked): a <div>, not a <label> — a click on
+            // the title would pick the first bureau
+            <div className="field pxz-desks" style={{ gridColumn: '1 / -1' }}>
+              <span className="lab">{t('suivi.courier.deskPick')}</span>
+              {f.desks.isLoading ? (
+                <Loading />
+              ) : !f.deskList.length ? (
+                <p className="pxz-warn">{t('suivi.courier.noDesk', { w: wilaya(f.w) })}</p>
+              ) : (
+                <Options
+                  value={f.sd ? String(f.sd) : null}
+                  onChange={(k) => f.setSd(Number(k))}
+                  label={t('suivi.courier.deskPick')}
+                  items={f.deskList.map((x) => ({ k: String(x.id), icon: 'building', label: x.name, hint: x.commune ?? undefined, mark: f.isHere(x) ? t('suivi.courier.here') : undefined }))}
+                />
+              )}
+            </div>
           ) : (
             <>
               <Field label={t('suivi.courier.commune')}>
@@ -282,6 +330,7 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
           </p>
         </>
       )}
+      {f.lockW && (kind === 'address' || kind === 'delivery') && <OtherWilaya info={info} name={name} />}
       {kind !== 'phone' && !info.direct && info.modificationLimit != null && <p className="muted small">{t('suivi.courier.quotaMod', { n: info.modifications ?? 0, max: info.modificationLimit })}</p>}
       <Field label={t('suivi.courier.note')}>
         <input value={f.note} maxLength={PARCEL_LIMITS.changeNoteMax} placeholder={t('suivi.courier.notePh')} onChange={(e) => f.setNote(e.target.value)} />
@@ -346,7 +395,9 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
         : kind === 'delivery'
           ? [nowOf('delivery'), (f.desk ? `${t('suivi.courier.desk')} · ${f.deskName}` : `${t('suivi.courier.home')} · ${[wilayaName(f.w), f.commune.trim()].filter(Boolean).join(', ')}`) + priceAfter]
           : [[wilayaName(o.wilayaId), o.commune, o.address].filter(Boolean).join(', '), [wilayaName(f.w), f.commune.trim(), f.address.trim()].filter(Boolean).join(', ') + priceAfter];
-  const wilayaPick = (
+  const wilayaPick = f.lockW ? (
+    <LockedWilaya w={f.w} />
+  ) : (
     <select
       className="pxk-in"
       value={f.w}
@@ -360,6 +411,8 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
       <WilayaOptions />
     </select>
   );
+  // locked: the company keeps the wilaya, said under it
+  const lockHint = f.lockW ? <small className="pxz-lockhint">{t('suivi.courier.wilayaLocked', { name })}</small> : null;
   const priceToo = (
     <div className="pxk-q">
       <button type="button" className={`pxk-chip${f.priceToo ? ' on' : ''}`} aria-pressed={f.priceToo} onClick={() => (f.setPriceToo(!f.priceToo), f.setAmount(String(o.total)))}>
@@ -432,23 +485,31 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
               { k: 'home', label: t('suivi.courier.ph.toHome'), icon: 'home' },
             ]}
           />
-          <label className="pxk-q">
-            <b>{t('suivi.courier.wilaya')}</b>
-            {wilayaPick}
-          </label>
+          {f.lockW ? (
+            <div className="pxk-q">
+              <b>{t('suivi.courier.wilaya')}</b>
+              {wilayaPick}
+              {lockHint}
+            </div>
+          ) : (
+            <label className="pxk-q">
+              <b>{t('suivi.courier.wilaya')}</b>
+              {wilayaPick}
+            </label>
+          )}
           {f.desk ? (
             <fieldset className="pxk-q">
               <legend>{t('suivi.courier.ph.deskPick', { name })}</legend>
               {f.desks.isLoading ? (
                 <Loading />
-              ) : !(f.desks.data ?? []).length ? (
+              ) : !f.deskList.length ? (
                 <p className="pxk-warn">{t('suivi.courier.noDesk', { w: wilaya(f.w) })}</p>
               ) : (
                 <Options
                   value={f.sd ? String(f.sd) : null}
                   onChange={(k) => f.setSd(Number(k))}
                   label={t('suivi.courier.ph.deskPick', { name })}
-                  items={(f.desks.data ?? []).map((x) => ({ k: String(x.id), icon: 'building', label: x.name, hint: [x.commune, x.address].filter(Boolean).join(' · ') }))}
+                  items={f.deskList.map((x) => ({ k: String(x.id), icon: 'building', label: x.name, hint: [x.commune, x.address].filter(Boolean).join(' · '), mark: f.isHere(x) ? t('suivi.courier.here') : undefined }))}
                 />
               )}
             </fieldset>
@@ -464,6 +525,7 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
               </label>
             </>
           )}
+          {f.lockW && <OtherWilaya info={info} name={name} />}
           {priceToo}
         </>
       )}
@@ -471,15 +533,24 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
       {kind === 'address' && (
         <>
           <div className="pxk-g2">
-            <label>
-              {t('suivi.courier.wilaya')}
-              {wilayaPick}
-            </label>
+            {f.lockW ? (
+              <div className="pxz-g2cell">
+                {t('suivi.courier.wilaya')}
+                {wilayaPick}
+              </div>
+            ) : (
+              <label>
+                {t('suivi.courier.wilaya')}
+                {wilayaPick}
+              </label>
+            )}
             <label>
               {t('suivi.courier.commune')}
               <input className="pxk-in" list="pxz-communes-ph" value={f.commune} maxLength={ORDER_LIMITS.communeMax} onChange={(e) => f.setCommune(e.target.value)} />
             </label>
           </div>
+          {lockHint}
+          {f.lockW && <OtherWilaya info={info} name={name} />}
           <label className="pxk-q">
             <b>{t('suivi.courier.address')}</b>
             <textarea className="pxk-in" rows={2} value={f.address} maxLength={ORDER_LIMITS.addressMax} placeholder={t('suivi.courier.ph.addressPh')} onChange={(e) => f.setAddress(e.target.value)} />

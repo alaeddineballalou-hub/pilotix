@@ -150,9 +150,9 @@ async function officeOf(c: CourierCompany, p: any): Promise<ParcelInfo['office']
   const list = (await hubsSoon(c)) ?? [];
   const found = ids.map((id) => list.find((x: any) => String(x.id) === id)).filter(Boolean);
   const hb = found.find((x: any) => x.isPickupPoint !== false && hubPhones(x.phone).length) ?? found.find((x: any) => hubPhones(x.phone).length) ?? found[0];
-  if (hb) return { name: String(hb.name ?? known.get(String(hb.id)) ?? '').trim() || null, phones: hubPhones(hb.phone) };
-  const name = ids.map((id) => known.get(id)).find(Boolean);
-  return name ? { name: String(name).trim(), phones: [] } : null;
+  if (hb) return { name: String(hb.name ?? known.get(String(hb.id)) ?? '').trim() || null, phones: hubPhones(hb.phone), hubId: String(hb.id) };
+  const at = ids.find((id) => known.get(id));
+  return at ? { name: String(known.get(at)).trim(), phones: [], hubId: at } : null;
 }
 
 /**
@@ -596,6 +596,8 @@ async function parcelInfo(c: CourierCompany, it: TrackItem, o: { office?: boolea
     canChangePhone: !zrNoChange(p) && (p?.state?.isLocked === false || !!p?.isEligibleForPhoneChange),
     modifyWhy: zrNoChange(p),
     direct: p?.state?.isLocked === false,
+    // a modification request keeps the parcel's wilaya (zrOtherWilaya): « Modifier » locks it, as ZR's own window
+    sameWilayaOnly: p?.state?.isLocked !== false,
     pendingChange: !!p?.hasActiveModificationRequest,
     modifications: n(p?.modificationCount),
     modificationLimit: n(p?.applicableModificationThreshold),
@@ -652,7 +654,23 @@ export function zrChangeError(msg: string): string {
   if (/is set to 'Pickup Point'/i.test(m)) return `ZR refuse une adresse pour un colis en stop desk : choisissez seulement le bureau (« Vers un stop desk »). ZR : ${m}`;
   if (/active modification request|already .*pending/i.test(m)) return 'Une demande de modification attend déjà ZR pour ce colis : attendez sa réponse ou annulez-la.';
   if (/threshold|limit|quota|maximum/i.test(m)) return 'ZR n’accepte plus de modification pour ce colis (limite atteinte).';
+  // PX2636 (12 Dec 2026): Blida → a Reghaia stop desk, ZR's only words « The requested change is not permitted »
+  if (/not permitted/i.test(m)) return `ZR refuse ce changement pour ce colis. Une autre wilaya n’est pas possible pour un colis déjà en route : c’est un swap chez ZR. ZR : ${m}`;
   return m;
+}
+
+/**
+ * A modification request keeps the parcel's wilaya at ZR: its own « Demande de modification » window locks the wilaya
+ * (read on app.zrexpress.app, 12 Dec 2026: only the bureaus of the parcel's wilaya are offered), and every request the
+ * shop made there stayed in its wilaya. PX2636, Blida → a Reghaia (Alger) stop desk, was refused « The requested change
+ * is not permitted ». Another wilaya: why, in plain words, and nothing sent (null: same wilaya, or ZR did not say).
+ */
+export function zrOtherWilaya(cur: any, place: { cityTerritoryId?: unknown } | null | undefined): string | null {
+  const now = String(cur?.deliveryAddress?.cityTerritoryId ?? '');
+  const next = String(place?.cityTerritoryId ?? '');
+  if (!now || !next || now === next) return null;
+  const w = cur?.deliveryAddress?.city ? ` (${cur.deliveryAddress.city})` : '';
+  return `ZR ne change pas la wilaya d’un colis déjà en route : choisissez un bureau ou une adresse de sa wilaya${w}. Une autre wilaya, c’est un swap chez ZR.`;
 }
 
 async function changeRequest(c: CourierCompany, i: ChangeInput, helpers: Helpers, p: Parcel | null) {
@@ -796,6 +814,9 @@ async function changeByRequest(c: CourierCompany, i: ChangeInput, helpers: Helpe
   } else {
     // the new place: a stop desk (its hub only) or a home address; the amount can change with it
     const { next, hubId, address } = await changedPlace(c, i, helpers, p);
+    // never another wilaya: ZR refuses it (zrOtherWilaya), said before anything is sent
+    const other = zrOtherWilaya(cur, address as { cityTerritoryId?: unknown });
+    if (other) throw new CourierError(other);
     body = zrRequestBody(parcelId, next.is_stopdesk ? 'pickup-point' : 'home', { hubId, address }, i.amount);
   }
   const r = await http(c.name, url(c, '/parcel-modification-requests'), { method: 'POST', headers: h(c), json: body });

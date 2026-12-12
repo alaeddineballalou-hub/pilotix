@@ -84,9 +84,9 @@ async function parcelOf(db: Db, orderId: number) {
 const servesFrom = (o: any) => !!o.tracking && !!o.company_id && !!(KINDS[o.kind as CourierKind]?.zr || KINDS[o.kind as CourierKind]?.parcel);
 /** ZR's state can say « not locked » for a parcel it already has (out for delivery, « Commune erronée »: PX1312,
  *  27 Nov 2026): once ZR said it has the parcel (taken_at), never « Pas encore enlevé » — a change then goes as a
- *  modification request (couriers/zr.ts › changeRequest), with its quota shown. */
-export const takenNotDirect = <T extends { direct?: boolean }>(o: { kind?: unknown; taken_at?: unknown }, info: T): T =>
-  info.direct && o.taken_at && KINDS[o.kind as CourierKind]?.zr ? { ...info, direct: false } : info;
+ *  modification request (couriers/zr.ts › changeRequest), with its quota shown — and its wilaya kept (zrOtherWilaya). */
+export const takenNotDirect = <T extends { direct?: boolean; sameWilayaOnly?: boolean }>(o: { kind?: unknown; taken_at?: unknown }, info: T): T =>
+  info.direct && o.taken_at && KINDS[o.kind as CourierKind]?.zr ? { ...info, direct: false, sameWilayaOnly: true } : info;
 /** What else can be done from Pilotix with this parcel's courier (buttons of the parcel page). */
 const capsOf = (o: any) => {
   const k = o.kind ? KINDS[o.kind as CourierKind] : undefined;
@@ -136,6 +136,8 @@ async function demoInfo(db: Db, o: any): Promise<ParcelInfo> {
   const changes = await db.query(`SELECT kind, status FROM parcel_changes WHERE order_id = $1`, [o.id]);
   const lv = LIVREURS[num(o.id) % LIVREURS.length];
   const shippedAt = o.shipped_at ? Date.parse(new Date(o.shipped_at).toISOString()) : null;
+  // the preview: the office holding it is one of the company's bureaus of its wilaya (« Modifier » marks it « le colis y est »)
+  const desk = (await db.query('SELECT ext_id, name FROM stopdesks WHERE company_id = $1 AND wilaya_id = $2 AND gone_at IS NULL ORDER BY name LIMIT 1', [o.company_id, num(o.wilaya_id)]))[0];
   const sms: ParcelInfo['sms'] = [];
   if (!isZr) {
     // another company in the preview: its journey and what can still be changed (directly, before pickup)
@@ -177,10 +179,12 @@ async function demoInfo(db: Db, o: any): Promise<ParcelInfo> {
     situation: words[1] ?? (f === 'failed' || f === 'alert' ? 'Client injoignable' : null),
     livreur: f && ['out_for_delivery', 'failed', 'delivered', 'alert'].includes(f) ? { name: `${lv[0]} ${lv[1]}`, phone: lv[2], hub: hub(num(o.wilaya_id)) } : null,
     // the office holding it (the preview: its wilaya's, with a made-up number)
-    office: f && (OFFICE_WHEN as readonly string[]).includes(f) ? { name: hub(num(o.wilaya_id)), phones: [`0555${String(100000 + num(o.wilaya_id) * 1111).slice(-6)}`] } : null,
+    office: f && (OFFICE_WHEN as readonly string[]).includes(f) ? { name: desk?.name ?? hub(num(o.wilaya_id)), phones: [`0555${String(100000 + num(o.wilaya_id) * 1111).slice(-6)}`], hubId: desk?.ext_id ?? null } : null,
     risk: { score, level: score >= 40 ? 'high' : score >= 15 ? 'medium' : 'low', orders, returns },
     canModify: onRoad,
     canChangePhone: onRoad,
+    // ZR's requests keep the parcel's wilaya (couriers/zr.ts › zrOtherWilaya)
+    sameWilayaOnly: onRoad,
     pendingChange: changes.some((c: any) => c.status === 'pending' && c.kind !== 'phone'),
     modifications: changes.filter((c: any) => c.kind !== 'phone' && ['pending', 'approved'].includes(c.status)).length,
     modificationLimit: 2,
