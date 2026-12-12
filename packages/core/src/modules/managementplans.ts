@@ -32,7 +32,7 @@ async function livePlanIds(ctx:any, db:any, forEdit=false):Promise<Set<number>> 
   const ids=new Set<number>(assigned.map((r:any)=>Number(r.plan_id)));
   // a plan given to someone in Paie (pay.ts › pay_plan_slots) is in use too (the owner, 10 Dec 2026: its card said
   // « Libre » while Adel had it): never deleted or archived. Its prices can change (`forEdit`, Paie step 1, 11 Dec 2026:
-  // « Dupliquez-le » made Mohamed move to another plan and back): the change then reaches its holders from a day the owner
+  // « Dupliquez-le » made an agent move to another plan and back): the change then reaches its holders from a day the owner
   // picks, or nobody (management.planSave › apply)
   if(!forEdit)for(const r of await db.query('SELECT DISTINCT plan_id FROM pay_plan_slots'))ids.add(Number(r.plan_id));
   if(ctx.shop?.kind==='agency'){

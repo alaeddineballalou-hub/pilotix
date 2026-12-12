@@ -796,7 +796,7 @@ function PersonSheet({ id, name, onClose }: { id: number; name: string; onClose:
 
 /**
  * Every plan this person was given, newest first: which job, from which day, why, who and when (Paie step 1, 11 Dec 2026:
- * Mohamed's confirmation plan was given again at 120/150 on 11 Dec and nobody could say by whom). A line replaced since
+ * an agent's confirmation plan was given again with other prices on 11 Dec and nobody could say by whom). A line replaced since
  * (a plan changed again, a first day moved) stays, greyed. Lines written before 11 Dec 2026 have no day or reason.
  */
 function PlanHistory({ id }: { id: number }) {

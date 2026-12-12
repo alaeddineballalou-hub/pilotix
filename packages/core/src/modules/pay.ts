@@ -1035,7 +1035,7 @@ export async function planPreview(db: Db, now: number, planId: number, config: M
 
 /**
  * Moves the day this person's plan for one job counts from; the plan and the prices he was given stay the same (the owner,
- * 11 Dec 2026: Mohamed's suivi counted from the 11th only, and the screen could move it only by switching to another plan
+ * 11 Dec 2026: an agent's suivi counted from the 11th only, and the screen could move it only by switching to another plan
  * and back, « Fix all of them »). Earlier: the days between count with this plan, and the plans given for this job from
  * that day on are replaced (kept written, voided). Later: until that day, the plan he had before counts again (or none).
  * Days already paid never change: a plan that started in a paid pay keeps its start, and the new day is a day not paid yet.

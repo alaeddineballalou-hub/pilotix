@@ -869,7 +869,7 @@ export function SavedTag({ x }: { x?: PSaved | null }) {
   );
 }
 
-/** « Commandes sauvées »: who saved it (« Sauvée par Rayan », the one paid), and for a swap whose parcel it was. */
+/** « Commandes sauvées »: who saved it (« Sauvée par » the agent, the one paid), and for a swap whose parcel it was. */
 export function SavedChip({ x }: { x?: PSaved | null }) {
   const { t } = useTranslation();
   if (!x?.savedHow || (!x.savedBy && !x.swapFrom)) return null;

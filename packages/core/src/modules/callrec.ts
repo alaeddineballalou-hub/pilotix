@@ -362,11 +362,15 @@ async function keep(ctx: Ctx, r: { id: number; ext: CallExt; started: number }, 
   await ctx.db.query('DELETE FROM call_recording_parts WHERE recording_id = $1', [r.id]);
 }
 
+/** One run of the purge takes the bucket's files for this long at most (ms): the next hour goes on. */
+const PURGE_MS = 120_000;
+
 /**
  * Recordings older than 30 days (and sends stuck for 2 days) leave the bucket and Pilotix; the listens after a year.
  * What is not in the bucket (the preview's, a send that never reached it, its pieces with it) goes at once, the bucket
- * answering or not; the bucket's files 200 an hour, in no fixed order, so one the bucket keeps refusing never holds up
- * the others (12 Dec 2026, the check of the recordings).
+ * answering or not. The bucket's files 200 at a time, in no fixed order (one the bucket keeps refusing never holds up
+ * the others), until none is due or 2 minutes went by: a busy day's files never pile up past their 30 days (12 Dec 2026,
+ * the check of the recordings).
  */
 export async function purgeRecordings(ctx: Ctx): Promise<{ removed: number; left: number }> {
   const old = daysAgo(ctx, CALLREC.keepDays);
@@ -374,23 +378,33 @@ export async function purgeRecordings(ctx: Ctx): Promise<{ removed: number; left
   const due = `(started_at < $1::timestamptz OR (status = 'uploading' AND created_at < $2::timestamptz))`;
   const inBucket = `coalesce(store, '') = 'r2' AND key IS NOT NULL`;
   const here = await ctx.db.query(`DELETE FROM call_recordings WHERE ${due} AND NOT (${inBucket}) RETURNING id`, [old, stuck]);
-  const rows = (await ctx.db.query(`SELECT id, key FROM call_recordings WHERE ${due} AND ${inBucket} ORDER BY random() LIMIT 200`, [old, stuck])) as any[];
-  const gone: number[] = [];
-  if (rows.length) {
-    const s = await photoStore(ctx);
+  const t0 = Date.now();
+  let removed = here.length;
+  let left = 0;
+  let s: Awaited<ReturnType<typeof photoStore>> | null = null;
+  for (;;) {
+    const rows = (await ctx.db.query(`SELECT id, key FROM call_recordings WHERE ${due} AND ${inBucket} ORDER BY random() LIMIT 200`, [old, stuck])) as any[];
+    left = rows.length;
+    if (!rows.length) break;
+    s ??= await photoStore(ctx);
+    // no bucket here now: they stay listed, the next run tries again
+    if (s.kind !== 'r2') break;
     // one at a time; the bucket failing 3 times in a row: the next hour goes on (a file it did not take away stays listed)
+    const gone: number[] = [];
     let fails = 0;
-    if (s.kind === 'r2')
-      for (const r of rows) {
-        if ((await deleteObjects(s.conf, [String(r.key)]).catch(() => [] as string[])).length) {
-          gone.push(num(r.id));
-          fails = 0;
-        } else if (++fails >= 3) break;
-      }
+    for (const r of rows) {
+      if ((await deleteObjects(s.conf, [String(r.key)]).catch(() => [] as string[])).length) {
+        gone.push(num(r.id));
+        fails = 0;
+      } else if (++fails >= 3) break;
+    }
     if (gone.length) await ctx.db.query('DELETE FROM call_recordings WHERE id = ANY($1::bigint[])', [gone]);
+    removed += gone.length;
+    left = rows.length - gone.length;
+    if (gone.length < rows.length || Date.now() - t0 > PURGE_MS) break;
   }
   await ctx.db.query('DELETE FROM call_listens WHERE at < $1::timestamptz', [daysAgo(ctx, CALLREC.listensKeepDays)]);
-  return { removed: here.length + gone.length, left: rows.length - gone.length };
+  return { removed, left };
 }
 
 const Start = z
