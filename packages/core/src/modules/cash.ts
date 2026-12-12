@@ -49,7 +49,7 @@ export interface CashOrder {
 
 const COLS = `o.id, o.ref, COALESCE(o.tracking, o.own_tracking) AS tracking, o.delivered_at, o.customer_name, o.phone, o.wilaya_id, o.commune, o.total, o.delivery_cost, o.delivery_fee, o.courier_fees, o.company_id,
   o.livreur_id, o.cashed, o.cashed_at, o.handover_id, o.follow_status, o.address, o.is_exchange,
-  CASE WHEN o.is_exchange THEN (SELECT k.ref FROM complaints k WHERE k.exchange_order_id = o.id ORDER BY k.id DESC LIMIT 1) END AS sav_ref, c.name AS company_name, c.kind AS company_kind, lv.name AS livreur_name,
+  CASE WHEN o.is_exchange THEN COALESCE((SELECT k.ref FROM complaints k WHERE k.id = o.sav_ticket_id), (SELECT k.ref FROM complaints k WHERE k.exchange_order_id = o.id ORDER BY k.id DESC LIMIT 1)) END AS sav_ref, c.name AS company_name, c.kind AS company_kind, lv.name AS livreur_name,
   (SELECT string_agg(CASE WHEN i.qty > 1 THEN i.qty || ' × ' ELSE '' END || i.name, ' + ' ORDER BY i.id)
      FROM order_items i WHERE i.order_id = o.id) AS products,
   (SELECT CASE WHEN bool_or(i.variant_title <> '') THEN string_agg(CASE WHEN i.variant_title <> '' THEN i.variant_title ELSE '—' END, ' + ' ORDER BY i.id) END

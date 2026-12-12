@@ -257,9 +257,9 @@ async function listTickets(
   const tickets = rows.map(toTicket);
   // « Erreur de » of each ticket: its order's line after delivery (a name only where this user may see it); on the row,
   // so an agency's « Tous les vendeurs » (fanout.ts) keeps it with its seller
-  const fl = await savFaultsOf(ctx, tickets.filter((x) => x.orderId).map((x) => ({ orderId: x.orderId as number, type: x.type })));
+  const fl = await savFaultsOf(ctx, tickets.filter((x) => x.orderId).map((x) => ({ ticketId: x.id, type: x.type })));
   return {
-    rows: tickets.map((x) => ({ ...x, fault: (x.orderId ? fl.get(x.orderId) : null) ?? null })),
+    rows: tickets.map((x) => ({ ...x, fault: fl.get(x.id) ?? null })),
     total,
     page: f.page,
     pageSize: f.pageSize,
@@ -411,6 +411,8 @@ const CreateInput = z.object({
    *  during the call; Pilotix decides who with it (faults.ts › saveSavFault). Asked on screen; an older screen sends none
    *  (answered later on the ticket). */
   fault: z.enum(SAV_FAULT_ALL).optional(),
+  /** the customer's photo with that answer (optional, the owner's « 4 », 12 Dec 2026): a small JPEG, data URL */
+  faultPhoto: z.string().max(900_000).regex(/^data:image\/(jpeg|png|webp);base64,/).optional(),
   /** settled during the call: no parcel, the ticket is born finished */
   settle: z
     .object({ reason: z.enum(SAV_SETTLE), note: z.string().trim().max(SAV_LIMITS.settleNoteMax).default(''), satisfaction: z.number().int().min(1).max(4), satisfactionNote: z.string().trim().max(SAV_LIMITS.satisfactionNoteMax).default('') })
@@ -585,10 +587,12 @@ async function createExchangeLocked(ctx: Ctx, input: z.infer<typeof ExchangeInpu
     } else if (input.kind === 'parts')
       await tx.query(`UPDATE order_items SET variant_id = NULL, variant_title = $2 WHERE order_id = $1 AND variant_id IS NULL`, [ex.id, `Pièces : ${partsText}`.slice(0, 200)]);
     // SAV exchanges skip the call queue: straight to the depot, "À préparer".
+    // the parcel keeps its ticket, its kind and what comes back (164_exchange_tickets): the depot's scan of the old
+    // product reads them even once the ticket is reopened or makes another exchange
     await tx.query(
       `UPDATE orders SET conf_status='confirmed', confirmed_at=$2::timestamptz, agent_id=COALESCE(agent_id,$3), assigned_at=COALESCE(assigned_at,$2::timestamptz),
-         follow_status='to_prepare', updated_at=now() WHERE id=$1`,
-      [ex.id, nowIso, me],
+         follow_status='to_prepare', sav_ticket_id=$4, sav_ex_kind=$5, sav_ex_back=$6::jsonb, updated_at=now() WHERE id=$1`,
+      [ex.id, nowIso, me, t.id, input.kind, JSON.stringify(back)],
     );
     await addEvent(tx, ex.id, me, 'conf_status', ex.confStatus, 'confirmed', `SAV ${t.ref} — ${kindText.toLowerCase()} envoyé au dépôt`);
     await addEvent(tx, ex.id, me, 'follow_status', null, 'to_prepare', `SAV ${t.ref}`);
@@ -764,15 +768,6 @@ export async function savParcelFee(db: Db, order: Pick<Order, 'wilayaId' | 'isSt
 }
 
 /** sav.create: a new ticket (and, for « Pièce ou article manquant », its parcel to the depot at once). */
-/** The old product an exchange parcel took back from the customer is still on its way to the depot (not scanned in
- *  « Échange : ancien produit reçu au dépôt »). A parts parcel takes nothing back; a parcel back, lost or cancelled
- *  never took it. */
-async function oldProductComing(db: Db, t: SavTicket) {
-  if (t.exchangeKind === 'parts' || !['delivered', 'exchanged'].includes(t.exchangeFollow ?? '')) return false;
-  const scanned = await db.query('SELECT 1 FROM stock_movements WHERE note = $1 LIMIT 1', [`Échange ${t.exchangeRef} : ancien produit reçu au dépôt`]);
-  return !scanned.length;
-}
-
 const FAULT_TEAM_FR: Record<string, string> = {
   depot: 'Dépôt',
   confirmation: 'Confirmation',
@@ -848,7 +843,7 @@ async function createTicket(ctx: Ctx, i: z.infer<typeof CreateInput>) {
     if (i.orderId) await addEvent(tx, i.orderId, me, 'note', null, 'event', `Ticket SAV ${r.ref} : ${i.details}`.slice(0, 200));
     // « Erreur de qui ? »: the ticket is born with its error (the person's name stays out of its history: who sees it)
     if (i.orderId && i.fault) {
-      const d = await saveSavFault(tx, me, i.orderId, num(r.id), i.type, i.fault);
+      const d = await saveSavFault(tx, me, i.orderId, num(r.id), i.type, i.fault, i.faultPhoto ?? null);
       if (d) await pushNote(tx, num(r.id), { at: nowIso, userId: me, text: faultNote(d) });
     }
     if (i.settle) await settleTicket(ctx, tx, num(r.id), i.settle);
@@ -895,7 +890,7 @@ export const savProcs = {
       order,
       exchange,
       /** « Erreur de qui ? »: its order's line after delivery, as this user may see it (a name only where allowed) */
-      fault: t.orderId ? (await savFaultsOf(ctx, [{ orderId: t.orderId, type: t.type }])).get(t.orderId) ?? null : null,
+      fault: t.orderId ? (await savFaultsOf(ctx, [{ ticketId: t.id, type: t.type }], true)).get(t.id) ?? null : null,
       /** what the customer pays for the exchange (pre-filled, editable) and where it comes from (savParcelFee) */
       ...(order ? await savParcelFee(ctx.db, order).then((f) => ({ suggestedFee: f.fee, feeFrom: f.from })) : { suggestedFee: 0, feeFrom: 'none' as SavFeeFrom }),
       parts,
@@ -959,12 +954,9 @@ export const savProcs = {
     if (reopened) parts.push('Ticket rouvert');
     // its exchange parcel already finished (delivered, back, cancelled): it is let go, like « Rouvrir le ticket » (sav.rate)
     // does — kept, the ticket closed again by itself the next time a SAV page was read (settleTickets) and a new exchange
-    // was refused (the audit of 12 Dec 2026); the history keeps its ref. Not while the old product that parcel took back
-    // is still on its way to the depot: the depot's scan reads what comes back from this link (a broken product to the
-    // broken stock, only the exchanged lines) — reopened then, Pilotix says to wait for the scan or make a new ticket.
+    // was refused (the audit of 12 Dec 2026); the history keeps its ref. The parcel keeps its own link to the ticket, its
+    // kind and what comes back (164_exchange_tickets): the depot's scan of the old product still knows what comes back.
     const unlink = reopened && !!t.exchangeOrderId && (FOLLOW_FINAL as readonly string[]).includes(t.exchangeFollow ?? '');
-    if (unlink && (await oldProductComing(ctx.db, t)))
-      throw bad(`L’ancien produit de l’échange ${t.exchangeRef} n’est pas encore revenu au dépôt : rouvrez ce ticket quand le dépôt l’a scanné, ou faites un nouveau ticket.`);
     if (unlink) parts.push(`L’échange ${t.exchangeRef} reste dans l’historique`);
     if (i.assignedTo !== undefined && (i.assignedTo ?? null) !== t.assignedTo) {
       if (agency !== null && !agencyLead(ctx)) throw forbidden('Votre agence décide de l’affectation du ticket');
@@ -1007,23 +999,28 @@ export const savProcs = {
 
   /** « Erreur de qui ? » answered or changed on the ticket (« Je ne sais pas » at the call, a wrong answer). The admin
    *  already decided the order's line: refused, his decision stands. */
-  'sav.fault': proc([...SAV_ROLES], z.object({ id, choice: z.enum(SAV_FAULT_ALL) }), async (ctx, i) => {
+  'sav.fault': proc(
+    [...SAV_ROLES],
+    z.object({ id, choice: z.enum(SAV_FAULT_ALL), photo: z.string().max(900_000).regex(/^data:image\/(jpeg|png|webp);base64,/).optional() }),
+    async (ctx, i) => {
     await ticketAgency(ctx, i.id, true);
     const t = await getTicket(ctx.db, i.id);
     if (!t.orderId) throw bad('Ce ticket n’a pas de commande : pas d’erreur à dire');
     await getOrder(ctx, t.orderId, ctx.db, 'sav');
     const me = ctx.session.profile.id;
     const d = await ctx.db.tx(async (tx) => {
-      const cur = (await tx.query('SELECT decided_at FROM order_faults WHERE order_id = $1', [t.orderId]))[0];
-      if (cur?.decided_at) throw bad('L’admin a déjà décidé pour cette commande : rien ne change');
-      const d = await saveSavFault(tx, me, t.orderId as number, t.id, t.type, i.choice);
+      // this ticket's own line (165_fault_per_ticket)
+      const cur = (await tx.query('SELECT decided_at FROM order_faults WHERE ticket_id = $1', [t.id]))[0];
+      if (cur?.decided_at) throw bad('L’admin a déjà décidé pour ce ticket : rien ne change');
+      const d = await saveSavFault(tx, me, t.orderId as number, t.id, t.type, i.choice, i.photo ?? null);
       if (!d) throw bad('Rien à dire pour ce problème');
       await pushNote(tx, t.id, { at: new Date(ctx.now()).toISOString(), userId: me, text: faultNote(d) });
       return d;
     });
     ctx.emit({ type: 'sav', id: t.id });
-    return { team: d.team, fault: (await savFaultsOf(ctx, [{ orderId: t.orderId, type: t.type }])).get(t.orderId) ?? null };
-  }),
+    return { team: d.team, fault: (await savFaultsOf(ctx, [{ ticketId: t.id, type: t.type }], true)).get(t.id) ?? null };
+    },
+  ),
 
   /** "Réglé au téléphone": the problem was solved by talking, no parcel; the customer's satisfaction comes with it. */
   'sav.settle': proc(

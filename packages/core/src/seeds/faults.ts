@@ -31,7 +31,7 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
     WHERE o.follow_status = 'delivered' AND NOT o.is_exchange AND NOT EXISTS (SELECT 1 FROM order_faults f WHERE f.order_id = o.id) ORDER BY o.id DESC LIMIT 2`);
   const at = (days: number) => new Date(now - days * 86_400_000).toISOString();
   if (delivered[0])
-    await db.query(`INSERT INTO order_faults (order_id, moment, reason, team, person_id, answers, reported_by, at) VALUES ($1,'sav','missing_part','depot',$2,$3,$4,$5) ON CONFLICT (order_id) DO NOTHING`, [
+    await db.query(`INSERT INTO order_faults (order_id, moment, reason, team, person_id, answers, reported_by, at) VALUES ($1,'sav','missing_part','depot',$2,$3,$4,$5) ON CONFLICT (order_id, (COALESCE(ticket_id, 0))) DO NOTHING`, [
       delivered[0].id,
       depot,
       JSON.stringify({ sealed: false }),
@@ -39,7 +39,7 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
       at(3),
     ]);
   if (delivered[1])
-    await db.query(`INSERT INTO order_faults (order_id, moment, reason, team, person_label, reported_by, at) VALUES ($1,'sav','bad_quality','produit',$2,$3,$4) ON CONFLICT (order_id) DO NOTHING`, [
+    await db.query(`INSERT INTO order_faults (order_id, moment, reason, team, person_label, reported_by, at) VALUES ($1,'sav','bad_quality','produit',$2,$3,$4) ON CONFLICT (order_id, (COALESCE(ticket_id, 0))) DO NOTHING`, [
       delivered[1].id,
       delivered[1].product,
       users.vendeur ?? null,

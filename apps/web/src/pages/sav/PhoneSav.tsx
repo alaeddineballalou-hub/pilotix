@@ -378,6 +378,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
   // « Erreur de qui ? » (design 2 + 5): the answer to the problem's one question, given during the call
   const [fault, setFault] = useState<SavFaultChoice | null>(null);
   const [showFault, setShowFault] = useState(false);
+  const [faultPhoto, setFaultPhoto] = useState<string | null>(null);
   const qc = useQueryClient();
   useEffect(() => {
     const h = setTimeout(() => setDeb(q.trim()), 250);
@@ -421,7 +422,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
     }
     return true;
   };
-  const pickOrder = (o: Order | null) => (setOrder(o), setMissing([]), setShowMissing(false), setFee(null), setOtherFee(false), setFault(null), setShowFault(false));
+  const pickOrder = (o: Order | null) => (setOrder(o), setMissing([]), setShowMissing(false), setFee(null), setOtherFee(false), setFault(null), setShowFault(false), setFaultPhoto(null));
   const base = () => ({
     orderId: order?.id ?? null,
     customerName: order ? null : name.trim() || null,
@@ -430,7 +431,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
     details: details.trim(),
     takeWhenOwned: true,
     ...(askMissing ? { missing: missingInput(missing) } : {}),
-    ...(askFault && fault ? { fault } : {}),
+    ...(askFault && fault ? { fault, ...(faultPhoto ? { faultPhoto } : {}) } : {}),
   });
   const create = async (extra: Record<string, unknown> = {}) => {
     setBusy(true);
@@ -614,7 +615,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
             </section>
             {askFault && order && (
               <section className="pxs-sec pxv-fault">
-                <SavFaultAsk orderId={order.id} type={type} value={fault} onChange={setFault} ordered={orderedText(order.items)} showError={showFault} />
+                <SavFaultAsk orderId={order.id} type={type} value={fault} onChange={setFault} ordered={orderedText(order.items)} showError={showFault} photo={faultPhoto} onPhoto={setFaultPhoto} />
               </section>
             )}
           </>

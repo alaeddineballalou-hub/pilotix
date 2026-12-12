@@ -70,6 +70,10 @@ const BACK_AT = cancelDaySql('o');
 const RETURNS = `o.follow_status IN (${SQL_FOLLOW_BACK})`;
 /** sent more than this after its confirmation: late at the depot */
 const LATE_MS = 48 * 3_600_000;
+/** A line's key (165_fault_per_ticket): the order and its SAV ticket (none = 0) — one line per ticket, one per order
+ *  without a ticket (a return, a swap, the Suivi's « Mauvaise quantité »). */
+const FAULT_KEY = '(order_id, (COALESCE(ticket_id, 0)))';
+const SAME_LINE = 'order_id = $1 AND COALESCE(ticket_id, 0) = COALESCE($2::bigint, 0)';
 
 // ---------------------------------------------------------------- what the history says about an order
 type Change = { user: number | null; depot: boolean; at: number };
@@ -315,13 +319,13 @@ export async function saveFault(
   const facts = (await loadFacts(db, [orderId])).get(orderId);
   if (!facts) throw notFound('Commande introuvable');
   const d = a.team ? decisionOf(a.team, facts) : decide(a.reason, facts, a.answers ?? {});
-  const cur = (await db.query('SELECT decided_at FROM order_faults WHERE order_id = $1', [orderId]))[0];
+  const cur = (await db.query(`SELECT decided_at FROM order_faults WHERE ${SAME_LINE}`, [orderId, a.ticketId ?? null]))[0];
   // an admin's decision stands: a new report after it changes nothing
   if (cur?.decided_at) throw bad('Déjà décidé par l’admin');
   await db.query(
     `INSERT INTO order_faults (order_id, moment, reason, team, person_id, person_label, reported_by, answers, note, photo, ticket_id, cost, at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
-     ON CONFLICT (order_id) DO UPDATE SET moment = EXCLUDED.moment, reason = EXCLUDED.reason, team = EXCLUDED.team, person_id = EXCLUDED.person_id,
+     ON CONFLICT ${FAULT_KEY} DO UPDATE SET moment = EXCLUDED.moment, reason = EXCLUDED.reason, team = EXCLUDED.team, person_id = EXCLUDED.person_id,
        person_label = EXCLUDED.person_label, reported_by = EXCLUDED.reported_by, answers = EXCLUDED.answers, note = EXCLUDED.note,
        photo = coalesce(EXCLUDED.photo, order_faults.photo), ticket_id = coalesce(EXCLUDED.ticket_id, order_faults.ticket_id),
        contest_by = NULL, contest_note = NULL, contest_at = NULL, updated_at = now()`,
@@ -343,7 +347,7 @@ export async function ensureFaults(db: Db, ids: number[]) {
     const d = decide(reason, f);
     await db.query(
       `INSERT INTO order_faults (order_id, moment, reason, team, person_id, person_label, cost, at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (order_id) DO NOTHING`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT ${FAULT_KEY} DO NOTHING`,
       [f.id, f.suiviLost ? 'swap' : 'return', reason, d.team, d.personId, d.personLabel, f.cost, iso(f.backAt ?? Date.now())],
     );
   }
@@ -352,12 +356,12 @@ export async function ensureFaults(db: Db, ids: number[]) {
 // ---------------------------------------------------------------- « Erreur de qui ? » on a SAV ticket (design 2 + 5)
 /** A SAV ticket's answer, written as its order's line (moment « sav »), Pilotix deciding with the rules (decide). The
  *  admin already decided the order's line: it stands, nothing written (null). Nothing asked for this problem: null. */
-export async function saveSavFault(db: Db, by: number, orderId: number, ticketId: number, type: string, choice: SavFaultChoice): Promise<Decision | null> {
+export async function saveSavFault(db: Db, by: number, orderId: number, ticketId: number, type: string, choice: SavFaultChoice, photo?: string | null): Promise<Decision | null> {
   const plan = savFaultPlan(type, choice);
   if (!plan) return null;
-  const cur = (await db.query('SELECT decided_at FROM order_faults WHERE order_id = $1', [orderId]))[0];
+  const cur = (await db.query(`SELECT decided_at FROM order_faults WHERE ${SAME_LINE}`, [orderId, ticketId]))[0];
   if (cur?.decided_at) return null;
-  return saveFault(db, by, orderId, { moment: 'sav', reason: plan.reason, answers: plan.answers, ticketId, team: plan.team ?? null });
+  return saveFault(db, by, orderId, { moment: 'sav', reason: plan.reason, answers: plan.answers, ticketId, team: plan.team ?? null, photo: photo ?? null });
 }
 
 /** What Pilotix would decide for this answer, before the ticket is made (the call shows it at once): the team, and the
@@ -371,27 +375,38 @@ export async function savFaultPreview(ctx: Ctx, orderId: number, type: string, c
   const s = await scopeOf(ctx);
   const names = await namesOf(ctx.db, [d.personId]);
   const named = seesName(s, d.team, d.personId);
-  const cur = (await ctx.db.query('SELECT decided_at FROM order_faults WHERE order_id = $1', [orderId]))[0];
   return {
     team: d.team,
     who: named ? (d.personId ? names.get(d.personId) ?? null : d.personLabel) : null,
     mine: d.personId !== null && d.personId === s.me,
-    /** the admin already decided this order's line: the answer changes nothing */
-    decided: !!cur?.decided_at,
+    /** a new ticket gets its own line (165_fault_per_ticket): never decided yet */
+    decided: false,
   };
 }
 
-/** The « Erreur de qui ? » line of each order (after delivery), as the user may see it, with the answer it was given. */
-export async function savFaultsOf(ctx: Ctx, orders: { orderId: number; type: string }[]) {
-  const out = new Map<number, ReturnType<typeof shown> & { decided: boolean; choice: SavFaultChoice | null }>();
-  const ids = [...new Set(orders.map((o) => o.orderId))];
+/** The « Erreur de qui ? » line of each SAV ticket (its own: 165_fault_per_ticket), as the user may see it, with the
+ *  answer it was given; `photo`: the customer's photo (only when asked: one ticket). */
+export async function savFaultsOf(ctx: Ctx, tickets: { ticketId: number; type: string }[], withPhoto = false) {
+  const out = new Map<number, ReturnType<typeof shown> & { decided: boolean; choice: SavFaultChoice | null; photo?: string | null; hasPhoto: boolean }>();
+  const ids = [...new Set(tickets.map((o) => o.ticketId))];
   if (!ids.length) return out;
-  const rows = (await ctx.db.query(`SELECT * FROM order_faults WHERE order_id = ANY($1) AND moment = 'sav'`, [ids])).map(toRow);
-  if (!rows.length) return out;
+  const raw = await ctx.db.query(`SELECT * FROM order_faults WHERE ticket_id = ANY($1) AND moment = 'sav'`, [ids]);
+  if (!raw.length) return out;
+  const rows = raw.map(toRow);
   const s = await scopeOf(ctx);
   const names = await namesOf(ctx.db, rows.map((r) => r.person_id));
-  const typeOf = new Map(orders.map((o) => [o.orderId, o.type]));
-  for (const r of rows) out.set(r.order_id, { ...shown(s, r, names), decided: !!r.decided_at, choice: savFaultChoiceOf(typeOf.get(r.order_id) ?? '', { reason: r.reason, team: r.team, answers: r.answers }) });
+  const typeOf = new Map(tickets.map((o) => [o.ticketId, o.type]));
+  for (const [k, r] of rows.entries()) {
+    const tid = num(raw[k].ticket_id);
+    const photo: string | null = raw[k].photo ?? null;
+    out.set(tid, {
+      ...shown(s, r, names),
+      decided: !!r.decided_at,
+      choice: savFaultChoiceOf(typeOf.get(tid) ?? '', { reason: r.reason, team: r.team, answers: r.answers }),
+      hasPhoto: !!photo,
+      ...(withPhoto ? { photo } : {}),
+    });
+  }
   return out;
 }
 
@@ -403,11 +418,11 @@ async function returnsOf(ctx: Ctx, from: string, to: string): Promise<number[]> 
   ).map((r: any) => num(r.id));
 }
 
-/** The orders whose SAV error was said in the period (« Erreur de qui ? »), in the user's scope. */
-async function savFaultOrders(ctx: Ctx, from: string, to: string): Promise<number[]> {
+/** The SAV errors said in the period (« Erreur de qui ? »: one per ticket), in the user's scope. */
+async function savFaultLines(ctx: Ctx, from: string, to: string) {
   return (
-    await ctx.db.query(`SELECT f.order_id FROM order_faults f JOIN orders o ON o.id = f.order_id WHERE f.moment = 'sav' AND f.at >= $1 AND f.at < $2${andSql(listScopeSql(ctx))}`, [from, to])
-  ).map((r: any) => num(r.order_id));
+    await ctx.db.query(`SELECT f.* FROM order_faults f JOIN orders o ON o.id = f.order_id WHERE f.moment = 'sav' AND f.at >= $1 AND f.at < $2${andSql(listScopeSql(ctx))}`, [from, to])
+  ).map(toRow);
 }
 
 // ---------------------------------------------------------------- who sees what
@@ -529,13 +544,13 @@ function shown(s: Scope, r: Row, names: Map<number, string>) {
 export async function reportWrongQty(db: Db, by: number, orderId: number, got: number, note: string | null) {
   const facts = (await loadFacts(db, [orderId])).get(orderId);
   if (!facts) return;
-  if ((await db.query('SELECT decided_at FROM order_faults WHERE order_id = $1', [orderId]))[0]?.decided_at) return;
+  if ((await db.query(`SELECT decided_at FROM order_faults WHERE ${SAME_LINE}`, [orderId, null]))[0]?.decided_at) return;
   const d = decide('wrong_qty', facts, { qty: got });
   // moment « sav »: a problem with what the customer got (no return fee); `via`: the alert, not an SAV ticket
   await db.query(
     `INSERT INTO order_faults (order_id, moment, reason, team, person_id, person_label, reported_by, answers, note, photo, ticket_id, cost, at)
      VALUES ($1, 'sav', 'wrong_qty', $2, $3, $4, $5, $6, $7, NULL, NULL, 0, now())
-     ON CONFLICT (order_id) DO UPDATE SET moment = EXCLUDED.moment, reason = EXCLUDED.reason, team = EXCLUDED.team, person_id = EXCLUDED.person_id,
+     ON CONFLICT ${FAULT_KEY} DO UPDATE SET moment = EXCLUDED.moment, reason = EXCLUDED.reason, team = EXCLUDED.team, person_id = EXCLUDED.person_id,
        person_label = EXCLUDED.person_label, reported_by = EXCLUDED.reported_by, answers = EXCLUDED.answers, note = EXCLUDED.note, cost = 0,
        contest_by = NULL, contest_note = NULL, contest_at = NULL, updated_at = now()`,
     [orderId, d.team, d.personId, d.personLabel, by, JSON.stringify({ qty: got, via: 'suivi' }), note || null],
@@ -684,9 +699,10 @@ export const faultsProcs = {
     if (!manages(s)) return { scope: 'mine' as const };
     // SAV › Statistiques (« Erreurs SAV par équipe »): the errors said on the SAV tickets of the period, not the returns
     const sav = i.moment === 'sav';
-    const ids = sav ? await savFaultOrders(ctx, i.from, i.to) : await returnsOf(ctx, i.from, i.to);
+    const ids = sav ? [] : await returnsOf(ctx, i.from, i.to);
     if (!sav) await ensureFaults(ctx.db, ids);
-    const rows = ids.length ? (await ctx.db.query(`SELECT * FROM order_faults WHERE order_id = ANY($1)${sav ? ` AND moment = 'sav'` : ''}`, [ids])).map(toRow) : [];
+    // SAV: each ticket's error of the period (one per ticket); the returns: their order's line
+    const rows = sav ? await savFaultLines(ctx, i.from, i.to) : ids.length ? (await ctx.db.query('SELECT * FROM order_faults WHERE order_id = ANY($1)', [ids])).map(toRow) : [];
     const names = await namesOf(ctx.db, rows.map((r) => r.person_id));
     const handled = await handledBy(ctx.db, i.from, i.to);
     const teams = FAULT_TEAMS.filter((t) => t !== 'client' && t !== 'unknown').map((team) => {
@@ -717,7 +733,7 @@ export const faultsProcs = {
     return {
       scope: s.all ? ('all' as const) : ('manager' as const),
       moment: sav ? ('sav' as const) : ('return' as const),
-      returns: ids.length,
+      returns: sav ? rows.length : ids.length,
       cost: sum(rows.map((r) => r.cost)),
       teams,
       client: { n: client.length, cost: sum(client.map((r) => r.cost)), reasons: count(client.map((r) => r.reason)).map(([reason, n]) => ({ reason: reason as FaultReason, n })) },
@@ -735,7 +751,8 @@ export const faultsProcs = {
     await ensureFaults(ctx.db, ok);
     if (!ok.length) return out;
     const s = await scopeOf(ctx);
-    const rows = (await ctx.db.query('SELECT * FROM order_faults WHERE order_id = ANY($1)', [ok])).map(toRow);
+    // an order's own line (no ticket) shows, a SAV ticket's only when it has none
+    const rows = (await ctx.db.query('SELECT * FROM order_faults WHERE order_id = ANY($1) ORDER BY (ticket_id IS NULL), at', [ok])).map(toRow);
     const names = await namesOf(ctx.db, rows.map((r) => r.person_id));
     for (const r of rows) out[String(r.order_id)] = shown(s, r, names);
     return out;
@@ -915,7 +932,7 @@ export const faultsProcs = {
     )[0];
     if (!o) throw notFound('Commande introuvable');
     const variants = o.product_id ? (await ctx.db.query(`SELECT title FROM product_variants WHERE product_id = $1 AND title <> '' ORDER BY id LIMIT 24`, [o.product_id])).map((r: any) => String(r.title)) : [];
-    const cur = (await ctx.db.query('SELECT reason, decided_at FROM order_faults WHERE order_id = $1', [orderId]))[0];
+    const cur = (await ctx.db.query(`SELECT reason, decided_at FROM order_faults WHERE ${SAME_LINE}`, [orderId, i.ticketId ?? null]))[0];
     return {
       orderId,
       ref: String(o.ref),

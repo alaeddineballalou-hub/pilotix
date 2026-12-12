@@ -198,3 +198,13 @@ textarea.pxfa-in { min-height: 64px; resize: vertical; }
 .pxfa-card .pxn-h h3 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 800; line-height: 1.25; }
 .pxfa-card .pxn-h > span { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); }
 .pxfa-card .pxn-empty { margin: 0; font-size: 13px; color: var(--muted); }
+/* « Photo du client » with the answer (facultative) */
+.pxsf-ph { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pxsf-addph { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 13px; border-radius: 12px; border: 1.5px dashed var(--line); font-size: 13.5px; font-weight: 700; cursor: pointer; color: var(--ink); background: var(--surface); }
+.pxsf-addph .bji { width: 16px; height: 16px; }
+.pxsf-addph small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.pxsf-addph input { display: none; }
+.pxsf-addph.busy { opacity: .6; pointer-events: none; }
+.pxsf-thumb { display: block; flex: none; width: 52px; height: 52px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.pxsf-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pxsf-thumb:focus-visible { outline: 2px solid #F7A823; outline-offset: 2px; }

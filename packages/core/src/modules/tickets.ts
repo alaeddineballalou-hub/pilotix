@@ -11,7 +11,10 @@ import { Db } from '../db';
  * gone to ZR as an exchange of the 2 bikes), the depot prints no return label, the livreur brings nothing back.
  * `order`: the SQL name of the order row (`o`).
  */
-export const nothingBackSql = (order: string) => `EXISTS (SELECT 1 FROM complaints k WHERE k.exchange_order_id = ${order}.id AND k.exchange_kind = 'parts')`;
+/** A parts parcel brings nothing back: its own kind (164_exchange_tickets, kept when its ticket lets it go), else its
+ *  ticket's (a parcel linked before that step). */
+export const nothingBackSql = (order: string) =>
+  `(${order}.sav_ex_kind = 'parts' OR EXISTS (SELECT 1 FROM complaints k WHERE k.exchange_order_id = ${order}.id AND k.exchange_kind = 'parts'))`;
 
 const ACTIVE = `c.status IN ('open','progress')`;
 

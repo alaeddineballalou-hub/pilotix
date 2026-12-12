@@ -8,14 +8,16 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { savFaultChoiceOf, savFaultPlan, SAV_FAULT_ASK, SAV_FAULT_CHOICES } from '@pilotix/shared';
 import { call, Ctx, Db } from '../index';
+import { MIGRATIONS } from '../db';
 import { _test } from '../modules/faults';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
 let as: (email: string, server?: Ctx['server']) => Promise<Ctx>;
+let pg: { exec: (sql: string) => Promise<unknown> };
 
 before(async () => {
-  ({ db, as } = await setup(300));
+  ({ db, as, pg } = (await setup(300)) as any);
 });
 
 const used = new Set<number>();
@@ -52,13 +54,7 @@ test('the bug: reopened by hand after its exchange was delivered, the ticket sta
   await call('sav.list', admin, { view: 'todo' }); // a SAV page read: the ticket follows its delivered parcel
   assert.equal(((await call('sav.get', admin, { id: t.id })) as any).ticket.status, 'resolved');
 
-  // the old (broken) product is still on its way to the depot: its scan needs the link (broken stock, the exchanged line)
-  await assert.rejects(call('sav.update', admin, { id: t.id, status: 'open' }), /pas encore revenu au dépôt/);
-  const scan: any = await call('depot.scan', depot, { orderId: ex.order.id, code: '', mode: 'exchange' });
-  assert.notEqual(scan.kind, 'bad', scan.why);
-  const broken = await db.query(`SELECT 1 FROM stock_movements WHERE note = $1`, [`Échange ${ex.order.ref} : ancien produit reçu au dépôt`]);
-  assert.ok(broken.length, 'the old product came back');
-
+  // reopened at once, the old (broken) product still on its way to the depot
   const re: any = await call('sav.update', admin, { id: t.id, status: 'open', note: 'Toujours voilée' });
   assert.equal(re.status, 'open');
   assert.equal(re.exchangeOrderId, null, 'its finished parcel is let go');
@@ -68,6 +64,14 @@ test('the bug: reopened by hand after its exchange was delivered, the ticket sta
   const again: any = await call('sav.exchange', admin, { id: t.id, kind: 'same', lines: [{ itemId: it.id, qty: 1 }] });
   assert.notEqual(again.order.id, ex.order.id, 'a new exchange');
   assert.equal(again.order.followStatus, 'to_prepare');
+  // the depot scans the first parcel's old product: still a defect's, to the broken stock (the parcel keeps its link)
+  const scan: any = await call('depot.scan', depot, { orderId: ex.order.id, code: '', mode: 'exchange' });
+  assert.equal(scan.kind, 'ok', scan.why);
+  assert.match(scan.why, /stock cassé/);
+  const parcel: any = (await db.query('SELECT sav_ticket_id, sav_ex_kind FROM orders WHERE id = $1', [ex.order.id]))[0];
+  assert.equal(Number(parcel.sav_ticket_id), t.id);
+  assert.equal(parcel.sav_ex_kind, 'same');
+  assert.equal(((await call('orders.get', admin, { id: ex.order.id })) as any).savRef, t.ref, 'the first parcel still says its ticket');
   // a parcel still on its way is never let go: the ticket cannot be closed by hand while it goes (unchanged)
   await assert.rejects(call('sav.update', admin, { id: t.id, status: 'resolved' }), /encore en cours/);
 });
@@ -229,13 +233,114 @@ test('changed on the ticket until the admin decides; then his decision stands, a
   const line = await lineOf(orderId);
   await call('faults.decide', admin, { id: Number(line.id), action: 'team', team: 'depot' });
   await assert.rejects(call('sav.fault', admin, { id: t.id, choice: 'not_working' }), /déjà décidé/);
-  const p: any = await call('sav.faultPreview', admin, { orderId, type: 'defect', choice: 'not_working' });
-  assert.equal(p.decided, true, 'the call says it changes nothing');
-  await call('sav.create', admin, { orderId, type: 'wrong', details: 'et la couleur', fault: 'other' });
-  const after = await lineOf(orderId);
-  assert.equal(after.team, 'depot');
-  assert.ok(after.decided_at, 'the admin’s decision stands');
+  // a new ticket of the same order has its own error (the owner's « 3 »); the admin's decision on the first stands
+  const p: any = await call('sav.faultPreview', admin, { orderId, type: 'wrong', choice: 'other' });
+  assert.equal(p.decided, false, 'a new ticket: its own line, not decided');
+  const t2: any = await call('sav.create', admin, { orderId, type: 'wrong', details: 'et la couleur', fault: 'same' });
+  const lines = await db.query('SELECT ticket_id, team, decided_at FROM order_faults WHERE order_id = $1 ORDER BY id', [orderId]);
+  assert.equal(lines.length, 2, 'one line per ticket');
+  assert.equal(Number(lines[0].ticket_id), t.id);
+  assert.equal(lines[0].team, 'depot');
+  assert.ok(lines[0].decided_at, 'the admin’s decision stands');
+  assert.equal(Number(lines[1].ticket_id), t2.id);
+  assert.equal(lines[1].team, 'confirmation');
 });
+
+test('one error per ticket (the owner’s « 3 »): two tickets of one order keep their own, the list and the ranking count both', async () => {
+  const admin = await as(EMAILS.admin);
+  const orderId = await anOrder();
+  const it = await firstItem(admin, orderId);
+  const a: any = await call('sav.create', admin, { orderId, type: 'missing', details: 'vis', fault: 'open', missing: [{ itemId: it.id, parts: [{ name: 'Vis', qty: 2 }] }] });
+  const b: any = await call('sav.create', admin, { orderId, type: 'defect', details: 'ne s’allume plus', fault: 'not_working' });
+  const ga: any = await call('sav.get', admin, { id: a.id });
+  const gb: any = await call('sav.get', admin, { id: b.id });
+  assert.equal(ga.fault.team, 'depot', 'the first keeps its own');
+  assert.equal(ga.fault.choice, 'open');
+  assert.equal(gb.fault.team, 'produit');
+  // changing one never touches the other
+  await call('sav.fault', admin, { id: b.id, choice: 'broken_transport' });
+  assert.equal(((await call('sav.get', admin, { id: a.id })) as any).fault.team, 'depot');
+  assert.equal(((await call('sav.get', admin, { id: b.id })) as any).fault.team, 'societe');
+  const l: any = await call('sav.list', admin, { view: 'all', q: (await call('orders.get', admin, { id: orderId }) as any).ref });
+  const teams = Object.fromEntries(l.rows.filter((r: any) => r.id === a.id || r.id === b.id).map((r: any) => [r.id, r.fault?.team]));
+  assert.deepEqual(teams, { [a.id]: 'depot', [b.id]: 'societe' });
+  const from = new Date(Date.now() - 3_600_000).toISOString();
+  const to = new Date(Date.now() + 3_600_000).toISOString();
+  const s: any = await call('faults.summary', admin, { from, to, moment: 'sav' });
+  const n = Number((await db.query(`SELECT count(*)::int AS n FROM order_faults WHERE moment = 'sav' AND at >= $1 AND at < $2`, [from, to]))[0].n);
+  assert.equal(s.returns, n, 'each ticket’s error counted');
+  assert.ok(n >= 2);
+  // the order's own line (a return, the Suivi's « Mauvaise quantité ») stays one per order, apart from the tickets'
+  await db.query(`INSERT INTO order_faults (order_id, moment, reason, team, cost) VALUES ($1, 'return', 'other', 'unknown', 0) ON CONFLICT (order_id, (COALESCE(ticket_id, 0))) DO NOTHING`, [orderId]);
+  await db.query(`INSERT INTO order_faults (order_id, moment, reason, team, cost) VALUES ($1, 'return', 'refused', 'client', 0) ON CONFLICT (order_id, (COALESCE(ticket_id, 0))) DO NOTHING`, [orderId]);
+  assert.equal(Number((await db.query('SELECT count(*)::int AS n FROM order_faults WHERE order_id = $1 AND ticket_id IS NULL', [orderId]))[0].n), 1);
+  const fo: any = await call('faults.forOrders', admin, { ids: [orderId] });
+  assert.equal(fo[String(orderId)].moment, 'return', 'Commandes › Annulé shows the order’s own line');
+});
+
+test('the customer’s photo with the answer (the owner’s « 4 »): kept on the ticket, sent once, never in the list', async () => {
+  const admin = await as(EMAILS.admin);
+  const orderId = await anOrder();
+  const photo = 'data:image/jpeg;base64,/9j/CUSTOMER-PHOTO';
+  const t: any = await call('sav.create', admin, { orderId, type: 'defect', details: 'cassé', fault: 'broken_packed', faultPhoto: photo });
+  const g: any = await call('sav.get', admin, { id: t.id });
+  assert.equal(g.fault.photo, photo);
+  assert.equal(g.fault.hasPhoto, true);
+  const l: any = await call('sav.list', admin, { view: 'all', q: t.ref });
+  const row = l.rows.find((r: any) => r.id === t.id);
+  assert.equal(row.fault.hasPhoto, true);
+  assert.equal(row.fault.photo, undefined, 'the list never carries the photo');
+  // another answer without a photo keeps it; a new photo replaces it
+  await call('sav.fault', admin, { id: t.id, choice: 'broken_transport' });
+  assert.equal(((await call('sav.get', admin, { id: t.id })) as any).fault.photo, photo);
+  const photo2 = 'data:image/jpeg;base64,/9j/SECOND';
+  const r: any = await call('sav.fault', admin, { id: t.id, choice: 'broken_transport', photo: photo2 });
+  assert.equal(r.fault.photo, photo2);
+  await assert.rejects(call('sav.create', admin, { orderId, type: 'defect', details: 'x', fault: 'not_working', faultPhoto: 'javascript:alert(1)' }));
+  // no photo: the ticket is made all the same (it never blocks the call)
+  const n: any = await call('sav.create', admin, { orderId, type: 'wrong', details: 'y', fault: 'same' });
+  assert.equal(((await call('sav.get', admin, { id: n.id })) as any).fault.hasPhoto, false);
+});
+
+test('« Rouvrir le ticket » after the satisfaction call: the depot’s scan of the old product still knows what comes back', async () => {
+  const admin = await as(EMAILS.admin);
+  const depot = await as(EMAILS.depot);
+  const orderId = await anOrder();
+  const it = await firstItem(admin, orderId);
+  const t: any = await call('sav.create', admin, { orderId, type: 'defect', details: 'roue', fault: 'not_working' });
+  const ex: any = await call('sav.exchange', admin, { id: t.id, kind: 'same', lines: [{ itemId: it.id, qty: 1 }] });
+  await db.query(`UPDATE orders SET follow_status = 'delivered' WHERE id = $1`, [ex.order.id]);
+  await call('sav.list', admin, { view: 'todo' });
+  await call('sav.rate', admin, { id: t.id, satisfaction: 1, satisfactionNote: 'toujours cassé', reopen: true });
+  assert.equal(((await call('sav.get', admin, { id: t.id })) as any).ticket.exchangeOrderId, null, 'the ticket lets the parcel go');
+  const scan: any = await call('depot.scan', depot, { orderId: ex.order.id, code: '', mode: 'exchange' });
+  assert.equal(scan.kind, 'ok', scan.why);
+  assert.match(scan.why, /stock cassé/, 'a defect’s old product: to the broken stock, never sold again');
+});
+
+test('the database steps: a parcel linked before 164 gets its ticket, kind and return lines; 165 keeps one line per order without a ticket', async () => {
+  const admin = await as(EMAILS.admin);
+  const orderId = await anOrder();
+  const it = await firstItem(admin, orderId);
+  const t: any = await call('sav.create', admin, { orderId, type: 'wrong', details: 'bleu', fault: 'other' });
+  const ex: any = await call('sav.exchange', admin, { id: t.id, kind: 'same', lines: [{ itemId: it.id, qty: 1 }] });
+  // as before the step: only the ticket points to its parcel
+  await db.query('UPDATE orders SET sav_ticket_id = NULL, sav_ex_kind = NULL, sav_ex_back = NULL WHERE id = $1', [ex.order.id]);
+  const m164 = MIGRATIONS.find(([name]) => name === '164_exchange_tickets')![1];
+  const m165 = MIGRATIONS.find(([name]) => name === '165_fault_per_ticket')![1];
+  await pg.exec(m164);
+  await pg.exec(m164); // once more: nothing changes
+  const o = (await db.query('SELECT sav_ticket_id, sav_ex_kind, sav_ex_back FROM orders WHERE id = $1', [ex.order.id]))[0];
+  assert.equal(Number(o.sav_ticket_id), t.id);
+  assert.equal(o.sav_ex_kind, 'same');
+  assert.deepEqual(o.sav_ex_back, (await db.query('SELECT exchange_back FROM complaints WHERE id = $1', [t.id]))[0].exchange_back);
+  await pg.exec(m165); // safe twice
+  await assert.rejects(
+    db.query(`INSERT INTO order_faults (order_id, moment, reason, team, cost) VALUES ($1, 'return', 'other', 'unknown', 0), ($1, 'return', 'refused', 'client', 0)`, [ex.order.id]),
+    'two lines of one order without a ticket: refused',
+  );
+});
+
 
 test('SAV › Statistiques: « Erreurs SAV par équipe » counts the errors said on the tickets of the period', async () => {
   const admin = await as(EMAILS.admin);

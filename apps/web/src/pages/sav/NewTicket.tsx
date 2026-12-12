@@ -50,6 +50,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
   // « Erreur de qui ? » (design 2 + 5): the answer to the problem's one question; Pilotix decides who
   const [fault, setFault] = useState<SavFaultChoice | null>(null);
   const [showFault, setShowFault] = useState(false);
+  const [faultPhoto, setFaultPhoto] = useState<string | null>(null);
   useEffect(() => {
     const h = setTimeout(() => setDeb(q.trim()), 250);
     return () => clearTimeout(h);
@@ -96,7 +97,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
       details: details.trim(),
       assignedTo: owner ? Number(owner) : null,
       ...(askMissing ? { missing: missingInput(missing), deliveryFee: feeNow } : {}),
-      ...(askFault && fault ? { fault } : {}),
+      ...(askFault && fault ? { fault, ...(faultPhoto ? { faultPhoto } : {}) } : {}),
     });
   };
   return (
@@ -136,7 +137,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
             <span className="ltr">{pick.phone}</span>
             <span>{wilayaName(pick.wilayaId)}</span>
             <StatusBadge kind="follow" status={pick.followStatus} />
-            <button type="button" className="linkish" onClick={() => (setPick(null), setQ(''), setMissing([]), setShowMissing(false), setFee(null), setFault(null))}>
+            <button type="button" className="linkish" onClick={() => (setPick(null), setQ(''), setMissing([]), setShowMissing(false), setFee(null), setFault(null), setFaultPhoto(null))}>
               {t('sav.form.change')}
             </button>
           </div>
@@ -150,7 +151,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
             <Loading />
           ) : found.data?.length ? (
             found.data.map((o) => (
-              <button key={o.id} type="button" onClick={() => (setPick(o), setWithout(false), setMissing([]), setShowMissing(false), setFee(null), setFault(null))}>
+              <button key={o.id} type="button" onClick={() => (setPick(o), setWithout(false), setMissing([]), setShowMissing(false), setFee(null), setFault(null), setFaultPhoto(null))}>
                 <b>
                   <span className="ltr">{o.ref}</span> · {o.customerName}
                 </b>
@@ -222,7 +223,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
         <span className="lab">{t('sav.form.details')}</span>
         <textarea rows={3} value={details} placeholder={t('sav.form.detailsPh')} onChange={(e) => setDetails(e.target.value)} />
       </label>
-      {askFault && pick && <SavFaultAsk orderId={pick.id} type={type} value={fault} onChange={setFault} ordered={orderedText(pick.items)} showError={showFault} />}
+      {askFault && pick && <SavFaultAsk orderId={pick.id} type={type} value={fault} onChange={setFault} ordered={orderedText(pick.items)} showError={showFault} photo={faultPhoto} onPhoto={setFaultPhoto} />}
       <label className="field">
         <span className="lab">{t('sav.form.owner')}</span>
         <select value={owner} onChange={(e) => setOwner(e.target.value)}>

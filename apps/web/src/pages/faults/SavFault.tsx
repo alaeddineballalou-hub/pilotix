@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
 import { useAction, useRpc } from '../../lib/query';
 import { Icon } from '../../ui/kit';
+import { shrink } from './FaultSheet';
 import { TEAM_ICON } from './parts';
 import './faults.css';
 
@@ -43,6 +44,46 @@ export function SavFaultResult({ v, pending }: { v: Seen; pending?: boolean }) {
   );
 }
 
+/** « Photo du client » (facultative, the owner's « 4 », 12 Dec 2026): never blocks the call; kept with the answer. */
+export function SavFaultPhoto({ value, kept, onChange }: { value: string | null; kept?: string | null; onChange: (p: string | null) => void }) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  // the photo shown: the new one, else the one already kept with the answer (which stays unless replaced)
+  const shownPhoto = value ?? kept ?? null;
+  return (
+    <div className="pxsf-ph">
+      {shownPhoto && (
+        <a className="pxsf-thumb" href={shownPhoto} target="_blank" rel="noreferrer" title={t('sav.fault.photoOpen')}>
+          <img src={shownPhoto} alt={t('sav.fault.photo')} />
+        </a>
+      )}
+      <label className={`pxsf-addph${busy ? ' busy' : ''}`}>
+        <Icon name="camera" /> {shownPhoto ? t('sav.fault.photoChange') : t('sav.fault.photoAdd')}
+        <small>{t('sav.fault.photoOpt')}</small>
+        <input
+          type="file"
+          accept="image/*"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            setBusy(true);
+            shrink(f)
+              .then(onChange)
+              .catch(() => undefined)
+              .finally(() => setBusy(false));
+          }}
+        />
+      </label>
+      {value && (
+        <button type="button" className="pxsf-dk" onClick={() => onChange(null)}>
+          {t('sav.fault.photoRemove')}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** The one question of the ticket's problem, its answers, « Je ne sais pas », and what Pilotix decides with it. */
 export function SavFaultAsk({
   orderId,
@@ -51,6 +92,9 @@ export function SavFaultAsk({
   onChange,
   ordered,
   showError,
+  photo,
+  keptPhoto,
+  onPhoto,
 }: {
   orderId: number;
   type: string;
@@ -60,6 +104,10 @@ export function SavFaultAsk({
   ordered?: string;
   /** asked to make the ticket without an answer: the question shows in red */
   showError?: boolean;
+  /** the customer's photo with the answer (facultative); `keptPhoto`: the one already kept (changing the answer) */
+  photo?: string | null;
+  keptPhoto?: string | null;
+  onPhoto?: (p: string | null) => void;
 }) {
   const { t } = useTranslation();
   const ask = savFaultAsk(type);
@@ -89,6 +137,7 @@ export function SavFaultAsk({
         {t('sav.fault.c.unknown')}
       </button>
       {err && <p className="pxsf-need">{t('sav.fault.need')}</p>}
+      {onPhoto && <SavFaultPhoto value={photo ?? null} kept={keptPhoto} onChange={onPhoto} />}
       {value && pre.data && (
         <>
           <SavFaultResult v={pre.data} pending={pre.isFetching} />
@@ -106,7 +155,9 @@ export function SavFaultCard({ ticketId, orderId, type, fault, ordered }: { tick
   const { t } = useTranslation();
   const [edit, setEdit] = useState(false);
   const [val, setVal] = useState<SavFaultChoice | null>(fault?.choice ?? null);
-  const save = useAction('sav.fault', { success: t('sav.fault.saved'), onDone: () => setEdit(false) });
+  // a new photo only (the one already kept stays unless replaced)
+  const [photo, setPhoto] = useState<string | null>(null);
+  const save = useAction('sav.fault', { success: t('sav.fault.saved'), onDone: () => (setEdit(false), setPhoto(null)) });
   if (!savFaultAsk(type)) return null;
   if (fault && !edit)
     return (
@@ -116,6 +167,11 @@ export function SavFaultCard({ ticketId, orderId, type, fault, ordered }: { tick
         </h4>
         <div className="pxsf-row">
           <SavFaultResult v={fault} />
+          {fault.photo && (
+            <a className="pxsf-thumb" href={fault.photo} target="_blank" rel="noreferrer" title={t('sav.fault.photoOpen')}>
+              <img src={fault.photo} alt={t('sav.fault.photo')} />
+            </a>
+          )}
           {!fault.decided && (
             <button type="button" className="pxfa-mini" onClick={() => (setVal(fault.choice ?? null), setEdit(true))}>
               <Icon name="pencil" /> {t('sav.fault.change')}
@@ -126,14 +182,14 @@ export function SavFaultCard({ ticketId, orderId, type, fault, ordered }: { tick
     );
   return (
     <div className="pxsf card">
-      <SavFaultAsk orderId={orderId} type={type} value={val} onChange={setVal} ordered={ordered} />
+      <SavFaultAsk orderId={orderId} type={type} value={val} onChange={setVal} ordered={ordered} photo={photo} keptPhoto={fault?.photo ?? null} onPhoto={setPhoto} />
       <div className="pxsf-acts">
         {fault && (
           <button type="button" className="pxfa-mini" onClick={() => setEdit(false)}>
             {t('common.cancel')}
           </button>
         )}
-        <button type="button" className="pxfa-mini k" disabled={!val || save.isPending} onClick={() => val && save.mutate({ id: ticketId, choice: val })}>
+        <button type="button" className="pxfa-mini k" disabled={!val || save.isPending} onClick={() => val && save.mutate({ id: ticketId, choice: val, ...(photo ? { photo } : {}) })}>
           <Icon name="check" /> {t('sav.fault.save')}
         </button>
       </div>

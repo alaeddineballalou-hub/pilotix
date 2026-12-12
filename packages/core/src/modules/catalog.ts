@@ -1001,7 +1001,11 @@ export async function scanRules(ctx: Ctx, o: Order, code: string, mode: ScanMode
     return { kind: 'bad', code, order: x, why: T('exNotDone', { ref: x.ref, status: st(x) }), fix: T('exNotDoneFix') };
   // what really comes back: the lines the SAV exchanged (kept on the ticket), not the whole original order;
   // a parts exchange brings nothing back (the article stays with the customer)
-  const tk = (await ctx.db.query('SELECT exchange_kind, exchange_back, type FROM complaints WHERE exchange_order_id = $1 ORDER BY id DESC LIMIT 1', [x.id]))[0];
+  // the parcel's own ticket, kind and what comes back (164_exchange_tickets: kept when its ticket is reopened or makes
+  // another exchange); a parcel linked before that step: its ticket's
+  const tk =
+    (await ctx.db.query('SELECT o.sav_ex_kind AS exchange_kind, o.sav_ex_back AS exchange_back, c.type FROM orders o LEFT JOIN complaints c ON c.id = o.sav_ticket_id WHERE o.id = $1 AND o.sav_ticket_id IS NOT NULL', [x.id]))[0] ??
+    (await ctx.db.query('SELECT exchange_kind, exchange_back, type FROM complaints WHERE exchange_order_id = $1 ORDER BY id DESC LIMIT 1', [x.id]))[0];
   // « Produit défectueux »: the old product comes back broken — to the broken stock (never sold again; « Remettre en
   // vente » if the depot finds it good)
   const defect = tk?.type === 'defect';

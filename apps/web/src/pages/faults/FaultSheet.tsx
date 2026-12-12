@@ -258,7 +258,7 @@ export function FaultSheet({ orderId, ticketId, moment, cancel, onClose, onDone 
 }
 
 /** The customer's photo, made small (a JPEG at most 1280 px wide): it is kept with the line. */
-function shrink(file: File): Promise<string> {
+export function shrink(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();

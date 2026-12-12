@@ -433,6 +433,12 @@
     "save": "Save",
     "saved": "Error saved",
     "need": "Whose error? Answer the question (or « I don’t know »)",
-    "notSaid": "To say"
+    "notSaid": "To say",
+    "photo": "Customer’s photo",
+    "photoAdd": "Customer’s photo",
+    "photoChange": "Change the photo",
+    "photoOpt": "optional",
+    "photoRemove": "Remove the photo",
+    "photoOpen": "See the photo full size"
   }
 }

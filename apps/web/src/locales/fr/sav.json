@@ -433,6 +433,12 @@
     "save": "Enregistrer",
     "saved": "Erreur enregistrée",
     "need": "Erreur de qui ? Répondez à la question (ou « Je ne sais pas »)",
-    "notSaid": "À dire"
+    "notSaid": "À dire",
+    "photo": "Photo du client",
+    "photoAdd": "Photo du client",
+    "photoChange": "Changer la photo",
+    "photoOpt": "facultative",
+    "photoRemove": "Enlever la photo",
+    "photoOpen": "Voir la photo en grand"
   }
 }
