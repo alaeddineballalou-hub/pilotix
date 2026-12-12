@@ -1,8 +1,9 @@
 // Caisse agence (owner, 7 Dec 2026): « prices is the seller what to pay, fees is the agent pay, what's left is profit »,
-// live. The admin and the Directeur (owner, 12 Dec 2026, design 1 « Comme la Paie »): each person's pay cut like Paie,
-// the sellers' price of the orders he brought, the profit, per person / team / product / seller; a chef d'équipe his
-// gains and his team's fees only (owner's choice 1), a plain agent has « Mes gains ». The totals are the same money as
-// the Dashboard's (agency.money) and the pay the same as Paie › Mois (pay.month).
+// live. The admin's only (owner, 12 Dec 2026: « caisse only for admin and the mes gain for the others »; design 1
+// « Comme la Paie »): each person's pay cut like Paie, the sellers' price of the orders he brought, the profit, per
+// person / team / product / seller. Everyone else has « Mes gains »: his own pay, a chef what he earned from each person
+// of his team — the same numbers as his line here. The totals are the same money as the Dashboard's (agency.money) and
+// the pay the same as Paie › Mois (pay.month).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_MANAGEMENT_PLAN, NO_AGENCY_PRICES } from '@pilotix/shared';
@@ -102,18 +103,15 @@ test('caisse agence: prices − fees = profit, per seller, product, agent and te
     const sf = await rpc(chief, 'agency.caisse', { month, sellerId: store.id });
     assert.deepEqual([sf.totals.price, sf.totals.pay], [1600, 250]);
 
-    // the agency's Directeur sees the same page (owner, 12 Dec 2026: « visible only to the admin and directeur »)
+    // the Caisse is the admin's only (owner, 12 Dec 2026, 14:20: « each user see only his team or himself he can not see
+    // the benefits »): not the agency's Directeur, not a chef d'équipe — their money is in « Mes gains »
     await rpc(chief, 'users.create', { name: 'Dina', email: 'dina@example.dz', phone: '0710000005', password: PW, roles: ['agent_manager'], job: 'directeur' });
     const dina = await as(agency, 'dina@example.dz');
-    const dc = await rpc(dina, 'agency.caisse', { month });
-    assert.deepEqual([dc.view, dc.totals.price, dc.totals.pay, dc.totals.profit], ['profit', 1600, 250, 1350]);
-
-    // a chef d'équipe (owner, 12 Dec 2026: « only his profit how much he made from each person »): only what she earned
-    // herself — nothing yet (no order of her own, no Superviseur plan yet) — never a price, the profit or anyone's pay
+    await assert.rejects(rpc(dina, 'agency.caisse', { month }), /refus|Mes gains/i);
     const chef = await as(agency, 'lina@example.dz');
-    const lc = await rpc(chef, 'agency.caisse', { month });
-    assert.deepEqual([lc.view, lc.totals.total, lc.people.length], ['chef', 0, 0]);
-    assert.ok(!/"(price|profit|pay)"/.test(JSON.stringify(lc)), 'no price, no profit, nobody’s pay');
+    await assert.rejects(rpc(chef, 'agency.caisse', { month }), /refus|Mes gains/i);
+    // nothing earned from her team yet (no Superviseur plan yet)
+    assert.deepEqual((await rpc(chef, 'pay.mine', {})).team, []);
 
     // a plain agent: « Mes gains », not this page
     const me = await as(agency, 'nora@example.dz');
@@ -166,15 +164,18 @@ test('caisse agence: prices − fees = profit, per seller, product, agent and te
     // her team's result: its orders' price − everyone's pay in it
     const t4 = row(c4.teams, 'Équipe Lina');
     assert.deepEqual([t4.price, t4.pay], [row(c4.people, 'Nora').price, row(c4.people, 'Nora').pay + l4.pay]);
-    // what Lina sees: what she earned from Nora (her team), from nobody else, never Nora's own pay; her month is her line
-    // of Paie › Mois
-    const lc4 = await rpc(chef, 'agency.caisse', { month });
-    const fromNora = row(lc4.people, 'Nora');
-    assert.deepEqual([fromNora.kind, fromNora.equipe, fromNora.total, fromNora.orders, fromNora.sub], ['person', l4.equipe, l4.equipe, 1, 'Équipe Lina']);
-    assert.equal(row(lc4.people, 'Sami'), undefined);
-    assert.equal(lc4.totals.total, (await rpc(chief, 'pay.month', { month })).people.find((x: any) => x.id === lina.id).total);
-    assert.deepEqual([row(lc4.products, 'Vélo').equipe, row(lc4.sellers, 'Baby Joy').total], [l4.equipe, l4.equipe]);
-    assert.ok(!/"(price|profit|pay)"/.test(JSON.stringify(lc4)));
+    // what Lina sees in « Mes gains »: what she earned from Nora (her team), from nobody else, never Nora's own pay
+    const lm = await rpc(chef, 'pay.mine', {});
+    assert.deepEqual(lm.team, [{ agentId: nora.id, name: 'Nora', orders: 1, amount: l4.equipe, upsell: 0 }]);
+    assert.ok(!/"(price|profit)"/.test(JSON.stringify(lm.team)));
+    // one number for each person (owner, 12 Dec 2026: « what i have in caisse for someone it should be identical for his
+    // number in mes gain »): his month in « Mes gains » is his line in the Caisse and in Paie › Mois
+    const month4 = await rpc(chief, 'pay.month', { month });
+    for (const [email, id, name] of [['lina@example.dz', lina.id, 'Lina'], ['nora@example.dz', nora.id, 'Nora'], ['sami@example.dz', sami.id, 'Sami']] as const) {
+      const mine = await rpc(await as(agency, email), 'pay.mine', {});
+      assert.equal(mine.open.earned, row(c4.people, name)?.pay ?? 0, `${name}: Mes gains = Caisse`);
+      assert.equal(mine.open.earned, month4.people.find((x: any) => x.id === id)?.total ?? 0, `${name}: Mes gains = Paie › Mois`);
+    }
     // her team rows name Nora, as the agency knows her (the seller's store knows her by another id)
     const team = (await rpc(chief, 'pay.rows', { personId: lina.id, from: new Date(clock - 40 * 86_400_000).toISOString(), to: new Date(clock + 60_000).toISOString() })).filter((r: any) => r.task === 'superviseur');
     assert.ok(team.length > 0 && team.every((r: any) => r.agent === 'Nora' && r.agentId === nora.id), JSON.stringify(team.map((r: any) => [r.agent, r.agentId])));

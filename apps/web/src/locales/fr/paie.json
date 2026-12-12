@@ -61,6 +61,14 @@
     "total": "Total gagné",
     "profit": "Part du bénéfice · {{month}}"
   },
+  "team": {
+    "title": "Mon équipe · {{period}}",
+    "help": "Ce que tu as gagné sur chaque personne de ton équipe (pas leur paie).",
+    "orders_one": "{{count}} commande payée",
+    "orders_other": "{{count}} commandes payées",
+    "unknown": "Agent inconnu",
+    "total": "Total sur mon équipe"
+  },
   "payments": {
     "title": "Mes paiements",
     "pay": "Paie {{period}}",

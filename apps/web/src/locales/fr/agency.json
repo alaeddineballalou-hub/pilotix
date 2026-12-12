@@ -845,42 +845,6 @@
       "seeTeams": "Voir « Équipes »",
       "foot": "Du 1er au dernier jour du mois, heure d’Alger.",
       "footRunning": "Du 1er du mois à maintenant, heure d’Alger : les chiffres bougent jusqu’à la fin du mois."
-    },
-    "c": {
-      "kpi": {
-        "total": "Mes gains du mois",
-        "totalSub": "Voir ma paie",
-        "team": "Sur mon équipe",
-        "teamSub_one": "{{count}} commande de mon équipe",
-        "teamSub_other": "{{count}} commandes de mon équipe",
-        "own": "Mon travail",
-        "ownSub": "mes propres commandes et alertes",
-        "fixed": "Salaire",
-        "fixedSub": "une fois par mois"
-      },
-      "title": "{{m}} · ce que j’ai gagné sur chaque personne",
-      "help": "Seulement votre argent, avec les mêmes règles que votre paie : ce que vous avez gagné sur les commandes de chaque personne de votre équipe (« Son équipe »), sur vos propres commandes, et votre salaire.",
-      "tab": {
-        "people": "Personnes",
-        "products": "Produits",
-        "sellers": "Vendeurs"
-      },
-      "col": {
-        "people": "Personne",
-        "products": "Produit",
-        "sellers": "Vendeur",
-        "total": "J’ai gagné"
-      },
-      "row": {
-        "meSub": "mes propres commandes et mon salaire",
-        "unknown": "Agent inconnu",
-        "unknownSub": "une commande de mon équipe dont l’agent n’est plus connu",
-        "salaries": "Salaire",
-        "salariesProduct": "lié à aucun produit",
-        "salariesSeller": "lié à aucun vendeur"
-      },
-      "empty": "Pas encore de gains ce mois-ci.",
-      "note": "Seulement votre argent : les prix des vendeurs, le profit et la paie des autres restent à l’administrateur."
     }
   },
   "jobs": {

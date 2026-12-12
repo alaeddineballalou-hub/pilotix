@@ -934,6 +934,31 @@ export async function payAlerts(db: Db, now: number) {
   return { noPlan, notReceived };
 }
 
+/**
+ * A chef d'équipe's « Son équipe » pay of the open period, per person of his team: the same rows as his pay, so the same
+ * numbers as his line in the admin's Caisse (the owner, 12 Dec 2026: « each user see only his team or himself … the mes
+ * gain for the others »). Never a team member's own pay. A row whose agent is not known is « unknown » (agentId null).
+ */
+function teamGains(rows: PayRow[], from: string) {
+  const at = Date.parse(from);
+  const m = new Map<string, { agentId: number | null; name: string; orders: Set<string>; amount: number; upsell: number }>();
+  for (const r of rows) {
+    if (Date.parse(r.at) < at || payPartOf(r) !== 'equipe') continue;
+    const id = r.agentId ?? null;
+    const key = id === null ? 'unknown' : `p${id}`;
+    let x = m.get(key);
+    if (!x) m.set(key, (x = { agentId: id, name: id === null ? '' : (r.agent ?? ''), orders: new Set(), amount: 0, upsell: 0 }));
+    x.amount += r.amount;
+    x.upsell += r.upsell;
+    // each store numbers its own orders (as Paie); a delivery taken back is not one more order
+    if (r.kind === 'order' && r.orderId !== null) x.orders.add(`${r.store ?? ''}#${r.orderId}`);
+  }
+  return [...m.values()]
+    .map((x) => ({ agentId: x.agentId, name: x.name, orders: x.orders.size, amount: x.amount, upsell: x.upsell }))
+    .filter((x) => x.orders > 0 || x.amount !== 0)
+    .sort((a, b) => Number(a.agentId === null) - Number(b.agentId === null) || b.amount - a.amount || a.name.localeCompare(b.name));
+}
+
 /** A person's full page (Ma caisse for himself, or the owner looking at him). */
 async function personView(ctx: Ctx, personId: number) {
   const now = ctx.now();
@@ -960,6 +985,8 @@ async function personView(ctx: Ctx, personId: number) {
     payments: l.payments.slice(0, 60),
     toConfirm: l.payments.filter((p) => p.status === 'paid' || p.status === 'not_received'),
     requests,
+    /** a chef d'équipe: what he earned from each person of his team in the open period (the Caisse is the admin's only) */
+    team: teamGains(l.rows, l.open.from),
     /** the open period's orders (newest first) */
     rows: l.rows.filter((r) => Date.parse(r.at) >= Date.parse(l.open.from)).slice(0, 300),
   };

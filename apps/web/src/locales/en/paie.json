@@ -61,6 +61,14 @@
     "total": "Total earned",
     "profit": "Profit share · {{month}}"
   },
+  "team": {
+    "title": "My team · {{period}}",
+    "help": "What you earned on each person of your team (not their pay).",
+    "orders_one": "{{count}} paid order",
+    "orders_other": "{{count}} paid orders",
+    "unknown": "Unknown agent",
+    "total": "Total on my team"
+  },
   "payments": {
     "title": "My payments",
     "pay": "Pay {{period}}",

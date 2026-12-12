@@ -55,6 +55,7 @@ function MaPaie({ gains = false }: { gains?: boolean }) {
             <Summary d={d} />
             <div className="pp-cols">
               <div className="pp-col">
+                {d.team.length > 0 && <TeamCard d={d} />}
                 <Orders d={d} />
                 <section className="pp-card">
                   <div className="pp-head">
@@ -205,6 +206,42 @@ export function ReadyLine({ d }: { d: PayMine }) {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * A chef d'équipe: what he earned from each person of his team in the open period — the same numbers as his line in the
+ * admin's Caisse, never a team member's own pay (the owner, 12 Dec 2026: « each user see only his team or himself »).
+ */
+export function TeamCard({ d }: { d: PayMine }) {
+  const { t } = useTranslation();
+  const total = d.team.reduce((s, x) => s + x.amount, 0);
+  return (
+    <section className="pp-card">
+      <div className="pp-head">
+        <div>
+          <h2>{t('paie.team.title', { period: period(d.open.from, d.open.to) })}</h2>
+          <p className="pp-muted">{t('paie.team.help')}</p>
+        </div>
+      </div>
+      <ul className="pp-rows">
+        {d.team.map((x) => (
+          <li key={x.agentId ?? 'unknown'}>
+            <div className="pp-grow">
+              <b>{x.agentId === null ? t('paie.team.unknown') : x.name}</b>
+              <small>{t('paie.team.orders', { count: x.orders })}</small>
+            </div>
+            <span className="pp-amtc">
+              {x.amount < 0 ? <b className="ltr pp-amt minus">−{da(-x.amount)}</b> : <b className="ltr pp-amt">+{da(x.amount)}</b>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="pp-foot">
+        <span className="pp-muted">{t('paie.team.total')}</span>
+        <b className="ltr">{da(total)}</b>
+      </div>
+    </section>
   );
 }
 

@@ -845,42 +845,6 @@
       "seeTeams": "See « Teams »",
       "foot": "From the 1st to the last day of the month, Algiers time.",
       "footRunning": "From the 1st of the month until now, Algiers time: the figures move until the month ends."
-    },
-    "c": {
-      "kpi": {
-        "total": "My earnings this month",
-        "totalSub": "See my pay",
-        "team": "From my team",
-        "teamSub_one": "{{count}} order from my team",
-        "teamSub_other": "{{count}} orders from my team",
-        "own": "My own work",
-        "ownSub": "my own orders and alerts",
-        "fixed": "Salary",
-        "fixedSub": "once a month"
-      },
-      "title": "{{m}} · what I earned from each person",
-      "help": "Only your money, with the same rules as your pay: what you earned on the orders of each person in your team (« Team »), on your own orders, and your salary.",
-      "tab": {
-        "people": "People",
-        "products": "Products",
-        "sellers": "Sellers"
-      },
-      "col": {
-        "people": "Person",
-        "products": "Product",
-        "sellers": "Seller",
-        "total": "I earned"
-      },
-      "row": {
-        "meSub": "my own orders and my salary",
-        "unknown": "Unknown agent",
-        "unknownSub": "an order of my team whose agent is no longer known",
-        "salaries": "Salary",
-        "salariesProduct": "tied to no product",
-        "salariesSeller": "tied to no seller"
-      },
-      "empty": "No earnings yet this month.",
-      "note": "Only your money: seller prices, the profit and other people’s pay stay with the admin."
     }
   },
   "jobs": {

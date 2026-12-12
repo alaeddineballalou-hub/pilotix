@@ -4,21 +4,17 @@
 //     What no order carries (monthly fixed amount, bonuses) is « Fixe vendeurs ».
 //   - Fees: the agents' pay (pay.ts › payRows, the same rows as « Mes gains » and Équipe › Paie). Fixed salaries belong
 //     to no order: « Salaires fixes ».
-//   - Who sees what:
-//     · the admin and the agency's Directeur (the owner, 12 Dec 2026, design 1 « Comme la Paie »: « visible only to the
-//       admin and directeur »): Paie's table — each person's pay cut by job — plus what the sellers pay for the orders
-//       he brought, the profit and the margin; per person, team, product or seller (`agencyProfit`);
-//     · a chef d'équipe (the owner, 12 Dec 2026: « next we do same for agent manager he see this view but only his profit
-//       how much he made from each person », replacing his 7 Dec choice of his gains and his team's fees): the same
-//       table, his own money only — what he earned from each person of his team (« Son équipe »), from his own work, his
-//       salary; never a seller's price, the profit or someone else's pay (`chefGains`);
-//     · a plain agent has « Mes gains » (pay.mine), not this page.
+//   - Who sees it: the agency's admin only (the owner, 12 Dec 2026: « each user see only his team or himself he can not
+//     see the benefits or anything else he only see what is related to him after that do caisse only for admin and the
+//     mes gain for the others »): Paie's table — each person's pay cut by job — plus what the sellers pay for the orders
+//     he brought, the profit and the margin; per person, team, product or seller (`agencyProfit`). Everyone else has
+//     « Mes gains » (pay.mine): his own pay only, and a chef what he earned from each person of his team (pay.ts ›
+//     teamGains) — the same rows, so the same numbers as his line here.
 import { z } from 'zod';
 import { num } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { agencyOrderPrices, monthNow } from './agencies';
-import { jobOf, jobSetup } from './agencyjobs';
 import { PAY_PARTS, payPartOf, payRows, paySpace, termsOf, type PayPart } from './pay';
 
 const Id = z.number().int().positive();
@@ -51,13 +47,7 @@ async function sellersOf(ctx: Ctx) {
   return { stores, idByName, choices: [...stores.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
-/** May this person see the agency's prices and profit: its admin, or its Directeur (Équipe › Rôles). */
-async function seesProfit(ctx: Ctx): Promise<boolean> {
-  if (ctx.session.isAdmin) return true;
-  return jobOf(await jobSetup(ctx.db), ctx.session.profile.id, ctx.session.roles) === 'directeur';
-}
-
-// ---------------------------------------------------------------- the admin and the Directeur: design 1 « Comme la Paie »
+// ---------------------------------------------------------------- the admin: design 1 « Comme la Paie »
 
 /**
  * One line of the table: what it cost (the pay, in Paie's columns) and what it brought (the sellers' price).
@@ -261,134 +251,16 @@ async function agencyProfit(ctx: Ctx, i: In) {
   };
 }
 
-// ---------------------------------------------------------------- a chef d'équipe: what he earned, from each person
-
-/**
- * One line of a chef's table: his own money only, in Paie's columns. `kind`: what he earned from one person of his team
- * (« person »: his « Son équipe » on that agent's orders), from his own work and his salary (« me »), from a product or
- * a seller — or what belongs to none of them, so that every tab adds up to his month: a team row whose agent is not
- * known (« unknown »), his salary (« salaries », no product, no seller).
- */
-export interface ChefLine extends Record<PayPart, number> {
-  key: string;
-  kind: 'me' | 'person' | 'unknown' | 'product' | 'seller' | 'salaries';
-  name: string;
-  /** a person: his team; a product: its seller */
-  sub: string | null;
-  /** the orders that paid him here, each once (as Paie) */
-  orders: number;
-  /** the pay of the upsells, inside `total` */
-  upsell: number;
-  total: number;
-}
-
-async function chefGains(ctx: Ctx, i: In) {
-  const me = ctx.session.profile.id;
-  const now = ctx.now();
-  const seller = typeof ctx.seller === 'number' ? ctx.seller : (i.sellerId ?? null);
-  const { from, to } = monthSpan(i.month, now);
-  // a person's team, as Paie says it: the one he leads, else the one he is in
-  const teams = await getSetting(ctx.db, 'teams');
-  const teamOf = new Map<number, string>();
-  for (const x of teams) if (x.managerId !== null && !teamOf.has(x.managerId)) teamOf.set(x.managerId, x.name);
-  for (const x of teams) for (const a of x.agentIds) if (!teamOf.has(a)) teamOf.set(a, x.name);
-  const { stores, idByName, choices } = await sellersOf(ctx);
-  const names = new Map<number, string>((await ctx.db.query('SELECT id, name FROM profiles WHERE agency_id IS NULL')).map((r: any) => [num(r.id), String(r.name)]));
-
-  // his own pay only, row by row (the same rows as his Paie and « Mes gains »)
-  const terms = (await termsOf(ctx.db, [me])).get(me) ?? [];
-  const rows = terms.length && to > from ? await payRows(ctx.db, me, terms, from, to, { now }) : [];
-  type Bit = { part: PayPart; storeId: number | null; product: string | null; agentId: number | null; order: string | null; amount: number; upsell: number };
-  const bits: Bit[] = [];
-  for (const r of rows) {
-    const part = payPartOf(r);
-    // a salary or a Directeur's share: monthly, of no order and no seller
-    const monthly = part === 'salaire' || part === 'part';
-    const storeId = monthly || !r.store ? null : (idByName.get(r.store) ?? null);
-    if (seller !== null && storeId !== seller) continue;
-    bits.push({
-      part,
-      storeId,
-      product: monthly ? null : r.product || '?',
-      agentId: part === 'equipe' ? (r.agentId ?? null) : null,
-      // each store numbers its own orders (as Paie); a delivery taken back is not one more order
-      order: r.kind === 'order' && r.orderId !== null ? `${r.store ?? ''}#${r.orderId}` : null,
-      amount: r.amount,
-      upsell: monthly ? 0 : r.upsell,
-    });
-  }
-
-  type Head = Pick<ChefLine, 'kind' | 'name' | 'sub'>;
-  const blank = (key: string, h: Head): ChefLine => ({ key, ...h, orders: 0, confirmation: 0, equipe: 0, suivi: 0, autres: 0, salaire: 0, part: 0, upsell: 0, total: 0 });
-  const FIRST = new Set<ChefLine['kind']>(['me']);
-  const LAST = new Set<ChefLine['kind']>(['unknown', 'salaries']);
-  const group = (keyOf: (b: Bit) => string, head: (key: string, b: Bit) => Head): ChefLine[] => {
-    const m = new Map<string, { g: ChefLine; set: Set<string> }>();
-    for (const b of bits) {
-      const k = keyOf(b);
-      let x = m.get(k);
-      if (!x) m.set(k, (x = { g: blank(k, head(k, b)), set: new Set() }));
-      x.g[b.part] += b.amount;
-      x.g.total += b.amount;
-      x.g.upsell += b.upsell;
-      if (b.order) x.set.add(b.order);
-    }
-    const rank = (g: ChefLine) => (FIRST.has(g.kind) ? 0 : LAST.has(g.kind) ? 2 : 1);
-    return [...m.values()]
-      .map(({ g, set }) => ({ ...g, orders: set.size }))
-      .filter((g) => g.orders > 0 || PAY_PARTS.some((k) => g[k] !== 0))
-      .sort((a, b) => rank(a) - rank(b) || b.total - a.total || a.name.localeCompare(b.name));
-  };
-  const other = (k: string): Head => ({ kind: k as ChefLine['kind'], name: '', sub: null });
-
-  const total = blank('all', { kind: 'me', name: '', sub: null });
-  const all = new Set<string>();
-  for (const b of bits) {
-    total[b.part] += b.amount;
-    total.total += b.amount;
-    total.upsell += b.upsell;
-    if (b.order) all.add(b.order);
-  }
-  total.orders = all.size;
-
-  return {
-    view: 'chef' as const,
-    month: i.month,
-    current: monthNow(now),
-    sellerLocked: typeof ctx.seller === 'number',
-    totals: total,
-    people: group(
-      (b) => (b.part !== 'equipe' ? 'me' : b.agentId !== null ? `p${b.agentId}` : 'unknown'),
-      (k, b) =>
-        k === 'me'
-          ? { kind: 'me', name: names.get(me) ?? ctx.session.profile.name, sub: null }
-          : b.agentId !== null
-            ? { kind: 'person', name: names.get(b.agentId) ?? '?', sub: teamOf.get(b.agentId) ?? null }
-            : other('unknown'),
-    ),
-    products: group(
-      (b) => (b.product !== null ? `${b.storeId ?? 0}:${b.product}` : 'salaries'),
-      (k, b) => (b.product !== null ? { kind: 'product', name: b.product, sub: b.storeId !== null ? (stores.get(b.storeId) ?? null) : null } : other(k)),
-    ),
-    sellers: group(
-      (b) => (b.product === null ? 'salaries' : b.storeId !== null ? `s${b.storeId}` : 's0'),
-      (k, b) => (k === 'salaries' ? other(k) : { kind: 'seller', name: b.storeId !== null ? (stores.get(b.storeId) ?? '?') : '?', sub: null }),
-    ),
-    choices: { sellers: choices },
-  };
-}
-
 export async function agencyCaisse(ctx: Ctx, i: In) {
   if (!ctx.t || ctx.shop?.kind !== 'agency') throw forbidden('Réservé aux agences de confirmation');
-  const profit = await seesProfit(ctx);
-  if (!profit && !ctx.session.roles.includes('agent_manager')) throw forbidden('Votre caisse est dans « Mes gains »');
+  // the admin only (the owner, 12 Dec 2026: « caisse only for admin and the mes gain for the others »)
+  if (!ctx.session.isAdmin) throw forbidden('Votre caisse est dans « Mes gains »');
   if (i.month > monthNow(ctx.now())) throw bad('Ce mois n’est pas encore commencé');
   paySpace(ctx);
-  return profit ? await agencyProfit(ctx, i) : await chefGains(ctx, i);
+  return agencyProfit(ctx, i);
 }
 
 export const agencyCaisseProcs = {
-  /** Caisse agence: the admin's and the Directeur's money (each one's pay, the sellers' price, the profit), or what a
-   *  chef d'équipe earned, from each person of his team; per person, team, product and seller. */
-  'agency.caisse': proc(['agent_manager'], CaisseIn, agencyCaisse),
+  /** Caisse agence, the admin's: each one's pay, the sellers' price, the profit; per person, team, product and seller. */
+  'agency.caisse': proc([], CaisseIn, agencyCaisse),
 };

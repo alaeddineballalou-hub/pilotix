@@ -232,10 +232,12 @@ export const AGENCY_NAV: NavItem[] = [
   { id: 'suivi', icon: 'route', roles: ['suivi', 'confirmation', 'agent_manager'], subs: ['enlivraison', 'alertes', 'traites', 'bloques', 'livres', 'annules'], hidden: true },
   { id: 'sav', icon: 'headset', roles: ['sav', 'agent_manager'], subs: ['tickets', 'attente', 'depot', 'livraison', 'livres', 'annules', 'satisfaction', 'termines'] },
   { id: 'produits', icon: 'layers', roles: ['confirmation', 'suivi', 'agent_manager'], subs: ['produits', 'stock'] },
-  // « Mes gains »: what the agency owes me (my orders in every seller's store), my plans, my acomptes
+  // « Mes gains »: what the agency owes me (my orders in every seller's store), my plans, my acomptes; a chef also what he
+  // earned from each person of his team — never anyone else's pay, never the profit
   { id: 'gains', icon: 'wallet', roles: ['confirmation', 'suivi', 'agent_manager'], onlyIf: (_r, admin) => !admin },
-  // « Caisse » (owner, 7 Dec 2026): the admin: prices − fees = profit, live; a chef d'équipe: his team's fees
-  { id: 'caisse', icon: 'coins', roles: ['agent_manager'] },
+  // « Caisse »: prices − fees = profit, live — the admin's only (owner, 12 Dec 2026: « caisse only for admin and the mes
+  // gain for the others »)
+  { id: 'caisse', icon: 'coins', roles: [] },
   // « Paie et tarifs » (owner, 7 Dec 2026: « all in one place »): fee templates, who is on which and paying, the sellers'
   // prices; the admin and the people he chose
   { id: 'paie', icon: 'wallet', roles: [], payBoss: true },
