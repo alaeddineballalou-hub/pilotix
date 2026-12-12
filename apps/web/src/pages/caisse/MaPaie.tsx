@@ -103,7 +103,8 @@ function MaPaie({ gains = false }: { gains?: boolean }) {
           <NoPlan />
         ))}
       {tab === 'cash' && <MyCash />}
-      {tab !== 'cash' && hasPlan && d.acompte.why !== 'off' && (
+      {/* (not under the payslip: its own buttons are there — print, the orders) */}
+      {tab !== 'cash' && tab !== 'slip' && hasPlan && d.acompte.why !== 'off' && (
         <div className="pp-bar">
           <button type="button" className="btn primary big" disabled={!canAsk} onClick={() => setAsk(true)}>
             <Icon name="coins" /> {t('paie.acompte.ask')}
