@@ -167,6 +167,30 @@
     "sentAt": "Résultat envoyé à votre responsable · {{when}}",
     "sending": "Envoi du résultat à votre responsable…",
     "notSent": "Résultat pas envoyé. Vérifiez internet.",
-    "resend": "Renvoyer"
+    "resend": "Renvoyer",
+    "robot": {
+      "t": "Robot Pilotix",
+      "d": "Juste après chaque appel avec un client, le robot ouvre l’app Téléphone, appuie sur « Partager » sous l’enregistrement et le donne à Pilotix (2 à 3 secondes à l’écran). Il ne lit rien d’autre et n’appelle jamais.",
+      "how": "Dans la liste d’Android, touchez « Pilotix — envoi des appels », puis activez-le.",
+      "on": "Allumer le robot",
+      "appInfo": "Infos de l’app",
+      "restricted": "Android dit « Paramètre restreint » ? Ouvrez « Infos de l’app », touchez ⋮ en haut, puis « Autoriser les paramètres restreints », et rallumez le robot.",
+      "ready": "Le robot est allumé.",
+      "update": "Mettez l’app Pilotix à jour (« Nouvelle version de l’app ») : la nouvelle a le robot Pilotix, qui prend ces enregistrements.",
+      "auto": "Dans l’app Téléphone : Paramètres › Enregistrement des appels. Activez l’enregistrement automatique des numéros qui ne sont pas dans vos contacts (vos clients).",
+      "test": "Appelez un collègue au moins 10 secondes (un numéro qui n’est pas dans vos contacts, ou touchez « Enregistrer » pendant l’appel), raccrochez, revenez ici, puis « Vérifier » : le robot ouvre l’app Téléphone quelques secondes.",
+      "stop": "Le robot s’est arrêté : {{step}}",
+      "copy": "Copier le rapport pour Claude",
+      "copied": "Rapport copié",
+      "step": {
+        "open": "ouvrir l’app Téléphone",
+        "list": "trouver l’appel",
+        "share": "« Partager »",
+        "chooser": "choisir Pilotix",
+        "receive": "recevoir l’enregistrement",
+        "start": "démarrer",
+        "app": "l’app Pilotix"
+      }
+    }
   }
 }

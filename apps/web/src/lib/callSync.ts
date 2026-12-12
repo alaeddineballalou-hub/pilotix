@@ -10,10 +10,13 @@
 //     part, finish). A call whose recorder made no file after 15 minutes is left.
 // What was sent is kept in this phone (per space and person), so nothing goes twice; the server answers the same call
 // again with what it has (a cut in the middle goes on where it stopped). Mon profil › Appels shows how it went.
-import { CALLREC, callExtOf, type CallRecStart } from '@pilotix/shared';
+// A phone whose calling app is Google's « Téléphone » (its recordings locked in that app): the Pilotix robot (12 Dec
+// 2026, mobile/…/CallRobot.java) fetches the newest client call's recording a few seconds after it ends, when its test
+// passed on this phone; then it goes like any other.
+import { CALLREC, callExtOf, GOOGLE_DIALER, type CallRecStart } from '@pilotix/shared';
 import { useSyncExternalStore } from 'react';
-import { ApiError, rpc } from './backend';
-import { canSync, countCalls, pendingCalls, readRec, type PendingCall } from './callRec';
+import { ApiError, rpc, sendClientReport } from './backend';
+import { canSync, countCalls, forgetRec, pendingCalls, phoneFacts, readRec, robotFetch, type PendingCall, type RobotAnswer } from './callRec';
 import { store } from './store';
 import { whenApp } from './appBridge';
 
@@ -29,6 +32,12 @@ const CLIENTS_MS = 10 * 60_000;
  *  are asked for next, up to this many times a round (12 Dec 2026: they waited a day or two before) */
 const PAGE_CALLS = 300;
 const PAGES = 10;
+/** the robot: a few seconds after the call (Google's app finishes its file), within 10 minutes, twice at most */
+const ROBOT_SETTLE_MS = 3000;
+const ROBOT_MAX_MS = 10 * 60_000;
+const ROBOT_TRIES = 2;
+/** what only waits (a call going on, the screen off or locked, the robot busy): tried again, not counted */
+const ROBOT_WAIT = new Set(['in-call', 'screen-off', 'locked', 'busy']);
 
 interface Kept {
   /** the calls handled (their start), with when */
@@ -36,6 +45,8 @@ interface Kept {
   tries: Record<string, number>;
   /** the times the server could not take a call (an outage counts too): only to try it after the others */
   waits?: Record<string, number>;
+  /** the robot's tries per call */
+  robot?: Record<string, number>;
   /** sent today (the phone's day) */
   day: string;
   sent: number;
@@ -48,6 +59,8 @@ export interface SyncStatus {
   /** the last round (ms), and its error when it failed */
   at: number | null;
   error: string | null;
+  /** the robot's last stop: its step, why, when, and what the screen showed (every digit hidden), to copy for Claude */
+  robot?: { at: number; step: string; reason: string; dump: string | null } | null;
 }
 
 let status: SyncStatus = { state: 'idle', sent: 0, at: null, error: null };
@@ -79,6 +92,21 @@ const load = (key: string): Kept => {
 
 let key = '';
 let busy = false;
+/** a round soon (the robot waits a few seconds after a call) */
+let soon = 0;
+const again = (ms: number) => {
+  if (soon) return;
+  soon = window.setTimeout(
+    () => {
+      soon = 0;
+      if (busy) again(1000);
+      else void round().catch(() => {});
+    },
+    Math.max(500, ms + 300),
+  );
+};
+/** the robot's stops told to the Doctor: once an hour at most */
+let robotToldAt = 0;
 /** since: from when (Pilotix's clock) · skew: how far the phone's clock is from Pilotix's (ms, Pilotix's minus the phone's) */
 let clients: { at: number; on: boolean; since: number; phones: string[]; skew: number } | null = null;
 
@@ -144,6 +172,14 @@ async function round(): Promise<void> {
       start = got[got.length - 1].at + 1;
     }
     const skew = clients.skew;
+    // the robot (a Google « Téléphone » phone, its test passed): asked once a round, only when a call has no recording
+    let robot: boolean | null = null;
+    const robotOn = async () =>
+      (robot ??= await phoneFacts()
+        .then((f) => f.dialer === GOOGLE_DIALER && f.robot === true && f.robotTested === true)
+        .catch(() => false));
+    const newest = calls.reduce<PendingCall | null>((a, c) => (!a || c.at > a.at ? c : a), null);
+    const robotTries = (kept.robot ??= {});
     let error: string | null = null;
     let serverFails = 0;
     let went = 0;
@@ -156,7 +192,20 @@ async function round(): Promise<void> {
       const id = String(c.at);
       if (kept.done[id]) continue;
       const ended = c.at + c.seconds * 1000;
-      if (now - ended < SETTLE_MS) continue;
+      // the newest client call, no recording: the robot fetches it from Google's « Téléphone » (it takes the screen 3 s)
+      if (!c.rec && c === newest && (robotTries[id] ?? 0) < ROBOT_TRIES && now - ended <= ROBOT_MAX_MS && (await robotOn())) {
+        if (now - ended < ROBOT_SETTLE_MS) {
+          again(ROBOT_SETTLE_MS - (now - ended));
+          continue;
+        }
+        robotTries[id] = (robotTries[id] ?? 0) + 1;
+        const r: RobotAnswer = await robotFetch(c).catch((e: unknown) => ({ step: 'app', reason: e instanceof Error ? e.message : String(e) }));
+        if (r.ok) c.rec = { id: r.id, bytes: r.bytes, ext: r.ext, seconds: r.seconds };
+        else if (r.step === 'start' && ROBOT_WAIT.has(r.reason)) robotTries[id]--;
+        else robotStopped(r);
+      }
+      // the robot's file is whole at once; the phone's recorder may still be writing for a few seconds
+      if (!(c.rec && c.rec.id < 0) && now - ended < SETTLE_MS) continue;
       if (!c.rec) {
         if (now - ended > NO_REC_MS) kept.done[id] = now;
         continue;
@@ -164,12 +213,15 @@ async function round(): Promise<void> {
       // longer than Pilotix keeps (40 MB, about an hour): left
       if (c.rec.bytes > CALLREC.maxBytes) {
         kept.done[id] = now;
+        if (c.rec.id < 0) void forgetRec(c.rec.id).catch(() => {});
         continue;
       }
       try {
         const r = await send(c, skew);
         // kept by Pilotix, or left by it for good (not my client, before it was turned on…): never sent again
         if (r.done || r.skip) kept.done[id] = now;
+        // the robot's copy leaves the phone once Pilotix has it
+        if ((r.done || r.skip) && c.rec.id < 0) void forgetRec(c.rec.id).catch(() => {});
         if (r.done && !r.skip) kept.sent++;
         went++;
       } catch (e) {
@@ -195,7 +247,7 @@ async function round(): Promise<void> {
         if (kept.tries[id] >= TRIES.server) kept.done[id] = now;
       }
     // forget what is older than the calls looked at
-    for (const m of [kept.done, kept.tries, waits]) for (const at of Object.keys(m)) if (Number(at) < from - 86_400_000) delete m[at];
+    for (const m of [kept.done, kept.tries, waits, robotTries]) for (const at of Object.keys(m)) if (Number(at) < from - 86_400_000) delete m[at];
     if (key === k) store.set(k, JSON.stringify(kept));
     tell({ state: 'on', sent: kept.sent, at: now, error });
   } catch (e) {
@@ -203,6 +255,18 @@ async function round(): Promise<void> {
   } finally {
     busy = false;
   }
+}
+
+/**
+ * The robot stopped on a call: Mon profil › Appels shows where (with what the screen showed, to copy for Claude), and
+ * the Doctor hears it once an hour at most (a changed Google app stops it on every call).
+ */
+function robotStopped(r: { step: string; reason: string; dump?: string }) {
+  const now = Date.now();
+  tell({ robot: { at: now, step: r.step, reason: r.reason, dump: r.dump ?? null } });
+  if (now - robotToldAt < 3_600_000) return;
+  robotToldAt = now;
+  void sendClientReport([{ kind: 'error', page: 'app-native', message: `Robot Pilotix : arrêté à « ${r.step} » (${r.reason})`.slice(0, 300), device: 'phone', copy: 'app' }]).catch(() => {});
 }
 
 /**

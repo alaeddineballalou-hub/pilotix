@@ -38,6 +38,15 @@ export interface PhoneFacts {
   call?: { at: number; seconds: number; out: boolean } | null;
   /** the recording made around that call: its folder, kind (m4a…), length, size, and whether Pilotix could open it */
   recording?: { folder?: string | null; ext?: string | null; seconds?: number | null; bytes?: number | null; readable: boolean } | null;
+  /**
+   * The Pilotix robot (12 Dec 2026, mobile/…/CallRobot.java), for a phone whose calling app is Google's: on (turned on
+   * in Android's accessibility settings and running) · its test passed on this phone · where its test stopped, and what
+   * the screen showed then (every digit hidden). Absent: an app made before the robot.
+   */
+  robot?: boolean;
+  robotTested?: boolean;
+  robotFail?: { step: string; reason: string } | null;
+  robotDump?: string | null;
 }
 
 /** What is still to do before the check can say anything: allow the calls, allow the audio files, make a test call. */
@@ -47,13 +56,14 @@ export type PhoneVerdict = { status: PhoneCheckStatus; reason: PhoneCheckReason 
 
 /**
  * The check's answer from the app's facts: a result to save (ok / blocked and why), or what is still missing. A phone
- * whose calling app is Google's is blocked at once (its recordings are never reachable, no test call needed).
+ * whose calling app is Google's is blocked at once (its recordings are never reachable, no test call needed), unless
+ * the Pilotix robot is on: then its test call says (the robot's recording: ok).
  */
 export function phoneVerdict(f: PhoneFacts): PhoneVerdict {
   if (f.calls !== 'granted') return { missing: 'calls' };
   if (f.audio !== 'granted') return { missing: 'audio' };
   if (f.recording) return f.recording.readable ? { status: 'ok', reason: null } : { status: 'blocked', reason: 'unreadable' };
-  if (f.dialer === GOOGLE_DIALER) return { status: 'blocked', reason: 'google_dialer' };
+  if (f.dialer === GOOGLE_DIALER && f.robot !== true) return { status: 'blocked', reason: 'google_dialer' };
   if (!f.call) return { missing: 'call' };
   return { status: 'blocked', reason: 'no_recording' };
 }

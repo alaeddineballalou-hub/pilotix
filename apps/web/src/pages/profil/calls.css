@@ -30,3 +30,15 @@
 .px-cr-sync-h { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .px-cr-sync-h .bji { width: 16px; height: 16px; color: var(--c-accent, #F7A823); }
 .px-cr-sync p { margin: 0; }
+
+/* where the Pilotix robot stopped, and its report to copy (Calls.tsx › RobotStop) */
+.px-cr-robot-stop {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  margin-top: 8px;
+}
+.px-cr-robot-stop p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

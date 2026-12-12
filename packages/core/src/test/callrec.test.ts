@@ -43,6 +43,12 @@ test('the check: what is missing first, then the result (Google’s app blocked 
   assert.deepEqual(phoneVerdict({ ...allowed, call: c, recording: { readable: true, folder: 'Recordings/Call/' } }), { status: 'ok', reason: null });
   // a recording found is the proof, whatever the calling app
   assert.deepEqual(phoneVerdict({ ...allowed, dialer: GOOGLE_DIALER, call: c, recording: { readable: true } }), { status: 'ok', reason: null });
+  // the Pilotix robot on (12 Dec 2026): Google's app no longer blocks at once — its test call says
+  assert.deepEqual(phoneVerdict({ ...allowed, dialer: GOOGLE_DIALER, robot: true }), { missing: 'call' });
+  assert.deepEqual(phoneVerdict({ ...allowed, dialer: GOOGLE_DIALER, robot: true, call: c }), { status: 'blocked', reason: 'no_recording' });
+  assert.deepEqual(phoneVerdict({ ...allowed, dialer: GOOGLE_DIALER, robot: true, call: c, recording: { readable: true, folder: 'Pilotix robot' } }), { status: 'ok', reason: null });
+  // the robot off (or an app made before it): blocked at once, as before
+  assert.deepEqual(phoneVerdict({ ...allowed, dialer: GOOGLE_DIALER, robot: false, call: c }), { status: 'blocked', reason: 'google_dialer' });
 });
 
 test('the administrator sees everyone who calls, the problems first; never the depot, the livreurs, the marketer or the owners', async () => {

@@ -28,8 +28,12 @@ export function checkPlace(): CheckPlace {
 export const phoneFacts = () => native<PhoneFacts>('facts');
 /** Asks the person for the calls list and the audio files (Android's two questions), then the same facts. */
 export const askPhone = () => native<PhoneFacts>('ask');
-/** The whole check: the facts, the last answered call of the day and the recording made around it. */
-export const checkPhone = () => native<PhoneFacts>('check');
+/**
+ * The whole check: the facts, the last answered call of the day and the recording made around it. `robot`: a phone
+ * whose calling app is Google's, with the Pilotix robot on — the robot fetches the test call's recording (it takes the
+ * screen a few seconds; the file is measured, never kept).
+ */
+export const checkPhone = (robot = false) => native<PhoneFacts>('check', { robot });
 /** The Pilotix app's page in Android's settings (its permissions), after a « Don't allow » that Android remembers. */
 export const openPhoneSettings = () => native<void>('openSettings');
 
@@ -66,3 +70,15 @@ export const countCalls = (since: number, minSeconds: number) => native<{ count:
 export const pendingCalls = (since: number, numbers: string[], minSeconds: number) => native<{ calls: PendingCall[] }>('pending', { since, numbers, minSeconds });
 /** A piece of one of those recordings, base64 (`bytes`: how many it holds; fewer at the file's end). */
 export const readRec = (id: number, offset: number, length: number) => native<{ data: string; bytes: number }>('read', { id, offset, length });
+
+// ---------------------------------------------------------------- the Pilotix robot (mobile/…/CallRobot.java)
+/** How the robot's fetch ended: its file (a negative id, for readRec) or where it stopped and what the screen showed. */
+export type RobotAnswer =
+  | { ok: true; id: number; bytes: number; ext?: string; seconds?: number }
+  | { ok?: false; step: string; reason: string; dump?: string };
+/** Android's accessibility settings: « Pilotix — envoi des appels » to turn on. */
+export const openRobotSettings = () => native<void>('openRobotSettings');
+/** The robot takes this client call's recording from Google's « Téléphone » (it must be the newest call of the list). */
+export const robotFetch = (c: { at: number; phone: string }) => native<RobotAnswer>('robot', { at: c.at, phone: c.phone });
+/** A robot's file, once Pilotix has it: dropped from the phone (only the robot's own files, negative ids). */
+export const forgetRec = (id: number) => native<void>('forget', { id });

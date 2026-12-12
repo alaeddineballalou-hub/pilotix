@@ -6,7 +6,7 @@
 import { GOOGLE_DIALER, phoneVerdict, type PhoneCheckReason, type PhoneCheckStatus, type PhoneFacts } from '@pilotix/shared';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { askPhone, canSync, checkPhone, checkPlace, iosVersion, openPhoneSettings, phoneFacts, phoneLabel } from '../../lib/callRec';
+import { askPhone, canSync, checkPhone, checkPlace, iosVersion, openPhoneSettings, openRobotSettings, phoneFacts, phoneLabel } from '../../lib/callRec';
 import { syncNow, useCallSync } from '../../lib/callSync';
 import { appBridgeKnown, useAppBridge } from '../../lib/appBridge';
 import { when as whenOf } from '../../lib/format';
@@ -62,6 +62,34 @@ function Step({ n, done, title, children }: { n: number; done: boolean; title: s
 }
 
 /**
+ * Where the Pilotix robot stopped (mobile/…/CallRobot.java): its step in words, why, and « Copier le rapport » — what
+ * the screen showed (every digit hidden), to paste to Claude, who fixes the robot when Google changes its app.
+ */
+function RobotStop({ stop }: { stop: { step: string; reason: string; dump?: string | null; at?: number } }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  const copy = () =>
+    void navigator.clipboard
+      ?.writeText(`Robot Pilotix — étape ${stop.step} (${stop.reason})\n${stop.dump ?? ''}`)
+      .then(() => setCopied(true))
+      .catch(() => setCopied(false));
+  return (
+    <div className="px-cr-robot-stop">
+      <p className="px-cr-warn small">
+        {t('profil.rec.robot.stop', { step: t(`profil.rec.robot.step.${stop.step}`, { defaultValue: stop.step }) })}
+        {stop.at ? ` · ${whenOf(new Date(stop.at).toISOString())}` : ''}
+      </p>
+      <p className="muted small">{stop.reason}</p>
+      {stop.dump && (
+        <button type="button" className="btn small" onClick={copy}>
+          {copied ? t('profil.rec.robot.copied') : t('profil.rec.robot.copy')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
  * Step 2: how the sending of this phone's recordings goes (lib/callSync): off (the administrator did not turn it on),
  * on (how many went today, the last round, its error), or what is missing first (the app to update, the permissions).
  */
@@ -97,6 +125,7 @@ function SyncBox({ allowed }: { allowed: boolean }) {
           </p>
           {s.at && <p className="muted small">{t('callrec.sync.last', { when: whenOf(new Date(s.at).toISOString()) })}</p>}
           {s.error && <p className="px-cr-warn small">{t('callrec.sync.err', { msg: s.error })}</p>}
+          {s.robot && <RobotStop stop={s.robot} />}
           <div className="row">
             <button type="button" className="btn small" disabled={busy} onClick={() => void now()}>
               {t('callrec.sync.now')}
@@ -121,6 +150,8 @@ export function Calls() {
   const [fresh, setFresh] = useState<Result | null>(null);
   const [missing, setMissing] = useState<'call' | null>(null);
   const [broken, setBroken] = useState(false);
+  /** the robot's test stopped (a Google « Téléphone » phone): where, why, what the screen showed */
+  const [robotStop, setRobotStop] = useState<{ step: string; reason: string; dump?: string | null } | null>(null);
 
   // in the app: what the phone allows, at once and each time the person comes back (from the phone's settings or a call)
   useEffect(() => {
@@ -198,9 +229,16 @@ export function Calls() {
   const verify = async () => {
     setBusy('check');
     setMissing(null);
+    setRobotStop(null);
     try {
-      const f = await checkPhone();
+      // a Google « Téléphone » phone with the robot on: the robot fetches the test call's recording (a few seconds)
+      const f = await checkPhone(facts?.dialer === GOOGLE_DIALER && facts.robot === true);
       setFacts(f);
+      // the robot stopped: not a result for the managers (it may be the robot's own problem) — where, to try again
+      if (f.robotFail && !f.recording) {
+        setRobotStop({ ...f.robotFail, dump: f.robotDump ?? null });
+        return;
+      }
       const v = phoneVerdict(f);
       if ('missing' in v) {
         if (v.missing === 'call') setMissing('call');
@@ -242,6 +280,8 @@ export function Calls() {
   const allowed = facts.calls === 'granted' && facts.audio === 'granted';
   const denied = facts.calls === 'denied' || facts.audio === 'denied';
   const google = facts.dialer === GOOGLE_DIALER;
+  /** the app has the Pilotix robot (made after 12 Dec 2026): its facts say whether it is on */
+  const robotApp = typeof facts.robot === 'boolean';
   const result = fresh;
 
   return (
@@ -269,15 +309,43 @@ export function Calls() {
           )}
         </Step>
         <Step n={2} done={result?.status === 'ok'} title={t('profil.rec.s2.t')}>
-          {google ? (
-            <p className="px-cr-warn small">{t('profil.rec.s2.google', { app: facts.dialerName || t('profil.rec.s2.phoneApp') })}</p>
+          {google && !robotApp ? (
+            <>
+              <p className="px-cr-warn small">{t('profil.rec.s2.google', { app: facts.dialerName || t('profil.rec.s2.phoneApp') })}</p>
+              <p className="muted small">{t('profil.rec.robot.update')}</p>
+            </>
+          ) : google ? (
+            result?.status !== 'ok' && <p className="muted small">{t('profil.rec.robot.auto')}</p>
           ) : (
             result?.status !== 'ok' && <p className="muted small">{t('profil.rec.s2.d', { app: facts.dialerName || t('profil.rec.s2.phoneApp') })}</p>
           )}
         </Step>
-        <Step n={3} done={result?.status === 'ok'} title={t('profil.rec.s3.t')}>
-          {result?.status !== 'ok' && <p className="muted small">{t('profil.rec.s3.d')}</p>}
+        {/* Google's « Téléphone »: the Pilotix robot takes its recordings (Android's accessibility settings) */}
+        {google && robotApp && (
+          <Step n={3} done={facts.robot === true} title={t('profil.rec.robot.t')}>
+            <p className="muted small">{t('profil.rec.robot.d')}</p>
+            {facts.robot ? (
+              <p className="small">{t('profil.rec.robot.ready')}</p>
+            ) : (
+              <>
+                <p className="muted small">{t('profil.rec.robot.how')}</p>
+                <div className="row">
+                  <button type="button" className="btn primary" onClick={() => void openRobotSettings().catch(() => setBroken(true))}>
+                    {t('profil.rec.robot.on')}
+                  </button>
+                  <button type="button" className="btn" onClick={() => void openPhoneSettings().catch(() => setBroken(true))}>
+                    {t('profil.rec.robot.appInfo')}
+                  </button>
+                </div>
+                <p className="muted small">{t('profil.rec.robot.restricted')}</p>
+              </>
+            )}
+          </Step>
+        )}
+        <Step n={google && robotApp ? 4 : 3} done={result?.status === 'ok'} title={t('profil.rec.s3.t')}>
+          {result?.status !== 'ok' && <p className="muted small">{t(google && robotApp ? 'profil.rec.robot.test' : 'profil.rec.s3.d')}</p>}
           {missing === 'call' && <p className="px-cr-warn small">{t('profil.rec.s3.noCall')}</p>}
+          {robotStop && <RobotStop stop={robotStop} />}
           <button type="button" className={`btn${result?.status === 'ok' ? '' : ' primary'}`} disabled={!allowed || busy !== null} onClick={() => void verify()}>
             {busy === 'check' ? t('profil.rec.s3.checking') : result ? t('profil.rec.s3.again') : t('profil.rec.s3.btn')}
           </button>
