@@ -234,7 +234,7 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
   .pp-tabs { align-self: stretch; -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
   [dir="rtl"] .pp-tabs { -webkit-mask-image: linear-gradient(270deg, #000 82%, transparent); mask-image: linear-gradient(270deg, #000 82%, transparent); }
   .pp-tabs button { padding: 0 14px; font-size: 14px; }
-  .pp-sum, .pp-sum.four { grid-template-columns: 1fr 1fr; }
+  .pp-sum, .pp-sum.four, .pp-sheet-wide .pp-sum { grid-template-columns: 1fr 1fr; }
   .pp-cell { padding: 12px 14px; }
   .pp-cell.lead { grid-column: 1 / -1; padding: 16px 18px 8px; }
   .pp-cell.lead > b { font-size: 30px; }
