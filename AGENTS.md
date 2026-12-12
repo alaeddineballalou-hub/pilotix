@@ -116,7 +116,10 @@ Report: what is blocked, why, what you tried, safe options, and the decision nee
 
 If existing stock or money data is already wrong:
 - **Never fix it silently. Never edit original records.**
-- Report each mismatch in `docs/data-mismatches.md`: tenant, period, record references, amounts or quantities, evidence, proposed correction.
+- Report each mismatch in the owner's private doc « Pilotix — À faire » (section « Attend ta réponse »): tenant, period,
+  record references, amounts or quantities, evidence, proposed correction. **Never in this repo: it is public** (12 Dec
+  2026: staff names and pay were readable in `docs/data-mismatches.md`). In the repo, never a real person's name, phone
+  number or pay, nor a shop's money figures.
 - The owner approves each production correction before it is applied.
 - Corrections are dated, traceable **adjustment entries** with actor, reason, approval and original references.
 - Reconcile after each correction and verify a retry cannot apply it twice.

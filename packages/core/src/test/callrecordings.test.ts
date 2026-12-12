@@ -74,7 +74,9 @@ test('the files Pilotix takes: the recorders’ sound files only', () => {
 });
 
 test('off until the administrator turns it on: the app is told so and nothing is taken', async () => {
-  assert.deepEqual(await call('callrec.clients', samira, {}), { on: false, since: null, phones: [] });
+  const { now: clock, ...off } = await call('callrec.clients', samira, {});
+  assert.deepEqual(off, { on: false, since: null, phones: [] });
+  assert.ok(Math.abs(clock - Date.now()) < 60_000, 'Pilotix’s clock, for the app to measure its own');
   const o = await orderOf(await id(EMAILS.conf), '0550001001');
   assert.equal((await send(samira, '0550001001', Date.now())).skip, 'off');
   assert.equal((await db.query('SELECT count(*)::int AS n FROM call_recordings'))[0].n, 0);
@@ -100,6 +102,55 @@ test('a call made before it was turned on is never taken; nor one from the futur
   assert.equal((await send(samira, '0550001002', Date.now() + 3_600_000)).skip, 'old');
 });
 
+test('a phone whose clock is 10 minutes ahead: its call is kept at its real time, and found again when sent again', async () => {
+  const o = await orderOf(await id(EMAILS.conf), '0550001003');
+  const real = Date.now() + 21_000;
+  const ahead = real + 600_000;
+  // an app that does not say how far its clock is: a call « from the future », left
+  assert.equal((await send(samira, '0550001003', ahead)).skip, 'old');
+  const r = await send(samira, '0550001003', ahead, { skew: -600_000 });
+  assert.equal(r.done, true);
+  const row = (await db.query('SELECT order_id, started_at, phone_at FROM call_recordings WHERE id = $1', [r.id]))[0];
+  assert.equal(Number(row.order_id), o);
+  assert.equal(new Date(row.started_at).getTime(), real, 'kept at its real time');
+  assert.equal(new Date(row.phone_at).getTime(), ahead, 'named by the phone’s own time of the call');
+  assert.deepEqual((await call('callrec.forOrder', admin, { orderId: o })).rows.map((x: any) => [x.at, x.ext]), [[new Date(real).toISOString(), 'm4a']], 'shown at its real time, with its kind');
+  // sent again, the clock measured a little differently: the same call, nothing new
+  const again = await send(samira, '0550001003', ahead, { skew: -600_450 });
+  assert.deepEqual([again.id, again.done], [r.id, true]);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM call_recordings WHERE order_id = $1', [o]))[0].n, 1);
+  // a small difference (under 2 minutes): the phone's time is kept as it is
+  const near = await send(samira, '0550001003', real + 60_000, { skew: 40_000 });
+  assert.equal(new Date((await db.query('SELECT started_at FROM call_recordings WHERE id = $1', [near.id]))[0].started_at).getTime(), real + 60_000);
+  // a phone 10 minutes behind: corrected the other way
+  const behind = await send(samira, '0550001003', real + 120_000 - 600_000, { skew: 600_000 });
+  assert.equal(new Date((await db.query('SELECT started_at FROM call_recordings WHERE id = $1', [behind.id]))[0].started_at).getTime(), real + 120_000);
+});
+
+test('the purge: what is not in the bucket goes at once, even when the bucket’s files cannot be taken away now', async () => {
+  const o = await orderOf(await id(EMAILS.conf), '0550009001');
+  const agent = await id(EMAILS.conf);
+  // two old files « in the bucket » (no bucket in this test: they cannot be taken away now)
+  for (const n of [1, 2])
+    await db.query(
+      `INSERT INTO call_recordings (profile_id, order_id, direction, started_at, seconds, bytes, ext, source, status, store, key)
+       VALUES ($1, $2, 'out', $3::timestamptz, 10, 100, 'm4a', 'android', 'ready', 'r2', $4)`,
+      [agent, o, new Date(Date.now() - 40 * 86_400_000 - n * 1000).toISOString(), `callrec/test/2026-11/${n}-abc.m4a`],
+    );
+  // an old recording kept in the database (the preview's) and a send stuck for 3 days, its first piece here
+  const local = await send(samira, '0550009001', Date.now() + 23_000);
+  await db.query(`UPDATE call_recordings SET started_at = now() - interval '35 days' WHERE id = $1`, [local.id]);
+  const stuck = await call('callrec.start', samira, { phone: '0550009001', at: Date.now() + 24_000, seconds: 42, dir: 'out', ext: 'm4a', bytes: 2_500_000, source: 'android' });
+  await call('callrec.part', samira, { id: stuck.id, n: 0, data: b64(m4a(2_000_000)) });
+  await db.query(`UPDATE call_recordings SET created_at = now() - interval '3 days' WHERE id = $1`, [stuck.id]);
+  const p = await call('callrec.purge', admin, {});
+  assert.deepEqual(await db.query('SELECT id FROM call_recordings WHERE id = ANY($1::bigint[])', [[local.id, stuck.id]]), [], 'gone, the bucket or not');
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM call_recording_parts WHERE recording_id = $1', [stuck.id]))[0].n, 0, 'its pieces with it');
+  assert.equal((await db.query(`SELECT count(*)::int AS n FROM call_recordings WHERE store = 'r2'`))[0].n, 2, 'the bucket’s files stay listed: the next hour tries again');
+  assert.equal(p.left, 2);
+  await db.query(`DELETE FROM call_recordings WHERE store = 'r2'`);
+});
+
 test('the app gets the numbers of my own clients only: never another agent’s, never one whose order is over', async () => {
   const me = await id(EMAILS.conf);
   await orderOf(me, '0550002001');
@@ -114,7 +165,8 @@ test('the app gets the numbers of my own clients only: never another agent’s, 
   assert.ok(!r.phones.includes('0550002004'), 'cancelled 10 days ago');
   // the depot and the seller send nothing (the seller's roles include confirmation, but he does not call by his own)
   await assert.rejects(call('callrec.clients', karim, {}), /Accès refusé/);
-  assert.deepEqual(await call('callrec.clients', vendeur, {}), { on: false, since: null, phones: [] });
+  const { now: _clock, ...sellerSees } = await call('callrec.clients', vendeur, {});
+  assert.deepEqual(sellerSees, { on: false, since: null, phones: [] });
   await assert.rejects(send(vendeur, '0550002001', Date.now() + 500), /appellent les clients/);
 });
 
@@ -375,4 +427,14 @@ test('an agency’s calls: kept in the agency, heard by its chief and its chef t
   assert.deepEqual((await call('callrec.listens', chief, {})).rows.map((x: any) => [x.who, x.agent]), [['Moh', 'Sara']]);
   // Nour has no client there: nothing of hers is taken
   assert.equal((await send(nourCtx, '0661500001', Date.now() + 3000)).skip, 'notClient');
+  // only the sellers the person works for now (12 Dec 2026): never another seller's order, by asking Pilotix directly
+  assert.deepEqual((await call('callrec.forOrder', mohCtx, { orderId: o.id, sellerId: S.id + 1000 })).rows, []);
+  assert.equal((await call('callrec.state', mohCtx, {})).kept, 1);
+  await chief.db.query('UPDATE call_recordings SET store_id = $2 WHERE id = $1', [r.id, S.id + 1000]);
+  await assert.rejects(call('callrec.listen', mohCtx, { id: r.id }), /introuvable/);
+  await assert.rejects(call('callrec.listen', chief, { id: r.id }), /introuvable/);
+  assert.equal((await call('callrec.state', mohCtx, {})).kept, 0);
+  assert.equal((await call('callrec.state', chief, {})).kept, 0);
+  await chief.db.query('UPDATE call_recordings SET store_id = $2 WHERE id = $1', [r.id, S.id]);
+  assert.match((await call('callrec.listen', chief, { id: r.id })).url, /^data:audio\/mp4;base64,/);
 });

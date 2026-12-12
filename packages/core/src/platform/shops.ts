@@ -3,6 +3,7 @@
 import { AgencyPrices, APP_PAGES, PLATFORM_SETTINGS_LIMITS, cleanSoon, CODE_PREFIX, effectiveFeatures, featureOn, isFeatureKey, isPartnerKind, PartnerKind, pricesOfKind, PUBLIC_ROOTS, ShopInfo, ShopKind, ShopState } from '@pilotix/shared';
 import { Db, isoOrNull, migrate, num, numOrNull, TENANTIZE_SQL } from '../db';
 import type { ShopCtx } from '../rpc';
+import { deleteObjects, readStore } from '../photostore';
 import { sealPlatformSetting } from '../secretbox';
 import { landingSettings, landingStore, STORE_RESERVED } from '../modules/landingquery';
 import { hashPassword } from '../modules/users';
@@ -662,6 +663,8 @@ export async function provisionShop(t: Tenancy, n: NewShop): Promise<Shop> {
  */
 export async function dropShopData(t: Tenancy, id: number, schema: string) {
   if (!/^shop_\d+$/.test(schema) || schema !== schemaOf(id)) throw new Error('Only a shop_<id> schema can be dropped');
+  // its call recordings' names, read before its data goes: their files leave the bucket after (dropRecordingFiles)
+  const recordings = await recordingFiles(t, schema);
   await t.platform.query('DELETE FROM platform.logins WHERE shop_id = $1', [id]);
   // its AI assistants' links too (mcp-server.ts): a link names a person of this boutique by their number, and must
   // never outlive them (the demo boutique starts again with the same numbers)
@@ -681,6 +684,26 @@ export async function dropShopData(t: Tenancy, id: number, schema: string) {
        COMMIT;`,
     );
   await t.exec('platform', `DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+  if (recordings.length) void dropRecordingFiles(t, recordings).catch(() => {});
+}
+
+/**
+ * A shop's call recordings in Pilotix's bucket (modules/callrec.ts, kept 30 days at most): a recording never outlives
+ * its shop (12 Dec 2026, the check of the recordings). Their names are read before the shop's data goes; the files
+ * leave the bucket after, one by one, in the background. The bucket not answering: Cloudflare's own rule on « callrec/ »
+ * (deleted after 31 days, set by the owner in the bucket) takes what is left.
+ */
+async function recordingFiles(t: Tenancy, schema: string): Promise<string[]> {
+  const rows = await t
+    .shop(schema)
+    .query(`SELECT key FROM call_recordings WHERE coalesce(store, '') = 'r2' AND key IS NOT NULL`)
+    .catch(() => [] as any[]);
+  return (rows as any[]).map((r) => String(r.key));
+}
+
+async function dropRecordingFiles(t: Tenancy, keys: string[]): Promise<void> {
+  const conf = await readStore(t.platform).catch(() => null);
+  if (conf) for (const k of keys) await deleteObjects(conf, [k]).catch(() => [] as string[]);
 }
 
 /**

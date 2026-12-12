@@ -1,4 +1,4 @@
-// « Désactiver » / « Archiver » someone who has pay plans (the owner, 11 Dec 2026, about rayan: « I should be able to delete
+// « Désactiver » / « Archiver » someone who has pay plans (the owner, 11 Dec 2026, about an agent: « I should be able to delete
 // him », his choice 1): from which day his plans stop — today, the start of the time not paid yet, the 1st of the month or
 // another day — and, turning someone off, « Les garder » (he comes back: no salary counts while he is away anyway).
 // Days already paid never change (the server refuses them); what is still owed to him stays in Paie › Partis.

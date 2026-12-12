@@ -28,6 +28,7 @@
 .px-crx-dir.d-in { color: var(--c-info-ink, #2459D6); }
 .px-crx-meta { display: flex; flex-wrap: wrap; gap: 4px; font-size: 12px; color: var(--muted); }
 .px-crx-audio { width: 100%; max-width: 420px; height: 36px; margin-top: 6px; }
-.px-crx-dl { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12.5px; font-weight: 600; color: var(--c-accent-ink, #A4480A); }
-.px-crx-dl .bji { width: 14px; height: 14px; }
+/* a kind no browser plays (AMR): a quiet round sign and one line, never a download */
+.px-crx-play.off { background: var(--raise, #fff); border: 1px solid var(--line, #e3e7ef); color: var(--muted); box-shadow: none; cursor: default; }
+.px-crx-note { margin-top: 4px; font-size: 12.5px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .px-crx-wait { animation: none; } }

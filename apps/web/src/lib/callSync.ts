@@ -24,6 +24,10 @@ const NO_REC_MS = 15 * 60_000;
 /** how far back the phone's calls are looked at */
 const LOOK_BACK_MS = 3 * 86_400_000;
 const CLIENTS_MS = 10 * 60_000;
+/** the phone gives 300 calls at a time at most, the oldest first (CallRecPlugin MAX_CALLS): a busy agent's newer calls
+ *  are asked for next, up to this many times a round (12 Dec 2026: they waited a day or two before) */
+const PAGE_CALLS = 300;
+const PAGES = 10;
 
 interface Kept {
   /** the calls handled (their start), with when */
@@ -74,7 +78,8 @@ const load = (key: string): Kept => {
 
 let key = '';
 let busy = false;
-let clients: { at: number; on: boolean; since: number; phones: string[] } | null = null;
+/** since: from when (Pilotix's clock) · skew: how far the phone's clock is from Pilotix's (ms, Pilotix's minus the phone's) */
+let clients: { at: number; on: boolean; since: number; phones: string[]; skew: number } | null = null;
 
 /** Starts sending for this person in this space (the Pilotix Android app only); the returned function stops it. */
 export function startCallSync(space: string, profileId: number): () => void {
@@ -113,14 +118,26 @@ async function round(): Promise<void> {
     const from = now - LOOK_BACK_MS;
     // on or off here, and my clients' numbers: asked again every 10 minutes
     if (!clients || now - clients.at > CLIENTS_MS) {
+      const t0 = Date.now();
       const c = await rpc('callrec.clients', {}, null);
-      clients = { at: now, on: c.on, since: c.since ? Date.parse(c.since) : 0, phones: c.phones };
+      // the phone's clock against Pilotix's, measured on this small answer (a phone set minutes ahead or behind)
+      const skew = typeof c.now === 'number' ? Math.round(c.now - (t0 + Date.now()) / 2) : 0;
+      clients = { at: now, on: c.on, since: c.since ? Date.parse(c.since) : 0, phones: c.phones, skew };
     }
     if (!clients.on) return void tell({ state: 'off', at: now, error: null });
+    // the phone's calls carry its own clock: « since » in that clock
+    const first = Math.max(from, clients.since ? clients.since - clients.skew : 0);
     // no call answered lately: nothing to look at
-    if (!(await countCalls(Math.max(from, clients.since), CALLREC.minSeconds)).count) return void tell({ state: 'on', at: now, error: null });
+    if (!(await countCalls(first, CALLREC.minSeconds)).count) return void tell({ state: 'on', at: now, error: null });
     const kept = load(k);
-    const { calls } = await pendingCalls(Math.max(from, clients.since), clients.phones, CALLREC.minSeconds);
+    const calls: PendingCall[] = [];
+    for (let page = 0, start = first; page < PAGES; page++) {
+      const got = (await pendingCalls(start, clients.phones, CALLREC.minSeconds)).calls;
+      calls.push(...got);
+      if (got.length < PAGE_CALLS) break;
+      start = got[got.length - 1].at + 1;
+    }
+    const skew = clients.skew;
     let error: string | null = null;
     let serverFails = 0;
     let went = 0;
@@ -144,7 +161,7 @@ async function round(): Promise<void> {
         continue;
       }
       try {
-        const r = await send(c);
+        const r = await send(c, skew);
         // kept by Pilotix, or left by it for good (not my client, before it was turned on…): never sent again
         if (r.done || r.skip) kept.done[id] = now;
         if (r.done && !r.skip) kept.sent++;
@@ -182,11 +199,14 @@ async function round(): Promise<void> {
   }
 }
 
-/** One recording to Pilotix: whole when small, else in pieces; after a cut, only the pieces Pilotix does not have. */
-async function send(c: PendingCall): Promise<CallRecStart> {
+/**
+ * One recording to Pilotix: whole when small, else in pieces; after a cut, only the pieces Pilotix does not have. `at`
+ * is the phone's own time of the call (it names the call); `skew` lets Pilotix keep it at its real time.
+ */
+async function send(c: PendingCall, skew: number): Promise<CallRecStart> {
   const rec = c.rec!;
   const ext = callExtOf(`x.${rec.ext ?? ''}`) ?? 'm4a';
-  const base = { phone: c.phone, at: c.at, seconds: Math.round(c.seconds), dir: c.dir, ext, source: 'android' as const };
+  const base = { phone: c.phone, at: c.at, seconds: Math.round(c.seconds), dir: c.dir, ext, source: 'android' as const, skew };
   // small: read it whole (its real size, whatever the phone's list says) and send it in one go
   let bytes = rec.bytes;
   let r: CallRecStart | null = null;

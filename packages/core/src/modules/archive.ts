@@ -444,7 +444,7 @@ export async function archiveSet(ctx: Ctx, kind: ArchiveKind, ids: number[], arc
         );
         if (money.length) throw bad(`Il reste de l’argent dans la caisse de ${money.map((m: any) => m.name).join(', ')} : transférez-le d’abord vers une autre caisse (Caisse › Transférer).`);
         // their pay plans stop from the day chosen, in one step with archiving them (a day already paid refuses both): an
-        // archived person never earns again (the owner, 11 Dec 2026: rayan, off, still counted a 5 000 DA salary)
+        // archived person never earns again (the owner, 11 Dec 2026: an agent turned off still counted a salary)
         const { markAway, stopAllPlans } = await import('./pay');
         await stopAllPlans(ctx, ok, plansFrom, async (db) => {
           await db.query('UPDATE profiles SET archived_at = now(), active = false, token_version = token_version + 1 WHERE id = ANY($1)', [ok]);

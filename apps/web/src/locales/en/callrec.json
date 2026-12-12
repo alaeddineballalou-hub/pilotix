@@ -10,7 +10,7 @@
     "in": "Incoming call"
   },
   "byHand": "added by hand",
-  "download": "Download (this format does not play here)",
+  "unplayable": "{{ext}} format: it can’t be played in Pilotix yet",
   "cfg": {
     "on": "Call recording: on",
     "off": "Call recording: off",

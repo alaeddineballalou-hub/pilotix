@@ -507,7 +507,7 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     }
   }
   // a monthly salary: once a month, in the period holding the 1st of the month. Someone turned off earns none for a month
-  // that starts while he is away (Paie step 1, 11 Dec 2026: rayan, off, still counted 5 000 DA in December; back at
+  // that starts while he is away (Paie step 1, 11 Dec 2026: an agent turned off still counted a salary in December; back at
   // work later, the months he was away never come back: pay_away)
   const away = (await db.query('SELECT from_at, to_at FROM pay_away WHERE profile_id = $1', [personId])).map((r: any) => ({ from: Date.parse(iso(r.from_at)), to: r.to_at ? Date.parse(iso(r.to_at)) : Infinity }));
   for (const task of PAY_TASKS) {
@@ -712,7 +712,7 @@ function plansNow(terms: PayTerm[], now: number) {
 
 /**
  * The plans of someone who left that are stopped now: the plan, and the day it stopped (« Partis » › « Changer le jour
- * d’arrêt », the owner, 12 Dec 2026: rayan's plans stopped from 11 Dec still counted his December salary).
+ * d’arrêt », the owner, 12 Dec 2026: an agent's plans stopped from 11 Dec still counted his December salary).
  */
 function plansStopped(terms: PayTerm[], now: number) {
   const out: { task: PayTask; name: string; since: string }[] = [];
@@ -746,7 +746,7 @@ async function payPeople(db: Db) {
 
 /**
  * People turned off who still have a plan written (Paie step 1, 11 Dec 2026): their last pay may still be owed (paid here),
- * and a plan of theirs may still count (stopped here: rayan, off, still counted a 5 000 DA salary in December).
+ * and a plan of theirs may still count (stopped here: an agent turned off still counted a salary in December).
  */
 async function payLeavers(db: Db) {
   const rows = await db.query(
@@ -781,7 +781,7 @@ export async function markAway(db: Db, personId: number, active: boolean, at: nu
 }
 
 /**
- * Stops every plan in force of these people from `from` (null: now), all or nothing (the owner, 11 Dec 2026, about rayan:
+ * Stops every plan in force of these people from `from` (null: now), all or nothing (the owner, 11 Dec 2026, about an agent:
  * « I should be able to delete him », his choice 1: turning someone off or archiving him asks from which day his pay
  * plans stop). A day before someone's first plan counts from that plan. Days already paid never change: one person paid
  * past the day refuses it all, and a past day waits for a pay in progress (pay.pay holds the same mark). `then`: the write
@@ -913,7 +913,7 @@ async function personView(ctx: Ctx, personId: number) {
  */
 export async function assignPayPlan(db: Db, now: number, personId: number, task: PayTask, planId: number | null, by: number | null, job?: string | null, from?: number | null, reason?: string) {
   const target = (await db.query('SELECT id, roles, active, agency_id FROM profiles WHERE id = $1', [personId]))[0];
-  // someone turned off may still be owed his last pay, and a plan of his may still count (rayan's salary, 11 Dec 2026):
+  // someone turned off may still be owed his last pay, and a plan of his may still count (an agent's salary, 11 Dec 2026):
   // a plan of his can be stopped (« Aucun plan »), never given
   if (!target || target.agency_id || (!target.active && planId !== null)) throw notFound('Choisissez une personne active de votre équipe');
   // the job the person is being saved with (Utilisateurs), else the one saved

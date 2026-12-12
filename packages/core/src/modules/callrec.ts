@@ -193,6 +193,16 @@ async function recOn(db: Db): Promise<{ on: boolean; since: number }> {
   return { on: !!s?.on, since: Number.isFinite(t) ? t : 0 };
 }
 
+/**
+ * An agency: the sellers whose calls this person may reach — those he works for now (sellerWork: an ended link, or a
+ * seller only another chef works for, never). A store: null, its own calls only (12 Dec 2026, the check of the
+ * recordings: a chef could reach his team's calls on another seller's orders by asking Pilotix directly).
+ */
+async function sellersOfMe(ctx: Ctx): Promise<Set<number> | null> {
+  if (ctx.shop?.kind !== 'agency') return null;
+  return new Set((await sellerWork(ctx)).map((w) => Number(w.L.info.store.id)));
+}
+
 /** One place where the person's clients are: his own store (him there), or a seller his agency works for (him there). */
 interface Place {
   db: Db;
@@ -322,7 +332,11 @@ async function recStore(ctx: Ctx) {
   return s;
 }
 
-/** The whole recording, checked, goes to the bucket (or stays here in the preview); its pieces are removed. */
+/**
+ * The whole recording, checked, goes to the bucket (or stays here in the preview); its pieces are removed. Its name in
+ * the bucket is written here first: a server stopped right after the file reached the bucket leaves it named, so the
+ * hourly purge still finds it; sent again (or twice at once), the same name, the same file — never one left behind.
+ */
 async function keep(ctx: Ctx, r: { id: number; ext: CallExt; started: number }, bytes: Uint8Array): Promise<void> {
   if (!isSound(bytes)) {
     await ctx.db.query('DELETE FROM call_recordings WHERE id = $1', [r.id]);
@@ -331,50 +345,52 @@ async function keep(ctx: Ctx, r: { id: number; ext: CallExt; started: number }, 
   const s = await recStore(ctx);
   if (s.kind === 'r2') {
     const month = new Date(r.started).toISOString().slice(0, 7);
-    const key = `callrec/${slugOf(ctx)}/${month}/${r.id}-${randomName()}.${r.ext}`;
-    if (!OBJECT_KEY.test(key)) throw bad('Nom d’enregistrement invalide');
+    const fresh = `callrec/${slugOf(ctx)}/${month}/${r.id}-${randomName()}.${r.ext}`;
+    if (!OBJECT_KEY.test(fresh)) throw bad('Nom d’enregistrement invalide');
+    const named = await ctx.db.query(`UPDATE call_recordings SET store = 'r2', key = coalesce(key, $2) WHERE id = $1 AND status = 'uploading' RETURNING key`, [r.id, fresh]);
+    // already kept (the same call finished twice at once): nothing to do
+    if (!named.length) return;
+    const key = String(named[0].key);
     try {
       await putObject(s.conf, key, bytes, CALL_MIME[r.ext]);
     } catch (e: any) {
       // the bucket did not answer: the server's problem (500), the app sends it again later
       throw new Error(`L’enregistrement n’a pas pu être gardé : ${String(e?.message ?? e).slice(0, 200)}`);
     }
-    const won = await ctx.db.query(`UPDATE call_recordings SET status = 'ready', store = 'r2', key = $2, data = NULL WHERE id = $1 AND status = 'uploading' RETURNING id`, [r.id, key]);
-    // the same recording finished twice at once: the other one is kept, this file leaves the bucket
-    if (!won.length) await deleteObjects(s.conf, [key]).catch(() => [] as string[]);
+    await ctx.db.query(`UPDATE call_recordings SET status = 'ready', data = NULL WHERE id = $1 AND status = 'uploading'`, [r.id]);
   } else if (!(await ctx.db.query(`UPDATE call_recordings SET status = 'ready', store = 'local', key = NULL, data = $2 WHERE id = $1 AND status = 'uploading' RETURNING id`, [r.id, toB64(bytes)])).length) return;
   await ctx.db.query('DELETE FROM call_recording_parts WHERE recording_id = $1', [r.id]);
 }
 
-/** Recordings older than 30 days (and sends stuck for 2 days) leave the bucket and Pilotix; the listens after a year. */
+/**
+ * Recordings older than 30 days (and sends stuck for 2 days) leave the bucket and Pilotix; the listens after a year.
+ * What is not in the bucket (the preview's, a send that never reached it, its pieces with it) goes at once, the bucket
+ * answering or not; the bucket's files 200 an hour, in no fixed order, so one the bucket keeps refusing never holds up
+ * the others (12 Dec 2026, the check of the recordings).
+ */
 export async function purgeRecordings(ctx: Ctx): Promise<{ removed: number; left: number }> {
-  const rows = (await ctx.db.query(
-    `SELECT id, store, key FROM call_recordings WHERE started_at < $1::timestamptz OR (status = 'uploading' AND created_at < $2::timestamptz) ORDER BY id LIMIT 200`,
-    [daysAgo(ctx, CALLREC.keepDays), daysAgo(ctx, 2)],
-  )) as any[];
-  let removed = 0;
+  const old = daysAgo(ctx, CALLREC.keepDays);
+  const stuck = daysAgo(ctx, 2);
+  const due = `(started_at < $1::timestamptz OR (status = 'uploading' AND created_at < $2::timestamptz))`;
+  const inBucket = `coalesce(store, '') = 'r2' AND key IS NOT NULL`;
+  const here = await ctx.db.query(`DELETE FROM call_recordings WHERE ${due} AND NOT (${inBucket}) RETURNING id`, [old, stuck]);
+  const rows = (await ctx.db.query(`SELECT id, key FROM call_recordings WHERE ${due} AND ${inBucket} ORDER BY random() LIMIT 200`, [old, stuck])) as any[];
+  const gone: number[] = [];
   if (rows.length) {
-    const keys = rows.filter((r) => r.store === 'r2' && r.key).map((r) => String(r.key));
-    const gone = new Set<string>();
-    if (keys.length) {
-      const s = await photoStore(ctx);
-      // one at a time; the bucket failing 3 times in a row: the next hour goes on
-      let fails = 0;
-      if (s.kind === 'r2')
-        for (const k of keys) {
-          if ((await deleteObjects(s.conf, [k]).catch(() => [] as string[])).length) {
-            gone.add(k);
-            fails = 0;
-          } else if (++fails >= 3) break;
-        }
-    }
-    // a file the bucket did not take away (it did not answer) stays listed: the next run tries again
-    const ids = rows.filter((r) => !(r.store === 'r2' && r.key) || gone.has(String(r.key))).map((r) => num(r.id));
-    if (ids.length) await ctx.db.query('DELETE FROM call_recordings WHERE id = ANY($1::bigint[])', [ids]);
-    removed = ids.length;
+    const s = await photoStore(ctx);
+    // one at a time; the bucket failing 3 times in a row: the next hour goes on (a file it did not take away stays listed)
+    let fails = 0;
+    if (s.kind === 'r2')
+      for (const r of rows) {
+        if ((await deleteObjects(s.conf, [String(r.key)]).catch(() => [] as string[])).length) {
+          gone.push(num(r.id));
+          fails = 0;
+        } else if (++fails >= 3) break;
+      }
+    if (gone.length) await ctx.db.query('DELETE FROM call_recordings WHERE id = ANY($1::bigint[])', [gone]);
   }
   await ctx.db.query('DELETE FROM call_listens WHERE at < $1::timestamptz', [daysAgo(ctx, CALLREC.listensKeepDays)]);
-  return { removed, left: rows.length - removed };
+  return { removed: here.length + gone.length, left: rows.length - gone.length };
 }
 
 const Start = z
@@ -394,6 +410,8 @@ const Start = z
     source: z.enum(['android', 'upload']),
     /** the whole file, base64, when it fits in one piece */
     data: z.string().max(B64_PART + 4).optional(),
+    /** how far the phone's clock is from Pilotix's (ms, Pilotix's minus the phone's), as the app measured it */
+    skew: z.number().int().min(-30 * DAY_MS).max(30 * DAY_MS).optional(),
   })
   .superRefine((v, c) => {
     if (!v.phone === !v.orderId) c.addIssue({ code: 'custom', message: 'phone or orderId' });
@@ -455,10 +473,11 @@ export const callrecProcs = {
   'callrec.clients': proc(SENDERS, z.object({}), async (ctx) => {
     const here = await recOn(ctx.db);
     // only the people who call clients by their own roles: never the seller (vendeur) by the roles his includes
-    if (!here.on || !isCaller(ctx.session.profile.roles)) return { on: false, since: null as string | null, phones: [] as string[] };
+    // now: Pilotix's clock (ms), for the app to see how far the phone's is (a phone set minutes ahead or behind)
+    if (!here.on || !isCaller(ctx.session.profile.roles)) return { on: false, since: null as string | null, phones: [] as string[], now: ctx.now() };
     const phones = new Set<string>();
     for (const p of await placesOf(ctx, here.since)) for (const m of await mineIn(ctx, p)) for (const n of m.phones) phones.add(n);
-    return { on: true, since: here.since ? iso(here.since) : null, phones: [...phones].sort() };
+    return { on: true, since: here.since ? iso(here.since) : null, phones: [...phones].sort(), now: ctx.now() };
   }),
 
   /**
@@ -473,8 +492,12 @@ export const callrecProcs = {
     if (!here.on) return skip('off');
     if (!isCaller(ctx.session.profile.roles)) throw forbidden('Réservé aux personnes qui appellent les clients');
     const now = ctx.now();
-    if (i.at > now + 5 * MIN_MS || i.at < now - 7 * DAY_MS) return skip('old');
-    if (i.at < here.since) return skip('before');
+    // a phone whose clock is minutes off (12 Dec 2026): its calls keep their real time; the phone's own time of the call
+    // (phone_at) still names it, so the same call sent again is found again
+    const phoneAt = i.at;
+    const at = i.skew !== undefined && Math.abs(i.skew) > CALLREC.clockSlackMs ? i.at + i.skew : i.at;
+    if (at > now + 5 * MIN_MS || at < now - 7 * DAY_MS) return skip('old');
+    if (at < here.since) return skip('before');
     const me = Number(ctx.session.profile.id);
     let bytes: Uint8Array | null = null;
     if (i.data !== undefined) {
@@ -482,7 +505,12 @@ export const callrecProcs = {
       if (!B64.test(data) || b64Bytes(data) !== i.bytes) throw bad('Fichier abîmé : il sera renvoyé');
       bytes = fromB64(data);
     }
-    const had = (await ctx.db.query('SELECT id, status, bytes FROM call_recordings WHERE profile_id = $1 AND started_at = $2::timestamptz', [me, iso(i.at)]))[0];
+    const had = (
+      await ctx.db.query(
+        `SELECT id, status, bytes FROM call_recordings WHERE profile_id = $1 AND (phone_at = $2::timestamptz OR (phone_at IS NULL AND started_at = $2::timestamptz))`,
+        [me, iso(phoneAt)],
+      )
+    )[0];
     if (had) {
       const id = num(had.id);
       if (had.status === 'ready') return { id, done: true, have: [], skip: null };
@@ -495,7 +523,7 @@ export const callrecProcs = {
       }
       // sent again whole (the first time was cut before it was kept): kept now
       if (bytes) {
-        await keep(ctx, { id, ext: i.ext, started: i.at }, bytes);
+        await keep(ctx, { id, ext: i.ext, started: at }, bytes);
         return { id, done: true, have: [], skip: null };
       }
       return { id, done: false, have: await piecesHere(ctx.db, id), skip: null };
@@ -505,12 +533,12 @@ export const callrecProcs = {
     let pick: Pick | null = null;
     if (i.phone) {
       const phone = normalizePhone(i.phone);
-      if (phone) pick = await orderOfCall(ctx, places, phone, i.at, i.dir);
+      if (phone) pick = await orderOfCall(ctx, places, phone, at, i.dir);
     } else {
       for (const place of places) {
-        if (i.at < place.since) continue;
+        if (at < place.since) continue;
         const order = (await mineIn(ctx, place, i.orderId))[0];
-        if (order && i.at >= order.createdAt - 2 * MIN_MS) pick = { place, order };
+        if (order && at >= order.createdAt - 2 * MIN_MS) pick = { place, order };
       }
     }
     if (!pick) return skip('notClient');
@@ -520,13 +548,13 @@ export const callrecProcs = {
     if (num(today?.n) >= CALLREC.perDay) throw bad(`${CALLREC.perDay} enregistrements par jour au plus`);
     if (num(today?.b) + i.bytes > CALLREC.bytesPerDay) throw bad(`${Math.round(CALLREC.bytesPerDay / 1_000_000)} Mo d’enregistrements par jour au plus`);
     const row = (await ctx.db.query(
-      `INSERT INTO call_recordings (profile_id, store_id, order_id, order_ref, direction, started_at, seconds, bytes, ext, source)
-       VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7, $8, $9, $10) RETURNING id`,
-      [me, pick.place.storeId, pick.order.id, pick.order.ref, i.dir, iso(i.at), i.seconds, i.bytes, i.ext, i.source],
+      `INSERT INTO call_recordings (profile_id, store_id, order_id, order_ref, direction, started_at, phone_at, seconds, bytes, ext, source)
+       VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7::timestamptz, $8, $9, $10, $11) RETURNING id`,
+      [me, pick.place.storeId, pick.order.id, pick.order.ref, i.dir, iso(at), iso(phoneAt), i.seconds, i.bytes, i.ext, i.source],
     ))[0];
     const id = num(row.id);
     if (bytes) {
-      await keep(ctx, { id, ext: i.ext, started: i.at }, bytes);
+      await keep(ctx, { id, ext: i.ext, started: at }, bytes);
       return { id, done: true, have: [], skip: null };
     }
     return { id, done: false, have: [], skip: null };
@@ -571,8 +599,10 @@ export const callrecProcs = {
     if (!scope) return { rows: [] };
     const agency = ctx.shop?.kind === 'agency';
     if (agency && !i.sellerId) throw bad('Choisissez le vendeur de cette commande');
+    // an agency: only a seller this person works for now
+    if (agency && !(await sellersOfMe(ctx))!.has(i.sellerId!)) return { rows: [] };
     const rows = (await ctx.db.query(
-      `SELECT r.id, r.profile_id, r.direction, r.started_at, r.seconds, r.source, p.name
+      `SELECT r.id, r.profile_id, r.direction, r.started_at, r.seconds, r.source, r.ext, p.name
          FROM call_recordings r LEFT JOIN profiles p ON p.id = r.profile_id
         WHERE r.order_id = $1 AND r.store_id IS NOT DISTINCT FROM $2::integer AND r.status = 'ready' AND r.started_at >= $3::timestamptz
         ORDER BY r.started_at DESC, r.id DESC LIMIT 100`,
@@ -581,22 +611,33 @@ export const callrecProcs = {
     return {
       rows: rows
         .filter((r) => scope === 'all' || scope.has(num(r.profile_id)))
-        .map((r) => ({ id: num(r.id), agent: String(r.name ?? ''), dir: r.direction === 'in' ? 'in' : 'out', at: iso(r.started_at), seconds: num(r.seconds), source: r.source === 'upload' ? 'upload' : 'android' })),
+        .map((r) => ({
+          id: num(r.id),
+          agent: String(r.name ?? ''),
+          dir: r.direction === 'in' ? 'in' : 'out',
+          at: iso(r.started_at),
+          seconds: num(r.seconds),
+          source: r.source === 'upload' ? 'upload' : 'android',
+          ext: (CALL_EXTS as readonly string[]).includes(r.ext) ? (r.ext as CallExt) : 'm4a',
+        })),
     };
   }),
 
-  /** Listen to one call: a link for an hour (the bucket; the preview: the file itself). Written down: who, when. */
+  /** Listen to one call: a link for 15 minutes (the bucket; the preview: the file itself). Written down: who, when. */
   'callrec.listen': proc(['agent_manager'], z.object({ id: Id }), async (ctx, i) => {
     const scope = await hearScope(ctx);
     if (!scope) throw forbidden();
     const r = (await ctx.db.query(`SELECT * FROM call_recordings WHERE id = $1 AND status = 'ready' AND started_at >= $2::timestamptz`, [i.id, daysAgo(ctx, CALLREC.keepDays)]))[0];
     if (!r || (scope !== 'all' && !scope.has(num(r.profile_id)))) throw notFound('Enregistrement introuvable');
+    // an agency: only the calls on the orders of a seller this person works for now
+    const sellers = await sellersOfMe(ctx);
+    if (sellers && !(r.store_id != null && sellers.has(num(r.store_id)))) throw notFound('Enregistrement introuvable');
     const ext = (CALL_EXTS as readonly string[]).includes(r.ext) ? (r.ext as CallExt) : 'm4a';
     let url: string;
     if (r.store === 'r2' && r.key) {
       const s = await photoStore(ctx);
       if (s.kind !== 'r2') throw bad('Le stockage des enregistrements ne répond pas : réessayez');
-      url = await presign(s.conf, 'GET', String(r.key), 3600, new Date(ctx.now()));
+      url = await presign(s.conf, 'GET', String(r.key), CALLREC.listenSeconds, new Date(ctx.now()));
     } else if (r.store === 'local' && r.data) url = `data:${CALL_MIME[ext]};base64,${String(r.data)}`;
     else throw notFound('Enregistrement introuvable');
     await ctx.db.query(
@@ -622,9 +663,12 @@ export const callrecProcs = {
     const st = await recOn(ctx.db);
     const s = await photoStore(ctx);
     const ids = scope instanceof Set ? [...scope] : null;
-    const kept = scope
-      ? num((await ctx.db.query(`SELECT count(*)::int AS n FROM call_recordings WHERE status = 'ready' AND started_at >= $1::timestamptz${ids ? ' AND profile_id = ANY($2::bigint[])' : ''}`, [daysAgo(ctx, CALLREC.keepDays), ...(ids ? [ids] : [])]))[0]?.n)
-      : 0;
+    const sellers = scope ? await sellersOfMe(ctx) : null;
+    const where = ["status = 'ready'", 'started_at >= $1::timestamptz'];
+    const args: unknown[] = [daysAgo(ctx, CALLREC.keepDays)];
+    if (ids) where.push(`profile_id = ANY($${args.push(ids)}::bigint[])`);
+    if (sellers) where.push(`store_id = ANY($${args.push([...sellers])}::integer[])`);
+    const kept = scope ? num((await ctx.db.query(`SELECT count(*)::int AS n FROM call_recordings WHERE ${where.join(' AND ')}`, args))[0]?.n) : 0;
     return { on: st.on, since: st.on && st.since ? iso(st.since) : null, storage: s.kind, kept, keepDays: CALLREC.keepDays, admin: ctx.session.isAdmin };
   }),
 

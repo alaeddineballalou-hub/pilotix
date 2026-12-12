@@ -4,6 +4,9 @@
 // written down (the administrator sees « Qui a écouté » in Confirmation › Réglages).
 // Shown on the order's card (above its history) and at the top of the lists' history tab. In a confirmation agency: its
 // own people's calls on that seller's order (only in the agency's space, the owner: « only the agency »).
+// Heard here only, never downloaded (12 Dec 2026, the check of the recordings: a copy would leave Pilotix and outlive the
+// 30 days): no download in the player, no « Télécharger » link; a kind no browser plays (AMR) says so instead.
+import { CALL_MIME, type CallExt } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rpc } from '../lib/backend';
@@ -51,7 +54,7 @@ export function CallRecordings({ orderId, place }: { orderId: number; place: 'ca
       setBusy(null);
     }
   };
-  const playable = (mime: string) => typeof document !== 'undefined' && document.createElement('audio').canPlayType(mime) !== '';
+  const playable = (ext: CallExt) => typeof document !== 'undefined' && document.createElement('audio').canPlayType(CALL_MIME[ext]) !== '';
 
   return (
     <div className={`px-crx px-crx-${place}`}>
@@ -63,19 +66,26 @@ export function CallRecordings({ orderId, place }: { orderId: number; place: 'ca
       <ul className="px-crx-list">
         {rows.map((r) => {
           const on = open?.id === r.id;
+          const can = playable(r.ext);
           return (
-            <li key={r.id} className={`px-crx-row${on ? ' on' : ''}`}>
-              <button type="button" className="px-crx-play" aria-label={t(on ? 'callrec.close' : 'callrec.listen', { name: r.agent })} title={t(on ? 'callrec.close' : 'callrec.listen', { name: r.agent })} disabled={busy !== null} onClick={() => void listen(r.id)}>
-                {busy === r.id ? (
-                  <span className="px-crx-wait" />
-                ) : on ? (
-                  <Icon name="x" />
-                ) : (
-                  <svg className="px-crx-tri" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M8.5 5.8v12.4c0 .8.9 1.3 1.6.9l9.6-6.2c.6-.4.6-1.4 0-1.8l-9.6-6.2c-.7-.4-1.6.1-1.6.9Z" fill="currentColor" />
-                  </svg>
-                )}
-              </button>
+            <li key={r.id} className={`px-crx-row${on ? ' on' : ''}${can ? '' : ' mute'}`}>
+              {can ? (
+                <button type="button" className="px-crx-play" aria-label={t(on ? 'callrec.close' : 'callrec.listen', { name: r.agent })} title={t(on ? 'callrec.close' : 'callrec.listen', { name: r.agent })} disabled={busy !== null} onClick={() => void listen(r.id)}>
+                  {busy === r.id ? (
+                    <span className="px-crx-wait" />
+                  ) : on ? (
+                    <Icon name="x" />
+                  ) : (
+                    <svg className="px-crx-tri" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M8.5 5.8v12.4c0 .8.9 1.3 1.6.9l9.6-6.2c.6-.4.6-1.4 0-1.8l-9.6-6.2c-.7-.4-1.6.1-1.6.9Z" fill="currentColor" />
+                    </svg>
+                  )}
+                </button>
+              ) : (
+                <span className="px-crx-play off" aria-hidden="true">
+                  <Icon name="mic" />
+                </span>
+              )}
               <div className="px-crx-what">
                 <div className="px-crx-top">
                   <b>{r.agent || t('callrec.someone')}</b>
@@ -95,18 +105,9 @@ export function CallRecordings({ orderId, place }: { orderId: number; place: 'ca
                     </>
                   )}
                 </div>
-                {on && open && (
-                  <>
-                    {/* the browser plays it from Pilotix's bucket (a link for an hour); AMR, a few phones' kind, no browser plays */}
-                    <audio className="px-crx-audio" src={open.url} controls autoPlay preload="auto" />
-                    {!playable(open.mime) && (
-                      <a className="px-crx-dl" href={open.url} target="_blank" rel="noreferrer">
-                        <Icon name="download" />
-                        {t('callrec.download')}
-                      </a>
-                    )}
-                  </>
-                )}
+                {!can && <div className="px-crx-note">{t('callrec.unplayable', { ext: r.ext.toUpperCase() })}</div>}
+                {/* the browser plays it from Pilotix's bucket (a link for 15 minutes), never offers to download it */}
+                {on && open && <audio className="px-crx-audio" src={open.url} controls controlsList="nodownload noremoteplayback" autoPlay preload="auto" onContextMenu={(e) => e.preventDefault()} />}
               </div>
             </li>
           );

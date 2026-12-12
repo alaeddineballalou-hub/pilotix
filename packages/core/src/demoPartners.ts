@@ -140,7 +140,7 @@ export async function seedDemoPartners(t: Tenancy, opts: { now?: number } = {}):
     await run(chiefA, 'pay.assign', { personId: await aid(email), task, planId });
   await t.shop(agency.schema).query('UPDATE pay_plan_terms SET effective_at = $1', [new Date(now - 40 * DAY).toISOString()]);
   await t.shop(agency.schema).query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', ['payAcompte', JSON.stringify({ max: 5000, fromDay: 1 })]);
-  // a plan left on a job she does not do (Paie step 1, 11 Dec 2026: Belkis's 5 000 DA suivi salary that nobody could see,
+  // a plan left on a job she does not do (Paie step 1, 11 Dec 2026: an agent's suivi salary that nobody could see,
   // written before Pilotix stopped such plans): Leïla does the SAV only — the board shows it in red, to stop
   const salary = { ...base, agentTask: 'suivi', method: 'none', monthly: 5000 };
   const oldSalary = await run(chiefA, 'management.planSave', { kind: 'agent', name: 'Suivi · salaire 5 000 DA', configuration: salary });

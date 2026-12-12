@@ -10,7 +10,7 @@
     "in": "Appel reçu"
   },
   "byHand": "ajouté à la main",
-  "download": "Télécharger (ce format ne se lit pas ici)",
+  "unplayable": "Format {{ext}} : on ne peut pas encore l’écouter dans Pilotix",
   "cfg": {
     "on": "Enregistrement des appels : activé",
     "off": "Enregistrement des appels : désactivé",

@@ -530,6 +530,10 @@ function demoCallWav(): string {
  * The demo's call recordings (modules/callrec.ts): on since 6 days, a few calls of Samira and Yacine on their latest
  * orders (one with a call back), and the administrator's listen in « Qui a écouté ». Fixed values: nothing random.
  */
+/** A tiny AMR file of the demo (its header and a few silent frames): base64, and its size. */
+const DEMO_AMR = btoa('#!AMR\n' + '\u003c'.padEnd(32, '\u0000').repeat(8));
+const DEMO_AMR_BYTES = 6 + 32 * 8;
+
 async function seedCallRecordings(db: Db, users: Record<string, number>, now: number) {
   if (!users.conf1 || !users.manager1) return;
   await setSetting(db, 'callrec', { on: true, since: new Date(now - 6 * 86_400_000).toISOString() });
@@ -544,14 +548,17 @@ async function seedCallRecordings(db: Db, users: Record<string, number>, now: nu
   );
   for (const [k, o] of picks.entries()) {
     const came = new Date(o.created_at).getTime();
-    // minutes after the order came: a first call, and for the first order a call back
-    const calls: ['out' | 'in', number, number][] = k === 0 ? [['out', 102, 6], ['in', 38, 41]] : [['out', 64 + k * 11, 9 + k * 4]];
-    for (const [dir, seconds, minsAfter] of calls) {
+    // minutes after the order came: a first call, and for the first order a call back; the second one also has a call from
+    // a phone whose recorder makes AMR files (no browser plays them: the order says so, never offers to download them)
+    const calls: ['out' | 'in', number, number, 'wav' | 'amr'][] =
+      k === 0 ? [['out', 102, 6, 'wav'], ['in', 38, 41, 'wav']] : k === 1 ? [['out', 75, 13, 'wav'], ['in', 29, 30, 'amr']] : [['out', 64 + k * 11, 9 + k * 4, 'wav']];
+    for (const [dir, seconds, minsAfter, ext] of calls) {
       const at = new Date(Math.min(came + minsAfter * 60_000, now - 60_000)).toISOString();
+      const data = ext === 'amr' ? DEMO_AMR : wav;
       const r = (await db.query(
         `INSERT INTO call_recordings (profile_id, order_id, order_ref, direction, started_at, seconds, bytes, ext, source, status, store, data)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'wav', 'android', 'ready', 'local', $8) ON CONFLICT DO NOTHING RETURNING id`,
-        [o.agent_id, o.id, o.ref, dir, at, seconds, bytes, wav],
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $9, 'android', 'ready', 'local', $8) ON CONFLICT DO NOTHING RETURNING id`,
+        [o.agent_id, o.id, o.ref, dir, at, seconds, ext === 'amr' ? DEMO_AMR_BYTES : bytes, data, ext],
       ))[0];
       if (r && k === 0 && dir === 'out' && users.admin)
         await db.query(`INSERT INTO call_listens (recording_id, profile_id, agent_id, order_id, order_ref, call_at, at) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [

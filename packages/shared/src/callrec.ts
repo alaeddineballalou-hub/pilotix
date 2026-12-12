@@ -108,9 +108,13 @@ export const CALLREC = {
   /** a call is matched to the order whose call button the agent pressed this long before it, or up to 2 minutes after */
   tapBeforeMin: 15,
   tapAfterMin: 2,
-  /** recordings one person sends in a day, at most, and their size */
+  /** recordings one person sends in a day, at most, and their size (a busy agent's good-quality recorder: ~1 MB a minute) */
   perDay: 500,
-  bytesPerDay: 400_000_000,
+  bytesPerDay: 1_000_000_000,
+  /** a phone's clock this far from the server's (ms) is corrected (closer: kept as it is) */
+  clockSlackMs: 120_000,
+  /** a listen's link to the bucket works this long (s) */
+  listenSeconds: 900,
   /** the listens log kept this long, then forgotten */
   listensKeepDays: 365,
 } as const;
@@ -141,6 +145,8 @@ export interface CallRecRow {
   at: string;
   seconds: number;
   source: 'android' | 'upload';
+  /** the file's kind: a few (AMR) no browser plays */
+  ext: CallExt;
 }
 
 /** One line of « Qui a écouté » (the administrator's): who, when, which call. */

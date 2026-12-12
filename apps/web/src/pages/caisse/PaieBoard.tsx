@@ -25,7 +25,7 @@ const plansHref = (b: Board) => (b.cashless ? '#/equipe/paie' : '#/management/pl
 type Person = Board['people'][number];
 type PayFor = { kind: 'pay'; person: Person } | { kind: 'acompte'; person: Person; request: NonNullable<Person['request']> };
 /**
- * His plans on a job he no longer does (Paie step 1, 11 Dec 2026): they still count — Belkis, Yakoub and Amandine kept a
+ * His plans on a job he no longer does (Paie step 1, 11 Dec 2026): they still count — three agents kept a
  * 5 000 DA suivi salary nobody could see, because the board showed only the plans of their jobs. Shown in red, to stop.
  */
 const offJob = (p: Person) => p.plans.filter((x) => !p.allowed.includes(x.task));
@@ -584,7 +584,7 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
 
 /**
  * Someone who left, his plans already stopped: the stop moves to an earlier day (« Changer le jour d’arrêt », the owner,
- * 12 Dec 2026: rayan's plans stopped from 11 Dec still counted his December salary). Earlier only: a later day would
+ * 12 Dec 2026: an agent's plans stopped from 11 Dec still counted his December salary). Earlier only: a later day would
  * change nothing; the days already paid never change (the server refuses them and says from which day).
  */
 function StopDaySheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => void }) {
