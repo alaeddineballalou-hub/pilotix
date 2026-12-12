@@ -1946,10 +1946,12 @@ export async function runAgent(
     }
   }
   // the customer's alphabet: an answer in the other one (or mixing both) is written again in his, prices and numbers kept
-  // (owner's report, 12 Dec 2026: 92 of 113 customers writing in Arabic letters got Latin letters back)
+  // (owner's report, 12 Dec 2026: 92 of 113 customers writing in Arabic letters got Latin letters back); for a customer
+  // in Latin letters, Arabic words inside a Latin answer too (« Ma tfakerch fiha ? كاين نكملوا ؟ »)
   if (reply && useAi && (style.script === 'ar' || style.script === 'lat')) {
     const got = scriptOf(reply);
-    if (got !== 'none' && got !== style.script) {
+    const latMixed = style.script === 'lat' && foreignWords(reply) > 0;
+    if (got !== 'none' && (got !== style.script || latMixed)) {
       try {
         const res = await complete({ model, system: ALPHABET_SYSTEM, messages: [{ role: 'user', content: alphabetPrompt(reply, style.script, style.lastSaid) }], tools: [], max_tokens: 1024 });
         usage = { input_tokens: usage.input_tokens + num(res.usage?.input_tokens), output_tokens: usage.output_tokens + num(res.usage?.output_tokens) };
@@ -1958,7 +1960,7 @@ export async function runAgent(
           .join('')
           .trim()
           .replace(/^[«"]\s*|\s*[»"]$/g, '');
-        if (t && scriptOf(t) === style.script && numbersOf(t).join() === numbersOf(reply).join()) {
+        if (t && scriptOf(t) === style.script && (style.script !== 'lat' || foreignWords(t) === 0) && numbersOf(t).join() === numbersOf(reply).join()) {
           reply = t;
           await addMessage(ctx.db, convId, { role: 'tool', body: `écriture → ${style.script === 'ar' ? 'lettres arabes' : 'lettres latines'}`, meta: { tool: 'alphabet', from: got, to: style.script } });
         }

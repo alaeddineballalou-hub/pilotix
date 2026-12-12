@@ -2069,6 +2069,9 @@ test('her answer: plain text, no « khouya/khti », a greeting once, few emojis,
       (req: any) => (seen.push(req), { content: [{ type: 'text', text: 'Salam 😊 Ih kayna f l gris, b 12 900 DA. Mnin ntouma ?' }], stop_reason: 'end_turn' }),
       // the alphabet rewrite: same numbers, Arabic letters
       (req: any) => (seen.push(req), { content: [{ type: 'text', text: 'إيه كاينة في الرمادي، بـ 12 900 DA. منين نتوما؟' }], stop_reason: 'end_turn' }),
+      // back in Latin letters: Arabic words inside a Latin answer, written again without them
+      (req: any) => (seen.push(req), { content: [{ type: 'text', text: 'Ma tfakerch fiha ? كاين نكملوا ؟ 9olli ida t7ab domicile wela bureau.' }], stop_reason: 'end_turn' }),
+      (req: any) => (seen.push(req), { content: [{ type: 'text', text: 'Ma tfakerch fiha ? Kayen nkemlou ? 9olli ida t7ab domicile wela bureau.' }], stop_reason: 'end_turn' }),
     ],
     sent,
   );
@@ -2088,8 +2091,12 @@ test('her answer: plain text, no « khouya/khti », a greeting once, few emojis,
     assert.match(String(seen[1].messages.at(-1).content), /déjà salué/);
     assert.match(String(seen[2].messages[0].content), /Réécris ce message en lettres arabes/);
     assert.equal(sent.at(-1).text, 'إيه كاينة في الرمادي، بـ 12 900 DA. منين نتوما؟');
-    const tools = await db.query(`SELECT body FROM conv_messages WHERE conversation_id = $1 AND role = 'tool' AND meta->>'tool' = 'alphabet'`, [r.conversationId]);
-    assert.deepEqual(tools.map((t: any) => t.body), ['écriture → lettres arabes']);
+    for (const [i, text] of ['ok', 'mazal nkhamem', 'w livraison l Tébessa ch7al ?'].entries()) await call('dellal.receive', sys, { ...who, text, messageId: `st_l${i}` });
+    await call('dellal.answer', sys, { id: r.conversationId });
+    assert.match(String(seen[4].messages[0].content), /Réécris ce message en lettres latines/);
+    assert.equal(sent.at(-1).text, 'Ma tfakerch fiha ? Kayen nkemlou ? 9olli ida t7ab domicile wela bureau.');
+    const tools = await db.query(`SELECT body FROM conv_messages WHERE conversation_id = $1 AND role = 'tool' AND meta->>'tool' = 'alphabet' ORDER BY id`, [r.conversationId]);
+    assert.deepEqual(tools.map((t: any) => t.body), ['écriture → lettres arabes', 'écriture → lettres latines']);
   } finally {
     await db.query(`UPDATE settings SET value = value || '{"enabled":false}'::jsonb WHERE key = 'dellal'`);
   }
