@@ -248,8 +248,9 @@ test('from 1 Dec the Superviseur is paid on the orders in his box (his own too);
 
 test('a delivered order is paid by the plan of the day it was confirmed, in the month it was delivered (choice 2)', async () => {
   // the owner, 11 Dec 2026: « when we do plan of confirmation we always count using date de creation but when payslip
-  // count per month the order that has dleivred on that month », then, out of creation · confirmation · delivery day: « 2 »
-  const { boss, db, M, S, order, savedBy, delivered } = await store('day');
+  // count per month the order that has dleivred on that month », then, out of creation · confirmation · delivery day: « 2 »;
+  // 12 Dec 2026, confirmed before the person's first plan and delivered after it: « Pay with first plan »
+  const { boss, db, M, S, N, order, savedBy, delivered } = await store('day');
   const at = (d: string) => alg(`2026-${d}`);
   /** a plan of `who` for `task` from `from` (rate null: his plan stops then) */
   const term = async (who: number, task: string, from: number, rate: number | null, upsell = false) => {
@@ -261,10 +262,12 @@ test('a delivered order is paid by the plan of the day it was confirmed, in the 
     const id = Number((await db.query(`INSERT INTO management_payment_plans (kind, name, configuration) VALUES ('agent', $1, $2) RETURNING id`, [`${task} ${rate}`, JSON.stringify(config)]))[0].id);
     await db.query('INSERT INTO pay_plan_terms (profile_id, task, plan_id, name, configuration, effective_at) VALUES ($1, $2, $3, $4, $5, $6)', [who, task, id, `${task} ${rate}`, JSON.stringify(config), iso(from)]);
   };
-  // Samira: 100 DA from November, 200 DA from 5 Dec, and she leaves on 8 Dec; Moh: Superviseur 30 DA from 1 Dec only
+  // Samira: 100 DA from November, 200 DA from 5 Dec, and she leaves on 8 Dec; Nadia: her first plan, 150 DA from 1 Dec;
+  // Moh: Superviseur 30 DA from 1 Dec only (his first)
   await term(S, 'confirmation', at('11-01T00:00:00'), 100, true);
   await term(S, 'confirmation', at('12-05T00:00:00'), 200, true);
   await term(S, 'confirmation', at('12-08T00:00:00'), null);
+  await term(N, 'confirmation', at('12-01T00:00:00'), 150);
   await term(M, 'superviseur', at('12-01T00:00:00'), 30);
   const name = new Map<string, string>();
   const make = async (label: string, made: string, confirmed: string, set: Record<string, unknown> = {}) => {
@@ -278,6 +281,8 @@ test('a delivered order is paid by the plan of the day it was confirmed, in the 
   const q4 = await make('q4', '12-06T12:00:00', '12-07T12:00:00');
   const q5 = await make('q5', '12-05T12:00:00', '12-06T12:00:00');
   const q6 = await make('q6', '11-28T12:00:00', '11-29T12:00:00', { follow_manager_id: M });
+  await make('q7', '11-28T12:00:00', '11-29T12:00:00', { agent_id: N }).then((id) => delivered(id, at('12-03T12:00:00')));
+  await make('q9', '12-08T10:00:00', '12-08T12:00:00').then((id) => delivered(id, at('12-09T18:00:00')));
   // q5: the customer first asked 1 piece, 2 are delivered (one upsold)
   await db.query(
     `UPDATE orders SET orig_items = (SELECT jsonb_agg(jsonb_build_object('productId', i.product_id, 'variantId', i.variant_id, 'qty', i.qty, 'unitPrice', i.unit_price)) FROM order_items i WHERE i.order_id = orders.id), upsell_value = 5000 WHERE id = $1`,
@@ -301,20 +306,24 @@ test('a delivered order is paid by the plan of the day it was confirmed, in the 
     'confirmation q4 200+0', // confirmed on 7 Dec, delivered after she left: still hers, in December
     'confirmation q5 200+200', // its extra piece, at the plan of 6 Dec
     'confirmation q6 100+0',
-  ]);
+  ]); // never q9: confirmed on 8 Dec, after she left
+  assert.deepEqual(await rows(N, ...DEC), ['confirmation q7 150+0'], 'confirmed on 29 Nov, before her first plan, delivered under it: her first plan');
   assert.deepEqual(await rows(M, ...DEC), [
     'superviseur q1 30+0',
+    'superviseur q2 30+0', // confirmed by his team on 29 Nov, before his first plan, delivered under it: his first plan
     'superviseur q3 30+0', // made on 30 Nov at night, confirmed on 1 Dec: his plan
     'superviseur q4 30+0',
     'superviseur q5 30+0',
-    'superviseur q6 30+0', // confirmed on 29 Nov (no plan of his then), saved by his team under his plan: paid by the save
-  ]); // never q2: confirmed on 29 Nov, before his plan began
+    'superviseur q6 30+0', // the same, saved by his team too: once
+    'superviseur q7 30+0',
+    'superviseur q9 30+0', // in his box, confirmed under his plan (Samira was gone, he was not)
+  ]);
 
   // the month table: the upsell's money and its pieces, each order once in the total
   const month: any = await call('pay.month', boss, { month: '2026-12' });
   const row = (id: number) => month.people.find((p: any) => p.id === id);
   assert.deepEqual([row(S).confirmation, row(S).upsell, row(S).upsells], [1000, 200, 1]);
-  assert.deepEqual([row(M).equipe, row(M).upsell, row(M).upsells], [150, 0, 1], 'his plan pays no upsell: the piece shows, no money');
+  assert.deepEqual([row(M).equipe, row(M).upsell, row(M).upsells], [240, 0, 0], 'his plan pays no upsell: neither money nor pieces');
   assert.deepEqual([month.totals.upsell, month.totals.upsells], [200, 1]);
 
   // q1 comes back in January, after December was paid: taken back as it was paid (the plan of its confirmation day)
