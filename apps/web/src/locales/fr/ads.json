@@ -306,5 +306,140 @@
     "fake": "Fake",
     "wrong": "Faux numéro",
     "noAnswer": "Ne répond pas"
+  },
+  "card": {
+    "tab": {
+      "leads": "Leads",
+      "fake": "Fake",
+      "confirmed": "Confirmées",
+      "toCall": "En cours",
+      "cancelled": "Annulées",
+      "delivered": "Livrées",
+      "run": "En livraison",
+      "returns": "Retour",
+      "dup": "Doublons"
+    },
+    "barTitle": {
+      "leads": "Ce que sont devenus les leads",
+      "fake": "Pourquoi ce sont des fakes",
+      "confirmed": "Où elles sont maintenant",
+      "toCall": "Depuis quand elles attendent",
+      "cancelled": "Pourquoi le client a annulé",
+      "delivered": "Temps pour livrer, après la confirmation",
+      "run": "Où sont les colis",
+      "returns": "D’où viennent les retours",
+      "dup": "Doublons"
+    },
+    "part": {
+      "leads": {
+        "confirmed": "Confirmées",
+        "pending": "En cours",
+        "cancelled": "Annulées",
+        "fake": "Fake"
+      },
+      "fake": {
+        "fake": "Fake",
+        "wrong_number": "Faux numéro",
+        "not_ordered": "N’a pas commandé",
+        "competitor": "Concurrent",
+        "noAnswer": "Ne répond pas"
+      },
+      "confirmed": {
+        "depot": "Au dépôt",
+        "road": "En route",
+        "delivered": "Livrées",
+        "back": "Retour",
+        "cancelled": "Annulées après"
+      },
+      "toCall": {
+        "h1": "moins d’1 h",
+        "h6": "1 à 6 h",
+        "h24": "6 à 24 h",
+        "more": "plus de 24 h"
+      },
+      "cancelled": {
+        "price": "Prix trop cher",
+        "fee": "Livraison trop chère",
+        "changed_mind": "Changé d’avis",
+        "elsewhere": "A commandé ailleurs",
+        "too_long": "Trop long",
+        "not_serious": "Pas sérieux",
+        "cart": "Panier abandonné",
+        "other": "Autre raison",
+        "none": "Sans raison"
+      },
+      "delivered": {
+        "d2": "2 jours ou moins",
+        "d4": "3 à 4 jours",
+        "d7": "5 à 7 jours",
+        "more": "plus de 7 jours",
+        "unknown": "date inconnue"
+      },
+      "run": {
+        "depot": "Au dépôt",
+        "road": "Chez la société",
+        "alert": "En alerte"
+      },
+      "returns": {
+        "other": "Autres wilayas"
+      },
+      "dup": {
+        "dup": "Doublons"
+      }
+    },
+    "f": {
+      "leads_one": "<b>1</b> lead pour <b>{{line}}</b>.",
+      "leads_other": "<b>{{count}}</b> leads pour <b>{{line}}</b>.",
+      "carts_one": "Dont <b>1</b> panier abandonné : le client n’a pas fini sa commande.",
+      "carts_other": "Dont <b>{{count}}</b> paniers abandonnés : le client n’a pas fini sa commande.",
+      "dupApart_one": "<b>1</b> doublon à part : pas compté dans les leads, mais il baisse la Qualité.",
+      "dupApart_other": "<b>{{count}}</b> doublons à part : pas comptés dans les leads, mais ils baissent la Qualité.",
+      "fromVideo": "<b>{{count}} sur {{of}}</b> viennent de la vidéo « {{name}} ».",
+      "fake_one": "<neg>1 fake</neg> sur {{of}} leads ({{pct}} %).",
+      "fake_other": "<neg>{{count}} fakes</neg> sur {{of}} leads ({{pct}} %).",
+      "top": "Le plus souvent : « {{label}} » ({{count}}).",
+      "confirmed_one": "<ok>1 confirmée</ok>. La barre montre où elle est maintenant.",
+      "confirmed_other": "<ok>{{count}} confirmées</ok>. La barre montre où elles sont maintenant.",
+      "basket": "Panier moyen : <b>{{money}}</b>.",
+      "upsell_one": "<b>1</b> avec un upsell.",
+      "upsell_other": "<b>{{count}}</b> avec un upsell.",
+      "toCall_one": "<b>1</b> commande de <b>{{line}}</b> attend encore un appel.",
+      "toCall_other": "<b>{{count}}</b> commandes de <b>{{line}}</b> attendent encore un appel.",
+      "never_one": "<neg>1 n’a jamais été appelée</neg> : elle attend depuis {{since}}.",
+      "never_other": "<neg>{{count}} n’ont jamais été appelées</neg> : la plus ancienne attend depuis {{since}}.",
+      "callbacks_one": "<b>1 rappel</b> prévu aujourd’hui ({{times}}).",
+      "callbacks_other": "<b>{{count}} rappels</b> prévus aujourd’hui ({{times}}).",
+      "expect_one": "Si elles se confirment comme d’habitude ({{pct}} %), tu auras <ok>≈ 1 confirmée de plus</ok>.",
+      "expect_other": "Si elles se confirment comme d’habitude ({{pct}} %), tu auras <ok>≈ {{count}} confirmées de plus</ok>.",
+      "cancelled_one": "<b>1</b> annulée par le client.",
+      "cancelled_other": "<b>{{count}}</b> annulées par le client.",
+      "delivered_one": "<ok>1 livrée</ok> : <b>{{money}}</b> encaissés.",
+      "delivered_other": "<ok>{{count}} livrées</ok> : <b>{{money}}</b> encaissés.",
+      "days": "En moyenne <b>{{d}} jours</b> entre la confirmation et la livraison.",
+      "run_one": "<b>1</b> colis pas encore livré.",
+      "run_other": "<b>{{count}}</b> colis pas encore livrés.",
+      "alert_one": "<neg>1 en alerte</neg> : à suivre dans Suivi.",
+      "alert_other": "<neg>{{count}} en alerte</neg> : à suivre dans Suivi.",
+      "oldest": "Le plus ancien est parti il y a <b>{{since}}</b>.",
+      "returns_one": "<neg>1 retour</neg> : <b>{{money}}</b> de frais (retour et swap).",
+      "returns_other": "<neg>{{count}} retours</neg> : <b>{{money}}</b> de frais (retour et swap).",
+      "wilaya": "Surtout à <b>{{wname}}</b> ({{count}}).",
+      "dup_one": "<b>1</b> doublon : le même client a commandé 2 fois. Pas compté dans les leads, mais il baisse la Qualité.",
+      "dup_other": "<b>{{count}}</b> doublons : le même client a commandé plusieurs fois. Pas comptés dans les leads, mais ils baissent la Qualité."
+    },
+    "hours_one": "1 h",
+    "hours_other": "{{count}} h",
+    "days_one": "1 jour",
+    "days_other": "{{count}} jours",
+    "x": {
+      "waits": "arrivée il y a {{since}}",
+      "deliveredIn_one": "livrée en 1 jour",
+      "deliveredIn_other": "livrée en {{count}} jours",
+      "onRoad": "partie il y a {{since}}",
+      "depot": "au dépôt",
+      "fees": "frais : {{money}}"
+    },
+    "more": "Voir plus ({{n}} sur {{of}})",
+    "none": "Aucune commande ici."
   }
 }

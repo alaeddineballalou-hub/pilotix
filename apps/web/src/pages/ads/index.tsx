@@ -22,9 +22,9 @@ import { useIsPhone } from '../../lib/useMedia';
 import { AdsetButtons, PubHub, useControls } from './pilot/Hub';
 import { adStatusLabel } from './adStatus';
 import { freqText, freqTone, RATE_LIMITS, rateTone } from './videoRates';
-import { openOrder } from '../../lib/modals';
 import type { Out } from '../../lib/backend';
 import { VideoActions } from './VideoActions';
+import { type CardKind, type CardLine, SponsorCard } from './SponsorCard';
 import './ads.css';
 import { tabOn } from '../../lib/rights';
 
@@ -343,26 +343,42 @@ function QualityCell({ good, leads, dup, onDup, dupOn }: { good: number; leads: 
   );
 }
 
-type ListKind = 'leads' | 'fake' | 'confirmed' | 'toCall' | 'cancelled' | 'delivered' | 'run' | 'returns' | 'dup';
-type Opened = { pid: number; kind: 'videos' | ListKind };
+type Opened = { pid: number; kind: 'videos' };
 
 function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boolean; from: string; to: string; onOpen: (id: number) => void }) {
   const { t } = useTranslation();
-  // the owner, 10 Dec 2026: a product pressed opens its videos under its row, pressed again closes them; every number
-  // opens its orders there too (« en cours and annulées and other is not clickable »); the page itself: the button
+  // the owner, 10 Dec 2026: a product pressed opens its videos under its row, pressed again closes them; the page itself:
+  // the button. Every number opens its card (12 Dec 2026, his design « 3 »: SponsorCard), a product's or a video's
   const [open, setOpen] = useState<Opened | null>(null);
+  const [card, setCard] = useState<{ line: CardLine; kind: CardKind } | null>(null);
   const accountId = d.accountId ?? 'all';
-  const toggle = (pid: number, kind: Opened['kind']) => setOpen((o) => (o && o.pid === pid && o.kind === kind ? null : { pid, kind }));
-  const isOpen = (pid: number, kind: Opened['kind']) => open?.pid === pid && open.kind === kind;
-  // a count that opens its orders under the row (0: nothing to open); the totals row: no list
-  const cnt = (pid: number | null, kind: ListKind, v: number, cls = 'ad-numlink'): ReactNode =>
-    pid === null || v <= 0 ? (
+  const toggle = (pid: number) => setOpen((o) => (o && o.pid === pid ? null : { pid, kind: 'videos' }));
+  const lineKey = (l: CardLine) => `${l.productId}|${l.adId ?? ''}`;
+  // a count that opens its card (0: nothing to open); the totals row: no card
+  const cnt = (line: CardLine | null, kind: CardKind, v: number, cls = 'ad-numlink'): ReactNode =>
+    line === null || v <= 0 ? (
       n(v)
     ) : (
-      <button type="button" className={`${cls}${isOpen(pid, kind) ? ' on' : ''}`} onClick={(e) => (e.stopPropagation(), toggle(pid, kind))}>
+      <button
+        type="button"
+        className={`${cls}${card && card.kind === kind && lineKey(card.line) === lineKey(line) ? ' on' : ''}`}
+        onClick={(e) => (e.stopPropagation(), setCard({ line, kind }))}
+      >
         {n(v)}
       </button>
     );
+  // a line's numbers, as its card's tabs count them
+  const numsOf = (m: Overview['products'][number]['money'], toCall: number, run: number): CardLine['nums'] => ({
+    leads: m.n,
+    fake: m.att,
+    confirmed: m.c,
+    toCall,
+    cancelled: m.ref,
+    delivered: m.d,
+    run,
+    returns: m.r,
+    dup: m.dup ?? 0,
+  });
   const r = (a: number, b: number) => (b > 0 ? a / b : null);
   const money = (v: number | null) => (fxOk ? dz(v) : '—');
   const rows = d.products.map((p) => {
@@ -381,32 +397,33 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
   );
   type X = { n: number; att: number; c: number; toCall: number; ref: number; d: number; run: number; r: number; ret: number; pub: number };
   // the columns after « Fake », in order: [label key, value, class]
-  const cols = (x: X, pid: number | null): [string, ReactNode, string][] => [
+  const cols = (x: X, line: CardLine | null): [string, ReactNode, string][] => [
     ['colCpl', money(r(x.pub, x.n)), ''],
-    ['colConfirmed', cnt(pid, 'confirmed', x.c), 'ad-g'],
-    ['colToCall', cnt(pid, 'toCall', x.toCall), ''],
-    ['colCancelled', cnt(pid, 'cancelled', x.ref), ''],
+    ['colConfirmed', cnt(line, 'confirmed', x.c), 'ad-g'],
+    ['colToCall', cnt(line, 'toCall', x.toCall), ''],
+    ['colCancelled', cnt(line, 'cancelled', x.ref), ''],
     ['colConfRate', pct(r(x.c, x.c + x.ref)), ''],
     ['colCpc', money(r(x.pub, x.c)), ''],
-    ['colDelivered', cnt(pid, 'delivered', x.d), 'ad-g'],
-    ['colRun', cnt(pid, 'run', x.run), ''],
-    ['colReturns', cnt(pid, 'returns', x.r), ''],
+    ['colDelivered', cnt(line, 'delivered', x.d), 'ad-g'],
+    ['colRun', cnt(line, 'run', x.run), ''],
+    ['colReturns', cnt(line, 'returns', x.r), ''],
     ['colRate', pct(r(x.d, x.c - x.run)), ''],
     ['colCpd', money(r(x.pub, x.d)), ''],
     ['colFinal', pct(r(x.d, x.n)), 'ad-g ad-strong'],
     ['colFinalCost', money(r(x.pub + x.ret, x.d)), 'ad-strong'],
   ];
-  const tds = (x: X, pid: number | null) =>
-    cols(x, pid).map(([k, v, c]) => (
+  const tds = (x: X, line: CardLine | null) =>
+    cols(x, line).map(([k, v, c]) => (
       <td key={k} className={`num ${c}`} data-l={t(`ads.${k}`)}>
         {v}
       </td>
     ));
   // a video's line (the owner, 10 Dec 2026: « I want it to be like this for video as well »): the product's own columns,
   // counted on the orders that came from that ad (its link), and its advice by the products' rule
-  const videoCells = (a: VideoAd) => {
+  const videoCells = (pid: number) => (a: VideoAd) => {
     const m = a.money;
     const toCall = Math.max(0, m.n - m.c - m.ref - m.att);
+    const line: CardLine = { productId: pid, adId: a.id, name: a.name, nums: numsOf(m, toCall, m.run ?? 0) };
     return (
       <>
         <td data-l={t('ads.vColAd')}>
@@ -424,14 +441,14 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
         </td>
         <td className="num ad-g" data-l={t('ads.colSpend')}>{usd(a.spendUsd)}</td>
         <td className="num" data-l={t('ads.colLeads')}>
-          {n(m.n)}
+          {cnt(line, 'leads', m.n)}
           {!!m.cart && <small className="ad-cart">{t('ads.leadsCarts', { count: m.cart })}</small>}
         </td>
-        <QualityCell good={m.n - m.att} leads={m.n + (m.dup ?? 0)} dup={m.dup ?? 0} />
+        <QualityCell good={m.n - m.att} leads={m.n + (m.dup ?? 0)} dup={m.dup ?? 0} onDup={() => setCard({ line, kind: 'dup' })} />
         <td className="num" data-l={t('ads.colFake')}>
-          {m.att ? <span className="ad-fake">{n(m.att)}</span> : n(0)}
+          {cnt(line, 'fake', m.att, 'ad-fake')}
         </td>
-        {tds({ n: m.n, att: m.att, c: m.c, toCall, ref: m.ref, d: m.d, run: m.run ?? 0, r: m.r, ret: m.ret, pub: m.pub }, null)}
+        {tds({ n: m.n, att: m.att, c: m.c, toCall, ref: m.ref, d: m.d, run: m.run ?? 0, r: m.r, ret: m.ret, pub: m.pub }, line)}
         <td className={`num ad-g ${m.net < 0 ? 'neg' : 'pos'}`} data-l={t('ads.colProfit')}>{money(m.net)}</td>
         <td data-l={t('ads.colAdvice')}>
           <span className={`badge t-${a.advice.tone}`} title={t(`ads.adviceLong.${a.advice.k}`)}>
@@ -481,6 +498,7 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
             {rows.map(({ p, m, toCall, run }) => {
               const pid = p.productId;
               const here = open?.pid === pid ? open : null;
+              const line: CardLine = { productId: pid, name: p.name, nums: numsOf(m, toCall, run) };
               return (
                 <Fragment key={pid}>
                   <tr
@@ -488,8 +506,8 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
                     tabIndex={0}
                     aria-expanded={here?.kind === 'videos'}
                     title={t('ads.rowVideosTip')}
-                    onClick={() => toggle(pid, 'videos')}
-                    onKeyDown={(e) => e.key === 'Enter' && toggle(pid, 'videos')}
+                    onClick={() => toggle(pid)}
+                    onKeyDown={(e) => e.key === 'Enter' && toggle(pid)}
                   >
                     <td data-l={t('ads.colProduct')}>
                       <span className="ad-pname">
@@ -507,18 +525,24 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
                     <td className="num ad-g" data-l={t('ads.colSpend')}>{usd(p.spendUsd)}</td>
                     {/* every order of the product, its abandoned carts in it (said under the number) */}
                     <td className="num" data-l={t('ads.colLeads')}>
-                      {cnt(pid, 'leads', m.n)}
+                      {cnt(line, 'leads', m.n)}
                       {!!m.cart && (
                         <small className="ad-cart" title={t('ads.leadsCartsTip')}>
                           {t('ads.leadsCarts', { count: m.cart })}
                         </small>
                       )}
                     </td>
-                    <QualityCell good={m.n - m.att} leads={m.n + (m.dup ?? 0)} dup={m.dup ?? 0} onDup={() => toggle(pid, 'dup')} dupOn={isOpen(pid, 'dup')} />
+                    <QualityCell
+                      good={m.n - m.att}
+                      leads={m.n + (m.dup ?? 0)}
+                      dup={m.dup ?? 0}
+                      onDup={() => setCard({ line, kind: 'dup' })}
+                      dupOn={!!card && card.kind === 'dup' && lineKey(card.line) === lineKey(line)}
+                    />
                     <td className="num" data-l={t('ads.colFake')}>
-                      {cnt(pid, 'fake', m.att, 'ad-fake')}
+                      {cnt(line, 'fake', m.att, 'ad-fake')}
                     </td>
-                    {tds({ n: m.n, att: m.att, c: m.c, toCall, ref: m.ref, d: m.d, run, r: m.r, ret: m.ret, pub: m.pub }, pid)}
+                    {tds({ n: m.n, att: m.att, c: m.c, toCall, ref: m.ref, d: m.d, run, r: m.r, ret: m.ret, pub: m.pub }, line)}
                     <td className={`num ad-g ${m.net < 0 ? 'neg' : 'pos'}`} data-l={t('ads.colProfit')}>{money(m.net)}</td>
                     <td data-l={t('ads.colAdvice')}>
                       <span className={`badge t-${p.advice.tone}`} title={t(`ads.adviceLong.${p.advice.k}`)}>
@@ -526,16 +550,7 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
                       </span>
                     </td>
                   </tr>
-                  {here?.kind === 'videos' && <VideoRows productId={pid} from={from} to={to} accountId={accountId} cells={videoCells} />}
-                  {here && here.kind !== 'videos' && (
-                    <tr className="ad-sub">
-                      <td colSpan={20}>
-                        <div className="ad-sub-in">
-                          <OrdersOf productId={pid} name={p.name} kind={here.kind} from={from} to={to} accountId={accountId} onClose={() => setOpen(null)} />
-                        </div>
-                      </td>
-                    </tr>
-                  )}
+                  {here?.kind === 'videos' && <VideoRows productId={pid} from={from} to={to} accountId={accountId} cells={videoCells(pid)} />}
                 </Fragment>
               );
             })}
@@ -554,6 +569,7 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
           </tfoot>
         </table>
       </div>
+      {card && <SponsorCard line={card.line} kind={card.kind} from={from} to={to} accountId={accountId} onClose={() => setCard(null)} />}
       {fxOk && (
         <div className="ad-sums">
           <div>
@@ -629,40 +645,6 @@ function VideoRates({ a }: { a: VideoAd }) {
       <span className="ad-vr-act">
         <VideoActions ad={a} />
       </span>
-    </div>
-  );
-}
-
-/** The orders behind a number of a product's row (ads.productOrders): each opens its order card. */
-function OrdersOf({ productId, name, kind, from, to, accountId, onClose }: { productId: number; name: string; kind: ListKind; from: string; to: string; accountId: string; onClose: () => void }) {
-  const { t } = useTranslation();
-  const q = useRpc('ads.productOrders', { productId, from, to, accountId, kind });
-  if (q.isLoading) return <Loading />;
-  if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
-  const x = q.data;
-  if (!x) return null;
-  if (x.hidden) return <p className="note">{t('ads.listOwnerOnly')}</p>;
-  return (
-    <div className="ad-list">
-      <div className="ad-list-h">
-        <b>{t(`ads.list.${kind}`, { count: x.total, name })}</b>
-        <button type="button" className="btn small ghost" onClick={onClose}>
-          {t('ads.fakeClose')}
-        </button>
-      </div>
-      {x.orders.length ? (
-        <div className="ad-list-l">
-          {x.orders.map((o) => (
-            <button key={o.id} type="button" className="chip ltr" onClick={() => openOrder(o.id)}>
-              {o.ref}
-              {o.why && <small className={`ad-why w-${o.why}`}>{t(`ads.why.${o.why}`)}</small>}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <p className="note">{t('ads.listNone')}</p>
-      )}
-      {x.total > x.orders.length && <small className="note">{t('ads.fakeMore', { count: x.total - x.orders.length })}</small>}
     </div>
   );
 }

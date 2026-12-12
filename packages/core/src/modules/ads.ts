@@ -30,7 +30,8 @@ import { bad, Ctx, forbidden, hasRole, notFound, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { feeWilayaSql } from '../newwilayas';
 import { getRaw, setRaw } from './admin';
-import { attackOf, leadOf } from './leadkind';
+import { leadOf } from './leadkind';
+import { type CardFact, cardOf } from './adscard';
 import { knownKg, ruleFee, swapFeeSql, weightRuleOf, type WeightRule } from './courierfees';
 import { checkRules } from './pilotchecks';
 import { adDaySpend, productShares } from './adlinks';
@@ -891,48 +892,52 @@ export const adsProcs = {
    * purchases, which count fakes).
    */
   /**
-   * The orders behind a number of « Résultats par produit » (the owner, 10 Dec 2026: « en cours and annulées and other is
-   * not clickable »): the same orders and the same rule as the number (ordersOf + moneyOf, dupsOf), newest first, at most
-   * LIST_MAX. A fake says which kind (Fake — also « n'a pas commandé » and a competitor —, Faux numéro, Ne répond pas).
-   * The store's owner only: a marketer's numbers are his share of the product, not a list of the shop's orders.
+   * The card a number of « Résultats par produit » opens (the owner, 10 Dec 2026: « en cours and annulées and other is not
+   * clickable »; 12 Dec 2026, his design « 3 »: a few sentences that say what matters, a bar that splits the number, the
+   * orders): adscard.ts › cardOf. The same orders and the same rule as the number: a product's line (ordersOf, the group
+   * pages' orders apart as in overview › fromGroup; dupsOf) or one video's (its orders by the ad in their link, as
+   * productAds counts them). The store's owner only: a marketer's numbers are his share of the product, not a list of
+   * the shop's orders.
    */
   'ads.productOrders': proc(
     ['marketer'],
-    z.object({ productId: z.number().int().positive(), from: Day, to: Day, accountId: AccountPick, kind: z.enum(LIST_KINDS) }),
+    z.object({
+      productId: z.number().int().positive(),
+      /** one video's line (its ad's id) */
+      adId: z.string().min(1).max(40).optional(),
+      from: Day,
+      to: Day,
+      accountId: AccountPick,
+      kind: z.enum(LIST_KINDS),
+      /** a part of the bar (only its orders) */
+      part: z.string().max(40).nullable().optional(),
+      limit: z.number().int().min(1).max(LIST_MAX).default(60),
+    }),
     async (ctx, i) => {
-      const none: { id: number; ref: string; why: 'fake' | 'wrong' | 'noAnswer' | null }[] = [];
-      if (!isOwner(ctx)) return { hidden: true, total: 0, orders: none };
-      // the orders that came through a group's page are the group's, as in overview › fromGroup
-      const { accounts, pick } = await pickAccount(ctx.db, i.accountId);
-      const labeled = (await ctx.db.query('SELECT 1 FROM adsets WHERE account_id IS NOT NULL LIMIT 1')).length > 0;
-      const inAccount = (s: AdsetRow) => pick === null || s.accountId === pick || (!s.accountId && (accounts.length <= 1 || !labeled));
-      const groupIds = [...new Set((await visibleAdsets(ctx)).filter(inAccount).map((s) => s.groupId).filter((g): g is number => g !== null))];
-      const slugs = new Set<string>();
-      if (groupIds.length) {
-        for (const x of await ctx.db.query('SELECT slug FROM landing_groups WHERE id = ANY($1)', [groupIds])) slugs.add(String(x.slug));
-        for (const f of await ctx.db.query('SELECT slug FROM landing_old_slugs WHERE group_id = ANY($1)', [groupIds]).catch(() => [])) slugs.add(String(f.slug));
+      if (!isOwner(ctx)) return { hidden: true as const, total: 0, facts: [] as CardFact[], bar: [] as { k: string; n: number }[], count: 0, rows: [] as Awaited<ReturnType<typeof cardOf>>['rows'] };
+      const span = [dayStart(i.from), dayStart(addDays(i.to, 1))];
+      let line: any[];
+      let dups: any[];
+      if (i.adId) {
+        // one video: every order that came from it (its numbers in productAds)
+        line = await moneyRows(ctx.db, `o.utm->>'ad_id' = $1 AND o.created_at >= $2 AND o.created_at < $3`, [i.adId, ...span]);
+        dups = await ctx.db.query(`SELECT o.id FROM sales o WHERE o.utm->>'ad_id' = $1 AND o.created_at >= $2 AND o.created_at < $3 AND o.conf_status = 'duplicate'`, [i.adId, ...span]);
+      } else {
+        // the orders that came through a group's page are the group's, as in overview › fromGroup
+        const { accounts, pick } = await pickAccount(ctx.db, i.accountId);
+        const labeled = (await ctx.db.query('SELECT 1 FROM adsets WHERE account_id IS NOT NULL LIMIT 1')).length > 0;
+        const inAccount = (s: AdsetRow) => pick === null || s.accountId === pick || (!s.accountId && (accounts.length <= 1 || !labeled));
+        const groupIds = [...new Set((await visibleAdsets(ctx)).filter(inAccount).map((s) => s.groupId).filter((g): g is number => g !== null))];
+        const slugs = new Set<string>();
+        if (groupIds.length) {
+          for (const x of await ctx.db.query('SELECT slug FROM landing_groups WHERE id = ANY($1)', [groupIds])) slugs.add(String(x.slug));
+          for (const f of await ctx.db.query('SELECT slug FROM landing_old_slugs WHERE group_id = ANY($1)', [groupIds]).catch(() => [])) slugs.add(String(f.slug));
+        }
+        const mine = (o: any) => !(o.g !== null && o.g !== undefined && slugs.has(String(o.g)));
+        line = (await ordersOf(ctx.db, [i.productId], i.from, i.to)).filter(mine);
+        dups = (await dupsOf(ctx.db, [i.productId], i.from, i.to)).filter(mine);
       }
-      const mine = (o: any) => !(o.g !== null && o.g !== undefined && slugs.has(String(o.g)));
-      const rows: any[] = (i.kind === 'dup' ? await dupsOf(ctx.db, [i.productId], i.from, i.to) : await ordersOf(ctx.db, [i.productId], i.from, i.to)).filter(mine);
-      const fits = (o: any) => {
-        const lead = leadOf(String(o.conf_status), o.conf_note ?? null);
-        const fs = String(o.follow_status ?? '');
-        if (i.kind === 'fake') return lead === 'attack';
-        if (i.kind === 'confirmed') return lead === 'confirmed';
-        if (i.kind === 'toCall') return lead === 'pending';
-        if (i.kind === 'cancelled') return lead === 'refused';
-        if (i.kind === 'delivered') return fs === 'delivered' || fs === 'exchanged';
-        if (i.kind === 'run') return lead === 'confirmed' && !RUN_DONE.includes(fs);
-        if (i.kind === 'returns') return fs === 'returned' || fs === 'lost';
-        // « leads »: every order of the product; « dup »: the rows are the duplicates already
-        return true;
-      };
-      const list = rows.filter(fits).sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-      return {
-        hidden: false,
-        total: list.length,
-        orders: list.slice(0, LIST_MAX).map((o) => ({ id: num(o.id), ref: String(o.ref ?? `#${o.id}`), why: i.kind === 'fake' ? attackOf(String(o.conf_status), o.conf_note ?? null) : null })),
-      };
+      return cardOf(ctx, { kind: i.kind, part: i.part ?? null, limit: i.limit, video: !!i.adId }, line, dups);
     },
   ),
   'ads.productAds': proc(['marketer'], z.object({ productId: z.number().int().positive(), from: Day, to: Day, accountId: AccountPick }), async (ctx, i) => {

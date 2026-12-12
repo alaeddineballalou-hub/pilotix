@@ -306,5 +306,140 @@
     "fake": "Fake",
     "wrong": "Wrong number",
     "noAnswer": "No answer"
+  },
+  "card": {
+    "tab": {
+      "leads": "Leads",
+      "fake": "Fake",
+      "confirmed": "Confirmed",
+      "toCall": "To call",
+      "cancelled": "Cancelled",
+      "delivered": "Delivered",
+      "run": "On delivery",
+      "returns": "Returns",
+      "dup": "Duplicates"
+    },
+    "barTitle": {
+      "leads": "What became of the leads",
+      "fake": "Why they are fakes",
+      "confirmed": "Where they are now",
+      "toCall": "How long they have been waiting",
+      "cancelled": "Why the customer cancelled",
+      "delivered": "Time to deliver, after the confirmation",
+      "run": "Where the parcels are",
+      "returns": "Where the returns come from",
+      "dup": "Duplicates"
+    },
+    "part": {
+      "leads": {
+        "confirmed": "Confirmed",
+        "pending": "To call",
+        "cancelled": "Cancelled",
+        "fake": "Fake"
+      },
+      "fake": {
+        "fake": "Fake",
+        "wrong_number": "Wrong number",
+        "not_ordered": "Did not order",
+        "competitor": "Competitor",
+        "noAnswer": "No answer"
+      },
+      "confirmed": {
+        "depot": "At the depot",
+        "road": "On the road",
+        "delivered": "Delivered",
+        "back": "Returned",
+        "cancelled": "Cancelled after"
+      },
+      "toCall": {
+        "h1": "under 1 h",
+        "h6": "1 to 6 h",
+        "h24": "6 to 24 h",
+        "more": "over 24 h"
+      },
+      "cancelled": {
+        "price": "Price too high",
+        "fee": "Delivery too expensive",
+        "changed_mind": "Changed their mind",
+        "elsewhere": "Ordered elsewhere",
+        "too_long": "Too long",
+        "not_serious": "Not serious",
+        "cart": "Abandoned cart",
+        "other": "Other reason",
+        "none": "No reason"
+      },
+      "delivered": {
+        "d2": "2 days or less",
+        "d4": "3 to 4 days",
+        "d7": "5 to 7 days",
+        "more": "over 7 days",
+        "unknown": "unknown date"
+      },
+      "run": {
+        "depot": "At the depot",
+        "road": "With the company",
+        "alert": "Alert"
+      },
+      "returns": {
+        "other": "Other wilayas"
+      },
+      "dup": {
+        "dup": "Duplicates"
+      }
+    },
+    "f": {
+      "leads_one": "<b>1</b> lead for <b>{{line}}</b>.",
+      "leads_other": "<b>{{count}}</b> leads for <b>{{line}}</b>.",
+      "carts_one": "Including <b>1</b> abandoned cart: the customer did not finish the order.",
+      "carts_other": "Including <b>{{count}}</b> abandoned carts: the customer did not finish the order.",
+      "dupApart_one": "<b>1</b> duplicate apart: not counted in the leads, but it lowers the Quality.",
+      "dupApart_other": "<b>{{count}}</b> duplicates apart: not counted in the leads, but they lower the Quality.",
+      "fromVideo": "<b>{{count}} of {{of}}</b> come from the video « {{name}} ».",
+      "fake_one": "<neg>1 fake</neg> out of {{of}} leads ({{pct}} %).",
+      "fake_other": "<neg>{{count}} fakes</neg> out of {{of}} leads ({{pct}} %).",
+      "top": "Most often: « {{label}} » ({{count}}).",
+      "confirmed_one": "<ok>1 confirmed</ok>. The bar shows where it is now.",
+      "confirmed_other": "<ok>{{count}} confirmed</ok>. The bar shows where they are now.",
+      "basket": "Average basket: <b>{{money}}</b>.",
+      "upsell_one": "<b>1</b> with an upsell.",
+      "upsell_other": "<b>{{count}}</b> with an upsell.",
+      "toCall_one": "<b>1</b> order of <b>{{line}}</b> still waits for a call.",
+      "toCall_other": "<b>{{count}}</b> orders of <b>{{line}}</b> still wait for a call.",
+      "never_one": "<neg>1 was never called</neg>: it has been waiting for {{since}}.",
+      "never_other": "<neg>{{count}} were never called</neg>: the oldest has been waiting for {{since}}.",
+      "callbacks_one": "<b>1 call-back</b> planned today ({{times}}).",
+      "callbacks_other": "<b>{{count}} call-backs</b> planned today ({{times}}).",
+      "expect_one": "If they confirm as usual ({{pct}} %), you will get <ok>≈ 1 more confirmed</ok>.",
+      "expect_other": "If they confirm as usual ({{pct}} %), you will get <ok>≈ {{count}} more confirmed</ok>.",
+      "cancelled_one": "<b>1</b> cancelled by the customer.",
+      "cancelled_other": "<b>{{count}}</b> cancelled by the customer.",
+      "delivered_one": "<ok>1 delivered</ok>: <b>{{money}}</b> cashed.",
+      "delivered_other": "<ok>{{count}} delivered</ok>: <b>{{money}}</b> cashed.",
+      "days": "On average <b>{{d}} days</b> between the confirmation and the delivery.",
+      "run_one": "<b>1</b> parcel not delivered yet.",
+      "run_other": "<b>{{count}}</b> parcels not delivered yet.",
+      "alert_one": "<neg>1 alert</neg>: follow it in Suivi.",
+      "alert_other": "<neg>{{count}} alerts</neg>: follow them in Suivi.",
+      "oldest": "The oldest left <b>{{since}}</b> ago.",
+      "returns_one": "<neg>1 return</neg>: <b>{{money}}</b> of fees (return and swap).",
+      "returns_other": "<neg>{{count}} returns</neg>: <b>{{money}}</b> of fees (return and swap).",
+      "wilaya": "Mostly in <b>{{wname}}</b> ({{count}}).",
+      "dup_one": "<b>1</b> duplicate: the same customer ordered twice. Not counted in the leads, but it lowers the Quality.",
+      "dup_other": "<b>{{count}}</b> duplicates: the same customer ordered several times. Not counted in the leads, but they lower the Quality."
+    },
+    "hours_one": "1 h",
+    "hours_other": "{{count}} h",
+    "days_one": "1 day",
+    "days_other": "{{count}} days",
+    "x": {
+      "waits": "came {{since}} ago",
+      "deliveredIn_one": "delivered in 1 day",
+      "deliveredIn_other": "delivered in {{count}} days",
+      "onRoad": "left {{since}} ago",
+      "depot": "at the depot",
+      "fees": "fees: {{money}}"
+    },
+    "more": "See more ({{n}} of {{of}})",
+    "none": "No order here."
   }
 }

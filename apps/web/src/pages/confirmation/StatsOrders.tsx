@@ -28,6 +28,8 @@ import { toast } from '../../ui/toast';
 import { WhyBox } from './WhyBox';
 import { Counters, NextAction, type CounterTone } from './counters';
 import '../orders/phone.css';
+// (the window's own look: Publicité's card shows it too, without the Confirmation page)
+import './confirmation.css';
 
 /** the numbers of a line, a tab each in the window */
 export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending'] as const;
@@ -63,6 +65,8 @@ export interface CfLine {
 type Base = Omit<In<'confirmation.confirmeesOrders'>, 'line' | 'set' | 'kind' | 'offset' | 'limit'>;
 type Rows = Out<'confirmation.confirmeesOrders'>;
 type Row = Rows['rows'][number] & { seller?: { id: number; name: string } };
+/** An order of the window, as its cards show it (Publicité's card shows the same cards: ads/SponsorCard.tsx). */
+export type CfCardRow = Row;
 
 /** Where a line's orders are asked: « Tous les vendeurs » keeps a seller's own lines (s12, s12p40) to that seller. */
 function target(scope: Seller | null, key: string): { seller: Seller | null; line: string } {
@@ -473,7 +477,7 @@ function Window({ base, sub, line, set: first, kind: kind0 = null, onClose }: { 
 }
 
 /** An order of the window, as the cards of Terminé › Annulé: who, the customer, the amount, the products, and why. */
-function Card({ r, seller, fixing, onFix }: { r: Row; seller: Seller | null; fixing?: boolean; onFix?: (el: HTMLElement) => void }) {
+export function Card({ r, seller, fixing, onFix, extra }: { r: Row; seller: Seller | null; fixing?: boolean; onFix?: (el: HTMLElement) => void; extra?: ReactNode }) {
   const { t } = useTranslation();
   const who = useAgentName();
   const name = who.conf({ confAgencyId: r.confAgencyId, agentName: r.agentName, followAgencyId: null, followAgentName: null });
@@ -494,6 +498,8 @@ function Card({ r, seller, fixing, onFix }: { r: Row; seller: Seller | null; fix
             {wilayaName(r.wilayaId)} · {r.products || '—'}
           </span>
         </span>
+        {/* (a line of the card that shows it: Publicité's says the video, how long it waits…) */}
+        {extra}
         {r.lost && (
           <>
             {/* the reason, unless the status already says it (« Faux numéro », « Doublon »…); a tap changes it */}
