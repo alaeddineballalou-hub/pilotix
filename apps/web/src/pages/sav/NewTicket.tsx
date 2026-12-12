@@ -1,8 +1,8 @@
-import { SAV_TYPES, SAV_WISHES } from '@pilotix/shared';
+import { FOLLOW_DELIVERED, SAV_TYPES, SAV_WISHES } from '@pilotix/shared';
 import type { Order } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { when, wilayaName } from '../../lib/format';
+import { da, when, wilayaName } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { Loading, StatusBadge } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
@@ -44,6 +44,8 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
   // « Pièce ou article manquant »: the article of the order and every quantity, typed here (never guessed later)
   const [missing, setMissing] = useState<MissingDraft>([]);
   const [showMissing, setShowMissing] = useState(false);
+  // its parcel leaves at once: the delivery the customer pays (the SAV price of the wilaya until changed)
+  const [fee, setFee] = useState<number | null>(null);
   useEffect(() => {
     const h = setTimeout(() => setDeb(q.trim()), 250);
     return () => clearTimeout(h);
@@ -60,11 +62,17 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
   }, [pre.data]);
   const found = useRpc('sav.findOrder', { q: deb }, { enabled: deb.length >= 2 && !pick });
   const askMissing = type === 'missing' && !!pick;
+  // what is missing leaves for the depot at once: only once the customer has received the order (the server says so too)
+  const notDelivered = askMissing && !(FOLLOW_DELIVERED as readonly string[]).includes(pick?.followStatus ?? '');
   const items = (pick?.items ?? []).filter((i) => i.id).map((i) => ({ ...i, id: i.id as number }));
-  const parts = useRpc('sav.orderParts', { orderId: pick?.id ?? 0 }, { enabled: askMissing });
+  const info = useRpc('sav.orderInfo', { orderId: pick?.id ?? 0 }, { enabled: askMissing });
+  const tariff = info.data?.suggestedFee ?? 0;
+  const feeNow = fee ?? tariff;
   const create = useAction('sav.create', {
     onDone: (r) => {
-      toast(t('sav.form.created', { ref: r.ref }), 'ok');
+      // « Pièce ou article manquant »: the ticket's parcel left for the depot (or why it did not)
+      if (r.exchangeError) toast(t('sav.mi.notSent', { ref: r.ref, why: r.exchangeError }), 'bad');
+      else toast(r.exchangeRef ? t('sav.mi.sent', { ref: r.ref, ex: r.exchangeRef }) : t('sav.form.created', { ref: r.ref }), 'ok');
       onCreated(r.id);
     },
   });
@@ -81,7 +89,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
       wish: (wish || null) as (typeof SAV_WISHES)[number] | null,
       details: details.trim(),
       assignedTo: owner ? Number(owner) : null,
-      ...(askMissing ? { missing: missingInput(missing) } : {}),
+      ...(askMissing ? { missing: missingInput(missing), deliveryFee: feeNow } : {}),
     });
   };
   return (
@@ -105,8 +113,8 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
             <button className="btn" onClick={onClose}>
               {t('common.cancel')}
             </button>
-            <button className="btn primary" disabled={create.isPending} onClick={submit}>
-              {t('sav.form.create')}
+            <button className="btn primary" disabled={create.isPending || notDelivered} onClick={submit}>
+              {askMissing ? t('sav.mi.create') : t('sav.form.create')}
             </button>
           </>
         )
@@ -121,7 +129,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
             <span className="ltr">{pick.phone}</span>
             <span>{wilayaName(pick.wilayaId)}</span>
             <StatusBadge kind="follow" status={pick.followStatus} />
-            <button type="button" className="linkish" onClick={() => (setPick(null), setQ(''), setMissing([]), setShowMissing(false))}>
+            <button type="button" className="linkish" onClick={() => (setPick(null), setQ(''), setMissing([]), setShowMissing(false), setFee(null))}>
               {t('sav.form.change')}
             </button>
           </div>
@@ -135,7 +143,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
             <Loading />
           ) : found.data?.length ? (
             found.data.map((o) => (
-              <button key={o.id} type="button" onClick={() => (setPick(o), setWithout(false), setMissing([]), setShowMissing(false))}>
+              <button key={o.id} type="button" onClick={() => (setPick(o), setWithout(false), setMissing([]), setShowMissing(false), setFee(null))}>
                 <b>
                   <span className="ltr">{o.ref}</span> · {o.customerName}
                 </b>
@@ -194,7 +202,15 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
           </select>
         </label>
       </div>
-      {askMissing && <MissingEditor items={items} parts={parts.data ?? {}} value={missing} onChange={setMissing} showErrors={showMissing} />}
+      {notDelivered && <div className="warnbox">{t('sav.mi.notDelivered', { ref: pick?.ref ?? '' })}</div>}
+      {askMissing && !notDelivered && <MissingEditor items={items} parts={info.data?.parts ?? {}} value={missing} onChange={setMissing} showErrors={showMissing} />}
+      {askMissing && !notDelivered && (
+        <label className="field">
+          <span className="lab">{t('sav.ex.fee')}</span>
+          <input type="number" min={0} step={50} className="ltr" value={feeNow} onChange={(e) => setFee(Math.max(0, Number(e.target.value) || 0))} />
+          <small className="muted">{feeNow === tariff ? t('sav.ex.feeTariff') : t('sav.ex.feeChanged', { v: da(tariff) })}</small>
+        </label>
+      )}
       <label className="field">
         <span className="lab">{t('sav.form.details')}</span>
         <textarea rows={3} value={details} placeholder={t('sav.form.detailsPh')} onChange={(e) => setDetails(e.target.value)} />

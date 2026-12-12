@@ -365,6 +365,9 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
   // « Pièce ou article manquant »: the article of the order and every quantity, typed here (never guessed later)
   const [missing, setMissing] = useState<MissingDraft>([]);
   const [showMissing, setShowMissing] = useState(false);
+  // its parcel leaves at once: the delivery the customer pays (the SAV price of the wilaya until changed)
+  const [fee, setFee] = useState<number | null>(null);
+  const [otherFee, setOtherFee] = useState(false);
   const qc = useQueryClient();
   useEffect(() => {
     const h = setTimeout(() => setDeb(q.trim()), 250);
@@ -390,7 +393,9 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
   const ready = details.trim().length > 0 && (order || name.trim() || phone.trim());
   const askMissing = type === 'missing' && !!order;
   const items = (order?.items ?? []).filter((i) => i.id).map((i) => ({ ...i, id: i.id as number }));
-  const parts = useRpc('sav.orderParts', { orderId: order?.id ?? 0 }, { enabled: askMissing });
+  const info = useRpc('sav.orderInfo', { orderId: order?.id ?? 0 }, { enabled: askMissing });
+  const tariff = info.data?.suggestedFee ?? 0;
+  const feeNow = fee ?? tariff;
   /** « Ce qui manque » filled in? Otherwise its red boxes show and nothing is sent. */
   const missingOk = () => {
     if (!askMissing || !missingProblems(missing, items).length) return true;
@@ -398,7 +403,7 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
     toast(t('sav.mi.err.fix'), 'bad');
     return false;
   };
-  const pickOrder = (o: Order | null) => (setOrder(o), setMissing([]), setShowMissing(false));
+  const pickOrder = (o: Order | null) => (setOrder(o), setMissing([]), setShowMissing(false), setFee(null), setOtherFee(false));
   const base = () => ({
     orderId: order?.id ?? null,
     customerName: order ? null : name.trim() || null,
@@ -430,6 +435,16 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
     if (!missingOk()) return;
     const r = await create({ wish: 'exchange' });
     if (r) setExFor(r.id);
+  };
+  // « Pièce ou article manquant »: the ticket and its parcel to the depot in one press (the owner, 12 Dec 2026: « if
+  // ticket created it goes to depo automatically »)
+  const sendMissing = async () => {
+    if (!missingOk()) return;
+    const r: any = await create({ deliveryFee: feeNow });
+    if (!r) return;
+    if (r.exchangeError) toast(t('sav.mi.notSent', { ref: r.ref, why: r.exchangeError }), 'bad');
+    else toast(t('sav.mi.sent', { ref: r.ref, ex: r.exchangeRef ?? '' }), 'ok');
+    onOpen(r.id);
   };
 
   if (exFor) return <ExchangeLoader id={exFor} onBack={() => onOpen(exFor)} onDone={() => onOpen(exFor)} />;
@@ -554,7 +569,23 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
             </section>
             {askMissing && (
               <section className="pxs-sec">
-                <MissingEditor items={items} parts={parts.data ?? {}} value={missing} onChange={setMissing} showErrors={showMissing} />
+                <MissingEditor items={items} parts={info.data?.parts ?? {}} value={missing} onChange={setMissing} showErrors={showMissing} />
+              </section>
+            )}
+            {askMissing && (
+              <section className="pxs-sec">
+                <h4>{t('sav.ex.fee')}</h4>
+                <div className="pxv-chips">
+                  {[...new Set([0, tariff])].map((f) => (
+                    <button key={f} type="button" className={`pxv-chip${!otherFee && feeNow === f ? ' on' : ''}`} onClick={() => (setOtherFee(false), setFee(f))}>
+                      {f === 0 ? t('sav.ph.free') : f === tariff ? `${da(f)} · ${t('sav.ph.tariff')}` : da(f)}
+                    </button>
+                  ))}
+                  <button type="button" className={`pxv-chip${otherFee ? ' on' : ''}`} onClick={() => setOtherFee(true)}>
+                    {t('sav.ph.otherFee')}
+                  </button>
+                </div>
+                {otherFee && <input className="pxv-in ltr" type="number" inputMode="numeric" min={0} step={50} value={feeNow} autoFocus onChange={(e) => setFee(Math.max(0, Number(e.target.value) || 0))} />}
               </section>
             )}
             <section className="pxs-sec">
@@ -565,7 +596,19 @@ function CallFlow({ onClose, onOpen }: { onClose: () => void; onOpen: (id: numbe
         )}
       </div>
 
-      {step === 2 && (
+      {step === 2 && askMissing && (
+        <div className="pxs-bar pxv-bar">
+          <div className="pxv-tot">
+            <span>{t('sav.ex.feeL', { v: da(feeNow) })}</span>
+            <b className="ltr">{da(feeNow)}</b>
+          </div>
+          <button type="button" className="pxv-btn or big" disabled={!ready || busy} onClick={sendMissing}>
+            <Icon name="truck" /> {t('sav.ph.sendDepot')}
+          </button>
+          {!ready && <p className="pxv-req">{t('sav.ph.needSays')}</p>}
+        </div>
+      )}
+      {step === 2 && !askMissing && (
         <div className="pxs-bar pxv-bar">
           <div className="pxv-ends">
             <button type="button" className="pxv-end ok" disabled={!ready || busy} onClick={() => missingOk() && setSettle(true)}>

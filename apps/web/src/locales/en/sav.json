@@ -344,7 +344,7 @@
   },
   "mi": {
     "title": "What is missing",
-    "help": "Tick the order’s item, then « Whole item » or « Parts ». Type every quantity: nothing is filled in for you.",
+    "help": "Tick the order’s item, then « Whole item » or « Parts ». Type every quantity: nothing is filled in for you. The ticket goes to the depot as soon as it is created.",
     "ordered_one": "{{count}} ordered",
     "ordered_other": "{{count}} ordered",
     "what": "What is missing from this item",
@@ -363,6 +363,10 @@
       "qty": "Type the quantity.",
       "noPart": "Add at least one part.",
       "fix": "What is missing: fill in the boxes in red."
-    }
+    },
+    "create": "Create → depot",
+    "sent": "{{ref}} created: {{ex}} goes to the depot (To prepare)",
+    "notSent": "{{ref}} created, but not sent to the depot: {{why}}",
+    "notDelivered": "{{ref}} is not delivered: what is missing goes to the depot once the customer has received the order."
   }
 }

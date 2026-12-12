@@ -5,12 +5,13 @@ import { EXCHANGE_KINDS, SAV_LIMITS, SAV_MISSING_LIMITS, SAV_STATUSES, SAV_TYPES
 import type { Order, Page, SavMissingLine } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
-import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
+import { AppError, bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
 import { addEvent, createOrder, deliveredReport, getOrder, OrderNoteInput, saveOrderNote } from './orders';
 import { agencyLead, agencyOf, ownRowSql, ownTicketSql } from './agencyscope';
 import { savFee } from '../settings';
 import { tellAgency, tellDelegated } from './agencybell';
 import { settleTickets } from './tickets';
+import { can } from './rights';
 import { sideSql } from './routing';
 
 const id = z.number().int().positive();
@@ -387,6 +388,9 @@ const CreateInput = z.object({
   takeWhenOwned: z.boolean().optional(),
   /** « Ce qui manque »: required on a « Pièce ou article manquant » ticket of an order (missingOf) */
   missing: MissingInput.optional(),
+  /** « Pièce ou article manquant »: the delivery the customer pays for the parcel that leaves at once (default: the SAV
+   *  price of the wilaya, sav.orderInfo) */
+  deliveryFee: z.number().int().min(0).max(100_000).optional(),
   /** settled during the call: no parcel, the ticket is born finished */
   settle: z
     .object({ reason: z.enum(SAV_SETTLE), note: z.string().trim().max(SAV_LIMITS.settleNoteMax).default(''), satisfaction: z.number().int().min(1).max(4), satisfactionNote: z.string().trim().max(SAV_LIMITS.satisfactionNoteMax).default('') })
@@ -555,7 +559,9 @@ async function createExchangeLocked(ctx: Ctx, input: z.infer<typeof ExchangeInpu
     // the parts line says which parts leave and the article they belong to (the depot packs them, not the article)
     const lines = input.kind === 'parts' ? await tx.query('SELECT id FROM order_items WHERE order_id = $1 ORDER BY id', [ex.id]) : [];
     if (missing && lines.length === titles.length) {
-      for (const [k, r] of lines.entries()) if (titles[k]) await tx.query(`UPDATE order_items SET variant_id = NULL, variant_title = $2 WHERE id = $1`, [r.id, titles[k]!.slice(0, 200)]);
+      // part_variant_id: the article the parts belong to — its photo on the depot's list, never a stock line
+      for (const [k, r] of lines.entries())
+        if (titles[k]) await tx.query(`UPDATE order_items SET variant_id = NULL, variant_title = $2, part_variant_id = $3 WHERE id = $1`, [r.id, titles[k]!.slice(0, 200), missing[k].variantId]);
     } else if (input.kind === 'parts')
       await tx.query(`UPDATE order_items SET variant_id = NULL, variant_title = $2 WHERE order_id = $1 AND variant_id IS NULL`, [ex.id, `Pièces : ${partsText}`.slice(0, 200)]);
     // SAV exchanges skip the call queue: straight to the depot, "À préparer".
@@ -711,6 +717,85 @@ export async function savStats(ctx: Ctx, from: string, to: string) {
   };
 }
 
+/** sav.create: a new ticket (and, for « Pièce ou article manquant », its parcel to the depot at once). */
+async function createTicket(ctx: Ctx, i: z.infer<typeof CreateInput>) {
+  const me = ctx.session.profile.id;
+  let name = i.customerName ?? null;
+  let phone = i.phone ?? null;
+  if (!i.orderId && !name && !phone) throw bad('Choisissez la commande, ou indiquez le nom ou le téléphone du client');
+  if (i.settle) checkSat(i.settle);
+  const nowIso = new Date(ctx.now()).toISOString();
+  const notes: SavNote[] = [{ at: nowIso, userId: me, text: i.details.trim() ? `Ticket créé : ${i.details.trim()}` : 'Ticket créé', status: 'open' }];
+  const actorAgency = agencyOf(ctx);
+  const created = await ctx.db.tx(async (tx) => {
+    const order = i.orderId ? (await tx.query(`SELECT ${routedSav('o.id')} AS agency FROM orders o WHERE o.id = $1${savProductScope(ctx, 'o.id')}`, [i.orderId]))[0] : null;
+    const agency = numOrNull(order?.agency);
+    if (actorAgency !== null && (agency !== actorAgency || !ctx.session.roles.includes('sav'))) throw forbidden('Cette commande n’est pas confiée à votre agence pour le SAV');
+    let missing: SavMissingLine[] | null = null;
+    let where: { wilayaId: number; isStopdesk: boolean } | null = null;
+    if (i.orderId) {
+      const o = await getOrder(ctx, i.orderId, tx, 'sav');
+      name = o.customerName;
+      phone = o.phone;
+      // « Pièce ou article manquant »: what is missing is said by the person who makes the ticket — the article of the
+      // order (its variant) and every quantity — never guessed later (the owner, 12 Dec 2026); it then goes to the
+      // depot at once (below), so the order must be one the customer received, and it is never « Réglé au téléphone »
+      if (i.type === 'missing') {
+        if (!i.missing?.length) throw bad('Ce qui manque : choisissez l’article de la commande, puis « Article entier » ou ses pièces, avec chaque quantité');
+        if (i.settle) throw bad('Pièce ou article manquant : ce qui manque part au dépôt, pas de « Réglé au téléphone »');
+        if (!(FOLLOW_DELIVERED as readonly string[]).includes(o.followStatus ?? '')) throw bad(`${o.ref} n’est pas livrée : ce qui manque part au dépôt une fois la commande reçue par le client.`);
+        missing = missingOf(o, i.missing);
+        // the same missing parts of the same order, still open: already done (a retry, a second agent on the call)
+        const same = (await tx.query(`SELECT ref FROM complaints WHERE order_id = $1 AND type = 'missing' AND status IN ('open', 'progress') AND missing = $2::jsonb ORDER BY id DESC LIMIT 1`, [i.orderId, JSON.stringify(missing)]))[0];
+        if (same) throw new AppError('conflict', `Déjà fait : ${same.ref} est ouvert pour ce même manquant de ${o.ref}. Ouvrez-le.`);
+        where = { wilayaId: o.wilayaId, isStopdesk: o.isStopdesk };
+        notes.push({ at: nowIso, userId: me, text: `Ce qui manque : ${missingText(missing)}` });
+      }
+    }
+    const assignedTo = i.assignedTo ?? (i.takeWhenOwned && agency === null && actorAgency === null ? me : null);
+    if (assignedTo || i.settle) {
+      if (agency !== actorAgency) throw forbidden('Le ticket est géré par son équipe SAV');
+      if (assignedTo) {
+        if (agency !== null && !agencyLead(ctx)) throw forbidden('Votre agence décide de l’affectation du ticket');
+        const name = await savAssignee(tx, assignedTo, agency, i.orderId ?? null);
+        notes.push({ at: nowIso, userId: me, text: `Confié à ${name}` });
+      }
+    }
+    const r = (
+      await tx.query(
+        `INSERT INTO complaints (ref, order_id, customer_name, phone, type, wish, details, status, assigned_to, created_by, notes, created_at, updated_at, sav_agency_id, missing)
+         VALUES ('SAV-' || lpad(nextval('complaint_ref_seq')::text, 4, '0'),$1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$10,$11,$12::jsonb) RETURNING id, ref`,
+        [i.orderId ?? null, name, phone, i.type, i.wish ?? null, i.details, assignedTo, me, JSON.stringify(notes), nowIso, agency, missing ? JSON.stringify(missing) : null],
+      )
+    )[0];
+    if (i.orderId) await addEvent(tx, i.orderId, me, 'note', null, 'event', `Ticket SAV ${r.ref} : ${i.details}`.slice(0, 200));
+    if (i.settle) await settleTicket(ctx, tx, num(r.id), i.settle);
+    return { id: num(r.id), agency, missing, where };
+  });
+  ctx.emit({ type: 'sav', id: created.id });
+  if (created.agency && i.orderId) await tellDelegated(ctx, created.agency, 'sav', i.orderId).catch(() => {});
+  // « Pièce ou article manquant »: what is missing goes to the depot at once, as its maker typed it (the owner, 12 Dec
+  // 2026: « if ticket created it goes to depo automatically »), the customer paying the delivery (the SAV price of
+  // the wilaya unless typed); the ticket then follows its parcel. A ticket its own team does not handle (an agency's)
+  // waits for that team. Refused (an article switched off…): the ticket stays « En attente », the reason in its history.
+  let exchangeError: string | null = null;
+  if (created.missing && created.where && created.agency === actorAgency) {
+    // the same right as « Échange → dépôt » (Utilisateurs › Rôles): without it, the ticket waits for someone who has it
+    if (!(await can(ctx, 'act:sav.exchange'))) {
+      exchangeError = 'votre rôle n’a pas le droit « Échange → dépôt » (Utilisateurs › Rôles) : un responsable l’envoie depuis le ticket';
+      await pushNote(ctx.db, created.id, { at: new Date(ctx.now()).toISOString(), userId: me, text: `Pas parti au dépôt : ${exchangeError}` });
+    } else try {
+      const fee = i.deliveryFee ?? (await savFee(ctx.db, created.where.wilayaId, created.where.isStopdesk)) ?? 0;
+      const lines = created.missing.map((m) => (m.whole !== null ? { itemId: m.itemId, qty: m.whole, whole: true } : { itemId: m.itemId, qty: 1, parts: m.parts }));
+      await createExchange(ctx, { id: created.id, kind: 'parts', lines, parts: [], deliveryFee: fee, note: null });
+    } catch (e: any) {
+      exchangeError = String(e?.message ?? 'Erreur');
+      await pushNote(ctx.db, created.id, { at: new Date(ctx.now()).toISOString(), userId: me, text: `Pas parti au dépôt : ${exchangeError}` });
+    }
+  }
+  return { ...(await getTicket(ctx.db, created.id)), exchangeError };
+}
+
 export const savProcs = {
   'sav.list': proc([...SAV_ROLES], ListInput, (ctx, f) => listTickets(ctx, f)),
   'sav.kpis': proc([...SAV_ROLES], z.object({}), (ctx) => savKpis(ctx)),
@@ -733,14 +818,18 @@ export const savProcs = {
     };
   }),
 
-  /** « Ce qui manque » on a new ticket: the parts list of each product of the order (Produits › Pièces), to pick from. */
-  'sav.orderParts': proc([...SAV_ROLES], z.object({ orderId: id }), async (ctx, { orderId }) => {
+  /**
+   * A new « Pièce ou article manquant » ticket: the parts list of each product of the order (Produits › Pièces), to pick
+   * the missing parts from, and the SAV delivery price of its wilaya (what the customer pays, pre-filled, editable).
+   */
+  'sav.orderInfo': proc([...SAV_ROLES], z.object({ orderId: id }), async (ctx, { orderId }) => {
     const agency = agencyOf(ctx);
     if (agency !== null) {
       const r = (await ctx.db.query(`SELECT ${routedSav('o.id')} AS agency FROM orders o WHERE o.id = $1${savProductScope(ctx, 'o.id')}`, [orderId]))[0];
       if (!r || numOrNull(r.agency) !== agency || !ctx.session.roles.includes('sav')) throw forbidden('Cette commande n’est pas confiée à votre agence pour le SAV');
     }
-    return partsOf(ctx.db, await getOrder(ctx, orderId, ctx.db, 'sav'));
+    const order = await getOrder(ctx, orderId, ctx.db, 'sav');
+    return { parts: await partsOf(ctx.db, order), suggestedFee: (await savFee(ctx.db, order.wilayaId, order.isStopdesk)) ?? 0 };
   }),
 
   /** Products and variants to pick a replacement from. */
@@ -763,56 +852,13 @@ export const savProcs = {
     return rows.map((r: any) => ({ variantId: num(r.variant_id), productId: num(r.product_id), name: r.name as string, title: r.title as string, price: num(r.price) }));
   }),
 
-  'sav.create': proc([...SAV_ROLES], CreateInput, async (ctx, i) => {
-    const me = ctx.session.profile.id;
-    let name = i.customerName ?? null;
-    let phone = i.phone ?? null;
-    if (!i.orderId && !name && !phone) throw bad('Choisissez la commande, ou indiquez le nom ou le téléphone du client');
-    if (i.settle) checkSat(i.settle);
-    const nowIso = new Date(ctx.now()).toISOString();
-    const notes: SavNote[] = [{ at: nowIso, userId: me, text: i.details.trim() ? `Ticket créé : ${i.details.trim()}` : 'Ticket créé', status: 'open' }];
-    const actorAgency = agencyOf(ctx);
-    const created = await ctx.db.tx(async (tx) => {
-      const order = i.orderId ? (await tx.query(`SELECT ${routedSav('o.id')} AS agency FROM orders o WHERE o.id = $1${savProductScope(ctx, 'o.id')}`, [i.orderId]))[0] : null;
-      const agency = numOrNull(order?.agency);
-      if (actorAgency !== null && (agency !== actorAgency || !ctx.session.roles.includes('sav'))) throw forbidden('Cette commande n’est pas confiée à votre agence pour le SAV');
-      let missing: SavMissingLine[] | null = null;
-      if (i.orderId) {
-        const o = await getOrder(ctx, i.orderId, tx, 'sav');
-        name = o.customerName;
-        phone = o.phone;
-        // « Pièce ou article manquant »: what is missing is said by the person who makes the ticket — the article of the
-        // order (its variant) and every quantity — never guessed later (the owner, 12 Dec 2026)
-        if (i.type === 'missing') {
-          if (!i.missing?.length) throw bad('Ce qui manque : choisissez l’article de la commande, puis « Article entier » ou ses pièces, avec chaque quantité');
-          missing = missingOf(o, i.missing);
-          notes.push({ at: nowIso, userId: me, text: `Ce qui manque : ${missingText(missing)}` });
-        }
-      }
-      const assignedTo = i.assignedTo ?? (i.takeWhenOwned && agency === null && actorAgency === null ? me : null);
-      if (assignedTo || i.settle) {
-        if (agency !== actorAgency) throw forbidden('Le ticket est géré par son équipe SAV');
-        if (assignedTo) {
-          if (agency !== null && !agencyLead(ctx)) throw forbidden('Votre agence décide de l’affectation du ticket');
-          const name = await savAssignee(tx, assignedTo, agency, i.orderId ?? null);
-          notes.push({ at: nowIso, userId: me, text: `Confié à ${name}` });
-        }
-      }
-      const r = (
-        await tx.query(
-          `INSERT INTO complaints (ref, order_id, customer_name, phone, type, wish, details, status, assigned_to, created_by, notes, created_at, updated_at, sav_agency_id, missing)
-           VALUES ('SAV-' || lpad(nextval('complaint_ref_seq')::text, 4, '0'),$1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$10,$11,$12::jsonb) RETURNING id, ref`,
-          [i.orderId ?? null, name, phone, i.type, i.wish ?? null, i.details, assignedTo, me, JSON.stringify(notes), nowIso, agency, missing ? JSON.stringify(missing) : null],
-        )
-      )[0];
-      if (i.orderId) await addEvent(tx, i.orderId, me, 'note', null, 'event', `Ticket SAV ${r.ref} : ${i.details}`.slice(0, 200));
-      if (i.settle) await settleTicket(ctx, tx, num(r.id), i.settle);
-      return { id: num(r.id), agency };
-    });
-    ctx.emit({ type: 'sav', id: created.id });
-    if (created.agency && i.orderId) await tellDelegated(ctx, created.agency, 'sav', i.orderId).catch(() => {});
-    return getTicket(ctx.db, created.id);
-  }),
+  // « Pièce ou article manquant » sends a parcel at once: one at a time per order (a double click, a retry, two agents on
+  // the same call), and the same one never twice while it is open (createTicket)
+  'sav.create': proc([...SAV_ROLES], CreateInput, (ctx, i) =>
+    i.type === 'missing' && i.orderId
+      ? withActionLock(ctx.db, `sav-missing:${i.orderId}`, ctx.session.profile.id, 'Ce ticket « Pièce ou article manquant » est déjà en cours de création', () => createTicket(ctx, i))
+      : createTicket(ctx, i),
+  ),
 
   'sav.update': proc([...SAV_ROLES], UpdateInput, async (ctx, i) => {
     const agency = await ticketAgency(ctx, i.id, true);

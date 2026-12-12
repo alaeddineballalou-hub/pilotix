@@ -43,14 +43,16 @@ export interface PickRow {
 export async function pickList(db: Db): Promise<PickRow[]> {
   const rows = await db.query(
     `SELECT i.product_id, i.variant_id, p.name, COALESCE(v.title, i.variant_title, '') AS title,
-            COALESCE(NULLIF(v.photo, ''), p.photo) AS photo, p.options,
+            COALESCE(NULLIF(v.photo, ''), NULLIF(pv.photo, ''), p.photo) AS photo, p.options,
             sum(i.qty - i.picked_qty)::int AS need, count(DISTINCT o.id)::int AS orders,
             (SELECT COALESCE(sum(s.qty), 0)::int FROM stock s WHERE s.variant_id = i.variant_id) AS stock,
             bool_and(i.variant_id IS NULL AND o.is_exchange) AS sav_parts
      FROM order_items i JOIN orders o ON o.id = i.order_id JOIN products p ON p.id = i.product_id
      LEFT JOIN product_variants v ON v.id = i.variant_id
+     -- the parts of an SAV parcel: the photo of the article's variant they belong to (the owner, 12 Dec 2026)
+     LEFT JOIN product_variants pv ON pv.id = i.part_variant_id
      WHERE o.conf_status = 'confirmed' AND o.follow_status = 'to_prepare' AND NOT p.is_service AND i.picked_qty < i.qty
-     GROUP BY i.product_id, i.variant_id, p.name, COALESCE(v.title, i.variant_title, ''), v.photo, p.photo, p.options
+     GROUP BY i.product_id, i.variant_id, p.name, COALESCE(v.title, i.variant_title, ''), v.photo, pv.photo, p.photo, p.options
      ORDER BY lower(p.name), lower(COALESCE(v.title, i.variant_title, ''))`,
   );
   const pool = new Map((await db.query('SELECT product_id, variant_id, qty FROM depot_pick_pool WHERE qty > 0')).map((r: any) => [key(num(r.product_id), numOrNull(r.variant_id)), num(r.qty)]));

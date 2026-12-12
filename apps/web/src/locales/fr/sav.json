@@ -344,7 +344,7 @@
   },
   "mi": {
     "title": "Ce qui manque",
-    "help": "Cochez l’article de la commande, puis « Article entier » ou « Pièces ». Écrivez chaque quantité : rien n’est rempli à votre place.",
+    "help": "Cochez l’article de la commande, puis « Article entier » ou « Pièces ». Écrivez chaque quantité : rien n’est rempli à votre place. Le ticket part au dépôt dès qu’il est créé.",
     "ordered_one": "{{count}} commandé",
     "ordered_other": "{{count}} commandés",
     "what": "Ce qui manque de cet article",
@@ -363,6 +363,10 @@
       "qty": "Écrivez la quantité.",
       "noPart": "Ajoutez au moins une pièce.",
       "fix": "Ce qui manque : remplissez les cases en rouge."
-    }
+    },
+    "create": "Créer → dépôt",
+    "sent": "{{ref}} créé : {{ex}} part au dépôt (À préparer)",
+    "notSent": "{{ref}} créé, mais pas parti au dépôt : {{why}}",
+    "notDelivered": "{{ref}} n’est pas livrée : ce qui manque part au dépôt une fois la commande reçue par le client."
   }
 }

@@ -822,8 +822,8 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `sav.get` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.kpis` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.list` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
+| `sav.orderInfo` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.orderNote` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
-| `sav.orderParts` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.rate` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |
 | `sav.settle` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` and `act:sav.settle` |
 | `sav.stats` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `page:sav` |

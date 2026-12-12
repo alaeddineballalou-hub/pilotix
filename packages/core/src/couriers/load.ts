@@ -53,12 +53,23 @@ export function keysOk(kind: CourierKind, cred: Record<string, unknown>): boolea
   return need.every((k) => String(cred[k] ?? '').trim() !== '');
 }
 
+/** An SAV parts line (sav.ts: its title « 16P / Gris — Pièces : 1 × Guidon, 1 × Frein ») for a delivery company: the parts
+ *  first, then the article and its variant. */
+function partsFirst(i: { name: string; variant?: string | null }): string {
+  const v = String(i.variant ?? '');
+  const at = v.indexOf('Pièces : ');
+  if (at < 0) return `${i.name} ${v}`.trim();
+  const of = v.slice(0, at).replace(/\s*—\s*$/, '').trim();
+  return `${v.slice(at).trim()} — ${i.name}${of ? ` ${of}` : ''}`;
+}
+
 export async function loadParcels(db: Db, ids: number[]): Promise<Parcel[]> {
   if (!ids.length) return [];
   const rows = await db.query(
     `SELECT o.*, sd.ext_id AS sd_ext, sd.name AS sd_name, sd.commune AS sd_commune, sd.wilaya_id AS sd_wilaya,
        (SELECT coalesce(json_agg(json_build_object('name', i.name, 'variant', i.variant_title, 'qty', i.qty, 'price', i.unit_price,
-          'sku', coalesce(v.sku, p.sku), 'w', p.weight_kg) ORDER BY i.id), '[]')
+          'sku', CASE WHEN i.variant_id IS NULL AND o.is_exchange THEN NULL ELSE coalesce(v.sku, p.sku) END, 'w', p.weight_kg,
+          'part', i.variant_id IS NULL AND o.is_exchange) ORDER BY i.id), '[]')
         FROM order_items i JOIN products p ON p.id = i.product_id LEFT JOIN product_variants v ON v.id = i.variant_id WHERE i.order_id = o.id) AS items_json,
        ${nothingBackSql('o')} AS nothing_back
      FROM orders o LEFT JOIN stopdesks sd ON sd.id = o.stopdesk_id WHERE o.id = ANY($1) ORDER BY o.id`,
@@ -86,8 +97,11 @@ export async function loadParcels(db: Db, ids: number[]): Promise<Parcel[]> {
       total: num(r.total),
       subtotal: num(r.subtotal),
       delivery_fee: num(r.delivery_fee),
-      products: items.map((i) => `${i.qty} × ${i.name}${i.variant ? ` (${i.variant})` : ''}`).join(' + '),
-      items: items.map((i) => ({ name: i.variant ? `${i.name} (${i.variant})` : i.name, sku: i.sku ?? null, price: num(i.price), qty: num(i.qty) })),
+      // an SAV parts line says the parts, then the article they belong to (« Pièces : 1 × Guidon, 1 × Frein — velo standard
+      // 16P / Gris »): never « 1 × velo standard », the livreur would look for a bike. The bordereau prints this text, and
+      // a delivery company may cut it (ZR: 100 characters): the parts come first, so they are never the part cut off.
+      products: items.map((i) => (i.part ? partsFirst(i) : `${i.qty} × ${i.name}${i.variant ? ` (${i.variant})` : ''}`)).join(' + '),
+      items: items.map((i) => ({ name: i.part ? partsFirst(i) : i.variant ? `${i.name} (${i.variant})` : i.name, sku: i.sku ?? null, price: num(i.price), qty: num(i.qty) })),
       pieces: items.reduce((s, i) => s + num(i.qty), 0),
       weight: Math.max(1, items.reduce((s, i) => s + Number(i.w || 0) * num(i.qty), 0)),
       delivery_note: r.delivery_note ?? '',

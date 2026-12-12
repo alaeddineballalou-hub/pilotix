@@ -154,7 +154,7 @@ html,body{margin:0!important;padding:0;background:#fff}
 /** The label of one parcel. */
 function labelHtml(t: TFunction, z: Zx, { o, code, demo }: LabelItem, shop: LabelShop): string {
   const e = escapeHtml;
-  const items = o.items.map((i) => `${i.qty} × ${i.name}${i.variantTitle ? ` ${i.variantTitle}` : ''}`).join(' + ');
+  const items = o.items.map((i) => labelLine(o, i)).join(' + ');
   const pieces = o.items.reduce((n, i) => n + i.qty, 0);
   const phones = [o.phone, o.phone2].filter((p): p is string => !!p).map(phone).join(' · ');
   return `<section class="lbl" dir="${i18n.dir()}">
@@ -185,7 +185,7 @@ ${o.deliveryNote ? `<div class="lbl-note">${e(t('depot.labels.note'))} : ${e(o.d
 /** An exchange's second label: for the customer's old product, which the livreur brings back to the depot. */
 function returnLabelHtml(t: TFunction, z: Zx, { o, code }: LabelItem, shop: LabelShop): string {
   const e = escapeHtml;
-  const items = o.items.map((i) => `${i.qty} × ${i.name}${i.variantTitle ? ` ${i.variantTitle}` : ''}`).join(' + ');
+  const items = o.items.map((i) => labelLine(o, i)).join(' + ');
   const phones = [o.phone, o.phone2].filter((p): p is string => !!p).map(phone).join(' · ');
   return `<section class="lbl ret" dir="${i18n.dir()}">
 <div class="lbl-retb">${e(t('depot.labels.retTitle'))}<small>${e(t('depot.labels.retSub'))}</small></div>
@@ -207,6 +207,10 @@ ${o.commune ? `<div class="lbl-com">${e(o.commune)}</div>` : ''}</div></div>
 <div class="lbl-f"><span>${e(t('depot.labels.retScan'))}</span></div>
 </section>`;
 }
+
+/** A line of the label: « 2 × Poussette Gris »; the parts of an SAV parcel say themselves and their article (« velo
+ *  standard 16P / Gris — Pièces : 1 × Guidon »), never « 1 × velo standard » (the livreur would look for a bike). */
+const labelLine = (o: Order, i: Order['items'][number]) => (o.savBack === false && !i.variantId ? `${i.name} ${i.variantTitle}`.trim() : `${i.qty} × ${i.name}${i.variantTitle ? ` ${i.variantTitle}` : ''}`);
 
 /** An SAV exchange gets two labels: the parcel to deliver, and the old product to bring back — never the parts or a
  *  missing article (« Pièce ou article manquant »): nothing comes back from the customer (core tickets.ts › nothingBackSql). */
