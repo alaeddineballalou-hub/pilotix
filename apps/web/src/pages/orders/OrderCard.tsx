@@ -661,6 +661,9 @@ export function eventText(t: (k: string, o?: any) => string, e: OrderEvent, user
       return t('orders.card.ev.sub_status') + (e.toValue ?? '—');
     case 'suivi_stuck':
       return e.note ?? t('orders.card.ev.suivi_stuck');
+    case 'suivi_swap':
+      // « Envoyer au Swap » (the owner, 12 Dec 2026): sent to Suivi › Swap by the team, with its reason
+      return t('orders.card.ev.suivi_swap', { m: e.note ?? '' });
     case 'suivi_motif':
       return t(`orders.card.ev.motif_${e.fromValue === 'lost' ? 'lost' : 'resolved'}`, { m: e.note ?? e.toValue ?? '' });
     case 'chat': {

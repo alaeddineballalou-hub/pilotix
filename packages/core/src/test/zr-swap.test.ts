@@ -380,7 +380,7 @@ test('ZR’s parcel read by the sync says when it was swapped, who it goes to no
   const { swapSeen } = require('../couriers/zr') as typeof import('../couriers/zr');
   assert.deepEqual(swapSeen({ id: 'u1', swap: { count: 0 } }), {});
   assert.deepEqual(swapSeen({ id: 'u1', trackingNumber: '19-NEW-ZR', amount: 3050, swap: { count: 1, swappedAt: '2026-11-26T00:10:00' }, customer: { name: 'Ishak', phone: { number1: '+213795901063', number2: '' } } }), {
-    swapped: { count: 1, at: '2026-11-26T00:10:00.000Z', name: 'Ishak', phones: ['+213795901063'], amount: 3050, tracking: '19-NEW-ZR', extId: 'u1' },
+    swapped: { count: 1, at: '2026-11-26T00:10:00.000Z', name: 'Ishak', phones: ['+213795901063'], amount: 3050, tracking: '19-NEW-ZR', extId: 'u1', place: null },
   });
 });
 
@@ -389,12 +389,13 @@ test('a swap made in ZR › « Swaps »: the sync puts the parcel on its new cus
   const asked: [string, any][] = [];
   let phones: string[] = [];
   let amount = 0;
+  let tracking = '19-SWAPPED-ZR';
   const server = {
     courier: async (action: string, args: any) => {
       asked.push([action, args]);
       if (action === 'services') return [{ key: 'swapSameCity', price: 50 }, { key: 'swapOtherCity', price: 100 }];
       if (action === 'track')
-        return args.items.map((it: any) => ({ id: it.id, key: 'sortie_en_livraison', status: 'Sortie en livraison · Commande annulée', at: null, swapped: { count: 1, at: null, name: 'Nouveau client', phones, amount, tracking: '19-SWAPPED-ZR', extId: it.extId } }));
+        return args.items.map((it: any) => ({ id: it.id, key: 'sortie_en_livraison', status: 'Sortie en livraison · Commande annulée', at: null, swapped: { count: 1, at: null, name: 'Nouveau client', phones, amount, tracking, extId: it.extId } }));
       return null;
     },
     meta: async () => null,
@@ -433,9 +434,11 @@ test('a swap made in ZR › « Swaps »: the sync puts the parcel on its new cus
   const notes = await db.query(`SELECT note FROM order_events WHERE order_id = $1 AND kind = 'note' AND data->>'swap_seen' IS NOT NULL`, [a2]);
   assert.equal(notes.length, 1, 'said once');
   assert.match(notes[0].note, /aucune commande confirmée en attente à ce numéro/);
-  // still its own customer (the parcel Pilotix gave it): nothing happens
-  const own = (await db.query('SELECT phone FROM orders WHERE id = $1', [a2]))[0].phone;
-  phones = [`+213${String(own).slice(1)}`];
+  // still its own customer with its own number (the parcel Pilotix gave it): nothing happens. (Its own customer with a
+  // NEW number is a swap to the same customer, the owner's choice A of 12 Dec 2026: suivi-swap-direct.test.ts.)
+  const mine = (await db.query('SELECT phone, tracking FROM orders WHERE id = $1', [a2]))[0];
+  phones = [`+213${String(mine.phone).slice(1)}`];
+  tracking = String(mine.tracking);
   const again: any = await call('delivery.syncOne', admin, { orderId: a2 });
   assert.deepEqual(again.swaps, []);
 });

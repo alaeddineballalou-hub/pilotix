@@ -15,7 +15,7 @@
 // unknown ones are shown as-is and can be mapped by hand with the "Statuts" button.
 import { normalizePhone, oldWilaya } from '@pilotix/shared';
 import { cacheKeyOf } from './types';
-import type { BagAdded, BagInfo, ChangeInput, ChangeState, ClaimCategory, ClaimFound, ClaimMessage, ClaimState, CourierAdapter, CourierBags, CourierCompany, CourierStep, CourierSwapSeen, Desk, FeeRow, Helpers, Parcel, ParcelInfo, SwapInput, SwapSent, TrackItem } from './types';
+import type { BagAdded, BagInfo, ChangeInput, ChangeState, ClaimCategory, ClaimFound, ClaimMessage, ClaimState, CourierAdapter, CourierBags, CourierCompany, CourierStep, CourierSwapSeen, Desk, FeeRow, Helpers, Parcel, ParcelInfo, SwapInput, SwapPlace, SwapSent, TrackItem } from './types';
 import { ASK_AGAIN_MS, baseUrl, bestMatch, CourierError, cut, flag, http, intl, LIST_KEPT_MS, listClock, needKeys, sleep, timeUp } from './util';
 
 const STATUSES: CourierAdapter['statuses'] = {
@@ -1053,7 +1053,25 @@ export function swapSeen(r: any): { swapped?: CourierSwapSeen } {
       amount: r?.amount == null ? null : numOf(r.amount),
       tracking: r?.trackingNumber ? String(r.trackingNumber) : null,
       extId: r?.id ? String(r.id) : null,
+      place: zrPlace(r),
     },
+  };
+}
+
+/** The place ZR delivers a parcel to now (its delivery address): a stop desk (its hub) or a home, the wilaya's number. */
+export function zrPlace(r: any): SwapPlace | null {
+  const a = r?.deliveryAddress;
+  if (!a) return null;
+  const code = Number(String(a.cityTerritoryCode ?? '').replace(/\D/g, ''));
+  const type = zrType(r);
+  return {
+    type,
+    hubId: type === 'pickup-point' && (a.hubId || r?.hubDeliveryId) ? String(a.hubId || r.hubDeliveryId) : null,
+    hubName: a.hubName ? String(a.hubName) : null,
+    wilayaCode: Number.isInteger(code) && code >= 1 && code <= 69 ? code : null,
+    city: a.city ? String(a.city) : null,
+    district: a.district ? String(a.district) : null,
+    street: a.street ? String(a.street) : null,
   };
 }
 

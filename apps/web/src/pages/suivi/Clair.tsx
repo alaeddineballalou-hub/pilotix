@@ -67,8 +67,10 @@ export type ClairX = PExtra & {
   waiting?: number;
   /** Suivi › Swap: the order it goes to (« Swappable »: one order for one parcel); null: none now (« En attente de match ») */
   match?: { id: number; ref: string } | null;
-  /** Suivi › Swap: why it can be swapped — the customer cancelled, or never answered the team's calls */
-  swapWhy?: 'client' | 'calls';
+  /** Suivi › Swap: why it can be swapped — the team sent it (« Envoyer au Swap », its reason in swapNote), the customer
+   *  cancelled, or never answered the team's calls */
+  swapWhy?: 'asked' | 'client' | 'calls';
+  swapNote?: string | null;
   /** Suivi › Bloqué: its open « Livré mais annulé » réclamation (number, sent, ZR's state and answer, late after 48 h) */
   held?: { id: number; ref: string; sentAt: string | null; status: string | null; answer: string | null; late: boolean } | null;
 };
@@ -676,12 +678,14 @@ export function GiveBar({ rows, to, removable, onGive, onGiveAgency, onManager, 
   );
 }
 
-/** Suivi › Swap: why it can be swapped — the customer cancelled, or never answered the team's calls. */
+/** Suivi › Swap: why it can be swapped — the team sent it (« Envoyer au Swap »: its reason), the customer cancelled, or
+ *  never answered the team's calls. */
 function SwapWhy({ x }: { x?: ClairX }) {
   const { t } = useTranslation();
+  const why = x?.swapWhy ?? x?.bucket;
   return (
     <small className="svc-swwhy">
-      <Icon name="check" /> {t((x?.swapWhy ?? x?.bucket) === 'client' ? 'suivi.swapZr.whyClient' : 'suivi.swapZr.whyCalls')}
+      <Icon name="check" /> {why === 'asked' ? t('suivi.swapZr.whyAsked', { why: x?.swapNote ?? '' }) : t(why === 'client' ? 'suivi.swapZr.whyClient' : 'suivi.swapZr.whyCalls')}
     </small>
   );
 }

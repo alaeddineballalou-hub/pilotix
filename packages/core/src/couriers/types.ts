@@ -136,6 +136,20 @@ export interface CourierSwapSeen {
   /** its number now (a courier may give a swapped parcel a new one) and its own id */
   tracking: string | null;
   extId: string | null;
+  /** where it delivers now (ZR: its delivery address): a swap to the same customer in another wilaya (PX2636, the owner's
+   *  choice A, 12 Dec 2026) puts this place on the same order */
+  place?: SwapPlace | null;
+}
+
+/** A parcel's place at its courier: a stop desk (its own id) or a home, its wilaya's number, commune and street. */
+export interface SwapPlace {
+  type: '' | 'home' | 'pickup-point';
+  hubId: string | null;
+  hubName: string | null;
+  wilayaCode: number | null;
+  city: string | null;
+  district: string | null;
+  street: string | null;
 }
 
 export interface FeeRow {

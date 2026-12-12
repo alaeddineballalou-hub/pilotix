@@ -662,7 +662,7 @@ export interface OrderEvent {
   at: string;
   userId: number | null;
   userName: string | null;
-  kind: 'created' | 'conf_status' | 'follow_status' | 'note' | 'call' | 'edit' | 'assign' | 'rotate' | 'undo' | 'company' | 'cashed' | 'sub_status' | 'chat' | 'suivi_motif' | 'suivi_stuck';
+  kind: 'created' | 'conf_status' | 'follow_status' | 'note' | 'call' | 'edit' | 'assign' | 'rotate' | 'undo' | 'company' | 'cashed' | 'sub_status' | 'chat' | 'suivi_motif' | 'suivi_stuck' | 'suivi_swap';
   fromValue: string | null;
   toValue: string | null;
   note: string | null;

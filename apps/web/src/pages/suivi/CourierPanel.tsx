@@ -13,6 +13,8 @@ import type { Out } from '../../lib/backend';
 import { da, when, wilaya, wilayaName } from '../../lib/format';
 import { useRpc } from '../../lib/query';
 import { useIsPhone } from '../../lib/useMedia';
+import { rightOn } from '../../lib/rights';
+import { useSession } from '../../lib/session';
 import { CopyCode } from '../../ui/CopyCode';
 import { Field, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
@@ -177,15 +179,63 @@ function LockedWilaya({ w }: { w: number }) {
   );
 }
 
-/** Another wilaya is a swap at the company (its price for another wilaya), never a modification. */
-function OtherWilaya({ info, name }: { info: NonNullable<Info['info']>; name: string }) {
+/**
+ * Another wilaya is a swap at the company (its price for another wilaya), never a modification — and, on an alert,
+ * « Envoyer au Swap » (the owner, 12 Dec 2026: « WE NEED TO HAVE A WAY TO REDIRECT DIRECLTY TO SWAP SO IT APPEAR IN SWAP
+ * DIRECTLY »): with its reason, the alert closes and the parcel is in Suivi › Swap at once, no calls needed (suivi.ts ›
+ * sendToSwap); the swap is then made in ZR's space, the same order following it for the same customer (his choice A).
+ * Only for the suivi (as the swap), and only while ZR lets it swap.
+ */
+function OtherWilaya({ o, info, name, onSent }: { o: Order; info: NonNullable<Info['info']>; name: string; onSent: () => void }) {
   const { t } = useTranslation();
+  const { has } = useSession();
+  const qc = useQueryClient();
+  const [why, setWhy] = useState('');
+  const [err, setErr] = useState(false);
+  const [busy, setBusy] = useState(false);
   const price = info.swap?.differentCityPrice ?? null;
+  const canSend = o.followStatus === 'alert' && has('suivi') && rightOn('act:suivi.swap');
+  const zrNo = info.swap?.eligible === false;
+  const send = async () => {
+    if (why.trim().length < 3) return setErr(true);
+    setBusy(true);
+    try {
+      await rpc('suivi.act', { id: o.id, action: 'toSwap', note: why.trim() });
+      toast(t('suivi.courier.toSwapDone'), 'ok', 8000);
+      qc.invalidateQueries();
+      onSent();
+    } catch (e: any) {
+      toast(e.message, 'bad', 8000);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <p className="pxz-otherw">
+    <div className="pxz-otherw">
       <span>{t('suivi.courier.otherWilaya')}</span>
       <b>{price ? t('suivi.courier.otherWilayaSwapPrice', { name, v: da(price) }) : t('suivi.courier.otherWilayaSwap', { name })}</b>
-    </p>
+      {canSend &&
+        (zrNo ? (
+          <small className="pxz-otherw-off">{t('suivi.courier.toSwapOff', { name })}</small>
+        ) : (
+          <>
+            <input
+              className="pxz-otherw-why"
+              value={why}
+              maxLength={300}
+              placeholder={t('suivi.courier.toSwapWhy')}
+              aria-label={t('suivi.courier.toSwapWhy')}
+              aria-invalid={err || undefined}
+              onChange={(e) => (setWhy(e.target.value), setErr(false))}
+            />
+            {err && <small className="pxz-otherw-err">{t('suivi.courier.toSwapNeedWhy')}</small>}
+            <button type="button" className="pxz-otherw-go" disabled={busy} onClick={send}>
+              <Icon name="swap" /> {t('suivi.courier.toSwap')}
+            </button>
+            <small className="pxz-otherw-hint">{t('suivi.courier.toSwapHint', { name })}</small>
+          </>
+        ))}
+    </div>
   );
 }
 
@@ -330,7 +380,7 @@ function ChangeDialog({ o, d, initial, onClose }: { o: Order; d: Info; initial?:
           </p>
         </>
       )}
-      {f.lockW && (kind === 'address' || kind === 'delivery') && <OtherWilaya info={info} name={name} />}
+      {f.lockW && (kind === 'address' || kind === 'delivery') && <OtherWilaya o={o} info={info} name={name} onSent={onClose} />}
       {kind !== 'phone' && !info.direct && info.modificationLimit != null && <p className="muted small">{t('suivi.courier.quotaMod', { n: info.modifications ?? 0, max: info.modificationLimit })}</p>}
       <Field label={t('suivi.courier.note')}>
         <input value={f.note} maxLength={PARCEL_LIMITS.changeNoteMax} placeholder={t('suivi.courier.notePh')} onChange={(e) => f.setNote(e.target.value)} />
@@ -525,7 +575,7 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
               </label>
             </>
           )}
-          {f.lockW && <OtherWilaya info={info} name={name} />}
+          {f.lockW && <OtherWilaya o={o} info={info} name={name} onSent={onClose} />}
           {priceToo}
         </>
       )}
@@ -550,7 +600,7 @@ function ChangeSheetForm({ o, d, initial, onClose }: { o: Order; d: Info; initia
             </label>
           </div>
           {lockHint}
-          {f.lockW && <OtherWilaya info={info} name={name} />}
+          {f.lockW && <OtherWilaya o={o} info={info} name={name} onSent={onClose} />}
           <label className="pxk-q">
             <b>{t('suivi.courier.address')}</b>
             <textarea className="pxk-in" rows={2} value={f.address} maxLength={ORDER_LIMITS.addressMax} placeholder={t('suivi.courier.ph.addressPh')} onChange={(e) => f.setAddress(e.target.value)} />

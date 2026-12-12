@@ -52,6 +52,15 @@
 .pxz-desks .pxk-opts { max-height: 280px; overflow-y: auto; }
 .pxz-otherw { display: flex; flex-direction: column; gap: 2px; margin: 10px 0; padding: 10px 12px; border: 1px solid #F28B1E; border-radius: 12px; background: color-mix(in srgb, #F7A823 12%, var(--surface)); color: #8A4A0B; font-size: 13px; line-height: 1.4; }
 .pxz-otherw b { font-weight: 800; }
+.pxz-otherw-why { margin-top: 8px; width: 100%; box-sizing: border-box; min-height: 40px; padding: 0 12px; border: 1px solid #F2C08A; border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.pxz-otherw-why:focus { outline: none; border-color: #F28B1E; box-shadow: 0 0 0 3px rgb(247 168 35 / .2); }
+.pxz-otherw-why[aria-invalid] { border-color: var(--bad, #D64545); }
+.pxz-otherw-err { color: var(--bad, #D64545); font-weight: 700; }
+.pxz-otherw-go { margin-top: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; border: 0; border-radius: 999px; background: #F28B1E; color: #fff; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.pxz-otherw-go:disabled { opacity: .6; cursor: default; }
+.pxz-otherw-go .bji { width: 16px; height: 16px; }
+.pxz-otherw-go:focus-visible { outline: 2px solid #F7A823; outline-offset: 2px; }
+.pxz-otherw-hint, .pxz-otherw-off { margin-top: 4px; font-size: 12px; font-weight: 600; }
 html[data-theme="dark"] .pxz-otherw { color: #F7C27A; }
 /* « Modifier » on an alert: back « En livraison » once sent (1 Dec 2026) */
 .pxk-info.pxz-road { margin: 4px 0 2px; padding: 10px 12px; border-radius: 12px; background: var(--ok-soft, rgba(18, 161, 80, .08)); color: var(--ok, #12A150); font-weight: 700; }

@@ -386,6 +386,7 @@
       "motif_resolved": "Suivi : traité · Résolu · {{m}}",
       "motif_lost": "Suivi : traité · Perdu · {{m}}",
       "suivi_stuck": "Suivi : colis bloqué traité",
+      "suivi_swap": "Envoyé au swap : {{m}}",
       "rotate": "Passée à un autre agent",
       "undo": "↶ Annulé : « {{what}} » (fait par {{by}}) → retour à « {{back}} »"
     },

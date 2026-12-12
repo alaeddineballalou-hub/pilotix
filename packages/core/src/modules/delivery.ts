@@ -3,7 +3,7 @@ import { duplicateMessage, precedingDuplicate } from './orderduplicates';
 // own livreurs and their round ("Ma tournée"). Courier APIs run on the server only (ctx.server.courier → couriers/index.ts);
 // in the browser preview every courier answer is simulated.
 import { sealDeep, sealString } from '../secretbox';
-import { CALL_TEAM, CONF_CONFIRMED, COURIER_KINDS, courierCardOf, CourierKind, DELIVERY_TEAM, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, isLivreurOnly, itemsKey, normalizePhone, Order, ORDER_TEAM, PARCEL_TEAM, Session, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE, SUB_TAKEN_UNSCANNED, SUIVI_MANAGERS, wilayaAndOld, WILAYAS } from '@pilotix/shared';
+import { CALL_TEAM, CONF_CONFIRMED, COURIER_KINDS, courierCardOf, CourierKind, DELIVERY_TEAM, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, isLivreurOnly, itemsKey, normalizePhone, Order, ORDER_TEAM, PARCEL_TEAM, sameOldWilaya, Session, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE, SUB_TAKEN_UNSCANNED, SUIVI_MANAGERS, wilayaAndOld, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { ADAPTERS } from '../couriers/adapters';
 import { DEFAULT_TEMPLATE, PLACEHOLDERS, checkTemplate, custom } from '../couriers/custom';
@@ -27,7 +27,8 @@ import { getSetting } from '../settings';
 import { feeWilayaSql, fillNewWilayas, withNewWilayas } from '../newwilayas';
 import { courierParcel } from '../couriers/newwilayas';
 import { removedCouriers } from '../platform/courierWatch';
-import { addEvent, getOrder, listOrders, setFollow } from './orders';
+import { addEvent, getOrder, listOrders, setCourierCost, setFollow } from './orders';
+import { notifyContext, onFollowChange } from './notify';
 import { communeErrors } from './communelinks';
 import { recipients } from './depotalerts';
 import { sendPush } from './push';
@@ -882,6 +883,100 @@ async function courierTriesSeen(db: Db, ids: number[]): Promise<Map<number, numb
 }
 
 // ---------------------------------------------------------------- swaps made in the company's own space
+/** Where a swap to the same customer is caught from: an alert, or the team's « Envoyer au Swap » (« En retour » in
+ *  Pilotix) — never a parcel already on the road again, such as the order a swap gave the parcel to (its own customer). */
+const REROUTE_FROM: readonly string[] = ['alert', 'failed', 'returning'];
+/** ZR gave the parcel another number (a swap does, PX2679: 17-8CR0NHC99Y-ZR → 16-B8IBD8LYRS-ZR): spaces and case aside. */
+const newNumber = (seen: string | null | undefined, had: string | null | undefined) => {
+  const k = (v: string | null | undefined) => String(v ?? '').replace(/\s+/g, '').toUpperCase();
+  return !!k(seen) && !!k(had) && k(seen) !== k(had);
+};
+
+/**
+ * A swap to the same customer, seen when Pilotix reads the parcel (PX2636, the owner's choice A, 12 Dec 2026: « A »): ZR
+ * moves a parcel to another wilaya only as a swap, so the team sends it to Swap (« Envoyer au Swap ») and swaps it in ZR's
+ * own space to the same customer, at his new place. This same order takes the parcel's new number, its place (a stop desk
+ * of ZR's list, or a home) and what ZR collects now, and goes back « En livraison » — no new order, never two parcels.
+ * ZR's swap fee (same wilaya or another) is said in its history; it is counted with ZR's payment of the parcel (its
+ * costs). Returns « PX2636 → stop desk Hub Reghaia », or null (already done, or the order moved meanwhile).
+ */
+async function reRouteSeen(ctx: Ctx, c: CompanyRow, aId: number, seen: CourierSwapSeen, by: number | null): Promise<string | null> {
+  const sw = await swapFees(ctx, c.id);
+  const p = seen.place ?? null;
+  const desk = p?.type === 'pickup-point' && p.hubId ? (await ctx.db.query('SELECT id, name, wilaya_id, commune FROM stopdesks WHERE company_id = $1 AND ext_id = $2 ORDER BY gone_at NULLS FIRST LIMIT 1', [c.id, p.hubId]))[0] : null;
+  const nowIso = new Date(ctx.now()).toISOString();
+  const done = await ctx.db.tx(async (tx) => {
+    const A = (await tx.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [aId]))[0];
+    // checked again under the lock: the parcel may have been moved meanwhile (the next read finds it done)
+    if (!A?.shipped_at || !REROUTE_FROM.includes(A.follow_status ?? '') || !newNumber(seen.tracking, A.tracking)) return null;
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    const put = (col: string, v: unknown) => {
+      vals.push(v);
+      sets.push(`${col} = $${vals.length + 1}`);
+    };
+    put('tracking', seen.tracking);
+    if (seen.extId) put('ext_id', seen.extId);
+    // its new place, as ZR has it: one of ZR's stop desks (Pilotix's list of them), or a home
+    let where = '';
+    let wilaya = numOrNull(A.wilaya_id);
+    if (p?.type === 'pickup-point') {
+      put('is_stopdesk', true);
+      put('stopdesk_id', desk ? num(desk.id) : null);
+      wilaya = numOrNull(desk?.wilaya_id) ?? p.wilayaCode ?? wilaya;
+      if (desk?.commune ?? p.district) put('commune', desk?.commune ?? p.district);
+      where = `stop desk ${desk?.name ?? p.hubName ?? ''}`.trim();
+    } else if (p?.type === 'home') {
+      put('is_stopdesk', false);
+      put('stopdesk_id', null);
+      wilaya = p.wilayaCode ?? wilaya;
+      if (p.district) put('commune', p.district);
+      if (p.street) put('address', p.street);
+      where = `domicile ${[p.district, p.city].filter(Boolean).join(', ')}`.trim();
+    }
+    if (wilaya && wilaya !== numOrNull(A.wilaya_id)) put('wilaya_id', wilaya);
+    // what ZR collects now (an accepted change's rule, parcels.ts › applyChange): lower = a discount, higher = on the fee
+    const total = num(A.total);
+    if (seen.amount != null && seen.amount >= 0 && Math.round(seen.amount) !== total) {
+      const amount = Math.round(seen.amount);
+      const s = num(A.subtotal);
+      const fee = num(A.delivery_fee);
+      if (amount <= s + fee) put('discount', s + fee - amount);
+      else {
+        put('discount', 0);
+        put('delivery_fee', amount - s);
+      }
+      put('total', amount);
+    }
+    put('follow_status', 'out_for_delivery');
+    put('sub_status', 'livraison_swappe');
+    put('ext_status', null);
+    put('ext_swap_ok', null);
+    await tx.query(`UPDATE orders SET ${sets.join(', ')}, updated_at = now(), version = version + 1 WHERE id = $1`, [A.id, ...vals]);
+    // the courier's own price for the new place (as an accepted change of place)
+    await setCourierCost(tx, [num(A.id)], true);
+    const same = sameOldWilaya(wilaya, numOrNull(A.wilaya_id));
+    const swapFee = (same ? sw.same : sw.other) ?? 0;
+    const amountTxt = seen.amount != null && Math.round(seen.amount) !== total ? ` · ZR encaisse ${Math.round(seen.amount)} DA (avant ${total} DA)` : '';
+    const feeTxt = swapFee ? ` · frais swap ${swapFee} DA (${same ? 'même wilaya' : 'autre wilaya'}), comptés avec le paiement de ZR` : '';
+    await addEvent(tx, num(A.id), by, 'follow_status', A.follow_status, 'out_for_delivery', `Colis swappé vers le même client${where ? ` · ${where}` : ''} · fait dans l’espace ${c.name}, vu par Pilotix · nouveau n° ${seen.tracking}${amountTxt}${feeTxt}`, {
+      reroute: true,
+      tracking: A.tracking,
+      new_tracking: seen.tracking,
+      reroute_fee: swapFee,
+      swap_same: same,
+      seen_at_company: true,
+    });
+    await addEvent(tx, num(A.id), by, 'sub_status', A.sub_status, 'livraison_swappe', null);
+    // the customer's message of a parcel going « En livraison » (as for a swap's new customer, swapwrite.ts)
+    const row = (await tx.query('SELECT * FROM orders WHERE id = $1', [A.id]))[0];
+    if (row) await onFollowChange(tx, await notifyContext(tx), row, A.follow_status ?? null, 'out_for_delivery', Date.parse(nowIso));
+    return `${A.ref} → ${where || seen.tracking}`;
+  });
+  if (done) ctx.emit({ type: 'order', id: aId });
+  return done;
+}
+
 /**
  * A swap made in the company's own space, seen when Pilotix reads the parcel: it now goes to another customer (ZR gives
  * its swap to its own site only, not to API keys — read 26 Nov 2026 — so a swap is made in ZR › « Swaps »). Pilotix finds
@@ -891,11 +986,14 @@ async function courierTriesSeen(db: Db, ids: number[]): Promise<Map<number, numb
  * Returns « PX1329 → PX1392 », or null.
  */
 export async function catchSwapSeen(ctx: Ctx, c: CompanyRow, aId: number, seen: CourierSwapSeen, by: number | null = null): Promise<string | null> {
-  const A0 = (await ctx.db.query('SELECT id, ref, phone, phone2, follow_status, shipped_at, wilaya_id FROM orders WHERE id = $1', [aId]))[0];
+  const A0 = (await ctx.db.query('SELECT id, ref, phone, phone2, follow_status, shipped_at, wilaya_id, tracking FROM orders WHERE id = $1', [aId]))[0];
   if (!A0?.shipped_at || !(SWAP_FROM as readonly string[]).includes(A0.follow_status ?? '')) return null;
   const phones = [...new Set(seen.phones.map((x) => normalizePhone(x)).filter((x): x is string => !!x))];
-  // still its own customer (the parcel Pilotix already gave this order, or no number read): nothing to do
-  if (!phones.length || phones.includes(A0.phone) || (!!A0.phone2 && phones.includes(A0.phone2))) return null;
+  if (!phones.length) return null;
+  // still its own customer: the parcel Pilotix already gave this order — or a swap to this same customer, another wilaya
+  // (ZR does that only as a swap: PX2636, the owner's choice A, 12 Dec 2026), seen by ZR's new number: this same order
+  // goes to its new place (reRouteSeen)
+  if (phones.includes(A0.phone) || (!!A0.phone2 && phones.includes(A0.phone2))) return REROUTE_FROM.includes(A0.follow_status) && newNumber(seen.tracking, A0.tracking) ? reRouteSeen(ctx, c, aId, seen, by) : null;
   const who = [seen.name, phones.join(' / ')].filter(Boolean).join(' · ');
   const key = phones.join(',');
   // said once per new customer (the parcel is read again and again)

@@ -55,11 +55,16 @@ check is fine); the deploy refuses a changed or removed line without `owner-rule
 - The Suivi lists' first column: the parcel's tracking and the customer's number, not the order's number.
 - Suivi › Swap lists only the parcels whose alert the team closed (3 Dec 2026: « no swap only goes to swap when reaching
   three times the client and not respond or client cancel after calling him it should go out from suivi to be able to be
-  swapable »): all the team's calls unanswered (the last « Pas de réponse » cancels it), or the customer cancelling on a
-  call (« Annuler » after a saved call). ZR's « Commande annulée » or « Ne répond pas 3 » alone keeps it an alert, to call.
+  swapable »): all the team's calls unanswered (the last « Pas de réponse » cancels it), the customer cancelling on a
+  call (« Annuler » after a saved call), or the team's « Envoyer au Swap » with its reason, no call needed (12 Dec 2026:
+  « WE NEED TO HAVE A WAY TO REDIRECT DIRECLTY TO SWAP SO IT APPEAR IN SWAP DIRECTLY »; the ZR « Modifier » window's
+  « Le client veut une autre wilaya ? », only while ZR lets it swap, `suivi.ts › sendToSwap`). ZR's « Commande annulée »
+  or « Ne répond pas 3 » alone keeps it an alert, to call.
   And only what ZR can still swap (still at its destination; fewer than 2 swaps; not sent back on the road by the team;
   not « Bloqué »), and only there — never in Nouvelles alertes / En cours. Pilotix's own swap button stays greyed « bientôt », « Continuer dans ZR » opens ZR.
-  Swapped: « En livraison » on its new order; « Sauvé » only once delivered. Terminé shows no Swap.
+  Swapped: « En livraison » on its new order; « Sauvé » only once delivered. Terminé shows no Swap. Swapped in ZR to the
+  same customer (same phone, a new tracking: another wilaya): the same order follows it — new tracking, office or address,
+  wilaya, « En livraison » (12 Dec 2026, his « A »; `delivery.ts › reRouteSeen`).
 - « Annuler » (and « Perdu ») on an alert only after at least one call saved in Pilotix since the alert — the phone
   button, « Pas de réponse », « Occupé » or a « Rappel »; the Confirmation's calls never count; the server refuses it
   before (3 Dec 2026, his « okkey go ahed » to « Annuler stays locked until at least 1 call is saved »).

@@ -501,6 +501,9 @@ async function swapGateWhy(ctx: Ctx, ids: number[]): Promise<Map<number, SwapWhy
   const said = await customerSaidNo(ctx, askedIds);
   const calls = await alertCalls(ctx.db, askedIds);
   const tries = await alertTries(ctx.db, askedIds, ctx.now());
+  // « Envoyer au Swap » (the owner, 12 Dec 2026: « WE NEED TO HAVE A WAY TO REDIRECT DIRECLTY TO SWAP SO IT APPEAR IN SWAP
+  // DIRECTLY »): the team sent it there itself, with its reason — no calls needed
+  const sent = await sentToSwap(ctx.db, askedIds);
   for (const r of rows) {
     const id = num(r.id);
     if (!asked.includes(r)) {
@@ -510,13 +513,57 @@ async function swapGateWhy(ctx: Ctx, ids: number[]): Promise<Map<number, SwapWhy
     const t = tries.get(id);
     const need = t?.need ?? 3;
     const done = t?.done ?? 0;
-    const ok = closed.has(id) && (done >= need || (said.has(id) && (calls.get(id) ?? 0) > 0));
+    const ok = closed.has(id) && (done >= need || (said.has(id) && (calls.get(id) ?? 0) > 0) || sent.has(id));
     out.set(
       id,
       ok ? null : { why: `Swap seulement quand l’équipe a fermé l’alerte : ${need} appels sans réponse, ou le client a annulé au téléphone (${done}/${need} appels faits)`, short: `${done}/${need} appels` },
     );
   }
   return out;
+}
+
+/**
+ * The parcels the team sent to Swap itself (« Envoyer au Swap », sendToSwap) since they last became an alert, with the
+ * reason written then. A new alert from the company after that: back to the calls.
+ */
+export async function sentToSwap(db: Db, ids: number[]): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  if (!ids.length) return out;
+  const rows = await db.query(
+    `SELECT o.id, (SELECT s.note FROM order_events s WHERE s.order_id = o.id AND s.kind = 'suivi_swap' AND s.to_value = 'asked' AND s.user_id IS NOT NULL
+                     AND s.at >= ${ALERT_SINCE} ORDER BY s.at DESC, s.id DESC LIMIT 1) AS why
+       FROM orders o WHERE o.id = ANY($1) AND ${ALERT_SINCE} IS NOT NULL`,
+    [ids],
+  );
+  for (const r of rows) if (r.why !== null && r.why !== undefined) out.set(num(r.id), String(r.why));
+  return out;
+}
+
+/**
+ * « Envoyer au Swap » (the owner, 12 Dec 2026, after PX2636 — the customer wants his parcel in another wilaya, which ZR
+ * does only as a swap: « WE NEED TO HAVE A WAY TO REDIRECT DIRECLTY TO SWAP SO IT APPEAR IN SWAP DIRECTLY »): the alert
+ * closed by the team with its reason, without the calls, and the parcel in Suivi › Swap at once (swapGateWhy). Only a
+ * parcel ZR still lets swap (swapWayOf), never « Bloqué » (refused before), an « Endommagé » one, or one swapped twice.
+ * The swap itself is then made in ZR's space; to the same customer, the same order follows it (delivery.ts ›
+ * reRouteSeen, his choice A).
+ */
+async function sendToSwap(ctx: Ctx, id: number, why: string): Promise<Order> {
+  const cur = await getOrder(ctx, id);
+  if (cur.followStatus !== 'alert') throw bad(`${cur.ref} n’est pas en alerte`);
+  const reason = why.trim();
+  if (reason.length < 3) throw bad('Écrivez pourquoi (ex. : le client veut le bureau de Reghaia)');
+  await notLockedByOther(ctx, id);
+  const r = (await ctx.db.query(`SELECT o.follow_status, o.ext_status, o.ext_swap_ok, o.shipped_at, c.kind FROM orders o LEFT JOIN delivery_companies c ON c.id = o.company_id WHERE o.id = $1`, [id]))[0];
+  if (!r?.kind || !SWAP_API_KINDS.includes(r.kind)) throw bad(`${cur.ref} : le swap direct se fait seulement chez ZR`);
+  if (swapWayOf({ followStatus: r.follow_status, extStatus: r.ext_status, shippedAt: isoOrNull(r.shipped_at), extSwapOk: r.ext_swap_ok }, r.kind) !== 'api')
+    throw bad(`${cur.ref} : ZR ne permet pas de swap de ce colis maintenant (seulement « Commande annulée » ou « Ne répond pas 3 », avant son retour)`);
+  if ([...(await parcelContents(ctx.db, [id])).values()].some((x) => x.damaged)) throw bad(`${cur.ref} : un colis endommagé n’est jamais swappé`);
+  const made = (await swapsMade(ctx.db, [id])).get(id) ?? 0;
+  if (made >= ZR_MAX_SWAPS) throw bad(`${cur.ref} : déjà swappé ${made} fois, ZR n’en permet que ${ZR_MAX_SWAPS}`);
+  await setFollow(ctx, FollowInput.parse({ ids: [id], status: 'returning', note: `Envoyé au swap — ${reason}`.slice(0, 1000) }));
+  await addEvent(ctx.db, id, ctx.session.profile.id, 'suivi_swap', null, 'asked', reason.slice(0, 500));
+  ctx.emit({ type: 'order', id });
+  return getOrder(ctx, id);
 }
 
 /** When the parcel last became an alert (SQL, for an order `o`); NULL: it never was one. */
@@ -2204,8 +2251,10 @@ export interface ClairExtra {
   waiting?: number;
   /** Suivi › Swap: the order it goes to (« Swappable »: one order for one parcel); null: none now (« En attente de match ») */
   match?: { id: number; ref: string } | null;
-  /** Suivi › Swap: why it can be swapped — the customer said no, or never answered all the team's calls */
-  swapWhy?: 'client' | 'calls';
+  /** Suivi › Swap: why it can be swapped — the team sent it there (« Envoyer au Swap », its reason in swapNote), the
+   *  customer said no, or never answered all the team's calls */
+  swapWhy?: 'asked' | 'client' | 'calls';
+  swapNote?: string | null;
   /** Suivi › Bloqué: its open « Livré mais annulé » réclamation — its number, when it was sent, the company's state and
    *  last answer, and whether it waits for more than 48 h */
   held?: { id: number; ref: string; sentAt: string | null; status: string | null; answer: string | null; late: boolean } | null;
@@ -2274,6 +2323,7 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
     }
   const matches = tab === 'swap' ? await swapMatches(ctx, pool ?? rows) : null;
   const saidNo = tab === 'swap' ? await customerSaidNo(ctx, ids) : null;
+  const sentSwap = tab === 'swap' ? await sentToSwap(ctx.db, ids) : null;
   // « Annuler » only after a call (the owner, 3 Dec 2026): whether one is saved since the alert
   const calls = await alertCalls(ctx.db, ids);
   const noted = await teamNoted(ctx.db, ids);
@@ -2338,7 +2388,14 @@ async function clairExtras(ctx: Ctx, tab: ClairTab, rows: Order[], ex: Record<nu
       // Suivi › Swap: its orders, the one it goes to, and why it can be swapped — the customer said no to the team on a
       // call (« Annuler », or « Perdu » for his own reason), or never answered all the team's calls (the owner, 3 Dec
       // 2026: ZR's « Commande annulée » alone, never)
-      ...(matches ? { waiting: matches.get(o.id)?.waiting ?? 0, match: matches.get(o.id)?.match ?? null, swapWhy: saidNo!.has(o.id) ? ('client' as const) : ('calls' as const) } : {}),
+      ...(matches
+        ? {
+            waiting: matches.get(o.id)?.waiting ?? 0,
+            match: matches.get(o.id)?.match ?? null,
+            swapWhy: sentSwap!.has(o.id) ? ('asked' as const) : saidNo!.has(o.id) ? ('client' as const) : ('calls' as const),
+            swapNote: sentSwap!.get(o.id) ?? null,
+          }
+        : {}),
       ...(tab === 'held' ? { held: heldBy.get(o.id) ?? null } : {}),
     };
   }
@@ -2958,7 +3015,7 @@ export const suiviProcs = {
     ['suivi', 'agent_manager'],
     z.object({
       id,
-      action: z.enum(['cancel', 'delivered', 'realert']),
+      action: z.enum(['cancel', 'delivered', 'realert', 'toSwap']),
       note: z.string().max(ORDER_LIMITS.statusNoteMax).nullable().optional(),
       /** « Client annule » on an alert: the customer said it himself (always allowed), or before the tries (a reason, « annulé trop tôt ») */
       by: z.enum(['client', 'early']).optional(),
@@ -2969,6 +3026,8 @@ export const suiviProcs = {
     if (i.action !== 'cancel' && !hasRole(ctx0.session, 'suivi')) throw forbidden('Réservé au suivi');
     // « Bloqué »: nothing until its company answers the « Livré mais annulé » réclamation (held.ts)
     await refuseHeld(ctx.db, i.id);
+    // « Envoyer au Swap » (the owner, 12 Dec 2026): the suivi only, as the swap (sendToSwap)
+    if (i.action === 'toSwap') return sendToSwap(ctx, i.id, i.note ?? '');
     if (i.action === 'cancel') {
       const cur = await getOrder(ctx, i.id);
       if (cur.followStatus === 'alert') {

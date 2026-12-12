@@ -266,3 +266,42 @@ test('LOCKED « Annuler » opens after a « Note équipe » written since the al
   await call('suivi.act', suivi, { id, action: 'cancel', by: 'client' });
   assert.equal((await st(id)).follow_status, 'returning');
 });
+
+// Added 12 Dec 2026 — the owner, after PX2636 (the customer wanted his parcel in another wilaya, which ZR does only as a
+// swap): « WE NEED TO HAVE A WAY TO REDIRECT DIRECLTY TO SWAP SO IT APPEAR IN SWAP DIRECTLY », then « A » (a swap to the
+// same customer keeps the same order)
+/** One more ZR alert for the checks added later, taken from any order not used yet (the first 400 are all on the road
+ *  by now): sent to its company 2 days ago, an alert 4 hours ago, ZR saying `status`. */
+async function laterAlertAt(status: string): Promise<number> {
+  const r = (
+    await db.query(
+      `SELECT o.id FROM orders o WHERE NOT o.is_exchange AND NOT (o.id = ANY($1)) AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.order_id = o.id)
+         AND NOT EXISTS (SELECT 1 FROM parcel_changes p WHERE p.order_id = o.id) AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id) ORDER BY o.id DESC LIMIT 1`,
+      [[...used]],
+    )
+  )[0];
+  const id = Number(r.id);
+  used.add(id);
+  await db.query(
+    `UPDATE orders SET conf_status = 'confirmed', shipped_at = now() - interval '2 days', company_id = $2, follow_status = 'alert', sub_status = NULL, ext_status = $3, ext_id = $4,
+       tracking = $5, ext_swap_ok = NULL, cashed = false, is_stopdesk = false, stopdesk_id = NULL, livreur_id = NULL, delivered_at = NULL, follow_agent_id = $6, locked_by = NULL, locked_until = NULL WHERE id = $1`,
+    [id, await companyOf('zr'), status, `zr-uuid-${id}`, `16-LAT${id}-ZR`, suivi.session.profile.id],
+  );
+  await db.query(`DELETE FROM order_events WHERE order_id = $1 AND (kind IN ('call', 'suivi_motif', 'suivi_swap') OR (kind = 'follow_status' AND to_value = 'alert'))`, [id]);
+  await db.query(`INSERT INTO order_events (order_id, user_id, kind, from_value, to_value, note, at) VALUES ($1, NULL, 'follow_status', 'out_for_delivery', 'alert', $2, now() - interval '4 hours')`, [id, `ZR : ${status}`]);
+  return id;
+}
+
+test('LOCKED « Envoyer au Swap »: the team sends an alert ZR can swap to Swap itself, with its reason, no call needed; never without a reason, never what ZR cannot swap', async () => {
+  const a = await laterAlertAt('Sortie en livraison · Commande annulée');
+  await assert.rejects(call('suivi.act', suivi, { id: a, action: 'toSwap', note: ' ' }), /pourquoi/);
+  assert.equal((await st(a)).follow_status, 'alert', 'nothing moved');
+  await call('suivi.act', suivi, { id: a, action: 'toSwap', note: 'le client veut le bureau de Reghaia' });
+  assert.ok((await idsOf('swap')).includes(a), 'in Swap at once');
+  assert.ok(!(await idsOf('alertes_new')).includes(a) && !(await idsOf('alertes_encours')).includes(a), 'out of the alerts');
+  assert.equal((await card(a)).allowed, true, 'the bubble on ZR’s « Swaps » the same');
+  // what ZR does not swap (« Client absent »): refused, the alert stays
+  const b = await laterAlertAt('Sortie en livraison · Client absent');
+  await assert.rejects(call('suivi.act', suivi, { id: b, action: 'toSwap', note: 'le client veut Reghaia' }), /ZR ne permet pas de swap/);
+  assert.equal((await st(b)).follow_status, 'alert');
+});
