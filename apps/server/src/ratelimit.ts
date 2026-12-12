@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import IORedis from 'ioredis';
 import * as core from '@pilotix/core';
-import { LANDING_RATE_LIMITS, type LandingRateKind, type RateLimit } from '@pilotix/shared';
+import { DOOR_RATE_LIMITS, LANDING_RATE_LIMITS, type DoorRateKind, type LandingRateKind, type RateLimit } from '@pilotix/shared';
 
 export const RATE_KEY_PREFIX = 'pilotix:rl:';
 /** the longest a request waits for Redis before it is counted in memory */
@@ -92,6 +92,61 @@ export async function overRate(kind: string, who: string, limit: RateLimit): Pro
 /** A landing page's public door: one more request from this address; true = over the limit (handled silently). */
 export function overLanding(ip: string, kind: LandingRateKind): Promise<boolean> {
   return overRate(`lp-${kind}`, core.ipNet(ip) || 'unknown', LANDING_RATE_LIMITS[kind]);
+}
+
+// ---------------------------------------------------------------- public pages, pictures, webhooks (S-04c)
+const SHOP = '^/api/(?:s/[^/]+/)?';
+const PICTURE = new RegExp(`${SHOP}lp/(?:hd|pp|icon|img|vid|spyvid|pic|dp|ph)/`);
+const WEBHOOK = new RegExp(`${SHOP}hooks/`);
+const PAGES = [
+  new RegExp(`${SHOP}lp/(?!preview-host/?$)[^/]+/?$`), // a landing page (lp/:slug)
+  new RegExp(`${SHOP}lp/geo/`), // its communes list
+  /^\/api\/s\/[^/]+\/[^/]+\/?$/, // a shop's site page (s/:store/:slug) and its llms.txt
+  /^\/api\/domain(?:\/|$)/, // a shop's own domain: its pages and short links
+  new RegExp(`${SHOP}(?:r|reorder)/`), // a message's short link, the « commander à nouveau » page
+  /^\/api\/(?:legal|app|pro)(?:\/|$)/, // the legal page, the app's download page, the agency pages
+];
+
+/**
+ * Which counted door a request goes through (S-04c), from its address alone (before any route works), or null: not
+ * one of these doors (the app's own actions, logins, the landing pages' forms of S-04a…).
+ * `key`: what is counted — the visitor's address for a page or a picture; for a webhook its own address (host + path,
+ * never its query: a key there is not kept) with the sender's address.
+ */
+export function doorOf(url: string, host: string | undefined, ip: string): { kind: DoorRateKind; key: string } | null {
+  const path = String(url || '').split(/[?#]/, 1)[0].toLowerCase();
+  if (!path.startsWith('/api/')) return null;
+  const who = core.ipNet(ip) || 'unknown';
+  if (WEBHOOK.test(path)) return { kind: 'webhook', key: `${String(host || '').toLowerCase()}${path.replace(/\/+$/, '')}|${who}` };
+  if (PICTURE.test(path)) return { kind: 'picture', key: who };
+  if (PAGES.some((re) => re.test(path))) return { kind: 'page', key: who };
+  return null;
+}
+
+/** One more request through a door; true = over its limit. */
+export function overDoor(kind: DoorRateKind, key: string): Promise<boolean> {
+  return overRate(`door-${kind}`, key, DOOR_RATE_LIMITS[kind]);
+}
+
+export const TOO_MANY = 'Trop de requêtes, réessayez dans quelques minutes';
+
+/**
+ * The public pages, their pictures and the webhooks counted before the body is read (S-04c): above the limit, 429
+ * « Trop de requêtes » and nothing else done. Placed on the server's Fastify instance at the start (main.ts). A limit
+ * never breaks a request: a counting error lets it through.
+ */
+export function guardPublicDoors(fastify: { addHook: (name: 'onRequest', fn: (req: any, reply: any) => Promise<unknown>) => unknown }): void {
+  fastify.addHook('onRequest', async (req: any, reply: any) => {
+    let over = false;
+    try {
+      const door = doorOf(req.url, req.headers?.host, req.ip || '');
+      over = !!door && (await overDoor(door.kind, door.key));
+    } catch {
+      over = false;
+    }
+    if (!over) return;
+    return reply.code(429).header('retry-after', '60').header('cache-control', 'no-store').send({ statusCode: 429, error: 'Too Many Requests', message: TOO_MANY });
+  });
 }
 
 /** Only for the tests: empties the memory counters. */

@@ -38,3 +38,25 @@ export const LANDING_RATE_LIMITS = {
 } as const satisfies Record<string, RateLimit>;
 
 export type LandingRateKind = keyof typeof LANDING_RATE_LIMITS;
+
+/**
+ * The public pages, their pictures and the webhooks (S-04c), over 10 minutes. Above the limit the server answers 429
+ * « Trop de requêtes » and does nothing else (`apps/server/src/ratelimit.ts › guardPublicDoors`).
+ *
+ * Starting numbers, far above normal use, to stop a flood, not a visitor: one page view is one page request and the
+ * pictures Cloudflare does not already keep (they are cached a year). Customers on a mobile network often share one
+ * address, so a page allows 2× the « page seen » door above. Tuned later from the counts per route of S-15b.
+ */
+export const DOOR_RATE_LIMITS = {
+  /** a public page per address: a landing page, a shop's site or own domain, a short link, the legal / app / pro pages */
+  page: { max: 1200, windowMs: TEN_MIN },
+  /** a landing page's picture or video (`lp/hd|pp|icon|img|vid|spyvid|pic|dp|ph/…`) per address (a video asks in pieces) */
+  picture: { max: 6000, windowMs: TEN_MIN },
+  /**
+   * a webhook (`hooks/…`: Meta, TikTok, couriers, SMS, stores, cron) per key — its address (the shop and the door, e.g.
+   * one courier company) — and per sender address, so a stranger flooding a shop's webhook never blocks the real sender
+   */
+  webhook: { max: 6000, windowMs: TEN_MIN },
+} as const satisfies Record<string, RateLimit>;
+
+export type DoorRateKind = keyof typeof DOOR_RATE_LIMITS;

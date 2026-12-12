@@ -26,7 +26,7 @@ import * as core from '@pilotix/core';
 import { CoreModule, CoreService } from './core.service';
 import { JobsModule } from './jobs';
 import { keepLimits, stopKeepingLimits } from './limits';
-import { keepRateLimits, stopRateLimits } from './ratelimit';
+import { guardPublicDoors, keepRateLimits, stopRateLimits } from './ratelimit';
 import { LiveModule } from './live';
 import { McpModule } from './mcp';
 import { startSecretBox } from './secretbox';
@@ -114,6 +114,9 @@ async function bootstrap() {
   // Pilotix shield (P1-00, shields.ts): a door switched off from the control room answers 503 here, right after the
   // request id's hook, before the body is read and before any route runs
   guardRequests(app.getHttpAdapter().getInstance(), undefined, origins);
+  // then the public pages, their pictures and the webhooks: above their limits, 429 before the body is read (S-04c,
+  // ratelimit.ts; the numbers: @pilotix/shared › DOOR_RATE_LIMITS)
+  guardPublicDoors(app.getHttpAdapter().getInstance());
   app.enableCors({ origin: origins, credentials: true });
   app.enableShutdownHooks();
   // the failed logins counted before an update still count after it
