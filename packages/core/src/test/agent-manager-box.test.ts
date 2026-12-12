@@ -250,7 +250,7 @@ test('a delivered order is paid by the plan of the day it was confirmed, in the 
   // the owner, 11 Dec 2026: « when we do plan of confirmation we always count using date de creation but when payslip
   // count per month the order that has dleivred on that month », then, out of creation · confirmation · delivery day: « 2 »;
   // 12 Dec 2026, confirmed before the person's first plan and delivered after it: « Pay with first plan »
-  const { boss, db, M, S, N, order, savedBy, delivered } = await store('day');
+  const { t, shopId, boss, db, M, S, N, order, savedBy, delivered } = await store('day');
   const at = (d: string) => alg(`2026-${d}`);
   /** a plan of `who` for `task` from `from` (rate null: his plan stops then) */
   const term = async (who: number, task: string, from: number, rate: number | null, upsell = false) => {
@@ -325,6 +325,19 @@ test('a delivered order is paid by the plan of the day it was confirmed, in the 
   assert.deepEqual([row(S).confirmation, row(S).upsell, row(S).upsells], [1000, 200, 1]);
   assert.deepEqual([row(M).equipe, row(M).upsell, row(M).upsells], [240, 0, 0], 'his plan pays no upsell: neither money nor pieces');
   assert.deepEqual([month.totals.upsell, month.totals.upsells], [200, 1]);
+  // its three tables (the owner, 12 Dec 2026, choice 3): the upsell apart from what it was earned on, the orders of each
+  // job, the jobs, the team he leads
+  assert.deepEqual([row(S).confirmationUp, row(S).ordersConf, row(S).jobs], [200, 6, ['confirmation']]);
+  assert.deepEqual([row(M).equipeUp, row(M).ordersEquipe, row(M).jobs, row(M).lead, row(M).agents], [0, 8, ['superviseur'], true, 2]);
+  // a name pressed: his payslip says the same total, each line with its price step
+  const slipM: any = await call('pay.slip', boss, { month: '2026-12', personId: M });
+  assert.equal(slipM.rows.reduce((n: number, r: any) => n + r.amount, 0), row(M).total);
+  assert.deepEqual([slipM.person.name, slipM.person.lead, slipM.person.agents], ['Moh', true, 2]);
+  assert.ok(slipM.rows.filter((r: any) => r.kind === 'order').every((r: any) => 'stepFrom' in r && 'stepTo' in r));
+  const slipS: any = await call('pay.slip', boss, { month: '2026-12', personId: S });
+  assert.equal(slipS.rows.reduce((n: number, r: any) => n + r.amount, 0), row(S).total);
+  // an agent reads no payslip, his own neither (it is the pay managers'; his own pay is in Ma caisse)
+  await assert.rejects(call('pay.slip', await as(t, shopId, 's@day.dz'), { month: '2026-12', personId: S }));
 
   // q1 comes back in January, after December was paid: taken back as it was paid (the plan of its confirmation day)
   await db.query(
