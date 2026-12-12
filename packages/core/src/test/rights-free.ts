@@ -19,7 +19,7 @@ export const FREE_ACTIONS: readonly string[] = [
   // « Partis » › « Changer le jour d’arrêt » (owner, 12 Dec 2026): the same people as « pay.assign » (payBoss inside)
   'pay.stopFrom',
   'admin.companies', 'admin.roles', 'admin.statuses.get', 'admin.users.resetPassword',
-  'agency.analytics', 'agency.caisse', 'agency.dash', 'agency.givePeople', 'agency.home', 'agency.products', 'agency.sellerChoices', 'agency.sellers',
+  'agency.analytics', 'agency.dash', 'agency.givePeople', 'agency.home', 'agency.products', 'agency.sellerChoices', 'agency.sellers',
   'assign.chef.get', 'assign.chef.set', 'assign.get', 'assign.run', 'assign.set',
   // call recording, step 1 (11 Dec 2026): one's own phone check; the managers' list and « Demander le test » keep each
   // manager to the people he may see (callrec.ts › visible inside)
