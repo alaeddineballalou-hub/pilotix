@@ -492,6 +492,7 @@
       "own": "Own confirmations",
       "job": "Job"
     },
+    "upsellIn": "upsell {{v}} included",
     "hint": {
       "equipe": "What a team leader earns on their team’s orders",
       "autres": "Other jobs: depot, after-sales, claims, Director, client manager",

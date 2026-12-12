@@ -492,6 +492,7 @@
       "own": "Ses confirmations",
       "job": "Travail"
     },
+    "upsellIn": "dont upsell {{v}}",
     "hint": {
       "equipe": "Ce qu’un chef d’équipe gagne sur les commandes de son équipe",
       "autres": "Les autres travaux : dépôt, SAV, réclamation, Directeur, client manager",
