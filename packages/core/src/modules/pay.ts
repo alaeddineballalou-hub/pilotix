@@ -1386,6 +1386,57 @@ const payProc: typeof proc = (roles, input, run) =>
 /** A calendar month, « AAAA-MM » (a payslip's, Paie › Mois's). */
 const MonthIn = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois invalide (AAAA-MM)');
 
+/** A month's pay, period by period: paid (when, from which caisse, his answer), ready and not paid, waiting for its
+ *  day, or still running. */
+export type MonthPayPeriod = { from: string; to: string; status: 'paid' | 'ready' | 'waiting' | 'open'; readyAt: string; paidAt: string | null; answer: 'received' | 'paid' | 'not_received' | null; caisse: string | null };
+/** A month's pay as a whole (the owner, 12 Dec 2026: « add filter for all to see per month and if its paid or not »):
+ *  all of it paid, part of it, none of it, still running, or nothing earned and nothing to pay. */
+export type MonthPay = { month: string; status: 'paid' | 'partly' | 'unpaid' | 'running' | 'nothing'; periods: MonthPayPeriod[]; acomptes: number };
+
+/**
+ * Whether each of these months (« AAAA-MM ») is paid: its pay periods (the shop's calendar) against the person's pays —
+ * a period is paid once a pay (not cancelled) covers it, the pays go in order (payLedger › paidUntil) — and the
+ * acomptes he took in it. A month not paid with nothing earned in it is « nothing ».
+ */
+export async function monthsPaid(db: Db, personId: number, months: string[], now: number): Promise<MonthPay[]> {
+  const HOUR = 3_600_000;
+  const l = await payLedger(db, personId, now);
+  const live = l.payments.filter((p) => p.status !== 'cancelled');
+  const pays = live.filter((p) => p.kind === 'pay' && p.from && p.to);
+  const start = l.start ? Date.parse(l.start) : Infinity;
+  const paidUntil = l.paidUntil ? Date.parse(l.paidUntil) : -Infinity;
+  return months.map((month) => {
+    const [y, m] = month.split('-').map(Number);
+    const F = Date.UTC(y, m - 1, 1) - HOUR;
+    const T = Date.UTC(y, m, 1) - HOUR;
+    const periods: MonthPayPeriod[] = [];
+    for (const p of payPeriods(l.cal, F, T - 1)) {
+      if (p.from >= T || p.to <= F || p.to <= start) continue;
+      const readyAt = new Date(payReadyAt(l.cal, p)).toISOString();
+      const iso2 = (t: number) => new Date(t).toISOString();
+      if (p.to <= paidUntil) {
+        // the pay that covered it (the last one, if paid again after a cancelled one)
+        const pay = pays.find((x) => Date.parse(x.from!) < p.to && Date.parse(x.to!) > p.from) ?? null;
+        periods.push({ from: iso2(p.from), to: iso2(p.to), status: 'paid', readyAt, paidAt: pay?.paidAt ?? null, answer: pay ? (pay.status as MonthPayPeriod['answer']) : null, caisse: pay?.caisseName ?? null });
+      } else periods.push({ from: iso2(p.from), to: iso2(p.to), status: p.to > now ? 'open' : Date.parse(readyAt) > now ? 'waiting' : 'ready', readyAt, paidAt: null, answer: null, caisse: null });
+    }
+    const paid = periods.filter((x) => x.status === 'paid').length;
+    const acomptes = live.filter((x) => x.kind === 'acompte' && Date.parse(x.paidAt) >= F && Date.parse(x.paidAt) < T).reduce((n, x) => n + x.amount, 0);
+    // (not paid yet: what it earned, from the ledger's rows — they start where the pays stop)
+    const earned = l.rows.filter((r) => Date.parse(r.at) >= F && Date.parse(r.at) < T).reduce((n, r) => n + r.amount, 0);
+    const status: MonthPay['status'] = periods.some((x) => x.status === 'open')
+      ? 'running'
+      : periods.length && paid === periods.length
+        ? 'paid'
+        : paid > 0
+          ? 'partly'
+          : earned !== 0
+            ? 'unpaid'
+            : 'nothing';
+    return { month, status, periods, acomptes };
+  });
+}
+
 /**
  * One person's month, line by line: his payslip — his pay rows over the calendar month (Algiers time), the same as his
  * line in pay.month and in the agency's Caisse, so every page says the same total. The admin's « Fiche de paie »
@@ -1406,7 +1457,8 @@ async function slipOf(ctx: Ctx, personId: number, month: string) {
   const teams = await getSetting(ctx.db, 'teams');
   const led = teams.find((t) => t.managerId === personId) ?? null;
   const team = led ?? teams.find((t) => t.agentIds.includes(personId)) ?? null;
-  return { month, running: month === current, person: { id: num(p.id), name: String(p.name), team: team?.name ?? null, lead: !!led, agents: led ? led.agentIds.length : 0 }, rows };
+  const [pay] = await monthsPaid(ctx.db, personId, [month], now);
+  return { month, running: month === current, person: { id: num(p.id), name: String(p.name), team: team?.name ?? null, lead: !!led, agents: led ? led.agentIds.length : 0 }, rows, pay };
 }
 
 /** The months a person's own payslip can open: from the month of his first plan to this one, newest first (12 at most). */
@@ -1679,7 +1731,8 @@ export const payProcs = {
   'pay.mySlip': payProc([...STAFF], z.object({ month: MonthIn.optional() }), async (ctx, i) => {
     // (no month: this one, as the server's clock says, Algiers time)
     const slip = await slipOf(ctx, me(ctx), i.month ?? new Date(ctx.now() + 3_600_000).toISOString().slice(0, 7));
-    return { ...slip, months: await slipMonths(ctx, me(ctx)) };
+    // each month with whether it is paid (the owner, 12 Dec 2026: « filter … per month and if its paid or not »)
+    return { ...slip, months: await monthsPaid(ctx.db, me(ctx), await slipMonths(ctx, me(ctx)), ctx.now()) };
   }),
 
   /** Everyone paid here: alerts, plans per job, ready / open / waiting money, acompte requests, settings, caisses. */

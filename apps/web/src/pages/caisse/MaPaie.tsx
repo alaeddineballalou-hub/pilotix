@@ -1,6 +1,7 @@
 // « Ma caisse » (each agent): my pay first — what the shop owes me, the pay ready, the open period and its orders, what
-// is on the way — then a payment to confirm (« Reçu » / « Pas encore reçu »), my acomptes (ask, history), my plan in
-// plain words, and the cash I hold (the page it was before: expenses, entries, versement to the main caisse).
+// is on the way — then a payment to confirm (« Reçu » / « Pas encore reçu »), my payslip month by month (paid or not),
+// my acomptes (ask, history) and my plan in plain words. The cash an agent held (« Argent en main ») is gone since 12 Dec
+// 2026: only the admin handles the money; a shop without Paie keeps that page as its Ma caisse (MyCash).
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CAISSE_LIMITS, planPriceBrackets, type PayTask } from '@pilotix/shared';
@@ -15,23 +16,24 @@ import { calendarText, ConfirmBox, owedSub, PayMine, PaymentRows, period, PlanEx
 import './paie.css';
 
 // « Fiche de paie » (the owner, 12 Dec 2026: « build this as well for gain so each one see its gain with details »): my
-// month line by line, the same payslip the admin opens on my name in Paie › Mois
-type Tab = 'paie' | 'slip' | 'acomptes' | 'plan' | 'cash';
-const TABS: Tab[] = ['paie', 'slip', 'acomptes', 'plan', 'cash'];
+// month line by line, the same payslip the admin opens on my name in Paie › Mois. No « Argent en main » any more (the
+// same day: « remove argent en main for all just admin send money to all team »): only the admin handles the money.
+type Tab = 'paie' | 'slip' | 'acomptes' | 'plan';
+const TABS: Tab[] = ['paie', 'slip', 'acomptes', 'plan'];
 
 /** Ma caisse: my pay when the shop has agent pay (a store with Caisse › Paie), else the cash I hold, as before. */
 export function MaCaisse() {
   return payOn() ? <MaPaie /> : <MyCash />;
 }
 
-/** « Mes gains » (a confirmation agency's agent): the same page, without a cash tab (an agency keeps no caisse here). */
+/** « Mes gains » (a confirmation agency's agent): the same page. */
 export function MesGains() {
   return <MaPaie gains />;
 }
 
 function MaPaie({ gains = false }: { gains?: boolean }) {
   const { t } = useTranslation();
-  const tabs = gains ? TABS.filter((k) => k !== 'cash') : TABS;
+  const tabs = TABS;
   const q = useRpc('pay.mine', {});
   const [tab, setTab] = useState<Tab>('paie');
   const [ask, setAsk] = useState(false);
@@ -102,9 +104,8 @@ function MaPaie({ gains = false }: { gains?: boolean }) {
         ) : (
           <NoPlan />
         ))}
-      {tab === 'cash' && <MyCash />}
       {/* (not under the payslip: its own buttons are there — print, the orders) */}
-      {tab !== 'cash' && tab !== 'slip' && hasPlan && d.acompte.why !== 'off' && (
+      {tab !== 'slip' && hasPlan && d.acompte.why !== 'off' && (
         <div className="pp-bar">
           <button type="button" className="btn primary big" disabled={!canAsk} onClick={() => setAsk(true)}>
             <Icon name="coins" /> {t('paie.acompte.ask')}

@@ -13,6 +13,7 @@ import { da, n, when } from '../../lib/format';
 import { useRpc } from '../../lib/query';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { monthLabel } from '../agency/parts';
+import { period, shortDay } from './paieParts';
 
 type Slip = Out<'pay.slip'>;
 type T = ReturnType<typeof useTranslation>['t'];
@@ -20,6 +21,14 @@ type Row = Slip['rows'][number];
 type Tone = 'up' | 'back';
 type Line = { label: string; amount: number; tone?: Tone };
 type Group = { key: string; title: string; plans: string; lines: Line[]; total: number; orders: number | null };
+type MonthPay = Slip['pay'];
+type PayStatus = MonthPay['status'];
+
+/** A month's pay status as a pill (paie.css › .pp-pill): paid green, owed orange, the rest grey. */
+const TONE: Record<PayStatus, string> = { paid: 'ok', partly: 'warn', unpaid: 'warn', running: 'off', nothing: 'off' };
+/** « Payés » / « Pas encore payés » (the owner, 12 Dec 2026: « filter … to see per month and if its paid or not »). */
+type Filter = 'all' | 'paid' | 'unpaid';
+const inFilter = (f: Filter, s: PayStatus) => f === 'all' || (f === 'paid' ? s === 'paid' : s === 'unpaid' || s === 'partly' || s === 'running');
 
 /** The jobs, in the order of the payslip (the owner's words: his confirmations, his team, the suivi…). */
 const TASKS: PayTask[] = ['confirmation', 'superviseur', 'suivi', 'depot', 'sav', 'reclamation', 'client_manager', 'directeur'];
@@ -133,24 +142,76 @@ export function PaySlip({ month, personId, onClose, onCaisse, inSheet = false }:
 export function MySlip() {
   const { t, i18n } = useTranslation();
   const [month, setMonth] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>('all');
   const q = useRpc('pay.mySlip', month ? { month } : {});
   const d = q.data;
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   if (!d) return <Loading />;
   const shown = month ?? d.month;
+  const months = d.months.filter((m) => inFilter(filter, m.status));
+  const count = (f: Filter) => d.months.filter((m) => inFilter(f, m.status)).length;
   return (
     <div className="pp-narrow pm-mine">
       <p className="pp-muted pm-mine-help">{t('paie.slip.mine.help')}</p>
       {d.months.length > 1 && (
-        <div className="pp-chips pm-months" role="group" aria-label={t('paie.slip.mine.months')}>
-          {d.months.map((m) => (
-            <button key={m} type="button" className={m === shown ? 'on' : ''} aria-pressed={m === shown} onClick={() => setMonth(m)}>
-              {monthLabel(m, i18n.language)}
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="pp-chips pm-filter" role="group" aria-label={t('paie.slip.filter.label')}>
+            {(['all', 'paid', 'unpaid'] as Filter[]).map((f) => (
+              <button key={f} type="button" className={filter === f ? 'on' : ''} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                {t(`paie.slip.filter.${f}`)} <span className="ltr">{count(f)}</span>
+              </button>
+            ))}
+          </div>
+          {months.length ? (
+            <div className="pp-chips pm-months" role="group" aria-label={t('paie.slip.mine.months')}>
+              {months.map((m) => (
+                <button key={m.month} type="button" className={m.month === shown ? 'on' : ''} aria-pressed={m.month === shown} onClick={() => setMonth(m.month)}>
+                  <i className={`pm-dot ${TONE[m.status]}`} aria-hidden="true" />
+                  {monthLabel(m.month, i18n.language)}
+                  <span className="pm-vh">· {t(`paie.slip.pay.status.${m.status}`)}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="pp-empty">{t('paie.slip.filter.none')}</p>
+          )}
+        </>
       )}
       <SlipView d={d} mine loading={q.isPlaceholderData} />
+    </div>
+  );
+}
+
+/**
+ * Whether the month is paid, period by period (a shop paid every 15 days has two): paid on which day, from which caisse,
+ * received or not; else ready since its day, or ready on its day; and the acomptes taken in the month.
+ */
+function PayState({ pay }: { pay: MonthPay }) {
+  const { t } = useTranslation();
+  if (pay.status === 'nothing' && !pay.acomptes) return null;
+  const many = pay.periods.length > 1;
+  const line = (p: MonthPay['periods'][number]) => {
+    const head = many ? `${period(p.from, p.to)} · ` : '';
+    if (p.status === 'paid')
+      return head + [p.paidAt ? t('paie.slip.pay.paid', { d: shortDay(p.paidAt) }) : t('paie.slip.pay.status.paid'), p.caisse, p.answer ? t(`paie.slip.pay.answer.${p.answer}`) : null].filter(Boolean).join(' · ');
+    if (p.status === 'ready') return head + t('paie.slip.pay.ready', { d: shortDay(p.readyAt) });
+    if (p.status === 'waiting') return head + t('paie.slip.pay.waiting', { d: shortDay(p.readyAt) });
+    return head + t('paie.slip.pay.open', { d: shortDay(p.readyAt) });
+  };
+  return (
+    <div className={`pm-pay ${TONE[pay.status]}`}>
+      <span className={`pp-pill ${TONE[pay.status]}`}>
+        {pay.status === 'paid' && <Icon name="check" />}
+        {t(`paie.slip.pay.status.${pay.status}`)}
+      </span>
+      <ul>
+        {pay.periods.map((p) => (
+          <li key={p.from} className={p.status}>
+            {line(p)}
+          </li>
+        ))}
+        {pay.acomptes > 0 && <li className="acompte">{t('paie.slip.pay.acomptes', { v: da(pay.acomptes) })}</li>}
+      </ul>
     </div>
   );
 }
@@ -178,6 +239,7 @@ function SlipView({ d, mine = false, onClose, onCaisse, inSheet = false, loading
           </button>
         )}
       </div>
+      <PayState pay={d.pay} />
       {!groups.length ? (
         <p className="pp-empty">{t('paie.slip.empty')}</p>
       ) : (

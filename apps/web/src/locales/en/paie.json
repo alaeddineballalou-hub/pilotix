@@ -582,6 +582,32 @@
       "superviseur": "My team",
       "self_one": "My own orders · {{count}}",
       "self_other": "My own orders · {{count}}"
+    },
+    "pay": {
+      "status": {
+        "paid": "Paid",
+        "partly": "Partly paid",
+        "unpaid": "Not paid yet",
+        "running": "Current month",
+        "nothing": "Nothing to pay"
+      },
+      "paid": "Paid on {{d}}",
+      "answer": {
+        "received": "received",
+        "paid": "to confirm",
+        "not_received": "not received"
+      },
+      "ready": "Ready since {{d}}, not paid yet",
+      "waiting": "Ready on {{d}}",
+      "open": "Not over: ready on {{d}}",
+      "acomptes": "Advances received this month: {{v}}"
+    },
+    "filter": {
+      "label": "Paid or not",
+      "all": "All",
+      "paid": "Paid",
+      "unpaid": "Not paid yet",
+      "none": "No month here."
     }
   },
   "apply": {

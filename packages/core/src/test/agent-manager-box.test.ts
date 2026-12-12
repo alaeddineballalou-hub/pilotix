@@ -342,17 +342,27 @@ test('a delivered order is paid by the plan of the day it was confirmed, in the 
   // gain with details »): the very slip the admin opens on her name — the same rows, the same total — and only hers
   const mineS: any = await call('pay.mySlip', await as(t, shopId, 's@day.dz'), { month: '2026-12' });
   assert.deepEqual([mineS.person.id, mineS.rows, mineS.rows.reduce((n: number, r: any) => n + r.amount, 0)], [S, slipS.rows, row(S).total]);
-  assert.ok(mineS.months.includes('2026-12') && mineS.months.includes('2026-11') && !mineS.months.includes('2026-10'), 'from the month of her first plan');
+  const monthsS = mineS.months.map((m: any) => m.month);
+  assert.ok(monthsS.includes('2026-12') && monthsS.includes('2026-11') && !monthsS.includes('2026-10'), 'from the month of her first plan');
   const mineM: any = await call('pay.mySlip', await as(t, shopId, 'm@day.dz'), { month: '2026-12' });
   assert.deepEqual([mineM.rows, mineM.person.lead], [slipM.rows, true]);
   // (no month: this one)
   assert.equal((await call('pay.mySlip', await as(t, shopId, 'm@day.dz'), {}) as any).month, new Date(Date.now() + 3_600_000).toISOString().slice(0, 7));
+  // each month says whether it is paid (the owner, 12 Dec 2026: « filter for all to see per month and if its paid or
+  // not »): November, nothing earned and nothing paid; December, not paid yet (or still running)
+  assert.equal(mineS.months.find((m: any) => m.month === '2026-11')?.status, 'nothing');
+  assert.ok(['unpaid', 'running'].includes(mineS.pay.status), mineS.pay.status);
+  assert.equal(slipS.pay.status, mineS.pay.status, 'the admin reads the same');
 
   // q1 comes back in January, after December was paid: taken back as it was paid (the plan of its confirmation day)
   await db.query(
-    "INSERT INTO pay_payments (profile_id, kind, period_from, period_to, amount, caisse, paid_at, status) VALUES ($1, 'pay', $2, $3, 1000, 'principale', $4, 'received')",
+    "INSERT INTO pay_payments (profile_id, kind, period_from, period_to, amount, caisse, paid_at, status) VALUES ($1, 'pay', $2, $3, 1000, 'main', $4, 'received')",
     [S, iso(DEC[0]), iso(DEC[1]), iso(alg('2027-01-01T10:00:00'))],
   );
+  // …now December is paid: on which day, and she said she received it
+  const paidS: any = await call('pay.mySlip', await as(t, shopId, 's@day.dz'), { month: '2026-12' });
+  assert.deepEqual([paidS.pay.status, paidS.pay.periods[0].paidAt, paidS.pay.periods[0].answer, paidS.pay.periods[0].caisse], ['paid', iso(alg('2027-01-01T10:00:00')), 'received', 'Caisse principale']);
+  assert.equal(paidS.months.find((m: any) => m.month === '2026-12')?.status, 'paid');
   await takeBackDelivery(db, q1, iso(alg('2027-01-02T10:00:00')));
   await db.query("UPDATE orders SET follow_status = 'returned' WHERE id = $1", [q1]);
   assert.deepEqual(await rows(S, alg('2027-01-01T00:00:00'), alg('2027-02-01T00:00:00')), ['back confirmation q1 -100+0']);

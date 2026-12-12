@@ -582,6 +582,32 @@
       "superviseur": "Mon équipe",
       "self_one": "Mes propres commandes · {{count}}",
       "self_other": "Mes propres commandes · {{count}}"
+    },
+    "pay": {
+      "status": {
+        "paid": "Payée",
+        "partly": "En partie payée",
+        "unpaid": "Pas encore payée",
+        "running": "Mois en cours",
+        "nothing": "Rien à payer"
+      },
+      "paid": "Payée le {{d}}",
+      "answer": {
+        "received": "reçue",
+        "paid": "à confirmer",
+        "not_received": "pas reçue"
+      },
+      "ready": "Prête depuis le {{d}}, pas encore payée",
+      "waiting": "Prête le {{d}}",
+      "open": "Pas finie : prête le {{d}}",
+      "acomptes": "Acomptes reçus ce mois : {{v}}"
+    },
+    "filter": {
+      "label": "Payés ou pas",
+      "all": "Tous",
+      "paid": "Payés",
+      "unpaid": "Pas encore payés",
+      "none": "Aucun mois ici."
     }
   },
   "apply": {
