@@ -52,6 +52,19 @@
     "t": "Your Facebook, Instagram and TikTok accounts",
     "p": "In Pilot AI › Accounts, a store can link its Facebook account (with its Pages and Instagram accounts) or its TikTok account. Pilotix then receives the account’s name and picture, the Pages, Instagram accounts and ad accounts you choose, and access keys. These keys stay on Pilotix’s server and are never shown. They are used for three things only: answering Messenger and Instagram messages (Dellal), answering comments on your posts (CM AI) and reading your ad numbers. The messages and comments received are kept in your store, like your other conversations. Pilotix does not sell this data, does not show it to other stores and posts nothing on your Pages except your agents’ answers."
   },
+  "sproc": {
+    "t": "Other companies that receive data",
+    "p": "To run Pilotix, these companies receive part of the data, only what their job needs:",
+    "steps": [
+      "Contabo GmbH: Pilotix’s server, where the data is kept.",
+      "Cloudflare, Inc.: the network in front of the site, which protects it and makes it faster.",
+      "Backblaze, Inc.: the copy of the nightly backup, encrypted before it leaves our server.",
+      "Google LLC (Gemini) and Anthropic, PBC (Claude): the AI of Pilot AI, when it is on for the shop, for example to answer customers’ messages.",
+      "Google LLC (Firebase Cloud Messaging): it carries the Pilotix phone app’s notifications to your team’s phones, for example a customer’s name and the start of their message.",
+      "The delivery company the shop chooses (for example ZR Express, NOEST Express, Yalidine, or a company on EcoTrack or Procolis): the customer’s name, phone and address, to deliver the order.",
+      "The SMS service the shop sets up (for example SMS Gateway for Android), only if the shop sends automatic SMS: the customer’s number and the text."
+    ]
+  },
   "sdel": {
     "t": "Deleting your Facebook, Instagram or TikTok data",
     "p": "At any time, you can cut Pilotix’s access and have what it kept erased:",

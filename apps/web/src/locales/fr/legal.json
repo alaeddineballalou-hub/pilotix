@@ -52,6 +52,19 @@
     "t": "Vos comptes Facebook, Instagram et TikTok",
     "p": "Dans Pilot AI › Comptes, une boutique peut lier son compte Facebook (avec ses pages et ses comptes Instagram) ou son compte TikTok. Pilotix reçoit alors le nom et la photo du compte, les pages, comptes Instagram et comptes publicitaires que vous choisissez, et des clés d’accès. Ces clés restent sur le serveur de Pilotix et ne s’affichent jamais. Elles servent à trois choses seulement : répondre aux messages Messenger et Instagram (Dellal), répondre aux commentaires de vos publications (CM AI) et lire les chiffres de vos publicités. Les messages et commentaires reçus sont gardés dans votre boutique, comme vos autres conversations. Pilotix ne vend pas ces données, ne les montre pas aux autres boutiques et ne publie rien sur vos pages à part les réponses de vos agents."
   },
+  "sproc": {
+    "t": "Les autres sociétés qui reçoivent des données",
+    "p": "Pour faire marcher Pilotix, ces sociétés reçoivent une partie des données, seulement ce qu’il faut pour leur travail :",
+    "steps": [
+      "Contabo GmbH : le serveur de Pilotix, où les données sont gardées.",
+      "Cloudflare, Inc. : le réseau devant le site, qui le protège et le rend plus rapide.",
+      "Backblaze, Inc. : la copie de la sauvegarde de chaque nuit, chiffrée avant de quitter notre serveur.",
+      "Google LLC (Gemini) et Anthropic, PBC (Claude) : l’IA de Pilot AI, quand elle est allumée pour la boutique, par exemple pour répondre aux messages des clients.",
+      "Google LLC (Firebase Cloud Messaging) : il porte les notifications de l’application Pilotix aux téléphones de votre équipe, par exemple le nom d’un client et le début de son message.",
+      "La société de livraison choisie par la boutique (par exemple ZR Express, NOEST Express, Yalidine, ou une société sur EcoTrack ou Procolis) : le nom, le téléphone et l’adresse du client, pour livrer la commande.",
+      "Le service SMS réglé par la boutique (par exemple SMS Gateway for Android), seulement si elle envoie des SMS automatiques : le numéro du client et le texte."
+    ]
+  },
   "sdel": {
     "t": "Supprimer vos données Facebook, Instagram ou TikTok",
     "p": "Vous pouvez à tout moment couper l’accès de Pilotix et faire effacer ce qu’il a gardé :",
