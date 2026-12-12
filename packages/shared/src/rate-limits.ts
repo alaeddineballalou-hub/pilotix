@@ -57,6 +57,8 @@ export const DOOR_RATE_LIMITS = {
    * one courier company) — and per sender address, so a stranger flooding a shop's webhook never blocks the real sender
    */
   webhook: { max: 6000, windowMs: TEN_MIN },
+  /** and every webhook together per sender address, checked first: changing the address it calls never escapes the limit */
+  webhookSender: { max: 20000, windowMs: TEN_MIN },
 } as const satisfies Record<string, RateLimit>;
 
 export type DoorRateKind = keyof typeof DOOR_RATE_LIMITS;

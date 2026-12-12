@@ -145,46 +145,45 @@ if (process.env.REDIS_URL) {
   step('public pages, pictures and webhooks: which door, and its number');
   const { DOOR_RATE_LIMITS } = require(join(ROOT, 'packages/shared/dist/index.js'));
   check(
-    DOOR_RATE_LIMITS.page.max === 1200 && DOOR_RATE_LIMITS.picture.max === 6000 && DOOR_RATE_LIMITS.webhook.max === 6000 && Object.values(DOOR_RATE_LIMITS).every((l) => l.windowMs === 600_000),
-    'the numbers live in @pilotix/shared (pages 1200, pictures 6000, webhooks 6000 per 10 minutes)',
+    DOOR_RATE_LIMITS.page.max === 1200 && DOOR_RATE_LIMITS.picture.max === 6000 && DOOR_RATE_LIMITS.webhook.max === 6000 && DOOR_RATE_LIMITS.webhookSender.max === 20000 && Object.values(DOOR_RATE_LIMITS).every((l) => l.windowMs === 600_000),
+    'the numbers live in @pilotix/shared (pages 1200, pictures 6000, webhooks 6000 each and 20000 per sender, per 10 minutes)',
     DOOR_RATE_LIMITS,
   );
   const ip = '203.0.113.50';
-  const kind = (url, host = 'pilotix.online') => R.doorOf(url, host, ip)?.kind ?? null;
-  const pages = ['/api/lp/robe-ete', '/api/s/babyjoy/lp/robe-ete?utm_source=fb', '/api/lp/geo/16', '/api/s/babyjoy/promo', '/api/s/babyjoy/llms.txt', '/api/domain', '/api/domain/contact', '/api/domain/r/AbC12', '/api/r/AbC12', '/api/s/babyjoy/r/AbC12', '/api/reorder/12/' + 'a'.repeat(64), '/api/legal', '/api/app', '/api/pro', '/api/pro/XYZ'];
-  const pictures = ['/api/lp/hd/12/480-ab.webp', '/api/s/babyjoy/lp/pp/3/m-1.jpg', '/api/lp/icon/2', '/api/lp/img/4/a.png', '/api/lp/vid/4/a.mp4', '/api/lp/spyvid/x.mp4', '/api/lp/pic/1/a.webp', '/api/lp/dp/1/a.webp', '/api/lp/ph/1/k'];
-  const hooks = ['/api/hooks/meta', '/api/s/babyjoy/hooks/courier/7?key=secret', '/api/hooks/orders/3', '/api/hooks/sms', '/api/hooks/tiktok', '/api/hooks/meta-app', '/api/hooks/cron?key=k'];
-  // the app's own actions, logins, the forms already counted by S-04a and the server's own checks are not these doors
-  const others = ['/api/rpc/orders.list', '/api/auth/login', '/api/health', '/api/lp/robe-ete/order', '/api/lp/robe-ete/seen', '/api/lp/preview-host', '/api/landing-ready', '/api/domain-check', '/api/domain-echo', '/api/push/ack/' + 'a'.repeat(32), '/api/site/book', '/api/mcp', '/api/platform/auth/login', '/lp/robe-ete'];
+  // what Fastify gives the guard: the route it found (its template, as Nest registers it under /api), never the address as sent
+  const kind = (route) => R.doorOf(route, {}, 'pilotix.online', ip)?.kind ?? null;
+  const pages = ['/api/lp/:slug', '/api/s/:shop/lp/:slug', '/api/lp/geo/:wilaya', '/api/s/:shop/lp/geo/:wilaya', '/api/s/:store/:slug', '/api/s/:store/llms.txt', '/api/domain', '/api/domain/:page', '/api/domain/*', '/api/domain/r/:code', '/api/r/:code', '/api/s/:shop/r/:code', '/api/reorder/:id/:token', '/api/s/:shop/reorder/:id/:token', '/api/legal', '/api/app', '/api/pro', '/api/pro/:code'];
+  const pictures = ['hd', 'pp', 'img', 'vid', 'pic', 'dp'].flatMap((d) => [`/api/lp/${d}/:id/:file`, `/api/s/:shop/lp/${d}/:id/:file`]).concat(['/api/lp/icon/:v', '/api/lp/spyvid/:file', '/api/lp/ph/:id/:key']);
+  const hooks = ['/api/hooks/meta', '/api/s/:shop/hooks/courier/:companyId', '/api/hooks/orders/:channel', '/api/hooks/sms', '/api/hooks/tiktok', '/api/hooks/meta-app', '/api/hooks/meta-deletion/:code', '/api/hooks/cron'];
+  // the app's own actions, logins, the forms already counted by S-04a, the server's own checks, an address no route answers
+  const others = ['/api/rpc/:name', '/api/auth/login', '/api/health', '/api/lp/:slug/order', '/api/s/:shop/lp/:slug/seen', '/api/lp/preview-host', '/api/landing-ready', '/api/domain-check', '/api/domain-echo', '/api/push/ack/:code', '/api/site/book', '/api/mcp', '/api/platform/auth/login', '/api/cm/video/:id/:key', undefined, ''];
   const wrong = [
     ...pages.filter((u) => kind(u) !== 'page'),
     ...pictures.filter((u) => kind(u) !== 'picture'),
     ...hooks.filter((u) => kind(u) !== 'webhook'),
     ...others.filter((u) => kind(u) !== null),
   ];
-  check(wrong.length === 0, 'every public page, picture and webhook is counted on its own door; nothing else is', wrong.map((u) => [u, kind(u)]));
-  const k1 = R.doorOf('/api/s/babyjoy/hooks/courier/7?key=secret', 'pilotix.online', ip).key;
-  check(!k1.includes('secret') && !k1.includes('?'), "a webhook's key in its query is never counted (nor kept)", k1);
-  check(R.doorOf('/api/hooks/courier/7?key=a', 'x.dz', ip).key === R.doorOf('/api/hooks/courier/7/?key=b', 'X.dz', ip).key, 'one webhook = one key, whatever its query');
-  check(
-    R.doorOf('/api/hooks/courier/7', 'x.dz', ip).key !== R.doorOf('/api/hooks/courier/8', 'x.dz', ip).key && R.doorOf('/api/hooks/meta', 'a.dz', ip).key !== R.doorOf('/api/hooks/meta', 'b.dz', ip).key,
-    'another courier company, or another shop (its own domain), is another key',
-  );
-  check(R.doorOf('/api/hooks/meta', 'a.dz', ip).key !== R.doorOf('/api/hooks/meta', 'a.dz', '198.51.100.9').key, 'and another sender too: a stranger flooding a webhook never blocks the real sender');
-  check(R.doorOf('/api/lp/x', 'a.dz', '2001:db8:5:6::1').key === R.doorOf('/api/lp/hd/1/160-a.webp', 'b.dz', '2001:db8:5:6::99').key, 'a page or a picture: counted per visitor (an IPv6 /64), whatever the shop');
+  check(wrong.length === 0, 'every public page, picture and webhook route is counted on its own door; nothing else is', wrong.map((u) => [u, kind(u)]));
+  const keys = (params, host = 'x.dz', from = ip) => R.doorOf('/api/hooks/courier/:companyId', params, host, from).keys;
+  check(keys({ companyId: '7' })[0][0] === 'webhookSender' && keys({ companyId: '7' })[1][0] === 'webhook', 'a webhook: its sender over every webhook first, then the webhook itself');
+  check(keys({ companyId: '7' })[0][1] === keys({ companyId: '8' }, 'y.dz')[0][1], 'the sender key is the same whatever webhook it calls');
+  check(keys({ companyId: '7' })[1][1] !== keys({ companyId: '8' })[1][1] && keys({ companyId: '7' })[1][1] !== keys({ companyId: '7' }, 'b.dz')[1][1], 'another courier company, or another shop (its own domain), is another webhook key');
+  check(keys({ companyId: '7' })[1][1] !== keys({ companyId: '7' }, 'x.dz', '198.51.100.9')[1][1], 'and another sender too: a stranger flooding a webhook never blocks the real sender');
+  check(!JSON.stringify(keys({ companyId: '7' })).includes('key='), "a webhook's key in its query is never counted (nor kept)");
+  check(R.doorOf('/api/lp/:slug', {}, 'a.dz', '2001:db8:5:6::1').keys[0][1] === R.doorOf('/api/lp/hd/:id/:file', {}, 'b.dz', '2001:db8:5:6::99').keys[0][1], 'a page or a picture: counted per visitor (an IPv6 /64), whatever the shop');
 
   step('the server answers 429 above the limit, and normal use passes');
   const Fastify = require('fastify');
   const app = Fastify({ trustProxy: true });
-  R.guardPublicDoors(app);
+  R.guardPublicDoors(app, ['https://pilotix.online']);
   let reached = 0;
-  for (const url of ['/api/lp/:slug', '/api/lp/hd/:id/:file', '/api/hooks/courier/:id', '/api/rpc/:name']) {
+  for (const url of ['/api/lp/:slug', '/api/lp/hd/:id/:file', '/api/hooks/courier/:id', '/api/s/:shop/hooks/meta', '/api/rpc/:name']) {
     app.get(url, async () => (reached++, { ok: true }));
     app.post(url, async () => (reached++, { ok: true }));
   }
   await app.ready();
   R.clearRateMemory();
-  const hit = (url, from, method = 'GET') => app.inject({ method, url, headers: { 'x-forwarded-for': from, host: 'shop.example' } });
+  const hit = (url, from, method = 'GET', headers = {}) => app.inject({ method, url, headers: { 'x-forwarded-for': from, host: 'shop.example', ...headers } });
   // normal use: a visitor opens 40 landing pages with 30 pictures each, a courier sends 500 statuses
   const normal = [];
   for (let i = 0; i < 40; i++) {
@@ -203,6 +202,10 @@ if (process.env.REDIS_URL) {
   check(first429 === DOOR_RATE_LIMITS.page.max && codes.slice(first429).every((s) => s === 429), `the request after the limit (n° ${DOOR_RATE_LIMITS.page.max + 1}) gets 429, and every one after it`, first429);
   check(reached === DOOR_RATE_LIMITS.page.max, 'a refused request never reaches its route', reached);
   check(last.headers['retry-after'] === '60' && last.headers['cache-control'] === 'no-store' && /Trop de requêtes/.test(last.json().message), 'the 429 says « Trop de requêtes », when to try again, and is never cached', [last.headers, last.body]);
+  const cors = await hit('/api/lp/robe-ete', '203.0.113.61', 'GET', { origin: 'https://pilotix.online' });
+  check(cors.statusCode === 429 && cors.headers['access-control-allow-origin'] === 'https://pilotix.online', "the site's own pages can read the 429 (CORS, like the shield)", cors.headers);
+  // another spelling of the same address is the same route, so the same door (S-04c review: %68 = h, %70 = p)
+  check((await hit('/api/l%70/robe-ete', '203.0.113.61')).statusCode === 429 && (await hit('/api/lp/%72obe-ete', '203.0.113.61')).statusCode === 429, 'a percent-encoded address of the same page is counted too');
   check((await hit('/api/lp/robe-ete', '203.0.113.62')).statusCode === 200, 'another visitor still gets the page');
   check((await hit('/api/rpc/orders.list', '203.0.113.61', 'POST')).statusCode === 200, "the app's own actions of that address are not counted here");
   // a webhook flood
@@ -211,7 +214,24 @@ if (process.env.REDIS_URL) {
   for (let i = 0; i < DOOR_RATE_LIMITS.webhook.max + 3; i++) if ((await hit('/api/hooks/courier/7', '198.51.100.21', 'POST')).statusCode === 429) refused++;
   check(refused === 3, 'a webhook above its limit gets 429', refused);
   check((await hit('/api/hooks/courier/7', '198.51.100.22', 'POST')).statusCode === 200, 'the same webhook from its real sender still passes');
+  check((await hit('/api/%68ooks/courier/7', '198.51.100.21', 'POST')).statusCode === 429, 'a percent-encoded webhook address is the same webhook (S-04c review)');
+  // one sender changing the address it calls (company, shop, host): every webhook together stays under webhookSender
+  R.clearRateMemory();
+  refused = 0;
+  const S = DOOR_RATE_LIMITS.webhookSender.max;
+  for (let i = 0; i < S + 3; i++) {
+    const url = i % 2 ? `/api/hooks/courier/${i}` : `/api/s/shop${i}/hooks/meta`;
+    if ((await hit(url, '198.51.100.23', 'POST', { host: `h${i}.example` })).statusCode === 429) refused++;
+  }
+  check(refused === 3, `one sender varying the webhook it calls is stopped after ${S} in 10 minutes`, refused);
+  check((await hit('/api/hooks/courier/1', '198.51.100.24', 'POST')).statusCode === 200, 'another sender still passes');
   await app.close();
+  // Redis away and a flood of new keys: memory stays bounded and each request stays fast (S-04c review)
+  R.clearRateMemory();
+  for (let i = 0; i < 60_000; i++) await R.overRate('flood', `k${i}`, { max: 5, windowMs: 600_000 });
+  const t0 = Date.now();
+  for (let i = 0; i < 2_000; i++) await R.overRate('flood', `n${i}`, { max: 5, windowMs: 600_000 });
+  check(Date.now() - t0 < 1500, 'memory full of live counters: the oldest go, 2000 more requests stay fast', Date.now() - t0);
   R.clearRateMemory();
 }
 

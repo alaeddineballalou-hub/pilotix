@@ -28,7 +28,14 @@ const hits = new Map<string, { n: number; until: number }>();
 
 /** One more request in memory; its count in the window. */
 function hitMemory(key: string, windowMs: number, now = Date.now()): number {
-  if (hits.size > MEMORY_SWEEP_AT) for (const [k, v] of hits) if (v.until < now) hits.delete(k);
+  if (hits.size > MEMORY_SWEEP_AT) {
+    for (const [k, v] of hits) if (v.until < now) hits.delete(k);
+    // still full (a flood of new keys): the oldest go, down to 80 %, so the next sweep is far away (S-04c review)
+    for (const k of hits.keys()) {
+      if (hits.size <= MEMORY_SWEEP_AT * 0.8) break;
+      hits.delete(k);
+    }
+  }
   const a = hits.get(key);
   if (!a || a.until < now) {
     hits.set(key, { n: 1, until: now + windowMs });
@@ -108,24 +115,36 @@ const PAGES = [
 ];
 
 /**
- * Which counted door a request goes through (S-04c), from its address alone (before any route works), or null: not
- * one of these doors (the app's own actions, logins, the landing pages' forms of S-04a…).
- * `key`: what is counted — the visitor's address for a page or a picture; for a webhook its own address (host + path,
- * never its query: a key there is not kept) with the sender's address.
+ * Which counted door a request goes through (S-04c), or null: not one of these doors (the app's own actions, logins,
+ * the landing pages' forms of S-04a…, an address no route answers).
+ * `route`: the route Fastify found for the request (its template, e.g. `/api/s/:shop/hooks/courier/:companyId`), never
+ * the address as sent — so `%68ooks`, `//` or any other spelling of the same route is the same door (S-04c review).
+ * `params`: its parameters as Fastify read them (decoded).
+ * `keys`: what is counted, every one must stay under the door's limit — the visitor's address for a page or a picture;
+ * for a webhook, the sender's address over every webhook (`webhookSender`: changing the address it calls never escapes
+ * the limit) and, under it, the webhook itself (route + its shop / company / channel + host) with the sender's address,
+ * so a stranger flooding a shop's webhook never blocks the real sender. Never the query (a key there is not kept).
  */
-export function doorOf(url: string, host: string | undefined, ip: string): { kind: DoorRateKind; key: string } | null {
-  const path = String(url || '').split(/[?#]/, 1)[0].toLowerCase();
+export function doorOf(route: string | undefined, params: Record<string, unknown> | undefined, host: string | undefined, ip: string): { kind: DoorRateKind; keys: Array<[DoorRateKind | 'webhookSender', string]> } | null {
+  const path = String(route || '');
   if (!path.startsWith('/api/')) return null;
   const who = core.ipNet(ip) || 'unknown';
-  if (WEBHOOK.test(path)) return { kind: 'webhook', key: `${String(host || '').toLowerCase()}${path.replace(/\/+$/, '')}|${who}` };
-  if (PICTURE.test(path)) return { kind: 'picture', key: who };
-  if (PAGES.some((re) => re.test(path))) return { kind: 'page', key: who };
+  if (WEBHOOK.test(path)) {
+    const p = Object.entries(params ?? {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}=${String(v).toLowerCase()}`)
+      .join('&');
+    return { kind: 'webhook', keys: [['webhookSender', who], ['webhook', `${String(host || '').toLowerCase()}${path}?${p}|${who}`]] };
+  }
+  if (PICTURE.test(path)) return { kind: 'picture', keys: [['picture', who]] };
+  if (PAGES.some((re) => re.test(path))) return { kind: 'page', keys: [['page', who]] };
   return null;
 }
 
-/** One more request through a door; true = over its limit. */
-export function overDoor(kind: DoorRateKind, key: string): Promise<boolean> {
-  return overRate(`door-${kind}`, key, DOOR_RATE_LIMITS[kind]);
+/** One more request through a door: each of its keys counted in turn; true = one is over its limit (the next ones are then not counted). */
+export async function overDoor(keys: Array<[DoorRateKind | 'webhookSender', string]>): Promise<boolean> {
+  for (const [kind, key] of keys) if (await overRate(`door-${kind}`, key, DOOR_RATE_LIMITS[kind])) return true;
+  return false;
 }
 
 export const TOO_MANY = 'Trop de requêtes, réessayez dans quelques minutes';
@@ -135,16 +154,19 @@ export const TOO_MANY = 'Trop de requêtes, réessayez dans quelques minutes';
  * « Trop de requêtes » and nothing else done. Placed on the server's Fastify instance at the start (main.ts). A limit
  * never breaks a request: a counting error lets it through.
  */
-export function guardPublicDoors(fastify: { addHook: (name: 'onRequest', fn: (req: any, reply: any) => Promise<unknown>) => unknown }): void {
+export function guardPublicDoors(fastify: { addHook: (name: 'onRequest', fn: (req: any, reply: any) => Promise<unknown>) => unknown }, origins: readonly string[] = []): void {
   fastify.addHook('onRequest', async (req: any, reply: any) => {
     let over = false;
     try {
-      const door = doorOf(req.url, req.headers?.host, req.ip || '');
-      over = !!door && (await overDoor(door.kind, door.key));
+      const door = doorOf(req.routeOptions?.url, req.params, req.headers?.host, req.ip || '');
+      over = !!door && (await overDoor(door.keys));
     } catch {
       over = false;
     }
     if (!over) return;
+    // the answer leaves before the CORS hook runs: the site's own pages still get to read its message (like the shield)
+    const origin = String(req.headers?.origin ?? '');
+    if (origin && origins.includes(origin)) reply.header('access-control-allow-origin', origin).header('access-control-allow-credentials', 'true').header('vary', 'Origin');
     return reply.code(429).header('retry-after', '60').header('cache-control', 'no-store').send({ statusCode: 429, error: 'Too Many Requests', message: TOO_MANY });
   });
 }

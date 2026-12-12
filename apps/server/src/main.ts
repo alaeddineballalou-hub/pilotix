@@ -116,7 +116,7 @@ async function bootstrap() {
   guardRequests(app.getHttpAdapter().getInstance(), undefined, origins);
   // then the public pages, their pictures and the webhooks: above their limits, 429 before the body is read (S-04c,
   // ratelimit.ts; the numbers: @pilotix/shared › DOOR_RATE_LIMITS)
-  guardPublicDoors(app.getHttpAdapter().getInstance());
+  guardPublicDoors(app.getHttpAdapter().getInstance(), origins);
   app.enableCors({ origin: origins, credentials: true });
   app.enableShutdownHooks();
   // the failed logins counted before an update still count after it
