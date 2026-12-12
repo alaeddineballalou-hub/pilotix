@@ -334,11 +334,12 @@ export async function saveFault(
   return d;
 }
 
-/** The parcels of `ids` that came back and have no line yet get one, decided by the rules (by itself, once). */
+/** The parcels of `ids` that came back and have no line of their own yet (a SAV ticket's line is the ticket's) get
+ *  one, decided by the rules (by itself, once). */
 export async function ensureFaults(db: Db, ids: number[]) {
   if (!ids.length) return;
   const missing = (
-    await db.query(`SELECT o.id FROM orders o WHERE o.id = ANY($1) AND ${RETURNS} AND NOT EXISTS (SELECT 1 FROM order_faults f WHERE f.order_id = o.id)`, [ids])
+    await db.query(`SELECT o.id FROM orders o WHERE o.id = ANY($1) AND ${RETURNS} AND NOT EXISTS (SELECT 1 FROM order_faults f WHERE f.order_id = o.id AND f.ticket_id IS NULL)`, [ids])
   ).map((r: any) => num(r.id));
   if (!missing.length) return;
   const facts = await loadFacts(db, missing);
@@ -702,7 +703,7 @@ export const faultsProcs = {
     const ids = sav ? [] : await returnsOf(ctx, i.from, i.to);
     if (!sav) await ensureFaults(ctx.db, ids);
     // SAV: each ticket's error of the period (one per ticket); the returns: their order's line
-    const rows = sav ? await savFaultLines(ctx, i.from, i.to) : ids.length ? (await ctx.db.query('SELECT * FROM order_faults WHERE order_id = ANY($1)', [ids])).map(toRow) : [];
+    const rows = sav ? await savFaultLines(ctx, i.from, i.to) : ids.length ? (await ctx.db.query('SELECT * FROM order_faults WHERE order_id = ANY($1) AND ticket_id IS NULL', [ids])).map(toRow) : [];
     const names = await namesOf(ctx.db, rows.map((r) => r.person_id));
     const handled = await handledBy(ctx.db, i.from, i.to);
     const teams = FAULT_TEAMS.filter((t) => t !== 'client' && t !== 'unknown').map((team) => {

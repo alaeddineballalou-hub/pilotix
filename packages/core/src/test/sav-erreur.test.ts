@@ -342,6 +342,22 @@ test('the database steps: a parcel linked before 164 gets its ticket, kind and r
 });
 
 
+test('a parcel that came back with a SAV ticket’s line still gets its own line, and the returns count it once', async () => {
+  const admin = await as(EMAILS.admin);
+  const r = (await db.query(`SELECT o.id FROM orders o WHERE NOT o.is_exchange AND o.follow_status = 'returned' ORDER BY o.id DESC LIMIT 1`))[0];
+  assert.ok(r, 'the demo has a returned parcel');
+  const orderId = Number(r.id);
+  await db.query('DELETE FROM order_faults WHERE order_id = $1', [orderId]);
+  await db.query(`INSERT INTO order_faults (order_id, moment, reason, team, ticket_id, cost) VALUES ($1, 'sav', 'missing_part', 'depot', 987654, 0)`, [orderId]);
+  const shownLine: any = (await call('faults.forOrders', admin, { ids: [orderId] }))[String(orderId)];
+  assert.notEqual(shownLine.moment, 'sav', 'the return shows its own line, not the ticket’s');
+  const lines = await db.query('SELECT moment, ticket_id FROM order_faults WHERE order_id = $1 ORDER BY id', [orderId]);
+  assert.equal(lines.length, 2);
+  assert.equal(lines.filter((l: any) => l.ticket_id === null).length, 1, 'one line of its own');
+  await call('faults.forOrders', admin, { ids: [orderId] }); // read again: nothing more
+  assert.equal(Number((await db.query('SELECT count(*)::int AS n FROM order_faults WHERE order_id = $1', [orderId]))[0].n), 2);
+});
+
 test('SAV › Statistiques: « Erreurs SAV par équipe » counts the errors said on the tickets of the period', async () => {
   const admin = await as(EMAILS.admin);
   const from = new Date(Date.now() - 86_400_000).toISOString();
