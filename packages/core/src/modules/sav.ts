@@ -764,6 +764,15 @@ export async function savParcelFee(db: Db, order: Pick<Order, 'wilayaId' | 'isSt
 }
 
 /** sav.create: a new ticket (and, for « Pièce ou article manquant », its parcel to the depot at once). */
+/** The old product an exchange parcel took back from the customer is still on its way to the depot (not scanned in
+ *  « Échange : ancien produit reçu au dépôt »). A parts parcel takes nothing back; a parcel back, lost or cancelled
+ *  never took it. */
+async function oldProductComing(db: Db, t: SavTicket) {
+  if (t.exchangeKind === 'parts' || !['delivered', 'exchanged'].includes(t.exchangeFollow ?? '')) return false;
+  const scanned = await db.query('SELECT 1 FROM stock_movements WHERE note = $1 LIMIT 1', [`Échange ${t.exchangeRef} : ancien produit reçu au dépôt`]);
+  return !scanned.length;
+}
+
 const FAULT_TEAM_FR: Record<string, string> = {
   depot: 'Dépôt',
   confirmation: 'Confirmation',
@@ -950,8 +959,12 @@ export const savProcs = {
     if (reopened) parts.push('Ticket rouvert');
     // its exchange parcel already finished (delivered, back, cancelled): it is let go, like « Rouvrir le ticket » (sav.rate)
     // does — kept, the ticket closed again by itself the next time a SAV page was read (settleTickets) and a new exchange
-    // was refused (the audit of 12 Dec 2026); the history keeps its ref
+    // was refused (the audit of 12 Dec 2026); the history keeps its ref. Not while the old product that parcel took back
+    // is still on its way to the depot: the depot's scan reads what comes back from this link (a broken product to the
+    // broken stock, only the exchanged lines) — reopened then, Pilotix says to wait for the scan or make a new ticket.
     const unlink = reopened && !!t.exchangeOrderId && (FOLLOW_FINAL as readonly string[]).includes(t.exchangeFollow ?? '');
+    if (unlink && (await oldProductComing(ctx.db, t)))
+      throw bad(`L’ancien produit de l’échange ${t.exchangeRef} n’est pas encore revenu au dépôt : rouvrez ce ticket quand le dépôt l’a scanné, ou faites un nouveau ticket.`);
     if (unlink) parts.push(`L’échange ${t.exchangeRef} reste dans l’historique`);
     if (i.assignedTo !== undefined && (i.assignedTo ?? null) !== t.assignedTo) {
       if (agency !== null && !agencyLead(ctx)) throw forbidden('Votre agence décide de l’affectation du ticket');

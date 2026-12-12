@@ -1006,6 +1006,12 @@ export async function scanRules(ctx: Ctx, o: Order, code: string, mode: ScanMode
   // vente » if the depot finds it good)
   const defect = tk?.type === 'defect';
   if (tk?.exchange_kind === 'parts') return { kind: 'bad', code, order: x, why: T('parts', { ref: x.ref }), fix: T('nothingBack') };
+  // a parts parcel no ticket points to any more (its ticket reopened, sav.update): still nothing comes back — its lines
+  // are the SAV's parts lines (no stock variant), never the whole first order put back in stock
+  if (!tk) {
+    const p = (await ctx.db.query(`SELECT count(*)::int AS n, count(*) FILTER (WHERE variant_id IS NULL AND (part_variant_id IS NOT NULL OR variant_title LIKE '%Pièces : %'))::int AS parts FROM order_items WHERE order_id = $1`, [x.id]))[0];
+    if (num(p?.n) > 0 && num(p?.parts) === num(p?.n)) return { kind: 'bad', code, order: x, why: T('parts', { ref: x.ref }), fix: T('nothingBack') };
+  }
   const kept = tk?.exchange_back ? ((typeof tk.exchange_back === 'string' ? JSON.parse(tk.exchange_back) : tk.exchange_back) as { variantId: number; qty: number }[]) : null;
   const items = kept ? kept.map((b) => ({ variantId: num(b.variantId) as number | null, qty: num(b.qty) })) : orig.items.filter((i) => i.variantId).map((i) => ({ variantId: i.variantId, qty: i.qty }));
   if (!items.length) return { kind: 'bad', code, order: x, why: T('origEmpty', { ref: orig.ref }), fix: T('byHandShortFix') };

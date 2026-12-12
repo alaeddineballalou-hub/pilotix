@@ -43,6 +43,7 @@ const factsOf = async (orderId: number) => (await _test.loadFacts(db, [orderId])
 
 test('the bug: reopened by hand after its exchange was delivered, the ticket stays open and a new exchange can be made', async () => {
   const admin = await as(EMAILS.admin);
+  const depot = await as(EMAILS.depot);
   const orderId = await anOrder();
   const it = await firstItem(admin, orderId);
   const t: any = await call('sav.create', admin, { orderId, type: 'defect', details: 'Roue voilée', fault: 'not_working' });
@@ -50,6 +51,13 @@ test('the bug: reopened by hand after its exchange was delivered, the ticket sta
   await db.query(`UPDATE orders SET follow_status = 'delivered' WHERE id = $1`, [ex.order.id]);
   await call('sav.list', admin, { view: 'todo' }); // a SAV page read: the ticket follows its delivered parcel
   assert.equal(((await call('sav.get', admin, { id: t.id })) as any).ticket.status, 'resolved');
+
+  // the old (broken) product is still on its way to the depot: its scan needs the link (broken stock, the exchanged line)
+  await assert.rejects(call('sav.update', admin, { id: t.id, status: 'open' }), /pas encore revenu au dépôt/);
+  const scan: any = await call('depot.scan', depot, { orderId: ex.order.id, code: '', mode: 'exchange' });
+  assert.notEqual(scan.kind, 'bad', scan.why);
+  const broken = await db.query(`SELECT 1 FROM stock_movements WHERE note = $1`, [`Échange ${ex.order.ref} : ancien produit reçu au dépôt`]);
+  assert.ok(broken.length, 'the old product came back');
 
   const re: any = await call('sav.update', admin, { id: t.id, status: 'open', note: 'Toujours voilée' });
   assert.equal(re.status, 'open');
@@ -62,6 +70,24 @@ test('the bug: reopened by hand after its exchange was delivered, the ticket sta
   assert.equal(again.order.followStatus, 'to_prepare');
   // a parcel still on its way is never let go: the ticket cannot be closed by hand while it goes (unchanged)
   await assert.rejects(call('sav.update', admin, { id: t.id, status: 'resolved' }), /encore en cours/);
+});
+
+test('a parts ticket reopened after its parts were delivered: let go at once (nothing comes back), its parcel still refused at the depot', async () => {
+  const admin = await as(EMAILS.admin);
+  const depot = await as(EMAILS.depot);
+  const orderId = await anOrder();
+  const it = await firstItem(admin, orderId);
+  const t: any = await call('sav.create', admin, { orderId, type: 'missing', details: 'vis', fault: 'open', missing: [{ itemId: it.id, parts: [{ name: 'Vis', qty: 4 }] }] });
+  assert.ok(t.exchangeOrderId, 'its parts left for the depot');
+  await db.query(`UPDATE orders SET follow_status = 'delivered' WHERE id = $1`, [t.exchangeOrderId]);
+  await call('sav.list', admin, { view: 'todo' });
+  const re: any = await call('sav.update', admin, { id: t.id, status: 'open' });
+  assert.equal(re.exchangeOrderId, null);
+  const before = (await db.query(`SELECT count(*)::int AS n FROM stock_movements WHERE order_id = $1`, [orderId]))[0].n;
+  const scan: any = await call('depot.scan', depot, { orderId: t.exchangeOrderId, code: '', mode: 'exchange' });
+  assert.equal(scan.kind, 'bad', 'parts: nothing comes back, even with no ticket pointing to the parcel');
+  assert.match(scan.why, /pièces/i);
+  assert.equal((await db.query(`SELECT count(*)::int AS n FROM stock_movements WHERE order_id = $1`, [orderId]))[0].n, before, 'no stock moved');
 });
 
 test('each problem asks one question; every answer has its rule (shared)', () => {
