@@ -626,6 +626,30 @@
   "S-07a4": {
    "hash": "c5b5c5072c67",
    "words": "Restore test on the real Backblaze copies, on your PC: back in 2 h, 15 min lost max"
+  },
+  "S-04a": {
+   "hash": "e25c9fdeee50",
+   "words": "Landing pages' flood limits in one place, shared by every copy, not reset by updates"
+  },
+  "S-04b": {
+   "hash": "1894a72f890c",
+   "words": "Too many orders from one phone number get stopped too (waits for your D30 answer)"
+  },
+  "S-04c": {
+   "hash": "e64920454c2f",
+   "words": "Flood limits on public pages, pictures and updates sent by Meta, TikTok and couriers"
+  },
+  "S-04d": {
+   "hash": "cab2214b7ac7",
+   "words": "Sign-up, phone code and password reset limits shared by every copy, same numbers"
+  },
+  "S-04e": {
+   "hash": "06577707b3e1",
+   "words": "A screen stuck in a loop is stopped with a clear message; busy agents never hit it"
+  },
+  "S-04f": {
+   "hash": "d40601a17f3b",
+   "words": "The exact Cloudflare flood rule, sent to you as a question: only you can add it"
   }
  },
  "decisions": {
