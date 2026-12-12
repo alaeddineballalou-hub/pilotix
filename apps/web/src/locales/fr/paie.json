@@ -226,6 +226,7 @@
     "since": "depuis le {{d}}",
     "dueOn": "prête le {{d}}",
     "payBtn": "Payer {{v}}",
+    "adminPays": "Seul l’admin paie",
     "payShort": "Payer",
     "nothingReady": "Rien à payer",
     "refuse": "Refuser",
@@ -385,7 +386,7 @@
     },
     "acces": {
       "title": "Peut gérer la paie",
-      "help": "Cette personne gère les modèles, les personnes et les paiements (et, pour une agence, les prix vendeurs). Jamais sa propre paie, jamais celle d’un administrateur.",
+      "help": "Cette personne prépare la paie : les modèles, qui est sur quel plan, refuser un acompte (et, pour une agence, les prix vendeurs). Seul l’administrateur paie. Jamais sa propre paie, jamais celle d’un administrateur.",
       "can": "Peut gérer la paie",
       "saved": "Accès enregistré"
     }

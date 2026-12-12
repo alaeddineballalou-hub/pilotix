@@ -1869,8 +1869,13 @@ export const payProcs = {
     return { ok: true };
   }),
 
-  /** Pays everything ready for one person, or an acompte he asked, from a caisse. */
-  'pay.pay': bossProc(
+  /**
+   * Pays everything ready for one person, or an acompte he asked, from a caisse. The admin only (the owner, 12 Dec 2026:
+   * « just admin send money to all team not chef manager », then « correct » to « a person given Paie access can still
+   * press Payer »): a person he chose in Paie et tarifs › Accès prepares the pay (plans, the board, a refused acompte),
+   * never sends the money.
+   */
+  'pay.pay': payProc(
     [],
     z.union([
       z.object({ kind: z.literal('pay'), personId: Id, caisse: CaisseKey, amount: Money }),
@@ -1924,8 +1929,9 @@ export const payProcs = {
     return { ok: true };
   }),
 
-  /** Cancels a payment (an acompte, or the person's last pay): its money goes back into the caisse. */
-  'pay.cancel': bossProc([], z.object({ paymentId: Id }), async (ctx, i) => {
+  /** Cancels a payment (an acompte, or the person's last pay): its money goes back into the caisse. The admin only, as
+   *  paying (12 Dec 2026). */
+  'pay.cancel': payProc([], z.object({ paymentId: Id }), async (ctx, i) => {
     const p = (await ctx.db.query('SELECT * FROM pay_payments WHERE id = $1', [i.paymentId]))[0];
     if (!p || p.status === 'cancelled') throw notFound('Paiement introuvable');
     await notHisOwn(ctx, num(p.profile_id));

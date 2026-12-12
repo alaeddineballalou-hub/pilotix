@@ -226,6 +226,7 @@
     "since": "since {{d}}",
     "dueOn": "ready on {{d}}",
     "payBtn": "Pay {{v}}",
+    "adminPays": "Only the admin pays",
     "payShort": "Pay",
     "nothingReady": "Nothing to pay",
     "refuse": "Refuse",
@@ -385,7 +386,7 @@
     },
     "acces": {
       "title": "Can manage the pay",
-      "help": "This person manages the templates, the people and the payments (and, for an agency, the seller prices). Never their own pay, never an admin’s.",
+      "help": "This person prepares the pay: the templates, who is on which plan, refusing an advance (and, for an agency, the seller prices). Only the admin pays. Never their own pay, never an admin’s.",
       "can": "Can manage the pay",
       "saved": "Access saved"
     }

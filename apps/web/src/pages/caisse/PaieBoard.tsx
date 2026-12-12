@@ -9,6 +9,7 @@ import { CAISSE_LIMITS, payNextReady, payPeriodAt, payReadyAt, type PayCalendar 
 import type { Out } from '../../lib/backend';
 import { da, daKeep, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
+import { useSession } from '../../lib/session';
 import { useMedia } from '../../lib/useMedia';
 import { ErrorBox, Help, Icon, Loading } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
@@ -43,6 +44,8 @@ function salaryRule(b: Board, lang: string): { month: string; d: string } | null
 
 export function PaieBoard() {
   const { t, i18n } = useTranslation();
+  // only the admin sends the money (the owner, 12 Dec 2026): a person he gave the pay to prepares it, never « Payer »
+  const admin = !!useSession().session?.isAdmin;
   const q = useRpc('pay.board', {});
   const [payFor, setPayFor] = useState<PayFor | null>(null);
   const [plansFor, setPlansFor] = useState<Person | null>(null);
@@ -88,9 +91,13 @@ export function PaieBoard() {
             {period(p.ready.periods[0].from, p.ready.periods[p.ready.periods.length - 1].to)} · {t('paie.board.since', { d: shortDay(p.ready.periods[p.ready.periods.length - 1].readyAt) })}
             {dueOf(p) ? ` · ${t('paie.dueMore', { v: da(dueOf(p)!.net), d: shortDay(dueOf(p)!.readyAt) })}` : ''}
           </small>
-          <button type="button" className="btn primary small" onClick={() => setPayFor({ kind: 'pay', person: p })}>
-            {t('paie.board.payBtn', { v: da(p.ready.total) })}
-          </button>
+          {admin ? (
+            <button type="button" className="btn primary small" onClick={() => setPayFor({ kind: 'pay', person: p })}>
+              {t('paie.board.payBtn', { v: da(p.ready.total) })}
+            </button>
+          ) : (
+            <small className="pb-admin-pays">{t('paie.board.adminPays')}</small>
+          )}
         </>
       ) : dueOf(p) ? (
         <>
@@ -288,9 +295,11 @@ export function PaieBoard() {
                       {p.request.note ? ` · « ${p.request.note} »` : ''}
                     </small>
                     <span className="pb-btns">
-                      <button type="button" className="btn primary small" onClick={() => setPayFor({ kind: 'acompte', person: p, request: p.request! })}>
-                        {t('paie.board.payShort')}
-                      </button>
+                      {admin && (
+                        <button type="button" className="btn primary small" onClick={() => setPayFor({ kind: 'acompte', person: p, request: p.request! })}>
+                          {t('paie.board.payShort')}
+                        </button>
+                      )}
                       <button type="button" className="btn small" onClick={() => setRefuse(p)}>
                         {t('paie.board.refuse')}
                       </button>
@@ -366,7 +375,7 @@ export function PaieBoard() {
         </details>
       )}
 
-      {payFor && <PaySheet b={b} f={payFor} onClose={() => setPayFor(null)} />}
+      {payFor && admin && <PaySheet b={b} f={payFor} onClose={() => setPayFor(null)} />}
       {plansFor && <PlansSheet b={b} p={plansFor} onClose={() => setPlansFor(null)} />}
       {stopFor && <StopDaySheet b={b} p={stopFor} onClose={() => setStopFor(null)} />}
       {refuse && refuse.request && <RefuseSheet p={refuse} onClose={() => setRefuse(null)} />}
@@ -789,6 +798,8 @@ function SettingsSheet({ b, onClose }: { b: Board; onClose: () => void }) {
 /** One person, as he sees his Ma caisse — plus cancelling a payment (an acompte, or his last pay). */
 function PersonSheet({ id, name, onClose }: { id: number; name: string; onClose: () => void }) {
   const { t } = useTranslation();
+  // (cancelling a payment moves money back: the admin's only, as paying)
+  const admin = !!useSession().session?.isAdmin;
   const q = useRpc('pay.person', { personId: id });
   const cancel = useAction('pay.cancel', { success: t('paie.board.person.cancelled') });
   const d = q.data;
@@ -817,7 +828,7 @@ function PersonSheet({ id, name, onClose }: { id: number; name: string; onClose:
               <h2>{t('paie.payments.title')}</h2>
             </div>
             <ReadyLine d={d} />
-            <PaymentRows items={d.payments} onCancel={onCancel} />
+            <PaymentRows items={d.payments} onCancel={admin ? onCancel : undefined} />
           </section>
           {d.plans.length ? <Orders d={d} /> : null}
           {d.plans.length ? <PlansCard d={d} /> : null}

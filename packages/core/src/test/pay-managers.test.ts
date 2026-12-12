@@ -44,6 +44,11 @@ test('pay managers: the admin chooses them; they manage everyone else’s pay, n
   assert.ok(!board.people.some((p: any) => p.id === aid), 'never an admin’s row');
   await assert.rejects(call('pay.assign', vendeur, { personId: vid, task: 'confirmation', planId: id }), /propre paie/);
   await assert.rejects(call('pay.person', vendeur, { personId: aid }), /administrateur/);
+  // he prepares the pay, the admin alone sends it (the owner, 12 Dec 2026: « just admin send money to all team not chef
+  // manager »): no « Payer », no cancelling a payment — refused before anything runs
+  await assert.rejects(call('pay.pay', vendeur, { kind: 'pay', personId: cid, caisse: 'main', amount: 1 }), /Accès refusé/);
+  await assert.rejects(call('pay.pay', vendeur, { kind: 'acompte', requestId: 1, caisse: 'main', amount: 1 }), /Accès refusé/);
+  await assert.rejects(call('pay.cancel', vendeur, { paymentId: 1 }), /Accès refusé/);
   // the admin still sees everyone
   assert.ok((await call('pay.board', admin, {})).people.some((p: any) => p.id === cid));
 

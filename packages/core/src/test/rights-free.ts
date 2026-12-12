@@ -11,7 +11,8 @@ export const FREE_ACTIONS: readonly string[] = [
   'management.rolePlans',
   // an agency's jobs (owner, 9 Dec 2026): read by its admin, its chefs and who manages accounts (agencyjobs.ts › readsJobs inside)
   'agency.jobs.get',
-  'pay.assign', 'pay.board', 'pay.cancel', 'pay.pay', 'pay.person', 'pay.refuse', 'pay.settings',
+  // (paying and cancelling a payment, « pay.pay » and « pay.cancel », are the admin's only since 12 Dec 2026)
+  'pay.assign', 'pay.board', 'pay.person', 'pay.refuse', 'pay.settings',
   // Paie by month, team and agent (owner, 10 Dec 2026): the same people as « pay.board » (payBoss inside); a person's
   // payslip for that month (owner, 12 Dec 2026, choice 3): the same people, never his own nor an admin's (inside)
   'pay.month', 'pay.slip',
