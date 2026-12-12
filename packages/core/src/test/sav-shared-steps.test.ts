@@ -68,8 +68,9 @@ test('a shared database from before the SAV steps: parcels get their ticket, err
     assert.deepEqual(p.sav_ex_back, back);
     const g = (await db.query('SELECT sav_ticket_id, sav_ex_kind, sav_ex_back FROM orders WHERE id = $1', [letGo]))[0];
     assert.equal(Number(g.sav_ticket_id), Number(tk3.id), 'the parcel let go: found again by its note');
-    assert.equal(g.sav_ex_kind, 'same');
-    assert.deepEqual(g.sav_ex_back, back3);
+    assert.equal(g.sav_ex_kind, null, 'its kind unknown (the scan checks its lines)');
+    assert.equal(g.sav_ex_back, null);
+    assert.ok(back3.length);
     // the views keep every column of orders
     assert.ok((await db.query('SELECT sav_ticket_id FROM ticket_parcels WHERE id = $1', [parcel]))[0]);
 

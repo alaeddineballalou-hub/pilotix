@@ -200,6 +200,7 @@ textarea.pxfa-in { min-height: 64px; resize: vertical; }
 .pxfa-card .pxn-empty { margin: 0; font-size: 13px; color: var(--muted); }
 /* « Photo du client » with the answer (facultative) */
 .pxsf-ph { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pxsf-ph .pxsf-dk { align-self: center; }
 .pxsf-addph { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 13px; border-radius: 12px; border: 1.5px dashed var(--line); font-size: 13.5px; font-weight: 700; cursor: pointer; color: var(--ink); background: var(--surface); }
 .pxsf-addph .bji { width: 16px; height: 16px; }
 .pxsf-addph small { font-size: 12px; font-weight: 500; color: var(--muted); }

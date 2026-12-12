@@ -343,9 +343,10 @@ test('the database steps: a parcel linked before 164 gets its ticket, kind and r
   await pg.exec(m164);
   const again = (await db.query('SELECT sav_ticket_id, sav_ex_kind, sav_ex_back FROM orders WHERE id = $1', [ex.order.id]))[0];
   assert.equal(Number(again.sav_ticket_id), t.id, 'its ticket again');
-  assert.equal(again.sav_ex_kind, 'same', 'no exchange since: the ticket’s kind is still this parcel’s');
-  // its ticket made another exchange since: the old parcel gets its ticket, its kind stays unknown (the ticket's is
-  // the new parcel's)
+  assert.equal(again.sav_ex_kind, null, 'its kind unknown: the ticket’s may be another parcel’s');
+  assert.equal(again.sav_ex_back, null);
+  // its ticket made another exchange since: the old parcel gets its ticket, its kind stays unknown, the new one keeps
+  // its own
   await db.query('UPDATE complaints SET exchange_order_id = NULL WHERE id = $1', [t.id]);
   const ex2: any = await call('sav.exchange', admin, { id: t.id, kind: 'same', lines: [{ itemId: it.id, qty: 1 }] });
   await db.query('UPDATE orders SET sav_ticket_id = NULL, sav_ex_kind = NULL, sav_ex_back = NULL WHERE id = $1', [ex.order.id]);
