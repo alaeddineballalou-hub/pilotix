@@ -26,6 +26,7 @@ import * as core from '@pilotix/core';
 import { CoreModule, CoreService } from './core.service';
 import { JobsModule } from './jobs';
 import { keepLimits, stopKeepingLimits } from './limits';
+import { keepRateLimits, stopRateLimits } from './ratelimit';
 import { LiveModule } from './live';
 import { McpModule } from './mcp';
 import { startSecretBox } from './secretbox';
@@ -41,6 +42,7 @@ class LimitsKeeper implements OnApplicationShutdown {
     await stopKeepingLimits();
     await stopKeepingDoctor();
     await stopKeepingApiStats();
+    await stopRateLimits();
     await shieldGate.stop();
   }
 }
@@ -120,6 +122,8 @@ async function bootstrap() {
   await keepDoctor(config.redisUrl);
   // and the API's counts per route and per day (S-15b)
   await keepApiStats(config.redisUrl);
+  // the landing pages' rate limits, shared by every copy of the server (S-04)
+  await keepRateLimits(config.redisUrl);
   // the live shields, read now and every 10 s
   await startShields(app.get(CoreService));
   await app.listen(config.port, '0.0.0.0');

@@ -34,6 +34,7 @@ import { z } from 'zod';
 import { config } from './config';
 import { CoreService, ShopRef } from './core.service';
 import { checkLogin, clearLogin, failedLogin, settleLogin } from './limits';
+import { overLanding } from './ratelimit';
 import { mailConfigured, sendMail } from './mail';
 import { PlatformController, PlatformGuard } from './platform';
 import { PUBLIC, Public } from './public';
@@ -236,19 +237,6 @@ function visitorMeta(req: { ip?: string; headers: Record<string, string | undefi
   };
 }
 
-/** Landing pages: requests per address and kind over 10 minutes; true = over the limit (handled silently). */
-const lpHits = new Map<string, { n: number; until: number }>();
-function limitLanding(ip: string, kind: string, max: number): boolean {
-  const now = Date.now();
-  if (lpHits.size > 50_000) for (const [k, v] of lpHits) if (v.until < now) lpHits.delete(k);
-  const key = `${kind}:${core.ipNet(ip)}`; // an IPv6 /64 is one visitor
-  const a = lpHits.get(key);
-  if (!a || a.until < now) {
-    lpHits.set(key, { n: 1, until: now + 10 * 60_000 });
-    return false;
-  }
-  return ++a.n > max;
-}
 /**
  * A landing page's text (HTML, communes) compressed when the phone accepts it — Brotli (HTTPS browsers), else gzip:
  * the 23 KB page becomes ~8 KB, small enough to arrive in the first round trip of a new connection (≈ one round trip
@@ -2010,7 +1998,7 @@ class ApiController {
     const start = Date.now();
     let team = false;
     // a post from another site, or a flood from one address: the same answer, nothing done
-    if (!crossSite(req) && !limitLanding(req.ip || 'unknown', 'order', 30)) {
+    if (!crossSite(req) && !(await overLanding(req.ip || 'unknown', 'order'))) {
       const r: any = await this.core.call(ref, 'landing.submit', await this.core.systemSession(ref), { ...(body && typeof body === 'object' ? body : {}), slug, meta: visitorMeta(req) });
       team = !!r?.team;
       noteSubmit(Date.now() - start);
@@ -2039,7 +2027,7 @@ class ApiController {
     const age = Date.now() - t;
     if (crossSite(req) || String(b.website ?? '') !== '' || !Number.isFinite(t) || age < 1500 || age > 7 * 86_400_000) return go('/');
     const sessionId = Math.max(0, Math.trunc(Number(b.session)) || 0);
-    if (limitLanding(req.ip || 'unknown', 'book', 12)) return go(`/?err=retry&s=${sessionId}${L}#reserver`);
+    if (await overLanding(req.ip || 'unknown', 'book')) return go(`/?err=retry&s=${sessionId}${L}#reserver`);
     const ref = await this.core.fromParam(shop).then((r) => r && this.core.forPublic(r)).catch(() => null);
     if (!ref || ref.shop.status !== 'active') return go('/');
     const r = intake(ref);
@@ -2061,7 +2049,7 @@ class ApiController {
   @Public()
   @Post(['lp/:slug/code', 's/:shop/lp/:slug/code'])
   async landingCode(@Param('shop') shop: string | undefined, @Param('slug') slug: string, @Body() body: any, @Req() req: { ip?: string; headers: Record<string, string | undefined> }) {
-    if (!/^[a-z0-9-]{2,60}$/.test(slug) || crossSite(req) || limitLanding(req.ip || 'unknown', 'code', 20)) return { ok: false, reason: 'unknown' };
+    if (!/^[a-z0-9-]{2,60}$/.test(slug) || crossSite(req) || (await overLanding(req.ip || 'unknown', 'code'))) return { ok: false, reason: 'unknown' };
     const ref = await this.core.fromParam(shop).then((r) => r && this.core.forPublic(r)).catch(() => null);
     if (!ref || ref.shop.status !== 'active') return { ok: false, reason: 'unknown' };
     const b = body && typeof body === 'object' ? body : {};
@@ -2074,7 +2062,7 @@ class ApiController {
   @Public()
   @Post(['lp/:slug/optin', 's/:shop/lp/:slug/optin'])
   async landingOptin(@Param('shop') shop: string | undefined, @Param('slug') slug: string, @Body() body: any, @Req() req: { ip?: string; headers: Record<string, string | undefined> }) {
-    if (!/^[a-z0-9-]{2,60}$/.test(slug) || crossSite(req) || limitLanding(req.ip || 'unknown', 'optin', 30)) return { ok: true };
+    if (!/^[a-z0-9-]{2,60}$/.test(slug) || crossSite(req) || (await overLanding(req.ip || 'unknown', 'optin'))) return { ok: true };
     const ref = await this.core.fromParam(shop).then((r) => r && this.core.forPublic(r)).catch(() => null);
     if (!ref || ref.shop.status !== 'active') return { ok: true };
     const r = intake(ref);
@@ -2098,7 +2086,7 @@ class ApiController {
       }
     }
     // a team browser (Réglages › « Team et fournisseurs ») typing is no customer: never an abandoned order
-    if (crossSite(req) || limitLanding(req.ip || 'unknown', 'lead', 120) || teamBrowser(req)) return { ok: true };
+    if (crossSite(req) || (await overLanding(req.ip || 'unknown', 'lead')) || teamBrowser(req)) return { ok: true };
     const ref = await this.core.fromParam(shop).then((r) => r && this.core.forPublic(r)).catch(() => null);
     if (!ref || ref.shop.status !== 'active') return { ok: true };
     const r = intake(ref);
@@ -2132,7 +2120,7 @@ class ApiController {
       }
     }
     // another site, a flood from one address, a robot or a team browser (Réglages › « Team et fournisseurs »): nothing
-    if (crossSite(req) || limitLanding(req.ip || 'unknown', 'seen', 600) || isRobot(req) || teamBrowser(req)) return { ok: true };
+    if (crossSite(req) || (await overLanding(req.ip || 'unknown', 'seen')) || isRobot(req) || teamBrowser(req)) return { ok: true };
     const ref = await this.core.fromParam(shop).then((r) => r && this.core.forPublic(r)).catch(() => null);
     if (!ref || ref.shop.status !== 'active') return { ok: true };
     // the browser's anonymous code: the one the page gave it, else a new one (a browser that did not keep it then)
@@ -2157,7 +2145,7 @@ class ApiController {
   @Public()
   @Post(['push/ack/:code', 's/:shop/push/ack/:code'])
   async pushAck(@Param('shop') shop: string | undefined, @Param('code') code: string, @Req() req: { ip?: string }) {
-    if (!/^[a-f0-9]{32}$/.test(code) || limitLanding(req.ip || 'unknown', 'ack', 120)) return { ok: true };
+    if (!/^[a-f0-9]{32}$/.test(code) || (await overLanding(req.ip || 'unknown', 'ack'))) return { ok: true };
     const ref = await this.core.fromParam(shop).then((r) => r && this.core.forPublic(r)).catch(() => null);
     if (!ref || ref.shop.status !== 'active') return { ok: true };
     const r = intake(ref);
