@@ -177,6 +177,7 @@ const DONE: [string, string][] = [
   ['159_call_recordings_phone_at', '5c4c39c44ed3'],
   ['160_sav_missing', '30bfe95f2f34'],
   ['161_meta_comment_notes', '6a905d40e29c'],
+  ['162_meta_comment_previews', 'a83934585028'],
 ];
 
 test('the old shop steps never change: a change to the shops’ tables is a new step at the end', () => {

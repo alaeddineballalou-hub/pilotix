@@ -2102,7 +2102,7 @@ test('her answer: plain text, no « khouya/khti », a greeting once, few emojis,
   }
 });
 
-test('Meta’s own line on a chat opened from a comment (« You are responding to a user comment… ») is no reply of the team; database step 161 takes the old ones out', async () => {
+test('Meta’s own line on a chat opened from a comment (« You are responding to a user comment… ») is no reply of the team; database steps 161 and 162 take the old ones out', async () => {
   const sys = await as(EMAILS.admin, fakeServer([], []));
   const note = 'You are responding to a user comment to a post on your Page. View comment. (https://www.facebook.com/61566_1234?comment_id=5678)';
   const who = { channel: 'messenger' as const, externalId: 'psid-cmnote' };
@@ -2127,9 +2127,18 @@ test('Meta’s own line on a chat opened from a comment (« You are responding t
   await add(b, 'staff', note, '2026-12-11T10:00:01Z', { outside: { from: 'facebook', history: true } });
   await add(b, 'staff', 'Merci pour votre commentaire, on vous appelle', '2026-12-11T11:00:00Z', { outside: { from: 'facebook' } });
   await add(b, 'agent', 'Rahi b 2 300 DA', '2026-12-11T12:00:00Z');
+  // the chat's time a little later than the line's own (seen live on 12 Dec 2026): step 162 puts its last message back
+  const c = await chat('psid-159-c', '2026-12-11T10:00:05.400Z', note.slice(0, 140));
+  await add(c, 'customer', 'Salam', '2026-12-11T09:59:00Z');
+  await add(c, 'agent', 'Mar7ba bik, ch7al t7ab ?', '2026-12-11T09:59:01Z', { cm: true });
+  await add(c, 'staff', note, '2026-12-11T10:00:05Z', { outside: { from: 'facebook', auto: true } });
 
   await pg.exec(step!);
   await pg.exec(step!);
+  const step162 = MIGRATIONS.find(([name]) => name === '162_meta_comment_previews')?.[1];
+  assert.ok(step162, 'step 162 is in the list');
+  await pg.exec(step162!);
+  await pg.exec(step162!);
 
   const words = async (conv: number) => (await db.query(`SELECT role, body FROM conv_messages WHERE conversation_id = $1 ORDER BY created_at, id`, [conv])).map((x: any) => `${x.role}: ${x.body}`);
   assert.deepEqual(await words(a), ['customer: Salam, ch7al ?']);
@@ -2140,6 +2149,8 @@ test('Meta’s own line on a chat opened from a comment (« You are responding t
   };
   assert.deepEqual(await last(a), ['2026-12-11T10:00:00.000Z', 'Salam, ch7al ?', 'ai']);
   assert.deepEqual(await last(b), ['2026-12-11T12:00:00.000Z', 'Rahi b 2 300 DA', 'ai']);
+  assert.deepEqual(await words(c), ['customer: Salam', 'agent: Mar7ba bik, ch7al t7ab ?']);
+  assert.deepEqual(await last(c), ['2026-12-11T09:59:01.000Z', 'Mar7ba bik, ch7al t7ab ?', 'ai']);
 });
 
 test('product search: by its name; else by the words of its sales guide (the Darija names the team writes there), else by a price of the query; such a find is marked', async () => {
