@@ -306,7 +306,18 @@
       "unknown": "Leaving day unknown: stop their plans on the right day",
       "noPlan": "No plan left",
       "stop": "Stop their plans",
-      "archived": "Archived"
+      "archived": "Archived",
+      "changeStop": "Change the stop day"
+    },
+    "stopDay": {
+      "title": "Change {{name}}’s stop day",
+      "help": "Their plans are already stopped. Pick an earlier day: from that day, nothing more counts for them.",
+      "since": "stopped on {{d}}",
+      "from": "Their plans stop from:",
+      "earlier": "From {{from}} to {{to}}, their plans no longer count.",
+      "note": "Days already paid never change.",
+      "save": "Save",
+      "saved": "Stop day changed"
     },
     "history": {
       "title": "Plan history",

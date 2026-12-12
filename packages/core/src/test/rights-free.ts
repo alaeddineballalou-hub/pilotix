@@ -16,6 +16,8 @@ export const FREE_ACTIONS: readonly string[] = [
   'pay.month',
   // Paie step 1 (owner, 11 Dec 2026): a person's plan history, and the money a plan change makes (payBoss inside)
   'pay.history', 'management.planPreview',
+  // « Partis » › « Changer le jour d’arrêt » (owner, 12 Dec 2026): the same people as « pay.assign » (payBoss inside)
+  'pay.stopFrom',
   'admin.companies', 'admin.roles', 'admin.statuses.get', 'admin.users.resetPassword',
   'agency.analytics', 'agency.caisse', 'agency.dash', 'agency.givePeople', 'agency.home', 'agency.products', 'agency.sellerChoices', 'agency.sellers',
   'assign.chef.get', 'assign.chef.set', 'assign.get', 'assign.run', 'assign.set',

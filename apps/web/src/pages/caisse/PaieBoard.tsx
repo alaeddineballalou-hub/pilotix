@@ -43,6 +43,8 @@ export function PaieBoard() {
   const q = useRpc('pay.board', {});
   const [payFor, setPayFor] = useState<PayFor | null>(null);
   const [plansFor, setPlansFor] = useState<Person | null>(null);
+  // someone who left, his plans stopped too late (« Changer le jour d’arrêt », 12 Dec 2026)
+  const [stopFor, setStopFor] = useState<Person | null>(null);
   const [refuse, setRefuse] = useState<Person | null>(null);
   const [settings, setSettings] = useState(false);
   const [open, setOpen] = useState<{ id: number; name: string } | null>(null);
@@ -310,6 +312,11 @@ export function PaieBoard() {
                       {t('paie.board.gone.stop')}
                     </button>
                   )}
+                  {!p.plans.length && p.stopped.length > 0 && (
+                    <button type="button" className="pp-link small" onClick={() => setStopFor(p)}>
+                      {t('paie.board.gone.changeStop')}
+                    </button>
+                  )}
                 </div>
                 {readyCell(p)}
                 <div className="pb-req empty">
@@ -333,6 +340,7 @@ export function PaieBoard() {
 
       {payFor && <PaySheet b={b} f={payFor} onClose={() => setPayFor(null)} />}
       {plansFor && <PlansSheet b={b} p={plansFor} onClose={() => setPlansFor(null)} />}
+      {stopFor && <StopDaySheet b={b} p={stopFor} onClose={() => setStopFor(null)} />}
       {refuse && refuse.request && <RefuseSheet p={refuse} onClose={() => setRefuse(null)} />}
       {settings && <SettingsSheet b={b} onClose={() => setSettings(false)} />}
       {open !== null && <PersonSheet id={open.id} name={open.name} onClose={() => setOpen(null)} />}
@@ -569,6 +577,58 @@ function PlansSheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => voi
             <a href={plansHref(b)}>{b.cashless ? `${t('agency.nav.equipe')} › ${t('agency.teamTabs.paie')}` : `${t('nav.management')} › ${t('admin.subs.plans')}`}</a>
           </p>
         )}
+      </div>
+    </Sheet>
+  );
+}
+
+/**
+ * Someone who left, his plans already stopped: the stop moves to an earlier day (« Changer le jour d’arrêt », the owner,
+ * 12 Dec 2026: rayan's plans stopped from 11 Dec still counted his December salary). Earlier only: a later day would
+ * change nothing; the days already paid never change (the server refuses them and says from which day).
+ */
+function StopDaySheet({ b, p, onClose }: { b: Board; p: Person; onClose: () => void }) {
+  const { t } = useTranslation();
+  const last = Math.max(...p.stopped.map((x) => Date.parse(x.since)));
+  const days = useMemo(() => fromChoices(p.paidUntil ?? null, b.now), [p.paidUntil, b.now]);
+  const [kind, setKind] = useState<'unpaid' | 'month' | 'other' | null>(null);
+  const [day, setDay] = useState('');
+  const at = kind === 'unpaid' ? days.unpaid : kind === 'month' ? days.month : kind === 'other' && day ? fromDay(day, p.paidUntil ?? null) : null;
+  const earlier = (d: string | null) => !!d && Date.parse(d) < last;
+  // the last day that can be picked: today, or the day his plans stopped (its start is before the stop)
+  const maxDay = algiersDay(Math.min(Date.parse(b.now), last - 1));
+  const stop = useAction('pay.stopFrom', { success: t('paie.board.stopDay.saved'), onDone: onClose });
+  const pill = (k: 'unpaid' | 'month' | 'other', label: string) => (
+    <button key={k} type="button" className={`pp-from-pill${kind === k ? ' on' : ''}`} aria-pressed={kind === k} onClick={() => setKind(k)}>
+      {label}
+    </button>
+  );
+  return (
+    <Sheet title={t('paie.board.stopDay.title', { name: p.name })} sub={t('paie.board.stopDay.help')} onClose={onClose}>
+      <div className="pp-form">
+        <ul className="pp-stops">
+          {p.stopped.map((x) => (
+            <li key={x.task}>
+              <b>{t(`paie.tasks.${x.task}`)}</b> · {x.name} · <span className="pp-muted">{t('paie.board.stopDay.since', { d: shortDay(x.since) })}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="pp-from" role="group" aria-label={t('paie.board.stopDay.from')}>
+          <b>{t('paie.board.stopDay.from')}</b>
+          <div className="pp-from-pills">
+            {earlier(days.unpaid) && pill('unpaid', shortDay(days.unpaid!))}
+            {earlier(days.month) && pill('month', shortDay(days.month!))}
+            {days.min <= maxDay && pill('other', t('paie.board.plans.fromOther'))}
+          </div>
+          {kind === 'other' && (
+            <input type="date" className="pp-from-day" aria-label={t('paie.board.plans.fromOther')} min={days.min} max={maxDay} value={day} onChange={(e) => setDay(e.target.value)} />
+          )}
+          {at && earlier(at) && <p className="pp-note">{t('paie.board.stopDay.earlier', { from: shortDay(at), to: shortDay(new Date(last).toISOString()) })}</p>}
+          <small>{t('paie.board.stopDay.note')}</small>
+        </div>
+        <button type="button" className="btn primary big" disabled={stop.isPending || !earlier(at)} onClick={() => at && stop.mutate({ personId: p.id, from: at })}>
+          {t('paie.board.stopDay.save')}
+        </button>
       </div>
     </Sheet>
   );

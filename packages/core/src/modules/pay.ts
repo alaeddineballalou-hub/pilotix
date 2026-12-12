@@ -710,6 +710,24 @@ function plansNow(terms: PayTerm[], now: number) {
   return PAY_TASKS.map((task) => termAt(terms, task, now)).filter((t): t is PayTerm => !!t).map(termOut);
 }
 
+/**
+ * The plans of someone who left that are stopped now: the plan, and the day it stopped (« Partis » › « Changer le jour
+ * d’arrêt », the owner, 12 Dec 2026: rayan's plans stopped from 11 Dec still counted his December salary).
+ */
+function plansStopped(terms: PayTerm[], now: number) {
+  const out: { task: PayTask; name: string; since: string }[] = [];
+  for (const task of PAY_TASKS) {
+    let cur: PayTerm | null = null;
+    for (const x of terms) if (x.task === task && x.at <= now && (!cur || x.at > cur.at || (x.at === cur.at && x.id > cur.id))) cur = x;
+    if (!cur || cur.config) continue;
+    const stop = cur;
+    // (terms come in order: the last plan before the stop)
+    const plan = terms.filter((x) => x.task === task && !!x.config && (x.at < stop.at || (x.at === stop.at && x.id < stop.id))).pop();
+    if (plan) out.push({ task, name: plan.name, since: new Date(stop.at).toISOString() });
+  }
+  return out;
+}
+
 async function admins(db: Db): Promise<number[]> {
   return (await db.query(`SELECT id FROM profiles WHERE active AND 'admin' = ANY(roles)`)).map((r: any) => num(r.id));
 }
@@ -1423,6 +1441,7 @@ export const payProcs = {
         request: req ? { id: num(req.id), amount: num(req.amount), note: (req.note as string | null) ?? null, askedAt: iso(req.asked_at) } : null,
         // turned off (Paie step 1): his last pay is paid here and his plans can only be stopped; null: working here
         off: null as { leftAt: string | null; archived: boolean } | null,
+        stopped: [] as { task: PayTask; name: string; since: string }[],
       });
     }
     // people turned off whose pay still counts: listed apart, never as « sans plan »
@@ -1446,6 +1465,7 @@ export const payProcs = {
         paidUntil: l.paidUntil,
         request: null,
         off: { leftAt: p.leftAt, archived: p.archived },
+        stopped: plansStopped(l.terms, now),
       });
     }
     const plans = (await ctx.db.query(`SELECT id, name, configuration FROM management_payment_plans WHERE kind = 'agent' AND active ORDER BY name`)).map((r: any) => {
@@ -1474,6 +1494,21 @@ export const payProcs = {
     if (i.from || i.redate) await withActionLock(ctx.db, `pay:${i.personId}`, me(ctx), 'Un paiement de cette personne est en cours, réessayez', run);
     else await run();
     return { ok: true };
+  }),
+
+  /**
+   * Someone who left: his plans stop from an earlier day than the one chosen when they were stopped (« Partis » ›
+   * « Changer le jour d’arrêt », the owner, 12 Dec 2026). Every plan that still counts from that day stops from it, in one
+   * step; the days already paid never change.
+   */
+  'pay.stopFrom': bossProc([], z.object({ personId: Id, from: z.string().datetime() }), async (ctx, i) => {
+    await notHisOwn(ctx, i.personId);
+    const p = (await ctx.db.query('SELECT active, agency_id FROM profiles WHERE id = $1', [i.personId]))[0];
+    if (!p || p.agency_id) throw notFound('Choisissez une personne de votre équipe');
+    if (p.active) throw bad('Cette personne travaille encore : changez ses plans avec « Changer »');
+    const stopped = await stopAllPlans(ctx, [i.personId], Date.parse(i.from));
+    if (!stopped) throw bad('Rien à changer : à partir de ce jour, ses plans ne comptent déjà plus');
+    return { ok: true, stopped };
   }),
 
   /** Who changed this person's plans, when and why: every plan he was given, the replaced ones too (Paie step 1). */

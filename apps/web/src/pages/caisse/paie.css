@@ -318,3 +318,6 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
 .pp-leave > .small { font-weight: 600; color: var(--ink); }
 .pp-leave-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .pb-gone .pb-arch { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 6px; padding: 1px 8px; border-radius: 999px; background: var(--sky-soft); color: var(--muted); font-size: 12px; font-weight: 600; }
+
+/* « Partis » › « Changer le jour d’arrêt »: the plans that stopped, one per line (12 Dec 2026) */
+.pp-stops { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }

@@ -306,7 +306,18 @@
       "unknown": "Jour de départ inconnu : arrêtez ses plans au bon jour",
       "noPlan": "Plus de plan",
       "stop": "Arrêter ses plans",
-      "archived": "Archivé"
+      "archived": "Archivé",
+      "changeStop": "Changer le jour d’arrêt"
+    },
+    "stopDay": {
+      "title": "Changer le jour d’arrêt de {{name}}",
+      "help": "Ses plans sont déjà arrêtés. Choisissez un jour plus tôt : à partir de ce jour, plus rien ne lui est compté.",
+      "since": "arrêté le {{d}}",
+      "from": "Ses plans s’arrêtent à partir du :",
+      "earlier": "Du {{from}} au {{to}}, ses plans ne comptent plus.",
+      "note": "Les jours déjà payés ne changent jamais.",
+      "save": "Enregistrer",
+      "saved": "Jour d’arrêt changé"
     },
     "history": {
       "title": "Historique des plans",

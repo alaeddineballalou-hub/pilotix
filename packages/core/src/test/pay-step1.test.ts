@@ -407,3 +407,58 @@ test('a plan already stopped later still counts until then: turned off from an e
     await s.pg.close();
   }
 });
+
+test('« Partis » › « Changer le jour d’arrêt »: plans stopped too late stop from an earlier day, only for someone who left, never on a paid day', async () => {
+  // the owner, 12 Dec 2026: rayan's plans stopped from the 11th still counted his December salary (5 000 DA)
+  const s = await shop();
+  const { db, rpc } = s;
+  try {
+    const conf = await rpc('management.planSave', { name: 'Conf 100', kind: 'agent', configuration: plan(100) });
+    const five = await rpc('management.planSave', { name: 'Suivi 5000', kind: 'agent', configuration: salary(5000) });
+    const ray = await s.person('Ray', ['confirmation', 'suivi'], [
+      { task: 'confirmation', planId: conf.id },
+      { task: 'suivi', planId: five.id },
+    ]);
+    await s.since(ray, 'confirmation', '2026-11-08');
+    await s.since(ray, 'suivi', '2026-11-08');
+    await s.delivered('2026-11-20', ray);
+    // still at work: « Changer » is the way, not this
+    await assert.rejects(rpc('pay.stopFrom', { personId: ray, from: alg('2026-12-01') }), /travaille encore/);
+    // turned off with his plans kept, then stopped from today: December's salary still counts
+    await rpc('users.update', { id: ray, active: false });
+    await rpc('pay.assign', { personId: ray, task: 'suivi', planId: null });
+    await rpc('pay.assign', { personId: ray, task: 'confirmation', planId: null });
+    const before = await s.line(ray);
+    assert.deepEqual([before.ready.total, before.plans.length], [5100, 0]);
+    assert.deepEqual(before.stopped.map((x: any) => [x.task, x.name]).sort(), [
+      ['confirmation', 'Conf 100'],
+      ['suivi', 'Suivi 5000'],
+    ]);
+    // a day to come is refused; the day it already stops changes nothing
+    await assert.rejects(rpc('pay.stopFrom', { personId: ray, from: new Date(s.clock.now + 3 * 3_600_000).toISOString() }), /aujourd’hui ou un jour passé/);
+    await assert.rejects(rpc('pay.stopFrom', { personId: ray, from: new Date(s.clock.now).toISOString() }), /Rien à changer/);
+    // from 1 Dec: the salary goes, the order of 20 Nov stays owed
+    assert.deepEqual(await rpc('pay.stopFrom', { personId: ray, from: alg('2026-12-01') }), { ok: true, stopped: 2 });
+    const after = await s.line(ray);
+    assert.deepEqual([after.ready.total, after.open.earned], [100, 0]);
+    assert.deepEqual(
+      ((await rpc('pay.history', { personId: ray })).items as any[]).filter((x) => x.voidedAt === null && x.reason === 'stop').map((x) => [x.task, x.since]).sort(),
+      [
+        ['confirmation', alg('2026-12-01')],
+        ['suivi', alg('2026-12-01')],
+      ],
+    );
+    // the same day again: nothing left to change
+    await assert.rejects(rpc('pay.stopFrom', { personId: ray, from: alg('2026-12-01') }), /Rien à changer/);
+    // paid until 1 Dec: an earlier day is refused, and says from which day
+    await recordPayment(db, { personId: ray, kind: 'pay', from: alg('2026-11-08'), to: alg('2026-12-01'), amount: 100, caisse: 'main', by: s.admin.session.profile.id, at: alg('2026-12-02'), status: 'received' });
+    await assert.rejects(rpc('pay.stopFrom', { personId: ray, from: alg('2026-11-20') }), /Déjà payé pour Ray : choisissez une date à partir du 01\/12\/2026/);
+    // a user manager who does not manage the pay: refused
+    const mgr = await s.person('Mgr', ['confirmation'], [{ task: 'confirmation', planId: conf.id }]);
+    await db.query('UPDATE profiles SET can_manage_users = true WHERE id = $1', [mgr]);
+    const mctx: Ctx = { ...s.admin, session: await login(db, 'mgr@example.dz', PW) };
+    await assert.rejects(call('pay.stopFrom', mctx, { personId: ray, from: alg('2026-12-01') }) as Promise<unknown>, /gère la paie|paie|autoris|droit/i);
+  } finally {
+    await s.pg.close();
+  }
+});
