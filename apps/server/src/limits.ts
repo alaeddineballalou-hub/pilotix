@@ -27,6 +27,8 @@ export function checkLogin(raw: string, max: number, held = false) {
     a = undefined;
   }
   const live = a ? a.pending.filter((t) => now - t < PENDING_MS) : [];
+  // the other copies' failures, for the next check (S-04d): never waited for
+  refreshShared(key);
   if ((a?.n ?? 0) + live.length >= max) throw new HttpException({ message: 'Trop de tentatives, réessayez dans quelques minutes' }, 429);
   if (!held) return;
   if (attempts.size > 10_000) for (const [k, v] of attempts) if (v.until < now) attempts.delete(k);
@@ -48,10 +50,13 @@ export function failedLogin(raw: string) {
     // its try is known now: no longer « being checked »
     a.pending.shift();
   }
+  addShared(key);
 }
 
 export function clearLogin(raw: string) {
-  attempts.delete(fp(raw));
+  const key = fp(raw);
+  attempts.delete(key);
+  clearShared(key);
 }
 
 /**
@@ -69,6 +74,138 @@ export function failuresOf(raw: string): number {
   return a && a.until >= Date.now() ? a.n : 0;
 }
 
+// ---------------------------------------------------------------- shared by every copy (S-04d)
+// Every copy of the server (S-05) counts the same failures: each failure is also added to a counter in Redis
+// (`pilotix:ll:<fingerprint>`, SET NX with 15 minutes then INCR, in one MULTI: its window starts at the first failure, as
+// in memory), and the copy keeps the larger of its own count and the shared one. A check never waits for Redis: it
+// decides on this copy's memory now and asks Redis in the background (at most once a second per key), so a failure
+// made on another copy counts from the next try at the latest. A good password clears the shared counter too.
+// The numbers do not change: they stay where they are read (checkLogin(key, max)). The tries still « being checked »
+// (`pending`, at most 15 s) stay per copy. Redis away, too slow (300 ms) or not configured: memory only, as before;
+// after a failed answer Redis is left alone 5 s (like ratelimit.ts).
+export const SHARED_KEY_PREFIX = 'pilotix:ll:';
+const WINDOW_MS = 15 * 60_000;
+/** the longest a shared count is waited for */
+export const SHARED_TIMEOUT_MS = 300;
+const SHARED_PAUSE_MS = 5_000;
+/** a key is asked to Redis at most this often by checks (a failure always adds to it) */
+const REFRESH_EVERY_MS = 1_000;
+let shared: IORedis | null = null;
+let sharedPrefix = SHARED_KEY_PREFIX;
+let sharedPausedUntil = 0;
+/** when each key was last asked to Redis (bounded) */
+const asked = new Map<string, number>();
+/**
+ * Each answer from Redis is applied only if no clearLogin of its key came after it was asked: a good password must
+ * not be undone by the answer to a failure sent just before it. `seq` orders the two.
+ */
+let seq = 0;
+const clearedAt = new Map<string, { seq: number; at: number }>();
+
+const sharedReady = () => !!shared && shared.status === 'ready' && Date.now() >= sharedPausedUntil;
+const sharedFailed = () => {
+  sharedPausedUntil = Date.now() + SHARED_PAUSE_MS;
+};
+
+/** The shared count (and its time left) as Redis answered it, kept when larger than this copy's. */
+function applyShared(key: string, askedSeq: number, n: number, ttl: number) {
+  const c = clearedAt.get(key);
+  if (c && c.seq > askedSeq) return;
+  if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(ttl) || ttl <= 0) return;
+  const now = Date.now();
+  if (attempts.size > 10_000) for (const [k, v] of attempts) if (v.until < now) attempts.delete(k);
+  const a = attempts.get(key);
+  if (!a || a.until < now) attempts.set(key, { n, until: now + ttl, pending: a && a.until >= now ? a.pending : [] });
+  else if (n > a.n) {
+    a.n = n;
+    a.until = Math.max(a.until, now + ttl);
+  }
+}
+
+function sweep(now: number) {
+  if (asked.size > 10_000) for (const [k, t] of asked) if (now - t > REFRESH_EVERY_MS) asked.delete(k);
+  if (clearedAt.size > 10_000) for (const [k, c] of clearedAt) if (now - c.at > 60_000) clearedAt.delete(k);
+}
+
+function refreshShared(key: string) {
+  if (!sharedReady()) return;
+  const now = Date.now();
+  const last = asked.get(key);
+  if (last !== undefined && now - last < REFRESH_EVERY_MS) return;
+  sweep(now);
+  asked.set(key, now);
+  const s = ++seq;
+  shared!
+    .multi()
+    .get(sharedPrefix + key)
+    .pttl(sharedPrefix + key)
+    .exec()
+    .then((out) => {
+      if (!out || out[0]?.[0] || out[1]?.[0] || out[0]?.[1] == null) return;
+      applyShared(key, s, Number(out[0][1]), Number(out[1][1]));
+    })
+    .catch(sharedFailed);
+}
+
+function addShared(key: string) {
+  if (!sharedReady()) return;
+  const s = ++seq;
+  shared!
+    .multi()
+    .set(sharedPrefix + key, '0', 'PX', WINDOW_MS, 'NX')
+    .incr(sharedPrefix + key)
+    .pttl(sharedPrefix + key)
+    .exec()
+    .then((out) => {
+      if (!out || out[1]?.[0] || out[2]?.[0]) return;
+      applyShared(key, s, Number(out[1][1]), Number(out[2][1]));
+    })
+    .catch(sharedFailed);
+}
+
+function clearShared(key: string) {
+  const now = Date.now();
+  sweep(now);
+  clearedAt.set(key, { seq: ++seq, at: now });
+  asked.delete(key);
+  // a good password clears it even just after Redis was slow once: not paused here
+  if (!shared || shared.status !== 'ready') return;
+  shared.del(sharedPrefix + key).catch(() => null);
+}
+
+/**
+ * Connects the shared counters (at the server's start, with keepLimits). `keyPrefix`: another place only for a test
+ * beside a real server (scripts/ratelimit-test.mjs).
+ */
+export async function shareLimits(redisUrl: string, keyPrefix = SHARED_KEY_PREFIX): Promise<void> {
+  if (!redisUrl || shared) return;
+  sharedPrefix = keyPrefix;
+  shared = new IORedis(redisUrl, { lazyConnect: true, maxRetriesPerRequest: 1, connectTimeout: 2500, enableOfflineQueue: false, commandTimeout: SHARED_TIMEOUT_MS });
+  shared.on('error', () => null);
+  try {
+    await shared.connect();
+  } catch {
+    /* Redis away: memory until it answers (ioredis keeps trying) */
+  }
+}
+
+export async function stopSharingLimits(): Promise<void> {
+  const r = shared;
+  shared = null;
+  sharedPrefix = SHARED_KEY_PREFIX;
+  sharedPausedUntil = 0;
+  asked.clear();
+  clearedAt.clear();
+  r?.disconnect();
+}
+
+/** Only for the tests: empties this copy's memory (as another copy, or a restart without the 30 s snapshot, has it). */
+export function clearLimitsMemory(): void {
+  attempts.clear();
+  asked.clear();
+  clearedAt.clear();
+}
+
 // ---------------------------------------------------------------- kept across restarts
 // An update restarts the server: without this, every counter would start again from zero after each update. The
 // failures counted (their fingerprints, their end) are written to Redis every 30 seconds and when the server stops,
@@ -78,6 +215,7 @@ let keeper: IORedis | null = null;
 let keepTimer: NodeJS.Timeout | null = null;
 
 export async function keepLimits(redisUrl: string): Promise<void> {
+  await shareLimits(redisUrl);
   if (!redisUrl || keeper) return;
   keeper = new IORedis(redisUrl, { lazyConnect: true, maxRetriesPerRequest: 1, connectTimeout: 2500, enableOfflineQueue: false });
   keeper.on('error', () => null);
@@ -107,4 +245,5 @@ export async function stopKeepingLimits(): Promise<void> {
   await saveLimits();
   keeper?.disconnect();
   keeper = null;
+  await stopSharingLimits();
 }

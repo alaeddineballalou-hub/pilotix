@@ -235,5 +235,107 @@ if (process.env.REDIS_URL) {
   R.clearRateMemory();
 }
 
+// ---------------------------------------------------------------- 6. sign-up, phone codes, password reset, logins (S-04d)
+{
+  step('logins, sign-up, phone codes, password reset (limits.ts): the same numbers, in memory');
+  const L = require(join(ROOT, 'apps/server/dist/limits.js'));
+  /** a door of limits.ts: check, then count the try as a failure (the way sign-up, codes and resets use it) */
+  const tryDoor = (key, max) => {
+    try {
+      L.checkLogin(key, max);
+    } catch (e) {
+      return e?.getStatus?.() ?? 500;
+    }
+    L.failedLogin(key);
+    return 200;
+  };
+  const doors = (key, max, n) => Array.from({ length: n }, () => tryDoor(key, max));
+  L.clearLimitsMemory();
+  const signup = doors('signup:203.0.113.70', 5, 6);
+  check(signup.slice(0, 5).every((c) => c === 200) && signup[5] === 429, 'normal use passes, the try after the limit is refused with 429 (sign-up: 5 per address)', signup);
+  check(tryDoor('signup:203.0.113.71', 5) === 200, 'another address is not touched');
+  L.clearLogin('signup:203.0.113.70');
+  check(tryDoor('signup:203.0.113.70', 5) === 200, 'cleared (a good password): the address passes again');
+  L.clearLimitsMemory();
+
+  if (process.env.REDIS_URL) {
+    step('Redis: every copy counts the same failures, a good password clears them everywhere');
+    const IORedis = require('ioredis');
+    const r = new IORedis(process.env.REDIS_URL);
+    const prefix = `pilotix:ll-test:${process.pid}:`;
+    try {
+      await L.shareLimits(process.env.REDIS_URL, prefix);
+      const ip = 'reset:192.0.2.40';
+      check(doors(ip, 10, 7).every((c) => c === 200), 'copy 1: 7 password resets from one address pass');
+      await sleep(80);
+      const keys = await r.keys(`${prefix}*`);
+      check(keys.length === 1 && (await r.get(keys[0])) === '7', 'one shared counter, 7 failures in it', keys);
+      check(keys.every((k) => !k.includes('192.0.2') && !k.includes('reset')), 'the key holds a fingerprint, never the address', keys);
+      const ttl = await r.pttl(keys[0]);
+      check(ttl > 0 && ttl <= 15 * 60_000, 'the key ends with its window (15 minutes)', ttl);
+      // another copy of the server = its own memory, the same Redis
+      L.clearLimitsMemory();
+      const first = tryDoor(ip, 10);
+      check(first === 200, 'copy 2: its first check never waits for Redis (decides on its own memory)');
+      await sleep(80);
+      check(L.failuresOf(ip) === 8, "copy 2 now counts copy 1's 7 failures and its own", L.failuresOf(ip));
+      check(doors(ip, 10, 3).join() === '200,200,429', 'copy 2: the 11th try in all is refused, as one server would');
+      // a good password on copy 2 clears the shared counter, even right after a failure (its late answer is ignored)
+      L.failedLogin('mail:x@example.dz');
+      L.clearLogin('mail:x@example.dz');
+      await sleep(80);
+      check(L.failuresOf('mail:x@example.dz') === 0, "a failure's late answer from Redis never undoes a good password");
+      check((await r.keys(`${prefix}*`)).length === 1, 'and its shared counter is gone (only the reset address left)');
+      // a restart without the 30 s snapshot: the shared counter still holds
+      await L.stopSharingLimits();
+      L.clearLimitsMemory();
+      await L.shareLimits(process.env.REDIS_URL, prefix);
+      L.checkLogin(ip, 999);
+      await sleep(80);
+      check(tryDoor(ip, 10) === 429, 'after a restart (an update) the address is still over its limit');
+      await L.stopSharingLimits();
+    } finally {
+      const left = await r.keys(`${prefix}*`);
+      if (left.length) await r.del(...left);
+      r.disconnect();
+      L.clearLimitsMemory();
+    }
+  } else {
+    console.log('(REDIS_URL not set: the shared part is checked in CI)');
+  }
+
+  step('Redis away or stalled: counted in memory, no try waits');
+  await L.shareLimits('redis://127.0.0.1:1', 'pilotix:ll-away:');
+  let t0 = Date.now();
+  const away = doors('code:192.0.2.50', 10, 11);
+  check(away.slice(0, 10).every((c) => c === 200) && away[10] === 429 && Date.now() - t0 < 200, 'Redis away: the limit still holds, in memory, at once', [away, Date.now() - t0]);
+  await L.stopSharingLimits();
+  L.clearLimitsMemory();
+  const net = await import('node:net');
+  let silent = false;
+  const fake = net.createServer((sock) =>
+    sock.on('data', (d) => {
+      if (silent) return;
+      for (const cmd of d.toString().split(/(?:^|\r\n)\*\d+\r\n/).filter(Boolean)) {
+        if (/^\$4\r\ninfo\r\n/i.test(cmd)) {
+          const body = '# Server\r\nredis_version:7.0.0\r\nloading:0\r\n';
+          sock.write(`$${Buffer.byteLength(body)}\r\n${body}\r\n`);
+        } else sock.write('+OK\r\n');
+      }
+    }),
+  );
+  await new Promise((res) => fake.listen(0, '127.0.0.1', res));
+  await L.shareLimits(`redis://127.0.0.1:${fake.address().port}`, 'pilotix:ll-stall:');
+  silent = true;
+  t0 = Date.now();
+  const stalled = doors('code:192.0.2.51', 10, 40);
+  check(stalled.filter((c) => c === 429).length === 30 && Date.now() - t0 < 200, 'Redis stalled: 10 pass, 30 refused, no try waits for it', [stalled.filter((c) => c === 429).length, Date.now() - t0]);
+  await sleep(L.SHARED_TIMEOUT_MS + 100);
+  check(L.failuresOf('code:192.0.2.51') === 10, 'its silence never changes the count');
+  await L.stopSharingLimits();
+  fake.close();
+  L.clearLimitsMemory();
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll rate-limit checks passed');
 process.exit(failed ? 1 : 0);
