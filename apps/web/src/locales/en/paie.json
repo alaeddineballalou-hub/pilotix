@@ -599,7 +599,7 @@
       },
       "ready": "Ready since {{d}}, not paid yet",
       "waiting": "Ready on {{d}}",
-      "open": "Not over: ready on {{d}}",
+      "open": "Running, ready on {{d}}",
       "acomptes": "Advances received this month: {{v}}"
     },
     "filter": {

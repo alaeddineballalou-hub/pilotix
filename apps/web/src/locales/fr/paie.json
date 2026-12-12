@@ -599,7 +599,7 @@
       },
       "ready": "Prête depuis le {{d}}, pas encore payée",
       "waiting": "Prête le {{d}}",
-      "open": "Pas finie : prête le {{d}}",
+      "open": "En cours, prête le {{d}}",
       "acomptes": "Acomptes reçus ce mois : {{v}}"
     },
     "filter": {

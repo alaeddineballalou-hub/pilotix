@@ -157,7 +157,18 @@ export function MySlip() {
         <>
           <div className="pp-chips pm-filter" role="group" aria-label={t('paie.slip.filter.label')}>
             {(['all', 'paid', 'unpaid'] as Filter[]).map((f) => (
-              <button key={f} type="button" className={filter === f ? 'on' : ''} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+              <button
+                key={f}
+                type="button"
+                className={filter === f ? 'on' : ''}
+                aria-pressed={filter === f}
+                onClick={() => {
+                  setFilter(f);
+                  // the month shown leaves the list: the first one of the list instead
+                  const list = d.months.filter((m) => inFilter(f, m.status));
+                  if (list.length && !list.some((m) => m.month === shown)) setMonth(list[0].month);
+                }}
+              >
                 {t(`paie.slip.filter.${f}`)} <span className="ltr">{count(f)}</span>
               </button>
             ))}
@@ -177,7 +188,8 @@ export function MySlip() {
           )}
         </>
       )}
-      <SlipView d={d} mine loading={q.isPlaceholderData} />
+      {/* (a new month: its orders list closed again) */}
+      <SlipView key={d.month} d={d} mine loading={q.isPlaceholderData} />
     </div>
   );
 }
@@ -206,7 +218,7 @@ function PayState({ pay }: { pay: MonthPay }) {
       </span>
       <ul>
         {pay.periods.map((p) => (
-          <li key={p.from} className={p.status}>
+          <li key={p.from} className={`${p.status}${p.answer === 'not_received' ? ' bad' : ''}`}>
             {line(p)}
           </li>
         ))}

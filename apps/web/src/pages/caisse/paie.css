@@ -272,11 +272,13 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
 .pm-months::-webkit-scrollbar { display: none; }
 .pm-slip.is-loading { opacity: .55; transition: opacity .15s; }
 /* whether the month is paid (the owner, 12 Dec 2026): a pill, then one line per pay period; the months' dots say the same */
-.pm-pay { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; margin: 10px 0 2px; padding: 10px 12px; border-radius: 14px; background: var(--sky-soft); }
+.pm-pay { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 10px 0 2px; padding: 10px 12px 12px; border-radius: 14px; background: var(--sky-soft); }
+.pm-pay > .pp-pill { background: var(--surface); }
 .pm-pay.ok { background: var(--c-ok-tint, #E3F5EA); }
 .pm-pay.warn { background: var(--c-warn-tint, #FFF2DA); }
-.pm-pay ul { flex: 1 1 14em; list-style: none; margin: 0; padding: 3px 0 0; display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; line-height: 1.4; color: var(--ink); }
+.pm-pay ul { align-self: stretch; list-style: none; margin: 0; padding: 0 2px; display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; line-height: 1.4; color: var(--ink); }
 .pm-pay li.acompte { color: var(--muted); }
+.pm-pay li.bad { color: var(--c-bad-ink, #B42318); font-weight: 600; }
 .pm-pay .pp-pill .bji { width: 14px; height: 14px; }
 .pm-dot { flex: none; display: inline-block; width: 8px; height: 8px; margin-inline-end: 7px; border-radius: 999px; background: var(--muted); vertical-align: 1px; }
 .pm-dot.ok { background: var(--c-ok-ink, #137A3B); }
