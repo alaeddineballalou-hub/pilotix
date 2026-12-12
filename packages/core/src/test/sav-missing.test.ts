@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
 import { loadParcels } from '../couriers/load';
+import { getSetting, setSetting } from '../settings';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -247,10 +248,8 @@ test('sav.orderInfo: the parts lists of the order’s products and the SAV price
   await db.query('UPDATE orders SET follow_agent_id = $2 WHERE id = $1', [orderId, me]);
   const info: any = await call('sav.orderInfo', suivi, { orderId });
   assert.deepEqual(info.parts[it.productId].map((p: any) => p.name), ['Guidon', 'Frein']);
-  const o = (await db.query('SELECT wilaya_id, is_stopdesk FROM orders WHERE id = $1', [orderId]))[0];
-  const fees: any = await call('admin.fees.get', admin, {});
-  const row = fees.savFees[String(o.wilaya_id)];
-  assert.equal(info.suggestedFee, row ? Number(o.is_stopdesk ? row.desk : row.home) : 0);
+  assert.equal(typeof info.suggestedFee, 'number');
+  assert.ok(['sav', 'product', 'basic', 'none'].includes(info.feeFrom), 'it says where the price comes from');
 });
 
 test('without the « Échange → dépôt » right (Utilisateurs › Rôles), the ticket is made and waits for someone who has it', async () => {
@@ -321,4 +320,50 @@ test('sent twice (double click, a retry, two agents on the same call): one ticke
   await db.query(`UPDATE orders SET follow_status = 'cancelled' WHERE id = $1`, [first.exchangeOrderId]);
   const again: any = await call('sav.create', admin, input);
   assert.ok(again.id !== first.id);
+});
+
+test('the delivery an SAV parcel asks: the SAV tariff when given, else the product’s price in Prix de livraison, else the basic one (the owner, 12 Dec 2026)', async () => {
+  // « SAV depend on the product in prix de livraison but if no price use basic »
+  const admin = await as(EMAILS.admin);
+  const orderId = await anOrder();
+  const it = await firstItem(admin, orderId);
+  const o = (await db.query('SELECT wilaya_id, is_stopdesk FROM orders WHERE id = $1', [orderId]))[0];
+  const w = String(o.wilaya_id);
+  const at = (home: number, desk: number) => (o.is_stopdesk ? desk : home);
+  const before = { client: await getSetting(db, 'clientFees'), basic: await getSetting(db, 'defaultFeeGrid'), sav: await getSetting(db, 'savFees') };
+  const grids = (await db.query('SELECT p.fee_grid AS p, v.fee_grid AS v FROM products p, product_variants v WHERE p.id = $1 AND v.id = $2', [it.productId, it.variantId]))[0];
+  const info = async () => {
+    const r: any = await call('sav.orderInfo', admin, { orderId });
+    return [r.suggestedFee, r.feeFrom];
+  };
+  try {
+    await setSetting(db, 'savFees', {} as any);
+    await setSetting(db, 'defaultFeeGrid', 'Base');
+    await setSetting(db, 'clientFees', { Base: { [w]: { home: 600, desk: 450 } }, Gros: { [w]: { home: 900, desk: 700 } }, Vide: {} } as any);
+    await db.query('UPDATE products SET fee_grid = NULL WHERE id = $1', [it.productId]);
+    await db.query('UPDATE product_variants SET fee_grid = NULL WHERE id = $1', [it.variantId]);
+    assert.deepEqual(await info(), [at(600, 450), 'basic'], 'a product without its own grid: the basic price');
+    await db.query('UPDATE products SET fee_grid = $2 WHERE id = $1', [it.productId, 'Gros']);
+    assert.deepEqual(await info(), [at(900, 700), 'product'], 'the product’s own price');
+    await db.query('UPDATE products SET fee_grid = $2 WHERE id = $1', [it.productId, 'Vide']);
+    assert.deepEqual(await info(), [at(600, 450), 'basic'], 'its grid has no price for this wilaya: the basic one');
+    await db.query('UPDATE product_variants SET fee_grid = $2 WHERE id = $1', [it.variantId, 'Gros']);
+    assert.deepEqual(await info(), [at(900, 700), 'product'], 'a size’s own grid before its product’s');
+    // a wilaya at 0 and 0 in the SAV tariff has none (SAV › Réglages counts it so)
+    await setSetting(db, 'savFees', { [w]: { home: 0, desk: 0 } } as any);
+    assert.deepEqual(await info(), [at(900, 700), 'product']);
+    await setSetting(db, 'savFees', { [w]: { home: 300, desk: 200 } } as any);
+    assert.deepEqual(await info(), [at(300, 200), 'sav'], 'an SAV tariff for the wilaya wins');
+    // the parcel made at once costs it (no price typed), and the ticket's exchange window says the same
+    const t: any = await call('sav.create', admin, { orderId, type: 'missing', details: 'guidon', missing: [{ itemId: it.id, parts: [{ name: 'Guidon', qty: 1 }] }] });
+    assert.equal(((await call('orders.get', admin, { id: t.exchangeOrderId })) as any).deliveryFee, at(300, 200));
+    const g: any = await call('sav.get', admin, { id: t.id });
+    assert.deepEqual([g.suggestedFee, g.feeFrom], [at(300, 200), 'sav']);
+  } finally {
+    await setSetting(db, 'clientFees', before.client);
+    await setSetting(db, 'defaultFeeGrid', before.basic);
+    await setSetting(db, 'savFees', before.sav);
+    await db.query('UPDATE products SET fee_grid = $2 WHERE id = $1', [it.productId, grids.p]);
+    await db.query('UPDATE product_variants SET fee_grid = $2 WHERE id = $1', [it.variantId, grids.v]);
+  }
 });

@@ -208,7 +208,7 @@ export function NewTicketModal({ onClose, onCreated }: { onClose: () => void; on
         <label className="field">
           <span className="lab">{t('sav.ex.fee')}</span>
           <input type="number" min={0} step={50} className="ltr" value={feeNow} onChange={(e) => setFee(Math.max(0, Number(e.target.value) || 0))} />
-          <small className="muted">{feeNow === tariff ? t('sav.ex.feeTariff') : t('sav.ex.feeChanged', { v: da(tariff) })}</small>
+          <small className="muted">{feeNow === tariff ? t(`sav.ex.feeFrom.${info.data?.feeFrom ?? 'sav'}`) : t('sav.ex.feeChanged', { v: da(tariff) })}</small>
         </label>
       )}
       <label className="field">

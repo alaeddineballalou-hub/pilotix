@@ -40,7 +40,7 @@ export function TicketModal({ id, onClose }: { id: number; onClose: () => void }
     );
   const { ticket: x, order, exchange, parts } = q.data;
   if (exch && order)
-    return <ExchangeModal ticketId={x.id} ticketRef={x.ref} ticketType={x.type} missing={x.missing} order={order} parts={parts} suggestedFee={q.data?.suggestedFee ?? 0} onBack={() => setExch(false)} onClose={onClose} />;
+    return <ExchangeModal ticketId={x.id} ticketRef={x.ref} ticketType={x.type} missing={x.missing} order={order} parts={parts} suggestedFee={q.data?.suggestedFee ?? 0} feeFrom={q.data?.feeFrom ?? 'sav'} onBack={() => setExch(false)} onClose={onClose} />;
 
   const openT = x.status === 'open' || x.status === 'progress';
   const st = status ?? x.status;
@@ -246,6 +246,7 @@ function ExchangeModal({
   order,
   parts,
   suggestedFee,
+  feeFrom,
   onBack,
   onClose,
 }: {
@@ -257,6 +258,8 @@ function ExchangeModal({
   order: Order;
   parts: Record<number, { name: string; max?: number }[]>;
   suggestedFee: number;
+  /** where suggestedFee comes from: the SAV tariff, the product's delivery price, the basic one (sav.get) */
+  feeFrom: string;
   onBack: () => void;
   onClose: () => void;
 }) {
@@ -267,7 +270,7 @@ function ExchangeModal({
   const [draft, setDraft] = useState<MissingDraft>(() => draftFrom(missing));
   const [showMissing, setShowMissing] = useState(false);
   const [lines, setLines] = useState<Record<number, LineState>>(() => Object.fromEntries(items.map((i) => [i.id, { on: items.length === 1, qty: i.qty, variantId: null }])));
-  // pre-filled from the SAV tariff (Management › Prix › Tickets SAV), can be changed here
+  // pre-filled (the SAV tariff, else the product's delivery price, else the basic one: savParcelFee), can be changed here
   const [fee, setFee] = useState(suggestedFee);
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
@@ -392,7 +395,7 @@ function ExchangeModal({
           <label className="field">
             <span className="lab">{t('sav.ex.fee')}</span>
             <input type="number" min={0} step={50} value={fee} className="ltr" onChange={(e) => setFee(Math.max(0, Number(e.target.value) || 0))} />
-            <small className="muted">{fee === suggestedFee ? t('sav.ex.feeTariff') : t('sav.ex.feeChanged', { v: da(suggestedFee) })}</small>
+            <small className="muted">{fee === suggestedFee ? t(`sav.ex.feeFrom.${feeFrom}`) : t('sav.ex.feeChanged', { v: da(suggestedFee) })}</small>
           </label>
           <label className="field">
             <span className="lab">{t('sav.ex.note')}</span>

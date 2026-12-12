@@ -156,7 +156,13 @@
     "submit": "Créer l’échange → dépôt",
     "done": "Échange {{ref}} envoyé au dépôt : À préparer",
     "feeTariff": "Prix SAV de la wilaya (modifiable)",
-    "feeChanged": "Prix SAV de la wilaya : {{v}}"
+    "feeChanged": "Prix proposé : {{v}}",
+    "feeFrom": {
+      "sav": "Prix SAV de la wilaya (modifiable)",
+      "product": "Prix de livraison du produit (modifiable)",
+      "basic": "Prix de livraison de base (modifiable)",
+      "none": "Pas de prix pour cette wilaya : écrivez-le"
+    }
   },
   "tag": "Ticket {{ref}}",
   "st": {
