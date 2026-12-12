@@ -7,7 +7,8 @@
 // number; and a customer who gave his number then went quiet (20 min) gets his order all the same, with that number and
 // the product he asked about, for the team to call (runAutoOrders). The same rules run on the server (Claude through ctx.server.dellal) and in
 // the browser preview (a small rule-based "demo brain" with the same tools, so the demo shows the whole flow).
-import { COMMUNE_LIST, CONF_TODO, DELLAL_LIMITS, META_AD_WINDOW_DAYS, normalizePhone, replyWindow, SalesChannel, staffWindow, UNSENT_BODY, WILAYAS } from '@pilotix/shared';
+import { COMMUNE_LIST, CONF_TODO, DELLAL_LIMITS, isWomanName, META_AD_WINDOW_DAYS, normalizePhone, replyWindow, SalesChannel, staffWindow, UNSENT_BODY, WILAYAS } from '@pilotix/shared';
+import { ALPHABET_SYSTEM, alphabetPrompt, ChatStyle, customerScript, foreignWords, greets, hasEmoji, isMetaCommentNote, numbersOf, scriptOf, styleNote, styleReply } from './chatstyle';
 import { z } from 'zod';
 import { checkPromo, onlyAsksCode, promoForConversation, promoOnMessage, promoPromptLine, PROMO_REASON } from './promo';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -54,9 +55,9 @@ export interface DellalSettings {
   allowDiscount: boolean;
   /** the first follow-up when the customer goes quiet, after N hours (0 = no follow-up at all) */
   followUpHours: number;
-  /** how many follow-ups inside Meta's window (1 to 3): the 1st after followUpHours, the 2nd about 9 hours after the
-   *  customer's last message, the 3rd just before the 24 hours end. A chat that came from a « send message » ad (7 days)
-   *  gets 2 more, on day 3 and day 6. */
+  /** how many follow-ups (1 or 2; a 3 saved before 12 Dec 2026 counts as 2): the 1st after followUpHours, the 2nd about 9
+   *  hours after the customer's last message. Never at night (FOLLOW_UP_QUIET: they wait for 9:00), never more after an
+   *  ad (the owner's report « Dellal: how she talks », 12 Dec 2026). */
   followUps: number;
   /** the customer gave his number, then went quiet for N minutes without an order: the order goes in by itself with his
    *  number and the product he asked about, the team calls him (0 = off; both versions) */
@@ -104,7 +105,7 @@ export const DEFAULT_DELLAL: DellalSettings = {
   model: 'claude-sonnet-5-5',
   allowDiscount: false,
   followUpHours: 3,
-  followUps: 3,
+  followUps: 2,
   autoOrderMinutes: 20,
   nightReplies: true,
   photos: true,
@@ -467,6 +468,8 @@ export async function outsideReply(ctx: Ctx, m: z.infer<typeof OutsideInput>): P
   if (!conv) return { skipped: 'Conversation inconnue de Pilotix' };
   const cid = num(conv.id);
   const via = m.via ?? 'webhook';
+  // Meta's own line on a chat opened from a comment (« You are responding to a user comment… »): not the team's words
+  if (isMetaCommentNote(m.text)) return { skipped: 'Note de Meta (commentaire)' };
   if (m.messageId && (await ctx.db.query(`SELECT 1 FROM conv_messages WHERE conversation_id = $1 AND external_id = $2`, [cid, m.messageId])).length) return { skipped: 'Déjà dans la conversation' };
   if (m.media && !m.appId && via === 'webhook') return { skipped: 'Photo sans application connue' };
   const sent = m.at ? Date.parse(m.at) : NaN;
@@ -642,24 +645,42 @@ export interface ProductInfo {
   linked: { product_id: number; name: string; price: number }[];
   /** the team wrote a sales guide for it (product_guide tool) */
   guide: boolean;
+  /** not found by its name: by the words of its sales guide, or by its price (ask the customer if it is the one) */
+  found_by?: 'guide' | 'prix';
 }
 
-/** Active products with their variants and what is really available (stock − promised to confirmed orders). */
+/**
+ * Active products with their variants and what is really available (stock − promised to confirmed orders). By the
+ * product's name; when no name has the words, by the words of its sales guide (where the team writes the names customers
+ * and ads use in Darija), then by a price of the query (« 2300 », seen in the ad or the post: owner's report, 12 Dec
+ * 2026: « مقعد تعليم الجلوس للصغار » at 2 300 DA is the « Pouf bébé ourson », and Dellal did not find it).
+ */
 export async function searchProducts(db: Db, query?: string | null, limit = 8): Promise<ProductInfo[]> {
   const words = strip(query ?? '')
     .split(/[^a-z0-9؀-ۿ]+/)
     .filter((w) => w.length >= 3);
   const prods = await db.query(`SELECT id, name, price, max_discount, photo, packs, linked, ${HAS_GUIDE('products')} AS has_guide FROM products WHERE active AND NOT is_service ORDER BY lower(name)`);
   const byId = new Map(prods.map((p: any) => [num(p.id), p]));
-  const scored = prods
-    .map((p: any) => {
-      const k = strip(p.name);
-      const score = words.length ? words.filter((w) => k.includes(w) || (w.length >= 4 && k.split(' ').some((x) => x.startsWith(w.slice(0, 4))))).length : 1;
-      return { p, score };
-    })
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
+  const hits = (k: string) => words.filter((w) => k.includes(w) || (w.length >= 4 && k.split(' ').some((x) => x.startsWith(w.slice(0, 4))))).length;
+  const best = (score: (p: any) => number) =>
+    prods
+      .map((p: any) => ({ p, score: score(p) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit);
+  let scored = best((p) => (words.length ? hits(strip(p.name)) : 1));
+  let foundBy: ProductInfo['found_by'];
+  const prices = [...String(query ?? '').matchAll(/\d[\d\s.]*\d|\d/g)].map((m) => Number(m[0].replace(/[\s.]/g, ''))).filter((n) => n >= 100);
+  if (!scored.length && words.length) {
+    const guides = new Map<number, string>((await db.query(`SELECT product_id, guide::text AS g FROM product_guides`)).map((r: any) => [num(r.product_id), strip(String(r.g ?? ''))]));
+    scored = best((p) => hits(guides.get(num(p.id)) ?? ''));
+    if (scored.length) foundBy = 'guide';
+  }
+  if (!scored.length && prices.length) {
+    const at = new Set((await db.query(`SELECT DISTINCT product_id FROM product_variants WHERE active AND price = ANY($1::numeric[])`, [prices])).map((r: any) => num(r.product_id)));
+    scored = best((p) => (prices.includes(num(p.price)) || at.has(num(p.id)) ? 1 : 0));
+    if (scored.length) foundBy = 'prix';
+  }
   if (!scored.length) return [];
   const ids = scored.map((x) => num(x.p.id));
   const vars = await db.query(
@@ -686,6 +707,7 @@ export async function searchProducts(db: Db, query?: string | null, limit = 8): 
     variants: vars
       .filter((v: any) => num(v.product_id) === num(p.id))
       .map((v: any) => ({ variant_id: num(v.id), title: v.title ?? '', price: v.price === null ? num(p.price) : num(v.price), available: Math.max(0, num(v.available)) })),
+    ...(foundBy ? { found_by: foundBy } : {}),
   }));
 }
 
@@ -709,8 +731,9 @@ async function customerSummary(db: Db, phone: string | null) {
 export const DELLAL_TOOLS = [
   {
     name: 'search_products',
-    description: 'Cherche des produits du catalogue (nom, prix, variantes avec la quantité disponible). Sans query : tout le catalogue actif.',
-    input_schema: { type: 'object', properties: { query: { type: 'string', description: 'mots du produit, ex. "vélo 16"' } } },
+    description:
+      'Cherche des produits du catalogue (nom, prix, variantes avec la quantité disponible). Sans query : tout le catalogue actif. Un produit trouvé par son guide de vente ou par son prix (found_by) n’est pas sûr : demande au client si c’est bien celui-là.',
+    input_schema: { type: 'object', properties: { query: { type: 'string', description: 'mots du produit, ex. "vélo 16" ; le nom donné par la pub ou la publication, ou son prix (ex. "2300") quand le nom ne donne rien' } } },
   },
   {
     name: 'delivery_fee',
@@ -1319,9 +1342,13 @@ async function systemPrompt(
   const own = [
     `Tu es ${s.name}, le vendeur de la boutique « ${shop.name} » en Algérie.`,
     `Ton : ${s.tone}`,
-    `Langues : ${s.languages}. Réponds toujours dans la langue et le style du client (darija en lettres latines si le client écrit ainsi).`,
+    `Langues : ${s.languages}. Réponds toujours dans la langue, l’écriture et le style du client : en lettres arabes s’il écrit en lettres arabes, en lettres latines (darija avec des chiffres, ou français) s’il écrit en lettres latines. Jamais un mot en lettres arabes dans une phrase en lettres latines, ni l’inverse.`,
     `Règles fixes :`,
     `- N'invente jamais un produit, un prix, une couleur, un stock ou un délai : utilise search_products et delivery_fee.`,
+    `- Texte simple : jamais de ** ni de listes à tirets (Messenger et Instagram les montrent tels quels).`,
+    `- Homme ou femme : prénom de femme → féminin ; prénom clairement d’homme, ou il le dit → masculin ; sinon pluriel ou formes neutres. Jamais « khouya/khti ».`,
+    `- Salue seulement au début de la conversation, ou si le client te salue : jamais « Salam » à chaque message. Un emoji de temps en temps, pas dans chaque message.`,
+    `- Mots du client à bien comprendre : « صاي » (sayi) = c’est bon, d’accord : il confirme ou il a fini (ni « صاية » ni « ساعة »).`,
     `- Ne vends jamais une variante dont la quantité disponible est 0 : propose une autre variante.`,
     s.allowDiscount ? `- Remise possible seulement si le client insiste, jamais au-dessus de max_discount du produit.` : `- Pas de remise : les prix sont fixes (packs quantité autorisés).`,
     `- Appelle handoff (puis préviens le client en une phrase) dans ces cas :\n${s.handoffTopics
@@ -1411,6 +1438,7 @@ export const DELLAL_PLAYBOOK = `MÉTHODE DE VENTE — marché algérien, paiemen
 - Écris les montants en chiffres avec un espace (13 300 DA).
 - Les wilayas arrivent souvent en numéro (16, 31, 19…) : utilise delivery_fee. Ne donne jamais un nombre de wilayas (« 58 wilayas » est dépassé) : dis « toutes les wilayas » ou vérifie avec delivery_fee.
 - Si le client vient d’une publicité (source de la conversation), il parle presque toujours du produit de la pub : commence par celui-là.
+- Le nom donné par une pub ou une publication (souvent en arabe ou en darija) ne donne rien dans search_products : cherche avec son prix (« 2300 ») avant de dire que tu ne le trouves pas, puis demande au client si c’est bien ce produit.
 - Message vocal ou photo que tu n’as pas pu lire (c’est écrit entre crochets), ou sticker : demande gentiment de l’écrire (« ma n9derch nesma3 le vocal, ktebli ghir 🙏 »).
 
 3. Conduire la vente, une étape à la fois
@@ -1834,6 +1862,16 @@ export async function runAgent(
         : '(Note système : le client n’a pas répondu. Envoie une seule relance courte, différente de tes relances d’avant, qui finit par une question simple.)',
     });
   if (!messages.length) return { reply: null, handoff: false, orderRef: null, demo: false, skipped: 'Aucun message' };
+  // already answered: the customer's newest words have Dellal's answer after them. Two messages a few seconds apart start
+  // two runs; the second would ask the AI to go on from its own answer, which it refuses (« assistant message prefill »,
+  // 4 times on 11 Dec 2026)
+  if (!opts.followUp && messages[messages.length - 1].role === 'assistant') return { reply: null, handoff: false, orderRef: null, demo: false, skipped: 'Déjà répondu' };
+  // how this answer must look (the customer's alphabet, man or woman, a greeting already given, emojis): told to the AI
+  // after the customer's words, then applied to the text itself before it leaves (chatstyle.ts). Not for the answers
+  // without AI (the demo's own sentences, which read a « Note système » as a follow-up)
+  const style = await chatStyleOf(ctx.db, conv, ctx.now());
+  const tail = messages[messages.length - 1];
+  if (useAi && tail.role === 'user' && typeof tail.content === 'string') tail.content += `\n${styleNote(style, conv.customerName)}`;
   // Pilot AI: the lesson book this chat uses (the same all chat long, recorded so its sales are measured), and the model:
   // Haiku for the simple messages, Sonnet for the hard moments (price fight, trust, anger, big order, asking for a person)
   let book: BookRef | null = null;
@@ -1907,6 +1945,29 @@ export async function runAgent(
       await addMessage(ctx.db, convId, { role: 'tool', body: `darija → ${p.darija.issues.map((i) => i.found).join(', ')} corrigé`, meta: { tool: 'darija', ...darija } });
     }
   }
+  // the customer's alphabet: an answer in the other one (or mixing both) is written again in his, prices and numbers kept
+  // (owner's report, 12 Dec 2026: 92 of 113 customers writing in Arabic letters got Latin letters back)
+  if (reply && useAi && (style.script === 'ar' || style.script === 'lat')) {
+    const got = scriptOf(reply);
+    if (got !== 'none' && got !== style.script) {
+      try {
+        const res = await complete({ model, system: ALPHABET_SYSTEM, messages: [{ role: 'user', content: alphabetPrompt(reply, style.script, style.lastSaid) }], tools: [], max_tokens: 1024 });
+        usage = { input_tokens: usage.input_tokens + num(res.usage?.input_tokens), output_tokens: usage.output_tokens + num(res.usage?.output_tokens) };
+        const t = res.content
+          .map((b) => (b.type === 'text' ? b.text : ''))
+          .join('')
+          .trim()
+          .replace(/^[«"]\s*|\s*[»"]$/g, '');
+        if (t && scriptOf(t) === style.script && numbersOf(t).join() === numbersOf(reply).join()) {
+          reply = t;
+          await addMessage(ctx.db, convId, { role: 'tool', body: `écriture → ${style.script === 'ar' ? 'lettres arabes' : 'lettres latines'}`, meta: { tool: 'alphabet', from: got, to: style.script } });
+        }
+      } catch {
+        /* the answer goes as it is */
+      }
+    }
+  }
+  if (reply && useAi) reply = styleReply(reply, style);
   const pilotMeta = book ? { pilot: { bookId: book.bookId, version: book.version, arm: book.arm, testId: book.testId, ...(opts.lab ? { lab: opts.lab } : {}) } } : {};
   // the photos go first (« ha tswira »), then the words that go with them
   if (outbox.length) {
@@ -1946,6 +2007,25 @@ export async function runAgent(
 }
 
 const rawConv = async (db: Db, id: number) => (await db.query('SELECT * FROM conversations WHERE id = $1', [id]))[0];
+
+/** What styleNote and styleReply need to know of this chat (chatstyle.ts), with the customer's newest words. */
+async function chatStyleOf(db: Db, conv: Conversation, now: number): Promise<ChatStyle & { lastSaid: string }> {
+  const rows = await db.query(`SELECT role, body, created_at FROM conv_messages WHERE conversation_id = $1 AND role IN ('customer', 'agent') ORDER BY created_at DESC, id DESC LIMIT 30`, [conv.id]);
+  const words = (r: any) => String(r.body ?? '');
+  const agent = rows.filter((r: any) => r.role === 'agent' && !words(r).startsWith('📷'));
+  const lastAgentAt = agent.length ? new Date(agent[0].created_at).getTime() : null;
+  const said = rows.filter((r: any) => r.role === 'customer');
+  // his words since her last message (all of them when she has not spoken yet)
+  const since = said.filter((r: any) => lastAgentAt === null || new Date(r.created_at).getTime() > lastAgentAt).map(words);
+  return {
+    script: customerScript(said.map(words).reverse()),
+    greeted: lastAgentAt !== null && now - lastAgentAt < 12 * 3_600_000,
+    customerGreets: since.some(greets),
+    recentEmoji: agent.slice(0, 3).some((r: any) => hasEmoji(words(r))),
+    woman: isWomanName(conv.customerName),
+    lastSaid: said.length ? words(said[0]) : '',
+  };
+}
 
 /**
  * Pilot AI › Test & lessons (control room): a Pilotix person talks to Dellal as a customer of this shop, with the lesson
@@ -1993,9 +2073,19 @@ export async function polishDarija(
   const usage = { input_tokens: 0, output_tokens: 0 };
   const found = checkDarija(reply, { customer, avoid });
   if (!found.length) return { text: reply, darija: null, usage };
+  // a word of the shop's list whose replacement is only in the other alphabet (« livraison » → « توصيل » in a sentence in
+  // Latin letters): kept as it is and never asked of the AI, which would mix the two alphabets (owner's report, 12 Dec 2026)
+  // (a word of the list with no word to use instead, « (ne pas utiliser) », is still rewritten)
+  const main = scriptOf(reply);
+  const otherAlphabet = (i: DarijaIssue) => {
+    if (i.dialect !== 'boutique' || !avoid.some((a) => `boutique:${a.term.toLowerCase()}` === i.id && a.use)) return false;
+    const ar = /[\u0600-\u06FF]/.test(i.use);
+    const la = /[A-Za-z\u00C0-\u00FF]/.test(i.use);
+    return (main === 'lat' && ar && !la) || (main === 'ar' && la && !ar);
+  };
   const spelling = found.filter((i) => i.dialect === 'orthographe');
-  const issues = found.filter((i) => i.dialect !== 'orthographe');
-  const serious = (t: string) => checkDarija(t, { customer, avoid }).filter((i) => i.dialect !== 'orthographe').length;
+  const issues = found.filter((i) => i.dialect !== 'orthographe' && !otherAlphabet(i));
+  const serious = (t: string) => checkDarija(t, { customer, avoid }).filter((i) => i.dialect !== 'orthographe' && !otherAlphabet(i)).length;
   let fixed = spelling.length ? fixDarija(reply, spelling, avoid) : reply;
   let rewritten = false;
   if (issues.length) {
@@ -2008,7 +2098,8 @@ export async function polishDarija(
         .join('')
         .trim()
         .replace(/^[«"]\s*|\s*[»"]$/g, '');
-      if (t && serious(t) < issues.length) {
+      // a rewrite that brings words of the other alphabet in is not taken
+      if (t && serious(t) < issues.length && foreignWords(t) <= foreignWords(fixed)) {
         fixed = t;
         rewritten = true;
       }
@@ -2018,6 +2109,8 @@ export async function polishDarija(
   }
   const left = checkDarija(fixed, { customer, avoid });
   if (left.length) fixed = fixDarija(fixed, left, avoid);
+  // nothing changed (only words kept in their own alphabet): nothing to report
+  if (fixed === reply && !rewritten) return { text: reply, darija: null, usage };
   return { text: fixed, darija: { issues: found, rewritten, left: checkDarija(fixed, { customer, avoid }) }, usage };
 }
 
@@ -2268,29 +2361,37 @@ async function demoBrain(ctx: Ctx, req: AiRequest, convId?: number): Promise<AiR
 }
 
 // ---------------------------------------------------------------- follow-ups
-/** Hours after the customer's last message before the 2nd, 3rd (inside the 24 hours), 4th and 5th (an ad's 7 days) follow-up. */
+/** Hours after the customer's last message before the 2nd follow-up (the 3rd to 5th are no longer sent: 12 Dec 2026). */
 export const FOLLOW_UP_AFTER_H = [9, 21, 72, 144];
+/** The most follow-ups a chat gets (the owner's report « Dellal: how she talks », 12 Dec 2026: 39 % of her messages were
+ *  follow-ups, 16 % of them answered). */
+export const FOLLOW_UP_MAX = 2;
+/** No follow-up from 22:00 to 9:00, Algeria time: 49 of 122 went out at night on 11 Dec, none was answered. They wait for
+ *  9:00 (inside Meta's window). Answers to a customer who writes at night are not follow-ups: they still go. */
+export const FOLLOW_UP_QUIET = { from: 22, to: 9 };
 /** Never two follow-ups closer than this, and none this close to the end of Meta's window. */
 const FOLLOW_UP_GAP_H = 2;
 const FOLLOW_UP_BEFORE_END_MIN = 60;
 
 /**
  * Follow-ups for conversations where Dellal spoke last and the customer went quiet, always inside Meta's window: the 1st
- * after the shop's hours of silence, the 2nd about 9 hours after the customer's last message, the 3rd just before the
- * 24 hours end (the shop chooses 1 to 3). A chat that came from a « send message » ad stays open 7 days: 2 more, on day 3
- * and day 6. They stop at the customer's answer, an order, or a person taking the chat. WhatsApp keeps its 24 hours.
+ * after the shop's hours of silence, the 2nd about 9 hours after the customer's last message (the shop chooses 1 or 2).
+ * Never at night: from 22:00 to 9:00 they wait. They stop at the customer's answer, an order, or a person taking the chat.
+ * A chat that came from a « send message » ad gets no more than the others (12 Dec 2026).
  */
-export async function runFollowUps(ctx: Ctx): Promise<{ sent: number }> {
+export async function runFollowUps(ctx: Ctx): Promise<{ sent: number; quiet?: boolean }> {
   const s = await dellalSettings(ctx.db);
   if (!s.enabled || !s.followUpHours) return { sent: 0 };
-  const max = Math.min(3, Math.max(1, Math.round(Number(s.followUps) || 1)));
+  const h = algeriaHour(ctx.now());
+  if (h >= FOLLOW_UP_QUIET.from || h < FOLLOW_UP_QUIET.to) return { sent: 0, quiet: true };
+  const max = Math.min(FOLLOW_UP_MAX, Math.max(1, Math.round(Number(s.followUps) || 1)));
   const rows = await ctx.db.query(
     `SELECT c.id, c.follow_ups, c.last_customer_at, c.ad_window_until, c.channel FROM conversations c
      WHERE c.mode = 'ai' AND c.channel <> 'test' AND c.order_id IS NULL AND c.last_customer_at IS NOT NULL
        -- inside the window, with an hour to spare: 24 hours after the last message, or the ad's 7 days (Messenger / Instagram)
        AND now() < GREATEST(c.last_customer_at + interval '24 hours',
              CASE WHEN c.channel IN ('messenger', 'instagram') THEN COALESCE(c.ad_window_until, c.last_customer_at) ELSE c.last_customer_at END) - make_interval(mins => $4)
-       AND c.follow_ups < $2 + CASE WHEN c.channel IN ('messenger', 'instagram') AND c.ad_window_until > c.last_customer_at + interval '24 hours' THEN 2 ELSE 0 END
+       AND c.follow_ups < $2
        AND CASE c.follow_ups
              WHEN 0 THEN c.last_message_at < now() - make_interval(hours => $1)
              WHEN 1 THEN c.last_customer_at < now() - make_interval(hours => $5)
@@ -2306,9 +2407,8 @@ export async function runFollowUps(ctx: Ctx): Promise<{ sent: number }> {
   );
   let sent = 0;
   for (const r of rows) {
-    // the last one this chat will get: the shop's last inside 24 hours, or the 5th of an ad chat
-    const ad = (r.channel === 'messenger' || r.channel === 'instagram') && r.ad_window_until && Date.parse(iso(r.ad_window_until)) > Date.parse(iso(r.last_customer_at)) + 24 * 3_600_000;
-    const last = num(r.follow_ups) + 1 >= max + (ad ? 2 : 0);
+    // the last one this chat will get
+    const last = num(r.follow_ups) + 1 >= max;
     const out = await runAgent(ctx, num(r.id), { followUp: true, lastFollowUp: last }).catch(() => null);
     if (out?.reply) sent++;
   }
@@ -2724,7 +2824,7 @@ const SettingsInput = z.object({
   model: z.enum(DELLAL_MODELS),
   allowDiscount: z.boolean(),
   followUpHours: z.number().int().min(0).max(22),
-  followUps: z.number().int().min(1).max(3).default(3),
+  followUps: z.number().int().min(1).max(3).default(2),
   autoOrderMinutes: z.number().int().min(0).max(240).default(20),
   nightReplies: z.boolean(),
   photos: z.boolean().default(true),

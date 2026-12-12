@@ -6,7 +6,7 @@ import { UNSENT_BODY } from '@pilotix/shared';
 import { catchUpMeta, chunks, historyMeta, missedMessages, ownMessages, OWN_SETTLE_MS, parseMetaAdIssues, parseMetaEchoes, parseMetaEdits, parseMetaReactions, parseMetaUnsends, parseMetaWebhook, runDellal, uniAccounts } from '../dellal-server';
 import { MIGRATIONS } from '../db';
 import { getRaw, setRaw } from '../modules/admin';
-import { findPlace, playbookFor } from '../modules/dellal';
+import { findPlace, playbookFor, polishDarija, searchProducts } from '../modules/dellal';
 import { checkDarija, fixDarija, parseAvoid } from '../modules/darija';
 import { getSetting, setSetting } from '../settings';
 import { EMAILS, setup } from './harness';
@@ -1426,11 +1426,16 @@ test('« human agent »: a person of the team answers for 7 days once Meta gave 
   }
 });
 
-test('follow-ups: up to 3 inside the 24 hours, 2 more in an ad’s 7 days, never after the window, none once the customer answers', async () => {
+test('follow-ups: 2 at most (an ad gives no more), never at night, never after the window, none once the customer answers', async () => {
   const sent: any[] = [];
   const admin = await as(EMAILS.admin, fakeServer([], sent));
+  // the follow-ups' clock: today at noon in Algeria (they wait from 22:00 to 9:00)
+  const noon = new Date();
+  noon.setUTCHours(11, 0, 0, 0);
+  const at12 = { ...admin, now: () => noon.getTime() };
   const g: any = await call('dellal.settings.get', admin, {});
-  assert.equal(g.settings.followUps, 3, '3 follow-ups by default');
+  assert.equal(g.settings.followUps, 2, '2 follow-ups by default');
+  // a shop that kept 3 from before: 2 all the same
   await call('dellal.settings.save', admin, { ...g.settings, enabled: true, followUpHours: 3, followUps: 3, secrets: { ai: 'sk-ant-test-followups' } });
   try {
     const r: any = await call('dellal.receive', admin, { channel: 'messenger', externalId: 'psid-fu', text: 'Salam, ch7al la poussette ?' });
@@ -1439,38 +1444,37 @@ test('follow-ups: up to 3 inside the 24 hours, 2 more in an ad’s 7 days, never
     const at = (customer: string, last: string) =>
       db.query(`UPDATE conversations SET last_customer_at = now() - $2::interval, last_message_at = now() - $3::interval WHERE id = $1`, [id, customer, last]);
     const count = async () => Number((await db.query(`SELECT follow_ups FROM conversations WHERE id = $1`, [id]))[0].follow_ups);
-    const run = async () => (await call('dellal.followUps', admin, {}), count());
+    const run = async (c: Ctx = at12) => (await call('dellal.followUps', c, {}), count());
     // 1 hour of silence: too early
     await at('1 hour', '1 hour');
     assert.equal(await run(), 0);
-    // the 1st after the shop's 3 hours
+    // after the shop's 3 hours, but at night: it waits for 9:00
     await at('4 hours', '4 hours');
-    assert.equal(await run(), 1);
+    const night: any = await call('dellal.followUps', { ...admin, now: () => noon.getTime() + 11.5 * 3_600_000 }, {}); // 23:30
+    assert.deepEqual(night, { sent: 0, quiet: true });
+    assert.equal(await run({ ...admin, now: () => noon.getTime() - 3.5 * 3_600_000 }), 0, '8:30: not yet'); // 08:30
+    assert.equal(await run({ ...admin, now: () => noon.getTime() - 2 * 3_600_000 }), 1, '10:00: it goes'); // 10:00
     // not again right away
     assert.equal(await run(), 1);
     // the 2nd about 9 hours after the customer's last message
     await at('10 hours', '6 hours');
     assert.equal(await run(), 2);
-    // the 3rd before the 24 hours end
+    // no 3rd, even before the 24 hours end
     await at('22 hours', '12 hours');
-    assert.equal(await run(), 3);
-    // no 4th in a chat that did not come from an ad, and nothing once the 24 hours are over
-    await at('22 hours 30 minutes', '3 hours');
-    assert.equal(await run(), 3);
+    assert.equal(await run(), 2);
+    // nothing once the 24 hours are over
     await db.query(`UPDATE conversations SET follow_ups = 0 WHERE id = $1`, [id]);
     await at('25 hours', '25 hours');
     assert.equal(await run(), 0);
-    // a chat that came from an ad: the 4th on day 3, the 5th on day 6, then no more
-    await db.query(`UPDATE conversations SET follow_ups = 3, ad_window_until = now() + interval '6 days' WHERE id = $1`, [id]);
-    await at('25 hours', '3 hours');
-    assert.equal(await run(), 3, 'day 2: not yet');
+    // a chat that came from an ad: its 2 inside the ad's days, then no more (no 3rd on day 3, no 4th on day 6)
+    await db.query(`UPDATE conversations SET ad_window_until = now() + interval '6 days' WHERE id = $1`, [id]);
+    assert.equal(await run(), 1);
+    await at('34 hours', '3 hours');
+    assert.equal(await run(), 2);
     await at('73 hours', '50 hours');
-    assert.equal(await run(), 4);
-    await db.query(`UPDATE conversations SET ad_window_until = now() + interval '20 hours' WHERE id = $1`, [id]);
+    assert.equal(await run(), 2);
     await at('145 hours', '70 hours');
-    assert.equal(await run(), 5);
-    await at('146 hours', '3 hours');
-    assert.equal(await run(), 5);
+    assert.equal(await run(), 2);
     // the shop chose 1 follow-up: one only
     await call('dellal.settings.save', admin, { ...g.settings, enabled: true, followUpHours: 3, followUps: 1, secrets: {} });
     await db.query(`UPDATE conversations SET follow_ups = 1, ad_window_until = NULL WHERE id = $1`, [id]);
@@ -1480,7 +1484,7 @@ test('follow-ups: up to 3 inside the 24 hours, 2 more in an ad’s 7 days, never
     await call('dellal.receive', admin, { channel: 'messenger', externalId: 'psid-fu', text: 'wah mazal' });
     assert.equal(await count(), 0);
   } finally {
-    await db.query(`UPDATE settings SET value = value || '{"enabled":false,"followUps":3}'::jsonb WHERE key = 'dellal'`);
+    await db.query(`UPDATE settings SET value = value || '{"enabled":false,"followUps":2}'::jsonb WHERE key = 'dellal'`);
     await db.query(`DELETE FROM settings WHERE key = 'secret_dellal_ai_key'`);
   }
 });
@@ -1980,5 +1984,172 @@ test('database step 158: the old messages brought into Instagram chats leave (Me
     await setRaw(db, 'dellal', keep);
     if (keepToken === null) await db.query(`DELETE FROM settings WHERE key = 'secret_dellal_page_token'`);
     else await setRaw(db, 'secret_dellal_page_token', keepToken);
+  }
+});
+
+test('darija fix: one alphabet per message (a shop’s word only in the other alphabet is kept, the rule’s own form is used), never the same word twice', () => {
+  // owner's report « Dellal: how she talks », 12 Dec 2026: « Pour le توصيل à Tébessa », « كاين كاين »
+  const avoid = parseAvoid('livraison → التوصيل');
+  const lat = 'Pour la livraison à Tébessa c’est 800 DA';
+  assert.deepEqual(checkDarija(lat, { avoid }).map((i) => i.id), ['boutique:livraison']);
+  assert.equal(fixDarija(lat, checkDarija(lat, { avoid }), avoid), lat, 'no Arabic word inside a Latin message');
+  const ar = 'الكرسي بـ 8900 دج، و livraison لولاية تبسة بـ 800 دج، نبعثولك اليوم';
+  assert.equal(fixDarija(ar, checkDarija(ar, { avoid }), avoid), 'الكرسي بـ 8900 دج، و التوصيل لولاية تبسة بـ 800 دج، نبعثولك اليوم', 'in an Arabic message the shop’s word goes in');
+  // a rule with both forms: the message's own
+  const mixed = 'Rani nab3atlek la photo دابا, tchoufha w goulili';
+  assert.equal(fixDarija(mixed, checkDarija(mixed)), 'Rani nab3atlek la photo drok, tchoufha w goulili');
+  // the word the rule gives is already just before: not written twice
+  assert.equal(fixDarija('kayen famma le gris', checkDarija('kayen famma le gris')), 'kayen le gris');
+  assert.equal(fixDarija('كاين فمّا الرمادي', checkDarija('كاين فمّا الرمادي')), 'كاين الرمادي');
+});
+
+test('darija corrector: a shop’s word only in the other alphabet is not sent to the AI; a rewrite that mixes the alphabets is not taken', async () => {
+  const avoid = parseAvoid('livraison → التوصيل');
+  const asked: string[] = [];
+  const ai =
+    (text: string): any =>
+    async (req: any) => (asked.push(String(req.messages[0].content)), { content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } });
+  const lat = 'Pour la livraison à Tébessa c’est 800 DA';
+  const kept = await polishDarija(ai('Pour le التوصيل à Tébessa c’est 800 DA'), 'm', lat, { customer: '', avoid });
+  assert.equal(asked.length, 0, 'the AI is not asked');
+  assert.deepEqual([kept.text, kept.darija], [lat, null], 'nothing changed, nothing to report');
+  // the AI wrote « دروك » in a Latin message: its rewrite is left, the safe fix in Latin letters goes
+  const safe = await polishDarija(ai('D’accord, دروك nab3atlek la photo'), 'm', 'Wakha, daba nab3atlek la photo', { customer: '', avoid: [] });
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /N’ajoute jamais un mot en lettres arabes dans une phrase en lettres latines/);
+  assert.equal(safe.text, 'd’accord, drok nab3atlek la photo');
+  assert.equal(safe.darija?.rewritten, false);
+  // a rewrite in the message's own letters is taken
+  const good = await polishDarija(ai('Saha, drok nab3atlek la photo'), 'm', 'Wakha, daba nab3atlek la photo', { customer: '', avoid: [] });
+  assert.deepEqual([good.text, good.darija?.rewritten], ['Saha, drok nab3atlek la photo', true]);
+});
+
+test('two messages seconds apart: the second run finds her answer after them and asks the AI nothing (no « prefill » refusal, 4 times on 11 Dec 2026)', async () => {
+  const admin = await as(EMAILS.admin);
+  const g: any = await call('dellal.settings.get', admin, {});
+  await call('dellal.settings.save', admin, { ...g.settings, enabled: true, secrets: { ai: 'sk-ant-test-1234567890' } });
+  const sent: any[] = [];
+  const actions: string[] = [];
+  const server = fakeServer([], sent);
+  const base = server.dellal!;
+  server.dellal = async (action, args, ctx) => (
+    actions.push(action),
+    action === 'send' || action === 'ping' ? base(action, args, ctx) : { content: [{ type: 'text', text: 'Mar7ba bikom, la poussette b 12 900 DA. Wach men couleur t7abou ?' }], stop_reason: 'end_turn' }
+  );
+  const sys = await as(EMAILS.admin, server);
+  try {
+    const who = { channel: 'messenger' as const, externalId: 'psid-twice' };
+    const r: any = await call('dellal.receive', sys, { ...who, text: 'Salam', messageId: 'tw_1' });
+    await call('dellal.receive', sys, { ...who, text: 'ch7al la poussette ?', messageId: 'tw_2' });
+    const first: any = await call('dellal.answer', sys, { id: r.conversationId });
+    assert.ok(first.reply);
+    const before = actions.filter((a) => a !== 'send').length;
+    const second: any = await call('dellal.answer', sys, { id: r.conversationId });
+    assert.deepEqual([second.reply, second.skipped], [null, 'Déjà répondu']);
+    assert.equal(actions.filter((a) => a !== 'send').length, before, 'the AI is not asked again');
+    assert.equal(sent.length, 1, 'one answer for the customer');
+    // the customer writes again: she answers
+    await call('dellal.receive', sys, { ...who, text: 'gris', messageId: 'tw_3' });
+    assert.ok(((await call('dellal.answer', sys, { id: r.conversationId })) as any).reply);
+    assert.equal(sent.length, 2);
+  } finally {
+    await db.query(`UPDATE settings SET value = value || '{"enabled":false}'::jsonb WHERE key = 'dellal'`);
+  }
+});
+
+test('her answer: plain text, no « khouya/khti », a greeting once, few emojis, and the customer’s alphabet (written again when the AI used the other one)', async () => {
+  const admin = await as(EMAILS.admin);
+  const g: any = await call('dellal.settings.get', admin, {});
+  await call('dellal.settings.save', admin, { ...g.settings, enabled: true, secrets: { ai: 'sk-ant-test-1234567890' } });
+  const sent: any[] = [];
+  const seen: any[] = [];
+  const server = fakeServer(
+    [
+      (req: any) => (seen.push(req), { content: [{ type: 'text', text: 'Wa 3likoum salam khouya/khti 😊 **La poussette** b 12 900 DA ✅\n- Livraison 48 wilayas' }], stop_reason: 'end_turn' }),
+      (req: any) => (seen.push(req), { content: [{ type: 'text', text: 'Salam 😊 Ih kayna f l gris, b 12 900 DA. Mnin ntouma ?' }], stop_reason: 'end_turn' }),
+      // the alphabet rewrite: same numbers, Arabic letters
+      (req: any) => (seen.push(req), { content: [{ type: 'text', text: 'إيه كاينة في الرمادي، بـ 12 900 DA. منين نتوما؟' }], stop_reason: 'end_turn' }),
+    ],
+    sent,
+  );
+  const sys = await as(EMAILS.admin, server);
+  try {
+    const who = { channel: 'messenger' as const, externalId: 'psid-style' };
+    const r: any = await call('dellal.receive', sys, { ...who, text: 'Salam, ch7al la poussette ?', messageId: 'st_1' });
+    await call('dellal.answer', sys, { id: r.conversationId });
+    assert.match(String(seen[0].messages.at(-1).content), /Note système : Le client écrit en lettres latines/);
+    assert.equal(sent.at(-1).text, 'Wa 3likoum salam 😊 La poussette b 12 900 DA\nLivraison 48 wilayas', 'her first message: the greeting stays, one emoji');
+    // he now writes in Arabic letters, without a greeting: no « Salam » again, no emoji (she just used one), his letters
+    await call('dellal.receive', sys, { ...who, text: 'كاين الرمادي؟', messageId: 'st_2' });
+    await call('dellal.receive', sys, { ...who, text: 'واش كاين في الرمادي؟', messageId: 'st_3' });
+    await call('dellal.receive', sys, { ...who, text: 'نحب الرمادي', messageId: 'st_4' });
+    await call('dellal.answer', sys, { id: r.conversationId });
+    assert.match(String(seen[1].messages.at(-1).content), /lettres arabes/);
+    assert.match(String(seen[1].messages.at(-1).content), /déjà salué/);
+    assert.match(String(seen[2].messages[0].content), /Réécris ce message en lettres arabes/);
+    assert.equal(sent.at(-1).text, 'إيه كاينة في الرمادي، بـ 12 900 DA. منين نتوما؟');
+    const tools = await db.query(`SELECT body FROM conv_messages WHERE conversation_id = $1 AND role = 'tool' AND meta->>'tool' = 'alphabet'`, [r.conversationId]);
+    assert.deepEqual(tools.map((t: any) => t.body), ['écriture → lettres arabes']);
+  } finally {
+    await db.query(`UPDATE settings SET value = value || '{"enabled":false}'::jsonb WHERE key = 'dellal'`);
+  }
+});
+
+test('Meta’s own line on a chat opened from a comment (« You are responding to a user comment… ») is no reply of the team; database step 159 takes the old ones out', async () => {
+  const sys = await as(EMAILS.admin, fakeServer([], []));
+  const note = 'You are responding to a user comment to a post on your Page. View comment. (https://www.facebook.com/61566_1234?comment_id=5678)';
+  const who = { channel: 'messenger' as const, externalId: 'psid-cmnote' };
+  const r: any = await call('dellal.receive', sys, { ...who, text: 'Salam, ch7al ?', messageId: 'cn_1' });
+  assert.deepEqual(await call('dellal.outside', sys, { ...who, messageId: 'note1', appId: '263902037430900', text: note }), { skipped: 'Note de Meta (commentaire)' });
+  assert.equal((await db.query('SELECT mode FROM conversations WHERE id = $1', [r.conversationId]))[0].mode, 'ai', 'Dellal is not stopped');
+  assert.equal((await db.query(`SELECT count(*)::int AS n FROM conv_messages WHERE conversation_id = $1 AND role = 'staff'`, [r.conversationId]))[0].n, 0);
+
+  const step = MIGRATIONS.find(([name]) => name === '159_meta_comment_notes')?.[1];
+  assert.ok(step, 'the step is in the list');
+  const chat = async (ext: string, last: string, preview: string) =>
+    Number((await db.query(`INSERT INTO conversations (channel, external_id, customer_name, mode, last_message_at, last_preview) VALUES ('messenger', $1, 'Client', 'ai', $2::timestamptz, $3) RETURNING id`, [ext, last, preview]))[0].id);
+  const add = (conv: number, role: string, body: string, at: string, meta: object = {}) =>
+    db.query(`INSERT INTO conv_messages (conversation_id, role, body, meta, created_at) VALUES ($1, $2, $3, $4::jsonb, $5::timestamptz)`, [conv, role, body, JSON.stringify(meta), at]);
+  // the note was the chat's last message: the customer's comes back in the list
+  const a = await chat('psid-159-a', '2026-12-11T10:00:05Z', note.slice(0, 140));
+  await add(a, 'customer', 'Salam, ch7al ?', '2026-12-11T10:00:00Z');
+  await add(a, 'staff', note, '2026-12-11T10:00:05Z', { outside: { from: 'facebook', auto: true } });
+  // an old one (read again from Meta) in a chat that went on; a real reply that speaks of a comment stays
+  const b = await chat('psid-159-b', '2026-12-11T12:00:00Z', 'Rahi b 2 300 DA');
+  await add(b, 'customer', 'Salam', '2026-12-11T10:00:00Z');
+  await add(b, 'staff', note, '2026-12-11T10:00:01Z', { outside: { from: 'facebook', history: true } });
+  await add(b, 'staff', 'Merci pour votre commentaire, on vous appelle', '2026-12-11T11:00:00Z', { outside: { from: 'facebook' } });
+  await add(b, 'agent', 'Rahi b 2 300 DA', '2026-12-11T12:00:00Z');
+
+  await pg.exec(step!);
+  await pg.exec(step!);
+
+  const words = async (conv: number) => (await db.query(`SELECT role, body FROM conv_messages WHERE conversation_id = $1 ORDER BY created_at, id`, [conv])).map((x: any) => `${x.role}: ${x.body}`);
+  assert.deepEqual(await words(a), ['customer: Salam, ch7al ?']);
+  assert.deepEqual(await words(b), ['customer: Salam', 'staff: Merci pour votre commentaire, on vous appelle', 'agent: Rahi b 2 300 DA']);
+  const last = async (id: number) => {
+    const x = (await db.query(`SELECT last_message_at, last_preview, mode FROM conversations WHERE id = $1`, [id]))[0];
+    return [new Date(x.last_message_at).toISOString(), x.last_preview, x.mode];
+  };
+  assert.deepEqual(await last(a), ['2026-12-11T10:00:00.000Z', 'Salam, ch7al ?', 'ai']);
+  assert.deepEqual(await last(b), ['2026-12-11T12:00:00.000Z', 'Rahi b 2 300 DA', 'ai']);
+});
+
+test('product search: by its name; else by the words of its sales guide (the Darija names the team writes there), else by a price of the query; such a find is marked', async () => {
+  // owner's report, 12 Dec 2026: the ad « مقعد تعليم الجلوس للصغار » at 2 300 DA sells the « Pouf bébé ourson »
+  const pid = Number((await db.query(`INSERT INTO products (name, sku, price) VALUES ('Pouf bébé ourson', 'PBO-T1', 2317) RETURNING id`))[0].id);
+  await db.query(`INSERT INTO product_variants (product_id, title, sku) VALUES ($1, 'Rose', 'PBO-T1-R')`, [pid]);
+  try {
+    const byName = await searchProducts(db, 'pouf ourson');
+    assert.equal(byName[0].product_id, pid);
+    assert.equal(byName[0].found_by, undefined, 'found by its name: nothing more to say');
+    assert.deepEqual(await searchProducts(db, 'مقعد تعليم الجلوس للصغار'), [], 'the ad’s name alone: nothing');
+    const byPrice = await searchProducts(db, 'مقعد تعليم الجلوس 2 317 DA');
+    assert.deepEqual(byPrice.map((p) => [p.product_id, p.found_by]), [[pid, 'prix']]);
+    await db.query(`INSERT INTO product_guides (product_id, guide) VALUES ($1, $2::jsonb)`, [pid, JSON.stringify({ brief: 'مقعد تعليم الجلوس للصغار, en peluche.' })]);
+    const byGuide = await searchProducts(db, 'مقعد تعليم الجلوس للصغار');
+    assert.deepEqual(byGuide.map((p) => [p.product_id, p.found_by]), [[pid, 'guide']]);
+  } finally {
+    await db.query(`DELETE FROM products WHERE id = $1`, [pid]);
   }
 });

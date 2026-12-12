@@ -628,8 +628,8 @@ function SettingsForm({ data }: { data: NonNullable<ReturnType<typeof useRpc<'de
           </Field>
           {f.followUpHours > 0 && (
             <Field label={t('messages.settings.followUps')} hint={t('messages.settings.followUpsHint')}>
-              <select value={f.followUps ?? 3} onChange={(e) => set('followUps', Number(e.target.value))}>
-                {[1, 2, 3].map((k) => (
+              <select value={Math.min(f.followUps ?? 2, 2)} onChange={(e) => set('followUps', Number(e.target.value))}>
+                {[1, 2].map((k) => (
                   <option key={k} value={k}>
                     {t(`messages.settings.followUps${k}`)}
                   </option>

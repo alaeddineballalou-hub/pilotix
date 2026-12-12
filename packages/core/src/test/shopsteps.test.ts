@@ -174,6 +174,7 @@ const DONE: [string, string][] = [
   ['156_whatsapp_ad_click', 'aa872d3c174e'],
   ['157_call_recordings', '0b0004562c12'],
   ['158_instagram_history_cleanup', '5e6109d03677'],
+  ['159_meta_comment_notes', '6a905d40e29c'],
 ];
 
 test('the old shop steps never change: a change to the shops’ tables is a new step at the end', () => {
