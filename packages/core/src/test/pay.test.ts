@@ -3,7 +3,7 @@
 // the agent's « Reçu » / « Pas encore reçu » (the owners see the second at once).
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
-import { DEFAULT_MANAGEMENT_PLAN, payIsOn, payPeriodAt, payPeriods, payTasksOf } from '@pilotix/shared';
+import { DEFAULT_MANAGEMENT_PLAN, payIsOn, payNextReady, payPeriodAt, payPeriods, payReadyAt, payTasksOf } from '@pilotix/shared';
 import { call, Ctx, Db } from '../index';
 import { PAY_CARRY_OVER } from '../migrations/098_pay';
 import { payOrderShape, planFee, upsellPay } from '../modules/pay';
@@ -28,7 +28,16 @@ test('pay days: every 15 days, every month, every week, chosen days — periods 
   assert.equal(payPeriodAt(half, at('2026-11-15T22:30:00Z')).to, at('2026-11-15T23:00:00Z'));
   assert.equal(payPeriodAt(half, at('2026-11-15T23:00:00Z')).from, at('2026-11-15T23:00:00Z'));
   assert.equal(payPeriodAt(half, at('2026-11-20T10:00:00Z')).to, at('2026-11-30T23:00:00Z'));
-  assert.deepEqual(payPeriodAt({ every: 'month', day: 5 }, at('2026-11-03T10:00:00Z')), { from: at('2026-10-04T23:00:00Z'), to: at('2026-11-04T23:00:00Z') });
+  // every month: the month itself, ready on its day of the month after (the owner, 12 Dec 2026: « on the 8th whats ready
+  // is last month the 1 - 7 does not count its not ready »)
+  const month5 = { every: 'month' as const, day: 5 };
+  const nov = payPeriodAt(month5, at('2026-11-03T10:00:00Z'));
+  assert.deepEqual(nov, { from: at('2026-10-31T23:00:00Z'), to: at('2026-11-30T23:00:00Z') });
+  assert.equal(payReadyAt(month5, nov), at('2026-12-04T23:00:00Z'), 'November is ready on 5 December at 00:00');
+  assert.equal(payReadyAt({ every: 'month', day: 1 }, nov), nov.to, 'on the 1st: ready when the month ends, as before');
+  assert.equal(payReadyAt(half, payPeriodAt(half, at('2026-11-08T12:00:00Z'))), at('2026-11-15T23:00:00Z'), 'every 15 days: at the period end');
+  assert.equal(payNextReady(month5, at('2026-12-03T10:00:00Z')), at('2026-12-04T23:00:00Z'), 'on 3 Dec the next pay ready is November, on the 5th');
+  assert.equal(payNextReady(month5, at('2026-12-06T10:00:00Z')), at('2027-01-04T23:00:00Z'), 'on 6 Dec it is December, on 5 January');
   // every Saturday (6): Sunday 8 November → from Saturday 7 at 00:00, 7 days
   assert.deepEqual(payPeriodAt({ every: 'week', weekday: 6 }, at('2026-11-08T12:00:00Z')), { from: at('2026-11-06T23:00:00Z'), to: at('2026-11-13T23:00:00Z') });
   assert.equal(payPeriodAt({ every: 'days', days: [20, 5, 5] }, at('2026-11-08T12:00:00Z')).to, at('2026-11-19T23:00:00Z'));

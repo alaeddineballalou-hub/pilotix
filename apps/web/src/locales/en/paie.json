@@ -13,6 +13,12 @@
   "readySince": "ready since {{d}}",
   "readyNone": "Nothing is waiting to be paid",
   "readyWait": "Ready since {{d}}: your manager will pay you",
+  "owedSubDue": "{{due}} ready on {{d}} + {{open}} of your current pay (after your advances)",
+  "owedSubAll": "{{ready}} ready to pay + {{due}} on {{d}} + {{open}} so far",
+  "dueTitle": "Ready on {{d}}",
+  "dueSub": "not ready yet",
+  "dueMore": "+ {{v}} on {{d}}",
+  "dueWait": "Ready on {{d}}: your manager pays you from that day",
   "earned": "Earned · {{period}}",
   "earnedSub_one": "{{count}} paid order · {{upsells}} extra item(s)",
   "earnedSub_other": "{{count}} paid orders · {{upsells}} extra item(s)",
@@ -114,7 +120,7 @@
     "calendar": {
       "week": "Paid every week, on {{day}}.",
       "half": "Paid every 15 days: on the 1st and the 16th.",
-      "month": "Paid every month, on day {{day}}.",
+      "month": "Each month's pay (1st to last day), ready on day {{day}} of the next month.",
       "days": "Paid on day {{days}} of the month."
     },
     "acompteRule": "Advance: up to {{v}} a month, from day {{day}} of the month.",
@@ -193,7 +199,8 @@
       "waiting": "Payments to confirm",
       "waitingSub": "the person must say “Received”",
       "open": "Current pay",
-      "openSub": "earned since the period started"
+      "openSub": "earned since the period started",
+      "dueSub": "+ {{v}} ready on {{d}}"
     },
     "empty": "Nobody to pay here: add agents in Users.",
     "col": {
@@ -207,6 +214,7 @@
     "missing": "No plan · {{task}}",
     "change": "Change",
     "since": "since {{d}}",
+    "dueOn": "ready on {{d}}",
     "payBtn": "Pay {{v}}",
     "payShort": "Pay",
     "nothingReady": "Nothing to pay",
@@ -275,7 +283,8 @@
       "month": "Every month",
       "days": "Days I choose",
       "weekday": "Day of the week",
-      "day": "Day of the month",
+      "day": "The day a month's pay is ready",
+      "dayHelp": "Each pay counts the 1st to the last day of the month. It is ready on day {{day}} of the next month.",
       "daysPick": "Days of the month",
       "next": "Next pay ready: {{d}}",
       "acompte": "Advances",

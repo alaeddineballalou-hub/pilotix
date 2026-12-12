@@ -180,6 +180,8 @@ html[data-theme="dark"] .pp-confirm:not(.bad) { background: #2E2615; box-shadow:
 .pb-who .pp-link { font-size: 15px; }
 .pb-who small, .pb-ready small, .pb-req small { font-size: 13px; color: var(--muted); }
 .pb-ready b, .pb-req b { font-size: 16px; font-variant-numeric: tabular-nums; }
+/* the month waiting for its pay day (« prête le 8 »): its money, not payable yet */
+.pb-ready b.muted { color: var(--muted); }
 .pb-plans { flex-direction: row !important; flex-wrap: wrap; align-items: center; gap: 6px !important; }
 .pb-btns { display: flex; gap: 6px; flex-wrap: wrap; }
 .pb-ph { display: none; }

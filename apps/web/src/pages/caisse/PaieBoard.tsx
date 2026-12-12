@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
-import { CAISSE_LIMITS, payPeriodAt, type PayCalendar } from '@pilotix/shared';
+import { CAISSE_LIMITS, payNextReady, payPeriodAt, payReadyAt, type PayCalendar } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { da, daKeep, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
@@ -30,12 +30,13 @@ type PayFor = { kind: 'pay'; person: Person } | { kind: 'acompte'; person: Perso
  */
 const offJob = (p: Person) => p.plans.filter((x) => !p.allowed.includes(x.task));
 
-/** « Salaire fixe »: a whole month, in the pay that holds the 1st of the month (pay.ts › payRows), written on the board. */
+/** « Salaire fixe »: a whole month, in the pay that holds the 1st of the month (pay.ts › payRows), written on the board
+ *  with the day that pay is ready (a monthly pay: its day of the month after). */
 function salaryRule(b: Board, lang: string): { month: string; d: string } | null {
   if (b.calendar.every === 'days' && !b.calendar.days.length) return null;
   const first = algiersDayStart(`${algiersDay(Date.parse(b.now)).slice(0, 8)}01`);
   const month = new Intl.DateTimeFormat(lang, { month: 'long', timeZone: 'Africa/Algiers' }).format(first);
-  return { month, d: payDay(new Date(payPeriodAt(b.calendar, first).to).toISOString()) };
+  return { month, d: payDay(new Date(payReadyAt(b.calendar, payPeriodAt(b.calendar, first))).toISOString()) };
 }
 
 export function PaieBoard() {
@@ -61,6 +62,10 @@ export function PaieBoard() {
   const gone = b.people.filter((p) => !!p.off && inFilter(f, teamOf, p.id));
   const filtered = people.length !== team.length;
   const ready = people.reduce((s, p) => s + Math.max(0, p.ready.total), 0);
+  // the month just over, waiting for its pay day (« prête le 8 »): never paid before it (the owner, 12 Dec 2026)
+  const dueOf = (p: Person) => (p.due && p.due.net > 0 ? p.due : null);
+  const dueTotal = people.reduce((s, p) => s + (dueOf(p)?.net ?? 0), 0);
+  const dueDay = people.map(dueOf).find((x) => x)?.readyAt ?? null;
   const asks = people.filter((p) => p.request);
   const waiting = people.reduce((s, p) => s + p.waiting.filter((w) => w.status === 'paid').length, 0);
   const running = people.reduce((s, p) => s + p.open.earned, 0);
@@ -74,11 +79,18 @@ export function PaieBoard() {
         <>
           <b className="ltr">{da(p.ready.total)}</b>
           <small>
-            {period(p.ready.periods[0].from, p.ready.periods[p.ready.periods.length - 1].to)} · {t('paie.board.since', { d: shortDay(p.ready.periods[p.ready.periods.length - 1].to) })}
+            {period(p.ready.periods[0].from, p.ready.periods[p.ready.periods.length - 1].to)} · {t('paie.board.since', { d: shortDay(p.ready.periods[p.ready.periods.length - 1].readyAt) })}
           </small>
           <button type="button" className="btn primary small" onClick={() => setPayFor({ kind: 'pay', person: p })}>
             {t('paie.board.payBtn', { v: da(p.ready.total) })}
           </button>
+        </>
+      ) : dueOf(p) ? (
+        <>
+          <b className="ltr muted">{da(dueOf(p)!.net)}</b>
+          <small>
+            {period(dueOf(p)!.from, dueOf(p)!.to)} · {t('paie.board.dueOn', { d: shortDay(dueOf(p)!.readyAt) })}
+          </small>
         </>
       ) : (
         <span className="pp-muted">{t('paie.board.nothingReady')}</span>
@@ -187,7 +199,10 @@ export function PaieBoard() {
         <div className="pp-cell lead">
           <span>{t('paie.board.kpi.ready')}</span>
           <b className="ltr">{da(ready)}</b>
-          <small>{t('paie.board.kpi.readySub', { count: people.filter((p) => p.ready.total > 0).length })}</small>
+          <small>
+            {t('paie.board.kpi.readySub', { count: people.filter((p) => p.ready.total > 0).length })}
+            {dueTotal > 0 && dueDay ? ` · ${t('paie.board.kpi.dueSub', { v: da(dueTotal), d: shortDay(dueDay) })}` : ''}
+          </small>
         </div>
         <div className="pp-cell">
           <span>{t('paie.board.kpi.requests')}</span>
@@ -225,7 +240,7 @@ export function PaieBoard() {
                 <button type="button" className="pp-link" onClick={() => see(p.id)}>
                   {p.name}
                 </button>
-                <small>{p.plans.length ? t('paie.board.openLine', { v: da(p.open.earned), d: payDay(p.open.to) }) : t('paie.board.noCount')}</small>
+                <small>{p.plans.length ? t('paie.board.openLine', { v: da(p.open.earned), d: payDay(p.open.readyAt) }) : t('paie.board.noCount')}</small>
               </div>
               <div className="pb-plans">
                 {p.allowed.map((k) => {
@@ -662,7 +677,7 @@ function SettingsSheet({ b, onClose }: { b: Board; onClose: () => void }) {
   const save = useAction('pay.settings', { success: t('paie.board.set.saved'), onDone: onClose });
   const days = Array.from({ length: 28 }, (_, i) => i + 1);
   const week = t('paie.weekdays', { returnObjects: true }) as string[];
-  const next = cal.every === 'days' && !cal.days.length ? null : payPeriodAt(cal, Date.now()).to;
+  const next = cal.every === 'days' && !cal.days.length ? null : payNextReady(cal, Date.now());
   const kinds: PayCalendar['every'][] = ['week', 'half', 'month', 'days'];
   const pickKind = (k: PayCalendar['every']) => setCal(k === 'week' ? { every: 'week', weekday: 6 } : k === 'half' ? { every: 'half' } : k === 'month' ? { every: 'month', day: 1 } : { every: 'days', days: [1, 15] });
   return (
@@ -693,6 +708,7 @@ function SettingsSheet({ b, onClose }: { b: Board; onClose: () => void }) {
         {cal.every === 'month' && (
           <label className="pp-field">
             <span>{t('paie.board.set.day')}</span>
+            <small className="pp-muted">{t('paie.board.set.dayHelp', { day: cal.day })}</small>
             <select value={cal.day} onChange={(e) => setCal({ every: 'month', day: Number(e.target.value) })}>
               {days.map((x) => (
                 <option key={x} value={x}>

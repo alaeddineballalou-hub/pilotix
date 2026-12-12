@@ -115,11 +115,14 @@ const DAY = 24 * H;
 const OFF = H;
 const midnight = (y: number, m: number, d: number) => Date.UTC(y, m, d) - OFF;
 
-/** The days of the month a month-based calendar cuts on (sorted, 1–28); null for a weekly one. */
+/**
+ * The days of the month a month-based calendar cuts on (sorted, 1–28); null for a weekly one. A monthly pay is always
+ * the month itself, from the 1st to its last day: its `day` is the day that pay is ready, the month after (payReadyAt).
+ */
 export function payCutDays(cal: PayCalendar): number[] | null {
   if (cal.every === 'week') return null;
   if (cal.every === 'half') return [1, 16];
-  if (cal.every === 'month') return [Math.min(28, Math.max(1, Math.round(cal.day)))];
+  if (cal.every === 'month') return [1];
   const days = [...new Set(cal.days.map((d) => Math.min(28, Math.max(1, Math.round(d)))))].sort((a, b) => a - b);
   return days.length ? days : [1];
 }
@@ -155,6 +158,27 @@ export function payPeriods(cal: PayCalendar, start: number, end: number): { from
     p = payPeriodAt(cal, p.to);
   }
   return out;
+}
+
+/** The day of the month after a monthly pay is ready (1–28); 1 for every other calendar. */
+export const payReadyDay = (cal: PayCalendar) => (cal.every === 'month' ? Math.min(28, Math.max(1, Math.round(cal.day))) : 1);
+
+/**
+ * When a period's pay is ready (00:00 in Algiers). A monthly pay, on its day of the month after — the owner, 12 Dec 2026:
+ * « we count november and it ready on the 8th and december its ready on the 8 of next month but on the 8th whats ready
+ * is last month the 1 - 7 does not count its not ready ». Every other calendar: when the period ends.
+ */
+export function payReadyAt(cal: PayCalendar, p: { from: number; to: number }): number {
+  if (cal.every !== 'month') return p.to;
+  const local = new Date(p.to + OFF);
+  return midnight(local.getUTCFullYear(), local.getUTCMonth(), payReadyDay(cal));
+}
+
+/** The next moment a pay is ready, after `t`: the month before's on its day, else the running period's. */
+export function payNextReady(cal: PayCalendar, t: number): number {
+  const cur = payPeriodAt(cal, t);
+  const before = payReadyAt(cal, payPeriodAt(cal, cur.from - 1));
+  return before > t ? before : payReadyAt(cal, cur);
 }
 
 /** Day of the month in Algiers (1–31). */

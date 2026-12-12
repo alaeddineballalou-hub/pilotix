@@ -10,7 +10,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 import { MyCash } from './PhoneCaisse';
-import { calendarText, ConfirmBox, PayMine, PaymentRows, period, PlanExplain, payDay, shortDay } from './paieParts';
+import { calendarText, ConfirmBox, owedSub, PayMine, PaymentRows, period, PlanExplain, payDay, shortDay } from './paieParts';
 import './paie.css';
 
 type Tab = 'paie' | 'acomptes' | 'plan' | 'cash';
@@ -128,26 +128,38 @@ export function Summary({ d }: { d: PayMine }) {
   const { t } = useTranslation();
   const r = d.ready;
   const last = r.periods[r.periods.length - 1];
-  const openNet = d.open.net;
+  // the month just over, waiting for its pay day (« prête le 8 »): shown in the second card when nothing else is ready
+  const due = d.due && d.due.net > 0 ? d.due : null;
   return (
     <section className="pp-sum" aria-label={t(inAgency() ? 'paie.owedAgency' : 'paie.owed')}>
       <div className="pp-cell lead">
         <span>{t(inAgency() ? 'paie.owedAgency' : 'paie.owed')}</span>
         <b className="ltr">{da(d.owed)}</b>
-        <small>{r.total > 0 ? t('paie.owedSub', { ready: da(r.total), open: da(Math.max(0, openNet)) }) : t('paie.owedSubOpen')}</small>
+        <small>{owedSub(d)}</small>
       </div>
-      <div className="pp-cell">
-        <span>{t('paie.ready')}</span>
-        <b className="ltr">{da(Math.max(0, r.total))}</b>
-        <small>{last ? `${t('paie.readySub', { period: period(r.periods[0].from, last.to) })} · ${t('paie.readySince', { d: shortDay(last.to) })}` : t('paie.readyNone')}</small>
-      </div>
+      {r.total <= 0 && due ? (
+        <div className="pp-cell">
+          <span>{t('paie.dueTitle', { d: shortDay(due.readyAt) })}</span>
+          <b className="ltr">{da(due.net)}</b>
+          <small>{`${t('paie.readySub', { period: period(due.from, due.to) })} · ${t('paie.dueSub')}`}</small>
+        </div>
+      ) : (
+        <div className="pp-cell">
+          <span>{t('paie.ready')}</span>
+          <b className="ltr">{da(Math.max(0, r.total))}</b>
+          <small>
+            {last ? `${t('paie.readySub', { period: period(r.periods[0].from, last.to) })} · ${t('paie.readySince', { d: shortDay(last.readyAt) })}` : t('paie.readyNone')}
+            {due ? ` · ${t('paie.dueMore', { v: da(due.net), d: shortDay(due.readyAt) })}` : ''}
+          </small>
+        </div>
+      )}
       <div className="pp-cell">
         <span>{t('paie.earned', { period: period(d.open.from, d.open.to) })}</span>
         <b className="ltr">{da(d.open.earned)}</b>
         <small>
           {t('paie.earnedSub', { count: d.open.orders, upsells: d.open.upsells })}
           {d.open.back > 0 ? ` · ${t('paie.minusBack', { v: daKeep(d.open.back) })}` : ''}
-          {d.open.acomptes > 0 ? ` · ${t('paie.minusAcompte', { v: daKeep(d.open.acomptes) })}` : ''} · {t('paie.payDay', { d: payDay(d.open.to) })}
+          {d.open.acomptes > 0 ? ` · ${t('paie.minusAcompte', { v: daKeep(d.open.acomptes) })}` : ''} · {t('paie.payDay', { d: payDay(d.open.readyAt) })}
         </small>
       </div>
       <div className="pp-cell">
@@ -162,19 +174,37 @@ export function Summary({ d }: { d: PayMine }) {
 export function ReadyLine({ d }: { d: PayMine }) {
   const { t } = useTranslation();
   const r = d.ready;
-  if (!r.periods.length || r.total <= 0) return null;
+  const due = d.due && d.due.net > 0 ? d.due : null;
   const last = r.periods[r.periods.length - 1];
+  const ready = r.periods.length > 0 && r.total > 0;
+  if (!ready && !due) return null;
   return (
-    <div className="pp-ready">
-      <div className="pp-grow">
-        <b>{t('paie.payments.pay', { period: period(r.periods[0].from, last.to) })}</b>
-        <small>{t('paie.readyWait', { d: shortDay(last.to) })}</small>
-      </div>
-      <span className="pp-pill warn">
-        <Icon name="clock" /> {t('paie.ready')}
-      </span>
-      <b className="ltr pp-amt">{da(r.total)}</b>
-    </div>
+    <>
+      {ready && (
+        <div className="pp-ready">
+          <div className="pp-grow">
+            <b>{t('paie.payments.pay', { period: period(r.periods[0].from, last.to) })}</b>
+            <small>{t('paie.readyWait', { d: shortDay(last.readyAt) })}</small>
+          </div>
+          <span className="pp-pill warn">
+            <Icon name="clock" /> {t('paie.ready')}
+          </span>
+          <b className="ltr pp-amt">{da(r.total)}</b>
+        </div>
+      )}
+      {due && (
+        <div className="pp-ready">
+          <div className="pp-grow">
+            <b>{t('paie.payments.pay', { period: period(due.from, due.to) })}</b>
+            <small>{t('paie.dueWait', { d: payDay(due.readyAt) })}</small>
+          </div>
+          <span className="pp-pill">
+            <Icon name="calendar" /> {t('paie.dueTitle', { d: shortDay(due.readyAt) })}
+          </span>
+          <b className="ltr pp-amt">{da(due.net)}</b>
+        </div>
+      )}
+    </>
   );
 }
 

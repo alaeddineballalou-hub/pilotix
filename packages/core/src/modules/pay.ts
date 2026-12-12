@@ -6,13 +6,15 @@
 //   - An order earns under the plan in force at its event (delivered; confirmed for a plan paid at confirmation; prepared
 //     for the dépôt). The upsell is real only when more articles are delivered than the customer first ordered (services
 //     like « Montage » never count): each extra article pays the order's amount once more (QTY), as the plan says.
-//   - Pay days come from the shop's calendar (shared payPeriodAt). A closed period not paid yet is « prête à payer ».
+//   - Pay days come from the shop's calendar (shared payPeriodAt). A closed period not paid yet is « prête à payer » on its
+//     pay day (payReadyAt): a monthly pay is the month itself (1st → last day), ready on its day of the month after, and
+//     until then waits as « due » (« prête le 8 ») — never paid before (the owner, 12 Dec 2026).
 //     The owner pays everything ready at once, from a caisse he picks (a « Salaire » expense); only the last pay can be
 //     cancelled (its money goes back into the caisse).
 //   - Acomptes: the agent asks, never more than what he earned in the open period (minus his acomptes) and the shop's
 //     monthly maximum, from the shop's day of the month. An acompte is taken off the pay of the period it was paid in.
 //   - Every payment waits for the agent's answer: « Reçu », or « Pas encore reçu » — the owners are told at once.
-import { agentPlanTask, CAISSE_LIMITS, planFee, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payTasksIn, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
+import { agentPlanTask, CAISSE_LIMITS, planFee, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payReadyAt, payTasksIn, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import type { Tenancy } from '../platform/tenancy';
@@ -627,6 +629,8 @@ async function paymentsOf(db: Db, personId: number, limit = 200): Promise<PayPay
 export interface PayPeriodSum {
   from: string;
   to: string;
+  /** when its pay is ready (payReadyAt): a monthly pay, on its day of the month after */
+  readyAt: string;
   /** what the period earned, minus the deliveries taken back (`back`) */
   earned: number;
   acomptes: number;
@@ -658,8 +662,9 @@ export async function payLedger(db: Db, personId: number, now: number, override?
   const payments = await paymentsOf(db, personId);
   const live = payments.filter((p) => p.status !== 'cancelled');
   const current = payPeriodAt(cal, now);
+  const openReadyAt = new Date(payReadyAt(cal, current)).toISOString();
   if (!terms.length) {
-    return { cal, terms, start: null as string | null, paidUntil: null as string | null, ready: { periods: [] as PayPeriodSum[], total: 0 }, open: { from: new Date(current.from).toISOString(), to: new Date(current.to).toISOString(), earned: 0, acomptes: 0, net: 0, orders: 0, upsells: 0, back: 0 }, owed: 0, rows: [] as PayRow[], payments };
+    return { cal, terms, start: null as string | null, paidUntil: null as string | null, ready: { periods: [] as PayPeriodSum[], total: 0 }, due: null as PayPeriodSum | null, open: { from: new Date(current.from).toISOString(), to: new Date(current.to).toISOString(), readyAt: openReadyAt, earned: 0, acomptes: 0, net: 0, orders: 0, upsells: 0, back: 0 }, owed: 0, rows: [] as PayRow[], payments };
   }
   const start = Math.min(...terms.map((t) => t.at));
   const pays = live.filter((p) => p.kind === 'pay');
@@ -667,31 +672,44 @@ export async function payLedger(db: Db, personId: number, now: number, override?
   const rows = await payRows(db, personId, terms, paidUntil, current.to, { now });
   const acomptes = live.filter((p) => p.kind === 'acompte' && Date.parse(p.paidAt) >= paidUntil);
   const acompteIn = (a: number, b: number) => acomptes.filter((p) => Date.parse(p.paidAt) >= a && Date.parse(p.paidAt) < b).reduce((s, p) => s + p.amount, 0);
+  // closed periods: ready once their pay day came; the month just over waits for its day (`due`) and is never paid
+  // before it (the owner, 12 Dec 2026: « on the 8th whats ready is last month the 1 - 7 does not count its not ready »)
   const periods: PayPeriodSum[] = [];
+  let due: PayPeriodSum | null = null;
   for (const p of payPeriods(cal, paidUntil, now)) {
     const from = Math.max(p.from, paidUntil);
     if (p.to > now || from >= p.to) continue;
     const s = sumRows(rows, from, p.to);
     const a = acompteIn(from, p.to);
-    periods.push({ from: new Date(from).toISOString(), to: new Date(p.to).toISOString(), earned: s.earned, acomptes: a, net: s.earned - a, orders: s.orders, upsells: s.upsells, back: s.back });
+    const readyAt = payReadyAt(cal, p);
+    const sum: PayPeriodSum = { from: new Date(from).toISOString(), to: new Date(p.to).toISOString(), readyAt: new Date(readyAt).toISOString(), earned: s.earned, acomptes: a, net: s.earned - a, orders: s.orders, upsells: s.upsells, back: s.back };
+    if (readyAt > now) due = sum;
+    else periods.push(sum);
   }
   const readyTotal = periods.reduce((s, p) => s + p.net, 0);
+  // more acomptes than pay: what is missing is taken from the next money, the month waiting, then the open period
+  if (due) due.net += Math.min(0, readyTotal);
+  const carry = due ? Math.min(0, due.net) : Math.min(0, readyTotal);
   const oFrom = Math.max(current.from, paidUntil);
   const os = sumRows(rows, oFrom, current.to);
   const oa = acompteIn(oFrom, current.to);
-  const open = { from: new Date(oFrom).toISOString(), to: new Date(current.to).toISOString(), earned: os.earned, acomptes: oa, net: os.earned - oa + Math.min(0, readyTotal), orders: os.orders, upsells: os.upsells, back: os.back };
+  const open = { from: new Date(oFrom).toISOString(), to: new Date(current.to).toISOString(), readyAt: openReadyAt, earned: os.earned, acomptes: oa, net: os.earned - oa + carry, orders: os.orders, upsells: os.upsells, back: os.back };
   return {
     cal,
     terms,
     start: new Date(start).toISOString(),
     paidUntil: new Date(paidUntil).toISOString(),
     ready: { periods, total: readyTotal },
+    due,
     open,
-    owed: Math.max(0, readyTotal) + Math.max(0, open.net),
+    owed: Math.max(0, readyTotal) + Math.max(0, due?.net ?? 0) + Math.max(0, open.net),
     rows,
     payments,
   };
 }
+
+/** The money of the closed periods not paid: ready, plus the month waiting for its pay day (its net carries a minus). */
+const closedTotal = (l: { ready: { total: number }; due: PayPeriodSum | null }) => (l.due ? Math.max(0, l.ready.total) + l.due.net : l.ready.total);
 
 /** Orders still on their way that will pay this person when delivered (an estimate under today's plans). */
 async function coming(db: Db, personId: number, terms: PayTerm[], now: number) {
@@ -935,6 +953,7 @@ async function personView(ctx: Ctx, personId: number) {
     paidUntil: l.paidUntil,
     owed: l.owed,
     ready: l.ready,
+    due: l.due,
     open: l.open,
     coming: await coming(ctx.db, personId, l.terms, now),
     acompte: room,
@@ -1071,7 +1090,7 @@ export async function planPreview(db: Db, now: number, planId: number, config: M
     const before = await payLedger(db, p.id, now, terms);
     const next: PayTerm = { id: Number.MAX_SAFE_INTEGER, task, planId, name: String(plan?.name ?? ''), config: { ...config, agentTask: task } as ManagementPlanConfig, at };
     const after = await payLedger(db, p.id, now, [...terms.filter((t) => !(t.task === task && t.at >= at)), next]);
-    out.push({ id: p.id, name: p.name, from: p.from === null ? null : new Date(p.from).toISOString(), before: { ready: before.ready.total, open: before.open.earned }, after: { ready: after.ready.total, open: after.open.earned } });
+    out.push({ id: p.id, name: p.name, from: p.from === null ? null : new Date(p.from).toISOString(), before: { ready: closedTotal(before), open: before.open.earned }, after: { ready: closedTotal(after), open: after.open.earned } });
   }
   return { people: out, kept: list.kept, error };
 }
@@ -1470,6 +1489,7 @@ export const payProcs = {
         missing: p.required.filter((t) => !plans.some((x) => x.task === t)),
         owed: l.owed,
         ready: l.ready,
+        due: l.due,
         open: l.open,
         waiting: l.payments.filter((x) => x.status === 'paid' || x.status === 'not_received'),
         lastPaid: l.payments.find((x) => x.kind === 'pay' && x.status !== 'cancelled') ?? null,
@@ -1485,7 +1505,7 @@ export const payProcs = {
     for (const p of (await payLeavers(ctx.db)).filter((p) => ctx.session.isAdmin || (p.id !== me(ctx) && !adminSet.has(p.id)))) {
       const l = await payLedger(ctx.db, p.id, now);
       const waiting = l.payments.filter((x) => x.status === 'paid' || x.status === 'not_received');
-      if (!l.ready.total && !l.open.earned && !l.open.net && !waiting.length) continue;
+      if (!l.ready.total && !l.due?.earned && !l.due?.net && !l.open.earned && !l.open.net && !waiting.length) continue;
       out.push({
         id: p.id,
         name: p.name,
@@ -1496,6 +1516,7 @@ export const payProcs = {
         missing: [] as PayTask[],
         owed: l.owed,
         ready: l.ready,
+        due: l.due,
         open: l.open,
         waiting,
         lastPaid: l.payments.find((x) => x.kind === 'pay' && x.status !== 'cancelled') ?? null,
@@ -1609,7 +1630,8 @@ export const payProcs = {
       await notHisOwn(ctx, i.personId);
       return withActionLock(ctx.db, `pay:${i.personId}`, by, 'Un autre paiement de cette personne est en cours, réessayez', async () => {
         const l = await payLedger(ctx.db, i.personId, now);
-        if (!l.ready.periods.length || l.ready.total <= 0) throw bad('Rien n’est prêt à payer pour cette personne');
+        if (!l.ready.periods.length || l.ready.total <= 0)
+          throw bad(l.due ? `Pas encore prête : la paie du ${periodText(l.due.from, l.due.to)} est prête le ${dayText(Date.parse(l.due.readyAt))}` : 'Rien n’est prêt à payer pour cette personne');
         if (i.amount !== l.ready.total) throw bad(`Le montant a changé : ${l.ready.total} DA sont prêts, rechargez la page`);
         const bal = await balanceOf(ctx, i.caisse);
         if (bal !== null && bal < i.amount) throw bad(`Solde insuffisant : ${bal} DA dans cette caisse`);

@@ -21,6 +21,20 @@ export const shortDay = (iso: string) => new Intl.DateTimeFormat(loc(), { day: '
 /** the period « 1 – 15 nov. » (its end excluded) */
 export const period = (from: string, to: string) => dayRange(from, to);
 
+/**
+ * Under « Ce que la boutique te doit »: ready, the month waiting for its pay day (« prête le 8 »), the open period. A
+ * monthly pay is the month itself, ready on its day of the month after (the owner, 12 Dec 2026).
+ */
+export function owedSub(d: { ready: { total: number }; due: { net: number; readyAt: string } | null; open: { net: number } }): string {
+  const t = i18n.t.bind(i18n);
+  const open = da(Math.max(0, d.open.net));
+  if (d.due && d.due.net > 0) {
+    const due = { due: da(d.due.net), d: shortDay(d.due.readyAt), open };
+    return d.ready.total > 0 ? t('paie.owedSubAll', { ...due, ready: da(d.ready.total) }) : t('paie.owedSubDue', due);
+  }
+  return d.ready.total > 0 ? t('paie.owedSub', { ready: da(d.ready.total), open }) : t('paie.owedSubOpen');
+}
+
 /** The shop's pay days in one sentence. */
 export function calendarText(cal: PayCalendar): string {
   const t = i18n.t.bind(i18n);

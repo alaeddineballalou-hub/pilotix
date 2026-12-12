@@ -78,14 +78,15 @@ test('a plan’s start day moves without changing the plan, a plan in use change
     await s.delivered('2026-11-20', moh, moh);
     await s.delivered('2026-12-03', moh, moh);
     await s.delivered('2026-12-09', moh, moh);
-    // ready: 1 Nov – 7 Dec (20 Nov and 3 Dec); running: from 8 Dec (9 Dec)
-    assert.deepEqual(await s.money(moh), [200, 100]);
+    // ready: November (20 Nov), since the 8th; running: December (3 and 9 Dec) — the owner, 12 Dec 2026: « on the 8th
+    // whats ready is last month the 1 - 7 does not count its not ready »
+    assert.deepEqual(await s.money(moh), [100, 200]);
     assert.deepEqual(await s.rows(moh, 'suivi'), [], 'no suivi before the 11th');
 
     // « Changer le jour de début »: since 1 Dec, the same plan and prices — the parcels of 3 and 9 Dec now count
     await rpc('pay.assign', { personId: moh, task: 'suivi', planId: suivi.id, from: alg('2026-12-01'), redate: true });
     assert.deepEqual(await s.rows(moh, 'suivi'), [50, 50]);
-    assert.deepEqual(await s.money(moh), [250, 150]);
+    assert.deepEqual(await s.money(moh), [100, 300]);
     // later (5 Dec): before it no suivi plan again, so only the 9 Dec parcel counts
     s.clock.now += 60_000;
     await rpc('pay.assign', { personId: moh, task: 'suivi', planId: suivi.id, from: alg('2026-12-05'), redate: true });
@@ -111,11 +112,11 @@ test('a plan’s start day moves without changing the plan, a plan in use change
     assert.equal(seen.error, null);
     assert.deepEqual(
       seen.people.map((p: any) => [p.name, p.before.ready, p.after.ready, p.before.open, p.after.open]),
-      [['Mohamed', 250, 270, 150, 170]],
+      [['Mohamed', 100, 100, 300, 340]],
     );
     await rpc('management.planSave', { id: conf.id, name: 'Conf 100', kind: 'agent', configuration: plan(120), apply: { people: true, from: alg('2026-12-01') } });
     assert.deepEqual(await s.rows(moh, 'confirmation'), [100, 120, 120], 'November keeps 100, December takes 120');
-    assert.deepEqual(await s.money(moh), [270, 170]);
+    assert.deepEqual(await s.money(moh), [100, 340]);
 
     // who changed what, when and why: the newest first, the replaced ones marked
     const h = (await rpc('pay.history', { personId: moh })).items as any[];
@@ -135,7 +136,7 @@ test('a plan’s start day moves without changing the plan, a plan in use change
     const suiviNow = h.filter((x) => x.task === 'suivi' && x.voidedAt === null);
     assert.deepEqual(suiviNow.map((x) => [x.reason, x.since]), [['redate', alg('2026-12-01')]], 'one suivi plan counts, since 1 Dec');
 
-    // paid until 8 Dec: those days never change any more
+    // paid until 8 Dec (a pay made before 12 Dec 2026, when a pay ran from the 8th to the 7th): those days never change
     await recordPayment(db, { personId: moh, kind: 'pay', from: alg('2026-11-01'), to: alg('2026-12-08'), amount: 270, caisse: 'main', by: s.admin.session.profile.id, at: alg('2026-12-10'), status: 'received' });
     await assert.rejects(rpc('pay.assign', { personId: moh, task: 'suivi', planId: suivi.id, from: alg('2026-12-03'), redate: true }), /déjà payés : choisissez une date à partir du 08\/12\/2026/);
     await assert.rejects(rpc('pay.assign', { personId: moh, task: 'suivi', planId: suivi.id, from: alg('2026-12-10'), redate: true }), /a commencé dans une paie déjà payée/);
@@ -211,7 +212,7 @@ test('a plan on a job he no longer does shows and stops; someone turned off earn
     await db.query("INSERT INTO pay_plan_terms (profile_id, task, plan_id, name, configuration, effective_at) VALUES ($1, 'suivi', $2, 'Suivi 5000', $3, $4)", [belkis, five.id, JSON.stringify(salary(5000)), alg('2026-11-01')]);
     let b = await s.line(belkis);
     assert.ok(!b.allowed.includes('suivi') && b.plans.some((x: any) => x.task === 'suivi'), 'the hidden plan is in her plans, for the screen to show it');
-    assert.deepEqual(await s.money(belkis), [10000, 5000], 'November and December (ready), January (8 Jan pay)');
+    assert.deepEqual(await s.money(belkis), [5000, 5000], 'November’s (ready since 8 Dec), December’s (the 8 Jan pay)');
     // « Aucun plan » since 1 Nov: no salary at all
     await rpc('pay.assign', { personId: belkis, task: 'suivi', planId: null, from: alg('2026-11-01') });
     b = await s.line(belkis);
@@ -221,14 +222,14 @@ test('a plan on a job he no longer does shows and stops; someone turned off earn
     // rayan: suivi with a 5 000 DA salary since 8 Nov
     const rayan = await s.person('Rayan', ['suivi'], [{ task: 'suivi', planId: five.id }]);
     await s.since(rayan, 'suivi', '2026-11-08');
-    assert.deepEqual(await s.money(rayan), [5000, 5000]);
+    assert.deepEqual(await s.money(rayan), [0, 5000], 'none for November (his plan started on the 8th), December’s in its pay');
     // turned off today: December's salary stays (he worked on the 1st), January's never comes
     const away = async (id: number) => (await db.query('SELECT from_at, to_at FROM pay_away WHERE profile_id = $1 ORDER BY id', [id])).map((r: any) => [new Date(r.from_at).toISOString(), r.to_at && new Date(r.to_at).toISOString()]);
     await rpc('users.update', { id: rayan, active: false });
     assert.deepEqual(await away(rayan), [[new Date(s.clock.now).toISOString(), null]]);
     let r = await s.line(rayan);
     assert.deepEqual(r.off, { leftAt: new Date(s.clock.now).toISOString(), archived: false }, 'listed apart, with the day he left');
-    assert.deepEqual([r.ready.total, r.open.earned, r.required, r.allowed, r.missing], [5000, 0, [], [], []]);
+    assert.deepEqual([r.ready.total, r.open.earned, r.required, r.allowed, r.missing], [0, 5000, [], [], []]);
     assert.ok(!(await rpc('pay.board')).alerts.noPlan.some((x: any) => x.id === rayan), 'never « sans plan »');
     // his plans can be stopped, never given
     await assert.rejects(rpc('pay.assign', { personId: rayan, task: 'suivi', planId: five.id }), /personne active/);
@@ -256,7 +257,7 @@ test('a plan on a job he no longer does shows and stops; someone turned off earn
     await s.since(yanis, 'suivi', '2026-11-08');
     await db.query('UPDATE profiles SET active = false WHERE id = $1', [yanis]);
     const y = await s.line(yanis);
-    assert.deepEqual([y.off, y.ready.total, y.open.earned], [{ leftAt: null, archived: false }, 5000, 5000]);
+    assert.deepEqual([y.off, y.ready.total, y.open.earned], [{ leftAt: null, archived: false }, 0, 5000]);
     await rpc('pay.assign', { personId: yanis, task: 'suivi', planId: null, from: alg('2026-12-01') });
     assert.equal(await s.line(yanis), undefined);
     const h = (await rpc('pay.history', { personId: yanis })).items as any[];
@@ -290,7 +291,7 @@ test('turning someone off or archiving him stops his pay plans from the day chos
     await s.since(sofia, 'suivi', '2026-11-08');
     await s.delivered('2026-11-20', sofia);
     await s.delivered('2026-12-03', sofia);
-    assert.deepEqual(await s.money(sofia), [5200, 5000]);
+    assert.deepEqual(await s.money(sofia), [100, 5100], 'November: 20 Nov; December: 3 Dec and its salary');
     // the form knows her plans and where her time not paid yet starts
     const ch = await rpc('pay.planChoices', { personId: sofia });
     assert.equal(ch.paidUntil, alg('2026-11-08'));
@@ -367,8 +368,8 @@ test('a plan already stopped later still counts until then: turned off from an e
     await s.since(aya, 'suivi', '2026-11-08');
     await s.delivered('2026-11-20', aya);
     await rpc('pay.assign', { personId: aya, task: 'suivi', planId: null, from: alg('2026-12-05') });
-    // the salary of December still counts (its 1st is before the 5th)
-    assert.deepEqual(await s.money(aya), [5100, 0]);
+    // the salary of December still counts (its 1st is before the 5th), in December's pay
+    assert.deepEqual(await s.money(aya), [100, 5000]);
     // « Désactiver » from 1 Dec: the suivi salary stops from the 1st too, the order of 20 Nov stays owed
     await rpc('users.update', { id: aya, active: false, plansFrom: alg('2026-12-01') });
     const off = await s.line(aya);
@@ -402,7 +403,7 @@ test('a plan already stopped later still counts until then: turned off from an e
     await recordPayment(db, { personId: cyr, kind: 'pay', from: alg('2026-11-08'), to: alg('2026-11-20'), amount: 100, caisse: 'main', by: s.admin.session.profile.id, at: alg('2026-11-21'), status: 'received' });
     await db.query('UPDATE profiles SET active = false, archived_at = now() WHERE id = $1', [cyr]);
     const c = await s.line(cyr);
-    assert.deepEqual([c.off.archived, c.ready.total], [true, 5000]);
+    assert.deepEqual([c.off.archived, c.ready.total, c.open.earned], [true, 0, 5000], 'December’s salary, in December’s pay');
   } finally {
     await s.pg.close();
   }
@@ -429,7 +430,7 @@ test('« Partis » › « Changer le jour d’arrêt »: plans stopped too late 
     await rpc('pay.assign', { personId: ray, task: 'suivi', planId: null });
     await rpc('pay.assign', { personId: ray, task: 'confirmation', planId: null });
     const before = await s.line(ray);
-    assert.deepEqual([before.ready.total, before.plans.length], [5100, 0]);
+    assert.deepEqual([before.ready.total, before.open.earned, before.plans.length], [100, 5000, 0]);
     assert.deepEqual(before.stopped.map((x: any) => [x.task, x.name]).sort(), [
       ['confirmation', 'Conf 100'],
       ['suivi', 'Suivi 5000'],

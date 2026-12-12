@@ -13,6 +13,12 @@
   "readySince": "prête depuis le {{d}}",
   "readyNone": "Rien n’attend d’être payé",
   "readyWait": "Prête depuis le {{d}} : ton responsable va te payer",
+  "owedSubDue": "{{due}} prêts le {{d}} + {{open}} de ta paie en cours (après tes acomptes)",
+  "owedSubAll": "{{ready}} prêts à payer + {{due}} le {{d}} + {{open}} en cours",
+  "dueTitle": "Prête le {{d}}",
+  "dueSub": "pas encore prête",
+  "dueMore": "+ {{v}} le {{d}}",
+  "dueWait": "Prête le {{d}} : ton responsable te paie à partir de ce jour",
   "earned": "Gagné · {{period}}",
   "earnedSub_one": "{{count}} commande payée · {{upsells}} article(s) en plus",
   "earnedSub_other": "{{count}} commandes payées · {{upsells}} article(s) en plus",
@@ -114,7 +120,7 @@
     "calendar": {
       "week": "Paie chaque semaine, le {{day}}.",
       "half": "Paie tous les 15 jours : le 1er et le 16 du mois.",
-      "month": "Paie chaque mois, le {{day}}.",
+      "month": "La paie du mois (du 1er au dernier jour), prête le {{day}} du mois suivant.",
       "days": "Paie le {{days}} du mois."
     },
     "acompteRule": "Acompte : jusqu’à {{v}} par mois, à partir du {{day}} du mois.",
@@ -193,7 +199,8 @@
       "waiting": "Paiements à confirmer",
       "waitingSub": "la personne doit dire « Reçu »",
       "open": "Paie en cours",
-      "openSub": "gagné depuis le début de la période"
+      "openSub": "gagné depuis le début de la période",
+      "dueSub": "+ {{v}} prêts le {{d}}"
     },
     "empty": "Personne à payer ici : ajoutez des agents dans Utilisateurs.",
     "col": {
@@ -207,6 +214,7 @@
     "missing": "Sans plan · {{task}}",
     "change": "Changer",
     "since": "depuis le {{d}}",
+    "dueOn": "prête le {{d}}",
     "payBtn": "Payer {{v}}",
     "payShort": "Payer",
     "nothingReady": "Rien à payer",
@@ -275,7 +283,8 @@
       "month": "Chaque mois",
       "days": "Les jours que je choisis",
       "weekday": "Le jour de la semaine",
-      "day": "Le jour du mois",
+      "day": "Le jour où la paie du mois est prête",
+      "dayHelp": "Chaque paie compte du 1er au dernier jour du mois. Elle est prête le {{day}} du mois suivant.",
       "daysPick": "Les jours du mois",
       "next": "Prochaine paie prête : {{d}}",
       "acompte": "Acomptes",

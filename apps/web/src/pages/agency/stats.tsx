@@ -21,7 +21,7 @@ import { Avatar, DayChart, PeriodChips } from '../dashboard/board/parts';
 import { confTone, delivTone, KpiBox } from '../dashboard/util';
 import type { PageProps } from '../registry';
 import { NoPlanAlert } from '../caisse/NoPlanAlert';
-import { payDay, period } from '../caisse/paieParts';
+import { owedSub, payDay, period } from '../caisse/paieParts';
 import { MyAgentBonuses } from './index';
 import { monthLabel, MonthPicker } from './parts';
 import '../dashboard/board/board.css';
@@ -232,8 +232,8 @@ function MyGains() {
         </a>
       </div>
       <Kpis>
-        <KpiBox icon="wallet" label={t('paie.owedAgency')} value={da(g.owed)} sub={g.ready.total > 0 ? t('paie.owedSub', { ready: da(g.ready.total), open: da(Math.max(0, g.open.net)) }) : t('paie.owedSubOpen')} tone="ok" href="#/gains" />
-        <KpiBox icon="coins" label={t('paie.earned', { period: period(g.open.from, g.open.to) })} value={da(g.open.earned)} sub={`${t('paie.earnedSub', { count: g.open.orders, upsells: g.open.upsells })}${g.open.back > 0 ? ` · ${t('paie.minusBack', { v: daKeep(g.open.back) })}` : ''} · ${t('paie.payDay', { d: payDay(g.open.to) })}`} />
+        <KpiBox icon="wallet" label={t('paie.owedAgency')} value={da(g.owed)} sub={owedSub(g)} tone="ok" href="#/gains" />
+        <KpiBox icon="coins" label={t('paie.earned', { period: period(g.open.from, g.open.to) })} value={da(g.open.earned)} sub={`${t('paie.earnedSub', { count: g.open.orders, upsells: g.open.upsells })}${g.open.back > 0 ? ` · ${t('paie.minusBack', { v: daKeep(g.open.back) })}` : ''} · ${t('paie.payDay', { d: payDay(g.open.readyAt) })}`} />
         <KpiBox icon="truck" label={t('paie.coming')} value={`+${da(g.coming.amount)}`} sub={t('paie.comingSub', { count: g.coming.count })} zero={!g.coming.amount} />
       </Kpis>
     </section>
