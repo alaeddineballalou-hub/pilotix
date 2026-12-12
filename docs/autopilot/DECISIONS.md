@@ -346,7 +346,7 @@ The next run applies it.
   cannot do A itself. S-15e4 stays `held` on its branch; the question of who pushes it is **D29**.
 
 ### D29 — Phone app errors (S-15e4): who puts the branch on `main`
-- Status: open
+- Status: closed
 - Holds: S-15e4
 - Why it needs you: you said yes (D28 A), but the autopilot's fixed rules forbid it from ever pushing `mobile/` (a push
   there sends a new app to every phone), so a person must start that push.
@@ -355,4 +355,4 @@ The next run applies it.
   « push S-15e4 »: it rebases the branch on `main`, reruns the checks, pushes it, and puts the site part on your Deploy
   page.
 - Options: A) you open a Claude chat after 22:00 and say « push S-15e4 » (recommended)  B) not now: keep it on its branch
-- Answer:
+- Answer: pushed now (the owner in chat, 12 Dec 2026 14:40: « Now »), by a cloud chat after rebasing and rerunning the checks.
