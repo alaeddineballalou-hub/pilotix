@@ -188,8 +188,8 @@ export function MySlip() {
           )}
         </>
       )}
-      {/* (a new month: its orders list closed again) */}
-      <SlipView key={d.month} d={d} mine loading={q.isPlaceholderData} />
+      {/* (a new month: its orders list closed again; a filter with no month: no payslip under it) */}
+      {(d.months.length <= 1 || months.length > 0) && <SlipView key={d.month} d={d} mine loading={q.isPlaceholderData} />}
     </div>
   );
 }
