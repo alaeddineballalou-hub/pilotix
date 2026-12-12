@@ -180,10 +180,10 @@ test('pay jobs: one plan made for each open job, the Directeur, Client manager, 
     // a plan the admin archived is not made again
     await rpc(chief, 'management.planArchive', { id: byTask.get('reclamation')?.id ?? (await rpc(chief, 'management.plans')).plans.find((x: any) => x.configuration.agentTask === 'reclamation').id });
     assert.equal((await rpc(chief, 'management.rolePlans')).made, 0);
-    // a parcel his team saved (Nora sends an alert back on the road with « Relivrer »), not confirmed by his team: his
-    // Superviseur row names her too
+    // a parcel in his Suivi box that Nora saved (she sends an alert back on the road with « Relivrer »), not confirmed by
+    // his team: his Superviseur row names her too
     const o4 = await order(sellers[0], pA, null);
-    await sellers[0].db.query("UPDATE orders SET follow_agency_id = $2 WHERE id = $1", [o4, A]);
+    await sellers[0].db.query("UPDATE orders SET follow_agency_id = $2, follow_manager_id = $3 WHERE id = $1", [o4, A, supA]);
     await sellers[0].db.query("INSERT INTO order_events (order_id, at, kind, to_value) VALUES ($1, $2, 'follow_status', 'alert')", [o4, new Date(clock - 3 * H).toISOString()]);
     await sellers[0].db.query("INSERT INTO order_events (order_id, at, user_id, kind, from_value, to_value) VALUES ($1, $2, $3, 'follow_status', 'alert', 'shipped')", [o4, new Date(clock - 2 * H).toISOString(), noraA]);
     await deliver(sellers[0], o4, clock - 20 * M);

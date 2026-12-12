@@ -50,15 +50,17 @@ test('caisse agence: prices − fees = profit, per seller, product, agent and te
     const vSami = await mapped('sami@example.dz');
     const velo = Number((await seller.db.query("INSERT INTO products(name,sku,price) VALUES('Vélo','VELO',9000) RETURNING id"))[0].id);
     const robe = Number((await seller.db.query("INSERT INTO products(name,sku,price) VALUES('Robe','ROBE',3000) RETURNING id"))[0].id);
-    const deliver = async (product: number, agent: number, phone: string, follow: number | null) => {
+    // (`box`: its agent manager — an order of Nora's goes to Lina first, then to her: the box is the pay, 11 Dec 2026)
+    const deliver = async (product: number, agent: number, phone: string, follow: number | null, box: number | null = null) => {
       const o = await rpc(seller, 'orders.create', { customerName: 'Client', phone, wilayaId: 31, commune: 'Oran', items: [{ productId: product, variantId: null, qty: 1 }] });
       clock += 5000;
       await seller.db.query(
-        "UPDATE orders SET conf_status='confirmed', confirmed_at=$2, agent_id=$3, conf_agency_id=$4, follow_agent_id=$5, follow_agency_id=$4, follow_status='delivered', delivered_at=$6 WHERE id=$1",
-        [o.id, new Date(clock - 2000).toISOString(), agent, agency.id, follow, new Date(clock - 1000).toISOString()],
+        "UPDATE orders SET conf_status='confirmed', confirmed_at=$2, agent_id=$3, conf_agency_id=$4, follow_agent_id=$5, follow_agency_id=$4, follow_status='delivered', delivered_at=$6, conf_manager_id=$7, follow_manager_id=$7 WHERE id=$1",
+        [o.id, new Date(clock - 2000).toISOString(), agent, agency.id, follow, new Date(clock - 1000).toISOString(), box],
       );
     };
-    await deliver(velo, vNora, '0661000001', vNora); // Nora: 100 + 50
+    const vLina = await mapped('lina@example.dz');
+    await deliver(velo, vNora, '0661000001', vNora, vLina); // Nora: 100 + 50
     await deliver(robe, vSami, '0661000002', null); // Sami: 100
 
     const d = new Date(clock + 3_600_000);
