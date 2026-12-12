@@ -58,19 +58,20 @@ function groupsOf(rows: Row[], self: string, t: T): Group[] {
       }
     } else {
       // price step by price step (a plan changed in the month: each plan's steps apart)
-      const by = new Map<string, { step: string | null; n: number; base: number; fee: number }>();
+      const by = new Map<string, { step: string | null; from: number; n: number; base: number; fee: number }>();
       let up = 0;
       let pcs = 0;
       for (const r of orders) {
         const k = `${r.plan}|${r.stepFrom ?? ''}|${r.stepTo ?? ''}|${r.base}`;
-        const e = by.get(k) ?? { step: stepText(t, r.stepFrom, r.stepTo), n: 0, base: 0, fee: r.base };
+        const e = by.get(k) ?? { step: stepText(t, r.stepFrom, r.stepTo), from: r.stepFrom ?? Number.MAX_SAFE_INTEGER, n: 0, base: 0, fee: r.base };
         e.n++;
         e.base += r.base;
         by.set(k, e);
         up += r.upsell;
         if (r.upsell > 0) pcs += r.extra;
       }
-      for (const e of by.values()) {
+      // the lowest price step first
+      for (const e of [...by.values()].sort((a, b) => a.from - b.from || b.fee - a.fee)) {
         if (!e.base && !e.n) continue;
         const label = String(e.step ? t('paie.slip.step', { step: e.step, count: e.n, fee: da(e.fee) }) : t('paie.slip.count', { count: e.n, fee: da(e.fee) }));
         lines.push({ label, amount: e.base });
