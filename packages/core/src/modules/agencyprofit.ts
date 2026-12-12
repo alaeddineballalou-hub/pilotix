@@ -259,7 +259,7 @@ export async function keepPaidNets(db: Db, terms: PayTerm[], now: number): Promi
   await profitShares(db, terms, monthOf(now), now);
 }
 
-/** Month M's charges are locked once a pay holding a sharer's line of M (the 1st of M+1) is paid. */
+/** Month M's charges are locked once a pay holding a sharer's line of M (`shareLineAt`) is paid. */
 async function monthLocked(db: Db, month: string): Promise<boolean> {
   return (await paidMonths(db))(month) !== null;
 }
