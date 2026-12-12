@@ -49,7 +49,7 @@
     "noFx": "entrez le taux du dollar"
   },
   "products": "Résultats par produit",
-  "productsNote": "Leads : toutes les commandes reçues du produit (page, chat, appel), paniers abandonnés compris, sans les doublons. En cours : confirmées pas encore livrées (au dépôt ou en route), sans les annulées ni les retours. Commandes selon le jour où elles sont arrivées, comptées pour le produit commandé au départ ; les livrées des dates récentes montent encore. La dépense d’un ad set va au produit de la page de chacune de ses pubs. Conseil : la pub face à ce que ces commandes rapportent avant pub.",
+  "productsNote": "Leads : toutes les commandes reçues du produit (page, chat, appel), paniers abandonnés compris, sans les doublons. En cours : confirmées pas encore livrées (au dépôt ou en route), sans les annulées ni les retours. Retour : colis revenus, perdus ou en train de revenir. Commandes selon le jour où elles sont arrivées, comptées pour le produit commandé au départ ; les livrées des dates récentes montent encore. La dépense d’un ad set va au produit de la page de chacune de ses pubs. Conseil : la pub face à ce que ces commandes rapportent avant pub.",
   "productsClick": "Cliquez un produit pour l’ouvrir.",
   "colProduct": "Produit",
   "colSpend": "Dépense",
@@ -102,7 +102,7 @@
     "pubDetail": "{{usd}} × taux du mois",
     "retSw": "Retours ({{r}} colis) + swaps ({{s}})"
   },
-  "plFoot": "Commandes créées du {{from}} au {{to}} dont c’est le produit commandé au départ ({{n}} confirmées). Confirmation : plan de paie des agents. Retours : frais de retour de la société, et frais de swap d’un colis donné à un autre client. {{enRoute}} colis en route pas encore comptés.",
+  "plFoot": "Commandes créées du {{from}} au {{to}} dont c’est le produit commandé au départ ({{n}} confirmées). Confirmation : plan de paie des agents. Retours : frais de retour de la société (comptés quand le colis est revenu), et frais de swap d’un colis donné à un autre client. {{enRoute}} colis en route pas encore comptés.",
   "plShare": "Votre part : les commandes du produit sont partagées selon la dépense de chaque marketeur.",
   "adsets": "Ad sets",
   "adsetsMine": "Mes ad sets",
@@ -227,6 +227,7 @@
   "colConfRate": "Taux conf.",
   "colConfRateTip": "Confirmées ÷ (confirmées + annulées). Sans celles encore à appeler.",
   "colReturns": "Retour",
+  "colReturnsTip": "Colis revenus, perdus ou en train de revenir (« Retour en cours »). Le frais de retour compte quand le colis est revenu.",
   "colRateTip": "Livrées ÷ confirmées terminées. Sans celles encore en cours.",
   "colFinal": "Taux final",
   "colFinalTip": "Livrées ÷ tous les leads.",
@@ -423,6 +424,8 @@
       "oldest": "Le plus ancien est parti il y a <b>{{since}}</b>.",
       "returns_one": "<neg>1 retour</neg> : <b>{{money}}</b> de frais (retour et swap).",
       "returns_other": "<neg>{{count}} retours</neg> : <b>{{money}}</b> de frais (retour et swap).",
+      "coming_one": "<b>1 colis</b> est en train de revenir : son frais de retour comptera à son arrivée.",
+      "coming_other": "<b>{{count}} colis</b> sont en train de revenir : leurs frais de retour compteront à leur arrivée.",
       "wilaya": "Surtout à <b>{{wname}}</b> ({{count}}).",
       "dup_one": "<b>1</b> doublon : le même client a commandé 2 fois. Pas compté dans les leads, mais il baisse la Qualité.",
       "dup_other": "<b>{{count}}</b> doublons : le même client a commandé plusieurs fois. Pas comptés dans les leads, mais ils baissent la Qualité."

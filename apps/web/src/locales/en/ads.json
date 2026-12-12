@@ -49,7 +49,7 @@
     "noFx": "enter the dollar rate"
   },
   "products": "Results by product",
-  "productsNote": "Leads: every order received for the product (page, chat, call), abandoned carts included, without duplicates. In delivery: confirmed, not delivered yet (in the depot or on the road), without cancelled orders or returns. Orders by the day they came in, counted for the product first ordered; recent delivered numbers still go up. An ad set's spend goes to the product of the page of each of its ads. Advice: the ads against what these orders earn before ads.",
+  "productsNote": "Leads: every order received for the product (page, chat, call), abandoned carts included, without duplicates. In delivery: confirmed, not delivered yet (in the depot or on the road), without cancelled orders or returns. Returns: parcels back, lost or on their way back. Orders by the day they came in, counted for the product first ordered; recent delivered numbers still go up. An ad set's spend goes to the product of the page of each of its ads. Advice: the ads against what these orders earn before ads.",
   "productsClick": "Click a product to open it.",
   "colProduct": "Product",
   "colSpend": "Spend",
@@ -102,7 +102,7 @@
     "pubDetail": "{{usd}} × month rate",
     "retSw": "Returns ({{r}} parcels) + swaps ({{s}})"
   },
-  "plFoot": "Orders created from {{from}} to {{to}} where this is the product first ordered ({{n}} confirmed). Confirmation: agents' pay plan. Returns: courier return fees, and the swap fee of a parcel given to another customer. {{enRoute}} parcels on the road not counted yet.",
+  "plFoot": "Orders created from {{from}} to {{to}} where this is the product first ordered ({{n}} confirmed). Confirmation: agents' pay plan. Returns: courier return fees (counted once the parcel is back), and the swap fee of a parcel given to another customer. {{enRoute}} parcels on the road not counted yet.",
   "plShare": "Your share: the product's orders are shared by each marketer's spend.",
   "adsets": "Ad sets",
   "adsetsMine": "My ad sets",
@@ -227,6 +227,7 @@
   "colConfRate": "Conf. rate",
   "colConfRateTip": "Confirmed ÷ (confirmed + cancelled). Without those still to call.",
   "colReturns": "Returns",
+  "colReturnsTip": "Parcels back, lost or on their way back (« Returning »). The return fee counts once the parcel is back.",
   "colRateTip": "Delivered ÷ finished confirmed orders. Without those still ongoing.",
   "colFinal": "Final rate",
   "colFinalTip": "Delivered ÷ all leads.",
@@ -423,6 +424,8 @@
       "oldest": "The oldest left <b>{{since}}</b> ago.",
       "returns_one": "<neg>1 return</neg>: <b>{{money}}</b> of fees (return and swap).",
       "returns_other": "<neg>{{count}} returns</neg>: <b>{{money}}</b> of fees (return and swap).",
+      "coming_one": "<b>1 parcel</b> is on its way back: its return fee will count when it arrives.",
+      "coming_other": "<b>{{count}} parcels</b> are on their way back: their return fees will count when they arrive.",
       "wilaya": "Mostly in <b>{{wname}}</b> ({{count}}).",
       "dup_one": "<b>1</b> duplicate: the same customer ordered twice. Not counted in the leads, but it lowers the Quality.",
       "dup_other": "<b>{{count}}</b> duplicates: the same customer ordered several times. Not counted in the leads, but they lower the Quality."

@@ -14,6 +14,7 @@ export type CardKind = 'leads' | 'fake' | 'confirmed' | 'toCall' | 'cancelled' |
 /** A confirmed order with one of these delivery statuses is no longer « En cours » (ads.ts › RUN_DONE). */
 const RUN_DONE = ['delivered', 'exchanged', 'returned', 'lost', 'cancelled', 'returning'];
 const OK: readonly string[] = FOLLOW_DELIVERED;
+/** « Retour »: back, lost, or on its way back (ads.ts › moneyOf's `r`, the owner 12 Dec 2026). */
 const BACK = ['returned', 'lost', 'returning'];
 const ALERT = ['failed', 'alert'];
 const DEPOT: readonly string[] = FOLLOW_TO_PREPARE;
@@ -30,7 +31,7 @@ export function inKind(kind: CardKind, o: { conf_status: unknown; conf_note?: st
   if (kind === 'cancelled') return lead === 'refused';
   if (kind === 'delivered') return OK.includes(fs);
   if (kind === 'run') return lead === 'confirmed' && !RUN_DONE.includes(fs);
-  if (kind === 'returns') return fs === 'returned' || fs === 'lost';
+  if (kind === 'returns') return BACK.includes(fs);
   return true;
 }
 
@@ -157,6 +158,8 @@ export async function cardOf(ctx: Ctx, i: { kind: CardKind; part?: string | null
   const xs = pool.map((o) => D.get(num(o.id))).filter((o): o is Det => !!o);
   // (MONEY_COLS: the return and swap fees, an abandoned cart)
   const money = new Map<number, any>(pool.map((o): [number, any] => [num(o.id), o]));
+  // a return's fees (return and swap), as moneyOf counts them: once the parcel is back, never on its way back
+  const feeOf = (o: any) => (o && o.follow_status !== 'returning' ? num(o.return_fee) + num(o.swap_fee) : 0);
 
   const partOf = (o: Det): string => {
     switch (i.kind) {
@@ -274,7 +277,10 @@ export async function cardOf(ctx: Ctx, i: { kind: CardKind; part?: string | null
     const oldest = out.length ? Math.floor(Math.max(...out)) : 0;
     if (oldest >= 1) facts.push({ k: 'oldest', d: oldest });
   } else if (i.kind === 'returns') {
-    facts.push({ k: 'returns', count: n, money: pool.reduce((s, o) => s + num(o.return_fee) + num(o.swap_fee), 0) });
+    facts.push({ k: 'returns', count: n, money: pool.reduce((s, o) => s + feeOf(o), 0) });
+    // on their way back: their fee counts once they are back
+    const coming = pool.filter((o) => o.follow_status === 'returning').length;
+    if (coming) facts.push({ k: 'coming', count: coming });
     const t = bar.find((b) => b.k !== 'other');
     if (t && n > 1) facts.push({ k: 'wilaya', w: Number(t.k.slice(1)), count: t.n });
   } else facts.push({ k: 'dup', count: n });
@@ -338,7 +344,7 @@ export async function cardOf(ctx: Ctx, i: { kind: CardKind; part?: string | null
             : i.kind === 'run' && o.shipped && P.get(o.id) !== 'depot'
               ? Math.floor((now - o.shipped) / DAY)
               : null,
-        money: i.kind === 'returns' ? num(money.get(o.id)?.return_fee) + num(money.get(o.id)?.swap_fee) : null,
+        money: i.kind === 'returns' ? feeOf(money.get(o.id)) : null,
       };
     }),
   };
