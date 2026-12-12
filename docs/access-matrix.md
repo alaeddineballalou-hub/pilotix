@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-953 actions: 115 for every logged-in person, 285 for the administrator only, 553 for some roles; 431 ask a right.
+955 actions: 115 for every logged-in person, 287 for the administrator only, 553 for some roles; 431 ask a right.
 
 ## Actions
 
@@ -280,7 +280,9 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `clientscore.rules` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `clientscore.setRules` |  |  |  |  |  |  |  |  |  | — |
 | `cm.answer` | ✓ | ✓ | ✓ |  |  |  | ✓ |  | ✓ | `act:cm.reply` |
+| `cm.changed` |  |  |  |  |  |  |  |  |  | — |
 | `cm.feed` | ✓ | ✓ | ✓ |  |  |  | ✓ |  | ✓ | — |
+| `cm.gone` |  |  |  |  |  |  |  |  |  | — |
 | `cm.hide` | ✓ | ✓ | ✓ |  |  |  | ✓ |  | ✓ | `act:cm.reply` |
 | `cm.ignore` | ✓ | ✓ | ✓ |  |  |  | ✓ |  | ✓ | `act:cm.reply` |
 | `cm.lahja.add` | ✓ | ✓ | ✓ |  |  |  | ✓ |  | ✓ | — |

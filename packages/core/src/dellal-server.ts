@@ -328,6 +328,46 @@ async function cmHide(ctx: Ctx, a: CmArgs) {
   return { ok: true };
 }
 
+/**
+ * Which comments still exist (Instagram tells nobody when one is deleted): each asked by its id. Meta's « does not exist »
+ * (code 100) counts only when the post under it still answers: a key that lost its rights, or a deleted post, deletes
+ * nothing. Any other error (a limit, the network): asked again next time. Returns the ids asked and those gone.
+ */
+async function cmExists(ctx: Ctx, a: { channel: 'instagram' | 'facebook'; comments: { id: string; postId: string | null }[] }) {
+  const token = await pageToken(ctx);
+  const label = a.channel === 'instagram' ? 'Instagram' : 'Facebook';
+  // Meta's error code travels with the error (postJson › metaCode)
+  const metaCode = (e: any): number | null => (typeof e?.metaCode === 'number' ? e.metaCode : null);
+  const postOk = new Map<string, boolean>();
+  const checked: string[] = [];
+  const gone: string[] = [];
+  for (const c of a.comments.slice(0, 50)) {
+    try {
+      await postJson(`${GRAPH}/${enc(c.id)}?fields=id&access_token=${enc(token)}`, null, {}, label, 'GET', 15_000);
+      checked.push(c.id);
+    } catch (e) {
+      // the key refused (expired, rights taken back): the rest would fail the same way
+      if (metaCode(e) === 190 || (e as any)?.status === 401) throw e;
+      if (metaCode(e) !== 100 || !c.postId) continue;
+      if (!postOk.has(c.postId)) {
+        let ok = false;
+        try {
+          await postJson(`${GRAPH}/${enc(c.postId)}?fields=id&access_token=${enc(token)}`, null, {}, label, 'GET', 15_000);
+          ok = true;
+        } catch {
+          ok = false;
+        }
+        postOk.set(c.postId, ok);
+      }
+      if (postOk.get(c.postId)) {
+        checked.push(c.id);
+        gone.push(c.id);
+      }
+    }
+  }
+  return { checked, gone };
+}
+
 /** Facebook's own pages and the messaging apps: not where a post sells (its photo, its video, « Envoyer un message »). */
 const NOT_A_SHOP_LINK = /(^|\.)(facebook\.com|fb\.com|fb\.me|fb\.watch|fbcdn\.net|instagram\.com|m\.me|messenger\.com|wa\.me|whatsapp\.com)$/i;
 /** The links a post sends people to: its button (« Commander »: call_to_action) and what it shares (attachments). */
@@ -931,6 +971,7 @@ async function smsHooks(ctx: Ctx, a: { url: string }) {
  *  - 'send'     → { channel, externalId, accountId, text, humanAgent? }: sends a message to the customer
  *  - 'ping'     → checks the AI key
  *  - 'cmReply' / 'cmPrivate' / 'cmHide' / 'cmPost' → Pilot Comments's actions on comments
+ *  - 'cmExists' → { channel, comments: { id, postId }[] }: which comments still exist (Instagram's deleted ones)
  *  - 'lead' / 'leadForms' / 'leadForm' / 'formLeads' → Marketing › Formulaires (the ads' lead forms), read with the ads key first
  *  - 'leadHook' → the Page sends its new leads to Pilotix (its « leadgen » field added with the ads key first)
  *  - 'planPublish' / 'planCheck' / 'planDelete' / 'planEdit' / 'planComment' / 'planStats' → Pilot Content: its
@@ -954,6 +995,7 @@ export async function runDellal(action: string, args: unknown, ctx: Ctx): Promis
   if (action === 'cmPrivate') return cmPrivate(ctx, args as CmArgs);
   if (action === 'cmHide') return cmHide(ctx, args as CmArgs);
   if (action === 'cmPost') return cmPost(ctx, args as CmArgs);
+  if (action === 'cmExists') return cmExists(ctx, args as any);
   if (action === 'lead') return readLead(ctx, args as { leadgenId: string });
   if (action === 'leadForms') return leadForms(ctx, (args ?? {}) as { pageId?: string | null });
   if (action === 'leadForm') return leadForm(ctx, args as { formId: string });
@@ -2140,6 +2182,24 @@ export function parseMetaComments(body: any): IncomingComment[] {
       }
     }
   }
+  return out;
+}
+
+/**
+ * What Facebook says about a comment already there (the page's « feed » field): deleted (« remove », by the person or
+ * the page), hidden or shown again directly on Facebook. Instagram sends nothing of the kind: its deleted comments are
+ * asked again by Pilotix (cmExists). The owner, 12 Dec 2026, his choice 5.
+ */
+export function parseMetaCommentChanges(body: any): { channel: 'facebook'; externalId: string; verb: 'remove' | 'hide' | 'unhide' }[] {
+  const out: { channel: 'facebook'; externalId: string; verb: 'remove' | 'hide' | 'unhide' }[] = [];
+  if (body?.object !== 'page') return out;
+  for (const entry of Array.isArray(body?.entry) ? body.entry : [])
+    for (const ch of Array.isArray(entry?.changes) ? entry.changes : []) {
+      const v = ch?.value;
+      if (ch?.field !== 'feed' || v?.item !== 'comment' || !v?.comment_id) continue;
+      const verb = String(v.verb ?? '');
+      if (verb === 'remove' || verb === 'hide' || verb === 'unhide') out.push({ channel: 'facebook', externalId: String(v.comment_id), verb });
+    }
   return out;
 }
 

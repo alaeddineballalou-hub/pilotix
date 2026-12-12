@@ -109,7 +109,15 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       else if (h?.added) new Logger('Dellal old chats').log(`${tag} ${h.added} old message(s) put in their chats (${h.chats} chat(s) read)`);
       return r;
     }
-    if (name === 'cm-sweep') return call('cm.sweep');
+    if (name === 'cm-sweep') {
+      const r = await call('cm.sweep');
+      // Instagram tells nobody when a comment is deleted: Pilotix asks again for its recent ones, a few each time (the
+      // owner, 12 Dec 2026, his choice 5)
+      const g: any = await call('cm.gone').catch((e: any) => ({ error: String(e?.message ?? e) }));
+      if (g?.error) new Logger('Pilot Comments').warn(`${tag} Instagram's deleted comments: ${g.error}`);
+      else if (g?.gone) new Logger('Pilot Comments').log(`${tag} ${g.gone} comment(s) deleted on Instagram left Pilotix`);
+      return r;
+    }
     if (name === 'cm-plan') {
       const r: any = await call('cm.plan.run');
       if (r?.failed) new Logger('Planner').warn(`${tag} ${r.failed} post(s) did not go out (CM AI agent › Planner shows why)`);

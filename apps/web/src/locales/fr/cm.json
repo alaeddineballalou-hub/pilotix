@@ -67,6 +67,7 @@
     "private": "Message privé",
     "openConv": "Ouvrir la conversation",
     "hiddenBy": "Masqué",
+    "hiddenOnMeta": "Directement sur Facebook, pas depuis Pilotix",
     "hiddenPhone": "Numéro de téléphone : masqué pour que les concurrents ne le voient pas",
     "reason": "Pourquoi",
     "replyPh": "Votre réponse publique…",

@@ -181,6 +181,7 @@ const DONE: [string, string][] = [
   ['163_cm_post_links', 'b6e0dfe35212'],
   ['164_exchange_tickets', '80d530545859'],
   ['165_fault_per_ticket', '1f40e92a8834'],
+  ['166_cm_comment_gone', '3bc0b9550568'],
 ];
 
 test('the old shop steps never change: a change to the shops’ tables is a new step at the end', () => {

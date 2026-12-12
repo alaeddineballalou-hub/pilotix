@@ -107,6 +107,8 @@ export interface CmComment {
   privateReply: string | null;
   privateSent: boolean;
   hidden: boolean;
+  /** hidden directly on Facebook, outside Pilotix (« Masqué directement sur Facebook ») */
+  metaHidden: boolean;
   conversationId: number | null;
   phone: string | null;
   reason: string | null;
@@ -137,6 +139,7 @@ const toComment = (r: any): CmComment => ({
   privateReply: r.private_reply ?? null,
   privateSent: !!r.private_sent,
   hidden: !!r.hidden,
+  metaHidden: !!r.meta_hidden_at,
   conversationId: numOrNull(r.conversation_id),
   phone: r.phone ?? null,
   reason: r.reason ?? null,
@@ -1012,7 +1015,7 @@ export async function answerComment(ctx: Ctx, id: number, opts: { force?: boolea
   const s = await cmSettings(ctx.db);
   const statuses = opts.force ? ['new', 'error', 'handoff', 'ignored'] : ['new'];
   // one answer at a time per comment (the server's timer and its sweep can meet)
-  const claim = (await ctx.db.query(`UPDATE cm_comments SET claimed_at = now() WHERE id = $1 AND status = ANY($2) AND (claimed_at IS NULL OR claimed_at < now() - interval '10 minutes') RETURNING id`, [id, statuses]))[0];
+  const claim = (await ctx.db.query(`UPDATE cm_comments SET claimed_at = now() WHERE id = $1 AND status = ANY($2) AND deleted_at IS NULL AND (claimed_at IS NULL OR claimed_at < now() - interval '10 minutes') RETURNING id`, [id, statuses]))[0];
   if (!claim) return { status: null, skipped: 'Déjà traité' };
   const release = () => ctx.db.query('UPDATE cm_comments SET claimed_at = NULL WHERE id = $1', [id]);
   const row = await rawComment(ctx.db, id);
@@ -1149,7 +1152,7 @@ export async function sweepComments(ctx: Ctx): Promise<{ answered: number }> {
   // only the channels that are on (comments of a channel turned off wait, without blocking the others); newest first
   const channels = CM_CHANNELS.filter((c) => s.channels[c]);
   const rows = await ctx.db.query(
-    `SELECT id FROM cm_comments WHERE status = 'new' AND channel = ANY($2) AND created_at < now() - make_interval(secs => $1)
+    `SELECT id FROM cm_comments WHERE status = 'new' AND deleted_at IS NULL AND channel = ANY($2) AND created_at < now() - make_interval(secs => $1)
        AND created_at > now() - interval '3 days' AND (claimed_at IS NULL OR claimed_at < now() - interval '10 minutes')
      ORDER BY created_at DESC LIMIT 30`,
     [s.delaySec + 90, channels],
@@ -1160,6 +1163,68 @@ export async function sweepComments(ctx: Ctx): Promise<{ answered: number }> {
     if (out?.status) answered++;
   }
   return { answered };
+}
+
+// ---------------------------------------------------------------- deleted or hidden outside Pilotix
+// The owner, 12 Dec 2026 (his choice 5): a comment deleted on Facebook or Instagram leaves Pilotix by itself — Facebook
+// says it at once (« remove »), Instagram tells nobody, so Pilotix asks again for its recent comments every few minutes —
+// and one hidden directly on Facebook goes to « Masqués ». Deleted, it is in no tab, never answered, and still counted in
+// the results (cm.stats): what the team did stays.
+export const CommentChange = z.object({
+  channel: z.enum(CM_CHANNELS),
+  externalId: z.string().min(1).max(200),
+  verb: z.enum(['remove', 'hide', 'unhide']),
+});
+export async function commentChanged(ctx: Ctx, c: z.infer<typeof CommentChange>): Promise<{ changed: number }> {
+  const rows =
+    c.verb === 'remove'
+      ? // the comment and the replies under it (Facebook deletes them with it)
+        await ctx.db.query(
+          `UPDATE cm_comments SET deleted_at = now() WHERE channel = $1 AND (external_id = $2 OR parent_external_id = $2) AND deleted_at IS NULL RETURNING id`,
+          [c.channel, c.externalId],
+        )
+      : c.verb === 'hide'
+        ? // hidden by Pilotix itself: already hidden here, nothing changes
+          await ctx.db.query(
+            `UPDATE cm_comments SET hidden = true, meta_hidden_at = now(),
+                    status = CASE WHEN status IN ('new','error','handoff','ignored') THEN 'hidden' ELSE status END
+              WHERE channel = $1 AND external_id = $2 AND NOT hidden AND deleted_at IS NULL RETURNING id`,
+            [c.channel, c.externalId],
+          )
+        : // shown again on Facebook: as « Afficher » in Pilotix (cm.hide)
+          await ctx.db.query(
+            `UPDATE cm_comments SET hidden = false, meta_hidden_at = NULL, status = CASE WHEN status = 'hidden' THEN 'ignored' ELSE status END
+              WHERE channel = $1 AND external_id = $2 AND hidden AND deleted_at IS NULL RETURNING id`,
+            [c.channel, c.externalId],
+          );
+  for (const r of rows) ctx.emit({ type: 'chat', data: { cm: num(r.id) } });
+  return { changed: rows.length };
+}
+
+/** At most this many Instagram comments asked each time, each one at most every 5 minutes, those of the last 3 days. */
+const GONE_BATCH = 20;
+export async function checkGone(ctx: Ctx): Promise<{ checked: number; gone: number; error?: string }> {
+  // the preview in Claude never reaches Meta
+  if (!ctx.server?.dellal) return { checked: 0, gone: 0 };
+  const rows = await ctx.db.query(
+    `SELECT c.id, c.external_id, p.external_id AS post FROM cm_comments c LEFT JOIN cm_posts p ON p.id = c.post_id
+      WHERE c.channel = 'instagram' AND c.deleted_at IS NULL AND c.created_at > now() - interval '3 days'
+        AND (c.gone_checked_at IS NULL OR c.gone_checked_at < now() - interval '5 minutes')
+      ORDER BY (c.status IN ('new','handoff','error')) DESC, c.gone_checked_at NULLS FIRST, c.created_at DESC LIMIT ${GONE_BATCH}`,
+  );
+  if (!rows.length) return { checked: 0, gone: 0 };
+  let out: { checked?: string[]; gone?: string[] };
+  try {
+    out = (await ctx.server.dellal('cmExists', { channel: 'instagram', comments: rows.map((r: any) => ({ id: String(r.external_id), postId: r.post ? String(r.post) : null })) }, ctx)) as any;
+  } catch (e) {
+    return { checked: 0, gone: 0, error: errText(e) };
+  }
+  const checked = (out?.checked ?? []).map(String);
+  const gone = (out?.gone ?? []).map(String);
+  if (checked.length) await ctx.db.query(`UPDATE cm_comments SET gone_checked_at = now() WHERE channel = 'instagram' AND external_id = ANY($1)`, [checked]);
+  let n = 0;
+  for (const id of gone) n += (await commentChanged(ctx, { channel: 'instagram', externalId: id, verb: 'remove' })).changed;
+  return { checked: checked.length, gone: n };
 }
 
 // ---------------------------------------------------------------- actions
@@ -1221,7 +1286,8 @@ export const cmProcs = {
       limit: z.number().int().min(1).max(200).default(80),
     }),
     async (ctx, i) => {
-      const w: string[] = [];
+      // a comment deleted on Facebook or Instagram is in no tab (it stays counted in the results, cm.stats)
+      const w: string[] = ['c.deleted_at IS NULL'];
       const p: unknown[] = [];
       if (i.channel) w.push(`c.channel = $${p.push(i.channel)}`);
       if (i.postId) w.push(`c.post_id = $${p.push(i.postId)}`);
@@ -1232,7 +1298,7 @@ export const cmProcs = {
         await ctx.db.query(
           `SELECT count(*)::int AS total, count(*) FILTER (WHERE status IN ('new','handoff','error'))::int AS todo,
                   count(*) FILTER (WHERE status = 'answered')::int AS answered, count(*) FILTER (WHERE hidden)::int AS hidden
-           FROM cm_comments`,
+           FROM cm_comments WHERE deleted_at IS NULL`,
         )
       )[0];
       const s = await cmSettings(ctx.db);
@@ -1318,7 +1384,8 @@ export const cmProcs = {
     await handled(
       ctx,
       i.id,
-      `hidden = $3, send_error = NULL, status = CASE WHEN $3 AND status IN ('new','error','handoff','ignored') THEN 'hidden' WHEN NOT $3 AND status = 'hidden' THEN 'ignored' ELSE status END`,
+      // hidden or shown from Pilotix: no longer « directement sur Facebook »
+      `hidden = $3, meta_hidden_at = NULL, send_error = NULL, status = CASE WHEN $3 AND status IN ('new','error','handoff','ignored') THEN 'hidden' WHEN NOT $3 AND status = 'hidden' THEN 'ignored' ELSE status END`,
       [i.hidden],
     );
     return { ok: true, sendError: null };
@@ -1365,8 +1432,8 @@ export const cmProcs = {
   'cm.posts': proc([...CM_ROLES], z.object({}), async (ctx) => {
     const rows = await ctx.db.query(
       `SELECT p.*, pr.name AS product_name,
-              (SELECT count(*) FROM cm_comments c WHERE c.post_id = p.id)::int AS comments,
-              (SELECT count(*) FROM cm_comments c WHERE c.post_id = p.id AND c.status IN ('new','handoff','error'))::int AS todo,
+              (SELECT count(*) FROM cm_comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL)::int AS comments,
+              (SELECT count(*) FROM cm_comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL AND c.status IN ('new','handoff','error'))::int AS todo,
               (SELECT max(created_at) FROM cm_comments c WHERE c.post_id = p.id) AS last_at
        FROM cm_posts p LEFT JOIN products pr ON pr.id = p.product_id ORDER BY last_at DESC NULLS LAST, p.id DESC LIMIT 100`,
     );
@@ -1466,4 +1533,8 @@ export const cmProcs = {
   'cm.run': proc([], z.object({ id }), (ctx, { id }) => answerComment(ctx, id)),
   /** Server (every few minutes): comments still waiting. */
   'cm.sweep': proc([], z.object({}), (ctx) => sweepComments(ctx)),
+  /** Facebook said a comment was deleted, hidden or shown again outside Pilotix (the page's « feed » webhook) */
+  'cm.changed': proc([], CommentChange, (ctx, i) => commentChanged(ctx, i)),
+  /** Instagram tells nobody when a comment is deleted: its recent comments asked again, a few each time (cm-sweep job) */
+  'cm.gone': proc([], z.object({}), (ctx) => checkGone(ctx)),
 };

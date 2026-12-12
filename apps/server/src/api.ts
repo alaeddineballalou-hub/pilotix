@@ -2241,6 +2241,8 @@ class ApiController {
     const list = linked ? all.filter((x) => x?.channel === 'whatsapp') : all;
     // comments make the page act in public (reply, hide): only from a webhook signed with the Meta app secret
     const comments: any[] = !linked && m?.parseMetaComments ? m.parseMetaComments(body) : [];
+    // a comment deleted, hidden or shown again directly on Facebook: Pilotix follows (Pilot Comments)
+    const commentChanges: any[] = !linked && m?.parseMetaCommentChanges ? m.parseMetaCommentChanges(body) : [];
     // Delivery AI agent: what became of its WhatsApp messages (delivered, read, failed → SMS)
     const statuses: any[] = m?.parseWhatsAppStatuses ? m.parseWhatsAppStatuses(body) : [];
     // the ads' lead forms of a Page linked by hand (its own Meta app)
@@ -2252,11 +2254,12 @@ class ApiController {
     const echoes: any[] = !linked && m?.parseMetaEchoes ? m.parseMetaEchoes(body) : [];
     void this.handleIncoming(ref, list);
     void this.handleComments(ref, comments);
+    this.handleCommentChanges(ref, commentChanges);
     void this.handleStatuses(ref, statuses);
     void this.handleLeads(ref, leads);
     void this.handleEdits(ref, [], [], unsends);
     this.handleEchoes(ref, echoes);
-    return { ok: true, received: list.length + comments.length + statuses.length + leads.length + unsends.length + echoes.length };
+    return { ok: true, received: list.length + comments.length + commentChanges.length + statuses.length + leads.length + unsends.length + echoes.length };
   }
 
   // ---------------------------------------------------------------- linked accounts (Pilot AI › Comptes)
@@ -2348,6 +2351,8 @@ class ApiController {
       // the replies the shop wrote outside Pilotix (Meta Business Suite, the Messenger / Instagram app)
       const echoes: any[] = m?.parseMetaEchoes ? m.parseMetaEchoes(r.body, ownApp ? [ownApp] : []) : [];
       const comments: any[] = m?.parseMetaComments ? m.parseMetaComments(r.body) : [];
+      // a comment deleted, hidden or shown again directly on Facebook: Pilotix follows (Pilot Comments)
+      const commentChanges: any[] = m?.parseMetaCommentChanges ? m.parseMetaCommentChanges(r.body) : [];
       // Marketing › Formulaires: a form of the Page's ads was sent
       const leads: any[] = m?.parseMetaLeads ? m.parseMetaLeads(r.body) : [];
       // a customer changed a message, or reacted to one (❤️ 👍); an ad account's ad was rejected or has a problem
@@ -2360,12 +2365,13 @@ class ApiController {
       const statuses: any[] = m?.parseWhatsAppStatuses ? m.parseWhatsAppStatuses(r.body) : [];
       void this.handleIncoming(ref, list);
       void this.handleComments(ref, comments);
+      this.handleCommentChanges(ref, commentChanges);
       void this.handleLeads(ref, leads);
       void this.handleEdits(ref, edits, reactions, unsends);
       void this.handleAdIssues(ref, adIssues);
       void this.handleStatuses(ref, statuses);
       this.handleEchoes(ref, echoes);
-      received += list.length + comments.length + leads.length + edits.length + reactions.length + unsends.length + adIssues.length + statuses.length + echoes.length;
+      received += list.length + comments.length + commentChanges.length + leads.length + edits.length + reactions.length + unsends.length + adIssues.length + statuses.length + echoes.length;
     }
     return { ok: true, received };
   }
@@ -2500,6 +2506,22 @@ class ApiController {
         log.warn(`[${ref.shop.slug}] incoming ${c?.channel} comment refused: ${e?.message ?? e}`);
       }
     }
+  }
+
+  /**
+   * A comment deleted, hidden or shown again directly on Facebook (the owner, 12 Dec 2026, his choice 5): a few seconds
+   * later (Pilotix's own « Masquer » is written first, so it is never taken for one made on Facebook), it leaves Pilot
+   * Comments, or goes to « Masqués » (cm › commentChanged).
+   */
+  private handleCommentChanges(ref: ShopRef, list: any[]) {
+    if (!list.length) return;
+    const log = new Logger('CM');
+    setTimeout(() => {
+      void (async () => {
+        const session = await this.core.systemSession(ref);
+        for (const c of list) await this.core.call(ref, 'cm.changed', session, c).catch((x: any) => log.warn(`[${ref.shop.slug}] comment ${c?.verb}: ${x?.message ?? x}`));
+      })().catch((x: any) => log.warn(`[${ref.shop.slug}] comment changes: ${x?.message ?? x}`));
+    }, 5_000);
   }
 
   /**

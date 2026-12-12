@@ -284,7 +284,17 @@ function CommentCard({ c, busy }: { c: Comment; busy: boolean }) {
               <Icon name="eyeoff" />
               <span>
                 <small>{t('cm.feed.hiddenBy')}</small>
-                <span>{c.intent === 'spam' || c.intent === 'insult' ? c.reason : c.phone ? t('cm.feed.hiddenPhone') : c.intent === 'complaint' ? t('cm.feed.hiddenRude') : c.reason ?? '—'}</span>
+                <span>
+                  {c.metaHidden
+                    ? t('cm.feed.hiddenOnMeta')
+                    : c.intent === 'spam' || c.intent === 'insult'
+                      ? c.reason
+                      : c.phone
+                        ? t('cm.feed.hiddenPhone')
+                        : c.intent === 'complaint'
+                          ? t('cm.feed.hiddenRude')
+                          : (c.reason ?? '—')}
+                </span>
               </span>
             </div>
           )}

@@ -74,6 +74,12 @@ export async function seed(db: Db, _users: Record<string, number>, now: number):
       await db.query(`UPDATE cm_comments SET handled_at = created_at + interval '70 seconds' WHERE id = $1`, [id]);
     }
   }
+  // a comment the page hid directly on Facebook, not from Pilotix: Pilotix follows, it is in « Masqués » (the owner, 12 Dec 2026, his choice 5)
+  await db.query(
+    `INSERT INTO cm_comments (post_id, channel, external_id, author_id, author_name, body, status, hidden, meta_hidden_at, handled_at, created_at)
+     VALUES ($1, 'facebook', '501_c90', 'fb-u-190', 'Hanane Saidi', '3andi nafs la chaise b 7000 DA, inbox 📩', 'hidden', true, $2, $2, $3)`,
+    [postId.post, iso(now - 37 * 60_000), iso(now - 41 * 60_000)],
+  );
   // the conversations the private messages opened: dated like the comments
   await db.query(
     `UPDATE conversations v SET last_message_at = c.handled_at, created_at = c.created_at FROM cm_comments c WHERE c.conversation_id = v.id`,
