@@ -7,6 +7,7 @@ import { parseMetaComments } from '../dellal-server';
 import { CM_LINES, guard, langOf, phoneOf } from '../modules/cm';
 import { checkDarija } from '../modules/darija';
 import { EMAILS, setup } from './harness';
+import { landingStore } from '../modules/landingquery';
 
 let db: Db;
 let as: (email: string, server?: Ctx['server']) => Promise<Ctx>;
@@ -391,7 +392,9 @@ test('the sweep: channels turned off wait without blocking the others', async ()
 });
 
 test('the shop’s settings change the decision', () => {
-  const f: any = { channel: 'facebook', phone: null, alreadyPrivate: false, alreadyPublic: false, tooOld: false, lang: 'fr' };
+  // the post's Pilotix product: every price said comes from it (12 Dec 2026)
+  const product = { product_id: 1, name: 'Poussette', price: 12900, variants: [], packs: [] };
+  const f: any = { channel: 'facebook', phone: null, alreadyPrivate: false, alreadyPublic: false, tooOld: false, lang: 'fr', product, catalog: [] };
   const s: any = { replyPublic: true, showPrice: true, sendPrivate: false, hideSpam: false, hidePhones: false };
   const d = guard({ intent: 'price', hide: false, publicReply: 'Elle est à 12 900 DA', privateReply: 'Bonjour…', handoff: false, reason: '' }, f, s);
   assert.equal(d.privateReply, '', 'no private message when the shop turned it off');
@@ -557,3 +560,68 @@ test('a person answers, writes in private, hides, ignores', async () => {
   assert.equal(((await call('cm.feed', conf, { tab: 'all' })) as any).rows.find((x: any) => x.id === done).status, 'answered');
 });
 
+
+test('the post’s product: its link (one of the shop’s landing pages), else the ad Meta shows it with; read once, kept on the post; prices only from Pilotix', async () => {
+  // the owner, 12 Dec 2026: « check always the link on the post and get the product and talk about it », « all prices
+  // should be from it »
+  await enableAi();
+  await cmSave({ enabled: true, delaySec: 0, nightReplies: true });
+  const [p1, p2] = await db.query(`SELECT id, name, price FROM products WHERE active AND NOT is_service AND price > 0 ORDER BY id LIMIT 2`);
+  const store = await landingStore(db);
+  const slug = (await db.query(`INSERT INTO landing_pages (product_id, slug, title, color, description, images) VALUES ($1, 'cm-link-test', '', '#123456', '', '[]') RETURNING slug`, [p1.id]))[0].slug;
+  await db.query(`INSERT INTO ads (id, adset_id, name, story_id, link_product_id) VALUES ('ad-cm-test', 'set-cm-test', 'Pub test', '1029384756_951', $1)`, [p2.id]);
+  const log: any[] = [];
+  const system: string[] = [];
+  const say = (p: any, price = Number(p.price)) => (req: any) => {
+    system.push(req.system);
+    return ai({ intent: 'price', hide: false, public_reply: 'Jawbnakom f privé 📩', private_reply: `Salam 👋 ${p.name} b ${price} DA. Wach men wilaya ?`, handoff: false, reason: 'prix' });
+  };
+  const server = fakeServer([say(p1), say(p1), say(p2), say(p1, 2500)], log);
+  server.publicUrl = 'https://pilotix.online';
+  const base = server.dellal!;
+  server.dellal = async (action, args: any, ctx) => {
+    if (action !== 'cmPost') return base(action, args, ctx);
+    log.push({ action, args });
+    if (args.postId === '1029384756_950') return { caption: 'منتوج رائع 😍', permalink: null, links: [`https://pilotix.online/${store}/${slug}?utm_source=fb`] };
+    return { caption: 'أفضل عرض اليوم 🔥', permalink: null, links: [] };
+  };
+  const sys = await as(EMAILS.admin, server);
+  const run = async (postId: string, text: string) => {
+    const r: any = await call('cm.receive', sys, comment(text, { postId, caption: null }));
+    return { id: r.commentId, out: (await call('cm.run', sys, { id: r.commentId })) as any };
+  };
+  const post = async (ext: string) => (await db.query(`SELECT product_id, product_from, link, link_read_at FROM cm_posts WHERE channel = 'facebook' AND external_id = $1`, [ext]))[0];
+
+  // 1) the post's button leads to a landing page of the shop: its product, kept on the post
+  const a = await run('1029384756_950', 'ch7al ?');
+  assert.equal(a.out.status, 'answered');
+  const p950 = await post('1029384756_950');
+  assert.equal(Number(p950.product_id), Number(p1.id));
+  assert.equal(p950.product_from, 'lien');
+  assert.match(p950.link, /cm-link-test/);
+  assert.ok(p950.link_read_at);
+  assert.match(system[0], new RegExp(`Produit de la publication \\(produit Pilotix\\) : #${p1.id} `));
+  assert.doesNotMatch(system[0], /Catalogue :/);
+  // a second comment there: the post is not read again
+  const before = log.filter((l) => l.action === 'cmPost').length;
+  await run('1029384756_950', 'ch7al la livraison ?');
+  assert.equal(log.filter((l) => l.action === 'cmPost').length, before);
+
+  // 2) no link, but an ad shows this post: the ad's product (found by Publicité)
+  const b = await run('1029384756_951', 'ch7al ?');
+  assert.equal(b.out.status, 'answered');
+  const p951 = await post('1029384756_951');
+  assert.equal(Number(p951.product_id), Number(p2.id));
+  assert.equal(p951.product_from, 'pub');
+
+  // 3) nothing found (no link, no ad, words of no product): no product, and a price the AI gives anyway is never sent
+  const c = await run('1029384756_952', 'ch7al ?');
+  assert.equal(c.out.status, 'handoff');
+  const row = (await db.query('SELECT private_reply, reason FROM cm_comments WHERE id = $1', [c.id]))[0];
+  assert.equal(row.private_reply, CM_LINES.team.dz);
+  assert.match(row.reason, /^Prix 2500 DA pas dans Pilotix/);
+  assert.match(system[system.length - 1], /Produit de la publication : pas trouvé/);
+  assert.equal((await post('1029384756_952')).product_id, null);
+  await db.query(`DELETE FROM ads WHERE id = 'ad-cm-test'`);
+  await db.query(`DELETE FROM landing_pages WHERE slug = 'cm-link-test'`);
+});

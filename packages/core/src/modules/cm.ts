@@ -17,6 +17,7 @@ import { vocabBlock, vocabFor } from './vocab';
 import { linkedPage } from './social';
 import { lahjaAvoid, lahjaBlocks, lahjaFor, LahjaWord } from './lahja';
 import { greets, styleReply } from './chatstyle';
+import { productsOfAdPost, productsOfLinks, shopAddress } from './adlinks';
 import {
   AiResponse,
   aiKeyed,
@@ -212,7 +213,9 @@ function named(text: string, products: ProductInfo[]): ProductInfo | null {
 
 /** Prices written in a post (« 9950 دج », « 2 300 DA »): not the small numbers (ages, sizes, « 2 في 1 ») nor phone numbers. */
 export const pricesIn = (t: string | null | undefined): number[] =>
-  [...String(t ?? '').matchAll(/\d[\d .\u00A0\u202F]*\d|\d/g)].map((m) => Number(m[0].replace(/[\s.]/g, ''))).filter((n) => n >= 500 && n <= 500_000);
+  [...latinDigits(String(t ?? '')).replace(/(\d),(\d{3})(?!\d)/g, '$1$2').matchAll(/\d[\d .\u00A0\u202F]*\d|\d/g)]
+    .map((m) => Number(m[0].replace(/[\s.]/g, '')))
+    .filter((n) => n >= 500 && n <= 500_000);
 const pricesOf = (p: ProductInfo): number[] => [p.price, ...p.variants.map((v) => v.price), ...p.packs.map((k) => k.price)];
 /**
  * The one product sold at a price of the post (its own, a variant's or a pack's). Posts name products in Arabic and the
@@ -235,6 +238,136 @@ export function unconfirmedPrice(caption: string | null | undefined, product: Pr
   if (!prices.length) return null;
   const sold = (p: ProductInfo) => pricesOf(p).some((x) => prices.includes(x));
   return (product ? sold(product) : all.some(sold)) ? null : prices[0];
+}
+
+// ---------------------------------------------------------------- the post's product: its link, its ad, its words, its price
+/** Arabic written several ways (أ إ آ → ا, ة → ه, ى → ي, no harakat), « ال » taken off: « الدراجة » meets « دراجات ». */
+const arNorm = (w: string) =>
+  w
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/^(وال|بال|كال|فال|لل|ال)(?=...)/, '');
+/** Words that say nothing about which product (written as arNorm writes them): little words, ages, prices, the shop's
+ *  usual promises (« جودة عالية », « التوصيل لكل الولايات »), « for your child ». */
+const NOT_A_PRODUCT_WORD = new Set([
+  ...['الي', 'علي', 'من', 'في', 'عن', 'مع', 'كل', 'لكل', 'هذا', 'هذه', 'التي', 'الذي', 'جدا', 'فقط', 'بسعر', 'سعر', 'ثمن', 'دج', 'عرض', 'متوفر', 'متوفره'],
+  ...['توصيل', 'مجاني', 'مجانا', 'الدفع', 'عند', 'استلام', 'ولايه', 'ولايات', 'كامل', 'جميع', 'لجميع', 'افضل', 'احسن', 'جديد', 'جديده', 'جوده', 'عاليه'],
+  ...['اطفال', 'لاطفال', 'طفل', 'طفلك', 'لطفلك', 'صغار', 'بيبي', 'رضع', 'رضيع', 'سنوات', 'سنه', 'سنين', 'شهر', 'اشهر', 'ابنك', 'ابنتك', 'ولدك', 'بنتك'],
+  ...['كاين', 'كاينه', 'واش', 'تاع', 'نتاع', 'باش', 'بزاف', 'قداش', 'شحال', 'سومه', 'اطلب', 'اطلبي', 'اطلبو', 'الان', 'دركا', 'هديه', 'واحد', 'نوع', 'لون', 'الوان'],
+  ...['pour', 'avec', 'les', 'des', 'une', 'dans', 'sur', 'tous', 'toute', 'toutes', 'bebe', 'enfant', 'enfants', 'prix', 'livraison', 'gratuite', 'qualite', 'disponible'],
+]);
+const textWords = (t: string) =>
+  strip(t)
+    .split(/[^a-z0-9\u0600-\u06FF]+/)
+    .map(arNorm)
+    .filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !NOT_A_PRODUCT_WORD.has(w));
+
+/**
+ * The products a post's words describe, by the words of their names, variants and sales guides: posts are in Arabic, the
+ * products mostly in French (« دراجات أطفال … » is the bikes, whose guides say « دراجة »). A word most products have
+ * (« أطفال », « جودة ») says nothing; a rare one counts more. A word meets another when they are the same, or when both
+ * start with the same 4 letters. The best ones, three at most; none: [].
+ */
+export function byWords(all: ProductInfo[], guides: Map<number, string>, text: string | null | undefined): ProductInfo[] {
+  const ws = [...new Set(textWords(String(text ?? '')))];
+  if (!ws.length || !all.length) return [];
+  const sets = all.map((p) => {
+    const words = new Set(textWords([p.name, ...p.variants.map((v) => v.title), guides.get(p.product_id) ?? ''].join(' ')));
+    return { p, words, pre: new Set([...words].filter((w) => w.length >= 4).map((w) => w.slice(0, 4))) };
+  });
+  const n = all.length;
+  const most = Math.max(2, Math.ceil(n * 0.15));
+  const score = new Map<number, number>();
+  for (const w of ws) {
+    const hit = sets.filter((x) => x.words.has(w) || (w.length >= 4 && x.pre.has(w.slice(0, 4))));
+    if (!hit.length || hit.length > most) continue;
+    const weight = Math.log((n + 1) / hit.length) / Math.log(n + 1);
+    for (const x of hit) score.set(x.p.product_id, (score.get(x.p.product_id) ?? 0) + weight);
+  }
+  const ranked = all
+    .map((p) => ({ p, s: score.get(p.product_id) ?? 0 }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s);
+  if (!ranked.length || ranked[0].s < 0.6) return [];
+  return ranked
+    .filter((x) => x.s >= ranked[0].s * 0.75)
+    .slice(0, 3)
+    .map((x) => x.p);
+}
+
+/** How the product of a post was found: its link, its ad, a product's name in its text, its words, its price. */
+export type PostProductFrom = 'lien' | 'pub' | 'nom' | 'mots' | 'prix';
+
+/**
+ * The product of a post, in this order (the owner, 12 Dec 2026: « check always the link on the post and get the product
+ * and talk about it »): the link of its button (one of the shop's landing pages: its product), the ad Meta shows it with
+ * (its product, found by Publicité every 15 minutes), a product's name in its text, the words of its text (sales guides
+ * and variants), the price it writes. One product: it; several (a group page, the bikes): the possible ones, narrowed by
+ * the post's price when it names one of them; none: [].
+ */
+export async function findPostProduct(
+  ctx: Ctx,
+  post: { externalId?: string | null; caption?: string | null; links?: string[] },
+  all: ProductInfo[],
+): Promise<{ products: ProductInfo[]; from: PostProductFrom | null }> {
+  const pick = (ids: number[]) => ids.map((id) => all.find((p) => p.product_id === id)).filter((p): p is ProductInfo => !!p);
+  const caption = String(post.caption ?? '');
+  const prices = pricesIn(caption);
+  const narrow = (ps: ProductInfo[]) => {
+    if (ps.length < 2 || !prices.length) return ps;
+    const one = ps.filter((p) => pricesOf(p).some((x) => prices.includes(x)));
+    return one.length === 1 ? one : ps;
+  };
+  const links = (post.links ?? []).filter(Boolean);
+  if (links.length) {
+    const a = await shopAddress(ctx).catch(() => null);
+    const ps = a ? pick(await productsOfLinks(ctx.db, links, a).catch(() => [] as number[])) : [];
+    if (ps.length) return { products: narrow(ps), from: 'lien' };
+  }
+  const ads = pick(await productsOfAdPost(ctx.db, post.externalId));
+  if (ads.length) return { products: narrow(ads), from: 'pub' };
+  if (!caption.trim()) return { products: [], from: null };
+  const n = named(caption, all);
+  if (n) return { products: [n], from: 'nom' };
+  const guides = new Map<number, string>((await ctx.db.query(`SELECT product_id, guide::text AS g FROM product_guides`)).map((r: any) => [num(r.product_id), String(r.g ?? '')]));
+  const w = byWords(all, guides, caption);
+  if (w.length) return { products: narrow(w), from: 'mots' };
+  const p = byPrice(all, caption);
+  return p ? { products: [p], from: 'prix' } : { products: [], from: null };
+}
+
+/**
+ * The post of a comment, read once from Facebook (its text when the webhook gave none, and its links: the comment
+ * webhook carries neither), then its product kept on the post when there is one: every comment under it talks about
+ * that product, and the team sees it (and can change it) in Publications. A post whose product is known is not read again.
+ */
+async function readPost(ctx: Ctx, row: any): Promise<void> {
+  const post = (await ctx.db.query('SELECT id, external_id, caption, product_id, link, link_read_at FROM cm_posts WHERE id = $1', [row.post_id]))[0];
+  if (!post) return;
+  let caption: string | null = post.caption ?? null;
+  let links: string[] = post.link ? [String(post.link)] : [];
+  if ((!post.caption || (!post.product_id && !post.link_read_at)) && ctx.server?.dellal && row.channel !== 'tiktok') {
+    try {
+      const info: any = await ctx.server.dellal('cmPost', { channel: row.channel, postId: post.external_id }, ctx);
+      caption = caption ?? info?.caption ?? null;
+      links = Array.isArray(info?.links) ? info.links.map(String).filter(Boolean) : links;
+      await ctx.db.query(`UPDATE cm_posts SET caption = COALESCE(caption, $2), permalink = COALESCE(permalink, $3), link = COALESCE($4, link), link_read_at = now() WHERE id = $1`, [
+        post.id,
+        info?.caption ?? null,
+        info?.permalink ?? null,
+        links[0] ?? null,
+      ]);
+      row.post_caption = caption;
+    } catch {
+      /* read again with the next comment */
+    }
+  }
+  if (post.product_id) return;
+  const found = await findPostProduct(ctx, { externalId: post.external_id, caption, links }, await searchProducts(ctx.db, null, 1000));
+  if (found.products.length === 1)
+    await ctx.db.query(`UPDATE cm_posts SET product_id = $2, product_from = $3 WHERE id = $1 AND product_id IS NULL`, [post.id, found.products[0].product_id, found.from]);
 }
 
 /** Stores one comment (and its post the first time). Null for a duplicate or for the page's own comment. */
@@ -321,9 +454,9 @@ export interface CmFacts {
   product: ProductInfo | null;
   /** the product's sales guide as text (Guide de vente, modules/guide.ts), when the team wrote one */
   productGuide?: string | null;
-  /** when the post's product is unknown */
+  /** the post's possible products when its words fit several (the bikes): never the whole catalogue */
   catalog: ProductInfo[];
-  /** a price written in the post that the catalogue does not have (unconfirmedPrice) */
+  /** a price written in the post that its Pilotix product does not have (unconfirmedPrice) */
   postPrice?: number | null;
   place: { wilayaId: number; wilaya: string; commune: string | null; wilayaAr: string; communeAr: string | null; home: number | null; desk: number | null } | null;
   phone: string | null;
@@ -357,8 +490,14 @@ async function gatherFacts(ctx: Ctx, c: CommentLike): Promise<CmFacts> {
   // a product named in the comment itself ("w la chaise haute ch7al ?") wins over the post's product
   const inComment = named(c.body, all);
   let product: ProductInfo | null = inComment ?? (post?.product_id ? all.find((p) => p.product_id === num(post.product_id)) ?? null : null);
-  if (!product && post?.caption) product = named(post.caption, all) ?? byPrice(all, post.caption);
-  // a price of the post the catalogue does not have: the team confirms it. Not when the comment asks about another product.
+  // not kept on the post yet: its link, its ad, its words, its price (findPostProduct); several: the possible ones only
+  let candidates: ProductInfo[] = [];
+  if (!product && post) {
+    const found = await findPostProduct(ctx, { externalId: post.external_id, caption: post.caption, links: post.link ? [String(post.link)] : [] }, all);
+    if (found.products.length === 1) product = found.products[0];
+    else candidates = found.products;
+  }
+  // a price of the post its Pilotix product does not have: the team checks the ad. Not when the comment asks about another product.
   const postPrice = inComment ? null : unconfirmedPrice(post?.caption, product, all);
   const where = findPlace(c.body);
   const fee: any = where ? await deliveryFee(db, { wilaya: String(where.wilayaId), commune: where.commune ?? undefined }) : null;
@@ -396,7 +535,7 @@ async function gatherFacts(ctx: Ctx, c: CommentLike): Promise<CmFacts> {
     caption: post?.caption ?? null,
     product,
     productGuide: product?.guide ? await readGuide(db, product.product_id).then((g) => (g ? guideText(g.guide, g.upsell) : null)) : null,
-    catalog: product ? [] : all.slice(0, 12),
+    catalog: product ? [] : candidates,
     postPrice,
     place,
     phone: phoneIn(c.body),
@@ -424,12 +563,14 @@ const money = (n: number) => n.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g
 const joinList = (xs: string[], lang: Lang) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(lang === 'ar' ? '، ' : ', ')} ${lang === 'ar' ? 'و' : lang === 'fr' ? 'et' : 'w'} ${xs[xs.length - 1]}`);
 
 /** The short public lines, in the commenter's language (gender unknown: Darija plural forms). */
-export const CM_LINES: Record<'privateDone' | 'writeUs' | 'already' | 'thanks' | 'complaint', Record<Lang, string>> = {
+export const CM_LINES: Record<'privateDone' | 'writeUs' | 'already' | 'thanks' | 'complaint' | 'team', Record<Lang, string>> = {
   privateDone: { dz: 'Jawbnakom f privé 📩', ar: 'جاوبناكم في الخاص 📩', fr: 'Nous vous avons répondu en privé 📩' },
   writeUs: { dz: 'Ab3toulna message f privé 📩', ar: 'ابعثولنا ميساج في الخاص 📩', fr: 'Écrivez-nous en privé 📩' },
   already: { dz: 'Jawbnakom f privé, choufou l’inbox 📩', ar: 'جاوبناكم في الخاص، شوفو الميساجات 📩', fr: 'Nous vous avons déjà répondu en privé 📩' },
   thanks: { dz: 'Ya3tikom saha 🙏❤️', ar: 'يعطيكم الصحة 🙏❤️', fr: 'Merci beaucoup 🙏❤️' },
   complaint: { dz: 'Smhoulna 🙏 Jawbnakom f privé bach nchoufou la commande ta3kom.', ar: 'سمحولنا 🙏 جاوبناكم في الخاص باش نشوفو الكوموند تاعكم.', fr: 'Désolés pour ce souci 🙏 Nous vous avons répondu en privé pour régler ça.' },
+  // the private message when Pilotix has no sure price to give (no product found, a price Pilotix does not have)
+  team: { dz: 'Mar7ba bikom 👋 Wa7ed men l’équipe yjawbkom hna f privé.', ar: 'مرحبا بيكم 👋 واحد من الفريق يجاوبكم هنا في الخاص.', fr: 'Bonjour 👋 Un conseiller vous répond ici en privé.' },
 };
 
 /** The place named in the comment, in the language of the reply (Arabic names in Arabic). */
@@ -446,11 +587,13 @@ function salesMessage(f: CmFacts): string {
   const L = f.lang;
   const p = f.product;
   if (!p) {
-    const names = f.catalog.slice(0, 3).map((x) => x.name);
+    // the post's possible products only (never the whole catalogue), with their Pilotix prices; none: the team answers
+    const names = f.catalog.map((x) => `${x.name} (${money(Math.min(...pricesOf(x)))} ${L === 'ar' ? 'دج' : 'DA'})`);
+    if (!names.length) return CM_LINES.team[L];
     return {
-      dz: `Salam 👋 Mar7ba bikom. Wach men produit t7abou ? Par exemple : ${joinList(names, 'dz')}.`,
-      ar: `السلام عليكم 👋 مرحبا بيكم. واش من منتوج تحبو؟ مثلا: ${joinList(names, 'ar')}.`,
-      fr: `Bonjour 👋 Quel produit vous intéresse ? Par exemple : ${joinList(names, 'fr')}.`,
+      dz: `Salam 👋 Mar7ba bikom. Kayen ${joinList(names, 'dz')}. Wach men wa7ed t7abou ?`,
+      ar: `السلام عليكم 👋 مرحبا بيكم. كاين ${joinList(names, 'ar')}. واش من واحد تحبو؟`,
+      fr: `Bonjour 👋 Nous avons ${joinList(names, 'fr')}. Lequel vous intéresse ?`,
     }[L];
   }
   const avail = p.variants.filter((v) => v.available > 0);
@@ -526,7 +669,16 @@ function demoDecision(f: CmFacts): CmDecision {
     });
   }
   const sales = PRICE_W.test(t) ? 'price' : DELIV_W.test(t) ? 'delivery' : AVAIL_W.test(t) ? 'availability' : ORDER_W.test(t) || INBOX_W.test(t) ? 'order' : null;
-  if (sales) return d({ intent: sales, publicReply: CM_LINES.privateDone[L], privateReply: salesMessage(f), reason: 'Question de vente : réponse en privé' });
+  if (sales) {
+    const none = !f.product && !f.catalog.length;
+    return d({
+      intent: sales,
+      publicReply: CM_LINES.privateDone[L],
+      privateReply: salesMessage(f),
+      handoff: none,
+      reason: none ? 'Produit de la publication pas trouvé : l’équipe répond en privé' : 'Question de vente : réponse en privé',
+    });
+  }
   if (PRAISE_W.test(t) && !QUESTION_W.test(t)) return d({ intent: 'praise', publicReply: CM_LINES.thanks[L], reason: 'Compliment' });
   if (QUESTION_W.test(t))
     return d({
@@ -572,6 +724,23 @@ const RISKY_PUBLIC = /(gratuit|gratis|free|offert|cadeau|rembours|refund|contref
 const SAYS_PRIVATE = /(jawb|répondu|repondu|answered|replied|envoy|b3at|جاوب|ردينا|بعثنا|بعتنا)/i;
 
 /** The shop's settings and Meta's rules, applied to whatever the AI (or the rules) decided. */
+/**
+ * The prices a message may say: the post's Pilotix products (price, variants, packs, 2 to 5 of them), the delivery fees
+ * given, and a product with its delivery.
+ */
+function allowedPrices(f: CmFacts): Set<number> {
+  const base = [...(f.product ? [f.product] : []), ...(f.catalog ?? [])].flatMap(pricesOf).filter((x) => x > 0);
+  const fees = [f.place?.home, f.place?.desk].filter((x): x is number => typeof x === 'number' && x > 0);
+  const out = new Set<number>([...base, ...fees]);
+  for (const p of base) {
+    for (let k = 2; k <= 5; k++) out.add(p * k);
+    for (const fee of fees) out.add(p + fee);
+  }
+  return out;
+}
+/** The first price of a message that is none of these, else null. */
+const strangePrice = (text: string, ok: Set<number>): number | null => pricesIn(text).find((x) => !ok.has(x)) ?? null;
+
 export function guard(input: CmDecision, f: CmFacts, s: CmSettings): CmDecision {
   const d = { ...input };
   if (!(CM_INTENTS as readonly string[]).includes(d.intent)) d.intent = 'other';
@@ -597,6 +766,17 @@ export function guard(input: CmDecision, f: CmFacts, s: CmSettings): CmDecision 
   // Meta allows one private message per comment, within 7 days; and only once per person per post here
   if (!s.sendPrivate || f.alreadyPrivate || f.tooOld || f.channel === 'tiktok') d.privateReply = '';
   if (!s.replyPublic || d.hide || f.alreadyPublic) d.publicReply = '';
+  // every price said comes from the post's Pilotix products and Pilotix's delivery fees (the owner, 12 Dec 2026: « all
+  // prices should be from it »): a message with another one (the post's own text, another product, a made-up one) is not
+  // sent; the team answers
+  const ok = allowedPrices(f);
+  const strange = d.privateReply ? strangePrice(d.privateReply, ok) : null;
+  if (strange !== null) {
+    d.privateReply = CM_LINES.team[f.lang];
+    d.handoff = true;
+    d.reason = clean(`Prix ${strange} DA pas dans Pilotix : l’équipe répond. ${d.reason}`, 300);
+  }
+  if (d.publicReply && strangePrice(d.publicReply, ok) !== null) d.publicReply = d.privateReply ? CM_LINES.privateDone[f.lang] : CM_LINES.writeUs[f.lang];
   // a public reply never shows a phone number or a link, nor a price when the shop keeps prices private
   const pub = latinDigits(d.publicReply);
   if (d.publicReply && (PHONE_RE.test(pub) || URL_RE.test(pub) || (!s.showPrice && PRICE_RE.test(pub))))
@@ -672,7 +852,7 @@ export function cmSystem(f: CmFacts, s: CmSettings, lahja: { all: LahjaWord[]; o
     '6. Réclamation (colis pas reçu, retard, produit abîmé, « arnaque ») → intent complaint, ne masque JAMAIS : en public une excuse courte qui invite en privé, en privé demande le numéro de commande ou de téléphone, handoff = true. Jamais de dispute en public.',
     '7. Spam, lien ou publicité d’une autre page, concurrent, faux concours → intent spam ; insulte, vulgarité, propos haineux → intent insult : hide = true, aucune réponse.',
     `8. Réponse publique : une seule phrase courte (15 mots au plus) en ${LANG_NAME[f.lang]}, comme le commentaire, polie, sans numéro, adresse, nom complet ni détail de commande. Genre inconnu : formes du pluriel (jawbnakom, ta3kom, جاوبناكم).`,
-    '9. N’invente rien : prix, couleurs, stock et délais viennent des informations ci-dessous. Le produit de la publication, quand il est connu ci-dessous, est celui dont la personne parle : réponds sur lui, sans proposer d’autres produits ni demander « lequel ». Seulement s’il est inconnu, demande en privé lequel les intéresse.',
+    '9. N’invente rien. Les prix viennent UNIQUEMENT des produits Pilotix ci-dessous (prix, variantes, packs) et des frais de livraison ci-dessous : jamais du texte de la publication, jamais d’un autre produit, jamais inventés ; couleurs, stock et délais aussi. Le produit de la publication, quand il est connu ci-dessous, est celui dont la personne parle : réponds sur lui seulement, sans proposer d’autres produits ni demander « lequel ». Plusieurs produits possibles ci-dessous : seulement ceux-là, demande lequel (ou la taille, l’âge) en privé. Produit pas trouvé : aucun prix ni produit, dis qu’un conseiller répond en privé, handoff = true (raison : « produit de la publication pas trouvé »).',
     `10. Message privé : en ${LANG_NAME[f.lang]}, dans l’écriture du commentaire (${f.lang === 'ar' ? 'lettres arabes, sans phrase en lettres latines' : 'lettres latines, sans mot en lettres arabes'}). Texte simple, sans ** ni listes. « Wa 3likoum salam » seulement si la personne a salué. Homme ou femme inconnu : ni khouya ni khti. Un emoji au plus.`,
     postPriceRule(f),
     '',
@@ -683,7 +863,11 @@ export function cmSystem(f: CmFacts, s: CmSettings, lahja: { all: LahjaWord[]; o
     '',
     'Informations :',
     `- Publication : ${f.caption ? `« ${f.caption.slice(0, 600)} »` : '(texte inconnu)'}`,
-    f.product ? `- Produit de la publication : ${productLine(f.product)}` : `- Produit de la publication : inconnu. Catalogue : ${f.catalog.map((p) => `${p.name} ${p.price} DA`).join(' · ')}`,
+    f.product
+      ? `- Produit de la publication (produit Pilotix) : ${productLine(f.product)}`
+      : f.catalog.length
+        ? `- Produits possibles de la publication (produits Pilotix trouvés par ses mots) :\n${f.catalog.map((p) => `  ${productLine(p)}`).join('\n')}`
+        : '- Produit de la publication : pas trouvé (aucun produit Pilotix ne correspond à son lien, sa pub, ses mots ni son prix).',
     f.productGuide
       ? `- Guide de vente de ce produit (écrit par l’équipe : ce sont les vraies informations de la boutique ; dis-les avec tes mots, court ; ne promets jamais ce que « À ne jamais promettre » interdit) :\n${f.productGuide}`
       : '',
@@ -761,13 +945,17 @@ export async function decide(ctx: Ctx, f: CmFacts, s: CmSettings): Promise<CmRun
 }
 
 // ---------------------------------------------------------------- acting
-/** The post's price against the catalogue: the team confirms a price the catalogue does not have. */
+/**
+ * The post's price against its Pilotix product (the owner, 12 Dec 2026: « take our prices from the pilotix seller product
+ * … all prices should be from it »): the answer says Pilotix's price, never the post's, and the team hears of the
+ * difference (to fix the ad or the product); a price no Pilotix product has: no price at all, the team answers.
+ */
 function postPriceRule(f: CmFacts): string {
   if (!f.postPrice) return '';
   if (f.product && !pricesOf(f.product).includes(f.postPrice))
-    return `11. La publication annonce ${f.postPrice} DA mais le catalogue dit ${f.product.price} DA pour ce produit : ne donne pas de prix, dis qu’un conseiller confirme le prix en privé, handoff = true (raison : « prix de la publication différent du catalogue »).`;
-  if (!f.product)
-    return `11. La publication annonce ${f.postPrice} DA mais aucun produit du catalogue n’a ce prix : ne propose pas d’autres produits, dis qu’un conseiller confirme en privé, handoff = true (raison : « prix de la publication pas dans le catalogue »).`;
+    return `11. La publication annonce ${f.postPrice} DA mais le produit Pilotix est à ${f.product.price} DA : donne seulement le prix de Pilotix, jamais ${f.postPrice} DA, et handoff = true (raison : « prix de la publication (${f.postPrice} DA) différent de Pilotix (${f.product.price} DA) ») pour que l’équipe corrige la pub ou le produit.`;
+  if (!f.product && !f.catalog.length)
+    return `11. La publication annonce ${f.postPrice} DA mais aucun produit Pilotix n’a ce prix : aucun prix ni autre produit, dis qu’un conseiller répond en privé, handoff = true (raison : « prix de la publication pas dans Pilotix »).`;
   return '';
 }
 
@@ -828,24 +1016,8 @@ export async function answerComment(ctx: Ctx, id: number, opts: { force?: boolea
   if (!claim) return { status: null, skipped: 'Déjà traité' };
   const release = () => ctx.db.query('UPDATE cm_comments SET claimed_at = NULL WHERE id = $1', [id]);
   const row = await rawComment(ctx.db, id);
-  // the comment webhook does not carry the post's text: read it once (it tells which product the post sells)
-  if (!row.post_caption && row.post_id && ctx.server?.dellal && row.channel !== 'tiktok') {
-    try {
-      const post = (await ctx.db.query('SELECT external_id FROM cm_posts WHERE id = $1', [row.post_id]))[0];
-      const info: any = await ctx.server.dellal('cmPost', { channel: row.channel, postId: post.external_id }, ctx);
-      if (info?.caption || info?.permalink) {
-        await ctx.db.query(`UPDATE cm_posts SET caption = COALESCE(caption, $2), permalink = COALESCE(permalink, $3), product_id = COALESCE(product_id, $4) WHERE id = $1`, [
-          row.post_id,
-          info.caption ?? null,
-          info.permalink ?? null,
-          await guessProduct(ctx.db, info.caption),
-        ]);
-        row.post_caption = info.caption ?? null;
-      }
-    } catch {
-      /* the post's text is a bonus */
-    }
-  }
+  // the comment webhook carries neither the post's text nor its link: read once, the post's product found and kept on it
+  if (row.post_id) await readPost(ctx, row);
   if (!opts.force) {
     const why = !s.enabled ? 'Pilot Comments est désactivé' : !s.channels[row.channel as CmChannel] ? 'Canal désactivé' : !s.nightReplies && (algeriaHour(ctx.now()) >= 23 || algeriaHour(ctx.now()) < 8) ? 'Pas de réponse la nuit' : null;
     if (why) {

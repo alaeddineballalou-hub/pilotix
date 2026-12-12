@@ -112,12 +112,49 @@ async function groupProducts(db: Db, groupIds: number[]): Promise<Map<number, nu
   return out;
 }
 
+/**
+ * The products the links of a post send people to (Pilot Comments, ./cm.ts): a product's page gives its product, a group's
+ * page the products it shows. A link elsewhere (Messenger, WhatsApp, another site) gives nothing.
+ */
+export async function productsOfLinks(db: Db, links: string[], a: ShopAddress): Promise<number[]> {
+  const slugs = links.map((l) => slugOfLink(l, a)).filter((x): x is string => !!x);
+  if (!slugs.length) return [];
+  const bySlug = await targetsBySlug(db);
+  const out: number[] = [];
+  const groupIds: number[] = [];
+  for (const s of slugs) {
+    const t = bySlug.get(s);
+    if (t?.productId) out.push(t.productId);
+    else if (t?.groupId) groupIds.push(t.groupId);
+  }
+  if (!out.length && groupIds.length) {
+    const g = await groupProducts(db, groupIds);
+    for (const id of groupIds) out.push(...(g.get(id) ?? []));
+  }
+  return [...new Set(out)];
+}
+
+/** The products of the ads Meta shows with this post (« <page>_<post> »): a comment under an ad is about its product. */
+export async function productsOfAdPost(db: Db, storyId: string | null | undefined): Promise<number[]> {
+  if (!storyId) return [];
+  const rows = await db.query('SELECT link_product_id, link_group_id FROM ads WHERE story_id = $1', [String(storyId)]).catch(() => [] as any[]);
+  const out = rows.map((r: any) => r.link_product_id).filter((p: unknown) => p !== null && p !== undefined).map(num);
+  const groupIds = [...new Set(rows.map((r: any) => r.link_group_id).filter((g: unknown) => g !== null && g !== undefined).map(num))] as number[];
+  if (!out.length && groupIds.length) {
+    const g = await groupProducts(db, groupIds);
+    for (const id of groupIds) out.push(...(g.get(id) ?? []));
+  }
+  return [...new Set(out)] as number[];
+}
+
 /** An ad as Meta gave it: its id, its ad set, and where it sends people (null: an existing post, a message ad…). */
 export interface ReadAd {
   id: string;
   adsetId: string;
   name?: string;
   link?: string | null;
+  /** the post Meta shows it with (« effective_object_story_id »: « <page>_<post> »): its comments are this ad's (./cm.ts) */
+  story?: string | null;
 }
 
 export interface LinkRun {
@@ -163,7 +200,7 @@ export async function linkAdsets(db: Db, ads: ReadAd[], a: ShopAddress): Promise
   }
   let known = 0;
   // what each ad has now: only the ads whose page changed are written (an ad Pilotix does not know yet is added)
-  const before = new Map<string, any>((await db.query('SELECT id, link, link_slug, link_product_id, link_group_id, link_from FROM ads WHERE id = ANY($1)', [ads.map((ad) => ad.id)])).map((r: any) => [String(r.id), r]));
+  const before = new Map<string, any>((await db.query('SELECT id, link, link_slug, link_product_id, link_group_id, link_from, story_id FROM ads WHERE id = ANY($1)', [ads.map((ad) => ad.id)])).map((r: any) => [String(r.id), r]));
   const str = (v: unknown) => (v === null || v === undefined ? null : String(v));
   await db.tx(async (tx) => {
     for (const ad of ads) {
@@ -171,13 +208,23 @@ export async function linkAdsets(db: Db, ads: ReadAd[], a: ShopAddress): Promise
       const t = own ?? fromOrders.get(ad.id) ?? null;
       if (t && (t.productId !== null || t.groupId !== null)) known++;
       const v = [ad.link ? String(ad.link).slice(0, 2000) : null, t?.slug ?? null, t?.productId ?? null, t?.groupId ?? null, t ? (own ? 'ad' : 'orders') : null] as const;
+      const story = ad.story ? String(ad.story).slice(0, 200) : null;
       const b = before.get(ad.id);
-      if (b && str(b.link) === v[0] && str(b.link_slug) === v[1] && str(b.link_product_id) === str(v[2]) && str(b.link_group_id) === str(v[3]) && str(b.link_from) === v[4]) continue;
+      if (
+        b &&
+        str(b.link) === v[0] &&
+        str(b.link_slug) === v[1] &&
+        str(b.link_product_id) === str(v[2]) &&
+        str(b.link_group_id) === str(v[3]) &&
+        str(b.link_from) === v[4] &&
+        (!story || str(b.story_id) === story)
+      )
+        continue;
       await tx.query(
-        `INSERT INTO ads (id, adset_id, name, link, link_slug, link_product_id, link_group_id, link_from, link_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())
+        `INSERT INTO ads (id, adset_id, name, link, link_slug, link_product_id, link_group_id, link_from, link_at, story_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),$9)
          ON CONFLICT (id) DO UPDATE SET link = EXCLUDED.link, link_slug = EXCLUDED.link_slug, link_product_id = EXCLUDED.link_product_id,
-           link_group_id = EXCLUDED.link_group_id, link_from = EXCLUDED.link_from, link_at = now()`,
-        [ad.id, ad.adsetId, ad.name ?? ad.id, ...v],
+           link_group_id = EXCLUDED.link_group_id, link_from = EXCLUDED.link_from, link_at = now(), story_id = COALESCE(EXCLUDED.story_id, ads.story_id)`,
+        [ad.id, ad.adsetId, ad.name ?? ad.id, ...v, story],
       );
     }
   });

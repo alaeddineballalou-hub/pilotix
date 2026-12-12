@@ -328,12 +328,59 @@ async function cmHide(ctx: Ctx, a: CmArgs) {
   return { ok: true };
 }
 
-/** A post's text and link (the comment webhook does not carry them). */
+/** Facebook's own pages and the messaging apps: not where a post sells (its photo, its video, « Envoyer un message »). */
+const NOT_A_SHOP_LINK = /(^|\.)(facebook\.com|fb\.com|fb\.me|fb\.watch|fbcdn\.net|instagram\.com|m\.me|messenger\.com|wa\.me|whatsapp\.com)$/i;
+/** The links a post sends people to: its button (« Commander »: call_to_action) and what it shares (attachments). */
+export function postLinks(x: any): string[] {
+  const raw: unknown[] = [x?.call_to_action?.value?.link];
+  const add = (a: any) => raw.push(a?.unshimmed_url, a?.url, a?.target?.url);
+  for (const a of Array.isArray(x?.attachments?.data) ? x.attachments.data : []) {
+    add(a);
+    for (const b of Array.isArray(a?.subattachments?.data) ? a.subattachments.data : []) add(b);
+  }
+  const out: string[] = [];
+  for (const v of raw) {
+    if (typeof v !== 'string' || !v) continue;
+    let u: URL;
+    try {
+      u = new URL(v);
+    } catch {
+      continue;
+    }
+    // Facebook's link shim (l.facebook.com/l.php?u=…): the address it leads to
+    if (/^(l|lm)\.facebook\.com$/i.test(u.hostname) && u.searchParams.get('u')) {
+      try {
+        u = new URL(String(u.searchParams.get('u')));
+      } catch {
+        continue;
+      }
+    }
+    if (!/^https?:$/.test(u.protocol) || NOT_A_SHOP_LINK.test(u.hostname)) continue;
+    out.push(u.toString());
+  }
+  return [...new Set(out)].slice(0, 10);
+}
+
+/** A post's text, its address and where it sends people (the comment webhook carries none of them). */
 async function cmPost(ctx: Ctx, a: CmArgs) {
   const token = await pageToken(ctx);
-  const fields = a.channel === 'instagram' ? 'caption,permalink' : 'message,permalink_url';
-  const r = await postJson(`${GRAPH}/${enc(String(a.postId))}?fields=${fields}&access_token=${enc(token)}`, null, {}, a.channel === 'instagram' ? 'Instagram' : 'Facebook', 'GET');
-  return { caption: (r?.caption ?? r?.message ?? null) as string | null, permalink: (r?.permalink ?? r?.permalink_url ?? null) as string | null };
+  const ig = a.channel === 'instagram';
+  const fields = ig ? 'caption,permalink' : 'message,permalink_url';
+  const r = await postJson(`${GRAPH}/${enc(String(a.postId))}?fields=${fields}&access_token=${enc(token)}`, null, {}, ig ? 'Instagram' : 'Facebook', 'GET');
+  // the post's links (its button, what it shares): Pilot Comments finds its product with them (./modules/cm.ts). Asked
+  // apart, so a field Facebook refuses never loses the text: the button and the attachments, then the attachments alone.
+  // An Instagram post has no link.
+  let links: string[] = [];
+  if (!ig)
+    for (const f of ['call_to_action,attachments{unshimmed_url,url,target{url},subattachments{unshimmed_url,url,target{url}}}', 'attachments{unshimmed_url,url,target{url}}']) {
+      try {
+        links = postLinks(await postJson(`${GRAPH}/${enc(String(a.postId))}?fields=${enc(f)}&access_token=${enc(token)}`, null, {}, 'Facebook', 'GET'));
+        break;
+      } catch {
+        /* the smaller ask */
+      }
+    }
+  return { caption: (r?.caption ?? r?.message ?? null) as string | null, permalink: (r?.permalink ?? r?.permalink_url ?? null) as string | null, links };
 }
 
 // ---------------------------------------------------------------- Marketing › Formulaires: the ads' lead forms (Meta Lead Ads)

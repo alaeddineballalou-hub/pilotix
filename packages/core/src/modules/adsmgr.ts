@@ -1026,6 +1026,8 @@ interface MetaTagAd {
   empty?: boolean;
   /** where it sends people (null: an existing post, a message ad…) */
   link?: string | null;
+  /** the post Meta shows it with (« <page>_<post> ») */
+  story?: string | null;
 }
 
 /** One check (server): the young ads get the parameters, the others without them are listed. The demo shows its own. */

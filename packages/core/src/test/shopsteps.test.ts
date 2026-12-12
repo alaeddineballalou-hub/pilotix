@@ -178,6 +178,7 @@ const DONE: [string, string][] = [
   ['160_sav_missing', '30bfe95f2f34'],
   ['161_meta_comment_notes', '6a905d40e29c'],
   ['162_meta_comment_previews', 'a83934585028'],
+  ['163_cm_post_links', 'b6e0dfe35212'],
 ];
 
 test('the old shop steps never change: a change to the shops’ tables is a new step at the end', () => {

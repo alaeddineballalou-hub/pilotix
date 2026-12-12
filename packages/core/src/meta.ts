@@ -703,14 +703,14 @@ export async function runMeta(action: string, args: unknown, ctx: Ctx): Promise<
    * out; all of them failing is an error.
    */
   if (action === 'tagAds') {
-    const out: { id: string; name: string; campaign: string; adsetId: string; status: string | null; created: string | null; needs: boolean; kind: string; empty: boolean; link: string | null }[] = [];
+    const out: { id: string; name: string; campaign: string; adsetId: string; status: string | null; created: string | null; needs: boolean; kind: string; empty: boolean; link: string | null; story: string | null }[] = [];
     let read = 0;
     let firstError: unknown = null;
     for (const act of acts) {
       try {
         const rows = await all(
           `${act}/ads`,
-          { fields: 'id,name,adset_id,created_time,effective_status,campaign{name},adset{destination_type},creative{url_tags,object_story_spec,object_story_id,asset_feed_spec,product_set_id,template_url_spec,source_instagram_media_id}', limit: '50' },
+          { fields: 'id,name,adset_id,created_time,effective_status,campaign{name},adset{destination_type},creative{url_tags,object_story_spec,object_story_id,effective_object_story_id,asset_feed_spec,product_set_id,template_url_spec,source_instagram_media_id}', limit: '50' },
           token,
           40,
         );
@@ -729,6 +729,8 @@ export async function runMeta(action: string, args: unknown, ctx: Ctx): Promise<
             empty: creaEmpty(x.creative),
             // where it sends people (an existing post: null, Meta keeps the link on the post): ./modules/adlinks.ts
             link: creativeLink(x.creative),
+            // the post Meta shows it with: the comments under the ad come on it (./modules/cm.ts finds their product)
+            story: x.creative?.effective_object_story_id ? String(x.creative.effective_object_story_id) : x.creative?.object_story_id ? String(x.creative.object_story_id) : null,
           });
         }
         read++;
