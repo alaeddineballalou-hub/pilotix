@@ -128,7 +128,7 @@ function extraOf(t: TFunction, kind: CardKind, r: Row): ReactNode {
       </span>,
     );
   if (kind === 'toCall') bits.push(<span key="w">{t('ads.card.x.waits', { since: since(t, r.hours) })}</span>);
-  if (kind === 'delivered' && r.days !== null) bits.push(<span key="d">{t('ads.card.x.deliveredIn', { count: r.days })}</span>);
+  if (kind === 'delivered' && r.days !== null) bits.push(<span key="d">{t('ads.card.x.deliveredIn', { count: Math.max(1, Math.round(r.days)) })}</span>);
   if (kind === 'run') bits.push(<span key="r">{r.days !== null ? t('ads.card.x.onRoad', { since: t('ads.card.days', { count: r.days }) }) : t('ads.card.x.depot')}</span>);
   if (kind === 'returns' && r.money) bits.push(<span key="m">{t('ads.card.x.fees', { money: da(r.money) })}</span>);
   if (!bits.length) return null;
