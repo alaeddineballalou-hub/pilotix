@@ -20,6 +20,7 @@ import { toast } from '../../ui/toast';
 import { AddProduct, Catalog } from './Detail';
 import { ExtInstall } from './ExtInstall';
 import './photos.css';
+import { useAppBridge } from '../../lib/appBridge';
 
 /** a product and its colour; `all`: every colour of it, each with its own photos */
 type Pick = { productId: number; variantId: number | null; all?: boolean };
@@ -66,7 +67,9 @@ export function SendPhotos({ order, start, catalog, onClose }: { order: Order; s
   const { t } = useTranslation();
   const meta = useRpc('orders.uiMeta', {}, { staleTime: 5 * 60_000 });
   const P = useMemo(() => new Map(catalog.map((p) => [p.id, p])), [catalog]);
-  const mode = useMemo(sendMode, []);
+  // in the app, its plugins are known a moment after Pilotix opens (lib/appBridge): read again then
+  useAppBridge();
+  const mode = sendMode();
   const ext = useMemo(extVersion, []);
   /**
    * Only the colours that are on are sent (the owner, 2 Dec 2026: « it should send only availble color »). An order's

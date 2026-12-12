@@ -8,8 +8,8 @@ import { test } from 'node:test';
 
 const APP_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36 PilotixApp';
 
-/** A fake Pilotix app: `plugins` maps a plugin to its methods (a function per method: options → data). */
-function fakeApp(plugins) {
+/** A fake Pilotix app: `plugins` maps a plugin to its methods (a function per method: options → data); `slow`: ms per « Plugin.method ». */
+function fakeApp(plugins, slow = {}) {
   const sent = [];
   const kept = new Map(); // listeners: callbackId → { plugin, eventName }
   const bridge = {
@@ -17,7 +17,7 @@ function fakeApp(plugins) {
     postMessage(json) {
       const c = JSON.parse(json);
       sent.push(c);
-      const reply = (r) => setTimeout(() => bridge.onmessage?.({ data: JSON.stringify({ callbackId: c.callbackId, pluginId: c.pluginId, methodName: c.methodName, ...r }) }), 1);
+      const reply = (r) => setTimeout(() => bridge.onmessage?.({ data: JSON.stringify({ callbackId: c.callbackId, pluginId: c.pluginId, methodName: c.methodName, ...r }) }), slow[`${c.pluginId}.${c.methodName}`] ?? 1);
       const p = plugins[c.pluginId];
       if (!p) return c.callbackId !== '-1' && reply({ save: false, success: false, error: { message: `unable to find plugin : ${c.pluginId}` } });
       if (c.methodName === 'addListener') return void kept.set(c.callbackId, { plugin: c.pluginId, eventName: c.options.eventName });
@@ -116,20 +116,42 @@ test('listeners: the app’s events reach the page until it stops listening', as
   assert.deepEqual(got.map((d) => d.order), [7, 8]);
 });
 
-test('whenAppKnown starts once the plugins are known, and not at all once stopped', async () => {
+test('whenApp starts once the app can, and not at all once stopped', async () => {
   const app = fakeApp(V51);
   const b = await page({ androidBridge: app.bridge });
   b.installAppBridge();
+  const can = () => !!window.Capacitor.PluginHeaders.some((h) => h.name === 'PilotixPush');
   let started = 0;
   let stopped = 0;
-  const stop1 = b.whenAppKnown(() => (started++, () => stopped++));
-  const stop2 = b.whenAppKnown(() => (started++, () => stopped++));
+  const stop1 = b.whenApp(can, () => (started++, () => stopped++));
+  const stop2 = b.whenApp(can, () => (started++, () => stopped++));
   stop2(); // left before the app answered: never starts
   assert.equal(started, 0);
   await b.appBridgeReady();
   assert.equal(started, 1);
   stop1();
   assert.equal(stopped, 1);
+  // already known: at once, and only once
+  const stop3 = b.whenApp(can, () => (started++, () => stopped++));
+  assert.equal(started, 2);
+  stop3();
+});
+
+test('an answer after the wait still counts: the pages are told', async () => {
+  // a slow phone at start: the updater answers after the page stopped waiting
+  const app = fakeApp(V51, { 'AppUpdate.info': 3200 });
+  const b = await page({ androidBridge: app.bridge });
+  b.installAppBridge();
+  let told = 0;
+  const can = () => !!window.Capacitor.PluginHeaders.some((h) => h.name === 'AppUpdate');
+  const stop = b.whenApp(can, () => (told++, () => {}));
+  await b.appBridgeReady();
+  assert.equal(headers().AppUpdate, undefined, 'not there yet when the page stops waiting');
+  assert.equal(told, 0);
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.deepEqual(headers().AppUpdate, ['info', 'canInstall', 'openInstallSettings', 'progress', 'install']);
+  assert.equal(told, 1, 'started once the late answer came');
+  stop();
 });
 
 test('the app’s own Capacitor bridge (apps made after 12 Dec 2026) is kept as it is', async () => {

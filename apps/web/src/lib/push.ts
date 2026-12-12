@@ -3,7 +3,7 @@
 // Inside the Pilotix Android app (no Web Push in its WebView) the app does it with Firebase: see « the app » below.
 import { rpc } from './backend';
 import { currentShop } from './features';
-import { appBridgeKnown, appBridgeReady, whenAppKnown } from './appBridge';
+import { appBridgeKnown, appBridgeReady, whenApp } from './appBridge';
 
 // ---------------------------------------------------------------- the Pilotix Android app (Firebase)
 // The app gives a Firebase token instead of a browser's subscription (mobile/…/PilotixPushPlugin.java); it is saved on the
@@ -53,11 +53,11 @@ export async function openAppSettings(): Promise<boolean> {
 
 /** A tapped notification or a new order to look at now, as the page gets it (from sw.js or from the app). */
 export type PushMessage = { type?: string; url?: string; order?: number | null; workspace?: string; tag?: string };
+/** In the app with its notifications (now, or once the page knows its plugins: lib/appBridge), its listeners can be added. */
+const canListen = () => appPush() && !!cap()?.addListener;
 const listen = (plugin: 'message' | 'tap', fn: (d: PushMessage) => void): (() => void) =>
-  whenAppKnown(() => {
-    const add = cap()?.addListener;
-    if (!appPush() || !add) return () => {};
-    const h = add('PilotixPush', plugin, (d) => d && typeof d === 'object' && fn(d as PushMessage));
+  whenApp(canListen, () => {
+    const h = cap()!.addListener!('PilotixPush', plugin, (d) => d && typeof d === 'object' && fn(d as PushMessage));
     return () => void h.remove().catch(() => {});
   });
 const fromWorker = (type: string, fn: (d: PushMessage) => void): (() => void) => {
@@ -89,10 +89,8 @@ export function onPushConf(fn: () => void): () => void {
 
 /** Firebase gave the app a new token: saved again on the server (the old one stops working). */
 export function onAppToken(fn: () => void): () => void {
-  return whenAppKnown(() => {
-    const add = cap()?.addListener;
-    if (!appPush() || !add) return () => {};
-    const h = add('PilotixPush', 'token', () => fn());
+  return whenApp(canListen, () => {
+    const h = cap()!.addListener!('PilotixPush', 'token', () => fn());
     return () => void h.remove().catch(() => {});
   });
 }

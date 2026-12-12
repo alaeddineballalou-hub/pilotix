@@ -31,22 +31,29 @@ let ready: Promise<void> = Promise.resolve();
 let known = true;
 let version = 0;
 const subs = new Set<() => void>();
+const changed = () => {
+  version++;
+  [...subs].forEach((f) => f());
+};
 
 /** When the page knows what the app can do (at once outside the app, or with Capacitor's own bridge). */
 export const appBridgeReady = () => ready;
 /** The page already knows what the app can do (false only while the app is asked, the first moment). */
 export const appBridgeKnown = () => known;
 
-/** Starts `start` once the page knows what the app can do (at once when it already does); returns the way to stop. */
-export function whenAppKnown(start: () => () => void): () => void {
-  if (known) return start();
+/**
+ * Starts `start` once `ok()` is true (what the app can do, read from the page): at once, or when the page learns more
+ * about the app (its plugins' answers, even a late one). Returns the way to stop.
+ */
+export function whenApp(ok: () => boolean, start: () => () => void): () => void {
   let stop: (() => void) | null = null;
-  let off = false;
-  void ready.then(() => {
-    if (!off) stop = start();
-  });
+  const go = () => {
+    if (!stop && ok()) stop = start();
+  };
+  subs.add(go);
+  go();
   return () => {
-    off = true;
+    subs.delete(go);
     stop?.();
   };
 }
@@ -156,26 +163,42 @@ export function installAppBridge(): void {
 
   // which plugins answer (asked once, together); a page that needs one waits for this (appBridgeReady, useAppBridge)
   known = false;
-  const answers = (plugin: string, method: string, options: object = {}) =>
-    new Promise<boolean>((done) => {
-      const late = setTimeout(() => done(false), MISSING_MS);
-      nativePromise(plugin, method, options).then(
-        () => (clearTimeout(late), done(true)),
-        // the method is there and said no (a permission…): it exists; no such plugin in this app: not there
-        (e: unknown) => (clearTimeout(late), done(!/unable to find plugin/i.test(String((e as Error)?.message ?? e)))),
+  /** a plugin's methods, added to what the page knows (told to the pages once they wait no more) */
+  const add = (name: string, methods: string[]) => {
+    let h = headers.find((x) => x.name === name);
+    if (!h) headers.push((h = { name, methods: [] }));
+    for (const m of methods) if (!h.methods.some((x) => x.name === m)) h.methods.push({ name: m, rtype: 'promise' });
+    if (known) changed();
+  };
+  /**
+   * Asks one method: `found` runs when it answers (a refusal too: the method is there), even after the wait; the
+   * page waits for it MISSING_MS at most (a missing method never answers). No such plugin: answered at once.
+   */
+  const probe = (plugin: string, method: string, options: object, found: () => Promise<void> | void) =>
+    new Promise<void>((settle) => {
+      const wait = setTimeout(settle, MISSING_MS);
+      const there = async () => {
+        clearTimeout(wait);
+        try {
+          await found();
+        } finally {
+          settle();
+        }
+      };
+      nativePromise(plugin, method, options).then(there, (e: unknown) =>
+        /unable to find plugin/i.test(String((e as Error)?.message ?? e)) ? (clearTimeout(wait), settle()) : there(),
       );
     });
-  const head = (name: string, methods: string[]): Header => ({ name, methods: methods.map((m) => ({ name: m, rtype: 'promise' as const })) });
   ready = Promise.all(
-    PROBES.map(async (p) => {
-      if (!(await answers(p.plugin, p.method))) return;
-      const methods = [...p.methods];
-      if (p.plugin === 'CallRec' && (await answers('CallRec', 'count', { since: Date.now(), minSeconds: 5 }))) methods.push(...CALLREC_SEND);
-      headers.push(head(p.plugin, methods));
-    }),
+    PROBES.map((p) =>
+      probe(p.plugin, p.method, {}, () =>
+        p.plugin === 'CallRec'
+          ? (add(p.plugin, p.methods), probe('CallRec', 'count', { since: Date.now(), minSeconds: 5 }, () => add('CallRec', CALLREC_SEND)))
+          : add(p.plugin, p.methods),
+      ),
+    ),
   ).then(() => {
     known = true;
-    version++;
-    subs.forEach((f) => f());
+    changed();
   });
 }

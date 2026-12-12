@@ -1,5 +1,5 @@
 import { ORDER_LIMITS, phoneWa, withReactivationLink } from '@pilotix/shared';
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEMO_ONLY } from '../../lib/backend';
 import { useRpc } from '../../lib/query';
@@ -10,6 +10,7 @@ import { toast } from '../../ui/toast';
 import whatsappLogo from '../../assets/brand/whatsapp-logo.svg';
 import { ExtInstall } from './ExtInstall';
 import './attempt-message.css';
+import { useAppBridge } from '../../lib/appBridge';
 
 export type MessageChannel = 'whatsapp' | 'sms';
 /** how the message's photo reaches the chat: pc the extension, app the Pilotix app, share a phone's share menu, card not
@@ -109,7 +110,9 @@ export function AttemptMessage({ phone, orderId, message, onMessage, onOpen, can
   const photo = tpl.data?.photo ?? null;
   // (the preview has no public address: its small picture counts as the photo there, so it shows what the site does)
   const realPhoto = photo && (DEMO_ONLY || /^https:\/\//.test(photo)) ? photo : null;
-  const mode = useMemo(sendMode, []);
+  // in the app, its plugins are known a moment after Pilotix opens (lib/appBridge): read again then
+  useAppBridge();
+  const mode = sendMode();
   const ext = useExtVersion();
   const needExt = !cancelling && mode === 'pc' && !ext;
   const [guide, setGuide] = useState(false);

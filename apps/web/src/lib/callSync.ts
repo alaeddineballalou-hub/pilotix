@@ -15,7 +15,7 @@ import { useSyncExternalStore } from 'react';
 import { ApiError, rpc } from './backend';
 import { canSync, countCalls, pendingCalls, readRec, type PendingCall } from './callRec';
 import { store } from './store';
-import { whenAppKnown } from './appBridge';
+import { whenApp } from './appBridge';
 
 const TICK_MS = 2 * 60_000;
 /** a recording still being written */
@@ -82,8 +82,11 @@ let busy = false;
 /** since: from when (Pilotix's clock) · skew: how far the phone's clock is from Pilotix's (ms, Pilotix's minus the phone's) */
 let clients: { at: number; on: boolean; since: number; phones: string[]; skew: number } | null = null;
 
-/** Starts sending for this person in this space (the Pilotix Android app only); the returned function stops it. */
-export const startCallSync = (space: string, profileId: number): (() => void) => whenAppKnown(() => run(space, profileId));
+/**
+ * Starts sending for this person in this space (the Pilotix Android app only; as soon as the page knows the app can:
+ * lib/appBridge); the returned function stops it.
+ */
+export const startCallSync = (space: string, profileId: number): (() => void) => whenApp(canSync, () => run(space, profileId));
 
 function run(space: string, profileId: number): () => void {
   if (!canSync()) return () => {};
