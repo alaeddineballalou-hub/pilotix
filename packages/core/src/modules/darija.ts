@@ -7,6 +7,8 @@
 // Algerian region is NOT here (bezzaf, bghit, kifach, mli7, saha, dorka…), nor a word that is also a common first name
 // (باهية، زوينة), an Algerian word (كيفك = « like you », نعم in « ونعم بالله ») or a product name (السيارة).
 
+import { scriptOf } from './chatstyle';
+
 export type Dialect = 'maroc' | 'tunisie' | 'libye' | 'egypte' | 'golfe-levant' | 'fusha' | 'regional' | 'faux' | 'orthographe' | 'boutique';
 
 export interface DarijaRule {
@@ -233,6 +235,9 @@ export function checkDarija(text: string, opts: { customer?: string; avoid?: { t
 /** Mechanical replacement for the issues that have a safe one (used only when the rewrite failed). */
 export function fixDarija(text: string, issues: DarijaIssue[], avoid: { term: string; use?: string }[] = []): string {
   let out = text;
+  let removed = false;
+  // the message's own alphabet (Arabic or Latin letters); a mixed or very short one: each word's own
+  const main = scriptOf(text);
   for (const i of issues) {
     if (i.dialect === 'orthographe') {
       const k = i.id.slice('orthographe:'.length);
@@ -244,13 +249,27 @@ export function fixDarija(text: string, issues: DarijaIssue[], avoid: { term: st
     const rep = rule?.replace ?? rule?.replaceAr ?? shop?.use;
     if (!rep) continue;
     const re = rule ? RULE_RE.get(rule.id)! : wordRe([shop!.term]);
-    out = out.replace(new RegExp(re.source, 'giu'), (m) => {
+    out = out.replace(new RegExp(re.source, 'giu'), (m: string, ...rest: any[]) => {
       // a word found in Arabic letters is replaced in Arabic letters when the rule has that form
-      const r = rule?.replaceAr && ARABIC.test(m) ? rule.replaceAr : rep;
+      let r = rule?.replaceAr && ARABIC.test(m) ? rule.replaceAr : rep;
+      // never a word in the other alphabet inside the message (« Pour le توصيل à Tébessa », owner's report, 12 Dec 2026):
+      // the form in the message's alphabet, or the word is kept
+      const wantAr = main === 'ar' ? true : main === 'lat' ? false : ARABIC.test(m);
+      if (ARABIC.test(r) !== wantAr) {
+        const same = wantAr ? rule?.replaceAr : rule?.replace && !ARABIC.test(rule.replace) ? rule.replace : undefined;
+        if (!same) return m;
+        r = same;
+      }
+      const at = Number(rest[rest.length - 2]);
+      const all = String(rest[rest.length - 1]);
+      // never the same word twice in a row (« كاين كاين »): the replacement is already written just before
+      const before = all.slice(0, at).trimEnd();
+      if (before.endsWith(r) && !/[\p{L}\p{N}]/u.test(before.charAt(before.length - r.length - 1))) return ((removed = true), '');
       return m.startsWith('و') && !r.startsWith('و') && ARABIC.test(r) ? 'و' + r : r;
     });
   }
-  return out;
+  // a doubled word taken out: no double space left where it was
+  return removed ? out.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+([,.،])/g, '$1') : out;
 }
 
 /** Instructions for the one rewrite pass. */
@@ -264,7 +283,7 @@ export function darijaRewritePrompt(reply: string, issues: DarijaIssue[]): strin
     'Mots à corriger :',
     ...issues.map((i) => `- « ${i.found} » (${dialectName(i.dialect)}) → ${i.use}`),
     '',
-    'Réécris ce message en darija algérienne naturelle, avec le même sens, la même longueur, la même écriture (lettres latines ou arabes) et les mêmes chiffres. Garde les mots français. Réponds seulement avec le message corrigé, sans guillemets ni explication.',
+    'Réécris ce message en darija algérienne naturelle, avec le même sens, la même longueur, la même écriture (lettres latines ou arabes) et les mêmes chiffres. Garde les mots français. N’ajoute jamais un mot en lettres arabes dans une phrase en lettres latines, ni l’inverse : prends le mot dans l’écriture du message. Réponds seulement avec le message corrigé, sans guillemets ni explication.',
   ].join('\n');
 }
 
@@ -336,6 +355,7 @@ F. À ne jamais écrire
 
 G. Régions
 - Comprends les formes régionales du client : qaddach / gaddach (Est), mnih (Oran), ktir (Centre, Ouest), yezzi (Annaba), fin (où), wah (Ouest, Sud) ou ih (Est, Centre). Tu peux les reprendre s’il les emploie ; sinon écris la forme comprise partout (partie B).
+- « صاي » (sayi, ça y est) = c’est bon, d’accord : le client confirme ou a fini. Ce n’est ni « صاية » ni « ساعة ».
 - Kabylie : à « Azul », réponds « Azul, tanemirt » puis continue en français simple.
 
 H. Exemples (le ton à viser ; les produits et les prix sont des exemples : prends toujours ceux du catalogue et des outils)
