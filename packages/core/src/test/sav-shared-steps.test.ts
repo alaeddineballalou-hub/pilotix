@@ -45,6 +45,17 @@ test('a shared database from before the SAV steps: parcels get their ticket, err
       )
     )[0];
     await db.query(`INSERT INTO order_faults (order_id, moment, reason, team, ticket_id, cost) VALUES ($1, 'sav', 'missing_part', 'depot', $2, 0)`, [orig, tk.id]);
+    // a parcel its ticket let go (« Rouvrir le ticket »): only its note and its first order still say whose it is
+    const letGo = Number((await mk(true))[0].id);
+    await db.query(`UPDATE orders SET original_order_id = $2, internal_note = 'SAV SAV-0003 — Même article' WHERE id = $1`, [letGo, orig]);
+    const back3 = [{ variantId: 9, qty: 2 }];
+    const tk3 = (
+      await db.query(
+        `INSERT INTO complaints (ref, order_id, customer_name, phone, type, details, status, exchange_order_id, exchange_kind, exchange_back)
+         VALUES ('SAV-0003', $1, 'Sara', '0555111222', 'defect', 'roue', 'open', NULL, 'same', $2::jsonb) RETURNING id`,
+        [orig, JSON.stringify(back3)],
+      )
+    )[0];
 
     const applied = (await migrateAll(t)).public;
     assert.ok(applied.includes('164_exchange_tickets') && applied.includes('165_fault_per_ticket'), applied.join(', '));
@@ -55,6 +66,10 @@ test('a shared database from before the SAV steps: parcels get their ticket, err
     assert.equal(Number(p.sav_ticket_id), Number(tk.id));
     assert.equal(p.sav_ex_kind, 'parts');
     assert.deepEqual(p.sav_ex_back, back);
+    const g = (await db.query('SELECT sav_ticket_id, sav_ex_kind, sav_ex_back FROM orders WHERE id = $1', [letGo]))[0];
+    assert.equal(Number(g.sav_ticket_id), Number(tk3.id), 'the parcel let go: found again by its note');
+    assert.equal(g.sav_ex_kind, 'same');
+    assert.deepEqual(g.sav_ex_back, back3);
     // the views keep every column of orders
     assert.ok((await db.query('SELECT sav_ticket_id FROM ticket_parcels WHERE id = $1', [parcel]))[0]);
 

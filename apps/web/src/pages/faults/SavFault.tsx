@@ -59,7 +59,7 @@ export function SavFaultPhoto({ value, kept, onChange }: { value: string | null;
       )}
       <label className={`pxsf-addph${busy ? ' busy' : ''}`}>
         <Icon name="camera" /> {shownPhoto ? t('sav.fault.photoChange') : t('sav.fault.photoAdd')}
-        <small>{t('sav.fault.photoOpt')}</small>
+        {!shownPhoto && <small>{t('sav.fault.photoOpt')}</small>}
         <input
           type="file"
           accept="image/*"

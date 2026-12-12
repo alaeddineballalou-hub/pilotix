@@ -412,7 +412,7 @@ const CreateInput = z.object({
    *  (answered later on the ticket). */
   fault: z.enum(SAV_FAULT_ALL).optional(),
   /** the customer's photo with that answer (optional, the owner's « 4 », 12 Dec 2026): a small JPEG, data URL */
-  faultPhoto: z.string().max(900_000).regex(/^data:image\/(jpeg|png|webp);base64,/).optional(),
+  faultPhoto: z.string().max(900_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/).optional(),
   /** settled during the call: no parcel, the ticket is born finished */
   settle: z
     .object({ reason: z.enum(SAV_SETTLE), note: z.string().trim().max(SAV_LIMITS.settleNoteMax).default(''), satisfaction: z.number().int().min(1).max(4), satisfactionNote: z.string().trim().max(SAV_LIMITS.satisfactionNoteMax).default('') })
@@ -1001,7 +1001,7 @@ export const savProcs = {
    *  already decided the order's line: refused, his decision stands. */
   'sav.fault': proc(
     [...SAV_ROLES],
-    z.object({ id, choice: z.enum(SAV_FAULT_ALL), photo: z.string().max(900_000).regex(/^data:image\/(jpeg|png|webp);base64,/).optional() }),
+    z.object({ id, choice: z.enum(SAV_FAULT_ALL), photo: z.string().max(900_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/).optional() }),
     async (ctx, i) => {
     await ticketAgency(ctx, i.id, true);
     const t = await getTicket(ctx.db, i.id);

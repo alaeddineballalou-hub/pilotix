@@ -179,7 +179,7 @@ const DONE: [string, string][] = [
   ['161_meta_comment_notes', '6a905d40e29c'],
   ['162_meta_comment_previews', 'a83934585028'],
   ['163_cm_post_links', 'b6e0dfe35212'],
-  ['164_exchange_tickets', '4399200fb855'],
+  ['164_exchange_tickets', 'd8b7c91e6a7f'],
   ['165_fault_per_ticket', '1f40e92a8834'],
 ];
 

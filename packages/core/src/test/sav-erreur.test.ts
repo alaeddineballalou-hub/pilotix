@@ -281,7 +281,7 @@ test('one error per ticket (the owner’s « 3 »): two tickets of one order kee
 test('the customer’s photo with the answer (the owner’s « 4 »): kept on the ticket, sent once, never in the list', async () => {
   const admin = await as(EMAILS.admin);
   const orderId = await anOrder();
-  const photo = 'data:image/jpeg;base64,/9j/CUSTOMER-PHOTO';
+  const photo = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
   const t: any = await call('sav.create', admin, { orderId, type: 'defect', details: 'cassé', fault: 'broken_packed', faultPhoto: photo });
   const g: any = await call('sav.get', admin, { id: t.id });
   assert.equal(g.fault.photo, photo);
@@ -293,10 +293,13 @@ test('the customer’s photo with the answer (the owner’s « 4 »): kept on th
   // another answer without a photo keeps it; a new photo replaces it
   await call('sav.fault', admin, { id: t.id, choice: 'broken_transport' });
   assert.equal(((await call('sav.get', admin, { id: t.id })) as any).fault.photo, photo);
-  const photo2 = 'data:image/jpeg;base64,/9j/SECOND';
+  const photo2 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgACAg==';
   const r: any = await call('sav.fault', admin, { id: t.id, choice: 'broken_transport', photo: photo2 });
   assert.equal(r.fault.photo, photo2);
   await assert.rejects(call('sav.create', admin, { orderId, type: 'defect', details: 'x', fault: 'not_working', faultPhoto: 'javascript:alert(1)' }));
+  // only a real picture: its data checked to the end, not only its start
+  await assert.rejects(call('sav.create', admin, { orderId, type: 'defect', details: 'x', fault: 'not_working', faultPhoto: 'data:image/jpeg;base64,/9j/"><script>' }));
+  await assert.rejects(call('sav.fault', admin, { id: t.id, choice: 'broken_transport', photo: 'data:image/png;base64,AAAA\nBBBB' }));
   // no photo: the ticket is made all the same (it never blocks the call)
   const n: any = await call('sav.create', admin, { orderId, type: 'wrong', details: 'y', fault: 'same' });
   assert.equal(((await call('sav.get', admin, { id: n.id })) as any).fault.hasPhoto, false);
@@ -334,6 +337,26 @@ test('the database steps: a parcel linked before 164 gets its ticket, kind and r
   assert.equal(Number(o.sav_ticket_id), t.id);
   assert.equal(o.sav_ex_kind, 'same');
   assert.deepEqual(o.sav_ex_back, (await db.query('SELECT exchange_back FROM complaints WHERE id = $1', [t.id]))[0].exchange_back);
+  // a parcel its ticket let go before 164 (« Rouvrir le ticket »): found again by its note and its first order
+  await db.query('UPDATE orders SET sav_ticket_id = NULL, sav_ex_kind = NULL, sav_ex_back = NULL WHERE id = $1', [ex.order.id]);
+  await db.query('UPDATE complaints SET exchange_order_id = NULL WHERE id = $1', [t.id]);
+  await pg.exec(m164);
+  const again = (await db.query('SELECT sav_ticket_id, sav_ex_kind, sav_ex_back FROM orders WHERE id = $1', [ex.order.id]))[0];
+  assert.equal(Number(again.sav_ticket_id), t.id, 'its ticket again');
+  assert.equal(again.sav_ex_kind, 'same', 'no exchange since: the ticket’s kind is still this parcel’s');
+  // its ticket made another exchange since: the old parcel gets its ticket, its kind stays unknown (the ticket's is
+  // the new parcel's)
+  await db.query('UPDATE complaints SET exchange_order_id = NULL WHERE id = $1', [t.id]);
+  const ex2: any = await call('sav.exchange', admin, { id: t.id, kind: 'same', lines: [{ itemId: it.id, qty: 1 }] });
+  await db.query('UPDATE orders SET sav_ticket_id = NULL, sav_ex_kind = NULL, sav_ex_back = NULL WHERE id = $1', [ex.order.id]);
+  await pg.exec(m164);
+  const old = (await db.query('SELECT sav_ticket_id, sav_ex_kind, sav_ex_back FROM orders WHERE id = $1', [ex.order.id]))[0];
+  assert.equal(Number(old.sav_ticket_id), t.id);
+  assert.equal(old.sav_ex_kind, null, 'unknown for the old one');
+  assert.equal(old.sav_ex_back, null);
+  const neu = (await db.query('SELECT sav_ticket_id, sav_ex_kind FROM orders WHERE id = $1', [ex2.order.id]))[0];
+  assert.equal(Number(neu.sav_ticket_id), t.id);
+  assert.equal(neu.sav_ex_kind, 'same', 'the new parcel keeps its own');
   await pg.exec(m165); // safe twice
   await assert.rejects(
     db.query(`INSERT INTO order_faults (order_id, moment, reason, team, cost) VALUES ($1, 'return', 'other', 'unknown', 0), ($1, 'return', 'refused', 'client', 0)`, [ex.order.id]),

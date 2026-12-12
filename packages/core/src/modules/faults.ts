@@ -958,7 +958,7 @@ export const faultsProcs = {
       answers: Answers,
       note: z.string().trim().max(FAULT_LIMITS.noteMax).optional(),
       /** after delivery: the customer's photo (a small JPEG, data URL) */
-      photo: z.string().max(900_000).regex(/^data:image\/(jpeg|png|webp);base64,/).optional(),
+      photo: z.string().max(900_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/).optional(),
     }),
     async (ctx, i) => {
       let orderId = i.orderId ?? null;
