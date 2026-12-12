@@ -3,7 +3,7 @@
 // that say what matters, a bar that splits the number (a press keeps one part), then the orders as Confirmation ›
 // Statistiques shows them (its order cards). The orders are the number's own, by the table's rule: the caller gives the
 // line's orders (ads.ts › productOrders: a product's, or one video's).
-import { CONF_NEEDS_WHY, type ConfStatus } from '@pilotix/shared';
+import { CONF_NEEDS_WHY, type ConfStatus, FOLLOW_DELIVERED, FOLLOW_TO_PREPARE } from '@pilotix/shared';
 import { iso, isoOrNull, num, numOrNull } from '../db';
 import type { Ctx } from '../rpc';
 import { AUTO_NO_ANSWER, cancelReason, leadOf, lostKind, teamNote } from './leadkind';
@@ -13,10 +13,10 @@ export type CardKind = 'leads' | 'fake' | 'confirmed' | 'toCall' | 'cancelled' |
 
 /** A confirmed order with one of these delivery statuses is no longer « En cours » (ads.ts › RUN_DONE). */
 const RUN_DONE = ['delivered', 'exchanged', 'returned', 'lost', 'cancelled', 'returning'];
-const OK = ['delivered', 'exchanged'];
+const OK: readonly string[] = FOLLOW_DELIVERED;
 const BACK = ['returned', 'lost', 'returning'];
 const ALERT = ['failed', 'alert'];
-const DEPOT = ['to_prepare', 'prepared'];
+const DEPOT: readonly string[] = FOLLOW_TO_PREPARE;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
