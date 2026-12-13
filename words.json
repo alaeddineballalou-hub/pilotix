@@ -279,6 +279,18 @@
    "hash": "c253a0791a67",
    "words": "A package guard: no fake or freshly hacked package gets into Pilotix"
   },
+  "P1-02a": {
+   "hash": "8ebd3a6febfb",
+   "words": "The build checks every new package: real name, old enough, widely used, or it stops"
+  },
+  "P1-02b": {
+   "hash": "35da53a8812b",
+   "words": "No package version less than 7 days old gets installed; security fixes never wait"
+  },
+  "P1-02c": {
+   "hash": "29ea7baca207",
+   "words": "Installing packages runs only the allowed scripts and never sees a secret key"
+  },
   "P1-03": {
    "hash": "0854e9b447b6",
    "words": "A security exam: 27 checks every night, with a score in Doctor"
