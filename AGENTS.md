@@ -146,6 +146,8 @@ lint:        none: TypeScript (npm run typecheck) is the lint
 packages:    node scripts/package-guard.mjs --base origin/main   (new packages / versions of package-lock.json checked on npm, §3.11)
              node scripts/release-age-check.mjs   (.npmrc, workflows' npm install and Dependabot: 7 days everywhere)
              node scripts/install-scripts-check.mjs   (installs: --ignore-scripts, allowed rebuilds only, no secret, §3.11)
+secrets:     node scripts/secret-scan.mjs --base origin/main   (no real key in the files or the new commits; shapes in
+             packages/shared/src/secret-scan.ts; --history reads every version once; docs/security-exam.md)
 e2e:         needs PostgreSQL 16 (CI job « Server »): npm run db:migrate && npm run seed:demo -w @pilotix/server,
              start the server, then bash scripts/smoke-test.sh and node scripts/<name>-test.mjs (list: build.yml)
 android:     cd mobile && npm ci && npx cap sync android && cd android && ./gradlew assembleDebug
