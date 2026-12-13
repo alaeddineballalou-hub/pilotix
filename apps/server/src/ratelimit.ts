@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import IORedis from 'ioredis';
 import * as core from '@pilotix/core';
-import { DOOR_RATE_LIMITS, LANDING_RATE_LIMITS, type DoorRateKind, type LandingRateKind, type RateLimit } from '@pilotix/shared';
+import { DOOR_RATE_LIMITS, LANDING_RATE_LIMITS, USER_RATE_LIMITS, type DoorRateKind, type LandingRateKind, type RateLimit } from '@pilotix/shared';
 
 export const RATE_KEY_PREFIX = 'pilotix:rl:';
 /** the longest a request waits for Redis before it is counted in memory */
@@ -169,6 +169,21 @@ export function guardPublicDoors(fastify: { addHook: (name: 'onRequest', fn: (re
     if (origin && origins.includes(origin)) reply.header('access-control-allow-origin', origin).header('access-control-allow-credentials', 'true').header('vary', 'Origin');
     return reply.code(429).header('retry-after', '60').header('cache-control', 'no-store').send({ statusCode: 429, error: 'Too Many Requests', message: TOO_MANY });
   });
+}
+
+// ---------------------------------------------------------------- the app's own actions per person (S-04e)
+export const TOO_MANY_ACTIONS = 'Trop de demandes en peu de temps depuis votre compte : attendez quelques minutes puis réessayez';
+
+/**
+ * One more request from a logged-in account (`who`: its shop and account, e.g. `12:345`); true = over
+ * `USER_RATE_LIMITS.actions`. A counting error never refuses anybody: false.
+ */
+export async function overUser(who: string): Promise<boolean> {
+  try {
+    return await overRate('user', who, USER_RATE_LIMITS.actions);
+  } catch {
+    return false;
+  }
 }
 
 /** Only for the tests: empties the memory counters. */

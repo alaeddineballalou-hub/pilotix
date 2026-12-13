@@ -34,7 +34,7 @@ import { z } from 'zod';
 import { config } from './config';
 import { CoreService, ShopRef } from './core.service';
 import { checkLogin, clearLogin, failedLogin, settleLogin } from './limits';
-import { overLanding } from './ratelimit';
+import { overLanding, overUser, TOO_MANY_ACTIONS } from './ratelimit';
 import { mailConfigured, sendMail } from './mail';
 import { PlatformController, PlatformGuard } from './platform';
 import { PUBLIC, Public } from './public';
@@ -68,7 +68,7 @@ const demoShortcutOn = () => process.env.NODE_ENV !== 'production' || process.en
 const STATUS: Record<string, number> = { bad_request: 400, unauthorized: 401, payment_required: 402, forbidden: 403, not_found: 404, conflict: 409 };
 
 @Catch()
-class ErrorFilter implements ExceptionFilter {
+export class ErrorFilter implements ExceptionFilter {
   private readonly log = new Logger('API');
   catch(e: any, host: ArgumentsHost) {
     const res = host.switchToHttp().getResponse();
@@ -84,6 +84,8 @@ class ErrorFilter implements ExceptionFilter {
       const r = e.getResponse() as any;
       message = typeof r === 'string' ? r : r?.message ?? e.message;
       if (typeof r?.challenge === 'string') challenge = r.challenge;
+      // S-04e: the app's own actions above their limit: when to try again
+      if (typeof r?.retryAfter === 'number') res.header('retry-after', String(r.retryAfter));
     } else {
       this.log.error(e?.stack || e);
     }
@@ -142,6 +144,22 @@ const doorSecret = () => `${config.jwtSecret}:door`;
 /** How long a door ticket lives: the time to open the other address, no more (it is in that address for a moment). */
 const DOOR_TICKET_LIFE = '2m';
 
+/**
+ * The app's own actions per person (S-04e): one more request from this account of this shop (`<shop>:<account>`);
+ * above `USER_RATE_LIMITS.actions` (a screen stuck in a loop), 429 with a plain message, Retry-After 60, and nothing else
+ * done. Counted only once the session is known to be good: a wrong or old token never uses up anybody's count.
+ */
+export async function tooManyActions(key: string): Promise<void> {
+  if (await overUser(key)) throw new HttpException({ message: TOO_MANY_ACTIONS, retryAfter: 60 }, 429);
+}
+
+/**
+ * Whose count a request goes on: the account of its shop (`<shop>:<account>`). The demo shop's accounts are shared by
+ * every visitor (NOT_IN_DEMO below), so there each visitor's address counts apart: many prospects at once never share
+ * one count, and a looping demo screen is still stopped.
+ */
+export const countKey = (ref: { shop: { demo?: boolean } }, key: string, req: { ip?: string }) => (ref.shop.demo ? `${key}:${core.ipNet(req.ip || '') || 'unknown'}` : key);
+
 @Injectable()
 export class AuthGuard implements CanActivate {
   /** Profiles are re-read at most every 30 s, so a deactivated account loses access quickly. */
@@ -176,6 +194,7 @@ export class AuthGuard implements CanActivate {
     const hit = this.cache.get(key);
     // a token of another version than the cached one (just logged in again, password just changed): read again
     if (hit && Date.now() - hit.at < 30_000 && tv === hit.tv && hit.ep === this.core.authEpoch) {
+      await tooManyActions(countKey(ref, key, req));
       Object.assign(req, { session: hit.s, shop: ref });
       noteRequestWho(ref.shop.slug, key);
       this.core.touch(ref);
@@ -191,6 +210,7 @@ export class AuthGuard implements CanActivate {
     if (this.cache.size > 20_000) this.cache.clear();
     this.cache.set(key, { s, at: Date.now(), tv: cur, ep: this.core.authEpoch });
     if (tv !== cur) throw new UnauthorizedException('Mot de passe changé : reconnectez-vous');
+    await tooManyActions(countKey(ref, key, req));
     Object.assign(req, { session: s, shop: ref });
     noteRequestWho(ref.shop.slug, key);
     this.core.touch(ref);

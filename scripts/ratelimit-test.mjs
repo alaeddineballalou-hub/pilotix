@@ -6,6 +6,8 @@
 //   3. Redis stalled (connected, then silent): one wait of ~300 ms, then left alone 5 s, still counted in memory
 //   5. public pages, pictures and webhooks (S-04c): which door each address goes through, the 429 above the limit
 //      (a real Fastify server with the guard), normal use passing
+//   7. the app's own actions per person (S-04e): the shop's AuthGuard refuses the request after the limit with 429,
+//      the plain message and Retry-After; other people, other shops, bad tokens and public routes are not counted
 //   node scripts/ratelimit-test.mjs
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -335,6 +337,105 @@ if (process.env.REDIS_URL) {
   await L.stopSharingLimits();
   fake.close();
   L.clearLimitsMemory();
+}
+
+// ---------------------------------------------------------------- 7. the app's own actions per person (S-04e)
+step("the app's own actions per person (S-04e): the shop's AuthGuard, 429 with a plain message");
+{
+  // the server's api module needs these two to load; nothing here signs or reads a real token
+  process.env.JWT_SECRET ||= 'ratelimit-test-only-secret-0123456789abcdef';
+  process.env.DATA_KEY ||= 'ab'.repeat(32);
+  const { USER_RATE_LIMITS } = require(join(ROOT, 'packages/shared/dist/index.js'));
+  const A = require(join(ROOT, 'apps/server/dist/api.js'));
+  const MAX = USER_RATE_LIMITS.actions.max;
+  check(MAX === 6000 && USER_RATE_LIMITS.actions.windowMs === 600_000, 'one limit per person: 6000 requests in 10 minutes', USER_RATE_LIMITS);
+  R.clearRateMemory();
+  // a guard whose session checks all pass (the token, its shop, the 30 s profile copy): only the count can refuse
+  const shops = { 1: { shop: { id: 1, slug: 'one', status: 'active' }, db: {} }, 2: { shop: { id: 2, slug: 'two', status: 'active' }, db: {} } };
+  let claims = { sub: 5, shop: 1, tv: 0 };
+  const coreFake = { isRevoked: async () => false, shop: async ({ id }) => shops[id], primary: async () => shops[1], touch: () => {}, authEpoch: 0 };
+  const guard = new A.AuthGuard({ verifyAsync: async () => claims }, coreFake, { getAllAndOverride: () => false });
+  for (const key of ['1:5', '1:6', '2:5']) guard.cache.set(key, { s: { userId: Number(key.split(':')[1]) }, at: Date.now() + 3_600_000, tv: 0, ep: 0 });
+  const req = () => ({ headers: { authorization: 'Bearer x' } });
+  const ctx = (r) => ({ getHandler: () => null, getClass: () => null, switchToHttp: () => ({ getRequest: () => r }) });
+  const run = async (n) => {
+    const out = { ok: 0, refused: 0, other: [] };
+    for (let i = 0; i < n; i++) {
+      const r = req();
+      try {
+        if ((await guard.canActivate(ctx(r))) === true && r.session) out.ok++;
+      } catch (e) {
+        if (e?.getStatus?.() === 429) out.refused++;
+        else out.other.push(e?.message);
+      }
+    }
+    return out;
+  };
+  const first = await run(MAX);
+  check(first.ok === MAX && first.refused === 0, `normal use passes: ${MAX} requests from one person in 10 minutes`, first);
+  const r = req();
+  let err = null;
+  try {
+    await guard.canActivate(ctx(r));
+  } catch (e) {
+    err = e;
+  }
+  check(err?.getStatus?.() === 429 && !r.session, 'the next one is refused with 429, and the request never gets a session (nothing done)', err?.message);
+  // what the screen receives: the plain message and when to try again, through the server's own error filter
+  const sent = { headers: {} };
+  const res = { header: (k, v) => ((sent.headers[k.toLowerCase()] = v), res), status: (s) => ((sent.status = s), res), send: (b) => ((sent.body = b), res) };
+  new A.ErrorFilter().catch(err, { switchToHttp: () => ({ getResponse: () => res }) });
+  check(sent.status === 429 && sent.body?.message === R.TOO_MANY_ACTIONS && sent.headers['retry-after'] === '60' && Object.keys(sent.body).length === 1, 'the screen gets 429, the plain French message and Retry-After 60, nothing else', sent);
+  check(/attendez quelques minutes/.test(R.TOO_MANY_ACTIONS), 'the message says what to do', R.TOO_MANY_ACTIONS);
+  claims = { sub: 6, shop: 1, tv: 0 };
+  check((await run(1)).ok === 1, 'another person of the same shop is not touched');
+  claims = { sub: 5, shop: 2, tv: 0 };
+  check((await run(1)).ok === 1, 'the same account number in another shop is counted apart');
+  // a wrong token never uses up anybody's count: refused before it is counted
+  R.clearRateMemory();
+  claims = { sub: 5, shop: 1, tv: 0 };
+  const bad = new A.AuthGuard({ verifyAsync: async () => Promise.reject(new Error('bad')) }, coreFake, { getAllAndOverride: () => false });
+  for (let i = 0; i < MAX + 10; i++) await bad.canActivate(ctx(req())).catch(() => null);
+  check((await run(1)).ok === 1, 'requests with a bad token are not counted against the person');
+  // a public route is never counted
+  R.clearRateMemory();
+  const pub = new A.AuthGuard({ verifyAsync: async () => claims }, coreFake, { getAllAndOverride: () => true });
+  for (let i = 0; i < MAX + 10; i++) await pub.canActivate(ctx(req()));
+  check((await run(1)).ok === 1, 'a public route is not counted against anybody');
+  // the counter itself
+  check(typeof R.overUser === 'function' && (await R.overUser('9:9')) === false, 'a first request is never refused');
+
+  // the first request after a login (no 30 s profile copy yet: the account read from its shop's database) is counted too
+  R.clearRateMemory();
+  const row = { id: 7, name: 'Agent', email: 'agent@example.test', phone: '', roles: ['agent'], language: 'fr', active: true, token_version: 0 };
+  const db = { query: async (sql) => (/token_version/.test(sql) && !/SELECT \*/.test(sql) ? [{ token_version: 0 }] : [row]) };
+  shops[3] = { shop: { id: 3, slug: 'three', status: 'active' }, db };
+  const fresh = new A.AuthGuard({ verifyAsync: async () => ({ sub: 7, shop: 3, tv: 0 }) }, { ...coreFake, withShop: async (s) => s }, { getAllAndOverride: () => false });
+  const r1 = req();
+  check((await fresh.canActivate(ctx(r1))) === true && !!r1.session && fresh.cache.has('3:7'), 'a first request after login reads the account (no copy yet) and passes');
+  fresh.cache.clear();
+  for (let i = 0; i < MAX - 2; i++) await R.overUser('3:7');
+  const r2 = req();
+  check((await fresh.canActivate(ctx(r2))) === true, `the ${MAX}th request, read from the database, passes`);
+  fresh.cache.clear();
+  let e2 = null;
+  await fresh.canActivate(ctx(req())).catch((e) => (e2 = e));
+  check(e2?.getStatus?.() === 429, 'the next one read from the database (no copy) is refused with 429 too', e2?.message);
+
+  // the demo shop: its accounts are shared by every visitor, so each visitor's address counts apart
+  R.clearRateMemory();
+  shops[4] = { shop: { id: 4, slug: 'demo', status: 'active', demo: true }, db: {} };
+  const demo = new A.AuthGuard({ verifyAsync: async () => ({ sub: 1, shop: 4, tv: 0 }) }, coreFake, { getAllAndOverride: () => false });
+  demo.cache.set('4:1', { s: { userId: 1 }, at: Date.now() + 3_600_000, tv: 0, ep: 0 });
+  const visit = async (ip, n) => {
+    let refused = 0;
+    for (let i = 0; i < n; i++) await demo.canActivate(ctx({ ip, headers: { authorization: 'Bearer x' } })).catch((e) => e?.getStatus?.() === 429 && refused++);
+    return refused;
+  };
+  check((await visit('198.51.100.20', MAX)) === 0 && (await visit('198.51.100.20', 1)) === 1, 'demo: one visitor looping is still stopped after the limit');
+  check((await visit('198.51.100.21', 1)) === 0, 'demo: another visitor on the same shared account is not touched');
+  check(A.countKey({ shop: { id: 1 } }, '1:5', { ip: '198.51.100.20' }) === '1:5', 'a real shop counts per account, whatever the address (an office or phones on many addresses)');
+  R.clearRateMemory();
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll rate-limit checks passed');

@@ -62,3 +62,19 @@ export const DOOR_RATE_LIMITS = {
 } as const satisfies Record<string, RateLimit>;
 
 export type DoorRateKind = keyof typeof DOOR_RATE_LIMITS;
+
+/**
+ * The app's own actions per person (S-04e): every request a logged-in account of a shop sends (its screens, the
+ * extension, the phone app, the shop's MCP connector), counted per account and shop over 10 minutes. Above the limit the
+ * server answers 429 with a plain message (`apps/server/src/ratelimit.ts › TOO_MANY_ACTIONS`) and does nothing else; the
+ * session stays open.
+ *
+ * Meant for a screen stuck in a loop, never for a person at work: 6000 in 10 minutes is 10 requests every second for
+ * 10 minutes without a pause. A busy agent's screens ask every 15–60 s (all their refreshes together: well under 200
+ * in 10 minutes), each click is one request, and a bulk action (ship, print, confirm a selection) is one request for
+ * the whole selection; a loop on a screen sends far more (one each render: dozens a second). Starting number, to be
+ * tuned from the counts per route of S-15b.
+ */
+export const USER_RATE_LIMITS = {
+  actions: { max: 6000, windowMs: TEN_MIN },
+} as const satisfies Record<string, RateLimit>;
