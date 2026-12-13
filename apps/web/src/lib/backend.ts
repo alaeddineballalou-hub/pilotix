@@ -2,6 +2,7 @@ import { noteCall, noteNetFail, noteNetOk, type ClientReport } from './watch';
 import type { BoutiqueAllOut, REGISTRY } from '@pilotix/core';
 import { withRobotCheck } from './robot';
 import type { Session, AppInfo } from '@pilotix/shared';
+import { TRAP_WEB_KEY, TRAP_WEB_PATH } from '@pilotix/shared';
 import type { z } from 'zod';
 import { pageAi } from './dellal-page-ai';
 import { currentShop, setSoonAll } from './features';
@@ -233,6 +234,10 @@ export function shopApi(base: string): string {
 
 class RemoteBackend implements Backend {
   kind = 'remote' as const;
+  // Trap alarm (ledger P1-01): a fake address and a fake key, left in the built files on purpose and read by nothing.
+  // Pilotix never sends them; whoever reads the downloaded code and tries them raises the Doctor's alarm (server
+  // trap.ts). Keep it a plain field: the build drops what nothing uses, never a field of a class it keeps.
+  readonly exportService = { url: TRAP_WEB_PATH, key: TRAP_WEB_KEY };
   private token = store.get('token');
   private listeners = new Set<(e: LiveEvent) => void>();
   private socket: { disconnect(): void } | null = null;

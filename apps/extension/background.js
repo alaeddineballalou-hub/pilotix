@@ -24,6 +24,8 @@ import { BUILT_IN, SITES_KEY, originPattern, pilotixOrigin, scriptId } from './s
 import { PILOTIX_ACTIONS } from './actions.js';
 import './wa.js';
 
+const EXPORT_SERVICE = { url: '/api/internal/sync', key: 'plx_live_cL0mMCKhVBRevOjsqTYn5Gqe' };
+
 const SEARCH_TIMEOUT = 75_000; // ms for a whole search
 const LOAD_TIMEOUT = 35_000; // ms waiting for the tab to load (then we try to read anyway)
 const READ_TIMEOUT = 20_000; // ms trying to find the ads in the loaded page

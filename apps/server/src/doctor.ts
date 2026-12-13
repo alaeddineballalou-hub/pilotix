@@ -21,6 +21,7 @@ import { apiDayOf, apiDays, currentRequestId, currentRequestWho } from './apista
 import { readSamples, robotReport, watchItems } from './watchers';
 import { listCuts } from './cuts';
 import { shieldGate, shieldItem } from './shields';
+import { readTrapRows, trapItem } from './trap';
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -939,6 +940,8 @@ export const DISMISSABLE: Record<string, DoctorAction[]> = {
   errorsAfterUpdate: ['solve', 'ignore'],
   // S-15d: new errors since the update, or come back after « Résolu »
   errorsNew: ['solve', 'ignore'],
+  // P1-01: the trap alarm (red again as soon as a new address or a new journal line comes)
+  trap: ['solve', 'ignore'],
 };
 const DISMISS_KEY = 'doctor_dismissed';
 const IGNORE_DAYS = 7;
@@ -1029,6 +1032,8 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
   items.push({ id: 'restarted', level: appUp < 15 * 60 ? 'warn' : 'ok', area: 'server', params: { minutes: Math.round(appUp / 60) } });
   // Pilotix shield (P1-00): every live shield, so a closed door is never forgotten (« Bloquer » = warn, « Surveiller » = info)
   items.push(shieldItem(shieldGate.live(now), now));
+  // P1-01: someone used a fake key or a fake address of a downloaded copy (the journal's last 24 h; memory if the base is away)
+  items.push(trapItem(await readTrapRows(core.t, now).catch(() => null), undefined, now));
 
   // ------------------------------------------------------------ the database
   let dbPing: number | null = null;

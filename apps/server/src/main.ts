@@ -31,6 +31,7 @@ import { LiveModule } from './live';
 import { McpModule } from './mcp';
 import { startSecretBox } from './secretbox';
 import { guardRequests, shieldGate, startShields } from './shields';
+import { guardTrap, journalWriter, trapAlarm } from './trap';
 
 /**
  * The login counters and the Doctor's errors and jobs, written down when the server stops (read back at the start: see
@@ -111,6 +112,10 @@ async function bootstrap() {
   } catch {
     /* no public address (development): as configured */
   }
+  // trap alarm (P1-01, trap.ts): a fake key or a fake address from a downloaded copy answers « not found » first, and the
+  // Doctor raises its alarm with the address
+  trapAlarm.setWriter(journalWriter(app.get(CoreService).t));
+  guardTrap(app.getHttpAdapter().getInstance());
   // Pilotix shield (P1-00, shields.ts): a door switched off from the control room answers 503 here, right after the
   // request id's hook, before the body is read and before any route runs
   guardRequests(app.getHttpAdapter().getInstance(), undefined, origins);

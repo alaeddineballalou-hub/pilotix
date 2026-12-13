@@ -506,6 +506,13 @@
       "fix": "Ouvrez Boucliers : levez-le dès que la vraie correction est en ligne.",
       "short": "Boucliers",
       "okTitle": "Aucun bouclier : toutes les portes sont ouvertes"
+    },
+    "trap": {
+      "title": "Alarme piège : {{count}} adresse(s) ont utilisé une fausse clé ou une fausse adresse de Pilotix ({{copies}})",
+      "why": "Ces clés et adresses n’existent que dans les fichiers téléchargés de Pilotix (site, extension, application) et Pilotix ne les envoie jamais : quelqu’un a démonté une copie pour chercher une porte.",
+      "fix": "Notez l’adresse. Bloquez-la dans Cloudflare (Sécurité › WAF) ; si elle s’attaque à une porte précise, fermez cette porte depuis Boucliers. Le journal du centre de contrôle garde l’heure, le navigateur et la copie. « Résolu » quand c’est fait.",
+      "short": "Alarme piège",
+      "okTitle": "Alarme piège : personne n’a utilisé les fausses clés"
     }
   },
   "gauge": {

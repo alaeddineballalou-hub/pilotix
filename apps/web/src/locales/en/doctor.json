@@ -506,6 +506,13 @@
       "fix": "Open Shields: lift it as soon as the real fix is live.",
       "short": "Shields",
       "okTitle": "No shield: every door is open"
+    },
+    "trap": {
+      "title": "Trap alarm: {{count}} address(es) used a fake Pilotix key or address ({{copies}})",
+      "why": "These keys and addresses exist only in Pilotix's downloaded files (site, extension, app) and Pilotix never sends them: someone took a copy apart looking for a way in.",
+      "fix": "Note the address. Block it in Cloudflare (Security › WAF); if it goes after one door, close that door from Shields. The control room's journal keeps the time, the browser and the copy. « Resolved » when done.",
+      "short": "Trap alarm",
+      "okTitle": "Trap alarm: nobody used the fake keys"
     }
   },
   "gauge": {

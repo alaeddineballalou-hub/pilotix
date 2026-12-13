@@ -887,6 +887,7 @@ const TITLE: Record<string, string> = {
   memoryLeak: "La mémoire du serveur grandit sans arrêt (fuite)",
   errorsAfterUpdate: "Erreurs en hausse depuis la dernière mise à jour",
   errorsNew: "Nouvelle erreur depuis la mise à jour, ou revenue après Résolu",
+  trap: "Alarme piège : quelqu’un démonte une copie de Pilotix (fausse clé ou fausse adresse utilisée)",
 };
 const alertTitle = (i: DoctorItem) => TITLE[i.id] ?? i.id;
 

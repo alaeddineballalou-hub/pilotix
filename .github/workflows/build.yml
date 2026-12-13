@@ -108,6 +108,8 @@ jobs:
         run: node scripts/ratelimit-test.mjs
       - name: Pilotix shield — a door closed from the control room within 10 s, no deploy, no restart (P1-00)
         run: node scripts/shields-test.mjs
+      - name: Trap alarm — a fake key or a fake address from a downloaded copy answers 404 and turns the Doctor red (P1-01)
+        run: node scripts/trap-test.mjs
       - name: The Doctor's job backlog, failed jobs per day and courier sync delay (S-15c)
         run: node scripts/jobhealth-test.mjs
       - name: The Doctor's 30-day error history, the version live, new and come-back errors (S-15d)
