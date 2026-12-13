@@ -292,8 +292,32 @@
    "words": "Installing packages runs only the allowed scripts and never sees a secret key"
   },
   "P1-03": {
-   "hash": "0854e9b447b6",
-   "words": "A security exam: 27 checks every night, with a score in Doctor"
+   "hash": "cba5466ac32f",
+   "words": "A security exam: 27 checks every night, with a score in Doctor (in 6 steps)"
+  },
+  "P1-03a": {
+   "hash": "e2e5579a5b9a",
+   "words": "The build refuses any change that holds a secret key; steps for you if a key leaks"
+  },
+  "P1-03b": {
+   "hash": "c2fb22815591",
+   "words": "The 27 points in one list; a new way into Pilotix without its check stops the build"
+  },
+  "P1-03c": {
+   "hash": "8eacfc89daec",
+   "words": "Each change gets 2–3 quick security checks (seconds); none if it only touches documents"
+  },
+  "P1-03d": {
+   "hash": "f9afa9e266ca",
+   "words": "The full exam runs every night on a test copy filled with made-up data"
+  },
+  "P1-03e": {
+   "hash": "3407e50e71fa",
+   "words": "About 20 read-only checks a night on pilotix.online: no login, no form, nothing changed"
+  },
+  "P1-03f": {
+   "hash": "4b7027a904bd",
+   "words": "The score in Doctor; an alert if a point stays red 2 nights or fails on the real site"
   },
   "R-02": {
    "hash": "ccaeb6397dbe",
