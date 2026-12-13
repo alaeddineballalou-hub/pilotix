@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - run: npm install --package-lock-only --before "$(date -u -d '7 days ago' +%FT%TZ)" --ignore-scripts --no-audit --no-fund
       - name: Add package-lock.json to the branch
         run: |
           if git diff --quiet package-lock.json; then echo "package-lock.json: nothing to change"; exit 0; fi

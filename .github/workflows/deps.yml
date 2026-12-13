@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+      - run: npm install --before "$(date -u -d '7 days ago' +%FT%TZ)" --no-audit --no-fund
       - name: Pack node_modules and push to the deps-cache branch
         run: |
           tar -czf /tmp/nm.tgz node_modules apps/*/node_modules packages/*/node_modules 2>/dev/null || tar -czf /tmp/nm.tgz node_modules
