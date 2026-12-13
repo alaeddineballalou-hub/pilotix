@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
 import { EMAILS, setup } from './harness';
+import { getSetting, setSetting } from '../settings';
 
 let db: Db;
 let as: (email: string) => Promise<Ctx>;
@@ -134,5 +135,34 @@ test('ticket flow: En attente → Au dépôt → En livraison → Livré, and a 
       const list: any = await call('orders.list', admin, { follow: ['returned'], pageSize: 3000 });
       assert.ok(!list.rows.some((o: any) => o.id === pid), 'not in order returns');
     }
+  }
+});
+
+test('an SAV exchange goes to the depot confirmed: its agent’s chef goes into its agent manager box at once (second-model review, 13 Dec 2026)', async () => {
+  const suivi = await as(EMAILS.suivi);
+  const nadia = suivi.session.profile.id;
+  const yacine = (await as(EMAILS.manager)).session.profile.id;
+  const teams0 = await getSetting(db, 'teams');
+  // Nadia in Yacine's team for this test only
+  await setSetting(db, 'teams', (teams0 as any[]).map((t, k) => (k === 0 ? { ...t, agentIds: [...t.agentIds, nadia] } : t)));
+  try {
+    const orderId = Number(
+      (
+        await db.query(
+          `SELECT o.id FROM orders o JOIN order_items i ON i.order_id = o.id WHERE NOT o.is_exchange AND o.follow_status = 'delivered' AND i.variant_id IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM complaints c WHERE c.order_id = o.id) ORDER BY o.id DESC LIMIT 1`,
+        )
+      )[0].id,
+    );
+    await db.query('UPDATE orders SET follow_agent_id=$2 WHERE id=$1', [orderId, nadia]);
+    const t: any = await call('sav.create', suivi, { orderId, type: 'defect', details: 'test box' });
+    const g: any = await call('sav.get', suivi, { id: t.id });
+    const ex: any = await call('sav.exchange', suivi, { id: t.id, kind: 'same', lines: [{ itemId: g.order.items[0].id, qty: 1 }], deliveryFee: 300 });
+    const row = (await db.query('SELECT conf_status, agent_id, conf_manager_id FROM orders WHERE id = $1', [ex.order.id]))[0];
+    assert.equal(row.conf_status, 'confirmed');
+    assert.equal(Number(row.agent_id), nadia, 'the person who made the exchange');
+    assert.equal(Number(row.conf_manager_id), yacine, 'her chef in its box');
+  } finally {
+    await setSetting(db, 'teams', teams0);
   }
 });

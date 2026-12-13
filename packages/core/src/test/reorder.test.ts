@@ -126,6 +126,10 @@ test('wrong quantity, the customer still wants it: old cancelled, Dépôt at fau
   const n = await orderRow(r.made.id);
   assert.deepEqual([n.conf_status, n.follow_status, Number(n.agent_id), Number(n.reorder_of), n.no_conf_pay], ['confirmed', 'to_prepare', confId, id, false]);
   assert.equal(n.address, 'Cité 200 logements, bloc B', 'the agent’s change');
+  // confirmed: Samira's chef goes into its agent manager box at once, as at any confirmation (his Superviseur pay;
+  // second-model review of 13 Dec 2026)
+  const yacine = (await as(EMAILS.manager)).session.profile.id;
+  assert.equal(Number((await db.query('SELECT conf_manager_id FROM orders WHERE id = $1', [r.made.id]))[0].conf_manager_id), yacine, 'Samira’s chef in its box');
   // the old order's history says where the new one is
   assert.ok((await db.query(`SELECT 1 FROM order_events WHERE order_id = $1 AND data->>'reorderedTo' = $2`, [id, String(r.made.id)])).length);
   // the parcel comes back: only the piece really in it goes back on the shelf (never the 2 of the order)

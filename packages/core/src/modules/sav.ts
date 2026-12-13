@@ -13,6 +13,7 @@ import { effectiveGrid } from '../newwilayas';
 import { tellAgency, tellDelegated } from './agencybell';
 import { settleTickets } from './tickets';
 import { saveSavFault, savFaultPreview, savFaultsOf, type Decision } from './faults';
+import { boxAtLock } from './ordermanagers';
 import { can } from './rights';
 import { sideSql } from './routing';
 
@@ -605,6 +606,9 @@ async function createExchangeLocked(ctx: Ctx, input: z.infer<typeof ExchangeInpu
     await pushNote(tx, t.id, { at: nowIso, userId: me, text: `${kindText} ${ex.ref} créé → Dépôt « À préparer »${missing ? ` : ${partsText}` : ''}`, status: 'progress' });
     return ex.id;
   });
+  // sent to the depot confirmed: its agent's chef goes into its agent manager box now, as at any confirmation
+  // (ordermanagers.ts › boxAtLock — second-model review of 13 Dec 2026)
+  await boxAtLock(ctx, [res], 'conf').catch((e) => console.error(`[agent manager] box of an exchange: ${(e as Error)?.message ?? e}`));
   ctx.emit({ type: 'sav', id: t.id });
   ctx.emit({ type: 'orders' });
   return { ticket: await getTicket(ctx.db, t.id), order: await getOrder(ctx, res, ctx.db, 'sav') };

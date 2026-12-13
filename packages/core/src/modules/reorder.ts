@@ -20,6 +20,7 @@ import { Db, num } from '../db';
 import { bad, Ctx, notFound, proc, withActionLock } from '../rpc';
 import { andSql, rowScopeSql } from './agencyscope';
 import { checkLines } from './confirmcheck';
+import { boxAtLock } from './ordermanagers';
 import { proposeFault, saveFault, type Ans } from './faults';
 import { refuseHeld } from './held';
 import { addEvent, createOrder, FollowInput, getOrder, setFollow } from './orders';
@@ -270,6 +271,9 @@ export async function reorder(ctx: Ctx, i: ReorderIn) {
       return { fault, made };
     });
     const { fault, made } = done;
+    // sent to the depot confirmed: its agent's chef goes into its agent manager box now, as at any confirmation (the box
+    // is the pay, the owner, 11 Dec 2026; ordermanagers.ts › boxAtLock — second-model review of 13 Dec 2026)
+    if (made && made.confStatus !== 'to_check') await boxAtLock(ctx, [made.id], 'conf').catch((e) => console.error(`[agent manager] box of a reorder: ${(e as Error)?.message ?? e}`));
     ctx.emit({ type: 'orders' });
     return { cancelled: cur.ref, made, team: fault.team, swap: !damaged };
   });

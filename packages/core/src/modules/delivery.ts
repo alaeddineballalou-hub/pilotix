@@ -974,6 +974,9 @@ async function reRouteSeen(ctx: Ctx, c: CompanyRow, aId: number, seen: CourierSw
     if (row) await onFollowChange(tx, await notifyContext(tx), row, A.follow_status ?? null, 'out_for_delivery', Date.parse(nowIso));
     return `${A.ref} → ${where || seen.tracking}`;
   });
+  // the alert leaves for the road again (saved once delivered): nobody in its Suivi box, the chef it shows goes there, as
+  // for a swap (ordermanagers.ts › boxAtLock — second-model review of 13 Dec 2026)
+  if (done) await boxAtLock(ctx, [aId], 'follow', by ?? null).catch((e) => console.error(`[agent manager] box of a rerouted order: ${(e as Error)?.message ?? e}`));
   if (done) ctx.emit({ type: 'order', id: aId });
   return done;
 }

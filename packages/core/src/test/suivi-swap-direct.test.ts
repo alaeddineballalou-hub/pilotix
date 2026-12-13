@@ -8,6 +8,7 @@ import { call, Ctx, Db } from '../index';
 import { zrPlace, swapSeen } from '../couriers/zr';
 import { EMAILS, setup } from './harness';
 import { savedSql, saverSql } from '../modules/alerttouch';
+import { getSetting, setSetting } from '../settings';
 
 let db: Db;
 let as: (email: string, server?: Ctx['server']) => Promise<Ctx>;
@@ -183,4 +184,26 @@ test('ZR’s place on a swap: a stop desk with its hub and wilaya number, or a h
   assert.equal(zrPlace({}), null);
   const s = swapSeen({ swap: { count: 1 }, trackingNumber: '16-X-ZR', customer: { phone: { number1: '+213551518141' } }, deliveryType: 'pickup-point', deliveryAddress: { hubId: 'h-1', cityTerritoryCode: '16' } });
   assert.equal(s.swapped?.place?.hubId, 'h-1');
+});
+
+test('choice A fills the Suivi box: the alert back on the road, its agent’s chef goes into its agent manager box (second-model review, 13 Dec 2026)', async () => {
+  const nadia = suivi.session.profile.id;
+  const yacine = (await as(EMAILS.manager)).session.profile.id;
+  const teams0 = await getSetting(db, 'teams');
+  // Nadia in Yacine's team for this test only
+  await setSetting(db, 'teams', (teams0 as any[]).map((t, k) => (k === 0 ? { ...t, agentIds: [...t.agentIds, nadia] } : t)));
+  try {
+    // swapped in ZR straight from the alert, without « Envoyer au Swap » (which already fills the box: the alert leaves
+    // to « Retour » then, a treated alert)
+    const a = await alertAt('Sortie en livraison · Commande annulée');
+    await db.query('UPDATE orders SET follow_manager_id = NULL WHERE id = $1', [a]);
+    const before = await order(a);
+    const live = await zrSwapped({ name: before.customer_name, phones: [`+213${String(before.phone).slice(1)}`], amount: Math.round(Number(before.total)), tracking: '16-REROUTE3-ZR', place: null });
+    assert.equal(((await call('delivery.syncOne', live, { orderId: a })) as any).swaps.length, 1);
+    const o = await order(a);
+    assert.equal(o.follow_status, 'out_for_delivery');
+    assert.equal(Number(o.follow_manager_id), yacine, 'Nadia’s chef in its box');
+  } finally {
+    await setSetting(db, 'teams', teams0);
+  }
 });
