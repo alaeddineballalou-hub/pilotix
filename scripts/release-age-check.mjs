@@ -19,7 +19,22 @@ export const NPMRC_LEFT_OUT = { mobile: 'a push changing mobile/ publishes the p
 // A command that picks versions itself (not `npm ci`): install, i, add, update, up, upgrade, options before it allowed
 // (`npm --prefix x install`). Not covered on purpose: `npx` / `npm exec` of a package already in the lock file (the
 // only one in CI: mobile.yml `npx cap sync`), pnpm / yarn (not used). `--before` uses GNU date: ubuntu runners only.
-const RESOLVING = /\bnpm(?:\s+--?[\w-]+(?:[= ](?!install\b|i\b|add\b|update\b|up\b|upgrade\b)[^\s-][^\s]*)?)*\s+(install|i|add|update|up|upgrade|isntall)\b(?![-\w])/;
+const SUBCOMMANDS = new Set(['install', 'i', 'add', 'update', 'up', 'upgrade', 'isntall']);
+/** Whether a line runs npm with a command that picks versions. Words read one by one (linear: no regex backtracking). */
+export function resolves(line) {
+  const words = line.split(/[\s;&|()]+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    if (words[i] !== 'npm') continue;
+    let j = i + 1;
+    while (j < words.length && words[j].startsWith('-')) {
+      // an option's value as its own word (`--prefix x`), unless that word is already the command
+      const next = words[j + 1];
+      j += !words[j].includes('=') && next !== undefined && !next.startsWith('-') && !SUBCOMMANDS.has(next) && /^--?(prefix|C|w|workspace|loglevel|registry|cache|userconfig|before)$/.test(words[j]) ? 2 : 1;
+    }
+    if (j < words.length && SUBCOMMANDS.has(words[j])) return true;
+  }
+  return false;
+}
 
 /** @param {{ npmrc: Record<string, string|null>, workflows: Record<string, string>, dependabot: string|null }} files
  *  npmrc: folder of each package-lock.json ('' = the root) → its .npmrc text (null when there is none). */
@@ -40,7 +55,7 @@ export function check({ npmrc, workflows, dependabot }) {
   for (const [name, text] of Object.entries(workflows)) {
     text.split(/\r?\n/).forEach((line, i) => {
       const code = line.replace(/(^|\s)#.*$/, '');
-      if (!RESOLVING.test(code)) return;
+      if (!resolves(code)) return;
       const m = code.match(/--before[= ]"\$\(date -u -d '(\d+) days ago' \+%FT%TZ\)"/);
       if (!m) problems.push(`${name}:${i + 1}: npm install without --before "$(date -u -d '${DAYS} days ago' +%FT%TZ)"`);
       else if (Number(m[1]) !== DAYS) problems.push(`${name}:${i + 1}: --before ${m[1]} days, must be ${DAYS}`);

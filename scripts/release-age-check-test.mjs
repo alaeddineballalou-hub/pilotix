@@ -2,7 +2,7 @@
 //   node scripts/release-age-check-test.mjs
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { check, readRepo, DAYS } from './release-age-check.mjs';
+import { check, readRepo, resolves, DAYS } from './release-age-check.mjs';
 
 let failed = 0;
 function ok(cond, label, extra) {
@@ -48,11 +48,11 @@ ok(check({ ...good(), dependabot: DEP.replace(/\n/g, '\r\n') }).length === 0, 'W
   const f = good(); f.workflows['w.yml'] = WF.replace(`'${DAYS} days ago'`, "'1 days ago'");
   ok(has(check(f), 'w.yml:5', '1 days'), '--before of another number stopped', check(f));
 }
-for (const cmd of ['npm i left-pad', 'npm update', 'npm add x', 'npm install --package-lock-only', 'cd mobile && npm install', 'npm --prefix apps/web install', 'npm -w @pilotix/core i x', 'npm  install']) {
+for (const cmd of ['npm i left-pad', 'npm update', 'npm add x', 'npm install --package-lock-only', 'cd mobile && npm install', 'npm --prefix apps/web install', 'npm -w @pilotix/core i x', 'npm  install', 'npm --prefix=x install', 'npm -g i x', 'npm --loglevel silent install', 'sudo npm install -g x']) {
   const f = good(); f.workflows['w.yml'] = `steps:\n  - run: ${cmd}\n`;
   ok(has(check(f), 'w.yml:2'), `« ${cmd} » counts as an install`, check(f));
 }
-for (const cmd of ['npm ci', 'npm init -y', 'npm run install-all', 'npm install-test', '# npm install in a comment']) {
+for (const cmd of ['npm ci', 'npm init -y', 'npm run install-all', 'npm install-test', '# npm install in a comment', 'npm run i', 'npm --version', 'npm config set x install', 'npm ls install', 'npm view install', 'npm test -- install']) {
   const f = good(); f.workflows['w.yml'] = `steps:\n  - run: ${cmd}\n`;
   ok(check(f).length === 0, `« ${cmd} » is not one`, check(f));
 }
@@ -72,6 +72,13 @@ for (const cmd of ['npm ci', 'npm init -y', 'npm run install-all', 'npm install-
 {
   const f = good(); f.dependabot = null;
   ok(has(check(f), 'dependabot.yml: missing'), 'no Dependabot file stopped', check(f));
+}
+
+console.log('→ a very long line is read at once');
+{
+  const t = Date.now();
+  const r = resolves('npm ' + '--a=b '.repeat(5000) + 'x');
+  ok(!r && Date.now() - t < 1000, '5,000 options read in under a second', Date.now() - t);
 }
 
 console.log('→ this repository');
