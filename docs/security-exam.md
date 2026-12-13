@@ -112,7 +112,9 @@ the lists in `security-exam.ts` change nothing else; « text-not-script » back 
 - **Night checks** (`EXAM_NIGHT_CHECKS` in `packages/shared/src/security-exam.ts`, run by `scripts/security-night.mjs`):
   - **headers**: `/` and `/orders` through Caddy carry `EXAM_HEADERS` with their exact values and a CSP with
     `EXAM_CSP_REQUIRED` and no refused script source;
-  - **hidden-files**: `/.env`, `/.git/config`, `/backup.sql` and source maps answer « not found » (never the app page);
+  - **hidden-files**: `/.env`, `/.git/config`, `/backup.sql` and source maps answer « not found », or the app page
+    itself (the real Caddyfile answers an unknown path with it: the same body as `/`, nothing of the file); any other
+    answer is red;
   - **cors**: a preflight and a call from another site get no `Access-Control-Allow-Origin`; the allowed address gets
     it (so the check is not empty);
   - **csrf**: a shop action with the demo administrator's login in a cookie only is refused (401); the same login in
@@ -141,7 +143,10 @@ the lists in `security-exam.ts` change nothing else; « text-not-script » back 
 - Locally: `node --experimental-strip-types scripts/security-night-test.mjs`; the exam itself needs the copy (see the
   workflow's steps).
 - Known limits: the copy is the demo shop, not a busy one; « prices checked on the server » is its own part (P1-03d2);
-  « each shop sees only its own rows » waits for Phase 1's own test. The first real run is the first night after the
+  « each shop sees only its own rows » waits for Phase 1's own test. A whole-job failure of « Core rules » on main
+  (even an unrelated flaky test) turns « doors » and « uploads » red that night; a scoreboard GitHub could not answer
+  turns its points « unknown » (red), the report is still written. `password-storage` reads every `password_hash`
+  column: a copy with sign-up requests (stored `-` until set) would need that placeholder listed. The first real run is the first night after the
   push (this PC has no Docker or PostgreSQL: the live checks were proven on a made-up copy, the env-vars check on the
   real built server).
 

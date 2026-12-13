@@ -186,8 +186,11 @@ export async function nightChecks(opts, only = Object.keys(EXAM_NIGHT_CHECKS)) {
       const page = await get(base + '/');
       for (const path of [...EXAM_HIDDEN_FILES, '/assets/index.js.map', '/sw.js.map']) {
         const r = await get(base + path);
-        if (r.status !== 404 && r.status !== 403 && r.status !== 410) out.push(`${path}: answered ${r.status}, « not found » expected`);
-        else if (page.body.length > 200 && r.body === page.body) out.push(`${path}: answered the app page`);
+        // the real Caddyfile answers an unknown path with the app page itself (200, the same body as « / »): nothing of
+        // the file is served then. Anything else but « not found » (another body, a redirect, an error) is red.
+        if (r.status === 404 || r.status === 403 || r.status === 410) continue;
+        if (r.status === 200 && page.status === 200 && page.body.length > 200 && r.body === page.body) continue;
+        out.push(`${path}: answered ${r.status}${r.status === 200 ? ' with something else than the app page' : ''}, « not found » or the app page expected`);
       }
       return out;
     },
@@ -290,6 +293,8 @@ export async function envVarProblems(serverMain, env) {
   let port = 3990;
   for (const [what, name, change] of cases) {
     const e = { ...env, NODE_ENV: 'production', PORT: String(port++), ...change };
+    delete e.GH_TOKEN; // the scoreboard's read-only key never reaches the server started here
+    delete e.GITHUB_TOKEN;
     for (const [k, v] of Object.entries(change)) if (v === undefined) delete e[k];
     const r = await new Promise((resolve) => {
       const p = spawn(process.execPath, [serverMain], { env: e, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -365,8 +370,16 @@ async function main() {
   const sb = arg('--scoreboard');
   if (sb) {
     console.log('== scoreboard (Phase 1\'s own tests on main, read, not repeated)');
-    const runs = sb === 'github' ? await runsFromGithub() : JSON.parse(readFileSync(sb, 'utf8'));
-    for (const [point, r] of Object.entries(readScoreboard(runs))) {
+    let runs = [];
+    let why = '';
+    try {
+      runs = sb === 'github' ? await runsFromGithub() : JSON.parse(readFileSync(sb, 'utf8'));
+    } catch (e) {
+      why = `the scoreboard could not be read: ${e?.message || e}`;
+      console.log(`✗ ${why}`);
+    }
+    for (const [point, r0] of Object.entries(readScoreboard(runs))) {
+      const r = why ? { state: 'unknown', detail: why } : r0;
       points[point] = r;
       console.log(`${r.state === 'pass' ? '✓' : '✗'} ${point}: ${r.detail}`);
     }

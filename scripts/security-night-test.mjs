@@ -146,7 +146,11 @@ function fakeSite(bad = '') {
         return url.pathname === '/api/rpc/orders.list' ? send(200, '{"rows":[]}') : send(400, '{"message":"Requête invalide"}');
       }
       if (url.pathname === '/' || url.pathname === '/orders') return send(200, PAGE, 'text/html');
-      if (bad === 'hidden' && url.pathname === '/.env') return send(200, PAGE, 'text/html');
+      // the real Caddyfile: an unknown path gets the app page itself (200); a file under /assets that is not there: 404
+      if (bad === 'hidden' && url.pathname === '/.env') return send(200, 'JWT_SECRET=night\nDATABASE_URL=postgres://x', 'text/plain');
+      if (bad === 'hidden-other' && url.pathname === '/backup.sql') return send(200, PAGE.replace('Pilotix', 'Other'), 'text/html');
+      if (bad === 'hidden-redirect' && url.pathname === '/.git/config') { res.writeHead(302, { location: '/x' }); return res.end(); }
+      if (!url.pathname.startsWith('/assets/') && !url.pathname.startsWith('/api/')) return send(200, PAGE, 'text/html');
       return send(404, 'not found', 'text/plain');
     });
   });
@@ -163,7 +167,7 @@ async function runAgainst(bad) {
 }
 const fine = await runAgainst('');
 for (const id of LIVE) assert.deepEqual(fine[id], [], `${id} green on a copy that answers well`);
-for (const [bad, id] of [['header', 'headers'], ['hidden', 'hidden-files'], ['cors', 'cors'], ['cookie', 'csrf'], ['platform', 'admin-doors'], ['stack', 'debug-off']]) {
+for (const [bad, id] of [['header', 'headers'], ['hidden', 'hidden-files'], ['hidden-other', 'hidden-files'], ['hidden-redirect', 'hidden-files'], ['cors', 'cors'], ['cookie', 'csrf'], ['platform', 'admin-doors'], ['stack', 'debug-off']]) {
   const r = await runAgainst(bad);
   assert.ok(r[id].length > 0, `${bad}: ${id} turns red`);
   for (const other of LIVE) if (other !== id) assert.deepEqual(r[other], [], `${bad}: only ${id} turns red, not ${other} (${r[other]})`);

@@ -334,7 +334,7 @@ export const EXAM_NIGHT_CHECKS = {
     points: ['https', 'header-csp', 'header-nosniff', 'header-frame', 'header-referrer'],
   },
   'hidden-files': {
-    what: 'Through Caddy, EXAM_HIDDEN_FILES and a source map answer « not found » (never the app page, never the file).',
+    what: 'Through Caddy, EXAM_HIDDEN_FILES and a source map answer « not found », or the app page itself (the same page as « / »): never the file, never anything else.',
     points: ['hidden-env', 'hidden-git', 'hidden-backup', 'hidden-sourcemaps'],
   },
   cors: {
