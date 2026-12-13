@@ -370,3 +370,43 @@ The next run applies it.
   either way: the limit (30 orders in 10 minutes from one address) is far above what a real customer sends.
 - Options: A) keep the same silent answer, nothing saved (recommended)  B) answer 429 with « réessayez plus tard »
 - Answer:
+
+### D31 — Add one rate-limit rule in Cloudflare (S-04f)
+- Status: open
+- Holds: —
+- Why it needs you: only you have access to Cloudflare; the autopilot has none.
+- In simple words: Pilotix itself already refuses too many orders from one address (S-04a…S-04e). This rule makes
+  Cloudflare stop a real flood (a robot sending orders non-stop) **before** it reaches the server, so the server does not
+  even spend work on it. It only touches the order form, its « code » and « WhatsApp offers » buttons and the website's booking, never the
+  app. The number is so high (30 of these in 10 seconds from one address, all together) that no customer, and no
+  group of customers sharing one mobile address, ever reaches it: Pilotix's own limits (30 orders, 20 codes, 30 offers,
+  12 bookings in 10 **minutes**) refuse such a visitor long before, silently, as today. Only a robot above the rule sees
+  Cloudflare's own « blocked » page instead of the usual « merci »: this does not change D30, which is about what a
+  visitor below the rule sees.
+- The rule, exactly (Cloudflare › pilotix.online › Security › WAF › **Rate limiting rules** › Create rule):
+  - Rule name: `Pilotix order form flood`
+  - « Edit expression », paste:
+    ```
+    (http.request.uri.path wildcard "/api/lp/*/order") or (http.request.uri.path wildcard "/api/s/*/lp/*/order")
+    or (http.request.uri.path wildcard "/api/lp/*/code") or (http.request.uri.path wildcard "/api/s/*/lp/*/code")
+    or (http.request.uri.path wildcard "/api/lp/*/optin") or (http.request.uri.path wildcard "/api/s/*/lp/*/optin")
+    or (http.request.uri.path eq "/api/site/book") or (http.request.uri.path wildcard "/api/s/*/site/book")
+    ```
+  - With the same characteristics: **IP**
+  - When rate exceeds: **30** requests, period **10 seconds**
+  - Then take action: **Block**, for **10 seconds** (the free plan's values; on a paid plan keep 10 seconds anyway)
+  - Deploy.
+  - If Cloudflare refuses `wildcard` on your plan, paste instead the shorter one (it can also count a page or a picture whose name
+    contains « order »: harmless at this number, a real page never asks that many in 10 seconds):
+    `(http.request.uri.path contains "/lp/" and http.request.uri.path contains "/order") or http.request.uri.path contains "/site/book"`
+- Covers `pilotix.online` and `go.pilotix.online` (both go through Cloudflare). It does not cover `direct.pilotix.online`
+  (the backup door) nor a shop's own domain without Cloudflare: there Pilotix's own limits do the work alone.
+- Not in the rule on purpose: the abandoned-form and « page seen » counters (sent often by real pages), the pictures
+  (a page with many photos asks many at once), the webhooks (incl. orders sent by stores, `hooks/orders`) (couriers and
+  Meta send a lot from few addresses), logins, sign-up and codes (Pilotix counts them, with the robot check),
+  « reorder » links and short links (`reorder/…`, `r/…`), the phones' « notification received » (`push/ack`):
+  Pilotix's own limits cover them.
+- To check after: send nothing special; in Cloudflare › Security › Events, the rule should show **no** blocked request
+  on a normal day. If it ever blocks a real customer, delete the rule (it changes nothing in Pilotix).
+- Options: A) add the rule as written (recommended)  B) not now: Pilotix's own limits are enough for today
+- Answer:
