@@ -7,7 +7,7 @@ The 27 points of the checklist video as automatic checks, a plain system with no
 |---|---|---|
 | P1-03a | A change that carries a real key is refused by the build; the whole Git history scanned once | done |
 | P1-03b | The exam's list in one place (`packages/shared`): each point, its expected value, where it is checked; the list of doors read from the code (routes, uploads, `docs/access-matrix.md`): a new door without its check fails the build | done |
-| P1-03c | 2–3 quick checks on each build (seconds; none for a docs-only change) | todo |
+| P1-03c | 3 quick checks on each build (seconds; none for a docs-only change) | done |
 | P1-03d | The full exam once a night on a local test copy with synthetic data (scheduled workflow); reads Phase 1's own test results like a scoreboard instead of repeating them | todo |
 | P1-03e | About 20 read-only GET checks a night on pilotix.online (security headers; `/.env`, `/.git/config`, `/backup.sql`, source maps answer « not found »), marked by a header; never a login, never a form | todo |
 | P1-03f | The score in Doctor (« N known checks passed — not a guarantee »); an alert (P0-07) only when a point stays red 2 nights in a row or turns red on the real site | todo |
@@ -64,6 +64,40 @@ The 27 points of the checklist video as automatic checks, a plain system with no
 
 Rollback of P1-03b: delete `security-exam.ts`, its line in `packages/shared/src/index.ts` and the test (nothing else
 reads them yet).
+
+## P1-03c — the build's quick checks
+
+- **3 checks, a few hundred milliseconds** (`scripts/security-quick.mjs`, CI job « Security exam (quick checks) » of
+  `.github/workflows/build.yml`, every push to `main` and every pull request): plain reads of a few files, no install,
+  no server, no network, no secret. What each expects lives in `packages/shared/src/security-exam.ts`
+  (`EXAM_QUICK_CHECKS` and the lists below); a change made on purpose updates its list in the same commit.
+  - **raw-html** (point « text-not-script », now built): the web app (`apps/web/src`) writes raw HTML
+    (`RAW_HTML_SHAPES`: `dangerouslySetInnerHTML`, `.innerHTML` / `.outerHTML =`, `insertAdjacentHTML`,
+    `document.write`, `srcDoc`, `createContextualFragment`, `eval` / `new Function`) only in the 7 reviewed files
+    of `EXAM_RAW_HTML`, as many times as listed, each with why no customer's text runs there. A new place, or one more
+    in a listed file, fails until it is reviewed and listed; a place gone is taken off the list.
+  - **headers** (guards « https » and the 4 header points in the code; P1-03e still checks the real site): the app's
+    block `(platform)` of `deploy/Caddyfile` carries `EXAM_HEADERS` with their exact values (no « -Header » line
+    removing one), and its Content-Security-Policy has `EXAM_CSP_REQUIRED` (`object-src 'none'`,
+    `frame-ancestors 'none'`) and no `'unsafe-inline'` / `'unsafe-eval'` in `script-src` (`'wasm-unsafe-eval'` is
+    allowed: it lets WebAssembly start, never a script written in a page).
+  - **hidden-files** (guards the 4 « exposed files » points in the code; P1-03e still checks the real site): no file of
+    `apps/web/public` (copied as it is into the site) is a settings, key, database, copy or source map file
+    (`EXAM_NEVER_PUBLIC` and `secret-scan.ts › isSecretFile`), and every `sourcemap` of `apps/web/vite.config.ts` is
+    `'hidden'` or `false` (never `true` or `'inline'`, which would show the whole source to anyone).
+- **None for a docs-only change**: the job's first step (`--base <previous main> --scope-only`) lists the files
+  changed; when every one is under `docs/` or a `.md` file (`EXAM_DOCS_ONLY`), the two other steps are skipped. A base
+  Git does not know (a new branch, a force-push, a manual run) or an empty change: the checks run, never skipped.
+- **Their own test** (`scripts/security-quick-test.mjs`, 48 checks, in the same job): the real code passes; in a
+  throwaway copy, each raw HTML shape, each header removed or changed, each CSP part removed or loosened, each kind of
+  file put in `public/`, and each source map setting that would send maps to browsers fails its check.
+- Locally: `node --experimental-strip-types scripts/security-quick.mjs` (and `…-test.mjs`).
+- Known limits: regex reads, a guard against ordinary edits, not a deliberate disguise (a raw HTML write through another
+  name, a header set by the server instead of Caddy). The night exam (P1-03d) and the real site's checks (P1-03e) check
+  the same points on a running copy.
+
+Rollback of P1-03c: drop the job « Security exam (quick checks) » of `.github/workflows/build.yml` (the two scripts and
+the lists in `security-exam.ts` change nothing else; « text-not-script » back to `built: false`).
 
 ## A key leaked
 

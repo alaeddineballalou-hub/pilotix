@@ -183,6 +183,37 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
         run: node --experimental-strip-types scripts/secret-scan.mjs --base "$BASE"
 
+  # the security exam's quick checks (ledger P1-03c): raw HTML only in the web app's reviewed places, the app's security
+  # headers and Content-Security-Policy in deploy/Caddyfile, no settings / key / database / source map file served by
+  # the site. Plain reads of a few files, seconds; expected values in packages/shared/src/security-exam.ts. None for a
+  # change that touches only docs (docs/…, *.md). No install, no secret, no network.
+  exam:
+    name: Security exam (quick checks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Docs-only change? (then no quick check)
+        id: scope
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: |
+          out=$(node --experimental-strip-types scripts/security-quick.mjs --base "$BASE" --scope-only)
+          echo "$out"
+          case "$out" in *"docs-only change"*) echo "run=false" >> "$GITHUB_OUTPUT" ;; *) echo "run=true" >> "$GITHUB_OUTPUT" ;; esac
+      - name: The quick checks' own test (each thing they guard, planted in a copy, fails)
+        if: steps.scope.outputs.run == 'true'
+        run: node --experimental-strip-types scripts/security-quick-test.mjs
+      - name: Quick checks (raw HTML, security headers, files never served)
+        if: steps.scope.outputs.run == 'true'
+        run: node --experimental-strip-types scripts/security-quick.mjs
+
   # every package or version package-lock.json gains since the base (the branch's base for a pull request, the previous
   # main for a push) checked on npm: exact name exists, version ≥ 7 days (security fixes waived), new package ≥ 30 days
   # with ≥ 10,000 downloads a week and a code page, no install script outside a short list (AGENTS.md §3.11, ledger

@@ -38,6 +38,69 @@ export const EXAM_HEADERS = {
 /** Files that must never be served: each answers « not found » (P1-03e reads them on the real site, GET only). */
 export const EXAM_HIDDEN_FILES = ['/.env', '/.git/config', '/backup.sql'] as const;
 
+/**
+ * The build's quick checks (ledger P1-03c, fix 1 of P1-03): plain reads of a few files, seconds, no install, no server,
+ * no network; none for a change that touches only docs (`docs/…` or a `.md` file). Run by `scripts/security-quick.mjs`
+ * (CI job « Security exam (quick checks) »). Each says the exam points it guards in the code; the night exam (P1-03d)
+ * and the real site's checks (P1-03e) still check the same points on a running copy.
+ */
+export const EXAM_QUICK_CHECKS = {
+  'raw-html': {
+    what: 'The web app writes raw HTML only in the reviewed places (EXAM_RAW_HTML), as many times as listed.',
+    points: ['text-not-script'],
+  },
+  headers: {
+    what: "The app's site block of deploy/Caddyfile carries EXAM_HEADERS and a Content-Security-Policy with EXAM_CSP_REQUIRED and no 'unsafe-inline' / 'unsafe-eval' script.",
+    points: ['https', 'header-csp', 'header-nosniff', 'header-frame', 'header-referrer'],
+  },
+  'hidden-files': {
+    what: "No settings, key, database or source map file in the site's own files (apps/web/public); the web build makes source maps only hidden (never sent to browsers).",
+    points: ['hidden-env', 'hidden-git', 'hidden-backup', 'hidden-sourcemaps'],
+  },
+} as const;
+
+/** The paths of a change that never need the quick checks (docs only): the change runs none when every path matches. */
+export const EXAM_DOCS_ONLY = [/^docs\//, /\.md$/i] as const;
+
+/**
+ * The shapes of raw HTML written into a page of the web app (point « text-not-script »): text put in a page this way is
+ * read as HTML, so a customer's text in it could run a script. Read in every `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs` file of
+ * `apps/web/src`, comments included (a regex read: a guard against ordinary edits, not a deliberate disguise).
+ */
+export const RAW_HTML_SHAPES = {
+  'react-raw-html': { re: /dangerouslySetInnerHTML/, label: 'dangerouslySetInnerHTML' },
+  'inner-html': { re: /\.(?:inner|outer)HTML\s*\+?=(?!=)/, label: '.innerHTML / .outerHTML =' },
+  'insert-html': { re: /insertAdjacentHTML/, label: 'insertAdjacentHTML' },
+  'document-write': { re: /\b(?:document|doc)\??\.write(?:ln)?\s*\(/, label: 'document.write' },
+  'src-doc': { re: /\bsrc[dD]oc\s*=/, label: 'srcdoc / srcDoc =' },
+  fragment: { re: /createContextualFragment/, label: 'createContextualFragment' },
+  'code-from-text': { re: /\beval\s*\(|\bnew\s+Function\s*\(/, label: 'eval / new Function' },
+} as const;
+
+/**
+ * The reviewed places of the web app that write raw HTML (point « text-not-script »): the file, how many times it does
+ * (any shape of RAW_HTML_SHAPES), and why no customer's text runs there. A new place, or one more in a listed file, fails
+ * the build until it is reviewed and listed here in the same commit; a place gone is taken off the list.
+ */
+export const EXAM_RAW_HTML: Record<string, { count: number; why: string }> = {
+  'apps/web/src/lib/files.ts': { count: 2, why: 'printHtml: the print page in its own frame or window; its title escaped (escapeHtml), its callers escape their text' },
+  'apps/web/src/pages/landing/Preview.tsx': { count: 1, why: 'the demo only (no server): a landing page in a sandboxed frame (scripts, no same-origin), never the app' },
+  'apps/web/src/pages/orders/OrderForm.tsx': { count: 1, why: "the section icons, SVG written in this file (IC)" },
+  'apps/web/src/pages/platform/learn/LearnBench.tsx': { count: 1, why: "the bench drawing, the app's own files (art-ltr / art-rtl)" },
+  'apps/web/src/pages/pos/Settings.tsx': { count: 1, why: "the ticket's preview (ticket.ts › ticketHtml: the shop's words escaped)" },
+  'apps/web/src/ui/edgeScroll.ts': { count: 1, why: 'a fixed arrow icon written in this file' },
+  'apps/web/src/ui/kit.tsx': { count: 1, why: "Icon: the app's own icons (lucide's and EXTRA, written in the code)" },
+};
+
+/** What the app's Content-Security-Policy (deploy/Caddyfile) must say (points « header-csp » and « text-not-script »). */
+export const EXAM_CSP_REQUIRED = ["object-src 'none'", "frame-ancestors 'none'"] as const;
+/** What its script-src must never allow: a script written in a page, or code made from text. */
+export const EXAM_CSP_SCRIPT_REFUSED = ["'unsafe-inline'", "'unsafe-eval'"] as const;
+
+/** Files of the site's own folder (apps/web/public, copied as they are) that must never be there: a settings, database,
+ *  copy or source map file (the key files of `secret-scan.ts › isSecretFile` too). */
+export const EXAM_NEVER_PUBLIC = [/(^|\/)\.env(\.|$)/i, /(^|\/)\.git(\/|$)/, /\.sql(\.gz)?$/i, /\.map$/i, /\.(bak|dump|sqlite3?|db)$/i] as const;
+
 export const EXAM_POINTS = {
   'login-lockout': {
     subject: 'Login lockout',
@@ -82,10 +145,10 @@ export const EXAM_POINTS = {
   'text-not-script': {
     subject: 'User text shown as text',
     check: 'Text typed by customers and staff is shown as text: no script of theirs runs (no raw HTML but the reviewed places).',
-    expected: 'no new raw HTML in the web app',
-    where: ['apps/web/src'],
+    expected: 'raw HTML only in the reviewed places (EXAM_RAW_HTML)',
+    where: ['apps/web/src', 'scripts/security-quick.mjs'],
     part: 'P1-03c',
-    built: false,
+    built: true,
   },
   'admin-doors': {
     subject: 'Admin doors',
