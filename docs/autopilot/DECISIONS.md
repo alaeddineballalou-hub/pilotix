@@ -410,3 +410,18 @@ The next run applies it.
   on a normal day. If it ever blocks a real customer, delete the rule (it changes nothing in Pilotix).
 - Options: A) add the rule as written (recommended)  B) not now: Pilotix's own limits are enough for today
 - Answer: A — add the rule as written. 13 Dec 2026 10:22 (the owner on the Development Pilotix page)
+
+### D32 — Phone app trap alarm (P1-01b): who puts the branch on `main`
+- Status: open
+- Holds: P1-01b
+- Why it needs you: the change touches `mobile/`, and a push to `main` that changes `mobile/` sends a new app to every
+  phone; the autopilot is never allowed to push `mobile/` (as in D29). Ready and reviewed on branch
+  `preview/ap-P1-01b` (commit a191f0405).
+- In simple words: the site and the Chrome extension already carry a fake key that sets off an alarm in Doctor when
+  someone takes them apart (P1-01). This adds the same kind of fake key to the phone app. Nothing changes for the
+  agents: no screen, no button, the app works the same. It only sends a new app to the phones, and only you decide
+  when that happens. After 22:00 Algiers time, open a Claude chat on the PC and say « push P1-01b »: it rebases the
+  branch on `main`, reruns the checks and pushes it (nothing goes on the Deploy page: the server part is already live
+  with P1-01).
+- Options: A) you open a Claude chat after 22:00 and say « push P1-01b » (recommended)  B) not now: keep it on its branch
+- Answer:
