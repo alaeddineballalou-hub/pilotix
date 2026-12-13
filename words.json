@@ -311,6 +311,10 @@
    "hash": "f9afa9e266ca",
    "words": "The full exam runs every night on a test copy filled with made-up data"
   },
+  "P1-03d2": {
+   "hash": "b0c7c6e66922",
+   "words": "An order sent with a faked price is saved at your real price; a test proves it"
+  },
   "P1-03e": {
    "hash": "3407e50e71fa",
    "words": "About 20 read-only checks a night on pilotix.online: no login, no form, nothing changed"
