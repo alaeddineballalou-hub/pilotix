@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import IORedis from 'ioredis';
 import * as core from '@pilotix/core';
-import { DOOR_RATE_LIMITS, LANDING_RATE_LIMITS, USER_RATE_LIMITS, type DoorRateKind, type LandingRateKind, type RateLimit } from '@pilotix/shared';
+import { DOOR_RATE_LIMITS, LANDING_PHONE_RATE_LIMITS, LANDING_RATE_LIMITS, USER_RATE_LIMITS, type DoorRateKind, type LandingRateKind, type RateLimit } from '@pilotix/shared';
 
 export const RATE_KEY_PREFIX = 'pilotix:rl:';
 /** the longest a request waits for Redis before it is counted in memory */
@@ -99,6 +99,17 @@ export async function overRate(kind: string, who: string, limit: RateLimit): Pro
 /** A landing page's public door: one more request from this address; true = over the limit (handled silently). */
 export function overLanding(ip: string, kind: LandingRateKind): Promise<boolean> {
   return overRate(`lp-${kind}`, core.ipNet(ip) || 'unknown', LANDING_RATE_LIMITS[kind]);
+}
+
+/**
+ * A landing page's order per phone number (S-04b): one more order from this number in this shop; true = over the limit
+ * (handled silently, D30). A number that is not an Algerian mobile is not counted (the order refuses it anyway); the
+ * same number written another way (+213, 00213, spaces, Arabic digits) is the same number. Kept as a fingerprint.
+ */
+export function overLandingPhone(shopId: number | string, phone: unknown): Promise<boolean> {
+  const p = typeof phone === 'string' ? core.mobileOf(phone.slice(0, 40)) : null;
+  if (!p) return Promise.resolve(false);
+  return overRate('lp-order-phone', `${shopId}:${p}`, LANDING_PHONE_RATE_LIMITS.order);
 }
 
 // ---------------------------------------------------------------- public pages, pictures, webhooks (S-04c)

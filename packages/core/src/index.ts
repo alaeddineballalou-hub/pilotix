@@ -33,7 +33,7 @@ export { createPasswordReset, resetPassword, RESET_MINUTES, RESETS_PER_MONTH } f
 export type { PasswordResetLink, PasswordResetMail } from './passwordReset';
 export { pgliteDb } from './pglite';
 export * from './platform';
-export { landingCommunes } from './modules/landing';
+export { landingCommunes, mobileOf } from './modules/landing';
 export { findBySku } from './modules/catalog';
 export { HD_MIN_WIDTH, READY_CHECKS, readinessOf, syncReadiness, type ReadyCheck } from './modules/readiness';
 export { photoPageHtml } from './modules/photoshare';

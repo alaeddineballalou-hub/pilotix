@@ -34,7 +34,7 @@ import { z } from 'zod';
 import { config } from './config';
 import { CoreService, ShopRef } from './core.service';
 import { checkLogin, clearLogin, failedLogin, settleLogin } from './limits';
-import { overLanding, overUser, TOO_MANY_ACTIONS } from './ratelimit';
+import { overLanding, overLandingPhone, overUser, TOO_MANY_ACTIONS } from './ratelimit';
 import { mailConfigured, sendMail } from './mail';
 import { PlatformController, PlatformGuard } from './platform';
 import { PUBLIC, Public } from './public';
@@ -2017,8 +2017,8 @@ class ApiController {
     const ref = intake(await this.publicShop(shop));
     const start = Date.now();
     let team = false;
-    // a post from another site, or a flood from one address: the same answer, nothing done
-    if (!crossSite(req) && !(await overLanding(req.ip || 'unknown', 'order'))) {
+    // a post from another site, or a flood from one address or one phone number (S-04b, D30): the same answer, nothing done
+    if (!crossSite(req) && !(await overLanding(req.ip || 'unknown', 'order')) && !(await overLandingPhone(ref.shop.id, body?.phone))) {
       const r: any = await this.core.call(ref, 'landing.submit', await this.core.systemSession(ref), { ...(body && typeof body === 'object' ? body : {}), slug, meta: visitorMeta(req) });
       team = !!r?.team;
       noteSubmit(Date.now() - start);

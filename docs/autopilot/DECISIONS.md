@@ -358,7 +358,7 @@ The next run applies it.
 - Answer: pushed now (the owner in chat, 12 Dec 2026 14:40: « Now »), by a cloud chat after rebasing and rerunning the checks.
 
 ### D30 — Too many orders from one address: answer « 429 » or keep the same silent answer?
-- Status: open
+- Status: closed
 - Holds: S-04b
 - Why it needs you: the plan (S-04) says « above the limit → 429 », but today the landing pages answer a flood with the
   usual « merci » and save nothing, on purpose, so a fraudster cannot tell he was stopped. Only you choose what a
@@ -372,7 +372,7 @@ The next run applies it.
 - Answer: A — keep the same silent answer, nothing saved. 13 Dec 2026 10:22 (the owner on the Development Pilotix page)
 
 ### D31 — Add one rate-limit rule in Cloudflare (S-04f)
-- Status: open
+- Status: closed
 - Holds: —
 - Why it needs you: only you have access to Cloudflare; the autopilot has none.
 - In simple words: Pilotix itself already refuses too many orders from one address (S-04a…S-04e). This rule makes

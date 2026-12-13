@@ -8,6 +8,9 @@
 //      (a real Fastify server with the guard), normal use passing
 //   7. the app's own actions per person (S-04e): the shop's AuthGuard refuses the request after the limit with 429,
 //      the plain message and Retry-After; other people, other shops, bad tokens and public routes are not counted
+//   8. a landing page's order per phone number (S-04b, D30): the shared number, the order after it refused (silently,
+//      by the order door), the same number written another way is one number, other numbers and other shops apart,
+//      a number that is not a mobile never counted
 //   node scripts/ratelimit-test.mjs
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -435,6 +438,30 @@ step("the app's own actions per person (S-04e): the shop's AuthGuard, 429 with a
   check((await visit('198.51.100.20', MAX)) === 0 && (await visit('198.51.100.20', 1)) === 1, 'demo: one visitor looping is still stopped after the limit');
   check((await visit('198.51.100.21', 1)) === 0, 'demo: another visitor on the same shared account is not touched');
   check(A.countKey({ shop: { id: 1 } }, '1:5', { ip: '198.51.100.20' }) === '1:5', 'a real shop counts per account, whatever the address (an office or phones on many addresses)');
+  R.clearRateMemory();
+}
+
+// ---------------------------------------------------------------- 8. a landing order per phone number (S-04b)
+step('a landing page order per phone number (S-04b, D30: the same silent answer)');
+{
+  const { LANDING_PHONE_RATE_LIMITS } = require(join(ROOT, 'packages/shared/dist/index.js'));
+  const MAX = LANDING_PHONE_RATE_LIMITS.order.max;
+  check(MAX === 10 && LANDING_PHONE_RATE_LIMITS.order.windowMs === 600_000, 'one number: 10 orders per 10 minutes in a shop', LANDING_PHONE_RATE_LIMITS);
+  R.clearRateMemory();
+  const order = async (shop, phone, n) => {
+    let refused = 0;
+    for (let i = 0; i < n; i++) if (await R.overLandingPhone(shop, phone)) refused++;
+    return refused;
+  };
+  check((await order(1, '0661234567', MAX)) === 0, `normal use passes: ${MAX} orders from one number`);
+  check((await order(1, '0661234567', 1)) === 1, 'the next one is refused');
+  check((await order(1, '+213 661 23 45 67', 1)) === 1 && (await order(1, '00213661234567', 1)) === 1 && (await order(1, '٠٦٦١٢٣٤٥٦٧', 1)) === 1, 'the same number written another way (+213, 00213, Arabic digits) is the same number');
+  check((await order(1, '0771234567', 1)) === 0, 'another number is not touched');
+  check((await order(2, '0661234567', 1)) === 0, 'the same number in another shop is counted apart');
+  check((await order(1, '', 50)) === 0 && (await order(1, 'abc', 50)) === 0 && (await order(1, undefined, 50)) === 0 && (await order(1, { x: 1 }, 50)) === 0 && (await order(1, '021234567', 50)) === 0, 'no number, a bad one or a landline: never counted here (the order itself refuses it)');
+  // the order door asks the address first, then the number: a refused address never counts against the number
+  const api = (await import('node:fs')).readFileSync(join(ROOT, 'apps/server/src/api.ts'), 'utf8');
+  check(/overLanding\(req\.ip \|\| 'unknown', 'order'\)\) && !\(await overLandingPhone\(ref\.shop\.id, body\?\.phone\)\)/.test(api), 'the order door checks the number after the address, with the same silent answer');
   R.clearRateMemory();
 }
 

@@ -40,6 +40,20 @@ export const LANDING_RATE_LIMITS = {
 export type LandingRateKind = keyof typeof LANDING_RATE_LIMITS;
 
 /**
+ * The landing pages' order form per **phone number** (S-04b), in each shop, over 10 minutes; counted after the address
+ * limit above, only for an Algerian mobile number (any other number is refused by the order itself). Above the limit the
+ * visitor gets the same « merci » as usual and nothing is saved (the owner, D30, 13 Dec 2026: a fraudster must not be
+ * able to tell he was stopped). Before S-04b a burst from one number only raised the fake score (`fraud.ts › phone_burst`,
+ * from the 3rd order in 24 h), which stays as it is.
+ *
+ * 10 orders in 10 minutes from one number is far above a real customer: one order, sometimes a second for another
+ * product or a double tap, and a team test (Réglages › « Team et fournisseurs ») a few in a row.
+ */
+export const LANDING_PHONE_RATE_LIMITS = {
+  order: { max: 10, windowMs: TEN_MIN },
+} as const satisfies Record<string, RateLimit>;
+
+/**
  * The public pages, their pictures and the webhooks (S-04c), over 10 minutes. Above the limit the server answers 429
  * « Trop de requêtes » and does nothing else (`apps/server/src/ratelimit.ts › guardPublicDoors`).
  *
