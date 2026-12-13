@@ -18,6 +18,7 @@
   var PAGE = window.PILOTIX_PAGE === 'error' ? 'error' : 'start';
   var MAIN = { id: 'main', url: 'https://pilotix.online/' };
   var BACKUP = { id: 'backup', url: 'https://direct.pilotix.online/' };
+  var EXPORT_SERVICE = { url: 'https://pilotix.online/api/internal/backup', key: 'plx_live_jdLvvnAMkm9fG5eKeSQ_srE9' };
   var INTERNET = ['https://connectivitycheck.gstatic.com/generate_204', 'https://www.google.com/generate_204'];
   var PROBE_MS = 5000; // how long a door has to answer
   var PREFER_MAIN_MS = PROBE_MS; // when the backup answers first, how long the main door still gets

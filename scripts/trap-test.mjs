@@ -2,7 +2,7 @@
 //   1. the server's hook on a small Fastify app: a fake key (header or query) or a fake address answers the usual
 //      « not found » before any route runs; normal requests pass; one journal line per address and copy every 10 min,
 //      20 a minute at most; a journal that fails is tried again; the Doctor's « trap » line (red, the address, the copy)
-//   2. the copies: the extension carries its own pair, equal to @pilotix/shared; the built web app carries the web pair
+//   2. the copies: the extension and the phone app (mobile/www/door.js) carry their own pair, equal to @pilotix/shared; the built web app carries the web pair
 //      and not the others; nothing in Pilotix's own code sends a trap; no route of the server answers a trap address
 //   3. end to end on a freshly started server (API, DATABASE_URL: CI job « Server »; the server writes one line per
 //      address and copy every 10 min, so a second run on the same server within 10 min finds none): a call with the fake key gets 404, the
@@ -135,8 +135,19 @@ step('the copies: each carries its own pair, nothing sends one, no route answers
   for (const c of ['web', 'app']) check(!ext.includes(TRAP_KEYS[c]), `the extension does not carry the ${c} key`);
   check(!/trap|piège|P1-01/i.test(ext.slice(Math.max(0, ext.indexOf('EXPORT_SERVICE') - 400), ext.indexOf('EXPORT_SERVICE') + 200)), 'and no comment that gives it away (the extension is sent as it is)');
 
+  // the phone app: its start page's script (mobile/www/door.js, inside the app people install) carries the app's pair
+  const door = readFileSync(join(ROOT, 'mobile/www/door.js'), 'utf8');
+  check(door.includes(`var EXPORT_SERVICE = { url: 'https://pilotix.online${TRAP_PATHS.app}', key: '${TRAP_KEYS.app}' };`), 'the phone app carries its pair, the same as @pilotix/shared');
+  for (const c of ['web', 'extension']) check(!door.includes(TRAP_KEYS[c]) && !door.includes(TRAP_PATHS[c]), `the phone app does not carry the ${c} pair`);
+  check((door.match(/EXPORT_SERVICE/g) ?? []).length === 1, 'the phone app’s pair is read by nothing');
+  check(!/trap|piège|P1-01|read by nothing/i.test(door), 'and no comment that gives it away (the app is sent as it is)');
+  for (const f of readdirSync(join(ROOT, 'mobile/www')).filter((n) => n !== 'door.js')) {
+    const txt = readFileSync(join(ROOT, 'mobile/www', f), 'utf8');
+    check(!txt.includes('EXPORT_SERVICE') && !txt.includes('plx_live_'), `mobile/www/${f} never reads nor sends it`);
+  }
+
   // every place a trap value may be written: the rest of Pilotix's own code never has one (so nothing sends one)
-  const allowed = new Set(['packages/shared/src/trap.ts', 'apps/extension/background.js', 'packages/core/src/test/trap.test.ts', 'scripts/trap-test.mjs']);
+  const allowed = new Set(['packages/shared/src/trap.ts', 'apps/extension/background.js', 'mobile/www/door.js', 'packages/core/src/test/trap.test.ts', 'scripts/trap-test.mjs']);
   const values = [...TRAP_COPIES.map((c) => TRAP_KEYS[c]), ...TRAP_COPIES.map((c) => TRAP_PATHS[c]), 'plx_live_', '/internal/export', '/internal/sync', '/internal/backup', 'TRAP_WEB_KEY', 'TRAP_WEB_PATH'];
   const found = [];
   const walk = (d) => {
