@@ -46,7 +46,7 @@ Deploy » page. During the day only if he asks, and then with the version you ch
 8. **Never hide failures.** Do not skip, delete or weaken tests, checks, logs or audit trails to make something pass. A failing check stays visible with an owner and a reason.
 9. **Measure before optimizing.** No new framework, language, service, cache or queue without a measured problem, a tested benefit, a rollback path and the owner's approval.
 10. **No engineering AI inside the product.** Pilotix runs with zero runtime dependency on development agents. Existing product AI features are preserved as they are.
-11. **New packages: check them yourself, drop any doubt** (owner, 1 Dec 2026). Before adding a package or moving one to a newer version, check: it exists on npm under that exact name (a made-up name is the « slopsquatting » trap), that version is at least 7 days old and the package at least 30 days old, at least 10,000 downloads a week, a public code page, no install script. Anything doubtful: drop it and do the work without it, one line in the change's notes. Never ask the owner about a package; the build checks the same (ledger P1-02).
+11. **New packages: check them yourself, drop any doubt** (owner, 1 Dec 2026). Before adding a package or moving one to a newer version, check: it exists on npm under that exact name (a made-up name is the « slopsquatting » trap), that version is at least 7 days old and the package at least 30 days old, at least 10,000 downloads a week, a public code page, no install script. Anything doubtful: drop it and do the work without it, one line in the change's notes. Never ask the owner about a package; the build checks the same (`scripts/package-guard.mjs`, CI job « Package guard », ledger P1-02).
 12. **The owner's locked rules** (CLAUDE.md › « Locked rules »): never change them, or the `owner-rules-*.test.ts` that pins them, without the owner's own words quoted in a commit message (`owner-rule: <his words, date>`). The deploy refuses a changed or removed line of those tests without it.
 
 ## 4. Change checklist
@@ -143,6 +143,7 @@ staging:     bash scripts/staging-local.sh [--keep | --fresh | --down]   (local 
              Docker, Node 22, Git Bash on Windows; STAGING_EXTERNAL=1 to use a PostgreSQL 16 + Redis already running)
 journey:     npm run test:journey  (create + confirm an order, checked in the database)
 lint:        none: TypeScript (npm run typecheck) is the lint
+packages:    node scripts/package-guard.mjs --base origin/main   (new packages / versions of package-lock.json checked on npm, §3.11)
 e2e:         needs PostgreSQL 16 (CI job « Server »): npm run db:migrate && npm run seed:demo -w @pilotix/server,
              start the server, then bash scripts/smoke-test.sh and node scripts/<name>-test.mjs (list: build.yml)
 android:     cd mobile && npm ci && npx cap sync android && cd android && ./gradlew assembleDebug

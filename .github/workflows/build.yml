@@ -152,6 +152,27 @@ jobs:
           npm audit --package-lock-only --omit=dev --audit-level=critical
           npm audit --package-lock-only --omit=dev --audit-level=high > audit.txt 2>&1 || { echo "::warning title=Packages::$(grep -E '^[a-z@].*  ' audit.txt | head -5 | tr '\n' ' ')"; cat audit.txt; }
 
+  # every package or version package-lock.json gains since the base (the branch's base for a pull request, the previous
+  # main for a push) checked on npm: exact name exists, version ≥ 7 days (security fixes waived), new package ≥ 30 days
+  # with ≥ 10,000 downloads a week and a code page, no install script outside a short list (AGENTS.md §3.11, ledger
+  # P1-02a). No install and no secret: plain reads of the public npm registry; nothing asked when the lock file did not change.
+  packages:
+    name: Package guard (new packages and versions)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The guard's own test (a made-up registry)
+        run: node scripts/package-guard-test.mjs
+      - name: New packages and versions checked on npm
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: node scripts/package-guard.mjs --base "$BASE"
+
   web:
     name: Web app (typecheck + build)
     runs-on: ubuntu-latest
