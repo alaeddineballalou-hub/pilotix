@@ -184,6 +184,12 @@ function rawRouteProblems(src: string): string[] {
   if (/\.\s*(use|route)\s*\(/.test(src)) out.push('.use( or .route( on a server object');
   if (/\.\s*(get|post|put|patch|delete|all|head|options)\s*\(\s*['"`]\//.test(src)) out.push("a call with a path, like .get('/…')");
   if (/\bfastify\s*\.\s*(get|post|put|patch|delete|all|head|options)\s*\(/.test(src)) out.push('fastify.<method>(');
+  // the web server reached another way: Nest's adapter host, Node's own server
+  if (/HttpAdapterHost|getHttpServer|\.\s*httpAdapter\b/.test(src)) out.push('HttpAdapterHost / getHttpServer / .httpAdapter');
+  // a method called by its name in brackets (x['get'](…), x[m](…)): no server file does it today
+  if (/[\w)\]]\s*\[[^\]\n]+\]\s*\(/.test(src)) out.push('a method called through brackets');
+  // the guards' files take the web server as `fastify` and may only add a hook on it (the hooks themselves: pinned below)
+  if (/(?<![\w@/-])fastify\b(?!\s*\.\s*addHook\s*\(|\s*:)/.test(src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''))) out.push('fastify used for something else than addHook');
   // the web server's known uses, removed one by one; anything left is a new use
   const rest = src
     .replace(/\b(watchRequests|guardTrap|guardRequests|guardPublicDoors)\(app\.getHttpAdapter\(\)\.getInstance\(\)(, [\w ,]+)?\)/g, '')
@@ -206,12 +212,49 @@ test('a route added around the controllers, in any of these shapes, is refused',
     'fastify.post(PATH, () => 1);',
     'server.all(`/api/zz`, () => 1);',
     'app.use(handler);',
+    'const ah = app.get(HttpAdapterHost);\nah.httpAdapter.get(PATHX, () => 1);',
+    "(app as any)['get']('/zz', () => 1);",
+    '(app as any)[m](PATHX, () => 1);',
+    "app.getHttpServer().on('request', () => 1);",
+    'fastify.register(plugin);',
   ];
   for (const sh of shapes) {
     const changed = main.replace("  app.setGlobalPrefix('api');", `  ${sh}\n  app.setGlobalPrefix('api');`);
     assert.notEqual(changed, main);
     assert.notDeepEqual(rawRouteProblems(changed), [], `not refused: ${sh}`);
   }
+});
+
+/**
+ * A hook runs before every route and can answer a request itself, so a hook could be a door too. Every hook added on the
+ * web server is listed here (file and hook name): a new one fails the build until it is read and added on purpose.
+ */
+const SERVER_HOOKS = [
+  'apps/server/src/apistats.ts onRequest', // the request id and the time of each request (S-15b)
+  'apps/server/src/apistats.ts onResponse',
+  'apps/server/src/main.ts onRoute', // the body limits per door (EXAM_UPLOADS)
+  'apps/server/src/main.ts preValidation', // a body too big to check: 413
+  'apps/server/src/ratelimit.ts onRequest', // the public doors' rate limits (S-04c)
+  'apps/server/src/shields.ts onRequest', // a door switched off: 503 (P1-00)
+  'apps/server/src/trap.ts onRequest', // the trap alarm (P1-01)
+];
+
+function hooksOf(file: string, src: string): string[] {
+  const hooks = [...src.matchAll(/addHook\(\s*(['"`]?)(\w*)/g)].map((m) => {
+    if (!m[1] || !m[2]) throw new Error(`${file}: a hook whose name the exam cannot read`);
+    return `${file} ${m[2]}`;
+  });
+  return hooks;
+}
+
+test('every hook on the web server is a known one', () => {
+  const files = tsFiles('apps/server/src');
+  assert.deepEqual(files.flatMap((f) => hooksOf(f, read(f))).sort(), [...SERVER_HOOKS].sort());
+  // a new hook that answers a request is refused until listed
+  const main = read('apps/server/src/main.ts');
+  const added = main.replace("  app.setGlobalPrefix('api');", "  app.getHttpAdapter().getInstance().addHook('onRequest', async (q: any, r: any) => { if (q.url === '/api/zz') r.send('x'); });\n  app.setGlobalPrefix('api');");
+  assert.notDeepEqual(hooksOf('apps/server/src/main.ts', added).sort(), hooksOf('apps/server/src/main.ts', main).sort());
+  assert.throws(() => hooksOf('x.ts', 'f.addHook(NAME, fn)'), /cannot read/);
 });
 
 test('a « public » mark or a route written in a shape the reader does not know is refused', () => {
