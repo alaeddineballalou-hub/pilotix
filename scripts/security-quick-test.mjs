@@ -30,7 +30,7 @@ try {
   cpSync(join(ROOT, 'apps/web/src'), join(copy, 'apps/web/src'), { recursive: true });
   mkdirSync(join(copy, 'deploy'), { recursive: true });
   mkdirSync(join(copy, 'apps/web/public'), { recursive: true });
-  // written with LF line ends, as CI checks them out (a Windows checkout has CRLF; the checks read both)
+  // written with LF line ends, as CI checks them out (a Windows checkout has CRLF: planted below too)
   for (const f of ['deploy/Caddyfile', 'apps/web/vite.config.ts']) writeFileSync(join(copy, f), readFileSync(join(ROOT, f), 'utf8').replace(/\r\n/g, '\n'));
   writeFileSync(join(copy, 'apps/web/public/robots.txt'), 'User-agent: *\n');
   for (const [id, problems] of Object.entries(runQuick(copy))) assert.deepEqual(problems, [], `${id} fails on the copy`);
@@ -78,7 +78,7 @@ try {
   };
   for (const [label, text] of Object.entries(shapes)) plant('apps/web/src/pages/planted.tsx', text, checkRawHtml, /not reviewed: apps\/web\/src\/pages\/planted\.tsx:1 /, `raw-html: ${label} in a new file fails`);
   // reading the shapes does not trip on ordinary code
-  plant('apps/web/src/pages/fine.tsx', "export const A = (p: { t: string }) => <div title={p.t}>{p.t}</div>;\nconst s = el.innerHTML === 'x';\nlog.write('x');\n", (r) => { const p = checkRawHtml(r); return p.length ? p : ['clean']; }, /^clean$/, 'raw-html: text shown as text, a comparison of innerHTML, another .write — no problem');
+  plant('apps/web/src/pages/fine.tsx', "export const A = (p: { t: string }) => <div title={p.t}>{p.t}</div>;\nconst s = el.innerHTML === 'x';\nlog.write('x');\nconst v = model.eval(1) + retrieval(2);\n", (r) => { const p = checkRawHtml(r); return p.length ? p : ['clean']; }, /^clean$/, 'raw-html: text shown as text, a comparison of innerHTML, another .write, a method named eval — no problem');
   const listed = 'apps/web/src/ui/kit.tsx';
   assert.ok(EXAM_RAW_HTML[listed]);
   edit(listed, (s) => s + '\nexport const Raw = (p: { t: string }) => <b dangerouslySetInnerHTML={{ __html: p.t }} />;\n', checkRawHtml, /2 raw HTML places, 1 reviewed: apps\/web\/src\/ui\/kit\.tsx/, 'raw-html: one more place in a reviewed file fails');
@@ -96,6 +96,10 @@ try {
   edit(caddy, (s) => s.replace("; frame-ancestors 'none'", ''), checkHeaders, /lacks « frame-ancestors 'none' »/, "headers: CSP without frame-ancestors 'none' fails");
   edit(caddy, (s) => s.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'"), checkHeaders, /allows 'unsafe-inline' in script-src/, "headers: CSP script-src 'unsafe-inline' fails");
   edit(caddy, (s) => s.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' 'unsafe-eval'"), checkHeaders, /allows 'unsafe-eval' in script-src/, "headers: CSP script-src 'unsafe-eval' fails ('wasm-unsafe-eval' does not)");
+  edit(caddy, (s) => s.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' https: 'wasm-unsafe-eval'"), checkHeaders, /allows https: in script-src/, 'headers: CSP script-src https: (any site) fails');
+  edit(caddy, (s) => s.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src * 'self' 'wasm-unsafe-eval'"), checkHeaders, /allows \* in script-src/, 'headers: CSP script-src * fails');
+  edit(caddy, (s) => s.replace("; object-src 'none'", "; script-src-elem 'self' 'unsafe-inline'; object-src 'none'"), checkHeaders, /allows 'unsafe-inline' in script-src-elem/, "headers: CSP script-src-elem 'unsafe-inline' fails");
+  edit(caddy, (s) => s.replace("; object-src 'none'", "; script-src-attr 'unsafe-inline'; object-src 'none'"), checkHeaders, /allows 'unsafe-inline' in script-src-attr/, "headers: CSP script-src-attr 'unsafe-inline' fails");
   edit(caddy, (s) => s.replace(/\t\theader Content-Security-Policy "[^"]*"\n/, ''), checkHeaders, /no Content-Security-Policy/, 'headers: CSP removed fails');
   edit(caddy, (s) => s.replace('(platform) {', '(site) {'), checkHeaders, /\(platform\).*not found/, "headers: the app's block renamed fails (never silently passes)");
   // the other site blocks' headers do not count for the app's block
@@ -110,6 +114,8 @@ try {
   edit(vite, (s) => s.replace(/sourcemap: [^\n]*/, "sourcemap: 'inline',"), checkHiddenFiles, /sourcemap « 'inline' »/, "hidden-files: sourcemap 'inline' fails");
   edit(vite, (s) => s.replace(/sourcemap: [^\n]*/, "sourcemap: process.env.MAPS === '1' ? true : false,"), checkHiddenFiles, /sourcemap « .*\? true : false »/, 'hidden-files: sourcemap true behind a condition fails');
   edit(vite, (s) => s.replace(/sourcemap: [^\n]*/, 'sourcemap: maps,'), checkHiddenFiles, /sourcemap « maps »/, 'hidden-files: sourcemap read from a name it cannot judge fails');
+  edit(vite, (s) => s.replace(/sourcemap: [^\n]*/, 'sourcemap: true,').replace(/\n/g, '\r\n'), checkHiddenFiles, /sourcemap « true »/, 'hidden-files: sourcemap true in a CRLF file (a Windows checkout) fails');
+  edit(caddy, (s) => s.replace('header @app X-Frame-Options "DENY"', 'header @app X-Frame-Options "SAMEORIGIN"').replace(/\n/g, '\r\n'), checkHeaders, /X-Frame-Options "DENY" missing/, 'headers: a CRLF Caddyfile is read too');
   edit(vite, (s) => s.replace(/sourcemap: [^\n]*/, 'sourcemap: false,'), (r) => { const p = checkHiddenFiles(r); return p.length ? p : ['clean']; }, /^clean$/, 'hidden-files: sourcemap false passes');
 
   // 5. a docs-only change runs none; anything else, or an unknown base, runs them
@@ -139,10 +145,16 @@ try {
   git('add', '-A');
   git('commit', '-qm', 'code');
   assert.equal(docsOnly(changedSince(base, repo)), false);
+  // a code file moved into docs/ is a code change (its old path counts)
+  const moved = git('rev-parse', 'HEAD');
+  git('mv', 'a.ts', 'docs/a.md');
+  git('commit', '-qm', 'move');
+  assert.deepEqual(changedSince(moved, repo).sort(), ['a.ts', 'docs/a.md']);
+  assert.equal(docsOnly(changedSince(moved, repo)), false);
   assert.equal(changedSince('0000000000000000000000000000000000000000', repo), null);
   assert.equal(changedSince('', repo), null);
   assert.equal(changedSince('1234567890abcdef1234567890abcdef12345678', repo), null);
-  ok('the changed files read from Git; a zero, empty or unknown base → null (the checks run)');
+  ok('the changed files read from Git (a move counts its old path); a zero, empty or unknown base → null (the checks run)');
 
   // 6. the command itself: an unknown base runs the checks and passes on the real code; a failure exits 1
   const run = spawnSync(process.execPath, [...NODE_FLAGS, join(ROOT, 'scripts/security-quick.mjs'), '--base', '0000000000000000000000000000000000000000'], { cwd: ROOT, encoding: 'utf8' });

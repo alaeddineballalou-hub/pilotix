@@ -75,7 +75,7 @@ export function checkRawHtml(root = ROOT) {
 
 /** The body of a Caddyfile block that starts with `head {` (braces counted; null when absent). */
 export function caddyBlock(text, head) {
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/);
   const start = lines.findIndex((l) => l.trim() === `${head} {`);
   if (start < 0) return null;
   let depth = 0;
@@ -108,9 +108,11 @@ export function checkHeaders(root = ROOT) {
     const directives = policy.split(';').map((d) => d.trim().split(/\s+/)).filter((d) => d[0]);
     const has = (need) => directives.some((d) => d.join(' ') === need);
     for (const need of EXAM_CSP_REQUIRED) if (!has(need)) problems.push(`deploy/Caddyfile (platform): the Content-Security-Policy lacks « ${need} »`);
+    // the directive that rules scripts (script-src, else default-src), and the finer ones that can loosen it
     const scripts = directives.find((d) => d[0] === 'script-src') ?? directives.find((d) => d[0] === 'default-src');
     if (!scripts) problems.push('deploy/Caddyfile (platform): the Content-Security-Policy has no script-src nor default-src');
-    for (const bad of EXAM_CSP_SCRIPT_REFUSED) if (scripts?.includes(bad)) problems.push(`deploy/Caddyfile (platform): the Content-Security-Policy allows ${bad} in ${scripts[0]}`);
+    const ruling = [scripts, ...directives.filter((d) => d[0] === 'script-src-elem' || d[0] === 'script-src-attr')].filter(Boolean);
+    for (const d of ruling) for (const bad of EXAM_CSP_SCRIPT_REFUSED) if (d.slice(1).includes(bad)) problems.push(`deploy/Caddyfile (platform): the Content-Security-Policy allows ${bad} in ${d[0]}`);
   }
   return problems;
 }
@@ -128,7 +130,7 @@ export function checkHiddenFiles(root = ROOT) {
   else {
     const rel = posix(relative(root, vite));
     const text = readFileSync(vite, 'utf8');
-    const lines = text.split('\n');
+    const lines = text.split(/\r?\n/);
     lines.forEach((l, i) => {
       const m = l.replace(/\/\/.*$/, '').match(/\bsourcemap\s*:\s*(.*)$/);
       if (!m) return;
@@ -155,7 +157,7 @@ export function changedSince(base, cwd = ROOT) {
   if (!base || /^0+$/.test(base)) return null;
   try {
     execFileSync('git', ['cat-file', '-e', `${base}^{commit}`], { cwd, stdio: 'ignore' });
-    return execFileSync('git', ['diff', '--name-only', '-z', base, 'HEAD'], { cwd, encoding: 'utf8' }).split('\0').filter(Boolean);
+    return execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', base, 'HEAD'], { cwd, encoding: 'utf8' }).split('\0').filter(Boolean);
   } catch {
     return null;
   }

@@ -67,8 +67,8 @@ reads them yet).
 
 ## P1-03c — the build's quick checks
 
-- **3 checks, a few hundred milliseconds** (`scripts/security-quick.mjs`, CI job « Security exam (quick checks) » of
-  `.github/workflows/build.yml`, every push to `main` and every pull request): plain reads of a few files, no install,
+- **3 checks, under a second** (`scripts/security-quick.mjs`, CI job « Security exam (quick checks) » of
+  `.github/workflows/build.yml`, every push to `main`, every pull request and a manual run): plain reads of a few files, no install,
   no server, no network, no secret. What each expects lives in `packages/shared/src/security-exam.ts`
   (`EXAM_QUICK_CHECKS` and the lists below); a change made on purpose updates its list in the same commit.
   - **raw-html** (point « text-not-script », now built): the web app (`apps/web/src`) writes raw HTML
@@ -79,21 +79,23 @@ reads them yet).
   - **headers** (guards « https » and the 4 header points in the code; P1-03e still checks the real site): the app's
     block `(platform)` of `deploy/Caddyfile` carries `EXAM_HEADERS` with their exact values (no « -Header » line
     removing one), and its Content-Security-Policy has `EXAM_CSP_REQUIRED` (`object-src 'none'`,
-    `frame-ancestors 'none'`) and no `'unsafe-inline'` / `'unsafe-eval'` in `script-src` (`'wasm-unsafe-eval'` is
+    `frame-ancestors 'none'`) and none of `EXAM_CSP_SCRIPT_REFUSED` (`'unsafe-inline'`, `'unsafe-eval'`, a bare `*`, `https:`, `http:`, `data:`) in
+    `script-src` (or `default-src` without it), `script-src-elem` or `script-src-attr` (`'wasm-unsafe-eval'` is
     allowed: it lets WebAssembly start, never a script written in a page).
   - **hidden-files** (guards the 4 « exposed files » points in the code; P1-03e still checks the real site): no file of
     `apps/web/public` (copied as it is into the site) is a settings, key, database, copy or source map file
     (`EXAM_NEVER_PUBLIC` and `secret-scan.ts › isSecretFile`), and every `sourcemap` of `apps/web/vite.config.ts` is
     `'hidden'` or `false` (never `true` or `'inline'`, which would show the whole source to anyone).
 - **None for a docs-only change**: the job's first step (`--base <previous main> --scope-only`) lists the files
-  changed; when every one is under `docs/` or a `.md` file (`EXAM_DOCS_ONLY`), the two other steps are skipped. A base
+  changed (a moved file counts its old path too); when every one is under `docs/` or a `.md` file (`EXAM_DOCS_ONLY`), the two other steps are skipped. A base
   Git does not know (a new branch, a force-push, a manual run) or an empty change: the checks run, never skipped.
-- **Their own test** (`scripts/security-quick-test.mjs`, 48 checks, in the same job): the real code passes; in a
+- **Their own test** (`scripts/security-quick-test.mjs`, in the same job): the real code passes; in a
   throwaway copy, each raw HTML shape, each header removed or changed, each CSP part removed or loosened, each kind of
   file put in `public/`, and each source map setting that would send maps to browsers fails its check.
 - Locally: `node --experimental-strip-types scripts/security-quick.mjs` (and `…-test.mjs`).
 - Known limits: regex reads, a guard against ordinary edits, not a deliberate disguise (a raw HTML write through another
-  name, a header set by the server instead of Caddy). The night exam (P1-03d) and the real site's checks (P1-03e) check
+  name such as `el['innerHTML']` or `setHTMLUnsafe`, a header set by the server instead of Caddy, a site block that stops
+  importing `(platform)`). The night exam (P1-03d) and the real site's checks (P1-03e) check
   the same points on a running copy.
 
 Rollback of P1-03c: drop the job « Security exam (quick checks) » of `.github/workflows/build.yml` (the two scripts and
