@@ -271,6 +271,10 @@
    "hash": "9685db75dba0",
    "words": "A trap alarm: tells you when someone takes your app apart to copy it"
   },
+  "P1-01b": {
+   "hash": "2d37fd9383e8",
+   "words": "The same trap alarm inside the phone app; it goes into the app only with your yes"
+  },
   "P1-02": {
    "hash": "c253a0791a67",
    "words": "A package guard: no fake or freshly hacked package gets into Pilotix"
