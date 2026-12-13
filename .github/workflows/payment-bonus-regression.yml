@@ -17,10 +17,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # no GitHub key in .git/config while package code runs (P1-02c)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --before "$(date -u -d '7 days ago' +%FT%TZ)" --no-audit --no-fund
+      # no package script runs; only the allowed ones run again, and no key is on the runner (ledger P1-02c)
+      - run: npm install --before "$(date -u -d '7 days ago' +%FT%TZ)" --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
       - run: npm run build -w @pilotix/shared && npm run build -w @pilotix/core
       - name: Assigned confirmation and suivi pay, seller bonuses and archival safety
         run: node --test packages/core/dist/test/agent-pay-tasks.test.js packages/core/dist/test/agencyplans.test.js packages/core/dist/test/paymentplans-v2.test.js packages/core/dist/test/managementplans.test.js packages/core/dist/test/archive.test.js

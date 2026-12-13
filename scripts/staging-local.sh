@@ -78,7 +78,8 @@ docker exec "$PG" pg_isready -U pilotix -d pilotix >/dev/null
 fi
 
 step "install and build (shared, core, server)"
-[ -d node_modules/@pilotix/core ] || npm ci --no-audit --no-fund -w @pilotix/shared -w @pilotix/core -w @pilotix/server
+# no package script runs, only the allowed ones run again (ledger P1-02c, scripts/install-scripts-check.mjs)
+[ -d node_modules/@pilotix/core ] || { npm ci --ignore-scripts --no-audit --no-fund -w @pilotix/shared -w @pilotix/core -w @pilotix/server && npm rebuild esbuild msgpackr-extract; }
 npm run build -w @pilotix/shared >/dev/null && npm run build -w @pilotix/core >/dev/null && npm run build -w @pilotix/server >/dev/null
 
 step "empty database (the smoke test needs a fresh demo shop)"

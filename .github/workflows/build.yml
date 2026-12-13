@@ -42,10 +42,17 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # no GitHub key in .git/config while package code runs (P1-02c)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci --no-audit --no-fund
+      # no package script runs; only the allowed ones run again, and no key is on the runner (ledger P1-02c)
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
+      # every installed package carries the npm registry's signature (a copy changed on the way or on a mirror fails here)
+      # (ledger P1-02c)
+      - name: Registry signatures of the installed packages
+        run: npm audit signatures
       # the order journey on its own first (create by hand → confirm, the saved rows checked in the database): a change
       # that breaks it fails this step by name; deploy.yml needs this run green (packages/core/src/test/orderjourney.test.ts)
       - name: Order journey (create + confirm, saved state checked in the database)
@@ -84,10 +91,13 @@ jobs:
       MAILS_DIR: /tmp/mails
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # no GitHub key in .git/config while package code runs (P1-02c)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci --no-audit --no-fund
+      # no package script runs; only the allowed ones run again, and no key is on the runner (ledger P1-02c)
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
       - run: npm run build -w @pilotix/shared && npm run build -w @pilotix/core && npm run build -w @pilotix/server
       - run: npm run migrate -w @pilotix/server
       - run: npm run seed:demo -w @pilotix/server
@@ -171,6 +181,9 @@ jobs:
       # no version younger than 7 days installed (ledger P1-02b): .npmrc, every workflow's npm install and Dependabot agree
       - name: Release age (7 days) in step
         run: node scripts/release-age-check-test.mjs && node scripts/release-age-check.mjs
+      # installs run no package script but the allowed ones and see no secret (ledger P1-02c)
+      - name: Install scripts and secrets
+        run: node scripts/install-scripts-check-test.mjs && node scripts/install-scripts-check.mjs
       - name: New packages and versions checked on npm
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
@@ -181,10 +194,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # no GitHub key in .git/config while package code runs (P1-02c)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci --no-audit --no-fund
+      # no package script runs; only the allowed ones run again, and no key is on the runner (ledger P1-02c)
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
       - name: Confirmation order save regression tests
         run: node --experimental-strip-types --test apps/web/test/confirmation-order-save.test.mjs
       - name: Depot shortage grouping regression tests
@@ -215,10 +231,13 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # no GitHub key in .git/config while package code runs (P1-02c)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci --no-audit --no-fund
+      # no package script runs; only the allowed ones run again, and no key is on the runner (ledger P1-02c)
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
       - run: npm run build:artifact -w @pilotix/web
       - name: Publish to the artifact-build branch
         run: |

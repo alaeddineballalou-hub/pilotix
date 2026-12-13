@@ -11,10 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # no GitHub key in .git/config while package code runs (P1-02c)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --before "$(date -u -d '7 days ago' +%FT%TZ)" --no-audit --no-fund
+      # no package script runs; only the allowed ones run again, and no key is on the runner (ledger P1-02c)
+      - run: npm install --before "$(date -u -d '7 days ago' +%FT%TZ)" --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
       - name: Pack node_modules and push to the deps-cache branch
         run: |
           tar -czf /tmp/nm.tgz node_modules apps/*/node_modules packages/*/node_modules 2>/dev/null || tar -czf /tmp/nm.tgz node_modules

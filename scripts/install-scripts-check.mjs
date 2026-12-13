@@ -1,0 +1,181 @@
+// Installs run no package script but the allowed ones, and see no secret (ledger P1-02c, AGENTS.md §3.11). With no
+// network and no install, this check reads every place Pilotix installs packages and keeps them so:
+//   1. every `npm ci` / `npm install` gives `--ignore-scripts`: a package's preinstall / install / postinstall never runs
+//      by itself (a hacked version would run its own code there, on the runner or the server);
+//   2. a script is run again only by `npm rebuild <names>`, every name in INSTALL_SCRIPTS_ALLOWED of the package guard
+//      (scripts/package-guard.mjs: the one list); a bare `npm rebuild` (= every package's script) is refused;
+//   3. in a workflow, a job whose install puts package code on the runner (anything but `--package-lock-only`) reads no
+//      `secrets.` in the environment of its install step (the workflow's env, the job's env, the step's env and line),
+//      and its checkout keeps no GitHub key in .git/config (`persist-credentials: false`): the allowed scripts and the
+//      packages' own code then find no key to send away;
+//   4. Pilotix CI checks the registry's signatures of the installed packages (`npm audit signatures` in build.yml).
+// Left out on purpose: LEFT_OUT below. Rollback: drop the step « Install scripts and secrets » of build.yml.
+//   node scripts/install-scripts-check.mjs
+import { readFileSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { INSTALL_SCRIPTS_ALLOWED } from './package-guard.mjs';
+
+// mobile.yml: a push changing it publishes the phone app (it is in its own `on: paths`), so its install line waits for
+// the owner, as P1-02b's .npmrc for mobile/ (CLAUDE.md, RUNNER §6.2).
+export const LEFT_OUT = { '.github/workflows/mobile.yml': 'a push changing it publishes the phone app (owner first)' };
+
+const INSTALLS = new Set(['ci', 'install', 'i', 'add', 'update', 'up', 'upgrade', 'isntall', 'clean-install', 'ic', 'install-clean', 'isntall-clean']);
+
+/** The npm commands of one line: [{ cmd, words (after the command) }]. Words read one by one (no regex backtracking). */
+export function npmCommands(line) {
+  const out = [];
+  // one shell command at a time: `a && b`, `a; b`, `a | b`, `{ a; }`, `(a)`, `$(a)` are separate commands
+  // a `$(…)` value (`--before "$(date …)"`) is one word of its command, checked on its own too
+  const subs = [];
+  const flat = line.replace(/\$\(([^()]*)\)/g, (_, inner) => { subs.push(inner); return 'SUBST'; });
+  for (const part of [...flat.split(/[;&|(){}]+/), ...subs]) {
+    const words = part.split(/\s+/).filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+      if (words[i] !== 'npm') continue;
+      let j = i + 1;
+      const opts = [];
+      while (j < words.length && words[j].startsWith('-')) {
+        opts.push(words[j]);
+        const next = words[j + 1];
+        j += !words[j].includes('=') && next !== undefined && !next.startsWith('-') && !INSTALLS.has(next) && next !== 'rebuild' && next !== 'rb' ? 2 : 1;
+      }
+      if (j >= words.length) continue;
+      out.push({ cmd: words[j], words: [...opts, ...words.slice(j + 1)] });
+      break;
+    }
+  }
+  return out;
+}
+
+const code = (line) => line.replace(/(^|\s)#.*$/, '');
+const indent = (line) => line.match(/^ */)[0].length;
+const has = (words, flag) => words.some((w) => w === flag || w === `${flag}=true`);
+
+/** Install and rebuild problems of one line (any file). Returns { problems, installs: [{ lockOnly }] }. */
+function lineProblems(where, line) {
+  const problems = [];
+  const installs = [];
+  for (const { cmd, words } of npmCommands(code(line))) {
+    if (INSTALLS.has(cmd)) {
+      if (!has(words, '--ignore-scripts')) problems.push(`${where}: npm ${cmd} without --ignore-scripts`);
+      installs.push({ lockOnly: has(words, '--package-lock-only') });
+    } else if (cmd === 'rebuild' || cmd === 'rb') {
+      const names = words.filter((w) => !w.startsWith('-'));
+      if (!names.length) problems.push(`${where}: npm ${cmd} with no package name runs every package's script: name them`);
+      for (const n of names) {
+        if (!INSTALL_SCRIPTS_ALLOWED.includes(n)) problems.push(`${where}: npm ${cmd} ${n} — not in INSTALL_SCRIPTS_ALLOWED (scripts/package-guard.mjs)`);
+      }
+    }
+  }
+  return { problems, installs };
+}
+
+/** The block of lines under the line at `start` (more indented, blank lines kept). */
+function blockAfter(lines, start) {
+  const base = indent(lines[start]);
+  let end = start + 1;
+  while (end < lines.length && (!lines[end].trim() || indent(lines[end]) > base)) end++;
+  return { start, end };
+}
+
+/** The step (`- …` list item) holding line i, inside a job's lines. */
+function stepOf(lines, i, from, to) {
+  for (let s = i; s >= from; s--) {
+    const m = lines[s].match(/^(\s*)- /);
+    if (m && m[1].length <= indent(lines[i])) {
+      const ind = m[1].length;
+      let e = s + 1;
+      while (e < to && (!lines[e].trim() || indent(lines[e]) > ind)) e++;
+      return { start: s, end: e };
+    }
+  }
+  return { start: i, end: i + 1 };
+}
+
+const secretsIn = (lines, { start, end }) => lines.slice(start, end).some((l) => /\bsecrets\./.test(code(l)));
+
+/** @param {{ workflows: Record<string,string>, others: Record<string,string> }} files
+ *  workflows: .github/workflows/*.yml; others: Dockerfiles and shell scripts that may install. */
+export function check({ workflows, others }) {
+  const problems = [];
+  let signatures = false;
+
+  for (const [name, text] of Object.entries(others)) {
+    text.split(/\r?\n/).forEach((line, i) => problems.push(...lineProblems(`${name}:${i + 1}`, line).problems));
+  }
+
+  for (const [name, text] of Object.entries(workflows)) {
+    if (LEFT_OUT[name]) continue;
+    const lines = text.split(/\r?\n/);
+    if (name.endsWith('/build.yml') && lines.some((l) => /npm audit signatures/.test(code(l)))) signatures = true;
+    // the workflow's own env (top level)
+    const wfEnv = lines.findIndex((l) => /^env:\s*$/.test(l));
+    const wfSecrets = wfEnv >= 0 && secretsIn(lines, blockAfter(lines, wfEnv));
+    // jobs: the keys right under « jobs: »
+    const jobsAt = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+    if (jobsAt < 0) continue;
+    const jobStarts = [];
+    let jobIndent = -1;
+    for (let i = jobsAt + 1; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l.trim() || /^\s*#/.test(l)) continue;
+      if (indent(l) === 0) break;
+      if (jobIndent < 0) jobIndent = indent(l);
+      if (indent(l) === jobIndent && /^\s*[\w-]+:\s*$/.test(l)) jobStarts.push(i);
+    }
+    jobStarts.forEach((js, n) => {
+      const je = n + 1 < jobStarts.length ? jobStarts[n + 1] : lines.length;
+      const job = lines[js].trim().replace(/:$/, '');
+      let runsPackages = false;
+      const installSteps = [];
+      for (let i = js + 1; i < je; i++) {
+        const { problems: p, installs } = lineProblems(`${name}:${i + 1}`, lines[i]);
+        problems.push(...p);
+        if (installs.some((x) => !x.lockOnly)) { runsPackages = true; installSteps.push({ at: i, ...stepOf(lines, i, js + 1, je) }); }
+      }
+      if (!runsPackages) return;
+      if (wfSecrets) problems.push(`${name} (${job}): the workflow's env reads secrets: an install step would see them`);
+      const jobEnv = lines.slice(js + 1, je).findIndex((l) => indent(l) === jobIndent + 2 && /^\s*env:\s*$/.test(l));
+      if (jobEnv >= 0 && secretsIn(lines, blockAfter(lines, js + 1 + jobEnv))) problems.push(`${name} (${job}): the job's env reads secrets: its install step would see them`);
+      for (const s of installSteps) if (secretsIn(lines, s)) problems.push(`${name}:${s.at + 1} (${job}): the install step reads secrets`);
+      // every checkout of the job keeps no key in .git/config
+      for (let i = js + 1; i < je; i++) {
+        if (!/^\s*(- )?uses:\s*actions\/checkout@/.test(code(lines[i]))) continue;
+        const step = stepOf(lines, i, js + 1, je);
+        const kept = lines.slice(step.start, step.end).some((l) => /^\s*persist-credentials:\s*false\s*$/.test(code(l)));
+        if (!kept) problems.push(`${name}:${i + 1} (${job}): checkout keeps GitHub's key in .git/config: add « with: persist-credentials: false »`);
+      }
+    });
+  }
+  if (!signatures) problems.push('.github/workflows/build.yml: no « npm audit signatures » step (the registry signatures of the installed packages)');
+  return problems;
+}
+
+/** The repository's own files, as `check` reads them. */
+export function readRepo(root) {
+  const wfDir = join(root, '.github', 'workflows');
+  const workflows = {};
+  for (const f of readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f))) workflows[`.github/workflows/${f}`] = readFileSync(join(wfDir, f), 'utf8');
+  const others = {};
+  const files = execFileSync('git', ['ls-files', '--', '*Dockerfile*', '*.sh', 'package.json', '*/package.json'], { cwd: root, encoding: 'utf8' })
+    .split('\n').filter((f) => f && !f.startsWith('mobile/') && !f.includes('node_modules/'));
+  for (const f of files) {
+    const text = readFileSync(join(root, f), 'utf8');
+    // package.json: only its « scripts » (an npm script that installs is an install too)
+    others[f] = f.endsWith('package.json') ? Object.values(JSON.parse(text).scripts ?? {}).join('\n') : text;
+  }
+  return { workflows, others };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const files = readRepo(root);
+  const problems = check(files);
+  for (const p of problems) console.log(`✗ ${p}`);
+  if (problems.length) { console.log(`\n✗ install scripts and secrets: ${problems.length} problem(s)`); process.exit(1); }
+  console.log(`✓ installs run no script but ${INSTALL_SCRIPTS_ALLOWED.join(', ')} and see no secret: ` +
+    `${Object.keys(files.workflows).length - Object.keys(LEFT_OUT).length} workflows, ${Object.keys(files.others).length} other files` +
+    ` (left out: ${Object.keys(LEFT_OUT).join(', ')})`);
+}
