@@ -104,6 +104,23 @@ ok(check({ ...good(), workflows: { [B]: wf(CO + INSTALL + SIG).replace(/\n/g, '\
   ok(p.length === 0, 'a job with no install keeps its checkout as it is', p);
 }
 
+{
+  const p = run((f) => { f.workflows[B] = wf(CO + '      - run: npm ci --ignore-scripts --no-ignore-scripts\n' + SIG); });
+  ok(has(p, 'npm ci without --ignore-scripts'), 'a later --no-ignore-scripts turns it off: stopped', p);
+}
+{
+  const p = run((f) => { f.others['scripts/s.sh'] = 'sh -c "npm ci"\n'; f.others['d.Dockerfile'] = 'RUN ["npm", "ci"]\n'; });
+  ok(has(p, 'scripts/s.sh:1') && has(p, 'd.Dockerfile:1'), 'npm inside quotes or a JSON RUN is read', p);
+}
+{
+  const p = run((f) => { f.workflows[B] = wf(CO + '      - env:\n          T: ${{ toJSON(secrets) }}\n        run: npm ci --ignore-scripts\n      - env:\n          G: ${{ github.token }}\n        run: npm cit --ignore-scripts\n' + SIG); });
+  ok(p.filter((x) => x.includes('the install step reads secrets')).length === 2, 'toJSON(secrets) and github.token count as secrets', p);
+}
+{
+  const p = run((f) => { f.workflows[B] = wf(CO + INSTALL + SIG).replace('  a:\n', '  a: # a note\n').replace('    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    env: { K: ${{ secrets.X }} }\n'); });
+  ok(has(p, "the job's env reads secrets"), 'a job key with a comment and an inline env are read', p);
+}
+
 console.log('→ the repository');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = check(readRepo(root));

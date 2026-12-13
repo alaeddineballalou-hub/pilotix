@@ -21,7 +21,8 @@ import { INSTALL_SCRIPTS_ALLOWED } from './package-guard.mjs';
 // the owner, as P1-02b's .npmrc for mobile/ (CLAUDE.md, RUNNER §6.2).
 export const LEFT_OUT = { '.github/workflows/mobile.yml': 'a push changing it publishes the phone app (owner first)' };
 
-const INSTALLS = new Set(['ci', 'install', 'i', 'add', 'update', 'up', 'upgrade', 'isntall', 'clean-install', 'ic', 'install-clean', 'isntall-clean']);
+const INSTALLS = new Set(['ci', 'install', 'i', 'add', 'update', 'up', 'upgrade', 'isntall', 'clean-install', 'ic', 'install-clean', 'isntall-clean',
+  'install-test', 'it', 'install-ci-test', 'cit', 'clean-install-test', 'sit', 'dedupe', 'ddp', 'link', 'ln']);
 
 /** The npm commands of one line: [{ cmd, words (after the command) }]. Words read one by one (no regex backtracking). */
 export function npmCommands(line) {
@@ -31,7 +32,8 @@ export function npmCommands(line) {
   const subs = [];
   const flat = line.replace(/\$\(([^()]*)\)/g, (_, inner) => { subs.push(inner); return 'SUBST'; });
   for (const part of [...flat.split(/[;&|(){}]+/), ...subs]) {
-    const words = part.split(/\s+/).filter(Boolean);
+    // quotes and JSON brackets off (`sh -c "npm ci"`, Dockerfile `RUN ["npm", "ci"]`)
+    const words = part.split(/[\s,]+/).map((w) => w.replace(/^["'\[]+|["'\]]+$/g, '')).filter(Boolean);
     for (let i = 0; i < words.length; i++) {
       if (words[i] !== 'npm') continue;
       let j = i + 1;
@@ -51,7 +53,15 @@ export function npmCommands(line) {
 
 const code = (line) => line.replace(/(^|\s)#.*$/, '');
 const indent = (line) => line.match(/^ */)[0].length;
-const has = (words, flag) => words.some((w) => w === flag || w === `${flag}=true`);
+// the last word that sets the flag wins, as npm reads it (`--ignore-scripts=false --ignore-scripts` = on)
+const has = (words, flag) => {
+  let on = false;
+  for (const w of words) {
+    if (w === flag || w === `${flag}=true`) on = true;
+    else if (w === `${flag}=false` || w === `--no-${flag.slice(2)}`) on = false;
+  }
+  return on;
+};
 
 /** Install and rebuild problems of one line (any file). Returns { problems, installs: [{ lockOnly }] }. */
 function lineProblems(where, line) {
@@ -94,7 +104,9 @@ function stepOf(lines, i, from, to) {
   return { start: i, end: i + 1 };
 }
 
-const secretsIn = (lines, { start, end }) => lines.slice(start, end).some((l) => /\bsecrets\./.test(code(l)));
+// secrets.X, secrets['X'], toJSON(secrets), github.token (the GitHub key itself)
+const SECRET = /\bsecrets\s*[.[)]|\bgithub\.token\b/;
+const secretsIn = (lines, { start, end }) => lines.slice(start, end).some((l) => SECRET.test(code(l)));
 
 /** @param {{ workflows: Record<string,string>, others: Record<string,string> }} files
  *  workflows: .github/workflows/*.yml; others: Dockerfiles and shell scripts that may install. */
@@ -111,7 +123,7 @@ export function check({ workflows, others }) {
     const lines = text.split(/\r?\n/);
     if (name.endsWith('/build.yml') && lines.some((l) => /npm audit signatures/.test(code(l)))) signatures = true;
     // the workflow's own env (top level)
-    const wfEnv = lines.findIndex((l) => /^env:\s*$/.test(l));
+    const wfEnv = lines.findIndex((l) => /^env:/.test(code(l)));
     const wfSecrets = wfEnv >= 0 && secretsIn(lines, blockAfter(lines, wfEnv));
     // jobs: the keys right under « jobs: »
     const jobsAt = lines.findIndex((l) => /^jobs:\s*$/.test(l));
@@ -123,7 +135,7 @@ export function check({ workflows, others }) {
       if (!l.trim() || /^\s*#/.test(l)) continue;
       if (indent(l) === 0) break;
       if (jobIndent < 0) jobIndent = indent(l);
-      if (indent(l) === jobIndent && /^\s*[\w-]+:\s*$/.test(l)) jobStarts.push(i);
+      if (indent(l) === jobIndent && /^\s*[\w-]+:\s*$/.test(code(l))) jobStarts.push(i);
     }
     jobStarts.forEach((js, n) => {
       const je = n + 1 < jobStarts.length ? jobStarts[n + 1] : lines.length;
@@ -137,7 +149,7 @@ export function check({ workflows, others }) {
       }
       if (!runsPackages) return;
       if (wfSecrets) problems.push(`${name} (${job}): the workflow's env reads secrets: an install step would see them`);
-      const jobEnv = lines.slice(js + 1, je).findIndex((l) => indent(l) === jobIndent + 2 && /^\s*env:\s*$/.test(l));
+      const jobEnv = lines.slice(js + 1, je).findIndex((l) => indent(l) === jobIndent + 2 && /^\s*env:/.test(code(l)));
       if (jobEnv >= 0 && secretsIn(lines, blockAfter(lines, js + 1 + jobEnv))) problems.push(`${name} (${job}): the job's env reads secrets: its install step would see them`);
       for (const s of installSteps) if (secretsIn(lines, s)) problems.push(`${name}:${s.at + 1} (${job}): the install step reads secrets`);
       // every checkout of the job keeps no key in .git/config
