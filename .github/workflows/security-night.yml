@@ -1,0 +1,87 @@
+# Security exam, the night run (ledger P1-03d, fixes 1 and 7 of P1-03; docs/security-exam.md). Once a night, on a test
+# copy made here with the synthetic demo shop (seed:demo) and the real deploy/Caddyfile in front of it. Never the real
+# site (that is P1-03e), never the production database, no secret: the settings below are made up for this copy.
+# Points that Pilotix CI already tests are read from its latest runs on main (the scoreboard), never tested again.
+# Red: the run fails and its report (artifact « security-exam-night ») says which point. Rollback: delete this file.
+name: Security exam (night)
+
+on:
+  schedule:
+    - cron: '30 2 * * *' # 03:30 Algiers, after the night's deploy window
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read # the scoreboard reads build.yml's runs on main
+
+concurrency:
+  group: security-night
+  cancel-in-progress: false
+
+jobs:
+  exam:
+    name: Security exam (night, local test copy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: pilotix
+          POSTGRES_USER: pilotix
+          POSTGRES_PASSWORD: pilotix_night
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U pilotix" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgres://pilotix:pilotix_night@localhost:5432/pilotix
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: night-exam-only-0123456789abcdefghijklmnopqrstuv
+      DATA_KEY: bmlnaHQtZXhhbS1vbmx5LWRhdGEta2V5LTAxMjM0NTY=
+      PUBLIC_URL: http://localhost:8080
+      CORS_ORIGINS: http://localhost:5173
+      TRUST_PROXY: loopback
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # no GitHub key in .git/config while package code runs (P1-02c)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # no package script runs; only the allowed ones run again, and no key is on the runner (ledger P1-02c)
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
+      - name: The night exam's own test (each thing it guards, answered badly by a made-up copy, is red)
+        run: node --experimental-strip-types scripts/security-night-test.mjs
+      - run: npm run build -w @pilotix/shared && npm run build -w @pilotix/core && npm run build -w @pilotix/server
+      # the web app as the server's box builds it, without source maps (none to hand out)
+      - run: WEB_PRIVATE_MAPS=0 npm run build:server -w @pilotix/web
+      - run: npm run migrate -w @pilotix/server
+      - run: npm run seed:demo -w @pilotix/server
+      - name: Start the test copy (server, then the real Caddyfile in front)
+        run: |
+          node apps/server/dist/main.js > server.log 2>&1 &
+          for i in $(seq 1 40); do curl -fs http://localhost:3000/api/health >/dev/null && break; sleep 1; done
+          node --experimental-strip-types scripts/security-night.mjs --make-caddy "$RUNNER_TEMP/night"
+          docker run -d --name nightcaddy --network host -e DOMAIN=example.com \
+            -v "$RUNNER_TEMP/night/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$PWD/apps/web/dist:/srv:ro" \
+            caddy:2-alpine caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+          for i in $(seq 1 30); do curl -fs -o /dev/null http://localhost:8080/ && break; sleep 1; done
+      - name: The exam (night checks on the test copy + the scoreboard of Pilotix CI)
+        env:
+          BASE: http://localhost:8080
+          GH_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types scripts/security-night.mjs --scoreboard github --out security-exam-night.json
+      - name: What the copy said (when red)
+        if: failure()
+        run: |
+          tail -60 server.log || true
+          docker logs nightcaddy 2>&1 | tail -40 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-exam-night
+          path: security-exam-night.json
+          if-no-files-found: ignore
+          retention-days: 30

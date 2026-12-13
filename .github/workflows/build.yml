@@ -213,6 +213,11 @@ jobs:
       - name: Quick checks (raw HTML, security headers, files never served)
         if: steps.scope.outputs.run == 'true'
         run: node --experimental-strip-types scripts/security-quick.mjs
+      # the night exam's own test (ledger P1-03d): a made-up copy answering badly in each way is red; the exam itself
+      # runs once a night on a local test copy (.github/workflows/security-night.yml)
+      - name: The night exam's own test (each thing it guards, answered badly by a made-up copy, is red)
+        if: steps.scope.outputs.run == 'true'
+        run: node --experimental-strip-types scripts/security-night-test.mjs
 
   # every package or version package-lock.json gains since the base (the branch's base for a pull request, the previous
   # main for a push) checked on npm: exact name exists, version ≥ 7 days (security fixes waived), new package ≥ 30 days

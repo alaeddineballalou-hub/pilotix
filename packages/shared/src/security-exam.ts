@@ -10,7 +10,7 @@
 // pinned by its own test.
 
 /** The part of P1-03 (or the earlier task) that builds the check of a point. */
-export type ExamPart = 'P1-02a' | 'P1-02b' | 'P1-02c' | 'P1-03a' | 'P1-03b' | 'P1-03c' | 'P1-03d' | 'P1-03e' | 'phase1';
+export type ExamPart = 'P1-02a' | 'P1-02b' | 'P1-02c' | 'P1-03a' | 'P1-03b' | 'P1-03c' | 'P1-03d' | 'P1-03d2' | 'P1-03e' | 'phase1';
 
 export interface ExamPoint {
   /** what the point is about, in a few words */
@@ -107,25 +107,25 @@ export const EXAM_POINTS = {
     subject: 'Login lockout',
     check: 'Wrong passwords are counted per account and address; above the limit the login is refused for 15 minutes, on every copy of the server (Redis).',
     expected: 'refused after the limit, counted again after an update',
-    where: ['apps/server/src/limits.ts'],
+    where: ['apps/server/src/limits.ts', 'scripts/ratelimit-test.mjs', 'scripts/robot-test.mjs'],
     part: 'P1-03d',
-    built: false,
+    built: true,
   },
   'password-storage': {
     subject: 'Password storage',
     check: 'Passwords are kept as bcrypt hashes, never readable.',
     expected: 'bcrypt, cost 12',
-    where: ['packages/core/src/modules/users.ts'],
+    where: ['packages/core/src/modules/users.ts', 'scripts/security-night.mjs'],
     part: 'P1-03d',
-    built: false,
+    built: true,
   },
   'keys-server-only': {
     subject: 'Keys only on the server',
     check: 'No secret reaches the web site, the Chrome extension or the phone app; a downloaded copy carries only the trap alarm’s fake keys.',
     expected: 'no key shape in the built files',
-    where: ['packages/shared/src/trap.ts', 'scripts/trap-test.mjs'],
+    where: ['packages/shared/src/trap.ts', 'scripts/trap-test.mjs', 'scripts/security-night.mjs'],
     part: 'P1-03d',
-    built: false,
+    built: true,
   },
   'shop-isolation': {
     subject: 'Each shop sees only its own rows',
@@ -155,25 +155,25 @@ export const EXAM_POINTS = {
     subject: 'Admin doors',
     check: 'The platform’s doors need a staff session with its second step; the administrator-only shop actions are refused to other roles.',
     expected: 'refused without a staff session; matrix unchanged',
-    where: ['apps/server/src/platform.ts', 'docs/access-matrix.md'],
+    where: ['apps/server/src/platform.ts', 'docs/access-matrix.md', 'scripts/security-night.mjs'],
     part: 'P1-03d',
-    built: false,
+    built: true,
   },
   'env-vars': {
     subject: 'Environment variables',
     check: 'In production the server refuses to start with a missing, short or example secret.',
     expected: 'start refused',
-    where: ['apps/server/src/config.ts'],
+    where: ['apps/server/src/config.ts', 'scripts/security-night.mjs'],
     part: 'P1-03d',
-    built: false,
+    built: true,
   },
   cors: {
     subject: 'Allowed domains (CORS)',
     check: 'Only the configured addresses may call the API from a browser with a login.',
     expected: 'another origin gets no Access-Control-Allow-Origin',
-    where: ['apps/server/src/main.ts', 'apps/server/src/config.ts'],
+    where: ['apps/server/src/main.ts', 'apps/server/src/config.ts', 'scripts/security-night.mjs'],
     part: 'P1-03d',
-    built: false,
+    built: true,
   },
   'header-csp': {
     subject: 'Security header: Content-Security-Policy',
@@ -211,9 +211,9 @@ export const EXAM_POINTS = {
     subject: 'Forged forms (CSRF)',
     check: 'A login travels in the Authorization header, never in a cookie the browser sends by itself, so another site cannot act in a person’s name.',
     expected: 'no action accepted on a cookie alone',
-    where: ['apps/server/src/api.ts'],
+    where: ['apps/server/src/api.ts', 'scripts/security-night.mjs'],
     part: 'P1-03d',
-    built: false,
+    built: true,
   },
   'upload-type-size': {
     subject: 'Upload type and size',
@@ -227,16 +227,16 @@ export const EXAM_POINTS = {
     subject: 'Debug off',
     check: 'An error answers a short message, never a stack trace or the server’s files.',
     expected: 'no stack trace in an answer',
-    where: ['apps/server/src/main.ts'],
+    where: ['apps/server/src/main.ts', 'scripts/security-night.mjs'],
     part: 'P1-03d',
-    built: false,
+    built: true,
   },
   'server-prices': {
     subject: 'Prices checked on the server',
     check: 'A landing page order’s total is computed by the server from the product and the delivery grid; a price sent by the browser is not used.',
     expected: 'the server’s total',
     where: ['apps/server/src/api.ts'],
-    part: 'P1-03d',
+    part: 'P1-03d2',
     built: false,
   },
   'packages-guard': {
@@ -322,6 +322,81 @@ export const EXAM_POINTS = {
 } as const satisfies Record<string, ExamPoint>;
 
 export type ExamPointId = keyof typeof EXAM_POINTS;
+
+/**
+ * The night exam (ledger P1-03d, fixes 1 and 7 of P1-03): run once a night by `scripts/security-night.mjs`
+ * (workflow « Security exam (night) », `.github/workflows/security-night.yml`) on a local test copy with the synthetic
+ * demo shop, the real `deploy/Caddyfile` in front of it. Never on pilotix.online (that is P1-03e), never a real key.
+ */
+export const EXAM_NIGHT_CHECKS = {
+  headers: {
+    what: 'A page through Caddy carries EXAM_HEADERS with their exact values and a Content-Security-Policy with EXAM_CSP_REQUIRED and no script source of EXAM_CSP_SCRIPT_REFUSED.',
+    points: ['https', 'header-csp', 'header-nosniff', 'header-frame', 'header-referrer'],
+  },
+  'hidden-files': {
+    what: 'Through Caddy, EXAM_HIDDEN_FILES and a source map answer « not found » (never the app page, never the file).',
+    points: ['hidden-env', 'hidden-git', 'hidden-backup', 'hidden-sourcemaps'],
+  },
+  cors: {
+    what: 'A preflight from another site gets no Access-Control-Allow-Origin; one from an allowed address gets it (the check is not empty).',
+    points: ['cors'],
+  },
+  csrf: {
+    what: 'A shop action sent with the login in a cookie only is refused (401); the same login in the Authorization header works.',
+    points: ['csrf'],
+  },
+  'admin-doors': {
+    what: "The platform's actions are refused without a session and with a shop administrator's session (401 / 403).",
+    points: ['admin-doors'],
+  },
+  'debug-off': {
+    what: 'A broken request body, an unknown action and a wrong login answer a short message: no stack trace, no file of the server.',
+    points: ['debug-off'],
+  },
+  'env-vars': {
+    what: 'The built server, started in production with a missing, short or example JWT_SECRET or no DATABASE_URL, stops before it listens.',
+    points: ['env-vars'],
+  },
+  'password-storage': {
+    what: "Every password_hash of the test copy's database is a bcrypt hash of cost 12 or more.",
+    points: ['password-storage'],
+  },
+  'keys-server-only': {
+    what: "The built web app (apps/web/dist) carries no key shape of secret-scan.ts › SECRET_SHAPES (built one-line files read in pieces).",
+    points: ['keys-server-only'],
+  },
+} as const satisfies Record<string, { what: string; points: readonly ExamPointId[] }>;
+
+/** A result read from Pilotix CI (`.github/workflows/build.yml` on main): a job, or one step of it. */
+export interface ExamScore {
+  /** the job's name, as build.yml writes it */
+  job: string;
+  /** one step's name, as build.yml writes it (no step: the whole job) */
+  step?: string;
+}
+
+/**
+ * The scoreboard (fix 7 of P1-03): points that Phase 1's own tests already check are never tested again at night. The
+ * night exam reads their latest result on main (the newest run of build.yml where every listed job / step ran: a
+ * skipped step, as the quick checks on a docs-only change, counts for nothing). A renamed job or step fails the night
+ * exam's own test (`scripts/security-night-test.mjs`): change it here in the same commit.
+ */
+export const EXAM_SCOREBOARD = {
+  'login-lockout': [
+    { job: 'Server (PostgreSQL 16 + end-to-end test)', step: "Landing pages' rate limits shared by every server copy in Redis, kept across a restart (S-04a)" },
+    { job: 'Server (PostgreSQL 16 + end-to-end test)', step: "End-to-end test of Cloudflare's robot check after a few wrong passwords (a second server on port 3040)" },
+  ],
+  'text-not-script': [{ job: 'Security exam (quick checks)', step: 'Quick checks (raw HTML, security headers, files never served)' }],
+  'upload-type-size': [{ job: 'Core rules (tests on PostgreSQL in-process)' }],
+  doors: [{ job: 'Core rules (tests on PostgreSQL in-process)' }],
+  'packages-guard': [{ job: 'Package guard (new packages and versions)', step: "The guard's own test (a made-up registry)" }],
+  'packages-age': [{ job: 'Package guard (new packages and versions)', step: 'Release age (7 days) in step' }],
+  'packages-scripts': [{ job: 'Package guard (new packages and versions)', step: 'Install scripts and secrets' }],
+  'git-history': [
+    { job: 'Secret scan (no key in the code)', step: "The scan's own test (planted fake keys fail it)" },
+    { job: 'Secret scan (no key in the code)', step: 'No key in the files or the new commits' },
+  ],
+} as const satisfies Partial<Record<ExamPointId, readonly ExamScore[]>>;
 
 /** What stands in front of a door, and the exam point that covers it. */
 export const DOOR_GUARDS = {

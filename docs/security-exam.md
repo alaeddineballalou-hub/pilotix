@@ -8,7 +8,8 @@ The 27 points of the checklist video as automatic checks, a plain system with no
 | P1-03a | A change that carries a real key is refused by the build; the whole Git history scanned once | done |
 | P1-03b | The exam's list in one place (`packages/shared`): each point, its expected value, where it is checked; the list of doors read from the code (routes, uploads, `docs/access-matrix.md`): a new door without its check fails the build | done |
 | P1-03c | 3 quick checks on each build (seconds; none for a docs-only change) | done |
-| P1-03d | The full exam once a night on a local test copy with synthetic data (scheduled workflow); reads Phase 1's own test results like a scoreboard instead of repeating them | todo |
+| P1-03d | The full exam once a night on a local test copy with synthetic data (scheduled workflow); reads Phase 1's own test results like a scoreboard instead of repeating them | done |
+| P1-03d2 | « Prices checked on the server »: a landing order sent with a forged price or total is saved at the server's price (split from P1-03d) | todo |
 | P1-03e | About 20 read-only GET checks a night on pilotix.online (security headers; `/.env`, `/.git/config`, `/backup.sql`, source maps answer « not found »), marked by a header; never a login, never a form | todo |
 | P1-03f | The score in Doctor (« N known checks passed — not a guarantee »); an alert (P0-07) only when a point stays red 2 nights in a row or turns red on the real site | todo |
 
@@ -100,6 +101,52 @@ reads them yet).
 
 Rollback of P1-03c: drop the job « Security exam (quick checks) » of `.github/workflows/build.yml` (the two scripts and
 the lists in `security-exam.ts` change nothing else; « text-not-script » back to `built: false`).
+
+## P1-03d — the night exam
+
+- **Once a night** (workflow « Security exam (night) », `.github/workflows/security-night.yml`, 03:30 Algiers, and a
+  manual run): a test copy made on the runner — PostgreSQL and Redis of its own, the synthetic demo shop (`seed:demo`),
+  settings made up for it (no secret, never the production database), the web app built without source maps — with
+  the **real** `deploy/Caddyfile` in front of it (`scripts/security-night.mjs --make-caddy`: only the site line and the
+  server's address change). Never the real site (P1-03e does its read-only checks there).
+- **Night checks** (`EXAM_NIGHT_CHECKS` in `packages/shared/src/security-exam.ts`, run by `scripts/security-night.mjs`):
+  - **headers**: `/` and `/orders` through Caddy carry `EXAM_HEADERS` with their exact values and a CSP with
+    `EXAM_CSP_REQUIRED` and no refused script source;
+  - **hidden-files**: `/.env`, `/.git/config`, `/backup.sql` and source maps answer « not found » (never the app page);
+  - **cors**: a preflight and a call from another site get no `Access-Control-Allow-Origin`; the allowed address gets
+    it (so the check is not empty);
+  - **csrf**: a shop action with the demo administrator's login in a cookie only is refused (401); the same login in
+    the Authorization header works;
+  - **admin-doors**: the platform's doors refuse no session and a shop administrator's session (401 / 403);
+  - **debug-off**: a broken body, an unknown action, a wrong body and a wrong login answer no stack trace or server file;
+  - **env-vars**: the built server started in production with a short, example or missing `JWT_SECRET`, or no
+    `DATABASE_URL`, stops before it listens and names the setting;
+  - **password-storage**: every `password_hash` of the copy's database (every schema) is bcrypt of cost 12 or more
+    (counts only, never a hash printed);
+  - **keys-server-only**: the built web app (`apps/web/dist`) carries no key shape of `SECRET_SHAPES` (one-line bundles
+    read in pieces).
+- **The scoreboard** (fix 7: never tested twice; `EXAM_SCOREBOARD`): login lockout (the Redis counters' and the robot
+  check's end-to-end tests), raw HTML (quick checks), doors and uploads (core tests), packages ×3 (package guard), Git
+  history (secret scan) are read from Pilotix CI on main: the newest run of `build.yml` where each listed job or step
+  ran (a step skipped on a docs-only change reads an older run; never run = « unknown », red).
+- **The report**: artifact « security-exam-night » (`security-exam-night.json`, 30 days): each point `pass` / `fail` /
+  `unknown` / `later` (its part not built yet), and « N of 27 known checks passed — not a guarantee » (P1-03f shows it
+  in Doctor). Any red point fails the run.
+- **Its own test** (`scripts/security-night-test.mjs`, in the job « Security exam (quick checks) » and first in the
+  night run): every night check and scoreboard line names a real point, every job and step it reads exists in
+  `build.yml`; **a removed or changed security header turns it red**; a made-up copy that answers well passes and each
+  way of answering badly (a header gone, `/.env` served, another site allowed, a cookie login, an open platform door, a
+  stack trace) turns only its own check red; weak hashes, a key in a built file and a server that starts with a bad
+  setting are red; the scoreboard never guesses.
+- Locally: `node --experimental-strip-types scripts/security-night-test.mjs`; the exam itself needs the copy (see the
+  workflow's steps).
+- Known limits: the copy is the demo shop, not a busy one; « prices checked on the server » is its own part (P1-03d2);
+  « each shop sees only its own rows » waits for Phase 1's own test. The first real run is the first night after the
+  push (this PC has no Docker or PostgreSQL: the live checks were proven on a made-up copy, the env-vars check on the
+  real built server).
+
+Rollback of P1-03d: delete `.github/workflows/security-night.yml` and the step « The night exam's own test » of
+`build.yml` (the script and the lists change nothing else; the points back to `built: false`).
 
 ## A key leaked
 
