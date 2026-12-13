@@ -74,6 +74,7 @@ try {
     'srcDoc=': 'export const F = (p: { t: string }) => <iframe srcDoc={p.t} />;\n',
     createContextualFragment: 'export const f = (t: string) => document.createRange().createContextualFragment(t);\n',
     eval: 'export const f = (t: string) => eval(t);\n',
+    'window.eval': 'export const f = (t: string) => window.eval(t);\n',
     'new Function': "export const f = (t: string) => new Function('x', t);\n",
   };
   for (const [label, text] of Object.entries(shapes)) plant('apps/web/src/pages/planted.tsx', text, checkRawHtml, /not reviewed: apps\/web\/src\/pages\/planted\.tsx:1 /, `raw-html: ${label} in a new file fails`);
@@ -99,6 +100,7 @@ try {
   edit(caddy, (s) => s.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' https: 'wasm-unsafe-eval'"), checkHeaders, /allows https: in script-src/, 'headers: CSP script-src https: (any site) fails');
   edit(caddy, (s) => s.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src * 'self' 'wasm-unsafe-eval'"), checkHeaders, /allows \* in script-src/, 'headers: CSP script-src * fails');
   edit(caddy, (s) => s.replace("; object-src 'none'", "; script-src-elem 'self' 'unsafe-inline'; object-src 'none'"), checkHeaders, /allows 'unsafe-inline' in script-src-elem/, "headers: CSP script-src-elem 'unsafe-inline' fails");
+  edit(caddy, (s) => s.replace("; object-src 'none'", "; SCRIPT-SRC-ELEM 'self' blob:; object-src 'none'"), checkHeaders, /allows blob: in script-src-elem/, 'headers: CSP script-src-elem blob: (any case) fails');
   edit(caddy, (s) => s.replace("; object-src 'none'", "; script-src-attr 'unsafe-inline'; object-src 'none'"), checkHeaders, /allows 'unsafe-inline' in script-src-attr/, "headers: CSP script-src-attr 'unsafe-inline' fails");
   edit(caddy, (s) => s.replace(/\t\theader Content-Security-Policy "[^"]*"\n/, ''), checkHeaders, /no Content-Security-Policy/, 'headers: CSP removed fails');
   edit(caddy, (s) => s.replace('(platform) {', '(site) {'), checkHeaders, /\(platform\).*not found/, "headers: the app's block renamed fails (never silently passes)");

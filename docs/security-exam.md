@@ -79,7 +79,7 @@ reads them yet).
   - **headers** (guards « https » and the 4 header points in the code; P1-03e still checks the real site): the app's
     block `(platform)` of `deploy/Caddyfile` carries `EXAM_HEADERS` with their exact values (no « -Header » line
     removing one), and its Content-Security-Policy has `EXAM_CSP_REQUIRED` (`object-src 'none'`,
-    `frame-ancestors 'none'`) and none of `EXAM_CSP_SCRIPT_REFUSED` (`'unsafe-inline'`, `'unsafe-eval'`, a bare `*`, `https:`, `http:`, `data:`) in
+    `frame-ancestors 'none'`) and none of `EXAM_CSP_SCRIPT_REFUSED` (`'unsafe-inline'`, `'unsafe-eval'`, a bare `*`, `https:`, `http:`, `data:`, `blob:`) in
     `script-src` (or `default-src` without it), `script-src-elem` or `script-src-attr` (`'wasm-unsafe-eval'` is
     allowed: it lets WebAssembly start, never a script written in a page).
   - **hidden-files** (guards the 4 « exposed files » points in the code; P1-03e still checks the real site): no file of
@@ -94,7 +94,7 @@ reads them yet).
   file put in `public/`, and each source map setting that would send maps to browsers fails its check.
 - Locally: `node --experimental-strip-types scripts/security-quick.mjs` (and `…-test.mjs`).
 - Known limits: regex reads, a guard against ordinary edits, not a deliberate disguise (a raw HTML write through another
-  name such as `el['innerHTML']` or `setHTMLUnsafe`, a header set by the server instead of Caddy, a site block that stops
+  name such as `el['innerHTML']`, `setHTMLUnsafe` or `(eval)(x)`, a header set by the server instead of Caddy, a site block that stops
   importing `(platform)`). The night exam (P1-03d) and the real site's checks (P1-03e) check
   the same points on a running copy.
 

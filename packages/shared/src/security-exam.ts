@@ -74,7 +74,7 @@ export const RAW_HTML_SHAPES = {
   'document-write': { re: /\b(?:document|doc)\??\.write(?:ln)?\s*\(/, label: 'document.write' },
   'src-doc': { re: /\bsrc[dD]oc\s*=/, label: 'srcdoc / srcDoc =' },
   fragment: { re: /createContextualFragment/, label: 'createContextualFragment' },
-  'code-from-text': { re: /(?<![.\w$])eval\s*\(|\bnew\s+Function\s*\(/, label: 'eval / new Function' },
+  'code-from-text': { re: /(?<![\w$.])(?:(?:window|globalThis|self)\.)?eval\s*\(|\bnew\s+Function\s*\(/, label: 'eval / new Function' },
 } as const;
 
 /**
@@ -95,8 +95,8 @@ export const EXAM_RAW_HTML: Record<string, { count: number; why: string }> = {
 /** What the app's Content-Security-Policy (deploy/Caddyfile) must say (points « header-csp » and « text-not-script »). */
 export const EXAM_CSP_REQUIRED = ["object-src 'none'", "frame-ancestors 'none'"] as const;
 /** What its script-src (and script-src-elem / script-src-attr) must never allow: a script written in a page, code made
- *  from text, or scripts from any site (a bare `*`, any https: or http: address, data:). */
-export const EXAM_CSP_SCRIPT_REFUSED = ["'unsafe-inline'", "'unsafe-eval'", '*', 'https:', 'http:', 'data:'] as const;
+ *  from text, or scripts from any site (a bare `*`, any https: or http: address, data:, blob:). */
+export const EXAM_CSP_SCRIPT_REFUSED = ["'unsafe-inline'", "'unsafe-eval'", '*', 'https:', 'http:', 'data:', 'blob:'] as const;
 
 /** Files of the site's own folder (apps/web/public, copied as they are) that must never be there: a settings, database,
  *  copy or source map file (the key files of `secret-scan.ts › isSecretFile` too). */

@@ -105,7 +105,7 @@ export function checkHeaders(root = ROOT) {
   const csp = valuesOf('Content-Security-Policy');
   if (!csp.length) problems.push('deploy/Caddyfile (platform): no Content-Security-Policy');
   for (const policy of csp) {
-    const directives = policy.split(';').map((d) => d.trim().split(/\s+/)).filter((d) => d[0]);
+    const directives = policy.split(';').map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map(([name, ...v]) => [name.toLowerCase(), ...v]);
     const has = (need) => directives.some((d) => d.join(' ') === need);
     for (const need of EXAM_CSP_REQUIRED) if (!has(need)) problems.push(`deploy/Caddyfile (platform): the Content-Security-Policy lacks « ${need} »`);
     // the directive that rules scripts (script-src, else default-src), and the finer ones that can loosen it
