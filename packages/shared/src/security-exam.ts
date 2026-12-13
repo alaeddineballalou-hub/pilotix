@@ -1,0 +1,430 @@
+// Security exam (ledger P1-03b, ROADMAP Phase 1 item 10): the exam's points and the server's doors, in one place.
+//
+// A plain list, no AI. Each point says what is checked, the value expected, where it is (or will be) checked and which
+// part of P1-03 builds that check. A change made on purpose updates its point here in the same commit (fix 3 of P1-03).
+//
+// The doors (fix 5): every HTTP route of the server (`apps/server/src/api.ts`, `mcp.ts`, `platform.ts`) with the guard
+// that stands in front of it. `core/src/test/securityexam.test.ts` reads the routes from the code: a new route missing
+// here, a route gone but still here, or a route made public (or no longer public) without this list saying so, fails
+// the build. The shop actions behind `POST /api/rpc/:name` are one door; each of them is in `docs/access-matrix.md`,
+// pinned by its own test.
+
+/** The part of P1-03 (or the earlier task) that builds the check of a point. */
+export type ExamPart = 'P1-02a' | 'P1-02b' | 'P1-02c' | 'P1-03a' | 'P1-03b' | 'P1-03c' | 'P1-03d' | 'P1-03e' | 'phase1';
+
+export interface ExamPoint {
+  /** what the point is about, in a few words */
+  subject: string;
+  /** what the check does */
+  check: string;
+  /** the value or the answer the check expects */
+  expected: string;
+  /** files that hold the rule or its check today (each must exist: the exam's test reads them) */
+  where: readonly string[];
+  /** the part that builds (or built) the automatic check */
+  part: ExamPart;
+  /** true once the automatic check exists and runs in the build or at night */
+  built: boolean;
+}
+
+/** The security headers every page of the app carries (deploy/Caddyfile, the app's own site block). */
+export const EXAM_HEADERS = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'DENY',
+} as const;
+
+/** Files that must never be served: each answers « not found » (P1-03e reads them on the real site, GET only). */
+export const EXAM_HIDDEN_FILES = ['/.env', '/.git/config', '/backup.sql'] as const;
+
+export const EXAM_POINTS = {
+  'login-lockout': {
+    subject: 'Login lockout',
+    check: 'Wrong passwords are counted per account and address; above the limit the login is refused for 15 minutes, on every copy of the server (Redis).',
+    expected: 'refused after the limit, counted again after an update',
+    where: ['apps/server/src/limits.ts'],
+    part: 'P1-03d',
+    built: false,
+  },
+  'password-storage': {
+    subject: 'Password storage',
+    check: 'Passwords are kept as bcrypt hashes, never readable.',
+    expected: 'bcrypt, cost 12',
+    where: ['packages/core/src/modules/users.ts'],
+    part: 'P1-03d',
+    built: false,
+  },
+  'keys-server-only': {
+    subject: 'Keys only on the server',
+    check: 'No secret reaches the web site, the Chrome extension or the phone app; a downloaded copy carries only the trap alarm’s fake keys.',
+    expected: 'no key shape in the built files',
+    where: ['packages/shared/src/trap.ts', 'scripts/trap-test.mjs'],
+    part: 'P1-03d',
+    built: false,
+  },
+  'shop-isolation': {
+    subject: 'Each shop sees only its own rows',
+    check: 'A session of shop A asking for an id of shop B is refused (row level security, every action that takes an id).',
+    expected: 'refused',
+    where: ['packages/core/src/accessmatrix.ts', 'docs/access-matrix.md'],
+    part: 'phase1',
+    built: false,
+  },
+  https: {
+    subject: 'HTTPS only',
+    check: 'Plain HTTP is sent to HTTPS and the browser is told to keep HTTPS (HSTS).',
+    expected: `Strict-Transport-Security: ${EXAM_HEADERS['Strict-Transport-Security']}`,
+    where: ['deploy/Caddyfile'],
+    part: 'P1-03e',
+    built: false,
+  },
+  'text-not-script': {
+    subject: 'User text shown as text',
+    check: 'Text typed by customers and staff is shown as text: no script of theirs runs (no raw HTML but the reviewed places).',
+    expected: 'no new raw HTML in the web app',
+    where: ['apps/web/src'],
+    part: 'P1-03c',
+    built: false,
+  },
+  'admin-doors': {
+    subject: 'Admin doors',
+    check: 'The platform’s doors need a staff session with its second step; the administrator-only shop actions are refused to other roles.',
+    expected: 'refused without a staff session; matrix unchanged',
+    where: ['apps/server/src/platform.ts', 'docs/access-matrix.md'],
+    part: 'P1-03d',
+    built: false,
+  },
+  'env-vars': {
+    subject: 'Environment variables',
+    check: 'In production the server refuses to start with a missing, short or example secret.',
+    expected: 'start refused',
+    where: ['apps/server/src/config.ts'],
+    part: 'P1-03d',
+    built: false,
+  },
+  cors: {
+    subject: 'Allowed domains (CORS)',
+    check: 'Only the configured addresses may call the API from a browser with a login.',
+    expected: 'another origin gets no Access-Control-Allow-Origin',
+    where: ['apps/server/src/main.ts', 'apps/server/src/config.ts'],
+    part: 'P1-03d',
+    built: false,
+  },
+  'header-csp': {
+    subject: 'Security header: Content-Security-Policy',
+    check: 'The app’s pages carry a Content-Security-Policy that refuses other sites’ scripts and framing.',
+    expected: "present, with object-src 'none' and frame-ancestors 'none'",
+    where: ['deploy/Caddyfile'],
+    part: 'P1-03e',
+    built: false,
+  },
+  'header-nosniff': {
+    subject: 'Security header: X-Content-Type-Options',
+    check: 'The browser never guesses a file’s type.',
+    expected: EXAM_HEADERS['X-Content-Type-Options'],
+    where: ['deploy/Caddyfile'],
+    part: 'P1-03e',
+    built: false,
+  },
+  'header-frame': {
+    subject: 'Security header: X-Frame-Options',
+    check: 'The app cannot be shown inside another site’s frame.',
+    expected: EXAM_HEADERS['X-Frame-Options'],
+    where: ['deploy/Caddyfile'],
+    part: 'P1-03e',
+    built: false,
+  },
+  'header-referrer': {
+    subject: 'Security header: Referrer-Policy',
+    check: 'Another site never receives the app’s full addresses.',
+    expected: EXAM_HEADERS['Referrer-Policy'],
+    where: ['deploy/Caddyfile'],
+    part: 'P1-03e',
+    built: false,
+  },
+  csrf: {
+    subject: 'Forged forms (CSRF)',
+    check: 'A login travels in the Authorization header, never in a cookie the browser sends by itself, so another site cannot act in a person’s name.',
+    expected: 'no action accepted on a cookie alone',
+    where: ['apps/server/src/api.ts'],
+    part: 'P1-03d',
+    built: false,
+  },
+  'upload-type-size': {
+    subject: 'Upload type and size',
+    check: 'Each door that takes a file has its list of types and its size limit (EXAM_UPLOADS); everything else keeps the server’s 5 MB.',
+    expected: 'the types and limits of apps/server/src/main.ts = EXAM_UPLOADS',
+    where: ['apps/server/src/main.ts', 'packages/shared/src/security-exam.ts'],
+    part: 'P1-03b',
+    built: true,
+  },
+  'debug-off': {
+    subject: 'Debug off',
+    check: 'An error answers a short message, never a stack trace or the server’s files.',
+    expected: 'no stack trace in an answer',
+    where: ['apps/server/src/main.ts'],
+    part: 'P1-03d',
+    built: false,
+  },
+  'server-prices': {
+    subject: 'Prices checked on the server',
+    check: 'A landing page order’s total is computed by the server from the product and the delivery grid; a price sent by the browser is not used.',
+    expected: 'the server’s total',
+    where: ['apps/server/src/api.ts'],
+    part: 'P1-03d',
+    built: false,
+  },
+  'packages-guard': {
+    subject: 'Packages: checked before they come in',
+    check: 'A new or upgraded package is checked (name, age, downloads, install script) by the build.',
+    expected: 'a doubtful package fails the build',
+    where: ['scripts/package-guard.mjs'],
+    part: 'P1-02a',
+    built: true,
+  },
+  'packages-age': {
+    subject: 'Packages: no version younger than 7 days',
+    check: '.npmrc, the workflows and Dependabot keep the same 7 days.',
+    expected: '7 days',
+    where: ['scripts/release-age-check.mjs', '.npmrc'],
+    part: 'P1-02b',
+    built: true,
+  },
+  'packages-scripts': {
+    subject: 'Packages: installs run no script and see no secret',
+    check: 'Every install gives --ignore-scripts, then only the allowed rebuilds; no secret in an install step.',
+    expected: 'only the allowed packages rebuild',
+    where: ['scripts/install-scripts-check.mjs'],
+    part: 'P1-02c',
+    built: true,
+  },
+  'hidden-env': {
+    subject: 'Exposed files: /.env',
+    check: 'The server’s settings file is never served.',
+    expected: 'not found',
+    where: ['deploy/Caddyfile'],
+    part: 'P1-03e',
+    built: false,
+  },
+  'hidden-git': {
+    subject: 'Exposed files: /.git/config',
+    check: 'The Git folder is never served.',
+    expected: 'not found',
+    where: ['deploy/Caddyfile'],
+    part: 'P1-03e',
+    built: false,
+  },
+  'hidden-backup': {
+    subject: 'Exposed files: /backup.sql',
+    check: 'No database copy is served.',
+    expected: 'not found',
+    where: ['deploy/Caddyfile'],
+    part: 'P1-03e',
+    built: false,
+  },
+  'hidden-sourcemaps': {
+    subject: 'Exposed files: source maps',
+    check: 'The site’s source maps stay on the server (read by the Doctor only), never served.',
+    expected: 'not found',
+    where: ['apps/server/src/sourcemaps.ts', 'deploy/Caddyfile'],
+    part: 'P1-03e',
+    built: false,
+  },
+  'git-history': {
+    subject: 'Git history',
+    check: 'A change that carries a real key fails the build; the whole history was scanned once.',
+    expected: 'no key',
+    where: ['packages/shared/src/secret-scan.ts', 'scripts/secret-scan.mjs', 'scripts/secret-scan-test.mjs'],
+    part: 'P1-03a',
+    built: true,
+  },
+  'key-replacement': {
+    subject: 'Key replacement steps',
+    check: 'The steps to replace a leaked key are written for the owner.',
+    expected: 'written',
+    where: ['docs/security-exam.md'],
+    part: 'P1-03a',
+    built: true,
+  },
+  doors: {
+    subject: 'Every door has its check',
+    check: 'Every route of the server is in EXAM_DOORS with its guard; a new, removed or newly public route without this list fails the build.',
+    expected: 'the routes in the code = the list',
+    where: ['packages/shared/src/security-exam.ts', 'packages/core/src/test/securityexam.test.ts'],
+    part: 'P1-03b',
+    built: true,
+  },
+} as const satisfies Record<string, ExamPoint>;
+
+export type ExamPointId = keyof typeof EXAM_POINTS;
+
+/** What stands in front of a door, and the exam point that covers it. */
+export const DOOR_GUARDS = {
+  /** a shop login (`AuthGuard`); then the action's roles and rights (`docs/access-matrix.md`) */
+  session: { public: false, point: 'shop-isolation', what: 'a shop session, then its roles and rights' },
+  /** a platform staff session (`PlatformGuard`, second step at login) */
+  platform: { public: false, point: 'admin-doors', what: 'a platform staff session' },
+  /** login, sign-up, reset and their codes: failures counted (`limits.ts`), 64 KB body */
+  login: { public: true, point: 'login-lockout', what: 'failures counted and limited per address and account' },
+  /** a public page or file that only reads: `DOOR_RATE_LIMITS.page` / `.picture` per address */
+  page: { public: true, point: 'doors', what: 'reads only; rate limit per address' },
+  /** a landing page's or website's form: `LANDING_RATE_LIMITS` per address (and per phone for an order), 64 KB body */
+  form: { public: true, point: 'server-prices', what: 'rate limit per address (and phone); the server computes the price' },
+  /** a webhook: `DOOR_RATE_LIMITS.webhook` per key and sender, 1 MB body; the sender's key or signature checked in it */
+  webhook: { public: true, point: 'doors', what: "the sender's key or signature; rate limit per key and sender" },
+  /** a long random code or a signed ticket in the address or the body, made by Pilotix for one use or one person */
+  token: { public: true, point: 'doors', what: 'a random code or signed ticket made by Pilotix' },
+  /** the AI assistants' link (OAuth 2: its own bearer token, read in `mcp.ts`), 256 KB body */
+  mcp: { public: true, point: 'doors', what: "the assistant's own OAuth token" },
+  /** a file sent as it is: its type list and size limit in `EXAM_UPLOADS` */
+  upload: { public: true, point: 'upload-type-size', what: 'its types and size limit (EXAM_UPLOADS)' },
+} as const satisfies Record<string, { public: boolean; point: ExamPointId; what: string }>;
+
+export type DoorGuard = keyof typeof DOOR_GUARDS;
+
+/**
+ * Every route of the server, `<METHOD> <first path>` as written on the route (one route can answer on two paths, e.g.
+ * `lp/:slug` and `s/:shop/lp/:slug`: the second one is listed in `paths` when there is one), and its guard.
+ */
+export const EXAM_DOORS: Record<string, { guard: DoorGuard; paths?: readonly string[] }> = {
+  // apps/server/src/api.ts
+  'GET /api/reorder/:id/:token': { guard: 'token', paths: ['/api/s/:shop/reorder/:id/:token'] },
+  'POST /api/reorder/:id/:token': { guard: 'token', paths: ['/api/s/:shop/reorder/:id/:token'] },
+  'GET /api/r/:code': { guard: 'token', paths: ['/api/s/:shop/r/:code'] },
+  'POST /api/r/:code': { guard: 'token', paths: ['/api/s/:shop/r/:code'] },
+  'GET /api/domain/r/:code': { guard: 'token' },
+  'POST /api/domain/r/:code': { guard: 'token' },
+  'GET /api/health': { guard: 'page' },
+  'POST /api/auth/phone': { guard: 'login' },
+  'POST /api/auth/login': { guard: 'login' },
+  'POST /api/auth/social': { guard: 'login' },
+  'POST /api/auth/pick': { guard: 'login' },
+  'POST /api/auth/switch': { guard: 'session' },
+  'GET /api/door': { guard: 'page' },
+  'POST /api/auth/door/ticket': { guard: 'session' },
+  'POST /api/auth/door': { guard: 'login' },
+  'GET /api/auth/stores': { guard: 'session' },
+  'POST /api/shop/domain/get': { guard: 'session' },
+  'POST /api/shop/domain': { guard: 'session' },
+  'POST /api/client-report': { guard: 'session' },
+  'POST /api/shop/domain/check': { guard: 'session' },
+  'GET /api/domain-check': { guard: 'page' },
+  'GET /api/domain-echo': { guard: 'page' },
+  'GET /api/domain': { guard: 'page', paths: ['/api/domain/:page'] },
+  'GET /api/domain/*': { guard: 'page' },
+  'GET /api/s/:store/llms.txt': { guard: 'page' },
+  'GET /api/auth/forgot': { guard: 'login' },
+  'POST /api/auth/logout': { guard: 'login' },
+  'POST /api/auth/forgot': { guard: 'login' },
+  'GET /api/auth/link/:token': { guard: 'token' },
+  'POST /api/auth/reset': { guard: 'login' },
+  'POST /api/auth/verify': { guard: 'login' },
+  'POST /api/auth/verify/send': { guard: 'session' },
+  'POST /api/auth/verify/send/ticket': { guard: 'login' },
+  'GET /api/auth/signup': { guard: 'login' },
+  'GET /api/auth/store-name': { guard: 'login' },
+  'POST /api/auth/signup': { guard: 'login' },
+  'POST /api/auth/phone-check': { guard: 'login' },
+  'POST /api/auth/signup/code': { guard: 'login' },
+  'POST /api/auth/signup/confirm': { guard: 'login' },
+  'POST /api/auth/add-store': { guard: 'session' },
+  'POST /api/auth/add-store/ticket': { guard: 'login' },
+  'POST /api/auth/delete-store': { guard: 'session' },
+  'GET /api/support': { guard: 'session' },
+  'GET /api/support/:id': { guard: 'session' },
+  'POST /api/support': { guard: 'session' },
+  'POST /api/support/:id': { guard: 'session' },
+  'GET /api/legal': { guard: 'page' },
+  'GET /api/app': { guard: 'page' },
+  'GET /api/pro': { guard: 'page' },
+  'GET /api/pro/:code': { guard: 'page' },
+  // a planned post's video, in pieces: a shop session (marketer) and the bytes themselves (EXAM_UPLOADS)
+  'PUT /api/cm/video/:id/:key': { guard: 'session' },
+  'POST /api/rpc/:name': { guard: 'session' },
+  'POST /api/hooks/orders/:channel': { guard: 'webhook', paths: ['/api/s/:shop/hooks/orders/:channel'] },
+  'GET /api/s/:store/:slug': { guard: 'page' },
+  'GET /api/lp/preview-host': { guard: 'page' },
+  'GET /api/lp/:slug': { guard: 'page', paths: ['/api/s/:shop/lp/:slug'] },
+  'GET /api/landing-ready': { guard: 'page' },
+  'GET /api/llms.txt': { guard: 'page' },
+  'GET /api/pages-robots.txt': { guard: 'page' },
+  'GET /api/lp/geo/:wilaya': { guard: 'page', paths: ['/api/s/:shop/lp/geo/:wilaya'] },
+  'GET /api/lp/hd/:id/:file': { guard: 'page', paths: ['/api/s/:shop/lp/hd/:id/:file'] },
+  'GET /api/lp/pp/:id/:file': { guard: 'page', paths: ['/api/s/:shop/lp/pp/:id/:file'] },
+  'GET /api/lp/icon/:v': { guard: 'page', paths: ['/api/s/:shop/lp/icon/:v'] },
+  'GET /api/lp/img/:id/:file': { guard: 'page', paths: ['/api/s/:shop/lp/img/:id/:file'] },
+  'GET /api/lp/vid/:id/:file': { guard: 'page', paths: ['/api/s/:shop/lp/vid/:id/:file'] },
+  'GET /api/lp/spyvid/:file': { guard: 'page', paths: ['/api/s/:shop/lp/spyvid/:file'] },
+  'GET /api/lp/pic/:id/:file': { guard: 'page', paths: ['/api/s/:shop/lp/pic/:id/:file'] },
+  'GET /api/lp/dp/:id/:file': { guard: 'page', paths: ['/api/s/:shop/lp/dp/:id/:file'] },
+  'GET /api/lp/ph/:id/:key': { guard: 'page', paths: ['/api/s/:shop/lp/ph/:id/:key'] },
+  'POST /api/lp/:slug/order': { guard: 'form', paths: ['/api/s/:shop/lp/:slug/order'] },
+  'POST /api/site/book': { guard: 'form', paths: ['/api/s/:shop/site/book'] },
+  'POST /api/lp/:slug/code': { guard: 'form', paths: ['/api/s/:shop/lp/:slug/code'] },
+  'POST /api/lp/:slug/optin': { guard: 'form', paths: ['/api/s/:shop/lp/:slug/optin'] },
+  'POST /api/lp/:slug/lead': { guard: 'form', paths: ['/api/s/:shop/lp/:slug/lead'] },
+  'POST /api/lp/:slug/seen': { guard: 'form', paths: ['/api/s/:shop/lp/:slug/seen'] },
+  'POST /api/push/ack/:code': { guard: 'form', paths: ['/api/s/:shop/push/ack/:code'] },
+  'GET /api/hooks/courier/:companyId': { guard: 'webhook', paths: ['/api/s/:shop/hooks/courier/:companyId'] },
+  'POST /api/hooks/courier/:companyId': { guard: 'webhook', paths: ['/api/s/:shop/hooks/courier/:companyId'] },
+  'GET /api/hooks/meta': { guard: 'webhook', paths: ['/api/s/:shop/hooks/meta'] },
+  'POST /api/hooks/meta': { guard: 'webhook', paths: ['/api/s/:shop/hooks/meta'] },
+  'GET /api/oauth/meta/callback': { guard: 'token' },
+  'GET /api/oauth/tiktok/callback': { guard: 'token' },
+  'POST /api/oauth/confirm': { guard: 'login' },
+  'GET /api/hooks/meta-app': { guard: 'webhook' },
+  'POST /api/hooks/meta-app': { guard: 'webhook' },
+  'POST /api/hooks/meta-deletion': { guard: 'webhook' },
+  'GET /api/hooks/meta-deletion/:code': { guard: 'token' },
+  'POST /api/hooks/sms': { guard: 'webhook', paths: ['/api/s/:shop/hooks/sms'] },
+  'POST /api/hooks/tiktok': { guard: 'webhook', paths: ['/api/s/:shop/hooks/tiktok'] },
+  'POST /api/hooks/cron': { guard: 'webhook', paths: ['/api/s/:shop/hooks/cron'] },
+  // apps/server/src/mcp.ts
+  'GET /api/mcp/resource': { guard: 'page' },
+  'GET /api/mcp/server': { guard: 'page' },
+  'POST /api/mcp/register': { guard: 'mcp' },
+  'GET /api/mcp/authorize': { guard: 'mcp' },
+  'POST /api/mcp/token': { guard: 'mcp' },
+  'POST /api/mcp': { guard: 'mcp' },
+  'GET /api/mcp': { guard: 'mcp' },
+  'DELETE /api/mcp': { guard: 'mcp' },
+  'POST /api/mcp/upload/:ticket': { guard: 'upload' },
+  'POST /api/mcp/ask': { guard: 'session' },
+  'POST /api/mcp/answer': { guard: 'session' },
+  'POST /api/mcp/links': { guard: 'session' },
+  'POST /api/mcp/cut': { guard: 'session' },
+  'POST /api/mcp/write': { guard: 'session' },
+  'POST /api/mcp/log': { guard: 'session' },
+  // apps/server/src/platform.ts
+  'POST /api/platform/auth/login': { guard: 'login' },
+  'POST /api/platform/auth/totp': { guard: 'login' },
+  'POST /api/platform/auth/code': { guard: 'login' },
+  'POST /api/platform/rpc/:name': { guard: 'platform' },
+  'POST /api/platform/doctor': { guard: 'platform' },
+  'POST /api/platform/doctor/watch': { guard: 'platform' },
+  'POST /api/platform/doctor/dismiss': { guard: 'platform' },
+  'POST /api/platform/turnstile/:action': { guard: 'platform' },
+  'POST /api/platform/otp/:action': { guard: 'platform' },
+  'POST /api/platform/backup/:action': { guard: 'platform' },
+  'POST /api/platform/couriers/test': { guard: 'platform' },
+  'POST /api/platform/couriers/check': { guard: 'platform' },
+  'POST /api/platform/couriers/checkAll': { guard: 'platform' },
+  'POST /api/platform/couriers/watch': { guard: 'platform' },
+  'GET /api/platform/health': { guard: 'platform' },
+  'POST /api/platform/open/:id': { guard: 'platform' },
+};
+
+/**
+ * The doors whose body is a file sent as it is (not JSON): its types (the server's content-type parsers) and its size
+ * limit in bytes (the route's body limit, `apps/server/src/main.ts`). The test reads both from main.ts.
+ */
+export const EXAM_UPLOADS = {
+  /** a planned post's video, in pieces of 8 MB (CM AI agent › Planner) */
+  'PUT /api/cm/video/:id/:key': { types: ['application/octet-stream'], maxBytes: 9 * 1024 * 1024 },
+  /** a photo an AI assistant sends for a product (`mcp.ts › photo`): 15 MB at most and a little room */
+  'POST /api/mcp/upload/:ticket': { types: ['image/jpeg', 'image/png', 'image/webp'], maxBytes: 16 * 1024 * 1024 },
+} as const satisfies Record<string, { types: readonly string[]; maxBytes: number }>;
+
+/** The size limit of any other request body (`apps/server/src/main.ts`, FastifyAdapter `bodyLimit`). */
+export const EXAM_DEFAULT_BODY_LIMIT = 5 * 1024 * 1024;

@@ -6,7 +6,7 @@ The 27 points of the checklist video as automatic checks, a plain system with no
 | Part | What | Status |
 |---|---|---|
 | P1-03a | A change that carries a real key is refused by the build; the whole Git history scanned once | done |
-| P1-03b | The exam's list in one place (`packages/shared`): each point, its expected value, where it is checked; the list of doors read from the code (routes, uploads, `docs/access-matrix.md`): a new door without its check fails the build | todo |
+| P1-03b | The exam's list in one place (`packages/shared`): each point, its expected value, where it is checked; the list of doors read from the code (routes, uploads, `docs/access-matrix.md`): a new door without its check fails the build | done |
 | P1-03c | 2–3 quick checks on each build (seconds; none for a docs-only change) | todo |
 | P1-03d | The full exam once a night on a local test copy with synthetic data (scheduled workflow); reads Phase 1's own test results like a scoreboard instead of repeating them | todo |
 | P1-03e | About 20 read-only GET checks a night on pilotix.online (security headers; `/.env`, `/.git/config`, `/backup.sql`, source maps answer « not found »), marked by a header; never a login, never a form | todo |
@@ -32,6 +32,33 @@ The 27 points of the checklist video as automatic checks, a plain system with no
 - **The whole history, once** (13 Dec 2026, `node scripts/secret-scan.mjs --history`, every branch and tag of the
   GitHub copy): 59 096 file versions read, **no key and no key file found**. Run it again the same way after a new
   shape is added to `SECRET_SHAPES`.
+
+## P1-03b — the exam's list and the doors, in one place
+
+- **The 27 points** live in `packages/shared/src/security-exam.ts` (`EXAM_POINTS`): for each, what is checked, the
+  value expected, the files that hold the rule or its check, the part that builds the check and whether it is built
+  yet. 7 are built today (packages ×3 by P1-02, Git history and key steps by P1-03a, uploads and doors here); the others
+  get their check in P1-03c/d/e (`part`). The ledger's 18 subjects become 27 points: security headers one point each
+  (HTTPS carries HSTS), exposed files one point each (`/.env`, `/.git/config`, `/backup.sql`, source maps),
+  packages three (P1-02a/b/c), and « every door has its check ». The expected header values are in `EXAM_HEADERS`,
+  the files never served in `EXAM_HIDDEN_FILES` (read by P1-03d/e).
+- **The doors**: every HTTP route of the server (`apps/server/src/api.ts`, `mcp.ts`, `platform.ts`; 121 today) is in
+  `EXAM_DOORS` with its guard (`DOOR_GUARDS`): `session` (a shop login, then the roles and rights of
+  `docs/access-matrix.md`), `platform` (staff), `login` (failures counted), `page` (reads only, rate limit),
+  `form` (landing forms, rate limits, the server's price), `webhook` (the sender's key or signature, rate limit),
+  `token` (a random code or signed ticket made by Pilotix), `mcp` (the assistant's OAuth token), `upload`. The 957 shop
+  actions behind `POST /api/rpc/:name` are one door; each of them is pinned by `docs/access-matrix.md`.
+- **Uploads**: the doors that take a file as it is, with their types and size limit (`EXAM_UPLOADS`): a planned post's
+  video (`application/octet-stream`, 9 MB a piece) and an assistant's product photo (JPEG, PNG, WebP, 16 MB). Any other
+  request body: 5 MB (`EXAM_DEFAULT_BODY_LIMIT`).
+- **The build** (`packages/core/src/test/securityexam.test.ts`, in `npm test`) reads the routes from the code and fails
+  on a new route not listed, a listed route gone, a route made public or no longer public without the list saying
+  so, another path added to a route, a route decorator it cannot read, an upload type or limit of `main.ts` that
+  differs from `EXAM_UPLOADS`, and a point whose files are missing. It plants each of those in a copy of the code
+  to prove it catches them. A new route: add its line to `EXAM_DOORS` with its guard, in the same commit.
+
+Rollback of P1-03b: delete `security-exam.ts`, its line in `packages/shared/src/index.ts` and the test (nothing else
+reads them yet).
 
 ## A key leaked
 

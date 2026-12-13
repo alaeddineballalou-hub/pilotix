@@ -1,0 +1,175 @@
+// Security exam (ledger P1-03b): the exam's points and the server's doors live in one place, `@pilotix/shared ›
+// security-exam.ts`. This file reads every route from the server's code and fails when the list and the code differ:
+// a new route without its guard, a route gone but still listed, a route made public (or no longer public) without the
+// list saying so, an upload door whose types or size limit changed. It also proves it would catch each of those.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { DOOR_GUARDS, EXAM_DEFAULT_BODY_LIMIT, EXAM_DOORS, EXAM_POINTS, EXAM_UPLOADS } from '@pilotix/shared';
+
+// dist/test → repo root
+const ROOT = join(__dirname, '..', '..', '..', '..');
+const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
+
+/** The server's controllers and the path each puts before its routes (after the global /api). */
+const CONTROLLERS = [
+  { file: 'apps/server/src/api.ts', prefix: '', guard: 'AuthGuard' },
+  { file: 'apps/server/src/mcp.ts', prefix: '', guard: 'AuthGuard' },
+  { file: 'apps/server/src/platform.ts', prefix: 'platform/', guard: 'PlatformGuard' },
+] as const;
+
+interface Route {
+  key: string;
+  paths: string[];
+  public: boolean;
+}
+
+const METHODS = 'Get|Post|Put|Delete|Patch|All|Options|Head';
+
+/**
+ * Every route of one controller file: each `@Get(…)` / `@Post(…)` … with its paths, and whether `@Public()` is among the
+ * decorators of the same method. A route decorator written in another shape (over two lines, a constant instead of
+ * the path) is refused, so it can never slip past the list.
+ */
+export function routesOf(src: string, prefix: string): Route[] {
+  const out: Route[] = [];
+  let pub = false;
+  let pending: { method: string; paths: string[] }[] = [];
+  for (const raw of src.split(/\r?\n/)) {
+    const t = raw.trim();
+    if (!t || t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) continue;
+    if (t === '@Public()') {
+      pub = true;
+      continue;
+    }
+    if (new RegExp(`^@(${METHODS})\\b`).test(t)) {
+      const m = new RegExp(`^@(${METHODS})\\((\\[?\\s*'[^']*'(?:\\s*,\\s*'[^']*')*\\s*\\]?)?\\)$`).exec(t);
+      if (!m) throw new Error(`a route decorator the exam cannot read: ${t}`);
+      const paths = [...(m[2] ?? '').matchAll(/'([^']*)'/g)].map((x) => `/api/${prefix}${x[1]}`.replace(/\/$/, ''));
+      pending.push({ method: m[1].toUpperCase(), paths: paths.length ? paths : [`/api/${prefix}`.replace(/\/$/, '')] });
+      continue;
+    }
+    if (t.startsWith('@')) continue;
+    for (const r of pending) out.push({ key: `${r.method} ${r.paths[0]}`, paths: r.paths.slice(1), public: pub });
+    pub = false;
+    pending = [];
+  }
+  return out;
+}
+
+function allRoutes(override?: { file: string; src: string }): Route[] {
+  return CONTROLLERS.flatMap((c) => routesOf(override?.file === c.file ? override.src : read(c.file), c.prefix));
+}
+
+/** What differs between the routes and EXAM_DOORS (empty: the same). */
+function differences(routes: Route[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const r of routes) {
+    if (seen.has(r.key)) out.push(`${r.key}: twice in the code`);
+    seen.add(r.key);
+    const door = EXAM_DOORS[r.key];
+    if (!door) {
+      out.push(`${r.key}: a new door, not in EXAM_DOORS (security-exam.ts): give it its guard`);
+      continue;
+    }
+    if (JSON.stringify([...(door.paths ?? [])]) !== JSON.stringify(r.paths)) out.push(`${r.key}: its other paths differ (${r.paths.join(', ') || 'none'})`);
+    if (DOOR_GUARDS[door.guard].public !== r.public)
+      out.push(`${r.key}: ${r.public ? 'public' : 'needs a login'} in the code, guard « ${door.guard} » in EXAM_DOORS`);
+  }
+  for (const key of Object.keys(EXAM_DOORS)) if (!seen.has(key)) out.push(`${key}: in EXAM_DOORS, no longer in the code`);
+  return out;
+}
+
+test('every route of the server is in EXAM_DOORS with a guard that matches its @Public()', () => {
+  const routes = allRoutes();
+  assert.ok(routes.length >= 120, `only ${routes.length} routes read: the reader is broken`);
+  assert.deepEqual(differences(routes), []);
+  // and each guard is a known one, pointing to a point of the exam
+  for (const [key, d] of Object.entries(EXAM_DOORS)) {
+    assert.ok(d.guard in DOOR_GUARDS, `${key}: unknown guard ${d.guard}`);
+    assert.ok(DOOR_GUARDS[d.guard].point in EXAM_POINTS, `${key}: its guard's point is not in EXAM_POINTS`);
+  }
+});
+
+test('the routes that are not public stand behind their controller’s login guard', () => {
+  for (const c of CONTROLLERS) {
+    const src = read(c.file);
+    // the guard written on the controller class itself, right after @Controller(…)
+    assert.match(src, new RegExp(`@Controller\\([^)]*\\)\\r?\\n@UseGuards\\(${c.guard}\\)\\r?\\n(export )?class `), `${c.file}: @UseGuards(${c.guard}) on the controller`);
+  }
+  // and both login guards let in without a session only what carries @Public() (PUBLIC metadata)
+  for (const f of ['apps/server/src/api.ts', 'apps/server/src/platform.ts'])
+    assert.match(read(f), /canActivate\(ctx: ExecutionContext\)[^{]*\{\r?\n\s*if \(this\.reflector\.getAllAndOverride<boolean>\(PUBLIC, \[ctx\.getHandler\(\), ctx\.getClass\(\)\]\)\) return true;/, f);
+});
+
+test('a new door, a door made public, a door gone: each one fails', () => {
+  const api = read('apps/server/src/api.ts');
+  const added = api.replace("  @Get('health')", "  @Get('debug/dump')\n  dump() {}\n\n  @Public()\n  @Get('health')");
+  assert.notEqual(added, api);
+  assert.ok(differences(allRoutes({ file: 'apps/server/src/api.ts', src: added })).some((d) => d.startsWith('GET /api/debug/dump: a new door')));
+  // POST /api/rpc/:name made public
+  const opened = api.replace("  @Post('rpc/:name')", "  @Public()\n  @Post('rpc/:name')");
+  assert.notEqual(opened, api);
+  assert.ok(differences(allRoutes({ file: 'apps/server/src/api.ts', src: opened })).some((d) => d.startsWith('POST /api/rpc/:name: public in the code')));
+  // a public door that now needs a login is listed too (the list must say so)
+  const closed = api.replace(/  @Public\(\)\r?\n  @Get\('legal'\)/, "  @Get('legal')");
+  assert.notEqual(closed, api);
+  assert.ok(differences(allRoutes({ file: 'apps/server/src/api.ts', src: closed })).some((d) => d.startsWith('GET /api/legal: needs a login')));
+  const gone = api.replace("  @Get('legal')", '');
+  assert.ok(differences(allRoutes({ file: 'apps/server/src/api.ts', src: gone })).some((d) => d.startsWith('GET /api/legal: in EXAM_DOORS, no longer in the code')));
+  // a second path added to a door
+  const second = api.replace("@Post('rpc/:name')", "@Post(['rpc/:name', 's/:shop/rpc/:name'])");
+  assert.ok(differences(allRoutes({ file: 'apps/server/src/api.ts', src: second })).some((d) => d.startsWith('POST /api/rpc/:name: its other paths differ')));
+  // a route written in a shape the reader does not know is refused, never skipped
+  assert.throws(() => routesOf("  @Get(DOOR)\n  x() {}\n", ''), /cannot read/);
+});
+
+/** The body limit main.ts gives a path: the first `if (/re/.test(url)) route.bodyLimit = …` that matches, else the default. */
+function bodyLimitOf(main: string, path: string): number {
+  const url = path.replace(/:[a-zA-Z]+/g, 'x');
+  for (const m of main.matchAll(/\/(\^[^\n]*?)\/\.test\(url\)\) route\.bodyLimit = ([\d\s*]+);/g)) {
+    if (new RegExp(m[1]).test(url)) return m[2].split('*').reduce((a, n) => a * Number(n.trim()), 1);
+  }
+  const d = /bodyLimit: ([\d\s*]+),/.exec(main);
+  return d ? d[1].split('*').reduce((a, n) => a * Number(n.trim()), 1) : NaN;
+}
+
+test('each upload door: its types and size limit in main.ts = EXAM_UPLOADS', () => {
+  const main = read('apps/server/src/main.ts');
+  assert.equal(bodyLimitOf(main, '/api/rpc/x'), EXAM_DEFAULT_BODY_LIMIT, 'the default body limit');
+  // the content types the server reads as raw bytes, from its addContentTypeParser lines
+  const raw = new Set<string>();
+  for (const m of main.matchAll(/addContentTypeParser\((\[[^\]]*\]|'[^']*')/g)) for (const x of m[1].matchAll(/'([^']*)'/g)) raw.add(x[1]);
+  const uploadTypes = new Set<string>();
+  for (const [key, u] of Object.entries(EXAM_UPLOADS)) {
+    assert.ok(EXAM_DOORS[key], `${key}: an upload door must be in EXAM_DOORS`);
+    const path = key.split(' ')[1];
+    assert.equal(bodyLimitOf(main, path), u.maxBytes, `${key}: size limit`);
+    for (const t of u.types) {
+      assert.ok(raw.has(t), `${key}: ${t} is not read as a file by main.ts`);
+      uploadTypes.add(t);
+    }
+  }
+  // a new raw type in main.ts must name its door here
+  assert.deepEqual([...raw].sort(), [...uploadTypes].sort(), 'every raw content type of main.ts belongs to an upload door');
+  // the octet-stream parser keeps its own limit, the same as its door
+  assert.match(main, new RegExp(`addContentTypeParser\\('application/octet-stream', \\{ parseAs: 'buffer', bodyLimit: 9 \\* 1024 \\* 1024 \\}`));
+  assert.equal(EXAM_UPLOADS['PUT /api/cm/video/:id/:key'].maxBytes, 9 * 1024 * 1024);
+  // a changed limit is caught
+  assert.notEqual(bodyLimitOf(main.replace('route.bodyLimit = 16 * 1024 * 1024', 'route.bodyLimit = 64 * 1024 * 1024'), '/api/mcp/upload/:ticket'), EXAM_UPLOADS['POST /api/mcp/upload/:ticket'].maxBytes);
+});
+
+test('the exam has its 27 points, each with the files that hold it', () => {
+  const points = Object.entries(EXAM_POINTS);
+  assert.equal(points.length, 27);
+  for (const [id, p] of points) {
+    assert.ok(p.subject && p.check && p.expected, `${id}: subject, check and expected`);
+    assert.ok(p.where.length > 0, `${id}: where it is checked`);
+    for (const f of p.where) assert.ok(existsSync(join(ROOT, f)), `${id}: ${f} does not exist`);
+  }
+  // the points marked built name a part already done
+  const done = new Set(['P1-02a', 'P1-02b', 'P1-02c', 'P1-03a', 'P1-03b']);
+  for (const [id, p] of points) if (p.built) assert.ok(done.has(p.part), `${id}: built by ${p.part}, not done yet`);
+});
