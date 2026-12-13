@@ -9,9 +9,22 @@ The 27 points of the checklist video as automatic checks, a plain system with no
 | P1-03b | The exam's list in one place (`packages/shared`): each point, its expected value, where it is checked; the list of doors read from the code (routes, uploads, `docs/access-matrix.md`): a new door without its check fails the build | done |
 | P1-03c | 3 quick checks on each build (seconds; none for a docs-only change) | done |
 | P1-03d | The full exam once a night on a local test copy with synthetic data (scheduled workflow); reads Phase 1's own test results like a scoreboard instead of repeating them | done |
-| P1-03d2 | « Prices checked on the server »: a landing order sent with a forged price or total is saved at the server's price (split from P1-03d) | todo |
+| P1-03d2 | « Prices checked on the server »: a landing order sent with a forged price or total is saved at the server's price (split from P1-03d) | done |
 | P1-03e | About 20 read-only GET checks a night on pilotix.online (security headers; `/.env`, `/.git/config`, `/backup.sql`, source maps answer « not found »), marked by a header; never a login, never a form | todo |
 | P1-03f | The score in Doctor (« N known checks passed — not a guarantee »); an alert (P0-07) only when a point stays red 2 nights in a row or turns red on the real site | todo |
+
+## P1-03d2 — prices checked on the server
+
+- **What was already true:** a landing page order is priced by the server alone. The page's form (`SubmitInput` in
+  `packages/core/src/modules/landing.ts`) has no price, total, fee or discount field, so a forged one is dropped before
+  the order is made; each piece costs its colour's own price, else the product's, else the page's (`unitPriceOf`), the
+  delivery fee comes from the delivery grid (`createOrder` with no fee given), the discount only from a promo code the
+  server checks. Nothing in the server changed in this part.
+- **What pins it now:** `packages/core/src/test/landing-serverprice.test.ts` (4 tests): no price-like field in the form;
+  an order sent with a forged price, unit price, total, subtotal, delivery fee, discount, stop-desk flag and « confirm »
+  is saved exactly as the honest order (server unit price, grid fee, no discount, not confirmed); a forged price on each
+  line keeps each colour's server price; an abandoned form (lead) keeps the server price too.
+- **The night exam** reads it from Pilotix CI's « Core rules » job (`EXAM_SCOREBOARD['server-prices']`), never repeated.
 
 ## P1-03a — no key in the code
 
@@ -142,9 +155,9 @@ the lists in `security-exam.ts` change nothing else; « text-not-script » back 
   setting are red; the scoreboard never guesses.
 - Locally: `node --experimental-strip-types scripts/security-night-test.mjs`; the exam itself needs the copy (see the
   workflow's steps).
-- Known limits: the copy is the demo shop, not a busy one; « prices checked on the server » is its own part (P1-03d2);
+- Known limits: the copy is the demo shop, not a busy one; « prices checked on the server » is read from « Core rules » (P1-03d2, below);
   « each shop sees only its own rows » waits for Phase 1's own test. A whole-job failure of « Core rules » on main
-  (even an unrelated flaky test) turns « doors » and « uploads » red that night; a scoreboard GitHub could not answer
+  (even an unrelated flaky test) turns « doors », « uploads » and « server prices » red that night; a scoreboard GitHub could not answer
   turns its points « unknown » (red), the report is still written. `password-storage` reads every `password_hash`
   column: a copy with sign-up requests (stored `-` until set) would need that placeholder listed. The first real run is the first night after the
   push (this PC has no Docker or PostgreSQL: the live checks were proven on a made-up copy, the env-vars check on the
