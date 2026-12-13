@@ -3,7 +3,7 @@
 // no screen, button or link leads to them: only someone reading the downloaded code finds them. A request that carries
 // one gets a plain « not found » and the Doctor raises an alarm with the address it came from (apps/server/src/trap.ts).
 // Never a real secret: these keys open nothing anywhere. No scrambling of the code (the Chrome Web Store forbids it).
-// The extension (apps/extension/background.js) and the phone app keep a literal copy of their own pair: scripts/trap-test.mjs
+// The extension (apps/extension/background.js) and the phone app (mobile/www/door.js) keep a literal copy of their own pair: scripts/trap-test.mjs
 // checks that they are the same as here.
 
 export const TRAP_COPIES = ['web', 'extension', 'app'] as const;
