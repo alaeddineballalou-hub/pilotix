@@ -768,6 +768,14 @@
   "D29": {
    "hash": "802653db67b1",
    "words": "Who puts the phone app errors change (S-15e4) on main. You said « Now » in a chat on 12 Dec: a Claude chat checked it again and pushed it."
+  },
+  "D30": {
+   "hash": "f5412079f76a",
+   "words": "What a visitor sees when he sends too many orders (S-04b). You chose A: the same « merci » as always, and nothing is saved."
+  },
+  "D31": {
+   "hash": "0c085570f2b1",
+   "words": "A Cloudflare rule that stops order floods before they reach the server (S-04f). You chose A: you add it in Cloudflare yourself; the full steps are in docs/autopilot/DECISIONS.md."
   }
  }
 }
