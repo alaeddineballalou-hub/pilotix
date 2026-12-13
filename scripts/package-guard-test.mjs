@@ -16,21 +16,24 @@ const tgz = (name, v) => `${R}${name}/-/${name.split('/').pop()}-${v}.tgz`;
 // the made-up registry: name → { created, versions: { v: published }, repo, downloads, advisories: [versions] }
 const REG = {
   'left-pad': { created: 3000, versions: { '1.0.0': 2000, '1.1.0': 30, '1.2.0': 0.2 }, repo: true, downloads: 2_000_000 },
-  'old-lib': { created: 3000, versions: { '2.0.0': 900, '2.0.1': 1 }, repo: true, downloads: 500_000, advisories: ['2.0.0'] },
+  'old-lib': { created: 3000, versions: { '2.0.0': 900, '2.0.1': 1, '2.0.2': 0.5 }, repo: true, downloads: 500_000, advisories: ['2.0.0', '2.0.2'] },
   'young-lib': { created: 10, versions: { '1.0.0': 10 }, repo: true, downloads: 900_000 },
   'quiet-lib': { created: 900, versions: { '1.0.0': 900 }, repo: true, downloads: 120 },
   'hidden-lib': { created: 900, versions: { '1.0.0': 900 }, repo: false, downloads: 90_000 },
   '@scope/tool': { created: 900, versions: { '3.0.0': 60 }, repo: true, downloads: 40_000 },
-  esbuild: { created: 2000, versions: { '0.21.5': 500, '0.21.6': 30 }, repo: true, downloads: 9_000_000 },
-  'script-lib': { created: 2000, versions: { '1.0.0': 500 }, repo: true, downloads: 900_000 },
+  esbuild: { created: 2000, versions: { '0.21.5': 500, '0.21.6': 30 }, repo: true, downloads: 9_000_000, scripts: true },
+  'script-lib': { created: 2000, versions: { '1.0.0': 500 }, repo: true, downloads: 900_000, scripts: true },
+  'sly-lib': { created: 2000, versions: { '1.0.0': 500 }, repo: true, downloads: 900_000, scripts: true },
 };
 let down = false;
+let advisoriesDown = false;
 const calls = [];
 async function fakeFetch(url, opts = {}) {
   calls.push(url);
   if (down) throw new Error('network down');
-  const json = (status, body) => ({ status, ok: status < 400, json: async () => body });
+  const json = (status, body) => ({ status, ok: status < 400, json: async () => body, headers: { get: () => null } });
   if (url === `${R}-/npm/v1/security/advisories/bulk`) {
+    if (advisoriesDown) return json(500, {});
     const q = JSON.parse(opts.body);
     const out = {};
     for (const [n, vs] of Object.entries(q)) {
@@ -47,7 +50,10 @@ async function fakeFetch(url, opts = {}) {
     if (!p) return json(404, { error: 'Not found' });
     const time = { created: ago(p.created) };
     const versions = {};
-    for (const [v, d] of Object.entries(p.versions)) { time[v] = ago(d); versions[v] = { name, version: v }; }
+    for (const [v, d] of Object.entries(p.versions)) {
+      time[v] = ago(d);
+      versions[v] = { name, version: v, dist: { tarball: tgz(name, v), integrity: `sha512-${name}-${v}` }, ...(p.scripts ? { scripts: { postinstall: 'node x.js' } } : {}) };
+    }
     return json(200, { name, time, versions, ...(p.repo ? { repository: { type: 'git', url: `git+https://github.com/x/${name}.git` } } : {}) });
   }
   return json(404, {});
@@ -61,7 +67,7 @@ const lock = (entries) => ({
     'node_modules/@pilotix/web': { resolved: 'apps/web', link: true },
     ...Object.fromEntries(entries.map(([path, version, extra]) => {
       const name = path.slice(path.lastIndexOf('node_modules/') + 13);
-      return [path, { version, resolved: tgz(name, version), ...extra }];
+      return [path, { version, resolved: tgz(name, version), integrity: `sha512-${name}-${version}`, ...extra }];
     })),
   },
 });
@@ -73,7 +79,7 @@ const BASE = lock([
 ]);
 async function guard(entries) {
   const added = lockChanges(BASE, lock(entries));
-  return { added, problems: await checkChanges(added, { fetchFn: fakeFetch, now: NOW }) };
+  return { added, problems: await checkChanges(added, { fetchFn: fakeFetch, now: NOW, pauseMs: 0 }) };
 }
 const has = (problems, name, words) => problems.some((p) => p.startsWith(name) && p.includes(words));
 const SAME = [
@@ -118,6 +124,12 @@ console.log('→ a security fix is never held back');
 {
   const { problems } = await guard([SAME[0], ['node_modules/old-lib', '2.0.1'], ...SAME.slice(2)]);
   check(problems.length === 0, 'old-lib 2.0.1 (1 day old) let in: 2.0.0 has an advisory', problems);
+  const still = await guard([SAME[0], ['node_modules/old-lib', '2.0.2'], ...SAME.slice(2)]);
+  check(has(still.problems, 'old-lib@2.0.2', 'under 7 days'), 'no waiver when the new version has an advisory too', still.problems);
+  advisoriesDown = true;
+  const silent = await guard([SAME[0], ['node_modules/old-lib', '2.0.1'], ...SAME.slice(2)]);
+  advisoriesDown = false;
+  check(has(silent.problems, 'old-lib@2.0.1', 'advisories not readable'), 'advisories not readable → the 7 days stay', silent.problems);
   const fresh = await guard([...SAME, ['node_modules/young-lib', '1.0.0']]);
   check(!fresh.problems.some((p) => p.includes('advisory')), 'a new package gets no waiver', fresh.problems);
 }
@@ -143,6 +155,16 @@ console.log('→ install scripts: only the allowed list');
   check(ok.problems.length === 0, 'esbuild (allowed) moving to a 30-day-old version let in', ok.problems);
 }
 
+console.log('→ the lock file\'s own words checked against npm');
+{
+  const sly = await guard([...SAME, ['node_modules/sly-lib', '1.0.0']]);
+  check(has(sly.problems, 'sly-lib@1.0.0', 'npm says it runs an install script'), 'an install script the lock file hides stopped', sly.problems);
+  const other = await guard([...SAME, ['node_modules/young-lib', '1.0.0', { resolved: tgz('left-pad', '1.0.0') }]]);
+  check(has(other.problems, 'young-lib@1.0.0', 'npm gives'), 'a tarball address of another package stopped', other.problems);
+  const print = await guard([['node_modules/left-pad', '1.1.0', { integrity: 'sha512-forged' }], ...SAME.slice(1)]);
+  check(has(print.problems, 'left-pad@1.1.0', 'fingerprint'), 'a fingerprint differing from npm\'s stopped', print.problems);
+}
+
 console.log('→ other places than npm');
 {
   const git = await guard([...SAME, ['node_modules/left-pad-git', '1.0.0', { resolved: 'git+ssh://git@github.com/x/left-pad.git#abc' }]]);
@@ -157,10 +179,11 @@ console.log('→ other places than npm');
 
 console.log('→ npm away: any doubt stops');
 {
-  down = true;
+  down = true; calls.length = 0;
   const { problems } = await guard([['node_modules/left-pad', '1.1.0'], ...SAME.slice(1)]);
   down = false;
   check(has(problems, 'left-pad@1.1.0', 'npm did not answer'), 'not checked → not let in', problems);
+  check(calls.filter((u) => u === `${R}left-pad`).length === 3, 'asked 3 times before giving up', calls);
 }
 
 console.log(failed ? `\n✗ ${failed} check(s) failed` : '\n✓ package guard: all checks passed');

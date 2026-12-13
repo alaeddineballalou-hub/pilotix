@@ -31,7 +31,7 @@ export function lockEntries(lock) {
     if (at < 0 || e.link || e.inBundle) continue;
     const name = e.name ?? path.slice(at + 'node_modules/'.length);
     const key = `${name}@${e.version}`;
-    if (!out.has(key)) out.set(key, { name, version: e.version, resolved: e.resolved ?? '', install: !!e.hasInstallScript, path });
+    if (!out.has(key)) out.set(key, { name, version: e.version, resolved: e.resolved ?? '', integrity: e.integrity ?? '', install: !!e.hasInstallScript, path });
   }
   return out;
 }
@@ -64,29 +64,31 @@ export function lockChanges(baseLock, headLock) {
   return added;
 }
 
-async function getJson(fetchFn, url) {
+// 3 tries, 1.5 s then 3 s apart (a busy registry answering 429 or 5xx gets time; npm's Retry-After up to 10 s)
+async function getJson(fetchFn, url, pauseMs = 1500) {
   let last;
   for (let i = 0; i < 3; i++) {
+    if (i) await new Promise((r) => setTimeout(r, Math.min(10_000, Math.max(pauseMs * i, last?.retry ?? 0))));
     try {
       const r = await fetchFn(url, { headers: { accept: 'application/json' } });
       if (r.status === 404) return { missing: true };
       if (r.ok) return { body: await r.json() };
-      last = `HTTP ${r.status}`;
+      last = { text: `HTTP ${r.status}`, retry: r.status === 429 && pauseMs ? Number(r.headers?.get?.('retry-after')) * 1000 || 0 : 0 };
     } catch (e) {
-      last = String(e?.message ?? e);
+      last = { text: String(e?.message ?? e) };
     }
   }
-  return { error: last };
+  return { error: last?.text };
 }
 
 const enc = (name) => name.replace('/', '%2f');
 
 // every problem of the added entries, in plain words (empty = all good)
-export async function checkChanges(added, { fetchFn = fetch, now = Date.now(), log = () => {} } = {}) {
+export async function checkChanges(added, { fetchFn = fetch, now = Date.now(), log = () => {}, pauseMs = 1500 } = {}) {
   const problems = [];
   const docs = new Map();
   const doc = async (name) => {
-    if (!docs.has(name)) docs.set(name, await getJson(fetchFn, REGISTRY + enc(name)));
+    if (!docs.has(name)) docs.set(name, await getJson(fetchFn, REGISTRY + enc(name), pauseMs));
     return docs.get(name);
   };
   for (const e of added) {
@@ -107,12 +109,19 @@ export async function checkChanges(added, { fetchFn = fetch, now = Date.now(), l
     if (d.error) { problems.push(`${id}: npm did not answer (${d.error}): not checked, so not let in`); continue; }
     const time = d.body?.time ?? {};
     if (!d.body?.versions?.[e.version]) { problems.push(`${id}: npm has no version ${e.version}`); continue; }
+    // the lock file's own words checked against npm: the same file (tarball address, fingerprint), and an install
+    // script npm knows about even when the lock file does not say so
+    const v = d.body.versions[e.version];
+    if (v.dist?.tarball && e.resolved !== v.dist.tarball) problems.push(`${id}: the lock file fetches ${e.resolved}, npm gives ${v.dist.tarball}`);
+    if (v.dist?.integrity && e.integrity && e.integrity !== v.dist.integrity) problems.push(`${id}: the lock file's fingerprint (integrity) differs from npm's`);
+    const npmScript = v.hasInstallScript || ['preinstall', 'install', 'postinstall'].some((k) => v.scripts?.[k]);
+    if (npmScript && !e.install && !INSTALL_SCRIPTS_ALLOWED.includes(e.name)) problems.push(`${id}: npm says it runs an install script (the lock file does not) and it is not on the allowed list`);
     const published = Date.parse(time[e.version]);
     const ageDays = (now - published) / DAY;
     if (!Number.isFinite(published)) problems.push(`${id}: npm gives no publication date`);
     else if (ageDays < RULES.versionDays) {
-      const fix = await securityFix(fetchFn, e.name, e.replaces);
-      if (fix === true) log(`    published ${ageDays.toFixed(1)} days ago, let in: it replaces a version with a known advisory (security fix)`);
+      const fix = await securityFix(fetchFn, e.name, e.replaces, e.version);
+      if (fix === true) log(`    published ${ageDays.toFixed(1)} days ago, let in: it replaces a version with a known advisory and has none itself (security fix)`);
       else problems.push(`${id}: published ${ageDays.toFixed(1)} days ago, under ${RULES.versionDays} days${fix === null ? ' (advisories not readable)' : ''}`);
     }
     if (!e.newName) continue;
@@ -121,7 +130,7 @@ export async function checkChanges(added, { fetchFn = fetch, now = Date.now(), l
     else if ((now - created) / DAY < RULES.packageDays) problems.push(`${id}: the package is ${((now - created) / DAY).toFixed(1)} days old, under ${RULES.packageDays} days`);
     const repo = d.body.repository ?? d.body.versions[e.version]?.repository;
     if (!(typeof repo === 'string' ? repo : repo?.url)) problems.push(`${id}: no public code page (no repository on npm)`);
-    const dl = await getJson(fetchFn, `https://api.npmjs.org/downloads/point/last-week/${e.name}`);
+    const dl = await getJson(fetchFn, `https://api.npmjs.org/downloads/point/last-week/${e.name}`, pauseMs);
     const n = dl.body?.downloads;
     if (typeof n !== 'number') problems.push(`${id}: weekly downloads not readable (${dl.error ?? (dl.missing ? 'not found' : 'no number')})`);
     else if (n < RULES.weeklyDownloads) problems.push(`${id}: ${n} downloads last week, under ${RULES.weeklyDownloads}`);
@@ -129,17 +138,24 @@ export async function checkChanges(added, { fetchFn = fetch, now = Date.now(), l
   return problems;
 }
 
-// true = one of the replaced versions has a known advisory on npm; false = none; null = npm did not say
-async function securityFix(fetchFn, name, replaces) {
+// true = a replaced version has a known advisory on npm and the new version has none; false = not a security fix;
+// null = npm did not say (then the 7 days stay)
+async function securityFix(fetchFn, name, replaces, version) {
   if (!replaces.length) return false;
-  try {
+  const ask = async (versions) => {
     const r = await fetchFn(REGISTRY + '-/npm/v1/security/advisories/bulk', {
       method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ [name]: replaces }),
+      body: JSON.stringify({ [name]: versions }),
     });
     if (!r.ok) return null;
     const b = await r.json();
     return Array.isArray(b?.[name]) && b[name].length > 0;
+  };
+  try {
+    const old = await ask(replaces);
+    if (old !== true) return old;
+    const now = await ask([version]);
+    return now === null ? null : !now;
   } catch { return null; }
 }
 
@@ -151,11 +167,20 @@ async function main() {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const i = process.argv.indexOf('--base');
   let base = (i > 0 && process.argv[i + 1]) || '';
-  if (!base || /^0+$/.test(base)) base = 'HEAD~1';
+  // no base (a run by hand) or one git no longer has (a forced push): where this version left main, or the previous
+  // main commit when it is main itself — never fewer commits than the branch carries
+  const fallback = () => {
+    const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim();
+    let mb = '';
+    try { mb = git('merge-base', 'HEAD', 'origin/main'); } catch {}
+    return mb && mb !== git('rev-parse', 'HEAD') ? mb : 'HEAD~1';
+  };
+  if (!base || /^0+$/.test(base)) base = fallback();
   let baseLock;
   try { baseLock = gitLock(root, base); } catch {
-    console.log(`base ${base} not readable; HEAD~1 used instead`);
-    base = 'HEAD~1';
+    const fb = fallback();
+    console.log(`base ${base} not readable; ${fb} used instead`);
+    base = fb;
     baseLock = gitLock(root, base);
   }
   const headLock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
