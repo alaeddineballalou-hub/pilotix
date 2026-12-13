@@ -369,7 +369,7 @@ The next run applies it.
   tard » (honest, but a fraudster learns the limit and stays just under it). Nothing changes for normal customers
   either way: the limit (30 orders in 10 minutes from one address) is far above what a real customer sends.
 - Options: A) keep the same silent answer, nothing saved (recommended)  B) answer 429 with « réessayez plus tard »
-- Answer:
+- Answer: A — keep the same silent answer, nothing saved. 13 Dec 2026 10:22 (the owner on the Development Pilotix page)
 
 ### D31 — Add one rate-limit rule in Cloudflare (S-04f)
 - Status: open
