@@ -4,7 +4,8 @@
 //      20 a minute at most; a journal that fails is tried again; the Doctor's « trap » line (red, the address, the copy)
 //   2. the copies: the extension carries its own pair, equal to @pilotix/shared; the built web app carries the web pair
 //      and not the others; nothing in Pilotix's own code sends a trap; no route of the server answers a trap address
-//   3. end to end on a running server (API, DATABASE_URL: CI job « Server »): a call with the fake key gets 404, the
+//   3. end to end on a freshly started server (API, DATABASE_URL: CI job « Server »; the server writes one line per
+//      address and copy every 10 min, so a second run on the same server within 10 min finds none): a call with the fake key gets 404, the
 //      control room's journal has its line, the Doctor's alarm is red with the address; then the test's lines removed
 //   node scripts/trap-test.mjs
 import { createRequire } from 'node:module';
@@ -55,7 +56,7 @@ step('the server hook: « not found » first, normal requests pass, the journal,
   r = await call('/api/orders?limit=5', { authorization: `Bearer ${TRAP_KEYS.web}` });
   const body = JSON.parse(r.body);
   check(r.statusCode === 404 && handled === 2, 'the web key: 404, no route ran', r.statusCode);
-  check(body.message === 'Cannot GET /api/orders' && body.error === 'Not Found' && body.statusCode === 404, 'the usual « not found », the query not echoed', body);
+  check(JSON.stringify(body) === JSON.stringify({ message: 'Cannot GET /api/orders' }) && !r.headers['cache-control'], 'the usual « not found » of this server (the message alone), the query not echoed', { body, h: r.headers });
   check(!r.body.includes('plx_live_') && !/trap|piège/i.test(r.body), 'the answer gives nothing away');
   await sleep(10);
   check(lines.length === 1, 'one journal line', lines.length);
@@ -116,6 +117,8 @@ step('the server hook: « not found » first, normal requests pass, the journal,
   const rows = [{ copy: 'web', how: 'key', ip: '198.51.100.9', lines: 2, last: new Date().toISOString() }, { copy: 'extension', how: 'address', ip: '203.0.113.4', lines: 1, last: new Date().toISOString() }];
   const bad = T.trapItem(rows);
   check(bad.level === 'bad' && bad.params.count === 2 && bad.params.copies === 'web, extension', 'someone: red, how many addresses, which copies', bad);
+  const later = T.trapItem([{ ...rows[0], lines: 3, last: new Date(Date.now() + 600_000).toISOString() }, rows[1]]);
+  check(JSON.stringify(later.params) !== JSON.stringify(bad.params), 'a new journal line from the same address and copy changes the alert (so « Résolu » ends)', [bad.params, later.params]);
   check(bad.list[0].label === '198.51.100.9 · web · clé' && bad.list[0].n === 2 && bad.list[1].label === '203.0.113.4 · extension · adresse', 'each address in the list', bad.list);
   const mem = T.trapItem(null, alarm);
   check(mem.level === 'bad' && mem.list.length === 3 && mem.params.count === 3, 'the database away: from memory', mem);
@@ -126,6 +129,8 @@ step('the server hook: « not found » first, normal requests pass, the journal,
 step('the copies: each carries its own pair, nothing sends one, no route answers one');
 {
   const ext = readFileSync(join(ROOT, 'apps/extension/background.js'), 'utf8');
+  const extVersion = JSON.parse(readFileSync(join(ROOT, 'apps/extension/manifest.json'), 'utf8')).version;
+  check(readFileSync(join(ROOT, 'apps/web/src/lib/spyExtension.ts'), 'utf8').includes(`EXT_VERSION = '${extVersion}'`), `the web app asks for the extension ${extVersion} (owners with an older copy are told to update)`);
   check(ext.includes(`const EXPORT_SERVICE = { url: '${TRAP_PATHS.extension}', key: '${TRAP_KEYS.extension}' };`), 'the extension carries its pair, the same as @pilotix/shared');
   for (const c of ['web', 'app']) check(!ext.includes(TRAP_KEYS[c]), `the extension does not carry the ${c} key`);
   check(!/trap|piège|P1-01/i.test(ext.slice(Math.max(0, ext.indexOf('EXPORT_SERVICE') - 400), ext.indexOf('EXPORT_SERVICE') + 200)), 'and no comment that gives it away (the extension is sent as it is)');
@@ -222,6 +227,15 @@ else {
     check(rows.every((x) => x.details.ip && !JSON.stringify(x.details).includes('plx_live_')), 'with the address, never the key', rows);
     const after = await doctor();
     check(after && after.level === 'bad' && after.params.count >= 1 && /extension/.test(after.params.copies) && after.list?.some((l) => / · extension · clé$/.test(l.label)), 'the Doctor’s alarm is red at once, with the address and the copy', after);
+    // « Résolu »: hidden while nothing new comes; a new journal line, even from the same address and copy, shows it again
+    const dis = await fetch(`${API}/platform/doctor/dismiss`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OWN}` }, body: JSON.stringify({ id: 'trap', kind: 'solve' }) });
+    check(dis.status < 300, '« Résolu » on the alarm', dis.status);
+    const hidden = await doctor();
+    check(!hidden || hidden.level !== 'bad', 'then hidden while nothing new comes', hidden);
+    await pool.query(`INSERT INTO platform.audit (staff_id, staff_name, shop_id, action, details, at) VALUES (NULL, 'Pilotix', NULL, 'trap.hit', $1, now() + interval '1 second')`, [JSON.stringify(rows[0]?.details ?? { copy: "extension", how: "key", ip: "127.0.0.1" })]);
+    const again = await doctor();
+    check(again && again.level === 'bad', 'a new line from the same address and copy (10 min later): red again', again);
+    await fetch(`${API}/platform/doctor/dismiss`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OWN}` }, body: JSON.stringify({ id: 'trap', kind: 'restore' }) });
   } finally {
     await pool.query(`DELETE FROM platform.audit WHERE action = 'trap.hit' AND at >= $1`, [since]);
     await pool.end();

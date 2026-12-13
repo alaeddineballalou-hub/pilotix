@@ -110,10 +110,11 @@ export function journalWriter(t: core.Tenancy): TrapWriter {
     ]);
 }
 
-/** The answer any unknown address gets (Nest's own « not found »), so the trap gives nothing away. */
+/** The answer any unknown address gets on this server (the ErrorFilter's « not found »: the message alone), so the trap
+ *  looks like any other unknown address. */
 export function notFoundBody(method: string, url: string) {
   const path = String(url ?? '').split('?')[0];
-  return { message: `Cannot ${String(method ?? 'GET').toUpperCase()} ${path}`, error: 'Not Found', statusCode: 404 };
+  return { message: `Cannot ${String(method ?? 'GET').toUpperCase()} ${path}` };
 }
 
 /** The Fastify hook, placed first (main.ts): a trap answers 404 before anything else runs. Never breaks a request. */
@@ -131,7 +132,7 @@ export function guardTrap(fastify: { addHook: (name: 'onRequest', fn: (req: any,
     } catch {
       /* the answer still leaves */
     }
-    reply.code(404).header('cache-control', 'no-store').send(notFoundBody(req.method, req.url));
+    reply.code(404).send(notFoundBody(req.method, req.url));
   });
 }
 
@@ -169,7 +170,9 @@ export function trapItem(rows: TrapRow[] | null, alarm: TrapAlarm = trapAlarm, n
     id: 'trap',
     level: 'bad',
     area: 'server',
-    params: { count: new Set(list.map((r) => r.ip)).size, copies: [...new Set(list.map((r) => r.copy))].join(', ') },
+    // last: the newest journal line, so « Résolu » (hidden while the alert stays the same) ends at the next line, even
+    // from the same address and copy (P1-01a review)
+    params: { count: new Set(list.map((r) => r.ip)).size, copies: [...new Set(list.map((r) => r.copy))].join(', '), last: list.map((r) => r.last).sort().at(-1) ?? '' },
     href: '#/platform/shields',
     list: lines,
   };
