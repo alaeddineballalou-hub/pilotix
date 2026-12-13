@@ -16,8 +16,10 @@ export const DAYS = 7;
 // (CLAUDE.md), so the line waits for the owner; mobile.yml installs it only from its lock file (`npm ci`).
 export const NPMRC_LEFT_OUT = { mobile: 'a push changing mobile/ publishes the phone app; installed only with npm ci' };
 
-// A command that picks versions itself (not `npm ci`): install, i, add, update, up, upgrade.
-const RESOLVING = /\bnpm\s+(install|i|add|update|up|upgrade|isntall)\b(?![-\w])/;
+// A command that picks versions itself (not `npm ci`): install, i, add, update, up, upgrade, options before it allowed
+// (`npm --prefix x install`). Not covered on purpose: `npx` / `npm exec` of a package already in the lock file (the
+// only one in CI: mobile.yml `npx cap sync`), pnpm / yarn (not used). `--before` uses GNU date: ubuntu runners only.
+const RESOLVING = /\bnpm(?:\s+--?[\w-]+(?:[= ](?!install\b|i\b|add\b|update\b|up\b|upgrade\b)[^\s-][^\s]*)?)*\s+(install|i|add|update|up|upgrade|isntall)\b(?![-\w])/;
 
 /** @param {{ npmrc: Record<string, string|null>, workflows: Record<string, string>, dependabot: string|null }} files
  *  npmrc: folder of each package-lock.json ('' = the root) → its .npmrc text (null when there is none). */
