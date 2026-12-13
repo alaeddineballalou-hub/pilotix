@@ -27,9 +27,9 @@ export function resolves(line) {
     if (words[i] !== 'npm') continue;
     let j = i + 1;
     while (j < words.length && words[j].startsWith('-')) {
-      // an option's value as its own word (`--prefix x`), unless that word is already the command
+      // any option may have its value as its own word (`--prefix x`, `--omit dev`), unless that word is the command
       const next = words[j + 1];
-      j += !words[j].includes('=') && next !== undefined && !next.startsWith('-') && !SUBCOMMANDS.has(next) && /^--?(prefix|C|w|workspace|loglevel|registry|cache|userconfig|before)$/.test(words[j]) ? 2 : 1;
+      j += !words[j].includes('=') && next !== undefined && !next.startsWith('-') && !SUBCOMMANDS.has(next) ? 2 : 1;
     }
     if (j < words.length && SUBCOMMANDS.has(words[j])) return true;
   }

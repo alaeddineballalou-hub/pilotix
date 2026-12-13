@@ -48,7 +48,7 @@ ok(check({ ...good(), dependabot: DEP.replace(/\n/g, '\r\n') }).length === 0, 'W
   const f = good(); f.workflows['w.yml'] = WF.replace(`'${DAYS} days ago'`, "'1 days ago'");
   ok(has(check(f), 'w.yml:5', '1 days'), '--before of another number stopped', check(f));
 }
-for (const cmd of ['npm i left-pad', 'npm update', 'npm add x', 'npm install --package-lock-only', 'cd mobile && npm install', 'npm --prefix apps/web install', 'npm -w @pilotix/core i x', 'npm  install', 'npm --prefix=x install', 'npm -g i x', 'npm --loglevel silent install', 'sudo npm install -g x']) {
+for (const cmd of ['npm i left-pad', 'npm update', 'npm add x', 'npm install --package-lock-only', 'cd mobile && npm install', 'npm --prefix apps/web install', 'npm -w @pilotix/core i x', 'npm  install', 'npm --prefix=x install', 'npm -g i x', 'npm --loglevel silent install', 'sudo npm install -g x', 'npm --omit dev install', 'npm --foo bar --baz qux install']) {
   const f = good(); f.workflows['w.yml'] = `steps:\n  - run: ${cmd}\n`;
   ok(has(check(f), 'w.yml:2'), `« ${cmd} » counts as an install`, check(f));
 }
