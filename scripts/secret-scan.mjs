@@ -37,9 +37,9 @@ export function scanTracked(cwd = ROOT) {
     if (secretScanSkips(path)) continue;
     blobs.set(sha, [...(blobs.get(sha) ?? []), path]);
   }
-  for (const [sha, paths, text] of readBlobs([...blobs.keys()], cwd, (sha) => blobs.get(sha))) {
-    for (const f of findSecrets(text, paths[0])) problems.push(`${paths[0]}:${f.line}: ${f.label} (${f.id}) — ${f.hint}`);
-    void sha;
+  // the same content in several files: read once, judged for each file (a key public in one file is not in another)
+  for (const [, paths, text] of readBlobs([...blobs.keys()], cwd, (sha) => blobs.get(sha))) {
+    for (const path of paths) for (const f of findSecrets(text, path)) problems.push(`${path}:${f.line}: ${f.label} (${f.id}) — ${f.hint}`);
   }
   return { problems, files: files.length };
 }
@@ -55,7 +55,7 @@ export function scanCommits(base, cwd = ROOT) {
     const short = c.slice(0, 9);
     // --raw -z: « :mode mode old new status\0path\0 » (renames and copies: two paths, the new one last); no quoting
     const parts = git(['diff-tree', '--no-commit-id', '-r', '--root', '-m', '--raw', '-z', '--diff-filter=AMRCT', c], { cwd }).split('\0');
-    const wanted = new Map(); // sha → path
+    const wanted = new Map(); // sha → [paths] (judged per file, as scanTracked)
     for (let i = 0; i < parts.length; i++) {
       if (!parts[i].startsWith(':')) continue;
       const meta = parts[i].slice(1).split(' ');
@@ -63,12 +63,12 @@ export function scanCommits(base, cwd = ROOT) {
       const path = /^[RC]/.test(status) ? parts[(i += 2)] : parts[(i += 1)];
       if (!path) continue;
       if (isSecretFile(path)) problems.push(`commit ${short}, ${path}: a settings or key file is never committed`);
-      if (meta[0] === '160000' || secretScanSkips(path) || seen.has(meta[3])) continue;
-      seen.add(meta[3]);
-      wanted.set(meta[3], path);
+      if (meta[0] === '160000' || secretScanSkips(path) || seen.has(`${meta[3]}\t${path}`)) continue;
+      seen.add(`${meta[3]}\t${path}`);
+      wanted.set(meta[3], [...(wanted.get(meta[3]) ?? []), path]);
     }
-    for (const [, path, text] of readBlobs([...wanted.keys()], cwd, (sha) => wanted.get(sha))) {
-      for (const f of findSecrets(text, path)) problems.push(`commit ${short}, ${path}:${f.line}: ${f.label} (${f.id}) — ${f.hint}`);
+    for (const [, paths, text] of readBlobs([...wanted.keys()], cwd, (sha) => wanted.get(sha))) {
+      for (const path of paths) for (const f of findSecrets(text, path)) problems.push(`commit ${short}, ${path}:${f.line}: ${f.label} (${f.id}) — ${f.hint}`);
     }
   }
   return { problems, commits: commits.length };

@@ -127,6 +127,19 @@ try {
   g('commit', '-q', '-m', 'no env');
   ok('a committed .env fails the scan');
 
+  // review round 2: the same content in a public file and in another one is judged for each file
+  mkdirSync(join(dir, 'mobile/android/app'), { recursive: true });
+  const json = `{ "current_key": "${planted.google}" }\n`;
+  writeFileSync(join(dir, 'mobile/android/app/google-services.json'), json);
+  writeFileSync(join(dir, 'src/copy.json'), json);
+  g('add', '.');
+  g('commit', '-q', '-m', 'same content twice');
+  const twice = [...scanTracked(dir).problems, ...scanCommits(base, dir).problems].filter((p) => p.includes('Google'));
+  assert.ok(twice.length === 2 && twice.every((p) => p.includes('src/copy.json')), twice.join('\n'));
+  g('rm', '-q', 'src/copy.json');
+  g('commit', '-q', '-m', 'no copy');
+  ok('the same content in the Firebase file and in another file: only the other file fails');
+
   // the command line: exit 1 and the plain message, on a copy of this repository's script and shapes
   mkdirSync(join(dir, 'scripts'));
   mkdirSync(join(dir, 'packages/shared/src'), { recursive: true });
