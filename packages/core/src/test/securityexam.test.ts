@@ -169,8 +169,49 @@ test('no route lives outside the three controllers the exam reads', () => {
   const controllers = files.filter((f) => /^@Controller\(/m.test(read(f))).sort();
   assert.deepEqual(controllers, CONTROLLERS.map((c) => c.file).sort());
   // and no route added straight on the web server (Fastify) around Nest's routes
-  for (const f of files)
-    assert.doesNotMatch(read(f), /getInstance\(\)\s*\.\s*(get|post|put|patch|delete|all|route|head|options)\(|\bfastify\.(get|post|put|patch|delete|all|route)\(/, `${f}: a route outside a controller`);
+  const inControllers = new Set<string>(CONTROLLERS.map((c) => c.file));
+  for (const f of files) if (!inControllers.has(f)) assert.deepEqual(rawRouteProblems(read(f)), [], `${f}: a route outside a controller`);
+});
+
+/**
+ * Where a server file (not a controller) could add a door around Nest's routes: any `.use(` / `.route(`, any
+ * `.get('/…')`-like call on a path, `fastify.<method>(`, and the web server itself (`getHttpAdapter()` /
+ * `getInstance()`) used anywhere but the known places of main.ts (its hooks, its content-type parsers, the 4 guards
+ * that add only hooks). Fail closed: a new use of the web server is added here on purpose, in the same commit.
+ */
+function rawRouteProblems(src: string): string[] {
+  const out: string[] = [];
+  if (/\.\s*(use|route)\s*\(/.test(src)) out.push('.use( or .route( on a server object');
+  if (/\.\s*(get|post|put|patch|delete|all|head|options)\s*\(\s*['"`]\//.test(src)) out.push("a call with a path, like .get('/…')");
+  if (/\bfastify\s*\.\s*(get|post|put|patch|delete|all|head|options)\s*\(/.test(src)) out.push('fastify.<method>(');
+  // the web server's known uses, removed one by one; anything left is a new use
+  const rest = src
+    .replace(/\b(watchRequests|guardTrap|guardRequests|guardPublicDoors)\(app\.getHttpAdapter\(\)\.getInstance\(\)(, [\w ,]+)?\)/g, '')
+    .replace(/\bapp\s*\.getHttpAdapter\(\)\s*\.getInstance\(\)\s*\.(addHook|addContentTypeParser)\(/g, '');
+  if (/getHttpAdapter|getInstance/.test(rest)) out.push('the web server (getHttpAdapter / getInstance) used in a new place');
+  return out;
+}
+
+test('a route added around the controllers, in any of these shapes, is refused', () => {
+  const main = read('apps/server/src/main.ts');
+  assert.deepEqual(rawRouteProblems(main), [], 'main.ts as it is today passes');
+  const shapes = [
+    "const fx: any = app.getHttpAdapter().getInstance();\nfx.get('/api/zz', () => 1);",
+    "app.getHttpAdapter().get('/api/zz', () => 1);",
+    "(app as any).use('/api/zz', () => 1);",
+    "(app.getHttpAdapter().getInstance() as any).get('/api/zz', () => 1);",
+    "app.getHttpAdapter().getInstance().get('/api/zz', () => 1);",
+    "app\n    .getHttpAdapter()\n    .getInstance()\n    .route({ method: 'GET', url: '/api/zz', handler: () => 1 });",
+    "const h = app.getHttpAdapter();\nh.getInstance().addHook('onRequest', () => 1);",
+    'fastify.post(PATH, () => 1);',
+    'server.all(`/api/zz`, () => 1);',
+    'app.use(handler);',
+  ];
+  for (const sh of shapes) {
+    const changed = main.replace("  app.setGlobalPrefix('api');", `  ${sh}\n  app.setGlobalPrefix('api');`);
+    assert.notEqual(changed, main);
+    assert.notDeepEqual(rawRouteProblems(changed), [], `not refused: ${sh}`);
+  }
 });
 
 test('a « public » mark or a route written in a shape the reader does not know is refused', () => {

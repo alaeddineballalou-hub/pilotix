@@ -54,7 +54,9 @@ The 27 points of the checklist video as automatic checks, a plain system with no
 - **The build** (`packages/core/src/test/securityexam.test.ts`, in `npm test`) reads the routes from the code and fails
   on a new route not listed, a listed route gone, a route made public or no longer public without the list saying
   so, another path added to a route, a route decorator it cannot read, an upload type or limit of `main.ts` that
-  differs from `EXAM_UPLOADS`, and a point whose files are missing. It plants each of those in a copy of the code
+  differs from `EXAM_UPLOADS`, a point whose files are missing, a new controller file, and a route added around the
+  controllers in any other server file (`.use(`, `.route(`, a call with a path like `.get('/…')`, or the web server
+  — `getHttpAdapter()` / `getInstance()` — used anywhere but main.ts's known hooks, parsers and guards). It plants each of those in a copy of the code
   to prove it catches them. A new route: add its line to `EXAM_DOORS` with its guard, in the same commit.
 
 Rollback of P1-03b: delete `security-exam.ts`, its line in `packages/shared/src/index.ts` and the test (nothing else
