@@ -456,12 +456,16 @@ step('a landing page order per phone number (S-04b, D30: the same silent answer)
   check((await order(1, '0661234567', MAX)) === 0, `normal use passes: ${MAX} orders from one number`);
   check((await order(1, '0661234567', 1)) === 1, 'the next one is refused');
   check((await order(1, '+213 661 23 45 67', 1)) === 1 && (await order(1, '00213661234567', 1)) === 1 && (await order(1, '٠٦٦١٢٣٤٥٦٧', 1)) === 1, 'the same number written another way (+213, 00213, Arabic digits) is the same number');
+  check((await order(1, 661234567, 1)) === 1, 'the number sent as a JSON number is the same number too (the order reads it so: S-04b review)');
   check((await order(1, '0771234567', 1)) === 0, 'another number is not touched');
   check((await order(2, '0661234567', 1)) === 0, 'the same number in another shop is counted apart');
   check((await order(1, '', 50)) === 0 && (await order(1, 'abc', 50)) === 0 && (await order(1, undefined, 50)) === 0 && (await order(1, { x: 1 }, 50)) === 0 && (await order(1, '021234567', 50)) === 0, 'no number, a bad one or a landline: never counted here (the order itself refuses it)');
   // the order door asks the address first, then the number: a refused address never counts against the number
   const api = (await import('node:fs')).readFileSync(join(ROOT, 'apps/server/src/api.ts'), 'utf8');
-  check(/overLanding\(req\.ip \|\| 'unknown', 'order'\)\) && !\(await overLandingPhone\(ref\.shop\.id, body\?\.phone\)\)/.test(api), 'the order door checks the number after the address, with the same silent answer');
+  const door = api.slice(api.indexOf('async landingOrder('), api.indexOf('async siteBook('));
+  const ipAt = door.indexOf("overLanding(req.ip || 'unknown', 'order')");
+  const phoneAt = door.indexOf('overLandingPhone(ref.shop.id, body?.phone)');
+  check(ipAt > 0 && phoneAt > ipAt && !door.includes('429'), 'the order door checks the number after the address, with the same silent answer (no 429)');
   R.clearRateMemory();
 }
 

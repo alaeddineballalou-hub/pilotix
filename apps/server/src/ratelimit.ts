@@ -104,10 +104,11 @@ export function overLanding(ip: string, kind: LandingRateKind): Promise<boolean>
 /**
  * A landing page's order per phone number (S-04b): one more order from this number in this shop; true = over the limit
  * (handled silently, D30). A number that is not an Algerian mobile is not counted (the order refuses it anyway); the
- * same number written another way (+213, 00213, spaces, Arabic digits) is the same number. Kept as a fingerprint.
+ * same number written another way (+213, 00213, spaces, Arabic digits, a JSON number) is the same number: the field is
+ * read exactly as the order reads it (`landing.ts › str(40)`). Kept as a fingerprint.
  */
 export function overLandingPhone(shopId: number | string, phone: unknown): Promise<boolean> {
-  const p = typeof phone === 'string' ? core.mobileOf(phone.slice(0, 40)) : null;
+  const p = core.mobileOf((phone === null || phone === undefined || typeof phone === 'object' ? '' : String(phone)).slice(0, 40));
   if (!p) return Promise.resolve(false);
   return overRate('lp-order-phone', `${shopId}:${p}`, LANDING_PHONE_RATE_LIMITS.order);
 }
