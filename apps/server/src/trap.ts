@@ -50,7 +50,7 @@ export class TrapAlarm {
 
   /** Counts the hit and writes its journal line when one is due. Never throws. */
   note(hit: TrapHit, req: { ip?: string; method?: string; headers?: Record<string, unknown> }, now = Date.now()): TrapEvent {
-    const ip = String(req.ip ?? '') || 'unknown';
+    const ip = String(req.ip ?? '').slice(0, 64) || 'unknown';
     const ua = req.headers?.['user-agent'];
     const e: TrapEvent = {
       ...hit,
