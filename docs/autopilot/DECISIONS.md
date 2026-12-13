@@ -409,4 +409,4 @@ The next run applies it.
 - To check after: send nothing special; in Cloudflare › Security › Events, the rule should show **no** blocked request
   on a normal day. If it ever blocks a real customer, delete the rule (it changes nothing in Pilotix).
 - Options: A) add the rule as written (recommended)  B) not now: Pilotix's own limits are enough for today
-- Answer:
+- Answer: A — add the rule as written. 13 Dec 2026 10:22 (the owner on the Development Pilotix page)
