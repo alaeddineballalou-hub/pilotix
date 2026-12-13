@@ -2,8 +2,9 @@
 // change that carries a real key is refused by the build. The shapes of a real key live in one place,
 // packages/shared/src/secret-scan.ts (read here directly by Node, no build needed). No AI, no new package, no network.
 //   node scripts/secret-scan.mjs                 every file Git keeps today (HEAD)
-//   node scripts/secret-scan.mjs --base <ref>    the same, plus every line each commit after <ref> adds (a key added
-//                                                then removed in the same push still fails: it stays in the history)
+//   node scripts/secret-scan.mjs --base <ref>    the same, plus every file version each commit after <ref> writes (a
+//                                                key added then removed in the same push still fails: it stays in the
+//                                                history); a base Git does not know: the last 50 commits
 //   node scripts/secret-scan.mjs --history       every version of every file in the whole history, once (slow)
 // A key found: its file and line, the kind of key and its first 4 characters only (never the whole key), exit 1.
 // A key that reached GitHub stays readable in the history even once deleted: replacing it is the only fix (only the
@@ -16,10 +17,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { findSecrets, isSecretFile, secretScanSkips } = await import(pathToFileURL(join(ROOT, 'packages/shared/src/secret-scan.ts')).href);
 
+/** a base Git does not know (new branch, force-push, manual run): this many last commits read instead */
+const FALLBACK_COMMITS = 50;
 /** files larger than this are built output or pictures, never a hand-written key */
 const MAX_BYTES = 2 * 1024 * 1024;
 
-const git = (args, opts = {}) => execFileSync('git', args, { cwd: opts.cwd ?? ROOT, maxBuffer: 512 * 1024 * 1024, encoding: opts.encoding ?? 'utf8', input: opts.input });
+const git = (args, opts = {}) => execFileSync('git', args, { cwd: opts.cwd ?? ROOT, maxBuffer: 512 * 1024 * 1024, encoding: opts.encoding ?? 'utf8', input: opts.input, stdio: ['pipe', 'pipe', opts.quiet ? 'ignore' : 'inherit'] });
 const isText = (buf) => !buf.subarray(0, 8000).includes(0);
 
 /** Every file Git keeps at HEAD (in `cwd`): its secret file names and keys. */
@@ -41,34 +44,32 @@ export function scanTracked(cwd = ROOT) {
   return { problems, files: files.length };
 }
 
-/** Every line the commits after `base` add (in `cwd`), and every secret file they add. */
+/** Every file version the commits after `base` write (in `cwd`), read whole from Git (not from a diff's text, which a
+ *  line starting with « ++ » could fool), and every secret file they add. A key already there before `base` would have
+ *  failed an earlier push. */
 export function scanCommits(base, cwd = ROOT) {
   const problems = [];
-  const commits = git(['rev-list', '--reverse', `${base}..HEAD`], { cwd }).split('\n').filter(Boolean);
+  const commits = git(['rev-list', '--reverse', base === '--root-all' ? 'HEAD' : `${base}..HEAD`], { cwd }).split('\n').filter(Boolean);
+  const seen = new Set();
   for (const c of commits) {
     const short = c.slice(0, 9);
-    for (const line of git(['diff-tree', '--no-commit-id', '-r', '--root', '--diff-filter=AMRC', '--name-only', '-z', c], { cwd }).split('\0').filter(Boolean)) {
-      if (isSecretFile(line)) problems.push(`commit ${short}, ${line}: a settings or key file is never committed`);
+    // --raw -z: « :mode mode old new status\0path\0 » (renames and copies: two paths, the new one last); no quoting
+    const parts = git(['diff-tree', '--no-commit-id', '-r', '--root', '-m', '--raw', '-z', '--diff-filter=AMRCT', c], { cwd }).split('\0');
+    const wanted = new Map(); // sha → path
+    for (let i = 0; i < parts.length; i++) {
+      if (!parts[i].startsWith(':')) continue;
+      const meta = parts[i].slice(1).split(' ');
+      const status = meta[4] ?? '';
+      const path = /^[RC]/.test(status) ? parts[(i += 2)] : parts[(i += 1)];
+      if (!path) continue;
+      if (isSecretFile(path)) problems.push(`commit ${short}, ${path}: a settings or key file is never committed`);
+      if (meta[0] === '160000' || secretScanSkips(path) || seen.has(meta[3])) continue;
+      seen.add(meta[3]);
+      wanted.set(meta[3], path);
     }
-    // the lines the commit adds, file by file (-U0: no context lines, only + lines read)
-    const diff = git(['show', '--format=', '--no-color', '-U0', '--no-ext-diff', '--diff-filter=AMRC', c], { cwd });
-    let path = null;
-    let added = [];
-    const flush = () => {
-      if (path && !secretScanSkips(path) && added.length) {
-        for (const f of findSecrets(added.map((a) => a.text).join('\n'), path)) problems.push(`commit ${short}, ${path}:${added[f.line - 1].n}: ${f.label} (${f.id}) — ${f.hint}`);
-      }
-      added = [];
-    };
-    let n = 0;
-    for (const l of diff.split('\n')) {
-      if (l.startsWith('diff --git ')) { flush(); path = null; continue; }
-      if (l.startsWith('+++ ')) { path = l.slice(4).replace(/^b\//, ''); continue; }
-      const h = l.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-      if (h) { n = Number(h[1]); continue; }
-      if (l.startsWith('+')) added.push({ n: n++, text: l.slice(1) });
+    for (const [, path, text] of readBlobs([...wanted.keys()], cwd, (sha) => wanted.get(sha))) {
+      for (const f of findSecrets(text, path)) problems.push(`commit ${short}, ${path}:${f.line}: ${f.label} (${f.id}) — ${f.hint}`);
     }
-    flush();
   }
   return { problems, commits: commits.length };
 }
@@ -124,19 +125,22 @@ if (main) {
     problems.push(...t.problems);
     console.log(`files kept today: ${t.files} read`);
     const i = args.indexOf('--base');
-    const base = i >= 0 ? args[i + 1] : '';
-    if (base) {
+    let base = i >= 0 ? args[i + 1] ?? '' : null;
+    if (base !== null) {
       let known = !/^0+$/.test(base);
       if (known) {
-        try { git(['cat-file', '-e', `${base}^{commit}`]); } catch { known = false; }
+        try { git(['cat-file', '-e', `${base}^{commit}`], { quiet: true }); } catch { known = false; }
       }
-      if (known) {
-        const c = scanCommits(base);
-        problems.push(...c.problems);
-        console.log(`commits after ${base.slice(0, 9)}: ${c.commits} read`);
-      } else {
-        console.log(`base ${base || '(none)'} unknown here (a new branch): only the files kept today are read`);
+      if (!known) {
+        // a new branch, a force-push or a manual run: the last FALLBACK_COMMITS commits instead (never none)
+        const count = Number(git(['rev-list', '--count', 'HEAD']).trim());
+        const back = Math.min(FALLBACK_COMMITS, count);
+        console.log(`base ${base || '(none)'} unknown here: the last ${back} commits are read`);
+        base = back >= count ? '' : `HEAD~${back}`;
       }
+      const c = base ? scanCommits(base) : scanCommits('--root-all');
+      problems.push(...c.problems);
+      console.log(`commits read: ${c.commits}`);
     }
   }
   if (problems.length) {

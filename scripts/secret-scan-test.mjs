@@ -10,6 +10,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { scanTracked, scanCommits, scanHistory } from './secret-scan.mjs';
 
+// the child scans get the same flag as this run (Node 22 before 22.18 reads a .ts file only with it)
+const NODE_FLAGS = process.execArgv.filter((a) => a === '--experimental-strip-types');
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { findSecrets, isSecretFile, SECRET_SHAPES } = await import(pathToFileURL(join(ROOT, 'packages/shared/src/secret-scan.ts')).href);
 let n = 0;
@@ -58,6 +60,7 @@ const normal = [
   'integrity: sha512-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ==',
 ];
 for (const line of normal) assert.deepEqual(findSecrets(line, 'apps/server/src/x.ts'), [], line);
+for (const glued of ['_' + planted.github, 'x' + planted.aws]) assert.equal(findSecrets(glued, 'src/x.ts').length, 1, glued.slice(0, 8));
 ok('normal code passes (local database addresses, ${…} values, the trap alarm\'s fake keys, AWS\'s documentation example)');
 
 // 3. the Firebase app key is public only in its own file
@@ -97,7 +100,18 @@ try {
   assert.ok(!c[0].includes(planted.github));
   ok('a key added then removed in the same push still fails it (it stays in the history), at its file and line');
 
-  const h = scanHistory(dir).problems;
+  // review round 1: an added line starting with « ++ » once hid the next lines from the scan (read as a file header)
+  writeFileSync(join(dir, 'src/e.ts'), `x\n++ b/x.png\n++ ${planted.aws}\nconst k = '${planted.npm}';\n`);
+  g('add', '.');
+  g('commit', '-q', '-m', 'tricky lines');
+  g('rm', '-q', 'src/e.ts');
+  g('commit', '-q', '-m', 'remove tricky');
+  const t = scanCommits(base, dir).problems.filter((p) => p.includes('src/e.ts'));
+  assert.equal(t.length, 2, t.join('\n'));
+  assert.ok(t.some((p) => /src\/e\.ts:3: AWS access key/.test(p)) && t.some((p) => /src\/e\.ts:4: npm token/.test(p)));
+  ok('lines starting with « ++ » hide nothing (each new file version is read whole)');
+
+  const h = scanHistory(dir).problems.filter((p) => !p.includes('src/e.ts'));
   assert.equal(h.length, 1);
   assert.match(h[0], /^src\/app\.ts \(version [0-9a-f]{9}\):2: GitHub token/);
   ok('the history scan finds it too, in the old version of the file');
@@ -120,7 +134,7 @@ try {
   writeFileSync(join(dir, 'src/planted.ts'), `export const k = '${planted.stripe}';\n`);
   g('add', '.');
   g('commit', '-q', '-m', 'planted');
-  const run = spawnSync(process.execPath, ['scripts/secret-scan.mjs', '--base', base], { cwd: dir, encoding: 'utf8' });
+  const run = spawnSync(process.execPath, [...NODE_FLAGS, 'scripts/secret-scan.mjs', '--base', base], { cwd: dir, encoding: 'utf8' });
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stderr, /src\/planted\.ts:1: Stripe live key \(stripe\) — sk_l… /);
   assert.ok(!(run.stdout + run.stderr).includes(planted.stripe), 'the whole key never printed');
@@ -128,12 +142,16 @@ try {
 
   writeFileSync(join(dir, 'src/planted.ts'), 'export const k = process.env.STRIPE_KEY;\n');
   g('commit', '-q', '-am', 'key in settings');
-  const clean = spawnSync(process.execPath, ['scripts/secret-scan.mjs'], { cwd: dir, encoding: 'utf8' });
+  const clean = spawnSync(process.execPath, [...NODE_FLAGS, 'scripts/secret-scan.mjs'], { cwd: dir, encoding: 'utf8' });
   assert.equal(clean.status, 0, clean.stdout + clean.stderr);
-  const newBranch = spawnSync(process.execPath, ['scripts/secret-scan.mjs', '--base', '0000000000000000000000000000000000000000'], { cwd: dir, encoding: 'utf8' });
-  assert.equal(newBranch.status, 0, newBranch.stdout + newBranch.stderr);
-  assert.match(newBranch.stdout, /unknown here \(a new branch\): only the files kept today are read/);
-  ok('today\'s files clean → exit 0; an unknown base (a new branch) reads today\'s files only');
+  const newBranch = spawnSync(process.execPath, [...NODE_FLAGS, 'scripts/secret-scan.mjs', '--base', '0000000000000000000000000000000000000000'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(newBranch.status, 1, 'an unknown base still reads the last commits: the removed keys are found');
+  assert.match(newBranch.stdout, /unknown here: the last \d+ commits are read/);
+  g('checkout', '-q', '--orphan', 'fresh');
+  g('commit', '-q', '-m', 'fresh start');
+  const fresh = spawnSync(process.execPath, [...NODE_FLAGS, 'scripts/secret-scan.mjs', '--base', ''], { cwd: dir, encoding: 'utf8' });
+  assert.equal(fresh.status, 0, fresh.stdout + fresh.stderr);
+  ok('today\'s files clean → exit 0; an unknown or empty base (new branch, force-push, manual run) reads the last commits, never none');
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

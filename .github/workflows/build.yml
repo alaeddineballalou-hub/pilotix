@@ -162,8 +162,8 @@ jobs:
           npm audit --package-lock-only --omit=dev --audit-level=critical
           npm audit --package-lock-only --omit=dev --audit-level=high > audit.txt 2>&1 || { echo "::warning title=Packages::$(grep -E '^[a-z@].*  ' audit.txt | head -5 | tr '\n' ' ')"; cat audit.txt; }
 
-  # a real key never goes into Git (ledger P1-03a, security exam): every file kept today and every line the push's
-  # commits add (a key added then removed in the same push still fails), against the shapes of
+  # a real key never goes into Git (ledger P1-03a, security exam): every file kept today and every file version the
+  # push's commits write (a key added then removed in the same push still fails), against the shapes of
   # packages/shared/src/secret-scan.ts. No install, no secret, no network; only the start of a key is ever printed.
   secrets:
     name: Secret scan (no key in the code)

@@ -25,7 +25,9 @@ The 27 points of the checklist video as automatic checks, a plain system with no
 - **The build** (job « Secret scan » of `.github/workflows/build.yml`, every push to `main` and every pull request):
   `scripts/secret-scan-test.mjs` (planted fake keys fail it, normal code passes, a key added then removed in the same
   push still fails, only the first 4 characters of a key are ever printed), then
-  `scripts/secret-scan.mjs --base <previous main>`: every file kept today and every line the push's commits add.
+  `scripts/secret-scan.mjs --base <previous main>`: every file kept today and every file version the push's commits
+  write, read whole from Git (a base Git does not know — a new branch, a force-push, a manual run — reads the last 50
+  commits instead, never none).
   No install, no secret, no network. Locally: `node scripts/secret-scan.mjs --base origin/main`.
 - **The whole history, once** (13 Dec 2026, `node scripts/secret-scan.mjs --history`, every branch and tag of the
   GitHub copy): 59 096 file versions read, **no key and no key file found**. Run it again the same way after a new
