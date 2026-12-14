@@ -15,6 +15,8 @@
 	# P1-04c3 (docs/webhook-keys.md): every line Caddy writes (Docker's log of the web box) loses a webhook's key. When
 	# the Pilotix server cannot be reached (a restart, a crash), Caddy's error line carries the request: its address
 	# (`?key=`) and its headers (x-webhook-key, x-pilotix-key). They are deleted here; the rest of the line stays.
+	# P1-04c4: Meta's check of a webhook (GET /api/hooks/meta, /api/hooks/meta-app) carries the verify token in its
+	# address (`hub.verify_token`): deleted too.
 	# scripts/caddy-test.mjs sends a keyed request to a server that is not there and CI reads the box's log.
 	log default {
 		format filter {
@@ -22,6 +24,7 @@
 			fields {
 				request>uri query {
 					delete key
+					delete hub.verify_token
 				}
 				request>headers>X-Webhook-Key delete
 				request>headers>X-Pilotix-Key delete

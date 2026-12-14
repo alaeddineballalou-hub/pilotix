@@ -196,6 +196,21 @@ if (BOX) {
       check(r.status === 502, `/api/hooks/${door}: 502 (no Pilotix server here)`, `${r.status}`);
     }),
   );
+  // P1-04c4: Meta's check of a webhook carries the verify token in its address (`hub.verify_token`): the shop's door
+  // (both addresses) and Pilotix's own Meta app. The token goes; the rest of the address (hub.challenge) stays.
+  const metaSent = [];
+  await Promise.all(
+    ['/api/hooks/meta', '/api/s/caddyshop/hooks/meta', '/api/hooks/meta-app'].map(async (path, i) => {
+      const token = KEY(`m${i}`);
+      const challenge = `caddychallenge${i}x${Date.now()}`;
+      metaSent.push({ path, token, challenge });
+      const r = await fetch(`${BASE}${path}?hub.mode=subscribe&hub.verify_token=${token}&hub.challenge=${challenge}`, {
+        signal: AbortSignal.timeout(20_000),
+      });
+      await r.text();
+      check(r.status === 502, `${path}: 502 (no Pilotix server here)`, `${r.status}`);
+    }),
+  );
   await new Promise((ok) => setTimeout(ok, 500));
   const { spawnSync } = await import('node:child_process');
   const out = spawnSync('docker', ['logs', BOX], { encoding: 'utf8' });
@@ -205,6 +220,11 @@ if (BOX) {
     const line = log.split('\n').find((l) => l.includes('http.log.error') && l.includes(`/api/hooks/${door}?shop=7`));
     check(!!line, `/api/hooks/${door}: Caddy wrote its error line (the address without the key)`);
     for (const k of keys) check(!log.includes(k), `/api/hooks/${door}: key ${k.slice(12, 14)} not in the log`);
+  }
+  for (const { path, token, challenge } of metaSent) {
+    const line = log.split('\n').find((l) => l.includes('http.log.error') && l.includes(challenge));
+    check(!!line, `${path}: Caddy wrote its error line (the address without the verify token)`);
+    check(!log.includes(token), `${path}: the verify token not in the log`);
   }
 }
 

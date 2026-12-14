@@ -58,8 +58,10 @@ test("every line Caddy writes (its error line too) loses the key: address and he
   const log = /\n\tlog default \{\n([\s\S]*?)\n\t\}/.exec(`\n${global}`)?.[1] ?? '';
   assert.ok(log, 'deploy/Caddyfile: the global `log default { … }` is gone (Caddy’s error line would keep ?key= and the key headers)');
   assert.match(log, /format filter \{/, 'log default: format filter');
-  assert.match(log, /request>uri query \{\s*delete key\s*\}/, 'log default: request>uri query { delete key }');
+  assert.match(log, /request>uri query \{[^}]*\bdelete key\s*\n[^}]*\}/, 'log default: request>uri query { delete key }');
   for (const h of ['X-Webhook-Key', 'X-Pilotix-Key']) assert.match(log, new RegExp(`request>headers>${h} delete`), `log default: request>headers>${h} delete`);
+  // P1-04c4: Meta's check of a webhook (hooks/meta, hooks/meta-app) carries the verify token in its address
+  assert.match(log, /request>uri query \{[^}]*\bdelete hub\.verify_token\b[^}]*\}/, 'log default: request>uri query { delete hub.verify_token }');
   // the real proof (a forced 502, then the box's log read): scripts/caddy-test.mjs with CADDY_CONTAINER, in build.yml
   assert.ok(read('.github/workflows/build.yml').includes('CADDY_CONTAINER=caddytest node scripts/caddy-test.mjs'), 'build.yml: the Caddy log check runs');
 });
