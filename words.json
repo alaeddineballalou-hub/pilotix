@@ -750,6 +750,18 @@
   "P1-07b": {
    "hash": "75a986cb2fe9",
    "words": "Check login time limits, uploads, couriers' update keys, public form limits; fix each gap"
+  },
+  "P1-07c": {
+   "hash": "c60ed66525b6",
+   "words": "You choose how long the phone app stays logged in; a browser can't pretend to be it"
+  },
+  "P1-07d": {
+   "hash": "ad5628ee626e",
+   "words": "Logo, landing and SAV photos: a file pretending to be a picture is refused when saved"
+  },
+  "P1-07e": {
+   "hash": "94bb7670d7fd",
+   "words": "Check if couriers, SMS and TikTok put a signature on their updates; notes only, no change"
   }
  },
  "decisions": {
