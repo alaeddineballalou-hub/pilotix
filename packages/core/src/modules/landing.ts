@@ -535,8 +535,14 @@ export function followedRefs(refs: ImgRef[], productId: number, set: ProductPhot
   return [...f.keep.map((i) => refs[i]), ...live];
 }
 
-/** a product's photo for /lp/pp/<product>/<m|v<id>>-<version>.<ext> (its bytes; null: none or not a picture of the shop) */
+/**
+ * a product's photo for /lp/pp/<product>/<m|v<id>>-<version>.<ext> (its bytes; null: none, not a picture of the shop, or
+ * a product no landing page shows). Only `followedRefs` makes these addresses, always from a landing page's product (any
+ * page, on or off: the shop's site, group pages and the Meta catalog list pages too), so a product on no page never
+ * answers to someone counting numbers up (ledger P1-04b).
+ */
 export async function productPhotoFile(db: Db, productId: number, key: string): Promise<{ type: string; base64: string } | null> {
+  if (!(await db.query('SELECT 1 FROM landing_pages WHERE product_id = $1 LIMIT 1', [productId])).length) return null;
   const r = key === 'm' ? (await db.query('SELECT photo FROM products WHERE id = $1', [productId]))[0] : /^v\d+$/.test(key) ? (await db.query('SELECT photo FROM product_variants WHERE id = $1 AND product_id = $2', [Number(key.slice(1)), productId]))[0] : null;
   const m = r?.photo ? /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(String(r.photo)) : null;
   return m ? { type: m[1], base64: m[2] } : null;

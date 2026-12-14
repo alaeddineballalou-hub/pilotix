@@ -176,6 +176,17 @@ test('pages follow their product: its photo, a new variant photo, an off variant
   assert.deepEqual(await call('landing.productPhoto', admin, { productId: pid, key: 'm' }), { type: 'image/png', base64: Buffer.from('photo-4').toString('base64') });
   assert.deepEqual(await call('landing.productPhoto', admin, { productId: pid, key: `v${a}` }), { type: 'image/png', base64: Buffer.from('photo-2').toString('base64') });
   assert.equal(await call('landing.productPhoto', admin, { productId: pid, key: 'v999999' }), null);
+  // P1-04b: a product no landing page shows never answers, even with a photo (numbers counted up)
+  const alone = Number((await db.query(`INSERT INTO products (name, sku, price, photo) VALUES ('Seul', $1, 1000, $2) RETURNING id`, [`ALONE-${pid}`, png(7)]))[0].id);
+  const va = Number((await db.query(`INSERT INTO product_variants (product_id, title, sku, active, photo) VALUES ($1, 'x', $2, true, $3) RETURNING id`, [alone, `ALONE-${pid}-V`, png(8)]))[0].id);
+  assert.equal(await call('landing.productPhoto', admin, { productId: alone, key: 'm' }), null);
+  assert.equal(await call('landing.productPhoto', admin, { productId: alone, key: `v${va}` }), null);
+  // a variant of the page's product asked under another product's number: refused as before
+  assert.equal(await call('landing.productPhoto', admin, { productId: alone, key: `v${a}` }), null);
+  // its page turned off still answers (group pages, the shop's site, cached pages and the catalog may still show it)
+  await db.query('UPDATE landing_pages SET active = false WHERE id = $1', [pg.id]);
+  assert.deepEqual(await call('landing.productPhoto', admin, { productId: pid, key: 'm' }), { type: 'image/png', base64: Buffer.from('photo-4').toString('base64') });
+  await db.query('UPDATE landing_pages SET active = true WHERE id = $1', [pg.id]);
 
   // colour b off: its choice and its poster leave the page; colour a off: its product photo too
   await db.query('UPDATE product_variants SET active = false WHERE id = $1', [b]);
