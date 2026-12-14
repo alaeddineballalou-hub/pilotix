@@ -726,6 +726,14 @@
   "P1-04c4": {
    "hash": "bf75f0c1bc1c",
    "words": "Meta’s check key for the Message AI also kept out of the web server’s error log"
+  },
+  "P1-06a": {
+   "hash": "98ec6426a7e6",
+   "words": "Translation add-on (i18next) updated, closing its security hole; all texts unchanged"
+  },
+  "P1-06b": {
+   "hash": "b90d29706662",
+   "words": "Update zod, the add-on that checks incoming data, to close its security hole"
   }
  },
  "decisions": {
