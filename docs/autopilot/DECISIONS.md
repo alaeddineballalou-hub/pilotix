@@ -424,4 +424,4 @@ The next run applies it.
   branch on `main`, reruns the checks and pushes it (nothing goes on the Deploy page: the server part is already live
   with P1-01).
 - Options: A) you open a Claude chat after 22:00 and say « push P1-01b » (recommended)  B) not now: keep it on its branch
-- Answer:
+- Answer: A — you open a Claude chat after 22:00 and say « push P1-01b ». 14 Dec 2026 10:24 (the owner on the Development Pilotix page)
