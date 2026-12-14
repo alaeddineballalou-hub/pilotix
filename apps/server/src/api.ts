@@ -470,7 +470,7 @@ function codesFullToDoctor(e: unknown): never {
   throw e;
 }
 /** The X-Seller header of an agency's space: a store's id, or « all » (anything else: none). */
-const sellerOf =(v: unknown): number | 'all' | undefined => {
+const sellerOf = (v: unknown): number | 'all' | undefined => {
   const s = String(Array.isArray(v) ? v[0] : (v ?? '')).trim();
   if (s === 'all') return 'all';
   return /^[1-9]\d{0,9}$/.test(s) ? Number(s) : undefined;

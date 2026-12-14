@@ -33,7 +33,10 @@ export async function phoneCodesLastHour(t: Tenancy, now = Date.now()): Promise<
   return Number((await t.platform.query('SELECT count(*)::int AS n FROM platform.phone_codes WHERE created_at > $1::timestamptz', [iso(now - 3_600_000)]))[0]?.n ?? 0);
 }
 
-/** Refuses a new code when the platform already made `PHONE_CODE.platformPerHour` in the last hour. */
+/**
+ * Refuses a new code when the platform already made `PHONE_CODE.platformPerHour` in the last hour. Not atomic with the
+ * insert: requests at the same moment can pass a few above the cap (bounded by the per-address limits): acceptable here.
+ */
 async function platformRoom(t: Tenancy, now: number): Promise<void> {
   if ((await phoneCodesLastHour(t, now)) >= PHONE_CODE.platformPerHour) throw bad(PHONE_CODES_FULL);
 }
