@@ -39,6 +39,7 @@ import { mailConfigured, sendMail } from './mail';
 import { PlatformController, PlatformGuard } from './platform';
 import { PUBLIC, Public } from './public';
 import { limitMail, resetMail } from './resetMail';
+import { answerForgot, type PasswordChangeBy, passwordChangedNotice } from './passwordMails';
 import { promises as dns } from 'node:dns';
 import { domainLookup } from './domainDns';
 import { domainEcho, echoNonceOk, reachDomain } from './domainEcho';
@@ -1059,10 +1060,6 @@ class ApiController {
   }
 
   /**
-   * "Mot de passe oublié": e-mails a one-time link (for every store of the person). Same answer whether the account
-   * exists or not, and the e-mail leaves after the answer (no timing difference). 5 requests per 15 minutes per address.
-   */
-  /**
    * « Se déconnecter »: this device's session ends on the server too (its token is refused from now on, by the API and
    * the live updates). The person's other devices stay logged in. Always answers ok (an unknown or old token: nothing).
    */
@@ -1081,6 +1078,10 @@ class ApiController {
     return { ok: true };
   }
 
+  /**
+   * "Mot de passe oublié": e-mails a one-time link (for every store of the person). Same answer whether the account
+   * exists or not: the answer leaves before any account is read (answerForgot). 5 requests per 15 minutes per address.
+   */
   @Public()
   @Post('auth/forgot')
   async forgot(@Body() body: unknown, @Req() req: { ip?: string }) {
@@ -1090,9 +1091,9 @@ class ApiController {
     if (!mailConfigured()) throw new HttpException({ message: 'L’envoi d’e-mails n’est pas configuré sur ce serveur. Demandez à votre administrateur.' }, 503);
     const b = ForgotBody.safeParse(body);
     if (!b.success) throw new core.AppError('bad_request', 'Email invalide');
-    const r = await core.accountResetRequest(this.core.t, b.data.email);
-    if (r) sendLater(r.kind === 'link' ? resetMail(r) : limitMail(r), 'Reset');
-    return { ok: true };
+    // the answer before any account is read: a real and an unknown e-mail answer in the same time (ledger R-01)
+    const t = this.core.t;
+    return answerForgot(b.data.email, { request: (email) => core.accountResetRequest(t, email), send: (r) => sendLater(r.kind === 'link' ? resetMail(r) : limitMail(r), 'Reset') });
   }
 
   /** What a link is (an invitation says « choose your password »; null: used or too old). */
@@ -1113,9 +1114,14 @@ class ApiController {
     checkLogin(ipKey, 10);
     const b = ResetBody.safeParse(body);
     if (!b.success) throw new core.AppError('bad_request', 'Lien invalide');
+    // who gets « votre mot de passe a été changé » (an invitation's first password: nobody, it is not a change)
+    let changed: { email: string; name?: string } | null = null;
     try {
-      if (await core.linkKind(this.core.t, b.data.token)) await core.passwordFromLink(this.core.t, b.data.token, b.data.password);
-      else {
+      const kind = await core.linkKind(this.core.t, b.data.token);
+      if (kind) {
+        const acc = await core.passwordFromLink(this.core.t, b.data.token, b.data.password);
+        if (kind === 'reset') changed = acc;
+      } else {
         const m = b.data.token.match(/^(\d{1,9})\.(.+)$/);
         const ref = m ? await this.core.shop({ id: Number(m[1]) }) : await this.core.primary();
         if (!ref || ref.shop.demo || ref.shop.status === 'archived' || ref.shop.status === 'deleted') throw new core.AppError('bad_request', 'Ce lien n’est plus valable. Demandez un nouveau lien.');
@@ -1123,12 +1129,14 @@ class ApiController {
         const p = (await ref.db.query('SELECT id FROM profiles WHERE email = $1', [r.email]))[0];
         // a link sent to the e-mail: the person's own password
         if (p) await core.propagateProfilePassword(this.core.t, ref.shop.schema, Number(p.id), 'self');
+        changed = { email: r.email };
       }
     } catch (e) {
       failedLogin(ipKey);
       throw e;
     }
     this.core.authEpoch++;
+    if (changed) this.noticePassword(changed, 'link');
     return { ok: true };
   }
 
@@ -1473,6 +1481,7 @@ class ApiController {
     if (name === 'me.password') {
       // chosen in Mon profil: whoever chose the old one decides (only a link sent to the e-mail makes it the person's own)
       await core.propagateProfilePassword(this.core.t, req.shop.shop.schema, req.session.profile.id, 'keep');
+      this.noticePassword(req.session.profile, 'self');
       return { ...out, token: await this.signShop(req.shop, req.session.profile.id) };
     }
     return out;
@@ -1535,7 +1544,21 @@ class ApiController {
       if (body.password) await core.propagateProfilePassword(t, schema, Number(body.id), 'admin');
     }
     if (name === 'admin.users.resetPassword' && body?.id) await core.propagateProfilePassword(t, schema, Number(body.id), 'admin');
+    // the person learns that an administrator gave them a new password (at the e-mail the account has now)
+    if ((name === 'users.update' && body?.id && typeof body.password === 'string' && body.password !== '') || (name === 'admin.users.resetPassword' && body?.id)) {
+      const p = (await req.shop.db.query('SELECT email, name FROM profiles WHERE id = $1', [Number(body.id)]))[0];
+      if (p) this.noticePassword(p, 'admin');
+    }
     return out;
+  }
+
+  /** « Votre mot de passe a été changé »: after the change is saved (a refused one never gets here), never blocking. */
+  private noticePassword(who: { email?: string | null; name?: string | null }, by: PasswordChangeBy) {
+    if (!mailConfigured()) return;
+    passwordChangedNotice(this.core.t, who, by).then(
+      (m) => sendLater(m, 'Password notice'),
+      (e) => new Logger('Mail').error(`Password notice failed: ${e?.message || e}`),
+    );
   }
 
   /** Referral › Referral: the store's code, its link, and the stores it brought (the free months earned and used). */

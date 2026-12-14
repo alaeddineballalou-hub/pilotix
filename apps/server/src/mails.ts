@@ -154,6 +154,49 @@ export function verifyMail(m: { token: string; email: string; name: string; lang
   return mail(m.email, T.s, { l, title: T.t, icon: '✅', hello: hello(l, m.name), lines: [T.a], button: { label: T.btn, link: `${site()}/verify/${m.token}` }, after: [`⏱️ ${T.v}`], note: NOT_YOU[l] });
 }
 
+/**
+ * After every change of the password (a « Mot de passe oublié » link, Mon profil, an administrator): the time, and « ce
+ * n'était pas vous ? » with the « Mot de passe oublié » link (ledger R-01). Never the password itself.
+ */
+export function passwordChangedMail(m: { email: string; name: string; language: string; by: 'link' | 'self' | 'admin' }, now = new Date()): Mail {
+  const l = lang(m.language);
+  const when = now.toLocaleString(LOCALE[l], { timeZone: 'Africa/Algiers', dateStyle: 'long', timeStyle: 'short' });
+  const T = {
+    fr: {
+      s: 'Pilotix : votre mot de passe a été changé',
+      t: 'Votre mot de passe a été changé',
+      a: { link: 'Le mot de passe de votre compte Pilotix a été changé avec le lien « Mot de passe oublié ».', self: 'Le mot de passe de votre compte Pilotix a été changé dans « Mon profil ».', admin: 'Un administrateur de votre boutique a donné un nouveau mot de passe à votre compte Pilotix.' }[m.by],
+      b: 'Ce n’était pas vous ? Choisissez tout de suite un nouveau mot de passe avec « Mot de passe oublié », puis prévenez votre administrateur.',
+      acc: 'Compte',
+      at: 'Changé le',
+      btn: 'Mot de passe oublié',
+      note: 'C’était vous ? Vous n’avez rien à faire.',
+    },
+    en: {
+      s: 'Pilotix: your password was changed',
+      t: 'Your password was changed',
+      a: { link: 'The password of your Pilotix account was changed with the “Forgot password” link.', self: 'The password of your Pilotix account was changed in “My profile”.', admin: 'An administrator of your store gave your Pilotix account a new password.' }[m.by],
+      b: 'Was it not you? Choose a new password right away with “Forgot password”, then tell your administrator.',
+      acc: 'Account',
+      at: 'Changed on',
+      btn: 'Forgot password',
+      note: 'Was it you? You have nothing to do.',
+    },
+    ar: {
+      s: 'Pilotix: تم تغيير كلمة مرورك',
+      t: 'تم تغيير كلمة مرورك',
+      a: { link: 'تم تغيير كلمة مرور حسابك في Pilotix عبر رابط «نسيت كلمة المرور».', self: 'تم تغيير كلمة مرور حسابك في Pilotix من «ملفي الشخصي».', admin: 'أعطى أحد مسؤولي متجرك كلمة مرور جديدة لحسابك في Pilotix.' }[m.by],
+      b: 'لم تكن أنت؟ اختر كلمة مرور جديدة فورًا عبر «نسيت كلمة المرور»، ثم أخبر مسؤولك.',
+      acc: 'الحساب',
+      at: 'تاريخ التغيير',
+      btn: 'نسيت كلمة المرور',
+      note: 'كنت أنت؟ لا شيء عليك فعله.',
+    },
+  }[l];
+  // the login page opens on « Mot de passe oublié » (layout/Login.tsx reads ?forgot=1)
+  return mail(m.email, T.s, { l, title: T.t, icon: '🔐', hello: hello(l, m.name), lines: [T.a, T.b], box: [[T.acc, m.email], [T.at, when]], button: { label: T.btn, link: `${site()}/?forgot=1` }, note: T.note });
+}
+
 // ---------------------------------------------------------------- stores made from the control room
 function inviteMail(m: Extract<OwnerMail, { kind: 'invite' }>): Mail {
   const l = lang(m.language);

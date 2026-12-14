@@ -1,13 +1,15 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { ACCOUNT_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
-import { resetPasswordWithLink } from '../lib/backend';
+import { linkKind, resetPasswordWithLink } from '../lib/backend';
 import { leaveAddress } from '../lib/route';
 import { AuthShell, AuthTitle, PasswordInput } from './AuthShell';
+import { openForgotNext } from './Login';
 
 /**
  * The page opened from the "mot de passe oublié" e-mail (#/reset/<secret>), or from an invitation (#/invite/<secret>):
- * the person chooses their password, for every store they work in. Only they know it.
+ * the person chooses their password, for every store they work in. Only they know it. The link is asked first: a used
+ * or too old one says so with « demander un nouveau lien », never the form (ledger R-01).
  */
 export function ResetPassword({ token, invite }: { token: string; invite?: boolean }) {
   const { t } = useTranslation();
@@ -16,6 +18,16 @@ export function ResetPassword({ token, invite }: { token: string; invite?: boole
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  // 'checking' until the server says what the link is; the server could not be asked: the form (it checks again)
+  const [link, setLink] = useState<'checking' | 'ok' | 'dead'>('checking');
+
+  useEffect(() => {
+    let on = true;
+    linkKind(token).then((r) => on && setLink(r.kind === null ? 'dead' : 'ok'));
+    return () => {
+      on = false;
+    };
+  }, [token]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -35,6 +47,31 @@ export function ResetPassword({ token, invite }: { token: string; invite?: boole
 
   // the secret leaves the address bar and the history
   const toLogin = () => leaveAddress();
+  // « demander un nouveau lien »: the login page opens on « Mot de passe oublié »
+  const askNew = () => {
+    openForgotNext();
+    leaveAddress();
+  };
+
+  if (link === 'checking')
+    return (
+      <AuthShell>
+        <AuthTitle a={invite ? t('login.inviteTitle') : t('login.resetTitle')} sub="…" />
+      </AuthShell>
+    );
+
+  if (link === 'dead')
+    return (
+      <AuthShell>
+        <AuthTitle a={t('login.linkDeadTitle')} sub={t('login.linkDeadText')} />
+        <button type="button" className="pxa-submit" onClick={askNew}>
+          {t('login.linkDeadAsk')}
+        </button>
+        <button type="button" className="pxa-back" onClick={toLogin}>
+          ← {t('login.backToLogin')}
+        </button>
+      </AuthShell>
+    );
 
   return (
     <AuthShell>

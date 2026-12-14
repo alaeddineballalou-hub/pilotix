@@ -166,8 +166,9 @@ export const forgotAvailable = () =>
     .catch(() => false);
 export const requestPasswordReset = (email: string) => authRequest<{ ok: true }>('/auth/forgot', { email });
 export const resetPasswordWithLink = (token: string, password: string) => authRequest<{ ok: true }>('/auth/reset', { token, password });
-/** What a link is: an invitation (« choose your password »), a new-password link, or nothing (used, too old). */
-export const linkKind = (token: string) => authRequest<{ kind: 'reset' | 'invite' | null }>(`/auth/link/${encodeURIComponent(token)}`).catch(() => ({ kind: null }));
+/** What a link of an e-mail is: null = used or too old; « unknown » = the server could not be asked (the form shows). */
+export const linkKind = (token: string) =>
+  authRequest<{ kind: 'reset' | 'invite' | null }>(`/auth/link/${encodeURIComponent(token)}`).catch(() => ({ kind: 'unknown' as const }));
 /** The e-mail check link. */
 export const verifyEmail = (token: string) => authRequest<{ ok: true }>('/auth/verify', { token });
 

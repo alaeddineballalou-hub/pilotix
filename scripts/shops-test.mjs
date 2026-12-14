@@ -16,6 +16,14 @@ const API = process.env.API || 'http://localhost:3000/api';
 const run = Date.now().toString(36).slice(-6); // names unique per run: the script can run twice on one server
 const em = (n) => `${n}.${run}@shops-test.dz`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** « Votre mot de passe a été changé » e-mails to `to` after the first `after` (ledger R-01; sent after the answer). */
+const CHANGED = /mot de passe a été changé|password was changed|تم تغيير كلمة مرورك/;
+const notices = async (to, after) => {
+  await sleep(800);
+  return allMails()
+    .slice(after)
+    .filter((x) => String(x.to || '').toLowerCase().includes(to.toLowerCase()) && CHANGED.test(String(x.subject)));
+};
 
 // ---------------------------------------------------------------- helpers
 const results = [];
@@ -191,10 +199,13 @@ await section('A store for a NEW person: invitation e-mail, the owner chooses th
   assert.equal((await must(`/auth/link/${tok}`)).kind, 'invite');
   await fails(login(email, 'Anything-123'), 401);
   ok('before choosing a password nobody can log in');
+  const nI = mailCount();
   await fails(must('/auth/reset', { token: tok, password: 'short' }), 400);
   await must('/auth/reset', { token: tok, password: 'Owner1-Password!' });
   assert.equal((await must(`/auth/link/${tok}`)).kind, null);
   ok('the owner chose a password with the link; the link is used up');
+  assert.equal((await notices(email, nI)).length, 0);
+  ok('the first password of an invitation (and a refused one): no « mot de passe changé » e-mail');
   const l = await login(email, 'Owner1-Password!');
   assert.ok(l.token, 'one store → straight in');
   assert.equal(l.session.shop.id, r.id);
@@ -362,16 +373,31 @@ await section('The team: the owner is protected; an admin sets passwords only of
   assert.ok(staff && me);
   const st = await login(ctx.staff1.email, ctx.staff1.password, ctx.owner1.shopId);
   await fails(rpc(st.token, 'users.update', { id: me.id, name: 'Hacked' }), 403, /propriétaire/);
+  const nR = mailCount();
   await fails(rpc(st.token, 'admin.users.resetPassword', { id: me.id }), 403);
   ok('another admin cannot change or reset the owner');
   await fails(rpc(T, 'users.update', { id: staff.id, password: 'New-Password-99' }), 403, /autre boutique/);
   ok('a person who works in another store too: the admin cannot set their password');
+  assert.equal((await notices(ctx.owner1.email, nR)).length + (await notices(ctx.staff1.email, nR)).length, 0);
+  ok('a refused password change: no « mot de passe changé » e-mail');
   const solo = em('solo');
   await rpc(T, 'users.create', { phone: newPhone(), name: 'Solo', email: solo, password: 'Solo-Password-1', roles: ['confirmation'], language: 'fr' });
   const soloU = (await rpc(T, 'users.list', {})).find((u) => u.email === solo);
+  const nS = mailCount();
   await rpc(T, 'users.update', { id: soloU.id, password: 'Solo-Password-2' });
   assert.ok((await login(solo, 'Solo-Password-2')).token);
   ok('a person in this store alone: the admin sets the password, and it works');
+  const sn = await notices(solo, nS);
+  assert.equal(sn.length, 1, 'one notice');
+  assert.ok(/administrateur/.test(sn[0].text) && !`${sn[0].text}${sn[0].html}`.includes('Solo-Password-2'), 'says an administrator did it, never the password');
+  const nS2 = mailCount();
+  const gave = await rpc(T, 'admin.users.resetPassword', { id: soloU.id });
+  assert.ok(gave.password);
+  const sn2 = await notices(solo, nS2);
+  assert.equal(sn2.length, 1, 'one notice');
+  assert.ok(!`${sn2[0].text}${sn2[0].html}`.includes(gave.password), 'never the password');
+  await rpc(T, 'users.update', { id: soloU.id, password: 'Solo-Password-2' });
+  ok('an administrator sets or resets the password: one « mot de passe changé » e-mail each time, never the password');
   const r = await rpc(T, 'users.create', { phone: newPhone(), name: 'Sara', email: ctx.signup1.email, password: 'Ignored-Password-1', roles: ['confirmation'], language: 'fr' });
   assert.equal(r.existingAccount, true);
   const sl = await login(ctx.signup1.email, ctx.signup1.password);
@@ -396,13 +422,27 @@ await section('Passwords: « Mot de passe oublié » and Mon profil change it in
   await fails(login(ctx.signup1.email, ctx.signup1.password), 401);
   await fails(rpc(ctx.signup1.token, 'me.get'), 401);
   ok(`the new password opens all ${l.stores.length} stores; the old one and the old sessions stop at once`);
+  const cn = await notices(ctx.signup1.email, n0);
+  assert.equal(cn.length, 1, 'one notice for one change');
+  assert.ok(/Mot de passe oublié/.test(cn[0].text) && /\?forgot=1/.test(cn[0].text) && !`${cn[0].text}${cn[0].html}`.includes('Signup-New-Pass-1'), 'the « Mot de passe oublié » link, never the password');
+  await fails(must('/auth/reset', { token: tok, password: 'Signup-Other-Pass-1' }), 400);
+  assert.equal((await notices(ctx.signup1.email, n0)).length, 1);
+  ok('« Mot de passe oublié »: one « mot de passe changé » e-mail with the link; a used link again: refused, no other e-mail');
   const n1 = mailCount();
   assert.equal((await must('/auth/forgot', { email: em('nobody') })).ok, true);
   await sleep(800);
   assert.equal(mailCount(), n1);
   ok('an unknown e-mail: the same answer, no e-mail');
   const e = await must('/auth/pick', { ticket: l.ticket, shop: ctx.signup1.shopId });
+  const nP = mailCount();
+  await fails(rpc(e.token, 'me.password', { current: 'Wrong-Current-1', next: 'Signup-Pass-3' }), 400);
+  assert.equal((await notices(ctx.signup1.email, nP)).length, 0);
+  ok('Mon profil › a wrong current password: refused, no e-mail');
   const ch = await rpc(e.token, 'me.password', { current: 'Signup-New-Pass-1', next: 'Signup-Pass-3' });
+  const pn = await notices(ctx.signup1.email, nP);
+  assert.equal(pn.length, 1, 'one notice');
+  assert.ok(/Mon profil/.test(pn[0].text), 'says it was Mon profil');
+  ok('Mon profil › new password: one « mot de passe changé » e-mail');
   assert.ok(ch.token, 'this session gets a fresh token');
   assert.equal((await login(ctx.signup1.email, 'Signup-Pass-3')).stores.length, 5);
   await fails(rpc(e.token, 'me.get'), 401);

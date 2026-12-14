@@ -8,6 +8,15 @@ import { AuthShell, AuthTabs, AuthTitle, PasswordInput } from './AuthShell';
 import { McpLoginNote } from './McpAuthorize';
 import { SocialButtons } from './SocialButtons';
 
+// the login page opens on « Mot de passe oublié »: asked by a dead link's page, or by the « votre mot de passe a été
+// changé » e-mail (its link ends with ?forgot=1)
+let forgotNext = false;
+export const openForgotNext = () => {
+  forgotNext = true;
+};
+// read without side effect (React may call it twice); the page's first effect clears the request
+const wantsForgot = () => forgotNext || new URLSearchParams(location.search).get('forgot') === '1';
+
 export function Login() {
   const { t } = useTranslation();
   const { login } = useSession();
@@ -20,7 +29,10 @@ export function Login() {
 
   // "Mot de passe oublié": shown only when the server can send the e-mail
   const [canReset, setCanReset] = useState(false);
-  const [forgot, setForgot] = useState(false);
+  const [forgot, setForgot] = useState(wantsForgot);
+  useEffect(() => {
+    forgotNext = false;
+  }, []);
   const [sent, setSent] = useState(false);
 
   // « Créer ma boutique » when Pilotix opened sign-ups
