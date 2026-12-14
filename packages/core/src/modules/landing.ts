@@ -539,7 +539,8 @@ export function followedRefs(refs: ImgRef[], productId: number, set: ProductPhot
  * a product's photo for /lp/pp/<product>/<m|v<id>>-<version>.<ext> (its bytes; null: none, not a picture of the shop, or
  * a product no landing page shows). Only `followedRefs` makes these addresses, always from a landing page's product (any
  * page, on or off: the shop's site, group pages and the Meta catalog list pages too), so a product on no page never
- * answers to someone counting numbers up (ledger P1-04b).
+ * answers to someone counting numbers up (ledger P1-04b). Once a product's last page is deleted (or moved to another
+ * product), old copies of that page lose its product photos: the page itself is gone, so this is accepted.
  */
 export async function productPhotoFile(db: Db, productId: number, key: string): Promise<{ type: string; base64: string } | null> {
   if (!(await db.query('SELECT 1 FROM landing_pages WHERE product_id = $1 LIMIT 1', [productId])).length) return null;
