@@ -24,6 +24,8 @@ const LIFETIMES: { file: string; code: RegExp; page: string }[] = [
   { file: 'apps/server/src/platform.ts', code: /typ: 'device' \}, \{ secret: staffSecret\(\), expiresIn: '30d' \}/, page: "| The staff's « remember this device » | `30d` |" },
   { file: 'packages/core/src/mcp-server.ts', code: /export const ACCESS_SECONDS = 3600;/, page: '`3600` s (`ACCESS_SECONDS`)' },
   { file: 'packages/core/src/mcp-server.ts', code: /export const CODE_SECONDS = 300;/, page: '`300` s (`CODE_SECONDS`)' },
+  { file: 'packages/core/src/mcp-server.ts', code: /export const ASK_SECONDS = 600;/, page: '`600` s (`ASK_SECONDS`)' },
+  { file: 'packages/core/src/mcp-tools.ts', code: /export const PHOTO_SECONDS = 600;/, page: '`600` s (`PHOTO_SECONDS`)' },
   { file: 'packages/core/src/mcp-server.ts', code: /export const IDLE_DAYS = 90;/, page: '`90` days (`IDLE_DAYS`)' },
   { file: 'packages/core/src/passwordReset.ts', code: /export const RESET_MINUTES = 30;/, page: '`30` minutes (`RESET_MINUTES`)' },
   { file: 'packages/core/src/platform/phone.ts', code: /PHONE_CODE = \{ ttlMs: 10 \* 60_000, tries: 5,/, page: '`10 * 60_000` ms (`PHONE_CODE.ttlMs`), 5 tries' },

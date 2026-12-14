@@ -24,6 +24,9 @@ one kind is never accepted as another.
 | The staff's « remember this device » | `30d` | `platform.ts` (`device`) | a new password (`tv`) |
 | An AI assistant's access key (MCP) | `3600` s (`ACCESS_SECONDS`) | `packages/core/src/mcp-server.ts` | the link cut in Pilotix; the person's new password |
 | An AI assistant's « Autoriser » code | `300` s (`CODE_SECONDS`), once | `mcp-server.ts` | — |
+| An AI assistant's « Autoriser » page | `600` s (`ASK_SECONDS`) | `mcp-server.ts` | — |
+| An AI assistant's renewal key (`pxr_…`) | as long as the link is used (each use moves the end `IDLE_DAYS` later) | `mcp-server.ts › renewalKey` | the link cut; used twice outside a retry |
+| An AI assistant's one-time photo address | `600` s (`PHOTO_SECONDS`) | `packages/core/src/mcp-tools.ts` | — |
 | An AI assistant's link left unused | `90` days (`IDLE_DAYS`) | `mcp-server.ts` | cut in « Assistants IA » |
 | A password reset link | `30` minutes (`RESET_MINUTES`), once | `packages/core/src/passwordReset.ts` | a newer link; used |
 | A WhatsApp phone code | `10 * 60_000` ms (`PHONE_CODE.ttlMs`), 5 tries | `packages/core/src/platform/phone.ts` | — |
@@ -37,7 +40,7 @@ while it is open (`live.ts › stillOk`). The web app keeps its token in the bro
 
 | Door | Proof | Where |
 |---|---|---|
-| `POST /api/hooks/meta` (a shop's own Meta app) | Meta's signature `x-hub-signature-256` over the raw body, HMAC-SHA256 with the shop's Meta app secret, constant time; no secret set → nothing taken | `api.ts › metaSigned`, `metaHook`; `main.ts` `rawBody: true` |
+| `POST /api/hooks/meta` (a shop's own Meta app) | Meta's signature `x-hub-signature-256` over the body as it came (`rawBody`; without it, the body written again), HMAC-SHA256 with the shop's Meta app secret, constant time; no secret set → nothing taken | `api.ts › metaSigned`, `metaHook`; `main.ts` `rawBody: true` |
 | `POST /api/hooks/meta-app` (Pilotix's own Meta app) | the same signature with Pilotix's Meta app secret, or Instagram's; a bad one is counted (`noteBadSignature`) | `api.ts › metaAppHook` |
 | `POST /api/hooks/meta-deletion` | Meta's `signed_request` (HMAC-SHA256 with the app secret) | `packages/core/src/social-server.ts › parseSignedRequest` |
 | `GET /api/hooks/meta`, `/api/hooks/meta-app` (Meta's check) | the verify token | `api.ts` |
@@ -65,9 +68,11 @@ too many items is refused before it is checked (`core.inputTooBig`, 413):
 | The shop's logo | PNG, JPEG, WebP, `LOGO_MAX` 160,000 characters (SVG only from the demo seed) | no (the declared type) | `packages/core/src/modules/boutiques.ts › setShopLogo` |
 | Message AI agent's photos | JPEG, PNG, GIF, WebP | yes, by the first bytes (`mimeOf`) | `packages/core/src/modules/dellalphotos.ts › fromDataUrl` |
 | Products › Photos (HD) | JPEG, PNG, WebP | yes, by the first bytes (`photoKind`) | `packages/core/src/photo-prepare.ts` |
+| A photo an AI assistant sends (`/api/mcp/upload/…`) | JPEG, PNG, WebP, 15 MB | yes, by the first bytes (`photoKind`, else 415) | `packages/core/src/mcp-server.ts` |
+| SAV fault photos | JPEG, PNG, WebP, 900,000 characters | no (the declared type) | `packages/core/src/modules/faults.ts`, `sav.ts` |
 | A product's photo on its landing pages | PNG, JPEG, WebP, GIF | no (the declared type) | `packages/core/src/modules/landing.ts › productPhotoFile` |
 
-Every picture is sent back with an `image/…` type and `X-Content-Type-Options: nosniff` (`deploy/Caddyfile`, every
+A planned post's video (`/api/cm/video/…`) is checked for its announced size, piece by piece (`apps/server/src/media.ts › writePart`), not for its type. Every picture is sent back with an `image/…` type and `X-Content-Type-Options: nosniff` (`deploy/Caddyfile`, every
 answer of the site), so a browser never runs a « picture » that is something else.
 
 ## 4. Public order form and landing pages: rate limits
@@ -92,5 +97,5 @@ Each is its own ledger row and change, with a test:
 | Row | Gap | Why it matters |
 |---|---|---|
 | P1-07c | The phone app's 30-day session is chosen by the User-Agent alone (`/\bPilotixApp\b/`): a browser that sends that word gets 30 days instead of 12 h; and a phone session never ends for being unused. | A stolen token lasts up to 30 days unless the person logs out or changes the password. How long the phone stays logged in is the owner's choice: decision first. |
-| P1-07d | The shop's logo and a product's landing photo keep the type they were sent as; their first bytes are not checked (the Message AI agent's photos and Products › Photos are). | Harmless in browsers today (`image/…` + `nosniff`), but one rule for every picture (`photo-prepare.ts › photoKind`) removes the difference. |
+| P1-07d | The shop's logo, a product's landing photo and the SAV fault photos keep the type they were sent as; their first bytes are not checked (the Message AI agent's photos and Products › Photos are). | Harmless in browsers today (`image/…` + `nosniff`), but one rule for every picture (`photo-prepare.ts › photoKind`) removes the difference. |
 | P1-07e | The courier, SMS and TikTok webhooks prove the sender with a key only. Where a company signs its calls (to be checked company by company), the signature is not read. | A key leaks with an address (see webhook-keys.md); a signature does not. Check first which senders sign; a row per sender that does. |
