@@ -412,7 +412,7 @@ The next run applies it.
 - Answer: A — add the rule as written. 13 Dec 2026 10:22 (the owner on the Development Pilotix page)
 
 ### D32 — Phone app trap alarm (P1-01b): who puts the branch on `main`
-- Status: open
+- Status: closed
 - Holds: P1-01b
 - Why it needs you: the change touches `mobile/`, and a push to `main` that changes `mobile/` sends a new app to every
   phone; the autopilot is never allowed to push `mobile/` (as in D29). Ready and reviewed on branch
