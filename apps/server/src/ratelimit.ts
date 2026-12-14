@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import IORedis from 'ioredis';
 import * as core from '@pilotix/core';
-import { DOOR_RATE_LIMITS, doorRateKind, LANDING_PHONE_RATE_LIMITS, LANDING_RATE_LIMITS, USER_RATE_LIMITS, type DoorRateKind, type LandingRateKind, type RateLimit } from '@pilotix/shared';
+import { DOOR_RATE_LIMITS, doorRateKind, LANDING_PHONE_RATE_LIMITS, LANDING_RATE_LIMITS, MCP_RATE_LIMITS, USER_RATE_LIMITS, type DoorRateKind, type LandingRateKind, type RateLimit } from '@pilotix/shared';
 
 export const RATE_KEY_PREFIX = 'pilotix:rl:';
 /** the longest a request waits for Redis before it is counted in memory */
@@ -182,6 +182,31 @@ export const TOO_MANY_ACTIONS = 'Trop de demandes en peu de temps depuis votre c
 export async function overUser(who: string): Promise<boolean> {
   try {
     return await overRate('user', who, USER_RATE_LIMITS.actions);
+  } catch {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------- the MCP connector (P1-04e)
+/**
+ * One more call through an MCP link (`grantId`: the link); true = over `MCP_RATE_LIMITS.calls`. A counting error never
+ * refuses anybody: false.
+ */
+export async function overMcpCall(grantId: number): Promise<boolean> {
+  try {
+    return await overRate('mcp-calls', String(grantId), MCP_RATE_LIMITS.calls);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One more photo sent to an MCP upload address from this address (an IPv6 /64 block is one visitor, `core.ipNet`);
+ * true = over `MCP_RATE_LIMITS.photos`. A counting error never refuses anybody: false.
+ */
+export async function overMcpPhoto(ip: string): Promise<boolean> {
+  try {
+    return await overRate('mcp-photos', core.ipNet(ip) || 'unknown', MCP_RATE_LIMITS.photos);
   } catch {
     return false;
   }

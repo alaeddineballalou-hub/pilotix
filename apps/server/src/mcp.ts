@@ -19,6 +19,7 @@ import { config } from './config';
 import { CoreService, ShopRef } from './core.service';
 import { checkLogin, failedLogin } from './limits';
 import { Public } from './public';
+import { overMcpCall, overMcpPhoto } from './ratelimit';
 
 /** the link's own signing secret: made from the server's, never the same as the app's sessions */
 const secret = () => `${config.jwtSecret}:mcp`;
@@ -26,10 +27,6 @@ const ipOf = (req: { ip?: string }) => core.ipNet(req.ip || '') || 'unknown';
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 /** the link's version, as an assistant sees it */
 const LINK_VERSION = '1.0.0';
-/** calls of one link per minute (an assistant in a loop stops there) */
-const CALLS_PER_MINUTE = 120;
-/** photos sent from one address per minute (add_product_photo) */
-const PHOTOS_PER_MINUTE = 30;
 
 type Req0 = { ip?: string; protocol?: string; method?: string; headers: Record<string, string | string[] | undefined> };
 const header = (req: Req0, name: string) => {
@@ -110,18 +107,6 @@ export class McpController {
     const p = ref ? await this.person(ref, profileId) : null;
     return p ? { tv: p.tv } : null;
   };
-
-  /** the calls of each link in the current minute */
-  private calls = new Map<number, { n: number; until: number }>();
-  private tooMany(grantId: number): boolean {
-    const now = Date.now();
-    let c = this.calls.get(grantId);
-    if (!c || c.until < now) {
-      if (this.calls.size > 5000) for (const [k, v] of this.calls) if (v.until < now) this.calls.delete(k);
-      this.calls.set(grantId, (c = { n: 0, until: now + 60_000 }));
-    }
-    return ++c.n > CALLS_PER_MINUTE;
-  }
 
   // ---------------------------------------------------------------- the door's papers
   @Public()
@@ -235,7 +220,8 @@ export class McpController {
     const access = await this.opened(req, res);
     if (!access) return;
     const fail = (status: number, code: number, message: string) => res.status(status).header('Cache-Control', 'no-store').send({ jsonrpc: '2.0', id: null, error: { code, message } });
-    if (this.tooMany(access.grantId)) return fail(429, -32000, 'Too many calls: wait a minute');
+    // calls per link per minute, counted in Redis (P1-04e: shared by every server copy, kept across a restart)
+    if (await overMcpCall(access.grantId)) return fail(429, -32000, 'Too many calls: wait a minute');
     const list = Array.isArray(body) ? body : [body];
     if (!list.length || list.length > 20) return fail(400, -32600, 'Invalid Request');
     // the version agreed at « initialize » comes with every later message (the first one may still name the assistant's own)
@@ -266,8 +252,6 @@ export class McpController {
     if (await this.opened(req, res)) res.status(405).header('Allow', 'POST').send({ error: 'method_not_allowed' });
   }
 
-  /** the photos sent from each address in the current minute */
-  private photos = new Map<string, { n: number; until: number }>();
   /**
    * A photo file an assistant sends for a product, at the one-time address its tool add_product_photo gave
    * (https://<site>/mcp/upload/<ticket>: deploy/Caddyfile sends it here). The file's bytes are the body, its type in
@@ -278,15 +262,10 @@ export class McpController {
   @Public()
   @Post('mcp/upload/:ticket')
   async photo(@Param('ticket') ticket: string, @Body() body: unknown, @Req() req: Req0, @Res() res: any) {
-    const ip = ipOf(req);
     const now = Date.now();
-    let c = this.photos.get(ip);
-    if (!c || c.until < now) {
-      if (this.photos.size > 5000) for (const [k, v] of this.photos) if (v.until < now) this.photos.delete(k);
-      this.photos.set(ip, (c = { n: 0, until: now + 60_000 }));
-    }
     const reply = (status: number, json: Record<string, unknown>) => res.status(status).header('Cache-Control', 'no-store').send(json);
-    if (++c.n > PHOTOS_PER_MINUTE) return reply(429, { ok: false, message: 'Trop de photos d’un coup : attendez une minute.' });
+    // photos per address per minute, counted in Redis (P1-04e: shared by every server copy, kept across a restart)
+    if (await overMcpPhoto(req.ip || '')) return reply(429, { ok: false, message: 'Trop de photos d’un coup : attendez une minute.' });
     // the file as it came (a JSON or a form instead of the file itself: nothing usable)
     const file = Buffer.isBuffer(body) ? body : null;
     const r = await mcp.mcpPhotoAdd(this.core.t, secret(), ticket, file, this.personOf, (a) => this.envOf(req, a), now);

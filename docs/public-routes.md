@@ -21,7 +21,7 @@ What lets a request through, since no login does (each door's own key is in its 
 
 ## Gaps found
 
-- `POST /api/mcp/upload/:ticket` (`mcp.ts POST photo`): the photo count per address (and `message`'s calls per link) live in one server copy's memory: a restart clears them and two copies count apart. Move them to `ratelimit.ts › overRate` (Redis, as S-04a), with a test.
+- none
 
 ## Limits
 
@@ -120,10 +120,10 @@ Counted per address = per IPv6 /64 block (`net.ts › ipNet`). Three kinds:
 | `POST /api/mcp/register` | `mcp.ts` `register` | Registers an assistant (OAuth client; callback addresses limited to Claude, ChatGPT and the tools `redirectKind` allows): a signed client id, nothing written. | none: open to anyone (open) | — | 300 calls / 15 min per address | `checkLogin` `failedLogin` |
 | `GET /api/mcp/authorize` | `mcp.ts` `authorize` | Checks the OAuth request and sends the person to Pilotix's login to say yes. | the signed client id (strong) | — | none of its own | — |
 | `POST /api/mcp/token` | `mcp.ts` `token` | Gives an access token for a code or a refresh token. | the OAuth code / refresh token (sealed by the server) + PKCE (strong) | — | 300 failures / 15 min per address | `checkLogin` `failedLogin` |
-| `POST /api/mcp` | `mcp.ts` `message` | An assistant's tool calls (read or, when allowed, change the shop). | the access token (sealed by the server; the link must still be on) (strong) | — | calls per link per minute (in this copy's memory); 20 messages per request | — |
+| `POST /api/mcp` | `mcp.ts` `message` | An assistant's tool calls (read or, when allowed, change the shop). | the access token (sealed by the server; the link must still be on) (strong) | — | `MCP_RATE_LIMITS.calls` per link (Redis, every server copy); 20 messages per request | — |
 | `GET /api/mcp` | `mcp.ts` `noStream` | Always « method not allowed » after the token check. | the access token (strong) | — | none of its own | — |
 | `DELETE /api/mcp` | `mcp.ts` `noSession` | Always « method not allowed » after the token check. | the access token (strong) | — | none of its own | — |
-| `POST /api/mcp/upload/:ticket` | `mcp.ts` `photo` | Adds a product photo sent by an assistant (« Produits et photos » must be allowed). | the upload ticket (sealed by the server, 10 min) + the link still on (strong) | — | 30 photos a minute per address (in this copy's memory) | — |
+| `POST /api/mcp/upload/:ticket` | `mcp.ts` `photo` | Adds a product photo sent by an assistant (« Produits et photos » must be allowed). | the upload ticket (sealed by the server, 10 min) + the link still on (strong) | — | `MCP_RATE_LIMITS.photos` per address (Redis, every server copy) | — |
 | `POST /api/platform/auth/login` | `platform.ts` `login` | Staff login: checks the password, then the second step (code or authenticator). | e-mail + password (a person types it) (medium) | — | 10 tries / 15 min per address, 5 per e-mail and address, a count per account; robot check (Turnstile) | `checkLogin` `failedLogin` `robotGate` |
 | `POST /api/platform/auth/totp` | `platform.ts` `totp` | Staff second step: the authenticator's 6 digits → a staff token. | the login's ticket (signed) + 6 digits (medium) | — | 10 failures / 15 min per address, 5 per staff member | `checkLogin` `failedLogin` |
 | `POST /api/platform/auth/code` | `platform.ts` `code` | Staff second step: the e-mailed 6 digits → a staff token. | the login's ticket (signed) + 6 digits (medium) | — | 10 failures / 15 min per address; 5 tries per code | `checkLogin` `failedLogin` |

@@ -11,6 +11,8 @@
 //   8. a landing page's order per phone number (S-04b, D30): the shared number, the order after it refused (silently,
 //      by the order door), the same number written another way is one number, other numbers and other shops apart,
 //      a number that is not a mobile never counted
+//   9. the MCP connector (P1-04e): an assistant's calls per link and its photos per address, the same numbers as before
+//      (120 and 30 a minute), shared by every copy in Redis and kept across a restart; the two doors of mcp.ts use them
 //   node scripts/ratelimit-test.mjs
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -466,6 +468,71 @@ step('a landing page order per phone number (S-04b, D30: the same silent answer)
   const ipAt = door.indexOf("overLanding(req.ip || 'unknown', 'order')");
   const phoneAt = door.indexOf('overLandingPhone(ref.shop.id, body?.phone)');
   check(ipAt > 0 && phoneAt > ipAt && !door.includes('429'), 'the order door checks the number after the address, with the same silent answer (no 429)');
+  R.clearRateMemory();
+}
+
+// ---------------------------------------------------------------- 9. the MCP connector (P1-04e)
+step("the MCP connector (P1-04e): calls per link and photos per address, in Redis like the others");
+{
+  const { MCP_RATE_LIMITS } = require(join(ROOT, 'packages/shared/dist/index.js'));
+  check(
+    MCP_RATE_LIMITS.calls.max === 120 && MCP_RATE_LIMITS.calls.windowMs === 60_000 && MCP_RATE_LIMITS.photos.max === 30 && MCP_RATE_LIMITS.photos.windowMs === 60_000,
+    'the same numbers as before P1-04e: 120 calls per link and 30 photos per address, a minute',
+    MCP_RATE_LIMITS,
+  );
+  const calls = async (grant, n) => {
+    let refused = 0;
+    for (let i = 0; i < n; i++) if (await R.overMcpCall(grant)) refused++;
+    return refused;
+  };
+  const photos = async (ip, n) => {
+    let refused = 0;
+    for (let i = 0; i < n; i++) if (await R.overMcpPhoto(ip)) refused++;
+    return refused;
+  };
+  R.clearRateMemory();
+  check((await calls(7, 120)) === 0 && (await calls(7, 1)) === 1, 'memory: 120 calls of one link pass, the 121st is refused');
+  check((await calls(8, 1)) === 0, 'another link is counted apart');
+  check((await photos('203.0.113.20', 30)) === 0 && (await photos('203.0.113.20', 1)) === 1, 'memory: 30 photos from one address pass, the 31st is refused');
+  check((await photos('203.0.113.21', 1)) === 0, 'another address is not touched');
+  check((await photos('2001:db8:9:9::1', 30)) === 0 && (await photos('2001:db8:9:9:abcd::2', 1)) === 1, 'photos: an IPv6 /64 is one visitor');
+  check((await calls(9, 1)) === 0 && (await photos('203.0.113.22', 1)) === 0, 'a link number and an address never share a counter');
+  R.clearRateMemory();
+
+  if (process.env.REDIS_URL) {
+    const IORedis = require('ioredis');
+    const r = new IORedis(process.env.REDIS_URL);
+    const prefix = `pilotix:rl-test-mcp:${process.pid}:`;
+    try {
+      await R.keepRateLimits(process.env.REDIS_URL, prefix);
+      check((await calls(41, 100)) === 0 && (await photos('192.0.2.40', 20)) === 0, 'Redis, copy 1: 100 calls of a link and 20 photos pass');
+      R.clearRateMemory(); // another copy of the server: its own memory, the same Redis
+      check((await calls(41, 20)) === 0 && (await calls(41, 1)) === 1, 'copy 2 sees the 100 calls of copy 1: the 121st is refused');
+      check((await photos('192.0.2.40', 10)) === 0 && (await photos('192.0.2.40', 1)) === 1, 'copy 2 sees the 20 photos of copy 1: the 31st is refused');
+      const keys = await r.keys(`${prefix}*`);
+      check(keys.length === 2 && keys.every((k) => !k.includes('192.0.2') && !k.endsWith(':41')), 'two keys (the link, the address), fingerprints only', keys);
+      const ttls = await Promise.all(keys.map((k) => r.pttl(k)));
+      check(ttls.every((t) => t > 0 && t <= 60_000), 'each key ends with its window (1 minute)', ttls);
+      await R.stopRateLimits();
+      R.clearRateMemory(); // a restart (an update): memory empty, Redis kept
+      await R.keepRateLimits(process.env.REDIS_URL, prefix);
+      check((await calls(41, 1)) === 1 && (await photos('192.0.2.40', 1)) === 1, 'after a restart the link and the address are still over their limit');
+      check((await calls(42, 120)) === 0, 'another link still passes');
+      await R.stopRateLimits();
+    } finally {
+      const left = await r.keys(`${prefix}*`);
+      if (left.length) await r.del(...left);
+      r.disconnect();
+    }
+  }
+
+  // the two doors of mcp.ts count through these, and nothing of their own is left in a copy's memory
+  const src = (await import('node:fs')).readFileSync(join(ROOT, 'apps/server/src/mcp.ts'), 'utf8');
+  const msg = src.slice(src.indexOf('async message('), src.indexOf('async message(') + 900);
+  const pic = src.slice(src.indexOf('async photo('), src.indexOf('async photo(') + 900);
+  check(/if \(await overMcpCall\(access\.grantId\)\) return fail\(429/.test(msg), "mcp.ts POST message: 429 through overMcpCall, per link");
+  check(/if \(await overMcpPhoto\(req\.ip \|\| ''\)\) return reply\(429/.test(pic) && pic.indexOf('overMcpPhoto') < pic.indexOf('mcpPhotoAdd'), 'mcp.ts POST photo: 429 through overMcpPhoto, before the photo is read');
+  check(!/new Map<[^>]*\{ n: number; until: number \}>/.test(src), 'mcp.ts keeps no counter of its own in memory');
   R.clearRateMemory();
 }
 

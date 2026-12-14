@@ -93,6 +93,19 @@ export const USER_RATE_LIMITS = {
   actions: { max: 6000, windowMs: TEN_MIN },
 } as const satisfies Record<string, RateLimit>;
 
+/**
+ * The MCP connector (P1-04e): an assistant's calls per link (`mcp.ts POST message`, an assistant in a loop stops there)
+ * and the product photos it sends per address (`mcp.ts POST photo`, add_product_photo), per minute. Above the limit the
+ * server answers 429 and does nothing else. The same numbers as before P1-04e, when each server copy counted them in its
+ * own memory; now counted in Redis like the others.
+ */
+export const MCP_RATE_LIMITS = {
+  /** an assistant's calls through one link (one `POST /api/mcp` request, up to 20 messages) */
+  calls: { max: 120, windowMs: 60_000 },
+  /** product photos sent from one address */
+  photos: { max: 30, windowMs: 60_000 },
+} as const satisfies Record<string, RateLimit>;
+
 // ---------------------------------------------------------------- which counted door a route is (S-04c)
 const DOOR_SHOP = '^/api/(?:s/[^/]+/)?';
 const DOOR_PICTURE = new RegExp(`${DOOR_SHOP}lp/(?:hd|pp|icon|img|vid|spyvid|pic|dp|ph)/`);
