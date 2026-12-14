@@ -2458,15 +2458,15 @@ class ApiController {
     return res.status(r.found ? 200 : 404).header('Content-Type', 'text/html; charset=utf-8').header('Cache-Control', 'no-store').send(r.html);
   }
 
-  /** Delivery AI agent: the SMS gateway's reports (sent, delivered, failed) and the customers' SMS answers. Key in ?key=. */
+  /** Delivery AI agent: the SMS gateway's reports (sent, delivered, failed) and the customers' SMS answers. Key in ?key= or header x-webhook-key. */
   @Public()
   @Post(['hooks/sms', 's/:shop/hooks/sms'])
-  async smsHook(@Param('shop') shop: string | undefined, @Query('key') key: string, @Body() body: any) {
+  async smsHook(@Param('shop') shop: string | undefined, @Query('key') qkey: string, @Headers('x-webhook-key') hkey: string, @Body() body: any) {
     const ref = await this.publicShop(shop);
     const session = await this.core.systemSession(ref);
     const r: any = await this.core.call(ref, 'notify.hookKey', session, {});
     const want = String(r?.hookKey ?? '');
-    const got = String(key ?? '');
+    const got = String(qkey || hkey || '');
     if (!want || got.length !== want.length || !timingSafeEqual(Buffer.from(got), Buffer.from(want))) throw new core.AppError('unauthorized', 'Clé invalide');
     const m = optionalDellal();
     const ev = m?.parseSmsEvent ? m.parseSmsEvent(body) : null;
@@ -2485,13 +2485,13 @@ class ApiController {
     }
   }
 
-  /** TikTok messages (from TikTok's business messaging or a bridge): { user_id, name?, text, message_id? }. Key = Dellal verify token. */
+  /** TikTok messages (from TikTok's business messaging or a bridge): { user_id, name?, text, message_id? }. Key = Dellal verify token, in ?key= or header x-webhook-key. */
   @Public()
   @Post(['hooks/tiktok', 's/:shop/hooks/tiktok'])
-  async tiktokHook(@Param('shop') shop: string | undefined, @Query('key') key: string, @Body() body: any) {
+  async tiktokHook(@Param('shop') shop: string | undefined, @Query('key') qkey: string, @Headers('x-webhook-key') hkey: string, @Body() body: any) {
     const ref = await this.publicShop(shop);
     const r: any = await this.core.call(ref, 'dellal.routing', await this.core.systemSession(ref), {});
-    if (!sameKey(key, r.verifyToken)) throw new core.AppError('unauthorized', 'Clé invalide');
+    if (!sameKey(qkey || hkey, r.verifyToken)) throw new core.AppError('unauthorized', 'Clé invalide');
     const text = String(body?.text ?? body?.content?.text ?? '').trim();
     const user = String(body?.user_id ?? body?.sender?.id ?? '').trim();
     if (!text || !user) throw new core.AppError('bad_request', 'user_id et text requis');
@@ -2635,13 +2635,13 @@ class ApiController {
     }
   }
 
-  /** Called by an external scheduler (e.g. every 30 minutes) to refresh courier statuses. */
+  /** Called by an external scheduler (e.g. every 30 minutes) to refresh courier statuses. Key in header x-webhook-key (or ?key=, older crontabs). */
   @Public()
   @Post(['hooks/cron', 's/:shop/hooks/cron'])
-  async cron(@Param('shop') shop: string | undefined, @Query('key') key: string) {
+  async cron(@Param('shop') shop: string | undefined, @Query('key') qkey: string, @Headers('x-webhook-key') hkey: string) {
     const ref = await this.publicShop(shop);
     const ck = (await core.getSetting(ref.db, 'cron')).key;
-    if (!sameKey(key, ck)) throw new core.AppError('unauthorized', 'Clé cron invalide');
+    if (!sameKey(qkey || hkey, ck)) throw new core.AppError('unauthorized', 'Clé cron invalide');
     if (ref.status.locked) return { ok: false, message: 'Abonnement inactif' };
     const session = await this.core.systemSession(ref);
     const bg = (name: string) => void this.core.call(ref, name, session, {}).catch(() => null);

@@ -258,7 +258,7 @@ function CronCard({ cronKey, last }: { cronKey: string; last: { at: string; chec
   const [key, setKey] = useState(cronKey);
   useEffect(() => setKey(cronKey), [cronKey]);
   const rotate = useAction('admin.cron.rotate', { success: t('admin.settings.rotated'), onDone: (r) => setKey(r.key) });
-  const code = `# Pilotix : mise à jour des colis toutes les 30 min de 7 h à 22 h (heure d’Algérie)\nCRON_TZ=Africa/Algiers\n*/30 7-22 * * * curl -fsS -X POST "${shopApi(publicBase())}/hooks/cron?key=${key || 'CLE'}" >/dev/null`;
+  const code = `# Pilotix : mise à jour des colis toutes les 30 min de 7 h à 22 h (heure d’Algérie)\nCRON_TZ=Africa/Algiers\n*/30 7-22 * * * curl -fsS -X POST -H "x-webhook-key: ${key || 'CLE'}" "${shopApi(publicBase())}/hooks/cron" >/dev/null`;
   return (
     <Card title={t('admin.settings.cron')} help={t('admin.settings.cronHelp')}>
       {last ? <div className="okbox">{t('admin.settings.lastSync', { when: when(last.at), checked: last.checked, changed: last.changed })}</div> : <p className="muted small">{t('admin.settings.noSync')}</p>}

@@ -1,0 +1,48 @@
+# Webhook keys: where they go, where they are written, how to change one
+
+> Ledger P1-04c (14 Dec 2026). `packages/core/src/test/webhookkeys.test.ts` checks what this page says about the code.
+
+Five doors take a key from the sender, in the address (`?key=`) or in a header. A key in the address travels in the
+first line of the request, so it can be written wherever addresses are written. This page says where that is, which
+door also takes the key in a header, and how a shop changes a key that leaked.
+
+## The five doors
+
+| Door | Key | In the address | In a header | Who sends it |
+|---|---|---|---|---|
+| `POST /api/hooks/orders/:channel` (and `/api/s/:shop/…`) | the channel's key (28 characters), or the shop's « site » key (32) | `?key=` | `x-webhook-key` | a store (site, WooCommerce, YouCan, a sheet…) |
+| `POST /api/hooks/courier/:companyId` | the company's webhook key (server-made, sealed) | `?key=` | `x-pilotix-key` | the courier (ZR, Yalidine…): Pilotix registers the address with `?key=`, the courier calls it as it is |
+| `POST /api/hooks/sms` | the SMS hook key (32 letters) | `?key=` | `x-webhook-key` | the SMS gateway |
+| `POST /api/hooks/tiktok` | the Message AI agent's verify token | `?key=` | `x-webhook-key` | TikTok business messaging or a bridge |
+| `POST /api/hooks/cron` | the shop's cron key (32 letters) | `?key=` (older crontabs) | `x-webhook-key` (the sample of Réglages since P1-04c) | the shop's own scheduler (crontab) |
+
+When both are given, the address wins (as `hooks/orders` always did). Every key is compared in constant time.
+Senders that only take an address (most stores, couriers and SMS gateways ask for « an URL », nothing more) keep
+`?key=`: they keep working unchanged.
+
+## Where the address (with its key) is written
+
+| Place | Written? | Why |
+|---|---|---|
+| Caddy (`deploy/Caddyfile`) | **No** | No `log` directive: Caddy writes no access log. If one is ever added it must delete the `key` query (`format filter` › `request>uri query { delete key }`); the test refuses a `log` without it. |
+| Pilotix server's own logs | **No** | Fastify's request log is off (no `logger` given to the adapter); request counts keep the route's template, never the address (`apistats.ts`); shields and the trap alarm write their own path, never the request's (`shields.ts`, `trap.ts`); no log line reads the request's address (the test refuses one). |
+| Doctor's error list | **No** | It reads the server's error lines (`api.ts › ErrorFilter` writes the error's stack only), never the address. |
+| Cloudflare | **Seen, not kept for us** | Cloudflare carries the address (both doors of the site go through it). On Pilotix's plan its request logs are not kept for the account; its Security › Events page can show a blocked request's full address, with its query, to whoever can open the Cloudflare account. |
+| The sender's side | **Yes** | The store, courier, gateway or crontab keeps the address it calls: that is where a key most often leaks (a screenshot, a shared settings page). |
+| Referer | **No** | A Referer is sent by a browser following a link; these doors are called by servers, never opened in a browser. |
+
+## How to change a key that leaked
+
+A leaked key lets someone call that door for that shop only (write a fake order, start a sync, send a fake SMS
+report). Change it, then give the new address (or header) to the sender; the old key stops at once.
+
+| Key | Where the shop changes it | Then |
+|---|---|---|
+| A channel's key (`hooks/orders/<id>`) | Gestion › Canaux › the channel › « Changer la clé » (`admin.channels.rotateKey`) | paste the new address in the store's webhook settings |
+| The « site » key (`hooks/orders/site`) | Gestion › Canaux › « Commandes du site web » › « Changer la clé » (`admin.webhook.rotate`) | update the site's code or plugin |
+| The cron key | Réglages › « Mise à jour automatique des colis » › « Changer la clé » (`admin.cron.rotate`) | copy the new crontab line (it carries the key in the header) |
+| A courier's webhook key | Livraison › the company › turn instant updates off, then on (`delivery.webhookOff` / `delivery.webhookOn`: a new key, the address registered again with the courier) | for a courier asked by hand (Yalidine), paste the new address in its space |
+| The SMS hook key | **No button today** | gap: ledger P1-04c2 |
+| The TikTok verify token | **No button today** | gap: ledger P1-04c2 |
+
+A key of Pilotix itself (`JWT_SECRET`, `DATA_KEY`, Meta, Brevo…) is not a webhook key: see ledger R-11.
