@@ -12,7 +12,7 @@ const ALL = Object.keys(EXAM_POINTS) as ExamPointId[];
 function night(hoursAgo: number, red: Partial<Record<ExamPointId, 'fail' | 'unknown'>> = {}, only?: ExamPointId[]): ExamNight {
   const points: ExamNight['points'] = {};
   for (const id of only ?? ALL) points[id] = red[id] ?? 'pass';
-  return { at: new Date(NOW - hoursAgo * H).toISOString(), sha: 'abcdef1', ran: true, points };
+  return { at: new Date(NOW - hoursAgo * H).toISOString(), sha: 'abcdef1', ran: true, scheduled: true, points };
 }
 const REAL_POINTS: ExamPointId[] = ['https', 'header-csp', 'header-nosniff', 'header-frame', 'header-referrer', 'hidden-env', 'hidden-git', 'hidden-backup', 'hidden-sourcemaps'];
 const real = (hoursAgo: number, red: Partial<Record<ExamPointId, 'fail' | 'unknown'>> = {}) => night(hoursAgo, red, REAL_POINTS);
@@ -44,7 +44,7 @@ test('a point red one night only: yellow, no alert; red the next night too: red 
   const one = examVerdict([night(5, { cors: 'fail' }), night(29)], [real(4)], NOW);
   assert.equal(one.alert, false);
   assert.equal(one.passed, 26);
-  assert.deepEqual(one.red, [{ point: 'cors', nights: 1, real: false, failReal: false }]);
+  assert.deepEqual(one.red, [{ point: 'cors', nights: 1, real: false, failReal: false, inARow: 1 }]);
   assert.equal(examDoctorItem(one).level, 'warn');
   const two = examVerdict([night(5, { cors: 'fail' }), night(29, { cors: 'unknown' })], [real(4)], NOW);
   assert.equal(two.alert, true);
@@ -114,9 +114,9 @@ test('what is kept of a report: known points and states only (a tampered report 
     '2026-12-20T02:30:00Z',
     'deadbeef',
   );
-  assert.deepEqual(k, { at: '2026-12-20T02:30:00.000Z', sha: 'deadbeef', ran: true, points: { cors: 'pass', csrf: 'unknown', https: 'pass' } });
-  assert.deepEqual(examKeepOf(null, '2026-12-20T02:30:00Z', 'not a sha; rm -rf'), { at: '2026-12-20T02:30:00.000Z', sha: null, ran: false, points: {} });
-  assert.deepEqual(examKeepOf('<html>', 'never', null), { at: new Date(0).toISOString(), sha: null, ran: false, points: {} });
+  assert.deepEqual(k, { at: '2026-12-20T02:30:00.000Z', sha: 'deadbeef', ran: true, scheduled: true, points: { cors: 'pass', csrf: 'unknown', https: 'pass' } });
+  assert.deepEqual(examKeepOf(null, '2026-12-20T02:30:00Z', 'not a sha; rm -rf'), { at: '2026-12-20T02:30:00.000Z', sha: null, ran: false, scheduled: true, points: {} });
+  assert.deepEqual(examKeepOf('<html>', 'never', null), { at: new Date(0).toISOString(), sha: null, ran: false, scheduled: true, points: {} });
 });
 
 test('the kept file: newest first, the last 14 nights, unreadable entries dropped, « did not run » kept as such', () => {
@@ -130,14 +130,23 @@ test('the kept file: newest first, the last 14 nights, unreadable entries droppe
   assert.deepEqual(mixed.map((x) => [x.ran, x.points]), [[true, { cors: 'fail' }], [false, {}]]);
 });
 
-test('a run started again by hand the same night is not a second night (review of P1-03f)', () => {
-  // red at 00:30 and again at 03:30 the same night: one night
-  assert.equal(examVerdict([night(4.5, { cors: 'fail' }), night(7.5, { cors: 'fail' })], [], NOW).alert, false);
-  assert.equal(examVerdict([night(4.5, { cors: 'fail' }), night(7.5, { cors: 'fail' })], [], NOW).red[0].nights, 1);
-  // a rerun the same night, then the next night red again: 2 nights
-  assert.equal(examVerdict([night(4.5, { cors: 'fail' }), night(7.5, { cors: 'fail' }), night(28.5, { cors: 'fail' })], [], NOW).alert, true);
-  // the newest report of the night decides: a rerun that passes clears it
-  assert.equal(examVerdict([night(2, {}), night(5, { cors: 'fail' }), night(29, { cors: 'fail' })], [], NOW).alert, false);
+test('a run started by hand never adds a night; only the nightly runs count, one per day (review of P1-03f)', () => {
+  const hand = (h: number, red: Partial<Record<ExamPointId, 'fail' | 'unknown'>> = {}) => ({ ...night(h, red), scheduled: false });
+  // the night red, then started again by hand 12.5 h earlier or later, red too: one night, yellow
+  assert.equal(examVerdict([night(5.5, { cors: 'fail' }), hand(18, { cors: 'fail' })], [], NOW).alert, false);
+  assert.equal(examVerdict([hand(1, { cors: 'fail' }), night(13.5, { cors: 'fail' })], [], NOW).alert, false);
+  // several runs by hand 8 h apart, all red: never an alert by themselves, shown as 1 night
+  const many = examVerdict([hand(2, { cors: 'fail' }), hand(10, { cors: 'fail' }), hand(18, { cors: 'fail' }), night(26)], [], NOW);
+  assert.equal(many.alert, false);
+  assert.equal(many.red[0].nights, 1);
+  // two nightly runs less than 20 h apart (never happens on the schedule) are one night
+  assert.equal(examVerdict([night(5, { cors: 'fail' }), night(15, { cors: 'fail' })], [], NOW).alert, false);
+  // a run by hand the same night, then the next night red again: 2 nights
+  assert.equal(examVerdict([night(4.5, { cors: 'fail' }), hand(7.5, { cors: 'fail' }), night(28.5, { cors: 'fail' })], [], NOW).alert, true);
+  // the newest report decides what is red now: a run by hand that passes clears the alert
+  assert.equal(examVerdict([hand(2), night(5, { cors: 'fail' }), night(29, { cors: 'fail' })], [], NOW).alert, false);
+  // a green run by hand between two red nights does not break them (only nights count)
+  assert.equal(examVerdict([night(5, { cors: 'fail' }), hand(15), night(29, { cors: 'fail' })], [], NOW).alert, true);
 });
 
 test('a report dated in the future is not believed: it cannot hide real red nights', () => {

@@ -22,7 +22,7 @@ function check(cond, label, extra) {
 const H = 3600_000;
 const NOW = Date.parse('2026-12-20T08:00:00Z');
 const ALL = Object.keys(shared.EXAM_POINTS);
-const nightOf = (hoursAgo, red = {}) => ({ at: new Date(NOW - hoursAgo * H).toISOString(), sha: 'abc1234', ran: true, points: Object.fromEntries(ALL.map((p) => [p, red[p] || 'pass'])) });
+const nightOf = (hoursAgo, red = {}) => ({ at: new Date(NOW - hoursAgo * H).toISOString(), sha: 'abc1234', ran: true, scheduled: true, points: Object.fromEntries(ALL.map((p) => [p, red[p] || 'pass'])) });
 
 /** A made-up GitHub: the files it holds, how many times it was asked, and whether it answers. */
 function github(files) {

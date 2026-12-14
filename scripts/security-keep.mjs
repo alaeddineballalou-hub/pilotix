@@ -13,7 +13,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { EXAM_KEEP, examKeepAdd, examKeepOf } = await import(pathToFileURL(join(ROOT, 'packages/shared/src/security-exam.ts')).href);
 
 /** The kept file's new text (pure: the test calls it). */
-export function keepText(oldText, reportText, at, sha, now) {
+export function keepText(oldText, reportText, at, sha, now, scheduled = true) {
   let report = null;
   try {
     report = reportText == null ? null : JSON.parse(reportText);
@@ -28,7 +28,7 @@ export function keepText(oldText, reportText, at, sha, now) {
   }
   // the time and the commit come from GitHub (the run's start, its commit), never from the report itself: a run that
   // installed packages could write any date in it (one in the future would hide the real nights, P1-03f review)
-  return JSON.stringify(examKeepAdd(kept, examKeepOf(report, at, sha), Date.parse(now ?? at)), null, 1) + '\n';
+  return JSON.stringify(examKeepAdd(kept, examKeepOf(report, at, sha, scheduled), Date.parse(now ?? at)), null, 1) + '\n';
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -47,7 +47,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const oldText = existsSync(file) ? readFileSync(file, 'utf8') : null;
   const reportText = reportPath && existsSync(reportPath) ? readFileSync(reportPath, 'utf8') : null;
   const started = process.env.EXAM_AT && Number.isFinite(Date.parse(process.env.EXAM_AT)) ? process.env.EXAM_AT : new Date().toISOString();
-  const text = keepText(oldText, reportText, started, process.env.EXAM_SHA || null, new Date().toISOString());
+  // only the nightly run of the schedule counts as a night; a run started by hand (workflow_dispatch) can only clear
+  const scheduled = process.env.EXAM_EVENT ? process.env.EXAM_EVENT === 'schedule' : true;
+  const text = keepText(oldText, reportText, started, process.env.EXAM_SHA || null, new Date().toISOString(), scheduled);
   writeFileSync(file, text);
   const newest = JSON.parse(text)[0];
   const red = Object.entries(newest.points).filter(([, s]) => s === 'fail' || s === 'unknown').map(([p]) => p);

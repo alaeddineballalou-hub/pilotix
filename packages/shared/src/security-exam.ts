@@ -626,8 +626,8 @@ export const EXAM_KEEP = {
   staleMs: 36 * 3600_000,
   /** two reports at most this far apart are two nights in a row */
   inARowMs: 48 * 3600_000,
-  /** reports less than this apart are the same night (a run started again by hand): only the newest counts */
-  sameNightMs: 12 * 3600_000,
+  /** two nightly (scheduled) reports less than this apart are one night (never two in the same day) */
+  sameNightMs: 20 * 3600_000,
   /** a report dated later than now by more than this is not believed (dropped) */
   futureMs: 3600_000,
   /** the server reads the files again at most this often */
@@ -644,6 +644,9 @@ export interface ExamNight {
   sha: string | null;
   /** false: the run ended without a report (it broke before the end) */
   ran: boolean;
+  /** true: the nightly run of the schedule (one a night: only these count as nights); false: a run started by hand,
+   *  which can only clear a point (the newest report decides what is red now), never add a night */
+  scheduled: boolean;
   points: Partial<Record<ExamPointId, ExamState>>;
 }
 
@@ -652,11 +655,11 @@ export interface ExamNight {
  * known point or state is dropped, so no report can add text to Doctor. The time and commit are never the report's own
  * (it comes from a run that installed packages): the keep job gives the run's start time and commit from GitHub.
  */
-export function examKeepOf(report: unknown, at: string, sha: string | null): ExamNight {
+export function examKeepOf(report: unknown, at: string, sha: string | null, scheduled = true): ExamNight {
   const sha1 = typeof sha === 'string' && /^[0-9a-f]{7,40}$/.test(sha) ? sha : null;
   const when = Number.isFinite(Date.parse(at)) ? new Date(Date.parse(at)).toISOString() : new Date(0).toISOString();
   const r = report && typeof report === 'object' ? (report as { points?: unknown }) : null;
-  if (!r || !r.points || typeof r.points !== 'object') return { at: when, sha: sha1, ran: false, points: {} };
+  if (!r || !r.points || typeof r.points !== 'object') return { at: when, sha: sha1, ran: false, scheduled, points: {} };
   const points: ExamNight['points'] = {};
   for (const [id, p] of Object.entries(r.points as Record<string, unknown>)) {
     if (!Object.prototype.hasOwnProperty.call(EXAM_POINTS, id)) continue;
@@ -664,7 +667,7 @@ export function examKeepOf(report: unknown, at: string, sha: string | null): Exa
     const s = typeof p === 'string' ? p : p && typeof p === 'object' ? (p as { state?: unknown }).state : undefined;
     points[id as ExamPointId] = (EXAM_STATES as readonly unknown[]).includes(s) ? (s as ExamState) : 'unknown';
   }
-  return { at: when, sha: sha1, ran: true, points };
+  return { at: when, sha: sha1, ran: true, scheduled, points };
 }
 
 /** A kept file as read (from the branch, or from GitHub by the server): entries checked one by one, unreadable ones
@@ -674,7 +677,7 @@ export function examKeepClean(kept: unknown, now = Date.now()): ExamNight[] {
   const dateOk = (at: string) => Number.isFinite(Date.parse(at)) && Date.parse(at) <= now + EXAM_KEEP.futureMs;
   return old
     .filter((n): n is { at: string; sha?: unknown; ran?: unknown } => !!n && typeof n === 'object' && typeof (n as { at?: unknown }).at === 'string' && dateOk((n as { at: string }).at))
-    .map((n) => examKeepOf(n.ran === false ? null : n, n.at, typeof n.sha === 'string' ? n.sha : null))
+    .map((n) => examKeepOf(n.ran === false ? null : n, n.at, typeof n.sha === 'string' ? n.sha : null, (n as { scheduled?: unknown }).scheduled !== false))
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .slice(0, EXAM_KEEP.keep);
 }
@@ -695,25 +698,32 @@ export interface ExamVerdict {
   passed: number;
   total: number;
   /** red now (the newest night or real-site report), each with how many reports in a row and where */
-  red: { point: ExamPointId; nights: number; real: boolean; failReal: boolean }[];
+  red: { point: ExamPointId; nights: number; real: boolean; failReal: boolean; inARow: number }[];
   /** the alert (P0-07): a point red 2 nights in a row (either exam), or failed on the real site */
   alert: boolean;
   lastNight: string | null;
   lastReal: string | null;
 }
 
-/** How many of the newest reports in a row show `point` red (reports more than EXAM_KEEP.inARowMs apart break it). */
+/**
+ * How many nights in a row `point` is red, newest first. Only the nightly (scheduled) runs count as nights, one per
+ * day (two less than EXAM_KEEP.sameNightMs apart are one: the newer decides), and two nights more than
+ * EXAM_KEEP.inARowMs apart are not « in a row »; a night that broke before its report stops the row. A run started by
+ * hand never adds a night: when it is the newest report and the point is green there, the row is 0.
+ */
 function redInARow(list: ExamNight[], point: ExamPointId): number {
+  const newest = list[0];
+  if (newest && newest.ran && !isRed(newest.points[point])) return 0;
   let n = 0;
-  let last: number | null = null;
+  let anchor: number | null = null;
   for (const x of list) {
+    if (!x.scheduled) continue;
     const at = Date.parse(x.at);
-    // a run started again the same night: the newer report already speaks for that night
-    if (last !== null && last - at < EXAM_KEEP.sameNightMs) continue;
-    if (last !== null && last - at > EXAM_KEEP.inARowMs) break;
+    if (anchor !== null && anchor - at < EXAM_KEEP.sameNightMs) continue;
+    if (anchor !== null && anchor - at > EXAM_KEEP.inARowMs) break;
     if (!x.ran || !isRed(x.points[point])) break;
     n++;
-    last = at;
+    anchor = at;
   }
   return n;
 }
@@ -740,7 +750,8 @@ export function examVerdict(night: ExamNight[] | null, real: ExamNight[] | null,
     if (sn === 'pass' && !isRed(sr)) passed++;
     if (!isRed(sn) && !isRed(sr)) continue;
     const nights = Math.max(n0 ? redInARow(n, id) : 0, r0 ? redInARow(r, id) : 0);
-    red.push({ point: id, nights, real: isRed(sr), failReal: sr === 'fail' });
+    // red now on a run started by hand only: shown as 1, never an alert by itself
+    red.push({ point: id, nights: Math.max(1, nights), real: isRed(sr), failReal: sr === 'fail', inARow: nights });
   }
   return {
     none: !n.length && !r.length,
@@ -748,7 +759,7 @@ export function examVerdict(night: ExamNight[] | null, real: ExamNight[] | null,
     passed,
     total,
     red,
-    alert: red.some((x) => x.failReal || x.nights >= 2),
+    alert: red.some((x) => x.failReal || x.inARow >= 2),
     lastNight: n[0]?.at ?? null,
     lastReal: r[0]?.at ?? null,
   };

@@ -224,8 +224,10 @@ Rollback of P1-03e: delete `.github/workflows/security-real.yml` and the step «
   « N sur 27 contrôles connus réussis — pas une garantie ». N = points that pass on last night's exam and are not red
   on the real site. « Red » for a point = failed or not proven (unknown).
   - **red** (e-mail + WhatsApp through `watchers.ts › alertStaff`, P0-07, once per 6 h): a point red on 2 nights in a
-    row (the night exam, or the real site's checks — reports more than 48 h apart are not « in a row », and reports less
-    than 12 h apart are the same night: a run started again by hand never makes a second night, the newest decides),
+    row (the night exam, or the real site's checks). Only the nightly runs of the schedule count as nights (the keep job
+    reads the run's trigger, `workflow_run.event`), one per day (two less than 20 h apart are one), and two more than
+    48 h apart are not « in a row »; a run started by hand never adds a night: when it is the newest report and the
+    point passes there, the point is clear; when it is red, the point shows yellow (1 night) until the nights say more;
     or a point that **failed** on pilotix.online (at once). A night-exam point « unknown » (not proven, e.g. Pilotix CI
     could not be read) 2 nights in a row alerts too: nothing proven for 2 nights is treated like red;
   - **yellow**: a point red one night only (Cloudflare's robot check on the real site one night is one), or no night
@@ -234,7 +236,7 @@ Rollback of P1-03e: delete `.github/workflows/security-real.yml` and the step «
   - The list under it: each red point, how many nights in a row, « pilotix.online » and « ✗ » when the real site said so.
     « Résolu » hides it until the next report; « Ignorer » 7 days.
 - **Its tests**: `packages/core/src/test/securityexam-score.test.ts` (one night yellow, two nights red, a gap or a green
-  night breaks the row, a rerun the same night is one night, a report dated in the future is not believed, a
+  night breaks the row, runs started by hand never add a night (and a green one clears), a report dated in the future is not believed, a
   real-site failure red at once, Cloudflare unknown twice red, stale, none, what is kept),
   `scripts/security-keep-test.mjs` (job « Security exam (quick checks) »: the kept file, and the workflow writes only
   the branch, installs nothing, only runs on main), `scripts/security-score-test.mjs` (job « Server »: the reader asks
