@@ -65,12 +65,12 @@ too many items is refused before it is checked (`core.inputTooBig`, 413):
 
 | Picture | Types taken | Bytes checked? | Where |
 |---|---|---|---|
-| The shop's logo | PNG, JPEG, WebP, `LOGO_MAX` 160,000 characters (SVG only from the demo seed) | no (the declared type) | `packages/core/src/modules/boutiques.ts › setShopLogo` |
+| The shop's logo | PNG, JPEG, WebP, `LOGO_MAX` 160,000 characters (SVG only from the demo seed) | yes, by the first bytes (`picturebytes.ts › pictureOk`, since P1-07d; the logo it already has passes as it is) | `packages/core/src/modules/boutiques.ts › setShopLogo` |
 | Message AI agent's photos | JPEG, PNG, GIF, WebP | yes, by the first bytes (`mimeOf`) | `packages/core/src/modules/dellalphotos.ts › fromDataUrl` |
 | Products › Photos (HD) | JPEG, PNG, WebP | yes, by the first bytes (`photoKind`) | `packages/core/src/photo-prepare.ts` |
 | A photo an AI assistant sends (`/api/mcp/upload/…`) | JPEG, PNG, WebP, 15 MB | yes, by the first bytes (`photoKind`, else 415) | `packages/core/src/mcp-server.ts` |
-| SAV fault photos | JPEG, PNG, WebP, 900,000 characters | no (the declared type) | `packages/core/src/modules/faults.ts`, `sav.ts` |
-| A product's photo on its landing pages | PNG, JPEG, WebP, GIF | no (the declared type) | `packages/core/src/modules/landing.ts › productPhotoFile` |
+| SAV fault photos | JPEG, PNG, WebP, 900,000 characters | yes, by the first bytes (`pictureOk` in `faults.ts › saveFault`, since P1-07d) | `packages/core/src/modules/faults.ts`, `sav.ts` |
+| A product's photo on its landing pages | PNG, JPEG, WebP, GIF (links and the demo's SVG drawings unchanged) | yes, when saved, by the first bytes (`picturebytes.ts › productPhotoOk` in `catalog.ts › saveProduct`; the Studio's and Products › Photos' small copies by `pictureOk`, since P1-07d; a photo saved before passes as it is) | `packages/core/src/modules/landing.ts › productPhotoFile` |
 
 A planned post's video (`/api/cm/video/…`) is checked for its announced size, piece by piece (`apps/server/src/media.ts › writePart`), not for its type. Every picture is sent back with an `image/…` type and `X-Content-Type-Options: nosniff` (`deploy/Caddyfile`, every
 answer of the site), so a browser never runs a « picture » that is something else.
@@ -97,5 +97,5 @@ Each is its own ledger row and change, with a test:
 | Row | Gap | Why it matters |
 |---|---|---|
 | P1-07c | The phone app's 30-day session is chosen by the User-Agent alone (`/\bPilotixApp\b/`): a browser that sends that word gets 30 days instead of 12 h; and a phone session never ends for being unused. | A stolen token lasts up to 30 days unless the person logs out or changes the password. How long the phone stays logged in is the owner's choice: decision first. |
-| P1-07d | The shop's logo, a product's landing photo and the SAV fault photos keep the type they were sent as; their first bytes are not checked (the Message AI agent's photos and Products › Photos are). | Harmless in browsers today (`image/…` + `nosniff`), but one rule for every picture (`photo-prepare.ts › photoKind`) removes the difference. |
+| P1-07d | The shop's logo, a product's landing photo and the SAV fault photos keep the type they were sent as; their first bytes are not checked (the Message AI agent's photos and Products › Photos are). | Harmless in browsers today (`image/…` + `nosniff`), but one rule for every picture (`photo-prepare.ts › photoKind`) removes the difference. **Fixed (P1-07d, 14 Dec 2026):** one rule, `packages/core/src/picturebytes.ts`, read by all of them; test `picturebytes.test.ts`. |
 | P1-07e | The courier, SMS and TikTok webhooks prove the sender with a key only. Where a company signs its calls (to be checked company by company), the signature is not read. | A key leaks with an address (see webhook-keys.md); a signature does not. Check first which senders sign; a row per sender that does. |

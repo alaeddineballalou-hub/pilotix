@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import { CREATEUR_LIMITS } from '@pilotix/shared';
 import { num } from '../db';
+import { pictureOk } from '../picturebytes';
 import { bad, Ctx, notFound, proc } from '../rpc';
 import { creditsConfig, DEFAULT_CREDITS, TOOL_PHOTO, TOOL_TEXT } from '../platform/credits';
 import { getRaw, setRaw } from './admin';
@@ -400,7 +401,8 @@ export const studioProcs = {
       main: z.boolean().default(false),
     }),
     async (ctx, i) => {
-      if (!/^data:image\/(jpeg|webp);base64,/.test(i.small)) throw bad('Petite copie invalide.');
+      // it becomes the product's / variant's photo: its bytes decide (P1-07d)
+      if (!/^data:image\/(jpeg|webp);base64,/.test(i.small) || !pictureOk(i.small, ['jpeg', 'webp'])) throw bad('Petite copie invalide.');
       await addHdPhoto(ctx, { productId: i.productId, variantId: i.main ? null : (i.variantId ?? null), kind: 'photo', data: i.data, w: i.w, h: i.h, thumb: i.thumb, mini: i.mini, small: i.small }, true);
       if (!i.main && i.variantId) await ctx.db.query(`UPDATE product_variants SET photo = $3 WHERE id = $1 AND product_id = $2`, [i.variantId, i.productId, i.small]);
       else await ctx.db.query(`UPDATE products SET photo = $2 WHERE id = $1`, [i.productId, i.small]);

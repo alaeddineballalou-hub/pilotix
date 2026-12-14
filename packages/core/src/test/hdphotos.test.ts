@@ -269,7 +269,8 @@ test('on the server: refused until the bucket is set; then each photo goes once 
 });
 
 test('one upload feeds the screens: a line’s first photo is its picture, the product’s first photo its main picture', async () => {
-  const SMALL = (tag: string) => `data:image/webp;base64,${Buffer.from(`small-${tag}`.padEnd(60, 'x')).toString('base64')}`;
+  // a WebP's first bytes (RIFF … WEBP), then its tag: the small copy's bytes are checked (P1-07d)
+  const SMALL = (tag: string) => `data:image/webp;base64,${Buffer.concat([Buffer.from('RIFF\x00\x00\x00\x00WEBP', 'latin1'), Buffer.from(`small-${tag}`.padEnd(60, 'x'))]).toString('base64')}`;
   const made: any = await call('catalog.saveProduct', preview, { name: 'Vélo Star', sku: 'VS-1', price: 9500, cost: 7500, variants: [{ title: '12P / Noir' }, { title: '12P / Rouge' }, { title: '12P / Bleu' }] });
   const p2 = made.id as number;
   const [black, redLine, blueLine] = ['12P / Noir', '12P / Rouge', '12P / Bleu'].map((title) => made.variants.find((v: any) => v.title === title).id as number);

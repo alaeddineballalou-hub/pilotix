@@ -13,6 +13,7 @@ import { ACCOUNT_LIMITS, type Boutique } from '@pilotix/shared';
 import { z } from 'zod';
 import type { Db } from '../db';
 import { num } from '../db';
+import { pictureOk } from '../picturebytes';
 import { accountByEmail } from '../platform/accounts';
 import { loadShop, setShopStore, Shop } from '../platform/shops';
 import type { Tenancy } from '../platform/tenancy';
@@ -34,6 +35,8 @@ export async function setShopLogo(db: Db, url: string | null, userId?: number, o
   if (url !== null && !(opts.svg && /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+={0,2}$/.test(url))) {
     if (url.length > LOGO_MAX) throw bad('Logo trop lourd : choisissez une image plus petite');
     if (!LOGO_RE.test(url)) throw bad('Logo : une image PNG, JPEG ou WebP');
+    // its bytes decide (P1-07d); the logo it already has passes as it is (saved before this check)
+    if (!pictureOk(url, ['png', 'jpeg', 'webp']) && url !== (await shopLogo(db))) throw bad('Logo : une image PNG, JPEG ou WebP');
   }
   await setSetting(db, 'logo', { url, updatedAt: url ? new Date().toISOString() : null }, userId);
 }

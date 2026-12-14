@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import { Db, num } from '../db';
 import { deleteObjects, OBJECT_KEY, presign, putObject, readStore, StoreConf } from '../photostore';
+import { pictureOk } from '../picturebytes';
 import { bad, Ctx, notFound, proc } from '../rpc';
 import { fromDataUrl, mimeOf } from './dellalphotos';
 
@@ -159,7 +160,8 @@ export async function addHdPhoto(ctx: Ctx, i: z.infer<typeof AddInput>, first = 
   if (!t || t.mime !== 'image/jpeg') throw bad('Petite copie invalide.');
   const mini = i.mini ? fromDataUrl(i.mini) : null;
   if (i.mini && (!mini || mini.mime !== 'image/jpeg')) throw bad('Petite copie invalide.');
-  if (i.small && !/^data:image\/(jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(i.small)) throw bad('Petite copie invalide.');
+  // the small copy becomes the product's photo (landing.ts › productPhotoFile serves it): its bytes decide (P1-07d)
+  if (i.small && (!/^data:image\/(jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(i.small) || !pictureOk(i.small, ['jpeg', 'webp']))) throw bad('Petite copie invalide.');
   const n = (await ctx.db.query(
     `SELECT count(*)::int AS total, count(*) FILTER (WHERE kind = $2 AND variant_id IS NOT DISTINCT FROM $3::bigint)::int AS here FROM product_photos WHERE product_id = $1 AND kind <> 'guide'`,
     [i.productId, i.kind, variantId],

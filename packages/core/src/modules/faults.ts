@@ -37,6 +37,7 @@ import {
 } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
+import { pictureOk } from '../picturebytes';
 import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { agencyLead, andSql, listScopeSql, rowScopeSql } from './agencyscope';
@@ -316,6 +317,8 @@ export async function saveFault(
   orderId: number,
   a: { moment: FaultMoment; reason: FaultReason; answers?: Ans; note?: string | null; photo?: string | null; ticketId?: number | null; team?: FaultTeam | null },
 ): Promise<Decision> {
+  // the customer's photo: its bytes decide, never the type written in front (P1-07d; faults.report, sav.create, sav.fault)
+  if (a.photo && !pictureOk(a.photo, ['jpeg', 'png', 'webp'])) throw bad('Ce fichier n’est pas une photo JPEG, PNG ou WebP.');
   const facts = (await loadFacts(db, [orderId])).get(orderId);
   if (!facts) throw notFound('Commande introuvable');
   const d = a.team ? decisionOf(a.team, facts) : decide(a.reason, facts, a.answers ?? {});

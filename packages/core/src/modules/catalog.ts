@@ -2,6 +2,7 @@
 import { API_COURIER_KINDS, CALL_TEAM, DEPOT_LIMITS, FOLLOW_LOCKED, normalizePhone, Order, Pack, Page, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, StockRow, Warehouse } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull, Where } from '../db';
+import { productPhotoOk } from '../picturebytes';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
 import { getSetting } from '../settings';
 import { cancelParcel, sendOrders } from './delivery';
@@ -542,6 +543,8 @@ const VariantInput = z.object({
   photo: z.string().trim().max(200_000).nullable().optional(),
   active: z.boolean().default(true),
 });
+/** a product's / variant's photo whose bytes are not a picture (P1-07d, picturebytes.ts › productPhotoOk) */
+const PHOTO_NOT_PICTURE = 'Photo : ce fichier n’est pas une image PNG, JPEG, WebP ou GIF';
 export const ProductInput = z.object({
   id: id.optional(),
   name: z.string().trim().min(1, 'Nom obligatoire').max(200),
@@ -729,6 +732,8 @@ export async function saveProduct(ctx: Ctx, i: z.infer<typeof ProductInput>): Pr
     const hdLines = cur ? await tx.query(`SELECT DISTINCT variant_id FROM product_photos WHERE product_id = $1 AND kind = 'photo'`, [i.id]) : [];
     const hdLine = new Set<number>(hdLines.filter((r: any) => r.variant_id != null).map((r: any) => num(r.variant_id)));
     const extra = [keep(i.barcode, 'barcode'), keep(i.brand, 'brand'), keep(i.externalId, 'external_id'), keep(i.pageUrl, 'page_url'), keep(i.sellerId, 'seller_id'), cur?.description ?? null, i.alertQty ?? num(cur?.alert_qty), keep(i.defaultCompanyId, 'default_company_id')];
+    // a picture sent as a file: its bytes decide (P1-07d); the photo it already has passes as it is
+    if (!hdLines.length && !productPhotoOk(i.photo, cur?.photo)) throw bad(PHOTO_NOT_PICTURE);
     const vals = [i.name, sku, i.price, i.cost, i.weightKg, hdLines.length ? (cur.photo ?? null) : i.photo || null, i.isService, i.active, i.fixedPrice, maxDiscount, JSON.stringify(i.packs.sort((a, b) => a.qty - b.qty)), linked, JSON.stringify(i.parts.map((p) => ({ name: p.name, max: p.max ?? null }))), i.feeGrid || null, ...extra];
     let productId: number;
     if (cur) {
@@ -786,10 +791,12 @@ export async function saveProduct(ctx: Ctx, i: z.infer<typeof ProductInput>): Pr
         // a renamed size keeps its row (its stock, price list, photo and orders stay with it); its former name and code
         // are kept for what still writes them (a sheet, a Meta lead form, the website)
         if (v.titleAr !== undefined) await tx.query('UPDATE product_variants SET title_ar = $2 WHERE id = $1', [v.id, v.titleAr]);
+        if (v.photo !== undefined && !hdLine.has(v.id) && !productPhotoOk(v.photo, old.photo)) throw bad(PHOTO_NOT_PICTURE);
         await tx.query('UPDATE product_variants SET title=$2, sku=$3, price=$4, active=$5, cost=$6, max_discount=$7, weight_kg=$8, alert_qty=$9, fee_grid=$10, photo=$11, old_titles=$12, old_skus=$13 WHERE id=$1', [v.id, v.title.trim(), vsku || old.sku, v.price === undefined ? old.price : v.price, v.active, v.cost === undefined ? old.cost : v.cost, v.maxDiscount === undefined ? old.max_discount : v.maxDiscount, v.weightKg === undefined ? old.weight_kg : v.weightKg, v.alertQty === undefined ? old.alert_qty : v.alertQty, v.feeGrid === undefined ? old.fee_grid : v.feeGrid, v.photo === undefined || hdLine.has(v.id) ? old.photo : v.photo, rememberOld(old.old_titles, old.title, v.title.trim(), true), rememberOld(old.old_skus, old.sku, vsku || old.sku, false)]);
       } else {
         vsku ||= await freeSku(tx, 'product_variants', `${sku}-${slug(v.title).slice(0, 12)}`);
         if (!ctx.session.isAdmin && v.maxDiscount != null) throw forbidden('Seul l’administrateur modifie la remise maximale');
+        if (!productPhotoOk(v.photo, null)) throw bad(PHOTO_NOT_PICTURE);
         await tx.query('INSERT INTO product_variants (product_id, title, sku, price, active, cost, max_discount, weight_kg, alert_qty, fee_grid, photo, title_ar) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', [productId, v.title.trim(), vsku, v.price ?? null, v.active, v.cost ?? null, v.maxDiscount ?? null, v.weightKg ?? null, v.alertQty ?? null, v.feeGrid ?? null, v.photo ?? null, v.titleAr ?? '']);
       }
     }
