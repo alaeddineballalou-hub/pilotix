@@ -734,6 +734,22 @@
   "P1-06b": {
    "hash": "b90d29706662",
    "words": "Update zod, the add-on that checks incoming data, to close its security hole"
+  },
+  "P1-06b1": {
+   "hash": "20f73692ad9d",
+   "words": "Zod's hole measured: Pilotix's size limit keeps it small; a test locks what merchants see"
+  },
+  "P1-06b2": {
+   "hash": "cc3a93c61e63",
+   "words": "Zod 4 closes the hole; merchants see the same messages (waits for your D33 answer)"
+  },
+  "P1-07a": {
+   "hash": "8dfef0a244b2",
+   "words": "The test-only secret keys are refused on the live server: it will not start with them"
+  },
+  "P1-07b": {
+   "hash": "75a986cb2fe9",
+   "words": "Check login time limits, uploads, couriers' update keys, public form limits; fix each gap"
   }
  },
  "decisions": {
