@@ -694,6 +694,26 @@
   "S-04f": {
    "hash": "d40601a17f3b",
    "words": "The exact Cloudflare flood rule, sent to you as a question: only you can add it"
+  },
+  "P1-04a": {
+   "hash": "29a2eaf75240",
+   "words": "Short reorder links: wrong codes are counted, so someone guessing them shows up"
+  },
+  "P1-04b": {
+   "hash": "323c7548c5d2",
+   "words": "Check if pictures on no live page or catalog should be hidden; pages and ads keep working"
+  },
+  "P1-04c": {
+   "hash": "4dfe0d22177c",
+   "words": "Keys of updates sent by couriers, TikTok and others kept out of logs; steps if one leaks"
+  },
+  "P1-04d": {
+   "hash": "a46b942f6d94",
+   "words": "Hourly cap on sign-up WhatsApp codes, shown in Doctor: no one runs up your message bill"
+  },
+  "P1-04e": {
+   "hash": "0f2c5ed79a7d",
+   "words": "The AI link's photo and call limits shared by every copy, not reset by updates"
   }
  },
  "decisions": {
