@@ -441,6 +441,24 @@ const AUTH_CHANGES = new Set([
 ]);
 
 const ipOf = (req: { ip?: string }) => core.ipNet(req.ip || '') || 'unknown';
+
+/**
+ * P1-04a: wrong short « commander à nouveau » codes (`r/:code`, `domain/r/:code`, GET and POST) counted per address (an
+ * IPv6 /64 is one), as `limits.ts` failures (15 min, shared by every server copy). A real customer opens one link, maybe
+ * an old one twice: far below. From REORDER_WRONG_MAX on, the address gets the same « lien non disponible » page with
+ * 429 (right codes too, until its 15 minutes end), and the Doctor shows someone trying (no address, no code kept).
+ */
+export const REORDER_WRONG_MAX = 100;
+const reorderKey = (req: { ip?: string }) => `reorder:${ipOf(req)}`;
+function reorderTryAllowed(key: string): boolean {
+  try {
+    checkLogin(key, REORDER_WRONG_MAX);
+    return true;
+  } catch {
+    doctorState.record('warn', 'Liens « commander à nouveau »', `Une adresse a envoyé ${REORDER_WRONG_MAX} codes faux en 15 min : ses demandes sont refusées (429) jusqu’à la fin des 15 min`);
+    return false;
+  }
+}
 /** The X-Seller header of an agency's space: a store's id, or « all » (anything else: none). */
 const sellerOf = (v: unknown): number | 'all' | undefined => {
   const s = String(Array.isArray(v) ? v[0] : (v ?? '')).trim();
@@ -499,27 +517,35 @@ class ApiController {
    */
   @Public()
   @Get(['r/:code', 's/:shop/r/:code'])
-  async reorderShortPage(@Param('shop') shop: string | undefined, @Param('code') code: string, @Res() res: any) {
-    return this.sendReorderPage(await this.publicShop(shop).catch(() => null), code, res, null);
+  async reorderShortPage(@Param('shop') shop: string | undefined, @Param('code') code: string, @Req() req: { ip?: string }, @Res() res: any) {
+    const key = reorderKey(req);
+    if (!reorderTryAllowed(key)) return reorderHead(res.code(429)).send(core.reorderPageHtml({ message: REORDER_GONE }));
+    return this.sendReorderPage(await this.publicShop(shop).catch(() => null), code, res, null, key);
   }
 
   @Public()
   @Post(['r/:code', 's/:shop/r/:code'])
-  async reorderShort(@Param('shop') shop: string | undefined, @Param('code') code: string, @Res() res: any) {
-    return this.reactivateShort(await this.publicShop(shop).catch(() => null), code, res);
+  async reorderShort(@Param('shop') shop: string | undefined, @Param('code') code: string, @Req() req: { ip?: string }, @Res() res: any) {
+    const key = reorderKey(req);
+    if (!reorderTryAllowed(key)) return reorderHead(res.code(429)).send(core.reorderPageHtml({ message: REORDER_GONE }));
+    return this.reactivateShort(await this.publicShop(shop).catch(() => null), code, res, key);
   }
 
   @Public()
   @Get('domain/r/:code')
-  async domainReorderPage(@Param('code') code: string, @Req() req: { headers: Record<string, string | undefined> }, @Res() res: any) {
+  async domainReorderPage(@Param('code') code: string, @Req() req: { ip?: string; headers: Record<string, string | undefined> }, @Res() res: any) {
+    const key = reorderKey(req);
+    if (!reorderTryAllowed(key)) return reorderHead(res.code(429)).send(core.reorderPageHtml({ message: REORDER_GONE }));
     const host = hostOf(req);
-    return this.sendReorderPage(await this.ownDomainShop(host), code, res, host ? `https://${host}` : null);
+    return this.sendReorderPage(await this.ownDomainShop(host), code, res, host ? `https://${host}` : null, key);
   }
 
   @Public()
   @Post('domain/r/:code')
-  async domainReorder(@Param('code') code: string, @Req() req: { headers: Record<string, string | undefined> }, @Res() res: any) {
-    return this.reactivateShort(await this.ownDomainShop(hostOf(req)), code, res);
+  async domainReorder(@Param('code') code: string, @Req() req: { ip?: string; headers: Record<string, string | undefined> }, @Res() res: any) {
+    const key = reorderKey(req);
+    if (!reorderTryAllowed(key)) return reorderHead(res.code(429)).send(core.reorderPageHtml({ message: REORDER_GONE }));
+    return this.reactivateShort(await this.ownDomainShop(hostOf(req)), code, res, key);
   }
 
   /** The active shop whose own domain (ready) this is, on the customers' connections; null: none. */
@@ -530,12 +556,18 @@ class ApiController {
   }
 
   /** `site`: the shop's own domain the page was opened on: its photo is read there too (never the platform's address). */
-  private async sendReorderPage(ref: ShopRef | null, code: string, res: any, site: string | null) {
-    if (!ref || !core.REORDER_CODE_RE.test(code)) return reorderHead(res.code(404)).send(core.reorderPageHtml({ message: REORDER_GONE }));
+  private async sendReorderPage(ref: ShopRef | null, code: string, res: any, site: string | null, key: string) {
+    if (!ref || !core.REORDER_CODE_RE.test(code)) {
+      failedLogin(key);
+      return reorderHead(res.code(404)).send(core.reorderPageHtml({ message: REORDER_GONE }));
+    }
     const shop = intake(ref);
     // (the server failing for a moment: the page without its photo, its button still answers the truth)
     const p: any = await this.core.call(shop, 'orders.reorderPage', await this.core.systemSession(shop), { code }).catch(() => ({ found: true, photo: null, product: null }));
-    if (!p?.found) return reorderHead(res.code(404)).send(core.reorderPageHtml({ message: REORDER_GONE }));
+    if (!p?.found) {
+      failedLogin(key);
+      return reorderHead(res.code(404)).send(core.reorderPageHtml({ message: REORDER_GONE }));
+    }
     // on the shop's own domain, its pictures are read there too (the page never needs the platform's address)
     const base = config.publicUrl.replace(/\/+$/, '');
     const here = (u: unknown) => (typeof u === 'string' && site && base && u.startsWith(`${base}/api/`) ? `${site}${u.slice(base.length)}` : u);
@@ -545,7 +577,7 @@ class ApiController {
     return reorderHead(res.code(200)).send(core.reorderPageHtml({ photo: here(p.photo) as string | null, product: p.product, why }));
   }
 
-  private async reactivateShort(ref: ShopRef | null, code: string, res: any) {
+  private async reactivateShort(ref: ShopRef | null, code: string, res: any, key: string) {
     let message = REORDER_USED;
     if (ref && (await core.reactivateByCode(ref.db, code))) message = REORDER_DONE;
     else if (ref) {
@@ -558,6 +590,8 @@ class ApiController {
     }
     const restored = message !== REORDER_USED;
     if (ref && restored) this.core.emitLive(ref.shop.id, { type: 'orders' });
+    // a code that restores nothing (unknown, or already used) counts as a wrong one (P1-04a)
+    if (!restored) failedLogin(key);
     return reorderHead(res.code(restored ? 200 : 410)).send(core.reorderPageHtml({ message }));
   }
 

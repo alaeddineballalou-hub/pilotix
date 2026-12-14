@@ -140,6 +140,8 @@ jobs:
         run: node scripts/offsite-test.mjs
       - name: End-to-end test of Cloudflare's robot check after a few wrong passwords (a second server on port 3040)
         run: node scripts/robot-test.mjs
+      - name: Wrong « commander à nouveau » codes counted per address, 429 at the limit (P1-04a; a second server on port 3050)
+        run: node scripts/reorder-codes-test.mjs
       - name: End-to-end test of the AI assistants' link (Claude, ChatGPT; the sign-in door, the keys, every tool as each role)
         run: node scripts/mcp-test.mjs
       - name: End-to-end test of the backup door (the browser's door keeper, its door page, the tickets that keep people logged in)
