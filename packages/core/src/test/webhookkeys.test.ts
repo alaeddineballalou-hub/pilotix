@@ -79,5 +79,5 @@ test("the cron sample of Réglages sends the key in the header, never in the add
 test('docs/webhook-keys.md names every door and how its key is changed', () => {
   const doc = read('docs/webhook-keys.md');
   for (const path of ['/api/hooks/orders/:channel', '/api/hooks/courier/:companyId', '/api/hooks/sms', '/api/hooks/tiktok', '/api/hooks/cron']) assert.ok(doc.includes(path), `docs/webhook-keys.md: ${path}`);
-  for (const proc of ['admin.channels.rotateKey', 'admin.webhook.rotate', 'admin.cron.rotate', 'delivery.webhookOff', 'delivery.webhookOn']) assert.ok(doc.includes(proc), `docs/webhook-keys.md: ${proc}`);
+  for (const proc of ['admin.channels.rotateKey', 'admin.webhook.rotate', 'admin.cron.rotate', 'delivery.webhookOff', 'delivery.webhookOn', 'notify.rotateHookKey', 'dellal.rotateVerifyToken']) assert.ok(doc.includes(proc), `docs/webhook-keys.md: ${proc}`);
 });

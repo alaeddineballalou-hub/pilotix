@@ -1213,6 +1213,18 @@ export const notifyProcs = {
     z.object({ event: z.enum(['sent', 'delivered', 'failed', 'received']), id: z.string().max(200).nullable().optional(), phone: z.string().max(30).nullable().optional(), text: z.string().max(2000).nullable().optional(), reason: z.string().max(300).nullable().optional() }),
     (ctx, i) => onSmsEvent(ctx, i),
   ),
+  /**
+   * « Changer la clé » of the SMS gateway's address (ledger P1-04c2, docs/webhook-keys.md): a new key at once, the old
+   * one refused from now on by hooks/sms. The page shows the new address to paste in the gateway (SMS Gateway for
+   * Android: « Connecter les rapports SMS » (`notify.smsHooks`) registers it again).
+   */
+  'notify.rotateHookKey': proc([], z.object({}), async (ctx) => {
+    const s = await notifySettings(ctx.db);
+    const hookKey = randomKey();
+    await saveRaw(ctx.db, 'notify', { ...s, hookKey }, me(ctx));
+    ctx.emit({ type: 'settings' });
+    return { hookKey };
+  }),
   /** Server: the SMS webhook key. */
   'notify.hookKey': proc([], z.object({}), async (ctx) => ({ hookKey: (await notifySettings(ctx.db)).hookKey })),
 };

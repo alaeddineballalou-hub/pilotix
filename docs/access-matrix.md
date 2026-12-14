@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-957 actions: 114 for every logged-in person, 289 for the administrator only, 554 for some roles; 431 ask a right.
+959 actions: 114 for every logged-in person, 291 for the administrator only, 554 for some roles; 431 ask a right.
 
 ## Actions
 
@@ -448,6 +448,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `dellal.receive` |  |  |  |  |  |  |  |  |  | — |
 | `dellal.referral` |  |  |  |  |  |  |  |  |  | — |
 | `dellal.reply` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `act:dellal.reply` |
+| `dellal.rotateVerifyToken` |  |  |  |  |  |  |  |  |  | — |
 | `dellal.routing` |  |  |  |  |  |  |  |  |  | — |
 | `dellal.setMode` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `act:dellal.reply` |
 | `dellal.settings.get` |  |  |  |  |  |  |  |  |  | — |
@@ -648,6 +649,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `notify.hookKey` |  |  |  |  |  |  |  |  |  | — |
 | `notify.markSent` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | `act:notify.send` |
 | `notify.preview` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | — |
+| `notify.rotateHookKey` |  |  |  |  |  |  |  |  |  | — |
 | `notify.run` |  |  |  |  |  |  |  |  |  | — |
 | `notify.sendNow` | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | `act:notify.send` |
 | `notify.set` |  |  |  |  |  |  |  |  |  | — |

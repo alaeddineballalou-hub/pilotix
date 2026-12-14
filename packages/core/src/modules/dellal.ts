@@ -3308,6 +3308,18 @@ export const dellalProcs = {
   'dellal.catchUp': proc([], z.object({}), (ctx) => catchUpMessages(ctx)),
   /** With the safety net, until done: the old chats read once from Meta, what Pilotix lacks put in its place (historyMessages). */
   'dellal.history': proc([], z.object({}), (ctx) => historyMessages(ctx)),
+  /**
+   * « Changer la clé » of the verify token (ledger P1-04c2, docs/webhook-keys.md): a new token at once; hooks/tiktok
+   * refuses the old one from now on (the bridge needs the new address). Meta is not cut: the token only answers Meta's
+   * one-time check of the address (GET hooks/meta); Meta's messages are checked with the app secret's signature.
+   */
+  'dellal.rotateVerifyToken': proc([], z.object({}), async (ctx) => {
+    const cur = await getRaw<Partial<DellalSettings>>(ctx.db, 'dellal', {});
+    const verifyToken = randomToken();
+    await setRaw(ctx.db, 'dellal', { ...DEFAULT_DELLAL, ...cur, verifyToken }, me(ctx));
+    ctx.emit({ type: 'settings' });
+    return { verifyToken };
+  }),
   /** Server: the webhook verify token and which channel a page / number id belongs to. */
   'dellal.routing': proc([], z.object({}), async (ctx) => {
     const s = await dellalSettings(ctx.db);

@@ -112,7 +112,7 @@ html[data-theme='dark'] .nt-bubble { background: #202c33; color: #e9edef; }
 .nt-mode span { display: flex; flex-direction: column; gap: 3px; }
 .nt-mode small { color: var(--muted); font-size: 12px; line-height: 1.45; }
 .nt-setup { margin: 4px 0 12px; }
-.nt-hook-btn { display: flex; align-items: flex-end; padding-bottom: 4px; }
+.nt-hook-btn { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding-bottom: 4px; }
 .nt-quiet { display: flex; align-items: center; gap: 8px; }
 .nt-quiet select { flex: 1 1 0; min-width: 0; width: auto; }
 .nt-hook-btn .btn { display: inline-flex; align-items: center; gap: 5px; }

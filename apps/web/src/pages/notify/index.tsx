@@ -24,6 +24,7 @@ import { BrandLogo } from '../../ui/BrandLogo';
 import { PhoneOf } from '../../ui/PhoneOf';
 import { toast } from '../../ui/toast';
 import { AgentHeader, Filters, PeriodSwitch, SaveBar, SearchBox } from '../ai/agent';
+import { ConfirmButton } from '../admin/bits';
 import { Pilot } from '../livraison/Pilot';
 import { Preferences } from '../livraison/Preferences';
 import type { PageProps } from '../registry';
@@ -806,6 +807,8 @@ function SettingsForm({ data, embedded }: { data: Out<'notify.settings.get'>; em
   const [secret, setSecret] = useState('');
   const save = useAction('notify.settings.save', { success: t('notify.settings.saved'), onDone: () => setSecret('') });
   const hooks = useAction('notify.smsHooks', { success: t('notify.settings.hooksDone') });
+  // a new key (P1-04c2): the settings are read again, so the form starts over — only when nothing is left unsaved
+  const rotate = useAction('notify.rotateHookKey', { success: t('notify.settings.rotated') });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF({ ...f, [k]: v });
   const m = data.meta;
   const base = serverUrl() || (backend.kind === 'demo' ? 'https://votre-serveur.dz' : window.location.origin);
@@ -929,13 +932,17 @@ function SettingsForm({ data, embedded }: { data: Out<'notify.settings.get'>; em
               <Field label={t('notify.settings.hook')} hint={t('notify.settings.hookHint')}>
                 <CopyCode code={`${shopApi(base)}/hooks/sms?key=${data.settings.hookKey}`} />
               </Field>
-              {f.smsProvider === 'android' && (
-                <div className="nt-hook-btn">
+              <div className="nt-hook-btn">
+                {f.smsProvider === 'android' && (
                   <button type="button" className="btn small" disabled={hooks.isPending || (!m.smsSecret && !m.demo)} onClick={() => hooks.mutate({ baseUrl: base })} title={m.smsSecret || m.demo ? '' : t('notify.settings.hooksNeedSecret')}>
                     <Icon name="refresh" /> {t('notify.settings.hooks')}
                   </button>
-                </div>
-              )}
+                )}
+                <ConfirmButton className="btn small danger" disabled={rotate.isPending || dirty} question={f.smsProvider === 'android' ? t('notify.settings.rotateConfirmAndroid') : t('notify.settings.rotateConfirm')} onConfirm={() => rotate.mutate({})}>
+                  {t('notify.settings.rotate')}
+                </ConfirmButton>
+              </div>
+              {dirty && <p className="muted small" style={{ gridColumn: '1 / -1', margin: 0 }}>{t('notify.settings.rotateSaveFirst')}</p>}
             </div>
           </>
         )}

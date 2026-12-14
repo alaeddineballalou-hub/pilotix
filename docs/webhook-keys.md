@@ -43,7 +43,17 @@ report). Change it, then give the new address (or header) to the sender; the old
 | The « site » key (`hooks/orders/site`) | Gestion › Canaux › « Commandes du site web » › « Changer la clé » (`admin.webhook.rotate`) | update the site's code or plugin |
 | The cron key | Réglages › « Mise à jour automatique des colis » › « Changer la clé » (`admin.cron.rotate`) | copy the new crontab line (it carries the key in the header) |
 | A courier's webhook key | Livraison › the company › turn instant updates off, then on (`delivery.webhookOff` / `delivery.webhookOn`: a new key, the address registered again with the courier) | for a courier asked by hand (Yalidine), paste the new address in its space |
-| The SMS hook key | **No button today** | gap: ledger P1-04c2 |
-| The TikTok verify token | **No button today** | gap: ledger P1-04c2 |
+| The SMS hook key (`hooks/sms`) | Pilot Automations › Réglages › « Adresse des rapports SMS » › « Changer la clé » (`notify.rotateHookKey`, since P1-04c2) | paste the new address in the SMS service; with SMS Gateway for Android, press « Connecter les rapports SMS » (`notify.smsHooks`): it adds the new address to the gateway. The gateway still holds the old one too, now refused: delete it in the gateway's own webhooks list |
+| The Message AI agent's verify token (`hooks/tiktok`) | Pilot Message › Réglages › TikTok › « Changer la clé » (`dellal.rotateVerifyToken`, since P1-04c2) | give the new address to TikTok or the relay tool. Meta is not cut: see below |
+
+The button is greyed while the page has unsaved changes (the settings are read again after the change). A settings
+form opened before the change and saved after it keeps the new key: the forms never send a key back.
+
+**The same verify token and Meta (`GET /api/hooks/meta`).** The shop's own Meta app (WhatsApp) checks its webhook
+address **once**, when it is added or edited in Meta's dashboard: Meta sends the verify token and Pilotix answers only if
+it matches. After that, Meta's messages (`POST /api/hooks/meta`) are checked with the Meta app secret's signature
+(`x-hub-signature-256`), never with the verify token. So a new token does not cut Meta's webhook; only the next time
+the address is edited in Meta's dashboard, paste the new token there. Pilotix's own Meta app (`hooks/meta-app`) has its
+own token, in the platform's settings, not this one.
 
 A key of Pilotix itself (`JWT_SECRET`, `DATA_KEY`, Meta, Brevo…) is not a webhook key: see ledger R-11.

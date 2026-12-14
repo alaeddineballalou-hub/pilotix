@@ -16,6 +16,7 @@ import { useSession } from '../../lib/session';
 import { CopyCode } from '../../ui/CopyCode';
 import { Card, ErrorBox, Field, Icon, Kpi, Kpis, Loading, StatusBadge } from '../../ui/kit';
 import { toast } from '../../ui/toast';
+import { ConfirmButton } from '../admin/bits';
 import { AgentHeader, Filters, initials, PeriodSwitch, SaveBar, SearchBox, useEdges, useFillHeight } from '../ai/agent';
 import type { PageProps } from '../registry';
 import { Bubbles, Composer } from './chat';
@@ -566,6 +567,8 @@ function SettingsForm({ data }: { data: NonNullable<ReturnType<typeof useRpc<'de
       if (r.aiTest) toast(r.aiTest.ok ? t('messages.settings.aiOk') : r.aiTest.message ?? 'IA', r.aiTest.ok ? 'ok' : 'bad');
     },
   });
+  // a new verify token (P1-04c2): the settings are read again, so the form starts over — only when nothing is left unsaved
+  const rotate = useAction('dellal.rotateVerifyToken', { success: t('messages.settings.rotated') });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF({ ...f, [k]: v });
   const base = serverUrl() || (backend.kind === 'demo' ? 'https://votre-serveur.dz' : window.location.origin);
   const tiktokUrl = `${shopApi(base)}/hooks/tiktok?key=${f.verifyToken}`;
@@ -749,9 +752,14 @@ function SettingsForm({ data }: { data: NonNullable<ReturnType<typeof useRpc<'de
           <ChannelBadge ch="tiktok" /> {t('messages.ch.tiktok')}
         </h3>
         <p className="muted small">{t('messages.settings.tiktokHelp')}</p>
-        <Field label={t('messages.settings.tiktokUrl')}>
+        <Field label={t('messages.settings.tiktokUrl')} hint={dirty ? t('messages.settings.rotateSaveFirst') : undefined}>
           <CopyCode code={tiktokUrl} />
         </Field>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <ConfirmButton className="btn small danger" disabled={rotate.isPending || dirty} question={t('messages.settings.rotateConfirm')} onConfirm={() => rotate.mutate({})}>
+            {t('messages.settings.rotate')}
+          </ConfirmButton>
+        </div>
         {backend.kind === 'demo' && <p className="muted small">{t('messages.settings.demo')}</p>}
       </Card>
 
