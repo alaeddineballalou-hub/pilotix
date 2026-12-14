@@ -78,6 +78,11 @@ async function serverUnit(variantId: number) {
 test('the page form has no price field: a price sent by the browser is dropped before the order is made', () => {
   const fields = Object.keys(SubmitInput.shape);
   for (const f of fields) assert.doesNotMatch(f, /price|prix|total|amount|fee|shipping|discount|stopdesk|confirm/i, `SubmitInput.${f} must not carry a price`);
+  // the exact list of what a page may send: a new field (whatever its name) must be looked at here first — never a price
+  assert.deepEqual(fields.sort(), [
+    'ch', 'commune', 'did', 'fbc', 'fbp', 'fp', 'hp', 'items', 'ki', 'meta', 'mt', 'name', 'phone', 'promo', 'ps', 'pw', 'qty', 'sc', 'slug', 't', 'tk', 'tt', 'ttp',
+    'tz', 'url', 'utm', 'variant', 'vid', 'wd', 'wilaya', 'wo',
+  ].sort(), 'the landing form’s fields changed: check the new one carries no price, then update this list');
   const parsed = SubmitInput.parse({ slug: SLUG, ...FORGED, items: [{ variant: 1, qty: 1, unitPrice: 1, price: 1 }] }) as Record<string, unknown>;
   for (const k of Object.keys(FORGED)) assert.ok(!(k in parsed), `${k} is dropped`);
   assert.deepEqual(parsed.items, [{ variant: 1, qty: 1 }], 'a line keeps only its colour and its quantity');
