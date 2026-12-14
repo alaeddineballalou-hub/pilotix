@@ -100,19 +100,30 @@ try {
   // ---- env-vars: a made-up server that refuses a bad setting passes, one that starts anyway is red
   const strict = join(tmp, 'strict.mjs');
   writeFileSync(strict, `const s=process.env.JWT_SECRET;if(!process.env.DATABASE_URL){console.error('Missing environment variable DATABASE_URL');process.exit(1)}
-if(!s||s.length<32||/change-me|dev-only|example/.test(s)){console.error('Error: JWT_SECRET must be set');process.exit(1)}
+if(!s||s.length<32||/change-me|dev-only|example|ci-only/.test(s)){console.error('Error: JWT_SECRET must be set');process.exit(1)}
+if(process.env.DATA_KEY==='ci-data-key'){console.error('Error: DATA_KEY is the CI value');process.exit(1)}
 setInterval(()=>{},1000);`);
-  assert.deepEqual(await night.envVarProblems(strict, { DATABASE_URL: 'postgres://x', JWT_SECRET: 'x'.repeat(40) }), []);
+  const ci = { JWT_SECRET: ['ci-only-secret-0123456789abcdefghijklmnop'], DATA_KEY: ['ci-data-key'] };
+  assert.deepEqual(await night.envVarProblems(strict, { DATABASE_URL: 'postgres://x', JWT_SECRET: 'x'.repeat(40) }, ci), []);
   const lax = join(tmp, 'lax.mjs');
   writeFileSync(lax, `if(!process.env.DATABASE_URL){console.error('Missing environment variable DATABASE_URL');process.exit(1)}
 setTimeout(()=>process.exit(0),300);`);
-  const lp = await night.envVarProblems(lax, { DATABASE_URL: 'postgres://x', JWT_SECRET: 'x'.repeat(40) });
-  assert.equal(lp.length, 3, `the three JWT_SECRET cases are red: ${lp.join(' | ')}`);
+  const lp = await night.envVarProblems(lax, { DATABASE_URL: 'postgres://x', JWT_SECRET: 'x'.repeat(40) }, ci);
+  assert.equal(lp.length, 5, `the four JWT_SECRET cases and the CI DATA_KEY are red: ${lp.join(' | ')}`);
   const mute = join(tmp, 'mute.mjs');
   writeFileSync(mute, 'process.exit(1);');
-  assert.equal((await night.envVarProblems(mute, {})).length, 4, 'stopping without naming the setting is red');
+  assert.equal((await night.envVarProblems(mute, {}, ci)).length, 6, 'stopping without naming the setting is red');
   assert.ok((await night.envVarProblems(join(tmp, 'gone.js'), {}))[0].includes('not found'));
-  ok('a server that starts with a short, example or missing secret, or stops without naming it, is red');
+  ok('a server that starts with a short, example, CI or missing secret, or stops without naming it, is red');
+
+  // ---- the CI's secrets written in clear in build.yml are the ones the server refuses in production (issues L4, P1-07a)
+  const built = night.ciOnlySecrets();
+  assert.equal(built.JWT_SECRET.length, 1, 'build.yml gives the CI server one JWT_SECRET');
+  assert.equal(built.DATA_KEY.length, 1, 'build.yml gives the CI server one DATA_KEY');
+  const conf = readFileSync(join(ROOT, 'apps/server/src/config.ts'), 'utf8');
+  const list = conf.slice(conf.indexOf('export const CI_ONLY_SECRETS'), conf.indexOf('};', conf.indexOf('export const CI_ONLY_SECRETS')));
+  for (const v of [...built.JWT_SECRET, ...built.DATA_KEY]) assert.ok(list.includes(`'${v}'`), `config.ts › CI_ONLY_SECRETS lists build.yml's ${v.slice(0, 8)}…`);
+  ok("build.yml's CI secrets are in config.ts › CI_ONLY_SECRETS (refused in production)");
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

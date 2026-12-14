@@ -7,6 +7,26 @@ function need(name: string, devDefault?: string): string {
   return v;
 }
 
+/**
+ * The secrets written in clear in `.github/workflows/build.yml` (the CI's own server): public, so never accepted in
+ * production (issues L4, ledger P1-07a). `scripts/security-night-test.mjs` checks this list against build.yml.
+ */
+export const CI_ONLY_SECRETS = {
+  JWT_SECRET: ['ci-only-secret-0123456789abcdefghijklmnop'],
+  DATA_KEY: ['Y2ktb25seS1kYXRhLWtleS0wMTIzNDU2Nzg5YWJjZGU='],
+};
+
+/** DATA_KEY's 32 bytes, read as `secretbox.ts › dataKey` reads it (64 hex characters, else base64). */
+function keyBytes(raw: string): string {
+  const s = raw.trim();
+  return (/^[0-9a-f]{64}$/i.test(s) ? Buffer.from(s, 'hex') : Buffer.from(s, 'base64')).toString('hex');
+}
+
+// the CI's DATA_KEY, also written another way (hex), would seal the shops' saved secrets with a public key
+if (prod && process.env.DATA_KEY?.trim() && CI_ONLY_SECRETS.DATA_KEY.some((k) => keyBytes(k) === keyBytes(process.env.DATA_KEY!))) {
+  throw new Error('DATA_KEY is the CI value written in build.yml: set the random key of deploy/.env');
+}
+
 /** The proxies Pilotix's own installation has: Caddy on the same machine or in Docker's private network. */
 export const PRIVATE_PROXIES = 'loopback,linklocal,uniquelocal';
 
@@ -33,6 +53,7 @@ export const config = {
     if (prod && s.length < 32) throw new Error('JWT_SECRET must be at least 32 characters');
     // the example / development values are public: anyone could sign an admin token with them
     if (prod && /change-me|dev-only|example/i.test(s)) throw new Error('JWT_SECRET is still the example value: set a long random secret');
+    if (prod && CI_ONLY_SECRETS.JWT_SECRET.includes(s.trim())) throw new Error('JWT_SECRET is the CI value written in build.yml: set a long random secret');
     return s;
   })(),
   /** '12h', '7d', or seconds */

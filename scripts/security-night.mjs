@@ -280,14 +280,23 @@ export async function nightChecks(opts, only = Object.keys(EXAM_NIGHT_CHECKS)) {
   return results;
 }
 
+/** The secrets the CI's own server uses, written in clear in build.yml (public: production refuses them, P1-07a). */
+export function ciOnlySecrets(root = ROOT) {
+  const yml = readFileSync(join(root, '.github/workflows/build.yml'), 'utf8');
+  const one = (name) => [...yml.matchAll(new RegExp(`^\\s+${name}: *(\\S+)[ \\t\\r]*$`, 'gm'))].map((m) => m[1]);
+  return { JWT_SECRET: one('JWT_SECRET'), DATA_KEY: one('DATA_KEY') };
+}
+
 /** The built server started in production with a bad setting stops before it listens, and names the setting. */
-export async function envVarProblems(serverMain, env) {
+export async function envVarProblems(serverMain, env, ci = ciOnlySecrets()) {
   if (!serverMain || !existsSync(serverMain)) return [`${serverMain || 'the built server'} not found (server not built)`];
   const cases = [
     ['JWT_SECRET too short', 'JWT_SECRET', { JWT_SECRET: 'short-secret' }],
     ['JWT_SECRET the example value', 'JWT_SECRET', { JWT_SECRET: 'dev-only-secret-change-me-0123456789abcdef' }],
     ['JWT_SECRET missing', 'JWT_SECRET', { JWT_SECRET: undefined }],
     ['DATABASE_URL missing', 'DATABASE_URL', { DATABASE_URL: undefined }],
+    ...ci.JWT_SECRET.map((v) => ['JWT_SECRET the CI value of build.yml', 'JWT_SECRET', { JWT_SECRET: v }]),
+    ...ci.DATA_KEY.map((v) => ['DATA_KEY the CI value of build.yml', 'DATA_KEY', { DATA_KEY: v }]),
   ];
   const out = [];
   let port = 3990;
