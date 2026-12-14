@@ -513,6 +513,28 @@
       "fix": "Notez l’adresse. Bloquez-la dans Cloudflare (Sécurité › WAF) ; si elle s’attaque à une porte précise, fermez cette porte depuis Boucliers. Le journal du centre de contrôle garde l’heure, le navigateur et la copie. « Résolu » quand c’est fait.",
       "short": "Alarme piège",
       "okTitle": "Alarme piège : personne n’a utilisé les fausses clés"
+    },
+    "securityExam": {
+      "title": "Examen de sécurité : {{passed}} sur {{total}} contrôles connus réussis — pas une garantie · {{red}} point(s) en rouge",
+      "why": "Chaque nuit, Pilotix passe son examen de sécurité sur une copie de test (données inventées) et lit pilotix.online sans rien y changer. Rouge seulement quand un point reste rouge 2 nuits de suite, ou échoue sur le vrai site ; un point rouge une seule nuit est jaune. Le chiffre de la liste : nuits de suite en rouge (✗ = échoué sur pilotix.online).",
+      "fix": "Ouvrez GitHub › Actions › « Security exam (night) » ou « Security exam (real site) » : le rapport de la nuit dit quel point et pourquoi. Corrigez sur une branche, puis « Déployer cette nuit ». « Résolu » le cache jusqu’au prochain rapport.",
+      "short": "Examen de sécurité",
+      "okTitle": "Examen de sécurité : {{passed}} sur {{total}} contrôles connus réussis — pas une garantie"
+    },
+    "securityExamStale": {
+      "title": "Examen de sécurité : pas de rapport la nuit dernière ({{passed}} sur {{total}} au dernier rapport) — pas une garantie",
+      "why": "L’examen de la nuit (03:30) n’a pas laissé de rapport : il n’a pas tourné ou s’est arrêté avant la fin. Rien n’est prouvé pour cette nuit.",
+      "fix": "Ouvrez GitHub › Actions › « Security exam (night) » et regardez la dernière exécution. Elle repasse chaque nuit ; « Lancer » (Run workflow) pour la refaire tout de suite.",
+      "short": "Examen de sécurité",
+      "okTitle": "Examen de sécurité : pas de rapport la nuit dernière"
+    },
+    "securityExamNone": {
+      "title": "Examen de sécurité : aucun rapport lu pour l’instant",
+      "why": "Le premier rapport arrive après la première nuit (03:30), ou GitHub n’a pas encore répondu.",
+      "fix": "Rien à faire : le serveur relit les rapports toutes les 30 minutes.",
+      "short": "Examen de sécurité",
+      "okTitle": "Examen de sécurité : aucun rapport lu pour l’instant",
+      "info": "Examen de sécurité : aucun rapport lu pour l’instant (le premier arrive après la première nuit)"
     }
   },
   "gauge": {

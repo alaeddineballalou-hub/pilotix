@@ -1,0 +1,63 @@
+# Security exam, the reports kept for Doctor (ledger P1-03f, fixes 2 and 3 of P1-03; docs/security-exam.md). When the
+# night exam (security-night.yml) or the real site's checks (security-real.yml) end on main, this adds that run's
+# report to its file on the data-only branch « security-exam » (night.json / real.json, the last 14 nights; never main,
+# no code there), where the server's Doctor reads the score. The two exams keep no key of their own: only this job may
+# write, and it installs nothing (no package code runs next to its key). A run with no report is kept as « did not run ».
+# Rollback: delete this file (Doctor then keeps the last files read, then shows « no report last night »).
+name: Security exam (keep the report)
+
+on:
+  workflow_run:
+    workflows: ['Security exam (night)', 'Security exam (real site)']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  keep:
+    name: Keep the report (branch security-exam, for Doctor)
+    if: github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # pushes night.json / real.json to the branch security-exam only
+      actions: read # reads the finished run's report
+    concurrency:
+      group: security-exam-keep
+      cancel-in-progress: false
+    env:
+      KIND: ${{ github.event.workflow_run.name == 'Security exam (night)' && 'night' || 'real' }}
+      ARTIFACT: ${{ github.event.workflow_run.name == 'Security exam (night)' && 'security-exam-night' || 'security-exam-real' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        continue-on-error: true # no report (the run broke before it): kept as « did not run »
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}/report
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Add it to the branch security-exam (no install)
+        env:
+          TOKEN: ${{ github.token }}
+          EXAM_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          url="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          for try in 1 2 3 4 5; do
+            rm -rf "$RUNNER_TEMP/keep" && mkdir "$RUNNER_TEMP/keep" && cd "$RUNNER_TEMP/keep" || exit 1
+            git init -q -b security-exam
+            if git fetch -q --depth 1 "$url" security-exam 2>/dev/null; then git reset -q --hard FETCH_HEAD; fi
+            node --experimental-strip-types "$GITHUB_WORKSPACE/scripts/security-keep.mjs" --kind "$KIND" --report "$RUNNER_TEMP/report/$ARTIFACT.json" --dir . || exit 1
+            git add "$KIND.json"
+            git -c user.name=pilotix-ci -c user.email=ci@pilotix.online commit -qm "Security exam ($KIND) ${EXAM_SHA::7}" || exit 1
+            git push -q "$url" HEAD:refs/heads/security-exam && exit 0
+            sleep $((try * 5))
+          done
+          exit 1

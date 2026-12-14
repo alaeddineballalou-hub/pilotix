@@ -120,6 +120,8 @@ jobs:
         run: node scripts/shields-test.mjs
       - name: Trap alarm — a fake key or a fake address from a downloaded copy answers 404 and turns the Doctor red (P1-01)
         run: node scripts/trap-test.mjs
+      - name: The security exam's score in Doctor — read from GitHub at most every 30 min, red only for 2 nights in a row (P1-03f)
+        run: node scripts/security-score-test.mjs
       - name: The Doctor's job backlog, failed jobs per day and courier sync delay (S-15c)
         run: node scripts/jobhealth-test.mjs
       - name: The Doctor's 30-day error history, the version live, new and come-back errors (S-15d)
@@ -223,6 +225,11 @@ jobs:
       - name: The real site's checks' own test (GET only; each thing they guard, answered badly by a made-up site, is red)
         if: steps.scope.outputs.run == 'true'
         run: node --experimental-strip-types scripts/security-real-test.mjs
+      # the night reports kept for Doctor (ledger P1-03f): known points only, the last 14 nights; only the « keep » jobs write,
+      # to the branch security-exam only, installing nothing
+      - name: The kept reports' own test (known points only; keep writes the branch security-exam only, installs nothing)
+        if: steps.scope.outputs.run == 'true'
+        run: node --experimental-strip-types scripts/security-keep-test.mjs
 
   # every package or version package-lock.json gains since the base (the branch's base for a pull request, the previous
   # main for a push) checked on npm: exact name exists, version ≥ 7 days (security fixes waived), new package ≥ 30 days

@@ -8,6 +8,7 @@
 // here, a route gone but still here, or a route made public (or no longer public) without this list saying so, fails
 // the build. The shop actions behind `POST /api/rpc/:name` are one door; each of them is in `docs/access-matrix.md`,
 // pinned by its own test.
+import type { DoctorItem, DoctorLine } from './doctor';
 
 /** The part of P1-03 (or the earlier task) that builds the check of a point. */
 export type ExamPart = 'P1-02a' | 'P1-02b' | 'P1-02c' | 'P1-03a' | 'P1-03b' | 'P1-03c' | 'P1-03d' | 'P1-03d2' | 'P1-03e' | 'phase1';
@@ -607,3 +608,155 @@ export const EXAM_UPLOADS = {
 
 /** The size limit of any other request body (`apps/server/src/main.ts`, FastifyAdapter `bodyLimit`). */
 export const EXAM_DEFAULT_BODY_LIMIT = 5 * 1024 * 1024;
+
+// ------------------------------------------------------------------------------------ the score in Doctor (P1-03f)
+
+/**
+ * Where the night's reports are kept (ledger P1-03f, fixes 2 and 3 of P1-03): after each run, the job « Keep the
+ * report » of `security-night.yml` / `security-real.yml` adds the run's report to its file on the data-only branch
+ * `branch` (`scripts/security-keep.mjs`; never `main`, no code there), the last `keep` nights each. The server's Doctor
+ * reads both files (`apps/server/src/securityexam.ts`, at most once every `readEveryMs`) and shows the score.
+ */
+export const EXAM_KEEP = {
+  branch: 'security-exam',
+  files: { night: 'night.json', real: 'real.json' },
+  /** nights kept in each file */
+  keep: 14,
+  /** a report older than this: the exam did not run last night (yellow, never an alert by itself) */
+  staleMs: 36 * 3600_000,
+  /** two reports at most this far apart are two nights in a row */
+  inARowMs: 48 * 3600_000,
+  /** the server reads the files again at most this often */
+  readEveryMs: 30 * 60_000,
+} as const;
+
+/** The states a point can have in a kept report (security-night.mjs / security-real.mjs). */
+export const EXAM_STATES = ['pass', 'fail', 'unknown', 'later', 'not-read'] as const;
+export type ExamState = (typeof EXAM_STATES)[number];
+
+/** One night's report as kept on the branch: only known points and states (whatever the run wrote). */
+export interface ExamNight {
+  at: string;
+  sha: string | null;
+  /** false: the run ended without a report (it broke before the end) */
+  ran: boolean;
+  points: Partial<Record<ExamPointId, ExamState>>;
+}
+
+/**
+ * A run's report (the JSON security-night.mjs or security-real.mjs wrote; null: none) → what is kept. Anything not a
+ * known point or state is dropped, so a report written by a broken or tampered run can only make a point red, never
+ * add text to Doctor.
+ */
+export function examKeepOf(report: unknown, at: string, sha: string | null): ExamNight {
+  const sha1 = typeof sha === 'string' && /^[0-9a-f]{7,40}$/.test(sha) ? sha : null;
+  const when = Number.isFinite(Date.parse(at)) ? new Date(Date.parse(at)).toISOString() : new Date(0).toISOString();
+  const r = report && typeof report === 'object' ? (report as { points?: unknown }) : null;
+  if (!r || !r.points || typeof r.points !== 'object') return { at: when, sha: sha1, ran: false, points: {} };
+  const points: ExamNight['points'] = {};
+  for (const [id, p] of Object.entries(r.points as Record<string, unknown>)) {
+    if (!Object.prototype.hasOwnProperty.call(EXAM_POINTS, id)) continue;
+    // a run's report: { state, detail }; a kept file: the state alone
+    const s = typeof p === 'string' ? p : p && typeof p === 'object' ? (p as { state?: unknown }).state : undefined;
+    points[id as ExamPointId] = (EXAM_STATES as readonly unknown[]).includes(s) ? (s as ExamState) : 'unknown';
+  }
+  return { at: when, sha: sha1, ran: true, points };
+}
+
+/** A kept file as read (from the branch, or from GitHub by the server): entries checked one by one, unreadable ones
+ *  dropped, newest first, the last EXAM_KEEP.keep nights. */
+export function examKeepClean(kept: unknown): ExamNight[] {
+  const old = Array.isArray(kept) ? kept : [];
+  return old
+    .filter((n): n is { at: string; sha?: unknown; ran?: unknown } => !!n && typeof n === 'object' && typeof (n as { at?: unknown }).at === 'string' && Number.isFinite(Date.parse((n as { at: string }).at)))
+    .map((n) => examKeepOf(n.ran === false ? null : n, n.at, typeof n.sha === 'string' ? n.sha : null))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, EXAM_KEEP.keep);
+}
+
+/** The kept file after a new night. */
+export function examKeepAdd(kept: unknown, night: ExamNight): ExamNight[] {
+  return examKeepClean([night, ...(Array.isArray(kept) ? kept : [])]);
+}
+
+const isRed = (s: ExamState | undefined) => s === 'fail' || s === 'unknown';
+
+export interface ExamVerdict {
+  /** no report read yet (the branch or the files do not exist, GitHub did not answer) */
+  none: boolean;
+  /** the newest night report is older than EXAM_KEEP.staleMs, or that run broke before its report */
+  stale: boolean;
+  /** points that pass on the newest night report and are not red on the newest real-site report */
+  passed: number;
+  total: number;
+  /** red now (the newest night or real-site report), each with how many reports in a row and where */
+  red: { point: ExamPointId; nights: number; real: boolean; failReal: boolean }[];
+  /** the alert (P0-07): a point red 2 nights in a row (either exam), or failed on the real site */
+  alert: boolean;
+  lastNight: string | null;
+  lastReal: string | null;
+}
+
+/** How many of the newest reports in a row show `point` red (reports more than EXAM_KEEP.inARowMs apart break it). */
+function redInARow(list: ExamNight[], point: ExamPointId): number {
+  let n = 0;
+  for (let i = 0; i < list.length; i++) {
+    if (!list[i].ran || !isRed(list[i].points[point])) break;
+    if (i > 0 && Date.parse(list[i - 1].at) - Date.parse(list[i].at) > EXAM_KEEP.inARowMs) break;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * The verdict Doctor shows (fixes 2 and 3 of P1-03), from the kept files (newest first; null: not read). « Red » is a
+ * point that failed or could not be proven (unknown). The alert only when a point is red on 2 nights in a row (the
+ * night exam, or the real site's checks), or failed on the real site (at once). A real site that only showed
+ * Cloudflare's robot check (unknown) one night is yellow.
+ */
+export function examVerdict(night: ExamNight[] | null, real: ExamNight[] | null, now = Date.now()): ExamVerdict {
+  const total = Object.keys(EXAM_POINTS).length;
+  const n = (night ?? []).filter((x) => Number.isFinite(Date.parse(x.at))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const r = (real ?? []).filter((x) => Number.isFinite(Date.parse(x.at))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const fresh = (x: ExamNight | undefined) => !!x && now - Date.parse(x.at) <= EXAM_KEEP.staleMs;
+  const n0 = fresh(n[0]) && n[0].ran ? n[0] : null;
+  const r0 = fresh(r[0]) && r[0].ran ? r[0] : null;
+  const red: ExamVerdict['red'] = [];
+  let passed = 0;
+  for (const id of Object.keys(EXAM_POINTS) as ExamPointId[]) {
+    const sn = n0?.points[id];
+    const sr = r0?.points[id];
+    if (sn === 'pass' && !isRed(sr)) passed++;
+    if (!isRed(sn) && !isRed(sr)) continue;
+    const nights = Math.max(n0 ? redInARow(n, id) : 0, r0 ? redInARow(r, id) : 0);
+    red.push({ point: id, nights, real: isRed(sr), failReal: sr === 'fail' });
+  }
+  return {
+    none: !n.length && !r.length,
+    stale: !n0,
+    passed,
+    total,
+    red,
+    alert: red.some((x) => x.failReal || x.nights >= 2),
+    lastNight: n[0]?.at ?? null,
+    lastReal: r[0]?.at ?? null,
+  };
+}
+
+/**
+ * The Doctor's « securityExam » line: « N of 27 known checks passed — not a guarantee ». Red (an e-mail and WhatsApp
+ * through P0-07) only when examVerdict says alert; yellow for a point red one night, or no report last night; never a
+ * guarantee when green.
+ */
+export function examDoctorItem(v: ExamVerdict): DoctorItem {
+  const list: DoctorLine[] = v.red
+    .slice()
+    .sort((a, b) => Number(b.failReal) - Number(a.failReal) || b.nights - a.nights)
+    .slice(0, 10)
+    .map((x) => ({ label: `${EXAM_POINTS[x.point].subject}${x.real ? ' · pilotix.online' : ''}${x.failReal ? ' ✗' : ''}`, n: x.nights, unit: 'n' }));
+  const params = { passed: v.passed, total: v.total, red: v.red.length, night: v.lastNight ?? '', real: v.lastReal ?? '' };
+  if (v.none) return { id: 'securityExamNone', level: 'info', area: 'server' };
+  if (v.alert) return { id: 'securityExam', level: 'bad', area: 'server', params, list };
+  if (v.stale) return { id: 'securityExamStale', level: 'warn', area: 'server', params, ...(list.length ? { list } : {}) };
+  return { id: 'securityExam', level: v.red.length ? 'warn' : 'ok', area: 'server', params, ...(list.length ? { list } : {}) };
+}

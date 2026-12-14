@@ -11,7 +11,7 @@ The 27 points of the checklist video as automatic checks, a plain system with no
 | P1-03d | The full exam once a night on a local test copy with synthetic data (scheduled workflow); reads Phase 1's own test results like a scoreboard instead of repeating them | done |
 | P1-03d2 | « Prices checked on the server »: a landing order sent with a forged price or total is saved at the server's price (split from P1-03d) | done |
 | P1-03e | About 20 read-only GET checks a night on pilotix.online (security headers; `/.env`, `/.git/config`, `/backup.sql`, source maps answer « not found »), marked by a header; never a login, never a form | done |
-| P1-03f | The score in Doctor (« N known checks passed — not a guarantee »); an alert (P0-07) only when a point stays red 2 nights in a row or turns red on the real site | todo |
+| P1-03f | The score in Doctor (« N known checks passed — not a guarantee »); an alert (P0-07) only when a point stays red 2 nights in a row or turns red on the real site | done |
 
 ## P1-03d2 — prices checked on the server
 
@@ -203,6 +203,40 @@ Rollback of P1-03d: delete `.github/workflows/security-night.yml` and the step �
 
 Rollback of P1-03e: delete `.github/workflows/security-real.yml` and the step « The real site's checks' own test » of
 `build.yml` (the script and the lists change nothing else; the P1-03e points back to `built: false`).
+
+## P1-03f — the score in Doctor
+
+- **Kept each night** (workflow « Security exam (keep the report) », `.github/workflows/security-keep.yml`): when the
+  night exam or the real site's checks end on main (red or green), its one job downloads that run's report and adds it
+  to `night.json` / `real.json` on the data-only branch **`security-exam`** (never `main`, no code there), the last 14
+  nights, newest first (`scripts/security-keep.mjs`). Only known points and states are kept (`@pilotix/shared ›
+  examKeepOf`): a report written by a broken or tampered run can only turn a point red, never put text in Doctor. A run
+  with no report is kept as « did not run ». The two exams keep no GitHub key of their own (their tests check it): only
+  this job may write, and it installs nothing, so no package code runs next to its key.
+- **Read by the server** (`apps/server/src/securityexam.ts`): both files from `raw.githubusercontent.com` (the public
+  GitHub copy), at most once every 30 minutes, one read at a time, 5 s at most, no key. GitHub not answering keeps the
+  last files read; `SECURITY_EXAM_URL` changes the address, « off » turns it off.
+- **Doctor › Serveur › « Examen de sécurité »** (`examVerdict` / `examDoctorItem` in `security-exam.ts`, fr/en/ar):
+  « N sur 27 contrôles connus réussis — pas une garantie ». N = points that pass on last night's exam and are not red
+  on the real site. « Red » for a point = failed or not proven (unknown).
+  - **red** (e-mail + WhatsApp through `watchers.ts › alertStaff`, P0-07, once per 6 h): a point red on 2 nights in a
+    row (the night exam, or the real site's checks — reports more than 48 h apart are not « in a row »), or a point that
+    **failed** on pilotix.online (at once);
+  - **yellow**: a point red one night only (Cloudflare's robot check on the real site one night is one), or no night
+    report for more than 36 h / a run that broke before its report (« pas de rapport la nuit dernière »);
+  - **green**: nothing red; **grey**: no report read yet (before the first night).
+  - The list under it: each red point, how many nights in a row, « pilotix.online » and « ✗ » when the real site said so.
+    « Résolu » hides it until the next report; « Ignorer » 7 days.
+- **Its tests**: `packages/core/src/test/securityexam-score.test.ts` (one night yellow, two nights red, a gap or a green
+  night breaks the row, a real-site failure red at once, Cloudflare unknown twice red, stale, none, what is kept),
+  `scripts/security-keep-test.mjs` (job « Security exam (quick checks) »: the kept file, and the workflow writes only
+  the branch, installs nothing, only runs on main), `scripts/security-score-test.mjs` (job « Server »: the reader asks
+  at most every 30 min, keeps the last files, cleans what it reads, the Doctor's line and its « Résolu / Ignorer »).
+- Known limits: the first score shows after the first night after the deploy; the branch is public like the repository
+  (only point names and pass / fail, no detail text).
+
+Rollback of P1-03f: remove the `examItem` line of `apps/server/src/doctor.ts` and delete `security-keep.yml` (the branch
+`security-exam` can stay or be deleted; nothing else reads it).
 
 ## A key leaked
 

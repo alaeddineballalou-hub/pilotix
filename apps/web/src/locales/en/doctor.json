@@ -513,6 +513,28 @@
       "fix": "Note the address. Block it in Cloudflare (Security › WAF); if it goes after one door, close that door from Shields. The control room's journal keeps the time, the browser and the copy. « Resolved » when done.",
       "short": "Trap alarm",
       "okTitle": "Trap alarm: nobody used the fake keys"
+    },
+    "securityExam": {
+      "title": "Security exam: {{passed}} of {{total}} known checks passed — not a guarantee · {{red}} point(s) red",
+      "why": "Every night Pilotix takes its security exam on a test copy (made-up data) and reads pilotix.online without changing anything. Red only when a point stays red 2 nights in a row, or fails on the real site; a point red for one night is yellow. The number in the list: nights in a row red (✗ = failed on pilotix.online).",
+      "fix": "Open GitHub › Actions › « Security exam (night) » or « Security exam (real site) »: the night's report says which point and why. Fix it on a branch, then « Deploy tonight ». « Resolved » hides it until the next report.",
+      "short": "Security exam",
+      "okTitle": "Security exam: {{passed}} of {{total}} known checks passed — not a guarantee"
+    },
+    "securityExamStale": {
+      "title": "Security exam: no report last night ({{passed}} of {{total}} in the last report) — not a guarantee",
+      "why": "The night exam (03:30) left no report: it did not run or stopped before the end. Nothing is proven for that night.",
+      "fix": "Open GitHub › Actions › « Security exam (night) » and look at the last run. It runs again every night; « Run workflow » to run it now.",
+      "short": "Security exam",
+      "okTitle": "Security exam: no report last night"
+    },
+    "securityExamNone": {
+      "title": "Security exam: no report read yet",
+      "why": "The first report comes after the first night (03:30), or GitHub has not answered yet.",
+      "fix": "Nothing to do: the server reads the reports again every 30 minutes.",
+      "short": "Security exam",
+      "okTitle": "Security exam: no report read yet",
+      "info": "Security exam: no report read yet (the first comes after the first night)"
     }
   },
   "gauge": {

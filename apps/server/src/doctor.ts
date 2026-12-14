@@ -22,6 +22,7 @@ import { readSamples, robotReport, watchItems } from './watchers';
 import { listCuts } from './cuts';
 import { shieldGate, shieldItem } from './shields';
 import { readTrapRows, trapItem } from './trap';
+import { examItem } from './securityexam';
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -938,6 +939,9 @@ export const DISMISSABLE: Record<string, DoctorAction[]> = {
   diskSoon: ['solve', 'ignore'],
   memoryLeak: ['solve', 'ignore'],
   errorsAfterUpdate: ['solve', 'ignore'],
+  // P1-03f: the security exam (a point red 2 nights in a row, or no report last night)
+  securityExam: ['solve', 'ignore'],
+  securityExamStale: ['solve', 'ignore'],
   // S-15d: new errors since the update, or come back after « Résolu »
   errorsNew: ['solve', 'ignore'],
   // P1-01: the trap alarm (red again as soon as a new address or a new journal line comes)
@@ -1034,6 +1038,8 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
   items.push(shieldItem(shieldGate.live(now), now));
   // P1-01: someone used a fake key or a fake address of a downloaded copy (the journal's last 24 h; memory if the base is away)
   items.push(trapItem(await readTrapRows(core.t, now).catch(() => null), undefined, now));
+  // P1-03f: the security exam's score (« N of 27 known checks passed — not a guarantee »), red only for 2 nights in a row
+  items.push(await examItem(undefined, now));
 
   // ------------------------------------------------------------ the database
   let dbPing: number | null = null;
