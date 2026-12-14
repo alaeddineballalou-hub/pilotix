@@ -225,7 +225,7 @@ Rollback of P1-03e: delete `.github/workflows/security-real.yml` and the step «
   on the real site. « Red » for a point = failed or not proven (unknown).
   - **red** (e-mail + WhatsApp through `watchers.ts › alertStaff`, P0-07, once per 6 h): a point red on 2 nights in a
     row (the night exam, or the real site's checks). Only the nightly runs of the schedule count as nights (the keep job
-    reads the run's trigger, `workflow_run.event`), one per day (two less than 20 h apart are one), and two more than
+    reads the run's trigger, `workflow_run.event`), one per day (two less than 16 h apart are one), and two more than
     48 h apart are not « in a row »; a run started by hand never adds a night: when it is the newest report and the
     point passes there, the point is clear; when it is red, the point shows yellow (1 night) until the nights say more;
     or a point that **failed** on pilotix.online (at once). A night-exam point « unknown » (not proven, e.g. Pilotix CI

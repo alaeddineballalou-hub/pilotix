@@ -139,7 +139,7 @@ test('a run started by hand never adds a night; only the nightly runs count, one
   const many = examVerdict([hand(2, { cors: 'fail' }), hand(10, { cors: 'fail' }), hand(18, { cors: 'fail' }), night(26)], [], NOW);
   assert.equal(many.alert, false);
   assert.equal(many.red[0].nights, 1);
-  // two nightly runs less than 20 h apart (never happens on the schedule) are one night
+  // two nightly runs less than 16 h apart (never happens on the schedule) are one night
   assert.equal(examVerdict([night(5, { cors: 'fail' }), night(15, { cors: 'fail' })], [], NOW).alert, false);
   // a run by hand the same night, then the next night red again: 2 nights
   assert.equal(examVerdict([night(4.5, { cors: 'fail' }), hand(7.5, { cors: 'fail' }), night(28.5, { cors: 'fail' })], [], NOW).alert, true);

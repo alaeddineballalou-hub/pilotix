@@ -627,7 +627,7 @@ export const EXAM_KEEP = {
   /** two reports at most this far apart are two nights in a row */
   inARowMs: 48 * 3600_000,
   /** two nightly (scheduled) reports less than this apart are one night (never two in the same day) */
-  sameNightMs: 20 * 3600_000,
+  sameNightMs: 16 * 3600_000,
   /** a report dated later than now by more than this is not believed (dropped) */
   futureMs: 3600_000,
   /** the server reads the files again at most this often */
