@@ -22,6 +22,7 @@ What lets a request through, since no login does (each door's own key is in its 
 ## Gaps found
 
 - `POST /api/auth/signup/code` (`api.ts POST signupCode`): each code is a paid WhatsApp message to a number anyone types: many numbers from many addresses (a /64 each) send many paid messages (« SMS pumping »). Add a platform-wide cap of codes per hour, shown in Doctor, with a test.
+- `POST /api/hooks/courier/:companyId` (`api.ts POST courierHook`): when Caddy cannot reach the server (a restart, a crash), its error log writes the request with its address (`?key=`) and its headers (`x-webhook-key`, `x-pilotix-key`) on every webhook door: filter them out of Caddy's logs, checked with `caddy validate` on local staging (`docs/webhook-keys.md`, ledger P1-04c3).
 - `POST /api/hooks/sms` (`api.ts POST smsHook`): the SMS hook key (and `hooks/tiktok`'s verify token) has no « new key » button: a key that leaked cannot be replaced by the shop (`docs/webhook-keys.md`, ledger P1-04c2).
 - `POST /api/mcp/upload/:ticket` (`mcp.ts POST photo`): the photo count per address (and `message`'s calls per link) live in one server copy's memory: a restart clears them and two copies count apart. Move them to `ratelimit.ts › overRate` (Redis, as S-04a), with a test.
 

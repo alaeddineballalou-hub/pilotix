@@ -52,7 +52,8 @@ test("the server never writes a request's address in its logs", () => {
   const dir = join(ROOT, 'apps', 'server', 'src');
   const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
   assert.ok(files.length > 10, 'apps/server/src read');
-  const address = /\b(req|request|raw|r)\s*\??\.\s*(url|originalUrl|raw\s*\??\.\s*url)\b/;
+  // any `.url` / `originalUrl` (a request's, however it is reached: req.url, getRequest().url, raw.url…)
+  const address = /(\.\s*url\b|originalUrl)/;
   const writes = /\b(console\s*\.\s*(log|warn|error|info|debug)|\.(log|warn|error|debug|verbose|fatal)\s*\()/;
   const bad: string[] = [];
   for (const f of files) {
