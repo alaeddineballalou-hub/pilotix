@@ -425,3 +425,29 @@ The next run applies it.
   with P1-01).
 - Options: A) you open a Claude chat after 22:00 and say « push P1-01b » (recommended)  B) not now: keep it on its branch
 - Answer: A — you open a Claude chat after 22:00 and say « push P1-01b ». 14 Dec 2026 10:24 (the owner on the Development Pilotix page)
+
+### D33 — Zod 4 upgrade (P1-06b2): the safety-net test cannot pass word for word
+- Status: open
+- Holds: P1-06b2
+- Why it needs you: the ledger says `zodbehavior.test.ts` must pass **unchanged**, and the autopilot never changes a
+  test to make it pass; but with zod 4 that test cannot pass unchanged, whatever Pilotix's own code does.
+- What was found (14 Dec 2026, zod 4.6.7 = newest, 63 days old):
+  - The fix is only in zod 4's new code. A list of 200,000 wrong items: 3.25.76 → 200,001 errors; zod 4.6.7's old
+    `zod/v3` part → 200,001 errors too (not fixed, so « keep the old code inside the new package » does not help);
+    zod 4.6.7 → 1 error in 2 ms.
+  - Three lines of the test build their check straight with `z.…` (not through Pilotix): `z.record(z.enum([…]), …)`
+    (zod 4 then wants every key: `{ a: 1 }` refused), `z.string().uuid()` (zod 4 refuses the « version 0 » id the test
+    accepts) and `z.literal(true, { errorMap })` (zod 4 ignores `errorMap`, the text becomes « Invalid input »). The
+    other lines (the 23 texts read through `dispatch`, defaults, unknown keys, e-mails) can be kept with a global
+    error map.
+- In simple words: Zod is the part of Pilotix that checks what a screen sends before saving it. Its new version
+  closes the security hole of P1-06, but it changes the names of three of its own tools. The test that guards
+  « nothing changes for merchants » calls those three tools by their old names, so it cannot stay word for word.
+  With A, the test keeps every input and every expected answer exactly as today; only those three lines call Pilotix's
+  own small helpers (built on zod 4) instead of the old names — the same helpers every Pilotix screen will use, so the
+  test still proves merchants see no change. With B, the upgrade waits and the hole stays as it is today (held to a
+  fixed size by Pilotix's own limits, P1-06b1).
+- Options: A) the three lines build their check with Pilotix's own helpers (same inputs, same answers); every other
+  line stays word for word; the reviewer checks that no expected answer moved (recommended)  B) keep zod 3 for now:
+  the upgrade waits
+- Answer:
