@@ -46,6 +46,22 @@ while it is open (`live.ts › stillOk`). The web app keeps its token in the bro
 | `GET /api/hooks/meta`, `/api/hooks/meta-app` (Meta's check) | the verify token | `api.ts` |
 | `POST /api/hooks/orders/:channel`, `/courier/:companyId`, `/sms`, `/tiktok`, `/cron` | a key (address `?key=` or a header), constant time; no signature from the sender | [webhook-keys.md](webhook-keys.md) |
 
+### Which senders could sign (P1-07e, 14 Dec 2026)
+
+Read from each sender's own documentation on 14 Dec 2026. Only three couriers call Pilotix at all
+(`couriers/kinds.ts › webhook`): ZR and Maystro (registered by the API), Yalidine (pasted by hand). EcoTrack, NOEST,
+Zimou and the others have no webhook: Pilotix reads their statuses every 5 minutes (`couriers/catalog.ts`), so there is
+nothing to sign. The key stays in every case, so no sender is cut when a signature is added.
+
+| Sender | Door | Signs its calls? | How (from its documentation) | Next |
+|---|---|---|---|---|
+| ZR Express (new platform) | `hooks/courier/:companyId` | **Yes** | Svix: headers `svix-id`, `svix-timestamp`, `svix-signature`; HMAC-SHA256 over `{svix-id}.{svix-timestamp}.{raw body}` (the standard Svix scheme: ZR’s page says to use Svix’s library over the raw body); the endpoint's secret (`whsec_…`) is not in the create answer, it is read with `GET …/webhooks/endpoints/{id}/secret` (docs.zrexpress.app › Webhook integration guide, getEndpointSecretEndpoint; the two pages give different paths) | P1-07f |
+| SMS Gateway for Android | `hooks/sms` | **Yes** | headers `X-Signature` (hex) and `X-Timestamp` (Unix seconds); HMAC-SHA256 over the raw body followed by the timestamp; the signing key is made by the app, shown in its Settings › Webhooks › Signing Key (docs.sms-gate.app › Webhooks). Whether the cloud server (`api.sms-gate.app`) signs too is not said | P1-07g |
+| TikTok (TikTok for Developers webhooks) | `hooks/tiktok` | **Yes**, for TikTok's own calls | header `TikTok-Signature: t=<timestamp>,s=<signature>`; HMAC-SHA256 over `<timestamp>.<raw body>` with the app's client secret (developers.tiktok.com › Webhooks verification). A bridge tool calling this door instead signs in its own way or not at all | P1-07h |
+| Maystro Delivery | `hooks/courier/:companyId` | **Not said** | its public pages (maystro-delivery.com, Integrations) publish no API or webhook documentation; Pilotix's hook has no custom header either (`maystro.ts › webhook`) | key only; ask Maystro if it ever documents a signature |
+| Yalidine | `hooks/courier/:companyId` | **Unknown** | its API documentation (yalidine.app › Développement) is behind its login and refused the read (403) | key only; to be read from inside a Yalidine account |
+| Stores (`hooks/orders`), the shop's crontab (`hooks/cron`) | — | No | a store, sheet or crontab calls a URL; nothing is signed by a standard sender | key only |
+
 ## 3. What an upload may be
 
 **Size.** Every request body is 5 MB at most (`main.ts`, Fastify `bodyLimit`), less on some doors, and a JSON body with
@@ -98,4 +114,7 @@ Each is its own ledger row and change, with a test:
 |---|---|---|
 | P1-07c | The phone app's 30-day session is chosen by the User-Agent alone (`/\bPilotixApp\b/`): a browser that sends that word gets 30 days instead of 12 h; and a phone session never ends for being unused. | A stolen token lasts up to 30 days unless the person logs out or changes the password. How long the phone stays logged in is the owner's choice: decision first. |
 | P1-07d | The shop's logo, a product's landing photo and the SAV fault photos keep the type they were sent as; their first bytes are not checked (the Message AI agent's photos and Products › Photos are). | Harmless in browsers today (`image/…` + `nosniff`), but one rule for every picture (`photo-prepare.ts › photoKind`) removes the difference. **Fixed (P1-07d, 14 Dec 2026):** one rule, `packages/core/src/picturebytes.ts`, read by all of them; test `picturebytes.test.ts`. |
-| P1-07e | The courier, SMS and TikTok webhooks prove the sender with a key only. Where a company signs its calls (to be checked company by company), the signature is not read. | A key leaks with an address (see webhook-keys.md); a signature does not. Check first which senders sign; a row per sender that does. |
+| P1-07e | The courier, SMS and TikTok webhooks prove the sender with a key only. Where a company signs its calls (to be checked company by company), the signature is not read. | A key leaks with an address (see webhook-keys.md); a signature does not. Check first which senders sign; a row per sender that does. **Checked (P1-07e, 14 Dec 2026):** ZR, SMS Gateway for Android and TikTok sign (§2, « Which senders could sign »); Maystro does not say; Yalidine's documentation could not be read. |
+| P1-07f | ZR signs every webhook call (Svix: `svix-id`, `svix-timestamp`, `svix-signature`), but `hooks/courier` reads only the key. | A ZR call with a leaked key is taken. Read the endpoint's secret once when instant updates are turned on (`zr.ts › webhook.on`), keep it sealed, and check the signature over the raw body (timestamp not too old; `courierHook` reads the parsed body today, so it needs the raw body like the Meta doors); the key kept, so a missing secret cuts nothing. |
+| P1-07g | SMS Gateway for Android signs its webhook calls (`X-Signature`, `X-Timestamp`), but `hooks/sms` reads only the key. | A fake SMS report with a leaked key is taken. The shop pastes the gateway's signing key in Pilot Automations › Réglages (optional); when set, the signature over the raw body + timestamp is checked; first check on a real gateway whether the cloud server signs too. |
+| P1-07h | TikTok signs its own webhook calls (`TikTok-Signature`, client secret), but `hooks/tiktok` reads only the verify token. | When the sender is TikTok itself (not a bridge), the signature can be required with the app's client secret; first check which sender the shops really use. |
