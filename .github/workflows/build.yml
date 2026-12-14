@@ -288,6 +288,8 @@ jobs:
         run: node --experimental-strip-types --test apps/web/test/app-bridge.test.mjs
       - name: A dead « mot de passe oublié » link never shows the form (R-01)
         run: node --test apps/web/test/reset-dead-link.test.mjs
+      - name: Translation library texts, plurals and advisory (P1-06a)
+        run: node --test apps/web/test/i18n-library.test.mjs
       - name: Build for GitHub Pages (with the demo)
         run: npm run build -w @pilotix/web
         env:

@@ -61,7 +61,8 @@ export function Rich({ k, v, count }: { k: string; v: Record<string, string | nu
   const keys = Object.keys(v);
   const marks: Record<string, string> = {};
   keys.forEach((key, i) => (marks[key] = `\u0001${i}\u0002`));
-  const s = String(t(k, count === undefined ? marks : { ...marks, count }));
+  const opts: Record<string, string | number> = count === undefined ? marks : { ...marks, count };
+  const s = String(t(k, opts));
   const fill = (part: string): ReactNode[] =>
     part.split(/\u0001(\d+)\u0002/g).map((x, j) => (j % 2 ? <bdi key={j}>{String(v[keys[Number(x)]] ?? '')}</bdi> : x));
   return (
