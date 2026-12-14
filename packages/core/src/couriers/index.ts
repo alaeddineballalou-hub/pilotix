@@ -91,7 +91,7 @@ type Args = {
  * bagLabel {companyId, bag: its number} · bagDrop {companyId, bag} · parcel {companyId, item} · steps {companyId, item} ·
  * change {companyId, orderId, change} · changeStates {companyId, extIds} · changeCancel {companyId, extId} · states / services {companyId} ·
  * swap {companyId, item: the parcel, orderId: the order whose customer receives it} ·
- * webhookOn {companyId, url, key} · webhookOff / webhookGet {companyId, extId} ·
+ * webhookOn {companyId, url, key} · webhookOff / webhookGet / webhookSecret {companyId, extId} ·
  * askReturn / retry / note {companyId, item, text}.
  */
 /** Each company's communes of a wilaya, kept an hour (the confirmation asks for them on every order card). */
@@ -301,11 +301,13 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
     }
     case 'webhookOn':
     case 'webhookOff':
-    case 'webhookGet': {
+    case 'webhookGet':
+    case 'webhookSecret': {
       const w = ADAPTERS[c.kind].webhook;
       if (!w) throw new CourierError(`${c.name} : pas de mises à jour en direct par API`);
       if (action === 'webhookOn') return w.on(c, a.url!, a.key!);
       if (action === 'webhookGet') return w.get(c, a.extId!);
+      if (action === 'webhookSecret') return w.secret ? w.secret(c, a.extId!) : null;
       await w.off(c, a.extId!);
       return { ok: true };
     }

@@ -14,6 +14,7 @@
 // BEST GUESS (check with real keys): the "state.name" values in STATUSES below come from ZR's dashboard wording;
 // unknown ones are shown as-is and can be mapped by hand with the "Statuts" button.
 import { normalizePhone, oldWilaya } from '@pilotix/shared';
+import { svixSecretOk } from './svix';
 import { cacheKeyOf } from './types';
 import type { BagAdded, BagInfo, ChangeInput, ChangeState, ClaimCategory, ClaimFound, ClaimMessage, ClaimState, CourierAdapter, CourierBags, CourierCompany, CourierStep, CourierSwapSeen, Desk, FeeRow, Helpers, Parcel, ParcelInfo, SwapInput, SwapPlace, SwapSent, TrackItem } from './types';
 import { ASK_AGAIN_MS, baseUrl, bestMatch, CourierError, cut, flag, http, intl, LIST_KEPT_MS, listClock, needKeys, sleep, timeUp } from './util';
@@ -934,6 +935,14 @@ const webhook: NonNullable<CourierAdapter['webhook']> = {
       if (keysRefused(e)) throw e;
       return null;
     }
+  },
+  // ZR's calls are signed by Svix with this endpoint's own secret (P1-07f): GET …/webhooks/endpoints/{id}/secret.
+  // Any other answer is no secret (the key alone then, as before).
+  async secret(c, extId) {
+    needKeys(c, 'api_key', 'tenant');
+    const r: any = await http(c.name, url(c, `/webhooks/endpoints/${encodeURIComponent(extId)}/secret`), { headers: h(c) });
+    const s = typeof r === 'string' ? r : r?.key ?? r?.secret ?? r?.data?.key ?? r?.data?.secret;
+    return svixSecretOk(s) ? s : null;
   },
 };
 

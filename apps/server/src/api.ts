@@ -355,6 +355,16 @@ function optionalSocial(): any {
     return null;
   }
 }
+/**
+ * A courier's Svix signature (ZR, P1-07f): its three headers (`svix-*`, or `webhook-*` in Svix's unbranded form) and
+ * the body exactly as it came. Checked in `delivery.hook` against the company's sealed secret; null when absent.
+ */
+function signedCall(req: RawBodyRequest<any>): { id: string; timestamp: string; signature: string; raw: string } | null {
+  const hd = (n: string) => String(req.headers?.[`svix-${n}`] ?? req.headers?.[`webhook-${n}`] ?? '');
+  const raw: Buffer | undefined = req.rawBody;
+  if (!hd('signature') || !raw) return null;
+  return { id: hd('id').slice(0, 200), timestamp: hd('timestamp').slice(0, 20), signature: hd('signature').slice(0, 2000), raw: raw.toString('utf8') };
+}
 /** Meta signs its webhook calls with the app's secret: the body as it came, checked in constant time. */
 function metaSigned(req: RawBodyRequest<any>, body: unknown, sig: string | undefined, secret: string): boolean {
   const raw: Buffer | undefined = req.rawBody;
@@ -2255,7 +2265,7 @@ class ApiController {
 
   @Public()
   @Post(['hooks/courier/:companyId', 's/:shop/hooks/courier/:companyId'])
-  async courierHook(@Param('shop') shop: string | undefined, @Param('companyId') companyId: string, @Query('key') qkey: string, @Headers('x-pilotix-key') hkey: string, @Body() body: unknown) {
+  async courierHook(@Param('shop') shop: string | undefined, @Param('companyId') companyId: string, @Query('key') qkey: string, @Headers('x-pilotix-key') hkey: string, @Req() req: RawBodyRequest<any>, @Body() body: unknown) {
     if (!/^\d+$/.test(companyId)) throw new core.AppError('not_found', 'Société inconnue');
     const ref = intake(await this.publicShop(shop));
     const trackings = new Set<string>();
@@ -2272,7 +2282,7 @@ class ApiController {
     };
     walk(body, 0);
     const session = await this.core.systemSession(ref);
-    return this.core.call(ref, 'delivery.hook', session, { companyId: Number(companyId), key: String(qkey || hkey || ''), trackings: [...trackings].slice(0, 200), extIds: [...extIds].slice(0, 200) });
+    return this.core.call(ref, 'delivery.hook', session, { companyId: Number(companyId), key: String(qkey || hkey || ''), trackings: [...trackings].slice(0, 200), extIds: [...extIds].slice(0, 200), signed: signedCall(req) });
   }
 
   // ---------------------------------------------------------------- Dellal (AI sales agent) webhooks

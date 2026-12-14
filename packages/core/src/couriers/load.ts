@@ -27,7 +27,7 @@ export async function loadCompany(db: Db, id: number): Promise<CourierCompany> {
     settings,
     statusMap: cfg.statusMap ?? {},
     shop: { name: shop.name, fromWilayaId: shop.fromWilayaId, fromWilaya: WILAYAS[shop.fromWilayaId - 1] ?? '' },
-    cacheKey: `${r.kind}:${fnv(JSON.stringify([Object.entries(secret).filter(([k]) => k !== 'webhook_key').sort(), settings.base_url ?? '']))}`,
+    cacheKey: `${r.kind}:${fnv(JSON.stringify([Object.entries(secret).filter(([k]) => k !== 'webhook_key' && k !== 'webhook_secret').sort(), settings.base_url ?? '']))}`,
     parcelWeight: parcelWeightOf(cfg),
   };
 }

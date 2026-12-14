@@ -3,6 +3,7 @@ import { duplicateMessage, precedingDuplicate } from './orderduplicates';
 // own livreurs and their round ("Ma tournée"). Courier APIs run on the server only (ctx.server.courier → couriers/index.ts);
 // in the browser preview every courier answer is simulated.
 import { sealDeep, sealString } from '../secretbox';
+import { svixSecretOk, svixSigned } from '../couriers/svix';
 import { CALL_TEAM, CONF_CONFIRMED, COURIER_KINDS, courierCardOf, CourierKind, DELIVERY_TEAM, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, isLivreurOnly, itemsKey, normalizePhone, Order, ORDER_TEAM, PARCEL_TEAM, sameOldWilaya, Session, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE, SUB_TAKEN_UNSCANNED, SUIVI_MANAGERS, wilayaAndOld, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { ADAPTERS } from '../couriers/adapters';
@@ -1816,6 +1817,7 @@ export const deliveryProcs = {
     globalThis.crypto.getRandomValues(bytes);
     const key = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
     let extId = 'demo-hook';
+    let secret = '';
     if (mode === 'manual') {
       if (!isDemo(ctx) && !publicApi(ctx)) throw bad('Adresse publique du serveur manquante (PUBLIC_URL) : la société ne saurait pas où prévenir Pilotix');
       extId = 'manual';
@@ -1825,15 +1827,22 @@ export const deliveryProcs = {
       if (old) await courierOf(ctx)('webhookOff', { companyId, extId: old }, ctx).catch(() => null);
       const url = `${publicApi(ctx)}/hooks/courier/${c.id}?key=${key}`;
       extId = ((await courierOf(ctx)('webhookOn', { companyId, url, key }, ctx)) as { extId: string }).extId;
+      // P1-07f: the secret the courier signs its calls with (ZR: Svix), kept sealed with the company; from then on a
+      // call needs the key AND a right signature. None given (or not read): the key alone, as before.
+      secret = await courierOf(ctx)('webhookSecret', { companyId, extId }, ctx)
+        .then((s) => (svixSecretOk(s) ? s : ''))
+        .catch(() => '');
     }
+    // a new endpoint, a new secret: the old one never stays
     await ctx.db.query(
-      `UPDATE delivery_companies SET credentials = credentials || jsonb_build_object('webhook_key', $2::text),
+      `UPDATE delivery_companies SET credentials = (credentials - 'webhook_secret') || jsonb_build_object('webhook_key', $2::text)
+           || CASE WHEN $4::text = '' THEN '{}'::jsonb ELSE jsonb_build_object('webhook_secret', $4::text) END,
          config = jsonb_set(COALESCE(config, '{}'::jsonb), '{settings}', COALESCE(config->'settings', '{}'::jsonb) || jsonb_build_object('webhook_id', $3::text)) WHERE id = $1`,
-      [c.id, sealString(key), extId],
+      [c.id, sealString(key), extId, secret ? sealString(secret) : ''],
     );
     // the courier's space asks for the address by hand (Yalidine: Développement → Webhooks): shown once, to paste there
     const base = publicApi(ctx) || 'https://votre-serveur.dz/api';
-    return { ok: true, manual: mode === 'manual', url: `${base}/hooks/courier/${c.id}?key=${key}` };
+    return { ok: true, manual: mode === 'manual', signed: !!secret, url: `${base}/hooks/courier/${c.id}?key=${key}` };
   }),
 
   /** Instant status updates of one company: how it works with it, and whether it is on. */
@@ -1849,19 +1858,34 @@ export const deliveryProcs = {
     const extId = String((c.settings as any).webhook_id ?? '');
     if (extId && extId !== 'manual' && !isDemo(ctx)) await courierOf(ctx)('webhookOff', { companyId, extId }, ctx);
     await ctx.db.query(
-      `UPDATE delivery_companies SET credentials = credentials - 'webhook_key', config = jsonb_set(COALESCE(config, '{}'::jsonb), '{settings}', COALESCE(config->'settings', '{}'::jsonb) - 'webhook_id') WHERE id = $1`,
+      `UPDATE delivery_companies SET credentials = credentials - 'webhook_key' - 'webhook_secret', config = jsonb_set(COALESCE(config, '{}'::jsonb), '{settings}', COALESCE(config->'settings', '{}'::jsonb) - 'webhook_id') WHERE id = $1`,
       [c.id],
     );
     return { ok: true };
   }),
 
   /** Server: the courier says a parcel's status changed (webhook). Its state is read again from the courier itself. */
-  'delivery.hook': proc([], z.object({ companyId: id, key: z.string().max(200), trackings: z.array(z.string().max(80)).max(200).default([]), extIds: z.array(z.string().max(80)).max(200).default([]) }), async (ctx, i) => {
+  // signed: the call's signature headers and its body as it came (P1-07f; the server passes them, null when absent)
+  'delivery.hook': proc([], z.object({
+    companyId: id,
+    key: z.string().max(200),
+    trackings: z.array(z.string().max(80)).max(200).default([]),
+    extIds: z.array(z.string().max(80)).max(200).default([]),
+    signed: z.object({ id: z.string().max(200), timestamp: z.string().max(20), signature: z.string().max(2000), raw: z.string().max(1_100_000) }).nullish(),
+  }), async (ctx, i) => {
     const row = (await ctx.db.query('SELECT credentials FROM delivery_companies WHERE id = $1', [i.companyId]))[0];
-    const key = String((parseJson(row?.credentials) as Record<string, unknown>).webhook_key ?? '');
+    const cred = parseJson(row?.credentials) as Record<string, unknown>;
+    const key = String(cred.webhook_key ?? '');
     if (!row || !key || !sameSecret(key, i.key)) {
       if (row) await noteHook(ctx, i.companyId, 'badKey');
       throw bad('Clé du webhook invalide');
+    }
+    // a company whose webhook gave its signing secret: the key alone is no longer enough (a leaked address cannot
+    // make Pilotix act); a company without one is unchanged
+    const secret = String(cred.webhook_secret ?? '');
+    if (secret && !(await svixSigned(secret, i.signed, ctx.now()))) {
+      await noteHook(ctx, i.companyId, 'badKey');
+      throw bad('Signature du webhook invalide');
     }
     await noteHook(ctx, i.companyId, 'ok');
     const c = await companyOr404(ctx.db, i.companyId);

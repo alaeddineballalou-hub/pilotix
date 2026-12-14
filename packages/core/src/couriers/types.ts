@@ -511,6 +511,8 @@ export interface CourierAdapter {
     on(c: CourierCompany, hookUrl: string, key: string): Promise<{ extId: string }>;
     off(c: CourierCompany, extId: string): Promise<void>;
     get(c: CourierCompany, extId: string): Promise<{ on: boolean; url: string | null } | null>;
+    /** The secret the courier signs its calls with (ZR: Svix, `whsec_…`), or null when it gives none (P1-07f). */
+    secret?(c: CourierCompany, extId: string): Promise<string | null>;
   };
   /** What would be sent, without sending (secrets masked). */
   preview?(c: CourierCompany, p: Parcel): Promise<PreviewResult>;

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
+import { svixSign } from '../couriers/svix';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -310,6 +311,62 @@ test('live statuses (webhook): turned on at ZR with a key; a call with the key r
   const c: any = (await call('delivery.companies', live, {}) as any[]).find((x: any) => x.id === zr);
   await call('delivery.saveCompany', live, { id: zr, name: c.name, kind: 'zr', active: true, settings: { base_url: 'https://api.zrexpress.app' }, secret: {} });
   assert.equal(((await call('delivery.companies', live, {})) as any[]).find((x: any) => x.id === zr).settings.webhook_id, 'hook-1');
+});
+
+test('live statuses (webhook), P1-07f: ZR gave its signing secret, so the right key with a wrong signature is refused', async () => {
+  const zr = await companyId('zr');
+  const secret = 'whsec_' + Buffer.from('zr-svix-secret-for-the-test-1234').toString('base64');
+  const calls: Calls = [];
+  const { id: oid } = await zrOnRoad();
+  const tracking = String((await db.query('SELECT tracking FROM orders WHERE id = $1', [oid]))[0].tracking);
+  const server = fakeServer((action, args) => {
+    if (action === 'webhookOn') return { extId: 'hook-2' };
+    if (action === 'webhookSecret') return args.extId === 'hook-2' ? secret : null;
+    if (action === 'track') return args.items.map((i: any) => ({ id: i.id, key: 'livre', status: 'Livré', at: new Date().toISOString() }));
+    return null;
+  }, calls);
+  const live = await as(EMAILS.admin, server as any);
+  const r: any = await call('delivery.webhookOn', live, { companyId: zr });
+  assert.equal(r.signed, true);
+  assert.deepEqual(calls.find((c) => c[0] === 'webhookSecret')![1], { companyId: zr, extId: 'hook-2' });
+  const key = calls.find((c) => c[0] === 'webhookOn')![1].key;
+  const cred = (await db.query('SELECT credentials FROM delivery_companies WHERE id = $1', [zr]))[0].credentials;
+  assert.equal(cred.webhook_secret, secret, 'kept with the company');
+  // the secret is never shown: only the names of the keys set
+  const shown: any = ((await call('delivery.companies', live, {})) as any[]).find((x: any) => x.id === zr);
+  assert.ok(!JSON.stringify(shown).includes(secret));
+  const raw = JSON.stringify({ type: 'parcel.state.updated', data: { trackingNumber: tracking } });
+  const ts = String(Math.floor(Date.now() / 1000));
+  const hook = (signed: unknown) => call('delivery.hook', live, { companyId: zr, key, trackings: [tracking], extIds: [], signed });
+  // the right key alone, a wrong signature, a body changed after signing, an old call: all refused
+  await assert.rejects(hook(null), /Signature du webhook invalide/);
+  await assert.rejects(hook({ id: 'msg_1', timestamp: ts, signature: 'v1,' + Buffer.from('wrong').toString('base64'), raw }), /Signature du webhook invalide/);
+  await assert.rejects(hook({ id: 'msg_1', timestamp: ts, signature: await svixSign(secret, 'msg_1', ts, raw), raw: raw.replace(tracking, 'X') }), /Signature du webhook invalide/);
+  const old = String(Math.floor(Date.now() / 1000) - 3600);
+  await assert.rejects(hook({ id: 'msg_1', timestamp: old, signature: await svixSign(secret, 'msg_1', old, raw), raw }), /Signature du webhook invalide/);
+  assert.equal(calls.filter((c) => c[0] === 'track').length, 0, 'nothing read from ZR for a refused call');
+  // a wrong key is still refused first, even with a right signature
+  const good = { id: 'msg_1', timestamp: ts, signature: await svixSign(secret, 'msg_1', ts, raw), raw };
+  await assert.rejects(call('delivery.hook', live, { companyId: zr, key: 'wrong', trackings: [tracking], extIds: [], signed: good }), /Clé du webhook invalide/);
+  // the right key and the right signature: the parcel is read again from ZR
+  const ok: any = await hook(good);
+  assert.equal(ok.checked, 1);
+  // turned on again without a secret from ZR: the old secret goes, the key alone works as before
+  const server2 = fakeServer((action, args) => {
+    if (action === 'webhookOn') return { extId: 'hook-3' };
+    if (action === 'webhookSecret') throw new Error('ZR: erreur 404');
+    if (action === 'track') return args.items.map((i: any) => ({ id: i.id, key: 'livre', status: 'Livré', at: new Date().toISOString() }));
+    return null;
+  }, []);
+  const live2 = await as(EMAILS.admin, server2 as any);
+  assert.equal(((await call('delivery.webhookOn', live2, { companyId: zr })) as any).signed, false);
+  const cred2 = (await db.query('SELECT credentials FROM delivery_companies WHERE id = $1', [zr]))[0].credentials;
+  assert.equal(cred2.webhook_secret, undefined);
+  // turned off: key and secret both gone
+  await call('delivery.webhookOn', live, { companyId: zr });
+  await call('delivery.webhookOff', live, { companyId: zr });
+  const cred3 = (await db.query('SELECT credentials FROM delivery_companies WHERE id = $1', [zr]))[0].credentials;
+  assert.deepEqual([cred3.webhook_key, cred3.webhook_secret], [undefined, undefined]);
 });
 
 test('payment request: another date, or withdrawn (preview)', async () => {

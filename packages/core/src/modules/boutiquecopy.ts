@@ -88,7 +88,7 @@ export async function copyPreview(from: Db, to: Db): Promise<CopyPreview> {
     companies: companies.map((c: any) => ({
       name: String(c.name),
       kind: String(c.kind),
-      keys: Object.entries(parseJson(c.credentials) as Record<string, unknown>).some(([k, v]) => k !== 'webhook_key' && String(v ?? '').trim() !== ''),
+      keys: Object.entries(parseJson(c.credentials) as Record<string, unknown>).some(([k, v]) => k !== 'webhook_key' && k !== 'webhook_secret' && String(v ?? '').trim() !== ''),
       there: there.has(companyKey(c.kind, c.name)),
     })),
     set,
@@ -208,20 +208,21 @@ export async function copyBoutique(from: Db, to: Db, parts: readonly CopyPart[],
         const cfg = parseJson(c.config);
         // the courier's webhook was made for the other boutique's address (its id there, its key here): this one makes its own
         const { webhook_id: _wh, ...settings } = (cfg.settings ?? {}) as Record<string, unknown>;
-        const { webhook_key: _wk, ...keys } = parseJson(c.credentials) as Record<string, unknown>;
+        const { webhook_key: _wk, webhook_secret: _ws, ...keys } = parseJson(c.credentials) as Record<string, unknown>;
         const hasKeys = Object.values(keys).some((v) => String(v ?? '').trim() !== '');
         const cur = here.get(companyKey(c.kind, c.name));
         let id: number;
         if (cur) {
           id = num(cur.id);
           const curCred = parseJson(cur.credentials) as Record<string, unknown>;
-          const { webhook_key: ownKey, ...curKeys } = curCred;
+          const { webhook_key: ownKey, webhook_secret: ownSecret, ...curKeys } = curCred;
           // the same account (or its keys kept): its webhook stays; another account's keys: the webhook goes with the old
           // account (the parcels are followed by asking the company until it is turned on again)
           const newKeys = opts.keys && hasKeys && JSON.stringify(sortKeys(keys)) !== JSON.stringify(sortKeys(curKeys));
           const own = newKeys ? null : parseJson(cur.config)?.settings?.webhook_id;
           const next = JSON.stringify({ ...cfg, settings: own ? { ...settings, webhook_id: own } : settings });
-          const cred = newKeys ? keys : ownKey !== undefined ? { ...curKeys, webhook_key: ownKey } : curKeys;
+          // its webhook's signing secret (P1-07f) stays with its key
+          const cred = newKeys ? keys : ownKey !== undefined ? { ...curKeys, webhook_key: ownKey, ...(ownSecret !== undefined ? { webhook_secret: ownSecret } : {}) } : curKeys;
           await tx.query('UPDATE delivery_companies SET active = $2, phone = $3, config = $4, credentials = $5 WHERE id = $1', [id, !!c.active, c.phone ?? null, next, JSON.stringify(sealDeep(cred))]);
           result.updated.push(String(c.name));
         } else {
