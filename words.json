@@ -762,6 +762,18 @@
   "P1-07e": {
    "hash": "94bb7670d7fd",
    "words": "Check if couriers, SMS and TikTok put a signature on their updates; notes only, no change"
+  },
+  "P1-07f": {
+   "hash": "51696f9818e5",
+   "words": "ZR's parcel updates: Pilotix checks ZR's signature, so a fake update is refused"
+  },
+  "P1-07g": {
+   "hash": "66f22d170d51",
+   "words": "SMS phone app: an optional signing key in Pilot Automations refuses fake updates"
+  },
+  "P1-07h": {
+   "hash": "e8e6e384706c",
+   "words": "Message AI's TikTok updates: see who sends them; if TikTok itself, check its signature"
   }
  },
  "decisions": {
