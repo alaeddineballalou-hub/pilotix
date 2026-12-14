@@ -32,6 +32,12 @@ export function Login() {
   const [forgot, setForgot] = useState(wantsForgot);
   useEffect(() => {
     forgotNext = false;
+    // ?forgot=1 leaves the address: a later visit of the login page opens on the login form again
+    const q = new URLSearchParams(location.search);
+    if (q.has('forgot')) {
+      q.delete('forgot');
+      history.replaceState(history.state, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`);
+    }
   }, []);
   const [sent, setSent] = useState(false);
 

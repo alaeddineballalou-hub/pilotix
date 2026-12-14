@@ -12,22 +12,30 @@ import { openForgotNext } from './Login';
  * or too old one says so with « demander un nouveau lien », never the form (ledger R-01).
  */
 export function ResetPassword({ token, invite }: { token: string; invite?: boolean }) {
+  // 'checking' until the server says what the link is
+  const [link, setLink] = useState<LinkState>('checking');
+  useEffect(() => {
+    let on = true;
+    linkKind(token).then((r) => on && setLink(linkState(r.kind)));
+    return () => {
+      on = false;
+    };
+  }, [token]);
+  return <ResetPasswordPage token={token} invite={invite} link={link} />;
+}
+
+export type LinkState = 'checking' | 'ok' | 'dead';
+/** What GET /auth/link said: null = used or too old (the dead page); a link, or the server not reached: the form (the server checks again). */
+export const linkState = (kind: string | null): LinkState => (kind === null ? 'dead' : 'ok');
+
+/** The page for a link whose state is known (apps/web/test/reset-dead-link.test.mjs renders it). */
+export function ResetPasswordPage({ token, invite, link }: { token: string; invite?: boolean; link: LinkState }) {
   const { t } = useTranslation();
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  // 'checking' until the server says what the link is; the server could not be asked: the form (it checks again)
-  const [link, setLink] = useState<'checking' | 'ok' | 'dead'>('checking');
-
-  useEffect(() => {
-    let on = true;
-    linkKind(token).then((r) => on && setLink(r.kind === null ? 'dead' : 'ok'));
-    return () => {
-      on = false;
-    };
-  }, [token]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
