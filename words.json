@@ -722,6 +722,10 @@
   "P1-04c3": {
    "hash": "8516a312d818",
    "words": "Keys of updates from couriers and others also kept out of the web server’s error log"
+  },
+  "P1-04c4": {
+   "hash": "bf75f0c1bc1c",
+   "words": "Meta’s check key for the Message AI also kept out of the web server’s error log"
   }
  },
  "decisions": {
