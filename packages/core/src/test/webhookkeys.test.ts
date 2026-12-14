@@ -48,6 +48,22 @@ test('the access log of Caddy never keeps a key', () => {
   if (logs.length) assert.match(caddy, /query\s*\{[^}]*\bdelete\s+key\b/, 'deploy/Caddyfile: a `log` directive without `request>uri query { delete key }`');
 });
 
+test("every line Caddy writes (its error line too) loses the key: address and headers (P1-04c3)", () => {
+  const caddy = read('deploy/Caddyfile')
+    .split('\n')
+    .map((l) => l.replace(/#.*$/, ''))
+    .join('\n');
+  // the global options block (the first `{ … }` of the file, closed by a `}` alone at the start of a line)
+  const global = /^\{\n([\s\S]*?)\n\}/m.exec(caddy)?.[1] ?? '';
+  const log = /\n\tlog default \{\n([\s\S]*?)\n\t\}/.exec(`\n${global}`)?.[1] ?? '';
+  assert.ok(log, 'deploy/Caddyfile: the global `log default { … }` is gone (Caddy’s error line would keep ?key= and the key headers)');
+  assert.match(log, /format filter \{/, 'log default: format filter');
+  assert.match(log, /request>uri query \{\s*delete key\s*\}/, 'log default: request>uri query { delete key }');
+  for (const h of ['X-Webhook-Key', 'X-Pilotix-Key']) assert.match(log, new RegExp(`request>headers>${h} delete`), `log default: request>headers>${h} delete`);
+  // the real proof (a forced 502, then the box's log read): scripts/caddy-test.mjs with CADDY_CONTAINER, in build.yml
+  assert.ok(read('.github/workflows/build.yml').includes('CADDY_CONTAINER=caddytest node scripts/caddy-test.mjs'), 'build.yml: the Caddy log check runs');
+});
+
 test("the server never writes a request's address in its logs", () => {
   const dir = join(ROOT, 'apps', 'server', 'src');
   const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));

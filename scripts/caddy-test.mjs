@@ -174,5 +174,39 @@ if (MAPS) {
   }
 }
 
+// P1-04c3: a webhook's key never stays in Caddy's log (deploy/Caddyfile › log default). With no Pilotix server here,
+// each keyed request gets 502 and Caddy writes its error line (the line that carried `?key=` and the key headers);
+// with CADDY_CONTAINER=<the test box's name> the box's log is read: the line is there, the keys are not.
+const BOX = process.env.CADDY_CONTAINER;
+if (BOX) {
+  console.log("\nA webhook's key never stays in Caddy's log (the Pilotix server unreachable: 502 and an error line)");
+  const KEY = (n) => `caddytestkey${n}x${Date.now()}`;
+  const sent = [];
+  await Promise.all(
+    ['orders', 'courier', 'sms', 'tiktok', 'cron'].map(async (door, i) => {
+      const keys = [KEY(`q${i}`), KEY(`r${i}`), KEY(`h${i}`), KEY(`p${i}`)];
+      sent.push({ door, keys });
+      const r = await fetch(`${BASE}/api/hooks/${door}?shop=7&key=${keys[0]}&key=${keys[1]}`, {
+        method: door === 'cron' ? 'GET' : 'POST',
+        headers: { 'x-webhook-key': keys[2], 'X-PILOTIX-KEY': keys[3], 'content-type': 'application/json' },
+        body: door === 'cron' ? undefined : '{}',
+        signal: AbortSignal.timeout(20_000),
+      });
+      await r.text();
+      check(r.status === 502, `/api/hooks/${door}: 502 (no Pilotix server here)`, `${r.status}`);
+    }),
+  );
+  await new Promise((ok) => setTimeout(ok, 500));
+  const { spawnSync } = await import('node:child_process');
+  const out = spawnSync('docker', ['logs', BOX], { encoding: 'utf8' });
+  const log = `${out.stdout ?? ''}${out.stderr ?? ''}`;
+  check(out.status === 0, `docker logs ${BOX}`, out.error?.message ?? out.status);
+  for (const { door, keys } of sent) {
+    const line = log.split('\n').find((l) => l.includes('http.log.error') && l.includes(`/api/hooks/${door}?shop=7`));
+    check(!!line, `/api/hooks/${door}: Caddy wrote its error line (the address without the key)`);
+    for (const k of keys) check(!log.includes(k), `/api/hooks/${door}: key ${k.slice(12, 14)} not in the log`);
+  }
+}
+
 console.log(failed ? `\n❌ ${failed} check(s) failed` : '\n✅ every case answers as it should');
 process.exit(failed ? 1 : 0);

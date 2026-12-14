@@ -33,7 +33,7 @@ jobs:
             -v "$RUNNER_TEMP/caddytest/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$RUNNER_TEMP/caddytest/srv:/srv:ro" \
             -v "$RUNNER_TEMP/caddytest/maps:/maps:ro" \
             caddy:2-alpine caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
-          BASE=http://localhost:8080 MAPS_BASE=http://localhost:8079 node scripts/caddy-test.mjs || { docker logs caddytest 2>&1 | tail -40; exit 1; }
+          BASE=http://localhost:8080 MAPS_BASE=http://localhost:8079 CADDY_CONTAINER=caddytest node scripts/caddy-test.mjs ||{ docker logs caddytest 2>&1 | tail -40; exit 1; }
 
   core:
     name: Core rules (tests on PostgreSQL in-process)
