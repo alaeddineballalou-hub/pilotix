@@ -11,7 +11,10 @@ import { EXAM_KEEP, examDoctorItem, examKeepClean, examVerdict, type DoctorItem,
 
 export const EXAM_URL_DEFAULT = `https://raw.githubusercontent.com/alaeddineballalou-hub/pilotix/${EXAM_KEEP.branch}`;
 
-type Fetcher = (url: string) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
+type Fetcher = (url: string) => Promise<{ ok: boolean; status: number; headers?: { get(name: string): string | null }; text: () => Promise<string> }>;
+
+/** a kept file is a few kB (14 nights of point names); anything bigger is not read */
+const MAX_BYTES = 1_000_000;
 
 interface Read {
   at: number;
@@ -28,21 +31,26 @@ export class ExamReader {
     private get: Fetcher = (u) => fetch(u, { redirect: 'error', signal: AbortSignal.timeout(5_000) }),
   ) {}
 
-  private async file(name: string): Promise<ExamNight[] | null> {
+  private async file(name: string, now: number): Promise<ExamNight[] | null> {
     const r = await this.get(`${this.base}/${name}`);
     if (r.status === 404) return [];
     if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
-    const v = JSON.parse((await r.text()).slice(0, 2_000_000));
-    return examKeepClean(v);
+    if (Number(r.headers?.get('content-length') ?? 0) > MAX_BYTES) throw new Error('file too big');
+    const text = await r.text();
+    if (text.length > MAX_BYTES) throw new Error('file too big');
+    const v = JSON.parse(text);
+    return examKeepClean(v, now);
   }
 
+  /** The files last read; once there are some, a new read runs in the background and never holds the Doctor up. */
   async read(now = Date.now()): Promise<Read | null> {
     if (!this.base || this.base === 'off') return null;
     if (this.last && now - this.last.at < EXAM_KEEP.readEveryMs) return this.last;
+    const had = this.last;
     if (!this.running) {
       this.running = (async () => {
         try {
-          const [night, real] = await Promise.all([this.file(EXAM_KEEP.files.night), this.file(EXAM_KEEP.files.real)]);
+          const [night, real] = await Promise.all([this.file(EXAM_KEEP.files.night, now), this.file(EXAM_KEEP.files.real, now)]);
           this.last = { at: now, night, real };
         } catch {
           // GitHub did not answer: the last files read stay, asked again at the next report
@@ -53,7 +61,7 @@ export class ExamReader {
         this.running = null;
       });
     }
-    return this.running;
+    return had ?? this.running;
   }
 }
 

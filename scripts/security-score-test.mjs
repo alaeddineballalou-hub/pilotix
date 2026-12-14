@@ -48,17 +48,30 @@ check(S.EXAM_URL_DEFAULT === `https://raw.githubusercontent.com/alaeddineballalo
 
 {
   const g = github({ 'night.json': JSON.stringify([nightOf(5, { cors: 'fail' }), nightOf(29, { cors: 'fail' })]), 'real.json': '[]' });
-  const r = new S.ExamReader('https://x.test/b/', g.get);
+  const r = new S.ExamReader('https://x.test/b/', (u) => g.get(u));
   const item = await S.examItem(r, NOW);
   check(item.id === 'securityExam' && item.level === 'bad' && item.params.red === 1 && item.params.passed === 26 && item.params.total === 27, 'a point red 2 nights in a row: red (the alert), « 26 of 27 »', item);
   await S.examItem(r, NOW + 10 * 60_000);
   await Promise.all([S.examItem(r, NOW + 20 * 60_000), S.examItem(r, NOW + 20 * 60_000)]);
   check(g.asked.length === 2, 'asked again at most once every 30 minutes', g.asked.length);
   g.files['night.json'] = JSON.stringify([nightOf(1, { cors: 'fail' }), nightOf(25)]);
-  const later = await S.examItem(r, NOW + 31 * 60_000);
-  check(g.asked.length === 4 && later.level === 'warn', 'after 30 minutes: read again (one point red one night → yellow)', { asked: g.asked.length, later });
+  // GitHub slow: the Doctor never waits for it once something was read
+  const waiting = [];
+  const release = () => waiting.splice(0).forEach((go) => go());
+  const slowGet = g.get;
+  g.get = (u) => new Promise((ok) => waiting.push(() => ok(slowGet(u))));
+  const t0 = Date.now();
+  const during = await S.examItem(r, NOW + 31 * 60_000);
+  check(Date.now() - t0 < 200 && during.level === 'bad', 'after 30 minutes: the last files answer at once, the new read runs in the background', { ms: Date.now() - t0, during });
+  release();
+  await new Promise((ok) => setTimeout(ok, 50));
+  g.get = slowGet;
+  const later = await S.examItem(r, NOW + 32 * 60_000);
+  check(g.asked.length === 4 && later.level === 'warn', 'then the new files are used (one point red one night → yellow)', { asked: g.asked.length, later });
   g.down = true;
-  const down = await S.examItem(r, NOW + 62 * 60_000);
+  await S.examItem(r, NOW + 62 * 60_000);
+  await new Promise((ok) => setTimeout(ok, 20));
+  const down = await S.examItem(r, NOW + 62 * 60_000 + 1);
   check(down.level === 'warn' && down.params.passed === 26, 'GitHub does not answer: the last files read stay', down);
   const asked = g.asked.length;
   await S.examItem(r, NOW + 63 * 60_000);
@@ -72,6 +85,12 @@ check(S.EXAM_URL_DEFAULT === `https://raw.githubusercontent.com/alaeddineballalo
 }
 
 {
+  const g = github({ 'night.json': '[' + ' '.repeat(1_100_000) + ']', 'real.json': '[]' });
+  const item = await S.examItem(new S.ExamReader('https://x.test/b', g.get), NOW);
+  check(item.id === 'securityExamNone', 'a file bigger than 1 MB is not read', item);
+}
+
+{
   const g = github({ 'night.json': '[]' });
   const r = new S.ExamReader('off', g.get);
   check((await r.read(NOW)) === null && g.asked.length === 0, 'SECURITY_EXAM_URL=off: nothing asked');
@@ -82,6 +101,10 @@ check(S.EXAM_URL_DEFAULT === `https://raw.githubusercontent.com/alaeddineballalo
   check(/items\.push\(await examItem\(/.test(doctor), "the server's Doctor report carries the line");
   const D = require(join(ROOT, 'apps/server/dist/doctor.js'));
   check(D.DISMISSABLE.securityExam?.includes('solve') && D.DISMISSABLE.securityExamStale?.includes('ignore'), '« Résolu » and « Ignorer » allowed on it', D.DISMISSABLE.securityExam);
+  const W = require(join(ROOT, 'apps/server/dist/watchers.js'));
+  check(/Examen de sécurité/.test(W.TITLE.securityExam || ''), 'the alert e-mail and WhatsApp name it in French (not « securityExam »)', W.TITLE.securityExam);
+  const red = shared.examDoctorItem(shared.examVerdict([nightOf(5, { cors: 'fail' }), nightOf(29, { cors: 'fail' })], [], NOW));
+  check(red.level === 'bad' && W.TITLE[red.id], 'every red line of the exam has its alert name', red.id);
 }
 
 {

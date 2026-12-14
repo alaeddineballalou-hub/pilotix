@@ -121,11 +121,28 @@ test('what is kept of a report: known points and states only (a tampered report 
 
 test('the kept file: newest first, the last 14 nights, unreadable entries dropped, « did not run » kept as such', () => {
   let kept: unknown = 'not json at all';
-  for (let i = 20; i >= 1; i--) kept = examKeepAdd(kept, night(i * 24));
+  for (let i = 20; i >= 1; i--) kept = examKeepAdd(kept, night(i * 24), NOW);
   const list = kept as ExamNight[];
   assert.equal(list.length, EXAM_KEEP.keep);
   assert.equal(list[0].at, night(24).at);
   assert.ok(list.every((x, i) => i === 0 || Date.parse(list[i - 1].at) > Date.parse(x.at)));
-  const mixed = examKeepClean([null, 3, { at: 'never' }, { at: night(2).at, ran: false, points: { cors: 'fail' } }, { at: night(1).at, points: { cors: 'fail', nope: 'fail' } }]);
+  const mixed = examKeepClean([null, 3, { at: 'never' }, { at: night(2).at, ran: false, points: { cors: 'fail' } }, { at: night(1).at, points: { cors: 'fail', nope: 'fail' } }], NOW);
   assert.deepEqual(mixed.map((x) => [x.ran, x.points]), [[true, { cors: 'fail' }], [false, {}]]);
+});
+
+test('a run started again by hand the same night is not a second night (review of P1-03f)', () => {
+  // red at 00:30 and again at 03:30 the same night: one night
+  assert.equal(examVerdict([night(4.5, { cors: 'fail' }), night(7.5, { cors: 'fail' })], [], NOW).alert, false);
+  assert.equal(examVerdict([night(4.5, { cors: 'fail' }), night(7.5, { cors: 'fail' })], [], NOW).red[0].nights, 1);
+  // a rerun the same night, then the next night red again: 2 nights
+  assert.equal(examVerdict([night(4.5, { cors: 'fail' }), night(7.5, { cors: 'fail' }), night(28.5, { cors: 'fail' })], [], NOW).alert, true);
+  // the newest report of the night decides: a rerun that passes clears it
+  assert.equal(examVerdict([night(2, {}), night(5, { cors: 'fail' }), night(29, { cors: 'fail' })], [], NOW).alert, false);
+});
+
+test('a report dated in the future is not believed: it cannot hide real red nights', () => {
+  const forged = { ...night(0), at: '2099-01-01T00:00:00.000Z' };
+  const v = examVerdict([forged, night(5, { cors: 'fail' }), night(29, { cors: 'fail' })], [], NOW);
+  assert.equal(v.alert, true);
+  assert.equal(examKeepClean([forged, night(5)], NOW).length, 1);
 });

@@ -48,6 +48,7 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
           EXAM_SHA: ${{ github.event.workflow_run.head_sha }}
+          EXAM_AT: ${{ github.event.workflow_run.run_started_at }} # the run's own time from GitHub, never the report's
         run: |
           url="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           for try in 1 2 3 4 5; do

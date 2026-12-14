@@ -210,28 +210,38 @@ Rollback of P1-03e: delete `.github/workflows/security-real.yml` and the step «
   night exam or the real site's checks end on main (red or green), its one job downloads that run's report and adds it
   to `night.json` / `real.json` on the data-only branch **`security-exam`** (never `main`, no code there), the last 14
   nights, newest first (`scripts/security-keep.mjs`). Only known points and states are kept (`@pilotix/shared ›
-  examKeepOf`): a report written by a broken or tampered run can only turn a point red, never put text in Doctor. A run
+  examKeepOf`): no report can put text in Doctor. The night's time and commit come from GitHub (the run's start,
+  `run_started_at`, and `head_sha`), never from the report, which a run that installed packages wrote: a report dated
+  in the future could otherwise hide the real nights; a kept night dated more than 1 h ahead is dropped anyway. A run
   with no report is kept as « did not run ». The two exams keep no GitHub key of their own (their tests check it): only
   this job may write, and it installs nothing, so no package code runs next to its key.
 - **Read by the server** (`apps/server/src/securityexam.ts`): both files from `raw.githubusercontent.com` (the public
   GitHub copy), at most once every 30 minutes, one read at a time, 5 s at most, no key. GitHub not answering keeps the
-  last files read; `SECURITY_EXAM_URL` changes the address, « off » turns it off.
+  last files read; once a read succeeded, the next ones run in the background (the Doctor never waits for GitHub; only
+  the very first read can take up to 5 s); a file over 1 MB is not read. `SECURITY_EXAM_URL` changes the address,
+  « off » turns it off.
 - **Doctor › Serveur › « Examen de sécurité »** (`examVerdict` / `examDoctorItem` in `security-exam.ts`, fr/en/ar):
   « N sur 27 contrôles connus réussis — pas une garantie ». N = points that pass on last night's exam and are not red
   on the real site. « Red » for a point = failed or not proven (unknown).
   - **red** (e-mail + WhatsApp through `watchers.ts › alertStaff`, P0-07, once per 6 h): a point red on 2 nights in a
-    row (the night exam, or the real site's checks — reports more than 48 h apart are not « in a row »), or a point that
-    **failed** on pilotix.online (at once);
+    row (the night exam, or the real site's checks — reports more than 48 h apart are not « in a row », and reports less
+    than 12 h apart are the same night: a run started again by hand never makes a second night, the newest decides),
+    or a point that **failed** on pilotix.online (at once). A night-exam point « unknown » (not proven, e.g. Pilotix CI
+    could not be read) 2 nights in a row alerts too: nothing proven for 2 nights is treated like red;
   - **yellow**: a point red one night only (Cloudflare's robot check on the real site one night is one), or no night
     report for more than 36 h / a run that broke before its report (« pas de rapport la nuit dernière »);
   - **green**: nothing red; **grey**: no report read yet (before the first night).
   - The list under it: each red point, how many nights in a row, « pilotix.online » and « ✗ » when the real site said so.
     « Résolu » hides it until the next report; « Ignorer » 7 days.
 - **Its tests**: `packages/core/src/test/securityexam-score.test.ts` (one night yellow, two nights red, a gap or a green
-  night breaks the row, a real-site failure red at once, Cloudflare unknown twice red, stale, none, what is kept),
+  night breaks the row, a rerun the same night is one night, a report dated in the future is not believed, a
+  real-site failure red at once, Cloudflare unknown twice red, stale, none, what is kept),
   `scripts/security-keep-test.mjs` (job « Security exam (quick checks) »: the kept file, and the workflow writes only
   the branch, installs nothing, only runs on main), `scripts/security-score-test.mjs` (job « Server »: the reader asks
-  at most every 30 min, keeps the last files, cleans what it reads, the Doctor's line and its « Résolu / Ignorer »).
+  at most every 30 min and in the background once it has files, keeps the last files, cleans what it reads, refuses a
+  file over 1 MB, the Doctor's line, its « Résolu / Ignorer » and its French name in the alert e-mail).
+- The alert e-mail / WhatsApp names it « Examen de sécurité : un point reste rouge 2 nuits de suite, ou a échoué sur
+  pilotix.online » (`watchers.ts › TITLE`). One alert per 6 h for the line, whichever point (P0-07's rule).
 - Known limits: the first score shows after the first night after the deploy; the branch is public like the repository
   (only point names and pass / fail, no detail text).
 

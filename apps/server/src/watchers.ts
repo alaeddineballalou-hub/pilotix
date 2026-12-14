@@ -859,7 +859,7 @@ async function alertStaff(c: CoreService) {
 }
 
 /** The alert's name in the e-mail (French, like the control room's other mails). */
-const TITLE: Record<string, string> = {
+export const TITLE: Record<string, string> = {
   cpu: "Processeur saturé",
   memory: "Mémoire presque pleine",
   disk: "Disque presque plein",
@@ -888,6 +888,7 @@ const TITLE: Record<string, string> = {
   errorsAfterUpdate: "Erreurs en hausse depuis la dernière mise à jour",
   errorsNew: "Nouvelle erreur depuis la mise à jour, ou revenue après Résolu",
   trap: "Alarme piège : quelqu’un démonte une copie de Pilotix (fausse clé ou fausse adresse utilisée)",
+  securityExam: "Examen de sécurité : un point reste rouge 2 nuits de suite, ou a échoué sur pilotix.online",
 };
 const alertTitle = (i: DoctorItem) => TITLE[i.id] ?? i.id;
 

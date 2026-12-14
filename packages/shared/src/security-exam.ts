@@ -626,6 +626,10 @@ export const EXAM_KEEP = {
   staleMs: 36 * 3600_000,
   /** two reports at most this far apart are two nights in a row */
   inARowMs: 48 * 3600_000,
+  /** reports less than this apart are the same night (a run started again by hand): only the newest counts */
+  sameNightMs: 12 * 3600_000,
+  /** a report dated later than now by more than this is not believed (dropped) */
+  futureMs: 3600_000,
   /** the server reads the files again at most this often */
   readEveryMs: 30 * 60_000,
 } as const;
@@ -645,8 +649,8 @@ export interface ExamNight {
 
 /**
  * A run's report (the JSON security-night.mjs or security-real.mjs wrote; null: none) → what is kept. Anything not a
- * known point or state is dropped, so a report written by a broken or tampered run can only make a point red, never
- * add text to Doctor.
+ * known point or state is dropped, so no report can add text to Doctor. The time and commit are never the report's own
+ * (it comes from a run that installed packages): the keep job gives the run's start time and commit from GitHub.
  */
 export function examKeepOf(report: unknown, at: string, sha: string | null): ExamNight {
   const sha1 = typeof sha === 'string' && /^[0-9a-f]{7,40}$/.test(sha) ? sha : null;
@@ -665,18 +669,19 @@ export function examKeepOf(report: unknown, at: string, sha: string | null): Exa
 
 /** A kept file as read (from the branch, or from GitHub by the server): entries checked one by one, unreadable ones
  *  dropped, newest first, the last EXAM_KEEP.keep nights. */
-export function examKeepClean(kept: unknown): ExamNight[] {
+export function examKeepClean(kept: unknown, now = Date.now()): ExamNight[] {
   const old = Array.isArray(kept) ? kept : [];
+  const dateOk = (at: string) => Number.isFinite(Date.parse(at)) && Date.parse(at) <= now + EXAM_KEEP.futureMs;
   return old
-    .filter((n): n is { at: string; sha?: unknown; ran?: unknown } => !!n && typeof n === 'object' && typeof (n as { at?: unknown }).at === 'string' && Number.isFinite(Date.parse((n as { at: string }).at)))
+    .filter((n): n is { at: string; sha?: unknown; ran?: unknown } => !!n && typeof n === 'object' && typeof (n as { at?: unknown }).at === 'string' && dateOk((n as { at: string }).at))
     .map((n) => examKeepOf(n.ran === false ? null : n, n.at, typeof n.sha === 'string' ? n.sha : null))
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .slice(0, EXAM_KEEP.keep);
 }
 
 /** The kept file after a new night. */
-export function examKeepAdd(kept: unknown, night: ExamNight): ExamNight[] {
-  return examKeepClean([night, ...(Array.isArray(kept) ? kept : [])]);
+export function examKeepAdd(kept: unknown, night: ExamNight, now = Date.now()): ExamNight[] {
+  return examKeepClean([night, ...(Array.isArray(kept) ? kept : [])], now);
 }
 
 const isRed = (s: ExamState | undefined) => s === 'fail' || s === 'unknown';
@@ -700,10 +705,15 @@ export interface ExamVerdict {
 /** How many of the newest reports in a row show `point` red (reports more than EXAM_KEEP.inARowMs apart break it). */
 function redInARow(list: ExamNight[], point: ExamPointId): number {
   let n = 0;
-  for (let i = 0; i < list.length; i++) {
-    if (!list[i].ran || !isRed(list[i].points[point])) break;
-    if (i > 0 && Date.parse(list[i - 1].at) - Date.parse(list[i].at) > EXAM_KEEP.inARowMs) break;
+  let last: number | null = null;
+  for (const x of list) {
+    const at = Date.parse(x.at);
+    // a run started again the same night: the newer report already speaks for that night
+    if (last !== null && last - at < EXAM_KEEP.sameNightMs) continue;
+    if (last !== null && last - at > EXAM_KEEP.inARowMs) break;
+    if (!x.ran || !isRed(x.points[point])) break;
     n++;
+    last = at;
   }
   return n;
 }
@@ -716,8 +726,9 @@ function redInARow(list: ExamNight[], point: ExamPointId): number {
  */
 export function examVerdict(night: ExamNight[] | null, real: ExamNight[] | null, now = Date.now()): ExamVerdict {
   const total = Object.keys(EXAM_POINTS).length;
-  const n = (night ?? []).filter((x) => Number.isFinite(Date.parse(x.at))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const r = (real ?? []).filter((x) => Number.isFinite(Date.parse(x.at))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const ok = (x: ExamNight) => Number.isFinite(Date.parse(x.at)) && Date.parse(x.at) <= now + EXAM_KEEP.futureMs;
+  const n = (night ?? []).filter(ok).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const r = (real ?? []).filter(ok).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const fresh = (x: ExamNight | undefined) => !!x && now - Date.parse(x.at) <= EXAM_KEEP.staleMs;
   const n0 = fresh(n[0]) && n[0].ran ? n[0] : null;
   const r0 = fresh(r[0]) && r[0].ran ? r[0] : null;
