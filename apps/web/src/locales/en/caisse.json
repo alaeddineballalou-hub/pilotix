@@ -250,7 +250,10 @@
     "cancelRequest": "Cancel the request",
     "newDate": "New date",
     "dateMoved": "Request moved to {{d}}",
-    "requestCancelled": "Payment request cancelled"
+    "requestCancelled": "Payment request cancelled",
+    "linesHelp": "No payment request at {{name}}: when {{name}} writes “versement” on your parcels, Pilotix prepares the payment to collect. Tap “Received” once the money is in your hand: it goes into “{{caisse}}”.",
+    "linesNone": "Nothing to collect yet: Pilotix checks your {{name}} parcels every 30 minutes.",
+    "takeHelpLines": "You have {{name}}'s money in hand: Pilotix marks its parcels “money received” and puts it in the chosen caisse. The amount is Pilotix's count: the parcels' price minus {{name}}'s fees."
   },
   "dk": {
     "tabs": {
@@ -283,7 +286,8 @@
     "otherDate": "another date",
     "forDate": "For",
     "nothingReady": "Nothing ready to pay yet: the request is sent anyway.",
-    "received": "Received"
+    "received": "Received",
+    "fromParcels": "Read on its parcels"
   },
   "ux": {
     "hideZero": "Hide employees at 0 DA",

@@ -35,6 +35,7 @@ test('declared abilities match the adapters', () => {
       ['webhook', !!i.webhook, !!a.webhook],
       ['claims', !!i.claims, !!a.claim],
       ['payments', !!i.payments, !!a.payments],
+      ['paidLines', !!i.paidLines, !!a.paidParcels],
     ];
     for (const [what, declared, has] of pairs) if (declared) assert.ok(has, `${k}: declares ${what} but the adapter has none`);
   }

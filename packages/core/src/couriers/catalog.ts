@@ -63,7 +63,6 @@ const MISSING: Partial<Record<CourierKind, Partial<Record<CourierFeature, string
   noest: {
     claim: 'Pas d’API de réclamation chez NOEST : Pilotix envoie la réclamation en note sur le colis, à la place (WhatsApp reste possible).',
     webhook: 'Pas de webhook chez NOEST : Pilotix demande les statuts toutes les 5 minutes.',
-    payments: 'Pas d’API de versements : seulement le statut « versement ».',
     swap: 'Échange envoyé avec type_id = 2 : à vérifier avec de vraies clés.',
   },
   maystro: {
@@ -153,7 +152,12 @@ const DONE: Record<CourierFeature, (k: KindInfo) => string | null> = {
   label: (k) => (k.label_ ? 'Étiquette de la société imprimée depuis Pilotix.' : null),
   fees: (k) => (k.fees ? 'Tarifs importés depuis la société.' : null),
   desks: (k) => (k.desks ? 'Bureaux (stop desks) importés depuis la société.' : null),
-  payments: (k) => (k.payments ? 'Solde, demandes de paiement et versements dans la Caisse.' : null),
+  payments: (k) =>
+    k.payments
+      ? 'Solde, demandes de paiement et versements dans la Caisse.'
+      : k.paidLines
+        ? 'Pas d’API de versements : Pilotix lit la ligne « versement » de chaque colis payé (toutes les 30 minutes) et prépare le paiement « à récupérer » dans la Caisse, mis en caisse avec « Reçu ».'
+        : null,
 };
 
 function itemsOf(kind: CourierKind): CatalogItem[] {

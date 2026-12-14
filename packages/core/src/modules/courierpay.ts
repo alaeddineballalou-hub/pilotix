@@ -3,13 +3,15 @@
 // refunds, labeling, office holding, storage) and its parcels — as one versement into a caisse: the parcels it pays are
 // marked « argent reçu », and the versement's net is the company's own amount. Runs with the courier sync (every 30 min).
 // A payment the company has not handed over yet waits as « à récupérer »: « Reçu » confirms it at ZR and imports it.
-import { FOLLOW_ON_ROAD, SQL_FOLLOW_BACK } from '@pilotix/shared';
+// A company without payment API that writes its payments on the parcels it pays (NOEST « versement ») gets the same
+// payment « à récupérer », made by Pilotix from those parcels (linesRun), and the same « Reçu » (owner, 14 Dec 2026).
+import { FOLLOW_ON_ROAD, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { ADAPTERS } from '../couriers/adapters';
-import type { PayBalance, PayLine, PayRequest, PayStatement } from '../couriers/types';
-import { iso, isoOrNull, num } from '../db';
+import type { PaidParcel, PayBalance, PayLine, PayRequest, PayStatement } from '../couriers/types';
+import { Db, iso, isoOrNull, num } from '../db';
 import { bad, Ctx, notFound, proc, withActionLock } from '../rpc';
-import { CAISSE_KEY_RE, CaisseKey, caisseLabelOf, checkCaisse, receive } from './cash';
+import { CAISSE_KEY_RE, CaisseKey, caisseLabelOf, cashOrders, checkCaisse, feesToTake, receive } from './cash';
 import { addEvent, setFollow } from './orders';
 import { applyPayFees } from './courierfees';
 
@@ -38,15 +40,38 @@ const cfgOf = (config: unknown): PayCfg => {
   return { auto: false, into: typeof p.into === 'string' && CAISSE_KEY_RE.test(p.into) ? p.into : 'main' };
 };
 
+const hasKeysOf = (credentials: unknown) => Object.values(parse(credentials) as Record<string, string>).some((v) => !!String(v ?? '').trim());
 async function company(ctx: Ctx, id: number) {
   const c = (await ctx.db.query('SELECT id, name, kind, active, config, credentials FROM delivery_companies WHERE id = $1', [id]))[0];
   if (!c) throw notFound('Société introuvable');
-  const keys = parse(c.credentials) as Record<string, string>;
-  return { id: num(c.id), name: c.name as string, kind: c.kind as string, active: !!c.active, cfg: cfgOf(c.config), hasKeys: Object.values(keys).some((v) => !!String(v ?? '').trim()) };
+  return { id: num(c.id), name: c.name as string, kind: c.kind as string, active: !!c.active, cfg: cfgOf(c.config), hasKeys: hasKeysOf(c.credentials) };
 }
 type Company = Awaited<ReturnType<typeof company>>;
-/** Companies whose payments come through their API (ZR); in the browser preview, ZR without keys too. */
-export const paySupported = (ctx: Ctx, c: { kind: string; hasKeys: boolean; active: boolean }) => c.active && !!(ADAPTERS as any)[c.kind]?.payments && (c.hasKeys || isDemo(ctx));
+/**
+ * How a company's payments reach Pilotix: 'api' = its payment API (ZR: balance, requests, payments and their parcels),
+ * 'lines' = the payment line it writes on each paid parcel (NOEST « versement »), made a payment « à récupérer » here;
+ * null = neither (« Argent reçu » by hand only). In the browser preview, without keys too.
+ */
+export type PayMode = 'api' | 'lines';
+export function payMode(ctx: Ctx, c: { kind: string; hasKeys: boolean; active: boolean }): PayMode | null {
+  if (!c.active || !(c.hasKeys || isDemo(ctx))) return null;
+  const a = (ADAPTERS as any)[c.kind];
+  return a?.payments ? 'api' : a?.paidParcels ? 'lines' : null;
+}
+export const paySupported = (ctx: Ctx, c: { kind: string; hasKeys: boolean; active: boolean }) => payMode(ctx, c) !== null;
+
+/** Each active company's payment mode, by id (the Caisse home: which payment boxes show). In the browser preview a
+ *  company of 'lines' gets its first payment here, as ZR gets its own when its box opens. */
+export async function payModes(ctx: Ctx): Promise<Map<number, PayMode>> {
+  const out = new Map<number, PayMode>();
+  for (const c of await ctx.db.query('SELECT id, kind, active, credentials FROM delivery_companies WHERE active ORDER BY id')) {
+    const m = payMode(ctx, { kind: c.kind, active: !!c.active, hasKeys: hasKeysOf(c.credentials) });
+    if (!m) continue;
+    out.set(num(c.id), m);
+    if (m === 'lines' && isDemo(ctx) && !(await ctx.db.query('SELECT 1 FROM courier_payments WHERE company_id = $1 LIMIT 1', [c.id]))[0]) await payRun(ctx, num(c.id));
+  }
+  return out;
+}
 
 const courier = (ctx: Ctx, action: string, args: Record<string, unknown>) => ctx.server!.courier(action, args, ctx);
 
@@ -81,6 +106,171 @@ async function demoRun(ctx: Ctx, c: Company) {
   return { requested: false };
 }
 
+// ---------------------------------------------------------------- a company that writes its payments on its parcels (NOEST)
+/** How far back its parcels not received yet are read, and at most how many. */
+const LINES_DAYS = 120;
+const LINES_MAX = 1000;
+const LINE_PAID = 'Livré';
+const LINE_RETURN = 'Retour';
+const DAY_EXT = (day: string) => `v-${day}`;
+
+/** A courier's time as an exact time: a plain one (NOEST « 2026-12-13 10:22:11 ») is Algiers time. */
+export function courierTime(at: string | null): string | null {
+  const s = String(at ?? '').trim().replace(' ', 'T');
+  if (!s) return null;
+  const t = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/i.test(s) ? s : /^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T12:00:00+01:00` : `${s}+01:00`);
+  return isNaN(t) ? null : new Date(t).toISOString();
+}
+/** The Algiers day (YYYY-MM-DD) of an exact time: Algiers is UTC+1 all year. */
+const algDay = (isoAt: string) => new Date(Date.parse(isoAt) + 3_600_000).toISOString().slice(0, 10);
+
+/**
+ * A company without payment API that writes each payment on the parcels it pays (NOEST « versement », adapter
+ * `paidParcels`): its delivered parcels not received yet are read (`read`: the full sync every 30 minutes and ↻; the
+ * fast one only keeps the amounts right). The parcels it paid become one payment « à récupérer » per day it paid,
+ * with the return fees waiting for its money (taken once, as with « Argent reçu »); « Reçu » puts it in a caisse
+ * (importPayment, as ZR's). Never into a caisse by itself (the owner, 14 Dec 2026: « automatic + 1 tap Reçu like ZR »).
+ */
+async function linesRun(ctx: Ctx, c: Company, read: boolean) {
+  let paid: PaidParcel[] = [];
+  if (read) {
+    const parcels = await ctx.db.query(
+      `SELECT o.id, o.tracking FROM orders o WHERE o.company_id = $1 AND o.follow_status IN (${SQL_FOLLOW_DELIVERED}) AND NOT o.cashed
+         AND o.tracking IS NOT NULL AND o.livreur_id IS NULL AND COALESCE(o.delivered_at, o.updated_at) > $2::timestamptz
+       ORDER BY o.delivered_at NULLS FIRST, o.id LIMIT ${LINES_MAX}`,
+      [c.id, new Date(ctx.now() - LINES_DAYS * 86_400_000).toISOString()],
+    );
+    const items = parcels.map((p: any) => ({ id: num(p.id), tracking: String(p.tracking), extId: null }));
+    if (items.length) paid = isDemo(ctx) ? await demoPaid(ctx, c, items) : ((await courier(ctx, 'paidParcels', { companyId: c.id, items })) as PaidParcel[]);
+  }
+  return withActionLock(ctx.db, `paylines:${c.id}`, ctx.session.profile.id, 'Les versements de cette société sont déjà en cours de lecture', () =>
+    ctx.db.tx((tx) => applyPaid(tx, c, paid, ctx.now())),
+  );
+}
+
+/** The browser preview: the company « paid » its oldest parcels not in a payment yet (14 at most, 3 at least) an hour
+ *  ago — while none of its payments waits. */
+async function demoPaid(ctx: Ctx, c: Company, items: { id: number; tracking: string }[]): Promise<PaidParcel[]> {
+  if ((await ctx.db.query('SELECT 1 FROM courier_payments WHERE company_id = $1 AND imported_at IS NULL LIMIT 1', [c.id]))[0]) return [];
+  const at = new Date(ctx.now() - 3_600_000).toISOString();
+  const take = items.slice(0, 14);
+  return take.length >= 3 ? take.map((p) => ({ id: p.id, tracking: p.tracking, at, cancelled: false })) : [];
+}
+
+/**
+ * The company's payments still to take, made to match what it says (`paid`) and our orders now: new paid parcels added
+ * to the payment of their day, parcels it took back or that left « livrée, pas reçue » (received by hand, corrected)
+ * removed, the return fees still waiting added, every amount counted again as the company card counts it. A payment
+ * « Reçu » or in a caisse is never touched; a payment left without a paid parcel is removed.
+ */
+async function applyPaid(db: Db, c: Company, paid: PaidParcel[], now: number) {
+  const pays = await db.query('SELECT id, ext_id, done, imported_at, handover_id, move_id, at, lines FROM courier_payments WHERE company_id = $1 ORDER BY id FOR UPDATE', [c.id]);
+  const linesOf = (p: any): PayLine[] => {
+    const l = parse(p.lines ?? null);
+    return Array.isArray(l) ? (l as PayLine[]) : [];
+  };
+  type Open = { id: number | null; extId: string; at: string | null; lines: PayLine[]; was: string };
+  const open: Open[] = pays
+    .filter((p: any) => !p.imported_at && !p.handover_id && !p.move_id && !p.done)
+    .map((p: any) => ({ id: num(p.id), extId: String(p.ext_id), at: isoOrNull(p.at), lines: linesOf(p), was: JSON.stringify([linesOf(p), isoOrNull(p.at)]) }));
+  const extIds = new Set(pays.map((p: any) => String(p.ext_id)));
+  // a parcel in any of its payments (to take, or taken) is never put in a second one
+  const known = new Set(pays.flatMap((p: any) => linesOf(p).map((l) => l.tracking)).filter(Boolean) as string[]);
+  // taken back by the company: out of the payment still to take
+  const back = new Set(paid.filter((x) => x.cancelled).map((x) => x.tracking));
+  for (const p of open) p.lines = p.lines.filter((l) => !(l.amount > 0 && l.tracking && back.has(l.tracking)));
+  // newly paid: into the payment of the day it paid (a new one when that day has none still to take)
+  const fresh = paid.filter((x) => !x.cancelled && !known.has(x.tracking));
+  const orders = new Map((await cashOrders(db, fresh.map((x) => x.id))).map((o) => [o.id, o]));
+  let added = 0;
+  for (const x of fresh) {
+    const o = orders.get(x.id);
+    // still delivered, not received, the company's own, with money to receive (else it stays with « Argent reçu »)
+    if (!o || o.cashed || o.livreurId || o.companyId !== c.id || o.net <= 0 || o.tracking !== x.tracking) continue;
+    const at = courierTime(x.at) ?? new Date(now).toISOString();
+    const day = algDay(at);
+    let p = open.find((q) => q.extId === DAY_EXT(day) || q.extId.startsWith(`${DAY_EXT(day)}-`));
+    if (!p) {
+      let k = 1;
+      while (extIds.has(k === 1 ? DAY_EXT(day) : `${DAY_EXT(day)}-${k}`)) k++;
+      const extId = k === 1 ? DAY_EXT(day) : `${DAY_EXT(day)}-${k}`;
+      extIds.add(extId);
+      p = { id: null, extId, at: null, lines: [], was: '' };
+      open.push(p);
+    }
+    p.lines.push({ tracking: o.tracking, customer: o.customerName, type: LINE_PAID, amount: o.net, costs: 0, comment: null });
+    if (!p.at || at > p.at) p.at = at;
+    known.add(x.tracking);
+    added++;
+  }
+  // every paid parcel still delivered and not received, at its amount now (the card's own count)
+  const paidLines = open.flatMap((p) => p.lines.filter((l) => l.amount > 0 && l.tracking));
+  const byTrack = new Map<string, number>();
+  if (paidLines.length) {
+    for (const r of await db.query('SELECT id, tracking FROM orders WHERE company_id = $1 AND tracking = ANY($2)', [c.id, paidLines.map((l) => l.tracking)])) byTrack.set(String(r.tracking), num(r.id));
+  }
+  const now_ = new Map((await cashOrders(db, [...byTrack.values()])).map((o) => [o.tracking, o]));
+  // the return fees still waiting for this company's money: each one in one payment still to take
+  const waits = new Map((await feesToTake(db)).filter((f) => f.companyId === c.id && f.kind === 'return' && f.tracking).map((f) => [f.tracking!, f]));
+  const inOpen = new Set<string>();
+  for (const p of open) {
+    p.lines = p.lines.flatMap((l): PayLine[] => {
+      if (!l.tracking) return [];
+      if (l.amount > 0) {
+        const o = now_.get(l.tracking);
+        return o && !o.cashed && !o.livreurId && o.net > 0 ? [{ ...l, customer: o.customerName, amount: o.net }] : [];
+      }
+      const f = waits.get(l.tracking);
+      if (!f || inOpen.has(l.tracking)) return [];
+      inOpen.add(l.tracking);
+      return [{ ...l, amount: -(f.fee + f.weight) }];
+    });
+  }
+  // the ones not in a payment yet: with the oldest payment still to take that has paid parcels
+  const first = open.filter((p) => p.lines.some((l) => l.amount > 0)).sort((a, b) => String(a.at).localeCompare(String(b.at)))[0];
+  if (first)
+    for (const f of waits.values())
+      if (!inOpen.has(f.tracking!) && f.fee + f.weight > 0) {
+        first.lines.push({ tracking: f.tracking, customer: null, type: LINE_RETURN, amount: -(f.fee + f.weight), costs: 0, comment: null });
+        inOpen.add(f.tracking!);
+      }
+  // the returns' customers (the payment's parcel list shows them)
+  const noName = open.flatMap((p) => p.lines.filter((l) => l.amount < 0 && !l.customer && l.tracking).map((l) => l.tracking!));
+  if (noName.length) {
+    const names = new Map((await db.query('SELECT tracking, customer_name FROM orders WHERE company_id = $1 AND tracking = ANY($2)', [c.id, noName])).map((r: any) => [String(r.tracking), (r.customer_name ?? null) as string | null]));
+    for (const p of open) p.lines = p.lines.map((l) => (l.amount < 0 && !l.customer && l.tracking && names.get(l.tracking) ? { ...l, customer: names.get(l.tracking)! } : l));
+  }
+  let removed = 0;
+  let waiting = 0;
+  const prefix = (c.name.trim().split(/\s+/)[0] || c.kind).toUpperCase();
+  for (const p of open) {
+    const n = p.lines.filter((l) => l.amount > 0).length;
+    if (!n) {
+      if (p.id) {
+        await db.query('DELETE FROM courier_payments WHERE id = $1 AND imported_at IS NULL AND handover_id IS NULL AND move_id IS NULL AND NOT done', [p.id]);
+        removed++;
+      }
+      continue;
+    }
+    waiting++;
+    if (p.id && JSON.stringify([p.lines, p.at]) === p.was) continue;
+    const amount = p.lines.reduce((s, l) => s + Math.round(num(l.amount)), 0);
+    const details = { parcelsDelivered: n, parcelsCancelled: p.lines.length - n };
+    if (p.id) await db.query('UPDATE courier_payments SET amount = $2, at = $3, details = $4, lines = $5 WHERE id = $1 AND imported_at IS NULL', [p.id, amount, p.at, JSON.stringify(details), JSON.stringify(p.lines)]);
+    else {
+      // « NOEST-20261213 », « NOEST-20261213-2 » for a second payment of that day
+      const m = /^v-(\d{4})-(\d{2})-(\d{2})(?:-(\d+))?$/.exec(p.extId);
+      const ref = m ? `${prefix}-${m[1]}${m[2]}${m[3]}${m[4] ? `-${m[4]}` : ''}` : `${prefix}-${p.extId}`;
+      await db.query(
+        `INSERT INTO courier_payments (company_id, ext_id, ref, amount, status, done, at, place, details, lines) VALUES ($1,$2,$3,$4,'Versement',false,$5,$6,$7,$8)
+         ON CONFLICT (company_id, ext_id) DO NOTHING`,
+        [c.id, p.extId, ref, amount, p.at, c.name, JSON.stringify(details), JSON.stringify(p.lines)],
+      );
+    }
+  }
+  return { waiting, added, removed };
+}
+
 // ---------------------------------------------------------------- the sync
 async function saveBalance(ctx: Ctx, companyId: number, b: PayBalance, error: string | null = null) {
   await ctx.db.query(
@@ -96,9 +286,12 @@ const pendingRequest = async (ctx: Ctx, companyId: number) =>
  * One company: read balance, existing requests and payments (new ones imported).
  * No synchronization path may initiate a payment request, regardless of stored configuration.
  */
-export async function payRun(ctx: Ctx, companyId: number) {
+export async function payRun(ctx: Ctx, companyId: number, o: { lines?: boolean } = {}) {
   const c = await company(ctx, companyId);
-  if (!paySupported(ctx, c)) return { company: c.name, imported: 0, requested: false };
+  const mode = payMode(ctx, c);
+  if (!mode) return { company: c.name, imported: 0, requested: false };
+  // a company that writes its payments on its parcels (NOEST): its payments « à récupérer », never into a caisse here
+  if (mode === 'lines') return { company: c.name, imported: 0, requested: false, ...(await linesRun(ctx, c, o.lines !== false)) };
   let imported = 0;
   if (isDemo(ctx)) {
     const r = await demoRun(ctx, c);
@@ -153,15 +346,16 @@ export async function payRun(ctx: Ctx, companyId: number) {
   return { company: c.name, imported, requested: false };
 }
 
-/** Every company that pays through its API (called by the courier sync). */
-export async function payRunAll(ctx: Ctx) {
+/** Every company that pays through its API or writes its payments on its parcels (called by the courier sync; `lines`:
+ *  false in the fast sync every 5 minutes, which reads no parcel again — the full one every 30 minutes does). */
+export async function payRunAll(ctx: Ctx, o: { lines?: boolean } = {}) {
   const rows = await ctx.db.query('SELECT id FROM delivery_companies WHERE active ORDER BY id');
   const out: { company: string; imported: number; requested: boolean; error?: string }[] = [];
   for (const r of rows) {
     const c = await company(ctx, num(r.id));
     if (!paySupported(ctx, c)) continue;
     try {
-      out.push(await payRun(ctx, c.id));
+      out.push(await payRun(ctx, c.id, o));
     } catch (e: any) {
       out.push({ company: c.name, imported: 0, requested: false, error: e?.message ?? 'Erreur' });
     }
@@ -267,8 +461,10 @@ export const courierPayProcs = {
   /** A company's money at the courier: balance, payment requests, payments (with where each one went). */
   'caisse.pay': proc([], z.object({ companyId: id }), async (ctx, i) => {
     const c = await company(ctx, i.companyId);
-    if (!paySupported(ctx, c)) return { supported: false as const, name: c.name };
-    if (isDemo(ctx) && !(await ctx.db.query('SELECT 1 FROM courier_balances WHERE company_id = $1', [c.id]))[0]) await payRun(ctx, c.id);
+    const mode = payMode(ctx, c);
+    if (!mode) return { supported: false as const, name: c.name };
+    // the browser preview: the company's first figures (ZR) or payment (NOEST) when its box first opens
+    if (isDemo(ctx) && !(await ctx.db.query(mode === 'api' ? 'SELECT 1 FROM courier_balances WHERE company_id = $1' : 'SELECT 1 FROM courier_payments WHERE company_id = $1 LIMIT 1', [c.id]))[0]) await payRun(ctx, c.id);
     const b = (await ctx.db.query('SELECT * FROM courier_balances WHERE company_id = $1', [c.id]))[0];
     const reqs = await ctx.db.query('SELECT * FROM courier_pay_requests WHERE company_id = $1 ORDER BY COALESCE(at, created_at) DESC LIMIT 8', [c.id]);
     const pays = await ctx.db.query(
@@ -283,6 +479,9 @@ export const courierPayProcs = {
     return {
       supported: true as const,
       name: c.name,
+      /** 'api': the company's payment API (balance, « Demander le paiement »); 'lines': payments read on its parcels */
+      mode,
+      canAsk: mode === 'api',
       cfg: c.cfg,
       cfgName: await caisseLabel(ctx, c.cfg.into),
       /** the first day ZR pays on if asked now (« Pour demain » before 14:00, « Pour après-demain » from 14:00) */
@@ -316,7 +515,7 @@ export const courierPayProcs = {
   /** « Demander le paiement » by hand (ZR: before 14:00 for the next day, from 14:00 for the day after). */
   'caisse.payRequest': proc([], z.object({ companyId: id, date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), async (ctx, i) => {
     const c = await company(ctx, i.companyId);
-    if (!paySupported(ctx, c)) throw bad(`${c.name} : pas de demande de paiement par API`);
+    if (payMode(ctx, c) !== 'api') throw bad(`${c.name} : pas de demande de paiement par API`);
     const first = firstDay(ctx.now());
     const date = i.date && i.date >= first ? i.date : first;
     return withActionLock(ctx.db, `payrequest:${c.id}`, ctx.session.profile.id, 'Une demande de paiement est déjà en cours', async () => {
@@ -357,12 +556,14 @@ export const courierPayProcs = {
     const p = (await ctx.db.query('SELECT * FROM courier_payments WHERE id = $1', [i.id]))[0];
     if (!p) throw notFound('Paiement introuvable');
     const c = await company(ctx, num(p.company_id));
+    // confirmed at the company when it has a payment API (ZR); a payment read on its parcels (NOEST) has none
+    const viaApi = !!(ADAPTERS as any)[c.kind]?.payments;
     if (!p.done) {
-      if (!isDemo(ctx)) await courier(ctx, 'payAccept', { companyId: c.id, extId: p.ext_id });
+      if (!isDemo(ctx) && viaApi) await courier(ctx, 'payAccept', { companyId: c.id, extId: p.ext_id });
       await ctx.db.query('UPDATE courier_payments SET done = true, done_at = now() WHERE id = $1', [i.id]);
     }
     const r = await importPayment(ctx, i.id, i.into ?? c.cfg.into);
-    if (isDemo(ctx)) await payRun(ctx, c.id); // the preview's balance follows
+    if (isDemo(ctx) && viaApi) await payRun(ctx, c.id); // the preview's balance follows
     return r;
   }),
 

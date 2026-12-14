@@ -50,7 +50,8 @@ export function CaisseOverview({ onOpenDue, onOpenLivreurs }: { onOpenDue: (key:
   const d = q.data;
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   if (!d) return <Loading />;
-  const payCos = d.companies.filter((c) => c.kind === 'zr' && c.companyId);
+  // ZR's payment card always (its figures, « Demander le paiement »); NOEST's when a payment waits (« Reçu »)
+  const payCos = d.companies.filter((c) => c.companyId && (c.pay === 'api' || (c.pay === 'lines' && c.payWaiting > 0)));
   return (
     <>
       <div className={`pxc-top${d.bank ? '' : ' nobank'}`}>
@@ -462,6 +463,8 @@ export function CourierPayCard({ companyId }: { companyId: number }) {
   const done = d.payments.filter((p) => p.inCaisse);
   // ZR's first day: tomorrow before 14:00, the day after from 14:00
   const min = d.firstDay;
+  // NOEST: no payment API — its payments are read on its parcels (« versement »), no request from here
+  const lines = d.mode === 'lines';
   return (
     <div className="card pxc-pay">
       <div className="card-head">
@@ -497,7 +500,12 @@ export function CourierPayCard({ companyId }: { companyId: number }) {
           {d.balance && <p className="muted small">{t('caisse.dk.balanceAt', { d: when(d.balance.at) })}</p>}
         </div>
         <div className="pxc-req">
-          {pending ? (
+          {!d.canAsk ? (
+            <p className="muted small">
+              {t('caisse.pay.linesHelp', { name: d.name, caisse: d.cfgName })}
+              {lines && !waiting.length ? ` ${t('caisse.pay.linesNone', { name: d.name })}` : ''}
+            </p>
+          ) : pending ? (
             <>
               <div className="pxc-reqh">
                 <Icon name="hourglass" />
@@ -519,7 +527,7 @@ export function CourierPayCard({ companyId }: { companyId: number }) {
               </div>
             </>
           )}
-          <p className="muted small">{t('caisse.pay.autoOff', { caisse: d.cfgName })}</p>
+          {d.canAsk && <p className="muted small">{t('caisse.pay.autoOff', { caisse: d.cfgName })}</p>}
         </div>
       </div>
 
@@ -568,7 +576,7 @@ export function CourierPayCard({ companyId }: { companyId: number }) {
         </div>
       )}
       {open && <PayDetail p={open} onClose={() => setOpen(null)} />}
-      {take && <PayTake p={take} into={d.cfg.into} onClose={() => setTake(null)} />}
+      {take && <PayTake p={take} into={d.cfg.into} help={lines ? t('caisse.pay.takeHelpLines', { name: d.name }) : undefined} onClose={() => setTake(null)} />}
       {cfg && <PayConfig companyId={companyId} cfg={d.cfg} onClose={() => setCfg(false)} />}
     </div>
   );
@@ -655,7 +663,7 @@ function PayDetail({ p, onClose }: { p: Pay; onClose: () => void }) {
   );
 }
 
-function PayTake({ p, into: into0, onClose }: { p: Pay; into: string; onClose: () => void }) {
+function PayTake({ p, into: into0, help, onClose }: { p: Pay; into: string; help?: string; onClose: () => void }) {
   const { t } = useTranslation();
   const [into, setInto] = useState(into0);
   const take = useAction('caisse.payReceive', { success: (r) => t('caisse.pay.takenOk', { count: r.matched }), onDone: onClose });
@@ -674,7 +682,7 @@ function PayTake({ p, into: into0, onClose }: { p: Pay; into: string; onClose: (
         </>
       }
     >
-      <p className="muted">{p.done ? t('caisse.pay.takeHelpDone') : t('caisse.pay.takeHelp')}</p>
+      <p className="muted">{help ?? (p.done ? t('caisse.pay.takeHelpDone') : t('caisse.pay.takeHelp'))}</p>
       <CaisseSelect value={into} onChange={setInto} label={t('caisse.ph.receivedInto')} />
     </Modal>
   );

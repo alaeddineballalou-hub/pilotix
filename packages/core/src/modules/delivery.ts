@@ -1962,7 +1962,8 @@ export const deliveryProcs = {
     // the double check: a parcel sent back to Nouvelles alertes only because the company already had a réclamation open
     // on it (« already an open claim ») was never refused — back on the road (the owner, 1 Dec 2026)
     const reopened = !i.fast && !i.companyId && ctx.session.isAdmin ? await step('Relances déjà chez la société', () => import('./suivi').then((m) => m.healOpenClaims(ctx)), null) : null;
-    const payments = i.companyId || !ctx.session.isAdmin ? [] : await step('Paiements des sociétés', () => import('./courierpay').then((m) => m.payRunAll(ctx)), [] as any[]);
+    // (a company that writes its payments on its parcels, NOEST: its parcels read again in the full sync only)
+    const payments = i.companyId || !ctx.session.isAdmin ? [] : await step('Paiements des sociétés', () => import('./courierpay').then((m) => m.payRunAll(ctx, { lines: !i.fast })), [] as any[]);
     return {
       companies: out,
       checked: out.reduce((s, x) => s + x.checked, 0),

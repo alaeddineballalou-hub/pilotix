@@ -42,6 +42,8 @@ export interface KindInfo {
   webhook?: 'api' | 'manual';
   /** the courier's money through its API: balance, payment requests, payments and their parcels */
   payments?: boolean;
+  /** no payment API, but each paid parcel carries the courier's payment line (NOEST « versement »): read by Pilotix */
+  paidLines?: boolean;
   /** exchanges: 'api' = the courier's own exchange (new parcel + return parcel), 'create' = sent as an exchange parcel */
   exchange?: 'api' | 'create';
 }
@@ -95,7 +97,7 @@ export const KINDS: Record<CourierKind, KindInfo> = {
     ],
   },
   noest: {
-    kind: 'noest', label: 'NOEST Express', api: true, fees: true, desks: true, cancel: true, label_: true, parcel: true, change: true, askReturn: true, retry: true, note: true, exchange: 'create',
+    kind: 'noest', label: 'NOEST Express', api: true, fees: true, desks: true, cancel: true, label_: true, parcel: true, change: true, askReturn: true, retry: true, note: true, exchange: 'create', paidLines: true,
     help: 'NOEST Express. Token API et « user GUID » : dans votre espace NOEST → API.',
     fields: [
       { key: 'api_token', label: 'Token API', type: 'secret' },

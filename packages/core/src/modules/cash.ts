@@ -102,6 +102,13 @@ function toCash(r: any, pay: Pay): CashOrder {
 
 const payOf = async (db: Db): Promise<Pay> => (await getSetting(db, 'payPlans')).livreur;
 
+/** These orders' money as the company cards count it (`net`: what the company owes us for each one). */
+export async function cashOrders(db: Db, orderIds: number[]): Promise<CashOrder[]> {
+  if (!orderIds.length) return [];
+  const pay = await payOf(db);
+  return (await db.query(`SELECT ${COLS} ${FROM} WHERE o.id = ANY($1) ORDER BY o.delivered_at ASC NULLS FIRST, o.id`, [orderIds])).map((r: any) => toCash(r, pay));
+}
+
 /** A parcel that did not reach its customer and whose courier fee has not come out of the company's money yet. */
 export interface FeeWait {
   id: number;

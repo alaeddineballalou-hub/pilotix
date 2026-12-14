@@ -45,6 +45,13 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
        SELECT id FROM orders WHERE company_id = $2 AND follow_status = ANY($3) ORDER BY id DESC LIMIT 6)`,
     [noest, yal, FOLLOW_ON_ROAD],
   );
+  // and a few delivered ones it has not paid yet: its card in Caisse, and the payment it « writes on its parcels »
+  // (the browser preview makes it « à récupérer », modules/courierpay.ts)
+  await db.query(
+    `UPDATE orders SET company_id = $1, tracking = ref WHERE id IN (
+       SELECT id FROM orders WHERE company_id = $2 AND follow_status = 'delivered' AND NOT cashed AND livreur_id IS NULL ORDER BY id DESC LIMIT 8)`,
+    [noest, yal],
+  );
   // a parcel sent to a courier with an API carries that courier's own number (SAV parcels, the NOEST ones above)
   const sent = await db.query(
     `SELECT o.id, o.ref, c.kind FROM orders o JOIN delivery_companies c ON c.id = o.company_id

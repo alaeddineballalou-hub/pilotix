@@ -205,7 +205,8 @@ export function PhoneCaisse({ sub }: { sub?: string }) {
             </section>
             {tab !== 'journal' &&
               d.companies
-                .filter((c) => c.kind === 'zr' && c.companyId)
+                // ZR's box always (its figures, « Demander le paiement »); NOEST's when a payment waits (« Reçu »)
+                .filter((c) => c.companyId && (c.pay === 'api' || (c.pay === 'lines' && c.payWaiting > 0)))
                 .map((c) => (
                   <QuickPay key={c.key} companyId={c.companyId!} kind={c.kind ?? 'zr'} onOpen={() => setCompany(c.key)} />
                 ))}
@@ -740,6 +741,9 @@ function QuickPay({ companyId, kind, onOpen, full }: { companyId: number; kind: 
   const waiting = d.payments.filter((p) => !p.inCaisse);
   const done = d.payments.filter((p) => p.inCaisse);
   const ready = b?.ready ?? 0;
+  // NOEST: no payment API — its payments are read on its parcels (« versement »), no request from here
+  const lines = d.mode === 'lines';
+  const sub = b ? t('caisse.qp.readAt', { d: when(b.at) }) : lines ? t('caisse.qp.fromParcels') : t('caisse.qp.atCourier');
   return (
     <section className={`pxk-qp${full ? ' full' : ''}`}>
       <div className="pxk-qph">
@@ -750,14 +754,14 @@ function QuickPay({ companyId, kind, onOpen, full }: { companyId: number; kind: 
             </CoChip>
             <span>
               <b>{d.name}</b>
-              <small>{b ? t('caisse.qp.readAt', { d: when(b.at) }) : t('caisse.qp.atCourier')}</small>
+              <small>{sub}</small>
             </span>
           </button>
         ) : (
           <span className="pxk-qpt">
             <span>
               <b>{t('caisse.pay.title', { name: d.name })}</b>
-              <small>{b ? t('caisse.qp.readAt', { d: when(b.at) }) : t('caisse.qp.atCourier')}</small>
+              <small>{sub}</small>
             </span>
           </span>
         )}
@@ -806,7 +810,8 @@ function QuickPay({ companyId, kind, onOpen, full }: { companyId: number; kind: 
           </button>
         </div>
       ))}
-      {pending ? (
+      {lines && !waiting.length && <p className="pxv-help">{t('caisse.pay.linesNone', { name: d.name })}</p>}
+      {!d.canAsk ? null : pending ? (
         <button type="button" className="pxk-reqln" onClick={() => setReq(true)}>
           <Icon name="hourglass" />
           <span>
@@ -830,7 +835,7 @@ function QuickPay({ companyId, kind, onOpen, full }: { companyId: number; kind: 
           )}
         </div>
       )}
-      {!pending && ready <= 0 && b && <p className="pxv-help">{t('caisse.qp.nothingReady')}</p>}
+      {d.canAsk && !pending && ready <= 0 && b && <p className="pxv-help">{t('caisse.qp.nothingReady')}</p>}
       {full && done.length > 0 && (
         <>
           <div className="pxv-lbl">{t('caisse.ux.received')}</div>
@@ -861,8 +866,15 @@ function QuickPay({ companyId, kind, onOpen, full }: { companyId: number; kind: 
         </Sheet>
       )}
       {open && <PayDetail p={open} onClose={() => setOpen(null)} />}
-      {take && <PayTake p={take} into={d.cfg.into} onClose={() => setTake(null)} />}
-      {cfg && <PayConfig companyId={companyId} cfg={d.cfg} help={t('caisse.pay.autoOff', { caisse: d.cfgName })} onClose={() => setCfg(false)} />}
+      {take && <PayTake p={take} into={d.cfg.into} help={lines ? t('caisse.pay.takeHelpLines', { name: d.name }) : undefined} onClose={() => setTake(null)} />}
+      {cfg && (
+        <PayConfig
+          companyId={companyId}
+          cfg={d.cfg}
+          help={lines ? t('caisse.pay.linesHelp', { name: d.name, caisse: d.cfgName }) : t('caisse.pay.autoOff', { caisse: d.cfgName })}
+          onClose={() => setCfg(false)}
+        />
+      )}
     </section>
   );
 }
@@ -945,13 +957,13 @@ function PayDetail({ p, onClose }: { p: Pay; onClose: () => void }) {
   );
 }
 
-function PayTake({ p, into: into0, onClose }: { p: Pay; into: string; onClose: () => void }) {
+function PayTake({ p, into: into0, help, onClose }: { p: Pay; into: string; help?: string; onClose: () => void }) {
   const { t } = useTranslation();
   const [into, setInto] = useState(into0);
   const take = useAction('caisse.payReceive', { success: (r) => t('caisse.pay.takenOk', { count: r.matched }), onDone: onClose });
   return (
     <Sheet title={`${p.ref ?? t('caisse.pay.payment')} · ${da(p.amount)}`} onClose={onClose}>
-      <p className="pxv-help">{p.done ? t('caisse.pay.takeHelpDone') : t('caisse.pay.takeHelp')}</p>
+      <p className="pxv-help">{help ?? (p.done ? t('caisse.pay.takeHelpDone') : t('caisse.pay.takeHelp'))}</p>
       <div className="pxv-lbl">{t('caisse.ph.receivedInto')}</div>
       <IntoChips value={into} onChange={setInto} />
       <button type="button" className="pxv-btn gr big" disabled={take.isPending} onClick={() => take.mutate({ id: p.id, into: into as 'main' })}>

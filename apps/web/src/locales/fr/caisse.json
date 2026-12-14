@@ -250,7 +250,10 @@
     "cancelRequest": "Annuler la demande",
     "newDate": "Nouvelle date",
     "dateMoved": "Demande déplacée au {{d}}",
-    "requestCancelled": "Demande de paiement annulée"
+    "requestCancelled": "Demande de paiement annulée",
+    "linesHelp": "Pas de demande de paiement chez {{name}} : quand {{name}} écrit « versement » sur vos colis, Pilotix prépare le paiement à récupérer. Appuyez « Reçu » quand l’argent est dans votre main : il va dans « {{caisse}} ».",
+    "linesNone": "Rien à récupérer pour l’instant : Pilotix regarde vos colis {{name}} toutes les 30 minutes.",
+    "takeHelpLines": "Vous avez l’argent de {{name}} dans la main : Pilotix marque ses colis « argent reçu » et le met dans la caisse choisie. Le montant est celui que compte Pilotix : prix des colis moins les frais de {{name}}."
   },
   "dk": {
     "tabs": {
@@ -283,7 +286,8 @@
     "otherDate": "autre date",
     "forDate": "Pour le",
     "nothingReady": "Rien de prêt à payer pour l’instant : la demande partira quand même.",
-    "received": "Reçu"
+    "received": "Reçu",
+    "fromParcels": "Lu sur ses colis"
   },
   "ux": {
     "hideZero": "Masquer les employés à 0 DA",

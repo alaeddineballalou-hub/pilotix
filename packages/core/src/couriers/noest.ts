@@ -13,8 +13,12 @@
 //    tarif_stopdesk } } } } — `tarif` at home, `tarif_stopdesk` at a bureau, in DA, as strings. Until then Pilotix asked
 //    with a POST and looked for the bureau price in the wrong place, so NOEST's prices never came in.
 //  - § 14 GET get/communes/{wilaya_id} (1–58): [{ nom, wilaya_id, code_postal, is_active }] — the communes it delivers to.
+// Payments: NOEST has no payment API, but it writes each payment on the parcels it pays — finance lines inside the
+// tracking feed, not delivery steps (dzship's NOEST guide): « verssement_admin_cust » when it pays the shop,
+// « verssement_admin_cust_canceled » when it takes that payment back (vargo's NoestPackagesStatus, NOEST's own
+// spelling). Not seen with real keys yet (owner, 14 Dec 2026: choice 2, « automatic + 1 tap Reçu like ZR »).
 import { cacheKeyOf } from './types';
-import type { ChangeInput, CourierAdapter, CourierCompany, FeeRow, Helpers, Parcel, ParcelInfo } from './types';
+import type { ChangeInput, CourierAdapter, CourierCompany, FeeRow, Helpers, PaidParcel, Parcel, ParcelInfo } from './types';
 import { baseUrl, chunks, CourierError, cut, errText, flag, http, HttpOpts, humanize, needKeys, sleep, timeUp, weighed } from './util';
 
 // « Colis Ramassé » (validation_collect_colis): NOEST's driver took the parcel, it has left the depot — out of Dépôt ›
@@ -39,6 +43,23 @@ async function api(c: CourierCompany, path: string, body?: Record<string, unknow
   await sleep(400);
   if (r && r.success === false) throw new CourierError(`${c.name} : ${errText(r.errors || r.message) || 'refusé'}`);
   return r;
+}
+
+/** NOEST's payment lines (a spelling with one « s » too, in case it fixes it): paid, or `_canceled` taken back. */
+const PAY_RE = /^ver+s+ement_admin_cust(_cancel+ed)?$/i;
+
+/**
+ * Whether NOEST says it paid this parcel, from one parcel of « get/trackings/info »: its last payment line (its history
+ * is oldest first, as `track` reads it) — paid at that time, or `cancelled` when that line takes the payment back.
+ * null: no payment line on it.
+ */
+export function noestPaid(x: unknown): { at: string | null; cancelled: boolean } | null {
+  const acts: any[] = Array.isArray((x as any)?.activity) ? (x as any).activity : [];
+  const pays = acts.filter((a) => a && PAY_RE.test(String(a.event_key ?? '').trim()));
+  const last = pays.at(-1);
+  if (!last) return null;
+  const at = String(last.date ?? last.created_at ?? '').trim();
+  return { at: at || null, cancelled: /_cancel+ed$/i.test(String(last.event_key).trim()) };
 }
 
 /** NOEST wants 9–10 digit local numbers (0661…). */
@@ -254,6 +275,20 @@ export const noest: CourierAdapter = {
         const known = acts.filter((a: any) => a.event_key in STATUSES);
         const last = (known.length ? known : acts).at(-1);
         if (last) out.push({ id: it.id, key: last.event_key, status: last.event || humanize(last.event_key), at: last.date ?? null, ...weighed(x.OrderInfo, x.order_info, x) });
+      }
+    }
+    return out;
+  },
+  /** The parcels NOEST says it paid (its « versement » line), 100 per call like `track`. */
+  async paidParcels(c, items) {
+    needKeys(c, 'api_token', 'user_guid');
+    const out: PaidParcel[] = [];
+    for (const group of chunks(items, 100)) {
+      if (timeUp()) break;
+      const r = await api(c, '/get/trackings/info', { trackings: group.map((g) => g.tracking) });
+      for (const it of group) {
+        const p = noestPaid(r?.[it.tracking]);
+        if (p) out.push({ id: it.id, tracking: it.tracking, ...p });
       }
     }
     return out;

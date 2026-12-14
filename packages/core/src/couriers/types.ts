@@ -100,6 +100,16 @@ export interface TrackItem {
   extId: string | null;
 }
 
+/** A parcel the courier says it paid us, read on the parcel itself (NOEST: a « versement » line in its history). */
+export interface PaidParcel {
+  id: number;
+  tracking: string;
+  /** when the courier wrote that payment line (its own time), if it says */
+  at: string | null;
+  /** its last payment line takes the payment back (NOEST « …_canceled »): not paid after all */
+  cancelled: boolean;
+}
+
 export interface TrackResult {
   id: number;
   /** machine key at the courier (when it has one) */
@@ -481,6 +491,10 @@ export interface CourierAdapter {
   claimOpen?(c: CourierCompany, item: TrackItem): Promise<ClaimFound | null>;
   /** Payments through the courier API (balance, payment requests, payments and their parcels). */
   payments?: CourierPayments;
+  /** No payment API, but the courier writes each payment on the parcels it pays (NOEST: a « versement » line in the
+   *  parcel's history): the parcels among `items` that carry such a line. The Caisse makes them a payment « à
+   *  récupérer », taken with « Reçu » (modules/courierpay.ts). */
+  paidParcels?(c: CourierCompany, items: TrackItem[]): Promise<PaidParcel[]>;
   /** Pickup bags (sacs de ramassage) through the courier API. */
   bags?: CourierBags;
   /** One parcel as the courier sees it: journey, SMS, livreur, return risk, what can still be changed. */

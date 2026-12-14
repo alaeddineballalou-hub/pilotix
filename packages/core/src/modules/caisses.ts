@@ -7,6 +7,7 @@ import { iso, num } from '../db';
 import { bad, Ctx, forbidden, notFound, proc, withActionLock } from '../rpc';
 import { getSetting, setSetting } from '../settings';
 import { caisseLabelOf, cashProcs, CaisseKey, checkCaisse, livreursCash } from './cash';
+import { payModes } from './courierpay';
 
 const STAFF = PAID_STAFF;
 export const EXPENSE_CATS = ['fuel', 'packing', 'salary', 'rent', 'ads', 'repair', 'supplier', 'other'] as const;
@@ -156,10 +157,12 @@ export const caissesProcs = {
   'caisse.overview': proc([], z.object({}), async (ctx) => {
     const bal = await balances(ctx);
     const today = await balances(ctx, todayStart(ctx.now()));
+    // how each company's payments reach Pilotix (its box on the home: ZR's always, NOEST's when a payment waits)
+    const modes = await payModes(ctx);
     const due = await cashProcs['cash.due'].run(ctx, {});
     const companies = due.groups
       .filter((g) => !g.livreurId)
-      .map((g) => ({ key: g.key, companyId: g.companyId, name: g.name, kind: g.kind, count: g.count, net: g.net, oldest: g.orders[0]?.deliveredAt ?? null, payWaiting: 0 }));
+      .map((g) => ({ key: g.key, companyId: g.companyId, name: g.name, kind: g.kind, count: g.count, net: g.net, oldest: g.orders[0]?.deliveredAt ?? null, payWaiting: 0, pay: (g.companyId ? modes.get(g.companyId) ?? null : null) as 'api' | 'lines' | null }));
     // payments the company made that are not in a caisse yet (ZR: « à récupérer »)
     for (const r of await ctx.db.query(`SELECT company_id, sum(amount)::bigint AS v FROM courier_payments WHERE imported_at IS NULL GROUP BY 1`)) {
       const c = companies.find((x) => x.companyId === num(r.company_id));
