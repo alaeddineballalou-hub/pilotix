@@ -24,5 +24,25 @@ package (P1-06a, P1-06b), full checks each time.
 
 ## zod — GHSA-mrhx-c7xc-m3w5 (high) · P1-06b
 
-To do (next run): 3.25.76 is used by the server, `packages/core` (107 modules) and the web app; the fix is in zod 4.6.6
-or newer (a major version).
+- **The weak code:** when a list is checked, Zod writes one error for every wrong item, with no cap and without stopping
+  at the list's length limit (`.max(500)` does not help): a huge list of wrong items fills the memory. Fixed in zod
+  4.6.6; Pilotix has 3.25.76 (server, `packages/core`, and `apps/web` for types only).
+- **Can a request reach it? Yes, but held to a fixed size (P1-06b1, 14 Dec 2026).** Every JSON a request sends is
+  counted before any check (`main.ts` preValidation hook and `rpc.ts › dispatch` / `platform/procs.ts`, both
+  `inputTooBig`: lists of 20,000 items at most, 400,000 values at most, 64 levels at most). The worst a request can do
+  within these limits (19 lists of 20,000 wrong items, measured on this PC): **about 380,000 errors, 140 MB for a
+  quarter of a second** on 3.25.76 (zod 4.0's own code, `zod/v4` inside 3.25.76, also unfixed: 330 MB, 0.6 s). Without
+  the count, one 5 MB request reached 2.5 million errors and 750 MB. Most routes with lists need a signed-in account;
+  the public ones are small (landing pages 64 KB, hooks 1 MB). So a real risk only if many such requests come at once:
+  the upgrade stays needed.
+- **Why it is split:** zod 4 is a major version imported by about 120 files. What changes for Pilotix, found by searching
+  the code: the default refusal texts a merchant reads in « Champ invalide : … (…) » (all of them change), records keyed
+  by a list (`z.record(z.enum(…), …)`, 7 places: zod 4 wants every key), records with only their values (about 15
+  places), `errorMap` (signup's terms box), `ZodTypeAny` types (`rpc.ts`, `platform/procs.ts`, `mcp-tools.ts`),
+  stricter e-mail / uuid / url / datetime rules (about 30 places), `.default()` now skips the field's own check.
+- **The safety net first:** `packages/core/src/test/zodbehavior.test.ts` (in CI with the core tests) pins today's
+  behavior through `dispatch`: 26 refusal texts word for word (the first wrong field named, a wrong value never replaced by its default) (one given with `errorMap`, as signup does), records keyed by a list
+  stay partial, value-only records, defaults, unknown keys dropped, the e-mails and ids accepted today. Run against
+  `zod/v4` it fails (texts and list-keyed records), so the upgrade must keep them: a global error map with the old
+  texts, `z.partialRecord`, the old e-mail / uuid rules.
+- **Next (ledger P1-06b2…b3):** the upgrade itself with that test green, then staging smoke test.
