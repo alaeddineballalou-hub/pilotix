@@ -104,7 +104,7 @@ export const PUBLIC_DOORS: Record<string, PublicDoor> = {
   'api.ts GET metaDeletionPage': { does: 'The deletion request\'s status page.', key: 'the request\'s confirmation code', strength: 'medium', limit: NONE },
   'api.ts POST smsHook': { does: 'The SMS gateway\'s events (delivered, failed, replies) for the Delivery AI agent.', key: 'the notify hook key (32 letters, server-made), constant time', strength: 'strong', limit: NONE },
   'api.ts POST tiktokHook': { does: 'A TikTok message: answered by the Message AI agent.', key: 'the Message AI agent\'s verify token (120 bits), constant time', strength: 'strong', limit: NONE },
-  'api.ts POST cron': { does: 'Starts the shop\'s background work (CM, landing, notify, automations, Message AI agent…).', key: 'the shop\'s cron key (32 letters, server-made), constant time', strength: 'strong', limit: 'the subscription must be active' },
+  'api.ts POST cron': { does: 'Starts the shop\'s background work (CM, landing, notify, automations, Message AI agent…).', key: 'the shop\'s cron key (32 letters, server-made), constant time', strength: 'strong', limit: 'none of its own (the shop\'s subscription must be active)' },
   // ---------------------------------------------------------------- MCP (Claude and other assistants)
   'mcp.ts GET resourceMeta': { does: 'The MCP server\'s OAuth resource description (fixed).', key: OPEN, strength: 'open', limit: NONE },
   'mcp.ts GET serverMeta': { does: 'The MCP server\'s OAuth server description (fixed).', key: OPEN, strength: 'open', limit: NONE },
