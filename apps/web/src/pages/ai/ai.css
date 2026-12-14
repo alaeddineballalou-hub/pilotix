@@ -179,6 +179,7 @@ a.ai-state.off:hover { border-color: var(--ai-dot-2); color: var(--ink); }
 .ai-av.sm { width: 38px; height: 38px; font-size: 13px; }
 .ai-av.sm .dl-ch { width: 19px; height: 19px; font-size: 10px; }
 .ai-av.lg { width: 52px; height: 52px; font-size: 17px; }
+.ai-av-pic { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
 
 /* ---------------------------------------------------------------- Message AI agent: the inbox */
 .ai-inbox { position: relative; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; box-shadow: var(--ai-shadow); }

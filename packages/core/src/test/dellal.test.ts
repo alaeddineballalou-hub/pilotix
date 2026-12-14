@@ -1595,38 +1595,57 @@ test('Pilot Content on Facebook: a photo Pilotix keeps goes to the Page as a fil
   }
 });
 
-test('a Messenger or Instagram chat that came without a name gets the customer’s name from Meta, once, during its first 3 messages', async () => {
+test('a Messenger or Instagram chat gets the customer’s name and photo from Meta: at once, then once a day at most (owner, 14 Dec 2026)', async () => {
   const asked: any[] = [];
-  let answer: { name: string | null } = { name: 'Amina Benali' };
+  let answer: any = { name: 'Amina Benali', photo: 'https://lookaside.fbsbx.com/p/amina.jpg' };
   const server = fakeServer([], []);
   const ai = server.dellal;
   server.dellal = async (action, args, c) => (action === 'profile' ? (asked.push(args), answer) : ai!(action, args, c));
   const sys = await as(EMAILS.admin, server);
+  const t0 = Date.parse('2026-12-14T10:00:00Z');
+  const at = (h: number) => ({ ...sys, now: () => t0 + h * 3_600_000 });
+  const row = async (id: number) => (await db.query(`SELECT customer_name, customer_photo FROM conversations WHERE id = $1`, [id]))[0];
   const r: any = await call('dellal.receive', sys, { channel: 'messenger', externalId: 'psid-name', accountId: 'page-1', text: 'Salam', messageId: 'nm_1' });
-  const name = async () => (await db.query(`SELECT customer_name FROM conversations WHERE id = $1`, [r.conversationId]))[0].customer_name;
-  assert.equal(await name(), null, 'Messenger brings no name');
-  assert.deepEqual(await call('dellal.metaName', sys, { id: r.conversationId }), { name: 'Amina Benali' });
-  assert.equal(await name(), 'Amina Benali');
+  assert.equal((await row(r.conversationId)).customer_name, null, 'Messenger brings no name');
+  assert.deepEqual(await call('dellal.metaName', at(0), { id: r.conversationId }), { name: 'Amina Benali', photo: 'https://lookaside.fbsbx.com/p/amina.jpg' });
+  assert.deepEqual(await row(r.conversationId), { customer_name: 'Amina Benali', customer_photo: 'https://lookaside.fbsbx.com/p/amina.jpg' });
   assert.deepEqual(asked, [{ channel: 'messenger', externalId: 'psid-name' }]);
-  // it has a name now: Meta is not asked again
-  assert.deepEqual(await call('dellal.metaName', sys, { id: r.conversationId }), { name: null });
+  // it has its name and photo: not asked again the same day
+  assert.deepEqual(await call('dellal.metaName', at(5), { id: r.conversationId }), { name: null, photo: null });
   assert.equal(asked.length, 1);
-  // Meta gives none: the chat goes on without one, and after its first 3 customer messages Pilotix stops asking
-  answer = { name: null };
+  // the next day: asked again, the photo is a new link (Meta's links expire); the name already there stays
+  answer = { name: 'Amina B.', photo: 'https://lookaside.fbsbx.com/p/amina2.jpg' };
+  assert.deepEqual(await call('dellal.metaName', at(25), { id: r.conversationId }), { name: null, photo: 'https://lookaside.fbsbx.com/p/amina2.jpg' });
+  assert.deepEqual(await row(r.conversationId), { customer_name: 'Amina Benali', customer_photo: 'https://lookaside.fbsbx.com/p/amina2.jpg' });
+  assert.equal(asked.length, 2);
+  // Meta gives none: why comes back (the server writes it in its log); a new chat asks again at each of its first 3 messages
+  answer = { name: null, photo: null, error: 'Instagram : no permission' };
   const s: any = await call('dellal.receive', sys, { channel: 'instagram', externalId: 'igsid-name', accountId: 'ig-1', text: 'ch7al ?', messageId: 'nm_2' });
-  assert.deepEqual(await call('dellal.metaName', sys, { id: s.conversationId }), { name: null });
+  asked.length = 0;
+  assert.deepEqual(await call('dellal.metaName', at(0), { id: s.conversationId }), { name: null, photo: null, error: 'Instagram : no permission' });
+  assert.deepEqual(await call('dellal.metaName', at(1), { id: s.conversationId }), { name: null, photo: null, error: 'Instagram : no permission' });
+  assert.equal(asked.length, 2, 'its first messages: asked each time');
+  // an old chat with no name (4 customer messages): asked once a day, and it gets its name
   for (const n of [3, 4, 5]) await call('dellal.receive', sys, { channel: 'instagram', externalId: 'igsid-name', text: `w ${n}`, messageId: `nm_${n}` });
   asked.length = 0;
-  answer = { name: 'Late' };
-  assert.deepEqual(await call('dellal.metaName', sys, { id: s.conversationId }), { name: null });
-  assert.equal(asked.length, 0, '4 customer messages: no more asking');
+  answer = { name: 'Late', photo: null };
+  assert.deepEqual(await call('dellal.metaName', at(2), { id: s.conversationId }), { name: null, photo: null });
+  assert.equal(asked.length, 0, 'asked 1 hour ago: not again the same day');
+  assert.deepEqual(await call('dellal.metaName', at(26), { id: s.conversationId }), { name: 'Late', photo: null });
+  assert.equal(asked.length, 1, 'the next day: asked again');
+  assert.equal((await row(s.conversationId)).customer_name, 'Late');
+  // only an https link is kept as the photo
+  answer = { name: null, photo: 'javascript:alert(1)' };
+  assert.deepEqual(await call('dellal.metaName', at(60), { id: s.conversationId }), { name: null, photo: null });
+  assert.equal((await row(s.conversationId)).customer_photo, null);
   // WhatsApp has the number and its own name: never asked
+  asked.length = 0;
   const w: any = await call('dellal.receive', sys, { channel: 'whatsapp', externalId: '213550123456', text: 'Salam', messageId: 'nm_w' });
-  assert.deepEqual(await call('dellal.metaName', sys, { id: w.conversationId }), { name: null });
+  assert.deepEqual(await call('dellal.metaName', sys, { id: w.conversationId }), { name: null, photo: null });
   assert.equal(asked.length, 0);
 });
 
-test('Meta’s user profile: Messenger’s first and last name with the Page’s key; Instagram’s name, else its @username', async () => {
+test('Meta’s user profile: Messenger’s first and last name and photo with the Page’s key; Instagram’s name, else its @username, and photo', async () => {
   const ctx = await as(EMAILS.admin);
   await setRaw(db, 'secret_dellal_page_token', 'PAGE-NAME');
   const asked: { url: string; auth: string | null }[] = [];
@@ -1635,23 +1654,27 @@ test('Meta’s user profile: Messenger’s first and last name with the Page’s
   globalThis.fetch = (async (input: any, init?: any) => {
     const u = String(input);
     asked.push({ url: u.replace(/access_token=[^&]+/, 'access_token=K'), auth: init?.headers?.Authorization ?? null });
-    const body = u.includes('psid-9') ? { first_name: 'Amina', last_name: 'Benali', id: 'psid-9' } : u.includes('igsid-9') ? ig : { error: { message: 'no such user', code: 100 } };
+    const body = u.includes('psid-9') ? { first_name: 'Amina', last_name: 'Benali', id: 'psid-9', profile_pic: 'https://platform-lookaside.fbsbx.com/platform/profilepic/?psid=9' } : u.includes('igsid-9') ? ig : { error: { message: 'no such user', code: 100 } };
     return new Response(JSON.stringify(body), { status: body.error ? 400 : 200, headers: { 'Content-Type': 'application/json' } });
   }) as typeof fetch;
   try {
-    assert.deepEqual(await runDellal('profile', { channel: 'messenger', externalId: 'psid-9' }, ctx), { name: 'Amina Benali' });
-    assert.deepEqual(asked.map((x) => x.url), ['https://graph.facebook.com/v21.0/psid-9?fields=first_name,last_name&access_token=K']);
+    assert.deepEqual(await runDellal('profile', { channel: 'messenger', externalId: 'psid-9' }, ctx), { name: 'Amina Benali', photo: 'https://platform-lookaside.fbsbx.com/platform/profilepic/?psid=9' });
+    assert.deepEqual(asked.map((x) => x.url), ['https://graph.facebook.com/v21.0/psid-9?fields=first_name,last_name,profile_pic&access_token=K']);
     asked.length = 0;
-    assert.deepEqual(await runDellal('profile', { channel: 'instagram', externalId: 'igsid-9' }, ctx), { name: '@amina.dz' });
-    ig = { name: 'Amina B', username: 'amina.dz' };
-    assert.deepEqual(await runDellal('profile', { channel: 'instagram', externalId: 'igsid-9' }, ctx), { name: 'Amina B' });
+    assert.deepEqual(await runDellal('profile', { channel: 'instagram', externalId: 'igsid-9' }, ctx), { name: '@amina.dz', photo: null });
+    assert.match(asked[0].url, /igsid-9\?fields=name,username,profile_pic&/);
+    ig = { name: 'Amina B', username: 'amina.dz', profile_pic: 'https://scontent.cdninstagram.com/v/amina.jpg' };
+    assert.deepEqual(await runDellal('profile', { channel: 'instagram', externalId: 'igsid-9' }, ctx), { name: 'Amina B', photo: 'https://scontent.cdninstagram.com/v/amina.jpg' });
+    // a photo that is not an https link is never given
+    ig = { name: 'Amina B', profile_pic: 'javascript:alert(1)' };
+    assert.deepEqual(await runDellal('profile', { channel: 'instagram', externalId: 'igsid-9' }, ctx), { name: 'Amina B', photo: null });
     // Meta refuses: no name, and why (the chat goes on)
     const no: any = await runDellal('profile', { channel: 'messenger', externalId: 'psid-0' }, ctx);
     assert.equal(no.name, null);
     assert.match(no.error, /no such user/);
     // WhatsApp, TikTok: nothing asked
     asked.length = 0;
-    assert.deepEqual(await runDellal('profile', { channel: 'whatsapp', externalId: '213550123456' }, ctx), { name: null });
+    assert.deepEqual(await runDellal('profile', { channel: 'whatsapp', externalId: '213550123456' }, ctx), { name: null, photo: null });
     assert.equal(asked.length, 0);
   } finally {
     globalThis.fetch = real;

@@ -166,6 +166,8 @@ export interface Conversation {
   channel: DellalChannel;
   externalId: string;
   customerName: string | null;
+  /** Meta's photo of the customer (Messenger, Instagram): an https link that can expire; null: the initials */
+  customerPhoto: string | null;
   phone: string | null;
   customerId: number | null;
   mode: 'ai' | 'human' | 'handoff';
@@ -204,6 +206,7 @@ const toConv = (r: any): Conversation => ({
   channel: r.channel,
   externalId: r.external_id,
   customerName: r.customer_name,
+  customerPhoto: r.customer_photo ?? null,
   phone: r.phone,
   customerId: numOrNull(r.customer_id),
   mode: r.mode,
@@ -3238,25 +3241,36 @@ export const dellalProcs = {
     return r;
   }),
   /**
-   * Server, after a Messenger or Instagram message that came without the customer's name: Meta's user profile gives
-   * it (dellal-server › 'profile'). Asked while the chat has no name, during its first 3 customer messages only (Meta
-   * may refuse: then the chat goes on without one, and Pilotix stops asking).
+   * Server, after a Messenger or Instagram message: Meta's user profile gives the customer's name and photo
+   * (dellal-server › 'profile'). Asked during a new chat's first 3 customer messages while it has no name, and else once a
+   * day at most when the customer writes (the owner, 14 Dec 2026: « fix pilotix now and it ask fo his photo picture as
+   * well »): an old chat with no name gets it too, and the photo is taken again (Meta's photo links expire). A name
+   * already there stays (the team's or a comment's). Meta's « no » comes back in `error` (the server writes it in its log).
    */
   'dellal.metaName': proc([], z.object({ id }), async (ctx, i) => {
+    const none = { name: null as string | null, photo: null as string | null };
     const c = (
       await ctx.db.query(
-        `SELECT c.channel, c.external_id, c.customer_name, (SELECT count(*)::int FROM conv_messages m WHERE m.conversation_id = c.id AND m.role = 'customer') AS said
+        `SELECT c.channel, c.external_id, c.customer_name, c.profile_asked_at, (SELECT count(*)::int FROM conv_messages m WHERE m.conversation_id = c.id AND m.role = 'customer') AS said
          FROM conversations c WHERE c.id = $1`,
         [i.id],
       )
     )[0];
-    if (!c || c.customer_name || (c.channel !== 'messenger' && c.channel !== 'instagram') || num(c.said) > 3 || !ctx.server?.dellal) return { name: null };
-    const r = (await ctx.server.dellal('profile', { channel: c.channel, externalId: String(c.external_id) }, ctx).catch(() => null)) as { name?: string | null } | null;
+    if (!c || (c.channel !== 'messenger' && c.channel !== 'instagram') || !ctx.server?.dellal) return none;
+    const now = ctx.now();
+    const last = c.profile_asked_at ? new Date(c.profile_asked_at).getTime() : 0;
+    const early = !c.customer_name && num(c.said) <= 3;
+    if (last && now - last < 86_400_000 && !early) return none;
+    await ctx.db.query(`UPDATE conversations SET profile_asked_at = $2 WHERE id = $1`, [i.id, new Date(now).toISOString()]);
+    const r = (await ctx.server.dellal('profile', { channel: c.channel, externalId: String(c.external_id) }, ctx).catch((e: any) => ({ error: String(e?.message ?? e) }))) as
+      | { name?: string | null; photo?: string | null; error?: string }
+      | null;
     const name = typeof r?.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 120) : null;
-    if (!name) return { name: null };
-    await ctx.db.query(`UPDATE conversations SET customer_name = $2 WHERE id = $1 AND customer_name IS NULL`, [i.id, name]);
+    const photo = typeof r?.photo === 'string' && /^https:\/\/[^\s"'<>]+$/.test(r.photo) && r.photo.length <= 2000 ? r.photo : null;
+    if (!name && !photo) return r?.error ? { ...none, error: String(r.error).slice(0, 300) } : none;
+    await ctx.db.query(`UPDATE conversations SET customer_name = COALESCE(customer_name, $2), customer_photo = COALESCE($3, customer_photo) WHERE id = $1`, [i.id, name, photo]);
     ctx.emit({ type: 'chat', data: { dellal: i.id } });
-    return { name };
+    return { name: c.customer_name ? null : name, photo };
   }),
   /** Server: someone opened the chat again from an ad or an m.me ?ref= link, without a message (Meta's referral). */
   'dellal.referral': proc(

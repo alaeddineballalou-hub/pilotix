@@ -220,19 +220,25 @@ async function igFollows(ctx: Ctx, a: { externalId: string }): Promise<{ follows
 const midOf = (r: any): string | null => (r?.message_id ? String(r.message_id).slice(0, 200) : null);
 
 /**
- * The customer's name, for a chat that started without one: a Messenger message brings only the person's number on
- * the Page (PSID). Messenger's user profile gives first_name and last_name (« Business Asset User Profile Access »);
- * Instagram's gives name, else the @username (the same permission as the messages). null: Meta gave none (the chat
- * goes on without a name).
+ * The customer's name and photo (the owner, 14 Dec 2026: « it ask for his photo picture as well »): a Messenger message
+ * brings only the person's number on the Page (PSID). Messenger's user profile gives first_name, last_name and
+ * profile_pic (« Business Asset User Profile Access »); Instagram's gives name, else the @username, and profile_pic (the
+ * same permission as the messages). Meta's photo links expire: the chat takes them again later (dellal.metaName).
+ * null: Meta gave none (the chat goes on without them), with Meta's reason in `error`.
  */
-async function chatProfile(ctx: Ctx, a: { channel: string; externalId: string }): Promise<{ name: string | null; error?: string }> {
+async function chatProfile(ctx: Ctx, a: { channel: string; externalId: string }): Promise<{ name: string | null; photo: string | null; error?: string }> {
   const id = enc(String(a.externalId ?? ''));
-  if (!id || (a.channel !== 'messenger' && a.channel !== 'instagram')) return { name: null };
+  if (!id || (a.channel !== 'messenger' && a.channel !== 'instagram')) return { name: null, photo: null };
   const nameOf = (r: any): string | null => {
     const parts = [r?.first_name, r?.last_name].filter((x) => typeof x === 'string' && x.trim()).map((x) => String(x).trim());
     const full = parts.join(' ') || (typeof r?.name === 'string' ? r.name.trim() : '');
     if (full) return full.slice(0, 120);
     return typeof r?.username === 'string' && r.username.trim() ? `@${r.username.trim()}`.slice(0, 120) : null;
+  };
+  // only an https address Meta gave (its CDN), never anything else in a page
+  const photoOf = (r: any): string | null => {
+    const p = typeof r?.profile_pic === 'string' ? r.profile_pic.trim() : '';
+    return /^https:\/\/[^\s"'<>]+$/.test(p) && p.length <= 2000 ? p : null;
   };
   let error = '';
   if (a.channel === 'instagram') {
@@ -241,8 +247,9 @@ async function chatProfile(ctx: Ctx, a: { channel: string; externalId: string })
       try {
         const s = await dellalSettings(ctx.db);
         const base = s.igLoginKind === 'unified' ? UNI_GRAPH : IG_GRAPH;
-        const n = nameOf(await postJson(`${base}/${id}?fields=name,username`, null, { Authorization: `Bearer ${ig}` }, 'Instagram', 'GET', 10_000));
-        if (n) return { name: n };
+        const r = await postJson(`${base}/${id}?fields=name,username,profile_pic`, null, { Authorization: `Bearer ${ig}` }, 'Instagram', 'GET', 10_000);
+        const n = nameOf(r);
+        if (n) return { name: n, photo: photoOf(r) };
       } catch (e: any) {
         error = String(e?.message ?? e);
       }
@@ -251,15 +258,17 @@ async function chatProfile(ctx: Ctx, a: { channel: string; externalId: string })
   const page = await dellalSecret(ctx.db, 'pageToken');
   if (page) {
     const who = a.channel === 'messenger' ? 'Messenger' : 'Instagram';
-    const fields = a.channel === 'messenger' ? 'first_name,last_name' : 'name,username';
+    const fields = a.channel === 'messenger' ? 'first_name,last_name,profile_pic' : 'name,username,profile_pic';
     try {
-      const n = nameOf(await postJson(`${GRAPH}/${id}?fields=${fields}&access_token=${enc(page)}`, null, {}, who, 'GET', 10_000));
-      if (n) return { name: n };
+      const r = await postJson(`${GRAPH}/${id}?fields=${fields}&access_token=${enc(page)}`, null, {}, who, 'GET', 10_000);
+      const n = nameOf(r);
+      const photo = photoOf(r);
+      if (n || photo) return { name: n, photo };
     } catch (e: any) {
       error = String(e?.message ?? e);
     }
   }
-  return error ? { name: null, error: error.slice(0, 300) } : { name: null };
+  return error ? { name: null, photo: null, error: error.slice(0, 300) } : { name: null, photo: null };
 }
 
 async function complete(ctx: Ctx, req: AiRequest): Promise<AiResponse> {
@@ -981,7 +990,7 @@ async function smsHooks(ctx: Ctx, a: { url: string }) {
  *  - 'photos' → { channel, externalId, accountId, photos }: the product photos Dellal picked, sent as JPEG
  *  - 'photoLinks' → { photos, side? }: « Envoyer des photos » (Confirmation), the reactivation link's photo (side 800):
  *    each photo's public JPEG copy (its link, or null)
- *  - 'profile' → { channel, externalId }: a Messenger or Instagram customer's name from Meta ({ name: null } if none)
+ *  - 'profile' → { channel, externalId }: a Messenger or Instagram customer's name and photo from Meta ({ name: null, photo: null } if none)
  */
 export async function runDellal(action: string, args: unknown, ctx: Ctx): Promise<unknown> {
   if (action === 'complete') return complete(ctx, args as AiRequest);

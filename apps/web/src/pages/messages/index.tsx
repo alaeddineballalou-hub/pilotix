@@ -37,11 +37,14 @@ export function ChannelBadge({ ch }: { ch: Channel }) {
   );
 }
 
-/** The customer's initials with the channel in the corner. */
-function Avatar({ name, ch, size = '' }: { name: string; ch: Channel; size?: '' | 'sm' | 'lg' }) {
+/** The customer's photo from Meta (Messenger, Instagram), else the initials, with the channel in the corner. */
+function Avatar({ name, ch, photo, size = '' }: { name: string; ch: Channel; photo?: string | null; size?: '' | 'sm' | 'lg' }) {
+  // Meta's photo links expire: a photo that does not load shows the initials (the next message takes a new one)
+  const [broken, setBroken] = useState<string | null>(null);
+  const pic = photo && photo !== broken ? photo : null;
   return (
     <span className={`ai-av ${size}`}>
-      <span aria-hidden="true">{initials(name)}</span>
+      {pic ? <img className="ai-av-pic" src={pic} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(pic)} /> : <span aria-hidden="true">{initials(name)}</span>}
       <ChannelBadge ch={ch} />
     </span>
   );
@@ -167,7 +170,7 @@ function ConvRow({ c, on, name, onClick }: { c: Conv; on: boolean; name: string;
   return (
     <div className={`ai-conv-row ${on ? 'on' : ''}`}>
       <button type="button" className={`ai-conv ${on ? 'on' : ''} ${c.unread > 0 ? 'unread' : ''}`} aria-current={on ? 'true' : undefined} onClick={onClick}>
-        <Avatar name={who} ch={c.channel} />
+        <Avatar name={who} ch={c.channel} photo={c.customerPhoto} />
         <span className="ai-conv-main">
           <span className="ai-conv-l1">
             <b>
@@ -251,7 +254,7 @@ function Thread({ id, name, off, info, onInfo, onBack }: { id: number; name: str
           <button type="button" className="ai-back" onClick={onBack} aria-label={t('messages.thread.back')} title={t('messages.thread.back')}>
             <Icon name="chevl" />
           </button>
-          <Avatar name={who} ch={c.channel} size="sm" />
+          <Avatar name={who} ch={c.channel} photo={c.customerPhoto} size="sm" />
           <span className="ai-th-who">
             <b>
               <bdi>{who}</bdi>
@@ -332,7 +335,7 @@ function Thread({ id, name, off, info, onInfo, onBack }: { id: number; name: str
           </button>
         </div>
         <div className="ai-side-id">
-          <Avatar name={who} ch={c.channel} size="lg" />
+          <Avatar name={who} ch={c.channel} photo={c.customerPhoto} size="lg" />
           <span>
             <b>
               <bdi>{who}</bdi>

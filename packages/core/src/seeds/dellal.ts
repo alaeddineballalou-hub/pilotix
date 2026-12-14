@@ -159,7 +159,14 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
   const hid = num(h[0].id);
   await db.query('INSERT INTO conv_messages (conversation_id, role, body, created_at) VALUES ($1, $2, $3, $4)', [hid, 'customer', 'Salam, la chaise haute grise mazal kayna ? Nsajjel liya wa7da', iso(asked)]);
   await db.query('INSERT INTO conv_messages (conversation_id, role, body, user_id, meta, created_at) VALUES ($1, $2, $3, $4, $5, $6)', [hid, 'staff', reply, users.suivi ?? null, JSON.stringify({ tag: 'HUMAN_AGENT' }), iso(answered)]);
+  // the customer's photo from Meta (owner, 14 Dec 2026): a drawn one here (a real chat has Meta's https link)
+  await db.query('UPDATE conversations SET customer_photo = $2 WHERE id = $1', [hid, DEMO_FACE]);
 }
+
+/** A drawn face for the demo chat's photo (never a real person's) */
+const DEMO_FACE = `data:image/svg+xml;utf8,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FDBA74"/><stop offset="1" stop-color="#F97316"/></linearGradient></defs><rect width="96" height="96" fill="url(#g)"/><circle cx="48" cy="38" r="17" fill="#FFF7ED"/><path d="M14 96c3-20 17-31 34-31s31 11 34 31z" fill="#FFF7ED"/><path d="M31 33c2-11 9-16 17-16s15 5 17 16c-5-5-10-7-17-7s-12 2-17 7z" fill="#7C2D12"/></svg>',
+)}`;
 
 /**
  * Photos (after the landing pages, whose drawn pictures it shows): a customer sends a screenshot of the stroller's ad,
