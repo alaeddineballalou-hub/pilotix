@@ -218,6 +218,11 @@ jobs:
       - name: The night exam's own test (each thing it guards, answered badly by a made-up copy, is red)
         if: steps.scope.outputs.run == 'true'
         run: node --experimental-strip-types scripts/security-night-test.mjs
+      # the real site's checks' own test (ledger P1-03e): GET only, no body / cookie / key, marked; a made-up site answering
+      # badly in each way is red. The checks themselves run once a night on pilotix.online (.github/workflows/security-real.yml)
+      - name: The real site's checks' own test (GET only; each thing they guard, answered badly by a made-up site, is red)
+        if: steps.scope.outputs.run == 'true'
+        run: node --experimental-strip-types scripts/security-real-test.mjs
 
   # every package or version package-lock.json gains since the base (the branch's base for a pull request, the previous
   # main for a push) checked on npm: exact name exists, version ≥ 7 days (security fixes waived), new package ≥ 30 days

@@ -141,7 +141,7 @@ export const EXAM_POINTS = {
     expected: `Strict-Transport-Security: ${EXAM_HEADERS['Strict-Transport-Security']}`,
     where: ['deploy/Caddyfile'],
     part: 'P1-03e',
-    built: false,
+    built: true,
   },
   'text-not-script': {
     subject: 'User text shown as text',
@@ -181,7 +181,7 @@ export const EXAM_POINTS = {
     expected: "present, with object-src 'none' and frame-ancestors 'none'",
     where: ['deploy/Caddyfile'],
     part: 'P1-03e',
-    built: false,
+    built: true,
   },
   'header-nosniff': {
     subject: 'Security header: X-Content-Type-Options',
@@ -189,7 +189,7 @@ export const EXAM_POINTS = {
     expected: EXAM_HEADERS['X-Content-Type-Options'],
     where: ['deploy/Caddyfile'],
     part: 'P1-03e',
-    built: false,
+    built: true,
   },
   'header-frame': {
     subject: 'Security header: X-Frame-Options',
@@ -197,7 +197,7 @@ export const EXAM_POINTS = {
     expected: EXAM_HEADERS['X-Frame-Options'],
     where: ['deploy/Caddyfile'],
     part: 'P1-03e',
-    built: false,
+    built: true,
   },
   'header-referrer': {
     subject: 'Security header: Referrer-Policy',
@@ -205,7 +205,7 @@ export const EXAM_POINTS = {
     expected: EXAM_HEADERS['Referrer-Policy'],
     where: ['deploy/Caddyfile'],
     part: 'P1-03e',
-    built: false,
+    built: true,
   },
   csrf: {
     subject: 'Forged forms (CSRF)',
@@ -269,7 +269,7 @@ export const EXAM_POINTS = {
     expected: 'not found',
     where: ['deploy/Caddyfile'],
     part: 'P1-03e',
-    built: false,
+    built: true,
   },
   'hidden-git': {
     subject: 'Exposed files: /.git/config',
@@ -277,7 +277,7 @@ export const EXAM_POINTS = {
     expected: 'not found',
     where: ['deploy/Caddyfile'],
     part: 'P1-03e',
-    built: false,
+    built: true,
   },
   'hidden-backup': {
     subject: 'Exposed files: /backup.sql',
@@ -285,7 +285,7 @@ export const EXAM_POINTS = {
     expected: 'not found',
     where: ['deploy/Caddyfile'],
     part: 'P1-03e',
-    built: false,
+    built: true,
   },
   'hidden-sourcemaps': {
     subject: 'Exposed files: source maps',
@@ -293,7 +293,7 @@ export const EXAM_POINTS = {
     expected: 'not found',
     where: ['apps/server/src/sourcemaps.ts', 'deploy/Caddyfile'],
     part: 'P1-03e',
-    built: false,
+    built: true,
   },
   'git-history': {
     subject: 'Git history',
@@ -364,6 +364,45 @@ export const EXAM_NIGHT_CHECKS = {
   'keys-server-only': {
     what: "The built web app (apps/web/dist) carries no key shape of secret-scan.ts › SECRET_SHAPES (built one-line files read in pieces).",
     points: ['keys-server-only'],
+  },
+} as const satisfies Record<string, { what: string; points: readonly ExamPointId[] }>;
+
+/**
+ * The real site's checks (ledger P1-03e, fix 4 of P1-03): once a night (workflow « Security exam (real site) »,
+ * `.github/workflows/security-real.yml`), `scripts/security-real.mjs` reads pilotix.online with plain GET requests only
+ * (never a login, never a form, never a cookie or a key, no body), each marked by `marker` and `userAgent`, at most
+ * `maxRequests` in all, only the paths below (and the app's own script files named by its page). Its own test
+ * (`scripts/security-real-test.mjs`) proves on a made-up site that it only reads.
+ */
+export const EXAM_REAL_SITE = {
+  base: 'https://pilotix.online',
+  marker: { name: 'X-Pilotix-Exam', value: 'night-read-only' },
+  userAgent: 'PilotixSecurityExam/1 (read-only GET, ledger P1-03e)',
+  maxRequests: 20,
+  /** pages of the app whose headers are read */
+  pages: ['/', '/orders', '/conditions'],
+  /** source maps that must never be served, besides the one of each script the app's page names */
+  maps: ['/assets/index.js.map', '/sw.js.map'],
+  /** how many of the page's own script files are read (each: the file, then its « .map ») */
+  scripts: 3,
+} as const;
+
+export const EXAM_REAL_CHECKS = {
+  https: {
+    what: 'http://pilotix.online/ answers a redirect to the same address in https:// (and the pages carry Strict-Transport-Security, read by « headers »).',
+    points: ['https'],
+  },
+  headers: {
+    what: "The app's pages (EXAM_REAL_SITE.pages) carry EXAM_HEADERS with their exact values and a Content-Security-Policy with EXAM_CSP_REQUIRED and no script source of EXAM_CSP_SCRIPT_REFUSED.",
+    points: ['https', 'header-csp', 'header-nosniff', 'header-frame', 'header-referrer'],
+  },
+  'hidden-files': {
+    what: "EXAM_HIDDEN_FILES answer « not found » or the app page itself (the same scripts as « / »): never the file, never anything else.",
+    points: ['hidden-env', 'hidden-git', 'hidden-backup'],
+  },
+  'hidden-sourcemaps': {
+    what: "No source map is served (EXAM_REAL_SITE.maps and the « .map » of each script the app's page names) and no script points browsers to one (no sourceMappingURL).",
+    points: ['hidden-sourcemaps'],
   },
 } as const satisfies Record<string, { what: string; points: readonly ExamPointId[] }>;
 

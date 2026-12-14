@@ -1,0 +1,42 @@
+# Security exam, the real site's checks (ledger P1-03e, fix 4 of P1-03; docs/security-exam.md). Once a night, a few
+# plain GET requests to pilotix.online (about 15, at most EXAM_REAL_SITE.maxRequests): the security headers of the app's
+# pages, plain HTTP sent to HTTPS, and /.env, /.git/config, /backup.sql and source maps answering « not found ». Never a
+# login, never a form, never a cookie or a key: scripts/security-real.mjs sends GET only, marked « X-Pilotix-Exam:
+# night-read-only » (its own test, scripts/security-real-test.mjs, proves it on a made-up site in Pilotix CI).
+# No install, no secret. Red: the run fails and its report (artifact « security-exam-real ») says which point.
+# Rollback: delete this file.
+name: Security exam (real site)
+
+on:
+  schedule:
+    - cron: '40 2 * * *' # 03:40 Algiers, after the night's deploy window and the night exam
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-real
+  cancel-in-progress: false
+
+jobs:
+  real-site:
+    name: Security exam (real site, GET only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The real site's checks (GET only, marked)
+        run: node --experimental-strip-types scripts/security-real.mjs --out security-exam-real.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-exam-real
+          path: security-exam-real.json
+          if-no-files-found: ignore
+          retention-days: 30

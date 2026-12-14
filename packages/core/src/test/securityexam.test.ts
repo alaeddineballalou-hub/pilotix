@@ -343,6 +343,6 @@ test('the exam has its 27 points, each with the files that hold it', () => {
     for (const f of p.where) assert.ok(existsSync(join(ROOT, f)), `${id}: ${f} does not exist`);
   }
   // the points marked built name a part already done
-  const done = new Set(['P1-02a', 'P1-02b', 'P1-02c', 'P1-03a', 'P1-03b', 'P1-03c', 'P1-03d', 'P1-03d2']);
+  const done = new Set(['P1-02a', 'P1-02b', 'P1-02c', 'P1-03a', 'P1-03b', 'P1-03c', 'P1-03d', 'P1-03d2', 'P1-03e']);
   for (const [id, p] of points) if (p.built) assert.ok(done.has(p.part), `${id}: built by ${p.part}, not done yet`);
 });

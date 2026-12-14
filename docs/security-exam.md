@@ -10,7 +10,7 @@ The 27 points of the checklist video as automatic checks, a plain system with no
 | P1-03c | 3 quick checks on each build (seconds; none for a docs-only change) | done |
 | P1-03d | The full exam once a night on a local test copy with synthetic data (scheduled workflow); reads Phase 1's own test results like a scoreboard instead of repeating them | done |
 | P1-03d2 | « Prices checked on the server »: a landing order sent with a forged price or total is saved at the server's price (split from P1-03d) | done |
-| P1-03e | About 20 read-only GET checks a night on pilotix.online (security headers; `/.env`, `/.git/config`, `/backup.sql`, source maps answer « not found »), marked by a header; never a login, never a form | todo |
+| P1-03e | About 20 read-only GET checks a night on pilotix.online (security headers; `/.env`, `/.git/config`, `/backup.sql`, source maps answer « not found »), marked by a header; never a login, never a form | done |
 | P1-03f | The score in Doctor (« N known checks passed — not a guarantee »); an alert (P0-07) only when a point stays red 2 nights in a row or turns red on the real site | todo |
 
 ## P1-03d2 — prices checked on the server
@@ -165,6 +165,44 @@ the lists in `security-exam.ts` change nothing else; « text-not-script » back 
 
 Rollback of P1-03d: delete `.github/workflows/security-night.yml` and the step « The night exam's own test » of
 `build.yml` (the script and the lists change nothing else; the points back to `built: false`).
+
+## P1-03e — the real site's checks
+
+- **Once a night** (workflow « Security exam (real site) », `.github/workflows/security-real.yml`, 03:40 Algiers, after
+  the night exam, and a manual run): `scripts/security-real.mjs` reads **pilotix.online** as anyone on the internet sees
+  it. What it expects lives in `packages/shared/src/security-exam.ts` (`EXAM_REAL_SITE`, `EXAM_REAL_CHECKS`, and the
+  night exam's `EXAM_HEADERS`, `EXAM_CSP_REQUIRED`, `EXAM_CSP_SCRIPT_REFUSED`, `EXAM_HIDDEN_FILES`).
+- **It only reads**: every request goes through one function (`readOnlyReader`): `GET`, no body, no cookie, no login,
+  no key, redirects never followed, only the site's own address (https and plain http), each marked
+  « X-Pilotix-Exam: night-read-only » with its own user agent, at most 20 requests (about 15 today). The workflow
+  installs nothing and has no secret (`contents: read` only).
+- **The checks** (4, for the points « https », the 4 security headers and the 4 « exposed files »):
+  - **https**: `http://pilotix.online/` answers a redirect to `https://pilotix.online/`;
+  - **headers**: `/`, `/orders` and `/conditions` carry `EXAM_HEADERS` with their exact values (Strict-Transport-Security
+    included) and a Content-Security-Policy with `EXAM_CSP_REQUIRED` and no refused script source (the night exam's
+    own check, `security-night.mjs › headerProblems`);
+  - **hidden-files**: `/.env`, `/.git/config`, `/backup.sql` answer « not found » or the app page itself (an HTML
+    answer naming the same scripts as « / »; the real Caddyfile answers an unknown address with it): nothing of the file;
+  - **hidden-sourcemaps**: `/assets/index.js.map`, `/sw.js.map` and the `.map` of the first 3 scripts the app's page
+    names answer « not found »; those scripts carry no `sourceMappingURL` (the maps stay on the server, S-15e2).
+- **The report**: artifact « security-exam-real » (`security-exam-real.json`, 30 days): each point `pass` / `fail` /
+  `unknown` (Cloudflare showed its robot check, or the site did not answer: nothing proven, never green). Any point
+  not green fails the run. P1-03f reads it next to the night exam's report (« turns red on the real site »).
+- **Its own test** (`scripts/security-real-test.mjs`, in the job « Security exam (quick checks) » of `build.yml`):
+  on made-up sites on the runner, never pilotix.online: every request received is a GET with no body, no cookie, no
+  login and the marker, never more than 20 (also when the page names 12 scripts); another address and one request too
+  many are refused before anything is sent; the script has one `fetch`, `GET` only, reads no setting; a site that
+  answers well is green; **a removed or changed header**, a loosened CSP, no redirect to HTTPS (or one elsewhere),
+  `/.env`, `/backup.sql` or `/.git/config` served, a source map served or pointed to each turn only their own check
+  red; Cloudflare's robot check and no answer are « unknown ».
+- Locally: `node --experimental-strip-types scripts/security-real-test.mjs` (made-up sites only). The checks themselves
+  run only in the workflow.
+- Known limits: Cloudflare sits in front of pilotix.online; if it shows its robot check to GitHub's machines every night,
+  the points stay « unknown » (the run is red and says so) — the owner's Cloudflare settings decide, not the code. The
+  backup door (`direct.pilotix.online`) is not read. The first real run is the first night after the push.
+
+Rollback of P1-03e: delete `.github/workflows/security-real.yml` and the step « The real site's checks' own test » of
+`build.yml` (the script and the lists change nothing else; the P1-03e points back to `built: false`).
 
 ## A key leaked
 
