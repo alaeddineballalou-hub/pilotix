@@ -451,3 +451,21 @@ The next run applies it.
   line stays word for word; the reviewer checks that no expected answer moved (recommended)  B) keep zod 3 for now:
   the upgrade waits
 - Answer:
+
+### D34 — How long the phone app stays logged in (P1-07c)
+- Status: open
+- Holds: P1-07c
+- Why it needs you: how long a login lasts is a choice between comfort for the agents and safety; only you can choose.
+- What was found (14 Dec 2026, `docs/security-quickwins.md` §1): a login in a browser lasts 12 h; in the phone app it
+  lasts 30 days. The server decides « phone » only from the word `PilotixApp` in the browser's name (User-Agent), which
+  anyone can type, so a browser can ask for 30 days too. And a phone login never ends for being unused: a phone left in
+  a drawer (or a copied login) still works until the 30 days end, unless the person presses « Se déconnecter » or
+  changes the password.
+- In simple words: today an agent logs in on the phone once and stays in for 30 days, even if they stop using it. If
+  someone copies that login, it works for up to 30 days. With A, the agents notice nothing (each day they use the app
+  the 30 days start again), but a phone not opened for 7 days must log in again, and a computer can no longer get
+  30 days by pretending to be the phone. With B, nothing changes. With C, everyone logs in again every 12 hours, the
+  phone too.
+- Options: A) phone: 30 days that start again at each use, logged out after 7 days unused; only a real phone-app login
+  gets it (recommended)  B) keep it as today  C) the phone like a browser: 12 h
+- Answer:
