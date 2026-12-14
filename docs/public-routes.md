@@ -21,7 +21,6 @@ What lets a request through, since no login does (each door's own key is in its 
 
 ## Gaps found
 
-- `POST /api/auth/signup/code` (`api.ts POST signupCode`): each code is a paid WhatsApp message to a number anyone types: many numbers from many addresses (a /64 each) send many paid messages (« SMS pumping »). Add a platform-wide cap of codes per hour, shown in Doctor, with a test.
 - `POST /api/mcp/upload/:ticket` (`mcp.ts POST photo`): the photo count per address (and `message`'s calls per link) live in one server copy's memory: a restart clears them and two copies count apart. Move them to `ratelimit.ts › overRate` (Redis, as S-04a), with a test.
 
 ## Limits
@@ -49,7 +48,7 @@ Counted per address = per IPv6 /64 block (`net.ts › ipNet`). Three kinds:
 | `GET /api/domain/r/:code` | `api.ts` `domainReorderPage` | The short link's page on the shop's own domain (as `r/:code`). | the short link's 10-letter code (59 bits) (medium) | page | 100 failures (wrong or used codes) / 15 min per address, then 429 and a Doctor line (P1-04a) | — |
 | `POST /api/domain/r/:code` | `api.ts` `domainReorder` | The short link's button on the shop's own domain (as `r/:code`). | the short link's 10-letter code (59 bits) (medium) | page | 100 failures (wrong or used codes) / 15 min per address, then 429 and a Doctor line (P1-04a) | — |
 | `GET /api/health` | `api.ts` `health` | Reads `SELECT 1` on the platform database. | none: open to anyone (open) | — | none of its own | — |
-| `POST /api/auth/phone` | `api.ts` `phone` | « Vérifiez votre numéro »: saves the account's phone, or sends / checks a WhatsApp code. | the login's picker ticket (signed, 15 min) + the WhatsApp code (6 digits) (medium) | — | 20 calls (codes asked) and 20 failures (wrong codes) / 15 min per address; per account 1 code a minute, 5 an hour, 5 tries each | `checkLogin` `failedLogin` |
+| `POST /api/auth/phone` | `api.ts` `phone` | « Vérifiez votre numéro »: saves the account's phone, or sends / checks a WhatsApp code. | the login's picker ticket (signed, 15 min) + the WhatsApp code (6 digits) (medium) | — | 20 calls (codes asked) and 20 failures (wrong codes) / 15 min per address; per account 1 code a minute, 5 an hour, 5 tries each; 60 codes an hour on the whole platform (`PHONE_CODE.platformPerHour`, with the sign-up form) | `checkLogin` `failedLogin` |
 | `POST /api/auth/login` | `api.ts` `login` | Checks the password, then the picker or a shop token. | e-mail + password (a person types it) (medium) | — | 10 tries / 15 min per address, 5 per e-mail and address, a count per account; robot check (Turnstile) after failures | `checkLogin` `failedLogin` `robotGate` |
 | `POST /api/auth/social` | `api.ts` `social` | Google login: makes or reads the account, then the picker or a shop token. | Google's signed identity token (strong) | — | 20 failures / 15 min per address | `checkLogin` `failedLogin` |
 | `POST /api/auth/pick` | `api.ts` `pick` | Enters the chosen shop: a shop token. | the picker ticket (signed, 15 min, token version) (strong) | — | none of its own | — |
@@ -71,7 +70,7 @@ Counted per address = per IPv6 /64 block (`net.ts › ipNet`). Three kinds:
 | `GET /api/auth/store-name` | `api.ts` `storeName` | Reads whether a shop name is free. | none: open to anyone (open) | — | 300 calls / 15 min per address | `checkLogin` `failedLogin` |
 | `POST /api/auth/signup` | `api.ts` `signup` | E-mails the sign-up link (nothing is made before it is opened). | none: open to anyone (open) | — | 10 calls / 15 min per address, 3 an hour per e-mail | `checkLogin` `failedLogin` |
 | `POST /api/auth/phone-check` | `api.ts` `phoneCheck` | Reads whether a phone is valid and free. | open (the picker ticket, when sent, lets the person's own number pass) (open) | — | 60 calls / 15 min per address, 30 per account | `checkLogin` `failedLogin` |
-| `POST /api/auth/signup/code` | `api.ts` `signupCode` | Sends a WhatsApp code to the number typed in the sign-up form. | none: open to anyone (open) | — | 10 calls / 15 min per address; 1 a minute and 5 an hour per number | `checkLogin` `failedLogin` |
+| `POST /api/auth/signup/code` | `api.ts` `signupCode` | Sends a WhatsApp code to the number typed in the sign-up form. | none: open to anyone (open) | — | 10 calls / 15 min per address; 1 a minute and 5 an hour per number; 60 codes an hour on the whole platform (`PHONE_CODE.platformPerHour`, with « Votre numéro »; a Doctor line when reached) | `checkLogin` `failedLogin` |
 | `POST /api/auth/signup/confirm` | `api.ts` `signupConfirm` | Makes the account (and its shop) from the sign-up link, then the picker or a shop token. | the sign-up link's token (server-made, once) (strong) | — | 10 failures / 15 min per address | `checkLogin` `failedLogin` |
 | `POST /api/auth/add-store/ticket` | `api.ts` `addStoreTicket` | Makes a new shop (or agency / marketer space) for the account. | the picker ticket (signed, 15 min) (strong) | — | the account's shop limit (`accountStoreLimit`), sign-up open | — |
 | `GET /api/legal` | `api.ts` `legal` | Reads the legal text and the company's details. | none: open to anyone (open) | page | none of its own | — |

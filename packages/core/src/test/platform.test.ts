@@ -41,11 +41,14 @@ import {
   checkPhoneCode,
   confirmSignup,
   deleteStoreByOwner,
+  dropPhoneCode,
   membershipsOf,
   newPhoneCode,
   newSignupCode,
   passwordFromLink,
   PHONE_CODE,
+  PHONE_CODES_FULL,
+  phoneCodesLastHour,
   phoneProblem,
   phoneStep,
   propagateProfilePassword,
@@ -963,6 +966,34 @@ test('phone of every account: required, one number = one account, proven once by
   assert.deepEqual(await phoneStep(t, agent, true), { current: '0550998877', otp: true });
   assert.equal(await phoneStep(t, agent, false), null);
   assert.equal((await accountByEmail(t, 'agent-tel@x.dz'))!.phone, '0550998877');
+});
+
+test('P1-04d: WhatsApp codes capped for the whole platform per hour (sign-up form and « Votre numéro » together)', async () => {
+  const { t } = await server();
+  const cap = PHONE_CODE.platformPerHour;
+  // far above real sign-ups (a few a day, a few codes each), and a real cap
+  assert.ok(cap >= 30 && cap <= 500, `cap ${cap}`);
+  const now = Date.now();
+  const num = (i: number) => `0550${String(100000 + i).slice(-6)}`;
+  // a code that could not be sent is deleted: it does not count
+  const failed = await newSignupCode(t, num(999), now);
+  await dropPhoneCode(t, failed.id);
+  assert.equal(await phoneCodesLastHour(t, now), 0);
+  // codes for many numbers (each under its own number's limits), the last ones from an account's « Votre numéro »
+  for (let i = 0; i < cap - 1; i++) await newSignupCode(t, num(i), now + i);
+  const owner = (await accountByEmail(t, OWNER.email))!;
+  await newPhoneCode(t, owner, '0770 99 88 77', now + cap);
+  assert.equal(await phoneCodesLastHour(t, now + cap), cap);
+  // full: neither door makes a code, for a new number or an account, and nothing is saved
+  await assert.rejects(newSignupCode(t, num(cap + 5), now + cap + 1), (e: any) => e.message === PHONE_CODES_FULL);
+  await assert.rejects(newPhoneCode(t, owner, '0770 99 88 66', now + 120_000), (e: any) => e.message === PHONE_CODES_FULL);
+  assert.equal(await phoneCodesLastHour(t, now + cap + 2), cap);
+  // the per-number limits still answer first (a person learns why, as before)
+  await assert.rejects(newSignupCode(t, num(0), now + 30_000), /Attendez/);
+  // an hour after the first codes, room again
+  const later = now + 3_600_000 + cap + 1;
+  const ok = await newSignupCode(t, num(cap + 5), later);
+  assert.match(ok.code, /^\d{6}$/);
 });
 
 test('sign-up with the WhatsApp code on: the number is proven in the form, before the account exists', async () => {

@@ -7,16 +7,36 @@
 //     asking); code on, the number and its code.
 //   - An account that has its number: never asked anything.
 // The codes are kept hashed, live 10 minutes, allow 5 tries; one code a minute and 5 an hour per account.
+// Every code is a paid WhatsApp message: the whole platform sends at most PHONE_CODE.platformPerHour an hour (P1-04d).
 import { ACCOUNT_LIMITS, normalizeAccountPhone } from '@pilotix/shared';
 import { bad } from '../rpc';
 import { Account, accountById, NO_ACCOUNT, schemasOf, sha256Hex } from './accounts';
 import type { Tenancy } from './tenancy';
 
-export const PHONE_CODE = { ttlMs: 10 * 60_000, tries: 5, perHour: 5, gapMs: 60_000 };
+/**
+ * `platformPerHour` (P1-04d): every code of the platform in the last hour (the sign-up form and « Votre numéro »
+ * together), against paid-message pumping (many numbers typed from many addresses, each under its own limits). Real
+ * sign-ups are a few a day, a few codes each: far below. Counted in the database (every server copy, kept across an
+ * update); a code that could not be sent is deleted (`dropPhoneCode`), so it does not count.
+ */
+export const PHONE_CODE = { ttlMs: 10 * 60_000, tries: 5, perHour: 5, gapMs: 60_000, platformPerHour: 60 };
+
+/** What a person sees when the platform's hour is full (the server also writes a Doctor line). */
+export const PHONE_CODES_FULL = 'Trop de codes WhatsApp envoyés en ce moment. Réessayez dans quelques minutes.';
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const BAD_PHONE = 'Numéro invalide : un mobile algérien (05, 06 ou 07) ou un numéro étranger avec son + (ex. +33 6…)';
 const TAKEN = 'Ce numéro est déjà utilisé par un autre compte';
+
+/** The codes the whole platform made in the hour before `now` (both kinds, used or not). */
+export async function phoneCodesLastHour(t: Tenancy, now = Date.now()): Promise<number> {
+  return Number((await t.platform.query('SELECT count(*)::int AS n FROM platform.phone_codes WHERE created_at > $1::timestamptz', [iso(now - 3_600_000)]))[0]?.n ?? 0);
+}
+
+/** Refuses a new code when the platform already made `PHONE_CODE.platformPerHour` in the last hour. */
+async function platformRoom(t: Tenancy, now: number): Promise<void> {
+  if ((await phoneCodesLastHour(t, now)) >= PHONE_CODE.platformPerHour) throw bad(PHONE_CODES_FULL);
+}
 
 /** A number written by a person → the account's form of it (or the error to show). */
 export function accountPhoneOrBad(raw: unknown): string {
@@ -112,6 +132,7 @@ export async function newPhoneCode(t: Tenancy, acc: Account, raw: string, now = 
   if (since < PHONE_CODE.gapMs) throw bad(`Attendez ${Math.ceil((PHONE_CODE.gapMs - since) / 1000)} secondes avant de demander un nouveau code`);
   const hour = Number((await t.platform.query('SELECT count(*)::int AS n FROM platform.phone_codes WHERE account_id = $1 AND created_at > $2::timestamptz', [acc.id, iso(now - 3_600_000)]))[0]?.n ?? 0);
   if (hour >= PHONE_CODE.perHour) throw bad('Trop de codes demandés. Réessayez dans une heure.');
+  await platformRoom(t, now);
   const code = sixDigits();
   await t.platform.query('UPDATE platform.phone_codes SET used_at = $2::timestamptz WHERE account_id = $1 AND used_at IS NULL', [acc.id, iso(now)]);
   const r = await t.platform.query(
@@ -160,6 +181,7 @@ export async function newSignupCode(t: Tenancy, raw: string, now = Date.now()): 
   if (since < PHONE_CODE.gapMs) throw bad(`Attendez ${Math.ceil((PHONE_CODE.gapMs - since) / 1000)} secondes avant de demander un nouveau code`);
   const hour = Number((await t.platform.query('SELECT count(*)::int AS n FROM platform.phone_codes WHERE phone = $1 AND account_id IS NULL AND created_at > $2::timestamptz', [phone, iso(now - 3_600_000)]))[0]?.n ?? 0);
   if (hour >= PHONE_CODE.perHour) throw bad('Trop de codes demandés pour ce numéro. Réessayez dans une heure.');
+  await platformRoom(t, now);
   const code = sixDigits();
   await t.platform.query('UPDATE platform.phone_codes SET used_at = $2::timestamptz WHERE phone = $1 AND account_id IS NULL AND used_at IS NULL', [phone, iso(now)]);
   const r = await t.platform.query(

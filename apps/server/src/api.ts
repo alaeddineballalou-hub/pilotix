@@ -459,8 +459,18 @@ function reorderTryAllowed(key: string): boolean {
     return false;
   }
 }
+/**
+ * P1-04d: the whole platform made `core.PHONE_CODE.platformPerHour` WhatsApp codes in the last hour (sign-up form and
+ * « Votre numéro » together): the person sees `core.PHONE_CODES_FULL`, and the Doctor shows it (no number, no address).
+ */
+function codesFullToDoctor(e: unknown): never {
+  if (e instanceof core.AppError && e.message === core.PHONE_CODES_FULL) {
+    doctorState.record('error', 'Codes WhatsApp', `${core.PHONE_CODE.platformPerHour} codes WhatsApp envoyés en une heure sur toute la plateforme : les nouveaux codes (inscription, « Votre numéro ») sont refusés jusqu’à ce que l’heure passe`);
+  }
+  throw e;
+}
 /** The X-Seller header of an agency's space: a store's id, or « all » (anything else: none). */
-const sellerOf = (v: unknown): number | 'all' | undefined => {
+const sellerOf =(v: unknown): number | 'all' | undefined => {
   const s = String(Array.isArray(v) ? v[0] : (v ?? '')).trim();
   if (s === 'all') return 'all';
   return /^[1-9]\d{0,9}$/.test(s) ? Number(s) : undefined;
@@ -665,7 +675,7 @@ class ApiController {
   /**
    * « Vérifiez votre numéro »: code off → the number is saved and the person goes on. Code on → without `code`, a code
    * is sent by WhatsApp; with it, the number is proven and the person goes on. 20 codes and 20 wrong codes per 15
-   * minutes per address (and per account: 1 a minute, 5 an hour, 5 tries each).
+   * minutes per address (and per account: 1 a minute, 5 an hour, 5 tries each); the platform's hourly cap of codes (P1-04d).
    */
   @Public()
   @Post('auth/phone')
@@ -681,7 +691,7 @@ class ApiController {
       const ipKey = `otp:${ipOf(req)}`;
       checkLogin(ipKey, 20);
       failedLogin(ipKey);
-      const c = await core.newPhoneCode(this.core.t, acc, b.data.phone);
+      const c = await core.newPhoneCode(this.core.t, acc, b.data.phone).catch(codesFullToDoctor);
       try {
         await sendOtp(this.core, c.phone, c.code);
       } catch (e) {
@@ -1284,7 +1294,8 @@ class ApiController {
 
   /**
    * « Recevoir le code » in the sign-up form: a WhatsApp code to the number typed (nobody's yet), proven before the
-   * account exists. 10 per 15 minutes per address; 1 a minute and 5 an hour per number.
+   * account exists. 10 per 15 minutes per address; 1 a minute and 5 an hour per number; the platform's hourly cap of
+   * codes (P1-04d, `core.PHONE_CODE.platformPerHour`), shown in the Doctor when reached.
    */
   @Public()
   @Post('auth/signup/code')
@@ -1293,7 +1304,7 @@ class ApiController {
     checkLogin(ipKey, 10);
     failedLogin(ipKey);
     if (!(await otpOn(this.core))) throw new core.AppError('bad_request', 'Pas de code à recevoir : continuez');
-    const c = await core.newSignupCode(this.core.t, String(body?.phone ?? '').slice(0, ACCOUNT_LIMITS.phoneMax));
+    const c = await core.newSignupCode(this.core.t, String(body?.phone ?? '').slice(0, ACCOUNT_LIMITS.phoneMax)).catch(codesFullToDoctor);
     try {
       await sendOtp(this.core, c.phone, c.code);
     } catch (e) {
