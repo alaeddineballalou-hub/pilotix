@@ -15,6 +15,7 @@ moving rules to one place, not changing them. Scan stays on everywhere.
 
 | ID | Task | Needs | Decisions | Risk | Status | Commit / evidence |
 |---|---|---|---|---|---|---|
+| CI-01 | **Pilotix CI red on `main` since 14 Dec 2026 05:22 UTC** (found by the P1-07f run, 15 Dec): job « Server (PostgreSQL 16 + end-to-end test) », step « End-to-end test of the two Doctors (server health + Pilotix Doctor of a shop) » fails on every main commit from e9f5a90f4 (R-01: password notices, dead link page) on; last green 6ae881dc0. No deploy can go out while it is red. Read the job log, reproduce on local staging, fix (or revert the cause), CI green. | — | — | high | todo | |
 | C-01 | Duplication + unused-code register → `docs/duplication.md`: every business rule defined in more than one place (order statuses, transitions, permissions, feature flags, fees, API shapes, wilaya maps…) with all file:line locations; unused files/exports found with Knip (dev-only tool) and checked for dynamic imports, workers, config, extensions, mobile before listing as unused. | P0-01 | — | normal | done | 67036b2f · `docs/duplication.md` · checks green (1456 pass, 1 skipped), reviewed by Sonnet (approved, fixes applied) |
 | P0-02 | (moved up) Baseline — see Phase 0. | P0-01 | — | normal | done | a5b3a058 · see Phase 0 row |
 | P0-08 | (moved up) CI order journey test — see Phase 0. Safety net before C-02…C-06. | P0-02 | — | high | done | d15b1816 · see Phase 0 row |
