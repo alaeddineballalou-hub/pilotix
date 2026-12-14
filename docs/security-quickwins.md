@@ -1,0 +1,96 @@
+# Security quick wins — inventory
+
+> Ledger P1-07b (14 Dec 2026), ROADMAP Phase 1 item 5. `packages/core/src/test/securityquickwins.test.ts` checks that
+> each number and file on this page is still what the code says, and that a new kind of token or a new body limit is
+> not added without a line here. Nothing on this page changed the code: each gap found is its own ledger row (below).
+
+Four parts: how long a login lasts, how a webhook proves who sent it, what an upload may be, and the limits of the public
+order form and landing pages. The CI-only `JWT_SECRET` / `DATA_KEY` were P1-07a (`config.ts › CI_ONLY_SECRETS`).
+
+## 1. How long a login lasts
+
+Every token is a signed JWT (`@nestjs/jwt`). A shop's tokens are signed with `JWT_SECRET`; the platform's staff, the
+store picker and the backup door use their own secrets derived from it (`staffSecret`, `pickSecret`, `doorSecret`), so
+one kind is never accepted as another.
+
+| Token | Lives | Where it is made | How it ends early |
+|---|---|---|---|
+| A shop session, in a browser | `12h` (`JWT_EXPIRES`, default `'12h'`) | `apps/server/src/config.ts › jwtExpires`, `api.ts › signShop` | « Se déconnecter » (its `jti` revoked, `platform.revoked_tokens`); a new password (`token_version`); account disabled; shop archived / deleted |
+| A shop session, in the phone app | `30d` | `api.ts › signShop` (User-Agent contains `PilotixApp`) | the same as above |
+| The store picker's ticket | `15m` | `api.ts › pickTicket` (`pickSecret`) | a new password (`atv`) |
+| The backup door's ticket (pilotix.online ↔ direct) | `2m` (`DOOR_TICKET_LIFE`), opens once | `api.ts › doorTicket` (`doorSecret`) | used once (revoked); the session it came from ends |
+| A platform staff session | `12h` | `platform.ts › sign` (`staffSecret`) | a new password (`tv`) |
+| The staff's second-step ticket (code app or WhatsApp code) | `10m` | `platform.ts` (`staff-totp`, `staff-code`) | — |
+| The staff's « remember this device » | `30d` | `platform.ts` (`device`) | a new password (`tv`) |
+| An AI assistant's access key (MCP) | `3600` s (`ACCESS_SECONDS`) | `packages/core/src/mcp-server.ts` | the link cut in Pilotix; the person's new password |
+| An AI assistant's « Autoriser » code | `300` s (`CODE_SECONDS`), once | `mcp-server.ts` | — |
+| An AI assistant's link left unused | `90` days (`IDLE_DAYS`) | `mcp-server.ts` | cut in « Assistants IA » |
+| A password reset link | `30` minutes (`RESET_MINUTES`), once | `packages/core/src/passwordReset.ts` | a newer link; used |
+| A WhatsApp phone code | `10 * 60_000` ms (`PHONE_CODE.ttlMs`), 5 tries | `packages/core/src/platform/phone.ts` | — |
+
+Every check that reads a shop token (`api.ts › AuthGuard`, `live.ts › handleConnection`) refuses a revoked `jti`, a
+token of an older `token_version`, a disabled account and a closed shop; the live connection checks the same again
+while it is open (`live.ts › stillOk`). The web app keeps its token in the browser's `localStorage` (`px.token`,
+`apps/web/src/lib/store.ts`); the app's own Content-Security-Policy (`deploy/Caddyfile`) runs only Pilotix's scripts.
+
+## 2. How a webhook proves who sent it
+
+| Door | Proof | Where |
+|---|---|---|
+| `POST /api/hooks/meta` (a shop's own Meta app) | Meta's signature `x-hub-signature-256` over the raw body, HMAC-SHA256 with the shop's Meta app secret, constant time; no secret set → nothing taken | `api.ts › metaSigned`, `metaHook`; `main.ts` `rawBody: true` |
+| `POST /api/hooks/meta-app` (Pilotix's own Meta app) | the same signature with Pilotix's Meta app secret, or Instagram's; a bad one is counted (`noteBadSignature`) | `api.ts › metaAppHook` |
+| `POST /api/hooks/meta-deletion` | Meta's `signed_request` (HMAC-SHA256 with the app secret) | `packages/core/src/social-server.ts › parseSignedRequest` |
+| `GET /api/hooks/meta`, `/api/hooks/meta-app` (Meta's check) | the verify token | `api.ts` |
+| `POST /api/hooks/orders/:channel`, `/courier/:companyId`, `/sms`, `/tiktok`, `/cron` | a key (address `?key=` or a header), constant time; no signature from the sender | [webhook-keys.md](webhook-keys.md) |
+
+## 3. What an upload may be
+
+**Size.** Every request body is 5 MB at most (`main.ts`, Fastify `bodyLimit`), less on some doors, and a JSON body with
+too many items is refused before it is checked (`core.inputTooBig`, 413):
+
+| Door | Most |
+|---|---|
+| everything else (the app's own actions, pictures sent as `data:` links, imports) | `5 * 1024 * 1024` |
+| `/api/auth/…`, `/api/platform/auth/…` | `64 * 1024` |
+| `/api/mcp/upload/…` (a photo an assistant sends) | `16 * 1024 * 1024` |
+| `/api/mcp…` | `256 * 1024` |
+| `/api/lp/…` (landing pages' doors) | `64 * 1024` |
+| `/api/hooks/…` | `1024 * 1024` |
+| `/api/cm/video/…` (a planned post's video, in pieces of 8 MB, each the size announced) | `9 * 1024 * 1024` |
+
+**Type.** Pictures come as `data:image/…;base64,…` links:
+
+| Picture | Types taken | Bytes checked? | Where |
+|---|---|---|---|
+| The shop's logo | PNG, JPEG, WebP, `LOGO_MAX` 160,000 characters (SVG only from the demo seed) | no (the declared type) | `packages/core/src/modules/boutiques.ts › setShopLogo` |
+| Message AI agent's photos | JPEG, PNG, GIF, WebP | yes, by the first bytes (`mimeOf`) | `packages/core/src/modules/dellalphotos.ts › fromDataUrl` |
+| Products › Photos (HD) | JPEG, PNG, WebP | yes, by the first bytes (`photoKind`) | `packages/core/src/photo-prepare.ts` |
+| A product's photo on its landing pages | PNG, JPEG, WebP, GIF | no (the declared type) | `packages/core/src/modules/landing.ts › productPhotoFile` |
+
+Every picture is sent back with an `image/…` type and `X-Content-Type-Options: nosniff` (`deploy/Caddyfile`, every
+answer of the site), so a browser never runs a « picture » that is something else.
+
+## 4. Public order form and landing pages: rate limits
+
+Done by S-04 (ledger S-04a…S-04f): the numbers live in one place, `packages/shared/src/rate-limits.ts`, counted in Redis.
+
+| What | Limit | Where |
+|---|---|---|
+| The landing pages' 7 doors (order, book, code, optin, lead, seen, ack), per address | `LANDING_RATE_LIMITS` | `packages/shared/src/rate-limits.ts` |
+| The order form per phone (silent « merci », nothing saved: D30) | `LANDING_PHONE_RATE_LIMITS` | the same |
+| Public pages, pictures, webhooks per key | `DOOR_RATE_LIMITS` | the same |
+| The app's actions per person and shop | `USER_RATE_LIMITS` | the same |
+| Logins, sign-up, phone codes, password resets per address | `apps/server/src/limits.ts` (memory + Redis) | — |
+| Cloudflare's rule in front (order / code / optin / book, 30 per 10 s per address) | D31 (closed) | Cloudflare |
+
+Each of the 86 public doors and its limit: [public-routes.md](public-routes.md).
+
+## Gaps found
+
+Each is its own ledger row and change, with a test:
+
+| Row | Gap | Why it matters |
+|---|---|---|
+| P1-07c | The phone app's 30-day session is chosen by the User-Agent alone (`/\bPilotixApp\b/`): a browser that sends that word gets 30 days instead of 12 h; and a phone session never ends for being unused. | A stolen token lasts up to 30 days unless the person logs out or changes the password. How long the phone stays logged in is the owner's choice: decision first. |
+| P1-07d | The shop's logo and a product's landing photo keep the type they were sent as; their first bytes are not checked (the Message AI agent's photos and Products › Photos are). | Harmless in browsers today (`image/…` + `nosniff`), but one rule for every picture (`photo-prepare.ts › photoKind`) removes the difference. |
+| P1-07e | The courier, SMS and TikTok webhooks prove the sender with a key only. Where a company signs its calls (to be checked company by company), the signature is not read. | A key leaks with an address (see webhook-keys.md); a signature does not. Check first which senders sign; a row per sender that does. |
