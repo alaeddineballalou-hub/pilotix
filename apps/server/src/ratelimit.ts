@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import IORedis from 'ioredis';
 import * as core from '@pilotix/core';
-import { DOOR_RATE_LIMITS, LANDING_PHONE_RATE_LIMITS, LANDING_RATE_LIMITS, USER_RATE_LIMITS, type DoorRateKind, type LandingRateKind, type RateLimit } from '@pilotix/shared';
+import { DOOR_RATE_LIMITS, doorRateKind, LANDING_PHONE_RATE_LIMITS, LANDING_RATE_LIMITS, USER_RATE_LIMITS, type DoorRateKind, type LandingRateKind, type RateLimit } from '@pilotix/shared';
 
 export const RATE_KEY_PREFIX = 'pilotix:rl:';
 /** the longest a request waits for Redis before it is counted in memory */
@@ -114,18 +114,6 @@ export function overLandingPhone(shopId: number | string, phone: unknown): Promi
 }
 
 // ---------------------------------------------------------------- public pages, pictures, webhooks (S-04c)
-const SHOP = '^/api/(?:s/[^/]+/)?';
-const PICTURE = new RegExp(`${SHOP}lp/(?:hd|pp|icon|img|vid|spyvid|pic|dp|ph)/`);
-const WEBHOOK = new RegExp(`${SHOP}hooks/`);
-const PAGES = [
-  new RegExp(`${SHOP}lp/(?!preview-host/?$)[^/]+/?$`), // a landing page (lp/:slug)
-  new RegExp(`${SHOP}lp/geo/`), // its communes list
-  /^\/api\/s\/[^/]+\/[^/]+\/?$/, // a shop's site page (s/:store/:slug) and its llms.txt
-  /^\/api\/domain(?:\/|$)/, // a shop's own domain: its pages and short links
-  new RegExp(`${SHOP}(?:r|reorder)/`), // a message's short link, the « commander à nouveau » page
-  /^\/api\/(?:legal|app|pro)(?:\/|$)/, // the legal page, the app's download page, the agency pages
-];
-
 /**
  * Which counted door a request goes through (S-04c), or null: not one of these doors (the app's own actions, logins,
  * the landing pages' forms of S-04a…, an address no route answers).
@@ -141,15 +129,16 @@ export function doorOf(route: string | undefined, params: Record<string, unknown
   const path = String(route || '');
   if (!path.startsWith('/api/')) return null;
   const who = core.ipNet(ip) || 'unknown';
-  if (WEBHOOK.test(path)) {
+  const kind = doorRateKind(path);
+  if (kind === 'webhook') {
     const p = Object.entries(params ?? {})
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([k, v]) => `${k}=${String(v).toLowerCase()}`)
       .join('&');
     return { kind: 'webhook', keys: [['webhookSender', who], ['webhook', `${String(host || '').toLowerCase()}${path}?${p}|${who}`]] };
   }
-  if (PICTURE.test(path)) return { kind: 'picture', keys: [['picture', who]] };
-  if (PAGES.some((re) => re.test(path))) return { kind: 'page', keys: [['page', who]] };
+  if (kind === 'picture') return { kind: 'picture', keys: [['picture', who]] };
+  if (kind === 'page') return { kind: 'page', keys: [['page', who]] };
   return null;
 }
 

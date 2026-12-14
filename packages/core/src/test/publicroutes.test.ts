@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { doorKey, PUBLIC_DOORS, PUBLIC_FILES, publicRoutesMarkdown, scanAllDoors, scanPublicDoors } from '../publicroutes';
+import { doorRateKind } from '@pilotix/shared';
+import { doorKey, looseMarks, PUBLIC_DOORS, PUBLIC_FILES, publicRoutesMarkdown, scanAllDoors, scanPublicDoors } from '../publicroutes';
 
 // dist/test → repo root
 const ROOT = join(__dirname, '..', '..', '..', '..');
@@ -37,7 +38,7 @@ test('every @Public() door has its description, and every description its door',
   }
   // a handler that counts requests itself cannot be described as having no limit
   for (const door of doors)
-    if (door.limits.length) assert.notEqual(PUBLIC_DOORS[doorKey(door)].limit, 'none', `${doorKey(door)} calls ${door.limits.join(', ')}: its « Limit » says none`);
+    if (door.limits.length) assert.ok(!/^\s*(none|no limit|—|-|\?)/i.test(PUBLIC_DOORS[doorKey(door)].limit) && /\d|LANDING_\w*RATE_LIMITS/.test(PUBLIC_DOORS[doorKey(door)].limit), `${doorKey(door)} calls ${door.limits.join(', ')}: its « Limit » says none`);
 });
 
 test('the scan finds every @Public() of the server files, each with its route', () => {
@@ -45,6 +46,8 @@ test('the scan finds every @Public() of the server files, each with its route', 
     const text = read(file);
     const marks = text.split(/\r?\n/).filter((l) => /^\s*@Public\(\)\s*$/.test(l)).length;
     assert.ok(marks > 0, file);
+    // written any other way (`@Public( )`, on the route's line, on the class, its metadata by hand): the scan would miss it
+    assert.equal(looseMarks(text), marks, `${file}: a @Public written in another shape: write it alone on its line, as \`@Public()\``);
     // one door per route decorator: a @Public() with two decorators (none today) would count twice
     const doors = scanPublicDoors(file, text, prefix);
     assert.equal(new Set(doors.map((d) => `${d.handler}`)).size, marks, `${file}: one handler per @Public()`);
@@ -54,9 +57,9 @@ test('the scan finds every @Public() of the server files, each with its route', 
   const { readdirSync } = require('node:fs') as typeof import('node:fs');
   const dir = join(ROOT, 'apps', 'server', 'src');
   const listed = PUBLIC_FILES.map((f) => f.file.replace(/^apps\/server\/src\//, ''));
-  for (const f of readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
+  for (const f of (readdirSync(dir, { recursive: true }) as string[]).map((x) => x.replace(/\\/g, '/')).filter((x) => x.endsWith('.ts'))) {
     if (listed.includes(f) || f === 'public.ts') continue;
-    assert.ok(!/@Public\(\)/.test(readFileSync(join(dir, f), 'utf8')), `apps/server/src/${f} has a @Public() door: add it to PUBLIC_FILES`);
+    assert.equal(looseMarks(readFileSync(join(dir, f), 'utf8')), 0, `apps/server/src/${f} has a @Public() door: add it to PUBLIC_FILES`);
   }
 });
 
@@ -92,4 +95,27 @@ test('the scan reads a door, its paths, its handler and the limit calls in its b
   );
   assert.deepEqual(scanPublicDoors('apps/server/src/platform.ts', "  @Public()\n  @Post('auth/login')\n  async login() {\n  }\n", 'platform/')[0].paths, ['/api/platform/auth/login']);
   assert.throws(() => scanPublicDoors('x.ts', '  @Public()\n  private helper() {\n  }\n'), /without a route/);
+});
+
+test('the door limit of each door is the one the server counts (doorRateKind, S-04c)', () => {
+  const doors = scanAllDoors(read);
+  const kind = (h: string) => doors.find((d) => d.handler === h)!.door;
+  // a webhook, a picture, a page, and a door that has none (a form counts itself: overLanding)
+  assert.equal(kind('courierHook'), 'webhook');
+  assert.equal(kind('cron'), 'webhook');
+  assert.equal(kind('landingProductPhoto'), 'picture');
+  assert.equal(kind('reorderShort'), 'page');
+  assert.equal(kind('domainPage'), 'page');
+  assert.equal(kind('landingOrder'), null);
+  assert.equal(kind('previewHost'), null);
+  assert.equal(kind('login'), null);
+  // the shapes ratelimit.ts › doorOf sees: route templates, with or without the shop
+  assert.equal(doorRateKind('/api/s/:shop/hooks/courier/:companyId'), 'webhook');
+  assert.equal(doorRateKind('/api/lp/preview-host'), null);
+  assert.equal(doorRateKind('/api/lp/:slug'), 'page');
+  assert.equal(doorRateKind('/api/lp/:slug/order'), null);
+  assert.equal(doorRateKind('/api/domain-check'), null);
+  assert.equal(doorRateKind('/hooks/x'), null);
+  // every webhook, picture and page route is described with « none of its own » or a limit, never a bare « none »
+  for (const d of doors) if (d.door) assert.notEqual(PUBLIC_DOORS[doorKey(d)].limit, 'none', `${doorKey(d)}: say « none of its own »`);
 });

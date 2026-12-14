@@ -3,6 +3,7 @@
 // `test/publicroutes.test.ts` fails when the two differ, or when a `@Public()` door has no line in PUBLIC_DOORS: a new
 // door without a login always shows in that file's diff, with what it reads or writes, its key and its limit.
 // Nothing here decides anything: it only reads (and the descriptions below are written by hand from each handler).
+import { DOOR_RATE_LIMITS, doorRateKind, LANDING_PHONE_RATE_LIMITS, LANDING_RATE_LIMITS, type RateLimit } from '@pilotix/shared';
 import { PUBLIC_DOORS, type PublicDoor } from './publicdoors';
 
 export { PUBLIC_DOORS, type PublicDoor };
@@ -16,7 +17,7 @@ export const PUBLIC_FILES: readonly { file: string; prefix: string }[] = [
 
 /**
  * The calls that count or stop requests, as they are written in a handler (apps/server: `limits.ts`, `ratelimit.ts`,
- * `resetMail.ts`, `robot.ts`, `turnstile.ts`). Only the handler's own body is read: a limit inside a helper it calls is
+ * `robot.ts`, `turnstile.ts`). Only the handler's own body is read: a limit inside a helper it calls is
  * in the hand-written « Limit » column.
  */
 export const LIMIT_CALLS: readonly string[] = [
@@ -26,7 +27,6 @@ export const LIMIT_CALLS: readonly string[] = [
   'overLandingPhone',
   'overRate',
   'overUser',
-  'limitMail',
   'robotGate',
   'syncTurnstile',
 ];
@@ -41,6 +41,8 @@ export interface ScannedDoor {
   handler: string;
   /** LIMIT_CALLS written in the handler's own body */
   limits: string[];
+  /** the counted door every request of it goes through first (`@pilotix/shared › doorRateKind`, S-04c), or null */
+  door: ReturnType<typeof doorRateKind>;
 }
 
 const ROUTE_RE = /^\s*@(Get|Post|Put|Delete|Patch|All)\((.*)\)\s*$/;
@@ -69,11 +71,18 @@ export function scanPublicDoors(file: string, text: string, prefix = ''): Scanne
     while (k < lines.length && !(k > j && lines[k] === `${indent}}`) && !(k === j && /\{\s*\}\s*$/.test(lines[k]))) k++;
     const body = lines.slice(j, k + 1).join('\n');
     const limits = LIMIT_CALLS.filter((c) => new RegExp(`\\b${c}\\(`).test(body));
-    for (const r of routes) out.push({ file, line: r.line, method: r.method, paths: r.paths, handler: sig[1], limits });
+    for (const r of routes) {
+      const kinds = [...new Set(r.paths.map(doorRateKind))];
+      if (kinds.length > 1) throw new Error(`${file}:${r.line}: its paths are different counted doors (${kinds.join(', ')})`);
+      out.push({ file, line: r.line, method: r.method, paths: r.paths, handler: sig[1], limits, door: kinds[0] });
+    }
     i = j;
   }
   return out;
 }
+
+/** Every mark that opens a door without a login, however it is written (`@Public` in any shape, or its metadata). */
+export const looseMarks = (text: string) => (text.match(/@Public\b|SetMetadata\(\s*PUBLIC\b/g) ?? []).length;
 
 /** The register's key of a door: `<file> <METHOD> <handler>`. */
 export const doorKey = (d: Pick<ScannedDoor, 'file' | 'method' | 'handler'>) => `${d.file.replace(/^apps\/server\/src\//, '')} ${d.method} ${d.handler}`;
@@ -82,6 +91,13 @@ export const doorKey = (d: Pick<ScannedDoor, 'file' | 'method' | 'handler'>) => 
 export function scanAllDoors(read: (file: string) => string): ScannedDoor[] {
   return PUBLIC_FILES.flatMap(({ file, prefix }) => scanPublicDoors(file, read(file), prefix));
 }
+
+const per = (l: RateLimit) => `${l.max} / ${Math.round(l.windowMs / 60_000)} min`;
+const DOOR_TEXT: Record<NonNullable<ScannedDoor['door']>, string> = {
+  page: `page: ${per(DOOR_RATE_LIMITS.page)} per address`,
+  picture: `picture: ${per(DOOR_RATE_LIMITS.picture)} per address`,
+  webhook: `webhook: ${per(DOOR_RATE_LIMITS.webhook)} per webhook and sender, ${per(DOOR_RATE_LIMITS.webhookSender)} per sender`,
+};
 
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
@@ -118,17 +134,28 @@ export function publicRoutesMarkdown(doors: ScannedDoor[]): string {
       ? gaps.map((d) => `- \`${d.method} ${d.paths[0]}\` (\`${doorKey(d)}\`): ${PUBLIC_DOORS[doorKey(d)]!.gap}`).join('\n')
       : '- none',
     '',
+    '## Limits',
+    '',
+    'Counted per address = per IPv6 /64 block (`net.ts › ipNet`). Three kinds:',
+    '',
+    '- **Door limit** (S-04c, `apps/server/src/ratelimit.ts › guardPublicDoors`, before the body is read; 429 above it):',
+    '  every request of a page, picture or webhook route, read here from the route by `@pilotix/shared › doorRateKind`.',
+    `  ${Object.values(DOOR_TEXT).join(' · ')}.`,
+    '- **Landing limits** (`ratelimit.ts › overLanding`, `overLandingPhone`; above them the same answer, nothing done):',
+    `  ${Object.entries(LANDING_RATE_LIMITS).map(([k, l]) => `${k} ${per(l)}`).join(' · ')} per address; order ${per(LANDING_PHONE_RATE_LIMITS.order)} per phone and shop.`,
+    '- **Login limits** (`limits.ts › checkLogin`, 15 min, shared in Redis): « N calls » = every call counts; « N failures » =',
+    '  only wrong tries count; « N tries » = every try counts until it succeeds (login).',
+    '',
     '## Every door',
     '',
-    '« Limit calls » is read from the handler\'s own body (`' + LIMIT_CALLS.join('`, `') + '`); « Limit » is the whole',
-    'answer, helpers included. Limits counted per address use the /64 block of an IPv6 address (`net.ts › ipNet`).',
+    '« Own limit » is the handler\'s own, helpers included; « Limit calls » is read from its body (`' + LIMIT_CALLS.join('`, `') + '`).',
     '',
-    '| Door | Where | Reads / writes | Key (strength) | Limit | Limit calls |',
-    '|---|---|---|---|---|---|',
+    '| Door | Handler | Reads / writes | Key (strength) | Door limit | Own limit | Limit calls |',
+    '|---|---|---|---|---|---|---|',
   ];
   const rows = doors.map((d) => {
     const p = PUBLIC_DOORS[doorKey(d)];
-    return `| \`${d.method} ${d.paths.join('` `')}\` | \`${d.file.replace(/^apps\/server\/src\//, '')}:${d.line}\` \`${d.handler}\` | ${cell(p?.does ?? '?')} | ${cell(p ? `${p.key} (${p.strength})` : '?')} | ${cell(p?.limit ?? '?')} | ${d.limits.length ? d.limits.map((x) => `\`${x}\``).join(' ') : '—'} |`;
+    return `| \`${d.method} ${d.paths.join('` `')}\` | \`${d.file.replace(/^apps\/server\/src\//, '')}\` \`${d.handler}\` | ${cell(p?.does ?? '?')} | ${cell(p ? `${p.key} (${p.strength})` : '?')} | ${d.door ?? '—'} | ${cell(p?.limit ?? '?')} | ${d.limits.length ? d.limits.map((x) => `\`${x}\``).join(' ') : '—'} |`;
   });
   return [...head, ...rows, ''].join('\n');
 }

@@ -92,3 +92,29 @@ export type DoorRateKind = keyof typeof DOOR_RATE_LIMITS;
 export const USER_RATE_LIMITS = {
   actions: { max: 6000, windowMs: TEN_MIN },
 } as const satisfies Record<string, RateLimit>;
+
+// ---------------------------------------------------------------- which counted door a route is (S-04c)
+const DOOR_SHOP = '^/api/(?:s/[^/]+/)?';
+const DOOR_PICTURE = new RegExp(`${DOOR_SHOP}lp/(?:hd|pp|icon|img|vid|spyvid|pic|dp|ph)/`);
+const DOOR_WEBHOOK = new RegExp(`${DOOR_SHOP}hooks/`);
+const DOOR_PAGES = [
+  new RegExp(`${DOOR_SHOP}lp/(?!preview-host/?$)[^/]+/?$`), // a landing page (lp/:slug)
+  new RegExp(`${DOOR_SHOP}lp/geo/`), // its communes list
+  /^\/api\/s\/[^/]+\/[^/]+\/?$/, // a shop's site page (s/:store/:slug) and its llms.txt
+  /^\/api\/domain(?:\/|$)/, // a shop's own domain: its pages and short links
+  new RegExp(`${DOOR_SHOP}(?:r|reorder)/`), // a message's short link, the « commander à nouveau » page
+  /^\/api\/(?:legal|app|pro)(?:\/|$)/, // the legal page, the app's download page, the agency pages
+];
+
+/**
+ * Which counted door of `DOOR_RATE_LIMITS` a route is (S-04c), or null: not one of them. `route` is the route's
+ * template as the router found it (e.g. `/api/s/:shop/hooks/courier/:companyId`), never the address as sent. Read by
+ * `apps/server/src/ratelimit.ts › doorOf` (the counting) and by `docs/public-routes.md` (P1-04), so both say the same.
+ */
+export function doorRateKind(route: string): Exclude<DoorRateKind, 'webhookSender'> | null {
+  if (!route.startsWith('/api/')) return null;
+  if (DOOR_WEBHOOK.test(route)) return 'webhook';
+  if (DOOR_PICTURE.test(route)) return 'picture';
+  if (DOOR_PAGES.some((re) => re.test(route))) return 'page';
+  return null;
+}
