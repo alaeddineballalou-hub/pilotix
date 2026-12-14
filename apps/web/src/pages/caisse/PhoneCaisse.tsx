@@ -3,7 +3,7 @@
 // a company (tick parcels, « Argent reçu » into the caisse of your choice), a livreur (« Encaisser » into the caisse of
 // whoever takes the cash), a caisse (its movements, hand it to the main caisse, an expense). « Journal »: the main
 // caisse's movements. Employees get « Ma caisse » (their own caisse only).
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { CAISSE_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
@@ -339,6 +339,11 @@ function CompanyPage({ gkey, onClose }: { gkey: string; onClose: () => void }) {
   // what the company holds for us as it counts it: the parcels ticked, its SAV exchanges, the fees of its returns and swaps
   const rc = g ? receiptOf(g, chosen) : null;
   const toggle = (id: number) => setOff((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
+  // nothing left to receive from it (its payment « Reçu » took every parcel): back to the Caisse, as « Argent reçu » does
+  const gone = !!q.data && !g;
+  useEffect(() => {
+    if (gone) onClose();
+  }, [gone, onClose]);
   return (
     <Page
       title={g?.name ?? '…'}

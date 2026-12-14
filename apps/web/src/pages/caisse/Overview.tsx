@@ -479,57 +479,59 @@ export function CourierPayCard({ companyId }: { companyId: number }) {
         </div>
       </div>
       {d.balance?.error && <div className="warnbox">{d.balance.error}</div>}
-      <div className="pxc-pay-grid">
-        <div>
-          {d.balance && (
-            <div className="kpis">
-              <div className="kpi t-ok">
-                <span className="l">{t('caisse.pay.ready')}</span>
-                <span className="v ltr">{da(d.balance.ready)}</span>
+      {!d.canAsk ? (
+        <p className="muted small">
+          {t('caisse.pay.linesHelp', { name: d.name, caisse: d.cfgName })}
+          {lines && !waiting.length ? ` ${t('caisse.pay.linesNone', { name: d.name })}` : ''}
+        </p>
+      ) : (
+        <div className="pxc-pay-grid">
+          <div>
+            {d.balance && (
+              <div className="kpis">
+                <div className="kpi t-ok">
+                  <span className="l">{t('caisse.pay.ready')}</span>
+                  <span className="v ltr">{da(d.balance.ready)}</span>
+                </div>
+                <div className="kpi">
+                  <span className="l">{t('caisse.pay.notReady')}</span>
+                  <span className="v ltr">{da(d.balance.notReady)}</span>
+                </div>
+                <div className="kpi">
+                  <span className="l">{t('caisse.pay.paid')}</span>
+                  <span className="v ltr">{da(d.balance.paid)}</span>
+                </div>
               </div>
-              <div className="kpi">
-                <span className="l">{t('caisse.pay.notReady')}</span>
-                <span className="v ltr">{da(d.balance.notReady)}</span>
-              </div>
-              <div className="kpi">
-                <span className="l">{t('caisse.pay.paid')}</span>
-                <span className="v ltr">{da(d.balance.paid)}</span>
-              </div>
-            </div>
-          )}
-          {d.balance && <p className="muted small">{t('caisse.dk.balanceAt', { d: when(d.balance.at) })}</p>}
+            )}
+            {d.balance && <p className="muted small">{t('caisse.dk.balanceAt', { d: when(d.balance.at) })}</p>}
+          </div>
+          <div className="pxc-req">
+            {pending ? (
+              <>
+                <div className="pxc-reqh">
+                  <Icon name="hourglass" />
+                  <span>
+                    <b>{t('caisse.pay.pending', { d: pending.date ? dateOnly(pending.date) : '—' })}</b>
+                    <small>{pending.auto ? t('caisse.pay.byPilotix') : t('caisse.pay.byHand')}</small>
+                  </span>
+                </div>
+                <ReqActions id={pending.id} date={pending.date} min={min} />
+              </>
+            ) : (
+              <>
+                <b>{t('caisse.pay.ask')}</b>
+                <div className="pxc-reqa">
+                  <input type="date" value={askDate && askDate >= min ? askDate : min} min={min} onChange={(e) => setAskDate(e.target.value)} aria-label={t('caisse.pay.newDate')} />
+                  <button type="button" className="btn primary" disabled={ask.isPending} onClick={() => ask.mutate({ companyId, date: askDate && askDate >= min ? askDate : undefined })}>
+                    <Icon name="coins" /> {t('caisse.pay.ask')}
+                  </button>
+                </div>
+              </>
+            )}
+            <p className="muted small">{t('caisse.pay.autoOff', { caisse: d.cfgName })}</p>
+          </div>
         </div>
-        <div className="pxc-req">
-          {!d.canAsk ? (
-            <p className="muted small">
-              {t('caisse.pay.linesHelp', { name: d.name, caisse: d.cfgName })}
-              {lines && !waiting.length ? ` ${t('caisse.pay.linesNone', { name: d.name })}` : ''}
-            </p>
-          ) : pending ? (
-            <>
-              <div className="pxc-reqh">
-                <Icon name="hourglass" />
-                <span>
-                  <b>{t('caisse.pay.pending', { d: pending.date ? dateOnly(pending.date) : '—' })}</b>
-                  <small>{pending.auto ? t('caisse.pay.byPilotix') : t('caisse.pay.byHand')}</small>
-                </span>
-              </div>
-              <ReqActions id={pending.id} date={pending.date} min={min} />
-            </>
-          ) : (
-            <>
-              <b>{t('caisse.pay.ask')}</b>
-              <div className="pxc-reqa">
-                <input type="date" value={askDate && askDate >= min ? askDate : min} min={min} onChange={(e) => setAskDate(e.target.value)} aria-label={t('caisse.pay.newDate')} />
-                <button type="button" className="btn primary" disabled={ask.isPending} onClick={() => ask.mutate({ companyId, date: askDate && askDate >= min ? askDate : undefined })}>
-                  <Icon name="coins" /> {t('caisse.pay.ask')}
-                </button>
-              </div>
-            </>
-          )}
-          {d.canAsk && <p className="muted small">{t('caisse.pay.autoOff', { caisse: d.cfgName })}</p>}
-        </div>
-      </div>
+      )}
 
       {(waiting.length > 0 || done.length > 0) && (
         <div className="tbl-wrap">
