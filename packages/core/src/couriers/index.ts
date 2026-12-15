@@ -87,6 +87,7 @@ type Args = {
  * payBalance / payRequests / payments {companyId} · payRequest {companyId, date} · payLines / payAccept {companyId, extId} ·
  * payRequestDate {companyId, extId, date} · payRequestCancel {companyId, extId} ·
  * paidParcels {companyId, items} (a company without payment API that writes its payments on the parcels: NOEST) ·
+ * handedBack {companyId, items} (the returns it handed back to the shop, and when: NOEST) ·
  * labels {companyId, items} (one file) · exchange {companyId, orderId, item: the original parcel} ·
  * bagCreate {companyId, items} · bagAdd {companyId, bag, items} · bagRemove {companyId, bag, item} · bags {companyId} ·
  * bagLabel {companyId, bag: its number} · bagDrop {companyId, bag} · parcel {companyId, item} · steps {companyId, item} ·
@@ -132,7 +133,7 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
     return { ok: true };
   }
   const api = courierApi(c);
-  setDeadline(action === 'track' || action === 'fees' || action === 'paidParcels' ? 240_000 : 120_000);
+  setDeadline(action === 'track' || action === 'fees' || action === 'paidParcels' || action === 'handedBack' ? 240_000 : 120_000);
   // each parcel's commune as linked to the company's own (modules/communelinks), read from this very company: a parcel
   // leaves with its link only (its own wilaya, before a company that counts 58 wilayas gets the old one)
   const lister: Lister = (w, fresh) => listCommunes(c, w, fresh);
@@ -234,6 +235,11 @@ export async function runCourier(action: string, args: unknown, ctx: Ctx): Promi
       const ad = ADAPTERS[c.kind];
       if (!ad.paidParcels) throw new CourierError(`${c.name} : pas de versements lus sur les colis`);
       return ad.paidParcels(c, a.items ?? []);
+    }
+    case 'handedBack': {
+      const ad = ADAPTERS[c.kind];
+      if (!ad.handedBack) throw new CourierError(`${c.name} : pas de retours rendus lus sur les colis`);
+      return ad.handedBack(c, a.items ?? []);
     }
     case 'exchange': {
       const ad = ADAPTERS[c.kind];

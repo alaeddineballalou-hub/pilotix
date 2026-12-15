@@ -8,7 +8,7 @@
 import { FOLLOW_ON_ROAD, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
 import { ADAPTERS } from '../couriers/adapters';
-import type { PaidParcel, PayBalance, PayLine, PayRequest, PayStatement } from '../couriers/types';
+import type { BackParcel, PaidParcel, PayBalance, PayLine, PayRequest, PayStatement } from '../couriers/types';
 import { Db, iso, isoOrNull, num } from '../db';
 import { bad, Ctx, notFound, proc, withActionLock } from '../rpc';
 import { CAISSE_KEY_RE, CaisseKey, caisseLabelOf, cashOrders, checkCaisse, feesToTake, receive } from './cash';
@@ -130,9 +130,16 @@ const algDay = (isoAt: string) => new Date(Date.parse(isoAt) + 3_600_000).toISOS
  * fast one only keeps the amounts right). The parcels it paid become one payment « à récupérer » per day it paid,
  * with the return fees waiting for its money (taken once, as with « Argent reçu »); « Reçu » puts it in a caisse
  * (importPayment, as ZR's). Never into a caisse by itself (the owner, 14 Dec 2026: « automatic + 1 tap Reçu like ZR »).
+ * A return's fee goes only into the first payment the company made after handing that return back to the shop
+ * (adapter `handedBack`, read with the parcels): NOEST's slip of 14 Dec 2026 (transaction 686503, 38 270 DA) took the
+ * two returns it handed back on 18 Oct and none of the six Pilotix had put in (handed back at 12:01, after it, or not
+ * yet) — Pilotix had counted 37 070 DA.
  */
 async function linesRun(ctx: Ctx, c: Company, read: boolean) {
   let paid: PaidParcel[] = [];
+  // the returns handed back and when (tracking → time); 'keep': not read this time (the fast sync), the return lines
+  // already placed stay; 'all': a company that does not say it (each waiting fee with its oldest payment, as before)
+  let back: Backs = (ADAPTERS as any)[c.kind]?.handedBack ? 'keep' : 'all';
   if (read) {
     const parcels = await ctx.db.query(
       `SELECT o.id, o.tracking FROM orders o WHERE o.company_id = $1 AND o.follow_status IN (${SQL_FOLLOW_DELIVERED}) AND NOT o.cashed
@@ -142,10 +149,25 @@ async function linesRun(ctx: Ctx, c: Company, read: boolean) {
     );
     const items = parcels.map((p: any) => ({ id: num(p.id), tracking: String(p.tracking), extId: null }));
     if (items.length) paid = isDemo(ctx) ? await demoPaid(ctx, c, items) : ((await courier(ctx, 'paidParcels', { companyId: c.id, items })) as PaidParcel[]);
+    if (back === 'keep') {
+      const rets = (await feesToTake(ctx.db)).filter((f) => f.companyId === c.id && f.kind === 'return' && f.tracking).slice(0, LINES_MAX);
+      const items = rets.map((f) => ({ id: f.id, tracking: f.tracking!, extId: null }));
+      const got: BackParcel[] = !items.length ? [] : isDemo(ctx) ? demoBack(ctx, items) : ((await courier(ctx, 'handedBack', { companyId: c.id, items })) as BackParcel[]);
+      back = new Map(got.flatMap((b) => (courierTime(b.at) ? [[b.tracking, courierTime(b.at)!] as [string, string]] : [])));
+    }
   }
+  const backs = back;
   return withActionLock(ctx.db, `paylines:${c.id}`, ctx.session.profile.id, 'Les versements de cette société sont déjà en cours de lecture', () =>
-    ctx.db.tx((tx) => applyPaid(tx, c, paid, ctx.now())),
+    ctx.db.tx((tx) => applyPaid(tx, c, paid, ctx.now(), backs)),
   );
+}
+type Backs = Map<string, string> | 'keep' | 'all';
+
+/** The browser preview: the oldest half of its returns handed back three hours ago (before its payment, an hour ago):
+ *  their fees go with it; the others not yet. */
+function demoBack(ctx: Ctx, items: { id: number; tracking: string }[]): BackParcel[] {
+  const at = new Date(ctx.now() - 3 * 3_600_000).toISOString();
+  return items.slice(0, Math.ceil(items.length / 2)).map((p) => ({ id: p.id, tracking: p.tracking, at }));
 }
 
 /** The browser preview: the company « paid » its oldest parcels not in a payment yet (14 at most, 3 at least) an hour
@@ -163,7 +185,7 @@ async function demoPaid(ctx: Ctx, c: Company, items: { id: number; tracking: str
  * removed, the return fees still waiting added, every amount counted again as the company card counts it. A payment
  * « Reçu » or in a caisse is never touched; a payment left without a paid parcel is removed.
  */
-async function applyPaid(db: Db, c: Company, paid: PaidParcel[], now: number) {
+async function applyPaid(db: Db, c: Company, paid: PaidParcel[], now: number, handed: Backs = 'all') {
   const pays = await db.query('SELECT id, ext_id, done, imported_at, handover_id, move_id, at, lines FROM courier_payments WHERE company_id = $1 ORDER BY id FOR UPDATE', [c.id]);
   const linesOf = (p: any): PayLine[] => {
     const l = parse(p.lines ?? null);
@@ -212,6 +234,7 @@ async function applyPaid(db: Db, c: Company, paid: PaidParcel[], now: number) {
   const now_ = new Map((await cashOrders(db, [...byTrack.values()])).map((o) => [o.tracking, o]));
   // the return fees still waiting for this company's money: each one in one payment still to take
   const waits = new Map((await feesToTake(db)).filter((f) => f.companyId === c.id && f.kind === 'return' && f.tracking).map((f) => [f.tracking!, f]));
+  const backAt = handed instanceof Map ? handed : null;
   const inOpen = new Set<string>();
   for (const p of open) {
     p.lines = p.lines.flatMap((l): PayLine[] => {
@@ -220,20 +243,32 @@ async function applyPaid(db: Db, c: Company, paid: PaidParcel[], now: number) {
         const o = now_.get(l.tracking);
         return o && !o.cashed && !o.livreurId && o.net > 0 ? [{ ...l, customer: o.customerName, amount: o.net }] : [];
       }
+      // the handovers read this time: every return placed again below, by them
+      if (backAt) return [];
       const f = waits.get(l.tracking);
       if (!f || inOpen.has(l.tracking)) return [];
       inOpen.add(l.tracking);
       return [{ ...l, amount: -(f.fee + f.weight) }];
     });
   }
-  // the ones not in a payment yet: with the oldest payment still to take that has paid parcels
-  const first = open.filter((p) => p.lines.some((l) => l.amount > 0)).sort((a, b) => String(a.at).localeCompare(String(b.at)))[0];
-  if (first)
-    for (const f of waits.values())
-      if (!inOpen.has(f.tracking!) && f.fee + f.weight > 0) {
-        first.lines.push({ tracking: f.tracking, customer: null, type: LINE_RETURN, amount: -(f.fee + f.weight), costs: 0, comment: null });
-        inOpen.add(f.tracking!);
-      }
+  const withPaid = open.filter((p) => p.lines.some((l) => l.amount > 0)).sort((a, b) => Date.parse(a.at ?? '') - Date.parse(b.at ?? ''));
+  const place = (p: { lines: PayLine[] }, f: { tracking: string | null; fee: number; weight: number }) => {
+    p.lines.push({ tracking: f.tracking, customer: null, type: LINE_RETURN, amount: -(f.fee + f.weight), costs: 0, comment: null });
+    inOpen.add(f.tracking!);
+  };
+  if (backAt) {
+    // the company takes a return's fee from the first payment it makes after handing that return back, never before
+    // (NOEST, 14 Dec 2026); not handed back yet: in no payment, its fee waits
+    for (const f of waits.values()) {
+      const t = backAt.get(f.tracking!);
+      if (!t || f.fee + f.weight <= 0) continue;
+      const p = withPaid.find((q) => q.at && Date.parse(q.at) >= Date.parse(t));
+      if (p) place(p, f);
+    }
+  } else if (handed === 'all' && withPaid[0]) {
+    // a company that does not say when it hands returns back: with the oldest payment still to take
+    for (const f of waits.values()) if (!inOpen.has(f.tracking!) && f.fee + f.weight > 0) place(withPaid[0], f);
+  }
   // the returns' customers (the payment's parcel list shows them)
   const noName = open.flatMap((p) => p.lines.filter((l) => l.amount < 0 && !l.customer && l.tracking).map((l) => l.tracking!));
   if (noName.length) {
@@ -427,6 +462,10 @@ async function importPaymentTx(ctx: Ctx, payId: number, into: string, received?:
   const details = (parse(p.details ?? null) ?? {}) as Record<string, number>;
   const counted = details.counted !== undefined && details.counted !== null ? num(details.counted) : num(p.amount);
   const amount = received ?? num(p.amount);
+  // what goes into the caisse: the money handed over, minus its parcels' money already put in a caisse by hand, plus
+  // the return fees already taken out by hand (this payment takes them, once) — in all, the caisse holds `amount`
+  if (received !== undefined && received - already + feesByHand < 0)
+    throw bad(`Le montant tapé (${received} DA) est plus petit que l’argent de ses colis déjà reçu à la main (${already - feesByHand} DA) : vérifiez le montant`);
   const net = Math.max(0, amount - already + feesByHand);
   // ZR paid them: they were delivered, even if its status did not reach us yet
   // (« En retour » too: marked so by the Suivi, the company delivered it after all and paid it)
@@ -458,9 +497,10 @@ async function importPaymentTx(ctx: Ctx, payId: number, into: string, received?:
     await ctx.db.query('UPDATE orders SET fee_taken_at = now(), fee_taken = NULL, fee_payment_id = $2, fee_handover_id = $3 WHERE id = ANY($1)', [feeTake, payId, handoverId]);
     for (const o of feeTake) await addEvent(ctx.db, o, null, 'note', null, 'event', `Frais de retour pris par la société dans son paiement ${p.ref ?? String(p.ext_id).slice(0, 8)}`);
   }
-  // a typed amount: the payment now says what was handed over, and keeps Pilotix's count beside it
+  // a typed amount: the payment now says what was handed over, and keeps Pilotix's count beside it; « Reçu » (done) in
+  // the same transaction as the money (a payment read on its parcels — NOEST — is done only once it is in a caisse)
   await ctx.db.query(
-    'UPDATE courier_payments SET handover_id=$2, move_id=$3, caisse=$4, matched=$5, unmatched=$6, imported_at=now(), imported_by=$7, amount=COALESCE($8, amount), details=COALESCE($9::jsonb, details) WHERE id=$1',
+    'UPDATE courier_payments SET handover_id=$2, move_id=$3, caisse=$4, matched=$5, unmatched=$6, imported_at=now(), imported_by=$7, amount=COALESCE($8, amount), details=COALESCE($9::jsonb, details), done=true, done_at=COALESCE(done_at, now()) WHERE id=$1',
     [
       payId,
       handoverId,
@@ -586,8 +626,10 @@ export const courierPayProcs = {
     const viaApi = !!(ADAPTERS as any)[c.kind]?.payments;
     // the money really handed over is typed only for a payment Pilotix counted itself: ZR's amount is ZR's own statement
     if (i.received !== undefined && viaApi) throw bad(`Le montant de ce paiement vient de ${c.name} : il ne se change pas`);
-    if (!p.done) {
-      if (!isDemo(ctx) && viaApi) await courier(ctx, 'payAccept', { companyId: c.id, extId: p.ext_id });
+    // ZR: confirmed at ZR first (its 30-minute job imports a confirmed payment if this import fails); NOEST: « done »
+    // only with its money, in the import's own transaction — never imported later without the amount typed here
+    if (!p.done && viaApi) {
+      if (!isDemo(ctx)) await courier(ctx, 'payAccept', { companyId: c.id, extId: p.ext_id });
       await ctx.db.query('UPDATE courier_payments SET done = true, done_at = now() WHERE id = $1', [i.id]);
     }
     const r = await importPayment(ctx, i.id, i.into ?? c.cfg.into, i.received);

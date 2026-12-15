@@ -674,7 +674,9 @@ function PayTake({ p, into: into0, help, edit, name, onClose }: { p: Pay; into: 
   const [got, setGot] = useState(String(p.amount));
   const v = Math.round(Number(got.replace(/\s/g, '')));
   const ok = !edit || (got.trim() !== '' && Number.isFinite(v) && v >= 0);
-  const gap = edit && ok ? v - p.amount : 0;
+  // Pilotix's own count: kept from a first « Reçu » whose versement was cancelled since
+  const base = p.counted ?? p.amount;
+  const gap = edit && ok ? v - base : 0;
   const take = useAction('caisse.payReceive', { success: (r) => t('caisse.pay.takenOk', { count: r.matched }), onDone: onClose });
   return (
     <Modal
@@ -702,7 +704,7 @@ function PayTake({ p, into: into0, help, edit, name, onClose }: { p: Pay; into: 
             <p className={`pxc-gap${gap > 0 ? ' up' : gap < 0 ? ' down' : ''}`}>
               {gap ? (
                 <>
-                  {t('caisse.pay.gotCounted', { v: da(p.amount) })} · {t('caisse.pay.gotGap')}{' '}
+                  {t('caisse.pay.gotCounted', { v: da(base) })} · {t('caisse.pay.gotGap')}{' '}
                   <b className="ltr">
                     {gap > 0 ? '+' : '−'}
                     {da(Math.abs(gap))}

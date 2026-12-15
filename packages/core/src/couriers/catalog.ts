@@ -156,7 +156,7 @@ const DONE: Record<CourierFeature, (k: KindInfo) => string | null> = {
     k.payments
       ? 'Solde, demandes de paiement et versements dans la Caisse.'
       : k.paidLines
-        ? 'Pas d’API de versements : Pilotix lit la ligne « versement » de chaque colis payé (toutes les 30 minutes) et prépare le paiement « à récupérer » dans la Caisse, mis en caisse avec « Reçu ».'
+        ? 'Pas d’API de versements : Pilotix lit la ligne « versement » de chaque colis payé (toutes les 30 minutes) et prépare le paiement « à récupérer » dans la Caisse, avec les frais des retours rendus avant ce paiement ; « Reçu » met en caisse le montant tapé.'
         : null,
 };
 

@@ -110,6 +110,14 @@ export interface PaidParcel {
   cancelled: boolean;
 }
 
+/** A return the courier handed back to the shop, read on the parcel itself (NOEST « Retour transmis au partenaire »). */
+export interface BackParcel {
+  id: number;
+  tracking: string;
+  /** when it handed it back (its own time): its return fee comes out of the first payment it makes after that */
+  at: string;
+}
+
 export interface TrackResult {
   id: number;
   /** machine key at the courier (when it has one) */
@@ -495,6 +503,9 @@ export interface CourierAdapter {
    *  parcel's history): the parcels among `items` that carry such a line. The Caisse makes them a payment « à
    *  récupérer », taken with « Reçu » (modules/courierpay.ts). */
   paidParcels?(c: CourierCompany, items: TrackItem[]): Promise<PaidParcel[]>;
+  /** With `paidParcels`: the returns among `items` the courier handed back to the shop, and when. NOEST takes a return's
+   *  fee from the first payment it makes after that moment, never before (its slip of 14 Dec 2026). */
+  handedBack?(c: CourierCompany, items: TrackItem[]): Promise<BackParcel[]>;
   /** Pickup bags (sacs de ramassage) through the courier API. */
   bags?: CourierBags;
   /** One parcel as the courier sees it: journey, SMS, livreur, return risk, what can still be changed. */

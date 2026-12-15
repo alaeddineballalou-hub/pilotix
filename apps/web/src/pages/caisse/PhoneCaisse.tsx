@@ -971,7 +971,9 @@ function PayTake({ p, into: into0, help, edit, name, onClose }: { p: Pay; into: 
   const [got, setGot] = useState(String(p.amount));
   const v = Math.round(Number(got.replace(/\s/g, '')));
   const ok = !edit || (got.trim() !== '' && Number.isFinite(v) && v >= 0);
-  const gap = edit && ok ? v - p.amount : 0;
+  // Pilotix's own count: kept from a first « Reçu » whose versement was cancelled since
+  const base = p.counted ?? p.amount;
+  const gap = edit && ok ? v - base : 0;
   const take = useAction('caisse.payReceive', { success: (r) => t('caisse.pay.takenOk', { count: r.matched }), onDone: onClose });
   const label = t('caisse.pay.gotLabel', { name: name ?? p.place ?? '' });
   return (
@@ -987,7 +989,7 @@ function PayTake({ p, into: into0, help, edit, name, onClose }: { p: Pay; into: 
           {/* the same « écart » row as a company's receipt (CompanyReceipt) */}
           {ok && (
             <div className="pxk-gap">
-              <span>{gap ? `${t('caisse.pay.gotCounted', { v: da(p.amount) })} · ${t('caisse.pay.gotGap')}` : t('caisse.pay.gotSame')}</span>
+              <span>{gap ? `${t('caisse.pay.gotCounted', { v: da(base) })} · ${t('caisse.pay.gotGap')}` : t('caisse.pay.gotSame')}</span>
               {gap !== 0 && (
                 <b className={`ltr ${gap > 0 ? 'ok' : 'bad'}`}>
                   {gap > 0 ? '+' : '−'}

@@ -16,9 +16,10 @@
 // Payments: NOEST has no payment API, but it writes each payment on the parcels it pays — finance lines inside the
 // tracking feed, not delivery steps (dzship's NOEST guide): « verssement_admin_cust » when it pays the shop,
 // « verssement_admin_cust_canceled » when it takes that payment back (vargo's NoestPackagesStatus, NOEST's own
-// spelling). Not seen with real keys yet (owner, 14 Dec 2026: choice 2, « automatic + 1 tap Reçu like ZR »).
+// spelling). Seen with real keys on 14 Dec 2026 (owner: choice 2, « automatic + 1 tap Reçu like ZR »). Its return fees:
+// in the first payment after « Retour transmis au partenaire » (noestBack, `handedBack`), as its payment slip shows.
 import { cacheKeyOf } from './types';
-import type { ChangeInput, CourierAdapter, CourierCompany, FeeRow, Helpers, PaidParcel, Parcel, ParcelInfo } from './types';
+import type { BackParcel, ChangeInput, CourierAdapter, CourierCompany, FeeRow, Helpers, PaidParcel, Parcel, ParcelInfo } from './types';
 import { baseUrl, chunks, CourierError, cut, errText, flag, http, HttpOpts, humanize, needKeys, sleep, timeUp, weighed } from './util';
 
 // « Colis Ramassé » (validation_collect_colis): NOEST's driver took the parcel, it has left the depot — out of Dépôt ›
@@ -60,6 +61,39 @@ export function noestPaid(x: unknown): { at: string | null; cancelled: boolean }
   if (!last) return null;
   const at = String(last.date ?? last.created_at ?? '').trim();
   return { at: at || null, cancelled: /_cancel+ed$/i.test(String(last.event_key).trim()) };
+}
+
+/**
+ * NOEST handing a return back to the shop (« Retour transmis au partenaire », the return slip of « Retours reçus »;
+ * « Colis retour transmis au partenaire » and an older spelling too), and taking that back (« Annulation retour
+ * transmis »). Its payment slip takes a return's fee in the first payment after that moment (« Retour transféré le »):
+ * transaction 686503 of 14 Dec 2026 11:53 took two returns handed back on 18 Oct, none of the four handed back at 12:01.
+ */
+const BACK_RE = /^(return_dispatched_to_partenaire|colis_retour_transmit_to_partner|retour_dispatched_to_partenaires)$/i;
+const BACK_UNDO_RE = /^cancel_return_dispatched_to_partenaire$/i;
+
+/** When NOEST handed this return back to the shop (its last handover not taken back since), from one parcel of
+ *  « get/trackings/info »; null: not handed back. */
+export function noestBack(x: unknown): string | null {
+  const acts: any[] = Array.isArray((x as any)?.activity) ? (x as any).activity : [];
+  let at: string | null = null;
+  for (const a of acts) {
+    const key = String(a?.event_key ?? '').trim();
+    if (BACK_UNDO_RE.test(key)) at = null;
+    else if (BACK_RE.test(key)) at = String(a.date ?? a.created_at ?? '').trim() || null;
+  }
+  return at;
+}
+
+/** « get/trackings/info » for many parcels, 100 at a time (as long as the job has time): tracking → its answer. */
+async function infos(c: CourierCompany, items: { tracking: string }[]) {
+  const out = new Map<string, unknown>();
+  for (const group of chunks(items, 100)) {
+    if (timeUp()) break;
+    const r = await api(c, '/get/trackings/info', { trackings: group.map((g) => g.tracking) });
+    for (const g of group) if (r?.[g.tracking] !== undefined) out.set(g.tracking, r[g.tracking]);
+  }
+  return out;
 }
 
 /** NOEST wants 9–10 digit local numbers (0661…). */
@@ -283,13 +317,20 @@ export const noest: CourierAdapter = {
   async paidParcels(c, items) {
     needKeys(c, 'api_token', 'user_guid');
     const out: PaidParcel[] = [];
-    for (const group of chunks(items, 100)) {
-      if (timeUp()) break;
-      const r = await api(c, '/get/trackings/info', { trackings: group.map((g) => g.tracking) });
-      for (const it of group) {
-        const p = noestPaid(r?.[it.tracking]);
-        if (p) out.push({ id: it.id, tracking: it.tracking, ...p });
-      }
+    const got = await infos(c, items);
+    for (const it of items) {
+      const p = noestPaid(got.get(it.tracking));
+      if (p) out.push({ id: it.id, tracking: it.tracking, ...p });
+    }
+    return out;
+  },
+  async handedBack(c, items) {
+    needKeys(c, 'api_token', 'user_guid');
+    const out: BackParcel[] = [];
+    const got = await infos(c, items);
+    for (const it of items) {
+      const at = noestBack(got.get(it.tracking));
+      if (at) out.push({ id: it.id, tracking: it.tracking, at });
     }
     return out;
   },
