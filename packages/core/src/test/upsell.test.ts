@@ -78,11 +78,14 @@ test('orders count their upsell by themselves when products change, and only the
   assert.deepEqual(add.origItems, o.origItems);
 
   // confirmed: the Confirmées figures count it, for its agent
-  await call('orders.setConf', conf, { ids: [o.id], status: 'confirmed' });
+  // the last 7 days, not « today », before and after: a confirmation made at 23:59 is still counted when the next line
+  // runs at 00:00 (P3-02), and the difference is this order alone
   const mgr = await as(EMAILS.manager);
-  // the last 7 days, not « today »: a confirmation made at 23:59 is still counted when the next line runs at 00:00 (P3-02)
+  const cf0: any = await call('confirmation.confirmed', mgr, { per: '7' });
+  await call('orders.setConf', conf, { ids: [o.id], status: 'confirmed' });
   const cf: any = await call('confirmation.confirmed', mgr, { per: '7' });
-  assert.ok(cf.upsellOrders >= 1 && cf.upsellValue >= price(q, q.variants[0]));
+  assert.equal(cf.upsellOrders - cf0.upsellOrders, 1, 'this order counts once');
+  assert.equal(cf.upsellValue - cf0.upsellValue, price(q, q.variants[0]), 'with its upsell value');
   assert.equal(cf.byAgent.reduce((s: number, a: any) => s + a.up, 0), cf.upsellOrders);
   assert.equal(cf.byAgent.reduce((s: number, a: any) => s + a.upValue, 0), cf.upsellValue);
 });
