@@ -3,7 +3,7 @@
 // person, phone and order is invented. It only ADDS new shops (never touches shop #1 or any shop that exists), and the
 // server refuses it in production (apps/server/src/migrate.ts › « load »). Plain bulk inserts, no AI, no randomness
 // of its own: the same sizes, seed and `now` always give the same data (dates are counted back from `now`).
-import { type ConfStatus, type FollowStatus, DEMO_PASSWORD } from '@pilotix/shared';
+import { type ConfStatus, type FollowStatus, DEMO_PASSWORD, FOLLOW_BACK } from '@pilotix/shared';
 import { Db, num } from './db';
 import type { Tenancy } from './platform/tenancy';
 import { provisionShop } from './platform/shops';
@@ -217,7 +217,7 @@ export async function seedLoad(t: Tenancy, sizes: LoadSizes = LOAD_DEFAULT, opts
       if (follow) {
         const seq: FollowStatus[] = ['to_prepare', 'prepared', 'shipped', 'out_for_delivery'];
         const end = seq.indexOf(follow);
-        const path: FollowStatus[] = end >= 0 ? seq.slice(0, end + 1) : [...seq, ...(follow === 'returned' ? (['returning', 'returned'] as FollowStatus[]) : [follow])];
+        const path: FollowStatus[] = end >= 0 ? seq.slice(0, end + 1) : [...seq, ...(follow === 'returned' ? FOLLOW_BACK : [follow])];
         const at = [tConfirm, tPrep, tShip, cap(tShip + DAY), tDone, cap(tDone + DAY)];
         path.forEach((x, j) => ev.push([iso(at[Math.min(j, 5)]), j === 0 ? agent : j <= 2 ? depot : (livreur ?? suivi), 'follow_status', j ? path[j - 1] : null, x]));
       }
