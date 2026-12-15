@@ -755,6 +755,10 @@
    "hash": "c60ed66525b6",
    "words": "You choose how long the phone app stays logged in; a browser can't pretend to be it"
   },
+  "P1-07c2": {
+   "hash": "7b56f102e7b0",
+   "words": "Only the real phone app gets the long login, not a faker (waits for your D37 answer)"
+  },
   "P1-07d": {
    "hash": "ad5628ee626e",
    "words": "Logo, landing and SAV photos: a file pretending to be a picture is refused when saved"
