@@ -9,10 +9,10 @@ One file per name, as `svg`, `png`, `webp` or `jpg`. The name must be exactly th
 
 | File name        | Whose              | Where it shows                                                                    |
 | ---------------- | ------------------ | --------------------------------------------------------------------------------- |
-| `facebook-logo`  | Facebook (Meta)    | Comptes (« Facebook et Instagram », a linked account), Pilot Comments — the blue logo: it sits on a white tile |
+| `facebook-logo`  | Facebook (Meta)    | Comptes (« Facebook et Instagram », a linked account), Pilot Comments, Pilot Message (the corner of a Messenger customer's photo) — the blue logo: it sits on a white tile |
 | `facebook-f-logo`| Facebook (Meta)    | Comptes › the « Continuer avec Facebook » button (never `facebook-logo`: the button shows its words alone) — the white logo: it sits on the button's Facebook blue |
 | `meta-logo`      | Meta               | Comptes › « Publicité Meta »                                                      |
-| `instagram-logo` | Instagram (Meta)   | Comptes (« Facebook et Instagram »), Pilot Comments (an Instagram post, the channels in Réglages) |
+| `instagram-logo` | Instagram (Meta)   | Comptes (« Facebook et Instagram »), Pilot Comments (an Instagram post, the channels in Réglages), Pilot Message (the corner of an Instagram customer's photo) |
 | `whatsapp-logo`  | WhatsApp (Meta)    | Comptes › WhatsApp, Pilot Notify (the messages, « Comment ça marche »)            |
 | `tiktok-logo`    | TikTok             | Comptes › TikTok and a linked TikTok account, Pilot Comments                      |
 | `claude-logo`    | Claude (Anthropic) | « Autoriser » page, Mon profil › Assistants IA                                    |
@@ -44,3 +44,7 @@ From Meta's Brand Resource Center, after its box « I have read and accept the a
   46 px tile), and the places around it keep their distance. In Comptes, « Facebook et Instagram » shows its two logos
   alone, with no tile (`.cpt-logo-duo`, the owner's choice): Facebook's logo 28 px, Instagram's glyph 29 px, 16 px apart. Where only a small
   corner badge fits (the comment authors in Pilot Comments), the place shows the letters, not a logo.
+- Pilot Message, the corner of a customer's photo (list, chat, customer panel): the owner chose the two logos
+  there (15 Dec 2026, his choice 2: « here we put facebook and instgram logo not fb in »), knowing Instagram's
+  29 px rule: a 22 px white corner with Facebook's logo at 16 px and Instagram's glyph at 14 px
+  (`pages/ai/ai.css` › `.ai-av-logo`). WhatsApp and TikTok keep their letters there.

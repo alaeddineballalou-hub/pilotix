@@ -13,6 +13,7 @@ import { openOrder, openOrderForm } from '../../lib/modals';
 import { rightOn } from '../../lib/rights';
 import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { brandFile } from '../../ui/BrandLogo';
 import { CopyCode } from '../../ui/CopyCode';
 import { Card, ErrorBox, Field, Icon, Kpi, Kpis, Loading, StatusBadge } from '../../ui/kit';
 import { toast } from '../../ui/toast';
@@ -38,6 +39,25 @@ export function ChannelBadge({ ch }: { ch: Channel }) {
   );
 }
 
+/**
+ * Messenger and Instagram: Meta's own logo files (assets/brand, never redrawn) in the corner of the customer's photo,
+ * the owner's choice 2 (15 Dec 2026: « here we put facebook and instgram logo not fb in »), small, knowing that
+ * Instagram's rule asks 29 px. The other channels, or a logo file missing: the channel's letters, as before.
+ */
+const CORNER_LOGO: Partial<Record<Channel, 'facebook' | 'instagram'>> = { messenger: 'facebook', instagram: 'instagram' };
+
+function CornerChannel({ ch }: { ch: Channel }) {
+  const { t } = useTranslation();
+  const brand = CORNER_LOGO[ch];
+  const src = brand ? brandFile(brand) : undefined;
+  if (!src) return <ChannelBadge ch={ch} />;
+  return (
+    <span className={`ai-av-logo ai-av-logo-${ch}`} title={t(`messages.ch.${ch}`)}>
+      <img src={src} alt={t(`messages.ch.${ch}`)} />
+    </span>
+  );
+}
+
 /** The customer's photo from Meta (Messenger, Instagram), else the initials, with the channel in the corner. */
 function Avatar({ name, ch, photo, size = '' }: { name: string; ch: Channel; photo?: string | null; size?: '' | 'sm' | 'lg' }) {
   // Meta's photo links expire: a photo that does not load shows the initials (the next message takes a new one)
@@ -46,7 +66,7 @@ function Avatar({ name, ch, photo, size = '' }: { name: string; ch: Channel; pho
   return (
     <span className={`ai-av ${size}`}>
       {pic ? <img className="ai-av-pic" src={pic} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(pic)} /> : <span aria-hidden="true">{initials(name)}</span>}
-      <ChannelBadge ch={ch} />
+      <CornerChannel ch={ch} />
     </span>
   );
 }

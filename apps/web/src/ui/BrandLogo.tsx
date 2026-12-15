@@ -20,7 +20,8 @@ export function brandFile(name: string): string | undefined {
  * A brand's logo on a white tile (the file as it is, whole, never cropped), or `fallback` while its file is missing.
  * Beside the brand's name, which says it: the picture adds no words.
  * The tile keeps each brand's own smallest size (brandLogo.css, `px-brand-<name>`): Instagram's glyph is never under
- * 29 px, so its tile is 40 px even where `sm` is asked. A spot too small for that (a corner badge) shows its letters.
+ * 29 px, so its tile is 40 px even where `sm` is asked. A spot too small for that (a corner badge) shows its letters,
+ * except Pilot Message's photo corner, where the owner chose the logos (pages/messages › CornerChannel, 15 Dec 2026).
  */
 export function BrandLogo({ name, size, title, fallback = null }: { name: Brand; size?: 'sm' | 'big'; title?: string; fallback?: ReactNode }) {
   const src = brandFile(name);
