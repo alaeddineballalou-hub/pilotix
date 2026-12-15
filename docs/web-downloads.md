@@ -31,11 +31,38 @@ The sizes do not move: this part only ties up the loop. The weight is in the tex
 **Rollback.** Revert the commit: the picker goes back into `agences/index.tsx` and the warning comes back; nothing else
 depends on it.
 
-## What is left — P4-03b (the texts by page)
+## P4-03b1 — the French texts by page (16 Dec 2026, from `e079b4b61`)
 
-Since `2a946a79e` English and Arabic are already fetched only by their readers (`lib/i18n.ts`). The French texts
-(66 files of `src/locales/fr`, 1.03 MB) are still all in the first open, for every page. The plan: each page's French
-texts in that page's own file, loaded with it (the file name is already the first part of every key: `orders.tabs.all`
-→ `locales/fr/orders.json`), the texts every page needs (`common`, the menu, login) kept in the first file, and the
-same split for English and Arabic. It must never show a key instead of a text: a check that every `t('<file>.…')` of a
-page has its file loaded, plus a safety net that fetches a missing file and draws again. Measured again here when done.
+**Change.** Only the French texts of the app's frame (what `main.tsx` reaches without waiting: the menu, login, the
+order card, the bell…) stay in the first file. Each page fetches its other French files with its code:
+`pages/registry.tsx › P('pages/<page>', …)` and `main.tsx › withTexts(…)` wait for both (`lib/i18n.ts › withTexts`).
+Which files each part needs is read from the code by `apps/web/scripts/textfiles.mjs` (every quoted text that starts
+with a text file's name and a dot, through the imports, `import('./x')` included, and the shared package's files whose
+names are imported) and written to `src/lib/textfiles.gen.ts`. Reading too much only makes a download bigger.
+`apps/web/test/textfiles.test.mjs` (CI « Web ») fails while that list is out of date or a page is loaded without its
+texts. **Safety net**: a text whose file is not there yet (a key built in a way the reading cannot see) fetches that file
+(`missingKeyHandler`), and the screens draw again when it arrives (`bindI18nStore: 'added'`). English and Arabic: unchanged
+(one file each, for their readers only), next part.
+
+| | Before | After |
+|---|---|---|
+| French files in the first file | 66 | 47 (16 fetched with their pages) |
+| `i18n-*.js` (French texts, every first open) | 1 032.57 kB / 345.98 kB | **692.82 kB / 233.47 kB** (−33 %) |
+| French files fetched with their pages | — | 16 files, 1.0–33.6 kB each (`checks` 33.6, `doctor` 33.1, `pilotads` 29.4, `comptes` 27.0, `livraison` 25.8, `paie` 22.5 …) |
+| JS files | 159 | 178 |
+| All JS (minified / gzip) | 9 436.7 kB / 2 970.4 kB | 9 440.2 kB / 2 982.3 kB (the 16 small files' own wrapping) |
+| `i18n-en-*.js`, `i18n-ar-*.js` | 900.74 kB / 306.10 kB, 900.05 kB / 364.57 kB | same |
+
+Checked on the in-browser demo (`vite build --mode artifact`, the administrator account): 32 pages opened one after
+the other, no key on screen, each page's French files fetched with it.
+
+Why only a third: 47 files are still reached by the frame. Most come from a few shared lists the frame imports
+(`packages/shared › rights.ts`, `features.ts`, `menu.ts`: their labels name the texts of many pages) and from the frame's
+own late parts (`lib/modals`: the order card and form). Moving those labels is a separate change.
+
+**Rollback.** Revert the commit: every French text goes back into the first file; nothing else depends on it.
+
+## What is left — P4-03b2 (English and Arabic by page)
+
+English and Arabic are fetched whole (900 kB each) by their readers. The same split for them: the frame's files with the
+language, each page's files with the page (and on a language change, the files already opened).

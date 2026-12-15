@@ -1,5 +1,6 @@
 import type { AppPage } from '@pilotix/shared';
 import { ComponentType, lazy } from 'react';
+import { withTexts } from '../lib/i18n';
 
 /** Props every page receives: the sub-page from the address (#/page/sub). */
 export interface PageProps {
@@ -14,53 +15,54 @@ export interface PageProps {
  */
 type Pages = Partial<Record<AppPage, ComponentType<PageProps>>>;
 
-// Each feature folder exports its pages by name.
-const P = <K extends string>(loader: () => Promise<Record<K, ComponentType<PageProps>>>, name: K) =>
-  lazy(async () => ({ default: (await loader())[name] }));
+// Each feature folder exports its pages by name. A page's code and its French texts (lib/textfiles.gen.ts) come together:
+// the first argument is the file imported, from src/ (scripts/textfiles.mjs checks it).
+const P = <K extends string>(part: string, loader: () => Promise<Record<K, ComponentType<PageProps>>>, name: K) =>
+  lazy(async () => ({ default: (await withTexts(part, loader))[name] }));
 
 export const PAGES: Record<string, ComponentType<PageProps>> = {
-  accueil: P(() => import('./home'), 'Home'),
-  dashboard: P(() => import('./dashboard'), 'Dashboard'),
-  commandes: P(() => import('./orders'), 'Commandes'),
-  livrees: P(() => import('./orders'), 'Livrees'),
-  retournees: P(() => import('./orders'), 'Retournees'),
-  confirmation: P(() => import('./confirmation'), 'Confirmation'),
-  depot: P(() => import('./depot'), 'Depot'),
-  scanner: P(() => import('./depot'), 'Scanner'),
-  produits: P(() => import('./depot'), 'Produits'),
-  suivi: P(() => import('./suivi'), 'Suivi'),
-  sav: P(() => import('./sav'), 'Sav'),
-  tournee: P(() => import('./tournee'), 'Tournee'),
-  clients: P(() => import('./clients'), 'Clients'),
-  messages: P(() => import('./messages'), 'Messages'),
-  cm: P(() => import('./cm'), 'Cm'),
-  social: P(() => import('./social'), 'Social'),
+  accueil: P('pages/home', () => import('./home'), 'Home'),
+  dashboard: P('pages/dashboard', () => import('./dashboard'), 'Dashboard'),
+  commandes: P('pages/orders', () => import('./orders'), 'Commandes'),
+  livrees: P('pages/orders', () => import('./orders'), 'Livrees'),
+  retournees: P('pages/orders', () => import('./orders'), 'Retournees'),
+  confirmation: P('pages/confirmation', () => import('./confirmation'), 'Confirmation'),
+  depot: P('pages/depot', () => import('./depot'), 'Depot'),
+  scanner: P('pages/depot', () => import('./depot'), 'Scanner'),
+  produits: P('pages/depot', () => import('./depot'), 'Produits'),
+  suivi: P('pages/suivi', () => import('./suivi'), 'Suivi'),
+  sav: P('pages/sav', () => import('./sav'), 'Sav'),
+  tournee: P('pages/tournee', () => import('./tournee'), 'Tournee'),
+  clients: P('pages/clients', () => import('./clients'), 'Clients'),
+  messages: P('pages/messages', () => import('./messages'), 'Messages'),
+  cm: P('pages/cm', () => import('./cm'), 'Cm'),
+  social: P('pages/social', () => import('./social'), 'Social'),
   // AI Pilot › Espace créateur (under Pilot Content): the video pieces, on the user's computer only
-  createur: P(() => import('./createur'), 'Createur'),
-  notify: P(() => import('./notify'), 'Notify'),
-  comptes: P(() => import('./comptes'), 'Comptes'),
+  createur: P('pages/createur', () => import('./createur'), 'Createur'),
+  notify: P('pages/notify', () => import('./notify'), 'Notify'),
+  comptes: P('pages/comptes', () => import('./comptes'), 'Comptes'),
   // AI Pilot › AI Spy (it was a tab of Marketing)
-  spy: P(() => import('./ads/Spy'), 'SpyPage'),
+  spy: P('pages/ads/Spy', () => import('./ads/Spy'), 'SpyPage'),
   // Partenaires › Influenceurs (it was a tab of Marketing)
-  influenceurs: P(() => import('./ads/Influenceurs'), 'InfluenceursPage'),
-  marketing: P(() => import('./ads'), 'Marketing'),
-  landing: P(() => import('./landing'), 'Landing'),
-  caisse: P(() => import('./caisse'), 'Caisse'),
-  macaisse: P(() => import('./caisse'), 'MaCaisse'),
-  paie: P(() => import('./paie'), 'StorePaie'),
+  influenceurs: P('pages/ads/Influenceurs', () => import('./ads/Influenceurs'), 'InfluenceursPage'),
+  marketing: P('pages/ads', () => import('./ads'), 'Marketing'),
+  landing: P('pages/landing', () => import('./landing'), 'Landing'),
+  caisse: P('pages/caisse', () => import('./caisse'), 'Caisse'),
+  macaisse: P('pages/caisse', () => import('./caisse'), 'MaCaisse'),
+  paie: P('pages/paie', () => import('./paie'), 'StorePaie'),
   // Point de vente: the boutique's counter, once an administrator turns it on (Management › Modules)
-  pos: P(() => import('./pos'), 'Pos'),
-  rendezvous: P(() => import('./rdv'), 'Rendezvous'),
-  livraison: P(() => import('./livraison'), 'Livraison'),
-  utilisateurs: P(() => import('./admin'), 'Utilisateurs'),
-  management: P(() => import('./admin'), 'Management'),
-  reglages: P(() => import('./admin'), 'Reglages'),
-  agences: P(() => import('./agences'), 'Agences'),
-  marketers: P(() => import('./agences'), 'Marketers'),
+  pos: P('pages/pos', () => import('./pos'), 'Pos'),
+  rendezvous: P('pages/rdv', () => import('./rdv'), 'Rendezvous'),
+  livraison: P('pages/livraison', () => import('./livraison'), 'Livraison'),
+  utilisateurs: P('pages/admin', () => import('./admin'), 'Utilisateurs'),
+  management: P('pages/admin', () => import('./admin'), 'Management'),
+  reglages: P('pages/admin', () => import('./admin'), 'Reglages'),
+  agences: P('pages/agences', () => import('./agences'), 'Agences'),
+  marketers: P('pages/agences', () => import('./agences'), 'Marketers'),
   // Referral › Referral (other shops invited) and › Code promo (welcome codes)
-  parrainage: P(() => import('./referral'), 'Parrainage'),
-  profil: P(() => import('./profil'), 'Profil'),
-  boutiques: P(() => import('./boutiques'), 'Boutiques'),
+  parrainage: P('pages/referral', () => import('./referral'), 'Parrainage'),
+  profil: P('pages/profil', () => import('./profil'), 'Profil'),
+  boutiques: P('pages/boutiques', () => import('./boutiques'), 'Boutiques'),
 } satisfies Pages;
 
 /**
@@ -68,23 +70,23 @@ export const PAGES: Record<string, ComponentType<PageProps>> = {
  * users, its settings), plus its sellers and its bills.
  */
 export const AGENCY_PAGES: Record<string, ComponentType<PageProps>> = {
-  accueil: P(() => import('./agency'), 'AgencyHome'),
-  analyse: P(() => import('./agency/stats'), 'AgencyAnalyse'),
-  dashboard: P(() => import('./agency/stats'), 'AgencyDashboard'),
-  confirmation: P(() => import('./agency/work'), 'AgencyConfirmation'),
-  suivi: P(() => import('./agency/work'), 'AgencySuivi'),
+  accueil: P('pages/agency', () => import('./agency'), 'AgencyHome'),
+  analyse: P('pages/agency/stats', () => import('./agency/stats'), 'AgencyAnalyse'),
+  dashboard: P('pages/agency/stats', () => import('./agency/stats'), 'AgencyDashboard'),
+  confirmation: P('pages/agency/work', () => import('./agency/work'), 'AgencyConfirmation'),
+  suivi: P('pages/agency/work', () => import('./agency/work'), 'AgencySuivi'),
   // Livré, Annulé, Toutes les commandes: the store's own Commandes screens, on the agency's orders
-  commandes: P(() => import('./agency/work'), 'AgencyCommandes'),
-  sav: P(() => import('./agency/work'), 'AgencySav'),
-  produits: P(() => import('./depot/AssignedCatalog'), 'AgencyProducts'),
-  gains: P(() => import('./caisse'), 'MesGains'),
-  paie: P(() => import('./paie'), 'AgencyPaie'),
-  caisse: P(() => import('./agency/caisse'), 'AgencyCaisse'),
-  equipe: P(() => import('./agency'), 'AgencyTeam'),
-  vendeurs: P(() => import('./agency'), 'Vendeurs'),
-  facturation: P(() => import('./agency'), 'Facturation'),
-  utilisateurs: P(() => import('./agency'), 'AgencyUsers'),
-  reglages: P(() => import('./agency'), 'AgencySettings'),
+  commandes: P('pages/agency/work', () => import('./agency/work'), 'AgencyCommandes'),
+  sav: P('pages/agency/work', () => import('./agency/work'), 'AgencySav'),
+  produits: P('pages/depot/AssignedCatalog', () => import('./depot/AssignedCatalog'), 'AgencyProducts'),
+  gains: P('pages/caisse', () => import('./caisse'), 'MesGains'),
+  paie: P('pages/paie', () => import('./paie'), 'AgencyPaie'),
+  caisse: P('pages/agency/caisse', () => import('./agency/caisse'), 'AgencyCaisse'),
+  equipe: P('pages/agency', () => import('./agency'), 'AgencyTeam'),
+  vendeurs: P('pages/agency', () => import('./agency'), 'Vendeurs'),
+  facturation: P('pages/agency', () => import('./agency'), 'Facturation'),
+  utilisateurs: P('pages/agency', () => import('./agency'), 'AgencyUsers'),
+  reglages: P('pages/agency', () => import('./agency'), 'AgencySettings'),
   profil: PAGES.profil,
   boutiques: PAGES.boutiques,
 } satisfies Pages;
@@ -94,9 +96,9 @@ export const AGENCY_PAGES: Record<string, ComponentType<PageProps>> = {
  * its users, its settings, plus its sellers and its bills (the agency's pages, for a marketer).
  */
 export const MARKETER_PAGES: Record<string, ComponentType<PageProps>> = {
-  accueil: P(() => import('./marketer'), 'MarketerHome'),
-  comptepro: P(() => import('./pro'), 'MarketerPro'),
-  marketing: P(() => import('./marketer'), 'MarketerAds'),
+  accueil: P('pages/marketer', () => import('./marketer'), 'MarketerHome'),
+  comptepro: P('pages/pro', () => import('./pro'), 'MarketerPro'),
+  marketing: P('pages/marketer', () => import('./marketer'), 'MarketerAds'),
   vendeurs: AGENCY_PAGES.vendeurs,
   facturation: AGENCY_PAGES.facturation,
   utilisateurs: AGENCY_PAGES.utilisateurs,

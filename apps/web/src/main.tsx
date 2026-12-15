@@ -14,7 +14,7 @@ import { readTryLink, type TryLink } from './lib/tryLink';
 import { DEMO_PASSWORD, mayUseRoute, menuRight, tabsOf } from '@pilotix/shared';
 import { firstSubOn, hasPlanSubs, pageIsOn } from './lib/features';
 import { rightOn, tabOn } from './lib/rights';
-import { i18nReady } from './lib/i18n';
+import { i18nReady, withTexts } from './lib/i18n';
 import { ModalHost } from './lib/modals';
 import { addressShop, fixAddress, go, PATHS, useRoute } from './lib/route';
 import { startFreshness } from './lib/freshness';
@@ -140,11 +140,11 @@ function agencyMoved(page: string | undefined, sub: string | undefined, rest: (s
 const MARKETER_ALIASES: Record<string, [string, string?]> = { equipe: ['utilisateurs'], tarifs: ['reglages'], publicite: ['marketing', 'publicite'], marketer: ['marketing', 'marketer'], adsets: ['marketing', 'marketer'] };
 
 /** Pilotix's control room (#/platform): its own login and pages, loaded only when opened. */
-const PlatformApp = lazy(() => import('./pages/platform').then((m) => ({ default: m.PlatformApp })));
+const PlatformApp = lazy(() => withTexts('pages/platform', () => import('./pages/platform')).then((m) => ({ default: m.PlatformApp })));
 /** Pilotix's public list of Pro marketers (#/pro, #/pro/MK-7K2Q), open to everyone. */
-const PublicPros = lazy(() => import('./pages/pro').then((m) => ({ default: m.PublicPros })));
+const PublicPros = lazy(() => withTexts('pages/pro', () => import('./pages/pro')).then((m) => ({ default: m.PublicPros })));
 /** « Aide »: the films for everyone, « Contacter Pilotix » for the administrators. */
-const Aide = lazy(() => import('./pages/aide').then((m) => ({ default: m.Aide })));
+const Aide = lazy(() => withTexts('pages/aide', () => import('./pages/aide')).then((m) => ({ default: m.Aide })));
 
 /**
  * The demo build only (lib/tryLink): « #essayer-<account>---<page> » logs in with that demo account, then opens that page
