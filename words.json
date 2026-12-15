@@ -782,6 +782,14 @@
   "P3-02b": {
    "hash": "ebce73cce7df",
    "words": "One test run at 00:30 that cannot block a deploy; fix the last tests red near midnight"
+  },
+  "P3-04a": {
+   "hash": "a95124651b59",
+   "words": "Node 22 in one place; a test turns red if the server or a robot check uses another"
+  },
+  "P3-04b": {
+   "hash": "3384a189a186",
+   "words": "The autopilot on your PC uses Node 22, like the server (waits for your D35 answer)"
   }
  },
  "decisions": {
@@ -912,6 +920,14 @@
   "D32": {
    "hash": "25056e614e32",
    "words": "Who puts the phone app trap alarm (P1-01b) on main. You chose A: after 22:00 you say « push P1-01b » in a Claude chat on your PC; it checks it again and pushes it."
+  },
+  "D33": {
+   "hash": "941fe63f7240",
+   "words": "The Zod 4 upgrade and its safety test (P1-06b2). You chose A: only 3 test lines use Pilotix's own helpers; every input and expected answer stays the same."
+  },
+  "D34": {
+   "hash": "a0a66ebb39b0",
+   "words": "How long the phone app stays logged in (P1-07c). You chose A: 30 days that start again at each use, logged out after 7 days unused; only the real phone app gets it."
   }
  }
 }
