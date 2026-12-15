@@ -469,3 +469,17 @@ The next run applies it.
 - Options: A) phone: 30 days that start again at each use, logged out after 7 days unused; only a real phone-app login
   gets it (recommended)  B) keep it as today  C) the phone like a browser: 12 h
 - Answer: A — phone: 30 days that start again at each use, logged out after 7 days unused; only a real phone-app login gets it. 15 Dec 2026 08:43 (the owner on the Development Pilotix page)
+
+### D35 — Install Node 22 on this PC for the autopilot (P3-04b)
+- Status: open
+- Holds: P3-04b
+- Why it needs you: installing a program on your PC is your choice; the autopilot never downloads or installs programs by itself.
+- What was found (15 Dec 2026): Pilotix now says Node 22 in one place (`.nvmrc`), and CI and the server use Node 22.
+  This PC runs Node 26, so a check that passes here may not pass the same way on the server (`docs/issues.md` M8).
+- In simple words: Node is the engine that runs Pilotix. The server and the robot checks use version 22; your PC has
+  version 26. With A, you install version 22 next to 26 (a small free tool, nvm-windows, lets the PC switch: one
+  command `nvm install 22` then `nvm use 22`), so what the autopilot tests on the PC is exactly what goes live. With B,
+  nothing changes: the PC keeps 26, and CI (Node 22) stays the real check before anything goes live.
+- Options: A) install Node 22 on the PC with nvm-windows and switch to it (recommended)  B) keep Node 26 on the PC;
+  CI stays the check on Node 22
+- Answer:
