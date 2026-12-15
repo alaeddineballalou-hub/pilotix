@@ -38,6 +38,11 @@ test('NOEST payment lines: paid, taken back, none; returns handed back — and i
   assert.equal(noestBack({ activity: [step('retour_dispatched_to_partenaires', '2026-10-18 15:39:27')] }), '2026-10-18 15:39:27');
   assert.equal(noestBack({ activity: [step('verssement_admin_cust', '2026-12-14 11:53:10'), step('return_validated_by_partener', '2026-12-14 14:00:00')] }), null);
   assert.equal(noestBack(undefined), null);
+  // its words count too, whatever the key (« Retour transmis au partenaire », « Annulation retour transmis »)
+  const said = (event: string, date: string) => ({ event_key: 'autre_cle', event, date });
+  assert.equal(noestBack({ activity: [said('Retour transmis au partenaire', '2026-12-14 12:01:14')] }), '2026-12-14 12:01:14');
+  assert.equal(noestBack({ activity: [said('Retour transmis au partenaire', '2026-12-14 12:01:14'), said('Annulation retour transmis', '2026-12-14 13:00:00')] }), null);
+  assert.equal(noestBack({ activity: [said('Montant transmis au partenaire', '2026-12-14 11:53:10')] }), null);
   assert.equal(courierTime('2026-12-13 10:22:11'), '2026-12-13T09:22:11.000Z');
   assert.equal(courierTime('2026-12-13T09:22:11Z'), '2026-12-13T09:22:11.000Z');
   assert.equal(courierTime(''), null);
@@ -74,7 +79,7 @@ test('paid parcels become one payment « à récupérer », kept right, and « R
     courier: async (action: string, args: any) => {
       calls.push(action);
       if (action === 'paidParcels') return (args.items as { id: number; tracking: string }[]).filter((i) => says[i.tracking]).map((i) => ({ id: i.id, tracking: i.tracking, ...says[i.tracking] }));
-      if (action === 'handedBack') return (args.items as { id: number; tracking: string }[]).filter((i) => backs[i.tracking]).map((i) => ({ id: i.id, tracking: i.tracking, at: backs[i.tracking] }));
+      if (action === 'handedBack') return (args.items as { id: number; tracking: string }[]).map((i) => ({ id: i.id, tracking: i.tracking, at: backs[i.tracking] ?? null }));
       throw new Error('unexpected ' + action);
     },
   } as any;
@@ -232,13 +237,15 @@ test('a return’s fee goes only into the first NOEST payment after NOEST handed
   // first), NR-2 on the 14th at 12:01 (after the second); NR-3 is still on the road
   const says: Record<string, { at: string; cancelled: boolean }> = { 'ND-1': { at: '2026-12-13 10:00:00', cancelled: false }, 'ND-2': { at: '2026-12-14 11:53:10', cancelled: false } };
   const backs: Record<string, string> = { 'NR-1': '2026-12-13 09:00:00', 'NR-2': '2026-12-14 12:01:14' };
+  // the returns NOEST did not answer for this time (its reader ran out of time)
+  const unread = new Set<string>();
   const calls: string[] = [];
   const server = {
     courier: async (action: string, args: any) => {
       calls.push(action);
       const items = args.items as { id: number; tracking: string }[];
       if (action === 'paidParcels') return items.filter((i) => says[i.tracking]).map((i) => ({ id: i.id, tracking: i.tracking, ...says[i.tracking] }));
-      if (action === 'handedBack') return items.filter((i) => backs[i.tracking]).map((i) => ({ id: i.id, tracking: i.tracking, at: backs[i.tracking] }));
+      if (action === 'handedBack') return items.filter((i) => !unread.has(i.tracking)).map((i) => ({ id: i.id, tracking: i.tracking, at: backs[i.tracking] ?? null }));
       throw new Error('unexpected ' + action);
     },
   } as any;
@@ -261,6 +268,14 @@ test('a return’s fee goes only into the first NOEST payment after NOEST handed
   await payRunAll(admin, { lines: false });
   assert.ok(!calls.includes('handedBack') && !calls.includes('paidParcels'));
   assert.equal((await pay('NOEST-20261214')).amount, net.get('ND-2')!);
+  assert.deepEqual(await lines(p13.id), ['ND-1', 'NR-1'], 'NR-1 stays in the 13th');
+  assert.equal((await pay('NOEST-20261213')).amount, net.get('ND-1')! - fee.get('NR-1')!);
+
+  // NOEST did not answer for NR-1 this time (time up): it stays where it was, never taken out as « not handed back »
+  unread.add('NR-1');
+  await call('caisse.paySync', admin, { companyId: noest });
+  assert.deepEqual(await lines(p13.id), ['ND-1', 'NR-1']);
+  unread.delete('NR-1');
 
   // NOEST pays 3 on the 15th: NR-2 (handed back on the 14th) comes out of it; NR-3 handed back on the 15th after it: not
   says['ND-3'] = { at: '2026-12-15 10:00:00', cancelled: false };

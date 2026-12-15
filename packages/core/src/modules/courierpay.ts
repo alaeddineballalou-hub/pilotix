@@ -137,8 +137,9 @@ const algDay = (isoAt: string) => new Date(Date.parse(isoAt) + 3_600_000).toISOS
  */
 async function linesRun(ctx: Ctx, c: Company, read: boolean) {
   let paid: PaidParcel[] = [];
-  // the returns handed back and when (tracking → time); 'keep': not read this time (the fast sync), the return lines
-  // already placed stay; 'all': a company that does not say it (each waiting fee with its oldest payment, as before)
+  // the returns read this time: tracking → handed back at, or null (not handed back); 'keep': not read this time (the
+  // fast sync), the return lines already placed stay; 'all': a company that does not say it (each waiting fee with its
+  // oldest payment, as before)
   let back: Backs = (ADAPTERS as any)[c.kind]?.handedBack ? 'keep' : 'all';
   if (read) {
     const parcels = await ctx.db.query(
@@ -153,7 +154,8 @@ async function linesRun(ctx: Ctx, c: Company, read: boolean) {
       const rets = (await feesToTake(ctx.db)).filter((f) => f.companyId === c.id && f.kind === 'return' && f.tracking).slice(0, LINES_MAX);
       const items = rets.map((f) => ({ id: f.id, tracking: f.tracking!, extId: null }));
       const got: BackParcel[] = !items.length ? [] : isDemo(ctx) ? demoBack(ctx, items) : ((await courier(ctx, 'handedBack', { companyId: c.id, items })) as BackParcel[]);
-      back = new Map(got.flatMap((b) => (courierTime(b.at) ? [[b.tracking, courierTime(b.at)!] as [string, string]] : [])));
+      // tracking → handed back at (exact time), or null: not handed back; a return it did not answer for: not in it
+      back = new Map(got.map((b) => [b.tracking, b.at ? courierTime(b.at) : null] as [string, string | null]));
     }
   }
   const backs = back;
@@ -161,13 +163,14 @@ async function linesRun(ctx: Ctx, c: Company, read: boolean) {
     ctx.db.tx((tx) => applyPaid(tx, c, paid, ctx.now(), backs)),
   );
 }
-type Backs = Map<string, string> | 'keep' | 'all';
+type Backs = Map<string, string | null> | 'keep' | 'all';
 
 /** The browser preview: the oldest half of its returns handed back three hours ago (before its payment, an hour ago):
  *  their fees go with it; the others not yet. */
 function demoBack(ctx: Ctx, items: { id: number; tracking: string }[]): BackParcel[] {
   const at = new Date(ctx.now() - 3 * 3_600_000).toISOString();
-  return items.slice(0, Math.ceil(items.length / 2)).map((p) => ({ id: p.id, tracking: p.tracking, at }));
+  const half = Math.ceil(items.length / 2);
+  return items.map((p, k) => ({ id: p.id, tracking: p.tracking, at: k < half ? at : null }));
 }
 
 /** The browser preview: the company « paid » its oldest parcels not in a payment yet (14 at most, 3 at least) an hour
@@ -243,8 +246,8 @@ async function applyPaid(db: Db, c: Company, paid: PaidParcel[], now: number, ha
         const o = now_.get(l.tracking);
         return o && !o.cashed && !o.livreurId && o.net > 0 ? [{ ...l, customer: o.customerName, amount: o.net }] : [];
       }
-      // the handovers read this time: every return placed again below, by them
-      if (backAt) return [];
+      // read this time (handed back or not): placed again below, by its handover; one not read stays where it was
+      if (backAt?.has(l.tracking)) return [];
       const f = waits.get(l.tracking);
       if (!f || inOpen.has(l.tracking)) return [];
       inOpen.add(l.tracking);
@@ -261,7 +264,7 @@ async function applyPaid(db: Db, c: Company, paid: PaidParcel[], now: number, ha
     // (NOEST, 14 Dec 2026); not handed back yet: in no payment, its fee waits
     for (const f of waits.values()) {
       const t = backAt.get(f.tracking!);
-      if (!t || f.fee + f.weight <= 0) continue;
+      if (!t || inOpen.has(f.tracking!) || f.fee + f.weight <= 0) continue;
       const p = withPaid.find((q) => q.at && Date.parse(q.at) >= Date.parse(t));
       if (p) place(p, f);
     }

@@ -71,6 +71,10 @@ export function noestPaid(x: unknown): { at: string | null; cancelled: boolean }
  */
 const BACK_RE = /^(return_dispatched_to_partenaire|colis_retour_transmit_to_partner|retour_dispatched_to_partenaires)$/i;
 const BACK_UNDO_RE = /^cancel_return_dispatched_to_partenaire$/i;
+// its words too (the keys come from public integrations — vargo, Wocart, dz-delivery —; the words are what Pilotix shows
+// on PX2011, 14 Dec 2026: « Retour transmis au partenaire »)
+const BACK_WORDS = /retour\s+transmis\s+au\s+partenaire/i;
+const BACK_UNDO_WORDS = /annulation\s+(du\s+)?retour\s+transmis/i;
 
 /** When NOEST handed this return back to the shop (its last handover not taken back since), from one parcel of
  *  « get/trackings/info »; null: not handed back. */
@@ -79,8 +83,9 @@ export function noestBack(x: unknown): string | null {
   let at: string | null = null;
   for (const a of acts) {
     const key = String(a?.event_key ?? '').trim();
-    if (BACK_UNDO_RE.test(key)) at = null;
-    else if (BACK_RE.test(key)) at = String(a.date ?? a.created_at ?? '').trim() || null;
+    const words = String(a?.event ?? '').trim();
+    if (BACK_UNDO_RE.test(key) || BACK_UNDO_WORDS.test(words)) at = null;
+    else if (BACK_RE.test(key) || BACK_WORDS.test(words)) at = String(a.date ?? a.created_at ?? '').trim() || null;
   }
   return at;
 }
@@ -328,10 +333,8 @@ export const noest: CourierAdapter = {
     needKeys(c, 'api_token', 'user_guid');
     const out: BackParcel[] = [];
     const got = await infos(c, items);
-    for (const it of items) {
-      const at = noestBack(got.get(it.tracking));
-      if (at) out.push({ id: it.id, tracking: it.tracking, at });
-    }
+    // every parcel NOEST answered for (handed back or not): one it did not answer for (time up) stays as Pilotix had it
+    for (const it of items) if (got.has(it.tracking)) out.push({ id: it.id, tracking: it.tracking, at: noestBack(got.get(it.tracking)) });
     return out;
   },
   async cancel(c, it) {
