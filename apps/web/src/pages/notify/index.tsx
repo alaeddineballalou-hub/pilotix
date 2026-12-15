@@ -925,7 +925,8 @@ function SettingsForm({ data, embedded }: { data: Out<'notify.settings.get'>; em
               <Field label={f.smsProvider === 'android' ? t('notify.settings.smsPass') : t('notify.settings.smsToken')} hint={m.smsSecret ? t('notify.settings.secretKept') : undefined}>
                 <input type="password" className="ltr" value={secret} maxLength={NOTIFY_LIMITS.smsSecretMax} autoComplete="new-password" placeholder={m.smsSecret ? '••••••••' : ''} onChange={(e) => setSecret(e.target.value)} />
               </Field>
-              {f.smsProvider === 'android' && (
+              {/* shown while a key is kept even after a switch to « http »: it still guards hooks/sms and can be removed here */}
+              {(f.smsProvider === 'android' || m.smsSignKey) && (
                 <Field label={t('notify.settings.signKey')} hint={m.smsSignKey ? t('notify.settings.signKeyKept') : t('notify.settings.signKeyHint')}>
                   <input type="password" className="ltr" value={signKey} maxLength={200} autoComplete="new-password" placeholder={m.smsSignKey ? '••••••••' : ''} onChange={(e) => setSignKey(e.target.value)} />
                   {m.smsSignKey && (
