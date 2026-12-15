@@ -23,7 +23,7 @@ statuses and roles), [MULTI_STORE.md](MULTI_STORE.md), [BUILD.md](BUILD.md).
 | Deploy | `deploy/` | Production compose file, Caddy, install, update and backup scripts. |
 | Scripts | `scripts/` | The smoke test and end-to-end suites used by CI, courier probes, the live check. |
 
-**Runtime versions:** Node 22 in CI and the Docker images (`node:22-alpine`), with `engines` set to `>=20`; Postgres
+**Runtime versions:** Node 22 everywhere (ledger P3-04): `.nvmrc` holds it, `engines` `22.x`, CI and the Docker images (`node:22-alpine`) the same, kept so by `core/src/test/nodeversion.test.ts`; Postgres
 16; Redis 7; Caddy 2; TypeScript 5.9; NestJS 11; Fastify 5.12 (pinned by `overrides`); React 18; Vite 5;
 Capacitor 8 in `mobile/` (7 in the legacy `apps/web` wrapper).
 

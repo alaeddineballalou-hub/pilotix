@@ -20,7 +20,7 @@
     "db:seed": "npm run seed -w @pilotix/server"
   },
   "engines": {
-    "node": ">=20"
+    "node": "22.x"
   },
   "overrides": {
     "fastify": "5.12.7",

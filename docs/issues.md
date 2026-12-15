@@ -42,7 +42,7 @@ check here is on the code and CI.
 | M5 | Phone app ringing not proven | Deploy page « App Android » box (25 Nov 2026: the pages could not talk to app 33, the Firebase key in GitHub was not the JSON file) | Agents may not hear new orders on the phone | Check on a real phone; fix or close | À vérifier |
 | M6 | Chrome extension tests not in CI | `apps/extension/test/*.test.mjs` | An extension change can break ZR / Facebook pages unseen | Add them to the `core` or `web` job | Phase 3 |
 | M7 | Order total on the confirmation page does not cap the manual discount | `apps/web/src/pages/confirmation/Detail.tsx:770` vs `core/modules/orders.ts:880` | Display only: the screen can show a total lower than the one saved | Read the same formula as the server | Phase 2 |
-| M8 | Node version gap | PC Node 26; CI, server and web images Node 22; `engines` `>=20` | A local pass may not mean a CI or server pass | Pin Node 22 (`.nvmrc` / `engines`) | Phase 3 |
+| M8 | Node version gap | PC Node 26; CI, server and web images Node 22; `engines` `>=20` | A local pass may not mean a CI or server pass | Pin Node 22 (`.nvmrc` / `engines`) — done 15 Dec 2026 (P3-04: `.nvmrc`, `engines` `22.x`, `nodeversion.test.ts`); this PC still runs Node 26 until D35 | Phase 3 |
 
 ## Low
 
