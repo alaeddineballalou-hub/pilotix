@@ -468,4 +468,4 @@ The next run applies it.
   phone too.
 - Options: A) phone: 30 days that start again at each use, logged out after 7 days unused; only a real phone-app login
   gets it (recommended)  B) keep it as today  C) the phone like a browser: 12 h
-- Answer:
+- Answer: A — phone: 30 days that start again at each use, logged out after 7 days unused; only a real phone-app login gets it. 15 Dec 2026 08:43 (the owner on the Development Pilotix page)
