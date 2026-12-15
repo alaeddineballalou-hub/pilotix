@@ -125,7 +125,7 @@ Exit:
 
 Exit:
 - [ ] Required checks block a deliberately broken critical journey
-- [ ] Rollback rehearsed in staging; documented when app rollback suffices vs forward fix
+- [x] Rollback rehearsed in staging; documented when app rollback suffices vs forward fix (P3-06: `scripts/rollback-rehearsal.sh`, [rollback.md](rollback.md))
 
 ---
 

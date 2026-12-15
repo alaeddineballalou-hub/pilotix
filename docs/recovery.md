@@ -4,6 +4,8 @@ Targets (owner, ROADMAP): back online in **2 hours** (RTO), **15 minutes** of da
 Today the RPO is **not met**: the backup is nightly (03:15, kept 14 days on the server, an encrypted copy at Backblaze
 since 1 Dec 2026), so a crash can lose up to a day. S-07a (WAL every 5 min, D16 answer A) closes that gap.
 
+Going back after a bad update (an older app, or a database step fixed going forward) is a different thing: [rollback.md](rollback.md).
+
 ## Rehearsal
 
 `scripts/restore-rehearsal.sh <backup>` restores a backup (`.sql.gz` from the server or `.sql.gz.enc` from Backblaze)
