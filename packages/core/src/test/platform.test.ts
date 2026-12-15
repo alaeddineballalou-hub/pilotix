@@ -2,7 +2,7 @@
 // by plan, the control room's rules, the demo shop.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cleanSoon, effectiveFeatures, featureOn, procFeature, routeAllowed, soonHas } from '@pilotix/shared';
+import { cleanSoon, effectiveFeatures, featureOn, JOB_FEATURES, PROC_FEATURES, procFeature, routeAllowed, soonHas } from '@pilotix/shared';
 import {
   call,
   Ctx,
@@ -1010,4 +1010,71 @@ test('sign-up with the WhatsApp code on: the number is proven in the form, befor
   assert.equal(done.account.phone, '0661554433');
   assert.equal(done.account.phoneVerified, true);
   assert.equal(await phoneStep(t, done.account, true), null);
+});
+
+test('Scan switch (P1-08): Scanner off for one synthetic shop, then on again', async () => {
+  // Scan has no action and no job of its own: the Scanner page calls Dépôt's actions (depot.scan, orders.undo,
+  // stock.markBroken), which Dépôt's own scan card uses too. Switching Scan off closes its page, never Dépôt's work.
+  assert.ok(!PROC_FEATURES.some(([, f]) => f.split('/')[0] === 'scanner'));
+  assert.ok(!Object.values(JOB_FEATURES).some((f) => f?.split('/')[0] === 'scanner'));
+  assert.equal(procFeature('depot.scan'), null);
+
+  const { t, p } = await server();
+  const plan = (await p<any[]>('p.plans.list')).find((x) => x.code === 'essentiel');
+  assert.ok(plan.features.includes('scanner'));
+  const a = await invite(t, p, { name: 'Scan A', ownerName: 'Amel', ownerEmail: 'a@scan-a.dz', planId: plan.id, trialDays: 14 }, 'ScanA-Password-1');
+  const b = await invite(t, p, { name: 'Scan B', ownerName: 'Badr', ownerEmail: 'b@scan-b.dz', planId: plan.id, trialDays: 14 }, 'ScanB-Password-1');
+  const look = async (id: number) => {
+    const s = (await loadShop(t, { id }))!;
+    const set = await platformSettings(t);
+    const st = shopStatus(s, Date.now(), set.trial.graceDays);
+    return { ctx: shopCtx(s, st, set.soon.features), info: shopInfo(s, st, set, Date.now()) };
+  };
+  const userOf = async (made: any, email: string) => shopUserCtx(t, `shop_${made.id}`, email, made.password, (await look(made.id)).ctx);
+  const own = (await loadShop(t, { primary: true }))!;
+
+  // before: both shops have Scanner
+  const beforeA = await look(a.id);
+  const beforeB = await look(b.id);
+  for (const { info } of [beforeA, beforeB]) assert.ok(routeAllowed(info.features, 'scanner') && routeAllowed(info.features, 'depot'));
+
+  // history made while Scan is on: an order and its events in shop A
+  await t.shop(`shop_${a.id}`).query(`INSERT INTO products (name, sku, price) VALUES ('Poussette', 'POUS', 12000)`);
+  const pid = Number((await t.shop(`shop_${a.id}`).query(`SELECT id FROM products WHERE sku = 'POUS'`))[0].id);
+  let ca = await userOf(a, 'a@scan-a.dz');
+  const o: any = await call('orders.create', ca, { customerName: 'Client Scan', phone: '0661998877', wilayaId: 16, commune: 'Alger', items: [{ productId: pid, variantId: null, qty: 1 }] });
+  const eventsBefore = ((await call('orders.events', ca, { id: o.id })) as any[]).length;
+  assert.ok(eventsBefore >= 1);
+  const rightsA = await call('rights.get', ca, {});
+
+  // off for shop A only (control room › the shop's own menus), written in the journal
+  await p('p.shops.features', { id: a.id, on: [], off: ['scanner'] });
+  assert.ok((await t.platform.query(`SELECT 1 FROM platform.audit WHERE action = 'shop.features' AND shop_id = $1`, [a.id])).length);
+  const offA = await look(a.id);
+  // the page is closed: not in the menu, a direct link (#/scanner) opens nothing
+  assert.ok(!featureOn(offA.ctx.features, 'scanner') && !routeAllowed(offA.info.features, 'scanner'));
+  // nothing else of shop A changes: every other feature is the same as before
+  assert.deepEqual(offA.info.features, beforeA.info.features!.filter((k) => k !== 'scanner'));
+  assert.ok(routeAllowed(offA.info.features, 'depot') && routeAllowed(offA.info.features, 'tournee'));
+  // the other shop and the owner's own shop are unchanged
+  assert.deepEqual((await look(b.id)).info.features, beforeB.info.features);
+  assert.equal(shopCtx(own, shopStatus(own, Date.now(), 3)).features, null);
+  // Dépôt's scan (the same action the Scanner page used) still runs in shop A: a scan in progress is not cut
+  ca = await userOf(a, 'a@scan-a.dz');
+  assert.ok(shopAllows(ca.shop, 'depot.scan').ok);
+  await call('depot.scan', ca, { orderId: o.id, mode: 'dispatch' }).catch((e: any) => assert.notEqual(e.message, FEATURE_OFF));
+  // history written while Scan was on is still readable
+  assert.equal(((await call('orders.get', ca, { id: o.id })) as any).ref, o.ref);
+  assert.ok(((await call('orders.events', ca, { id: o.id })) as any[]).length >= eventsBefore);
+  // the roles' rights (Utilisateurs › Rôles) are kept as they were: they count again once Scan is back
+  assert.deepEqual(await call('rights.get', ca, {}), rightsA);
+
+  // on again: back exactly as before, in shop A only
+  await p('p.shops.features', { id: a.id, on: [], off: [] });
+  const onA = await look(a.id);
+  assert.deepEqual(onA.info.features, beforeA.info.features);
+  assert.ok(routeAllowed(onA.info.features, 'scanner'));
+  assert.deepEqual((await look(b.id)).info.features, beforeB.info.features);
+  ca = await userOf(a, 'a@scan-a.dz');
+  assert.deepEqual(await call('rights.get', ca, {}), rightsA);
 });
