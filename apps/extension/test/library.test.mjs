@@ -37,7 +37,8 @@ before(async () => {
   if (!CHROME) return;
   dir = mkdtempSync(join(tmpdir(), 'pilotix-library-'));
   const args = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--hide-scrollbars'];
-  if (process.getuid?.() === 0) args.push('--no-sandbox');
+  // as root, or on a throwaway CI runner (GitHub's Ubuntu may refuse Chrome's own sandbox): the page tested is local
+  if (process.getuid?.() === 0 || process.env.CI) args.push('--no-sandbox');
   proc = spawn(CHROME, [...args, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const url = await new Promise((res, rej) => {
     let out = '';
