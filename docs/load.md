@@ -143,6 +143,10 @@ the waiting limit never came into play there). Runs 1–3 and the 20 s run each 
    Arabic that loads again by itself after 5 s (`core.busyPageHtml`), an order gets « Beaucoup de monde en ce moment :
    réessayez dans quelques secondes. » with `Retry-After: 5` (the landing page already asks to try again on any
    failed order).
+   Two things to know before turning it on: the same timer also counts the time to open a new connection (a slow
+   database answers « réessayez » too), and a few public calls swallow any error by design — the WhatsApp opt-in, the
+   lead capture and the push receipt drop their entry silently, the booking form sends back to « réessayez ». With the
+   limit off (the default) they simply wait.
 3. **What remains slow at 1 000** is the database itself (34–39 connections busy, `orders.counts` p95 above 3 s) and
    the single server process: S-06, S-03, S-11, S-05 (unchanged from R-08's table above).
 
