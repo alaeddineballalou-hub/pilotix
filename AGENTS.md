@@ -142,7 +142,8 @@ seed:        npm run db:seed      (staging / local only)
 staging:     bash scripts/staging-local.sh [--keep | --fresh | --down]   (local copy with the demo shop + smoke test, ~1 min;
              Docker, Node 22, Git Bash on Windows; STAGING_EXTERNAL=1 to use a PostgreSQL 16 + Redis already running)
 journey:     npm run test:journey  (create + confirm an order, checked in the database)
-lint:        none: TypeScript (npm run typecheck) is the lint
+lint:        npm run lint         (ESLint, eslint.config.mjs: unused names, floating promises, `any`; warnings only
+             for now, never a failure; TypeScript, npm run typecheck, stays the main check)
 packages:    node scripts/package-guard.mjs --base origin/main   (new packages / versions of package-lock.json checked on npm, §3.11)
              node scripts/release-age-check.mjs   (.npmrc, workflows' npm install and Dependabot: 7 days everywhere)
              node scripts/install-scripts-check.mjs   (installs: --ignore-scripts, allowed rebuilds only, no secret, §3.11)

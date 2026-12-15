@@ -61,6 +61,12 @@ jobs:
       - run: |
           set -o pipefail
           npm test 2>&1 | tee test.log || { msg=$(grep -E "not ok|✖|Error|expected|actual|^\s+[-+] " test.log | head -60 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g'); echo "::error title=Failing tests::$msg"; exit 1; }
+      # lint (ledger P3-05): three rules, all warnings for now, so this step fails only when the lint itself cannot run
+      # (a broken eslint.config.mjs, a parse error); the count of warnings is the last line of its output
+      - name: Lint (warnings only)
+        run: |
+          set -o pipefail
+          npm run lint 2>&1 | tail -n 3
 
   server:
     name: Server (PostgreSQL 16 + end-to-end test)

@@ -48,7 +48,7 @@ check here is on the code and CI.
 
 | # | Problem | Where | Impact | Proposed fix | Owner |
 |---|---|---|---|---|---|
-| L1 | No lint | — | Style and some bugs only caught by review | ESLint with a small rule set, warnings first | Phase 3 |
+| L1 | No lint | — | Style and some bugs only caught by review | ESLint with a small rule set, warnings first — **done (P3-05, 15 Dec 2026)**: `npm run lint`, warnings only, CI job « Core rules » | Phase 3 |
 | L2 | Large web bundles | `format-*.js` 948 kB, `i18n-en` 821 kB, `i18n-ar` 812 kB (`docs/baseline.md` §3) | Slow first load on mobile data | Split by page and language | Phase 4 |
 | L3 | Slow core tests | ~25 min in CI, 440 s locally (`docs/baseline.md` §5) | Slow feedback, longer wait before a deploy | Find the slowest; share setups | Phase 4 |
 | L4 | CI-only secrets in the workflow | `.github/workflows/build.yml:68`, `:70` | Safe only if the live server uses other values; the server's guard (`apps/server/src/config.ts:35`) does not refuse these two | Add them to the guard's refused list | Phase 1 · fixed in P1-07a (14 Dec 2026): `config.ts › CI_ONLY_SECRETS` refuses both in production, the night exam checks it on the built server |

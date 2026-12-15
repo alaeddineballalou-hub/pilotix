@@ -17,7 +17,8 @@
     "dev:server": "npm run dev -w @pilotix/server",
     "dev:web": "npm run dev -w @pilotix/web",
     "db:migrate": "npm run migrate -w @pilotix/server",
-    "db:seed": "npm run seed -w @pilotix/server"
+    "db:seed": "npm run seed -w @pilotix/server",
+    "lint": "eslint"
   },
   "engines": {
     "node": "22.x"
@@ -27,5 +28,9 @@
     "find-my-way": "9.10.0",
     "@fastify/middie": "9.3.5",
     "@fastify/cors": "11.3.1"
+  },
+  "devDependencies": {
+    "eslint": "9.39.5",
+    "typescript-eslint": "8.72.0"
   }
 }
