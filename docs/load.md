@@ -26,14 +26,18 @@ What one made-up person does:
   (`POST lp/:slug/order`); then the next customer, from a new address.
 
 « Errors » are failures only: 5xx, 429, 401/403, no answer within 30 s. A 400 that is the app's own answer to the click
-is counted apart as « refused » — here always « cette commande ne vous est pas donnée » (an agent confirming an order
-of the « à appeler » list given to another agent): the app's rule, not the load.
+is counted apart as « refused » — here mostly « cette commande ne vous est pas donnée » (an agent confirming an order
+of the « à appeler » list given to another agent) and a few « … n'est pas une commune de la liste officielle » (a
+commune of the made-up data): the app's rules, not the load.
+
+The load shops have 200 agent accounts (5 × 40): at 1 000 at once (300 agents) 100 accounts run two agents each, with
+two live connections each.
 
 ## Results — 15 Dec 2026
 
 PC: Windows 11, Node 26, PostgreSQL 16 and Redis 7 in Docker, one server process (as live), commit `32ee09113` + this
 change. The test and the server share the PC: « test's own lag » is how late the test's own clock ran (its times are
-up to that much too long).
+up to that much too long). Database connections are read every 2 s: « busy » is the highest of those reads.
 
 ### Default settings (`DB_POOL_MAX` 20, `DB_PUBLIC_POOL_MAX` 6)
 
@@ -92,8 +96,8 @@ one after the other. 700 customers queue for those 6. Shown three ways:
    show: the database itself (38 connections busy, agents' p95 2–4 s: `orders.counts` p95 3 969 ms, the slowest) and
    the single server process (CPU peaks 109 % of one core).
 
-So one server copy as it runs today holds **500 people at once** comfortably (p95 under 1 s, no error) and fails its
-customers before 1 000. How many people are on the live server at once on a busy day is not measured yet (the
+So one server copy as it runs today holds **500 people at once** without an error (p95 0.8–2.5 s depending on the
+run, the landing page the slowest) and fails its customers before 1 000. How many people are on the live server at once on a busy day is not measured yet (the
 counts per route of S-15b give requests per minute, not people).
 
 ### What takes each limit
@@ -101,7 +105,7 @@ counts per route of S-15b give requests per minute, not people).
 | Limit | Seen at | Taken by |
 |---|---|---|
 | The customers' 6 connections: pages queue, no waiting limit, abandoned pages still built | 1 000 | **R-08a** (new row) |
-| The database at ~40 busy connections; `orders.counts` the slowest agents' action | 1 000 (with R-08a's fix) | S-06 (slow queries), S-03 (caching) |
+| The database: 38 connections busy at once (the two pools' limits together: 20 + 20) and `orders.counts` the slowest agents' action | 1 000 (with R-08a's fix) | S-06 (slow queries), S-03 (caching) |
 | One server process (one core) | 1 000 (peaks over 100 %) | S-11 (background work out), S-05 / S-01 (2+ copies) |
 | Per-address limits (`shared › rate-limits.ts`) | not measured here (each person its own address) | S-04 |
 

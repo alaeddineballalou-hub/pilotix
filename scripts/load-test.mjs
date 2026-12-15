@@ -33,6 +33,11 @@ if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(host)) {
   process.exit(2);
 }
 const ORIGIN = new URL(API).origin;
+const LOCAL = ['localhost', '127.0.0.1', '::1', '[::1]'];
+if (process.env.DATABASE_URL && !LOCAL.includes(new URL(process.env.DATABASE_URL).hostname)) {
+  console.error('refused: DATABASE_URL is not local staging');
+  process.exit(2);
+}
 const LEVELS = (process.env.LEVELS || '100,500,1000').split(',').map(Number).filter((n) => n > 0);
 const HOLD = Number(process.env.HOLD || 60) * 1000;
 const RAMP = Number(process.env.RAMP || 10) * 1000;
@@ -163,25 +168,27 @@ const solve = (ch, bits) => {
 };
 
 // ---------------------------------------------------------------- the made-up people
+let level = 0;
 let running = false;
-async function agentLoop(ag) {
+const on = (lv) => running && level === lv;
+async function agentLoop(ag, lv) {
   const sock = io(ORIGIN, { path: '/live', auth: { token: ag.token }, transports: ['websocket'], reconnection: false, extraHeaders: { 'X-Forwarded-For': ag.ip } });
   let opened = false;
   sock.on('connect', () => { opened = true; if (stats) stats.socketOk++; });
   sock.on('connect_error', () => { if (stats) stats.socketFail++; });
-  sock.on('disconnect', () => { if (running && opened && stats) stats.socketFail++; });
+  sock.on('disconnect', () => { if (on(lv) && opened && stats) stats.socketFail++; });
   sock.on('event', () => { if (stats) stats.events++; });
   try {
-    while (running) {
+    while (on(lv)) {
       const list = await rpc(ag.token, 'orders.list', { pageSize: 50, conf: ['new'] }, ag.ip);
       await sleep(rnd(1000, 3000));
-      if (!running) break;
+      if (!on(lv)) break;
       const rows = list.j?.rows ?? [];
       if (rows.length) {
         const o = pick(rows);
         await rpc(ag.token, 'orders.get', { id: o.id }, ag.ip);
         await sleep(rnd(2000, 5000));
-        if (!running) break;
+        if (!on(lv)) break;
         if (Math.random() < 0.3) await rpc(ag.token, 'orders.setConf', { ids: [o.id], status: 'confirmed' }, ag.ip);
       }
       if (Math.random() < 0.3) await rpc(ag.token, 'orders.counts', {}, ag.ip);
@@ -191,8 +198,8 @@ async function agentLoop(ag) {
     sock.close();
   }
 }
-async function customerLoop() {
-  while (running) {
+async function customerLoop(lv) {
+  while (on(lv)) {
     const ip = nextIp();
     const slug = pick(pages);
     const h = { 'User-Agent': UA, 'X-Forwarded-For': ip, 'Accept-Language': 'fr,ar;q=0.8' };
@@ -201,7 +208,7 @@ async function customerLoop() {
     try { C = page.code === 200 ? readPage(page.body) : null; } catch {}
     if (!C?.ch) { await sleep(rnd(1000, 3000)); continue; }
     await sleep(rnd(8000, 20000)); // reading the page, filling the form
-    if (!running) break;
+    if (!on(lv)) break;
     const variant = Array.isArray(C.vi) && C.vi.length ? (C.vi[0]?.id ?? null) : null;
     const body = {
       name: 'Client Charge', phone: phone(), wilaya: 16, commune: 'Hydra', variant, qty: 1, hp: '',
@@ -258,17 +265,18 @@ async function dbConns() {
 
 // ---------------------------------------------------------------- the levels
 const results = [];
-for (const level of LEVELS) {
-  const nAgents = Math.round(level * AGENT_SHARE);
-  const nCust = level - nAgents;
-  console.log(`\n== ${level} at once (${nAgents} agents, ${nCust} customers): ramp ${RAMP / 1000} s, hold ${HOLD / 1000} s`);
+for (const atOnce of LEVELS) {
+  const lv = ++level;
+  const nAgents = Math.round(atOnce * AGENT_SHARE);
+  const nCust = atOnce - nAgents;
+  console.log(`\n== ${atOnce} at once (${nAgents} agents, ${nCust} customers): ramp ${RAMP / 1000} s, hold ${HOLD / 1000} s`);
   stats = newStats();
   running = true;
   const t0 = Date.now();
   const loops = [];
-  for (let i = 0; i < level; i++) {
-    const delay = (RAMP * i) / level;
-    loops.push(sleep(delay).then(() => (running ? (i < nAgents ? agentLoop(agents[i % agents.length]) : customerLoop()) : null)));
+  for (let i = 0; i < atOnce; i++) {
+    const delay = (RAMP * i) / atOnce;
+    loops.push(sleep(delay).then(() => (on(lv) ? (i < nAgents ? agentLoop(agents[i % agents.length], lv) : customerLoop(lv)) : null)));
   }
   const use0 = serverUse();
   const mem0 = use0.mb;
@@ -278,14 +286,16 @@ for (const level of LEVELS) {
   lag.enable();
   let cpuMax = 0;
   let last = use0;
+  let lastAt = Date.now();
   let conns = { n: 0, active: 0, locked: 0 };
   while (Date.now() - t0 < RAMP + HOLD) {
     await sleep(2000);
     const u = serverUse();
     const m = u.mb;
     if (m != null) memMax = Math.max(memMax ?? 0, m);
-    if (u.cpuMs != null && last.cpuMs != null) cpuMax = Math.max(cpuMax, Math.round(((u.cpuMs - last.cpuMs) / 2000) * 100));
+    if (u.cpuMs != null && last.cpuMs != null) cpuMax = Math.max(cpuMax, Math.round(((u.cpuMs - last.cpuMs) / Math.max(1, Date.now() - lastAt)) * 100));
     last = u;
+    lastAt = Date.now();
     const c = await dbConns().catch(() => null);
     if (c) conns = { n: Math.max(conns.n, c.n), active: Math.max(conns.active, c.active), locked: Math.max(conns.locked, c.locked) };
     if (Math.round((Date.now() - t0) / 2000) % 5 === 0) console.log(`  ${Math.round((Date.now() - t0) / 1000)} s · ${stats.requests} requests · ${stats.errors} errors · memory ${m ?? '?'} MB · db ${c ? `${c.n} open, ${c.active} busy` : '?'}`);
@@ -303,7 +313,7 @@ for (const level of LEVELS) {
   }
   const all = Object.values(stats.t).flat().sort((x, y) => x - y);
   const res = {
-    level, agents: nAgents, customers: nCust, seconds: Math.round(secs), requests: stats.requests, rps: Math.round((stats.requests / secs) * 10) / 10,
+    level: atOnce, agents: nAgents, agentAccounts: Math.min(nAgents, agents.length), customers: nCust, seconds: Math.round(secs), requests: stats.requests, rps: Math.round((stats.requests / secs) * 10) / 10,
     errors: stats.errors, errorRate: stats.requests ? Math.round((stats.errors / stats.requests) * 10000) / 100 : 0,
     refused: stats.refused, refusedWhy: stats.refusedWhy,
     p95: Math.round(pct(all, 0.95) ?? 0), actions, codes: stats.codes, ordersPlaced: stats.orders,
@@ -316,7 +326,7 @@ for (const level of LEVELS) {
   const slowest = Object.entries(actions).filter(([a]) => a !== 'lp order').sort((x, y) => y[1].p95 - x[1].p95)[0];
   if (res.errorRate / 100 > MAX_ERRORS || (slowest && slowest[1].p95 > SLOW_MS)) {
     res.broke = res.errorRate / 100 > MAX_ERRORS ? `errors ${res.errorRate} % > ${MAX_ERRORS * 100} %` : `${slowest[0]} p95 ${slowest[1].p95} ms > ${SLOW_MS} ms`;
-    console.log(`  FIRST LIMIT at ${level}: ${res.broke}; the climb stops here`);
+    console.log(`  FIRST LIMIT at ${atOnce}: ${res.broke}; the climb stops here`);
     break;
   }
   await sleep(5000);
