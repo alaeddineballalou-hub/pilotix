@@ -7,6 +7,7 @@ import { type ConfStatus, type FollowStatus, DEMO_PASSWORD, FOLLOW_BACK } from '
 import { Db, num } from './db';
 import type { Tenancy } from './platform/tenancy';
 import { provisionShop } from './platform/shops';
+import { attachProfile } from './platform/accounts';
 import { hashPassword } from './modules/users';
 import { setSetting, DEFAULT_SETTINGS } from './settings';
 import { FIRST, LAST, PLACES, PRODUCTS } from './seed';
@@ -87,6 +88,8 @@ export async function seedLoad(t: Tenancy, sizes: LoadSizes = LOAD_DEFAULT, opts
     person('livreur1', `${pick(FIRST)} ${pick(LAST)}`, ['livreur']);
     person('livreur2', `${pick(FIRST)} ${pick(LAST)}`, ['livreur']);
     const ids = (await bulk(db, 'profiles', ['name', 'email', 'phone', 'password_hash', 'roles'], team, 'RETURNING id')).map((r) => num(r.id));
+    // each one logs in like a team member added in Réglages (an account with this password): the load test (R-08)
+    for (const id of ids) await attachProfile(t, shop.schema, id, { verified: true });
     const agents = ids.slice(0, sizes.agents);
     const [, depot, suivi, liv1, liv2] = ids.slice(sizes.agents);
 

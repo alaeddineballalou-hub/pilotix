@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONF_STATUSES, FOLLOW_STATUSES } from '@pilotix/shared';
+import { CONF_STATUSES, DEMO_PASSWORD, FOLLOW_STATUSES } from '@pilotix/shared';
 import { migrate, migrateAll, pgliteTenancy, seedBase, seedLoad } from '../index';
+import { checkAccountPassword, membershipsOf } from '../platform';
 
 // P4-01: the big synthetic data for staging, here in small sizes (the same code fills 5 shops × 50,000 orders)
 test('seedLoad: adds new made-up shops with their team, couriers, customers and a year of orders, and nothing else', async () => {
@@ -47,6 +48,10 @@ test('seedLoad: adds new made-up shops with their team, couriers, customers and 
       assert.ok(new Date(span.hi).getTime() <= now && new Date(span.lo).getTime() >= now - 12 * 30 * 86_400_000);
       // the customers' counters match their orders
       assert.equal(Number((await one(`SELECT count(*) AS n FROM customers c WHERE c.orders <> (SELECT count(*) FROM orders o WHERE o.customer_id = c.id)`)).n), 0);
+      // the team logs in like real members (R-08's load test): agent1 has an account that opens this shop, as a confirmation agent
+      const agent = `agent1@${s.slug}.pilotix.test`;
+      assert.ok(await checkAccountPassword(t, agent, DEMO_PASSWORD), 'agent1 logs in');
+      assert.deepEqual((await membershipsOf(t, agent)).map((m) => [m.schema, m.roles]), [[s.schema, ['confirmation']]]);
       // every order is in its own shop's refs (LD…), and the next ref follows them
       assert.equal(Number((await one(`SELECT count(*) AS n FROM orders WHERE ref NOT LIKE 'LD%'`)).n), 0);
     }

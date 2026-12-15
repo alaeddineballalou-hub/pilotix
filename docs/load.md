@@ -1,0 +1,110 @@
+# Load test — how many people Pilotix holds at once (ledger R-08)
+
+**On local staging only, never on pilotix.online.** Made-up data only (P4-01's big data). Script:
+[`scripts/load-test.mjs`](../scripts/load-test.mjs) (it refuses any address that is not this PC).
+
+## How to run it
+
+```bash
+TRUST_PROXY=loopback bash scripts/staging-local.sh --big --keep      # staging + 5 shops × 50,000 orders, server on :3100
+DATABASE_URL=postgres://pilotix:pilotix_staging@127.0.0.1:55432/pilotix node scripts/load-test.mjs
+bash scripts/staging-local.sh --down                                  # afterwards
+```
+
+`TRUST_PROXY=loopback` lets each made-up person have its own address (`X-Forwarded-For`), like real customers behind
+Caddy: the per-address limits (`shared › rate-limits.ts`) are not what this measures. Options: `LEVELS` (default
+`100,500,1000`), `HOLD` seconds per level (60), `RAMP` (10), `AGENT_SHARE` (0.3), `MAX_ERRORS` (0.05) and `SLOW_MS`
+(2000): the climb stops at the first level above either. Each run writes `.staging/load-<time>.json` (not in git).
+
+What one made-up person does:
+
+- **an agent** (30 %): one of the load shops' 40 confirmation agents per shop (`agentN@load-S.pilotix.test`), its live
+  updates open (Socket.IO `/live`); lists « à appeler » (`orders.list`, 50 rows), opens one (`orders.get`), confirms
+  about a third (`orders.setConf`), reads the counts now and then (`orders.counts`), 1–5 s between clicks;
+- **a customer** (70 %): opens one of the demo shop's 16 landing pages (`GET lp/:slug`), reads the page's signed
+  challenge as the browser does, stays 8–20 s (reading, filling the form), solves the page's proof of work and orders
+  (`POST lp/:slug/order`); then the next customer, from a new address.
+
+« Errors » are failures only: 5xx, 429, 401/403, no answer within 30 s. A 400 that is the app's own answer to the click
+is counted apart as « refused » — here always « cette commande ne vous est pas donnée » (an agent confirming an order
+of the « à appeler » list given to another agent): the app's rule, not the load.
+
+## Results — 15 Dec 2026
+
+PC: Windows 11, Node 26, PostgreSQL 16 and Redis 7 in Docker, one server process (as live), commit `32ee09113` + this
+change. The test and the server share the PC: « test's own lag » is how late the test's own clock ran (its times are
+up to that much too long).
+
+### Default settings (`DB_POOL_MAX` 20, `DB_PUBLIC_POOL_MAX` 6)
+
+| At once | Requests/s | p95 all | Errors | Refused | Server memory max | DB connections max (busy) | Server CPU avg / max (one core = 100 %) | Test's own lag p99 | Live failed |
+|---|---|---|---|---|---|---|---|---|---|
+| 100 | 17.3 | 736 ms | 0 % | 5 | 225 MB | 15 (0) | 9 / 21 % | 294 ms | 0 |
+| 500 | 84.2 | 814 ms | 0 % | 10 | 313 MB | 26 (0) | 38 / 63 % | 311 ms | 0 |
+| 1 000 | 113.5 | 20 588 ms | **1.27 %** | 29 | 496 MB | 33 (23) | 52 / 91 % | 415 ms | 0 |
+
+| At once | Action | n | p50 | p95 | p99 |
+|---|---|---|---|---|---|
+| 100 | orders.list | 483 | 28 ms | 92 ms | 293 ms |
+| 100 | orders.counts | 156 | 86 ms | 165 ms | 315 ms |
+| 100 | landing page | 302 | 24 ms | 52 ms | 299 ms |
+| 100 | landing order ¹ | 241 | 629 ms | 836 ms | 969 ms |
+| 500 | orders.list | 2 230 | 68 ms | 333 ms | 392 ms |
+| 500 | orders.counts | 608 | 168 ms | 478 ms | 544 ms |
+| 500 | orders.get | 330 | 96 ms | 367 ms | 421 ms |
+| 500 | landing page | 1 467 | 115 ms | 907 ms | 1 481 ms |
+| 500 | landing order ¹ | 1 171 | 733 ms | 895 ms | 998 ms |
+| 1 000 | orders.list | 4 162 | 294 ms | 1 186 ms | 1 941 ms |
+| 1 000 | orders.counts | 1 167 | 752 ms | 2 135 ms | 2 780 ms |
+| 1 000 | orders.get | 456 | 490 ms | 1 888 ms | 2 354 ms |
+| 1 000 | **landing page** | 1 524 | **7 483 ms** | **30 003 ms** (no answer) | 30 278 ms |
+| 1 000 | landing order ¹ | 758 | 14 285 ms | 24 296 ms | 25 578 ms |
+
+¹ An order's answer is never faster than 250–600 ms on purpose (`api.ts › orderFloor`: a blocked order must not be
+told apart by its speed).
+
+Live updates: every agent's connection opened and none dropped at any level (300 at 1 000). Orders placed by the
+customers: 241 at 100, 1 171 at 500, only 758 at 1 000 (fewer than at 500).
+
+A first run the same day gave the same picture with a slower landing page at 500 (p95 2 461 ms, p99 2 600 ms): the
+times at 500 vary between runs. A second run at 1 000 with the default settings (35 s) had the landing page as slow
+(p50 8.2 s, p95 20.2 s) but no request without an answer: at 1 000 the pages are always far too slow, and sometimes
+customers get nothing.
+
+### The first thing that breaks: the customers' 6 database connections
+
+At 1 000 at once (700 customers, 300 agents), **the landing pages stop answering**: median 7.5 s, p95 at the 30 s
+limit, 1.27 % of all requests (all of them landing pages) never answered; fewer orders arrive than at 500. The agents'
+screens stay usable (p95 1–2 s) and the server's CPU still has room (52 % of one core on average).
+
+Why: the landing pages and their orders use their own pool of **6** database connections (`DB_PUBLIC_POOL_MAX`,
+`apps/server/src/config.ts`: « busy screens never make a customer wait »), and a page is built with about 15 queries
+one after the other. 700 customers queue for those 6. Shown three ways:
+
+1. **Pool for the screens raised, customers' pool left at 6** (`DB_POOL_MAX=40`): agents faster (`orders.list` p50
+   93 ms instead of 294 ms) but landing pages worse — median at the 30 s limit, 21.6 % of requests failed, no order
+   placed at all.
+2. **The queue outlives the customers.** A customer who gives up (30 s) does not take their page off the queue: after
+   that run stopped, one more page asked by hand waited **247 s** — the server was still building pages for customers
+   long gone. Nothing limits how long a page may wait for a connection.
+3. **Customers' pool at 20** (`DB_PUBLIC_POOL_MAX=20`, the rest as default), 1 000 at once again: **0 % errors**,
+   landing page p50 5.8 s / p95 16.7 s (was 7.5 s / 30 s), **1 456 orders** placed (was 758). Behind it the next limits
+   show: the database itself (38 connections busy, agents' p95 2–4 s: `orders.counts` p95 3 969 ms, the slowest) and
+   the single server process (CPU peaks 109 % of one core).
+
+So one server copy as it runs today holds **500 people at once** comfortably (p95 under 1 s, no error) and fails its
+customers before 1 000. How many people are on the live server at once on a busy day is not measured yet (the
+counts per route of S-15b give requests per minute, not people).
+
+### What takes each limit
+
+| Limit | Seen at | Taken by |
+|---|---|---|
+| The customers' 6 connections: pages queue, no waiting limit, abandoned pages still built | 1 000 | **R-08a** (new row) |
+| The database at ~40 busy connections; `orders.counts` the slowest agents' action | 1 000 (with R-08a's fix) | S-06 (slow queries), S-03 (caching) |
+| One server process (one core) | 1 000 (peaks over 100 %) | S-11 (background work out), S-05 / S-01 (2+ copies) |
+| Per-address limits (`shared › rate-limits.ts`) | not measured here (each person its own address) | S-04 |
+
+Not measured here: pictures and videos of the pages (Cloudflare keeps them, S-02), Dellal and the other AI work, the
+courier syncs and the night jobs running during the load, and a real phone network. The test itself runs on the same
+PC as the server: on a machine of its own the times would be a little shorter, and the limits are the same.
