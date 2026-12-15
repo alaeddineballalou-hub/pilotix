@@ -774,6 +774,10 @@
   "P1-07h": {
    "hash": "e8e6e384706c",
    "words": "Message AI's TikTok updates: see who sends them; if TikTok itself, check its signature"
+  },
+  "CI-01": {
+   "hash": "9e5963bf3d07",
+   "words": "Fix Pilotix CI, red since 14 Dec (Doctors test): no update can go live until it is green"
   }
  },
  "decisions": {
