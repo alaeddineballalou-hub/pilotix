@@ -984,20 +984,17 @@ function PayTake({ p, into: into0, help, edit, name, onClose }: { p: Pay; into: 
             <input type="number" inputMode="numeric" min={0} value={got} placeholder="0" aria-label={label} onFocus={(e) => e.target.select()} onChange={(e) => setGot(e.target.value)} />
             <span>DA</span>
           </label>
+          {/* the same « écart » row as a company's receipt (CompanyReceipt) */}
           {ok && (
-            <p className={`pxk-gap${gap > 0 ? ' up' : gap < 0 ? ' down' : ''}`}>
-              {gap ? (
-                <>
-                  {t('caisse.pay.gotCounted', { v: da(p.amount) })} · {t('caisse.pay.gotGap')}{' '}
-                  <b className="ltr">
-                    {gap > 0 ? '+' : '−'}
-                    {da(Math.abs(gap))}
-                  </b>
-                </>
-              ) : (
-                t('caisse.pay.gotSame')
+            <div className="pxk-gap">
+              <span>{gap ? `${t('caisse.pay.gotCounted', { v: da(p.amount) })} · ${t('caisse.pay.gotGap')}` : t('caisse.pay.gotSame')}</span>
+              {gap !== 0 && (
+                <b className={`ltr ${gap > 0 ? 'ok' : 'bad'}`}>
+                  {gap > 0 ? '+' : '−'}
+                  {da(Math.abs(gap))}
+                </b>
               )}
-            </p>
+            </div>
           )}
         </>
       )}
