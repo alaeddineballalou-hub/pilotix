@@ -794,6 +794,10 @@
   "P3-04b": {
    "hash": "3384a189a186",
    "words": "The autopilot on your PC uses Node 22, like the server (waits for your D35 answer)"
+  },
+  "R-08a": {
+   "hash": "d6f04675e34f",
+   "words": "At busy times, landing pages answer fast, not after minutes; more orders get through"
   }
  },
  "decisions": {
