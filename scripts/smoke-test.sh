@@ -16,7 +16,8 @@ echo "→ no token refused";           [ "$(curl -s -o /dev/null -w '%{http_code
 ADMIN=$(login admin@demo.pilotix.dz); CONF=$(login samira@demo.pilotix.dz); DEPOT=$(login karim@demo.pilotix.dz); LIV=$(login lamine@demo.pilotix.dz)
 echo "→ Android login persists across shifts; logout still revokes only that device"
 PHONE=$(curl -fsS -A 'Android PilotixApp' -X POST "$API/auth/login" -H 'Content-Type: application/json' -d '{"email":"samira@demo.pilotix.dz","password":"demo-pilotix"}' | j .token)
-echo "$PHONE" | node -e "const t=JSON.parse(Buffer.from(require('fs').readFileSync(0,'utf8').split('.')[1],'base64url')); if(t.exp-t.iat!==30*86400) process.exit(1)"
+# a phone session lives 7 days and moves on at each use (P1-07c, the owner's D34 « A »: core/appsession.ts › APP_SESSION)
+echo "$PHONE" | node -e "const t=JSON.parse(Buffer.from(require('fs').readFileSync(0,'utf8').split('.')[1],'base64url')); if(t.exp-t.iat!==7*86400||t.app!==1) process.exit(1)"
 curl -fsS -X POST "$API/auth/logout" -H "Authorization: Bearer $PHONE" -H 'Content-Type: application/json' -d '{}' >/dev/null
 [ "$(code "$PHONE" me.get)" = 401 ] && [ "$(code "$CONF" me.get)" != 401 ] || exit 1
 echo "→ orders.list";                [ "$(rpc "$CONF" orders.list '{"pageSize":5}' | j .total)" -ge 100 ]
