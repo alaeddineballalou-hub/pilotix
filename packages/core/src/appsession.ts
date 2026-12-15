@@ -6,7 +6,8 @@
 // « Se déconnecter » still ends it everywhere) that lives APP_SESSION.idleDays again: a phone used every day never has to
 // log in again (the 30 days of the owner's answer start again at each use, so they are never reached), and a phone not
 // opened for 7 days must log in again. Before this change a phone token lived 30 days whatever happened; such a token
-// (no `app` mark, lifetime longer than a day) is treated as a phone session too, so its first use moves it to the new rule.
+// (no `app` mark, lifetime longer than LEGACY_APP_SECONDS) is treated as a phone session too, so its first use moves it
+// to the new rule. A browser token (JWT_EXPIRES, 12 h) never comes near that length.
 //
 // Not done here (P1-07c2): only a real phone-app login getting it. The server tells the app by its user agent, which
 // anybody can type; a real proof needs a change in the phone app itself (mobile/), held for the owner.
@@ -38,11 +39,14 @@ export interface AppTokenClaims {
   typ?: string;
 }
 
-/** A phone session: marked `app`, or a token made before the mark that lives longer than a day (the old 30 days). */
+/** An unmarked token longer than this (seconds) is an old phone token (30 days); longer than any phone session now. */
+export const LEGACY_APP_SECONDS = (APP_SESSION.idleDays + 1) * 86_400;
+
+/** A phone session: marked `app`, or a token made before the mark that lives longer than 8 days (the old 30 days). */
 export function isAppSession(c: AppTokenClaims): boolean {
   if (c.typ) return false;
   if (c.app === 1) return true;
-  return typeof c.iat === 'number' && typeof c.exp === 'number' && c.exp - c.iat > 86_400;
+  return typeof c.iat === 'number' && typeof c.exp === 'number' && c.exp - c.iat > LEGACY_APP_SECONDS;
 }
 
 /**

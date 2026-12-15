@@ -33,6 +33,9 @@ test('appsession: which tokens are phone sessions', () => {
   assert.equal(isAppSession({ sub: 1, iat: now, exp: now + 12 * 3600 }), false);
   // a phone token made before this change (30 days, no mark): moved to the new rule at its first use
   assert.equal(isAppSession({ sub: 1, iat: now, exp: now + 30 * DAY }), true);
+  // an unmarked token of a few days (JWT_EXPIRES set longer one day) is not taken for a phone session
+  assert.equal(isAppSession({ sub: 1, iat: now, exp: now + 3 * DAY }), false);
+  assert.equal(isAppSession({ sub: 1, iat: now, exp: now + 8 * DAY }), false);
   // a picker ticket, a door ticket or a staff token is never a shop phone session
   assert.equal(isAppSession({ sub: 1, app: 1, typ: 'pick', iat: now, exp: now + 30 * DAY }), false);
   assert.equal(isAppSession({ sub: 1, typ: 'device', iat: now, exp: now + 30 * DAY }), false);
@@ -75,4 +78,5 @@ test('appsession: the server and the page use the rule (signShop, AuthGuard on b
   const web = read('apps/web/src/lib/backend.ts');
   assert.match(web, /res\.headers\.get\('x-pilotix-token'\)/);
   assert.equal(web.match(/this\.renewed\(res, sent\);/g)?.length, 2, 'kept from actions and uploads');
+  assert.match(web, /auth: \(cb\) => cb\(\{ token: this\.token \}\)/, 'the live updates reconnect with the current token');
 });

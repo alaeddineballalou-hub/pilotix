@@ -446,7 +446,8 @@ class RemoteBackend implements Backend {
   private async connect() {
     this.socket?.disconnect();
     const { io } = await import('socket.io-client');
-    const s = io(apiUrl(), { path: '/live', auth: { token: this.token }, transports: ['websocket', 'polling'], reconnectionDelayMax: 10_000 });
+    // the token is read again at each reconnection: the phone app's session moves on at each use (P1-07c)
+    const s = io(apiUrl(), { path: '/live', auth: (cb) => cb({ token: this.token }), transports: ['websocket', 'polling'], reconnectionDelayMax: 10_000 });
     s.on('event', (e: LiveEvent) => this.listeners.forEach((l) => l(e)));
     this.socket = s;
   }
