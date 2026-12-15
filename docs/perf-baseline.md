@@ -12,19 +12,25 @@ node scripts/perf-baseline.mjs                  # 5 runs; writes .staging/perf-<
 bash scripts/staging-local.sh --down            # afterwards
 ```
 
+Each run confirms about 115 made-up orders and locks some: build staging again (`--down`, then `--big --keep`) before
+every baseline, so two baselines start from the same data.
+
 Options: `RUNS` (5), `SAMPLES` (20 calls per screen per run), `WARMUP` (3 calls not counted), `SHOP` (1).
 
 What it measures: **one person at a time** (no load — how much load Pilotix holds is R-08, [load.md](load.md)), on the
 made-up shop `load-1` (50,000 orders over 12 months, about 45,000 customers, 310,000 events): its owner for the managers'
 screens, its first agent (`agent1@load-1.pilotix.test`) for the agent's own clicks. Each line is the call the page makes,
-with the same input as the web app sends (`apps/web/src/pages/confirmation`, `depot`, `dashboard`), so a time here is the
+with the input the web app sends (`apps/web/src/pages/confirmation`, `depot`, `dashboard`; the Tableau de bord's period
+is written by hand as the last 30 days up to now, and « Retours » is sorted by `updated_at`), so a time here is the
 server's answer time for that screen, measured from the test program on the same PC (no network, no browser drawing).
 
 - The Statistiques periods are « 30 derniers jours ». The Tableau de bord's boards keep an answer 20 s
   (`board.ts › boardCache`): the script moves the period's end by one millisecond each call, so every call is worked
   out — the time a manager waits when the board is opened after the cache ran out, not a cache hit.
 - « confirm an order »: a different order « à appeler » each call (made-up orders of `load-1`), confirmed.
-- « next customer »: `orders.next` picks and locks a real order each time (« Commande suivante »).
+- « next customer »: `orders.next` with an empty `skip` (checked once: it answers a real order). An order already
+  locked by the same agent can be picked again, so after the first call it may give the same order back: a light case
+  of « Commande suivante », not a new order each time.
 - The made-up owners have no number on their account: the script's login saves a made-up 0699… number (staging has
   no WhatsApp code), as a person does at first login.
 

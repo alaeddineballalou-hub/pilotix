@@ -139,6 +139,7 @@ for (let run = 1; run <= RUNS; run++) {
       const i = input();
       if (i === null) break;
       const r = await call(tok, name, i);
+      if (r.ok && name === 'orders.next' && r.j?.id == null) result[c].empty = (result[c].empty || 0) + 1; // nothing to call: a cheap answer
       if (!r.ok) {
         result[c].errors++;
         result[c].firstError ??= `${r.code} ${r.body.slice(0, 160)}`;
@@ -153,8 +154,8 @@ for (let run = 1; run <= RUNS; run++) {
 
 const ms = (v) => (v == null ? '—' : `${Math.round(v)} ms`);
 const lines = [
-  `| Page | Screen / action | Call | p50 (median of runs) | p95 (median of runs) | p95 lowest – highest run | Errors |`,
-  `|---|---|---|---|---|---|---|`,
+  `| Page | Screen / action | Call | p50 (median of runs) | p95 (median of runs) | p95 lowest – highest run | Calls counted | Errors |`,
+  `|---|---|---|---|---|---|---|---|`,
 ];
 for (const r of result) {
   const p95s = r.runs.map((x) => x.p95).filter((v) => v != null);
@@ -163,7 +164,7 @@ for (const r of result) {
   r.p50 = median(p50s);
   r.p95min = p95s.length ? Math.min(...p95s) : null;
   r.p95max = p95s.length ? Math.max(...p95s) : null;
-  lines.push(`| ${r.page} | ${r.label} | \`${r.name}\` | ${ms(r.p50)} | ${ms(r.p95)} | ${ms(r.p95min)} – ${ms(r.p95max)} | ${r.errors}${r.firstError ? ` (${r.firstError.replace(/\|/g, '/').slice(0, 80)})` : ''} |`);
+  lines.push(`| ${r.page} | ${r.label} | \`${r.name}\` | ${ms(r.p50)} | ${ms(r.p95)} | ${ms(r.p95min)} – ${ms(r.p95max)} | ${r.runs.reduce((a, x) => a + x.n, 0)} | ${r.errors}${r.empty ? ` · ${r.empty} with nothing to call` : ""}${r.firstError ? ` (${r.firstError.replace(/\|/g, '/').slice(0, 80)})` : ''} |`);
 }
 mkdirSync('.staging', { recursive: true });
 const file = `.staging/perf-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
