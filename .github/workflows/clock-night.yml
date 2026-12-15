@@ -1,0 +1,39 @@
+# Tests that do not depend on the hour (ledger P3-02 / P3-02b, issues M1). The core tests run once a week at 00:30
+# Algiers (23:30 UTC), the hour where a test that takes the UTC day for the Algiers day, or « today » with fixed times,
+# turns red. Its own workflow, not « Pilotix CI »: a red night here never blocks a deploy (deploy.yml reads build.yml
+# only). Same steps as build.yml's « core » job. No database, no secret, nothing deployed.
+# Red: read the failing test, check it with scripts/test-clock.mjs (TEST_CLOCK=<the run's start>) and fix the test.
+# Rollback: delete this file.
+name: Tests at 00:30 Algiers
+
+on:
+  schedule:
+    - cron: '30 23 * * 2' # Tuesday 23:30 UTC = Wednesday 00:30 Algiers; first run 15 Dec 2026, then weekly
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clock-night
+  cancel-in-progress: false
+
+jobs:
+  core:
+    name: Core rules at 00:30 Algiers
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # no GitHub key in .git/config while package code runs (P1-02c)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # no package script runs; only the allowed ones run again, and no key is on the runner (ledger P1-02c)
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
+      - name: When the tests start (Algiers)
+        run: TZ=Africa/Algiers date '+%F %T %Z'
+      - run: |
+          set -o pipefail
+          npm test 2>&1 | tee test.log || { msg=$(grep -E "not ok|✖|Error|expected|actual|^\s+[-+] " test.log | head -60 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g'); echo "::error title=Failing tests at 00:30 Algiers::$msg"; exit 1; }
