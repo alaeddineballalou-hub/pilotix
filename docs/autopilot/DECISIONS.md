@@ -450,7 +450,7 @@ The next run applies it.
 - Options: A) the three lines build their check with Pilotix's own helpers (same inputs, same answers); every other
   line stays word for word; the reviewer checks that no expected answer moved (recommended)  B) keep zod 3 for now:
   the upgrade waits
-- Answer:
+- Answer: A — the three lines build their check with Pilotix's own helpers (same inputs, same answers); every other line stays word for word; the reviewer checks that no expected answer moved. 15 Dec 2026 08:43 (the owner on the Development Pilotix page)
 
 ### D34 — How long the phone app stays logged in (P1-07c)
 - Status: open
