@@ -154,8 +154,9 @@ async function linesRun(ctx: Ctx, c: Company, read: boolean) {
       const rets = (await feesToTake(ctx.db)).filter((f) => f.companyId === c.id && f.kind === 'return' && f.tracking).slice(0, LINES_MAX);
       const items = rets.map((f) => ({ id: f.id, tracking: f.tracking!, extId: null }));
       const got: BackParcel[] = !items.length ? [] : isDemo(ctx) ? demoBack(ctx, items) : ((await courier(ctx, 'handedBack', { companyId: c.id, items })) as BackParcel[]);
-      // tracking → handed back at (exact time), or null: not handed back; a return it did not answer for: not in it
-      back = new Map(got.map((b) => [b.tracking, b.at ? courierTime(b.at) : null] as [string, string | null]));
+      // tracking → handed back at (exact time), or null: not handed back; a return it did not answer for, or whose time
+      // cannot be read: not in it (stays where it was)
+      back = new Map(got.flatMap((b): [string, string | null][] => (!b.at ? [[b.tracking, null]] : courierTime(b.at) ? [[b.tracking, courierTime(b.at)]] : [])));
     }
   }
   const backs = back;
