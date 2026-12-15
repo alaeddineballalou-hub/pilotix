@@ -83,6 +83,9 @@ the two small lists of names (+3.8 kB in the first file).
 | JS files | 178 | 216 |
 | All JS (minified / gzip) | 9 440.2 kB / 2 982.3 kB | 9 441.0 kB / 3 003.7 kB (the small files' own wrapping) |
 
+Sizes are Vite's printed figures, as in the rows above (it counts characters): on disk the new files weigh 592.9 kB
+(English) and 859.5 kB (Arabic, two bytes per Arabic letter); the before / after comparison uses the same measure.
+
 Why only a third: as for French, 47 files are reached by the frame (the shared lists `rights.ts`, `features.ts`,
 `menu.ts` and the frame's late parts). Moving those labels is a separate change.
 
