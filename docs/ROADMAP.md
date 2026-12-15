@@ -83,7 +83,7 @@ Exit — all MUST exist:
 Exit:
 - [ ] Role and surface matrix
 - [ ] Automated cross-tenant denial + permitted-access tests in CI
-- [ ] Scan lifecycle evidence
+- [x] Scan lifecycle evidence (P1-08: `core/src/test/platform.test.ts` « Scan switch »)
 - [ ] Remediation register; zero unresolved critical security findings; no material gap in critical access coverage
 - [ ] A shield blocks a chosen route on both doors within 10 s, with no restart, and lifts itself at its end time
 - [ ] A call with the trap's fake key raises a Doctor alert; normal use raises none
