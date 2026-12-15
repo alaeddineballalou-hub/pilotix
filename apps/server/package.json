@@ -9,7 +9,8 @@
     "start": "node dist/main.js",
     "migrate": "node dist/migrate.js",
     "seed": "node dist/migrate.js seed",
-    "seed:demo": "node dist/migrate.js demo"
+    "seed:demo": "node dist/migrate.js demo",
+    "seed:load": "node dist/migrate.js load"
   },
   "dependencies": {
     "@nestjs/common": "11.2.11",

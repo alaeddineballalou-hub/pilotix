@@ -20,6 +20,7 @@ export * from './settings';
 export { expandIp, ipNet } from './net';
 export { APP_SESSION, APP_EXPIRES, isAppUserAgent, isAppSession, appRenewal, revokeUntil, type AppTokenClaims } from './appsession';
 export { seedDemo, seedBase } from './seed';
+export { seedLoad, LOAD_DEFAULT, type LoadSizes, type LoadResult } from './seedload';
 export { seedPilotDemo } from './seeds/pilot';
 export { seedDemoPartners } from './demoPartners';
 export { seedDemoBoutiques, DEMO_BOUTIQUES, DEMO_LOGO } from './demoBoutiques';

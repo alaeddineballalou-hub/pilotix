@@ -57,9 +57,9 @@ const chance = (p: number) => rnd() < p;
 export { DEMO_ACCOUNTS, DEMO_PASSWORD } from '@pilotix/shared';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '@pilotix/shared';
 
-const FIRST = ['Amine', 'Yacine', 'Sofiane', 'Karim', 'Walid', 'Nassim', 'Riad', 'Mehdi', 'Bilal', 'Hichem', 'Lyes', 'Anis', 'Amel', 'Samira', 'Nadia', 'Lina', 'Sarah', 'Imane', 'Meriem', 'Yasmine', 'Rania', 'Khadidja', 'Asma', 'Selma', 'Fatima', 'Mohamed', 'Abdelkader', 'Houda'];
-const LAST = ['Benali', 'Bouzid', 'Haddad', 'Mansouri', 'Belkacem', 'Cherif', 'Saidi', 'Boudiaf', 'Ait Ahmed', 'Kaci', 'Meziane', 'Hamidi', 'Rahmani', 'Zerrouki', 'Brahimi', 'Lounis', 'Touati', 'Benyahia', 'Djebbar', 'Ouali', 'Bensalem', 'Khelifi'];
-const PLACES: [number, string[]][] = [
+export const FIRST = ['Amine', 'Yacine', 'Sofiane', 'Karim', 'Walid', 'Nassim', 'Riad', 'Mehdi', 'Bilal', 'Hichem', 'Lyes', 'Anis', 'Amel', 'Samira', 'Nadia', 'Lina', 'Sarah', 'Imane', 'Meriem', 'Yasmine', 'Rania', 'Khadidja', 'Asma', 'Selma', 'Fatima', 'Mohamed', 'Abdelkader', 'Houda'];
+export const LAST = ['Benali', 'Bouzid', 'Haddad', 'Mansouri', 'Belkacem', 'Cherif', 'Saidi', 'Boudiaf', 'Ait Ahmed', 'Kaci', 'Meziane', 'Hamidi', 'Rahmani', 'Zerrouki', 'Brahimi', 'Lounis', 'Touati', 'Benyahia', 'Djebbar', 'Ouali', 'Bensalem', 'Khelifi'];
+export const PLACES: [number, string[]][] = [
   [16, ['Bab Ezzouar', 'Hydra', 'Kouba', 'Bir Mourad Raïs', 'Chéraga', 'El Harrach', 'Dely Ibrahim', 'Bordj El Kiffan', 'Rouiba']],
   [16, ['Baraki', 'Draria', 'Saoula']],
   [31, ['Oran', 'Bir El Djir', 'Es Senia', 'Arzew']],
@@ -80,7 +80,7 @@ const PLACES: [number, string[]][] = [
   [10, ['Bouira']],
   [68, ['Bou Saâda']],
 ];
-const PRODUCTS = [
+export const PRODUCTS = [
   { name: 'Poussette canne pliable', sku: 'PX-POU', price: 12900, cost: 7200, w: 6, variants: ['Gris', 'Bleu marine', 'Rose'], packs: [], maxD: 1000 },
   { name: 'Ensemble bébé 3 pièces', sku: 'PX-ENS', price: 2900, cost: 1100, w: 0.4, variants: ['0-3 mois', '3-6 mois', '6-12 mois'], packs: [{ qty: 2, price: 5200 }, { qty: 3, price: 7500 }], maxD: 300 },
   { name: 'Biberon anti-colique 260 ml', sku: 'PX-BIB', price: 1500, cost: 600, w: 0.2, variants: [], packs: [{ qty: 3, price: 3900 }], maxD: 200 },

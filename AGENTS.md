@@ -139,8 +139,10 @@ test:        npm test             (builds shared + core, runs core tests)
 build:       npm run build
 migrate:     npm run db:migrate   (staging / local only)
 seed:        npm run db:seed      (staging / local only)
-staging:     bash scripts/staging-local.sh [--keep | --fresh | --down]   (local copy with the demo shop + smoke test, ~1 min;
-             Docker, Node 22, Git Bash on Windows; STAGING_EXTERNAL=1 to use a PostgreSQL 16 + Redis already running)
+staging:     bash scripts/staging-local.sh [--keep | --fresh | --down | --big]   (local copy with the demo shop + smoke test, ~1 min;
+             Docker, Node 22, Git Bash on Windows; STAGING_EXTERNAL=1 to use a PostgreSQL 16 + Redis already running;
+             --big adds the made-up shops load-1…load-5 × 50,000 orders for speed measures, LOAD_SHOPS / LOAD_ORDERS /
+             LOAD_AGENTS / LOAD_COURIERS / LOAD_MONTHS to change the sizes)
 journey:     npm run test:journey  (create + confirm an order, checked in the database)
 lint:        npm run lint         (ESLint, eslint.config.mjs: unused names, floating promises, `any`; warnings only
              for now, never a failure; TypeScript, npm run typecheck, stays the main check)

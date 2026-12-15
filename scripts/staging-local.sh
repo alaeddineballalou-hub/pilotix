@@ -6,6 +6,10 @@
 #   bash scripts/staging-local.sh --keep     same, and leave the server running (http://localhost:3100) for a look
 #   bash scripts/staging-local.sh --fresh    also delete the PostgreSQL container and its volume first
 #   bash scripts/staging-local.sh --down     stop and delete the staging containers and their data
+#   bash scripts/staging-local.sh --big      also add big made-up data (ledger P4-01): shops load-1…load-5, each with
+#                                            50,000 orders over 12 months, 40 agents, 3 couriers (seed:load; owners
+#                                            owner@load-<n>.pilotix.test, password demo-pilotix). Sizes: LOAD_SHOPS,
+#                                            LOAD_ORDERS, LOAD_AGENTS, LOAD_COURIERS, LOAD_MONTHS
 #   STAGING_EXTERNAL=1 bash scripts/staging-local.sh   no Docker: PostgreSQL 16 (user/password pilotix/pilotix_staging,
 #                                            database pilotix) and Redis already listen on 55432 and 56379
 #
@@ -25,10 +29,12 @@ PORT=3100
 SMTP=2626
 DIR=.staging
 KEEP=0
+BIG=0
 
 for a in "$@"; do
   case "$a" in
     --keep) KEEP=1 ;;
+    --big) BIG=1 ;;
     --fresh) docker rm -f "$PG" >/dev/null 2>&1 || true; docker volume rm "$VOL" >/dev/null 2>&1 || true ;;
     --down)
       [ -f "$DIR/server.pid" ] && kill "$(cat "$DIR/server.pid")" 2>/dev/null || true
@@ -38,7 +44,7 @@ for a in "$@"; do
       rm -rf "$DIR"
       echo "staging stopped and deleted"
       exit 0 ;;
-    *) echo "unknown option: $a (use --keep, --fresh or --down)" >&2; exit 2 ;;
+    *) echo "unknown option: $a (use --keep, --fresh, --down or --big)" >&2; exit 2 ;;
   esac
 done
 
@@ -92,6 +98,12 @@ npm run migrate -w @pilotix/server >"$DIR/migrate.log" 2>&1 || { tail -30 "$DIR/
 
 step "demo shop (seed:demo)"
 npm run seed:demo -w @pilotix/server >"$DIR/seed.log" 2>&1 || { tail -30 "$DIR/seed.log"; exit 1; }
+
+if [ "$BIG" = 1 ]; then
+  step "big made-up data (seed:load, P4-01)"
+  npm run seed:load -w @pilotix/server >"$DIR/load.log" 2>&1 || { tail -30 "$DIR/load.log"; exit 1; }
+  grep -E "^load-|Load data" "$DIR/load.log"
+fi
 
 step "start (mails to $DIR/mails, server on :$PORT)"
 if curl -fs "http://localhost:$PORT/api/health" >/dev/null 2>&1; then

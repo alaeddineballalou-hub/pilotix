@@ -26,6 +26,22 @@ async function main() {
     await core.seedDemo(db, { orders: Number(process.env.DEMO_ORDERS || 2400), expanded: true });
     await core.seedPilotDemo(db);
     console.log('Demo data created.');
+  } else if (process.argv[2] === 'load') {
+    // Big synthetic data for local staging (ledger P4-01): new made-up shops load-1… with many orders each, for
+    // measuring speed. Their accounts use the demo's public password: never in production, whatever is set.
+    if (process.env.NODE_ENV === 'production') throw new Error('Load data refused in production');
+    const env = (k: string, d: number) => (process.env[k] ? Number(process.env[k]) : d);
+    const d = core.LOAD_DEFAULT;
+    const started = Date.now();
+    const res = await core.seedLoad(t, {
+      shops: env('LOAD_SHOPS', d.shops),
+      orders: env('LOAD_ORDERS', d.orders),
+      agents: env('LOAD_AGENTS', d.agents),
+      couriers: env('LOAD_COURIERS', d.couriers),
+      months: env('LOAD_MONTHS', d.months),
+    });
+    for (const s of res.shops) console.log(`${s.slug} (${s.owner}): ${s.orders} orders, ${s.customers} customers, ${s.items} lines, ${s.events} events`);
+    console.log(`Load data created in ${Math.round((Date.now() - started) / 1000)} s.`);
   } else {
     const applied = await core.migrateAll(t);
     const done = Object.entries(applied).filter(([, v]) => v.length);
