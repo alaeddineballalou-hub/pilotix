@@ -101,7 +101,7 @@ npm run seed:demo -w @pilotix/server >"$DIR/seed.log" 2>&1 || { tail -30 "$DIR/s
 
 if [ "$BIG" = 1 ]; then
   step "big made-up data (seed:load, P4-01)"
-  npm run seed:load -w @pilotix/server >"$DIR/load.log" 2>&1 || { tail -30 "$DIR/load.log"; exit 1; }
+  ALLOW_LOAD_SEED=1 npm run seed:load -w @pilotix/server >"$DIR/load.log" 2>&1 || { tail -30 "$DIR/load.log"; exit 1; }
   grep -E "^load-|Load data" "$DIR/load.log"
 fi
 

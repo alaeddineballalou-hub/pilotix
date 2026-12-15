@@ -2,7 +2,7 @@
 // of thousands of orders over a year, for measuring speed (P4-02) and slow queries (S-06). Synthetic only: every
 // person, phone and order is invented. It only ADDS new shops (never touches shop #1 or any shop that exists), and the
 // server refuses it in production (apps/server/src/migrate.ts › « load »). Plain bulk inserts, no AI, no randomness
-// from the clock: the same sizes and seed always give the same data.
+// of its own: the same sizes, seed and `now` always give the same data (dates are counted back from `now`).
 import { type ConfStatus, type FollowStatus, DEMO_PASSWORD } from '@pilotix/shared';
 import { Db, num } from './db';
 import type { Tenancy } from './platform/tenancy';

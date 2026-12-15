@@ -29,7 +29,9 @@ async function main() {
   } else if (process.argv[2] === 'load') {
     // Big synthetic data for local staging (ledger P4-01): new made-up shops load-1… with many orders each, for
     // measuring speed. Their accounts use the demo's public password: never in production, whatever is set.
+    // ALLOW_LOAD_SEED=1 is set by scripts/staging-local.sh --big only: a plain « npm run seed:load » does nothing
     if (process.env.NODE_ENV === 'production') throw new Error('Load data refused in production');
+    if (process.env.ALLOW_LOAD_SEED !== '1') throw new Error('Load data only on local staging (scripts/staging-local.sh --big sets ALLOW_LOAD_SEED=1)');
     const env = (k: string, d: number) => (process.env[k] ? Number(process.env[k]) : d);
     const d = core.LOAD_DEFAULT;
     const started = Date.now();
