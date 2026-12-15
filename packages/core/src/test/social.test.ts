@@ -381,7 +381,15 @@ test('linked again: the new tokens reach the boutiques, a Page no longer shared 
     ads: [{ id: 'act_3003', account_id: '3003', name: 'Bébé pub', currency: 'USD' }],
   };
   const before: any = await call('social.list', a, {});
+  // chats waiting for their day to ask Meta again for the name and photo (dellal.metaName): the new key asks at once
+  const [noName] = await a.db.query(`INSERT INTO conversations (channel, external_id, profile_asked_at) VALUES ('messenger', 'psid-relink-1', now()) RETURNING id`);
+  const [full] = await a.db.query(
+    `INSERT INTO conversations (channel, external_id, customer_name, customer_photo, profile_asked_at) VALUES ('messenger', 'psid-relink-2', 'Amina B.', 'https://lookaside.fbsbx.com/p/a.jpg', now()) RETURNING id`,
+  );
   await linked(t, 'meta', { code: 'C3', state: s.state }, URL0);
+  const asked = async (id: number) => (await a.db.query(`SELECT profile_asked_at FROM conversations WHERE id = $1`, [id]))[0].profile_asked_at;
+  assert.equal(await asked(noName.id), null, 'no name: Meta is asked again at its next message');
+  assert.notEqual(await asked(full.id), null, 'its name and photo are there: its day stays');
   const now: any = await call('social.list', a, {});
   assert.equal(now.links.length, before.links.length, 'the same account, the same row');
   assert.deepEqual(now.links.find((l: any) => l.name === 'Karim Benali').assets.map((x: any) => x.name), ['Bébé pub', 'Bébé Confort DZ']);

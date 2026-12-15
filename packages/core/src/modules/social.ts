@@ -886,6 +886,11 @@ async function applyShop(db: Db, a: Applied): Promise<{ ig: { id: string; userna
   if (a.kind === 'page') {
     const ig = a.extra?.ig?.id ? { id: String(a.extra.ig.id), username: String(a.extra.ig.username ?? '') } : null;
     await put(db, SOCIAL_KEYS.pageToken, a.token);
+    // a new key for the Page (the owner, 15 Dec 2026: « Switch + small fix, film 11 today »): a chat with no name or no
+    // photo asks Meta again at its next customer message, instead of waiting for its day (modules/dellal.ts › metaName)
+    await db
+      .query(`UPDATE conversations SET profile_asked_at = NULL WHERE channel IN ('messenger', 'instagram') AND profile_asked_at IS NOT NULL AND (customer_name IS NULL OR customer_photo IS NULL)`)
+      .catch(() => null);
     const d = (await raw(db, 'dellal')) ?? {};
     // Instagram's answers: the account's key when it reaches the Page's Instagram inbox (every customer is answered
     // with it). A key connected before in Pilot Message stays the boutique's until « Tester » sees it fail (or the
