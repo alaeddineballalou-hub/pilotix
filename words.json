@@ -778,6 +778,10 @@
   "CI-01": {
    "hash": "9e5963bf3d07",
    "words": "Fix Pilotix CI, red since 14 Dec (Doctors test): no update can go live until it is green"
+  },
+  "P3-02b": {
+   "hash": "ebce73cce7df",
+   "words": "One test run at 00:30 that cannot block a deploy; fix the last tests red near midnight"
   }
  },
  "decisions": {
