@@ -62,7 +62,32 @@ own late parts (`lib/modals`: the order card and form). Moving those labels is a
 
 **Rollback.** Revert the commit: every French text goes back into the first file; nothing else depends on it.
 
-## What is left — P4-03b2 (English and Arabic by page)
+## P4-03b2 — English and Arabic by page (16 Dec 2026, from `ef9a3b240`)
 
-English and Arabic are fetched whole (900 kB each) by their readers. The same split for them: the frame's files with the
-language, each page's files with the page (and on a language change, the files already opened).
+**Change.** The same split as the French one, for the people who read Pilotix in English or Arabic. The frame's 47 files of
+each language sit in `i18n-en-*.js` / `i18n-ar-*.js`, fetched with the language; each page's other files (19 per
+language) are fetched with the page, in French (the fallback, as before) and in the reader's language
+(`lib/i18n.ts › withTexts`). On a language change, the frame's file of the new language and every file already opened
+are fetched before the page switches (`loadLanguage`). The safety net fetches a missing file in both languages. The
+Arabic plural fallback is applied to every Arabic file, frame or page. `apps/web/scripts/textfiles.mjs` now also writes
+`src/lib/i18n-en.ts` and `i18n-ar.ts` (the frame's lists) and the later lists (`textfiles.gen.ts › LATER_LANG`);
+`apps/web/test/textfiles.test.mjs` fails while one is out of date. French readers download nothing more than before but
+the two small lists of names (+3.8 kB in the first file).
+
+| | Before | After |
+|---|---|---|
+| `i18n-en-*.js` (English, only for English readers) | 900.74 kB / 306.10 kB | **587.78 kB / 200.91 kB** (−35 %) |
+| `i18n-ar-*.js` (Arabic, only for Arabic readers) | 900.05 kB / 364.57 kB | **588.74 kB / 239.26 kB** (−35 %) |
+| English / Arabic files fetched with their pages | — | 19 files each, 1.0–33 kB (`checks`, `doctor`, `pilotads`, `comptes`, `livraison`, `paie` …) |
+| `i18n-*.js` (French texts, every first open) | 692.82 kB / 233.47 kB | 696.64 kB / 234.23 kB (the later lists' names) |
+| JS files | 178 | 216 |
+| All JS (minified / gzip) | 9 440.2 kB / 2 982.3 kB | 9 441.0 kB / 3 003.7 kB (the small files' own wrapping) |
+
+Why only a third: as for French, 47 files are reached by the frame (the shared lists `rights.ts`, `features.ts`,
+`menu.ts` and the frame's late parts). Moving those labels is a separate change.
+
+**Rollback.** Revert the commit: English and Arabic go back to one file each; French stays as P4-03b1 left it.
+
+## What is left
+
+The shared lists that keep 47 files in the frame (`packages/shared › rights.ts`, `features.ts`, `menu.ts`), apart.

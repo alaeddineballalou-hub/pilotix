@@ -2,15 +2,17 @@ import type { Language } from '@pilotix/shared';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { store } from './store';
-import { FRAME_FR, LATER_FR, PART_TEXTS } from './textfiles.gen';
+import { FRAME_FR, LATER_FR, LATER_LANG, PART_TEXTS } from './textfiles.gen';
 
 // Every feature keeps its own translation files: locales/<lang>/<feature>.json → t('<feature>:key') or t('<feature>.key').
 // French is also the fallback when a text is missing. The French texts of the app's frame (menu, login, the order
 // card…) sit in the app's first file; each page fetches its other French files with its code (withTexts, ledger P4-03b1,
-// the lists in textfiles.gen.ts, written by scripts/textfiles.mjs). English and Arabic each come in a file of their own,
-// fetched only for the people who read them: one language's texts weigh about as much as the rest of the app.
+// the lists in textfiles.gen.ts, written by scripts/textfiles.mjs). English and Arabic are split the same way (P4-03b2):
+// the frame's files in a file of their own, fetched only for the people who read that language (i18n-en.ts, i18n-ar.ts),
+// and each page's other files fetched with the page in the reader's language.
 type Files = Record<string, { default: Record<string, unknown> }>;
-const LOAD: Record<Exclude<Language, 'fr'>, () => Promise<{ default: Files }>> = {
+type Other = Exclude<Language, 'fr'>;
+const FRAME: Record<Other, () => Promise<{ default: Files }>> = {
   en: () => import('./i18n-en'),
   ar: () => import('./i18n-ar'),
 };
@@ -36,33 +38,60 @@ function pluralFallback(o: Record<string, unknown>) {
   }
 }
 
-/** French files fetched later, by name: those already there, those on their way */
-const LATER = new Map(Object.entries(LATER_FR).flatMap(([path, load]) => {
-  const m = fileName(path);
-  return m ? [[m[1], load] as const] : [];
-}));
-const frThere = new Set<string>();
-const frComing = new Map<string, Promise<void>>();
+function addTexts(lang: Language, texts: Record<string, unknown>) {
+  if (lang === 'ar') pluralFallback(texts);
+  i18n.addResourceBundle(lang, 'translation', texts, true, true);
+}
 
-/** Fetches one French file (once); a failed download is tried again next time. */
-function loadFrench(name: string): Promise<void> {
-  const load = LATER.get(name);
-  if (!load || frThere.has(name)) return Promise.resolve();
-  let p = frComing.get(name);
+const byName = (files: Record<string, () => Promise<Files[string]>>) =>
+  new Map(
+    Object.entries(files).flatMap(([path, load]) => {
+      const m = fileName(path);
+      return m ? [[m[1], load] as const] : [];
+    }),
+  );
+/** Each language's files fetched later, by name: those already there, those on their way */
+const LATER: Record<Language, Map<string, () => Promise<Files[string]>>> = {
+  fr: byName(LATER_FR),
+  en: byName(LATER_LANG.en),
+  ar: byName(LATER_LANG.ar),
+};
+const there: Record<Language, Set<string>> = { fr: new Set(), en: new Set(), ar: new Set() };
+const coming: Record<Language, Map<string, Promise<void>>> = { fr: new Map(), en: new Map(), ar: new Map() };
+/** The files fetched later so far (asked for by a page or by the safety net): a language chosen later fetches them too. */
+const opened = new Set<string>();
+
+const saved = store.get('lang') as Language | null;
+const initial: Language = saved === 'en' || saved === 'ar' ? saved : 'fr';
+/** the language last asked for: a slow download never switches back to a language the person has left since */
+let wanted: Language = initial;
+
+/** Fetches one file of one language (once); a failed download is tried again next time. */
+function loadFile(lang: Language, name: string): Promise<void> {
+  const load = LATER[lang].get(name);
+  if (!load || there[lang].has(name)) return Promise.resolve();
+  let p = coming[lang].get(name);
   if (!p) {
     p = load().then((mod) => {
-      i18n.addResourceBundle('fr', 'translation', { [name]: mod.default }, true, true);
-      frThere.add(name);
+      addTexts(lang, { [name]: mod.default });
+      there[lang].add(name);
     });
-    p.catch(() => frComing.delete(name));
-    frComing.set(name, p);
+    p.catch(() => coming[lang].delete(name));
+    coming[lang].set(name, p);
   }
   return p;
 }
 
-/** A part's code and its French texts, together: `withTexts('pages/orders', () => import('./pages/orders'))`. */
+/** Fetches files in French (the fallback, always) and in the reader's language. */
+function loadFiles(names: string[]): Promise<void> {
+  for (const n of names) opened.add(n);
+  const langs: Language[] = wanted === 'fr' ? ['fr'] : ['fr', wanted];
+  return Promise.all(langs.flatMap((l) => names.map((n) => loadFile(l, n)))).then(() => undefined);
+}
+
+/** A part's code and its texts, together: `withTexts('pages/orders', () => import('./pages/orders'))`. */
 export function withTexts<M>(part: string, load: () => Promise<M>): Promise<M> {
-  return Promise.all([load(), Promise.all((PART_TEXTS[part] ?? []).map(loadFrench))]).then(([m]) => m);
+  return Promise.all([load(), loadFiles(PART_TEXTS[part] ?? [])]).then(([m]) => m);
 }
 
 i18n.use(initReactI18next).init({
@@ -71,40 +100,37 @@ i18n.use(initReactI18next).init({
   fallbackLng: 'fr',
   interpolation: { escapeValue: false },
   returnNull: false,
-  // The safety net: a text whose French file is not there yet (a key that scripts/textfiles.mjs could not see) fetches
-  // that file, and the screens that use texts draw again when it arrives (« added »), instead of keeping the key.
+  // The safety net: a text whose file is not there yet (a key that scripts/textfiles.mjs could not see) fetches that
+  // file (French and the reader's language), and the screens that use texts draw again when it arrives (« added »),
+  // instead of keeping the key.
   saveMissing: true,
   missingKeyHandler: (_lngs, _ns, key) => {
     const name = key.split(/[.:]/)[0];
-    if (LATER.has(name) && !frThere.has(name)) void loadFrench(name).catch(() => undefined);
+    if (LATER.fr.has(name) && !there.fr.has(name)) void loadFiles([name]).catch(() => undefined);
   },
   react: { bindI18nStore: 'added' },
 });
 
-const loaded = new Set<Language>(['fr']);
-const loading = new Map<Language, Promise<void>>();
+const frameThere = new Set<Language>(['fr']);
+const frameComing = new Map<Language, Promise<void>>();
 
-/** Makes sure a language's texts are there (French always is). A failed download is tried again next time. */
+/**
+ * Makes sure a language's texts are there (French always is): its frame's files, and the files already opened by the
+ * pages in another language. A failed download is tried again next time.
+ */
 export function loadLanguage(lang: Language): Promise<void> {
-  if (loaded.has(lang)) return Promise.resolve();
-  let p = loading.get(lang);
+  if (lang === 'fr') return Promise.resolve();
+  let p = frameThere.has(lang) ? Promise.resolve() : frameComing.get(lang);
   if (!p) {
-    p = LOAD[lang as Exclude<Language, 'fr'>]().then(({ default: files }) => {
-      const texts = bundle(files);
-      if (lang === 'ar') pluralFallback(texts);
-      i18n.addResourceBundle(lang, 'translation', texts, true, true);
-      loaded.add(lang);
+    p = FRAME[lang]().then(({ default: files }) => {
+      addTexts(lang, bundle(files));
+      frameThere.add(lang);
     });
-    p.catch(() => loading.delete(lang));
-    loading.set(lang, p);
+    p.catch(() => frameComing.delete(lang));
+    frameComing.set(lang, p);
   }
-  return p;
+  return Promise.all([p, ...[...opened].map((n) => loadFile(lang, n))]).then(() => undefined);
 }
-
-const saved = store.get('lang') as Language | null;
-const initial: Language = saved === 'en' || saved === 'ar' ? saved : 'fr';
-/** the language last asked for: a slow download never switches back to a language the person has left since */
-let wanted: Language = initial;
 
 /**
  * Arabic flips the page right-to-left. Numbers, phones and references keep their direction (class "ltr").
