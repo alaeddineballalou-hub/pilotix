@@ -1,4 +1,4 @@
-import { Global, Injectable, Logger, Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Global, Injectable, Logger, Module, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import * as core from '@pilotix/core';
 import type { Ctx, Db, LiveEvent, PCtx, PlatformSettings, ServerHooks, Shop, ShopCtx, ShopStatus, StaffSession, Tenancy } from '@pilotix/core';
 import type { Session } from '@pilotix/shared';
@@ -34,10 +34,18 @@ const broken = (e: unknown) => {
  * strings; the core converts with num().
  */
 export function poolTenancy(pool: Pool): Tenancy {
+  /**
+   * R-08a: no connection came free within the pool's waiting limit (only the customers' pool has one): « réessayez »
+   * at once (503 + Retry-After, api.ts › ErrorFilter), nothing was sent to the database.
+   */
+  const busy = (e: unknown): never => {
+    throw core.isPoolWaitTimeout(e) ? new ServiceUnavailableException({ message: core.CUSTOMERS_BUSY, retryAfter: core.DB_POOLS.retryAfterSeconds }) : e;
+  };
+  const take = () => (pool.connect() as Promise<Client>).catch(busy);
   let mode: Promise<core.SharedMode> | null = null;
   const getMode = () => {
     if (!mode) {
-      mode = core.detectShared(async (sql) => (await pool.query(sql)).rows);
+      mode = core.detectShared(async (sql) => (await pool.query(sql).catch(busy)).rows);
       mode.catch(() => (mode = null)); // looked at again next time
     }
     return mode;
@@ -73,7 +81,7 @@ export function poolTenancy(pool: Pool): Tenancy {
     };
     return {
       async query(sql, params = []) {
-        const c = (await pool.connect()) as Client;
+        const c = await take();
         let bad: Error | undefined;
         try {
           const shared = await ready(c, schema);
@@ -86,7 +94,7 @@ export function poolTenancy(pool: Pool): Tenancy {
         }
       },
       async tx(fn) {
-        const c = (await pool.connect()) as Client;
+        const c = await take();
         let bad: Error | undefined;
         try {
           const shared = await ready(c, schema);
@@ -119,7 +127,7 @@ export function poolTenancy(pool: Pool): Tenancy {
     },
     // migrations: as the owner (no filter), in the schema itself; afterwards the database may have changed way
     async exec(schema, sql) {
-      const c = (await pool.connect()) as Client;
+      const c = await take();
       let bad: Error | undefined;
       try {
         c[PATH] = undefined;
@@ -171,12 +179,14 @@ core.boardCache.ttlMs = Number(process.env.BOARD_CACHE_MS ?? 20_000);
  * in the log: without this listener the error would stop the whole server.
  */
 
-function openPool(max = config.dbPoolMax): Pool {
+function openPool(max = config.dbPoolMax, waitMs = 0): Pool {
   const pool = new Pool({
     connectionString: config.databaseUrl,
     max,
     maxUses: config.dbConnMaxUses,
     maxLifetimeSeconds: config.dbConnMaxSeconds,
+    // R-08a: how long a request waits for a free connection (0: as long as it takes — the team's pool)
+    ...(waitMs > 0 ? { connectionTimeoutMillis: waitMs } : {}),
   });
   const log = new Logger('Database');
   let last = 0;
@@ -198,7 +208,8 @@ export class CoreService implements OnModuleInit, OnModuleDestroy {
   readonly pool = openPool();
   readonly t = poolTenancy(this.pool);
   /** the customers' own connections (landing pages, orders): the team's screens can be busy, a sale never waits for them */
-  private readonly publicPool = config.dbPublicPoolMax ? openPool(config.dbPublicPoolMax) : null;
+  // R-08a: a page waits at most DB_PUBLIC_WAIT_MS for one, then answers « réessayez » (never minutes in a queue)
+  private readonly publicPool = config.dbPublicPoolMax ? openPool(config.dbPublicPoolMax, config.dbPublicWaitMs) : null;
   private readonly tPublic = this.publicPool ? poolTenancy(this.publicPool) : null;
   private readonly log = new Logger('Core');
   private listeners = new Set<(shopId: number, e: LiveEvent) => void>();

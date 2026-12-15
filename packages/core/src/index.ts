@@ -19,6 +19,7 @@ export * from './secretbox';
 export * from './settings';
 export { expandIp, ipNet } from './net';
 export { APP_SESSION, APP_EXPIRES, isAppUserAgent, isAppSession, appRenewal, revokeUntil, type AppTokenClaims } from './appsession';
+export { DB_POOLS, copiesThatFit, POOL_WAIT_TIMEOUT, isPoolWaitTimeout, CUSTOMERS_BUSY, busyPageHtml } from './dbpools';
 export { seedDemo, seedBase } from './seed';
 export { seedLoad, LOAD_DEFAULT, type LoadSizes, type LoadResult } from './seedload';
 export { seedPilotDemo } from './seeds/pilot';

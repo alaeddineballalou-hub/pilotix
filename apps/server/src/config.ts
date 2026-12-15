@@ -1,3 +1,4 @@
+import { DB_POOLS } from '@pilotix/core';
 import { resolve } from 'path';
 const prod = process.env.NODE_ENV === 'production';
 
@@ -33,9 +34,15 @@ export const PRIVATE_PROXIES = 'loopback,linklocal,uniquelocal';
 export const config = {
   port: Number(process.env.PORT || 3000),
   databaseUrl: need('DATABASE_URL', 'postgres://pilotix:pilotix_dev_only@localhost:5432/pilotix'),
-  dbPoolMax: Number(process.env.DB_POOL_MAX || 20),
-  /** connections kept for the customers (landing pages, their orders): busy screens never make a customer wait for them (0: none) */
-  dbPublicPoolMax: Math.max(0, Number(process.env.DB_PUBLIC_POOL_MAX ?? 6)),
+  dbPoolMax: Number(process.env.DB_POOL_MAX || DB_POOLS.team),
+  /**
+   * connections kept for the customers (landing pages, their orders): busy screens never make a customer wait for them
+   * (0: none). R-08a: 20 (was 6, the first thing to break at 1 000 people at once, docs/load.md); both pools on every
+   * server copy stay under PostgreSQL's max_connections (core dbpools.ts › copiesThatFit)
+   */
+  dbPublicPoolMax: Math.max(0, Number(process.env.DB_PUBLIC_POOL_MAX ?? DB_POOLS.customers)),
+  /** R-08a: a customer's page waits at most this long for one of those connections, then answers « réessayez » (0: no limit) */
+  dbPublicWaitMs: Math.max(0, Number(process.env.DB_PUBLIC_WAIT_MS ?? DB_POOLS.customersWaitMs) || 0),
   /**
    * A database connection keeps notes on every shop schema it has opened (~1.5 MB each, never forgotten while it lives):
    * with many shops it grows until PostgreSQL runs out of memory. So a connection is closed after this many queries or

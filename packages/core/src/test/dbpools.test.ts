@@ -1,0 +1,70 @@
+// R-08a: the customers' database connections (docs/load.md): a bigger pool, a waiting limit, « réessayez » at once,
+// and both pools of every server copy under PostgreSQL's max_connections.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { busyPageHtml, copiesThatFit, CUSTOMERS_BUSY, DB_POOLS, isPoolWaitTimeout, POOL_WAIT_TIMEOUT } from '../dbpools';
+
+const ROOT = join(__dirname, '..', '..', '..', '..');
+const read = (f: string) => readFileSync(join(ROOT, f), 'utf8').replace(/\r\n/g, '\n');
+
+test('dbpools: the numbers measured by R-08 / R-08a', () => {
+  assert.equal(DB_POOLS.team, 20);
+  assert.equal(DB_POOLS.customers, 20);
+  // a few seconds: far under the 30 s a customer waits before giving up, long enough for a short burst
+  assert.ok(DB_POOLS.customersWaitMs >= 1_000 && DB_POOLS.customersWaitMs <= 10_000);
+  assert.ok(DB_POOLS.retryAfterSeconds >= 1 && DB_POOLS.retryAfterSeconds <= 30);
+});
+
+test('dbpools: both pools fit in PostgreSQL’s connections on 2 server copies (S-05), not on 3', () => {
+  assert.equal(copiesThatFit(), 2);
+  // 2 copies × (20 + 20) + the superuser's 3 + the others' 4 = 87 ≤ 100
+  assert.ok(2 * (DB_POOLS.team + DB_POOLS.customers) + DB_POOLS.reserved + DB_POOLS.others <= DB_POOLS.maxConnections);
+  // before R-08a (20 + 6): 3 copies
+  assert.equal(copiesThatFit(20, 6), 3);
+  assert.equal(copiesThatFit(0, 0), Infinity);
+});
+
+test('dbpools: the live database keeps PostgreSQL’s default max_connections (the number copiesThatFit counts on)', () => {
+  const compose = read('deploy/docker-compose.yml');
+  const set = /max_connections\s*=\s*(\d+)/.exec(compose);
+  assert.equal(set ? Number(set[1]) : 100, DB_POOLS.maxConnections);
+});
+
+test('dbpools: pg-pool’s waiting-limit error is recognised (word for word, checked against the installed pg-pool)', () => {
+  assert.equal(isPoolWaitTimeout(new Error(POOL_WAIT_TIMEOUT)), true);
+  assert.equal(isPoolWaitTimeout(new Error('connection terminated unexpectedly')), false);
+  assert.equal(isPoolWaitTimeout({ message: POOL_WAIT_TIMEOUT }), false);
+  assert.equal(isPoolWaitTimeout(undefined), false);
+  // a pg upgrade that changes the text would turn the busy answer into « Erreur du serveur »: this fails first
+  assert.ok(read('node_modules/pg-pool/index.js').includes(`new Error('${POOL_WAIT_TIMEOUT}')`));
+});
+
+test('dbpools: the busy page reloads by itself after Retry-After, in French and Arabic, without the shop’s data', () => {
+  const h = busyPageHtml(5);
+  assert.match(h, /<meta http-equiv="refresh" content="5">/);
+  assert.match(h, /noindex/);
+  assert.match(h, /réessayez|se recharge/);
+  assert.match(h, /dir="rtl"/);
+  assert.match(busyPageHtml(0), /content="1"/);
+  assert.ok(!/<script/i.test(h));
+  assert.match(CUSTOMERS_BUSY, /réessayez/);
+});
+
+test('dbpools: the server uses these numbers — the waiting limit on the customers’ pool only, the busy answer from the filter', () => {
+  const config = read('apps/server/src/config.ts');
+  assert.match(config, /DB_POOL_MAX \|\| DB_POOLS\.team/);
+  assert.match(config, /DB_PUBLIC_POOL_MAX \?\? DB_POOLS\.customers/);
+  assert.match(config, /DB_PUBLIC_WAIT_MS \?\? DB_POOLS\.customersWaitMs/);
+  const svc = read('apps/server/src/core.service.ts');
+  assert.match(svc, /readonly pool = openPool\(\);/); // the team's pool: no waiting limit
+  assert.match(svc, /openPool\(config\.dbPublicPoolMax, config\.dbPublicWaitMs\)/);
+  assert.match(svc, /connectionTimeoutMillis: waitMs/);
+  // every connection taken by the tenancy goes through take(): none left on a bare pool.connect()
+  assert.equal((svc.match(/await pool\.connect\(\)/g) ?? []).length, 0);
+  assert.match(svc, /isPoolWaitTimeout\(e\) \? new ServiceUnavailableException\(\{ message: core\.CUSTOMERS_BUSY, retryAfter: core\.DB_POOLS\.retryAfterSeconds \}\)/);
+  const api = read('apps/server/src/api.ts');
+  assert.match(api, /message === core\.CUSTOMERS_BUSY && isBrowserPage\(/);
+  assert.match(api, /core\.busyPageHtml\(/);
+});

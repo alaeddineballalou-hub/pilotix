@@ -68,6 +68,12 @@ const demoShortcutOn = () => process.env.NODE_ENV !== 'production' || process.en
 // ---------------------------------------------------------------- errors → HTTP
 const STATUS: Record<string, number> = { bad_request: 400, unauthorized: 401, payment_required: 402, forbidden: 403, not_found: 404, conflict: 409 };
 
+/** A page a browser opens (GET, asking for HTML), not a call of a page's script or of the app. */
+export function isBrowserPage(req: { method?: string; headers?: Record<string, string | string[] | undefined> } | undefined): boolean {
+  const accept = req?.headers?.accept;
+  return req?.method === 'GET' && /text\/html/i.test(Array.isArray(accept) ? accept.join(',') : String(accept ?? ''));
+}
+
 @Catch()
 export class ErrorFilter implements ExceptionFilter {
   private readonly log = new Logger('API');
@@ -87,6 +93,11 @@ export class ErrorFilter implements ExceptionFilter {
       if (typeof r?.challenge === 'string') challenge = r.challenge;
       // S-04e: the app's own actions above their limit: when to try again
       if (typeof r?.retryAfter === 'number') res.header('retry-after', String(r.retryAfter));
+      // R-08a: the customers' connections all busy (core.service › poolTenancy): a page opened in a browser gets a small
+      // page that loads again by itself; an order or another call gets the message (the page asks to try again)
+      if (status === 503 && message === core.CUSTOMERS_BUSY && isBrowserPage(host.switchToHttp().getRequest())) {
+        return res.status(503).header('Content-Type', 'text/html; charset=utf-8').header('Cache-Control', 'no-store').send(core.busyPageHtml(r?.retryAfter));
+      }
     } else {
       this.log.error(e?.stack || e);
     }
