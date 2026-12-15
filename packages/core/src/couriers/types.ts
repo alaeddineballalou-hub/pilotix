@@ -108,6 +108,8 @@ export interface PaidParcel {
   at: string | null;
   /** its last payment line takes the payment back (NOEST « …_canceled »): not paid after all */
   cancelled: boolean;
+  /** when the shop confirmed it received that money (NOEST « Montant reçu par le partenaire »); null: not yet */
+  received?: string | null;
 }
 
 /** A return as the courier says it now, read on the parcel itself: handed back to the shop or not (NOEST « Retour
@@ -307,6 +309,8 @@ export interface PayLine {
   comment: string | null;
   /** what it took on this parcel, item by item (ZR): its delivery / return price, the weight it counted and its weight fee */
   fees?: CourierCosts;
+  /** a payment read on its parcels (NOEST): when the shop confirmed it received this parcel's money */
+  received?: string | null;
 }
 export interface PayStatement {
   extId: string;

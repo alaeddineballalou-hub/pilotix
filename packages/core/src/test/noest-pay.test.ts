@@ -21,16 +21,23 @@ const bal = async (ctx: Ctx, caisse: string) => ((await call('caisse.view', ctx,
 test('NOEST payment lines: paid, taken back, none; returns handed back — and its plain times are Algiers time', () => {
   const step = (event_key: string, date: string) => ({ event_key, event: event_key, date });
   assert.equal(noestPaid({ activity: [step('upload', '2026-12-05 12:00:00'), step('livre', '2026-12-06 16:25:00')] }), null);
-  assert.deepEqual(noestPaid({ activity: [step('livre', '2026-12-06 16:25:00'), step('verssement_admin_cust', '2026-12-13 10:22:11')] }), { at: '2026-12-13 10:22:11', cancelled: false });
+  assert.deepEqual(noestPaid({ activity: [step('livre', '2026-12-06 16:25:00'), step('verssement_admin_cust', '2026-12-13 10:22:11')] }), { at: '2026-12-13 10:22:11', cancelled: false, received: null });
   assert.deepEqual(
     noestPaid({ activity: [step('livre', '2026-12-06 16:25:00'), step('verssement_admin_cust', '2026-12-13 10:22:11'), step('verssement_admin_cust_canceled', '2026-12-13 11:00:00')] }),
-    { at: '2026-12-13 11:00:00', cancelled: true },
+    { at: '2026-12-13 11:00:00', cancelled: true, received: null },
   );
   // paid again after being taken back
   assert.equal(noestPaid({ activity: [step('verssement_admin_cust', '2026-12-13'), step('verssement_admin_cust_canceled', '2026-12-13'), step('verssement_admin_cust', '2026-12-14')] })?.cancelled, false);
   // a corrected spelling counts too; nothing at all is not paid
   assert.equal(noestPaid({ activity: [step('versement_admin_cust', '2026-12-13 10:00:00')] })?.cancelled, false);
   assert.equal(noestPaid(undefined), null);
+  // the shop confirming it received that money (« Montant reçu par le partenaire », its PV de caisse): PX2063, 14 Dec 2026
+  const got = (event_key: string, date: string, event = '') => ({ event_key, event, date });
+  assert.equal(noestPaid({ activity: [step('livre', '2026-12-06 17:23:00'), step('verssement_admin_cust', '2026-12-14 11:53:10'), got('validation_reception_cash_by_partener', '2026-12-14 11:53:10')] })?.received, '2026-12-14 11:53:10');
+  assert.equal(noestPaid({ activity: [step('livre', '2026-12-06 17:23:00'), got('validation_reception_cash_by_partener', '2026-12-14 11:53:10'), step('verssement_admin_cust', '2026-12-14 11:53:10')] })?.received, '2026-12-14 11:53:10', 'written the same second, before it');
+  assert.equal(noestPaid({ activity: [step('verssement_admin_cust', '2026-12-14 11:53:10'), got('autre_cle', '2026-12-14 12:00:00', 'Montant reçu par le partenaire')] })?.received, '2026-12-14 12:00:00', 'its words count too');
+  assert.equal(noestPaid({ activity: [got('validation_reception_cash_by_partener', '2026-12-10 10:00:00'), step('verssement_admin_cust_canceled', '2026-12-10 11:00:00'), step('verssement_admin_cust', '2026-12-14 11:53:10')] })?.received, null, 'an older payment’s confirmation does not count');
+  assert.equal(noestPaid({ activity: [step('verssement_admin_cust', '2026-12-14 11:53:10'), got('validation_reception_cash_by_partener', '2026-12-14 11:53:10'), step('verssement_admin_cust_canceled', '2026-12-14 12:00:00')] })?.received, null, 'taken back');
   // a return handed back to the shop (« Retour transmis au partenaire »), taken back (« Annulation retour transmis »)
   assert.equal(noestBack({ activity: [step('livraison_echoue_recu', '2026-12-10 10:00:00'), step('return_dispatched_to_partenaire', '2026-12-14 12:01:14')] }), '2026-12-14 12:01:14');
   assert.equal(noestBack({ activity: [step('return_dispatched_to_partenaire', '2026-12-14 12:01:14'), step('cancel_return_dispatched_to_partenaire', '2026-12-14 13:00:00')] }), null);
@@ -323,18 +330,103 @@ test('a return’s fee goes only into the first NOEST payment after NOEST handed
 });
 const bal2 = async (ctx: Ctx, caisse: string) => ((await call('caisse.view', ctx, { caisse })) as any).balance as number;
 
-test('the browser preview: NOEST « pays » its oldest parcels, one payment waits on the home', async () => {
+test('the browser preview: NOEST « pays » its oldest parcels and the shop received them: into the caisse by itself', async () => {
   const fresh = await setup(250);
   const preview = await fresh.as(EMAILS.admin);
   const noest = Number((await fresh.db.query(`SELECT id FROM delivery_companies WHERE kind = 'noest' LIMIT 1`))[0].id);
-  const home: any = await call('caisse.overview', preview, {});
-  const card = home.companies.find((c: any) => c.companyId === noest);
-  assert.ok(card, 'NOEST has parcels delivered, not received');
-  assert.equal(card.pay, 'lines');
-  assert.ok(card.payWaiting > 0, 'a payment « à récupérer » waits');
-  const v: any = await call('caisse.pay', preview, { companyId: noest });
-  assert.equal(v.payments.filter((p: any) => !p.inCaisse).length, 1);
+  const due = Number((await fresh.db.query(`SELECT count(*)::int AS n FROM orders WHERE company_id = $1 AND follow_status = 'delivered' AND NOT cashed AND livreur_id IS NULL`, [noest]))[0].n);
+  assert.ok(due >= 3, 'NOEST has parcels delivered, not received');
   const m0 = await bal(preview, 'main');
-  await call('caisse.payReceive', preview, { id: v.payments[0].id });
-  assert.equal(await bal(preview, 'main'), m0 + v.payments[0].amount);
+  await call('caisse.overview', preview, {});
+  const v: any = await call('caisse.pay', preview, { companyId: noest });
+  assert.equal(v.payments.filter((p: any) => !p.inCaisse).length, 0, 'nothing to tap');
+  const p = v.payments.find((x: any) => x.inCaisse);
+  assert.ok(p, 'its payment went into the caisse by itself');
+  assert.equal(await bal(preview, 'main'), m0 + p.amount);
+});
+
+// The owner, 15 Dec 2026: « i do not wanna tap i want it to be automatically ». NOEST writes « Montant reçu par le
+// partenaire » when the shop takes the money (its PV de caisse code): that payment goes into the caisse by itself, at
+// Pilotix's count; one made before the rule started (NOEST-20261214) waits for « Reçu ».
+test('a NOEST payment the shop received there goes into the caisse by itself', async () => {
+  const fresh = await setup(250);
+  const db3 = fresh.db;
+  const noest = Number((await db3.query(`SELECT id FROM delivery_companies WHERE kind = 'noest' LIMIT 1`))[0].id);
+  await db3.query(`UPDATE delivery_companies SET credentials = '{"api_token":"t","user_guid":"g"}', active = true WHERE id = $1`, [noest]);
+  const del = await db3.query(`SELECT id FROM orders WHERE follow_status = 'delivered' AND NOT cashed AND livreur_id IS NULL AND total > 2000 AND company_id <> $1 ORDER BY id LIMIT 4`, [noest]);
+  const A = ['NA-1', 'NA-2', 'NA-3', 'NA-4'];
+  for (const [k, o] of del.entries()) await db3.query('UPDATE orders SET company_id = $2, tracking = $3 WHERE id = $1', [o.id, noest, A[k]]);
+  const ret = (await db3.query(`SELECT id FROM orders WHERE follow_status = 'returned' AND livreur_id IS NULL AND company_id <> $1 ORDER BY id LIMIT 1`, [noest]))[0];
+  await db3.query('UPDATE orders SET company_id = $2, tracking = $3, fee_taken_at = NULL, fee_taken = NULL, fee_payment_id = NULL WHERE id = $1', [ret.id, noest, 'NAR-1']);
+  await db3.query(`UPDATE orders SET cashed = true WHERE company_id = $1 AND follow_status = 'delivered' AND NOT (tracking = ANY($2))`, [noest, A]);
+  await db3.query(`UPDATE orders SET fee_taken_at = now() WHERE company_id = $1 AND tracking <> 'NAR-1' AND fee_taken_at IS NULL`, [noest]);
+  const rf = (await feesToTake(db3)).find((f) => f.tracking === 'NAR-1')!;
+  const net = new Map((await cashOrders(db3, del.map((o: any) => Number(o.id)))).map((o) => [o.tracking, o.net]));
+
+  // NA-1 and NA-2 paid on the 16th at 10:00; the shop took NA-1's money there, NA-2's not yet; NAR-1 handed back before
+  const says: Record<string, { at: string; cancelled: boolean; received?: string | null }> = {
+    'NA-1': { at: '2026-12-16 10:00:00', cancelled: false, received: '2026-12-16 10:00:05' },
+    'NA-2': { at: '2026-12-16 10:00:00', cancelled: false, received: null },
+  };
+  const backs: Record<string, string> = { 'NAR-1': '2026-12-15 15:00:00' };
+  const server = {
+    courier: async (action: string, args: any) => {
+      const items = args.items as { id: number; tracking: string }[];
+      if (action === 'paidParcels') return items.filter((i) => says[i.tracking]).map((i) => ({ id: i.id, tracking: i.tracking, ...says[i.tracking] }));
+      if (action === 'handedBack') return items.map((i) => ({ id: i.id, tracking: i.tracking, at: backs[i.tracking] ?? null }));
+      throw new Error('unexpected ' + action);
+    },
+  } as any;
+  const admin = await fresh.as(EMAILS.admin, server);
+  const pays = async () => ((await call('caisse.pay', admin, { companyId: noest })) as any).payments as any[];
+  const m0 = await bal(admin, 'main');
+
+  // one parcel not confirmed received yet: the payment waits
+  let r: any = await call('caisse.paySync', admin, { companyId: noest });
+  let ps = await pays();
+  assert.equal(ps.length, 1);
+  assert.equal(ps[0].inCaisse, false);
+  assert.equal(await bal(admin, 'main'), m0);
+  const cfg = (await db3.query('SELECT config FROM delivery_companies WHERE id = $1', [noest]))[0].config;
+  assert.ok((typeof cfg === 'string' ? JSON.parse(cfg) : cfg).payAutoFrom, 'the rule started at its first full read');
+
+  // the fast sync never puts money in a caisse
+  says['NA-2'].received = '2026-12-16 10:00:06';
+  await payRunAll(admin, { lines: false });
+  assert.equal(await bal(admin, 'main'), m0);
+
+  // the full read: all received → into the caisse by itself, at Pilotix's count, the return fee taken once
+  r = await call('caisse.paySync', admin, { companyId: noest });
+  assert.equal(r.imported, 1);
+  ps = await pays();
+  const want = net.get('NA-1')! + net.get('NA-2')! - (rf.fee + rf.weight);
+  assert.equal(ps[0].inCaisse, true);
+  assert.equal(ps[0].amount, want);
+  assert.equal(await bal(admin, 'main'), m0 + want);
+  const cashed = await db3.query('SELECT cashed FROM orders WHERE tracking = ANY($1) AND company_id = $2', [['NA-1', 'NA-2'], noest]);
+  assert.ok(cashed.every((o: any) => o.cashed));
+  assert.equal(Number((await db3.query('SELECT fee_payment_id FROM orders WHERE tracking = $1 AND company_id = $2', ['NAR-1', noest]))[0].fee_payment_id), ps[0].id);
+  // read again: nothing twice
+  r = await call('caisse.paySync', admin, { companyId: noest });
+  assert.equal(r.imported, 0);
+  assert.equal(await bal(admin, 'main'), m0 + want);
+
+  // a payment Pilotix made before the rule started (NOEST-20261214): it waits for « Reçu », even received there
+  await db3.query(`UPDATE delivery_companies SET config = jsonb_set(config, '{payAutoFrom}', to_jsonb($2::text)) WHERE id = $1`, [noest, new Date(Date.now() + 86_400_000).toISOString()]);
+  says['NA-3'] = { at: '2026-12-17 10:00:00', cancelled: false, received: '2026-12-17 10:00:00' };
+  await call('caisse.paySync', admin, { companyId: noest });
+  const old = (await pays()).find((x) => x.ref === 'NOEST-20261217');
+  assert.equal(old.inCaisse, false);
+  assert.equal(await bal(admin, 'main'), m0 + want);
+  // « Reçu » with what NOEST really gave still works for it
+  await call('caisse.payReceive', admin, { id: old.id, received: old.amount - 600 });
+  assert.equal(await bal(admin, 'main'), m0 + want + old.amount - 600);
+
+  // into the company's own caisse (its payment settings)
+  await db3.query(`UPDATE delivery_companies SET config = jsonb_set(jsonb_set(config, '{payAutoFrom}', to_jsonb($2::text)), '{pay}', '{"into":"bank","autoAsk":false}'::jsonb) WHERE id = $1`, [noest, new Date(Date.now() - 60_000).toISOString()]);
+  says['NA-4'] = { at: '2026-12-18 10:00:00', cancelled: false, received: '2026-12-18 10:00:00' };
+  const b0 = await bal(admin, 'bank');
+  r = await call('caisse.paySync', admin, { companyId: noest });
+  assert.equal(r.imported, 1);
+  assert.equal(await bal(admin, 'bank'), b0 + net.get('NA-4')!);
 });

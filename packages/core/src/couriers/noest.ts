@@ -16,8 +16,11 @@
 // Payments: NOEST has no payment API, but it writes each payment on the parcels it pays — finance lines inside the
 // tracking feed, not delivery steps (dzship's NOEST guide): « verssement_admin_cust » when it pays the shop,
 // « verssement_admin_cust_canceled » when it takes that payment back (vargo's NoestPackagesStatus, NOEST's own
-// spelling). Seen with real keys on 14 Dec 2026 (owner: choice 2, « automatic + 1 tap Reçu like ZR »). Its return fees:
-// in the first payment after « Retour transmis au partenaire » (noestBack, `handedBack`), as its payment slip shows.
+// spelling). Seen with real keys on 14 Dec 2026; « validation_reception_cash_by_partener » (« Montant reçu par le
+// partenaire ») is the shop confirming it received that money: the payment then goes into the caisse by itself (the
+// owner, 15 Dec 2026: « i do not wanna tap i want it to be automatically »). Its return fees: in the first payment
+// after « Retour transmis au partenaire » (return_dispatched_to_partenaire, noestBack, `handedBack`), as its payment slip
+// shows. Keys and words as in NOEST's API doc (copies in public integrations) and on PX2063 / PX2011.
 import { cacheKeyOf } from './types';
 import type { BackParcel, ChangeInput, CourierAdapter, CourierCompany, FeeRow, Helpers, PaidParcel, Parcel, ParcelInfo } from './types';
 import { baseUrl, chunks, CourierError, cut, errText, flag, http, HttpOpts, humanize, needKeys, sleep, timeUp, weighed } from './util';
@@ -49,18 +52,32 @@ async function api(c: CourierCompany, path: string, body?: Record<string, unknow
 /** NOEST's payment lines (a spelling with one « s » too, in case it fixes it): paid, or `_canceled` taken back. */
 const PAY_RE = /^ver+s+ement_admin_cust(_cancel+ed)?$/i;
 
+/** The shop confirming it received that money (« Montant reçu par le partenaire », NOEST's API doc: its PV de caisse code,
+ *  14 Dec 2026 on PX2063 the same minute as « Montant transmis au partenaire »). */
+const GOT_RE = /^validation_reception_cash_by_partener$/i;
+const GOT_WORDS = /montant\s+re[çc]u\s+par\s+le\s+partenaire/i;
+
 /**
  * Whether NOEST says it paid this parcel, from one parcel of « get/trackings/info »: its last payment line (its history
- * is oldest first, as `track` reads it) — paid at that time, or `cancelled` when that line takes the payment back.
+ * is oldest first, as `track` reads it) — paid at that time, or `cancelled` when that line takes the payment back;
+ * `received`: when the shop confirmed it received that money after it (null: not confirmed yet).
  * null: no payment line on it.
  */
-export function noestPaid(x: unknown): { at: string | null; cancelled: boolean } | null {
+export function noestPaid(x: unknown): { at: string | null; cancelled: boolean; received: string | null } | null {
   const acts: any[] = Array.isArray((x as any)?.activity) ? (x as any).activity : [];
-  const pays = acts.filter((a) => a && PAY_RE.test(String(a.event_key ?? '').trim()));
-  const last = pays.at(-1);
-  if (!last) return null;
+  let k = -1;
+  acts.forEach((a, i) => {
+    if (a && PAY_RE.test(String(a.event_key ?? '').trim())) k = i;
+  });
+  if (k < 0) return null;
+  const last = acts[k];
   const at = String(last.date ?? last.created_at ?? '').trim();
-  return { at: at || null, cancelled: /_cancel+ed$/i.test(String(last.event_key).trim()) };
+  const cancelled = /_cancel+ed$/i.test(String(last.event_key).trim());
+  const when = (a: any) => String(a?.date ?? a?.created_at ?? '').trim();
+  const isGot = (a: any) => !!a && (GOT_RE.test(String(a.event_key ?? '').trim()) || GOT_WORDS.test(String(a.event ?? '')));
+  // after that payment line (or written the same second before it: both come at the PV de caisse)
+  const got = cancelled ? undefined : acts.find((a, i) => i !== k && isGot(a) && (i > k || (!!at && when(a) >= at)));
+  return { at: at || null, cancelled, received: got ? when(got) || at || null : null };
 }
 
 /**

@@ -129,7 +129,8 @@ const algDay = (isoAt: string) => new Date(Date.parse(isoAt) + 3_600_000).toISOS
  * `paidParcels`): its delivered parcels not received yet are read (`read`: the full sync every 30 minutes and ↻; the
  * fast one only keeps the amounts right). The parcels it paid become one payment « à récupérer » per day it paid,
  * with the return fees waiting for its money (taken once, as with « Argent reçu »); « Reçu » puts it in a caisse
- * (importPayment, as ZR's). Never into a caisse by itself (the owner, 14 Dec 2026: « automatic + 1 tap Reçu like ZR »).
+ * (importPayment, as ZR's), and a payment the shop confirmed it received there goes in by itself (linesAuto: the owner,
+ * 15 Dec 2026, « i do not wanna tap i want it to be automatically »; before: « automatic + 1 tap Reçu like ZR »).
  * A return's fee goes only into the first payment the company made after handing that return back to the shop
  * (adapter `handedBack`, read with the parcels): NOEST's slip of 14 Dec 2026 (transaction 686503, 38 270 DA) took the
  * two returns it handed back on 18 Oct and none of the six Pilotix had put in (handed back at 12:01, after it, or not
@@ -160,9 +161,53 @@ async function linesRun(ctx: Ctx, c: Company, read: boolean) {
     }
   }
   const backs = back;
-  return withActionLock(ctx.db, `paylines:${c.id}`, ctx.session.profile.id, 'Les versements de cette société sont déjà en cours de lecture', () =>
+  // the moment payments start going into the caisse by themselves for this company (set on its first full read)
+  const from = read ? await autoFrom(ctx, c) : null;
+  const res = await withActionLock(ctx.db, `paylines:${c.id}`, ctx.session.profile.id, 'Les versements de cette société sont déjà en cours de lecture', () =>
     ctx.db.tx((tx) => applyPaid(tx, c, paid, ctx.now(), backs)),
   );
+  return from ? { ...res, imported: await linesAuto(ctx, c, from) } : res;
+}
+
+/**
+ * Into the caisse by itself (the owner, 15 Dec 2026: « i do not wanna tap i want it to be automatically »): a payment
+ * whose every parcel the shop confirmed it received at the company (NOEST « Montant reçu par le partenaire », its PV de
+ * caisse code), at Pilotix's count, into the company's caisse — after each full read. Only a payment made since this
+ * rule started for the company (`payAutoFrom`): one made before it (NOEST-20261214: 600 DA of two returns Pilotix never
+ * had) waits for « Reçu » and its « Montant reçu ».
+ */
+async function linesAuto(ctx: Ctx, c: Company, from: string) {
+  const rows = await ctx.db.query(
+    `SELECT id, lines FROM courier_payments WHERE company_id = $1 AND imported_at IS NULL AND handover_id IS NULL AND move_id IS NULL AND NOT done
+       AND created_at >= $2::timestamptz ORDER BY at, id`,
+    [c.id, from],
+  );
+  let n = 0;
+  for (const r of rows) {
+    const l = parse(r.lines ?? null);
+    const paidLines = (Array.isArray(l) ? (l as PayLine[]) : []).filter((x) => x.amount > 0);
+    if (!paidLines.length || !paidLines.every((x) => !!x.received)) continue;
+    try {
+      await importPayment(ctx, num(r.id), c.cfg.into);
+      n++;
+    } catch (e: any) {
+      // « Reçu » pressed at the same moment: it is that one's
+      if (e?.code === 'conflict' || /déjà dans une caisse/.test(String(e?.message ?? ''))) continue;
+      throw e;
+    }
+  }
+  return n;
+}
+
+/** When a company's payments read on its parcels started going into the caisse by themselves: its first full read with
+ *  this rule (kept in its config, `payAutoFrom`); the browser preview: always. */
+async function autoFrom(ctx: Ctx, c: Company): Promise<string> {
+  if (isDemo(ctx)) return '1970-01-01T00:00:00.000Z';
+  const cfg = parse((await ctx.db.query('SELECT config FROM delivery_companies WHERE id = $1', [c.id]))[0]?.config ?? null) as any;
+  if (typeof cfg?.payAutoFrom === 'string' && !isNaN(Date.parse(cfg.payAutoFrom))) return cfg.payAutoFrom;
+  const now = new Date(ctx.now()).toISOString();
+  await ctx.db.query(`UPDATE delivery_companies SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{payAutoFrom}', to_jsonb($2::text)) WHERE id = $1`, [c.id, now]);
+  return now;
 }
 type Backs = Map<string, string | null> | 'keep' | 'all';
 
@@ -180,7 +225,8 @@ async function demoPaid(ctx: Ctx, c: Company, items: { id: number; tracking: str
   if ((await ctx.db.query('SELECT 1 FROM courier_payments WHERE company_id = $1 AND imported_at IS NULL LIMIT 1', [c.id]))[0]) return [];
   const at = new Date(ctx.now() - 3_600_000).toISOString();
   const take = items.slice(0, 14);
-  return take.length >= 3 ? take.map((p) => ({ id: p.id, tracking: p.tracking, at, cancelled: false })) : [];
+  // the shop received it at the company the same minute (its PV de caisse): into the caisse by itself
+  return take.length >= 3 ? take.map((p) => ({ id: p.id, tracking: p.tracking, at, cancelled: false, received: at })) : [];
 }
 
 /**
@@ -224,7 +270,7 @@ async function applyPaid(db: Db, c: Company, paid: PaidParcel[], now: number, ha
       p = { id: null, extId, at: null, lines: [], was: '' };
       open.push(p);
     }
-    p.lines.push({ tracking: o.tracking, customer: o.customerName, type: LINE_PAID, amount: o.net, costs: 0, comment: null });
+    p.lines.push({ tracking: o.tracking, customer: o.customerName, type: LINE_PAID, amount: o.net, costs: 0, comment: null, received: x.received ? courierTime(x.received) : null });
     if (!p.at || at > p.at) p.at = at;
     known.add(x.tracking);
     added++;
@@ -240,12 +286,15 @@ async function applyPaid(db: Db, c: Company, paid: PaidParcel[], now: number, ha
   const waits = new Map((await feesToTake(db)).filter((f) => f.companyId === c.id && f.kind === 'return' && f.tracking).map((f) => [f.tracking!, f]));
   const backAt = handed instanceof Map ? handed : null;
   const inOpen = new Set<string>();
+  // what the company says now about each paid parcel's money handed over (a parcel not read this time keeps what it had)
+  const got = new Map(paid.filter((x) => !x.cancelled).map((x) => [x.tracking, x.received ? courierTime(x.received) : null]));
   for (const p of open) {
     p.lines = p.lines.flatMap((l): PayLine[] => {
       if (!l.tracking) return [];
       if (l.amount > 0) {
         const o = now_.get(l.tracking);
-        return o && !o.cashed && !o.livreurId && o.net > 0 ? [{ ...l, customer: o.customerName, amount: o.net }] : [];
+        const received = got.has(l.tracking) ? got.get(l.tracking)! : (l.received ?? null);
+        return o && !o.cashed && !o.livreurId && o.net > 0 ? [{ ...l, customer: o.customerName, amount: o.net, received }] : [];
       }
       // read this time (handed back or not): placed again below, by its handover; one not read stays where it was
       if (backAt?.has(l.tracking)) return [];
@@ -329,7 +378,7 @@ export async function payRun(ctx: Ctx, companyId: number, o: { lines?: boolean }
   const c = await company(ctx, companyId);
   const mode = payMode(ctx, c);
   if (!mode) return { company: c.name, imported: 0, requested: false };
-  // a company that writes its payments on its parcels (NOEST): its payments « à récupérer », never into a caisse here
+  // a company that writes its payments on its parcels (NOEST): its payments « à récupérer », and into the caisse by itself once the shop confirmed it received them (linesAuto)
   if (mode === 'lines') return { company: c.name, imported: 0, requested: false, ...(await linesRun(ctx, c, o.lines !== false)) };
   let imported = 0;
   if (isDemo(ctx)) {
