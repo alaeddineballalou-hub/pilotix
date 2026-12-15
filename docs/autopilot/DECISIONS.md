@@ -504,3 +504,21 @@ The next run applies it.
 - Options: A) the two lines write the key type `z.string()` (same inputs, same answers) (recommended)  B) keep zod 3
   for now: the upgrade waits
 - Answer:
+
+### D37 — How the server knows it is really the phone app (P1-07c2)
+- Status: open
+- Holds: P1-07c2
+- Why it needs you: a real proof is a change in the phone app (`mobile/`), published to every phone; only you can say
+  yes to that, and option A needs a Google Play Console setting on your account.
+- What was found (15 Dec 2026, P1-07c): your D34 answer A is in place for the time a phone stays logged in (7 days that
+  start again at each use). The last part, « only a real phone-app login gets it », cannot be done from the server
+  alone: the server knows the app only by the word `PilotixApp` in its browser name (User-Agent), and anybody can type
+  that word in a computer's browser. A computer that does so gets the phone's 7 days renewed at each use instead of 12 h.
+- In simple words: the server today believes « I am the Pilotix app » on the word alone. To be sure, the app itself has
+  to show a proof. With A, Google checks for us that it is our app from the Play Store on a real phone (needs a setting
+  in your Google Play Console, and a new version of the app). With B, the app makes its own secret key on the phone the
+  first time it opens and signs each login with it (no Google setting, but a copied phone could still pass). With C,
+  nothing changes: a person who types the word can stay logged in longer on a computer, as today.
+- Options: A) Google Play Integrity: the app asks Google for a proof at login, the server checks it (recommended)
+  B) a key made inside the phone at first start, shown at each login  C) keep the word in the browser name
+- Answer:
