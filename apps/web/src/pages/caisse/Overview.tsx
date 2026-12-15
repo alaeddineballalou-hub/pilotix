@@ -556,6 +556,7 @@ export function CourierPayCard({ companyId }: { companyId: number }) {
                     {p.inCaisse ? (
                       <span>
                         {t('caisse.pay.intoCaisse', { caisse: p.caisse ?? '—' })} · {t('caisse.ph.parcels', { count: p.matched })}
+                        {p.counted !== null && p.counted !== p.amount ? ` · ${t('caisse.pay.countedS', { v: da(p.counted) })}` : ''}
                       </span>
                     ) : (
                       <span className="badge t-warn">{p.done ? t('caisse.pay.doneNotIn') : t('caisse.pay.waitingAt', { place: p.place ?? 'ZR' })}</span>
@@ -578,7 +579,7 @@ export function CourierPayCard({ companyId }: { companyId: number }) {
         </div>
       )}
       {open && <PayDetail p={open} onClose={() => setOpen(null)} />}
-      {take && <PayTake p={take} into={d.cfg.into} help={lines ? t('caisse.pay.takeHelpLines', { name: d.name }) : undefined} onClose={() => setTake(null)} />}
+      {take && <PayTake p={take} into={d.cfg.into} edit={lines} name={d.name} help={lines ? t('caisse.pay.takeHelpLines', { name: d.name }) : undefined} onClose={() => setTake(null)} />}
       {cfg && <PayConfig companyId={companyId} cfg={d.cfg} onClose={() => setCfg(false)} />}
     </div>
   );
@@ -612,6 +613,7 @@ function PayDetail({ p, onClose }: { p: Pay; onClose: () => void }) {
         {when(p.at)}
         {p.place ? ` · ${p.place}` : ''} · {p.status || '—'}
         {p.inCaisse && p.caisse ? ` · ${t('caisse.pay.intoCaisse', { caisse: p.caisse })}` : ''}
+        {p.counted !== null && p.counted !== p.amount ? ` · ${t('caisse.pay.countedS', { v: da(p.counted) })}` : ''}
       </p>
       <div className="kpis">
         {DETAILS.filter((k) => (p.details[k] ?? 0) !== 0).map((k) => (
@@ -665,26 +667,54 @@ function PayDetail({ p, onClose }: { p: Pay; onClose: () => void }) {
   );
 }
 
-function PayTake({ p, into: into0, help, onClose }: { p: Pay; into: string; help?: string; onClose: () => void }) {
+/** `edit`: a payment Pilotix counted itself (NOEST) — the money really handed over is typed here, the caisse gets exactly that. */
+function PayTake({ p, into: into0, help, edit, name, onClose }: { p: Pay; into: string; help?: string; edit?: boolean; name?: string; onClose: () => void }) {
   const { t } = useTranslation();
   const [into, setInto] = useState(into0);
+  const [got, setGot] = useState(String(p.amount));
+  const v = Math.round(Number(got.replace(/\s/g, '')));
+  const ok = !edit || (got.trim() !== '' && Number.isFinite(v) && v >= 0);
+  const gap = edit && ok ? v - p.amount : 0;
   const take = useAction('caisse.payReceive', { success: (r) => t('caisse.pay.takenOk', { count: r.matched }), onDone: onClose });
   return (
     <Modal
-      title={`${p.ref ?? t('caisse.pay.payment')} · ${da(p.amount)}`}
+      title={edit ? p.ref ?? t('caisse.pay.payment') : `${p.ref ?? t('caisse.pay.payment')} · ${da(p.amount)}`}
       onClose={onClose}
       footer={
         <>
           <button className="btn" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button className="btn primary" disabled={take.isPending} onClick={() => take.mutate({ id: p.id, into: into as 'main' })}>
-            <Icon name="check" /> {t('caisse.ph.receiveBtn', { v: da(p.amount) })}
+          <button className="btn primary" disabled={!ok || take.isPending} onClick={() => take.mutate({ id: p.id, into: into as 'main', ...(edit ? { received: v } : {}) })}>
+            <Icon name="check" /> {t('caisse.ph.receiveBtn', { v: da(edit && ok ? v : p.amount) })}
           </button>
         </>
       }
     >
       <p className="muted">{help ?? (p.done ? t('caisse.pay.takeHelpDone') : t('caisse.pay.takeHelp'))}</p>
+      {edit && (
+        <div className="pxc-got">
+          <label className="field">
+            <span className="lab">{t('caisse.pay.gotLabel', { name: name ?? p.place ?? '' })}</span>
+            <input type="number" inputMode="numeric" min={0} autoFocus value={got} placeholder="0" onFocus={(e) => e.target.select()} onChange={(e) => setGot(e.target.value)} />
+          </label>
+          {ok && (
+            <p className={`pxc-gap${gap > 0 ? ' up' : gap < 0 ? ' down' : ''}`}>
+              {gap ? (
+                <>
+                  {t('caisse.pay.gotCounted', { v: da(p.amount) })} · {t('caisse.pay.gotGap')}{' '}
+                  <b className="ltr">
+                    {gap > 0 ? '+' : '−'}
+                    {da(Math.abs(gap))}
+                  </b>
+                </>
+              ) : (
+                t('caisse.pay.gotSame')
+              )}
+            </p>
+          )}
+        </div>
+      )}
       <CaisseSelect value={into} onChange={setInto} label={t('caisse.ph.receivedInto')} />
     </Modal>
   );

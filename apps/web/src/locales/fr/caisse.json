@@ -253,7 +253,12 @@
     "requestCancelled": "Demande de paiement annulée",
     "linesHelp": "Pas de demande de paiement chez {{name}} : quand {{name}} écrit « versement » sur vos colis, Pilotix prépare le paiement à récupérer. Appuyez « Reçu » quand l’argent est dans votre main : il va dans « {{caisse}} ».",
     "linesNone": "Rien à récupérer pour l’instant : Pilotix regarde vos colis {{name}} toutes les 30 minutes.",
-    "takeHelpLines": "Vous avez l’argent de {{name}} dans la main : Pilotix marque ses colis « argent reçu » et le met dans la caisse choisie. Le montant est celui que compte Pilotix : prix des colis moins les frais de {{name}}."
+    "takeHelpLines": "Vous avez l’argent de {{name}} dans la main : tapez le montant exact qu’il vous a donné. Pilotix marque ses colis « argent reçu » et met ce montant dans la caisse choisie.",
+    "gotLabel": "Montant reçu de {{name}}",
+    "gotSame": "C’est le montant compté par Pilotix.",
+    "gotCounted": "Pilotix a compté {{v}}",
+    "gotGap": "écart",
+    "countedS": "Pilotix comptait {{v}}"
   },
   "dk": {
     "tabs": {

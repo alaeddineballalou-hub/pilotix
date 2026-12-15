@@ -151,6 +151,50 @@ test('paid parcels become one payment « à récupérer », kept right, and « R
   assert.ok(!calls.includes('paidParcels'));
   await payRunAll(admin, { lines: true });
   assert.ok(calls.includes('paidParcels'));
+
+  // « Montant reçu » (the owner, 15 Dec 2026: « 3 »): NOEST gave 1 200 DA more than Pilotix counted (it does not say
+  // which returns it charged) — the caisse gets exactly the amount typed, Pilotix's count stays on the payment
+  let w = ((await view()).payments as any[]).find((x) => x.ref === 'NOEST-20261214');
+  assert.equal(w.inCaisse, false);
+  assert.equal(w.counted, null);
+  const counted = w.amount;
+  const m1 = await bal(admin, 'main');
+  const r2: any = await call('caisse.payReceive', admin, { id: w.id, received: counted + 1200 });
+  assert.equal(r2.amount, counted + 1200);
+  assert.equal(r2.counted, counted);
+  assert.equal(r2.matched, 1);
+  assert.equal(await bal(admin, 'main'), m1 + counted + 1200, 'the caisse gets exactly the amount typed');
+  w = ((await view()).payments as any[]).find((x) => x.ref === 'NOEST-20261214');
+  assert.equal(w.inCaisse, true);
+  assert.equal(w.amount, counted + 1200, 'the payment says what was handed over');
+  assert.equal(w.counted, counted, 'and keeps Pilotix’s count beside it');
+  const h = (await db.query('SELECT net, note FROM cash_handovers WHERE id = $1', [r2.handoverId]))[0];
+  assert.equal(Number(h.net), counted + 1200);
+  assert.match(h.note, new RegExp(`${counted + 1200} DA reçus, Pilotix comptait ${counted} DA`));
+  // the sync never changes a payment once received
+  await call('caisse.paySync', admin, { companyId: noest });
+  assert.equal(((await view()).payments as any[]).find((x) => x.ref === 'NOEST-20261214').amount, counted + 1200);
+
+  // its versement cancelled, then received again with less: the caisse follows, Pilotix's first count is kept
+  await call('cash.cancel', admin, { handoverId: r2.handoverId });
+  assert.equal(await bal(admin, 'main'), m1);
+  const r3: any = await call('caisse.payReceive', admin, { id: w.id, received: counted - 300 });
+  assert.equal(await bal(admin, 'main'), m1 + counted - 300);
+  assert.equal(r3.counted, counted);
+  w = ((await view()).payments as any[]).find((x) => x.ref === 'NOEST-20261214');
+  assert.equal(w.amount, counted - 300);
+  assert.equal(w.counted, counted);
+
+  // ZR's amount is ZR's own statement: never typed
+  const zr = Number((await db.query(`SELECT id FROM delivery_companies WHERE kind = 'zr' LIMIT 1`))[0].id);
+  const zp = Number((await db.query(`INSERT INTO courier_payments (company_id, ext_id, ref, amount, status) VALUES ($1, 'zr-typed', 'ZR-TYPED', 5000, 'Versement') RETURNING id`, [zr]))[0].id);
+  await assert.rejects(call('caisse.payReceive', admin, { id: zp, received: 4000 }), /ne se change pas/);
+  const z1 = (await db.query('SELECT done, imported_at FROM courier_payments WHERE id = $1', [zp]))[0];
+  assert.equal(z1.done, false, 'refused before anything changed');
+  assert.equal(z1.imported_at, null);
+  // and an amount typed must be a whole number of DA, zero or more
+  await assert.rejects(call('caisse.payReceive', admin, { id: zp, received: -5 }));
+  await assert.rejects(call('caisse.payReceive', admin, { id: zp, received: 10.5 }));
 });
 
 test('the browser preview: NOEST « pays » its oldest parcels, one payment waits on the home', async () => {

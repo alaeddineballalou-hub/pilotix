@@ -253,7 +253,12 @@
     "requestCancelled": "Payment request cancelled",
     "linesHelp": "No payment request at {{name}}: when {{name}} writes “versement” on your parcels, Pilotix prepares the payment to collect. Tap “Received” once the money is in your hand: it goes into “{{caisse}}”.",
     "linesNone": "Nothing to collect yet: Pilotix checks your {{name}} parcels every 30 minutes.",
-    "takeHelpLines": "You have {{name}}'s money in hand: Pilotix marks its parcels “money received” and puts it in the chosen caisse. The amount is Pilotix's count: the parcels' price minus {{name}}'s fees."
+    "takeHelpLines": "You have {{name}}'s money in hand: type the exact amount it gave you. Pilotix marks its parcels “money received” and puts this amount in the chosen caisse.",
+    "gotLabel": "Amount received from {{name}}",
+    "gotSame": "This is the amount Pilotix counted.",
+    "gotCounted": "Pilotix counted {{v}}",
+    "gotGap": "gap",
+    "countedS": "Pilotix counted {{v}}"
   },
   "dk": {
     "tabs": {

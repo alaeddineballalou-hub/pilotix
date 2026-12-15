@@ -47,6 +47,12 @@
 .pxc-amt.ok{color:var(--ok)}
 .pxc-amt.bad{color:var(--coral)}
 .pxc-amt.tr{color:var(--navy)}
+/* « Reçu » of a payment Pilotix counted itself (NOEST): the amount typed against Pilotix's count */
+.pxc-got{display:flex;flex-direction:column;gap:6px;margin:4px 0 12px}
+.pxc-gap{margin:0;font-size:12.5px;color:var(--muted)}
+.pxc-gap b{font-weight:800;color:var(--ink)}
+.pxc-gap.up b{color:var(--ok)}
+.pxc-gap.down b{color:var(--coral)}
 .pxc-tbl tr.pxc-day td{background:var(--sky-soft);font-weight:800;font-size:12.5px;color:var(--muted)}
 .pxc-tog{display:flex;gap:10px;align-items:flex-start;margin-bottom:12px;cursor:pointer}
 .pxc-tog span{display:flex;flex-direction:column}

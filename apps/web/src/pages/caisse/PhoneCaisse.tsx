@@ -856,6 +856,7 @@ function QuickPay({ companyId, kind, onOpen, full }: { companyId: number; kind: 
                     <small>
                       {when(p.doneAt ?? p.at)} · {t('caisse.pay.intoCaisse', { caisse: p.caisse ?? '—' })} · {t('caisse.ph.parcels', { count: p.matched })}
                     </small>
+                    {p.counted !== null && p.counted !== p.amount && <small>{t('caisse.pay.countedS', { v: da(p.counted) })}</small>}
                   </span>
                   <b className="ltr pxk-amt ok">+{n0(p.amount)}</b>
                 </button>
@@ -871,7 +872,7 @@ function QuickPay({ companyId, kind, onOpen, full }: { companyId: number; kind: 
         </Sheet>
       )}
       {open && <PayDetail p={open} onClose={() => setOpen(null)} />}
-      {take && <PayTake p={take} into={d.cfg.into} help={lines ? t('caisse.pay.takeHelpLines', { name: d.name }) : undefined} onClose={() => setTake(null)} />}
+      {take && <PayTake p={take} into={d.cfg.into} edit={lines} name={d.name} help={lines ? t('caisse.pay.takeHelpLines', { name: d.name }) : undefined} onClose={() => setTake(null)} />}
       {cfg && (
         <PayConfig
           companyId={companyId}
@@ -925,6 +926,7 @@ function PayDetail({ p, onClose }: { p: Pay; onClose: () => void }) {
         {when(p.at)}
         {p.place ? ` · ${p.place}` : ''} · {p.status || '—'}
         {p.inCaisse && p.caisse ? ` · ${t('caisse.pay.intoCaisse', { caisse: p.caisse })}` : ''}
+        {p.counted !== null && p.counted !== p.amount ? ` · ${t('caisse.pay.countedS', { v: da(p.counted) })}` : ''}
       </p>
       <div className="pxk-det">
         {DETAILS.filter((k) => (p.details[k] ?? 0) !== 0).map((k) => (
@@ -962,17 +964,47 @@ function PayDetail({ p, onClose }: { p: Pay; onClose: () => void }) {
   );
 }
 
-function PayTake({ p, into: into0, help, onClose }: { p: Pay; into: string; help?: string; onClose: () => void }) {
+/** `edit`: a payment Pilotix counted itself (NOEST) — the money really handed over is typed here, the caisse gets exactly that. */
+function PayTake({ p, into: into0, help, edit, name, onClose }: { p: Pay; into: string; help?: string; edit?: boolean; name?: string; onClose: () => void }) {
   const { t } = useTranslation();
   const [into, setInto] = useState(into0);
+  const [got, setGot] = useState(String(p.amount));
+  const v = Math.round(Number(got.replace(/\s/g, '')));
+  const ok = !edit || (got.trim() !== '' && Number.isFinite(v) && v >= 0);
+  const gap = edit && ok ? v - p.amount : 0;
   const take = useAction('caisse.payReceive', { success: (r) => t('caisse.pay.takenOk', { count: r.matched }), onDone: onClose });
+  const label = t('caisse.pay.gotLabel', { name: name ?? p.place ?? '' });
   return (
-    <Sheet title={`${p.ref ?? t('caisse.pay.payment')} · ${da(p.amount)}`} onClose={onClose}>
+    <Sheet title={edit ? p.ref ?? t('caisse.pay.payment') : `${p.ref ?? t('caisse.pay.payment')} · ${da(p.amount)}`} onClose={onClose}>
       <p className="pxv-help">{help ?? (p.done ? t('caisse.pay.takeHelpDone') : t('caisse.pay.takeHelp'))}</p>
+      {edit && (
+        <>
+          <div className="pxv-lbl">{label}</div>
+          <label className="pxk-amount">
+            <input type="number" inputMode="numeric" min={0} value={got} placeholder="0" aria-label={label} onFocus={(e) => e.target.select()} onChange={(e) => setGot(e.target.value)} />
+            <span>DA</span>
+          </label>
+          {ok && (
+            <p className={`pxk-gap${gap > 0 ? ' up' : gap < 0 ? ' down' : ''}`}>
+              {gap ? (
+                <>
+                  {t('caisse.pay.gotCounted', { v: da(p.amount) })} · {t('caisse.pay.gotGap')}{' '}
+                  <b className="ltr">
+                    {gap > 0 ? '+' : '−'}
+                    {da(Math.abs(gap))}
+                  </b>
+                </>
+              ) : (
+                t('caisse.pay.gotSame')
+              )}
+            </p>
+          )}
+        </>
+      )}
       <div className="pxv-lbl">{t('caisse.ph.receivedInto')}</div>
       <IntoChips value={into} onChange={setInto} />
-      <button type="button" className="pxv-btn gr big" disabled={take.isPending} onClick={() => take.mutate({ id: p.id, into: into as 'main' })}>
-        <Icon name="check" /> {t('caisse.ph.receiveBtn', { v: da(p.amount) })}
+      <button type="button" className="pxv-btn gr big" disabled={!ok || take.isPending} onClick={() => take.mutate({ id: p.id, into: into as 'main', ...(edit ? { received: v } : {}) })}>
+        <Icon name="check" /> {t('caisse.ph.receiveBtn', { v: da(edit && ok ? v : p.amount) })}
       </button>
     </Sheet>
   );

@@ -368,15 +368,18 @@ export async function payRunAll(ctx: Ctx, o: { lines?: boolean } = {}) {
  * minus the parcels already received by hand (their money is already in a caisse: counted once, not twice).
  * One import at a time per payment (the « Reçu » click and the 30-minute job), and all or nothing: a crash halfway
  * leaves the payment not imported, never half in a caisse.
+ * `received`: the money really handed over, typed on « Reçu » for a payment Pilotix counted itself (NOEST: no figure from
+ * the company, and it does not say which returns it charged). The caisse gets exactly that; Pilotix's own count stays on
+ * the payment (`details.counted`) (the owner, 15 Dec 2026: « 3 », a « Montant reçu » box on « Reçu »).
  */
-async function importPayment(ctx: Ctx, payId: number, into: string) {
+async function importPayment(ctx: Ctx, payId: number, into: string, received?: number) {
   await checkCaisse(ctx.db, into);
   return withActionLock(ctx.db, `payimport:${payId}`, ctx.session.profile.id, 'Ce paiement est déjà en cours d’import', () =>
-    ctx.db.tx((tx) => importPaymentTx({ ...ctx, db: tx }, payId, into)),
+    ctx.db.tx((tx) => importPaymentTx({ ...ctx, db: tx }, payId, into, received)),
   );
 }
 
-async function importPaymentTx(ctx: Ctx, payId: number, into: string) {
+async function importPaymentTx(ctx: Ctx, payId: number, into: string, received?: number) {
   const p = (await ctx.db.query('SELECT * FROM courier_payments WHERE id = $1 FOR UPDATE', [payId]))[0];
   if (!p) throw notFound('Paiement introuvable');
   const live = p.handover_id && (await ctx.db.query('SELECT 1 FROM cash_handovers WHERE id = $1 AND cancelled_at IS NULL', [p.handover_id]))[0];
@@ -420,7 +423,11 @@ async function importPaymentTx(ctx: Ctx, payId: number, into: string) {
     // « En retour » parcels the company delivered after all: the return fee taken by hand comes back
     orders.filter((o: any) => byHand(o)).reduce((s: number, o: any) => s + num(o.fee_taken), 0);
   const feeTake = feeRows.filter((o: any) => !o.fee_taken_at).map((o: any) => num(o.id));
-  const net = Math.max(0, num(p.amount) - already + feesByHand);
+  // Pilotix's own count of this payment: kept from the first « Reçu » (a versement cancelled, then received again)
+  const details = (parse(p.details ?? null) ?? {}) as Record<string, number>;
+  const counted = details.counted !== undefined && details.counted !== null ? num(details.counted) : num(p.amount);
+  const amount = received ?? num(p.amount);
+  const net = Math.max(0, amount - already + feesByHand);
   // ZR paid them: they were delivered, even if its status did not reach us yet
   // (« En retour » too: marked so by the Suivi, the company delivered it after all and paid it)
   const late = unpaid.filter((o: any) => o.follow_status !== 'delivered' && ([...FOLLOW_ON_ROAD, 'failed', 'alert', 'returning'] as string[]).includes(o.follow_status)).map((o: any) => num(o.id));
@@ -429,7 +436,13 @@ async function importPaymentTx(ctx: Ctx, payId: number, into: string) {
     await setFollow(sys(ctx), { ids: late, status: 'delivered', note: `Payé par la société (paiement ${p.ref ?? p.ext_id})` } as any, { system: true, courier: true, by });
   }
   const ids = unpaid.filter((o: any) => o.follow_status === 'delivered' || o.follow_status === 'exchanged' || late.includes(num(o.id))).map((o: any) => num(o.id));
-  const byHandNote = [already ? `dont ${already} DA déjà reçus à la main` : '', feesByHand ? `${feesByHand} DA de frais de retour déjà sortis à la main` : ''].filter(Boolean).join(', ');
+  const byHandNote = [
+    received !== undefined && received !== counted ? `${received} DA reçus, Pilotix comptait ${counted} DA` : '',
+    already ? `dont ${already} DA déjà reçus à la main` : '',
+    feesByHand ? `${feesByHand} DA de frais de retour déjà sortis à la main` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
   const note = `Paiement ${p.ref ?? String(p.ext_id).slice(0, 8)}${byHandNote ? ` (${byHandNote})` : ''}`;
   let handoverId: number | null = null;
   let moveId: number | null = null;
@@ -445,12 +458,23 @@ async function importPaymentTx(ctx: Ctx, payId: number, into: string) {
     await ctx.db.query('UPDATE orders SET fee_taken_at = now(), fee_taken = NULL, fee_payment_id = $2, fee_handover_id = $3 WHERE id = ANY($1)', [feeTake, payId, handoverId]);
     for (const o of feeTake) await addEvent(ctx.db, o, null, 'note', null, 'event', `Frais de retour pris par la société dans son paiement ${p.ref ?? String(p.ext_id).slice(0, 8)}`);
   }
+  // a typed amount: the payment now says what was handed over, and keeps Pilotix's count beside it
   await ctx.db.query(
-    'UPDATE courier_payments SET handover_id=$2, move_id=$3, caisse=$4, matched=$5, unmatched=$6, imported_at=now(), imported_by=$7 WHERE id=$1',
-    [payId, handoverId, moveId, into, ids.length, tracks.length - orders.length, ctx.session.profile.id],
+    'UPDATE courier_payments SET handover_id=$2, move_id=$3, caisse=$4, matched=$5, unmatched=$6, imported_at=now(), imported_by=$7, amount=COALESCE($8, amount), details=COALESCE($9::jsonb, details) WHERE id=$1',
+    [
+      payId,
+      handoverId,
+      moveId,
+      into,
+      ids.length,
+      tracks.length - orders.length,
+      ctx.session.profile.id,
+      received ?? null,
+      received !== undefined ? JSON.stringify({ ...details, counted }) : null,
+    ],
   );
   ctx.emit({ type: 'orders' });
-  return { handoverId, moveId, matched: ids.length, alreadyCashed: already, feesByHand, feesTaken: feeTake.length };
+  return { handoverId, moveId, matched: ids.length, alreadyCashed: already, feesByHand, feesTaken: feeTake.length, amount, counted };
 }
 
 const caisseLabel = (ctx: Ctx, key: string | null) => caisseLabelOf(ctx.db, key);
@@ -493,6 +517,8 @@ export const courierPayProcs = {
         id: num(p.id),
         ref: (p.ref ?? null) as string | null,
         amount: num(p.amount),
+        /** Pilotix's own count, when the money handed over was typed on « Reçu » (NOEST); else null */
+        counted: ((c) => (c === undefined || c === null ? null : num(c)))((parse(p.details) as Record<string, number>).counted),
         status: p.status as string,
         done: !!p.done,
         at: isoOrNull(p.at),
@@ -552,17 +578,19 @@ export const courierPayProcs = {
   }),
 
   /** « Reçu »: the payment waiting at the courier was handed to us — confirmed at the courier, then into the caisse. */
-  'caisse.payReceive': proc([], z.object({ id, into: CaisseKey.optional() }), async (ctx, i) => {
+  'caisse.payReceive': proc([], z.object({ id, into: CaisseKey.optional(), received: z.number().int().min(0).max(1_000_000_000).optional() }), async (ctx, i) => {
     const p = (await ctx.db.query('SELECT * FROM courier_payments WHERE id = $1', [i.id]))[0];
     if (!p) throw notFound('Paiement introuvable');
     const c = await company(ctx, num(p.company_id));
     // confirmed at the company when it has a payment API (ZR); a payment read on its parcels (NOEST) has none
     const viaApi = !!(ADAPTERS as any)[c.kind]?.payments;
+    // the money really handed over is typed only for a payment Pilotix counted itself: ZR's amount is ZR's own statement
+    if (i.received !== undefined && viaApi) throw bad(`Le montant de ce paiement vient de ${c.name} : il ne se change pas`);
     if (!p.done) {
       if (!isDemo(ctx) && viaApi) await courier(ctx, 'payAccept', { companyId: c.id, extId: p.ext_id });
       await ctx.db.query('UPDATE courier_payments SET done = true, done_at = now() WHERE id = $1', [i.id]);
     }
-    const r = await importPayment(ctx, i.id, i.into ?? c.cfg.into);
+    const r = await importPayment(ctx, i.id, i.into ?? c.cfg.into, i.received);
     if (isDemo(ctx) && viaApi) await payRun(ctx, c.id); // the preview's balance follows
     return r;
   }),

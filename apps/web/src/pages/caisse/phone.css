@@ -110,6 +110,11 @@
 .pxk-amount input:focus { border-bottom-color: #F28B1E !important; }
 .pxk-amount input::-webkit-outer-spin-button, .pxk-amount input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .pxk-amount span { font-size: 16px; font-weight: 800; color: var(--muted); }
+/* « Reçu » of a payment Pilotix counted itself (NOEST): the amount typed against Pilotix's count */
+.pxk-gap { margin: 0 0 2px; text-align: center; font-size: 13px; color: var(--muted); }
+.pxk-gap b { font-weight: 900; color: var(--ink); }
+.pxk-gap.up b { color: var(--c-ok-ink); }
+.pxk-gap.down b { color: var(--c-bad-ink); }
 
 /* a company's payments through its API (ZR) */
 .pxk-paybadge { display: inline-block; align-self: flex-start; margin-top: 3px; font-style: normal; font-size: 12px; font-weight: 800; color: var(--c-ok-ink); background: var(--c-ok-tint); border-radius: 999px; padding: 1px 8px; }
