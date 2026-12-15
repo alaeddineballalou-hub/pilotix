@@ -208,7 +208,7 @@ export class CoreService implements OnModuleInit, OnModuleDestroy {
   readonly pool = openPool();
   readonly t = poolTenancy(this.pool);
   /** the customers' own connections (landing pages, orders): the team's screens can be busy, a sale never waits for them */
-  // R-08a: a page waits at most DB_PUBLIC_WAIT_MS for one, then answers « réessayez » (never minutes in a queue)
+  // R-08a: with DB_PUBLIC_WAIT_MS set, a page waits at most that long for one, then answers « réessayez » (off by default: docs/load.md)
   private readonly publicPool = config.dbPublicPoolMax ? openPool(config.dbPublicPoolMax, config.dbPublicWaitMs) : null;
   private readonly tPublic = this.publicPool ? poolTenancy(this.publicPool) : null;
   private readonly log = new Logger('Core');

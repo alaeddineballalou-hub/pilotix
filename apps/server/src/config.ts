@@ -41,7 +41,7 @@ export const config = {
    * server copy stay under PostgreSQL's max_connections (core dbpools.ts › copiesThatFit)
    */
   dbPublicPoolMax: Math.max(0, Number(process.env.DB_PUBLIC_POOL_MAX ?? DB_POOLS.customers)),
-  /** R-08a: a customer's page waits at most this long for one of those connections, then answers « réessayez » (0: no limit) */
+  /** R-08a: a customer's page waits at most this long for one of those connections, then answers « réessayez » (0: no limit, the default: docs/load.md) */
   dbPublicWaitMs: Math.max(0, Number(process.env.DB_PUBLIC_WAIT_MS ?? DB_POOLS.customersWaitMs) || 0),
   /**
    * A database connection keeps notes on every shop schema it has opened (~1.5 MB each, never forgotten while it lives):

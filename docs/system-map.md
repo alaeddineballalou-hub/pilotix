@@ -61,7 +61,7 @@ lint script.**
 - **Live updates**: Socket.IO at `/live` (`live.ts`), which rechecks sockets every 60 s.
 - **Config**, `config.ts`: in production the server refuses to start when `DATABASE_URL` or `JWT_SECRET` is missing,
   or when the secret is the example value or too short. Environment variables read (names only):
-  - Server and database: `NODE_ENV PORT DATABASE_URL DB_POOL_MAX DB_PUBLIC_POOL_MAX DB_CONN_MAX_USES
+  - Server and database: `NODE_ENV PORT DATABASE_URL DB_POOL_MAX DB_PUBLIC_POOL_MAX DB_PUBLIC_WAIT_MS DB_CONN_MAX_USES
     DB_CONN_MAX_SECONDS`.
   - Jobs and sessions: `JOB_SHOPS_PARALLEL JOB_SLEEP_DAYS REDIS_URL JWT_SECRET JWT_EXPIRES`.
   - Network and files: `CORS_ORIGINS TRUST_PROXY BACKUPS_DIR PUBLIC_IP PLATFORM_TWO_STEP PUBLIC_URL MEDIA_DIR

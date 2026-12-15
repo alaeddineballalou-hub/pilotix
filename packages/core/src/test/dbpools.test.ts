@@ -12,8 +12,8 @@ const read = (f: string) => readFileSync(join(ROOT, f), 'utf8').replace(/\r\n/g,
 test('dbpools: the numbers measured by R-08 / R-08a', () => {
   assert.equal(DB_POOLS.team, 20);
   assert.equal(DB_POOLS.customers, 20);
-  // a few seconds: far under the 30 s a customer waits before giving up, long enough for a short burst
-  assert.ok(DB_POOLS.customersWaitMs >= 1_000 && DB_POOLS.customersWaitMs <= 10_000);
+  // off: at 1 000 at once a limit of 5 s or 20 s refused about half the orders, no limit 0 errors (docs/load.md, R-08a)
+  assert.equal(DB_POOLS.customersWaitMs, 0);
   assert.ok(DB_POOLS.retryAfterSeconds >= 1 && DB_POOLS.retryAfterSeconds <= 30);
 });
 

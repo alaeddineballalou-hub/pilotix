@@ -4,8 +4,13 @@
  * Two pools: the team's screens (`DB_POOL_MAX`) and the customers' own (`DB_PUBLIC_POOL_MAX`: landing pages and their
  * orders, so busy screens never make a customer wait). R-08's load test (`docs/load.md`) found the customers' 6
  * connections the first thing to break at 1 000 people at once: pages queued with no limit (one waited 247 s, built
- * for a customer long gone). So the customers' pool is bigger (20: 0 errors and twice the orders at 1 000) and a page
- * waits at most `customersWaitMs` for a connection: then it answers « réessayez » at once (503 + Retry-After).
+ * for a customer long gone). So the customers' pool is bigger: 20 (R-08a, 15 Dec 2026: at 1 000 at once 0 errors,
+ * about twice the orders, and no backlog — a page asked right after the load answered in 0.05 s).
+ *
+ * A waiting limit (`customersWaitMs`, DB_PUBLIC_WAIT_MS) exists but is OFF: measured at 1 000 with the pool at 20, a
+ * limit of 5 s or 20 s answered « réessayez » to about half the customers' orders (refused customers come back sooner
+ * and add to the queue), while no limit gave 0 errors. Turned on (a number of ms), a page that got no connection in time
+ * answers « réessayez » at once (503 + Retry-After) instead of waiting.
  *
  * Both pools together, on every server copy, must stay under PostgreSQL's `max_connections` (100 in
  * `deploy/docker-compose.yml`, PostgreSQL's own default), less its connections kept for the superuser and the few the
@@ -16,8 +21,8 @@ export const DB_POOLS = {
   team: 20,
   /** the customers' landing pages and orders (DB_PUBLIC_POOL_MAX) — was 6 before R-08a */
   customers: 20,
-  /** how long a customer's page waits for a free connection before « réessayez » (DB_PUBLIC_WAIT_MS; 0 = no limit) */
-  customersWaitMs: 5_000,
+  /** how long a customer's page waits for a free connection before « réessayez » (DB_PUBLIC_WAIT_MS; 0 = no limit: off, see above) */
+  customersWaitMs: 0,
   /** what the busy answer asks the browser to wait before trying again (Retry-After) */
   retryAfterSeconds: 5,
   /** PostgreSQL's max_connections on the live server (not set in deploy/docker-compose.yml: PostgreSQL's default) */

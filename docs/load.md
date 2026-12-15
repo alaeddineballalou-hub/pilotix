@@ -104,7 +104,7 @@ counts per route of S-15b give requests per minute, not people).
 
 | Limit | Seen at | Taken by |
 |---|---|---|
-| The customers' 6 connections: pages queue, no waiting limit, abandoned pages still built | 1 000 | **R-08a** (new row) |
+| The customers' 6 connections: pages queue, no waiting limit, abandoned pages still built | 1 000 | **R-08a**: 20 connections (below) |
 | The database: 38 connections busy at once (the two pools' limits together: 20 + 20) and `orders.counts` the slowest agents' action | 1 000 (with R-08a's fix) | S-06 (slow queries), S-03 (caching) |
 | One server process (one core) | 1 000 (peaks over 100 %) | S-11 (background work out), S-05 / S-01 (2+ copies) |
 | Per-address limits (`shared › rate-limits.ts`) | not measured here (each person its own address) | S-04 |
@@ -112,3 +112,42 @@ counts per route of S-15b give requests per minute, not people).
 Not measured here: pictures and videos of the pages (Cloudflare keeps them, S-02), Dellal and the other AI work, the
 courier syncs and the night jobs running during the load, and a real phone network. The test itself runs on the same
 PC as the server: on a machine of its own the times would be a little shorter, and the limits are the same.
+
+## R-08a — the customers' connections at 20 (15 Dec 2026)
+
+Change: `DB_PUBLIC_POOL_MAX` 6 → **20** by default (`packages/core/src/dbpools.ts › DB_POOLS`, read by
+`apps/server/src/config.ts`). Same PC, same data (5 × 50,000 orders), same script, commit `594c704bb` and its fix.
+
+| Customers' connections, waiting limit | At once | Errors | Orders placed | Landing page p50 / p95 | Landing order p50 / p95 | Page asked right after the load |
+|---|---|---|---|---|---|---|
+| 6, none (R-08, before) | 1 000 | 1.27 % | 758 | 7.5 s / 30 s (no answer) | 14.3 s / 24.3 s | **247 s** |
+| **20, none (R-08a, the new default)** — run 1 | 1 000 | **0 %** | **1 485** | 5.5 s / 17.3 s | 3.7 s / 6.1 s | — |
+| 20, none — run 2 | 1 000 | 0 % | — | 6.0 s / 17.5 s | — | — |
+| 20, none — run 3 | 1 000 | 0 % | — | 5.4 s / 16.6 s | — | **0.05 s** |
+| 20, limit 5 s | 1 000 | 10.9 % | 710 (700 more answered « réessayez ») | 5.5 s / 12.8 s | 5.4 s / 13.2 s | — |
+| 20, limit 20 s | 1 000 | 8.45 % | 700 (680 pages answered « réessayez ») | 20.0 s / 21.6 s | 4.2 s / 5.1 s | — |
+
+At 100 and 500 at once the new default gives the same picture as R-08 (0 % errors; p95 655 ms at 100, 906 ms at 500;
+the waiting limit never came into play there). Runs 1–3 and the 20 s run each started at 1 000 straight away
+(`LEVELS=1000`); the 5 s run climbed 100 → 500 → 1 000.
+
+**What this shows**
+
+1. **20 connections remove the queue.** 0 errors at 1 000, about twice the orders of the 6, and no backlog: a page asked
+   by hand the moment the load stopped answered in 0.05 s (247 s with 6). Abandoned pages are no longer built minutes
+   later, so the waiting limit that R-08 proposed against them is not needed.
+2. **A waiting limit hurts the customers.** With 5 s or 20 s, about half the customers' orders or pages were answered
+   « réessayez » (503) instead of waiting: a refused customer tries again sooner, which only adds to the queue. So the
+   limit is **off by default** (`DB_PUBLIC_WAIT_MS` = 0). It stays available for an emergency: set a number of ms
+   and a page that got no connection in time answers at once — a browser opening a page gets a small page in French and
+   Arabic that loads again by itself after 5 s (`core.busyPageHtml`), an order gets « Beaucoup de monde en ce moment :
+   réessayez dans quelques secondes. » with `Retry-After: 5` (the landing page already asks to try again on any
+   failed order).
+3. **What remains slow at 1 000** is the database itself (34–39 connections busy, `orders.counts` p95 above 3 s) and
+   the single server process: S-06, S-03, S-11, S-05 (unchanged from R-08's table above).
+
+**PostgreSQL's connections** (`max_connections` 100, PostgreSQL's default: not set in `deploy/docker-compose.yml`):
+one server copy opens at most 20 (team) + 20 (customers) = 40; with the 3 kept for the superuser and about 4 others
+(migrations 2, the night copy, a manual psql), **2 server copies fit (87), 3 do not (127)**. `copiesThatFit` in
+`dbpools.ts` computes it and `dbpools.test.ts` checks it against `deploy/docker-compose.yml`: S-05 must lower the
+pools or raise `max_connections` before a third copy.
