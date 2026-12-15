@@ -427,7 +427,7 @@ The next run applies it.
 - Answer: A — you open a Claude chat after 22:00 and say « push P1-01b ». 14 Dec 2026 10:24 (the owner on the Development Pilotix page)
 
 ### D33 — Zod 4 upgrade (P1-06b2): the safety-net test cannot pass word for word
-- Status: open
+- Status: closed
 - Holds: P1-06b2
 - Why it needs you: the ledger says `zodbehavior.test.ts` must pass **unchanged**, and the autopilot never changes a
   test to make it pass; but with zod 4 that test cannot pass unchanged, whatever Pilotix's own code does.
@@ -453,7 +453,7 @@ The next run applies it.
 - Answer: A — the three lines build their check with Pilotix's own helpers (same inputs, same answers); every other line stays word for word; the reviewer checks that no expected answer moved. 15 Dec 2026 08:43 (the owner on the Development Pilotix page)
 
 ### D34 — How long the phone app stays logged in (P1-07c)
-- Status: open
+- Status: closed
 - Holds: P1-07c
 - Why it needs you: how long a login lasts is a choice between comfort for the agents and safety; only you can choose.
 - What was found (14 Dec 2026, `docs/security-quickwins.md` §1): a login in a browser lasts 12 h; in the phone app it
