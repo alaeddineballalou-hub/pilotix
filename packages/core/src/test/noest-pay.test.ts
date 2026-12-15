@@ -347,7 +347,7 @@ test('the browser preview: NOEST « pays » its oldest parcels and the shop rece
 
 // The owner, 15 Dec 2026: « i do not wanna tap i want it to be automatically ». NOEST writes « Montant reçu par le
 // partenaire » when the shop takes the money (its PV de caisse code): that payment goes into the caisse by itself, at
-// Pilotix's count; one made before the rule started (NOEST-20261214) waits for « Reçu ».
+// Pilotix's count; money received before the rule started (NOEST-20261214, a company just connected) waits for « Reçu ».
 test('a NOEST payment the shop received there goes into the caisse by itself', async () => {
   const fresh = await setup(250);
   const db3 = fresh.db;
@@ -362,13 +362,15 @@ test('a NOEST payment the shop received there goes into the caisse by itself', a
   await db3.query(`UPDATE orders SET fee_taken_at = now() WHERE company_id = $1 AND tracking <> 'NAR-1' AND fee_taken_at IS NULL`, [noest]);
   const rf = (await feesToTake(db3)).find((f) => f.tracking === 'NAR-1')!;
   const net = new Map((await cashOrders(db3, del.map((o: any) => Number(o.id)))).map((o) => [o.tracking, o.net]));
+  // NOEST's own times (Algiers, plain), relative to now: each payment on its own day
+  const D = 86_400_000;
+  const now = Date.now();
+  const alg = (ms: number) => new Date(ms + 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
+  const refOf = (ms: number) => `NOEST-${new Date(ms + 3_600_000).toISOString().slice(0, 10).replace(/-/g, '')}`;
 
-  // NA-1 and NA-2 paid on the 16th at 10:00; the shop took NA-1's money there, NA-2's not yet; NAR-1 handed back before
-  const says: Record<string, { at: string; cancelled: boolean; received?: string | null }> = {
-    'NA-1': { at: '2026-12-16 10:00:00', cancelled: false, received: '2026-12-16 10:00:05' },
-    'NA-2': { at: '2026-12-16 10:00:00', cancelled: false, received: null },
-  };
-  const backs: Record<string, string> = { 'NAR-1': '2026-12-15 15:00:00' };
+  // NA-1 paid two days ago, its money taken at NOEST ten minutes ago; NAR-1 handed back three days ago
+  const says: Record<string, { at: string; cancelled: boolean; received?: string | null }> = { 'NA-1': { at: alg(now - 2 * D), cancelled: false, received: alg(now - 600_000) } };
+  const backs: Record<string, string> = { 'NAR-1': alg(now - 3 * D) };
   const server = {
     courier: async (action: string, args: any) => {
       const items = args.items as { id: number; tracking: string }[];
@@ -378,55 +380,73 @@ test('a NOEST payment the shop received there goes into the caisse by itself', a
     },
   } as any;
   const admin = await fresh.as(EMAILS.admin, server);
-  const pays = async () => ((await call('caisse.pay', admin, { companyId: noest })) as any).payments as any[];
+  const pay = async (ref: string) => (((await call('caisse.pay', admin, { companyId: noest })) as any).payments as any[]).find((x) => x.ref === ref);
   const m0 = await bal(admin, 'main');
 
-  // one parcel not confirmed received yet: the payment waits
+  // the first full read (the live case): received there → into the caisse at once, at Pilotix's count, its return fee
+  // taken once
   let r: any = await call('caisse.paySync', admin, { companyId: noest });
-  let ps = await pays();
-  assert.equal(ps.length, 1);
-  assert.equal(ps[0].inCaisse, false);
-  assert.equal(await bal(admin, 'main'), m0);
-  const cfg = (await db3.query('SELECT config FROM delivery_companies WHERE id = $1', [noest]))[0].config;
-  assert.ok((typeof cfg === 'string' ? JSON.parse(cfg) : cfg).payAutoFrom, 'the rule started at its first full read');
-
-  // the fast sync never puts money in a caisse
-  says['NA-2'].received = '2026-12-16 10:00:06';
-  await payRunAll(admin, { lines: false });
-  assert.equal(await bal(admin, 'main'), m0);
-
-  // the full read: all received → into the caisse by itself, at Pilotix's count, the return fee taken once
-  r = await call('caisse.paySync', admin, { companyId: noest });
   assert.equal(r.imported, 1);
-  ps = await pays();
-  const want = net.get('NA-1')! + net.get('NA-2')! - (rf.fee + rf.weight);
-  assert.equal(ps[0].inCaisse, true);
-  assert.equal(ps[0].amount, want);
-  assert.equal(await bal(admin, 'main'), m0 + want);
-  const cashed = await db3.query('SELECT cashed FROM orders WHERE tracking = ANY($1) AND company_id = $2', [['NA-1', 'NA-2'], noest]);
-  assert.ok(cashed.every((o: any) => o.cashed));
-  assert.equal(Number((await db3.query('SELECT fee_payment_id FROM orders WHERE tracking = $1 AND company_id = $2', ['NAR-1', noest]))[0].fee_payment_id), ps[0].id);
+  const p1 = await pay(refOf(now - 2 * D));
+  assert.equal(p1.inCaisse, true);
+  const want1 = net.get('NA-1')! - (rf.fee + rf.weight);
+  assert.equal(p1.amount, want1);
+  assert.equal(await bal(admin, 'main'), m0 + want1);
+  assert.equal((await db3.query('SELECT cashed FROM orders WHERE tracking = $1 AND company_id = $2', ['NA-1', noest]))[0].cashed, true);
+  assert.equal(Number((await db3.query('SELECT fee_payment_id FROM orders WHERE tracking = $1 AND company_id = $2', ['NAR-1', noest]))[0].fee_payment_id), p1.id);
+  const h1 = (await db3.query('SELECT note FROM cash_handovers WHERE id = (SELECT handover_id FROM courier_payments WHERE id = $1)', [p1.id]))[0];
+  assert.match(h1.note, /mis en caisse tout seul/);
   // read again: nothing twice
   r = await call('caisse.paySync', admin, { companyId: noest });
   assert.equal(r.imported, 0);
-  assert.equal(await bal(admin, 'main'), m0 + want);
+  assert.equal(await bal(admin, 'main'), m0 + want1);
 
-  // a payment Pilotix made before the rule started (NOEST-20261214): it waits for « Reçu », even received there
-  await db3.query(`UPDATE delivery_companies SET config = jsonb_set(config, '{payAutoFrom}', to_jsonb($2::text)) WHERE id = $1`, [noest, new Date(Date.now() + 86_400_000).toISOString()]);
-  says['NA-3'] = { at: '2026-12-17 10:00:00', cancelled: false, received: '2026-12-17 10:00:00' };
+  // NA-2 paid yesterday, its money not taken yet: it waits
+  says['NA-2'] = { at: alg(now - D), cancelled: false, received: null };
   await call('caisse.paySync', admin, { companyId: noest });
-  const old = (await pays()).find((x) => x.ref === 'NOEST-20261217');
-  assert.equal(old.inCaisse, false);
-  assert.equal(await bal(admin, 'main'), m0 + want);
-  // « Reçu » with what NOEST really gave still works for it
-  await call('caisse.payReceive', admin, { id: old.id, received: old.amount - 600 });
-  assert.equal(await bal(admin, 'main'), m0 + want + old.amount - 600);
+  const p2 = await pay(refOf(now - D));
+  assert.equal(p2.inCaisse, false);
+  // the fast sync never puts money in a caisse, even a payment written received
+  const row = (await db3.query('SELECT lines FROM courier_payments WHERE id = $1', [p2.id]))[0];
+  const ls = (typeof row.lines === 'string' ? JSON.parse(row.lines) : row.lines) as any[];
+  await db3.query('UPDATE courier_payments SET lines = $2 WHERE id = $1', [p2.id, JSON.stringify(ls.map((l) => ({ ...l, received: new Date().toISOString() })))]);
+  await payRunAll(admin, { lines: false });
+  assert.equal((await pay(refOf(now - D))).inCaisse, false);
+  assert.equal(await bal(admin, 'main'), m0 + want1);
+  // the full read: taken at NOEST now → in
+  says['NA-2'].received = alg(now);
+  r = await call('caisse.paySync', admin, { companyId: noest });
+  assert.equal(r.imported, 1);
+  assert.equal(await bal(admin, 'main'), m0 + want1 + net.get('NA-2')!);
 
-  // into the company's own caisse (its payment settings)
-  await db3.query(`UPDATE delivery_companies SET config = jsonb_set(jsonb_set(config, '{payAutoFrom}', to_jsonb($2::text)), '{pay}', '{"into":"bank","autoAsk":false}'::jsonb) WHERE id = $1`, [noest, new Date(Date.now() - 60_000).toISOString()]);
-  says['NA-4'] = { at: '2026-12-18 10:00:00', cancelled: false, received: '2026-12-18 10:00:00' };
+  // money taken at NOEST three days ago, before the rule started (NOEST-20261214; a company just connected): it waits
+  // for « Reçu », which still takes what NOEST really gave
+  says['NA-3'] = { at: alg(now - 4 * D), cancelled: false, received: alg(now - 3 * D) };
+  r = await call('caisse.paySync', admin, { companyId: noest });
+  assert.equal(r.imported, 0);
+  const p3 = await pay(refOf(now - 4 * D));
+  assert.equal(p3.inCaisse, false);
+  await call('caisse.payReceive', admin, { id: p3.id, received: p3.amount - 600 });
+  const m3 = m0 + want1 + net.get('NA-2')! + p3.amount - 600;
+  assert.equal(await bal(admin, 'main'), m3);
+
+  // its caisse removed: the sync says so, the payment waits; into the company's caisse again (the bank) → in
+  says['NA-4'] = { at: alg(now - 5 * D), cancelled: false, received: alg(now) };
+  await db3.query(`UPDATE delivery_companies SET config = jsonb_set(config, '{pay}', '{"into":"c999999","autoAsk":false}'::jsonb) WHERE id = $1`, [noest]);
+  await assert.rejects(call('caisse.paySync', admin, { companyId: noest }), /pas mis en caisse tout seul/);
+  assert.equal((await pay(refOf(now - 5 * D))).inCaisse, false);
+  await db3.query(`UPDATE delivery_companies SET config = jsonb_set(config, '{pay}', '{"into":"bank","autoAsk":false}'::jsonb) WHERE id = $1`, [noest]);
   const b0 = await bal(admin, 'bank');
   r = await call('caisse.paySync', admin, { companyId: noest });
   assert.equal(r.imported, 1);
   assert.equal(await bal(admin, 'bank'), b0 + net.get('NA-4')!);
+  assert.equal(await bal(admin, 'main'), m3);
+
+  // the start of the rule is set once: a second first read does not move it
+  const cfg = (await db3.query('SELECT config FROM delivery_companies WHERE id = $1', [noest]))[0].config;
+  const from = (typeof cfg === 'string' ? JSON.parse(cfg) : cfg).payAutoFrom;
+  assert.ok(from && Date.parse(from) <= Date.now());
+  await call('caisse.paySync', admin, { companyId: noest });
+  const cfg2 = (await db3.query('SELECT config FROM delivery_companies WHERE id = $1', [noest]))[0].config;
+  assert.equal((typeof cfg2 === 'string' ? JSON.parse(cfg2) : cfg2).payAutoFrom, from);
 });

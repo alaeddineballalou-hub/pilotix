@@ -163,40 +163,50 @@ async function linesRun(ctx: Ctx, c: Company, read: boolean) {
   const backs = back;
   // the moment payments start going into the caisse by themselves for this company (set on its first full read)
   const from = read ? await autoFrom(ctx, c) : null;
-  const res = await withActionLock(ctx.db, `paylines:${c.id}`, ctx.session.profile.id, 'Les versements de cette société sont déjà en cours de lecture', () =>
-    ctx.db.tx((tx) => applyPaid(tx, c, paid, ctx.now(), backs)),
-  );
-  return from ? { ...res, imported: await linesAuto(ctx, c, from) } : res;
+  // one read of this company at a time: its payments made right, then the received ones into the caisse (a second read
+  // cannot change a payment between the two)
+  return withActionLock(ctx.db, `paylines:${c.id}`, ctx.session.profile.id, 'Les versements de cette société sont déjà en cours de lecture', async () => {
+    const res = await ctx.db.tx((tx) => applyPaid(tx, c, paid, ctx.now(), backs));
+    return from ? { ...res, imported: await linesAuto(ctx, c, from) } : res;
+  });
 }
 
 /**
  * Into the caisse by itself (the owner, 15 Dec 2026: « i do not wanna tap i want it to be automatically »): a payment
  * whose every parcel the shop confirmed it received at the company (NOEST « Montant reçu par le partenaire », its PV de
- * caisse code), at Pilotix's count, into the company's caisse — after each full read. Only a payment made since this
- * rule started for the company (`payAutoFrom`): one made before it (NOEST-20261214: 600 DA of two returns Pilotix never
- * had) waits for « Reçu » and its « Montant reçu ».
+ * caisse code), at Pilotix's count, into the company's caisse — after each full read. Only money received since this
+ * rule started for the company (`payAutoFrom`, an hour of margin for a payment taken before its first read): one received
+ * before it (NOEST-20261214: 600 DA of two returns Pilotix never had; a company just connected: its old payments) waits
+ * for « Reçu » and its « Montant reçu ». One payment that cannot go in (its caisse removed) does not stop the others.
  */
 async function linesAuto(ctx: Ctx, c: Company, from: string) {
+  const after = new Date(Date.parse(from) - AUTO_MARGIN).toISOString();
   const rows = await ctx.db.query(
-    `SELECT id, lines FROM courier_payments WHERE company_id = $1 AND imported_at IS NULL AND handover_id IS NULL AND move_id IS NULL AND NOT done
-       AND created_at >= $2::timestamptz ORDER BY at, id`,
-    [c.id, from],
+    `SELECT id, lines FROM courier_payments WHERE company_id = $1 AND imported_at IS NULL AND handover_id IS NULL AND move_id IS NULL AND NOT done ORDER BY at, id`,
+    [c.id],
   );
   let n = 0;
+  const errors: string[] = [];
   for (const r of rows) {
-    const l = parse(r.lines ?? null);
-    const paidLines = (Array.isArray(l) ? (l as PayLine[]) : []).filter((x) => x.amount > 0);
-    if (!paidLines.length || !paidLines.every((x) => !!x.received)) continue;
+    if (!allReceived(r.lines, after)) continue;
     try {
-      await importPayment(ctx, num(r.id), c.cfg.into);
-      n++;
+      if (await importPayment(ctx, num(r.id), c.cfg.into, undefined, { autoAfter: after })) n++;
     } catch (e: any) {
       // « Reçu » pressed at the same moment: it is that one's
       if (e?.code === 'conflict' || /déjà dans une caisse/.test(String(e?.message ?? ''))) continue;
-      throw e;
+      errors.push(String(e?.message ?? e));
     }
   }
+  if (errors.length) throw bad(`${c.name} : ${errors.length} paiement${errors.length > 1 ? 's' : ''} pas mis en caisse tout seul — ${errors[0]}`);
   return n;
+}
+const AUTO_MARGIN = 3_600_000;
+/** Every parcel of the payment received at the company, the last one at or after `after` (ISO). */
+function allReceived(lines: unknown, after: string) {
+  const l = parse(lines ?? null);
+  const paidLines = (Array.isArray(l) ? (l as PayLine[]) : []).filter((x) => x.amount > 0);
+  if (!paidLines.length || !paidLines.every((x) => !!x.received && !isNaN(Date.parse(x.received)))) return false;
+  return Math.max(...paidLines.map((x) => Date.parse(x.received!))) >= Date.parse(after);
 }
 
 /** When a company's payments read on its parcels started going into the caisse by themselves: its first full read with
@@ -205,9 +215,14 @@ async function autoFrom(ctx: Ctx, c: Company): Promise<string> {
   if (isDemo(ctx)) return '1970-01-01T00:00:00.000Z';
   const cfg = parse((await ctx.db.query('SELECT config FROM delivery_companies WHERE id = $1', [c.id]))[0]?.config ?? null) as any;
   if (typeof cfg?.payAutoFrom === 'string' && !isNaN(Date.parse(cfg.payAutoFrom))) return cfg.payAutoFrom;
+  // set once (two first reads at the same moment: the first one's time stays)
   const now = new Date(ctx.now()).toISOString();
-  await ctx.db.query(`UPDATE delivery_companies SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{payAutoFrom}', to_jsonb($2::text)) WHERE id = $1`, [c.id, now]);
-  return now;
+  await ctx.db.query(
+    `UPDATE delivery_companies SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{payAutoFrom}', to_jsonb($2::text)) WHERE id = $1 AND (config IS NULL OR config->>'payAutoFrom' IS NULL)`,
+    [c.id, now],
+  );
+  const again = parse((await ctx.db.query('SELECT config FROM delivery_companies WHERE id = $1', [c.id]))[0]?.config ?? null) as any;
+  return typeof again?.payAutoFrom === 'string' && !isNaN(Date.parse(again.payAutoFrom)) ? again.payAutoFrom : now;
 }
 type Backs = Map<string, string | null> | 'keep' | 'all';
 
@@ -460,16 +475,19 @@ export async function payRunAll(ctx: Ctx, o: { lines?: boolean } = {}) {
  * the company, and it does not say which returns it charged). The caisse gets exactly that; Pilotix's own count stays on
  * the payment (`details.counted`) (the owner, 15 Dec 2026: « 3 », a « Montant reçu » box on « Reçu »).
  */
-async function importPayment(ctx: Ctx, payId: number, into: string, received?: number) {
+async function importPayment(ctx: Ctx, payId: number, into: string, received?: number, o: { autoAfter?: string } = {}) {
   await checkCaisse(ctx.db, into);
   return withActionLock(ctx.db, `payimport:${payId}`, ctx.session.profile.id, 'Ce paiement est déjà en cours d’import', () =>
-    ctx.db.tx((tx) => importPaymentTx({ ...ctx, db: tx }, payId, into, received)),
+    ctx.db.tx((tx) => importPaymentTx({ ...ctx, db: tx }, payId, into, received, o)),
   );
 }
 
-async function importPaymentTx(ctx: Ctx, payId: number, into: string, received?: number) {
+/** `o.autoAfter`: put in by itself (linesAuto) — only if, locked, it is still a payment whose every parcel the shop
+ *  received there (since that time); else nothing (null). */
+async function importPaymentTx(ctx: Ctx, payId: number, into: string, received?: number, o: { autoAfter?: string } = {}) {
   const p = (await ctx.db.query('SELECT * FROM courier_payments WHERE id = $1 FOR UPDATE', [payId]))[0];
   if (!p) throw notFound('Paiement introuvable');
+  if (o.autoAfter && (p.imported_at || p.done || !allReceived(p.lines, o.autoAfter))) return null;
   const live = p.handover_id && (await ctx.db.query('SELECT 1 FROM cash_handovers WHERE id = $1 AND cancelled_at IS NULL', [p.handover_id]))[0];
   const liveMove = p.move_id && (await ctx.db.query('SELECT 1 FROM cash_moves WHERE id = $1 AND cancelled_at IS NULL', [p.move_id]))[0];
   if (live || liveMove) throw bad('Ce paiement est déjà dans une caisse');
@@ -535,7 +553,7 @@ async function importPaymentTx(ctx: Ctx, payId: number, into: string, received?:
   ]
     .filter(Boolean)
     .join(', ');
-  const note = `Paiement ${p.ref ?? String(p.ext_id).slice(0, 8)}${byHandNote ? ` (${byHandNote})` : ''}`;
+  const note = `Paiement ${p.ref ?? String(p.ext_id).slice(0, 8)}${o.autoAfter ? ' (mis en caisse tout seul)' : ''}${byHandNote ? ` (${byHandNote})` : ''}`;
   let handoverId: number | null = null;
   let moveId: number | null = null;
   if (ids.length) {
@@ -686,6 +704,7 @@ export const courierPayProcs = {
       await ctx.db.query('UPDATE courier_payments SET done = true, done_at = now() WHERE id = $1', [i.id]);
     }
     const r = await importPayment(ctx, i.id, i.into ?? c.cfg.into, i.received);
+    if (!r) throw bad('Ce paiement est déjà dans une caisse');
     if (isDemo(ctx) && viaApi) await payRun(ctx, c.id); // the preview's balance follows
     return r;
   }),
