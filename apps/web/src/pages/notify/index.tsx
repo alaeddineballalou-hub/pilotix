@@ -805,7 +805,15 @@ function SettingsForm({ data, embedded }: { data: Out<'notify.settings.get'>; em
   const { t } = useTranslation();
   const [f, setF] = useState(data.settings);
   const [secret, setSecret] = useState('');
-  const save = useAction('notify.settings.save', { success: t('notify.settings.saved'), onDone: () => setSecret('') });
+  // SMS Gateway for Android's signing key (P1-07g): typed here, never shown back
+  const [signKey, setSignKey] = useState('');
+  const save = useAction('notify.settings.save', {
+    success: t('notify.settings.saved'),
+    onDone: () => {
+      setSecret('');
+      setSignKey('');
+    },
+  });
   const hooks = useAction('notify.smsHooks', { success: t('notify.settings.hooksDone') });
   // a new key (P1-04c2): the settings are read again, so the form starts over — only when nothing is left unsaved
   const rotate = useAction('notify.rotateHookKey', { success: t('notify.settings.rotated') });
@@ -813,7 +821,7 @@ function SettingsForm({ data, embedded }: { data: Out<'notify.settings.get'>; em
   const m = data.meta;
   const base = serverUrl() || (backend.kind === 'demo' ? 'https://votre-serveur.dz' : window.location.origin);
   const hours = Array.from({ length: 24 }, (_, h) => h);
-  const dirty = JSON.stringify(f) !== JSON.stringify(data.settings) || secret.trim() !== '';
+  const dirty = JSON.stringify(f) !== JSON.stringify(data.settings) || secret.trim() !== '' || signKey.trim() !== '';
   const sw = (k: 'enabled' | 'whatsapp') => (
     <label className="dl-switch">
       <input type="checkbox" checked={f[k]} onChange={(e) => set(k, e.target.checked)} />
@@ -917,6 +925,16 @@ function SettingsForm({ data, embedded }: { data: Out<'notify.settings.get'>; em
               <Field label={f.smsProvider === 'android' ? t('notify.settings.smsPass') : t('notify.settings.smsToken')} hint={m.smsSecret ? t('notify.settings.secretKept') : undefined}>
                 <input type="password" className="ltr" value={secret} maxLength={NOTIFY_LIMITS.smsSecretMax} autoComplete="new-password" placeholder={m.smsSecret ? '••••••••' : ''} onChange={(e) => setSecret(e.target.value)} />
               </Field>
+              {f.smsProvider === 'android' && (
+                <Field label={t('notify.settings.signKey')} hint={m.smsSignKey ? t('notify.settings.signKeyKept') : t('notify.settings.signKeyHint')}>
+                  <input type="password" className="ltr" value={signKey} maxLength={200} autoComplete="new-password" placeholder={m.smsSignKey ? '••••••••' : ''} onChange={(e) => setSignKey(e.target.value)} />
+                  {m.smsSignKey && (
+                    <ConfirmButton className="btn small" disabled={save.isPending || dirty} question={t('notify.settings.signKeyRemoveConfirm')} onConfirm={() => save.mutate({ ...f, smsSecret: '', smsSignKey: null })}>
+                      {t('notify.settings.signKeyRemove')}
+                    </ConfirmButton>
+                  )}
+                </Field>
+              )}
             </div>
             {f.smsProvider === 'android' && (
               <div className="bjch-setup nt-setup">
@@ -950,7 +968,7 @@ function SettingsForm({ data, embedded }: { data: Out<'notify.settings.get'>; em
         {backend.kind === 'demo' && <p className="muted small">{t('notify.settings.demo')}</p>}
       </Card>
 
-      <SaveBar dirty={dirty} busy={save.isPending} onSave={() => save.mutate({ ...f, smsSecret: secret.trim() })} label={t('notify.settings.save')} />
+      <SaveBar dirty={dirty} busy={save.isPending} onSave={() => save.mutate({ ...f, smsSecret: secret.trim(), smsSignKey: signKey.trim() })} label={t('notify.settings.save')} />
     </>
   );
 }

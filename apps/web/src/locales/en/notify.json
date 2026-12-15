@@ -439,6 +439,11 @@
     "smsPass": "Password",
     "smsToken": "Token (optional)",
     "secretKept": "Saved. Leave empty to keep it.",
+    "signKey": "Signing key (optional)",
+    "signKeyHint": "In the app: Settings › Webhooks › Signing Key. Pasted here, Pilotix refuses any SMS report not signed with this key.",
+    "signKeyKept": "Saved: only reports signed with it are accepted. Leave empty to keep it.",
+    "signKeyRemove": "Remove the signing key",
+    "signKeyRemoveConfirm": "Remove the signing key? SMS reports will again be accepted with the address key alone.",
     "androidHow": "Setting up SMS Gateway for Android",
     "androidSteps": [
       "Install “SMS Gateway for Android” on a phone with the shop’s SIM (an unlimited SMS plan is cheapest).",

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
 import { sealSetting } from '../secretbox';
+import { SMS_SIGN_KEY_MAX, smsSigned } from '../smssign';
 import { getSetting } from '../settings';
 import { ownRowSql } from './agencyscope';
 
@@ -145,6 +146,8 @@ export const DEFAULT_NOTIFY: NotifySettings = {
 };
 
 export const NOTIFY_SMS_SECRET = 'secret_notify_sms';
+/** SMS Gateway for Android's « Signing Key » (P1-07g): when kept, hooks/sms needs a right X-Signature too. */
+export const NOTIFY_SMS_SIGN_KEY = 'secret_notify_sms_sign';
 
 async function raw<T>(db: Db, key: string, def: T): Promise<T> {
   const r = await db.query<{ value: T }>('SELECT value FROM settings WHERE key = $1', [key]);
@@ -891,6 +894,8 @@ async function settingsView(ctx: Ctx) {
       appSecret:
         simulated(ctx) ? true : !!(await raw<{ whatsappPhone?: string }>(ctx.db, 'dellal', {})).whatsappPhone || !!(await raw<string>(ctx.db, 'secret_dellal_meta_app_secret', '')),
       smsSecret: !!(await raw<string>(ctx.db, NOTIFY_SMS_SECRET, '')),
+      /** the gateway's signing key is kept (never sent back): its calls must be signed */
+      smsSignKey: !!(await raw<string>(ctx.db, NOTIFY_SMS_SIGN_KEY, '')),
       demo: simulated(ctx),
     },
   };
@@ -918,7 +923,16 @@ const SettingsInput = z.object({
   wabaId: z.string().trim().max(NOTIFY_LIMITS.wabaIdMax).regex(/^\d*$/, 'ID du compte WhatsApp Business : des chiffres'),
   /** the SMS gateway's password or token: a value replaces, '' keeps, null removes */
   smsSecret: z.string().max(NOTIFY_LIMITS.smsSecretMax).nullable().default(''),
+  /** SMS Gateway for Android's signing key (P1-07g): a value replaces, '' keeps, null removes */
+  smsSignKey: z.string().max(SMS_SIGN_KEY_MAX).nullable().default(''),
 });
+
+/** Same text, compared in constant time for equal lengths. */
+function sameText(a: string, b: string): boolean {
+  let d = a.length ^ b.length;
+  for (let k = 0; k < Math.max(a.length, b.length); k++) d |= (a.charCodeAt(k) || 0) ^ (b.charCodeAt(k) || 0);
+  return d === 0;
+}
 
 function randomKey() {
   const a = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -1118,7 +1132,7 @@ export const notifyProcs = {
 
   'notify.settings.save': proc([], SettingsInput, async (ctx, i) => {
     const cur = await notifySettings(ctx.db);
-    const { smsSecret, ...rest } = i;
+    const { smsSecret, smsSignKey, ...rest } = i;
     // texts equal to the default are not kept (a better default later reaches the shop)
     const texts: NotifySettings['texts'] = {};
     for (const k of NOTIFY_KINDS)
@@ -1135,6 +1149,8 @@ export const notifyProcs = {
     if (cur.enabled && !rest.enabled) await ctx.db.query(`UPDATE notifications SET status = 'skipped', error = 'Messages de livraison arrêtés' WHERE status = 'queued'`);
     if (smsSecret === null) await ctx.db.query('DELETE FROM settings WHERE key = $1', [NOTIFY_SMS_SECRET]);
     else if (smsSecret?.trim()) await saveRaw(ctx.db, NOTIFY_SMS_SECRET, smsSecret.trim(), me(ctx));
+    if (smsSignKey === null) await ctx.db.query('DELETE FROM settings WHERE key = $1', [NOTIFY_SMS_SIGN_KEY]);
+    else if (smsSignKey?.trim()) await saveRaw(ctx.db, NOTIFY_SMS_SIGN_KEY, smsSignKey.trim(), me(ctx));
     ctx.emit({ type: 'settings' });
     return settingsView(ctx);
   }),
@@ -1227,4 +1243,22 @@ export const notifyProcs = {
   }),
   /** Server: the SMS webhook key. */
   'notify.hookKey': proc([], z.object({}), async (ctx) => ({ hookKey: (await notifySettings(ctx.db)).hookKey })),
+  /**
+   * Server: may this call to hooks/sms be taken? The hook key, always; and when the shop kept the gateway's signing key
+   * (P1-07g), a right `X-Signature` over the raw body + `X-Timestamp`, at most 5 minutes off. The keys never leave here.
+   */
+  'notify.hookAuth': proc(
+    [],
+    z.object({
+      key: z.string().max(200),
+      signed: z.object({ signature: z.string().max(200), timestamp: z.string().max(20), raw: z.string().max(2 * 1024 * 1024) }).nullable().optional(),
+    }),
+    async (ctx, i) => {
+      const want = (await notifySettings(ctx.db)).hookKey;
+      if (!want || !sameText(i.key, want)) return { ok: false };
+      const signKey = await raw<string>(ctx.db, NOTIFY_SMS_SIGN_KEY, '');
+      if (!signKey) return { ok: true };
+      return { ok: await smsSigned(signKey, i.signed, Date.now()) };
+    },
+  ),
 };

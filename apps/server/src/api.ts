@@ -365,6 +365,16 @@ function signedCall(req: RawBodyRequest<any>): { id: string; timestamp: string; 
   if (!hd('signature') || !raw) return null;
   return { id: hd('id').slice(0, 200), timestamp: hd('timestamp').slice(0, 20), signature: hd('signature').slice(0, 2000), raw: raw.toString('utf8') };
 }
+/**
+ * SMS Gateway for Android's signature (P1-07g): `X-Signature` (hex), `X-Timestamp` and the body exactly as it came.
+ * Checked in `notify.hookAuth` against the shop's signing key; null when absent.
+ */
+function smsSignedCall(req: RawBodyRequest<any>): { signature: string; timestamp: string; raw: string } | null {
+  const sig = String(req.headers?.['x-signature'] ?? '');
+  const raw: Buffer | undefined = req.rawBody;
+  if (!sig || !raw) return null;
+  return { signature: sig.slice(0, 200), timestamp: String(req.headers?.['x-timestamp'] ?? '').slice(0, 20), raw: raw.toString('utf8') };
+}
 /** Meta signs its webhook calls with the app's secret: the body as it came, checked in constant time. */
 function metaSigned(req: RawBodyRequest<any>, body: unknown, sig: string | undefined, secret: string): boolean {
   const raw: Buffer | undefined = req.rawBody;
@@ -2479,16 +2489,18 @@ class ApiController {
     return res.status(r.found ? 200 : 404).header('Content-Type', 'text/html; charset=utf-8').header('Cache-Control', 'no-store').send(r.html);
   }
 
-  /** Delivery AI agent: the SMS gateway's reports (sent, delivered, failed) and the customers' SMS answers. Key in ?key= or header x-webhook-key. */
+  /**
+   * Delivery AI agent: the SMS gateway's reports (sent, delivered, failed) and the customers' SMS answers. Key in ?key=
+   * or header x-webhook-key; when the shop kept the gateway's signing key (P1-07g), its X-Signature over the raw body
+   * and X-Timestamp too (checked in `notify.hookAuth`).
+   */
   @Public()
   @Post(['hooks/sms', 's/:shop/hooks/sms'])
-  async smsHook(@Param('shop') shop: string | undefined, @Query('key') qkey: string, @Headers('x-webhook-key') hkey: string, @Body() body: any) {
+  async smsHook(@Req() req: RawBodyRequest<any>, @Param('shop') shop: string | undefined, @Query('key') qkey: string, @Headers('x-webhook-key') hkey: string, @Body() body: any) {
     const ref = await this.publicShop(shop);
     const session = await this.core.systemSession(ref);
-    const r: any = await this.core.call(ref, 'notify.hookKey', session, {});
-    const want = String(r?.hookKey ?? '');
-    const got = String(qkey || hkey || '');
-    if (!want || got.length !== want.length || !timingSafeEqual(Buffer.from(got), Buffer.from(want))) throw new core.AppError('unauthorized', 'Clé invalide');
+    const r: any = await this.core.call(ref, 'notify.hookAuth', session, { key: String(qkey || hkey || '').slice(0, 200), signed: smsSignedCall(req) });
+    if (!r?.ok) throw new core.AppError('unauthorized', 'Clé invalide');
     const m = optionalDellal();
     const ev = m?.parseSmsEvent ? m.parseSmsEvent(body) : null;
     if (!ev) return { ok: true, ignored: true };

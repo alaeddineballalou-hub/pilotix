@@ -547,6 +547,11 @@
     "smsPass": "كلمة السر",
     "smsToken": "الرمز (اختياري)",
     "secretKept": "محفوظ. اتركه فارغًا للإبقاء عليه.",
+    "signKey": "مفتاح التوقيع (اختياري)",
+    "signKeyHint": "في التطبيق: الإعدادات › Webhooks › Signing Key. عند لصقه هنا، يرفض Pilotix كل تقرير SMS غير موقّع بهذا المفتاح.",
+    "signKeyKept": "محفوظ: لا تُقبل إلا التقارير الموقّعة به. اتركه فارغًا للإبقاء عليه.",
+    "signKeyRemove": "إزالة مفتاح التوقيع",
+    "signKeyRemoveConfirm": "إزالة مفتاح التوقيع؟ ستُقبل تقارير SMS من جديد بمفتاح العنوان وحده.",
     "androidHow": "إعداد SMS Gateway for Android",
     "androidSteps": [
       "ثبّت «SMS Gateway for Android» على هاتف فيه شريحة المتجر (عرض SMS غير محدود هو الأرخص).",

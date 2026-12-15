@@ -439,6 +439,11 @@
     "smsPass": "Mot de passe",
     "smsToken": "Jeton (facultatif)",
     "secretKept": "Enregistré. Laissez vide pour le garder.",
+    "signKey": "Clé de signature (facultatif)",
+    "signKeyHint": "Dans l’application : Réglages › Webhooks › Signing Key. Collée ici, Pilotix refuse tout rapport SMS qui n’est pas signé avec cette clé.",
+    "signKeyKept": "Enregistrée : seuls les rapports signés avec elle sont acceptés. Laissez vide pour la garder.",
+    "signKeyRemove": "Retirer la clé de signature",
+    "signKeyRemoveConfirm": "Retirer la clé de signature ? Les rapports SMS seront de nouveau acceptés avec la seule clé de l’adresse.",
     "androidHow": "Mettre en place SMS Gateway for Android",
     "androidSteps": [
       "Installez « SMS Gateway for Android » sur un téléphone avec la puce de la boutique (une offre SMS illimités revient le moins cher).",
