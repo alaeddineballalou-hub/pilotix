@@ -483,3 +483,24 @@ The next run applies it.
 - Options: A) install Node 22 on the PC with nvm-windows and switch to it (recommended)  B) keep Node 26 on the PC;
   CI stays the check on Node 22
 - Answer:
+
+### D36 — Zod 4 upgrade (P1-06b2): two more lines of the safety-net test must write their key type
+- Status: open
+- Holds: P1-06b2
+- Why it needs you: your D33 answer says every line other than three stays word for word; two more lines cannot,
+  for the build only.
+- What was found (15 Dec 2026): `z.record(z.string())` and `z.record(z.unknown())` (written with one part) still work
+  in zod 4.6.7 when Pilotix runs (zod adds the key type `z.string()` by itself), and the test passes with them; but
+  TypeScript now refuses to build them, so the build stops. The only change: write that key type,
+  `z.record(z.string(), z.string())` and `z.record(z.string(), z.unknown())` — same inputs, same expected answers, what
+  zod does by itself. The rest of the upgrade is ready on branch `preview/ap-P1-06b2` (not on `main`): every old
+  refusal text kept by one error map, and the four other zod 4 changes found by the tests turned back to what Pilotix
+  does today (a missing field of a landing-page form was refused; « save only what changed » filled the fields not sent
+  with their defaults; times without seconds were refused; a key outside a list was reported differently).
+- In simple words: the test that guards « nothing changes for merchants » has two lines the new version of the tool
+  can still run but can no longer build, because they leave out one word that the tool used to add by itself. With A,
+  those two lines write that word; what they send and what they expect stay exactly the same, and the reviewer checks
+  it. With B, the upgrade waits and the security hole of P1-06 stays as today (held to a fixed size).
+- Options: A) the two lines write the key type `z.string()` (same inputs, same answers) (recommended)  B) keep zod 3
+  for now: the upgrade waits
+- Answer:
