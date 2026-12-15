@@ -798,6 +798,14 @@
   "R-08a": {
    "hash": "d6f04675e34f",
    "words": "At busy times, landing pages answer fast, not after minutes; more orders get through"
+  },
+  "P4-03a": {
+   "hash": "a13a7371c287",
+   "words": "The Pro and Agences pages no longer load each other; nothing changes on screen"
+  },
+  "P4-03b": {
+   "hash": "e60bc91e4a34",
+   "words": "Smaller first download: each page loads only its own texts, in the right language"
   }
  },
  "decisions": {
