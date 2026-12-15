@@ -236,15 +236,19 @@ async function keyRights(t: Tenancy, token: string): Promise<{ scopes: string[];
 }
 
 /**
- * The Pages a key was given: its own list, or, for a business key whose list comes back empty, the Pages its rights
- * name (Facebook says for which Pages each right was given), read one by one.
+ * The Pages a key was given: its own list, plus the Pages its rights name (Facebook says for which Pages each right was
+ * given) that the list left out, read one by one. A business key's own list often comes back empty; a person's list
+ * leaves out a Page that a business portfolio owns (15 Dec 2026: Mehdi ticked the test shop's « Pilotix », owned by
+ * « Wesh Vision », in Facebook's window, and Pilotix said Facebook gave no Page).
  */
-async function pagesOf(t: Tenancy, token: string, system: boolean): Promise<any[]> {
+async function pagesOf(t: Tenancy, token: string): Promise<any[]> {
   const pages = await graphAll('me/accounts', { fields: PAGE_FIELDS, limit: '100', access_token: token });
-  if (pages.length || !system) return pages;
+  const have = new Set(pages.map((p: any) => String(p?.id ?? '')));
   const rights = await keyRights(t, token);
-  const ids = [...new Set((rights?.granular ?? []).filter((x) => /^pages_/.test(String(x?.scope ?? ''))).flatMap((x) => (Array.isArray(x?.target_ids) ? x.target_ids.map(String) : [])))].filter((x) => /^\d{1,30}$/.test(x)).slice(0, 50);
-  const out: any[] = [];
+  const ids = [...new Set((rights?.granular ?? []).filter((x) => /^pages_/.test(String(x?.scope ?? ''))).flatMap((x) => (Array.isArray(x?.target_ids) ? x.target_ids.map(String) : [])))]
+    .filter((x) => /^\d{1,30}$/.test(x) && !have.has(x))
+    .slice(0, 50);
+  const out: any[] = [...pages];
   for (const id of ids) {
     const p = await graph(id, { fields: PAGE_FIELDS, access_token: token }).catch(() => null);
     if (p?.id) out.push(p);
@@ -292,7 +296,7 @@ async function metaAccount(t: Tenancy, code: string, publicUrl: string, kind: Lo
   // « Publicité Meta »: the ad accounts and nothing else; it never touches the Page's key
   if (kind === 'ads') return { ...account, part: 'ads', assets: await adAccountAssets(token, system) };
   const two = twoDoors(apps);
-  const pages = (two ? await pagesOf(t, token, system) : await graphAll('me/accounts', { fields: PAGE_FIELDS, limit: '100', access_token: token })).map(pageFound).filter((x): x is FoundAsset => !!x);
+  const pages = (two ? await pagesOf(t, token) : await graphAll('me/accounts', { fields: PAGE_FIELDS, limit: '100', access_token: token })).map(pageFound).filter((x): x is FoundAsset => !!x);
   if (two) return { ...account, part: 'main', pageOnly: true, assets: pages };
   const assets: FoundAsset[] = [];
   // each Page's messages and comments come to Pilotix's webhook

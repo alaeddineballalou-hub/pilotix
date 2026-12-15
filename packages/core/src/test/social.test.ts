@@ -1478,6 +1478,30 @@ test('the two doors, an account linked before them: its ad accounts move to a co
   }
 });
 
+test('the two doors, a person’s key: a Page that a business portfolio owns, ticked in Facebook’s window, is missing from the person’s own list: its right names it, and the boutique answers on it', async () => {
+  const graphBefore = graph;
+  await twoDoorsOn();
+  try {
+    // 15 Dec 2026: « Opt in to current Pages only », « Pilotix » ticked; me/accounts left it out (« Wesh Vision » owns it)
+    graph = { me: { id: '5410', name: 'Mehdi Test' }, pages: [{ id: '9976', name: 'Page à lui', access_token: 'PAGE_TOKEN_76' }], ads: [], byId: { '9975': { id: '9975', name: 'Pilotix Test', access_token: 'PAGE_TOKEN_75' } } };
+    probe = { ...probe, granular: [{ scope: 'pages_show_list', target_ids: ['9975', '9976'] }, { scope: 'pages_messaging', target_ids: ['9975'] }] };
+    const s1: any = await call('social.start', b, { provider: 'meta', scope: 'here' });
+    const end = await finishLogin(t, 'meta', { code: 'BIZ_PAGE', state: s1.state }, URL0);
+    assert.ok(end.confirm, 'Facebook gave Pages: the boutique is asked which one is hers');
+    assert.deepEqual((end.confirm!.pages ?? []).map((x) => x.name).sort(), ['Page à lui', 'Pilotix Test'], 'its own Page and the business one, once each');
+    const done: any = await confirmLogin(t, end.confirm!.state, end.confirm!.key, true, '9975', []);
+    assert.equal(done.ok, true);
+    const mine = ((await call('social.list', b, {})) as any).links.filter((x: any) => x.name === 'Mehdi Test');
+    assert.deepEqual(mine.map((x: any) => x.assets.filter((y: any) => y.usedHere).map((y: any) => `${y.kind}:${y.name}`)), [['page:Pilotix Test']]);
+    assert.equal(await setting(b, 'secret_dellal_page_token'), 'PAGE_TOKEN_75');
+    for (const l of mine) await call('social.remove', b, { linkId: l.id });
+  } finally {
+    probe = { ...probe, granular: undefined };
+    graph = graphBefore;
+    await twoDoorsOff();
+  }
+});
+
 test('« Coller une clé Meta Ads »: Meta is asked about the key; its ad accounts join the boutique like a linked account; a wrong key is refused in plain words', async () => {
   const key = `EAAG${'x'.repeat(60)}`;
   const before = ((await call('social.list', b, {})) as any).links.length;
