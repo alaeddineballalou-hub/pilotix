@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Ctx, migrate, migrateAll, PCtx, pgliteTenancy, platformCall, seedBase, staffLogin, Tenancy } from '../index';
+import { algiersDayStart } from '@pilotix/shared';
 import { FraudFacts, scoreOrder } from '../modules/fraud';
 import { algeriaDay, protectionStats, qualityAlert, refreshReputation, sharedReputation, sharedSellersMany, takeQualityAlert } from '../platform/reputation';
 
@@ -170,7 +171,9 @@ test('the control room sees the protection grow: the network, the stopped orders
   const a = await store('Maison Alger', 'a@maison.dz');
   const b = await store('Maison Oran', 'b@maison.dz');
   const c = await store('Maison Sétif', 'c@maison.dz');
-  const now = Date.now();
+  // a fixed clock at least 10 minutes into the Algiers day (P3-02): the landings « 1 to 3 minutes ago » stay today and
+  // « a day and 2 minutes ago » stays yesterday, even when the tests run just after midnight (00:00–00:03 was red)
+  const now = Math.max(Date.now(), algiersDayStart(Date.now()) + 10 * 60_000);
   /** a landing order seen by the protection: its verdict and its reasons, `ago` ms ago */
   const submit = (schema: string, verdict: string, codes: string[], ago: number, o?: { order?: number; merged?: boolean }) =>
     t

@@ -102,7 +102,8 @@ test('fewer pieces: the price goes to ZR, the fault names the Dépôt, the depot
 
   // the depot counts the product on its shelf: one more than Pilotix showed (the piece that never left)
   const depot = await as(EMAILS.depot);
-  const list: any = await call('faults.depot', await as(EMAILS.admin), { per: 'today' });
+  // the last 7 days, not « today »: an error written at 23:59 is still listed when the next line runs at 00:00 (P3-02)
+  const list: any = await call('faults.depot', await as(EMAILS.admin), { per: '7' });
   const card = list.list.find((x: any) => x.orderId === p.id);
   assert.ok(card, 'the error is in Dépôt › Erreurs de livraison');
   assert.equal(card.viaSuivi, true);
