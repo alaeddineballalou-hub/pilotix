@@ -251,6 +251,15 @@ class RemoteBackend implements Backend {
     store.set('token', token);
   }
 
+  /**
+   * The phone app's session moves on at each use (P1-07c): the server sends a fresh token of the same session in this
+   * header (core appsession.ts › APP_SESSION.header). Kept only if this page still uses the token the request carried.
+   */
+  private renewed(res: Response, sent: string | null) {
+    const next = res.ok ? res.headers.get('x-pilotix-token') : null;
+    if (next && sent && this.token === sent) this.keep(next);
+  }
+
   private checkingToken: string | null = null;
   private unauthorized(sent: string | null, sessionProbe: boolean) {
     if (!sent || this.token !== sent) return;
@@ -283,6 +292,7 @@ class RemoteBackend implements Backend {
     if (res.status >= 520 && res.status <= 526) noteNetFail(`Cloudflare ne joignait pas le serveur (${res.status})`, `${base}/api/health`);
     else noteNetOk();
     const data = await res.json().catch(() => undefined);
+    this.renewed(res, sent);
     // after a password change the server hands this session a fresh token (the old ones stop working in every store)
     if (res.ok && path === '/rpc/me.password' && typeof (data as any)?.token === 'string') this.keep((data as any).token);
     if (res.status === 401) this.unauthorized(sent, path === '/rpc/me.get');
@@ -302,6 +312,7 @@ class RemoteBackend implements Backend {
       throw new ApiError(0, 'Serveur injoignable. Vérifiez votre connexion.');
     }
     const data = await res.json().catch(() => undefined);
+    this.renewed(res, sent);
     if (res.status === 401) this.unauthorized(sent, false);
     if (!res.ok) throw new ApiError(res.status, (data as any)?.message || res.statusText, data);
     return data;

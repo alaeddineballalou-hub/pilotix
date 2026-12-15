@@ -18,6 +18,7 @@ export * from './privacy';
 export * from './secretbox';
 export * from './settings';
 export { expandIp, ipNet } from './net';
+export { APP_SESSION, APP_EXPIRES, isAppUserAgent, isAppSession, appRenewal, revokeUntil, type AppTokenClaims } from './appsession';
 export { seedDemo, seedBase } from './seed';
 export { seedPilotDemo } from './seeds/pilot';
 export { seedDemoPartners } from './demoPartners';

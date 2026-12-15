@@ -122,7 +122,8 @@ async function bootstrap() {
   // then the public pages, their pictures and the webhooks: above their limits, 429 before the body is read (S-04c,
   // ratelimit.ts; the numbers: @pilotix/shared › DOOR_RATE_LIMITS)
   guardPublicDoors(app.getHttpAdapter().getInstance(), origins);
-  app.enableCors({ origin: origins, credentials: true });
+  // the phone app's renewed session comes back in a header the page must be able to read (P1-07c, core appsession.ts)
+  app.enableCors({ origin: origins, credentials: true, exposedHeaders: [core.APP_SESSION.header] });
   app.enableShutdownHooks();
   // the failed logins counted before an update still count after it
   await keepLimits(config.redisUrl);

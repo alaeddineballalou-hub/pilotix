@@ -177,7 +177,7 @@ export class AuthGuard implements CanActivate {
     const h: string = req.headers?.authorization || '';
     const token = h.startsWith('Bearer ') ? h.slice(7) : '';
     if (!token) throw new UnauthorizedException('Connectez-vous');
-    let c: ShopClaims & { typ?: string; imp?: number };
+    let c: ShopClaims & { typ?: string; imp?: number; jti?: string; app?: number; iat?: number; exp?: number };
     try {
       c = await this.jwt.verifyAsync<ShopClaims>(token);
     } catch {
@@ -199,6 +199,7 @@ export class AuthGuard implements CanActivate {
       Object.assign(req, { session: hit.s, shop: ref });
       noteRequestWho(ref.shop.slug, key);
       this.core.touch(ref);
+      await this.renewApp(ctx, c);
       return true;
     }
     const p = await core.profileById(ref.db, id);
@@ -215,7 +216,23 @@ export class AuthGuard implements CanActivate {
     Object.assign(req, { session: s, shop: ref });
     noteRequestWho(ref.shop.slug, key);
     this.core.touch(ref);
+    await this.renewApp(ctx, c);
     return true;
+  }
+
+  /**
+   * A phone-app session used now (P1-07c, D34): once its token is an hour old, a fresh token of the same session (same
+   * id, 7 days again) goes back in the X-Pilotix-Token header; the page keeps it (web backend.ts). Never fails the request.
+   */
+  private async renewApp(ctx: ExecutionContext, c: core.AppTokenClaims) {
+    const next = core.appRenewal(c, Math.floor(Date.now() / 1000));
+    if (!next) return;
+    try {
+      const token = await this.jwt.signAsync(next, { expiresIn: core.APP_EXPIRES });
+      ctx.switchToHttp().getResponse()?.header?.(core.APP_SESSION.header, token);
+    } catch {
+      // no renewal this time: the next request tries again
+    }
   }
 }
 
@@ -510,9 +527,10 @@ class ApiController {
 
   /** A shop token: the person's account in that shop, its token version, its shop, and its own id (« Se déconnecter »). */
   private async signShop(ref: ShopRef, id: number) {
-    const phone = /\bPilotixApp\b/.test(this.httpRequest.headers['user-agent'] || '');
-    return this.jwt.signAsync({ sub: id, tv: await tokenVersion(ref.db, id), shop: ref.shop.id, jti: randomUUID() },
-      phone ? { expiresIn: '30d' } : {});
+    // the phone app: a session that lives 7 days and moves on at each use (P1-07c, core appsession.ts, AuthGuard)
+    const phone = core.isAppUserAgent(this.httpRequest.headers['user-agent']);
+    const claims = { sub: id, tv: await tokenVersion(ref.db, id), shop: ref.shop.id, jti: randomUUID() };
+    return this.jwt.signAsync(phone ? { ...claims, app: 1 } : claims, phone ? { expiresIn: core.APP_EXPIRES } : {});
   }
 
   /** The shop of a public link (/api/s/<slug>/…; none = shop #1). A suspended or closed shop answers as unknown. */
@@ -1134,8 +1152,9 @@ class ApiController {
     const token = h.startsWith('Bearer ') ? h.slice(7) : '';
     if (!token) return { ok: true };
     try {
-      const c = await this.jwt.verifyAsync<{ jti?: string; exp?: number; typ?: string }>(token);
-      if (c.jti && !c.typ && c.exp) await this.core.revoke(String(c.jti), new Date(c.exp * 1000));
+      const c = await this.jwt.verifyAsync<core.AppTokenClaims>(token);
+      // a phone session's id is refused as long as any of its renewed tokens could live (core appsession.ts)
+      if (c.jti && !c.typ && c.exp) await this.core.revoke(String(c.jti), core.revokeUntil(c, Date.now()));
     } catch {
       // an old or broken token: nothing to end
     }
