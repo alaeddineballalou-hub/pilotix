@@ -53,6 +53,7 @@ step() { printf '\n== %s (%ss)\n' "$1" "$SECONDS"; }
 mkdir -p "$DIR/mails"
 REPORT="$DIR/report.md"
 : >"$DIR/times"
+: >"$DIR/journeys"
 mark() { echo "$1|$2" >>"$DIR/times"; }
 
 node -e "const c=require('crypto');console.log('JWT_SECRET='+c.randomBytes(32).toString('hex'));console.log('DATA_KEY='+c.randomBytes(32).toString('base64'))" >"$DIR/secrets"
@@ -70,6 +71,12 @@ set +a
 export PORT
 unset NODE_ENV
 API="http://localhost:$PORT/api"
+# every program the rehearsal starts gets only these variables (env -i): no real key or token exported in the caller's
+# shell reaches a server that runs its timed jobs on the demo shop
+RUNENV=(PATH="$PATH" ROLLBACK_REHEARSAL=1)
+for v in HOME USERPROFILE SYSTEMROOT SystemRoot WINDIR TEMP TMP APPDATA LOCALAPPDATA COMSPEC PATHEXT; do [ -n "${!v:-}" ] && RUNENV+=("$v=${!v}"); done
+for v in DATABASE_URL REDIS_URL PUBLIC_URL SMTP_HOST SMTP_PORT MAIL_FROM MAILS_DIR JWT_SECRET DATA_KEY PORT; do RUNENV+=("$v=${!v}"); done
+appenv() { env -i "${RUNENV[@]}" "$@"; }
 pgq() { docker exec "$PG" psql -U pilotix -d pilotix -tA "$@"; }
 trap 'down' EXIT
 
@@ -77,8 +84,14 @@ step "older version $(git log -1 --format='%h %cs' "$OLD"), today's $(git log -1
 echo "database steps between them:"
 git diff --name-status "$OLD" "$NEW" -- packages/core/src/migrations packages/core/src/platform/schema.ts | sed 's/^/  /'
 # what an app rollback cannot take back: the steps after the older version that remove or rename (docs/rollback.md)
-risky=$(git diff "$OLD" "$NEW" -- packages/core/src/migrations packages/core/src/platform/schema.ts | grep -E '^\+' | grep -iE 'DROP (TABLE|COLUMN)|RENAME|SET NOT NULL|ALTER COLUMN [a-z_]+ (SET DATA )?TYPE' || true)
-[ -z "$risky" ] && echo "  every step since is additive: an app rollback suffices" || { echo "  lines an app rollback cannot take back (check them):"; echo "$risky" | sed 's/^/    /'; }
+# (a list to read, not a proof: a step can still break the older app in a way no word shows; read the steps too)
+STEPS_PATHS=(packages/core/src/migrations packages/core/src/db.ts packages/core/src/platform)
+risky=$(git diff "$OLD" "$NEW" -- "${STEPS_PATHS[@]}" | grep -E '^\+' | grep -vE '^\+export const (PLATFORM_)?MIGRATIONS' | grep -iE 'DROP (TABLE|COLUMN|CONSTRAINT|INDEX|DEFAULT|FUNCTION|TRIGGER|VIEW)|RENAME|NOT NULL|ALTER COLUMN [a-z_]+ (SET DATA )?TYPE|ADD CONSTRAINT|CHECK *\(|UNIQUE|^\+[[:space:]]*(UPDATE|DELETE)[[:space:]]' || true)
+if [ -z "$risky" ]; then
+  echo "  nothing flagged (no drop, rename, NOT NULL, type change, constraint, UNIQUE, UPDATE or DELETE): still read the steps"
+else
+  echo "  lines an app rollback may not take back (check them):"; echo "$risky" | sed 's/^/    /'
+fi
 
 step "database and Redis (Docker, fresh)"
 down
@@ -95,16 +108,18 @@ build() { # $1 = folder
 }
 start() { # $1 = folder, $2 = label: the server start of the Docker image (apps/server/Dockerfile): steps, then the app
   local t0=$SECONDS
-  (cd "$1" && node apps/server/dist/migrate.js) >"$DIR/migrate-$2.log" 2>&1 || { tail -30 "$DIR/migrate-$2.log"; exit 1; }
-  (cd "$1" && exec node apps/server/dist/main.js) >"$DIR/server-$2.log" 2>&1 & echo $! >"$DIR/server.pid"
+  ! curl -fs "$API/health" >/dev/null 2>&1 || { echo "something already answers on port $PORT: stop it first (the rehearsal would test the wrong version)"; exit 1; }
+  (cd "$1" && appenv node apps/server/dist/migrate.js) >"$DIR/migrate-$2.log" 2>&1 || { tail -30 "$DIR/migrate-$2.log"; exit 1; }
+  (cd "$1" && exec env -i "${RUNENV[@]}" node apps/server/dist/main.js) >"$DIR/server-$2.log" 2>&1 & echo $! >"$DIR/server.pid"
   for i in $(seq 1 90); do curl -fs "$API/health" >/dev/null 2>&1 && break; sleep 1; done
   curl -fs "$API/health" >/dev/null || { echo "server ($2) did not start:"; tail -40 "$DIR/server-$2.log"; exit 1; }
   mark "start $2 (steps + server up)" "$((SECONDS - t0))"
-  sed 's/^/  steps: /' "$DIR/migrate-$2.log" | head -8
+  head -8 "$DIR/migrate-$2.log" | sed 's/^/  steps: /'
 }
 stop() {
   [ -f "$DIR/server.pid" ] && kill "$(cat "$DIR/server.pid")" 2>/dev/null || true
   for i in $(seq 1 30); do curl -fs "$API/health" >/dev/null 2>&1 || break; sleep 1; done
+  ! curl -fs "$API/health" >/dev/null 2>&1 || { echo "the server did not stop: the next start would test the wrong version"; exit 1; }
   rm -f "$DIR/server.pid"
 }
 j() { node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const o=JSON.parse(s);const v=eval('o'+process.argv[1]);console.log(typeof v==='object'?JSON.stringify(v):v)})" "$1"; }
@@ -131,15 +146,15 @@ steps_count() { pgq -c "SELECT (SELECT count(*) FROM schema_migrations) || ' sho
 step "today's version: build"
 build "$ROOT"
 step "today's version: steps, demo shop, start, smoke test"
-node apps/server/dist/migrate.js >"$DIR/migrate-first.log" 2>&1 || { tail -30 "$DIR/migrate-first.log"; exit 1; }
-node apps/server/dist/migrate.js demo >"$DIR/seed.log" 2>&1 || { tail -30 "$DIR/seed.log"; exit 1; }
+appenv node apps/server/dist/migrate.js >"$DIR/migrate-first.log" 2>&1 || { tail -30 "$DIR/migrate-first.log"; exit 1; }
+appenv node apps/server/dist/migrate.js demo >"$DIR/seed.log" 2>&1 || { tail -30 "$DIR/seed.log"; exit 1; }
 node scripts/smtp-sink.cjs "$SMTP" "$MAILS_DIR" >"$DIR/mails.log" 2>&1 & echo $! >"$DIR/smtp.pid"
 start "$ROOT" new
 API="$API" bash scripts/smoke-test.sh >"$DIR/smoke.log" 2>&1 || { tail -20 "$DIR/smoke.log"; exit 1; }
 echo "  smoke test passed"
 SHIPPED=$(pgq -c "SELECT id FROM orders WHERE phone = '0661223344' AND follow_status = 'shipped' ORDER BY id DESC LIMIT 1")
 [ -n "$SHIPPED" ] || { echo "the smoke test's shipped order was not found"; exit 1; }
-journey new 01
+journey new 01 | tee -a "$DIR/journeys"
 S1=$(steps_count); echo "  $S1"
 
 step "older version: its own copy and build"
@@ -154,24 +169,24 @@ mark "older version built (on this PC; the server builds its own)" "$((SECONDS -
 step "APP ROLLBACK: the older version on the same database"
 stop
 start "$OLDDIR" old
-journey old 02
+journey old 02 | tee -a "$DIR/journeys"
 S2=$(steps_count); echo "  $S2"
 [ "$S1" = "$S2" ] && echo "  no step was undone (the database keeps today's steps)" || { echo "steps changed: $S1 → $S2"; exit 1; }
 stop
 
 step "FORWARD FIX of a database step (server stopped, as during an update)"
 t0=$SECONDS
-node scripts/rollback-steps.cjs | tee "$DIR/steps.log"
+appenv node scripts/rollback-steps.cjs | tee "$DIR/steps.log"
 mark "forward-fix rehearsal (A + B)" "$((SECONDS - t0))"
 
 step "the older version starts on the fixed database (unknown steps in the list do not stop it)"
 start "$OLDDIR" old-after-fix
-journey old-after-fix 03
+journey old-after-fix 03 | tee -a "$DIR/journeys"
 stop
 
 step "ROLL FORWARD: today's version back"
 start "$ROOT" forward
-journey forward 04
+journey forward 04 | tee -a "$DIR/journeys"
 stop
 
 cat >"$REPORT" <<EOF
@@ -179,9 +194,13 @@ cat >"$REPORT" <<EOF
 
 - Today's version: $(git log -1 --format='%h %cs' "$NEW"); older version: $(git log -1 --format='%h %cs' "$OLD")
 - Database: throw-away local PostgreSQL 16, synthetic demo shop ($(pgq -c "SELECT count(*) FROM orders") orders at the end)
-- Steps between them: $(git diff --name-only "$OLD" "$NEW" -- packages/core/src/migrations | wc -l | tr -d ' ') shop step file(s) changed or added; risky lines: $([ -z "$risky" ] && echo none || echo "$(echo "$risky" | wc -l | tr -d ' ') (see the run's output)")
+- Steps between them: $(git diff --name-only "$OLD" "$NEW" -- packages/core/src/migrations | wc -l | tr -d ' ') shop step file(s) changed or added; flagged lines: $([ -z "$risky" ] && echo none || echo "$(echo "$risky" | wc -l | tr -d ' ') (see the run's output)")
 - Result: app rollback OK (older version started, read and wrote; no step undone), forward fix OK (A + B), roll forward OK
 - Total: ${SECONDS}s
+
+Journeys (orders read by the app, one written and confirmed each time):
+
+$(sed 's/^ *//; s/^/- /' "$DIR/journeys")
 
 | Phase | Seconds |
 |---|---|

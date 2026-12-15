@@ -13,8 +13,10 @@ const { Pool } = require('pg');
 const core = require('../packages/core/dist');
 
 const url = process.env.DATABASE_URL || '';
-if (!/^postgres:\/\/[^@]+@127\.0\.0\.1:\d+\//.test(url)) {
-  console.error('rollback-steps: DATABASE_URL must be the rehearsal database on 127.0.0.1 (never a real one)');
+// only the rehearsal's own throw-away database (rollback-rehearsal.sh: port 55443, its made-up password), and only when
+// that script started this one: any other database, even a local one or a tunnel, is refused
+if (process.env.ROLLBACK_REHEARSAL !== '1' || url !== 'postgres://pilotix:pilotix_rollback@127.0.0.1:55443/pilotix') {
+  console.error('rollback-steps: run it only through scripts/rollback-rehearsal.sh (its own database on 127.0.0.1:55443, never a real one)');
   process.exit(2);
 }
 const pool = new Pool({ connectionString: url, max: 1 });
