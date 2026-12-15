@@ -14,7 +14,7 @@ import { da, dateOnly } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { Card, Empty, ErrorBox, Field, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
-import { ProductPicker, takenBy } from '../agences';
+import { ProductPicker, takenBy } from '../agences/picker';
 import { Lead, PriceList } from '../agency/parts';
 import type { PageProps } from '../registry';
 import { ProBizCard, useProWords } from './card';
