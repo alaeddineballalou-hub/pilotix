@@ -290,6 +290,20 @@ jobs:
         run: node --test apps/web/test/reset-dead-link.test.mjs
       - name: Translation library texts, plurals and advisory (P1-06a)
         run: node --test apps/web/test/i18n-library.test.mjs
+      # the Chrome extension (apps/extension: no build, no dependency): every file's syntax and every test file, found by
+      # the folder (a new test file runs without touching this step); the ad library's 4 tests run in the runner's real
+      # Google Chrome, never skipped here; packages/core is built first, the ad parser is compared with its copy there
+      # (parse.test.mjs) (issues M6, ledger P3-03)
+      - name: Chrome extension (syntax of every file + every test, the ad library's in a real Chrome)
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          npm run build -w @pilotix/shared && npm run build -w @pilotix/core
+          test -x "$CHROME_PATH" || { echo "::error title=Chrome extension::no Google Chrome at $CHROME_PATH: the ad library's tests would be skipped"; exit 1; }
+          for f in apps/extension/*.js; do node --check "$f"; done
+          set -o pipefail
+          node --test --test-reporter=spec apps/extension/test/*.test.mjs 2>&1 | tee ext.log
+          grep -qE '^ℹ skipped 0$' ext.log || { echo "::error title=Chrome extension::a test was skipped"; exit 1; }
       - name: Build for GitHub Pages (with the demo)
         run: npm run build -w @pilotix/web
         env:
