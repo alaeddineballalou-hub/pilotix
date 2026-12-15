@@ -2174,7 +2174,7 @@ export const confirmationProcs = {
   'confirmation.firstCall': proc([...SHOP_MANAGERS], KfInput, (ctx, i) => firstCall(ctx, i)),
   /** Nouvelles › Statistiques: today only, live, no filters (the owner's design, 27 Nov 2026). */
   // (an agency's chief and chefs d'équipe too, on its orders: its people have the confirmation role there — 28 Nov 2026)
-  'confirmation.nouvelles': proc([...CONF_MANAGERS], z.object({ team: z.string().max(40).optional(), per: KfInput.shape.per.optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), async (ctx, i) => {
+  'confirmation.nouvelles': proc([...CONF_MANAGERS], z.object({ team: z.string().max(40).optional(), per: KfInput.shape.per.unwrap().optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), async (ctx, i) => {
     needStats(ctx);
     return nouvellesStats(ctx, i);
   }),

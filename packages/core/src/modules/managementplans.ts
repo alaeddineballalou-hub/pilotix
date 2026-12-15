@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../zodkit';
 import { proc, forbidden, bad, notFound, takeActionLocks, AppError } from '../rpc';
 /** A change that met another one in progress: try again. */
 const conflict=(m:string)=>new AppError('conflict',m);
@@ -184,7 +185,7 @@ export const managementPlanProcs = {
    * `apply`: for an agent plan given to people in Paie (Paie step 1, 11 Dec 2026), from when its new prices count (`from`,
    * a day not paid yet; none: now) and whether its holders get them (`people`; false: only the people given it next).
    */
-  'management.planSave': proc(null, z.object({ id:Id.optional(),kind:Kind,name:z.string().trim().min(1).max(PLAN_LIMITS.nameMax),configuration:Config,apply:z.object({from:z.string().datetime().optional(),people:z.boolean()}).optional() }), async (ctx,i) => {
+  'management.planSave': proc(null, z.object({ id:Id.optional(),kind:Kind,name:z.string().trim().min(1).max(PLAN_LIMITS.nameMax),configuration:Config,apply:z.object({from:isoDateTime().optional(),people:z.boolean()}).optional() }), async (ctx,i) => {
     await needSellerAdmin(ctx);
     const configuration = i.kind === 'agent' ? { ...i.configuration, agentTask: agentPlanTask(i.configuration) } : i.configuration;
     validPlan(configuration, i.kind, spaceOf(ctx));
@@ -236,7 +237,7 @@ export const managementPlanProcs = {
     return { id:Number(saved.id) };
   }),
   /** The money before and after new prices of an agent plan in use, for each person on it (Paie step 1). */
-  'management.planPreview': proc(null, z.object({ id:Id,configuration:Config,from:z.string().datetime().optional() }), async (ctx,i) => {
+  'management.planPreview': proc(null, z.object({ id:Id,configuration:Config,from:isoDateTime().optional() }), async (ctx,i) => {
     await needSellerAdmin(ctx);
     const configuration={ ...i.configuration, agentTask:agentPlanTask(i.configuration) };
     validPlan(configuration,'agent',spaceOf(ctx));

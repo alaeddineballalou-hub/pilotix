@@ -12,6 +12,7 @@
 // Claude (the Dellal key, or the page's Claude in the preview) reads them: relevance, hook, angle, offer, and a brief.
 // The browser preview has seeded ads (seeds/spy.ts) and no network.
 import { z } from 'zod';
+import { isoDateTime } from '../zodkit';
 import { ADS_LIMITS, isSpyMarket, SPY_MARKET_DEFAULT, SPY_MARKETS, SPY_NICHE_OTHER, type SpyMarket, type SpyNiche } from '@pilotix/shared';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc, publicApi } from '../rpc';
@@ -2029,7 +2030,7 @@ export const spyProcs = {
   }),
 
   /** Extension: the search of every keyword is over (what was not seen again has stopped; pictures, sites and Claude). */
-  'spy.finish': proc(['marketer'], z.object({ productId: id, since: z.string().datetime() }), async (ctx, i) => {
+  'spy.finish': proc(['marketer'], z.object({ productId: id, since: isoDateTime() }), async (ctx, i) => {
     const fin = await finishSearch(ctx, i.productId, i.since);
     await enrich(ctx, i.productId);
     await ctx.db.query(`UPDATE spy_watch SET brief = NULL WHERE product_id = $1`, [i.productId]);

@@ -1,6 +1,7 @@
 import { Db, num } from '../db';
 import { CONF_TODO, SHOP_PAGES_LIMITS, slotAt, type AgencyTask } from '@pilotix/shared';
 import { z } from 'zod';
+import { listRecord } from '../zodkit';
 import { bad, Ctx, forbidden, proc } from '../rpc';
 import { getSetting, setSetting } from '../settings';
 import { ringBell, type BellKind } from './bell';
@@ -184,9 +185,9 @@ export const agencyBellProcs = {
     };
   }),
   'agency.notifications.set': proc([], z.object({
-    rules: z.record(z.enum(GROUPS), z.array(z.enum(ROLES)).max(ROLES.length)),
-    people: z.record(z.enum(GROUPS), PEOPLE).optional(),
-    kpis: z.record(z.enum(METRICS), RULE.nullable()).optional(),
+    rules: listRecord(z.enum(GROUPS), z.array(z.enum(ROLES)).max(ROLES.length)),
+    people: listRecord(z.enum(GROUPS), PEOPLE).optional(),
+    kpis: listRecord(z.enum(METRICS), RULE.nullable()).optional(),
   }), async (ctx, { rules, kpis, people }) => {
     if (ctx.shop?.kind !== 'agency') throw forbidden();
     const saved = { ...await getSetting(ctx.db, 'agencyNotify') };
@@ -249,13 +250,13 @@ export const agencyBellProcs = {
   }),
   /** Saves the kinds sent (the others stay as they are) and the KPI alerts sent (null: off). */
   'agency.notify.set': proc([], z.object({
-    rules: z.record(z.enum(AGENCY_KINDS), z.object({
+    rules: listRecord(z.enum(AGENCY_KINDS), z.object({
       on: z.boolean(),
       roles: z.array(z.enum(ROLES)).max(ROLES.length),
       people: PEOPLE,
       phone: z.enum(AGENCY_PHONE),
     })).optional(),
-    kpis: z.record(z.enum(METRICS), RULE.nullable()).optional(),
+    kpis: listRecord(z.enum(METRICS), RULE.nullable()).optional(),
   }), async (ctx, { rules, kpis }) => {
     if (ctx.shop?.kind !== 'agency') throw forbidden();
     const links = await agencyLinks(ctx);

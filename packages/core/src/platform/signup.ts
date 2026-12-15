@@ -2,6 +2,7 @@
 // (confirmed by e-mail before anything is made), « Ajouter une boutique », « Mot de passe oublié » for an account,
 // invitations made from the control room, and a store deleted by its owner (the only one who can).
 import { z } from 'zod';
+import { literalWithText } from '../zodkit';
 import { ACCOUNT_LIMITS, passwordProblem } from '@pilotix/shared';
 import { RESETS_PER_MONTH } from '../passwordReset';
 import { hashPassword } from '../modules/users';
@@ -122,7 +123,7 @@ export const SignupInput = z.object({
   language: z.enum(['fr', 'en', 'ar']).default('fr'),
   referral: z.string().trim().toUpperCase().max(12).optional(),
   /** the terms of use and the privacy policy, accepted */
-  terms: z.literal(true, { errorMap: () => ({ message: 'Acceptez les conditions d’utilisation pour continuer' }) }),
+  terms: literalWithText(true, 'Acceptez les conditions d’utilisation pour continuer'),
   /**
    * The account asked for: a store, « Créer mon agence » (a confirmation agency) or « Créer mon espace marketer »
    * (storeName is then the agency's or the marketer's name)

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
 import { dispatch, proc } from '../index';
+import { anyUuid, listRecord, literalWithText } from '../zodkit';
 
 const ctx: any = { session: { isAdmin: true, roles: [] } };
 const refusal = async (schema: z.ZodTypeAny, input: unknown): Promise<string> => {
@@ -48,21 +49,21 @@ test('the text a merchant sees when a field is refused stays word for word', asy
     [z.object({ deep: z.boolean().default(false) }), { deep: 'yes' }, 'Champ invalide : deep (Expected boolean, received string)'],
     // a text the code gives itself stays as written
     [z.object({ p: z.record(z.string(), z.number()).refine((x) => Object.keys(x).length <= 1, 'Trop de personnes') }), { p: { a: 1, b: 2 } }, 'Champ invalide : p (Trop de personnes)'],
-    [z.object({ t: z.literal(true, { errorMap: () => ({ message: 'Acceptez les conditions' }) }) }), { t: false }, 'Champ invalide : t (Acceptez les conditions)'],
+    [z.object({ t: literalWithText(true, 'Acceptez les conditions') }), { t: false }, 'Champ invalide : t (Acceptez les conditions)'],
   ];
   for (const [schema, input, text] of cases) assert.equal(await refusal(schema, input), text, JSON.stringify(input));
 });
 
 test('the rules Zod 4 changes keep what Pilotix accepts today', async () => {
   // a record keyed by a list (agencybell, notify, dellal…): any part of the list, not every key
-  const byKind = z.object({ rules: z.record(z.enum(['a', 'b', 'c']), z.number()) });
+  const byKind = z.object({ rules: listRecord(z.enum(['a', 'b', 'c']), z.number()) });
   assert.deepEqual(byKind.parse({ rules: { a: 1 } }), { rules: { a: 1 } });
   assert.deepEqual(byKind.parse({ rules: {} }), { rules: {} });
   assert.match(await refusal(byKind, { rules: { d: 1 } }), /^Champ invalide : rules\.d /);
   // a record with only its values given (orders.utm, delivery.secret, site.langHref…): any text key
-  assert.deepEqual(z.record(z.string()).parse({ x: 'y', '12': 'z' }), { x: 'y', '12': 'z' });
+  assert.deepEqual(z.record(z.string(), z.string()).parse({ x: 'y', '12': 'z' }), { x: 'y', '12': 'z' });
   // a missing field with a default gets it; one given is kept
-  const withDefault = z.object({ deep: z.boolean().default(false), settings: z.record(z.unknown()).default({}) });
+  const withDefault = z.object({ deep: z.boolean().default(false), settings: z.record(z.string(), z.unknown()).default({}) });
   assert.deepEqual(withDefault.parse({}), { deep: false, settings: {} });
   assert.deepEqual(withDefault.parse({ deep: true, settings: { a: 1 } }), { deep: true, settings: { a: 1 } });
   // unknown keys are dropped (not refused) unless .strict()
@@ -71,7 +72,7 @@ test('the rules Zod 4 changes keep what Pilotix accepts today', async () => {
   const email = z.string().email();
   for (const ok of ['a@b.co', 'first.last+tag@sub.example.dz', "o'neil@example.com", 'x_y-z@example-shop.com']) assert.equal(email.safeParse(ok).success, true, ok);
   for (const no of ['a@b', 'a b@c.com', '@c.com', 'a@.com']) assert.equal(email.safeParse(no).success, false, no);
-  const uuid = z.string().uuid();
+  const uuid = anyUuid();
   for (const ok of ['00000000-0000-0000-0000-000000000000', '123e4567-e89b-12d3-a456-426614174000', '123e4567-e89b-02d3-0456-426614174000']) assert.equal(uuid.safeParse(ok).success, true, ok);
   // whole numbers: a big one inside the safe range passes, a float does not
   assert.equal(z.number().int().safeParse(9_007_199_254_740_991).success, true);

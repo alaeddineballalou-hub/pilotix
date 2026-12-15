@@ -8,6 +8,7 @@
 // after it.
 import { ADS_LIMITS, CONF_DONE_BAD, normalizePhone, phoneIntl, WILAYAS, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
+import { isoDateTime } from '../zodkit';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
 import { getSetting } from '../settings';
@@ -375,7 +376,7 @@ const CampaignInput = z.object({
     .nullable()
     .default(null),
   orderButton: z.boolean().default(true),
-  sendAt: z.string().datetime().nullable().default(null),
+  sendAt: isoDateTime().nullable().default(null),
 });
 
 export const campaignsProcs = {

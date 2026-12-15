@@ -7,6 +7,7 @@
 // This module imports no other module of ./modules (orders.ts calls it): no import cycle.
 import { CALL_TEAM, CONF_MOVES, normalizePhone, NOTIFY_LIMITS, phoneIntl, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
+import { listRecord } from '../zodkit';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
 import { sealSetting } from '../secretbox';
@@ -911,7 +912,7 @@ const SettingsInput = z.object({
   lang: z.enum(NOTIFY_LANGS),
   // « no_answer » came later (20 Nov 2026): a page opened before it still saves (missing = off)
   cases: z.object({ ...(Object.fromEntries(NOTIFY_KINDS.map((k) => [k, z.boolean()])) as Record<NotifyKind, z.ZodBoolean>), no_answer: z.boolean().default(false) }),
-  texts: z.record(z.enum(NOTIFY_KINDS), z.record(z.enum(NOTIFY_LANGS), z.string().max(NOTIFY_LIMITS.textMax))).default({}),
+  texts: listRecord(z.enum(NOTIFY_KINDS), listRecord(z.enum(NOTIFY_LANGS), z.string().max(NOTIFY_LIMITS.textMax))).default({}),
   whatsapp: z.boolean(),
   sms: z.enum(['gateway', 'manual', 'off']),
   smsProvider: z.enum(['android', 'http']),

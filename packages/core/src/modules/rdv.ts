@@ -11,6 +11,7 @@
 // Its tables: migrations/134_rdv.ts.
 import { algiersParts, algiersTime, RDV_LIMITS, RDV_LISTS, RDV_MAX_SEATS, RDV_OFF, RDV_OK, RDV_STATUSES, RDV_TAKES, RDV_TODO, rdvCode, type RdvStatus, type SiteSession, type SiteTicket } from '@pilotix/shared';
 import { z } from 'zod';
+import { isoDateTime } from '../zodkit';
 import { type Db, iso, isoOrNull, num } from '../db';
 import { bad, type Ctx, hasRole, notFound, proc } from '../rpc';
 import { mobileOf } from './landing';
@@ -282,7 +283,7 @@ export const rdvProcs = {
     z.object({
       id,
       action: z.enum(ACTIONS),
-      callAt: z.string().datetime().optional(),
+      callAt: isoDateTime().optional(),
       note: z.string().max(RDV_LIMITS.bookingNoteMax).optional(),
       sessionId: id.optional(),
       seats: z.number().int().min(1).max(RDV_MAX_SEATS).optional(),

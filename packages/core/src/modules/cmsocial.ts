@@ -13,6 +13,7 @@
 //  - a post open on the screen (cm.plan.fresh): its numbers asked from Meta at once, and again while it stays open
 import { DzEventKey, dzEvents, nextSlot, SHOP_PAGES_LIMITS } from '@pilotix/shared';
 import { z } from 'zod';
+import { isoDateTime } from '../zodkit';
 import { iso, num, numOrNull } from '../db';
 import { bad, Ctx, proc } from '../rpc';
 import { setRaw } from './admin';
@@ -297,7 +298,7 @@ export const cmSocialProcs = {
   }),
 
   /** A post dragged to another day on the calendar (its hour stays): a post that did not go out is planned again. */
-  'cm.plan.move': proc(['marketer'], z.object({ id, publishAt: z.string().datetime({ offset: true }) }), async (ctx, i) => {
+  'cm.plan.move': proc(['marketer'], z.object({ id, publishAt: isoDateTime({ offset: true }) }), async (ctx, i) => {
     const r = await getRow(ctx.db, i.id);
     if (!['draft', 'review', 'scheduled', 'failed'].includes(r.status)) throw bad('Ce post est déjà sorti, ou il part en ce moment.');
     const at = Date.parse(i.publishAt);

@@ -19,6 +19,7 @@
 //   - Every payment waits for the agent's answer: « Reçu », or « Pas encore reçu » — the owners are told at once.
 import { agentPlanTask, CAISSE_LIMITS, planFee, planPriceBrackets, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payReadyAt, payTasksIn, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
 import { z } from 'zod';
+import { isoDateTime } from '../zodkit';
 import { Db, iso, num } from '../db';
 import type { Tenancy } from '../platform/tenancy';
 import { AppError, bad, Ctx, forbidden, notFound, proc, takeActionLocks, withActionLock } from '../rpc';
@@ -1527,7 +1528,7 @@ export const payProcs = {
   'pay.mine': payProc([...STAFF], z.object({}), async (ctx) => personView(ctx, me(ctx))),
 
   /** The rows of one period (mine, or a person's for the owner). */
-  'pay.rows': payProc([...STAFF], z.object({ personId: Id.optional(), from: z.string().datetime(), to: z.string().datetime() }), async (ctx, i) => {
+  'pay.rows': payProc([...STAFF], z.object({ personId: Id.optional(), from: isoDateTime(), to: isoDateTime() }), async (ctx, i) => {
     const pid = i.personId ?? me(ctx);
     if (pid !== me(ctx) && !ctx.session.isAdmin) throw forbidden('Vous ne voyez que votre propre paie');
     const terms = (await termsOf(ctx.db, [pid])).get(pid) ?? [];
@@ -1857,7 +1858,7 @@ export const payProcs = {
    * `from`: the instant a changed plan counts from, in the time not paid yet (design 5); none: from now. `redate`: the plan
    * he has stays the same and only the day it counts from moves to `from` (Paie step 1, 11 Dec 2026).
    */
-  'pay.assign': bossProc([], z.object({ personId: Id, task: z.enum(PAY_TASKS), planId: Id.nullable(), from: z.string().datetime().optional(), redate: z.boolean().optional() }), async (ctx, i) => {
+  'pay.assign': bossProc([], z.object({ personId: Id, task: z.enum(PAY_TASKS), planId: Id.nullable(), from: isoDateTime().optional(), redate: z.boolean().optional() }), async (ctx, i) => {
     await notHisOwn(ctx, i.personId);
     const at = i.from ? Date.parse(i.from) : null;
     const run = () => (i.redate ? redatePayPlan(ctx.db, ctx.now(), i.personId, i.task, at, me(ctx)) : assignPayPlan(ctx.db, ctx.now(), i.personId, i.task, i.planId, me(ctx), undefined, at));
@@ -1873,7 +1874,7 @@ export const payProcs = {
    * « Changer le jour d’arrêt », the owner, 12 Dec 2026). Every plan that still counts from that day stops from it, in one
    * step; the days already paid never change.
    */
-  'pay.stopFrom': bossProc([], z.object({ personId: Id, from: z.string().datetime() }), async (ctx, i) => {
+  'pay.stopFrom': bossProc([], z.object({ personId: Id, from: isoDateTime() }), async (ctx, i) => {
     await notHisOwn(ctx, i.personId);
     const p = (await ctx.db.query('SELECT active, agency_id FROM profiles WHERE id = $1', [i.personId]))[0];
     if (!p || p.agency_id) throw notFound('Choisissez une personne de votre équipe');

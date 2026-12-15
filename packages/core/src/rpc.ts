@@ -1,5 +1,6 @@
 import { expandRoles, featureOn, hasAnyRole, procFeature, Role, Session, soonHas } from '@pilotix/shared';
 import { z, ZodTypeAny } from 'zod';
+import './zodtexts';
 import type { Db } from './db';
 import type { Tenancy } from './platform/tenancy';
 

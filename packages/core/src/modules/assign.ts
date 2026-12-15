@@ -1201,7 +1201,7 @@ export const assignProcs = {
 
   'assign.set': proc(
     null,
-    z.object({ conf: AreaIn, follow: AreaIn, agents: z.record(AgentIn), order: z.array(z.number().int().positive()).max(500), womenProducts: z.array(z.number().int().positive()).max(500).default([]) }),
+    z.object({ conf: AreaIn, follow: AreaIn, agents: z.record(z.string(), AgentIn), order: z.array(z.number().int().positive()).max(500), womenProducts: z.array(z.number().int().positive()).max(500).default([]) }),
     async (ctx, i) => {
       await needAffect(ctx);
       for (const [k, v] of Object.entries(i.agents)) if (v.from !== null && v.to !== null && v.from === v.to) throw bad(`Agent ${k} : l’heure de début et de fin sont pareilles`);
@@ -1274,7 +1274,7 @@ export const assignProcs = {
       max: z.number().int().min(0).max(ADMIN_LIMITS.assign.maxPerAgent).optional(),
       // his people's hours and part (the owner, 10 Dec 2026: « hours work for each of his team »); not sent: unchanged
       people: z
-        .record(z.object({ from: z.number().int().min(0).max(24).nullable(), to: z.number().int().min(0).max(24).nullable(), weight: z.number().int().min(1).max(3) }))
+        .record(z.string(), z.object({ from: z.number().int().min(0).max(24).nullable(), to: z.number().int().min(0).max(24).nullable(), weight: z.number().int().min(1).max(3) }))
         .optional(),
     }),
     async (ctx, i) => {

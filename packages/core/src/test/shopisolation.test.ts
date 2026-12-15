@@ -17,6 +17,7 @@ import { DEMO_PARTNER_ACCOUNTS, DEMO_PASSWORD } from '@pilotix/shared';
 import { call, Ctx, loadShop, login, migrate, migrateAll, pgliteTenancy, platformSettings, seedDemo, seedDemoPartners, shopCtx, shopStatus, Tenancy } from '../index';
 import { provisionShop } from '../platform/shops';
 import { REGISTRY } from '../registry';
+import { DATETIME_3, DATETIME_OFFSET_3 } from '../zodkit';
 
 /** The mark every text of shop B carries (shop A's data never has it). */
 const MARK = 'QQSHOPBQQ';
@@ -161,8 +162,45 @@ before(async () => {
 });
 
 // ---------------------------------------------------------------- an input for each action, with B's ids in it
+// P1-06b2: Zod 4 keeps a schema's parts in `_zod.def` under other names; `defOf` gives them under Zod 3's names
+// (`typeName`, `innerType`, `checks` with `kind`…), so the input generator below reads every schema as before.
+const TYPE_NAME: Record<string, string> = {
+  optional: 'ZodOptional', nullable: 'ZodNullable', default: 'ZodDefault', prefault: 'ZodDefault', readonly: 'ZodReadonly', catch: 'ZodCatch',
+  pipe: 'ZodPipeline', lazy: 'ZodLazy', object: 'ZodObject', array: 'ZodArray', tuple: 'ZodTuple', union: 'ZodUnion', number: 'ZodNumber',
+  bigint: 'ZodBigInt', string: 'ZodString', boolean: 'ZodBoolean', date: 'ZodDate', literal: 'ZodLiteral', enum: 'ZodEnum', record: 'ZodRecord',
+  map: 'ZodMap', null: 'ZodNull',
+};
+const checkOf = (c: any): any => {
+  const cd = c._zod.def;
+  if (cd.check === 'greater_than') return { kind: 'min', value: Number(cd.value), inclusive: cd.inclusive };
+  if (cd.check === 'less_than') return { kind: 'max', value: Number(cd.value), inclusive: cd.inclusive };
+  if (cd.check === 'min_length') return { kind: 'min', value: cd.minimum };
+  if (cd.check === 'length_equals') return { kind: 'length', value: cd.length };
+  if (cd.check === 'string_format') {
+    if (cd.format === 'regex' && (cd.pattern === DATETIME_3 || cd.pattern === DATETIME_OFFSET_3)) return { kind: 'datetime' };
+    return { kind: cd.format === 'guid' ? 'uuid' : cd.format, regex: cd.pattern };
+  }
+  return { kind: cd.check };
+};
+const defOf = (s: ZodTypeAny): any => {
+  const d: any = (s as any)._zod.def;
+  const checks = (d.checks ?? []).map(checkOf);
+  const minLength = checks.find((c: any) => c.kind === 'min');
+  const exactLength = checks.find((c: any) => c.kind === 'length');
+  return {
+    ...d,
+    typeName: TYPE_NAME[d.type] ?? d.type,
+    checks,
+    shape: () => d.shape,
+    type: d.type === 'array' ? d.element : d.innerType,
+    minLength,
+    exactLength,
+    value: d.values?.[0],
+    values: d.type === 'enum' ? Object.values(d.entries) : d.values,
+  };
+};
 const unwrap = (s: ZodTypeAny): ZodTypeAny => {
-  const d: any = s._def;
+  const d: any = defOf(s);
   if (['ZodOptional', 'ZodNullable', 'ZodDefault', 'ZodReadonly', 'ZodCatch', 'ZodBranded'].includes(d.typeName)) return unwrap(d.innerType ?? d.type);
   if (d.typeName === 'ZodEffects') return unwrap(d.schema);
   if (d.typeName === 'ZodPipeline') return unwrap(d.in);
@@ -182,7 +220,7 @@ function bValue(key: string): number | undefined {
 /** A value `s` accepts, with B's number in every key that names a row or a shop. */
 function gen(s: ZodTypeAny, key = '', depth = 0): unknown {
   if (depth > 12) return undefined;
-  const d: any = s._def;
+  const d: any = defOf(s);
   const t = d.typeName as string;
   const b = bValue(key);
   switch (t) {
@@ -272,7 +310,7 @@ function gen(s: ZodTypeAny, key = '', depth = 0): unknown {
 function takesId(s: ZodTypeAny, depth = 0, key: (k: string) => boolean = (k) => ID_KEY.test(k) || SHOP_KEY.test(k)): boolean {
   if (depth > 12) return false;
   const u = unwrap(s);
-  const d: any = u._def;
+  const d: any = defOf(u);
   if (d.typeName === 'ZodObject') {
     const sh = d.shape();
     return Object.keys(sh).some((k) => key(k) || takesId(sh[k], depth + 1, key));

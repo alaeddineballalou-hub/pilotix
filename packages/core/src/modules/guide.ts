@@ -135,7 +135,7 @@ export const GuideInput = z.object({
     .array(z.object({ size: z.string().trim().min(1).max(L.sizeText), age: text().default(''), weight: text().default('') }))
     .max(L.sizes)
     .default([]),
-  fit: z.object({ age: text().default(''), weight: text().default(''), measures: text().default('') }).default({}),
+  fit: z.object({ age: text().default(''), weight: text().default(''), measures: text().default('') }).prefault({}),
   lang: z.enum(GUIDE_LANGS).optional(),
 });
 

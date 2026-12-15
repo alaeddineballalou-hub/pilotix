@@ -16,6 +16,7 @@ import {
   REACTIVATION_VAR, SWAP_API_KINDS, zrAtDestination,
 } from '@pilotix/shared';
 import { z } from 'zod';
+import { anyUuid } from '../zodkit';
 import { num } from '../db';
 import { bad, Ctx, makeSession, proc, withActionLock } from '../rpc';
 import { getSetting, setSetting } from '../settings';
@@ -148,7 +149,7 @@ export const suiviLinkProcs = {
   }),
   /** One alert's message, as the suivi agent sends it from his own WhatsApp or SMS (see the top). */
   // (an agent manager: on an alert given to him only — agencyscope.ts › ownAlertCtx)
-  'suivi.customerMessage': proc(['suivi', 'agent_manager'], z.object({ id, kind: z.enum(['attempt', 'cancel']), draft: z.string().uuid().optional() }), async (ctx, i) => suiviMessage(await ownAlertCtx(ctx, i.id), i.id, i.kind)),
+  'suivi.customerMessage': proc(['suivi', 'agent_manager'], z.object({ id, kind: z.enum(['attempt', 'cancel']), draft: anyUuid().optional() }), async (ctx, i) => suiviMessage(await ownAlertCtx(ctx, i.id), i.id, i.kind)),
   /** The cancel message's link tapped (apps/server, after Confirmation's links): read and run by the server only. */
   'suivi.reactivateLink': proc([], z.object({ code: z.string().max(20) }), (ctx, i) => reactivateSuiviLink(ctx, i.code)),
 };

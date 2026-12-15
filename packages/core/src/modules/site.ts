@@ -232,7 +232,7 @@ export const siteProcs = {
       base: z.string().max(500),
       url: z.string().max(600).optional(),
       lang: z.string().max(5).optional(),
-      langHref: z.record(z.string().max(600)).optional(),
+      langHref: z.record(z.string(), z.string().max(600)).optional(),
       /** the Sessions block's form posts here (Rendez-vous); after a refused booking: why, and the session chosen */
       bookUrl: z.string().max(600).optional(),
       err: z.string().max(20).optional(),

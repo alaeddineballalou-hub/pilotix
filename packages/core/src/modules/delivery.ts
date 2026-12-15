@@ -1331,9 +1331,9 @@ const SaveCompany = z.object({
   kind: z.enum(COURIER_KINDS),
   active: z.boolean().default(true),
   phone: z.string().trim().max(30).nullable().optional(),
-  settings: z.record(z.unknown()).default({}),
+  settings: z.record(z.string(), z.unknown()).default({}),
   /** new API keys; an empty value keeps the saved one */
-  secret: z.record(z.string().max(2000)).optional(),
+  secret: z.record(z.string(), z.string().max(2000)).optional(),
   clearKeys: z.boolean().optional(),
 });
 
@@ -1898,7 +1898,7 @@ export const deliveryProcs = {
     return { checked: r.checked, changed: r.changed };
   }),
 
-  'delivery.saveStatuses': proc([], z.object({ companyId: id, map: z.record(z.string().max(30)) }), async (ctx, i) => {
+  'delivery.saveStatuses': proc([], z.object({ companyId: id, map: z.record(z.string(), z.string().max(30)) }), async (ctx, i) => {
     const cur = (await ctx.db.query('SELECT config FROM delivery_companies WHERE id=$1', [i.companyId]))[0];
     if (!cur) throw notFound('Société introuvable');
     const cfg = parseJson(cur.config);

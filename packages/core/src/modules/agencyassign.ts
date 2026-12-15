@@ -64,7 +64,7 @@ export const agencyAssignProcs = {
 
   'agency.assign.set': proc(
     [],
-    z.object({ conf: AreaIn, follow: AreaIn, agents: z.record(AgentIn), order: z.array(z.number().int().positive()).max(500), womenProducts: z.array(z.number().int().positive()).max(500).default([]) }),
+    z.object({ conf: AreaIn, follow: AreaIn, agents: z.record(z.string(), AgentIn), order: z.array(z.number().int().positive()).max(500), womenProducts: z.array(z.number().int().positive()).max(500).default([]) }),
     async (ctx, i) => {
       needAgency(ctx);
       for (const [k, v] of Object.entries(i.agents)) if (v.from !== null && v.to !== null && v.from === v.to) throw bad(`Agent ${k} : l’heure de début et de fin sont pareilles`);

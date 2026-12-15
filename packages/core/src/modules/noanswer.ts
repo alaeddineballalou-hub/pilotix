@@ -21,6 +21,7 @@ import {
   CUSTOMER_MESSAGE_MAX, type CustomerMessageOrder, customerMessageValues, DEFAULT_CUSTOMER_MESSAGES, fillCustomerMessage, messageTry, REACTIVATION_VAR,
 } from '@pilotix/shared';
 import { z } from 'zod';
+import { anyUuid } from '../zodkit';
 import { Db, iso, num } from '../db';
 import { Ctx, notFound, proc, publicApi } from '../rpc';
 import { getSetting, setSetting } from '../settings';
@@ -241,7 +242,7 @@ export const noAnswerProcs = {
    * into the chat with the message (owner, 25 Nov 2026: « image in message »; in the preview its small picture). The
    * first message has the same `photo`, and no link.
    */
-  'orders.customerMessage': proc(['confirmation'], z.object({ id, kind: z.enum(['attempt', 'cancel']), draft: z.string().uuid().optional() }), async (ctx, i) => {
+  'orders.customerMessage': proc(['confirmation'], z.object({ id, kind: z.enum(['attempt', 'cancel']), draft: anyUuid().optional() }), async (ctx, i) => {
     await getOrder(ctx, i.id);
     const [texts, order] = await Promise.all([getSetting(ctx.db, 'customerMessages'), customerMessageOrder(ctx.db, i.id)]);
     const values = customerMessageValues(order);

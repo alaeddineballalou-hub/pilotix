@@ -8,6 +8,7 @@
 // nothing leaves Pilotix: the launch gets made-up ids and appears in « Mes pubs » at once.
 import { ADS_PILOT_LIMITS as PL, featureOn, normalizePhone, WILAYAS, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { z } from 'zod';
+import { isoDateTime } from '../zodkit';
 import { Db, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, notFound, proc, publicApi, withActionLock } from '../rpc';
 import { getSetting } from '../settings';
@@ -438,7 +439,7 @@ export const LaunchSpec = z.object({
   advantageAudience: z.boolean().default(true),
   useAudiences: z.boolean().default(true),
   bid: z.object({ strategy: z.enum(['LOWEST_COST_WITHOUT_CAP', 'COST_CAP', 'LOWEST_COST_WITH_BID_CAP']), usd: z.number().positive().max(10_000).nullable() }).nullable().default(null),
-  start: z.string().datetime({ offset: true }).nullable().default(null),
+  start: isoDateTime({ offset: true }).nullable().default(null),
   pixelId: z.string().regex(/^\d{6,25}$/).nullable().default(null),
   /** Marketing › Influenceurs: the ad in the shop's name and this creator's */
   partnerId: z.number().int().positive().nullable().default(null),

@@ -12,7 +12,8 @@ export function useRpc<N extends ProcName>(name: N, input: In<N>, opts: Partial<
 export function useRpcFor<N extends ProcName>(seller: Seller | null, name: N, input: In<N>, opts: Partial<UseQueryOptions<Out<N>, Error>> = {}) {
   return useQuery<Out<N>, Error>({
     // each seller's answers are kept apart
-    queryKey: seller === null ? [name, input] : [name, input, { seller }],
+    // input as unknown: zod 4 input types are too deep for TypeScript to put in a list (type only, same key)
+    queryKey: seller === null ? [name, input as unknown] : [name, input as unknown, { seller }],
     queryFn: () => rpc(name, input, seller),
     placeholderData: keepPreviousData,
     ...opts,

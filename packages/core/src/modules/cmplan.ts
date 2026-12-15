@@ -13,6 +13,7 @@
 // « Post again », moving a post, the settings) is in ./cmsocial.ts.
 import { SCORE_KEYS, ScoreKey, SHOP_PAGES_LIMITS, Slot } from '@pilotix/shared';
 import { z } from 'zod';
+import { isoDateTime } from '../zodkit';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc, publicApi } from '../rpc';
 import { getRaw } from './admin';
@@ -675,7 +676,7 @@ const PlanInput = z.object({
   photos: z.array(id).max(PLAN_LIMITS.photos).default([]),
   channels: z.array(z.enum(PLAN_CHANNELS)).max(2).default([]),
   productId: id.nullable().default(null),
-  publishAt: z.string().datetime({ offset: true }).nullable().default(null),
+  publishAt: isoDateTime({ offset: true }).nullable().default(null),
   /** true: it goes out at publishAt; false: kept as a draft */
   schedule: z.boolean().default(false),
   /** the language the AI wrote it in (kept for the next « Write with AI ») */
@@ -689,7 +690,7 @@ const PlanInput = z.object({
 
 export const cmPlanProcs = {
   /** The posts of a period of the calendar, the drafts without a day, and what the editor needs. */
-  'cm.plan.list': proc(['marketer'], z.object({ from: z.string().datetime({ offset: true }), to: z.string().datetime({ offset: true }) }), async (ctx, i) => {
+  'cm.plan.list': proc(['marketer'], z.object({ from: isoDateTime({ offset: true }), to: isoDateTime({ offset: true }) }), async (ctx, i) => {
     const sel = `SELECT p.*, pr.name AS product_name FROM cm_planned p LEFT JOIN products pr ON pr.id = p.product_id`;
     const rows = await ctx.db.query(`${sel} WHERE p.publish_at >= $1 AND p.publish_at < $2 ORDER BY p.publish_at, p.id LIMIT 500`, [i.from, i.to]);
     const drafts = await ctx.db.query(`${sel} WHERE p.publish_at IS NULL ORDER BY p.updated_at DESC LIMIT 50`);

@@ -3,6 +3,7 @@
 // order, no stock movement, no money, no message…) can be deleted for good. An archived thing can come back
 // (closed: the administrator opens it again as usual).
 import { z } from 'zod';
+import { isoDateTime } from '../zodkit';
 import { Db, isoOrNull, num } from '../db';
 import { bad, forbidden, Ctx, proc } from '../rpc';
 import { getSetting, setSetting } from '../settings';
@@ -531,7 +532,7 @@ export const archiveProcs = {
     return { deleted: 1 };
   }),
   'archive.list': proc([], ListInput, (ctx, i) => archiveList(ctx, i)),
-  'archive.set': proc([], IdsInput.extend({ archived: z.boolean(), plansFrom: z.string().datetime().optional() }), (ctx, i) => archiveSet(ctx, i.kind, i.ids, i.archived, i.plansFrom ? Date.parse(i.plansFrom) : null)),
+  'archive.set': proc([], IdsInput.extend({ archived: z.boolean(), plansFrom: isoDateTime().optional() }), (ctx, i) => archiveSet(ctx, i.kind, i.ids, i.archived, i.plansFrom ? Date.parse(i.plansFrom) : null)),
   'archive.delete': proc([], IdsInput, async (ctx, i) => {
     if (i.kind === 'users' && i.ids.includes(ctx.session.profile.id)) throw bad('Vous ne pouvez pas supprimer votre propre compte ici');
     return archiveDelete(ctx, i.kind, i.ids);

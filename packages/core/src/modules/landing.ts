@@ -713,8 +713,9 @@ export const landingCommunes = (wilayaId: number): string[][] =>
   communeListOf(wilayaId).map((c) => (c.before?.ar ? [c.fr, c.ar, c.before.ar] : [c.fr, c.ar]));
 
 // ---------------------------------------------------------------- what a page sends
-const str = (n: number) => z.any().transform((v) => (v === null || v === undefined || typeof v === 'object' ? '' : String(v)).slice(0, n));
-const int = (d: number | null) => z.any().transform((v) => (v === null || v === undefined || v === '' || !isFinite(Number(v)) ? d : Math.trunc(Number(v))));
+// `.optional()` before each `.transform`: Zod 4 refuses a missing field typed `z.any()`, Zod 3 gave it `undefined` (P1-06b2)
+const str = (n: number) => z.any().optional().transform((v) => (v === null || v === undefined || typeof v === 'object' ? '' : String(v)).slice(0, n));
+const int = (d: number | null) => z.any().optional().transform((v) => (v === null || v === undefined || v === '' || !isFinite(Number(v)) ? d : Math.trunc(Number(v))));
 /**
  * the ad link's parameters (utm_*, fbclid, ad / ad set / campaign ids, a catalog ad's network): 14 keys at most, short
  * strings only, plus up to MAX_LOOSE numbers that look like Meta's ids under a name Pilotix does not know (Meta's own,
@@ -747,7 +748,7 @@ export function metaIdsOf(u: Record<string, string> | null): Record<string, stri
   if (got) out.px_ids = 'meta';
   return out;
 }
-const utmOf = z.any().transform((v): Record<string, string> | null => {
+const utmOf = z.any().optional().transform((v): Record<string, string> | null => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const out: Record<string, string> = {};
   for (const k of UTM_KEYS) {
@@ -837,6 +838,7 @@ export const SubmitInput = z.object({
   /** one line per piece when the customer picked a variant for each (« M / Rouge » ×1, « L / Noir » ×1) */
   items: z
     .any()
+    .optional()
     .transform((v) =>
       (Array.isArray(v) ? v.slice(0, 20) : [])
         .map((x: any) => ({ variant: Number.isFinite(Number(x?.variant)) ? Math.trunc(Number(x.variant)) : null, qty: Math.trunc(Number(x?.qty)) || 0 }))
@@ -849,10 +851,10 @@ export const SubmitInput = z.object({
   pw: str(40),
   t: int(null),
   ki: int(null),
-  wd: z.any().transform((v) => v === true),
+  wd: z.any().optional().transform((v) => v === true),
   /** how the visitor used the page: scroll depth 0–100, phone pasted, time zone, touch points (newer pages) */
   sc: int(null),
-  ps: z.any().transform((v) => v === true),
+  ps: z.any().optional().transform((v) => v === true),
   tz: str(60),
   mt: int(null),
   /** Cloudflare Turnstile's token (when the shop turned it on), and the site key the page used */
@@ -868,7 +870,7 @@ export const SubmitInput = z.object({
   ttp: str(200),
   url: str(500),
   /** ticked « offers on WhatsApp » (Marketing › Campagnes) */
-  wo: z.any().transform((v) => v === true),
+  wo: z.any().optional().transform((v) => v === true),
   meta: Meta,
 });
 

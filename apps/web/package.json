@@ -21,7 +21,7 @@
     "socket.io-client": "4.8.4",
     "@pilotix/core": "3.0.0",
     "@electric-sql/pglite": "0.5.17",
-    "zod": "3.25.76",
+    "zod": "4.6.7",
     "@zxing/browser": "0.2.1",
     "@zxing/library": "0.23.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",

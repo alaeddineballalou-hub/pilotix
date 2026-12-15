@@ -2,6 +2,7 @@ import { ACCOUNT_LIMITS, ADMIN_LIMITS, ALL_JOBS, SHOP_PAGES_LIMITS, CONF_TODO, C
 import { payManagers } from './paymanagers';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import { isoDateTime, partial3 } from '../zodkit';
 import { Db, isoOrNull, num, numOrNull } from '../db';
 import { AppError, bad, Ctx, forbidden, makeSession, notFound, proc } from '../rpc';
 import { can, giveCustomRole, personHas, rightsApply, ROLE_FR, sessionWithRights, setPersonTicks } from './rights';
@@ -497,7 +498,7 @@ export const usersProcs = {
       throw e;
     }
   }),
-  'users.update': proc(null, NewUser.partial().extend({ id: z.number().int().positive(), active: z.boolean().optional(), plansFrom: z.string().datetime().optional() }), async (ctx, b) => {
+  'users.update': proc(null, partial3(NewUser).extend({ id: z.number().int().positive(), active: z.boolean().optional(), plansFrom: isoDateTime().optional() }), async (ctx, b) => {
     await needCanEdit(ctx, b.id);
     // an agency's job sets the one role the server checks for this person (a Client manager: one client)
     const was = (await ctx.db.query('SELECT agency_sellers, roles, active FROM profiles WHERE id = $1', [b.id]))[0];

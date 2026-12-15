@@ -359,7 +359,7 @@ export const PLATFORM_REGISTRY = {
   /** Saves a company's test keys (an empty key keeps the saved one) and its settings (API address…). */
   'p.couriers.saveKeys': pproc(
     MANAGERS,
-    z.object({ company: z.string().max(40), secret: z.record(z.string().max(500)).default({}), settings: z.record(z.union([z.string().max(500), z.boolean()])).default({}) }),
+    z.object({ company: z.string().max(40), secret: z.record(z.string(), z.string().max(500)).default({}), settings: z.record(z.string(), z.union([z.string().max(500), z.boolean()])).default({}) }),
     async (ctx, i) => {
       const co = courierCatalog().find((c) => c.key === i.company);
       if (!co?.kind) throw bad('Société inconnue');

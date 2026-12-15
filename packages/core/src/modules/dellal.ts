@@ -10,6 +10,7 @@
 import { COMMUNE_LIST, CONF_TODO, DELLAL_LIMITS, isWomanName, META_AD_WINDOW_DAYS, normalizePhone, replyWindow, SalesChannel, staffWindow, UNSENT_BODY, WILAYAS } from '@pilotix/shared';
 import { ALPHABET_SYSTEM, alphabetPrompt, ChatStyle, customerScript, foreignWords, greets, hasEmoji, isMetaCommentNote, numbersOf, Script, scriptOf, styleNote, styleReply } from './chatstyle';
 import { z } from 'zod';
+import { listRecord } from '../zodkit';
 import { checkPromo, onlyAsksCode, promoForConversation, promoOnMessage, promoPromptLine, PROMO_REASON } from './promo';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { AppError, Ctx, notFound, proc } from '../rpc';
@@ -2920,7 +2921,7 @@ const SettingsInput = z.object({
    * account (and the key that answers it) and the WhatsApp number come only from Pilot AI › Comptes (modules/social.ts),
    * which writes them with their ids.
    */
-  secrets: z.record(z.enum(['ai', 'tiktokToken']), z.string().max(2000).nullable()).default({}),
+  secrets: listRecord(z.enum(['ai', 'tiktokToken']), z.string().max(2000).nullable()).default({}),
 });
 
 async function settingsView(db: Db) {

@@ -22,7 +22,9 @@ export type Out<N extends ProcName> = Awaited<ReturnType<Reg[N]['run']>>;
 export type AllName = keyof BoutiqueAllOut & ProcName;
 export type AllOut<N extends AllName> = BoutiqueAllOut[N];
 /** their input: the action's own, and the « Boutique » filter (boutiquework.ts › Scope) */
-export type AllIn<N extends AllName> = In<N> & { shops?: number[]; byShop?: Record<string, Record<string, unknown> | null> };
+/** zod 4 types an empty `z.object({})` as { [key: string]: never }: read it as {} so the filter below can join it */
+type NoIndex<T> = string extends keyof T ? {} : T;
+export type AllIn<N extends AllName> = NoIndex<In<N>> & { shops?: number[]; byShop?: Record<string, Record<string, unknown> | null> };
 
 export interface LiveEvent {
   type: string;
@@ -744,7 +746,7 @@ export function rpc<N extends ProcName>(name: N, input: In<N>, seller?: Seller |
 
 /** The same over every boutique (seller 'all'): the server puts the boutiques' answers together (AllOut). */
 export function rpcAll<N extends AllName>(name: N, input: AllIn<N>): Promise<AllOut<N>> {
-  return rpc(name, input, 'all') as Promise<unknown> as Promise<AllOut<N>>;
+  return rpc(name, input as In<N>, 'all') as Promise<unknown> as Promise<AllOut<N>>;
 }
 
 /** The browser watcher's door on the server (Control room › Doctor). Never in the demo. */

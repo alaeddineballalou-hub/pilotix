@@ -14,6 +14,7 @@
 // that grows while it is not read — and when the phones ring (notifyRules). The sounds stay Pilotix's own.
 import { algiersDayStart, CONF_TODO, Language, nextDue, slotAt, FOLLOW_BACK, FOLLOW_ON_ROAD } from '@pilotix/shared';
 import { z } from 'zod';
+import { listRecord } from '../zodkit';
 import { Db, iso, num, numOrNull } from '../db';
 import { Ctx, proc } from '../rpc';
 import { getSetting, setSetting } from '../settings';
@@ -674,8 +675,7 @@ export const inboxProcs = {
   'notify.set': proc(
     [],
     z.object({
-      rules: z
-        .record(
+      rules: listRecord(
           z.enum(NOTIFY_KINDS),
           z.object({ on: z.boolean(), who: z.array(z.enum(NOTIFY_WHO)).max(NOTIFY_WHO.length), people: z.array(id).max(50), phone: z.enum(NOTIFY_PHONE) }),
         )

@@ -43,6 +43,7 @@ import {
 import { officialCommune } from './coverage';
 import { setCommuneCode } from './communelinks';
 import { z } from 'zod';
+import { anyUuid, partial3 } from '../zodkit';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { CLIENT_FACT_COLS, ClientScore, orderIdsByScore, recordRiskConfirms, scoresOf } from './clientscore';
 import { bad, Ctx, forbidden, hasRole, notFound, proc } from '../rpc';
@@ -611,7 +612,7 @@ export const OrderInput = z.object({
   confirm: z.boolean().default(false),
   isExchange: z.boolean().default(false),
   originalOrderId: id.nullable().optional(),
-  utm: z.record(z.string()).nullable().optional(),
+  utm: z.record(z.string(), z.string()).nullable().optional(),
   /** Referral › Code promo: the welcome code (its discount is added to `discount`, and may go above the products' maximum) */
   promoCode: z.string().max(30).nullable().optional(),
 });
@@ -1079,7 +1080,7 @@ export async function guardHands(ctx: Ctx, ids: number[], holderMay = false) {
   for (const h of await inHands(ctx.db, ids)) if (!(holderMay && h.livreurId === ctx.session.profile.id)) throw bad(handsText(h));
 }
 
-export const UpdateInput = OrderInput.partial().omit({ confirm: true }).extend({ id, version: z.number().int().min(1).optional(), customerName: z.string().trim().max(ORDER_LIMITS.customerNameMax).optional() });
+export const UpdateInput = partial3(OrderInput).omit({ confirm: true }).extend({ id, version: z.number().int().min(1).optional(), customerName: z.string().trim().max(ORDER_LIMITS.customerNameMax).optional() });
 
 /** « Nouvelle commande »: also from a chat of Pilot Message (its « Créer la commande »), the conversation it is typed in. */
 const CreateInput = OrderInput.extend({ conversationId: id.nullable().optional() });
@@ -2993,7 +2994,7 @@ export const ordersProcs = {
     const self = all.find((x) => x.id === id)!;
     return { order: self, twins: ids.slice(1).map((t) => all.find((x) => x.id === t)!).filter(Boolean) };
   }),
-  'orders.reorderLink': proc(['confirmation'], z.object({ id, draft: z.string().uuid().optional() }), async (ctx, { id }) => {
+  'orders.reorderLink': proc(['confirmation'], z.object({ id, draft: anyUuid().optional() }), async (ctx, { id }) => {
     await getOrder(ctx, id);
     const token = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
     return { token, path: `/api${ctx.shop?.slug ? `/s/${ctx.shop.slug}` : ''}/reorder/${id}/${token}` };
