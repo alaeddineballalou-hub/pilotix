@@ -13,7 +13,7 @@ door also takes the key in a header, and how a shop changes a key that leaked.
 | `POST /api/hooks/orders/:channel` (and `/api/s/:shop/…`) | the channel's key (28 characters), or the shop's « site » key (32) | `?key=` | `x-webhook-key` | a store (site, WooCommerce, YouCan, a sheet…) |
 | `POST /api/hooks/courier/:companyId` | the company's webhook key (server-made, sealed) | `?key=` | `x-pilotix-key` | the courier (ZR, Yalidine…): Pilotix registers the address with `?key=`, the courier calls it as it is — ZR also signs (Svix): once its secret was read at turn-on, a call needs the key and the signature (P1-07f) |
 | `POST /api/hooks/sms` | the SMS hook key (32 letters); plus, when the shop kept SMS Gateway for Android's signing key, its `X-Signature` / `X-Timestamp` (P1-07g) | `?key=` | `x-webhook-key` | the SMS gateway |
-| `POST /api/hooks/tiktok` | the Message AI agent's verify token | `?key=` | `x-webhook-key` | TikTok business messaging or a bridge |
+| `POST /api/hooks/tiktok` | the Message AI agent's verify token | `?key=` | `x-webhook-key` | a relay tool the shop sets up (TikTok's own webhooks carry no messages: security-quickwins.md, P1-07h) |
 | `POST /api/hooks/cron` | the shop's cron key (32 letters) | `?key=` (older crontabs) | `x-webhook-key` (the sample of Réglages since P1-04c) | the shop's own scheduler (crontab) |
 
 When both are given, the address wins (as `hooks/orders` always did). Every key is compared in constant time.
