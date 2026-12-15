@@ -464,7 +464,15 @@ check((await req('/platform/doctor/watch', {})).status === 401, 'no token: refus
 
 // ---------------------------------------------------------------- « Résolu » / « Ignorer »
 step('control room Doctor: « Résolu » and « Ignorer » on the alerts no page can fix');
-const DISMISSABLE = ['restarted', 'errors', 'courierSync', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'dbSlow', 'dbPoolFull', 'silentShops', 'config', 'redisOff', 'robot', 'browser', 'socialLinks', 'certs', 'backup', 'dataIssues', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate'];
+const DISMISSABLE = ['restarted', 'errors', 'courierSync', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'dbSlow', 'dbPoolFull', 'silentShops', 'config', 'redisOff', 'robot', 'browser', 'socialLinks', 'certs', 'backup', 'dataIssues', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate', 'wal', 'errorsNew', 'trap', 'securityExam', 'securityExamStale'];
+// the list above is written by hand on purpose (a second look at every new button); it must say the same as the server's
+// own list, so a new alert with buttons fails here at once, not on the day that alert first turns orange (ledger CI-01:
+// « securityExam » was left out and CI went red only when the real nightly exam turned orange, 14 Dec 2026)
+{
+  const server = Object.keys(doc.DISMISSABLE).sort();
+  const here = [...DISMISSABLE].sort();
+  check(JSON.stringify(server) === JSON.stringify(here), 'the test and the server list the same alerts with buttons', { serverOnly: server.filter((x) => !here.includes(x)), testOnly: here.filter((x) => !server.includes(x)) });
+}
 r = await req('/platform/doctor', {}, OWN);
 let D1 = r.data;
 check(D1.items.every((i) => !i.actions || (DISMISSABLE.includes(i.id) && ['bad', 'warn'].includes(i.level))), 'only those alerts, and only when they are a problem, have the buttons', D1.items.filter((i) => i.actions));

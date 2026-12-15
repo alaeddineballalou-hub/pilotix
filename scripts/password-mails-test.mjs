@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(ROOT, 'apps/server/package.json'));
 process.env.PUBLIC_URL ||= 'https://pilotix.test';
+// the site the e-mails link to: CI runs this with PUBLIC_URL=http://localhost:3000 (build.yml), alone it is pilotix.test
+const SITE = process.env.PUBLIC_URL.replace(/\/+$/, '');
 let failed = 0;
 function check(cond, label, extra) {
   console.log(`${cond ? '✓' : '✗'} ${label}${!cond && extra !== undefined ? ` — ${JSON.stringify(extra).slice(0, 400)}` : ''}`);
@@ -65,7 +67,7 @@ for (const [language, words] of [
     check(m.to === 'amina@pilotix.test', `${language}/${by}: to the account`);
     const missing = words.filter((w) => !all.includes(w));
     check(missing.length === 0, `${language}/${by}: the time, « ce n'était pas vous ? », « Mot de passe oublié »`, missing);
-    check(all.includes('https://pilotix.test/?forgot=1'), `${language}/${by}: the link opens « Mot de passe oublié »`);
+    check(all.includes(`${SITE}/?forgot=1`), `${language}/${by}: the link opens « Mot de passe oublié »`);
   }
 }
 {
