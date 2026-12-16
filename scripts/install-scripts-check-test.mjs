@@ -72,6 +72,82 @@ ok(check({ ...good(), workflows: { [B]: wf(CO + INSTALL + SIG).replace(/\n/g, '\
   ok(run((f) => { f.others['scripts/s.sh'] = 'npm ci --ignore-scripts 2>&1 && npm rebuild esbuild >> log.txt\n'; }).length === 0, '2>&1 and >> are redirections');
 }
 {
+  // P1-02d: a redirection holding & or | (2>&1, &>, >&, the force >|) cut the line before it was read, so the words
+  // after it were lost (`npm rebuild esbuild 2>&1 left-pad` passed)
+  const lines = [
+    'npm rebuild esbuild 2>&1 left-pad',
+    'npm rebuild esbuild 1>&2 left-pad',
+    'npm rebuild esbuild >&2 left-pad',
+    'npm rebuild esbuild >&- left-pad',
+    'npm rebuild esbuild <&0 left-pad',
+    'npm rebuild esbuild &> log.txt left-pad',
+    'npm rebuild esbuild &>log.txt left-pad',
+    'npm rebuild esbuild &>> log.txt left-pad',
+    'npm rebuild esbuild >& log.txt left-pad',
+    'npm rebuild esbuild >| log.txt left-pad',
+    'npm rebuild esbuild 2>|log.txt left-pad',
+    'npm rebuild esbuild >> log.txt 2>&1 left-pad',
+    'npm rb esbuild 2>&1 left-pad',
+  ];
+  const p = run((f) => { f.others['scripts/s.sh'] = lines.join('\n') + '\n'; });
+  lines.forEach((l, n) => ok(has(p, `scripts/s.sh:${n + 1}`, 'left-pad'), `a word after a redirection stays the command's: ${l}`, p));
+  const q = run((f) => { f.others['scripts/s.sh'] = 'npm ci --ignore-scripts 2>&1 --no-ignore-scripts\nnpm ci --ignore-scripts &> log --no-ignore-scripts\nnpm i --ignore-scripts >| log --ignore-scripts=false\n'; });
+  for (const at of ['scripts/s.sh:1', 'scripts/s.sh:2', 'scripts/s.sh:3']) ok(has(q, at, 'without --ignore-scripts'), `a flag after a redirection is read (${at})`, q);
+  const r = run((f) => { f.others['scripts/s.sh'] = 'npm rebuild 2>&1\nnpm rebuild &> log\nnpm rebuild >| log\n'; });
+  for (const at of ['scripts/s.sh:1', 'scripts/s.sh:2', 'scripts/s.sh:3']) ok(has(r, at, 'with no package name'), `a bare npm rebuild behind a redirection is stopped (${at})`, r);
+  // what a real script writes: nothing to say
+  const fine = [
+    'npm ci --ignore-scripts &> install.log && npm rebuild esbuild msgpackr-extract 2>&1 | tee rebuild.log',
+    'npm rebuild esbuild msgpackr-extract >| log.txt 2>&1',
+    'npm rebuild esbuild > "a log file.txt" 2>&1',
+    'npm ci --ignore-scripts >&2; npm rebuild esbuild >& rebuild.log',
+    'npm rebuild esbuild 2> err.txt <&0',
+    'cat <<EOF > out.txt',
+  ];
+  const g = run((f) => { f.others['scripts/s.sh'] = fine.join('\n') + '\n'; });
+  ok(g.length === 0, 'redirections of a good line are the shell\'s, never package names', g);
+  // a quoted argument with a space, a ; or a & in it fails closed: every word in it is read as npm's
+  const quoted = [
+    'npm rebuild "esbuild > left-pad"',
+    "npm rebuild 'esbuild >& left-pad'",
+    'npm rebuild "esbuild 2>&1 left-pad"',
+    'npm rebuild "esbuild;left-pad"',
+    'npm rebuild "esbuild&&left-pad"',
+    'npm rebuild esbuild ">&1" left-pad',
+    'npm rebuild esbuild "|" left-pad',
+    'npm rebuild esbuild \\& left-pad',
+    'npm rebuild esbuild \\; left-pad',
+  ];
+  const h = run((f) => { f.others['scripts/s.sh'] = quoted.join('\n') + '\n'; });
+  quoted.forEach((l, n) => ok(has(h, `scripts/s.sh:${n + 1}`, 'left-pad'), `a quoted or escaped argument hides no package: ${l}`, h));
+  const k = run((f) => { f.others['scripts/s.sh'] = 'sh -c "npm ci --ignore-scripts 2>&1; npm rebuild left-pad"\nnpm ci --ignore-scripts 2>&1 "--no-ignore-scripts"\n'; });
+  ok(has(k, 'scripts/s.sh:1', 'left-pad'), 'a command inside sh -c "…" is still read on its own', k);
+  ok(has(k, 'scripts/s.sh:2', 'without --ignore-scripts'), 'a quoted flag after 2>&1 is read', k);
+  ok(JSON.stringify(npmCommands('npm rebuild esbuild 2>&1 left-pad')[0].words) === '["esbuild","left-pad"]', 'the words of `npm rebuild esbuild 2>&1 left-pad`');
+  // review of P1-02d (Sonnet, round 1): never weaker than the old check — an open quote, <(…) / >(…), {fd}>, and --
+  const rv = run((f) => {
+    f.others['scripts/s.sh'] = [
+      'npm ci x" 2> --ignore-scripts',
+      "npm ci 'x 2> --ignore-scripts",
+      'npm rebuild esbuild <(true) left-pad',
+      'npm rebuild "esbuild" >(true) esbuild',
+      'npm rb >&2 - esbuild <(true)',
+      'npm rebuild esbuild {fd}>log left-pad',
+      'npm ci --ignore-scripts {fd}>log --no-ignore-scripts',
+      'npm ci <&0 --ignore-scripts &>log {fd}>&2 --no-ignore-scripts',
+      'npm ci -- --ignore-scripts',
+      "npm rebuild esbuild 'left-pad",
+    ].join('\n') + '\n';
+  });
+  for (const n of [1, 2, 7, 8, 9]) ok(has(rv, `scripts/s.sh:${n}:`, 'without --ignore-scripts'), `review: install line ${n} stopped`, rv);
+  for (const n of [3, 4, 5, 6, 10]) ok(has(rv, `scripts/s.sh:${n}:`, 'INSTALL_SCRIPTS_ALLOWED'), `review: rebuild line ${n} stopped`, rv);
+  ok(has(rv, 'scripts/s.sh:6:', 'left-pad') && has(rv, 'scripts/s.sh:3:', 'left-pad'), 'review: the word after {fd}> or <(…) is read', rv);
+  ok(run((f) => { f.others['scripts/s.sh'] = 'npm rebuild esbuild {fd}>log 2>&1\nnpm rebuild esbuild <<< "$(cat x)"\n'; }).length === 0, 'review: {fd}> and <<< of a good line say nothing');
+  const t0 = Date.now();
+  npmCommands('npm rebuild esbuild ' + '2>&1 '.repeat(50000));
+  ok(Date.now() - t0 < 2000, 'review: a long line of redirections is read in linear time', Date.now() - t0);
+}
+{
   const p = run((f) => { f.others['scripts/s.sh'] = 'npm rebuild esbuild left-pad\n'; });
   ok(has(p, 'left-pad', 'INSTALL_SCRIPTS_ALLOWED') && !has(p, 'rebuild esbuild —'), 'a rebuild outside the allowed list stopped', p);
 }

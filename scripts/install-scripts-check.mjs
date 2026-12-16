@@ -24,29 +24,109 @@ export const LEFT_OUT = { '.github/workflows/mobile.yml': 'a push changing it pu
 const INSTALLS = new Set(['ci', 'install', 'i', 'add', 'update', 'up', 'upgrade', 'isntall', 'clean-install', 'ic', 'install-clean', 'isntall-clean',
   'install-test', 'it', 'install-ci-test', 'cit', 'clean-install-test', 'sit', 'dedupe', 'ddp', 'link', 'ln']);
 
+const SEPARATORS = new Set([';', '&', '|', '(', ')', '{', '}']);
+const ENDS_WORD = /[\s;&|(){}<>]/;
+
+/** A redirection that starts at line[i] (`>`, `<` or `&>`): { end, dup } or null. `dup`: it copies one file number to
+ *  another (`2>&1`, `>&-`, `<&0`) and has no target; otherwise its target is the next word. */
+function redirectionAt(line, i) {
+  let j;
+  if (line[i] === '&' && line[i + 1] === '>') { j = i + 2; if (line[j] === '>') j++; return { end: j, dup: false }; } // &> &>>
+  if (line[i] === '>') {
+    j = i + 1;
+    if (line[j] === '>' || line[j] === '|') j++; // >> and the « force » >|
+    else if (line[j] === '&') j++;
+    else return { end: j, dup: false };
+  } else if (line[i] === '<') {
+    j = i + 1;
+    if (line[j] === '<') { j++; if (line[j] === '<' || line[j] === '-') j++; return { end: j, dup: false }; } // << <<- <<<
+    if (line[j] === '>') return { end: j + 1, dup: false }; // <>
+    if (line[j] !== '&') return { end: j, dup: false };
+    j++;
+  } else return null;
+  // after >& or <&: a file number or « - » is a copy (no target); any other word is the target (bash's >&file = &>file)
+  if (line[j] === '-' && (j + 1 === line.length || ENDS_WORD.test(line[j + 1]))) return { end: j + 1, dup: true };
+  let k = j;
+  while (k < line.length && line[k] >= '0' && line[k] <= '9') k++;
+  if (k > j && (k === line.length || ENDS_WORD.test(line[k]))) return { end: k, dup: true };
+  return { end: j, dup: false };
+}
+
+/** The end of the word that starts at or after line[k] (spaces skipped), quotes and escapes kept inside it. */
+function wordEnd(line, k) {
+  while (k < line.length && /[ \t]/.test(line[k])) k++;
+  let q = null;
+  for (; k < line.length; k++) {
+    const c = line[k];
+    if (q) { if (c === '\\' && q === '"') k++; else if (c === q) q = null; continue; }
+    if (c === '\\') { k++; continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    if (ENDS_WORD.test(c)) break;
+  }
+  return Math.min(k, line.length);
+}
+
+/** The line read as the shell reads it, before it is cut into commands (ledger P1-02d). Every redirection outside
+ *  quotes is taken away with its target (`>/dev/null`, `2> log`, `2>&1`, `&> log`, `>& log`, `>| log`, `<<EOF`), so no
+ *  `&` or `|` of a redirection cuts a command in two and the words after it stay that command's. A `>` or `<` inside
+ *  quotes or escaped (`'>'`, `\>`, a Dockerfile `RUN ["npm", ">"]`) is an argument npm receives: it stays a word.
+ *  Two readings: (1) a `;`, `&` or `|` inside quotes still cuts (`sh -c "npm ci; npm rebuild x"` is two commands);
+ *  (2) it does not (`npm rebuild "esbuild;left-pad"` is one name). Both are checked: a quoted argument never hides a
+ *  word, whichever way the shell reads it. */
+export function shellReadings(line, quotes = true) {
+  const a = [];
+  const b = [];
+  let q = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) {
+      if (c === '\\' && q === '"' && i + 1 < line.length) { a.push(c, line[i + 1]); b.push(c, line[i + 1]); i++; continue; }
+      if (c === q) q = null;
+      a.push(c);
+      b.push(SEPARATORS.has(c) ? '_' : c);
+      continue;
+    }
+    if (c === '\\' && i + 1 < line.length) {
+      a.push(c, line[i + 1]);
+      b.push(c, SEPARATORS.has(line[i + 1]) ? '_' : line[i + 1]);
+      i++;
+      continue;
+    }
+    if (quotes && (c === "'" || c === '"')) { q = c; a.push(c); b.push(c); continue; }
+    // `{fd}>log`, `{fd}<&0`: a named file number before a redirection is part of it, not a { … } group
+    let at = i;
+    const named = c === '{' ? line.slice(i, i + 80).match(/^\{[A-Za-z_]\w*\}(?=[<>])/) : null;
+    if (named) at = i + named[0].length;
+    const r = redirectionAt(line, at);
+    if (!r) { a.push(c); b.push(c); continue; }
+    // `2>`: a number written right before it, as a word of its own, is the file number, not a word
+    let s = i;
+    while (s > 0 && line[s - 1] >= '0' && line[s - 1] <= '9') s--;
+    if (!named && s < i && line[i] !== '&' && (s === 0 || /[\s;&|(){}]/.test(line[s - 1]))) { a.length -= i - s; b.length -= i - s; }
+    const end = r.dup ? r.end : wordEnd(line, r.end);
+    a.push(' ');
+    b.push(' ');
+    i = end - 1;
+  }
+  const out = [a.join(''), b.join('')].filter((x, n, all) => all.indexOf(x) === n);
+  // a quote never closed: the shell refuses the line, but read it again as if there were no quotes, so the open quote
+  // hides no redirection target (`npm ci x" 2> --ignore-scripts`) and no word
+  return q && quotes ? [...out, ...shellReadings(line, false)] : out;
+}
+
 /** The npm commands of one line: [{ cmd, words (after the command) }]. Words read one by one (no regex backtracking). */
 export function npmCommands(line) {
   const out = [];
+  const seen = new Set();
   // one shell command at a time: `a && b`, `a; b`, `a | b`, `{ a; }`, `(a)`, `$(a)` are separate commands
-  // a `$(…)` value (`--before "$(date …)"`) is one word of its command, checked on its own too
+  // a `$(…)` value (`--before "$(date …)"`) is one word of its command, checked on its own too; so is a
+  // process substitution `<(…)` / `>(…)` (npm receives its path, /dev/fd/63, as a word)
   const subs = [];
-  const flat = line.replace(/\$\(([^()]*)\)/g, (_, inner) => { subs.push(inner); return 'SUBST'; });
-  for (const part of [...flat.split(/[;&|(){}]+/), ...subs]) {
-    // a shell redirection (`>/dev/null`, `2> log`, `>>x`, `<in`) and its target are the shell's, never npm's words;
-    // decided on the word as written: a quoted or escaped `'>'`, `">"`, `\>` (or a Dockerfile `RUN ["npm", ">"]`) is a
-    // plain argument npm receives, so it and the word after it stay npm's words
-    const raw = part.split(/[\s,]+/).filter(Boolean);
-    const words = [];
-    for (let k = 0; k < raw.length; k++) {
-      const r = raw[k].match(/^\d*(?:>>?|<)(.*)$/);
-      if (r) {
-        if (!r[1]) k++; // `> file`: the target is the next word
-        continue;
-      }
-      // quotes and JSON brackets off (`sh -c "npm ci"`, Dockerfile `RUN ["npm", "ci"]`)
-      const w = raw[k].replace(/^["'\[]+|["'\]]+$/g, '');
-      if (w) words.push(w);
-    }
+  const flat = line.replace(/[$<>]\(([^()]*)\)/g, (_, inner) => { subs.push(inner); return 'SUBST'; });
+  const parts = [flat, ...subs].flatMap((text) => shellReadings(text)).flatMap((text) => text.split(/[;&|(){}]+/));
+  for (const part of parts) {
+    // quotes and JSON brackets off (`sh -c "npm ci"`, Dockerfile `RUN ["npm", "ci"]`)
+    const words = part.split(/[\s,]+/).map((w) => w.replace(/^["'\[]+|["'\]]+$/g, '')).filter(Boolean);
     for (let i = 0; i < words.length; i++) {
       if (words[i] !== 'npm') continue;
       let j = i + 1;
@@ -57,7 +137,9 @@ export function npmCommands(line) {
         j += !words[j].includes('=') && next !== undefined && !next.startsWith('-') && !INSTALLS.has(next) && next !== 'rebuild' && next !== 'rb' ? 2 : 1;
       }
       if (j >= words.length) continue;
-      out.push({ cmd: words[j], words: [...opts, ...words.slice(j + 1)] });
+      const found = { cmd: words[j], words: [...opts, ...words.slice(j + 1)] };
+      const key = JSON.stringify(found);
+      if (!seen.has(key)) { seen.add(key); out.push(found); }
       break;
     }
   }
@@ -70,6 +152,7 @@ const indent = (line) => line.match(/^ */)[0].length;
 const has = (words, flag) => {
   let on = false;
   for (const w of words) {
+    if (w === '--') break; // after --, npm reads no option (P1-02d review)
     if (w === flag || w === `${flag}=true`) on = true;
     else if (w === `${flag}=false` || w === `--no-${flag.slice(2)}`) on = false;
   }
@@ -92,7 +175,7 @@ function lineProblems(where, line) {
       }
     }
   }
-  return { problems, installs };
+  return { problems: [...new Set(problems)], installs }; // the two readings of a line may say the same thing
 }
 
 /** The block of lines under the line at `start` (more indented, blank lines kept). */
