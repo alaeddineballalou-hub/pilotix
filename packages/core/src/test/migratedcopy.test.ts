@@ -1,8 +1,9 @@
 // P4-04: the tests' shared migrated copy (harness.ts › migratedCopy) is the same database as one migrated on its own.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { migrate, MIGRATIONS } from '../index';
 import { pgliteDb } from '../pglite';
@@ -121,6 +122,79 @@ test('a test process whose database came from the copy still ends by itself (no 
     const r = spawnSync(process.execPath, ['-e', code], { timeout: 60_000, encoding: 'utf8' });
     assert.equal(r.error, undefined, `the process did not end: ${r.error}`);
     assert.equal(r.status, 0, r.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** console.warn lines printed while fn runs. */
+async function warnings<T>(fn: () => Promise<T>): Promise<{ value: T; lines: string[] }> {
+  const lines: string[] = [];
+  const spy = mock.method(console, 'warn', (...a: unknown[]) => void lines.push(a.join(' ')));
+  try {
+    return { value: await fn(), lines };
+  } finally {
+    spy.mock.restore();
+  }
+}
+
+test('P4-04b: a damaged copy file is found by its SHA-256, deleted and made again (with a warning)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pilotix-copy-damaged-'));
+  try {
+    const made = await migratedCopy(dir);
+    assert.ok(made);
+    const file = join(dir, `${migratedCopyName()}.tar`);
+    const raw = readFileSync(file);
+    assert.equal(raw.length, made.length + 32, 'the file is the copy plus its SHA-256');
+    raw[Math.floor(raw.length / 2)] ^= 0xff; // one byte changed in the middle
+    writeFileSync(file, raw);
+    const { value: again, lines } = await warnings(() => migratedCopy(dir));
+    assert.ok(again, 'made again');
+    assert.ok(lines.some((l) => l.includes('damaged')), lines.join('\n'));
+    assert.deepEqual(await migratedCopy(dir), again, 'the new file is whole and read back');
+    writeFileSync(file, Buffer.alloc(10)); // cut short
+    assert.ok(await migratedCopy(dir), 'a cut file is made again too');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('P4-04b: a copy that does not load gives a fresh migrate (with a warning), never a broken setup', async () => {
+  const { value, lines } = await warnings(() => migratedDb(new Uint8Array(gzipSync(Buffer.alloc(8192, 7))))); // whole, but not a database
+  const { pg, db } = value;
+  assert.equal((await db.query<{ n: number }>('SELECT count(*)::int AS n FROM schema_migrations'))[0].n, MIGRATIONS.length);
+  assert.ok(lines.some((l) => l.includes('did not load')), lines.join('\n'));
+  await pg.close();
+});
+
+test('P4-04b: a copy that cannot be made says so and the setup goes on without it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pilotix-copy-nodir-'));
+  try {
+    const notADir = join(dir, 'file');
+    writeFileSync(notADir, 'x'); // the copy's folder is a file: it cannot be written
+    const { value, lines } = await warnings(() => migratedCopy(notADir));
+    assert.equal(value, null);
+    assert.ok(lines.some((l) => l.includes('could not be made')), lines.join('\n'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('P4-04b: making a copy deletes copies older than a day and parts older than an hour, nothing newer', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pilotix-copy-clean-'));
+  try {
+    const at = (name: string, hoursAgo: number) => {
+      writeFileSync(join(dir, name), 'x');
+      const t = (Date.now() - hoursAgo * 3_600_000) / 1000;
+      utimesSync(join(dir, name), t, t);
+    };
+    at('old.tar', 30); // yesterday's copy (another name): deleted
+    at('recent.tar', 2); // another version's copy of today (a second worktree): kept
+    at('old.tar.1.part', 2); // left by a test process that was stopped: deleted
+    at('recent.tar.2.part', 0.1); // being written right now: kept
+    at('notes.txt', 100); // not a copy: kept
+    assert.ok(await migratedCopy(dir));
+    assert.deepEqual(readdirSync(dir).sort(), [`${migratedCopyName()}.tar`, 'notes.txt', 'recent.tar', 'recent.tar.2.part'].sort());
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
