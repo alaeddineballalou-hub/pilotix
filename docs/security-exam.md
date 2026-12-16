@@ -24,7 +24,7 @@ The 27 points of the checklist video as automatic checks, a plain system with no
   an order sent with a forged price, unit price, total, subtotal, delivery fee, discount, stop-desk flag and « confirm »
   is saved exactly as the honest order (server unit price, grid fee, no discount, not confirmed); a forged price on each
   line keeps each colour's server price; an abandoned form (lead) keeps the server price too.
-- **The night exam** reads it from Pilotix CI's « Core rules » job (`EXAM_SCOREBOARD['server-prices']`), never repeated.
+- **The night exam** reads it from Pilotix CI's « Core rules » job (`EXAM_SCOREBOARD['server-prices']`), never repeated. Since P4-04c « Core rules » is the job that gathers the core test shares (`core-share`, 5 runners): green only when every share is green.
 
 ## P1-03a — no key in the code
 

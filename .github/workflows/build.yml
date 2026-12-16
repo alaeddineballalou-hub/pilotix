@@ -35,11 +35,21 @@ jobs:
             caddy:2-alpine caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
           BASE=http://localhost:8080 MAPS_BASE=http://localhost:8079 CADDY_CONTAINER=caddytest node scripts/caddy-test.mjs ||{ docker logs caddytest 2>&1 | tail -40; exit 1; }
 
-  core:
-    name: Core rules (tests on PostgreSQL in-process)
+  # the core tests in SHARES parts, each on its own runner at the same time (ledger P4-04c): one runner took 35 min.
+  # scripts/core-shares.mjs gives every test file to exactly one share (the measured seconds in scripts/core-shares.json
+  # keep the shares even); scripts/core-shares-test.mjs fails when a file is left out or run twice, or when this matrix
+  # does not list every share. The job « Core rules » below is green only when every share is green.
+  core-share:
+    name: Core rules — share ${{ matrix.share }} of 5
     runs-on: ubuntu-latest
-    # about 30-40 minutes; a test process that never ends stops here, not after GitHub's 6 hours (3 Dec 2026)
-    timeout-minutes: 75
+    # a test process that never ends stops here, not after GitHub's 6 hours (3 Dec 2026)
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4, 5]
+    env:
+      SHARES: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,21 +62,45 @@ jobs:
       # every installed package carries the npm registry's signature (a copy changed on the way or on a mirror fails here)
       # (ledger P1-02c)
       - name: Registry signatures of the installed packages
+        if: matrix.share == 1
         run: npm audit signatures
       # the order journey on its own first (create by hand → confirm, the saved rows checked in the database): a change
       # that breaks it fails this step by name; deploy.yml needs this run green (packages/core/src/test/orderjourney.test.ts)
       - name: Order journey (create + confirm, saved state checked in the database)
+        if: matrix.share == 1
         run: npm run test:journey
+      - name: Build the core tests
+        run: npm run build -w @pilotix/shared && npm run build -w @pilotix/core
+      - name: Every core test file in exactly one share (scripts/core-shares-test.mjs)
+        run: node scripts/core-shares-test.mjs
       # a failing test shows as one annotation on the run (its name and the assertion), readable without the raw log
-      - run: |
+      - name: Core tests of this share
+        run: |
           set -o pipefail
-          npm test 2>&1 | tee test.log || { msg=$(grep -E "not ok|✖|Error|expected|actual|^\s+[-+] " test.log | head -60 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g'); echo "::error title=Failing tests::$msg"; exit 1; }
+          files=$(node scripts/core-shares.mjs "${{ matrix.share }}" "$SHARES") || exit 1
+          test -n "$files" || { echo "::error title=Core share ${{ matrix.share }}::no test file in this share"; exit 1; }
+          echo "$(echo "$files" | wc -l) test files in share ${{ matrix.share }} of $SHARES"
+          node --test $files 2>&1 | tee test.log || { msg=$(grep -E "not ok|✖|Error|expected|actual|^\s+[-+] " test.log | head -60 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g'); echo "::error title=Failing tests (share ${{ matrix.share }})::$msg"; exit 1; }
       # lint (ledger P3-05): three rules, all warnings for now, so this step fails only when the lint itself cannot run
       # (a broken eslint.config.mjs, a parse error); the count of warnings is the last line of its output
       - name: Lint (warnings only)
+        if: matrix.share == 1
         run: |
           set -o pipefail
           npm run lint 2>&1 | tail -n 3
+
+  # the name the security exam's scoreboard reads (EXAM_SCOREBOARD in packages/shared/src/security-exam.ts): green only
+  # when every share above is green; a share failed, cancelled or skipped turns it red
+  core:
+    name: Core rules (tests on PostgreSQL in-process)
+    needs: core-share
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every share of the core tests green
+        run: |
+          echo "core test shares: ${{ needs.core-share.result }}"
+          test "${{ needs.core-share.result }}" = success
 
   server:
     name: Server (PostgreSQL 16 + end-to-end test)
