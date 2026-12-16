@@ -585,3 +585,25 @@ The next run applies it.
 - Options: A) you run the three lines above, then answer « done » (recommended)  B) keep Node 26 on the PC; CI stays
   the check on Node 22
 - Answer:
+
+### D41 — Cheaper model for Dellal (R-13): real conversations and an Amazon account are yours to give
+- Status: open
+- Holds: R-13
+- Why it needs you: the measure needs 200 real past Dellal conversations (customer data: the autopilot works only on
+  made-up data, AGENTS.md §3.1) and an Amazon Bedrock account to reach Ergo (a new outside service, paid by you:
+  AGENTS.md §3.9; the autopilot never creates an account). The 40 answers « read blind » are yours too.
+- What was found (16 Dec 2026): Dellal answers with `claude-sonnet-5-5` and can already be set per shop to
+  `claude-haiku-5-5` or `claude-opus-5-5` (`dellal.ts › DELLAL_MODELS`); photos are read by `claude-haiku-5-5`
+  (`dellalphotos.ts`). Ergo would be a fourth, outside company, text only.
+- In simple words: to know whether a cheaper AI can sell as well as Dellal does today, we must replay real past chats
+  through both and compare. Those chats belong to your customers, and Ergo is sold by Amazon on an account you would
+  open and pay. With A, the autopilot builds the measuring tool now on made-up chats (names, phones and addresses
+  replaced, scoring rules, cost and time, `docs/dellal-models.md`), nothing sent anywhere; then, when you have opened
+  the Amazon Bedrock access, you open your own Claude chat on the PC and say « run R-13 »: it takes 200 chats, makes up
+  every name, phone and address before anything leaves Pilotix, runs both, and gives you the 40 answers to read
+  without knowing which AI wrote them. Nothing changes for merchants; any change of model is another question later.
+  With B, nothing is built: Dellal stays on today's model, and Haiku (already a choice per shop) stays the cheaper one.
+  With C, the same as A but compared with Haiku instead of Ergo: no Amazon account, no new company.
+- Options: A) build the tool now on made-up chats; you open Bedrock and run the real measure in your own chat
+  (recommended)  B) drop R-13 for now  C) as A, but measure Haiku (already in Pilotix) instead of Ergo
+- Answer:
