@@ -55,6 +55,13 @@ ok(check({ ...good(), workflows: { [B]: wf(CO + INSTALL + SIG).replace(/\n/g, '\
   ok(has(p, 'scripts/s.sh:1', 'with no package name'), 'a bare npm rebuild (every script) stopped', p);
 }
 {
+  // scripts/rollback-rehearsal.sh (15 Dec 2026): `>/dev/null` was read as a package name and turned Pilotix CI red
+  const p = run((f) => { f.others['scripts/s.sh'] = 'npm ci --ignore-scripts >/dev/null && npm rebuild esbuild msgpackr-extract >/dev/null; npm rb esbuild 2> log.txt\n'; });
+  ok(p.length === 0, 'a shell redirection after the names is not a package name', p);
+  const q = run((f) => { f.others['scripts/s.sh'] = 'npm rebuild >/dev/null\nnpm rebuild > log.txt\n'; });
+  ok(has(q, 'scripts/s.sh:1', 'with no package name') && has(q, 'scripts/s.sh:2', 'with no package name'), 'a bare npm rebuild is still stopped behind a redirection', q);
+}
+{
   const p = run((f) => { f.others['scripts/s.sh'] = 'npm rebuild esbuild left-pad\n'; });
   ok(has(p, 'left-pad', 'INSTALL_SCRIPTS_ALLOWED') && !has(p, 'rebuild esbuild —'), 'a rebuild outside the allowed list stopped', p);
 }

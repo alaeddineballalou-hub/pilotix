@@ -33,7 +33,14 @@ export function npmCommands(line) {
   const flat = line.replace(/\$\(([^()]*)\)/g, (_, inner) => { subs.push(inner); return 'SUBST'; });
   for (const part of [...flat.split(/[;&|(){}]+/), ...subs]) {
     // quotes and JSON brackets off (`sh -c "npm ci"`, Dockerfile `RUN ["npm", "ci"]`)
-    const words = part.split(/[\s,]+/).map((w) => w.replace(/^["'\[]+|["'\]]+$/g, '')).filter(Boolean);
+    const all = part.split(/[\s,]+/).map((w) => w.replace(/^["'\[]+|["'\]]+$/g, '')).filter(Boolean);
+    // a shell redirection (`>/dev/null`, `2> log`, `>>x`, `<in`) and its target are the shell's, never npm's words
+    const words = [];
+    for (let k = 0; k < all.length; k++) {
+      const r = all[k].match(/^\d*(?:>>?|<)(.*)$/);
+      if (!r) words.push(all[k]);
+      else if (!r[1]) k++; // `> file`: the target is the next word
+    }
     for (let i = 0; i < words.length; i++) {
       if (words[i] !== 'npm') continue;
       let j = i + 1;
