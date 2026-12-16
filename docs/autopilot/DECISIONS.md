@@ -471,7 +471,7 @@ The next run applies it.
 - Answer: A — phone: 30 days that start again at each use, logged out after 7 days unused; only a real phone-app login gets it. 15 Dec 2026 08:43 (the owner on the Development Pilotix page)
 
 ### D35 — Install Node 22 on this PC for the autopilot (P3-04b)
-- Status: open
+- Status: closed
 - Holds: P3-04b
 - Why it needs you: installing a program on your PC is your choice; the autopilot never downloads or installs programs by itself.
 - What was found (15 Dec 2026): Pilotix now says Node 22 in one place (`.nvmrc`), and CI and the server use Node 22.
@@ -485,7 +485,7 @@ The next run applies it.
 - Answer: A — install Node 22 on the PC with nvm-windows and switch to it. 16 Dec 2026 14:03 (the owner on the Development Pilotix page)
 
 ### D36 — Zod 4 upgrade (P1-06b2): two more lines of the safety-net test must write their key type
-- Status: open
+- Status: closed
 - Holds: P1-06b2
 - Why it needs you: your D33 answer says every line other than three stays word for word; two more lines cannot,
   for the build only.
@@ -506,7 +506,7 @@ The next run applies it.
 - Answer: A — the two lines write the key type `z.string()` (same inputs, same answers). 16 Dec 2026 14:03 (the owner on the Development Pilotix page)
 
 ### D37 — How the server knows it is really the phone app (P1-07c2)
-- Status: open
+- Status: closed
 - Holds: P1-07c2
 - Why it needs you: a real proof is a change in the phone app (`mobile/`), published to every phone; only you can say
   yes to that, and option A needs a Google Play Console setting on your account.
