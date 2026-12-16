@@ -482,7 +482,7 @@ The next run applies it.
   nothing changes: the PC keeps 26, and CI (Node 22) stays the real check before anything goes live.
 - Options: A) install Node 22 on the PC with nvm-windows and switch to it (recommended)  B) keep Node 26 on the PC;
   CI stays the check on Node 22
-- Answer:
+- Answer: A — install Node 22 on the PC with nvm-windows and switch to it. 16 Dec 2026 14:03 (the owner on the Development Pilotix page)
 
 ### D36 — Zod 4 upgrade (P1-06b2): two more lines of the safety-net test must write their key type
 - Status: open
