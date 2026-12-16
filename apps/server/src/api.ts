@@ -38,6 +38,7 @@ import { overLanding, overLandingPhone, overUser, TOO_MANY_ACTIONS } from './rat
 import { mailConfigured, sendMail } from './mail';
 import { PlatformController, PlatformGuard } from './platform';
 import { PUBLIC, Public } from './public';
+import { newNonce, phoneLogin } from './integrity';
 import { limitMail, resetMail } from './resetMail';
 import { answerForgot, type PasswordChangeBy, passwordChangedNotice } from './passwordMails';
 import { promises as dns } from 'node:dns';
@@ -538,8 +539,9 @@ class ApiController {
 
   /** A shop token: the person's account in that shop, its token version, its shop, and its own id (« Se déconnecter »). */
   private async signShop(ref: ShopRef, id: number) {
-    // the phone app: a session that lives 7 days and moves on at each use (P1-07c, core appsession.ts, AuthGuard)
-    const phone = core.isAppUserAgent(this.httpRequest.headers['user-agent']);
+    // the phone app: a session that lives 7 days and moves on at each use (P1-07c, core appsession.ts, AuthGuard); told
+    // by its user agent, and with PLAY_INTEGRITY_MODE=required by the app's Play Integrity proof too (P1-07c2a, integrity.ts)
+    const phone = await phoneLogin(this.httpRequest.headers, this.core);
     const claims = { sub: id, tv: await tokenVersion(ref.db, id), shop: ref.shop.id, jti: randomUUID() };
     return this.jwt.signAsync(phone ? { ...claims, app: 1 } : claims, phone ? { expiresIn: core.APP_EXPIRES } : {});
   }
@@ -759,6 +761,13 @@ class ApiController {
       throw e;
     }
     return this.proceed(done, b.data.shop);
+  }
+
+  /** A one-time number for the phone app's Play Integrity proof of its next login (P1-07c2a, core appintegrity.ts). */
+  @Public()
+  @Post('auth/app-nonce')
+  appNonce() {
+    return { nonce: newNonce() };
   }
 
   @Public()

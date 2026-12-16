@@ -21,6 +21,8 @@ const PROBES: { plugin: string; method: string; methods: string[] }[] = [
   { plugin: 'CallRec', method: 'facts', methods: ['facts', 'ask', 'openSettings', 'check'] },
   // the app's own errors for the Doctor (lib/appErrors; the apps made from 12 Dec 2026, build 57)
   { plugin: 'AppErrors', method: 'list', methods: ['keep', 'list', 'clear'] },
+  // the app's Google Play Integrity proof at a login (lib/appProof; P1-07c2a, the app's part P1-07c2b)
+  { plugin: 'PlayIntegrity', method: 'ready', methods: ['ready', 'proof'] },
 ];
 /** Call recording, step 2: the apps that also send the recordings (count, then pending and read). */
 const CALLREC_SEND = ['count', 'pending', 'read'];

@@ -1,4 +1,4 @@
-import { DB_POOLS } from '@pilotix/core';
+import { DB_POOLS, integrityMode } from '@pilotix/core';
 import { resolve } from 'path';
 const prod = process.env.NODE_ENV === 'production';
 
@@ -122,6 +122,20 @@ export const config = {
     if (b64) return Buffer.from(b64, 'base64').toString('utf8').trim();
     return (process.env.FIREBASE_SERVICE_ACCOUNT || '').trim();
   })(),
+  /**
+   * The phone app's proof (P1-07c2a, D37 A, core appintegrity.ts): PLAY_INTEGRITY_MODE off (default: the user agent
+   * alone, as before), watch (proof checked and logged, the user agent still decides) or required (the phone session
+   * only with a good proof). Google reads the proof with the Firebase service account above (it needs the Play
+   * Integrity permission in the Play Console). PLAY_INTEGRITY_CERTS: the app's signing certificates (SHA-256, base64url,
+   * comma-separated) the proof must name; empty: any certificate the Play Store recognizes.
+   */
+  playIntegrity: {
+    mode: integrityMode(process.env.PLAY_INTEGRITY_MODE),
+    certs: (process.env.PLAY_INTEGRITY_CERTS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  },
   /**
    * E-mails ("mot de passe oublié"). Any SMTP server: Gmail (smtp.gmail.com, 465, an app password), Microsoft 365
    * (smtp.office365.com, 587), Brevo (smtp-relay.brevo.com, 587)… MAIL_FROM: "Pilotix <contact@your-shop.dz>".

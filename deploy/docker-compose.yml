@@ -84,6 +84,10 @@ services:
       # the Pilotix Android app's notifications (Firebase): put here by the Deploy button from the GitHub secret
       # FIREBASE_SERVICE_ACCOUNT (deploy/update.sh › secrets); empty: no notifications to the app's phones
       FIREBASE_SERVICE_ACCOUNT_B64: ${FIREBASE_SERVICE_ACCOUNT_B64:-}
+      # the phone app's Google Play Integrity proof at login (P1-07c2a, core appintegrity.ts): off (default: the user agent
+      # alone, as before) / watch / required; PLAY_INTEGRITY_CERTS: the app's signing certificates the proof must name
+      PLAY_INTEGRITY_MODE: ${PLAY_INTEGRITY_MODE:-}
+      PLAY_INTEGRITY_CERTS: ${PLAY_INTEGRITY_CERTS:-}
       MEDIA_DIR: /data/media
       # AI Spy reads a competitor's page as a browser shows it, when the page's own text has no price
       # (packages/core/src/spy-browser.ts): it asks the spy reader below through a socket file (spysock, read only here).

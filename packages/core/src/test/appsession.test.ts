@@ -66,7 +66,7 @@ test('appsession: « Se déconnecter » refuses a phone session id as long as an
 
 test('appsession: the server and the page use the rule (signShop, AuthGuard on both paths, logout, CORS, backend.ts)', () => {
   const api = read('apps/server/src/api.ts');
-  assert.match(api, /const phone = core\.isAppUserAgent\(this\.httpRequest\.headers\['user-agent'\]\);/);
+  assert.match(api, /const phone = await phoneLogin\(this\.httpRequest\.headers, this\.core\);/);
   assert.match(api, /this\.jwt\.signAsync\(phone \? \{ \.\.\.claims, app: 1 \} : claims, phone \? \{ expiresIn: core\.APP_EXPIRES \} : \{\}\)/);
   assert.doesNotMatch(api, /expiresIn: '30d'/, 'no shop token lives 30 days any more');
   const guard = api.slice(api.indexOf('export class AuthGuard'), api.indexOf('\n}\n', api.indexOf('export class AuthGuard')));

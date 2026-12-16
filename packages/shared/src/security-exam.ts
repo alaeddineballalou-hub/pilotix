@@ -476,6 +476,7 @@ export const EXAM_DOORS: Record<string, { guard: DoorGuard; paths?: readonly str
   'GET /api/domain/r/:code': { guard: 'token' },
   'POST /api/domain/r/:code': { guard: 'token' },
   'GET /api/health': { guard: 'page' },
+  'POST /api/auth/app-nonce': { guard: 'page' },
   'POST /api/auth/phone': { guard: 'login' },
   'POST /api/auth/login': { guard: 'login' },
   'POST /api/auth/social': { guard: 'login' },

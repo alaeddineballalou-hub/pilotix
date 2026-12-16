@@ -1,6 +1,7 @@
 import { noteCall, noteNetFail, noteNetOk, type ClientReport } from './watch';
 import type { BoutiqueAllOut, REGISTRY } from '@pilotix/core';
 import { withRobotCheck } from './robot';
+import { appProofHeader } from './appProof';
 import type { Session, AppInfo } from '@pilotix/shared';
 import { TRAP_WEB_KEY, TRAP_WEB_PATH } from '@pilotix/shared';
 import type { z } from 'zod';
@@ -277,11 +278,13 @@ class RemoteBackend implements Backend {
     if (!base) throw new ApiError(0, 'Adresse du serveur manquante');
     // the token this request carries: an answer to an older one (a store just left or deleted) does not log out
     const sent = this.token;
+    // inside the phone app, a login carries the app's Play Integrity proof (P1-07c2a, lib/appProof)
+    const proof = await appProofHeader(path, () => fetch(`${base}/api/auth/app-nonce`, { method: 'POST' }).then((r) => r.json()));
     let res: Response;
     try {
       res = await fetch(`${base}/api${path}`, {
         method: body === undefined ? 'GET' : 'POST',
-        headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}), ...extra },
+        headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}), ...proof, ...extra },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
