@@ -968,6 +968,18 @@
   "D34": {
    "hash": "a0a66ebb39b0",
    "words": "How long the phone app stays logged in (P1-07c). You chose A: 30 days that start again at each use, logged out after 7 days unused; only the real phone app gets it."
+  },
+  "D35": {
+   "hash": "c7667ddc1358",
+   "words": "Node 22 on your PC for the autopilot (P3-04b). You chose A: you install Node 22 next to 26 with nvm-windows and switch to it, so the PC tests what goes live."
+  },
+  "D36": {
+   "hash": "219724d65972",
+   "words": "Two more lines of the Zod 4 safety test (P1-06b2). You chose A: they write the one word the tool used to add by itself; every input and expected answer stays the same."
+  },
+  "D37": {
+   "hash": "04baee27c642",
+   "words": "How the server knows it is really the phone app (P1-07c2). You chose A: Google Play Integrity; Google checks it is our app on a real phone (needs a Play Console setting and a new app version)."
   }
  }
 }
