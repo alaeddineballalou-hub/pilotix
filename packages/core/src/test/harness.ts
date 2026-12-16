@@ -57,15 +57,21 @@ function readCopy(file: string): Uint8Array<ArrayBuffer> | null {
 
 /** Deletes the copies older than a day (a new day always has a new name) and half-written parts older than an hour. */
 function cleanOldCopies(dir: string, keep: string, now = Date.now()) {
+  let names: string[];
   try {
-    for (const name of readdirSync(dir)) {
-      if (name === keep) continue;
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (name === keep) continue;
+    try {
       const path = join(dir, name);
       const age = now - statSync(path).mtimeMs;
       if ((name.endsWith('.tar') && age > 86_400_000) || (name.endsWith('.part') && age > 3_600_000)) rmSync(path, { force: true });
+    } catch {
+      /* another test file cleans at the same time, or a file is in use: left for the next run */
     }
-  } catch {
-    /* another test file cleans at the same time, or a file is in use: left for the next run */
   }
 }
 
@@ -109,10 +115,13 @@ export async function migratedCopy(dir = join(tmpdir(), 'pilotix-core-tests')): 
  */
 export const STAMPED = ['public.schema_migrations.applied_at', 'public.settings.updated_at'];
 
+/** Copies that did not load in this process: the next setups migrate on their own instead of trying again. */
+const unloadable = new WeakSet<Uint8Array>();
+
 /** A migrated, empty database: from the copy when there is one (then re-stamped), otherwise migrated on its own. */
 export async function migratedDb(copy: Uint8Array<ArrayBuffer> | null) {
   const { PGlite } = await import('@electric-sql/pglite');
-  if (copy) {
+  if (copy && !unloadable.has(copy)) {
     let loaded: InstanceType<typeof PGlite> | undefined;
     try {
       const pg = (loaded = new PGlite({ loadDataDir: new Blob([copy]) }));
@@ -125,6 +134,7 @@ export async function migratedDb(copy: Uint8Array<ArrayBuffer> | null) {
       await db.query('UPDATE settings SET updated_at = now()');
       return { pg, db };
     } catch (e) {
+      unloadable.add(copy);
       warnOnce('load', `the tests' migrated copy did not load (${why(e)}): this setup migrates on its own`);
       await loaded?.close().catch(() => undefined);
     }
