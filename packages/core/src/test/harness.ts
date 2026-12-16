@@ -1,16 +1,91 @@
 // Shared test setup: a fresh PostgreSQL (PGlite) with the demo shop, and a context per demo user.
-import { Ctx, Db, getSetting, HD_MIN_WIDTH, login, migrate, seedDemo, setSetting } from '../index';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Ctx, Db, getSetting, HD_MIN_WIDTH, login, migrate, MIGRATIONS, seedDemo, setSetting, TENANTIZE_SQL } from '../index';
 import { META_TOKEN_KEY, setRaw } from '../modules/admin';
 import { pgliteDb } from '../pglite';
 import { DEMO_PASSWORD } from '@pilotix/shared';
 
-export async function setup(orders = 400, expanded = false) {
+/**
+ * The migrated, still empty database, made once and reused (ledger P4-04: every setup ran all the database steps
+ * again, ~2.5 s each, ~230 times a run). Only the steps are shared, never the demo data: `seedDemo` still runs fresh in
+ * each setup, and `migrate` still runs after loading (it finds every step done and redoes only the shared-tables
+ * part, as on a server restart). The copy is named by everything that shapes it — the steps' SQL, the shared-tables
+ * SQL, the PGlite version — and by the UTC day, so a changed step or a new day makes a new copy. It is kept in the
+ * system's temp folder, written whole then renamed, so parallel test files never read a half-written one.
+ * `PILOTIX_TEST_FRESH_DB=1` turns it off: every setup migrates on its own, as before.
+ */
+/** Changes when the way the copy is made changes (then old copies are never read). */
+const COPY_FORMAT = 2;
+export function migratedCopyName(day = new Date().toISOString().slice(0, 10)): string {
+  const main = require.resolve('@electric-sql/pglite'); // its package.json is not exported: read beside it
+  const home = main.replace(/([\\/]@electric-sql[\\/]pglite)[\\/].*$/, '$1');
+  const pgliteVersion = (JSON.parse(readFileSync(join(home, 'package.json'), 'utf8')) as { version: string }).version;
+  return createHash('sha256').update(JSON.stringify([COPY_FORMAT, MIGRATIONS, TENANTIZE_SQL, pgliteVersion, day])).digest('hex').slice(0, 32);
+}
+
+/** Makes (or reads) the migrated copy; null when it cannot, and the setup then migrates on its own. */
+export async function migratedCopy(dir = join(tmpdir(), 'pilotix-core-tests')): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (process.env.PILOTIX_TEST_FRESH_DB === '1') return null;
+  const file = join(dir, `${migratedCopyName()}.tar`);
+  try {
+    return new Uint8Array(readFileSync(file));
+  } catch {
+    /* not made yet: made below */
+  }
+  try {
+    const { PGlite } = await import('@electric-sql/pglite');
+    const pg = new PGlite();
+    await migrate(pgliteDb(pg as any), async (sql) => {
+      await pg.exec(sql);
+    });
+    // a database loaded from a copy re-arms Postgres' « startup progress » log timer forever, so the test process never
+    // ends: the copy starts with it off (a log setting only), and migratedDb takes it out of the saved settings again
+    await pg.exec('ALTER SYSTEM SET log_startup_progress_interval = 0');
+    const bytes = new Uint8Array(await (await pg.dumpDataDir('none')).arrayBuffer());
+    await pg.close();
+    mkdirSync(dir, { recursive: true });
+    const part = `${file}.${process.pid}.part`;
+    writeFileSync(part, bytes);
+    try {
+      renameSync(part, file);
+    } catch {
+      rmSync(part, { force: true }); // another test file wrote the same copy first
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The only rows the steps write with the time they ran; a database from the copy gets « now » there, as a fresh
+ * migrate would. `migratedcopy.test.ts` fails when a step adds another one (then add it here).
+ */
+export const STAMPED = ['public.schema_migrations.applied_at', 'public.settings.updated_at'];
+
+/** A migrated, empty database: from the copy when there is one (then re-stamped), otherwise migrated on its own. */
+export async function migratedDb(copy: Uint8Array<ArrayBuffer> | null) {
   const { PGlite } = await import('@electric-sql/pglite');
-  const pg = new PGlite();
+  const pg = copy ? new PGlite({ loadDataDir: new Blob([copy]) }) : new PGlite();
   const db: Db = pgliteDb(pg as any);
   await migrate(db, async (sql) => {
     await pg.exec(sql);
   });
+  if (copy) {
+    await pg.exec('ALTER SYSTEM RESET log_startup_progress_interval');
+    await db.query('UPDATE schema_migrations SET applied_at = now()');
+    await db.query('UPDATE settings SET updated_at = now()');
+  }
+  return { pg, db };
+}
+
+let migrated: Promise<Uint8Array<ArrayBuffer> | null> | undefined;
+
+export async function setup(orders = 400, expanded = false) {
+  const { pg, db } = await migratedDb(await (migrated ??= migratedCopy()));
   await seedDemo(db, { orders, expanded });
   const events: unknown[] = [];
   /** Context for a demo account by email (e.g. 'samira@demo.pilotix.dz'). */
