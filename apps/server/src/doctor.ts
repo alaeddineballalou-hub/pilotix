@@ -9,11 +9,11 @@
 // What it keeps lives in memory and is written to Redis every minute and when the server stops (keepDoctor below), so
 // an update or a restart keeps the last 24 h of errors and the jobs' last runs (ledger S-15a).
 import { ConsoleLogger } from '@nestjs/common';
-import { browserSampleOk, DoctorAction, DoctorError, DoctorErrorGroup, DoctorErrorSample, STEP_LEN, STEPS_MAX, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
+import { billDoctorItem, browserSampleOk, DoctorAction, DoctorError, DoctorErrorGroup, DoctorErrorSample, STEP_LEN, STEPS_MAX, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
 import IORedis from 'ioredis';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import { maskPersonal } from '@pilotix/core';
+import { maskPersonal, readBill } from '@pilotix/core';
 import { config } from './config';
 import type { CoreService } from './core.service';
 import { turnstileStatus } from './turnstile';
@@ -925,6 +925,7 @@ export const DISMISSABLE: Record<string, DoctorAction[]> = {
   dbSlow: ['solve'],
   dbPoolFull: ['solve'],
   silentShops: ['solve', 'ignore'],
+  bill: ['solve', 'ignore'],
   config: ['ignore'],
   redisOff: ['ignore'],
   // the bug detector (watchers.ts)
@@ -1040,6 +1041,12 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
   items.push(trapItem(await readTrapRows(core.t, now).catch(() => null), undefined, now));
   // P1-03f: the security exam's score (« N of 27 known checks passed — not a guarantee »), red only for 2 nights in a row
   items.push(await examItem(undefined, now));
+  // R-12: « La facture du mois » — red when a line passes its limit (an alert through P0-07), yellow when one doubled
+  try {
+    items.push(billDoctorItem(await readBill(core.t, now)));
+  } catch (e) {
+    doctorState.record('warn', 'Doctor', `bill: ${(e as Error).message}`);
+  }
 
   // ------------------------------------------------------------ the database
   let dbPing: number | null = null;

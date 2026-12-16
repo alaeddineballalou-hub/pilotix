@@ -1,7 +1,7 @@
 // The control room's actions (Pilotix staff only): shops, trials, payments, plans and their menus, staff, settings,
 // the journal, sign-ups and messages from stores. Same shape as the shops' actions (input checked, roles
 // checked), own registry. Pilotix never sees what is inside a store: only its numbers (accounts, livreurs, orders).
-import { ACCOUNT_LIMITS, cleanSoon, FEATURE_KEYS, normalizeAccountPhone, passwordProblem, PLATFORM_SETTINGS_LIMITS as SL, PLATFORM_SHOP_LIMITS, PLATFORM_TOOLS_LIMITS as TL } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, BILL_CURRENCIES, BILL_LINES, BILL_MAX_CENTS, cleanSoon, FEATURE_KEYS, normalizeAccountPhone, passwordProblem, PLATFORM_SETTINGS_LIMITS as SL, PLATFORM_SHOP_LIMITS, PLATFORM_TOOLS_LIMITS as TL } from '@pilotix/shared';
 import bcrypt from 'bcryptjs';
 import { z, ZodTypeAny } from 'zod';
 import { Db, isoOrNull, num, numOrNull } from '../db';
@@ -60,6 +60,7 @@ import { pilotixLessons } from '../modules/pilotexamdata';
 import { GOOGLE_KEY_RE, OPENAI_KEY_RE, openaiState, pilotConfig, pilotToday, saveOpenaiKey, savePilotConfig, saveVoiceConfig, voiceConfig, voiceToday, VOICE_MODEL } from './pilotai';
 import { saveStore, storeStatus, testStore } from '../photostore';
 import { AI_FEATURES, aiBill, aiLabOfMonth, aiProviderSpend, aiUsageOfMonth, aiUsageSince, monthOf, saveAiBill } from './aiusage';
+import { readBill, setBillCost, setBillLimit } from './bill';
 import { pilotTry, TestPhoto } from '../modules/dellal';
 import { addCoachLahja, decideLahja, decideManyLahja, LAHJA_NO_CHANGE, lahjaAccepted, lahjaErr, lahjaState, lahjaWaiting, LahjaWord } from '../modules/lahja';
 import { copyVocab, forgetVocab, importVocab, learnVocab, readCentimes, removeVocab, saveVocab, vocabBlock, vocabChanges, vocabCounts, vocabFor, vocabList, VOCAB } from '../modules/vocab';
@@ -2006,6 +2007,36 @@ export const PLATFORM_REGISTRY = {
     await audit(ctx, 'ai.rate', null, { rate: r.rate });
     return r;
   }),
+
+  // ---------------------------------------------------------------- « La facture du mois » (R-12, bill.ts)
+  /** What Pilotix costs this month (or another): the AI lines read, the others typed, the limits, the active shops. */
+  'p.bill.get': pproc(MANAGERS, z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional() }), async (ctx, i) => readBill(ctx.t, ctx.now(), i.month)),
+  /** « Enregistrer » one line typed by hand for a month (null = remove it). */
+  'p.bill.setCost': pproc(
+    MANAGERS,
+    z.object({
+      month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+      line: z.enum(BILL_LINES),
+      currency: z.enum(BILL_CURRENCIES),
+      cents: z.number().int().min(0).max(BILL_MAX_CENTS).nullable(),
+      note: z.string().trim().max(200).optional(),
+    }),
+    async (ctx, i) => {
+      await setBillCost(ctx.t, { ...i, by: ctx.staff.name ?? String(ctx.staff.id) });
+      await audit(ctx, 'bill.cost', null, { month: i.month, line: i.line, currency: i.currency, cents: i.cents });
+      return readBill(ctx.t, ctx.now(), i.month);
+    },
+  ),
+  /** A line's limit for one month (null = no limit). */
+  'p.bill.setLimit': pproc(
+    MANAGERS,
+    z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(), line: z.enum(BILL_LINES), currency: z.enum(BILL_CURRENCIES), cents: z.number().int().min(0).max(BILL_MAX_CENTS).nullable() }),
+    async (ctx, i) => {
+      await setBillLimit(ctx.t, { line: i.line, currency: i.currency, cents: i.cents, by: ctx.staff.name ?? String(ctx.staff.id) });
+      await audit(ctx, 'bill.limit', null, { line: i.line, currency: i.currency, cents: i.cents });
+      return readBill(ctx.t, ctx.now(), i.month);
+    },
+  ),
 
   // ---------------------------------------------------------------- Pilotix shield (P1-00, shields.ts)
   /** Boucliers: the live shields and the last ones that ended (owner and managers). */

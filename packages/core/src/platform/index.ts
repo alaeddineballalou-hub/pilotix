@@ -19,6 +19,7 @@ export * from './courierWatch';
 export * from './pilotai';
 export * from './spykey';
 export * from './aiusage';
+export * from './bill';
 export * from './credits';
 export * from './aiboard';
 export * from './sessions';

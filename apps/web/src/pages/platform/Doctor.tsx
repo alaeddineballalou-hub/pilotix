@@ -10,6 +10,7 @@ import { doctorDismiss, doctorWatch, serverDoctor, turnstileSync } from '../../l
 import { Card, copyText, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { toast } from '../../ui/toast';
 import { DoctorHero, DoctorList, fmtParams } from '../doctor/parts';
+import { BillCard } from './BillCard';
 
 export function DoctorPage({ demo, owner }: { demo?: boolean; owner?: boolean }) {
   const { t } = useTranslation();
@@ -142,6 +143,7 @@ export function DoctorPage({ demo, owner }: { demo?: boolean; owner?: boolean })
         </section>
       )}
       {r.turnstile && <Cloudflare ts={r.turnstile} demo={!!demo} owner={!!owner} />}
+      {!demo && <BillCard />}
       <div className="dr-two">
         <Card title={t('doctor.jobs.title')}>
           <table className="dr-jobs">

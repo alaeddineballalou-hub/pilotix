@@ -535,6 +535,14 @@
       "short": "Security exam",
       "okTitle": "Security exam: no report read yet",
       "info": "Security exam: no report read yet (the first comes after the first night)"
+    },
+    "bill": {
+      "title": "This month’s bill ({{month}}): {{over}} line(s) over their limit, {{doubled}} line(s) doubled",
+      "why": "The month’s bill adds up what Pilotix costs: AI read by the server (your key only), the rest typed by hand once a month. Red: a line passed its limit. Yellow: a line doubled (AI over a week, a typed line from one month to the next).",
+      "fix": "See the « This month’s bill » card lower on this page: which line, how much. Lower the spend or change the limit. « Solved » hides it while the numbers stay the same.",
+      "short": "This month’s bill",
+      "okTitle": "This month’s bill ({{month}}): {{usd}} $ and {{dzd}} DA, no line over its limit",
+      "info": "This month’s bill: nothing counted or typed yet"
     }
   },
   "gauge": {
@@ -750,5 +758,37 @@
       "unknown": "Not tested"
     },
     "to": "→"
+  },
+  "bill": {
+    "title": "This month’s bill",
+    "help": "What Pilotix costs this month. AI is read by the server (your key only: a shop with its own key pays it itself). The other lines are typed by hand once a month from your invoices. Each amount stays in its currency, never converted.",
+    "line": "Line",
+    "month": "This month",
+    "limit": "Limit / month",
+    "currency": "Currency",
+    "note": "Note",
+    "read": "read by the server",
+    "none": "not typed yet",
+    "save": "Save",
+    "saved": "Saved",
+    "remove": "Clear",
+    "week": "last 7 days {{now}} · 7 days before {{before}}",
+    "before": "last month {{n}}",
+    "total": "Total",
+    "perShop": "Per active shop ({{count}})",
+    "noShop": "no active shop",
+    "over": "over the limit",
+    "doubled": "doubled",
+    "bad": "Invalid amount (e.g. 12.50)",
+    "l": {
+      "server": "Server",
+      "ai_claude": "AI · Claude",
+      "ai_openai": "AI · OpenAI",
+      "ai_gemini": "AI · Gemini",
+      "cloudflare": "Cloudflare",
+      "backblaze": "Backblaze (backups)",
+      "sms": "SMS",
+      "email": "E-mails"
+    }
   }
 }

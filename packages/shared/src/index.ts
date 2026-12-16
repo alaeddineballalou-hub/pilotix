@@ -818,6 +818,7 @@ export * from './cm-limits';
 export * from './landing-limits';
 export * from './rate-limits';
 export * from './security-exam';
+export * from './bill';
 export * from './trap';
 export * from './ads-limits';
 export * from './ads-pilot-limits';

@@ -535,6 +535,14 @@
       "short": "Examen de sécurité",
       "okTitle": "Examen de sécurité : aucun rapport lu pour l’instant",
       "info": "Examen de sécurité : aucun rapport lu pour l’instant (le premier arrive après la première nuit)"
+    },
+    "bill": {
+      "title": "Facture du mois ({{month}}) : {{over}} ligne(s) au-dessus de leur limite, {{doubled}} ligne(s) doublée(s)",
+      "why": "La facture du mois additionne ce que Pilotix coûte : l’IA lue par le serveur (votre clé seulement), le reste tapé à la main une fois par mois. Rouge : une ligne a passé sa limite. Jaune : une ligne a doublé (l’IA sur une semaine, une ligne tapée d’un mois à l’autre).",
+      "fix": "Regardez la carte « La facture du mois » plus bas sur cette page : quelle ligne, combien. Baissez la dépense ou changez la limite. « Résolu » la cache tant que les chiffres ne changent pas.",
+      "short": "Facture du mois",
+      "okTitle": "Facture du mois ({{month}}) : {{usd}} $ et {{dzd}} DA, aucune ligne au-dessus de sa limite",
+      "info": "Facture du mois : rien de compté ni de tapé pour l’instant"
     }
   },
   "gauge": {
@@ -750,5 +758,37 @@
       "unknown": "Pas testé"
     },
     "to": "→"
+  },
+  "bill": {
+    "title": "La facture du mois",
+    "help": "Ce que Pilotix coûte ce mois-ci. L’IA est lue par le serveur (votre clé seulement : une boutique qui a sa propre clé la paie elle-même). Les autres lignes se tapent à la main, une fois par mois, depuis vos factures. Chaque montant reste dans sa monnaie, sans conversion.",
+    "line": "Ligne",
+    "month": "Ce mois",
+    "limit": "Limite / mois",
+    "currency": "Monnaie",
+    "note": "Note",
+    "read": "lu par le serveur",
+    "none": "pas encore tapé",
+    "save": "Enregistrer",
+    "saved": "Enregistré",
+    "remove": "Effacer",
+    "week": "7 derniers jours {{now}} · 7 jours avant {{before}}",
+    "before": "mois dernier {{n}}",
+    "total": "Total",
+    "perShop": "Par boutique active ({{count}})",
+    "noShop": "aucune boutique active",
+    "over": "au-dessus de la limite",
+    "doubled": "doublé",
+    "bad": "Montant invalide (ex. 12.50)",
+    "l": {
+      "server": "Serveur",
+      "ai_claude": "IA · Claude",
+      "ai_openai": "IA · OpenAI",
+      "ai_gemini": "IA · Gemini",
+      "cloudflare": "Cloudflare",
+      "backblaze": "Backblaze (sauvegardes)",
+      "sms": "SMS",
+      "email": "E-mails"
+    }
   }
 }
