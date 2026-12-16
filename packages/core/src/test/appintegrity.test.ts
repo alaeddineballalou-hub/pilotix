@@ -103,8 +103,9 @@ test('appintegrity: the server and the page use the rule (signShop, /auth/app-no
   const srv = read('apps/server/src/integrity.ts');
   assert.match(srv, /if \(mode === 'off' \|\| !ua\) return core\.phoneSessionAllowed\(mode, ua, null\);/, 'off: no call to Google');
   assert.match(srv, /core\.judgeIntegrity\(payload, config\.jwtSecret, Date\.now\(\), config\.playIntegrity\.certs\)/);
-  assert.match(srv, /if \(await book\.isRevoked\(proof\.nonceId\)\) proof = \{ ok: false, reason: 'nonce already used' \};/, 'a nonce counts once');
-  assert.match(srv, /else await book\.revoke\(proof\.nonceId,/);
+  assert.match(srv, /if \(proof\.ok\) proof = await useOnce\(proof\.nonceId, book\);/, 'a nonce counts once');
+  assert.match(srv, /if \(usedHere\.has\(id\)\) return \{ ok: false, reason: 'nonce already used' \};\n  const until = [^\n]+\n  usedHere\.set\(id, until\);/, 'marked before any wait');
+  assert.match(srv, /if \(await book\.isRevoked\(id\)\) return \{ ok: false, reason: 'nonce already used' \};\n    await book\.revoke\(id, new Date\(until\)\);\n  \} catch \{\n    return \{ ok: false, reason: 'nonce could not be kept as used' \};/, 'fails closed');
   assert.match(srv, /playintegrity\.googleapis\.com\/v1\/\$\{core\.PLAY_INTEGRITY\.packageName\}:decodeIntegrityToken/);
   assert.match(read('apps/server/src/config.ts'), /mode: integrityMode\(process\.env\.PLAY_INTEGRITY_MODE\),/);
   // the page: the proof's header on every request that logs in, only inside the app with the plugin

@@ -35,6 +35,28 @@ async function decode(token: string): Promise<core.IntegrityPayload | string> {
   }
 }
 
+/** Nonces used on this server copy, marked before any wait (two copies of one proof at once: the second is refused). */
+const usedHere = new Map<string, number>();
+
+/**
+ * Once: the same proof sent again (a copied request) is refused. Fails closed: a nonce that cannot be written down as
+ * used is not a good proof.
+ */
+async function useOnce(id: string, book: NonceBook): Promise<core.IntegrityVerdict> {
+  const now = Date.now();
+  for (const [k, until] of usedHere) if (until < now) usedHere.delete(k);
+  if (usedHere.has(id)) return { ok: false, reason: 'nonce already used' };
+  const until = now + core.PLAY_INTEGRITY.maxAgeSeconds * 2000;
+  usedHere.set(id, until);
+  try {
+    if (await book.isRevoked(id)) return { ok: false, reason: 'nonce already used' };
+    await book.revoke(id, new Date(until));
+  } catch {
+    return { ok: false, reason: 'nonce could not be kept as used' };
+  }
+  return { ok: true, nonceId: id };
+}
+
 /** Ways the server keeps a nonce used (core.service revoke / isRevoked). */
 export interface NonceBook {
   isRevoked(id: string): Promise<boolean>;
@@ -55,11 +77,7 @@ export async function phoneLogin(headers: Record<string, string | undefined>, bo
   else {
     const payload = await read(token);
     proof = typeof payload === 'string' ? { ok: false, reason: payload } : core.judgeIntegrity(payload, config.jwtSecret, Date.now(), config.playIntegrity.certs);
-    if (proof.ok) {
-      // once: the same proof sent again (a copied request) is refused
-      if (await book.isRevoked(proof.nonceId)) proof = { ok: false, reason: 'nonce already used' };
-      else await book.revoke(proof.nonceId, new Date(Date.now() + core.PLAY_INTEGRITY.maxAgeSeconds * 2000)).catch(() => undefined);
-    }
+    if (proof.ok) proof = await useOnce(proof.nonceId, book);
   }
   // the reason only: no token, no person
   if (!proof.ok) log.warn(`phone login without a good proof (${mode}): ${proof.reason}`);
