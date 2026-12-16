@@ -548,3 +548,25 @@ The next run applies it.
   in `docs/advisories.md`). With B, the upgrade waits and the hole stays as today (held to a fixed size, P1-06b1).
 - Options: A) accept these five differences; the upgrade goes ahead (recommended)  B) keep zod 3 for now: the upgrade waits
 - Answer:
+
+### D39 — Phone app Play Integrity proof (P1-07c2b): who puts the branch on `main`
+- Status: open
+- Holds: P1-07c2b
+- Why it needs you: the change touches `mobile/`, and a push to `main` that changes `mobile/` sends a new app to every
+  phone; the autopilot never pushes `mobile/` (as in D32). Ready and reviewed on branch `preview/ap-P1-07c2b`
+  (commit 75d19022e): `PlayIntegrityPlugin.java` (`ready`, `proof({ nonce })`, Google's
+  `com.google.android.play:integrity` 1.6.0; 1.7.0 came out today, too new), its test
+  `core/src/test/appintegrity-app.test.ts`. Checks: typecheck OK, build OK, core 2150 pass, 1 skipped, 0 fail (without
+  `spybrowser.test.js`), the Android app built on GitHub (« Pilotix app » run green on the branch). Reviewed by Sonnet:
+  approved round 1.
+- In simple words: the server can already check that a login really comes from the Pilotix app on a real phone (it is
+  off for now). This adds the app's half: the app asks Google for a proof and gives it to the login. Nothing changes for
+  the agents: no screen, no button. It only sends a new app to the phones, and only you decide when. After that, two
+  steps that are yours too: in the Play Console › App integrity, link the Google Cloud project of the Firebase key
+  (project number 1058405044820) and give its service account the Play Integrity permission; then the server goes to
+  `PLAY_INTEGRITY_MODE=watch` (it only writes what it sees) and `required` once the new app passes. Note: the app
+  installed from the GitHub download page is not « from the Play Store » for Google, so it would not pass `required`;
+  `watch` shows this first.
+- Options: A) after 22:00, open a Claude chat on the PC and say « push P1-07c2b »: it rebases the branch on `main`,
+  reruns the checks and pushes it (recommended)  B) not now: keep it on its branch
+- Answer:
