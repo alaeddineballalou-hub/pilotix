@@ -522,3 +522,29 @@ The next run applies it.
 - Options: A) Google Play Integrity: the app asks Google for a proof at login, the server checks it (recommended)
   B) a key made inside the phone at first start, shown at each login  C) keep the word in the browser name
 - Answer: A — Google Play Integrity: the app asks Google for a proof at login, the server checks it. 16 Dec 2026 14:03 (the owner on the Development Pilotix page)
+
+### D38 — Zod 4 upgrade (P1-06b2): five tiny differences that zod 4 cannot keep
+- Status: open
+- Holds: P1-06b2
+- Why it needs you: the rule is « merchants see no change »; the upgrade is ready and approved by the reviewer, but
+  five small differences remain that no Pilotix code can turn back while using zod 4 (or only with a much larger change).
+- What was found (16 Dec 2026, branch `preview/ap-P1-06b2`, df6a332dd, zod 4.6.7): the reviewer (Sonnet) compared old
+  and new on ≈ 1,170 checks and ≈ 350,000 inputs. Fixed in round 1: two fields that became required again optional,
+  and the old texts for lists, records, tuples and choices (pinned by `test/zodtexts3.test.ts`). Left:
+  - A) a refused list value lists its choices in another order when some look like numbers (« '7' | '30' | 'today' »
+    instead of « 'today' | … | '7' | '30' ») — only in a refusal text;
+  - B) a few refusals inside a choice name the outer field (« calendar (Invalid input) » instead of « calendar.weekday
+    (Expected integer, received float) ») — only reachable by the API, not from the screens;
+  - C) text length is counted in characters, not in computer units: one emoji « 🙂 » is now 1 character, so a name of a
+    single emoji is refused where « at least 2 » is asked, and emojis take less room under a limit;
+  - D) whole numbers of 9,007,199,254,740,992 and more, and « infinity », are refused — not reachable from the screens;
+  - E) a web address with spaces before or after is saved without them.
+  Checks: typecheck OK, build OK, core tests all pass (without `spybrowser.test.js`, hangs on this PC),
+  `scripts/staging-local.sh` STAGING OK.
+- In simple words: Zod is the part of Pilotix that checks what a screen sends. Its new version closes the security
+  hole of P1-06. Almost everything is kept exactly as today, but five tiny things change and cannot be turned back:
+  mostly the wording of rare error messages, a name made of a single emoji, and impossible giant numbers. A merchant
+  using the screens normally will not notice any of them. With A, the upgrade goes to main as it is (these five written
+  in `docs/advisories.md`). With B, the upgrade waits and the hole stays as today (held to a fixed size, P1-06b1).
+- Options: A) accept these five differences; the upgrade goes ahead (recommended)  B) keep zod 3 for now: the upgrade waits
+- Answer:
