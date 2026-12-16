@@ -503,7 +503,7 @@ The next run applies it.
   it. With B, the upgrade waits and the security hole of P1-06 stays as today (held to a fixed size).
 - Options: A) the two lines write the key type `z.string()` (same inputs, same answers) (recommended)  B) keep zod 3
   for now: the upgrade waits
-- Answer:
+- Answer: A — the two lines write the key type `z.string()` (same inputs, same answers). 16 Dec 2026 14:03 (the owner on the Development Pilotix page)
 
 ### D37 — How the server knows it is really the phone app (P1-07c2)
 - Status: open
