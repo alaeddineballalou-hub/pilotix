@@ -96,7 +96,9 @@ const box = createServer((req, res) => {
     req.pipe(p);
     return;
   }
-  let file = normalize(join(WEB, decodeURIComponent(url.pathname)));
+  let path;
+  try { path = decodeURIComponent(url.pathname); } catch { res.writeHead(400); res.end(); return; }
+  let file = normalize(join(WEB, path));
   if (!file.startsWith(WEB + sep) && file !== WEB) { res.writeHead(404); res.end(); return; }
   if (!existsSync(file) || statSync(file).isDirectory()) file = join(WEB, 'index.html');
   const ext = extname(file);
@@ -270,14 +272,18 @@ async function confirmFirst(page) {
       const t = await timed(async () => {
         const answer = page.waitForResponse((res) => /\/api\/rpc\/orders\.setConf\b/.test(res.url()) && res.request().method() === 'POST', { timeout: STEP_TIMEOUT });
         // the card may refuse it on the screen (a detail missing): then no call to the server at all
-        const err = page.locator('.form-err:visible, .qd6 .err:visible').first().waitFor({ timeout: STEP_TIMEOUT }).then(async () => (refused = await page.locator('.form-err:visible, .qd6 .err:visible').first().innerText()));
+        const err = page.locator('.form-err:visible, .qd6 .err:visible').first().waitFor({ timeout: STEP_TIMEOUT }).then(async () => (refused = await page.locator('.form-err:visible, .qd6 .err:visible').first().innerText()), () => {});
         // a « Client risqué » customer: the card asks first (askRisk); not an ordinary confirm, so « Ne pas confirmer »
         const risky = page.getByRole('button', { name: 'Ne pas confirmer' }).first();
-        const ask = risky.waitFor({ timeout: STEP_TIMEOUT }).then(() => (refused = 'Client risqué: asks first'));
+        const ask = risky.waitFor({ timeout: STEP_TIMEOUT }).then(() => (refused = 'Client risqué: asks first'), () => {});
+        // a possible « Doublon »: its own window to compare the orders (askDoublon), also not an ordinary confirm
+        const dlg = page.locator('[role="dialog"]:visible, dialog[open]').filter({ hasText: /doublon/i }).first();
+        const other = dlg.waitFor({ timeout: STEP_TIMEOUT }).then(() => (refused ||= 'Doublon: its window asks first'), () => {});
         await btn.click();
-        const res = await Promise.race([answer, err, ask]);
+        const res = await Promise.race([answer, err, ask, other]);
         if (refused) {
           if (await risky.isVisible().catch(() => false)) await risky.click();
+          else if (await dlg.isVisible().catch(() => false)) await page.keyboard.press('Escape');
           return;
         }
         if (!res.ok()) throw new Error(`confirm ${ref} answered ${res.status()} ${(await res.text()).slice(0, 200)}`);
@@ -286,7 +292,9 @@ async function confirmFirst(page) {
       if (!refused) return t;
       console.error(`  ${ref} not confirmable as it is (« ${refused.slice(0, 80)} »): next order`);
     }
-    await page.goBack();
+    // back to the list (a window closed with Escape may already have brought the agent back there)
+    await page.waitForTimeout(500);
+    if (!(await rows(page).isVisible().catch(() => false))) await page.goBack();
     await rows(page).waitFor({ timeout: STEP_TIMEOUT });
   }
   }

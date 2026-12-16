@@ -18,7 +18,7 @@ Chrome's own phone emulation:
   phone);
 - a slow connection, Chrome DevTools' own throttling: **4G faible** 1.6 Mbit/s down, 750 kbit/s up, 150 ms; **3G**
   780 / 330 kbit/s, 300 ms; **3G lent** 400 / 400 kbit/s, 400 ms (DevTools' « Slow 3G »);
-- the built website served by the script the way the live web box serves it (gzip, files with a fingerprint kept a
+- the built website served by the script close to the way the live web box serves it (gzip, files with a fingerprint kept a
   year, the page always asked again: `deploy/Caddyfile`), `/api` and `/socket.io` passed to the staging server, one
   address for the browser as on pilotix.online.
 
@@ -27,19 +27,20 @@ of `load-1` (`agent<N>@load-1.pilotix.test`, so every run finds orders to call):
 
 1. **First open** — the start page → the login form ready (empty cache).
 2. **Login** — email and password sent → the first screen ready. A `load-1` agent lands straight on the
-   **Confirmation list** (its first order card); a shop without Confirmation lands on Accueil. So « Accueil → list » is
-   empty in the table below.
+   **Confirmation list** (its first order card); a shop without Confirmation lands on Accueil. So the script's « Accueil → list » moments are
+   empty (« — ») and left out of the table below.
 3. **App opened again** — a new page, cache kept, still logged in → the first screen ready (the Confirmation list).
 4. **Confirm an order** — an order opened, « Confirmer la commande » pressed → the server's answer and « <ref> confirmée »
-   on the screen. Orders the card does not let confirm as they are (a stop-desk in a wilaya with no office: « choisissez
-   le bureau ») and « Client risqué » customers (a warning first) are skipped, not timed.
+   on the screen (the time from the press; the KB also count opening the order). Orders the card does not let confirm as they are (a stop-desk in a wilaya with no office: « choisissez
+   le bureau ») « Client risqué » customers and possible « Doublon » orders (a window asks first) are skipped, not timed.
 
 Each moment also records the kilobytes downloaded.
 
 **Not measured here** (needs a real phone, so the owner): Android's own start of the app (the splash and the WebView,
 before the start page), the start page's check of the two doors (`mobile/www/door.js`), a real phone's memory and
-heat, a real mobile network's losses. Chrome's emulation slows the processor evenly; a real phone is slower on some work
-(big scripts) and faster on other (pictures). Use these numbers to compare versions of Pilotix, not as a promise.
+heat, a real mobile network's losses; the live road itself: HTTPS and HTTP/2 through Cloudflare and Caddy (zstd
+or gzip), where this script serves plain HTTP/1.1 with gzip only, so live KB are probably a little smaller and the first
+open may differ either way. Chrome's emulation slows the processor evenly, which a real phone does not. Use these numbers to compare versions of Pilotix, not as a promise.
 
 ## How to run it
 
@@ -64,7 +65,7 @@ PC: AMD Ryzen 7 5700X (8 cores / 16 threads), 16 GB, Windows 11; Chrome 158 (hea
 PostgreSQL 16 and Redis 7 in Docker (staging with the demo shop + `load-1`…`load-5`, 50,000 orders each), one server
 process. App code of `origin/main` `c758843db`. 3 runs per connection (agents 10–18 of `load-1`; agents 1–4 were used
 while the script was written), every run confirmed one order, no run stopped. Median (lowest – highest) · KB downloaded
-(median).
+(median). Indicative: 3 runs each.
 
 | Moment | 4G faible (1.6 Mbit/s, 150 ms) | 3G (780 kbit/s, 300 ms) | 3G lent (400 kbit/s, 400 ms) |
 |---|---|---|---|
@@ -79,11 +80,13 @@ What it says:
   (P4-02).
 - **The first open and the first login are**: about 1 MB of the website's files (≈ 600 KB before the login form,
   ≈ 370 KB more before the list) is 14 s + 10 s on « 3G lent » and 8 s + 7 s on 3G. They are downloaded **once**: with
-  the cache kept, the app opens again on the list in 2.7 – 3.9 s with about 25 KB. The build's two biggest scripts are
-  `index` 188 KB and the translations `i18n` 234 KB (gzip; which moment loads which file is not split out here). After an update of
+  the cache kept, the app opens again on the list in 2.7 – 3.9 s with about 25 KB. The build's biggest scripts are the
+  three translation files (`i18n-ar` 240 KB, `i18n` French 233 KB, `i18n-en` 200 KB) and `index` 188 KB (gzip; which
+  moment loads which file is not split out here). After an update of
   Pilotix the files whose content changed are downloaded again: on a slow line, the first open after each update costs
   part of that time again.
 - Candidates for later speed work (each to be measured again with this script before and after, ROADMAP Phase 4):
   only the open language's translations at the start, less code before the login form, and the start time when the
-  cache is kept (2.7 s at 4G faible, where the files are already on the phone: the processor's share).
+  cache is kept (2.7 s at 4G faible with the files already on the phone; how much of it is the processor is not split out: `CPU=1`
+  would show it).
 - Raw results: `.staging/phone-<time>.json` (not in git).
