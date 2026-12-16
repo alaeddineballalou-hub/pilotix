@@ -607,3 +607,20 @@ The next run applies it.
 - Options: A) build the tool now on made-up chats; you open Bedrock and run the real measure in your own chat
   (recommended)  B) drop R-13 for now  C) as A, but measure Haiku (already in Pilotix) instead of Ergo
 - Answer:
+
+### D42 — The plan has stopped: every task left waits for « Phase 1 done »
+- Status: open
+- Holds: S-12, S-11, S-14, P2-01, P2-04, P2-05, P2-06, R-06, R-11 (and every task after them)
+- Why it needs you: on 17 Dec 2026 no task in the ledger can start. Every `todo` row needs « P1 done » (or P1-07,
+  P2, P3, P4), and Phase 1 still has three rows that only you can finish: P1-01b (your D32 answer: you say « push
+  P1-01b » in your own chat after 22:00 — not done yet), P1-06b2 (D38, no answer yet) and P1-07c2b (D39, no answer
+  yet). Changing the plan's order is yours to choose, so the autopilot waits on this one question.
+- In simple words: the robot has finished everything it was allowed to do alone. The rest of the plan starts only when
+  Phase 1 is closed, and the last three pieces of Phase 1 need you: two answers (D38, D39) and one « push » in your own
+  chat (P1-01b, and P1-07c2b if you answer D39 A). With A, you do those, and the robot starts Phase 2 at its next run.
+  With B, the robot does not wait: it starts the next tasks now (first S-12, then P2-01, P2-05, P2-06 …), treating
+  only those three pieces as still open; nothing of zod or of the phone app is touched by them.
+- Options: A) answer D38 and D39 and say « push P1-01b » (and « push P1-07c2b ») in your own chat; Phase 2 starts
+  after (recommended)  B) start the next tasks now: « P1 done » means every P1 row done except P1-01b, P1-06b2 and
+  P1-07c2b
+- Answer:
