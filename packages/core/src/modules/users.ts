@@ -282,7 +282,7 @@ export const usersProcs = {
     return (ui && typeof ui === 'object' ? ui : typeof ui === 'string' ? JSON.parse(ui) : {}) as Record<string, unknown>;
   }),
   /** Saves one of my screen choices (null removes it). Small values only. */
-  'me.setUi': proc(null, z.object({ key: z.string().regex(/^[A-Za-z0-9._-]{1,80}$/), value: z.unknown() }), async (ctx, i) => {
+  'me.setUi': proc(null, z.object({ key: z.string().regex(/^[A-Za-z0-9._-]{1,80}$/), value: z.unknown().optional() }), async (ctx, i) => {
     const me = ctx.session.profile.id;
     if (i.value === null || i.value === undefined) {
       await ctx.db.query('UPDATE profiles SET ui = ui - $2 WHERE id=$1', [me, i.key]);

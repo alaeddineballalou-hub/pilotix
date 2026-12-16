@@ -1032,7 +1032,7 @@ export const PLATFORM_REGISTRY = {
   }),
 
   /** « Enregistrer »: everything at once (the shops see it at their next look). */
-  'p.credits.save': pproc(MANAGERS, z.object({ config: z.any() }), async (ctx, i) => {
+  'p.credits.save': pproc(MANAGERS, z.object({ config: z.any().optional() }), async (ctx, i) => {
     const c = await saveCreditsConfig(ctx.t, cleanCredits(i.config));
     await audit(ctx, 'credits.save', null, { tools: c.tools.length, strategies: c.strategies.length, packs: c.packs.length, on: c.on });
     return c;

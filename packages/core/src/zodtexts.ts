@@ -54,6 +54,12 @@ const tooSmall = (iss: any): string | undefined => {
 
 const FORMAT_WORDS: Record<string, string> = { regex: 'Invalid', guid: 'Invalid uuid', uuid: 'Invalid uuid', email: 'Invalid email', url: 'Invalid url', datetime: 'Invalid datetime', date: 'Invalid date', time: 'Invalid time' };
 
+// Issues after which Zod 3 gave up on a union's choice (« aborted »), unlike a rule that only failed (« dirty »).
+const FATAL = new Set(['invalid_type', 'invalid_value', 'invalid_union', 'invalid_key', 'invalid_element']);
+// Zod 4 reports « a number but not whole » as a wrong type; for Zod 3 it was a rule (`.int()`) that only failed.
+// (Zod 4 only says « expected int » once the value is a finite number; a choice's issues no longer carry the value.)
+const isIntRule = (e: any): boolean => e.code === 'invalid_type' && e.expected === 'int';
+
 /** Zod 3's text for one issue; undefined = leave Zod's own. Exported for the test. */
 export const zod3Text = (iss: any): string | undefined => {
   switch (iss.code) {
@@ -61,11 +67,17 @@ export const zod3Text = (iss: any): string | undefined => {
       if (iss.input === undefined) return 'Required';
       if (iss.expected === 'int') return kindOf(iss.input) === 'number' ? 'Expected integer, received float' : `Expected integer, received ${kindOf(iss.input)}`;
       if (iss.expected === 'date' && iss.input instanceof Date) return 'Invalid date';
-      return `Expected ${iss.expected}, received ${kindOf(iss.input)}`;
+      // Zod 4 names a record « record » and a tuple « tuple »; Zod 3 said « object » and « array ».
+      const expected = iss.expected === 'record' ? 'object' : iss.expected === 'tuple' ? 'array' : iss.expected;
+      return `Expected ${expected}, received ${kindOf(iss.input)}`;
     }
     case 'invalid_value': {
       const type = iss.inst?._zod?.def?.type;
       if (type === 'literal' && iss.values.length === 1) return `Invalid literal value, expected ${JSON.stringify(iss.values[0])}`;
+      // Zod 3 checked the type first: a missing value is « Required », a value that is not text « Expected 'a' | 'b',
+      // received number ».
+      if (type === 'enum' && iss.input === undefined) return 'Required';
+      if (type === 'enum' && typeof iss.input !== 'string') return `Expected ${joinValues(iss.values)}, received ${kindOf(iss.input)}`;
       if (type === 'enum') return `Invalid enum value. Expected ${joinValues(iss.values)}, received ${typeof iss.input === 'string' ? `'${iss.input}'` : String(iss.input)}`;
       return 'Invalid input';
     }
@@ -82,6 +94,13 @@ export const zod3Text = (iss: any): string | undefined => {
     case 'not_multiple_of': return `Number must be a multiple of ${iss.divisor}`;
     case 'invalid_union':
       if (iss.note === 'No matching discriminator' && Array.isArray(iss.options)) return `Invalid discriminator value. Expected ${joinValues(iss.options)}`;
+      {
+        // Zod 3 gave back the first choice that had the right type but failed a rule of its own (`.int()`, `.min()`,
+        // a refine…) with that rule's text. Zod 4 says « Invalid input »: the same text comes back when the rule is
+        // on the choice itself (empty path); a rule deeper inside keeps « Invalid input » (the path cannot move).
+        const dirty = (iss.errors ?? []).find((list: any[]) => list.length > 0 && list.every((e) => !FATAL.has(e.code) || isIntRule(e)));
+        if (dirty && dirty[0].path.length === 0 && typeof dirty[0].message === 'string') return dirty[0].message;
+      }
       return 'Invalid input';
     case 'invalid_element':
     case 'custom':
