@@ -759,6 +759,14 @@
    "hash": "7b56f102e7b0",
    "words": "Only the real phone app gets the long login, not a faker (waits for your D37 answer)"
   },
+  "P1-07c2a": {
+   "hash": "40d70f3c7bbc",
+   "words": "The server can check Google's proof that a login is the real phone app (off for now)"
+  },
+  "P1-07c2b": {
+   "hash": "60b1746a25c4",
+   "words": "The phone app gets Google's proof at login; a new app version (waits for your D39 answer)"
+  },
   "P1-07d": {
    "hash": "ad5628ee626e",
    "words": "Logo, landing and SAV photos: a file pretending to be a picture is refused when saved"
