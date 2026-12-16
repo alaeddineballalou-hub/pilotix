@@ -570,3 +570,18 @@ The next run applies it.
 - Options: A) after 22:00, open a Claude chat on the PC and say « push P1-07c2b »: it rebases the branch on `main`,
   reruns the checks and pushes it (recommended)  B) not now: keep it on its branch
 - Answer:
+
+### D40 — Node 22 on this PC (P3-04b): the install is yours to run
+- Status: open
+- Holds: P3-04b
+- Why it needs you: your D35 answer is A (install Node 22 with nvm-windows), but the autopilot never downloads or
+  installs a program by itself, even with a yes written in this file; it must be you, at the PC.
+- What was found (16 Dec 2026): this PC still runs Node 26.13.1; nvm-windows is not installed; `winget` is (v1.30).
+- In simple words: Node is the engine that runs Pilotix. Your yes for version 22 is noted, but putting a program on
+  your PC is something only you do. With A, you open PowerShell once and paste three lines:
+  `winget install CoreyButler.NVMforWindows`, then (in a new window) `nvm install 22` and `nvm use 22`; the next run
+  sees Node 22, writes `node -v` in its report and closes P3-04b. With B, nothing changes: the PC keeps 26 and CI
+  (Node 22) stays the real check before anything goes live.
+- Options: A) you run the three lines above, then answer « done » (recommended)  B) keep Node 26 on the PC; CI stays
+  the check on Node 22
+- Answer:
