@@ -32,14 +32,20 @@ export function npmCommands(line) {
   const subs = [];
   const flat = line.replace(/\$\(([^()]*)\)/g, (_, inner) => { subs.push(inner); return 'SUBST'; });
   for (const part of [...flat.split(/[;&|(){}]+/), ...subs]) {
-    // quotes and JSON brackets off (`sh -c "npm ci"`, Dockerfile `RUN ["npm", "ci"]`)
-    const all = part.split(/[\s,]+/).map((w) => w.replace(/^["'\[]+|["'\]]+$/g, '')).filter(Boolean);
-    // a shell redirection (`>/dev/null`, `2> log`, `>>x`, `<in`) and its target are the shell's, never npm's words
+    // a shell redirection (`>/dev/null`, `2> log`, `>>x`, `<in`) and its target are the shell's, never npm's words;
+    // decided on the word as written: a quoted or escaped `'>'`, `">"`, `\>` (or a Dockerfile `RUN ["npm", ">"]`) is a
+    // plain argument npm receives, so it and the word after it stay npm's words
+    const raw = part.split(/[\s,]+/).filter(Boolean);
     const words = [];
-    for (let k = 0; k < all.length; k++) {
-      const r = all[k].match(/^\d*(?:>>?|<)(.*)$/);
-      if (!r) words.push(all[k]);
-      else if (!r[1]) k++; // `> file`: the target is the next word
+    for (let k = 0; k < raw.length; k++) {
+      const r = raw[k].match(/^\d*(?:>>?|<)(.*)$/);
+      if (r) {
+        if (!r[1]) k++; // `> file`: the target is the next word
+        continue;
+      }
+      // quotes and JSON brackets off (`sh -c "npm ci"`, Dockerfile `RUN ["npm", "ci"]`)
+      const w = raw[k].replace(/^["'\[]+|["'\]]+$/g, '');
+      if (w) words.push(w);
     }
     for (let i = 0; i < words.length; i++) {
       if (words[i] !== 'npm') continue;

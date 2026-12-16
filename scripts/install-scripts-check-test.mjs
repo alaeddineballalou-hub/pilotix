@@ -60,6 +60,16 @@ ok(check({ ...good(), workflows: { [B]: wf(CO + INSTALL + SIG).replace(/\n/g, '\
   ok(p.length === 0, 'a shell redirection after the names is not a package name', p);
   const q = run((f) => { f.others['scripts/s.sh'] = 'npm rebuild >/dev/null\nnpm rebuild > log.txt\n'; });
   ok(has(q, 'scripts/s.sh:1', 'with no package name') && has(q, 'scripts/s.sh:2', 'with no package name'), 'a bare npm rebuild is still stopped behind a redirection', q);
+  // a quoted or escaped > or < is an argument npm receives, never a redirection (review of the fix above)
+  const r = run((f) => {
+    f.others['scripts/s.sh'] = "npm rebuild esbuild '>' left-pad\nnpm rebuild esbuild \">\" left-pad\nnpm rebuild esbuild '<' left-pad\nnpm ci --ignore-scripts '>' --no-ignore-scripts\nnpm rebuild esbuild \\> left-pad\n";
+    f.others['apps/x/Dockerfile'] = 'RUN ["npm", "rebuild", "esbuild", ">", "left-pad"]\n';
+  });
+  for (const at of ['scripts/s.sh:1', 'scripts/s.sh:2', 'scripts/s.sh:3', 'scripts/s.sh:5', 'apps/x/Dockerfile:1']) {
+    ok(has(r, at, 'left-pad'), `a quoted > or < hides no package (${at})`, r);
+  }
+  ok(has(r, 'scripts/s.sh:4', 'without --ignore-scripts'), "a quoted '>' hides no --no-ignore-scripts", r);
+  ok(run((f) => { f.others['scripts/s.sh'] = 'npm ci --ignore-scripts 2>&1 && npm rebuild esbuild >> log.txt\n'; }).length === 0, '2>&1 and >> are redirections');
 }
 {
   const p = run((f) => { f.others['scripts/s.sh'] = 'npm rebuild esbuild left-pad\n'; });
