@@ -814,6 +814,14 @@
   "P4-03b2": {
    "hash": "b31919c2f18a",
    "words": "English and Arabic texts also load with each page: their downloads a third smaller"
+  },
+  "P4-04a": {
+   "hash": "ea416d583c84",
+   "words": "Tests reuse a ready empty database: the slowest ran 17 % faster on your PC"
+  },
+  "P4-04b": {
+   "hash": "4aaf8a64cef5",
+   "words": "If tests still take over 15 min, speed them up more; clean old test copies on your PC"
   }
  },
  "decisions": {
