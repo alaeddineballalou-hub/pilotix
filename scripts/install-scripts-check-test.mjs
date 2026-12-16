@@ -143,6 +143,14 @@ ok(check({ ...good(), workflows: { [B]: wf(CO + INSTALL + SIG).replace(/\n/g, '\
   for (const n of [3, 4, 5, 6, 10]) ok(has(rv, `scripts/s.sh:${n}:`, 'INSTALL_SCRIPTS_ALLOWED'), `review: rebuild line ${n} stopped`, rv);
   ok(has(rv, 'scripts/s.sh:6:', 'left-pad') && has(rv, 'scripts/s.sh:3:', 'left-pad'), 'review: the word after {fd}> or <(…) is read', rv);
   ok(run((f) => { f.others['scripts/s.sh'] = 'npm rebuild esbuild {fd}>log 2>&1\nnpm rebuild esbuild <<< "$(cat x)"\n'; }).length === 0, 'review: {fd}> and <<< of a good line say nothing');
+  // review round 2: the file number before a redirection is never taken from what an earlier one consumed
+  const r2 = run((f) => { f.others['scripts/s.sh'] = 'npm rebuild esbuildjk>&123>x\nnpm rebuild esbuildjk >&123>x\n'; });
+  ok(has(r2, 'scripts/s.sh:1:', 'esbuildjk') && has(r2, 'scripts/s.sh:2:', 'esbuildjk —'), 'review: a word before >&123>x stays whole', r2);
+  let threw = null;
+  for (const l of ['>&12>x', '<&02>2--ignore-scripts=false2', '1>&22>log-g--&>log', '>|22>--no-ignore-scripts2>&1ci;', '>&-2>x', '\\22>x']) {
+    try { check({ ...good(), others: { 'scripts/s.sh': `npm ci ${l}\n${l}\n` } }); } catch (e) { threw = `${l}: ${e.message}`; }
+  }
+  ok(threw === null, 'review: glued redirections never crash the check', threw);
   const t0 = Date.now();
   npmCommands('npm rebuild esbuild ' + '2>&1 '.repeat(50000));
   ok(Date.now() - t0 < 2000, 'review: a long line of redirections is read in linear time', Date.now() - t0);

@@ -77,6 +77,7 @@ export function shellReadings(line, quotes = true) {
   const a = [];
   const b = [];
   let q = null;
+  let after = 0; // where the last redirection ended
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (q) {
@@ -101,12 +102,14 @@ export function shellReadings(line, quotes = true) {
     if (!r) { a.push(c); b.push(c); continue; }
     // `2>`: a number written right before it, as a word of its own, is the file number, not a word
     let s = i;
-    while (s > 0 && line[s - 1] >= '0' && line[s - 1] <= '9') s--;
+    // only digits written as plain text since the last redirection (never what it took: `>&123>x`, review round 2)
+    while (s > after && line[s - 1] >= '0' && line[s - 1] <= '9') s--;
     if (!named && s < i && line[i] !== '&' && (s === 0 || /[\s;&|(){}]/.test(line[s - 1]))) { a.length -= i - s; b.length -= i - s; }
     const end = r.dup ? r.end : wordEnd(line, r.end);
     a.push(' ');
     b.push(' ');
     i = end - 1;
+    after = end;
   }
   const out = [a.join(''), b.join('')].filter((x, n, all) => all.indexOf(x) === n);
   // a quote never closed: the shell refuses the line, but read it again as if there were no quotes, so the open quote
