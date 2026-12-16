@@ -806,6 +806,14 @@
   "P4-03b": {
    "hash": "e60bc91e4a34",
    "words": "Smaller first download: each page loads only its own texts, in the right language"
+  },
+  "P4-03b1": {
+   "hash": "50ed4ed39358",
+   "words": "French texts load with each page: the first download is a third smaller"
+  },
+  "P4-03b2": {
+   "hash": "b31919c2f18a",
+   "words": "English and Arabic texts also load with each page: their downloads a third smaller"
   }
  },
  "decisions": {
