@@ -822,6 +822,14 @@
   "P4-04b": {
    "hash": "4aaf8a64cef5",
    "words": "If tests still take over 15 min, speed them up more; clean old test copies on your PC"
+  },
+  "P1-02d": {
+   "hash": "e29fa4ac82eb",
+   "words": "Closed a gap: a package name hidden in an install line can no longer skip the check"
+  },
+  "P4-04c": {
+   "hash": "903ab8888c44",
+   "words": "Run the tests on several machines at once: the 35-min check should take 15 min"
   }
  },
  "decisions": {
