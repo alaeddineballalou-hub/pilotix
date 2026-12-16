@@ -521,4 +521,4 @@ The next run applies it.
   nothing changes: a person who types the word can stay logged in longer on a computer, as today.
 - Options: A) Google Play Integrity: the app asks Google for a proof at login, the server checks it (recommended)
   B) a key made inside the phone at first start, shown at each login  C) keep the word in the browser name
-- Answer:
+- Answer: A — Google Play Integrity: the app asks Google for a proof at login, the server checks it. 16 Dec 2026 14:03 (the owner on the Development Pilotix page)
