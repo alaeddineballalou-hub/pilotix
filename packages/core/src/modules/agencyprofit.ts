@@ -107,12 +107,14 @@ export async function agencyNet(db: Db, month: string, now: number): Promise<Net
       const list = terms.get(p.id) ?? [];
       if (!list.length) continue;
       const job = setup.people[String(p.id)] ?? null;
-      for (const r of await payRows(db, p.id, list, F, T, { profit: false })) add(groupOf(job, r.task), p.id, r.amount);
+      // (the same `now` for everyone: a marketing agency counts each seller's ad sets once for the whole look, mkpay.ts)
+      for (const r of await payRows(db, p.id, list, F, T, { profit: false, now })) add(groupOf(job, r.task), p.id, r.amount);
     }
     // the agents' bonuses (Facturation › Agents' rule; a marketing agency's bonus is in each plan: pay rows above)
     if (sp.kind === 'agency') for (const [id, amount] of await agencyBonusTotals(sp.t, db, sp.agencyId, month, T)) add('bonus', id, amount);
   }
-  const groups = NET_GROUPS.map((key) => {
+  // (the Agent sponsors' line only in a marketing agency)
+  const groups = NET_GROUPS.filter((key) => key !== 'sponsor' || sp.kind === 'marketer').map((key) => {
     const m = sums.get(key) ?? new Map<number, number>();
     const list = [...m].map(([id, amount]) => ({ id, name: names.get(id) ?? `#${id}`, amount })).sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
     return { key, amount: list.reduce((n, x) => n + x.amount, 0), people: list };

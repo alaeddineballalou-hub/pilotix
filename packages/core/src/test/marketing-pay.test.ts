@@ -217,10 +217,28 @@ test('a marketing agency pays its people on their ad sets: per réussi, the bonu
   assert.equal(line('superviseur'), 30000);
   assert.equal(np.received, 0);
 
-  // paying Selma keeps the months' nets as they were: a late change never moves a paid share
-  // (an agency pays from « Paiement agence »: its money is outside Pilotix)
-  await call('pay.pay', chief, { kind: 'pay', personId: selma.id, caisse: 'main', amount: sel.ready.total });
+  // paying Selma keeps the months' nets as they were: a late change never moves a paid share; Rami paid at the same
+  // moment keeps his, never one over the other's (an agency pays from « Paiement agence »: its money is outside Pilotix)
+  const ramiReady = led.people.find((x: any) => x.id === rami.id).ready.total;
+  await Promise.all([
+    call('pay.pay', chief, { kind: 'pay', personId: selma.id, caisse: 'main', amount: sel.ready.total }),
+    call('pay.pay', chief, { kind: 'pay', personId: rami.id, caisse: 'main', amount: ramiReady }),
+  ]);
   const kept = (await mdb.query(`SELECT value FROM settings WHERE key = 'mkProfitNets'`))[0]?.value;
   const k = typeof kept === 'string' ? JSON.parse(kept) : kept;
   assert.equal(k[`${selma.id}:sponsor`][m2].net, n2m);
+  assert.deepEqual(Object.keys(k[`${rami.id}:sponsor`] ?? {}).sort(), [m1, m2]);
+
+  // a réussi first seen by a look that began before a period closed and ended after its pay: written at the start of
+  // the next period (paid there), never inside the paid one (lost)
+  await store.db.query(`INSERT INTO adsets (id, name, campaign, product_ids, marketer_id, status) VALUES ('AS-S3', 'AS-S3', 'Test', $1, $2, 'PAUSED')`, [[store.casque], sSelma]);
+  await store.db.query(`INSERT INTO ad_insights (day, adset_id, spend_cents, impressions, clicks, purchases) VALUES ($1, 'AS-S3', 1000, 1000, 10, 1)`, [dayIn(m2, 20)]);
+  await call('mk.force', admin, { ids: ['AS-S3'], st: 'ok' });
+  const paidEnd = Date.parse(monthStart(m3));
+  const selmaCtx = await as(chief.t!, M, 'selma@paie-ads.dz', PW);
+  await call('pay.mine', { ...selmaCtx, now: () => paidEnd - HOUR }, {});
+  const seen = (await mdb.query(`SELECT seen_at FROM mk_pay_wins WHERE adset_id = 'AS-S3'`))[0];
+  assert.ok(seen, 'seen by the early look');
+  assert.equal(new Date(seen.seen_at).getTime(), paidEnd);
+  assert.deepEqual(open(await me('selma@paie-ads.dz')).filter((r: any) => r.kind === 'adset').map((r: any) => r.adsetId).sort(), ['AS-S1', 'AS-S2', 'AS-S3'], 'to pay in the open period');
 });

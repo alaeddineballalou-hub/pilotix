@@ -17,7 +17,7 @@ type Net = Out<'management.netProfit'>;
 type Group = Net['groups'][number];
 type GroupKey = Group['key'];
 /** The two blocks of costs, in the order of the owner's picture (10 Dec 2026). */
-const AGENTS: GroupKey[] = ['sponsor', 'confirmation', 'suivi', 'sav', 'bonus', 'other'];
+const AGENTS: GroupKey[] = ['confirmation', 'suivi', 'sav', 'bonus', 'other'];
 const CHEFS: GroupKey[] = ['superviseur', 'client_manager', 'directeur'];
 /** A marketing agency's (17 Dec 2026): its Agent sponsors, no confirmation, suivi, SAV or agents' bonus lines. */
 const MK_AGENTS: GroupKey[] = ['sponsor', 'other'];

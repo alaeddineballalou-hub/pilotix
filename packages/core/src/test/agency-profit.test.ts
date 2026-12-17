@@ -96,6 +96,7 @@ test('agency profit: the Directeur gets 30 % of the net profit (sellers paid −
     assert.equal(oct.received, 300_000);
     assert.equal(group(oct, 'confirmation'), 100_000);
     assert.equal(group(oct, 'directeur'), 50_000, 'his salary is a cost; never his share');
+    assert.deepEqual(oct.groups.map((g: any) => g.key), ['confirmation', 'suivi', 'sav', 'bonus', 'superviseur', 'client_manager', 'directeur', 'other'], 'no Agent sponsors’ line: a marketing agency’s only');
     assert.equal(oct.chargesTotal, 20_000);
     assert.equal(oct.net, 130_000);
     assert.deepEqual(oct.shares.map((s: any) => [s.name, s.rate, s.carried, s.base, s.amount]), [['Yacine', 30, 0, 130_000, 39_000]]);

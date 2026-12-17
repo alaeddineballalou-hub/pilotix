@@ -117,14 +117,22 @@ function storeData(db: Db, st: MkStore, now: number): Promise<MkData> {
       const r = await mkCompute(st.db, now);
       const sets = new Map<string, MkSet>();
       const given = (ids: number[]) => !st.products || (ids.length > 0 && ids.every((x) => st.products!.has(x)));
+      const seen = new Set((await db.query('SELECT adset_id FROM mk_pay_wins WHERE store_id = $1', [st.id])).map((w: any) => String(w.adset_id)));
       for (const row of r.rows) {
         if (row.marketerId === null || !st.ours.has(row.marketerId) || !given(row.productIds)) continue;
         const months = new Map<string, number>();
         for (const [ym, m] of r.months.get(row.id) ?? []) months.set(ym, m.avant - m.spDa);
         sets.set(row.id, { id: row.id, name: row.name, prod: row.prod, who: st.ours.get(row.marketerId) ?? null, last: row.months.length ? row.months[row.months.length - 1] : null, months });
-        // réussi (and judged): written the first time it is seen so, with who ran it then
-        if (row.final && row.ok)
-          await db.query('INSERT INTO mk_pay_wins (store_id, adset_id, marketer_id, seen_at) VALUES ($1, $2, $3, $4) ON CONFLICT (store_id, adset_id) DO NOTHING', [st.id, row.id, row.marketerId, new Date(now).toISOString()]);
+        // réussi (and judged): written the first time it is seen so, with who ran it then (never again: its first moment stays).
+        // Never inside a period already paid (a look that began before it closed and ended after its pay): then the
+        // start of the next one, so it is paid there, never lost.
+        if (row.final && row.ok && !seen.has(row.id))
+          await db.query(
+            `INSERT INTO mk_pay_wins (store_id, adset_id, marketer_id, seen_at)
+             VALUES ($1, $2, $3, GREATEST($4::timestamptz, (SELECT max(period_to) FROM pay_payments WHERE kind = 'pay' AND status <> 'cancelled')))
+             ON CONFLICT (store_id, adset_id) DO NOTHING`,
+            [st.id, row.id, row.marketerId, new Date(now).toISOString()],
+          );
       }
       const wins = (await db.query('SELECT adset_id, marketer_id, seen_at FROM mk_pay_wins WHERE store_id = $1 ORDER BY seen_at, adset_id', [st.id])).map((w: any) => ({
         adset: String(w.adset_id),
@@ -167,10 +175,13 @@ async function keptNets(db: Db): Promise<Kept> {
   const o = typeof v === 'string' ? JSON.parse(v) : v;
   return o && typeof o === 'object' ? (o as Kept) : {};
 }
+/** (in one statement: two people paid at the same moment each keep their own month, never one over the other's) */
 async function keepNet(db: Db, who: string, month: string, net: number, pay: number) {
-  const all = await keptNets(db);
-  all[who] = { ...(all[who] ?? {}), [month]: { net, pay } };
-  await db.query(`INSERT INTO settings (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [KEPT, JSON.stringify(all)]);
+  await db.query(
+    `INSERT INTO settings (key, value) VALUES ($1, jsonb_build_object($2::text, jsonb_build_object($3::text, $4::jsonb)))
+     ON CONFLICT (key) DO UPDATE SET value = settings.value || jsonb_build_object($2::text, COALESCE(settings.value -> $2::text, '{}'::jsonb) || jsonb_build_object($3::text, $4::jsonb)), updated_at = now()`,
+    [KEPT, who, month, JSON.stringify({ net, pay })],
+  );
 }
 
 export interface MkShareMonth {
