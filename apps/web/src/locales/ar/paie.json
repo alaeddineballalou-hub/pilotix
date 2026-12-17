@@ -854,7 +854,7 @@
       "wins": "مجموعات ناجحة",
       "winsSub": "{{period}}",
       "share": "نصيبك من الربح · {{month}}",
-      "shareSub": "صافي الربح {{net}} × {{p}}",
+      "shareSub": "صافي الربح {{net}} ×\u00a0{{p}}",
       "carried": "خسارة منقولة {{v}}",
       "earnedSub_one": "{{count}} مجموعة ناجحة",
       "earnedSub_other": "{{count}} مجموعات ناجحة"

@@ -742,7 +742,7 @@
       "wins": "Ad sets réussis",
       "winsSub": "{{period}}",
       "share": "Ta part du profit · {{month}}",
-      "shareSub": "profit net {{net}} × {{p}}",
+      "shareSub": "profit net {{net}} ×\u00a0{{p}}",
       "carried": "perte reportée {{v}}",
       "earnedSub_one": "{{count}} ad set réussi",
       "earnedSub_other": "{{count}} ad sets réussis"

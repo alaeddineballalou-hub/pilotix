@@ -151,7 +151,7 @@ function MkProfitCell({ d }: { d: PayMine }) {
   const month = new Date(`${now}-15T12:00:00Z`).toLocaleDateString(i18n.language, { month: 'long' });
   // each of his plans with a %: its ad sets' net so far × its %, and the loss it still carries (a Superviseur has two)
   const line = (x: (typeof cur)[number]) =>
-    `${cur.length > 1 ? `${t(`paie.mk.orders.task.${x.task}`)} : ` : ''}${t('paie.mk.mine.shareSub', { net: daKeep(x.net), p: `${n(x.rate)} %` })}${x.carried > 0 ? ` · ${t('paie.mk.mine.carried', { v: daKeep(x.carried) })}` : ''}`;
+    `${cur.length > 1 ? `${t(`paie.mk.orders.task.${x.task}`)} : ` : ''}${t('paie.mk.mine.shareSub', { net: daKeep(x.net), p: `${n(x.rate)}\u00a0%` })}${x.carried > 0 ? ` · ${t('paie.mk.mine.carried', { v: daKeep(x.carried) })}` : ''}`;
   return (
     <div className="pp-cell">
       <span>{t('paie.mk.mine.share', { month })}</span>
