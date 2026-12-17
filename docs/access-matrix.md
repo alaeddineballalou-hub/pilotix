@@ -735,23 +735,23 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `partners.setWork` |  |  |  |  |  |  |  |  |  | `page:influenceurs` |
 | `pay.access` |  |  |  |  |  |  |  |  |  | — |
 | `pay.accessSet` |  |  |  |  |  |  |  |  |  | — |
-| `pay.answer` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
-| `pay.ask` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | `act:pay.ask` |
-| `pay.askCancel` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | `act:pay.ask` |
+| `pay.answer` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | — |
+| `pay.ask` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | `act:pay.ask` |
+| `pay.askCancel` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | `act:pay.ask` |
 | `pay.assign` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.board` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.cancel` |  |  |  |  |  |  |  |  |  | — |
 | `pay.history` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `pay.mine` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
+| `pay.mine` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | — |
 | `pay.month` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `pay.mySlip` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
+| `pay.mySlip` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | — |
 | `pay.noPlan` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.noPlanPush` |  |  |  |  |  |  |  |  |  | — |
 | `pay.pay` |  |  |  |  |  |  |  |  |  | — |
 | `pay.person` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.planChoices` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.refuse` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `pay.rows` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
+| `pay.rows` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | — |
 | `pay.settings` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.slip` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.stopFrom` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |

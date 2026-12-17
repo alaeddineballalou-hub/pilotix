@@ -10,14 +10,19 @@ import { da, dateOnly } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { ConfirmButton } from '../admin/bits';
+import { inMarketer } from '../../lib/features';
 import { addMonth, monthLabel } from '../agency/parts';
 
 type Net = Out<'management.netProfit'>;
 type Group = Net['groups'][number];
 type GroupKey = Group['key'];
 /** The two blocks of costs, in the order of the owner's picture (10 Dec 2026). */
-const AGENTS: GroupKey[] = ['confirmation', 'suivi', 'sav', 'bonus', 'other'];
+const AGENTS: GroupKey[] = ['sponsor', 'confirmation', 'suivi', 'sav', 'bonus', 'other'];
 const CHEFS: GroupKey[] = ['superviseur', 'client_manager', 'directeur'];
+/** A marketing agency's (17 Dec 2026): its Agent sponsors, no confirmation, suivi, SAV or agents' bonus lines. */
+const MK_AGENTS: GroupKey[] = ['sponsor', 'other'];
+/** A line's name (a marketing agency's own words where it has them: « Superviseurs »). */
+const groupName = (t: (k: string) => string, k: GroupKey) => t(inMarketer() && k === 'superviseur' ? 'paie.mk.charges.superviseur' : `paie.charges.net.group.${k}`);
 const SUGGEST = ['loyer', 'electricite', 'internet', 'credit', 'materiel', 'transport'] as const;
 
 /** This month, Algiers time (the server says which months exist: it refuses one not begun). */
@@ -162,7 +167,7 @@ function NetCard({ net }: { net: Net }) {
   const S = (k: string, o?: Record<string, unknown>) => t(`paie.charges.share.${k}`, o);
   const by = new Map(net.groups.map((g) => [g.key, g]));
   const block = (keys: GroupKey[]) => keys.map((k) => by.get(k)).filter((g): g is Group => !!g && (g.key !== 'other' || g.amount !== 0));
-  const agents = block(AGENTS);
+  const agents = block(inMarketer() ? MK_AGENTS : AGENTS);
   const chefs = block(CHEFS);
   const sum = (gs: Group[]) => gs.reduce((n, g) => n + g.amount, 0);
   // the loss of the months before (the Directeur's: one per agency); the profit his % applies to
@@ -294,7 +299,7 @@ function Block({ title, groups, total }: { title: string; groups: Group[]; total
                 <summary>
                   <span>
                     <Chev />
-                    {t(`paie.charges.net.group.${g.key}`)} <small className="muted ltr">· {g.people.length}</small>
+                    {groupName(t, g.key)} <small className="muted ltr">· {g.people.length}</small>
                   </span>
                   <span className="num ltr">{minus(g.amount)}</span>
                 </summary>
@@ -309,7 +314,7 @@ function Block({ title, groups, total }: { title: string; groups: Group[]; total
               </details>
             ) : (
               <div className="pch-g-row">
-                <span>{t(`paie.charges.net.group.${g.key}`)}</span>
+                <span>{groupName(t, g.key)}</span>
                 <span className="num ltr">{minus(0)}</span>
               </div>
             )}

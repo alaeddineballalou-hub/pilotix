@@ -259,7 +259,7 @@ export const usersProcs = {
     if (!p || !p.active) throw new AppError('unauthorized', 'Votre compte est désactivé');
     // with the person's rights in this boutique (Utilisateurs › Rôles): the menu, the tabs and the buttons follow them
     const s = await sessionWithRights(ctx.db, makeSession(p), ctx.shop);
-    return { ...s, canPay: s.isAdmin || (ctx.shop?.kind !== 'marketer' && (await payManagers(ctx.db)).includes(p.id)) };
+    return { ...s, canPay: s.isAdmin || (await payManagers(ctx.db)).includes(p.id) };
   }),
   'me.language': proc(null, z.object({ language: z.enum(LANGUAGES) }), async (ctx, i) => {
     await ctx.db.query('UPDATE profiles SET language=$2 WHERE id=$1', [ctx.session.profile.id, i.language]);

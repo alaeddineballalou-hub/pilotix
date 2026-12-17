@@ -137,9 +137,11 @@ test('agency payment plans: real dispatch, tenant isolation, seller acceptance, 
     assert.equal((await rpc(chief,'management.payroll',{month:monthOf(clock)})).total,35095);
     clock=Date.parse(periodEnd(monthOf(clock)))+1000;
     assert.equal((await rpc(chief,'management.payroll',{month:monthOf(clock)})).total,0);
-    // A marketer is not an agency. Same owner identity does not bypass workspace permissions.
+    // A marketer is not this agency. Same owner identity does not bypass workspace permissions: a marketing agency has
+    // its own plans (its people's pay, the owner's choices of 17 Dec 2026), never the agency's, and no sellers' plan.
     const mk=await provisionShop(t,{name:'Media Buyer',owner,password:PW,verified:true,kind:'marketer',planId:null,trialDays:0});
-    await assert.rejects(rpc(await as(mk),'management.plans'),/espace d’un marketer/);
+    assert.deepEqual((await rpc(await as(mk),'management.plans')).plans,[]);
+    await assert.rejects(rpc(await as(mk),'management.billingTargets'),/espace d’un marketer/);
     await assert.rejects(rpc(person,'management.billingPropose',{linkId:link.id,productId:0,planId:billing.id}),/Accès refusé/);
     assert.equal((await loadShop(t,{id:agency.id}))?.kind,'agency');
   } finally {await pg.close();}

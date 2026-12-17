@@ -2,8 +2,21 @@
 export type ManagementPlanKind = 'billing' | 'agent';
 export type ManagementFeeMethod = 'none' | 'fixed' | 'percent' | 'tier';
 export type ManagementUpsellMethod = 'double' | 'qty' | 'fixed' | 'percent';
-/** The job a plan pays: confirming orders, following parcels, leading a team (its delivered orders), preparing parcels. */
-export type AgentPlanTask = 'confirmation' | 'suivi' | 'superviseur' | 'depot' | 'directeur' | 'client_manager' | 'sav' | 'reclamation';
+/** The job a plan pays: confirming orders, following parcels, leading a team (its delivered orders), preparing parcels;
+ *  in a marketing agency, running ads (the Agent sponsor). */
+export type AgentPlanTask = 'confirmation' | 'suivi' | 'superviseur' | 'depot' | 'directeur' | 'client_manager' | 'sav' | 'reclamation' | 'sponsor';
+/**
+ * A marketing agency's plan (a marketer's space; the owner, 17 Dec 2026, choice 5: « you choose per person »): any mix
+ * of the monthly salary (`monthly`), an amount per ad set judged « réussi » (`perSuccess`), a % of the net profit
+ * (`profitRate`: the month's total, a loss carried to the next months, his choice 2) and a bonus once a month after N
+ * réussis (`successBonus`). It pays no order: `method` 'none', paid at « delivered », no upsell, no order bonus.
+ */
+export interface MarketingSuccessBonus {
+  /** réussis in the calendar month needed */
+  after: number;
+  /** DA, once that month */
+  amount: number;
+}
 export interface EditablePriceBracket {from:number;to:number|null;amount:number}
 export interface ManagementPlanConfig {
   /** Agent Pay only. Plans created before task selection belong to confirmation. */
@@ -24,6 +37,14 @@ export interface ManagementPlanConfig {
    * charges), a loss carried to the next months; with a monthly salary, never per order. 0 / absent = none.
    */
   profitRate?: number;
+  /**
+   * A marketing agency's plan only (MarketingSuccessBonus): DA for each ad set of his judged « réussi » — his own (Agent
+   * sponsor), his team's (Superviseur), the agency's at his seller (Client manager), all the agency's (Directeur). In a
+   * marketing plan `profitRate` is the % of those ad sets' net profit (a Directeur's: the agency's, as above).
+   */
+  perSuccess?: number;
+  /** A marketing agency's plan only: + amount once in a calendar month, when it reaches `after` ad sets réussis. */
+  successBonus?: MarketingSuccessBonus | null;
   bonus: { enabled: boolean; threshold: number; amount: number };
   upsell: { enabled: boolean; method: ManagementUpsellMethod; rate: number; trigger: 'confirmed' | 'delivered'; ruleVersion?: 2 };
 }
@@ -58,6 +79,19 @@ export const PLAN_LIMITS = {
   bonusThresholdMax: 1_000_000,
 } as const;
 export const agentPlanTask = (p: ManagementPlanConfig): AgentPlanTask => p.agentTask ?? 'confirmation';
+/** Does this plan use a marketing agency's pieces (per réussi, the bonus after N réussis)? */
+export const isMarketingPlan = (p: ManagementPlanConfig) => (p.perSuccess ?? 0) > 0 || !!p.successBonus || p.agentTask === 'sponsor';
+/**
+ * A marketing agency's plan as the person earns it in one month (the plan editor's example, « Mes gains »): `wins` ad sets
+ * réussis, `profit` the net profit its % applies to (already above any loss carried), the salary.
+ */
+export function marketingPlanMonth(p: ManagementPlanConfig, s: { wins: number; profit: number }) {
+  const salary = Math.round(p.monthly || 0);
+  const wins = Math.round((p.perSuccess ?? 0) * Math.max(0, Math.floor(s.wins)));
+  const bonus = p.successBonus && p.successBonus.after > 0 && s.wins >= p.successBonus.after ? Math.round(p.successBonus.amount) : 0;
+  const share = Math.round((Math.max(0, s.profit) * (p.profitRate ?? 0)) / 100);
+  return { salary, wins, bonus, share, total: salary + wins + bonus + share };
+}
 export function planPriceBrackets(p: ManagementPlanConfig): EditablePriceBracket[] {
   if(p.ranges) return p.ranges;
   const [a,b]=p.thresholds??[10000,20000];
@@ -101,7 +135,8 @@ export function simulateManagementPlan(p: ManagementPlanConfig, s: ManagementSim
     p = { ...p, upsell: { ...p.upsell, enabled: false, rate: 0 } };
   }
   // an agency's Directeur, Client manager, SAV and réclamation agents: paid when the orders are delivered, never an upsell
-  if (p.agentTask === 'directeur' || p.agentTask === 'client_manager' || p.agentTask === 'sav' || p.agentTask === 'reclamation') {
+  // (a marketing agency's Agent sponsor: no order at all, the same rule keeps his plan out of the order pieces)
+  if (p.agentTask === 'directeur' || p.agentTask === 'client_manager' || p.agentTask === 'sav' || p.agentTask === 'reclamation' || p.agentTask === 'sponsor') {
     if (p.trigger !== 'delivered') throw new Error('Ce plan est rémunéré à la livraison');
     p = { ...p, upsell: { ...p.upsell, enabled: false, rate: 0 } };
   }

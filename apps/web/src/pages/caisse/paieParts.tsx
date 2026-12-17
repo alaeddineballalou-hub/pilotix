@@ -2,7 +2,8 @@
 // shop's pay days, a payment's state, a payment waiting for « Reçu » / « Pas encore reçu ».
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CAISSE_LIMITS, planPriceBrackets, type ManagementPlanConfig, type PayCalendar, type PayTask } from '@pilotix/shared';
+import { CAISSE_LIMITS, isMarketingPlan, planPriceBrackets, type ManagementPlanConfig, type PayCalendar, type PayTask } from '@pilotix/shared';
+import { inMarketer } from '../../lib/features';
 import type { Out } from '../../lib/backend';
 import { da, dayRange, n, when } from '../../lib/format';
 import i18n from '../../lib/i18n';
@@ -44,10 +45,34 @@ export function calendarText(cal: PayCalendar): string {
   return t('paie.plan.calendar.days', { days: cal.days.join(', ') });
 }
 
+/**
+ * A marketing agency's plan (the owner's choices of 17 Dec 2026), explained: whose ad sets count, then each of its pieces
+ * — the salary, per ad set réussi, the % of the profit (a loss carried), the bonus after N réussis.
+ */
+function MarketingPlanExplain({ plan, compact }: { plan: { task: PayTask; config: ManagementPlanConfig }; compact: boolean }) {
+  const { t } = useTranslation();
+  const p = plan.config;
+  const lines = [
+    p.monthly > 0 ? t('paie.plan.monthly', { v: da(p.monthly) }) : null,
+    (p.perSuccess ?? 0) > 0 ? t('paie.mk.explain.wins', { v: da(p.perSuccess ?? 0) }) : null,
+    (p.profitRate ?? 0) > 0 ? t(plan.task === 'directeur' ? 'paie.mk.explain.profitAgency' : 'paie.mk.explain.profit', { p: n(p.profitRate ?? 0) }) : null,
+    p.successBonus ? t('paie.mk.explain.bonus', { v: da(p.successBonus.amount), count: p.successBonus.after }) : null,
+  ].filter(Boolean) as string[];
+  return (
+    <div className={`pp-plan${compact ? ' compact' : ''}`}>
+      <p className="pp-muted">{t(`paie.mk.what.${plan.task}`)}</p>
+      {lines.length ? lines.map((l) => <p key={l} className="pp-rule">{l}</p>) : <p className="pp-rule"><b>{t('paie.mk.chip.empty')}</b></p>}
+      {!compact && <p className="pp-rule pp-muted">{t('paie.mk.explain.rule')}</p>}
+    </div>
+  );
+}
+
 /** One plan, explained: what pays, how much (its price steps), the upsell, a salary. */
 export function PlanExplain({ plan, compact = false }: { plan: { task: PayTask; name: string; config: ManagementPlanConfig; since?: string }; compact?: boolean }) {
   const { t } = useTranslation();
   const p = plan.config;
+  // a marketing agency's plan: its ad sets' pieces, never an order's
+  if (inMarketer() || isMarketingPlan(p)) return <MarketingPlanExplain plan={plan} compact={compact} />;
   const per = plan.task === 'confirmation' && p.trigger === 'confirmed' ? 'confirmationConfirmed' : plan.task;
   const brackets = p.method === 'tier' ? planPriceBrackets(p) : [];
   const label = (b: { from: number; to: number | null }, i: number) => (i === 0 ? t('paie.plan.upTo', { v: da(b.to ?? 0) }) : b.to === null ? t('paie.plan.from', { v: da(b.from - 1) }) : t('paie.plan.between', { a: n(b.from), b: da(b.to) }));

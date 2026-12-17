@@ -197,6 +197,9 @@ export const WAREHOUSE_REFS: readonly Ref[] = [
 export const NOT_REFS: readonly string[] = [
   // A seller's product id in an agency schema, not a reference to this schema's products table.
   'management_billing_terms.product_id',
+  // A marketing agency's ad set seen « réussi » (mkpay.ts): who ran it, as the seller's store knows him — that store's
+  // profile, never this schema's
+  'mk_pay_wins.marketer_id',
   // Landing pages › Réglages › « Team et fournisseurs »: who added a number, and the team's tests (never real orders:
   // a product or account they name is not used for it, and the list shows a test of a deleted product without it)
   'landing_lists.added_by',

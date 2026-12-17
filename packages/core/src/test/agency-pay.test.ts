@@ -11,7 +11,8 @@ const plan = (task: 'confirmation' | 'suivi', rate: number) => ({ ...structuredC
 
 test('agency pay: the jobs paid there', () => {
   assert.equal(payIsOn({ kind: 'agency', features: [] }), true);
-  assert.equal(payIsOn({ kind: 'marketer', features: null }), false);
+  // (a marketing agency pays its people too: marketing-pay.test.ts)
+  assert.equal(payIsOn({ kind: 'marketer', features: null }), true);
   assert.deepEqual(payTasksIn('agency', ['confirmation', 'suivi']), ['confirmation', 'suivi']);
   // an agent manager: his team, and his own confirmation and suivi (the owner, 10 Dec 2026: « agent manager he has thre
   // plan »); an agency's one saved before jobs existed reads as its Superviseur

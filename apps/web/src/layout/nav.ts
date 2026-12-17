@@ -279,6 +279,10 @@ export const MARKETER_NAV: NavItem[] = [
   { id: 'comptepro', icon: 'medal', roles: [] },
   // « Équipe » like a confirmation agency's (the owner's choice 1, 17 Dec 2026): its people in their pyramid, its jobs
   { id: 'equipe', icon: 'users', roles: [], manageUsers: true, pages: ['equipe'], href: '#/equipe/personnes' },
+  // the pay like a confirmation agency's (his choice 2 of the same day): « Mes gains » for each person (his ad sets réussis,
+  // his bonus, his % of the profit, his salary), « Paie et tarifs » for the admin and the people he chose
+  { id: 'gains', icon: 'wallet', roles: ['marketer', 'agent_manager'], onlyIf: (_r, admin) => !admin },
+  { id: 'paie', icon: 'wallet', roles: [], payBoss: true },
   { id: 'reglages', icon: 'settings', roles: [] },
   { id: 'profil', icon: 'usercog', roles: null, hidden: true, subs: ['infos', 'parametres', 'securite'] },
   { id: 'boutiques', icon: 'store', roles: null, hidden: true },

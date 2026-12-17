@@ -32,10 +32,13 @@ import { sendPush } from './push';
 import { hadAlertSql, savedSql, saverSql, swappedInSql } from './alerttouch';
 import { jobSetup } from './agencyjobs';
 import { keepPaidNets, profitRows } from './agencyprofit';
+import { keepMkNets, mkPayRows, mkShares } from './mkpay';
 import { underOf } from './teamtree';
 import { MANAGER_BOX_FROM } from './ordermanagers';
 
-const STAFF = PAID_STAFF;
+// (a marketing agency's media buyers have the marketer role only: their own pay is « Mes gains » too; a store's
+// marketer has no pay job here — shared payTasksOf — so these answer him an empty pay)
+const STAFF = [...PAID_STAFF, 'marketer'] as const;
 export const PAY_CALENDAR_KEY = 'payCalendar';
 export const PAY_ACOMPTE_KEY = 'payAcompte';
 const Id = z.number().int().positive();
@@ -50,18 +53,27 @@ export const ALERT_PAY_FROM = '2026-12-01T00:00:00+01:00';
 // An agency's people work on its sellers' orders, in each seller's own store (where they have a profile of their own,
 // agency_id = the agency). Their pay counts the orders the agency confirmed (conf_agency_id) or followed
 // (follow_agency_id) there. The agency's db is marked by paySpace (each request, the job, Co-Pilot).
+// A marketing agency (a marketer's own space, the owner's choice « 1 and two » of 17 Dec 2026) pays its people the same
+// way, on their ad sets in its sellers' stores instead of orders (mkpay.ts › mkPayRows).
 interface AgencySpace {
   t: Tenancy;
   agencyId: number;
+  /** a confirmation agency, or a marketing agency (a marketer's space) */
+  kind: 'agency' | 'marketer';
+  /** this request's ad sets of each seller's store, counted once for everyone it pays (mkpay.ts) */
+  mk: Map<string, Promise<unknown>>;
 }
 const SPACE = new WeakMap<object, AgencySpace>();
 /** Marks this request's db as an agency's (its pay reads its sellers' stores). */
 export function paySpace(ctx: Ctx): void {
-  if (ctx.shop?.kind === 'agency' && ctx.t && ctx.shop.id) SPACE.set(ctx.db, { t: ctx.t, agencyId: ctx.shop.id });
+  const kind = ctx.shop?.kind;
+  if ((kind === 'agency' || kind === 'marketer') && ctx.t && ctx.shop!.id) SPACE.set(ctx.db, { t: ctx.t, agencyId: ctx.shop!.id, kind, mk: new Map() });
 }
-const kindOf = (db: Db) => (SPACE.has(db) ? 'agency' : 'store');
+const kindOf = (db: Db) => SPACE.get(db)?.kind ?? 'store';
 /** This db's agency (paySpace), or null: a store. */
 export const agencySpaceOf = (db: Db): AgencySpace | null => SPACE.get(db) ?? null;
+/** A marketing agency's db (paySpace): its pay counts ad sets. */
+const mkSpace = (db: Db) => SPACE.get(db)?.kind === 'marketer';
 /** The jobs a person must have a plan for here (allowed: may have). */
 /** The jobs a person is paid for here: in an agency, from their job (`job`; agencyjobs.ts). */
 const tasksOf = (db: Db, roles: string[], allowed = false, job?: string | null) => payTasksIn(kindOf(db), roles, allowed, job);
@@ -71,13 +83,14 @@ const tasksOf = (db: Db, roles: string[], allowed = false, job?: string | null) 
  * shared/pay.ts › payTasksIn), never losing a job's pay; elsewhere none.
  */
 async function jobsHere(db: Db): Promise<(id: number, roles: readonly string[]) => string | null> {
-  if (!SPACE.has(db)) return () => null;
-  const setup = await jobSetup(db);
+  const sp = SPACE.get(db);
+  if (!sp) return () => null;
+  const setup = await jobSetup(db, sp.kind);
   // its administrator: no job, unless he named himself the Directeur (agencyjobs.ts › agency.jobs.meDirecteur)
   return (id, roles) => (roles.includes('admin') ? (setup.people[String(id)] === 'directeur' ? 'directeur' : null) : (setup.people[String(id)] ?? null));
 }
-/** Where to open the pay pages (an agency: Facturation › Paie and « Mes gains »). */
-const boardUrl = (db: Db) => (SPACE.has(db) ? '#/equipe/paie' : '#/caisse/paie');
+/** Where to open the pay pages (an agency: Facturation › Paie and « Mes gains »; a marketing agency: Paie et tarifs). */
+const boardUrl = (db: Db) => (mkSpace(db) ? '#/paie/personnes' : SPACE.has(db) ? '#/equipe/paie' : '#/caisse/paie');
 const mineUrl = (db: Db) => (SPACE.has(db) ? '#/gains' : '#/macaisse');
 const mineName = (db: Db) => (SPACE.has(db) ? 'Mes gains' : 'Ma caisse');
 
@@ -304,10 +317,15 @@ export function upsellFee(p: ManagementPlanConfig, fee: number, price: number, e
 
 export interface PayRow {
   /** correction: a delivery already paid that stopped being « Livrée » (a minus line, `at` = when it stopped) */
-  /** profit: an agency Directeur's share of a month's net profit (agencyprofit.ts), on the 1st of the next month */
-  kind: 'order' | 'salary' | 'correction' | 'profit';
+  /** profit: an agency Directeur's share of a month's net profit (agencyprofit.ts), on the 1st of the next month; a
+   *  marketing agency's person's % of his ad sets' net profit of a month (mkpay.ts), at the end of that month */
+  /** adset: a marketing agency's ad set judged « réussi » (`at`: when Pilotix first saw it so, mkpay.ts); bonus: its
+   *  bonus once a month after N réussis (`at`: the N-th one) */
+  kind: 'order' | 'salary' | 'correction' | 'profit' | 'adset' | 'bonus';
   task: PayTask;
   orderId: number | null;
+  /** an ad set's row (kind 'adset'): its Meta id, in its seller's store (`store`) */
+  adsetId?: string | null;
   ref: string | null;
   product: string;
   /** the main product's unit price (without delivery) */
@@ -318,7 +336,8 @@ export interface PayRow {
   /** extra articles delivered (the real upsell) */
   extra: number;
   at: string;
-  event: 'delivered' | 'confirmed' | 'prepared' | 'month';
+  /** judged: an ad set seen « réussi » (a marketing agency) */
+  event: 'delivered' | 'confirmed' | 'prepared' | 'month' | 'judged';
   step: number | null;
   /** that price step's limits (a plan by price steps), for the payslip: « 2 001 – 5 000 DA » */
   stepFrom?: number | null;
@@ -344,8 +363,10 @@ export interface PayRow {
  */
 export type PayPart = 'confirmation' | 'equipe' | 'suivi' | 'autres' | 'salaire' | 'part';
 export const PAY_PARTS: readonly PayPart[] = ['confirmation', 'equipe', 'suivi', 'autres', 'salaire', 'part'];
+/** (a marketing agency: an Agent sponsor's own ad sets go in the first column, « Ses ad sets », as an agent's own
+ *  confirmations do; a Superviseur's team in « Son équipe ») */
 export const payPartOf = (r: Pick<PayRow, 'kind' | 'task'>): PayPart =>
-  r.kind === 'salary' ? 'salaire' : r.kind === 'profit' ? 'part' : r.task === 'confirmation' ? 'confirmation' : r.task === 'superviseur' ? 'equipe' : r.task === 'suivi' ? 'suivi' : 'autres';
+  r.kind === 'salary' ? 'salaire' : r.kind === 'profit' ? 'part' : r.task === 'confirmation' || r.task === 'sponsor' ? 'confirmation' : r.task === 'superviseur' ? 'equipe' : r.task === 'suivi' ? 'suivi' : 'autres';
 
 const ITEMS = `(SELECT jsonb_agg(jsonb_build_object('p', i.product_id, 'v', i.variant_id, 'q', i.qty, 'u', i.unit_price, 'n', p.name) ORDER BY i.id)
    FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id) AS items`;
@@ -430,7 +451,8 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
   // that he did himself is his (he holds it as its chef). Before that moment: his team's orders, as they were paid then.
   // A delivery: the plan, and that rule, of the day it was confirmed (planDay, choice 2 of 11 Dec 2026).
   const BOX = Date.parse(MANAGER_BOX_FROM);
-  const sources = agencySpace ? await sourcesOf(db, personId, tasks.has('directeur') || tasks.has('superviseur')) : [{ db, ids: [personId], agency: null, store: null } as Source];
+  // (a marketing agency pays no order: its people's ad sets, below — mkpay.ts)
+  const sources = mkSpace(db) ? [] : agencySpace ? await sourcesOf(db, personId, tasks.has('directeur') || tasks.has('superviseur')) : [{ db, ids: [personId], agency: null, store: null } as Source];
   for (const src of sources) {
   services = src.db === db ? services : await servicesOf(src.db);
   store = src.store;
@@ -625,6 +647,9 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
       if (tm && tm.config!.trigger === 'prepared') push('depot', tm, o, 'prepared', iso(o.prepared_at), true, false, null);
     }
   }
+  // a marketing agency: its people's ad sets in each seller's store — each one judged « réussi », the bonus after N of
+  // them in a month, the % of the month's net profit (mkpay.ts; the owner's choices of 17 Dec 2026)
+  if (mkSpace(db)) rows.push(...(await mkPayRows(db, personId, terms, from, to, opts.now ?? Date.now())));
   // a monthly salary: once a month, in the period holding the 1st of the month. Someone turned off earns none for a month
   // that starts while he is away (Paie step 1, 11 Dec 2026: an agent turned off still counted a salary in December; back at
   // work later, the months he was away never come back: pay_away)
@@ -789,6 +814,8 @@ const closedTotal = (l: { ready: { total: number }; due: PayPeriodSum | null }) 
  *  plans of the day each was confirmed, planDay; the suivi under today's plan). */
 async function coming(db: Db, personId: number, terms: PayTerm[], now: number) {
   const out = { count: 0, amount: 0 };
+  // (a marketing agency pays no order: nothing on the road)
+  if (mkSpace(db)) return out;
   const road = `(o.follow_status IS NULL OR o.follow_status IN ('to_prepare','prepared','shipped','out_for_delivery','failed','alert','in_exchange'))`;
   for (const src of await sourcesOf(db, personId, !!termAt(terms, 'directeur', now) || terms.some((x) => x.task === 'superviseur'))) {
   const services = new Set<number>((await src.db.query('SELECT id FROM products WHERE is_service')).map((r: any) => num(r.id)));
@@ -1012,8 +1039,11 @@ export async function payKeep(ctx: Ctx): Promise<Set<number>> {
 export async function payAlerts(db: Db, now: number) {
   const people = await payPeople(db);
   const terms = await termsOf(db, people.map((p) => p.id));
+  // a marketing agency (17 Dec 2026): « sans plan » only once it made its first pay plan (its Paie et tarifs opened), so
+  // the marketers already working in Pilotix are not told every morning about a page they never used
+  const started = !mkSpace(db) || (await db.query(`SELECT 1 FROM management_payment_plans WHERE kind = 'agent' LIMIT 1`)).length > 0;
   const noPlan = people
-    .map((p) => ({ id: p.id, name: p.name, createdBy: p.createdBy, missing: p.required.filter((t) => !termAt(terms.get(p.id) ?? [], t, now)) }))
+    .map((p) => ({ id: p.id, name: p.name, createdBy: p.createdBy, missing: started ? p.required.filter((t) => !termAt(terms.get(p.id) ?? [], t, now)) : [] }))
     .filter((p) => p.missing.length > 0);
   const notReceived = (
     await db.query(`SELECT p.id, p.profile_id, p.amount, p.kind, p.answered_at, u.name FROM pay_payments p JOIN profiles u ON u.id = p.profile_id WHERE p.status = 'not_received' ORDER BY p.answered_at DESC`)
@@ -1037,8 +1067,10 @@ function teamGains(rows: PayRow[], from: string) {
     if (!x) m.set(key, (x = { agentId: id, name: id === null ? '' : (r.agent ?? ''), orders: new Set(), amount: 0, upsell: 0 }));
     x.amount += r.amount;
     x.upsell += r.upsell;
-    // each store numbers its own orders (as Paie); a delivery taken back is not one more order
+    // each store numbers its own orders (as Paie); a delivery taken back is not one more order (a marketing agency: each
+    // ad set réussi of his team)
     if (r.kind === 'order' && r.orderId !== null) x.orders.add(`${r.store ?? ''}#${r.orderId}`);
+    else if (r.kind === 'adset' && r.adsetId) x.orders.add(`ad:${r.store ?? ''}#${r.adsetId}`);
   }
   return [...m.values()]
     .map((x) => ({ agentId: x.agentId, name: x.name, orders: x.orders.size, amount: x.amount, upsell: x.upsell }))
@@ -1046,6 +1078,11 @@ function teamGains(rows: PayRow[], from: string) {
     .sort((a, b) => Number(a.agentId === null) - Number(b.agentId === null) || b.amount - a.amount || a.name.localeCompare(b.name));
 }
 
+/** The month before the one holding t (AAAA-MM, Algiers). */
+const monthBefore = (t: number) => {
+  const d = new Date(t + 3_600_000);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+};
 /** A person's full page (Ma caisse for himself, or the owner looking at him). */
 async function personView(ctx: Ctx, personId: number) {
   const now = ctx.now();
@@ -1074,6 +1111,8 @@ async function personView(ctx: Ctx, personId: number) {
     requests,
     /** a chef d'équipe: what he earned from each person of his team in the open period (the Caisse is the admin's only) */
     team: teamGains(l.rows, l.open.from),
+    /** a marketing agency: his % of his ad sets' profit, this month and the one before (the net so far, the loss carried) */
+    mkProfit: mkSpace(ctx.db) ? (await mkShares(ctx.db, personId, l.terms, now)).filter((s) => s.month >= monthBefore(now)) : [],
     /** the open period's orders (newest first) */
     rows: l.rows.filter((r) => Date.parse(r.at) >= Date.parse(l.open.from)).slice(0, 300),
   };
@@ -1282,7 +1321,7 @@ export async function payPlansOnSave(
     if (!c || c.task !== task) throw bad('Plan de paie introuvable, archivé ou fait pour un autre travail');
   }
   if (!p.write) {
-    const LABEL: Record<PayTask, string> = { confirmation: 'Confirmation', suivi: 'Suivi', superviseur: 'Superviseur', depot: 'Dépôt', directeur: 'Directeur', client_manager: 'Client manager', sav: 'SAV', reclamation: 'Réclamation' };
+    const LABEL: Record<PayTask, string> = { confirmation: 'Confirmation', suivi: 'Suivi', superviseur: 'Superviseur', depot: 'Dépôt', directeur: 'Directeur', client_manager: 'Client manager', sav: 'SAV', reclamation: 'Réclamation', sponsor: 'Agent sponsor' };
     const missing = need.filter((t) => !given.has(t) && !termAt(terms, t, now) && choices.some((c) => c.task === t));
     if (missing.length) throw bad(`Choisissez le plan de paie : ${missing.map((t) => LABEL[t]).join(', ')}`);
     return;
@@ -1321,7 +1360,7 @@ async function noPlanFor(ctx: Ctx) {
   return ctx.session.isAdmin ? all : all.filter((x) => x.createdBy === ctx.session.profile.id);
 }
 
-const TASK_FR: Record<PayTask, string> = { confirmation: 'confirmation', suivi: 'suivi', superviseur: 'superviseur', depot: 'dépôt', directeur: 'directeur', client_manager: 'client manager', sav: 'SAV', reclamation: 'réclamation' };
+const TASK_FR: Record<PayTask, string> = { confirmation: 'confirmation', suivi: 'suivi', superviseur: 'superviseur', depot: 'dépôt', directeur: 'directeur', client_manager: 'client manager', sav: 'SAV', reclamation: 'réclamation', sponsor: 'agent sponsor' };
 const PUSHED_KEY = 'payNoPlanPushedOn';
 
 // ---------------------------------------------------------------- paying
@@ -1542,7 +1581,7 @@ export const payProcs = {
       paidUntil: terms.length ? new Date(Math.max(Math.min(...terms.map((t) => t.at)), paid ? Date.parse(iso(paid)) : -Infinity)).toISOString() : null,
       tasks: { confirmation: tasksOf(ctx.db, ['confirmation']), suivi: tasksOf(ctx.db, ['suivi']), agent_manager: tasksOf(ctx.db, ['agent_manager'], true), depot: tasksOf(ctx.db, ['depot']) },
       kind: kindOf(ctx.db),
-      plansUrl: SPACE.has(ctx.db) ? '#/equipe/paie' : '#/management/plans',
+      plansUrl: mkSpace(ctx.db) ? '#/paie/modeles' : SPACE.has(ctx.db) ? '#/equipe/paie' : '#/management/plans',
     };
   }),
 
@@ -1663,6 +1702,14 @@ export const payProcs = {
             else if (r.task === 'superviseur') sum.equipeUp += r.upsell;
             // (a delivery taken back takes its upsell back too: its line is negative)
             sum.upsell += r.upsell;
+            // a marketing agency: each ad set réussi is one line, counted as the orders are (« Ses ad sets », « Son équipe »)
+            if (r.kind === 'adset' && r.adsetId) {
+              const key = `ad:${r.store ?? ''}#${r.adsetId}`;
+              orders.add(key);
+              paidOrders.add(key);
+              if (r.task === 'sponsor') conf.add(key);
+              else if (r.task === 'superviseur') equipe.add(key);
+            }
             if (r.kind === 'order') {
               if (r.orderId !== null) {
                 // each store numbers its own orders: in an agency, one order is its store and its number
@@ -1914,6 +1961,8 @@ export const payProcs = {
         // an agency Directeur's share just paid: the months it was counted on keep their net as it is now (agencyprofit.ts;
         // never a reason to undo the payment: the next look keeps it otherwise)
         if (SPACE.has(ctx.db) && l.terms.some((t) => t.task === 'directeur' && (t.config?.profitRate ?? 0) > 0)) await keepPaidNets(ctx.db, l.terms, now).catch(() => undefined);
+        // a marketing agency's person's % of his ad sets' profit just paid: the same, for his months (mkpay.ts)
+        if (mkSpace(ctx.db)) await keepMkNets(ctx.db, i.personId, l.terms, now).catch(() => undefined);
         await sendPush(ctx, [i.personId], { title: 'Ta paie est payée', body: `${ctx.session.profile.name} a payé ${i.amount} DA (${periodText(from, to)}). Tu l’as reçue ? Réponds dans ${mineName(ctx.db)}.`, tag: `pay-${id}`, url: mineUrl(ctx.db) }).catch(() => 0);
         return { id };
       });

@@ -14,7 +14,7 @@ export async function payManagers(db: Db): Promise<number[]> {
 }
 /** The admin, or a person he chose (never a marketer's space). */
 export async function canManagePay(ctx: Ctx): Promise<boolean> {
-  if (ctx.shop?.kind === 'marketer') return false;
+  // (a marketing agency pays its people too, the owner's choices of 17 Dec 2026)
   return ctx.session.isAdmin || (await payManagers(ctx.db)).includes(ctx.session.profile.id);
 }
 export async function payBoss(ctx: Ctx) {

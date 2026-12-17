@@ -8,6 +8,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CAISSE_LIMITS, payNextReady, payPeriodAt, payReadyAt, type PayCalendar } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { da, daKeep, when } from '../../lib/format';
+import { inMarketer } from '../../lib/features';
 import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { useMedia } from '../../lib/useMedia';
@@ -413,7 +414,7 @@ function PaySheet({ b, f, onClose }: { b: Board; f: PayFor; onClose: () => void 
                 <div className="pp-grow">
                   <b>{period(x.from, x.to)}</b>
                   <small>
-                    {t('paie.earnedSub', { count: x.orders, upsells: x.upsells })}
+                    {inMarketer() ? t('paie.mk.board.period') : t('paie.earnedSub', { count: x.orders, upsells: x.upsells })}
                     {x.back > 0 ? ` · ${t('paie.minusBack', { v: daKeep(x.back) })}` : ''}
                     {x.acomptes > 0 ? ` · ${t('paie.minusAcompte', { v: daKeep(x.acomptes) })}` : ''}
                   </small>

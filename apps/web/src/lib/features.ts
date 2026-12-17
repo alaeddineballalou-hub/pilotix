@@ -35,9 +35,12 @@ export const pageIsSoon = (page: string, sub?: string) => {
   return !!soon.length && !pageIsOn(page, sub) && routeFeatures(page, sub).some((k) => soonHas(soon, k));
 };
 
-/** Agent pay (Caisse › Paie, the pay in Ma caisse): a store whose plan has it, and a confirmation agency (Facturation ›
- *  Paie, « Mes gains »). A marketer's space pays its own way. */
-export const payOn = () => payIsOn(shop) && (shop?.kind === 'agency' || pageIsOn('caisse', 'paie'));
+/** Agent pay (Caisse › Paie, the pay in Ma caisse): a store whose plan has it, a confirmation agency (Facturation ›
+ *  Paie, « Mes gains ») and a marketing agency (a marketer's space: Paie et tarifs, « Mes gains »; the owner's choices
+ *  of 17 Dec 2026). */
+export const payOn = () => payIsOn(shop) && (shop?.kind === 'agency' || shop?.kind === 'marketer' || pageIsOn('caisse', 'paie'));
+/** In a marketing agency's own space (a marketer's): its pay counts ad sets, not orders. */
+export const inMarketer = () => shop?.kind === 'marketer';
 /** In a confirmation agency's own space. */
 export const inAgency = () => shop?.kind === 'agency';
 

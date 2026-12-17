@@ -694,6 +694,9 @@ export const sellerProcsOf = (kind: 'agency' | 'marketer') => (kind === 'markete
 
 const MANAGEMENT_PROCS = new Set(['management.plans', 'management.rolePlans', 'management.netProfit', 'management.chargeAdd', 'management.chargeDelete', 'management.planSave', 'management.planPreview', 'management.planClone', 'management.planAssign', 'management.planArchive', 'management.planDelete', 'management.bonuses', 'management.bonusSave', 'management.bonusClone', 'management.bonusDelete', 'management.bonusAssign', 'management.bonusRespond', 'management.bonusOfferAgent', 'management.billingTargets', 'management.billingPropose', 'management.payroll', 'management.payrollClose', 'management.agentScores']);
 
+/** A marketing agency's « Paie et tarifs » (the owner's choices « 1 and two », 17 Dec 2026): its plans and its profit. */
+const MARKETER_MANAGEMENT = new Set(['management.plans', 'management.rolePlans', 'management.netProfit', 'management.chargeAdd', 'management.chargeDelete', 'management.planSave', 'management.planPreview', 'management.planClone', 'management.planArchive', 'management.planDelete']);
+
 const AGENCY_INBOX = new Set(['inbox.list', 'inbox.read', 'inbox.readAll', 'inbox.run', 'push.key', 'push.subscribe', 'push.unsubscribe', 'push.test']);
 /** What a partner's own space answers (its own team and account; the rest are the agency.* actions). */
 const AGENCY_SPACE = new Set(['me.get', 'me.language', 'me.password', 'me.ui', 'me.setUi', 'me.update', 'me.seen', 'me.delete', 'management.myBonuses', 'users.list', 'users.create', 'users.update', 'users.phoneCheck', 'admin.users.resetPassword', 'boutiques.list', 'boutiques.slugCheck', 'boutiques.save']);
@@ -717,8 +720,10 @@ export async function agencyGate(name: string, ctx: Ctx, input: unknown): Promis
     if (name.startsWith('agency.') || AGENCY_SPACE.has(name)) return;
     // Only these plan actions belong to the agency itself; role checks still run before this gate.
     if (kind === 'agency' && MANAGEMENT_PROCS.has(name)) return;
-    // an agency pays its people with the agent pay (Facturation › Paie, « Mes gains »)
-    if (kind === 'agency' && name.startsWith('pay.')) return;
+    // an agency pays its people with the agent pay (Facturation › Paie, « Mes gains »); a marketing agency too, on their
+    // ad sets (Paie et tarifs, « Mes gains »: pay.ts, mkpay.ts)
+    if (name.startsWith('pay.')) return;
+    if (kind === 'marketer' && MARKETER_MANAGEMENT.has(name)) return;
     if (kind === 'agency' && AGENCY_COL_PRESETS.has(name)) return;
     // team levels: each person's boss and the people under a chef (teamtree.ts checks who may) — a marketing agency's
     // pyramid too (the owner's choice 1, 17 Dec 2026)

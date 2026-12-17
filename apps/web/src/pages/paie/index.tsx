@@ -8,6 +8,9 @@
 //   - Charges (an agency's admin only; the owner, 9–10 Dec 2026): the month's charges and net profit, and the
 //     Directeur's share of it
 //   - Accès (the admin): who else manages the pay
+// A marketing agency (a marketer's space; the owner's choices of 17 Dec 2026) has the same page: its plans per job
+// (MarketingPlans: salary, per ad set réussi, % of the profit, bonus), its people, its charges, the access — its
+// sellers' prices stay in Vendeurs.
 import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAction, useRpc } from '../../lib/query';
@@ -21,25 +24,27 @@ const PaieBoard = lazy(() => import('../caisse/PaieBoard').then((m) => ({ defaul
 const AgencyPaymentPlans = lazy(() => import('../admin/AgencyPaymentPlans').then((m) => ({ default: m.AgencyPaymentPlans })));
 const ManagementPlans = lazy(() => import('../admin/ManagementPlans').then((m) => ({ default: m.ManagementPlans })));
 const Charges = lazy(() => import('./Charges').then((m) => ({ default: m.Charges })));
+const MarketingPlans = lazy(() => import('./MarketingPlans').then((m) => ({ default: m.MarketingPlans })));
 
 type Tab = 'modeles' | 'personnes' | 'prix' | 'agences' | 'charges' | 'acces';
 
-function Page({ sub, agency }: PageProps & { agency: boolean }) {
+function Page({ sub, agency, marketer = false }: PageProps & { agency: boolean; marketer?: boolean }) {
   const { t } = useTranslation();
   const { session } = useSession();
   const admin = !!session?.isAdmin;
-  // Charges: the agency's admin only (the owner, 10 Dec 2026: its profit and the Directeur's share are his alone)
-  const tabs: Tab[] = ['modeles', 'personnes', agency ? 'prix' : 'agences', ...(agency && admin ? (['charges'] as const) : []), ...(admin ? (['acces'] as const) : [])];
+  // Charges: the agency's admin only (the owner, 10 Dec 2026: its profit and the Directeur's share are his alone); a
+  // marketing agency has no « Prix vendeurs » here (its prices are in Vendeurs)
+  const tabs: Tab[] = ['modeles', 'personnes', ...(marketer ? [] : [agency ? ('prix' as const) : ('agences' as const)]), ...(agency && admin ? (['charges'] as const) : []), ...(admin ? (['acces'] as const) : [])];
   const tab: Tab = tabs.includes(sub as Tab) ? (sub as Tab) : 'modeles';
   const L = (k: string) => t(`paie.tarifs.${k}`);
   return (
     <>
       <StageBar flow={false} current={tab} items={tabs.map((k) => ({ key: k, label: L(`tab.${k}`), href: `#/paie/${k}` }))} />
       <div className="ptx">
-        <p className="ptx-lead">{L(`lead.${tab}`)}</p>
+        <p className="ptx-lead">{marketer && tab === 'modeles' ? L('lead.modelesMk') : L(`lead.${tab}`)}</p>
         <Suspense fallback={<Loading />}>
           {tab === 'modeles' ? (
-            agency ? <AgencyPaymentPlans bare noPayroll initialKind="agent" only={['agent']} /> : <ManagementPlans initialKind="agent" agentOnly />
+            marketer ? <MarketingPlans /> : agency ? <AgencyPaymentPlans bare noPayroll initialKind="agent" only={['agent']} /> : <ManagementPlans initialKind="agent" agentOnly />
           ) : tab === 'personnes' ? (
             <PaieBoard />
           ) : tab === 'prix' ? (
@@ -62,6 +67,10 @@ export function StorePaie(p: PageProps) {
 }
 export function AgencyPaie(p: PageProps) {
   return <Page {...p} agency />;
+}
+/** A marketing agency's (a marketer's space): its plans are its jobs' (MarketingPlans). */
+export function MarketerPaie(p: PageProps) {
+  return <Page {...p} agency marketer />;
 }
 
 /** A seller: the agencies' prices are theirs (read only, in Partenaires › Agences); they apply to the orders given to them. */

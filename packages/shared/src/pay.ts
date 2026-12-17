@@ -5,22 +5,40 @@
 import { featureOn } from './features';
 
 /**
- * The jobs a person is paid for. The last four exist in a confirmation agency only (its jobs, agency-jobs.ts; the owner,
+ * The jobs a person is paid for. The four after dépôt exist in an agency only (its jobs, agency-jobs.ts; the owner,
  * 9 Dec 2026: « include the pay plans for agent and our users, it should be created for each role »): the Directeur (all
  * the agency's delivered orders), a Client manager (his client's), an SAV and a réclamation agent (the « Commandes
- * sauvées » they saved, alerttouch.ts › saverSql).
+ * sauvées » they saved, alerttouch.ts › saverSql). The last one is a marketing agency's (the owner, 17 Dec 2026, « create
+ * an agency account same as agency confirmation »): the Agent sponsor, paid on his own ad sets (MARKETING_PAY_TASKS).
  */
-export const PAY_TASKS = ['confirmation', 'suivi', 'superviseur', 'depot', 'directeur', 'client_manager', 'sav', 'reclamation'] as const;
+export const PAY_TASKS = ['confirmation', 'suivi', 'superviseur', 'depot', 'directeur', 'client_manager', 'sav', 'reclamation', 'sponsor'] as const;
 export type PayTask = (typeof PAY_TASKS)[number];
 
 /**
- * Agent pay runs in a store whose plan has Caisse › Paie, and in a confirmation agency (Facturation › Paie for its
- * chief, « Mes gains » for each agent: their orders in every seller's store). A marketer's space pays its own way.
+ * Agent pay runs in a store whose plan has Caisse › Paie, in a confirmation agency (Facturation › Paie for its chief,
+ * « Mes gains » for each agent: their orders in every seller's store), and in a marketing agency (a marketer's space:
+ * « Paie et tarifs », « Mes gains »: their ad sets in every seller's store; the owner's choice « 1 and two », 17 Dec 2026).
  */
 export function payIsOn(shop: { kind?: string | null; features?: readonly string[] | null } | null | undefined): boolean {
-  if (shop?.kind === 'agency') return true;
+  if (shop?.kind === 'agency' || shop?.kind === 'marketer') return true;
   return (!shop?.kind || shop.kind === 'store') && featureOn(shop?.features, 'caisse/paie');
 }
+
+/**
+ * A marketing agency's pay jobs (the owner, 17 Dec 2026: choice 5 « you choose per person »), each plan any mix of a
+ * monthly salary, an amount per ad set judged « réussi », a % of the net profit and a bonus after N réussis in a month:
+ * - the Agent sponsor (media buyer): his own ad sets;
+ * - the Superviseur: his team's ad sets (never his own: they are his Agent sponsor plan — « 2 plans »);
+ * - the Client manager: all the agency's ad sets at his seller;
+ * - the Directeur: all the agency's ad sets; his % is of the agency's net profit after all charges, like The Closer's.
+ */
+export const MARKETING_PAY_TASKS: readonly PayTask[] = ['directeur', 'client_manager', 'superviseur', 'sponsor'];
+const MARKETING_JOB_PAY: Record<string, readonly PayTask[] | undefined> = {
+  directeur: ['directeur'],
+  client_manager: ['client_manager'],
+  superviseur: ['superviseur', 'sponsor'],
+  sponsor: ['sponsor'],
+};
 
 /** The jobs of a confirmation agency that have their own pay (an agency's job → its pay job). */
 export const AGENCY_PAY_TASKS: readonly PayTask[] = ['directeur', 'client_manager', 'superviseur', 'confirmation', 'suivi', 'sav', 'reclamation'];
@@ -59,6 +77,12 @@ export const MANAGER_PAY_TASKS: readonly PayTask[] = ['superviseur', 'confirmati
  * plans); its administrator, by nothing (unless he holds the Directeur job: `job`).
  */
 export function payTasksIn(kind: string | null | undefined, roles: readonly string[], allowed = false, job?: string | null): PayTask[] {
+  // a marketing agency: its job (a person saved before jobs: a chef as the Superviseur, a media buyer as the Agent
+  // sponsor); its administrator, nothing (unless he holds the Directeur job); the « CM contenu » job: not paid yet
+  if (kind === 'marketer') {
+    const j = job || (roles.includes('admin') ? null : roles.includes('agent_manager') ? 'superviseur' : roles.includes('marketer') ? 'sponsor' : null);
+    return j ? [...(MARKETING_JOB_PAY[j] ?? [])] : [];
+  }
   if (kind === 'agency') {
     const j = job || (roles.includes('agent_manager') && !roles.includes('admin') ? 'superviseur' : null);
     if (j) return payTasksOfJob(j, roles);
@@ -106,9 +130,11 @@ export const PAY_TASK_ROLE: Record<PayTask, string> = {
   client_manager: 'agent_manager',
   sav: 'sav',
   reclamation: 'sav',
+  sponsor: 'marketer',
 };
-/** The pay jobs paid on orders delivered and never on an upsell (all but confirmation, superviseur and dépôt). */
-export const PAY_TASKS_DELIVERED_ONLY: readonly PayTask[] = ['suivi', 'directeur', 'client_manager', 'sav', 'reclamation'];
+/** The pay jobs paid on orders delivered and never on an upsell (all but confirmation, superviseur and dépôt; an Agent
+ *  sponsor's plan pays no order at all: its money is its ad sets'). */
+export const PAY_TASKS_DELIVERED_ONLY: readonly PayTask[] = ['suivi', 'directeur', 'client_manager', 'sav', 'reclamation', 'sponsor'];
 
 const H = 3_600_000;
 const DAY = 24 * H;

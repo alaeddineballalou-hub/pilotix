@@ -204,6 +204,29 @@ export async function seedDemoPartners(t: Tenancy, opts: { now?: number } = {}):
   // the stopped one was judged « réussi » by the store
   await run(owner, 'mk.force', { ids: ['120300003'], st: 'ok' });
 
+  // the marketing agency's pay (Paie et tarifs, « Mes gains »; the owner's choices of 17 Dec 2026): one plan per job,
+  // given 40 days ago (so last month's pay is ready) — Nassim the Directeur (salary + 20 % of the agency's net profit),
+  // Kamel the Client manager (salary + 2 000 DA per réussi at his seller), Nadir the Superviseur (3 000 DA per réussi
+  // of his team, 5 % of its profit) and, with Selma, the Agent sponsor plan on his own ad sets
+  const mkBase = { ...base, method: 'none', rate: 0, perSuccess: 0, profitRate: 0, successBonus: null };
+  const mkPlan = (name: string, task: string, more: object) => run(chiefM, 'management.planSave', { kind: 'agent', name, configuration: { ...mkBase, agentTask: task, ...more } });
+  const dirPlan = await mkPlan('Directeur · 80 000 DA + 20 % du bénéfice', 'directeur', { monthly: 80000, profitRate: 20 });
+  const cmPlan = await mkPlan('Client manager · 40 000 DA + 2 000 DA par réussi', 'client_manager', { monthly: 40000, perSuccess: 2000 });
+  const teamPlan = await mkPlan('Superviseur · 3 000 DA par réussi de son équipe + 5 %', 'superviseur', { perSuccess: 3000, profitRate: 5 });
+  const sponsorPlan = await mkPlan('Agent sponsor · 30 000 DA + 10 000 DA par réussi + 10 %', 'sponsor', { monthly: 30000, perSuccess: 10000, profitRate: 10, successBonus: { after: 2, amount: 5000 } });
+  for (const [personId, task, planId] of [
+    [nassimM, 'directeur', dirPlan.id],
+    [kamelM, 'client_manager', cmPlan.id],
+    [nadirM, 'superviseur', teamPlan.id],
+    [nadirM, 'sponsor', sponsorPlan.id],
+    [selmaM, 'sponsor', sponsorPlan.id],
+  ] as const)
+    await run(chiefM, 'pay.assign', { personId, task, planId });
+  await mdb.query('UPDATE pay_plan_terms SET effective_at = $1', [new Date(now - 40 * DAY).toISOString()]);
+  // its acompte rule (as the agency's), and its charges of last month (the Directeur's share is counted after them)
+  await mdb.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', ['payAcompte', JSON.stringify({ max: 10000, fromDay: 1 })]);
+  await mdb.query('INSERT INTO agency_charges (month, label, amount, created_by) VALUES ($1, $2, $3, $4), ($1, $5, $6, $4)', [ym(now - 30 * DAY), 'Loyer du bureau', 35000, nassimM, 'Internet et téléphone', 6000]);
+
   // bills: last month's asked by both; the store paid the agency's (the agency still has to say « reçu »)
   const last = ym(now - 30 * DAY);
   const ask = async (chief: Ctx, id: number) => {

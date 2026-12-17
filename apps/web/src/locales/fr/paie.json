@@ -41,7 +41,8 @@
       "directeur": "Directeur",
       "client_manager": "Client manager",
       "sav": "SAV",
-      "reclamation": "Réclamation"
+      "reclamation": "Réclamation",
+      "sponsor": "Mes ad sets"
     },
     "empty": "Pas encore de commande payée dans cette période.",
     "salary": "Salaire mensuel",
@@ -179,7 +180,8 @@
     "directeur": "Directeur",
     "client_manager": "Client manager",
     "sav": "SAV",
-    "reclamation": "Réclamation"
+    "reclamation": "Réclamation",
+    "sponsor": "Agent sponsor"
   },
   "weekdays": [
     "dimanche",
@@ -378,7 +380,8 @@
       "prix": "Ce que chaque vendeur paie à l’agence. Ce prix remplace les frais du vendeur, seulement sur les commandes données à l’agence.",
       "agences": "Une commande donnée à une agence se paie au prix de l’agence. Vos propres agents gardent vos frais.",
       "acces": "En plus de l’administrateur, qui peut gérer la paie.",
-      "charges": "Les charges de l’agence et le bénéfice net du mois : ce que les vendeurs ont payé, moins la paie de chacun et les charges. Le Directeur touche son % sur ce bénéfice."
+      "charges": "Les charges de l’agence et le bénéfice net du mois : ce que les vendeurs ont payé, moins la paie de chacun et les charges. Le Directeur touche son % sur ce bénéfice.",
+      "modelesMk": "Les plans de paie de votre agence, par poste. Chaque plan mélange ce que vous voulez : un salaire, un montant par ad set réussi, un % du profit, un bonus. Donnez-les à chacun dans Personnes."
     },
     "agences": {
       "text": "Les prix des agences sont dans Partenaires › Agences. Ils comptent seulement sur les commandes que vous leur donnez.",
@@ -440,7 +443,8 @@
         "other": "Autres",
         "superviseur": "Agent managers",
         "client_manager": "Client managers",
-        "directeur": "Salaire du Directeur"
+        "directeur": "Salaire du Directeur",
+        "sponsor": "Agents sponsor"
       },
       "paidNet": "Ce mois est déjà payé : la part du Directeur a été comptée sur un résultat de {{v}}. Les chiffres ont bougé depuis ; sa part, non."
     },
@@ -531,7 +535,8 @@
       "sav": "SAV",
       "reclamation": "Réclamations",
       "client_manager": "Client manager",
-      "directeur": "Directeur"
+      "directeur": "Directeur",
+      "sponsor": "Agent sponsor"
     }
   },
   "slip": {
@@ -549,7 +554,8 @@
       "client_manager": "Client manager",
       "directeur": "Directeur",
       "salary": "Salaire",
-      "profit": "Part du bénéfice"
+      "profit": "Part du bénéfice",
+      "sponsor": "Ses ad sets"
     },
     "step": "{{step}} · {{count}} × {{fee}}",
     "count_one": "{{count}} commande × {{fee}}",
@@ -582,7 +588,8 @@
       "confirmation": "Mes confirmations",
       "superviseur": "Mon équipe",
       "self_one": "Mes propres commandes · {{count}}",
-      "self_other": "Mes propres commandes · {{count}}"
+      "self_other": "Mes propres commandes · {{count}}",
+      "sponsor": "Mes ad sets"
     },
     "pay": {
       "status": {
@@ -638,5 +645,175 @@
     "kept_other": "{{names}} gardent leurs prix : votre propre paie et celle d’un administrateur ne changent que par l’administrateur.",
     "saved_one": "Plan enregistré · nouveaux prix pour {{count}} personne",
     "saved_other": "Plan enregistré · nouveaux prix pour {{count}} personnes"
+  },
+  "mk": {
+    "title": "Plans de paie par poste",
+    "job": {
+      "directeur": "Directeur",
+      "client_manager": "Client manager",
+      "superviseur": "Superviseur",
+      "sponsor": "Agent sponsor"
+    },
+    "counts": {
+      "directeur": "Tous les ad sets de l’agence · son % sur le bénéfice net de l’agence",
+      "client_manager": "Les ad sets de l’agence chez son vendeur",
+      "superviseur": "Les ad sets de son équipe (les siens : plan Agent sponsor)",
+      "sponsor": "Ses propres ad sets"
+    },
+    "what": {
+      "directeur": "Ce qui compte : tous les ad sets de l’agence, chez tous les vendeurs. Son % se compte sur le bénéfice net de l’agence (reçu des vendeurs − paie de l’équipe − charges).",
+      "client_manager": "Ce qui compte : tous les ad sets de l’agence chez le vendeur dont il s’occupe.",
+      "superviseur": "Ce qui compte : les ad sets des personnes de son équipe. Les siens comptent dans son plan Agent sponsor (2 plans).",
+      "sponsor": "Ce qui compte : ses propres ad sets."
+    },
+    "newName": {
+      "directeur": "Directeur",
+      "client_manager": "Client manager",
+      "superviseur": "Superviseur (son équipe)",
+      "sponsor": "Agent sponsor"
+    },
+    "given": "Donné",
+    "free": "Libre",
+    "add": "Nouveau plan",
+    "rule": "Un ad set est « réussi » quand il est arrêté, que ses colis sont revenus et que son profit net atteint 30 % de la marge du produit (ou 3 × votre prix), ou si le vendeur le dit. Il est payé une fois, dans la paie du jour où Pilotix le voit réussi. Le % du profit : le total du mois ; un mois en perte passe sur les mois suivants.",
+    "editTitle": "Le plan",
+    "newTitle": "Nouveau plan",
+    "name": "Nom du plan",
+    "pieces": "Ce qui paie",
+    "piece": {
+      "salary": "Salaire fixe",
+      "wins": "Par ad set réussi",
+      "profit": "% du profit",
+      "bonus": "Bonus"
+    },
+    "pieceHint": {
+      "salary": "Le même chaque mois",
+      "wins": "Un montant pour chaque ad set réussi",
+      "profit": "Sur le profit net du mois de ses ad sets ; une perte passe au mois suivant",
+      "profitAgency": "Sur le bénéfice net de l’agence, après toutes les charges ; une perte passe au mois suivant",
+      "bonus": "Une fois dans le mois, dès N ad sets réussis"
+    },
+    "in": {
+      "salary": "Salaire par mois (DA)",
+      "wins": "DA par ad set réussi",
+      "profit": "% du profit net",
+      "profitAgency": "% du bénéfice net de l’agence",
+      "bonusAfter": "Dès (ad sets réussis)",
+      "bonusAmount": "Bonus (DA)"
+    },
+    "ex": {
+      "title": "Exemple d’un mois",
+      "wins": "Ad sets réussis",
+      "profit": "Profit net (DA)",
+      "profitAgency": "Bénéfice net de l’agence (DA)",
+      "winsLine": "{{n}} réussis × {{v}}",
+      "shareLine": "{{p}} % du profit",
+      "total": "Total du mois",
+      "loss": "Un mois en perte : sa part est 0 et la perte passe au mois suivant."
+    },
+    "incomplete": "Donnez un nom, et le montant de chaque partie cochée.",
+    "save": "Enregistrer",
+    "clone": "Dupliquer",
+    "delete": "Supprimer",
+    "deleteAsk": "Supprimer ce plan ?",
+    "close": "Fermer",
+    "saved": "Plan enregistré",
+    "cloned": "Plan dupliqué",
+    "deleted": "Plan supprimé",
+    "archived": "Plan archivé : son historique reste",
+    "chip": {
+      "salary": "{{v}} / mois",
+      "wins": "{{v}} / réussi",
+      "profit": "{{p}} % du profit",
+      "profitAgency": "{{p}} % du bénéfice net",
+      "bonus": "Bonus {{v}} dès {{n}} réussis",
+      "empty": "Rien à payer encore"
+    },
+    "explain": {
+      "wins": "{{v}} pour chaque ad set réussi.",
+      "profit": "{{p}} % du profit net du mois de ces ad sets (une perte passe au mois suivant).",
+      "profitAgency": "{{p}} % du bénéfice net de l’agence chaque mois, après toutes les charges (une perte passe au mois suivant).",
+      "bonus_one": "Bonus : {{v}} dès {{count}} ad set réussi dans le mois.",
+      "bonus_other": "Bonus : {{v}} dès {{count}} ad sets réussis dans le mois.",
+      "rule": "Un ad set réussi est payé une fois, dans la paie du jour où Pilotix le voit réussi."
+    },
+    "mine": {
+      "none": "Ton responsable te donne ton plan : salaire, ad sets réussis, % du profit, bonus.",
+      "wins": "Ad sets réussis",
+      "winsSub": "{{period}}",
+      "share": "Ta part du profit · {{month}}",
+      "shareSub": "profit net {{net}} × {{p}}",
+      "carried": "perte reportée {{v}}",
+      "earnedSub_one": "{{count}} ad set réussi",
+      "earnedSub_other": "{{count}} ad sets réussis"
+    },
+    "team": {
+      "wins_one": "{{count}} ad set réussi",
+      "wins_other": "{{count}} ad sets réussis"
+    },
+    "orders": {
+      "title": "Mes gains · {{period}}",
+      "help": "Chaque ad set réussi, ton bonus, ta part du profit et ton salaire.",
+      "task": {
+        "sponsor": "Mes ad sets",
+        "superviseur": "Mon équipe",
+        "client_manager": "Mon vendeur",
+        "directeur": "L’agence"
+      },
+      "empty": "Pas encore d’ad set réussi dans cette période.",
+      "judged": "réussi {{d}}",
+      "bonus_one": "Bonus · {{count}} ad set réussi",
+      "bonus_other": "Bonus · {{count}} ad sets réussis",
+      "profit": "Ta part du profit · {{month}}"
+    },
+    "slip": {
+      "wins_one": "{{count}} ad set réussi × {{fee}}",
+      "wins_other": "{{count}} ad sets réussis × {{fee}}",
+      "winsOf_one": "{{name}} · {{count}} ad set réussi × {{fee}}",
+      "winsOf_other": "{{name}} · {{count}} ad sets réussis × {{fee}}",
+      "bonus_one": "Bonus · {{count}} ad set réussi dans le mois",
+      "bonus_other": "Bonus · {{count}} ad sets réussis dans le mois",
+      "count_one": "{{count}} ad set",
+      "count_other": "{{count}} ad sets"
+    },
+    "board": {
+      "period": "salaire, ad sets réussis, bonus, part du profit"
+    },
+    "month": {
+      "help": "Ce que chaque personne a gagné du 1er au dernier jour du mois (heure d’Alger), avec les mêmes règles que sa paie : ses ad sets réussis, ceux de son équipe pour un superviseur, son bonus, sa part du profit, son salaire. Le paiement suit toujours vos jours de paie.",
+      "col": {
+        "confirmation": "Ses ad sets",
+        "own": "Ses ad sets",
+        "orders": "Réussis",
+        "part": "Part du profit"
+      },
+      "hint": {
+        "equipe": "Ce qu’un superviseur gagne sur les ad sets de son équipe",
+        "autres": "Client manager, Directeur",
+        "part": "Sa part du profit, comptée quand le mois est fini"
+      },
+      "kpi": {
+        "orders": "Gagné sur les ad sets",
+        "ordersSub": "réussis, bonus, équipe…",
+        "part": "+ part du profit : {{v}}",
+        "count": "Ad sets réussis payés",
+        "countSub": "chaque ad set compté une fois"
+      },
+      "sec": {
+        "agents": "Agents sponsor",
+        "agentsSub": "payés sur leurs ad sets",
+        "sups": "Superviseurs",
+        "supsSub": "leurs ad sets + ceux de leur équipe",
+        "others": "Client managers et direction",
+        "othersSub": "client manager, Directeur…"
+      },
+      "cmd_one": "{{count}} réussi",
+      "cmd_other": "{{count}} réussis",
+      "orders_one": "{{count}} ad set réussi",
+      "orders_other": "{{count}} ad sets réussis"
+    },
+    "charges": {
+      "superviseur": "Superviseurs"
+    }
   }
 }

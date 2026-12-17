@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { proc, forbidden, bad, notFound, takeActionLocks, AppError } from '../rpc';
 /** A change that met another one in progress: try again. */
 const conflict=(m:string)=>new AppError('conflict',m);
-import { AGENCY_JOBS, agentPlanTask, DEFAULT_MANAGEMENT_PLAN, expandRoles, jobIsOpen, type ManagementPlanConfig, PAY_TASK_ROLE, payTasksOfJob, PLAN_LIMITS, type Role, simulateManagementPlan, validatePriceBrackets } from '@pilotix/shared';
+import { AGENCY_JOBS, agentPlanTask, DEFAULT_MANAGEMENT_PLAN, expandRoles, jobIsOpen, type ManagementPlanConfig, MARKETING_JOBS, MARKETING_PAY_TASKS, PAY_TASK_ROLE, payTasksIn, payTasksOfJob, PLAN_LIMITS, type Role, simulateManagementPlan, validatePriceBrackets } from '@pilotix/shared';
 
 import { payBoss } from './paymanagers';
 import { jobSetup } from './agencyjobs';
@@ -11,7 +11,7 @@ import { agencyAdmin, agencyAgentScores, agencyPayroll, billingTargets, json, pe
 const Amount = z.number().finite().min(0).max(PLAN_LIMITS.amountMax);
 const Pct = z.number().finite().min(0).max(PLAN_LIMITS.percentMax);
 const Config = z.object({
-  agentTask: z.enum(['confirmation','suivi','superviseur','depot','directeur','client_manager','sav','reclamation']).optional(),
+  agentTask: z.enum(['confirmation','suivi','superviseur','depot','directeur','client_manager','sav','reclamation','sponsor']).optional(),
   method: z.enum(['none','fixed','percent','tier']),
   trigger: z.enum(['confirmed','delivered','prepared']),
   rate: Amount,
@@ -21,6 +21,9 @@ const Config = z.object({
   monthly: Amount,
   // an agency Directeur's share of the month's net profit, in % (shared/management-plans.ts › profitRate)
   profitRate: z.number().int().min(0).max(100).optional(),
+  // a marketing agency's plan: DA per ad set réussi, the bonus once a month after N réussis (shared/management-plans.ts)
+  perSuccess: Amount.optional(),
+  successBonus: z.object({ after:z.number().int().min(1).max(PLAN_LIMITS.bonusThresholdMax), amount:Amount }).strict().nullable().optional(),
   bonus: z.object({ enabled:z.boolean(),threshold:z.number().int().min(0).max(PLAN_LIMITS.bonusThresholdMax),amount:Amount }),
   upsell: z.object({ enabled:z.boolean(),method:z.enum(['double','qty','fixed','percent']),rate:Amount,trigger:z.enum(['confirmed','delivered']),ruleVersion:z.literal(2).optional() }),
 }).strict();
@@ -55,14 +58,38 @@ async function livePlanIds(ctx:any, db:any, forEdit=false):Promise<Set<number>> 
 
 /** The fee templates and the agency's seller prices (Paie et tarifs): the admin, or a person he chose. */
 export async function needSellerAdmin(ctx: any) {
-  if (ctx.shop?.kind === 'marketer') throw forbidden('Réservé à l’administrateur de la boutique ou de l’agence');
+  // (a marketing agency's « Paie et tarifs » too: the owner's choices of 17 Dec 2026)
   await payBoss(ctx);
 }
+/** The space a plan is saved in: a marketing agency's plans are its own kind (validPlan). */
+type Space = 'store' | 'agency' | 'marketer';
+const spaceOf = (ctx: any): Space => (ctx.shop?.kind === 'agency' || ctx.shop?.kind === 'marketer' ? ctx.shop.kind : 'store');
 /** The pay jobs that exist in a confirmation agency only (shared/pay.ts › PAY_TASKS). */
 const AGENCY_ONLY = ['directeur', 'client_manager', 'sav', 'reclamation'] as const;
 /** The name of the plan Pilotix makes for each job (management.rolePlans). */
 const ROLE_PLAN_NAME: Record<string, string> = { directeur: 'Directeur', client_manager: 'Client manager', superviseur: 'Agent superviseur', confirmation: 'Agent confirmation', suivi: 'Agent suivi', sav: 'Agent SAV', reclamation: 'Agent réclamation' };
-function validPlan(c: z.infer<typeof Config>, kind: 'billing'|'agent') {
+/** A marketing agency's: its jobs (shared/agency-jobs.ts › MARKETING_JOBS). */
+const MK_PLAN_NAME: Record<string, string> = { directeur: 'Directeur', client_manager: 'Client manager', superviseur: 'Superviseur (son équipe)', sponsor: 'Agent sponsor' };
+/**
+ * A marketing agency's plan (the owner, 17 Dec 2026, choice 5): one of its jobs, any mix of a salary, an amount per ad set
+ * réussi, a % of the net profit and a bonus after N réussis — never an amount per order, an upsell or an order bonus.
+ * Those pieces exist in a marketing agency only.
+ */
+function validMarketingPlan(c: z.infer<typeof Config>, kind: 'billing'|'agent', space: Space) {
+  const mk = (c.perSuccess ?? 0) > 0 || !!c.successBonus;
+  if (space !== 'marketer') {
+    if (mk || c.agentTask === 'sponsor') throw bad('Ce plan existe seulement dans une agence marketing');
+    return;
+  }
+  if (kind === 'billing') throw bad('Les prix de vos vendeurs se règlent dans Vendeurs');
+  if (!(MARKETING_PAY_TASKS as readonly string[]).includes(agentPlanTask(c))) throw bad('Ce travail n’existe pas dans une agence marketing');
+  if (c.method !== 'none') throw bad('Un plan marketing ne paie pas de commande : salaire, ad set réussi, % du profit ou bonus');
+  if (c.upsell.enabled) throw bad('Un plan marketing ne compte pas d’upsell');
+  if (c.bonus.enabled) throw bad('Le bonus d’un plan marketing se compte en ad sets réussis');
+  if (c.successBonus && c.successBonus.amount <= 0) throw bad('Donnez le montant du bonus');
+}
+function validPlan(c: z.infer<typeof Config>, kind: 'billing'|'agent', space: Space = 'store') {
+  validMarketingPlan(c, kind, space);
   if (kind === 'billing' && c.agentTask !== undefined) throw bad('Le type confirmation / suivi est réservé aux plans Agent Pay');
   if (kind === 'agent' && agentPlanTask(c) === 'suivi') {
     if (c.trigger !== 'delivered') throw bad('Un plan de suivi est rémunéré à la livraison');
@@ -80,8 +107,9 @@ function validPlan(c: z.infer<typeof Config>, kind: 'billing'|'agent') {
   }
   // a share of the net profit: an agency Directeur's plan only, with his monthly salary, never per order (the owner,
   // 9 Dec 2026: « salaire + 30 % from net profit after all charge »)
+  // (a marketing agency: any of its plans, a % of its ad sets' net profit — validMarketingPlan)
   if ((c.profitRate ?? 0) > 0) {
-    if (kind !== 'agent' || agentPlanTask(c) !== 'directeur') throw bad('Une part du bénéfice est réservée au plan du Directeur');
+    if (kind !== 'agent' || (agentPlanTask(c) !== 'directeur' && space !== 'marketer')) throw bad('Une part du bénéfice est réservée au plan du Directeur');
     if (c.method !== 'none') throw bad('Une part du bénéfice va avec un salaire fixe, pas avec une commission par commande');
   }
   if (kind === 'agent' && agentPlanTask(c) === 'superviseur' && c.trigger !== 'delivered') throw bad('Un plan de superviseur est rémunéré à la livraison des commandes de son équipe');
@@ -103,30 +131,37 @@ export const managementPlanProcs = {
    * lock, so two pages opened at once make each plan once. Returns how many it made.
    */
   'management.rolePlans': proc(null, z.object({}), async ctx => {
-    if (ctx.shop?.kind !== 'agency') return { made: 0 };
+    const space = spaceOf(ctx);
+    if (space === 'store') return { made: 0 };
     await needSellerAdmin(ctx);
-    const setup = await jobSetup(ctx.db);
+    const setup = await jobSetup(ctx.db, space);
     return ctx.db.tx(async db => {
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`role-plans:${ctx.shop!.id}`]);
       // any plan of the job, archived too: one the admin archived is not made again
       const have = new Set((await db.query(`SELECT configuration FROM management_payment_plans WHERE kind = 'agent'`)).map((r: any) => agentPlanTask(json(r.configuration))));
       let made = 0;
-      for (const job of AGENCY_JOBS) {
-        const task = payTasksOfJob(job)[0];
-        if (!task || !jobIsOpen(setup, job) || have.has(task)) continue;
-        const configuration: ManagementPlanConfig = {
-          ...DEFAULT_MANAGEMENT_PLAN,
-          agentTask: task,
-          method: 'none',
-          trigger: 'delivered',
-          rate: 0,
-          monthly: 0,
-          bonus: { enabled: false, threshold: 100, amount: 0 },
-          upsell: { enabled: false, method: 'double', rate: 0, trigger: 'delivered', ruleVersion: 2 },
-        };
-        await db.query(`INSERT INTO management_payment_plans (kind, name, configuration) VALUES ('agent', $1, $2)`, [`Plan ${ROLE_PLAN_NAME[task]}`, JSON.stringify(configuration)]);
-        have.add(task);
-        made++;
+      // a marketing agency: its jobs' plans (a Superviseur's two: his team's and his own ad sets', the Agent sponsor's)
+      const jobs: readonly string[] = space === 'marketer' ? MARKETING_JOBS : AGENCY_JOBS;
+      for (const job of jobs) {
+        const tasks = space === 'marketer' ? payTasksIn('marketer', [], false, job) : payTasksOfJob(job).slice(0, 1);
+        if (!jobIsOpen(setup, job as any, space)) continue;
+        for (const task of tasks) {
+          if (have.has(task)) continue;
+          const configuration: ManagementPlanConfig = {
+            ...DEFAULT_MANAGEMENT_PLAN,
+            agentTask: task,
+            method: 'none',
+            trigger: 'delivered',
+            rate: 0,
+            monthly: 0,
+            ...(space === 'marketer' ? { perSuccess: 0, profitRate: 0, successBonus: null } : {}),
+            bonus: { enabled: false, threshold: 100, amount: 0 },
+            upsell: { enabled: false, method: 'double', rate: 0, trigger: 'delivered', ruleVersion: 2 },
+          };
+          await db.query(`INSERT INTO management_payment_plans (kind, name, configuration) VALUES ('agent', $1, $2)`, [`Plan ${(space === 'marketer' ? MK_PLAN_NAME : ROLE_PLAN_NAME)[task]}`, JSON.stringify(configuration)]);
+          have.add(task);
+          made++;
+        }
       }
       return { made };
     });
@@ -152,8 +187,8 @@ export const managementPlanProcs = {
   'management.planSave': proc(null, z.object({ id:Id.optional(),kind:Kind,name:z.string().trim().min(1).max(PLAN_LIMITS.nameMax),configuration:Config,apply:z.object({from:z.string().datetime().optional(),people:z.boolean()}).optional() }), async (ctx,i) => {
     await needSellerAdmin(ctx);
     const configuration = i.kind === 'agent' ? { ...i.configuration, agentTask: agentPlanTask(i.configuration) } : i.configuration;
-    validPlan(configuration, i.kind);
-    if (i.kind === 'agent' && ctx.shop?.kind !== 'agency' && (AGENCY_ONLY as readonly string[]).includes(agentPlanTask(configuration))) throw bad('Ce travail existe seulement dans une agence');
+    validPlan(configuration, i.kind, spaceOf(ctx));
+    if (i.kind === 'agent' && spaceOf(ctx) === 'store' && (AGENCY_ONLY as readonly string[]).includes(agentPlanTask(configuration))) throw bad('Ce travail existe seulement dans une agence');
     if (i.id) {
       const old = (await ctx.db.query('SELECT kind FROM management_payment_plans WHERE id=$1 AND active=true',[i.id]))[0];
       if (!old) throw notFound('Plan introuvable');
@@ -204,7 +239,7 @@ export const managementPlanProcs = {
   'management.planPreview': proc(null, z.object({ id:Id,configuration:Config,from:z.string().datetime().optional() }), async (ctx,i) => {
     await needSellerAdmin(ctx);
     const configuration={ ...i.configuration, agentTask:agentPlanTask(i.configuration) };
-    validPlan(configuration,'agent');
+    validPlan(configuration,'agent',spaceOf(ctx));
     const { planPreview, payKeep, paySpace } = await import('./pay');
     paySpace(ctx);
     return planPreview(ctx.db,ctx.now(),i.id,configuration,i.from?Date.parse(i.from):null,await payKeep(ctx));
@@ -227,7 +262,7 @@ export const managementPlanProcs = {
       if(i.planId!==null && (!plan || plan.kind!==(i.targetKind==='agent'?'agent':'billing')))throw bad('Plan incompatible ou inactif');
       const config = plan ? json(plan.configuration) : null;
       if (i.targetKind === 'agent' && config) {
-        validPlan(config, 'agent');
+        validPlan(config, 'agent', spaceOf(ctx));
         const task = agentPlanTask(config);
         // the agency's own jobs are paid by Paie (pay.ts) only, never here too (a salary would be paid twice)
         if ((AGENCY_ONLY as readonly string[]).includes(task)) throw bad('Donnez ce plan dans la fiche de la personne (Utilisateurs)');

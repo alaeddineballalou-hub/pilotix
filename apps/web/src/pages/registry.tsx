@@ -103,6 +103,10 @@ export const MARKETER_PAGES: Record<string, ComponentType<PageProps>> = {
   facturation: AGENCY_PAGES.facturation,
   // « Équipe » like a confirmation agency's (its people, their pyramid, its jobs); old « Utilisateurs » links open it
   equipe: AGENCY_PAGES.equipe,
+  // the pay of a marketing agency (the owner's choices of 17 Dec 2026): each person's « Mes gains », the admin's
+  // « Paie et tarifs » (its plans per job, its people and their pay, its charges and net profit)
+  gains: AGENCY_PAGES.gains,
+  paie: P('pages/paie', () => import('./paie'), 'MarketerPaie'),
   reglages: AGENCY_PAGES.reglages,
   profil: PAGES.profil,
   boutiques: PAGES.boutiques,

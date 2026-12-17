@@ -41,7 +41,8 @@
       "directeur": "Director",
       "client_manager": "Client manager",
       "sav": "After-sales",
-      "reclamation": "Claims"
+      "reclamation": "Claims",
+      "sponsor": "My ad sets"
     },
     "empty": "No paid order in this period yet.",
     "salary": "Monthly salary",
@@ -179,7 +180,8 @@
     "directeur": "Director",
     "client_manager": "Client manager",
     "sav": "After-sales",
-    "reclamation": "Claims"
+    "reclamation": "Claims",
+    "sponsor": "Sponsor agent"
   },
   "weekdays": [
     "Sunday",
@@ -378,7 +380,8 @@
       "prix": "What each seller pays the agency. This price replaces the seller’s fees, only on the orders given to the agency.",
       "agences": "An order given to an agency is paid at the agency’s price. Your own agents keep your fees.",
       "acces": "Besides the admin, who may manage the pay.",
-      "charges": "The agency’s charges and the month’s net profit: what the sellers paid, minus everyone’s pay and the charges. The Director gets his % of this profit."
+      "charges": "The agency’s charges and the month’s net profit: what the sellers paid, minus everyone’s pay and the charges. The Director gets his % of this profit.",
+      "modelesMk": "Your agency's pay plans, by job. Each plan mixes what you want: a salary, an amount per successful ad set, a % of the profit, a bonus. Give them to each person in People."
     },
     "agences": {
       "text": "The agencies’ prices are in Partners › Agencies. They count only on the orders you give them.",
@@ -440,7 +443,8 @@
         "other": "Others",
         "superviseur": "Agent managers",
         "client_manager": "Client managers",
-        "directeur": "Director’s salary"
+        "directeur": "Director’s salary",
+        "sponsor": "Sponsor agents"
       },
       "paidNet": "This month is already paid: the Director’s share was counted on a result of {{v}}. The figures moved since; his share did not."
     },
@@ -531,7 +535,8 @@
       "sav": "After-sales",
       "reclamation": "Claims",
       "client_manager": "Client manager",
-      "directeur": "Director"
+      "directeur": "Director",
+      "sponsor": "Sponsor agent"
     }
   },
   "slip": {
@@ -549,7 +554,8 @@
       "client_manager": "Client manager",
       "directeur": "Director",
       "salary": "Salary",
-      "profit": "Profit share"
+      "profit": "Profit share",
+      "sponsor": "Their ad sets"
     },
     "step": "{{step}} · {{count}} × {{fee}}",
     "count_one": "{{count}} order × {{fee}}",
@@ -582,7 +588,8 @@
       "confirmation": "My confirmations",
       "superviseur": "My team",
       "self_one": "My own orders · {{count}}",
-      "self_other": "My own orders · {{count}}"
+      "self_other": "My own orders · {{count}}",
+      "sponsor": "My ad sets"
     },
     "pay": {
       "status": {
@@ -638,5 +645,175 @@
     "kept_other": "{{names}} keep their prices: your own pay and an administrator’s change only by the administrator.",
     "saved_one": "Plan saved · new prices for {{count}} person",
     "saved_other": "Plan saved · new prices for {{count}} people"
+  },
+  "mk": {
+    "title": "Pay plans by job",
+    "job": {
+      "directeur": "Director",
+      "client_manager": "Client manager",
+      "superviseur": "Supervisor",
+      "sponsor": "Sponsor agent"
+    },
+    "counts": {
+      "directeur": "All the agency's ad sets · their % of the agency's net profit",
+      "client_manager": "The agency's ad sets at their seller",
+      "superviseur": "Their team's ad sets (their own: Sponsor agent plan)",
+      "sponsor": "Their own ad sets"
+    },
+    "what": {
+      "directeur": "What counts: all the agency's ad sets, at every seller. Their % is of the agency's net profit (paid by the sellers − the team's pay − the charges).",
+      "client_manager": "What counts: all the agency's ad sets at the seller they look after.",
+      "superviseur": "What counts: the ad sets of the people in their team. Their own count in their Sponsor agent plan (2 plans).",
+      "sponsor": "What counts: their own ad sets."
+    },
+    "newName": {
+      "directeur": "Director",
+      "client_manager": "Client manager",
+      "superviseur": "Supervisor (their team)",
+      "sponsor": "Sponsor agent"
+    },
+    "given": "Given",
+    "free": "Free",
+    "add": "New plan",
+    "rule": "An ad set is « successful » when it is stopped, its parcels are back, and its net profit reaches 30 % of the product margin (or 3 × your price), or when the seller says so. It is paid once, in the pay of the day Pilotix sees it successful. The % of the profit: the month's total; a month in loss is carried to the next months.",
+    "editTitle": "The plan",
+    "newTitle": "New plan",
+    "name": "Plan name",
+    "pieces": "What pays",
+    "piece": {
+      "salary": "Fixed salary",
+      "wins": "Per successful ad set",
+      "profit": "% of the profit",
+      "bonus": "Bonus"
+    },
+    "pieceHint": {
+      "salary": "The same every month",
+      "wins": "An amount for each successful ad set",
+      "profit": "On the month's net profit of their ad sets; a loss is carried to the next month",
+      "profitAgency": "On the agency's net profit, after all charges; a loss is carried to the next month",
+      "bonus": "Once in the month, from N successful ad sets"
+    },
+    "in": {
+      "salary": "Salary per month (DA)",
+      "wins": "DA per successful ad set",
+      "profit": "% of the net profit",
+      "profitAgency": "% of the agency's net profit",
+      "bonusAfter": "From (successful ad sets)",
+      "bonusAmount": "Bonus (DA)"
+    },
+    "ex": {
+      "title": "A month, for example",
+      "wins": "Successful ad sets",
+      "profit": "Net profit (DA)",
+      "profitAgency": "Agency's net profit (DA)",
+      "winsLine": "{{n}} successful × {{v}}",
+      "shareLine": "{{p}} % of the profit",
+      "total": "Month total",
+      "loss": "A month in loss: its share is 0 and the loss is carried to the next month."
+    },
+    "incomplete": "Give a name, and the amount of each part ticked.",
+    "save": "Save",
+    "clone": "Duplicate",
+    "delete": "Delete",
+    "deleteAsk": "Delete this plan?",
+    "close": "Close",
+    "saved": "Plan saved",
+    "cloned": "Plan duplicated",
+    "deleted": "Plan deleted",
+    "archived": "Plan archived: its history stays",
+    "chip": {
+      "salary": "{{v}} / month",
+      "wins": "{{v}} / success",
+      "profit": "{{p}} % of profit",
+      "profitAgency": "{{p}} % of net profit",
+      "bonus": "Bonus {{v}} from {{n}} successes",
+      "empty": "Nothing to pay yet"
+    },
+    "explain": {
+      "wins": "{{v}} for each successful ad set.",
+      "profit": "{{p}} % of the month's net profit of these ad sets (a loss is carried to the next month).",
+      "profitAgency": "{{p}} % of the agency's net profit each month, after all charges (a loss is carried to the next month).",
+      "bonus_one": "Bonus: {{v}} from {{count}} successful ad set in the month.",
+      "bonus_other": "Bonus: {{v}} from {{count}} successful ad sets in the month.",
+      "rule": "A successful ad set is paid once, in the pay of the day Pilotix sees it successful."
+    },
+    "mine": {
+      "none": "Your manager gives you your plan: salary, successful ad sets, % of the profit, bonus.",
+      "wins": "Successful ad sets",
+      "winsSub": "{{period}}",
+      "share": "Your share of the profit · {{month}}",
+      "shareSub": "net profit {{net}} × {{p}}",
+      "carried": "loss carried {{v}}",
+      "earnedSub_one": "{{count}} successful ad set",
+      "earnedSub_other": "{{count}} successful ad sets"
+    },
+    "team": {
+      "wins_one": "{{count}} successful ad set",
+      "wins_other": "{{count}} successful ad sets"
+    },
+    "orders": {
+      "title": "My earnings · {{period}}",
+      "help": "Each successful ad set, your bonus, your share of the profit and your salary.",
+      "task": {
+        "sponsor": "My ad sets",
+        "superviseur": "My team",
+        "client_manager": "My seller",
+        "directeur": "The agency"
+      },
+      "empty": "No successful ad set yet in this period.",
+      "judged": "successful {{d}}",
+      "bonus_one": "Bonus · {{count}} successful ad set",
+      "bonus_other": "Bonus · {{count}} successful ad sets",
+      "profit": "Your share of the profit · {{month}}"
+    },
+    "slip": {
+      "wins_one": "{{count}} successful ad set × {{fee}}",
+      "wins_other": "{{count}} successful ad sets × {{fee}}",
+      "winsOf_one": "{{name}} · {{count}} successful ad set × {{fee}}",
+      "winsOf_other": "{{name}} · {{count}} successful ad sets × {{fee}}",
+      "bonus_one": "Bonus · {{count}} successful ad set in the month",
+      "bonus_other": "Bonus · {{count}} successful ad sets in the month",
+      "count_one": "{{count}} ad set",
+      "count_other": "{{count}} ad sets"
+    },
+    "board": {
+      "period": "salary, successful ad sets, bonus, share of the profit"
+    },
+    "month": {
+      "help": "What each person earned from the 1st to the last day of the month (Algiers time), with the same rules as their pay: their successful ad sets, their team's for a supervisor, their bonus, their share of the profit, their salary. Payment always follows your pay days.",
+      "col": {
+        "confirmation": "Their ad sets",
+        "own": "Their ad sets",
+        "orders": "Successful",
+        "part": "Profit share"
+      },
+      "hint": {
+        "equipe": "What a supervisor earns on their team's ad sets",
+        "autres": "Client manager, Director",
+        "part": "Their share of the profit, counted when the month is over"
+      },
+      "kpi": {
+        "orders": "Earned on ad sets",
+        "ordersSub": "successes, bonus, team…",
+        "part": "+ profit share: {{v}}",
+        "count": "Successful ad sets paid",
+        "countSub": "each ad set counted once"
+      },
+      "sec": {
+        "agents": "Sponsor agents",
+        "agentsSub": "paid on their ad sets",
+        "sups": "Supervisors",
+        "supsSub": "their ad sets + their team's",
+        "others": "Client managers and management",
+        "othersSub": "client manager, Director…"
+      },
+      "cmd_one": "{{count}} success",
+      "cmd_other": "{{count}} successes",
+      "orders_one": "{{count}} successful ad set",
+      "orders_other": "{{count}} successful ad sets"
+    },
+    "charges": {
+      "superviseur": "Supervisors"
+    }
   }
 }

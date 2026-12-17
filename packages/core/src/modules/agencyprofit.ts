@@ -42,13 +42,13 @@ export const monthOf = (t: number) => new Date(t + HOUR).toISOString().slice(0, 
 export const shareLineAt = (end: number) => (monthOf(end - 1) >= OWN_MONTH ? end - 1 : end);
 const nextMonth = (m: string) => monthOf(Date.parse(period(m).to) + HOUR);
 
-/** The lines of the net profit, in the order shown (Paie et tarifs › Charges). */
-export const NET_GROUPS = ['confirmation', 'suivi', 'sav', 'bonus', 'superviseur', 'client_manager', 'directeur', 'other'] as const;
+/** The lines of the net profit, in the order shown (Paie et tarifs › Charges; a marketing agency's Agent sponsors first). */
+export const NET_GROUPS = ['sponsor', 'confirmation', 'suivi', 'sav', 'bonus', 'superviseur', 'client_manager', 'directeur', 'other'] as const;
 export type NetGroup = (typeof NET_GROUPS)[number];
 /** A person's job (as saved), else the job of the pay line: which line of the net profit his pay goes to. */
 function groupOf(job: string | null, task: string): NetGroup {
   const k = job ?? task;
-  if (k === 'confirmation' || k === 'suivi' || k === 'superviseur' || k === 'client_manager' || k === 'directeur') return k;
+  if (k === 'confirmation' || k === 'suivi' || k === 'superviseur' || k === 'client_manager' || k === 'directeur' || k === 'sponsor') return k;
   if (k === 'sav' || k === 'reclamation') return 'sav';
   return 'other';
 }
@@ -94,7 +94,7 @@ export async function agencyNet(db: Db, month: string, now: number): Promise<Net
   }));
   const names = new Map(people.map((p) => [p.id, p.name]));
   const terms = await termsOf(db, people.map((p) => p.id));
-  const setup = await jobSetup(db);
+  const setup = await jobSetup(db, sp.kind);
   const sums = new Map<NetGroup, Map<number, number>>();
   const add = (g: NetGroup, id: number, amount: number) => {
     if (!amount) return;
@@ -109,8 +109,8 @@ export async function agencyNet(db: Db, month: string, now: number): Promise<Net
       const job = setup.people[String(p.id)] ?? null;
       for (const r of await payRows(db, p.id, list, F, T, { profit: false })) add(groupOf(job, r.task), p.id, r.amount);
     }
-    // the agents' bonuses (Facturation › Agents' rule)
-    for (const [id, amount] of await agencyBonusTotals(sp.t, db, sp.agencyId, month, T)) add('bonus', id, amount);
+    // the agents' bonuses (Facturation › Agents' rule; a marketing agency's bonus is in each plan: pay rows above)
+    if (sp.kind === 'agency') for (const [id, amount] of await agencyBonusTotals(sp.t, db, sp.agencyId, month, T)) add('bonus', id, amount);
   }
   const groups = NET_GROUPS.map((key) => {
     const m = sums.get(key) ?? new Map<number, number>();
@@ -284,7 +284,8 @@ async function whileNoSharerPaid<T>(ctx: Ctx, fn: () => Promise<T>): Promise<T> 
  * and what makes the Directeur's share — never the people he gave the pay to (« Accès »), never the Directeur himself.
  */
 async function here(ctx: Ctx) {
-  if (ctx.shop?.kind !== 'agency' || !ctx.t) throw forbidden('Réservé à une agence');
+  // (a marketing agency too: its Directeur's share is counted the same way, the owner's choices of 17 Dec 2026)
+  if ((ctx.shop?.kind !== 'agency' && ctx.shop?.kind !== 'marketer') || !ctx.t) throw forbidden('Réservé à une agence');
   if (!ctx.session.isAdmin) throw forbidden('Réservé à l’administrateur de l’agence');
   paySpace(ctx);
 }

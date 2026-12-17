@@ -183,6 +183,7 @@ const DONE: [string, string][] = [
   ['165_fault_per_ticket', '1f40e92a8834'],
   ['166_cm_comment_gone', '3bc0b9550568'],
   ['167_chat_profile', 'e9d59b2fc9a0'],
+  ['168_marketing_pay', '8afd5dd1bb7a'],
 ];
 
 test('the old shop steps never change: a change to the shops’ tables is a new step at the end', () => {

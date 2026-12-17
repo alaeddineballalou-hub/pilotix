@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CAISSE_LIMITS, planPriceBrackets, type PayTask } from '@pilotix/shared';
-import { inAgency, payOn } from '../../lib/features';
+import { inAgency, inMarketer, payOn } from '../../lib/features';
 import { da, daKeep, n, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
@@ -124,9 +124,40 @@ function NoPlan() {
       <Icon name="alert" />
       <div>
         <h2>{t('paie.plan.noneTitle')}</h2>
-        <p>{t('paie.plan.none')}</p>
+        <p>{t(inMarketer() ? 'paie.mk.mine.none' : 'paie.plan.none')}</p>
       </div>
     </section>
+  );
+}
+
+/**
+ * A marketing agency's person (the owner's choices of 17 Dec 2026): his % of his ad sets' profit this month — the month's
+ * net so far and the loss still carried — in place of the orders on their way.
+ */
+function MkProfitCell({ d }: { d: PayMine }) {
+  const { t, i18n } = useTranslation();
+  const now = d.mkProfit.length ? d.mkProfit[d.mkProfit.length - 1].month : null;
+  const cur = d.mkProfit.filter((x) => x.month === now && x.rate > 0);
+  const wins = d.rows.filter((r) => r.kind === 'adset').length;
+  if (!cur.length)
+    return (
+      <div className="pp-cell">
+        <span>{t('paie.mk.mine.wins')}</span>
+        <b className="ltr">{n(wins)}</b>
+        <small>{t('paie.mk.mine.winsSub', { period: period(d.open.from, d.open.to) })}</small>
+      </div>
+    );
+  const share = cur.reduce((s, x) => s + x.amount, 0);
+  const month = new Date(`${now}-15T12:00:00Z`).toLocaleDateString(i18n.language, { month: 'long' });
+  // each of his plans with a %: its ad sets' net so far × its %, and the loss it still carries (a Superviseur has two)
+  const line = (x: (typeof cur)[number]) =>
+    `${cur.length > 1 ? `${t(`paie.mk.orders.task.${x.task}`)} : ` : ''}${t('paie.mk.mine.shareSub', { net: daKeep(x.net), p: `${n(x.rate)} %` })}${x.carried > 0 ? ` · ${t('paie.mk.mine.carried', { v: daKeep(x.carried) })}` : ''}`;
+  return (
+    <div className="pp-cell">
+      <span>{t('paie.mk.mine.share', { month })}</span>
+      <b className="ltr">{da(share)}</b>
+      <small>{cur.map(line).join(' · ')}</small>
+    </div>
   );
 }
 
@@ -138,9 +169,9 @@ export function Summary({ d }: { d: PayMine }) {
   // the month just over, waiting for its pay day (« prête le 8 »): shown in the second card when nothing else is ready
   const due = d.due && d.due.net > 0 ? d.due : null;
   return (
-    <section className="pp-sum" aria-label={t(inAgency() ? 'paie.owedAgency' : 'paie.owed')}>
+    <section className="pp-sum" aria-label={t(inAgency() || inMarketer() ? 'paie.owedAgency' : 'paie.owed')}>
       <div className="pp-cell lead">
-        <span>{t(inAgency() ? 'paie.owedAgency' : 'paie.owed')}</span>
+        <span>{t(inAgency() || inMarketer() ? 'paie.owedAgency' : 'paie.owed')}</span>
         <b className="ltr">{da(d.owed)}</b>
         <small>{owedSub(d)}</small>
       </div>
@@ -164,16 +195,20 @@ export function Summary({ d }: { d: PayMine }) {
         <span>{t('paie.earned', { period: period(d.open.from, d.open.to) })}</span>
         <b className="ltr">{da(d.open.earned)}</b>
         <small>
-          {t('paie.earnedSub', { count: d.open.orders, upsells: d.open.upsells })}
+          {inMarketer() ? t('paie.mk.mine.earnedSub', { count: d.rows.filter((r) => r.kind === 'adset').length }) : t('paie.earnedSub', { count: d.open.orders, upsells: d.open.upsells })}
           {d.open.back > 0 ? ` · ${t('paie.minusBack', { v: daKeep(d.open.back) })}` : ''}
           {d.open.acomptes > 0 ? ` · ${t('paie.minusAcompte', { v: daKeep(d.open.acomptes) })}` : ''} · {t('paie.payDay', { d: payDay(d.open.readyAt) })}
         </small>
       </div>
-      <div className="pp-cell">
-        <span>{t('paie.coming')}</span>
-        <b className="ltr muted">+{da(d.coming.amount)}</b>
-        <small>{t('paie.comingSub', { count: d.coming.count })}</small>
-      </div>
+      {inMarketer() ? (
+        <MkProfitCell d={d} />
+      ) : (
+        <div className="pp-cell">
+          <span>{t('paie.coming')}</span>
+          <b className="ltr muted">+{da(d.coming.amount)}</b>
+          <small>{t('paie.comingSub', { count: d.coming.count })}</small>
+        </div>
+      )}
     </section>
   );
 }
@@ -236,7 +271,7 @@ export function TeamCard({ d }: { d: PayMine }) {
           <li key={x.agentId ?? 'unknown'}>
             <div className="pp-grow">
               <b>{x.agentId === null ? t('paie.team.unknown') : x.agentId === d.person.id ? t('paie.team.self') : x.name}</b>
-              <small>{t('paie.team.orders', { count: x.orders })}</small>
+              <small>{t(inMarketer() ? 'paie.mk.team.wins' : 'paie.team.orders', { count: x.orders })}</small>
             </div>
             <span className="pp-amtc">
               {x.amount < 0 ? <b className="ltr pp-amt minus">−{da(-x.amount)}</b> : <b className="ltr pp-amt">+{da(x.amount)}</b>}
@@ -253,11 +288,14 @@ export function TeamCard({ d }: { d: PayMine }) {
 }
 
 const TASK_ORDER: PayTask[] = ['confirmation', 'superviseur', 'suivi', 'depot'];
+/** A marketing agency's jobs, his own ad sets first. */
+const MK_TASK_ORDER: PayTask[] = ['sponsor', 'superviseur', 'client_manager', 'directeur'];
 
 /** The orders of the open period, newest first, each with what it paid me. */
 export function Orders({ d }: { d: PayMine }) {
   const { t, i18n } = useTranslation();
-  const tasks = TASK_ORDER.filter((k) => d.rows.some((r) => r.task === k));
+  const mk = inMarketer();
+  const tasks = (mk ? MK_TASK_ORDER : TASK_ORDER).filter((k) => d.rows.some((r) => r.task === k));
   const [only, setOnly] = useState<PayTask | null>(null);
   const [all, setAll] = useState(false);
   const rows = only ? d.rows.filter((r) => r.task === only) : d.rows;
@@ -278,8 +316,8 @@ export function Orders({ d }: { d: PayMine }) {
     <section className="pp-card">
       <div className="pp-head">
         <div>
-          <h2>{t('paie.orders.title', { period: period(d.open.from, d.open.to) })}</h2>
-          <p className="pp-muted">{t('paie.orders.help')}</p>
+          <h2>{t(mk ? 'paie.mk.orders.title' : 'paie.orders.title', { period: period(d.open.from, d.open.to) })}</h2>
+          <p className="pp-muted">{t(mk ? 'paie.mk.orders.help' : 'paie.orders.help')}</p>
         </div>
       </div>
       {tasks.length > 1 && (
@@ -289,13 +327,13 @@ export function Orders({ d }: { d: PayMine }) {
           </button>
           {tasks.map((k) => (
             <button key={k} type="button" className={only === k ? 'on' : ''} aria-pressed={only === k} onClick={() => setOnly(k)}>
-              {t(`paie.orders.task.${k}`)} <span className="ltr">{d.rows.filter((r) => r.task === k).length}</span>
+              {t(mk ? `paie.mk.orders.task.${k}` : `paie.orders.task.${k}`)} <span className="ltr">{d.rows.filter((r) => r.task === k).length}</span>
             </button>
           ))}
         </div>
       )}
       {!rows.length ? (
-        <p className="pp-empty">{t('paie.orders.empty')}</p>
+        <p className="pp-empty">{t(mk ? 'paie.mk.orders.empty' : 'paie.orders.empty')}</p>
       ) : (
         <ul className="pp-rows">
           {shown.map((r, i) => (
@@ -305,9 +343,13 @@ export function Orders({ d }: { d: PayMine }) {
                   {r.kind === 'salary'
                     ? t('paie.orders.salary')
                     : r.kind === 'profit'
-                      ? t('paie.orders.profit', { month: new Date(`${r.product}-15T12:00:00Z`).toLocaleDateString(i18n.language, { month: 'long', year: 'numeric' }) })
-                      : r.product || r.ref}
-                  {r.kind !== 'salary' && r.kind !== 'profit' && <span className="pp-muted ltr pp-ref">{r.ref}</span>}
+                      ? t(mk ? 'paie.mk.orders.profit' : 'paie.orders.profit', { month: new Date(`${r.product}-15T12:00:00Z`).toLocaleDateString(i18n.language, { month: 'long', year: 'numeric' }) })
+                      : r.kind === 'bonus'
+                        ? t('paie.mk.orders.bonus', { count: r.qty })
+                        : r.kind === 'adset'
+                          ? r.ref
+                          : r.product || r.ref}
+                  {r.kind !== 'salary' && r.kind !== 'profit' && r.kind !== 'bonus' && r.kind !== 'adset' && <span className="pp-muted ltr pp-ref">{r.ref}</span>}
                 </b>
                 <small>
                   {/* a delivery already paid that stopped being « Livrée »: taken back from this pay */}
@@ -328,7 +370,16 @@ export function Orders({ d }: { d: PayMine }) {
                       {r.upsell > 0 && <em className="pp-up"> · {t('paie.orders.upsell', { count: r.extra })}</em>}
                     </>
                   )}
-                  {(r.kind === 'salary' || r.kind === 'profit') && r.plan}
+                  {/* a marketing agency: an ad set réussi (its product, when Pilotix saw it réussi, whose, its seller) */}
+                  {r.kind === 'adset' && (
+                    <>
+                      {r.product ? `${r.product} · ` : ''}
+                      {t('paie.mk.orders.judged', { d: when(r.at) })}
+                      {r.agent ? ` · ${t('paie.orders.team', { name: r.agent })}` : ''}
+                      {r.store ? ` · ${r.store}` : ''}
+                    </>
+                  )}
+                  {(r.kind === 'salary' || r.kind === 'profit' || r.kind === 'bonus') && r.plan}
                 </small>
               </div>
               {r.kind === 'order' && r.step !== null && steps.get(r.task)?.[r.step] && <span className="pp-step">{steps.get(r.task)![r.step]}</span>}

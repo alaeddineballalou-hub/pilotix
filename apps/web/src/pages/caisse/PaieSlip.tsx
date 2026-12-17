@@ -20,7 +20,7 @@ type T = ReturnType<typeof useTranslation>['t'];
 type Row = Slip['rows'][number];
 type Tone = 'up' | 'back';
 type Line = { label: string; amount: number; tone?: Tone };
-type Group = { key: string; title: string; plans: string; lines: Line[]; total: number; orders: number | null };
+type Group = { key: string; title: string; plans: string; lines: Line[]; total: number; orders: number | null; adsets?: boolean };
 type MonthPay = Slip['pay'];
 type PayStatus = MonthPay['status'];
 
@@ -31,7 +31,7 @@ type Filter = 'all' | 'paid' | 'unpaid';
 const inFilter = (f: Filter, s: PayStatus) => f === 'all' || (f === 'paid' ? s === 'paid' : s === 'unpaid' || s === 'partly' || s === 'running');
 
 /** The jobs, in the order of the payslip (the owner's words: his confirmations, his team, the suivi…). */
-const TASKS: PayTask[] = ['confirmation', 'superviseur', 'suivi', 'depot', 'sav', 'reclamation', 'client_manager', 'directeur'];
+const TASKS: PayTask[] = ['sponsor', 'confirmation', 'superviseur', 'suivi', 'depot', 'sav', 'reclamation', 'client_manager', 'directeur'];
 const keyOf = (r: Row) => `${r.store ?? ''}#${r.orderId ?? ''}`;
 
 /** « 2 001 – 5 000 DA » for a plan by price steps; null for a fixed amount or a percentage. */
@@ -54,8 +54,31 @@ function whoOf(r: Row, selfId: number): { key: string; name: string | null } {
   return { key: `p${r.agentId}`, name: r.agent ?? null };
 }
 
-/** A job's title: « Ses confirmations » for the admin, « Mes confirmations » for the person himself. */
-const taskTitle = (t: T, task: PayTask, mine: boolean) => String(mine && (task === 'confirmation' || task === 'superviseur') ? t(`paie.slip.mine.${task}`) : t(`paie.slip.task.${task}`));
+/** A job's title: « Ses confirmations » for the admin, « Mes confirmations » for the person himself (« Ses ad sets »,
+ *  a marketing agency's Agent sponsor). */
+const taskTitle = (t: T, task: PayTask, mine: boolean) => String(mine && (task === 'confirmation' || task === 'superviseur' || task === 'sponsor') ? t(`paie.slip.mine.${task}`) : t(`paie.slip.task.${task}`));
+
+/**
+ * A marketing agency's lines of one job (the owner's choices of 17 Dec 2026): its ad sets réussis — by price, or person by
+ * person for a chef —, then the bonus of the month.
+ */
+function adsetLines(rows: Row[], task: PayTask, t: T): Line[] {
+  const lines: Line[] = [];
+  const wins = rows.filter((r) => r.kind === 'adset');
+  const chef = task !== 'sponsor';
+  const by = new Map<string, { name: string; n: number; fee: number; amount: number }>();
+  for (const r of wins) {
+    const k = chef ? `${r.agent ?? ''}|${r.base}` : `${r.base}`;
+    const e = by.get(k) ?? { name: r.agent ?? '', n: 0, fee: r.base, amount: 0 };
+    e.n++;
+    e.amount += r.amount;
+    by.set(k, e);
+  }
+  for (const e of [...by.values()].sort((a, b) => b.amount - a.amount))
+    lines.push({ label: String(chef && e.name ? t('paie.mk.slip.winsOf', { name: e.name, count: e.n, fee: da(e.fee) }) : t('paie.mk.slip.wins', { count: e.n, fee: da(e.fee) })), amount: e.amount });
+  for (const r of rows.filter((x) => x.kind === 'bonus')) lines.push({ label: String(t('paie.mk.slip.bonus', { count: r.qty })), amount: r.amount, tone: 'up' });
+  return lines;
+}
 
 /** The payslip's lines, job by job. */
 function groupsOf(rows: Row[], selfId: number, t: T, mine: boolean): Group[] {
@@ -63,6 +86,20 @@ function groupsOf(rows: Row[], selfId: number, t: T, mine: boolean): Group[] {
   const nameOf = (w: { key: string; name: string | null }) => (w.key === 'unknown' ? String(t('paie.team.unknown')) : (w.name ?? ''));
   for (const task of TASKS) {
     const rs = rows.filter((r) => r.task === task && (r.kind === 'order' || r.kind === 'correction'));
+    // (a marketing agency's: its ad sets réussis and the bonus — no order)
+    const ads = rows.filter((r) => r.task === task && (r.kind === 'adset' || r.kind === 'bonus'));
+    if (!rs.length && ads.length) {
+      out.push({
+        key: task,
+        title: taskTitle(t, task, mine),
+        plans: [...new Set(ads.map((r) => r.plan).filter(Boolean))].join(' · '),
+        lines: adsetLines(ads, task, t),
+        total: ads.reduce((s, r) => s + r.amount, 0),
+        orders: new Set(ads.filter((r) => r.kind === 'adset').map((r) => `${r.store ?? ''}#${r.adsetId ?? ''}`)).size,
+        adsets: true,
+      });
+      continue;
+    }
     if (!rs.length) continue;
     const orders = rs.filter((r) => r.kind === 'order');
     const lines: Line[] = [];
@@ -268,7 +305,7 @@ function SlipView({ d, mine = false, onClose, onCaisse, inSheet = false, loading
               </div>
             ))}
             <div className="pm-line sub">
-              <span>{g.orders !== null ? `${g.title} · ${t('paie.slip.orders', { count: g.orders })}` : g.title}</span>
+              <span>{g.orders !== null ? `${g.title} · ${t(g.adsets ? 'paie.mk.slip.count' : 'paie.slip.orders', { count: g.orders })}` : g.title}</span>
               <span className="ltr">{money(g.total)}</span>
             </div>
           </div>
