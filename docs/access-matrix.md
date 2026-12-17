@@ -736,8 +736,8 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `pay.access` |  |  |  |  |  |  |  |  |  | — |
 | `pay.accessSet` |  |  |  |  |  |  |  |  |  | — |
 | `pay.answer` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | — |
-| `pay.ask` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | `act:pay.ask` |
-| `pay.askCancel` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | `act:pay.ask` |
+| `pay.ask` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | depends on the call |
+| `pay.askCancel` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | depends on the call |
 | `pay.assign` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.board` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pay.cancel` |  |  |  |  |  |  |  |  |  | — |

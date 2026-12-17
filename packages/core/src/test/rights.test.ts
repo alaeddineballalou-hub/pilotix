@@ -193,3 +193,14 @@ test('the server follows the boutique’s rights: buttons, tabs, pages, « en pl
   const after = await call('catalog.products', await as(EMAILS.depot), {});
   assert.ok(!/"cost":\s*[1-9]/.test(JSON.stringify(after)), 'no purchase price left');
 });
+
+test('the advance (pay.ask): asked of the boutique’s paid people only; one who is only a marketer is paid in a marketing agency', () => {
+  // (17 Dec 2026: the pay actions let a marketer in for a marketing agency's own space, where these rights do not apply;
+  // in a boutique he has no pay and pay.ask refuses him itself — marketing-pay.test.ts)
+  const ctx = (roles: string[]) => ({ session: { profile: { id: 1 }, isAdmin: false, roles } }) as any;
+  for (const name of ['pay.ask', 'pay.askCancel']) {
+    assert.deepEqual(rightsNeeded(name, {}, ctx(['marketer'])), [], name);
+    for (const roles of [['confirmation'], ['suivi'], ['depot'], ['agent_manager'], ['vendeur'], ['marketer', 'confirmation']])
+      assert.deepEqual(rightsNeeded(name, {}, ctx(roles)), [['act:pay.ask']], `${name} ${roles.join('+')}`);
+  }
+});

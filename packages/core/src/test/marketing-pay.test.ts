@@ -95,6 +95,15 @@ test('a marketing agency pays its people on their ad sets: per réussi, the bonu
   await call('teams.place', chief, { id: sup.id, boss: cm.id, people: [selma.id] });
   await call('agency.setAgents', chief, { id: linkId, people: [cm.id, sup.id, selma.id, rami.id] });
 
+  // a boutique's own marketer (one added before marketers had their own accounts) has no pay there: nothing to ask,
+  // nothing earned (his pay is a marketing agency's)
+  await call('users.create', admin, { phone: tph(), name: 'Mourad', email: 'mourad@oran.dz', password: PW, roles: ['confirmation'] });
+  await store.db.query(`UPDATE profiles SET roles = '{marketer}' WHERE email = 'mourad@oran.dz'`);
+  const storeMk = await as(admin.t!, store.id, 'mourad@oran.dz', PW);
+  await assert.rejects(call('pay.ask', storeMk, { amount: 1000 }), /pas encore de plan de paie/);
+  const mine: any = await call('pay.mine', storeMk, {});
+  assert.deepEqual([mine.plans, mine.owed, mine.person.required], [[], 0, []]);
+
   // no plan made yet: no red alert, no morning push (the marketers already working are not told about a page they
   // never used); the board still shows who has none
   assert.deepEqual(((await call('pay.noPlan', chief, {})) as any).people, []);

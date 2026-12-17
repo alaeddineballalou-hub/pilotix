@@ -1,7 +1,7 @@
 // Utilisateurs › Rôles: what each role of the boutique sees and does (packages/shared/src/rights.ts holds the list).
 // Here: the boutique's saved rights (made once from the old ticks), the person's rights for a call, the check of every
 // call against them (`rightsGate`, before it runs), and the editor's two actions.
-import { ADMIN_LIMITS, isShopManager } from '@pilotix/shared';
+import { ADMIN_LIMITS, isShopManager, PAID_STAFF } from '@pilotix/shared';
 import {
   cleanCustomRoles,
   cleanRoleRights,
@@ -257,6 +257,9 @@ const suiviTab = (t: unknown) => (typeof t === 'string' ? (tabRight('suivi', t) 
  * Which right an action needs (any one of a list). An action left out needs none (its roles decide, as before). The
  * roles of every action here are inside the defaults of its rights: by default nobody loses anything (test/rights).
  */
+/** Does this person have a role a boutique pays (Caisse › Paie: confirmation, suivi, dépôt, agent manager)? */
+const paidInBoutique = (ctx: Ctx) => expandRoles([...ctx.session.roles]).some((r) => (PAID_STAFF as readonly string[]).includes(r));
+
 export const PROC_RIGHTS: Record<string, Need> = {
   // orders, wherever they are shown (orders.update: the customer and the products are checked inside, on what changes)
   'orders.create': 'act:orders.create',
@@ -392,8 +395,11 @@ export const PROC_RIGHTS: Record<string, Need> = {
   // Ma caisse
   'caisse.add': 'act:caisse.add',
   'caisse.transfer': 'act:caisse.transfer',
-  'pay.ask': 'act:pay.ask',
-  'pay.askCancel': 'act:pay.ask',
+  // (only the boutique's paid people: confirmation, suivi, dépôt, managers. One who is only a marketer asks for an
+  // advance in a marketing agency's own space, where these rights do not apply; in a boutique he has no pay, and
+  // pay.ask refuses him itself: no plan — 17 Dec 2026)
+  'pay.ask': (_i, ctx) => (paidInBoutique(ctx) ? 'act:pay.ask' : null),
+  'pay.askCancel': (_i, ctx) => (paidInBoutique(ctx) ? 'act:pay.ask' : null),
   // AI Pilot
   'dellal.reply': 'act:dellal.reply',
   'dellal.setMode': 'act:dellal.reply',
