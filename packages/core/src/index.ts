@@ -19,7 +19,9 @@ export * from './secretbox';
 export * from './settings';
 export { expandIp, ipNet } from './net';
 export { APP_SESSION, APP_EXPIRES, isAppUserAgent, isAppSession, appRenewal, revokeUntil, type AppTokenClaims } from './appsession';
-export { PLAY_INTEGRITY, integrityMode, makeNonce, readNonce, judgeIntegrity, phoneSessionAllowed, type IntegrityMode, type IntegrityPayload, type IntegrityVerdict } from './appintegrity';
+// The phone app's Play Integrity rule (appintegrity.ts, P1-07c2a) is server-only (node:crypto): the server reads it at
+// '@pilotix/core/dist/appintegrity', like dellal-server and the other server-only files. Exported here it went into the
+// web demo's bundle, which cannot hold node:crypto, and broke the site's build (Pilotix CI red from 16 Dec 2026).
 export { DB_POOLS, copiesThatFit, POOL_WAIT_TIMEOUT, isPoolWaitTimeout, CUSTOMERS_BUSY, busyPageHtml } from './dbpools';
 export { seedDemo, seedBase } from './seed';
 export { seedLoad, LOAD_DEFAULT, type LoadSizes, type LoadResult } from './seedload';

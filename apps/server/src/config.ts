@@ -1,4 +1,6 @@
-import { DB_POOLS, integrityMode } from '@pilotix/core';
+import { DB_POOLS } from '@pilotix/core';
+// server-only (node:crypto): at its own path, never through the package's index (integrity.ts)
+import { integrityMode } from '@pilotix/core/dist/appintegrity';
 import { resolve } from 'path';
 const prod = process.env.NODE_ENV === 'production';
 

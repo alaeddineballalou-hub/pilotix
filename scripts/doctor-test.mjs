@@ -464,7 +464,7 @@ check((await req('/platform/doctor/watch', {})).status === 401, 'no token: refus
 
 // ---------------------------------------------------------------- « Résolu » / « Ignorer »
 step('control room Doctor: « Résolu » and « Ignorer » on the alerts no page can fix');
-const DISMISSABLE = ['restarted', 'errors', 'courierSync', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'dbSlow', 'dbPoolFull', 'silentShops', 'config', 'redisOff', 'robot', 'browser', 'socialLinks', 'certs', 'backup', 'dataIssues', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate', 'wal', 'errorsNew', 'trap', 'securityExam', 'securityExamStale'];
+const DISMISSABLE = ['restarted', 'errors', 'courierSync', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'dbSlow', 'dbPoolFull', 'silentShops', 'config', 'redisOff', 'robot', 'browser', 'socialLinks', 'certs', 'backup', 'dataIssues', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate', 'wal', 'errorsNew', 'trap', 'securityExam', 'securityExamStale', 'bill'];
 // the list above is written by hand on purpose (a second look at every new button); it must say the same as the server's
 // own list, so a new alert with buttons fails here at once, not on the day that alert first turns orange (ledger CI-01:
 // « securityExam » was left out and CI went red only when the real nightly exam turned orange, 14 Dec 2026)

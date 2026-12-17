@@ -3,7 +3,10 @@
 // nonce counts once (kept with the ended sessions, platform.revoked_tokens). Off by default (PLAY_INTEGRITY_MODE):
 // then nothing here runs and the user agent alone decides, as before.
 import { Logger } from '@nestjs/common';
-import * as core from '@pilotix/core';
+import { isAppUserAgent } from '@pilotix/core';
+// the Play Integrity rule is server-only (node:crypto): read at its own path, never through the package's index, which
+// the web demo bundles (core/src/index.ts)
+import * as core from '@pilotix/core/dist/appintegrity';
 import { config } from './config';
 import { forgetGoogleAccess, googleAccess } from './fcm';
 
@@ -68,7 +71,7 @@ export interface NonceBook {
  * a proof that cannot be checked is « no proof » (an ordinary browser session in mode required).
  */
 export async function phoneLogin(headers: Record<string, string | undefined>, book: NonceBook, read: typeof decode = decode): Promise<boolean> {
-  const ua = core.isAppUserAgent(headers['user-agent']);
+  const ua = isAppUserAgent(headers['user-agent']);
   const mode = config.playIntegrity.mode;
   if (mode === 'off' || !ua) return core.phoneSessionAllowed(mode, ua, null);
   const token = String(headers[core.PLAY_INTEGRITY.header] ?? '').trim();
