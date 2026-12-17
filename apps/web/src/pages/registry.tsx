@@ -101,7 +101,8 @@ export const MARKETER_PAGES: Record<string, ComponentType<PageProps>> = {
   marketing: P('pages/marketer', () => import('./marketer'), 'MarketerAds'),
   vendeurs: AGENCY_PAGES.vendeurs,
   facturation: AGENCY_PAGES.facturation,
-  utilisateurs: AGENCY_PAGES.utilisateurs,
+  // « Équipe » like a confirmation agency's (its people, their pyramid, its jobs); old « Utilisateurs » links open it
+  equipe: AGENCY_PAGES.equipe,
   reglages: AGENCY_PAGES.reglages,
   profil: PAGES.profil,
   boutiques: PAGES.boutiques,

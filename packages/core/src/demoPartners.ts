@@ -83,6 +83,18 @@ export async function seedDemoPartners(t: Tenancy, opts: { now?: number } = {}):
   const agencyLink = await linkOf(agency, chiefA, ['confirmation', 'suivi', 'sav'], forAgency);
   const marketerLink = await linkOf(marketer, chiefM, ['marketing'], forMarketer);
 
+  // the marketer's pyramid (a marketing agency, the owner's choice 1 of 17 Dec 2026): Nassim is the Directeur, Kamel the
+  // Client manager of the demo store, Nadir the Superviseur of the ads team over Selma
+  const mdb = t.shop(marketer.schema);
+  const mid = async (email: string) => num((await mdb.query('SELECT id FROM profiles WHERE email = $1', [email]))[0].id);
+  const [nassimM, kamelM, nadirM, selmaM] = [await mid(MK.email), await mid('kamel.mk@demo.pilotix.dz'), await mid('nadir.mk@demo.pilotix.dz'), await mid('selma.mk@demo.pilotix.dz')];
+  await mdb.query('UPDATE profiles SET agency_sellers = $2 WHERE id = $1', [kamelM, JSON.stringify([{ store: store.id, products: null }])]);
+  await setSetting(mdb, 'agencyJobs', { off: [], people: { [nassimM]: 'directeur', [kamelM]: 'client_manager', [nadirM]: 'superviseur', [selmaM]: 'sponsor' } });
+  await setSetting(mdb, 'teams', [
+    { id: 'demo-kamel', name: 'Équipe Kamel', managerId: kamelM, agentIds: [nadirM] },
+    { id: 'demo-nadir', name: 'Équipe Nadir', managerId: nadirM, agentIds: [selmaM] },
+  ]);
+
   // the agency's orders so far: the small items' since the contract (made before the channel rule, they keep their side),
   // confirmed by its agents, followed by its suivi
   const people = async (partnerId: number) =>

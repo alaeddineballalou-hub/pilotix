@@ -16,6 +16,8 @@ function limitOf(ctx: Ctx, teams: readonly Team[]): Set<number> | null {
 
 /** The roles that sit in a team: a chef d'équipe and the people who work orders. */
 const TEAM_ROLES = ['agent_manager', 'confirmation', 'suivi', 'sav', 'cm'];
+/** A marketing agency's media buyers sit in its pyramid too (the owner's choice 1, 17 Dec 2026); a store's never do. */
+const teamRolesOf = (ctx: Ctx) => (ctx.shop?.kind === 'marketer' ? [...TEAM_ROLES, 'marketer'] : TEAM_ROLES);
 
 export const teamTreeProcs = {
   /** The form « Modifier »: this person's boss, the people right under him, and who can be picked. */
@@ -23,10 +25,11 @@ export const teamTreeProcs = {
     const teams = await getSetting(ctx.db, 'teams');
     const lim = limitOf(ctx, teams);
     const rows = await ctx.db.query(`SELECT id, name, roles, active FROM profiles WHERE active ORDER BY name`);
+    const teamRoles = teamRolesOf(ctx);
     const people = rows
       .map((r: any) => ({ id: num(r.id), name: String(r.name ?? ''), chef: (r.roles as string[]).includes('agent_manager'), admin: (r.roles as string[]).includes('admin') || (r.roles as string[]).includes('vendeur'), roles: r.roles as string[] }))
-      // only the people who sit in a team: chefs and those who work orders (never the dépôt, livreurs, marketers)
-      .filter((p: { admin: boolean; roles: string[] }) => !p.admin && p.roles.some((r) => TEAM_ROLES.includes(r)))
+      // only the people who sit in a team: chefs and those who work orders (never the dépôt, livreurs, a store's marketers)
+      .filter((p: { admin: boolean; roles: string[] }) => !p.admin && p.roles.some((r) => teamRoles.includes(r)))
       .map((p: { id: number; name: string; chef: boolean }) => ({ id: p.id, name: p.name, chef: p.chef, boss: bossOf(teams, p.id), under: underOf(teams, p.id).length, mine: !lim || lim.has(p.id) }));
     const id = i.id;
     return {
@@ -59,14 +62,16 @@ export const teamTreeProcs = {
       }
       if (i.people?.length && !P.get(i.id)!.roles.includes('agent_manager')) throw bad('Seul un chef d’équipe a des personnes sous lui');
       i.people?.forEach(known);
-      // a confirmation agency: the pyramid (shared/agency-jobs.ts › AGENCY_UNDER), each job under the jobs above it
-      if (ctx.shop?.kind === 'agency') {
-        const setup = await jobSetup(ctx.db);
-        const job = (id: number) => jobOf(setup, id, P.get(id)!.roles);
+      // a partner's space: the pyramid (shared/agency-jobs.ts › AGENCY_UNDER, a marketing agency's MARKETING_UNDER),
+      // each job under the jobs above it
+      const kind = ctx.shop?.kind;
+      if (kind === 'agency' || kind === 'marketer') {
+        const setup = await jobSetup(ctx.db, kind);
+        const job = (id: number) => jobOf(setup, id, P.get(id)!.roles, kind);
         const fits = (who: number, boss: number) => {
           const j = job(who);
           const bj = job(boss);
-          if (j && bj && !fitsUnder(j, bj)) throw bad(`${names.get(who)} ne peut pas être sous ${names.get(boss)} : un poste se place sous le poste juste au-dessus (Équipe › Personnes)`);
+          if (j && bj && !fitsUnder(j, bj, kind)) throw bad(`${names.get(who)} ne peut pas être sous ${names.get(boss)} : un poste se place sous le poste juste au-dessus (Équipe › Personnes)`);
         };
         if (i.boss !== null) fits(i.id, i.boss);
         for (const p of i.people ?? []) fits(p, i.id);

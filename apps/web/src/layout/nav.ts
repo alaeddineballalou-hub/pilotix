@@ -277,7 +277,8 @@ export const MARKETER_NAV: NavItem[] = [
   { id: 'vendeurs', icon: 'store', roles: [] },
   { id: 'facturation', icon: 'receipt', roles: [] },
   { id: 'comptepro', icon: 'medal', roles: [] },
-  { id: 'utilisateurs', icon: 'usercog', roles: [], manageUsers: true },
+  // « Équipe » like a confirmation agency's (the owner's choice 1, 17 Dec 2026): its people in their pyramid, its jobs
+  { id: 'equipe', icon: 'users', roles: [], manageUsers: true, pages: ['equipe'], href: '#/equipe/personnes' },
   { id: 'reglages', icon: 'settings', roles: [] },
   { id: 'profil', icon: 'usercog', roles: null, hidden: true, subs: ['infos', 'parametres', 'securite'] },
   { id: 'boutiques', icon: 'store', roles: null, hidden: true },

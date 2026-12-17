@@ -64,6 +64,16 @@ export function partnerLead(ctx: Ctx): number | null {
   const n = Number(p.agencyId);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
+/**
+ * A marketing agency's chef inside the store (agencywork.ts › marketerChefCtx): the people of his tree here (their ids
+ * in this store), whose ad sets he leads — never the rest of the team's. null: the partner's chief (every person of
+ * the partner), or not a partner's chef at all.
+ */
+export function partnerTeam(ctx: Ctx): number[] | null {
+  if (partnerLead(ctx) === null) return null;
+  const t = ctx.session.profile.agencyTeam;
+  return Array.isArray(t) ? t.map(Number).filter((x) => Number.isSafeInteger(x) && x > 0) : null;
+}
 /** Algiers midnight of a YYYY-MM-DD day, as ISO (UTC+1). */
 export const dayStart = (d: string) => new Date(Date.parse(d + 'T00:00:00Z') - 3_600_000).toISOString();
 export const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
@@ -158,13 +168,14 @@ export interface AdsetRow {
 
 export async function visibleAdsets(ctx: Ctx, marketerId?: number | null): Promise<AdsetRow[]> {
   const mine = !isOwner(ctx);
-  // a marketer partner's chief: every ad set of the partner's people
+  // a marketer partner's chief: every ad set of the partner's people (one of its pyramid's chefs: his tree's only)
   const lead = mine ? partnerLead(ctx) : null;
+  const team = mine ? partnerTeam(ctx) : null;
   const who = mine ? (lead ? null : ctx.session.profile.id) : marketerId ?? null;
   const rows = await ctx.db.query(
     `SELECT a.*, p.name AS marketer_name FROM adsets a LEFT JOIN profiles p ON p.id = a.marketer_id
-     WHERE ($1::bigint IS NULL OR a.marketer_id = $1) AND ($2::bigint IS NULL OR p.agency_id = $2) ORDER BY a.name`,
-    [who, lead],
+     WHERE ($1::bigint IS NULL OR a.marketer_id = $1) AND ($2::bigint IS NULL OR p.agency_id = $2) AND ($3::bigint[] IS NULL OR a.marketer_id = ANY($3::bigint[])) ORDER BY a.name`,
+    [who, lead, team],
   );
   return rows
     .map((r: any) => ({
@@ -1124,9 +1135,14 @@ export const adsProcs = {
     // a group's ad set sells the group's products (Lancer une pub › a group): they follow the group, not a person
     if (s.group_id !== null && s.group_id !== undefined) throw bad('Cet ad set vend un groupe : ses produits sont ceux du groupe.');
     if (!isOwner(ctx) && (s.marketer_id === null || num(s.marketer_id) !== ctx.session.profile.id)) {
-      // a marketer partner's chief: also the ad sets of the partner's people
+      // a marketer partner's chief: also the ad sets of the partner's people (one of its pyramid's chefs: his tree's)
       const lead = partnerLead(ctx);
-      const team = lead !== null && s.marketer_id !== null && (await ctx.db.query('SELECT 1 FROM profiles WHERE id = $1 AND agency_id = $2', [s.marketer_id, lead])).length > 0;
+      const tree = partnerTeam(ctx);
+      const team =
+        lead !== null &&
+        s.marketer_id !== null &&
+        (!tree || tree.includes(num(s.marketer_id))) &&
+        (await ctx.db.query('SELECT 1 FROM profiles WHERE id = $1 AND agency_id = $2', [s.marketer_id, lead])).length > 0;
       if (!team) throw forbidden('Cet ad set n’est pas à vous');
     }
     // the products of an ad set decide the marketer's share of their profit: he says it once, then only the owner

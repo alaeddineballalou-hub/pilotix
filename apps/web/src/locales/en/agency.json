@@ -693,7 +693,9 @@
     "users": {
       "subs": {
         "equipe": "Team",
+        "roles": "Roles",
         "marketeurs": "Marketers",
+        "managers": "Leads",
         "admins": "Administrators"
       },
       "title": {
@@ -701,7 +703,7 @@
         "marketer": "Marketers",
         "admin": "Administrators"
       },
-      "help": "Add a person as in a store. Choose their sellers (one, several or all) and, for each seller, their products: they only see these ads.",
+      "help": "Add a person under their chef, in the pyramid (« + Add under him »). Choose their sellers and, for each seller, their products: they only see these ads.",
       "sellersHint": "The person only sees the ads of these sellers and these products."
     },
     "store": {
@@ -729,6 +731,15 @@
     },
     "lst": {
       "suspended": "Marketer suspended"
+    },
+    "jobs": {
+      "names": {
+        "superviseur": "Supervisor"
+      },
+      "base": {
+        "directeur": "Sees the ad sets of the whole team under him, only leads",
+        "superviseur": "Leads the ads team: its sponsor agents"
+      }
     }
   },
   "factTabs": {
@@ -864,7 +875,9 @@
       "cold_calls": "Cold calls agent",
       "reclamation": "Claims agent",
       "sav": "After-sales agent",
-      "cm_seller": "CM seller"
+      "cm_seller": "CM seller",
+      "sponsor": "Sponsor agent",
+      "cm_contenu": "Content CM"
     },
     "base": {
       "directeur": "Sees the whole team under him, only leads",
@@ -875,7 +888,9 @@
       "cold_calls": "Coming soon",
       "reclamation": "After-sales",
       "sav": "After-sales",
-      "cm_seller": "Coming soon"
+      "cm_seller": "Coming soon",
+      "sponsor": "His ad sets: launches and follows his ads",
+      "cm_contenu": "Coming soon"
     },
     "soon": "Soon",
     "people_one": "{{count}} person",

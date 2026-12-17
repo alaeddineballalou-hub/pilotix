@@ -693,7 +693,9 @@
     "users": {
       "subs": {
         "equipe": "Équipe",
+        "roles": "Rôles",
         "marketeurs": "Marketeurs",
+        "managers": "Chefs",
         "admins": "Administrateurs"
       },
       "title": {
@@ -701,7 +703,7 @@
         "marketer": "Marketeurs",
         "admin": "Administrateurs"
       },
-      "help": "Ajoutez une personne comme dans une boutique. Choisissez ses vendeurs (un, plusieurs ou tous) et, pour chaque vendeur, ses produits : elle ne voit que ces publicités.",
+      "help": "Ajoutez une personne sous son chef, dans la pyramide (« + Ajouter sous lui »). Choisissez ses vendeurs et, pour chaque vendeur, ses produits : elle ne voit que ces publicités.",
       "sellersHint": "La personne voit seulement les publicités de ces vendeurs et de ces produits."
     },
     "store": {
@@ -729,6 +731,15 @@
     },
     "lst": {
       "suspended": "Marketer suspendu"
+    },
+    "jobs": {
+      "names": {
+        "superviseur": "Superviseur"
+      },
+      "base": {
+        "directeur": "Voit les ad sets de toute l’équipe sous lui, dirige seulement",
+        "superviseur": "Chef de l’équipe pub : ses agents sponsor"
+      }
     }
   },
   "factTabs": {
@@ -864,7 +875,9 @@
       "cold_calls": "Agent cold calls",
       "reclamation": "Agent réclamation",
       "sav": "Agent SAV",
-      "cm_seller": "CM seller"
+      "cm_seller": "CM seller",
+      "sponsor": "Agent sponsor",
+      "cm_contenu": "CM contenu"
     },
     "base": {
       "directeur": "Voit toute l’équipe sous lui, dirige seulement",
@@ -875,7 +888,9 @@
       "cold_calls": "Arrive bientôt",
       "reclamation": "SAV",
       "sav": "SAV",
-      "cm_seller": "Arrive bientôt"
+      "cm_seller": "Arrive bientôt",
+      "sponsor": "Ses ad sets : il lance et suit ses publicités",
+      "cm_contenu": "Arrive bientôt"
     },
     "soon": "Bientôt",
     "people_one": "{{count}} personne",

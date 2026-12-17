@@ -26,7 +26,7 @@ import { z } from 'zod';
 import { Db, isoOrNull, num } from '../db';
 import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
 import { getRaw, setRaw } from './admin';
-import { addDays, adsetDiagnostic, adsetInScope, adsProcs, DayRow, fxTable, insights, isOwner, moneyOf, ordersOf, partnerLead, sumDays } from './ads';
+import { addDays, adsetDiagnostic, adsetInScope, adsProcs, DayRow, fxTable, insights, isOwner, moneyOf, ordersOf, partnerLead, partnerTeam, sumDays } from './ads';
 import { adMonthParts, productShares } from './adlinks';
 
 const RULES_KEY = 'mk_rules';
@@ -123,11 +123,13 @@ interface SetRow {
 /** Every ad set (the owner) or the marketer's own, with its lifetime money and result. */
 export async function mkRows(ctx: Ctx, onlyMine = !isOwner(ctx)): Promise<{ rows: MkRow[]; rules: MkRules; fxMissing: string[]; from: string; to: string }> {
   const me = ctx.session.profile.id;
-  // a marketer partner's chief: the ad sets of every person of the partner here
+  // a marketer partner's chief: the ad sets of every person of the partner here (one of its pyramid's chefs: his tree's)
   const lead = onlyMine ? partnerLead(ctx) : null;
+  const team = onlyMine ? partnerTeam(ctx) : null;
   // a marketer partner's person: only the products the store gives (one taken back takes its ad sets with it)
   const given = adsetInScope(ctx);
-  const r = await mkCompute(ctx.db, ctx.now(), onlyMine ? (lead ? (s) => s.partnerId === lead && given(s) : (s) => s.marketerId === me && given(s)) : undefined);
+  const inTeam = (s: { marketerId: number | null }) => !team || (s.marketerId !== null && team.includes(s.marketerId));
+  const r = await mkCompute(ctx.db, ctx.now(), onlyMine ? (lead ? (s) => s.partnerId === lead && inTeam(s) && given(s) : (s) => s.marketerId === me && given(s)) : undefined);
   return { rows: r.rows, rules: r.rules, fxMissing: r.fxMissing, from: r.from, to: r.to };
 }
 
@@ -356,7 +358,11 @@ export const marketersProcs = {
       ? await ctx.db.query(`SELECT p.id, p.name, p.active, p.agency_id, mp.price FROM profiles p LEFT JOIN marketer_prices mp ON mp.profile_id = p.id
            WHERE (('marketer' = ANY(p.roles) OR 'vendeur' = ANY(p.roles)) AND p.active) OR p.id IN (SELECT marketer_id FROM adsets WHERE marketer_id IS NOT NULL) ORDER BY p.name`)
       : partnerLead(ctx)
-        ? await ctx.db.query(`SELECT p.id, p.name, p.active, p.agency_id, mp.price FROM profiles p LEFT JOIN marketer_prices mp ON mp.profile_id = p.id WHERE p.agency_id = $1 ORDER BY p.name`, [partnerLead(ctx)])
+        ? await ctx.db.query(
+            `SELECT p.id, p.name, p.active, p.agency_id, mp.price FROM profiles p LEFT JOIN marketer_prices mp ON mp.profile_id = p.id
+             WHERE p.agency_id = $1 AND ($2::bigint[] IS NULL OR p.id = ANY($2::bigint[])) ORDER BY p.name`,
+            [partnerLead(ctx), partnerTeam(ctx)],
+          )
         : await ctx.db.query(`SELECT p.id, p.name, p.active, p.agency_id, mp.price FROM profiles p LEFT JOIN marketer_prices mp ON mp.profile_id = p.id WHERE p.id = $1`, [ctx.session.profile.id]);
     // the marketer partners (Partenaires › Marketers) whose people are here: their name, to tell them apart
     const pids = [...new Set(people.map((p: any) => p.agency_id).filter((x: unknown) => x !== null && x !== undefined).map(num))];

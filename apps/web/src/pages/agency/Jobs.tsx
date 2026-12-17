@@ -1,7 +1,8 @@
 // An agency's jobs (shared/agency-jobs.ts, the owner, 9 Dec 2026): Équipe › Rôles (its administrator turns each job on
 // or off), the « Poste » field of a person's form, and the pyramid on Équipe › Personnes (who is whose boss). The server
-// decides what each job may do (agencyjobs.ts): these screens only show it.
-import { AGENCY_JOB_LEVEL, AGENCY_JOB_LEVELS, AGENCY_JOB_ROLE, AGENCY_JOBS, AGENCY_UNDER, type AgencyJob, fitsUnder, JOB_ALSO, type Profile, type Role } from '@pilotix/shared';
+// decides what each job may do (agencyjobs.ts): these screens only show it. A marketing agency (a marketer's space, the
+// owner's choice 1 of 17 Dec 2026) has the same screens with its own jobs (JOBS_OF.marketer).
+import { AGENCY_JOB_LEVEL, AGENCY_JOB_LEVELS, type AgencyJob, fitsUnder, JOB_ALSO, JOBS_OF, type PartnerKind, type Profile, type Role, rolesOfJobIn, UNDER_OF } from '@pilotix/shared';
 import { useState } from 'react';
 
 /** On a narrow screen the chart is wider than the page: start with the Directeur in the middle. */
@@ -22,12 +23,12 @@ import { Card, Empty, ErrorBox, Field, Loading } from '../../ui/kit';
 import { usePartnerKind, useTp } from './parts';
 import './jobs.css';
 
-/** The agency's jobs: off, « Bientôt », each active person's job (a confirmation agency only). */
+/** The agency's jobs: off, « Bientôt », each active person's job (a confirmation or a marketing agency). */
 export function useJobs() {
   const kind = usePartnerKind();
   const { session } = useSession();
-  const agency = kind === 'agency' && session?.shop?.kind === 'agency';
-  return useRpc('agency.jobs.get', {}, { enabled: agency, staleTime: 30_000 });
+  const partner = session?.shop?.kind === kind;
+  return useRpc('agency.jobs.get', {}, { enabled: partner, staleTime: 30_000 });
 }
 
 /** A job's name, in the agency's words. */
@@ -39,6 +40,7 @@ export function useJobName() {
 /** Équipe › Rôles: each job on or off, by level, with how many people hold it. Its administrator only changes them. */
 export function JobsPage() {
   const tp = useTp();
+  const kind = usePartnerKind();
   const { session } = useSession();
   const q = useJobs();
   const turn = useAction('agency.jobs.turn', { success: tp('jobs.on') });
@@ -54,7 +56,7 @@ export function JobsPage() {
             <span className="agx-jobs-n">{n + 1}</span> {tp(`jobs.levels.${lv}`)}
           </h3>
           <ul>
-            {AGENCY_JOBS.filter((j) => AGENCY_JOB_LEVEL[j] === lv).map((j) => {
+            {JOBS_OF[kind].filter((j) => AGENCY_JOB_LEVEL[j] === lv).map((j) => {
               const soon = d.soon.includes(j);
               const on = !soon && !d.off.includes(j);
               const n = d.count[j] ?? 0;
@@ -92,8 +94,8 @@ export function JobsPage() {
 /** The value of the « Poste » field: a job, or the agency's administrator (all rights, no job). */
 export type JobPick = AgencyJob | 'admin';
 
-/** The role a pick gives (the server sets the same from the job). */
-export const rolesOfPick = (p: JobPick): Role[] => (p === 'admin' ? ['admin'] : [AGENCY_JOB_ROLE[p]]);
+/** The roles a pick gives (the server sets the same from the job). */
+export const rolesOfPick = (p: JobPick, kind: PartnerKind = 'agency'): Role[] => (p === 'admin' ? ['admin'] : rolesOfJobIn(kind, p));
 
 /** The « Poste » field: the jobs turned on, by level (and the one the person has, even turned off since). */
 export function JobField({
@@ -111,6 +113,7 @@ export function JobField({
   allowed?: readonly AgencyJob[];
 }) {
   const tp = useTp();
+  const kind = usePartnerKind();
   const q = useJobs();
   const d = q.data;
   // one Directeur per agency: taken once someone else holds it
@@ -124,9 +127,9 @@ export function JobField({
           …
         </option>
         {canAdmin && !allowed && <option value="admin">{tp('jobs.admin')}</option>}
-        {AGENCY_JOB_LEVELS.filter((lv) => AGENCY_JOBS.some((j) => AGENCY_JOB_LEVEL[j] === lv && shown(j))).map((lv) => (
+        {AGENCY_JOB_LEVELS.filter((lv) => JOBS_OF[kind].some((j) => AGENCY_JOB_LEVEL[j] === lv && shown(j))).map((lv) => (
           <optgroup key={lv} label={tp(`jobs.levels.${lv}`)}>
-            {AGENCY_JOBS.filter((j) => AGENCY_JOB_LEVEL[j] === lv && shown(j)).map((j) => (
+            {JOBS_OF[kind].filter((j) => AGENCY_JOB_LEVEL[j] === lv && shown(j)).map((j) => (
               <option key={j} value={j} disabled={!open(j)}>
                 {tp(`jobs.names.${j}`)}
                 {d?.soon.includes(j) ? ` · ${tp('jobs.soon')}` : ''}
@@ -161,10 +164,10 @@ export function JobAlso({ job, roles, onChange }: { job: JobPick | null; roles: 
 }
 
 /** A job that sits right under the Directeur (a Client manager). */
-const fitsUnderDir = (j: AgencyJob | null) => !!j && fitsUnder(j, 'directeur');
+const fitsUnderDir = (j: AgencyJob | null, kind: PartnerKind) => !!j && fitsUnder(j, 'directeur', kind);
 
-/** The jobs that may sit right under a chef with this job (null: at the top). */
-export const jobsUnder = (boss: AgencyJob | null): readonly AgencyJob[] => AGENCY_UNDER[boss ?? 'top'];
+/** The jobs that may sit right under a chef with this job (null: at the top), in this kind of agency. */
+export const jobsUnder = (boss: AgencyJob | null, kind: PartnerKind = 'agency'): readonly AgencyJob[] => UNDER_OF[kind][boss ?? 'top'];
 
 /**
  * « Son chef » (choice 5): only the people whose job sits right above his job, each named by their job; a Directeur has
@@ -172,6 +175,7 @@ export const jobsUnder = (boss: AgencyJob | null): readonly AgencyJob[] => AGENC
  */
 export function BossField({ userId, job, value, onChange, fixed }: { userId: number | null; job: AgencyJob | null; value: number | null; onChange: (v: number | null) => void; fixed?: { name: string; job: AgencyJob } | null }) {
   const tp = useTp();
+  const kind = usePartnerKind();
   const jobName = useJobName();
   const jobs = useJobs();
   const tree = useRpc('teams.of', { id: userId }, { staleTime: 30_000 });
@@ -186,8 +190,8 @@ export function BossField({ userId, job, value, onChange, fixed }: { userId: num
   if (!tree.data || !jobs.data || !job) return null;
   const under = new Set(tree.data.under);
   const jobOf = (id: number) => (jobs.data!.people[String(id)] ?? null) as AgencyJob | null;
-  const bosses = tree.data.all.filter((p) => p.id !== userId && !under.has(p.id) && p.mine && (() => { const bj = jobOf(p.id); return !!bj && fitsUnder(job, bj); })());
-  const top = fitsUnder(job, null);
+  const bosses = tree.data.all.filter((p) => p.id !== userId && !under.has(p.id) && p.mine && (() => { const bj = jobOf(p.id); return !!bj && fitsUnder(job, bj, kind); })());
+  const top = fitsUnder(job, null, kind);
   const wrong = value !== null && !bosses.some((b) => b.id === value);
   return (
     <Field label={tp('jobs.boss')} hint={top ? tp('jobs.bossTop') : bosses.length ? (wrong ? <span className="form-err">{tp('jobs.bossWrong')}</span> : undefined) : tp('jobs.bossNone')}>
@@ -222,6 +226,7 @@ export function Pyramid({
   onAdd?: (under: { id: number; name: string; job: AgencyJob } | null) => void;
 }) {
   const tp = useTp();
+  const kind = usePartnerKind();
   const jobName = useJobName();
   const jobs = useJobs();
   const { session } = useSession();
@@ -235,7 +240,7 @@ export function Pyramid({
   const jobOf = (id: number) => (jobs.data!.people[String(id)] ?? null) as AgencyJob | null;
   const rank = (id: number) => {
     const j = jobOf(id);
-    return j ? AGENCY_JOBS.indexOf(j) : 99;
+    return j ? JOBS_OF[kind].indexOf(j) : 99;
   };
   // the first Client manager stays open, the others closed until opened
   const managers = nodes.filter((n) => jobOf(n.id) === 'client_manager').map((n) => n.id);
@@ -252,7 +257,7 @@ export function Pyramid({
   // the boss tree (he leads everyone already); drawn at the top, over the jobs that sit right under the Directeur
   const adminDir = users.find((u) => u.active && !u.archived && u.roles.includes('admin') && jobs.data!.people[String(u.id)] === 'directeur') ?? null;
   const top = kids(null);
-  const underDir = adminDir ? top.filter((n) => fitsUnderDir(jobOf(n.id))) : [];
+  const underDir = adminDir ? top.filter((n) => fitsUnderDir(jobOf(n.id), kind)) : [];
   const isMe = (id: number) => !!session?.isAdmin && session.profile.id === id;
 
   const draw = (n: Node): JSX.Element => {
@@ -276,7 +281,7 @@ export function Pyramid({
                 {tp('jobs.meLeave')}
               </button>
             )}
-            {onAdd && !self && j && jobsUnder(j).length > 0 && (
+            {onAdd && !self && j && jobsUnder(j, kind).length > 0 && (
               <button type="button" className="agx-org-add" onClick={() => onAdd({ id: n.id, name: n.name, job: j })} aria-label={`${tp('jobs.addUnder')} · ${n.name}`}>
                 + {tp('jobs.addUnder')}
               </button>

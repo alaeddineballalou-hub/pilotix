@@ -720,8 +720,9 @@ export async function agencyGate(name: string, ctx: Ctx, input: unknown): Promis
     // an agency pays its people with the agent pay (Facturation › Paie, « Mes gains »)
     if (kind === 'agency' && name.startsWith('pay.')) return;
     if (kind === 'agency' && AGENCY_COL_PRESETS.has(name)) return;
-    // team levels: each person's boss and the people under a chef (teamtree.ts checks who may)
-    if (kind === 'agency' && (name === 'teams.of' || name === 'teams.place')) return;
+    // team levels: each person's boss and the people under a chef (teamtree.ts checks who may) — a marketing agency's
+    // pyramid too (the owner's choice 1, 17 Dec 2026)
+    if (name === 'teams.of' || name === 'teams.place') return;
     // a chef d'équipe's own split, « Affectation de mon équipe » (assign.ts): the agency's tree and settings, kept in its
     // space — its Affectation reads them there (assign.ts › agencyPlan). Refused here before: the owner's picture of Moh's
     // Confirmation › Réglages, 10 Dec 2026, « Pas dans l'espace d'une agence »

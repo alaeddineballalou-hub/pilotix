@@ -137,7 +137,9 @@ function agencyMoved(page: string | undefined, sub: string | undefined, rest: (s
   return `#/vendeurs/factures${sub && sub !== 'vendeurs' ? `/${[sub, ...rest].filter(Boolean).join('/')}` : ''}`;
 }
 /** A marketer's short links: its ads are in « Marketing ». */
-const MARKETER_ALIASES: Record<string, [string, string?]> = { equipe: ['utilisateurs'], tarifs: ['reglages'], publicite: ['marketing', 'publicite'], marketer: ['marketing', 'marketer'], adsets: ['marketing', 'marketer'] };
+const MARKETER_ALIASES: Record<string, [string, string?]> = { tarifs: ['reglages'], publicite: ['marketing', 'publicite'], marketer: ['marketing', 'marketer'], adsets: ['marketing', 'marketer'] };
+/** A marketer's team left « Utilisateurs » for « Équipe › Personnes » (17 Dec 2026): an old link opens the new place. */
+const marketerMoved = (page: string | undefined, sub: string | undefined): string | null => (page === 'utilisateurs' ? `#/equipe/personnes${sub ? `/${sub}` : ''}` : null);
 
 /** Pilotix's control room (#/platform): its own login and pages, loaded only when opened. */
 const PlatformApp = lazy(() => withTexts('pages/platform', () => import('./pages/platform')).then((m) => ({ default: m.PlatformApp })));
@@ -255,7 +257,7 @@ function App() {
   const homeOf = () => (space === 'agency' && isPlainAgent(session.roles, session.isAdmin) ? 'dashboard' : space !== 'store' ? 'accueil' : homeFor(session.roles, session.isAdmin, session.profile.roles));
   let [page, sub, ...rest]: (string | undefined)[] = parts;
   if (page && ALIASES[page] && space === 'store') [page, sub] = [ALIASES[page][0], ALIASES[page][1] ?? sub];
-  const moved = space === 'agency' ? agencyMoved(page, sub, rest) : null;
+  const moved = space === 'agency' ? agencyMoved(page, sub, rest) : space === 'marketer' ? marketerMoved(page, sub) : null;
   if (moved) {
     go(moved, { replace: true });
     [page, sub, ...rest] = moved.slice(2).split('/');

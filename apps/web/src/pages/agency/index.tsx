@@ -288,8 +288,10 @@ export function Vendeurs({ sub }: PageProps) {
 export function AgencyTeam({ sub, rest }: PageProps) {
   const { t } = useTranslation();
   const { session } = useSession();
+  // a marketing agency (the owner's choice 1, 17 Dec 2026): its people only for now (no orders to split)
+  const mk = usePartnerKind() === 'marketer';
   // no tabs on the page: the sidebar opens Équipe into Utilisateurs, Affectation, Paie
-  const tabs = session?.isAdmin ? (['personnes', 'repartition', 'paie'] as const) : (['personnes'] as const);
+  const tabs = session?.isAdmin && !mk ? (['personnes', 'repartition', 'paie'] as const) : (['personnes'] as const);
   const tab = (tabs as readonly string[]).includes(sub ?? '') ? sub! : 'personnes';
   return (
     <>

@@ -47,9 +47,12 @@ const AGENCY_SUBS = ['equipe', 'roles', 'agents', 'suivi', 'managers', 'admins']
 const AGENCY_SUB_ROLE: Record<string, Role> = { agents: 'confirmation', suivi: 'suivi', managers: 'agent_manager', admins: 'admin' };
 /** The roles of an agency's people: its chief, its supervisors, its agents. */
 const AGENCY_ROLES: Role[] = ['admin', 'agent_manager', 'confirmation', 'suivi', 'sav'];
-/** A marketer's Utilisateurs: everyone, its marketers (media buyers), its administrators. */
-const MARKETER_SUBS = ['equipe', 'marketeurs', 'admins'] as const;
-const MARKETER_SUB_ROLE: Record<string, Role> = { marketeurs: 'marketer', admins: 'admin' };
+/**
+ * A marketing agency's Équipe › Personnes (the owner's choice 1, 17 Dec 2026: « same as agency confirmation »): everyone
+ * with its pyramid, its jobs (Rôles), its media buyers, its chefs, its administrators.
+ */
+const MARKETER_SUBS = ['equipe', 'roles', 'marketeurs', 'managers', 'admins'] as const;
+const MARKETER_SUB_ROLE: Record<string, Role> = { marketeurs: 'marketer', managers: 'agent_manager', admins: 'admin' };
 const MARKETER_ROLES: Role[] = ['admin', 'marketer'];
 const ROLE_SUB: Partial<Record<Role, string>> = { admin: 'admins', confirmation: 'agents', agent_manager: 'managers' };
 /** Rôles table order, as in the original. */
@@ -91,27 +94,23 @@ export function UsersPage({ sub, rest, agency }: { sub?: string; rest?: string[]
     const role = (mk ? MARKETER_SUB_ROLE : AGENCY_SUB_ROLE)[k] ?? null;
     const subs = all.filter((x) => session?.isAdmin || (x !== 'admins' && x !== 'roles'));
     const kk = subs.includes(k) ? k : 'equipe';
-    // an agency: Équipe › Personnes (its role lists as small filters); a marketer: Utilisateurs
-    const base = mk ? '#/utilisateurs' : '#/equipe/personnes';
+    // a partner (a confirmation or a marketing agency): Équipe › Personnes, its role lists as small filters
+    const base = '#/equipe/personnes';
     return (
       <>
-        {mk ? (
-          <StageBar flow={false} current={kk} items={subs.map((x) => ({ key: x, label: tp(`users.subs.${x}`), href: `${base}/${x}` }))} />
-        ) : (
-          <nav className="agx-filters" aria-label={tp('users.title.all')}>
-            {subs.map((x) => (
-              <a key={x} href={`${base}/${x}`} className={`agx-filter ${kk === x ? 'on' : ''}`} aria-current={kk === x ? 'page' : undefined}>
-                {x === 'equipe' ? t('agency.teamTabs.tous') : tp(`users.subs.${x}`)}
-              </a>
-            ))}
-          </nav>
-        )}
-        {!mk && kk === 'roles' ? (
+        <nav className="agx-filters" aria-label={tp('users.title.all')}>
+          {subs.map((x) => (
+            <a key={x} href={`${base}/${x}`} className={`agx-filter ${kk === x ? 'on' : ''}`} aria-current={kk === x ? 'page' : undefined}>
+              {x === 'equipe' ? t('agency.teamTabs.tous') : tp(`users.subs.${x}`)}
+            </a>
+          ))}
+        </nav>
+        {kk === 'roles' ? (
           <JobsPage />
         ) : (
           <>
-            {!mk && kk === 'equipe' && <TeamPyramid onEdit={(u) => setForm({ user: u, role })} onAdd={(under) => setForm({ user: null, role: null, under })} />}
-            <RoleList agency role={role} onNew={!mk && kk === 'equipe' ? undefined : () => setForm({ user: null, role })} onEdit={(u) => setForm({ user: u, role })} />
+            {kk === 'equipe' && <TeamPyramid onEdit={(u) => setForm({ user: u, role })} onAdd={(under) => setForm({ user: null, role: null, under })} />}
+            <RoleList agency role={role} onNew={kk === 'equipe' ? undefined : () => setForm({ user: null, role })} onEdit={(u) => setForm({ user: u, role })} />
           </>
         )}
         {form && <UserForm agency user={form.user} role={form.role} under={form.under} onClose={() => setForm(null)} />}
@@ -591,27 +590,30 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
   const [password, setPassword] = useState('');
   const [roles, setRoles] = useState<Role[]>(() => {
     if (user) return user.roles;
-    if (under !== undefined) return under?.job === 'directeur' ? ['agent_manager'] : under?.job === 'superviseur' ? ['confirmation'] : ['agent_manager'];
+    // added from the pyramid: the roles of the job picked next (set again once the jobs are known)
+    if (under !== undefined) return mk ? ['marketer'] : under?.job === 'directeur' ? ['agent_manager'] : under?.job === 'superviseur' ? ['confirmation'] : ['agent_manager'];
     const first: Role = role ?? (agency && mk ? 'marketer' : 'confirmation');
     return giveable(first) ? [first] : [];
   });
-  // a confirmation agency (the owner, 9 Dec 2026): one « Poste » in place of the role ticks; the server sets the role from it
-  const jobsHere = !!agency && !mk;
+  // a partner's space (the owner, 9 Dec 2026; a marketing agency too, 17 Dec 2026): one « Poste » in place of the role
+  // ticks; the server sets the roles from it
+  const kind = mk ? 'marketer' : 'agency';
+  const jobsHere = !!agency;
   const jobsQ = useJobs();
   // added from the pyramid (choice 5): only the jobs that sit under that chef, the first open one picked
   const fromPyramid = under !== undefined && !user;
-  const allowedJobs = fromPyramid ? jobsUnder(under ? under.job : null) : undefined;
+  const allowedJobs = fromPyramid ? jobsUnder(under ? under.job : null, kind) : undefined;
   const firstOpen = allowedJobs?.find((j) => jobsQ.data && !jobsQ.data.soon.includes(j) && !jobsQ.data.off.includes(j)) ?? allowedJobs?.[0] ?? null;
   const savedJob: JobPick | null = user
     ? user.roles.includes('admin')
       ? 'admin'
-      : ((jobsQ.data?.people[String(user.id)] as AgencyJob | undefined) ?? jobFromRoles(user.roles))
+      : ((jobsQ.data?.people[String(user.id)] as AgencyJob | undefined) ?? jobFromRoles(user.roles, kind))
     : fromPyramid
       ? firstOpen
-      : jobFromRoles(role ? [role] : ['confirmation']);
+      : jobFromRoles(role ? [role] : [mk ? 'marketer' : 'confirmation'], kind);
   const [jobPick, setJobPick] = useState<JobPick | null | undefined>(undefined);
   useEffect(() => {
-    if (fromPyramid && jobPick === undefined && savedJob) setRoles(rolesOfPick(savedJob));
+    if (fromPyramid && jobPick === undefined && savedJob) setRoles(rolesOfPick(savedJob, kind));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedJob]);
   const job: JobPick | null = jobPick !== undefined ? jobPick : savedJob;
@@ -620,7 +622,7 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
     if (job === 'client_manager' && v !== 'client_manager') setSellers(null);
     if (v === 'client_manager' && sellers?.length !== 1) setSellers(null);
     setJobPick(v);
-    setRoles(rolesOfPick(v));
+    setRoles(rolesOfPick(v, kind));
   };
   const [language, setLanguage] = useState(user?.language ?? 'fr');
   const [company, setCompany] = useState<number | null>(user?.livreurCompanyId ?? null);
@@ -677,7 +679,8 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
   const plansFor = (k: PayTask) => (payQ.data?.plans ?? []).filter((p) => p.task === k);
 
   // team levels (the owner, 8 Dec 2026, choice 1 « Dans la fiche »): his boss and, for a chef, the people under him
-  const teamHere = !mk && (isAdmin || !!session?.canManageUsers) && !roles.includes('admin') && !roles.includes('vendeur') && roles.some((r) => TEAM_ROLES.includes(r));
+  // (a marketing agency's media buyers sit in its pyramid too, the owner's choice 1 of 17 Dec 2026)
+  const teamHere = (isAdmin || !!session?.canManageUsers) && !roles.includes('admin') && !roles.includes('vendeur') && roles.some((r) => TEAM_ROLES.includes(r) || (mk && r === 'marketer'));
   const [team, setTeam] = useState<TeamPick>({ boss: under !== undefined ? (under?.id ?? null) : undefined, people: undefined });
   const placeTeam = async (id: number) => {
     if (!teamHere || (team.boss === undefined && team.people === undefined)) return;
@@ -914,7 +917,7 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
             </label>
           </Field>
         )}
-        {isAdmin && agency && !roles.includes('admin') && (
+        {isAdmin && agency && !mk && !roles.includes('admin') && (
           <Field label={t('admin.users.canAssign')} hint={t('admin.users.canAssignHint')}>
             <label className="row nowrap" style={{ gap: 8 }}>
               <input type="checkbox" checked={assign} onChange={(e) => setAssign(e.target.checked)} />

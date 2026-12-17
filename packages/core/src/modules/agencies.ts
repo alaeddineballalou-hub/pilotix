@@ -458,20 +458,22 @@ async function syncAgencyLink(db: Db, L: Link, people: AgencyPerson[], on: boole
 async function syncMarketer(db: Db, L: Link, people: AgencyPerson[], on: boolean): Promise<string[]> {
   const A = L.info.agency.id;
   const problems: string[] = [];
-  const want = new Map<string, { name: string; hash: string; language: string; products: number[] | null; lead: boolean }>();
+  const want = new Map<string, { name: string; hash: string; language: string; products: number[] | null; lead: boolean; profileId: number }>();
   if (on)
     for (const p of people) {
       const w = workFor(p, L.info.store.id);
       if (!w || !fits('marketer', p.roles, L.info.tasks)) continue;
       // the chief's choice within what the store gives (none left: the person stops working here)
       const products = w.products ? (L.info.products ? w.products.filter((x) => L.info.products!.includes(x)) : w.products) : L.info.products;
-      if (!products || products.length) want.set(p.email, { name: p.name, hash: p.hash, language: p.language, products, lead: isLead(p.roles) });
+      // only the marketer's chief (its administrator) sees every ad set of the team here, whoever signs in (agency_lead:
+      // see ads.ts); its pyramid's chefs (Directeur, Client manager, Superviseur) see their own tree's, worked out from
+      // the marketer's space each time they act (agencywork.ts › storeCtx; the owner's choice 1, 17 Dec 2026)
+      if (!products || products.length) want.set(p.email, { name: p.name, hash: p.hash, language: p.language, products, lead: p.roles.includes('admin'), profileId: p.id });
     }
   for (const [email, w] of want) {
-    // the marketer's chief and managers see every ad set of the team here (agency_lead: see ads.ts)
     const cur = (await db.query('SELECT id, agency_id FROM profiles WHERE lower(email) = $1', [email]))[0];
     if (!cur)
-      await db.query(`INSERT INTO profiles (name, email, password_hash, roles, language, agency_id, agency_products, agency_lead, active) VALUES ($1, $2, $3, '{marketer}', $4, $5, $6, $7, true)`, [
+      await db.query(`INSERT INTO profiles (name, email, password_hash, roles, language, agency_id, agency_products, agency_lead, agency_profile_id, active) VALUES ($1, $2, $3, '{marketer}', $4, $5, $6, $7, $8, true)`, [
         w.name,
         email,
         w.hash,
@@ -479,9 +481,10 @@ async function syncMarketer(db: Db, L: Link, people: AgencyPerson[], on: boolean
         A,
         w.products,
         w.lead,
+        w.profileId,
       ]);
     else if (num(cur.agency_id) === A)
-      await db.query(`UPDATE profiles SET name = $2, roles = '{marketer}', password_hash = $3, agency_products = $4, agency_lead = $5, active = true, archived_at = NULL WHERE id = $1`, [cur.id, w.name, w.hash, w.products, w.lead]);
+      await db.query(`UPDATE profiles SET name = $2, roles = '{marketer}', password_hash = $3, agency_products = $4, agency_lead = $5, agency_profile_id = $6, active = true, archived_at = NULL WHERE id = $1`, [cur.id, w.name, w.hash, w.products, w.lead, w.profileId]);
     else problems.push(`${w.name} (${email}) a déjà un compte dans ${L.info.store.name} : il ne peut pas y travailler pour votre espace marketer`);
   }
   await db.query('UPDATE profiles SET active = false, token_version = token_version + 1 WHERE agency_id = $1 AND active AND NOT (lower(email) = ANY($2))', [A, [...want.keys()]]);

@@ -55,8 +55,13 @@ export const DEMO_AGENCY_TEAM: readonly DemoTeamPerson[] = [
   { key: 'bouzid', name: 'Riad Bouzid', email: 'riad.agence@demo.pilotix.dz', roles: ['agent_manager'] },
   { key: 'leila', name: 'Leïla Mansouri', email: 'leila.agence@demo.pilotix.dz', roles: ['sav'] },
 ];
-/** The demo marketer's people. */
+/**
+ * The demo marketer's people, in its pyramid (a marketing agency, the owner's choice 1 of 17 Dec 2026): Nassim, its
+ * chief, is the Directeur; Kamel the Client manager of the demo store; Nadir the Superviseur of the ads team; Selma an
+ * Agent sponsor (demoPartners.ts writes their jobs and places them).
+ */
 export const DEMO_MARKETER_TEAM: readonly DemoTeamPerson[] = [
-  { key: 'nadir', name: 'Nadir Ferhat', email: 'nadir.mk@demo.pilotix.dz', roles: ['marketer'] },
+  { key: 'kamel', name: 'Kamel Ziani', email: 'kamel.mk@demo.pilotix.dz', roles: ['marketer', 'agent_manager'] },
+  { key: 'nadir', name: 'Nadir Ferhat', email: 'nadir.mk@demo.pilotix.dz', roles: ['marketer', 'agent_manager'] },
   { key: 'selma', name: 'Selma Kaci', email: 'selma.mk@demo.pilotix.dz', roles: ['marketer'] },
 ];

@@ -1,4 +1,4 @@
-import { ACCOUNT_LIMITS, ADMIN_LIMITS, AGENCY_JOBS, SHOP_PAGES_LIMITS, CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, PAY_TASKS, payIsOn, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, ADMIN_LIMITS, ALL_JOBS, SHOP_PAGES_LIMITS, CONF_TODO, CUSTOM_ID, expandRoles, LANGUAGES, normalizeAccountPhone, PAID_STAFF, passwordProblem, PAY_TASKS, payIsOn, Profile, ROLES, type Role, SQL_FOLLOW_ON_ROAD } from '@pilotix/shared';
 import { payManagers } from './paymanagers';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -193,8 +193,9 @@ const NewUser = z.object({
     .optional(),
   /** in a boutique: a role made in Utilisateurs › Rôles ('c3'), null: none, left out: as it is */
   customRole: z.string().regex(CUSTOM_ID).nullable().optional(),
-  /** in a confirmation agency: the person's job (agencyjobs.ts); it sets the role, whatever `roles` says */
-  job: z.enum(AGENCY_JOBS).optional(),
+  /** in a partner's space (a confirmation or a marketing agency): the person's job (agencyjobs.ts); it sets the roles,
+   *  whatever `roles` says — a job of the other kind of agency is refused there */
+  job: z.enum(ALL_JOBS).optional(),
 });
 
 /**
@@ -218,8 +219,12 @@ function noNewMarketer(ctx: Ctx, roles: readonly string[] | undefined, had: read
     throw bad('On n’ajoute plus de marketeur dans l’équipe : un marketer ouvre son propre compte Pilotix, puis vous travaillez ensemble dans Partenaires › Marketers');
 }
 
-/** The roles of a partner's people: an agency's chief, supervisors and agents; a marketer's chief and media buyers. */
-export const PARTNER_ROLES: Record<'agency' | 'marketer', string[]> = { agency: ['admin', 'agent_manager', 'confirmation', 'suivi', 'sav'], marketer: ['admin', 'marketer'] };
+/**
+ * The roles of a partner's people: an agency's chief, supervisors and agents; a marketer's chief, its chefs (the
+ * pyramid's Directeur, Client managers and Superviseurs lead as Chef d'équipe, the owner's choice 1 of 17 Dec 2026) and
+ * its media buyers.
+ */
+export const PARTNER_ROLES: Record<'agency' | 'marketer', string[]> = { agency: ['admin', 'agent_manager', 'confirmation', 'suivi', 'sav'], marketer: ['admin', 'agent_manager', 'marketer'] };
 /** In a partner's space: only its own roles, and the sellers the person works for (checked against its contracts). */
 async function agencyFields(ctx: Ctx, b: { roles?: string[]; sellers?: z.infer<typeof NewUser>['sellers'] }) {
   const kind = ctx.shop?.kind;

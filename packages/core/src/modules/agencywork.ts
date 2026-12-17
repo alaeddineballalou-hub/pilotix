@@ -51,12 +51,31 @@ export async function sellersOf(ctx: Ctx): Promise<AgencySeller[]> {
 }
 
 /**
+ * A marketing agency's chef in a seller's store (its Directeur, Client managers and Superviseurs: Chef d'équipe in its
+ * space, never its administrator): the ad sets of his own tree — himself and everyone under him in the pyramid — never
+ * the rest of the team's (the owner's choice 1, 17 Dec 2026: the pyramid « like The Closer »). Read from the pyramid as
+ * it is now, each time he acts. Its administrator sees every ad set of the team (agency_lead, agencies.ts ›
+ * syncMarketer); an Agent sponsor, his own (ads.ts › visibleAdsets).
+ */
+async function marketerChefCtx(ctx: Ctx, c: Ctx): Promise<Ctx> {
+  if (isShopOwner(ctx.session) || !hasRole(ctx.session, 'agent_manager') || !ctx.shop) return c;
+  const tree = treeOf(await getSetting(ctx.db, 'teams'), Number(ctx.session.profile.id));
+  // the store accounts of those people (by their id in the marketer's space; by e-mail for accounts opened before it was kept)
+  const emails = (await ctx.db.query('SELECT lower(email) AS e FROM profiles WHERE id = ANY($1::bigint[])', [tree])).map((r: any) => String(r.e));
+  const team = (
+    await c.db.query('SELECT id FROM profiles WHERE agency_id = $1 AND (agency_profile_id = ANY($2::bigint[]) OR lower(email) = ANY($3::text[]))', [ctx.shop.id, tree, emails])
+  ).map((r: any) => num(r.id));
+  return { ...c, session: { ...c.session, profile: { ...c.session.profile, agencyLead: true, agencyTeam: team } } };
+}
+
+/**
  * The person's ctx inside one of their stores (the server's own, else made here). A store Pilotix locked waits. A
  * confirmation agency's chief and its chefs d'équipe lead its people there (agencyscope.ts: agencyLead): read from
  * their roles in the agency, as they are now.
  */
 async function storeCtx(ctx: Ctx, w: Work, action?: string): Promise<Ctx> {
   const c = await storeCtxOf(ctx, w);
+  if (ctx.shop?.kind === 'marketer') return marketerChefCtx(ctx, c);
   if (ctx.shop?.kind !== 'agency') return c;
   const lead = hasRole(ctx.session, 'agent_manager');
   // a chef d'équipe (not the chief): his tree only, in this store's ids (the owner, 8 Dec 2026)
