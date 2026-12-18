@@ -59,11 +59,15 @@ const stats = (x: Partial<AdsetStats> = {}): AdsetStats => ({
   received: 60,
   delivered: 30,
   returned: 10,
-  cancelled: 12,
+  confirmed: 45,
+  refused: 12,
   perDeliveredDzd: 2500,
   rate: 250,
   diag: 'ok',
   changedHoursAgo: 200,
+  daysOn: 30,
+  judgeDays: 2,
+  used: true,
   ...x,
 });
 
@@ -150,7 +154,7 @@ test('Pilote auto’s rules: stop the loss, delivery and confirmation first, the
   // max per order: 2500 × 0.5 / 250 = 5 $ → stop at 10 $ in 3 days with no order
   assert.equal(suggestFor(stats({ spend3Usd: 11, orders3: 0 }))?.rule, 'stop');
   assert.equal(suggestFor(stats({ delivered: 7, returned: 9 }))?.rule, 'deliver');
-  assert.equal(suggestFor(stats({ received: 40, cancelled: 30 }))?.rule, 'confirm');
+  assert.equal(suggestFor(stats({ received: 40, confirmed: 10, refused: 30 }))?.rule, 'confirm');
   const trim = suggestFor(stats({ spend7Usd: 80, orders7: 10 }));
   assert.equal(trim?.rule, 'trim');
   assert.equal(trim?.value, 8, '−20 %');
@@ -160,6 +164,26 @@ test('Pilote auto’s rules: stop the loss, delivery and confirmation first, the
   assert.equal(up?.value, 12, '+20 %');
   assert.equal(suggestFor(stats({ spend7Usd: 20, orders7: 12, changedHoursAgo: 10 })), null, '72 h after a change');
   assert.equal(suggestFor(stats({ status: 'PAUSED', spend3Usd: 50, orders3: 0 })), null);
+});
+
+test('Pilote auto (18 Dec 2026): the customers’ answers only, two full days first, no raise for nothing', () => {
+  // 60 received: 30 said yes, 10 no, 8 fakes and 12 still to call are no answer — 75 %, not 50 %
+  assert.equal(suggestFor(stats({ received: 60, confirmed: 30, refused: 10 })), null);
+  // 10 yes and 30 no among 200 orders: 25 %, said with the numbers it uses
+  const weak = suggestFor(stats({ received: 200, delivered: 100, confirmed: 10, refused: 30 }));
+  assert.deepEqual([weak?.rule, weak?.why], ['confirm', { yes: 10, received: 40, rate: 25 }]);
+  assert.equal(suggestFor(stats({ confirmed: 4, refused: 15 })), null, '19 answers: too few to say');
+  // launched today or yesterday: not judged, whatever it spent
+  assert.equal(suggestFor(stats({ spend3Usd: 40, orders3: 0, daysOn: 1 })), null);
+  assert.equal(suggestFor(stats({ spend3Usd: 40, orders3: 0, daysOn: 2 }))?.rule, 'stop');
+  assert.equal(suggestFor(stats({ spend3Usd: 40, orders3: 0, daysOn: null }))?.rule, 'stop', 'its first day not known: judged');
+  // raised only when its budget is spent, and when nothing it sells loses money
+  const good = { spend7Usd: 20, orders7: 12 };
+  assert.equal(suggestFor(stats(good))?.rule, 'scale');
+  assert.equal(suggestFor(stats({ ...good, used: false })), null);
+  for (const diag of ['cut', 'part']) assert.equal(suggestFor(stats({ ...good, diag })), null);
+  // lowered once, then left alone 72 h (it was asked again 15 minutes later)
+  assert.equal(suggestFor(stats({ spend7Usd: 80, orders7: 10, changedHoursAgo: 1 })), null);
 });
 
 test('phones as Meta wants them, wilayas as Meta names them, words with no false promise', () => {

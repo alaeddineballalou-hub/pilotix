@@ -442,17 +442,24 @@ export interface AdsetStats {
   spend7Usd: number;
   orders3: number;
   orders7: number;
-  /** the product's numbers (its orders over 30 days): delivered, returned, cancelled, received */
+  /** the numbers of what it sells (its products' orders over 30 days): received, delivered, returned */
   received: number;
   delivered: number;
   returned: number;
-  cancelled: number;
+  /** of those, what the customers said on the phone: yes, no (a fake, or one still to call, is neither) */
+  confirmed: number;
+  refused: number;
   /** what a delivered order leaves before ads (DZD) */
   perDeliveredDzd: number | null;
   rate: number | null;
   /** Publicité's diagnostic (hook, fatigue, audience…) */
   diag: string | null;
   changedHoursAgo: number | null;
+  /** full days since its first spend (null: not known), and how many an ad runs before it is judged (Pilot Checks) */
+  daysOn: number | null;
+  judgeDays: number;
+  /** it spends nearly all its daily budget: raising one that does not changes nothing */
+  used: boolean;
 }
 export interface Suggestion {
   rule: RuleKey;
@@ -473,6 +480,10 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
  */
 export function suggestFor(s: AdsetStats): Suggestion | null {
   if (s.status && s.status !== 'ACTIVE') return null;
+  // its first days: not judged yet (Pilot Checks' own wait, 2 days)
+  if (s.daysOn !== null && s.daysOn < s.judgeDays) return null;
+  // a budget changed less than 72 h ago is left alone: Meta learns again
+  const quiet = s.changedHoursAgo === null || s.changedHoursAgo >= RULE_COOLDOWN_H;
   const base = { objectId: s.id, objectName: s.name };
   const k = s.received ? s.delivered / s.received : 0;
   const maxPerOrderUsd = s.perDeliveredDzd && s.rate ? (s.perDeliveredDzd * (k || 0.5)) / s.rate : null;
@@ -482,17 +493,19 @@ export function suggestFor(s: AdsetStats): Suggestion | null {
   const settled = s.delivered + s.returned;
   // 2. parcels that do not arrive: under 55 % delivered on 15 settled parcels at least
   if (settled >= 15 && s.delivered / settled < 0.55) return { ...base, rule: 'deliver', op: 'check', value: null, why: { delivered: s.delivered, settled, rate: Math.round((s.delivered / settled) * 100) } };
-  // 3. buyers who say no on the phone: under 35 % confirmed on 20 orders at least
-  if (s.received >= 20 && (s.received - s.cancelled) / s.received < 0.35) return { ...base, rule: 'confirm', op: 'check', value: null, why: { yes: s.received - s.cancelled, received: s.received, rate: Math.round(((s.received - s.cancelled) / s.received) * 100) } };
+  // 3. buyers who say no on the phone: under 35 % confirmed on 20 answers at least (fakes and those still to call are
+  // no answer; until 18 Dec 2026 they counted, and the rate was wrong)
+  const said = s.confirmed + s.refused;
+  if (said >= 20 && s.confirmed / said < 0.35) return { ...base, rule: 'confirm', op: 'check', value: null, why: { yes: s.confirmed, received: said, rate: Math.round((s.confirmed / said) * 100) } };
   const cpo7 = s.orders7 ? s.spend7Usd / s.orders7 : null;
   // 4. trim: an order costs more than it may (7 days), the budget goes down 20 %
-  if (maxPerOrderUsd && cpo7 !== null && cpo7 > maxPerOrderUsd && s.budgetUsd) return { ...base, rule: 'trim', op: 'budget', value: round1(s.budgetUsd * 0.8), why: { cost: round1(cpo7), limit: round1(maxPerOrderUsd), from: s.budgetUsd } };
+  if (maxPerOrderUsd && cpo7 !== null && cpo7 > maxPerOrderUsd && s.budgetUsd && quiet) return { ...base, rule: 'trim', op: 'budget', value: round1(s.budgetUsd * 0.8), why: { cost: round1(cpo7), limit: round1(maxPerOrderUsd), from: s.budgetUsd } };
   // 5. tired créas or audience (Publicité's diagnostic)
   if (s.diag === 'fatigue' || s.diag === 'hook') return { ...base, rule: 'tired', op: 'creative', value: null, why: { diag: s.diag } };
   if (s.diag === 'audience') return { ...base, rule: 'tired', op: 'copy', value: null, why: { diag: s.diag } };
-  // 6. scale: an order costs half of what it may or less, 10 orders in 7 days, no change for 72 h
-  const quiet = s.changedHoursAgo === null || s.changedHoursAgo >= RULE_COOLDOWN_H;
-  if (maxPerOrderUsd && cpo7 !== null && s.orders7 >= 10 && cpo7 <= maxPerOrderUsd * 0.5 && s.budgetUsd && quiet)
+  // 6. scale: an order costs half of what it may or less, 10 orders in 7 days, no change for 72 h, nearly all the budget
+  // spent, and nothing it sells loses money
+  if (maxPerOrderUsd && cpo7 !== null && s.orders7 >= 10 && cpo7 <= maxPerOrderUsd * 0.5 && s.budgetUsd && quiet && s.used && s.diag !== 'cut' && s.diag !== 'part')
     return { ...base, rule: 'scale', op: 'budget', value: round1(s.budgetUsd * 1.2), why: { cost: round1(cpo7), limit: round1(maxPerOrderUsd), from: s.budgetUsd, orders: s.orders7 } };
   return null;
 }

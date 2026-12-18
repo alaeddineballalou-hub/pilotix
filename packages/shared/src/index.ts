@@ -798,6 +798,7 @@ export * from './menu';
 export * from './rights';
 export * from './pilotchecks';
 export * from './adcircle';
+export * from './adsrates';
 export * from './origin';
 export * from './faults';
 export * from './spy';

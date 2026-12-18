@@ -26,7 +26,7 @@ import { z } from 'zod';
 import { Db, isoOrNull, num } from '../db';
 import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
 import { getRaw, setRaw } from './admin';
-import { addDays, adsetDiagnostic, adsetInScope, adsProcs, DayRow, fxTable, insights, isOwner, moneyOf, ordersOf, partnerLead, partnerTeam, sumDays } from './ads';
+import { addDays, adsetInScope, adsProcs, DayRow, type Diag, fxTable, insights, isOwner, moneyOf, ordersOf, overview, partnerLead, partnerTeam, peopleRates, sumDays } from './ads';
 import { adMonthParts, productShares } from './adlinks';
 
 const RULES_KEY = 'mk_rules';
@@ -375,6 +375,11 @@ export const marketersProcs = {
       from: r.from,
       to: r.to,
       fxMissing: r.fxMissing,
+      /** those months' rate as Publicité shows it meanwhile (another month's): proposed when the owner writes theirs */
+      fxHint: await (async () => {
+        const fx = await fxTable(ctx.db);
+        return Object.fromEntries(r.fxMissing.map((ym) => [ym, fx(ym)])) as Record<string, number | null>;
+      })(),
       rules: r.rules,
       marketers: people.map((p: any) => {
         const partnerId = p.agency_id === null || p.agency_id === undefined ? null : num(p.agency_id);
@@ -393,12 +398,16 @@ export const marketersProcs = {
     const recent = await insights(ctx.db, [i.id], addDays(to, -13), to);
     const last = recent.filter((r) => r.day > addDays(to, -7));
     const prev = recent.filter((r) => r.day <= addDays(to, -7));
-    const diag = adsetDiagnostic(last, prev, null, null);
+    const d30 = addDays(to, -29);
+    // the advice of Publicité, the same words there and here: its products' last 30 days, its week, Pilote auto's open
+    // suggestion (only the advice is kept: a marketer sees no more numbers than his own)
+    const judged = await overview({ ...ctx, session: { ...ctx.session, isAdmin: true } } as Ctx, { from: d30, to, accountId: 'all' }, { sync: false });
+    const diag: Diag = judged.adsets.find((x) => x.id === i.id)?.diag ?? { k: 'wait', tone: 'off', v: {} };
     const w0 = sumDays(last);
     const w1 = sumDays(prev);
-    const wk = (t: ReturnType<typeof sumDays>) => ({ spend: t.spend, pur: t.pur, cpa: t.pur ? t.spend / t.pur : null, freq: t.reach ? t.imp / t.reach : null, hook: t.imp && t.v3 ? t.v3 / t.imp : null, ctr: t.imp ? t.clicks / t.imp : null, cpm: t.imp ? (t.spend / t.imp) * 1000 : null });
+    const rates = [await peopleRates(ctx, i.id, addDays(to, -6), to), await peopleRates(ctx, i.id, addDays(to, -13), addDays(to, -7))];
+    const wk = (t: ReturnType<typeof sumDays>, r: { freq: number | null; hook: number | null }) => ({ spend: t.spend, pur: t.pur, cpa: t.pur ? t.spend / t.pur : null, freq: r.freq, hook: r.hook, ctr: t.imp ? t.clicks / t.imp : null, cpm: t.imp ? (t.spend / t.imp) * 1000 : null });
     // last 30 days of orders for its product(s), every ad set together
-    const d30 = addDays(to, -29);
     const list = row.productIds.length ? await ordersOf(ctx.db, row.productIds, d30, to) : [];
     const days: { day: string; n: number; d: number }[] = [];
     for (let d = d30; d <= to; d = addDays(d, 1)) days.push({ day: d, n: 0, d: 0 });
@@ -409,7 +418,7 @@ export const marketersProcs = {
       x.n++;
       if (o.follow_status === 'delivered' || o.follow_status === 'exchanged') x.d++;
     }
-    return { row, days: detail.days, ads: detail.ads, diag, week: { now: wk(w0), before: wk(w1) }, orders30: days };
+    return { row, days: detail.days, ads: detail.ads, diag, week: { now: wk(w0, rates[0]), before: wk(w1, rates[1]) }, orders30: days };
   }),
 
   /** Gives ad sets to a marketer (null = takes them back). */

@@ -7,7 +7,7 @@ import { call, Ctx, Db } from '../index';
 import { runMeta } from '../meta';
 import { META_TOKEN_KEY, setRaw } from '../modules/admin';
 import { audienceRefusal } from '../modules/adslaunch';
-import { audienceIds, syncAudiences } from '../modules/adsmgr';
+import { audienceIds, pilotRun, syncAudiences } from '../modules/adsmgr';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -124,7 +124,8 @@ test('a sending that fails keeps a list Meta already has in use; a list never ma
   assert.equal(phones.find((x) => x.args.name === 'Pilotix · retours')!.args.metaId, '23851000000000001', 'the list Meta has is the one replaced');
   assert.ok(phones.every((x) => x.args.phones.length > 0 && x.args.phones.every((p: string) => /^213[5-7]\d{8}$/.test(p))));
   const ret = await row('returners');
-  assert.deepEqual([ret.meta_id, ret.status, ret.error], ['23851000000000001', 'ready', 'Meta : Something Went Wrong']);
+  // (« late » since 18 Dec 2026: the card said « Prêt » in green, updated a minute ago)
+  assert.deepEqual([ret.meta_id, ret.status, ret.error], ['23851000000000001', 'late', 'Meta : Something Went Wrong']);
   const buyers = await row('buyers');
   assert.deepEqual([buyers.meta_id, buyers.status, buyers.error], [null, 'failed', 'Meta : Something Went Wrong']);
   const ids = await audienceIds(db);
@@ -134,7 +135,7 @@ test('a sending that fails keeps a list Meta already has in use; a list never ma
   await db.query(`UPDATE ad_audiences SET is_on = false WHERE kind = 'buyers'`);
   await syncAudiences(await owner(busy.server));
   const stuck = await row('returners');
-  assert.deepEqual([stuck.meta_id, stuck.status], ['23851000000000001', 'ready']);
+  assert.deepEqual([stuck.meta_id, stuck.status], ['23851000000000001', 'late']);
   assert.match(stuck.error, /Meta n’a pas fini la dernière mise à jour/);
   assert.ok((await audienceIds(db)).exclude.includes('23851000000000001'));
   await db.query(`UPDATE ad_audiences SET is_on = true WHERE kind = 'buyers'`);
@@ -143,6 +144,32 @@ test('a sending that fails keeps a list Meta already has in use; a list never ma
   await syncAudiences(await owner(ok.server));
   assert.deepEqual([(await row('returners')).error, (await row('buyers')).meta_id, (await row('buyers')).status], [null, '881', 'ready']);
   await call('ads.aud.save', await owner(), { kind: 'buyers', on: false });
+});
+
+test('a list Meta did not take (18 Dec 2026): its last update keeps its date, it is tried again an hour later, alone', async () => {
+  const at = async (kind: string) => new Date((await row(kind)).synced_at).getTime();
+  await db.query(`UPDATE ad_audiences SET is_on = (kind IN ('returners', 'fake')), status = 'ready', error = NULL, synced_at = now() - interval '2 days' WHERE kind IN ('returners', 'fake', 'buyers', 'lookalike')`);
+  const was = await at('returners');
+  const down = fakeServer((action, args) => {
+    if (action === 'audience' && args.name === 'Pilotix · retours') throw new Error('Meta injoignable');
+    return { id: args.metaId ?? '775' };
+  });
+  await syncAudiences(await owner(down.server));
+  assert.equal((await row('returners')).status, 'late');
+  assert.equal(await at('returners'), was, 'not « updated »: Meta did not take it');
+  assert.ok((await at('fake')) > was, 'the other one was');
+  // the next Pilote auto runs: not at once, then this list alone an hour later
+  const settings = async (patch: object) => setRaw(db, 'pilot_ads', { ...((await db.query(`SELECT value FROM settings WHERE key = 'pilot_ads'`))[0].value as object), ...patch });
+  const up = fakeServer((action, args) => (action === 'structure' ? { accounts: [], campaigns: [], adsets: [] } : action === 'insights' ? { adsets: [], ads: [], adsetDays: [], adDays: [], failed: ['1'] } : { id: args?.metaId ?? '775' }));
+  const sent = () => up.sent.filter((x) => x.action === 'audience').map((x) => x.args.name);
+  await pilotRun(await owner(up.server));
+  assert.deepEqual(sent(), []);
+  await settings({ audiencesTry: new Date(Date.now() - 61 * 60_000).toISOString() });
+  await pilotRun(await owner(up.server));
+  assert.deepEqual(sent(), ['Pilotix · retours']);
+  assert.deepEqual([(await row('returners')).status, (await row('returners')).error], ['ready', null]);
+  assert.ok((await at('returners')) > was);
+  await db.query(`UPDATE ad_audiences SET is_on = true WHERE kind IN ('returners', 'fake')`);
 });
 
 test('the owner adds numbers to a list himself (a start from his former tool): kept once, sent with the shop’s own, taken out again', async () => {

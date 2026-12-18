@@ -11,7 +11,8 @@ import { getSetting } from '../settings';
 import { getRaw, META_TOKEN_KEY, setRaw } from './admin';
 import { listPhones, listSwitches } from './landinglists';
 import { linkAdsets, shopAddress } from './adlinks';
-import { addDays, adsetDiagnostic, confirmedOrder, dayStart, fxTable, insights, isOwner, moneyOf, ordersOf, productAdvice, sumDays, syncMeta, visibleAdsets } from './ads';
+import { accountSets, addDays, confirmedOrder, dayStart, fxTable, insights, isOwner, overview, sumDays, syncFrom, syncMeta, visibleAdsets } from './ads';
+import { checkSettings } from './pilotchecks';
 import {
   AUDIENCE_DEFAULT_ON,
   AUDIENCE_KINDS,
@@ -45,6 +46,8 @@ export interface PilotSettings {
   lastRun: string | null;
   structureAt: string | null;
   audiencesAt: string | null;
+  /** the last try of any audience (a list whose sending failed is tried again an hour later) */
+  audiencesTry: string | null;
   auto: { day: string; n: number };
 }
 export async function pilotSettings(db: Db): Promise<PilotSettings> {
@@ -59,6 +62,7 @@ export async function pilotSettings(db: Db): Promise<PilotSettings> {
     lastRun: s.lastRun ?? null,
     structureAt: s.structureAt ?? null,
     audiencesAt: s.audiencesAt ?? null,
+    audiencesTry: s.audiencesTry ?? null,
     auto: s.auto ?? { day: '', n: 0 },
   };
 }
@@ -120,6 +124,8 @@ export async function syncStructure(ctx: Ctx, force = false): Promise<boolean> {
       await tx.query(
         `INSERT INTO adsets (id, name, campaign_id, account_id, daily_budget_cents, status, updated_at) VALUES ($1,$2,$3,$4,$5,$6,now())
          ON CONFLICT (id) DO UPDATE SET campaign_id = EXCLUDED.campaign_id, account_id = EXCLUDED.account_id, daily_budget_cents = EXCLUDED.daily_budget_cents,
+           -- a budget changed in the Ads Manager is a change too: Pilote auto leaves it alone 72 h (RULE_COOLDOWN_H)
+           changed_at = CASE WHEN adsets.daily_budget_cents <> EXCLUDED.daily_budget_cents THEN now() ELSE adsets.changed_at END,
            status = coalesce(EXCLUDED.status, adsets.status), updated_at = now()`,
         [a.id, a.name, a.campaignId || null, a.accountId, a.dailyBudgetCents, a.status],
       );
@@ -379,8 +385,11 @@ async function controlState(ctx: Ctx) {
   });
   const accounts = await getRaw<AccountHealth[]>(ctx.db, ACCOUNTS_KEY, []);
   const openSuggestions = num((await ctx.db.query(`SELECT count(*) AS n FROM ad_suggestions WHERE status = 'open'`))[0]?.n);
+  const stop = isOwner(ctx) ? await stopTargets(ctx.db) : null;
   return {
     owner: isOwner(ctx),
+    /** what « Tout arrêter » would pause now (the owner): its ad account, how many ad sets there, how many run elsewhere */
+    stops: stop && { account: stop.account, n: stop.ids.length, others: stop.others },
     demo: !ctx.server,
     guard: s.guard,
     rate,
@@ -392,15 +401,26 @@ async function controlState(ctx: Ctx) {
   };
 }
 
+/**
+ * What « Tout arrêter » pauses: the running ad sets of the shop's own ad account (the one its new ads start from). The
+ * other accounts are « look only » in Publicité (the owner, 7 Dec 2026): they can be other people's, so their ads keep
+ * running (18 Dec 2026: the button paused every account's).
+ */
+async function stopTargets(db: Db): Promise<{ account: string | null; ids: string[]; others: number }> {
+  const acct = await accountSets(db);
+  const live = (await db.query(`SELECT id, account_id FROM adsets WHERE status = 'ACTIVE' ORDER BY id`)).map((r: any) => ({ id: String(r.id), accountId: r.account_id ? String(r.account_id).replace(/^act_/, '') : null }));
+  const ids = live.filter(acct.has).map((x) => x.id);
+  return { account: acct.accounts.find((a) => a.id === acct.pick)?.name ?? null, ids, others: live.length - ids.length };
+}
+
 async function stopAll(ctx: Ctx, on: boolean) {
   const s = await pilotSettings(ctx.db);
   if (on) {
     await savePilot(ctx, { ...s, guard: { ...s.guard, stopped: true } });
-    const live = await ctx.db.query(`SELECT id FROM adsets WHERE status = 'ACTIVE'`);
     let paused = 0;
-    for (const r of live) {
+    for (const id of (await stopTargets(ctx.db)).ids) {
       try {
-        await act(ctx, { objectId: String(r.id), op: 'pause', source: 'stop_all', why: 'Tout arrêter' });
+        await act(ctx, { objectId: id, op: 'pause', source: 'stop_all', why: 'Tout arrêter' });
         paused++;
       } catch {
         // one that Meta refuses stays as it is (shown in the log)
@@ -426,53 +446,59 @@ async function stopAll(ctx: Ctx, on: boolean) {
 }
 
 // ---------------------------------------------------------------- Pilote auto
-/** The numbers the rules read for each running ad set (3 and 7 days of spend and orders, 30 days of the product). */
+/**
+ * The numbers the rules read for each running ad set: its 3 and 7 days of spend and orders, and the page's own reading
+ * of the last 30 days (ads.ts › overview: what its products made, its diagnostic), so « Que faire ? » and Pilote auto
+ * never judge it two ways. The shop's own ad account only: the others are « look only » (the owner, 7 Dec 2026).
+ */
 async function statsOf(ctx: Ctx): Promise<AdsetStats[]> {
   const today = algDay(ctx.now());
-  const fx = await fxTable(ctx.db);
-  const rate = fx(today.slice(0, 7));
-  const sets = (await visibleAdsets({ ...ctx, session: { ...ctx.session, isAdmin: true } } as Ctx)).filter((s) => s.status === 'ACTIVE');
+  const rate = (await fxTable(ctx.db))(today.slice(0, 7));
+  // (Meta was read just before, by pilotRun)
+  const o = await overview({ ...ctx, session: { ...ctx.session, isAdmin: true } } as Ctx, { from: addDays(today, -29), to: today }, { sync: false, pilot: false });
+  const sets = o.adsets.filter((s) => s.status === 'ACTIVE');
   if (!sets.length) return [];
-  const extra = new Map(
-    (await ctx.db.query(`SELECT id, daily_budget_cents, currency, changed_at FROM adsets WHERE id = ANY($1)`, [sets.map((s) => s.id)])).map((r: any) => [String(r.id), r]),
-  );
-  const rows = await insights(ctx.db, sets.map((s) => s.id), addDays(today, -13), today);
+  const ids = sets.map((s) => s.id);
+  const extra = new Map((await ctx.db.query(`SELECT id, daily_budget_cents, currency, changed_at FROM adsets WHERE id = ANY($1)`, [ids])).map((r: any) => [String(r.id), r]));
+  const rows = await insights(ctx.db, ids, addDays(today, -6), today);
+  const judgeDays = (await checkSettings(ctx.db)).find((x) => x.key === 'judgeDays')?.v ?? 2;
   const out: AdsetStats[] = [];
   for (const s of sets) {
-    const days = rows.filter((r) => r.adsetId === s.id);
-    const last3 = sumDays(days.filter((r) => r.day > addDays(today, -3)));
-    const last7 = days.filter((r) => r.day > addDays(today, -7));
-    const prev7 = days.filter((r) => r.day <= addDays(today, -7));
-    // orders that carry this ad set (or one of its ads) in their link, else the product's orders by its share of spend
+    const last7 = rows.filter((r) => r.adsetId === s.id);
+    const last3 = last7.filter((r) => r.day > addDays(today, -3));
+    // orders that carry this ad set (or one of its ads) in their link
     const attributed = await ctx.db.query(
       `SELECT created_at FROM sales WHERE created_at >= $2 AND conf_status <> 'duplicate'
          AND (adset_id = $1 OR utm->>'adset_id' = $1 OR utm->>'ad_id' IN (SELECT id FROM ads WHERE adset_id = $1))`,
       [s.id, dayStart(addDays(today, -6))],
     );
-    const o3 = attributed.filter((o: any) => new Date(o.created_at).getTime() >= Date.parse(dayStart(addDays(today, -2)))).length;
-    const orders30 = await ordersOf(ctx.db, s.productIds, addDays(today, -29), today);
-    const m = await moneyOf(ctx.db, orders30, 0);
-    const pAdv = productAdvice(m, null).k;
+    const o3 = attributed.filter((x: any) => new Date(x.created_at).getTime() >= Date.parse(dayStart(addDays(today, -2)))).length;
+    // what it sells: its group, or its products
+    const sold = s.groupId !== null ? o.groups.filter((g) => g.groupId === s.groupId) : o.products.filter((p) => s.productIds.includes(p.productId));
+    const sum = (k: 'n' | 'd' | 'r' | 'c' | 'ref' | 'avant') => sold.reduce((t, x) => t + x.money[k], 0);
+    const delivered = sum('d');
     const e = extra.get(s.id);
-    const perDelivered = m.d ? m.avant / m.d : null;
-    const target = perDelivered && rate ? (perDelivered * (m.n ? m.d / m.n : 0.5)) / rate : null;
     out.push({
       id: s.id,
       name: s.name,
       status: s.status,
       budgetUsd: usdOf(e?.daily_budget_cents === null || e?.daily_budget_cents === undefined ? null : num(e.daily_budget_cents), String(e?.currency ?? 'USD'), rate),
-      spend3Usd: last3.spend,
+      spend3Usd: sumDays(last3).spend,
       spend7Usd: sumDays(last7).spend,
       orders3: o3,
       orders7: attributed.length,
-      received: m.n,
-      delivered: m.d,
-      returned: m.r,
-      cancelled: m.x ?? 0,
-      perDeliveredDzd: perDelivered,
+      received: sum('n'),
+      delivered,
+      returned: sum('r'),
+      confirmed: sum('c'),
+      refused: sum('ref'),
+      perDeliveredDzd: delivered ? sum('avant') / delivered : null,
       rate,
-      diag: adsetDiagnostic(last7, prev7, pAdv, target && target > 0 ? target : null).k,
+      diag: s.diag.k,
       changedHoursAgo: e?.changed_at ? (ctx.now() - new Date(e.changed_at).getTime()) / 3_600_000 : null,
+      daysOn: s.daysOn,
+      judgeDays,
+      used: s.budgetUsed !== false,
     });
   }
   return out;
@@ -488,7 +514,8 @@ export async function pilotRun(ctx: Ctx) {
   const today = algDay(ctx.now());
   if (ctx.server) {
     try {
-      await syncMeta(ctx, addDays(today, -2), today);
+      // the last 3 days, and the days nothing was ever read for (a link cut a while)
+      await syncMeta(ctx, await syncFrom(ctx, addDays(today, -2), 'gaps'), today);
       await syncStructure(ctx);
     } catch {
       // Meta unreachable: the rules read the last numbers
@@ -505,11 +532,19 @@ export async function pilotRun(ctx: Ctx) {
   const acted: string[] = [];
   // a change already waiting for the owner's yes: Pilote auto does not add another one
   const waiting = new Set((await ctx.db.query(`SELECT object_id FROM ad_actions WHERE status = 'waiting_yes'`)).map((r: any) => String(r.object_id)));
+  // a suggestion a person ignored, or a copy already made, is not asked again for 72 h (it came back 15 minutes later)
+  const decided = new Set(
+    (
+      await ctx.db.query(`SELECT rule_key, object_id FROM ad_suggestions WHERE decided_at > $1 AND (status = 'ignored' OR (status = 'applied' AND op = 'copy'))`, [new Date(ctx.now() - RULE_COOLDOWN_H * 3_600_000).toISOString()])
+    ).map((r: any) => `${r.rule_key}:${r.object_id}`),
+  );
   for (const st of stats) {
     const sug = suggestFor(st);
-    if (!sug || s.rules[sug.rule] === 'off') continue;
+    if (!sug || s.rules[sug.rule] === 'off' || decided.has(`${sug.rule}:${sug.objectId}`)) continue;
     seen.add(`${sug.rule}:${sug.objectId}`);
     const open = (await ctx.db.query(`SELECT id FROM ad_suggestions WHERE rule_key = $1 AND object_id = $2 AND status = 'open'`, [sug.rule, sug.objectId]))[0];
+    // one already open says today's numbers and today's budget, not those of the day it was first made
+    if (open) await ctx.db.query(`UPDATE ad_suggestions SET object_name = $2, op = $3, value = $4, why = $5 WHERE id = $1`, [open.id, sug.objectName, sug.op, sug.value, JSON.stringify(sug.why)]);
     const sid = open
       ? num(open.id)
       : num(
@@ -553,8 +588,15 @@ export async function pilotRun(ctx: Ctx) {
       }
   }
   await savePilot(ctx, { ...(await pilotSettings(ctx.db)), lastRun: stamp(ctx), auto: { day: today, n: auto } });
-  // the audiences, once a day
+  // the audiences, once a day; a list whose sending failed (« Envoi raté ») is tried again an hour later, alone
   if (!s.audiencesAt || ctx.now() - Date.parse(s.audiencesAt) > 20 * 3_600_000) await syncAudiences(ctx).catch(() => null);
+  else if (ctx.server && (!s.audiencesTry || ctx.now() - Date.parse(s.audiencesTry) > 3_600_000)) {
+    const list = await audienceRows(ctx.db);
+    const late = list.filter((a) => a.on && (a.status === 'late' || a.status === 'failed')).map((a) => a.kind);
+    // the lookalike is made from the delivered customers' list: that one first, when Meta does not have it yet
+    if (late.includes('lookalike') && !list.find((a) => a.kind === 'buyers')?.metaId) late.push('buyers');
+    if (late.length) await syncAudiences(ctx, late).catch(() => null);
+  }
   return { checked: stats.length, open: num((await ctx.db.query(`SELECT count(*) AS n FROM ad_suggestions WHERE status = 'open'`))[0]?.n), acted: acted.length };
 }
 
@@ -733,10 +775,11 @@ export async function syncAudiences(ctx: Ctx, only?: readonly AudienceKind[]) {
   return withActionLock(ctx.db, 'ads:audiences', me(ctx), 'Les audiences sont déjà en cours de mise à jour : réessayez dans un instant.', () => syncAudiencesNow(ctx, only));
 }
 async function syncAudiencesNow(ctx: Ctx, only?: readonly AudienceKind[]) {
-  const list = (await audienceRows(ctx.db)).filter((a) => !only || only.includes(a.kind));
+  const rows = await audienceRows(ctx.db);
+  const list = rows.filter((a) => !only || only.includes(a.kind));
   const out: { kind: string; size: number; status: string }[] = [];
-  let buyersId: string | null = list.find((x) => x.kind === 'buyers')?.metaId ?? null;
-  const lookalikeOn = !!list.find((x) => x.kind === 'lookalike')?.on;
+  let buyersId: string | null = rows.find((x) => x.kind === 'buyers')?.metaId ?? null;
+  const lookalikeOn = !!rows.find((x) => x.kind === 'lookalike')?.on;
   for (const a of list) {
     // the delivered customers go to Meta for the lookalike only when it is on (its seed), never on their own
     if (!a.on && !(a.kind === 'buyers' && lookalikeOn)) continue;
@@ -778,24 +821,28 @@ async function syncAudiencesNow(ctx: Ctx, only?: readonly AudienceKind[]) {
           const r = (await ctx.server.meta('audience', { name: AUDIENCE_NAME[a.kind], metaId, phones }, ctx)) as { id: string; busy?: boolean };
           metaId = r.id;
           if (a.kind === 'buyers') buyersId = r.id;
-          // nothing was sent tonight: said on the card, so a list Meta never finishes is seen
-          if (r.busy) error = 'Meta n’a pas fini la dernière mise à jour de cette liste : Pilotix la renvoie à la prochaine mise à jour.';
+          // nothing was sent this time: said on the card, so a list Meta never finishes is seen
+          if (r.busy) {
+            status = 'late';
+            error = 'Meta n’a pas fini la dernière mise à jour de cette liste : Pilotix la renvoie à la prochaine mise à jour.';
+          }
         }
       }
     } catch (e: any) {
-      // a list Meta already has stays in use when tonight's sending fails (the card says why): the next ad sets still
-      // leave these people out. One never made is an error.
-      status = metaId ? 'ready' : 'failed';
+      // a list Meta already has stays in use as it was when this sending fails (« late », the card says why; it said
+      // « ready » in green until 18 Dec 2026): the next ad sets still leave these people out. One never made: an error.
+      status = metaId ? 'late' : 'failed';
       error = String(e?.message ?? e).slice(0, 300);
     }
     await ctx.db.query(
-      `INSERT INTO ad_audiences (kind, is_on, meta_id, size, status, error, synced_at) VALUES ($1,$2,$3,$4,$5,$6,now())
-       ON CONFLICT (kind) DO UPDATE SET meta_id = EXCLUDED.meta_id, size = EXCLUDED.size, status = EXCLUDED.status, error = EXCLUDED.error, synced_at = now()`,
-      [a.kind, a.on, metaId, size, status, error],
+      // « mis à jour »: the last time Meta took it (a failed sending does not move it)
+      `INSERT INTO ad_audiences (kind, is_on, meta_id, size, status, error, synced_at) VALUES ($1,$2,$3,$4,$5,$6, CASE WHEN $7 THEN now() END)
+       ON CONFLICT (kind) DO UPDATE SET meta_id = EXCLUDED.meta_id, size = EXCLUDED.size, status = EXCLUDED.status, error = EXCLUDED.error, synced_at = coalesce(EXCLUDED.synced_at, ad_audiences.synced_at)`,
+      [a.kind, a.on, metaId, size, status, error, status !== 'late' && status !== 'failed'],
     );
     out.push({ kind: a.kind, size, status });
   }
-  if (!only) await setRaw(ctx.db, KEY, { ...(await getRaw(ctx.db, KEY, {})), audiencesAt: stamp(ctx) });
+  await setRaw(ctx.db, KEY, { ...(await getRaw(ctx.db, KEY, {})), audiencesTry: stamp(ctx), ...(only ? {} : { audiencesAt: stamp(ctx) }) });
   return out;
 }
 
@@ -806,16 +853,19 @@ async function syncAudiencesNow(ctx: Ctx, only?: readonly AudienceKind[]) {
  */
 export async function ensureEventAudiences(ctx: Ctx): Promise<void> {
   if (!ctx.server) return;
-  const missing = (await audienceRows(ctx.db)).filter((a) => a.events && a.on && !(a.metaId && a.status === 'ready'));
+  const missing = (await audienceRows(ctx.db)).filter((a) => a.events && a.on && !inUse(a));
   if (missing.length) await syncAudiences(ctx, missing.map((a) => a.kind)).catch(() => null);
 }
+
+/** Meta has this list and it works: up to date, or as it was before a sending that failed */
+const inUse = (a: { metaId: string | null; status: string }) => !!a.metaId && (a.status === 'ready' || a.status === 'late');
 
 /** the audiences a launch uses: Meta ids of those on (exclusions) and the lookalike (inclusion) */
 export async function audienceIds(db: Db): Promise<{ exclude: string[]; include: string[]; list: Awaited<ReturnType<typeof audienceRows>> }> {
   const list = await audienceRows(db);
   return {
-    exclude: list.filter((a) => a.on && a.kind !== 'lookalike' && a.metaId && a.status === 'ready').map((a) => a.metaId!),
-    include: list.filter((a) => a.on && a.kind === 'lookalike' && a.metaId && a.status === 'ready').map((a) => a.metaId!),
+    exclude: list.filter((a) => a.on && a.kind !== 'lookalike' && inUse(a)).map((a) => a.metaId!),
+    include: list.filter((a) => a.on && a.kind === 'lookalike' && inUse(a)).map((a) => a.metaId!),
     list,
   };
 }
@@ -1181,6 +1231,12 @@ export const adsMgrProcs = {
       return { status: 'ignored', action: null };
     }
     if (r.op !== 'pause' && r.op !== 'budget' && r.op !== 'copy') throw bad('Cette suggestion se fait à la main (nouvelle vidéo, vérifier les commandes).');
+    // the budget it was made for is no longer the budget (changed here or in the Ads Manager): never applied over it
+    if (r.op === 'budget' && typeof r.why?.from === 'number') {
+      const t = await targetOf(ctx, String(r.object_id));
+      const now = usdOf(t.budgetCents, t.currency, (await fxTable(ctx.db))(algDay(ctx.now()).slice(0, 7)));
+      if (now === null || Math.abs(now - r.why.from) > Math.max(0.05, r.why.from * 0.02)) throw bad('Le budget de cette pub a changé depuis cette suggestion : appuyez sur « Vérifier maintenant » pour en avoir une à jour.');
+    }
     const a = await act(ctx, { objectId: String(r.object_id), op: r.op as Op, usd: r.value === null ? null : Number(r.value), source: 'pilot', rule: r.rule_key, why: r.rule_key });
     await ctx.db.query(`UPDATE ad_suggestions SET status = 'applied', action_id = $2, decided_at = now(), decided_by = $3 WHERE id = $1`, [i.id, a.id, me(ctx)]);
     return { status: 'applied', action: a };

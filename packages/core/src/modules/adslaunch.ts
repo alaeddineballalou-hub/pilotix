@@ -273,6 +273,8 @@ async function options(ctx: Ctx, contentId: string | null = null) {
     wilayas,
     audiences: aud.list,
     guard: s.guard,
+    /** Pilote auto's « Arrêter les pertes »: the launch window promises only what it does (auto, suggest or off) */
+    stopRule: s.rules.stop,
     goals: GOALS.map((g) => ({ goal: g, objective: GOAL_META[g].objective })),
     phone: last.phone ?? (normalizePhone(shop.savPhone ?? '') ? `+213${normalizePhone(shop.savPhone)!.slice(1)}` : ''),
     privacyUrl: last.privacyUrl ?? '',

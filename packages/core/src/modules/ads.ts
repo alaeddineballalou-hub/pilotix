@@ -33,14 +33,20 @@ import { getRaw, setRaw } from './admin';
 import { leadOf } from './leadkind';
 import { type CardFact, cardOf } from './adscard';
 import { knownKg, ruleFee, swapFeeSql, weightRuleOf, type WeightRule } from './courierfees';
-import { checkRules } from './pilotchecks';
+import { checkRules, checkSettings } from './pilotchecks';
 import { adDaySpend, productShares } from './adlinks';
-import { ADS_LIMITS, CONF_NEEDS_REASON, FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { ADS_LIMITS, adsDeliveryRate, budgetUsed, CONF_NEEDS_REASON, FOLLOW_ON_ROAD } from '@pilotix/shared';
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Ym = z.string().regex(/^\d{4}-\d{2}$/);
 const SYNC_KEY = 'ads_last_sync';
 const SYNC_EVERY_MS = 30 * 60_000;
+/** Meta still moves purchases into a day for a week (the 7-day click): read this many days after it, a day is final */
+const SETTLED_DAYS = 8;
+/** how far back the night job looks for days a cut left out */
+const HEAL_DAYS = 35;
+/** the marks kept (a period is 400 days at most) */
+const MARKS_DAYS = 430;
 
 export const isOwner = (ctx: Ctx) => hasRole(ctx.session, 'vendeur');
 /** A marketer partner's person given some products only (the store chose them): those products, else null. */
@@ -81,14 +87,77 @@ export const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00
 const dayStr = (v: unknown) => String(v).slice(0, 10);
 const div = (a: number, b: number) => (b ? a / b : null);
 
+/** the day in Algiers (UTC+1) */
+const algDay = (ms: number) => new Date(ms + 3_600_000).toISOString().slice(0, 10);
+
 // ---------------------------------------------------------------- Meta sync (server only)
+/**
+ * What was read from Meta: the last read (`at`, the widest span), and since 18 Dec 2026 each day's own last read
+ * (`days`; « …|p »: an ad account did not answer then) with the ad accounts read. Before, one day read marked the whole
+ * span as fresh: the days missed while the link was cut (15 and 16 Dec 2026) stayed empty.
+ */
+interface SyncMarks {
+  at: string;
+  from: string;
+  to: string;
+  days?: Record<string, string>;
+  accounts?: string[];
+}
+/**
+ * Which days Meta must give (again): « fresh » (a page opened) those never read, or that Meta may still change and read
+ * more than 30 minutes ago; « final » (the night job) every day not read for good yet; « gaps » (Pilote auto, every 15
+ * minutes) only those never read at all.
+ */
+export type ReadMode = 'fresh' | 'final' | 'gaps';
+function dayMissing(mark: string | undefined, day: string, now: number, mode: ReadMode): boolean {
+  if (!mark) return true;
+  if (mode === 'gaps') return false;
+  const [at, part] = mark.split('|');
+  if (!part && Date.parse(at) >= Date.parse(dayStart(addDays(day, SETTLED_DAYS)))) return false;
+  return mode === 'final' || now - Date.parse(at) >= SYNC_EVERY_MS;
+}
+/** The part of [from, to] Meta must give (again): from the first day to read to the last one. null: everything is there. */
+export function daysToRead(days: Record<string, string>, from: string, to: string, now: number, mode: ReadMode = 'fresh'): { from: string; to: string } | null {
+  const today = algDay(now);
+  const end = to > today ? today : to;
+  let a: string | null = null;
+  let b: string | null = null;
+  for (let d = from; d <= end; d = addDays(d, 1)) {
+    if (!dayMissing(days[d], d, now, mode)) continue;
+    a ??= d;
+    b = d;
+  }
+  return a && b ? { from: a, to: b } : null;
+}
+/**
+ * The days' marks as they stand for these ad accounts. Saved before 18 Dec 2026 (the span alone): its days older than
+ * HEAL_DAYS are taken as read, the others are read again once. An ad account ticked since: every day is read again.
+ */
+function marksOf(last: SyncMarks | null, accounts: string[], now: number): Record<string, string> {
+  if (!last) return {};
+  if (last.accounts && accounts.some((a) => !last.accounts!.includes(a))) return {};
+  if (last.days) return last.days;
+  const out: Record<string, string> = {};
+  const stop = addDays(algDay(now), -HEAL_DAYS);
+  const first = addDays(algDay(now), -MARKS_DAYS);
+  for (let d = last.from > first ? last.from : first; d < stop && d <= last.to; d = addDays(d, 1)) out[d] = last.at;
+  return out;
+}
+
 /** Pulls daily results from Meta into the tables. Returns null when there is no server (demo) or no connection. */
 export async function syncMeta(ctx: Ctx, from: string, to: string, force = false): Promise<{ at: string; adsets: number; days: number; missing: number; why: string | null } | null> {
   if (!ctx.server) return null;
   const meta = await getSetting(ctx.db, 'meta');
   if (!meta.adAccountId || !meta.hasToken) return null;
-  const last = await getRaw<{ at: string; from: string; to: string } | null>(ctx.db, SYNC_KEY, null);
-  if (!force && last && last.from <= from && last.to >= to && ctx.now() - Date.parse(last.at) < SYNC_EVERY_MS) return null;
+  const last = await getRaw<SyncMarks | null>(ctx.db, SYNC_KEY, null);
+  const accounts = [...new Set((meta.adAccountIds?.length ? meta.adAccountIds : [meta.adAccountId]).map((x) => String(x).replace(/^act_/, '')))].sort();
+  const days = marksOf(last, accounts, ctx.now());
+  // only the days that are missing, or that Meta may still change: never a whole period for one new day
+  if (!force) {
+    const want = daysToRead(days, from, to, ctx.now());
+    if (!want) return null;
+    ({ from, to } = want);
+  }
   const r = (await ctx.server.meta('insights', { from, to }, ctx)) as {
     adsets: { id: string; name: string; campaign: string; status: string | null; currency?: string; accountId?: string }[];
     ads: { id: string; adsetId: string; name: string; status: string | null; isVideo: boolean }[];
@@ -144,9 +213,62 @@ export async function syncMeta(ctx: Ctx, from: string, to: string, force = false
       );
   });
   const at = new Date(ctx.now()).toISOString();
+  const today = algDay(ctx.now());
+  const kept = addDays(today, -MARKS_DAYS);
+  const marks: Record<string, string> = Object.fromEntries(Object.entries(days).filter(([d]) => d >= kept));
+  for (let d = from < kept ? kept : from; d <= to && d <= today; d = addDays(d, 1)) marks[d] = partial ? `${at}|p` : at;
   const span = last ? { from: last.from < from ? last.from : from, to: last.to > to ? last.to : to } : { from, to };
-  await setRaw(ctx.db, SYNC_KEY, { at, ...span });
+  await setRaw(ctx.db, SYNC_KEY, { at, ...span, days: marks, accounts } satisfies SyncMarks);
   return { at, adsets: r.adsets.length, days: r.adsetDays.length, missing: r.failed?.length ?? 0, why: r.failedWhy ?? null };
+}
+
+/** Where an automatic reading starts: `from`, or the oldest day a cut left out (35 days back at most). */
+export async function syncFrom(ctx: Ctx, from: string, mode: ReadMode): Promise<string> {
+  const last = await getRaw<SyncMarks | null>(ctx.db, SYNC_KEY, null);
+  const today = algDay(ctx.now());
+  const gap = daysToRead(marksOf(last, last?.accounts ?? [], ctx.now()), addDays(today, 1 - HEAL_DAYS), today, ctx.now(), mode);
+  return gap && gap.from < from ? gap.from : from;
+}
+
+const REACH_KEY = 'ads_reach';
+/** the windows kept (one a period and an ad account) */
+const REACH_KEPT = 24;
+export interface Reach {
+  at: string;
+  /** people reached, by ad set and by ad */
+  sets: Record<string, number>;
+  ads: Record<string, number>;
+}
+/**
+ * How many people Meta reached over a whole window, as Meta counts them: somebody who saw an ad on three days is one
+ * person. The daily reach added up counts three, so until 18 Dec 2026 the frequency was too low (1.21 here, 1.76 at
+ * Meta) and so was the hook (3 s views ÷ people). Kept 30 minutes, for good once the window is settled. null: the demo
+ * (it has no Meta), or Meta did not answer and nothing was kept: not known. `adset`: that ad set and its ads alone.
+ */
+export async function reachOf(ctx: Ctx, from: string, to: string, account: string | null, adset: string | null = null): Promise<Reach | null> {
+  if (!ctx.server) return null;
+  const today = algDay(ctx.now());
+  const end = to > today ? today : to;
+  if (end < from) return null;
+  const key = `${adset ? `s${adset}` : (account ?? 'all')}|${from}|${end}`;
+  const all = await getRaw<Record<string, Reach>>(ctx.db, REACH_KEY, {});
+  const have = all[key] ?? null;
+  if (have && (ctx.now() - Date.parse(have.at) < SYNC_EVERY_MS || Date.parse(have.at) >= Date.parse(dayStart(addDays(end, SETTLED_DAYS))))) return have;
+  const meta = await getSetting(ctx.db, 'meta');
+  if (!meta.adAccountId || !meta.hasToken) return have;
+  try {
+    const r = (await ctx.server.meta('reach', { from, to: end, account, adset }, ctx)) as { sets?: Record<string, number>; ads?: Record<string, number> } | null;
+    if (!r?.sets || !r.ads) return have;
+    const now: Reach = { at: new Date(ctx.now()).toISOString(), sets: r.sets, ads: r.ads };
+    const kept = Object.entries({ ...(await getRaw<Record<string, Reach>>(ctx.db, REACH_KEY, {})), [key]: now })
+      .sort((a, b) => b[1].at.localeCompare(a[1].at))
+      .slice(0, REACH_KEPT);
+    await setRaw(ctx.db, REACH_KEY, Object.fromEntries(kept));
+    return now;
+  } catch {
+    // Meta does not answer: the last count of this window, else nothing (never a wrong one)
+    return have;
+  }
 }
 
 // ---------------------------------------------------------------- data access
@@ -204,6 +326,18 @@ async function pickAccount(db: Db, accountId: string | null | undefined) {
   const main = String(meta.adAccountId ?? '').replace(/^act_/, '');
   const pick = accountId === 'all' ? null : accountId ? accountId.replace(/^act_/, '') : accounts.length ? main || accounts[0].id : null;
   return { accounts, pick, scope: pick && accounts.length > 1 ? `:a${pick}` : '' };
+}
+
+/**
+ * The same choice, and which ad sets it holds. An ad set whose account is not known: kept while the shop has one ad
+ * account, or before Meta was read again (no ad set knows its account yet: else the page would be empty); with several,
+ * it is an unticked account's. With no account given: the main one, the only one Pilotix's own buttons and Pilote auto
+ * touch (« Look only » for the others, the owner, 7 Dec 2026).
+ */
+export async function accountSets(db: Db, accountId?: string | null) {
+  const { accounts, pick } = await pickAccount(db, accountId);
+  const labeled = (await db.query('SELECT 1 FROM adsets WHERE account_id IS NOT NULL LIMIT 1')).length > 0;
+  return { accounts, pick, has: (s: { accountId: string | null }) => pick === null || s.accountId === pick || (!s.accountId && (accounts.length <= 1 || !labeled)) };
 }
 
 /** The shop's ad accounts with their names (Pilot AI › Comptes), main one first. */
@@ -367,6 +501,8 @@ export interface Money {
   enRoute: number; // on the road to the customer (not counted yet)
   /** « En cours »: confirmed and not finished yet — in the depot or on the road, never a cancelled order nor a return */
   run?: number;
+  /** confirmed, then cancelled before it was delivered (most of them: the parcel given to another customer, a swap) */
+  gone?: number;
   x?: number; // cancelled (by the customer or as fake / wrong number)
   /** parcels their company gave to another customer (swap): their swap fee is in `ret`, like a return fee */
   sw?: number;
@@ -391,7 +527,7 @@ export const confirmedOrder = (o: { conf_status: unknown; conf_note?: string | n
 export async function moneyOf(db: Db, orders: any[], pubDzd: number, share = 1): Promise<Money> {
   const plans = await getSetting(db, 'payPlans');
   const attRefs: string[] = [];
-  let n = 0, cart = 0, run = 0, c = 0, ref = 0, att = 0, d = 0, r = 0, x = 0, sw = 0, enRoute = 0, qty = 0, rev = 0, achat = 0, liv = 0, conf = 0, ret = 0;
+  let n = 0, cart = 0, run = 0, gone = 0, c = 0, ref = 0, att = 0, d = 0, r = 0, x = 0, sw = 0, enRoute = 0, qty = 0, rev = 0, achat = 0, liv = 0, conf = 0, ret = 0;
   for (const o of orders) {
     n++;
     if (o.is_cart === true) cart++;
@@ -400,7 +536,8 @@ export async function moneyOf(db: Db, orders: any[], pubDzd: number, share = 1):
     if (lead === 'confirmed') c++;
     // « En cours » (the owner, 27 Nov 2026: « to know how much is still delivering »): confirmed, not delivered yet,
     // not cancelled, not on its way back
-    if (lead === 'confirmed' && !RUN_DONE.includes(String(o.follow_status ?? ''))) run++;
+    if (lead === 'confirmed' && o.follow_status === 'cancelled') gone++;
+    else if (lead === 'confirmed' && !RUN_DONE.includes(String(o.follow_status ?? ''))) run++;
     else if (lead === 'refused') ref++;
     else if (lead === 'attack') {
       att++;
@@ -429,7 +566,7 @@ export async function moneyOf(db: Db, orders: any[], pubDzd: number, share = 1):
     } else if (fs && (FOLLOW_ON_ROAD as readonly string[]).includes(fs)) enRoute++;
   }
   const k = (v: number) => Math.round(v * share);
-  const m = { n: k(n), cart: k(cart), run: k(run), c: k(c), ref: k(ref), att: k(att), d: k(d), r: k(r), x: k(x), sw: k(sw), enRoute: k(enRoute), qty: k(qty), rev: k(rev), achat: k(achat), liv: k(liv), conf: k(conf), ret: k(ret) };
+  const m = { n: k(n), cart: k(cart), run: k(run), gone: k(gone), c: k(c), ref: k(ref), att: k(att), d: k(d), r: k(r), x: k(x), sw: k(sw), enRoute: k(enRoute), qty: k(qty), rev: k(rev), achat: k(achat), liv: k(liv), conf: k(conf), ret: k(ret) };
   const avant = m.rev - m.achat - m.liv - m.conf - m.ret;
   const pub = Math.round(pubDzd);
   return { ...m, attRefs, avant, pub, net: avant - pub };
@@ -463,12 +600,31 @@ export function productAdvice(m: Money, unitPrice: number | null): Advice & { ra
   return { k: 'cut', tone: 'bad', ratio, rise };
 }
 
-export type DiagKey = 'scale' | 'cut' | 'hook' | 'fatigue' | 'audience' | 'page' | 'wait' | 'ok';
+export type DiagKey = 'scale' | 'cut' | 'part' | 'hook' | 'fatigue' | 'audience' | 'page' | 'wait' | 'ok' | 'off' | 'trim' | 'deliver' | 'confirm';
 export interface Diag {
   k: DiagKey;
   tone: 'ok' | 'mid' | 'bad' | 'off';
   /** measured values used by the rule (for the explanation shown in the page) */
   v: Record<string, number | null>;
+  /** « part »: the products of this ad set that lose (the others do not) */
+  names?: string[];
+}
+/** What the ad set rules need beside Meta's days (diagFacts, below). A field left out: judged on the days alone, as the demo. */
+export interface DiagFacts {
+  /** people reached over the last 7 days, as Meta counts them (reachOf); null: not known, no rule reads the frequency */
+  reach?: number | null;
+  /**
+   * its videos alone: 3 s views, impressions and people over the last 7 days, and the 7 before. Meta also counts 3 s
+   * views on photos, which have no hook. null: it has no video
+   */
+  video?: { v3: number; imp: number; reach: number | null; prevV3: number; prevImp: number } | null;
+  /** full days since its first spend, and how many an ad runs before it is judged (Pilot Checks › judgeDays: 2) */
+  daysOn?: number | null;
+  judgeDays?: number;
+  /** it spends nearly all its daily budget (its campaign's, when the campaign holds it); left out: not known */
+  used?: boolean;
+  /** it sells several products and only these lose */
+  losers?: string[];
 }
 export const sumDays = (rows: DayRow[]) =>
   rows.reduce(
@@ -478,22 +634,30 @@ export const sumDays = (rows: DayRow[]) =>
 
 /**
  * Ad set diagnostics. Compares the last 7 days with the 7 days before (ending at `to`). Rules, first match wins:
+ *  0. Pas assez de données — its first 2 full days (Pilot Checks), or < $5 spent.
  *  1. Couper — spent >= 3× the target cost per purchase (or $25 without target) with no purchase, or the product advice says cut / loss.
+ *     Couper un produit — it sells several products and only some of them lose.
  *  2. Audience épuisée — frequency >= 2.5, CPM up >= 20 %, while hook and CTR held (dropped < 20 %): always the same people.
  *  3. Fatigue des vidéos — hook rate dropped >= 30 %, or CTR dropped >= 25 %, or frequency >= 2.2 with cost per purchase up >= 40 %.
- *  4. Hook faible — video ads with < 20 % of impressions watching 3 s.
- *  5. La page ne convertit pas — >= 100 landing page views and < 1.5 % of them buy (or < 60 % of clicks reach the page).
- *  6. Augmenter le budget — cost per purchase down >= 15 % (or product advice "scale"), frequency < 2.2.
- *  7. otherwise: ok (stable), or wait when < $5 spent.
+ *  4. Augmenter le budget — the product advice says "scale", frequency < 2.2, and it spends nearly all its budget. A product
+ *     that earns well is never told its hook or its page is bad (18 Dec 2026: one ad set got three opposite advices).
+ *  5. Hook faible — fewer than 20 % of the people its videos reached watched 3 s (the owner's rule: 3 s views ÷ people).
+ *  6. La page ne convertit pas — >= 100 landing page views and < 1.5 % of them buy (or < 60 % of clicks reach the page).
+ *  7. Augmenter le budget — cost per purchase down >= 15 %, frequency < 2.2, nearly all its budget spent.
+ *  8. otherwise: ok (stable).
  */
-export function adsetDiagnostic(last: DayRow[], prev: DayRow[], product: Advice['k'] | null, targetCpa: number | null): Diag {
+export function adsetDiagnostic(last: DayRow[], prev: DayRow[], product: Advice['k'] | null, targetCpa: number | null, f: DiagFacts = {}): Diag {
   const a = sumDays(last);
   const b = sumDays(prev);
   const cpa = div(a.spend, a.pur);
   const cpaPrev = div(b.spend, b.pur);
-  const freq = div(a.imp, a.reach);
-  const hook = a.v3 ? div(a.v3, a.imp) : null;
-  const hookPrev = b.v3 ? div(b.v3, b.imp) : null;
+  const freq = f.reach === undefined ? div(a.imp, a.reach) : f.reach ? a.imp / f.reach : null;
+  const video = f.video;
+  // how many of the people reached watched 3 s (the weak hook); the drop from one week to the next: per impression, the
+  // same base for both
+  const hook = video === undefined ? (a.v3 ? div(a.v3, a.imp) : null) : video?.reach ? video.v3 / video.reach : null;
+  const hookImp = video === undefined ? hook : video ? div(video.v3, video.imp) : null;
+  const hookPrev = video === undefined ? (b.v3 ? div(b.v3, b.imp) : null) : video ? div(video.prevV3, video.prevImp) : null;
   const ctr = div(a.clicks, a.imp);
   const ctrPrev = div(b.clicks, b.imp);
   const cpm = a.imp ? (a.spend / a.imp) * 1000 : null;
@@ -503,27 +667,145 @@ export function adsetDiagnostic(last: DayRow[], prev: DayRow[], product: Advice[
   const conv = div(a.pur, a.lpv);
   const lpvRate = div(a.lpv, a.clicks);
   const v = { spend: a.spend, cpa, cpaPrev, freq, hook, hookPrev, ctr, ctrPrev, cpm, cpmPrev, conv, lpvRate };
+  if (f.daysOn !== undefined && f.daysOn !== null && f.daysOn < (f.judgeDays ?? 0)) return { k: 'wait', tone: 'off', v };
   if (a.spend < 5 && b.spend < 5) return { k: 'wait', tone: 'off', v };
   const limit = targetCpa ? 3 * targetCpa : 25;
   if ((a.pur === 0 && a.spend >= limit) || product === 'cut' || product === 'loss' || product === 'cutdel') return { k: 'cut', tone: 'bad', v };
-  if ((freq ?? 0) >= 2.5 && rise(cpm, cpmPrev) >= 0.2 && drop(hook, hookPrev) < 0.2 && drop(ctr, ctrPrev) < 0.2) return { k: 'audience', tone: 'bad', v };
-  if (drop(hook, hookPrev) >= 0.3 || drop(ctr, ctrPrev) >= 0.25 || ((freq ?? 0) >= 2.2 && rise(cpa, cpaPrev) >= 0.4)) return { k: 'fatigue', tone: 'bad', v };
+  if (f.losers?.length) return { k: 'part', tone: 'bad', v, names: f.losers };
+  if ((freq ?? 0) >= 2.5 && rise(cpm, cpmPrev) >= 0.2 && drop(hookImp, hookPrev) < 0.2 && drop(ctr, ctrPrev) < 0.2) return { k: 'audience', tone: 'bad', v };
+  if (drop(hookImp, hookPrev) >= 0.3 || drop(ctr, ctrPrev) >= 0.25 || ((freq ?? 0) >= 2.2 && rise(cpa, cpaPrev) >= 0.4)) return { k: 'fatigue', tone: 'bad', v };
+  const room = (freq ?? 0) < 2.2 && f.used !== false;
+  if (product === 'scale') return room ? { k: 'scale', tone: 'ok', v } : { k: 'ok', tone: 'ok', v };
   if (hook !== null && hook < 0.2) return { k: 'hook', tone: 'mid', v };
   if ((a.lpv >= 100 && (conv ?? 0) < 0.015) || (a.clicks >= 50 && lpvRate !== null && a.lpv > 0 && lpvRate < 0.6)) return { k: 'page', tone: 'mid', v };
-  if (((cpa !== null && cpaPrev !== null && cpa <= cpaPrev * 0.85) || product === 'scale') && (freq ?? 0) < 2.2) return { k: 'scale', tone: 'ok', v };
+  if (cpa !== null && cpaPrev !== null && cpa <= cpaPrev * 0.85 && room) return { k: 'scale', tone: 'ok', v };
   return { k: 'ok', tone: 'ok', v };
+}
+
+const BAD: readonly string[] = ['cut', 'cutdel', 'loss'];
+/**
+ * The verdict of an ad set's products together (18 Dec 2026: it was its first product's alone). `parts`: each product's
+ * advice and its share of the ad set's spend (one it barely spends on, under 10 %, does not count). All of them lose:
+ * cut. Some of them: those only (`losers`), the others keep running. All of them to scale: scale. Else no verdict.
+ */
+export function setVerdict(parts: { productId: number; advice: Advice['k'] | null; share: number }[]): { product: Advice['k'] | null; losers: number[] } {
+  const real = parts.filter((p) => p.share >= 0.1);
+  const xs = real.length ? real : parts;
+  const lose = xs.filter((p) => p.advice !== null && BAD.includes(p.advice));
+  if (lose.length && lose.length === xs.length) return { product: lose[0].advice, losers: [] };
+  if (lose.length) return { product: null, losers: lose.map((p) => p.productId) };
+  const first = xs[0]?.advice ?? null;
+  return { product: xs.every((p) => p.advice === first) ? first : null, losers: [] };
+}
+
+/**
+ * One ad set's frequency and hook over a window, the people as Meta counts them (the demo: its days added up). The hook
+ * is its videos' alone (a photo has none). Null: not known.
+ */
+export async function peopleRates(ctx: Ctx, adsetId: string, from: string, to: string): Promise<{ freq: number | null; hook: number | null }> {
+  const live = !!ctx.server;
+  const r = live ? await reachOf(ctx, from, to, null, adsetId) : null;
+  const t = (await ctx.db.query('SELECT sum(impressions)::bigint AS imp, sum(reach)::bigint AS reach FROM ad_insights WHERE adset_id = $1 AND day BETWEEN $2 AND $3', [adsetId, from, to]))[0];
+  const people = live ? (r?.sets[adsetId] ?? null) : num(t?.reach) || null;
+  const vids = await ctx.db.query(
+    `SELECT d.ad_id, sum(d.video_3s)::bigint AS v3, sum(d.reach)::bigint AS reach FROM ad_daily d JOIN ads a ON a.id = d.ad_id
+      WHERE d.adset_id = $1 AND d.day BETWEEN $2 AND $3 AND a.is_video GROUP BY 1 HAVING sum(d.impressions) > 0`,
+    [adsetId, from, to],
+  );
+  const seen = vids.map((x: any) => (live ? (r?.ads[String(x.ad_id)] ?? null) : num(x.reach) || null));
+  const viewers = seen.length && seen.every((x) => x !== null) ? seen.reduce<number>((a, x) => a + (x ?? 0), 0) : null;
+  return { freq: people && num(t?.imp) ? num(t.imp) / people : null, hook: viewers ? vids.reduce((a: number, x: any) => a + num(x.v3), 0) / viewers : null };
+}
+
+/** An ad set's facts for its rules, and what the page says of its budget. */
+export interface SetFacts extends DiagFacts {
+  daysOn: number | null;
+  judgeDays: number;
+  used: boolean;
+  /** dollars it spends a day (its last 3 full days; null: not one full day yet) */
+  perDayUsd: number | null;
+}
+/** What the ad set rules need beside Meta's days, for these ad sets and the week ending at `to`. */
+export async function diagFacts(ctx: Ctx, ids: string[], to: string, account: string | null): Promise<Map<string, SetFacts>> {
+  const out = new Map<string, SetFacts>();
+  if (!ids.length) return out;
+  const weekFrom = addDays(to, -6);
+  const reach = await reachOf(ctx, weekFrom, to, account);
+  const live = !!ctx.server;
+  // the videos apart, ad by ad (the demo: its days' people added up, it has no Meta to ask)
+  const ads = await ctx.db.query(
+    `SELECT d.adset_id, d.ad_id, a.is_video,
+            sum(d.video_3s) FILTER (WHERE d.day >= $3)::bigint AS v3, sum(d.impressions) FILTER (WHERE d.day >= $3)::bigint AS imp, sum(d.reach) FILTER (WHERE d.day >= $3)::bigint AS reach,
+            sum(d.video_3s) FILTER (WHERE d.day < $3)::bigint AS v3b, sum(d.impressions) FILTER (WHERE d.day < $3)::bigint AS impb
+       FROM ad_daily d JOIN ads a ON a.id = d.ad_id
+      WHERE d.adset_id = ANY($1) AND d.day BETWEEN $2 AND $4 GROUP BY 1, 2, 3`,
+    [ids, addDays(to, -13), weekFrom, to],
+  );
+  const perSet = new Map<string, any[]>();
+  for (const r of ads) (perSet.get(String(r.adset_id)) ?? perSet.set(String(r.adset_id), []).get(String(r.adset_id))!).push(r);
+
+  // the budgets: an ad set's own, else its campaign's (then what the whole campaign spends counts)
+  const today = algDay(ctx.now());
+  const rate = (await fxTable(ctx.db))(today.slice(0, 7));
+  const B = new Map<string, { own: number | null; campaign: string | null; campaignBudget: number | null }>();
+  for (const r of await ctx.db.query(
+    `SELECT s.id, s.currency, s.daily_budget_cents, s.campaign_id, c.daily_budget_cents AS campaign_budget FROM adsets s LEFT JOIN ad_campaigns c ON c.id = s.campaign_id WHERE s.id = ANY($1)`,
+    [ids],
+  )) {
+    const usd = (c: unknown) => (c === null || c === undefined ? null : String(r.currency ?? '').toUpperCase() === 'DZD' ? (rate ? num(c) / 100 / rate : null) : num(c) / 100);
+    B.set(String(r.id), { own: usd(r.daily_budget_cents), campaign: r.daily_budget_cents === null && r.campaign_id ? String(r.campaign_id) : null, campaignBudget: usd(r.campaign_budget) });
+  }
+  const camps = [...new Set([...B.values()].map((b) => b.campaign).filter((c): c is string => !!c))];
+  const sisters = new Map<string, string>(
+    camps.length ? (await ctx.db.query('SELECT id, campaign_id FROM adsets WHERE campaign_id = ANY($1)', [camps])).map((r: any): [string, string] => [String(r.id), String(r.campaign_id)]) : [],
+  );
+  // what each spends a day: its last 3 full days (today is not over), from its first day with spend
+  const last = to >= today ? addDays(today, -1) : to;
+  const everyone = [...new Set([...ids, ...sisters.keys()])];
+  const days = await insights(ctx.db, everyone, addDays(last, -2), last);
+  const first = new Map<string, string>(
+    (await ctx.db.query('SELECT adset_id, min(day)::text AS d FROM ad_insights WHERE adset_id = ANY($1) AND spend_cents > 0 GROUP BY 1', [everyone])).map((r: any): [string, string] => [String(r.adset_id), dayStr(r.d)]),
+  );
+  const daysFrom = (id: string, until: string) => (first.has(id) ? Math.round((Date.parse(until) - Date.parse(first.get(id)!)) / 86_400_000) : null);
+  const perDay = (id: string) => {
+    const k = daysFrom(id, last);
+    return k === null || k < 0 ? null : days.filter((d) => d.adsetId === id).reduce((t, d) => t + d.spendCents / 100, 0) / Math.min(3, k + 1);
+  };
+  const judgeDays = (await checkSettings(ctx.db)).find((x) => x.key === 'judgeDays')?.v ?? 2;
+  for (const id of ids) {
+    const mine = perSet.get(id);
+    const vids = (mine ?? []).filter((r) => r.is_video);
+    const sum = (k: string) => vids.reduce((t, r) => t + num(r[k]), 0);
+    // each video's own people (somebody who saw two of them counts in both); one Meta did not give: not known
+    const seen = vids.filter((r) => num(r.imp) > 0).map((r) => (live ? (reach?.ads[String(r.ad_id)] ?? null) : num(r.reach)));
+    const people = seen.length && seen.every((x) => x !== null) ? seen.reduce<number>((t, x) => t + (x ?? 0), 0) : null;
+    const b = B.get(id);
+    const campDay = b?.campaign ? [...sisters].filter(([, c]) => c === b.campaign).reduce<number | null>((t, [x]) => (perDay(x) === null ? t : (t ?? 0) + perDay(x)!), null) : null;
+    const on = daysFrom(id, to > today ? today : to);
+    out.set(id, {
+      ...(live ? { reach: reach?.sets[id] ?? null } : {}),
+      // no ad known for it (older numbers): judged on the ad set's own
+      ...(mine ? { video: vids.length ? { v3: sum('v3'), imp: sum('imp'), reach: people, prevV3: sum('v3b'), prevImp: sum('impb') } : null } : {}),
+      daysOn: on === null ? null : Math.max(0, on),
+      judgeDays,
+      used: b?.campaign ? budgetUsed(campDay, b.campaignBudget) : budgetUsed(perDay(id), b?.own),
+      perDayUsd: perDay(id),
+    });
+  }
+  return out;
 }
 
 /**
  * One ad ("Pubs de cet ad set"), rules from the original: fatigue (7-day cost per purchase >= 1.4× its lifetime one with frequency >= 2.2),
- * weak hook (< 20 % watch 3 s), weak presentation (< 15 % of them stay), clicks lost before the page (< 60 % arrive),
+ * weak hook (< 20 % of the people reached watch 3 s), weak presentation (< 15 % of them stay), clicks lost before the page (< 60 % arrive),
  * page does not convert (< 1.5 % of visitors buy), good ad (cost per purchase <= ad set average × 1.05), else to watch.
  */
-export function adAdvice(life: ReturnType<typeof sumDays>, week: ReturnType<typeof sumDays>, isVideo: boolean, adsetCpa: number | null) {
+export function adAdvice(life: ReturnType<typeof sumDays>, week: ReturnType<typeof sumDays>, isVideo: boolean, adsetCpa: number | null, people: number | null = life.reach) {
   const cpa = div(life.spend, life.pur);
   const cpa7 = div(week.spend, week.pur);
-  const freq = div(life.imp, life.reach);
-  const hook = isVideo && life.v3 ? div(life.v3, life.imp) : null;
+  // `people`: those it reached over its whole life, as Meta counts them (null: not known, no rule reads them)
+  const freq = people ? life.imp / people : null;
+  const hook = isVideo && life.v3 && people ? life.v3 / people : null;
   const hold = isVideo && life.v3 ? div(life.tp, life.v3) : null;
   const lpvRate = div(life.lpv, life.clicks);
   const conv = div(life.pur, life.lpv);
@@ -553,28 +835,50 @@ const ACCOUNT_LABELS_KEY = 'ads_account_labels';
 export const LIST_KINDS = ['leads', 'fake', 'confirmed', 'toCall', 'cancelled', 'delivered', 'run', 'returns', 'dup'] as const;
 const LIST_MAX = 200;
 
-async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
+/** Who reads the overview: the page (Meta read first, each ad set judged with Pilote auto's word), a month's row or Pilote auto. */
+interface OverviewHow {
+  /** false: Meta was read just before (Pilote auto) */
+  sync?: boolean;
+  /** false: the numbers alone (a month's row) */
+  judge?: boolean;
+  /** false: without Pilote auto's open suggestions (it judges by itself) */
+  pilot?: boolean;
+}
+/**
+ * Pilote auto's open suggestion on an ad set, in the words of « Que faire ? »: the Diagnosis column, « Que faire ? »,
+ * the phone and Pilote auto say one thing (18 Dec 2026: one ad set had three opposite advices).
+ */
+const PILOT_DIAG: Record<string, { k: DiagKey; tone: Diag['tone'] }> = {
+  stop: { k: 'cut', tone: 'bad' },
+  deliver: { k: 'deliver', tone: 'bad' },
+  confirm: { k: 'confirm', tone: 'mid' },
+  trim: { k: 'trim', tone: 'mid' },
+  fatigue: { k: 'fatigue', tone: 'bad' },
+  audience: { k: 'audience', tone: 'bad' },
+  hook: { k: 'hook', tone: 'mid' },
+  scale: { k: 'scale', tone: 'ok' },
+};
+const NO_DIAG = (k: 'off' | 'wait'): Diag => ({ k, tone: 'off', v: {} });
+
+export async function overview(ctx: Ctx, i: z.infer<typeof Period>, how: OverviewHow = {}) {
   if (i.to < i.from) throw bad('La date de fin est avant la date de début');
   if (Date.parse(i.to) - Date.parse(i.from) > 400 * 86_400_000) throw bad('Période trop longue (400 jours au plus)');
   let syncWarning: string | null = null;
-  try {
-    // once: read Meta again so every ad set gets its ad account (the picker needs it)
-    const labeled = await getRaw<boolean>(ctx.db, ACCOUNT_LABELS_KEY, false);
-    const synced = await syncMeta(ctx, i.from, i.to, !labeled);
-    if (synced && !synced.missing && !labeled) await setRaw(ctx.db, ACCOUNT_LABELS_KEY, true);
-    // some ad accounts read, others not: their numbers are the ones saved before, and the page says so
-    if (synced?.missing)
-      syncWarning = `Meta n’a pas donné les chiffres de ${synced.missing} compte${synced.missing > 1 ? 's' : ''} pub cette fois${synced.why ? ` (${synced.why.replace(/[.\s]+$/, '')})` : ''} : leurs chiffres sont ceux d’avant.`;
-  } catch (e: any) {
-    syncWarning = e?.message ?? 'Meta indisponible';
-  }
+  if (how.sync !== false)
+    try {
+      // once: read Meta again so every ad set gets its ad account (the picker needs it)
+      const labeled = await getRaw<boolean>(ctx.db, ACCOUNT_LABELS_KEY, false);
+      const synced = await syncMeta(ctx, i.from, i.to, !labeled);
+      if (synced && !synced.missing && !labeled) await setRaw(ctx.db, ACCOUNT_LABELS_KEY, true);
+      // some ad accounts read, others not: their numbers are the ones saved before, and the page says so
+      if (synced?.missing)
+        syncWarning = `Meta n’a pas donné les chiffres de ${synced.missing} compte${synced.missing > 1 ? 's' : ''} pub cette fois${synced.why ? ` (${synced.why.replace(/[.\s]+$/, '')})` : ''} : leurs chiffres sont ceux d’avant.`;
+    } catch (e: any) {
+      syncWarning = e?.message ?? 'Meta indisponible';
+    }
   const owner = isOwner(ctx);
   const fx = await fxTable(ctx.db);
-  const { accounts, pick } = await pickAccount(ctx.db, i.accountId);
-  // an ad set whose account is not known: kept while the shop has one ad account, or before Meta was read again (no
-  // ad set knows its account yet: else the page would be empty); with several, it is an unticked account's
-  const labeled = (await ctx.db.query('SELECT 1 FROM adsets WHERE account_id IS NOT NULL LIMIT 1')).length > 0;
-  const inAccount = (s: AdsetRow) => pick === null || s.accountId === pick || (!s.accountId && (accounts.length <= 1 || !labeled));
+  const { accounts, pick, has: inAccount } = await accountSets(ctx.db, i.accountId);
   const sets = (await visibleAdsets(ctx, i.marketerId)).filter(inAccount);
   const all = owner && !i.marketerId ? sets : (await visibleAdsets({ ...ctx, session: { ...ctx.session, isAdmin: true } } as Ctx)).filter(inAccount);
   const ids = sets.map((s) => s.id);
@@ -595,7 +899,7 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
   // spend per product (all ad sets, to share orders between marketers) and mine. A group's ad sets are the group's own
   // (its card below): never shared out between its products. An ad set's day goes to its products by its ads: each
   // ad's spend to the product of its page (adlinks.ts › productShares; the owner's choice, 27 Nov 2026).
-  const adDays = await adDaySpend(ctx.db, all.map((s) => s.id), i.from, i.to);
+  const adDays = await adDaySpend(ctx.db, all.map((s) => s.id), i.from < prevFrom ? i.from : prevFrom, i.to);
   const shareMemo = new Map<string, Map<number, number>>();
   const sharesOf = (r: DayRow, s: AdsetRow) => {
     const k = `${r.adsetId}|${r.day}`;
@@ -737,9 +1041,9 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
   const money: Money = [...tot, ...groupRows].reduce(
     (s, p) => {
       const m = p.money;
-      return { n: s.n + m.n, cart: (s.cart ?? 0) + (m.cart ?? 0), run: (s.run ?? 0) + (m.run ?? 0), c: s.c + m.c, ref: s.ref + m.ref, att: s.att + m.att, d: s.d + m.d, r: s.r + m.r, x: (s.x ?? 0) + (m.x ?? 0), sw: (s.sw ?? 0) + (m.sw ?? 0), dup: (s.dup ?? 0) + (m.dup ?? 0), enRoute: s.enRoute + m.enRoute, qty: s.qty + m.qty, rev: s.rev + m.rev, achat: s.achat + m.achat, liv: s.liv + m.liv, conf: s.conf + m.conf, ret: s.ret + m.ret, avant: s.avant + m.avant, pub: s.pub + m.pub, net: s.net + m.net };
+      return { n: s.n + m.n, cart: (s.cart ?? 0) + (m.cart ?? 0), run: (s.run ?? 0) + (m.run ?? 0), gone: (s.gone ?? 0) + (m.gone ?? 0), c: s.c + m.c, ref: s.ref + m.ref, att: s.att + m.att, d: s.d + m.d, r: s.r + m.r, x: (s.x ?? 0) + (m.x ?? 0), sw: (s.sw ?? 0) + (m.sw ?? 0), dup: (s.dup ?? 0) + (m.dup ?? 0), enRoute: s.enRoute + m.enRoute, qty: s.qty + m.qty, rev: s.rev + m.rev, achat: s.achat + m.achat, liv: s.liv + m.liv, conf: s.conf + m.conf, ret: s.ret + m.ret, avant: s.avant + m.avant, pub: s.pub + m.pub, net: s.net + m.net };
     },
-    { n: 0, cart: 0, run: 0, c: 0, ref: 0, att: 0, d: 0, r: 0, x: 0, sw: 0, dup: 0, enRoute: 0, qty: 0, rev: 0, achat: 0, liv: 0, conf: 0, ret: 0, avant: 0, pub: 0, net: 0 },
+    { n: 0, cart: 0, run: 0, gone: 0, c: 0, ref: 0, att: 0, d: 0, r: 0, x: 0, sw: 0, dup: 0, enRoute: 0, qty: 0, rev: 0, achat: 0, liv: 0, conf: 0, ret: 0, avant: 0, pub: 0, net: 0 },
   );
   // spend of unlinked ad sets still counts as ads spend for the shop total (a group's ad sets are the group's)
   const unlinked = inPeriod.filter((r) => {
@@ -757,22 +1061,52 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
     const k = String(r.adset_id);
     (pagesOf.get(k) ?? pagesOf.set(k, []).get(k)!).push(String(r.link_slug));
   }
-  const advByProduct = new Map(productRows.map((p) => [p.productId, p.advice.k]));
-  const adsetRows = sets
-    // one product's page: its own ad sets (a group's are on the group's card)
-    .filter((s) => !i.productId || (s.groupId === null && s.productIds.includes(i.productId)))
+  const rowOf = new Map(productRows.map((p) => [p.productId, p]));
+  // one product's page: its own ad sets (a group's are on the group's card)
+  const shown = sets.filter((s) => !i.productId || (s.groupId === null && s.productIds.includes(i.productId)));
+  // judged: the ad sets that run (a paused one has nothing to decide)
+  const running = (s: AdsetRow) => !s.status || s.status === 'ACTIVE';
+  const judged = how.judge === false ? [] : shown.filter(running).map((s) => s.id);
+  const facts = await diagFacts(ctx, judged, i.to, pick);
+  const asked = new Map<string, { id: number; rule: string; op: string; value: number | null; why: Record<string, any> }>();
+  if (how.pilot !== false && judged.length)
+    for (const r of await ctx.db.query(`SELECT id, rule_key, object_id, op, value, why FROM ad_suggestions WHERE status = 'open' AND object_id = ANY($1) ORDER BY id`, [judged]))
+      asked.set(String(r.object_id), { id: num(r.id), rule: String(r.rule_key), op: String(r.op), value: r.value === null ? null : Number(r.value), why: r.why ?? {} });
+  // an ad set that sells several products: its ads still on, each with the product its page sells (« Mettre en pause »
+  // on one product's card stops that product's ads only, 18 Dec 2026)
+  const several = shown.filter((s) => s.groupId === null && s.productIds.length > 1 && running(s)).map((s) => s.id);
+  const adsOn = new Map<string, { id: string; name: string; productId: number | null }[]>(several.map((id) => [id, []]));
+  if (several.length)
+    for (const r of await ctx.db.query(`SELECT id, name, adset_id, link_product_id FROM ads WHERE adset_id = ANY($1) AND coalesce(status, '') NOT IN ('PAUSED', 'DELETED', 'ARCHIVED') ORDER BY name`, [several]))
+      adsOn.get(String(r.adset_id))?.push({ id: String(r.id), name: String(r.name), productId: r.link_product_id === null || r.link_product_id === undefined ? null : num(r.link_product_id) });
+  const adsetRows = shown
     .map((s) => {
       const mine = inPeriod.filter((r) => r.adsetId === s.id);
       const t = sumDays(mine);
       const last = rows.filter((r) => r.adsetId === s.id && r.day > addDays(i.to, -7));
       const prev = rows.filter((r) => r.adsetId === s.id && r.day <= addDays(i.to, -7) && r.day > addDays(i.to, -14));
-      // a group's ad set: judged on its group's numbers
+      // a group's ad set: judged on its group's numbers; another's on all its products, each by its share of what the
+      // ad set spent (its last 7 days, else the period)
       const gr = s.groupId !== null ? groupRows.find((g) => g.groupId === s.groupId) : undefined;
-      const pAdv = gr ? gr.advice.k : s.productIds.map((p) => advByProduct.get(p)).find((k) => !!k) ?? null;
-      // target cost per purchase (USD): what one order can pay for ads (profit before ads per order ÷ rate)
-      const pr = gr ?? productRows.find((p) => s.productIds.includes(p.productId));
+      const shares = new Map<number, number>();
+      for (const r of last.some((x) => x.spendCents > 0) ? last : mine) for (const [pid, k] of sharesOf(r, s)) shares.set(pid, (shares.get(pid) ?? 0) + r.spendCents * k);
+      const spent = [...shares.values()].reduce((x, y) => x + y, 0);
+      const parts = gr ? [] : s.productIds.map((pid) => ({ productId: pid, advice: rowOf.get(pid)?.advice.k ?? null, share: spent ? (shares.get(pid) ?? 0) / spent : 1 / s.productIds.length }));
+      const verdict = gr ? { product: gr.advice.k, losers: [] as number[] } : setVerdict(parts);
+      // target cost per purchase (USD): what one order can pay for ads (profit before ads per order ÷ rate), each
+      // product by its share
       const rate = fx(i.to.slice(0, 7));
-      const target = pr && pr.money.n && rate ? pr.money.avant / pr.money.n / rate : null;
+      const canPay = (m: Money | undefined) => (m?.n && rate ? m.avant / m.n / rate : null);
+      const pays = gr ? [{ v: canPay(gr.money), w: 1 }] : parts.map((x) => ({ v: canPay(rowOf.get(x.productId)?.money), w: x.share }));
+      const known = pays.filter((x): x is { v: number; w: number } => x.v !== null);
+      const weight = known.reduce((x, y) => x + y.w, 0);
+      const target = known.length ? (weight ? known.reduce((x, y) => x + y.v * y.w, 0) / weight : known[0].v) : null;
+      const f = facts.get(s.id);
+      const own = f ? adsetDiagnostic(last, prev, verdict.product, target && target > 0 ? target : null, { ...f, losers: verdict.losers.map((pid) => P.get(pid)?.name ?? `#${pid}`) }) : NO_DIAG(running(s) ? 'wait' : 'off');
+      // Pilote auto's open suggestion says it first; never « raise » on an ad set these numbers call bad
+      const sug = asked.get(s.id);
+      const word = sug ? PILOT_DIAG[sug.rule === 'tired' ? String(sug.why.diag ?? 'fatigue') : sug.rule] : undefined;
+      const diag: Diag = word && !(word.k === 'scale' && own.tone === 'bad') ? { ...own, ...word, names: undefined } : own;
       return {
         ...s,
         linkPages: pagesOf.get(s.id) ?? [],
@@ -783,10 +1117,36 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
         ctr: div(t.clicks, t.imp),
         cpm: t.imp ? (t.spend / t.imp) * 1000 : null,
         impressions: t.imp,
-        diag: adsetDiagnostic(last, prev, pAdv, target && target > 0 ? target : null),
+        diag,
+        /** Pilote auto's open suggestion (« Pilote auto » applies it) */
+        pilot: sug ?? null,
+        /** dollars it spends a day (its last 3 full days; null: not one yet, or paused) and whether that is nearly all its budget */
+        perDayUsd: f?.perDayUsd ?? null,
+        budgetUsed: f?.used ?? null,
+        daysOn: f?.daysOn ?? null,
+        /** several products: its ads still on, each with its page's product (null: not known). Else null. */
+        adsOn: adsOn.get(s.id) ?? null,
       };
     })
     .sort((a, b) => b.spendUsd - a.spendUsd);
+
+  /**
+   * « Augmenter de 20 % » of a product's (or a group's) card: the ad set to raise. Among those that run, the one that
+   * spends the most a day, its own before one it shares with other products — and only one that nothing is wrong with
+   * and that spends nearly all its budget: raising another changes nothing (18 Dec 2026: it was the one with the biggest
+   * budget, another product's campaign). None: `why` says it (none is on · too new · its own advice first · budget left).
+   */
+  const raiseOf = (on: typeof adsetRows): { adsetId: string | null; why: 'off' | 'new' | 'diag' | 'room' | null; diag: DiagKey | null } => {
+    const shares = (a: (typeof on)[number]) => Number(a.groupId === null && a.productIds.length > 1);
+    const live = on.filter(running).sort((a, b) => shares(a) - shares(b) || (b.perDayUsd ?? 0) - (a.perDayUsd ?? 0) || b.spendUsd - a.spendUsd);
+    if (!live.length) return { adsetId: null, why: 'off', diag: null };
+    const ready = live.filter((a) => a.diag.k !== 'wait' && a.perDayUsd !== null);
+    if (!ready.length) return { adsetId: null, why: 'new', diag: null };
+    const fit = ready.filter((a) => a.diag.k === 'scale' || a.diag.k === 'ok');
+    if (!fit.length) return { adsetId: null, why: 'diag', diag: ready[0].diag.k };
+    const full = fit.find((a) => a.budgetUsed !== false);
+    return full ? { adsetId: full.id, why: null, diag: null } : { adsetId: null, why: 'room', diag: null };
+  };
 
   // day by day
   // (confirmed: the orders that came in that day and that the team confirmed, as Meta's Purchase counts them)
@@ -824,12 +1184,13 @@ async function overview(ctx: Ctx, i: z.infer<typeof Period>) {
     demo: !ctx.server,
     lastSync: isoOrNull(lastSync?.at ?? null),
     syncWarning,
-    fx: { rate: fx(i.to.slice(0, 7)), month: i.to.slice(0, 7), missing: fxMissing },
+    // own: this month has its own rate; else the last known one is used until the owner writes it
+    fx: { rate: fx(i.to.slice(0, 7)), month: i.to.slice(0, 7), missing: fxMissing, own: (await ctx.db.query('SELECT 1 FROM fx_rates WHERE ym = $1', [i.to.slice(0, 7)])).length > 0 },
     totals: { spendUsd: totalUsd, ...money, unlinkedDzd, toScale: productRows.filter((p) => p.advice.k === 'scale').length },
     leadsLimits: { good: q2?.g ?? 65, alert: q2?.v ?? 60, stop: q2?.s ?? 55, wait: q2?.wait ?? 30 },
-    products: productRows,
+    products: productRows.map((p) => ({ ...p, raise: raiseOf(adsetRows.filter((a) => a.groupId === null && a.productIds.includes(p.productId))) })),
     /** Lancer une pub › a group: one card per group (its spend and its page's orders are not in `products`) */
-    groups: groupRows,
+    groups: groupRows.map((g) => ({ ...g, raise: raiseOf(adsetRows.filter((a) => a.groupId === g.groupId)) })),
     adsets: adsetRows,
     days,
     // a marketer partner's person: only the products the store gave the marketer
@@ -859,7 +1220,7 @@ async function months(ctx: Ctx, to: string, marketerId: number | null, accountId
     }
     const from = `${ym}-01`;
     const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-    const o = await overview(ctx, { from, to: last, marketerId, accountId });
+    const o = await overview(ctx, { from, to: last, marketerId, accountId }, { judge: false });
     out.push({ ym, closed: false, closedAt: null, ...monthRow(o) });
   }
   return out.reverse();
@@ -869,7 +1230,7 @@ const monthRow = (o: Awaited<ReturnType<typeof overview>>) => {
   const t = o.totals;
   const pur = o.adsets.reduce((s, a) => s + a.purchases, 0);
   // confirmed orders only (24 Nov 2026); a month closed before that keeps its old figures and shows « — » there
-  return { spendUsd: t.spendUsd, spendDzd: t.pub, metaCpa: div(t.spendUsd, pur), confirmed: t.c, delivered: t.d, rateC: div(t.d, t.c), cpc: div(t.pub, t.c), cpd: div(t.pub, t.d), profit: t.net, fx: o.fx.rate };
+  return { spendUsd: t.spendUsd, spendDzd: t.pub, metaCpa: div(t.spendUsd, pur), confirmed: t.c, delivered: t.d, rateC: adsDeliveryRate(t), cpc: div(t.pub, t.c), cpd: div(t.pub, t.d), profit: t.net, fx: o.fx.rate };
 };
 
 // ---------------------------------------------------------------- procedures
@@ -890,7 +1251,7 @@ export const adsProcs = {
     const now = new Date(ctx.now()).toISOString().slice(0, 7);
     if (i.ym >= now) throw bad('Un mois se clôture une fois terminé');
     const last = new Date(Date.UTC(Number(i.ym.slice(0, 4)), Number(i.ym.slice(5, 7)), 0)).toISOString().slice(0, 10);
-    const o = await overview(ctx, { from: `${i.ym}-01`, to: last, marketerId: i.marketerId ?? null, accountId: i.accountId ?? null });
+    const o = await overview(ctx, { from: `${i.ym}-01`, to: last, marketerId: i.marketerId ?? null, accountId: i.accountId ?? null }, { judge: false });
     await ctx.db.query(
       `INSERT INTO ad_month_closes (ym, scope, data, closed_by) VALUES ($1,$2,$3,$4) ON CONFLICT (ym, scope) DO UPDATE SET data = EXCLUDED.data, closed_by = EXCLUDED.closed_by, closed_at = now()`,
       [i.ym, scope, JSON.stringify(monthRow(o)), ctx.session.profile.id],
@@ -938,10 +1299,8 @@ export const adsProcs = {
         dups = await ctx.db.query(`SELECT o.id FROM sales o WHERE o.utm->>'ad_id' = $1 AND o.created_at >= $2 AND o.created_at < $3 AND o.conf_status = 'duplicate'`, [i.adId, ...span]);
       } else {
         // the orders that came through a group's page are the group's, as in overview › fromGroup
-        const { accounts, pick } = await pickAccount(ctx.db, i.accountId);
-        const labeled = (await ctx.db.query('SELECT 1 FROM adsets WHERE account_id IS NOT NULL LIMIT 1')).length > 0;
-        const inAccount = (s: AdsetRow) => pick === null || s.accountId === pick || (!s.accountId && (accounts.length <= 1 || !labeled));
-        const groupIds = [...new Set((await visibleAdsets(ctx)).filter(inAccount).map((s) => s.groupId).filter((g): g is number => g !== null))];
+        const acct = await accountSets(ctx.db, i.accountId);
+        const groupIds = [...new Set((await visibleAdsets(ctx)).filter(acct.has).map((s) => s.groupId).filter((g): g is number => g !== null))];
         const slugs = new Set<string>();
         if (groupIds.length) {
           for (const x of await ctx.db.query('SELECT slug FROM landing_groups WHERE id = ANY($1)', [groupIds])) slugs.add(String(x.slug));
@@ -955,9 +1314,11 @@ export const adsProcs = {
     },
   ),
   'ads.productAds': proc(['marketer'], z.object({ productId: z.number().int().positive(), from: Day, to: Day, accountId: AccountPick }), async (ctx, i) => {
-    const acc = (await pickAccount(ctx.db, i.accountId)).pick;
-    const sets = new Map((await visibleAdsets(ctx)).filter((s) => !acc || !s.accountId || s.accountId === acc).map((s) => [s.id, s]));
+    const acct = await accountSets(ctx.db, i.accountId);
+    const sets = new Map((await visibleAdsets(ctx)).filter(acct.has).map((s) => [s.id, s]));
     if (!sets.size) return { ads: [] };
+    // the people each ad reached over the period, as Meta counts them (the demo has no Meta: its days added up)
+    const people = await reachOf(ctx, i.from, i.to, acct.pick);
     const rows = await ctx.db.query(
       `SELECT a.id, a.name, a.status, a.is_video, a.adset_id,
               COALESCE(sum(d.impressions), 0)::bigint AS imp, COALESCE(sum(d.clicks), 0)::bigint AS clicks,
@@ -1040,7 +1401,8 @@ export const adsProcs = {
         chats.set(String(r.ad), { in: num(r.n), won: num(r.won) });
     const ads = rows.map((r: any) => {
       const s = sets.get(String(r.adset_id))!;
-      const [imp, clicks, lpv, v3, tp, reach] = [num(r.imp), num(r.clicks), num(r.lpv), num(r.v3), num(r.tp), num(r.reach)];
+      const [imp, clicks, lpv, v3, tp] = [num(r.imp), num(r.clicks), num(r.lpv), num(r.v3), num(r.tp)];
+      const reach = ctx.server ? (people?.ads[String(r.id)] ?? 0) : num(r.reach);
       const { n, leads, qualified, conf, refused } = orders.get(String(r.id)) ?? { n: 0, leads: 0, qualified: 0, conf: 0, refused: 0 };
       const chat = chats.get(String(r.id)) ?? { in: 0, won: 0 };
       // a message ad: it opens chats, not a page
@@ -1068,7 +1430,8 @@ export const adsProcs = {
         confirmed: conf,
         confRate: div(conf, conf + refused),
         // the owner, 9 Dec 2026: « hook rate 3second / unique views above 30, hold should be above 40 thruplays / 3
-        // seconnd play, and frequency and lead quality from that ad ». Unique views: Meta's reach, added day by day.
+        // seconnd play, and frequency and lead quality from that ad ». Unique views: the people Meta reached over the
+        // whole period (reachOf), never its days added up. Not known (Meta did not answer): « — ».
         hook: r.is_video && reach ? div(v3, reach) : null,
         hold: r.is_video && v3 ? div(tp, v3) : null,
         frequency: div(imp, reach),
@@ -1096,17 +1459,20 @@ export const adsProcs = {
     // the ad set's account currency: a dinar account's ads are in dinars too
     const currency = ((await ctx.db.query('SELECT currency FROM adsets WHERE id = $1', [i.id]))[0] as any)?.currency ?? null;
     const fx = await fxTable(ctx.db);
+    // the people each ad reached since its first day here, as Meta counts them (the demo has no Meta: its days added up)
+    const reach = daily.length ? await reachOf(ctx, dayStr(daily[0].dtext), i.to, null, i.id) : null;
     const toRow = (r: any): DayRow => {
       const day = dayStr(r.dtext);
       return { day, adsetId: String(r.adset_id), ...daySpend(fx, day, num(r.spend_cents), currency), impressions: num(r.impressions), reach: num(r.reach), clicks: num(r.clicks), lpv: num(r.lpv), purchases: num(r.purchases), video3s: num(r.video_3s), thruplays: num(r.thruplays) };
     };
     return {
       adset: s,
-      days: days.map((d) => ({ day: d.day, spendUsd: d.spendCents / 100, impressions: d.impressions, clicks: d.clicks, purchases: d.purchases, hook: d.impressions && d.video3s ? d.video3s / d.impressions : null })),
+      days: days.map((d) => ({ day: d.day, spendUsd: d.spendCents / 100, impressions: d.impressions, clicks: d.clicks, purchases: d.purchases, hook: d.reach && d.video3s ? d.video3s / d.reach : null })),
       ads: ads.map((a: any) => {
         const mine = daily.filter((r: any) => String(r.ad_id) === String(a.id)).map(toRow);
         const life = sumDays(mine);
         const week = sumDays(mine.filter((r) => r.day >= wk));
+        const people = ctx.server ? (reach?.ads[String(a.id)] ?? null) : life.reach;
         return {
           id: String(a.id),
           name: a.name as string,
@@ -1116,12 +1482,13 @@ export const adsProcs = {
           purchases: life.pur,
           cpa: div(life.spend, life.pur),
           cpa7: div(week.spend, week.pur),
-          hook: a.is_video && life.v3 ? div(life.v3, life.imp) : null,
+          // the owner's hook: 3 s views ÷ the people who saw the video
+          hook: a.is_video && life.v3 && people ? life.v3 / people : null,
           hold: a.is_video && life.v3 ? div(life.tp, life.v3) : null,
           ctr: div(life.clicks, life.imp),
           lpvRate: div(life.lpv, life.clicks),
           conv: div(life.pur, life.lpv),
-          advice: adAdvice(life, week, !!a.is_video, adsetCpa),
+          advice: adAdvice(life, week, !!a.is_video, adsetCpa, people),
         };
       }),
     };
@@ -1188,7 +1555,8 @@ export const adsProcs = {
     if (i.auto && (!meta.adAccountId || !meta.hasToken)) return { ok: true, demo: false, at: null as string | null, skipped: 'no-meta' as const };
     if (!meta.adAccountId || !meta.hasToken)
       throw bad(partner ? 'Meta n’est pas connecté chez ce vendeur : il lie son compte Facebook dans Pilot AI › Comptes.' : 'Meta n’est pas connecté : l’administrateur lie le compte Facebook dans Pilot AI › Comptes (et coche le compte pub).');
-    const r = await syncMeta(ctx, i.from, i.to, !partner);
+    // the night job: also the days a cut left out, and those Meta may still change
+    const r = await syncMeta(ctx, i.auto ? await syncFrom(ctx, i.from, 'final') : i.from, i.to, !partner);
     if (r) return { ok: true, demo: false, at: r.at };
     // a partner's person within the 30 minutes: the last refresh stands
     const last = await getRaw<{ at: string } | null>(ctx.db, SYNC_KEY, null);

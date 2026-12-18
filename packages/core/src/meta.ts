@@ -620,6 +620,38 @@ export async function runMeta(action: string, args: unknown, ctx: Ctx): Promise<
     return out;
   }
 
+  /**
+   * How many people saw each ad set and each ad over a whole window, as Meta counts them (no `time_increment`: somebody
+   * who saw an ad on three days is one person; the days added up would count three). `account`: one ad account, else
+   * every one; `adset`: that ad set and its ads alone. An account that cannot be read is left out; all of them failing
+   * is an error. Read by ./modules/ads.ts › reachOf.
+   */
+  if (action === 'reach') {
+    const a = (args ?? {}) as { from?: string; to?: string; account?: string | null; adset?: string | null };
+    const re = /^\d{4}-\d{2}-\d{2}$/;
+    if (!a.from || !a.to || !re.test(a.from) || !re.test(a.to)) throw new AppError('bad_request', 'Dates invalides');
+    if (a.adset && !/^\d{3,25}$/.test(a.adset)) throw new AppError('bad_request', 'Ad set invalide');
+    const base = { time_range: JSON.stringify({ since: a.from, until: a.to }), limit: '500' };
+    const out = { sets: {} as Record<string, number>, ads: {} as Record<string, number> };
+    const people = (v: unknown) => Math.round(Number(v) || 0);
+    let read = 0;
+    let firstError: unknown = null;
+    for (const of of a.adset ? [a.adset] : a.account ? acts.filter((x) => x === actOf(a.account!)) : acts)
+      try {
+        const [sets, ads] = await Promise.all([
+          all(`${of}/insights`, { ...base, level: 'adset', fields: 'adset_id,reach' }, token),
+          all(`${of}/insights`, { ...base, level: 'ad', fields: 'ad_id,reach' }, token),
+        ]);
+        for (const r of sets) if (r?.adset_id && people(r.reach)) out.sets[String(r.adset_id)] = people(r.reach);
+        for (const r of ads) if (r?.ad_id && people(r.reach)) out.ads[String(r.ad_id)] = people(r.reach);
+        read++;
+      } catch (e) {
+        firstError ??= e;
+      }
+    if (!read && firstError) throw firstError;
+    return out;
+  }
+
   // ---- Pilot Ads (./modules/adsmgr.ts, ./modules/adslaunch.ts) ----
   /**
    * campaigns, ad sets and ads with their budget and state, and each ad account's health (paid, limit, spent).
