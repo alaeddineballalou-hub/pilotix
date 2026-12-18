@@ -19,8 +19,10 @@ type Rule = Data['rules'][Kind];
 type Who = Rule['who'][number];
 type Phone = Rule['phone'];
 
-const ICON: Record<Kind | 'info', string> = { order: 'cart', callback: 'phone', delivered: 'coins', returned: 'undo', cancelled: 'xcircle', taken: 'swap', alert: 'alert', depot: 'package', message: 'message', info: 'bell' };
-const ORDER: (Kind | 'info')[] = ['order', 'callback', 'delivered', 'returned', 'cancelled', 'taken', 'alert', 'depot', 'message', 'info'];
+const ICON: Record<Kind | 'info', string> = { order: 'cart', callback: 'phone', old: 'hourglass', delivered: 'coins', returned: 'undo', cancelled: 'xcircle', taken: 'swap', alert: 'alert', depot: 'package', message: 'message', info: 'bell' };
+const ORDER: (Kind | 'info')[] = ['order', 'callback', 'old', 'delivered', 'returned', 'cancelled', 'taken', 'alert', 'depot', 'message', 'info'];
+/** the colour and the sound of a kind: its own — « Commandes qui traînent » rings like « C'est l'heure d'appeler » (inbox.ts › oldRun) */
+const lookOf = (k: Kind | 'info'): BellSound => (k === 'old' ? 'callback' : k);
 const LOUD = new Set<string>(['order', 'callback', 'alert']);
 const PHONES: Phone[] = ['work', 'always', 'never'];
 /** a sample line's leading emoji (the bell shows its icon instead) */
@@ -140,7 +142,7 @@ export function NotificationsCfg({ kinds, embedded = false, folds = [] }: { kind
               return (
                 <div key={k} role="listitem" className={`px-nt-row${on && showDetail && !narrow ? ' on' : ''}${r && !r.on ? ' off' : ''}`}>
                   <button type="button" className="px-nt-pick" aria-current={on ? 'true' : undefined} onClick={() => pick(k)}>
-                    <span className={`px-bell-ic k-${k}`}>
+                    <span className={`px-bell-ic k-${lookOf(k)}`}>
                       <Icon name={ICON[k]} />
                     </span>
                     <span className="px-nt-rtx">
@@ -227,7 +229,7 @@ function Detail(p: {
   const roleDesc = (w: Who) => t(`notifs.roleDesc.${w}_${k}`, { defaultValue: t(`notifs.roleDesc.${w}`) });
   const listen = () => {
     unlockAudio();
-    window.setTimeout(() => bellSound(k as BellSound, LOUD.has(k)), 30);
+    window.setTimeout(() => bellSound(lookOf(k), LOUD.has(lookOf(k))), 30);
   };
   // the order's own person (their words) and the others (the third person): who sees which line
   const selfRoles: Who[] = k === 'message' ? ['agent', 'suivi'] : k === 'depot' ? [] : [k === 'alert' ? 'suivi' : 'agent'];
@@ -239,7 +241,7 @@ function Detail(p: {
     <div className="px-nt-detail">
       <Back onBack={p.onBack} />
       <div className="px-nt-dhead">
-        <span className={`px-bell-ic k-${k} px-nt-big`}>
+        <span className={`px-bell-ic k-${lookOf(k)} px-nt-big`}>
           <Icon name={ICON[k]} />
         </span>
         <span className="px-nt-rtx">
@@ -321,7 +323,7 @@ function Detail(p: {
               </span>
               {t(`notifs.soundName.${k}`)}
             </button>
-            <small className="muted">{k === 'order' ? t('notifs.sameRing') : k === 'callback' ? t('notifs.sameRingCb') : t('notifs.fixed')}</small>
+            <small className="muted">{k === 'order' ? t('notifs.sameRing') : lookOf(k) === 'callback' ? t('notifs.sameRingCb') : t('notifs.fixed')}</small>
           </div>
         </section>
         <section>
@@ -365,12 +367,12 @@ function Pop({ who, k, title, body }: { who: string; k: Kind; title: string; bod
   return (
     <div className="px-nt-pv">
       <small className="px-nt-pvw">{who}</small>
-      <div className={`px-nt-pop k-${k}`}>
-        <span className={`px-bell-ic k-${k}`}>
+      <div className={`px-nt-pop k-${lookOf(k)}`}>
+        <span className={`px-bell-ic k-${lookOf(k)}`}>
           <Icon name={ICON[k]} />
         </span>
         <span className="px-nt-rtx">
-          <small className="px-nt-pk">{t(`bell.kind.${k}`)}</small>
+          <small className="px-nt-pk">{t(`bell.kind.${lookOf(k)}`)}</small>
           <b>{title}</b>
           <small>{body}</small>
         </span>

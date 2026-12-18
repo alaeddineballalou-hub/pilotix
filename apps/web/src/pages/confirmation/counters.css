@@ -7,6 +7,11 @@
 .cfk2 small { font-size: 12px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .cfk2:focus-visible { outline: 2px solid #F7A823; outline-offset: 2px; }
 .cfk2.on { border-color: currentColor; box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 18%, transparent); }
+.cfk2 em { font-size: 11.5px; font-style: normal; font-weight: 500; line-height: 1.25; }
+/* « Plus de 36 h » (18 Dec 2026): solid red, the only one */
+.cfk2.fire { background: var(--c-bad-fill); color: #fff; }
+.cfk2.fire.on { border-color: #7E1B13; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-bad-fill) 32%, transparent); }
+html[data-theme="dark"] .cfk2.fire.on { border-color: #fff; }
 .cfk2.late { background: #FCE7E5; color: #B42318; }
 .cfk2.soon { background: #FFF0DC; color: #9A4B00; }
 .cfk2.ok { background: #E3F5EA; color: #137A3B; }
@@ -21,6 +26,9 @@ html[data-theme="dark"] .cfk2.info { background: color-mix(in srgb, #6E9CF0 16%,
 .pxp-cfk.cfk, .cfk.ph { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 6px 0 10px; }
 .pxp-cfk.cfk.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .pxp-cfk.cfk.n4 .cfk2 { padding: 8px 9px; }
+/* En cours' four: two by two, so « Reportées » and « dont 3 ratés » stay whole */
+.pxp-cfk.cfk.n4.two { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pxp-cfk.cfk.n4.two .cfk2 { padding: 9px 12px; }
 @media (max-width: 380px) { .pxp-cfk .cfk2 { padding: 8px 9px; } .pxp-cfk .cfk2 b { font-size: 20px; } }
 
 /* En cours: the tries as dots (one per try the shop allows), then « 2/5 » */

@@ -21,8 +21,9 @@ import { CaseSwitches, CONF_KINDS, useCasesOn } from '../notify/CaseSwitches';
 import { Automations } from '../notify/Automations';
 import { phoneSummary, PhoneChecks, usePhoneChecks, useRecState } from './PhoneChecks';
 
-/** Confirmation's notifications in the bell: a new order, a call-back, an order taken away, an order cancelled. */
-const CONF_NOTIFS = ['order', 'callback', 'taken', 'cancelled'] as const;
+/** Confirmation's notifications in the bell: a new order, a call-back, the orders in En cours for too long, an order
+ *  taken away, an order cancelled. */
+const CONF_NOTIFS = ['order', 'callback', 'old', 'taken', 'cancelled'] as const;
 
 /**
  * `teamOnly`: only « Affectation de mon équipe » — a confirmation agency's « Tous les vendeurs » (agency/work.tsx), where
@@ -39,7 +40,7 @@ export function ConfSettings({ teamOnly = false }: { teamOnly?: boolean } = {}) 
   const msgs = useCasesOn(CONF_KINDS, admin);
   const auto = useRpc('auto.state', {}, { enabled: admin });
   const st = useRpc('admin.statuses.get', {}, { enabled: admin });
-  // its four notifications in the bell (they were only in Management › Notifications)
+  // its notifications in the bell (they were only in Management › Notifications)
   const nt = useRpc('notify.get', {}, { enabled: admin });
 
   const mode = assign.data?.cfg.conf;

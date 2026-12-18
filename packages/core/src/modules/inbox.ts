@@ -3,6 +3,8 @@
 // - an agent: a new order given to them (the auto split, a rotation, a manager), the time of a callback they set, the
 //   start of the call slot where their unanswered orders' next try comes (their chrono turns green: dueRun), their
 //   order delivered (the cash sound), back or cancelled after they confirmed it, an order taken from them;
+// - the orders that stay in En cours for more than the shop's hours (36 at the start: oldRun): their agent, and his
+//   superviseur with each agent's number, at the start of each call slot (the owner, 18 Dec 2026);
 // - Suivi: an alert or a failed delivery on a parcel they follow, a parcel on alert given to them;
 // - Dépôt: the orders to prepare, grouped (one line every 15 minutes at most, while the team works);
 // - the customer's WhatsApp / Messenger / Instagram message: to the agent who has their order now;
@@ -12,14 +14,15 @@
 // Management › Notifications (owner's ask, 22 Nov 2026) sets each kind: on or off, who gets it — the order's own person
 // in their words, the others (the manager, the owners, the depot, chosen people) in the third person, one line per kind
 // that grows while it is not read — and when the phones ring (notifyRules). The sounds stay Pilotix's own.
-import { algiersDayStart, CONF_TODO, Language, nextDue, slotAt, FOLLOW_BACK, FOLLOW_ON_ROAD } from '@pilotix/shared';
+import { algiersDayStart, type CallSettings, CONF_TODO, Language, nextDue, oldAfterMs, slotAt, FOLLOW_BACK, FOLLOW_ON_ROAD } from '@pilotix/shared';
 import { z } from 'zod';
 import { listRecord } from '../zodkit';
-import { Db, iso, num, numOrNull } from '../db';
+import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { Ctx, proc } from '../rpc';
 import { getSetting, setSetting } from '../settings';
 import { BellKind, ringBell } from './bell';
-import { runAgencyKpis, tellAgencyAssignments, tellAgencyDue, tellAgencyOrderStatus } from './agencybell';
+import { runAgencyKpis, tellAgencyAssignments, tellAgencyDue, tellAgencyOld, tellAgencyOrderStatus } from './agencybell';
+import { EN_COURS, enCoursSince, holdersLine, isOld } from './encours';
 import { canPush, pushOnly } from './push';
 
 // ---------------------------------------------------------------- the words (the person's language)
@@ -59,6 +62,12 @@ const W = {
   teamOrderN: { fr: '{n} commandes affectées', en: '{n} orders assigned', ar: 'تم إسناد {n} طلبات' },
   forWho: { fr: 'pour {who}', en: 'for {who}', ar: 'لـ{who}' },
   teamCallback: { fr: '📞 {who} doit rappeler {name}', en: '📞 {who} has to call {name} back', ar: '📞 على {who} أن يعيد الاتصال بـ{name}' },
+  // in En cours for more than the shop's hours (oldRun)
+  old1: { fr: '🔴 1 commande attend depuis plus de {h} h : appelez-la d’abord', en: '🔴 1 order has waited more than {h} h: call it first', ar: '🔴 طلب واحد ينتظر منذ أكثر من {h} ساعة: اتصل به أولًا' },
+  oldN: { fr: '🔴 {n} commandes attendent depuis plus de {h} h : appelez-les d’abord', en: '🔴 {n} orders have waited more than {h} h: call them first', ar: '🔴 طلبات تنتظر منذ أكثر من {h} ساعة: {n} — اتصل بها أولًا' },
+  noAgent: { fr: 'Sans agent', en: 'No agent', ar: 'بدون وكيل' },
+  teamOld1: { fr: '🔴 1 commande attend depuis plus de {h} h dans votre équipe', en: '🔴 1 order has waited more than {h} h in your team', ar: '🔴 طلب واحد ينتظر منذ أكثر من {h} ساعة في فريقك' },
+  teamOldN: { fr: '🔴 {n} commandes attendent depuis plus de {h} h dans votre équipe', en: '🔴 {n} orders have waited more than {h} h in your team', ar: '🔴 طلبات تنتظر منذ أكثر من {h} ساعة في فريقك: {n}' },
   teamDueN: { fr: '📞 {n} commandes à appeler dans l’équipe', en: '📞 {n} orders to call in the team', ar: '📞 طلبات يجب الاتصال بها في الفريق: {n}' },
   teamTaken1: { fr: '{ref} n’est plus à {who}', en: '{ref} is no longer {who}’s', ar: '{ref} لم يعد لـ{who}' },
   teamTakenN: { fr: '{n} commandes ont changé d’agent', en: '{n} orders changed agent', ar: 'طلبات غيّرت وكيلها: {n}' },
@@ -99,7 +108,7 @@ async function namesOf(db: Db, ids: number[]): Promise<Map<number, string>> {
 
 // ---------------------------------------------------------------- Management › Notifications: who gets what
 /** The kinds the bell writes itself (« info »: the other pages' own notifications — paie, rapport du soir… — set there). */
-export const NOTIFY_KINDS = ['order', 'callback', 'delivered', 'returned', 'cancelled', 'taken', 'alert', 'depot', 'message'] as const;
+export const NOTIFY_KINDS = ['order', 'callback', 'old', 'delivered', 'returned', 'cancelled', 'taken', 'alert', 'depot', 'message'] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 /** A rule's people: the order's agent, its Suivi agent, the team manager of the person it is about, the owners (the
  *  administrators), the depot team. */
@@ -118,6 +127,7 @@ export interface NotifyRule {
 export const NOTIFY_CAN: Record<NotifyKind, readonly NotifyWho[]> = {
   order: ['agent', 'manager', 'owner'],
   callback: ['agent', 'manager', 'owner'],
+  old: ['agent', 'manager', 'owner'],
   delivered: ['agent', 'suivi', 'manager', 'owner', 'depot'],
   returned: ['agent', 'suivi', 'manager', 'owner', 'depot'],
   cancelled: ['agent', 'suivi', 'manager', 'owner', 'depot'],
@@ -131,6 +141,8 @@ export const NOTIFY_CAN: Record<NotifyKind, readonly NotifyWho[]> = {
 export const DEFAULT_NOTIFY: Record<NotifyKind, NotifyRule> = {
   order: { on: true, who: ['agent', 'manager', 'owner'], people: [], phone: 'work' },
   callback: { on: true, who: ['agent'], people: [], phone: 'always' },
+  // « superviseur will know and get involved » (the owner, 18 Dec 2026)
+  old: { on: true, who: ['agent', 'manager', 'owner'], people: [], phone: 'work' },
   delivered: { on: true, who: ['agent'], people: [], phone: 'work' },
   returned: { on: true, who: ['agent'], people: [], phone: 'work' },
   cancelled: { on: true, who: ['agent'], people: [], phone: 'work' },
@@ -456,7 +468,7 @@ export async function inboxRun(ctx: Ctx) {
   const now = ctx.now();
   if (ctx.shop?.kind === 'agency') {
     await runAgencyKpis(ctx);
-    return { calls: 0, due: 0, depot: 0, gone: await pruneInbox(ctx, now) };
+    return { calls: 0, due: 0, old: 0, depot: 0, gone: await pruneInbox(ctx, now) };
   }
   let calls = 0;
   // the callbacks the agents set (« Rappel » — a « Tentative » with a time since 25 Nov 2026 —, « Reporté »): told once
@@ -499,8 +511,104 @@ export async function inboxRun(ctx: Ctx) {
   }
   if (toldChanged) await setSetting(ctx.db, 'dueRings', { ...(await getSetting(ctx.db, 'dueRings')), calls: told });
   const dueTold = await dueRun(ctx, now, rule);
+  const old = await oldRun(ctx, now);
   const depot = await depotRun(ctx, now);
-  return { calls, due: dueTold, depot, gone: await pruneInbox(ctx, now) };
+  return { calls, due: dueTold, old, depot, gone: await pruneInbox(ctx, now) };
+}
+
+/** The call slot that has just started (its first 30 minutes), or null: never at midnight (a slot from 00:00 is the whole
+ *  day or the night: no team to wake). */
+function slotStart(now: number, calls: CallSettings): number | null {
+  const sl = slotAt(now, calls);
+  if (!sl.open || now - sl.from > 30 * 60_000) return null;
+  return (calls.slots.find((x) => x.key === sl.key)?.from ?? 0) > 0 ? sl.from : null;
+}
+
+/**
+ * « Plus de 36 h » (the owner, 18 Dec 2026: « our team stuck with the encours; something that makes them never forget and
+ * superviseur will know and get involved »): at the start of each of the shop's call slots, once, the orders that have
+ * been in En cours for more than its hours (Confirmation › Réglages › Appels, 36 at the start). Each agent hears how many
+ * of his to call first; his superviseur gets one line with each of his agents and their number, the owners one for the
+ * whole team (Management › Notifications decides). None: nobody hears anything. An agency's people hear it in their
+ * agency, by its own rule (agencybell.ts › tellAgencyOld).
+ */
+async function oldRun(ctx: Ctx, now: number): Promise<number> {
+  const calls = await getSetting(ctx.db, 'calls');
+  const after = oldAfterMs(calls);
+  const from = slotStart(now, calls);
+  if (!after || from === null) return 0;
+  const rings = await getSetting(ctx.db, 'dueRings');
+  if ((rings.old ?? 0) >= from) return 0;
+  // written first: this slot is told once, even when a line below fails
+  await setSetting(ctx.db, 'dueRings', { ...rings, old: from });
+  // an order nobody has (waiting with a manager « à donner », taken back from its agent) and one whose agent left too: it
+  // is the easiest to forget — his superviseur, or the manager it waits with, hears of it
+  const rows = await ctx.db.query(
+    `SELECT o.id, o.ref, o.agent_id, o.conf_manager_id, o.conf_agency_id, o.next_call_at, o.created_at, p.agency_id, p.name, p.active
+       FROM orders o LEFT JOIN profiles p ON p.id = o.agent_id
+      WHERE o.conf_status = ANY($1) AND NOT o.is_exchange ORDER BY o.id LIMIT 5000`,
+    [EN_COURS],
+  );
+  const at = await enCoursSince(ctx.db, rows.map((r: any) => num(r.id)));
+  interface Held {
+    /** null: nobody has them yet (`box`: the manager they wait with) */
+    agent: number | null;
+    box: number | null;
+    /** null: no agent (said in the reader's language) */
+    name: string | null;
+    active: boolean;
+    agency: number | null;
+    list: { ref: string; since: number }[];
+  }
+  const by = new Map<string, Held>();
+  for (const r of rows as any[]) {
+    const since = at.get(num(r.id)) ?? Date.parse(iso(r.created_at));
+    if (!isOld({ nextCallAt: isoOrNull(r.next_call_at) }, since, now, after)) continue;
+    const agent = numOrNull(r.agent_id);
+    const box = agent === null ? numOrNull(r.conf_manager_id) : null;
+    const agency = numOrNull(agent === null ? r.conf_agency_id : r.agency_id);
+    const key = `${agency ?? ''}:${agent ?? ''}:${box ?? ''}`;
+    const h = by.get(key) ?? { agent, box, name: agent === null ? null : String(r.name ?? '').trim(), active: agent !== null && !!r.active, agency, list: [] };
+    h.list.push({ ref: String(r.ref), since });
+    by.set(key, h);
+  }
+  if (!by.size) return 0;
+  // the oldest first
+  for (const h of by.values()) h.list.sort((a, b) => a.since - b.since);
+  const hours = after / 3_600_000;
+  const mine = (lang: Language, n: number) => say(n === 1 ? 'old1' : 'oldN', lang, { n, h: hours });
+  const team = (lang: Language, n: number) => say(n === 1 ? 'teamOld1' : 'teamOldN', lang, { n, h: hours });
+  const none = (lang: Language) => say('noAgent', lang);
+  const tag = `old-${from}`;
+  const theirs = [...by.values()].filter((h) => h.agency !== null);
+  if (theirs.length)
+    await tellAgencyOld(
+      ctx,
+      theirs.map((h) => ({ agency: h.agency!, agent: h.agent, box: h.box, n: h.list.length, refs: refList(h.list) })),
+      { tag, shop: (await getSetting(ctx.db, 'shop')).name, mine, team, none },
+    ).catch(() => {});
+  const rule = (await notifyRules(ctx.db)).old;
+  if (!rule.on) return 0;
+  const a = around(ctx);
+  const base = { kind: 'callback' as const, url: '#/confirmation/attente', phone: rule.phone };
+  const others = new Map<number, { n: number; who: { name: string | null; n: number }[] }>();
+  let told = 0;
+  for (const h of [...by.values()].filter((x) => x.agency === null)) {
+    const n = h.list.length;
+    const self = h.agent ?? h.box;
+    if (h.active && selfOn(rule, 'agent')) told += (await tell(ctx, [h.agent!], { ...base, tag, text: (lang) => ({ title: mine(lang, n), body: refList(h.list) }) })).length;
+    const to = await othersOf(a, rule, { self: self === null ? [] : [self], selfRole: h.active ? 'agent' : null });
+    if (h.box !== null && rule.who.includes('manager')) to.push(h.box);
+    for (const p of new Set(to)) {
+      const t = others.get(p) ?? { n: 0, who: [] };
+      t.n += n;
+      t.who.push({ name: h.name, n });
+      others.set(p, t);
+    }
+  }
+  for (const [p, t] of others)
+    told += (await tell(ctx, [p], { ...base, tag: `${tag}-team`, text: (lang) => ({ title: team(lang, t.n), body: holdersLine(t.who, none(lang)) }) })).length;
+  return told;
 }
 
 /**
@@ -514,13 +622,12 @@ export async function inboxRun(ctx: Ctx) {
  */
 async function dueRun(ctx: Ctx, now: number, rule: NotifyRule): Promise<number> {
   const calls = await getSetting(ctx.db, 'calls');
-  const sl = slotAt(now, calls);
-  if (!sl.open || now - sl.from > 30 * 60_000) return 0;
-  if ((calls.slots.find((x) => x.key === sl.key)?.from ?? 0) <= 0) return 0;
+  const from = slotStart(now, calls);
+  if (from === null) return 0;
   const rings = await getSetting(ctx.db, 'dueRings');
-  if ((rings.slot ?? 0) >= sl.from) return 0;
+  if ((rings.slot ?? 0) >= from) return 0;
   // written first: this slot is told once, even when a line below fails
-  await setSetting(ctx.db, 'dueRings', { ...rings, slot: sl.from });
+  await setSetting(ctx.db, 'dueRings', { ...rings, slot: from });
   const rows = await ctx.db.query(
     `SELECT o.id, o.ref, o.customer_name, o.agent_id, o.attempts, o.last_call_at, o.created_at, p.agency_id
        FROM orders o JOIN profiles p ON p.id = o.agent_id AND p.active
@@ -539,7 +646,7 @@ async function dueRun(ctx: Ctx, now: number, rule: NotifyRule): Promise<number> 
     to.set(agent, [...(to.get(agent) ?? []), { id: num(r.id), ref: String(r.ref), name: String(r.customer_name ?? '').trim(), tries: num(r.attempts) }]);
   }
   let n = 0;
-  const tag = `due-${sl.from}`;
+  const tag = `due-${from}`;
   for (const [agent, list] of theirs) {
     const one = list.length === 1 ? list[0] : null;
     await tellAgencyDue(ctx, agent, list, tag, one ? [one.ref, one.name].filter(Boolean).join(' · ') : refList(list)).catch(() => {});

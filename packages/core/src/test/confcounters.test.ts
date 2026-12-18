@@ -35,6 +35,8 @@ test('the rules: Nouvelles by its first-call clock, En cours by what comes next'
   assert.equal(ec('no_answer', due('now', { t: now + 60 * MIN, m: 'slot' })), 'now');
   assert.equal(ec('no_answer', due('missed', { t: now - 60 * MIN, m: 'slot' })), 'now');
   assert.equal(ec('busy', undefined), 'now');
+  // there for more than 36 h: that counter, whatever its clock says
+  assert.equal(bucketOf('attente', { confStatus: 'no_answer' }, due('later', { t: now + 60 * MIN, m: 'start' }), now, true), 'old');
 });
 
 /** The same moment for every call of one test (an order's clock can pass its deadline between two calls). */
@@ -45,8 +47,9 @@ for (const who of ['conf', 'admin'] as const) {
     const ctx = await at(EMAILS[who], Date.now());
     for (const sub of ['nouvelles', 'attente'] as const) {
       const all: any = await call('confirmation.list', ctx, { sub, pageSize: 5 });
-      const keys = sub === 'nouvelles' ? ['late', 'soon', 'ontime'] : ['now', 'later', 'postponed'];
-      assert.deepEqual(Object.keys(all.buckets).sort(), [...keys].sort(), `${sub}: its three counters`);
+      // (« Plus de 36 h » first, 18 Dec 2026)
+      const keys = sub === 'nouvelles' ? ['late', 'soon', 'ontime'] : ['old', 'now', 'later', 'postponed'];
+      assert.deepEqual(Object.keys(all.buckets).sort(), [...keys].sort(), `${sub}: its counters`);
       const sum = keys.reduce((t, k) => t + all.buckets[k], 0);
       assert.equal(sum, all.total, `${sub}: the counters add up to the list (not only the page)`);
       assert.equal(typeof all.tries, 'number');
@@ -58,6 +61,7 @@ for (const who of ['conf', 'admin'] as const) {
         assert.deepEqual(one.buckets, all.buckets);
         if (k === 'postponed') for (const r of one.rows) assert.equal(r.confStatus, 'postponed');
         if (k === 'late') for (const r of one.rows) assert.ok(r.deadline && r.deadline.t < ctx.now(), 'late: its chrono is past');
+        if (k === 'old') for (const r of one.rows) assert.ok(r.old && ctx.now() - r.since > 36 * 3_600_000, 'there for more than 36 h');
       }
     }
     // Confirmées and the rest: no counters from the list (Confirmées counts the dépôt's stages)

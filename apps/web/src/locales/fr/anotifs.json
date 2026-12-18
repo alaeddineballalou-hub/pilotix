@@ -8,6 +8,7 @@
     "delegatedConfirmation": "Nouvelle commande pour l’agence",
     "order": "Commande donnée à un agent",
     "due": "C’est l’heure d’appeler",
+    "old": "Commandes qui traînent",
     "delivered": "Livrée",
     "returned": "En retour",
     "cancelled": "Annulée",
@@ -25,6 +26,7 @@
     "delegatedConfirmation": "Un vendeur confie une commande à l’agence, avant qu’elle soit donnée à un agent.",
     "order": "Une commande est donnée à un agent : il doit l’appeler.",
     "due": "Le chrono d’une commande devient vert : c’est l’heure de la tentative suivante (Occupé, Pas de réponse) ou du rappel prévu (À rappeler, Reportée).",
+    "old": "Des commandes d’un vendeur restent trop longtemps dans En cours (36 h au départ). Une fois au début de chaque créneau d’appel, seulement s’il y en a.",
     "delivered": "Une commande que l’agent a confirmée est livrée.",
     "returned": "Le client a refusé : le colis revient.",
     "cancelled": "Une commande confirmée est annulée.",
@@ -102,6 +104,11 @@
       "agent_manager": "Une ligne quand un agent de leur équipe doit appeler",
       "admin": "Une ligne quand un agent doit appeler"
     },
+    "old": {
+      "confirmation": "Combien de ses commandes appeler d’abord",
+      "agent_manager": "Une ligne avec chaque agent de leur équipe et son nombre",
+      "admin": "Une ligne avec chaque agent et son nombre"
+    },
     "delivered": {
       "confirmation": "Celui qui l’a confirmée"
     },
@@ -153,6 +160,10 @@
     "due": {
       "t": "C’est l’heure d’appeler",
       "b": "PX1370 · Amina B."
+    },
+    "old": {
+      "t": "🔴 5 commandes attendent depuis plus de 36 h : appelez-les d’abord",
+      "b": "PX1234, PX1235, PX1236, PX1237 +1"
     },
     "delivered": {
       "t": "Commande livrée",
@@ -211,6 +222,10 @@
     "due": {
       "t": "Commandes à appeler maintenant dans votre équipe",
       "b": "Samira · 5 : PX1370, PX1371, PX1372, PX1373 +1"
+    },
+    "old": {
+      "t": "🔴 29 commandes attendent depuis plus de 36 h dans votre équipe",
+      "b": "Samira 25 · Rania 4"
     },
     "follow": {
       "t": "Colis affectés à votre équipe de suivi",

@@ -1,11 +1,13 @@
 import { Db, num } from '../db';
-import { CONF_TODO, SHOP_PAGES_LIMITS, slotAt, type AgencyTask } from '@pilotix/shared';
+import { type Language as Lang, CONF_TODO, SHOP_PAGES_LIMITS, slotAt, type AgencyTask } from '@pilotix/shared';
 import { z } from 'zod';
 import { listRecord } from '../zodkit';
 import { bad, Ctx, forbidden, proc } from '../rpc';
 import { getSetting, setSetting } from '../settings';
 import { ringBell, type BellKind } from './bell';
 import { pushOnly } from './push';
+import { holdersLine } from './encours';
+import { bossOf } from './teamtree';
 
 const TITLES = {
   invitation: { en: 'New seller invitation', fr: 'Nouvelle invitation vendeur', ar: 'دعوة جديدة من بائع' },
@@ -32,6 +34,10 @@ const TITLES = {
   // the chrono of an order turns green (inbox.ts › dueRun): its agent, then his team leaders when the agency ticked them
   due: { en: 'Time to call', fr: 'C’est l’heure d’appeler', ar: 'حان وقت الاتصال' },
   teamDue: { en: 'Orders to call now in your team', fr: 'Commandes à appeler maintenant dans votre équipe', ar: 'طلبات يجب الاتصال بها الآن في فريقك' },
+  // orders in En cours for more than the seller's hours (inbox.ts › oldRun, the owner, 18 Dec 2026): the agent, then his
+  // chef d'équipe (the words with the number of hours come with the call: `title`)
+  old: { en: 'Orders waiting too long: call them first', fr: 'Commandes qui traînent : appelez-les d’abord', ar: 'طلبات متأخرة جدًا: اتصل بها أولًا' },
+  teamOld: { en: 'Orders waiting too long in your team', fr: 'Commandes qui traînent dans votre équipe', ar: 'طلبات متأخرة جدًا في فريقك' },
 };
 
 const ROLES = ['admin', 'agent_manager', 'confirmation', 'suivi', 'sav'] as const;
@@ -60,7 +66,7 @@ const cleanRoles = (group: Group, roles: readonly string[]) => ALLOWED[group].fi
  * older « Suivi des commandes » group is now four: livrée, en retour, annulée, alerte.
  */
 export const AGENCY_KINDS = [
-  'delegatedConfirmation', 'order', 'due', 'delivered', 'returned', 'cancelled', 'alert',
+  'delegatedConfirmation', 'order', 'due', 'old', 'delivered', 'returned', 'cancelled', 'alert',
   'delegatedFollow', 'follow', 'delegatedSav', 'sav', 'seller', 'payment', 'team', 'access',
 ] as const;
 export type AgencyKind = (typeof AGENCY_KINDS)[number];
@@ -77,7 +83,7 @@ export interface AgencyRule {
 }
 /** the older page's group of each kind (null: a new kind) */
 const GROUP_OF: Record<AgencyKind, Group | null> = {
-  delegatedConfirmation: 'delegatedConfirmation', order: 'order', due: null, delivered: 'orderUpdates', returned: 'orderUpdates',
+  delegatedConfirmation: 'delegatedConfirmation', order: 'order', due: null, old: null, delivered: 'orderUpdates', returned: 'orderUpdates',
   cancelled: 'orderUpdates', alert: 'orderUpdates', delegatedFollow: 'delegatedFollow', follow: 'follow', delegatedSav: 'delegatedSav',
   sav: 'sav', seller: 'seller', payment: 'payment', team: 'team', access: 'access',
 };
@@ -85,12 +91,15 @@ const GROUP_OF: Record<AgencyKind, Group | null> = {
 export const AGENCY_CAN: Record<AgencyKind, readonly AgencyRole[]> = {
   ...(Object.fromEntries(AGENCY_KINDS.map((k) => [k, GROUP_OF[k] ? ALLOWED[GROUP_OF[k]!] : []])) as Record<AgencyKind, readonly AgencyRole[]>),
   due: ['confirmation', 'agent_manager', 'admin'],
+  old: ['confirmation', 'agent_manager', 'admin'],
   alert: ['suivi'],
 };
 /** Pilotix's choice for each kind: its group's, and the time to call goes to the order's agent */
 const DEFAULT_ROLES: Record<AgencyKind, readonly AgencyRole[]> = {
   ...(Object.fromEntries(AGENCY_KINDS.map((k) => [k, GROUP_OF[k] ? DEFAULTS[GROUP_OF[k]!] : []])) as Record<AgencyKind, readonly AgencyRole[]>),
   due: ['confirmation'],
+  // « superviseur will know and get involved » (the owner, 18 Dec 2026): the agent, his chef d'équipe and the agency's chief
+  old: ['confirmation', 'agent_manager', 'admin'],
   alert: ['suivi'],
 };
 /** the phones ring at any hour, as before this page (each kind can say « pendant le travail » or « jamais ») */
@@ -99,7 +108,7 @@ export const AGENCY_DEFAULT_RULES = Object.fromEntries(
 ) as Record<AgencyKind, AgencyRule>;
 /** the service a kind needs from a seller (not shown, not saved, before a seller gives it) */
 const SERVICE_OF: Partial<Record<AgencyKind, AgencyTask>> = {
-  delegatedConfirmation: 'confirmation', order: 'confirmation', due: 'confirmation', alert: 'suivi',
+  delegatedConfirmation: 'confirmation', order: 'confirmation', due: 'confirmation', old: 'confirmation', alert: 'suivi',
   delegatedFollow: 'suivi', follow: 'suivi', delegatedSav: 'sav', sav: 'sav',
 };
 /** each notification's kind */
@@ -108,7 +117,7 @@ const KIND_OF: Record<keyof typeof TITLES, AgencyKind> = {
   order: 'order', teamOrder: 'order', follow: 'follow', teamFollow: 'follow', savAssigned: 'sav', team: 'team', access: 'access',
   paid: 'payment', received: 'payment', delegatedConfirmation: 'delegatedConfirmation', delegatedFollow: 'delegatedFollow',
   delegatedSav: 'delegatedSav', delivered: 'delivered', returned: 'returned', cancelled: 'cancelled', parcelAlert: 'alert',
-  due: 'due', teamDue: 'due',
+  due: 'due', teamDue: 'due', old: 'old', teamOld: 'old',
 };
 
 const kindRoles = (kind: AgencyKind, roles: readonly unknown[]) => AGENCY_CAN[kind].filter((role) => roles.includes(role));
@@ -300,12 +309,14 @@ export const agencyBellProcs = {
  */
 export async function tellAgency(ctx: Ctx, agencyId: number, event: keyof typeof TITLES, url: string, options: {
   people?: readonly number[];
-  body?: string;
+  body?: string | ((lang: Lang) => string);
   count?: number;
   except?: number;
   roles?: readonly AgencyRole[];
   /** replaces the person's unread line with the same tag (the time to call: one line per slot) */
   tag?: string;
+  /** the line's own title, in the person's language (default: the event's) */
+  title?: (lang: Lang) => string;
 }): Promise<void> {
   try {
     const local = ctx.shop?.id === agencyId && ctx.shop.kind === 'agency';
@@ -328,7 +339,7 @@ export async function tellAgency(ctx: Ctx, agencyId: number, event: keyof typeof
         AND ($2::bigint[] IS NULL OR id = ANY($2))`,
       [roles, options.people ?? null, named, eligible],
     );
-    const bell: BellKind = event === 'due' || event === 'teamDue' ? 'callback'
+    const bell: BellKind = event === 'due' || event === 'teamDue' || event === 'old' || event === 'teamOld' ? 'callback'
       : event === 'follow' || event === 'parcelAlert' ? 'alert'
       : event === 'order' || event === 'delivered' || event === 'returned' || event === 'cancelled' ? event : 'info';
     const destination = {
@@ -339,7 +350,7 @@ export async function tellAgency(ctx: Ctx, agencyId: number, event: keyof typeof
     const rung = await ringBell(
       destination,
       rows.map((p) => num(p.id)).filter((id) => id !== options.except),
-      (lang) => ({ kind: bell, title: TITLES[event][lang], body: options.body ?? '', url, important: event === 'due' || undefined }),
+      (lang) => ({ kind: bell, title: options.title?.(lang) ?? TITLES[event][lang], body: typeof options.body === 'function' ? options.body(lang) : options.body ?? '', url, important: event === 'due' || event === 'old' || event === 'teamOld' || undefined }),
       { count: options.count, tag: options.tag },
     );
     const ring = rule.phone === 'always' || (rule.phone === 'work' && slotAt(ctx.now(), await getSetting(ctx.db, 'calls')).open);
@@ -450,6 +461,58 @@ export async function tellAgencyDue(ctx: Ctx, profile: number, orders: readonly 
     body: [who, orders.length > 1 ? `${orders.length} : ${body}` : body].filter(Boolean).join(' · '),
     tag: `${tag}-team-${person}`,
   });
+}
+
+/**
+ * « Plus de 36 h » for an agency's people (inbox.ts › oldRun, the seller's run at the start of each of his call slots):
+ * the orders it confirms that wait in En cours for more than the seller's hours. Each agent his own number; his chef
+ * d'équipe (the agency's own tree: teamtree.ts, whatever the seller) one line with each of his agents and their number,
+ * the ones waiting in his box for an agent too; the agency's chief one line for all. Who hears it and how is the
+ * agency's choice (Réglages › Notifications).
+ */
+export async function tellAgencyOld(
+  ctx: Ctx,
+  list: readonly { agency: number; /** their accounts in the seller's store; null: nobody has them yet */ agent: number | null; box: number | null; n: number; refs: string }[],
+  o: { tag: string; shop: string; mine: (lang: Lang, n: number) => string; team: (lang: Lang, n: number) => string; none: (lang: Lang) => string },
+) {
+  if (!ctx.t || !ctx.shop || (ctx.shop.kind ?? 'store') !== 'store' || !list.length) return;
+  const accounts = [...new Set(list.flatMap((x) => [x.agent, x.box]).filter((x): x is number => x !== null))];
+  const A = new Map(
+    (await ctx.db.query('SELECT id, agency_id, agency_profile_id, name, active FROM profiles WHERE id = ANY($1)', [accounts])).map((r: any) => [
+      num(r.id),
+      { agency: num(r.agency_id), person: r.agency_profile_id == null ? null : num(r.agency_profile_id), name: String(r.name ?? '').trim(), active: !!r.active },
+    ]),
+  );
+  const agencies = await ctx.db.query(
+    `SELECT l.agency_id, s.schema_name FROM platform.agency_links l JOIN platform.shops s ON s.id = l.agency_id
+      WHERE l.agency_id = ANY($1) AND l.store_id = $2 AND l.status = 'active' AND l.tasks ? 'confirmation'`,
+    [[...new Set(list.map((x) => x.agency))], ctx.shop.id],
+  );
+  const url = '#/confirmation/attente';
+  type Who = { name: string | null; n: number };
+  const body = (who: readonly Who[]) => (lang: Lang) => [o.shop, holdersLine(who, o.none(lang))].filter(Boolean).join(' · ');
+  const total = (who: readonly Who[]) => who.reduce((s, w) => s + w.n, 0);
+  for (const l of agencies) {
+    const agencyId = num(l.agency_id);
+    const teams = await getSetting(ctx.t.shop(String(l.schema_name)), 'teams');
+    const all: Who[] = [];
+    const byBoss = new Map<number, Who[]>();
+    for (const x of list.filter((y) => y.agency === agencyId)) {
+      const agent = x.agent !== null ? A.get(x.agent) : undefined;
+      const person = agent?.agency === agencyId ? agent.person : null;
+      if (person !== null && agent!.active)
+        await tellAgency(ctx, agencyId, 'old', url, { people: [person], roles: ['confirmation'], count: x.n, body: [o.shop, x.refs].filter(Boolean).join(' · '), tag: o.tag, title: (lang) => o.mine(lang, x.n) });
+      const w: Who = { name: agent?.name || null, n: x.n };
+      all.push(w);
+      // his chef d'équipe; nobody has them yet: the chef they wait with
+      const boss = person !== null ? bossOf(teams, person) : x.agent === null && x.box !== null ? A.get(x.box)?.person ?? null : null;
+      if (boss) byBoss.set(Number(boss), [...(byBoss.get(Number(boss)) ?? []), w]);
+    }
+    // (the same tag: a chief who is also a chef d'équipe keeps one line, his whole agency's)
+    for (const [boss, who] of byBoss)
+      await tellAgency(ctx, agencyId, 'teamOld', url, { people: [boss], roles: ['agent_manager'], count: total(who), body: body(who), tag: `${o.tag}-team`, title: (lang) => o.team(lang, total(who)) });
+    if (all.length) await tellAgency(ctx, agencyId, 'teamOld', url, { roles: ['admin'], count: total(all), body: body(all), tag: `${o.tag}-team`, title: (lang) => o.team(lang, total(all)) });
+  }
 }
 
 const DELEGATED = {

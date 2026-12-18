@@ -120,9 +120,9 @@ function Arrow({ v, unit, goodDown }: { v: number | null; unit: 'n' | 'pts' | 'm
   );
 }
 
-function Tile({ label, help, value, gl, d, main, warn }: { label: string; help?: string; value: string; gl?: string; d?: ReactNode; main?: boolean; warn?: boolean }) {
+function Tile({ label, help, value, gl, d, main, warn, hot }: { label: string; help?: string; value: string; gl?: string; d?: ReactNode; main?: boolean; warn?: boolean; /** red: to act on now */ hot?: boolean }) {
   return (
-    <div className={`px-sx-tile${main ? ' main' : ''}${warn ? ' warn' : ''}`}>
+    <div className={`px-sx-tile${main ? ' main' : ''}${warn ? ' warn' : ''}${hot ? ' hot' : ''}`}>
       <div className="lb">
         {label}
         {help && <Help text={help} label={label} />}
@@ -387,7 +387,162 @@ function NvTeams({ D, onTeam, sellers, tools }: { D: Nv; onTeam?: (k: string | n
   );
 }
 
-// ---------------------------------------------------------------- En cours: today only, live, no filters
+// ---------------------------------------------------------------- En cours: the « Taux de conversion », then today, live
+/**
+ * En cours › « Taux de conversion » (the owner, 18 Dec 2026: « taux de conversion of how much we save from en cours / how
+ * many orders entered the en cours »): of the orders that entered En cours in the days picked (the last 7 at first), the
+ * share the team confirmed. What it cannot say yet (still waiting) and what it lost next to it, then the same for each
+ * agent — or each team, each agency; a team opens its own, like the numbers under it.
+ */
+const useSv = (open: boolean, team: string | null, kf: Pick<Kf, 'per' | 'from' | 'to'>) =>
+  useRpc('confirmation.enCoursSaved', { ...(team ? { team } : {}), per: kf.per, ...(kf.per === 'custom' ? { from: kf.from, to: kf.to } : {}) }, { refetchInterval: 60_000, enabled: open });
+type Sv = NonNullable<ReturnType<typeof useSv>['data']>;
+type SvS = Sv['now'];
+const svRate = (s: SvS) => pOf(s.saved, s.entered);
+/** a line with fewer orders than this is not judged */
+const SV_FEW = 10;
+
+function SavedBlock({ team, onTeam }: { team: string | null; onTeam: (k: string | null) => void }) {
+  const { t } = useTranslation();
+  const [kf, setKf] = useState<Kf>(() => ({ ...loadKf(), per: '7' }));
+  const q = useSv(true, team, kf);
+  const D = q.data;
+  return (
+    <div className="px-sx px-sv" data-g="conf-saved">
+      <div className="px-sx-sec first row">
+        <span>{t('confirmation.sv.sec')}</span>
+        <div className="px-sx-fb">
+          <DateRange custom kf={kf} onChange={(p: Pick<Kf, 'per' | 'from' | 'to'>) => setKf((v) => ({ ...v, ...p }))} />
+        </div>
+      </div>
+      {q.error ? <ErrorBox error={q.error} onRetry={() => q.refetch()} /> : !D ? <Loading /> : <SavedBody D={D} onTeam={onTeam} />}
+    </div>
+  );
+}
+
+function SavedBody({ D, onTeam }: { D: Sv; onTeam: (k: string | null) => void }) {
+  const { t } = useTranslation();
+  const [by, setBy] = useState<'people' | 'seller'>('people');
+  const T = D.now;
+  const P = D.prev;
+  const rate = svRate(T);
+  const share = (x: number) => pctTxt(pOf(x, T.entered));
+  return (
+    <>
+      <div className="px-sv-t">
+        <Tile main label={t('confirmation.sv.rate')} help={t('confirmation.sv.hRate')} value={pctTxt(rate)} gl={t('confirmation.sv.rateSub', { saved: n(T.saved), n: n(T.entered) })} d={<Arrow v={dOf(rate, svRate(P))} unit="pts" />} />
+        <Tile label={t('confirmation.sv.entered')} help={t('confirmation.sv.hEntered')} value={n(T.entered)} gl={t('confirmation.sv.enteredSub')} d={<Arrow v={T.entered - P.entered} unit="n" />} />
+        <Tile label={t('confirmation.sv.saved')} help={t('confirmation.sv.hSaved')} value={n(T.saved)} gl={da(T.value)} d={<Arrow v={T.saved - P.saved} unit="n" />} />
+        <Tile label={t('confirmation.sv.lost')} help={t('confirmation.sv.hLost')} value={n(T.lost)} gl={share(T.lost)} d={<Arrow v={T.lost - P.lost} unit="n" />} />
+        <Tile label={t('confirmation.sv.pending')} help={t('confirmation.sv.hPending')} value={n(T.pending)} gl={share(T.pending)} />
+      </div>
+      {T.entered > 0 ? <SavedBar s={T} /> : <p className="px-sx-empty">{t('confirmation.sv.empty')}</p>}
+      {D.director ? (
+        <SavedTable rows={D.teams ?? []} total={T} kind="team" onTeam={onTeam} />
+      ) : D.sellers ? (
+        <SavedTable rows={by === 'seller' ? D.sellers : D.agents} total={T} kind={by === 'seller' ? 'seller' : 'agent'} tools={<BySeller value={by} onChange={setBy} />} />
+      ) : (
+        <SavedTable rows={D.agents} total={T} kind="agent" />
+      )}
+    </>
+  );
+}
+
+/** What became of them: saved, lost, still waiting. */
+function SavedBar({ s }: { s: SvS }) {
+  const { t } = useTranslation();
+  const parts = [
+    ['saved', s.saved, 'c'],
+    ['lost', s.lost, 'l'],
+    ['pending', s.pending, 'n'],
+  ] as const;
+  return (
+    <div className="px-sx-bar px-sv-bar">
+      <div className="px-sx-track">
+        {parts.map(([k, v, c]) => (v > 0 ? <div key={k} className={c} style={{ width: `${(v * 100) / s.entered}%` }} /> : null))}
+      </div>
+      <div className="px-sx-lgd">
+        {parts.map(([k, v, c]) => (
+          <span key={k}>
+            <i className={c} />
+            {t(`confirmation.sv.${k}`)} <span className="ltr">{pctTxt(pOf(v, s.entered))}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** One line per agent, per team (the store's owner; an agency is one line) or per seller (an agency's « Tous les
+ *  vendeurs »); the last line adds them up. Red: less than half of everybody's rate, on enough orders. */
+function SavedTable({ rows, total, kind, tools, onTeam }: { rows: Sv['agents']; total: SvS; kind: 'agent' | 'team' | 'seller'; tools?: ReactNode; onTeam?: (k: string | null) => void }) {
+  const { t } = useTranslation();
+  const cols = ['cEntered', 'cSaved', 'cRate', 'cLost', 'cPending', 'cValue'] as const;
+  const head = (k: (typeof cols)[number]) => t(`confirmation.sv.${k}`);
+  const all = svRate(total);
+  const cells = (r: SvS, judge: boolean) => {
+    const p = svRate(r);
+    const low = judge && p !== null && all !== null && p < all / 2;
+    return [
+      <td key="e" className="num ltr" data-l={head('cEntered')}>{n(r.entered)}</td>,
+      <td key="s" className="num ltr" data-l={head('cSaved')}>{n(r.saved)}</td>,
+      <td key="r" className={`num ltr px-sv-r${low ? ' bad' : ''}`} data-l={head('cRate')}>{pctTxt(p)}</td>,
+      <td key="l" className="num ltr" data-l={head('cLost')}>{n(r.lost)}</td>,
+      <td key="p" className="num ltr" data-l={head('cPending')}>{n(r.pending)}</td>,
+      <td key="v" className="num ltr" data-l={head('cValue')}>{da(r.value)}</td>,
+    ];
+  };
+  const first = t(kind === 'seller' ? 'confirmation.nv.cSeller' : kind === 'team' ? 'confirmation.nv.cTeam' : 'confirmation.nv.cAgent');
+  if (!rows.length) return null;
+  return (
+    <>
+      <div className={`px-sx-sec${tools ? ' row' : ''}`}>
+        <span>{t(`confirmation.sv.by.${kind}`)}</span>
+        {tools}
+      </div>
+      <div className="tbl-wrap">
+        <table className="tbl px-ov-tbl px-sx-tbl">
+          <thead>
+            <tr>
+              <th>{first}</th>
+              {cols.map((k) => (
+                <th key={k} className="num">{head(k)}</th>
+              ))}
+              {kind !== 'agent' && <th aria-hidden="true" />}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const go = kind === 'seller' ? r.id !== undefined : r.kind === 'team';
+              const few = r.entered < SV_FEW;
+              return (
+                <tr key={r.key} className={[go ? 'go' : '', few ? 'few' : ''].filter(Boolean).join(' ') || undefined} title={few ? t('confirmation.sv.few', { n: SV_FEW }) : undefined} onClick={go ? () => (kind === 'seller' ? setSeller(r.id!) : onTeam?.(r.key)) : undefined}>
+                  <td data-l={first}>
+                    {r.kind === 'none' ? t('confirmation.cfs.noTeam') : r.name} {r.kind === 'agency' && <span className="badge t-warn">{t('confirmation.nv.agency')}</span>}
+                  </td>
+                  {cells(r, !few && r.kind !== 'none')}
+                  {kind !== 'agent' && (
+                    <td className="go" aria-hidden="true">
+                      {go ? '›' : ''}
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+            {rows.length > 1 && (
+              <tr className="tot">
+                <td data-l={first}>{t(kind === 'seller' ? 'confirmation.nv.allSellers' : kind === 'team' ? 'confirmation.nv.allTeams' : 'confirmation.nv.teamRow')}</td>
+                {cells(total, false)}
+                {kind !== 'agent' && <td aria-hidden="true" />}
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 /**
  * En cours › Statistiques, drawn as the owner's sketches (27 Nov 2026, « Agent manager view — En cours » and « Teams
  * director view — En cours » PDFs): today only, live, no filters. The job of En cours is to reach the client, not to
@@ -414,6 +569,7 @@ function EnCoursStats({ open, setOpen }: { open: boolean; setOpen: (o: boolean) 
           <path d={open ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'} />
         </svg>
       </button>
+      {open && <SavedBlock team={team} onTeam={setTeam} />}
       {open && (q.error ? <ErrorBox error={q.error} onRetry={() => q.refetch()} /> : !D ? <Loading /> : <EcBody D={D} onTeam={setTeam} />)}
     </section>
   );
@@ -457,7 +613,9 @@ function EcBody({ D, onTeam }: { D: Ec; onTeam: (k: string | null) => void }) {
       <div className="px-sx-sec">{t(dir ? 'confirmation.ecs.endedAll' : 'confirmation.ecs.ended', { count: closed })}</div>
       <EcBar s={T} />
       <div className="px-sx-sec">{t(dir ? 'confirmation.nv.nowAll' : 'confirmation.nv.now')}</div>
-      <div className={wide ? 'px-sx-t4' : 'px-sx-t3'}>
+      <div className={D.oldHours ? 'px-sx-t6' : wide ? 'px-sx-t4' : 'px-sx-t3'}>
+        {/* there for more than the shop's hours (the owner, 18 Dec 2026): red, first; 0 hours: turned off */}
+        {D.oldHours > 0 && <Tile hot={D.live.old > 0} label={t('confirmation.ecs.old', { h: D.oldHours })} help={t('confirmation.ecs.hOld', { h: D.oldHours })} value={n(D.live.old)} gl={D.live.old > 0 ? t('confirmation.ecs.worth', { v: da(D.live.oldValue) }) : t('confirmation.ecs.oldNone')} />}
         <Tile label={t('confirmation.ecs.inProgress')} help={t('confirmation.ecs.hInProgress')} value={n(D.live.inProgress)} gl={t('confirmation.ecs.worth', { v: da(D.live.value) })} />
         {wide && <Tile label={t('confirmation.nv.perAgent')} help={t('confirmation.ecs.hPerAgent')} value={per === null ? '—' : n(per)} gl={t('confirmation.nv.agents', { count: D.perAgent?.agents ?? 0 })} />}
         <Tile warn={D.live.late > 0} label={t('confirmation.ecs.late')} help={t('confirmation.ecs.hLate')} value={n(D.live.late)} />
@@ -512,15 +670,16 @@ function EcBar({ s }: { s: EcS }) {
 function EcAgents({ D, tools }: { D: Ec; tools?: ReactNode }) {
   const { t } = useTranslation();
   // « En cours » first: each agent's orders in En cours right now (the owner, 4 Dec 2026)
-  const cols = ['cInProgress', 'cCalls', 'cOnTime', 'cLate', 'cReached', 'cTries'] as const;
-  const head = (k: (typeof cols)[number]) => t(`confirmation.ecs.${k}`);
-  const cells = (a: EcS & { late: number; inProgress: number }, judge: boolean, lateRed: boolean) => {
+  const cols = ['cInProgress', ...(D.oldHours ? (['cOld'] as const) : []), 'cCalls', 'cOnTime', 'cLate', 'cReached', 'cTries'] as const;
+  const head = (k: (typeof cols)[number]) => t(`confirmation.ecs.${k}`, { h: D.oldHours });
+  const cells = (a: EcS & { late: number; inProgress: number; old: number }, judge: boolean, lateRed: boolean) => {
     const ot = pOf(a.onTime, a.calls);
     const re = pOf(ecReached(a), ecReached(a) + a.never);
     const tr = ecTries(a);
     const bad = (b: boolean) => (b ? ' bad' : '');
     return [
       <td key="i" className="num ltr" data-l={head('cInProgress')}>{n(a.inProgress)}</td>,
+      ...(D.oldHours ? [<td key="d" className={`num ltr${bad(lateRed && a.old > 0)}`} data-l={head('cOld')}>{n(a.old)}</td>] : []),
       <td key="c" className="num ltr" data-l={head('cCalls')}>{n(a.calls)}</td>,
       <td key="o" className={`num ltr${bad(judge && ot !== null && ot < 75)}`} data-l={head('cOnTime')}>{pctTxt(ot)}</td>,
       <td key="l" className={`num ltr${bad(lateRed && a.late > 0)}`} data-l={head('cLate')}>{n(a.late)}</td>,
@@ -563,7 +722,7 @@ function EcAgents({ D, tools }: { D: Ec; tools?: ReactNode }) {
             {D.agents.length > 1 && (
               <tr className="tot">
                 <td data-l={t('confirmation.nv.cAgent')}>{t('confirmation.nv.teamRow')}</td>
-                {cells({ ...D.agentsTotal, late: D.agents.reduce((s, a) => s + a.late, 0), inProgress: D.agents.reduce((s, a) => s + a.inProgress, 0) }, false, false)}
+                {cells({ ...D.agentsTotal, late: D.agents.reduce((s, a) => s + a.late, 0), inProgress: D.agents.reduce((s, a) => s + a.inProgress, 0), old: D.agents.reduce((s, a) => s + a.old, 0) }, false, false)}
               </tr>
             )}
           </tbody>
@@ -580,8 +739,8 @@ function EcTeams({ D, onTeam, sellers, tools }: { D: Ec; onTeam?: (k: string | n
   const rows = (sellers ? D.sellers : D.teams) ?? [];
   const total = sellers ? D.allSellers : D.allTeams;
   const avg = D.perAgent && D.perAgent.agents > 0 ? D.perAgent.orders / D.perAgent.agents : null;
-  const cols = ['cAgents', 'cInProgress', 'cPerAgent', 'cOnTime', 'cLate', 'cReached', 'cTriesShort'] as const;
-  const head = (k: (typeof cols)[number]) => t(k === 'cAgents' || k === 'cPerAgent' ? `confirmation.nv.${k}` : `confirmation.ecs.${k}`);
+  const cols = ['cAgents', 'cInProgress', ...(D.oldHours ? (['cOld'] as const) : []), 'cPerAgent', 'cOnTime', 'cLate', 'cReached', 'cTriesShort'] as const;
+  const head = (k: (typeof cols)[number]) => t(k === 'cAgents' || k === 'cPerAgent' ? `confirmation.nv.${k}` : `confirmation.ecs.${k}`, { h: D.oldHours });
   type Row = NonNullable<Ec['allTeams']>;
   const cells = (r: Row, judge: boolean, per: number | null) => {
     const ot = pOf(r.onTime, r.calls);
@@ -594,6 +753,7 @@ function EcTeams({ D, onTeam, sellers, tools }: { D: Ec; onTeam?: (k: string | n
         {r.agents === null ? <span className="muted">{t('confirmation.nv.private')}</span> : <span className="ltr">{n(r.agents)}</span>}
       </td>,
       <td key="i" className="num ltr" data-l={head('cInProgress')}>{n(r.inProgress)}</td>,
+      ...(D.oldHours ? [<td key="d" className={`num ltr${bad(r.old > 0)}`} data-l={head('cOld')}>{n(r.old)}</td>] : []),
       <td key="p" className={`num ltr${lo}`} data-l={head('cPerAgent')}>{per === null ? '—' : n(per)}</td>,
       <td key="o" className={`num ltr${bad(ot !== null && ot < 75)}`} data-l={head('cOnTime')}>{pctTxt(ot)}</td>,
       <td key="l" className={`num ltr${bad(r.late > 0)}`} data-l={head('cLate')}>{n(r.late)}</td>,

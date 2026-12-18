@@ -341,6 +341,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `confirmation.delivery` | ✓ | ✓ |  |  |  |  |  |  |  | `tab:dashboard/confirmation` |
 | `confirmation.deskOptions` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.enCours` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | depends on the call |
+| `confirmation.enCoursSaved` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | depends on the call |
 | `confirmation.firstCall` | ✓ | ✓ |  |  |  |  |  |  |  | `tab:dashboard/confirmation` |
 | `confirmation.gridFee` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.hold` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
@@ -352,6 +353,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `confirmation.mine` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.noAnswerSweep` |  |  |  |  |  |  |  |  |  | — |
 | `confirmation.nouvelles` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | depends on the call |
+| `confirmation.old` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.overview` | ✓ | ✓ |  |  |  |  |  |  |  | `tab:dashboard/confirmation` |
 | `confirmation.period` | ✓ | ✓ |  |  |  |  |  |  |  | `tab:dashboard/confirmation` |
 | `confirmation.photoShare` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `act:conf.photos` |

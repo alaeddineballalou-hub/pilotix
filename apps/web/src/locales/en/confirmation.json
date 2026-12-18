@@ -47,7 +47,7 @@
   },
   "help": {
     "nouvelles": "Orders nobody has called yet, newest at the top (last in, first called). Click a row (or ›) to see the details, “Call” to handle it.",
-    "attente": "Orders already called but not confirmed yet: to check, no answer, busy, call back, postponed.",
+    "attente": "Orders already called but not confirmed yet: to check, no answer, busy, call back, postponed. The oldest are red and first, then the missed calls.",
     "confirmees": "Confirmed orders (and confirmed without stock), newest first, with where their delivery stands.",
     "terminees": "Orders closed without confirmation: duplicates, wrong numbers and fake orders. They leave the call queue as soon as the agent picks this status.",
     "livrees": "Your confirmed orders that reached the customer. Admins and managers see the whole team’s."
@@ -236,6 +236,8 @@
     "missed_other": "{{count}} missed attempts",
     "nightTxt_one": "{{count}} night order to call from {{h}}h, newest first",
     "nightTxt_other": "{{count}} night orders to call from {{h}}h, newest first",
+    "old_one": "{{count}} order for more than {{h}} h",
+    "old_other": "{{count}} orders for more than {{h}} h",
     "next": "Next: {{ref}}"
   },
   "stats": {
@@ -951,7 +953,7 @@
       "s_other": "{{count}} statuses"
     },
     "notifs": {
-      "d": "New order, call-back, no longer yours, cancelled: who gets them, and when the phone rings",
+      "d": "New order, call-back, orders waiting too long, no longer yours, cancelled: who gets them, and when the phone rings",
       "s": "{{on}} of {{all}} on"
     },
     "rec": {
@@ -990,7 +992,10 @@
     "late": "Late",
     "soon": "Call soon",
     "ontime": "On time",
+    "old": "Over {{h}} h",
     "now": "Call back",
+    "missed_one": "{{count}} missed",
+    "missed_other": "{{count}} missed",
     "later": "Later",
     "postponed": "Postponed"
   },
@@ -1185,7 +1190,57 @@
     "cTries": "Tries to reach",
     "cTriesShort": "Tries",
     "cInProgress": "In progress",
-    "empty": "No callback today yet."
+    "empty": "No callback today yet.",
+    "old": "Over {{h}} h",
+    "oldNone": "None",
+    "hOld": "The orders that have been In progress for more than {{h}} hours: red, and first in the list. An order waiting for the time the customer asked for (call back, postponed) counts only once that time has passed.",
+    "cOld": "+{{h}} h"
+  },
+  "sv": {
+    "sec": "What we save from In progress",
+    "rate": "Conversion rate",
+    "rateSub": "{{saved}} saved out of {{n}}",
+    "hRate": "Of the orders that entered In progress on these days, the share the team confirmed afterwards. « No stock » counts as saved: the customer said yes. An abandoned form counts only once confirmed; a duplicate never counts.",
+    "entered": "Entered",
+    "enteredSub": "In progress",
+    "hEntered": "The orders the first call did not confirm (no answer, busy, call back, postponed) that entered In progress on these days.",
+    "saved": "Saved",
+    "hSaved": "Confirmed afterwards, and what they are worth.",
+    "lost": "Lost",
+    "hLost": "Cancelled, wrong number or fake order.",
+    "pending": "Waiting",
+    "hPending": "Not finished yet: they can still be saved. So the rate of the last days can still go up.",
+    "empty": "No order entered In progress on these days.",
+    "by": {
+      "agent": "Each agent · the orders he has now",
+      "team": "Each team · tap a team to open its view",
+      "seller": "Each seller · tap a seller to open its numbers"
+    },
+    "few": "Fewer than {{n}} orders: too few to judge",
+    "cEntered": "Entered",
+    "cSaved": "Saved",
+    "cRate": "Rate",
+    "cLost": "Lost",
+    "cPending": "Waiting",
+    "cValue": "Value saved"
+  },
+  "old": {
+    "title_one": "{{count}} order has waited more than {{h}} h",
+    "title_other": "{{count}} orders have waited more than {{h}} h",
+    "worth": "{{v}} to save",
+    "orders_one": "order",
+    "orders_other": "orders",
+    "oldest": "the oldest: {{d}}",
+    "since": "For {{d}}",
+    "sinceTitle": "In progress for {{d}}",
+    "none": "No agent",
+    "see": "See",
+    "seeAll": "See all",
+    "give": "Give to…",
+    "giveOf": "Give the orders of {{name}} to…",
+    "more_one": "See {{count}} more person",
+    "more_other": "See {{count}} more people",
+    "less": "See less"
   },
   "ek": {
     "title": "Orders in progress",

@@ -31,6 +31,7 @@
   "kind": {
     "order": "Nouvelle commande",
     "callback": "C’est l’heure d’appeler",
+    "old": "Commandes qui traînent",
     "delivered": "Livrée",
     "returned": "En retour",
     "cancelled": "Annulée",
@@ -43,6 +44,7 @@
   "desc": {
     "order": "Une commande arrive et va à un agent.",
     "callback": "Le chrono d’une commande devient vert : la tentative suivante (Occupé, Pas de réponse) ou le rappel prévu (À rappeler, Reportée).",
+    "old": "Des commandes restent trop longtemps dans En cours (36 h au départ : ça se change dans Confirmation › Réglages › Appels). Une fois au début de chaque créneau d’appel, seulement s’il y en a.",
     "delivered": "Une commande confirmée est livrée.",
     "returned": "Le client a refusé : le colis revient.",
     "cancelled": "Une commande confirmée est annulée.",
@@ -68,6 +70,9 @@
     "agent": "Celui qui a confirmé la commande",
     "agent_order": "Celui qui doit l’appeler",
     "agent_callback": "Celui qui doit appeler : seulement ses commandes",
+    "agent_old": "Combien de ses commandes appeler d’abord",
+    "manager_old": "Une ligne avec chaque agent de son équipe et son nombre",
+    "owner_old": "Une ligne avec chaque agent et son nombre",
     "agent_taken": "Celui qui perd la commande",
     "agent_message": "Pendant la confirmation",
     "suivi": "Celui qui suit le colis",
@@ -90,6 +95,7 @@
   "soundName": {
     "order": "Sonnerie",
     "callback": "Sonnerie",
+    "old": "Sonnerie",
     "delivered": "Caisse",
     "returned": "Descente",
     "cancelled": "Erreur",
@@ -123,6 +129,10 @@
     "callback": {
       "t": "📞 Samira doit rappeler Amina",
       "b": "PX1234 · rappel prévu à 14:30"
+    },
+    "old": {
+      "t": "🔴 29 commandes attendent depuis plus de 36 h dans votre équipe",
+      "b": "Samira 25 · Rania 4"
     },
     "delivered": {
       "t": "💰 PX1234 livrée",

@@ -1,6 +1,6 @@
 // Management → Statuts: rename (fr / ar), recolour, enable, reorder per group; add statuses that behave like a base one.
 // Also the "Appels de confirmation" card (call timing, setting calls).
-import { ADMIN_LIMITS, CONF_TONE, FOLLOW_TONE, SAV_TONE } from '@pilotix/shared';
+import { ADMIN_LIMITS, CONF_TONE, FOLLOW_TONE, OLD_HOURS, SAV_TONE } from '@pilotix/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAction, useRpc } from '../../lib/query';
@@ -281,10 +281,10 @@ export function CallsForm() {
   const q = useRpc('admin.pay.get', {});
   // the limit holds for every order at once: those already at it or above are cancelled when it is saved (no message)
   const save = useAction('admin.calls.save', { success: (r) => (r.cancelled ? t('admin.calls.savedCancelled', { count: r.cancelled }) : t('admin.calls.saved')) });
-  const [v, setV] = useState<{ first: string; pace: string; cancel: string; message: string; tries: string; slots: { key: string; from: string; to: string }[] } | null>(null);
+  const [v, setV] = useState<{ first: string; pace: string; cancel: string; message: string; tries: string; old: string; slots: { key: string; from: string; to: string }[] } | null>(null);
   useEffect(() => {
     const c = q.data?.calls;
-    if (c && !v) setV({ first: String(c.firstMinutes), pace: String(c.paceMinutes), cancel: String(c.cancelAfterNoAnswer), message: String(c.messageAtTry ?? 3), tries: String(c.tries), slots: c.slots.map((s) => ({ key: s.key, from: String(s.from), to: String(s.to) })) });
+    if (c && !v) setV({ first: String(c.firstMinutes), pace: String(c.paceMinutes), cancel: String(c.cancelAfterNoAnswer), message: String(c.messageAtTry ?? 3), tries: String(c.tries), old: String(c.oldHours ?? OLD_HOURS), slots: c.slots.map((s) => ({ key: s.key, from: String(s.from), to: String(s.to) })) });
   }, [q.data, v]);
   if (q.error) return <ErrorBox error={q.error} />;
   if (!v) return <Loading />;
@@ -305,6 +305,8 @@ export function CallsForm() {
         {num(t('admin.calls.message'), v.message, (s) => setV({ ...v, message: s }), { min: 1, max: 30, help: t('admin.calls.messageHelp') })}
         {num(t('admin.calls.cancel'), v.cancel, (s) => setV({ ...v, cancel: s }), { max: 30, help: t('admin.calls.cancelHelp') })}
         {num(t('admin.calls.tries'), v.tries, (s) => setV({ ...v, tries: s }), { min: 1, max: 10 })}
+        {/* « Plus de 36 h » (the owner, 18 Dec 2026): red and first in En cours, the superviseur told */}
+        {num(t('admin.calls.old'), v.old, (s) => setV({ ...v, old: s }), { max: ADMIN_LIMITS.calls.oldHoursMax, help: t('admin.calls.oldHelp') })}
       </div>
       <div className="bjp-grid">
         {v.slots.map((s, i) => {
@@ -333,6 +335,8 @@ export function CallsForm() {
               cancelAfterNoAnswer: Math.min(ADMIN_LIMITS.calls.cancelAfterNoAnswerMax, intOf(v.cancel)),
               messageAtTry: Math.min(ADMIN_LIMITS.calls.messageAtTryMax, Math.max(1, intOf(v.message))),
               tries: Math.min(ADMIN_LIMITS.calls.triesMax, Math.max(1, intOf(v.tries))),
+              // (left empty: kept as it was, never turned off by mistake; 0 turns it off)
+              oldHours: v.old.trim() === '' ? undefined : Math.min(ADMIN_LIMITS.calls.oldHoursMax, intOf(v.old)),
               slots: v.slots.map((s) => ({ key: s.key, from: Math.min(ADMIN_LIMITS.callHourMax, intOf(s.from)), to: Math.min(ADMIN_LIMITS.callHourMax, intOf(s.to)) })),
             })
           }

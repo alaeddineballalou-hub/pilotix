@@ -9,13 +9,15 @@ export function AgentBanner() {
   const q = useRpc('confirmation.banner', {}, { refetchInterval: 55_000, refetchOnWindowFocus: true });
   const b = q.data;
   if (!b || (!b.late && !b.now && !b.fresh && !b.night)) return null;
-  const bad = b.late > 0 || b.firstLate > 0;
+  const bad = b.late > 0 || b.firstLate > 0 || b.old > 0;
   const title = bad
     ? t('confirmation.banner.late')
     : !b.fresh && !b.now && b.night
       ? t('confirmation.banner.night')
       : t('confirmation.banner.todo') + (b.slot ? ` · ${t('confirmation.banner.slot', { name: t(`confirmation.slot.${b.slot.key}`, { defaultValue: b.slot.key }), h: b.slot.to })}` : '');
   const parts = [
+    // in En cours for more than the shop's hours (18 Dec 2026): said first
+    b.old ? t('confirmation.banner.old', { count: b.old, h: b.oldHours }) : null,
     b.fresh ? t('confirmation.banner.fresh', { count: b.fresh }) + (b.firstLate ? ` (${t('confirmation.banner.firstLate', { n: b.firstLate })})` : '') : null,
     b.now ? t('confirmation.banner.now', { count: b.now }) : null,
     b.late ? t('confirmation.banner.missed', { count: b.late }) : null,

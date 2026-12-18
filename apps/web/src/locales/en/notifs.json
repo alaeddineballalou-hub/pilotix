@@ -31,6 +31,7 @@
   "kind": {
     "order": "New order",
     "callback": "Time to call",
+    "old": "Orders waiting too long",
     "delivered": "Delivered",
     "returned": "Coming back",
     "cancelled": "Cancelled",
@@ -43,6 +44,7 @@
   "desc": {
     "order": "An order arrives and goes to an agent.",
     "callback": "An order’s chrono turns green: the next try (Busy, No answer) or the planned callback (Call back, Postponed).",
+    "old": "Orders stay In progress for too long (36 h at the start: change it in Confirmation › Settings › Calls). Once at the start of each call slot, only when there are some.",
     "delivered": "A confirmed order is delivered.",
     "returned": "The customer refused: the parcel comes back.",
     "cancelled": "A confirmed order is cancelled.",
@@ -68,6 +70,9 @@
     "agent": "The one who confirmed the order",
     "agent_order": "The one who has to call",
     "agent_callback": "The one who has to call: only his orders",
+    "agent_old": "How many of his orders to call first",
+    "manager_old": "One line with each agent of his team and their number",
+    "owner_old": "One line with each agent and their number",
     "agent_taken": "The one who loses the order",
     "agent_message": "While it is being confirmed",
     "suivi": "The one who follows the parcel",
@@ -90,6 +95,7 @@
   "soundName": {
     "order": "Ring",
     "callback": "Ring",
+    "old": "Ring",
     "delivered": "Cash register",
     "returned": "Going down",
     "cancelled": "Error",
@@ -123,6 +129,10 @@
     "callback": {
       "t": "📞 Samira has to call Amina back",
       "b": "PX1234 · callback set for 14:30"
+    },
+    "old": {
+      "t": "🔴 29 orders have waited more than 36 h in your team",
+      "b": "Samira 25 · Rania 4"
     },
     "delivered": {
       "t": "💰 PX1234 delivered",

@@ -1,0 +1,58 @@
+/* Confirmation › En cours: the orders there for more than 36 h (OldBox.tsx, the owner, 18 Dec 2026) — the red box over the
+   list for who leads, and the red rows and cards. Pilotix's own reds (styles/tokens.css), light and dark. */
+.cfo { margin: 4px 0 12px; border: 1px solid color-mix(in srgb, var(--c-bad-line) 45%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--c-bad-tint) 60%, var(--surface)); overflow: hidden; }
+.cfo-h { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 14px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cfo-h:focus-visible { outline: 2px solid #F7A823; outline-offset: -3px; border-radius: 16px; }
+.cfo-ic { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--c-bad-fill); color: #fff; }
+.cfo-ic .bji { width: 20px; height: 20px; }
+.cfo-t { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 12px; }
+.cfo-t b { font-size: 15px; font-weight: 700; line-height: 1.3; color: var(--c-bad-ink); }
+.cfo-t small { font-size: 13px; font-weight: 600; color: var(--ink); }
+.cfo-ch { flex: none; color: var(--c-bad-ink); }
+.cfo-l { list-style: none; margin: 0; padding: 0 8px 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); gap: 6px; }
+.cfo-l > li { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 7px 8px 7px 7px; border-radius: 12px; background: var(--surface); border: 1.5px solid transparent; }
+.cfo-l > li.on { border-color: var(--c-bad-line); }
+/* his number, first: who blocks shows at a glance */
+.cfo-n { flex: none; box-sizing: border-box; min-width: 42px; height: 42px; padding: 0 8px; border-radius: 10px; display: grid; place-items: center; background: var(--c-bad-tint); color: var(--c-bad-ink); font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cfo-who { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.cfo-who b { font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfo-who b .bji { width: 15px; height: 15px; margin-inline-end: 5px; vertical-align: -2px; color: var(--c-accent-ink); }
+.cfo-who small { font-size: 12.5px; color: var(--muted); }
+.cfo-b { display: flex; gap: 6px; justify-content: flex-end; }
+.cfo-b .btn { height: 34px; white-space: nowrap; }
+.cfo-give { position: relative; display: inline-flex; align-items: center; gap: 6px; background: var(--c-accent-tint); border-color: transparent; color: var(--c-accent-ink); cursor: pointer; }
+.cfo-give .bji { width: 15px; height: 15px; }
+.cfo-give select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+html[data-skin] .cfo-give select { opacity: 0; }
+.cfo-give:focus-within { outline: 2px solid #F7A823; outline-offset: 2px; }
+.cfo-l > li.cfo-more { grid-column: 1 / -1; padding: 0 6px; background: none; }
+.cfo-more button { all: unset; padding: 6px 4px; font-size: 13px; font-weight: 600; color: var(--c-bad-ink); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.cfo-more button:focus-visible { outline: 2px solid #F7A823; outline-offset: 2px; border-radius: 6px; }
+/* a phone: two big buttons under each person */
+@media (max-width: 760px) {
+  .cfo { margin: 8px 0 10px; }
+  .cfo-h { padding: 11px 12px; gap: 10px; }
+  .cfo-t { display: grid; gap: 1px; }
+  .cfo-l > li:not(.cfo-more) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; padding: 8px; }
+  .cfo-b { grid-column: 1 / -1; }
+  .cfo-b .btn { flex: 1; height: 42px; justify-content: center; font-size: 14px; }
+}
+
+/* ---- the list: such an order is red, with a bar at its start (it is first while it can be called) ---- */
+/* (one line in two has the table's zebra: the same red there) */
+html body .qtbl > tbody > tr.is-old { --cfo-row: color-mix(in srgb, var(--c-bad-tint) 72%, var(--surface)); --px-zebra: var(--cfo-row); }
+html body .qtbl > tbody > tr.is-old:not(.qsel):not(.qdetail) > td { background-color: var(--cfo-row); }
+@media (hover: hover) { html body .qtbl > tbody > tr.is-old:not(.qsel):not(.qdetail):hover > td { background-color: var(--c-bad-tint) !important; } }
+html body .qtbl > tbody > tr.is-old > td:first-child { box-shadow: inset 4px 0 0 var(--c-bad-fill); }
+html[dir="rtl"] body .qtbl > tbody > tr.is-old > td:first-child { box-shadow: inset -4px 0 0 var(--c-bad-fill); }
+.cfo-since { display: inline-block; font-size: 12px; font-weight: 700; line-height: 1.3; color: var(--c-bad-ink); white-space: normal; }
+.bj-clocks .cfo-since { flex-basis: 100%; }
+/* (inside its column: on two lines when it is narrow, never cut) */
+html body .qtbl td.px-c-chrono .bj-clocks { max-width: 100%; }
+/* (« +4 يوم 5 سا »: the days are longer to write in Arabic, and late calls now say them) */
+html[dir="rtl"] body .qtbl td.px-c-chrono .bj-cd.late { padding-inline: 5px; font-size: 11px; }
+/* a phone card: the same red, « Depuis … » under the name */
+.pxp-card.is-old { border-color: color-mix(in srgb, var(--c-bad-line) 55%, transparent); background: color-mix(in srgb, var(--c-bad-tint) 55%, var(--surface)); box-shadow: inset 4px 0 0 var(--c-bad-fill); }
+html[dir="rtl"] .pxp-card.is-old { box-shadow: inset -4px 0 0 var(--c-bad-fill); }
+.pxp-card.is-old:active { background: var(--c-bad-tint); }
+.pxp-card.is-old.is-on { border-color: #F7A823; background: #FFF8F0; }

@@ -2,6 +2,7 @@
 // design 3, 30 Nov 2026): « Votre agence » with its briefcase and « Elle choisit son agent », then « Votre équipe » with
 // each person's initials. ui/SelectPicker draws them from the options' data-ic / data-av / data-sub. An agency's value is
 // « a<id> », a person's his id.
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 
 export interface AssignTo {
@@ -63,4 +64,32 @@ export function assignPicks(t: (k: string) => string, to: AssignTo): PickOption[
     ...managers.map((a) => ({ value: `m${a.id}`, label: a.name, group: t('confirmation.tb.managerGroup'), av: initialsOf(a.name) })),
     ...to.agents.filter((a) => !managers.some((m) => m.id === a.id)).map((a) => ({ value: String(a.id), label: a.name, group: to.agencies.length || managers.length ? t('confirmation.tb.teamGroup') : undefined, av: initialsOf(a.name) })),
   ];
+}
+
+/** Those choices as <option>s (the phone's bar, the red box over En cours): the ones of a same title together. */
+export function PickList({ options }: { options: PickOption[] }) {
+  const groups: { title?: string; items: PickOption[] }[] = [];
+  for (const o of options) {
+    const last = groups[groups.length - 1];
+    if (last && last.title === o.group) last.items.push(o);
+    else groups.push({ title: o.group, items: [o] });
+  }
+  return (
+    <>
+      {groups.map((g, gi) => {
+        const opts = g.items.map((o) => (
+          <option key={o.value} value={o.value} data-ic={o.ic} data-av={o.av} data-sub={o.sub}>
+            {o.label}
+          </option>
+        ));
+        return g.title ? (
+          <optgroup key={`g${gi}`} label={g.title}>
+            {opts}
+          </optgroup>
+        ) : (
+          <Fragment key={`g${gi}`}>{opts}</Fragment>
+        );
+      })}
+    </>
+  );
 }

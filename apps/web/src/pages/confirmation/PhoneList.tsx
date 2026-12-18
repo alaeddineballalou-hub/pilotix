@@ -4,7 +4,7 @@ import { CANCEL_REASONS, type Order, WHY_MIN_WORDS, whyOk } from '@pilotix/share
 import { WhyBox } from './WhyBox';
 import { useQueryClient } from '@tanstack/react-query';
 import { LastCallCell } from '../../ui/LastCallCell';
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DoublonFlag } from '../../ui/doublon';
 import { da, when, wilayaName } from '../../lib/format';
@@ -27,12 +27,14 @@ import { ScoreCell } from './ScoreCell';
 import { OriginChip } from '../orders/OrderPath';
 import { StageTag } from './stages';
 import { NextAction, TryDots } from './counters';
+import { SinceTag } from './OldBox';
 import { useAgentName } from '../../lib/agentName';
-import { AssignOptions, type PickOption } from '../../ui/assignOptions';
+import { AssignOptions, PickList, type PickOption } from '../../ui/assignOptions';
 
 /** a queue row: the order with its call countdown */
 /** (`tries`: its own shop's number of tries, when the list holds several shops' orders) */
-type PRow = Order & { deadline?: Deadline | null; rotateAt?: number | null; seller?: { id: number; name: string }; lastBusy?: boolean; tries?: number | null };
+/** (`old`, `since`: in En cours for more than the shop's hours, and since when) */
+type PRow = Order & { deadline?: Deadline | null; rotateAt?: number | null; seller?: { id: number; name: string }; lastBusy?: boolean; tries?: number | null; old?: boolean; since?: number | null };
 
 const variantsLine = (o: Order) =>
   o.items
@@ -197,7 +199,7 @@ export function PhoneCards({ rows, empty, onOpen, pick, showAgent, rowKey, edit,
           return (
             <li key={key}>
               <div
-                className={`pxp-card${pick ? ' is-pick' : ''}${on ? ' is-on' : ''}`}
+                className={`pxp-card${o.old ? ' is-old' : ''}${pick ? ' is-pick' : ''}${on ? ' is-on' : ''}`}
                 role={pick ? 'checkbox' : 'button'}
                 aria-checked={pick ? on : undefined}
                 tabIndex={0}
@@ -211,6 +213,7 @@ export function PhoneCards({ rows, empty, onOpen, pick, showAgent, rowKey, edit,
                     {o.possibleDuplicate && <DoublonFlag o={o} label={t('confirmation.dup')} />}
                     {o.deadline && <Countdown d={o.deadline} short />}
                   </div>
+                  {o.old && <SinceTag at={o.since} />}
                   {/* « Score client » as in the table: the score, and « Abandonnée » or « Non abandonnée » under it (side by side
                       they did not fit a 360–390 px phone with the call button: some cards took one line, others two) */}
                   <ScoreCell o={o} />
@@ -337,20 +340,7 @@ export function PickBar(p: { n: number; options: PickOption[]; anyAgent: boolean
           <option value="" hidden={p.placeholderHidden}>
             {t('confirmation.tb.assign')}
           </option>
-          {pickGroups(p.options).map((g, gi) => {
-            const opts = g.items.map((o) => (
-              <option key={o.value} value={o.value} data-ic={o.ic} data-av={o.av} data-sub={o.sub}>
-                {o.label}
-              </option>
-            ));
-            return g.title ? (
-              <optgroup key={`g${gi}`} label={g.title}>
-                {opts}
-              </optgroup>
-            ) : (
-              <Fragment key={`g${gi}`}>{opts}</Fragment>
-            );
-          })}
+          <PickList options={p.options} />
         </select>
       </label>
       <button type="button" className="pxp-pb-rm" disabled={none || !p.anyAgent || busy} aria-label={t('confirmation.tb.removeAgent')} title={t('confirmation.tb.removeAgent')} onClick={() => void run(null)}>
@@ -358,17 +348,6 @@ export function PickBar(p: { n: number; options: PickOption[]; anyAgent: boolean
       </button>
     </div>
   );
-}
-
-/** The choices one after the other, the ones of a same title together. */
-function pickGroups(options: PickOption[]): { title?: string; items: PickOption[] }[] {
-  const out: { title?: string; items: PickOption[] }[] = [];
-  for (const o of options) {
-    const last = out[out.length - 1];
-    if (last && last.title === o.group) last.items.push(o);
-    else out.push({ title: o.group, items: [o] });
-  }
-  return out;
 }
 
 /** The opened order, full screen: header with the customer and the call buttons, then everything editable (Detail, phone mode). */

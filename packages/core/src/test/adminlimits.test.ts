@@ -20,7 +20,8 @@ test('ADMIN_LIMITS keeps the limits the server always had', () => {
     assign: { maxPerAgent: 500, offlineMin: 5, offlineMax: 240, rotationMinutesMin: 5, rotationMinutesMax: 10080, toLeadAfterMax: 10 },
     statusNameMax: 60,
     callHourMax: 24,
-    calls: { triesMax: 10, messageAtTryMax: 30, cancelAfterNoAnswerMax: 30 },
+    // (oldHoursMax: new with « plus de 36 h », 18 Dec 2026)
+    calls: { triesMax: 10, messageAtTryMax: 30, cancelAfterNoAnswerMax: 30, oldHoursMax: 336 },
     channelNameMin: 2,
     channelNameMax: 80,
     shopNameMax: 80,
@@ -78,6 +79,9 @@ test('Statuts: names and call hours', () => {
   assert.equal(plan({ tries: C.triesMax + 1 }), false);
   assert.equal(plan({ messageAtTry: C.messageAtTryMax + 1 }), false);
   assert.equal(plan({ cancelAfterNoAnswer: C.cancelAfterNoAnswerMax + 1 }), false);
+  assert.equal(plan({ oldHours: C.oldHoursMax }), true);
+  assert.equal(plan({ oldHours: C.oldHoursMax + 1 }), false);
+  assert.equal(plan({ oldHours: -1 }), false);
 });
 
 test('Canaux, Réglages, dépôts and fee grids: names', () => {

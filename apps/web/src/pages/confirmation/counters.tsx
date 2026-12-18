@@ -1,7 +1,7 @@
 // Confirmation: the counters over each list (the owner's design, 25 Nov 2026). Each one is a filter: a tap shows only
 // those orders (it stays highlighted), a tap again shows them all; the numbers stay the whole list's.
-// - Nouvelles « En retard · À appeler vite · À temps », En cours « À rappeler · Plus tard · Reportées »: counted by the
-//   server over the whole list with its search, filters and switch (confirmation.list › buckets).
+// - Nouvelles « En retard · À appeler vite · À temps », En cours « Plus de 36 h · À rappeler · Plus tard · Reportées »:
+//   counted by the server over the whole list with its search, filters and switch (confirmation.list › buckets).
 // - Confirmées: where the orders are in the dépôt, in the owner's words (« À préparer · Préparées · Parties », and
 //   « Sans stock » when there is one), the numbers of confirmation.counts › stages.
 // On a phone they replace the small « N en retard · N à traiter » badges.
@@ -9,12 +9,14 @@ import { useTranslation } from 'react-i18next';
 import { callWhen, dateTime, n } from '../../lib/format';
 import './counters.css';
 
-export type CounterTone = 'late' | 'soon' | 'ok' | 'off' | 'info';
+export type CounterTone = 'fire' | 'late' | 'soon' | 'ok' | 'off' | 'info';
 export interface CounterItem<K extends string> {
   k: K;
   n: number;
   tone: CounterTone;
   label: string;
+  /** a small line under it (« dont 3 ratés ») */
+  sub?: string;
 }
 
 export function Counters<K extends string>({ items, value, onChange, className }: { items: CounterItem<K>[]; value: K | null; onChange: (k: K | null) => void; className?: string }) {
@@ -26,6 +28,7 @@ export function Counters<K extends string>({ items, value, onChange, className }
         <button key={x.k} type="button" className={`cfk2 ${x.tone}${value === x.k ? ' on' : ''}`} aria-pressed={value === x.k} onClick={() => onChange(value === x.k ? null : x.k)}>
           <b className="ltr">{n(x.n)}</b>
           <small>{x.label}</small>
+          {x.sub && <em>{x.sub}</em>}
         </button>
       ))}
     </div>

@@ -32,6 +32,7 @@ import { useIsPhone } from '../../lib/useMedia';
 import { CancelAskFor, notShipped, PhoneCards, PhoneOrder, PickBar, PickToggle } from './PhoneList';
 import { type ConfStage, StageTag, stageName } from './stages';
 import { type CounterItem, Counters, NextAction, TryDots } from './counters';
+import { OldBox, type OldPerson, SinceTag } from './OldBox';
 import { currentLabel, StatusChoice, Sub, SUB_STATUSES, SUB_TONE, SUBS, telHref, toneOf, useCanGive, waHref } from './shared';
 import { ConfirmedStatsPage, StatsSection } from './Stats';
 import { ConfSettings } from './Settings';
@@ -46,6 +47,8 @@ import { AssignSwitch, assignedInput, type Assign } from '../../ui/AssignSwitch'
 type Source = { id: number; name: string };
 type Row = NonNullable<ReturnType<typeof useList>['data']>['rows'][number] & { seller?: Source };
 const rowKey = (r: { id: number; seller?: Source }) => `${r.seller?.id ?? 0}:${r.id}`;
+/** What « Assigner » needs of an order: the list's rows, and the red box's orders (some may be on another page). */
+type Held = Pick<Row, 'id' | 'agentId' | 'attempts' | 'confStatus' | 'confAgencyId' | 'seller'>;
 export type CombinedConfirmation = {
   input?: Record<string, unknown>;
   chip: ReactNode;
@@ -128,7 +131,7 @@ const columnsOf = (sub: Sub): { k: ColKey; sort?: SortKey }[] => [
 const CONF_USEFUL = ['chrono', 'time', 'name', 'score', 'phone', 'product', 'source', 'status', 'wilaya', 'order', 'total'];
 /** En cours on a tablet: the tries right after the chrono (its « Statut » is gone) */
 const CONF_USEFUL_WAIT = ['chrono', 'tries', 'time', 'name', 'score', 'phone', 'product', 'source', 'wilaya', 'order', 'total'];
-type Bucket = 'late' | 'soon' | 'ontime' | 'now' | 'later' | 'postponed';
+type Bucket = 'late' | 'soon' | 'ontime' | 'old' | 'now' | 'later' | 'postponed';
 /** the counters of Nouvelles and En cours, in the order of the design, with their colour */
 const BUCKETS: Partial<Record<Sub, { k: Bucket; tone: CounterItem<Bucket>['tone'] }[]>> = {
   nouvelles: [
@@ -137,6 +140,8 @@ const BUCKETS: Partial<Record<Sub, { k: Bucket; tone: CounterItem<Bucket>['tone'
     { k: 'ontime', tone: 'ok' },
   ],
   attente: [
+    // « Plus de 36 h » (the owner, 18 Dec 2026): solid red, green when there is none
+    { k: 'old', tone: 'fire' },
     { k: 'now', tone: 'late' },
     { k: 'later', tone: 'soon' },
     { k: 'postponed', tone: 'off' },
@@ -328,9 +333,20 @@ export function Queue({
     const b = list.data?.buckets;
     const def = BUCKETS[sub];
     if (!def || !b) return [];
-    return def.map((x) => ({ k: x.k, n: b[x.k] ?? 0, tone: x.tone, label: t(`confirmation.counters.${x.k}`) }));
+    const { oldHours, missed } = list.data!;
+    return def
+      // (0 hours: the shop turned « plus de 36 h » off)
+      .filter((x) => x.k !== 'old' || !!oldHours)
+      .map((x) => ({
+        k: x.k,
+        n: b[x.k] ?? 0,
+        tone: x.k === 'old' && !b.old ? 'ok' : x.tone,
+        label: t(`confirmation.counters.${x.k}`, { h: oldHours }),
+        // of « À rappeler », the calls already missed: they are first in the list
+        sub: x.k === 'now' && missed ? t('confirmation.counters.missed', { count: missed }) : undefined,
+      }));
   })();
-  const counters = <Counters items={counterItems} value={stageCtl ? stage : bucket} onChange={(k) => (stageCtl ? stageCtl.onChange(k as ConfStage | null) : setBucket(k as Bucket | null))} className={phone ? 'pxp-cfk' : undefined} />;
+  const counters = <Counters items={counterItems} value={stageCtl ? stage : bucket} onChange={(k) => (stageCtl ? stageCtl.onChange(k as ConfStage | null) : setBucket(k as Bucket | null))} className={phone ? `pxp-cfk${sub === 'attente' ? ' two' : ''}` : undefined} />;
   useEffect(() => {
     const ids = new Set(rows.map(rowKey));
     setSel((s) => new Set([...s].filter((x) => ids.has(x))));
@@ -369,7 +385,7 @@ export function Queue({
   };
   // the seller's confirmation agency, one line of « Assigner un agent » (owner's rule, 26 Nov 2026)
   const agencies = combined ? [] : (meta.data?.agencies ?? []);
-  const giveAgency = async (rs: Row[], agencyId: number) => {
+  const giveAgency = async (rs: Held[], agencyId: number) => {
     try {
       const r = await rpc('orders.giveAgency', { ids: rs.map((x) => x.id), agencyId });
       toast(t('confirmation.givenAgency', { n: r.given, name: agencies.find((a) => a.id === agencyId)?.name ?? '' }), 'ok');
@@ -381,8 +397,8 @@ export function Queue({
   };
   // an order already being worked (« En cours »: tried, or not new any more) moved to someone else: the window asks
   // whether it goes as new (the owner, 8 Dec 2026, design 5)
-  const [asNewAsk, setAsNewAsk] = useState<{ rs: Row[]; agentId: number } | null>(null);
-  const assign = async (rs: Row[], agentId: number | null) => {
+  const [asNewAsk, setAsNewAsk] = useState<{ rs: Held[]; agentId: number } | null>(null);
+  const assign = async (rs: Held[], agentId: number | null) => {
     const working = rs.filter((r) => r.agentId && r.agentId !== agentId && (r.attempts > 0 || !['new', 'to_check'].includes(r.confStatus)) && ['to_check', 'new', 'no_answer', 'busy', 'callback', 'postponed'].includes(r.confStatus));
     if (agentId !== null && working.length) {
       setAsNewAsk({ rs, agentId });
@@ -391,7 +407,7 @@ export function Queue({
     await giveNow(rs, agentId, false);
   };
   // « Assigner un manager » (the owner, 10 Dec 2026: two assignments): into the agent manager's box — never his agent box
-  const giveManager = async (rs: Row[], managerId: number | null) => {
+  const giveManager = async (rs: Held[], managerId: number | null) => {
     try {
       if (combined) {
         const person = managerId === null ? null : agencyPeople.data?.[managerId - 1];
@@ -412,7 +428,7 @@ export function Queue({
       toast(e.message, 'bad');
     }
   };
-  const giveNow = async (rs: Row[], agentId: number | null, asNew: boolean) => {
+  const giveNow = async (rs: Held[], agentId: number | null, asNew: boolean) => {
     try {
       if (combined) {
         const person = agentId === null ? null : agencyPeople.data?.[agentId - 1];
@@ -441,6 +457,41 @@ export function Queue({
     } catch (e: any) {
       toast(e.message, 'bad');
     }
+  };
+  // the red box over En cours (OldBox.tsx, the owner, 18 Dec 2026): « Voir » shows that person's orders there for more
+  // than 36 h, again shows them all; « Donner à… » passes them to the same people as « Assigner »
+  const seeing = (p: OldPerson) =>
+    bucket === 'old' && (p.kind === 'agency' ? f.confAgencyId === p.id : p.kind === 'none' ? f.agentId === 'none' : f.agentId === p.id && f.confAgencyId === undefined);
+  const [seen, setSeen] = useState<OldPerson | null>(null);
+  const seeOld = (p: OldPerson) => {
+    const off = seeing(p);
+    setSeen(off ? null : p);
+    setSideState('all');
+    setFilter({ agentId: off || p.kind === 'agency' ? undefined : p.kind === 'none' ? 'none' : p.id!, confAgencyId: off || p.kind !== 'agency' ? undefined : p.id! });
+    setBucket(off ? null : 'old');
+  };
+  /** the person shown has none left (given to someone else, or called): the whole list again, never an empty one */
+  const oldLoaded = (people: OldPerson[]) => {
+    if (seen && !people.some((p) => p.key === seen.key)) {
+      if (seeing(seen)) seeOld(seen);
+      else setSeen(null);
+    }
+  };
+  const oldOptions = (p: OldPerson) =>
+    assignPicks(t, {
+      agencies: agencies.filter((a) => p.kind !== 'agency' || a.id !== p.id),
+      agents: agentPick ? agentOpts.filter((a) => (combined ? agencyPeople.data?.[a.id - 1]?.key !== String(p.id) : p.kind !== 'agent' || a.id !== p.id)) : [],
+      managers: managerOpts,
+    });
+  const giveOld = async (p: OldPerson, v: string) => {
+    const held: Held[] = (p.at ?? [{ seller: undefined, ids: p.ids }]).flatMap((x) =>
+      x.ids.map((id): Held => ({ id, seller: x.seller, agentId: p.kind === 'none' ? null : p.kind === 'agency' ? -1 : p.id, attempts: 1, confStatus: 'no_answer', confAgencyId: p.kind === 'agency' ? p.id : null })),
+    );
+    // the server takes 500 orders at once (an older shop can have more waiting): the oldest first, then again
+    const rs = held.slice(0, 500);
+    if (v.startsWith('a')) await giveAgency(rs, Number(v.slice(1)));
+    else if (v.startsWith('m')) await giveManager(rs, Number(v.slice(1)));
+    else await assign(rs, Number(v));
   };
   const doExport = async () => {
     try {
@@ -547,10 +598,11 @@ export function Queue({
       case 'total':
         return <span className="ltr">{da(r.total)}</span>;
       case 'chrono':
-        return r.deadline || r.rotateAt ? (
+        return r.deadline || r.rotateAt || r.old ? (
           <span className="bj-clocks">
             {r.deadline && <Countdown d={r.deadline} short />}
             <RotateChip at={r.rotateAt} />
+            {r.old && <SinceTag at={r.since} />}
           </span>
         ) : (
           <span className="muted">—</span>
@@ -899,6 +951,8 @@ export function Queue({
             )}
           </div>
         )}
+        {/* who leads, En cours: who holds the orders there for too long (not on a seller's « Toutes les boutiques ») */}
+        {sub === 'attente' && manager && <OldBox options={oldOptions} onGive={(p, v) => void giveOld(p, v)} onSee={seeOld} seeing={seeing} onLoaded={oldLoaded} />}
         {counters}
         {list.error ? (
           <ErrorBox error={list.error} onRetry={() => list.refetch()} />
@@ -991,7 +1045,7 @@ export function Queue({
                     return (
                       <Fragment key={rowKey(r)}>
                         <tr
-                          className={`clickable ${sel.has(rowKey(r)) ? 'qsel' : ''}`}
+                          className={`clickable ${r.old ? 'is-old ' : ''}${sel.has(rowKey(r)) ? 'qsel' : ''}`}
                           data-oid={rowKey(r)}
                           onClick={(e) => {
                             if ((e.target as HTMLElement).closest('a,button,input,select,label')) return;

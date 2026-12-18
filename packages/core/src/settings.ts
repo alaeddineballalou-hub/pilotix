@@ -174,7 +174,8 @@ export interface SettingsMap {
    * « C'est l'heure d'appeler » (inbox.ts › dueRun): the start of the last call slot whose tries were told (one line per
    * agent at the start of each slot), and the agency agents' callbacks already told (tag → when), kept a few hours.
    */
-  dueRings: { slot: number; calls: Record<string, number> };
+  /** (`old`: the last call slot whose « plus de 36 h » were told — inbox.ts › oldRun) */
+  dueRings: { slot: number; calls: Record<string, number>; old?: number };
   /**
    * Management › Notifications (modules/inbox.ts › notifyRules): Pilotix's own notifications in the bell — each kind
    * on or off, who gets it (the order's people by their role, the managers, the owners, the depot, chosen people) and

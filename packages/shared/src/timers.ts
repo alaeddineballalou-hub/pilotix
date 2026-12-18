@@ -11,7 +11,15 @@ export interface CallSettings {
   /** the try at which the agent must first send the customer a message (Management › Statuts › « Messages client »);
    *  a shop that never chose: 3 (messageTry) */
   messageAtTry?: number;
+  /** En cours: an order there for more than this many hours is red, goes first and its superviseur is told (the owner,
+   *  18 Dec 2026: « when order is beyond 36h it goes red and goes to the top »); 0 = never */
+  oldHours?: number;
 }
+
+/** « Plus de 36 h »: a shop that never chose its own number of hours */
+export const OLD_HOURS = 36;
+/** The same in ms (0: the rule is off). */
+export const oldAfterMs = (s: Pick<CallSettings, 'oldHours'>) => Math.max(0, s.oldHours ?? OLD_HOURS) * 3_600_000;
 
 export const DEFAULT_CALL_SETTINGS: CallSettings = {
   slots: [
@@ -24,6 +32,7 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   paceMinutes: 5,
   cancelAfterNoAnswer: 0,
   messageAtTry: 3,
+  oldHours: OLD_HOURS,
 };
 
 /** Algiers is UTC+1 all year (no daylight saving). */

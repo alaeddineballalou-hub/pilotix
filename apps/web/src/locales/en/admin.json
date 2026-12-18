@@ -249,6 +249,8 @@
     "cancel": "Cancel after how many unanswered calls",
     "cancelHelp": "0 = never. At this number, the agent sends the cancellation message with the link, then the order is cancelled. Orders already at this number or more are cancelled at once, with no message.",
     "tries": "Tries per order",
+    "old": "In progress: red after (hours)",
+    "oldHelp": "An order that stays In progress longer turns red and goes first in the list. Its agent and his manager are told at the start of each call slot. 0 = never.",
     "slot": "{{name}} slot (hours)",
     "slots": {
       "morning": "Morning",

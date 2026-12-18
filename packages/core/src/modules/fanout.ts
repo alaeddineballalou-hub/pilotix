@@ -6,6 +6,7 @@ import { LEVEL_RANK, type Order } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx } from '../rpc';
 import { CF_KINDS, type CfSet, DEFAULT_SORT } from './confirmation';
+import { byTurn, turnOf } from './encours';
 import { peekNext } from './orders';
 import { addNums as addSuiviNums } from './suiviTabStats';
 
@@ -161,8 +162,7 @@ export const CANCEL_REPORT_FAN: Fan = {
 
 /**
  * The red « Appels en retard » banner over every seller (an agency's agent, « Tous les vendeurs »): the numbers add up,
- * and the next customer to call is chosen the way each shop chooses its own (banner(), confirmation.ts): the coming
- * deadlines first, the soonest first, then the passed ones, the latest passed first.
+ * and the next customer to call is chosen the way each shop chooses its own (encours.ts › NextCall).
  */
 export const BANNER_FAN: Fan = {
   merge: (parts) => {
@@ -171,13 +171,12 @@ export const BANNER_FAN: Fan = {
     const now = Date.now();
     const next = parts
       .flatMap((p) => (p.out?.next?.deadline ? [{ ...p.out.next, seller: { id: p.seller.id, name: p.seller.name } }] : []))
-      .sort((a, b) => {
-        const A = Number(a.deadline.t);
-        const B = Number(b.deadline.t);
-        return Number(A < now) - Number(B < now) || (A < now ? B - A : A - B);
-      })[0];
+      .map((x) => ({ ...x, turn: x.turn ?? turnOf(x.deadline, false, now), t: Number(x.deadline.t), since: x.since ?? 0 }))
+      .sort(byTurn)[0];
     return {
       late: add('late'),
+      old: add('old'),
+      oldHours: outs.find((o) => num(o.old) > 0)?.oldHours ?? outs[0]?.oldHours ?? 0,
       now: add('now'),
       fresh: add('fresh'),
       night: add('night'),
@@ -194,7 +193,9 @@ const lastCallTie = (a: SellerRow, b: SellerRow) => b.id - a.id || a.seller.id -
 
 const CONF_KEY: Record<string, Key> = {
   last_recorded_call_at: lastCallKey,
+  // (`rank`: the same clock, with the En cours orders over the shop's hours before every other: confirmation.ts › queueList)
   deadline: (r) => {
+    if (typeof r.rank === 'number') return r.rank;
     const d = r.deadline;
     return d ? (d.m === 'start' ? d.e ?? d.t : d.t) : null;
   },
@@ -370,14 +371,16 @@ export const EC_FAN: Fan = {
   merge: (parts) => {
     const outs = parts.map((p) => p.out).filter(Boolean);
     const today = addUp(outs.map((o) => o.today), EC_SUM);
-    const live = sumDeep(outs.map((o) => o.live)) ?? { inProgress: 0, value: 0, late: 0, dueHour: 0 };
+    const live = sumDeep(outs.map((o) => o.live)) ?? { inProgress: 0, value: 0, late: 0, dueHour: 0, old: 0, oldValue: 0 };
     const perAgent = loadOver(outs.map((o) => o.perAgent), 'orders');
     return {
       today,
       prev: addUp(outs.map((o) => o.prev), EC_SUM),
       live,
+      // each seller has its own hours: the ones of the first that has orders over them
+      oldHours: outs.find((o) => num(o.live?.old) > 0)?.oldHours ?? outs[0]?.oldHours ?? 0,
       // each agent's orders in En cours too, added up over the sellers (the owner, 5 Dec 2026)
-      agents: addAgents(parts, [...EC_SUM, 'late', 'inProgress'], 'calls'),
+      agents: addAgents(parts, [...EC_SUM, 'late', 'inProgress', 'old'], 'calls'),
       agentsTotal: addUp(outs.map((o) => o.agentsTotal), EC_SUM),
       director: false,
       team: null,
@@ -385,8 +388,54 @@ export const EC_FAN: Fan = {
       teams: null,
       allTeams: null,
       agency: outs.some((o) => o.agency),
-      sellers: parts.map((p) => ({ ...sellerLine(p), ...addUp([p.out.today], EC_SUM), agents: p.out.perAgent?.agents ?? null, inProgress: num(p.out.live?.inProgress), late: num(p.out.live?.late) })),
-      allSellers: { key: 'all', kind: 'seller', name: '', ...today, agents: perAgent?.agents ?? null, inProgress: num(live.inProgress), late: num(live.late) },
+      sellers: parts.map((p) => ({ ...sellerLine(p), ...addUp([p.out.today], EC_SUM), agents: p.out.perAgent?.agents ?? null, inProgress: num(p.out.live?.inProgress), late: num(p.out.live?.late), old: num(p.out.live?.old) })),
+      allSellers: { key: 'all', kind: 'seller', name: '', ...today, agents: perAgent?.agents ?? null, inProgress: num(live.inProgress), late: num(live.late), old: num(live.old) },
+    };
+  },
+};
+
+const SV_SUM = ['entered', 'saved', 'lost', 'pending', 'value'] as const;
+/** En cours › Statistiques, « Taux de conversion »: the orders add up, each agent once, each seller side by side. */
+export const SV_FAN: Fan = {
+  merge: (parts) => {
+    const outs = parts.map((p) => p.out).filter(Boolean);
+    return {
+      from: outs[0]?.from ?? null,
+      to: outs[0]?.to ?? null,
+      now: addUp(outs.map((o) => o.now), SV_SUM),
+      prev: addUp(outs.map((o) => o.prev), SV_SUM),
+      agents: addAgents(parts, SV_SUM, 'entered').map((a) => ({ key: `a${a.id}`, kind: 'agent', ...a })),
+      director: false,
+      team: null,
+      teams: null,
+      agency: outs.some((o) => o.agency),
+      sellers: parts.map((p) => ({ ...sellerLine(p), ...addUp([p.out?.now], SV_SUM) })).sort((a, b) => b.entered - a.entered || a.name.localeCompare(b.name)),
+    };
+  },
+};
+
+/**
+ * The red box « plus de 36 h » over every seller: each person once (an agency's agent by his id in the agency), with his
+ * orders seller by seller — « Donner à… » gives them in each store.
+ */
+export const OLD_FAN: Fan = {
+  merge: (parts) => {
+    const outs = parts.filter((p) => p.out);
+    const people = new Map<string, any>();
+    for (const p of outs)
+      for (const x of p.out.people ?? []) {
+        const cur = people.get(x.key) ?? { ...x, id: x.aid ?? x.id, n: 0, value: 0, since: x.since, ids: [], at: [] };
+        cur.n += num(x.n);
+        cur.value += num(x.value);
+        cur.since = Math.min(cur.since, x.since);
+        cur.at.push({ seller: { id: p.seller.id, name: p.seller.name }, ids: x.ids });
+        people.set(x.key, cur);
+      }
+    return {
+      hours: outs.find((p) => num(p.out.n) > 0)?.out.hours ?? outs[0]?.out.hours ?? 0,
+      n: outs.reduce((s, p) => s + num(p.out.n), 0),
+      value: outs.reduce((s, p) => s + num(p.out.value), 0),
+      people: [...people.values()].sort((a, b) => b.n - a.n || a.since - b.since),
     };
   },
 };
@@ -620,6 +669,9 @@ export const FANOUT: Record<string, Fan> = {
         assign: sumAssign(parts),
         buckets: sumBuckets(parts),
         tries,
+        // En cours: the shops' « plus de N heures » (the first that has such orders), and the calls missed, added up
+        oldHours: parts.find((p) => num(p.out?.buckets?.old) > 0)?.out.oldHours ?? parts.find((p) => p.out?.oldHours)?.out.oldHours ?? null,
+        missed: parts.some((p) => typeof p.out?.missed === 'number') ? parts.reduce((n, p) => n + num(p.out?.missed), 0) : null,
       };
     },
   },
@@ -627,6 +679,8 @@ export const FANOUT: Record<string, Fan> = {
   // Confirmation › Statistiques of an agency's chief, every seller together
   'confirmation.nouvelles': NV_FAN,
   'confirmation.enCours': EC_FAN,
+  'confirmation.enCoursSaved': SV_FAN,
+  'confirmation.old': OLD_FAN,
   'confirmation.confirmees': CF_FAN,
   'confirmation.confirmeesOrders': CFO_FAN,
   // Terminé › Annulé: « Raisons des annulations » of every seller together

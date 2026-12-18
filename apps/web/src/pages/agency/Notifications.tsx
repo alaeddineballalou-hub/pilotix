@@ -28,26 +28,26 @@ type KpiRule = { threshold: number; roles: Role[]; people?: number[] };
 type Sel = { k: Kind } | { m: Metric };
 
 const ICON: Record<Kind, string> = {
-  delegatedConfirmation: 'inbox', order: 'cart', due: 'phone', delivered: 'coins', returned: 'undo', cancelled: 'xcircle',
+  delegatedConfirmation: 'inbox', order: 'cart', due: 'phone', old: 'hourglass', delivered: 'coins', returned: 'undo', cancelled: 'xcircle',
   alert: 'alert', delegatedFollow: 'truck', follow: 'route', delegatedSav: 'headset', sav: 'ticket', seller: 'store',
   payment: 'wallet', team: 'users', access: 'key',
 };
 /** each kind's colour and sound: the bell's (layout/bell.css, lib/sound.ts), as agencybell.ts › tellAgency rings it */
 const BELL: Record<Kind, BellSound> = {
-  delegatedConfirmation: 'info', order: 'order', due: 'callback', delivered: 'delivered', returned: 'returned', cancelled: 'cancelled',
+  delegatedConfirmation: 'info', order: 'order', due: 'callback', old: 'callback', delivered: 'delivered', returned: 'returned', cancelled: 'cancelled',
   alert: 'alert', delegatedFollow: 'info', follow: 'alert', delegatedSav: 'info', sav: 'info', seller: 'info', payment: 'info',
   team: 'info', access: 'info',
 };
 const LOUD = new Set<BellSound>(['order', 'callback', 'alert']);
 /** the kinds about the orders, then the agency's own news */
-const ORDERS = new Set<Kind>(['delegatedConfirmation', 'order', 'due', 'delivered', 'returned', 'cancelled', 'alert', 'delegatedFollow', 'follow', 'delegatedSav', 'sav']);
+const ORDERS = new Set<Kind>(['delegatedConfirmation', 'order', 'due', 'old', 'delivered', 'returned', 'cancelled', 'alert', 'delegatedFollow', 'follow', 'delegatedSav', 'sav']);
 /** the roles that are the order's (or ticket's, or person's) own people: they get their own line, about their own work */
 const SELF: Partial<Record<Kind, readonly Role[]>> = {
-  order: ['confirmation'], due: ['confirmation'], delivered: ['confirmation', 'suivi'], returned: ['confirmation', 'suivi'],
+  order: ['confirmation'], due: ['confirmation'], old: ['confirmation'], delivered: ['confirmation', 'suivi'], returned: ['confirmation', 'suivi'],
   cancelled: ['confirmation', 'suivi'], alert: ['suivi'], follow: ['suivi'], sav: ['sav'], access: ['confirmation', 'suivi', 'sav'],
 };
 /** the kinds whose others (team leaders, administrators) get a line of their own, about their team */
-const TEAM_LINE = new Set<Kind>(['order', 'due', 'follow']);
+const TEAM_LINE = new Set<Kind>(['order', 'due', 'old', 'follow']);
 const PHONES: Phone[] = ['work', 'always', 'never'];
 
 const sameRule = (a: Rule, b: Rule) => a.on === b.on && a.phone === b.phone && [...a.roles].sort().join() === [...b.roles].sort().join() && [...a.people].sort().join() === [...b.people].sort().join();

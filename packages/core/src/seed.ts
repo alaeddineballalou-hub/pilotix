@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS, setSetting } from './settings';
 import { setRaw } from './modules/admin';
 import { montageProductId } from './modules/montage';
 import { seed as seed_orders } from './seeds/orders';
-import { seed as seed_confirmation } from './seeds/confirmation';
+import { seed as seed_confirmation, seedEnCours } from './seeds/confirmation';
 import { seed as seed_stats } from './seeds/stats';
 import { seed as seed_catalog } from './seeds/catalog';
 import { seed as seed_stock } from './seeds/stock';
@@ -492,6 +492,8 @@ export async function seedDemo(db: Db, opts: { orders?: number; now?: number; ex
   await seedPhoneChecks(db, users, now);
   // call recording, step 2: the app's demo has it on, with a few recorded calls to listen to (not the tests' small demo)
   if (expanded) await seedCallRecordings(db, users, now);
+  // En cours, last (18 Dec 2026): a few orders nobody called back for days, and the ones lost after several calls (the full demo)
+  if (expanded) await seedEnCours(db, users, now, opts.lang ?? 'fr');
 
   return { users, orders: N, todo: CONF_TODO.length };
 }

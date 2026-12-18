@@ -8,6 +8,7 @@
     "delegatedConfirmation": "New order for the agency",
     "order": "Order given to an agent",
     "due": "Time to call",
+    "old": "Orders waiting too long",
     "delivered": "Delivered",
     "returned": "Coming back",
     "cancelled": "Cancelled",
@@ -25,6 +26,7 @@
     "delegatedConfirmation": "A seller sends an order to the agency, before it is given to an agent.",
     "order": "An order is given to an agent: he has to call it.",
     "due": "An order’s chrono turns green: it is time for the next try (Busy, No answer) or for the planned callback (Call back, Postponed).",
+    "old": "A seller’s orders stay In progress for too long (36 h at the start). Once at the start of each call slot, only when there are some.",
     "delivered": "An order the agent confirmed is delivered.",
     "returned": "The customer refused: the parcel is coming back.",
     "cancelled": "A confirmed order is cancelled.",
@@ -102,6 +104,11 @@
       "agent_manager": "A line when an agent of their team has to call",
       "admin": "A line when an agent has to call"
     },
+    "old": {
+      "confirmation": "How many of his orders to call first",
+      "agent_manager": "One line with each agent of their team and their number",
+      "admin": "One line with each agent and their number"
+    },
     "delivered": {
       "confirmation": "The one who confirmed it"
     },
@@ -153,6 +160,10 @@
     "due": {
       "t": "Time to call",
       "b": "PX1370 · Amina B."
+    },
+    "old": {
+      "t": "🔴 5 orders have waited more than 36 h: call them first",
+      "b": "PX1234, PX1235, PX1236, PX1237 +1"
     },
     "delivered": {
       "t": "Order delivered",
@@ -211,6 +222,10 @@
     "due": {
       "t": "Orders to call now in your team",
       "b": "Samira · 5 : PX1370, PX1371, PX1372, PX1373 +1"
+    },
+    "old": {
+      "t": "🔴 29 orders have waited more than 36 h in your team",
+      "b": "Samira 25 · Rania 4"
     },
     "follow": {
       "t": "Delivery follow-up work assigned in your team",

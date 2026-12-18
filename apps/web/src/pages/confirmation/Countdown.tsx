@@ -77,7 +77,7 @@ export function Countdown({ d, short }: { d: Deadline; short?: boolean }) {
     const txt = cdText(left);
     return (
       <span className="bj-cd wait" title={t('confirmation.cd.waitTitle', { d: txt })}>
-        <Icon name="hourglass" /> {t(short ? 'confirmation.cd.waitShort' : 'confirmation.cd.wait', { d: `\u2066${txt.replace(/ /g, '\u00a0')}\u2069` })}
+        <Icon name="hourglass" /> {t(short ? 'confirmation.cd.waitShort' : 'confirmation.cd.wait', { d: `\u2068${txt.replace(/ /g, '\u00a0')}\u2069` })}
       </span>
     );
   }

@@ -47,7 +47,7 @@
   },
   "help": {
     "nouvelles": "Commandes reçues que personne n’a encore appelées, les plus récentes en haut (dernière arrivée, première appelée). Cliquez sur une ligne (ou ›) pour voir le détail, sur « Appeler » pour la traiter.",
-    "attente": "Commandes déjà appelées mais pas encore confirmées : à vérifier, pas de réponse, occupé, à rappeler, reportées.",
+    "attente": "Commandes déjà appelées mais pas encore confirmées : à vérifier, pas de réponse, occupé, à rappeler, reportées. Les plus vieilles sont rouges et en premier, puis les appels ratés.",
     "confirmees": "Commandes confirmées (et confirmées sans stock), les plus récentes d’abord, avec où en est leur livraison.",
     "terminees": "Commandes closes sans confirmation : doublons, faux numéros et fausses commandes. Elles quittent la file d’appel et arrivent ici dès que l’agent choisit ce statut.",
     "livrees": "Vos commandes confirmées qui ont été livrées au client. L’administrateur et les managers voient celles de toute l’équipe."
@@ -236,6 +236,8 @@
     "missed_other": "{{count}} tentatives manquées",
     "nightTxt_one": "{{count}} commande de la nuit à appeler dès {{h}}h, les plus récentes d’abord",
     "nightTxt_other": "{{count}} commandes de la nuit à appeler dès {{h}}h, les plus récentes d’abord",
+    "old_one": "{{count}} commande depuis plus de {{h}} h",
+    "old_other": "{{count}} commandes depuis plus de {{h}} h",
     "next": "Prochaine : {{ref}}"
   },
   "stats": {
@@ -951,7 +953,7 @@
       "s_other": "{{count}} statuts"
     },
     "notifs": {
-      "d": "Nouvelle commande, rappel, plus à vous, annulée : qui les reçoit, et quand le téléphone sonne",
+      "d": "Nouvelle commande, rappel, commandes qui traînent, plus à vous, annulée : qui les reçoit, et quand le téléphone sonne",
       "s": "{{on}} sur {{all}} allumées"
     },
     "rec": {
@@ -990,7 +992,10 @@
     "late": "En retard",
     "soon": "À appeler vite",
     "ontime": "À temps",
+    "old": "Plus de {{h}} h",
     "now": "À rappeler",
+    "missed_one": "dont {{count}} raté",
+    "missed_other": "dont {{count}} ratés",
     "later": "Plus tard",
     "postponed": "Reportées"
   },
@@ -1185,7 +1190,57 @@
     "cTries": "Tentatives pour joindre",
     "cTriesShort": "Tentatives",
     "cInProgress": "En cours",
-    "empty": "Aucun rappel aujourd’hui pour l’instant."
+    "empty": "Aucun rappel aujourd’hui pour l’instant.",
+    "old": "Plus de {{h}} h",
+    "oldNone": "Aucune",
+    "hOld": "Les commandes qui sont dans En cours depuis plus de {{h}} heures : rouges, et premières dans la liste. Une commande qui attend l’heure demandée par le client (« Rappel », « Reportée ») compte seulement une fois cette heure passée.",
+    "cOld": "+{{h}} h"
+  },
+  "sv": {
+    "sec": "Ce qu’on sauve des En cours",
+    "rate": "Taux de conversion",
+    "rateSub": "{{saved}} sauvées sur {{n}}",
+    "hRate": "Des commandes entrées dans En cours pendant ces jours, la part que l’équipe a confirmée ensuite. « Sans stock » compte comme sauvée : le client a dit oui. Un formulaire abandonné compte seulement une fois confirmé ; un doublon ne compte pas.",
+    "entered": "Entrées",
+    "enteredSub": "Dans En cours",
+    "hEntered": "Les commandes que le 1er appel n’a pas confirmées (pas de réponse, occupé, rappel, reportée) et qui sont entrées dans En cours pendant ces jours.",
+    "saved": "Sauvées",
+    "hSaved": "Confirmées ensuite, et ce qu’elles valent.",
+    "lost": "Perdues",
+    "hLost": "Annulées, faux numéro ou fausse commande.",
+    "pending": "En attente",
+    "hPending": "Pas encore finies : elles peuvent encore être sauvées. Le taux des derniers jours peut donc encore monter.",
+    "empty": "Aucune commande n’est entrée dans En cours pendant ces jours.",
+    "by": {
+      "agent": "Chaque agent · les commandes qu’il a maintenant",
+      "team": "Chaque équipe · touchez une équipe pour ouvrir sa vue",
+      "seller": "Chaque vendeur · touchez un vendeur pour ouvrir ses chiffres"
+    },
+    "few": "Moins de {{n}} commandes : trop peu pour juger",
+    "cEntered": "Entrées",
+    "cSaved": "Sauvées",
+    "cRate": "Taux",
+    "cLost": "Perdues",
+    "cPending": "En attente",
+    "cValue": "Valeur sauvée"
+  },
+  "old": {
+    "title_one": "{{count}} commande attend depuis plus de {{h}} h",
+    "title_other": "{{count}} commandes attendent depuis plus de {{h}} h",
+    "worth": "{{v}} à sauver",
+    "orders_one": "commande",
+    "orders_other": "commandes",
+    "oldest": "la plus ancienne : {{d}}",
+    "since": "Depuis {{d}}",
+    "sinceTitle": "Dans En cours depuis {{d}}",
+    "none": "Sans agent",
+    "see": "Voir",
+    "seeAll": "Tout voir",
+    "give": "Donner à…",
+    "giveOf": "Donner les commandes de {{name}} à…",
+    "more_one": "Voir {{count}} autre personne",
+    "more_other": "Voir {{count}} autres personnes",
+    "less": "Voir moins"
   },
   "ek": {
     "title": "Commandes en cours",

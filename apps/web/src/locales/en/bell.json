@@ -49,6 +49,10 @@
       "t": "📞 Call Amina back now",
       "b": "PX1234 · callback set for 14:30"
     },
+    "old": {
+      "t": "🔴 5 orders have waited more than 36 h: call them first",
+      "b": "PX1234, PX1235, PX1236, PX1237 +1"
+    },
     "delivered": {
       "t": "💰 PX1234 delivered",
       "b": "Amina B. · 4,500 DA"

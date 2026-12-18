@@ -249,6 +249,8 @@
     "cancel": "Annuler après combien d’appels sans réponse",
     "cancelHelp": "0 = jamais. À ce nombre, l’agent envoie le message d’annulation avec le lien, puis la commande est annulée. Les commandes déjà à ce nombre ou plus sont annulées tout de suite, sans message.",
     "tries": "Tentatives par commande",
+    "old": "En cours : rouge après (heures)",
+    "oldHelp": "Une commande qui reste dans En cours plus longtemps devient rouge et passe en premier dans la liste. Son agent et son manager sont prévenus au début de chaque créneau. 0 = jamais.",
     "slot": "Créneau {{name}} (heures)",
     "slots": {
       "morning": "Matin",

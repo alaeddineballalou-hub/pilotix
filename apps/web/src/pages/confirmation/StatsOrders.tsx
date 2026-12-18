@@ -102,7 +102,7 @@ const TONE: Record<string, CounterTone> = {
   duplicate: 'off',
   depot: 'off',
 };
-const BAR: Record<CounterTone, string> = { ok: 'var(--c-ok-line)', late: 'var(--c-bad-line)', soon: 'var(--c-accent)', info: 'var(--c-info-ink)', off: '#9AA1AD' };
+const BAR: Record<CounterTone, string> = { fire: 'var(--c-bad-fill)', ok: 'var(--c-ok-line)', late: 'var(--c-bad-line)', soon: 'var(--c-accent)', info: 'var(--c-info-ink)', off: '#9AA1AD' };
 
 /** A box's words: Terminé › Annulé's types (and, inside « Fake », its reasons), where a confirmed order is, its try. */
 function boxLabel(t: TFunction, set: CfSet, k: string): string {

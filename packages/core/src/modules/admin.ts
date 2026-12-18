@@ -258,6 +258,8 @@ const CallsInput = z.object({
   cancelAfterNoAnswer: z.number().int().min(0).max(ADMIN_LIMITS.calls.cancelAfterNoAnswerMax),
   /** the try of the shop's first message to the customer (an older screen does not send it: kept as it was) */
   messageAtTry: z.number().int().min(1).max(ADMIN_LIMITS.calls.messageAtTryMax).optional(),
+  /** En cours: red and first after this many hours, 0 = never (an older screen does not send it: kept as it was) */
+  oldHours: z.number().int().min(0).max(ADMIN_LIMITS.calls.oldHoursMax).optional(),
 });
 const FeeRow = z.object({ home: z.number().int().min(0).max(100_000), desk: z.number().int().min(0).max(100_000) });
 const GridName = z.string().trim().min(1).max(ADMIN_LIMITS.feeGridNameMax);
@@ -403,7 +405,7 @@ export const adminProcs = {
   'admin.calls.save': proc([], CallsInput, async (ctx, i) => {
     for (const s of i.slots) if (s.to <= s.from) throw bad('Un créneau doit finir après son début');
     const cur = await getSetting(ctx.db, 'calls');
-    await setSetting(ctx.db, 'calls', { ...DEFAULT_CALL_SETTINGS, ...cur, ...i, messageAtTry: i.messageAtTry ?? cur.messageAtTry }, me(ctx));
+    await setSetting(ctx.db, 'calls', { ...DEFAULT_CALL_SETTINGS, ...cur, ...i, messageAtTry: i.messageAtTry ?? cur.messageAtTry, oldHours: i.oldHours ?? cur.oldHours }, me(ctx));
     ctx.emit({ type: 'settings' });
     // the rule holds for every order at once: those already at the new limit or above are cancelled now (no message)
     const over = await cancelOverLimit(ctx);

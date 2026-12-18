@@ -1,7 +1,7 @@
 // Confirmation queue: lists with call deadlines, the agent banner, and the KPI blocks of
 // Nouvelles / En cours / Confirmées. Order changes go through modules/orders.ts.
 import { CONF_MANAGERS, CONF_MOVES, CONF_NEEDS_REASON, CONF_NEEDS_WHY, isShopManager, isShopOwner, LOST_FIX, LOST_FIX_FAKE, type LostFix, ORDER_LIMITS, SHOP_MANAGERS, WHY_MIN_WORDS, whyOk } from '@pilotix/shared';
-import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
+import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, oldAfterMs, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, hasRole, proc } from '../rpc';
@@ -14,6 +14,7 @@ import { HAS_GUIDE } from './guide';
 import { assignedProductIds } from './productscope';
 import { readMontage } from './montage';
 import { rotateTimes } from './assign';
+import { byTurn, CALLBACK_WINDOW, callWindow, EN_COURS, enCoursSince, isOld, nextSlot, turnOf } from './encours';
 import { CART_CAME, cartLeftOut, teamCountsSql } from './carts';
 import { attackOf, AUTO_NO_ANSWER, cancelReason, CONFIRMED_LIKE, type Lead, leadOf, lostKind, noAnswerNote, teamNote } from './leadkind';
 import { reasonCode } from './pilotlearn';
@@ -25,7 +26,7 @@ import { agencyNames, confirmationAgencies, sideNameOf } from './agencies';
 // ---------------------------------------------------------------- sub-pages
 export const CONF_SUBS = {
   nouvelles: ['new'],
-  attente: ['to_check', 'no_answer', 'busy', 'callback', 'postponed'],
+  attente: EN_COURS,
   confirmees: [...CONF_CONFIRMED],
   terminees: ['duplicate', 'wrong_number', 'fake'],
   /** the agent's confirmed orders that reached the customer (admin and managers see the whole team's) */
@@ -48,9 +49,12 @@ const STAGE_WHERE: Record<ConfStage, { conf?: ConfStatus[]; follow: ('none' | 't
   prepares: { follow: ['prepared'] },
   dispatchees: { follow: ['shipped'] },
 };
+/** The status is one of the « En cours » tab's. */
+const inEnCours = (s: string | null | undefined) => (EN_COURS as readonly string[]).includes(s ?? '');
 const id = z.number().int().positive();
 const ids = z.array(id).min(1).max(500);
 const MIN = 60_000;
+const HOUR = 60 * MIN;
 const DAY = 86_400_000;
 
 /** Managers see the team: statistics, assign / remove agents. */
@@ -150,10 +154,10 @@ export function computeDue(rows: TodoRow[], s: CallSettings, now: number): Map<n
     if (d.kind.startsWith('first') && d.at !== null) deadline = { t: d.at, m: 'first' };
     else if (d.kind === 'now' && d.at !== null) {
       if (r.nextCallAt) deadline = { t: d.at, m: 'first' };
-      else {
-        const sl = slotAt(now, s);
-        deadline = sl.open ? { t: sl.to, m: 'slot' } : { t: d.at, m: 'first' };
-      }
+      // the end of the call slot its try was due in: this slot = the time left (green), an earlier one = a missed call,
+      // red since then and first in the list (the owner, 18 Dec 2026: « when we miss the appel it goes to the top »).
+      // Before, this clock started again at every slot: an order nobody had called for 3 days was green.
+      else deadline = { t: slotAt(d.at, s).to, m: 'slot' };
     } else if (d.kind === 'later' && d.at !== null) {
       deadline = { t: d.at, m: 'start', e: r.nextCallAt ? d.at + 30 * MIN : slotAt(d.at, s).to };
     } else if (d.kind === 'missed') {
@@ -237,6 +241,12 @@ export interface QueueRow extends Order {
    * boutiques » the rows of several shops are in one list, each with its own number (null: not a queue list)
    */
   tries: number | null;
+  /** En cours: since when it is there (ms), null elsewhere */
+  since: number | null;
+  /** En cours: over the shop's hours (36 at the start): red, and first while it can be called */
+  old: boolean;
+  /** its place by the countdown (the most urgent first): « Tous les vendeurs » puts several shops' rows in one order */
+  rank: number | null;
 }
 
 const QueueInput = z.object({
@@ -252,7 +262,7 @@ const QueueInput = z.object({
   /** the managers' « Toutes / Non affectées / Affectées » (Nouvelles, En cours): no agent yet, or given to one */
   assigned: z.enum(['free', 'given']).optional(),
   /** one of the counters over the list (QUEUE_BUCKETS): only those orders */
-  bucket: z.enum(['late', 'soon', 'ontime', 'now', 'later', 'postponed']).optional(),
+  bucket: z.enum(['late', 'soon', 'ontime', 'old', 'now', 'later', 'postponed']).optional(),
   /** a team from the settings: its manager and its agents */
   teamId: z.string().max(40).optional(),
   /** « Agent manager » (the owner, 9 Dec 2026): the orders this manager or anyone under him holds */
@@ -285,13 +295,15 @@ export const DEFAULT_SORT: Record<ConfSub, { sort: 'created_at' | 'confirmed_at'
  * The counters at the top of Nouvelles and En cours (the owner's design, 25 Nov 2026); each is a filter too.
  * - Nouvelles: « En retard » (its first call is past due: the row's chrono shows + in red, the banner's « en retard »),
  *   « À appeler vite » (due in the next 30 minutes), « À temps » (later, or the next call slot).
- * - En cours: « Reportées » (the customer asked for another day), « Plus tard » (a time to come: a callback, the next
- *   slot), « À rappeler » (due now or late, a missed try too).
+ * - En cours: « Plus de 36 h » (18 Dec 2026: there for too long, isOld), « Reportées » (the customer asked for another
+ *   day), « Plus tard » (a time to come: a callback, the next slot), « À rappeler » (due now or late, a missed try too).
  */
-export const QUEUE_BUCKETS = { nouvelles: ['late', 'soon', 'ontime'], attente: ['now', 'later', 'postponed'] } as const;
+export const QUEUE_BUCKETS = { nouvelles: ['late', 'soon', 'ontime'], attente: ['old', 'now', 'later', 'postponed'] } as const;
 export type QueueBucket = (typeof QUEUE_BUCKETS)[keyof typeof QUEUE_BUCKETS][number];
 const SOON = 30 * MIN;
-export function bucketOf(sub: 'nouvelles' | 'attente', o: { confStatus: string }, d: DueInfo | undefined, now: number): QueueBucket {
+/** before every clock (any moment in ms is far above it) */
+const OLD_FIRST = -1e14;
+export function bucketOf(sub: 'nouvelles' | 'attente', o: { confStatus: string }, d: DueInfo | undefined, now: number, old = false): QueueBucket {
   if (sub === 'nouvelles') {
     const dl = d?.deadline;
     // 'start': the clock starts at a later slot (nothing to do before)
@@ -299,6 +311,7 @@ export function bucketOf(sub: 'nouvelles' | 'attente', o: { confStatus: string }
     if (dl.t < now) return 'late';
     return dl.t - now <= SOON ? 'soon' : 'ontime';
   }
+  if (old) return 'old';
   if (o.confStatus === 'postponed') return 'postponed';
   return d && (d.kind === 'later' || d.kind === 'first_next') ? 'later' : 'now';
 }
@@ -332,7 +345,7 @@ async function queueList(ctx: Ctx, i: z.infer<typeof QueueInput>) {
   const stage = i.sub === 'confirmees' && i.stage ? STAGE_WHERE[i.stage] : null;
   const conf = (i.status ? [i.status] : [...allowed]).filter((s) => !stage?.conf || stage.conf.includes(s));
   // (a status and a stage that never meet: « Confirmée » and « Sans stock »)
-  if (!conf.length) return { rows: [] as QueueRow[], total: 0, page: i.page, pageSize: i.pageSize, assign: null, buckets: null, tries: null };
+  if (!conf.length) return { rows: [] as QueueRow[], total: 0, page: i.page, pageSize: i.pageSize, assign: null, buckets: null, tries: null, oldHours: null, missed: null };
   const found = await listOrders(ctx, {
     conf,
     follow: i.sub === 'livrees' ? ['delivered'] : stage ? stage.follow : i.sub === 'confirmees' ? [...NOT_SENT] : undefined,
@@ -359,25 +372,51 @@ async function queueList(ctx: Ctx, i: z.infer<typeof QueueInput>) {
   let due = new Map<number, DueInfo>();
   /** the shop's « annuler après N tentatives » (the dots of En cours) */
   let tries: number | null = null;
+  const now = ctx.now();
+  /** En cours: since when each order is there, the ones over the shop's hours, and the ones whose call was missed */
+  const since = new Map<number, number>();
+  const old = new Set<number>();
+  const late = new Set<number>();
+  /** the shop's « plus de N heures » (0: off), null elsewhere */
+  let oldHours: number | null = null;
   if (queue) {
     const calls = await getSetting(ctx.db, 'calls');
     tries = calls.tries;
-    due = computeDue(await loadTodo(ctx.db, queueSql(ctx, 'conf')), calls, ctx.now());
+    const todo = await loadTodo(ctx.db, queueSql(ctx, 'conf'));
+    due = computeDue(todo, calls, now);
+    if (i.sub === 'attente') {
+      const after = oldAfterMs(calls);
+      oldHours = after / HOUR;
+      const mine = todo.filter((o) => inEnCours(o.status));
+      const at = await enCoursSince(ctx.db, mine.map((o) => o.id));
+      for (const o of mine) {
+        const t = at.get(o.id) ?? o.createdAt;
+        since.set(o.id, t);
+        if (isOld(o, t, now, after)) old.add(o.id);
+        const w = callWindow(o, calls);
+        if (w && w.end < now) late.add(o.id);
+      }
+    }
   }
+  // the countdown that shows (a waiting order counts from the end of its first slot) — and before every countdown, the
+  // orders over the shop's hours that can be called now, the oldest first (called in this slot: back to its next slot)
+  const rank = (id: number) => {
+    const d = due.get(id)?.deadline;
+    if (old.has(id) && d?.m !== 'start') return OLD_FIRST + since.get(id)!;
+    return d ? (d.m === 'start' ? d.e ?? d.t : d.t) : null;
+  };
   let page = found;
   let scoredAll = false;
   /** the switch's numbers: orders of this list (its search and filters) with no agent yet / given to one */
   let assign: { free: number; given: number } | null = null;
   /** the counters over the list (its search, filters and switch), before one of them filters it */
   let buckets: Partial<Record<QueueBucket, number>> | null = null;
+  /** En cours: of « À rappeler », the calls already missed */
+  let missed: number | null = null;
   if (whole) {
     let all = [...found.rows];
     if (base === 'deadline') {
-      // the countdown that shows: a waiting order counts from the end of its first slot
-      const key = (id: number) => {
-        const d = due.get(id)?.deadline;
-        return d ? (d.m === 'start' ? d.e ?? d.t : d.t) : Number.POSITIVE_INFINITY;
-      };
+      const key = (id: number) => rank(id) ?? Number.POSITIVE_INFINITY;
       all.sort((a, b) => (key(a.id) - key(b.id)) * (byDeadline && dir === 'desc' ? -1 : 1) || a.id - b.id);
     }
     if (byScore || i.level) {
@@ -396,10 +435,10 @@ async function queueList(ctx: Ctx, i: z.infer<typeof QueueInput>) {
     if (i.assigned) all = all.filter((o) => (i.assigned === 'free' ? !o.agentId : !!o.agentId));
     if (i.sub === 'nouvelles' || i.sub === 'attente') {
       const sub = i.sub;
-      const now = ctx.now();
-      const of = new Map(all.map((o) => [o.id, bucketOf(sub, o, due.get(o.id), now)] as const));
+      const of = new Map(all.map((o) => [o.id, bucketOf(sub, o, due.get(o.id), now, old.has(o.id))] as const));
       buckets = Object.fromEntries(QUEUE_BUCKETS[sub].map((k) => [k, 0]));
       for (const k of of.values()) buckets[k] = (buckets[k] ?? 0) + 1;
+      if (sub === 'attente') missed = all.filter((o) => of.get(o.id) === 'now' && late.has(o.id)).length;
       if (i.bucket) all = all.filter((o) => of.get(o.id) === i.bucket);
     }
     page = { ...found, total: i.level || i.assigned || i.bucket ? all.length : found.total, page: i.page, pageSize: i.pageSize, rows: all.slice((i.page - 1) * i.pageSize, i.page * i.pageSize) };
@@ -446,8 +485,74 @@ async function queueList(ctx: Ctx, i: z.infer<typeof QueueInput>) {
     rotateAt: rot.get(o.id) ?? null,
     lastBusy: busyLast.has(o.id),
     tries,
+    since: since.get(o.id) ?? null,
+    old: old.has(o.id),
+    rank: queue ? rank(o.id) : null,
   }));
-  return { ...page, rows, assign, buckets, tries };
+  return { ...page, rows, assign, buckets, tries, oldHours, missed };
+}
+
+// ---------------------------------------------------------------- the red box « plus de 36 h » (the superviseur gets involved)
+export interface OldPerson {
+  /** a<id> an agent · g<id> a confirmation agency (one line: its agents stay private to the seller) · none: no agent yet */
+  key: string;
+  kind: 'agent' | 'agency' | 'none';
+  /** the agent's account here (an agency's chief: his account in this store); the agency's id */
+  id: number | null;
+  /** an agency's chief: the agent's id in the agency, the same in every seller's store (« Tous les vendeurs ») */
+  aid: number | null;
+  name: string;
+  n: number;
+  value: number;
+  /** since when his oldest one is in En cours (ms) */
+  since: number;
+  /** his orders, the oldest first (« Donner à… » gives them all at once) */
+  ids: number[];
+  /** « Tous les vendeurs »: the same, seller by seller (fanout.ts) */
+  at?: { seller: { id: number; name: string }; ids: number[] }[];
+}
+
+/**
+ * The orders over the shop's hours in En cours, person by person, for who leads: the owner and the administrators (an
+ * agency is one line, its agents stay private), an agent manager his team's, an agency's chief and chefs d'équipe
+ * theirs. The same orders as « Plus de 36 h » over the list.
+ */
+export async function oldOrders(ctx: Ctx): Promise<{ hours: number; n: number; value: number; people: OldPerson[] }> {
+  const now = ctx.now();
+  const after = oldAfterMs(await getSetting(ctx.db, 'calls'));
+  const none = { hours: after / HOUR, n: 0, value: 0, people: [] as OldPerson[] };
+  if (!after) return none;
+  const rows = await ctx.db.query(`SELECT id, agent_id, conf_agency_id, total, next_call_at, created_at FROM sales o WHERE conf_status = ANY($1)${statsSql(ctx, 'o')}`, [EN_COURS]);
+  const at = await enCoursSince(ctx.db, rows.map((r: any) => num(r.id)));
+  const list = rows
+    .map((r: any) => ({ id: num(r.id), agentId: numOrNull(r.agent_id), agencyId: numOrNull(r.conf_agency_id), total: num(r.total), nextCallAt: isoOrNull(r.next_call_at), since: at.get(num(r.id)) ?? Date.parse(iso(r.created_at)) }))
+    .filter((o) => isOld(o, o.since, now, after))
+    .sort((a, b) => a.since - b.since || a.id - b.id);
+  if (!list.length) return none;
+  const AP = await agencyPeople(ctx);
+  const storeSide = agencyOf(ctx) === null;
+  const [who, agencies] = await Promise.all([names(ctx.db), storeSide && list.some((o) => o.agencyId !== null) ? agencyNames(ctx) : Promise.resolve([])]);
+  const people = new Map<string, OldPerson>();
+  for (const o of list) {
+    const ag = storeSide ? o.agencyId : null;
+    const key = ag !== null ? `g${ag}` : o.agentId !== null ? `a${AP?.get(o.agentId) ?? o.agentId}` : 'none';
+    const p = people.get(key) ?? {
+      key,
+      kind: ag !== null ? ('agency' as const) : o.agentId !== null ? ('agent' as const) : ('none' as const),
+      id: ag ?? o.agentId,
+      aid: ag === null && o.agentId !== null ? AP?.get(o.agentId) ?? null : null,
+      name: ag !== null ? agencies.find((a) => a.id === ag)?.name ?? '—' : o.agentId !== null ? who.get(o.agentId) ?? '—' : '',
+      n: 0,
+      value: 0,
+      since: o.since,
+      ids: [],
+    };
+    p.n++;
+    p.value += o.total;
+    p.ids.push(o.id);
+    people.set(key, p);
+  }
+  return { hours: after / HOUR, n: list.length, value: list.reduce((s, o) => s + o.total, 0), people: [...people.values()].sort((a, b) => b.n - a.n || a.since - b.since) };
 }
 
 // ---------------------------------------------------------------- KPI blocks
@@ -786,24 +891,11 @@ async function nouvellesStats(ctx: Ctx, i: { team?: string; per?: z.infer<typeof
 }
 
 // ---------------------------------------------------------------- En cours › Statistiques (27 Nov 2026)
-/** The confirmation statuses of the « En cours » tab: an order called once already, waiting for another call. */
-const EN_COURS = CONF_SUBS.attente as readonly string[];
 /** How an order leaves En cours: confirmed (also « sans stock »), cancelled, a fake, a wrong number. */
 const EC_CLOSED = ['confirmed', 'no_stock', 'cancelled', 'fake', 'wrong_number'];
-/** A call back (« Rappel », « Reportée ») is on time until 30 minutes after the time picked: the list's call window. */
-const CALLBACK_WINDOW = 30 * MIN;
-const HOUR = 60 * MIN;
 /** Closed without ever reaching the client: cancelled after the tries with no answer (or « injoignable »), a wrong number. */
 const neverReached = (to: string, note: string | null) =>
   to === 'wrong_number' || (to === 'cancelled' && (noAnswerNote(note) || reasonCode(note) === 'unreachable' || /^\s*(pas de r[ée]ponse|no answer)/i.test(note ?? '')));
-/** The call slot after the one `t` is in: when the next try of an unanswered call is due, and until when. */
-function nextSlot(t: number, s: CallSettings): { at: number; end: number } {
-  const cur = slotAt(t, s);
-  const from = cur.open ? cur.to : cur.from;
-  const nx = slotAt(from, s);
-  const at = nx.open ? from : nx.from;
-  return { at, end: slotAt(at, s).to };
-}
 
 export interface EcSum {
   /** calls made on orders already called once (the call backs) */
@@ -824,6 +916,8 @@ export interface EcAgent extends EcSum {
   late: number;
   /** his orders in En cours right now (the owner, 4 Dec 2026: « by agency or team member number of en cours ») */
   inProgress: number;
+  /** of those, there for more than the shop's hours (36 at the start, 18 Dec 2026) */
+  old: number;
 }
 export interface EcTeam extends EcSum {
   key: string;
@@ -836,6 +930,7 @@ export interface EcTeam extends EcSum {
   agents: number | null;
   inProgress: number;
   late: number;
+  old: number;
 }
 
 /**
@@ -895,7 +990,7 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
     cl.forEach((c, k) => {
       anyCall.push({ at: c.at, by: c.by!, agencyId: o.agencyId });
       // the first call is Nouvelles'; a change made on an order that was not in En cours is not a call back
-      if (k === 0 || (c.kind === 'conf_status' && !EN_COURS.includes(c.from ?? ''))) return;
+      if (k === 0 || (c.kind === 'conf_status' && !inEnCours(c.from))) return;
       // when it was due: the call-back time it had (+30 min), else within the call slot after the last call
       const nca: string | null = c.kind === 'conf_status' && c.data && 'nca' in c.data ? c.data.nca : cl[k - 1].data?.callback ?? null;
       const end = nca ? Date.parse(nca) + CALLBACK_WINDOW : nextSlot(cl[k - 1].at, calls).end;
@@ -903,7 +998,7 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
     });
     for (const e of evs) {
       // (an abandoned cart counts in the team's numbers only once confirmed: carts.ts)
-      if (e.kind !== 'conf_status' || !EN_COURS.includes(e.from ?? '') || !EC_CLOSED.includes(e.to) || cartLeftOut(o.came, e.to)) continue;
+      if (e.kind !== 'conf_status' || !inEnCours(e.from) || !EC_CLOSED.includes(e.to) || cartLeftOut(o.came, e.to)) continue;
       // closed in En cours: called once at least before (else its first call closed it: Nouvelles)
       if (!cl.some((c) => c.at < e.at)) continue;
       const how = CONFIRMED_LIKE.includes(e.to) ? 'confirmed' : neverReached(e.to, e.note) ? 'never' : 'saidNo';
@@ -929,34 +1024,26 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
   };
   const sum = (w: { a: number; b: number }) => sumOf(backs.filter((b) => inW(w, b.at)), closes.filter((c) => inW(w, c.at)));
   // right now: the orders of the En cours tab; a call back is late past its window, « due within the hour » before
-  const rows = (
-    await ctx.db.query(
-      `SELECT id, agent_id, conf_agency_id, total, attempts, next_call_at, last_call_at, created_at, assigned_at FROM sales o
-        WHERE conf_status = ANY($1)${statsSql(ctx, 'o')}`,
-      [EN_COURS],
-    )
-  )
+  const inTab = await ctx.db.query(
+    `SELECT id, agent_id, conf_agency_id, total, attempts, next_call_at, last_call_at, created_at, assigned_at FROM sales o
+      WHERE conf_status = ANY($1)${statsSql(ctx, 'o')}`,
+    [EN_COURS],
+  );
+  const oldAfter = oldAfterMs(calls);
+  const since = await enCoursSince(ctx.db, oldAfter ? inTab.map((r: any) => num(r.id)) : []);
+  const rows = inTab
     .map((r: any) => {
       const created = Date.parse(iso(r.created_at));
       const assigned = r.agent_id && r.assigned_at ? Date.parse(iso(r.assigned_at)) : null;
-      const attempts = num(r.attempts);
-      const next = r.next_call_at ? Date.parse(iso(r.next_call_at)) : null;
-      const last = r.last_call_at ? Date.parse(iso(r.last_call_at)) : assigned && assigned > created ? assigned : created;
-      // its next call: the time picked, else the slot after the last try (past the shop's tries: until that slot ends);
-      // never called (an « À vérifier »): its first call, Nouvelles'
-      let win: { at: number; end: number } | null = null;
-      if (next !== null) win = { at: next, end: next + CALLBACK_WINDOW };
-      else if (attempts > 0 && attempts < calls.tries) win = nextSlot(last, calls);
-      else if (attempts > 0) {
-        const sl = slotAt(last, calls);
-        win = { at: last, end: sl.open ? sl.to : sl.from };
-      }
+      const nextCallAt = isoOrNull(r.next_call_at);
+      const win = callWindow({ attempts: num(r.attempts), nextCallAt, lastCallAt: isoOrNull(r.last_call_at), start: assigned && assigned > created ? assigned : created }, calls);
       return {
         agentId: numOrNull(r.agent_id),
         agencyId: numOrNull(r.conf_agency_id),
         total: num(r.total),
         late: !!win && win.end < now,
         soon: !!win && win.end >= now && win.at <= now + HOUR,
+        old: isOld({ nextCallAt }, since.get(num(r.id)) ?? created, now, oldAfter),
       };
     })
     .filter((o) => inView(o.agentId, o.agencyId));
@@ -965,6 +1052,9 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
     value: rows.reduce((s, o) => s + o.total, 0),
     late: rows.filter((o) => o.late).length,
     dueHour: rows.filter((o) => o.soon).length,
+    /** there for more than the shop's hours (18 Dec 2026: « beyond 36h »), and what they are worth */
+    old: rows.filter((o) => o.old).length,
+    oldValue: rows.filter((o) => o.old).reduce((s, o) => s + o.total, 0),
   };
   // one line per agent: the store's own agents (an agency's agents stay private: never a line here) — for an agency's
   // chief, his agency's agents
@@ -975,7 +1065,7 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
   const ownLate = ownProg.filter((o) => o.late);
   const ids = new Set<number>([...ownB.map((b) => b.by), ...ownC.map((c) => c.agentId!), ...ownProg.map((o) => o.agentId!)]);
   const agents: EcAgent[] = [...ids]
-    .map((id) => ({ id: AP ? AP.get(id)! : id, name: who.get(id) ?? '—', ...sumOf(ownB.filter((b) => b.by === id), ownC.filter((c) => c.agentId === id)), late: ownLate.filter((o) => o.agentId === id).length, inProgress: ownProg.filter((o) => o.agentId === id).length }))
+    .map((id) => ({ id: AP ? AP.get(id)! : id, name: who.get(id) ?? '—', ...sumOf(ownB.filter((b) => b.by === id), ownC.filter((c) => c.agentId === id)), late: ownLate.filter((o) => o.agentId === id).length, inProgress: ownProg.filter((o) => o.agentId === id).length, old: ownProg.filter((o) => o.old && o.agentId === id).length }))
     .sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name));
   // the store's owner and administrators (not inside one of his teams): each team side by side, the load per agent
   const dir = director && !opened;
@@ -1003,6 +1093,7 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
           agents: [...active].filter((id) => m.has(id)).length,
           inProgress: rows.filter((o) => o.agencyId === null && o.agentId !== null && m.has(o.agentId)).length,
           late: ownLate.filter((o) => m.has(o.agentId!)).length,
+          old: ownProg.filter((o) => o.old && m.has(o.agentId!)).length,
         };
       }),
       ...A.map((a): EcTeam => ({
@@ -1013,6 +1104,7 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
         agents: null,
         inProgress: rows.filter((o) => o.agencyId === a.id).length,
         late: rows.filter((o) => o.late && o.agencyId === a.id).length,
+        old: rows.filter((o) => o.old && o.agencyId === a.id).length,
       })),
     ].filter((x) => x.kind === 'team' || x.inProgress || x.calls || x.confirmed + x.saidNo + x.never);
     // what no team has: orders with no agent, people in no team — one line, so the lines add up to the cards
@@ -1026,10 +1118,11 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
       agents: [...active].filter((x) => !inTeams.has(x)).length,
       inProgress: rows.filter((o) => o.agencyId === null && out(o.agentId)).length,
       late: rows.filter((o) => o.late && o.agencyId === null && out(o.agentId)).length,
+      old: rows.filter((o) => o.old && o.agencyId === null && out(o.agentId)).length,
     };
     if (rest.inProgress || rest.calls || rest.confirmed + rest.saidNo + rest.never) teams.push(rest);
     // « Toutes les équipes »: the lines above added up, never an average of the teams
-    const add = (k: keyof EcSum | 'inProgress' | 'late') => teams!.reduce((s, r) => s + r[k], 0);
+    const add = (k: keyof EcSum | 'inProgress' | 'late' | 'old') => teams!.reduce((s, r) => s + r[k], 0);
     allTeams = {
       key: 'all',
       kind: 'team',
@@ -1043,12 +1136,15 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
       agents: teams.reduce((s, r) => s + (r.agents ?? 0), 0),
       inProgress: add('inProgress'),
       late: add('late'),
+      old: add('old'),
     };
   }
   return {
     today: sum(W0),
     prev: sum(W1),
     live,
+    /** the shop's « plus de N heures » (0: off) */
+    oldHours: oldAfter / HOUR,
     agents,
     /** the agent table's « Équipe » line: those agents' numbers added up */
     agentsTotal: sumOf(ownB, ownC),
@@ -1062,6 +1158,130 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
     /** « Tous les vendeurs » of an agency: each seller side by side, and all of them (fanout.ts; one store: none) */
     sellers: null as EcTeam[] | null,
     allSellers: null as EcTeam | null,
+  };
+}
+
+// ---------------------------------------------------------------- En cours › « Taux de conversion » (18 Dec 2026)
+/** A call that left the order in En cours (« À vérifier » waits for its first call: it has not entered yet). */
+const CALLED_EN_COURS = EN_COURS.filter((k) => k !== 'to_check');
+export interface SvSum {
+  /** orders that entered En cours in the period: their first call (or the one after « comme nouvelle ») did not end them */
+  entered: number;
+  /** of those, confirmed since (« sans stock » too): saved */
+  saved: number;
+  /** cancelled, fake or a wrong number since */
+  lost: number;
+  /** still in En cours (or back in « Nouvelle ») */
+  pending: number;
+  /** what the saved ones are worth, in DA */
+  value: number;
+}
+export interface SvLine extends SvSum {
+  key: string;
+  /** 'agent'; a team, an agency (its agents private), 'none' (people in no team), a seller */
+  kind: 'agent' | 'team' | 'agency' | 'none' | 'seller';
+  /** an agent's id (an agency's chief: his id in the agency); a seller's store id */
+  id?: number;
+  name: string;
+}
+const SvInput = z.object({ team: z.string().max(40).optional(), per: KfInput.shape.per.optional(), from: DATE.optional(), to: DATE.optional() });
+
+/**
+ * En cours › Statistiques, « Taux de conversion » (the owner, 18 Dec 2026: « taux de conversion of how much we save from
+ * en cours / how many orders entered the en cours »): the orders that entered En cours in the period and what became of
+ * them. A « taux » counts every one of them, the ones still waiting too (his rule, 27 Nov 2026) — so the orders that
+ * entered today weigh on it until they are settled; the period before is read as it stood then (the same share of fresh
+ * orders), so the arrow compares like with like. The lists' own scope; a duplicate counts for nobody, an abandoned cart
+ * only once confirmed (carts.ts). By the order's agent of today, as « how they ended » above.
+ */
+async function enCoursSaved(ctx: Ctx, i: z.infer<typeof SvInput>) {
+  const now = ctx.now();
+  const R = kfRange(now, { per: i.per ?? '7', from: i.from, to: i.to });
+  const span = Math.max(1, R.b - R.a);
+  const W0 = { a: R.a, b: Math.min(R.b, now + 1) };
+  const W1 = { a: R.a - span, b: W0.b - span };
+  const director = isShopOwner(ctx.session) && agencyOf(ctx) === null;
+  const T = director ? await getSetting(ctx.db, 'teams') : [];
+  const { opened, membersOf, inView } = teamView(T, director ? i.team : undefined);
+  const AP = await agencyPeople(ctx);
+  const ownA = AP ? agencyOf(ctx) : null;
+  const ours = (by: number) => !AP || AP.has(by);
+  type In = { agentId: number | null; agencyId: number | null; total: number; how: 'saved' | 'lost' | 'pending' };
+  /** the orders that entered in `w`, as they stand now — or as they stood at `asOf` */
+  const cohort = async (w: { a: number; b: number }, asOf: number | null): Promise<In[]> => {
+    if (w.b <= w.a) return [];
+    const got = await ctx.db.query(
+      `SELECT o.id, o.agent_id, o.conf_agency_id, o.came, o.total, o.conf_status
+         FROM (SELECT DISTINCT order_id FROM order_events
+                WHERE kind = 'conf_status' AND at >= $1 AND at < $2 AND to_value = ANY($3) AND NOT (COALESCE(from_value, '') = ANY($3))) e
+         JOIN sales o ON o.id = e.order_id WHERE true${statsSql(ctx, 'o')}`,
+      [isoT(w.a), isoT(w.b), CALLED_EN_COURS],
+    );
+    const was = new Map<number, string>();
+    if (asOf !== null) {
+      const ids = got.map((r: any) => num(r.id));
+      for (let k = 0; k < ids.length; k += 1000)
+        for (const r of await ctx.db.query(
+          `SELECT DISTINCT ON (order_id) order_id, to_value FROM order_events
+            WHERE kind = 'conf_status' AND order_id = ANY($1) AND at <= $2 ORDER BY order_id, at DESC, id DESC`,
+          [ids.slice(k, k + 1000), isoT(asOf)],
+        ))
+          was.set(num(r.order_id), String(r.to_value));
+    }
+    return got.flatMap((r: any): In[] => {
+      const status = (asOf === null ? undefined : was.get(num(r.id))) ?? String(r.conf_status);
+      const agentId = numOrNull(r.agent_id);
+      const agencyId = numOrNull(r.conf_agency_id);
+      if (status === 'duplicate' || cartLeftOut(r.came ?? null, status) || !inView(agentId, agencyId)) return [];
+      return [{ agentId, agencyId, total: num(r.total), how: CONFIRMED_LIKE.includes(status) ? 'saved' : CANCELLED_LIKE.includes(status) ? 'lost' : 'pending' }];
+    });
+  };
+  const cur = await cohort(W0, null);
+  const before = await cohort(W1, now - span);
+  const sumOf = (L: In[]): SvSum => ({
+    entered: L.length,
+    saved: L.filter((o) => o.how === 'saved').length,
+    lost: L.filter((o) => o.how === 'lost').length,
+    pending: L.filter((o) => o.how === 'pending').length,
+    value: L.reduce((s, o) => s + (o.how === 'saved' ? o.total : 0), 0),
+  });
+  const who = await names(ctx.db);
+  // one line per agent: the store's own (an agency's stay private) — for an agency's chief, his agency's
+  const own = cur.filter((o) => o.agencyId === ownA && o.agentId !== null && ours(o.agentId));
+  const best = (a: SvLine, b: SvLine) => b.entered - a.entered || a.name.localeCompare(b.name);
+  const agents: SvLine[] = [...new Set(own.map((o) => o.agentId!))]
+    .map((id): SvLine => ({ key: `a${AP ? AP.get(id)! : id}`, kind: 'agent', id: AP ? AP.get(id)! : id, name: who.get(id) ?? '—', ...sumOf(own.filter((o) => o.agentId === id)) }))
+    .sort(best);
+  // the store's owner and administrators (not inside one of his teams): each team, each agency (one line), then the rest
+  const dir = director && !opened;
+  let teams: SvLine[] | null = null;
+  if (dir) {
+    const A = await agencyNames(ctx);
+    const inTeams = new Set<number>(T.flatMap((t) => [...membersOf(t)]));
+    teams = [
+      ...T.map((t): SvLine => {
+        const m = membersOf(t);
+        return { key: `t${t.id}`, kind: 'team', name: t.name, ...sumOf(own.filter((o) => m.has(o.agentId!))) };
+      }),
+      ...A.map((a): SvLine => ({ key: `a${a.id}`, kind: 'agency', name: a.name, ...sumOf(cur.filter((o) => o.agencyId === a.id)) })),
+      { key: 'none', kind: 'none' as const, name: '', ...sumOf(cur.filter((o) => o.agencyId === null && (o.agentId === null || !inTeams.has(o.agentId)))) },
+    ]
+      .filter((x) => x.entered > 0)
+      .sort((a, b) => Number(a.kind === 'none') - Number(b.kind === 'none') || best(a, b));
+  }
+  return {
+    /** the first and the last day of the period, and of the one before */
+    from: isoT(W0.a),
+    to: isoT(W0.b),
+    now: sumOf(cur),
+    prev: sumOf(before),
+    agents,
+    director: dir,
+    team: opened ? { key: `t${opened.id}`, name: opened.name } : null,
+    teams,
+    agency: AP !== null,
+    /** « Tous les vendeurs » of an agency: each seller side by side (fanout.ts; one store: none) */
+    sellers: null as SvLine[] | null,
   };
 }
 
@@ -1908,30 +2128,44 @@ async function banner(ctx: Ctx) {
   const L = todo.map((o) => ({ o, d: due.get(o.id)! }));
   const forMe = (x: (typeof L)[number]) => !x.o.agentId || x.o.agentId === me;
   const mine = L.filter((x) => x.o.agentId === me);
-  const late = mine.filter((x) => x.d.kind === 'missed').length;
+  // a call of En cours missed (its slot gone by without a call, a « Rappel » past its time): the very rule of the lists and
+  // the statistics (callWindow). Until 18 Dec 2026 only an order past its last try was late: the others stayed « à appeler
+  // maintenant », slot after slot, and the banner never turned red for them
+  const isLate = (x: (typeof L)[number]) => {
+    const w = isNew(x) ? null : callWindow(x.o, calls);
+    return !!w && w.end < now;
+  };
   // « nouvelles commandes » and their « en retard »: Nouvelles' own orders, so the banner and Nouvelles' « En retard »
   // counter say the same number (an order « À vérifier » never called is in En cours: a try to make there)
   const isNew = (x: (typeof L)[number]) => x.o.status === 'new';
-  const nowN = mine.filter((x) => (x.d.kind === 'now' && !isNew(x)) || (!isNew(x) && (x.d.kind === 'first_late' || x.d.kind === 'first_due'))).length;
+  const late = mine.filter(isLate).length;
+  const nowN = mine.filter((x) => !isNew(x) && !isLate(x) && ['now', 'first_late', 'first_due'].includes(x.d.kind)).length;
+  // his orders of En cours over the shop's hours (36 at the start): red and first in his list
+  const oldAfter = oldAfterMs(calls);
+  const wait = oldAfter ? mine.filter((x) => inEnCours(x.o.status)) : [];
+  const since = await enCoursSince(ctx.db, wait.map((x) => x.o.id));
+  const old = new Set(wait.filter((x) => isOld(x.o, since.get(x.o.id) ?? x.o.createdAt, now, oldAfter)).map((x) => x.o.id));
   const fresh = L.filter((x) => isNew(x) && forMe(x) && (x.d.kind === 'first_late' || x.d.kind === 'first_due' || x.d.kind === 'now')).length;
   const night = L.filter((x) => isNew(x) && forMe(x) && x.d.kind === 'first_next').length;
   // (the very rule of Nouvelles' « En retard » counter: bucketOf)
   const firstLate = L.filter((x) => isNew(x) && forMe(x) && bucketOf('nouvelles', { confStatus: 'new' }, x.d, now) === 'late').length;
-  const cands = L.filter((x) => forMe(x) && x.d.deadline && ['first_late', 'first_due', 'first_next', 'now', 'missed'].includes(x.d.kind)).sort((a, b) => {
-    const A = a.d.deadline!.t;
-    const B = b.d.deadline!.t;
-    return Number(A < now) - Number(B < now) || (A < now ? B - A : A - B);
-  });
+  // « Prochaine » (encours.ts › NextCall): red and late before a try that has the rest of the slot — until 18 Dec 2026 that
+  // one came first, « Prochaine … 3 h » in a red banner
+  const next = L.filter((x) => forMe(x) && x.d.deadline && ['first_late', 'first_due', 'first_next', 'now', 'missed'].includes(x.d.kind))
+    .map(({ o, d }) => ({ id: o.id, ref: o.ref, deadline: d.deadline!, turn: turnOf(d.deadline!, old.has(o.id), now), t: d.deadline!.t, since: since.get(o.id) ?? o.createdAt }))
+    .sort(byTurn)[0];
   const sl = slotAt(now, calls);
   return {
     late,
+    old: old.size,
+    oldHours: oldAfter / HOUR,
     now: nowN,
     fresh,
     night,
     firstLate,
     slot: sl.open ? { key: sl.key, to: Math.round((sl.to - algiersDayStart(now)) / 3_600_000) } : null,
     nightFrom: calls.slots[0]?.from ?? 9,
-    next: cands[0] ? { id: cands[0].o.id, ref: cands[0].o.ref, deadline: cands[0].d.deadline } : null,
+    next: next ?? null,
   };
 }
 
@@ -2183,6 +2417,16 @@ export const confirmationProcs = {
   'confirmation.enCours': proc([...CONF_MANAGERS], z.object({ team: z.string().max(40).optional() }), async (ctx, i) => {
     needStats(ctx);
     return enCoursStats(ctx, i);
+  }),
+  /** En cours › Statistiques, « Taux de conversion »: the orders that entered En cours in a period, and how many were saved. */
+  'confirmation.enCoursSaved': proc([...CONF_MANAGERS], SvInput, async (ctx, i) => {
+    needStats(ctx);
+    return enCoursSaved(ctx, i);
+  }),
+  /** The red box over En cours (who leads the team): the orders there for more than 36 h, person by person. */
+  'confirmation.old': proc([...CONF_MANAGERS], z.object({}), async (ctx) => {
+    needStats(ctx);
+    return oldOrders(ctx);
   }),
   'confirmation.confirmed': proc([...SHOP_MANAGERS], KfInput, (ctx, i) => confirmedKpis(ctx, i)),
   /** Confirmation › Statistiques: leads, Leads quality, why we lose them, upsell, speed, agents and products. */
