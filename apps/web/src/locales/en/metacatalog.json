@@ -74,7 +74,9 @@
     "pending": "Sending",
     "ok": "Sent · up to date",
     "fix_one": "{{count}} to fix",
-    "fix_other": "{{count}} to fix"
+    "fix_other": "{{count}} to fix",
+    "empty": "Empty",
+    "again": "To send again: no catalog any more"
   },
   "net": {
     "wait": "waiting",

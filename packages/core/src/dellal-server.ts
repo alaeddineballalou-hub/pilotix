@@ -1023,7 +1023,7 @@ export async function runDellal(action: string, args: unknown, ctx: Ctx): Promis
   if (action === 'media') return readMedia(ctx, args as MediaArgs);
   if (action === 'photos') return sendPhotos(ctx, args as PhotosArgs);
   if (action === 'photoLinks') return photoLinks(ctx, args as { photos: PhotosArgs['photos']; side?: number });
-  if (action === 'landingHd') return landingHd(ctx, args as { key: string | null; data: string | null; width: number });
+  if (action === 'landingHd') return landingHd(ctx, args as { key: string | null; data: string | null; width: number; jpeg?: boolean });
   if (action === 'catchUp') return catchUpMeta(args as CatchUpArgs);
   if (action === 'history') return historyMeta(args as HistoryArgs);
   if (action === 'igRefresh') return igRefresh(String((args as any)?.token ?? ''));
@@ -1779,9 +1779,10 @@ async function photoLinks(ctx: Ctx, a: { photos: PhotosArgs['photos']; side?: nu
  * Landing pages: a light copy of an HD photo (WebP, at most `width` px wide, turned the right way up), from the bucket
  * (key) or from the shop's database (data, base64). null: sharp is missing, or the photo cannot be read.
  */
-async function landingHd(ctx: Ctx, a: { key: string | null; data: string | null; width: number }): Promise<{ base64: string } | null> {
+async function landingHd(ctx: Ctx, a: { key: string | null; data: string | null; width: number; jpeg?: boolean }): Promise<{ base64: string } | null> {
   const s = sharp();
-  if (!s || ![160, 480, 720, 960].includes(Number(a?.width))) return null;
+  // (jpeg: the copy Meta's and TikTok's catalogs download, its longest side at most `width`)
+  if (!s || !(a?.jpeg ? [1200] : [160, 480, 720, 960]).includes(Number(a?.width))) return null;
   let bytes: Buffer;
   if (a.data) bytes = Buffer.from(String(a.data), 'base64');
   else if (a.key) {
@@ -1792,6 +1793,15 @@ async function landingHd(ctx: Ctx, a: { key: string | null; data: string | null;
     bytes = got.bytes;
   } else return null;
   try {
+    if (a.jpeg) {
+      const jpg: Buffer = await s(bytes, { failOn: 'none', limitInputPixels: 80_000_000 })
+        .rotate()
+        .resize({ width: Number(a.width), height: Number(a.width), fit: 'inside', withoutEnlargement: true })
+        .flatten({ background: '#ffffff' })
+        .jpeg({ quality: 86 })
+        .toBuffer();
+      return { base64: jpg.toString('base64') };
+    }
     const out: Buffer = await s(bytes, { failOn: 'none', limitInputPixels: 80_000_000 })
       .rotate()
       .resize({ width: Number(a.width), withoutEnlargement: true })

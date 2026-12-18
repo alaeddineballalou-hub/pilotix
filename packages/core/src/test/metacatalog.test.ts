@@ -122,6 +122,8 @@ test('demo: the lists, their states and what stops a product', async () => {
   const { db, as } = await setup(120);
   // the scarf's page taken offline (Pilotix keeps it « À faire » at its next check; the catalogue says why first)
   await db.query(`DELETE FROM landing_pages WHERE product_id = (SELECT id FROM products WHERE sku = 'PX-ECH')`);
+  // the travel cot: a small picture on its page, and no HD photo of its own (the tests' shop gives every product one)
+  await db.query(`DELETE FROM product_photos WHERE product_id = (SELECT id FROM products WHERE sku = 'PX-LIT')`);
   const mk = await as(EMAILS.marketer);
   const b: any = await call('metacatalog.board', mk, {});
   assert.equal(b.catalog.connected, true);
@@ -235,6 +237,7 @@ test('server: the catalog is made once, only what changed goes, product sets, Me
   // the page's picture is stored by Pilotix: without its JPEG copy it cannot go yet
   const img = Number((await db.query(`INSERT INTO landing_images (w, h, t160, w480, w960) VALUES (900, 900, 'x', 'y', 'z') RETURNING id`))[0].id);
   await db.query(`UPDATE landing_pages SET images = $2 WHERE product_id = $1`, [pid, JSON.stringify([{ id: img }])]);
+  await db.query(`DELETE FROM product_photos WHERE product_id = $1`, [pid]);
   let board: any = await call('metacatalog.board', mk, {});
   assert.deepEqual(board.needJpeg, [{ id: img, url: `https://pilotix.test/api/lp/img/${img}/960.webp` }]);
   assert.equal(board.products.find((p: any) => p.id === pid).preparing, true);
@@ -802,4 +805,79 @@ test('server: Meta is asked to delete the catalog with a DELETE (its live produc
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test('the product’s own HD photos count (18 Dec 2026): a page with a small picture still goes, with their JPEG copy', async () => {
+  const { db, as } = await setup(120);
+  const made: any[] = [];
+  const server: any = {
+    publicUrl: 'https://pilotix.test',
+    publicApi: 'https://pilotix.test/api',
+    pagesUrl: () => 'https://go.pilotix.test',
+    courier: async () => null,
+    hashPassword: async (x: string) => x,
+    meta: async (action: string) => (action === 'catalogSetup' ? { catalogId: 'cat1' } : action === 'catalogBatch' ? { handle: 'h1', errors: [] } : action === 'catalogSet' ? { setId: 'set1' } : { ok: true }),
+    dellal: async (action: string, args: any) => (made.push({ action, ...args }), action === 'landingHd' ? { base64: JPEG } : null),
+  };
+  await setRaw(db, META_TOKEN_KEY, 'tok');
+  await setRaw(db, 'meta', { adAccountId: '123', hasToken: true });
+  const pid = Number((await db.query(`SELECT id FROM products WHERE sku = 'PX-LIT'`))[0].id);
+  // (the travel cot's page has a 400 px drawing: « Photo trop petite » until now)
+  await db.query(`DELETE FROM product_photos WHERE product_id = $1`, [pid]);
+  const photo = async (w: number, h: number) => Number((await db.query(`INSERT INTO product_photos (product_id, kind, store, w, h, bytes, thumb, data, position) VALUES ($1, 'photo', 'local', $2, $3, 9, 'data:image/jpeg;base64,/9j/AAAA', 'AAAA', 0) RETURNING id`, [pid, w, h]))[0].id);
+  const mk = await as(EMAILS.marketer, server);
+  const see = async () => ((await call('metacatalog.board', mk, {})) as any).products.find((p: any) => p.id === pid);
+  assert.equal((await see()).problem, 'photo');
+  // a very long banner: its copy is 1 200 × 300, still too small for Meta
+  const banner = await photo(4000, 1000);
+  assert.equal((await see()).problem, 'photo');
+  await db.query(`DELETE FROM product_photos WHERE id = $1`, [banner]);
+  const hd = await photo(1600, 1200);
+  assert.deepEqual([(await see()).problem, (await see()).preparing], [null, false]);
+  // it goes with the photo's JPEG copy; Meta downloads it there
+  const list: any = await call('metacatalog.listSave', mk, { name: 'Dormir' });
+  await call('metacatalog.add', mk, { listId: list.id, productId: pid });
+  const r: any = await call('metacatalog.send', mk, { id: list.id });
+  assert.deepEqual([r.blocked.length, r.sent > 0], [0, true]);
+  // a list « mise à jour toute seule » that held it before its photo came: it is on its way, not « à jour »; by hand:
+  // « changements à envoyer »
+  const stateOf = async () => ((await call('metacatalog.board', mk, {})) as any).lists.find((l: any) => l.id === list.id).state;
+  await db.query(`UPDATE meta_catalog_items SET status = 'ok' WHERE product_id = $1`, [pid]);
+  assert.equal(await stateOf(), 'ok');
+  await db.query(`DELETE FROM meta_catalog_items WHERE product_id = $1`, [pid]);
+  assert.equal(await stateOf(), 'pending');
+  await call('metacatalog.listAuto', mk, { id: list.id, on: false });
+  assert.equal(await stateOf(), 'changed');
+  const seen: string[] = [];
+  const spy = { ...server, meta: async (action: string, args: any) => (action === 'catalogBatch' && seen.push(...args.requests.map((x: any) => x.data.image[0].url)), server.meta(action)) };
+  await db.query(`DELETE FROM meta_catalog_items WHERE product_id = $1`, [pid]);
+  await call('metacatalog.send', await as(EMAILS.marketer, spy), { id: list.id });
+  const m = seen[0].match(/^https:\/\/pilotix\.test\/api\/lp\/hd\/(\d+)\/meta-([a-z0-9]+)\.jpg$/);
+  assert.equal(Number(m?.[1]), hd, seen[0]);
+  const admin = await as(EMAILS.admin, server);
+  assert.deepEqual(await call('landing.hdPhoto', admin, { id: hd, w: 'meta', tag: m![2] }), { type: 'image/jpeg', base64: JPEG });
+  assert.deepEqual([made.at(-1).width, made.at(-1).jpeg], [1200, true]);
+  assert.equal(await call('landing.hdPhoto', admin, { id: hd, w: 'meta', tag: 'wrong' }), null);
+  // no server to make it: nothing, never the small copy (a catalog would refuse it)
+  assert.equal(await call('landing.hdPhoto', await as(EMAILS.admin), { id: hd, w: 'meta', tag: m![2] }), null);
+});
+
+test('a list with no products, and one whose catalog was deleted since, never say « Envoyée · à jour » (18 Dec 2026)', async () => {
+  const { db, as } = await setup(120);
+  const mk = await as(EMAILS.marketer);
+  const state = async (name: string) => ((await call('metacatalog.board', mk, {})) as any).lists.find((l: any) => l.name === name).state;
+  assert.equal(await state('Bébé 0-6 mois'), 'ok');
+  await call('metacatalog.listSave', mk, { name: 'Toute neuve' });
+  assert.equal(await state('Toute neuve'), 'empty');
+  await db.query(`DELETE FROM meta_catalog_list_products WHERE list_id = (SELECT id FROM meta_catalog_lists WHERE name = 'Promo de la semaine')`);
+  assert.equal(await state('Promo de la semaine'), 'empty');
+  // « Supprimer le catalogue »: still on TikTok, so still somewhere; nowhere once TikTok is off
+  await call('metacatalog.deleteCatalog', await as(EMAILS.vendeur), {});
+  assert.notEqual(await state('Bébé 0-6 mois'), 'again');
+  await call('metacatalog.tiktok', mk, { on: false });
+  assert.equal(await state('Bébé 0-6 mois'), 'again');
+  // sent again: a new catalog takes it
+  const list = ((await call('metacatalog.board', mk, {})) as any).lists.find((l: any) => l.name === 'Bébé 0-6 mois');
+  await call('metacatalog.send', mk, { id: list.id });
+  assert.equal(await state('Bébé 0-6 mois'), 'ok');
 });

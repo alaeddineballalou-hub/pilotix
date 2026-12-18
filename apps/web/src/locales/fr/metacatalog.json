@@ -74,7 +74,9 @@
     "pending": "Envoi en cours",
     "ok": "Envoyée · à jour",
     "fix_one": "{{count}} à corriger",
-    "fix_other": "{{count}} à corriger"
+    "fix_other": "{{count}} à corriger",
+    "empty": "Vide",
+    "again": "À renvoyer : plus de catalogue"
   },
   "net": {
     "wait": "en attente",

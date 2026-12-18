@@ -366,7 +366,7 @@ function Column({
   const [name, setName] = useState(l.name);
   const depth = useRef(0);
   const prods = l.productIds.map((x) => byId.get(x)).filter((x): x is Product => !!x);
-  const primary = l.state === 'new' || l.state === 'changed';
+  const primary = l.state === 'new' || l.state === 'changed' || l.state === 'again';
   return (
     <section
       className={`ct-col ${over ? 'over' : ''}`}
@@ -497,7 +497,7 @@ function Column({
 
 function State({ l }: { l: List }) {
   const { t } = useTranslation();
-  const tone = l.state === 'ok' ? 'ok' : l.state === 'fix' ? 'warn' : l.state === 'pending' ? 'info' : 'mute';
+  const tone = l.state === 'ok' ? 'ok' : l.state === 'fix' || l.state === 'again' ? 'warn' : l.state === 'pending' ? 'info' : 'mute';
   return <span className={`lf-tag ${tone}`}>{t(`metacatalog.state.${l.state}`, { count: l.fix })}</span>;
 }
 

@@ -9,10 +9,11 @@
 // every list leaves the catalogs. TikTok's problems never stop Meta's sending: they show on the page.
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
-import { ADS_LIMITS, algiersDayStart, landingDescriptionText, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
+import { ADS_LIMITS, algiersDayStart, followProduct, landingDescriptionText, SQL_FOLLOW_DELIVERED } from '@pilotix/shared';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, publicApi } from '../rpc';
 import { getSetting } from '../settings';
 import { getRaw, META_TOKEN_KEY } from './admin';
+import { HD_CATALOG_SIDE, productPhotoSets } from './landing';
 import { LinkUse, pageLinks, prefixFor, readLinkUse } from './pagelinks';
 import { SOCIAL_KEYS } from './social';
 import { RESERVED } from './stockquery';
@@ -54,6 +55,8 @@ interface Pic {
   jpg: boolean;
   /** the colour it shows */
   v: number | null;
+  /** a product's HD photo the page follows (Produits › Photos HD): the server makes its JPEG copy when asked */
+  hd?: { id: number; tag: string };
 }
 interface Prod {
   id: number;
@@ -94,6 +97,21 @@ async function loadProducts(db: Db, ids?: number[]): Promise<Prod[]> {
   if (picIds.size)
     for (const r of await db.query(`SELECT id, w, h, jpg IS NOT NULL AS jpg FROM landing_images WHERE id = ANY($1)`, [[...picIds]]))
       pics.set(num(r.id), { w: num(r.w), h: num(r.h), jpg: !!r.jpg });
+  // a page also shows its product's own HD photos (landing.ts › followedRefs): they go to the catalogs too. Until
+  // 18 Dec 2026 they were not seen, and a product with big photos said « Photo trop petite ».
+  const sets = await productPhotoSets(db, rows.filter((r: any) => r.slug).map((r: any) => num(r.id)));
+  const hdPics = (r: any): Pic[] => {
+    const set = sets.get(num(r.id));
+    if (!set) return [];
+    const own = arr(r.images).map((e: any) => ({ url: e?.url ?? null, id: e?.id ? num(e.id) : null, v: numOrNull(e?.v) }));
+    return followProduct(own, set)
+      .add.filter((a) => a.hd)
+      .map((a) => {
+        // what Meta downloads: its JPEG copy, the longest side cut to HD_CATALOG_SIDE
+        const k = Math.min(1, HD_CATALOG_SIDE / Math.max(1, a.hd!.w, a.hd!.h));
+        return { id: null, url: a.url, w: Math.floor(a.hd!.w * k), h: Math.floor(a.hd!.h * k), jpg: true, v: a.v, hd: { id: a.hd!.id, tag: a.hd!.tag } };
+      });
+  };
   return rows.map((r: any) => ({
     id: num(r.id),
     name: String(r.name),
@@ -107,7 +125,7 @@ async function loadProducts(db: Db, ids?: number[]): Promise<Prod[]> {
           oldPrice: numOrNull(r.old_price),
           description: String(r.description ?? ''),
           variantLabel: String(r.variant_label ?? ''),
-          pics: arr(r.images)
+          pics: [...arr(r.images)
             .map((e: any): Pic | null => {
               if (e?.id) {
                 const k = pics.get(num(e.id));
@@ -115,7 +133,7 @@ async function loadProducts(db: Db, ids?: number[]): Promise<Prod[]> {
               }
               return e?.url ? { id: null, url: String(e.url), w: num(e.w), h: num(e.h), jpg: false, v: numOrNull(e.v) } : null;
             })
-            .filter((x: Pic | null): x is Pic => !!x),
+            .filter((x: Pic | null): x is Pic => !!x), ...hdPics(r)],
           linkUse: readLinkUse(r.link_use),
         }
       : null,
@@ -139,12 +157,12 @@ const arr = (v: unknown): any[] => {
 
 /** A picture Meta can download: a JPEG copy of a stored one, or an https JPEG / PNG address (the demo: any). */
 const usable = (p: Pic, demo = false) =>
-  p.w >= MIN_SIDE && p.h >= MIN_SIDE && (p.id ? p.jpg : !!p.url && (demo || /^https:\/\/\S+\.(jpe?g|png)(\?\S*)?$/i.test(p.url)));
+  p.w >= MIN_SIDE && p.h >= MIN_SIDE && (p.hd ? true : p.id ? p.jpg : !!p.url && (demo || /^https:\/\/\S+\.(jpe?g|png)(\?\S*)?$/i.test(p.url)));
 
 /** Why a product cannot go to Meta (null: it can). */
 export function problemOf(p: Prod, demo = false): 'nopage' | 'photo' | 'jpeg' | null {
   if (!p.page) return 'nopage';
-  const big = p.page.pics.filter((x) => x.w >= MIN_SIDE && x.h >= MIN_SIDE && (x.id || demo || /^https:\/\//i.test(x.url ?? '')));
+  const big = p.page.pics.filter((x) => x.w >= MIN_SIDE && x.h >= MIN_SIDE && (x.id || x.hd || demo || /^https:\/\//i.test(x.url ?? '')));
   if (!big.length) return 'photo';
   // a stored picture still without its JPEG copy: the browser makes it (Catalogue does it by itself)
   if (!big.some((x) => usable(x, demo))) return 'jpeg';
@@ -238,7 +256,7 @@ export function linesOf(p: Prod, w: Where): Line[] {
   const page = p.page;
   const pre = w.prefixOf ? w.prefixOf(page.linkUse) : w.prefix;
   const link = pre ? `${pre}${page.slug}` : `${w.pages}/${w.store ? `${w.store}/` : ''}${page.slug}`;
-  const urlOf = (x: Pic) => (x.id ? `${w.api}/lp/img/${x.id}/meta.jpg` : String(x.url));
+  const urlOf = (x: Pic) => (x.hd ? `${w.api}/lp/hd/${x.hd.id}/meta-${x.hd.tag}.jpg` : x.id ? `${w.api}/lp/img/${x.id}/meta.jpg` : String(x.url));
   const good = page.pics.filter((x) => usable(x, w.demo));
   const text = plainText(landingDescriptionText(page.description)).slice(0, 5000) || page.title;
   const many = p.variants.length > 1;
@@ -838,7 +856,24 @@ async function board(ctx: Ctx) {
     const ps = pids.map((x: number) => pById.get(x)!);
     const fix = ps.filter((p) => !!p.problem || p.meta === 'error' || p.tiktok === 'error').length;
     const pending = ps.some((p) => p.meta === 'pending' || p.preparing || p.tiktok === 'pending');
-    const state = !l.sent_at ? 'new' : fix ? 'fix' : l.changed_at && !l.auto_update ? 'changed' : pending || l.changed_at || (ttOk && !l.tt_sent_at) ? 'pending' : 'ok';
+    // a list without products has nothing sent; one sent to a catalog that was deleted since (« Supprimer le
+    // catalogue ») is in none: to be sent again (both said « Envoyée · à jour » until 18 Dec 2026)
+    const nowhere = !s.catalogId && !(t.on && t.catalogId && l.tt_sent_at);
+    // a product that can go and is not in the catalog yet (its page or its photo came since): the next sending takes it
+    const waits = metaOk && !!s.catalogId && ps.some((p) => !p.problem && !p.preparing && p.variants > 0 && p.meta === null);
+    const state = !ps.length
+      ? 'empty'
+      : !l.sent_at
+        ? 'new'
+        : nowhere
+          ? 'again'
+          : fix
+            ? 'fix'
+            : (l.changed_at || waits) && !l.auto_update
+              ? 'changed'
+              : pending || waits || l.changed_at || (ttOk && !l.tt_sent_at)
+                ? 'pending'
+                : 'ok';
     // where the list is: each catalog's own state (the page shows them once TikTok is on)
     const net = (on: boolean, sent: boolean, k: 'meta' | 'tiktok') =>
       !on || !l.sent_at ? null : !sent ? ('wait' as const) : ps.some((p) => p[k] === 'error') ? ('fix' as const) : ps.some((p) => p[k] === 'pending') || l.changed_at ? ('pending' as const) : ('ok' as const);
@@ -850,7 +885,7 @@ async function board(ctx: Ctx) {
       changedAt: isoOrNull(l.changed_at),
       productIds: pids,
       fix,
-      state: state as 'new' | 'fix' | 'changed' | 'pending' | 'ok',
+      state: state as 'empty' | 'new' | 'again' | 'fix' | 'changed' | 'pending' | 'ok',
       metaState: net(metaOk || !!l.set_id, !!l.set_id, 'meta'),
       tiktokState: net(t.on, !!l.tt_sent_at, 'tiktok'),
       articles: items.filter((i: any) => pids.includes(num(i.product_id))).length,
@@ -917,6 +952,7 @@ async function deleteCatalog(ctx: Ctx, i: { forget?: boolean }): Promise<{ ok: b
 /** A product's small picture (the first of its page). */
 function thumbOf(ctx: Ctx, p: Prod): string | null {
   const first = p.page?.pics[0] ?? null;
+  if (first?.hd) return ctx.server ? `${publicApi(ctx)}/lp/hd/${first.hd.id}/160-${first.hd.tag}.webp` : first.url;
   return first ? (first.id ? (ctx.server ? `${publicApi(ctx)}/lp/img/${first.id}/160.webp` : null) : first.url) : null;
 }
 

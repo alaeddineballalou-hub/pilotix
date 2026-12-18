@@ -622,6 +622,15 @@ export async function seedReady(db: Db, now: number, withTodo: boolean) {
      ON CONFLICT (slug) DO NOTHING`,
     [at],
   );
+  // Marketing › Catalogue: the sent lists' products have their photo and their page now, so the catalogs hold them too
+  for (const [table, key] of [['meta_catalog_items', 'retailer_id'], ['tiktok_catalog_items', 'sku_id']])
+    await db.query(
+      `INSERT INTO ${table} (${key}, product_id, variant_id, status, sent_at, checked_at)
+       SELECT v.product_id || '-' || v.id, v.product_id, v.id, 'ok', $1, $1 FROM product_variants v
+        WHERE v.active AND v.product_id IN (SELECT lp.product_id FROM meta_catalog_list_products lp JOIN meta_catalog_lists l ON l.id = lp.list_id AND l.sent_at IS NOT NULL)
+       ON CONFLICT DO NOTHING`,
+      [at],
+    );
   // a short sales guide for each product without one (the demo's own guides stay as they are)
   await db.query(
     `INSERT INTO product_guides (product_id, guide, updated_at)

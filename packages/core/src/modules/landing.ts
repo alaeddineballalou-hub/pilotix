@@ -511,6 +511,8 @@ export async function productPhotoSets(db: Db, productIds: number[]): Promise<Ma
 const hdTag = (r: { key?: unknown; thumb?: unknown }) => photoVersion(String(r.key || r.thumb || '')).slice(0, 12);
 /** the widths the server makes of an HD photo for the pages */
 export const HD_WIDTHS = [160, 480, 720, 960] as const;
+/** the longest side of the JPEG copy Meta's and TikTok's catalogs download (they take no WebP): /lp/hd/<id>/meta-<tag>.jpg */
+export const HD_CATALOG_SIDE = 1200;
 
 /**
  * A page's photos as customers see them: its own ones, then its product's live photos (followProduct). On the server a
@@ -2943,11 +2945,17 @@ export const landingProcs = {
 
   /**
    * An HD photo's light copy for the pages (/lp/hd/<id>/<width>-<tag>.webp): made once by the server (WebP, at most that
-   * width) and kept; null: no such photo (or the tag is wrong).
+   * width) and kept; null: no such photo (or the tag is wrong). `w: 'meta'`: its JPEG copy for Meta's and TikTok's
+   * catalogs (/lp/hd/<id>/meta-<tag>.jpg), made when asked (they download it once, Cloudflare keeps it); null too when
+   * the server cannot make it (never its small copy: a catalog would refuse it).
    */
-  'landing.hdPhoto': proc([], z.object({ id, w: z.number().int().refine((w) => (HD_WIDTHS as readonly number[]).includes(w)), tag: z.string().regex(/^[a-z0-9]{1,12}$/) }), async (ctx, i) => {
+  'landing.hdPhoto': proc([], z.object({ id, w: z.union([z.literal('meta'), z.number().int().refine((w) => (HD_WIDTHS as readonly number[]).includes(w))]), tag: z.string().regex(/^[a-z0-9]{1,12}$/) }), async (ctx, i) => {
     const r = (await ctx.db.query(`SELECT id, store, key, data, thumb FROM product_photos WHERE id = $1 AND kind = 'photo'`, [i.id]))[0];
     if (!r || hdTag(r) !== i.tag) return null;
+    if (i.w === 'meta') {
+      const jpg: any = ctx.server?.dellal ? await ctx.server.dellal('landingHd', { key: r.store === 'r2' ? r.key : null, data: r.store === 'local' ? r.data : null, width: HD_CATALOG_SIDE, jpeg: true }, ctx).catch(() => null) : null;
+      return jpg?.base64 ? { type: 'image/jpeg', base64: String(jpg.base64) } : null;
+    }
     const have = (await ctx.db.query('SELECT webp FROM landing_hd WHERE photo_id = $1 AND width = $2', [i.id, i.w]))[0];
     if (have) return { type: 'image/webp', base64: String(have.webp) };
     const made: any = ctx.server?.dellal ? await ctx.server.dellal('landingHd', { key: r.store === 'r2' ? r.key : null, data: r.store === 'local' ? r.data : null, width: i.w }, ctx).catch(() => null) : null;
