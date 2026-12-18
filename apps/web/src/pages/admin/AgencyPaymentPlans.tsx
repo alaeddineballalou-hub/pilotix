@@ -5,6 +5,7 @@ import { agentPlanTask, type AgentPlanTask, DEFAULT_MANAGEMENT_PLAN, expandRoles
 import { useAction, useRpc } from '../../lib/query';
 import { rpc } from '../../lib/backend';
 import { BillLines } from '../agency/parts';
+import { DraftProfit, useSeesProfit } from '../paie/Profit';
 import { PlanSummary } from './PlanSummary';
 import { PlanApply, type PlanApplyChoice } from './PlanApply';
 import pilotixLogo from '../../assets/logo-dark.svg';
@@ -50,6 +51,7 @@ const ym=()=>{const d=new Date(Date.now()+3600000);return d.getUTCFullYear()+'-'
  */
 export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayroll=false,assign:assignOnly}:{initialKind?:Tab;only?:Tab[];bare?:boolean;noPayroll?:boolean;assign?:TargetKind}) {
   const { t }=useTranslation();
+  const seesProfit=useSeesProfit();
   const [tab,setTab]=useState<Tab>(initialKind);
   const q=useRpc('management.plans',{});
   // Pilotix makes one plan for each open job that has none (management.rolePlans), then the list shows it
@@ -172,6 +174,8 @@ export function AgencyPaymentPlans({initialKind='billing',only,bare=false,noPayr
           </div>)}
           <button type="button" className="btn ppm-add" disabled={!canEdit||planPriceBrackets(editing.configuration).length>=PLAN_LIMITS.rangesMax} onClick={()=>patch({ranges:addRange(planPriceBrackets(editing.configuration))})}>+ Ajouter un palier</button>
         </div>}
+        {/* a seller's price: what it leaves per order, as the amounts are typed (the agency's admin; 18 Dec 2026) */}
+        {tab==='billing'&&seesProfit&&<DraftProfit config={editing.configuration}/>}
         {!suiviPlan&&<div className="ppm-section">
           <div className="ppm-row"><h3>Prime Upsell</h3><span className="ppm-pill">{legacyReadOnly?'Conditions historiques':'Livrée uniquement'}</span></div>
           <label className="ppm-toggle"><input type="checkbox" disabled={!canEdit} checked={editing.configuration.upsell.enabled} onChange={e=>patch({upsell:{...editing.configuration.upsell,enabled:e.target.checked,trigger:'delivered',ruleVersion:2}})}/> Activer la prime Upsell</label>

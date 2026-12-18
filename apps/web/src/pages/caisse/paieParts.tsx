@@ -21,6 +21,9 @@ export const payDay = (iso: string) => new Intl.DateTimeFormat(loc(), { weekday:
 export const shortDay = (iso: string) => new Intl.DateTimeFormat(loc(), { day: 'numeric', month: 'short', timeZone: 'Africa/Algiers', numberingSystem: 'latn' } as Intl.DateTimeFormatOptions).format(Date.parse(iso));
 /** the period « 1 – 15 nov. » (its end excluded) */
 export const period = (from: string, to: string) => dayRange(from, to);
+/** A profit « +360 DA » / « -30 DA », and its colour (../paie/profit.css) */
+export const signed = (v: number) => `${v > 0 ? '+' : ''}${da(v)}`;
+export const toneOf = (v: number) => (v > 0 ? ' pf-up' : v < 0 ? ' pf-down' : '');
 
 /**
  * Under « Ce que la boutique te doit »: ready, the month waiting for its pay day (« prête le 8 »), the open period. A

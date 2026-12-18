@@ -394,6 +394,52 @@
       "saved": "Access saved"
     }
   },
+  "profit": {
+    "title": "Profit · {{m}}",
+    "titleWho": "Profit · {{m}} · {{who}}",
+    "titleMonth": "Profit of the month",
+    "help": "What the sellers pay for the month’s orders, minus the team’s pay: what is left is your profit. The same figures as the Cash page. Only the administrator sees the profit. The charges (rent, internet…) are in the Charges tab.",
+    "caisse": "Open the Cash page ›",
+    "price": "Seller prices",
+    "pay": "Team pay",
+    "payOne": "Their pay",
+    "paySub": "salaries included",
+    "profit": "Profit",
+    "loss": "Loss",
+    "orders_one": "{{count}} order",
+    "orders_other": "{{count}} orders",
+    "profitSub": "{{p}} margin · {{v}} per order",
+    "none": "no paid order yet",
+    "team": "their team: {{v}}",
+    "sum": {
+      "bring": "Agents and supervisors",
+      "others": "Follow-up and others",
+      "rest": "The rest (orders with no pay, sellers’ monthly amounts)"
+    },
+    "hint": {
+      "price": "What the sellers pay for the orders this person brought",
+      "profit": "Seller prices − their total: the same figure as on the Cash page. A team leader is also paid on the team’s orders: look at “their team”."
+    },
+    "order": {
+      "title": "Profit per delivered order",
+      "help": "For each product price: what the seller pays, minus what each person gets on the order. What is left is your profit. With the plans in place now.",
+      "seller": "Seller",
+      "step": "Product price",
+      "pays": "The seller pays",
+      "margin": "Margin",
+      "all": "Every price",
+      "contract": "Contract price",
+      "only": "Only: {{list}}",
+      "monthly": "+ {{v}} a month, on top of the orders",
+      "nothing": "This seller pays nothing per order: {{v}} a month.",
+      "month_one": "{{m}}: {{count}} order",
+      "month_other": "{{m}}: {{count}} orders",
+      "foot": "Counted when the whole team is paid on the order. Not included: upsells, fixed salaries and bonuses.",
+      "loss": "In red: the seller pays less than the team’s pay. You lose money on these orders.",
+      "noSeller": "No active seller contract.",
+      "draft": "With this price, you keep per order:"
+    }
+  },
   "charges": {
     "month": "Month",
     "title": "This month’s charges",

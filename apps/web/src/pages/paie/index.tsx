@@ -4,6 +4,7 @@
 //   - Modèles: the fee templates (confirmation, suivi, salaire…)
 //   - Personnes: who is on which template, and paying them (the pay board)
 //   - Prix vendeurs (an agency): what each seller pays the agency
+//     (its admin also sees the profit, here and in Personnes: the owner, 18 Dec 2026, Profit.tsx)
 //   - Agences (a seller): the agencies' prices, used only on the orders given to them; his own agents keep his fees
 //   - Charges (an agency's admin only; the owner, 9–10 Dec 2026): the month's charges and net profit, and the
 //     Directeur's share of it
@@ -25,6 +26,7 @@ const AgencyPaymentPlans = lazy(() => import('../admin/AgencyPaymentPlans').then
 const ManagementPlans = lazy(() => import('../admin/ManagementPlans').then((m) => ({ default: m.ManagementPlans })));
 const Charges = lazy(() => import('./Charges').then((m) => ({ default: m.Charges })));
 const MarketingPlans = lazy(() => import('./MarketingPlans').then((m) => ({ default: m.MarketingPlans })));
+const SellersProfit = lazy(() => import('./Profit').then((m) => ({ default: m.SellersProfit })));
 
 type Tab = 'modeles' | 'personnes' | 'prix' | 'agences' | 'charges' | 'acces';
 
@@ -48,7 +50,10 @@ function Page({ sub, agency, marketer = false }: PageProps & { agency: boolean; 
           ) : tab === 'personnes' ? (
             <PaieBoard />
           ) : tab === 'prix' ? (
-            <AgencyPaymentPlans bare noPayroll initialKind="billing" only={['billing', 'assignment']} assign="seller" />
+            <>
+              {admin && <SellersProfit />}
+              <AgencyPaymentPlans bare noPayroll initialKind="billing" only={['billing', 'assignment']} assign="seller" />
+            </>
           ) : tab === 'agences' ? (
             <Agences />
           ) : tab === 'charges' ? (

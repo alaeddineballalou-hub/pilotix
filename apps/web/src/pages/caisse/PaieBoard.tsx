@@ -16,6 +16,7 @@ import { ErrorBox, Help, Icon, Loading } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 import { toast } from '../../ui/toast';
 import { Paie as OldPaie } from '../admin/Paie';
+import { ProfitBand, useSeesProfit } from '../paie/Profit';
 import { Orders, PlansCard, ReadyLine, Summary } from './MaPaie';
 import { algiersDay, algiersDayStart, boardWithPlans, fromChoices, fromDay } from './paieChange';
 import { caisseText, calendarText, PaymentRows, period, PayPayment, payDay, payWhat, shortDay } from './paieParts';
@@ -62,10 +63,22 @@ export function PaieBoard() {
   // Mois · Équipe · Agent (the owner, 10 Dec 2026): the month card, and the people to pay below by team and agent
   const [f, setF] = useState<PayFilter>(NO_FILTER);
   const mq = useRpc('pay.month', { month: f.month, ...(f.team ? { teamId: f.team } : {}), ...(f.agent ? { personId: Number(f.agent) } : {}) });
+  // an agency's admin: the same month in the Caisse, for the profit (18 Dec 2026) — its numbers, never counted here
+  const sees = useSeesProfit();
+  const cq = useRpc('agency.caisse', { month: f.month, ...(f.team ? { teamId: f.team } : {}) }, { enabled: sees });
   const b = q.data;
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   if (!b) return <Loading />;
   const teamOf = teamOfFn(mq.data?.teams ?? []);
+  // (the Caisse of the month and team shown: while another one is being read, the old numbers are not his)
+  const c = cq.isPlaceholderData ? undefined : cq.data;
+  const inCaisse = (id: number) => c?.people.find((x) => x.key === `p${id}`) ?? null;
+  const profitOf = (id: number) => {
+    const x = inCaisse(id);
+    const led = x?.lead ? c?.teams.find((y) => y.kind === 'team' && y.name === x.sub) : undefined;
+    return { price: x?.price ?? 0, profit: x?.profit ?? 0, team: led ? led.profit : null };
+  };
+  const nobody = { price: 0, pay: 0, profit: 0, orders: 0 };
   // the team, then the people turned off whose pay still counts (Paie step 1: listed apart, never in the totals)
   const team = b.people.filter((p) => !p.off);
   const people = team.filter((p) => inFilter(f, teamOf, p.id));
@@ -133,6 +146,18 @@ export function PaieBoard() {
   );
   return (
     <div className="pp pb">
+      {sees &&
+        (cq.error ? (
+          <ErrorBox error={cq.error} onRetry={() => cq.refetch()} />
+        ) : (
+          <ProfitBand
+            month={f.month}
+            money={!c ? null : f.agent ? (inCaisse(Number(f.agent)) ?? nobody) : c.totals}
+            loading={cq.isPlaceholderData}
+            one={!!f.agent}
+            who={f.agent ? (mq.data?.everyone.find((p) => p.id === Number(f.agent))?.name ?? null) : f.team === 'none' ? t('paie.month.noTeam') : f.team ? (mq.data?.teams.find((x) => x.id === f.team)?.name ?? null) : null}
+          />
+        ))}
       <div className="pb-top">
         <h2>
           {t('paie.board.title')}
@@ -208,6 +233,7 @@ export function PaieBoard() {
           loading={mq.isPlaceholderData}
           selected={slip?.id ?? null}
           onOpen={(id, name) => setSlip((x) => (x?.id === id ? null : { id, name }))}
+          profit={!sees || cq.error ? undefined : c ? { of: profitOf, total: f.agent ? null : c.totals.profit } : null}
           side={wide && slip ? <PaySlip month={mq.data.month} personId={slip.id} onClose={() => setSlip(null)} onCaisse={() => setOpen(slip)} /> : null}
         />
       )}

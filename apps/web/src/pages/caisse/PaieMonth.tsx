@@ -5,7 +5,9 @@
 // same lines as his pay (core: modules/pay.ts › pay.month); the paying itself keeps the pay days. Since 12 Dec 2026
 // (the owner, choice 3: « we have table to put agent alone and superviseur alone »): three tables — the agents, the
 // superviseurs, the others —, the upsell beside what it was earned on (Confirmation + Son équipe + Upsell = Total), and
-// a name pressed shows his payslip (PaieSlip.tsx) beside them.
+// a name pressed shows his payslip (PaieSlip.tsx) beside them. An agency's admin also sees, after each Total, what the
+// sellers pay for the orders that person brought and the profit left (18 Dec 2026: « in pai and tarif we should see the
+// profit »): his line in the Caisse, given by PaieBoard (`profit`), never counted here.
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
@@ -13,6 +15,8 @@ import { da } from '../../lib/format';
 import { inMarketer } from '../../lib/features';
 import { Help, Icon } from '../../ui/kit';
 import { addMonth, monthLabel } from '../agency/parts';
+import { signed, toneOf } from './paieParts';
+import '../paie/profit.css';
 
 export type Month = Out<'pay.month'>;
 type Row = Month['people'][number];
@@ -35,6 +39,12 @@ function valueOf(r: Row, c: Col): number {
   if (c === 'suivi' || c === 'autres' || c === 'salaire' || c === 'part') return r[c];
   return 0;
 }
+/** A person's line in the Caisse: the sellers' price of the orders he brought, the profit; a chef: his whole team's too. */
+export type PersonProfit = { price: number; profit: number; team: number | null };
+/** The Caisse of the month shown: each person's line, and the profit of everyone shown (null: one person is picked). */
+export type MonthProfit = { of: (id: number) => PersonProfit; total: number | null };
+/** the tables it stands in: the people who bring orders (a suivi or a SAV works on everyone's) */
+const BRINGS = new Set<Sec>(['agents', 'sups']);
 /** the jobs written in « Travail » (the others' table) */
 const JOB_ORDER = ['suivi', 'depot', 'sav', 'reclamation', 'client_manager', 'directeur'] as const;
 
@@ -117,7 +127,7 @@ export function PayFilters({ f, onChange, data }: { f: PayFilter; onChange: (f: 
   );
 }
 
-export function MonthCard({ data, loading, onOpen, selected = null, side = null }: { data: Month; loading: boolean; onOpen: (id: number, name: string) => void; selected?: number | null; side?: ReactNode }) {
+export function MonthCard({ data, loading, onOpen, selected = null, side = null, profit }: { data: Month; loading: boolean; onOpen: (id: number, name: string) => void; selected?: number | null; side?: ReactNode; /** null while the Caisse is being read */ profit?: MonthProfit | null }) {
   const { t, i18n } = useTranslation();
   // a marketing agency (the owner's choices of 17 Dec 2026): the same table, its words (ad sets réussis, its jobs)
   const mk = inMarketer();
@@ -163,6 +173,27 @@ export function MonthCard({ data, loading, onOpen, selected = null, side = null 
       </td>
     );
   };
+  // the two profit cells of a line (or of a table's total): the price, then the profit; « … » while the Caisse is read
+  const sees = profit !== undefined;
+  const profitOf = (list: Row[]): PersonProfit | null => {
+    if (!profit) return null;
+    const xs = list.map((r) => profit.of(r.id));
+    return { price: xs.reduce((s, x) => s + x.price, 0), profit: xs.reduce((s, x) => s + x.profit, 0), team: list.length === 1 ? xs[0].team : null };
+  };
+  const profitCells = (list: Row[]) => {
+    const x = profitOf(list);
+    return (
+      <>
+        <td className={`num pf-sep pf-col pf-price${x ? (x.price ? '' : ' zero') : ' pf-wait'}`}>
+          <span className="ltr">{!x ? '…' : x.price ? da(x.price) : '—'}</span>
+        </td>
+        <td className={`num pf-col pf-p${x ? toneOf(x.profit) : ' pf-wait'}`}>
+          <b className="ltr">{x ? signed(x.profit) : '…'}</b>
+          {x && x.team !== null && <small>{t('paie.profit.team', { v: signed(x.team) })}</small>}
+        </td>
+      </>
+    );
+  };
   return (
     <section className={`pp-card pm-card${loading ? ' is-loading' : ''}`} aria-busy={loading}>
       <div className="pp-head pm-head">
@@ -204,7 +235,7 @@ export function MonthCard({ data, loading, onOpen, selected = null, side = null 
         <p className="pp-empty">{t(K('empty'))}</p>
       ) : (
         <div className={`pm-split${side ? ' on' : ''}`}>
-          <div className="pm-tables">
+          <div className={`pm-tables${sees ? ' pf-on pf-cards' : ''}`}>
             {secs.map(({ k, list, cols, sum }) => (
               <div key={k} className="pm-sec">
                 <h3>
@@ -214,7 +245,7 @@ export function MonthCard({ data, loading, onOpen, selected = null, side = null 
                   </small>
                 </h3>
                 <div className="pm-scroll">
-                  <table className="pm-table">
+                  <table className={`pm-table${sees && cols.length > 3 ? ' pf-many' : ''}`}>
                     <thead>
                       <tr>
                         <th scope="col">{t(K('col.person'))}</th>
@@ -226,6 +257,20 @@ export function MonthCard({ data, loading, onOpen, selected = null, side = null 
                         <th scope="col" className="num">
                           {t(K('col.total'))}
                         </th>
+                        {sees && BRINGS.has(k) && (
+                          <>
+                            <th scope="col" className="num pf-sep pf-col pf-price">
+                              <span className="pm-th" title={t('paie.profit.hint.price')}>
+                                {t('paie.profit.price')}
+                              </span>
+                            </th>
+                            <th scope="col" className="num pf-col">
+                              <span className="pm-th" title={t('paie.profit.hint.profit')}>
+                                {t('paie.profit.profit')}
+                              </span>
+                            </th>
+                          </>
+                        )}
                       </tr>
                     </thead>
                     <tbody>
@@ -241,6 +286,7 @@ export function MonthCard({ data, loading, onOpen, selected = null, side = null 
                           <td className="num pm-tot">
                             <b className="ltr">{da(r.total)}</b>
                           </td>
+                          {sees && BRINGS.has(k) && profitCells([r])}
                         </tr>
                       ))}
                     </tbody>
@@ -252,6 +298,7 @@ export function MonthCard({ data, loading, onOpen, selected = null, side = null 
                           <td className="num pm-tot">
                             <b className="ltr">{da(sum.total)}</b>
                           </td>
+                          {sees && BRINGS.has(k) && profitCells(list)}
                         </tr>
                       </tfoot>
                     )}
@@ -285,6 +332,7 @@ export function MonthCard({ data, loading, onOpen, selected = null, side = null 
                             {r.upsells > 0 && <span>{t(K('pieces'), { count: r.upsells })}</span>}
                           </span>
                         )}
+                        {BRINGS.has(k) && profit && <ProfitParts x={profit.of(r.id)} />}
                       </div>
                     </li>
                   ))}
@@ -295,7 +343,52 @@ export function MonthCard({ data, loading, onOpen, selected = null, side = null 
           {side && <aside className="pm-side">{side}</aside>}
         </div>
       )}
+      {profit && profit.total !== null && rows.length > 0 && <ProfitSum parts={[profitOf(rows.filter((r) => BRINGS.has(secOf(r))))!.profit, profitOf(rows.filter((r) => !BRINGS.has(secOf(r))))!.profit]} total={profit.total} />}
       <p className="pp-muted pm-foot">{t(data.running ? 'paie.month.footRunning' : 'paie.month.foot')}</p>
     </section>
+  );
+}
+
+/**
+ * From the tables to the month's profit, so that it adds up: the people who bring orders, the pay of the others, and what
+ * is on nobody's line here (the orders of a person without a pay, the sellers' monthly amounts).
+ */
+function ProfitSum({ parts: [bring, others], total }: { parts: [number, number]; total: number }) {
+  const { t } = useTranslation();
+  const rest = total - bring - others;
+  const item = (k: string, v: number) => (
+    <span>
+      {t(`paie.profit.sum.${k}`)} <b className={`ltr${toneOf(v)}`}>{signed(v)}</b>
+    </span>
+  );
+  return (
+    <p className="pf-line pf-sum">
+      {item('bring', bring)}
+      {others !== 0 && item('others', others)}
+      {rest !== 0 && item('rest', rest)}
+      <span>
+        {`= ${t('paie.profit.profit')}`} <b className={`ltr${toneOf(total)}`}>{signed(total)}</b>
+      </span>
+    </p>
+  );
+}
+
+/** A phone's card: what the sellers pay for his orders, then the profit (green or red). */
+function ProfitParts({ x }: { x: PersonProfit }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {x.price > 0 && (
+        <span className="pm-part">
+          <span>{t('paie.profit.price')}</span>
+          <b className="ltr">{da(x.price)}</b>
+        </span>
+      )}
+      <span className={`pm-part ${x.profit < 0 ? 'pf-part-down' : 'pf-part-up'}`}>
+        <span>{t('paie.profit.profit')}</span>
+        <b className={`ltr${toneOf(x.profit)}`}>{signed(x.profit)}</b>
+        {x.team !== null && <span>{t('paie.profit.team', { v: signed(x.team) })}</span>}
+      </span>
+    </>
   );
 }

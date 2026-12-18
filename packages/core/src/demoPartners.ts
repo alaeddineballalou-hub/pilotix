@@ -161,6 +161,27 @@ export async function seedDemoPartners(t: Tenancy, opts: { now?: number } = {}):
   await run(chiefA, 'pay.assign', { personId: riad, task: 'confirmation', planId: confPlan.id });
   await t.shop(agency.schema).query('UPDATE pay_plan_terms SET effective_at = $1', [new Date(now - 40 * DAY).toISOString()]);
   await t.shop(agency.schema).query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', ['payAcompte', JSON.stringify({ max: 5000, fromDay: 1 })]);
+  // the demo store pays it by price steps, since the contract began (made-up amounts; Paie et tarifs › Prix vendeurs shows
+  // what each step leaves, 18 Dec 2026); Maison Fatima keeps the contract's one price, under what the team costs: in red
+  const pricePlan = await run(chiefA, 'management.planSave', {
+    kind: 'billing',
+    name: 'Prix par palier',
+    configuration: {
+      ...base,
+      method: 'tier',
+      ranges: [
+        { from: 0, to: 2000, amount: 230 },
+        { from: 2001, to: 5000, amount: 270 },
+        { from: 5001, to: 10000, amount: 330 },
+        { from: 10001, to: null, amount: 420 },
+      ],
+      upsell: { ...base.upsell, enabled: true },
+    },
+  });
+  await run(chiefA, 'management.billingPropose', { linkId: agencyLink, productId: 0, planId: pricePlan.id });
+  const priceTerm = (await t.shop(agency.schema).query("SELECT id FROM management_billing_terms WHERE link_id = $1 AND status = 'pending'", [agencyLink]))[0];
+  await run(owner, 'partners.decidePlan', { id: agencyLink, termId: num(priceTerm.id), accept: true });
+  await t.shop(agency.schema).query('UPDATE management_billing_terms SET proposed_at = $2, effective_at = $2 WHERE id = $1', [num(priceTerm.id), new Date(now - 46 * DAY).toISOString()]);
   // a plan left on a job she does not do (Paie step 1, 11 Dec 2026: an agent's suivi salary that nobody could see,
   // written before Pilotix stopped such plans): Leïla does the SAV only — the board shows it in red, to stop
   const salary = { ...base, agentTask: 'suivi', method: 'none', monthly: 5000 };
