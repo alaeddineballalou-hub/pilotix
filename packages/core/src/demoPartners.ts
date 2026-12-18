@@ -11,6 +11,7 @@ import { dispatch, makeSession, Procedure } from './rpc';
 import { REGISTRY } from './registry';
 import { agencyGate } from './modules/agencyscope';
 import { profileById } from './modules/users';
+import { DEMO_AGENCY_SKUS } from './seeds/confirmation';
 import { loadShop, migrateAll, platformSettings, provisionShop, Shop, shopCtx, shopStatus } from './platform/shops';
 import type { Tenancy } from './platform/tenancy';
 
@@ -67,7 +68,8 @@ export async function seedDemoPartners(t: Tenancy, opts: { now?: number } = {}):
   // the products: the marketer runs the ads of the big ones; the agency's past orders are the small items' (its new ones
   // come by channel: every landing page's order, routing.ts — the products it is given are no longer read)
   const pid = async (sku: string) => num((await sdb.query('SELECT id FROM products WHERE sku = $1', [sku]))[0].id);
-  const forAgency = [await pid('PX-BIB'), await pid('PX-THE'), await pid('PX-BOD')];
+  const forAgency: number[] = [];
+  for (const sku of DEMO_AGENCY_SKUS) forAgency.push(await pid(sku));
   const forMarketer = [await pid('PX-LIT'), await pid('PX-CHA'), await pid('PX-TAP')];
 
   // the store asks both; they accept and put their team on it
