@@ -142,10 +142,10 @@ saying where it lives; a shop moves only when that line is changed, on purpose, 
 2. **Every move is a pause for that shop** (« maintenance, 2 minutes », copy, check money and stock totals, switch,
    reopen: design §4). With the list each pause is chosen: which shop, which night. With a ring, adding a database
    forces all its moves at once, or the ring and the real place of the shops disagree until every move is done.
-3. **Few shops, small list.** Pilotix has tens of shops today (6 in the baseline measure) and thousands at most in
-   view, not millions of keys: one short text per shop, read once and kept in memory (design §2), costs nothing. A
-   ring exists to avoid a list when keys are too many to list or come and go every second (caches, CDN nodes).
-   Neither is true here.
+3. **Few shops, small list.** Pilotix has a small number of real shops today (the baseline's 6 are 1 demo and
+   5 synthetic load-test shops) and thousands at most in view, not millions of keys: one short text per shop, read
+   once and kept in memory (design §2), costs nothing. A ring exists to avoid a list when keys are too many to list
+   or come and go every second (caches, CDN nodes). Neither is true here.
 4. **Plain to read and to undo.** Where a shop lives is one line anybody can read in the control room; going back is
    switching the line back (the old rows are kept 7 days, design §4). A ring adds a hash function, virtual nodes to
    even it out and a « which arcs moved » step to every change, for nothing the list does not already give.
@@ -155,18 +155,19 @@ saying where it lives; a shop moves only when that line is changed, on purpose, 
 
 ### How the list behaves
 
-- **Today**: every shop is on `home`. The first build task adds the column with `home` for every shop (a new step at
-  the end, AGENTS.md §1), so nothing changes until a line is switched.
+- **Today**: every shop is on `home`. The first build task adds the column, `NOT NULL DEFAULT 'home'`, for every shop
+  (a new step at the end, AGENTS.md §1), so nothing changes until a line is switched and no shop can have an empty one.
 - **A new shop** goes on the database set as « new shops go here » (a server setting, `home` until then), not on a
   hash. With several shards, the move script's report (sizes per database, from S-08a's counts) shows which one has
   room; choosing it stays the owner's choice.
-- **Fail closed**: a line naming a database the server has no settings for, or a database that does not answer, gives
-  that shop's screens an error (« maintenance »); the server never guesses another database for it. Shops on the other
-  databases keep working.
+- **Fail closed**: a line naming a database the server has no settings for, a database that does not answer, or a
+  list that cannot be read, gives that shop's screens an error (« maintenance »); the server never guesses another
+  database for it. Shops on the other databases keep working.
 - **Changing a line** (a move): the shop is paused first; then the line is switched; every server process clears its
   copy (S-03's « clear the other copies » message), and the pause lasts at least as long as the longest time a copy
-  may be kept (the shop cache keeps a shop 15 seconds today, `core.service.ts`), so no process can still write to the old
-  database after the switch. The old rows are made read-only for the 7 days they are kept.
+  may be kept (the shop cache keeps a shop 15 seconds today, `core.service.ts`, in both tenancies) and any transaction
+  still running, so no process can still write to the old database after the switch. The old rows are made read-only
+  for the 7 days they are kept.
 - **Both tenancies** (team, and the customers' pages through `forPublic`) read the same list; the shop cache in
   `core.service.ts` keeps the database name with the shop.
 - **Redis** (live updates, sessions, rate limits) is not split by this list: one Redis serves every database.
