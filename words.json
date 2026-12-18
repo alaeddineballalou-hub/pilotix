@@ -838,6 +838,10 @@
   "P4-04c": {
    "hash": "903ab8888c44",
    "words": "Run the tests on several machines at once: the 35-min check should take 15 min"
+  },
+  "S-08a": {
+   "hash": "ca3d9bd9572c",
+   "words": "The Doctor shows the database's size, growth and each shop's share: when to split it"
   }
  },
  "decisions": {
