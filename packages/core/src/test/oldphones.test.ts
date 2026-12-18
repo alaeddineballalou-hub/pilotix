@@ -100,6 +100,38 @@ test('a customer with an order still going, or an open SAV ticket, keeps his num
   assert.equal((await phoneOf(A.ctx, old.id)).phone, old.phone);
 });
 
+// 18 Dec 2026: an order still to call has no delivery status yet, and the rule took that « unknown » for « over » — the
+// orders the team had forgotten were the ones it could no longer see, or call
+test('an order still to call keeps its place in the lists and its number, however long nobody touched it', async () => {
+  const { boss, A, order } = await store();
+  /** still to call (or confirmed and not sent yet), its last status change `days` ago */
+  const waiting = async (status: string, days: number, phone?: string) => {
+    const o = await order(null, 0, phone);
+    const at = new Date(Date.now() - days * 86_400_000).toISOString();
+    await boss.db.query('DELETE FROM order_events WHERE order_id = $1', [o.id]);
+    await boss.db.query('UPDATE orders SET conf_status = $2, attempts = 1, last_call_at = $3, created_at = $3, updated_at = $3, follow_status = NULL WHERE id = $1', [o.id, status, at]);
+    await boss.db.query(`INSERT INTO order_events (order_id, at, kind, from_value, to_value) VALUES ($1, $2, 'conf_status', 'new', $3)`, [o.id, at, status]);
+    return o;
+  };
+  const enCours = async (ctx: Ctx) => ((await call('confirmation.list', ctx, { sub: 'attente', pageSize: 100 })) as any).rows as { id: number; phone: string; phoneHidden?: boolean }[];
+  // in En cours for 45 days: its agent still has it in his list
+  const forgotten = await waiting('no_answer', 45);
+  assert.ok((await enCours(A.ctx)).some((r) => r.id === forgotten.id), 'the agent still sees it');
+  assert.ok((await listIds(A.ctx, { pageSize: 100 })).some((r) => r.id === forgotten.id), 'in « Tous » too');
+  // the customer has an order over long ago (a cancelled one, a delivered one) and one to call nobody touched for 5 days
+  for (const how of ['cancelled', 'delivered'] as const) {
+    const before = await order(how, 60);
+    const now = await waiting('no_answer', 5, before.phone);
+    const row = (await enCours(A.ctx)).find((r) => r.id === now.id);
+    assert.equal(row?.phone, before.phone, `the agent can call him (${how} before)`);
+    assert.equal((await phoneOf(A.ctx, now.id)).phone, before.phone);
+  }
+  // and the rule itself holds: once that order is over for 3 days, the number is hidden again
+  const last = await order('cancelled', 60);
+  await order('cancelled', 4, last.phone);
+  assert.equal((await phoneOf(A.ctx, last.id)).phone, '');
+});
+
 test('a hidden number written in a note is hidden too, and a form saved without it keeps it', async () => {
   const { boss, A, order } = await store();
   const old = await order('delivered', 5);

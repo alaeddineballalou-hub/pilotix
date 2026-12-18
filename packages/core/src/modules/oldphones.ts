@@ -32,8 +32,13 @@ export const isLookup = (q: string | null | undefined) => lookupReady(q);
 
 const list = (xs: readonly string[]) => `'{${xs.join(',')}}'::text[]`;
 
-/** SQL on an order row (alias `a`): it is over — lost at the confirmation, or done on the road (delivered, back…). */
-export const overSql = (a = 'o', follow: readonly string[] = OVER_FOLLOW) => `(${a}.conf_status = ANY(${list(CONF_DONE_BAD)}) OR ${a}.follow_status = ANY(${list(follow)}))`;
+/**
+ * SQL on an order row (alias `a`): it is over — lost at the confirmation, or done on the road (delivered, back…).
+ * Always true or false: an order still to call has no delivery status, and « unknown » here hid it (18 Dec 2026) — after
+ * 30 days without a change it left its agent's list, and after 3 days its customer's number was hidden from him when
+ * that customer had an older order over (a duplicate, a cancelled one), so nobody could call.
+ */
+export const overSql = (a = 'o', follow: readonly string[] = OVER_FOLLOW) => `(${a}.conf_status = ANY(${list(CONF_DONE_BAD)}) OR coalesce(${a}.follow_status = ANY(${list(follow)}), false))`;
 
 /** SQL: when that order was over — its delivery, its coming back, else its last status change. */
 export const overAtSql = (a = 'o') =>
