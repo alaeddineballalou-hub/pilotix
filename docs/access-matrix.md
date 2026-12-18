@@ -353,7 +353,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `confirmation.mine` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
 | `confirmation.noAnswerSweep` |  |  |  |  |  |  |  |  |  | — |
 | `confirmation.nouvelles` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | depends on the call |
-| `confirmation.old` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | — |
+| `confirmation.old` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `tab:confirmation/attente` |
 | `confirmation.overview` | ✓ | ✓ |  |  |  |  |  |  |  | `tab:dashboard/confirmation` |
 | `confirmation.period` | ✓ | ✓ |  |  |  |  |  |  |  | `tab:dashboard/confirmation` |
 | `confirmation.photoShare` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `act:conf.photos` |

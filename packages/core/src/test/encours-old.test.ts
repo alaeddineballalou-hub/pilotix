@@ -161,6 +161,17 @@ test('the red box: each agent with his number for who leads, a manager his team 
   assert.deepEqual(mine.agents.map((x: any) => [x.id, x.old]), [[people.samira, 2]]);
 });
 
+test('the red box asks for the right of its tab: a role without « En cours » does not get it', async () => {
+  const [a] = ids;
+  await put(a, { agent: people.samira, enteredH: 60, lastH: 60 });
+  await call('rights.save', await at(EMAILS.admin), { roles: { agent_manager: { off: ['tab:confirmation/attente'] } }, people: {} });
+  await assert.rejects(call('confirmation.list', await at(EMAILS.manager), { sub: 'attente', pageSize: 5 }), /Utilisateurs › Rôles/);
+  await assert.rejects(call('confirmation.old', await at(EMAILS.manager), {}), /Utilisateurs › Rôles/);
+  await call('rights.save', await at(EMAILS.admin), { roles: {}, people: {} });
+  const back: any = await call('confirmation.old', await at(EMAILS.manager), {});
+  assert.equal(back.n, 1);
+});
+
 test('the agent’s banner: a call missed is late (before, only past the last try), and his « plus de 36 h »', async () => {
   const [missed, due, old] = ids;
   await put(missed, { agent: people.samira, enteredH: 30, lastH: 30 });
