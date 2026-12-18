@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dbWeek, dbWeekMarkdown, type DbWeekSample } from '@pilotix/shared';
 import { migrate, migrateAll, pgliteTenancy, seedBase } from '../index';
-import { healthDb } from '../platform/dbsize';
+import { DB_COUNT_KEEP_MS, forgetDbCounts, healthDb } from '../platform/dbsize';
 import { provisionShop } from '../platform/shops';
 
 const MIN = 60_000;
@@ -71,14 +71,18 @@ test('p.health.db: each shop gets its own rows and bytes by shop_id, not everyth
     await migrateAll(t);
     const a = await provisionShop(t, { name: 'Boutique A', kind: 'store', planId: null, trialDays: 30, owner: { name: 'Amel', email: 'amel@a.dz' }, password: 'Amel-Password-1', verified: true });
     const b = await provisionShop(t, { name: 'Boutique B', kind: 'store', planId: null, trialDays: 30, owner: { name: 'Bilal', email: 'bilal@b.dz' }, password: 'Bilal-Password-1', verified: true });
-    const add = async (schema: string, n: number) => {
+    const add = async (schema: string, n: number, tag = '') => {
       const db = t.shop(schema);
-      await db.query(`INSERT INTO products (name, sku, price) SELECT 'P' || g || repeat(md5(g::text), 60), $1 || '-' || g, 100 FROM generate_series(1, $2::int) g`, [schema, n]);
+      await db.query(`INSERT INTO products (name, sku, price) SELECT 'P' || g || repeat(md5(g::text), 60), $1 || '-' || g, 100 FROM generate_series(1, $2::int) g`, [`${schema}${tag}`, n]);
     };
     await add(a.schema, 3000);
     await add(b.schema, 1000);
 
-    const h = await healthDb(t);
+    forgetDbCounts();
+    const T0 = Date.now();
+    const h = await healthDb(t, T0);
+    assert.equal(h.partial, false);
+    assert.equal(h.countedAt, new Date(T0).toISOString());
     assert.ok(h.total > 0);
     assert.ok(h.tables.length > 0 && h.tables.length <= 6);
     const products = h.tables.find((x) => x.name === 'products');
@@ -92,6 +96,15 @@ test('p.health.db: each shop gets its own rows and bytes by shop_id, not everyth
     const shared = h.tables.reduce((s, x) => s + x.bytes, 0);
     const given = h.shops.reduce((s, x) => s + x.bytes, 0);
     assert.ok(given <= shared + h.shops.length, `${given} ≤ ${shared}`);
+
+    // the Serveur page asks every minute: the rows are counted again only after DB_COUNT_KEEP_MS
+    await add(b.schema, 5000, '-more');
+    const again = await healthDb(t, T0 + 60_000);
+    assert.equal(again.shops.find((x) => x.id === b.id)!.rows, B.rows, 'kept: not counted again a minute later');
+    assert.equal(again.countedAt, h.countedAt);
+    const later = await healthDb(t, T0 + DB_COUNT_KEEP_MS);
+    assert.ok(later.shops.find((x) => x.id === b.id)!.rows >= B.rows + 5000, 'counted again after 30 minutes');
+    assert.equal(later.shops[0].id, b.id, 'B is now the biggest');
   } finally {
     await pg.close();
   }

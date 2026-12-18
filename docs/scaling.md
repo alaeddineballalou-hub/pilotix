@@ -89,7 +89,7 @@ database's week from its own measures (one every 10 minutes, 7 days kept: `watch
 the week, cache hit ratio (`blks_hit` ÷ (`blks_hit` + `blks_read`), counter resets skipped), and commits per second in
 the busiest hour (an hour counts only when its measures cover 50 minutes of it). Each shop's rows and bytes by
 `shop_id` are on control room › Serveur (`p.health.db`, `platform/dbsize.ts`): its rows in the 6 biggest shared tables,
-counted through its own filter, and its bytes estimated as each table's size × its part of the rows (before, sizes were
+counted through its own filter and kept 30 minutes (the page asks every minute), and its bytes estimated as each table's size × its part of the rows (before, sizes were
 summed per schema, which gave every byte to the first shop). `dbWeekMarkdown` writes the « Base de données » line of
 the weekly file (RUNNER §8). No new table, no AI, read only. The trigger below is read from these numbers.
 

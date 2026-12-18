@@ -371,11 +371,12 @@ async function addSample(c: CoreService): Promise<Sample[]> {
     const r = (
       await c.t.platform.query(
         `SELECT pg_database_size(current_database())::bigint AS s, d.xact_commit::bigint AS xc, d.blks_hit::bigint AS bh, d.blks_read::bigint AS br
-           FROM pg_stat_database d WHERE d.datname = current_database()`,
+           FROM (SELECT 1) one LEFT JOIN pg_stat_database d ON d.datname = current_database()`,
       )
     )[0];
     dbMb = Math.round(Number(r.s) / 1048576);
-    stat = { xc: Number(r.xc), bh: Number(r.bh), br: Number(r.br) };
+    // the counters only when PostgreSQL has them (the size never waits on them)
+    if (r.xc !== null && r.xc !== undefined) stat = { xc: Number(r.xc), bh: Number(r.bh), br: Number(r.br) };
   } catch {
     /* the database is down: the Doctor says so elsewhere */
   }
