@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { backend, isPhone, isPick, LoginResult, PhoneInfo, PickInfo, rpc, server, setOnLocked, setOnUnauthorized } from './backend';
 import { allOnRaw } from './allMode';
+import { atMost } from './calm';
 import { setShop } from './features';
 import { setOwnRoles, setRights } from './rights';
 import { applyLanguage } from './i18n';
@@ -80,6 +81,14 @@ export function confViewOf(s: Session | null | undefined): ConfView {
 export const isChef = (s: Session | null | undefined) => !!s && (s.roles.includes('agent_manager') || !!s.profile.agencyChef);
 export const useConfView = () => confViewOf(useContext(Ctx).session);
 
+/**
+ * Publicité's reports: each takes the server seconds (months of orders, Meta's days). The shop's live updates come many
+ * times a minute: they read these again once a minute at most (until 18 Dec 2026 at every update: the page kept
+ * reloading). A person's own button still refreshes them at once (lib/query › useAction).
+ */
+const HEAVY = new Set<unknown>(['ads.overview', 'ads.months', 'ads.productAds', 'ads.report.where', 'ads.adset', 'mk.overview', 'mk.adset']);
+const HEAVY_EVERY = 60_000;
+
 /** The session as the browser keeps it for offline use. */
 function keep(s: Session | null) {
   store.set('session', s ? JSON.stringify(s) : null);
@@ -136,6 +145,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!session) return;
     let t: number | undefined;
+    const heavy = atMost(() => void qc.invalidateQueries({ predicate: (q) => HEAVY.has(q.queryKey[0]) }), 250, HEAVY_EVERY);
     const here = session.shop?.id;
     const off = backend.onEvent((e) => {
       // a line in someone's bell: only the bell reads it again (layout/Bell)
@@ -145,10 +155,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // the administrator changed what the roles see and do: this screen follows at once
       if (e.type === 'settings' && (e.data as { key?: string } | undefined)?.key === 'roleRights') void refresh().catch(() => {});
       window.clearTimeout(t);
-      t = window.setTimeout(() => qc.invalidateQueries(), 250);
+      t = window.setTimeout(() => void qc.invalidateQueries({ predicate: (q) => !HEAVY.has(q.queryKey[0]) }), 250);
+      heavy.ask();
     });
     return () => {
       off();
+      heavy.stop();
     };
   }, [session, qc, refresh]);
 

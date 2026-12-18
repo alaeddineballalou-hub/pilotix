@@ -17,6 +17,7 @@
 import i18n from './i18n';
 import { parseRoadCode, roadCode, type RoadTest } from '@pilotix/shared';
 import { BACKUP_DOOR, DEMO_ONLY, FIXED_SERVER, server, serverUrl } from './backend';
+import { whenReady } from './calm';
 import { serverAnswers, testRoads } from './roads';
 import { PATHS, ROUTE_EVENT } from './route';
 import { store } from './store';
@@ -187,10 +188,28 @@ async function roadFailed() {
   try {
     // the road test (main: Pilotix through Cloudflare up to the server, 4 s; the backup door: 8 s)
     const roads = await checkRoads(true);
-    if (roads.app === false && roads.direct === true) set({ offer: busy() ? 'ask' : 'auto' });
+    if (roads.app === false && roads.direct === true) {
+      set({ offer: busy() ? 'ask' : 'auto' });
+      watchRoad();
+    }
   } finally {
     checking = false;
   }
+}
+
+/**
+ * While the move is offered, the main road is tested again every 10 s: it answers, the banner goes by itself (until
+ * 18 Dec 2026 it stayed red until a press, long after the cut).
+ */
+let stopWatching = () => {};
+function watchRoad() {
+  stopWatching();
+  stopWatching = whenReady({
+    every: 10_000,
+    still: () => !!view.offer && !leaving,
+    ready: async () => document.visibilityState === 'visible' && (await serverAnswers(mainOrigin(), 4000)),
+    done: () => set({ offer: null }),
+  });
 }
 
 /** « Rester ici »: not offered again for 10 minutes. */
