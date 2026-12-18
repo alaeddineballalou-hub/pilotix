@@ -2,7 +2,7 @@
 
 Status: **design, nothing built.** Pilotix runs on one PostgreSQL database and keeps doing so until the trigger
 below is measured **and** the owner says yes in a decision. This file says how sharding would be done, what it breaks
-and when it is time. ROADMAP « Scaling ideas » #8; S-09 (how a shop is given to a database) adds its part below.
+and when it is time. ROADMAP « Scaling ideas » #8; S-09 (how a shop is given to a database: the list, not a hash ring) is its last part.
 
 ## Where we are today
 
@@ -118,5 +118,62 @@ S-06 and S-07a4 and changed here (with the reason) if those show a better line.
 
 ## Which database holds a shop (S-09)
 
-To be written by S-09: a shop → database list (above) or a hash ring that moves about 1/N of the shops when a
-database is added; which one and why.
+Design only, like the rest of this file: nothing is built before the trigger above and the owner's yes.
+
+**Choice: the shop → database list** (design §2), not a hash ring. Every shop has one line in the home database
+saying where it lives; a shop moves only when that line is changed, on purpose, one shop at a time.
+
+### The two ways
+
+- **A list** (a « directory »): `platform.shops` gets the short name of the shop's database (`home`, `s2`, …). Adding
+  a database moves **nothing**: it stays empty until shops are moved to it, one by one, by the move script (design §4).
+- **A hash ring** (consistent hashing): each database owns arcs of a circle; a shop's id is hashed to a point and the
+  shop lives on the database that owns that arc. Adding a database takes about 1/N of the circle, so about **1/N of
+  the shops** move — far fewer than with `hash % N` (almost all of them), but they are **chosen by the hash, not by
+  us**.
+
+### Why the list
+
+1. **Shops are not the same size.** The trigger is about bytes and writes, and a few big shops carry most of them
+   (`p.health.db` shows it per shop since S-08a). The answer to « the database is too full » is « move the one or two
+   biggest shops », not « move a third of the shops at random ». A ring evens out the **number** of shops: it can
+   leave the biggest shop where it is and move many small ones that change nothing. Going from 2 databases to 3 with
+   a ring moves about a third of the shops; with the list it may be a single shop.
+2. **Every move is a pause for that shop** (« maintenance, 2 minutes », copy, check money and stock totals, switch,
+   reopen: design §4). With the list each pause is chosen: which shop, which night. With a ring, adding a database
+   forces all its moves at once, or the ring and the real place of the shops disagree until every move is done.
+3. **Few shops, small list.** Pilotix has tens of shops today (6 in the baseline measure) and thousands at most in
+   view, not millions of keys: one short text per shop, read once and kept in memory (design §2), costs nothing. A
+   ring exists to avoid a list when keys are too many to list or come and go every second (caches, CDN nodes).
+   Neither is true here.
+4. **Plain to read and to undo.** Where a shop lives is one line anybody can read in the control room; going back is
+   switching the line back (the old rows are kept 7 days, design §4). A ring adds a hash function, virtual nodes to
+   even it out and a « which arcs moved » step to every change, for nothing the list does not already give.
+5. **It is already the design.** Design §2–§3 route through `Tenancy.shop` / `Tenancy.exec` on the list. A ring
+   would change only how the name is found, and would still need a list of exceptions as soon as one big shop must
+   live alone on its database.
+
+### How the list behaves
+
+- **Today**: every shop is on `home`. The first build task adds the column with `home` for every shop (a new step at
+  the end, AGENTS.md §1), so nothing changes until a line is switched.
+- **A new shop** goes on the database set as « new shops go here » (a server setting, `home` until then), not on a
+  hash. With several shards, the move script's report (sizes per database, from S-08a's counts) shows which one has
+  room; choosing it stays the owner's choice.
+- **Fail closed**: a line naming a database the server has no settings for, or a database that does not answer, gives
+  that shop's screens an error (« maintenance »); the server never guesses another database for it. Shops on the other
+  databases keep working.
+- **Changing a line** (a move): the shop is paused first; then the line is switched; every server process clears its
+  copy (S-03's « clear the other copies » message), and the pause lasts at least as long as the longest time a copy
+  may be kept (the shop cache keeps a shop 15 seconds today, `core.service.ts`), so no process can still write to the old
+  database after the switch. The old rows are made read-only for the 7 days they are kept.
+- **Both tenancies** (team, and the customers' pages through `forPublic`) read the same list; the shop cache in
+  `core.service.ts` keeps the database name with the shop.
+- **Redis** (live updates, sessions, rate limits) is not split by this list: one Redis serves every database.
+
+### When a ring would be worth it
+
+Only if Pilotix had so many shops and databases that moving them one by one became the work itself (dozens of
+databases, tens of thousands of shops) and the shops were close in size. Even then the ring would only **propose** the
+moves; the list would stay what the server reads, so a ring can be added later without changing the routing. That day
+is a new decision, not this task.
