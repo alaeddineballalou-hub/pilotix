@@ -5,10 +5,10 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ADS_PILOT_LIMITS as PL } from '@pilotix/shared';
 import type { Out } from '../../../lib/backend';
-import { since } from '../../../lib/format';
+import { since, usd, usdBudget } from '../../../lib/format';
 import { useAction, useRpc } from '../../../lib/query';
 import { Empty, ErrorBox, Icon, Loading } from '../../../ui/kit';
-import { ActionLog, usd } from './Hub';
+import { ActionLog } from './Hub';
 
 type S = Out<'ads.pilot.state'>;
 type Sug = S['suggestions'][number];
@@ -88,7 +88,7 @@ function Suggestion({ s }: { s: Sug }) {
         <b>
           {t(`pilotads.rule.${rule}.name`)} · {s.objectName}
         </b>
-        <span>{t(key, { ...w, value: s.value, spend: usd(w.spend, 1), cost: usd(w.cost, 2), limit: usd(w.limit, 2), from: usd(w.from, 0), to: usd(s.value, 0) })}</span>
+        <span>{t(key, { ...w, value: s.value, spend: usd(w.spend, 1), cost: usd(w.cost, 2), limit: usd(w.limit, 2), from: usdBudget(w.from), to: usdBudget(s.value) })}</span>
         <small className="muted">{t('pilotads.ago', { d: since(s.at) })}</small>
       </div>
       <div className="pa-sug-btns">
@@ -97,7 +97,7 @@ function Suggestion({ s }: { s: Sug }) {
         </button>
         {canApply ? (
           <button type="button" className={`btn ${s.op === 'pause' ? 'danger' : 'primary'}`} disabled={decide.isPending} onClick={() => decide.mutate({ id: s.id, apply: true })}>
-            {t(`pilotads.pilot.apply_${s.op}`, { to: usd(s.value, 0) })}
+            {t(`pilotads.pilot.apply_${s.op}`, { to: usdBudget(s.value) })}
           </button>
         ) : s.op === 'creative' ? (
           <a className="btn primary" href="#/marketing/publicite/lancer">

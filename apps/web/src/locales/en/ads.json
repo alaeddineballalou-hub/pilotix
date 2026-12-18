@@ -143,7 +143,12 @@
     "audience": "Audience exhausted",
     "page": "The page does not convert",
     "wait": "Not enough data",
-    "ok": "Stable: keep"
+    "ok": "Stable: keep",
+    "part": "One product loses",
+    "trim": "Lower the budget",
+    "deliver": "Weak delivery",
+    "confirm": "Weak confirmation",
+    "off": "Stopped"
   },
   "diagDo": {
     "scale": "+20–30 % budget every 2–3 days, not more at once.",
@@ -153,19 +158,26 @@
     "audience": "Duplicate with a wider audience or other wilayas.",
     "page": "Check price, photos, reviews, delivery fees and the page form.",
     "wait": "Let it run a few days before deciding.",
-    "ok": "Change nothing."
+    "ok": "Change nothing.",
+    "part": "Stop only the ads of {{names}}: it loses money. The other products of this ad set keep running.",
+    "trim": "An order costs more than your limit: lower the budget by 20 %.",
+    "deliver": "Too few parcels arrive: check the delivery, the price or the page before spending more.",
+    "confirm": "Too many customers say no on the phone: check the price and what the ad promises.",
+    "off": "This ad set is not running: nothing to do."
   },
   "diagTitle": "What to do?",
   "diagNone": "Nothing urgent: no ad set needs action.",
   "diagRules": "How the advice is computed",
   "diagRulesText": [
-    "We compare the last 7 days with the 7 days before.",
-    "Cut: no purchase after 3 × the target cost per purchase ($25 without target), or the product loses money.",
+    "One advice per ad set: Autopilot’s when it has one, else the rules below. They compare the last 7 days with the 7 days before.",
+    "A stopped ad set has no advice. A new one is judged after its first 2 days (set in Pilot Checks).",
+    "Cut: no purchase after 3 × the target cost per purchase ($25 without target), or everything it sells loses money. If only one of its products loses: stop only that product’s ads.",
     "Audience exhausted: frequency ≥ 2.5 and CPM up 20 % or more, while hook and CTR hold.",
     "Video fatigue: hook down 30 % or more, or CTR down 25 % or more, or frequency ≥ 2.2 with cost per purchase up 40 %.",
-    "Weak hook: fewer than 20 % of people watch 3 seconds.",
+    "Increase the budget: profitable product (or cost per purchase down 15 % or more), frequency below 2.2, and at least 80 % of the budget spent.",
+    "Weak hook: fewer than 20 % of the people its videos reach watch 3 seconds (photos do not count).",
     "The page does not convert: more than 100 page visits and fewer than 1.5 % buy (or fewer than 60 % of clicks reach the page).",
-    "Increase the budget: cost per purchase down 15 % or more (or profitable product), frequency below 2.2."
+    "People reached and frequency: Meta’s own count over the whole period, never the days added up."
   ],
   "days": "Meta day by day",
   "daysNote": "Meta spend and confirmed orders (Pilotix) each day, by the day they came in",
@@ -444,5 +456,23 @@
     },
     "more": "See more ({{n}} of {{of}})",
     "none": "No order here."
+  },
+  "fxBorrowed": "Another month’s rate: save this month’s.",
+  "goneAfter_one": "+ {{count}} cancelled after",
+  "goneAfter_other": "+ {{count}} cancelled after",
+  "goneTip": "Confirmed, then cancelled before the delivery (often: the parcel given to another customer). One click shows them.",
+  "restShow_one": "Also show {{count}} stopped ad set with no spend on these dates",
+  "restShow_other": "Also show {{count}} stopped ad sets with no spend on these dates",
+  "restHide": "Hide the stopped ad sets with no spend",
+  "restOnly": "No ad set is running, and none spent on these dates.",
+  "metaErr": {
+    "unreachable": "Meta does not answer: try again later.",
+    "expired": "The connection to Meta expired: link your Facebook account again in Pilot AI › Accounts.",
+    "limit": "Meta limits the requests for now: try again in a few minutes.",
+    "notLinked": "Meta is not linked: link your Facebook account in Pilot AI › Accounts and tick your ad account.",
+    "partial_one": "Meta did not give the numbers of {{count}} ad account this time: its numbers are the previous ones.",
+    "partial_other": "Meta did not give the numbers of {{count}} ad accounts this time: their numbers are the previous ones.",
+    "audBusy": "Meta has not finished this list’s last update: Pilotix sends it again soon.",
+    "audPixels": "Meta did not accept every pixel of the shop for this list: it follows only those it took."
   }
 }

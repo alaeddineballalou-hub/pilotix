@@ -5,17 +5,23 @@
 // Every number and every rule is in core (ads.*, ads.ctl.*, ads.pilot.*): this file only shows them and asks.
 import { CSSProperties, ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
 import { ADS_PILOT_LIMITS as PL } from '@pilotix/shared';
-import type { Out } from '../../../lib/backend';
-import { da, n, since, wilayaName } from '../../../lib/format';
+import { type Out, rpc } from '../../../lib/backend';
+import { da, n, since, usd, usdBudget, wilayaName } from '../../../lib/format';
 import { useAction, useRpc } from '../../../lib/query';
+import { useScope } from '../../../lib/seller';
 import { store } from '../../../lib/store';
 import { useAdsAccount } from '../account';
+import { diagDo } from '../diag';
+import { metaText } from '../metaText';
 import { Empty, ErrorBox, Icon, Loading } from '../../../ui/kit';
 import { Modal } from '../../../ui/modal';
+import { toast } from '../../../ui/toast';
 import { Audiences } from './Audiences';
 import { Launch } from './Launch';
 import { Pilote } from './Pilote';
+import { stopLines, type StopLine } from './stopLines';
 import { CampaignTree } from './Tree';
 import './pilot.css';
 
@@ -28,7 +34,6 @@ type Obj = Ctl['objects'][number];
 type Ov = Out<'ads.overview'>;
 
 const algDay = (k = 0) => new Date(Date.now() + 3_600_000 + k * 86_400_000).toISOString().slice(0, 10);
-export const usd = (v: number | null | undefined, d = 2) => (v === null || v === undefined || !isFinite(v) ? '—' : `${v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d })} $`);
 export const clientId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 /** The Publicité page with Pilot Ads' tabs. `pro` is the full Publicité (the computer's, or the phone's). */
@@ -129,7 +134,7 @@ function TopAlerts({ s }: { s: Ctl }) {
               <Icon name="shield" />
               {/* the shop's daily maximum and today's total were here until 21 Nov 2026 (they added up other ad accounts too) */}
               <span className="pa-guard-txt">
-                <span>{t('pilotads.guard.stopHint')}</span>
+                <span>{s.stops?.account ? t('pilotads.guard.stopHintAcct', { account: s.stops.account }) : t('pilotads.guard.stopHint')}</span>
               </span>
             </span>
             <button type="button" className="btn pa-danger-ghost" onClick={() => setAsk(true)}>
@@ -167,7 +172,9 @@ function TopAlerts({ s }: { s: Ctl }) {
             </>
           }
         >
-          <p>{t('pilotads.stop.askText')}</p>
+          {/* its own ad account alone, named; the others keep running */}
+          <p className="pa-stopsub">{s.stops?.account ? t('pilotads.stop.askAcct', { count: s.stops.n, account: s.stops.account }) : t('pilotads.stop.askText')}</p>
+          {!!s.stops?.others && <p className="note pa-stopsub">{t('pilotads.stop.others', { count: s.stops.others })}</p>}
         </Modal>
       )}
     </>
@@ -224,7 +231,7 @@ const raiseOf = (a: Act): number | null => {
 export function actLine(t: (k: string, o?: any) => string, a: Act): string {
   const name = a.objectName || a.objectId;
   if (a.op === 'budget' || (a.op === 'undo' && a.after?.budgetCents !== undefined && a.before?.budgetCents !== a.after?.budgetCents))
-    return t('pilotads.act.budget', { name, from: usd(cents(a.before?.budgetCents), 0), to: usd(cents(a.after?.budgetCents), 0) });
+    return t('pilotads.act.budget', { name, from: usdBudget(cents(a.before?.budgetCents)), to: usdBudget(cents(a.after?.budgetCents)) });
   if (a.op === 'launch' && a.after?.campaignId) return t('pilotads.act.launchInto', { name, count: Number(a.after?.ads) || 1 });
   if (a.op === 'launch') return t('pilotads.act.launch', { name, usd: a.after?.budgetUsd ?? '—' });
   if (a.op === 'undo') return t('pilotads.act.undo', { name });
@@ -253,6 +260,7 @@ function SimplePubs({ ctl, base }: { ctl: Ctl | null; base: string }) {
     (a, b) => b.spend - a.spend,
   );
   const loose = d.adsets.filter((a) => !a.productIds.length && a.groupId === null && a.status === 'ACTIVE');
+  const names = new Map(d.catalog.map((p) => [p.id, p.name]));
   return (
     <div className="pa-simple">
       <div className="pa-simple-head">
@@ -299,9 +307,9 @@ function SimplePubs({ ctl, base }: { ctl: Ctl | null; base: string }) {
         <div className="pa-cards">
           {cards.map((c) =>
             c.g ? (
-              <PubCard key={c.key} row={c.g} sets={d.adsets.filter((a) => a.groupId === c.g!.groupId)} fxOk={fxOk} objs={objs} ctl={ctl} group={c.g} />
+              <PubCard key={c.key} row={c.g} productId={null} names={names} sets={d.adsets.filter((a) => a.groupId === c.g!.groupId)} fxOk={fxOk} objs={objs} ctl={ctl} group={c.g} />
             ) : (
-              <PubCard key={c.key} row={c.p!} sets={d.adsets.filter((a) => a.groupId === null && a.productIds.includes(c.p!.productId))} fxOk={fxOk} objs={objs} ctl={ctl} />
+              <PubCard key={c.key} row={c.p!} productId={c.p!.productId} names={names} sets={d.adsets.filter((a) => a.groupId === null && a.productIds.includes(c.p!.productId))} fxOk={fxOk} objs={objs} ctl={ctl} />
             ),
           )}
         </div>
@@ -320,23 +328,95 @@ type Grp = Ov['groups'][number];
 type Adset = Ov['adsets'][number];
 const VERDICT_TONE: Record<string, 'ok' | 'mid' | 'bad' | 'off'> = { scale: 'ok', keep: 'mid', price: 'mid', cutdel: 'bad', cut: 'bad', loss: 'bad', wait: 'off' };
 
+/** « Mettre « Poussette » en pause ? »: what stops and what keeps running, then one press. */
+function StopProduct({ name, lines, onClose }: { name: string; lines: StopLine[]; onClose: () => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const seller = useScope();
+  const [busy, setBusy] = useState(false);
+  const ids = lines.flatMap((l) => l.ids);
+  const go = async () => {
+    setBusy(true);
+    let done = 0;
+    const bad: string[] = [];
+    for (const id of ids)
+      try {
+        await rpc('ads.ctl.act', { objectId: id, op: 'pause', clientId: clientId() }, seller);
+        done++;
+      } catch (e) {
+        bad.push(metaText(t, (e as Error)?.message));
+      }
+    void qc.invalidateQueries();
+    if (done) toast(t('pilotads.stopProd.done', { count: done }), 'ok');
+    if (bad.length) toast(t('pilotads.stopProd.failed', { count: bad.length, why: bad[0] }), 'bad');
+    onClose();
+  };
+  return (
+    <Modal
+      title={t('pilotads.stopProd.title', { name })}
+      onClose={onClose}
+      sheet
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button type="button" className="btn danger" disabled={busy || !ids.length} onClick={() => void go()}>
+            <Icon name="pause" /> {t('pilotads.stopProd.yes')}
+          </button>
+        </>
+      }
+    >
+      <p className="pa-stopsub">{t('pilotads.stopProd.sub')}</p>
+      <ul className="pa-stoplist">
+        {lines.map((l) => (
+          <li key={l.set.id} className={l.ids.length ? '' : 'keeps'}>
+            <Icon name={l.ids.length ? 'pause' : 'info'} />
+            <span>
+              <b>{l.set.name}</b>
+              <small>{l.whole ? t('pilotads.stopProd.whole') : l.ids.length ? t('pilotads.stopProd.ads', { count: l.ids.length, others: l.others }) : t('pilotads.stopProd.keeps', { others: l.others })}</small>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Modal>
+  );
+}
+
+/** « +20 % » of a budget, as the raise button proposes it */
+const raised = (v: number) => Math.round(v * 1.2 * 10) / 10;
+const lowerFirst = (s: string) => s.charAt(0).toLocaleLowerCase() + s.slice(1);
+
 /**
  * One card of « Mes pubs » (Simple): a product, or a group (Lancer une pub › a group: its spend is its ad sets', its
- * orders the ones through its page, and it says what sold).
+ * orders the ones through its page, and it says what sold). The ad set to raise, or why none is, comes from core.
  */
-function PubCard({ row: p, sets, fxOk, objs, ctl, group }: { row: Pick<Prod, 'name' | 'spendUsd' | 'money' | 'advice'>; sets: Adset[]; fxOk: boolean; objs: Map<string, Obj>; ctl: Ctl | null; group?: Grp }) {
+function PubCard({ row: p, productId, names, sets, fxOk, objs, ctl, group }: { row: Pick<Prod, 'name' | 'spendUsd' | 'money' | 'advice' | 'raise'>; productId: number | null; names: Map<number, string>; sets: Adset[]; fxOk: boolean; objs: Map<string, Obj>; ctl: Ctl | null; group?: Grp }) {
   const { t } = useTranslation();
   const live = sets.filter((a) => a.status === 'ACTIVE');
+  // the ad sets that run or spent; the stopped ones with nothing: on demand
+  const [all, setAll] = useState(false);
+  const main = sets.filter((a) => a.status === 'ACTIVE' || a.spendUsd > 0);
   const m = p.money;
   // what a delivered order may cost before ads eat the profit, and what it costs now
   const limit = m.d ? m.avant / m.d : null;
   const cost = m.d ? m.pub / m.d : null;
   const tone = VERDICT_TONE[p.advice.k] ?? 'off';
   const [budget, setBudget] = useState<Obj | null>(null);
-  const act = useAction('ads.ctl.act', { success: t('pilotads.doneToast') });
-  // « Augmenter »: the ad set that spends the most, +20 %
-  const top = live.map((a) => objs.get(a.id)).filter((o): o is Obj => !!o && o.budgetUsd !== null).sort((a, b) => (b.budgetUsd ?? 0) - (a.budgetUsd ?? 0))[0];
-  const pauseAll = () => live.forEach((a) => act.mutate({ objectId: a.id, op: 'pause', clientId: clientId() }));
+  const [stopping, setStopping] = useState(false);
+  const stops = stopLines(live, productId, names);
+  // « Augmenter de 20 % »: the ad set core chose (ads.ts › raiseOf); none: the sentence says why
+  const pick = p.raise.adsetId ? objs.get(p.raise.adsetId) : undefined;
+  const top = pick && pick.budgetUsd !== null ? pick : undefined;
+  const why = p.advice.k === 'scale' ? p.raise.why : null;
+  const before = why === 'diag' ? sets.find((a) => a.diag.k === p.raise.diag)?.diag : undefined;
+  const say =
+    why === 'diag' && before
+      ? t('pilotads.say.scaleDiag', { do: lowerFirst(diagDo(t, before)) })
+      : why === 'off' || why === 'new' || why === 'room'
+        ? t(`pilotads.say.scale${why === 'off' ? 'Off' : why === 'new' ? 'New' : 'Room'}`)
+        : t(`pilotads.say.${p.advice.k}`, { rise: p.advice.rise ? da(p.advice.rise) : '' });
+  const othersOf = (id: string) => (productId === null ? [] : (sets.find((a) => a.id === id)?.productIds ?? []).filter((x) => x !== productId).map((x) => names.get(x) ?? `#${x}`));
   const meter = limit && cost !== null ? Math.min(1.25, cost / limit) : null;
   return (
     <article className={`card pa-pcard pa-tone-${tone}`}>
@@ -375,7 +455,7 @@ function PubCard({ row: p, sets, fxOk, objs, ctl, group }: { row: Pick<Prod, 'na
           <s style={{ insetInlineStart: `${80}%` }} />
         </div>
       )}
-      <p className="pa-say">{t(`pilotads.say.${p.advice.k}`, { rise: p.advice.rise ? da(p.advice.rise) : '' })}</p>
+      <p className="pa-say">{say}</p>
       {group && (
         <div className="pa-sold">
           <span className="lab">{t('pilotads.simple.sold')}</span>
@@ -399,23 +479,29 @@ function PubCard({ row: p, sets, fxOk, objs, ctl, group }: { row: Pick<Prod, 'na
             <Icon name="trend" /> {t('pilotads.simple.raise')}
           </button>
         )}
-        {['cut', 'loss', 'cutdel'].includes(p.advice.k) && !!live.length && (
-          <button type="button" className="btn danger" disabled={act.isPending} onClick={pauseAll}>
-            <Icon name="pause" /> {t('pilotads.simple.pauseAll', { n: live.length })}
+        {['cut', 'loss', 'cutdel'].includes(p.advice.k) && !!stops.length && (
+          <button type="button" className="btn danger" onClick={() => setStopping(true)}>
+            <Icon name="pause" /> {stops.length > 1 ? t('pilotads.simple.pauseAll', { n: stops.length }) : t('pilotads.simple.pauseOne')}
           </button>
         )}
       </div>
       <ul className="pa-sets">
-        {sets.map((a) => (
+        {(all ? sets : main).map((a) => (
           <li key={a.id}>
             <span className={`pa-dot ${a.status === 'ACTIVE' ? 'on' : ''}`} aria-hidden />
             <span className="pa-set-name">{a.name}</span>
-            <span className="muted ltr">{(() => { const o = objs.get(a.id); return o?.budgetUsd != null ? t('pilotads.perDay', { v: usd(o.budgetUsd, 0) }) : ''; })()}</span>
+            <span className="muted ltr">{(() => { const o = objs.get(a.id); return o?.budgetUsd != null ? t('pilotads.perDay', { v: usdBudget(o.budgetUsd) }) : ''; })()}</span>
             {objs.get(a.id) && <AdsetButtons o={objs.get(a.id)!} ctl={ctl} compact onBudget={setBudget} />}
           </li>
         ))}
       </ul>
-      {budget && ctl && <BudgetModal o={budget} ctl={ctl} suggested={p.advice.k === 'scale' ? Math.round((budget.budgetUsd ?? 0) * 1.2 * 10) / 10 : null} onClose={() => setBudget(null)} />}
+      {sets.length > main.length && (
+        <button type="button" className="pa-more" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? t('ads.restHide') : t('ads.restShow', { count: sets.length - main.length })}
+        </button>
+      )}
+      {budget && ctl && <BudgetModal o={budget} ctl={ctl} suggested={budget.id === top?.id ? raised(budget.budgetUsd ?? 0) : null} others={othersOf(budget.id)} onClose={() => setBudget(null)} />}
+      {stopping && <StopProduct name={p.name} lines={stops} onClose={() => setStopping(false)} />}
     </article>
   );
 }
@@ -459,7 +545,7 @@ export function AdsetButtons({ o, ctl, compact, onBudget }: { o: Obj; ctl: Ctl |
 }
 
 /** A new daily budget: what changes, and whether it goes at once or to the owner. */
-export function BudgetModal({ o, ctl, suggested, onClose }: { o: Obj; ctl: Ctl; suggested: number | null; onClose: () => void }) {
+export function BudgetModal({ o, ctl, suggested, others, onClose }: { o: Obj; ctl: Ctl; suggested: number | null; /** the other products this ad set sells: their money changes too */ others?: string[]; onClose: () => void }) {
   const { t } = useTranslation();
   const from = o.budgetUsd ?? 0;
   const [v, setV] = useState(String(suggested ?? from));
@@ -504,6 +590,7 @@ export function BudgetModal({ o, ctl, suggested, onClose }: { o: Obj; ctl: Ctl; 
           {usd(from)} → <b>{isFinite(to) ? usd(to) : '—'}</b> {rise ? <span className={rise * 100 > g.maxRaisePct ? 'neg' : ''}>(+{Math.round(rise * 100)} %)</span> : null}
         </p>
         {o.budgetLevel === 'campaign' && <p className="note">{t('pilotads.budget.campaign', { name: o.campaignName ?? '' })}</p>}
+        {!!others?.length && <div className="warnbox">{t('pilotads.budget.shared', { names: others.join(', ') })}</div>}
         {needsYes && <div className="warnbox">{t('pilotads.budget.needsYes', { pct: g.maxRaisePct })}</div>}
         <p className="note">{t('pilotads.budget.note')}</p>
       </div>
@@ -542,7 +629,7 @@ export function ActionLog({ rows: given, title }: { rows?: Act[]; title?: string
                   {a.source === 'rule' && a.rule ? t(`pilotads.rule.${a.rule}.name`) : a.by ?? t(`pilotads.src.${a.source}`)} · {t('pilotads.ago', { d: since(a.at) })}
                   {a.approvedBy ? ` · ${t('pilotads.log.yesBy', { name: a.approvedBy })}` : ''}
                 </span>
-                {a.error && <span className="pa-err">{a.error}</span>}
+                {a.error && <span className="pa-err">{metaText(t, a.error)}</span>}
               </div>
               <span className={`badge t-${a.status === 'done' ? 'ok' : a.status === 'failed' || a.status === 'refused' ? 'bad' : a.status === 'waiting_yes' ? 'mid' : 'off'}`}>{t(`pilotads.st.${a.status}`)}</span>
               {a.canUndo && (

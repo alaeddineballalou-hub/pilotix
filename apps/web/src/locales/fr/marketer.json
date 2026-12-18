@@ -174,7 +174,7 @@
   "pick": "+ Choisir",
   "resultSaved": "Résultat enregistré",
   "ownerSaved": "Marketeur enregistré",
-  "fxMissing": "Taux du dollar manquant pour : {{months}}. Les ad sets de ces mois ne sont ni jugés ni payables tant que le taux n’est pas entré dans Publicité (« Taux 1 $ »).",
+  "fxMissing": "Taux du dollar manquant pour : {{months}}. Les ad sets de ces mois ne sont ni jugés ni payables tant que leur taux n’est pas enregistré.",
   "notFound": "Ad set introuvable.",
   "prev": "Ad set précédent",
   "next": "Ad set suivant",
@@ -239,5 +239,6 @@
   "partnerPrice": "Prix fixé par ce marketer (page Marketers)",
   "partnerBill": "Payé par sa facture du mois, dans",
   "titlePartner": "Mes ad sets chez ce vendeur",
-  "partnerPaidBy": "Vos ad sets « réussis », vos commandes livrées et votre part du bénéfice sont payés chaque mois par votre facture :"
+  "partnerPaidBy": "Vos ad sets « réussis », vos commandes livrées et votre part du bénéfice sont payés chaque mois par votre facture :",
+  "fxFix": "Taux 1 $ · {{month}}"
 }

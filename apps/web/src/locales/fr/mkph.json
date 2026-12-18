@@ -47,7 +47,7 @@
     "delivered": "Livrées",
     "pieces": "{{n}} pièces",
     "rate": "Taux livraison",
-    "rateSub": "livrées ÷ arrivées",
+    "rateSub": "livrées ÷ terminées",
     "road": "En route",
     "roadSub": "pas encore payées",
     "returned": "Retours",

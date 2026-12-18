@@ -1,10 +1,10 @@
 // Publicité (marketer): Meta spend against the shop's real orders. Everything is computed in core (ads.*);
 // this page only shows it, with the original layout (#ads: header controls, KPIs, products, ad sets, days, months).
-import { ADS_LIMITS, MENU_TABS, menuTabName } from '@pilotix/shared';
+import { ADS_LIMITS, adsDeliveryRate, MENU_TABS, menuTabName } from '@pilotix/shared';
 import { Fragment, ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PageProps } from '../registry';
-import { da, n, pct, when } from '../../lib/format';
+import { da, n, pct, usd, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { store } from '../../lib/store';
@@ -21,6 +21,8 @@ import { featureIsOn } from '../../lib/features';
 import { useIsPhone } from '../../lib/useMedia';
 import { AdsetButtons, PubHub, useControls } from './pilot/Hub';
 import { adStatusLabel } from './adStatus';
+import { asksMove, diagDo } from './diag';
+import { metaText } from './metaText';
 import { freqText, freqTone, RATE_LIMITS, rateTone } from './videoRates';
 import type { Out } from '../../lib/backend';
 import { VideoActions } from './VideoActions';
@@ -106,7 +108,6 @@ function rangeOf(p: PeriodKey): { from: string; to: string } {
       return { from: first, to: today };
   }
 }
-const usd = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? '—' : `${v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`);
 const dz = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? '—' : da(Math.round(v)));
 const monthLabel = (ym: string, lang: string) => new Date(ym + '-15T00:00:00Z').toLocaleDateString(lang === 'ar' ? 'ar-DZ' : lang, { month: 'long', year: 'numeric' });
 const dayLabel = (d: string, lang: string) => new Date(d + 'T12:00:00Z').toLocaleDateString(lang === 'ar' ? 'ar-DZ' : lang, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -173,7 +174,7 @@ export function Publicite(_: Partial<PageProps> = {}) {
             <span className="lab">{t('ads.to')}</span>
             <input type="date" value={range.to} min={range.from} onChange={(e) => e.target.value && (setPeriod('custom'), setRange({ ...range, to: e.target.value }))} />
           </label>
-          <FxField ym={range.to.slice(0, 7)} rate={d?.fx.rate ?? null} />
+          <FxField ym={range.to.slice(0, 7)} rate={d?.fx.rate ?? null} own={d?.fx.own ?? true} />
           <label className="field ad-fprod">
             <span className="lab">{t('ads.product')}</span>
             <select value={productId ?? ''} onChange={(e) => setProductId(e.target.value ? Number(e.target.value) : null)}>
@@ -236,7 +237,7 @@ export function Publicite(_: Partial<PageProps> = {}) {
               )}
             </div>
           )}
-          {d.syncWarning && <div className="error">{d.syncWarning}</div>}
+          {d.syncWarning && <div className="error">{metaText(t, d.syncWarning)}</div>}
           {!fxOk && <div className="fxcard warnbox">{t('ads.fxMissing')}</div>}
           {productId && (
             <button className="back" type="button" onClick={() => setProductId(null)}>
@@ -283,13 +284,15 @@ export function Publicite(_: Partial<PageProps> = {}) {
   );
 }
 
-function FxField({ ym, rate }: { ym: string; rate: number | null }) {
+/** `own`: the month has its own rate; else another month's is shown, and « Enregistrer » is there at once to keep it. */
+function FxField({ ym, rate, own }: { ym: string; rate: number | null; own: boolean }) {
   const { t } = useTranslation();
   const { has } = useSession();
   const [v, setV] = useState(rate ? String(rate) : '');
   useEffect(() => setV(rate ? String(rate) : ''), [rate, ym]);
   const save = useAction('ads.setFx', { success: t('ads.fxSaved') });
-  const changed = v !== (rate ? String(rate) : '') && Number(v) >= 1;
+  const borrowed = !own && !!rate;
+  const changed = (borrowed || v !== (rate ? String(rate) : '')) && Number(v) >= 1;
   // only the owner sets the rate (it decides the marketers' pay); a marketer sees it
   if (!has('vendeur'))
     return (
@@ -304,11 +307,12 @@ function FxField({ ym, rate }: { ym: string; rate: number | null }) {
       <span className="fxrow">
         <input type="number" inputMode="decimal" min={ADS_LIMITS.fxRateMin} step={0.5} placeholder="ex. 250" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && changed && save.mutate({ ym, rate: Number(v) })} />
         {changed && (
-          <button type="button" className="btn small" onClick={() => save.mutate({ ym, rate: Number(v) })}>
+          <button type="button" className="btn small" disabled={save.isPending} onClick={() => save.mutate({ ym, rate: Number(v) })}>
             {t('ads.fxSave')}
           </button>
         )}
       </span>
+      {borrowed && <small className="ad-fxlent">{t('ads.fxBorrowed')}</small>}
     </label>
   );
 }
@@ -350,7 +354,7 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
   // the owner, 10 Dec 2026: a product pressed opens its videos under its row, pressed again closes them; the page itself:
   // the button. Every number opens its card (12 Dec 2026, his design « 3 »: SponsorCard), a product's or a video's
   const [open, setOpen] = useState<Opened | null>(null);
-  const [card, setCard] = useState<{ line: CardLine; kind: CardKind } | null>(null);
+  const [card, setCard] = useState<{ line: CardLine; kind: CardKind; part?: string } | null>(null);
   const accountId = d.accountId ?? 'all';
   const toggle = (pid: number) => setOpen((o) => (o && o.pid === pid ? null : { pid, kind: 'videos' }));
   const lineKey = (l: CardLine) => `${l.productId}|${l.adId ?? ''}`;
@@ -379,6 +383,23 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
     returns: m.r,
     dup: m.dup ?? 0,
   });
+  // « Retour », and under it the orders confirmed then cancelled (a parcel given to another customer…): they are in
+  // « Confirmées » and were nowhere else (18 Dec 2026). Pressed: « Confirmées », these orders alone
+  const back = (line: CardLine | null, x: { r: number; gone: number }): ReactNode => (
+    <>
+      {cnt(line, 'returns', x.r)}
+      {x.gone > 0 &&
+        (line ? (
+          <button type="button" className="ad-cart ad-numlink" title={t('ads.goneTip')} onClick={(e) => (e.stopPropagation(), setCard({ line, kind: 'confirmed', part: 'cancelled' }))}>
+            {t('ads.goneAfter', { count: x.gone })}
+          </button>
+        ) : (
+          <small className="ad-cart" title={t('ads.goneTip')}>
+            {t('ads.goneAfter', { count: x.gone })}
+          </small>
+        ))}
+    </>
+  );
   const r = (a: number, b: number) => (b > 0 ? a / b : null);
   const money = (v: number | null) => (fxOk ? dz(v) : '—');
   const rows = d.products.map((p) => {
@@ -390,12 +411,12 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
   const tot = rows.reduce(
     (s, { m, toCall, run }) => ({
       usd: s.usd, n: s.n + m.n, att: s.att + m.att, c: s.c + m.c, toCall: s.toCall + toCall, ref: s.ref + m.ref,
-      d: s.d + m.d, run: s.run + run, r: s.r + m.r, ret: s.ret + m.ret, pub: s.pub + m.pub, dup: s.dup + (m.dup ?? 0),
+      d: s.d + m.d, run: s.run + run, r: s.r + m.r, gone: s.gone + (m.gone ?? 0), ret: s.ret + m.ret, pub: s.pub + m.pub, dup: s.dup + (m.dup ?? 0),
       gain: s.gain + Math.max(0, m.net), loss: s.loss + Math.min(0, m.net),
     }),
-    { usd: d.products.reduce((s, p) => s + p.spendUsd, 0), n: 0, att: 0, c: 0, toCall: 0, ref: 0, d: 0, run: 0, r: 0, ret: 0, pub: 0, dup: 0, gain: 0, loss: 0 },
+    { usd: d.products.reduce((s, p) => s + p.spendUsd, 0), n: 0, att: 0, c: 0, toCall: 0, ref: 0, d: 0, run: 0, r: 0, gone: 0, ret: 0, pub: 0, dup: 0, gain: 0, loss: 0 },
   );
-  type X = { n: number; att: number; c: number; toCall: number; ref: number; d: number; run: number; r: number; ret: number; pub: number };
+  type X = { n: number; att: number; c: number; toCall: number; ref: number; d: number; run: number; r: number; gone: number; ret: number; pub: number };
   // the columns after « Fake », in order: [label key, value, class]
   const cols = (x: X, line: CardLine | null): [string, ReactNode, string][] => [
     ['colCpl', money(r(x.pub, x.n)), ''],
@@ -406,8 +427,8 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
     ['colCpc', money(r(x.pub, x.c)), ''],
     ['colDelivered', cnt(line, 'delivered', x.d), 'ad-g'],
     ['colRun', cnt(line, 'run', x.run), ''],
-    ['colReturns', cnt(line, 'returns', x.r), ''],
-    ['colRate', pct(r(x.d, x.c - x.run)), ''],
+    ['colReturns', back(line, x), ''],
+    ['colRate', pct(adsDeliveryRate(x)), ''],
     ['colCpd', money(r(x.pub, x.d)), ''],
     ['colFinal', pct(r(x.d, x.n)), 'ad-g ad-strong'],
     ['colFinalCost', money(r(x.pub + x.ret, x.d)), 'ad-strong'],
@@ -448,7 +469,7 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
         <td className="num" data-l={t('ads.colFake')}>
           {cnt(line, 'fake', m.att, 'ad-fake')}
         </td>
-        {tds({ n: m.n, att: m.att, c: m.c, toCall, ref: m.ref, d: m.d, run: m.run ?? 0, r: m.r, ret: m.ret, pub: m.pub }, line)}
+        {tds({ n: m.n, att: m.att, c: m.c, toCall, ref: m.ref, d: m.d, run: m.run ?? 0, r: m.r, gone: m.gone ?? 0, ret: m.ret, pub: m.pub }, line)}
         <td className={`num ad-g ${m.net < 0 ? 'neg' : 'pos'}`} data-l={t('ads.colProfit')}>{money(m.net)}</td>
         <td data-l={t('ads.colAdvice')}>
           <span className={`badge t-${a.advice.tone}`} title={t(`ads.adviceLong.${a.advice.k}`)}>
@@ -542,7 +563,7 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
                     <td className="num" data-l={t('ads.colFake')}>
                       {cnt(line, 'fake', m.att, 'ad-fake')}
                     </td>
-                    {tds({ n: m.n, att: m.att, c: m.c, toCall, ref: m.ref, d: m.d, run, r: m.r, ret: m.ret, pub: m.pub }, line)}
+                    {tds({ n: m.n, att: m.att, c: m.c, toCall, ref: m.ref, d: m.d, run, r: m.r, gone: m.gone ?? 0, ret: m.ret, pub: m.pub }, line)}
                     <td className={`num ad-g ${m.net < 0 ? 'neg' : 'pos'}`} data-l={t('ads.colProfit')}>{money(m.net)}</td>
                     <td data-l={t('ads.colAdvice')}>
                       <span className={`badge t-${p.advice.tone}`} title={t(`ads.adviceLong.${p.advice.k}`)}>
@@ -569,7 +590,7 @@ function ProductsTable({ d, fxOk, from, to, onOpen }: { d: Overview; fxOk: boole
           </tfoot>
         </table>
       </div>
-      {card && <SponsorCard line={card.line} kind={card.kind} from={from} to={to} accountId={accountId} onClose={() => setCard(null)} />}
+      {card && <SponsorCard line={card.line} kind={card.kind} part={card.part} from={from} to={to} accountId={accountId} onClose={() => setCard(null)} />}
       {fxOk && (
         <div className="ad-sums">
           <div>
@@ -664,7 +685,7 @@ function Kpis({ d, fxOk }: { d: Overview; fxOk: boolean }) {
     <div className="kpis" aria-label={t('ads.title')}>
       <K l={t('ads.kpi.spend')} v={usd(m.spendUsd)} s={fxOk ? dz(m.pub) : noFx} />
       <K l={t('ads.kpi.confirmed')} v={n(m.c)} s={m.enRoute ? t('ads.kpi.ordersSub', { n: m.enRoute }) : ''} />
-      <K l={t('ads.kpi.delivered')} v={n(m.d)} s={t('ads.kpi.deliveredSub', { rate: pct(m.c ? m.d / m.c : null) })} />
+      <K l={t('ads.kpi.delivered')} v={n(m.d)} s={t('ads.kpi.deliveredSub', { rate: pct(adsDeliveryRate(m)) })} />
       <K l={t('ads.kpi.cpc')} v={fxOk ? dz(m.c ? m.pub / m.c : null) : '—'} />
       <K l={t('ads.kpi.cpd')} v={fxOk ? dz(m.d ? m.pub / m.d : null) : '—'} cls="warn" />
       <K l={t('ads.kpi.scale')} v={n(m.toScale)} s={t('ads.kpi.scaleSub')} />
@@ -675,7 +696,7 @@ function Kpis({ d, fxOk }: { d: Overview; fxOk: boolean }) {
 
 function Diagnostics({ adsets }: { adsets: Overview['adsets'] }) {
   const { t } = useTranslation();
-  const act = adsets.filter((a) => !['ok', 'wait'].includes(a.diag.k));
+  const act = adsets.filter((a) => asksMove(a.diag));
   const bad = act.some((a) => a.diag.tone === 'bad');
   return (
     <details className={`fixcard ${bad ? 'bad' : act.length ? '' : 'good'}`} open={act.length > 0}>
@@ -688,7 +709,7 @@ function Diagnostics({ adsets }: { adsets: Overview['adsets'] }) {
           <ul className="diag-list">
             {act.map((a) => (
               <li key={a.id}>
-                <span className={`badge t-${a.diag.tone}`}>{t(`ads.diag.${a.diag.k}`)}</span> <b>{a.name}</b> — {t(`ads.diagDo.${a.diag.k}`)}
+                <span className={`badge t-${a.diag.tone}`}>{t(`ads.diag.${a.diag.k}`)}</span> <b>{a.name}</b> — {diagDo(t, a.diag)}
               </li>
             ))}
           </ul>
@@ -851,12 +872,17 @@ function AdsetsCard({ d, owner, onPick, onOpen }: { d: Overview; owner: boolean;
   // Pilot Ads: pause, start again, a new budget, a copy, right on the row (none in the demo's old ad sets without a state)
   const { ctl, byId } = useControls();
   const P = useMemo(() => new Map(d.catalog.map((p) => [p.id, p.name])), [d.catalog]);
+  // the ad sets that run or spent on these dates; the stopped ones with nothing: on demand (80 empty lines hid the others)
+  const [all, setAll] = useState(false);
+  const main = d.adsets.filter((a) => a.status === 'ACTIVE' || a.spendUsd > 0);
+  const rest = d.adsets.length - main.length;
+  const rows = all ? d.adsets : main;
   return (
     <section className="card">
       <div className="card-head">
         <h2>
           {owner ? t('ads.adsets') : t('ads.adsetsMine')}
-          <span className="count">{d.adsets.length}</span>
+          <span className="count">{main.length}</span>
           <Help text={(t('ads.diagRulesText', { returnObjects: true }) as string[]).join(' ')} />
         </h2>
         <span className="note">
@@ -865,6 +891,8 @@ function AdsetsCard({ d, owner, onPick, onOpen }: { d: Overview; owner: boolean;
       </div>
       {!d.adsets.length ? (
         <Empty>{t('ads.noAdsets')}</Empty>
+      ) : !rows.length ? (
+        <Empty>{t('ads.restOnly')}</Empty>
       ) : (
         <div className="tbl-wrap">
           <table>
@@ -884,7 +912,7 @@ function AdsetsCard({ d, owner, onPick, onOpen }: { d: Overview; owner: boolean;
               </tr>
             </thead>
             <tbody>
-              {d.adsets.map((a) => (
+              {rows.map((a) => (
                 <tr key={a.id} className="ov-row" onClick={() => onOpen({ id: a.id, name: a.name })}>
                   <td data-l={t('ads.colAdset')}>
                     {a.name}
@@ -917,7 +945,7 @@ function AdsetsCard({ d, owner, onPick, onOpen }: { d: Overview; owner: boolean;
                     {usd(a.cpm)}
                   </td>
                   <td data-l={t('ads.colDiag')}>
-                    <span className={`badge t-${a.diag.tone}`} title={t(`ads.diagDo.${a.diag.k}`)}>
+                    <span className={`badge t-${a.diag.tone}`} title={diagDo(t, a.diag)}>
                       {t(`ads.diag.${a.diag.k}`)}
                     </span>
                   </td>
@@ -954,6 +982,11 @@ function AdsetsCard({ d, owner, onPick, onOpen }: { d: Overview; owner: boolean;
             </tbody>
           </table>
         </div>
+      )}
+      {rest > 0 && (
+        <button type="button" className="btn small ad-rest" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? t('ads.restHide') : t('ads.restShow', { count: rest })}
+        </button>
       )}
     </section>
   );

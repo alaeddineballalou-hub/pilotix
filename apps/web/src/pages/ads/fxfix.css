@@ -1,0 +1,10 @@
+/* The missing dollar rates, written where they are asked (FxFix.tsx) */
+.fxfix { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; color: var(--ink); font-weight: 500; font-size: 14px; }
+.fxfix label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fxfix label > input[type='number'] { width: 100px; }
+@media (max-width: 640px) {
+  .fxfix { flex-direction: column; }
+  .fxfix label > span { flex: 1 1 100%; }
+  .fxfix label > input[type='number'] { width: auto; flex: 1; min-height: 44px; }
+  .fxfix .btn { min-height: 44px; }
+}

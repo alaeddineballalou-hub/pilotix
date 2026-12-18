@@ -5,10 +5,12 @@
 import { ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ADS_LIMITS } from '@pilotix/shared';
-import { da, dateOnly, n, pct } from '../../lib/format';
+import { da, dateOnly, n, pct, usd } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { Empty, ErrorBox, Loading } from '../../ui/kit';
 import { ConfirmButton } from '../admin/bits';
+import { asksMove, diagDo } from './diag';
+import { FxFixes } from './FxFix';
 import './marketer.css';
 
 type Overview = NonNullable<ReturnType<typeof useRpc<'mk.overview'>>['data']>;
@@ -19,7 +21,6 @@ const ST: St[] = ['', 'ok', 'pay', 'paid', 'ko', 'run'];
 /** A marketer's name; one of a marketer account's people (« Marketers »): with the account's name. */
 const mkName = (m: { name: string; partner?: { name: string } | null }) => (m.partner?.name ? `${m.name} · ${m.partner.name}` : m.name);
 
-const usd = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? '—' : `${v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`);
 const r0 = (v: number) => Math.round(v);
 const monthName = (ym: string) => {
   const l = document.documentElement.lang || 'fr';
@@ -220,7 +221,13 @@ function Head({ d, rows, who, setWho, st, setSt, inWho, refetch, busy }: { d: Ov
         {kpi(null, t('marketer.k.net'), da(tNet), `${t('marketer.k.netSub', { usd: usd(tSp) })}${cost && tNet > 0 ? ' · ' + t('marketer.k.share', { pct: pct(cost / tNet) }) : ''}`, undefined, tNet < 0 ? 'neg' : '')}
         {kpi('run', t('marketer.k.run'), n(tRun), t('marketer.k.runSub'))}
       </div>
-      {!!d.fxMissing.length && <p className="mk-warn">⚠ {t('marketer.fxMissing', { months: d.fxMissing.map(monthName).join(', ') })}</p>}
+      {!!d.fxMissing.length && (
+        <div className="mk-warn">
+          ⚠ {t('marketer.fxMissing', { months: d.fxMissing.map(monthName).join(', ') })}
+          {/* the owner writes them here: the field of Publicité shows the month he looks at, never these ones */}
+          {d.owner && <FxFixes months={d.fxMissing} hints={d.fxHint} />}
+        </div>
+      )}
       {partnerView && (
         <p className="note">
           {t('marketer.partnerPaidBy')} <a href="#/facturation">{t('agency.nav.facturation')}</a>
@@ -927,7 +934,7 @@ function AdsetView({ id, back, d, list, name }: { id: string; back?: string; d: 
     if (!ads.length) (kk = ''), (title = t('marketer.d.noAds')), (txt = '');
     else if (fat.length) (kk = 'bad'), (title = t('marketer.d.tired', { count: fat.length })), (txt = t('marketer.d.tiredTxt', { names: fat.map((r) => r.name).join(', ') }));
     else if (weak.length) (kk = 'mid'), (title = t('marketer.d.weak')), (txt = weak.map((r) => `${r.name} (${t(`ads.adAdvice.${r.advice.k}`).toLowerCase()})`).join(', '));
-    if (a.status === 'ACTIVE' && D.k !== 'wait' && D.k !== 'ok') (kk = D.tone === 'bad' ? 'bad' : D.tone === 'mid' ? 'mid' : 'good'), (title = t(`ads.diag.${D.k}`)), (txt = `→ ${t(`ads.diagDo.${D.k}`)}${ads.length ? ' ' + txt : ''}`);
+    if (a.status === 'ACTIVE' && asksMove(D)) (kk = D.tone === 'bad' ? 'bad' : D.tone === 'mid' ? 'mid' : 'good'), (title = t(`ads.diag.${D.k}`)), (txt = `→ ${diagDo(t, D)}${ads.length ? ' ' + txt : ''}`);
   }
   const w = det?.week;
   const wk = (lab: string, v0: number | null | undefined, v1: number | null | undefined, fmt: (v: number) => string, worseUp: boolean | null) => {

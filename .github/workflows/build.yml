@@ -324,6 +324,8 @@ jobs:
         run: node --test apps/web/test/agency-all-reglages.test.mjs
       - name: Paie « Changer » regression tests (the saved plan shows at once)
         run: node --experimental-strip-types --test apps/web/test/paie-change.test.mjs
+      - name: Publicité « Mettre en pause » (the other products' ads keep running), the app's small clocks
+        run: node --experimental-strip-types --test apps/web/test/ads-stop-lines.test.mjs apps/web/test/calm.test.mjs
       - name: Phone app bridge tests (the app's plugins seen from pilotix.online)
         run: node --experimental-strip-types --test apps/web/test/app-bridge.test.mjs
       - name: A dead « mot de passe oublié » link never shows the form (R-01)

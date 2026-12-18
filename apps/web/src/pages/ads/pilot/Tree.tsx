@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { ADS_PILOT_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Out, rpc } from '../../../lib/backend';
+import { usdBudget } from '../../../lib/format';
 import { useRpc } from '../../../lib/query';
 import { useAdsAccount } from '../account';
 import { useScope } from '../../../lib/seller';
@@ -20,7 +21,7 @@ import { Modal } from '../../../ui/modal';
 import { toast } from '../../../ui/toast';
 import { Switch } from '../../admin/bits';
 import { adStatusLabel } from '../adStatus';
-import { clientId, usd } from './Hub';
+import { clientId } from './Hub';
 
 export type Tree = Out<'ads.tree.state'>;
 type Camp = Tree['campaigns'][number];
@@ -277,8 +278,8 @@ const campIcon = (c: Camp) => (c.kind === 'test' ? 'flag' : c.kind === 'scale' ?
 function useMoney() {
   const { t } = useTranslation();
   return {
-    camp: (c: Camp) => (c.cbo ? (c.budgetUsd !== null ? t('pilotads.tree.budget.perDay', { v: usd(c.budgetUsd, 0) }) : '—') : t('pilotads.tree.budget.adsets')),
-    set: (s: AdSet) => (s.budgetLevel === 'campaign' ? t('pilotads.tree.budget.campaign') : s.budgetUsd !== null ? t('pilotads.tree.budget.perDay', { v: usd(s.budgetUsd, 0) }) : '—'),
+    camp: (c: Camp) => (c.cbo ? (c.budgetUsd !== null ? t('pilotads.tree.budget.perDay', { v: usdBudget(c.budgetUsd) }) : '—') : t('pilotads.tree.budget.adsets')),
+    set: (s: AdSet) => (s.budgetLevel === 'campaign' ? t('pilotads.tree.budget.campaign') : s.budgetUsd !== null ? t('pilotads.tree.budget.perDay', { v: usdBudget(s.budgetUsd) }) : '—'),
   };
 }
 function objectiveOf(t: (k: string) => string, c: Camp) {

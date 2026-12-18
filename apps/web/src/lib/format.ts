@@ -20,6 +20,10 @@ export const n = (v: number | null | undefined) => (v === null || v === undefine
 export const dec1 = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? '—' : nf({ maximumFractionDigits: 1 }).format(v));
 /** 1.33 → 1,33 (two decimals at most: a multiplier, a setting) */
 export const dec2 = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? '—' : nf({ maximumFractionDigits: 2 }).format(v));
+/** 1234.5 → 1 234,50 $ (French), 1,234.50 $ (English): a dollar amount in the person's language, `d` decimals, the sign never alone on the next line */
+export const usd = (v: number | null | undefined, d = 2) => (v === null || v === undefined || !isFinite(v) ? '—' : `${nf({ minimumFractionDigits: d, maximumFractionDigits: d }).format(v)}\u00a0$`);
+/** a budget, never rounded: 20 $, 5,6 $ (« 6 $ » hid the cents, and a raise of 20 % looked like none) */
+export const usdBudget = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? '—' : `${dec2(v)}\u00a0$`);
 /** 0.724 → 72 % */
 export const pct = (v: number | null | undefined, digits = 0) => (v === null || v === undefined || !isFinite(v) ? '—' : `${nf({ maximumFractionDigits: digits }).format(v * 100)} %`);
 /** 1234 → 1,2k (menu counts) */

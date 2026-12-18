@@ -9,7 +9,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ADS_LIMITS } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
-import { da, n, since } from '../../lib/format';
+import { da, dec1, n, since, usd } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
@@ -24,8 +24,7 @@ type Days = 0 | 7 | 30 | 90;
 type How = 'ig' | 'page' | 'code';
 
 const LAUNCH = '#/marketing/publicite/lancer';
-const usd = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? '—' : `${v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`);
-const kn = (v: number) => (v >= 10_000 ? `${(v / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} k` : n(v));
+const kn = (v: number) => (v >= 10_000 ? `${dec1(v / 1000)} k` : n(v));
 const TONE: Record<string, string> = { approved: 'ok', pending: 'warn', page: 'info', code: 'info', refused: 'bad', revoked: 'mute' };
 const ELIG_TONE: Record<string, string> = { AD_READY: 'ok', NEEDS_ATTENTION: 'warn', INELIGIBLE: 'bad', EXCLUDED: 'mute' };
 

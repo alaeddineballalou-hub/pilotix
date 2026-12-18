@@ -12,7 +12,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rpc, type Out } from '../../lib/backend';
-import { da, n, when } from '../../lib/format';
+import { da, dec1, n, when } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { store } from '../../lib/store';
 import { adLibraryUrl, detectExtension, extensionSearch, type ExtStatus, type ExtStep } from '../../lib/spyExtension';
@@ -785,7 +785,7 @@ function Brief({ v, busy }: { v: View; busy: boolean }) {
 }
 
 // ---------------------------------------------------------------- the price strip
-const kfmt = (v: number) => `${(v / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} k`;
+const kfmt = (v: number) => `${dec1(v / 1000)} k`;
 
 function PriceStrip({ v, onOpen }: { v: View; onOpen: (gkey: string) => void }) {
   const { t } = useTranslation();

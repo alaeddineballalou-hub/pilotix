@@ -47,7 +47,7 @@
     "delivered": "Delivered",
     "pieces": "{{n}} pieces",
     "rate": "Delivery rate",
-    "rateSub": "delivered ÷ arrived",
+    "rateSub": "delivered ÷ finished",
     "road": "On the road",
     "roadSub": "not paid yet",
     "returned": "Returns",

@@ -10,6 +10,7 @@ import { n, since } from '../../../lib/format';
 import { useAction, useRpc } from '../../../lib/query';
 import { ErrorBox, Icon, Loading } from '../../../ui/kit';
 import { adStatusLabel } from '../adStatus';
+import { metaText } from '../metaText';
 
 const ICON: Record<string, string> = { returners: 'undo', fake: 'ban', fakeorder: 'shield', competitor: 'eye', buyers: 'checkcircle', lookalike: 'users' };
 
@@ -63,7 +64,12 @@ export function Audiences() {
               <span className={`pa-aud-st s-${a.status}`}>{t(`pilotads.aud.st.${a.status}`, { defaultValue: a.status })}</span>
               {a.syncedAt && <small className="muted">{t('pilotads.aud.syncedAt', { when: t('pilotads.ago', { d: since(a.syncedAt) }) })}</small>}
             </footer>
-            {a.error && <p className="pa-err">{a.error}</p>}
+            {a.error && (
+              <p className="pa-err">
+                {metaText(t, a.error)}
+                {a.status === 'late' && ` ${t('pilotads.aud.lateNote')}`}
+              </p>
+            )}
             {d.owner && (a.kind === 'returners' || a.kind === 'fake' || a.kind === 'buyers') && <AddPhones kind={a.kind} count={d.added_by_kind[a.kind] ?? 0} onDone={() => q.refetch()} />}
           </article>
         ))}
@@ -119,7 +125,7 @@ function HandCard() {
         <p className="pa-hand-off">{t('pilotads.hand.off')}</p>
       ) : (
         <>
-          {d.error && <p className="pa-err">{t('pilotads.hand.runError', { why: d.error })}</p>}
+          {d.error && <p className="pa-err">{t('pilotads.hand.runError', { why: metaText(t, d.error) })}</p>}
           {d.checkedAt && d.lists === 0 && <p className="pa-hand-off">{t('pilotads.hand.noLists')}</p>}
           {d.lists > 0 && !d.fixed.length && !d.missing.length && (
             <p className="pa-hand-ok">
@@ -167,7 +173,7 @@ function HandCard() {
                     </span>
                     <span className={`pa-hand-tag ${m.status === 'ACTIVE' ? 'run' : ''}`}>{adStatusLabel(m.status, t)}</span>
                     <small className="pa-hand-when">{t('pilotads.hand.lacks', { count: m.lacks })}</small>
-                    {m.error && <small className="pa-err pa-hand-why">{t('pilotads.hand.refused', { why: m.error })}</small>}
+                    {m.error && <small className="pa-err pa-hand-why">{t('pilotads.hand.refused', { why: metaText(t, m.error) })}</small>}
                   </li>
                 ))}
               </ul>

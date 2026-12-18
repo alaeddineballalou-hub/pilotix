@@ -174,7 +174,7 @@
   "pick": "+ Choose",
   "resultSaved": "Result saved",
   "ownerSaved": "Marketer saved",
-  "fxMissing": "Dollar rate missing for: {{months}}. Ad sets with spend in those months are neither judged nor payable until the rate is entered in Advertising (\"1 $ rate\").",
+  "fxMissing": "Dollar rate missing for: {{months}}. Ad sets with spend in those months are neither judged nor payable until their rate is saved.",
   "notFound": "Ad set not found.",
   "prev": "Previous ad set",
   "next": "Next ad set",
@@ -239,5 +239,6 @@
   "partnerPrice": "Price set by this marketer (Marketers page)",
   "partnerBill": "Paid by their monthly bill, in",
   "titlePartner": "My ad sets at this seller",
-  "partnerPaidBy": "Your “successful” ad sets, your delivered orders and your share of the profit are paid each month by your bill:"
+  "partnerPaidBy": "Your “successful” ad sets, your delivered orders and your share of the profit are paid each month by your bill:",
+  "fxFix": "$1 rate · {{month}}"
 }

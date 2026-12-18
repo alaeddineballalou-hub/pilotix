@@ -29,7 +29,11 @@
     "askText": "Toutes les pubs en cours passent en pause tout de suite. Rien ne redémarre, ni à la main ni par Pilote auto, tant que vous ne cliquez pas « Tout relancer ».",
     "confirm": "Oui, tout arrêter",
     "paused": "{{n}} pub(s) mise(s) en pause",
-    "resumed": "{{n}} pub(s) relancée(s)"
+    "resumed": "{{n}} pub(s) relancée(s)",
+    "askAcct_one": "{{count}} ad set en cours du compte « {{account}} » passe en pause tout de suite. Rien ne redémarre, ni à la main ni par Pilote auto, tant que vous ne cliquez pas « Tout relancer ».",
+    "askAcct_other": "Les {{count}} ad sets en cours du compte « {{account}} » passent en pause tout de suite. Rien ne redémarre, ni à la main ni par Pilote auto, tant que vous ne cliquez pas « Tout relancer ».",
+    "others_one": "Les autres comptes pub ne sont pas touchés : leur ad set ({{count}}) continue.",
+    "others_other": "Les autres comptes pub ne sont pas touchés : leurs {{count}} ad sets continuent."
   },
   "guard": {
     "title": "Les limites du propriétaire",
@@ -39,7 +43,8 @@
     "launchYes": "Chaque lancement d’un marketeur attend mon oui",
     "launchYesTip": "Le marketeur prépare la pub ; elle part chez Meta quand vous dites oui.",
     "saved": "Limites enregistrées",
-    "note": "Mettre en pause est toujours permis. Une hausse trop grande d’un marketeur vous attend dans « En attente de votre oui »."
+    "note": "Mettre en pause est toujours permis. Une hausse trop grande d’un marketeur vous attend dans « En attente de votre oui ».",
+    "stopHintAcct": "Un problème ? Un clic met en pause toutes les pubs du compte « {{account}} »."
   },
   "account": {
     "st2": "Le compte pub « {{name}} » est désactivé par Meta : les pubs ne tournent pas.",
@@ -93,7 +98,8 @@
     "group_other": "Groupe · {{count}} produits",
     "sold": "Vendu par la page du groupe",
     "soldN": "{{n}} confirmées · {{d}} livrées",
-    "soldNone": "Pas encore de commande par sa page."
+    "soldNone": "Pas encore de commande par sa page.",
+    "pauseOne": "Mettre en pause"
   },
   "say": {
     "scale": "Ça marche : une commande livrée coûte bien moins que votre limite. Vous pouvez monter le budget doucement (+20 %).",
@@ -102,7 +108,11 @@
     "cutdel": "Trop de colis reviennent : la pub fait perdre de l’argent. Mettez-la en pause et vérifiez la livraison.",
     "cut": "Une commande livrée coûte plus que ce qu’elle rapporte : mettez la pub en pause.",
     "loss": "Ce produit perd de l’argent même sans pub : mettez en pause et revoyez le prix.",
-    "wait": "Pas encore assez de commandes pour juger : attendez 2 ou 3 jours."
+    "wait": "Pas encore assez de commandes pour juger : attendez 2 ou 3 jours.",
+    "scaleOff": "Ça marche : une commande livrée coûte bien moins que votre limite. Mais aucune de ses pubs n’est allumée.",
+    "scaleNew": "Ça marche : une commande livrée coûte bien moins que votre limite. Ses pubs allumées sont trop récentes : attendez 2 jours avant d’augmenter.",
+    "scaleRoom": "Ça marche, mais Meta ne dépense pas encore tout le budget : l’augmenter ne changerait rien. Ajoutez plutôt une nouvelle vidéo.",
+    "scaleDiag": "Ça marche, mais avant d’augmenter : {{do}}"
   },
   "perDay": "{{v}} / jour",
   "doneToast": "C’est fait",
@@ -124,7 +134,8 @@
     "campaign": "C’est le budget de la campagne « {{name}} » (Advantage+) : il change pour toutes ses pubs.",
     "needsYes": "Hausse de plus de {{pct}} % : le propriétaire doit dire oui.",
     "note": "Meta réapprend après un gros changement : montez de 20 % à la fois, 4 fois par heure au plus.",
-    "own": "Ou votre montant"
+    "own": "Ou votre montant",
+    "shared": "Cet ad set vend aussi {{names}} : leur budget change aussi."
   },
   "log": {
     "title": "Journal des changements",
@@ -186,7 +197,9 @@
     "products": "Produits",
     "groups": "Groupes (le client choisit sur la page)",
     "searchItem": "Chercher un produit ou un groupe",
-    "openGroups": "Ouvrir les groupes"
+    "openGroups": "Ouvrir les groupes",
+    "safetySuggest": "Pilote auto surveille la pub : si elle dépense trop sans commande, il vous conseille de la mettre en pause (c’est vous qui décidez). Vous pouvez tout arrêter à tout moment.",
+    "safetyOff": "La règle « Arrêter les pertes » de Pilote auto est désactivée : c’est à vous de surveiller la pub. Vous pouvez tout arrêter à tout moment."
   },
   "step": {
     "product": "Produit",
@@ -283,7 +296,8 @@
     "group_other": "Groupe : {{name}} ({{count}} produits)",
     "noItem": "Choisissez un produit ou un groupe",
     "groupPage": "Page du groupe en ligne",
-    "noGroupPage": "Ce groupe est hors ligne : mettez-le en ligne (Landing pages › Groupes)"
+    "noGroupPage": "Ce groupe est hors ligne : mettez-le en ligne (Landing pages › Groupes)",
+    "landingFirst": "Page de vente : choisissez d’abord le produit"
   },
   "msg": {
     "where": "Où les clients vous écrivent",
@@ -561,8 +575,10 @@
       "small": "Trop petit",
       "failed": "Erreur",
       "nopixel": "Pas de pixel",
-      "nometa": "Meta non relié"
-    }
+      "nometa": "Meta non relié",
+      "late": "Envoi raté"
+    },
+    "lateNote": "La liste d’avant reste utilisée. Pilotix réessaie dans une heure."
   },
   "hand": {
     "title": "Pubs faites à la main",
@@ -786,5 +802,18 @@
     "checkLimit": "Bid limit : {{v}}",
     "checkNoLimit": "Tapez le bid limit du produit",
     "gone": "La campagne ou l’ensemble choisi n’existe plus : choisissez un autre endroit."
+  },
+  "stopProd": {
+    "title": "Mettre « {{name}} » en pause ?",
+    "sub": "Voici ce qui s’arrête :",
+    "whole": "tout l’ad set s’arrête",
+    "ads_one": "{{count}} pub de ce produit s’arrête. {{others}} : ses pubs continuent.",
+    "ads_other": "{{count}} pubs de ce produit s’arrêtent. {{others}} : ses pubs continuent.",
+    "keeps": "reste allumé : il vend aussi {{others}}, et Pilotix ne sait pas quelle pub vend ce produit. Coupez-la dans Meta.",
+    "yes": "Mettre en pause",
+    "done_one": "{{count}} mise en pause",
+    "done_other": "{{count}} mises en pause",
+    "failed_one": "{{count}} pas arrêtée : {{why}}",
+    "failed_other": "{{count}} pas arrêtées : {{why}}"
   }
 }

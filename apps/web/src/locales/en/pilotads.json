@@ -29,7 +29,11 @@
     "askText": "Every running ad is paused right away. Nothing starts again, by hand or by Autopilot, until you click « Restart everything ».",
     "confirm": "Yes, stop everything",
     "paused": "{{n}} ad(s) paused",
-    "resumed": "{{n}} ad(s) restarted"
+    "resumed": "{{n}} ad(s) restarted",
+    "askAcct_one": "{{count}} running ad set of the account « {{account}} » is paused right away. Nothing starts again, by hand or by Autopilot, until you click « Restart everything ».",
+    "askAcct_other": "The {{count}} running ad sets of the account « {{account}} » are paused right away. Nothing starts again, by hand or by Autopilot, until you click « Restart everything ».",
+    "others_one": "The other ad accounts are not touched: their ad set ({{count}}) keeps running.",
+    "others_other": "The other ad accounts are not touched: their {{count}} ad sets keep running."
   },
   "guard": {
     "title": "The owner’s limits",
@@ -39,7 +43,8 @@
     "launchYes": "Every launch by a marketer waits for my yes",
     "launchYesTip": "The marketer prepares the ad; it goes to Meta when you say yes.",
     "saved": "Limits saved",
-    "note": "Pausing is always allowed. A marketer’s raise that is too big waits for you in « Waiting for your yes »."
+    "note": "Pausing is always allowed. A marketer’s raise that is too big waits for you in « Waiting for your yes ».",
+    "stopHintAcct": "A problem? One click pauses all the ads of the account « {{account}} »."
   },
   "account": {
     "st2": "Ad account « {{name}} » is disabled by Meta: the ads do not run.",
@@ -93,7 +98,8 @@
     "group_other": "Group · {{count}} products",
     "sold": "Sold through the group page",
     "soldN": "{{n}} confirmed · {{d}} delivered",
-    "soldNone": "No order through its page yet."
+    "soldNone": "No order through its page yet.",
+    "pauseOne": "Pause"
   },
   "say": {
     "scale": "It works: a delivered order costs well under your limit. You can raise the budget slowly (+20 %).",
@@ -102,7 +108,11 @@
     "cutdel": "Too many parcels come back: the ad loses money. Pause it and check the delivery.",
     "cut": "A delivered order costs more than it brings: pause the ad.",
     "loss": "This product loses money even without ads: pause and check its price.",
-    "wait": "Not enough orders yet to judge: wait 2 or 3 days."
+    "wait": "Not enough orders yet to judge: wait 2 or 3 days.",
+    "scaleOff": "It works: a delivered order costs well under your limit. But none of its ads is on.",
+    "scaleNew": "It works: a delivered order costs well under your limit. Its running ads are too new: wait 2 days before raising.",
+    "scaleRoom": "It works, but Meta does not spend the whole budget yet: raising it would change nothing. Add a new video instead.",
+    "scaleDiag": "It works, but before raising: {{do}}"
   },
   "perDay": "{{v}} / day",
   "doneToast": "Done",
@@ -124,7 +134,8 @@
     "campaign": "This is the budget of campaign « {{name}} » (Advantage+): it changes for all its ads.",
     "needsYes": "Raise of more than {{pct}} %: the owner must say yes.",
     "note": "Meta learns again after a big change: raise 20 % at a time, 4 times an hour at most.",
-    "own": "Or your amount"
+    "own": "Or your amount",
+    "shared": "This ad set also sells {{names}}: their budget changes too."
   },
   "log": {
     "title": "Change log",
@@ -186,7 +197,9 @@
     "products": "Products",
     "groups": "Groups (the client chooses on the page)",
     "searchItem": "Search a product or a group",
-    "openGroups": "Open the groups"
+    "openGroups": "Open the groups",
+    "safetySuggest": "Autopilot watches the ad: if it spends too much with no order, it advises you to pause it (you decide). You can stop everything at any time.",
+    "safetyOff": "Autopilot’s « Stop the losses » rule is off: you watch the ad yourself. You can stop everything at any time."
   },
   "step": {
     "product": "Product",
@@ -283,7 +296,8 @@
     "group_other": "Group: {{name}} ({{count}} products)",
     "noItem": "Choose a product or a group",
     "groupPage": "Group page online",
-    "noGroupPage": "This group is offline: put it online (Landing pages › Groups)"
+    "noGroupPage": "This group is offline: put it online (Landing pages › Groups)",
+    "landingFirst": "Sales page: choose the product first"
   },
   "msg": {
     "where": "Where customers write to you",
@@ -561,8 +575,10 @@
       "small": "Too small",
       "failed": "Error",
       "nopixel": "No pixel",
-      "nometa": "Meta not linked"
-    }
+      "nometa": "Meta not linked",
+      "late": "Not sent"
+    },
+    "lateNote": "The previous list stays in use. Pilotix tries again in an hour."
   },
   "hand": {
     "title": "Ads made by hand",
@@ -786,5 +802,18 @@
     "checkLimit": "Bid limit: {{v}}",
     "checkNoLimit": "Type the product’s bid limit",
     "gone": "The chosen campaign or ad set no longer exists: pick another place."
+  },
+  "stopProd": {
+    "title": "Pause « {{name}} »?",
+    "sub": "Here is what stops:",
+    "whole": "the whole ad set stops",
+    "ads_one": "{{count}} ad of this product stops. {{others}}: the ads keep running.",
+    "ads_other": "{{count}} ads of this product stop. {{others}}: the ads keep running.",
+    "keeps": "stays on: it also sells {{others}}, and Pilotix does not know which ad sells this product. Pause it in Meta.",
+    "yes": "Yes, pause",
+    "done_one": "{{count}} paused",
+    "done_other": "{{count}} paused",
+    "failed_one": "{{count}} not stopped: {{why}}",
+    "failed_other": "{{count}} not stopped: {{why}}"
   }
 }

@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ADS_PILOT_LIMITS as PL } from '@pilotix/shared';
 import { ApiError, backend, Out, rpc } from '../../../lib/backend';
-import { da, dec1, n, since, wilayaName } from '../../../lib/format';
+import { da, dec1, n, since, usd, usdBudget, wilayaName } from '../../../lib/format';
 import { useAction, useRpc } from '../../../lib/query';
 import { store } from '../../../lib/store';
 import { Empty, ErrorBox, Icon, Loading } from '../../../ui/kit';
@@ -18,7 +18,7 @@ import { useSession } from '../../../lib/session';
 import { toast } from '../../../ui/toast';
 import { toPlanPhoto } from '../../social/jpeg';
 import { readVideo, sendPieces, videoBody, VideoError } from '../../social/video';
-import { clientId, usd } from './Hub';
+import { clientId } from './Hub';
 import type { Tree } from './Tree';
 
 type Opt = Out<'ads.launch.options'>;
@@ -382,7 +382,7 @@ function readiness(t: (k: string, o?: any) => string, o: Opt, d: Draft, p: P | G
   if (isGroup(p) && !groupGoal(o, d.goal)) out.push({ ok: false, text: t('pilotads.group.goals') });
   out.push({ ok: !!o.page, text: o.page ? t('pilotads.check.page', { name: o.page.name }) : t('pilotads.check.noPage') });
   if (d.goal === 'sales' || d.goal === 'traffic')
-    out.push({ ok: !!p?.landing, text: p?.landing ? (isGroup(p) ? t('pilotads.check.groupPage') : t('pilotads.check.landing')) : isGroup(p) ? t('pilotads.check.noGroupPage') : t('pilotads.check.noLanding') });
+    out.push({ ok: !!p?.landing, text: !p ? t('pilotads.check.landingFirst') : p.landing ? (isGroup(p) ? t('pilotads.check.groupPage') : t('pilotads.check.landing')) : isGroup(p) ? t('pilotads.check.noGroupPage') : t('pilotads.check.noLanding') });
   if (d.goal === 'sales') out.push({ ok: !!(d.pixelId || p?.landing?.pixelId || o.pixels.length), text: o.pixels.length || p?.landing?.pixelId ? t('pilotads.check.pixel') : t('pilotads.check.noPixel') });
   if (d.goal === 'calls') out.push({ ok: phoneOk(d.phone), text: phoneOk(d.phone) ? t('pilotads.check.phone', { v: d.phone }) : t('pilotads.check.noPhone') });
   if (d.goal === 'messages') out.push({ ok: d.channels.length > 0, text: d.channels.length ? t('pilotads.check.channels', { v: d.channels.map((c) => t(`pilotads.ch.${c}`)).join(' + ') }) : t('pilotads.check.noChannels') });
@@ -400,7 +400,7 @@ function readiness(t: (k: string, o?: any) => string, o: Opt, d: Draft, p: P | G
   else {
     // TEST and SCALE: the money comes from the bid limit
     if (at.c?.kind) out.push({ ok: !!d.bidLimitDzd && !!o.rate, text: !o.rate ? t('pilotads.into.needRate') : d.bidLimitDzd ? t('pilotads.into.checkLimit', { v: da(d.bidLimitDzd) }) : t('pilotads.into.checkNoLimit') });
-    out.push({ ok: d.budgetUsd >= 1, text: t('pilotads.check.budget', { v: usd(d.budgetUsd, 0) }) });
+    out.push({ ok: d.budgetUsd >= 1, text: t('pilotads.check.budget', { v: usdBudget(d.budgetUsd) }) });
   }
   if (o.guard.stopped) out.push({ ok: false, text: t('pilotads.stop.isOn') });
   return out;
@@ -1075,9 +1075,9 @@ function StepBudget({ o, d, set, product, pro, tree }: { o: Opt; d: Draft; set: 
         {!pro && <h3 className="pa-q">{t('pilotads.ask.budget')}</h3>}
         <div className="pa-keepbox">
           <Icon name="checkcircle" />
-          <span>{s && s.budgetLevel !== 'campaign' ? t('pilotads.into.keepBudget', { v: v !== null ? t('pilotads.perDay', { v: usd(v, 0) }) : '—' }) : t('pilotads.into.campaignBudget', { name: c!.name, v: v !== null ? t('pilotads.perDay', { v: usd(v, 0) }) : '—' })}</span>
+          <span>{s && s.budgetLevel !== 'campaign' ? t('pilotads.into.keepBudget', { v: v !== null ? t('pilotads.perDay', { v: usdBudget(v) }) : '—' }) : t('pilotads.into.campaignBudget', { name: c!.name, v: v !== null ? t('pilotads.perDay', { v: usdBudget(v) }) : '—' })}</span>
         </div>
-        <p className="note">{t('pilotads.launch.safety')}</p>
+        <Safety o={o} />
       </div>
     );
   }
@@ -1125,9 +1125,15 @@ function StepBudget({ o, d, set, product, pro, tree }: { o: Opt; d: Draft; set: 
         </span>
       </label>
       {!o.owner && (o.guard.launchYes || (o.guard.yesAboveUsd !== null && d.budgetUsd > o.guard.yesAboveUsd)) && <div className="warnbox">{t('pilotads.launch.ownerYes')}</div>}
-      <p className="note">{t('pilotads.launch.safety')}</p>
+      <Safety o={o} />
     </div>
   );
+}
+
+/** What Pilote auto does with an ad that loses, as its rule « Arrêter les pertes » is set: alone, advice only, nothing. */
+function Safety({ o }: { o: Opt }) {
+  const { t } = useTranslation();
+  return <p className="note">{t(o.stopRule === 'auto' ? 'pilotads.launch.safety' : o.stopRule === 'suggest' ? 'pilotads.launch.safetySuggest' : 'pilotads.launch.safetyOff')}</p>;
 }
 
 /**
@@ -1448,7 +1454,7 @@ function GoButton({ o, d, problems, mode, onDone, onSaved }: { o: Opt; d: Draft;
   return (
     <div className="pa-go">
       <button type="button" className="btn primary big" disabled={!ready || busy} onClick={go}>
-        <Icon name="megaphone" /> {busy ? t('pilotads.launch.sending') : toOwner ? t('pilotads.launch.toOwner') : t('pilotads.launch.go', { v: usd(d.budgetUsd, 0) })}
+        <Icon name="megaphone" /> {busy ? t('pilotads.launch.sending') : toOwner ? t('pilotads.launch.toOwner') : t('pilotads.launch.go', { v: usdBudget(d.budgetUsd) })}
       </button>
       <button type="button" className="btn ghost" disabled={busy || (!d.productId && !d.groupId)} onClick={keep}>
         {t('pilotads.launch.keep')}
@@ -1506,7 +1512,7 @@ function Launches({ onOpen }: { onOpen: (l: L) => void }) {
               <b>{l.name}</b>
               <span className="muted">
                 {l.groupId ? `${t('pilotads.launches.group', { name: iso(l.groupName ?? '') })} · ` : ''}
-                {t(`pilotads.goal.${l.goal}.name`)} · {t('pilotads.perDay', { v: usd(l.budgetUsd, 0) })}
+                {t(`pilotads.goal.${l.goal}.name`)} · {t('pilotads.perDay', { v: usdBudget(l.budgetUsd) })}
                 {l.partnerName ? ` · ${t('pilotads.partner.with', { name: l.partnerName })}` : ''} · {l.by ?? '—'} · {t('pilotads.ago', { d: since(l.createdAt) })}
               </span>
               {l.error && <span className="pa-err">{l.error}</span>}

@@ -6,9 +6,9 @@
 // Every figure comes from core (ads.*, mk.*); this page only arranges them for a phone.
 import { type CSSProperties, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ADS_LIMITS } from '@pilotix/shared';
+import { ADS_LIMITS, adsDeliveryRate } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
-import { da, n, pct } from '../../lib/format';
+import { da, dec1, dec2, n, pct, usd } from '../../lib/format';
 import { useFullScreen } from '../../lib/fullScreen';
 import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
@@ -21,6 +21,9 @@ import { Catalogue } from './Catalogue';
 import { featureIsOn } from '../../lib/features';
 import { PubHub } from './pilot/Hub';
 import { adStatusLabel } from './adStatus';
+import { asksMove, DIAG_ICON, DIAG_ORDER, diagDo } from './diag';
+import { FxFixes, monthName } from './FxFix';
+import { metaText } from './metaText';
 import { freqText, freqTone, rateTone } from './videoRates';
 import { VideoActions } from './VideoActions';
 import '../confirmation/phone.css';
@@ -54,13 +57,11 @@ function rangeOf(p: PKey): { from: string; to: string } {
 /** The same number of days just before. */
 const prevOf = (r: { from: string; to: string }) => ({ from: addDays(r.from, -daysIn(r)), to: addDays(r.from, -1) });
 
-const usd = (v: number | null | undefined, d = 2) => (v === null || v === undefined || !isFinite(v) ? '—' : `${v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d })} $`);
 const dz = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? '—' : n(Math.round(v)));
 const sgn = (v: number) => (v > 0 ? `+${n(Math.round(v))}` : n(Math.round(v)));
 const div = (a: number, b: number) => (b ? a / b : null);
-const kfmt = (v: number) => (v >= 10_000 ? `${(v / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} k` : n(v));
+const kfmt = (v: number) => (v >= 10_000 ? `${dec1(v / 1000)} k` : n(v));
 const ADV_TONE: Record<string, string> = { scale: 'g', keep: 'o', price: 'o', cutdel: 'r', cut: 'r', loss: 'r', wait: 'm' };
-const DIAG_ICON: Record<string, string> = { scale: 'trend', cut: 'cut', hook: 'film', fatigue: 'film', audience: 'users', page: 'globe' };
 
 // ---------------------------------------------------------------- the page
 export function PhoneMarketing({ sub, rest, noSpy, mkLabel }: { sub?: string; rest?: string[]; noSpy?: boolean; mkLabel?: string }) {
@@ -209,7 +210,7 @@ function Pub() {
         <Loading />
       ) : (
         <>
-          {d.syncWarning && <div className="error">{d.syncWarning}</div>}
+          {d.syncWarning && <div className="error">{metaText(t, d.syncWarning)}</div>}
           {!d.connected && !d.demo && (
             <div className="warnbox ads-connect">
               <span>{t(atSeller ? 'ads.notConnectedSeller' : 'ads.notConnected')}</span>
@@ -234,19 +235,21 @@ function Pub() {
           <p className="pxv-help pxm-foot">{d.demo ? t('ads.demoTip') : ''}</p>
         </>
       )}
-      {prod !== null && <ProductPage id={prod} range={range} marketerId={marketerId} accountId={accountId ?? 'all'} label={t(`mkph.when.${p}`)} onClose={() => setProd(null)} onAdset={setAdset} />}
+      {prod !== null && <ProductPage id={prod} range={range} marketerId={marketerId} accountId={d?.accountId ?? 'all'} label={t(`mkph.when.${p}`)} onClose={() => setProd(null)} onAdset={setAdset} />}
       {adset && <AdsetPage a={adset} range={range} onClose={() => setAdset(null)} />}
     </>
   );
 }
 
-/** The dollar rate of the month: without it, nothing in DA can be computed. */
+/** The dollar rate of the month: without it, nothing in DA can be computed. Another month's is used until it is written. */
 function FxBar({ d }: { d: Ov }) {
   const { t } = useTranslation();
-  const [v, setV] = useState('');
   const { has } = useSession();
+  const ok = !!d.fx.rate && !d.fx.missing;
+  const borrowed = ok && !d.fx.own;
+  const [v, setV] = useState(borrowed ? String(d.fx.rate) : '');
   const save = useAction('ads.setFx', { success: t('ads.fxSaved') });
-  if (d.fx.rate && !d.fx.missing) return null;
+  if (ok && (d.fx.own || !has('vendeur'))) return null;
   // only the owner sets the rate (it decides the marketers' pay)
   if (!has('vendeur'))
     return (
@@ -258,7 +261,7 @@ function FxBar({ d }: { d: Ov }) {
   return (
     <div className="pxm-fx">
       <Icon name="alert" />
-      <span>{t('ads.fxMissing')}</span>
+      <span>{borrowed ? t('ads.fxBorrowed') : t('ads.fxMissing')}</span>
       <input type="number" inputMode="decimal" min={ADS_LIMITS.fxRateMin} placeholder="250" value={v} onChange={(e) => setV(e.target.value)} />
       <button type="button" className="pxv-btn nv" disabled={!(Number(v) >= ADS_LIMITS.fxRateMin) || save.isPending} onClick={() => save.mutate({ ym: d.fx.month, rate: Number(v) })}>
         {t('ads.fxSave')}
@@ -282,7 +285,7 @@ function Dash({ d, prev, label, onProd, onAdset, product }: { d: Ov; prev: Ov | 
   const imp = d.adsets.reduce((s, a) => s + a.impressions, 0);
   const clicks = d.adsets.reduce((s, a) => s + (a.ctr ?? 0) * a.impressions, 0);
   const days = Math.max(1, daysIn(d));
-  const rate = div(m.d, m.d + m.r);
+  const rate = adsDeliveryRate(m);
   // « in ads we count the confirmed only » (24 Nov 2026): the leads only make Qualité des leads (confirmed ÷ real
   // leads), judged with Pilot Checks Q2's limits once there are enough real leads
   const L = d.leadsLimits;
@@ -344,7 +347,8 @@ function Dash({ d, prev, label, onProd, onAdset, product }: { d: Ov; prev: Ov | 
         <Icon name="package" /> {t('mkph.g.orders')}
       </div>
       <div className="pxm-kg">
-        <K l={t('mkph.k.confirmed')} v={n(m.c)} s={t('mkph.k.perDay', { v: (m.c / days).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) })} />
+        {/* (those cancelled since the confirmation are in this number: said here, they are nowhere else) */}
+        <K l={t('mkph.k.confirmed')} v={n(m.c)} s={m.gone ? t('ads.goneAfter', { count: m.gone }) : t('mkph.k.perDay', { v: dec1(m.c / days) })} />
         <K l={t('mkph.k.delivered')} v={n(m.d)} s={t('mkph.k.pieces', { n: m.qty })} />
         <K l={t('mkph.k.rate')} v={pct(rate)} s={t('mkph.k.rateSub')} tone={rate === null ? '' : rate >= 0.6 ? 'g' : rate >= 0.45 ? 'o' : 'r'} />
         <K l={t('mkph.k.road')} v={n(m.enRoute)} s={t('mkph.k.roadSub')} />
@@ -359,7 +363,7 @@ function Dash({ d, prev, label, onProd, onAdset, product }: { d: Ov; prev: Ov | 
         <K l={t('mkph.k.cpc')} v={fxOk ? dz(div(m.pub, m.c)) : '—'} s="DA" />
         <K l={t('mkph.k.cpd')} v={fxOk ? dz(cpd) : '—'} s={maxCpd !== null && fxOk ? t('mkph.k.cpdMax', { v: dz(maxCpd) }) : 'DA'} tone={cpd !== null && maxCpd !== null && fxOk ? (cpd > maxCpd ? 'r' : cpd > maxCpd * 0.7 ? 'o' : 'g') : ''} hl={cpd !== null && maxCpd !== null && fxOk && cpd > maxCpd} />
         <K l={t('mkph.k.before')} v={fxOk ? dz(m.avant) : '—'} s={m.d ? t('mkph.k.perDel', { v: dz(m.avant / m.d) }) : ''} tone={m.avant >= 0 ? 'g' : 'r'} />
-        <K l={t('mkph.k.roas')} v={m.pub ? (m.rev / m.pub).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) : '—'} s={t('mkph.k.roasSub')} />
+        <K l={t('mkph.k.roas')} v={m.pub ? dec2(m.rev / m.pub) : '—'} s={t('mkph.k.roasSub')} />
         <K l={t('mkph.k.basket')} v={dz(div(m.rev, m.d))} s="DA" />
       </div>
       <div className="pxm-lbl">
@@ -434,8 +438,7 @@ function WinLose({ d, onProd }: { d: Ov; onProd?: (id: number) => void }) {
 function Todo({ d, onAdset, fxOk }: { d: Ov; onAdset: (a: Adset) => void; fxOk: boolean }) {
   const { t } = useTranslation();
   const days = Math.max(1, daysIn(d));
-  const order: Record<string, number> = { cut: 0, scale: 1, fatigue: 2, audience: 3, hook: 4, page: 5 };
-  const sets = d.adsets.filter((a) => a.diag.k in order).sort((a, b) => order[a.diag.k] - order[b.diag.k] || b.spendUsd - a.spendUsd);
+  const sets = d.adsets.filter((a) => asksMove(a.diag)).sort((a, b) => (DIAG_ORDER[a.diag.k] ?? 99) - (DIAG_ORDER[b.diag.k] ?? 99) || b.spendUsd - a.spendUsd);
   const prices = d.products.filter((p) => p.advice.k === 'price' && p.advice.rise);
   if (!sets.length && !prices.length)
     return (
@@ -447,7 +450,8 @@ function Todo({ d, onAdset, fxOk }: { d: Ov; onAdset: (a: Adset) => void; fxOk: 
     <>
       <div className="pxm-lbl">{t('mkph.todo', { n: sets.length + prices.length })}</div>
       {sets.map((a) => {
-        const tone = a.diag.tone === 'ok' ? 'g' : a.diag.k === 'cut' ? 'r' : 'o';
+        const stops = a.diag.k === 'cut' || a.diag.k === 'part';
+        const tone = a.diag.tone === 'ok' ? 'g' : stops ? 'r' : 'o';
         return (
           <button key={a.id} type="button" className="pxm-todo" onClick={() => onAdset(a)}>
             <span className={`pxm-tic ${tone}`}>
@@ -457,9 +461,9 @@ function Todo({ d, onAdset, fxOk }: { d: Ov; onAdset: (a: Adset) => void; fxOk: 
               <b>
                 {t(`ads.diag.${a.diag.k}`)} · {a.name}
               </b>
-              <small>{t(`ads.diagDo.${a.diag.k}`)}</small>
+              <small>{diagDo(t, a.diag)}</small>
             </span>
-            {fxOk && a.spendDzd > 0 && <span className={`pxm-imp ${tone}`}>{t(a.diag.k === 'cut' ? 'mkph.spendsDay' : 'mkph.spendDay', { v: dz(a.spendDzd / days) })}</span>}
+            {fxOk && a.spendDzd > 0 && <span className={`pxm-imp ${tone}`}>{t(stops ? 'mkph.spendsDay' : 'mkph.spendDay', { v: dz(a.spendDzd / days) })}</span>}
           </button>
         );
       })}
@@ -606,12 +610,17 @@ function ProdCard({ p, onOpen }: { p: Prod; onOpen: () => void }) {
 
 function AdsetList({ d, onOpen }: { d: Ov; onOpen: (a: Adset) => void }) {
   const { t } = useTranslation();
+  // the ones that run or spent on these dates; the stopped ones with nothing: on demand
+  const [all, setAll] = useState(false);
   if (!d.adsets.length) return null;
+  const main = d.adsets.filter((a) => a.status === 'ACTIVE' || a.spendUsd > 0);
+  const rest = d.adsets.length - main.length;
   return (
     <>
-      <div className="pxm-lbl">{t('mkph.adsets', { n: d.adsets.length })}</div>
+      <div className="pxm-lbl">{t('mkph.adsets', { n: main.length })}</div>
+      {!main.length && !all && <p className="pxv-help">{t('ads.restOnly')}</p>}
       <ul className="pxm-al">
-        {d.adsets.map((a) => (
+        {(all ? d.adsets : main).map((a) => (
           <li key={a.id}>
             <button type="button" onClick={() => onOpen(a)}>
               <i className={`pxm-light ${a.status === 'ACTIVE' ? (a.diag.tone === 'bad' ? 'r' : a.diag.tone === 'mid' ? 'o' : 'g') : 'm'}`} />
@@ -632,6 +641,11 @@ function AdsetList({ d, onOpen }: { d: Ov; onOpen: (a: Adset) => void }) {
           </li>
         ))}
       </ul>
+      {rest > 0 && (
+        <button type="button" className="pxv-btn" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? t('ads.restHide') : t('ads.restShow', { count: rest })}
+        </button>
+      )}
     </>
   );
 }
@@ -640,8 +654,9 @@ function AdsetList({ d, onOpen }: { d: Ov; onOpen: (a: Adset) => void }) {
 function ProductPage({ id, range, marketerId, accountId, label, onClose, onAdset }: { id: number; range: { from: string; to: string }; marketerId: number | null; accountId: string; label: string; onClose: () => void; onAdset: (a: Adset) => void }) {
   const { t } = useTranslation();
   useFullScreen(onClose);
-  const q = useRpc('ads.overview', { ...range, productId: id, marketerId });
-  const prev = useRpc('ads.overview', { ...prevOf(range), productId: id, marketerId });
+  // (the ad account of the page it was opened from: without it, another account's product showed no ad set at all)
+  const q = useRpc('ads.overview', { ...range, productId: id, marketerId, accountId });
+  const prev = useRpc('ads.overview', { ...prevOf(range), productId: id, marketerId, accountId });
   const d = q.data;
   const p = d?.products.find((x) => x.productId === id);
   const name = p?.name ?? d?.catalog.find((c) => c.id === id)?.name ?? '…';
@@ -779,7 +794,7 @@ function AdsetPage({ a, range, onClose }: { a: Adset; range: { from: string; to:
           </span>
           <span className="pxm-tt">
             <b>{t(`ads.diag.${a.diag.k}`)}</b>
-            <small>{t(`ads.diagDo.${a.diag.k}`)}</small>
+            <small>{diagDo(t, a.diag)}</small>
           </span>
         </section>
         <div className="pxm-kg two">
@@ -851,7 +866,7 @@ const resOf = (r: MkRow): 'pay' | 'paid' | 'ok' | 'ko' | 'run' => (r.paid ? 'pai
 const RES_TONE = { pay: 'g', paid: 'm', ok: 'g', ko: 'r', run: 'o' } as const;
 
 function Marketeurs() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const q = useRpc('mk.overview', {});
   const [who, setWho] = useState<number | 'none' | null>(null);
   const pay = useAction('mk.pay', { success: t('mkph.paidDone') });
@@ -894,7 +909,12 @@ function Marketeurs() {
         </div>
       </section>
       )}
-      {d.fxMissing.length > 0 && <div className="warnbox">{t('mkph.fxMissing', { m: d.fxMissing.join(', ') })}</div>}
+      {d.fxMissing.length > 0 && (
+        <div className="warnbox">
+          {t('mkph.fxMissing', { m: d.fxMissing.map((ym) => monthName(ym, i18n.language)).join(', ') })}
+          {d.owner && <FxFixes months={d.fxMissing} hints={d.fxHint} />}
+        </div>
+      )}
       <div className="pxm-kg">
         <K l={t('mkph.k.success')} v={pct(div(judged.filter((r) => r.ok).length, judged.length))} s={t('mkph.k.successSub', { ok: judged.filter((r) => r.ok).length, n: judged.length })} />
         <K l={t('mkph.k.running')} v={n(d.rows.filter((r) => r.marketerId && !r.final).length)} s={t('mkph.k.runningSub')} />

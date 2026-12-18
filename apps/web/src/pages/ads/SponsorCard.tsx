@@ -141,10 +141,11 @@ function periodText(lang: string, from: string, to: string): string {
   return from === to ? f(from) : `${f(from)} → ${f(to)}`;
 }
 
-export function SponsorCard({ line, kind: first, from, to, accountId, onClose }: { line: CardLine; kind: CardKind; from: string; to: string; accountId: string; onClose: () => void }) {
+/** `part`: opened on one part of its bar (« + 26 annulées après »: « Confirmées », those cancelled since). */
+export function SponsorCard({ line, kind: first, part: firstPart, from, to, accountId, onClose }: { line: CardLine; kind: CardKind; part?: string; from: string; to: string; accountId: string; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const [kind, setKind] = useState<CardKind>(first);
-  const [part, setPart] = useState<string | null>(null);
+  const [part, setPart] = useState<string | null>(firstPart ?? null);
   const [limit, setLimit] = useState(60);
   const q = useRpc('ads.productOrders', { productId: line.productId, ...(line.adId ? { adId: line.adId } : {}), from, to, accountId, kind, part, limit }, { staleTime: 30_000 });
   const D = q.data;

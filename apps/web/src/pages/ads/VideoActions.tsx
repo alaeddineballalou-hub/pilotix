@@ -6,12 +6,11 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ADS_PILOT_LIMITS as PL } from '@pilotix/shared';
+import { usdBudget } from '../../lib/format';
 import { useAction } from '../../lib/query';
 import { Icon } from '../../ui/kit';
 import { BudgetModal, clientId, useControls } from './pilot/Hub';
 import './videoActions.css';
-
-const usd = (v: number) => `${v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} $`;
 
 export function VideoActions({ ad }: { ad: { id: string; status: string | null; adsetId: string } }) {
   const { t } = useTranslation();
@@ -43,7 +42,7 @@ export function VideoActions({ ad }: { ad: { id: string; status: string | null; 
           <button type="button" aria-label={t('ads.vBudgetDown')} disabled={act.isPending || fixed || o.waiting} onClick={() => step(0.8)}>
             −
           </button>
-          <b className="ltr">{fixed ? t('ads.vBudgetMeta') : t('ads.vBudgetDay', { v: usd(o.budgetUsd ?? 0) })}</b>
+          <b className="ltr">{fixed ? t('ads.vBudgetMeta') : t('ads.vBudgetDay', { v: usdBudget(o.budgetUsd ?? 0) })}</b>
           <button type="button" aria-label={t('ads.vBudgetUp')} disabled={act.isPending || fixed || o.waiting} onClick={() => step(1.2)}>
             +
           </button>
