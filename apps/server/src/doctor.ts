@@ -9,7 +9,7 @@
 // What it keeps lives in memory and is written to Redis every minute and when the server stops (keepDoctor below), so
 // an update or a restart keeps the last 24 h of errors and the jobs' last runs (ledger S-15a).
 import { ConsoleLogger } from '@nestjs/common';
-import { billDoctorItem, browserSampleOk, DoctorAction, DoctorError, DoctorErrorGroup, DoctorErrorSample, STEP_LEN, STEPS_MAX, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
+import { billDoctorItem, browserSampleOk, dbWeek, DoctorAction, DoctorError, DoctorErrorGroup, DoctorErrorSample, STEP_LEN, STEPS_MAX, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
 import IORedis from 'ioredis';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -18,7 +18,7 @@ import { config } from './config';
 import type { CoreService } from './core.service';
 import { turnstileStatus } from './turnstile';
 import { apiDayOf, apiDays, currentRequestId, currentRequestWho } from './apistats';
-import { readSamples, robotReport, watchItems } from './watchers';
+import { readSamples, robotReport, type Sample as WatchSample, watchItems } from './watchers';
 import { listCuts } from './cuts';
 import { shieldGate, shieldItem } from './shields';
 import { readTrapRows, trapItem } from './trap';
@@ -1165,8 +1165,10 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
   }
 
   // ------------------------------------------------------------ the bug detector (watchers.ts): robot, screens, outside, data, trends
+  let samples: WatchSample[] = [];
   try {
-    items.push(...watchItems(await readSamples(core), now));
+    samples = await readSamples(core);
+    items.push(...watchItems(samples, now));
   } catch (e) {
     doctorState.record('warn', 'Doctor', `watchers: ${(e as Error).message}`);
   }
@@ -1212,6 +1214,7 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
       dbSizeMb: dbSize,
       dbPingMs: dbPing,
       shops: shopsN,
+      dbWeek: dbWeek(samples, now),
     },
     jobs,
     errors: errors.slice(0, 40),

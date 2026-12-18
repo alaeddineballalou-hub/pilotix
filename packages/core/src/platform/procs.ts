@@ -53,6 +53,7 @@ import {
   toPlan,
 } from './shops';
 import type { Tenancy } from './tenancy';
+import { healthDb } from './dbsize';
 import * as pilot from '../modules/pilotlearn';
 import * as exam from '../modules/pilotexam';
 import * as cases from '../modules/pilotcases';
@@ -1267,26 +1268,8 @@ export const PLATFORM_REGISTRY = {
   }),
 
   // ---------------------------------------------------------------- the server (#6): sizes only
-  /** The database's size, and each store's (numbers only). */
-  'p.health.db': pproc(MANAGERS, z.object({}), async (ctx) => {
-    const total = num((await ctx.t.platform.query('SELECT pg_database_size(current_database())::bigint AS n'))[0]?.n);
-    const rows = await ctx.t.platform.query(
-      `SELECT n.nspname AS schema, sum(pg_total_relation_size(c.oid))::bigint AS bytes
-         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE c.relkind IN ('r', 'm') AND (n.nspname = 'public' OR n.nspname = 'platform' OR n.nspname LIKE 'shop\\_%')
-        GROUP BY n.nspname`,
-    );
-    const shops = await loadShops(ctx.t);
-    const bySchema = new Map(rows.map((r: any) => [r.schema as string, num(r.bytes)]));
-    return {
-      total,
-      platform: bySchema.get('platform') ?? 0,
-      shops: shops
-        .filter((x) => x.status !== 'deleted')
-        .map((x) => ({ id: x.id, name: x.name, bytes: bySchema.get(x.schema) ?? 0 }))
-        .sort((a, b) => b.bytes - a.bytes),
-    };
-  }),
+  /** The database's size, and each store's (numbers only; S-08a: rows and bytes by shop_id in shared tables). */
+  'p.health.db': pproc(MANAGERS, z.object({}), async (ctx) => healthDb(ctx.t)),
 
   // ---------------------------------------------------------------- Pilot AI (Dellal's learning): settings, the coach, books
   /** Everything the Pilot AI page shows: settings (never the key), last night, lessons waiting, books and the test. */

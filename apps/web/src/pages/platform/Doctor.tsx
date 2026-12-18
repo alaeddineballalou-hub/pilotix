@@ -1,6 +1,6 @@
 // Control room › Doctor: the health of the Pilotix server — machine, database, background jobs, errors in the code,
 // shops that went silent, settings. Looks again every 15 seconds and when you come back to the page (no button). In the preview (no server) it shows an example.
-import type { DoctorCut, DoctorItem, DoctorTurnstile, RoadVerdict, ServerDoctorReport } from '@pilotix/shared';
+import type { DbWeek, DoctorCut, DoctorItem, DoctorTurnstile, RoadVerdict, ServerDoctorReport } from '@pilotix/shared';
 import { doctorScore, doctorSort, errorForClaude, roadTone } from '@pilotix/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -89,6 +89,7 @@ export function DoctorPage({ demo, owner }: { demo?: boolean; owner?: boolean })
         <span>
           {t('doctor.f.shops')} <b>{f.shops}</b>
         </span>
+        {f.dbWeek && <DbWeekFacts w={f.dbWeek} />}
       </div>
       <DoctorList items={r.items} onAction={busy ? undefined : (id, kind) => act(id, kind)} />
       {r.cuts && <Cuts cuts={r.cuts} />}
@@ -557,7 +558,7 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
     score: doctorScore(sorted),
     items: sorted,
     gauges: { cpu: 0.235, memory: 0.842, disk: 0.914, dbConnections: 0.18 },
-    facts: { serverUptimeS: 19 * 86400, appUptimeS: 4210 * 60, node: 'v22.11.0', version: '3.0.0', cores: 4, memoryTotalMb: 7936, diskTotalMb: 74_500, dbSizeMb: 1840, dbPingMs: 3, shops: 7 },
+    facts: { serverUptimeS: 19 * 86400, appUptimeS: 4210 * 60, node: 'v22.11.0', version: '3.0.0', cores: 4, memoryTotalMb: 7936, diskTotalMb: 74_500, dbSizeMb: 1840, dbPingMs: 3, shops: 7, dbWeek: { sizeMb: 1840, growthMb: 38, days: 7, cacheHit: 0.9987, busiestCommitsPerS: 14.2, busiestAt: '2026-12-15T09:00:00.000Z' } },
     jobs: [
       job('courier-sync', 30 * 60_000, 'failing', 124, 'Connection timeout (api.zrexpress.app)'),
       job('sheets-sync', 2 * 60_000, 'ok', 1),
@@ -643,4 +644,16 @@ function demoCuts(now: number): DoctorCut[] {
     { at: at(26 * 60), endAt: at(26 * 60 - 4), shop: 'maison-sara', isp: 'Algérie Télécom', device: 'computer', page: 'depot', roads: roads('ooxox'), verdict: 'server', via: 'cut' },
     { at: at(50 * 60), endAt: at(50 * 60 - 2), shop: 'boutique', isp: 'Ooredoo', device: 'phone', page: 'confirmation', roads: roads('xxxxx'), verdict: 'offline', via: 'cut' },
   ];
+}
+
+/** S-08a: the database's week (the sharding trigger of docs/scaling.md is read from it). */
+function DbWeekFacts({ w }: { w: DbWeek }) {
+  const { t } = useTranslation();
+  const mb = (x: number) => t('doctor.u.mb', { n: n(Math.round(x)) });
+  return (
+    <span>
+      {t('doctor.f.week')} <b className="ltr">{w.growthMb === null ? '—' : `${w.growthMb >= 0 ? '+' : ''}${mb(w.growthMb)}`}</b> {t('doctor.f.growth')} · <b className="ltr">{w.cacheHit === null ? '—' : `${(Math.floor(w.cacheHit * 1000) / 10).toFixed(1)} %`}</b> {t('doctor.f.hit')} · {t('doctor.f.busiest')}{' '}
+      <b className="ltr">{w.busiestCommitsPerS === null ? '—' : `${w.busiestCommitsPerS} ${t('doctor.f.cps')}`}</b>
+    </span>
+  );
 }

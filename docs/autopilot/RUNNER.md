@@ -108,7 +108,10 @@ need you ».
 ## 8. Weekly checkpoint
 
 The first run on a Monday also writes `docs/weekly/YYYY-MM-DD.md`: shipped commits, 6 gates (Pass / Fail / Unverified),
-8 indicators where measured, next tasks, open decisions.
+8 indicators where measured, the « Base de données » line (S-08a: size, growth, cache hit, busiest hour's commits,
+biggest shops, in `dbWeekMarkdown`'s words; production numbers are read by the owner in the Doctor « Base, 7 jours » and
+control room › Serveur: the autopilot never reads production, so it writes « Unverified — see the Doctor » unless the
+owner gave the numbers), next tasks, open decisions.
 
 ## 9. End of run
 

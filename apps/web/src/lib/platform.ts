@@ -69,7 +69,7 @@ export async function staffCode(ticket: string, code: string, remember: boolean)
 
 /** The server's health (sizes, backups, disk): GET /api/platform/health. */
 export type Health = {
-  db: { total: number; platform: number; shops: { id: number; name: string; bytes: number }[] };
+  db: { total: number; platform: number; shops: { id: number; name: string; bytes: number; rows?: number }[]; tables?: { name: string; bytes: number; rows: number }[] };
   backups: { count: number; last: { name: string; bytes: number; at: string } | null; bytes: number; recent: { name: string; bytes: number; at: string }[] };
   disk: { total: number; free: number } | null;
   server: { startedAt: string; node: string; memory: number; mail: boolean; jobs: boolean };

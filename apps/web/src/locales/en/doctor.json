@@ -561,6 +561,12 @@
     "serverUp": "Server on for",
     "db": "Database",
     "shops": "Active shops"
+,
+    "week": "Database, 7 days",
+    "growth": "growth",
+    "hit": "from memory",
+    "busiest": "busiest hour",
+    "cps": "commits/s"
   },
   "jobs": {
     "title": "Automatic tasks",

@@ -23,9 +23,8 @@ and when it is time. ROADMAP « Scaling ideas » #8; S-09 (how a shop is given t
 - **Order history** (`order_events`) is already split by month (`PARTITION BY RANGE (at)`, `001_schema.ts`).
 - **Measured** (`docs/perf-baseline.md`): 252,415 orders over 6 shops = a 1.1 GB database, about **4.5 KB per order**
   with everything around it (items, events, calls, indexes). The Doctor already samples the database size
-  of the one database (`pg_database_size`, `watchers.ts › addSample`, `doctor.ts`). **No per-shop size or per-shop
-  write count exists yet**: `p.health.db` (`platform/procs.ts`) sums table sizes per schema, and with shared tables
-  every shop's rows are in `public`, so it gives everything to the first shop and 0 to the others.
+  of the one database (`pg_database_size`, `watchers.ts › addSample`, `doctor.ts`). Per-shop rows and bytes by
+  `shop_id` exist since S-08a (`platform/dbsize.ts`); per-shop **writes** per day do not yet.
 
 Because of the first three points, **a shard is simply a group of shops on another database with the same tables**:
 nothing in a shop's own rows points outside its shop. What does reach outside is a shop's **transactions**: some write
@@ -84,11 +83,15 @@ ones. Not before S-06 (slow queries, indexes) and S-07a (WAL backups) are done a
 limit the load test found (the database's connections and `orders.counts` at 1,000 people at once, `docs/load.md`),
 which S-06 and S-03 answer.
 
-**Not watched yet.** P0-10 set no database number: the 8 weekly indicators of D17 are about orders, speed, errors
-and jobs, none about the database's size or writes, and the Doctor samples only the database's size. The new row
-**S-08a** adds a « Base de données » line to the weekly file, from `pg_stat_database` and `pg_database_size`, one
-database (no new table, no AI): size and growth per week, cache hit ratio, commits per second in the busiest hour, and
-the size of each shop by `shop_id` (its biggest tables). The trigger below is read from that line.
+**Watched since S-08a** (18 Dec 2026). The Doctor (control room › Doctor, the line « Base, 7 jours ») reads the
+database's week from its own measures (one every 10 minutes, 7 days kept: `watchers.ts › addSample` now also keeps
+`pg_stat_database`'s `xact_commit`, `blks_hit` and `blks_read`), with `@pilotix/shared › dbWeek`: size and growth over
+the week, cache hit ratio (`blks_hit` ÷ (`blks_hit` + `blks_read`), counter resets skipped), and commits per second in
+the busiest hour (an hour counts only when its measures cover 50 minutes of it). Each shop's rows and bytes by
+`shop_id` are on control room › Serveur (`p.health.db`, `platform/dbsize.ts`): its rows in the 6 biggest shared tables,
+counted through its own filter, and its bytes estimated as each table's size × its part of the rows (before, sizes were
+summed per schema, which gave every byte to the first shop). `dbWeekMarkdown` writes the « Base de données » line of
+the weekly file (RUNNER §8). No new table, no AI, read only. The trigger below is read from these numbers.
 
 **The trigger is any one of these, holding 4 weeks in a row**, on today's server or on the biggest plan the owner
 agrees to pay for (that plan and its price are part of the shard decision; moving up a plan comes first, it is

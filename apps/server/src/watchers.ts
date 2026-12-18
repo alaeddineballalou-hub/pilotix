@@ -55,6 +55,10 @@ export interface Sample {
   db: number | null;
   errH: number;
   brH: number;
+  /** S-08a: pg_stat_database's counters (commits, blocks found in memory, blocks read from the disk), for dbWeek */
+  xc?: number | null;
+  bh?: number | null;
+  br?: number | null;
 }
 
 class WatchState {
@@ -362,16 +366,16 @@ export async function readSamples(c: CoreService): Promise<Sample[]> {
 
 async function addSample(c: CoreService): Promise<Sample[]> {
   let dbMb: number | null = null;
+  let stat: { xc: number; bh: number; br: number } | null = null;
   try {
-    dbMb = Math.round(
-      Number(
-        (
-          await c.t.platform.query(
-            `SELECT pg_database_size(current_database())::bigint AS s`,
-          )
-        )[0].s,
-      ) / 1048576,
-    );
+    const r = (
+      await c.t.platform.query(
+        `SELECT pg_database_size(current_database())::bigint AS s, d.xact_commit::bigint AS xc, d.blks_hit::bigint AS bh, d.blks_read::bigint AS br
+           FROM pg_stat_database d WHERE d.datname = current_database()`,
+      )
+    )[0];
+    dbMb = Math.round(Number(r.s) / 1048576);
+    stat = { xc: Number(r.xc), bh: Number(r.bh), br: Number(r.br) };
   } catch {
     /* the database is down: the Doctor says so elsewhere */
   }
@@ -391,6 +395,7 @@ async function addSample(c: CoreService): Promise<Sample[]> {
     // this run's errors only: what was read back after a restart (S-15a) belongs to the version before the update
     errH: doctorState.inLast(H, "error", Date.now(), doctorState.startedAt),
     brH: browserH,
+    ...(stat ?? {}),
   };
   const all = [...(await readSamples(c)), s].filter(
     (x) => s.at - x.at < KEEP_MS,

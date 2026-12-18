@@ -561,6 +561,12 @@
     "serverUp": "Serveur allumé depuis",
     "db": "Base",
     "shops": "Boutiques actives"
+,
+    "week": "Base, 7 jours",
+    "growth": "croissance",
+    "hit": "mémoire",
+    "busiest": "heure la plus chargée",
+    "cps": "commits/s"
   },
   "jobs": {
     "title": "Tâches automatiques",

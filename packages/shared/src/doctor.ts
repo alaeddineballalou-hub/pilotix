@@ -1,3 +1,4 @@
+import type { DbWeek } from './dbweek';
 // The Doctor: checks that warn before a problem grows.
 //   - Pilotix Doctor (each shop, Dashboard › Doctor): the shop's business — stock, orders waiting, returns, agents, cash.
 //   - Doctor (Pilotix's control room): the server, the database, background jobs, errors in the code, silent shops.
@@ -328,6 +329,8 @@ export interface ServerDoctorReport {
     dbSizeMb: number | null;
     dbPingMs: number | null;
     shops: number;
+    /** S-08a: the database's week from the Doctor's measures (size, growth, cache hit, busiest hour's commits) */
+    dbWeek?: DbWeek;
   };
   jobs: DoctorJob[];
   errors: DoctorError[];
