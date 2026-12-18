@@ -13,18 +13,24 @@ and when it is time. ROADMAP « Scaling ideas » #8; S-09 (how a shop is given t
 - **Every key starts with `shop_id`** (primary keys, unique constraints, unique indexes, foreign keys): a shop's rows
   only point at rows of the same shop. A shop's ids stay its own; per-shop counters (order refs, tracking numbers,
   complaints) are rows of `public.shop_counters (shop_id, name)`, not database sequences.
-- **One door per shop in the code**: `Tenancy.shop(schema)` (`platform/tenancy.ts`) gives the `Db` a shop's queries
-  run on. All shop SQL goes through it.
+- **Few doors per shop in the code**: `Tenancy.shop(schema)` (`platform/tenancy.ts`) gives the `Db` a shop's queries
+  run on, `Tenancy.exec(schema, sql)` runs its migrations, and there are two tenancies: the team's pool and the
+  customers' pool (`core.service.ts`, `forPublic`). Shop SQL goes through these, not through `core.pool` directly
+  (the Doctor only reads the pool's counters).
 - **The platform's own tables** (`platform.*`, 34 tables in `platform/schema.ts`: shops, accounts, staff, plans,
   payments, sessions and logins, audit, `fraud_reputation`, support, agency links and bills, MCP grants…) are shared by
   every shop and have no `shop_id` filter.
 - **Order history** (`order_events`) is already split by month (`PARTITION BY RANGE (at)`, `001_schema.ts`).
 - **Measured** (`docs/perf-baseline.md`): 252,415 orders over 6 shops = a 1.1 GB database, about **4.5 KB per order**
   with everything around it (items, events, calls, indexes). The Doctor already samples the database size
-  (`watchers.ts › addSample`, `doctor.ts`) and the platform page shows each shop's share (`p.health.db`).
+  of the one database (`pg_database_size`, `watchers.ts › addSample`, `doctor.ts`). **No per-shop size or per-shop
+  write count exists yet**: `p.health.db` (`platform/procs.ts`) sums table sizes per schema, and with shared tables
+  every shop's rows are in `public`, so it gives everything to the first shop and 0 to the others.
 
 Because of the first three points, **a shard is simply a group of shops on another database with the same tables**:
-nothing in a shop's own rows ever points outside its shop.
+nothing in a shop's own rows points outside its shop. What does reach outside is a shop's **transactions**: some write
+or lock platform tables in the same transaction (the login list, agency links: see the table below). Those are the
+real work of sharding.
 
 ## The design
 
@@ -34,11 +40,14 @@ nothing in a shop's own rows ever points outside its shop.
 2. **A shop → database list** in the home database: `platform.shops` gets the database a shop lives on (a short name
    such as `home`, `s2`; the connection strings stay in the server's settings, never in a table). Read once and kept
    in memory, cleared on change (S-03's « clear the other copies » message).
-3. **One place routes**: `Tenancy.shop(schema)` picks the pool of the shop's database. Every shop query already goes
-   through it, so the rest of the code does not change. Each database keeps its own pool sizes (`DB_POOL_MAX`,
-   `DB_PUBLIC_POOL_MAX`).
-4. **First step = move the biggest shops** (by `p.health.db` and by writes) to a second database, one shop at a time:
-   - copy the shop's rows (`WHERE shop_id = X`, every shop table, `order_events` partitions included) to the new
+3. **One place routes**: `Tenancy.shop(schema)` and `Tenancy.exec` pick the shop's database, in **both** tenancies
+   (team and customers). Shop queries already go through them, so most of the code does not change. Each database
+   keeps its own pools (`DB_POOL_MAX`, `DB_PUBLIC_POOL_MAX`); caches keyed by shop (the shop cache in
+   `core.service.ts`) also keep its database.
+4. **First step = move the biggest shops** to a second database, one shop at a time. « Biggest » needs a count that
+   does not exist yet: each shop's rows and bytes by `shop_id`, and its writes per day (orders, events, calls). Then:
+   - copy the shop's rows (`WHERE shop_id = X`, every shop table, `order_events` partitions and its
+     `shop_counters` lines with their values included; `schema_migrations` is each database's own) to the new
      database while the shop is open; then a short pause for that shop only (« maintenance, 2 minutes » on its
      screens, its landing pages answer « réessayez »), copy what changed since, check row counts and money and stock
      totals on both sides, switch its line in the list, reopen;
@@ -55,12 +64,14 @@ nothing in a shop's own rows ever points outside its shop.
 | Fake-order network (`platform/reputation.ts`, `platform.fraud_reputation`) | One platform table, keyed hashes of numbers and devices; every shop writes its real results to it | Stays on the home database (it is a platform table already). A shard's shop writes and reads it through the platform pool: one more network hop per new order and per verdict, measured on staging |
 | Multi-shop screens (`modules/fanout.ts`: an agency's « Tous les vendeurs », a seller's « Toutes les boutiques ») | Asks each shop one by one and merges | Already shop by shop through `Tenancy.shop`: works as is, each shop on its own database. Slowest shop decides the time: measure on staging with shops on two databases |
 | Platform reports over all shops (Pilotix's control room: sizes, usage, bills, plans) | Some read the platform tables only; `p.health.db` reads table sizes of one database | Platform tables unchanged. Anything that reads shop tables for every shop must ask each database and add up (like `fanout.ts`); `p.health.db` sums each database's size. A list of these is made in the first build task |
-| Background jobs that go over every shop (`apps/server/src/jobs.ts`: courier syncs, night batch…) | Loop over the shops, one database | Same loop; each shop's work goes to its database through `Tenancy.shop`. A job that runs one SQL over all shops at once must be split per database |
+| Background jobs that go over every shop (`apps/server/src/jobs.ts`: courier syncs, the night batches, Pilot AI's nightly read of the shared chats) | Loop over the shops, one database | Same loop; each shop's work goes to its database through `Tenancy.shop`. A job that runs one SQL over all shops at once must be split per database |
 | Shop ↔ platform joins in one SQL (e.g. a shop query that joins `platform.shops`) | Possible: same database | Not possible across databases: each one is found (`grep 'platform\.'` in shop modules) and split into two reads, or the small platform data is copied to each shard (read-only list) |
+| Login list (`platform.sync_login()`, the trigger `profiles_login_sync` on a shop's `profiles`, `platform/schema.ts`) | A database trigger writes `platform.logins` in the same transaction as the account, and refuses an e-mail already used by another shop (« Cet email est déjà utilisé ») | Breaks: a shard has no `platform.logins`. The app writes the login line itself on the home database **before** the account (taking the e-mail: the unique key there settles two shops racing for it), then writes the account on the shard; if that fails, the login line is removed. A nightly check lists accounts and login lines that do not match |
+| Shop transactions that write or lock platform tables (`bonusrules.ts` `SELECT … FROM platform.agency_links … FOR UPDATE` on the shop's `Db`; `agencies.ts` writing `platform.agency_links`; `shared.ts` routing `INSERT INTO platform.*` sent through a shop `Db`) | One transaction holds the shop's rows and the platform row together | Breaks: no single transaction across two databases. Each case is found (`grep 'platform\.'` in `modules/`) and redone: the platform part on the home database first (lock, check, write), then the shop part, and a way back if the second fails; or the check moved to the shop side. Listed one by one in the first build task |
 | Ids | Each table's ids come from one sequence above every used id; keys are `(shop_id, id)` | A moved shop keeps its ids (keys include `shop_id`). Each shard's sequences start above the highest id copied, so ids never collide inside a shop |
 | Database steps | Run once on one database, written in `schema_migrations` | Run on every database; each writes its own `schema_migrations`. The deploy checks that every database is at the same step before the new code starts |
 | Live updates, sessions, rate limits (Redis) | Keyed by shop or account | Unchanged: Redis does not care which database a shop is on |
-| Moving data between shops (`boutiquecopy.ts`: copying a shop's settings to another shop) | One database | The two shops may be on two databases: read from one, write to the other (no single transaction: written so a half-done copy can be run again) |
+| Copying between shops (`boutiquecopy.ts`) | Reads one shop's `Db`, writes inside `to.tx(…)` on the other | Works across two databases as written: the writing side is one transaction on the destination |
 | Restore and rollback | One database | One per database; a restore of one shard never touches the others |
 
 Rule kept everywhere: a shop's rows are never spread over two databases. Money, stock and order statuses of one shop
@@ -73,23 +84,34 @@ ones. Not before S-06 (slow queries, indexes) and S-07a (WAL backups) are done a
 limit the load test found (the database's connections and `orders.counts` at 1,000 people at once, `docs/load.md`),
 which S-06 and S-03 answer.
 
-Watched each week in the weekly file (the Doctor's database size samples), on the biggest server we can afford
-(a larger plan of the same provider). **The trigger is any one of these, holding 4 weeks in a row**:
+**Not watched yet.** P0-10 set no database number: the 8 weekly indicators of D17 are about orders, speed, errors
+and jobs, none about the database's size or writes, and the Doctor samples only the database's size. The new row
+**S-08a** adds a « Base de données » line to the weekly file, from `pg_stat_database` and `pg_database_size`, one
+database (no new table, no AI): size and growth per week, cache hit ratio, commits per second in the busiest hour, and
+the size of each shop by `shop_id` (its biggest tables). The trigger below is read from that line.
 
-1. **Restore time**: the restore rehearsal of the night copy + WAL (S-07a4) takes more than **1 hour** — half of the
-   2-hour RTO. The database's size is what makes a restore long; past this, RTO is at risk.
-2. **Data no longer fits in memory**: the database's cache hit ratio (`pg_stat_database`: `blks_hit` ÷
-   (`blks_hit` + `blks_read`)) below **99 %** over the week, after S-06's indexes and after moving to the largest
-   affordable plan. At about 4.5 KB per order, that is reached only near tens of millions of orders.
-3. **Writes**: in the busiest hour of the week, the database's commits per second above **70 %** of what the load
-   test (`scripts/load-test.mjs`) reached on the same server size before errors started.
+**The trigger is any one of these, holding 4 weeks in a row**, on today's server or on the biggest plan the owner
+agrees to pay for (that plan and its price are part of the shard decision; moving up a plan comes first, it is
+cheaper than sharding):
 
-When one holds: write a decision (« shard now? », with the measures), and only with the owner's yes split the work
-into build tasks (the list of cross-database reads, the routing in `Tenancy.shop`, the move script, the per-database
-deploy check, the per-database backups), each rehearsed on local staging with synthetic shops.
+1. **Size**: the database above **40 % of the server's disk** (a restore, a full copy and the WAL waiting to be sent
+   all need room beside it) or above **4 × the server's memory** (past that the orders being worked on no longer stay
+   in memory). At about 4.5 KB per order (`docs/perf-baseline.md`), on a server with 8 GB of memory that is about
+   7 million orders.
+2. **Restore time**: the restore rehearsal of the night copy + WAL (S-07a4) takes more than **1 hour**: half of the
+   2-hour RTO.
+3. **Memory**: the cache hit ratio (`blks_hit` ÷ (`blks_hit` + `blks_read`)) below **99 %** over the week, after
+   S-06's indexes.
+4. **Writes**: in the busiest hour of the week, commits per second above **70 %** of what the load test
+   (`scripts/load-test.mjs`) reached on the same server size before errors started (to be measured on that size).
 
-The numbers 1 hour / 99 % / 70 % are a starting proposal: they are checked against the first measures of S-06,
-S-07a4 and S-15 and changed here (with the reason) if those show a better line.
+When one holds: write a decision (« shard now? », with the measures and the bigger plan's price), and only with the
+owner's yes split the work into build tasks (the platform writes inside shop transactions, the login list, the
+routing in `Tenancy`, per-shop size and writes, the move script, the per-database deploy check, the per-database
+backups), each rehearsed on local staging with synthetic shops.
+
+These numbers are a starting proposal written here, not by P0-10: they are checked against the first weeks of S-08a,
+S-06 and S-07a4 and changed here (with the reason) if those show a better line.
 
 ## Which database holds a shop (S-09)
 
