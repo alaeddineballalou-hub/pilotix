@@ -31,13 +31,13 @@ jobs:
       KIND: ${{ github.event.workflow_run.name == 'Security exam (night)' && 'night' || 'real' }}
       ARTIFACT: ${{ github.event.workflow_run.name == 'Security exam (night)' && 'security-exam-night' || 'security-exam-real' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         continue-on-error: true # no report (the run broke before it): kept as « did not run »
         with:
           name: ${{ env.ARTIFACT }}
