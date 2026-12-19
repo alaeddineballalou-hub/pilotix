@@ -167,7 +167,8 @@ function OrderProfit({ month, sellers }: { month: string; sellers: CaisseLine[] 
               <b>{s.name}</b> · {L('month', { m: monthLabel(month, i18n.language), count: line.orders })} · <span className="ltr">{da(line.price)}</span> − <span className="ltr">{da(line.pay)}</span> = <b className={`ltr${toneOf(line.profit)}`}>{signed(line.profit)}</b>
             </p>
           )}
-          <p className="pp-muted pm-foot">{L(s.jobs.includes('superviseur') ? 'footSup' : 'foot')}</p>
+          {/* (what the steps count: nothing to say when he has none) */}
+          {s.plans.some((p) => p.steps.length > 0) && <p className="pp-muted pm-foot">{L(s.jobs.includes('superviseur') ? 'footSup' : 'foot')}</p>}
         </>
       )}
     </section>
