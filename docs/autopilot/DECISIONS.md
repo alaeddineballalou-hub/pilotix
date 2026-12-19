@@ -569,7 +569,7 @@ The next run applies it.
   `watch` shows this first.
 - Options: A) after 22:00, open a Claude chat on the PC and say « push P1-07c2b »: it rebases the branch on `main`,
   reruns the checks and pushes it (recommended)  B) not now: keep it on its branch
-- Answer:
+- Answer: A — after 22:00, open a Claude chat on the PC and say « push P1-07c2b »: it rebases the branch on `main`, reruns the checks and pushes it. 19 Dec 2026 11:31 (the owner on the Development Pilotix page)
 
 ### D40 — Node 22 on this PC (P3-04b): the install is yours to run
 - Status: open
