@@ -992,6 +992,26 @@
   "D37": {
    "hash": "04baee27c642",
    "words": "How the server knows it is really the phone app (P1-07c2). You chose A: Google Play Integrity; Google checks it is our app on a real phone (needs a Play Console setting and a new app version)."
+  },
+  "D38": {
+   "hash": "017f3b32de91",
+   "words": "Five tiny differences the Zod 4 upgrade cannot keep, mostly the words of rare error messages (P1-06b2). You chose A: accept them; the upgrade goes ahead."
+  },
+  "D39": {
+   "hash": "218d4b85aff2",
+   "words": "Who puts the phone app's Google proof (P1-07c2b) on main. You chose A: after 22:00 you say « push P1-07c2b » in a Claude chat on your PC; it checks it again and pushes it."
+  },
+  "D40": {
+   "hash": "aef3a6ce21c6",
+   "words": "Who installs Node 22 on your PC (P3-04b). You chose A: you run the 3 lines in PowerShell yourself (they are in docs/autopilot/DECISIONS.md); the next run that sees Node 22 closes the task."
+  },
+  "D41": {
+   "hash": "c94d75c095dc",
+   "words": "A cheaper AI for Dellal (R-13). You chose A: the autopilot builds the measuring tool now on made-up chats; then you open Amazon Bedrock and say « run R-13 » in a Claude chat on your PC for the real measure."
+  },
+  "D42": {
+   "hash": "0bc959b40885",
+   "words": "The plan had stopped: every task left waited for Phase 1. You chose A: you answer D38 and D39 and say « push P1-01b » and « push P1-07c2b » in a Claude chat on your PC; Phase 2 starts after."
   }
  }
 }
