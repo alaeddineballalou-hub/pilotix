@@ -606,7 +606,7 @@ The next run applies it.
   With C, the same as A but compared with Haiku instead of Ergo: no Amazon account, no new company.
 - Options: A) build the tool now on made-up chats; you open Bedrock and run the real measure in your own chat
   (recommended)  B) drop R-13 for now  C) as A, but measure Haiku (already in Pilotix) instead of Ergo
-- Answer:
+- Answer: A — build the tool now on made-up chats; you open Bedrock and run the real measure in your own chat. 19 Dec 2026 11:31 (the owner on the Development Pilotix page)
 
 ### D42 — The plan has stopped: every task left waits for « Phase 1 done »
 - Status: open
