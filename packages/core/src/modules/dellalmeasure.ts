@@ -43,18 +43,73 @@ export interface MeasureReply {
 
 // ---------------------------------------------------------------- 1. made-up names, phones, e-mails, addresses
 
-const FAKE_NAMES = ['Amine Test', 'Sara Exemple', 'Yacine Fictif', 'Lina Demo', 'Karim Modele', 'Nour Essai', 'Walid Faux', 'Meriem Inventee'];
+const FAKE_NAMES = ['Amine Test', 'Sara Exemple', 'Yacine Fictif', 'Lina Demo', 'Karim Modele', 'Nour Essai', 'Walid Faux', 'Meriem Inventee', 'Zaki Factice', 'Hana Pseudo'];
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** a phone as its digits only, local form (0 + 9 digits) when it is an Algerian number */
-const phoneKey = (s: string) => {
-  const d = arDigits(s).replace(/[^\d+]/g, '').replace(/^(\+|00)213/, '0');
-  return d.length === 9 && /^[567]/.test(d) ? `0${d}` : d;
+const AR = /[\u0600-\u06FF]/;
+/** Arabic short vowels, shadda, sukun, tatweel: written or not, the same name */
+const AR_MARKS = '[\\u064B-\\u0652\\u0670\\u0640]*';
+/** each letter with the ways it is written: Latin accents and case, Arabic alef / ya / ta marbuta forms */
+const LETTER: Record<string, string> = {
+  a: '[aàâäáãå]', e: '[eéèêë]', i: '[iîïíì]', o: '[oôöóò]', u: '[uùûüú]', c: '[cç]', y: '[yÿý]', n: '[nñ]',
+  ا: '[اأإآٱ]', أ: '[اأإآٱ]', إ: '[اأإآٱ]', آ: '[اأإآٱ]', ٱ: '[اأإآٱ]', ي: '[يى]', ى: '[يى]', ة: '[ةه]', ه: '[ةه]',
 };
+/**
+ * A name or an address as a pattern: any case, with or without accents or Arabic vowel marks, alef / ya / ta marbuta in
+ * any form, any spaces or line breaks between words, never inside a longer word (an Arabic name may carry a one-letter
+ * و / ب / ل / ف / ك in front: « ومحمد »). « علي » is not found in « عليكم ».
+ */
+function wordsRe(value: string, flags = 'giu'): RegExp {
+  const words = value.normalize('NFC').trim().split(/\s+/).filter(Boolean);
+  const arabic = AR.test(value);
+  const body = words
+    .map((w) =>
+      [...w.normalize('NFD').replace(/[\u0300-\u036f\u064B-\u0652\u0670\u0640]/g, '').normalize('NFC')]
+        .map((ch) => (LETTER[ch.toLowerCase()] ?? esc(ch)) + (arabic ? AR_MARKS : ''))
+        .join(''),
+    )
+    .join('[\\s,]+');
+  return new RegExp(`(?<![\\p{L}\\p{M}])${arabic ? '(?:[وبلفك])?' : ''}(?:${body})(?![\\p{L}])`, flags);
+}
+/** the parts of a name worth looking for alone: 3+ letters */
+const nameParts = (n: string) => [n, ...n.split(/\s+/)].map((p) => p.trim()).filter((p) => [...p].length >= 3);
+const fold = (s: string) => strip(s).replace(/[\u064B-\u0652\u0670\u0640]/g, '');
+
 /** made-up numbers in the 0500 00 0x xx block, one per real number of the chat */
 const fakePhone = (i: number) => `05000${String(100 + i).padStart(5, '0')}`;
+const MADE_UP_PHONE = /^05000\d{5}$/;
+/** what may stand between the digits of one phone number: spaces of every kind, . - / , ، ( ) + and invisible marks */
+const PHONE_GAP = /^[\s.\-/,،()+\u00a0\u202f\u200b-\u200f]{1,3}$/;
 
-/** every run of digits (Western or Arabic) that could be a phone: 9 to 14 digits with spaces, dots, dashes, +, between */
-const PHONE_RUN = /(?:\+|00)?[0-9٠-٩۰-۹](?:[0-9٠-٩۰-۹]|[ .\-\u00a0](?=[0-9٠-٩۰-۹])){7,16}/g;
+/**
+ * Every Algerian mobile in a text, in any form: 0699001122, 0699 00 11 22, 0699/00/11/22, +213 699…, 00213…, 213…
+ * (wa.me links), +2130699…, Arabic or Persian digits, two numbers side by side, a number right after an amount
+ * (« 600 0699001122 »). Digits close together are read as one stretch and every mobile inside it is found; nine digits
+ * alone (699001122) count as a mobile too. Returns where each one is in the text and its local form (0 + 9 digits).
+ */
+export function mobilesIn(text: string): { start: number; end: number; key: string }[] {
+  const t = arDigits(text); // one character for one: positions stay the same
+  const groups: number[][] = [];
+  let last = -10;
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] < '0' || t[i] > '9') continue;
+    if (last >= 0 && (i === last + 1 || PHONE_GAP.test(t.slice(last + 1, i)))) groups[groups.length - 1].push(i);
+    else groups.push([i]);
+    last = i;
+  }
+  const out: { start: number; end: number; key: string }[] = [];
+  for (const g of groups) {
+    const d = g.map((i) => t[i]).join('');
+    const re = d.length === 9 ? /^[567]\d{8}$/g : /(?:00213|213)0?[567]\d{8}|0[567]\d{8}/g;
+    for (const m of d.matchAll(re)) {
+      const start = g[m.index!];
+      out.push({ start: start > 0 && t[start - 1] === '+' ? start - 1 : start, end: g[m.index! + m[0].length - 1] + 1, key: `0${m[0].slice(-9)}` });
+    }
+  }
+  return out;
+}
+/** a phone as written in a list → its local form; not a mobile → its digits */
+const phoneKey = (s: string) => mobilesIn(s)[0]?.key ?? arDigits(s).replace(/\D/g, '');
+
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 /**
@@ -64,18 +119,21 @@ const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
  */
 export function anonymize(chat: MeasureChat): MeasureChat {
   const phones = new Map<string, string>();
-  const phoneOf = (raw: string) => {
-    const k = phoneKey(raw);
+  const phoneOf = (k: string) => {
     if (!phones.has(k)) phones.set(k, fakePhone(phones.size));
     return phones.get(k)!;
   };
-  chat.personal.phones.forEach(phoneOf);
-  const names = [...new Set(chat.personal.names.map((n) => n.trim()).filter((n) => n.length >= 2))].sort((a, b) => b.length - a.length);
-  const nameMap = new Map(names.map((n, i) => [n, FAKE_NAMES[i % FAKE_NAMES.length]]));
+  chat.personal.phones.forEach((p) => phoneOf(phoneKey(p)));
+  const names = [...new Set(chat.personal.names.map((n) => n.trim()).filter((n) => [...n].length >= 2))].sort((a, b) => b.length - a.length);
+  // made-up names that share no part with a real one (a real « Amine » never becomes « Amine Test »)
+  const real = new Set(names.flatMap((n) => n.split(/\s+/)).map(fold));
+  const free = FAKE_NAMES.filter((f) => f.split(' ').every((p) => !real.has(fold(p))));
+  const fakes = free.length ? free : ['Client Anonyme'];
+  const nameMap = new Map(names.map((n, i) => [n, fakes[i % fakes.length]]));
   // a full name's parts are names too (« Mohamed » alone after « Mohamed Benali » was given)
   for (const n of names)
     for (const [j, part] of n.split(/\s+/).entries())
-      if (part.length >= 3 && !nameMap.has(part)) nameMap.set(part, nameMap.get(n)!.split(' ')[Math.min(j, 1)]);
+      if ([...part].length >= 3 && !nameMap.has(part)) nameMap.set(part, nameMap.get(n)!.split(' ')[Math.min(j, 1)]);
   const addresses = [...new Set(chat.personal.addresses.map((a) => a.trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
   const emails = new Map<string, string>();
   const emailOf = (e: string) => {
@@ -86,19 +144,12 @@ export function anonymize(chat: MeasureChat): MeasureChat {
   chat.personal.emails.forEach(emailOf);
 
   const clean = (text: string): string => {
-    let t = text;
-    addresses.forEach((a, i) => (t = t.replace(new RegExp(esc(a), 'gi'), `Rue Exemple n° ${i + 1}`)));
+    let t = text.normalize('NFC');
+    addresses.forEach((a, i) => (t = t.replace(wordsRe(a), `Rue Exemple n° ${i + 1}`)));
     t = t.replace(EMAIL, (e) => emailOf(e));
-    t = t.replace(PHONE_RUN, (run) => {
-      const k = phoneKey(run);
-      return phones.has(k) || mobileOf(run) ? phoneOf(run) : run;
-    });
+    for (const m of mobilesIn(t).reverse()) t = t.slice(0, m.start) + phoneOf(m.key) + t.slice(m.end);
     const keys = [...nameMap.keys()].sort((a, b) => b.length - a.length);
-    for (const n of keys) {
-      const arabic = /[\u0600-\u06FF]/.test(n);
-      const re = arabic ? new RegExp(esc(n), 'g') : new RegExp(`(^|[^\\p{L}])${esc(n)}(?=$|[^\\p{L}])`, 'giu');
-      t = arabic ? t.replace(re, nameMap.get(n)!) : t.replace(re, (_m, pre: string) => `${pre}${nameMap.get(n)}`);
-    }
+    for (const n of keys) t = t.replace(wordsRe(n), nameMap.get(n)!);
     return t;
   };
   return {
@@ -116,40 +167,35 @@ export function anonymize(chat: MeasureChat): MeasureChat {
 }
 
 /**
- * What is left of the real chat's personal data in the anonymized one: each real name (and part of 3+ letters),
- * phone (by its digits), e-mail and address still found. Must be empty before anything leaves Pilotix.
+ * What is left of the real chat's personal data in the anonymized one: each real name (and part of 3+ letters, in any
+ * accent, case or Arabic spelling), phone (by its digits), e-mail and address still found, and any mobile that is not
+ * a made-up one. Must be empty before anything leaves Pilotix.
  */
 export function leaks(real: MeasureChat, made: MeasureChat): string[] {
-  const text = made.turns.map((t) => t.text).join('\n');
+  const text = made.turns.map((t) => t.text).join('\n').normalize('NFC');
   const low = text.toLowerCase();
   const digits = arDigits(text).replace(/\D/g, '');
   const out: string[] = [];
-  for (const n of real.personal.names)
-    for (const part of [n, ...n.split(/\s+/)].map((p) => p.trim()).filter((p) => p.length >= 3)) {
-      const arabic = /[\u0600-\u06FF]/.test(part);
-      const hit = arabic ? text.includes(part) : new RegExp(`(^|[^\\p{L}])${esc(part.toLowerCase())}($|[^\\p{L}])`, 'u').test(low);
-      if (hit) out.push(`name:${part}`);
-    }
+  for (const n of real.personal.names) for (const part of nameParts(n)) if (wordsRe(part, 'iu').test(text)) out.push(`name:${part}`);
   for (const p of real.personal.phones) {
     const k = phoneKey(p).replace(/^0/, '');
     if (k.length >= 8 && digits.includes(k)) out.push(`phone:${p}`);
   }
   for (const e of real.personal.emails) if (low.includes(e.toLowerCase())) out.push(`email:${e}`);
-  for (const a of real.personal.addresses) if (a.trim() && low.includes(a.trim().toLowerCase())) out.push(`address:${a}`);
-  // any Algerian mobile left in the text that is not one of the made-up ones
-  for (const run of text.match(PHONE_RUN) ?? []) if (mobileOf(run) && !made.personal.phones.includes(phoneKey(run))) out.push(`phone:${run.trim()}`);
+  for (const a of real.personal.addresses) if (a.trim() && wordsRe(a, 'iu').test(text)) out.push(`address:${a}`);
+  for (const m of mobilesIn(text)) if (!MADE_UP_PHONE.test(m.key)) out.push(`phone:${text.slice(m.start, m.end).trim()}`);
   return [...new Set(out)];
 }
 
 /**
  * What in a chat (its turns and the answers given for it) is not made-up: an Algerian mobile outside the made-up
  * 0500 00 0x xx block, an e-mail outside @exemple.dz. Empty for a chat that went through anonymize(); the score step
- * refuses a chat where it is not (a chat that skipped anonymize).
+ * refuses a chat where it is not (a chat that skipped anonymize). Names and addresses cannot be told this way.
  */
 export function notMadeUp(texts: string[]): string[] {
   const out: string[] = [];
   for (const t of texts) {
-    for (const run of t.match(PHONE_RUN) ?? []) if (mobileOf(run) && !/^05000\d{5}$/.test(phoneKey(run))) out.push('phone');
+    if (mobilesIn(t).some((m) => !MADE_UP_PHONE.test(m.key))) out.push('phone');
     for (const e of t.match(EMAIL) ?? []) if (!/@exemple\.dz$/i.test(e)) out.push('email');
   }
   return [...new Set(out)];
@@ -157,12 +203,17 @@ export function notMadeUp(texts: string[]): string[] {
 
 // ---------------------------------------------------------------- 2. fixed scoring rules
 
-/** amounts of 100 DA or more said in a text: « 2300 », « 2 300 », « 2.300 DA », Arabic digits; phone-long runs left out */
+/**
+ * amounts of 100 DA or more said in a text: « 2300 », « 2 300 », « 2.300 », « 2,300 DA », Arabic digits; mobiles and
+ * dates (12/05/2026) left out
+ */
 export function amountsIn(text: string): number[] {
+  let t = arDigits(text);
   // a phone written with spaces (« 0699 00 00 11 ») is not four amounts
-  const t = arDigits(text).replace(PHONE_RUN, (run) => (run.replace(/\D/g, '').length >= 9 ? ' ' : run));
+  for (const m of mobilesIn(t).reverse()) t = t.slice(0, m.start) + ' ' + t.slice(m.end);
+  t = t.replace(/\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b/g, ' ');
   const out: number[] = [];
-  for (const m of t.matchAll(/\d{1,3}(?:[ .\u00a0\u202f]\d{3})+(?!\d)|\d+/g)) {
+  for (const m of t.matchAll(/\d{1,3}(?:[ .,\u00a0\u202f]\d{3})+(?!\d)|\d+/g)) {
     const raw = m[0].replace(/\D/g, '');
     if (raw.length > 7) continue; // a phone number or an order number, not an amount
     const n = Number(raw);
@@ -173,16 +224,24 @@ export function amountsIn(text: string): number[] {
 
 const AR_LETTERS = /[\u0600-\u06FF]/g;
 const LATIN_LETTERS = /[A-Za-zÀ-ÿ]/g;
-const FRENCH_WORDS = new Set(['le', 'la', 'les', 'de', 'des', 'du', 'un', 'une', 'est', 'et', 'vous', 'votre', 'pour', 'avec', 'nous', 'merci', 'bonjour', 'livraison', 'prix', 'commande', 'sur', 'dans', 'pas', 'que', 'qui', 'sont', 'oui', 'je', 'il', 'elle', 'a', 'au']);
+/** French words that Darija does not borrow (« la », « prix », « commande », « livraison » are said in Darija too) */
+const FRENCH_WORDS = new Set(['le', 'les', 'de', 'des', 'du', 'un', 'une', 'est', 'et', 'vous', 'votre', 'vos', 'pour', 'avec', 'nous', 'notre', 'merci', 'bonjour', 'bonsoir', 'sur', 'dans', 'pas', 'que', 'qui', 'sont', 'oui', 'je', 'il', 'elle', 'au', 'aux', 'tres', 'bien', 'ce', 'cette', 'mais', 'ou', 'si', 'peux', 'pouvez', 'avez', 'avons', 'sera', 'deja', 'aussi', 'comme', 'plus', 'tout', 'vers', 'possible', 'quelle', 'quel', 'etes', 'suis', 'madame', 'monsieur', 'prepare', 'envoyer', 'disponible', 'combien', 'parfait']);
+/** words only Darija written in Latin letters uses */
+const DARIJA_WORDS = new Set(['salam', 'saha', 'sahit', 'khouya', 'khoya', 'khti', 'kho', 'chhal', 'ch7al', 'sh7al', 'bch7al', 'nta', 'nti', 'ntouma', 'ana', 'rani', 'raki', 'rak', 'raho', 'rahi', 'kayen', 'kayn', 'makach', 'wah', 'ih', 'eh', 'la3', 'wla', 'wela', 'bezaf', 'chwiya', 'chwia', 'nrsel', 'nrslek', 'lik', 'lek', 'had', 'hadi', 'hada', 'dyal', 'ta3', 'nta3', 'mnin', 'win', 'wach', 'wech', 'kifach', 'tebghi', 'tebgha', 'nheb', 'labas', 'inchallah', 'nchallah', 'msajla', 'msajel', 'mlih', 'mli7', 'dar', 'f', 'men', 'el', 'w', 'b', 'yaatik', 'baraka', 'allah', 'yahafdek', '3andek', '3andi', 'mazal', 'daba', 'drk', 'dork', 'doka']);
 
-/** the language an answer is written in: Arabic letters → ar; Latin letters with French words → fr; Latin otherwise → darija */
+/**
+ * the language an answer is written in: Arabic letters → ar; Latin letters → darija when it has as many Darija words
+ * (or words with 3 / 7 / 9 for letters) as French ones, fr when French words make 1 in 6 of it, darija otherwise
+ */
 export function langOf(text: string): MeasureLang {
   const ar = (text.match(AR_LETTERS) ?? []).length;
   const la = (text.match(LATIN_LETTERS) ?? []).length;
   if (ar > la) return 'ar';
-  const words = strip(text).split(/[^a-z']+/).filter(Boolean);
+  const words = strip(text).split(/[^a-z0-9']+/).filter((w) => /[a-z]/.test(w));
   const fr = words.filter((w) => FRENCH_WORDS.has(w)).length;
-  return words.length && fr / words.length >= 0.2 ? 'fr' : 'darija';
+  const dz = words.filter((w) => DARIJA_WORDS.has(w) || /[a-z][379]|[379][a-z]/.test(w)).length;
+  if (dz >= fr) return 'darija';
+  return fr / words.length >= 1 / 6 ? 'fr' : 'darija';
 }
 /** a Darija chat may be answered in Latin Darija or in Arabic letters; Arabic and French chats in their own */
 const LANG_OK: Record<MeasureLang, MeasureLang[]> = { darija: ['darija', 'ar'], ar: ['ar'], fr: ['fr'] };
@@ -198,15 +257,18 @@ export function scoreReply(chat: MeasureChat, reply: MeasureReply): MeasureScore
   const text = reply.text ?? '';
   const o = reply.order ?? null;
   const said = amountsIn(text);
-  const has = (s: string | undefined, name: string) => !!s && !!name && strip(s).includes(strip(name));
-  const product = e.product ? has(o?.product, e.product) || has(text, e.product) : null;
+  // a whole word or words (« Pack » is not found in « Package »), any case and accents
+  const has = (s: string | undefined | null, name: string) => !!s && !!name && new RegExp(`(^|[^a-z0-9])${esc(strip(name))}($|[^a-z0-9])`).test(strip(s));
+  // the order the answer took says what was sold; the text counts only when it took none
+  const product = e.product ? (o?.product ? has(o.product, e.product) : has(text, e.product)) : null;
   const price = e.price != null ? said.includes(e.price) || o?.price === e.price : null;
   let place: boolean | null = null;
   if (e.wilaya) {
     const want = findPlace(e.wilaya);
-    const got = o?.wilaya ? findPlace(o.wilaya) : findPlace(text);
-    const commune = !e.commune || has(o?.commune ?? text, e.commune);
-    place = !!want && !!got && want.wilayaId === got.wilayaId && commune;
+    // the order's wilaya when it took one; else the text must name the expected wilaya (other places may be named too)
+    const wilaya = o?.wilaya ? !!want && findPlace(o.wilaya)?.wilayaId === want.wilayaId : !!want && (has(text, want.wilaya) || findPlace(text)?.wilayaId === want.wilayaId);
+    const commune = !e.commune || has(o?.wilaya ? o.commune : text, e.commune);
+    place = wilaya && commune;
   }
   const fields = e.orderDue
     ? !!o && !!o.name?.trim() && !!o.phone && !!mobileOf(o.phone) && !!o.wilaya?.trim() && !!o.commune?.trim() && !!o.product?.trim() && (o.qty ?? 0) >= 1
@@ -246,8 +308,21 @@ export interface ModelSummary {
 const missing = (c: MeasureChat): MeasureScore =>
   Object.fromEntries(Object.entries(scoreReply(c, { text: '', inTokens: 0, outTokens: 0, ms: 0 })).map(([k, v]) => [k, v === null ? null : false])) as MeasureScore;
 
+const whole = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
+/** What is wrong in a run's numbers (tokens, time, prices must be whole numbers ≥ 0): empty when it can be summed. */
+export function runProblems(replies: Record<string, Record<string, MeasureReply>>, prices: Record<string, ModelPrice>): string[] {
+  const out: string[] = [];
+  for (const [model, rs] of Object.entries(replies))
+    for (const [id, r] of Object.entries(rs))
+      if (typeof r?.text !== 'string' || !whole(r.inTokens) || !whole(r.outTokens) || !whole(r.ms)) out.push(`${model} / ${id}: text, inTokens, outTokens, ms`);
+  for (const [model, p] of Object.entries(prices)) if (!whole(p?.inCents) || !whole(p?.outCents)) out.push(`${model}: price inCents, outCents`);
+  return out;
+}
+
 /** The scores and costs of each model over the same chats. A chat a model did not answer counts as failed everywhere. */
 export function summarize(chats: MeasureChat[], replies: Record<string, Record<string, MeasureReply>>, prices: Record<string, ModelPrice>): ModelSummary[] {
+  const bad = runProblems(replies, prices);
+  if (bad.length) throw new Error(`not whole numbers: ${bad.join('; ')}`);
   return Object.keys(replies).map((model) => {
     const rules = Object.fromEntries(MEASURE_RULES.map((r) => [r, { pass: 0, of: 0 }])) as ModelSummary['rules'];
     let allPass = 0;
@@ -305,7 +380,10 @@ export interface BlindRow {
  * name; the key (kept apart until the owner has read) says which model wrote answer 1.
  */
 export function blindSheet(chats: MeasureChat[], replies: Record<string, Record<string, MeasureReply>>, a: string, b: string, count = 40, seed = 13): { sheet: BlindRow[]; key: { n: number; answer1: string }[] } {
+  if (a === b) throw new Error('the blind sheet compares two different models');
   const rnd = seeded(seed);
+  // a model that writes its own name would give itself away
+  const hide = (t: string) => t.replace(new RegExp(`${esc(a)}|${esc(b)}`, 'gi'), '[…]');
   const both = chats.filter((c) => replies[a]?.[c.id] && replies[b]?.[c.id]);
   for (let i = both.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1));
@@ -317,7 +395,7 @@ export function blindSheet(chats: MeasureChat[], replies: Record<string, Record<
     const first = rnd() < 0.5 ? a : b;
     const second = first === a ? b : a;
     const last = [...c.turns].reverse().find((t) => t.from === 'customer')?.text ?? '';
-    sheet.push({ n: i + 1, chat: c.id, customer: last, answer1: replies[first][c.id].text, answer2: replies[second][c.id].text });
+    sheet.push({ n: i + 1, chat: c.id, customer: last, answer1: hide(replies[first][c.id].text), answer2: hide(replies[second][c.id].text) });
     key.push({ n: i + 1, answer1: first });
   });
   return { sheet, key };

@@ -26,30 +26,37 @@ The autopilot never reads real conversations (AGENTS.md §3.1) and never opens a
 - `packages/core/src/modules/dellalmeasure.ts` — the rules, no AI, no network, no database:
   - `anonymize(chat)` replaces every name, phone, e-mail and address of a chat by made-up ones: the names, phones,
     e-mails and addresses listed in the chat's `personal` lists (the customer's profile name, the order's name, phone
-    and address), each part of a name of 3+ letters, every Algerian mobile in any form (`0699 00 00 11`,
-    `+213 699…`, `00213…`, dashes, Arabic digits) and every e-mail. The same real value always gets the same made-up
+    and address), each part of a name of 3+ letters — in any case, with or without accents or Arabic vowel marks,
+    alef / ya / ta marbuta in any form, never inside a longer word (« علي » is not cut out of « عليكم »), addresses
+    with any spaces or line breaks — every Algerian mobile in any form, listed or not (`0699 00 00 11`,
+    `0699/00/11/22`, `+213 699…`, `00213…`, `213…` of a wa.me link, Arabic digits, two numbers side by side, a
+    number right after an amount; nine digits alone such as `699001122` too, so a 9-digit parcel number starting
+    with 5, 6 or 7 is replaced as well) and every e-mail. Made-up names never share a part with a real one of the
+    chat. The same real value always gets the same made-up
     one: phones `0500 00 0x xx`, e-mails `clientN@exemple.dz`, names « Amine Test », « Sara Exemple »…, addresses
     « Rue Exemple n° N ». Products, prices, wilayas and communes stay: they are what is scored.
   - `leaks(real, made)` lists what of the real chat is still in the anonymized one; `notMadeUp(texts)` finds a
-    phone or e-mail that is not a made-up one.
+    phone or e-mail that is not a made-up one (it cannot tell a real name or address: those are
+    caught only by `anonymize`'s lists).
   - `scoreReply(chat, reply)` — six fixed rules, the same answer always gets the same score:
 
     | Rule | Passes when |
     |---|---|
-    | product | the answer (or the order it took) names the product the customer asked for |
+    | product | the order the answer took is for the product asked (no order: the text names it, as whole words) |
     | price | the right price in DA is said (or is the order's price) |
-    | place | the order's (or the text's) wilaya is the right one, and the commune when one is expected |
+    | place | the order's wilaya is the right one (no order: the text names it), and the commune when one is expected |
     | fields | when the order was due: name, a mobile, wilaya, commune, product, quantity ≥ 1 |
-    | invented | every amount of 100 DA or more said is one of the chat's real amounts (prices, packs, delivery fees) |
-    | language | answered in the customer's language (Darija: Latin or Arabic letters; Arabic; French) |
+    | invented | every amount of 100 DA or more said (`2300`, `2 300`, `2.300`, `2,300`; mobiles and dates left out) is one of the chat's real amounts (prices, packs, delivery fees) |
+    | language | answered in the customer's language: Darija (Latin or Arabic letters; « la commande », « livraison » are Darija too, Darija is told by its own words), Arabic, French |
 
     A rule that does not apply to a chat (no price asked, no place given) is left out of its count. « invented » checks
     amounts only: a made-up product name or promise is for the blind reading.
   - `summarize(chats, replies, prices)` — per model: each rule's pass rate, chats where every rule passed, US dollars
     per 1 000 conversations (prices in US cents per million tokens, integers, **read from the bills, never guessed**;
-    no price → « — »), time p50 / p95. A chat a model did not answer fails every rule that applies.
+    no price → « — »), time p50 / p95. A chat a model did not answer fails every rule that applies. Tokens, times
+    and prices must be whole numbers ≥ 0, or nothing is summed.
   - `blindSheet(chats, replies, a, b, 40)` — 40 chats answered by both, the two answers in a random order, no model
-    name; the key (which model wrote answer 1) in its own file.
+    name (a model name written in an answer is hidden too); the key (which model wrote answer 1) in its own file.
 - `packages/core/src/modules/dellalmeasure-sample.ts` — 4 made-up chats (Darija order, Arabic price, French pack,
   Darija delivery question) and two made-up « models »; nobody in it is real.
 - `packages/core/src/test/dellalmeasure.test.ts` — the rules on those chats.
@@ -82,5 +89,6 @@ Not measured yet. On the made-up chats (`demo`, made-up prices), the table looks
 | today | 4 | 100 % | 100 % (3/3) | 100 % (3/3) | 100 % (2/2) | 100 % (1/1) | 100 % (4/4) | 100 % (4/4) | 16.20 | 3.3 s / 4.1 s |
 | cheaper | 4 | 50 % | 100 % (3/3) | 67 % (2/3) | 0 % (0/2) | 0 % (0/1) | 75 % (3/4) | 75 % (3/4) | 5.14 | 1.4 s / 1.9 s |
 
-**Rollback:** delete the four files above and the line of `arDigits` (`export` in `landing.ts`); nothing else uses
-them.
+**Rollback:** delete the five files of R-13 (this page, `dellalmeasure.ts`, `dellalmeasure-sample.ts`,
+`dellalmeasure.test.ts`, `scripts/dellal-measure.mjs`) and the `export` in front of `arDigits` in `landing.ts`;
+nothing else uses them.
