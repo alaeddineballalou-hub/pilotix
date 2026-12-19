@@ -23,6 +23,7 @@ import { PlanSummary } from '../admin/PlanSummary';
 import { KpiBox } from '../dashboard/util';
 import type { PageProps } from '../registry';
 import { BillLines, billOf, BillsList, CountsLine, CountsRow, EndModal, Lead, LinkStatus, monthLabel, MonthPicker, PriceEditor, PriceList, TaskChips, TaskPicker, usePartnerKind, useTp } from './parts';
+import '../dashboard/board/board.css';
 import './agency.css';
 import { AgencyNotifications } from './Notifications';
 import { NoPlanAlert } from '../caisse/NoPlanAlert';
