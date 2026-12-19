@@ -45,4 +45,14 @@ package (P1-06a, P1-06b), full checks each time.
   stay partial, value-only records, defaults, unknown keys dropped, the e-mails and ids accepted today. Run against
   `zod/v4` it fails (texts and list-keyed records), so the upgrade must keep them: a global error map with the old
   texts, `z.partialRecord`, the old e-mail / uuid rules.
-- **Next (ledger P1-06b2…b3):** the upgrade itself with that test green, then staging smoke test.
+- **Fixed (P1-06b2, 19 Dec 2026): zod 4.6.7** (server, `packages/core`, `apps/web`). `zodbehavior.test.ts` passes with
+  only the lines the owner allowed (D33, D36: the key type written in two records); the old refusal texts come from one
+  error map (`packages/core/src/zodtexts.ts`, `zodkit.ts`), pinned too by `test/zodtexts3.test.ts`.
+- **Five differences zod 4 cannot keep, accepted by the owner (D38 A, 19 Dec 2026):** (a) a refused list value lists
+  its choices in another order when some look like numbers (only in a refusal text); (b) a few refusals inside a
+  choice name the outer field (« calendar (Invalid input) »), reachable by the API only; (c) text length is counted in
+  characters, not in computer units: one emoji is 1 character (a single-emoji name is refused where « at least 2 » is
+  asked); (d) whole numbers from 9,007,199,254,740,992 up, and infinity, are refused; (e) a web address with spaces
+  before or after is saved without them.
+- **Rollback:** revert the P1-06b2 commit (`package.json` of server, core and web, `package-lock.json` back to zod
+  3.25.76, `zodtexts.ts` / `zodkit.ts` removed); the size count of P1-06b1 stays either way.
