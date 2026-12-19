@@ -7,6 +7,7 @@ import type { Boutique } from '@pilotix/shared';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { allOnRaw } from '../lib/allMode';
 import { backend } from '../lib/backend';
 import { useRpcFor } from '../lib/query';
 import { useMedia } from '../lib/useMedia';
@@ -101,6 +102,7 @@ export function BoutiqueSwitch({ folded: foldedMenu }: { folded: boolean }) {
   const canAdd = backend.kind === 'demo' ? false : !!session.shop?.canAddStore;
   const go = async (b: Boutique, together = false) => {
     // the one pressed, alone (« Toutes les boutiques » off) — or the boutiques together, through one of them
+    const before = allOnRaw();
     setAllOn(together);
     if (b.current) return setOpen(false);
     setBusy(together ? 'all' : b.id);
@@ -110,6 +112,8 @@ export function BoutiqueSwitch({ folded: foldedMenu }: { folded: boolean }) {
       location.hash = '#/accueil';
       toast(t('boutiques.switched', { name: together ? t('boutiques.all.title') : b.name }), 'ok');
     } catch (e: any) {
+      // not gone in: as it was
+      setAllOn(before);
       toast(e?.message ?? t('common.error'), 'bad');
     } finally {
       setBusy(null);

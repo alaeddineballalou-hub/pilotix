@@ -43,8 +43,8 @@ export async function partnerPlace(db: Db, o: { partnerId: number; storeId: numb
   const held = (await db.query('SELECT id, agency_id, active FROM profiles WHERE lower(email) = $1', [o.email]))[0];
   if (held && num(held.agency_id) === o.partnerId) return { id: num(held.id), email: o.email, second: false };
   const second = !!held;
-  if (second && !(await ownsBoth(db, o, { partnerId: held.agency_id === null || held.agency_id === undefined ? null : num(held.agency_id), active: !!held.active }))) return null;
   const email = second ? placeMail(o.email, o.partnerId) : o.email;
+  if (second && !(await ownsBoth(db, o, { partnerId: held.agency_id === null || held.agency_id === undefined ? null : num(held.agency_id), active: !!held.active }, email))) return null;
   const mine = (
     await db.query('SELECT id FROM profiles WHERE agency_id = $1 AND (lower(email) = $2 OR agency_profile_id = $3) ORDER BY (lower(email) = $2) DESC, id LIMIT 1', [o.partnerId, email, o.profileId])
   )[0];
@@ -53,10 +53,11 @@ export async function partnerPlace(db: Db, o: { partnerId: number; storeId: numb
 
 /**
  * Does this e-mail's account own the partner and the side that holds its e-mail in the store? That side: the store (its
- * own team, `partnerId` null) or another partner. A place another partner closed holds nothing any more: the owner of
- * this one does not lose their sellers because they gave the other one away.
+ * own team, `partnerId` null) or another partner. The owner who gave that other partner away keeps the second place
+ * (`second`, its e-mail) already opened there for this one: the other partner closed its own, and they do not lose their
+ * sellers of this one. Nobody else gets one.
  */
-async function ownsBoth(db: Db, o: { partnerId: number; storeId: number; email: string }, held: { partnerId: number | null; active: boolean }): Promise<boolean> {
+async function ownsBoth(db: Db, o: { partnerId: number; storeId: number; email: string }, held: { partnerId: number | null; active: boolean }, second: string): Promise<boolean> {
   const r = (
     await db.query(
       `SELECT other.owner_account_id IS NOT NULL AND other.owner_account_id = me.owner_account_id AS both
@@ -69,5 +70,7 @@ async function ownsBoth(db: Db, o: { partnerId: number; storeId: number; email: 
   )[0];
   // not the partner's owner
   if (!r) return false;
-  return r.both === true || (held.partnerId !== null && !held.active);
+  if (r.both === true) return true;
+  if (held.partnerId === null || held.active) return false;
+  return !!(await db.query('SELECT 1 FROM profiles WHERE agency_id = $1 AND lower(email) = $2', [o.partnerId, second]))[0];
 }

@@ -194,6 +194,19 @@ test('not the owner: an administrator or an agent of the agency who has a store 
   assert.match(refused[0], /chief@closer\.dz\) a déjà un compte dans Autre boutique/);
   assert.deepEqual((await places(t, other, 'chief@closer.dz')).map((x) => x.partner), [null]);
   assert.deepEqual(await sellers(t, ag, 'chief@closer.dz'), [store.id]);
+
+  // a former agent of the agency (his account in the store is closed), who owns a marketer's space: refused too, he never
+  // owned both
+  const ads = await signup(t, 'marketer', 'Lyes Ads', 'lyes@ads.dz');
+  const lyes: any = await call('users.create', chief, { phone: tph(), name: 'Lyes', email: 'lyes@ads.dz', password: PW, roles: ['confirmation'] });
+  await attachProfile(t, ag.schema, lyes.id);
+  for (const people of [[Number(chief.session.profile.id), lyes.id], [Number(chief.session.profile.id)]]) await call('agency.setAgents', chief, { id: linkId, people });
+  assert.deepEqual((await places(t, store, 'lyes@ads.dz')).map((x) => [x.partner, x.active]), [[ag.id, false]]);
+  const still = await link(t, p, ads, 'lyes@ads.dz', store, ME);
+  assert.equal(still.length, 1);
+  assert.match(still[0], REFUSED);
+  assert.deepEqual((await places(t, store, 'lyes@ads.dz')).map((x) => [x.partner, x.active]), [[ag.id, false]]);
+  assert.deepEqual(await sellers(t, ads, 'lyes@ads.dz'), []);
 });
 
 test('« Changer le propriétaire »: the agency given to the store’s owner opens the store; given away, or the store given away, it closes', async () => {
