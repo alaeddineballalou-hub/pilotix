@@ -15,7 +15,7 @@ import { FANOUT, FanScope, fanOut, nextAcross, Runner } from './fanout';
 import { personMailSql } from './ownerplace';
 import { profileById } from './users';
 import { getSetting } from '../settings';
-import { deepTeams, treeOf } from './teamtree';
+import { deepTeams, teamsUnder, treeOf } from './teamtree';
 
 export type { Runner } from './fanout';
 
@@ -96,8 +96,16 @@ async function storeCtx(ctx: Ctx, w: Work, action?: string): Promise<Ctx> {
     // Agency admins may see all of their agency's assigned orders; team managers only their own team.
     return {...next,deliveryStatsTeams: mapped, ...(admin ? {} : {deliveryStatsRestricted:true})};
   }
+  // the agency's teams one by one (the owner, 19 Dec 2026: « PER TEAM »): its chief every one, a chef d'équipe his own and
+  // those of the chefs under him
+  if (TEAM_STATS.has(action ?? '')) {
+    const teams = await getSetting(ctx.db, 'teams');
+    return { ...next, agencyTeams: isShopOwner(ctx.session) ? teams : teamsUnder(teams, Number(ctx.session.profile.id)) };
+  }
   return next;
 }
+/** The statistics that group an agency's people by team: En cours'. */
+const TEAM_STATS = new Set(['confirmation.enCours', 'confirmation.enCoursDays', 'confirmation.enCoursOrders']);
 
 async function storeCtxOf(ctx: Ctx, w: Work): Promise<Ctx> {
   const locked = () => bad(`${w.L.info.store.name} est bloquée par Pilotix pour le moment`);

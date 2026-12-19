@@ -71,6 +71,15 @@ test('« Tous les vendeurs »: each seller keeps its own hours, a person is one 
   assert.deepEqual(r.lines.map((l: any) => [l.key, l.ages, l.old]), [['u7', [1, 2, 1, 5], 2]]);
   assert.deepEqual(r.first.map((o: any) => [o.id, o.seller.id]), [[3, 2], [2, 2], [1, 1]], 'the customer who was promised a call, then the ones left the longest');
   assert.deepEqual(r.sellers.map((x: any) => [x.key, x.kind, x.id, x.old]), [['s1', 'seller', 1, 0], ['s2', 'seller', 2, 2]]);
+  // the filters' choices: a team and an agent once, each product with its seller (two stores' numbers are not the same)
+  const pick = (id: number, name: string) => ({ ...part(id, { by: 'people', teams: [{ key: 't1', name: 'RAY', kind: 'team' }], team: { key: 't1', name: 'RAY' }, agents: [{ id: 7, name: 'Nora' }, { id: id + 10, name }], products: [{ id: 40, name: 'Tapis' }], lines: [], live: s([0, 0, 0, 0], 0, 0) }) });
+  const f: any = EC_FAN.merge([pick(1, 'Zoé'), pick(2, 'Ali')] as any, {});
+  assert.deepEqual([f.teams.length, f.team.name, f.agents.map((x: any) => x.name)], [1, 'RAY', ['Ali', 'Nora', 'Zoé']]);
+  assert.deepEqual(f.products.map((x: any) => [x.id, x.seller.name]), [[40, 'Boutique 1'], [40, 'Boutique 2']]);
+  // per product: the same number in two stores is two products; per team: one line
+  const prod = (n: number) => ({ key: 'p40', kind: 'product', id: 40, name: 'Tapis', team: null, ...s([n, 0, 0, 0], 0, n) });
+  const g: any = EC_FAN.merge([part(1, { by: 'product', live: s([1, 0, 0, 0], 0, 1), lines: [prod(1)] }), part(2, { by: 'product', live: s([2, 0, 0, 0], 0, 2), lines: [prod(2)] })] as any, {});
+  assert.deepEqual([g.by, g.lines.map((l: any) => [l.key, l.name, l.of, l.left])], ['product', [['s1p40', 'Tapis', 'Boutique 1', 1], ['s2p40', 'Tapis', 'Boutique 2', 2]]]);
   const d = (entered: number, at: number[]) => ({ entered, saved: 1, lost: 1, pending: entered - 2, never: 1, at });
   const e: any = ED_FAN.merge([part(1, { sum: d(5, [0, 3]), lines: [nora(d(5, [0, 3]))] }), part(2, { sum: d(4, [0, 1, 0, 2]), lines: [nora(d(4, [0, 1, 0, 2]))] })] as any, {});
   assert.deepEqual([e.sum, e.lines.length, e.lines[0].at], [{ entered: 9, saved: 2, lost: 2, pending: 5, never: 2, at: [0, 4, 0, 2] }, 1, [0, 4, 0, 2]]);
@@ -88,7 +97,12 @@ let db: Db;
 let as: (email: string) => Promise<Ctx>;
 let ids: number[] = [];
 let people: Record<'samira' | 'rania' | 'yacine' | 'admin', number>;
-const at = async (email: string, now = NOW): Promise<Ctx> => ({ ...(await as(email)), now: () => now });
+/** (a person logs in once: each password check is slow on purpose) */
+const loggedIn = new Map<string, Promise<Ctx>>();
+const at = async (email: string, now = NOW): Promise<Ctx> => {
+  if (!loggedIn.has(email)) loggedIn.set(email, as(email));
+  return { ...(await loggedIn.get(email)!), now: () => now };
+};
 const saveCalls = (extra: Partial<CallSettings> = {}) =>
   db.query(`INSERT INTO settings (key, value) VALUES ('calls', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify({ ...DEFAULT_CALL_SETTINGS, tries: 6, ...extra })]);
 
@@ -177,8 +191,10 @@ test('what waits, for a manager and for a team opened: that team only; a plain a
   const m = await now(EMAILS.manager);
   assert.deepEqual([m.live.inProgress, m.live.ages, m.live.left, m.director, m.team], [5, [1, 1, 1, 1], 2, false, null]);
   assert.deepEqual(m.lines.map((l: any) => [l.id, l.team]), [[people.samira, null]]);
+  // (his rule of 8 Dec 2026: a chef never has the orders nobody was given — a team opened is what its chef sees, and what
+  // its line says)
   const t = await now(EMAILS.admin, { team: 'ty' });
-  assert.deepEqual([t.live.inProgress, t.director, t.team], [6, false, { key: 'ty', name: 'Équipe Yacine' }], 'his agents’ orders and the ones no agent has yet');
+  assert.deepEqual([t.live, t.director, t.team], [m.live, false, { key: 'ty', name: 'Équipe Yacine' }], 'the very numbers of its chef');
   await assert.rejects(now(EMAILS.conf), /Accès refusé/);
   await assert.rejects(days(EMAILS.conf), /Accès refusé/);
   await assert.rejects(orders(EMAILS.conf, { set: 'left' }), /Accès refusé/);
@@ -254,6 +270,146 @@ test('over the days picked: reached and never, at which call, and what became of
   assert.deepEqual([again.sum.entered, again.sum.saved, again.sum.lost, again.sum.never, again.sum.at], [7, 4, 2, 2, [0, 3, 1, 1]]);
 });
 
+// ---------------------------------------------------------------- the filters (19 Dec 2026)
+/** the numbers of a line (or of the cards), by the orders each one opens */
+const count = (l: any, d: any): Record<(typeof EC_SETS)[number], number> => {
+  const z = l ?? { inProgress: 0, ages: [0, 0, 0, 0], old: 0, left: 0, called: 0, wait: 0 };
+  const x = d ?? { never: 0, entered: 0, saved: 0, lost: 0, pending: 0, at: [] };
+  return { all: z.inProgress, age0: z.ages[0], age1: z.ages[1], age2: z.ages[2], age3: z.ages[3], old: z.old, left: z.left, called: z.called, wait: z.wait, reached: x.at.reduce((s: number, v: number) => s + v, 0), never: x.never, entered: x.entered, saved: x.saved, lost: x.lost, pending: x.pending };
+};
+/** With these filters, every number of the three tables opens the very orders it counts; per agent and per team, the lines
+ *  add up to the cards. */
+async function check(who: string, f: object, sets: readonly (typeof EC_SETS)[number][] = EC_SETS) {
+  for (const by of ['people', 'team', 'product'] as const) {
+    const n0 = await now(who, { ...f, by });
+    const d0 = await days(who, { ...f, by });
+    assert.deepEqual([n0.by, d0.by], [by, by]);
+    const keys = [...new Set<string>([...n0.lines, ...d0.lines].map((l: any) => l.key))];
+    const say = `${who} ${JSON.stringify(f)} ${by}`;
+    for (const set of sets) {
+      const all = count(n0.live, d0.sum)[set];
+      const total = (await orders(who, { ...f, by, set })).total;
+      assert.equal(total, all, `${say} all ${set}`);
+      let sum = 0;
+      for (const key of keys) {
+        const want = count(line(n0, key), line(d0, key))[set];
+        sum += want;
+        const o = await orders(who, { ...f, by, line: key, set });
+        assert.deepEqual([o.total, o.rows.length, new Set(idsOf(o)).size], [want, want, want], `${say} ${key} ${set}`);
+      }
+      if (by === 'product') assert.ok(sum >= all, `${say}: an order is on each of its products' lines (${set})`);
+      else assert.equal(sum, all, `${say}: the lines add up (${set})`);
+    }
+  }
+}
+/** These orders hold these products only. */
+async function hold(of: Record<number, number[]>) {
+  for (const [order, products] of Object.entries(of)) {
+    await db.query('DELETE FROM order_items WHERE order_id = $1', [Number(order)]);
+    for (const p of products) await db.query(`INSERT INTO order_items (order_id, product_id, name, qty, unit_price) SELECT $1, id, name, 1, 100 FROM products WHERE id = $2`, [Number(order), p]);
+  }
+}
+const teams = (list: object[]) => db.query(`UPDATE settings SET value = $1::jsonb WHERE key = 'teams'`, [JSON.stringify(list)]);
+const some: readonly (typeof EC_SETS)[number][] = ['all', 'old', 'left', 'called', 'reached', 'never', 'entered', 'saved', 'lost'];
+
+test('the filters: an agent, a product, a team, and two at once — the cards, the first to call and the table follow', async () => {
+  const L = await live();
+  const [p1, p2, p3] = (await db.query('SELECT id, name FROM products ORDER BY name, id LIMIT 3')).map((r: any) => ({ id: Number(r.id), name: String(r.name) }));
+  await hold({ [L.a1]: [p1.id], [L.a2]: [p1.id, p2.id], [L.a3]: [p2.id], [L.a4]: [p1.id], [L.a5]: [p3.id], [L.r1]: [p1.id], [L.r2]: [p2.id], [L.n1]: [p3.id] });
+  const all = await now(EMAILS.admin);
+  // what they offer: every team, the agents and the products with orders there
+  assert.deepEqual(all.teams, [{ key: 'ty', name: 'Équipe Yacine', kind: 'team' }]);
+  assert.deepEqual(all.agents, [{ id: people.rania, name: 'Rania' }, { id: people.samira, name: 'Samira' }]);
+  assert.deepEqual(all.products.map((p: any) => p.id), [p1, p2, p3].sort((a, b) => a.name.localeCompare(b.name)).map((p) => p.id));
+  // an agent
+  const r = await now(EMAILS.admin, { agent: people.rania });
+  assert.deepEqual([r.live.inProgress, r.live.left, r.first.map((o: any) => o.id)], [2, 2, [L.r1, L.r2]]);
+  assert.deepEqual(r.lines.map((l: any) => l.key), [`u${people.rania}`]);
+  assert.deepEqual([r.agents, r.products], [all.agents, all.products], 'the others are still offered');
+  // a product: an order with two is on both lines, and counted once in the cards
+  const p = await now(EMAILS.admin, { product: p1.id });
+  assert.deepEqual(idsOf(await orders(EMAILS.admin, { product: p1.id, set: 'all' })).sort(), [L.a1, L.a2, L.a4, L.r1].sort());
+  assert.deepEqual([p.live.inProgress, p.live.ageValue.reduce((s: number, v: number) => s + v, 0)], [4, 9400]);
+  const per = await now(EMAILS.admin, { by: 'product' });
+  assert.deepEqual(per.lines.map((l: any) => [l.kind, l.id, l.name, l.inProgress]).sort((a: any, b: any) => a[1] - b[1]), [[p1, 4], [p2, 3], [p3, 2]].map(([x, n]: any) => ['product', x.id, x.name, n]).sort((a, b) => a[1] - b[1]));
+  assert.equal(per.live.inProgress, 8);
+  assert.deepEqual((await now(EMAILS.admin, { by: 'product', product: p2.id })).lines.map((l: any) => [l.id, l.inProgress]), [[p2.id, 3]], 'one product picked: its line only');
+  // per team: the store's, and the agents of none
+  const t = await now(EMAILS.admin, { by: 'team' });
+  assert.deepEqual(t.lines.map((l: any) => [l.key, l.kind, l.name, l.inProgress]).sort(), [['none', 'none', '', 1], ['noteam', 'noteam', '', 2], ['ty', 'team', 'Équipe Yacine', 5]]);
+  // two filters at once; a team without the agent: nothing
+  assert.deepEqual(idsOf(await orders(EMAILS.admin, { agent: people.samira, product: p2.id, set: 'all' })).sort(), [L.a2, L.a3].sort());
+  assert.equal((await now(EMAILS.admin, { team: 'ty', agent: people.rania })).live.inProgress, 0);
+  // a product of another seller's store: none of this one's orders, whatever its number
+  assert.equal((await now(EMAILS.admin, { product: p1.id, shop: 999 })).live.inProgress, 0);
+  await week();
+  for (const f of [{}, { team: 'ty' }, { agent: people.samira }, { product: p1.id }, { agent: people.rania, product: p2.id }]) await check(EMAILS.admin, f, some);
+  await check(EMAILS.manager, { product: p1.id }, some);
+});
+
+test('the dates: what waits by the day it entered En cours, as « Sauvées »; every day until some are picked', async () => {
+  const L = await live();
+  const of = async (i: object) => idsOf(await orders(EMAILS.admin, { set: 'all', ...i })).sort();
+  assert.deepEqual(await of({ dated: true, per: 'today' }), [L.a4, L.n1].sort());
+  assert.deepEqual(await of({ dated: true, per: 'yesterday' }), [L.a3, L.r1].sort(), 'yesterday 18:30, and yesterday 8:30 (its « Rappel » is today)');
+  assert.deepEqual(await of({ dated: true, per: 'custom', from: '2026-12-11', to: '2026-12-11' }), [L.a1], 'entered on the 11th, called again since');
+  assert.equal((await now(EMAILS.admin, { dated: true, per: '7' })).live.inProgress, 7);
+  const y = await now(EMAILS.admin, { dated: true, per: 'yesterday' });
+  assert.deepEqual([y.live.inProgress, y.live.old, y.live.left, y.first.map((o: any) => o.id)], [2, 0, 2, [L.r1, L.a3]]);
+  assert.deepEqual(y.agents.map((a: any) => a.name), ['Rania', 'Samira'], 'the filters offer everyone, whatever the days');
+  // (the page before the filters, still open somewhere, sends its 7 days with what waits: they were never for it)
+  assert.equal((await of({ per: 'today' })).length, 8);
+  assert.equal((await now(EMAILS.admin, { per: 'today' })).live.inProgress, 8);
+  // an order of these days is in « Sauvées »' count of the same days
+  for (const per of ['today', 'yesterday', '7']) {
+    const live0 = await of({ dated: true, per });
+    const entered = idsOf(await orders(EMAILS.admin, { dated: true, per, set: 'entered' }));
+    assert.ok(live0.filter((x: number) => x !== L.r2).every((x: number) => entered.includes(x)), `${per} (« À vérifier » has not entered yet)`);
+  }
+  await week();
+  for (const f of [{ dated: true, per: 'yesterday' }, { dated: true, per: '7', agent: people.samira }]) await check(EMAILS.admin, f, some);
+});
+
+test('an order with no agent yet is its chef’s: in his team, not in nobody’s', async () => {
+  const L = await live();
+  await db.query('UPDATE orders SET conf_manager_id = $2 WHERE id = $1', [L.n1, people.yacine]);
+  const r = await now(EMAILS.admin);
+  assert.deepEqual(r.lines.filter((l: any) => l.kind === 'none').map((l: any) => [l.key, l.team?.name, l.inProgress]), [['nty', 'Équipe Yacine', 1]]);
+  assert.equal((await now(EMAILS.admin, { by: 'team' })).lines.find((l: any) => l.key === 'ty').inProgress, 6);
+  assert.deepEqual((await now(EMAILS.admin, { team: 'ty' })).live, (await now(EMAILS.manager)).live, 'the team opened is its chef’s own page');
+  assert.equal((await orders(EMAILS.admin, { line: 'ty', set: 'all' })).total, 6);
+  await check(EMAILS.admin, {}, some);
+});
+
+test('team levels: each person in one team, a Manager’s team picked is everyone under him, and he sees his teams apart', async () => {
+  const amel = Number((await db.query('SELECT id FROM profiles WHERE email = $1', [EMAILS.manager2]))[0].id);
+  await live();
+  await put(ids[30], { agent: people.yacine, enteredH: 4, total: 50 });
+  // Amel leads Yacine (a chef) and Rania; Yacine leads Samira. The Manager's team comes first: Yacine is still in his own
+  await teams([{ id: 'm', name: 'Équipe Amel', managerId: amel, agentIds: [people.yacine, people.rania] }, { id: 'y', name: 'Équipe Yacine', managerId: people.yacine, agentIds: [people.samira] }]);
+  try {
+    const t = await now(EMAILS.admin, { by: 'team' });
+    assert.deepEqual(t.lines.map((l: any) => [l.key, l.inProgress]).sort(), [['none', 1], ['tm', 2], ['ty', 6]]);
+    const r = await now(EMAILS.admin);
+    assert.deepEqual(Object.fromEntries(r.lines.filter((l: any) => l.kind === 'agent').map((l: any) => [l.name, l.team.key])), { Samira: 'ty', Yacine: 'ty', Rania: 'tm' });
+    // picked: all his tree, as his own page
+    const his = await now(EMAILS.manager2);
+    assert.deepEqual((await now(EMAILS.admin, { team: 'tm' })).live, his.live);
+    assert.deepEqual([his.live.inProgress, his.teams.map((x: any) => x.key), his.team], [8, ['tm', 'ty'], null]);
+    assert.deepEqual((await now(EMAILS.manager2, { team: 'ty' })).live.inProgress, 6, 'he opens one of them');
+    // a chef with agents only: his team is all he has, none to pick — and never another's
+    const y = await now(EMAILS.manager, { team: 'tm' });
+    assert.deepEqual([y.teams, y.team, y.live.inProgress, y.lines.every((l: any) => l.team === null)], [[], null, 6, true]);
+    for (const f of [{}, { team: 'tm' }, { team: 'ty' }]) await check(EMAILS.admin, f, some);
+    await check(EMAILS.manager2, { team: 'ty' }, some);
+    // Samira goes to Amel: Yacine leads nobody any more, he is one of Amel's people like the others
+    await teams([{ id: 'y', name: 'Équipe Yacine', managerId: people.yacine, agentIds: [] }, { id: 'm', name: 'Équipe Amel', managerId: amel, agentIds: [people.yacine, people.rania, people.samira] }]);
+    assert.deepEqual((await now(EMAILS.admin, { by: 'team' })).lines.map((l: any) => [l.key, l.inProgress]).sort(), [['none', 1], ['tm', 8]]);
+  } finally {
+    await teams([{ id: 'y', name: 'Équipe Yacine', managerId: people.yacine, agentIds: [people.samira] }]);
+  }
+});
+
 test('every number opens the very orders it counts: each set, each line, each team, for the owner and for a manager', async () => {
   const L = await live();
   const W = await week();
@@ -261,11 +417,6 @@ test('every number opens the very orders it counts: each set, each line, each te
   for (const who of [EMAILS.admin, EMAILS.manager]) {
     const n0 = await now(who);
     const d0 = await days(who);
-    const count = (l: any, d: any): Record<(typeof EC_SETS)[number], number> => {
-      const z = l ?? { inProgress: 0, ages: [0, 0, 0, 0], old: 0, left: 0, called: 0, wait: 0 };
-      const x = d ?? { never: 0, entered: 0, saved: 0, lost: 0, pending: 0, at: [] };
-      return { all: z.inProgress, age0: z.ages[0], age1: z.ages[1], age2: z.ages[2], age3: z.ages[3], old: z.old, left: z.left, called: z.called, wait: z.wait, reached: x.at.reduce((s: number, v: number) => s + v, 0), never: x.never, entered: x.entered, saved: x.saved, lost: x.lost, pending: x.pending };
-    };
     const keys = ['all', ...new Set<string>([...n0.lines, ...d0.lines].map((l: any) => l.key))];
     for (const key of keys) {
       const want = key === 'all' ? count(n0.live, d0.sum) : count(line(n0, key), line(d0, key));

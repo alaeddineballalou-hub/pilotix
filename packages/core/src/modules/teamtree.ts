@@ -32,6 +32,14 @@ export const treeOf = (teams: readonly Team[], me: number): number[] => [Number(
 /** The teams with each one's people stretched down the tree: what a chef is responsible for (sees, is paid on). */
 export const deepTeams = (teams: readonly Team[]): Team[] => teams.map((t) => (t.managerId ? { ...t, agentIds: underOf(teams, Number(t.managerId)) } : t));
 
+/** The teams a chef can look at one by one: his own and those of the chefs under him. A chef with no other chef under him
+ *  has his own only: none to pick. */
+export function teamsUnder(teams: readonly Team[], me: number): Team[] {
+  const tree = new Set(treeOf(teams, me));
+  const mine = teams.filter((t) => t.managerId && tree.has(Number(t.managerId)));
+  return mine.length > 1 ? mine : [];
+}
+
 /** This person's boss (null: none). */
 export const bossOf = (teams: readonly Team[], id: number): number | null => teams.find((t) => t.managerId && t.agentIds.map(Number).includes(Number(id)))?.managerId ?? null;
 

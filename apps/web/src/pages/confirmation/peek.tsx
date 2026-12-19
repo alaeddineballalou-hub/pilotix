@@ -47,9 +47,17 @@ export function usePeek<T>() {
     setPeek(null);
     setOpen(of);
   };
+  /** A press that moves the page (a name of the table: back to the top): the numbers that stop under a mouse that stays
+   *  where it is open no bubble. */
+  const still = useRef<{ x: number; y: number } | null>(null);
+  const hush = (e: { clientX: number; clientY: number }) => {
+    still.current = { x: e.clientX, y: e.clientY };
+  };
   const on = (of: T) => ({
     onMouseEnter: hover
       ? (e: MouseEvent<HTMLElement>) => {
+          if (still.current?.x === e.clientX && still.current.y === e.clientY) return;
+          still.current = null;
           const el = e.currentTarget;
           later(() => setPeek({ of, el }), peek ? 80 : 280);
         }
@@ -62,7 +70,7 @@ export function usePeek<T>() {
     },
   });
   const hold = { onEnter: () => window.clearTimeout(timer.current), onLeave: () => later(() => setPeek(null), 220), onClose: () => setPeek(null) };
-  return { peek, open, on, hold, show, close: () => setOpen(null) };
+  return { peek, open, on, hold, show, hush, close: () => setOpen(null) };
 }
 
 /** The bubble itself: under the number, or over it when the screen has no room below; never off the screen's sides.

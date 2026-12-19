@@ -30,11 +30,14 @@ export interface EcRate {
   what: string;
   v: string;
 }
-/** What every request of the page carries: the team opened, the days picked; and how the page says them. */
+/** What every request of the page carries: its filters; and how the page says them. */
 export interface EcScope {
-  base: Pick<OrdersIn, 'team' | 'per' | 'from' | 'to'>;
-  /** « 7 jours »: the days of reached, saved… (what waits is « now ») */
+  /** (`shops`: the seller picked in an agency's « Tous les vendeurs », read before the request reaches a store) */
+  base: Omit<OrdersIn, 'line' | 'set' | 'offset' | 'limit' | 'by'> & { shops?: number[] };
+  /** « 7 jours »: the days of reached, saved… */
   days: string;
+  /** days were picked: what waits now is the orders that entered En cours then (else every one of them) */
+  dated: boolean;
   /** the limits between the 4 ages, in hours; the shop's hours (0: turned off, nothing is « over ») */
   ages: readonly number[];
   oldHours: number;
@@ -117,7 +120,7 @@ interface Said {
  *  the bubble and the window: the page puts it after its numbers. */
 export function useEcDrill(scope: EcScope) {
   const { t } = useTranslation();
-  const { peek, open, on, hold, show, close } = usePeek<Pressed>();
+  const { peek, open, on, hold, show, hush, close } = usePeek<Pressed>();
   // each line, and each rate's words, as the page says them now (it refreshes by itself): the bubble and the window read
   // them here
   const said = useRef<Said>({ lines: new Map(), rates: new Map() });
@@ -147,7 +150,7 @@ export function useEcDrill(scope: EcScope) {
     );
   };
   const layer = <Layer scope={scope} said={said} peek={peek} open={open} hold={hold} show={show} close={close} />;
-  return { num, layer, show: (line: EcLine, set: EcSet) => show({ line, set }) };
+  return { num, layer, hush, show: (line: EcLine, set: EcSet) => show({ line, set }) };
 }
 /** A component of its own, put after the numbers: it is drawn once they are, so a refresh never leaves it one step behind. */
 function Layer({ scope, said, peek, open, hold, show, close }: Pick<ReturnType<typeof usePeek<Pressed>>, 'peek' | 'open' | 'hold' | 'show' | 'close'> & { scope: EcScope; said: RefObject<Said> }) {
@@ -160,7 +163,7 @@ function Layer({ scope, said, peek, open, hold, show, close }: Pick<ReturnType<t
   );
 }
 
-const subOf = (t: TFunction, scope: EcScope, set: EcSet) => (DAYS.includes(set) ? scope.days : t('confirmation.ecs.now'));
+const subOf = (t: TFunction, scope: EcScope, set: EcSet) => (DAYS.includes(set) ? scope.days : scope.dated ? t('confirmation.ecs.nowOf', { v: scope.days }) : t('confirmation.ecs.now'));
 
 /** The bubble: what the rate is made of, or at which call the customers answered; the first 3 orders, each with why; then
  *  « Voir les N commandes ». */

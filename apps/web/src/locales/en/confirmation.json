@@ -251,6 +251,7 @@
     "byStatusChange": "by status change"
   },
   "per": {
+    "all": "All dates",
     "today": "Today",
     "yesterday": "Yesterday",
     "7": "7 days",
@@ -1155,6 +1156,7 @@
   },
   "ecs": {
     "now": "Now",
+    "nowOf": "Now · entered: {{v}}",
     "everyone": "All agents",
     "under": "Under {{v}}",
     "between": "{{a}} to {{b}}",
@@ -1170,6 +1172,7 @@
     "noneStuck": "No order waits for more than {{h}}\u00a0h",
     "inProgress": "in progress · {{v}}",
     "empty": "No order in progress now.",
+    "emptyF": "No order in progress with these filters.",
     "onlyLater_one": "The only order in progress waits for the date its client chose.",
     "onlyLater_other": "The {{count}} orders in progress wait for the date their client chose.",
     "called": "Called",
@@ -1193,8 +1196,14 @@
       "never": "Never called, here for {{v}}"
     },
     "sec": "Each agent · tap a number or a colour to see its orders",
+    "secTeam": "Each team · tap a name to open its numbers",
+    "secProduct": "Each product · tap a name to open its numbers",
     "secSeller": "Each seller · tap a name to open its numbers",
     "cWait": "How long they wait",
+    "basis": "Date entered",
+    "hDates": "What waits and « Saved »: the orders that entered In progress on these days, at their first call. « Reached » and « Calls »: the ones finished on these days.",
+    "sellerAll": "Seller: all",
+    "teamAll": "Team: all",
     "c": {
       "left": "To call",
       "reached": "Reached",

@@ -44,12 +44,14 @@ export function periodLabel(t: (k: string) => string, lang: string, kf: Kf) {
 }
 
 /** `custom`: a « Personnalisé » pill next to the button, which opens the calendar too (Confirmées › Statistiques, as the
- *  owner's sketch: « 30 derniers jours ▾ » then « Personnalisé »). */
-export function DateRange({ kf, onChange, custom }: { kf: Kf; onChange: (p: Pick<Kf, 'per' | 'from' | 'to'>) => void; custom?: boolean }) {
+ *  owner's sketch: « 30 derniers jours ▾ » then « Personnalisé »). `all`: « Toutes les dates » is the first choice (En
+ *  cours › Statistiques); `on`: it is the one picked, whatever `kf` says. */
+export function DateRange({ kf, onChange, custom, all }: { kf: Kf; onChange: (p: Pick<Kf, 'per' | 'from' | 'to'>) => void; custom?: boolean; all?: { on: boolean; pick: () => void } }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language || 'fr';
   const loc = locOf(lang);
   const today = algToday();
+  const every = !!all?.on;
   const cur: Range = kf.per === 'custom' ? { from: kf.from || today, to: kf.to || today } : presetRange(kf.per, today);
   const [open, setOpen] = useState(false);
   const [a, setA] = useState<string | null>(null);
@@ -59,10 +61,10 @@ export function DateRange({ kf, onChange, custom }: { kf: Kf; onChange: (p: Pick
   const btn = useRef<HTMLButtonElement>(null);
 
   const show = () => {
-    setA(cur.from);
-    setB(cur.to);
+    setA(every ? null : cur.from);
+    setB(every ? null : cur.to);
     setHover(null);
-    setMonth(cur.to.slice(0, 7));
+    setMonth((every ? today : cur.to).slice(0, 7));
     setOpen(true);
   };
   const close = () => {
@@ -102,19 +104,19 @@ export function DateRange({ kf, onChange, custom }: { kf: Kf; onChange: (p: Pick
   const lo = a && end ? (end < a ? end : a) : a;
   const hi = a && end ? (end < a ? a : end) : a;
   const heads = Array.from({ length: 7 }, (_, i) => fmt(loc, toS(toT('2024-01-01') + i * DAY), { weekday: 'short' }).replace('.', ''));
-  const presetOn = (p: string) => kf.per === p;
+  const presetOn = (p: string) => !every && kf.per === p;
 
   return (
     <div className="px-dr" onKeyDown={(e) => e.key === 'Escape' && open && (e.stopPropagation(), close())}>
       <button ref={btn} type="button" className={`px-dr-btn${open ? ' on' : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : show())}>
         <Icon name="calendar" />
-        <span>{periodLabel(t, lang, kf)}</span>
+        <span>{every ? t('confirmation.per.all') : periodLabel(t, lang, kf)}</span>
         <svg className="px-dr-ch" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="m6 9 6 6 6-6" />
         </svg>
       </button>
       {custom && (
-        <button type="button" className={`px-dr-custom${kf.per === 'custom' ? ' on' : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : show())}>
+        <button type="button" className={`px-dr-custom${presetOn('custom') ? ' on' : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : show())}>
           {t('confirmation.dr.custom')}
         </button>
       )}
@@ -123,6 +125,18 @@ export function DateRange({ kf, onChange, custom }: { kf: Kf; onChange: (p: Pick
           <div className="px-dr-veil" onClick={close} aria-hidden="true" />
           <div className="px-dr-pop" role="dialog" aria-label={t('confirmation.dr.title')}>
             <div className="px-dr-presets">
+              {all && (
+                <button
+                  type="button"
+                  className={every ? 'on' : ''}
+                  onClick={() => {
+                    all.pick();
+                    close();
+                  }}
+                >
+                  {t('confirmation.per.all')}
+                </button>
+              )}
               {PRESETS.map((p) => (
                 <button key={p} type="button" className={presetOn(p) ? 'on' : ''} onClick={() => quick(p)}>
                   {t(`confirmation.per.${p}`)}

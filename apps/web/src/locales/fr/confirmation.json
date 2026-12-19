@@ -251,6 +251,7 @@
     "byStatusChange": "selon le changement de statut"
   },
   "per": {
+    "all": "Toutes les dates",
     "today": "Aujourd’hui",
     "yesterday": "Hier",
     "7": "7 jours",
@@ -1155,6 +1156,7 @@
   },
   "ecs": {
     "now": "Maintenant",
+    "nowOf": "Maintenant · entrées : {{v}}",
     "everyone": "Tous les agents",
     "under": "Moins de {{v}}",
     "between": "{{a}} à {{b}}",
@@ -1170,6 +1172,7 @@
     "noneStuck": "Aucune commande n’attend depuis plus de {{h}}\u00a0h",
     "inProgress": "en cours · {{v}}",
     "empty": "Aucune commande en cours pour l’instant.",
+    "emptyF": "Aucune commande en cours avec ces filtres.",
     "onlyLater_one": "La seule commande en cours attend la date choisie par son client.",
     "onlyLater_other": "Les {{count}} commandes en cours attendent la date choisie par leur client.",
     "called": "Appelées",
@@ -1193,8 +1196,14 @@
       "never": "Jamais appelée, là depuis {{v}}"
     },
     "sec": "Chaque agent · touchez un chiffre ou une couleur pour voir ses commandes",
+    "secTeam": "Chaque équipe · touchez un nom pour ouvrir ses chiffres",
+    "secProduct": "Chaque produit · touchez un nom pour ouvrir ses chiffres",
     "secSeller": "Chaque vendeur · touchez un nom pour ouvrir ses chiffres",
     "cWait": "Depuis quand elles attendent",
+    "basis": "Date d’entrée",
+    "hDates": "Ce qui attend et « Sauvées » : les commandes entrées dans En cours ces jours-là, à leur premier appel. « Joints » et « Appels » : celles finies ces jours-là.",
+    "sellerAll": "Vendeur : tous",
+    "teamAll": "Équipe : toutes",
     "c": {
       "left": "À appeler",
       "reached": "Joints",

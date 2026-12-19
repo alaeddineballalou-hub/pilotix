@@ -3,6 +3,7 @@ import { z, ZodTypeAny } from 'zod';
 import './zodtexts';
 import type { Db } from './db';
 import type { Tenancy } from './platform/tenancy';
+import type { SettingsMap } from './settings';
 
 /** An error the app can show as-is (in French — the app translates known codes). */
 export class AppError extends Error {
@@ -77,6 +78,11 @@ export interface Ctx {
   /** Internal team scope for agency delivery statistics (seller profile IDs). */
   deliveryStatsTeams?: { id:string; name:string; agentIds:number[] }[];
   deliveryStatsRestricted?: boolean;
+  /**
+   * In a store, for an agency's chief or chef d'équipe: the agency's teams he may look at one by one, its people by their
+   * ids in the agency (agencywork.ts › storeCtx: En cours › Statistiques, « Par équipe »).
+   */
+  agencyTeams?: SettingsMap['teams'];
   /**
    * In a store, for someone with several boutiques: « Toutes les boutiques » ('all', each one answering, put together) or
    * one of their other boutiques, whose order is open on screen (its work runs there, as their account there):

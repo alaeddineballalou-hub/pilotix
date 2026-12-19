@@ -375,16 +375,30 @@ const addLists = (xs: unknown[]): number[] => {
 /** What waits in En cours, and what became of its orders (confirmation.ts › EcSum, EdSum), added up. */
 const addEc = (xs: any[]) => ({ ...addUp(xs, EC_SUM), ages: addLists(xs.map((x) => x?.ages)), ageValue: addLists(xs.map((x) => x?.ageValue)) });
 const addEd = (xs: any[]) => ({ ...addUp(xs, ED_SUM), at: addLists(xs.map((x) => x?.at)) });
-/** The table's lines over every seller: the same person (his id in the agency) is one line. */
+/** The table's lines over every seller: the same person (his id in the agency) and the same team are one line; a product
+ *  is one store's, a line of its own, with its seller's name (`of`) when there are several. */
 function addEcLines(parts: Part[], add: (xs: any[]) => any): any[] {
   const m = new Map<string, any[]>();
   for (const p of parts)
-    for (const l of p.out?.lines ?? []) {
+    for (const x of p.out?.lines ?? []) {
+      const l = x.kind === 'product' ? { ...x, key: `s${p.seller.id}${x.key}`, ...(parts.length > 1 ? { of: p.seller.name } : {}) } : x;
       if (!m.has(l.key)) m.set(l.key, []);
       m.get(l.key)!.push(l);
     }
-  return [...m.values()].map((xs) => ({ key: xs[0].key, kind: xs[0].kind, ...(xs[0].id === undefined ? {} : { id: xs[0].id }), name: xs[0].name, team: xs[0].team ?? null, ...add(xs) }));
+  return [...m.values()].map(([x, ...more]) => ({ key: x.key, kind: x.kind, ...(x.id === undefined ? {} : { id: x.id }), name: x.name, ...(x.of ? { of: x.of } : {}), team: x.team ?? null, ...add([x, ...more]) }));
 }
+
+/** What its filters offer over every seller: an agent once, each product with its seller (two stores' ids are not the same). */
+const ecChoices = (parts: Part[]) => {
+  const agents = new Map<number, string>();
+  for (const p of parts) for (const a of p.out?.agents ?? []) if (!agents.has(a.id)) agents.set(a.id, a.name);
+  return {
+    agents: [...agents].map(([id, name]) => ({ id, name })).sort((a, b) => String(a.name).localeCompare(String(b.name))),
+    products: parts.flatMap((p) => (p.out?.products ?? []).map((x: any) => ({ ...x, seller: { id: p.seller.id, name: p.seller.name } }))),
+  };
+};
+/** The agency's teams, the same in every seller's store. */
+const ecTeams = (outs: any[]) => [...new Map<string, any>(outs.flatMap((o) => o.teams ?? []).map((t: any) => [t.key, t])).values()];
 
 /** En cours › Statistiques, what waits now: the orders add up, each agent once, each seller side by side. */
 export const EC_FAN: Fan = {
@@ -398,9 +412,12 @@ export const EC_FAN: Fan = {
       ages: hours?.ages ?? [],
       oldHours: hours?.oldHours ?? 0,
       first: first.slice(0, EC_FIRST),
+      by: outs[0]?.by ?? 'people',
       lines: addEcLines(parts, addEc),
+      teams: ecTeams(outs),
+      ...ecChoices(parts),
       director: false,
-      team: null,
+      team: outs.find((o) => o.team)?.team ?? null,
       agency: outs.some((o) => o.agency),
       sellers: parts.map((p) => ({ ...sellerLine(p), team: null, ...addEc([p.out?.live]) })),
     };
@@ -413,7 +430,9 @@ export const ED_FAN: Fan = {
     const outs = parts.map((p) => p.out).filter(Boolean);
     return {
       sum: addEd(outs.map((o) => o.sum)),
+      by: outs[0]?.by ?? 'people',
       lines: addEcLines(parts, addEd),
+      ...ecChoices(parts),
       sellers: parts.map((p) => ({ ...sellerLine(p), team: null, ...addEd([p.out?.sum]) })),
     };
   },

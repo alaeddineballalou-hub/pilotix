@@ -22,6 +22,7 @@ import { checkRules } from './pilotchecks';
 import { blackNumbers, shareBlacklist } from './sharedblacklist';
 import { withNewWilayas } from '../newwilayas';
 import { agencyNames, confirmationAgencies, sideNameOf } from './agencies';
+import { bossOf, teamsUnder, underOf } from './teamtree';
 
 // ---------------------------------------------------------------- sub-pages
 export const CONF_SUBS = {
@@ -897,6 +898,11 @@ async function nouvellesStats(ctx: Ctx, i: { team?: string; per?: z.infer<typeof
 // number, the average under it), and what En cours saved (his « taux de conversion », 18 Dec 2026). It takes the place of
 // the cards of 27 Nov (calls, on time, « how today's closed orders ended ») and of the « Taux de conversion » block.
 // Every number opens its orders (enCoursOrders): both read the same loaders, so a number and its list never differ.
+//
+// Its filters (the owner, 19 Dec 2026: « ADD FILTER PER DATE IN STATISTIC IN ENCOUR AND ADD PER PRODUCT PER TEAM PER AGENT
+// PER SELER »): the dates, a team, an agent, a product — and, in an agency's « Tous les vendeurs », a seller (the request's
+// own `shops`: agencywork.ts › sellerCall). Every number of the page and its orders follow them; the table is per agent,
+// per team, per product or per seller.
 
 /** How an order leaves En cours: confirmed (also « sans stock »), cancelled, a fake, a wrong number. */
 const EC_CLOSED = ['confirmed', 'no_stock', 'cancelled', 'fake', 'wrong_number'];
@@ -906,58 +912,174 @@ const neverReached = (to: string, note: string | null) =>
 
 /** Who holds an order: its agent, its agency. */
 type Held = { agentId: number | null; agencyId: number | null };
+/** … the chef whose box it waits in (« Assigner un manager »: no agent yet), and its products (read only when needed). */
+type EcHeld = Held & { managerId: number | null; prods: { id: number; name: string }[] };
 /** A line of the table (the owner, 4 Dec 2026: « by agency or by team member »): an agent (an agency's chief: his id in
  *  the agency), an agency (its agents private), a seller of an agency — and the orders nobody has, so the lines always
- *  add up to the cards. */
+ *  add up to the cards. Per team: a team, the agents of no team. Per product: an order is on each of its products' lines. */
 export interface EcWho {
   key: string;
-  kind: 'agent' | 'agency' | 'none' | 'seller';
-  /** an agent's id, a seller's store id */
+  kind: 'agent' | 'agency' | 'none' | 'seller' | 'team' | 'noteam' | 'product';
+  /** an agent's id, a product's, a seller's store id */
   id?: number;
   name: string;
-  /** the store's owner and administrators: the team this agent is in (the table groups them, team by team) */
+  /** a product, when several sellers are together: its seller's name (fanout.ts) */
+  of?: string;
+  /** the store's owner and administrators, an agency's chief: the team this agent is in (the table groups them, team by team) */
   team: { key: string; name: string } | null;
 }
 
+/** What the page's filters keep. One input for its three requests: a number and its list never differ. */
+const EcInput = z.object({
+  /** a team (t3: its people, and everyone under its chef) — the store's owner: or a confirmation agency (a2) */
+  team: z.string().max(40).optional(),
+  /** an agent: his id in the store (an agency's chief: in the agency, the same in every seller's store) */
+  agent: id.optional(),
+  /** the orders with this product… */
+  product: id.optional(),
+  /** … and the seller's store it is in (« Tous les vendeurs »: a product is one store's, the others have none of it) */
+  shop: id.optional(),
+  /** the table's lines (per seller: fanout.ts gives them next to these) */
+  by: z.enum(['people', 'team', 'product']).default('people'),
+  /** the days: what became of the orders over them (the last 7 by default)… */
+  per: KfInput.shape.per.unwrap().default('7'),
+  from: DATE.optional(),
+  to: DATE.optional(),
+  /** … and what waits too: only the orders that entered En cours then (false: all of them, whatever their day) */
+  dated: z.boolean().default(false),
+});
+type EcInput = z.infer<typeof EcInput>;
+
+/** A team as this page reads it: its own people (who leads others is in his own team, never in his chef's: each person is
+ *  in one team, so the lines add up), and everyone under its chef, down the tree. */
+interface EcTeam {
+  key: string;
+  name: string;
+  own: Set<number>;
+  all: Set<number>;
+}
 /**
- * Whose orders, for who looks: a manager his agents, an agency's chief or chef d'équipe his agency's, the store's owner
- * and administrators every agent of the store, team by team, and each agency; `team`: one of those teams opened (what
- * its manager sees). An order is on one line only (an agent in two teams: the first of them).
+ * The teams to look at one by one, their people by the ids the teams know them by: the store's owner and administrators,
+ * every team of the store; an agency's chief, every team of the agency (ctx.agencyTeams); a chef d'équipe with other
+ * chefs under him (team levels, 8 Dec 2026), his own and theirs. A chef with agents only has one team: none to pick.
  */
-async function ecView(ctx: Ctx, team: string | undefined) {
+async function ecTeams(ctx: Ctx): Promise<EcTeam[]> {
+  const own = agencyOf(ctx) === null;
+  const all = own ? await getSetting(ctx.db, 'teams') : (ctx.agencyTeams ?? []);
+  const mine = own && !isShopOwner(ctx.session) ? teamsUnder(all, Number(ctx.session.profile.id)) : all;
+  // (a team left with nobody in it: its chef is one of his own chef's people again)
+  const leads = new Set(all.flatMap((t) => (t.managerId && t.agentIds.length ? [Number(t.managerId)] : [])));
+  return mine.map((t) => {
+    const chef = t.managerId ? [Number(t.managerId)] : [];
+    const under = t.agentIds.map(Number);
+    return {
+      key: `t${t.id}`,
+      name: t.name,
+      own: new Set([...chef.filter((c) => leads.has(c) || bossOf(all, c) === null), ...under.filter((a) => !leads.has(a))]),
+      all: new Set([...chef, ...under, ...chef.flatMap((c) => underOf(all, c))]),
+    };
+  });
+}
+
+/**
+ * Whose orders, for who looks and with the filters picked: a manager his agents, an agency's chief or chef d'équipe his
+ * agency's, the store's owner and administrators every agent of the store, team by team, and each agency. An order is on
+ * one line per agent and per team: its agent's — no agent yet, the chef's whose box it waits in.
+ */
+async function ecView(ctx: Ctx, i: EcInput) {
   const own = agencyOf(ctx);
   const director = isShopOwner(ctx.session) && own === null;
-  const T = director ? await getSetting(ctx.db, 'teams') : [];
-  const { opened, membersOf, inView } = teamView(T, director ? team : undefined);
-  const dir = director && !opened;
-  const teamOf = new Map<number, { key: string; name: string }>();
-  if (dir) for (const t of T) for (const id of membersOf(t)) if (!teamOf.has(id)) teamOf.set(id, { key: `t${t.id}`, name: t.name });
   const A = new Map((own === null ? await agencyNames(ctx) : []).map((a) => [a.id, a.name]));
   const AP = await agencyPeople(ctx);
   const who = await names(ctx.db);
-  /** the line an order is on */
-  const lineOf = (o: Held): EcWho => {
-    // an agency's agents are nobody else's to see: on the store's side, its orders are one line
-    if (own === null && o.agencyId !== null) return { key: `a${o.agencyId}`, kind: 'agency', name: A.get(o.agencyId) ?? '—', team: null };
-    if (o.agentId === null || (AP && !AP.has(o.agentId))) return { key: 'none', kind: 'none', name: '', team: null };
-    const id = AP ? AP.get(o.agentId)! : o.agentId;
-    return { key: `u${id}`, kind: 'agent', id, name: who.get(o.agentId) ?? '—', team: teamOf.get(o.agentId) ?? null };
+  const T = await ecTeams(ctx);
+  const opened = T.find((t) => t.key === i.team) ?? null;
+  const agency = director ? ([...A.keys()].find((a) => `a${a}` === i.team) ?? null) : null;
+  /** a person by the id the teams know him by: an agency's people by their id in the agency */
+  const pid = (p: number | null) => (p === null ? null : AP ? (AP.get(p) ?? null) : p);
+  // an agency's agents are nobody else's to see: on the store's side, its orders are one line (and in none of its teams)
+  const theirs = (o: Held) => own === null && o.agencyId !== null;
+  /** who answers for an order in the teams */
+  const holder = (o: EcHeld) => (theirs(o) ? null : pid(o.agentId ?? o.managerId));
+  const teamOf = (o: EcHeld) => {
+    const p = holder(o);
+    return p === null ? null : (T.find((t) => t.own.has(p)) ?? null);
   };
-  /** is an order behind this line of the table: `all`, one line (u12, a2, none), or a whole team (t3) */
-  const onLine = (key: string) => (o: Held) => key === 'all' || lineOf(o).key === key || (key[0] === 't' && lineOf(o).team?.key === key);
-  return { dir, opened, inView, lineOf, onLine, agency: AP !== null, who };
+  const agencyLine = (o: Held): EcWho => ({ key: `a${o.agencyId}`, kind: 'agency', name: A.get(o.agencyId!) ?? '—', team: null });
+  /** the line an order is on, per agent */
+  const personLine = (o: EcHeld): EcWho => {
+    if (theirs(o)) return agencyLine(o);
+    const t = teamOf(o);
+    const team = t && { key: t.key, name: t.name };
+    const p = pid(o.agentId);
+    if (p === null) return { key: team ? `n${team.key}` : 'none', kind: 'none', name: '', team };
+    return { key: `u${p}`, kind: 'agent', id: p, name: who.get(o.agentId!) ?? '—', team };
+  };
+  /** … and per team */
+  const teamLine = (o: EcHeld): EcWho => {
+    if (theirs(o)) return agencyLine(o);
+    const t = teamOf(o);
+    if (t) return { key: t.key, kind: 'team', name: t.name, team: null };
+    return pid(o.agentId) === null ? { key: 'none', kind: 'none', name: '', team: null } : { key: 'noteam', kind: 'noteam', name: '', team: null };
+  };
+  const linesOf = (o: EcHeld): EcWho[] =>
+    i.by === 'product'
+      ? o.prods.filter((p) => !i.product || p.id === i.product).map((p) => ({ key: `p${p.id}`, kind: 'product', id: p.id, name: p.name, team: null }))
+      : [i.by === 'team' ? teamLine(o) : personLine(o)];
+  return {
+    opened: opened ? { key: opened.key, name: opened.name } : agency !== null ? { key: `a${agency}`, name: A.get(agency)! } : null,
+    director: director && !opened && agency === null,
+    agency: AP !== null,
+    who,
+    /** the team picked */
+    inView: (o: EcHeld) => {
+      if (agency !== null) return o.agencyId === agency;
+      const p = opened && holder(o);
+      return !opened || (p !== null && opened.all.has(p));
+    },
+    /** the agent and the product picked */
+    keep: (o: EcHeld) => {
+      const p = i.agent ? personLine(o) : null;
+      return (!p || (p.kind === 'agent' && p.id === i.agent)) && (!i.product || ((!i.shop || i.shop === ctx.shop?.id) && o.prods.some((x) => x.id === i.product)));
+    },
+    linesOf,
+    /** is an order behind this line of the table: `all`, one line (u12, a2, p40, none), or a whole team (t3) */
+    onLine: (key: string) => (o: EcHeld) => key === 'all' || personLine(o).key === key || teamLine(o).key === key || o.prods.some((p) => `p${p.id}` === key),
+    /** what the filters offer: the teams, then the agents and the products of these orders (before the two are picked) */
+    teams: [...T.map((t) => ({ key: t.key, name: t.name, kind: 'team' as const })), ...(director ? [...A].map(([a, name]) => ({ key: `a${a}`, name, kind: 'agency' as const })) : [])],
+    choices: (orders: EcHeld[]) => {
+      const sorted = <X extends { id: number; name: string }>(xs: X[]) => [...new Map(xs.map((x) => [x.id, x])).values()].sort((a, b) => a.name.localeCompare(b.name));
+      return {
+        agents: sorted(orders.flatMap((o) => { const p = personLine(o); return p.kind === 'agent' ? [{ id: p.id!, name: p.name }] : []; })),
+        /** (`seller`: whose product it is, in « Tous les vendeurs »: fanout.ts) */
+        products: sorted(orders.flatMap((o) => o.prods)) as { id: number; name: string; seller?: { id: number; name: string } }[],
+      };
+    },
+  };
 }
 type EcView = Awaited<ReturnType<typeof ecView>>;
 /** The lines of the table: these orders, line by line. */
-function ecLines<O extends Held>(v: EcView, orders: O[]): { who: EcWho; orders: O[] }[] {
+function ecLines<O extends EcHeld>(v: EcView, orders: O[]): { who: EcWho; orders: O[] }[] {
   const m = new Map<string, { who: EcWho; orders: O[] }>();
-  for (const o of orders) {
-    const w = v.lineOf(o);
-    const l = m.get(w.key);
-    if (l) l.orders.push(o);
-    else m.set(w.key, { who: w, orders: [o] });
-  }
+  for (const o of orders)
+    for (const w of v.linesOf(o)) {
+      const l = m.get(w.key);
+      if (l) l.orders.push(o);
+      else m.set(w.key, { who: w, orders: [o] });
+    }
   return [...m.values()];
+}
+/** The products of these orders. */
+async function ecProducts(db: Db, ids: number[]): Promise<Map<number, EcHeld['prods']>> {
+  const out = new Map<number, EcHeld['prods']>();
+  for (let k = 0; k < ids.length; k += 1000)
+    for (const r of await db.query(`SELECT DISTINCT i.order_id, p.id, p.name FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = ANY($1) ORDER BY i.order_id, p.id`, [ids.slice(k, k + 1000)])) {
+      const o = num(r.order_id);
+      const p = { id: num(r.id), name: String(r.name) };
+      if (out.has(o)) out.get(o)!.push(p);
+      else out.set(o, [p]);
+    }
+  return out;
 }
 
 /** What waits in En cours now: the cards, and each line of the table. */
@@ -977,17 +1099,19 @@ export interface EcSum {
   called: number;
   left: number;
 }
-/** The orders of the En cours tab, as the statistics read them. */
-async function ecLive(ctx: Ctx, v: EcView) {
+/** The orders of the En cours tab, as the statistics read them: the ones the filters keep, and what the filters offer. */
+async function ecLive(ctx: Ctx, i: EcInput, v: EcView) {
   const now = ctx.now();
   const after = oldAfterMs(await getSetting(ctx.db, 'calls'));
   const hours = ageHours(after);
   const inTab = await ctx.db.query(
-    `SELECT id, ref, agent_id, conf_agency_id, total, conf_status, attempts, next_call_at, last_call_at, created_at FROM sales o WHERE conf_status = ANY($1)${statsSql(ctx, 'o')}`,
+    `SELECT id, ref, agent_id, conf_agency_id, conf_manager_id, total, conf_status, attempts, next_call_at, last_call_at, created_at FROM sales o WHERE conf_status = ANY($1)${statsSql(ctx, 'o')}`,
     [EN_COURS],
   );
-  const since = await enCoursSince(ctx.db, inTab.map((r: any) => num(r.id)));
-  const rows = inTab
+  const ids = inTab.map((r: any) => num(r.id));
+  const since = await enCoursSince(ctx.db, ids);
+  const prods = await ecProducts(ctx.db, ids);
+  const all = inTab
     .map((r: any) => {
       const id = num(r.id);
       const createdAt = iso(r.created_at);
@@ -999,6 +1123,8 @@ async function ecLive(ctx: Ctx, v: EcView) {
         ref: String(r.ref ?? ''),
         agentId: numOrNull(r.agent_id),
         agencyId: numOrNull(r.conf_agency_id),
+        managerId: numOrNull(r.conf_manager_id),
+        prods: prods.get(id) ?? [],
         total: num(r.total),
         status: String(r.conf_status),
         attempts: num(r.attempts),
@@ -1011,7 +1137,10 @@ async function ecLive(ctx: Ctx, v: EcView) {
         ...callWhy(t),
       };
     })
-    .filter((o) => v.inView(o.agentId, o.agencyId));
+    .filter(v.inView);
+  // the days picked: the orders that entered En cours then, as « Sauvées » counts them
+  const R = i.dated ? kfRange(now, i) : null;
+  const rows = all.filter((o) => v.keep(o) && (!R || (o.since >= R.a && o.since < R.b)));
   const sumOf = (L: typeof rows): EcSum => {
     const worth = (xs: typeof rows) => xs.reduce((s, o) => s + o.total, 0);
     const byAge = [0, 1, 2, 3].map((a) => L.filter((o) => o.age === a));
@@ -1020,12 +1149,12 @@ async function ecLive(ctx: Ctx, v: EcView) {
     const left = L.filter((o) => o.left).length;
     return { inProgress: L.length, wait, ages: byAge.map((x) => x.length), ageValue: byAge.map(worth), old: old.length, oldValue: worth(old), called: L.length - wait - left, left };
   };
-  return { rows, sumOf, hours, oldHours: after / HOUR };
+  return { rows, sumOf, hours, oldHours: after / HOUR, choices: v.choices(all) };
 }
 /** En cours › Statistiques, what waits now: how long, called today or not, and which to call first. */
-async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
-  const v = await ecView(ctx, i.team);
-  const { rows, sumOf, hours, oldHours } = await ecLive(ctx, v);
+async function enCoursStats(ctx: Ctx, i: EcInput) {
+  const v = await ecView(ctx, i);
+  const { rows, sumOf, hours, oldHours, choices } = await ecLive(ctx, i, v);
   const storeSide = agencyOf(ctx) === null;
   return {
     live: sumOf(rows),
@@ -1047,9 +1176,15 @@ async function enCoursStats(ctx: Ctx, i: { team?: string } = {}) {
         agentName: o.agentId === null || (storeSide && o.agencyId !== null) ? null : (v.who.get(o.agentId) ?? null),
         confAgencyId: o.agencyId,
       })),
+    /** what the lines are, and the lines */
+    by: i.by,
     lines: ecLines(v, rows).map((l): EcWho & EcSum => ({ ...l.who, ...sumOf(l.orders) })),
-    director: v.dir,
-    team: v.opened ? { key: `t${v.opened.id}`, name: v.opened.name } : null,
+    /** the filters' choices: the teams (and, for the store's owner, the agencies), the agents, the products */
+    teams: v.teams,
+    ...choices,
+    director: v.director,
+    /** the team or the agency picked */
+    team: v.opened,
     /** an agency's chief or chef d'équipe (his agency's numbers) */
     agency: v.agency,
     /** « Tous les vendeurs » of an agency: each seller side by side (fanout.ts; one store: none) */
@@ -1075,16 +1210,16 @@ export interface EdSum {
 }
 /** How an order that was in En cours stands now. */
 const nowIs = (status: string): 'saved' | 'lost' | 'pending' => (CONFIRMED_LIKE.includes(status) ? 'saved' : CANCELLED_LIKE.includes(status) ? 'lost' : 'pending');
-const EdInput = z.object({ team: z.string().max(40).optional(), per: KfInput.shape.per.unwrap().default('7'), from: DATE.optional(), to: DATE.optional() });
 
 /**
  * The orders of those days (the last 7 by default), the lists' own scope, by the order's agent of today:
  * - « entered »: each order that entered En cours then, and what became of it. A « taux » counts every one of them, the
  *   ones still waiting too (his rule, 27 Nov 2026): the last days' rate can still go up.
  * - « ended »: each order finished in En cours then (called once at least before), reached or never, and at which call.
- * A duplicate counts for nobody, an abandoned cart only once confirmed (carts.ts).
+ * A duplicate counts for nobody, an abandoned cart only once confirmed (carts.ts). `prods`: the caller needs their
+ * products (else read only for a filter).
  */
-async function ecDays(ctx: Ctx, i: z.infer<typeof EdInput>, v: EcView) {
+async function ecDays(ctx: Ctx, i: EcInput, v: EcView, prods: boolean) {
   const now = ctx.now();
   const R = kfRange(now, i);
   const W = { a: R.a, b: Math.min(R.b, now + 1) };
@@ -1092,14 +1227,16 @@ async function ecDays(ctx: Ctx, i: z.infer<typeof EdInput>, v: EcView) {
     id: num(r.id),
     agentId: numOrNull(r.agent_id),
     agencyId: numOrNull(r.conf_agency_id),
+    managerId: numOrNull(r.conf_manager_id),
+    prods: [] as EcHeld['prods'],
     came: (r.came ?? null) as string | null,
     total: num(r.total),
     status: String(r.conf_status),
     follow: (r.follow_status ?? null) as string | null,
     attempts: num(r.attempts),
   });
-  const COLS = 'o.id, o.agent_id, o.conf_agency_id, o.came, o.total, o.conf_status, o.follow_status, o.attempts';
-  const entered = (
+  const COLS = 'o.id, o.agent_id, o.conf_agency_id, o.conf_manager_id, o.came, o.total, o.conf_status, o.follow_status, o.attempts';
+  const inDays = (
     W.b <= W.a
       ? []
       : await ctx.db.query(
@@ -1110,9 +1247,9 @@ async function ecDays(ctx: Ctx, i: z.infer<typeof EdInput>, v: EcView) {
         )
   )
     .map((r: any) => ({ ...row(r), at: iso(r.at), how: nowIs(r.conf_status) }))
-    .filter((o) => o.status !== 'duplicate' && !cartLeftOut(o.came, o.status) && v.inView(o.agentId, o.agencyId));
+    .filter((o) => o.status !== 'duplicate' && !cartLeftOut(o.came, o.status) && v.inView(o));
   // finished in En cours in those days: their last closing then, and every call made until it
-  const closed = (
+  const over = (
     W.b <= W.a
       ? []
       : await ctx.db.query(
@@ -1123,7 +1260,14 @@ async function ecDays(ctx: Ctx, i: z.infer<typeof EdInput>, v: EcView) {
         )
   )
     .map((r: any) => ({ ...row(r), at: iso(r.at), to: String(r.to_value), note: (r.note ?? null) as string | null }))
-    .filter((o) => o.status !== 'duplicate' && !cartLeftOut(o.came, o.to) && v.inView(o.agentId, o.agencyId));
+    .filter((o) => o.status !== 'duplicate' && !cartLeftOut(o.came, o.to) && v.inView(o));
+  if (prods || i.product) {
+    const P = await ecProducts(ctx.db, [...new Set([...inDays, ...over].map((o) => o.id))]);
+    for (const o of [...inDays, ...over]) o.prods = P.get(o.id) ?? [];
+  }
+  const choices = v.choices([...inDays, ...over]);
+  const entered = inDays.filter(v.keep);
+  const closed = over.filter(v.keep);
   const calls = new Map<number, number[]>();
   for (let k = 0; k < closed.length; k += 1000)
     // a call: a person's change of the confirmation (not a reset to « Nouvelle », not a duplicate mark), or « Occupé »
@@ -1156,19 +1300,22 @@ async function ecDays(ctx: Ctx, i: z.infer<typeof EdInput>, v: EcView) {
       at: Array.from(at, (n) => n ?? 0),
     };
   };
-  return { entered, ended, sumOf };
+  return { entered, ended, sumOf, choices };
 }
 
 /** En cours › Statistiques, over the days picked: « Joints », « Appels pour joindre » and « Sauvées ». */
-async function enCoursDays(ctx: Ctx, i: z.infer<typeof EdInput>) {
-  const v = await ecView(ctx, i.team);
-  const { entered, ended, sumOf } = await ecDays(ctx, i, v);
+async function enCoursDays(ctx: Ctx, i: EcInput) {
+  const v = await ecView(ctx, i);
+  const { entered, ended, sumOf, choices } = await ecDays(ctx, i, v, true);
   return {
     sum: sumOf(entered, ended),
+    by: i.by,
     lines: ecLines(v, [...entered.map((e) => ({ ...e, e, x: null })), ...ended.map((x) => ({ ...x, e: null, x }))]).map((l): EcWho & EdSum => ({
       ...l.who,
       ...sumOf(l.orders.flatMap((o) => o.e ?? []), l.orders.flatMap((o) => o.x ?? [])),
     })),
+    /** the agents and the products of those days, for the filters */
+    ...choices,
     /** « Tous les vendeurs » of an agency: each seller side by side (fanout.ts; one store: none) */
     sellers: null as (EcWho & EdSum)[] | null,
   };
@@ -1179,8 +1326,8 @@ export const EC_SETS = ['all', 'age0', 'age1', 'age2', 'age3', 'old', 'left', 'c
 export type EcSet = (typeof EC_SETS)[number];
 /** the ones counted over the days picked */
 const EC_DAY_SETS: readonly EcSet[] = ['reached', 'never', 'entered', 'saved', 'lost', 'pending'];
-export const EcOrdersInput = EdInput.extend({
-  /** a line of the table, by its key (u12 an agent, t3 a whole team, a2 an agency, none), or every line (all) */
+export const EcOrdersInput = EcInput.extend({
+  /** a line of the table, by its key (u12 an agent, t3 a whole team, a2 an agency, p40 a product, none), or every line (all) */
   line: z.string().max(40).default('all'),
   /** the number pressed */
   set: z.enum(EC_SETS),
@@ -1194,15 +1341,15 @@ export const EcOrdersInput = EdInput.extend({
  * order for « à appeler », else the oldest first); over some days: the latest first.
  */
 async function enCoursOrders(ctx: Ctx, i: z.infer<typeof EcOrdersInput>) {
-  const v = await ecView(ctx, i.team);
+  const v = await ecView(ctx, i);
   const here = v.onLine(i.line);
   const cut = <O>(xs: O[]) => xs.slice(i.offset, i.offset + i.limit);
   const none = { since: null as string | null, lastCallAt: null as string | null, why: null as CallWhy | null, call: null as number | null };
   if (EC_DAY_SETS.includes(i.set)) {
-    const { entered, ended } = await ecDays(ctx, i, v);
+    const { entered, ended } = await ecDays(ctx, i, v, i.line[0] === 'p');
     // reached or never: as it ended then, and at which call; the others: what became of the orders that entered
     const closing = i.set === 'reached' || i.set === 'never';
-    const of: (CardBase & { call: number | null })[] = closing ? ended.filter((o) => o.never === (i.set === 'never')) : entered.filter((o) => i.set === 'entered' || o.how === i.set).map((o) => ({ ...o, call: null }));
+    const of: (CardBase & EcHeld & { call: number | null })[] = closing ? ended.filter((o) => o.never === (i.set === 'never')) : entered.filter((o) => i.set === 'entered' || o.how === i.set).map((o) => ({ ...o, call: null }));
     const mine = of.filter(here);
     // saved or lost: the day it was (one still waiting: the day it entered), and why it was lost — its last change
     const last = new Map<number, { at: string; note: string | null }>();
@@ -1215,7 +1362,7 @@ async function enCoursOrders(ctx: Ctx, i: z.infer<typeof EcOrdersInput>) {
     const cards = await orderCards(ctx, page.map((o) => ({ ...o, kind: nowIs(o.status), lost: nowIs(o.status) === 'lost' ? lostOf(o.status, last.get(o.id)?.note ?? null, o.came) : null })), v.who);
     return { total: xs.length, rows: cards.map((c, k) => ({ ...c, ...none, call: page[k].call })) };
   }
-  const { rows } = await ecLive(ctx, v);
+  const { rows } = await ecLive(ctx, i, v);
   const age = /^age(\d)$/.exec(i.set);
   const inSet = (o: (typeof rows)[number]) =>
     age ? o.age === Number(age[1]) : i.set === 'old' ? o.old : i.set === 'left' ? o.left : i.set === 'called' ? !o.left && !o.wait : i.set === 'wait' ? o.wait : true;
@@ -2387,12 +2534,12 @@ export const confirmationProcs = {
   'confirmation.period': proc([...SHOP_MANAGERS], KfInput, (ctx, i) => periodNew(ctx, i)),
   'confirmation.delivery': proc([...SHOP_MANAGERS], KfInput.extend({ on: z.enum(['created', 'confirmed']).default('created') }), (ctx, i) => deliveryPerf(ctx, i)),
   /** En cours › Statistiques, right now: how long the orders wait, called today or not, which to call first. */
-  'confirmation.enCours': proc([...CONF_MANAGERS], z.object({ team: z.string().max(40).optional() }), async (ctx, i) => {
+  'confirmation.enCours': proc([...CONF_MANAGERS], EcInput, async (ctx, i) => {
     needStats(ctx);
     return enCoursStats(ctx, i);
   }),
   /** En cours › Statistiques over the days picked: the clients reached, at which call, and what was saved. */
-  'confirmation.enCoursDays': proc([...CONF_MANAGERS], EdInput, async (ctx, i) => {
+  'confirmation.enCoursDays': proc([...CONF_MANAGERS], EcInput, async (ctx, i) => {
     needStats(ctx);
     return enCoursDays(ctx, i);
   }),

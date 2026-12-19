@@ -147,6 +147,45 @@ test('an agency’s chief and chefs d’équipe: Nouvelles, En cours and Confirm
     assert.equal(view.lines.reduce((n: number, l: any) => n + l.inProgress, 0), 1);
   }
 
+  // ---- En cours, the filters (19 Dec 2026: « PER PRODUCT PER TEAM PER AGENT PER SELER »): the agency's own teams, its
+  // agents by their id in the agency, a product with its seller, one seller — and what each number opens follows them
+  const ecNow = (c: Ctx, i: object = {}) => call('confirmation.enCours', c, i) as any;
+  const ecIds = async (c: Ctx, i: object = {}) => ((await call('confirmation.enCoursOrders', c, { set: 'all', ...i })) as any).rows.map((r: any) => r.id);
+  const hakimTeam = { key: `tm${hakimAg}`, name: 'Équipe Hakim' };
+  for (const c of [every(chief), inOran(chief)]) {
+    const v = await ecNow(c);
+    assert.deepEqual(v.teams, [{ ...hakimTeam, kind: 'team' }], 'the chief picks one of his teams');
+    assert.deepEqual(v.lines.find((l: any) => l.id === raniaAg.id)?.team, hakimTeam);
+    assert.deepEqual((await ecNow(c, { by: 'team' })).lines.map((l: any) => [l.key, l.inProgress]), [[hakimTeam.key, 1]]);
+    const one = await ecNow(c, { team: hakimTeam.key });
+    assert.deepEqual([one.team, one.live.inProgress], [hakimTeam, 1]);
+    assert.deepEqual(await ecIds(c, { line: hakimTeam.key }), [o2.id]);
+    assert.deepEqual([await ecIds(c, { agent: raniaAg.id }), await ecIds(c, { agent: noraAg.id })], [[o2.id], []]);
+    assert.deepEqual((await ecNow(c)).agents, [{ id: raniaAg.id, name: 'Rania' }]);
+  }
+  assert.deepEqual((await ecNow(every(hakim))).teams, [], 'a chef d’équipe with agents only: his team is all he sees');
+  // nobody's team: Rania and Nora taken out of it
+  await call('teams.place', chief, { id: hakimAg, boss: null, people: [noraAg.id] });
+  assert.deepEqual((await ecNow(every(chief), { by: 'team' })).lines.map((l: any) => [l.key, l.kind]), [['noteam', 'noteam']]);
+  assert.equal((await ecNow(every(chief), { team: hakimTeam.key })).live.inProgress, 0);
+  await call('teams.place', chief, { id: hakimAg, boss: null, people: [noraAg.id, raniaAg.id] });
+  // a product is one seller's: the same number in another store is another product
+  const prods = (await ecNow(every(chief))).products;
+  assert.deepEqual(prods, [{ id: oran.products.POUS, name: 'Poussette', seller: { id: oran.id, name: 'Boutique Oran' } }]);
+  assert.deepEqual([await ecIds(every(chief), { product: oran.products.POUS, shop: oran.id }), await ecIds(every(chief), { product: oran.products.POUS, shop: alger.id })], [[o2.id], []]);
+  assert.deepEqual((await ecNow(every(chief), { by: 'product' })).lines.map((l: any) => [l.key, l.name, l.of, l.inProgress]), [[`s${oran.id}p${oran.products.POUS}`, 'Poussette', 'Boutique Oran', 1]]);
+  assert.deepEqual(await ecIds(inOran(chief), { line: `p${oran.products.POUS}` }), [o2.id], 'its line opens in its seller');
+  // one seller, without leaving « Tous les vendeurs »
+  const onlyAlger = await ecNow(every(chief), { shops: [alger.id] });
+  assert.deepEqual([onlyAlger.live.inProgress, onlyAlger.sellers.map((s: any) => s.name)], [0, ['Boutique Alger']]);
+  assert.deepEqual((await ecNow(every(chief), { shops: [oran.id], by: 'product' })).lines.map((l: any) => [l.key, l.name, l.of]), [[`s${oran.id}p${oran.products.POUS}`, 'Poussette', undefined]], 'one seller: its name is not said on each product');
+  assert.deepEqual([await ecIds(every(chief), { shops: [oran.id] }), await ecIds(every(chief), { shops: [alger.id] })], [[o2.id], []]);
+  // the store's owner picks the agency as a whole: never its agents nor its teams, even asked by their number
+  const own = await ecNow(oranAdmin);
+  assert.deepEqual([own.teams, own.agents], [[{ key: `a${ag.id}`, name: 'The Closer', kind: 'agency' }], []]);
+  assert.deepEqual([(await ecNow(oranAdmin, { team: `a${ag.id}` })).live.inProgress, (await ecNow(oranAdmin, { by: 'team' })).lines.map((l: any) => l.key)], [1, [`a${ag.id}`]]);
+  assert.deepEqual(await ecIds(oranAdmin, { agent: await here(oran, 'rania@closer.dz') }), [], 'the agency’s agents stay private');
+
   // ---- Confirmées: per agent (each once), per seller, per product (named with its seller), one agent
   const KF = { per: '30', basis: 'created' } as const;
   const cf: any = await call('confirmation.confirmees', every(chief), { ...KF });
