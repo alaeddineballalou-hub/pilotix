@@ -10,12 +10,16 @@
 //     he brought, the profit and the margin; per person, team, product or seller (`agencyProfit`). Everyone else has
 //     « Mes gains » (pay.mine): his own pay only, and a chef what he earned from each person of his team (pay.ts ›
 //     teamGains) — the same rows, so the same numbers as his line here.
+//   - Paie et tarifs shows the same profit (the owner, 18 Dec 2026): the month's from `agency.caisse`, and what one order
+//     leaves at each price step from `agency.orderProfit` — the admin's only too.
+import { DEFAULT_MANAGEMENT_PLAN, type ManagementPlanConfig, orderProfitSteps, type OrderProfitStep, planPriceBrackets } from '@pilotix/shared';
 import { z } from 'zod';
 import { num } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
 import { getSetting } from '../settings';
-import { agencyOrderPrices, monthNow } from './agencies';
-import { PAY_PARTS, payPartOf, payRows, paySpace, termsOf, type PayPart } from './pay';
+import { agencyOrderPrices, agencyPeople, LINK_SQL, monthNow, toLink, workFor } from './agencies';
+import { PAY_PARTS, payPartOf, payPeople, payRows, paySpace, termAt, termsOf, type PayPart } from './pay';
+import { json } from './planledger';
 
 const Id = z.number().int().positive();
 export const CaisseIn = z.object({
@@ -251,16 +255,120 @@ async function agencyProfit(ctx: Ctx, i: In) {
   };
 }
 
-export async function agencyCaisse(ctx: Ctx, i: In) {
+/** The agency's admin only (the owner, 12 Dec 2026: « caisse only for admin and the mes gain for the others »). */
+function adminOnly(ctx: Ctx) {
   if (!ctx.t || ctx.shop?.kind !== 'agency') throw forbidden('Réservé aux agences de confirmation');
-  // the admin only (the owner, 12 Dec 2026: « caisse only for admin and the mes gain for the others »)
   if (!ctx.session.isAdmin) throw forbidden('Votre caisse est dans « Mes gains »');
-  if (i.month > monthNow(ctx.now())) throw bad('Ce mois n’est pas encore commencé');
   paySpace(ctx);
+}
+
+export async function agencyCaisse(ctx: Ctx, i: In) {
+  adminOnly(ctx);
+  if (i.month > monthNow(ctx.now())) throw bad('Ce mois n’est pas encore commencé');
   return agencyProfit(ctx, i);
+}
+
+// ---------------------------------------------------------------- the admin: what one order leaves (Paie et tarifs)
+// Paie et tarifs › Prix vendeurs (the owner, 18 Dec 2026: « in agency account in pai and tarif we should see the profit
+// »): each seller's price − what each job is paid on an order = the profit, price step by price step — his « Plan de
+// paie » sheet, its LEFT column. The month's money itself is the Caisse's (agencyProfit above), never counted twice.
+
+/** The jobs paid on every delivered order, in the order of his sheet (SAV and réclamation: on a saved order only). */
+const ORDER_JOBS = ['confirmation', 'suivi', 'superviseur', 'client_manager', 'directeur'] as const;
+export type OrderJob = (typeof ORDER_JOBS)[number];
+/** What a job is paid per order: the different plans its people are on now. */
+export interface OrderFee {
+  task: OrderJob;
+  plans: ManagementPlanConfig[];
+}
+/** One price of a seller (his plan, or a product's own), and what an order leaves at each price step. */
+export interface SellerPlanProfit {
+  /** null: the contract's price list (no plan) */
+  name: string | null;
+  /** the products it is for; null: all the others */
+  products: string[] | null;
+  /** what he pays every month, on no order */
+  monthly: number;
+  /** empty: he pays nothing per order */
+  steps: OrderProfitStep[];
+  /** empty because the plan pays at the confirmation, and his own team confirms (the agency has his suivi only) */
+  confirmOnly?: true;
+}
+
+export async function agencyOrderProfit(ctx: Ctx) {
+  adminOnly(ctx);
+  const t = ctx.t!;
+  const now = ctx.now();
+  // who is paid what per order now: each person's plan on each job he does (a plan left on a job he no longer does, or a
+  // salary alone, pays no order)
+  const people = await payPeople(ctx.db);
+  const terms = await termsOf(ctx.db, people.map((p) => p.id));
+  const work = new Map((await agencyPeople(ctx.db)).map((p) => [p.id, p]));
+  // (`on`: the people who work on some of these products of the store; null: they work on all of them)
+  const feesFor = (store: number | null, jobs: readonly OrderJob[], on: (products: number[] | null) => boolean = () => true): OrderFee[] =>
+    jobs.flatMap((task) => {
+      const plans = new Map<string, ManagementPlanConfig>();
+      for (const p of people) {
+        if (!p.allowed.includes(task)) continue;
+        // (the Directeur is paid on every seller's orders; the others on the sellers and the products they work for)
+        if (store !== null && task !== 'directeur') {
+          const w = workFor(work.get(p.id) ?? { sellers: [] }, store);
+          if (!w || !on(w.products)) continue;
+        }
+        const c = termAt(terms.get(p.id) ?? [], task, now)?.config;
+        if (c && c.method !== 'none') plans.set(JSON.stringify([c.method, c.rate, c.method === 'tier' ? planPriceBrackets(c) : null]), c);
+      }
+      return plans.size ? [{ task, plans: [...plans.values()] }] : [];
+    });
+
+  const links = (await t.platform.query(`${LINK_SQL} WHERE l.agency_id = $1 AND l.status = 'active' ORDER BY s.name, l.id`, [ctx.shop!.id])).map(toLink);
+  const sellers: { id: number; name: string; jobs: OrderJob[]; plans: SellerPlanProfit[] }[] = [];
+  for (const L of links) {
+    const { store, tasks, prices } = L.info;
+    // a confirmation is billed when the agency made it (planledger.ts › contractBill): never when his own team confirms
+    const confirms = tasks.includes('confirmation');
+    const jobs = feesFor(store.id, ORDER_JOBS.filter((k) => (k === 'confirmation' || k === 'superviseur' ? confirms : k === 'suivi' ? tasks.includes('suivi') : true))).map((f) => f.task);
+    // one price and the people paid on its products (the columns stay the seller's jobs: nobody on one = nothing paid)
+    const priced = (name: string | null, products: string[] | null, c: ManagementPlanConfig, on: (products: number[] | null) => boolean): SellerPlanProfit => {
+      const never = c.method !== 'none' && c.trigger === 'confirmed' && !confirms;
+      const steps = c.method === 'none' || never ? [] : orderProfitSteps(c, jobs.map((k) => feesFor(store.id, [k], on)[0]?.plans ?? []));
+      return { name, products, monthly: c.monthly, steps, ...(never ? { confirmOnly: true as const } : {}) };
+    };
+    // the plans he accepted, the last one for each product (0: the contract's own), as his bill reads them (planledger.ts)
+    const last = new Map<number, { name: string; config: ManagementPlanConfig | null }>();
+    for (const r of await ctx.db.query(`SELECT product_id, name, configuration FROM management_billing_terms WHERE link_id = $1 AND status = 'accepted' AND effective_at <= $2 ORDER BY effective_at, id`, [L.info.id, new Date(now).toISOString()]))
+      last.set(num(r.product_id), { name: String(r.name), config: r.configuration ? (json(r.configuration) as ManagementPlanConfig) : null });
+    const own = last.get(0)?.config ?? null;
+    // (no plan: the contract's price list — per confirmed and per delivered order)
+    const listed = (confirms ? prices.perConfirmed : 0) + prices.perDelivered;
+    const general = own ?? { ...DEFAULT_MANAGEMENT_PLAN, method: listed > 0 ? ('fixed' as const) : ('none' as const), trigger: 'delivered' as const, rate: listed, monthly: prices.monthly };
+    // the products with a plan of their own, together when it is the same one
+    const special = L.storeOk ? [...last].filter(([id, x]) => id !== 0 && x.config) : [];
+    const apart = new Set(special.map(([id]) => id));
+    const plans = [priced(own ? last.get(0)!.name : null, null, general, (ps) => !ps || ps.some((x) => !apart.has(x)))];
+    if (special.length) {
+      const names = new Map((await t.shop(L.storeSchema).query('SELECT id, name FROM products WHERE id = ANY($1)', [[...apart]])).map((r: any) => [num(r.id), String(r.name)]));
+      const same = new Map<string, { name: string; config: ManagementPlanConfig; ids: number[] }>();
+      for (const [id, x] of special) {
+        const k = JSON.stringify([x.name, x.config]);
+        const g = same.get(k) ?? { name: x.name, config: x.config!, ids: [] };
+        g.ids.push(id);
+        same.set(k, g);
+      }
+      for (const g of same.values()) plans.push(priced(g.name, g.ids.map((id) => names.get(id) ?? '?'), g.config, (ps) => !ps || ps.some((x) => g.ids.includes(x))));
+    }
+    sellers.push({ id: store.id, name: store.name, jobs, plans });
+  }
+  return {
+    sellers,
+    /** every seller together: what a price being written would leave (Prix vendeurs › a plan's editor) */
+    fees: feesFor(null, ORDER_JOBS),
+  };
 }
 
 export const agencyCaisseProcs = {
   /** Caisse agence, the admin's: each one's pay, the sellers' price, the profit; per person, team, product and seller. */
   'agency.caisse': proc([], CaisseIn, agencyCaisse),
+  /** Paie et tarifs › Prix vendeurs, the admin's: what one delivered order leaves, per seller and price step. */
+  'agency.orderProfit': proc([], z.object({}), agencyOrderProfit),
 };

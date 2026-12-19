@@ -908,7 +908,7 @@ async function admins(db: Db): Promise<number[]> {
 }
 
 /** The people paid here (not owners, vendeurs or a partner agency's agents) and the jobs they must have a plan for. */
-async function payPeople(db: Db) {
+export async function payPeople(db: Db) {
   const rows = await db.query(`SELECT id, name, roles, created_by FROM profiles WHERE active AND archived_at IS NULL AND agency_id IS NULL ORDER BY name`);
   // an administrator is paid only if he was given a plan (he may have none)
   const withPlan = new Set((await db.query('SELECT DISTINCT profile_id FROM pay_plan_slots')).map((r: any) => num(r.profile_id)));

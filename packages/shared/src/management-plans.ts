@@ -123,6 +123,69 @@ export function planFee(p: ManagementPlanConfig, price: number): { fee: number; 
   return { fee: 0, step: null };
 }
 
+/** The least and the most of an amount: two people on two plans, or a % that moves with the price inside one step. */
+export interface PlanSpan {
+  min: number;
+  max: number;
+}
+/** One price step of the product, and what one delivered order in it leaves a confirmation agency. */
+export interface OrderProfitStep {
+  /** the product's price without delivery, both ends in it (`to` null: no limit) */
+  from: number;
+  to: number | null;
+  /** what the seller pays */
+  price: PlanSpan;
+  /** what each job is paid, in the order of `jobs` */
+  fees: PlanSpan[];
+  /** the price − every fee */
+  profit: PlanSpan;
+  /** the last step with a % plan in it: the amounts are the ones at `from` only, they go on moving above it */
+  atFrom?: true;
+}
+/** The price marks shown when a plan is a % of the price (it has no step of its own). */
+const PERCENT_MARKS = [5001, 10001, 20001];
+/**
+ * What one delivered order leaves a confirmation agency, price step by price step (the owner's « Plan de paie » sheet, its
+ * LEFT column; 18 Dec 2026: « in agency account in pai and tarif we should see the profit »): what the seller pays (his
+ * plan, `price`) − what each job is paid on it (`jobs`: for each job, the plans its people are on; two agents on two
+ * plans give the least and the most). Both by `planFee`, the one formula of the bill and of the pay. Left out, being on
+ * no single order: upsells, monthly amounts and salaries, bonuses.
+ */
+export function orderProfitSteps(price: ManagementPlanConfig, jobs: readonly (readonly ManagementPlanConfig[])[]): OrderProfitStep[] {
+  const plans = [price, ...jobs.flat()];
+  const starts = new Set([0]);
+  for (const p of plans) {
+    if (p.method === 'tier') for (const b of planPriceBrackets(p)) starts.add(b.from);
+    if (p.method === 'percent') for (const m of PERCENT_MARKS) starts.add(m);
+  }
+  const froms = [...starts].sort((a, b) => a - b);
+  const moves = plans.some((p) => p.method === 'percent' && p.rate > 0);
+  const span = (xs: number[]): PlanSpan => ({ min: Math.min(...xs), max: Math.max(...xs) });
+  const out: OrderProfitStep[] = [];
+  froms.forEach((from, i) => {
+    const to = i + 1 < froms.length ? froms[i + 1] - 1 : null;
+    // both ends of the step: a % is not the same at each (the last step has no end: from its start)
+    const at = to === null || to === from ? [from] : [from, to];
+    // (nobody on a plan for a job: nothing is paid for it)
+    const fees = at.map((x) => jobs.map((list) => (list.length ? span(list.map((p) => planFee(p, x).fee)) : { min: 0, max: 0 })));
+    const prices = at.map((x) => planFee(price, x).fee);
+    const step: OrderProfitStep = {
+      from,
+      to,
+      price: span(prices),
+      fees: jobs.map((_, j) => span(fees.flatMap((f) => [f[j].min, f[j].max]))),
+      profit: span(prices.flatMap((v, k) => [v - fees[k].reduce((n, f) => n + f.max, 0), v - fees[k].reduce((n, f) => n + f.min, 0)])),
+      ...(to === null && moves ? { atFrom: true as const } : {}),
+    };
+    // two steps in a row with the same amounts are one
+    const last = out[out.length - 1];
+    const amounts = (x: OrderProfitStep) => JSON.stringify([x.price, x.fees, x.profit]);
+    if (last && !step.atFrom && amounts(last) === amounts(step)) last.to = to;
+    else out.push(step);
+  });
+  return out;
+}
+
 export function simulateManagementPlan(p: ManagementPlanConfig, s: ManagementSimulation) {
   // A suivi plan cannot earn upsell, including old or forged configuration copies.
   if (p.agentTask === 'suivi') {

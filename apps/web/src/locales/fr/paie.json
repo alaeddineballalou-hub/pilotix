@@ -394,6 +394,57 @@
       "saved": "Accès enregistré"
     }
   },
+  "profit": {
+    "title": "Profit · {{m}}",
+    "titleWho": "Profit · {{m}} · {{who}}",
+    "titleMonth": "Profit du mois",
+    "help": "Ce que les vendeurs paient pour les commandes du mois, moins la paie de l’équipe : le reste est votre profit. Les mêmes chiffres que la Caisse. Seul l’administrateur voit le profit. Les charges (loyer, internet…) ne sont pas enlevées ici : le bénéfice net est dans l’onglet Charges.",
+    "caisse": "Voir la Caisse ›",
+    "price": "Prix vendeurs",
+    "pay": "Paie de l’équipe",
+    "payOne": "Sa paie",
+    "paySub": "salaires compris",
+    "profit": "Profit",
+    "loss": "Perte",
+    "orders_one": "{{count}} commande",
+    "orders_other": "{{count}} commandes",
+    "profitSub": "{{p}} de marge · {{v}} par commande",
+    "none": "pas encore de commande payée",
+    "team": "son équipe : {{v}}",
+    "sum": {
+      "bring": "Agents et superviseurs",
+      "others": "Suivi et autres",
+      "rest": "Le reste (commandes sans paie, fixe des vendeurs)"
+    },
+    "hint": {
+      "price": "Ce que les vendeurs paient pour les commandes qu’il a apportées",
+      "profit": "Prix vendeurs − son total : le même chiffre que dans la Caisse. Un chef est aussi payé sur les commandes de son équipe : regardez « son équipe »."
+    },
+    "order": {
+      "title": "Profit par commande livrée",
+      "help": "Pour chaque prix de produit : ce que le vendeur paie, moins ce que touche chaque personne sur la commande. Le reste est votre profit. Avec les plans en place maintenant.",
+      "seller": "Vendeur",
+      "step": "Prix du produit",
+      "pays": "Le vendeur paie",
+      "margin": "Marge",
+      "all": "Tous les prix",
+      "at": "À {{v}}",
+      "span": "{{a}} à {{b}}",
+      "contract": "Prix du contrat",
+      "only": "Seulement : {{list}}",
+      "monthly": "+ {{v}} par mois, en plus des commandes",
+      "nothing": "Ce vendeur ne paie rien par commande : {{v}} par mois.",
+      "confirmOnly": "Ce plan paie à la confirmation, et c’est ce vendeur qui confirme : il ne vous paie rien par commande. Choisissez « Commande livrée » dans le plan.",
+      "noPrice": "Pas encore de prix : ce vendeur ne vous paie rien. Donnez-lui un plan plus bas.",
+      "month_one": "{{m}} : {{count}} commande",
+      "month_other": "{{m}} : {{count}} commandes",
+      "foot": "Pour une commande avec un seul produit, quand toute l’équipe est payée dessus. Pas dedans : l’upsell, les salaires fixes et les primes.",
+      "footSup": "Pour une commande avec un seul produit, quand toute l’équipe est payée dessus, superviseur compris. Pas dedans : l’upsell, les salaires fixes et les primes.",
+      "loss": "En rouge : le vendeur paie moins que la paie de l’équipe. Vous perdez sur ces commandes.",
+      "noSeller": "Aucun contrat vendeur actif.",
+      "draft": "Avec ce prix, il vous reste par commande :"
+    }
+  },
   "charges": {
     "month": "Mois",
     "title": "Charges du mois",
