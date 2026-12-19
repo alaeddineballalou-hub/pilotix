@@ -547,7 +547,7 @@ The next run applies it.
   using the screens normally will not notice any of them. With A, the upgrade goes to main as it is (these five written
   in `docs/advisories.md`). With B, the upgrade waits and the hole stays as today (held to a fixed size, P1-06b1).
 - Options: A) accept these five differences; the upgrade goes ahead (recommended)  B) keep zod 3 for now: the upgrade waits
-- Answer:
+- Answer: A — accept these five differences; the upgrade goes ahead. 19 Dec 2026 11:31 (the owner on the Development Pilotix page)
 
 ### D39 — Phone app Play Integrity proof (P1-07c2b): who puts the branch on `main`
 - Status: open
