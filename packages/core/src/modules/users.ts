@@ -8,6 +8,7 @@ import { AppError, bad, Ctx, forbidden, makeSession, notFound, proc } from '../r
 import { can, giveCustomRole, personHas, rightsApply, ROLE_FR, sessionWithRights, setPersonTicks } from './rights';
 import { idsOrNull, sellersOrNull } from './agencyscope';
 import { keepOneClient, needOpenJob, needOpenToReopen, rolesForJob, writeJob } from './agencyjobs';
+import { personMail } from './ownerplace';
 
 export const toProfile = (r: any): Profile => ({
   id: num(r.id),
@@ -458,7 +459,7 @@ export const usersProcs = {
       [i.role ?? null, i.activeOnly, agency, i.agencies],
     );
     const admin = await can(ctx, 'x:users');
-    return rows.map((r: any) => ({ ...toProfile(r), ...(admin ? {} : { email: '', phone: null }), presence: r.live as 'online' | 'call' | 'idle' | 'offline' }));
+    return rows.map((r: any) => ({ ...toProfile(r), ...(admin ? { email: personMail(String(r.email ?? '')) } : { email: '', phone: null }), presence: r.live as 'online' | 'call' | 'idle' | 'offline' }));
   }),
   'users.create': proc(null, NewUser, async (ctx, b) => {
     await needUserManager(ctx);

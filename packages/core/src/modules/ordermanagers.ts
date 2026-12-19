@@ -29,6 +29,7 @@ import { getSetting, setSetting } from '../settings';
 import { loadShop } from '../platform/shops';
 import { agencyLead, agencyOf, chefTree } from './agencyscope';
 import { savedSql, saverSql } from './alerttouch';
+import { personMailSql } from './ownerplace';
 import { bossOf, treeOf } from './teamtree';
 
 /** From this moment the Superviseur plan pays the orders in the agent manager's box (before it: his team's, as they
@@ -71,7 +72,7 @@ export async function managersOf(ctx: Ctx, ids: readonly (number | null | undefi
   const out = new Map<number, ManagerOf>();
   const want = [...new Set(ids.filter((x): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x > 0))];
   if (!want.length) return out;
-  const people = await ctx.db.query(`SELECT id, name, roles, agency_id, lower(email) AS email FROM profiles WHERE id = ANY($1::bigint[])`, [want]);
+  const people = await ctx.db.query(`SELECT id, name, roles, agency_id, ${personMailSql()} AS email FROM profiles WHERE id = ANY($1::bigint[])`, [want]);
   // the store's own team: its tree and its chefs
   const own = people.filter((p: any) => p.agency_id == null);
   if (own.length) {
@@ -116,7 +117,7 @@ export async function managersOf(ctx: Ctx, ids: readonly (number | null | undefi
     if (!found.size) continue;
     // the chefs' own accounts in this store
     const mails = [...new Set([...found.values()].map((b) => String(b.email)))];
-    const acc = await ctx.db.query('SELECT id, lower(email) AS email FROM profiles WHERE agency_id = $1 AND lower(email) = ANY($2::text[])', [agencyId, mails]);
+    const acc = await ctx.db.query(`SELECT id, ${personMailSql()} AS email FROM profiles WHERE agency_id = $1 AND ${personMailSql()} = ANY($2::text[])`, [agencyId, mails]);
     const accOf = new Map<string, number>(acc.map((r: any) => [String(r.email), num(r.id)]));
     for (const [id, boss] of found) out.set(id, { id: accOf.get(String(boss.email)) ?? null, name: String(boss.name), self: false });
   }
@@ -183,7 +184,7 @@ export async function boxesFor(ctx: Ctx, ids: number[], agentId: number, col: 'c
  * their accounts in this store — the orders (or alerts) any of them holds. An agency's manager: the agency's tree.
  */
 export async function managerTeam(ctx: Ctx, managerId: number): Promise<number[]> {
-  const me = (await ctx.db.query('SELECT id, agency_id, lower(email) AS email FROM profiles WHERE id = $1', [managerId]))[0];
+  const me = (await ctx.db.query(`SELECT id, agency_id, ${personMailSql()} AS email FROM profiles WHERE id = $1`, [managerId]))[0];
   if (!me) return [managerId];
   if (me.agency_id == null) return treeOf(await getSetting(ctx.db, 'teams'), managerId);
   const agencyId = num(me.agency_id);
@@ -194,7 +195,7 @@ export async function managerTeam(ctx: Ctx, managerId: number): Promise<number[]
   if (!mine) return [managerId];
   const tree = new Set(treeOf(await getSetting(adb, 'teams'), num(mine.id)));
   const mails = crew.filter((r: any) => tree.has(num(r.id))).map((r: any) => String(r.email));
-  const here = await ctx.db.query('SELECT id FROM profiles WHERE agency_id = $1 AND lower(email) = ANY($2::text[])', [agencyId, mails]);
+  const here = await ctx.db.query(`SELECT id FROM profiles WHERE agency_id = $1 AND ${personMailSql()} = ANY($2::text[])`, [agencyId, mails]);
   return [...new Set([managerId, ...here.map((r: any) => num(r.id))])];
 }
 
@@ -215,7 +216,7 @@ export async function managerPicks(ctx: Ctx, task: 'confirmation' | 'suivi'): Pr
     const chefs = await adb.query(`SELECT lower(email) AS email FROM profiles WHERE active AND 'agent_manager' = ANY(roles)`);
     const mails = chefs.map((r: any) => String(r.email));
     if (!mails.length) return [];
-    const rows = await ctx.db.query(`SELECT id, name FROM profiles WHERE active AND agency_id = $1 AND $2 = ANY(roles) AND lower(email) = ANY($3::text[]) ORDER BY name`, [agency, task, mails]);
+    const rows = await ctx.db.query(`SELECT id, name FROM profiles WHERE active AND agency_id = $1 AND $2 = ANY(roles) AND ${personMailSql()} = ANY($3::text[]) ORDER BY name`, [agency, task, mails]);
     list = rows.map((r: any) => ({ id: num(r.id), name: String(r.name) }));
   }
   const tree = await chefTree(ctx);

@@ -12,6 +12,7 @@ import { bad, Ctx, forbidden, hasRole, makeSession, proc } from '../rpc';
 import { loadShop, platformSettings, shopCtx, shopStatus } from '../platform/shops';
 import { LINK_SQL, Link, toLink } from './agencies';
 import { FANOUT, FanScope, fanOut, nextAcross, Runner } from './fanout';
+import { personMailSql } from './ownerplace';
 import { profileById } from './users';
 import { getSetting } from '../settings';
 import { deepTeams, treeOf } from './teamtree';
@@ -39,7 +40,7 @@ export async function sellerWork(ctx: Ctx, only?: number): Promise<Work[]> {
   const out: Work[] = [];
   for (const L of rows.map(toLink)) {
     if (!L.agencyOk || !L.storeOk) continue;
-    const p = (await t.shop(L.storeSchema).query('SELECT id FROM profiles WHERE lower(email) = $1 AND agency_id = $2 AND active', [email, agencyId]))[0];
+    const p = (await t.shop(L.storeSchema).query(`SELECT id FROM profiles WHERE ${personMailSql()} = $1 AND agency_id = $2 AND active`, [email, agencyId]))[0];
     if (p) out.push({ L, profileId: num(p.id) });
   }
   return out;
@@ -212,7 +213,7 @@ export const agencyWorkProcs = {
       if (!w.L.info.tasks.includes(task)) continue;
       // the people agencyscope.ts › giveTo lets that store give it to: the agency's own, with that role there
       const rows = await ctx.t!.shop(w.L.storeSchema).query(
-        `SELECT id, name, agency_profile_id, lower(email) AS email FROM profiles WHERE active AND agency_id = $1 AND $2 = ANY(roles) ORDER BY name, id`,
+        `SELECT id, name, agency_profile_id, ${personMailSql()} AS email FROM profiles WHERE active AND agency_id = $1 AND $2 = ANY(roles) ORDER BY name, id`,
         [ctx.shop.id, task],
       );
       for (const r of rows as any[]) {

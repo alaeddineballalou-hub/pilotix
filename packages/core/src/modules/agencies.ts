@@ -16,6 +16,8 @@
 //   gets products.
 // - The agency's chief picks the agents who work for each store: they get an account inside the store that opens only
 //   the agency's orders, with the confirmation and suivi screens (see agencyscope.ts).
+// - An e-mail has one account per store: someone who already has one there cannot work there for the agency — except the
+//   agency's owner when he owns the store too: he gets a second one, the agency's (ownerplace.ts).
 // - Pilotix counts each month's numbers; the agency asks to be paid, the store pays outside Pilotix and says so, the
 //   agency confirms it received the money. What the agency pays its own agents stays inside the agency.
 // - Pilotix checks an agency before it can work (verified), and can suspend it: its agents then stop at once and the
@@ -52,6 +54,7 @@ import { keepOneClient } from './agencyjobs';
 import { contractBill, contractTerms, decideTerms } from './planledger';
 import { sellerBonusTerms } from './bonusrules';
 import { marketerMonth } from './marketers';
+import { NO_PASSWORD, partnerPlace } from './ownerplace';
 import { SCHEMA_RE, type Tenancy } from '../platform/tenancy';
 
 const HOUR = 3_600_000;
@@ -428,16 +431,24 @@ async function syncAgencyLink(db: Db, L: Link, people: AgencyPerson[], on: boole
     const products = w.products && L.info.products ? w.products.filter((x) => L.info.products!.includes(x)) : w.products;
     if (roles.length && (!products || products.length)) want.set(p.email, { name: p.name, hash: p.hash, language: p.language, profileId:p.id, roles, products });
   }
+  // their accounts' e-mails in the store: the others are closed below
+  const placed: string[] = [];
   for (const [email, w] of want) {
-    const cur = (await db.query('SELECT id,agency_id FROM profiles WHERE lower(email)=$1',[email]))[0] ?? (await db.query('SELECT id,agency_id FROM profiles WHERE agency_id=$1 AND agency_profile_id=$2 ORDER BY id LIMIT 1',[A,w.profileId]))[0];
-    if (!cur)
-      await db.query('INSERT INTO profiles (name, email, password_hash, roles, language, agency_id, agency_products, agency_profile_id, active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true)', [w.name, email, w.hash, w.roles, w.language, A, w.products,w.profileId]);
-    else if (num(cur.agency_id) === A)
-      await db.query('UPDATE profiles SET name = $2, roles = $3, password_hash = $4, agency_products = $5, agency_profile_id=$6, email=$7, active = true, archived_at = NULL WHERE id = $1', [cur.id, w.name, w.roles, w.hash, w.products,w.profileId,email]);
-    else problems.push(`${w.name} (${email}) a déjà un compte dans ${L.info.store.name} : il ne peut pas y travailler pour l’agence`);
+    // (its owner, when the e-mail is already the seller's own there: a second place, ownerplace.ts)
+    const place = await partnerPlace(db, { partnerId: A, storeId: L.info.store.id, email, profileId: w.profileId });
+    if (!place) {
+      problems.push(`${w.name} (${email}) a déjà un compte dans ${L.info.store.name} : il ne peut pas y travailler pour l’agence`);
+      continue;
+    }
+    const hash = place.second ? NO_PASSWORD : w.hash;
+    if (place.id === null)
+      await db.query('INSERT INTO profiles (name, email, password_hash, roles, language, agency_id, agency_products, agency_profile_id, active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true)', [w.name, place.email, hash, w.roles, w.language, A, w.products,w.profileId]);
+    else
+      await db.query('UPDATE profiles SET name = $2, roles = $3, password_hash = $4, agency_products = $5, agency_profile_id=$6, email=$7, active = true, archived_at = NULL WHERE id = $1', [place.id, w.name, w.roles, hash, w.products,w.profileId,place.email]);
+    placed.push(place.email);
   }
   // the others of this agency: closed now (their sessions end)
-  await db.query('UPDATE profiles SET active = false, token_version = token_version + 1 WHERE agency_id = $1 AND active AND NOT (lower(email) = ANY($2))', [A, [...want.keys()]]);
+  await db.query('UPDATE profiles SET active = false, token_version = token_version + 1 WHERE agency_id = $1 AND active AND NOT (lower(email) = ANY($2))', [A, placed]);
   // The agency's orders are the agency's, never one person's (the owner's rule, 25 Nov 2026): they go back to the
   // store's team only when the contract no longer has their task (it ended, or the store took that task back) or the
   // agency is closed for good (archived). A new owner, Pilotix taking back its « Vérifier » or suspending the agency
@@ -470,24 +481,32 @@ async function syncMarketer(db: Db, L: Link, people: AgencyPerson[], on: boolean
       // the marketer's space each time they act (agencywork.ts › storeCtx; the owner's choice 1, 17 Dec 2026)
       if (!products || products.length) want.set(p.email, { name: p.name, hash: p.hash, language: p.language, products, lead: p.roles.includes('admin'), profileId: p.id });
     }
+  // their accounts' e-mails in the store: the others are closed below
+  const placed: string[] = [];
   for (const [email, w] of want) {
-    const cur = (await db.query('SELECT id, agency_id FROM profiles WHERE lower(email) = $1', [email]))[0];
-    if (!cur)
+    // (its owner, when the e-mail is already the seller's own there: a second place, ownerplace.ts)
+    const place = await partnerPlace(db, { partnerId: A, storeId: L.info.store.id, email, profileId: null });
+    if (!place) {
+      problems.push(`${w.name} (${email}) a déjà un compte dans ${L.info.store.name} : il ne peut pas y travailler pour votre espace marketer`);
+      continue;
+    }
+    const hash = place.second ? NO_PASSWORD : w.hash;
+    if (place.id === null)
       await db.query(`INSERT INTO profiles (name, email, password_hash, roles, language, agency_id, agency_products, agency_lead, agency_profile_id, active) VALUES ($1, $2, $3, '{marketer}', $4, $5, $6, $7, $8, true)`, [
         w.name,
-        email,
-        w.hash,
+        place.email,
+        hash,
         w.language,
         A,
         w.products,
         w.lead,
         w.profileId,
       ]);
-    else if (num(cur.agency_id) === A)
-      await db.query(`UPDATE profiles SET name = $2, roles = '{marketer}', password_hash = $3, agency_products = $4, agency_lead = $5, agency_profile_id = $6, active = true, archived_at = NULL WHERE id = $1`, [cur.id, w.name, w.hash, w.products, w.lead, w.profileId]);
-    else problems.push(`${w.name} (${email}) a déjà un compte dans ${L.info.store.name} : il ne peut pas y travailler pour votre espace marketer`);
+    else
+      await db.query(`UPDATE profiles SET name = $2, roles = '{marketer}', password_hash = $3, agency_products = $4, agency_lead = $5, agency_profile_id = $6, active = true, archived_at = NULL WHERE id = $1`, [place.id, w.name, hash, w.products, w.lead, w.profileId]);
+    placed.push(place.email);
   }
-  await db.query('UPDATE profiles SET active = false, token_version = token_version + 1 WHERE agency_id = $1 AND active AND NOT (lower(email) = ANY($2))', [A, [...want.keys()]]);
+  await db.query('UPDATE profiles SET active = false, token_version = token_version + 1 WHERE agency_id = $1 AND active AND NOT (lower(email) = ANY($2))', [A, placed]);
   // the marketer's price per ad set « réussi » (the store's Marketer page judges its people's ad sets with it)
   await db.query(
     `INSERT INTO marketer_prices (profile_id, price, updated_at) SELECT id, $2, now() FROM profiles WHERE agency_id = $1
@@ -524,6 +543,12 @@ export async function syncAgency(t: Tenancy, agencyId: number): Promise<void> {
     for(const store of stores)await t.shop(store.schema_name).query(`UPDATE profiles p SET agency_profile_id=x.id FROM unnest($2::bigint[],$3::text[]) x(id,email) WHERE p.agency_id=$1 AND p.agency_profile_id IS NULL AND lower(p.email)=lower(x.email)`,[agencyId,people.map(p=>p.id),people.map(p=>p.email)]);
   }
   const rows = await t.platform.query(`SELECT id FROM platform.agency_links WHERE agency_id = $1 AND status = 'active' ORDER BY id`, [agencyId]);
+  for (const r of rows as any[]) await syncLink(t, num(r.id));
+}
+
+/** A store changed owner: its partners' people there again (a place only the owner of both sides had is closed). */
+export async function syncStore(t: Tenancy, storeId: number): Promise<void> {
+  const rows = await t.platform.query(`SELECT id FROM platform.agency_links WHERE store_id = $1 AND status = 'active' ORDER BY id`, [storeId]);
   for (const r of rows as any[]) await syncLink(t, num(r.id));
 }
 

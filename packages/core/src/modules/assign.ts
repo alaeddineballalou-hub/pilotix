@@ -19,6 +19,7 @@ import { tellAgencyAssignments } from './agencybell';
 import { loadShop } from '../platform/shops';
 import { bossOf } from './teamtree';
 import { fillOldBoxes, managerTeam } from './ordermanagers';
+import { personMailSql } from './ownerplace';
 import { canManagePay } from './paymanagers';
 
 export type Area = 'conf' | 'follow';
@@ -678,7 +679,7 @@ async function agencyPlan(ctx: Ctx, area: Area, agencyId: number, now: number, b
   const team = await adb.query(`SELECT id, lower(email) AS email, presence, last_seen_at FROM profiles WHERE active AND $1 = ANY(roles)`, [ROLE[area]]);
   const byEmail = new Map<string, any>(team.map((r: any) => [String(r.email), r]));
   const rows = await ctx.db.query(
-    `SELECT p.id, p.name, lower(p.email) AS email, p.agency_products, ${loadOf(area)} AS load,
+    `SELECT p.id, p.name, ${personMailSql('p.email')} AS email, p.agency_products, ${loadOf(area)} AS load,
             (SELECT max(e.at) FROM order_events e WHERE e.kind IN ('assign', 'rotate') AND e.user_id IS NULL AND e.to_value = p.id::text AND e.at > now() - interval '2 days') AS last_at
        FROM profiles p WHERE p.active AND p.agency_id = $1 ORDER BY p.id`,
     [agencyId, cfg[area].excluded],
@@ -744,7 +745,7 @@ async function moveHeldByManagers(ctx: Ctx, area: Area): Promise<void> {
     if (!s || s.kind !== 'agency') continue;
     const mails = (await ctx.t.shop(s.schema).query(`SELECT lower(email) AS email FROM profiles WHERE 'agent_manager' = ANY(roles)`)).map((r: any) => String(r.email));
     if (!mails.length) continue;
-    const here = await ctx.db.query('SELECT id FROM profiles WHERE agency_id = $1 AND lower(email) = ANY($2::text[])', [ag, mails]);
+    const here = await ctx.db.query(`SELECT id FROM profiles WHERE agency_id = $1 AND ${personMailSql()} = ANY($2::text[])`, [ag, mails]);
     chefs.push(...here.map((r: any) => num(r.id)));
   }
   if (chefs.length) {
@@ -1156,7 +1157,7 @@ async function agencyLoads(ctx: Ctx, area: Area, excluded: string[]): Promise<Ma
   );
   for (const st of stores as any[]) {
     try {
-      const rows = await ctx.t.shop(String(st.schema)).query(`SELECT lower(p.email) AS email, ${loadOf(area)} AS load FROM profiles p WHERE p.active AND p.agency_id = $1`, [ctx.shop.id, excluded]);
+      const rows = await ctx.t.shop(String(st.schema)).query(`SELECT ${personMailSql('p.email')} AS email, ${loadOf(area)} AS load FROM profiles p WHERE p.active AND p.agency_id = $1`, [ctx.shop.id, excluded]);
       for (const r of rows as any[]) out.set(String(r.email), (out.get(String(r.email)) ?? 0) + num(r.load));
     } catch {
       // a store being moved or repaired: counted next time

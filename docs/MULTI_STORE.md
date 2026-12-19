@@ -26,6 +26,11 @@ Read `README.md` › "Several shops on one server" and `packages/core/src/platfo
   other session at once (in every store).
 - **The owner** is the account that created the store (`shops.owner_account_id`): nobody else changes their account,
   only they delete the store (password + the store's name; its schema is dropped, its row stays as « deleted »).
+- **One login, a store and its partner** (19 Dec 2026, `packages/core/src/modules/ownerplace.ts`). Someone who owns a store
+  and the confirmation agency or the marketer's space that works for it opens the store from both: as its seller, and from
+  the partner's space as the partner's chief — a second account of his in the store, the partner's, which is no login and
+  takes no place of the plan. Only while the same account owns both (« Changer le propriétaire » closes it at once); for
+  anyone else an e-mail keeps one place per store.
 - **Sign-up and « Ajouter une boutique » (step 3).** `/inscription[/<referral>]`: name checked live (unique, reserved
   words refused), terms accepted, nothing made before the e-mail link (48 h) is opened; then the store is made on the
   trial plan and the person is in. « Ajouter une boutique » needs a confirmed e-mail; stores per person: the setting,

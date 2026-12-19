@@ -10,6 +10,7 @@ import { setSetting } from '../settings';
 import { loadShop, platformSettings, shopCtx, shopStatus } from '../platform/shops';
 import { LINK_SQL, toLink } from './agencies';
 import { AGENT_DEFAULT, AgentIn, AreaIn, getAssign, inHours, loadOf, ONLINE_MS, ROLE, runArea, withRotation, type Area } from './assign';
+import { personMailSql } from './ownerplace';
 
 function needAgency(ctx: Ctx) {
   if (!ctx.t || ctx.shop?.kind !== 'agency') throw forbidden('Réservé aux agences de confirmation');
@@ -42,7 +43,7 @@ export const agencyAssignProcs = {
         waiting.conf += num((await db.query(`SELECT count(*)::int AS n FROM orders WHERE conf_agency_id = $1 AND agent_id IS NULL AND conf_status = ANY($2) AND NOT is_exchange AND created_at > now() - interval '30 days'`, [agencyId, CONF_TODO]))[0]?.n);
         waiting.follow += num((await db.query(`SELECT count(*)::int AS n FROM orders WHERE follow_agency_id = $1 AND follow_agent_id IS NULL AND follow_status = ANY($2)`, [agencyId, cfg.follow.when === 'shipped' ? [...FOLLOW_ON_ROAD] : ['alert']]))[0]?.n);
         for (const area of ['conf', 'follow'] as const) {
-          const rows = await db.query(`SELECT lower(p.email) AS email, ${loadOf(area)} AS load FROM profiles p WHERE p.active AND p.agency_id = $1`, [agencyId, cfg[area].excluded]);
+          const rows = await db.query(`SELECT ${personMailSql('p.email')} AS email, ${loadOf(area)} AS load FROM profiles p WHERE p.active AND p.agency_id = $1`, [agencyId, cfg[area].excluded]);
           for (const r of rows as any[]) {
             load[area].set(r.email, (load[area].get(r.email) ?? 0) + num(r.load));
             if (area === 'conf') where.set(r.email, [...(where.get(r.email) ?? []), s.id]);

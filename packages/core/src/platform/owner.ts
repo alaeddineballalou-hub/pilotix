@@ -5,7 +5,7 @@
 // assistant links end), their work still to do goes back to the team, and a partner's people in the stores follow.
 import { num } from '../db';
 import { bad } from '../rpc';
-import { syncAgency } from '../modules/agencies';
+import { syncAgency, syncStore } from '../modules/agencies';
 import { releaseWorkIn } from '../modules/users';
 import { accountByEmail, accountById, dropForeignPassword, ensureAccount, foreignPassword, NO_ACCOUNT, normEmail, ownedPartners, ownedStores, unusableHash } from './accounts';
 import { keepSellerBilling, mainShopOf, type Shop } from './shops';
@@ -107,7 +107,11 @@ export async function moveOwner(t: Tenancy, s: Shop, n: NewOwner): Promise<Owner
     await t.platform.query(`UPDATE platform.accounts SET password_owner = $2 WHERE password_by = 'admin' AND password_owner = $1 AND email = ANY($3::text[]) AND id <> $2`, [old.id, acc.id, team]);
   }
   // the old owner's other boutiques: the next one takes the plan when this one held it
-  if (s.kind === 'store') await keepSellerBilling(t, s.ownerAccountId, mainBefore);
+  if (s.kind === 'store') {
+    await keepSellerBilling(t, s.ownerAccountId, mainBefore);
+    // the old owner may own one of its partners too: his second place here goes with the store (modules/ownerplace.ts)
+    await syncStore(t, s.id);
+  }
   // a partner's people in the stores it works for: the new chief gets in, the old one is closed there too
   else await syncAgency(t, s.id);
   return { from: oldEmail, to: email, name, created, promoted: !!here, passwordDropped };
