@@ -186,6 +186,13 @@ test('agency.orderProfit: each seller’s price, his products’ own, who works 
     const a2 = (await rpc(chief, 'agency.orderProfit')).sellers[0].plans;
     assert.deepEqual(a2.map((x: any) => [x.name, x.products]), [['Prix par palier', null], ['Prix vélo', ['Vélo']]]);
     assert.deepEqual(a2[1].steps.map((x: any) => x.profit.min), [325, 305, 285]);
+    // one order on it, one on another product: each leaves in the Caisse what its own table says
+    for (const [id, phone, want] of [[velo, '0661000004', 285], [await product('Autre', 1500), '0661000005', 35]] as const) {
+      await deliver(id, phone);
+      const line = (await rpc(chief, 'agency.caisse', { month })).sellers.find((x: any) => x.name === 'Boutique A');
+      assert.equal(line.profit - before, want, `product ${id}`);
+      before = line.profit;
+    }
     await (await accept(velo, null))();
     clock += 1000;
     assert.equal((await rpc(chief, 'agency.orderProfit')).sellers[0].plans.length, 1);
