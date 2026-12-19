@@ -83,8 +83,9 @@ const PHONE_GAP = /^[\s.\-/,،()+\u00a0\u202f\u200b-\u200f]{1,3}$/;
 /**
  * Every Algerian mobile in a text, in any form: 0699001122, 0699 00 11 22, 0699/00/11/22, +213 699…, 00213…, 213…
  * (wa.me links), +2130699…, Arabic or Persian digits, two numbers side by side, a number right after an amount
- * (« 600 0699001122 »). Digits close together are read as one stretch and every mobile inside it is found; nine digits
- * alone (699001122) count as a mobile too. Returns where each one is in the text and its local form (0 + 9 digits).
+ * (« 600 0699001122 »). Digits close together are read as one stretch; a mobile inside it starts where a block of
+ * digits starts (or where the mobile before it ended) and ends where a block ends (or where the next mobile starts), so a
+ * price list (« 3500, 5000, 6500, 7000 ») is never read as a phone. Nine digits alone (699001122) count as a mobile too. Returns where each one is in the text and its local form (0 + 9 digits).
  */
 export function mobilesIn(text: string): { start: number; end: number; key: string }[] {
   const t = arDigits(text); // one character for one: positions stay the same
@@ -97,12 +98,38 @@ export function mobilesIn(text: string): { start: number; end: number; key: stri
     last = i;
   }
   const out: { start: number; end: number; key: string }[] = [];
+  const at = /(?:00213|213)0?[567]\d{8}|0[567]\d{8}/y;
   for (const g of groups) {
     const d = g.map((i) => t[i]).join('');
-    const re = d.length === 9 ? /^[567]\d{8}$/g : /(?:00213|213)0?[567]\d{8}|0[567]\d{8}/g;
-    for (const m of d.matchAll(re)) {
-      const start = g[m.index!];
-      out.push({ start: start > 0 && t[start - 1] === '+' ? start - 1 : start, end: g[m.index! + m[0].length - 1] + 1, key: `0${m[0].slice(-9)}` });
+    // where each block of digits starts and ends, as places in d (a gap in the text between g[k-1] and g[k])
+    const starts = new Set<number>([0]);
+    const ends = new Set<number>([d.length]);
+    for (let k = 1; k < g.length; k++)
+      if (g[k] !== g[k - 1] + 1) {
+        starts.add(k);
+        ends.add(k);
+      }
+    const found: { from: number; to: number }[] = [];
+    if (d.length === 9 && /^[567]\d{8}$/.test(d)) found.push({ from: 0, to: 9 });
+    else {
+      const matchAt = (i: number) => {
+        at.lastIndex = i;
+        const m = at.exec(d);
+        return m ? i + m[0].length : -1;
+      };
+      let i = 0;
+      while (i < d.length) {
+        const prevEnd = found.length ? found[found.length - 1].to : -1;
+        const to = starts.has(i) || i === prevEnd ? matchAt(i) : -1;
+        if (to > 0 && (ends.has(to) || matchAt(to) > 0)) {
+          found.push({ from: i, to });
+          i = to;
+        } else i++;
+      }
+    }
+    for (const f of found) {
+      const start = g[f.from];
+      out.push({ start: start > 0 && t[start - 1] === '+' ? start - 1 : start, end: g[f.to - 1] + 1, key: `0${d.slice(f.from, f.to).slice(-9)}` });
     }
   }
   return out;
@@ -310,17 +337,17 @@ const missing = (c: MeasureChat): MeasureScore =>
 
 const whole = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
 /** What is wrong in a run's numbers (tokens, time, prices must be whole numbers ≥ 0): empty when it can be summed. */
-export function runProblems(replies: Record<string, Record<string, MeasureReply>>, prices: Record<string, ModelPrice>): string[] {
+export function runProblems(replies: Record<string, Record<string, MeasureReply>>, prices: Record<string, ModelPrice> = {}): string[] {
   const out: string[] = [];
-  for (const [model, rs] of Object.entries(replies))
+  for (const [model, rs] of Object.entries(replies ?? {}))
     for (const [id, r] of Object.entries(rs))
       if (typeof r?.text !== 'string' || !whole(r.inTokens) || !whole(r.outTokens) || !whole(r.ms)) out.push(`${model} / ${id}: text, inTokens, outTokens, ms`);
-  for (const [model, p] of Object.entries(prices)) if (!whole(p?.inCents) || !whole(p?.outCents)) out.push(`${model}: price inCents, outCents`);
+  for (const [model, p] of Object.entries(prices ?? {})) if (!whole(p?.inCents) || !whole(p?.outCents)) out.push(`${model}: price inCents, outCents`);
   return out;
 }
 
 /** The scores and costs of each model over the same chats. A chat a model did not answer counts as failed everywhere. */
-export function summarize(chats: MeasureChat[], replies: Record<string, Record<string, MeasureReply>>, prices: Record<string, ModelPrice>): ModelSummary[] {
+export function summarize(chats: MeasureChat[], replies: Record<string, Record<string, MeasureReply>>, prices: Record<string, ModelPrice> = {}): ModelSummary[] {
   const bad = runProblems(replies, prices);
   if (bad.length) throw new Error(`not whole numbers: ${bad.join('; ')}`);
   return Object.keys(replies).map((model) => {

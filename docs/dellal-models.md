@@ -30,9 +30,10 @@ The autopilot never reads real conversations (AGENTS.md §3.1) and never opens a
     alef / ya / ta marbuta in any form, never inside a longer word (« علي » is not cut out of « عليكم »), addresses
     with any spaces or line breaks — every Algerian mobile in any form, listed or not (`0699 00 00 11`,
     `0699/00/11/22`, `+213 699…`, `00213…`, `213…` of a wa.me link, Arabic digits, two numbers side by side, a
-    number right after an amount; nine digits alone such as `699001122` too, so a 9-digit parcel number starting
+    number right after an amount, never a price list such as « 3500, 5000, 6500 »; nine digits alone such as `699001122` too, so a 9-digit parcel number starting
     with 5, 6 or 7 is replaced as well) and every e-mail. Made-up names never share a part with a real one of the
-    chat. The same real value always gets the same made-up
+    chat. An address is found only as listed (in any spacing): part of it typed alone (« rue Didouche ») is not.
+    The same real value always gets the same made-up
     one: phones `0500 00 0x xx`, e-mails `clientN@exemple.dz`, names « Amine Test », « Sara Exemple »…, addresses
     « Rue Exemple n° N ». Products, prices, wilayas and communes stay: they are what is scored.
   - `leaks(real, made)` lists what of the real chat is still in the anonymized one; `notMadeUp(texts)` finds a

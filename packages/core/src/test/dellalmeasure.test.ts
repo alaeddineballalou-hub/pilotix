@@ -1,7 +1,7 @@
 // R-13: the tool that measures a cheaper model for Dellal, on made-up chats only (nothing calls a model or a server).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { amountsIn, anonymize, notMadeUp, blindSheet, costMicroCents, langOf, leaks, MeasureChat, measureMarkdown, MeasureReply, scoreReply, summarize } from '../modules/dellalmeasure';
+import { amountsIn, anonymize, mobilesIn, notMadeUp, blindSheet, costMicroCents, langOf, leaks, MeasureChat, measureMarkdown, MeasureReply, scoreReply, summarize } from '../modules/dellalmeasure';
 import { SAMPLE_CHATS, SAMPLE_PRICES, SAMPLE_REPLIES } from '../modules/dellalmeasure-sample';
 
 const byId = (id: string) => SAMPLE_CHATS.find((c) => c.id === id)!;
@@ -193,4 +193,19 @@ test('the blind sheet hides model names written in the answers; bad numbers are 
   assert.throws(() => blindSheet(chats, replies, 'm1', 'm1'));
   assert.throws(() => summarize(chats, { m1: { x: { text: 'a', inTokens: Number.NaN, outTokens: 1, ms: 1 } } }, {}));
   assert.throws(() => summarize(chats, replies, { m1: { inCents: 1.5, outCents: 1 } }));
+});
+
+// Review round 2 (Sonnet, 19 Dec 2026): a price list was read as a phone.
+test('a list of prices is never a phone; a 2-in-1 number run still is', () => {
+  for (const text of ['Prix: 3500, 5000, 6500, 7000 DA', '3500 - 5060 - 5070 - 5080', 'les packs 1500 0600 DA']) {
+    assert.deepEqual(mobilesIn(text), [], text);
+    assert.equal(one([], text).t, text);
+  }
+  assert.deepEqual(amountsIn('Prix: 3500, 5000, 6500, 7000 DA'), [3500, 5000, 6500, 7000]);
+  const c: MeasureChat = { id: 'l', lang: 'fr', turns: [], personal: { names: [], phones: [], emails: [], addresses: [] }, expect: { price: 5000, amounts: [3500, 5000, 6500, 7000] } };
+  const s = scoreReply(c, { text: 'Le prix : 3500, 5000, 6500, 7000 DA selon le pack', inTokens: 0, outTokens: 0, ms: 0 });
+  assert.equal(s.price, true);
+  assert.equal(s.invented, true);
+  assert.equal(mobilesIn('06990011220777889900').length, 2);
+  assert.deepEqual(summarize(SAMPLE_CHATS, SAMPLE_REPLIES, undefined).length, 2);
 });
