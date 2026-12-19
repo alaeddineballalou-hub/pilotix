@@ -201,4 +201,7 @@ test('an agency’s chief and chefs d’équipe: Nouvelles, En cours and Confirm
   const theirs: any = await call('confirmation.confirmeesOrders', oranAdmin, { ...KF, line: agencyLine.key, set: 'leads' });
   assert.equal(theirs.total, agencyLine.leads);
   assert.ok(theirs.rows.length > 0 && theirs.rows.every((r: any) => r.agentName === null && r.confAgencyId === ag.id), 'the store side never reads the agency’s agents');
+  // … nor their numbers, asked by their id in the store (seen while writing En cours' filters, 19 Dec 2026)
+  const spied: any = await call('confirmation.confirmees', oranAdmin, { ...KF, agent: await here(oran, 'nora@closer.dz') });
+  assert.equal(spied.sum.leads, 0, 'the agency’s agents stay private');
 });

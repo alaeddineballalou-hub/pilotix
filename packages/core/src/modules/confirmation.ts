@@ -1417,7 +1417,8 @@ async function cfLeads(ctx: Ctx, i: z.infer<typeof CfInput>) {
     .map((aid) => ({ id: pid(aid)!, name: who.get(aid) ?? '—' }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const prodChoices = [...new Map(O.flatMap((o) => prods.get(o.id) ?? []).map((p) => [p.id, p])).values()].sort((a, b) => a.name.localeCompare(b.name));
-  if (i.agent) O = O.filter((o) => o.agentId !== null && pid(o.agentId) === i.agent);
+  // (on the store's side, never an agency's agent, even asked by his number: its agents are private)
+  if (i.agent) O = O.filter((o) => o.agencyId === ownA && o.agentId !== null && pid(o.agentId) === i.agent);
   if (i.product) O = O.filter((o) => (prods.get(o.id) ?? []).some((p) => p.id === i.product));
   const L = O.map((o) => {
     const note = last.get(o.id)?.note ?? null;
