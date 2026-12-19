@@ -56,6 +56,7 @@ import { sellerWork } from './agencywork';
 import { ringBell } from './bell';
 import { photoStore } from './hdphotos';
 import { daysAgo, hiddenPhones, overAtSql, overSql, PHONE_DAYS } from './oldphones';
+import { personMail } from './ownerplace';
 import { pushOnly } from './push';
 import { treeOf } from './teamtree';
 
@@ -100,7 +101,8 @@ const isCaller = (roles: readonly string[]) => roles.some((r) => (CALLERS as rea
 async function spacesOf(ctx: Ctx): Promise<{ db: Db; id: number }[]> {
   const here = { db: ctx.db, id: Number(ctx.session.profile.id) };
   if (!ctx.t || !ctx.shop) return [here];
-  const others = await membershipsOf(ctx.t, ctx.session.profile.email).catch(() => []);
+  // (an agency's owner in his own store: his account there carries another e-mail, ownerplace.ts)
+  const others = await membershipsOf(ctx.t, personMail(ctx.session.profile.email)).catch(() => []);
   const out = [here];
   for (const m of others) if (m.shopId !== ctx.shop.id) out.push({ db: ctx.t.shop(m.schema), id: m.profileId });
   return out;

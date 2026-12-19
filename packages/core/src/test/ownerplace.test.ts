@@ -5,7 +5,8 @@
 // places do not move. Anyone who does not own both is refused as before, and a change of owner closes it at once.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { call, Ctx, login, migrate, migrateAll, PCtx, pgliteTenancy, platformCall, seedBase, shopCtx, shopStatus, staffLogin, Tenancy } from '../index';
+import { z } from 'zod';
+import { call, Ctx, login, migrate, migrateAll, PCtx, pgliteTenancy, platformCall, REGISTRY, seedBase, sellerProcsOf, shopCtx, shopStatus, staffLogin, Tenancy } from '../index';
 import { accountByEmail, addStore, attachProfile, confirmSignup, loadShop, membershipsOf, setAccountPassword, startSignup, storeChoices } from '../platform';
 import { hashPassword } from '../modules/users';
 import { createOrder } from '../modules/orders';
@@ -253,6 +254,64 @@ test('he also works in his agency: its split, its managers and « Attribuer » k
   const seen: any = await call('agency.assign.get', chief, {});
   assert.deepEqual(seen.conf.filter((x: any) => x.id === mineId).map((x: any) => [x.load, x.shops]), [[1, [store.id]]]);
 });
+
+/** A small valid input for an action, from its schema: the order `id` where it wants an order, the partner's account (2) for a person. */
+function sample(s: any, id: number, key = ''): unknown {
+  if (!s) return null;
+  if (s.const !== undefined) return s.const;
+  if (s.enum) return s.enum[0];
+  const one = (s.anyOf ?? s.oneOf ?? s.allOf)?.find((x: any) => x.type !== 'null');
+  if (one) return sample(one, id, key);
+  if (s.type === 'object') return Object.fromEntries((s.required ?? []).filter((k: string) => !('default' in (s.properties[k] ?? {}))).map((k: string) => [k, sample(s.properties[k], id, k)]));
+  if (s.type === 'array') return [sample(s.items, id, key)];
+  if (s.type === 'integer' || s.type === 'number') return /^(id|ids|orderId|orderIds)$/.test(key) ? id : /agent|profile|user|person|manager/i.test(key) ? 2 : Math.max(1, s.minimum ?? 1);
+  if (s.type === 'boolean') return true;
+  if (s.type === 'string') return /phone/i.test(key) ? '0555000111' : /month/i.test(key) ? '2026-12' : s.format === 'date' || /^(from|to|day|date)$/i.test(key) ? '2026-12-19' : 'abc'.padEnd(s.minLength ?? 3, 'a').slice(0, s.maxLength ?? 60);
+  return undefined;
+}
+
+for (const kind of ['agency', 'marketer'] as const)
+  test(`the same rules (${kind}): each of its actions in a store answers its owner the same, in his own store or in someone else’s`, async () => {
+    const now = Date.now();
+    // two servers made the same way; in the second one the same login owns the store and its partner
+    const [theirs, his] = await Promise.all(
+      [false, true].map(async (one) => {
+        const { t, p } = await server();
+        const store = await signup(t, 'store', 'Baby joy', ME);
+        const chief = one ? ME : 'wolf@closer.dz';
+        const partner = one ? await mine(t, kind, 'The Closer') : await signup(t, kind, 'The Closer', chief);
+        assert.deepEqual(await link(t, p, partner, chief, store, ME), []);
+        const me = await as(t, store, ME);
+        // the first is the agency's (a landing page), the second the store's own (its site)
+        for (const how of ['form', 'site'] as const) await order(me, `06610000${how === 'form' ? '01' : '02'}`, how);
+        await me.db.query(`UPDATE orders SET created_at = $1`, [new Date(now).toISOString()]);
+        assert.equal((await places(t, store, ME)).length, one ? 2 : 1);
+        return { ask: async (seller: number | 'all') => ({ ...(await as(t, partner, chief, seller)), now: () => now }), store: store.id };
+      }),
+    );
+    // what differs between two servers: the e-mails, the clock, the keys made at random
+    const clean = (x: unknown) =>
+      String(JSON.stringify(x))
+        .replace(/wolf@(closer|example)\.dz/g, 'E')
+        .replace(/\d{4}-\d\d-\d\d[T ][\d:.]+(Z|\+00(:00)?)?|\b1\d{12}\b/g, 'T')
+        .replace(/[0-9a-f]{64}/g, 'K');
+    const answer = (name: string, c: Ctx, i: unknown) => call(name, c, structuredClone(i)).then(clean, (e) => `${e.code}: ${clean(e.message)}`);
+    const different: unknown[] = [];
+    let answered = 0;
+    for (const seller of ['one', 'all'] as const) {
+      const [a, b] = await Promise.all([theirs, his].map((w) => w.ask(seller === 'one' ? w.store : 'all')));
+      for (const name of sellerProcsOf(kind)) {
+        const schema = z.toJSONSchema((REGISTRY as any)[name].input, { io: 'input', unrepresentable: 'any' });
+        for (const i of new Set([1, 2].map((id) => JSON.stringify(sample(schema, id) ?? {})))) {
+          const [x, y] = [await answer(name, a, JSON.parse(i)), await answer(name, b, JSON.parse(i))];
+          if (x !== y) different.push({ name, seller, input: i, theirs: x, his: y });
+          else if (!/^[a-z_]+: /.test(x)) answered++;
+        }
+      }
+    }
+    assert.deepEqual(different, []);
+    assert.ok(answered > 20, `only ${answered} actions answered`);
+  });
 
 test('the second account’s e-mail: the person’s own in front, closed accounts’ domain; any other e-mail is left as it is', () => {
   assert.equal(placeMail('Wolf@Example.dz', 12), 'wolf@example.dz#12@pilotix.invalid');
