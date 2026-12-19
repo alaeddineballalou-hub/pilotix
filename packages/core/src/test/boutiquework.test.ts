@@ -3,6 +3,7 @@
 // boutique; an order of another boutique opens and works there; nothing outside the order work runs there that way.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { DEFAULT_MANAGEMENT_PLAN, planShown } from '@pilotix/shared';
 import { call, Ctx, login, migrate, migrateAll, OTHER_BOUTIQUE, PCtx, pgliteTenancy, platformCall, REGISTRY, seedBase, shopCtx, shopStatus, staffLogin, Tenancy } from '../index';
 import { loadShop, passwordFromLink } from '../platform';
 
@@ -196,7 +197,9 @@ test('the team: a new person made in the boutiques ticked, the same roles; « Bo
   const inA = await as(t, A, SELLER, PW);
   const user = { name: 'Nadia', email: 'nadia@shops.dz', phone: '0661000077', roles: ['confirmation', 'suivi'], password: PW };
   const made: any = await call('users.create', inA, user);
-  const r: any[] = (await call('users.addToBoutiques', inA, { shops: [B, C, A], user })) as any[];
+  // « + Nouveau »: his other boutiques, nobody in them yet
+  assert.deepEqual((await call('users.inBoutiques', inA, { id: null }) as any[]).map((x) => [x.id, x.in, x.may]).sort(), [[B, false, true], [C, false, true]].sort());
+  const r: any[] = (await call('users.setBoutiques', inA, { id: made.id, add: [{ shop: B }, { shop: C }, { shop: A }] })) as any[];
   assert.deepEqual(r.map((x) => [x.id, x.ok]).sort(), [[B, true], [C, true]].sort());
   const inB = await as(t, B, SELLER, PW);
   const nB = (await call('users.list', inB, {}) as any[]).find((u) => u.name === 'Nadia');
@@ -204,9 +207,9 @@ test('the team: a new person made in the boutiques ticked, the same roles; « Bo
   // she logs in to B with the same password
   const sB = (await loadShop(t, { id: B }))!;
   assert.ok(await login(t.shop(sB.schema), 'nadia@shops.dz', PW));
-  // twice in B: refused there, said in the answer
-  const again: any[] = (await call('users.addToBoutiques', inA, { shops: [B], user })) as any[];
-  assert.equal(again[0].ok, false);
+  // ticked twice: still one account there
+  await call('users.setBoutiques', inA, { id: made.id, add: [{ shop: B }] });
+  assert.equal((await call('users.list', inB, {}) as any[]).filter((u) => u.name === 'Nadia').length, 1);
   // « Boutiques »: Nadia works in the three, Karim too
   const where: any = await call('users.boutiques', inA, {});
   assert.deepEqual([...where[String(made.id)]].sort(), [A, B, C].sort());
@@ -214,8 +217,126 @@ test('the team: a new person made in the boutiques ticked, the same roles; « Bo
   await call('users.create', inA, { name: 'Rania', email: 'rania@shops.dz', phone: '0661000078', roles: ['confirmation'], password: PW });
   const rania = await as(t, A, 'rania@shops.dz', PW);
   assert.deepEqual(await call('users.boutiques', rania, {}), {});
-  const none: any[] = (await call('users.addToBoutiques', rania, { shops: [B], user: { ...user, email: 'x@shops.dz', phone: '0661000079' } })) as any[];
-  assert.equal(none.length, 0, 'Rania has no account in B');
+  assert.deepEqual(await call('users.inBoutiques', rania, { id: made.id }), []);
+  await assert.rejects(call('users.setBoutiques', rania, { id: made.id, remove: [B] }), /Accès refusé/);
+});
+
+/** Karim's two boutiques (A and B), and Sport Nadia (C), another seller's: the team's tests below. */
+async function sellers() {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const t = pgliteTenancy(new PGlite() as any);
+  await migrate(t.shop('public'), (sql) => t.exec('public', sql));
+  await seedBase(t.shop('public'), { ...OWNER, name: 'Amine' });
+  await migrateAll(t);
+  const { staff } = await staffLogin(t, OWNER.email, OWNER.password);
+  const pctx: PCtx = { t, staff, now: () => Date.now() };
+  const p = (name: string, input: unknown = {}) => platformCall(name, pctx, input) as Promise<any>;
+  const biz = (await p('p.plans.list')).find((x: any) => x.code === 'business');
+  const ids: number[] = [];
+  for (const [name, ownerName, ownerEmail] of [['Baby Shop', 'Karim', SELLER], ['Kids Shop', 'Karim', SELLER], ['Sport Nadia', 'Nadia', 'nadia@sport.dz']]) {
+    const made = await p('p.shops.create', { name, ownerName, ownerEmail, planId: biz.id, trialDays: 14 });
+    if (made.mail?.token) await passwordFromLink(t, made.mail.token, PW);
+    ids.push(made.id);
+  }
+  return { t, A: ids[0], B: ids[1], C: ids[2] };
+}
+
+test('« Modifier » › « Boutiques » (19 Dec 2026): someone of one boutique works in another too, and stops, from their form', async () => {
+  const { t, A, B, C } = await sellers();
+  const inA = await as(t, A, SELLER, PW);
+  const inB = await as(t, B, SELLER, PW);
+  const SALMA = { name: 'Salma', email: 'salma@shops.dz', phone: '0661000011', password: 'Salma-Own-Password-1' };
+  const salma: any = await call('users.create', inA, { ...SALMA, roles: ['admin'] });
+  const placesOf = async (id: number) => (await call('users.inBoutiques', inA, { id })) as any[];
+  const set = (c: Ctx, input: unknown) => call('users.setBoutiques', c, input) as Promise<any[]>;
+  const peopleOfB = async () => (await call('users.list', inB, {})) as any[];
+
+  // Karim's other boutique is offered, Salma is not in it; another seller's boutique is never named
+  assert.deepEqual((await placesOf(salma.id)).map((x) => [x.id, x.name, x.in, x.may, x.owner]), [[B, 'Kids Shop', false, true, false]]);
+
+  // ticked: she works there too — the same name, phone and roles, her own password
+  assert.deepEqual(await set(inA, { id: salma.id, add: [{ shop: B }] }), [{ id: B, name: 'Kids Shop', did: 'add', ok: true }]);
+  const there = (await peopleOfB()).find((u) => u.email === SALMA.email);
+  assert.deepEqual([there.name, there.phone, there.roles, there.active], ['Salma', salma.phone, ['admin'], true]);
+  const salmaB = await as(t, B, SALMA.email, SALMA.password);
+  assert.equal(salmaB.session.isAdmin, true);
+  assert.equal((await placesOf(salma.id))[0].in, true);
+
+  // another seller's boutique: refused, nothing made there
+  const no = await set(inA, { id: salma.id, add: [{ shop: C }] });
+  assert.deepEqual([no[0].ok, no[0].error], [false, 'Vous n’avez pas de compte dans cette boutique']);
+  const sC = (await loadShop(t, { id: C }))!;
+  assert.equal((await t.shop(sC.schema).query('SELECT 1 FROM profiles WHERE email = $1', [SALMA.email])).length, 0);
+
+  // the owner of a boutique keeps his account there, whoever unticks it; nobody takes himself off
+  const salmaA = await as(t, A, SALMA.email, SALMA.password);
+  const karimInA = inA.session.profile.id;
+  assert.equal(((await call('users.inBoutiques', salmaA, { id: karimInA })) as any[])[0].owner, true);
+  assert.match((await set(salmaA, { id: karimInA, remove: [B] }))[0].error, /propriétaire/);
+  assert.match((await set(salmaA, { id: salma.id, remove: [B] }))[0].error, /propre accès/);
+  assert.ok((await peopleOfB()).every((u) => u.active), 'both still open there');
+
+  // unticked: her account there is closed, the one here stays open
+  assert.deepEqual(await set(inA, { id: salma.id, remove: [B] }), [{ id: B, name: 'Kids Shop', did: 'remove', ok: true }]);
+  await assert.rejects(as(t, B, SALMA.email, SALMA.password), /désactivé/);
+  assert.ok(await as(t, A, SALMA.email, SALMA.password));
+  assert.equal((await placesOf(salma.id))[0].in, false);
+
+  // ticked again, with another role since: the same account opens again (never a second one), with the roles of now
+  await call('users.update', inA, { id: salma.id, roles: ['depot'] });
+  assert.equal((await set(inA, { id: salma.id, add: [{ shop: B }] }))[0].ok, true);
+  const back = (await peopleOfB()).filter((u) => u.email === SALMA.email);
+  assert.deepEqual(back.map((u) => [u.id, u.active, u.roles]), [[there.id, true, ['depot']]]);
+  assert.ok(await as(t, B, SALMA.email, SALMA.password));
+
+  // archived there: said, never opened behind the archive's back
+  await set(inA, { id: salma.id, remove: [B] });
+  await call('archive.set', inB, { kind: 'users', ids: [there.id], archived: true });
+  assert.match((await set(inA, { id: salma.id, add: [{ shop: B }] }))[0].error, /archivé/);
+
+  // closed here: first opened here
+  await call('users.update', inA, { id: salma.id, active: false });
+  await assert.rejects(set(inA, { id: salma.id, add: [{ shop: B }] }), /activez-le d’abord/);
+});
+
+test('« Boutiques » and the pay plans: each boutique’s own plans, asked for before the person is added, never stopped by a tick', async () => {
+  const { t, A, B } = await sellers();
+  const inA = await as(t, A, SELLER, PW);
+  const inB = await as(t, B, SELLER, PW);
+  const plan = (rate: number) => ({ ...structuredClone(DEFAULT_MANAGEMENT_PLAN), agentTask: 'confirmation', method: 'fixed', trigger: 'delivered', rate });
+  const save = (c: Ctx, name: string, rate: number) => call('management.planSave', c, { name, kind: 'agent', configuration: plan(rate) }) as Promise<any>;
+  const a1 = await save(inA, 'Conf A', 100);
+  // (each boutique numbers its own plans: A's number never means B's plan)
+  const b1 = await save(inB, 'Conf B', 70);
+  const samira: any = await call('users.create', inA, { name: 'Samira', email: AGENT, phone: '0661000001', roles: ['confirmation'], password: PW, plans: [{ task: 'confirmation', planId: a1.id }] });
+  const set = (input: unknown) => call('users.setBoutiques', inA, { id: samira.id, ...(input as object) }) as Promise<any[]>;
+  const place = async () => ((await call('users.inBoutiques', inA, { id: samira.id })) as any[])[0];
+
+  // B's plans are offered, with nothing of A's
+  assert.deepEqual([(await place()).plans, (await place()).has], [[{ id: b1.id, name: 'Conf B', task: 'confirmation' }], []]);
+  // without one, B refuses as its own form does, and nothing is made there
+  assert.match((await set({ add: [{ shop: B }] }))[0].error, /Choisissez le plan de paie : Confirmation/);
+  assert.equal(((await call('users.list', inB, {})) as any[]).filter((u) => u.email === AGENT).length, 0);
+  // with B's: she is paid there by B's plan, here by A's
+  assert.equal((await set({ add: [{ shop: B, plans: [{ task: 'confirmation', planId: b1.id }] }] }))[0].ok, true);
+  const there = ((await call('users.list', inB, {})) as any[]).find((u) => u.email === AGENT);
+  assert.deepEqual(((await call('pay.planChoices', inB, { personId: there.id })) as any).current, [{ task: 'confirmation', planId: b1.id, name: 'Conf B' }]);
+  assert.deepEqual(((await call('pay.planChoices', inA, { personId: samira.id })) as any).current, [{ task: 'confirmation', planId: a1.id, name: 'Conf A' }]);
+  // a plan running there stops on a day chosen there: the tick is refused, she still works there
+  assert.deepEqual((await place()).has, ['confirmation']);
+  assert.match((await set({ remove: [B] }))[0].error, /plan de paie/);
+  assert.equal((await place()).in, true);
+});
+
+test('the plan a form shows before anyone picks: the person’s own, else the only one of a job that needs it — never an administrator’s', () => {
+  const plans = [{ id: 67, task: 'confirmation' as const }, { id: 68, task: 'depot' as const }, { id: 69, task: 'depot' as const }];
+  // an administrator without a plan stays without one when his form is saved for anything else
+  assert.equal(planShown('confirmation', { need: false, current: [], plans }), null);
+  assert.equal(planShown('confirmation', { need: false, current: [{ task: 'confirmation', planId: 67 }], plans }), 67);
+  // a job that needs one: the only one is picked by itself, two wait for a choice
+  assert.equal(planShown('confirmation', { need: true, current: [], plans }), 67);
+  assert.equal(planShown('depot', { need: true, current: [], plans }), null);
+  assert.equal(planShown('depot', { need: true, current: [{ task: 'depot', planId: 69 }], plans }), 69);
 });
 
 test('« Toutes les boutiques » › Dépôt and Caisse: added up and boutique by boutique; a return received in its boutique', async () => {

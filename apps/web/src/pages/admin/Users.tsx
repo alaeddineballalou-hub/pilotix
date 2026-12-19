@@ -1,5 +1,5 @@
 // Utilisateurs: the Rôles table and one list per role, with the create / edit form (users.create / users.update).
-import { ACCOUNT_LIMITS, ADMIN_LIMITS, type AgencyJob, LEADING_JOBS, AgencySellerWork, jobFromRoles, CUSTOM_ID, expandRoles, LANGUAGES, payTasksIn, Profile, RIGHTS, RIGHTS_ROLES, type RightsRole, Role, type RoleRights, roleRightsSet, ROLES, roleSummary, type PayTask } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, ADMIN_LIMITS, type AgencyJob, LEADING_JOBS, AgencySellerWork, jobFromRoles, CUSTOM_ID, expandRoles, LANGUAGES, payTasksIn, planShown, Profile, RIGHTS, RIGHTS_ROLES, type RightsRole, Role, type RoleRights, roleRightsSet, ROLES, roleSummary, type PayTask } from '@pilotix/shared';
 import { FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { canSee, NAV } from '../../layout/nav';
@@ -12,8 +12,9 @@ import { when } from '../../lib/format';
 import { Card, copyText, Empty, ErrorBox, Field, Icon, Loading, StageBar } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
-import { ConfirmButton } from './bits';
+import { ConfirmButton, PlanSelect } from './bits';
 import { LeaveConfirm } from './LeaveConfirm';
+import { BoutiquesField, usePersonBoutiques } from './PersonBoutiques';
 import { TeamEditor } from '../dashboard/Teams';
 import { RoleRightsPage } from './RoleRights';
 import { CustomRolePage, DeleteRoleButton, NewRoleModal } from './CustomRole';
@@ -628,10 +629,8 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
   const [company, setCompany] = useState<number | null>(user?.livreurCompanyId ?? null);
   const [err, setErr] = useState('');
   const [newPw, setNewPw] = useState<string | null>(null);
-  // a new person, for an owner with several boutiques: the other boutiques to add them to (the same roles)
-  const all = useAllMode();
-  const multi = !agency && !user && isAdmin && all.can;
-  const [others, setOthers] = useState<number[]>([]);
+  // an owner with several boutiques: the ones this person works in (a new person, or someone already here, never oneself)
+  const boutiques = usePersonBoutiques(user, !agency && isAdmin && (!user || (user.active && user.id !== me && !user.agencyId)), roles);
   const qc = useQueryClient();
   const companies = useRpc('admin.companies', {}, { enabled: !agency });
   // a person who already has a Pilotix account (another store) keeps their own password: the one typed here does nothing
@@ -663,13 +662,8 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
   // always asked when he has some)
   const leaveWait = payHere && !!session?.canPay && !!user && (payQ.isLoading || payQ.isPlaceholderData);
   const leavePlans = payHere && !!session?.canPay && user && !leaveWait ? (payQ.data?.current ?? []).map((c) => ({ task: c.task, name: c.name })) : [];
-  const current = (k: PayTask) => payQ.data?.current.find((c) => c.task === k)?.planId ?? null;
-  // the job's own plan, when there is only one (an agency: Pilotix makes one plan for each role)
-  const onlyPlan = (k: PayTask) => {
-    const l = (payQ.data?.plans ?? []).filter((p) => p.task === k);
-    return l.length === 1 ? l[0].id : null;
-  };
-  const planOf = (k: PayTask) => (k in plans ? (plans[k] ?? null) : (current(k) ?? onlyPlan(k)));
+  // not picked yet: the plan he has, else the only one of a job that needs it (an agency: Pilotix makes one for each role)
+  const planOf = (k: PayTask) => (k in plans ? (plans[k] ?? null) : planShown(k, { need: payNeed.includes(k), current: payQ.data?.current ?? [], plans: payQ.data?.plans ?? [] }));
   const payKind = payQ.data?.kind ?? 'store';
   // an agency person is paid for their job (Directeur, Client manager, SAV…), not only their role
   // (the administrator: his Directeur job when he named himself the Directeur, the owner, 10 Dec 2026)
@@ -713,8 +707,8 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
     e.preventDefault();
     if (jobsHere && !job) return setErr(t('admin.users.needRole'));
     if (!roles.length) return setErr(t('admin.users.needRole'));
-    const missing = payNeed.filter((k) => !planOf(k) && plansFor(k).length > 0);
-    if (missing.length) return setErr(t('admin.users.payNeed', { jobs: missing.map((k) => t(`paie.tasks.${k}`)).join(', ') }));
+    const missing = [...payNeed.filter((k) => !planOf(k) && plansFor(k).length > 0).map((k) => t(`paie.tasks.${k}`)), ...boutiques.missing];
+    if (missing.length) return setErr(t('admin.users.payNeed', { jobs: missing.join(', ') }));
     setErr('');
     const payPlans = payJobs.flatMap((k) => {
       const id = planOf(k);
@@ -745,19 +739,20 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
         .catch(teamErr);
     else if (user)
       void placeTeam(user.id)
-        .then(() => update.mutate({ id: user.id, ...base, ...customPart, ...(password ? { password } : {}) }))
+        .then(() =>
+          update.mutateAsync({ id: user.id, ...base, ...customPart, ...(password ? { password } : {}) }).then(
+            () => boutiques.save(user.id, base.name),
+            () => {}, // said by the action itself
+          ),
+        )
         .catch(teamErr);
     else
       void create
         .mutateAsync({ ...base, ...customPart, password })
         .then(async (made) => {
-          await placeTeam(Number((made as { id: number }).id)).catch(teamErr);
-          if (!multi || !others.length) return;
-          const r = await rpc('users.addToBoutiques', { shops: others, user: { ...base, password } });
-          void qc.invalidateQueries();
-          const ok = r.filter((x) => x.ok).map((x) => x.name);
-          if (ok.length) toast(t('admin.users.addedIn', { name: base.name, list: ok.join(', ') }), 'ok', 6000);
-          for (const x of r.filter((y) => !y.ok)) toast(t('admin.users.notAddedIn', { shop: x.name, error: x.error ?? '' }), 'bad', 8000);
+          const id = Number((made as { id: number }).id);
+          await placeTeam(id).catch(teamErr);
+          await boutiques.save(id, base.name).catch(teamErr);
         })
         .catch(() => {});
   };
@@ -835,6 +830,7 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
             </select>
           </Field>
         )}
+        <BoutiquesField of={boutiques} customRole={customVal ? (cq.data?.roles.find((c) => c.id === customVal)?.name ?? customNow?.name ?? null) : null} />
         {payJobs.length > 0 && (
           <Field label={t('admin.users.payPlans')} hint={t(roles.includes('admin') ? 'admin.users.payPlansHintAdmin' : 'admin.users.payPlansHint')}>
             <div className="px-payplans">
@@ -847,14 +843,7 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
                       <b>{t(`paie.tasks.${k}`)}</b> <em className={need ? 'px-payplan-req' : 'muted'}>{need ? t('paie.board.plans.required') : t('paie.board.plans.optional')}</em>
                     </span>
                     {list.length ? (
-                      <select value={planOf(k) ?? ''} required={need} aria-invalid={need && !planOf(k)} onChange={(e) => setPlans((x) => ({ ...x, [k]: e.target.value ? Number(e.target.value) : null }))}>
-                        <option value="">{need ? t('admin.users.payPick') : t('admin.users.payNone')}</option>
-                        {list.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
+                      <PlanSelect need={need} plans={list} value={planOf(k)} onChange={(id) => setPlans((x) => ({ ...x, [k]: id }))} />
                     ) : (
                       <span className="form-err">
                         {t('admin.users.payNoPlanYet')} {payQ.data && <a href={payQ.data.plansUrl}>{t('paie.board.plans.create')}</a>}
@@ -883,24 +872,6 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
           <p className="muted small">{tp('jobs.clientFrom', { name: clientMgr.name })}</p>
         ) : (
           agency && <SellersField value={sellers} onChange={setSellers} />
-        )}
-        {multi && (
-          <Field label={t('admin.users.boutiques')} hint={t('admin.users.boutiquesHint')}>
-            <div className="row" style={{ flexWrap: 'wrap', gap: '8px 16px' }}>
-              {all.boutiques.map((b) => (
-                <label key={b.id} className="row nowrap" style={{ gap: 8 }}>
-                  <input
-                    type="checkbox"
-                    checked={b.current || others.includes(b.id)}
-                    disabled={b.current}
-                    onChange={() => setOthers((cur) => (cur.includes(b.id) ? cur.filter((x) => x !== b.id) : [...cur, b.id]))}
-                  />
-                  <BoutiqueLogo name={b.name} logo={b.logo} size={22} />
-                  {b.name}
-                </label>
-              ))}
-            </div>
-          </Field>
         )}
         {isAdmin && !agency && !roles.includes('admin') && (
           <p className="muted small">

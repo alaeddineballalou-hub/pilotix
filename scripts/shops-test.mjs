@@ -365,6 +365,29 @@ await section('« Mes boutiques »: the owner renames a boutique; its link never
   ok('another seller cannot change the boutique');
 });
 
+await section('Utilisateurs › « Modifier » › « Boutiques »: someone of one boutique works in another of the owner’s too, and stops', async () => {
+  const T = ctx.signup1.token;
+  const other = ctx.signup1.fourth;
+  const salma = em('salma');
+  const pw = 'Salma-Password-1';
+  const made = await rpc(T, 'users.create', { phone: newPhone(), name: 'Salma', email: salma, password: pw, roles: ['admin'], language: 'fr' });
+  const places = await rpc(T, 'users.inBoutiques', { id: made.id });
+  assert.equal(places.find((p) => p.id === other)?.in, false);
+  assert.equal((await rpc(T, 'users.setBoutiques', { id: made.id, add: [{ shop: other }] }))[0].ok, true);
+  const there = await login(salma, pw, other);
+  assert.equal(there.session.shop.id, other);
+  assert.equal(there.session.isAdmin, true);
+  ok('ticked: added there with her role, and her own password opens it');
+  const here = await login(salma, pw, ctx.signup1.shopId);
+  const owner = (await rpc(T, 'users.list', {})).find((u) => u.email === ctx.signup1.email);
+  await fails(rpc(here.token, 'users.setBoutiques', { id: owner.id, remove: [other] }), 403, /propriétaire/);
+  ok('another admin never takes the owner off his boutiques');
+  assert.equal((await rpc(T, 'users.setBoutiques', { id: made.id, remove: [other] }))[0].ok, true);
+  await fails(rpc(there.token, 'me.get'), 401);
+  assert.equal((await rpc(here.token, 'me.get')).profile.email, salma);
+  ok('unticked: her session there ends at once, the one here goes on');
+});
+
 await section('The team: the owner is protected; an admin sets passwords only of people in this store alone', async () => {
   const T = (await login(ctx.owner1.email, ctx.owner1.password, ctx.owner1.shopId)).token;
   const list = await rpc(T, 'users.list', {});

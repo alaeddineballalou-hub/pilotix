@@ -97,5 +97,5 @@ export const FREE_ACTIONS: readonly string[] = [
   'suppliers.list',
   // team levels: the owner or a chef with « Peut créer des comptes » (teamplace.ts checks it)
   'teams.of', 'teams.place',
-  'users.addToBoutiques', 'users.boutiques', 'users.create', 'users.list', 'users.phoneCheck', 'users.update',
+  'users.boutiques', 'users.create', 'users.inBoutiques', 'users.list', 'users.phoneCheck', 'users.setBoutiques', 'users.update',
 ];

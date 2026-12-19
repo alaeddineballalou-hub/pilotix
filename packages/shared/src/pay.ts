@@ -120,6 +120,18 @@ export function payTasksAllowed(roles: readonly string[]): PayTask[] {
   return payTasksOf(roles);
 }
 
+/**
+ * The plan a person's form shows for one of their jobs before anyone picks one: the one they have; else, for a job that
+ * needs a plan (payTasksOf), the only one made for it. An administrator's jobs need none: « Pas de plan » stays until a
+ * plan is picked (19 Dec 2026: an administrator saved for anything else was given the boutique's only plan, unasked).
+ */
+export function planShown(task: PayTask, o: { need: boolean; current: readonly { task: PayTask; planId: number | null }[]; plans: readonly { id: number; task: PayTask }[] }): number | null {
+  const has = o.current.find((c) => c.task === task)?.planId;
+  if (has) return has;
+  const made = o.plans.filter((p) => p.task === task);
+  return o.need && made.length === 1 ? made[0].id : null;
+}
+
 /** The role a plan's job needs. */
 export const PAY_TASK_ROLE: Record<PayTask, string> = {
   confirmation: 'confirmation',

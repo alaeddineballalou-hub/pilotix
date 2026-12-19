@@ -59,6 +59,21 @@ export const IconBtn = ({ kind, title, onClick, disabled }: { kind: 'e' | 'd' | 
   </button>
 );
 
+/** One job's pay plan in a person's form: the plans made for that job (`need`: one must be picked). */
+export function PlanSelect({ need, plans, value, onChange }: { need: boolean; plans: readonly { id: number; name: string }[]; value: number | null; onChange: (id: number | null) => void }) {
+  const { t } = useTranslation();
+  return (
+    <select value={value ?? ''} required={need} aria-invalid={need && !value} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+      <option value="">{need ? t('admin.users.payPick') : t('admin.users.payNone')}</option>
+      {plans.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function WilayaOptions() {
   return (
     <>

@@ -5,17 +5,18 @@
 // boutique (a person, a product, a company: each boutique has its own ids) is given boutique by boutique (`byShop`; null:
 // that boutique has none, it is left out). From the same screens, an order of another boutique opens and its work runs
 // inside that boutique.
+import { payIsOn, type PayTask } from '@pilotix/shared';
 import { z } from 'zod';
 import { num } from '../db';
-import { bad, Ctx, forbidden, makeSession, notFound, proc } from '../rpc';
+import { AppError, bad, Ctx, forbidden, makeSession, notFound, proc } from '../rpc';
 import { can } from './rights';
-import { attachProfile } from '../platform/accounts';
+import { attachProfile, ownerProfileId, randomToken } from '../platform/accounts';
 import { loadShop, platformSettings, shopCtx, shopStatus } from '../platform/shops';
 import { FANOUT, Fan, FanScope, fanOut, nextAcross, ORDERS_FAN, Part, Runner, Source, sum, sumDeep, Target } from './fanout';
 import type { catalogProcs } from './catalog';
 import type { pickingProcs } from './picking';
 import type { FilterOptions } from './filters';
-import { profileById } from './users';
+import { needCanEdit, PlanPicks, profileById } from './users';
 
 /** One of the person's boutiques (a store where they have their own account), and their account there. */
 export interface MyBoutique {
@@ -353,31 +354,113 @@ export async function boutiqueCall(name: string, ctx: Ctx, input: unknown, run: 
 }
 
 // ---------------------------------------------------------------- the team, boutique by boutique
-const UserIn = z.record(z.string(), z.unknown());
+const Id = z.number().int().positive();
+
+/** One of my other boutiques, for someone of this one (the « Boutiques » ticks of their form). */
+export interface PersonBoutique {
+  id: number;
+  name: string;
+  /** they work there: their account there is open */
+  in: boolean;
+  /** I handle the accounts there */
+  may: boolean;
+  /** they own it: their account there is never closed */
+  owner: boolean;
+  /** the jobs they have a pay plan for there */
+  has: PayTask[];
+  /** that boutique's own pay plans (a job with one there needs it: pay.ts › payPlansOnSave) */
+  plans: { id: number; name: string; task: PayTask }[];
+}
+
+/** Someone's account in one of my boutiques, open or closed: the same e-mail everywhere. */
+async function accountIn(c: Ctx, email: string): Promise<{ id: number; active: boolean; owner: boolean } | null> {
+  const r = (await c.db.query('SELECT id, active FROM profiles WHERE lower(email) = $1', [email]))[0];
+  if (!r) return null;
+  const s = c.t && c.shop ? await loadShop(c.t, { id: c.shop.id }) : null;
+  return { id: num(r.id), active: !!r.active, owner: !!s && (await ownerProfileId(c.t!, s)) === num(r.id) };
+}
+
+/** The pay plans of one of my boutiques, and the jobs this person has one for there. */
+async function plansIn(c: Ctx, personId: number | null): Promise<Pick<PersonBoutique, 'has' | 'plans'>> {
+  if (!payIsOn(c.shop)) return { has: [], plans: [] };
+  const { call } = await import('../index');
+  const r = (await call('pay.planChoices', c, { personId })) as { plans: PersonBoutique['plans']; current: { task: PayTask }[] };
+  return { has: r.current.map((x) => x.task), plans: r.plans };
+}
 
 export const boutiqueWorkProcs = {
-  /**
-   * Utilisateurs › new person, « Boutiques » ticked: the same account (name, e-mail, phone, roles, password) made in
-   * these other boutiques of the person, each one checking its own rules (who may add people there, its seats).
-   */
-  'users.addToBoutiques': proc(null, z.object({ shops: z.array(z.number().int().positive()).min(1).max(50), user: UserIn }), async (ctx, i) => {
-    const mine = await boutiqueWork(ctx);
-    const { call } = await import('../index');
-    const out: { id: number; name: string; ok: boolean; error?: string }[] = [];
-    for (const id of [...new Set(i.shops)]) {
-      const b = mine.find((x) => x.id === id);
-      if (!b || b.id === ctx.shop?.id) continue;
-      try {
-        const c = await boutiqueCtx(ctx, b);
-        const made = (await call('users.create', c, i.user)) as { id: number };
-        // the person's Pilotix account (one password for all their boutiques)
-        const s = ctx.t ? await loadShop(ctx.t, { id: b.id }) : null;
-        if (ctx.t && s) await attachProfile(ctx.t, s.schema, made.id);
-        out.push({ id: b.id, name: b.name, ok: true });
-      } catch (e: any) {
-        out.push({ id: b.id, name: b.name, ok: false, error: String(e?.message ?? e) });
-      }
+  /** Utilisateurs › « + Nouveau » (id null) and « Modifier », « Boutiques »: each of my other boutiques, for this person. */
+  'users.inBoutiques': proc(null, z.object({ id: Id.nullable() }), async (ctx, i) => {
+    const out: PersonBoutique[] = [];
+    if (!(await can(ctx, 'x:users'))) return out;
+    const who = i.id ? (await ctx.db.query('SELECT lower(email) AS email FROM profiles WHERE id = $1', [i.id]))[0] : null;
+    if (i.id && !who) throw notFound();
+    for (const b of await boutiqueWork(ctx)) {
+      if (b.id === ctx.shop?.id) continue;
+      const c = await boutiqueCtx(ctx, b).catch(() => null);
+      if (!c) continue;
+      const may = await can(c, 'x:users');
+      const there = who ? await accountIn(c, String(who.email)) : null;
+      out.push({ id: b.id, name: b.name, in: !!there?.active, may, owner: !!there?.owner, ...(may ? await plansIn(c, there?.id ?? null) : { has: [], plans: [] }) });
     }
+    return out;
+  }),
+
+  /**
+   * « Boutiques » saved with the person's form (the owner, 19 Dec 2026: « I should be able to add it in edit […] they
+   * belong to super admin, we can share employees »). `add`: they work there too — the same name, phone and roles, and the
+   * password they have (closed there before: the same account opens again). `remove`: their account there is closed, as
+   * « Désactiver » in that boutique (its history stays). Each boutique checks its own rules (who handles its accounts, its
+   * seats, its pay plans) and answers for itself: one that refuses never stops the others.
+   */
+  'users.setBoutiques': proc(null, z.object({ id: Id, add: z.array(z.object({ shop: Id, plans: PlanPicks.optional() })).max(50).default([]), remove: z.array(Id).max(50).default([]) }), async (ctx, i) => {
+    await needCanEdit(ctx, i.id);
+    const who = (await ctx.db.query('SELECT name, lower(email) AS email, phone, roles, language, active, agency_id, password_hash FROM profiles WHERE id = $1', [i.id]))[0];
+    if (!who) throw notFound();
+    if (who.agency_id) throw forbidden('Ce compte appartient à une agence de confirmation (ou à un marketer) : seule elle le gère');
+    if (!who.active) throw bad('Ce compte est désactivé ici : activez-le d’abord');
+    const { call } = await import('../index');
+    const mine = await boutiqueWork(ctx);
+    const out: { id: number; name: string; did: 'add' | 'remove'; ok: boolean; error?: string }[] = [];
+    const inEach = async (did: 'add' | 'remove', shops: number[], work: (c: Ctx, shop: number) => Promise<unknown>) => {
+      for (const shop of new Set(shops)) {
+        if (shop === ctx.shop?.id) continue;
+        const b = mine.find((x) => x.id === shop);
+        try {
+          if (!b) throw forbidden('Vous n’avez pas de compte dans cette boutique');
+          await work(await boutiqueCtx(ctx, b), shop);
+          out.push({ id: shop, name: b.name, did, ok: true });
+        } catch (e) {
+          // a refusal is said next to the boutique's name; anything else is a fault of ours, never hidden
+          if (!(e instanceof AppError)) throw e;
+          out.push({ id: shop, name: b?.name ?? '', did, ok: false, error: e.message });
+        }
+      }
+    };
+    await inEach('add', i.add.map((a) => a.shop), async (c, shop) => {
+      const there = await accountIn(c, String(who.email));
+      if (there?.active) return;
+      const same = { name: who.name, phone: who.phone, roles: who.roles, language: who.language, plans: i.add.find((a) => a.shop === shop)?.plans };
+      const made = (
+        there
+          ? await call('users.update', c, { ...same, id: there.id, active: true })
+          : // (a password nobody knows: theirs takes its place right below)
+            await call('users.create', c, { ...same, email: who.email, password: randomToken() })
+      ) as { id: number };
+      // one person, one password: the one they have here, then their Pilotix account's
+      await c.db.query('UPDATE profiles SET password_hash = $2 WHERE id = $1', [made.id, who.password_hash]);
+      const s = ctx.t ? await loadShop(ctx.t, { id: shop }) : null;
+      if (ctx.t && s) await attachProfile(ctx.t, s.schema, made.id);
+    });
+    await inEach('remove', i.remove, async (c) => {
+      const there = await accountIn(c, String(who.email));
+      if (!there) throw notFound('Cette personne n’a pas de compte dans cette boutique');
+      if (!there.active) return;
+      if (there.owner) throw forbidden('Cette personne est propriétaire de la boutique : son compte y reste');
+      // its pay plans stop on a day the owner picks, in that boutique (his choice 1, 11 Dec 2026): never by a tick here
+      if ((await plansIn(c, there.id)).has.length) throw bad('Un plan de paie y est en cours : ouvrez cette boutique, Utilisateurs, « Désactiver », et choisissez le jour où il s’arrête');
+      await call('users.update', c, { id: there.id, active: false });
+    });
     return out;
   }),
 

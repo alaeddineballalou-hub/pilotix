@@ -37,7 +37,7 @@ export const toProfile = (r: any): Profile => ({
 async function needUserManager(ctx: Ctx) {
   if (!(await can(ctx, 'x:users'))) throw forbidden();
 }
-async function needCanEdit(ctx: Ctx, id: number) {
+export async function needCanEdit(ctx: Ctx, id: number) {
   await needUserManager(ctx);
   if (ctx.session.isAdmin) return;
   if (id === ctx.session.profile.id) throw forbidden('Changez vos propres informations dans Mon profil');
@@ -167,6 +167,9 @@ async function freshEmail(ctx: Ctx, email: string): Promise<void> {
     throw bad('Cette adresse e-mail a déjà un compte Pilotix : ajoutez cette personne avec « Ajouter une personne » (elle garde son propre mot de passe).');
 }
 
+/** The pay plans a person's form sends, one for each job. */
+export const PlanPicks = z.array(z.object({ task: z.enum(PAY_TASKS), planId: z.number().int().positive() })).max(4);
+
 const NewUser = z.object({
   name: z.string().trim().min(ADMIN_LIMITS.teamNameMin).max(ADMIN_LIMITS.teamNameMax),
   email: z.string().email().max(200),
@@ -187,10 +190,7 @@ const NewUser = z.object({
     .nullable()
     .optional(),
   /** the pay plan of each job ticked (Confirmation, Suivi…): required when the shop has a plan for that job */
-  plans: z
-    .array(z.object({ task: z.enum(PAY_TASKS), planId: z.number().int().positive() }))
-    .max(4)
-    .optional(),
+  plans: PlanPicks.optional(),
   /** in a boutique: a role made in Utilisateurs › Rôles ('c3'), null: none, left out: as it is */
   customRole: z.string().regex(CUSTOM_ID).nullable().optional(),
   /** in a partner's space (a confirmation or a marketing agency): the person's job (agencyjobs.ts); it sets the roles,

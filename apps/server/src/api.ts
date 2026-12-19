@@ -467,9 +467,9 @@ async function socialIdentity(provider: 'google', token: string, set: core.Platf
 /** Saving these can change the store's part of shop #1's links (site/<store>/<page>). */
 const STORE_NAMING = new Set(['landing.settings.save', 'admin.settings.save']);
 /** The demo shop's accounts are shared by every visitor: nobody changes them (a visitor would lock the others out). */
-const NOT_IN_DEMO = new Set(['me.password', 'me.delete', 'me.update', 'users.create', 'users.update', 'admin.users.resetPassword', 'archive.set', 'archive.delete']);
+const NOT_IN_DEMO = new Set(['me.password', 'me.delete', 'me.update', 'users.create', 'users.update', 'users.setBoutiques', 'admin.users.resetPassword', 'archive.set', 'archive.delete']);
 /** Actions on the team that the owner's protection and the password rules look at. */
-const TEAM_ACTIONS = new Set(['users.update', 'admin.users.resetPassword', 'me.delete']);
+const TEAM_ACTIONS = new Set(['users.update', 'users.setBoutiques', 'admin.users.resetPassword', 'me.delete']);
 /**
  * Actions after which the sessions the guard keeps (30 s) are read again at once (CoreService.authEpoch): a password
  * changes, an account is switched off, an agency's agents open or close — the old sessions stop now, not half a minute
@@ -479,6 +479,7 @@ const AUTH_CHANGES = new Set([
   'me.password',
   'me.delete',
   'users.update',
+  'users.setBoutiques',
   'admin.users.resetPassword',
   // a confirmation agency's agents: opened, closed or given other tasks in the stores it works for
   'agency.answer',
