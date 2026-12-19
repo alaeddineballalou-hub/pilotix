@@ -5,10 +5,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { call, Ctx, login, migrate, migrateAll, pgliteTenancy, seedBase, shopCtx, shopStatus, Tenancy } from '../index';
-import { copyIntoNewBoutique } from '../modules/boutiquecopy';
+import { COPY_PARTS, copyIntoNewBoutique } from '../modules/boutiquecopy';
 import { accountByEmail } from '../platform/accounts';
 import { loadShop, platformSettings, provisionShop } from '../platform/shops';
-import { DEFAULT_SETTINGS, getSetting, setSetting } from '../settings';
+import { clientFee, DEFAULT_SETTINGS, getSetting, setSetting } from '../settings';
 
 const OWNER = { email: 'karim@bebe.dz', password: 'Karim-Password-1' };
 const OTHER = { email: 'nadia@sport.dz', password: 'Nadia-Password-1' };
@@ -232,6 +232,56 @@ test('without the keys; only the parts ticked; what the other boutique never set
   assert.deepEqual((await getSetting(b, 'customStatuses')).map((x) => x.key), ['c_vip']);
   assert.equal((await b.query(`SELECT 1 FROM settings WHERE key IN ('notify', 'dellal', 'cm')`)).length, 0);
   assert.equal((await getSetting(b, 'shop')).whatsappTemplate, DEFAULT_SETTINGS.shop.whatsappTemplate);
+});
+
+test('a setting that is a plain word (the default price grid’s name) is copied and never stops the other parts', async () => {
+  const { t, s1, s2, a, b } = await setup();
+  const k = await as(t, s1.id, OWNER);
+  // a working boutique: its default price grid chosen by its name, its column preset turned off
+  await setSetting(a, 'clientFees', { Standard: { '16': { home: 500, desk: 350 } }, Gros: { '16': { home: 900, desk: 700 } } });
+  await setSetting(a, 'defaultFeeGrid', 'Gros');
+  await setSetting(a, 'colPresetActive', null);
+  // each part alone, then all of them
+  for (const p of COPY_PARTS) assert.deepEqual(((await call('boutiques.copy', k, { from: s1.id, to: s2.id, parts: [p], keys: true })) as any).parts, [p]);
+  assert.deepEqual(((await call('boutiques.copy', k, { from: s1.id, to: s2.id, parts: [...COPY_PARTS], keys: true })) as any).parts, [...COPY_PARTS]);
+  assert.equal(await getSetting(b, 'defaultFeeGrid'), 'Gros');
+  assert.deepEqual(Object.keys(await getSetting(b, 'clientFees')).sort(), ['Gros', 'Standard']);
+  assert.equal(await getSetting(b, 'colPresetActive'), null);
+  // « Commencer avec les réglages de … »: the new boutique gets them too
+  const karim = (await accountByEmail(t, OWNER.email))!;
+  const s4 = await provisionShop(t, { name: 'Bébé Oran', kind: 'store', planId: null, trialDays: 30, owner: { name: 'Karim', email: OWNER.email }, password: OWNER.password, verified: true });
+  await copyIntoNewBoutique(t, karim, s1.id, s4);
+  assert.equal(await getSetting(t.shop(s4.schema), 'defaultFeeGrid'), 'Gros');
+});
+
+test('copying the delivery prices never leaves a product without its price list (0 DA); a column preset turned off is copied', async () => {
+  const { t, s1, s2, a, b, pid } = await setup();
+  const k = await as(t, s1.id, OWNER);
+  const home = (list: string | null) => clientFee(b, 16, false, list);
+  await setSetting(a, 'clientFees', { Standard: { '16': { home: 500, desk: 350 } } });
+  await setSetting(a, 'defaultFeeGrid', 'Standard');
+  // this boutique: the same list at another price, and one of its own with a product on it
+  await setSetting(b, 'clientFees', { Standard: { '16': { home: 600, desk: 400 } }, Gros: { '16': { home: 1500, desk: 1200 } } });
+  await setSetting(b, 'defaultFeeGrid', 'Gros');
+  await b.query(`UPDATE products SET fee_grid = 'Gros' WHERE id = $1`, [await pid(b, 'POU-1')]);
+  const copy = () => call('boutiques.copy', k, { from: s1.id, to: s2.id, parts: ['fees', 'work'], keys: true });
+  await copy();
+  assert.equal(await home('Gros'), 1500);
+  assert.equal(await home('Standard'), 500);
+  assert.equal(await getSetting(b, 'defaultFeeGrid'), 'Standard');
+  // the other boutique deleted its only list (its default's name stays written): nothing here loses its price
+  await setSetting(a, 'clientFees', {});
+  await setSetting(a, 'defaultFeeGrid', 'Parti');
+  await copy();
+  assert.equal(await home('Gros'), 1500);
+  assert.equal(await home(null), 500);
+  // a column preset turned off there (null) is turned off here too; one never set there stays as it is here
+  await setSetting(b, 'colPresetActive', { id: 'p1', at: 1, by: 'Karim' });
+  await copy();
+  assert.equal((await getSetting(b, 'colPresetActive'))?.id, 'p1');
+  await setSetting(a, 'colPresetActive', null);
+  await copy();
+  assert.equal(await getSetting(b, 'colPresetActive'), null);
 });
 
 test('only the owner of both boutiques copies; a new boutique starts with another one’s settings', async () => {

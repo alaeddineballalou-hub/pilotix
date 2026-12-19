@@ -10,7 +10,8 @@
 //  - ai: how Pilot Message and Pilot Comments talk and work.
 // Never the orders, products, stock, customers, team, money, linked Facebook / WhatsApp / TikTok accounts, pixels or
 // secrets of the agents. What the other boutique never set is left as it is; companies are added or updated (none is
-// removed) and only missing bureaus are added, so the orders there keep theirs. People and products named in the
+// removed) and only missing bureaus are added, so the orders there keep theirs; a price list only this boutique has
+// stays (its products are on it: without it their delivery would cost 0 DA). People and products named in the
 // settings (an agent's choices, a rule for some products) are found again by their e-mail and their SKU or name; a rule
 // whose products are not in this boutique is left out (it never becomes a rule for every product).
 import { sealDeep, sealSetting } from '../secretbox';
@@ -174,7 +175,9 @@ function byKey<T extends { key: string }>(src: T[] | undefined, cur: T[] | undef
  */
 export async function copyBoutique(from: Db, to: Db, parts: readonly CopyPart[], opts: { keys: boolean; by?: number | null }): Promise<CopyResult> {
   const want = new Set(parts);
-  const rows = new Map(((await from.query('SELECT key, value FROM settings WHERE key = ANY($1)', [ALL_KEYS])) as any[]).map((r) => [String(r.key), parseJson(r.value)]));
+  // each value as the database gives it (like getSetting), never parsed again: a setting can be a plain word (the name of
+  // the default price grid), and that word stopped every copy from a boutique that had chosen its grid (19 Dec 2026)
+  const rows = new Map<string, any>(((await from.query('SELECT key, value FROM settings WHERE key = ANY($1)', [ALL_KEYS])) as any[]).map((r) => [String(r.key), r.value]));
   /** the other boutique's setting with its defaults, or null when it never set it */
   const src = <K extends keyof SettingsMap>(k: K): SettingsMap[K] | null => {
     if (!rows.has(k)) return null;
@@ -197,7 +200,8 @@ export async function copyBoutique(from: Db, to: Db, parts: readonly CopyPart[],
       tx.query(`INSERT INTO settings (key, value, updated_by) VALUES ($1, $2, $3) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by`, [k, JSON.stringify(sealSetting(k, v)), by ?? null]);
     const copy = async <K extends keyof SettingsMap>(k: K) => {
       const v = src(k);
-      if (v !== null) await put(k, v);
+      // null is a value where it means « none » (no column preset chosen); elsewhere the other boutique set nothing
+      if (v !== null || (rows.has(k) && DEFAULT_SETTINGS[k] === null)) await put(k, v as SettingsMap[K]);
     };
 
     // ------------------------------------------------ the delivery companies
@@ -297,7 +301,16 @@ export async function copyBoutique(from: Db, to: Db, parts: readonly CopyPart[],
     }
 
     // ------------------------------------------------ the customers' delivery prices
-    if (want.has('fees')) for (const k of ['clientFees', 'defaultFeeGrid', 'savFees', 'weightFees'] as const) await copy(k);
+    if (want.has('fees')) {
+      // the other boutique's price lists, then the ones only this boutique has (a product or a size here is on one:
+      // with its list gone, its delivery would cost the customer 0 DA)
+      const lists = src('clientFees');
+      if (lists) await put('clientFees', { ...(await getSetting(tx, 'clientFees')), ...lists });
+      // the default list: only one that exists here, for the same reason
+      const def = src('defaultFeeGrid');
+      if (def && (await getSetting(tx, 'clientFees'))[def]) await put('defaultFeeGrid', def);
+      for (const k of ['savFees', 'weightFees'] as const) await copy(k);
+    }
 
     // ------------------------------------------------ statuses and reasons (the ones only this boutique has stay)
     if (want.has('statuses')) {
@@ -344,7 +357,7 @@ export async function copyBoutique(from: Db, to: Db, parts: readonly CopyPart[],
     // ------------------------------------------------ messages to customers
     if (want.has('messages')) {
       await copy('livreurMessages');
-      if (rows.has('notify')) await putRaw('notify', { ...(await raw('notify')), ...pick(rows.get('notify'), NOTIFY_FIELDS) });
+      if (rows.has('notify')) await putRaw('notify', { ...(await raw('notify')), ...pick(rows.get('notify') ?? {}, NOTIFY_FIELDS) });
     }
 
     // ------------------------------------------------ landing pages
@@ -356,7 +369,7 @@ export async function copyBoutique(from: Db, to: Db, parts: readonly CopyPart[],
 
     // ------------------------------------------------ AI agents (on or off stays as it is here)
     if (want.has('ai')) {
-      if (rows.has('dellal')) await putRaw('dellal', { ...(await raw('dellal')), ...pick(rows.get('dellal'), DELLAL_FIELDS) });
+      if (rows.has('dellal')) await putRaw('dellal', { ...(await raw('dellal')), ...pick(rows.get('dellal') ?? {}, DELLAL_FIELDS) });
       if (rows.has('cm')) {
         const { enabled: _on, ...cm } = rows.get('cm') ?? {};
         await putRaw('cm', { ...(await raw('cm')), ...cm });
