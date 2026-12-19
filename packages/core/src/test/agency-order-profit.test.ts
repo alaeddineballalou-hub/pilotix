@@ -110,7 +110,8 @@ test('agency.orderProfit: each seller’s price, his products’ own, who works 
       [2001, 5000, 140, 70, 10, 15, 45],
       [5001, null, 140, 90, 10, 15, 25],
     ]);
-    assert.deepEqual(o0.sellers[1].plans[0].steps.map((x: any) => [x.from, x.to, x.price.min, x.profit.min]), [[0, null, 140, 130]], 'only the suivi is paid there');
+    // B's own team confirms: the agency bills him no confirmation (20), and pays the suivi only
+    assert.deepEqual(o0.sellers[1].plans[0].steps.map((x: any) => [x.from, x.to, x.price.min, x.profit.min]), [[0, null, 120, 110]], 'no confirmation billed nor paid there');
     assert.deepEqual(o0.fees.map((f: any) => f.task), ['confirmation', 'suivi', 'superviseur']);
 
     // a plan by price steps: it counts once the seller accepts it
@@ -152,6 +153,31 @@ test('agency.orderProfit: each seller’s price, his products’ own, who works 
       assert.equal(line.profit - before, want, `an order at ${p} DA`);
       before = line.profit;
     }
+
+    // B, confirmed by his own team and followed by the agency: the Caisse says the same (the review of 19 Dec 2026)
+    const inB = async (name: string) => (await rpc(chief, 'agency.caisse', { month })).sellers.find((x: any) => x.name === name);
+    const b0 = await inB('Boutique B');
+    const pB = Number((await sellerB.db.query("INSERT INTO products(name,sku,price) VALUES('PB','PB',3000) RETURNING id"))[0].id);
+    const oB = await rpc(sellerB, 'orders.create', { customerName: 'Client', phone: '0661000009', wilayaId: 31, commune: 'Oran', items: [{ productId: pB, variantId: null, qty: 1 }] });
+    const noraB = Number((await sellerB.db.query('SELECT id FROM profiles WHERE email=$1 AND agency_id=$2', ['nora@example.dz', agency.id]))[0].id);
+    clock += 5000;
+    await sellerB.db.query("UPDATE orders SET conf_status='confirmed', confirmed_at=$2, follow_agent_id=$3, follow_agency_id=$4, follow_status='delivered', delivered_at=$5 WHERE id=$1", [oB.id, new Date(clock - 2000).toISOString(), noraB, agency.id, new Date(clock - 1000).toISOString()]);
+    const b1 = await inB('Boutique B');
+    assert.deepEqual([b1.price - b0.price, b1.pay - b0.pay, b1.profit - b0.profit], [120, 10, 110]);
+    // a plan paid at the confirmation: he never pays it — said, not shown as a profit; paid at the delivery: he does
+    const onB = async (trigger: 'confirmed' | 'delivered') => {
+      const plan = (await rpc(chief, 'management.planSave', { name: `B ${trigger}`, kind: 'billing', configuration: { ...fixed(200), trigger } })).id;
+      await rpc(chief, 'management.billingPropose', { linkId: linkB.id, productId: 0, planId: plan });
+      const term = (await chief.db.query("SELECT id FROM management_billing_terms WHERE link_id=$1 AND status='pending'", [linkB.id]))[0];
+      clock += 1000;
+      await rpc(sellerB, 'partners.decidePlan', { id: linkB.id, termId: Number(term.id), accept: true });
+      clock += 1000;
+      return (await rpc(chief, 'agency.orderProfit')).sellers[1].plans[0];
+    };
+    const never = await onB('confirmed');
+    assert.deepEqual([never.name, never.steps, never.confirmOnly], ['B confirmed', [], true]);
+    const paid = await onB('delivered');
+    assert.deepEqual([paid.steps.map((x: any) => [x.price.min, x.profit.min]), paid.confirmOnly], [[[200, 190]], undefined]);
 
     // a product with a price of its own: its own table, named; removed: back to the general plan
     const velo = await product('Vélo', 9000);

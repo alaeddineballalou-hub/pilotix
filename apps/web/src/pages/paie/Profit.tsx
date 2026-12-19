@@ -167,7 +167,7 @@ function OrderProfit({ month, sellers }: { month: string; sellers: CaisseLine[] 
               <b>{s.name}</b> · {L('month', { m: monthLabel(month, i18n.language), count: line.orders })} · <span className="ltr">{da(line.price)}</span> − <span className="ltr">{da(line.pay)}</span> = <b className={`ltr${toneOf(line.profit)}`}>{signed(line.profit)}</b>
             </p>
           )}
-          <p className="pp-muted pm-foot">{L('foot')}</p>
+          <p className="pp-muted pm-foot">{L(s.jobs.includes('superviseur') ? 'footSup' : 'foot')}</p>
         </>
       )}
     </section>
@@ -188,14 +188,23 @@ function PlanSteps({ s, p, alone }: { s: SellerOrders; p: SellerOrders['plans'][
         {p.products && <span className="pp-muted">{L('only', { list: p.products.join(', ') })}</span>}
         {p.monthly > 0 && p.steps.length > 0 && <span className="pp-muted">{L('monthly', { v: da(p.monthly) })}</span>}
       </p>
-      {p.steps.length ? <Steps steps={p.steps} jobs={s.jobs} /> : <p className="pp-empty">{L('nothing', { v: da(p.monthly) })}</p>}
+      {p.steps.length ? (
+        <Steps steps={p.steps} jobs={s.jobs} />
+      ) : p.monthly > 0 && !p.confirmOnly ? (
+        <p className="pp-empty">{L('nothing', { v: da(p.monthly) })}</p>
+      ) : (
+        <p className="pp-note warn">
+          <Icon name="alert" /> {L(p.confirmOnly ? 'confirmOnly' : 'noPrice')}
+        </p>
+      )}
     </div>
   );
 }
 
 /** « 80 DA », or « 80 – 100 DA » (two agents on two plans, a % of the price) */
 const spanText = (x: PlanSpan) => (x.min === x.max ? da(x.min) : `${n(x.min)} – ${da(x.max)}`);
-const profitText = (x: PlanSpan) => (x.min === x.max ? signed(x.min) : `${x.min > 0 ? '+' : ''}${n(x.min)} – ${signed(x.max)}`);
+/** « +60 DA », or « -60 à +90 DA » (in words: a dash beside a minus cannot be read) */
+const profitText = (t: ReturnType<typeof useTranslation>['t'], x: PlanSpan) => (x.min === x.max ? signed(x.min) : t('paie.profit.order.span', { a: `${x.min > 0 ? '+' : ''}${n(x.min)}`, b: signed(x.max) }));
 /** its colour is its worst case: a step that can lose money is red */
 const spanTone = (x: PlanSpan) => toneOf(x.min);
 /** « 2 001 – 5 000 DA »; « À 20 001 DA » when a % goes on moving above it */
@@ -238,7 +247,7 @@ function Steps({ steps, jobs }: { steps: OrderProfitStep[]; jobs: SellerOrders['
                   </td>
                 ))}
                 <td className={`num pf-sep pf-p${spanTone(x.profit)}`}>
-                  <b className="ltr">{profitText(x.profit)}</b>
+                  <b className="ltr">{profitText(t, x.profit)}</b>
                 </td>
                 {margin && (
                   <td className={`num${x.profit.min < 0 ? ' pf-down' : ''}`}>
@@ -256,7 +265,7 @@ function Steps({ steps, jobs }: { steps: OrderProfitStep[]; jobs: SellerOrders['
           <li key={x.from}>
             <div className="pm-c-top">
               <span className="ltr">{label(x)}</span>
-              <b className={`ltr${spanTone(x.profit)}`}>{profitText(x.profit)}</b>
+              <b className={`ltr${spanTone(x.profit)}`}>{profitText(t, x.profit)}</b>
             </div>
             <div className="pm-c-parts">
               <span className="pm-part">
@@ -299,7 +308,7 @@ export function DraftProfit({ config }: { config: ManagementPlanConfig }) {
         {steps.map((x) => (
           <li key={x.from} className={x.profit.min < 0 ? 'neg' : undefined}>
             <span className="ltr">{stepLabel(t, x)}</span>
-            <b className={`ltr${spanTone(x.profit)}`}>{profitText(x.profit)}</b>
+            <b className={`ltr${spanTone(x.profit)}`}>{profitText(t, x.profit)}</b>
           </li>
         ))}
       </ul>

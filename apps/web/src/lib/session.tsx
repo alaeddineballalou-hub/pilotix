@@ -84,9 +84,10 @@ export const useConfView = () => confViewOf(useContext(Ctx).session);
 /**
  * Publicité's reports: each takes the server seconds (months of orders, Meta's days). The shop's live updates come many
  * times a minute: they read these again once a minute at most (until 18 Dec 2026 at every update: the page kept
- * reloading). A person's own button still refreshes them at once (lib/query › useAction).
+ * reloading). A person's own button still refreshes them at once (lib/query › useAction). An agency's profit the same
+ * (the month's bills and everyone's pay, read by the Caisse and, since 19 Dec 2026, by Paie et tarifs).
  */
-const HEAVY = new Set<unknown>(['ads.overview', 'ads.months', 'ads.productAds', 'ads.report.where', 'ads.adset', 'mk.overview', 'mk.adset']);
+const HEAVY = new Set<unknown>(['ads.overview', 'ads.months', 'ads.productAds', 'ads.report.where', 'ads.adset', 'mk.overview', 'mk.adset', 'agency.caisse', 'agency.orderProfit']);
 const HEAVY_EVERY = 60_000;
 
 /** The session as the browser keeps it for offline use. */

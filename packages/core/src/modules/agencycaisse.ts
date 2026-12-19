@@ -291,6 +291,8 @@ export interface SellerPlanProfit {
   monthly: number;
   /** empty: he pays nothing per order */
   steps: OrderProfitStep[];
+  /** empty because the plan pays at the confirmation, and his own team confirms (the agency has his suivi only) */
+  confirmOnly?: true;
 }
 
 export async function agencyOrderProfit(ctx: Ctx) {
@@ -323,21 +325,27 @@ export async function agencyOrderProfit(ctx: Ctx) {
   const sellers: { id: number; name: string; jobs: OrderJob[]; plans: SellerPlanProfit[] }[] = [];
   for (const L of links) {
     const { store, tasks, prices } = L.info;
-    const jobs = feesFor(store.id, ORDER_JOBS.filter((k) => (k === 'confirmation' || k === 'superviseur' ? tasks.includes('confirmation') : k === 'suivi' ? tasks.includes('suivi') : true))).map((f) => f.task);
+    // a confirmation is billed when the agency made it (planledger.ts › contractBill): never when his own team confirms
+    const confirms = tasks.includes('confirmation');
+    const jobs = feesFor(store.id, ORDER_JOBS.filter((k) => (k === 'confirmation' || k === 'superviseur' ? confirms : k === 'suivi' ? tasks.includes('suivi') : true))).map((f) => f.task);
     // one price and the people paid on its products (the columns stay the seller's jobs: nobody on one = nothing paid)
-    const steps = (c: ManagementPlanConfig, on: (products: number[] | null) => boolean) => (c.method === 'none' ? [] : orderProfitSteps(c, jobs.map((k) => feesFor(store.id, [k], on)[0]?.plans ?? [])));
+    const priced = (name: string | null, products: string[] | null, c: ManagementPlanConfig, on: (products: number[] | null) => boolean): SellerPlanProfit => {
+      const never = c.method !== 'none' && c.trigger === 'confirmed' && !confirms;
+      const steps = c.method === 'none' || never ? [] : orderProfitSteps(c, jobs.map((k) => feesFor(store.id, [k], on)[0]?.plans ?? []));
+      return { name, products, monthly: c.monthly, steps, ...(never ? { confirmOnly: true as const } : {}) };
+    };
     // the plans he accepted, the last one for each product (0: the contract's own), as his bill reads them (planledger.ts)
     const last = new Map<number, { name: string; config: ManagementPlanConfig | null }>();
     for (const r of await ctx.db.query(`SELECT product_id, name, configuration FROM management_billing_terms WHERE link_id = $1 AND status = 'accepted' AND effective_at <= $2 ORDER BY effective_at, id`, [L.info.id, new Date(now).toISOString()]))
       last.set(num(r.product_id), { name: String(r.name), config: r.configuration ? (json(r.configuration) as ManagementPlanConfig) : null });
     const own = last.get(0)?.config ?? null;
     // (no plan: the contract's price list — per confirmed and per delivered order)
-    const listed = prices.perConfirmed + prices.perDelivered;
+    const listed = (confirms ? prices.perConfirmed : 0) + prices.perDelivered;
     const general = own ?? { ...DEFAULT_MANAGEMENT_PLAN, method: listed > 0 ? ('fixed' as const) : ('none' as const), trigger: 'delivered' as const, rate: listed, monthly: prices.monthly };
     // the products with a plan of their own, together when it is the same one
     const special = L.storeOk ? [...last].filter(([id, x]) => id !== 0 && x.config) : [];
     const apart = new Set(special.map(([id]) => id));
-    const plans: SellerPlanProfit[] = [{ name: own ? last.get(0)!.name : null, products: null, monthly: general.monthly, steps: steps(general, (ps) => !ps || ps.some((x) => !apart.has(x))) }];
+    const plans = [priced(own ? last.get(0)!.name : null, null, general, (ps) => !ps || ps.some((x) => !apart.has(x)))];
     if (special.length) {
       const names = new Map((await t.shop(L.storeSchema).query('SELECT id, name FROM products WHERE id = ANY($1)', [[...apart]])).map((r: any) => [num(r.id), String(r.name)]));
       const same = new Map<string, { name: string; config: ManagementPlanConfig; ids: number[] }>();
@@ -347,7 +355,7 @@ export async function agencyOrderProfit(ctx: Ctx) {
         g.ids.push(id);
         same.set(k, g);
       }
-      for (const g of same.values()) plans.push({ name: g.name, products: g.ids.map((id) => names.get(id) ?? '?'), monthly: g.config.monthly, steps: steps(g.config, (ps) => !ps || ps.some((x) => g.ids.includes(x))) });
+      for (const g of same.values()) plans.push(priced(g.name, g.ids.map((id) => names.get(id) ?? '?'), g.config, (ps) => !ps || ps.some((x) => g.ids.includes(x))));
     }
     sellers.push({ id: store.id, name: store.name, jobs, plans });
   }
