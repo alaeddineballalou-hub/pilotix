@@ -75,7 +75,8 @@ export function PaieBoard() {
   const inCaisse = (id: number) => c?.people.find((x) => x.key === `p${id}`) ?? null;
   const profitOf = (id: number) => {
     const x = inCaisse(id);
-    const led = x?.lead ? c?.teams.find((y) => y.kind === 'team' && y.name === x.sub) : undefined;
+    // (by the team's id: two teams can have one name)
+    const led = x?.lead ? c?.teams.find((y) => y.kind === 'team' && y.key === teamOf(id)) : undefined;
     return { price: x?.price ?? 0, profit: x?.profit ?? 0, team: led ? led.profit : null };
   };
   const nobody = { price: 0, pay: 0, profit: 0, orders: 0 };

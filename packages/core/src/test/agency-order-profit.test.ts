@@ -54,6 +54,14 @@ test('two agents on two plans: the least and the most; a % moves inside its step
   const p = orderProfitSteps({ ...base, method: 'percent', rate: 5 }, [[fixed(50)]]);
   // 5 % of 5 001 → 10 000 DA = 250 → 500, minus 50
   assert.deepEqual([p[1].from, p[1].to, p[1].price, p[1].profit], [5001, 10000, { min: 250, max: 500 }, { min: 200, max: 450 }]);
+  // above the last mark it goes on moving: the amounts are the ones at 20 001 DA, and marked so; nothing else is
+  const end = p[p.length - 1];
+  assert.deepEqual([end.from, end.to, end.atFrom, end.price, end.profit], [20001, null, true, one(1000), one(950)]);
+  assert.ok(p.slice(0, -1).every((x) => !x.atFrom));
+  // the team paid a % while the seller pays one price: good at 20 001 DA, a loss higher up — never « plus de 20 000 »
+  const q = orderProfitSteps(fixed(400), [[{ ...base, method: 'percent', rate: 1 }]]);
+  assert.deepEqual([q[q.length - 1].profit, q[q.length - 1].atFrom], [one(200), true]);
+  assert.ok(orderProfitSteps(steps(2000, 110, 170), [[fixed(50)]]).every((x) => x.atFrom === undefined), 'no %: exact at every price');
 });
 
 test('agency.orderProfit: each seller’s price, his products’ own, who works for him; the Caisse agrees; the admin only', async () => {

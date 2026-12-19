@@ -428,6 +428,7 @@
       "pays": "The seller pays",
       "margin": "Margin",
       "all": "Every price",
+      "at": "At {{v}}",
       "contract": "Contract price",
       "only": "Only: {{list}}",
       "monthly": "+ {{v}} a month, on top of the orders",

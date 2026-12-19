@@ -428,6 +428,7 @@
       "pays": "Le vendeur paie",
       "margin": "Marge",
       "all": "Tous les prix",
+      "at": "À {{v}}",
       "contract": "Prix du contrat",
       "only": "Seulement : {{list}}",
       "monthly": "+ {{v}} par mois, en plus des commandes",

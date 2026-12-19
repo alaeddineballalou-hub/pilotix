@@ -198,12 +198,14 @@ const spanText = (x: PlanSpan) => (x.min === x.max ? da(x.min) : `${n(x.min)} �
 const profitText = (x: PlanSpan) => (x.min === x.max ? signed(x.min) : `${x.min > 0 ? '+' : ''}${n(x.min)} – ${signed(x.max)}`);
 /** its colour is its worst case: a step that can lose money is red */
 const spanTone = (x: PlanSpan) => toneOf(x.min);
+/** « 2 001 – 5 000 DA »; « À 20 001 DA » when a % goes on moving above it */
+const stepLabel = (t: ReturnType<typeof useTranslation>['t'], x: OrderProfitStep) => (x.from === 0 && x.to === null ? t('paie.profit.order.all') : x.atFrom ? t('paie.profit.order.at', { v: da(x.from) }) : stepText(t, x.from, x.to));
 const spanMargin = (s: OrderProfitStep) => (s.price.min > 0 && s.price.min === s.price.max && s.profit.min === s.profit.max ? s.profit.min / s.price.min : null);
 
 function Steps({ steps, jobs }: { steps: OrderProfitStep[]; jobs: SellerOrders['jobs'] }) {
   const { t } = useTranslation();
   const L = (k: string, o?: Record<string, unknown>) => t(`paie.profit.order.${k}`, o);
-  const label = (x: OrderProfitStep) => (x.from === 0 && x.to === null ? L('all') : stepText(t, x.from, x.to));
+  const label = (x: OrderProfitStep) => stepLabel(t, x);
   const margin = steps.some((x) => spanMargin(x) !== null);
   const loss = steps.some((x) => x.profit.min < 0);
   return (
@@ -296,7 +298,7 @@ export function DraftProfit({ config }: { config: ManagementPlanConfig }) {
       <ul>
         {steps.map((x) => (
           <li key={x.from} className={x.profit.min < 0 ? 'neg' : undefined}>
-            <span className="ltr">{x.from === 0 && x.to === null ? t('paie.profit.order.all') : stepText(t, x.from, x.to)}</span>
+            <span className="ltr">{stepLabel(t, x)}</span>
             <b className={`ltr${spanTone(x.profit)}`}>{profitText(x.profit)}</b>
           </li>
         ))}

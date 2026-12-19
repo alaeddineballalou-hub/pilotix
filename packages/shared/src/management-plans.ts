@@ -139,6 +139,8 @@ export interface OrderProfitStep {
   fees: PlanSpan[];
   /** the price − every fee */
   profit: PlanSpan;
+  /** the last step with a % plan in it: the amounts are the ones at `from` only, they go on moving above it */
+  atFrom?: true;
 }
 /** The price marks shown when a plan is a % of the price (it has no step of its own). */
 const PERCENT_MARKS = [5001, 10001, 20001];
@@ -157,6 +159,7 @@ export function orderProfitSteps(price: ManagementPlanConfig, jobs: readonly (re
     if (p.method === 'percent') for (const m of PERCENT_MARKS) starts.add(m);
   }
   const froms = [...starts].sort((a, b) => a - b);
+  const moves = plans.some((p) => p.method === 'percent' && p.rate > 0);
   const span = (xs: number[]): PlanSpan => ({ min: Math.min(...xs), max: Math.max(...xs) });
   const out: OrderProfitStep[] = [];
   froms.forEach((from, i) => {
@@ -172,11 +175,12 @@ export function orderProfitSteps(price: ManagementPlanConfig, jobs: readonly (re
       price: span(prices),
       fees: jobs.map((_, j) => span(fees.flatMap((f) => [f[j].min, f[j].max]))),
       profit: span(prices.flatMap((v, k) => [v - fees[k].reduce((n, f) => n + f.max, 0), v - fees[k].reduce((n, f) => n + f.min, 0)])),
+      ...(to === null && moves ? { atFrom: true as const } : {}),
     };
     // two steps in a row with the same amounts are one
     const last = out[out.length - 1];
     const amounts = (x: OrderProfitStep) => JSON.stringify([x.price, x.fees, x.profit]);
-    if (last && amounts(last) === amounts(step)) last.to = to;
+    if (last && !step.atFrom && amounts(last) === amounts(step)) last.to = to;
     else out.push(step);
   });
   return out;
