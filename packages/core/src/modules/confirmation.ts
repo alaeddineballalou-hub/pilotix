@@ -14,7 +14,7 @@ import { HAS_GUIDE } from './guide';
 import { assignedProductIds } from './productscope';
 import { readMontage } from './montage';
 import { rotateTimes } from './assign';
-import { ageHours, ageOf, byCallFirst, byTurn, CALLBACK_WINDOW, type CallWhy, callWhy, callWindow, EC_FIRST, EN_COURS, enCoursSince, isOld, leftToday, nextSlot, turnOf, waitsForTime } from './encours';
+import { ageHours, ageOf, byCallFirst, byTurn, type CallWhy, callWhy, callWindow, EC_FIRST, EN_COURS, enCoursSince, isOld, leftToday, turnOf, waitsForTime } from './encours';
 import { CART_CAME, cartLeftOut, teamCountsSql } from './carts';
 import { attackOf, AUTO_NO_ANSWER, cancelReason, CONFIRMED_LIKE, type Lead, leadOf, lostKind, noAnswerNote, teamNote } from './leadkind';
 import { reasonCode } from './pilotlearn';
@@ -962,18 +962,20 @@ function ecLines<O extends Held>(v: EcView, orders: O[]): { who: EcWho; orders: 
 
 /** What waits in En cours now: the cards, and each line of the table. */
 export interface EcSum {
-  /** every order of the tab, and what they are worth (DA) */
+  /** every order of the tab */
   inProgress: number;
-  value: number;
   /** waiting for the time picked with the customer (« Rappel », « Reportée » to come): in none of the numbers below */
   wait: number;
-  /** the others by how long they have been there, the 4 ages (encours.ts › ageOf), and what each age is worth */
+  /** the others by how long they have been there, the 4 ages (encours.ts › ageOf), and what each age is worth (DA) */
   ages: number[];
   ageValue: number[];
-  /** of them, called today, and still to call today (encours.ts › leftToday) */
+  /** of them, over the shop's hours, and what they are worth (the hours turned off: none — so « Tous les vendeurs » adds up
+   *  each seller's own rule) */
+  old: number;
+  oldValue: number;
+  /** of them too, called today, and still to call today (encours.ts › leftToday) */
   called: number;
   left: number;
-  leftValue: number;
 }
 /** The orders of the En cours tab, as the statistics read them. */
 async function ecLive(ctx: Ctx, v: EcView) {
@@ -1004,6 +1006,7 @@ async function ecLive(ctx: Ctx, v: EcView) {
         since: from,
         wait,
         age: wait ? -1 : ageOf(now - from, hours),
+        old: isOld(t, from, now, after),
         left: leftToday(t, now),
         ...callWhy(t),
       };
@@ -1011,10 +1014,11 @@ async function ecLive(ctx: Ctx, v: EcView) {
     .filter((o) => v.inView(o.agentId, o.agencyId));
   const sumOf = (L: typeof rows): EcSum => {
     const worth = (xs: typeof rows) => xs.reduce((s, o) => s + o.total, 0);
-    const left = L.filter((o) => o.left);
     const byAge = [0, 1, 2, 3].map((a) => L.filter((o) => o.age === a));
+    const old = L.filter((o) => o.old);
     const wait = L.filter((o) => o.wait).length;
-    return { inProgress: L.length, value: worth(L), wait, ages: byAge.map((x) => x.length), ageValue: byAge.map(worth), called: L.length - wait - left.length, left: left.length, leftValue: worth(left) };
+    const left = L.filter((o) => o.left).length;
+    return { inProgress: L.length, wait, ages: byAge.map((x) => x.length), ageValue: byAge.map(worth), old: old.length, oldValue: worth(old), called: L.length - wait - left, left };
   };
   return { rows, sumOf, hours, oldHours: after / HOUR };
 }
@@ -1059,10 +1063,9 @@ const CALLED_EN_COURS = EN_COURS.filter((k) => k !== 'to_check');
 export interface EdSum {
   /** orders that entered En cours in those days: their first call (or the one after « comme nouvelle ») did not end them */
   entered: number;
-  /** of those: confirmed since (« sans stock » too) and what they are worth; cancelled, fake or a wrong number since;
-   *  still in En cours (or back in « Nouvelle ») */
+  /** of those: confirmed since (« sans stock » too); cancelled, fake or a wrong number since; still in En cours (or back
+   *  in « Nouvelle ») */
   saved: number;
-  value: number;
   lost: number;
   pending: number;
   /** orders finished in En cours in those days without the client ever answering; the ones he answered are in `at` */
@@ -1141,30 +1144,26 @@ async function ecDays(ctx: Ctx, i: z.infer<typeof EdInput>, v: EcView) {
     return [{ ...o, never: neverReached(o.to, o.note), call: made.length }];
   });
   const sumOf = (E: typeof entered, X: typeof ended): EdSum => {
-    const of = (how: string) => E.filter((o) => o.how === how);
+    const of = (how: string) => E.filter((o) => o.how === how).length;
     const at: number[] = [];
     for (const o of X) if (!o.never) at[o.call - 1] = (at[o.call - 1] ?? 0) + 1;
     return {
       entered: E.length,
-      saved: of('saved').length,
-      value: of('saved').reduce((s, o) => s + o.total, 0),
-      lost: of('lost').length,
-      pending: of('pending').length,
+      saved: of('saved'),
+      lost: of('lost'),
+      pending: of('pending'),
       never: X.filter((o) => o.never).length,
       at: Array.from(at, (n) => n ?? 0),
     };
   };
-  return { W, entered, ended, sumOf };
+  return { entered, ended, sumOf };
 }
 
 /** En cours › Statistiques, over the days picked: « Joints », « Appels pour joindre » and « Sauvées ». */
 async function enCoursDays(ctx: Ctx, i: z.infer<typeof EdInput>) {
   const v = await ecView(ctx, i.team);
-  const { W, entered, ended, sumOf } = await ecDays(ctx, i, v);
+  const { entered, ended, sumOf } = await ecDays(ctx, i, v);
   return {
-    /** the first and the last moment counted */
-    from: isoT(W.a),
-    to: isoT(W.b),
     sum: sumOf(entered, ended),
     lines: ecLines(v, [...entered.map((e) => ({ ...e, e, x: null })), ...ended.map((x) => ({ ...x, e: null, x }))]).map((l): EcWho & EdSum => ({
       ...l.who,
@@ -1216,10 +1215,10 @@ async function enCoursOrders(ctx: Ctx, i: z.infer<typeof EcOrdersInput>) {
     const cards = await orderCards(ctx, page.map((o) => ({ ...o, kind: nowIs(o.status), lost: nowIs(o.status) === 'lost' ? lostOf(o.status, last.get(o.id)?.note ?? null, o.came) : null })), v.who);
     return { total: xs.length, rows: cards.map((c, k) => ({ ...c, ...none, call: page[k].call })) };
   }
-  const { rows, oldHours } = await ecLive(ctx, v);
+  const { rows } = await ecLive(ctx, v);
   const age = /^age(\d)$/.exec(i.set);
   const inSet = (o: (typeof rows)[number]) =>
-    age ? o.age === Number(age[1]) : i.set === 'old' ? oldHours > 0 && o.age >= 2 : i.set === 'left' ? o.left : i.set === 'called' ? !o.left && !o.wait : i.set === 'wait' ? o.wait : true;
+    age ? o.age === Number(age[1]) : i.set === 'old' ? o.old : i.set === 'left' ? o.left : i.set === 'called' ? !o.left && !o.wait : i.set === 'wait' ? o.wait : true;
   const xs = rows.filter((o) => inSet(o) && here(o)).sort(i.set === 'left' ? byCallFirst : (a, b) => a.since - b.since || a.id - b.id);
   const page = cut(xs);
   const cards = await orderCards(ctx, page.map((o) => ({ ...o, at: isoT(o.since), follow: null, kind: 'pending', lost: null })), v.who);

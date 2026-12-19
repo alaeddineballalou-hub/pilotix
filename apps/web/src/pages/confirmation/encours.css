@@ -104,7 +104,8 @@ html[data-theme="dark"] .ecs-f .o { border-color: color-mix(in srgb, var(--warn)
 .ecs-tbl td.few { color: var(--muted); }
 .ecs-tbl td.w { white-space: nowrap; }
 .ecs-tbl td.w > span { display: inline-flex; min-width: 8px; max-width: calc(100% - 38px); vertical-align: middle; }
-.ecs-tbl td.w em { margin-inline-start: 8px; font-size: 14.5px; font-style: normal; color: var(--muted); vertical-align: middle; }
+.ecs-tbl td.w span + em { margin-inline-start: 8px; }
+.ecs-tbl td.w em { font-size: 14.5px; font-style: normal; color: var(--muted); vertical-align: middle; }
 .ecs-tbl button.ecs-n { padding: 5px 7px; margin: -5px -7px; text-decoration-color: color-mix(in srgb, currentColor 32%, transparent); }
 .ecs-tbl button.ecs-n:hover, .ecs-tbl button.ecs-n.on { background: var(--c-accent-tint); color: var(--c-accent-ink); text-decoration-color: transparent; }
 /* a team over its agents */

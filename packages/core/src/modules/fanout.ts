@@ -335,8 +335,8 @@ function loadOver(list: any[], orders: 'orders' | 'leads'): any {
   return { [orders]: got.reduce((n, x) => n + num(x[orders]), 0), agents: new Set(got.flatMap((x) => (Array.isArray(x.ids) ? x.ids : []))).size };
 }
 const NV_SUM = ['received', 'called', 'under5', 'onTime', 'reached', 'converted'] as const;
-const EC_SUM = ['inProgress', 'value', 'wait', 'called', 'left', 'leftValue'] as const;
-const ED_SUM = ['entered', 'saved', 'value', 'lost', 'pending', 'never'] as const;
+const EC_SUM = ['inProgress', 'wait', 'old', 'oldValue', 'called', 'left'] as const;
+const ED_SUM = ['entered', 'saved', 'lost', 'pending', 'never'] as const;
 const CF_SUM = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'upsell', 'shipped', 'delivered'] as const;
 const sellerLine = (p: Part) => ({ key: `s${p.seller.id}`, id: p.seller.id, kind: 'seller' as const, name: p.seller.name });
 
@@ -391,7 +391,7 @@ export const EC_FAN: Fan = {
   merge: (parts) => {
     const outs = parts.map((p) => p.out).filter(Boolean);
     // each seller has its own hours: the ones of the first that has orders over them
-    const hours = outs.find((o) => num(o.oldHours) > 0 && num(o.live?.ages?.[2]) + num(o.live?.ages?.[3]) > 0) ?? outs[0];
+    const hours = outs.find((o) => num(o.live?.old) > 0) ?? outs[0];
     const first = parts.flatMap((p) => (p.out?.first ?? []).map((r: any) => ({ ...r, seller: { id: p.seller.id, name: p.seller.name } }))).sort(byCallFirst);
     return {
       live: addEc(outs.map((o) => o.live)),
@@ -412,8 +412,6 @@ export const ED_FAN: Fan = {
   merge: (parts) => {
     const outs = parts.map((p) => p.out).filter(Boolean);
     return {
-      from: outs[0]?.from ?? null,
-      to: outs[0]?.to ?? null,
       sum: addEd(outs.map((o) => o.sum)),
       lines: addEcLines(parts, addEd),
       sellers: parts.map((p) => ({ ...sellerLine(p), team: null, ...addEd([p.out?.sum]) })),

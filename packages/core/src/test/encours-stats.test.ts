@@ -7,6 +7,7 @@ import { type CallSettings, callsToReach, DEFAULT_CALL_SETTINGS } from '@pilotix
 import { call, Ctx, Db } from '../index';
 import { EC_SETS } from '../modules/confirmation';
 import { ageHours, ageOf, byCallFirst, callWhy, leftToday } from '../modules/encours';
+import { EC_FAN, ECO_FAN, ED_FAN } from '../modules/fanout';
 import { EMAILS, setup } from './harness';
 
 const H = 3_600_000;
@@ -55,6 +56,31 @@ test('« Appels pour joindre »: the middle call and the average', () => {
   assert.deepEqual(callsToReach([0, 4, 1]), { n: 5, mid: 2, avg: 2.2 });
   assert.equal(callsToReach([0, 5, 5])?.mid, 3, 'two middle ones: the upper, as every middle value here');
   assert.equal(callsToReach([0, 9, 0, 0, 0, 0, 0, 0, 0, 1])?.mid, 2, 'one customer called 10 times does not move it');
+});
+
+test('« Tous les vendeurs »: each seller keeps its own hours, a person is one line, the lists keep their order', () => {
+  const part = (id: number, out: any) => ({ seller: { id, name: `Boutique ${id}` }, out });
+  const s = (ages: number[], old: number, left: number) => ({ inProgress: ages.reduce((a, b) => a + b, 0) + 1, wait: 1, ages, ageValue: ages.map((x) => x * 100), old, oldValue: old * 100, called: 0, left });
+  const nora = (x: any) => ({ key: 'u7', kind: 'agent', id: 7, name: 'Nora', team: null, ...x });
+  const first = (id: number, why: string, at: string) => ({ id, ref: `PX${id}`, total: 1, why, at, agentName: 'Nora', confAgencyId: 5 });
+  // Boutique 1 turned its hours off: its old orders are nobody's « stuck »
+  const a = { live: s([1, 0, 0, 4], 0, 2), ages: [12, 36, 72], oldHours: 0, first: [first(1, 'silent', ago(90))], lines: [nora(s([1, 0, 0, 4], 0, 2))], agency: true };
+  const b = { live: s([0, 2, 1, 1], 2, 3), ages: [8, 24, 48], oldHours: 24, first: [first(2, 'silent', ago(100)), first(3, 'callback', ago(1)), first(4, 'silent', ago(80))], lines: [nora(s([0, 2, 1, 1], 2, 3))], agency: true };
+  const r: any = EC_FAN.merge([part(1, a), part(2, b)] as any, {});
+  assert.deepEqual([r.live.ages, r.live.old, r.live.oldValue, r.live.left, r.live.wait, r.ages, r.oldHours], [[1, 2, 1, 5], 2, 200, 5, 2, [8, 24, 48], 24]);
+  assert.deepEqual(r.lines.map((l: any) => [l.key, l.ages, l.old]), [['u7', [1, 2, 1, 5], 2]]);
+  assert.deepEqual(r.first.map((o: any) => [o.id, o.seller.id]), [[3, 2], [2, 2], [1, 1]], 'the customer who was promised a call, then the ones left the longest');
+  assert.deepEqual(r.sellers.map((x: any) => [x.key, x.kind, x.id, x.old]), [['s1', 'seller', 1, 0], ['s2', 'seller', 2, 2]]);
+  const d = (entered: number, at: number[]) => ({ entered, saved: 1, lost: 1, pending: entered - 2, never: 1, at });
+  const e: any = ED_FAN.merge([part(1, { sum: d(5, [0, 3]), lines: [nora(d(5, [0, 3]))] }), part(2, { sum: d(4, [0, 1, 0, 2]), lines: [nora(d(4, [0, 1, 0, 2]))] })] as any, {});
+  assert.deepEqual([e.sum, e.lines.length, e.lines[0].at], [{ entered: 9, saved: 2, lost: 2, pending: 5, never: 2, at: [0, 4, 0, 2] }, 1, [0, 4, 0, 2]]);
+  const row = (id: number, at: string, x: object = {}) => ({ id, total: 1, at, since: null, why: null, ...x });
+  const merge = (set: string, rows: any[][], page = {}) => (ECO_FAN.merge(rows.map((rs, k) => part(k + 1, { total: rs.length, rows: rs })) as any, { set, ...page }) as any).rows.map((x: any) => x.id);
+  assert.deepEqual(merge('lost', [[row(1, ago(3)), row(2, ago(9))], [row(3, ago(5))]]), [1, 3, 2], 'over the days: the latest first');
+  const w = (id: number, h: number) => row(id, ago(h), { since: ago(h) });
+  assert.deepEqual(merge('old', [[w(1, 90), w(2, 40)], [w(3, 60)]]), [1, 3, 2], 'what waits: the oldest first');
+  const c = (id: number, why: string, h: number) => row(id, ago(99), { since: ago(99), why: { why, at: ago(h) } });
+  assert.deepEqual(merge('left', [[c(1, 'silent', 90), c(2, 'silent', 40)], [c(3, 'callback', 1), c(4, 'never', 60)]], { limit: 3 }), [3, 1, 4], '« à appeler »: the ones to call first, a page at a time');
 });
 
 // ---------------------------------------------------------------- a store
@@ -124,11 +150,12 @@ async function live() {
 test('what waits: the 4 ages, called today or not — each order in one of them, and in one line', async () => {
   const O = await live();
   const r = await now(EMAILS.admin);
-  assert.deepEqual(r.live, { inProgress: 8, value: 12500, wait: 1, ages: [2, 2, 1, 2], ageValue: [1100, 2400, 3000, 5300], called: 3, left: 4, leftValue: 7700 });
+  assert.deepEqual(r.live, { inProgress: 8, wait: 1, ages: [2, 2, 1, 2], ageValue: [1100, 2400, 3000, 5300], old: 3, oldValue: 8300, called: 3, left: 4 });
   assert.deepEqual([r.ages, r.oldHours], [[12, 36, 72], 36]);
   // the red number is the red box's and the list's
   const box: any = await call('confirmation.old', await at(EMAILS.admin), {});
-  assert.deepEqual([box.n, box.value], [r.live.ages[2] + r.live.ages[3], r.live.ageValue[2] + r.live.ageValue[3]]);
+  assert.deepEqual([box.n, box.value], [r.live.old, r.live.oldValue]);
+  assert.deepEqual([r.live.old, r.live.oldValue], [r.live.ages[2] + r.live.ages[3], r.live.ageValue[2] + r.live.ageValue[3]], 'the two red ages');
   const list: any = await call('confirmation.list', await at(EMAILS.admin), { sub: 'attente', pageSize: 5 });
   assert.deepEqual([list.total, list.buckets.old], [8, 3]);
   // each agent, his team, and what nobody has
@@ -161,11 +188,11 @@ test('the shop turned « plus de N heures » off: the same ages, nothing red', a
   await live();
   await saveCalls({ oldHours: 0 });
   const r = await now(EMAILS.admin);
-  assert.deepEqual([r.live.ages, r.ages, r.oldHours], [[2, 2, 1, 2], [12, 36, 72], 0]);
+  assert.deepEqual([r.live.ages, r.ages, r.oldHours, r.live.old, r.live.oldValue], [[2, 2, 1, 2], [12, 36, 72], 0, 0, 0]);
   assert.equal((await orders(EMAILS.admin, { set: 'old' })).total, 0);
   await saveCalls({ oldHours: 24 });
   const d = await now(EMAILS.admin);
-  assert.deepEqual([d.ages, d.live.ages, d.oldHours], [[8, 24, 48], [2, 1, 1, 3], 24]);
+  assert.deepEqual([d.ages, d.live.ages, d.oldHours, d.live.old], [[8, 24, 48], [2, 1, 1, 3], 24, 4]);
 });
 
 /** The 7 days: 3 saved, 3 lost, 1 waiting; 5 answered (at their 2nd call but one), 2 never did. */
@@ -207,9 +234,8 @@ async function week() {
 test('over the days picked: reached and never, at which call, and what became of the ones that entered', async () => {
   const O = await week();
   const r = await days(EMAILS.admin);
-  assert.deepEqual(r.sum, { entered: 7, saved: 3, value: 6500, lost: 3, pending: 1, never: 2, at: [0, 4, 1] }, '7 days by default');
+  assert.deepEqual(r.sum, { entered: 7, saved: 3, lost: 3, pending: 1, never: 2, at: [0, 4, 1] }, '7 days by default');
   assert.deepEqual(callsToReach(r.sum.at), { n: 5, mid: 2, avg: 2.2 });
-  assert.deepEqual([iso(Date.parse(r.from)), r.to <= iso(NOW + 1)], ['2026-12-12T23:00:00.000Z', true], 'today and the 6 days before, in Algiers');
   const samira = line(r, `u${people.samira}`);
   const rania = line(r, `u${people.rania}`);
   assert.deepEqual([samira.entered, samira.saved, samira.lost, samira.pending, samira.never, samira.at, samira.team?.key], [4, 2, 2, 0, 1, [0, 3, 1], 'ty']);
@@ -236,9 +262,9 @@ test('every number opens the very orders it counts: each set, each line, each te
     const n0 = await now(who);
     const d0 = await days(who);
     const count = (l: any, d: any): Record<(typeof EC_SETS)[number], number> => {
-      const z = l ?? { inProgress: 0, ages: [0, 0, 0, 0], left: 0, called: 0, wait: 0 };
+      const z = l ?? { inProgress: 0, ages: [0, 0, 0, 0], old: 0, left: 0, called: 0, wait: 0 };
       const x = d ?? { never: 0, entered: 0, saved: 0, lost: 0, pending: 0, at: [] };
-      return { all: z.inProgress, age0: z.ages[0], age1: z.ages[1], age2: z.ages[2], age3: z.ages[3], old: z.ages[2] + z.ages[3], left: z.left, called: z.called, wait: z.wait, reached: x.at.reduce((s: number, v: number) => s + v, 0), never: x.never, entered: x.entered, saved: x.saved, lost: x.lost, pending: x.pending };
+      return { all: z.inProgress, age0: z.ages[0], age1: z.ages[1], age2: z.ages[2], age3: z.ages[3], old: z.old, left: z.left, called: z.called, wait: z.wait, reached: x.at.reduce((s: number, v: number) => s + v, 0), never: x.never, entered: x.entered, saved: x.saved, lost: x.lost, pending: x.pending };
     };
     const keys = ['all', ...new Set<string>([...n0.lines, ...d0.lines].map((l: any) => l.key))];
     for (const key of keys) {

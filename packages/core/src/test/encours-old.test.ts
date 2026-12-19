@@ -152,12 +152,11 @@ test('the red box: each agent with his number for who leads, a manager his team 
   // the same number as the counter over the list, and as the red of the statistics, agent by agent
   const list: any = await call('confirmation.list', await at(EMAILS.admin), { sub: 'attente', pageSize: 5 });
   assert.equal(list.buckets.old, box.n);
-  const red = (x: any) => x.ages[2] + x.ages[3];
   const st: any = await call('confirmation.enCours', await at(EMAILS.admin), {});
-  assert.deepEqual([red(st.live), st.live.ageValue[2] + st.live.ageValue[3], st.oldHours], [3, 10000, 36]);
-  assert.deepEqual(st.lines.map((l: any) => [l.id, red(l)]).sort((a: any, b: any) => b[1] - a[1]), [[people.samira, 2], [people.rania, 1]]);
+  assert.deepEqual([st.live.old, st.live.oldValue, st.oldHours], [3, 10000, 36]);
+  assert.deepEqual(st.lines.map((l: any) => [l.id, l.old]).sort((a: any, b: any) => b[1] - a[1]), [[people.samira, 2], [people.rania, 1]]);
   const mine: any = await call('confirmation.enCours', await at(EMAILS.manager), {});
-  assert.deepEqual(mine.lines.map((l: any) => [l.id, red(l)]), [[people.samira, 2]]);
+  assert.deepEqual(mine.lines.map((l: any) => [l.id, l.old]), [[people.samira, 2]]);
 });
 
 test('the red box asks for the right of its tab: a role without « En cours » does not get it', async () => {
@@ -311,7 +310,7 @@ test('an agency: every seller together in the box and the statistics, its own ch
   assert.deepEqual(box.people[0].at.map((x: any) => [x.seller.name, x.ids.length]).sort(), [['Boutique Alger', 1], ['Boutique Oran', 2]]);
   // the statistics over the two sellers: Nora is one line, each seller next to the other, its orders say their seller
   const st: any = await call('confirmation.enCours', every, {});
-  assert.deepEqual([st.live.inProgress, st.live.ages, st.live.left, st.live.value], [3, [0, 0, 3, 0], 3, 27000], 'there for 72 h: over 36 h, not yet over 3 days');
+  assert.deepEqual([st.live.inProgress, st.live.ages, st.live.left, st.live.ageValue], [3, [0, 0, 3, 0], 3, [0, 0, 27000, 0]], 'there for 72 h: over 36 h, not yet over 3 days');
   assert.deepEqual([st.ages, st.oldHours, st.agency, st.director], [[12, 36, 72], 36, true, false]);
   assert.deepEqual(st.lines.map((l: any) => [l.key, l.kind, l.id, l.name, l.inProgress, l.ages, l.left]), [[`u${nora}`, 'agent', nora, 'Nora', 3, [0, 0, 3, 0], 3]]);
   assert.deepEqual(st.sellers.map((s: any) => [s.name, s.key, s.inProgress, s.ages[2]]).sort(), [['Boutique Alger', `s${alger.id}`, 1, 1], ['Boutique Oran', `s${oran.id}`, 2, 2]]);

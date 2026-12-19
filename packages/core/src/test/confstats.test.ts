@@ -100,7 +100,6 @@ test('En cours › Statistiques: the parts add up, every order is on one line, a
     for (const x of [s.live, ...s.lines]) {
       assert.equal(x.wait + add(x.ages), x.inProgress, `${who}: waits for its time, or one of the 4 ages`);
       assert.equal(x.called + x.left, add(x.ages), `${who}: called today or still to call`);
-      assert.ok(add(x.ageValue) <= x.value && x.leftValue <= add(x.ageValue));
     }
     for (const x of [d.sum, ...d.lines]) {
       assert.equal(x.saved + x.lost + x.pending, x.entered, `${who}: saved + lost + waiting = entered`);
@@ -108,9 +107,9 @@ test('En cours › Statistiques: the parts add up, every order is on one line, a
       assert.equal(x.at[0] ?? 0, 0, `${who}: nobody is reached in En cours at the first call`);
     }
     // the lines add up to the cards
-    for (const k of ['inProgress', 'value', 'wait', 'called', 'left', 'leftValue'] as const) assert.equal(add(s.lines.map((l: any) => l[k])), s.live[k], `${who} ${k}`);
-    for (const a of [0, 1, 2, 3]) assert.equal(add(s.lines.map((l: any) => l.ages[a])), s.live.ages[a]);
-    for (const k of ['entered', 'saved', 'value', 'lost', 'pending', 'never'] as const) assert.equal(add(d.lines.map((l: any) => l[k])), d.sum[k], `${who} ${k}`);
+    for (const k of ['inProgress', 'wait', 'old', 'oldValue', 'called', 'left'] as const) assert.equal(add(s.lines.map((l: any) => l[k])), s.live[k], `${who} ${k}`);
+    for (const a of [0, 1, 2, 3]) for (const k of ['ages', 'ageValue'] as const) assert.equal(add(s.lines.map((l: any) => l[k][a])), s.live[k][a], `${who} ${k} ${a}`);
+    for (const k of ['entered', 'saved', 'lost', 'pending', 'never'] as const) assert.equal(add(d.lines.map((l: any) => l[k])), d.sum[k], `${who} ${k}`);
     assert.ok(s.live.inProgress > 0 && d.sum.entered > 0);
     // « À appeler en premier »: of those still to call
     assert.ok(s.first.length === Math.min(3, s.live.left));

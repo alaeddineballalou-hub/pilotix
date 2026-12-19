@@ -31,10 +31,9 @@ type Who = Pick<Now['lines'][number], 'key' | 'kind' | 'id' | 'name' | 'team'>;
 /** a line of the table: what waits now, and what became of its orders over the days (null: not come yet) */
 type Line = Who & { now: Sum; days: DaySum | null };
 
-const ZERO: Sum = { inProgress: 0, value: 0, wait: 0, ages: [0, 0, 0, 0], ageValue: [0, 0, 0, 0], called: 0, left: 0, leftValue: 0 };
-const ZERO_DAYS: DaySum = { entered: 0, saved: 0, value: 0, lost: 0, pending: 0, never: 0, at: [] };
+const ZERO: Sum = { inProgress: 0, wait: 0, ages: [0, 0, 0, 0], ageValue: [0, 0, 0, 0], old: 0, oldValue: 0, called: 0, left: 0 };
+const ZERO_DAYS: DaySum = { entered: 0, saved: 0, lost: 0, pending: 0, never: 0, at: [] };
 const add = (xs: readonly number[]) => xs.reduce((s, x) => s + x, 0);
-const oldOf = (s: Sum) => s.ages[2] + s.ages[3];
 /** what there is to call today: every order of the tab but the ones that wait for their customer's date */
 const dueOf = (s: Sum) => add(s.ages);
 const reachedOf = (s: DaySum) => add(s.at);
@@ -56,7 +55,7 @@ const FEW = 10;
 const numsOf = (s: Sum, d: DaySum | null): Record<EcSet, number> => {
   const x = d ?? ZERO_DAYS;
   return {
-    all: s.inProgress, age0: s.ages[0], age1: s.ages[1], age2: s.ages[2], age3: s.ages[3], old: oldOf(s), left: s.left, called: s.called, wait: s.wait,
+    all: s.inProgress, age0: s.ages[0], age1: s.ages[1], age2: s.ages[2], age3: s.ages[3], old: s.old, left: s.left, called: s.called, wait: s.wait,
     reached: reachedOf(x), never: x.never, entered: x.entered, saved: x.saved, lost: x.lost, pending: x.pending,
   };
 };
@@ -69,16 +68,16 @@ function linesOf(now: Now['lines'], days: Days['lines'] | undefined): Line[] {
   const out: Line[] = now.map((l) => ({ ...l, now: l, days: days ? (D.get(l.key) ?? ZERO_DAYS) : null }));
   for (const l of days ?? []) if (!now.some((x) => x.key === l.key)) out.push({ ...l, now: ZERO, days: l });
   // the one with the most orders stuck first, then the most to call; what nobody has, last
-  return out.sort((a, b) => Number(a.kind === 'none') - Number(b.kind === 'none') || oldOf(b.now) - oldOf(a.now) || b.now.left - a.now.left || dueOf(b.now) - dueOf(a.now) || a.name.localeCompare(b.name));
+  return out.sort((a, b) => Number(a.kind === 'none') - Number(b.kind === 'none') || b.now.old - a.now.old || b.now.left - a.now.left || dueOf(b.now) - dueOf(a.now) || a.name.localeCompare(b.name));
 }
 /** Several lines as one (a team): the numbers add up, the middle call is made again from all of its calls. */
 function together(lines: Line[]): { now: Sum; days: DaySum | null } {
-  const S = (k: 'inProgress' | 'value' | 'wait' | 'called' | 'left' | 'leftValue') => add(lines.map((l) => l.now[k]));
+  const S = (k: 'inProgress' | 'wait' | 'old' | 'oldValue' | 'called' | 'left') => add(lines.map((l) => l.now[k]));
   const places = (xs: number[][]) => Array.from({ length: Math.max(0, ...xs.map((x) => x.length)) }, (_, k) => add(xs.map((x) => x[k] ?? 0)));
-  const D = (k: 'entered' | 'saved' | 'value' | 'lost' | 'pending' | 'never') => add(lines.map((l) => l.days?.[k] ?? 0));
+  const D = (k: 'entered' | 'saved' | 'lost' | 'pending' | 'never') => add(lines.map((l) => l.days?.[k] ?? 0));
   return {
-    now: { inProgress: S('inProgress'), value: S('value'), wait: S('wait'), called: S('called'), left: S('left'), leftValue: S('leftValue'), ages: places(lines.map((l) => l.now.ages)), ageValue: places(lines.map((l) => l.now.ageValue)) },
-    days: lines.every((l) => l.days) ? { entered: D('entered'), saved: D('saved'), value: D('value'), lost: D('lost'), pending: D('pending'), never: D('never'), at: places(lines.map((l) => l.days!.at)) } : null,
+    now: { inProgress: S('inProgress'), wait: S('wait'), old: S('old'), oldValue: S('oldValue'), called: S('called'), left: S('left'), ages: places(lines.map((l) => l.now.ages)), ageValue: places(lines.map((l) => l.now.ageValue)) },
+    days: lines.every((l) => l.days) ? { entered: D('entered'), saved: D('saved'), lost: D('lost'), pending: D('pending'), never: D('never'), at: places(lines.map((l) => l.days!.at)) } : null,
   };
 }
 
@@ -121,7 +120,6 @@ function Body({ D, days, daysError, onRetry, base, kf, setKf, onTeam }: {
   const drill = useEcDrill(scope);
   const S = D.live;
   const due = dueOf(S);
-  const old = oldOf(S);
   const all = lineOf('all', D.team?.name ?? t('confirmation.ecs.everyone'), S, days?.sum ?? null);
   const X = days?.sum ?? null;
   const mid = X && callsToReach(X.at);
@@ -144,12 +142,16 @@ function Body({ D, days, daysError, onRetry, base, kf, setKf, onTeam }: {
       ) : (
         <>
           <p className="ecs-h">
-            {D.oldHours > 0 && old === 0 ? (
+            {D.oldHours === 0 ? (
+              // the shop turned its hours off: nothing is « stuck », the colours under it open their orders
+              <>
+                <span className="ecs-big">{t('confirmation.ecs.nOrders', { count: due })}</span> <span>{t('confirmation.ecs.inProgress', { v: da(add(S.ageValue)) })}</span>
+              </>
+            ) : S.old === 0 ? (
               <span className="ok">{t('confirmation.ecs.noneStuck', { h: D.oldHours })}</span>
             ) : (
               <>
-                {drill.num(all, D.oldHours > 0 ? 'old' : 'all', t('confirmation.ecs.nOrders', { count: D.oldHours > 0 ? old : due }), { className: `ecs-big${D.oldHours > 0 ? ' bad' : ''}` })}{' '}
-                <span>{D.oldHours > 0 ? t('confirmation.ecs.stuck', { count: old, h: D.oldHours, v: da(S.ageValue[2] + S.ageValue[3]) }) : t('confirmation.ecs.inProgress', { v: da(add(S.ageValue)) })}</span>
+                {drill.num(all, 'old', t('confirmation.ecs.nOrders', { count: S.old }), { className: 'ecs-big bad' })} <span>{t('confirmation.ecs.stuck', { count: S.old, h: D.oldHours, v: da(S.oldValue) })}</span>
               </>
             )}{' '}
             <Help text={t(D.oldHours > 0 ? 'confirmation.ecs.hWait' : 'confirmation.ecs.hWaitOff', { h: D.oldHours }) + wait} label={t('confirmation.ecs.cWait')} />
@@ -261,10 +263,15 @@ function First({ first, left, onAll }: { first: Now['first']; left: number; onAl
           <button key={`${o.seller?.id ?? ''}-${o.id}`} type="button" className="o" onClick={() => openOrder(o.id, o.seller?.id)}>
             <b className="ltr">{o.ref}</b>
             <span>{da(o.total)}</span>
-            <span className="w" dir="auto">{callWhyText(t, o)}</span>
-            <small dir="auto">
-              {who.conf({ confAgencyId: o.confAgencyId, agentName: o.agentName, followAgencyId: null, followAgentName: null }) ?? t('confirmation.old.none')}
-              {o.seller && ` · ${o.seller.name}`}
+            <span className="w">{callWhyText(t, o)}</span>
+            <small>
+              <bdi>{who.conf({ confAgencyId: o.confAgencyId, agentName: o.agentName, followAgencyId: null, followAgentName: null }) ?? t('confirmation.old.none')}</bdi>
+              {o.seller && (
+                <>
+                  {' · '}
+                  <bdi>{o.seller.name}</bdi>
+                </>
+              )}
             </small>
           </button>
         ))}
@@ -292,7 +299,7 @@ function Table({ D, days, drill, scope, onTeam }: { D: Now; days: Days | undefin
     const R = x && ratesOf(t, x);
     const few = (count: number) => (x && count < FEW ? 'few' : undefined);
     const cell = {
-      old: () => [oldOf(s) ? 'bad' : undefined, drill.num(l, 'old', n(oldOf(s)))],
+      old: () => [s.old ? 'bad' : undefined, drill.num(l, 'old', n(s.old))],
       left: () => [s.left ? 'bad' : undefined, drill.num(l, 'left', n(s.left))],
       reached: () => [few(R?.done ?? 0), R ? drill.num(l, R.reached.set, R.reached.v, { rate: R.reached.rate }) : '…'],
       calls: () => [few(R?.done ?? 0), x ? drill.num(l, 'reached', mid ? n(mid.mid) : '—') : '…'],
@@ -324,9 +331,11 @@ function Table({ D, days, drill, scope, onTeam }: { D: Now; days: Days | undefin
           {l.kind === 'agency' && <span className="badge t-warn">{t('confirmation.nv.agency')}</span>}
         </th>
         <td className="w">
-          <span style={{ width: `${(due * 100) / top}%` }}>
-            <AgeBar line={e} sum={l.now} drill={drill} calm={D.oldHours === 0} />
-          </span>
+          {due > 0 && (
+            <span style={{ width: `${(due * 100) / top}%` }}>
+              <AgeBar line={e} sum={l.now} drill={drill} calm={D.oldHours === 0} />
+            </span>
+          )}
           <em>{n(due)}</em>
         </td>
         {cells(e, l.now, l.days)}
@@ -364,7 +373,7 @@ function Table({ D, days, drill, scope, onTeam }: { D: Now; days: Days | undefin
             {teams
               .map((tm) => ({ tm, of: lines.filter((l) => l.kind === 'agent' && (l.team?.key ?? '') === (tm?.key ?? '')) }))
               .map((g) => ({ ...g, ...together(g.of) }))
-              .sort((a, b) => Number(!a.tm) - Number(!b.tm) || oldOf(b.now) - oldOf(a.now) || b.now.left - a.now.left)
+              .sort((a, b) => Number(!a.tm) - Number(!b.tm) || b.now.old - a.now.old || b.now.left - a.now.left)
               .map(({ tm, of, now, days: x }) => {
                 const name = tm?.name ?? t('confirmation.cfs.noTeam');
                 // (the agents of no team have no key of their own: their numbers are in their lines)
