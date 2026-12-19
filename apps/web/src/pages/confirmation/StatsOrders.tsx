@@ -7,7 +7,7 @@
 // « Changer le motif » (the owner, 2 Dec 2026: « HERE WE CAN PRESS AS WELL AND CHANGE IT TO ANOTHER REASON », then
 // « AS YOU SAY »): in the window, a lost order's status is a button — a small menu under it on a computer (choice 1), a
 // sheet from the bottom on a phone (choice 5): Client annule (his reason), Ne répond pas, Fake; why is always asked.
-import { CSSProperties, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { LOST_FIX_CLIENT, LOST_FIX_FAKE, type LostFix, whyOk } from '@pilotix/shared';
 import { createPortal } from 'react-dom';
@@ -25,6 +25,7 @@ import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
 import { Sheet, Tiles } from '../../ui/Sheet';
 import { toast } from '../../ui/toast';
+import { PeekBox, PeekWait, usePeek } from './peek';
 import { WhyBox } from './WhyBox';
 import { Counters, NextAction, type CounterTone } from './counters';
 import '../orders/phone.css';
@@ -69,13 +70,13 @@ type Row = Rows['rows'][number] & { seller?: { id: number; name: string } };
 export type CfCardRow = Row;
 
 /** Where a line's orders are asked: « Tous les vendeurs » keeps a seller's own lines (s12, s12p40) to that seller. */
-function target(scope: Seller | null, key: string): { seller: Seller | null; line: string } {
+export function lineTarget(scope: Seller | null, key: string): { seller: Seller | null; line: string } {
   const m = /^s(\d+)(.*)$/.exec(key);
   return m ? { seller: Number(m[1]), line: m[2] || 'all' } : { seller: scope, line: key };
 }
 
 function useOrders(base: Base, key: string, set: CfSet, limit: number, kind: string | null = null) {
-  const tg = target(useScope(), key);
+  const tg = lineTarget(useScope(), key);
   const q = useRpcFor(tg.seller, 'confirmation.confirmeesOrders', { ...base, line: tg.line, set, limit, ...(kind ? { kind } : {}) }, { staleTime: 30_000 });
   return { q, seller: tg.seller };
 }
@@ -116,7 +117,7 @@ function boxLabel(t: TFunction, set: CfSet, k: string): string {
 }
 
 /** Why an order was lost, in the words of Terminé › Annulé. */
-function whyText(t: TFunction, l: NonNullable<Row['lost']>): string {
+export function whyText(t: TFunction, l: NonNullable<Row['lost']>): string {
   if (l.type === 'noAnswer' || l.type === 'cart') return t(`orders.ph.lost.${l.type}`);
   if (l.type === 'duplicate') return t('status.conf.duplicate');
   if (l.type === 'fake') return l.reason === 'fake' || l.reason === 'wrong_number' ? t(`status.conf.${l.reason}`) : l.reason === 'competitor' ? t('status.fakeReason.competitor') : t('status.cancelReason.not_ordered');
@@ -127,7 +128,8 @@ function whyText(t: TFunction, l: NonNullable<Row['lost']>): string {
 function pillOf(t: TFunction, r: Row): { cls: string; text: string } {
   if (r.lost) return { cls: r.confStatus === 'duplicate' ? 'off' : 'bad', text: t(`status.conf.${r.confStatus}`) };
   if (r.kind === 'new' || r.kind === 't1' || r.kind === 't2' || r.kind === 't3' || (r.kind === 'pending' && !r.followStatus))
-    return { cls: 'wn', text: r.attempts > 0 ? t('confirmation.cfo.try', { n: r.attempts }) : t('status.conf.new') };
+    // (En cours: one never « tried » yet says its own status — « À vérifier », « Reportée »)
+    return { cls: 'wn', text: r.attempts > 0 ? t('confirmation.cfo.try', { n: r.attempts }) : t(`status.conf.${r.kind === 'pending' ? r.confStatus : 'new'}`) };
   const f = r.followStatus;
   if (!f) return { cls: 'ok', text: t('status.conf.confirmed') };
   const cls = f === 'delivered' || f === 'exchanged' ? 'ok' : ['returning', 'returned', 'lost', 'cancelled'].includes(f) ? 'bad' : f === 'to_prepare' || f === 'prepared' ? 'off' : 'wn';
@@ -160,91 +162,28 @@ type Fixing = { r: Row; seller: Seller | null; el: HTMLElement };
 /** Hover and click on the numbers of the table: `num` draws a number, `layer` the bubble and the window. */
 export function useCfDrill(base: Base, sub: string) {
   const { t } = useTranslation();
-  const [peek, setPeek] = useState<{ line: CfLine; set: CfSet; el: HTMLElement; rate?: CfRate } | null>(null);
-  const [open, setOpen] = useState<{ line: CfLine; set: CfSet; kind?: string | null } | null>(null);
-  const timer = useRef<number>();
+  const { peek, open, on, hold, show, close } = usePeek<{ line: CfLine; set: CfSet; rate?: CfRate; kind?: string | null }>();
   // each line as the table shows it now (it refreshes every minute): the bubble and the window read their numbers here
   const lines = useRef(new Map<string, CfLine>());
   const live = (l: CfLine) => lines.current.get(l.key) ?? l;
-  const hover = useCanHover();
-  const later = (f: () => void, ms: number) => {
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(f, ms);
-  };
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  // the bubble sits by its number: a scroll moves the number away, so it closes
-  useEffect(() => {
-    if (!peek) return;
-    const off = () => setPeek(null);
-    window.addEventListener('scroll', off, true);
-    window.addEventListener('resize', off);
-    return () => {
-      window.removeEventListener('scroll', off, true);
-      window.removeEventListener('resize', off);
-    };
-  }, [peek]);
   const num = (line: CfLine, set: CfSet, text: ReactNode, rate?: CfRate) => {
     lines.current.set(line.key, line);
     // nothing to open behind a zero
     if (!line.nums[set]) return text;
-    const on = (open && open.line.key === line.key && open.set === set) || (peek && peek.line.key === line.key && peek.set === set);
+    const is = (x: { line: CfLine; set: CfSet } | null | undefined) => !!x && x.line.key === line.key && x.set === set;
     return (
-      <button
-        type="button"
-        className={`px-sx-n${on ? ' on' : ''}`}
-        aria-label={t('confirmation.cfo.open', { set: setLabel(t, set), name: line.name, n: line.nums[set] })}
-        aria-haspopup="dialog"
-        onMouseEnter={hover ? (e) => { const el = e.currentTarget; later(() => setPeek({ line, set, el, rate }), peek ? 80 : 280); } : undefined}
-        onMouseLeave={hover ? () => later(() => setPeek(null), 220) : undefined}
-        onClick={(e) => {
-          // (a line of the owner's table opens its team: the number opens its orders only)
-          e.stopPropagation();
-          window.clearTimeout(timer.current);
-          setPeek(null);
-          setOpen({ line, set });
-        }}
-      >
+      <button type="button" className={`px-sx-n${is(open) || is(peek?.of) ? ' on' : ''}`} aria-label={t('confirmation.cfo.open', { set: setLabel(t, set), name: line.name, n: line.nums[set] })} aria-haspopup="dialog" {...on({ line, set, rate })}>
         {text}
       </button>
     );
   };
   const layer = (
     <>
-      {peek && (
-        <Peek
-          base={base}
-          sub={sub}
-          line={live(peek.line)}
-          set={peek.set}
-          el={peek.el}
-          rate={peek.rate}
-          onEnter={() => window.clearTimeout(timer.current)}
-          onLeave={() => later(() => setPeek(null), 220)}
-          onAll={(kind) => {
-            setPeek(null);
-            setOpen({ line: peek.line, set: peek.set, kind: kind ?? null });
-          }}
-          onClose={() => setPeek(null)}
-        />
-      )}
-      {open && <Window base={base} sub={sub} line={live(open.line)} set={open.set} kind={open.kind ?? null} onClose={() => setOpen(null)} />}
+      {peek && <Peek base={base} sub={sub} line={live(peek.of.line)} set={peek.of.set} el={peek.el} rate={peek.of.rate} {...hold} onAll={(kind) => show({ line: peek.of.line, set: peek.of.set, kind: kind ?? null })} />}
+      {open && <Window base={base} sub={sub} line={live(open.line)} set={open.set} kind={open.kind ?? null} onClose={close} />}
     </>
   );
   return { num, layer };
-}
-
-/** a mouse that hovers (not a finger): the bubble is for it only */
-function useCanHover() {
-  const q = '(hover: hover) and (pointer: fine)';
-  const [ok, setOk] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(q).matches);
-  useEffect(() => {
-    const m = window.matchMedia?.(q);
-    if (!m) return;
-    const on = () => setOk(m.matches);
-    m.addEventListener?.('change', on);
-    return () => m.removeEventListener?.('change', on);
-  }, []);
-  return ok;
 }
 
 /** The bubble: why in short (the boxes as bars), the 3 latest orders, then « Voir les N commandes ». */
@@ -253,33 +192,9 @@ function Peek({ base, sub, line, set, el, rate, onEnter, onLeave, onAll, onClose
   const { q, seller } = useOrders(base, line.key, set, 3);
   const D = q.data;
   const total = D?.total ?? line.nums[set];
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number; arrow: number; up: boolean } | null>(null);
-  // under the number, or over it when the screen has no room below; never off the screen's sides
-  useLayoutEffect(() => {
-    const r = el.getBoundingClientRect();
-    const h = ref.current?.offsetHeight ?? 300;
-    const w = ref.current?.offsetWidth ?? 400;
-    const up = r.bottom + 12 + h > window.innerHeight - 8 && r.top - 12 - h > 8;
-    const left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left + r.width / 2 - w / 2));
-    setPos({ top: up ? r.top - 12 - h : r.bottom + 12, left, arrow: r.left + r.width / 2 - left, up });
-  }, [el, D]);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
   const title = `${setLabel(t, set)} · ${line.name}`;
-  return createPortal(
-    <div
-      ref={ref}
-      className={`px-sx-peek${pos?.up ? ' up' : ''}`}
-      role="dialog"
-      aria-label={title}
-      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, '--ax': `${pos?.arrow ?? 200}px` } as CSSProperties}
-      onMouseEnter={onEnter}
-      onMouseLeave={onLeave}
-    >
+  return (
+    <PeekBox el={el} label={title} data={D} onEnter={onEnter} onLeave={onLeave} onClose={onClose}>
       <div className="hd">
         <b dir="auto">{title}</b>
         <b className="ltr">{n(total)}</b>
@@ -289,11 +204,7 @@ function Peek({ base, sub, line, set, el, rate, onEnter, onLeave, onAll, onClose
       {q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : !D ? (
-        <div className="wait" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </div>
+        <PeekWait />
       ) : (
         <>
           {set === 'final' && <FinalBoxes boxes={D.boxes} total={D.total} rate={rate?.v} onPick={onAll} />}
@@ -344,8 +255,7 @@ function Peek({ base, sub, line, set, el, rate, onEnter, onLeave, onAll, onClose
           </button>
         </>
       )}
-    </div>,
-    document.body,
+    </PeekBox>
   );
 }
 
@@ -539,7 +449,8 @@ export function Card({ r, seller, fixing, onFix, extra }: { r: Row; seller: Sell
               <Icon name="chevron" />
             </button>
           ) : (
-            <span className={`pxn-pill ${pill.cls}`}>{pill.text}</span>
+            // (« Reportée au 21 déc. » says the status too)
+            !(r.kind === 'pending' && !r.attempts && r.confStatus === 'postponed' && r.nextCallAt) && <span className={`pxn-pill ${pill.cls}`}>{pill.text}</span>
           )}
           {!r.lost && !r.followStatus && <NextAction status={r.confStatus} nextCallAt={r.nextCallAt} />}
           <small>

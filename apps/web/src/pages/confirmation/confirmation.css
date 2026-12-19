@@ -208,20 +208,7 @@ html[data-theme="dark"] .px-sx-tile.main :is(.lb, .gl, .d) { color: var(--on-nav
 .px-sx-tile.warn { border-color: #F3DDB0; background: var(--warn-soft); }
 .px-sx-tile.warn :is(.lb, .v) { color: var(--warn); }
 html[data-theme="dark"] .px-sx-tile.warn { border-color: var(--warn-soft); }
-/* « Plus de 36 h »: red (the owner, 18 Dec 2026) */
-.px-sx-tile.hot { border-color: var(--c-bad-fill); background: var(--c-bad-fill); }
-.px-sx-tile.hot :is(.lb, .v, .gl) { color: #fff; }
-.px-sx-tile.hot .lb .px-help { background: rgba(255, 255, 255, .2); color: #fff; border-color: transparent; }
-/* En cours › « Taux de conversion »: the rate, wider, then the four numbers it comes from */
-.px-sv { padding-bottom: 18px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
-.px-sv .px-sx-sec.first { margin-bottom: 10px; font-size: 14px; font-weight: 600; color: var(--ink); }
-.px-sv .px-sx-sec.first .px-sx-fb { margin: 0; }
-.px-sv-t { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(4, minmax(0, 1fr)); gap: 8px; }
-.px-sv-t .px-sx-tile.main .v { font-size: 34px; font-weight: 600; line-height: 1.15; }
-.px-sv-bar { margin-top: 12px; }
-.px-sx-tbl td.px-sv-r { font-weight: 700; }
 .px-sx-t3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.px-sx-t4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .px-sx-tbl { --px-zebra: transparent; }
 .px-sx-tbl td.bad { color: var(--coral); font-weight: 500; }
 .px-sx-tbl td.lt, .px-sx-tbl td.go, .px-sx-tbl tbody tr.few td { color: #9AA3B5; }
@@ -236,18 +223,6 @@ html[data-theme="dark"] .px-sx-tile.warn { border-color: var(--warn-soft); }
 .px-sx-tile .lb .px-help { width: 15px; height: 15px; margin-inline-start: 5px; vertical-align: -2px; }
 .px-sx-tile.main .lb .px-help { background: rgba(255, 255, 255, .16); color: #fff; border-color: transparent; }
 html[data-theme="dark"] .px-sx-tile.main .lb .px-help { background: rgba(15, 26, 46, .14); color: var(--on-navy); }
-/* En cours: how today's closed orders ended (reached: confirmed, said no · never reached) */
-.px-sx-bar { padding: 2px 0 0; }
-.px-sx-brk { display: flex; gap: 2px; margin-bottom: 5px; }
-.px-sx-brk div { padding-bottom: 3px; border-bottom: 1.5px solid #B9C1D0; font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.px-sx-track { display: flex; gap: 2px; height: 16px; overflow: hidden; border-radius: 8px; background: var(--line); }
-.px-sx-track div { height: 100%; }
-.px-sx-bar .c { background: #B7E2CB; }
-.px-sx-bar .x { background: #D5DBE6; }
-.px-sx-bar .n { background: #F7D69A; }
-.px-sx-bar .l { background: #F0B1A9; }
-.px-sx-lgd { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 7px; font-size: 12.5px; }
-.px-sx-lgd i { display: inline-block; width: 10px; height: 10px; margin-inline-end: 6px; border-radius: 3px; }
 .px-sx-empty { margin: 0; font-size: 13px; color: var(--muted); }
 /* Confirmées › Statistiques: the filter pills, six cards (seven for the owner), why real clients said no */
 .px-cf .px-sx { padding-top: 14px; }
@@ -268,8 +243,6 @@ select.px-sx-pill { width: auto !important; max-width: 176px !important; height:
 .px-dr-custom:hover { border-color: var(--navy); }
 .px-dr-custom.on { border-color: var(--navy); background: var(--navy); color: var(--on-navy); }
 @media (min-width: 761px) { .px-sx-fb .px-dr-pop { inset-inline-start: 0; inset-inline-end: auto; } }
-/* (at the end of its line, « Taux de conversion »: from its right edge) */
-@media (min-width: 761px) { .px-sv .px-sx-fb .px-dr-pop { inset-inline-start: auto; inset-inline-end: 0; } }
 select.px-sx-pill.ag { border-color: #F3DDB0; background-color: var(--butter); color: var(--warn); }
 .px-sx-t6 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .px-sx-rs { display: grid; gap: 7px; }
@@ -288,9 +261,7 @@ html[data-theme="dark"] .px-sx-rs-row .bk { background: var(--line); }
   .px-sx { padding: 0 12px 12px; }
   /* a table line is a card on a phone: the whole card opens, no › in a corner */
   .px-sx-tbl td.go { display: none; }
-  .px-sx-t3, .px-sx-t4 { grid-template-columns: 1fr 1fr; }
-  .px-sv-t { grid-template-columns: 1fr 1fr; }
-  .px-sv-t .px-sx-tile.main { grid-column: 1 / -1; }
+  .px-sx-t3 { grid-template-columns: 1fr 1fr; }
   .px-sx-t6 { grid-template-columns: 1fr 1fr; }
   .px-sx-rs-row { grid-template-columns: minmax(0, 1fr) 90px 40px; }
 }

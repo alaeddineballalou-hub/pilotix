@@ -265,8 +265,10 @@ test('every number opens the very orders it counts: each set, each line, each te
   assert.deepEqual(idsOf(old).slice(0, 2), [ids[20], L.a1], 'entered 900 h ago, then 200 h');
   const a1 = old.rows.find((r: any) => r.id === L.a1);
   assert.deepEqual([a1.since, a1.lastCallAt, a1.why, a1.at, a1.kind, a1.attempts, a1.call], [ago(200), ago(60), { why: 'silent', at: ago(60) }, ago(200), 'pending', 2, null]);
+  assert.equal(old.rows.find((r: any) => r.id === L.a2).why, null, 'called today: nothing to call it for');
   const left = await orders(EMAILS.admin, { set: 'left' });
   assert.deepEqual([left.rows[0].id, left.rows[0].why.why], [L.r1, 'callback']);
+  assert.ok(left.rows.every((r: any) => r.why && r.since));
   assert.deepEqual(idsOf(left).slice(0, 3), (await now(EMAILS.admin)).first.map((o: any) => o.id), 'the same first ones as the card');
   // over the days: the latest first; at which call he answered; why each lost one was lost
   const reached = await orders(EMAILS.admin, { set: 'reached' });
@@ -276,6 +278,11 @@ test('every number opens the very orders it counts: each set, each line, each te
   const lost = await orders(EMAILS.admin, { set: 'lost' });
   assert.deepEqual(Object.fromEntries(lost.rows.map((r: any) => [r.id, [r.lost?.type, r.lost?.reason]])), { [W.no1]: ['client', 'price'], [W.nev]: ['noAnswer', 'no_answer'], [W.wn]: ['fake', 'wrong_number'] });
   assert.ok(lost.rows.every((r: any) => r.kind === 'lost' && r.lost.fix === false));
+  // the day it was lost or saved, not the day it entered; one still waiting: the day it entered
+  assert.deepEqual(lost.rows.map((r: any) => [r.id, r.at]), [[W.wn, ago(20)], [W.no1, ago(20)], [W.nev, ago(80)]]);
+  const whole = await orders(EMAILS.admin, { set: 'entered' });
+  assert.equal(whole.rows.find((r: any) => r.id === W.wait).at, ago(50));
+  assert.equal(whole.rows.find((r: any) => r.id === W.s1).at, ago(40));
   assert.deepEqual((await orders(EMAILS.admin, { set: 'saved' })).rows.map((r: any) => [r.kind, r.lost]), [['saved', null], ['saved', null], ['saved', null]]);
   // a page at a time
   const p1 = await orders(EMAILS.admin, { set: 'all', limit: 4 });

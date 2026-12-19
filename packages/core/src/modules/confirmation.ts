@@ -1202,17 +1202,18 @@ async function enCoursOrders(ctx: Ctx, i: z.infer<typeof EcOrdersInput>) {
   if (EC_DAY_SETS.includes(i.set)) {
     const { entered, ended } = await ecDays(ctx, i, v);
     // reached or never: as it ended then, and at which call; the others: what became of the orders that entered
-    const of: (CardBase & { call: number | null })[] =
-      i.set === 'reached' || i.set === 'never' ? ended.filter((o) => o.never === (i.set === 'never')) : entered.filter((o) => i.set === 'entered' || o.how === i.set).map((o) => ({ ...o, call: null }));
-    const xs = of.filter(here).sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.id - a.id);
+    const closing = i.set === 'reached' || i.set === 'never';
+    const of: (CardBase & { call: number | null })[] = closing ? ended.filter((o) => o.never === (i.set === 'never')) : entered.filter((o) => i.set === 'entered' || o.how === i.set).map((o) => ({ ...o, call: null }));
+    const mine = of.filter(here);
+    // saved or lost: the day it was (one still waiting: the day it entered), and why it was lost — its last change
+    const last = new Map<number, { at: string; note: string | null }>();
+    const over = mine.filter((o) => nowIs(o.status) !== 'pending').map((o) => o.id);
+    for (let k = 0; k < over.length; k += 1000)
+      for (const e of await ctx.db.query(`SELECT DISTINCT ON (order_id) order_id, at, note FROM order_events WHERE kind = 'conf_status' AND order_id = ANY($1) ORDER BY order_id, at DESC, id DESC`, [over.slice(k, k + 1000)]))
+        last.set(num(e.order_id), { at: iso(e.at), note: e.note ?? null });
+    const xs = mine.map((o) => ({ ...o, at: closing ? o.at : (last.get(o.id)?.at ?? o.at) })).sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.id - a.id);
     const page = cut(xs);
-    // why each lost one was lost: the note of its last change
-    const bad = page.filter((o) => nowIs(o.status) === 'lost').map((o) => o.id);
-    const note = new Map<number, string | null>();
-    if (bad.length)
-      for (const e of await ctx.db.query(`SELECT DISTINCT ON (order_id) order_id, note FROM order_events WHERE kind = 'conf_status' AND order_id = ANY($1) ORDER BY order_id, at DESC, id DESC`, [bad]))
-        note.set(num(e.order_id), e.note ?? null);
-    const cards = await orderCards(ctx, page.map((o) => ({ ...o, kind: nowIs(o.status), lost: note.has(o.id) ? lostOf(o.status, note.get(o.id)!, o.came) : null })), v.who);
+    const cards = await orderCards(ctx, page.map((o) => ({ ...o, kind: nowIs(o.status), lost: nowIs(o.status) === 'lost' ? lostOf(o.status, last.get(o.id)?.note ?? null, o.came) : null })), v.who);
     return { total: xs.length, rows: cards.map((c, k) => ({ ...c, ...none, call: page[k].call })) };
   }
   const { rows, oldHours } = await ecLive(ctx, v);
@@ -1222,7 +1223,8 @@ async function enCoursOrders(ctx: Ctx, i: z.infer<typeof EcOrdersInput>) {
   const xs = rows.filter((o) => inSet(o) && here(o)).sort(i.set === 'left' ? byCallFirst : (a, b) => a.since - b.since || a.id - b.id);
   const page = cut(xs);
   const cards = await orderCards(ctx, page.map((o) => ({ ...o, at: isoT(o.since), follow: null, kind: 'pending', lost: null })), v.who);
-  return { total: xs.length, rows: cards.map((c, k) => ({ ...c, ...none, since: isoT(page[k].since), lastCallAt: page[k].lastCallAt, why: { why: page[k].why, at: page[k].at } })) };
+  // (why to call it: only while it is still to call)
+  return { total: xs.length, rows: cards.map((c, k) => ({ ...c, ...none, since: isoT(page[k].since), lastCallAt: page[k].lastCallAt, why: page[k].left ? { why: page[k].why, at: page[k].at } : null })) };
 }
 
 async function periodNew(ctx: Ctx, i: KfInput) {
