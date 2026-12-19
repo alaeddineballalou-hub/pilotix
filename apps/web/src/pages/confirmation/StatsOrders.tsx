@@ -454,8 +454,13 @@ export function Card({ r, seller, fixing, onFix, extra }: { r: Row; seller: Sell
           )}
           {!r.lost && !r.followStatus && <NextAction status={r.confStatus} nextCallAt={r.nextCallAt} />}
           <small>
-            {name ? `${name} · ` : ''}
-            {when(r.at)}
+            {/* (each in its own direction: in Arabic, « Sara » then « 15 ديسمبر 08:24 ») */}
+            {name && (
+              <>
+                <bdi>{name}</bdi> ·{' '}
+              </>
+            )}
+            <bdi>{when(r.at)}</bdi>
           </small>
         </span>
       </span>

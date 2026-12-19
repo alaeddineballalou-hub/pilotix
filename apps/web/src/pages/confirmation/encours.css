@@ -62,6 +62,7 @@ button.ecs-p:hover, button.ecs-p.on { filter: brightness(.93) saturate(1.1); }
 .ecs-ks .ts.wait .v { opacity: .35; }
 .ecs-t { box-sizing: border-box; min-width: 0; padding: 12px 14px 13px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
 .ecs-t .q { font-size: 14.5px; font-weight: 500; line-height: 1.3; color: var(--muted); }
+.ecs-t .q > span { white-space: nowrap; }
 .ecs-t .q .px-help { width: 17px; height: 17px; margin-inline-start: 7px; vertical-align: 0; }
 .ecs-t .v { margin: 2px 0 3px; font-size: 33px; font-weight: 600; line-height: 1.15; letter-spacing: -.01em; color: var(--ink); white-space: nowrap; }
 .ecs-t .v small { font-size: 17px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
@@ -94,16 +95,19 @@ html[data-theme="dark"] .ecs-f .o { border-color: color-mix(in srgb, var(--warn)
 
 /* each agent */
 .ecs .ecs-sec { margin: 22px 0 8px; font-size: 14px; }
+/* (the table fits the room it has: a small computer, with the menu next to it, leaves less than a tablet. Long names on two
+   lines, no word cut, and the bars keep their room; from 940 px, one line each) */
+.ecs-wt { container-type: inline-size; }
 .ecs-tbl { width: 100%; border-collapse: collapse; font-size: 16px; }
-.ecs-tbl :is(th, td) { height: 48px; padding: 4px 10px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font-weight: 400; text-align: start; vertical-align: middle; }
-.ecs-tbl thead th { height: 36px; border: 0; background: var(--raise); font-size: 14px; font-weight: 500; color: var(--muted); white-space: nowrap; }
-.ecs-tbl thead th.num, .ecs-tbl td:not(.w) { width: 1%; padding-inline-start: 16px; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ecs-tbl tbody th { width: 1%; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ecs-tbl tbody th .badge { margin-inline-start: 8px; }
+.ecs-tbl :is(th, td) { height: 48px; padding: 4px 8px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font-weight: 400; text-align: start; vertical-align: middle; }
+.ecs-tbl thead th { height: 36px; border: 0; background: var(--raise); font-size: 14px; font-weight: 500; line-height: 1.25; color: var(--muted); }
+.ecs-tbl thead th.num, .ecs-tbl td:not(.w) { width: 1%; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ecs-tbl tbody th { width: 1%; min-width: 136px; max-width: 200px; overflow: hidden; overflow-wrap: break-word; }
+.ecs-tbl tbody th .badge { margin-inline-start: 3px; }
 .ecs-tbl td.bad { color: var(--ecs-red); font-weight: 600; }
 .ecs-tbl td.few { color: var(--muted); }
 .ecs-tbl td.w { white-space: nowrap; }
-.ecs-tbl td.w > span { display: inline-flex; min-width: 8px; max-width: calc(100% - 38px); vertical-align: middle; }
+.ecs-tbl td.w > span { display: inline-flex; min-width: min-content; max-width: calc(100% - 38px); vertical-align: middle; }
 .ecs-tbl td.w span + em { margin-inline-start: 8px; }
 .ecs-tbl td.w em { font-size: 14.5px; font-style: normal; color: var(--muted); vertical-align: middle; }
 .ecs-tbl button.ecs-n { padding: 5px 7px; margin: -5px -7px; text-decoration-color: color-mix(in srgb, currentColor 32%, transparent); }
@@ -111,7 +115,14 @@ html[data-theme="dark"] .ecs-f .o { border-color: color-mix(in srgb, var(--warn)
 /* a team over its agents */
 .ecs-tbl .grp :is(th, td) { height: 42px; background: var(--raise); font-weight: 600; }
 .ecs-tbl .grp td.w { font-size: 14.5px; font-weight: 500; color: var(--muted); }
-.ecs-tbl tr.in th { padding-inline-start: 24px; }
+.ecs-tbl tr.in th { padding-inline-start: 22px; }
+@container (min-width: 940px) {
+  .ecs-tbl :is(th, td) { padding-inline: 10px; }
+  .ecs-tbl thead th { white-space: nowrap; }
+  .ecs-tbl thead th.num, .ecs-tbl td:not(.w) { padding-inline-start: 16px; }
+  .ecs-tbl tbody th { max-width: 260px; text-overflow: ellipsis; white-space: nowrap; }
+  .ecs-tbl tr.in th { padding-inline-start: 24px; }
+}
 
 /* the bubble of « Appels pour joindre »: how many answered at each call */
 .ecs-calls { margin-bottom: 4px; }
@@ -119,15 +130,20 @@ html[data-theme="dark"] .ecs-f .o { border-color: color-mix(in srgb, var(--warn)
 .ecs-calls .bk i { background: #6F82A8; }
 
 /* an order's line in the window: what there is to do, or what was done */
-.ecs-line { display: block; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.ecs-line { display: flex; flex-wrap: wrap; column-gap: 10px; font-size: 13px; line-height: 1.35; color: var(--muted); }
 .ecs-line b { font-weight: 600; color: var(--c-bad-ink); }
 
-@media (max-width: 1000px) {
+@media (max-width: 1180px) {
   .ecs-ks { grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr); }
   .ecs-t { padding-inline: 12px; }
   .ecs-t .v { font-size: 29px; }
-  /* (a long name on two lines: the bars keep their room) */
-  .ecs-tbl tbody th { min-width: 118px; white-space: normal; }
+}
+/* a name or a line on two lines: the three numbers stay at the same height */
+@media (min-width: 761px) {
+  @supports (grid-template-rows: subgrid) {
+    .ecs-ks .ts.three { grid-template-rows: auto auto 1fr; row-gap: 0; }
+    .ecs-ks .ts.three .ecs-t { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
+  }
 }
 /* a phone: the same blocks one under the other */
 @media (max-width: 760px) {
@@ -139,6 +155,7 @@ html[data-theme="dark"] .ecs-f .o { border-color: color-mix(in srgb, var(--warn)
   .ecs-bar.big .ecs-p { min-width: 30px; padding-inline-start: 10px; }
   .ecs-ages { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-top: 12px; }
   .ecs-ages li { min-width: 0; padding: 0; }
+  .ecs-ages li > span { white-space: normal; }
   .ecs-ks { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .ecs-ks .ts.three { grid-template-columns: 1fr 1fr; }
   .ecs-ks .ts.three .ecs-t:last-child { grid-column: 1 / -1; }
@@ -156,12 +173,13 @@ html[data-theme="dark"] .ecs-f .o { border-color: color-mix(in srgb, var(--warn)
   .ecs-f .o small { max-width: 176px; text-align: end; }
   .ecs-tbl, .ecs-tbl tbody { display: block; }
   .ecs-tbl thead { display: none; }
-  .ecs-tbl tr { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; gap: 8px 6px; padding: 14px 0; border-top: 1px solid var(--line); }
+  .ecs-tbl tr { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; align-items: end; gap: 8px 6px; padding: 14px 0; border-top: 1px solid var(--line); }
   .ecs-tbl :is(th, td), .ecs-tbl td:not(.w), .ecs-tbl .grp :is(th, td) { display: block; width: auto; height: auto; padding: 0; border: 0; text-align: start; }
-  .ecs-tbl tbody th { grid-column: 1 / -1; width: auto; max-width: none; font-weight: 600; white-space: normal; }
+  .ecs-tbl tbody th { grid-column: 1 / -1; width: auto; min-width: 0; max-width: none; font-weight: 600; }
   .ecs-tbl td.w { grid-column: 1 / -1; }
   .ecs-tbl td:not(.w) { font-size: 17px; }
-  .ecs-tbl td:not(.w)::before { content: attr(data-l); display: block; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+  /* (the smallest phones, in French: « Plus de 36 h » on two lines, the numbers still side by side) */
+  .ecs-tbl td:not(.w)::before { content: attr(data-l); display: block; font-size: 12.5px; font-weight: 400; line-height: 1.25; color: var(--muted); white-space: normal; }
   .ecs-tbl td:last-child button.ecs-n { padding-inline-end: 0; margin-inline-end: 0; }
   .ecs-tbl .grp { margin-top: 10px; padding: 12px; border: 0; border-radius: 14px; background: var(--raise); }
   .ecs-tbl .grp th { font-size: 16px; }

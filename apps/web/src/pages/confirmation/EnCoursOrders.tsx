@@ -2,7 +2,7 @@
 // the same window as Confirmées') — a small bubble on hover, a window on a click or a tap. The window has a tab for each
 // number of the same kind (the ages; to call, called; reached or not; what became of them), and each order says why it is
 // there: no call for 8 days, the customer waits since 17:14, answered at the 3rd call, why it was lost.
-import { CSSProperties, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { CSSProperties, ReactNode, RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { In, Out } from '../../lib/backend';
@@ -87,39 +87,44 @@ function useOrders(scope: EcScope, key: string, set: EcSet, limit: number) {
 /** The line of an order's card: what there is to do, or what was done. */
 function WhyLine({ r, set }: { r: Row; set: EcSet }) {
   const { t } = useTranslation();
-  const parts: ReactNode[] = [];
+  const parts: string[] = [];
   const here = r.since && agoText(t, r.since);
   // the customer's time that has passed is the card's own red pill (NextAction): never said twice
   const why = r.why && r.why.why !== 'callback' ? r.why : null;
   // « Pas d’appel depuis 4 jours » says how long too, unless it has been there for longer
   if (here && !(why && (set === 'left' || why.why === 'never' || agoText(t, why.at) === here))) parts.push(t('confirmation.ecs.since', { v: here }));
-  if (why) parts.push(<b>{callWhyText(t, why)}</b>);
   if (!r.why && r.lastCallAt) parts.push(t('confirmation.ecs.lastCall', { v: when(r.lastCallAt) }));
   if (r.call !== null) parts.push(set === 'never' ? t('confirmation.ecs.callsMade', { count: r.call }) : t('confirmation.ecs.atCall', { n: r.call }));
-  if (!parts.length) return null;
+  if (!parts.length && !why) return null;
   return (
-    <span className="ecs-line" dir="auto">
-      {parts.map((p, k) => (
-        <span key={k}>
-          {k > 0 && ' · '}
-          {p}
-        </span>
-      ))}
+    <span className="ecs-line">
+      {parts.length > 0 && <span dir="auto">{parts.join(' · ')}</span>}
+      {why && <b dir="auto">{callWhyText(t, why)}</b>}
     </span>
   );
 }
 
+interface Pressed {
+  line: EcLine;
+  set: EcSet;
+  rate?: EcRate;
+}
+interface Said {
+  lines: Map<string, EcLine>;
+  rates: Map<string, EcRate>;
+}
 /** Hover and click on the numbers: `num` draws one (a number, or a colour of a bar), `show` opens its window, `layer` is
- *  the bubble and the window. */
+ *  the bubble and the window: the page puts it after its numbers. */
 export function useEcDrill(scope: EcScope) {
   const { t } = useTranslation();
-  const { peek, open, on, hold, show, close } = usePeek<{ line: EcLine; set: EcSet; rate?: EcRate }>();
-  // each line as the page shows it now (it refreshes by itself): the bubble and the window read their numbers here
-  const lines = useRef(new Map<string, EcLine>());
-  const live = (l: EcLine) => lines.current.get(l.key) ?? l;
+  const { peek, open, on, hold, show, close } = usePeek<Pressed>();
+  // each line, and each rate's words, as the page says them now (it refreshes by itself): the bubble and the window read
+  // them here
+  const said = useRef<Said>({ lines: new Map(), rates: new Map() });
   /** `set`: the orders it opens (a rate opens the ones that pull it down); nothing to open behind a zero */
   const num = (line: EcLine, set: EcSet, text: ReactNode, look: { className?: string; style?: CSSProperties; rate?: EcRate } = {}) => {
-    lines.current.set(line.key, line);
+    said.current.lines.set(line.key, line);
+    if (look.rate) said.current.rates.set(`${line.key} ${set}`, look.rate);
     const cls = look.className ?? 'ecs-n';
     if (!line.nums[set])
       return (
@@ -127,7 +132,7 @@ export function useEcDrill(scope: EcScope) {
           {text}
         </span>
       );
-    const is = (x: { line: EcLine; set: EcSet } | null | undefined) => !!x && x.line.key === line.key && x.set === set;
+    const is = (x: Pressed | null | undefined) => !!x && x.line.key === line.key && x.set === set;
     return (
       <button
         type="button"
@@ -141,13 +146,18 @@ export function useEcDrill(scope: EcScope) {
       </button>
     );
   };
-  const layer = (
+  const layer = <Layer scope={scope} said={said} peek={peek} open={open} hold={hold} show={show} close={close} />;
+  return { num, layer, show: (line: EcLine, set: EcSet) => show({ line, set }) };
+}
+/** A component of its own, put after the numbers: it is drawn once they are, so a refresh never leaves it one step behind. */
+function Layer({ scope, said, peek, open, hold, show, close }: Pick<ReturnType<typeof usePeek<Pressed>>, 'peek' | 'open' | 'hold' | 'show' | 'close'> & { scope: EcScope; said: RefObject<Said> }) {
+  const now = ({ line, set, rate }: Pressed): Pressed => ({ line: said.current?.lines.get(line.key) ?? line, set, rate: rate && (said.current?.rates.get(`${line.key} ${set}`) ?? rate) });
+  return (
     <>
-      {peek && <Peek scope={scope} line={live(peek.of.line)} set={peek.of.set} rate={peek.of.rate} el={peek.el} {...hold} onAll={() => show(peek.of)} />}
-      {open && <Window scope={scope} line={live(open.line)} set={open.set} onClose={close} />}
+      {peek && <Peek scope={scope} {...now(peek.of)} el={peek.el} {...hold} onAll={() => show(peek.of)} />}
+      {open && <Window scope={scope} line={now(open).line} set={open.set} onClose={close} />}
     </>
   );
-  return { num, layer, show: (line: EcLine, set: EcSet) => show({ line, set }) };
 }
 
 const subOf = (t: TFunction, scope: EcScope, set: EcSet) => (DAYS.includes(set) ? scope.days : t('confirmation.ecs.now'));
@@ -158,7 +168,8 @@ function Peek({ scope, line, set, rate, el, onEnter, onLeave, onAll, onClose }: 
   const { t } = useTranslation();
   const { q, seller } = useOrders(scope, line.key, set, 3);
   const D = q.data;
-  const total = D?.total ?? line.nums[set];
+  // (the page's own number, the one under the mouse: the calls under it add up to it)
+  const total = line.nums[set];
   const title = `${setText(t, set, scope)} · ${line.name}`;
   return (
     <PeekBox el={el} label={title} data={D} onEnter={onEnter} onLeave={onLeave} onClose={onClose}>

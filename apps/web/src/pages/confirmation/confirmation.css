@@ -333,7 +333,9 @@ html[data-theme="dark"] .px-sx-rs-row .bk { background: var(--line); }
 .px-cfo .px-cfo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
 .px-cfo .px-cfo-list > li { min-width: 0; }
 .px-cfo .px-cfo-list .pxn-o { height: 100%; background: var(--raise); }
-.px-cfo .pxn-o3 .cfnext { margin-inline-end: 2px; }
+/* (« Reportée à aujourd'hui » whole on its line; who and when go under it when there is no room) */
+.px-cfo .pxn-o3 { flex-wrap: wrap; row-gap: 4px; }
+.px-cfo .pxn-o3 .cfnext { margin-inline-end: 2px; white-space: nowrap; }
 .px-cfo-more { all: unset; box-sizing: border-box; display: table; margin: 14px auto 2px; padding: 10px 20px; border-radius: 999px; background: var(--navy); color: var(--on-navy); font-size: 14px; font-weight: 600; cursor: pointer; }
 .px-cfo-more:disabled { opacity: .6; cursor: default; }
 .px-cfo-more:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }

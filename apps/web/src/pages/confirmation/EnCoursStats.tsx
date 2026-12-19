@@ -231,11 +231,16 @@ const AgePart = ({ k, v, line, drill, calm, big }: { k: number; v: number; line:
   drill.num(line, `age${k}` as EcSet, big ? <b className="ltr">{n(v)}</b> : null, { className: `ecs-p ${ageClass(k, calm)}`, style: { flexGrow: v } as CSSProperties });
 
 function Tile({ label, help, value, sub, children }: { label: string; help: string; value: ReactNode; sub: ReactNode; children?: ReactNode }) {
+  // (the « ? » stays with the last word when the name takes two lines)
+  const last = label.lastIndexOf(' ') + 1;
   return (
     <div className="ecs-t">
       <div className="q">
-        {label}
-        <Help text={help} label={label} />
+        {label.slice(0, last)}
+        <span>
+          {label.slice(last)}
+          <Help text={help} label={label} />
+        </span>
       </div>
       <div className="v">{value}</div>
       {children}
@@ -328,7 +333,12 @@ function Table({ D, days, drill, scope, onTeam }: { D: Now; days: Days | undefin
           ) : (
             name
           )}
-          {l.kind === 'agency' && <span className="badge t-warn">{t('confirmation.nv.agency')}</span>}
+          {l.kind === 'agency' && (
+            <>
+              {' '}
+              <span className="badge t-warn">{t('confirmation.nv.agency')}</span>
+            </>
+          )}
         </th>
         <td className="w">
           {due > 0 && (
@@ -356,53 +366,56 @@ function Table({ D, days, drill, scope, onTeam }: { D: Now; days: Days | undefin
           </span>
         )}
       </div>
-      <table className="ecs-tbl">
-        <thead>
-          <tr>
-            <th scope="col">{t(sellers ? 'confirmation.nv.cSeller' : 'confirmation.nv.cAgent')}</th>
-            <th scope="col">{t('confirmation.ecs.cWait')}</th>
-            {cols.map((k) => (
-              <th key={k} scope="col" className="num">
-                {head(k)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        {grouped ? (
-          <>
-            {teams
-              .map((tm) => ({ tm, of: lines.filter((l) => l.kind === 'agent' && (l.team?.key ?? '') === (tm?.key ?? '')) }))
-              .map((g) => ({ ...g, ...together(g.of) }))
-              .sort((a, b) => Number(!a.tm) - Number(!b.tm) || b.now.old - a.now.old || b.now.left - a.now.left)
-              .map(({ tm, of, now, days: x }) => {
-                const name = tm?.name ?? t('confirmation.cfs.noTeam');
-                // (the agents of no team have no key of their own: their numbers are in their lines)
-                const e = tm ? lineOf(tm.key, name, now, x) : lineOf('noteam', name, ZERO, null);
-                return (
-                  <tbody key={tm?.key ?? 'noteam'}>
-                    <tr className="grp">
-                      <th scope="rowgroup">
-                        {tm ? (
-                          <button type="button" className="ecs-n go" onClick={() => onTeam(tm.key)}>
-                            {name} ›
-                          </button>
-                        ) : (
-                          name
-                        )}
-                      </th>
-                      <td className="w">{t('confirmation.ecs.nOrders', { count: dueOf(now) })}</td>
-                      {cells(e, now, x)}
-                    </tr>
-                    {of.map(row)}
-                  </tbody>
-                );
-              })}
-            <tbody>{lines.filter((l) => l.kind !== 'agent').map(row)}</tbody>
-          </>
-        ) : (
-          <tbody>{lines.map(row)}</tbody>
-        )}
-      </table>
+      <div className="ecs-wt">
+        <table className="ecs-tbl">
+          <thead>
+            <tr>
+              <th scope="col">{t(sellers ? 'confirmation.nv.cSeller' : 'confirmation.nv.cAgent')}</th>
+              <th scope="col">{t('confirmation.ecs.cWait')}</th>
+              {cols.map((k) => (
+                <th key={k} scope="col" className="num">
+                  {head(k)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          {grouped ? (
+            <>
+              {teams
+                .map((tm) => ({ tm, of: lines.filter((l) => l.kind === 'agent' && (l.team?.key ?? '') === (tm?.key ?? '')) }))
+                .map((g) => ({ ...g, ...together(g.of) }))
+                .sort((a, b) => Number(!a.tm) - Number(!b.tm) || b.now.old - a.now.old || b.now.left - a.now.left)
+                .map(({ tm, of, now, days: x }) => {
+                  const name = tm?.name ?? t('confirmation.cfs.noTeam');
+                  // (the agents of no team have no key of their own: their numbers are in their lines)
+                  const e = tm ? lineOf(tm.key, name, now, x) : lineOf('noteam', name, ZERO, null);
+                  return (
+                    <tbody key={tm?.key ?? 'noteam'}>
+                      <tr className="grp">
+                        <th scope="rowgroup">
+                          {tm ? (
+                            <button type="button" className="ecs-n go" onClick={() => onTeam(tm.key)}>
+                              {/* (the arrow stays with the last word) */}
+                              {`${name}\u00a0›`}
+                            </button>
+                          ) : (
+                            name
+                          )}
+                        </th>
+                        <td className="w">{t('confirmation.ecs.nOrders', { count: dueOf(now) })}</td>
+                        {cells(e, now, x)}
+                      </tr>
+                      {of.map(row)}
+                    </tbody>
+                  );
+                })}
+              <tbody>{lines.filter((l) => l.kind !== 'agent').map(row)}</tbody>
+            </>
+          ) : (
+            <tbody>{lines.map(row)}</tbody>
+          )}
+        </table>
+      </div>
     </>
   );
 }
