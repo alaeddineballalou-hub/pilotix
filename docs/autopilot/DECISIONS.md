@@ -584,7 +584,7 @@ The next run applies it.
   (Node 22) stays the real check before anything goes live.
 - Options: A) you run the three lines above, then answer « done » (recommended)  B) keep Node 26 on the PC; CI stays
   the check on Node 22
-- Answer:
+- Answer: A — you run the three lines above, then answer « done ». 19 Dec 2026 11:31 (the owner on the Development Pilotix page)
 
 ### D41 — Cheaper model for Dellal (R-13): real conversations and an Amazon account are yours to give
 - Status: open
