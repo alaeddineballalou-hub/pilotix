@@ -524,7 +524,7 @@ The next run applies it.
 - Answer: A — Google Play Integrity: the app asks Google for a proof at login, the server checks it. 16 Dec 2026 14:03 (the owner on the Development Pilotix page)
 
 ### D38 — Zod 4 upgrade (P1-06b2): five tiny differences that zod 4 cannot keep
-- Status: open
+- Status: closed
 - Holds: P1-06b2
 - Why it needs you: the rule is « merchants see no change »; the upgrade is ready and approved by the reviewer, but
   five small differences remain that no Pilotix code can turn back while using zod 4 (or only with a much larger change).
@@ -550,7 +550,7 @@ The next run applies it.
 - Answer: A — accept these five differences; the upgrade goes ahead. 19 Dec 2026 11:31 (the owner on the Development Pilotix page)
 
 ### D39 — Phone app Play Integrity proof (P1-07c2b): who puts the branch on `main`
-- Status: open
+- Status: closed
 - Holds: P1-07c2b
 - Why it needs you: the change touches `mobile/`, and a push to `main` that changes `mobile/` sends a new app to every
   phone; the autopilot never pushes `mobile/` (as in D32). Ready and reviewed on branch `preview/ap-P1-07c2b`
@@ -572,7 +572,7 @@ The next run applies it.
 - Answer: A — after 22:00, open a Claude chat on the PC and say « push P1-07c2b »: it rebases the branch on `main`, reruns the checks and pushes it. 19 Dec 2026 11:31 (the owner on the Development Pilotix page)
 
 ### D40 — Node 22 on this PC (P3-04b): the install is yours to run
-- Status: open
+- Status: closed
 - Holds: P3-04b
 - Why it needs you: your D35 answer is A (install Node 22 with nvm-windows), but the autopilot never downloads or
   installs a program by itself, even with a yes written in this file; it must be you, at the PC.
@@ -587,7 +587,7 @@ The next run applies it.
 - Answer: A — you run the three lines above, then answer « done ». 19 Dec 2026 11:31 (the owner on the Development Pilotix page)
 
 ### D41 — Cheaper model for Dellal (R-13): real conversations and an Amazon account are yours to give
-- Status: open
+- Status: closed
 - Holds: R-13
 - Why it needs you: the measure needs 200 real past Dellal conversations (customer data: the autopilot works only on
   made-up data, AGENTS.md §3.1) and an Amazon Bedrock account to reach Ergo (a new outside service, paid by you:
@@ -609,7 +609,7 @@ The next run applies it.
 - Answer: A — build the tool now on made-up chats; you open Bedrock and run the real measure in your own chat. 19 Dec 2026 11:31 (the owner on the Development Pilotix page)
 
 ### D42 — The plan has stopped: every task left waits for « Phase 1 done »
-- Status: open
+- Status: closed
 - Holds: S-12, S-11, S-14, P2-01, P2-04, P2-05, P2-06, R-06, R-11 (and every task after them)
 - Why it needs you: on 17 Dec 2026 no task in the ledger can start. Every `todo` row needs « P1 done » (or P1-07,
   P2, P3, P4), and Phase 1 still has three rows that only you can finish: P1-01b (your D32 answer: you say « push
