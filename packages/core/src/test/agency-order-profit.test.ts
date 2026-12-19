@@ -172,6 +172,16 @@ test('agency.orderProfit: each seller’s price, his products’ own, who works 
     clock += 1000;
     const a3 = (await rpc(chief, 'agency.orderProfit')).sellers[0].plans[0].steps;
     assert.deepEqual([a3[0].fees[0], a3[0].profit], [{ min: 50, max: 60 }, { min: 25, max: 35 }]);
+    // an agent who works on some products only counts on their price alone: Sami on « Vélo », which has its own again
+    await chief.db.query('UPDATE profiles SET agency_sellers=$2 WHERE id=$1', [sami.id, JSON.stringify([{ store: storeA.id, products: [velo] }])]);
+    await (await accept(velo, (await rpc(chief, 'management.planSave', { name: 'Prix vélo 2', kind: 'billing', configuration: fixed(400) })).id))();
+    clock += 1000;
+    const a4 = (await rpc(chief, 'agency.orderProfit')).sellers[0].plans;
+    assert.deepEqual([a4[0].steps[0].fees[0], a4[1].name, a4[1].steps[0].fees[0]], [{ min: 50, max: 50 }, 'Prix vélo 2', { min: 50, max: 60 }]);
+    await (await accept(velo, null))();
+    await chief.db.query('UPDATE profiles SET agency_sellers=NULL WHERE id=$1', [sami.id]);
+    clock += 1000;
+    assert.deepEqual((await rpc(chief, 'agency.orderProfit')).sellers[0].plans[0].steps[0].fees[0], { min: 50, max: 60 });
     // his plan stopped: he is out of it
     await rpc(chief, 'pay.assign', { personId: sami.id, task: 'confirmation', planId: null });
     clock += 1000;
