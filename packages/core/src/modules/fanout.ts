@@ -6,7 +6,7 @@ import { LEVEL_RANK, type Order } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx } from '../rpc';
 import { CF_KINDS, type CfSet, DEFAULT_SORT } from './confirmation';
-import { byTurn, turnOf } from './encours';
+import { byCallFirst, byTurn, EC_FIRST, turnOf } from './encours';
 import { peekNext } from './orders';
 import { addNums as addSuiviNums } from './suiviTabStats';
 
@@ -335,7 +335,8 @@ function loadOver(list: any[], orders: 'orders' | 'leads'): any {
   return { [orders]: got.reduce((n, x) => n + num(x[orders]), 0), agents: new Set(got.flatMap((x) => (Array.isArray(x.ids) ? x.ids : []))).size };
 }
 const NV_SUM = ['received', 'called', 'under5', 'onTime', 'reached', 'converted'] as const;
-const EC_SUM = ['calls', 'onTime', 'confirmed', 'saidNo', 'never', 'tries'] as const;
+const EC_SUM = ['inProgress', 'value', 'wait', 'called', 'left', 'leftValue'] as const;
+const ED_SUM = ['entered', 'saved', 'value', 'lost', 'pending', 'never'] as const;
 const CF_SUM = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'upsell', 'shipped', 'delivered'] as const;
 const sellerLine = (p: Part) => ({ key: `s${p.seller.id}`, id: p.seller.id, kind: 'seller' as const, name: p.seller.name });
 
@@ -366,51 +367,72 @@ export const NV_FAN: Fan = {
   },
 };
 
-/** En cours › Statistiques. */
+/** Lists of numbers added up, place by place (the 4 ages; how many answered at each call). */
+const addLists = (xs: unknown[]): number[] => {
+  const got = xs.filter((x): x is number[] => Array.isArray(x));
+  return Array.from({ length: Math.max(0, ...got.map((x) => x.length)) }, (_, k) => got.reduce((n, x) => n + num(x[k]), 0));
+};
+/** What waits in En cours, and what became of its orders (confirmation.ts › EcSum, EdSum), added up. */
+const addEc = (xs: any[]) => ({ ...addUp(xs, EC_SUM), ages: addLists(xs.map((x) => x?.ages)), ageValue: addLists(xs.map((x) => x?.ageValue)) });
+const addEd = (xs: any[]) => ({ ...addUp(xs, ED_SUM), at: addLists(xs.map((x) => x?.at)) });
+/** The table's lines over every seller: the same person (his id in the agency) is one line. */
+function addEcLines(parts: Part[], add: (xs: any[]) => any): any[] {
+  const m = new Map<string, any[]>();
+  for (const p of parts)
+    for (const l of p.out?.lines ?? []) {
+      if (!m.has(l.key)) m.set(l.key, []);
+      m.get(l.key)!.push(l);
+    }
+  return [...m.values()].map((xs) => ({ key: xs[0].key, kind: xs[0].kind, ...(xs[0].id === undefined ? {} : { id: xs[0].id }), name: xs[0].name, team: xs[0].team ?? null, ...add(xs) }));
+}
+
+/** En cours › Statistiques, what waits now: the orders add up, each agent once, each seller side by side. */
 export const EC_FAN: Fan = {
   merge: (parts) => {
     const outs = parts.map((p) => p.out).filter(Boolean);
-    const today = addUp(outs.map((o) => o.today), EC_SUM);
-    const live = sumDeep(outs.map((o) => o.live)) ?? { inProgress: 0, value: 0, late: 0, dueHour: 0, old: 0, oldValue: 0 };
-    const perAgent = loadOver(outs.map((o) => o.perAgent), 'orders');
+    // each seller has its own hours: the ones of the first that has orders over them
+    const hours = outs.find((o) => num(o.oldHours) > 0 && num(o.live?.ages?.[2]) + num(o.live?.ages?.[3]) > 0) ?? outs[0];
+    const first = parts.flatMap((p) => (p.out?.first ?? []).map((r: any) => ({ ...r, seller: { id: p.seller.id, name: p.seller.name } }))).sort(byCallFirst);
     return {
-      today,
-      prev: addUp(outs.map((o) => o.prev), EC_SUM),
-      live,
-      // each seller has its own hours: the ones of the first that has orders over them
-      oldHours: outs.find((o) => num(o.live?.old) > 0)?.oldHours ?? outs[0]?.oldHours ?? 0,
-      // each agent's orders in En cours too, added up over the sellers (the owner, 5 Dec 2026)
-      agents: addAgents(parts, [...EC_SUM, 'late', 'inProgress', 'old'], 'calls'),
-      agentsTotal: addUp(outs.map((o) => o.agentsTotal), EC_SUM),
+      live: addEc(outs.map((o) => o.live)),
+      ages: hours?.ages ?? [],
+      oldHours: hours?.oldHours ?? 0,
+      first: first.slice(0, EC_FIRST),
+      lines: addEcLines(parts, addEc),
       director: false,
       team: null,
-      perAgent,
-      teams: null,
-      allTeams: null,
       agency: outs.some((o) => o.agency),
-      sellers: parts.map((p) => ({ ...sellerLine(p), ...addUp([p.out.today], EC_SUM), agents: p.out.perAgent?.agents ?? null, inProgress: num(p.out.live?.inProgress), late: num(p.out.live?.late), old: num(p.out.live?.old) })),
-      allSellers: { key: 'all', kind: 'seller', name: '', ...today, agents: perAgent?.agents ?? null, inProgress: num(live.inProgress), late: num(live.late), old: num(live.old) },
+      sellers: parts.map((p) => ({ ...sellerLine(p), team: null, ...addEc([p.out?.live]) })),
     };
   },
 };
 
-const SV_SUM = ['entered', 'saved', 'lost', 'pending', 'value'] as const;
-/** En cours › Statistiques, « Taux de conversion »: the orders add up, each agent once, each seller side by side. */
-export const SV_FAN: Fan = {
+/** En cours › Statistiques over the days picked: « Joints », « Appels pour joindre », « Sauvées ». */
+export const ED_FAN: Fan = {
   merge: (parts) => {
     const outs = parts.map((p) => p.out).filter(Boolean);
     return {
       from: outs[0]?.from ?? null,
       to: outs[0]?.to ?? null,
-      now: addUp(outs.map((o) => o.now), SV_SUM),
-      prev: addUp(outs.map((o) => o.prev), SV_SUM),
-      agents: addAgents(parts, SV_SUM, 'entered').map((a) => ({ key: `a${a.id}`, kind: 'agent', ...a })),
-      director: false,
-      team: null,
-      teams: null,
-      agency: outs.some((o) => o.agency),
-      sellers: parts.map((p) => ({ ...sellerLine(p), ...addUp([p.out?.now], SV_SUM) })).sort((a, b) => b.entered - a.entered || a.name.localeCompare(b.name)),
+      sum: addEd(outs.map((o) => o.sum)),
+      lines: addEcLines(parts, addEd),
+      sellers: parts.map((p) => ({ ...sellerLine(p), team: null, ...addEd([p.out?.sum]) })),
     };
+  },
+};
+
+/**
+ * The orders behind a number of En cours › Statistiques over every seller (an agency's « Tous les vendeurs »): each
+ * seller's first ones, up to the page asked, in the window's own order — « à appeler »: the customers to call first; what
+ * waits: the oldest first; over the days picked: the latest first.
+ */
+export const ECO_FAN: Fan = {
+  input: (i) => ({ ...i, offset: 0, limit: Math.min(2000, num(i?.offset) + (i?.limit ?? 30)) }),
+  merge: (parts, i) => {
+    const off = num(i?.offset);
+    const rows = parts.flatMap((p) => (p.out?.rows ?? []).map((r: any) => ({ ...r, seller: { id: p.seller.id, name: p.seller.name } })));
+    rows.sort((a, b) => (i?.set === 'left' ? byCallFirst({ ...a.why, total: a.total }, { ...b.why, total: b.total }) : (Date.parse(a.at) - Date.parse(b.at)) * (a.since ? 1 : -1)) || a.id - b.id);
+    return { total: parts.reduce((n, p) => n + num(p.out?.total), 0), rows: rows.slice(off, off + (i?.limit ?? 30)) };
   },
 };
 
@@ -679,7 +701,8 @@ export const FANOUT: Record<string, Fan> = {
   // Confirmation › Statistiques of an agency's chief, every seller together
   'confirmation.nouvelles': NV_FAN,
   'confirmation.enCours': EC_FAN,
-  'confirmation.enCoursSaved': SV_FAN,
+  'confirmation.enCoursDays': ED_FAN,
+  'confirmation.enCoursOrders': ECO_FAN,
   'confirmation.old': OLD_FAN,
   'confirmation.confirmees': CF_FAN,
   'confirmation.confirmeesOrders': CFO_FAN,

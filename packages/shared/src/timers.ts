@@ -35,6 +35,20 @@ export const DEFAULT_CALL_SETTINGS: CallSettings = {
   oldHours: OLD_HOURS,
 };
 
+/**
+ * « Appels pour joindre » (En cours › Statistiques; the owner, 19 Dec 2026: « add join rate and mid join tentative »):
+ * `at[k]` customers answered at their (k + 1)th call. The middle one — half of them had answered by then; one customer
+ * called ten times does not move it — and the average. null: nobody answered.
+ */
+export function callsToReach(at: readonly number[]): { n: number; mid: number; avg: number } | null {
+  const n = at.reduce((s, x) => s + x, 0);
+  if (!n) return null;
+  let seen = 0;
+  // (the upper one of two, as every middle value of the statistics)
+  const mid = at.findIndex((x) => (seen += x) > Math.floor(n / 2)) + 1;
+  return { n, mid, avg: at.reduce((s, x, k) => s + x * (k + 1), 0) / n };
+}
+
 /** Algiers is UTC+1 all year (no daylight saving). */
 const ALGIERS_OFFSET = 60 * 60_000;
 export const algiersHour = (t: number) => new Date(t + ALGIERS_OFFSET).getUTCHours() + new Date(t + ALGIERS_OFFSET).getUTCMinutes() / 60;

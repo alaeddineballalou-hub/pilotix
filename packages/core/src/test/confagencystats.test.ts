@@ -136,15 +136,15 @@ test('an agency’s chief and chefs d’équipe: Nouvelles, En cours and Confirm
   const ec: any = await call('confirmation.enCours', every(chief), {});
   assert.equal(ec.live.inProgress, 1);
   assert.deepEqual(ec.sellers.map((s: any) => [s.name, s.inProgress]).sort(), [['Boutique Alger', 0], ['Boutique Oran', 1]]);
-  assert.equal(ec.allSellers.inProgress, 1);
+  assert.deepEqual([ec.live.called, ec.live.left], [1, 0], 'called just now');
   const ecOran: any = await call('confirmation.enCours', inOran(chief), {});
   assert.equal(ecOran.live.inProgress, 1);
   assert.equal(ecOran.agency, true);
   // each agent's orders in En cours, in the chief's and in a chef d'équipe's table (the owner, 4–5 Dec 2026)
-  const ecLine = (x: any, id: number) => x.agents.find((a: any) => a.id === id)?.inProgress;
+  const ecLine = (x: any, id: number) => x.lines.find((l: any) => l.id === id)?.inProgress;
   for (const view of [ec, ecOran, await call('confirmation.enCours', inOran(hakim), {}) as any]) {
     assert.equal(ecLine(view, raniaAg.id), 1, 'Rania: 1 order in En cours');
-    assert.equal(view.agents.reduce((n: number, a: any) => n + a.inProgress, 0), 1);
+    assert.equal(view.lines.reduce((n: number, l: any) => n + l.inProgress, 0), 1);
   }
 
   // ---- Confirmées: per agent (each once), per seller, per product (named with its seller), one agent

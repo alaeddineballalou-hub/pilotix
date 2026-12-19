@@ -3,8 +3,10 @@
 // never forget and superviseur will know and get involved »). One place for the rule: the list and its counters, the red
 // box of who leads, the statistics, the agent's banner and the bell all read it here. A leaf module (no other module of
 // ./modules is imported), so confirmation.ts and inbox.ts both read it whatever order the modules load in.
-import { type CallSettings, slotAt } from '@pilotix/shared';
+import { algiersDayStart, type CallSettings, OLD_HOURS, slotAt } from '@pilotix/shared';
 import { type Db, iso, num } from '../db';
+
+const HOUR = 60 * 60_000;
 
 /** The confirmation statuses of the « En cours » tab: an order called once already, waiting for another call — and
  *  « À vérifier », which waits there for its first one. */
@@ -32,7 +34,48 @@ export async function enCoursSince(db: Db, ids: number[]): Promise<Map<number, n
  * while it waits for a time the customer asked for (« Rappel », « Reportée » still to come): nobody can call it before.
  */
 export const isOld = (o: { nextCallAt: string | null }, since: number, now: number, after: number) =>
-  after > 0 && now - since > after && !(o.nextCallAt !== null && Date.parse(o.nextCallAt) > now);
+  after > 0 && now - since > after && !waitsForTime(o, now);
+/** It waits for the time picked with the customer (« Rappel », « Reportée » still to come): nobody can call it before. */
+export const waitsForTime = (o: { nextCallAt: string | null }, now: number) => o.nextCallAt !== null && Date.parse(o.nextCallAt) > now;
+
+// ---------------------------------------------------------------- the statistics (the owner, 19 Dec 2026: « mix between 3 and 2 »)
+/**
+ * « Combien de temps elles attendent » (his design 3): the 3 limits between its 4 ages, in hours — a third of the shop's
+ * hours, its hours (where red starts) and twice them: 12 h, 36 h, 3 days. The shop turned them off (0): the same limits.
+ */
+export function ageHours(after: number): [number, number, number] {
+  const h = after > 0 ? after / HOUR : OLD_HOURS;
+  return [Math.max(1, Math.round(h / 3)), h, h * 2];
+}
+/** How long it has waited (ms) as one of the 4 ages: 0 and 1, then 2 and 3 past the shop's hours. */
+export const ageOf = (waited: number, limits: readonly number[]) => limits.filter((h) => waited > h * HOUR).length;
+
+/**
+ * « À appeler » today (his design 2, « Today's calls »): no call saved today, or the time picked with the customer has
+ * come and nobody called since. One that waits for a time still to come is not: it is in no count until then.
+ */
+export function leftToday(o: { nextCallAt: string | null; lastCallAt: string | null }, now: number): boolean {
+  if (waitsForTime(o, now)) return false;
+  const last = o.lastCallAt ? Date.parse(o.lastCallAt) : null;
+  return last === null || last < algiersDayStart(now) || (o.nextCallAt !== null && last < Date.parse(o.nextCallAt));
+}
+
+/** Why an order is among « À appeler en premier », and since when: the customer's time has passed, no call for a while,
+ *  never called. */
+export interface CallWhy {
+  why: 'callback' | 'silent' | 'never';
+  /** the time picked, the last call, or the day it came in */
+  at: string;
+}
+export function callWhy(o: { nextCallAt: string | null; lastCallAt: string | null; createdAt: string }): CallWhy {
+  if (o.nextCallAt !== null && !(o.lastCallAt && Date.parse(o.lastCallAt) >= Date.parse(o.nextCallAt))) return { why: 'callback', at: o.nextCallAt };
+  return o.lastCallAt ? { why: 'silent', at: o.lastCallAt } : { why: 'never', at: o.createdAt };
+}
+/** « À appeler en premier »: the customers who were promised a call first, then the ones left the longest without one. */
+export const byCallFirst = (a: CallWhy & { total: number }, b: CallWhy & { total: number }) =>
+  Number(b.why === 'callback') - Number(a.why === 'callback') || Date.parse(a.at) - Date.parse(b.at) || b.total - a.total;
+/** how many orders « À appeler en premier » names */
+export const EC_FIRST = 3;
 
 /** A call back (« Rappel », « Reportée ») is on time until 30 minutes after the time picked: the list's call window. */
 export const CALLBACK_WINDOW = 30 * 60_000;

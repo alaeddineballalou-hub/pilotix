@@ -92,9 +92,10 @@ test('statistics: managers only, numbers add up', async () => {
   assert.ok(pr.received >= pr.confirmed + pr.cancelled);
   assert.ok(pr.rate === null || (pr.rate >= 0 && pr.rate <= 100));
   const ec: any = await call('confirmation.enCours', mgr, {});
-  assert.ok(ec.today.onTime <= ec.today.calls);
-  assert.ok(ec.agents.reduce((s: number, a: any) => s + a.calls, 0) <= ec.today.calls);
-  assert.ok(ec.live.late <= ec.live.inProgress && ec.live.dueHour <= ec.live.inProgress);
+  const add = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
+  assert.equal(ec.live.wait + add(ec.live.ages), ec.live.inProgress, 'each order waits for its time, or is in one age');
+  assert.equal(ec.live.called + ec.live.left, add(ec.live.ages), 'called today or still to call');
+  assert.equal(add(ec.lines.map((l: any) => l.inProgress)), ec.live.inProgress);
   const cf: any = await call('confirmation.confirmed', mgr, { per: '30' });
   assert.equal(cf.byAgent.reduce((s: number, a: any) => s + a.n, 0), cf.confirmed);
   assert.ok(cf.upsellOrders <= cf.confirmed);

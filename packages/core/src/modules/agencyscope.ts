@@ -447,7 +447,9 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   // agency's orders and people — one seller, or every seller together (owner's choice, 28 Nov 2026: every view)
   'confirmation.nouvelles': lead,
   'confirmation.enCours': lead,
-  'confirmation.enCoursSaved': lead,
+  'confirmation.enCoursDays': lead,
+  // the orders behind its numbers (his mix, 19 Dec 2026): the same people
+  'confirmation.enCoursOrders': lead,
   // the red box over En cours (18 Dec 2026): the agency's orders there for more than 36 h, person by person
   'confirmation.old': lead,
   'confirmation.confirmees': lead,

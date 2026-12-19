@@ -89,45 +89,42 @@ test('Nouvelles › Statistiques: today only, the team adds up its agents, a man
   assert.equal(other.team, null);
 });
 
-test('En cours › Statistiques: today only, the closed orders add up, a manager gets no team table', async () => {
+test('En cours › Statistiques: the parts add up, every order is on one line, an agency is one line (the demo’s orders)', async () => {
   const now = Date.now();
+  const add = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
   await assert.rejects(call('confirmation.enCours', await at(EMAILS.conf, now), {}), /Accès refusé/);
   for (const who of ['vendeur', 'manager'] as const) {
-    const s: any = await call('confirmation.enCours', await at(EMAILS[who], now), {});
-    for (const k of ['today', 'prev'] as const) {
-      const x = s[k];
-      assert.ok(x.onTime <= x.calls, `${who} ${k}: on time ⊂ calls`);
-      // each order reached took one call at least (its first call) and one more (it was in En cours)
-      assert.ok(x.tries >= 2 * (x.confirmed + x.saidNo), `${who} ${k}: 2 calls at least to reach in En cours`);
+    const ctx = await at(EMAILS[who], now);
+    const s: any = await call('confirmation.enCours', ctx, {});
+    const d: any = await call('confirmation.enCoursDays', ctx, {});
+    for (const x of [s.live, ...s.lines]) {
+      assert.equal(x.wait + add(x.ages), x.inProgress, `${who}: waits for its time, or one of the 4 ages`);
+      assert.equal(x.called + x.left, add(x.ages), `${who}: called today or still to call`);
+      assert.ok(add(x.ageValue) <= x.value && x.leftValue <= add(x.ageValue));
     }
-    assert.ok(s.live.late <= s.live.inProgress && s.live.dueHour + s.live.late <= s.live.inProgress);
-    const t = s.agentsTotal;
-    assert.equal(t.calls, s.agents.reduce((n: number, a: any) => n + a.calls, 0), `${who}: the team line adds up its agents`);
-    assert.equal(t.confirmed + t.saidNo + t.never, s.agents.reduce((n: number, a: any) => n + a.confirmed + a.saidNo + a.never, 0));
-    assert.ok(t.calls <= s.today.calls);
-    // each agent's orders in En cours right now (the owner, 4 Dec 2026): never more than the tab, each one his own late ones
-    const prog = s.agents.reduce((n: number, a: any) => n + a.inProgress, 0);
-    assert.ok(prog <= s.live.inProgress, `${who}: the agents' En cours ⊂ the tab`);
-    for (const a of s.agents) assert.ok(a.late <= a.inProgress, `${who}: an agent's late orders ⊂ his En cours`);
-    if (who === 'manager') {
-      assert.equal(s.director, false);
-      assert.equal(s.teams, null, 'a manager never sees the other teams');
-    } else {
-      assert.equal(s.director, true);
-      for (const r of s.teams) if (r.kind === 'agency') assert.equal(r.agents, null, "an agency's agents stay private");
-      assert.equal(s.allTeams.calls, s.teams.reduce((n: number, r: any) => n + r.calls, 0));
-      assert.equal(s.allTeams.inProgress, s.teams.reduce((n: number, r: any) => n + r.inProgress, 0));
-      // with « Sans équipe », the lines add up to the cards
-      assert.equal(s.allTeams.inProgress, s.live.inProgress, 'En cours: the teams add up to the orders in progress');
-      assert.equal(s.allTeams.calls, s.today.calls, 'En cours: the teams add up to the calls');
-      assert.equal(s.allTeams.late, s.live.late);
-      const first = s.teams.find((r: any) => r.kind === 'team');
-      if (first) {
-        const one: any = await call('confirmation.enCours', await at(EMAILS.vendeur, now), { team: first.key });
-        assert.equal(one.director, false);
-        assert.equal(one.team.key, first.key);
-        assert.ok(one.live.inProgress <= s.live.inProgress);
-      }
+    for (const x of [d.sum, ...d.lines]) {
+      assert.equal(x.saved + x.lost + x.pending, x.entered, `${who}: saved + lost + waiting = entered`);
+      // an order reached in En cours took its first call and one more at least
+      assert.equal(x.at[0] ?? 0, 0, `${who}: nobody is reached in En cours at the first call`);
+    }
+    // the lines add up to the cards
+    for (const k of ['inProgress', 'value', 'wait', 'called', 'left', 'leftValue'] as const) assert.equal(add(s.lines.map((l: any) => l[k])), s.live[k], `${who} ${k}`);
+    for (const a of [0, 1, 2, 3]) assert.equal(add(s.lines.map((l: any) => l.ages[a])), s.live.ages[a]);
+    for (const k of ['entered', 'saved', 'value', 'lost', 'pending', 'never'] as const) assert.equal(add(d.lines.map((l: any) => l[k])), d.sum[k], `${who} ${k}`);
+    assert.ok(s.live.inProgress > 0 && d.sum.entered > 0);
+    // « À appeler en premier »: of those still to call
+    assert.ok(s.first.length === Math.min(3, s.live.left));
+    assert.equal(s.director, who === 'vendeur');
+    for (const l of [...s.lines, ...d.lines]) {
+      if (who === 'manager') assert.ok(l.kind !== 'agency' && l.team === null, 'a manager never sees the other teams');
+      if (l.kind === 'agency') assert.ok(l.id === undefined && l.team === null, 'an agency’s agents stay private');
+    }
+    if (who === 'vendeur') {
+      const t = s.lines.find((l: any) => l.team)?.team;
+      assert.ok(t, 'the owner reads which team each agent is in');
+      const one: any = await call('confirmation.enCours', ctx, { team: t.key });
+      assert.deepEqual([one.director, one.team], [false, t]);
+      assert.ok(one.live.inProgress <= s.live.inProgress);
     }
   }
 });

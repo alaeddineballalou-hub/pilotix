@@ -1,7 +1,6 @@
-// En cours: « plus de 36 h », the missed calls and the « Taux de conversion » (the owner, 18 Dec 2026: « taux de conversion
-// of how much we save from en cours / how many orders entered the encours; when order is beyond 36h it goes red and goes to
-// the top; when we miss the appel it goes to the top, cuz our team stuck with the encours; something that makes them never
-// forget and superviseur will know and get involved »).
+// En cours: « plus de 36 h » and the missed calls (the owner, 18 Dec 2026: « when order is beyond 36h it goes red and goes
+// to the top; when we miss the appel it goes to the top, cuz our team stuck with the encours; something that makes them
+// never forget and superviseur will know and get involved »). Its statistics (« Taux de conversion » too): encours-stats.
 import assert from 'node:assert/strict';
 import { before, beforeEach, test } from 'node:test';
 import { type CallSettings, DEFAULT_CALL_SETTINGS } from '@pilotix/shared';
@@ -150,15 +149,15 @@ test('the red box: each agent with his number for who leads, a manager his team 
   const mgr: any = await call('confirmation.old', await at(EMAILS.manager), {});
   assert.deepEqual(mgr.people.map((p: any) => p.id), [people.samira], 'Yacine: his team only');
   await assert.rejects(call('confirmation.old', await at(EMAILS.conf), {}), /Accès refusé/);
-  // the same number as the counter over the list, and as « En ce moment » of the statistics
+  // the same number as the counter over the list, and as the red of the statistics, agent by agent
   const list: any = await call('confirmation.list', await at(EMAILS.admin), { sub: 'attente', pageSize: 5 });
   assert.equal(list.buckets.old, box.n);
+  const red = (x: any) => x.ages[2] + x.ages[3];
   const st: any = await call('confirmation.enCours', await at(EMAILS.admin), {});
-  assert.deepEqual([st.live.old, st.live.oldValue, st.oldHours], [3, 10000, 36]);
-  assert.equal(st.allTeams.old, 3);
-  assert.equal(st.teams.reduce((s: number, r: any) => s + r.old, 0), 3, 'the teams add up to it');
+  assert.deepEqual([red(st.live), st.live.ageValue[2] + st.live.ageValue[3], st.oldHours], [3, 10000, 36]);
+  assert.deepEqual(st.lines.map((l: any) => [l.id, red(l)]).sort((a: any, b: any) => b[1] - a[1]), [[people.samira, 2], [people.rania, 1]]);
   const mine: any = await call('confirmation.enCours', await at(EMAILS.manager), {});
-  assert.deepEqual(mine.agents.map((x: any) => [x.id, x.old]), [[people.samira, 2]]);
+  assert.deepEqual(mine.lines.map((l: any) => [l.id, red(l)]), [[people.samira, 2]]);
 });
 
 test('the red box asks for the right of its tab: a role without « En cours » does not get it', async () => {
@@ -184,46 +183,6 @@ test('the agent’s banner: a call missed is late (before, only past the last tr
   await put(old, { agent: people.samira, enteredH: 60, lastH: 50 });
   const red: any = await call('confirmation.banner', await at(EMAILS.conf), {});
   assert.equal(red.next.ref, (await refs([old]))[0], 'red and missed: before every other, like the top of his list');
-});
-
-// ---------------------------------------------------------------- « Taux de conversion »
-test('« Taux de conversion »: saved ÷ every order that entered En cours in the period, the waiting ones too', async () => {
-  const [s1, s2, lost, wait, dup, cartLost, cartSaved, before1, outside, direct] = ids;
-  const A = people.samira;
-  for (const id of [s1, s2, lost, wait, dup]) await put(id, { agent: A, enteredH: 50, lastH: 50 });
-  await move(s1, 40, 'no_answer', 'confirmed', A);
-  await move(s2, 30, 'no_answer', 'no_stock', A);
-  await move(lost, 20, 'no_answer', 'cancelled', A);
-  await move(dup, 20, 'no_answer', 'duplicate', A);
-  // an abandoned cart counts only once confirmed (the owner's rule, 24 Nov 2026)
-  await put(cartLost, { agent: A, enteredH: 50, lastH: 50, came: 'abandoned' });
-  await move(cartLost, 20, 'no_answer', 'cancelled', A);
-  await put(cartSaved, { agent: people.rania, enteredH: 50, lastH: 50, came: 'abandoned' });
-  await move(cartSaved, 20, 'no_answer', 'confirmed', people.rania);
-  // the week before: entered 10 days ago, confirmed only 2 days ago — it was still waiting then
-  await put(before1, { agent: A, enteredH: 240, lastH: 240 });
-  await move(before1, 48, 'no_answer', 'confirmed', A);
-  await put(outside, { agent: A, enteredH: 900, lastH: 900 });
-  // confirmed at the first call: never in En cours
-  await put(direct, { agent: A, enteredH: 50, lastH: 50 });
-  await db.query(`UPDATE orders SET conf_status = 'confirmed' WHERE id = $1`, [direct]);
-  await db.query(`UPDATE order_events SET to_value = 'confirmed' WHERE order_id = $1`, [direct]);
-  const r: any = await call('confirmation.enCoursSaved', await at(EMAILS.admin), {});
-  assert.deepEqual(r.now, { entered: 5, saved: 3, lost: 1, pending: 1, value: 3000 }, '7 days by default');
-  assert.deepEqual(r.prev, { entered: 1, saved: 0, lost: 0, pending: 1, value: 0 }, 'the period before, as it stood then');
-  assert.deepEqual(r.agents.map((a: any) => [a.id, a.entered, a.saved]), [[A, 4, 2], [people.rania, 1, 1]]);
-  assert.deepEqual(r.teams.map((x: any) => [x.kind, x.entered]), [['team', 4], ['none', 1]], 'the teams add up, the rest last');
-  // a team opened, and what a manager sees
-  const t: any = await call('confirmation.enCoursSaved', await at(EMAILS.admin), { team: 'ty' });
-  assert.deepEqual([t.now.entered, t.now.saved, t.team.name, t.teams], [4, 2, 'Équipe Yacine', null]);
-  const m: any = await call('confirmation.enCoursSaved', await at(EMAILS.manager), {});
-  assert.deepEqual([m.now.entered, m.now.saved, m.director, m.teams], [4, 2, false, null]);
-  await assert.rejects(call('confirmation.enCoursSaved', await at(EMAILS.conf), {}), /Accès refusé/);
-  // the days asked
-  const today: any = await call('confirmation.enCoursSaved', await at(EMAILS.admin), { per: 'today' });
-  assert.equal(today.now.entered, 0);
-  const days: any = await call('confirmation.enCoursSaved', await at(EMAILS.admin), { per: 'custom', from: '2026-12-16', to: '2026-12-16' });
-  assert.equal(days.now.entered, 5, 'entered on 16 December, whatever the day they ended');
 });
 
 // ---------------------------------------------------------------- who hears of it
@@ -297,7 +256,7 @@ async function inShop(t: Tenancy, shopId: number, email: string, password: strin
   return { db: d, session: await login(d, email, password), now, emit: () => {}, shop: shopCtx(s, shopStatus(s, Date.now(), 3)), t };
 }
 
-test('an agency: every seller together in the box and the rate, its own chef d’équipe told, the seller sees one line', async () => {
+test('an agency: every seller together in the box and the statistics, its own chef d’équipe told, the seller sees one line', async () => {
   const { PGlite } = await import('@electric-sql/pglite');
   const t = pgliteTenancy(new PGlite() as any);
   await migrate(t.shop('public'), (sql) => t.exec('public', sql));
@@ -350,8 +309,21 @@ test('an agency: every seller together in the box and the rate, its own chef d�
   const box: any = await call('confirmation.old', every, {});
   assert.deepEqual([box.n, box.people.length, box.people[0].name, box.people[0].id, box.people[0].n], [3, 1, 'Nora', nora, 3]);
   assert.deepEqual(box.people[0].at.map((x: any) => [x.seller.name, x.ids.length]).sort(), [['Boutique Alger', 1], ['Boutique Oran', 2]]);
-  const sv: any = await call('confirmation.enCoursSaved', every, {});
-  assert.deepEqual([sv.now.entered, sv.now.pending, sv.agents.map((a: any) => [a.id, a.entered]), sv.sellers.map((s: any) => [s.name, s.entered])], [3, 3, [[nora, 3]], [['Boutique Oran', 2], ['Boutique Alger', 1]]]);
+  // the statistics over the two sellers: Nora is one line, each seller next to the other, its orders say their seller
+  const st: any = await call('confirmation.enCours', every, {});
+  assert.deepEqual([st.live.inProgress, st.live.ages, st.live.left, st.live.value], [3, [0, 0, 3, 0], 3, 27000], 'there for 72 h: over 36 h, not yet over 3 days');
+  assert.deepEqual([st.ages, st.oldHours, st.agency, st.director], [[12, 36, 72], 36, true, false]);
+  assert.deepEqual(st.lines.map((l: any) => [l.key, l.kind, l.id, l.name, l.inProgress, l.ages, l.left]), [[`u${nora}`, 'agent', nora, 'Nora', 3, [0, 0, 3, 0], 3]]);
+  assert.deepEqual(st.sellers.map((s: any) => [s.name, s.key, s.inProgress, s.ages[2]]).sort(), [['Boutique Alger', `s${alger.id}`, 1, 1], ['Boutique Oran', `s${oran.id}`, 2, 2]]);
+  assert.deepEqual(st.first.map((o: any) => [o.seller.name, o.agentName, o.why]).sort(), [['Boutique Alger', 'Nora', 'silent'], ['Boutique Oran', 'Nora', 'silent'], ['Boutique Oran', 'Nora', 'silent']]);
+  const dy: any = await call('confirmation.enCoursDays', every, {});
+  assert.deepEqual([dy.sum.entered, dy.sum.pending, dy.lines.map((l: any) => [l.id, l.entered]), dy.sellers.map((s: any) => [s.name, s.entered]).sort()], [3, 3, [[nora, 3]], [['Boutique Alger', 1], ['Boutique Oran', 2]]]);
+  for (const set of ['old', 'left', 'entered'] as const) {
+    const o: any = await call('confirmation.enCoursOrders', every, { set, line: `u${nora}` });
+    assert.deepEqual([o.total, o.rows.length, o.rows.map((r: any) => r.seller.name).sort(), o.rows.every((r: any) => r.agentName === 'Nora')], [3, 3, ['Boutique Alger', 'Boutique Oran', 'Boutique Oran'], true], set);
+  }
+  const p2: any = await call('confirmation.enCoursOrders', every, { set: 'left', limit: 2, offset: 2 });
+  assert.deepEqual([p2.total, p2.rows.length], [3, 1], 'the second page over the two sellers');
   const li: any = await call('confirmation.list', every, { sub: 'attente', pageSize: 50 });
   assert.deepEqual([li.buckets.old, li.oldHours, li.rows.every((r: any) => r.old)], [3, 36, true]);
   // her own banner, over her two sellers: her three red ones, the next one is red too
@@ -366,6 +338,14 @@ test('an agency: every seller together in the box and the rate, its own chef d�
   // the seller: his agency is one line, never its agents
   const mine: any = await call('confirmation.old', await c(oran.id, oran.email), {});
   assert.deepEqual(mine.people.map((x: any) => [x.kind, x.name, x.n]), [['agency', 'The Closer', 2]]);
+  const his: any = await call('confirmation.enCours', await c(oran.id, oran.email), {});
+  assert.deepEqual(his.lines.map((l: any) => [l.key, l.kind, l.id ?? null, l.name, l.left]), [[`a${ag}`, 'agency', null, 'The Closer', 2]]);
+  assert.deepEqual(his.first.map((o: any) => [o.agentName, o.confAgencyId]), [[null, ag], [null, ag]], 'never the agent’s name');
+  const theirs: any = await call('confirmation.enCoursOrders', await c(oran.id, oran.email), { set: 'left', line: `a${ag}` });
+  assert.ok(theirs.total === 2 && theirs.rows.every((r: any) => r.agentName === null && r.confAgencyId === ag));
+  assert.equal(((await call('confirmation.enCoursOrders', await c(oran.id, oran.email), { set: 'left', line: `u${nora}` })) as any).total, 0, 'asked by the agent’s key: nothing');
+  for (const name of ['confirmation.enCours', 'confirmation.enCoursDays'] as const) await assert.rejects(call(name, { ...(await c(ag, 'nora@closer.dz')), seller: 'all' as const }, {}), /chef de l’agence et à ses chefs d’équipe/);
+  await assert.rejects(call('confirmation.enCoursOrders', { ...(await c(ag, 'nora@closer.dz')), seller: 'all' as const }, { set: 'left' }), /chef de l’agence et à ses chefs d’équipe/);
   // the bell, at 16:05 in Algiers: Nora, Hakim (not Omar) and the chief, in the agency's own bell
   const slot = Date.parse('2026-12-18T15:05:00Z');
   await inboxRun({ ...(await c(oran.id, oran.email)), now: () => slot });

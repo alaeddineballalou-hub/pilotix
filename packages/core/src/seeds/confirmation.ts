@@ -18,9 +18,10 @@ const H = 3_600_000;
 
 /**
  * En cours as a real shop has it (the full demo only: the tests' small one keeps its orders as they are). Most of the
- * orders cancelled these last two weeks had first been called again, so « Taux de conversion » has saved and lost ones;
- * and a few of them were never called back: they still wait, red and first in the list, most of them with Samira — her
- * superviseur sees it in the red box and in his bell. Fixed choices: nothing random is used.
+ * orders cancelled these last two weeks had first been called again, so its statistics have saved and lost ones, clients
+ * reached and clients who never answered; and a few of them were never called back: they still wait, red and first in the
+ * list, most of them with Samira — her superviseur sees it in the red box and in his bell. Fixed choices: nothing random
+ * is used.
  */
 export async function seedEnCours(db: Db, users: Record<string, number>, now: number, lang: Language = 'fr'): Promise<void> {
   const t = (ms: number) => new Date(ms).toISOString();
@@ -51,11 +52,15 @@ export async function seedEnCours(db: Db, users: Record<string, number>, now: nu
       );
       forgotten++;
     } else if (i % 5) {
-      // called again before it was cancelled: it went through En cours
-      const end = Date.parse(iso(r.at));
-      await call(Math.min(entered, end - 60_000), 'new', r.agent_id);
-      await db.query(`UPDATE order_events SET from_value = 'no_answer' WHERE id = $1`, [r.ev]);
-      await db.query(`UPDATE orders SET attempts = $2, last_call_at = $3 WHERE id = $1`, [id, 1 + (i % 3), t(end)]);
+      // called again before it was cancelled: it went through En cours. One in three never answered (cancelled after its
+      // 6th call); the others said no at their 2nd, 3rd or 4th one
+      const silent = i % 3 === 0;
+      const before = silent ? 5 : [1, 1, 2, 1, 3][i % 5];
+      const step = Math.min(20 * H, (now - entered - H) / before);
+      for (let k = 0; k < before; k++) await call(entered + k * step, k ? 'no_answer' : 'new', r.agent_id);
+      const end = t(entered + before * step);
+      await db.query(`UPDATE order_events SET from_value = 'no_answer', at = $2, note = COALESCE($3, note) WHERE id = $1`, [r.ev, end, silent ? `Pas de réponse — Annulée automatiquement après ${before + 1} appels sans réponse` : null]);
+      await db.query(`UPDATE orders SET attempts = $2, last_call_at = $3, updated_at = $3 WHERE id = $1`, [id, before + (silent ? 1 : 0), end]);
     }
   }
   if (!forgotten) return;
