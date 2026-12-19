@@ -1,5 +1,8 @@
 // One login that owns both sides (the owner, 19 Dec 2026: « yes but only if … the ownership is mine », « the same rules
-// stay, the utilisateurs stay different, nothing gets mixed »).
+// stay, the utilisateurs stay different, nothing gets mixed », « we can see them as long as the agency is mine: in the
+// agency account it's like any account, when I press I can see everything in that account »). Each account is alone: the
+// agency shows all its sellers, his own boutiques too; « Toutes les boutiques » puts together his boutiques and never an
+// agency (« each one alone … I will be seeing things in double »; boutiquework.ts), so no list counts an order twice.
 // - A person owns a store and the confirmation agency (or the marketer's space) that works for it; or both partners that
 //   work for another seller's store. An e-mail has one place per store (profiles.email is unique there) and theirs is
 //   taken: until now the partner's owner was left out of that store (« a déjà un compte dans … »).

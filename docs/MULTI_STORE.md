@@ -30,7 +30,9 @@ Read `README.md` › "Several shops on one server" and `packages/core/src/platfo
   and the confirmation agency or the marketer's space that works for it opens the store from both: as its seller, and from
   the partner's space as the partner's chief — a second account of his in the store, the partner's, which is no login and
   takes no place of the plan. Only while the same account owns both (« Changer le propriétaire » closes it at once); for
-  anyone else an e-mail keeps one place per store.
+  anyone else an e-mail keeps one place per store. Each account is alone and shows everything it has: the agency all its
+  sellers (the owner's own stores too), « Toutes les boutiques » his stores and never an agency; the Switch list shows the
+  boutiques and the agencies in two groups.
 - **Sign-up and « Ajouter une boutique » (step 3).** `/inscription[/<referral>]`: name checked live (unique, reserved
   words refused), terms accepted, nothing made before the e-mail link (48 h) is opened; then the store is made on the
   trial plan and the person is in. « Ajouter une boutique » needs a confirmed e-mail; stores per person: the setting,

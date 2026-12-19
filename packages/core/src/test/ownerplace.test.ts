@@ -2,7 +2,8 @@
 // stay, the utilisateurs stay different, nothing gets mixed »; modules/ownerplace.ts). A person who owns a store and its
 // confirmation agency (or its marketer) opens the store from the partner's space too, as its chief: a second account in
 // the store, the partner's, with the partner's limits. The seller's own account, the team lists, the logins and the plan's
-// places do not move. Anyone who does not own both is refused as before, and a change of owner closes it at once.
+// places do not move. Anyone who does not own both is refused as before, and a change of owner closes it at once. Each
+// account is alone, and shows everything it has (« like any account, when I press I can see everything in that account »).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
@@ -129,6 +130,41 @@ test('the owner of a store and of its agency: both open with one login, each wit
   const held = (await me.db.query('SELECT agent_id, conf_agency_id FROM orders WHERE id = $1', [its.id]))[0];
   assert.deepEqual([Number(held.agent_id), Number(held.conf_agency_id)], [second.id, ag.id]);
   await assert.rejects(call('orders.assignAgent', chief, { ids: [its.id], agentId: own.id }), 'never to the seller’s account');
+});
+
+test('each account alone: the agency shows all its sellers, his own boutiques too; « Toutes les boutiques » only his boutiques; no list has an order twice', async () => {
+  const { t, p } = await server();
+  const joy = await signup(t, 'store', 'Baby joy', ME);
+  const kids = await mine(t, 'store', 'kids joy');
+  await t.shop(kids.schema).query(`INSERT INTO products (name, sku, price, cost) VALUES ('Vélo', 'VELO', 9000, 4000)`);
+  const karim = await signup(t, 'store', 'Maison Karim', 'karim@oran.dz');
+  const ag = await mine(t, 'agency', 'The Closer');
+  for (const [s, who] of [[joy, ME], [kids, ME], [karim, 'karim@oran.dz']] as const) assert.deepEqual(await link(t, p, ag, ME, s, who), []);
+  // the agency's orders: two of Baby joy, one of kids joy, one of another seller; one more is Baby joy's own
+  for (const [s, who, phone, how] of [
+    [joy, ME, '0661000001', 'form'],
+    [joy, ME, '0661000002', 'form'],
+    [joy, ME, '0661000003', 'site'],
+    [kids, ME, '0661000004', 'form'],
+    [karim, 'karim@oran.dz', '0661000005', 'form'],
+  ] as const)
+    await order(await as(t, s, who), phone, how);
+  const phones = async (c: Ctx) => ((await call('confirmation.list', c, { sub: 'nouvelles' })) as any).rows.map((o: any) => o.phone).sort();
+  const news = async (c: Ctx) => ((await call('orders.counts', c, {})) as any).conf.new;
+
+  // « The Closer » pressed: every seller it works for, each order once, the same number as its Dashboard
+  const agency = await as(t, ag, ME, 'all');
+  assert.deepEqual(await phones(agency), ['0661000001', '0661000002', '0661000004', '0661000005']);
+  assert.equal(await news(agency), 4);
+  const now = Date.now();
+  const dash: any = await call('agency.dash', agency, { from: new Date(now - 86_400_000).toISOString(), to: new Date(now + 86_400_000).toISOString() });
+  assert.deepEqual(Object.fromEntries(dash.bySeller.map((x: any) => [x.name, x.received])), { 'Baby joy': 2, 'kids joy': 1, 'Maison Karim': 1 });
+  // « Toutes les boutiques » pressed: his two boutiques, all their orders once; the agency and its other seller are not in it
+  const stores = { ...(await as(t, joy, ME)), boutique: 'all' as const };
+  assert.deepEqual(await phones(stores), ['0661000001', '0661000002', '0661000003', '0661000004']);
+  assert.equal(await news(stores), 4);
+  // one boutique pressed: its own
+  assert.deepEqual(await phones(await as(t, kids, ME)), ['0661000004']);
 });
 
 test('not the owner: an administrator or an agent of the agency who has a store of his own is refused as before', async () => {

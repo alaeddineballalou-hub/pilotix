@@ -222,7 +222,8 @@ function WorkspaceShell({ page, sub, children, nav = NAV, space = 'store' }: She
     };
   }, []);
 
-  useEffect(() => setNavOpen(false), [page, sub]);
+  // the phone's menu closes on another page, and on another account of the person (the same page: Accueil)
+  useEffect(() => setNavOpen(false), [page, sub, session!.shop?.id, all.on]);
   useSwipeMenu(navOpen, setNavOpen);
   useEffect(() => {
     document.body.classList.toggle('nav-open', navOpen);

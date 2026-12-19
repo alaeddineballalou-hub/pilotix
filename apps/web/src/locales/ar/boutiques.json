@@ -4,6 +4,8 @@
   "countFull": "هذا هو الحد الأقصى: راسل Pilotix للحصول على المزيد.",
   "countPlan": "خطة {{plan}}",
   "switch": "تغيير المتجر",
+  "capStores": "المتاجر",
+  "capPartners": "الوكالات",
   "switchTitle": "{{name}}: متاجرك",
   "openNow": "المتجر المفتوح",
   "switched": "أنت الآن في {{name}}",

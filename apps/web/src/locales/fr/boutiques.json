@@ -4,6 +4,8 @@
   "countFull": "C’est le maximum : écrivez à Pilotix pour en avoir plus.",
   "countPlan": "formule {{plan}}",
   "switch": "Changer de boutique",
+  "capStores": "Boutiques",
+  "capPartners": "Agences",
   "switchTitle": "{{name}} : vos boutiques",
   "openNow": "Boutique ouverte",
   "switched": "Vous êtes dans {{name}}",
