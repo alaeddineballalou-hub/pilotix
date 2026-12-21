@@ -1741,22 +1741,13 @@ class ApiController {
     // already made is answered instead of creating a second one
     const extId = String(body?.order_id ?? body?.external_id ?? body?.id ?? '').trim().slice(0, 120) || null;
     const chKey = ch ? `ch${ch.id}` : 'site';
-    if (extId) {
-      const ext = `${chKey}:${extId}`; // unique per store (two stores may both have an order n° 1001)
-      const seen = (await db.query('SELECT id, ref FROM orders WHERE ext_order_id = $1', [ext]))[0];
-      if (seen) return { ok: true, id: Number(seen.id), ref: seen.ref, duplicate: true };
-      return core.withActionLock(db, `hook:${chKey}:${extId}`, null, 'Commande déjà en cours de réception', async () => {
-        const again = (await db.query('SELECT id, ref FROM orders WHERE ext_order_id = $1', [ext]))[0];
-        if (again) return { ok: true, id: Number(again.id), ref: again.ref, duplicate: true };
-        const made = await this.createFromHook(ref, ch, channel, body);
-        await db.query('UPDATE orders SET ext_order_id = $2 WHERE id = $1', [made.id, ext]);
-        return made;
-      });
-    }
+    // (one rule, core › storeOrderOnce: unique per store, two stores may both have an order n° 1001; the number is
+    // written in the order's own transaction, S-12d)
+    if (extId) return core.storeOrderOnce(db, chKey, extId, (ext) => this.createFromHook(ref, ch, channel, body, ext));
     return this.createFromHook(ref, ch, channel, body);
   }
 
-  private async createFromHook(ref: ShopRef, ch: any, channel: string, body: any) {
+  private async createFromHook(ref: ShopRef, ch: any, channel: string, body: any, ext?: string) {
     const db = ref.db;
     const items: { productId: number; variantId: number | null; qty: number; unitPrice?: number }[] = [];
     for (const it of Array.isArray(body?.items) ? body.items : []) {
@@ -1787,6 +1778,7 @@ class ApiController {
       utm: body?.utm && typeof body.utm === 'object' ? body.utm : null,
       items,
       customerNote: body?.note ? String(body.note).slice(0, 1000) : null,
+      ...(ext ? { extOrderId: ext } : {}),
     });
     if (ch) await db.query('UPDATE sales_channels SET last_sync_at = now() WHERE id = $1', [ch.id]);
     return { ok: true, id: order.id, ref: order.ref };

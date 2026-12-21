@@ -32,6 +32,7 @@ export { myBoutiques, shopLogo, setShopLogo, LOGO_MAX } from './modules/boutique
 export { copyIntoNewBoutique, COPY_PARTS, type CopyPart, type CopyPreview, type CopyResult } from './modules/boutiquecopy';
 export { login, hashPassword, profileById } from './modules/users';
 export { reactivateByCode, reactivateCancelledOrder, REORDER_CODE_RE } from './modules/orders';
+export { storeOrderOnce, type StoreOrderAnswer } from './modules/storeorders';
 export { reorderPageHtml } from './modules/noanswer';
 export { boutiqueRights, forgetRights, rightsApply, sessionWithRights } from './modules/rights';
 export type { ArchiveBlock, ArchiveKind, ArchiveRow, UseKind } from './modules/archive';

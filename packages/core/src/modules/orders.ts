@@ -863,6 +863,9 @@ export async function createOrder(
     /** the prices and discount the customer already agreed on the order it replaces (Suivi's « Recommander »,
      *  reorder.ts: only that order's own prices are kept, never typed ones) — not a new price cut */
     agreedPrices?: boolean;
+    /** the store's own order number (« ch3:1001 », « site:1001 »), written in the order's own transaction: a store's
+     *  order sent again can never be a second order, even when the first call died before answering (storeorders.ts) */
+    extOrderId?: string | null;
   } = {},
 ): Promise<Order> {
   const phone = normalizePhone(input.phone);
@@ -996,6 +999,8 @@ export async function createOrder(
       )
     )[0];
     const oid = num(row.id);
+    // unique in the database (orders_ext_order): a second order with this store number is undone here, whole
+    if (opts.extOrderId) await tx.query('UPDATE orders SET ext_order_id = $2 WHERE id = $1', [oid, opts.extOrderId]);
     // its commune's number in the official list, beside its name (modules/communelinks, the « 0 faute » plan)
     await setCommuneCode(tx, oid, input.wilayaId ?? null, input.commune ?? null);
     if (promo) {
@@ -1083,7 +1088,11 @@ export async function guardHands(ctx: Ctx, ids: number[], holderMay = false) {
 export const UpdateInput = partial3(OrderInput).omit({ confirm: true }).extend({ id, version: z.number().int().min(1).optional(), customerName: z.string().trim().max(ORDER_LIMITS.customerNameMax).optional() });
 
 /** « Nouvelle commande »: also from a chat of Pilot Message (its « Créer la commande »), the conversation it is typed in. */
-const CreateInput = OrderInput.extend({ conversationId: id.nullable().optional() });
+const CreateInput = OrderInput.extend({
+  conversationId: id.nullable().optional(),
+  /** the store's own order number, given only by the server's store webhook (via « api », as the shop's system account) */
+  extOrderId: z.string().min(3).max(200).optional(),
+});
 
 /**
  * The chat of Pilot Message an order is typed in, for the people who work the chats (the sellers, the Community manager):
@@ -2926,7 +2935,9 @@ export const ordersProcs = {
     );
   }),
   // the upsell is always counted by Pilotix: a mark sent by a screen is not taken (only Dellal, inside, marks what it sold in addition)
-  'orders.create': proc(['confirmation', 'suivi', 'depot', 'cm'], CreateInput, async (ctx, { conversationId, ...i }) => {
+  'orders.create': proc(['confirmation', 'suivi', 'depot', 'cm'], CreateInput, async (ctx, { conversationId, extOrderId, ...i }) => {
+    // a store's order number: only the store webhook (the shop's system account, an administrator, « via api ») gives one
+    if (extOrderId && !(i.via === 'api' && ctx.session.isAdmin)) throw forbidden();
     // an exchange leaves free (the customer only pays the delivery): it is made by the SAV (sav.exchange), from a real
     // ticket — never typed as a free order to anyone. Only the administrator may type one directly.
     if (i.isExchange && !ctx.session.isAdmin) throw forbidden('Un échange se fait depuis le SAV');
@@ -2946,6 +2957,7 @@ export const ordersProcs = {
     const o = await createOrder(ctx, input, ctx.db, {
       guard: i.via === 'api' ? 'check' : 'note',
       came: i.via === 'api' ? 'site' : 'hand',
+      ...(extOrderId ? { extOrderId } : {}),
       ...(chat ? { conversationId: chat.id, adsetId: chat.adsetId } : {}),
     });
     if (chat)
