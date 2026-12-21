@@ -191,6 +191,29 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     }
     this.conn = new IORedis(config.redisUrl, { maxRetriesPerRequest: null });
     this.queue = new Queue('pilotix', { connection: this.conn });
+    // the Doctor reads the queue's backlog (S-15c): waiting jobs and how long the oldest has waited
+    const queue = this.queue;
+    setBacklogProbe(async () => {
+      const c = await queue.getJobCounts('waiting', 'active', 'delayed', 'prioritized');
+      const waiting = (c.waiting ?? 0) + (c.prioritized ?? 0);
+      // the 200 first are enough: above the red line anyway
+      const ready = waiting ? await queue.getJobs(['waiting', 'prioritized'], 0, 199) : [];
+      const now = Date.now();
+      let oldest: number | null = null;
+      for (const j of ready) {
+        // a repeat job waits from the time it was due, not from the time it was planned
+        const due = Math.max(doctorState.startedAt, (j?.timestamp ?? now) + Math.max(0, Number(j?.opts?.delay ?? 0)));
+        // a job due before the server started is counted from the start: a long stop is not a backlog (S-15a)
+        oldest = Math.max(oldest ?? 0, now - due);
+      }
+      return { waiting, active: c.active ?? 0, delayed: c.delayed ?? 0, oldestWaitMs: oldest };
+    });
+    // S-11a: a website-only process (PROCESS_ROLE=web) reads the backlog above for its Doctor, and runs no job and plans
+    // no timer: the worker process does both
+    if (!core.roleParts(config.processRole).jobs) {
+      this.log.log('PROCESS_ROLE=web: no job runs here (the worker process runs them)');
+      return;
+    }
     this.worker = new Worker(
       'pilotix',
       async (job) => {
@@ -289,23 +312,6 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       // every-minute jobs go on
       { connection: this.conn, concurrency: 3 },
     );
-    // the Doctor reads the queue's backlog (S-15c): waiting jobs and how long the oldest has waited
-    const queue = this.queue;
-    setBacklogProbe(async () => {
-      const c = await queue.getJobCounts('waiting', 'active', 'delayed', 'prioritized');
-      const waiting = (c.waiting ?? 0) + (c.prioritized ?? 0);
-      // the 200 first are enough: above the red line anyway
-      const ready = waiting ? await queue.getJobs(['waiting', 'prioritized'], 0, 199) : [];
-      const now = Date.now();
-      let oldest: number | null = null;
-      for (const j of ready) {
-        // a repeat job waits from the time it was due, not from the time it was planned
-        const due = Math.max(doctorState.startedAt, (j?.timestamp ?? now) + Math.max(0, Number(j?.opts?.delay ?? 0)));
-        // a job due before the server started is counted from the start: a long stop is not a backlog (S-15a)
-        oldest = Math.max(oldest ?? 0, now - due);
-      }
-      return { waiting, active: c.active ?? 0, delayed: c.delayed ?? 0, oldestWaitMs: oldest };
-    });
     this.worker.on('failed', (job, err) => {
       if (job?.name) doctorState.job(job.name, false, err.message);
       this.log.error(`${job?.name} failed: ${err.message}`);

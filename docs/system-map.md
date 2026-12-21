@@ -63,7 +63,7 @@ lint script.**
   or when the secret is the example value or too short. Environment variables read (names only):
   - Server and database: `NODE_ENV PORT DATABASE_URL DB_POOL_MAX DB_PUBLIC_POOL_MAX DB_PUBLIC_WAIT_MS DB_CONN_MAX_USES
     DB_CONN_MAX_SECONDS`.
-  - Jobs and sessions: `JOB_SHOPS_PARALLEL JOB_SLEEP_DAYS REDIS_URL JWT_SECRET JWT_EXPIRES`.
+  - Jobs and sessions: `JOB_SHOPS_PARALLEL JOB_SLEEP_DAYS REDIS_URL PROCESS_ROLE JWT_SECRET JWT_EXPIRES`.
   - Network and files: `CORS_ORIGINS TRUST_PROXY BACKUPS_DIR PUBLIC_IP PLATFORM_TWO_STEP PUBLIC_URL MEDIA_DIR
     LANDING_URL LANDING_CHECK_VIA`.
   - Outside services: `GITHUB_TOKEN FIREBASE_SERVICE_ACCOUNT(_B64) PLAY_INTEGRITY_MODE PLAY_INTEGRITY_CERTS SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS MAIL_FROM`.
@@ -75,6 +75,10 @@ lint script.**
 All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
 
 - Without `REDIS_URL` the jobs are off, and `POST /api/hooks/cron?key=` triggers them from outside.
+- `PROCESS_ROLE` (S-11a, `@pilotix/core › processrole.ts`): unset = `all`, the website and the jobs in one process (the
+  live server today); `web` = the website only (its Doctor still reads the backlog); `worker` = the jobs only, no HTTP
+  port (`main.ts › bootstrapWorker`, Doctor key `pilotix:doctor:worker`). Any other word stops the start. Not used live
+  before S-11b: a job's live updates and Doctor lines stay in the process that ran it.
 - Shops are processed in parallel (`JOB_SHOPS_PARALLEL`).
 - Demo shops, sleeping shops (`JOB_SLEEP_DAYS`) and shops whose plan lacks the job's feature are skipped (the
   `FEATURE` map in `jobs.ts`).

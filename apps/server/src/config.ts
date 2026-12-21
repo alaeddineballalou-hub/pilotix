@@ -1,4 +1,4 @@
-import { DB_POOLS } from '@pilotix/core';
+import { DB_POOLS, processRole } from '@pilotix/core';
 // server-only (node:crypto): at its own path, never through the package's index (integrity.ts)
 import { integrityMode } from '@pilotix/core/dist/appintegrity';
 import { resolve } from 'path';
@@ -57,6 +57,11 @@ export const config = {
   /** Background jobs skip a sleeping shop: nobody used the app and no order came in for this many days. */
   jobSleepDays: Math.max(1, Number(process.env.JOB_SLEEP_DAYS || 21)),
   redisUrl: process.env.REDIS_URL || '',
+  /**
+   * S-11a: what this process runs (@pilotix/core › processrole.ts): `all` (unset, the default: the website and the jobs,
+   * as before), `web` (the website only) or `worker` (the background jobs only, no HTTP port; needs REDIS_URL).
+   */
+  processRole: processRole(process.env.PROCESS_ROLE),
   jwtSecret: (() => {
     const s = need('JWT_SECRET', 'dev-only-secret-change-me-0123456789abcdef');
     if (prod && s.length < 32) throw new Error('JWT_SECRET must be at least 32 characters');

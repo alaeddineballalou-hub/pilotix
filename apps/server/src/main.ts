@@ -21,7 +21,7 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import { ApiModule } from './api';
 import { keepApiStats, newRequestId, stopKeepingApiStats, tagConsole, watchRequests } from './apistats';
 import { config } from './config';
-import { DoctorLogger, keepDoctor, stopKeepingDoctor, watchProcess } from './doctor';
+import { DoctorLogger, keepDoctor, stopKeepingDoctor, watchProcess, WORKER_DOCTOR_KEY } from './doctor';
 import * as core from '@pilotix/core';
 import { CoreModule, CoreService } from './core.service';
 import { JobsModule } from './jobs';
@@ -51,7 +51,33 @@ class LimitsKeeper implements OnApplicationShutdown {
 @Module({ imports: [CoreModule, LiveModule, ApiModule, McpModule, JobsModule], providers: [LimitsKeeper] })
 class AppModule {}
 
+/** S-11a: the worker's Doctor lines, written down when it stops (its own key: never over the website's). */
+@Injectable()
+class WorkerKeeper implements OnApplicationShutdown {
+  async onApplicationShutdown() {
+    await stopKeepingDoctor();
+  }
+}
+
+/** S-11a: the worker process (PROCESS_ROLE=worker): the shops' core and the background jobs, no HTTP, no screens. */
+@Module({ imports: [CoreModule, JobsModule], providers: [WorkerKeeper] })
+class WorkerModule {}
+
+/** S-11a: PROCESS_ROLE=worker — the same code with the jobs only (the queue lives in Redis: REDIS_URL is needed). */
+async function bootstrapWorker() {
+  if (!config.redisUrl) throw new Error('PROCESS_ROLE=worker needs REDIS_URL (the jobs are planned and taken from Redis)');
+  startSecretBox(process.env.DATA_KEY);
+  const logger = new DoctorLogger();
+  logger.setLogLevels(['error', 'warn', 'log']);
+  watchProcess();
+  await keepDoctor(config.redisUrl, undefined, WORKER_DOCTOR_KEY);
+  const app = await NestFactory.createApplicationContext(WorkerModule, { logger });
+  app.enableShutdownHooks();
+  new Logger('Pilotix').log('Worker ready (PROCESS_ROLE=worker: background jobs only, no HTTP port)');
+}
+
 async function bootstrap() {
+  if (config.processRole === 'worker') return bootstrapWorker();
   // the saved secrets (couriers' keys, tokens): sealed as they are written, opened as they are read (DATA_KEY)
   const sealing = startSecretBox(process.env.DATA_KEY);
   // the Doctor (control room) keeps every error and warning the server writes

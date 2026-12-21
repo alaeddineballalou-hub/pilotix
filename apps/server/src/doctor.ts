@@ -790,6 +790,8 @@ export function watchProcess() {
 // server stops, read back at the start. Redis away: in memory only, as before. The texts are already masked (record).
 // One copy of the server today: with 2+ copies (ledger S-05) the last one to write wins, until S-05 shares this state.
 export const DOCTOR_KEY = 'pilotix:doctor:state';
+/** S-11a: the worker process's own Doctor lines (PROCESS_ROLE=worker): never written over the website's (S-11b reads them). */
+export const WORKER_DOCTOR_KEY = 'pilotix:doctor:worker';
 let docKeeper: IORedis | null = null;
 let docTimer: NodeJS.Timeout | null = null;
 let docSaved = -1;
