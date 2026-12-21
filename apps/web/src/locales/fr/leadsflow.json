@@ -1,0 +1,65 @@
+{
+  "tabs": {
+    "filtre": {
+      "nouveaux": "Nouveaux",
+      "encours": "En cours",
+      "nonqualifies": "Non qualifiés",
+      "reglages": "Réglages"
+    },
+    "qualifies": {
+      "nouveaux": "Nouveaux",
+      "encours": "En cours",
+      "reglages": "Réglages"
+    },
+    "rdvs": {
+      "avenir": "À venir",
+      "aujourdhui": "Aujourd’hui",
+      "venus": "Venus",
+      "absents": "Absents",
+      "agenda": "Agenda",
+      "reglages": "Réglages"
+    },
+    "nego": {
+      "encours": "En cours",
+      "relancer": "À relancer",
+      "accord": "Accord, à payer",
+      "reglages": "Réglages"
+    },
+    "closes": {
+      "closes": "Closés",
+      "perdus": "Perdus"
+    }
+  },
+  "empty": {
+    "filtre": {
+      "nouveaux": "Les nouveaux leads arrivent ici : formulaires Meta, site et ajout à la main. Le score dit qui appeler : vert va au closer, rouge sort, orange est appelé ici.",
+      "encours": "Les leads que l’agent filtre a appelés et qui attendent une réponse.",
+      "nonqualifies": "Les leads sortis : score rouge, ou l’appel du filtre a dit non.",
+      "reglages": "Les questions du filtre et les points de chaque réponse."
+    },
+    "qualifies": {
+      "nouveaux": "Les leads qualifiés, prêts pour le closer : il appelle et fixe le RDV pendant l’appel.",
+      "encours": "Les leads qualifiés déjà appelés, sans RDV pour le moment.",
+      "reglages": "Qui reçoit les leads qualifiés, et le script de l’appel."
+    },
+    "rdvs": {
+      "avenir": "Les RDV à venir, par séance, avec le rappel de la veille à envoyer.",
+      "aujourdhui": "Les RDV du jour : marquez « Venu » ou « Absent » à l’arrivée.",
+      "venus": "Les personnes venues à leur RDV.",
+      "absents": "Les personnes absentes : à rappeler pour un autre RDV.",
+      "agenda": "Les séances et les créneaux, jour par jour.",
+      "reglages": "Les séances, les créneaux et le message de rappel."
+    },
+    "nego": {
+      "encours": "Les personnes venues qui réfléchissent encore : le prix, les dates, le paiement.",
+      "relancer": "Les personnes à rappeler aujourd’hui.",
+      "accord": "Les personnes d’accord, qui doivent encore payer.",
+      "reglages": "Les délais de relance et les offres possibles."
+    },
+    "closes": {
+      "closes": "Les personnes qui ont payé : c’est ici que The Closer gagne sa part.",
+      "perdus": "Les leads perdus, avec leur raison."
+    }
+  },
+  "next": "Cette page est prête. Les leads et leurs boutons arrivent à l’étape 2."
+}

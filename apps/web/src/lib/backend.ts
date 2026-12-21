@@ -2,7 +2,7 @@ import { noteCall, noteNetFail, noteNetOk, type ClientReport } from './watch';
 import type { BoutiqueAllOut, REGISTRY } from '@pilotix/core';
 import { withRobotCheck } from './robot';
 import { appProofHeader } from './appProof';
-import type { Session, AppInfo } from '@pilotix/shared';
+import type { Business, Session, AppInfo } from '@pilotix/shared';
 import { TRAP_WEB_KEY, TRAP_WEB_PATH } from '@pilotix/shared';
 import type { z } from 'zod';
 import { pageAi } from './dellal-page-ai';
@@ -68,6 +68,12 @@ export interface PickInfo {
   canAddAgency?: boolean;
   /** « Créer mon espace marketer » (the person has no marketer space yet) */
   canAddMarketer?: boolean;
+  /**
+   * The kind of business the person's next boutique gets (shared business.ts): their first boutique's (`businessFixed`:
+   * a seller never mixes two kinds), else the one chosen at the sign-up; null: none chosen yet.
+   */
+  business?: Business | null;
+  businessFixed?: boolean;
 }
 /**
  * After the password: the account has no number of its own yet (or it is not proven while the WhatsApp code is on) →
@@ -206,6 +212,8 @@ export interface SignupForm {
   terms: true;
   /** « Créer mon agence » / « Créer mon espace marketer »: a partner's space (storeName is its name) */
   kind?: 'store' | 'agency' | 'marketer';
+  /** a seller's kind of business (products, or the service sold): chosen once, every boutique of theirs has it */
+  business?: Business;
 }
 export const signup = (f: SignupForm) => authRequest<{ ok: true }>('/auth/signup', f);
 /** While a phone is typed: not a mobile (« invalid »), another account's (« taken »), or free (null). */
@@ -360,7 +368,7 @@ class RemoteBackend implements Backend {
    * « Ajouter une boutique »: made, then entered (from the picker: with its ticket). `copyFrom`: one of the person's own
    * boutiques whose settings the new one starts with (`copied`: false when that copy failed, null when none was asked).
    */
-  async addStore(input: { name: string; slug?: string; kind?: 'store' | 'agency' | 'marketer'; copyFrom?: number }, ticket?: string): Promise<{ session: Session; copied: boolean | null }> {
+  async addStore(input: { name: string; slug?: string; kind?: 'store' | 'agency' | 'marketer'; copyFrom?: number; business?: Business }, ticket?: string): Promise<{ session: Session; copied: boolean | null }> {
     const r = await this.req<{ token: string; session: Session; copied?: boolean | null }>(ticket ? '/auth/add-store/ticket' : '/auth/add-store', { ...input, ...(ticket ? { ticket } : {}) });
     return { session: this.enterWith(r), copied: r.copied ?? null };
   }
@@ -477,6 +485,8 @@ class DemoBackend implements Backend {
   private partners: Promise<void> | null = null;
   /** the demo owner's two other boutiques (« Mes boutiques »), made once, a few seconds after the app opens */
   private boutiques: Promise<void> | null = null;
+  /** the demo's service seller (« Centre Nour », a training centre): its own boutique, made the first time it logs in */
+  private services: Promise<void> | null = null;
   private boutiquesSoon = false;
   /** the demo's agency is being made in the background (the seller's « Assigner un agent », its orders' chips) */
   private partnersSoon = false;
@@ -527,6 +537,16 @@ class DemoBackend implements Backend {
       })();
     return this.partners;
   }
+  /** The demo's service seller's boutique (« Leads » instead of « Commandes »: shared business.ts), once. */
+  private withServices() {
+    if (!this.services)
+      this.services = (async () => {
+        const { core, t } = await this.boot();
+        this.progress('Création du centre de formation d’exemple…');
+        await core.seedDemoServices(t);
+      })();
+    return this.services;
+  }
   /** The demo owner's other boutiques, with the platform's tables (as on a server); the lists on screen ask again. */
   private withBoutiques() {
     if (!this.boutiques)
@@ -568,8 +588,26 @@ class DemoBackend implements Backend {
   }
   async login(email: string, password: string): Promise<LoginResult> {
     const { core, db, t } = await this.boot();
-    const { DEMO_ACCOUNTS, DEMO_PARTNER_ACCOUNTS } = await import('@pilotix/shared');
+    const { DEMO_ACCOUNTS, DEMO_PARTNER_ACCOUNTS, DEMO_SERVICE_ACCOUNTS } = await import('@pilotix/shared');
     const mail = email.trim().toLowerCase();
+    // the demo's service seller: its own boutique (a store selling a service), like another of the owner's boutiques
+    const service = DEMO_SERVICE_ACCOUNTS.find((a) => a.email === mail);
+    if (service) {
+      await this.withServices();
+      const s = (await core.loadShop(t, { slug: service.slug }))!;
+      const set = await core.platformSettings(t);
+      const st = core.shopStatus(s, Date.now(), set.trial.graceDays);
+      try {
+        const session = await core.login(t.shop(s.schema), email, password);
+        this.session = { ...session, shop: core.shopInfo(s, st, set, Date.now()) };
+      } catch (e: any) {
+        throw new ApiError(401, e.message);
+      }
+      this.space = { schema: s.schema, shop: core.shopCtx(s, st, set.soon.features) };
+      setSoonAll(core.PLATFORM_DEFAULTS.soon.features);
+      store.set('demo-user', email);
+      return this.session;
+    }
     let partner: { kind: string } | undefined = DEMO_PARTNER_ACCOUNTS.find((a) => a.email === mail);
     // someone of a partner's team (an agency's agent, a marketer's teammate): in that partner's space
     if (!partner && !DEMO_ACCOUNTS.some((a) => a.email === mail)) {

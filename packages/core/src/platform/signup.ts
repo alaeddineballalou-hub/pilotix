@@ -3,7 +3,7 @@
 // invitations made from the control room, and a store deleted by its owner (the only one who can).
 import { z } from 'zod';
 import { literalWithText } from '../zodkit';
-import { ACCOUNT_LIMITS, passwordProblem } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, type Business, BUSINESSES, businessOf, passwordProblem } from '@pilotix/shared';
 import { RESETS_PER_MONTH } from '../passwordReset';
 import { hashPassword } from '../modules/users';
 import { AppError, bad, forbidden, notFound } from '../rpc';
@@ -129,6 +129,11 @@ export const SignupInput = z.object({
    * (storeName is then the agency's or the marketer's name)
    */
   kind: z.enum(['store', 'agency', 'marketer']).default('store'),
+  /**
+   * A store's kind of business (shared business.ts, the owner 21 Dec 2026): « produits » or the service it sells, chosen
+   * once here; every boutique of the seller has it. A partner's space ignores it.
+   */
+  business: z.enum(BUSINESSES).default('produits'),
 });
 
 /** What to e-mail after a sign-up: the link that makes the store (or the partner's space), or « you already have an account ». */
@@ -185,8 +190,8 @@ export async function startSignup(t: Tenancy, raw: unknown, ip: string | null, n
   }
   const token = randomToken();
   await t.platform.query(
-    `INSERT INTO platform.signup_requests (token_hash, email, name, phone, store_name, slug, password_hash, language, referral_code, terms_at, ip, expires_at, kind, phone_verified)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamptz,$11,$12::timestamptz,$13,$14)`,
+    `INSERT INTO platform.signup_requests (token_hash, email, name, phone, store_name, slug, password_hash, language, referral_code, terms_at, ip, expires_at, kind, phone_verified, business)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamptz,$11,$12::timestamptz,$13,$14,$15)`,
     [
       await sha256Hex(token),
       email,
@@ -202,6 +207,7 @@ export async function startSignup(t: Tenancy, raw: unknown, ip: string | null, n
       iso(now + 48 * HOUR),
       i.kind,
       !!opts.otp,
+      partner ? 'produits' : i.business,
     ],
   );
   return { kind: 'confirm', token, email, name: i.name, language: i.language, store: i.storeName, agency: i.kind === 'agency', marketer: i.kind === 'marketer' };
@@ -246,6 +252,7 @@ export async function confirmSignup(t: Tenancy, token: string, now = Date.now())
     selfSignup: true,
     referredBy: referrer ? Number(referrer) : null,
     kind,
+    business: partner ? 'produits' : businessOf(row.business),
     now,
   });
   await t.platform.query('UPDATE platform.signup_requests SET shop_id = $2 WHERE id = $1', [row.id, shop.id]);
@@ -297,6 +304,11 @@ export const AddStoreInput = z.object({
    * person)
    */
   kind: z.enum(['store', 'agency', 'marketer']).default('store'),
+  /**
+   * The seller's kind of business, for their first store only (an account opened without a store): another boutique
+   * always has the first one's, whatever is sent (a seller never mixes two kinds: the owner, 21 Dec 2026).
+   */
+  business: z.enum(BUSINESSES).optional(),
 });
 
 /** How many stores this person may own, without their plan (the person's own number set by Pilotix, else the general one). */
@@ -310,6 +322,19 @@ export async function accountStoreLimit(t: Tenancy, a: Account, set: PlatformSet
   if (a.maxStores !== null && a.maxStores !== undefined) return a.maxStores;
   const main = await mainShopOf(t, a.id);
   return main?.plan?.maxStores ?? set.signup.maxStores;
+}
+
+/**
+ * The kind of business this person's next boutique gets: their first boutique's (fixed: a seller never mixes two kinds,
+ * the owner 21 Dec 2026), else the one chosen at their sign-up (an account opened without a store), else null.
+ */
+export async function nextBusiness(t: Tenancy, account: Account): Promise<{ business: Business; fixed: boolean } | null> {
+  const main = await mainShopOf(t, account.id);
+  if (main) return { business: main.business, fixed: true };
+  const su = (
+    await t.platform.query(`SELECT business FROM platform.signup_requests WHERE email = $1 AND used_at IS NOT NULL AND password_hash <> '-' AND shop_id IS NULL ORDER BY created_at DESC LIMIT 1`, [account.email])
+  )[0];
+  return su ? { business: businessOf(su.business), fixed: false } : null;
 }
 
 /** A new store for a logged-in person, who owns it (their e-mail must be proven; at most their limit of stores). */
@@ -338,8 +363,10 @@ export async function addStore(t: Tenancy, account: Account, raw: unknown, now =
   // the first store after an account-only sign-up: the phone and the referral code given at sign-up
   const first = !partner && (await ownedStores(t, account.id)) === 0;
   const su = first
-    ? (await t.platform.query(`SELECT phone, referral_code FROM platform.signup_requests WHERE email = $1 AND used_at IS NOT NULL AND password_hash <> '-' AND shop_id IS NULL ORDER BY created_at DESC LIMIT 1`, [account.email]))[0]
+    ? (await t.platform.query(`SELECT phone, referral_code, business FROM platform.signup_requests WHERE email = $1 AND used_at IS NOT NULL AND password_hash <> '-' AND shop_id IS NULL ORDER BY created_at DESC LIMIT 1`, [account.email]))[0]
     : null;
+  // the seller's kind of business: their first boutique's (never mixed), else the one chosen now or at the sign-up
+  const business = partner ? 'produits' : main ? main.business : (p.data.business ?? businessOf(su?.business));
   const referrer = su?.referral_code ? ((await t.platform.query(`SELECT id FROM platform.shops WHERE referral_code = $1 AND status <> 'deleted'`, [su.referral_code]))[0]?.id ?? null) : null;
   const created = await provisionShop(t, {
     name: p.data.name,
@@ -351,6 +378,7 @@ export async function addStore(t: Tenancy, account: Account, raw: unknown, now =
     selfSignup: true,
     referredBy: referrer ? Number(referrer) : null,
     kind,
+    business,
     now,
   });
   // its own row says the same as the first boutique's (what is shown and counted follows the first one anyway)

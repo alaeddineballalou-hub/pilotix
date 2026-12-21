@@ -1,0 +1,65 @@
+{
+  "tabs": {
+    "filtre": {
+      "nouveaux": "New",
+      "encours": "In progress",
+      "nonqualifies": "Not qualified",
+      "reglages": "Settings"
+    },
+    "qualifies": {
+      "nouveaux": "New",
+      "encours": "In progress",
+      "reglages": "Settings"
+    },
+    "rdvs": {
+      "avenir": "Upcoming",
+      "aujourdhui": "Today",
+      "venus": "Came",
+      "absents": "Did not come",
+      "agenda": "Calendar",
+      "reglages": "Settings"
+    },
+    "nego": {
+      "encours": "In progress",
+      "relancer": "To follow up",
+      "accord": "Agreed, to pay",
+      "reglages": "Settings"
+    },
+    "closes": {
+      "closes": "Closed",
+      "perdus": "Lost"
+    }
+  },
+  "empty": {
+    "filtre": {
+      "nouveaux": "New leads arrive here: Meta forms, the website and leads added by hand. The score says who to call: green goes to the closer, red leaves, orange is called here.",
+      "encours": "Leads the filter agent called that are waiting for an answer.",
+      "nonqualifies": "Leads that left: a red score, or the filter call said no.",
+      "reglages": "The filter questions and the points of each answer."
+    },
+    "qualifies": {
+      "nouveaux": "Qualified leads, ready for the closer: he calls and books the appointment during the call.",
+      "encours": "Qualified leads already called, with no appointment yet.",
+      "reglages": "Who gets the qualified leads, and the call script."
+    },
+    "rdvs": {
+      "avenir": "Upcoming appointments, by session, with the day-before reminder to send.",
+      "aujourdhui": "Today’s appointments: mark « Came » or « Did not come » when they arrive.",
+      "venus": "People who came to their appointment.",
+      "absents": "People who did not come: to call for another appointment.",
+      "agenda": "Sessions and time slots, day by day.",
+      "reglages": "Sessions, time slots and the reminder message."
+    },
+    "nego": {
+      "encours": "People who came and are still thinking: the price, the dates, the payment.",
+      "relancer": "People to call back today.",
+      "accord": "People who agreed and still have to pay.",
+      "reglages": "Follow-up delays and possible offers."
+    },
+    "closes": {
+      "closes": "People who paid: this is where The Closer earns its share.",
+      "perdus": "Lost leads, with their reason."
+    }
+  },
+  "next": "This page is ready. The leads and their buttons come in step 2."
+}

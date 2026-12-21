@@ -1,4 +1,4 @@
-import { DEMO_ACCOUNTS, DEMO_PARTNER_ACCOUNTS, DEMO_PASSWORD } from '@pilotix/shared';
+import { DEMO_ACCOUNTS, DEMO_PARTNER_ACCOUNTS, DEMO_PASSWORD, DEMO_SERVICE_ACCOUNTS } from '@pilotix/shared';
 import { FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BACKUP_DOOR, backend, DEMO_AVAILABLE, DEMO_ONLY, FIXED_SERVER, forgotAvailable, onDemoProgress, requestPasswordReset, serverUrl, setServerUrl, signupInfo, switchDemo } from '../lib/backend';
@@ -190,6 +190,12 @@ export function Login() {
                 {DEMO_PARTNER_ACCOUNTS.map((a) => (
                   <button key={a.email} type="button" className={`btn small ${a.kind === 'marketer' ? 'mkx-demo' : 'agx-demo'}`} disabled={!!busy} onClick={() => demo(a.email)}>
                     {busy === a.email ? '…' : `${t(`agency.acct.${a.kind}.t`)} · ${a.shop}`}
+                  </button>
+                ))}
+                {/* a seller of a service (« Leads » instead of « Commandes »): a training centre, its own account */}
+                {DEMO_SERVICE_ACCOUNTS.map((a) => (
+                  <button key={a.email} type="button" className="btn small" disabled={!!busy} onClick={() => demo(a.email)}>
+                    {busy === a.email ? '…' : `${t(`auth.biz.${a.business}.t`)} · ${a.shop}`}
                   </button>
                 ))}
               </div>

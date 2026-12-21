@@ -3,7 +3,7 @@
 // confirmation agency or a marketer: confirmed by e-mail before anything is made), the sign-up e-mail's link, the
 // e-mail check link, and the terms of use and privacy page.
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
-import { ACCOUNT_LIMITS } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, type Business, BUSINESSES, isBusiness } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { ApiError, DEMO_ONLY, isPhone, LegalInfo, legalText, phoneCheck, publisherName, publisherOf, PhoneSent, requestPasswordReset, server, signup, signupCode, SignupInfo, signupInfo, StoreChoice, storeNameCheck, verifyEmail } from '../lib/backend';
 import { usePhoneProblem } from '../lib/phoneCheck';
@@ -27,6 +27,46 @@ const home = (to = '') => leaveAddress(to);
 /** What an account can be: a store (a seller), a confirmation agency, a marketer. */
 type Kind = 'store' | 'agency' | 'marketer';
 const KINDS: Kind[] = ['store', 'agency', 'marketer'];
+
+/**
+ * A seller's kind of business chosen on the sign-up page (shared business.ts), kept in this tab for the first boutique's
+ * form (after Google, or the e-mail's link opened here); the server keeps it too, with the sign-up.
+ */
+const SIGNUP_BUSINESS = 'px-signup-business';
+function chosenBusiness(): Business | null {
+  try {
+    const b = sessionStorage.getItem(SIGNUP_BUSINESS);
+    return isBusiness(b) ? b : null;
+  } catch {
+    return null;
+  }
+}
+function keepBusiness(b: Business) {
+  try {
+    sessionStorage.setItem(SIGNUP_BUSINESS, b);
+  } catch {}
+}
+
+/**
+ * « Votre activité »: what the seller sells, products or a service (the owner, 21 Dec 2026). Chosen once: every boutique
+ * of the seller has it and it never changes (`fixed`: shown, not changed).
+ */
+function BusinessField({ value, onChange, fixed }: { value: Business; onChange?: (b: Business) => void; fixed?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <label className="field pxa-kind">
+      <span className="lab">{t('auth.biz.label')}</span>
+      <select value={value} disabled={fixed} onChange={(e) => isBusiness(e.target.value) && onChange?.(e.target.value)}>
+        {BUSINESSES.map((b) => (
+          <option key={b} value={b}>
+            {t(`auth.biz.${b}.t`)}
+          </option>
+        ))}
+      </select>
+      <span className="hint">{fixed ? t('auth.biz.fixed') : t(`auth.biz.${value}.d`)}</span>
+    </label>
+  );
+}
 const KIND_ICON: Record<Kind, string> = { store: 'store', agency: 'headset', marketer: 'megaphone' };
 /** The words of a partner's account (agency.*, a marketer's own agency.mk.* first). */
 function useKindT(kind: Kind) {
@@ -226,7 +266,14 @@ export function StorePicker() {
       {!first && <p className="pxa-note">{picker.stores.length ? t('shop.acc.pickText', { name: picker.account.name || picker.account.email }) : t('shop.acc.noStore')}</p>}
       <StoreList stores={picker.stores} onPick={go} busy={busy} />
       {adding ? (
-        <AddStoreForm ticket={picker.ticket} email={picker.account.email} kind={adding} onDone={enter} onCancel={first && adding === 'store' ? undefined : () => setAdding(null)} />
+        <AddStoreForm
+          ticket={picker.ticket}
+          email={picker.account.email}
+          kind={adding}
+          business={{ value: picker.business ?? null, fixed: !!picker.businessFixed }}
+          onDone={enter}
+          onCancel={first && adding === 'store' ? undefined : () => setAdding(null)}
+        />
       ) : (
         <>
           {picker.canAddStore && (
@@ -312,11 +359,28 @@ function StoreNameFields({ name, setName, link, label, placeholder, linkLabel }:
  * « Ajouter une boutique » (its name and link), « Créer mon agence » or « Créer mon espace marketer » (its name): the
  * person owns it and enters it.
  */
-export function AddStoreForm({ ticket, email, onDone, onCancel, kind = 'store' }: { ticket?: string; email?: string; onDone: (s: import('@pilotix/shared').Session) => void; onCancel?: () => void; kind?: Kind }) {
+export function AddStoreForm({
+  ticket,
+  email,
+  onDone,
+  onCancel,
+  kind = 'store',
+  business,
+}: {
+  ticket?: string;
+  email?: string;
+  onDone: (s: import('@pilotix/shared').Session) => void;
+  onCancel?: () => void;
+  kind?: Kind;
+  /** the seller's kind of business: their first boutique's (fixed), else the sign-up's choice (null: none yet) */
+  business?: { value: Business | null; fixed: boolean };
+}) {
   const { t } = useTranslation();
   const tk = useKindT(kind);
   const me = useSession().session?.profile.email;
   const [name, setName] = useState('');
+  // a store's kind of business (products or a service): the seller's own when fixed, else chosen here
+  const [biz, setBiz] = useState<Business>(() => business?.value ?? chosenBusiness() ?? 'produits');
   const link = useNewLink(name);
   const [error, setError] = useState('');
   // the e-mail to confirm first; or the person's own password first (theirs was chosen by a store's admin)
@@ -330,7 +394,16 @@ export function AddStoreForm({ ticket, email, onDone, onCancel, kind = 'store' }
     setBusy(true);
     try {
       // its link: the one shown (chosen now, it never changes)
-      const r = await server.addStore({ name: name.trim(), ...(link.shown ? { slug: link.shown } : {}), ...(kind !== 'store' ? { kind } : copyFrom.id ? { copyFrom: copyFrom.id } : {}) }, ticket);
+      const r = await server.addStore(
+        {
+          name: name.trim(),
+          ...(link.shown ? { slug: link.shown } : {}),
+          ...(kind !== 'store' ? { kind } : copyFrom.id ? { copyFrom: copyFrom.id } : {}),
+          // the server keeps the seller's first boutique's anyway (never mixed)
+          ...(kind === 'store' && !business?.fixed ? { business: biz } : {}),
+        },
+        ticket,
+      );
       if (r.copied === true) toast(t('shop.acc.copied', { name: copyFrom.name }), 'ok');
       else if (r.copied === false) toast(t('shop.acc.copyFailed'), 'bad', 8000);
       onDone(r.session);
@@ -395,6 +468,7 @@ export function AddStoreForm({ ticket, email, onDone, onCancel, kind = 'store' }
         <StoreNameFields name={name} setName={setName} link={link} label={tk('name')} placeholder={tk('namePh')} linkLabel={tk('link')} />
       ) : (
         <>
+          {business && <BusinessField value={business.fixed && business.value ? business.value : biz} onChange={setBiz} fixed={business.fixed && !!business.value} />}
           <StoreNameFields name={name} setName={setName} link={link} />
           {!ticket && <CopyFromField value={copyFrom.id} onChange={setCopyFrom} />}
         </>
@@ -458,10 +532,13 @@ function CopyFromField({ value, onChange }: { value: number; onChange: (v: { id:
 export function AddStoreModal({ onClose, kind = 'store' }: { onClose: () => void; kind?: Kind }) {
   const { t } = useTranslation();
   const tk = useKindT(kind);
-  const { enter } = useSession();
+  const { enter, session } = useSession();
+  // from one of the seller's own boutiques: theirs, fixed (a seller never mixes two kinds of business); else chosen
+  const shop = session?.shop;
+  const own = shop?.kind === 'store' && shop.owner ? (shop.business ?? 'produits') : null;
   return (
     <Modal title={kind !== 'store' ? tk('create') : t('shop.acc.addStore')} onClose={onClose}>
-      <AddStoreForm kind={kind} onDone={(s) => (enter(s), onClose())} onCancel={onClose} />
+      <AddStoreForm kind={kind} business={{ value: own, fixed: !!own }} onDone={(s) => (enter(s), onClose())} onCancel={onClose} />
     </Modal>
   );
 }
@@ -476,6 +553,9 @@ export function Signup({ referral, kind: chosen }: { referral?: string; kind?: '
   const [kind, setKind] = useState<Kind>(chosen ?? 'store');
   const tk = useKindT(kind);
   const partner = kind !== 'store';
+  // « Votre activité » (a seller only): products, or the service they sell — kept in this tab for the first boutique
+  const [business, setBusiness] = useState<Business>(() => chosenBusiness() ?? 'produits');
+  const pickBusiness = (b: Business) => (setBusiness(b), keepBusiness(b));
   const [info, setInfo] = useState<SignupInfo | null>(null);
   // the phone's WhatsApp code (when the server asks it): sent to which number, typed, seconds before another
   const [codeSent, setCodeSent] = useState<PhoneSent | null>(null);
@@ -534,7 +614,7 @@ export function Signup({ referral, kind: chosen }: { referral?: string; kind?: '
         language: (['fr', 'en', 'ar'].includes(i18n.language) ? i18n.language : 'fr') as 'fr' | 'en' | 'ar',
         ...(!partner && f.referral.trim() ? { referral: f.referral.trim() } : {}),
         terms: true,
-        ...(partner ? { kind } : {}),
+        ...(partner ? { kind } : { business }),
       });
       setSent(true);
     } catch (err: any) {
@@ -582,6 +662,7 @@ export function Signup({ referral, kind: chosen }: { referral?: string; kind?: '
           </select>
           <span className="hint">{t(`agency.acct.${kind}.d`)}</span>
         </label>
+        {!partner && <BusinessField value={business} onChange={pickBusiness} />}
         <SocialButtons mode="signup" kind={kind} onError={setError} />
         {partner && <StoreNameFields name={storeName} setName={setStoreName} link={link} label={tk('name')} placeholder={tk('namePh')} linkLabel={tk('link')} />}
         <label className="field">

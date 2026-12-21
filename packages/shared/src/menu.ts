@@ -27,6 +27,14 @@ export const MENU_TABS = {
   pos: ['vendre', 'ventes', 'cloture', 'reglages'],
   // Rendez-vous: the bookings to call, confirmed (and at the door), cancelled; the sessions
   rendezvous: ['attente', 'confirmes', 'annules', 'sessions'],
+  // Leads, a service seller's road (owner, 21 Dec 2026: « leads, qualify leads, rdv, negotiation, done: closed and
+  // loss »), each step its own page with its tabs like Confirmation: À filtrer (the filter agent) › Qualifiés (the closer
+  // fixes the RDV) › RDV › Négociation (Formation, École) › Terminé
+  filtre: ['nouveaux', 'encours', 'nonqualifies', 'reglages'],
+  qualifies: ['nouveaux', 'encours', 'reglages'],
+  rdvs: ['avenir', 'aujourdhui', 'venus', 'absents', 'agenda', 'reglages'],
+  nego: ['encours', 'relancer', 'accord', 'reglages'],
+  closes: ['closes', 'perdus'],
   marketing: ['publicite', 'strategies', 'formulaires', 'campagnes', 'catalogue', 'marketer'],
   // « Réclamation »: the money collected and not paid yet (the owner, 30 Nov 2026: « encaissé in Caisse alone »)
   caisse: ['overview', 'due', 'done', 'livreurs', 'journal', 'reclamation', 'paie'],
@@ -60,7 +68,18 @@ export type MenuCond =
   /** the partners pages (a multi-shop server, the in-browser demo) */
   | 'partners'
   /** a Community manager who has no other work role (not the administrators) */
-  | 'cmOnly';
+  | 'cmOnly'
+  /** a store that sells products (cash on delivery): every store opened before 21 Dec 2026 (shared business.ts) */
+  | 'produits'
+  /** a store that sells a service (Formation, École, Cabinet, Salon): its Leads instead of Commandes */
+  | 'services'
+  /** a service whose road has a « Négociation » (Formation, École: business.ts › NEGOTIATES); Cabinet and Salon skip it */
+  | 'negotiates';
+
+/** A line's condition: one, or several that must all hold. */
+export type MenuConds = MenuCond | readonly MenuCond[];
+/** The conditions of a line, as a list. */
+export const condList = (c: MenuConds | undefined): readonly MenuCond[] => (c === undefined ? [] : typeof c === 'string' ? [c] : c);
 
 /** A group's line (Commandes › Confirmation…). */
 export interface MenuLine {
@@ -79,7 +98,7 @@ export interface MenuLine {
   plan?: [page: string, sub?: string];
   /** also shown to the people who write the « Pilot Auto Assign » rules */
   rules?: boolean;
-  cond?: MenuCond;
+  cond?: MenuConds;
   /** the line opens the tab of the same id of this page (Commandes › Livré: #/commandes/livrees): it is that tab */
   tabOf?: string;
   /** with tabOf: the page's other tabs this line also stands for (Commandes › En livraison: Bloqués, Annulés) */
@@ -97,7 +116,7 @@ export interface MenuItem {
   subs?: readonly string[];
   /** the tabs drawn with › arrows (a flow) */
   flow?: boolean;
-  cond?: MenuCond;
+  cond?: MenuConds;
   /** not a line of the menu: a page opened from a group's line or a link */
   hidden?: boolean;
   /** also shown to the people allowed to create accounts and set passwords */
@@ -139,7 +158,8 @@ export const STORE_MENU: MenuItem[] = [
     id: 'dashboard',
     icon: 'chart',
     roles: ['agent_manager', 'vendeur', 'confirmation', 'suivi', 'depot', 'livreur'],
-    cond: 'board',
+    // a service seller's Dashboard comes with its Leads' numbers (not built yet): its Accueil meanwhile
+    cond: ['board', 'produits'],
     subs: MENU_TABS.dashboard,
     tabRoles: { overview: ['vendeur'], confirmation: BOARDS, depot: BOARDS, suivi: BOARDS, livreurs: BOARDS, sav: BOARDS },
     tabNames: { prefix: 'dashboard.areas' },
@@ -150,6 +170,8 @@ export const STORE_MENU: MenuItem[] = [
     // the Community manager: Confirmées, En livraison, Livré, Annulé and Tous, with her own orders only (an agent manager: his
     // team's)
     roles: [...AGENTS, 'cm'],
+    // a service seller has Leads instead (owner, 21 Dec 2026: « just instead of confirmation we have leads »)
+    cond: 'produits',
     subs: MENU_TABS.commandes,
     href: '#/commandes',
     pages: ['commandes', 'confirmation', 'depot', 'suivi', 'livrees', 'retournees'],
@@ -178,23 +200,48 @@ export const STORE_MENU: MenuItem[] = [
       { id: 'tout', href: '#/commandes/tout', icon: 'list', tabOf: 'commandes' },
     ],
   },
+  // Leads (owner, 21 Dec 2026): a service seller's road, where a products store has Commandes — « we have steps leads,
+  // qualify leads, rdv, negotiation, done; we have closed and loss », each step its own page with its tabs like
+  // Confirmation, all under one « Leads » menu (« put them all under leads »). The filter agent works in À filtrer, the
+  // closer from Qualifiés on; Négociation is for Formation and École only (shared business.ts › NEGOTIATES).
+  {
+    id: 'pipeline',
+    icon: 'filter',
+    roles: ['confirmation'],
+    cond: 'services',
+    pages: ['filtre', 'qualifies', 'rdvs', 'nego', 'closes'],
+    children: [
+      { id: 'filtre', href: '#/filtre', icon: 'filter' },
+      { id: 'qualifies', href: '#/qualifies', icon: 'userplus' },
+      { id: 'rdvs', href: '#/rdvs', icon: 'calendar' },
+      { id: 'nego', href: '#/nego', icon: 'handshake', cond: 'negotiates' },
+      { id: 'closes', href: '#/closes', icon: 'checkcircle' },
+    ],
+  },
+  { id: 'filtre', icon: 'filter', roles: ['confirmation'], subs: MENU_TABS.filtre, flow: true, hidden: true, cond: 'services', tabRoles: { reglages: BOARDS }, tabNames: { prefix: 'leadsflow.tabs.filtre' } },
+  { id: 'qualifies', icon: 'userplus', roles: ['confirmation'], subs: MENU_TABS.qualifies, flow: true, hidden: true, cond: 'services', tabRoles: { reglages: BOARDS }, tabNames: { prefix: 'leadsflow.tabs.qualifies' } },
+  { id: 'rdvs', icon: 'calendar', roles: ['confirmation'], subs: MENU_TABS.rdvs, hidden: true, cond: 'services', tabRoles: { reglages: BOARDS }, tabNames: { prefix: 'leadsflow.tabs.rdvs' } },
+  { id: 'nego', icon: 'handshake', roles: ['confirmation'], subs: MENU_TABS.nego, hidden: true, cond: ['services', 'negotiates'], tabRoles: { reglages: BOARDS }, tabNames: { prefix: 'leadsflow.tabs.nego' } },
+  { id: 'closes', icon: 'checkcircle', roles: ['confirmation'], subs: MENU_TABS.closes, hidden: true, cond: 'services', tabNames: { prefix: 'leadsflow.tabs.closes' } },
   // its « Réglages » tab: the owners and the agent managers by default (each card inside keeps who may change it)
-  { id: 'confirmation', icon: 'phone', roles: ['confirmation'], subs: MENU_TABS.confirmation, flow: true, hidden: true, tabRoles: { reglages: BOARDS }, tabNames: { prefix: 'confirmation.sub' } },
-  { id: 'depot', icon: 'package', roles: DEPOT, subs: MENU_TABS.depot, flow: true, hidden: true, tabRoles: { reglages: [] }, tabNames: { prefix: 'depot.stage' } },
-  { id: 'suivi', icon: 'route', roles: ['suivi', 'confirmation'], subs: MENU_TABS.suivi, hidden: true, tabRoles: { messages: ['suivi'], stats: BOARDS, reglages: BOARDS }, tabNames: { prefix: 'suivi.tabs' }, tabAlias: { alertes_new: 'alertes', alertes_encours: 'alertes', erreurs: 'alertes', resolus: 'alertes', held: 'alertes' } },
+  { id: 'confirmation', icon: 'phone', roles: ['confirmation'], subs: MENU_TABS.confirmation, flow: true, hidden: true, cond: 'produits', tabRoles: { reglages: BOARDS }, tabNames: { prefix: 'confirmation.sub' } },
+  { id: 'depot', icon: 'package', roles: DEPOT, subs: MENU_TABS.depot, flow: true, hidden: true, cond: 'produits', tabRoles: { reglages: [] }, tabNames: { prefix: 'depot.stage' } },
+  { id: 'suivi', icon: 'route', roles: ['suivi', 'confirmation'], subs: MENU_TABS.suivi, hidden: true, cond: 'produits', tabRoles: { messages: ['suivi'], stats: BOARDS, reglages: BOARDS }, tabNames: { prefix: 'suivi.tabs' }, tabAlias: { alertes_new: 'alertes', alertes_encours: 'alertes', erreurs: 'alertes', resolus: 'alertes', held: 'alertes' } },
   // Scanner left the menu (owner's ask, 24 Nov 2026: « we scan directly in the order »): its two scans are in Dépôt › « En
   // dispatch » and › « Retours »; the page stays for old links
-  { id: 'scanner', icon: 'scanbar', roles: DEPOT, hidden: true },
+  { id: 'scanner', icon: 'scanbar', roles: DEPOT, hidden: true, cond: 'produits' },
   // Rendez-vous: the sessions a service sells on its website (a training's seats), each booking called and confirmed by the
   // confirmation team, once an administrator turns it on (Management › Modules)
-  { id: 'rendezvous', icon: 'calendar', roles: ['confirmation'], subs: MENU_TABS.rendezvous, cond: 'rdv', tabNames: { prefix: 'rdv.tabs' } },
+  { id: 'rendezvous', icon: 'calendar', roles: ['confirmation'], subs: MENU_TABS.rendezvous, cond: ['rdv', 'produits'], tabNames: { prefix: 'rdv.tabs' } },
   { id: 'sav', icon: 'headset', roles: AGENTS, subs: MENU_TABS.sav, tabRoles: { reglages: [] }, tabNames: { prefix: 'sav.views' } },
-  { id: 'tournee', icon: 'navigation', roles: ['livreur'], cond: 'livreur' },
+  { id: 'tournee', icon: 'navigation', roles: ['livreur'], cond: ['livreur', 'produits'] },
   // the agents see the products, the sales guides and the stock; the depot every tab
   {
     id: 'produits',
     icon: 'layers',
     roles: ['depot', 'confirmation', 'suivi'],
+    // a service seller has no products (owner, 21 Dec 2026: « yes remove it »)
+    cond: 'produits',
     subs: MENU_TABS.produits,
     tabRoles: { inventaire: DEPOT, mouvements: DEPOT, alertes: DEPOT, prevision: DEPOT, lots: DEPOT, fabrication: DEPOT, achats: DEPOT, depots: DEPOT, reglages: [] },
     tabNames: { prefix: 'produits.tabs' },
@@ -235,7 +282,7 @@ export const STORE_MENU: MenuItem[] = [
     pages: ['notify'],
     children: [
       { id: 'auto', href: '#/notify/auto', icon: 'zap', roles: [], plan: ['notify'], match: { page: 'notify', subs: ['auto'] } },
-      { id: 'assign', href: '#/notify/assign', icon: 'truck', roles: [], rules: true, plan: ['notify'], match: { page: 'notify', subs: ['assign'] } },
+      { id: 'assign', href: '#/notify/assign', icon: 'truck', roles: [], rules: true, plan: ['notify'], cond: 'produits', match: { page: 'notify', subs: ['assign'] } },
       { id: 'affectation', href: '#/notify/affectation', icon: 'users', roles: [], plan: ['notify'], match: { page: 'notify', subs: ['affectation'] } },
       // Pilot Checks: the owner's rules for the cases of the « Pilotix Judge » (offer, video, landing page, page trust, Meta, team)
       { id: 'autochecks', href: '#/notify/checks', icon: 'shield', roles: [], plan: ['notify'], match: { page: 'notify', subs: ['checks'] } },
@@ -272,14 +319,15 @@ export const STORE_MENU: MenuItem[] = [
     roles: ['marketer'],
     pages: ['livraison', 'agences', 'marketers', 'influenceurs'],
     children: [
-      { id: 'livraison', href: '#/livraison/societes', icon: 'truck', roles: [], plan: ['livraison'], match: { page: 'livraison', subs: ['', 'societes', 'api'] } },
-      { id: 'livreurs', href: '#/livraison/livreurs', icon: 'navigation', roles: [], plan: ['livraison', 'livreurs'], match: { page: 'livraison', subs: ['livreurs'] } },
+      // a service seller delivers nothing (owner, 21 Dec 2026: « we remove company de livraison »)
+      { id: 'livraison', href: '#/livraison/societes', icon: 'truck', roles: [], plan: ['livraison'], cond: 'produits', match: { page: 'livraison', subs: ['', 'societes', 'api'] } },
+      { id: 'livreurs', href: '#/livraison/livreurs', icon: 'navigation', roles: [], plan: ['livraison', 'livreurs'], cond: 'produits', match: { page: 'livraison', subs: ['livreurs'] } },
       { id: 'agences', href: '#/agences', icon: 'handshake', roles: [], cond: 'partners' },
       { id: 'marketers', href: '#/marketers', icon: 'trend', roles: [], cond: 'partners' },
       { id: 'influenceurs', href: '#/influenceurs', icon: 'camera', roles: ['marketer'] },
     ],
   },
-  { id: 'livraison', icon: 'truck', roles: [], subs: MENU_TABS.livraison, hidden: true },
+  { id: 'livraison', icon: 'truck', roles: [], subs: MENU_TABS.livraison, hidden: true, cond: 'produits' },
   { id: 'influenceurs', icon: 'camera', roles: ['marketer'], hidden: true },
   { id: 'utilisateurs', icon: 'usercog', roles: [], manageUsers: true, subs: MENU_TABS.utilisateurs },
   { id: 'agences', icon: 'handshake', roles: [], cond: 'partners', hidden: true },
@@ -312,7 +360,7 @@ export const SPACES: Space[] = [
   { id: 'marketing', icon: 'megaphone', items: ['marketing', 'createur', 'social', 'influenceurs', 'parrainage', 'codepromo'], counts: ['posts'] },
   { id: 'sponsor', icon: 'trend', items: ['marketing', 'landing', 'spy', 'autochecks'], counts: ['landing'] },
   { id: 'cm', icon: 'chat', items: ['messages', 'cm', 'confirmees', 'enroute', 'codepromo'], counts: ['msgs', 'cm'] },
-  { id: 'service', icon: 'phone', items: ['dashboard', 'confirmation', 'rendezvous', 'enlivraison', 'suivi', 'confirmees', 'enroute', 'livrees', 'tout', 'sav', 'auto', 'assign', 'affectation', 'autochecks', 'automessages', 'autoreglages', 'clients', 'codepromo'], counts: ['conf', 'rdv', 'suivi', 'sav', 'notify'] },
+  { id: 'service', icon: 'phone', items: ['dashboard', 'pipeline', 'filtre', 'qualifies', 'rdvs', 'nego', 'closes', 'confirmation', 'rendezvous', 'enlivraison', 'suivi', 'confirmees', 'enroute', 'livrees', 'tout', 'sav', 'auto', 'assign', 'affectation', 'autochecks', 'automessages', 'autoreglages', 'clients', 'codepromo'], counts: ['conf', 'rdv', 'suivi', 'sav', 'notify'] },
   { id: 'depot', icon: 'package', items: ['dashboard', 'depot', 'scanner', 'produits', 'pos', 'tournee', 'livreurs'], counts: ['depot', 'lowStock'] },
   { id: 'finance', icon: 'wallet', items: ['caisse', 'paie', 'macaisse'], counts: [] },
   { id: 'admin', icon: 'usercog', items: ['utilisateurs', 'management', 'reglages', 'livraison', 'agences', 'marketers', 'comptes'], counts: [] },

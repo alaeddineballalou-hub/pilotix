@@ -59,6 +59,12 @@ export const APP_PAGES = [
   'pos',
   // Rendez-vous (a module too: the bookings of a service's sessions)
   'rendezvous',
+  // a service seller's « Leads » (shared business.ts, the owner 21 Dec 2026): À filtrer, Qualifiés, RDV, Négociation, Terminé
+  'filtre',
+  'qualifies',
+  'rdvs',
+  'nego',
+  'closes',
   'livraison',
   'utilisateurs',
   'management',
@@ -82,6 +88,7 @@ export const APP_PAGES = [
   // the menu's groups without a page of their own
   'partenaires',
   'pilotai',
+  'pipeline',
   // old short links (they open the page they moved to)
   'livreurs',
   'publicite',

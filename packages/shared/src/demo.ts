@@ -39,6 +39,15 @@ export const DEMO_PARTNER_ACCOUNTS = [
   { key: 'mkpartner', kind: 'marketer', name: 'Nassim Belaid', email: 'marketer@demo.pilotix.dz', shop: 'Nassim Ads' },
 ] as const;
 
+/**
+ * The in-browser demo's service seller (invented, the owner 21 Dec 2026: Pilotix for service businesses): a training
+ * centre with its own account (a seller never mixes two kinds of business: shared business.ts), whose menu has « Leads »
+ * instead of « Commandes ». Opened with the demo password like everyone.
+ */
+export const DEMO_SERVICE_ACCOUNTS = [
+  { key: 'nour', business: 'formation', name: 'Nour Hadjadj', email: 'nour@demo.pilotix.dz', shop: 'Centre Nour', slug: 'centre-nour' },
+] as const;
+
 /** A person of a demo partner's team (invented), opened with the demo password like everyone. */
 export interface DemoTeamPerson {
   /** the « Essayer » link's account (lib/tryLink): #essayer-nora---commandes--livrees */

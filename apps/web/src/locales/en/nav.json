@@ -73,7 +73,12 @@
     "eq-affect": "Assignment",
     "eq-paie": "Pay",
     "parrainage": "Invite shops",
-    "codepromo": "Promo code"
+    "codepromo": "Promo code",
+    "filtre": "To filter",
+    "qualifies": "Qualified",
+    "rdvs": "Appointments",
+    "nego": "Negotiation",
+    "closes": "Done"
   },
   "profil": "My profile",
   "boutiques": "My boutiques",
@@ -100,5 +105,11 @@
     "finance": "Finance",
     "admin": "Admin"
   },
-  "paie": "Pay and rates"
+  "paie": "Pay and rates",
+  "pipeline": "Leads",
+  "filtre": "To filter",
+  "qualifies": "Qualified",
+  "rdvs": "Appointments",
+  "nego": "Negotiation",
+  "closes": "Done"
 }

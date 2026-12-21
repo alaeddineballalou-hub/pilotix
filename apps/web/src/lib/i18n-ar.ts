@@ -24,6 +24,7 @@ export default import.meta.glob<{ default: Record<string, unknown> }>(
     '../locales/ar/filters.json',
     '../locales/ar/landing.json',
     '../locales/ar/leads.json',
+    '../locales/ar/leadsflow.json',
     '../locales/ar/legal.json',
     '../locales/ar/login.json',
     '../locales/ar/mcp.json',

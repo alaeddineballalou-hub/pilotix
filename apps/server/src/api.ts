@@ -707,7 +707,9 @@ class ApiController {
     const canAddStore = set.signup.open && (await core.ownedStores(this.core.t, acc.id)) < (await core.accountStoreLimit(this.core.t, acc, set));
     const canAddAgency = set.signup.open && (await core.ownedAgencies(this.core.t, acc.id)) === 0;
     const canAddMarketer = set.signup.open && (await core.ownedMarketers(this.core.t, acc.id)) === 0;
-    return { pick: true as const, ticket: await this.pickTicket(acc), account: { name: acc.name, email: acc.email, verified: acc.verified }, stores, canAddStore, canAddAgency, canAddMarketer };
+    // the kind of business of the boutique the person adds: their first boutique's (fixed), else the sign-up's choice
+    const next = await core.nextBusiness(this.core.t, acc);
+    return { pick: true as const, ticket: await this.pickTicket(acc), account: { name: acc.name, email: acc.email, verified: acc.verified }, stores, canAddStore, canAddAgency, canAddMarketer, business: next?.business ?? null, businessFixed: !!next?.fixed };
   }
 
   /**

@@ -759,6 +759,17 @@ const AGENCY_ALERTS_SQL = `
 ALTER TABLE platform.agency_links ADD COLUMN IF NOT EXISTS agency_alerts jsonb NOT NULL DEFAULT '[]';
 `;
 
+/** p049: a store's kind of business (« produits » or a service: shared business.ts › BUSINESSES), and the sign-up's choice. */
+const BUSINESS_SQL = `
+ALTER TABLE platform.shops ADD COLUMN IF NOT EXISTS business text NOT NULL DEFAULT 'produits';
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'shops_business_check') THEN
+    ALTER TABLE platform.shops ADD CONSTRAINT shops_business_check CHECK (business IN ('produits', 'formation', 'ecole', 'cabinet', 'salon'));
+  END IF;
+END $$;
+ALTER TABLE platform.signup_requests ADD COLUMN IF NOT EXISTS business text NOT NULL DEFAULT 'produits';
+`;
+
 export const PLATFORM_MIGRATIONS: [string, string][] = [
   ['p001_platform', P001],
   ['p002_accounts_signup_domains', P002],
@@ -861,6 +872,9 @@ export const PLATFORM_MIGRATIONS: [string, string][] = [
   ['p047_shields', SHIELDS_SQL],
   // « La facture du mois » (R-12): the lines typed by hand each month and each line's limit (bill.ts)
   ['p048_bill', BILL_SQL],
+  // a store's kind of business (shared business.ts, the owner 21 Dec 2026): « produits » for every store before it, a
+  // service for the sellers who chose one at the sign-up (kept with the request until the e-mail is confirmed)
+  ['p049_business', BUSINESS_SQL],
 ];
 
 /** Creates or updates the platform's tables. */

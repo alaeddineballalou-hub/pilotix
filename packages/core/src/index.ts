@@ -28,6 +28,7 @@ export { seedDemo, seedBase } from './seed';
 export { seedLoad, LOAD_DEFAULT, type LoadSizes, type LoadResult } from './seedload';
 export { seedPilotDemo } from './seeds/pilot';
 export { seedDemoPartners } from './demoPartners';
+export { seedDemoServices } from './demoServices';
 export { seedDemoBoutiques, DEMO_BOUTIQUES, DEMO_LOGO } from './demoBoutiques';
 export { myBoutiques, shopLogo, setShopLogo, LOGO_MAX } from './modules/boutiques';
 export { copyIntoNewBoutique, COPY_PARTS, type CopyPart, type CopyPreview, type CopyResult } from './modules/boutiquecopy';

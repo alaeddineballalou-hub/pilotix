@@ -1,4 +1,4 @@
-import { cmOnly, isLivreurOnly, isShopManager, type MenuCond, menuRight, onSpace, type Role, SPACE_ALWAYS, SPACES, type SpaceId, STORE_MENU } from '@pilotix/shared';
+import { cmOnly, condList, isLivreurOnly, isShopManager, type MenuCond, type MenuConds, menuRight, negotiates, onSpace, type Role, sellsService, SPACE_ALWAYS, SPACES, type SpaceId, STORE_MENU } from '@pilotix/shared';
 import { backend } from '../lib/backend';
 import { currentShop, pageIsOn, pageIsSoon } from '../lib/features';
 import { moduleOn } from '../lib/modules';
@@ -79,7 +79,8 @@ export function isPlainAgent(roles: Role[], isAdmin: boolean): boolean {
 
 /** When a line is shown, beyond its roles (the store's menu says which: packages/shared/src/menu.ts). */
 const COND: Record<MenuCond, (roles: Role[], isAdmin: boolean) => boolean> = {
-  home: (r, admin) => !isPlainAgent(r, admin) || !pageIsOn('dashboard'),
+  // a service seller has no Dashboard yet (its Leads' numbers are not built): everyone keeps the Accueil there
+  home: (r, admin) => !isPlainAgent(r, admin) || !pageIsOn('dashboard') || servicesShop(),
   board: (r, admin) => !admin && !r.some((x) => x === 'vendeur' || x === 'agent_manager'),
   livreur: (r) => r.includes('livreur'),
   pos: () => moduleOn('pos'),
@@ -89,6 +90,17 @@ const COND: Record<MenuCond, (roles: Role[], isAdmin: boolean) => boolean> = {
   partners: () => partnersOn(),
   // her own roles (her role includes Confirmation): a confirmation agent who is also a CM keeps the agents' lines
   cmOnly: (r, admin) => !admin && cmOnly(ownRoles(r)),
+  // a store selling products, or a service (its kind of business: shared business.ts, chosen at the sign-up)
+  produits: () => !servicesShop(),
+  services: () => servicesShop(),
+  // « Négociation »: Formation and École only (Cabinet and Salon go from the RDV to « Payé »)
+  negotiates: () => negotiates(currentShop()?.business),
+};
+
+/** A line's conditions (one or several, all needed) as the item's `onlyIf`. */
+const onlyIfOf = (c: MenuConds | undefined) => {
+  const list = condList(c);
+  return list.length ? { onlyIf: (roles: Role[], isAdmin: boolean) => list.every((k) => COND[k](roles, isAdmin)) } : {};
 };
 
 /**
@@ -97,8 +109,8 @@ const COND: Record<MenuCond, (roles: Role[], isAdmin: boolean) => boolean> = {
  */
 export const NAV: NavItem[] = STORE_MENU.map(({ cond, children, ...n }) => ({
   ...n,
-  ...(cond ? { onlyIf: COND[cond] } : {}),
-  ...(children ? { children: children.map(({ cond: c, ...ch }) => ({ ...ch, ...(c ? { onlyIf: COND[c] } : {}) })) } : {}),
+  ...onlyIfOf(cond),
+  ...(children ? { children: children.map(({ cond: c, ...ch }) => ({ ...ch, ...onlyIfOf(c) })) } : {}),
 }));
 
 /**
@@ -190,6 +202,11 @@ export function homeFor(roles: Role[], isAdmin: boolean, own: Role[] = roles): s
  * The store's « Agences » and « Marketers »: on a multi-shop server (not in its shared demo shop, whose accounts every
  * visitor uses), and in the in-browser demo (its own agency and marketer are made there).
  */
+/** A store that sells a service (Formation, École, Cabinet, Salon), not products. */
+function servicesShop(): boolean {
+  return sellsService(currentShop()?.business);
+}
+
 /** A store's own space (not a confirmation agency's or a marketer's). */
 function storeOnly(): boolean {
   const s = currentShop();

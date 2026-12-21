@@ -1,3 +1,4 @@
+import type { Business } from './business';
 // Pilotix as a service: what each shop may use, menu by menu (the same ids as the app's menu, apps/web/src/layout/nav.ts).
 //
 // A list of features (a plan's, or a shop's after its own changes) holds:
@@ -310,6 +311,8 @@ export interface ShopInfo {
   domain?: { name: string; status: 'pending' | 'ok' } | null;
   /** a store, or a partner's own space: a confirmation agency or a marketer (sellers, team, prices, payments) */
   kind?: 'store' | 'agency' | 'marketer';
+  /** a store's kind of business (shared business.ts): « produits », or the service it sells (Leads instead of Commandes) */
+  business?: Business;
   /** the code others type to find it (a store: K7Q-29X; an agency: AG-7K2Q; a marketer: MK-7K2Q) */
   code?: string | null;
   /** a partner (agency, marketer) checked by Pilotix (before that it cannot work with stores) */

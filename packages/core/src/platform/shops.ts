@@ -1,6 +1,6 @@
 // Shops of a multi-shop server: reading them, their subscription state, creating one (its own schema), removing the old
 // demo shop (25 Nov 2026: the demo lives only in the Pilotix artifact, never on a server), and the first start (the server owner's shop becomes shop #1, its first admin the platform owner).
-import { AgencyPrices, APP_PAGES, PLATFORM_SETTINGS_LIMITS, cleanSoon, CODE_PREFIX, effectiveFeatures, featureOn, isFeatureKey, isPartnerKind, PartnerKind, pricesOfKind, PUBLIC_ROOTS, ShopInfo, ShopKind, ShopState } from '@pilotix/shared';
+import { AgencyPrices, APP_PAGES, type Business, businessOf, PLATFORM_SETTINGS_LIMITS, cleanSoon, CODE_PREFIX, effectiveFeatures, featureOn, isFeatureKey, isPartnerKind, PartnerKind, pricesOfKind, PUBLIC_ROOTS, ShopInfo, ShopKind, ShopState } from '@pilotix/shared';
 import { Db, isoOrNull, migrate, num, numOrNull, TENANTIZE_SQL } from '../db';
 import type { ShopCtx } from '../rpc';
 import { deleteObjects, readStore } from '../photostore';
@@ -88,6 +88,11 @@ export interface Shop {
   createdAt: string;
   /** a store, or a partner's own space: a confirmation agency or a marketer (sellers, team, prices, payments) */
   kind: ShopKind;
+  /**
+   * A store's kind of business (shared business.ts): chosen once at the seller's sign-up; another boutique of the seller
+   * has its first boutique's, like its plan (a seller never mixes two kinds). A partner's space: « produits ».
+   */
+  business: Business;
   /** the code others type to find it (a store: K7Q-29X; an agency: AG-7K2Q; a marketer: MK-7K2Q) */
   publicCode: string | null;
   /** a partner (agency, marketer) checked by Pilotix (null: not yet; it cannot work with stores before) */
@@ -147,7 +152,7 @@ const MAIN_OF = (alias: string) =>
 const SHOP_SELECT = `SELECT s.*, row_to_json(p.*) AS plan_row,
     m.id AS main_id, m.name AS main_name, m.plan_id AS main_plan_id, m.trial_ends_at AS main_trial_ends_at, m.paid_until AS main_paid_until,
     m.never_expires AS main_never_expires, m.status AS main_status, m.status_reason AS main_status_reason, m.max_users AS main_max_users,
-    m.max_drivers AS main_max_drivers, row_to_json(mp.*) AS main_plan_row
+    m.max_drivers AS main_max_drivers, m.business AS main_business, row_to_json(mp.*) AS main_plan_row
   FROM platform.shops s
   LEFT JOIN LATERAL (${MAIN_OF('s')}) m ON s.kind = 'store' AND s.owner_account_id IS NOT NULL AND NOT s.is_demo AND s.status NOT IN ('deleted', 'archived') AND m.id <> s.id
   LEFT JOIN platform.plans p ON p.id = s.plan_id
@@ -194,6 +199,7 @@ export const toShop = (r: any): Shop => {
   resetAt: isoOrNull(r.reset_at),
   createdAt: new Date(r.created_at).toISOString(),
   kind: kindOf(r.kind),
+  business: kindOf(r.kind) === 'store' ? businessOf(linked ? r.main_business : r.business) : 'produits',
   publicCode: r.public_code ?? null,
   agencyVerifiedAt: isoOrNull(r.agency_verified_at),
   agencyPrices: r.agency_prices ? cleanPrices(json(r.agency_prices), isPartnerKind(r.kind) ? r.kind : undefined) : null,
@@ -469,6 +475,7 @@ export function shopInfo(s: Shop, st: ShopStatus, settings: PlatformSettings, no
     supportUnread: extra.supportUnread,
     domain: s.domain && s.domainStatus !== 'none' ? { name: s.domain, status: s.domainStatus } : null,
     kind: s.kind,
+    business: s.kind === 'store' ? s.business : undefined,
     code: s.publicCode,
     verified: s.kind !== 'store' ? !!s.agencyVerifiedAt : undefined,
   };
@@ -575,6 +582,8 @@ export interface NewShop {
   referredBy?: number | null;
   /** a partner's space instead of a store: a confirmation agency or a marketer (free: it never expires) */
   kind?: ShopKind;
+  /** a store's kind of business (default « produits »; a partner's space is always « produits ») */
+  business?: Business;
   now?: number;
 }
 
@@ -621,9 +630,9 @@ export async function provisionShop(t: Tenancy, n: NewShop): Promise<Shop> {
   const row = (
     await t.platform.query(
       `WITH n AS (SELECT nextval(pg_get_serial_sequence('platform.shops', 'id'))::int AS id)
-       INSERT INTO platform.shops (id, slug, name, schema_name, plan_id, trial_ends_at, never_expires, is_demo, owner_name, owner_email, owner_phone, city, notes, created_by, self_signup, referred_by, signup_ip, kind)
-       SELECT n.id, $1, $2, 'shop_' || n.id, $3, $4, $5 OR $15 <> 'store', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15 FROM n RETURNING id, schema_name`,
-      [slug, n.name.trim(), partner ? null : n.planId, partner ? null : trialEnds, false, n.owner.name.trim(), email, n.owner.phone?.trim() || null, n.city?.trim() || null, n.notes ?? '', n.createdBy ?? null, !!n.selfSignup, n.referredBy ?? null, n.signupIp ?? null, kind],
+       INSERT INTO platform.shops (id, slug, name, schema_name, plan_id, trial_ends_at, never_expires, is_demo, owner_name, owner_email, owner_phone, city, notes, created_by, self_signup, referred_by, signup_ip, kind, business)
+       SELECT n.id, $1, $2, 'shop_' || n.id, $3, $4, $5 OR $15 <> 'store', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16 FROM n RETURNING id, schema_name`,
+      [slug, n.name.trim(), partner ? null : n.planId, partner ? null : trialEnds, false, n.owner.name.trim(), email, n.owner.phone?.trim() || null, n.city?.trim() || null, n.notes ?? '', n.createdBy ?? null, !!n.selfSignup, n.referredBy ?? null, n.signupIp ?? null, kind, partner ? 'produits' : businessOf(n.business)],
     )
   )[0];
   const id = num(row.id);

@@ -53,6 +53,12 @@ export const PAGES: Record<string, ComponentType<PageProps>> = {
   // Point de vente: the boutique's counter, once an administrator turns it on (Management › Modules)
   pos: P('pages/pos', () => import('./pos'), 'Pos'),
   rendezvous: P('pages/rdv', () => import('./rdv'), 'Rendezvous'),
+  // a service seller's « Leads » (shared business.ts): one page per step, till the person pays
+  filtre: P('pages/pipeline', () => import('./pipeline'), 'Filtre'),
+  qualifies: P('pages/pipeline', () => import('./pipeline'), 'Qualifies'),
+  rdvs: P('pages/pipeline', () => import('./pipeline'), 'Rdvs'),
+  nego: P('pages/pipeline', () => import('./pipeline'), 'Nego'),
+  closes: P('pages/pipeline', () => import('./pipeline'), 'Closes'),
   livraison: P('pages/livraison', () => import('./livraison'), 'Livraison'),
   utilisateurs: P('pages/admin', () => import('./admin'), 'Utilisateurs'),
   management: P('pages/admin', () => import('./admin'), 'Management'),

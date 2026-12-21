@@ -73,7 +73,12 @@
     "eq-affect": "Affectation",
     "eq-paie": "Paie",
     "parrainage": "Inviter des boutiques",
-    "codepromo": "Code promo"
+    "codepromo": "Code promo",
+    "filtre": "À filtrer",
+    "qualifies": "Qualifiés",
+    "rdvs": "RDV",
+    "nego": "Négociation",
+    "closes": "Terminé"
   },
   "profil": "Mon profil",
   "boutiques": "Mes boutiques",
@@ -100,5 +105,11 @@
     "finance": "Finance",
     "admin": "Admin"
   },
-  "paie": "Paie et tarifs"
+  "paie": "Paie et tarifs",
+  "pipeline": "Leads",
+  "filtre": "À filtrer",
+  "qualifies": "Qualifiés",
+  "rdvs": "RDV",
+  "nego": "Négociation",
+  "closes": "Terminé"
 }
