@@ -2123,6 +2123,9 @@ export async function setFollow(
           const q = leaves ? num(it.qty) : Math.max(0, num(it.qty) - (never.get(num(it.id)) ?? 0));
           if (!q) continue;
           const d = (leaves ? -1 : 1) * q;
+          // a parcel leaving: its pieces come out of the lots that expire first, like every other stock leaving
+          // (catalog.ts › moveStock; P2-03, ROADMAP Phase 2; catalog.ts reads this module: loaded when used)
+          if (leaves && it.variant_id != null) await (await import('./catalog')).takeFromBatches(tx, num(it.variant_id), num(cur.warehouse_id), q);
           const left = await tx.query(
             `INSERT INTO stock (variant_id, warehouse_id, qty) VALUES ($1,$2,$3)
              ON CONFLICT (variant_id, warehouse_id) DO UPDATE SET qty = stock.qty + EXCLUDED.qty RETURNING qty`,

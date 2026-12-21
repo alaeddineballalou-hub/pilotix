@@ -297,6 +297,8 @@ async function undoFollow(ctx: Ctx, o: any, act: Action) {
     const moves = await tx.query(`SELECT id, variant_id, warehouse_id, delta FROM stock_movements WHERE order_id = $1 AND created_at = $2::timestamptz AND reason IN ('shipped', 'returned')`, [o.id, at]);
     for (const m of moves) {
       const left = await tx.query('UPDATE stock SET qty = qty - $3 WHERE variant_id = $1 AND warehouse_id = $2 RETURNING qty', [m.variant_id, m.warehouse_id, num(m.delta)]);
+      // a departure undone: its pieces go back into the lots they came out of (P2-03)
+      if (num(m.delta) < 0) await (await import('./catalog')).giveBackToBatches(tx, num(m.variant_id), num(m.warehouse_id), -num(m.delta));
       await tx.query('DELETE FROM stock_movements WHERE id = $1', [m.id]);
       if (left[0] && num(left[0].qty) < 0) negative.push(`${num(left[0].qty)} pour la variante n° ${num(m.variant_id)}`);
     }

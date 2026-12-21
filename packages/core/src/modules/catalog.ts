@@ -344,6 +344,25 @@ export async function takeFromBatches(db: Db, variantId: number, warehouseId: nu
   return taken;
 }
 
+/**
+ * The reverse of `takeFromBatches` for a parcel's departure undone (« ↶ Annuler », undo.ts; P2-03): `n` pieces go back
+ * into the lots that expire first, each up to what it received. Exactly the lots it came from when nothing else moved in
+ * between; what no lot has room for stays outside any lot.
+ */
+export async function giveBackToBatches(db: Db, variantId: number, warehouseId: number, n: number): Promise<void> {
+  let left = n;
+  for (const l of await db.query(
+    `SELECT id, qty, received FROM stock_batches WHERE variant_id = $1 AND warehouse_id = $2 AND qty < received
+     ORDER BY expires_on ASC NULLS LAST, created_at, id FOR UPDATE`,
+    [variantId, warehouseId],
+  )) {
+    if (left <= 0) break;
+    const put = Math.min(left, num(l.received) - num(l.qty));
+    await db.query('UPDATE stock_batches SET qty = qty + $2 WHERE id = $1', [l.id, put]);
+    left -= put;
+  }
+}
+
 /** A transfer: the pieces leave their depot from the lots that expire first and arrive in the other with the same lots. */
 export async function transferBatches(db: Db, variantId: number, from: number, to: number, n: number) {
   for (const t of await takeFromBatches(db, variantId, from, n))
