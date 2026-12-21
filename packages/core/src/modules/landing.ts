@@ -1355,7 +1355,14 @@ async function recordSubmission(ctx: Ctx, db: Db, i: z.infer<typeof SubmitInput>
   let pow: 'ok' | 'missing' | 'bad' | 'replay' = 'missing';
   if (i.pw && servedMs !== null) {
     pow = zeroBits(sha256Hex(`${i.ch}:${i.pw}`)) >= LANDING_POW_BITS ? 'ok' : 'bad';
-    if (pow === 'ok' && (await db.query('SELECT 1 FROM landing_submits WHERE challenge = $1 LIMIT 1', [i.ch])).length) pow = 'replay';
+    if (pow === 'ok') {
+      const used = await db.query('SELECT phone FROM landing_submits WHERE challenge = $1', [i.ch]);
+      // S-12a: the very same send again (a double tap, a slow network sending again: same proof, same number, waited
+      // for under the customer's lock above) is the first one, already taken: nothing more, the same answer. Another
+      // number on a used proof stays a replay (blocked).
+      if (phone && used.some((r: any) => r.phone === phone)) return { order: undefined };
+      if (used.length) pow = 'replay';
+    }
   } else if (i.pw) pow = 'bad';
 
   // Confirmation must not change the decision to keep or replace an abandoned order mid-submit.
