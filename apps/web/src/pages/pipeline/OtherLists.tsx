@@ -26,24 +26,30 @@ function SimpleRow({ l, kind }: { l: Lead; kind: 'rdv' | 'nego' | 'closed' | 'lo
   const at = l.rdvSession?.startsAt ?? l.rdvAt;
   const late = kind === 'rdv' && at && Date.parse(at) < Date.now();
   return (
-    <li className="ldf-srow">
+    <li className={`ldf-srow k-${kind}`}>
       <div className="ldf-sid">
         <b dir="auto">{l.name}</b>
         <span className="ldf-sub">
           <span className="ltr">{phoneShown(l.phone)}</span> · <Origin l={l} />
         </span>
       </div>
-      {kind === 'rdv' && at && (
-        <div className={`ldf-when ${late ? 'late' : ''}`}>
-          <Icon name="calendar" />
-          <span>
-            <b>{when(at)}</b>
-            {l.rdvSession && <small dir="auto">{[l.rdvSession.title, l.rdvSession.city].filter(Boolean).join(' · ')}</small>}
+      <div className="ldf-smid">
+        {kind === 'rdv' && at && (
+          <div className={`ldf-when ${late ? 'late' : ''}`}>
+            <Icon name="calendar" />
+            <span>
+              <b>{when(at)}</b>
+              {l.rdvSession && <small dir="auto">{[l.rdvSession.title, l.rdvSession.city].filter(Boolean).join(' · ')}</small>}
+            </span>
+          </div>
+        )}
+        {kind === 'lost' && (
+          <span className="ldf-why" dir="auto">
+            {l.lostReason || t('leadsflow.lostNo')}
           </span>
-        </div>
-      )}
-      {kind === 'lost' && <span className="ldf-why">{l.lostReason || t('leadsflow.lostNo')}</span>}
-      {(kind === 'closed' || kind === 'lost') && <span className="ldf-sub">{when(l.stageAt)}</span>}
+        )}
+        {(kind === 'closed' || kind === 'lost') && <span className="ldf-sub">{when(l.stageAt)}</span>}
+      </div>
       <span className="ldf-sub ldf-closer">{l.closer ? t('leadsflow.closerX', { name: l.closer }) : ''}</span>
       <Score l={l} />
       <div className="ldf-sacts">
@@ -54,7 +60,7 @@ function SimpleRow({ l, kind }: { l: Lead; kind: 'rdv' | 'nego' | 'closed' | 'lo
           </a>
         )}
         {kind === 'lost' && rightOn('act:pipeline.close') && (
-          <button type="button" className="btn small" disabled={reopen.isPending} onClick={() => reopen.mutate({ id: l.id, from: 'perdus' })}>
+          <button type="button" className="btn small" aria-label={t('leadsflow.act.reopen')} disabled={reopen.isPending} onClick={() => reopen.mutate({ id: l.id, from: 'perdus' })}>
             <Icon name="undo" />
             <span className="ldf-call-l">{t('leadsflow.act.reopen')}</span>
           </button>

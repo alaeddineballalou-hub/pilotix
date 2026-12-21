@@ -143,6 +143,12 @@ export const USER_REFS: readonly Ref[] = [
   ['pilot_check_log', 'user_id', 'history'],
   // Rendez-vous: the last person who called, confirmed or changed a booking
   ['rdv_bookings', 'agent_id', 'orders'],
+  // the Leads of a service shop (modules/pipeline.ts): the filter agent who qualified it, the closer who fixed the RDV,
+  // the last one who handled it, and who did each step of its history
+  ['svc_leads', 'qualified_by', 'orders'],
+  ['svc_leads', 'closer_id', 'orders'],
+  ['svc_leads', 'agent_id', 'orders'],
+  ['svc_lead_events', 'by_id', 'orders'],
 ];
 
 /** Columns that point to a product (products.id). */

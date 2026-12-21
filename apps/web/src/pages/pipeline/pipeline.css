@@ -126,7 +126,11 @@
 
 /* ---------- RDV, Négociation, Terminé (for now: who, when, the closer) */
 .ldf-simple { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--sk-r, 22px); overflow: hidden; }
-.ldf-srow { display: grid; grid-template-columns: minmax(180px, 1.4fr) minmax(170px, 1fr) minmax(100px, .8fr) auto auto; align-items: center; gap: 10px 16px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.ldf-srow { display: grid; grid-template-columns: minmax(180px, 1.4fr) minmax(170px, 1fr) minmax(100px, .8fr) 56px auto; grid-template-areas: 'id mid closer score acts'; align-items: center; gap: 10px 16px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.ldf-srow > .ldf-sid { grid-area: id; }
+.ldf-smid { grid-area: mid; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ldf-srow > .ldf-closer { grid-area: closer; }
+.ldf-srow > .ldf-sacts { grid-area: acts; }
 .ldf-srow:first-child { border-top: 0; }
 .ldf-sid { min-width: 0; }
 .ldf-sid b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -135,6 +139,7 @@
 .ldf-when small { color: var(--c-muted); font-size: 12px; }
 .ldf-when.late b { color: var(--c-bad-ink); }
 .ldf-sacts { display: flex; gap: 6px; justify-content: flex-end; }
+.ldf-srow > .ldf-score { grid-area: score; justify-self: center; }
 .ldf-sacts .btn .bji { width: 16px; height: 16px; }
 
 /* ---------- below the list: pages, the legend */
@@ -221,7 +226,7 @@
   .ldf-act .ldf-call-l, .ldf-live-l { display: none; }
   .ldf-act .ldf-call { width: 40px; padding: 0; justify-content: center; }
   .ldf-search { width: 200px; }
-  .ldf-srow { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto auto; }
+  .ldf-srow { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 56px auto; grid-template-areas: 'id mid score acts'; }
   .ldf-srow .ldf-closer { display: none; }
 }
 @media (max-width: 760px) {
@@ -230,9 +235,7 @@
   .ldf-search { flex: 1; width: auto; }
   .ldf-long { display: none; }
   .ldf-empty { padding: 28px 16px; }
-  .ldf-srow { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 14px; }
-  .ldf-srow .ldf-when { grid-column: 1 / -1; order: 3; }
-  .ldf-srow .ldf-why { grid-column: 1 / -1; }
+  .ldf-srow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'id score' 'mid acts'; padding: 12px 14px; }
   .ldf-sacts .ldf-call-l { display: none; }
   .ldf-bars { grid-template-columns: 1fr 1fr; }
   .ldf-set-qh { flex-wrap: wrap; }
