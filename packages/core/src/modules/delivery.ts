@@ -625,7 +625,21 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     }
     // the company says something new about the parcel (not the same words read again)
     const fresh = a.status !== p.ext_status;
-    if (fresh && isCommuneErr(a.status)) communeProblems.push(a.id);
+    // …written now, only if nobody wrote it since it was read: two calls at the same moment (the webhook twice, or with
+    // the sync) both read the old words — only the one that writes the new ones writes the lines they bring (« 2e
+    // tentative ratée », the commune's check), once (S-12b). Each call still decides the parcel's status on what it read;
+    // setFollow moves it once (expect).
+    let mine = false;
+    if (fresh) {
+      mine = (
+        await ctx.db.query(
+          'UPDATE orders SET ext_status=$2, ext_status_at=COALESCE($3::timestamptz, now()), updated_at=now() WHERE id=$1 AND ext_status IS NOT DISTINCT FROM $4 RETURNING id',
+          [a.id, a.status.slice(0, 200), safeDate(a.at), p.ext_status ?? null],
+        )
+      ).length > 0;
+      if (mine) changed++;
+    }
+    if (mine && isCommuneErr(a.status)) communeProblems.push(a.id);
     // « Quand une alerte commence »: a failed try before the chosen one, or a status that is no try, no cancel and no
     // problem, is never an alert; the chosen try and a cancel are; a problem is one of Suivi › Erreurs
     let problem = false;
@@ -655,18 +669,15 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
       to = d.to;
       problem = d.problem;
       // a company that does not number its tries: Pilotix counts each new one (its history says « 2e tentative ratée »)
-      if (fresh && d.event?.kind === 'try' && d.event.n === null && d.tryN)
+      if (mine && d.event?.kind === 'try' && d.event.n === null && d.tryN)
         await addEvent(ctx.db, a.id, null, 'note', null, 'event', `${c.name} : ${ordinalFr(d.tryN)} tentative ratée`, { courierTry: d.tryN });
       // a problem of Suivi › Erreurs that becomes a real alert: the customer cancelled, or the chosen try came
       if (fresh && p.follow_status === 'alert' && p.sub_status === SUB_ERREUR && to === 'alert' && !problem) {
-        await ctx.db.query(`UPDATE orders SET sub_status = NULL, updated_at = now() WHERE id = $1 AND follow_status = 'alert' AND sub_status = $2`, [a.id, SUB_ERREUR]);
-        await addEvent(ctx.db, a.id, null, 'note', null, 'event', `${courierNote(c.name, a.status || a.key)} : ce n’est plus une erreur, c’est une alerte`);
-        changed++;
+        // (said once: by the call that takes the mark off)
+        const off = await ctx.db.query(`UPDATE orders SET sub_status = NULL, updated_at = now() WHERE id = $1 AND follow_status = 'alert' AND sub_status = $2 RETURNING id`, [a.id, SUB_ERREUR]);
+        if (off.length) await addEvent(ctx.db, a.id, null, 'note', null, 'event', `${courierNote(c.name, a.status || a.key)} : ce n’est plus une erreur, c’est une alerte`);
+        if (off.length) changed++;
       }
-    }
-    if (a.status !== p.ext_status) {
-      await ctx.db.query('UPDATE orders SET ext_status=$2, ext_status_at=COALESCE($3::timestamptz, now()), updated_at=now() WHERE id=$1', [a.id, a.status.slice(0, 200), safeDate(a.at)]);
-      changed++;
     }
     // the company's own « can it be swapped now » (ZR's swap.isEligibleForSwap): Suivi › Swap follows it (swapWayOf) — its
     // words alone cannot tell the customer's bureau from its sorting center on the way back (the owner, 3 Dec 2026:
@@ -688,7 +699,13 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     // scannez-le »; the scan clears the mark and the next sync moves it on. An end (livré, retour, perdu…) still moves it.
     if (p.follow_status === 'prepared' && to && FOLLOW_ON_ROAD.includes(to)) {
       if (p.sub_status !== SUB_TAKEN_UNSCANNED) {
-        await ctx.db.query(`UPDATE orders SET sub_status = $2, updated_at = now() WHERE id = $1 AND follow_status = 'prepared'`, [a.id, SUB_TAKEN_UNSCANNED]);
+        // (two calls at the same moment — the webhook twice, or with the sync — both read it unmarked: only the one that
+        // marks it says it, once, and tells the depot once — S-12b)
+        const marked = await ctx.db.query(
+          `UPDATE orders SET sub_status = $2, updated_at = now() WHERE id = $1 AND follow_status = 'prepared' AND sub_status IS DISTINCT FROM $2 RETURNING id`,
+          [a.id, SUB_TAKEN_UNSCANNED],
+        );
+        if (!marked.length) continue;
         await addEvent(ctx.db, a.id, null, 'note', null, 'event', `${c.name} a pris le colis avant le scan du dépôt : il reste « En dispatch » jusqu’au scan`, { taken: true });
         changed++;
         taken.push(p.ref);
