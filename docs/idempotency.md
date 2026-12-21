@@ -25,8 +25,8 @@ What makes a repeat do nothing, in the words used below:
 |---|---|---|---|---|
 | Landing-page order (resend, double tap) | `landing.ts › submitOrder`, `recordSubmission` | Lock on the customer's number; a used proof sent again with the same number is the first send, already taken | A resend went to « Commandes bloquées » and marked the number blocked (S-12a, 97bfa7260) | `replay-landing.test.ts` (4 tests) |
 | Courier webhooks and syncs (same status twice, out of order) | `couriers/*`, `delivery.ts › syncCompany`, `suivi.ts` | Expect on every move; an old call reads the courier again; marks written by the call that writes them | « Pris avant le scan du dépôt » and a failed try counted twice (S-12b, 4732c57cf) | `replay-courier.test.ts` (7 tests) |
-| Messenger, Instagram, WhatsApp, TikTok messages; comments; lead forms | `api.ts › metaHook`, `handleIncoming`, `hooks/tiktok` | Unique keys on the message, comment and lead ids | A campaign's WhatsApp « Stop » sent again was done twice → `hook_seen` (step `169_hook_seen`) (S-12c, 58dc4649c) | `replay-meta.test.ts` (8 tests) |
-| Store webhooks and the order API (`ext_order_id`) | `hooks/orders`, `orders.create › extOrderId`, `core › storeOrderOnce` | The store's number written in the order's own transaction (unique per store) | A late first call made a second order (S-12d, d48439e07) | `replay-store.test.ts` (7 tests) |
+| Messenger, Instagram, WhatsApp, TikTok messages; comments; lead forms | `apps/server › api.ts › metaHook`, `handleIncoming`, the `/api/hooks/tiktok` route | Unique keys on the message, comment and lead ids | A campaign's WhatsApp « Stop » sent again was done twice → `hook_seen` (step `169_hook_seen`) (S-12c, 58dc4649c) | `replay-meta.test.ts` (8 tests) |
+| Store webhooks and the order API (`ext_order_id`) | the `/api/hooks/orders` route (`apps/server`), `orders.create › extOrderId`, `core › storeOrderOnce` | The store's number written in the order's own transaction (unique per store) | A late first call made a second order (S-12d, d48439e07) | `replay-store.test.ts` (7 tests) |
 | Google Sheets lines | `channels.sheet.sync` (one sheet on two channels) | Each line's number kept as the order's `ext_order_id` (`sheet:<sheet>:<line>`); a sync already running answers « déjà en cours » | None: already once (S-12d) | `replay-store.test.ts` |
 
 ## Stock actions
@@ -38,7 +38,7 @@ What makes a repeat do nothing, in the words used below:
 | « Fabriquer » | `stock.ts` | One-use key | Same (S-12e) | `replay-stock.test.ts` |
 | Purchase | `stock.ts` | One-use key | Same (S-12e) | `replay-stock.test.ts` |
 | Inventory | `stock.ts` | Counted quantities (sending them again sets the same stock) | None: already once | `replay-stock.test.ts` |
-| Return received at the depot | `stock.ts` | « retour déjà reçu » | None: already once | `replay-stock.test.ts` (12 tests in all) |
+| Return received at the depot | `catalog.ts` | « retour déjà reçu » | None: already once | `replay-stock.test.ts` (12 tests in all) |
 
 ## Money actions
 
