@@ -1,0 +1,1 @@
+import{a as s}from"./kit-CKuAO3N6.js";import{b as a}from"./BrandLogo-D5KIt1zp.js";const e=new Map([["claude.ai",a("claude")],["claude.com",a("claude")],["chatgpt.com",a("chatgpt")]]);function m({host:c,size:o}){const t=e.get(c.toLowerCase());return t?s("img",{src:t,alt:"",className:`pxm-logo${o?` ${o}`:""}`}):null}export{m as A};
