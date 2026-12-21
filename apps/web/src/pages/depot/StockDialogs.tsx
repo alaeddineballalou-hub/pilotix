@@ -7,6 +7,7 @@ import { Field, Icon } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
 import { bidi, MoneyInput, nameOf, Stepper, StockRowT } from './stockui';
+import { useOnce } from '../../lib/once';
 
 export function MoveDialog({ kind, row, onClose }: { kind: 'entry' | 'count' | 'loss'; row: StockRowT; onClose: () => void }) {
   const { t } = useTranslation();
@@ -14,12 +15,13 @@ export function MoveDialog({ kind, row, onClose }: { kind: 'entry' | 'count' | '
   const [note, setNote] = useState('');
   // an entry carries its purchase price: products change price from one delivery to the next
   const [cost, setCost] = useState<number | ''>('');
-  const move = useAction('catalog.move', { success: t('produits.stock.updated'), onDone: onClose });
+  const once = useOnce();
+  const move = useAction('catalog.move', { success: t('produits.stock.updated'), onDone: () => { once.done(); onClose(); } });
   const submit = () => {
     if (qty === '' || qty < (kind === 'count' ? 0 : 1)) return toast(t('produits.stock.invalidQty'), 'bad');
     if (kind === 'count' && qty === row.qty) return onClose();
     if (kind === 'entry' && (cost === '' || !Number.isInteger(cost) || cost < 0)) return toast(t('produits.stock.entryCostNeeded'), 'bad');
-    move.mutate({ variantId: row.variantId, warehouseId: row.warehouseId, kind, qty, note: note.trim() || null, ...(kind === 'entry' ? { unitCost: Number(cost) } : {}) });
+    move.mutate(once.stamp({ variantId: row.variantId, warehouseId: row.warehouseId, kind, qty, note: note.trim() || null, ...(kind === 'entry' ? { unitCost: Number(cost) } : {}) }));
   };
   const after = qty === '' ? null : kind === 'entry' ? row.qty + qty : kind === 'loss' ? row.qty - qty : qty;
   return (
@@ -154,10 +156,11 @@ export function TransferDialog({ row, warehouses, onClose }: { row: StockRowT; w
   const [to, setTo] = useState(String(others[0]?.id ?? ''));
   const [qty, setQty] = useState<number | ''>('');
   const [note, setNote] = useState('');
-  const tr = useAction('catalog.transfer', { success: t('produits.stock.transferDone'), onDone: onClose });
+  const once = useOnce();
+  const tr = useAction('catalog.transfer', { success: t('produits.stock.transferDone'), onDone: () => { once.done(); onClose(); } });
   const submit = () => {
     if (qty === '' || qty < 1) return toast(t('produits.stock.invalidQty'), 'bad');
-    tr.mutate({ variantId: row.variantId, from: row.warehouseId, to: Number(to), qty, note: note.trim() || null });
+    tr.mutate(once.stamp({ variantId: row.variantId, from: row.warehouseId, to: Number(to), qty, note: note.trim() || null }));
   };
   return (
     <Modal

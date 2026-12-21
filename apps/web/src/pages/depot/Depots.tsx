@@ -14,6 +14,7 @@ import { toast } from '../../ui/toast';
 import { ConfirmButton } from '../admin/bits';
 import { DepotForm, Wh } from '../admin/DepotForm';
 import { bidi, nameOf, PickItem, ProductPicker, Stepper, Toolbar, useDepots } from './stockui';
+import { useOnce } from '../../lib/once';
 
 export function Depots() {
   const { t } = useTranslation();
@@ -193,8 +194,9 @@ function TransferForm({ from: start, onClose }: { from: number; onClose: () => v
   const [lines, setLines] = useState<TLine[]>([]);
   const [note, setNote] = useState('');
   const st = useRpc('catalog.stock', { warehouseId: from });
+  const once = useOnce();
   const items: PickItem[] = useMemo(() => (st.data ?? []).filter((r) => r.qty > 0).map((r) => ({ variantId: r.variantId, label: nameOf(r), sku: r.sku, cost: r.cost, stock: r.qty, note: t('produits.depots.have', { n: r.qty }) })), [st.data, t]);
-  const go = useAction('catalog.transferMany', { success: (r) => t('produits.depots.done', { count: r.pieces, from: bidi(depots.find((d) => d.id === from)?.name), to: bidi(depots.find((d) => d.id === to)?.name) }), onDone: onClose });
+  const go = useAction('catalog.transferMany', { success: (r) => t('produits.depots.done', { count: r.pieces, from: bidi(depots.find((d) => d.id === from)?.name), to: bidi(depots.find((d) => d.id === to)?.name) }), onDone: () => { once.done(); onClose(); } });
   const pieces = lines.reduce((s, l) => s + (l.qty === '' ? 0 : l.qty), 0);
   const changeFrom = (id: number) => {
     setFrom(id);
@@ -205,7 +207,7 @@ function TransferForm({ from: start, onClose }: { from: number; onClose: () => v
     if (!lines.length) return toast(t('produits.depots.noLines'), 'bad');
     const bad = lines.find((l) => l.qty === '' || l.qty < 1 || l.qty > l.have);
     if (bad) return toast(t('produits.depots.badLine', { name: bad.label, n: bad.have }), 'bad');
-    go.mutate({ from, to, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty as number })), note: note.trim() });
+    go.mutate(once.stamp({ from, to, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty as number })), note: note.trim() }));
   };
   return (
     <Modal

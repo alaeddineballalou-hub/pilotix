@@ -11,6 +11,7 @@ import { Field, Icon } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
 import { bidi, MoneyInput, PickItem, ProductPicker, Stepper, useDepots } from './stockui';
+import { useOnce } from '../../lib/once';
 
 export type PurchasePrefill = { supplierId?: number | null; warehouseId?: number; lines?: { variantId: number; qty: number; unitCost?: number }[]; /** a purchase sent back by the manager, corrected */ resendOf?: number; note?: string };
 type Line = { variantId: number; label: string; sku: string; qty: number | ''; unitCost: number | ''; lot?: string; expiresOn?: string };
@@ -47,9 +48,13 @@ export function PurchaseForm({ prefill, onClose }: { prefill?: PurchasePrefill; 
   const [costs, setCosts] = useState<{ label: string; amount: number | '' }[]>([]);
   const [spread, setSpread] = useState<'value' | 'qty' | 'weight' | null>(null);
   // without « Achats sans validation » (an Acheteur), the purchase waits for a manager's « OK, j'accepte »
+  const once = useOnce();
   const create = useAction('purchases.create', {
     success: (r) => (r.approval === 'pending' ? t('produits.approve.sent', { ref: bidi(r.ref) }) : t('produits.buy.saved', { ref: bidi(r.ref), pieces: r.pieces, depot: bidi(r.warehouseName) })),
-    onDone: onClose,
+    onDone: () => {
+      once.done();
+      onClose();
+    },
   });
 
   // the lines start from the prefill once the product names are known
@@ -97,7 +102,7 @@ export function PurchaseForm({ prefill, onClose }: { prefill?: PurchasePrefill; 
       setBusy(false);
       setSupplier(String(supplierId));
     }
-    create.mutate({ ...(prefill?.resendOf ? { resendOf: prefill.resendOf } : {}), supplierId, warehouseId: depot, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty as number, unitCost: l.unitCost as number, ...(lotted.has(l.variantId) ? { lot: (l.lot ?? '').trim() || undefined, expiresOn: l.expiresOn } : {}) })), paid: paidV, updateCost, note: note.trim(), extras: costs.filter((c) => c.amount !== '' && c.amount > 0).map((c) => ({ label: c.label.trim(), amount: c.amount as number })), spread: costTotal > 0 ? spread ?? undefined : undefined });
+    create.mutate(once.stamp({ ...(prefill?.resendOf ? { resendOf: prefill.resendOf } : {}), supplierId, warehouseId: depot, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty as number, unitCost: l.unitCost as number, ...(lotted.has(l.variantId) ? { lot: (l.lot ?? '').trim() || undefined, expiresOn: l.expiresOn } : {}) })), paid: paidV, updateCost, note: note.trim(), extras: costs.filter((c) => c.amount !== '' && c.amount > 0).map((c) => ({ label: c.label.trim(), amount: c.amount as number })), spread: costTotal > 0 ? spread ?? undefined : undefined }));
   };
 
   return (

@@ -207,6 +207,8 @@ export const NOT_REFS: readonly string[] = [
   'landing_tests.product_id',
   'landing_tests.variant_id',
   'password_resets.profile_id',
+  // S-12e: who sent a stock form's one-use key (once.ts), only to refuse it to someone else; not a use of the account
+  'action_once.user_id',
   // the bell's lines go with the account (what it was told, not what it did)
   'inbox.profile_id',
   // the person's phone check for call recording (modules/callrec.ts): his phone's state, not something he did

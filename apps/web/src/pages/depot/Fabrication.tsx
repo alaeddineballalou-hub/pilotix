@@ -9,6 +9,7 @@ import { ErrorBox, Field, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
 import { DepotSelect, PickItem, ProductPicker, Stepper, Toolbar, useDepots } from './stockui';
+import { useOnce } from '../../lib/once';
 
 type Part = { variantId: number; label: string; sku: string; qty: number | '' };
 
@@ -198,7 +199,8 @@ function MakeForm({ recipe, warehouseId, onClose }: { recipe: Recipe; warehouseI
   const [wid, setWid] = useState(warehouseId);
   const [qty, setQty] = useState<number | ''>(1);
   const [note, setNote] = useState('');
-  const go = useAction('making.make', { success: (r) => t('produits.mk.done', { ref: r.ref, n: r.qty, name: r.label }), onDone: onClose });
+  const once = useOnce();
+  const go = useAction('making.make', { success: (r) => t('produits.mk.done', { ref: r.ref, n: r.qty, name: r.label }), onDone: () => { once.done(); onClose(); } });
   const q = qty === '' ? 0 : qty;
   return (
     <Modal
@@ -209,7 +211,7 @@ function MakeForm({ recipe, warehouseId, onClose }: { recipe: Recipe; warehouseI
           <button className="btn" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button className="btn primary" disabled={go.isPending || q < 1} onClick={() => go.mutate({ variantId: vid, warehouseId: wid, qty: q, note: note.trim() })}>
+          <button className="btn primary" disabled={go.isPending || q < 1} onClick={() => go.mutate(once.stamp({ variantId: vid, warehouseId: wid, qty: q, note: note.trim() }))}>
             <Icon name="check" />
             {t('produits.mk.makeN', { count: q })}
           </button>

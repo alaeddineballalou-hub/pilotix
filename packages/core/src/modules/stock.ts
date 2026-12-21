@@ -7,6 +7,7 @@ import { getSetting, setSetting } from '../settings';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
 import { bad, Ctx, forbidden, notFound, proc } from '../rpc';
+import { OnceKey, onceIn } from './once';
 import { logProductChange, moveStock, stockRows, StockLine, transferBatches } from './catalog';
 import { CaisseKey, checkCaisse } from './cash';
 import { can } from './rights';
@@ -147,11 +148,13 @@ export const TransferManyInput = z.object({
   to: id,
   lines: z.array(z.object({ variantId: id, qty })).min(1).max(500),
   note: z.string().trim().max(DEPOT_LIMITS.moveNoteMax).default(''),
+  /** S-12e: the form's one-use key — the same form sent again moves nothing more (once.ts) */
+  once: OnceKey.optional(),
 });
 
 export async function transferMany(ctx: Ctx, i: z.infer<typeof TransferManyInput>) {
   if (i.from === i.to) throw bad('Choisissez un autre dépôt');
-  const r = await ctx.db.tx(async (tx) => {
+  const r = await ctx.db.tx(async (tx) => (await onceIn(tx, i.once, 'catalog.transferMany', me(ctx), async () => {
     const a = await activeDepot(tx, i.from);
     const b = await activeDepot(tx, i.to);
     const ids = i.lines.map((l) => l.variantId);
@@ -168,7 +171,7 @@ export async function transferMany(ctx: Ctx, i: z.infer<typeof TransferManyInput
       await moveStock(tx, { variantId: l.variantId, warehouseId: b.id, delta: l.qty, reason: 'transfer_in', userId: me(ctx), note });
     }
     return { lines: i.lines.length, pieces: i.lines.reduce((s, l) => s + l.qty, 0) };
-  });
+  })).value);
   ctx.emit({ type: 'stock' });
   return r;
 }
@@ -258,6 +261,8 @@ export const PurchaseInput = z.object({
     .max(500),
   /** a purchase sent back by the manager (« Refuser »), corrected and sent again: the same purchase */
   resendOf: id.optional(),
+  /** S-12e: the form's one-use key — the same form sent again makes no second purchase (once.ts) */
+  once: OnceKey.optional(),
   /** paid to the supplier at once (DA) */
   paid: money.default(0),
   /** the caisse that money leaves (default: the owner's main caisse; an employee's own caisse) */
@@ -368,7 +373,7 @@ export async function createPurchase(ctx: Ctx, i: z.infer<typeof PurchaseInput>)
   // Double vérification (7 Dec 2026): without « Achats sans validation », the purchase waits for a manager's OK — its
   // lines are written, nothing comes in (no stock, no money, no new price) until then (receivePurchase)
   const direct = await can(ctx, 'act:stock.direct');
-  const pid = await ctx.db.tx(async (tx) => {
+  const made = await ctx.db.tx(async (tx) => onceIn(tx, i.once, 'purchases.create', me(ctx), async () => {
     const w = await activeDepot(tx, i.warehouseId);
     if (i.supplierId) {
       const s = (await tx.query('SELECT name, active FROM suppliers WHERE id = $1', [i.supplierId]))[0];
@@ -421,8 +426,10 @@ export async function createPurchase(ctx: Ctx, i: z.infer<typeof PurchaseInput>)
       await tx.query('INSERT INTO purchase_lines (purchase_id, variant_id, qty, unit_cost, extra_share, landed_cost) VALUES ($1,$2,$3,$4,$5,$6)', [pid, l.variantId, l.qty, l.unitCost, landed[k].share, extraTotal > 0 ? landed[k].landed : null]);
     if (direct) await receivePurchase(tx, ctx, pid, null);
     return pid;
-  });
-  if (!direct) await askApproval(ctx, 'purchase', pid);
+  }));
+  const pid = made.value;
+  // the same form again: the purchase already made (and already sent to the manager)
+  if (!direct && !made.replay) await askApproval(ctx, 'purchase', pid);
   ctx.emit({ type: 'stock' });
   return getPurchase(ctx.db, pid);
 }
@@ -684,9 +691,9 @@ export async function makingList(ctx: Ctx, warehouseId?: number) {
   return { warehouseId: wid, recipes, last };
 }
 
-export async function makeProduct(ctx: Ctx, i: { variantId: number; warehouseId: number; qty: number; note: string }) {
+export async function makeProduct(ctx: Ctx, i: { variantId: number; warehouseId: number; qty: number; note: string; once?: string }) {
   if (!(await getSetting(ctx.db, 'stockMaking')).on) throw bad('La fabrication est désactivée (Management › Stock)');
-  const out = await ctx.db.tx(async (tx) => {
+  const out = await ctx.db.tx(async (tx) => (await onceIn(tx, i.once, 'making.make', me(ctx), async () => {
     const w = await activeDepot(tx, i.warehouseId);
     const v = (await tx.query('SELECT v.id, v.product_id, v.title, p.name FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = $1 AND v.active AND p.active AND NOT p.is_service', [i.variantId]))[0];
     if (!v) throw notFound('Produit introuvable');
@@ -710,7 +717,7 @@ export async function makeProduct(ctx: Ctx, i: { variantId: number; warehouseId:
       id2, ref, i.variantId, w.id, i.qty, unitCost, JSON.stringify(parts.map((x) => ({ variantId: x.variantId, qty: x.qty * i.qty, cost: x.cost }))), i.note, me(ctx),
     ]);
     return { ref, qty: i.qty, unitCost, label: label(v.name, v.title), warehouseName: w.name as string };
-  });
+  })).value);
   ctx.emit({ type: 'stock' });
   return out;
 }
@@ -824,7 +831,7 @@ export const stockProcs = {
     return { ok: true };
   }),
   /** « Fabriquer »: the parts leave the depot, the finished pieces come in at the cost of their parts. */
-  'making.make': proc(['depot'], z.object({ variantId: id, warehouseId: id, qty: z.number().int().min(1).max(100000), note: z.string().trim().max(DEPOT_LIMITS.moveNoteMax).default('') }), (ctx, i) => makeProduct(ctx, i)),
+  'making.make': proc(['depot'], z.object({ variantId: id, warehouseId: id, qty: z.number().int().min(1).max(100000), note: z.string().trim().max(DEPOT_LIMITS.moveNoteMax).default(''), once: OnceKey.optional() }), (ctx, i) => makeProduct(ctx, i)),
 
   /** "Dépôts & transferts": the depots with their stock, and the transfers between them. */
   'catalog.depots': proc(['depot'], z.object({}), async (ctx) => {

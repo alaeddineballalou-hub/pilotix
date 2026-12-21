@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { Db, iso, num, numOrNull, Where } from '../db';
 import { productPhotoOk } from '../picturebytes';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
+import { OnceKey, onceIn } from './once';
 import { getSetting } from '../settings';
 import { cancelParcel, sendOrders } from './delivery';
 import { addEvent, assignCompanies, getOrder, setFollow } from './orders';
@@ -473,6 +474,8 @@ export const MoveInput = z.object({
   note: z.string().trim().max(DEPOT_LIMITS.moveNoteMax).nullable().optional(),
   /** entry only: the purchase price of these pieces; when it differs, it becomes the product's purchase price */
   unitCost: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  /** S-12e: the form's one-use key — the same form sent again moves nothing more (once.ts) */
+  once: OnceKey.optional(),
 });
 
 export async function stockMove(ctx: Ctx, i: z.infer<typeof MoveInput>) {
@@ -481,7 +484,7 @@ export async function stockMove(ctx: Ctx, i: z.infer<typeof MoveInput>) {
     if (i.unitCost == null) throw bad('Prix d’achat obligatoire pour chaque entrée de stock');
   }
   if (i.kind !== 'count' && i.qty < 1) throw bad('Quantité invalide');
-  const r = await ctx.db.tx(async (tx) => {
+  const r = await ctx.db.tx(async (tx) => (await onceIn(tx, i.once, 'catalog.move', ctx.session.profile.id, async () => {
     await ensureVariantAndDepot(tx, i.variantId, i.warehouseId);
     // Lock even when this variant has no stock row yet. This serializes concurrent
     // counts/losses/entries and prevents two losses from both reading the same balance.
@@ -519,16 +522,16 @@ export async function stockMove(ctx: Ctx, i: z.infer<typeof MoveInput>) {
     }
     await moveStock(tx, { variantId: i.variantId, warehouseId: i.warehouseId, delta, reason: i.kind, userId: ctx.session.profile.id, note, unitCost: i.kind === 'entry' ? i.unitCost : null });
     return { qty: cur + delta, delta };
-  });
+  })).value);
   ctx.emit({ type: 'stock' });
   return r;
 }
 
-export const TransferInput = z.object({ variantId: id, from: id, to: id, qty: z.number().int().min(1).max(DEPOT_LIMITS.qtyMax), note: z.string().trim().max(DEPOT_LIMITS.moveNoteMax).nullable().optional() });
+export const TransferInput = z.object({ variantId: id, from: id, to: id, qty: z.number().int().min(1).max(DEPOT_LIMITS.qtyMax), note: z.string().trim().max(DEPOT_LIMITS.moveNoteMax).nullable().optional(), once: OnceKey.optional() });
 
 export async function stockTransfer(ctx: Ctx, i: z.infer<typeof TransferInput>) {
   if (i.from === i.to) throw bad('Choisissez un autre dépôt');
-  const r = await ctx.db.tx(async (tx) => {
+  const r = await ctx.db.tx(async (tx) => (await onceIn(tx, i.once, 'catalog.transfer', ctx.session.profile.id, async () => {
     await ensureVariantAndDepot(tx, i.variantId, i.from);
     await ensureVariantAndDepot(tx, i.variantId, i.to);
     // locked like any stock change: two transfers at the same moment never both take the same pieces
@@ -540,7 +543,7 @@ export async function stockTransfer(ctx: Ctx, i: z.infer<typeof TransferInput>) 
     await moveStock(tx, { variantId: i.variantId, warehouseId: i.from, delta: -i.qty, reason: 'transfer_out', userId: me, note: i.note, lotsMoved: true });
     await moveStock(tx, { variantId: i.variantId, warehouseId: i.to, delta: i.qty, reason: 'transfer_in', userId: me, note: i.note });
     return { from: have - i.qty, to: await currentQty(tx, i.variantId, i.to) };
-  });
+  })).value);
   ctx.emit({ type: 'stock' });
   return r;
 }
