@@ -660,7 +660,8 @@ export function Signup({ referral, kind: chosen }: { referral?: string; kind?: '
               </option>
             ))}
           </select>
-          <span className="hint">{t(`agency.acct.${kind}.d`)}</span>
+          {/* « Je vends mes produits… »: not under a seller of a service (its own road is said just below) */}
+          {(partner || business === 'produits') && <span className="hint">{t(`agency.acct.${kind}.d`)}</span>}
         </label>
         {!partner && <BusinessField value={business} onChange={pickBusiness} />}
         <SocialButtons mode="signup" kind={kind} onError={setError} />

@@ -1,4 +1,4 @@
-import { CALLERS, cmOnly, CONF_DONE_BAD, CONF_TODO, Language, LANGUAGES, LOOKUP_DIGITS, lookupDigits, lookupReady, normalizePhone, CONF_CONFIRMED, FOLLOW_TO_PREPARE } from '@pilotix/shared';
+import { CALLERS, cmOnly, CONF_DONE_BAD, CONF_TODO, Language, LANGUAGES, LOOKUP_DIGITS, lookupDigits, lookupReady, normalizePhone, CONF_CONFIRMED, FOLLOW_TO_PREPARE, sellsService } from '@pilotix/shared';
 import { useSwipeMenu } from './swipeMenu';
 import { lazy, ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -150,6 +150,8 @@ function WorkspaceShell({ page, sub, children, nav = NAV, space = 'store' }: She
   // a partner's space (agency, marketer): no store-wide search nor « new order »; the seller picker instead
   const partner = space !== 'store';
   const has = (...r: Parameters<typeof hasRole>) => !partner && hasRole(...r);
+  // a store selling a service (shared business.ts): its Leads, no orders — no orders' search, no « Nouvelle commande »
+  const services = sellsService(session?.shop?.business);
   const seller = useSeller();
   const [navOpen, setNavOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
@@ -403,7 +405,7 @@ function WorkspaceShell({ page, sub, children, nav = NAV, space = 'store' }: She
           {/* the backup door: a chip while Pilotix is opened through it (lib/door) */}
           <DoorChip />
           {partner && SELLER_PAGES[space].has(page) && <SellerSwitch />}
-          {has('confirmation', 'suivi', 'depot') && <GlobalSearch />}
+          {has('confirmation', 'suivi', 'depot') && !services && <GlobalSearch />}
           {/* the Community manager: « + Nouvelle commande » for a call (a chat's order: « Créer la commande » in the chat) */}
           {has('confirmation', 'suivi', 'depot', 'cm') && (
             // Confirmation's own « + Nouvelle commande » is on its list (no « Commande suivante » anywhere: the owner,
@@ -415,6 +417,7 @@ function WorkspaceShell({ page, sub, children, nav = NAV, space = 'store' }: She
                 </button>
               )
             ) : (
+              !services &&
               rightOn('act:orders.create') && (
                 <button type="button" className="btn primary pxs-new" title={t('orders.new')} onClick={() => openOrderForm()}>
                   +<span className="pxs-t"> {t('orders.new')}</span>
