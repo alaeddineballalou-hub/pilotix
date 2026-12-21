@@ -150,7 +150,9 @@ const DEFAULT_FEES = (w: number) => {
 };
 
 async function feesOf(db: Db, companyId: number) {
-  const rows = await db.query('SELECT wilaya_id, home, desk, return_fee FROM delivery_fees WHERE company_id = $1', [companyId]);
+  // a new wilaya (2026) without a row of its own shows its old wilaya's price: the one orders use (P2-05; saving writes
+  // it the same way, `fillNewWilayas`)
+  const rows = withNewWilayas(await db.query('SELECT wilaya_id, home, desk, return_fee FROM delivery_fees WHERE company_id = $1', [companyId]));
   const by = new Map(rows.map((r: any) => [num(r.wilaya_id), r]));
   // a home or stop desk price of 0 is « not that way there » (Confirmation reads it so): « — » in « Tarifs », never « 0 DA »
   const way = (v: unknown) => (num(v) > 0 ? num(v) : null);

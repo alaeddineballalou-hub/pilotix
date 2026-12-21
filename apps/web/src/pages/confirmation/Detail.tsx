@@ -1,6 +1,6 @@
 // The open row of the queue (".qdetail"): notes, products (variant / qty / price), add a product,
 // delivery price and total, packs and linked products, save bar. Saved with orders.update (version check).
-import { CANCEL_REASONS, whyOk, communeLabel, communeListOf, communeSearchText, CONF_TODO, findCommune, isAbandonedCheckout, normalizePhone, FOLLOW_LOCKED, Order, ORDER_LIMITS, origOf, upsellOf, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
+import { CANCEL_REASONS, whyOk, orderDiscount, communeLabel, communeListOf, communeSearchText, CONF_TODO, findCommune, isAbandonedCheckout, normalizePhone, FOLLOW_LOCKED, Order, ORDER_LIMITS, origOf, upsellOf, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { rpc } from '../../lib/backend';
 import { defaultNext, useBarSlot } from './shared';
@@ -775,7 +775,7 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
           )}
           <div className="qd5-total">
             <dt>{t('confirmation.d.total')}</dt>
-            <dd className="ltr">{da(Math.max(0, sub - promoN) + fee - disc)}</dd>
+            <dd className="ltr">{da(sub - orderDiscount(sub, disc, promoN || null) + fee)}</dd>
           </div>
         </dl>
         {chkNote && (

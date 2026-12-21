@@ -198,3 +198,16 @@ test('the day ZR has 68: its own communes there, and those it still keeps in 28'
   // an old wilaya only gets its own
   assert.deepEqual((await zr.communes!(zrCo(902), 28, false)).map((x) => x.id), ['c2']);
 });
+
+test('« Tarifs » shows a new wilaya without its own price at its old wilaya’s price, the one orders use (P2-05)', async () => {
+  const c = Number((await db.query(`SELECT id FROM delivery_companies WHERE kind = 'manual' OR kind = 'own' ORDER BY id LIMIT 1`))[0]?.id ?? (await db.query(`SELECT id FROM delivery_companies ORDER BY id LIMIT 1`))[0].id);
+  await db.query('DELETE FROM delivery_fees WHERE company_id = $1 AND wilaya_id IN (28, 68)', [c]);
+  await db.query('INSERT INTO delivery_fees (company_id, wilaya_id, home, desk, return_fee) VALUES ($1, 28, 750, 450, 200)', [c]);
+  const rows: any[] = await call('delivery.fees', admin, { companyId: c });
+  const w = (id: number) => rows.find((r) => r.wilayaId === id);
+  assert.deepEqual([w(68).home, w(68).desk, w(68).returnFee], [750, 450, 200], 'Bou Saâda (68) shows M’Sila’s (28) price');
+  // its own price wins once it has one
+  await db.query('INSERT INTO delivery_fees (company_id, wilaya_id, home, desk, return_fee) VALUES ($1, 68, 900, 0, 250)', [c]);
+  const again: any[] = await call('delivery.fees', admin, { companyId: c });
+  assert.deepEqual([again.find((r) => r.wilayaId === 68).home, again.find((r) => r.wilayaId === 68).desk], [900, null]);
+});

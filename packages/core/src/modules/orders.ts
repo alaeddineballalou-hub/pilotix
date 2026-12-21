@@ -1,4 +1,4 @@
-import { CONF_MANAGERS, DELIVERY_TEAM, isLivreurOnly, isShopManager, isShopOwner, ORDER_LIMITS, ORDER_STAFF, ORDER_TEAM, PARCEL_TEAM, type SwapOut } from '@pilotix/shared';
+import { CONF_MANAGERS, orderDiscount, DELIVERY_TEAM, isLivreurOnly, isShopManager, isShopOwner, ORDER_LIMITS, ORDER_STAFF, ORDER_TEAM, PARCEL_TEAM, type SwapOut } from '@pilotix/shared';
 import {
   API_COURIER_KINDS,
   canSetConf,
@@ -920,7 +920,7 @@ export async function createOrder(
       else if (opts.promoSoft) promoNote = `Code ${ck.code} pas appliqué : ${PROMO_REASON[ck.reason]}${ck.reason === 'small' ? ` (au moins ${ck.minOrder} DA de produits)` : ''}`;
       else throw bad(`${PROMO_REASON[ck.reason]}${ck.reason === 'small' ? ` (au moins ${ck.minOrder} DA de produits)` : ''}`);
     }
-    const allDiscount = promo ? Math.min(priced.subtotal, input.discount + promo.discount) : input.discount;
+    const allDiscount = orderDiscount(priced.subtotal, input.discount, promo ? promo.discount : null);
     const fee = input.deliveryFee ?? (input.wilayaId ? await deliveryFeeFor(tx, input.wilayaId, input.isStopdesk, priced.grids, priced.weight) : 0);
     const total = priced.subtotal - allDiscount + fee;
     // what the customer orders is kept: the upsell is counted against it (lines marked upsell while typing a call are sold in addition)
@@ -1149,7 +1149,7 @@ async function priceChange(db: Db, cur: any, input: z.infer<typeof UpdateInput>,
   const other = input.discount ?? Math.max(0, num(cur.discount) - num(cur.promo_discount));
   if (other > maxDiscount) throw bad(`Remise trop élevée (maximum ${maxDiscount} DA)`);
   if (!isAdmin && priceCut + other > maxDiscount) throw bad(`Prix trop bas : la baisse de prix et la remise dépassent la remise maximale (${maxDiscount} DA)`);
-  const discount = promo ? Math.min(subtotal, other + promo.discount) : other;
+  const discount = orderDiscount(subtotal, other, promo ? promo.discount : null);
   return { old, lines, subtotal, discount, promo, dropCode: curCode && curCode !== (promo?.code ?? null) ? curCode : null };
 }
 

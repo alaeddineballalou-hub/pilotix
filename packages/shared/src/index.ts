@@ -157,6 +157,13 @@ export const WHY_MIN_WORDS = 3;
 export const whyWords = (s: string | null | undefined): number => String(s ?? '').trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 export const whyOk = (s: string | null | undefined): boolean => whyWords(s) >= WHY_MIN_WORDS;
 
+/**
+ * An order's whole discount (ledger P2-06): the other remise, plus a promo code's when there is one, the two together
+ * never above the products' total. The server saves it (orders.ts: create and update) and the order's page shows the
+ * same total, `subtotal − orderDiscount(…) + delivery fee`.
+ */
+export const orderDiscount = (subtotal: number, other: number, promo: number | null): number => (promo ? Math.min(subtotal, other + promo) : other);
+
 export const FOLLOW_STATUSES = [
   'to_prepare', 'prepared', 'shipped', 'out_for_delivery', 'failed', 'alert', 'in_exchange',
   'delivered', 'returning', 'returned', 'exchanged', 'lost', 'cancelled',
