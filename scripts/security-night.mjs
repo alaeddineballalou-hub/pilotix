@@ -217,7 +217,9 @@ export async function nightChecks(opts, only = Object.keys(EXAM_NIGHT_CHECKS)) {
       const forged = await get(`${base}/api/rpc/orders.list`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' });
       if (forged.status !== 401) out.push(`a shop action with the login in a cookie only answered ${forged.status}, 401 expected`);
       const real = await get(`${base}/api/rpc/orders.list`, { method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: '{}' });
-      if (real.status !== 200) out.push(`the same login in the Authorization header answered ${real.status} (the check would prove nothing)`);
+      // a success is any 2xx: Pilotix's actions answer 201, NestJS's own answer to a POST (the exam was red every night
+      // from 14 Dec 2026 because it wanted 200 only)
+      if (real.status < 200 || real.status > 299) out.push(`the same login in the Authorization header answered ${real.status}, a success (2xx) expected (the check would prove nothing)`);
       return out;
     },
     async 'admin-doors'() {

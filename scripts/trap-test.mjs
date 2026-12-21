@@ -234,7 +234,11 @@ else {
       await sleep(250);
       rows = await pool.query(`SELECT details FROM platform.audit WHERE action = 'trap.hit' AND at >= $1 ORDER BY id`, [since]).then((x) => x.rows);
     }
-    check(rows.length === 2 && rows[0].details.copy === 'extension' && rows[0].details.how === 'key' && rows[0].details.browser === 'trap-test' && rows[1].details.copy === 'web' && rows[1].details.how === 'address', 'the control room’s journal has both, with the copy and the browser', rows);
+    // each line is found by its copy, not by its place: the server writes them without waiting (trap.ts › journalWriter),
+    // so the second call's line can reach the journal first (the job was red at random because of it)
+    const ext = rows.find((x) => x.details.copy === 'extension');
+    const web = rows.find((x) => x.details.copy === 'web');
+    check(rows.length === 2 && ext?.details.how === 'key' && ext?.details.browser === 'trap-test' && web?.details.how === 'address', 'the control room’s journal has both, with the copy and the browser', rows);
     check(rows.every((x) => x.details.ip && !JSON.stringify(x.details).includes('plx_live_')), 'with the address, never the key', rows);
     const after = await doctor();
     check(after && after.level === 'bad' && after.params.count >= 1 && /extension/.test(after.params.copies) && after.list?.some((l) => / · extension · clé$/.test(l.label)), 'the Doctor’s alarm is red at once, with the address and the copy', after);
@@ -243,7 +247,7 @@ else {
     check(dis.status < 300, '« Résolu » on the alarm', dis.status);
     const hidden = await doctor();
     check(!hidden || hidden.level !== 'bad', 'then hidden while nothing new comes', hidden);
-    await pool.query(`INSERT INTO platform.audit (staff_id, staff_name, shop_id, action, details, at) VALUES (NULL, 'Pilotix', NULL, 'trap.hit', $1, now() + interval '1 second')`, [JSON.stringify(rows[0]?.details ?? { copy: "extension", how: "key", ip: "127.0.0.1" })]);
+    await pool.query(`INSERT INTO platform.audit (staff_id, staff_name, shop_id, action, details, at) VALUES (NULL, 'Pilotix', NULL, 'trap.hit', $1, now() + interval '1 second')`, [JSON.stringify(ext?.details ?? { copy: "extension", how: "key", ip: "127.0.0.1" })]);
     const again = await doctor();
     check(again && again.level === 'bad', 'a new line from the same address and copy (10 min later): red again', again);
     await fetch(`${API}/platform/doctor/dismiss`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OWN}` }, body: JSON.stringify({ id: 'trap', kind: 'restore' }) });

@@ -154,7 +154,9 @@ function fakeSite(bad = '') {
       if (url.pathname.startsWith('/api/platform/')) return bad === 'platform' && auth ? send(200, '{}') : send(401, '{"message":"Non connecté"}');
       if (url.pathname.startsWith('/api/rpc/')) {
         if (!auth) return send(401, '{"message":"Non connecté"}');
-        return url.pathname === '/api/rpc/orders.list' ? send(200, '{"rows":[]}') : send(400, '{"message":"Requête invalide"}');
+        // the real server answers a shop action with 201 (NestJS's answer to a POST); 'answers-200' checks 200 is fine too
+        if (url.pathname === '/api/rpc/orders.list') return bad === 'action-refused' ? send(403, '{"message":"Accès refusé"}') : send(bad === 'answers-200' ? 200 : 201, '{"rows":[]}');
+        return send(400, '{"message":"Requête invalide"}');
       }
       if (url.pathname === '/' || url.pathname === '/orders') return send(200, PAGE, 'text/html');
       // the real Caddyfile: an unknown path gets the app page itself (200); a file under /assets that is not there: 404
@@ -178,13 +180,15 @@ async function runAgainst(bad) {
 }
 const fine = await runAgainst('');
 for (const id of LIVE) assert.deepEqual(fine[id], [], `${id} green on a copy that answers well`);
-for (const [bad, id] of [['header', 'headers'], ['hidden', 'hidden-files'], ['hidden-other', 'hidden-files'], ['hidden-redirect', 'hidden-files'], ['cors', 'cors'], ['cookie', 'csrf'], ['platform', 'admin-doors'], ['stack', 'debug-off']]) {
+const fine200 = await runAgainst('answers-200');
+for (const id of LIVE) assert.deepEqual(fine200[id], [], `${id} green on a copy whose actions answer 200 instead of 201`);
+for (const [bad, id] of [['header', 'headers'], ['hidden', 'hidden-files'], ['hidden-other', 'hidden-files'], ['hidden-redirect', 'hidden-files'], ['cors', 'cors'], ['cookie', 'csrf'], ['action-refused', 'csrf'], ['platform', 'admin-doors'], ['stack', 'debug-off']]) {
   const r = await runAgainst(bad);
   assert.ok(r[id].length > 0, `${bad}: ${id} turns red`);
   for (const other of LIVE) if (other !== id) assert.deepEqual(r[other], [], `${bad}: only ${id} turns red, not ${other} (${r[other]})`);
 }
 { const r = await night.nightChecks({ base: 'http://127.0.0.1:9', allowedOrigin: 'http://localhost:5173' }, ['headers']); assert.ok(r.headers[0].startsWith('could not run'), 'a copy that does not answer is red'); }
-ok('the live checks pass on a copy that answers well; a header gone, /.env served, another site allowed, a cookie login, an open platform door, a stack trace each turn only their own check red; no answer is red');
+ok('the live checks pass on a copy that answers well (an action answering 201 or 200); a header gone, /.env served, another site allowed, a cookie login, the real login refused, an open platform door, a stack trace each turn only their own check red; no answer is red');
 
 // ---- scoreboard
 const step = (name, conclusion) => ({ name, conclusion });

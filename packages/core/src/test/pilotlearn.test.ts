@@ -296,8 +296,11 @@ async function mkOrder(db: Db, id: number, o: { conf: string; follow: string | n
        confirmed_at = CASE WHEN $2 = 'confirmed' THEN $8::timestamptz ELSE confirmed_at END WHERE id = $1`,
     [id, o.conf, o.follow, o.name, o.phone, o.address, o.commune, o.at],
   );
-  // the demo order may already carry status changes of its own (dated on the day the demo was made): only this one counts
-  if (o.events?.length) await db.query(`DELETE FROM order_events WHERE order_id = $1 AND kind IN ('conf_status','follow_status')`, [id]);
+  // the demo is built from today's date while this test lives on 29 Oct 2026 (NOW): a borrowed order may already carry
+  // its own cancellation, newer than the one planted here, and the newest note wins (since 20 Dec 2026, order 3 came with
+  // « Frais de livraison trop chers »); its other events (calls, notes…) can also fall after NOW and make a final chat look
+  // changed. The order's history is only what this test plants.
+  await db.query('DELETE FROM order_events WHERE order_id = $1', [id]);
   for (const [kind, to, note] of o.events || [])
     await db.query('INSERT INTO order_events (order_id, at, kind, to_value, note) VALUES ($1, $2::timestamptz, $3, $4, $5)', [id, o.at, kind, to, note]);
 }
