@@ -1940,6 +1940,9 @@ export const payProcs = {
         await notHisOwn(ctx, num(r.profile_id));
         if (i.amount > num(r.amount)) throw bad(`Au plus ${num(r.amount)} DA (le montant demandé)`);
         return withActionLock(ctx.db, `pay:${num(r.profile_id)}`, by, 'Un autre paiement de cette personne est en cours, réessayez', async () => {
+          // S-12f: read again under the lock — a second « Payer » that read the request before the first one was done
+          // would otherwise pay the same acompte twice
+          if ((await ctx.db.query('SELECT status FROM pay_requests WHERE id = $1', [i.requestId]))[0]?.status !== 'pending') throw notFound('Cette demande n’est plus en attente');
           const bal = await balanceOf(ctx, i.caisse);
           if (bal !== null && bal < i.amount) throw bad(`Solde insuffisant : ${bal} DA dans cette caisse`);
           const id = await recordPayment(ctx.db, { personId: num(r.profile_id), kind: 'acompte', amount: i.amount, caisse: i.caisse, by, at: new Date(now).toISOString(), requestId: i.requestId });

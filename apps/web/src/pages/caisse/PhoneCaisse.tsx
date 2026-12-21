@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
 import { dateOnly, dayLabel, da, when } from '../../lib/format';
 import { useFullScreen } from '../../lib/fullScreen';
+import { useOnce } from '../../lib/once';
 import { useAction, useRpc } from '../../lib/query';
 import { payOn } from '../../lib/features';
 import { useSession } from '../../lib/session';
@@ -643,14 +644,17 @@ function MoveSheet({ kind: kind0, from: from0, to: to0, mine, onClose }: { kind:
   const caisses = useRpc('caisse.list', {}).data ?? [];
   const toKey = to !== from && (!caisses.length || caisses.some((x) => x.key === to)) ? to : caisses.find((x) => x.key !== from)?.key ?? to;
   const [note, setNote] = useState('');
-  const add = useAction('caisse.add', { success: kind === 'expense' ? t('caisse.ph.expenseSaved') : t('caisse.ph.incomeSaved'), onDone: onClose });
-  const tr = useAction('caisse.transfer', { success: t('caisse.ph.transferSaved'), onDone: onClose });
+  // S-12f: a form sent again (its answer lost) carries the same one-use key: the money moves once
+  const addOnce = useOnce();
+  const trOnce = useOnce();
+  const add = useAction('caisse.add', { success: kind === 'expense' ? t('caisse.ph.expenseSaved') : t('caisse.ph.incomeSaved'), onDone: () => { addOnce.done(); onClose(); } });
+  const tr = useAction('caisse.transfer', { success: t('caisse.ph.transferSaved'), onDone: () => { trOnce.done(); onClose(); } });
   const v = Math.round(Number(amount.replace(/\s/g, '')) || 0);
   const ok = v > 0 && (kind !== 'expense' || !!cat) && (kind !== 'transfer' || from !== toKey);
   const save = () =>
     kind === 'transfer'
-      ? tr.mutate({ from: from as 'main', to: toKey as 'main', amount: v, note: note.trim() || null })
-      : add.mutate({ caisse: from as 'main', kind, amount: v, category: kind === 'expense' ? (cat as 'other') : null, note: note.trim() || null });
+      ? tr.mutate(trOnce.stamp({ from: from as 'main', to: toKey as 'main', amount: v, note: note.trim() || null }))
+      : add.mutate(addOnce.stamp({ caisse: from as 'main', kind, amount: v, category: kind === 'expense' ? (cat as 'other') : null, note: note.trim() || null }));
   return (
     <Sheet title={t(`caisse.ph.new.${kind}`)} onClose={onClose}>
       <label className="pxk-amount">

@@ -1,4 +1,5 @@
-// S-12e — twice in = one effect for an action that moves stock (ledger S-12). The screen sends a one-use key (`once`)
+// S-12e — twice in = one effect for an action that moves stock (ledger S-12); S-12f: or money (a caisse's expense,
+// entry or transfer). The screen sends a one-use key (`once`)
 // with the form; when the first answer was lost (a cut, Cloudflare's 524) and the same form is sent again, the key is
 // already written: the first answer comes back and nothing moves a second time. The key is written in the action's own
 // transaction (table action_once, step 170), so an action that fails leaves no key and can simply be sent again.

@@ -8,6 +8,7 @@ import { bad, Ctx, forbidden, notFound, proc, withActionLock } from '../rpc';
 import { getSetting, setSetting } from '../settings';
 import { caisseLabelOf, cashProcs, CaisseKey, checkCaisse, livreursCash } from './cash';
 import { payModes } from './courierpay';
+import { OnceKey, onceIn } from './once';
 
 const STAFF = PAID_STAFF;
 export const EXPENSE_CATS = ['fuel', 'packing', 'salary', 'rent', 'ads', 'repair', 'supplier', 'other'] as const;
@@ -201,40 +202,50 @@ export const caissesProcs = {
   /** An expense (− money) or a manual entry (+ money) in a caisse. */
   'caisse.add': proc(
     [...STAFF, 'vendeur'],
-    z.object({ caisse: CaisseKey, kind: z.enum(['expense', 'income']), amount: Amount, category: z.enum(EXPENSE_CATS).nullable().optional(), note: z.string().trim().max(CAISSE_LIMITS.moveNoteMax).nullable().optional() }),
+    z.object({ caisse: CaisseKey, kind: z.enum(['expense', 'income']), amount: Amount, category: z.enum(EXPENSE_CATS).nullable().optional(), note: z.string().trim().max(CAISSE_LIMITS.moveNoteMax).nullable().optional(), once: OnceKey.optional() }),
     async (ctx, i) => {
       canUse(ctx, i.caisse);
       await checkCaisse(ctx.db, i.caisse);
       if (i.kind === 'expense' && !i.category) throw bad('Choisissez la catégorie de la dépense');
-      const r = await ctx.db.query('INSERT INTO cash_moves (caisse, amount, kind, category, note, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [
-        i.caisse,
-        i.kind === 'expense' ? -i.amount : i.amount,
-        i.kind,
-        i.kind === 'expense' ? i.category : null,
-        i.note || null,
-        ctx.session.profile.id,
-      ]);
-      return { id: num(r[0].id) };
+      // S-12f: the same form sent again (its answer lost) carries the same key: the first answer, no second move
+      const r = await ctx.db.tx((tx) =>
+        onceIn(tx, i.once, 'caisse.add', ctx.session.profile.id, async () => {
+          const m = await tx.query('INSERT INTO cash_moves (caisse, amount, kind, category, note, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [
+            i.caisse,
+            i.kind === 'expense' ? -i.amount : i.amount,
+            i.kind,
+            i.kind === 'expense' ? i.category : null,
+            i.note || null,
+            ctx.session.profile.id,
+          ]);
+          return { id: num(m[0].id) };
+        }),
+      );
+      return r.value;
     },
   ),
 
   /** Money moved from one caisse to another (an employee hands his cash to the main caisse, cash to the bank…). */
-  'caisse.transfer': proc([...STAFF, 'vendeur'], z.object({ from: CaisseKey, to: CaisseKey, amount: Amount, note: z.string().trim().max(CAISSE_LIMITS.moveNoteMax).nullable().optional() }), async (ctx, i) => {
+  'caisse.transfer': proc([...STAFF, 'vendeur'], z.object({ from: CaisseKey, to: CaisseKey, amount: Amount, note: z.string().trim().max(CAISSE_LIMITS.moveNoteMax).nullable().optional(), once: OnceKey.optional() }), async (ctx, i) => {
     if (i.from === i.to) throw bad('Choisissez deux caisses différentes');
     if (isStaffOnly(ctx) && (i.from !== mine(ctx) || i.to !== 'main')) throw forbidden('Vous pouvez seulement verser votre caisse à la caisse principale');
     await checkCaisse(ctx.db, i.from);
     await checkCaisse(ctx.db, i.to);
     // one transfer at a time out of a caisse: two at once would both see the same balance and empty it twice
+    // S-12f: the same form sent again (its answer lost) carries the same key: the first answer, nothing moved twice
     return withActionLock(ctx.db, `caisse:${i.from}`, ctx.session.profile.id, 'Un autre mouvement de cette caisse est en cours, réessayez', async () => {
-      const bal = (await balances(ctx)).get(i.from) ?? 0;
-      if (bal < i.amount) throw bad(`Solde insuffisant : ${bal} DA dans cette caisse`);
-      await ctx.db.tx(async (tx) => {
-        const a = await tx.query(`INSERT INTO cash_moves (caisse, amount, kind, note, created_by) VALUES ($1,$2,'transfer',$3,$4) RETURNING id`, [i.from, -i.amount, i.note || null, ctx.session.profile.id]);
-        const pair = num(a[0].id);
-        await tx.query('UPDATE cash_moves SET pair_id = $1 WHERE id = $1', [pair]);
-        await tx.query(`INSERT INTO cash_moves (caisse, amount, kind, note, pair_id, created_by) VALUES ($1,$2,'transfer',$3,$4,$5)`, [i.to, i.amount, i.note || null, pair, ctx.session.profile.id]);
-      });
-      return { ok: true };
+      const r = await ctx.db.tx((tx) =>
+        onceIn(tx, i.once, 'caisse.transfer', ctx.session.profile.id, async () => {
+          const bal = (await balances({ ...ctx, db: tx })).get(i.from) ?? 0;
+          if (bal < i.amount) throw bad(`Solde insuffisant : ${bal} DA dans cette caisse`);
+          const a = await tx.query(`INSERT INTO cash_moves (caisse, amount, kind, note, created_by) VALUES ($1,$2,'transfer',$3,$4) RETURNING id`, [i.from, -i.amount, i.note || null, ctx.session.profile.id]);
+          const pair = num(a[0].id);
+          await tx.query('UPDATE cash_moves SET pair_id = $1 WHERE id = $1', [pair]);
+          await tx.query(`INSERT INTO cash_moves (caisse, amount, kind, note, pair_id, created_by) VALUES ($1,$2,'transfer',$3,$4,$5)`, [i.to, i.amount, i.note || null, pair, ctx.session.profile.id]);
+          return { ok: true };
+        }),
+      );
+      return r.value;
     });
   }),
 
