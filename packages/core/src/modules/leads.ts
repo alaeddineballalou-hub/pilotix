@@ -5,7 +5,7 @@
 // confirm it. What Pilotix cannot do alone waits on the page: a wilaya written another way (« Bordj »: which one?), a
 // number too short, a form without its product yet, a customer who already ordered these last days (a duplicate). A
 // safety net reads the forms' last leads every few minutes (a webhook Meta did not send).
-import { ADS_LIMITS, COMMUNE_LIST, normalizePhone, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
+import { ADS_LIMITS, businessOf, COMMUNE_LIST, normalizePhone, sellsService, WILAYAS, WILAYAS_AR } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, makeSession, notFound, proc } from '../rpc';
@@ -14,6 +14,7 @@ import { officialCommune } from './coverage';
 import { createOrder, noOrderAccess } from './orders';
 import { profileById } from './users';
 import { linkedPage } from './social';
+import { leadFromMeta } from './pipeline';
 
 export const LEAD_STATUSES = ['created', 'fix', 'waiting', 'dup', 'error', 'test', 'ignored', 'busy'] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
@@ -379,6 +380,16 @@ export async function processLead(ctx: Ctx, leadId: number, o: { force?: boolean
   try {
     if (lead.is_test) return await done('test');
     if (!(Array.isArray(lead.answers) && lead.answers.length)) return await done('error', { error: lead.error || 'Facebook n’a pas donné les réponses de ce lead.' });
+    // a boutique that sells a service (a training centre, a school…): the lead goes to Leads › À filtrer, scored by its
+    // answers, never an order (no wilaya, no product needed); its number already in a lead: kept as a duplicate
+    if (sellsService(businessOf(ctx.shop?.business))) {
+      const form = (await db.query(`SELECT * FROM lead_forms WHERE form_id = $1`, [lead.form_id]))[0];
+      if (form && !form.active && !o.force) return await done('waiting', { problem: 'off' });
+      const r = await leadFromMeta(ctx, lead, form);
+      if (r.status === 'fix') return await done('fix', { problem: r.problem });
+      await db.query('UPDATE leads SET svc_lead_id = $2 WHERE id = $1', [leadId, r.svcLeadId]);
+      return await done(r.status);
+    }
     const phone = normalizePhone(String(lead.phone ?? ''));
     if (!phone) return await done('fix', { problem: 'phone' });
     if (!lead.wilaya_id) return await done('fix', { problem: 'wilaya' });
@@ -539,6 +550,8 @@ function toLead(r: any) {
     isTest: !!r.is_test,
     answers: (Array.isArray(r.answers) ? r.answers : []) as LeadAnswer[],
     handledAt: isoOrNull(r.handled_at),
+    /** a service seller's: the lead it became in Leads (or the one already open for its number) */
+    svcLeadId: numOrNull(r.svc_lead_id),
   };
 }
 

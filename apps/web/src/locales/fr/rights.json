@@ -176,6 +176,11 @@
     "rdv": {
       "handle": "Appeler et confirmer les réservations",
       "sessions": "Ajouter et changer les sessions"
+    },
+    "pipeline": {
+      "filter": "Filtrer les leads",
+      "add": "Ajouter un lead à la main",
+      "close": "Fixer les RDV des leads qualifiés"
     }
   },
   "actHelp": {
@@ -280,6 +285,11 @@
     "rdv": {
       "handle": "Confirmer, annuler, rappeler, noter qui est venu",
       "sessions": "Les dates, les places et les prix"
+    },
+    "pipeline": {
+      "filter": "Les réponses, « Qualifié », « Non qualifié »",
+      "add": "Un lead pris au téléphone ou sur place",
+      "close": "Appeler, fixer le RDV, « Perdu »"
     }
   },
   "changeOn": "{{who}} : {{what}} ajouté",

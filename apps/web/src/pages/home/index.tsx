@@ -4,6 +4,7 @@
 //   other teams, the shop over the period, who is online;
 // - agent: their own Co-Pilot, what is waiting now, their own numbers next to their team's (their priority and how to improve it), the shop.
 import { lazy, Suspense } from 'react';
+import { sellsService } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { da, dayRange, n, pct } from '../../lib/format';
 import { featureIsOn, pageIsOn } from '../../lib/features';
@@ -29,11 +30,20 @@ import { Welcome } from './Welcome';
 
 type R = { from: string; to: string };
 
+/** A seller of a service (shared business.ts): its leads' road, not the products' Accueil (stock, delivery). */
+const ServicesHome = lazy(() => import('../pipeline/ServicesHome').then((m) => ({ default: m.ServicesHome })));
+
 export function Home(_: PageProps) {
   const { t } = useTranslation();
   const { session, has } = useSession();
   const all = useAllMode();
   const s = session!;
+  if (sellsService(s.shop?.business))
+    return (
+      <Suspense fallback={<Loading />}>
+        <ServicesHome />
+      </Suspense>
+    );
   if (!has('confirmation', 'suivi', 'depot')) {
     const livreur = s.roles.includes('livreur');
     // the Community manager: her two pages (each shown when her role and the shop's plan have it)

@@ -30,36 +30,218 @@
       "perdus": "Lost"
     }
   },
+  "src": {
+    "meta": "Meta form",
+    "manual": "Added by hand",
+    "site": "Website"
+  },
+  "ago": "{{d}} ago",
+  "ask": "To ask",
+  "legend": "the question to ask during the call · a lead with every good answer goes to the closer by itself",
+  "triesN_one": "{{count}} call without an answer",
+  "triesN_other": "{{count}} calls without an answer",
+  "callNow": "Call back now",
+  "callAt": "Call back {{when}}",
+  "color": {
+    "green": "Green: to the closer",
+    "orange": "Orange: to call",
+    "red": "Red: out"
+  },
+  "cb": {
+    "title": "Call {{name}} back",
+    "save": "Call back at this time",
+    "in1h": "In 1 h",
+    "in3h": "In 3 h",
+    "tomorrow10": "Tomorrow 10:00",
+    "tomorrow18": "Tomorrow 18:00",
+    "other": "Another day and time"
+  },
+  "why": {
+    "unqualify": "Why is {{name}} not qualified?",
+    "lose": "Why is {{name}} lost?",
+    "own": "Or write the reason"
+  },
+  "reasons": {
+    "unqualify": [
+      "Not interested",
+      "Not available",
+      "Too expensive",
+      "Too far",
+      "Wrong number",
+      "Not a fit"
+    ],
+    "lose": [
+      "Chose elsewhere",
+      "Too expensive",
+      "Not available",
+      "Stopped answering",
+      "Changed their mind",
+      "Too far"
+    ]
+  },
+  "act": {
+    "qualify": "Qualified · to the closer",
+    "unqualify": "Not qualified",
+    "noAnswer": "No answer",
+    "callback": "Call back…",
+    "reopen": "Take back",
+    "book": "Book the appointment",
+    "lose": "Lost"
+  },
+  "done": {
+    "callback": "Call back saved",
+    "unqualified": "{{name}}: not qualified",
+    "lost": "{{name}}: lost",
+    "reopened": "{{name}} is to call again",
+    "qualified": "{{name}} went to the closer",
+    "noAnswer": "No answer saved for {{name}}",
+    "booked": "Appointment booked for {{name}}",
+    "backToCloser": "{{name}} is back with the closer"
+  },
+  "wa": {
+    "rdv": "Hello {{name}}, this is {{shop}}. Your appointment is booked: {{when}}. See you soon!",
+    "rdvAt": "Hello {{name}}, this is {{shop}}. Your seat for “{{title}}” is booked: {{when}}, {{where}}. See you soon!"
+  },
+  "call": "Call",
+  "callX": "Call {{name}}",
+  "inCall": "On the call",
+  "col": {
+    "lead": "Lead",
+    "why": "Reason",
+    "calls": "Calls",
+    "score": "Score",
+    "act": "Action",
+    "answers": "The filter’s answers",
+    "by": "Qualified by"
+  },
+  "formSaid_one": "What the person wrote in the form ({{count}} answer)",
+  "formSaid_other": "What the person wrote in the form ({{count}} answers)",
+  "note": "Note",
+  "notePh": "What the person said",
+  "auto": "Automatic (all green)",
+  "script": "The call script",
+  "session": "Session",
+  "when": "When",
+  "freeSeats_one": "{{count}} seat free",
+  "freeSeats_other": "{{count}} seats free",
+  "full": "Full",
+  "otherDay": "Another day",
+  "dayHour": "Day and time",
+  "waConfirm": "Send the confirmation on WhatsApp",
+  "bookedFor": "Appointment booked for {{name}}: {{when}}",
+  "sendWa": "Send on WhatsApp",
+  "sendWaX": "Send the appointment to {{name}} on WhatsApp",
+  "lostNo": "No reason",
+  "closerX": "Closer: {{name}}",
+  "search": "Name or phone",
+  "noneFound": "No lead matches this search.",
+  "shown": "{{from}}–{{to}} of {{total}}",
+  "prev": "Previous",
+  "next": "Next",
+  "nextPart": "Comes with the next part.",
   "empty": {
     "filtre": {
-      "nouveaux": "New leads arrive here: Meta forms, the website and leads added by hand. The score says who to call: green goes to the closer, red leaves, orange is called here.",
-      "encours": "Leads the filter agent called that are waiting for an answer.",
-      "nonqualifies": "Leads that left: a red score, or the filter call said no.",
+      "nouveaux": "The orange leads: answers are missing. Call, ask the « To ask » questions, then decide.",
+      "encours": "The leads already called: no answer or to call back. The call backs due now are on top.",
+      "nonqualifies": "The leads that left: a red score, unreachable or not qualified on the call. « Take back » puts them back to call.",
       "reglages": "The filter questions and the points of each answer."
     },
     "qualifies": {
-      "nouveaux": "Qualified leads, ready for the closer: he calls and books the appointment during the call.",
-      "encours": "Qualified leads already called, with no appointment yet.",
-      "reglages": "Who gets the qualified leads, and the call script."
+      "nouveaux": "The qualified leads, ready for the closer: he calls and books the appointment during the call.",
+      "encours": "The qualified leads already called, with no appointment yet.",
+      "reglages": "The closer’s call script."
     },
     "rdvs": {
-      "avenir": "Upcoming appointments, by session, with the day-before reminder to send.",
-      "aujourdhui": "Today’s appointments: mark « Came » or « Did not come » when they arrive.",
-      "venus": "People who came to their appointment.",
-      "absents": "People who did not come: to call for another appointment.",
-      "agenda": "Sessions and time slots, day by day.",
-      "reglages": "Sessions, time slots and the reminder message."
+      "avenir": "The upcoming appointments, with the WhatsApp message ready to send.",
+      "aujourdhui": "Today’s appointments, and those of the past days not marked yet.",
+      "venus": "The people who came to their appointment: « Came » is marked on arrival.",
+      "absents": "The people who did not come, to call for another appointment.",
+      "agenda": "The sessions and the time slots, day by day.",
+      "reglages": "The sessions, the time slots and the day-before reminder."
     },
     "nego": {
-      "encours": "People who came and are still thinking: the price, the dates, the payment.",
-      "relancer": "People to call back today.",
-      "accord": "People who agreed and still have to pay.",
-      "reglages": "Follow-up delays and possible offers."
+      "encours": "The people who came and are still thinking: the price, the dates, the payment.",
+      "relancer": "The people to call back today.",
+      "accord": "The people who agreed and still have to pay.",
+      "reglages": "The follow-up delays and the possible offers."
     },
     "closes": {
-      "closes": "People who paid: this is where The Closer earns its share.",
-      "perdus": "Lost leads, with their reason."
+      "closes": "The people who paid.",
+      "perdus": "The lost leads, with their reason. « Take back » sends them back to the closer."
     }
   },
-  "next": "This page is ready. The leads and their buttons come in step 2."
+  "none": {
+    "filtre": {
+      "nouveaux": "No lead to filter for now.",
+      "encours": "No lead in progress.",
+      "nonqualifies": "No lead left out."
+    },
+    "qualifies": {
+      "nouveaux": "No qualified lead to call.",
+      "encours": "No qualified lead in progress."
+    },
+    "rdvs": {
+      "avenir": "No upcoming appointment.",
+      "aujourdhui": "No appointment today."
+    },
+    "nego": {
+      "encours": "No negotiation in progress."
+    },
+    "closes": {
+      "closes": "Nobody has paid yet.",
+      "perdus": "No lost lead."
+    }
+  },
+  "set": {
+    "saved": "Settings saved",
+    "bars": "The score’s bars",
+    "barsHelp": "With every good answer, a lead makes {{top}} points. With all its answers and the green bar reached, it goes to the closer by itself. If it cannot even reach the red bar any more, it leaves by itself. In between, the filter agent calls it.",
+    "green": "Green bar (to the closer)",
+    "red": "Red bar (out)",
+    "tries": "Calls without an answer before « Unreachable »",
+    "redOver": "The red bar must be under the green bar.",
+    "question": "Question {{n}}",
+    "short": "Short name (column)",
+    "removeQ": "Remove the question",
+    "answer": "Answer",
+    "points": "Points",
+    "pts": "pts",
+    "removeA": "Remove the answer",
+    "addA": "Add an answer",
+    "yes": "Yes",
+    "no": "No",
+    "addQ": "Add a question",
+    "reset": "First questions",
+    "script": "The closer’s script",
+    "scriptHelp": "What the closer says on the phone. He sees it in the call’s panel.",
+    "scriptPh": "Hello, this is … from the centre. You asked about …"
+  },
+  "home": {
+    "hello": "Hello {{name}}",
+    "sub": "Your leads, from the form to the payment.",
+    "period": "Period",
+    "p1": "Today",
+    "p7": "7 days",
+    "p30": "30 days",
+    "road": "The leads’ road",
+    "toCall_one": "{{count}} to call now",
+    "toCall_other": "{{count}} to call now",
+    "none": "Nothing to call",
+    "arrived_one": "{{count}} new lead over the period",
+    "arrived_other": "{{count}} new leads over the period",
+    "lost_one": "{{count}} lost over the period",
+    "lost_other": "{{count}} lost over the period",
+    "splitAria": "{{g}} green, {{o}} orange, {{r}} red",
+    "c": {
+      "green": "green: to the closer by themselves",
+      "orange": "orange: called by the filter",
+      "red": "red: left by themselves"
+    },
+    "noneYet": "No lead over this period yet.",
+    "under": {
+      "rdvs": "Appointments booked",
+      "nego": "Still thinking",
+      "closes": "Paid over the period"
+    }
+  }
 }

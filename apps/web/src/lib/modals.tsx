@@ -18,7 +18,7 @@ export interface OrderFormOpts {
 /** An order belongs to one store: « all » (a list of every seller or boutique) is not one. */
 const one = (s: Seller | undefined): Seller | undefined => (s === 'all' ? undefined : s);
 /** seller: in a confirmation agency's space, the store the order belongs to */
-type Open = { kind: 'card'; id: number; seller?: Seller } | { kind: 'form'; opts: OrderFormOpts; seller?: Seller } | null;
+type Open = { kind: 'card'; id: number; seller?: Seller } | { kind: 'form'; opts: OrderFormOpts; seller?: Seller } | { kind: 'lead'; seller?: Seller } | null;
 let current: Open = null;
 const subs = new Set<(o: Open) => void>();
 const set = (o: Open) => {
@@ -33,10 +33,13 @@ const set = (o: Open) => {
 export const openOrder = (id: number, seller?: Seller) => set({ kind: 'card', id, seller: seller ?? one(ambientSeller()) });
 /** Opens the order form: new order, edit (orderId) or exchange (exchangeOf). */
 export const openOrderForm = (opts: OrderFormOpts = {}, seller?: Seller) => set({ kind: 'form', opts, seller: seller ?? one(ambientSeller()) });
+/** A service seller's « + Nouveau lead » (the top bar): a lead taken on the phone or in person. */
+export const openAddLead = () => set({ kind: 'lead' });
 export const closeModal = () => set(null);
 
 const OrderCard = lazy(() => import('../pages/orders/OrderCard'));
 const OrderForm = lazy(() => import('../pages/orders/OrderForm'));
+const AddLead = lazy(() => import('../pages/pipeline/AddLead'));
 
 /** On a phone the back button closes the opened order (not the page under it). */
 function BackCloses({ onClose }: { onClose: () => void }) {
@@ -57,7 +60,9 @@ export function ModalHost() {
   return (
     <Suspense fallback={<Loading />}>
       {phone && open.kind === 'card' && <BackCloses onClose={closeModal} />}
-      <OfSeller seller={open.seller}>{open.kind === 'card' ? <OrderCard id={open.id} onClose={closeModal} /> : <OrderForm {...open.opts} onClose={closeModal} />}</OfSeller>
+      <OfSeller seller={open.seller}>
+        {open.kind === 'card' ? <OrderCard id={open.id} onClose={closeModal} /> : open.kind === 'lead' ? <AddLead onClose={closeModal} /> : <OrderForm {...open.opts} onClose={closeModal} />}
+      </OfSeller>
     </Suspense>
   );
 }

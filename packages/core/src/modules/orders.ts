@@ -60,6 +60,7 @@ import { type FollowMove, tellFollow, tellGiven, tellTaken } from './inbox';
 import { notifyContext, onConfChange, onFollowChange, onOrderCreated, sendInPreview } from './notify';
 import { landingCounts, landingSettings, onLandingConf, onLandingFollow, queueChatEvent, queueChatPurchase } from './landingquery';
 import { rdvMenuCount } from './rdv';
+import { leadsMenuCounts } from './pipeline';
 import { lowStockCount, RESERVED } from './stockquery';
 import { type Queue, agencyLead, agencyOf, agencyRowSql, chefTree, guardTree, takesFree, andSql, listScopeSql, ownRowSql, queueSql, rowScopeSql, suiviQueue } from './agencyscope';
 import { nothingBackSql, settleTickets } from './tickets';
@@ -2335,7 +2336,9 @@ export async function orderCounts(ctx: Ctx) {
   if (landing && !hasRole(ctx.session, 'marketer')) landing.noPage = 0;
   // Rendez-vous (a module): the bookings still to call, for the people who see the page
   const rdv = await rdvMenuCount(ctx);
-  return { conf: toObj(conf), follow: toObj(follow), sub: toObj(subs), lateCalls, alerts, sav, enlivraison, uncashed, tickets, lowStock, ai, landing, ...(rdv === undefined ? {} : { rdv }), all: num((await ctx.db.query('SELECT count(*)::int n FROM sales'))[0]?.n), lists: await listsOf(listScopeSql(ctx)) };
+  // a service seller's Leads: À filtrer and Qualifiés still to call
+  const leads = await leadsMenuCounts(ctx);
+  return { conf: toObj(conf), follow: toObj(follow), sub: toObj(subs), lateCalls, alerts, sav, enlivraison, uncashed, tickets, lowStock, ai, landing, ...(rdv === undefined ? {} : { rdv }), ...(leads ? { leads } : {}), all: num((await ctx.db.query('SELECT count(*)::int n FROM sales'))[0]?.n), lists: await listsOf(listScopeSql(ctx)) };
 }
 
 // ---------------------------------------------------------------- order form, fees and the delivered report

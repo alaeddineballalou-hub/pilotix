@@ -411,6 +411,7 @@ export function shopCtx(s: Shop, st: ShopStatus, soon: readonly string[] = []): 
     maxDrivers: shopMaxDrivers(s),
     kind: s.kind,
     code: s.publicCode,
+    business: s.business,
   };
 }
 

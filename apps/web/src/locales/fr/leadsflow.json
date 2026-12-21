@@ -30,25 +30,134 @@
       "perdus": "Perdus"
     }
   },
+  "src": {
+    "meta": "Formulaire Meta",
+    "manual": "Ajouté à la main",
+    "site": "Site web"
+  },
+  "ago": "il y a {{d}}",
+  "ask": "À demander",
+  "legend": "la question à poser pendant l’appel · un lead avec toutes les bonnes réponses part au closer tout seul",
+  "triesN_one": "{{count}} appel sans réponse",
+  "triesN_other": "{{count}} appels sans réponse",
+  "callNow": "À rappeler maintenant",
+  "callAt": "Rappel {{when}}",
+  "color": {
+    "green": "Vert : au closer",
+    "orange": "Orange : à appeler",
+    "red": "Rouge : sort"
+  },
+  "cb": {
+    "title": "Rappeler {{name}}",
+    "save": "Rappeler à cette heure",
+    "in1h": "Dans 1 h",
+    "in3h": "Dans 3 h",
+    "tomorrow10": "Demain 10:00",
+    "tomorrow18": "Demain 18:00",
+    "other": "Un autre jour et une autre heure"
+  },
+  "why": {
+    "unqualify": "Pourquoi {{name}} n’est pas qualifié ?",
+    "lose": "Pourquoi {{name}} est perdu ?",
+    "own": "Ou écrivez la raison"
+  },
+  "reasons": {
+    "unqualify": [
+      "Pas intéressé",
+      "Pas disponible",
+      "Trop cher",
+      "Trop loin",
+      "Faux numéro",
+      "Ne correspond pas"
+    ],
+    "lose": [
+      "A choisi ailleurs",
+      "Trop cher",
+      "Pas disponible",
+      "Ne répond plus",
+      "A changé d’avis",
+      "Trop loin"
+    ]
+  },
+  "act": {
+    "qualify": "Qualifié · au closer",
+    "unqualify": "Non qualifié",
+    "noAnswer": "Pas de réponse",
+    "callback": "Rappeler…",
+    "reopen": "Reprendre",
+    "book": "Fixer le RDV",
+    "lose": "Perdu"
+  },
+  "done": {
+    "callback": "Rappel noté",
+    "unqualified": "{{name}} : non qualifié",
+    "lost": "{{name}} : perdu",
+    "reopened": "{{name}} est de nouveau à appeler",
+    "qualified": "{{name}} est parti au closer",
+    "noAnswer": "Pas de réponse noté pour {{name}}",
+    "booked": "RDV fixé pour {{name}}",
+    "backToCloser": "{{name}} est de nouveau chez le closer"
+  },
+  "wa": {
+    "rdv": "Bonjour {{name}}, c’est {{shop}}. Votre rendez-vous est fixé : {{when}}. À bientôt !",
+    "rdvAt": "Bonjour {{name}}, c’est {{shop}}. Votre place pour « {{title}} » est réservée : {{when}}, {{where}}. À bientôt !"
+  },
+  "call": "Appeler",
+  "callX": "Appeler {{name}}",
+  "inCall": "En appel",
+  "col": {
+    "lead": "Lead",
+    "why": "Raison",
+    "calls": "Appels",
+    "score": "Score",
+    "act": "Action",
+    "answers": "Réponses du filtre",
+    "by": "Qualifié par"
+  },
+  "formSaid_one": "Ce que la personne a écrit dans le formulaire ({{count}} réponse)",
+  "formSaid_other": "Ce que la personne a écrit dans le formulaire ({{count}} réponses)",
+  "note": "Note",
+  "notePh": "Ce que la personne a dit",
+  "auto": "Automatique (tout vert)",
+  "script": "Le script de l’appel",
+  "session": "Session",
+  "when": "Quand",
+  "freeSeats_one": "{{count}} place libre",
+  "freeSeats_other": "{{count}} places libres",
+  "full": "Complète",
+  "otherDay": "Autre jour",
+  "dayHour": "Jour et heure",
+  "waConfirm": "Envoyer la confirmation sur WhatsApp",
+  "bookedFor": "RDV fixé pour {{name}} : {{when}}",
+  "sendWa": "Envoyer sur WhatsApp",
+  "sendWaX": "Envoyer le RDV à {{name}} sur WhatsApp",
+  "lostNo": "Sans raison",
+  "closerX": "Closer : {{name}}",
+  "search": "Nom ou téléphone",
+  "noneFound": "Aucun lead ne correspond à cette recherche.",
+  "shown": "{{from}}–{{to}} sur {{total}}",
+  "prev": "Précédents",
+  "next": "Suivants",
+  "nextPart": "Arrive avec la prochaine partie.",
   "empty": {
     "filtre": {
-      "nouveaux": "Les nouveaux leads arrivent ici : formulaires Meta, site et ajout à la main. Le score dit qui appeler : vert va au closer, rouge sort, orange est appelé ici.",
-      "encours": "Les leads que l’agent filtre a appelés et qui attendent une réponse.",
-      "nonqualifies": "Les leads sortis : score rouge, ou l’appel du filtre a dit non.",
+      "nouveaux": "Les leads orange : il manque des réponses. Appelez, posez les questions « À demander », puis décidez.",
+      "encours": "Les leads déjà appelés : pas de réponse ou à rappeler. Les rappels à faire maintenant sont en haut.",
+      "nonqualifies": "Les leads sortis : score rouge, injoignables ou non qualifiés à l’appel. « Reprendre » les remet à appeler.",
       "reglages": "Les questions du filtre et les points de chaque réponse."
     },
     "qualifies": {
       "nouveaux": "Les leads qualifiés, prêts pour le closer : il appelle et fixe le RDV pendant l’appel.",
       "encours": "Les leads qualifiés déjà appelés, sans RDV pour le moment.",
-      "reglages": "Qui reçoit les leads qualifiés, et le script de l’appel."
+      "reglages": "Le script de l’appel du closer."
     },
     "rdvs": {
-      "avenir": "Les RDV à venir, par séance, avec le rappel de la veille à envoyer.",
-      "aujourdhui": "Les RDV du jour : marquez « Venu » ou « Absent » à l’arrivée.",
-      "venus": "Les personnes venues à leur RDV.",
-      "absents": "Les personnes absentes : à rappeler pour un autre RDV.",
+      "avenir": "Les RDV à venir, avec le message WhatsApp prêt à envoyer.",
+      "aujourdhui": "Les RDV d’aujourd’hui, et ceux des jours passés pas encore marqués.",
+      "venus": "Les personnes venues à leur RDV : « Venu » se marque à l’arrivée.",
+      "absents": "Les personnes absentes, à rappeler pour un autre RDV.",
       "agenda": "Les séances et les créneaux, jour par jour.",
-      "reglages": "Les séances, les créneaux et le message de rappel."
+      "reglages": "Les séances, les créneaux et le message de rappel de la veille."
     },
     "nego": {
       "encours": "Les personnes venues qui réfléchissent encore : le prix, les dates, le paiement.",
@@ -57,9 +166,82 @@
       "reglages": "Les délais de relance et les offres possibles."
     },
     "closes": {
-      "closes": "Les personnes qui ont payé : c’est ici que The Closer gagne sa part.",
-      "perdus": "Les leads perdus, avec leur raison."
+      "closes": "Les personnes qui ont payé.",
+      "perdus": "Les leads perdus, avec leur raison. « Reprendre » les renvoie au closer."
     }
   },
-  "next": "Cette page est prête. Les leads et leurs boutons arrivent à l’étape 2."
+  "none": {
+    "filtre": {
+      "nouveaux": "Aucun lead à filtrer pour le moment.",
+      "encours": "Aucun lead en cours.",
+      "nonqualifies": "Aucun lead sorti."
+    },
+    "qualifies": {
+      "nouveaux": "Aucun lead qualifié à appeler.",
+      "encours": "Aucun lead qualifié en cours."
+    },
+    "rdvs": {
+      "avenir": "Aucun RDV à venir.",
+      "aujourdhui": "Aucun RDV aujourd’hui."
+    },
+    "nego": {
+      "encours": "Aucune négociation en cours."
+    },
+    "closes": {
+      "closes": "Personne n’a encore payé.",
+      "perdus": "Aucun lead perdu."
+    }
+  },
+  "set": {
+    "saved": "Réglages enregistrés",
+    "bars": "Les barres du score",
+    "barsHelp": "Avec toutes les bonnes réponses, un lead fait {{top}} points. Avec toutes ses réponses et la barre verte atteinte, il part au closer tout seul. S’il ne peut même plus atteindre la barre rouge, il sort tout seul. Entre les deux, l’agent filtre l’appelle.",
+    "green": "Barre verte (au closer)",
+    "red": "Barre rouge (sort)",
+    "tries": "Appels sans réponse avant « Injoignable »",
+    "redOver": "La barre rouge doit être sous la barre verte.",
+    "question": "Question {{n}}",
+    "short": "Nom court (colonne)",
+    "removeQ": "Enlever la question",
+    "answer": "Réponse",
+    "points": "Points",
+    "pts": "pts",
+    "removeA": "Enlever la réponse",
+    "addA": "Ajouter une réponse",
+    "yes": "Oui",
+    "no": "Non",
+    "addQ": "Ajouter une question",
+    "reset": "Questions de départ",
+    "script": "Le script du closer",
+    "scriptHelp": "Ce que le closer dit au téléphone. Il le voit dans le panneau de l’appel.",
+    "scriptPh": "Bonjour, je suis … du centre. Vous avez demandé des informations sur …"
+  },
+  "home": {
+    "hello": "Bonjour {{name}}",
+    "sub": "Vos leads, du formulaire jusqu’au paiement.",
+    "period": "Période",
+    "p1": "Aujourd’hui",
+    "p7": "7 jours",
+    "p30": "30 jours",
+    "road": "Le chemin des leads",
+    "toCall_one": "{{count}} à appeler maintenant",
+    "toCall_other": "{{count}} à appeler maintenant",
+    "none": "Rien à appeler",
+    "arrived_one": "{{count}} nouveau lead sur la période",
+    "arrived_other": "{{count}} nouveaux leads sur la période",
+    "lost_one": "{{count}} perdu sur la période",
+    "lost_other": "{{count}} perdus sur la période",
+    "splitAria": "{{g}} verts, {{o}} orange, {{r}} rouges",
+    "c": {
+      "green": "verts : au closer tout seuls",
+      "orange": "orange : appelés par le filtre",
+      "red": "rouges : sortis tout seuls"
+    },
+    "noneYet": "Pas encore de lead sur cette période.",
+    "under": {
+      "rdvs": "RDV fixés",
+      "nego": "En réflexion",
+      "closes": "Ont payé sur la période"
+    }
+  }
 }

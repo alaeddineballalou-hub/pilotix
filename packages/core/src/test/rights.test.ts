@@ -30,8 +30,9 @@ test('the list: known ids, tabs under their page, the counts of a role', () => {
     if (d.extraFor) for (const r of d.extraFor) assert.ok(!byDefault(r, d), `${d.id}: « en plus » for ${r}, who has it already`);
   }
   const s = roleSummary('confirmation', NO_ROLE_RIGHTS);
-  // (8 since Rendez-vous, 24 Nov 2026: its page is the confirmation team's, shown once the module is on)
-  assert.deepEqual([s.pages.on, s.pages.on === s.pages.of, s.acts.on === s.acts.of], [8, true, true]);
+  // (8 since Rendez-vous, 24 Nov 2026: its page is the confirmation team's, shown once the module is on; 13 since the
+  // Leads of a service seller, 21 Dec 2026: À filtrer, Qualifiés, RDV, Négociation, Terminé are its confirmation team's)
+  assert.deepEqual([s.pages.on, s.pages.on === s.pages.of, s.acts.on === s.acts.of], [13, true, true]);
 });
 
 test('by default nobody loses anything: every action the server checks is inside its roles’ defaults', () => {

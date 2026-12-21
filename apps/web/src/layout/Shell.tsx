@@ -6,7 +6,7 @@ import { backend, rpc } from '../lib/backend';
 import { startCallSync } from '../lib/callSync';
 import { compact, when } from '../lib/format';
 import { applyLanguage } from '../lib/i18n';
-import { openOrder, openOrderForm } from '../lib/modals';
+import { openAddLead, openOrder, openOrderForm } from '../lib/modals';
 import { useAction, useRpc, useRpcFor } from '../lib/query';
 import { Seller, SellerScope, setSeller, useSeller } from '../lib/seller';
 import { ownerGroups, useSellers } from '../lib/sellers';
@@ -92,6 +92,8 @@ export function useMenuCounts(seller: Seller | null = null, enabled = true) {
       ...(c.landing ? { landing: c.landing.blocked + c.landing.abandoned + c.landing.noPage } : {}),
       // Rendez-vous (a module): the bookings still to call
       ...('rdv' in c && typeof c.rdv === 'number' ? { rdv: c.rdv } : {}),
+      // a service seller's Leads: À filtrer and Qualifiés still to call (new, or a call back that is due)
+      ...('leads' in c && c.leads ? { leadsFiltre: c.leads.filtre, leadsQualifies: c.leads.qualifies } : {}),
     } as Record<string, number>;
   }, [q.data]);
 }
@@ -416,8 +418,14 @@ function WorkspaceShell({ page, sub, children, nav = NAV, space = 'store' }: She
                   +<span className="pxs-t"> {t('sav.new').replace(/^\+\s*/, '')}</span>
                 </button>
               )
+            ) : services ? (
+              // a seller of a service: « + Nouveau lead » (a lead taken on the phone or in person) in its place
+              rightOn('act:pipeline.add') && (
+                <button type="button" className="btn primary pxs-new" title={t('leadadd.title')} onClick={openAddLead}>
+                  +<span className="pxs-t"> {t('leadadd.title')}</span>
+                </button>
+              )
             ) : (
-              !services &&
               rightOn('act:orders.create') && (
                 <button type="button" className="btn primary pxs-new" title={t('orders.new')} onClick={() => openOrderForm()}>
                   +<span className="pxs-t"> {t('orders.new')}</span>

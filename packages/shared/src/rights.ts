@@ -95,6 +95,11 @@ const ACTS: readonly ActIn[] = [
   { id: 'pos.cancel', in: 'pos', roles: ['vendeur'] },
   { id: 'rdv.handle', in: 'rendezvous', roles: ['confirmation'] },
   { id: 'rdv.sessions', in: 'rendezvous', roles: ['vendeur'] },
+  // a service seller's Leads: the filter agent (answers, « Qualifié », « Non qualifié »), the closer (« Fixer le RDV »,
+  // « Perdu »), a lead added by hand
+  { id: 'pipeline.filter', in: 'filtre', roles: ['confirmation'] },
+  { id: 'pipeline.add', in: 'filtre', roles: ['confirmation'] },
+  { id: 'pipeline.close', in: 'qualifies', roles: ['confirmation'] },
   { id: 'caisse.add', in: 'macaisse', roles: ['confirmation', 'suivi', 'depot', 'agent_manager', 'vendeur'] },
   { id: 'caisse.transfer', in: 'macaisse', roles: ['confirmation', 'suivi', 'depot', 'agent_manager', 'vendeur'] },
   { id: 'pay.ask', in: 'macaisse', roles: ['confirmation', 'suivi', 'depot', 'agent_manager'] },

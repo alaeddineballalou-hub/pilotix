@@ -1,4 +1,4 @@
-import { expandRoles, featureOn, hasAnyRole, procFeature, Role, Session, soonHas } from '@pilotix/shared';
+import { type Business, expandRoles, featureOn, hasAnyRole, procFeature, Role, Session, soonHas } from '@pilotix/shared';
 import { z, ZodTypeAny } from 'zod';
 import './zodtexts';
 import type { Db } from './db';
@@ -20,7 +20,7 @@ export const notFound = (m = 'Introuvable') => new AppError('not_found', m);
 
 export interface LiveEvent {
   /** inbox: a line in some people's bell (data: { to: told now, quiet: their line changed, no sound }) */
-  type: 'order' | 'orderNote' | 'orders' | 'presence' | 'chat' | 'sav' | 'stock' | 'settings' | 'inbox' | 'rdv';
+  type: 'order' | 'orderNote' | 'orders' | 'presence' | 'chat' | 'sav' | 'stock' | 'settings' | 'inbox' | 'rdv' | 'lead';
   id?: number;
   data?: unknown;
   /** the boutique it happened in (set by the server: a person with several boutiques hears of all of them) */
@@ -54,6 +54,8 @@ export interface ShopCtx {
   kind?: 'store' | 'agency' | 'marketer';
   /** its public code (others type it to find it) */
   code?: string | null;
+  /** a store's kind of business (shared business.ts; missing = « produits »): a service has Leads instead of orders */
+  business?: Business;
 }
 
 export interface Ctx {

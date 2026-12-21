@@ -394,6 +394,17 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'rdv.add': 'act:rdv.handle',
   'rdv.sessionSave': 'act:rdv.sessions',
   'rdv.sessionDelete': 'act:rdv.sessions',
+  // a service seller's Leads (pipeline.ts): the filter agent's buttons, the closer's, the hand-added lead, Réglages
+  'pipeline.filterSave': 'tab:filtre/reglages',
+  'pipeline.scriptSave': 'tab:qualifies/reglages',
+  'pipeline.add': 'act:pipeline.add',
+  'pipeline.answer': 'act:pipeline.filter',
+  'pipeline.qualify': 'act:pipeline.filter',
+  'pipeline.unqualify': 'act:pipeline.filter',
+  'pipeline.call': (i) => ((i as { step?: string }).step === 'qualifies' ? 'act:pipeline.close' : 'act:pipeline.filter'),
+  'pipeline.reopen': (i) => ((i as { from?: string }).from === 'perdus' ? 'act:pipeline.close' : 'act:pipeline.filter'),
+  'pipeline.book': 'act:pipeline.close',
+  'pipeline.lose': 'act:pipeline.close',
   // Ma caisse
   'caisse.add': 'act:caisse.add',
   'caisse.transfer': 'act:caisse.transfer',
@@ -518,6 +529,9 @@ export const PAGE_PROCS: readonly (readonly [prefix: string, right: string | rea
   ['sav.', 'page:sav'],
   ['pos.', 'page:pos'],
   ['rdv.', 'page:rendezvous'],
+  // a service seller's Leads (pipeline.ts): its Accueil's numbers from the Accueil too, the rest from any of its pages
+  ['pipeline.home', ['page:accueil', 'page:filtre', 'page:qualifies', 'page:rdvs', 'page:nego', 'page:closes']],
+  ['pipeline.', ['page:filtre', 'page:qualifies', 'page:rdvs', 'page:nego', 'page:closes']],
   ['spy.', 'page:spy'],
   ['createur.', 'page:createur'],
   // Pilot Content's planner, also used by Espace créateur

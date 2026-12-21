@@ -23,6 +23,7 @@ export default import.meta.glob<{ default: Record<string, unknown> }>(
     '../locales/en/faults.json',
     '../locales/en/filters.json',
     '../locales/en/landing.json',
+    '../locales/en/leadadd.json',
     '../locales/en/leads.json',
     '../locales/en/leadsflow.json',
     '../locales/en/legal.json',

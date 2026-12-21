@@ -588,10 +588,10 @@ class DemoBackend implements Backend {
   }
   async login(email: string, password: string): Promise<LoginResult> {
     const { core, db, t } = await this.boot();
-    const { DEMO_ACCOUNTS, DEMO_PARTNER_ACCOUNTS, DEMO_SERVICE_ACCOUNTS } = await import('@pilotix/shared');
+    const { DEMO_ACCOUNTS, DEMO_PARTNER_ACCOUNTS, DEMO_SERVICE_ACCOUNTS, DEMO_SERVICE_TEAM } = await import('@pilotix/shared');
     const mail = email.trim().toLowerCase();
-    // the demo's service seller: its own boutique (a store selling a service), like another of the owner's boutiques
-    const service = DEMO_SERVICE_ACCOUNTS.find((a) => a.email === mail);
+    // the demo's service seller and its team: its own boutique (a store selling a service)
+    const service: { slug: string } | undefined = DEMO_SERVICE_ACCOUNTS.find((a) => a.email === mail) ?? DEMO_SERVICE_TEAM.find((a) => a.email === mail);
     if (service) {
       await this.withServices();
       const s = (await core.loadShop(t, { slug: service.slug }))!;

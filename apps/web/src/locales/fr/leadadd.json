@@ -1,0 +1,19 @@
+{
+  "title": "Nouveau lead",
+  "save": "Ajouter le lead",
+  "name": "Nom et prénom",
+  "phone": "Téléphone",
+  "unknown": "Je ne sais pas (à demander)",
+  "note": "Note",
+  "notePh": "Ce que la personne a dit",
+  "goes": {
+    "green": "Toutes les bonnes réponses : il part au closer tout seul.",
+    "orange": "Il ira dans À filtrer : l’agent filtre l’appellera.",
+    "red": "Score trop bas : il ira dans Non qualifiés."
+  },
+  "added": {
+    "green": "{{name}} ajouté : il est chez le closer",
+    "orange": "{{name}} ajouté dans À filtrer",
+    "red": "{{name}} ajouté dans Non qualifiés"
+  }
+}

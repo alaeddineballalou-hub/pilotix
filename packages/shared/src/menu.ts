@@ -211,8 +211,8 @@ export const STORE_MENU: MenuItem[] = [
     cond: 'services',
     pages: ['filtre', 'qualifies', 'rdvs', 'nego', 'closes'],
     children: [
-      { id: 'filtre', href: '#/filtre', icon: 'filter' },
-      { id: 'qualifies', href: '#/qualifies', icon: 'userplus' },
+      { id: 'filtre', href: '#/filtre', icon: 'filter', count: 'leadsFiltre', tone: 'nc-n' },
+      { id: 'qualifies', href: '#/qualifies', icon: 'userplus', count: 'leadsQualifies', tone: 'nc-n' },
       { id: 'rdvs', href: '#/rdvs', icon: 'calendar' },
       { id: 'nego', href: '#/nego', icon: 'handshake', cond: 'negotiates' },
       { id: 'closes', href: '#/closes', icon: 'checkcircle' },

@@ -47,6 +47,14 @@ export const DEMO_PARTNER_ACCOUNTS = [
 export const DEMO_SERVICE_ACCOUNTS = [
   { key: 'nour', business: 'formation', name: 'Nour Hadjadj', email: 'nour@demo.pilotix.dz', shop: 'Centre Nour', slug: 'centre-nour' },
 ] as const;
+/**
+ * Its team (invented): Sara filters the leads (À filtrer), Yanis is the closer (Qualifiés: he fixes the RDV). Their keys
+ * say their job (the demo store has a Sara too: « Essayer » links find a key before a first name).
+ */
+export const DEMO_SERVICE_TEAM = [
+  { key: 'nourfiltre', name: 'Sara Benali', email: 'sara.nour@demo.pilotix.dz', roles: ['confirmation'], slug: 'centre-nour' },
+  { key: 'nourcloser', name: 'Yanis Haddad', email: 'yanis.nour@demo.pilotix.dz', roles: ['confirmation'], slug: 'centre-nour' },
+] as const;
 
 /** A person of a demo partner's team (invented), opened with the demo password like everyone. */
 export interface DemoTeamPerson {

@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-965 actions: 115 for every logged-in person, 293 for the administrator only, 557 for some roles; 434 ask a right.
+981 actions: 116 for every logged-in person, 293 for the administrator only, 572 for some roles; 450 ask a right.
 
 ## Actions
 
@@ -780,6 +780,22 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `pilot.run` |  |  |  |  |  |  |  |  |  | — |
 | `pilot.save` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `pilot.test` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `pipeline.add` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` and `act:pipeline.add` |
+| `pipeline.answer` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` and `act:pipeline.filter` |
+| `pipeline.book` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` and `act:pipeline.close` |
+| `pipeline.call` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` and depends on the call |
+| `pipeline.filterSave` | ✓ | ✓ |  |  |  |  |  |  |  | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` and `tab:filtre/reglages` |
+| `pipeline.get` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` |
+| `pipeline.home` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `page:accueil` or `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` |
+| `pipeline.list` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` |
+| `pipeline.lose` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` and `act:pipeline.close` |
+| `pipeline.note` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` |
+| `pipeline.qualify` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` and `act:pipeline.filter` |
+| `pipeline.reopen` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` and depends on the call |
+| `pipeline.scriptSave` | ✓ | ✓ |  |  |  |  |  |  |  | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` and `tab:qualifies/reglages` |
+| `pipeline.sessions` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` |
+| `pipeline.settings` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` |
+| `pipeline.unqualify` | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ | `page:filtre` or `page:qualifies` or `page:rdvs` or `page:nego` or `page:closes` and `act:pipeline.filter` |
 | `pos.cancel` | ✓ |  |  |  |  |  |  |  |  | `page:pos` and `act:pos.cancel` |
 | `pos.client` | ✓ |  |  |  | ✓ |  |  |  |  | `page:pos` |
 | `pos.clientNew` | ✓ |  |  |  | ✓ |  |  |  |  | `page:pos` and `act:pos.sell` |
@@ -1051,6 +1067,30 @@ agency working in the store: like Confirmation, unless « no ».
 | `tab:suivi/messages` | suivi |  |  |  |
 | `tab:suivi/stats` | vendeur, agent_manager |  |  |  |
 | `tab:suivi/reglages` | vendeur, agent_manager |  |  |  |
+| `page:filtre` | confirmation |  |  |  |
+| `tab:filtre/nouveaux` | confirmation |  |  |  |
+| `tab:filtre/encours` | confirmation |  |  |  |
+| `tab:filtre/nonqualifies` | confirmation |  |  |  |
+| `tab:filtre/reglages` | vendeur, agent_manager |  |  |  |
+| `page:qualifies` | confirmation |  |  |  |
+| `tab:qualifies/nouveaux` | confirmation |  |  |  |
+| `tab:qualifies/encours` | confirmation |  |  |  |
+| `tab:qualifies/reglages` | vendeur, agent_manager |  |  |  |
+| `page:rdvs` | confirmation |  |  |  |
+| `tab:rdvs/avenir` | confirmation |  |  |  |
+| `tab:rdvs/aujourdhui` | confirmation |  |  |  |
+| `tab:rdvs/venus` | confirmation |  |  |  |
+| `tab:rdvs/absents` | confirmation |  |  |  |
+| `tab:rdvs/agenda` | confirmation |  |  |  |
+| `tab:rdvs/reglages` | vendeur, agent_manager |  |  |  |
+| `page:nego` | confirmation |  |  |  |
+| `tab:nego/encours` | confirmation |  |  |  |
+| `tab:nego/relancer` | confirmation |  |  |  |
+| `tab:nego/accord` | confirmation |  |  |  |
+| `tab:nego/reglages` | vendeur, agent_manager |  |  |  |
+| `page:closes` | confirmation |  |  |  |
+| `tab:closes/closes` | confirmation |  |  |  |
+| `tab:closes/perdus` | confirmation |  |  |  |
 | `page:scanner` | depot |  |  |  |
 | `page:rendezvous` | confirmation |  |  |  |
 | `tab:rendezvous/attente` | confirmation |  |  |  |
@@ -1156,6 +1196,9 @@ agency working in the store: like Confirmation, unless « no ».
 | `act:pos.cancel` | vendeur |  |  |  |
 | `act:rdv.handle` | confirmation |  |  |  |
 | `act:rdv.sessions` | vendeur |  |  |  |
+| `act:pipeline.filter` | confirmation |  |  |  |
+| `act:pipeline.add` | confirmation |  |  |  |
+| `act:pipeline.close` | confirmation |  |  |  |
 | `act:caisse.add` | confirmation, suivi, depot, agent_manager, vendeur |  |  |  |
 | `act:caisse.transfer` | confirmation, suivi, depot, agent_manager, vendeur |  |  |  |
 | `act:pay.ask` | confirmation, suivi, depot, agent_manager |  |  |  |

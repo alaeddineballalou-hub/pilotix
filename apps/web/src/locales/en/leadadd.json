@@ -1,0 +1,19 @@
+{
+  "title": "New lead",
+  "save": "Add the lead",
+  "name": "Full name",
+  "phone": "Phone",
+  "unknown": "I don’t know (to ask)",
+  "note": "Note",
+  "notePh": "What the person said",
+  "goes": {
+    "green": "Every good answer: it goes to the closer by itself.",
+    "orange": "It will go to To filter: the filter agent will call.",
+    "red": "Score too low: it will go to Not qualified."
+  },
+  "added": {
+    "green": "{{name}} added: with the closer",
+    "orange": "{{name}} added to To filter",
+    "red": "{{name}} added to Not qualified"
+  }
+}

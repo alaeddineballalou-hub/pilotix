@@ -57,6 +57,7 @@ import { dellalProcs } from './modules/dellal';
 import { landingProcs } from './modules/landing';
 import { siteProcs } from './modules/site';
 import { rdvProcs } from './modules/rdv';
+import { pipelineProcs } from './modules/pipeline';
 import { landingListsProcs } from './modules/landinglists';
 import { pageLinksProcs } from './modules/pagelinks';
 import { landingTitleProcs } from './modules/landingtitle';
@@ -190,6 +191,7 @@ export const REGISTRY = {
   ...landingProcs,
   ...siteProcs,
   ...rdvProcs,
+  ...pipelineProcs,
   ...landingListsProcs,
   ...pageLinksProcs,
   ...landingTitleProcs,

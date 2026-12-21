@@ -176,6 +176,11 @@
     "rdv": {
       "handle": "Call and confirm bookings",
       "sessions": "Add and change sessions"
+    },
+    "pipeline": {
+      "filter": "Filter the leads",
+      "add": "Add a lead by hand",
+      "close": "Book the qualified leads"
     }
   },
   "actHelp": {
@@ -280,6 +285,11 @@
     "rdv": {
       "handle": "Confirm, cancel, call back, mark who came",
       "sessions": "The dates, seats and prices"
+    },
+    "pipeline": {
+      "filter": "The answers, « Qualified », « Not qualified »",
+      "add": "A lead taken on the phone or in person",
+      "close": "Call, book the appointment, « Lost »"
     }
   },
   "changeOn": "{{who}}: {{what}} added",
