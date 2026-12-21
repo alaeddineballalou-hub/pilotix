@@ -842,6 +842,34 @@
   "S-08a": {
    "hash": "ca3d9bd9572c",
    "words": "The Doctor shows the database's size, growth and each shop's share: when to split it"
+  },
+  "S-12a": {
+   "hash": "35b4ff4df903",
+   "words": "A landing-page order sent twice makes one order; the customer is not blocked for it"
+  },
+  "S-12b": {
+   "hash": "e8c2a6496010",
+   "words": "Courier updates sent twice or out of order move the parcel, stock and money once"
+  },
+  "S-12c": {
+   "hash": "f4b927342557",
+   "words": "A Meta or TikTok message or lead form sent twice makes one order or one message"
+  },
+  "S-12d": {
+   "hash": "2362175d9851",
+   "words": "A Google Sheets line or a store order (Shopify, YouCan…) sent twice makes one order"
+  },
+  "S-12e": {
+   "hash": "53af5d186295",
+   "words": "Stock entries, transfers, stock counts and returns sent twice move the stock once"
+  },
+  "S-12f": {
+   "hash": "f391643a2b36",
+   "words": "Caisse, courier payments and agents' pay sent twice count the money once only"
+  },
+  "S-12g": {
+   "hash": "92695686b67b",
+   "words": "Last step: a list of every way in with its « sent twice » test; Idempotency done"
   }
  },
  "decisions": {
