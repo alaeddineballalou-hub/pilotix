@@ -2583,7 +2583,7 @@ class ApiController {
         // Marketing › Campagnes: « Stop » ends the offers (said back to the customer, nothing for Dellal); « Je commande »
         // goes to Dellal with the campaign's product; any answer counts for the campaign
         if (msg?.channel === 'whatsapp') {
-          const c: any = await this.core.call(ref, 'campaigns.reply', session, { phone: String(msg.externalId), payload: msg.payload ?? null, text: msg.text ?? null, accountId: msg.accountId ?? null }).catch(() => null);
+          const c: any = await this.core.call(ref, 'campaigns.reply', session, { phone: String(msg.externalId), payload: msg.payload ?? null, text: msg.text ?? null, accountId: msg.accountId ?? null, messageId: msg.messageId ?? null }).catch(() => null);
           if (c?.stop) continue;
           if (c?.text) msg = { ...msg, text: c.text };
         }

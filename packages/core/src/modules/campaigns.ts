@@ -326,7 +326,7 @@ export async function onCampaignStatus(db: Db, ev: { id: string; status: string;
  * A customer wrote on WhatsApp: a campaign's button (« Stop »: no more offers, said back to them; « Je commande »: the
  * conversation goes on with Dellal, who knows the product), « stop » typed by hand, or any answer to a recent campaign.
  */
-export async function onCampaignReply(ctx: Ctx, i: { phone: string; payload?: string | null; text?: string | null; accountId?: string | null }): Promise<{ stop?: boolean; text?: string }> {
+export async function onCampaignReply(ctx: Ctx, i: { phone: string; payload?: string | null; text?: string | null; accountId?: string | null; messageId?: string | null }): Promise<{ stop?: boolean; text?: string }> {
   const db = ctx.db;
   const phone = normalizePhone(i.phone);
   if (!phone) return {};
@@ -341,6 +341,8 @@ export async function onCampaignReply(ctx: Ctx, i: { phone: string; payload?: st
   )[0];
   const stop = m?.[1] === 'stop' || (!!last && STOP_WORDS.test(String(i.text ?? '')));
   if (stop) {
+    // the same « Stop » sent again by Meta (its message id, S-12c): already done and said back once, nothing more
+    if (i.messageId && !(await db.query(`INSERT INTO hook_seen (kind, key) VALUES ('wa_stop', $1) ON CONFLICT DO NOTHING RETURNING 1`, [i.messageId])).length) return { stop: true };
     await stopOffers(db, phone, at);
     if (last) await db.query(`UPDATE wa_campaign_sends SET tapped = 'stop', replied_at = COALESCE(replied_at, $2) WHERE id = $1`, [last.id, at]);
     // said back to the customer (the conversation is open: a plain message is allowed)
@@ -598,7 +600,14 @@ export const campaignsProcs = {
   /** Server: a customer's WhatsApp message (a campaign button, « stop », an answer). */
   'campaigns.reply': proc(
     [],
-    z.object({ phone: z.string().max(30), payload: z.string().max(200).nullable().optional(), text: z.string().max(4000).nullable().optional(), accountId: z.string().max(40).nullable().optional() }),
+    z.object({
+      phone: z.string().max(30),
+      payload: z.string().max(200).nullable().optional(),
+      text: z.string().max(4000).nullable().optional(),
+      accountId: z.string().max(40).nullable().optional(),
+      /** WhatsApp's id of the message: the same « Stop » sent twice is done once */
+      messageId: z.string().max(200).nullable().optional(),
+    }),
     (ctx, i) => onCampaignReply(ctx, i),
   ),
 };
