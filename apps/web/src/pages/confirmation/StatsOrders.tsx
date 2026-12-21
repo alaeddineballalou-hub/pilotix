@@ -34,8 +34,11 @@ import './confirmation.css';
 
 /** the numbers of a line, a tab each in the window */
 export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending'] as const;
-/** what pulls each rate down (the owner's answer « a », 2 Dec 2026): Qualité, Taux conf., Upsell, Taux livr., Taux final */
-export const RATE_SETS = ['bad', 'notConfirmed', 'noUpsell', 'notDelivered', 'notFinal', 'final'] as const;
+/**
+ * what pulls each rate down (the owner's answer « a », 2 Dec 2026): Qualité, Taux conf., Taux livr., Taux final — and
+ * Upsell's own orders, those WITH an upsell (the owner, 21 Dec 2026: « here we show order with upsell not sans upsell »)
+ */
+export const RATE_SETS = ['bad', 'notConfirmed', 'upsell', 'notDelivered', 'notFinal', 'final'] as const;
 // Taux final's bubble (the owner, 8 Dec 2026, design « 3 »): every clean lead in 5 boxes, each opens its orders
 const LOST_KINDS = ['client', 'cart', 'back', 'cancelled'];
 const FIN_BOXES = [
@@ -200,7 +203,8 @@ function Peek({ base, sub, line, set, el, rate, onEnter, onLeave, onAll, onClose
         <b className="ltr">{n(total)}</b>
       </div>
       <small className="sub">{sub}</small>
-      {rate && set !== 'final' && <p className="down">{t('confirmation.cfo.down', { what: rate.what, v: rate.v })}</p>}
+      {/* (Upsell's orders push it up: no « Ce qui fait baisser ») */}
+      {rate && set !== 'final' && set !== 'upsell' && <p className="down">{t('confirmation.cfo.down', { what: rate.what, v: rate.v })}</p>}
       {q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : !D ? (

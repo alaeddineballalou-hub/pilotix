@@ -1471,11 +1471,12 @@ export const CfInput = KfInput.extend({
  * opens the orders counted… and why »), and the boxes each one is split into: why an order was lost (Terminé ›
  * Annulé's types), where a confirmed one is, how far a pending one got.
  */
-export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'noUpsell', 'notDelivered', 'notFinal', 'final'] as const;
+export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'upsell', 'notDelivered', 'notFinal', 'final'] as const;
 export type CfSet = (typeof CF_SETS)[number];
 // A rate opens the orders that pull it down (the owner's answer « a », 2 Dec 2026): Qualité → the bad leads, Taux conf.
-// → the clean leads not confirmed, Upsell → the confirmed without one, Taux livr. → the parcels gone and not delivered,
-// Taux final → the clean leads not delivered.
+// → the clean leads not confirmed, Taux livr. → the parcels gone and not delivered, Taux final → the clean leads not
+// delivered. Upsell opens its own orders: the confirmed WITH an upsell (the owner, 21 Dec 2026: « here we show order
+// with upsell not sans upsell »; until then the confirmed without one).
 // « Annulées » never holds a fake (the owner, 2 Dec 2026: « annuler do not contain fake order, its client annuler or ne
 // répond pas »): the leads are confirmées + annulées + fake + en cours.
 export const CF_KINDS: Record<CfSet, readonly string[]> = {
@@ -1487,7 +1488,7 @@ export const CF_KINDS: Record<CfSet, readonly string[]> = {
   pending: ['new', 't1', 't2', 't3'],
   bad: ['fake', 'noAnswer', 'duplicate'],
   notConfirmed: ['client', 'cart', 'pending'],
-  noUpsell: [],
+  upsell: [],
   notDelivered: ['road', 'back'],
   notFinal: ['client', 'cart', 'pending', 'depot', 'road', 'back', 'cancelled'],
   // Taux final's bubble (the owner, 8 Dec 2026, his « 3 » then « okk »): every clean lead and where it is now — livré,
@@ -1707,8 +1708,8 @@ const CF_IN: Record<CfSet, (o: { lead: Lead; fake: boolean; up: boolean; follow:
   bad: (o) => o.lead === 'attack' || o.lead === 'duplicate',
   // qualified − confirmed
   notConfirmed: (o) => o.lead === 'refused' || o.lead === 'pending',
-  // confirmed − upsell
-  noUpsell: (o) => o.lead === 'confirmed' && !o.up,
+  // the table's upsell: the confirmed with one (21 Dec 2026)
+  upsell: (o) => o.lead === 'confirmed' && o.up,
   // shipped − delivered
   notDelivered: (o) => o.lead === 'confirmed' && shippedOf(o.follow) && !deliveredOf(o.follow),
   // qualified − delivered
@@ -1719,7 +1720,7 @@ const CF_IN: Record<CfSet, (o: { lead: Lead; fake: boolean; up: boolean; follow:
 
 /** The box of a lead in the number pressed (CF_KINDS). */
 function cfKind(set: CfSet, o: { lead: Lead; fake: boolean; status: string; note: string | null; came: string | null; follow: string | null; taken?: boolean; attempts: number }): string {
-  if (set === 'noUpsell') return '';
+  if (set === 'upsell') return '';
   if (set === 'leads') return o.lead === 'confirmed' ? 'confirmed' : o.lead === 'pending' ? 'pending' : o.fake ? 'fake' : 'cancelled';
   if (o.lead === 'confirmed') {
     if (set === 'qualified') return 'confirmed';

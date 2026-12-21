@@ -1257,7 +1257,8 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
   // every number opens the orders it counts: a bubble on hover, a window on a click (the owner's choice, 2 Dec 2026)
   const sub = `${periodLabel(t, i18n.language || 'fr', { per: f.per, basis: f.basis, from: f.from, to: f.to, view: 'conf' })} · ${t(f.basis === 'updated' ? 'confirmation.cfo.byUpdated' : 'confirmation.cfo.byCreated')}`;
   const drill = useCfDrill(cfIn(f), sub);
-  // the numbers of a line, and what pulls each of its rates down (the owner's « a »: a rate opens those orders)
+  // the numbers of a line, and what pulls each of its rates down (the owner's « a »: a rate opens those orders) — Upsell
+  // opens its own orders, those with an upsell (21 Dec 2026)
   const lineOf = (key: string, nm: string, r: CfS): CfLine => ({
     key,
     name: nm,
@@ -1270,7 +1271,7 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
       pending: r.pending,
       bad: r.leads - r.qualified,
       notConfirmed: r.qualified - r.confirmed,
-      noUpsell: r.confirmed - r.upsell,
+      upsell: r.upsell,
       notDelivered: r.shipped - r.delivered,
       notFinal: r.qualified - r.delivered,
       final: r.qualified,
@@ -1299,7 +1300,7 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
       <td key="lq" className={`num ltr${bad(q !== null && tq !== null && q <= tq - 5)}`} data-l={head('cQuality')}>{rate(ln, 'bad', 'cQuality', q)}</td>,
       <td key="fk" className="num ltr" data-l={head('cFake')}>{drill.num(ln, 'fake', n(r.fake))}</td>,
       <td key="t" className="num ltr" data-l={head('cTaux')}>{rate(ln, 'notConfirmed', 'cTaux', cfConf(r))}</td>,
-      <td key="u" className={`num ltr${bad(u !== null && tu !== null && tu > 0 && u < tu / 2)}`} data-l={head('cUpsell')}>{rate(ln, 'noUpsell', 'cUpsell', u)}</td>,
+      <td key="u" className={`num ltr${bad(u !== null && tu !== null && tu > 0 && u < tu / 2)}`} data-l={head('cUpsell')}>{rate(ln, 'upsell', 'cUpsell', u)}</td>,
       <td key="l" className={`num ltr${bad(l !== null && tl !== null && l <= tl - 10)}`} data-l={head('cLivr')}>{rate(ln, 'notDelivered', 'cLivr', l)}</td>,
       <td key="f" className="num ltr" data-l={head('cFinal')}>{rate(ln, 'final', 'cFinal', cfFinal(r))}</td>,
     ];

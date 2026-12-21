@@ -5,6 +5,7 @@
 //   owner also gets each team side by side and the load per agent.
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
+import { CONF_CONFIRMED } from '@pilotix/shared';
 import { call, Ctx, Db } from '../index';
 import { EMAILS, setup } from './harness';
 
@@ -175,10 +176,12 @@ test('Confirmées › Statistiques: the « Fake » column, and every number open
   const now = Date.now();
   const KF30 = { per: '30', basis: 'updated' } as const;
   await assert.rejects(call('confirmation.confirmeesOrders', await at(EMAILS.conf, now), { ...KF30, set: 'leads' }), /Accès refusé/);
-  const SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'noUpsell', 'notDelivered', 'notFinal', 'final'] as const;
-  // a rate opens what pulls it down (the owner's « a »): Qualité, Taux conf., Upsell, Taux livr., Taux final
+  const SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'upsell', 'notDelivered', 'notFinal', 'final'] as const;
+  // a rate opens what pulls it down (the owner's « a »): Qualité, Taux conf., Taux livr., Taux final — Upsell opens its own
+  // orders, the confirmed WITH an upsell (the owner, 21 Dec 2026: « here we show order with upsell not sans upsell »)
   const want = (r: any, set: (typeof SETS)[number]) =>
-    ({ bad: r.leads - r.qualified, notConfirmed: r.qualified - r.confirmed, noUpsell: r.confirmed - r.upsell, notDelivered: r.shipped - r.delivered, notFinal: r.qualified - r.delivered, final: r.qualified } as Record<string, number>)[set] ?? r[set];
+    ({ bad: r.leads - r.qualified, notConfirmed: r.qualified - r.confirmed, upsell: r.upsell, notDelivered: r.shipped - r.delivered, notFinal: r.qualified - r.delivered, final: r.qualified } as Record<string, number>)[set] ?? r[set];
+  let upsellSeen = 0;
   for (const who of ['vendeur', 'manager'] as const) {
     const ctx = await at(EMAILS[who], now);
     for (const by of ['people', 'product'] as const) {
@@ -191,16 +194,24 @@ test('Confirmées › Statistiques: the « Fake » column, and every number open
         for (const set of SETS) {
           const o: any = await call('confirmation.confirmeesOrders', ctx, { ...KF30, by, line: line.key, set, limit: 5 });
           assert.equal(o.total, want(line, set), `${who} ${by} ${line.key} ${set}: the list is the number`);
-          if (set !== 'noUpsell') assert.equal(o.boxes.reduce((n: number, b: any) => n + b.n, 0), o.total, `${who} ${line.key} ${set}: its boxes add up`);
+          if (set !== 'upsell') assert.equal(o.boxes.reduce((n: number, b: any) => n + b.n, 0), o.total, `${who} ${line.key} ${set}: its boxes add up`);
           else assert.deepEqual(o.boxes, [], 'no boxes behind Upsell');
           assert.equal(o.rows.length, Math.min(5, o.total));
-          if (set !== 'noUpsell') for (const r of o.rows) assert.ok(o.boxes.some((b: any) => b.k === r.kind), `${set}: each order is in one of the boxes`);
+          if (set !== 'upsell') for (const r of o.rows) assert.ok(o.boxes.some((b: any) => b.k === r.kind), `${set}: each order is in one of the boxes`);
+          // Upsell: every order it opens is a confirmed one WITH an upsell, never one without (21 Dec 2026)
+          if (set === 'upsell' && o.rows.length) {
+            const ids = o.rows.map((r: any) => r.id);
+            const without = await db.query(`SELECT id FROM orders WHERE id = ANY($1) AND NOT COALESCE(has_upsell, false)`, [ids]);
+            assert.deepEqual(without, [], `${who} ${line.key}: Upsell opens only orders with an upsell`);
+            for (const r of o.rows) assert.ok((CONF_CONFIRMED as string[]).includes(r.confStatus), `${who} ${line.key}: Upsell opens confirmed orders`);
+            upsellSeen += o.rows.length;
+          }
           if (set === 'cancelled' || set === 'fake') for (const r of o.rows) assert.ok(r.lost?.type, 'a lost order says why');
           if (set === 'fake') for (const r of o.rows) assert.equal(r.lost.type, 'fake');
           // « Annulées »: a real client's no, no answer, a cart or a duplicate — never a fake (the owner, 2 Dec 2026)
           if (set === 'cancelled') for (const r of o.rows) assert.notEqual(r.lost.type, 'fake', `${who} ${line.key}: no fake in « Annulées »`);
           if (set === 'cancelled') assert.ok(!o.boxes.some((b: any) => b.k === 'fake'), 'no « Fake » box in « Annulées »');
-          if (set === 'pending' || set === 'confirmed' || set === 'noUpsell' || set === 'notDelivered') for (const r of o.rows) assert.equal(r.lost, null);
+          if (set === 'pending' || set === 'confirmed' || set === 'upsell' || set === 'notDelivered') for (const r of o.rows) assert.equal(r.lost, null);
           if (set === 'bad') for (const r of o.rows) assert.ok(['fake', 'noAnswer', 'duplicate'].includes(r.lost?.type), 'a bad lead is a fake, a no-answer or a duplicate');
           // Taux final's bubble (8 Dec 2026): every clean lead, its « Livré » box is the table's delivered
           if (set === 'final') assert.equal(o.boxes.find((b: any) => b.k === 'delivered')?.n ?? 0, line.delivered, `${who} ${line.key}: Livré is the delivered`);
@@ -231,4 +242,6 @@ test('Confirmées › Statistiques: the « Fake » column, and every number open
     const at2 = [...p1.rows, ...p2.rows].map((r: any) => Date.parse(r.at));
     assert.ok(at2.every((v, k) => k === 0 || v <= at2[k - 1]), 'newest first');
   }
+  // (the demo has confirmed orders with an upsell: the Upsell check above really looked at some)
+  assert.ok(upsellSeen > 0, 'Upsell opened some orders');
 });

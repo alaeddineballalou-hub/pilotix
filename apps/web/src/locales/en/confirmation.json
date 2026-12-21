@@ -1324,7 +1324,7 @@
     "set": {
       "bad": "Bad leads",
       "notConfirmed": "Not confirmed",
-      "noUpsell": "No upsell",
+      "upsell": "With upsell",
       "notDelivered": "Gone, not delivered",
       "notFinal": "Clean, not delivered",
       "final": "Final rate"

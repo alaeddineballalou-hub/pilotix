@@ -1324,7 +1324,7 @@
     "set": {
       "bad": "Mauvais leads",
       "notConfirmed": "Pas confirmées",
-      "noUpsell": "Sans upsell",
+      "upsell": "Avec upsell",
       "notDelivered": "Parties, pas livrées",
       "notFinal": "Propres, pas livrées",
       "final": "Taux final"
