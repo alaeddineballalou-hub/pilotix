@@ -1977,7 +1977,12 @@ export const payProcs = {
     const r = (await ctx.db.query(`SELECT * FROM pay_requests WHERE id = $1 AND status = 'pending'`, [i.requestId]))[0];
     if (!r) throw notFound('Cette demande n’est plus en attente');
     await notHisOwn(ctx, num(r.profile_id));
-    await ctx.db.query(`UPDATE pay_requests SET status = 'refused', decided_by = $2, decided_at = $3, reason = $4 WHERE id = $1`, [i.requestId, me(ctx), new Date(ctx.now()).toISOString(), i.reason || null]);
+    // S-12f: under the person's pay lock, and only while still waiting — a « Refuser » that read the request while a
+    // « Payer » was paying it turned the paid acompte into « refusé »
+    await withActionLock(ctx.db, `pay:${num(r.profile_id)}`, me(ctx), 'Un autre paiement de cette personne est en cours, réessayez', async () => {
+      const done = await ctx.db.query(`UPDATE pay_requests SET status = 'refused', decided_by = $2, decided_at = $3, reason = $4 WHERE id = $1 AND status = 'pending' RETURNING id`, [i.requestId, me(ctx), new Date(ctx.now()).toISOString(), i.reason || null]);
+      if (!done.length) throw notFound('Cette demande n’est plus en attente');
+    });
     await sendPush(ctx, [num(r.profile_id)], { title: 'Acompte refusé', body: `${num(r.amount)} DA${i.reason ? ` · ${i.reason}` : ''}`, tag: `pay-ask-${num(r.profile_id)}`, url: mineUrl(ctx.db) }).catch(() => 0);
     return { ok: true };
   }),

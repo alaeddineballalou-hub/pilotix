@@ -303,7 +303,15 @@ export const caissesProcs = {
   }),
 
   /** Removes a caisse the owner created. Money still in it moves first to `moveTo` (one transfer, kept in both journals). */
-  'caisse.remove': proc([], z.object({ key: z.string().regex(/^(c\d+|bank)$/), moveTo: CaisseKey.optional() }), async (ctx, i) => {
+  // S-12f: under the caisse's own lock (the one « Transfert » out of it takes), and checked again there: two removes sent
+  // at the same moment moved its money twice; the second is refused while the first works, then finds it removed
+  'caisse.remove': proc([], z.object({ key: z.string().regex(/^(c\d+|bank)$/), moveTo: CaisseKey.optional() }), (ctx, i) =>
+    withActionLock(ctx.db, `caisse:${i.key}`, ctx.session.profile.id, 'Un autre mouvement de cette caisse est en cours, réessayez', () => removeCaisse(ctx, i)),
+  ),
+};
+
+/** caisse.remove's work, run under the caisse's lock. */
+async function removeCaisse(ctx: Ctx, i: { key: string; moveTo?: string }) {
     await checkCaisse(ctx.db, i.key);
     const left = (await balances(ctx)).get(i.key) ?? 0;
     if (left !== 0) {
@@ -326,5 +334,4 @@ export const caissesProcs = {
       [i.key],
     );
     return { ok: true, moved: left };
-  }),
-};
+}

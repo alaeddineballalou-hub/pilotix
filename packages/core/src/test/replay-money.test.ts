@@ -4,6 +4,9 @@
 //     one-use key (`once`, core › onceIn, as the depot forms of S-12e); the same key again gives back the first answer.
 //   - An acompte paid by a second « Payer » that read the request before the first one was done was paid twice: the
 //     request is read again under the person's lock.
+//   - A caisse removed twice at the same moment moved its money twice: under the caisse's lock, checked again there.
+//     A « Refuser » that read an acompte request while « Payer » was paying it marked the paid acompte « refusé »: under
+//     the person's lock, only while still waiting.
 //   - Already once, pinned here: money received from a company or a livreur (« Argent reçu », « Encaisser »), its
 //     cancel, a caisse move cancelled, a courier payment's « Reçu », an acompte « Payer » sent again after it was
 //     paid, a payment cancelled, two acompte asks at the same moment (the unique index pay_requests_one_pending, step
@@ -306,4 +309,37 @@ test('two acompte asks at the same moment, both reading « no request waiting »
   await Promise.allSettled([first, second]);
   const waiting = Number((await db.query(`SELECT count(*)::int AS n FROM pay_requests WHERE profile_id = $1 AND status = 'pending'`, [who.id]))[0].n);
   assert.equal(waiting, 1, 'one request waiting, never two');
+});
+
+test('a caisse removed twice at the same moment, its money moved to main: moved once', async () => {
+  const admin = await as(EMAILS.admin);
+  const made: any = await call('caisse.create', admin, { name: `Coffre ${randomUUID().slice(0, 6)}`, kind: 'cash' });
+  const key = made.key ?? `c${made.id}`;
+  await call('caisse.add', admin, { caisse: key, kind: 'income', amount: 5000, note: null });
+  const m0 = await bal(admin, 'main');
+  const r = await Promise.allSettled([call('caisse.remove', admin, { key, moveTo: 'main' }), call('caisse.remove', admin, { key, moveTo: 'main' })]);
+  assert.equal(r.filter((x) => x.status === 'fulfilled').length, 1, 'one remove is done');
+  assert.equal(await bal(admin, 'main'), m0 + 5000, 'its money in main once');
+  const left = Number((await db.query(`SELECT COALESCE(sum(amount), 0)::bigint AS v FROM cash_moves WHERE caisse = $1 AND cancelled_at IS NULL`, [key]))[0].v);
+  assert.equal(left, 0, 'the removed caisse is empty, never below zero');
+  // sent again afterwards: the caisse is gone, nothing moves
+  await assert.rejects(call('caisse.remove', admin, { key, moveTo: 'main' }));
+  assert.equal(await bal(admin, 'main'), m0 + 5000);
+});
+
+test('« Refuser » that read the acompte request while « Payer » was paying it: the payment stays, never « refusé »', async () => {
+  const admin = await as(EMAILS.admin);
+  await fill(admin);
+  const req = await pendingAsk(EMAILS.manager, 500);
+  let first!: Promise<unknown>;
+  const refuse = (async () => {
+    const late = held(admin, /INSERT INTO action_locks/, new Promise((ok) => setTimeout(ok, 0)).then(() => first));
+    return call('pay.refuse', late, { requestId: req });
+  })();
+  first = call('pay.pay', admin, { kind: 'acompte', requestId: req, caisse: 'main', amount: 500 });
+  const r = await Promise.allSettled([first, refuse]);
+  assert.equal(r[0].status, 'fulfilled');
+  assert.equal(r[1].status, 'rejected', 'the refusal finds it paid');
+  assert.equal((await db.query('SELECT status FROM pay_requests WHERE id = $1', [req]))[0].status, 'paid');
+  assert.equal(await payments(req), 1);
 });
