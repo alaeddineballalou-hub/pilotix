@@ -89,6 +89,18 @@ test('the plan: everything PAUSED, the goal’s objective, the ids in the link, 
   assert.equal(dof.creative_features_spec.text_optimizations.enroll_status, 'OPT_OUT');
 });
 
+test('« Animation Meta (gratuite) »: off unless turned on; then Meta animates the photo ads only, the rest stays off', () => {
+  const off: any = metaPlan(base()).creatives[0].body.degrees_of_freedom_spec;
+  assert.equal(off.creative_features_spec.image_animation.enroll_status, 'OPT_OUT', 'off by default: the words on a photo may move');
+  const mixed = metaPlan(base({ imageAnimation: true, media: [{ kind: 'photo', mediaId: 7, name: 'P1' }, { kind: 'video', mediaId: 3, url: 'https://x/lp/vid/3/a.mp4', name: 'V1' }] }));
+  const photo: any = mixed.creatives[0].body.degrees_of_freedom_spec;
+  const video: any = mixed.creatives[1].body.degrees_of_freedom_spec;
+  assert.equal(photo.creative_features_spec.image_animation.enroll_status, 'OPT_IN');
+  assert.equal(video.creative_features_spec.image_animation.enroll_status, 'OPT_OUT', 'a video stays as it is');
+  for (const f of ['text_optimizations', 'image_templates', 'image_background_gen', 'enhance_cta', 'image_uncrop']) assert.equal(photo.creative_features_spec[f].enroll_status, 'OPT_OUT', `${f} stays off: it could change a price`);
+  assert.equal(off.creative_features_spec.image_animation.enroll_status, 'OPT_OUT', 'the safe settings are never changed for the next ads');
+});
+
 test('the plan for each goal: messages (two apps), calls, form, campaign budget, one ad set per video', () => {
   const m = metaPlan(base({ goal: 'messages', link: null, channels: ['messenger', 'whatsapp'], welcome: { text: 'Salam 👋', questions: ['Le prix ?', 'Livraison ?'] } }));
   assert.equal(m.campaign.objective, 'OUTCOME_ENGAGEMENT');

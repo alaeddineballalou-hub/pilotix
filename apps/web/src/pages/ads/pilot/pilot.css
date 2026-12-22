@@ -299,6 +299,15 @@
 .pa-fb-play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; }
 .pa-fb-play svg { width: 54px; height: 54px; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .4)); }
 .pa-fb-more { position: absolute; top: 8px; inset-inline-end: 8px; background: rgba(15, 20, 30, .72); color: #fff; border-radius: 10px; padding: 2px 8px; font-size: 12px; }
+/* « Animation Meta (gratuite) »: the switch under the photos, and the preview's photo moving a little as Meta will */
+.pa-anim { margin: 4px 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--raise, #f6f7fb); }
+.pa-anim b { display: inline-flex; align-items: center; gap: 6px; }
+.pa-anim b svg { width: 16px; height: 16px; color: var(--c-accent-2); }
+.pa-fb-anim { position: absolute; bottom: 8px; inset-inline-start: 8px; display: inline-flex; align-items: center; gap: 5px; background: rgba(15, 20, 30, .72); color: #fff; border-radius: 10px; padding: 3px 9px; font-size: 12px; }
+.pa-fb-anim svg { width: 13px; height: 13px; }
+.pa-fb-media img.pa-fb-moving { animation: pa-move 3s ease-in-out infinite alternate; }
+@keyframes pa-move { from { transform: scale(1); } to { transform: scale(1.06) translateY(-1.5%); } }
+@media (prefers-reduced-motion: reduce) { .pa-fb-media img.pa-fb-moving { animation: none; } }
 .pa-fb-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--raise); }
 .pa-fb-foot > span:first-child { display: flex; flex-direction: column; min-width: 0; }
 .pa-fb-foot small { font-size: 11px; color: var(--c-muted); text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

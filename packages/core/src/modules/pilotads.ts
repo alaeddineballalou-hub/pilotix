@@ -48,6 +48,15 @@ export const SAFE_CREATIVE = {
   },
 } as const;
 
+/**
+ * The same, with Meta's Image Animation on (the owner, 22 Dec 2026: « OK » to a free « Animation Meta » switch): Meta's
+ * AI makes a photo ad a short video where the picture moves a little (mostly for Reels; Marketing API since 28 Jun
+ * 2026, `image_animation`). Photos only; off unless the person turns it on, since the words on a photo may move.
+ */
+export const ANIMATED_CREATIVE = {
+  creative_features_spec: { ...SAFE_CREATIVE.creative_features_spec, image_animation: { enroll_status: 'OPT_IN' } },
+} as const;
+
 export interface LaunchMedia {
   kind: 'photo' | 'video';
   /**
@@ -107,6 +116,8 @@ export interface LaunchInput {
   partner?: { igId: string | null; pageId: string | null } | null;
   /** …or one of the creator's own posts boosted, the shop as second name (with the creator's ad code when they gave one) */
   boost?: { platform: 'INSTAGRAM' | 'FACEBOOK'; contentId: string; adCode?: string | null } | null;
+  /** « Animation Meta (gratuite) »: Meta's AI makes each photo ad move a little (ANIMATED_CREATIVE); videos stay as they are */
+  imageAnimation?: boolean;
 }
 /** the goals a creator's post may be boosted for: an Instagram post gets the shop's link and button; a Facebook post stays as it is */
 export const BOOST_GOALS: Record<'INSTAGRAM' | 'FACEBOOK', readonly Goal[]> = { INSTAGRAM: ['sales', 'traffic', 'awareness'], FACEBOOK: ['awareness'] };
@@ -272,7 +283,11 @@ export function metaPlan(i: LaunchInput): LaunchPlan {
       }
       spec.link_data = { link, message: i.text.primary, name: clip(i.text.headline, 100), ...pic, call_to_action: cta, ...welcome };
     }
-    const body: Record<string, unknown> = { name: clip(`${i.name} · ${m.name}`, 200), object_story_spec: spec, degrees_of_freedom_spec: SAFE_CREATIVE };
+    const body: Record<string, unknown> = {
+      name: clip(`${i.name} · ${m.name}`, 200),
+      object_story_spec: spec,
+      degrees_of_freedom_spec: m.kind === 'photo' && i.imageAnimation ? ANIMATED_CREATIVE : SAFE_CREATIVE,
+    };
     if (i.goal === 'sales' || i.goal === 'traffic' || i.goal === 'awareness') body.url_tags = URL_TAGS;
     if (multi) body.asset_feed_spec = { optimization_type: 'DOF_MESSAGING_DESTINATION', call_to_actions: channels.map((c) => MESSAGE_CTA[c]) };
     // an ad in two names: the shop first, the creator second (Meta asks the creator if they have not said yes yet)

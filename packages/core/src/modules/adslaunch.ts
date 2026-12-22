@@ -452,6 +452,8 @@ export const LaunchSpec = z.object({
   into: z.object({ campaignId: z.string().regex(/^\d{6,25}$/), adsetId: z.string().regex(/^\d{6,25}$/).nullable() }).nullable().default(null),
   /** the product's bid limit (DA), typed for a new ad set in TEST or SCALE: kept for this product, next time */
   bidLimitDzd: z.number().int().positive().max(1_000_000).nullable().default(null),
+  /** « Animation Meta (gratuite) »: Meta's AI makes the photo ads move a little (pilotads.ts › ANIMATED_CREATIVE) */
+  imageAnimation: z.boolean().default(false),
 });
 export type LaunchSpec = z.infer<typeof LaunchSpec>;
 /** the bid limit typed for each product (« Où va la pub ? » in TEST or SCALE), in DA: { [product id]: DA } */
@@ -615,6 +617,7 @@ async function inputOf(
     includeAudiences: aud.include,
     bid: spec.bid ? { strategy: spec.bid.strategy, amountCents: spec.bid.usd ? budgetCents(spec.bid.usd, acct.currency, rate) : null } : null,
     start: spec.start,
+    imageAnimation: spec.imageAnimation,
   };
   // Marketing › Influenceurs: an ad in two names, or a creator's post boosted
   const extra: string[] = [];

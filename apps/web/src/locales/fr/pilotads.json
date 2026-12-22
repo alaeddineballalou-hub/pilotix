@@ -815,5 +815,10 @@
     "done_other": "{{count}} mises en pause",
     "failed_one": "{{count}} pas arrêtée : {{why}}",
     "failed_other": "{{count}} pas arrêtées : {{why}}"
+  },
+  "anim": {
+    "title": "Animation Meta (gratuite)",
+    "help": "L’IA de Meta fait bouger un peu vos photos, surtout dans les Reels. Gratuit. Les mots écrits sur une photo peuvent bouger : regardez la pub dans Meta avant de la lancer.",
+    "badge": "Animation Meta"
   }
 }

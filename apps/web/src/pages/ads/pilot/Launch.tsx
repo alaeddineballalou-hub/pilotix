@@ -79,6 +79,8 @@ interface Draft {
   into: { campaignId: string; adsetId: string | null } | null;
   /** the product's bid limit (DA): a new ad set in TEST or SCALE starts from it */
   bidLimitDzd: number | null;
+  /** « Animation Meta (gratuite) »: Meta's AI makes the photo ads move a little (off unless turned on) */
+  imageAnimation: boolean;
 }
 const fresh = (): Draft => ({
   id: null,
@@ -112,6 +114,7 @@ const fresh = (): Draft => ({
   partnerContentId: null,
   into: null,
   bidLimitDzd: null,
+  imageAnimation: false,
 });
 /** the goals a creator's post may be boosted for (an Instagram post gets the shop's link and button) */
 const BOOST_GOALS: Record<'INSTAGRAM' | 'FACEBOOK', Goal[]> = { INSTAGRAM: ['sales', 'traffic', 'awareness'], FACEBOOK: ['awareness'] };
@@ -144,6 +147,7 @@ const specOf = (d: Draft) => ({
   partnerContentId: d.goal === 'engagement' ? null : d.partnerContentId,
   into: d.into,
   bidLimitDzd: d.into ? d.bidLimitDzd : null,
+  imageAnimation: d.imageAnimation,
 });
 
 /** the campaign and ad set a draft goes into (null: a new campaign) */
@@ -807,6 +811,18 @@ function StepAd({ o, d, set, product, lib, refetchLib, pro, cancelBoost }: { o: 
       {!pro && <h3 className="pa-q">{t('pilotads.ask.ad')}</h3>}
       <PartnerPick o={o} d={d} set={set} />
       <MediaPicker d={d} set={set} lib={lib} refetchLib={refetchLib} product={product} />
+      {/* Meta's Image Animation (the owner, 22 Dec 2026: « OK »): free, photos only, off unless turned on */}
+      {lib.some((m) => m.kind === 'photo' && d.mediaIds.includes(m.id)) && (
+        <label className="pa-check pa-anim">
+          <input type="checkbox" checked={d.imageAnimation} onChange={(e) => set({ imageAnimation: e.target.checked })} />
+          <span>
+            <b>
+              <Icon name="sparkles" /> {t('pilotads.anim.title')}
+            </b>
+            <small>{t('pilotads.anim.help')}</small>
+          </span>
+        </label>
+      )}
       <div className="pa-words">
         <div className="pa-words-head">
           <span className="lab">{t('pilotads.ad.words')}</span>
@@ -1389,7 +1405,12 @@ function Preview({ o, d, lib }: { o: Opt; d: Draft; lib: Media[] }) {
         </div>
         <p className="pa-fb-text" dir={boost ? 'auto' : d.text.primary ? (d.lang === 'fr' ? 'ltr' : 'rtl') : undefined}>{text || t('pilotads.preview.textPh')}</p>
         <div className="pa-fb-media">
-          {first?.url ? <img src={first.url} alt="" /> : <Icon name="image" />}
+          {first?.url ? <img src={first.url} alt="" className={!boost && d.imageAnimation && first.kind === 'photo' ? 'pa-fb-moving' : undefined} /> : <Icon name="image" />}
+          {!boost && d.imageAnimation && first?.kind === 'photo' && (
+            <span className="pa-fb-anim">
+              <Icon name="sparkles" /> {t('pilotads.anim.badge')}
+            </span>
+          )}
           {first?.kind === 'video' && <span className="pa-fb-play"><Icon name="play" /></span>}
           {!boost && d.mediaIds.length > 1 && <span className="pa-fb-more ltr">+{d.mediaIds.length - 1}</span>}
         </div>

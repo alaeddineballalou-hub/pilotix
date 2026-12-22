@@ -815,5 +815,10 @@
     "done_other": "{{count}} paused",
     "failed_one": "{{count}} not stopped: {{why}}",
     "failed_other": "{{count}} not stopped: {{why}}"
+  },
+  "anim": {
+    "title": "Meta animation (free)",
+    "help": "Meta’s AI makes your photos move a little, mostly in Reels. Free. Words written on a photo may move: look at the ad in Meta before you launch it.",
+    "badge": "Meta animation"
   }
 }
