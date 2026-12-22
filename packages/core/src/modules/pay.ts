@@ -17,7 +17,7 @@
 //   - Acomptes: the agent asks, never more than what he earned in the open period (minus his acomptes) and the shop's
 //     monthly maximum, from the shop's day of the month. An acompte is taken off the pay of the period it was paid in.
 //   - Every payment waits for the agent's answer: « Reçu », or « Pas encore reçu » — the owners are told at once.
-import { agentPlanTask, CAISSE_LIMITS, planFee, planPriceBrackets, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payReadyAt, payTasksIn, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
+import { agentPlanTask, CAISSE_LIMITS, extraPieces, planFee, planPriceBrackets, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payReadyAt, payTasksIn, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
 import { z } from 'zod';
 import { isoDateTime } from '../zodkit';
 import { Db, iso, num } from '../db';
@@ -251,22 +251,12 @@ export function payOrderShape(itemsRaw: unknown, origRaw: unknown, services: Set
     e.value += num(i.q) * num(i.u);
     byProduct.set(num(i.p), e);
   }
-  // the pieces first ordered that are gone: changed for another product (or taken off)
-  let changed = 0;
-  for (const [p, q] of origQty) changed += Math.max(0, q - (byProduct.get(p)?.q ?? 0));
-  // the pieces above what was first ordered, product by product: a product changed takes the new products' pieces
-  // first (in the order of the lines), then more of a product first ordered; what is left is the upsell
-  const grew = [...byProduct]
-    .map(([productId, e], at) => ({ productId, price: Math.round(e.value / e.q), more: e.q - (origQty.get(productId) ?? 0), isNew: !origQty.has(productId), at }))
-    .filter((g) => g.more > 0);
-  let swap = changed;
-  const left: { productId: number; price: number; qty: number; at: number }[] = [];
-  for (const g of [...grew].sort((a, b) => Number(b.isNew) - Number(a.isNew) || a.at - b.at)) {
-    const taken = Math.min(swap, g.more);
-    swap -= taken;
-    if (g.more > taken) left.push({ productId: g.productId, price: g.price, qty: g.more - taken, at: g.at });
-  }
-  const extras = gain !== undefined && gain <= 0 ? [] : left.sort((a, b) => a.at - b.at).map(({ productId, price, qty }) => ({ productId, price, qty }));
+  // the pieces sold in addition: the one rule of the upsell (shared extraPieces: the mark and the stats read it too)
+  const left = extraPieces(
+    origList.map((o) => ({ productId: num(o.productId), variantId: o.variantId, qty: num(o.qty), unitPrice: num(o.unitPrice) })),
+    live.map((i) => ({ productId: num(i.p), variantId: i.v, qty: num(i.q), unitPrice: num(i.u) })),
+  );
+  const extras = gain !== undefined && gain <= 0 ? [] : left;
   const extra = extras.reduce((n, x) => n + x.qty, 0);
   // the main product: the first one ordered, while it is delivered; changed for another: the new one (the first line
   // not first ordered), else the first product delivered

@@ -10,7 +10,7 @@ import type { ChangeInput, ChangeState, ParcelInfo } from '../couriers/types';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, hasRole, notFound, proc, withActionLock } from '../rpc';
 import { ownAlertCtx } from './agencyscope';
-import { addEvent, FollowInput, readOrig, setCourierCost, setFollow, upsellFor } from './orders';
+import { addEvent, FollowInput, readOrig, serviceIds, setCourierCost, setFollow, upsellFor } from './orders';
 import { reportWrongQty } from './faults';
 import { SUB_MODIFIED } from '../couriers/alertstart';
 import { refuseHeld } from './held';
@@ -269,7 +269,7 @@ async function applyChange(ctx: Ctx, ch: any) {
       const line = (r: any) => ({ productId: num(r.product_id), variantId: numOrNull(r.variant_id), qty: num(r.qty), unitPrice: num(r.unit_price) });
       const kept = readOrig(o.orig_items);
       const orig = kept ?? origOf(oldLines.map((r) => ({ ...line(r), isUpsell: !!r.is_upsell })));
-      const up = upsellFor(!!o.is_exchange, orig, kept ? num(o.orig_discount) : num(o.discount), nowLines.map(line), discount);
+      const up = upsellFor(!!o.is_exchange, orig, kept ? num(o.orig_discount) : num(o.discount), nowLines.map(line), discount, await serviceIds(tx));
       put('has_upsell', up.value > 0);
       put('upsell_value', up.value);
       for (const [k, r] of nowLines.entries()) await tx.query('UPDATE order_items SET is_upsell = $2 WHERE id = $1', [r.id, up.flags[k] ?? false]);

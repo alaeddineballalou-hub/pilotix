@@ -607,7 +607,7 @@
     "pickStatus": "Choisissez d’abord un nouveau statut",
     "feeLocked": "Prix de la grille de livraison (wilaya, domicile ou bureau). Seule la remise peut être modifiée.",
     "upsell": "Upsell",
-    "upsellHint": "Compté automatiquement : ce que le client paie en plus de sa commande d’origine (pièces en plus, pack, produit ajouté ou plus cher), moins la remise ajoutée. Changer de couleur au même prix ne compte pas.",
+    "upsellHint": "Compté automatiquement : ce que le client paie en plus de sa commande d’origine (pièces en plus, pack ou autre produit ajouté), moins la remise ajoutée. Changer de produit, de couleur ou de taille ne compte pas, même plus cher.",
     "competitorHint": "bloque son appareil"
   },
   "noNext": "Plus de commande pour vous : demandez à votre manager de vous en donner",

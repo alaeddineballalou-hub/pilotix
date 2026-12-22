@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { upsellOf } from '@pilotix/shared';
 import { call, Ctx, Db } from '../index';
+import { UPSELL_NO_SWAP } from '../migrations/172_upsell_no_swap';
+import { payOrderShape } from '../modules/pay';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -16,7 +18,7 @@ before(async () => {
 
 const L = (productId: number, variantId: number, qty: number, unitPrice: number) => ({ productId, variantId, qty, unitPrice });
 
-test('the rule: more pieces, a pack, an added or dearer product count; same price, cheaper or the customer’s own pack do not', () => {
+test('the rule: more pieces, a pack or an added product count; a product, colour or size changed (even dearer) or the customer’s own pack do not', () => {
   const orig = [L(1, 10, 1, 3000)];
   // one more piece
   assert.deepEqual(upsellOf(orig, 0, [L(1, 10, 2, 3000)], 0), { value: 3000, flags: [true] });
@@ -24,8 +26,8 @@ test('the rule: more pieces, a pack, an added or dearer product count; same pric
   assert.deepEqual(upsellOf(orig, 0, [L(1, 10, 2, 2750)], 0), { value: 2500, flags: [true] });
   // another product added: only that line carries it
   assert.deepEqual(upsellOf(orig, 0, [L(1, 10, 1, 3000), L(2, 20, 1, 1800)], 0), { value: 1800, flags: [false, true] });
-  // a dearer variant of the same product
-  assert.deepEqual(upsellOf(orig, 0, [L(1, 11, 1, 3600)], 0), { value: 600, flags: [true] });
+  // a dearer variant of the same product: a change, not an upsell (the owner, 10 and 22 Dec 2026)
+  assert.deepEqual(upsellOf(orig, 0, [L(1, 11, 1, 3600)], 0), { value: 0, flags: [false] });
   // the same piece typed at a higher price (even 1 DA): nothing sold in addition, no upsell
   assert.deepEqual(upsellOf(orig, 0, [L(1, 10, 1, 3001)], 0), { value: 0, flags: [false] });
   assert.deepEqual(upsellOf(orig, 0, [L(1, 10, 1, 3601), L(2, 20, 1, 1800)], 0), { value: 1800, flags: [false, true] });
@@ -122,4 +124,62 @@ test('always counted by Pilotix: a mark sent by a screen is not taken, a copy st
   // the demo orders (written straight into the database) got their copy, and the flag agrees with the value
   const bad = await db.query(`SELECT count(*)::int AS n FROM orders WHERE orig_items IS NULL OR has_upsell <> (upsell_value > 0)`);
   assert.equal(bad[0].n, 0);
+});
+
+// The owner, 22 Dec 2026, of the swaps the stats counted as upsells: « remove this it does not count as upsell we count
+// confirmation more for that product only ». The orders he looked at (Baby joy, 1–15 Dec 2026), without their customers.
+const CASES: { name: string; orig: ReturnType<typeof L>[]; now: ReturnType<typeof L>[]; disc: number; value: number; flags: boolean[]; price: number }[] = [
+  { name: 'a bike changed for a dearer one', orig: [L(8, 80, 1, 9950)], now: [L(4, 40, 1, 17950)], disc: 1000, value: 0, flags: [false], price: 17950 },
+  { name: 'two bikes changed for two dearer ones', orig: [L(8, 80, 2, 9950)], now: [L(4, 41, 1, 14950), L(4, 42, 1, 14950)], disc: 1300, value: 0, flags: [false, false], price: 14950 },
+  { name: 'a dearer model of the same pot', orig: [L(21, 210, 1, 1500)], now: [L(21, 211, 1, 1800)], disc: 80, value: 0, flags: [false], price: 1800 },
+  { name: 'a second, dearer size added', orig: [L(4, 43, 1, 11500)], now: [L(4, 43, 1, 11500), L(4, 44, 1, 17950)], disc: 2000, value: 14725, flags: [false, true], price: 11500 },
+  { name: 'a second piece', orig: [L(8, 80, 1, 9950)], now: [L(8, 80, 2, 9950)], disc: 600, value: 9350, flags: [true], price: 9950 },
+  { name: 'three more in another colour', orig: [L(21, 212, 3, 1800)], now: [L(21, 212, 3, 1800), L(21, 213, 3, 1800)], disc: 0, value: 5400, flags: [false, true], price: 1800 },
+  { name: 'another product added', orig: [L(137, 1, 1, 2300)], now: [L(137, 1, 1, 2300), L(17, 2, 1, 19950)], disc: 1100, value: 18850, flags: [false, true], price: 2300 },
+  { name: 'a bike changed for a dearer one, and a hat added', orig: [L(8, 80, 1, 9950)], now: [L(4, 40, 1, 17950), L(5, 50, 1, 1600)], disc: 0, value: 1600, flags: [false, true], price: 17950 },
+];
+const items = (x: ReturnType<typeof L>[]) => x.map((l) => ({ p: l.productId, v: l.variantId, q: l.qty, u: l.unitPrice, n: 'x' }));
+
+test('a product, a model or a size changed is never an upsell, and the mark and the pay say the same', () => {
+  for (const c of CASES) {
+    const up = upsellOf(c.orig, 0, c.now, c.disc);
+    assert.deepEqual(up, { value: c.value, flags: c.flags }, c.name);
+    const pay = payOrderShape(items(c.now), c.orig, new Set(), up.value);
+    assert.equal(pay.extra > 0, up.value > 0, `${c.name}: the pay agrees`);
+    assert.equal(pay.price, c.price, `${c.name}: the confirmation is paid at this price`);
+  }
+  // « Montage » alone is not an upsell
+  assert.deepEqual(upsellOf([L(8, 80, 1, 9950)], 0, [L(8, 80, 1, 9950), L(99, 990, 1, 1000)], 0, new Set([99])), { value: 0, flags: [false, false] });
+});
+
+test('step 172: the orders already made lose the upsell of a change, and keep the real ones', async () => {
+  // two products of the demo catalogue with two variants each stand for the products of a case
+  const pv = await db.query(`SELECT v.product_id AS p, (array_agg(v.id ORDER BY v.id))[1:2] AS v FROM product_variants v JOIN products p ON p.id = v.product_id
+     WHERE NOT p.is_service GROUP BY v.product_id HAVING count(*) >= 2 ORDER BY v.product_id LIMIT 3`);
+  assert.equal(pv.length, 3);
+  const ids = (await db.query(`SELECT id FROM orders WHERE NOT is_exchange AND conf_status = 'confirmed' ORDER BY id LIMIT ${CASES.length}`)).map((r: any) => Number(r.id));
+  assert.equal(ids.length, CASES.length);
+  for (const [k, c] of CASES.entries()) {
+    const all = [...c.orig, ...c.now];
+    const ps = [...new Set(all.map((l) => l.productId))];
+    const real = (l: (typeof all)[number]) => {
+      const at = pv[ps.indexOf(l.productId)];
+      const vs = [...new Set(all.filter((x) => x.productId === l.productId).map((x) => x.variantId))];
+      return { ...l, productId: Number(at.p), variantId: Number(at.v[vs.indexOf(l.variantId)]) };
+    };
+    const sum = (x: typeof all) => x.reduce((s, l) => s + l.qty * l.unitPrice, 0);
+    await db.query('DELETE FROM order_items WHERE order_id = $1', [ids[k]]);
+    for (const l of c.now.map(real))
+      await db.query(`INSERT INTO order_items (order_id, product_id, variant_id, name, variant_title, qty, unit_price, purchase_price, is_upsell) VALUES ($1,$2,$3,'x','',$4,$5,0,true)`, [ids[k], l.productId, l.variantId, l.qty, l.unitPrice]);
+    // as they were counted until now: everything he pays above his first order
+    await db.query('UPDATE orders SET orig_items = $2::jsonb, orig_discount = 0, discount = $3, has_upsell = true, upsell_value = $4 WHERE id = $1', [ids[k], JSON.stringify(c.orig.map(real)), c.disc, sum(c.now) - sum(c.orig) - c.disc]);
+  }
+  for (const once of [1, 2]) {
+    await db.query(UPSELL_NO_SWAP);
+    for (const [k, c] of CASES.entries()) {
+      const o = (await db.query('SELECT has_upsell, upsell_value FROM orders WHERE id = $1', [ids[k]]))[0];
+      const f = (await db.query('SELECT is_upsell FROM order_items WHERE order_id = $1 ORDER BY id', [ids[k]])).map((r: any) => r.is_upsell);
+      assert.deepEqual([o.has_upsell, Number(o.upsell_value), f], [c.value > 0, c.value, c.flags], `${c.name} (run ${once})`);
+    }
+  }
 });
