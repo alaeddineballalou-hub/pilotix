@@ -902,6 +902,14 @@
   "P2-07b": {
    "hash": "16e031c13f39",
    "words": "One test that follows an exchange: new piece out, old piece back, ticket closed"
+  },
+  "S-11e1": {
+   "hash": "3a0e31e7c911",
+   "words": "Before jobs run apart: ZR never gets too many calls, and you get an alert if jobs stop"
+  },
+  "S-11e2": {
+   "hash": "6db3c5a5a8bf",
+   "words": "Jobs get their own box on the live server, so a heavy job no longer slows the agents"
   }
  },
  "decisions": {
