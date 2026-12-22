@@ -95,6 +95,9 @@ export interface SendResult {
 }
 
 export interface TrackItem {
+  /** written by `track`: the courier asked to slow down before this parcel was read (S-11c2: a webhook's read is tried
+   *  again); it has no answer */
+  unread?: boolean;
   id: number;
   tracking: string;
   extId: string | null;
@@ -136,8 +139,7 @@ export interface TrackResult {
   costs?: CourierCosts;
   /** the courier could not answer for this parcel (not found, error): reported, the parcel is left as it is */
   error?: string;
-  /** …because the courier is away for now (no answer, 5xx, « slow down »): a webhook's read is tried again (S-11c2). Alone,
-   *  without `error`: this parcel was not read at all, and nothing is said of it, as before */
+  /** …because the courier is away for now (no answer, 5xx, « slow down »): a webhook's read is tried again (S-11c2) */
   away?: boolean;
   /** the courier says this parcel was swapped (ZR: its « swap » count): who it goes to now, as the courier has it — a swap
    *  made in its own space is put on the right order by the sync */

@@ -527,6 +527,7 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
   for (const w of watched) if (!endedIds.has(num(w.id))) parcels.push(w);
   if (!parcels.length) return { company: c.name, checked: 0, changed: 0, fees: 0 };
   let answers: TrackResult[];
+  let items: TrackItem[] = [];
   if (isDemo(ctx)) {
     answers = [];
     // a company whose API gives its prices: its statuses bring them, with the weight it counted
@@ -543,7 +544,7 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
       if (next) answers.push({ id: num(p.id), status: word(c.kind, next), mapped: next, at: new Date(ctx.now()).toISOString(), ...(costs.has(num(p.id)) ? { costs: costs.get(num(p.id)) } : {}) });
     }
   } else {
-    const items: TrackItem[] = parcels.map((p: any) => ({ id: num(p.id), tracking: p.tracking, extId: p.ext_id }));
+    items = parcels.map((p: any) => ({ id: num(p.id), tracking: p.tracking, extId: p.ext_id }));
     answers = (await courierOf(ctx)('track', { companyId: c.id, items }, ctx)) as TrackResult[];
   }
   const defaults = ADAPTERS[c.kind]?.statuses ?? {};
@@ -592,9 +593,8 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
   /** …of them, the ones out for delivery again with the old problem still written next to the status */
   const outAgainIds = new Set<number>();
   /** parcels not read because the company is away for now (a webhook's read is tried again: hookWork) */
-  const away = answers.filter((a) => a.away).length;
+  const away = answers.filter((a) => a.away).length + items.filter((x) => x.unread).length;
   for (const a of answers) {
-    if (a.away && !a.error) continue;
     const p = parcels.find((x: any) => num(x.id) === a.id);
     if (!p) continue;
     if (a.error) {

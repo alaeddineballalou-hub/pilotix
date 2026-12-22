@@ -1208,7 +1208,7 @@ export const zr: CourierAdapter = {
         // ZR still says « too many » after the wait: stop here, keep what was read (nothing read at all: said as before)
         if (e.status === 429) {
           if (!out.length && !e.ourWait) throw e;
-          for (const left of items.slice(items.indexOf(it))) out.push({ id: left.id, status: '', away: true });
+          for (const left of items.slice(items.indexOf(it))) left.unread = true;
           break;
         }
         // told to the suivi (sync result) instead of being skipped in silence: the parcel would never update again

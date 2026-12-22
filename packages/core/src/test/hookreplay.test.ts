@@ -68,6 +68,23 @@ test('a courier’s call read through the real ZR and Maystro: away → a passin
     assert.equal((await work()).checked, 1);
     assert.equal(asked, 5, 'each try asked ZR');
     assert.equal((await db.query('SELECT ext_status FROM orders WHERE id = $1', [o.id]))[0].ext_status, 'Livré', 'back: the parcel follows it');
+    // two parcels in one call, ZR asks to slow down after the first: the first is written, the call is tried again
+    const o2 = (await db.query(`SELECT id FROM orders WHERE follow_status = 'shipped' AND id <> $1 ORDER BY id LIMIT 1`, [o.id]))[0] as any;
+    await db.query(`UPDATE orders SET company_id = $2, tracking = 'HQ-ZR-2', ext_id = NULL, ext_status = NULL, livreur_id = NULL WHERE id = $1`, [o2.id, zr.id]);
+    const o3 = (await db.query(`SELECT id FROM orders WHERE follow_status = 'shipped' AND id <> ALL($1) ORDER BY id LIMIT 1`, [[o.id, o2.id]]))[0] as any;
+    await db.query(`UPDATE orders SET company_id = $2, tracking = 'HQ-ZR-3', ext_id = NULL, ext_status = NULL, livreur_id = NULL WHERE id = $1`, [o3.id, zr.id]);
+    const both = () => {
+      resetZrGate();
+      return call('delivery.hookWork', sys, { companyId: Number(zr.id), trackings: ['HQ-ZR-2', 'HQ-ZR-3'], extIds: [] }) as Promise<any>;
+    };
+    const written = async () => Number((await db.query(`SELECT count(*)::int AS n FROM orders WHERE id = ANY($1) AND ext_status = 'Livré'`, [[o2.id, o3.id]]))[0].n);
+    let reads = 0;
+    answer = () => (reads++ === 0 ? json({ state: { name: 'livre', description: 'Livré' } }) : json({}, 429));
+    await assert.rejects(both(), passing, 'one parcel left unread');
+    assert.equal(await written(), 1, 'the one read is written');
+    answer = () => json({ state: { name: 'livre', description: 'Livré' } });
+    await both();
+    assert.equal(await written(), 2, 'the next try reads the other');
     const c = { id: 1, name: 'maystro', kind: 'maystro', secret: { token: 't' }, settings: {}, statusMap: {}, shop: {}, cacheKey: 'hq-maystro' } as any;
     const one = [{ id: 7, tracking: 'M1', extId: '55' }];
     answer = () => json({}, 503);

@@ -99,7 +99,7 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
 - Couriers' and SMS webhooks (S-11c2) the same way: key and signature checked (`delivery.hookAuth`, `notify.hookAuth`), saved,
   200, then `delivery.hookWork` / `notify.smsEvent` with the same 10 tries. Couriers have their own queue
   (`pilotix-couriers`): a slow courier never holds a customer's message. A courier away, failing (5xx) or asking to slow
-  down is tried again (ZR's and Maystro's parcel-by-parcel reads say it with `away`; a call that names no parcel is not, for
+  down is tried again (ZR's and Maystro's parcel-by-parcel reads say it with `away` / `unread`; a call that names no parcel is not, for
   them); one that says no (keys refused, 404) is left to the 30-minute sync. Redis away: worked before the
   answer, so an error makes the sender send again. Stores' orders (`hooks/orders`) are still worked before their answer: it
   carries the order's number.
