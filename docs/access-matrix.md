@@ -1017,6 +1017,7 @@ to show or hide the same thing. The administrator passes every one; no right is 
 
 | Route | V | AM | C | S | D | L | M | SAV | CM | Written roles |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|---|
+| `auth.twostep.reset` |  |  |  |  |  |  |  |  |  | — (administrator only) |
 | `cm.video.part` | ✓ |  |  |  |  |  | ✓ |  |  | marketer |
 | `mcp.log.team` |  |  |  |  |  |  |  |  |  | — (administrator only) |
 | `me.referrals` |  |  |  |  |  |  |  |  |  | — (administrator only) |

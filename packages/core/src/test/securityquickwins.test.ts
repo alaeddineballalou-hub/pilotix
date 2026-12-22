@@ -19,6 +19,7 @@ const LIFETIMES: { file: string; code: RegExp; page: string }[] = [
   { file: 'packages/core/src/appsession.ts', code: /idleDays: 7,/, page: '| A shop session, in the phone app | `7d` (`APP_EXPIRES`), again at each use |' },
   { file: 'apps/server/src/api.ts', code: /const token = await this\.jwt\.signAsync\(next, \{ expiresIn: core\.APP_EXPIRES \}\);/, page: '| A phone session renewed at use (AuthGuard) | `7d` from that use |' },
   { file: 'apps/server/src/api.ts', code: /typ: 'pick' \}, \{ secret: pickSecret\(\), expiresIn: '15m' \}/, page: "| The store picker's ticket | `15m` |" },
+  { file: 'apps/server/src/api.ts', code: /typ: 'two-step' \}, \{ secret: twoStepSecret\(\), expiresIn: '10m' \}/, page: "| The login's second-step ticket | `10m` |" },
   { file: 'packages/core/src/appintegrity.ts', code: /maxAgeSeconds: 300,/, page: "| The phone app's Play Integrity nonce (P1-07c2a) | `300` s (`PLAY_INTEGRITY.maxAgeSeconds`), once |" },
   { file: 'apps/server/src/api.ts', code: /const DOOR_TICKET_LIFE = '2m';/, page: '`2m` (`DOOR_TICKET_LIFE`), opens once' },
   { file: 'apps/server/src/platform.ts', code: /typ: 'staff' \}, \{ secret: staffSecret\(\), expiresIn: '12h' \}/, page: '| A platform staff session | `12h` |' },
@@ -35,7 +36,7 @@ const LIFETIMES: { file: string; code: RegExp; page: string }[] = [
 ];
 
 /** Every place the server signs a token: a new one needs its line in the page's table and here. */
-const SIGNERS: Record<string, number> = { 'apps/server/src/api.ts': 4, 'apps/server/src/platform.ts': 5 };
+const SIGNERS: Record<string, number> = { 'apps/server/src/api.ts': 5, 'apps/server/src/platform.ts': 5 };
 
 test('each login lifetime on the page is the one the code sets', () => {
   const page = read(PAGE);

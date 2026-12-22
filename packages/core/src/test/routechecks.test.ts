@@ -32,6 +32,8 @@ const BEFORE: Record<RouteKey, (s: Session) => boolean> = {
   'me.referrals': (s) => !!s.isAdmin,
   'mcp.log.team': (s) => !!s.isAdmin,
   'cm.video.part': (s) => hasRole(s, 'marketer'),
+  // new with R-06a: the administrators only
+  'auth.twostep.reset': (s) => !!s.isAdmin,
 };
 
 test('mayUseRoute gives what each inline check gave, for every set of roles', () => {
@@ -57,7 +59,7 @@ test('the matrix rows of the routes give mayUseRoute’s answer for each role al
 test('each route of the server reads mayUseRoute, and no inline copy comes back', () => {
   const api = read('apps/server/src/api.ts');
   const mcp = read('apps/server/src/mcp.ts');
-  const where: Record<RouteKey, string> = { 'shop.domain.set': api, support: api, 'me.referrals': api, 'cm.video.part': api, 'mcp.log.team': mcp };
+  const where: Record<RouteKey, string> = { 'shop.domain.set': api, support: api, 'me.referrals': api, 'cm.video.part': api, 'auth.twostep.reset': api, 'mcp.log.team': mcp };
   for (const [key, src] of Object.entries(where)) assert.ok(src.includes(`mayUseRoute(req.session, '${key}')`), key);
   for (const [file, src] of [['api.ts', api], ['mcp.ts', mcp]] as const) {
     assert.doesNotMatch(src, /!\s*req\.session\.isAdmin\b/, `${file}: an inline administrator check — add the route to ROUTE_ROLES`);

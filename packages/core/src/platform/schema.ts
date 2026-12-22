@@ -770,6 +770,15 @@ END $$;
 ALTER TABLE platform.signup_requests ADD COLUMN IF NOT EXISTS business text NOT NULL DEFAULT 'produits';
 `;
 
+/** p050: a person's second login step (twostep.ts): the app's secret (sealed), on or not, the last step used, the backup codes left (hashed). */
+const ACCOUNT_TWO_STEP_SQL = `
+ALTER TABLE platform.accounts ADD COLUMN IF NOT EXISTS totp_secret text;
+ALTER TABLE platform.accounts ADD COLUMN IF NOT EXISTS totp_on boolean NOT NULL DEFAULT false;
+ALTER TABLE platform.accounts ADD COLUMN IF NOT EXISTS totp_step bigint;
+ALTER TABLE platform.accounts ADD COLUMN IF NOT EXISTS totp_at timestamptz;
+ALTER TABLE platform.accounts ADD COLUMN IF NOT EXISTS totp_backup text[] NOT NULL DEFAULT '{}';
+`;
+
 export const PLATFORM_MIGRATIONS: [string, string][] = [
   ['p001_platform', P001],
   ['p002_accounts_signup_domains', P002],
@@ -875,6 +884,8 @@ export const PLATFORM_MIGRATIONS: [string, string][] = [
   // a store's kind of business (shared business.ts, the owner 21 Dec 2026): « produits » for every store before it, a
   // service for the sellers who chose one at the sign-up (kept with the request until the e-mail is confirmed)
   ['p049_business', BUSINESS_SQL],
+  // the second step of a shop person's login (ledger R-06, optional)
+  ['p050_account_two_step', ACCOUNT_TWO_STEP_SQL],
 ];
 
 /** Creates or updates the platform's tables. */

@@ -6,8 +6,8 @@
 > has no description: a new door without a login always shows here. To write it again: `UPDATE_PUBLIC_ROUTES=1 npm test`.
 > Ledger P1-04 (14 Dec 2026). A gap found here is its own change with a test (ledger rows P1-04a…).
 
-**87 doors** (a route decorator under `@Public()`; one door may answer on two paths, e.g. `/api/lp/…` and
-`/api/s/<shop>/lp/…`): `api.ts` 75, `mcp.ts` 9, `platform.ts` 3.
+**88 doors** (a route decorator under `@Public()`; one door may answer on two paths, e.g. `/api/lp/…` and
+`/api/s/<shop>/lp/…`): `api.ts` 76, `mcp.ts` 9, `platform.ts` 3.
 
 ## Keys
 
@@ -16,7 +16,7 @@ What lets a request through, since no login does (each door's own key is in its 
 | Strength | Meaning | Doors |
 |---|---|--:|
 | strong | a secret of about 96 bits or more, made by the server or the outside service, signed or compared in constant time | 37 |
-| medium | a shorter secret, or one a person types (a password, a code sent to them) | 10 |
+| medium | a shorter secret, or one a person types (a password, a code sent to them) | 11 |
 | open | nothing secret: anyone may call it (a page, a picture, a form, a fixed answer) | 40 |
 
 ## Gaps found
@@ -50,8 +50,9 @@ Counted per address = per IPv6 /64 block (`net.ts › ipNet`). Three kinds:
 | `GET /api/health` | `api.ts` `health` | Reads `SELECT 1` on the platform database. | none: open to anyone (open) | — | none of its own | — |
 | `POST /api/auth/phone` | `api.ts` `phone` | « Vérifiez votre numéro »: saves the account's phone, or sends / checks a WhatsApp code. | the login's picker ticket (signed, 15 min) + the WhatsApp code (6 digits) (medium) | — | 20 calls (codes asked) and 20 failures (wrong codes) / 15 min per address; per account 1 code a minute, 5 an hour, 5 tries each; 60 codes an hour on the whole platform (`PHONE_CODE.platformPerHour`, with the sign-up form) | `checkLogin` `failedLogin` |
 | `POST /api/auth/app-nonce` | `api.ts` `appNonce` | Makes a one-time number for the phone app's Play Integrity proof at its next login (`appintegrity.ts › makeNonce`, an HMAC of the server's secret; reads and writes nothing). | none: open to anyone (open) | — | none of its own | — |
-| `POST /api/auth/login` | `api.ts` `login` | Checks the password, then the picker or a shop token. | e-mail + password (a person types it) (medium) | — | 10 tries / 15 min per address, 5 per e-mail and address, a count per account; robot check (Turnstile) after failures | `checkLogin` `failedLogin` `robotGate` |
-| `POST /api/auth/social` | `api.ts` `social` | Google login: makes or reads the account, then the picker or a shop token. | Google's signed identity token (strong) | — | 20 failures / 15 min per address | `checkLogin` `failedLogin` |
+| `POST /api/auth/login` | `api.ts` `login` | Checks the password, then the second step (when the person turned it on), the picker or a shop token. | e-mail + password (a person types it) (medium) | — | 10 tries / 15 min per address, 5 per e-mail and address, a count per account; robot check (Turnstile) after failures | `checkLogin` `failedLogin` `robotGate` |
+| `POST /api/auth/twostep` | `api.ts` `twoStep` | The second step of the login: the authenticator's 6 digits or a backup code, then the picker or a shop token. | the login's second-step ticket (signed, 10 min, token version) + 6 digits or a backup code (50 bits), each once (medium) | — | 10 failures / 15 min per address, 5 per account | `checkLogin` `failedLogin` |
+| `POST /api/auth/social` | `api.ts` `social` | Google login: makes or reads the account, then the second step (when the person turned it on), the picker or a shop token. | Google's signed identity token (strong) | — | 20 failures / 15 min per address | `checkLogin` `failedLogin` |
 | `POST /api/auth/pick` | `api.ts` `pick` | Enters the chosen shop: a shop token. | the picker ticket (signed, 15 min, token version) (strong) | — | none of its own | — |
 | `GET /api/door` | `api.ts` `doorState` | Reads whether the backup door is on (control room › Réglages). | none: open to anyone (open) | — | none of its own | — |
 | `POST /api/auth/door` | `api.ts` `doorEnter` | Opens the session carried from the other address: a shop token. | the door ticket (signed, 2 min, revoked once used: two calls at the same instant could both pass) (strong) | — | 30 failures / 15 min per address | `checkLogin` `failedLogin` |

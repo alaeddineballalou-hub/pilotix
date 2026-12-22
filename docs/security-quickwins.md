@@ -10,7 +10,7 @@ order form and landing pages. The CI-only `JWT_SECRET` / `DATA_KEY` were P1-07a 
 ## 1. How long a login lasts
 
 Every token is a signed JWT (`@nestjs/jwt`). A shop's tokens are signed with `JWT_SECRET`; the platform's staff, the
-store picker and the backup door use their own secrets derived from it (`staffSecret`, `pickSecret`, `doorSecret`), so
+store picker, the second step and the backup door use their own secrets derived from it (`staffSecret`, `pickSecret`, `twoStepSecret`, `doorSecret`), so
 one kind is never accepted as another.
 
 | Token | Lives | Where it is made | How it ends early |
@@ -20,6 +20,7 @@ one kind is never accepted as another.
 | A phone session renewed at use (AuthGuard) | `7d` from that use | `api.ts › AuthGuard.renewApp`: a phone token more than an hour old gets a fresh one of the same session (same `jti`) in the `X-Pilotix-Token` header (exposed by CORS, `main.ts`); the page keeps it (`web backend.ts › renewed`). A phone token made before 15 Dec 2026 (30 days, no mark) is moved to this rule at its first use | the same as above |
 | The phone app's Play Integrity nonce (P1-07c2a) | `300` s (`PLAY_INTEGRITY.maxAgeSeconds`), once | `api.ts › appNonce` (`/auth/app-nonce`, HMAC of `JWT_SECRET`, `appintegrity.ts › makeNonce`); Google's verdict must be as young | used once (kept in `platform.revoked_tokens`) |
 | The store picker's ticket | `15m` | `api.ts › pickTicket` (`pickSecret`) | a new password (`atv`) |
+| The login's second-step ticket | `10m` | `api.ts › proven` (`twoStepSecret`), only when the person turned the second step on (`packages/core/src/platform/twostep.ts`, R-06a) | a new password or an administrator's reset (`atv`) |
 | The backup door's ticket (pilotix.online ↔ direct) | `2m` (`DOOR_TICKET_LIFE`), opens once | `api.ts › doorTicket` (`doorSecret`) | used once (revoked); the session it came from ends |
 | A platform staff session | `12h` | `platform.ts › sign` (`staffSecret`) | a new password (`tv`) |
 | The staff's second-step ticket (code app or WhatsApp code) | `10m` | `platform.ts` (`staff-totp`, `staff-code`) | — |

@@ -153,6 +153,8 @@ const ClientReports = z.object({
 });
 /** The store picker's ticket (after the password, before a store is chosen) is signed with its own key. */
 const pickSecret = () => `${config.jwtSecret}:pick`;
+/** The second step's ticket (after the password or Google, before the code: core twostep.ts): its own key, so it opens nothing else. */
+const twoStepSecret = () => `${config.jwtSecret}:two-step`;
 /** The backup door's ticket (a session carried from one address of the server to the other) has its own key too. */
 const doorSecret = () => `${config.jwtSecret}:door`;
 /** How long a door ticket lives: the time to open the other address, no more (it is in that address for a moment). */
@@ -432,6 +434,8 @@ const queryOf = (req: { url?: string }) => {
 
 const LoginBody = z.object({ email: z.string().email().max(ACCOUNT_LIMITS.emailMax), password: z.string().min(1).max(ACCOUNT_LIMITS.passwordMax), shop: z.number().int().positive().optional(), turnstile: z.string().max(4000).optional() });
 const PickBody = z.object({ ticket: z.string().max(4000), shop: z.number().int().positive() });
+/** The second step of a login: the app's code or a backup code */
+const TwoStepBody = z.object({ ticket: z.string().max(4000), code: z.string().trim().min(1).max(20), shop: z.number().int().positive().optional() });
 /** « Vérifiez votre numéro »: the number (and the WhatsApp code when it is asked), with the login's ticket */
 const PhoneBody = z.object({ ticket: z.string().max(4000), phone: z.string().trim().min(1).max(ACCOUNT_LIMITS.phoneMax), code: z.string().trim().max(12).optional(), shop: z.number().int().positive().optional() });
 const ForgotBody = z.object({ email: z.string().email().max(ACCOUNT_LIMITS.emailMax) });
@@ -696,7 +700,17 @@ class ApiController {
   }
 
   /**
-   * After the person is proven (password, Google, sign-up link): their number first when the account has none (with its
+   * The password, Google or the sign-up link was right. With the second step on (core twostep.ts), a ticket for it and
+   * nothing else: no store's name, no picker ticket, before the code (auth/twostep). Else straight on.
+   */
+  private async proven(acc: core.Account, shop?: number) {
+    if (!acc.twoStep) return this.proceed(acc, shop);
+    const ticket = await this.jwt.signAsync({ acc: acc.id, atv: acc.tokenVersion, typ: 'two-step' }, { secret: twoStepSecret(), expiresIn: '10m' });
+    return { twoStep: true as const, ticket, account: { name: acc.name, email: acc.email }, shop: shop ?? null };
+  }
+
+  /**
+   * After the person is proven (password, Google, sign-up link; and the second step when it is on): their number first when the account has none (with its
    * WhatsApp code when it is on: checked once, when the account gets its number), then the store asked for, their only
    * store, or the picker.
    */
@@ -814,7 +828,123 @@ class ApiController {
     clearLogin(mailKey);
     clearLogin(acctKey);
     // the number first (when missing); then one store (or the one asked for): straight in; several or none: the picker
+    return this.proven(acc, b.data.shop);
+  }
+
+  /**
+   * The second step of the login: the authenticator's code or a backup code, then the person goes on as after a login
+   * without it. 10 wrong codes per 15 minutes per address, 5 per account from any address (the tries still being checked
+   * count too): only someone who already has the password can use them up, and a new password ends their ticket.
+   */
+  @Public()
+  @Post('auth/twostep')
+  async twoStep(@Body() body: unknown, @Req() req: { ip?: string }) {
+    const ipKey = `twostep:${ipOf(req)}`;
+    checkLogin(ipKey, 10);
+    const b = TwoStepBody.safeParse(body);
+    if (!b.success) throw new core.AppError('bad_request', 'Tapez le code à 6 chiffres, ou un code de secours');
+    const expired = () => {
+      failedLogin(ipKey);
+      return new core.AppError('unauthorized', 'Session expirée, reconnectez-vous');
+    };
+    let c: { acc?: number; atv?: number; typ?: string };
+    try {
+      c = await this.jwt.verifyAsync(b.data.ticket, { secret: twoStepSecret() });
+    } catch {
+      throw expired();
+    }
+    const acc = c.typ === 'two-step' && c.acc ? await core.accountById(this.core.t, Number(c.acc)) : null;
+    if (!acc || acc.tokenVersion !== Number(c.atv) || !acc.twoStep) throw expired();
+    await this.twoStepTry(acc.id, async () => {
+      if (await core.twoStepCheck(this.core.t, acc.id, b.data.code)) return;
+      failedLogin(ipKey);
+      throw new core.AppError('unauthorized', 'Code incorrect : tapez le code que montre l’application maintenant, ou un code de secours pas encore utilisé');
+    });
     return this.proceed(acc, b.data.shop);
+  }
+
+  /** One try of an account's code or password for the second step: 5 failures per 15 minutes, whatever the address. */
+  private async twoStepTry<T>(accountId: number, run: () => Promise<T>): Promise<T> {
+    const key = `twostep-acc:${accountId}`;
+    checkLogin(key, 5, true);
+    try {
+      const out = await run();
+      clearLogin(key);
+      return out;
+    } catch (e) {
+      failedLogin(key);
+      throw e;
+    }
+  }
+
+  /** The logged-in person's account, for their own second step (the demo's accounts are shared: never there). */
+  private async twoStepAccount(req: ShopRequest): Promise<core.Account> {
+    if (req.shop.shop.demo) throw new core.AppError('forbidden', 'Pas dans la boutique démo : ses comptes sont partagés par tous les visiteurs');
+    const acc = await core.accountByEmail(this.core.t, req.session.profile.email);
+    if (!acc) throw new core.AppError('forbidden', 'Compte introuvable');
+    return acc;
+  }
+
+  /** Mon profil › second step: on or not, since when, the backup codes left. */
+  @Get('auth/twostep/state')
+  async twoStepState(@Req() req: ShopRequest) {
+    return core.twoStepState(this.core.t, (await this.twoStepAccount(req)).id);
+  }
+
+  /** A new secret (its QR code), with the password: a session left open is not enough to lock the person out. */
+  @Post('auth/twostep/start')
+  async twoStepStart(@Body() body: any, @Req() req: ShopRequest) {
+    const acc = await this.twoStepAccount(req);
+    if (!acc.hasPassword) throw new core.AppError('bad_request', 'Choisissez d’abord un mot de passe avec « Mot de passe oublié » (un lien arrive par e-mail), puis activez la connexion en deux étapes.');
+    return this.twoStepTry(acc.id, async () => {
+      if (!(await core.checkAccountPassword(this.core.t, acc.email, String(body?.password ?? '').slice(0, ACCOUNT_LIMITS.passwordMax)))) throw new core.AppError('bad_request', 'Mot de passe incorrect');
+      return core.twoStepStart(this.core.t, acc.id);
+    });
+  }
+
+  /** The first code of the app: on from now; answers the backup codes, once. */
+  @Post('auth/twostep/confirm')
+  async twoStepConfirm(@Body() body: any, @Req() req: ShopRequest) {
+    const acc = await this.twoStepAccount(req);
+    return this.twoStepTry(acc.id, () => core.twoStepConfirm(this.core.t, acc.id, String(body?.code ?? '').slice(0, 20)));
+  }
+
+  /** 10 new backup codes (the old ones stop), with a code. */
+  @Post('auth/twostep/codes')
+  async twoStepCodes(@Body() body: any, @Req() req: ShopRequest) {
+    const acc = await this.twoStepAccount(req);
+    return this.twoStepTry(acc.id, () => core.twoStepNewCodes(this.core.t, acc.id, String(body?.code ?? '').slice(0, 20)));
+  }
+
+  /** Off, with a code. */
+  @Post('auth/twostep/off')
+  async twoStepOff(@Body() body: any, @Req() req: ShopRequest) {
+    const acc = await this.twoStepAccount(req);
+    await this.twoStepTry(acc.id, () => core.twoStepOff(this.core.t, acc.id, String(body?.code ?? '').slice(0, 20)));
+    return { ok: true };
+  }
+
+  /**
+   * A team member lost their phone and backup codes: an administrator takes the second step off (every session of the
+   * person ends). The same limits as giving a password: never the owner, nor someone who also works elsewhere.
+   */
+  @Post('auth/twostep/reset')
+  async twoStepReset(@Body() body: any, @Req() req: ShopRequest) {
+    if (!mayUseRoute(req.session, 'auth.twostep.reset')) throw new core.AppError('forbidden', 'Réservé aux administrateurs de la boutique');
+    if (req.shop.shop.demo) throw new core.AppError('forbidden', 'Pas dans la boutique démo : ses comptes sont partagés par tous les visiteurs');
+    const id = Number(body?.id);
+    if (!Number.isInteger(id) || id <= 0) throw new core.AppError('bad_request', 'Choisissez une personne');
+    if (id === req.session.profile.id) throw new core.AppError('bad_request', 'Pour votre propre compte : Mon profil, avec un code');
+    if ((await core.ownerProfileId(this.core.t, req.shop.shop)) === id) throw new core.AppError('forbidden', 'Seul le propriétaire modifie son propre compte');
+    const p = await core.profileById(req.shop.db, id);
+    if (!p) throw new core.AppError('not_found', 'Personne introuvable');
+    if (!(await core.adminMaySetPassword(this.core.t, req.shop.shop.id, p.email)))
+      throw new core.AppError('forbidden', 'Cette personne utilise Pilotix dans une autre boutique : elle seule change sa connexion (Mon profil).');
+    const acc = await core.accountByEmail(this.core.t, p.email);
+    if (!acc || !(await core.twoStepReset(this.core.t, acc.id))) throw new core.AppError('bad_request', 'La connexion en deux étapes n’est pas active pour cette personne');
+    this.core.authEpoch++;
+    clearLogin(`twostep-acc:${acc.id}`);
+    return { ok: true };
   }
 
   /**
@@ -836,7 +966,7 @@ class ApiController {
       throw new core.AppError('unauthorized', 'Google n’a pas confirmé ce compte. Réessayez.');
     }
     const { account } = await core.socialAccount(this.core.t, { email: who.email, name: who.name, language: b.data.language });
-    return this.proceed(account);
+    return this.proven(account);
   }
 
   /** The picker: the chosen store, with the ticket the login gave. */
@@ -1379,7 +1509,7 @@ class ApiController {
     if (r.shop) void this.toldReferrer(r.shop.id);
     // the number's WhatsApp code first (when it is on); then the new store, or (account-only sign-up) the picker where
     // the person creates their first store
-    return this.proceed(r.account, r.shop?.id);
+    return this.proven(r.account, r.shop?.id);
   }
 
   /** « Ajouter une boutique » from the account menu: a new store this person owns (they enter it). */

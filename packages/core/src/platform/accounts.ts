@@ -38,6 +38,8 @@ export interface Account {
   passwordBy: 'self' | 'admin' | null;
   /** with 'admin': the seller (their account) whose store's admin chose it */
   passwordOwner: number | null;
+  /** the person turned on the second step of their login (twostep.ts) */
+  twoStep: boolean;
   createdAt: string;
   lastLoginAt: string | null;
 }
@@ -55,6 +57,7 @@ const toAccount = (r: any): Account => ({
   phoneVerified: !!r.phone_verified_at,
   passwordBy: r.password_by === 'self' || r.password_by === 'admin' ? r.password_by : null,
   passwordOwner: numOrNull(r.password_owner),
+  twoStep: !!r.totp_on,
   createdAt: new Date(r.created_at).toISOString(),
   lastLoginAt: isoOrNull(r.last_login_at),
 });

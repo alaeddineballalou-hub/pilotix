@@ -119,6 +119,7 @@ const DONE: [string, string][] = [
   ['p047_shields', '1f8f6bf5d8d6'],
   ['p048_bill', 'd59a8c9c4e6a'],
   ['p049_business', 'e076a3dd1869'],
+  ['p050_account_two_step', '1c1b1f98edb5'],
 ];
 
 test('the old platform steps never change: a change to the platform’s tables is a new step at the end', () => {

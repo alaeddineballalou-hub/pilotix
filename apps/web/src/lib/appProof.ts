@@ -9,6 +9,7 @@ import { appBridgeReady } from './appBridge';
 export const PROOF_PATHS: ReadonlySet<string> = new Set([
   '/auth/login',
   '/auth/phone',
+  '/auth/twostep',
   '/auth/social',
   '/auth/pick',
   '/auth/switch',

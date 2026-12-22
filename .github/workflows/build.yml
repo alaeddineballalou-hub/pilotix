@@ -182,6 +182,8 @@ jobs:
         run: node scripts/secrets-test.mjs
       - name: End-to-end test of the control room's authenticator app
         run: node scripts/totp-test.mjs
+      - name: The optional second step of a shop person's login (R-06a)
+        run: node scripts/twostep-test.mjs
       - name: End-to-end test of the off-site copy's settings (Backblaze B2, encrypted, sealed)
         run: node scripts/offsite-test.mjs
       - name: End-to-end test of Cloudflare's robot check after a few wrong passwords (a second server on port 3040)
