@@ -664,3 +664,18 @@ The next run applies it.
 - Options: A) nobody is obliged, each person chooses (recommended to start: we see how it goes, then you can choose B)
   B) administrators and sellers must, 30 days after the screens are live  C) everyone must
 - Answer:
+
+### D46 — The phone app's key: will you save it in GitHub?
+- Status: open
+- Holds: R-11c2
+- Why it needs you: only you can open the server and put a secret in GitHub; the autopilot never sees a real key.
+- In simple words: the Pilotix app on the phones is signed with a key, like a stamp. Today that stamp is made from another
+  key, the one that opens the server for the updates. If one day we change the server's key, the stamp changes too, and
+  no new version of the app can reach the phones any more (the app already there keeps working). With A, you save today's stamp apart, once: about 10
+  minutes, you copy some ready lines on the server and paste the result in GitHub (docs/secrets.md, part 2.1, « Today's
+  app key saved on its own »). Nothing changes on the phones or on the site. With B, nothing changes today, but do this
+  before any planned change of the server's key. If that key is ever stolen, it is the opposite: change it at once and do
+  not save the stamp, it was stolen too.
+- Options: A) yes, I do it, and I write here « done » once the test of step 3 shows the right certificate (recommended)
+  B) not now
+- Answer:
