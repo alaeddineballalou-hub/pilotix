@@ -942,6 +942,30 @@
   "R-06c": {
    "hash": "44856576e7d4",
    "words": "The roles you choose must turn the code on, from your date (waits for your D45 answer)"
+  },
+  "R-11a": {
+   "hash": "885fa33d14e5",
+   "words": "New login key without logging everyone out: the old one still works until a set date"
+  },
+  "R-11b": {
+   "hash": "236801f6d7be",
+   "words": "Change the key that locks saved secrets; the Doctor shows how many still use the old one"
+  },
+  "R-11c": {
+   "hash": "4a8e57ed4908",
+   "words": "Keep the phone app's key apart, so phones don't reinstall; only you can add it to GitHub"
+  },
+  "R-11d": {
+   "hash": "a54e601639b4",
+   "words": "Each shop's notification key is locked in the database; phones keep their notifications"
+  },
+  "R-11e": {
+   "hash": "952e5179368d",
+   "words": "Ways to change 3 more keys: the anti-bot key, Meta's check key, a lost control-room code"
+  },
+  "R-11f": {
+   "hash": "4dd257fdc62d",
+   "words": "If the app key leaks: a ready way to move phones to a new key; only with your yes"
   }
  },
  "decisions": {
