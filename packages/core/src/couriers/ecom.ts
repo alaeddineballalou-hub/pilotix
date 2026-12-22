@@ -18,7 +18,7 @@
 // - Dates come as « dd/mm/yyyy hh:mm:ss » and are turned into « yyyy-mm-dd hh:mm:ss ».
 import { cacheKeyOf } from './types';
 import type { CourierAdapter, CourierCompany, ParcelInfo, TrackItem, TrackResult } from './types';
-import { baseUrl, chunks, CourierError, cut, errText, flag, http, HttpOpts, needKeys, sleep, timeUp, weighed } from './util';
+import { baseUrl, chunks, CourierError, cut, errText, flag, http, HttpOpts, keepRead, needKeys, sleep, timeUp, weighed } from './util';
 
 const STATUSES: CourierAdapter['statuses'] = {
   // Avancement (stage)
@@ -159,6 +159,7 @@ export const ecom: CourierAdapter = {
         }
         for (const it of group) if (byT.has(it.tracking)) push(it, byT.get(it.tracking));
       } catch (e: any) {
+        if (keepRead(e, out, items)) return out;
         if (keysRefused(e) || e.status === 429) return out;
         many = false;
       }
@@ -170,6 +171,7 @@ export const ecom: CourierAdapter = {
         if (x) push(it, x);
         else out.push({ id: it.id, status: '', error: `Colis introuvable chez ${c.name}` });
       } catch (e: any) {
+        if (keepRead(e, out, items)) break;
         if (keysRefused(e) || e.status === 429) break;
         out.push({ id: it.id, status: '', error: e.message });
       }

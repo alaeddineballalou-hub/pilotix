@@ -25,6 +25,14 @@ const FORGET_MS = 3600_000;
 /** The gateway's own « the service behind me is away ». A plain 500 is an answer (often one bad request). */
 export const awayStatus = (status: number) => [502, 503, 504, 520, 521, 522, 523, 524, 530].includes(status);
 
+/** What the network itself says when the service is not there. Anything else thrown (a key with a letter HTTP refuses, a
+ *  wrong address…) comes from this side, before the service was asked: one shop's mistake must never stop the others. */
+const NETWORK = new Set(['ECONNREFUSED', 'ECONNRESET', 'ECONNABORTED', 'ETIMEDOUT', 'EHOSTUNREACH', 'EHOSTDOWN', 'ENETUNREACH', 'ENETDOWN', 'ENOTFOUND', 'EAI_AGAIN', 'EPIPE', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET']);
+export function noAnswer(e: unknown): boolean {
+  const x = e as { name?: string; code?: unknown; cause?: { name?: string; code?: unknown } } | null;
+  return ['TimeoutError', 'AbortError'].includes(String(x?.name)) || [x?.code, x?.cause?.code].some((c) => NETWORK.has(String(c)));
+}
+
 /** One call allowed through: say how it ended, once (`release`: the call was not made after all). */
 export interface BreakerPass {
   ok(): void;
@@ -95,6 +103,13 @@ export function breakerWords(who: string, stop: BreakerStop): string {
   const at = new Date(Math.ceil(stop.retryAt / 60_000) * 60_000);
   return `${who} ne répond pas, nouvel essai à ${at.toLocaleTimeString('fr-FR', { timeZone: 'Africa/Algiers', hour: '2-digit', minute: '2-digit' })}`;
 }
+
+/** The same error, the time of the next try left aside: a parcel tried again while the company is down is not a new refusal
+ *  in the order's history. */
+export const sameError = (a: unknown, b: unknown) => {
+  const cut = (s: unknown) => String(s ?? '').replace(/(ne répond pas), nouvel essai .*$/, '$1');
+  return cut(a) === cut(b);
+};
 
 /** Tests only: every service closed again. */
 export function resetBreakers(): void {

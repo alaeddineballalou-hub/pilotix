@@ -11,6 +11,7 @@ import { algiersDayStart, API_COURIER_KINDS, DEPOT_LIMITS } from '@pilotix/share
 import { z } from 'zod';
 import { Db, iso, num } from '../db';
 import { bad, Ctx, forbidden, proc } from '../rpc';
+import { sameError } from '../breaker';
 import { can } from './rights';
 import { autoSettings } from '../settings';
 import { cancelParcel, sendOrders } from './delivery';
@@ -113,7 +114,7 @@ export async function checkDispatch(ctx: Ctx, ids: number[], companyId?: number)
 export async function keepRefusal(db: Db, orderId: number, error: string, userId: number | null) {
   const had = (await db.query('SELECT send_error FROM orders WHERE id = $1', [orderId]))[0]?.send_error;
   await db.query('UPDATE orders SET send_error = $2, send_error_at = now() WHERE id = $1', [orderId, error.slice(0, 500)]);
-  if (had !== error) await addEvent(db, orderId, userId, 'note', null, 'event', `Colis refusé par la société : ${error}`);
+  if (!sameError(had, error)) await addEvent(db, orderId, userId, 'note', null, 'event', `Colis refusé par la société : ${error}`);
 }
 
 /** A livreur's parcels today: those he still has to deliver (or bring back), and those he finished today. */

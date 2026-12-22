@@ -17,6 +17,7 @@ import { checkedInToday } from './livreur';
 import type { CourierCosts, CourierStep, CourierSwapSeen, Desk, ExchangeResult, FeeRow, LabelResult, PreviewResult, SendResult, TrackItem, TrackResult } from '../couriers/types';
 import { Db, iso, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, notFound, proc, publicApi, takeActionLocks } from '../rpc';
+import { sameError } from '../breaker';
 
 /** Compares two secrets in a time that does not depend on where they differ (no guessing a key letter by letter). */
 function sameSecret(a: string, b: string): boolean {
@@ -319,7 +320,7 @@ async function sendOrdersLocked(ctx: Ctx, orderIds: number[], forceCompanyId?: n
         // refused: the reason stays on the order (« En dispatch » shows it with « Renvoyer » / « Autre société »)
         const had = (await ctx.db.query('SELECT send_error FROM orders WHERE id = $1', [s.id]))[0]?.send_error;
         await ctx.db.query('UPDATE orders SET send_error = $2, send_error_at = now() WHERE id = $1', [s.id, String(s.error ?? 'Erreur').slice(0, 500)]);
-        if (had !== s.error) await addEvent(ctx.db, s.id, ctx.session.profile.id, 'note', null, 'event', `Colis refusé par ${r.company_name ?? 'la société'} : ${s.error}`);
+        if (!sameError(had, s.error)) await addEvent(ctx.db, s.id, ctx.session.profile.id, 'note', null, 'event', `Colis refusé par ${r.company_name ?? 'la société'} : ${s.error}`);
         continue;
       }
       const f: any = fees.get(num(r.wilaya_id));

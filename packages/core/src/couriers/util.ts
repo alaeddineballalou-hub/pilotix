@@ -2,7 +2,7 @@
 import { communesFiledUnder } from '@pilotix/shared';
 import { AppError } from '../rpc';
 import { publicFetch } from '../publicfetch';
-import { awayStatus, breakerAsk, breakerWords } from '../breaker';
+import { awayStatus, breakerAsk, breakerWords, noAnswer } from '../breaker';
 import type { TrackItem, TrackResult } from './types';
 import { isZr, zrHeard, zrTurn } from './zrgate';
 
@@ -117,10 +117,11 @@ const hostOf = (url: string) => {
 
 /**
  * The company is known to be down in the middle of a reading (S-14a): when some parcels were read, they are kept and the
- * others wait for the next reading (true: stop here). Nothing read: false, the error is said as before.
+ * others wait for the next reading (true: stop here). Nothing read: the error is thrown, never a silent « nothing new ».
  */
 export function keepRead(e: unknown, out: TrackResult[], items: TrackItem[]): boolean {
-  if (!(e instanceof CourierError) || !e.notAsked || !out.some((x) => !x.error)) return false;
+  if (!(e instanceof CourierError) || !e.notAsked) return false;
+  if (!out.some((x) => !x.error)) throw e;
   const seen = new Set(out.map((x) => x.id));
   for (const it of items) if (!seen.has(it.id)) it.unread = true;
   return true;
@@ -175,7 +176,8 @@ export async function http(who: string, url: string, o: HttpOpts = {}, retried =
       pass?.release();
       throw new CourierError(e.message, 400);
     }
-    pass?.fail();
+    if (noAnswer(e)) pass?.fail();
+    else pass?.release();
     throw new CourierError(`${who} ne répond pas (${e?.name === 'AbortError' || e?.name === 'TimeoutError' ? 'trop lent' : e?.message ?? 'erreur réseau'})`, 502);
   }
   if (awayStatus(res.status)) pass?.fail();

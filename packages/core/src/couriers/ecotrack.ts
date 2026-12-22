@@ -12,7 +12,7 @@
 // accept both client/nom_client, tel/telephone, wilaya/code_wilaya, product/produit).
 import { cacheKeyOf } from './types';
 import type { ChangeInput, CourierAdapter, CourierCompany, Helpers, Parcel, ParcelInfo } from './types';
-import { baseUrl, chunks, CourierError, cut, errText, flag, http, HttpOpts, humanize, needKeys, query, sleep, timeUp, weighed } from './util';
+import { baseUrl, chunks, CourierError, cut, errText, flag, http, HttpOpts, humanize, keepRead, needKeys, query, sleep, timeUp, weighed } from './util';
 
 const STATUSES: CourierAdapter['statuses'] = {
   order_information_received_by_carrier: null, picked: 'shipped', accepted_by_carrier: 'shipped', dispatched_to_driver: 'out_for_delivery',
@@ -221,6 +221,7 @@ export const ecotrack: CourierAdapter = {
         }
       }
     } catch (e: any) {
+      if (keepRead(e, out, items)) return out;
       if (e.status === 429) return out;
     }
     // older EcoTrack installs: one call per parcel
@@ -231,6 +232,7 @@ export const ecotrack: CourierAdapter = {
         const last = (r?.activity ?? []).at(-1);
         if (last?.status) out.push({ id: it.id, key: last.status, status: humanize(String(last.status)), at: [last.date, last.time].filter(Boolean).join(' ') || null, ...weighed(r, r?.order) });
       } catch (e: any) {
+        if (keepRead(e, out, items)) break;
         if (e.status === 429) break;
       }
     }

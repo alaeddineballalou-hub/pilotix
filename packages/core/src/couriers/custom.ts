@@ -4,7 +4,7 @@
 //   track {method, path, body, status_path, date_path}, cancel {method, path}.
 // secret: token, token2. Placeholders: see PLACEHOLDERS (same list as the original app).
 import type { CourierAdapter, CourierCompany, Parcel, PreviewResult } from './types';
-import { baseUrl, CourierError, cut, getPath, http, intl, query, splitName, timeUp } from './util';
+import { baseUrl, CourierError, cut, getPath, http, intl, keepRead, query, splitName, timeUp } from './util';
 
 export const PLACEHOLDERS: [string, string][] = [
   ['ref', 'référence (PX123)'], ['customer_name', 'nom complet'], ['first_name', 'prénom'], ['last_name', 'nom'], ['phone', '0XXXXXXXXX'],
@@ -137,6 +137,7 @@ export const custom: CourierAdapter = {
         const st = getPath(res, step.status_path || 'status');
         if (st != null && typeof st !== 'object') out.push({ id: it.id, status: String(st), at: step.date_path ? getPath(res, step.date_path) ?? null : null });
       } catch (e: any) {
+        if (keepRead(e, out, items)) break;
         if (e.status === 429) break;
       }
     }

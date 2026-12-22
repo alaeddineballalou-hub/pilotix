@@ -1455,6 +1455,8 @@ async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null, by: n
   const description = cur.details.trim() || reasonText;
   let sent: ClaimSent | null = null;
   let error: string | null = null;
+  // the company is known to be down (S-14a, breaker.ts): it was not asked, so it refused nothing
+  let notAsked = false;
   try {
     if (!ctx.server) {
       const cat = DEMO_CATS.find((x) => x.id === (categoryId ?? DEMO_CAT_OF[cur.reason] ?? 'demo-autre'));
@@ -1464,6 +1466,9 @@ async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null, by: n
       sent = (await ctx.server.courier('claim', { companyId: cur.companyId, claim: { ref: cur.ref, item: { id: num(o.id), tracking: o.tracking, extId: o.ext_id ?? null }, reason: cur.reason, reasonText, categoryId, description } }, ctx)) as ClaimSent;
   } catch (e: any) {
     error = String(e?.message ?? 'Erreur').slice(0, 300);
+    notAsked = !!e?.notAsked;
+    // its last answer was « already an open claim »: kept as it is, so the double check (healOpenClaims) finds it again
+    if (notAsked && OPEN_CLAIM.test(cur.extError ?? '')) throw bad(`${cur.ref} : ${error}`);
   }
   // the courier already has a réclamation open on this parcel (ZR keeps one at a time): never a refusal — the relance
   // is already there (the owner, 1 Dec 2026: « ZR refuse relance cuz we already relance it, so no need to be here »).
@@ -1480,7 +1485,9 @@ async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null, by: n
     ? `Envoyée à ${cur.companyName ?? 'la société'} (API)${sent.extRef ? ` · n° ${sent.extRef}` : ''}`
     : openThere
       ? `${name} a déjà une réclamation ouverte sur ce colis (pas retrouvée par l’API, le message n’y est pas) : ${error}`
-      : `${name} refuse : ${error}`;
+      : notAsked
+        ? `Pas envoyée : ${error}`
+        : `${name} refuse : ${error}`;
   const notes = [...cur.notes, { at: nowIso, userId: me, text, status: null }];
   await ctx.db.query(
     `UPDATE claims SET notes = $2, ext_id = $3, ext_ref = $4, ext_status = $5, ext_error = $6, ext_category = COALESCE($8, ext_category),
@@ -1490,7 +1497,7 @@ async function pushClaim(ctx: Ctx, cid: number, categoryId: string | null, by: n
   );
   if (cur.orderId) await addEvent(ctx.db, cur.orderId, me, 'note', null, 'event', `Réclamation ${cur.ref} : ${text}`.slice(0, 300));
   // the company refused « Relivrer » at once: an alert again (never for a réclamation already open there)
-  if (error && !openThere && cur.reason === 'relivrer') await relanceRefused(ctx, cur.orderId, error);
+  if (error && !openThere && !notAsked && cur.reason === 'relivrer') await relanceRefused(ctx, cur.orderId, error);
   ctx.emit({ type: 'order', id: cur.orderId ?? undefined });
   return getClaim(ctx.db, cid);
 }
@@ -2164,15 +2171,18 @@ export async function stuckAutoClaims(ctx: Ctx) {
   const stuck = await stuckParcels(ctx);
   let made = 0;
   const errors: string[] = [];
+  const down = new Set<number>();
   for (const [oid, s] of stuck) {
     if (s.autoClaimIn !== 0) continue;
     try {
       const o = await getOrder(ctx, oid);
-      if (!o.tracking) continue;
+      if (!o.tracking || (o.companyId && down.has(o.companyId))) continue;
       const shop = (await getSetting(ctx.db, 'shop')).name;
       const message = `Bonjour, le colis ${o.tracking} (${o.ref}) — ${o.customerName} ${o.phone} n’a plus de nouvelles depuis ${s.days} jours. Merci de nous dire où il en est et de le livrer. ${shop}`;
-      await createClaim(ctx, ClaimCreate.parse({ orderId: oid, reason: 'late', details: `Sans nouvelles depuis ${s.days} jours (réclamation automatique)`, message, viaApi: true }));
+      const c = await createClaim(ctx, ClaimCreate.parse({ orderId: oid, reason: 'late', details: `Sans nouvelles depuis ${s.days} jours (réclamation automatique)`, message, viaApi: true }));
       made++;
+      // a company that does not answer: its other parcels wait for the next sync (made once only, they would never leave)
+      if (o.companyId && c.extError && /ne répond pas/.test(c.extError)) down.add(o.companyId);
     } catch (e) {
       errors.push(`${oid}: ${(e as Error).message}`);
     }

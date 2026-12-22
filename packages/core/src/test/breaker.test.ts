@@ -2,7 +2,7 @@
 // The courier is a fake one that fails, then recovers; the clock is moved by hand.
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { BREAKER, breakerAsk, breakerClock, resetBreakers } from '../breaker';
+import { BREAKER, breakerAsk, breakerClock, noAnswer, resetBreakers, sameError } from '../breaker';
 import { ADAPTERS } from '../couriers/adapters';
 import type { CourierCompany, Parcel, TrackItem } from '../couriers/types';
 import { http } from '../couriers/util';
@@ -28,7 +28,7 @@ afterEach(() => {
 
 const json = (status: number, body: unknown = { id: 'x' }) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const cut = () => {
-  throw new TypeError('fetch failed');
+  throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
 };
 /** a fake courier: `answer` gets the call's number (1…) and its address */
 function fake(answer: (n: number, url: string, method: string) => Response | Promise<Response>) {
@@ -154,30 +154,66 @@ test('ZR down in the middle of a sync: what was read is kept, the rest waits for
   assert.equal(calls.length, 8);
 });
 
+// the companies read parcel by parcel (some try a list first: `first` calls before the first parcel is read)
+const KEYS = { api_key: 'k', api_secret: 's', token: 't', key: 'k', id: 'i', api_token: 't', api_id: 'i', user_guid: 'g', store_id: '1' };
+const co = (kind: string, settings: Record<string, unknown> = {}) => ({ ...zrCo(2), kind, name: kind, secret: KEYS, settings: { store_id: '1', base_url: `https://api.${kind}-test.com`, ...settings }, cacheKey: `breaker-${kind}` }) as unknown as CourierCompany;
+const CUSTOM = { track: { method: 'GET', path: '/t/{tracking}', status_path: 'status' } };
+
 test('Near and Maystro down in the middle of a sync: what was read is kept too', async () => {
-  const secret = { api_key: 'k', api_secret: 's', token: 't' };
   for (const kind of ['near', 'maystro'] as const) {
     resetBreakers();
-    const c = { ...zrCo(2), kind, name: kind, secret, cacheKey: `breaker-${kind}` } as unknown as CourierCompany;
     let up = true;
     const calls = fake(() => (up ? json(200, { current_status: 'en livraison', status: 31, updated_at: '2026-12-22' }) : cut()));
     // how many calls one parcel takes here, then the same company cut after its first parcel
-    assert.equal((await ADAPTERS[kind].track(c, items(1))).length, 1, kind);
+    assert.equal((await ADAPTERS[kind].track(co(kind), items(1))).length, 1, kind);
     const perRead = calls.length;
-    const before = calls.length;
     const answered = globalThis.fetch;
     globalThis.fetch = ((u: any, i: any) => {
-      up = calls.length - before < perRead;
+      up = calls.length < 2 * perRead;
       return answered(u, i);
     }) as typeof fetch;
     const list = items(30);
-    const out = await ADAPTERS[kind].track(c, list);
+    const out = await ADAPTERS[kind].track(co(kind), list);
     assert.equal(out.filter((x: any) => !x.error).length, 1, `${kind}: the parcel read is kept`);
-    assert.equal(calls.length - before, perRead + BREAKER.fails, `${kind}: no call after the 5th failure`);
+    assert.equal(calls.length, 2 * perRead + BREAKER.fails, `${kind}: no call after the 5th failure`);
     assert.equal(list.filter((x) => x.unread).length, 30 - out.length, kind);
-    // known to be down before the reading: said, without a call
-    await assert.rejects(ADAPTERS[kind].track(c, items(2)), /ne répond pas, nouvel essai à/);
   }
+});
+
+test('every company known to be down: its sync says it, never a silent « nothing new », and makes no call', async () => {
+  for (const kind of ['zr', 'near', 'maystro', 'zimou', 'ecom', 'elogistia', 'ecotrack', 'custom', 'yalidine', 'noest', 'zr_legacy', 'mdm'] as const) {
+    const c = co(kind, kind === 'custom' ? CUSTOM : {});
+    resetBreakers();
+    const hosts = new Set<string>();
+    fake((_n, u) => {
+      hosts.add(new URL(u).host);
+      return cut();
+    });
+    await ADAPTERS[kind].track(c, items(1)).catch(() => null);
+    assert.ok(hosts.size >= 1, `${kind} was asked`);
+    for (const h of hosts) for (let i = 0; i < 5; i++) (breakerAsk(h) as any).fail?.();
+    const calls = fake(cut);
+    await assert.rejects(ADAPTERS[kind].track(c, items(2)), /ne répond pas, nouvel essai à/, kind);
+    assert.equal(calls.length, 0, kind);
+  }
+});
+
+test('one shop’s key with a letter HTTP refuses: only that shop fails, the others go on (real fetch, nothing sent)', async () => {
+  // (publicFetch's own way out of the server: the header is refused before any connection)
+  for (let i = 0; i < 12; i++) {
+    const e = await http('ZR', 'https://api.zrexpress.app/api/v1/x', { headers: { 'X-Api-Key': 'k\u200b' } }).then(() => null, (x: any) => x);
+    assert.ok(e && !e.notAsked, `try ${i + 1}: ${e?.message}`);
+  }
+  assert.ok(!(breakerAsk('api.zrexpress.app') as any).stopped);
+  assert.equal(noAnswer(Object.assign(new TypeError('Invalid character in header content'), { code: 'ERR_INVALID_CHAR' })), false);
+  assert.equal(noAnswer(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), true);
+  assert.equal(noAnswer(Object.assign(new Error('x'), { code: 'ENOTFOUND' })), true);
+});
+
+test('the same company down at two times is one refusal in the history, another reason is a new one', () => {
+  assert.ok(sameError('ZR ne répond pas, nouvel essai à 14:32', 'ZR ne répond pas, nouvel essai à 14:40'));
+  assert.ok(!sameError('ZR : commune inconnue', 'ZR ne répond pas, nouvel essai à 14:40'));
+  assert.ok(!sameError(null, 'ZR ne répond pas, nouvel essai à 14:40'));
 });
 
 const parcel = (retry: boolean): Parcel =>

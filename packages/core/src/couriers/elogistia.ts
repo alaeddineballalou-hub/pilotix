@@ -17,7 +17,7 @@
 // - the status words (vargo's list) and their order: « À expédiée » before pick-up, « Réceptionnée » after it.
 import { cacheKeyOf } from './types';
 import type { CourierAdapter, CourierCompany, ParcelInfo, TrackItem, TrackResult } from './types';
-import { baseUrl, chunks, CourierError, cut, errText, http, HttpOpts, needKeys, query, sleep, splitName, timeUp } from './util';
+import { baseUrl, chunks, CourierError, cut, errText, http, HttpOpts, keepRead, needKeys, query, sleep, splitName, timeUp } from './util';
 
 const STATUSES: CourierAdapter['statuses'] = {
   'À expédiée': null, 'A expédiée': null, 'À expédier': null, 'En attente': null, 'Nouvelle': null,
@@ -151,6 +151,7 @@ export const elogistia: CourierAdapter = {
         const ev = events(body(await api(c, 'getManyTracking', { tracking: group.map((g) => g.tracking).join(',') })));
         for (const it of group) push(it, ev.filter((e) => e.tracking === it.tracking));
       } catch (e: any) {
+        if (keepRead(e, out, items)) return out;
         if (String(e.message).includes('refuse les clés')) throw e;
         many = false;
       }
@@ -160,6 +161,7 @@ export const elogistia: CourierAdapter = {
       try {
         push(it, await history(c, it.tracking));
       } catch (e: any) {
+        if (keepRead(e, out, items)) break;
         if (e.status === 429 || String(e.message).includes('refuse les clés')) break;
         out.push({ id: it.id, status: '', error: e.message });
       }

@@ -421,6 +421,46 @@ test('« Supprimer la réclamation »: deleted at ZR too, then « Relivrer » wo
   assert.match(String(ev3[0]?.note), /dans Pilotix seulement/);
 });
 
+test('ZR known to be down (S-14a): it was not asked, so nothing is written as its refusal, and the double check finds the parcel again', async () => {
+  const zrFake = fakeZr();
+  let down = true;
+  const server = {
+    ...zrFake.server,
+    courier: async (action: string, args: any, ctx: any) => {
+      if (down) throw Object.assign(new CourierError('ZR ne répond pas, nouvel essai à 14:32', 429), { notAsked: true });
+      return (zrFake.server as any).courier(action, args, ctx);
+    },
+  } as Ctx['server'];
+  const admin = await as(EMAILS.admin, server);
+  const suivi = await as(EMAILS.suivi, server);
+  const id = await zrAlert();
+  await oldRefusal(id, suiviId, openErr(`zr-parcel-${id}`));
+  const before = (await db.query('SELECT ext_error, notes FROM claims WHERE order_id = $1', [id]))[0];
+  const r = await healOpenClaims(admin);
+  assert.equal(r.refused.length + r.healed.length, 0);
+  assert.ok(r.errors.some((x) => x.includes('ne répond pas')));
+  assert.deepEqual((await db.query('SELECT ext_error, notes FROM claims WHERE order_id = $1', [id]))[0], before, 'the réclamation is untouched');
+  assert.equal(await followOf(id), 'alert');
+
+  // a « Relivrer » réclamation sent again on a parcel already back on the road: not moved back to alert
+  const road = await zrAlert();
+  const c: any = await call('suivi.claimCreate', suivi, { orderId: road, reason: 'relivrer', message: 'Bonjour…' });
+  assert.equal(c.extId, null);
+  assert.match(String(c.extError), /ne répond pas/);
+  await db.query(`UPDATE orders SET follow_status = 'out_for_delivery', sub_status = 'alert_traitee' WHERE id = $1`, [road]);
+  await call('suivi.claimPush', suivi, { id: c.id });
+  assert.equal(await followOf(road), 'out_for_delivery');
+  const said = await db.query(`SELECT note FROM order_events WHERE order_id = $1`, [road]);
+  assert.ok(said.some((e: any) => /Pas envoyée : ZR ne répond pas/.test(e.note)));
+  assert.ok(!said.some((e: any) => /refuse/.test(e.note)));
+
+  // ZR is back: the double check does its work, and the réclamation leaves
+  down = false;
+  assert.equal((await healOpenClaims(admin)).healed.length, 1);
+  assert.equal(await followOf(id), 'out_for_delivery');
+  assert.ok(((await call('suivi.claimPush', suivi, { id: c.id })) as any).extId);
+});
+
 // (last: it leaves a parcel with its relance open at ZR)
 test('a second « Relivrer » while its réclamation is still open at ZR: only the description goes into it', async () => {
   const zrFake = fakeZr();
