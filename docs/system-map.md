@@ -111,9 +111,18 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
 - Failed jobs (S-11d, `doctor.ts › failedList`): each failure of a timer job (whole, or one shop's part) and each received
   message given up after its tries is kept 7 days (300 lines, in the Doctor's Redis copy) with its shop, its reason
   (phones and e-mails masked), its tries and when the job worked again; shown in the Doctor « Tâches en échec sur 7
-  jours », next to the backlog of the four queues. Shown only: nothing is tried again from there.
+  jours », next to the backlog of the queues. Shown only: nothing is tried again from there.
   Known limit: a message waiting for another try is timed from the start of its last try plus its pause (BullMQ keeps no
   time of the failure), so after a very slow try its wait reads a little long.
+- E-mails (R-02, `mailqueue.ts`): every e-mail (reset links, invitations, address checks, sign-ups, notices, receipts,
+  reminders, staff alerts) is saved in Redis (`pilotix-mails`, sealed with `DATA_KEY`), then sent with 5 tries at 0, 1, 4,
+  12 and 60 minutes; a reset link is not tried once it no longer opens (30 minutes). Never twice: it is claimed in Redis
+  just before its text goes out, and a try cut after that is not repeated (it may have arrived). An address the mail server
+  says does not exist gets one try. Given up: `mail-…` in the Doctor's failed jobs; the e-mail itself is not kept.
+  Both processes send (`web` and `worker`), so a stopped worker holds none. Redis away or no `REDIS_URL`: sent at once in
+  the background, one try. The one e-mail outside: the control room's login code, waited for so the person is told.
+  Known limits: two reset requests during an outage can arrive in the wrong order (only the newest link opens); an e-mail
+  cut in the last instant before its text is said « maybe arrived » though it did not. Tested in `scripts/mailqueue-test.mjs`.
 - Shops are processed in parallel (`JOB_SHOPS_PARALLEL`).
 - Demo shops, sleeping shops (`JOB_SLEEP_DAYS`) and shops whose plan lacks the job's feature are skipped (the
   `FEATURE` map in `jobs.ts`).

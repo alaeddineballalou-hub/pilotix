@@ -172,6 +172,8 @@ jobs:
         run: node scripts/split-test.mjs
       - name: Meta's, TikTok's, couriers' and SMS webhooks saved first, then worked with retries; a worker killed in the middle loses nothing (S-11c; port 3070)
         run: node scripts/hookqueue-test.mjs
+      - name: E-mails saved first, then sent with 5 tries; the mail server down, a process killed in the middle — once, never twice (R-02)
+        run: node scripts/mailqueue-test.mjs
       - name: Browser errors back to the real file and line, the site's source maps kept private (S-15e2)
         run: node scripts/sourcemap-test.mjs
       - name: End-to-end test of the landing pages' own address (go.<domain>; a second server on port 3010)

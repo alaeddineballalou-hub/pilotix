@@ -35,7 +35,8 @@ import { config } from './config';
 import { CoreService, intake, ShopRef } from './core.service';
 import { checkLogin, clearLogin, failedLogin, settleLogin } from './limits';
 import { overLanding, overLandingPhone, overUser, TOO_MANY_ACTIONS } from './ratelimit';
-import { mailConfigured, sendMail } from './mail';
+import { mailConfigured } from './mail';
+import { queueMail } from './mailqueue';
 import { PlatformController, PlatformGuard } from './platform';
 import { PUBLIC, Public } from './public';
 import { newNonce, phoneLogin } from './integrity';
@@ -48,7 +49,6 @@ import { referralSignupMail, signupConfirmMail, signupExistsMail, verifyMail } f
 import { fcmHooks } from './fcm';
 import { HookModule, type HookJob, HookQueue, hookJobs } from './hookqueue';
 import { push as webPush, pushKeys as webPushKeys } from './push';
-import type { Mail } from './mail';
 import { syncTurnstile } from './turnstile';
 import { robotGate } from './robot';
 import { doctorState } from './doctor';
@@ -509,9 +509,6 @@ const sellerOf = (v: unknown): number | 'all' | undefined => {
   const s = String(Array.isArray(v) ? v[0] : (v ?? '')).trim();
   if (s === 'all') return 'all';
   return /^[1-9]\d{0,9}$/.test(s) ? Number(s) : undefined;
-};
-const sendLater = (m: Mail | null, what: string) => {
-  if (m) sendMail(m).catch((e) => new Logger('Mail').error(`${what} e-mail to ${m.to} failed: ${e?.message || e}`));
 };
 
 @Controller()
@@ -1185,7 +1182,7 @@ class ApiController {
     if (!b.success) throw new core.AppError('bad_request', 'Email invalide');
     // the answer before any account is read: a real and an unknown e-mail answer in the same time (ledger R-01)
     const t = this.core.t;
-    return answerForgot(b.data.email, { request: (email) => core.accountResetRequest(t, email), send: (r) => sendLater(r.kind === 'link' ? resetMail(r) : limitMail(r), 'Reset') });
+    return answerForgot(b.data.email, { request: (email) => core.accountResetRequest(t, email), send: (r) => void queueMail('reset', r.kind === 'link' ? resetMail(r) : limitMail(r), r.kind === 'link' ? { until: Date.now() + core.RESET_MINUTES * 60_000 } : {}) });
   }
 
   /** What a link is (an invitation says « choose your password »; null: used or too old). */
@@ -1266,7 +1263,7 @@ class ApiController {
     if (acc.verified) return { ok: true, already: true };
     if (!mailConfigured()) throw new HttpException({ message: 'L’envoi d’e-mails n’est pas configuré sur ce serveur.' }, 503);
     if ((await core.recentTokens(this.core.t, acc.id, 'verify', Date.now() - 3_600_000)) >= 3) throw new core.AppError('bad_request', 'Lien déjà envoyé : regardez vos e-mails (et les spams)');
-    sendLater(verifyMail({ token: await core.makeAccountToken(this.core.t, acc.id, 'verify'), email: acc.email, name: acc.name, language: acc.language }), 'Verify');
+    void queueMail('verify', verifyMail({ token: await core.makeAccountToken(this.core.t, acc.id, 'verify'), email: acc.email, name: acc.name, language: acc.language }));
     return { ok: true, email: acc.email };
   }
 
@@ -1313,7 +1310,7 @@ class ApiController {
     failedLogin(ipKey);
     if (!mailConfigured()) throw new HttpException({ message: 'Les inscriptions ne sont pas encore ouvertes sur ce serveur.' }, 503);
     const m = await core.startSignup(this.core.t, body, core.expandIp(req.ip || ''), Date.now(), { otp: await otpOn(this.core) });
-    if (m) sendLater(m.kind === 'confirm' ? signupConfirmMail(m) : signupExistsMail(m), 'Sign-up');
+    if (m) void queueMail('signup', m.kind === 'confirm' ? signupConfirmMail(m) : signupExistsMail(m));
     return { ok: true };
   }
 
@@ -1649,7 +1646,7 @@ class ApiController {
   private noticePassword(who: { email?: string | null; name?: string | null }, by: PasswordChangeBy) {
     if (!mailConfigured()) return;
     passwordChangedNotice(this.core.t, who, by).then(
-      (m) => sendLater(m, 'Password notice'),
+      (m) => queueMail('password', m),
       (e) => new Logger('Mail').error(`Password notice failed: ${e?.message || e}`),
     );
   }
@@ -1698,7 +1695,7 @@ class ApiController {
       if (!n) return;
       const set = await core.platformSettings(this.core.t);
       const months = set.referral.on ? set.referral.months : 0;
-      if (n.to) sendLater(referralSignupMail({ to: n.to, name: n.name, language: n.language, shop: n.shop, friend: n.friend, months }), 'Referral');
+      if (n.to) void queueMail('referral', referralSignupMail({ to: n.to, name: n.name, language: n.language, shop: n.shop, friend: n.friend, months }));
       await core.pushShopAdmins(this.core.t, { push: webPush, pushKeys: webPushKeys, ...fcmHooks() }, n.referrerShopId, {
         title: '🎉 Parrainage',
         body: `« ${n.friend} » s’est inscrite avec votre lien${months ? ` : ${months} mois offert${months > 1 ? 's' : ''} à son premier paiement` : ''}.`,

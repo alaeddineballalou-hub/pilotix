@@ -334,7 +334,7 @@ check(['ok', 'warn'].includes(it('silentShops')?.level) && !(it('silentShops').l
 check(R.jobs.length === 25 && R.jobs.every((j) => ['ok', 'late', 'failing', 'waiting', 'off'].includes(j.state)), 'the 25 jobs with a state', R.jobs);
 // S-11d: the failed jobs kept, and each queue's backlog
 check(Array.isArray(R.failedJobs) && R.failedJobs.every((f) => f.name && f.why !== undefined && f.tries >= 1 && f.count >= 1 && f.lastAt), 'the failed jobs kept, each with its reason and tries', R.failedJobs);
-check(R.queues?.map((q) => q.name).join() === 'jobs,hooks,couriers,answers' && R.queues.every((q) => q.waiting >= 0 && q.active >= 0 && q.delayed >= 0), 'each queue with its backlog', R.queues);
+check(R.queues?.map((q) => q.name).join() === 'jobs,hooks,couriers,answers,mails' && R.queues.every((q) => q.waiting >= 0 && q.active >= 0 && q.delayed >= 0), 'each queue with its backlog', R.queues);
 check(R.errors.some((e) => e.level === 'warn' && /TRUST_PROXY/.test(e.message)), 'a warning the server wrote shows in the report', R.errors);
 for (const i of R.items) for (const l of i.list ?? []) check(Number.isFinite(l.n) && typeof l.label === 'string', `${i.id}: a clean line`, l);
 

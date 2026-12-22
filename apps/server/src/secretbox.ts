@@ -42,6 +42,10 @@ export function open(key: Buffer, s: string): string {
   }
 }
 
+let current: Buffer | null = null;
+/** What sealString (core) sealed in this server, opened (a value kept outside the database: mailqueue.ts). */
+export const openSealed = (s: string): string => (current ? open(current, s) : s);
+
 function openDeep(key: Buffer, v: unknown): unknown {
   if (typeof v === 'string') return v.startsWith(SEALED) ? open(key, v) : v;
   if (Array.isArray(v)) return v.map((x) => openDeep(key, x));
@@ -62,6 +66,7 @@ export function startSecretBox(raw: string | undefined): boolean {
     else log.warn('No DATA_KEY: saved secrets are kept unsealed (run the installer again: it makes one)');
     return false;
   }
+  current = key;
   useSecretSealer((plain) => seal(key, plain));
   const json = (text: string) => {
     const v = JSON.parse(text);

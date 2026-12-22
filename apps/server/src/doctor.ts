@@ -227,6 +227,11 @@ let hookProbe: (() => Promise<DoctorQueue[]>) | null = null;
 export function setHookProbe(fn: (() => Promise<DoctorQueue[]>) | null) {
   hookProbe = fn;
 }
+/** R-02: the e-mails' queue (mailqueue.ts gives it; null: no Redis). */
+let mailProbe: (() => Promise<DoctorQueue>) | null = null;
+export function setMailProbe(fn: (() => Promise<DoctorQueue>) | null) {
+  mailProbe = fn;
+}
 let backlogProbe: (() => Promise<JobBacklog>) | null = null;
 /** jobs.ts: how the Doctor reads the queue (null: no queue). */
 export function setBacklogProbe(fn: (() => Promise<JobBacklog>) | null) {
@@ -235,8 +240,8 @@ export function setBacklogProbe(fn: (() => Promise<JobBacklog>) | null) {
 
 /** Every queue's numbers now (backlog null: no Redis, or not read). */
 export async function readQueues(): Promise<{ backlog: JobBacklog | null; hooks: DoctorQueue[] }> {
-  const [backlog, hooks] = await Promise.all([backlogProbe ? backlogProbe().catch(() => null) : null, hookProbe ? hookProbe().catch(() => []) : []]);
-  return { backlog, hooks };
+  const [backlog, hooks, mails] = await Promise.all([backlogProbe ? backlogProbe().catch(() => null) : null, hookProbe ? hookProbe().catch(() => []) : [], mailProbe ? mailProbe().catch(() => null) : null]);
+  return { backlog, hooks: mails ? [...hooks, mails] : hooks };
 }
 
 export class DoctorState {
@@ -650,7 +655,13 @@ export class DoctorState {
 
   /** S-11d: the work of a received message given up after its tries: nothing works it again by itself. */
   hookFailed(kind: string, shop: string | null, error: string, tries: number, now = Date.now()) {
-    const name = hookJobName(kind);
+    this.gaveUp(hookJobName(kind), shop, error, tries, now);
+  }
+  /** R-02: an e-mail given up after its tries (`mail-reset`…), any address in the reason masked. */
+  mailFailed(kind: string, error: string, tries: number, now = Date.now()) {
+    this.gaveUp(`mail-${kind}`, null, error, tries, now);
+  }
+  private gaveUp(name: string, shop: string | null, error: string, tries: number, now: number) {
     if (!isJobName(name)) return;
     this.countFail(name, now);
     this.keepFailed(name, shop && shopOk(shop) ? shop : null, error, tries, now);
@@ -1002,13 +1013,16 @@ export const DOCTOR_CMD_CHANNEL = 'pilotix:doctor:cmd';
 /** The other process's key: the website reads the worker's, the worker reads the website's. */
 const peerKey = (role: ProcessRole) => (role === 'web' ? WORKER_DOCTOR_KEY : DOCTOR_KEY);
 
+/** S-11d, R-02: a received message or an e-mail given up (not a timer job): each process keeps its own. */
+const isGivenUp = (name: unknown) => /^(hook|mail)-/.test(String(name));
+
 /** A copy without the jobs' lines (runs, failed runs, streaks, courier sync): only the process that runs the jobs has them.
  *  S-11d: a received message this process had to work itself (Redis away) and lost stays: it is its own. */
 function withoutJobs(snap: unknown): unknown {
   if (!snap || typeof snap !== 'object') return snap;
   const s = snap as DoctorSnapshot;
-  const fails = (Array.isArray(s.fails) ? s.fails : []).map(([day, l]): [string, [string, number][]] => [day, (Array.isArray(l) ? l : []).filter((x) => String(x?.[0]).startsWith('hook-'))]);
-  return { ...s, jobs: [], fails, streaks: [], couriers: [], failed: (Array.isArray(s.failed) ? s.failed : []).filter((f) => String(f?.name).startsWith('hook-')) };
+  const fails = (Array.isArray(s.fails) ? s.fails : []).map(([day, l]): [string, [string, number][]] => [day, (Array.isArray(l) ? l : []).filter((x) => isGivenUp(x?.[0]))]);
+  return { ...s, jobs: [], fails, streaks: [], couriers: [], failed: (Array.isArray(s.failed) ? s.failed : []).filter((f) => isGivenUp(f?.name)) };
 }
 
 const timeOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);

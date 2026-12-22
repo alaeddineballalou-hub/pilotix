@@ -71,7 +71,7 @@ export interface DoctorJob {
 
 /** S-11d: a background job that failed, kept 7 days: which job, which shop, why, how many tries. */
 export interface DoctorFailedJob {
-  /** a timer job (`courier-sync`…) or a received message's work (`hook-incoming`…, given up after its tries) */
+  /** a timer job (`courier-sync`…) or a received message's work (`hook-incoming`…) or an e-mail (`mail-reset`…), given up after its tries */
   name: string;
   /** null: the whole job, not one shop's part of it */
   shop: string | null;
@@ -89,7 +89,7 @@ export interface DoctorFailedJob {
 
 /** S-11d: one queue's jobs right now. */
 export interface DoctorQueue {
-  name: 'jobs' | 'hooks' | 'couriers' | 'answers';
+  name: 'jobs' | 'hooks' | 'couriers' | 'answers' | 'mails';
   waiting: number;
   active: number;
   delayed: number;

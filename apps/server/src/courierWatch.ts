@@ -7,7 +7,8 @@ import { Logger } from '@nestjs/common';
 import * as core from '@pilotix/core';
 import { config } from './config';
 import type { CoreService } from './core.service';
-import { mailConfigured, sendMail } from './mail';
+import { mailConfigured } from './mail';
+import { queueMail } from './mailqueue';
 import { courierWatchMail } from './mails';
 
 const log = new Logger('Courier watch');
@@ -147,5 +148,5 @@ async function mailNew(c: CoreService, added: core.WatchItem[]) {
   const names = new Map(core.courierCatalog().map((co) => [co.key, co.name]));
   const items = added.map((i) => ({ company: names.get(i.company) ?? i.company, title: i.title }));
   const staff = await c.t.platform.query<{ name: string; email: string }>(`SELECT name, email FROM platform.staff WHERE active AND role IN ('owner', 'manager')`);
-  for (const s of staff) await sendMail(courierWatchMail({ to: s.email, name: s.name, items })).catch((e) => log.warn(`e-mail to ${s.email}: ${e?.message || e}`));
+  for (const s of staff) await queueMail('courier-watch', courierWatchMail({ to: s.email, name: s.name, items }));
 }

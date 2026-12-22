@@ -10,7 +10,8 @@ import { config } from './config';
 import { reachDomain } from './domainEcho';
 import { mediaHooks, spyVideoHooks } from './media';
 import { payAlert } from './payalert';
-import { mailConfigured, sendMail } from './mail';
+import { mailConfigured } from './mail';
+import { queueMail } from './mailqueue';
 import { pilotRestMail } from './mails';
 import { turnstileCheck, turnstileSiteKey } from './turnstile';
 import { fcmHooks } from './fcm';
@@ -240,7 +241,7 @@ export class CoreService implements OnModuleInit, OnModuleDestroy {
       if (!hit || !mailConfigured()) return;
       this.log.warn(`Pilot AI: today's limit reached (${hit.usd.toFixed(2)} $ of ${hit.dayUsd} $): the AI rests until midnight`);
       const staff = await t.platform.query<{ name: string; email: string }>(`SELECT name, email FROM platform.staff WHERE active AND role IN ('owner', 'manager')`);
-      for (const s of staff) await sendMail(pilotRestMail({ to: s.email, name: s.name, ...hit })).catch((e) => this.log.warn(`limit e-mail to ${s.email}: ${e?.message || e}`));
+      for (const s of staff) await queueMail('ai-limit', pilotRestMail({ to: s.email, name: s.name, ...hit }));
     } catch (e) {
       this.log.warn(`Pilot AI limit check: ${(e as Error).message}`);
     }

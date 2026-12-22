@@ -9,7 +9,8 @@ import { watchNow } from './courierWatch';
 import { doctorState, setBacklogProbe } from './doctor';
 import { HookModule } from './hookqueue';
 import { oldestWait } from './queuewait';
-import { mailConfigured, sendMail } from './mail';
+import { mailConfigured } from './mail';
+import { MailQueueModule, queueMail } from './mailqueue';
 import { pilotCoachMail, qualityAlertMail, reminderMail } from './mails';
 import { syncTurnstile } from './turnstile';
 import { sendOffsite } from './offsite';
@@ -227,7 +228,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
           if (!mailConfigured()) return null;
           const pay = (await this.core.settings()).payment;
           const due = await core.takeDueReminders(this.core.t);
-          for (const r of due) await sendMail(reminderMail(r, pay)).catch((e) => this.log.warn(`reminder to ${r.to}: ${e?.message || e}`));
+          for (const r of due) await queueMail('reminder', reminderMail(r, pay));
           return { sent: due.length };
         }
         if (job.name === 'fraud-reputation') {
@@ -239,7 +240,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
             const alert = await core.takeQualityAlert(this.core.t);
             if (alert) {
               const staff = await this.core.t.platform.query<{ name: string; email: string }>(`SELECT name, email FROM platform.staff WHERE active AND role IN ('owner', 'manager')`);
-              for (const s of staff) await sendMail(qualityAlertMail({ to: s.email, name: s.name, alert })).catch((e) => this.log.warn(`quality alert to ${s.email}: ${e?.message || e}`));
+              for (const s of staff) await queueMail('quality', qualityAlertMail({ to: s.email, name: s.name, alert }));
             }
           }
           return { shops: r.shops, keys: r.keys };
@@ -469,7 +470,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
         const d = await core.pilotCoachDigest(t, startedAt);
         if (d.waiting > 0) {
           const staff = await t.platform.query<{ name: string; email: string }>(`SELECT name, email FROM platform.staff WHERE active`);
-          for (const s of staff) await sendMail(pilotCoachMail({ to: s.email, name: s.name, ...d })).catch((e) => log.warn(`coach note to ${s.email}: ${e?.message || e}`));
+          for (const s of staff) await queueMail('coach', pilotCoachMail({ to: s.email, name: s.name, ...d }));
         }
       }
     } catch (e) {
@@ -497,6 +498,6 @@ async function eachLimited<T>(items: T[], limit: number, fn: (item: T) => Promis
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
 }
 
-// (HookModule: the webhooks saved in Redis are worked where the jobs run, S-11c)
-@Module({ imports: [HookModule], providers: [JobsService] })
+// (HookModule: the webhooks saved in Redis are worked where the jobs run, S-11c; MailQueueModule: the e-mails, R-02)
+@Module({ imports: [HookModule, MailQueueModule], providers: [JobsService] })
 export class JobsModule {}

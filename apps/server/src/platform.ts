@@ -23,6 +23,7 @@ import { otpStatus, saveOtp, testOtp } from './otp';
 import { checkLogin, clearLogin, failedLogin, settleLogin } from './limits';
 import { couriers, runCheck, runCheckAll, testable, watchNow, watchRunning } from './courierWatch';
 import { mailConfigured, sendMail } from './mail';
+import { queueMail } from './mailqueue';
 import { ownerMail, ReceiptData, receiptMail, staffCodeMail } from './mails';
 import { fcmHooks } from './fcm';
 import { push as webPush, pushKeys as webPushKeys } from './push';
@@ -158,7 +159,7 @@ export class PlatformController {
         throw new core.AppError('bad_request', 'Connexion en deux étapes : l’envoi d’e-mails n’est pas configuré sur le serveur. Configurez-le (deploy/.env) ; en urgence seulement : PLATFORM_TWO_STEP=off.');
       }
       const code = await core.makeStaffCode(this.core.t, r.staff.id);
-      // waited for: when the e-mail cannot leave, the person is told now (not left waiting for a code)
+      // waited for, so never through the queue (R-02): when the e-mail cannot leave, the person is told now (not left waiting for a code)
       try {
         await sendMail(staffCodeMail({ to: r.staff.email, name: r.staff.name, code }));
       } catch (e: any) {
@@ -251,7 +252,7 @@ export class PlatformController {
     try {
       if (!mailConfigured()) throw null;
       const mail = m.kind === 'receipt' ? receiptMail((await core.platformCall('p.payments.receipt', ctx, { id: m.paymentId })) as ReceiptData, m.to) : ownerMail(m);
-      if (mail) await sendMail(mail);
+      await queueMail(m.kind, mail);
     } catch (e: any) {
       if (e) this.log.error(`${m.kind} e-mail to ${m.to} failed: ${e?.message || e}`);
     }

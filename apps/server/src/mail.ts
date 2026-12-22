@@ -43,15 +43,15 @@ const clean = (s: string) => s.replace(/[\r\n]+/g, ' ').trim();
 const addr = (s: string) => {
   const m = clean(s).match(/<([^<>\s]+@[^<>\s]+)>\s*$/);
   const a = m ? m[1] : clean(s);
-  if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(a)) throw new Error(`Adresse e-mail invalide : ${a}`);
+  if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(a)) throw new BadAddress(`Adresse e-mail invalide : ${a}`);
   return a;
 };
 const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
 const wrap = (s: string) => s.replace(/.{1,76}/g, '$&\r\n');
 const word = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`);
 
-/** The whole message (headers + body), lines ending in CRLF. */
-export function buildMessage(from: string, m: Mail, now = new Date()): string {
+/** The whole message (headers + body), lines ending in CRLF. `id`: the same Message-ID at each try of one e-mail. */
+export function buildMessage(from: string, m: Mail, now = new Date(), id = randomBytes(16).toString('hex')): string {
   const boundary = `px-${randomBytes(12).toString('hex')}`;
   const domain = addr(from).split('@')[1];
   const fromName = clean(from).match(/^(.*?)\s*<[^>]+>\s*$/)?.[1]?.replace(/^"|"$/g, '');
@@ -60,7 +60,7 @@ export function buildMessage(from: string, m: Mail, now = new Date()): string {
     `To: ${addr(m.to)}`,
     `Subject: ${word(clean(m.subject))}`,
     `Date: ${now.toUTCString().replace('GMT', '+0000')}`,
-    `Message-ID: <${randomBytes(16).toString('hex')}@${domain}>`,
+    `Message-ID: <${id}@${domain}>`,
     'MIME-Version: 1.0',
   ];
   const part = (b: string, type: string, body: string) => [`--${b}`, `Content-Type: ${type}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', wrap(b64(body))].join('\r\n');
@@ -94,6 +94,22 @@ export function buildMessage(from: string, m: Mail, now = new Date()): string {
   } else body = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(m.text))].join('\r\n');
   return [...head, body].join('\r\n');
 }
+
+/** The mail server's own « no » (4xx, 5xx): nothing was sent. */
+export class SmtpRefused extends Error {
+  constructor(
+    message: string,
+    readonly code: number,
+    readonly step: string,
+  ) {
+    super(message);
+  }
+}
+/** The e-mail's text went out and nobody knows whether it was taken: sent again, it could arrive twice. */
+export class MailMaybeSent extends Error {}
+class BadAddress extends Error {}
+/** Another try changes nothing: not an address, or the mail server says this one does not exist. */
+export const mailForGood = (e: unknown): boolean => e instanceof BadAddress || (e instanceof SmtpRefused && e.step === 'RCPT' && [550, 551, 553].includes(e.code));
 
 /** One SMTP conversation. */
 class Smtp {
@@ -152,8 +168,13 @@ class Smtp {
   async cmd(c: string | null, expect: number[], show = c): Promise<string[]> {
     if (c !== null) this.sock.write(`${c}\r\n`);
     const r = await this.reply();
-    if (!expect.includes(r.code)) throw new Error(`SMTP ${show ?? 'accueil'} → ${r.code} ${r.text.join(' ')}`);
+    if (!expect.includes(r.code)) throw new SmtpRefused(`SMTP ${show ?? 'accueil'} → ${r.code} ${r.text.join(' ')}`, r.code, (c ?? show ?? '').split(/[ :]/)[0]);
     return r.text;
+  }
+
+  /** Throws when the connection is already gone. */
+  check() {
+    if (this.failed) throw this.failed;
   }
 
   /** Switches to TLS on the same connection (after STARTTLS). */
@@ -221,15 +242,23 @@ async function openSmtp(): Promise<Smtp> {
   }
 }
 
-export async function sendMail(m: Mail): Promise<void> {
+/**
+ * Sends one e-mail (one try). `beforeText` runs just before the text goes out, the last moment when nothing has left
+ * (mailqueue.ts claims the e-mail there). MailMaybeSent: the text went out, the answer never came.
+ */
+export async function sendMail(m: Mail, o: { id?: string; beforeText?: () => Promise<void> } = {}): Promise<void> {
   const s = await openSmtp();
   try {
     await s.cmd(`MAIL FROM:<${addr(config.smtp.from)}>`, [250]);
     await s.cmd(`RCPT TO:<${addr(m.to)}>`, [250, 251]);
     await s.cmd('DATA', [354]);
-    const msg = buildMessage(config.smtp.from, m).replace(/\r\n\./g, '\r\n..');
+    const msg = buildMessage(config.smtp.from, m, new Date(), o.id).replace(/\r\n\./g, '\r\n..');
+    await o.beforeText?.();
+    s.check();
     s.write(`${msg}${msg.endsWith('\r\n') ? '' : '\r\n'}.\r\n`);
-    await s.cmd(null, [250], 'DATA (message)');
+    await s.cmd(null, [250], 'DATA (message)').catch((e) => {
+      throw e instanceof SmtpRefused && e.code >= 400 && e.code < 600 ? e : new MailMaybeSent(e?.message || String(e));
+    });
     s.write('QUIT\r\n');
   } finally {
     s.end();

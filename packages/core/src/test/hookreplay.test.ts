@@ -249,5 +249,5 @@ test('the doors: the caller is checked, everything is saved, then 200 — nothin
   }
   // worked only where the jobs run (PROCESS_ROLE), in the server's module and the worker's (through JobsModule)
   assert.match(read('apps/server/src/hookqueue.ts'), /this\.start\(config\.redisUrl, core\.roleParts\(config\.processRole\)\.jobs\)/);
-  assert.match(read('apps/server/src/jobs.ts'), /@Module\(\{ imports: \[HookModule\], providers: \[JobsService\] \}\)/);
+  assert.match(read('apps/server/src/jobs.ts'), /@Module\(\{ imports: \[HookModule, MailQueueModule\], providers: \[JobsService\] \}\)/);
 });

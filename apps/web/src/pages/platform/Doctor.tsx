@@ -289,11 +289,12 @@ function FailedJobs({ list }: { list: DoctorFailedJob[] }) {
               <span className={`dr-x ${f.okAt ? 'dr-warn' : ''}`}>× {n(f.count)}</span>
               <div>
                 <div className="dr-src">
-                  {t(`doctor.job.${f.name}`, { defaultValue: f.name })} · {f.shop ?? t('doctor.failed.whole')}
+                  {t(`doctor.job.${f.name}`, { defaultValue: f.name })}
+                  {!f.name.startsWith('mail-') && ` · ${f.shop ?? t('doctor.failed.whole')}`}
                 </div>
                 <code>{f.why || '—'}</code>
                 <div className="muted small">
-                  {t(f.name.startsWith('hook-') ? 'doctor.failed.tries' : 'doctor.failed.inRow', { n: n(f.tries) })}
+                  {t(/^(hook|mail)-/.test(f.name) ? 'doctor.failed.tries' : 'doctor.failed.inRow', { n: n(f.tries) })}
                   {f.count > 1 && ` · ${t('doctor.failed.first')} ${shortWhen(f.firstAt)}`}
                   {f.okAt && ` · ${t('doctor.failed.okSince', { when: shortWhen(f.okAt) })}`}
                 </div>
@@ -629,6 +630,7 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
     failedJobs: [
       { name: 'courier-sync', shop: 'boutique-amine', why: 'Connection timeout (api.zrexpress.app)', tries: 4, count: 28, firstAt: ago(26 * 60), lastAt: ago(3), okAt: null },
       { name: 'hook-incoming', shop: 'maison-sara', why: '1 not done: connect ECONNREFUSED 127.0.0.1:5432', tries: 10, count: 1, firstAt: ago(5 * 60), lastAt: ago(5 * 60), okAt: null },
+      { name: 'mail-invite', shop: null, why: 'connect ETIMEDOUT smtp-relay.brevo.com:587', tries: 5, count: 1, firstAt: ago(7 * 60), lastAt: ago(7 * 60), okAt: null },
       { name: 'sheets-sync', shop: 'maison-sara', why: 'Google Sheets: 503 Service Unavailable', tries: 2, count: 2, firstAt: ago(31 * 60), lastAt: ago(30 * 60), okAt: ago(30 * 60 - 2) },
     ],
     queues: [
@@ -636,6 +638,7 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
       { name: 'hooks', waiting: 0, active: 1, delayed: 0, oldestWaitMs: null },
       { name: 'couriers', waiting: 0, active: 0, delayed: 1, oldestWaitMs: null },
       { name: 'answers', waiting: 0, active: 2, delayed: 1, oldestWaitMs: null },
+      { name: 'mails', waiting: 0, active: 1, delayed: 0, oldestWaitMs: null },
     ],
     robot: {
       at: ago(4),

@@ -1,5 +1,8 @@
 import type { Job, Queue } from 'bullmq';
 
+/** R-02: an e-mail's pauses between its 5 tries (mailqueue.ts): at 0, 1, 4, 12 and 60 minutes. */
+export const MAIL_PAUSES: readonly number[] = [1, 3, 8, 48].map((m) => m * 60_000);
+
 type Waiting = Pick<Job, 'timestamp' | 'opts' | 'attemptsMade' | 'processedOn'>;
 
 /**
@@ -9,7 +12,7 @@ type Waiting = Pick<Job, 'timestamp' | 'opts' | 'attemptsMade' | 'processedOn'>;
 export function readyAt(j: Waiting): number {
   const b = j.opts?.backoff;
   if (j.attemptsMade > 0 && j.processedOn && b && typeof b === 'object') {
-    const pause = Number(b.delay ?? 0) * (b.type === 'exponential' ? 2 ** (j.attemptsMade - 1) : 1);
+    const pause = b.type === 'mail' ? MAIL_PAUSES[Math.min(j.attemptsMade, MAIL_PAUSES.length) - 1] : Number(b.delay ?? 0) * (b.type === 'exponential' ? 2 ** (j.attemptsMade - 1) : 1);
     return j.processedOn + pause;
   }
   return j.timestamp + Math.max(0, Number(j.opts?.delay ?? 0));

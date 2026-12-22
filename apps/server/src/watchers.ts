@@ -16,7 +16,8 @@ import * as core from "@pilotix/core";
 import type { DoctorItem, DoctorLine } from "@pilotix/shared";
 import { config } from "./config";
 import type { CoreService, ShopRef } from "./core.service";
-import { checkSmtp, mailConfigured, sendMail } from "./mail";
+import { checkSmtp, mailConfigured } from "./mail";
+import { queueMail } from "./mailqueue";
 import { doctorState, doctorView, liveVersion, workerSilence, WORKER_SILENT_MS, type DoctorState } from "./doctor";
 import { offsiteStatus } from "./offsite";
 import { walCheck } from "./walwatch";
@@ -898,9 +899,7 @@ export async function alertStaff(c: CoreService, keep = false) {
         ] as [string, string],
     );
     for (const s of staff)
-      await sendMail(
-        doctorAlertMail({ to: s.email, name: s.name, lines }),
-      ).catch((e) => log.warn(`e-mail to ${s.email}: ${e?.message || e}`));
+      await queueMail("alert", doctorAlertMail({ to: s.email, name: s.name, lines }));
     for (const i of fresh) sent[i.id] = now;
   }
   alertMemory.sent = { ...sent };
