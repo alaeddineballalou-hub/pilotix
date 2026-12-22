@@ -82,6 +82,8 @@ export function dayLabel(iso: string): string {
   const s = dayKey(t) === dayKey(now) ? i18n.t('common.today') : dayKey(t) === dayKey(now - 86_400_000) ? i18n.t('common.yesterday') : df({ weekday: 'long', day: 'numeric', month: 'long' }).format(t);
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
+/** « 19 déc. » (Algiers time). */
+export const dayMonth = (iso: string | null | undefined) => (iso ? df({ day: 'numeric', month: 'short' }).format(Date.parse(iso)) : '—');
 /** « mardi 23 décembre » (Algiers time); `short`: « mar. 23 ». */
 export const weekday = (iso: string, short = false) => df(short ? { weekday: 'short', day: 'numeric' } : { weekday: 'long', day: 'numeric', month: 'long' }).format(Date.parse(iso));
 export const dateOnly = (iso: string | null | undefined) => (iso ? df({ day: 'numeric', month: 'short', year: 'numeric' }).format(Date.parse(iso)) : '—');

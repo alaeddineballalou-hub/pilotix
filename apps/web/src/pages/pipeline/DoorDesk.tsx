@@ -101,7 +101,11 @@ function DoorCard({ l, other = false }: { l: Lead; other?: boolean }) {
         <p className="ldf-dcard-paid">{t('leadsflow.door.paidX', { amount: da(l.paidAmount), by: l.paidBy ?? '—' })}</p>
       ) : (
         <>
-          {l.price ? <p className="ldf-dcard-due">{t('leadsflow.door.due', { amount: da(l.price) })}</p> : null}
+          {l.due ? (
+            <p className="ldf-dcard-due">
+              {l.offer && l.offer.parts > 1 ? t('leadsflow.door.dueFirst', { amount: da(l.due), total: da(l.offer.price), count: l.offer.parts }) : t('leadsflow.door.due', { amount: da(l.due) })}
+            </p>
+          ) : null}
           <div className="ldf-dcard-acts">
             {door && st !== 'came' && (
               <button type="button" className="btn" disabled={busy} onClick={() => came.mutate({ id: l.id })}>

@@ -42,7 +42,29 @@ export const LEADS_LIMITS = {
   reminder: 600,
   /** what the person paid at the door, in DA */
   amount: 100_000_000,
+  /** a negotiation's payment in this many parts at most (Négociation › Réglages) */
+  maxParts: 6,
 } as const;
+
+/**
+ * Négociation (Formation and École, part 4: the owner, 22 Dec 2026, design 1 « Liste »): what holds the person back.
+ * The closer picks one when the person came and did not pay yet; « Perdu » keeps its own reasons.
+ */
+export const NEGO_OBJECTIONS = ['prix', 'famille', 'horaires', 'distance', 'reflexion', 'autre'] as const;
+export type NegoObjection = (typeof NEGO_OBJECTIONS)[number];
+
+/**
+ * An agreed price paid in parts (« en 2 fois »): the first part, the one « Payé » marks at the door (the owner, 22 Dec
+ * 2026: The Closer earns at the first payment). Parts are rounded down to 100 DA; the first takes what is left over
+ * (25 000 in 3 = 8 400 + 8 300 + 8 300).
+ */
+export function firstPart(total: number, parts: number): number {
+  const n = Math.max(1, Math.round(parts));
+  const t = Math.max(0, Math.round(total));
+  if (n === 1) return t;
+  const rest = Math.floor(t / n / 100) * 100;
+  return t - rest * (n - 1);
+}
 
 /**
  * « Payé » not marked this many days after « Venu »: the agent asks the person (the owner, 21 Dec 2026: « Both + alert »:
@@ -81,6 +103,8 @@ export interface LeadsSettings {
   script: string;
   /** the day-before reminder sent on WhatsApp (RDV › Réglages): {prenom}, {boutique}, {rdv}, {jour}, {heure}, {lieu} */
   reminder: string;
+  /** Négociation › Réglages: the most a closer may take off the price (DA; 0 = no discount), and the most parts */
+  nego: { maxDiscount: number; maxParts: number };
 }
 
 /** The reminder's message before a boutique writes its own. */
@@ -186,7 +210,8 @@ const QUESTIONS: Record<Exclude<Business, 'produits'>, LeadQuestion[]> = {
 /** A boutique's first Réglages (a product seller has none: its leads are orders). */
 export function defaultLeadsSettings(b: Business): LeadsSettings {
   const qs = b === 'produits' ? [] : QUESTIONS[b];
-  return { questions: qs.map((q) => ({ ...q, answers: q.answers.map((a) => ({ ...a })) })), green: 70, red: 40, maxTries: 3, script: '', reminder: DEFAULT_REMINDER };
+  // no discount until the owner allows one; payment in up to 3 parts
+  return { questions: qs.map((q) => ({ ...q, answers: q.answers.map((a) => ({ ...a })) })), green: 70, red: 40, maxTries: 3, script: '', reminder: DEFAULT_REMINDER, nego: { maxDiscount: 0, maxParts: 3 } };
 }
 
 const clip = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -230,7 +255,9 @@ export function cleanLeadsSettings(v: unknown, b: Business): LeadsSettings {
   const green = int(o.green, 1, 1000, d.green);
   const red = Math.min(int(o.red, 0, 1000, d.red), green);
   const reminder = String(o.reminder ?? '').trim().slice(0, LEADS_LIMITS.reminder);
-  return { questions, green, red, maxTries: int(o.maxTries, 1, LEADS_LIMITS.maxTries, d.maxTries), script: String(o.script ?? '').slice(0, LEADS_LIMITS.script), reminder: reminder || d.reminder };
+  const ng = (o.nego ?? {}) as Record<string, unknown>;
+  const nego = { maxDiscount: int(ng.maxDiscount, 0, LEADS_LIMITS.amount, d.nego.maxDiscount), maxParts: int(ng.maxParts, 1, LEADS_LIMITS.maxParts, d.nego.maxParts) };
+  return { questions, green, red, maxTries: int(o.maxTries, 1, LEADS_LIMITS.maxTries, d.maxTries), script: String(o.script ?? '').slice(0, LEADS_LIMITS.script), reminder: reminder || d.reminder, nego };
 }
 
 /** A lead's answers (question id → answer id) kept to the questions and answers that exist. */

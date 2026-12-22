@@ -27,7 +27,7 @@ export function ServicesHome() {
         { id: 'filtre', href: '#/filtre/nouveaux', icon: 'filter', n: h.steps.filtre, now: h.toCall.filtre, tone: 'orange' },
         { id: 'qualifies', href: '#/qualifies/nouveaux', icon: 'userplus', n: h.steps.qualifie, now: h.toCall.qualifie, tone: 'green' },
         { id: 'rdvs', href: h.toMark ? '#/rdvs/aujourdhui' : '#/rdvs/avenir', icon: 'calendar', n: h.steps.rdv, sub: h.toMark ? t('leadsflow.home.toMark', { count: h.toMark }) : undefined, tone: 'blue' },
-        ...(nego ? [{ id: 'nego', href: '#/nego/encours', icon: 'handshake', n: h.steps.nego, tone: 'violet' }] : []),
+        ...(nego ? [{ id: 'nego', href: h.toFollow ? '#/nego/relancer' : '#/nego/encours', icon: 'handshake', n: h.steps.nego, sub: h.toFollow ? t('leadsflow.home.toFollow', { count: h.toFollow }) : undefined, tone: 'violet' }] : []),
         { id: 'closes', href: '#/closes/closes', icon: 'checkcircle', n: h.steps.closed, sub: h.paid ? t('leadsflow.home.paidSum', { amount: da(h.paid) }) : undefined, tone: 'ok' },
       ]
     : [];

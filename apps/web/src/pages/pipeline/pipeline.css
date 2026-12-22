@@ -228,6 +228,9 @@
   .ldf-search { width: 200px; }
   .ldf-srow { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 56px auto; grid-template-areas: 'id mid score acts'; }
   .ldf-srow .ldf-closer { display: none; }
+  /* Venus: the buttons on their own line, so the RDV keeps its room */
+  .ldf-srow.k-came { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 56px; grid-template-areas: 'id mid score' 'acts acts acts'; }
+  .ldf-srow.k-came > .ldf-sacts { justify-content: flex-end; }
 }
 @media (max-width: 760px) {
   .ldf-tools { gap: 8px; }
@@ -371,12 +374,41 @@ button.ldf-st:disabled { cursor: default; opacity: .6; }
 .ldf-preview { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; border-radius: 14px; background: var(--c-ok-tint); }
 .ldf-preview p { margin: 0; white-space: pre-wrap; font-size: 14px; line-height: 1.5; }
 
+/* ---------- Négociation (part 4): a row = who, the offer and why, the follow-up, the buttons */
+.ldf-nrow { display: grid; grid-template-columns: minmax(170px, 1.1fr) minmax(200px, 1.4fr) minmax(150px, auto) auto; grid-template-areas: 'id mid when acts'; align-items: center; gap: 8px 16px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.ldf-nrow:first-child { border-top: 0; }
+.ldf-nrow.gap { background: var(--c-bad-tint); }
+.ldf-nrow > .ldf-sid { grid-area: id; }
+.ldf-nmid { grid-area: mid; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ldf-nwhen { grid-area: when; }
+.ldf-nrow > .ldf-sacts { grid-area: acts; }
+.ldf-offer { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ldf-offer s { color: var(--c-muted); font-size: 12px; }
+.ldf-offer > span { color: var(--c-muted); font-size: 13px; }
+.ldf-nobj { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ldf-nnote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* a name in Latin letters on an Arabic page starts on the right, like the lines under it */
+[dir='rtl'] .ldf-nrow .ldf-sid > b { text-align: right; }
+.ldf-lab { margin: 4px 0 0; font-size: 13px; font-weight: 500; }
+.ldf-wrap { flex-wrap: wrap; }
+.ldf-sum { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--c-ok-tint); color: var(--c-ok-ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+.ldf-err { margin: 0; color: var(--c-bad-ink); font-size: 13px; }
+
 @media (max-width: 1100px) {
+  .ldf-nrow { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.3fr) auto; grid-template-areas: 'id mid acts' 'id when acts'; }
   .ldf-ag-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .ldf-sess { grid-template-columns: 96px minmax(0, 1fr) auto auto; grid-template-areas: 'd id o a' 'd id n p'; }
 }
 @media (max-width: 760px) {
   .ldf-group-h .btn { flex: 1 1 100%; justify-content: center; min-height: 44px; }
+  .ldf-nrow { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'id' 'when' 'mid' 'acts'; padding: 12px 14px; }
+  .ldf-nrow > .ldf-nwhen { justify-self: start; }
+  .ldf-nrow > .ldf-sacts { justify-content: flex-start; flex-wrap: wrap; }
+  .ldf-nrow .btn.primary .ldf-call-l { display: inline; }
+  /* Venus: up to five buttons, so they get their own line; the main action keeps its word (« Négocier », « Demander » a late agreement) */
+  .ldf-srow.k-came { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'id score' 'mid mid' 'acts acts'; }
+  .ldf-srow.k-came > .ldf-sacts { justify-content: flex-start; flex-wrap: wrap; }
+  .ldf-sacts .ldf-go .ldf-call-l { display: inline; }
   .ldf-uprow { flex-wrap: wrap; padding: 10px 14px; }
   .ldf-uprow > .ldf-sid { flex: 1 1 calc(100% - 60px); }
   .ldf-uprow > .ldf-sacts { margin-inline-start: auto; }

@@ -93,7 +93,7 @@ export function useMenuCounts(seller: Seller | null = null, enabled = true) {
       // Rendez-vous (a module): the bookings still to call
       ...('rdv' in c && typeof c.rdv === 'number' ? { rdv: c.rdv } : {}),
       // a service seller's Leads: À filtrer and Qualifiés still to call (new, or a call back that is due)
-      ...('leads' in c && c.leads ? { leadsFiltre: c.leads.filtre, leadsQualifies: c.leads.qualifies, leadsRdvs: c.leads.rdvs } : {}),
+      ...('leads' in c && c.leads ? { leadsFiltre: c.leads.filtre, leadsQualifies: c.leads.qualifies, leadsRdvs: c.leads.rdvs, leadsNego: c.leads.nego } : {}),
     } as Record<string, number>;
   }, [q.data]);
 }

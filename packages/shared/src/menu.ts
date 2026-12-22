@@ -216,7 +216,7 @@ export const STORE_MENU: MenuItem[] = [
       { id: 'filtre', href: '#/filtre', icon: 'filter', count: 'leadsFiltre', tone: 'nc-n', roles: ['confirmation'] },
       { id: 'qualifies', href: '#/qualifies', icon: 'userplus', count: 'leadsQualifies', tone: 'nc-n', roles: ['confirmation'] },
       { id: 'rdvs', href: '#/rdvs', icon: 'calendar', count: 'leadsRdvs', tone: 'nc-n' },
-      { id: 'nego', href: '#/nego', icon: 'handshake', cond: 'negotiates', roles: ['confirmation'] },
+      { id: 'nego', href: '#/nego', icon: 'handshake', count: 'leadsNego', tone: 'nc-n', cond: 'negotiates', roles: ['confirmation'] },
       { id: 'closes', href: '#/closes', icon: 'checkcircle', roles: ['confirmation'] },
     ],
   },

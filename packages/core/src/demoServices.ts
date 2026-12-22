@@ -6,7 +6,7 @@
 // after 2 days, an absent, a few lost). Built the first time one of its people logs in, with
 // the platform's tables (as on a server). Safe to call again: it finds it. Only for the in-browser demo (its own
 // database): never called on a server. Every name and number is invented.
-import { DEMO_SERVICE_ACCOUNTS, DEMO_SERVICE_TEAM } from '@pilotix/shared';
+import { cleanLeadsSettings, DEMO_SERVICE_ACCOUNTS, DEMO_SERVICE_TEAM, firstPart, type NegoObjection } from '@pilotix/shared';
 import { num } from './db';
 import { createLead, leadsSettings } from './modules/pipeline';
 import { loadShop, migrateAll, provisionShop, type Shop } from './platform/shops';
@@ -47,7 +47,17 @@ interface DemoLead {
   src: 'meta' | 'manual';
   a: Ans;
   /** what the team did since: calls without an answer, a call back, qualified by Sara, an RDV, lost */
-  then?: { tries?: number; callIn?: number; qualified?: boolean; rdv?: Ses | 'today'; lost?: string; out?: string; note?: string; day?: Day };
+  then?: { tries?: number; callIn?: number; qualified?: boolean; rdv?: Ses | 'today'; lost?: string; out?: string; note?: string; day?: Day; nego?: Nego };
+}
+/** The negotiation (part 4): why, the discount, the parts, the follow-up (minutes from now), the agreement (pay in days), paid. */
+interface Nego {
+  obj: NegoObjection;
+  off: number;
+  parts: number;
+  follow?: number;
+  note?: string;
+  payIn?: number;
+  paid?: boolean;
 }
 type Ses = 'past' | 'now' | 'next' | 'ses1' | 'ses2';
 /** The RDV's day (part 3): the reminder sent, came (minutes after the start), paid at the door, what they said, absent. */
@@ -105,6 +115,14 @@ const LEADS: DemoLead[] = [
   { name: 'Tarek Mansouri', ago: 10 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'avance', proche: 'loin' }, then: { rdv: 'past', day: { reminded: true, absent: true } } },
   { name: 'Farid Benamar', ago: 11 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: -9, paid: 25_000 } } },
   { name: 'Samia Lakhdari', ago: 12 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'moyen', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: -2, paid: 25_000 } } },
+  // Négociation (part 4): came 3 days ago and thinking — the price, the family, the hours; two agreements to pay (one
+  // late), one paid its first part
+  { name: 'Imène Kaddour', ago: 9 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'avoir', niveau: 'debutant', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: 1 }, nego: { obj: 'prix', off: 3_000, parts: 2, follow: 22 * 60, note: 'Attend sa paie le 25' } } },
+  { name: 'Yacine Hamel', ago: 10 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'moyen', proche: 'loin' }, then: { rdv: 'past', day: { reminded: true, came: 5 }, nego: { obj: 'famille', off: 0, parts: 3, follow: -18 * 60, note: 'Doit en parler à sa famille' } } },
+  { name: 'Rym Benyoucef', ago: 9 * DAY + 3 * 60 * MIN, src: 'manual', a: { dispo: 'avoir', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { qualified: true, rdv: 'past', day: { reminded: true, came: -1 }, nego: { obj: 'horaires', off: 0, parts: 1, follow: 4 * 24 * 60, note: 'Veut la session du soir' } } },
+  { name: 'Mounir Ghazi', ago: 11 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'avoir', niveau: 'avance', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: 7 }, nego: { obj: 'prix', off: 2_000, parts: 2, payIn: 2 } } },
+  { name: 'Aya Lounès', ago: 10 * DAY + 2 * 60 * MIN, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: 2 }, nego: { obj: 'reflexion', off: 0, parts: 1, payIn: -1 } } },
+  { name: 'Selim Benarbia', ago: 12 * DAY + 60 * MIN, src: 'meta', a: { dispo: 'oui', prix: 'avoir', niveau: 'moyen', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: -6 }, nego: { obj: 'prix', off: 2_000, parts: 2, payIn: 0, paid: true } } },
   // Terminé › Perdus
   { name: 'Nabil Zerrouki', ago: 5 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'moyen', proche: 'proche' }, then: { lost: 'A choisi ailleurs' } },
   { name: 'Houda Sahraoui', ago: 6 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'avoir', niveau: 'debutant', proche: 'loin' }, then: { qualified: true, lost: 'Trop cher' } },
@@ -144,7 +162,8 @@ async function seedLeads(t: Tenancy, shop: Shop, hash: string, now: number) {
     ses1: await ses(12, 20, ecom),
     ses2: await ses(47, 30, ecom),
   };
-  const s = await leadsSettings(db, 'formation');
+  const s = cleanLeadsSettings({ ...(await leadsSettings(db, 'formation')), nego: { maxDiscount: 5_000, maxParts: 3 } }, 'formation');
+  await db.query(`INSERT INTO settings (key, value) VALUES ('leadsflow', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify(s)]);
   let n = 0;
   for (const l of LEADS) {
     n++;
@@ -189,12 +208,49 @@ async function seedLeads(t: Tenancy, shop: Shop, hash: string, now: number) {
       await ev('rdv', w, people.yanis, { at: rdvAt, sessionId: sid });
     }
     if (th.rdv && th.day) await rdvDay(db, id, th.day, { now, created, people, ev });
+    if (th.nego) await negoDay(db, id, th.nego, { now, created, people, ev });
     if (th.lost) {
       const w = step(3 * 60 * MIN);
       await db.query(`UPDATE svc_leads SET stage = 'lost', state = 'new', lost_reason = $2, stage_at = $3, agent_id = $4 WHERE id = $1`, [id, th.lost, w, people.yanis]);
       await ev('lost', w, people.yanis, { reason: th.lost });
     }
   }
+}
+
+/** The negotiation of one person who came: the offer, the follow-up, the agreement, its first part paid at the door. */
+async function negoDay(
+  db: ReturnType<Tenancy['shop']>,
+  id: number,
+  n: Nego,
+  c: { now: number; created: number; people: Record<string, number>; ev: (kind: string, when: string, by: number | null, data?: Record<string, unknown>) => Promise<unknown> },
+) {
+  const at = (ms: number) => new Date(Math.max(c.created + MIN, Math.min(c.now - MIN, ms))).toISOString();
+  const r = (await db.query('SELECT l.came_at, s.price FROM svc_leads l LEFT JOIN rdv_sessions s ON s.id = l.rdv_session_id WHERE l.id = $1', [id]))[0];
+  const price = num(r.price) || 25_000;
+  const offer = price - n.off;
+  const w = at(new Date(r.came_at).getTime() + 60 * MIN);
+  const callAt = n.follow === undefined ? null : new Date(c.now + n.follow * MIN).toISOString();
+  await db.query(`UPDATE svc_leads SET stage = 'nego', state = 'new', nego_at = $2, stage_at = $2, objection = $3, offer_price = $4, offer_parts = $5, call_at = $6, note = $7 WHERE id = $1`, [
+    id,
+    w,
+    n.obj,
+    offer,
+    n.parts,
+    callAt,
+    n.note ?? '',
+  ]);
+  await c.ev('nego', w, c.people.yanis, { objection: n.obj, price, discount: n.off, parts: n.parts, callAt });
+  if (n.payIn === undefined) return;
+  // the day they pay, in Algiers (00:00 UTC+1)
+  const payOn = new Date(`${new Date(c.now + n.payIn * DAY + 3_600_000).toISOString().slice(0, 10)}T00:00:00+01:00`).toISOString();
+  const a = at(new Date(r.came_at).getTime() + DAY);
+  await db.query('UPDATE svc_leads SET accord_at = $2, pay_on = $3, call_at = NULL WHERE id = $1', [id, a, payOn]);
+  await c.ev('accord', a, c.people.yanis, { payOn: payOn.slice(0, 10) });
+  if (!n.paid) return;
+  const p = at(c.now - 90 * MIN);
+  const amount = firstPart(offer, n.parts);
+  await db.query(`UPDATE svc_leads SET stage = 'closed', state = 'new', paid_at = $2, paid_by = $3, paid_amount = $4, stage_at = $2 WHERE id = $1`, [id, p, c.people.porte, amount]);
+  await c.ev('paid', p, c.people.porte, { amount });
 }
 
 /** The RDV's day for one person: the reminder the day before, came, what they said when asked, absent, paid at the door. */

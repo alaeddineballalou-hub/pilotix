@@ -167,7 +167,7 @@
       "encours": "Les personnes venues qui réfléchissent encore : le prix, les dates, le paiement.",
       "relancer": "Les personnes à rappeler aujourd’hui.",
       "accord": "Les personnes d’accord, qui doivent encore payer.",
-      "reglages": "Les délais de relance et les offres possibles."
+      "reglages": "La remise maximum et le paiement en plusieurs fois."
     },
     "closes": {
       "closes": "Les personnes qui ont payé.",
@@ -191,7 +191,9 @@
       "absents": "Aucun absent."
     },
     "nego": {
-      "encours": "Aucune négociation en cours."
+      "encours": "Aucune négociation en cours.",
+      "relancer": "Personne à relancer maintenant.",
+      "accord": "Aucun accord en attente de paiement."
     },
     "closes": {
       "closes": "Personne n’a encore payé.",
@@ -251,7 +253,9 @@
     },
     "toMark_one": "{{count}} à marquer aujourd’hui",
     "toMark_other": "{{count}} à marquer aujourd’hui",
-    "paidSum": "{{amount}} encaissés"
+    "paidSum": "{{amount}} encaissés",
+    "toFollow_one": "{{count}} à relancer",
+    "toFollow_other": "{{count}} à relancer"
   },
   "remind": {
     "people_one": "{{count}} personne",
@@ -290,7 +294,10 @@
     "amount": "Montant reçu",
     "full": "Le prix de la session",
     "paidSave": "Payé : {{amount}}",
-    "paidHelp": "Seule l’équipe de la boutique marque « Payé » : c’est la preuve du paiement."
+    "paidHelp": "Seule l’équipe de la boutique marque « Payé » : c’est la preuve du paiement.",
+    "dueFirst": "1re partie : {{amount}} (sur {{total}} en {{count}} fois)",
+    "firstOf": "1re partie, sur {{total}} en {{count}} fois",
+    "agreed": "Le prix de l’accord"
   },
   "venus": {
     "cameAt": "Venu {{when}}",
@@ -318,7 +325,8 @@
     "moveX": "Changer le RDV de {{name}}"
   },
   "closes": {
-    "paid": "{{amount}} payés · {{by}}"
+    "paid": "{{amount}} payés · {{by}}",
+    "firstOf": "1re partie, sur {{total}} en {{count}} fois"
   },
   "agenda": {
     "prev": "Semaine d’avant",
@@ -367,5 +375,74 @@
     "preview": "Ce que la personne lira",
     "save": "Enregistrer le message",
     "saved": "Message enregistré"
+  },
+  "nego": {
+    "go": "Négocier",
+    "title": "Négocier avec {{name}}",
+    "editTitle": "Changer l’offre de {{name}}",
+    "why": "Ce qui le retient",
+    "obj": {
+      "prix": "Prix",
+      "famille": "Famille",
+      "horaires": "Horaires",
+      "distance": "Distance",
+      "reflexion": "Réfléchit",
+      "autre": "Autre"
+    },
+    "sessionPrice": "Prix de la session : {{amount}}",
+    "price": "Prix de la formation (DA)",
+    "discount": "Remise (DA), jusqu’à {{amount}}",
+    "maxOff": "La remise va jusqu’à {{amount}}",
+    "noOff": "Pas de remise : le propriétaire ne l’a pas permise (Réglages).",
+    "offTooBig": "La remise est plus grande que le prix.",
+    "parts": "Paiement",
+    "partsN_one": "1 fois",
+    "partsN_other": "{{count}} fois",
+    "inParts_one": "en {{count}} fois",
+    "inParts_other": "en {{count}} fois",
+    "sum": "Offre : {{amount}}",
+    "sumParts": "Offre : {{amount}} en {{count}} fois · 1re partie {{first}}",
+    "follow": "Relance",
+    "when": {
+      "d1": "Demain 10:00",
+      "d2": "Dans 2 jours",
+      "d7": "Dans 1 semaine",
+      "none": "Pas de relance",
+      "own": "Un jour et une heure"
+    },
+    "note": "Ce qu’il a dit",
+    "notePh": "Attend sa paie le 25…",
+    "save": "Enregistrer",
+    "saved": "{{name}} : offre enregistrée",
+    "accord": "Accord",
+    "accordTitle": "{{name}} est d’accord",
+    "payOn": "Il paie la 1re partie",
+    "payOnOwn": "Un autre jour",
+    "pay": {
+      "today": "Aujourd’hui",
+      "tomorrow": "Demain",
+      "in3": "Dans 3 jours",
+      "in7": "Dans 1 semaine"
+    },
+    "accordHelp": "« Payé » se marque à la porte, au 1er paiement.",
+    "accorded": "{{name}} : accord enregistré",
+    "came": "RDV du {{when}}",
+    "followAt": "Relance {{when}}",
+    "followLate": "Relance en retard ({{when}})",
+    "noFollow": "Pas de relance",
+    "payOnX": "Paie {{day}}",
+    "payLate": "En retard : devait payer {{day}}",
+    "edit": "Changer",
+    "editX": "Changer l’offre de {{name}}"
+  },
+  "negoSet": {
+    "offTitle": "La remise",
+    "offHelp": "Ce que le closer peut enlever du prix, au plus. 0 = pas de remise.",
+    "off": "Remise maximum (DA)",
+    "partsTitle": "Le paiement en plusieurs fois",
+    "partsHelp": "En combien de fois la personne peut payer, au plus. « Payé » se marque au 1er paiement.",
+    "once": "1 fois (tout)",
+    "save": "Enregistrer",
+    "saved": "Réglages de la négociation enregistrés"
   }
 }

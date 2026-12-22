@@ -2,30 +2,32 @@
 // the person, « Il a payé » with nothing marked is an alert), who was absent (another RDV, or « Perdu »), who is in
 // negotiation, who paid, who was lost and why (« Reprendre » sends a lost lead back to Qualifiés).
 import { useState } from 'react';
-import { isShopOwner } from '@pilotix/shared';
+import { isShopOwner, negotiates } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { da, when } from '../../lib/format';
 import { useAction } from '../../lib/query';
+import { currentShop } from '../../lib/features';
 import { rightOn } from '../../lib/rights';
 import { useSession } from '../../lib/session';
 import { Icon } from '../../ui/kit';
-import { AskPaidSheet, CallLink, type Lead, Origin, PaidSheet, phoneShown, ReasonSheet, RebookSheet, Score } from './bits';
+import { AskPaidSheet, CallLink, type Lead, Origin, PaidSheet, phoneShown, ReasonSheet, RebookSheet, Score, type Settings } from './bits';
+import { NegoSheet } from './Nego';
 
 export type ListKind = 'came' | 'absent' | 'nego' | 'closed' | 'lost';
 
-export function SimpleList({ rows, kind }: { rows: Lead[]; kind: ListKind }) {
+export function SimpleList({ rows, kind, settings }: { rows: Lead[]; kind: ListKind; settings: Settings }) {
   return (
     <ul className="ldf-simple">
       {rows.map((l) => (
-        <SimpleRow key={l.id} l={l} kind={kind} />
+        <SimpleRow key={l.id} l={l} kind={kind} settings={settings} />
       ))}
     </ul>
   );
 }
 
-function SimpleRow({ l, kind }: { l: Lead; kind: ListKind }) {
+function SimpleRow({ l, kind, settings }: { l: Lead; kind: ListKind; settings: Settings }) {
   const { t } = useTranslation();
-  const [sheet, setSheet] = useState<'pay' | 'ask' | 'rebook' | 'lose' | null>(null);
+  const [sheet, setSheet] = useState<'pay' | 'ask' | 'rebook' | 'lose' | 'nego' | null>(null);
   const reopen = useAction('pipeline.reopen', { success: t('leadsflow.done.backToCloser', { name: l.name }) });
   const at = l.rdvSession?.startsAt ?? l.rdvAt;
   const close = rightOn('act:pipeline.close');
@@ -57,12 +59,19 @@ function SimpleRow({ l, kind }: { l: Lead; kind: ListKind }) {
           </span>
         )}
         {kind === 'closed' && l.paidAmount !== null && <b className="ldf-paid">{t('leadsflow.closes.paid', { amount: da(l.paidAmount), by: l.paidBy ?? '—' })}</b>}
+        {kind === 'closed' && l.offer && l.offer.parts > 1 && <span className="ldf-sub">{t('leadsflow.closes.firstOf', { total: da(l.offer.price), count: l.offer.parts })}</span>}
         {(kind === 'closed' || kind === 'lost') && <span className="ldf-sub">{when(l.paidAt ?? l.stageAt)}</span>}
       </div>
       <span className="ldf-sub ldf-closer">{l.closer ? t('leadsflow.closerX', { name: l.closer }) : ''}</span>
       <Score l={l} />
       <div className="ldf-sacts">
         <CallLink l={l} onOpen={() => undefined} small label={false} />
+        {kind === 'came' && close && settle && negotiates(currentShop()?.business) && (
+          <button type="button" className="btn small ldf-go" onClick={() => setSheet('nego')}>
+            <Icon name="handshake" />
+            <span className="ldf-call-l">{t('leadsflow.nego.go')}</span>
+          </button>
+        )}
         {kind === 'came' && close && settle && (
           <button type="button" className="btn small" onClick={() => setSheet('ask')}>
             <Icon name="help" />
@@ -98,6 +107,7 @@ function SimpleRow({ l, kind }: { l: Lead; kind: ListKind }) {
       {sheet === 'ask' && <AskPaidSheet l={l} onClose={() => setSheet(null)} />}
       {sheet === 'rebook' && <RebookSheet l={l} onClose={() => setSheet(null)} />}
       {sheet === 'lose' && <ReasonSheet l={l} kind="lose" onClose={() => setSheet(null)} />}
+      {sheet === 'nego' && <NegoSheet l={l} settings={settings} onClose={() => setSheet(null)} />}
     </li>
   );
 }

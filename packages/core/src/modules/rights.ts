@@ -425,6 +425,10 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'pipeline.sessionSave': 'tab:rdvs/reglages',
   'pipeline.sessionArchive': 'tab:rdvs/reglages',
   'pipeline.reminderSave': 'tab:rdvs/reglages',
+  // the negotiation (part 4): the closer's « Négocier » and « Accord »; its Réglages, the owners
+  'pipeline.negotiate': 'act:pipeline.close',
+  'pipeline.accord': 'act:pipeline.close',
+  'pipeline.negoSave': 'tab:nego/reglages',
   // Ma caisse
   'caisse.add': 'act:caisse.add',
   'caisse.transfer': 'act:caisse.transfer',

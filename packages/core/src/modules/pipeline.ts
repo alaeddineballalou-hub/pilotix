@@ -13,10 +13,14 @@ import {
   cleanAnswers,
   cleanLeadsSettings,
   defaultLeadsSettings,
+  firstPart,
   firstPlace,
   LEAD_TABS,
   type LeadColor,
   LEADS_LIMITS,
+  NEGO_OBJECTIONS,
+  type NegoObjection,
+  negotiates,
   type LeadSource,
   type LeadsSettings,
   type LeadStage,
@@ -114,6 +118,16 @@ export interface SvcLead {
   payCheckDue: boolean;
   /** what the session costs (a training), for the door */
   price: number | null;
+  // the negotiation (part 4, Formation and École): what holds the person back, the offer, the agreement
+  objection: NegoObjection | null;
+  /** the price after the discount, paid in `parts`; `first` = the part « Payé » marks (The Closer earns at the first) */
+  offer: { price: number; parts: number; first: number } | null;
+  negoAt: string | null;
+  accordAt: string | null;
+  /** the day the person said they would pay the first part (Négociation › Accord) */
+  payOn: string | null;
+  /** what the door asks for now: the offer's first part, else the session's price */
+  due: number | null;
 }
 
 const LEAD_SQL = `SELECT l.*, qb.name AS qualified_name, cl.name AS closer_name, ag.name AS agent_name, pb.name AS paid_name,
@@ -134,6 +148,9 @@ function leadOf(r: any, s: LeadsSettings, now: number = Date.now()): SvcLead {
   const answers = cleanAnswers(r.answers, s);
   const sc = scoreLead(answers, s);
   const fa = Array.isArray(r.form_answers) ? r.form_answers : [];
+  const price = r.rdv_session_id && r.s_price !== null && r.s_price !== undefined ? num(r.s_price) : null;
+  const parts = Math.max(1, num(r.offer_parts) || 1);
+  const offer = r.offer_price === null || r.offer_price === undefined ? null : { price: num(r.offer_price), parts, first: firstPart(num(r.offer_price), parts) };
   return {
     id: num(r.id),
     name: String(r.name ?? ''),
@@ -168,7 +185,13 @@ function leadOf(r: any, s: LeadsSettings, now: number = Date.now()): SvcLead {
     paidBy: r.paid_name ? String(r.paid_name) : null,
     paySaid: (PAY_SAID as readonly string[]).includes(r.pay_said) ? (r.pay_said as PaySaid) : null,
     payCheckDue: !!cameAt && !paidAt && !r.pay_said && r.stage === 'rdv' && Date.parse(cameAt) <= now - PAY_CHECK_MS,
-    price: r.rdv_session_id && r.s_price !== null && r.s_price !== undefined ? num(r.s_price) : null,
+    price,
+    objection: (NEGO_OBJECTIONS as readonly string[]).includes(r.objection) ? (r.objection as NegoObjection) : null,
+    offer,
+    negoAt: isoOrNull(r.nego_at),
+    accordAt: isoOrNull(r.accord_at),
+    payOn: isoOrNull(r.pay_on),
+    due: offer ? offer.first : price,
   };
 }
 
@@ -191,8 +214,13 @@ function tabWhere(page: Page, tab: string, now: number, params: unknown[]): stri
       return `l.stage = 'rdv' AND l.came_at IS NOT NULL`;
     case 'rdvs/absents':
       return `l.stage = 'rdv' AND l.came_at IS NULL AND l.absent_at IS NOT NULL`;
+    // Négociation: being negotiated (its follow-up later or none), the follow-ups due, the agreements waiting to be paid
     case 'nego/encours':
-      return `l.stage = 'nego'`;
+      return `l.stage = 'nego' AND l.accord_at IS NULL AND (l.call_at IS NULL OR l.call_at > $${params.push(new Date(now).toISOString())})`;
+    case 'nego/relancer':
+      return `l.stage = 'nego' AND l.accord_at IS NULL AND l.call_at <= $${params.push(new Date(now).toISOString())}`;
+    case 'nego/accord':
+      return `l.stage = 'nego' AND l.accord_at IS NOT NULL`;
     case 'closes/closes':
       return `l.stage = 'closed'`;
     case 'closes/perdus':
@@ -224,6 +252,9 @@ function orderOf(page: Page, tab: string, params: unknown[], now: number): strin
     return `CASE WHEN l.pay_said IS NULL AND l.came_at <= ${due} THEN 0 ELSE 1 END, l.came_at DESC, l.id DESC`;
   }
   if (page === 'rdvs' && tab === 'absents') return 'l.absent_at DESC, l.id DESC';
+  // the oldest follow-up first; agreements by the day they pay
+  if (page === 'nego' && tab === 'accord') return 'l.pay_on ASC NULLS LAST, l.accord_at, l.id';
+  if (page === 'nego') return 'l.call_at ASC NULLS LAST, l.nego_at DESC, l.id DESC';
   if (page === 'rdvs') return 'l.rdv_at, l.id';
   return 'l.stage_at DESC, l.id DESC';
 }
@@ -335,7 +366,8 @@ const rdvChange = (me: number, rdvAt: string, sessionId: number | null, at: stri
   // a new day: not reminded, nobody came or was absent yet, nothing said about paying yet
   sql: `stage = 'rdv', state = 'new', tries = 0, call_at = NULL, closer_id = $7, rdv_at = $8, rdv_session_id = $9, stage_at = $10,
         reminded_at = NULL, reminded_by = NULL, came_at = NULL, came_by = NULL, absent_at = NULL,
-        pay_said = NULL, pay_said_at = NULL, pay_said_by = NULL`,
+        pay_said = NULL, pay_said_at = NULL, pay_said_by = NULL,
+        nego_at = NULL, objection = NULL, offer_price = NULL, offer_parts = NULL, accord_at = NULL, pay_on = NULL`,
   params: [me, rdvAt, sessionId, at],
   event: ['rdv', { at: rdvAt, sessionId }],
 });
@@ -343,7 +375,7 @@ const inStep = (r: any, step: 'filtre' | 'qualifies') => (step === 'filtre' ? r.
 
 // ---------------------------------------------------------------- the menu, the Accueil
 /** The menu's numbers: À filtrer and Qualifiés still to call (not called yet, or a call back that is due). */
-export async function leadsMenuCounts(ctx: Ctx): Promise<{ filtre: number; qualifies: number; rdvs: number } | undefined> {
+export async function leadsMenuCounts(ctx: Ctx): Promise<{ filtre: number; qualifies: number; rdvs: number; nego: number } | undefined> {
   if (!sellsService(businessOf(ctx.shop?.business))) return undefined;
   const now = ctx.now();
   // RDV: today's (and before) not marked yet; and, for who calls (not the door), the payments to ask after 2 days
@@ -353,12 +385,14 @@ export async function leadsMenuCounts(ctx: Ctx): Promise<{ filtre: number; quali
       `SELECT count(*) FILTER (WHERE stage = 'filtre' AND (state = 'new' OR (state = 'in_progress' AND call_at <= $1)))::int AS filtre,
               count(*) FILTER (WHERE stage = 'qualifie' AND (state = 'new' OR (state = 'in_progress' AND call_at <= $1)))::int AS qualifies,
               count(*) FILTER (WHERE stage = 'rdv' AND ((came_at IS NULL AND absent_at IS NULL AND rdv_at < $2)
-                OR ($4::boolean AND came_at <= $3 AND paid_at IS NULL AND pay_said IS NULL)))::int AS rdvs
-         FROM svc_leads WHERE stage IN ('filtre', 'qualifie', 'rdv')`,
-      [new Date(now).toISOString(), new Date(algiersDayStart(now) + DAY).toISOString(), new Date(now - PAY_CHECK_MS).toISOString(), asks],
+                OR ($4::boolean AND came_at <= $3 AND paid_at IS NULL AND pay_said IS NULL)))::int AS rdvs,
+              count(*) FILTER (WHERE stage = 'nego' AND ((accord_at IS NULL AND call_at <= $1) OR (accord_at IS NOT NULL AND pay_on < $5)))::int AS nego
+         FROM svc_leads WHERE stage IN ('filtre', 'qualifie', 'rdv', 'nego')`,
+      [new Date(now).toISOString(), new Date(algiersDayStart(now) + DAY).toISOString(), new Date(now - PAY_CHECK_MS).toISOString(), asks, new Date(algiersDayStart(now)).toISOString()],
     )
   )[0];
-  return { filtre: num(r?.filtre), qualifies: num(r?.qualifies), rdvs: num(r?.rdvs) };
+  // Négociation: the follow-ups due and the agreements late to pay
+  return { filtre: num(r?.filtre), qualifies: num(r?.qualifies), rdvs: num(r?.rdvs), nego: num(r?.nego) };
 }
 
 // ---------------------------------------------------------------- the actions
@@ -699,11 +733,83 @@ export const pipelineProcs = {
     const l = await change(
       ctx,
       i.id,
-      (r) => (r.stage !== 'rdv' || !r.came_at || r.paid_at ? MOVED : gapOpen(r) && i.said !== 'paid' && !owner(ctx) ? GAP : null),
+      (r) =>
+        !((r.stage === 'rdv' && r.came_at) || (r.stage === 'nego' && r.accord_at)) || r.paid_at ? MOVED : gapOpen(r) && i.said !== 'paid' && !owner(ctx) ? GAP : null,
       (_r, _s, me, at) => ({ sql: 'pay_said = $7, pay_said_at = $8, pay_said_by = $9', params: [i.said, at, me], event: ['pay_said', { said: i.said }] }),
     );
     if (i.said === 'paid') await payAlert(ctx, l);
     return l;
+  }),
+
+  // ------------------------------------------------------------ the negotiation (part 4: Formation and École)
+  /**
+   * « Négocier » (RDV › Venus: came, not paid yet) or a change in Négociation: what holds the person back, the offer
+   * (the price less a discount the owner allows, in parts) and the next follow-up. A change takes an agreement back.
+   */
+  'pipeline.negotiate': proc(
+    ['confirmation', 'vendeur'],
+    z.object({
+      id,
+      objection: z.enum(NEGO_OBJECTIONS),
+      price: z.number().int().min(0).max(LEADS_LIMITS.amount).optional(),
+      discount: z.number().int().min(0).max(LEADS_LIMITS.amount),
+      parts: z.number().int().min(1).max(LEADS_LIMITS.maxParts),
+      callAt: isoDateTime().nullable(),
+      note: z.string().max(LEADS_LIMITS.note).optional(),
+    }),
+    async (ctx, i) => {
+      const b = serviceOf(ctx);
+      if (!negotiates(b)) throw bad('La négociation est pour les formations et les écoles');
+      const now = ctx.now();
+      if (i.callAt && (Date.parse(i.callAt) < now - 60_000 || Date.parse(i.callAt) > now + 366 * DAY)) throw bad('La relance est dans le passé ou dans plus d’un an');
+      return change(
+        ctx,
+        i.id,
+        (r) => (!(r.stage === 'nego' || (r.stage === 'rdv' && r.came_at)) || r.paid_at ? MOVED : gapOpen(r) && !owner(ctx) ? GAP : null),
+        async (r, s, _me, at, tx) => {
+          // the session's price when it has one (never another), else the price the closer gives
+          const sp = r.rdv_session_id ? num((await tx.query('SELECT price FROM rdv_sessions WHERE id = $1', [r.rdv_session_id]))[0]?.price) : 0;
+          const price = sp > 0 ? sp : (i.price ?? 0);
+          if (price <= 0) throw bad('Donnez le prix de la formation');
+          if (i.discount > s.nego.maxDiscount) throw bad(s.nego.maxDiscount ? `La remise va jusqu’à ${s.nego.maxDiscount} DA (Négociation › Réglages)` : 'Pas de remise : le propriétaire ne l’a pas permise (Négociation › Réglages)');
+          if (i.discount >= price) throw bad('La remise est plus grande que le prix');
+          if (i.parts > s.nego.maxParts) throw bad(`Le paiement va jusqu’à ${s.nego.maxParts} fois (Négociation › Réglages)`);
+          const note = i.note === undefined ? null : i.note.trim();
+          return {
+            sql: `stage = 'nego', state = 'new', nego_at = coalesce(nego_at, $7), objection = $8, offer_price = $9, offer_parts = $10, call_at = $11,
+                  accord_at = NULL, pay_on = NULL, stage_at = CASE WHEN stage = 'nego' THEN stage_at ELSE $7 END, note = coalesce($12, note)`,
+            params: [at, i.objection, price - i.discount, i.parts, i.callAt, note],
+            event: ['nego', { objection: i.objection, price, discount: i.discount, parts: i.parts, callAt: i.callAt }],
+          };
+        },
+      );
+    },
+  ),
+
+  /** « Accord »: the person agreed to the offer and says the day they pay its first part (Négociation › Accord). */
+  'pipeline.accord': proc(['confirmation', 'vendeur'], z.object({ id, payOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }), async (ctx, i) => {
+    const b = serviceOf(ctx);
+    if (!negotiates(b)) throw bad('La négociation est pour les formations et les écoles');
+    const now = ctx.now();
+    const day = algiersTime(i.payOn, '00:00');
+    if (!day) throw bad('Date invalide');
+    if (Date.parse(day) < algiersDayStart(now) || Date.parse(day) > now + 366 * DAY) throw bad('Le jour du paiement est passé ou dans plus d’un an');
+    return change(
+      ctx,
+      i.id,
+      (r) => (r.stage !== 'nego' || r.paid_at ? MOVED : r.offer_price === null ? 'Faites d’abord l’offre (« Négocier »)' : null),
+      (_r, _s, _me, at) => ({ sql: 'accord_at = coalesce(accord_at, $7), pay_on = $8, call_at = NULL', params: [at, day], event: ['accord', { payOn: i.payOn }] }),
+    );
+  }),
+
+  /** Négociation › Réglages (the owners): the most a closer may take off the price, and the most parts. */
+  'pipeline.negoSave': proc([...SHOP_MANAGERS], z.object({ maxDiscount: z.number().int().min(0).max(LEADS_LIMITS.amount), maxParts: z.number().int().min(1).max(LEADS_LIMITS.maxParts) }), async (ctx, i) => {
+    const b = serviceOf(ctx);
+    if (!negotiates(b)) throw bad('La négociation est pour les formations et les écoles');
+    const s = cleanLeadsSettings({ ...(await leadsSettings(ctx.db, b)), nego: { maxDiscount: i.maxDiscount, maxParts: i.maxParts } }, b);
+    await saveSettings(ctx.db, s, ctx.session.profile.id);
+    ctx.emit({ type: 'settings', data: { key: KEY } });
+    return { settings: s };
   }),
 
   /** The door (RDV › Aujourd'hui, Point de vente): today's RDV with where each is, and a name or a number found. */
@@ -853,10 +959,11 @@ export const pipelineProcs = {
                 count(*) FILTER (WHERE stage = 'rdv' AND came_at IS NULL AND absent_at IS NULL AND rdv_at < $3)::int AS rdv_now,
                 coalesce(sum(paid_amount) FILTER (WHERE stage = 'closed' AND paid_at >= $1), 0)::bigint AS paid_sum,
                 count(*) FILTER (WHERE stage = 'nego')::int AS nego,
+                count(*) FILTER (WHERE stage = 'nego' AND ((accord_at IS NULL AND call_at <= $2) OR (accord_at IS NOT NULL AND pay_on < $4)))::int AS nego_now,
                 count(*) FILTER (WHERE stage = 'closed' AND stage_at >= $1)::int AS closed,
                 count(*) FILTER (WHERE stage = 'lost' AND stage_at >= $1)::int AS lost
            FROM svc_leads`,
-        [since, at, new Date(algiersDayStart(now) + DAY).toISOString()],
+        [since, at, new Date(algiersDayStart(now) + DAY).toISOString(), new Date(algiersDayStart(now)).toISOString()],
       )
     )[0];
     // the leads of the period by the colour they came with (their first line: « created »)
@@ -876,6 +983,8 @@ export const pipelineProcs = {
       toCall: { filtre: num(r?.filtre_now), qualifie: num(r?.qualifie_now) },
       // RDV of today (and before) not marked « Venu » or « Absent » yet; what the people paid in the period, in DA
       toMark: num(r?.rdv_now),
+      // Négociation: the follow-ups due and the agreements whose day to pay has passed
+      toFollow: num(r?.nego_now),
       paid: owner(ctx) ? num(r?.paid_sum) : null,
       // the leads of the period by the colour they came with: green (to the closer by itself), red (out), orange (called)
       arrived: { all: newAll, green, red, orange: Math.max(0, newAll - green - red) },
@@ -954,7 +1063,7 @@ async function payAlert(ctx: Ctx, l: SvcLead) {
             : lang === 'en'
               ? 'The person says they paid; nobody marked « Payé ».'
               : 'La personne dit avoir payé ; personne n’a marqué « Payé ».',
-        url: '#/rdvs/venus',
+        url: l.stage === 'nego' ? '#/nego/accord' : '#/rdvs/venus',
         important: true,
       }),
       { tag: `svc-pay-${l.id}` },

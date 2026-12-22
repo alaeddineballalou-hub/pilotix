@@ -227,7 +227,8 @@ export const amountOf = (typed: string) => Math.round(Number((typed.replace(/[^\
 export function PaidSheet({ l, onClose }: { l: Lead; onClose: () => void }) {
   const { t } = useTranslation();
   const paid = useAction('pipeline.paid', { success: t('leadsflow.done.paid', { name: l.name }), onDone: onClose });
-  const [own, setOwn] = useState(l.price ? String(l.price) : '');
+  const due = l.due;
+  const [own, setOwn] = useState(due ? String(due) : '');
   const amount = amountOf(own);
   const ok = amount > 0 && amount <= LEADS_LIMITS.amount;
   return (
@@ -245,11 +246,11 @@ export function PaidSheet({ l, onClose }: { l: Lead; onClose: () => void }) {
         </>
       }
     >
-      {l.price ? (
+      {due ? (
         <div className="ldf-opts" role="radiogroup" aria-label={t('leadsflow.door.amount')}>
-          <button type="button" role="radio" aria-checked={amount === l.price} className={`ldf-opt ${amount === l.price ? 'on' : ''}`} onClick={() => setOwn(String(l.price))}>
-            <b>{da(l.price)}</b>
-            <small>{t('leadsflow.door.full')}</small>
+          <button type="button" role="radio" aria-checked={amount === due} className={`ldf-opt ${amount === due ? 'on' : ''}`} onClick={() => setOwn(String(due))}>
+            <b>{da(due)}</b>
+            <small>{l.offer && l.offer.parts > 1 ? t('leadsflow.door.firstOf', { total: da(l.offer.price), count: l.offer.parts }) : l.offer ? t('leadsflow.door.agreed') : t('leadsflow.door.full')}</small>
           </button>
         </div>
       ) : null}

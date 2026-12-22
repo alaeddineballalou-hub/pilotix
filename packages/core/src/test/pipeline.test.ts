@@ -6,7 +6,7 @@
 // reminder's words in Réglages, the agenda.
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
-import { DEFAULT_REMINDER, defaultLeadsSettings, fillReminder, reminderLang, scoreLead } from '@pilotix/shared';
+import { DEFAULT_REMINDER, defaultLeadsSettings, fillReminder, firstPart, reminderLang, scoreLead } from '@pilotix/shared';
 import { call as rawCall, Ctx, Db } from '../index';
 import { ingestLead } from '../modules/leads';
 import { EMAILS, setup } from './harness';
@@ -406,4 +406,52 @@ test('the review’s cases: a new RDV forgets the old answer; « Absent » on th
   // the money received: the owners' Accueil only
   assert.equal((await call('pipeline.home', rania, { days: 7 })).paid, null);
   assert.equal(typeof (await call('pipeline.home', vendeur, { days: 7 })).paid, 'number');
+});
+
+test('the negotiation: « Négocier » after the RDV, the offer within the owner’s limits, « Accord », the first part paid', async () => {
+  // the owner allows up to 3 000 DA off, in up to 3 parts; an agent cannot change that
+  await assert.rejects(call('pipeline.negoSave', samira, { maxDiscount: 3000, maxParts: 3 }), /Accès refusé/);
+  assert.deepEqual((await call('pipeline.negoSave', admin, { maxDiscount: 3000, maxParts: 3 })).settings.nego, { maxDiscount: 3000, maxParts: 3 });
+  // a session at 25 000 DA, a person booked on it
+  const date = new Date(Date.now() + 15 * DAYMS).toISOString().slice(0, 10);
+  const ses = (await call('pipeline.sessionSave', admin, { title: 'E-commerce de zéro', city: 'Alger', place: 'Hydra', date, start: '09:00', end: '', seats: 10, price: 25_000, open: true })).session;
+  const l = (await call('pipeline.add', samira, { name: 'Imène Kaddour', phone: ph(), answers: BEST })).lead;
+  await call('pipeline.book', rania, { id: l.id, sessionId: ses.id });
+  // not before the person came
+  await assert.rejects(call('pipeline.negotiate', rania, { id: l.id, objection: 'prix', discount: 0, parts: 1, callAt: null }), /changé/);
+  await db.query('UPDATE svc_leads SET rdv_at = $2 WHERE id = $1', [l.id, new Date().toISOString()]);
+  await call('pipeline.came', karim, { id: l.id });
+  // the owner's limits; the door never negotiates
+  await assert.rejects(call('pipeline.negotiate', rania, { id: l.id, objection: 'prix', discount: 5000, parts: 2, callAt: null }), /3000 DA/);
+  await assert.rejects(call('pipeline.negotiate', rania, { id: l.id, objection: 'prix', discount: 0, parts: 4, callAt: null }), /3 fois/);
+  await assert.rejects(call('pipeline.negotiate', karim, { id: l.id, objection: 'prix', discount: 0, parts: 1, callAt: null }), /Accès refusé/);
+  // the session's price, never another; the offer's first part is what the door asks for
+  const tomorrow = new Date(Date.now() + DAYMS).toISOString();
+  let x = await call('pipeline.negotiate', rania, { id: l.id, objection: 'prix', price: 1000, discount: 3000, parts: 2, callAt: tomorrow, note: 'Attend sa paie' });
+  assert.deepEqual([x.stage, x.objection, x.offer, x.callAt, x.note, x.due], ['nego', 'prix', { price: 22_000, parts: 2, first: 11_000 }, tomorrow, 'Attend sa paie', 11_000]);
+  assert.ok((await call('pipeline.list', rania, { page: 'nego', tab: 'encours' })).rows.some((r: any) => r.id === l.id));
+  // a follow-up due: À relancer, and the menu counts it
+  await db.query('UPDATE svc_leads SET call_at = $2 WHERE id = $1', [l.id, new Date(Date.now() - 60_000).toISOString()]);
+  assert.ok((await call('pipeline.list', rania, { page: 'nego', tab: 'relancer' })).rows.some((r: any) => r.id === l.id));
+  assert.ok((await call('orders.counts', rania, {})).leads.nego >= 1);
+  // « Accord »: the day they pay the first part (never a day gone)
+  await assert.rejects(call('pipeline.accord', rania, { id: l.id, payOn: '2020-01-01' }), /passé/);
+  const payOn = new Date(Date.now() + 2 * DAYMS + 3_600_000).toISOString().slice(0, 10);
+  x = await call('pipeline.accord', rania, { id: l.id, payOn });
+  assert.ok(x.accordAt);
+  assert.equal(x.callAt, null);
+  assert.ok((await call('pipeline.list', rania, { page: 'nego', tab: 'accord' })).rows.some((r: any) => r.id === l.id));
+  // « Payé » at the door: the first part closes it (the owner, 22 Dec 2026: The Closer earns at the first payment)
+  x = await call('pipeline.paid', karim, { id: l.id, amount: 11_000 });
+  assert.deepEqual([x.stage, x.paidAmount, x.offer.price, x.offer.parts], ['closed', 11_000, 22_000, 2]);
+  // a business without a negotiation (a salon) says so
+  const salon = { ...rania, shop: { ...rania.shop!, business: 'salon' as const } };
+  await assert.rejects(call('pipeline.negotiate', salon, { id: l.id, objection: 'prix', discount: 0, parts: 1, callAt: null }), /formations et les écoles/);
+});
+
+test('an agreed price in parts: the first part takes what is left over', () => {
+  assert.equal(firstPart(22_000, 2), 11_000);
+  assert.equal(firstPart(25_000, 3), 8_400);
+  assert.equal(firstPart(25_000, 1), 25_000);
+  assert.equal(firstPart(18_050, 2), 9_050);
 });

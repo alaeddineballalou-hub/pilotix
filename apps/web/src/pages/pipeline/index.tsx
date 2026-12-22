@@ -15,6 +15,7 @@ import { Agenda } from './Agenda';
 import { CloserList } from './CloserList';
 import { DoorDesk } from './DoorDesk';
 import { FilterList } from './FilterList';
+import { NegoList, NegoSettings } from './Nego';
 import { SimpleList } from './OtherLists';
 import { RdvSettings } from './RdvSettings';
 import { RdvUpcoming } from './RdvUpcoming';
@@ -25,8 +26,8 @@ type Step = 'filtre' | 'qualifies' | 'rdvs' | 'nego' | 'closes';
 
 /** Each step's icon (the menu's) on its empty tabs. */
 const ICON: Record<Step, string> = { filtre: 'filter', qualifies: 'userplus', rdvs: 'calendar', nego: 'handshake', closes: 'checkcircle' };
-/** The tabs whose tools come in the next part (the follow-ups of a negotiation). */
-const NEXT = new Set(['nego/relancer', 'nego/accord', 'nego/reglages']);
+/** The tabs whose tools come in a next part (none left). */
+const NEXT = new Set<string>();
 /** The tabs that are not a list: the door (its own search) and the agenda. */
 const OWN = new Set(['rdvs/aujourdhui', 'rdvs/agenda']);
 
@@ -80,6 +81,8 @@ function StepPage({ step, sub }: { step: Step; sub?: string }) {
           <Next step={step} view={view} />
         ) : step === 'rdvs' ? (
           <RdvSettings settings={settings} business={set.data!.business} />
+        ) : step === 'nego' ? (
+          <NegoSettings settings={settings} />
         ) : step === 'qualifies' ? (
           <ScriptSettings settings={settings} />
         ) : (
@@ -106,8 +109,10 @@ function StepPage({ step, sub }: { step: Step; sub?: string }) {
             <CloserList rows={rows.data.rows} settings={settings} />
           ) : step === 'rdvs' && view === 'avenir' ? (
             <RdvUpcoming rows={rows.data.rows} settings={settings} />
+          ) : step === 'nego' ? (
+            <NegoList rows={rows.data.rows} tab={view as 'encours' | 'relancer' | 'accord'} settings={settings} />
           ) : (
-            <SimpleList rows={rows.data.rows} kind={step === 'rdvs' ? (view === 'absents' ? 'absent' : 'came') : step === 'nego' ? 'nego' : view === 'perdus' ? 'lost' : 'closed'} />
+            <SimpleList rows={rows.data.rows} kind={step === 'rdvs' ? (view === 'absents' ? 'absent' : 'came') : view === 'perdus' ? 'lost' : 'closed'} settings={settings} />
           )}
           {(rows.data.total > rows.data.rows.length + more || more > 0) && (
             <div className="ldf-more">

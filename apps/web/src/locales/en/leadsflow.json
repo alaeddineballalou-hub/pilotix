@@ -167,7 +167,7 @@
       "encours": "The people who came and are still thinking: the price, the dates, the payment.",
       "relancer": "The people to call back today.",
       "accord": "The people who agreed and still have to pay.",
-      "reglages": "The follow-up delays and the possible offers."
+      "reglages": "The maximum discount and paying in parts."
     },
     "closes": {
       "closes": "The people who paid.",
@@ -191,7 +191,9 @@
       "absents": "Nobody absent."
     },
     "nego": {
-      "encours": "No negotiation in progress."
+      "encours": "No negotiation in progress.",
+      "relancer": "Nobody to follow up now.",
+      "accord": "No agreement waiting for payment."
     },
     "closes": {
       "closes": "Nobody has paid yet.",
@@ -251,7 +253,9 @@
     },
     "toMark_one": "{{count}} to mark today",
     "toMark_other": "{{count}} to mark today",
-    "paidSum": "{{amount}} received"
+    "paidSum": "{{amount}} received",
+    "toFollow_one": "{{count}} to follow up",
+    "toFollow_other": "{{count}} to follow up"
   },
   "remind": {
     "people_one": "{{count}} person",
@@ -290,7 +294,10 @@
     "amount": "Amount received",
     "full": "The session’s price",
     "paidSave": "Paid: {{amount}}",
-    "paidHelp": "Only the shop’s own staff marks « Paid »: it is the proof of payment."
+    "paidHelp": "Only the shop’s own staff marks « Paid »: it is the proof of payment.",
+    "dueFirst": "First part: {{amount}} (of {{total}} in {{count}} parts)",
+    "firstOf": "First part, of {{total}} in {{count}} parts",
+    "agreed": "The agreed price"
   },
   "venus": {
     "cameAt": "Came {{when}}",
@@ -318,7 +325,8 @@
     "moveX": "Change {{name}}’s appointment"
   },
   "closes": {
-    "paid": "{{amount}} paid · {{by}}"
+    "paid": "{{amount}} paid · {{by}}",
+    "firstOf": "First part, of {{total}} in {{count}} parts"
   },
   "agenda": {
     "prev": "Week before",
@@ -367,5 +375,74 @@
     "preview": "What the person will read",
     "save": "Save the message",
     "saved": "Message saved"
+  },
+  "nego": {
+    "go": "Negotiate",
+    "title": "Negotiate with {{name}}",
+    "editTitle": "Change {{name}}’s offer",
+    "why": "What holds them back",
+    "obj": {
+      "prix": "Price",
+      "famille": "Family",
+      "horaires": "Schedule",
+      "distance": "Distance",
+      "reflexion": "Thinking",
+      "autre": "Other"
+    },
+    "sessionPrice": "Session price: {{amount}}",
+    "price": "Training price (DA)",
+    "discount": "Discount (DA), up to {{amount}}",
+    "maxOff": "The discount goes up to {{amount}}",
+    "noOff": "No discount: the owner has not allowed one (Settings).",
+    "offTooBig": "The discount is bigger than the price.",
+    "parts": "Payment",
+    "partsN_one": "Once",
+    "partsN_other": "In {{count}} parts",
+    "inParts_one": "in {{count}} part",
+    "inParts_other": "in {{count}} parts",
+    "sum": "Offer: {{amount}}",
+    "sumParts": "Offer: {{amount}} in {{count}} parts · first part {{first}}",
+    "follow": "Follow-up",
+    "when": {
+      "d1": "Tomorrow 10:00",
+      "d2": "In 2 days",
+      "d7": "In 1 week",
+      "none": "No follow-up",
+      "own": "A day and a time"
+    },
+    "note": "What they said",
+    "notePh": "Waiting for their pay on the 25th…",
+    "save": "Save",
+    "saved": "{{name}}: offer saved",
+    "accord": "Agreed",
+    "accordTitle": "{{name}} agrees",
+    "payOn": "They pay the first part",
+    "payOnOwn": "Another day",
+    "pay": {
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "in3": "In 3 days",
+      "in7": "In 1 week"
+    },
+    "accordHelp": "« Paid » is marked at the door, at the first payment.",
+    "accorded": "{{name}}: agreement saved",
+    "came": "RDV on {{when}}",
+    "followAt": "Follow-up {{when}}",
+    "followLate": "Follow-up late ({{when}})",
+    "noFollow": "No follow-up",
+    "payOnX": "Pays {{day}}",
+    "payLate": "Late: was to pay {{day}}",
+    "edit": "Change",
+    "editX": "Change {{name}}’s offer"
+  },
+  "negoSet": {
+    "offTitle": "The discount",
+    "offHelp": "The most a closer may take off the price. 0 = no discount.",
+    "off": "Maximum discount (DA)",
+    "partsTitle": "Paying in parts",
+    "partsHelp": "The most parts a person may pay in. « Paid » is marked at the first payment.",
+    "once": "Once (all)",
+    "save": "Save",
+    "saved": "Negotiation settings saved"
   }
 }
