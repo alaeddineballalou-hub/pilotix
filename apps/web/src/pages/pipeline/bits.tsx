@@ -220,8 +220,8 @@ export function reminderUrl(l: Lead, shop: string, tpl: string): string {
   return `https://wa.me/${phoneIntl(l.phone)}?text=${encodeURIComponent(text)}`;
 }
 
-/** An amount typed in DA: « 25 000 », « 25.000 », « 25000,00 » all give 25000 (cents dropped, never ×100). */
-export const amountOf = (typed: string) => Math.round(Number((typed.replace(/\s/g, '').split(/[.,](?=\d{1,2}$)/)[0] ?? '').replace(/[^\d]/g, '')) || 0);
+/** An amount typed in DA: « 25 000 », « 25.000 », « 25 000,00 DA » all give 25000 (cents dropped, never ×100). */
+export const amountOf = (typed: string) => Math.round(Number((typed.replace(/[^\d.,]/g, '').split(/[.,](?=\d{1,2}$)/)[0] ?? '').replace(/[^\d]/g, '')) || 0);
 
 /** « Payé »: what the person paid (the session's price, or another amount), marked by the boutique's own staff. */
 export function PaidSheet({ l, onClose }: { l: Lead; onClose: () => void }) {

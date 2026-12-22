@@ -339,7 +339,7 @@ test('RDV › Réglages: the sessions (never fewer seats than taken; the RDV fol
   assert.equal(l.price, 18_000);
   // the agenda of that week has the session and its people
   const ag = await call('pipeline.agenda', karim, { from: later });
-  assert.ok(ag.sessions.some((s: any) => s.id === made.id));
+  assert.equal(ag.sessions.find((s: any) => s.id === made.id)?.held, 2);
   assert.ok([one.id, two.id].every((i) => ag.rdv.some((r: any) => r.id === i && r.state === 'waiting')));
   // put away when someone took it (its RDV stay); gone when nobody did
   assert.equal((await call('pipeline.sessionArchive', admin, { id: made.id })).archived, true);

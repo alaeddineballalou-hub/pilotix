@@ -741,7 +741,12 @@ export const pipelineProcs = {
         WHERE l.stage IN ('rdv', 'nego', 'closed') AND l.rdv_at >= $1 AND l.rdv_at < $2 ORDER BY l.rdv_at, l.id LIMIT 1000`,
       [start, end],
     );
-    const sessions = await ctx.db.query(`SELECT id, title, city, starts_at, seats FROM rdv_sessions WHERE archived_at IS NULL AND starts_at >= $1 AND starts_at < $2 ORDER BY starts_at`, [start, end]);
+    // each session's seats taken (everyone booked on it, whatever their day: a person who came before it moved too)
+    const sessions = await ctx.db.query(
+      `SELECT s.id, s.title, s.city, s.starts_at, s.seats, ${HELD_SQL} AS held FROM rdv_sessions s
+        WHERE s.archived_at IS NULL AND s.starts_at >= $2 AND s.starts_at < $3 ORDER BY s.starts_at`,
+      [['new', 'no_answer', 'callback', 'confirmed', 'present'], start, end],
+    );
     return {
       from: start,
       rdv: rows.map((r: any) => ({
@@ -752,7 +757,7 @@ export const pipelineProcs = {
         session: r.rdv_session_id ? { id: num(r.rdv_session_id), title: String(r.s_title ?? '') } : null,
         state: (r.paid_at ? 'paid' : r.came_at ? 'came' : r.absent_at ? 'absent' : 'waiting') as 'paid' | 'came' | 'absent' | 'waiting',
       })),
-      sessions: sessions.map((r: any) => ({ id: num(r.id), title: String(r.title ?? ''), city: String(r.city ?? ''), startsAt: iso(r.starts_at), seats: num(r.seats) })),
+      sessions: sessions.map((r: any) => ({ id: num(r.id), title: String(r.title ?? ''), city: String(r.city ?? ''), startsAt: iso(r.starts_at), seats: num(r.seats), held: num(r.held) })),
     };
   }),
 

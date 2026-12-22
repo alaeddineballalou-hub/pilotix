@@ -70,7 +70,7 @@ export function Agenda() {
                         </>
                       ) : null}
                       {' · '}
-                      <bdi>{t('leadsflow.agenda.seats', { n: who.length, of: s.seats })}</bdi>
+                      <bdi>{t('leadsflow.agenda.seats', { n: s.held, of: s.seats })}</bdi>
                     </span>
                     <ul className="ldf-ag-who">
                       {who.map((r) => (
