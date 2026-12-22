@@ -1,5 +1,5 @@
 /* The date button and its panel (DateRange.tsx) */
-.dr-btn { display: inline-flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--field, var(--surface)); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; white-space: nowrap; }
+.dr-btn { display: inline-flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--field, var(--surface)); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; white-space: nowrap; }
 .dr-btn:hover, .dr-btn.open { border-color: #F7A823; }
 .dr-btn.open { box-shadow: 0 0 0 3px color-mix(in srgb, #F7A823 22%, transparent); }
 .dr-btn > .bji { width: 18px; height: 18px; color: #B4560B; }
@@ -47,7 +47,6 @@ html[data-theme="dark"] .dr-list button.on { background: #F7A823; color: #14213A
 .dr .dr-cmp input:checked::after { inset-inline-start: 21px; }
 :is(.dr, .dr-cmp) :focus-visible, .dr-btn:focus-visible { outline: 2px solid #F7A823; outline-offset: 2px; }
 @media (max-width: 760px) {
-  .dr-btn { height: 46px; border-radius: 14px; }
   .dr-main { flex-direction: column; }
   .dr-list { width: auto; padding: 0 0 12px; border: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .dr-list button { min-height: 44px; background: var(--sky-soft); text-align: center; }
