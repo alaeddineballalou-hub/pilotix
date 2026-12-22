@@ -151,6 +151,17 @@ export function kpiText(k: AdsKpi, v: number | null, fxOk = true): string {
       return n(Math.round(v));
   }
 }
+/** A button's number: its currency smaller, so a big amount stays on one line. */
+const short = (s: string) => {
+  const m = /^(.*\d)[\s\u00a0]*(\$|DA|د\.ج)$/.exec(s);
+  return m ? (
+    <>
+      {m[1]} <i>{m[2]}</i>
+    </>
+  ) : (
+    s
+  );
+};
 const axisText = (k: AdsKpi, v: number): string => {
   switch (ADS_KPI[k].unit) {
     case 'pct':
@@ -243,7 +254,7 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
                   return (
                     <button key={x} type="button" className={`agx-k${x === k ? ' on' : ''}${x === 'net' && v !== null && v < 0 ? ' neg' : ''}`} aria-pressed={x === k} title={t(`ads.graph.how.${x}`)} onClick={() => show({ k: x })}>
                       <span className="l">{t(`ads.graph.k.${x}`)}</span>
-                      <b className="ltr">{kpiText(x, v)}</b>
+                      <b className="ltr">{short(x === 'spend' ? usd(v, 0) : kpiText(x, v))}</b>
                       <small className={`ltr ${ch?.tone ?? ''}`}>{ch?.text ?? ' '}</small>
                     </button>
                   );
@@ -383,7 +394,7 @@ function LineChart({ k, points, limit, before, range, loc, fxOk, onOpen }: { k: 
         )}
         {limit !== null && (
           <span>
-            <i className="lim" />
+            <i className={ADS_KPI[k].up > 0 ? 'lim goal' : 'lim'} />
             {t(ADS_KPI[k].up > 0 ? 'ads.graph.goal' : 'ads.graph.limit', { v: kpiText(k, limit) })}
           </span>
         )}
@@ -437,7 +448,7 @@ function LineChart({ k, points, limit, before, range, loc, fxOk, onOpen }: { k: 
               </text>
             ) : null,
           )}
-          {limit !== null && <line className="lim" x1={L} x2={W - R} y1={y(limit)} y2={y(limit)} />}
+          {limit !== null && <line className={ADS_KPI[k].up > 0 ? 'lim goal' : 'lim'} x1={L} x2={W - R} y1={y(limit)} y2={y(limit)} />}
           <path className="was" d={was} />
           {seg.map((q) => (
             <path key={q.d} className={q.open ? 'now o' : 'now'} d={q.d} />
@@ -537,8 +548,8 @@ function Bars({ k, lines, compared, fxOk, all, onAll, onPick, canPick }: { k: Ad
           const inside = (
             <>
               <span className="nm">
-                <b dir="auto" title={l.name}>
-                  {l.name}
+                <b title={l.name}>
+                  <bdi>{l.name}</bdi>
                 </b>
                 <small>
                   <span className="ltr">{usd(l.facts.usd, 0)}</span> · {t('ads.graph.leads', { count: l.facts.n })}
