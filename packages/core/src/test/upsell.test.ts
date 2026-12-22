@@ -128,11 +128,11 @@ test('always counted by Pilotix: a mark sent by a screen is not taken, a copy st
 
 // The owner, 22 Dec 2026, of the swaps the stats counted as upsells: « remove this it does not count as upsell we count
 // confirmation more for that product only ». The orders he looked at (Baby joy, 1–15 Dec 2026), without their customers.
-const CASES: { name: string; orig: ReturnType<typeof L>[]; now: ReturnType<typeof L>[]; disc: number; value: number; flags: boolean[]; price: number }[] = [
+const CASES: { name: string; orig: ReturnType<typeof L>[]; now: ReturnType<typeof L>[]; disc: number; value: number; before?: number; flags: boolean[]; price: number }[] = [
   { name: 'a bike changed for a dearer one', orig: [L(8, 80, 1, 9950)], now: [L(4, 40, 1, 17950)], disc: 1000, value: 0, flags: [false], price: 17950 },
   { name: 'two bikes changed for two dearer ones', orig: [L(8, 80, 2, 9950)], now: [L(4, 41, 1, 14950), L(4, 42, 1, 14950)], disc: 1300, value: 0, flags: [false, false], price: 14950 },
   { name: 'a dearer model of the same pot', orig: [L(21, 210, 1, 1500)], now: [L(21, 211, 1, 1800)], disc: 80, value: 0, flags: [false], price: 1800 },
-  { name: 'a second, dearer size added', orig: [L(4, 43, 1, 11500)], now: [L(4, 43, 1, 11500), L(4, 44, 1, 17950)], disc: 2000, value: 14725, flags: [false, true], price: 11500 },
+  { name: 'a second, dearer size added', orig: [L(4, 43, 1, 11500)], now: [L(4, 43, 1, 11500), L(4, 44, 1, 17950)], disc: 2000, value: 15950, before: 14725, flags: [false, true], price: 11500 },
   { name: 'a second piece', orig: [L(8, 80, 1, 9950)], now: [L(8, 80, 2, 9950)], disc: 600, value: 9350, flags: [true], price: 9950 },
   { name: 'three more in another colour', orig: [L(21, 212, 3, 1800)], now: [L(21, 212, 3, 1800), L(21, 213, 3, 1800)], disc: 0, value: 5400, flags: [false, true], price: 1800 },
   { name: 'another product added', orig: [L(137, 1, 1, 2300)], now: [L(137, 1, 1, 2300), L(17, 2, 1, 19950)], disc: 1100, value: 18850, flags: [false, true], price: 2300 },
@@ -144,8 +144,9 @@ test('a product, a model or a size changed is never an upsell, and the mark and 
   for (const c of CASES) {
     const up = upsellOf(c.orig, 0, c.now, c.disc);
     assert.deepEqual(up, { value: c.value, flags: c.flags }, c.name);
-    const pay = payOrderShape(items(c.now), c.orig, new Set(), up.value);
+    const pay = payOrderShape(items(c.now), c.orig, new Set());
     assert.equal(pay.extra > 0, up.value > 0, `${c.name}: the pay agrees`);
+    assert.equal(payOrderShape(items(c.now), c.orig, new Set(), true).extra, 0, `${c.name}: never paid with a remise`);
     assert.equal(pay.price, c.price, `${c.name}: the confirmation is paid at this price`);
   }
   // « Montage » alone is not an upsell
@@ -179,7 +180,8 @@ test('step 172: the orders already made lose the upsell of a change, and keep th
     for (const [k, c] of CASES.entries()) {
       const o = (await db.query('SELECT has_upsell, upsell_value FROM orders WHERE id = $1', [ids[k]]))[0];
       const f = (await db.query('SELECT is_upsell FROM order_items WHERE order_id = $1 ORDER BY id', [ids[k]])).map((r: any) => r.is_upsell);
-      assert.deepEqual([o.has_upsell, Number(o.upsell_value), f], [c.value > 0, c.value, c.flags], `${c.name} (run ${once})`);
+      // (`before`: that step priced a size added at the product's average; an order counted since: at its own price)
+      assert.deepEqual([o.has_upsell, Number(o.upsell_value), f], [c.value > 0, c.before ?? c.value, c.flags], `${c.name} (run ${once})`);
     }
   }
 });

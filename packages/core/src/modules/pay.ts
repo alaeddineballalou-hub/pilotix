@@ -17,7 +17,7 @@
 //   - Acomptes: the agent asks, never more than what he earned in the open period (minus his acomptes) and the shop's
 //     monthly maximum, from the shop's day of the month. An acompte is taken off the pay of the period it was paid in.
 //   - Every payment waits for the agent's answer: « Reçu », or « Pas encore reçu » — the owners are told at once.
-import { agentPlanTask, CAISSE_LIMITS, extraPieces, planFee, planPriceBrackets, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payReadyAt, payTasksIn, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
+import { agentPlanTask, CAISSE_LIMITS, orderPieces, planFee, planPriceBrackets, DEFAULT_PAY_ACOMPTE, DEFAULT_PAY_CALENDAR, ManagementPlanConfig, PAY_TASKS, PayAcompte, PayCalendar, PayTask, payIsOn, payLocalDay, payMonthStart, payPeriodAt, payPeriods, payReadyAt, payTasksIn, FOLLOW_DELIVERED, PAID_STAFF } from '@pilotix/shared';
 import { z } from 'zod';
 import { isoDateTime } from '../zodkit';
 import { Db, iso, num } from '../db';
@@ -223,56 +223,48 @@ type Item = { p: number; v: number | null; q: number; u: number; n: string };
 type Orig = { productId: number; variantId: number | null; qty: number; unitPrice: number };
 
 /**
- * The order's main product (its price decides the plan's step) and the real upsell (the owner, 10 Dec 2026: « the
- * upsell is only when the client pay for another product or more qti, changing the product is not upsell, and
- * confirmation plan will use the new pallier for it of the new product not the old one »):
- * - a colour or a size changed is the same product: its variants count together;
- * - a product changed for another, piece for piece, is no upsell: the new product takes its place, and the order's step
- *   is then the new product's;
- * - the upsell is each piece the customer pays for above the pieces he first ordered (more of a product, or another
- *   product added), each paid at its own product's price;
- * - a gift (0 DA) and a service (« Montage ») never count; nor anything when the customer pays no more than he first
- *   ordered (`gain`: the order's upsell value, which Pilotix counts from his first order and the remises: shared
- *   upsellOf — a remise as big as what was added, the same price for more pieces).
+ * What one delivered order pays the Confirmation and the Superviseur (the owner's rules, 10 and 22 Dec 2026):
+ * - `base`: one confirmation per different product the customer ordered (2 pieces of it: still one), at that product's
+ *   price as delivered — a product, a colour or a size changed: the new one only, never the first;
+ * - `extras`: each piece sold in addition, at its own price (« if qty 2 we pay 2 × confirmation price ») — none when the
+ *   agent gave a remise since the first order (« never with a discount »), or when the customer pays no more than he
+ *   first ordered (the same price for more pieces);
+ * - a gift (0 DA) and a service (« Montage ») never count.
+ * The shared orderPieces cuts the order: the « upsell » mark and the stats read it too. The other jobs (suivi, dépôt…)
+ * are paid once per order, at `price`: the dearest of `base`.
  */
-export function payOrderShape(itemsRaw: unknown, origRaw: unknown, services: Set<number>, gain?: number) {
+export function payOrderShape(itemsRaw: unknown, origRaw: unknown, services: Set<number>, discounted = false) {
   const lines = ((json(itemsRaw) as Item[] | null) ?? []).filter((i) => !services.has(num(i.p)));
-  // the pieces the customer pays for (a gift at 0 DA is not one)
-  const live = lines.filter((i) => num(i.q) > 0 && num(i.u) > 0);
-  const origAll = ((json(origRaw) as Orig[] | null) ?? lines.map((i) => ({ productId: i.p, variantId: i.v, qty: i.q, unitPrice: i.u }))).filter((o) => !services.has(num(o.productId)));
-  const origList = origAll.filter((o) => num(o.qty) > 0 && num(o.unitPrice) > 0);
-  // product by product (its variants together), in the order of the lines
-  const origQty = new Map<number, number>();
-  for (const o of origList) origQty.set(num(o.productId), (origQty.get(num(o.productId)) ?? 0) + num(o.qty));
-  const byProduct = new Map<number, { q: number; value: number; first: Item }>();
-  for (const i of live) {
-    const e = byProduct.get(num(i.p)) ?? { q: 0, value: 0, first: i };
-    e.q += num(i.q);
-    e.value += num(i.q) * num(i.u);
-    byProduct.set(num(i.p), e);
+  const live = lines.map((i) => ({ productId: num(i.p), variantId: i.v, qty: num(i.q), unitPrice: num(i.u) }));
+  const orig = ((json(origRaw) as Orig[] | null) ?? live).filter((o) => !services.has(num(o.productId))).map((o) => ({ productId: num(o.productId), variantId: o.variantId, qty: num(o.qty), unitPrice: num(o.unitPrice) }));
+  const cut = orderPieces(orig, live);
+  const total = (x: { qty: number; unitPrice: number }[]) => x.reduce((n, l) => n + l.qty * l.unitPrice, 0);
+  const extras = discounted || (!cut.swapped && total(live) <= total(orig)) ? [] : cut.extras;
+  const nameOf = (id: number | null) => String(lines.find((i) => num(i.p) === id && num(i.u) > 0)?.n ?? lines.find((i) => num(i.p) === id)?.n ?? lines[0]?.n ?? '');
+  const base = cut.base.map((b) => ({ ...b, name: nameOf(b.productId) }));
+  // nothing paid for is left (gifts only): one confirmation, at the price first ordered
+  if (!base.length) {
+    const o = [...orig].sort((x, y) => y.unitPrice - x.unitPrice)[0];
+    base.push({ productId: o?.productId ?? 0, price: o?.unitPrice ?? 0, qty: 0, name: nameOf(o?.productId ?? null) });
   }
-  // the pieces sold in addition: the one rule of the upsell (shared extraPieces: the mark and the stats read it too)
-  const left = extraPieces(
-    origList.map((o) => ({ productId: num(o.productId), variantId: o.variantId, qty: num(o.qty), unitPrice: num(o.unitPrice) })),
-    live.map((i) => ({ productId: num(i.p), variantId: i.v, qty: num(i.q), unitPrice: num(i.u) })),
-  );
-  const extras = gain !== undefined && gain <= 0 ? [] : left;
-  const extra = extras.reduce((n, x) => n + x.qty, 0);
-  // the main product: the first one ordered, while it is delivered; changed for another: the new one (the first line
-  // not first ordered), else the first product delivered
-  const firstOrig = origList[0] ?? origAll[0];
-  const firstId = firstOrig ? num(firstOrig.productId) : null;
-  const mainId = firstId !== null && byProduct.has(firstId) ? firstId : ([...byProduct.keys()].find((p) => !origQty.has(p)) ?? [...byProduct.keys()][0] ?? firstId);
-  const main = mainId === null ? undefined : byProduct.get(mainId);
-  // its price as delivered (the variant first ordered, else its first line); nothing delivered: as first ordered
-  const sameVariant = main && firstOrig && mainId === firstId ? live.find((i) => num(i.p) === mainId && String(i.v ?? '') === String(firstOrig.variantId ?? '')) : undefined;
-  const price = main ? num((sameVariant ?? main.first).u) : firstOrig ? num(firstOrig.unitPrice) : 0;
-  const name = (main ? String(main.first.n ?? '') : '') || String(lines.find((i) => num(i.p) === mainId)?.n ?? lines[0]?.n ?? '');
-  // its pieces delivered, and first ordered (for a product changed: the pieces of the one it took the place of)
-  const qty = main?.q ?? 0;
-  const ordered = mainId !== null && origQty.has(mainId) ? origQty.get(mainId)! : firstId !== null ? (origQty.get(firstId) ?? 0) : 0;
-  return { price, name, productId: mainId, qty, ordered, extra, extras };
+  const main = base[0];
+  const firstQty = orig.filter((o) => o.productId === main.productId && o.unitPrice > 0).reduce((n, o) => n + o.qty, 0);
+  const qtyNow = live.filter((l) => l.productId === main.productId && l.unitPrice > 0).reduce((n, l) => n + l.qty, 0);
+  return {
+    price: main.price,
+    name: main.name,
+    productId: main.productId as number | null,
+    qty: qtyNow,
+    // (for a product changed: the pieces of the one it took the place of)
+    ordered: firstQty || main.qty,
+    base,
+    extra: extras.reduce((n, x) => n + x.qty, 0),
+    extras,
+  };
 }
+
+/** The agent gave a remise since the customer's first order (a welcome code, the customer's own, is not one). */
+export const agentDiscount = (o: { discount?: unknown; promo_discount?: unknown; orig_discount?: unknown }) => num(o.discount) - num(o.promo_discount) > num(o.orig_discount);
 
 /** The plan's amount for one order (C-08: one formula, `@pilotix/shared` management-plans.ts, also read by the plan
  *  simulator). Re-exported for the tests that import it from here. */
@@ -281,18 +273,21 @@ export { planFee };
 /**
  * Paie's upsell for one order, from its upsold products (payOrderShape › extras), each at its own price (the owner,
  * 10 Dec 2026): « QTY » the plan's amount for that price, per extra piece; « Pourcentage » the % of that price, per
- * extra piece; « Double » the plan's amount for that price once per upsold product (more pieces of the main product: the
- * order's commission once more, as before); « Montant fixe » once per order. Management plans count it their own way
+ * extra piece; « Double » the plan's amount once per upsold product, at its dearest extra piece's price; « Montant fixe » once per order. Management plans count it their own way
  * (D23 A).
  */
-export function upsellPay(p: ManagementPlanConfig, extras: readonly { price: number; qty: number }[]): number {
+export function upsellPay(p: ManagementPlanConfig, extras: readonly { productId: number; price: number; qty: number }[]): number {
   const lines = extras.filter((x) => x.qty > 0);
   if (!p.upsell.enabled || !lines.length) return 0;
   if (p.upsell.method === 'fixed') return Math.round(p.upsell.rate);
   let total = 0;
+  if (p.upsell.method === 'double') {
+    const top = new Map<number, number>();
+    for (const x of lines) top.set(x.productId, Math.max(top.get(x.productId) ?? 0, x.price));
+    return [...top.values()].reduce((n, price) => n + planFee(p, price).fee, 0);
+  }
   for (const x of lines) {
     if (p.upsell.method === 'qty') total += planFee(p, x.price).fee * x.qty;
-    else if (p.upsell.method === 'double') total += planFee(p, x.price).fee;
     else total += Math.round((x.price * p.upsell.rate) / 100) * x.qty;
   }
   return total;
@@ -360,7 +355,14 @@ export const payPartOf = (r: Pick<PayRow, 'kind' | 'task'>): PayPart =>
   r.kind === 'salary' ? 'salaire' : r.kind === 'profit' ? 'part' : r.task === 'confirmation' || r.task === 'sponsor' ? 'confirmation' : r.task === 'superviseur' ? 'equipe' : r.task === 'suivi' ? 'suivi' : 'autres';
 
 const ITEMS = `(SELECT jsonb_agg(jsonb_build_object('p', i.product_id, 'v', i.variant_id, 'q', i.qty, 'u', i.unit_price, 'n', p.name) ORDER BY i.id)
-   FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id) AS items`;
+   FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id) AS items, o.discount, o.promo_discount, o.orig_discount`;
+
+/** Who held an order until `at` (pay_moves). */
+interface Holder {
+  at: number;
+  agent_id: unknown;
+  conf_manager_id: unknown;
+}
 
 /** Everything a person earned in [from, to), job by job, under the plans in force at each event. */
 export async function payRows(db: Db, personId: number, terms: PayTerm[], from: number, to: number, opts: { profit?: boolean; now?: number } = {}): Promise<PayRow[]> {
@@ -373,15 +375,22 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
   const names = new Map<number, string>((await db.query('SELECT id, name FROM profiles')).map((r: any) => [num(r.id), String(r.name)]));
   const rows: PayRow[] = [];
   let store: string | null = null;
-  const make = (task: PayTask, term: PayTerm, o: any, event: PayRow['event'], at: string, withBase: boolean, withUpsell: boolean, agentRaw: string | null, agentId: number | null = null): PayRow | null => {
+  /** `perProduct`: the confirmation work (Confirmation, Superviseur) — one line per confirmation, the upsell on the first;
+   *  any other job, a saved alert too: one line per order, at its dearest product's price */
+  const make = (task: PayTask, term: PayTerm, o: any, event: PayRow['event'], at: string, withBase: boolean, withUpsell: boolean, agentRaw: string | null, agentId: number | null = null, perProduct = withUpsell): PayRow[] => {
     const agent = agentRaw ?? store;
-    const s = payOrderShape(o.items, o.orig_items, services, o.upsell_value === undefined || o.upsell_value === null ? undefined : num(o.upsell_value));
-    const { fee, step } = planFee(term.config!, s.price);
-    const br = step !== null && term.config!.method === 'tier' ? (planPriceBrackets(term.config!)[step] ?? null) : null;
-    const base = withBase ? fee : 0;
+    const s = payOrderShape(o.items, o.orig_items, services, agentDiscount(o));
     const up = withUpsell && (task === 'confirmation' || task === 'superviseur') ? upsellPay(term.config!, s.extras) : 0;
-    if (!base && !up && !(withBase && term.config!.method !== 'none')) return null;
-    return { kind: 'order', task, orderId: num(o.id), ref: String(o.ref), product: s.name, price: s.price, qty: s.qty, ordered: s.ordered, extra: withUpsell ? s.extra : 0, at, event, step, stepFrom: br ? br.from : null, stepTo: br ? br.to : null, base, upsell: up, amount: base + up, agent, agentId, plan: term.name, store };
+    const out: PayRow[] = [];
+    for (const [k, b] of (perProduct && withBase ? s.base : s.base.slice(0, 1)).entries()) {
+      const { fee, step } = planFee(term.config!, b.price);
+      const br = step !== null && term.config!.method === 'tier' ? (planPriceBrackets(term.config!)[step] ?? null) : null;
+      const base = withBase ? fee : 0;
+      const u = k === 0 ? up : 0;
+      if (!base && !u && !(withBase && term.config!.method !== 'none')) continue;
+      out.push({ kind: 'order', task, orderId: num(o.id), ref: String(o.ref), product: b.name, price: b.price, qty: k === 0 ? s.qty : b.qty, ordered: k === 0 ? s.ordered : b.qty, extra: k === 0 && withUpsell ? s.extra : 0, at, event, step, stepFrom: br ? br.from : null, stepTo: br ? br.to : null, base, upsell: u, amount: base + u, agent, agentId, plan: term.name, store });
+    }
+    return out;
   };
   // a team leader's row names the agent whose work it is. In an agency, the seller's store knows him by its own id: his
   // profile there points to the agency's (agency_profile_id, else his e-mail), as sourcesOf finds him (before 12 Dec 2026
@@ -405,22 +414,28 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     };
   };
   const push = (...a: Parameters<typeof make>) => {
-    const r = make(...a);
-    if (r) rows.push(r);
+    rows.push(...make(...a));
   };
   // Deliveries taken back (pay_takebacks, written when an order stops being « Livrée »: migrations/141): a delivery
   // this person was already paid for, by a pay made before it stopped, comes back as a minus line when it stopped (the
   // owner, 27 Nov 2026: « Take it from next pay »). Not paid yet: nothing (the order just left the pay). Its pay
   // cancelled since: nothing either (that period is paid again without it).
   let pays: { from: number; to: number; at: number }[] | null = null;
-  const paidBefore = async (delivered: number, stopped: number) => {
+  /** when the pay of the period holding `t` was made (null: not made yet) */
+  const paidAt = async (t: number) => {
     pays ??= (await db.query(`SELECT period_from, period_to, paid_at FROM pay_payments WHERE profile_id = $1 AND kind = 'pay' AND status <> 'cancelled'`, [personId])).map((r: any) => ({
       from: Date.parse(iso(r.period_from)),
       to: Date.parse(iso(r.period_to)),
       at: Date.parse(iso(r.paid_at)),
     }));
-    return pays.some((p) => p.from <= delivered && delivered < p.to && p.at <= stopped);
+    const at = pays.filter((p) => p.from <= t && t < p.to).map((p) => p.at);
+    return at.length ? Math.min(...at) : null;
   };
+  const paidBefore = async (delivered: number, stopped: number) => {
+    const at = await paidAt(delivered);
+    return at !== null && at <= stopped;
+  };
+  const minus = (r: PayRow, at: string, was: string): PayRow => ({ ...r, kind: 'correction', at, was, base: -r.base, upsell: -r.upsell, amount: -r.amount, extra: 0 });
   /** `planAt`: the day whose plan had paid it (planDay, then termFor — as its delivery was paid), when not its delivery day */
   const takeBack = async (task: PayTask, o: any, withUpsell: boolean, agent: string | null, agentId: number | null = null, planAt?: number) => {
     const was = iso(o.was);
@@ -431,8 +446,8 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     const base = tm.config!.trigger === 'delivered' || p.first;
     if (!base && !withUpsell) return;
     const r = make(task, tm, o, 'delivered', was, base, withUpsell, agent, agentId);
-    if (!r || r.amount <= 0 || !(await paidBefore(Date.parse(was), Date.parse(iso(o.stopped_at))))) return;
-    rows.push({ ...r, kind: 'correction', at: iso(o.stopped_at), was, base: -r.base, upsell: -r.upsell, amount: -r.amount, extra: 0 });
+    if (!r.length || !(await paidBefore(Date.parse(was), Date.parse(iso(o.stopped_at))))) return;
+    for (const x of r) if (x.amount > 0) rows.push(minus(x, iso(o.stopped_at), was));
   };
 
   // confirmation (his own orders) and the agent manager (the Superviseur plan): at delivery, or at confirmation for such
@@ -460,28 +475,62 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     if (!who.length && !boxes.length) continue;
     /** the order pays him for an event at `at` (his Confirmation plan: every order he confirmed) */
     const his = (o: any, at: number) =>
-      !sup || (at >= BOX ? (o.conf_manager_id == null ? self.includes(num(o.agent_id)) : boxes.includes(num(o.conf_manager_id))) : who.includes(num(o.agent_id)));
+      !sup ? o.agent_id != null && src.ids.includes(num(o.agent_id)) : (at >= BOX ? (o.conf_manager_id == null ? self.includes(num(o.agent_id)) : boxes.includes(num(o.conf_manager_id))) : who.includes(num(o.agent_id)));
+    // Orders given to someone else once confirmed (pay_moves; the owner, 22 Dec 2026: « Take it back from A, pay B »).
+    // A period's pay goes to whoever held the order when it was made; each move after it is a line on its own day: a
+    // minus for the one who had it, a plus for the one who has it. A period not paid yet: just the one who holds it now.
+    const moves = new Map<number, Holder[]>();
+    for (const m of await src.db.query(`SELECT order_id, at, from_id AS agent_id, from_manager AS conf_manager_id FROM pay_moves WHERE at >= $1 ORDER BY at, id`, [F])) {
+      const list = moves.get(num(m.order_id)) ?? [];
+      list.push({ at: Date.parse(iso(m.at)), agent_id: m.agent_id, conf_manager_id: m.conf_manager_id });
+      moves.set(num(m.order_id), list);
+    }
+    /** who held the order at `t` (null: now) */
+    const holder = (o: any, t: number | null): any => {
+      const next = t === null ? undefined : moves.get(num(o.id))?.find((m) => m.at > t);
+      return next ? { ...o, agent_id: next.agent_id, conf_manager_id: next.conf_manager_id } : o;
+    };
+    /** one event's lines: its own at `at`, then its moves until `until`. `own`: the event still stands (a delivery taken
+     *  back is not one: only its moves count) */
+    const pay = async (o: any, at: number, day: number, until: number, own: boolean, lines: (agent: string | null, agentId: number | null) => PayRow[]) => {
+      const of = (h: any) => {
+        const id = sup ? agentOf(h.agent_id) : null;
+        return lines(nameOf(id), id);
+      };
+      const paid = await paidAt(at);
+      const first = holder(o, paid);
+      if (own && at >= from && at < to && his(first, day)) rows.push(...of(first));
+      if (paid === null) return;
+      for (const m of moves.get(num(o.id)) ?? []) {
+        if (m.at <= Math.max(paid, at) || m.at >= until || m.at < from || m.at >= to) continue;
+        const was = { ...o, agent_id: m.agent_id, conf_manager_id: m.conf_manager_id };
+        const now = holder(o, m.at);
+        const had = his(was, day);
+        if (had === his(now, day)) continue;
+        const when = new Date(m.at).toISOString();
+        for (const r of of(had ? was : now)) if (r.amount > 0) rows.push(had ? minus(r, when, r.at) : { ...r, at: when, was: r.at });
+      }
+    };
+    const moved = [...moves.keys()];
     const os = await src.db.query(
       `SELECT o.id, o.ref, o.agent_id, o.conf_manager_id, o.confirmed_at, o.delivered_at, o.follow_status, o.orig_items, o.upsell_value, ${ITEMS}
          FROM sales o
-        WHERE (o.agent_id = ANY($1::bigint[]) OR o.conf_manager_id = ANY($6::bigint[])) AND ($5::bigint IS NULL OR o.conf_agency_id = $5) AND NOT o.no_conf_pay
-          AND ((o.follow_status = ANY($4) AND o.delivered_at >= $2 AND o.delivered_at < $3) OR (o.confirmed_at >= $2 AND o.confirmed_at < $3))`,
-      [[...who, ...self], F, T, PAID, src.agency, boxes],
+        WHERE (o.agent_id = ANY($1::bigint[]) OR o.conf_manager_id = ANY($6::bigint[]) OR o.id = ANY($7::bigint[])) AND ($5::bigint IS NULL OR o.conf_agency_id = $5) AND NOT o.no_conf_pay
+          AND ((o.follow_status = ANY($4) AND o.delivered_at >= $2 AND o.delivered_at < $3) OR (o.confirmed_at >= $2 AND o.confirmed_at < $3) OR o.id = ANY($7::bigint[]))`,
+      [[...who, ...self], F, T, PAID, src.agency, boxes, moved],
     );
     for (const o of os) {
-      const agentId = sup ? agentOf(o.agent_id) : null;
-      const agent = nameOf(agentId);
       const del = o.delivered_at && PAID.includes(o.follow_status) ? Date.parse(iso(o.delivered_at)) : null;
       const conf = o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null;
-      const day = del === null ? null : planDay(conf, del);
-      if (del !== null && day !== null && del >= from && del < to && his(o, day)) {
+      if (del !== null) {
+        const day = planDay(conf, del);
         // (no plan of his that day, confirmed before his first plan: his first plan, the whole of it — termFor)
         const p = termFor(terms, task, day, del);
-        if (p) push(task, p.term, o, 'delivered', iso(o.delivered_at), p.term.config!.trigger === 'delivered' || p.first, true, agent, agentId);
+        if (p) await pay(o, del, day, Infinity, true, (agent, agentId) => make(task, p.term, o, 'delivered', iso(o.delivered_at), p.term.config!.trigger === 'delivered' || p.first, true, agent, agentId));
       }
-      if (conf !== null && conf >= from && conf < to && his(o, conf)) {
+      if (conf !== null) {
         const tm = termAt(terms, task, conf);
-        if (tm && tm.config!.trigger === 'confirmed') push(task, tm, o, 'confirmed', iso(o.confirmed_at), true, false, agent, agentId);
+        if (tm && tm.config!.trigger === 'confirmed') await pay(o, conf, conf, Infinity, true, (agent, agentId) => make(task, tm, o, 'confirmed', iso(o.confirmed_at), true, false, agent, agentId, true));
       }
     }
     // (its delivery paid the confirmation, or only the upsell for a plan paid at confirmation; the Superviseur: by the
@@ -489,14 +538,20 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
     const back = await src.db.query(
       `SELECT m.delivered_at AS was, m.at AS stopped_at, o.id, o.ref, o.agent_id, o.conf_manager_id, o.confirmed_at, o.orig_items, o.upsell_value, ${ITEMS}
          FROM pay_takebacks m JOIN sales o ON o.id = m.order_id
-        WHERE (o.agent_id = ANY($1::bigint[]) OR o.conf_manager_id = ANY($5::bigint[])) AND ($4::bigint IS NULL OR o.conf_agency_id = $4) AND NOT o.no_conf_pay AND m.at >= $2 AND m.at < $3`,
-      [[...who, ...self], F, T, src.agency, boxes],
+        WHERE (o.agent_id = ANY($1::bigint[]) OR o.conf_manager_id = ANY($5::bigint[]) OR o.id = ANY($6::bigint[])) AND ($4::bigint IS NULL OR o.conf_agency_id = $4) AND NOT o.no_conf_pay AND m.at >= $2 AND m.at < $3`,
+      [[...who, ...self], F, T, src.agency, boxes, moved],
     );
     for (const o of back) {
-      const day = planDay(o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null, Date.parse(iso(o.was)));
-      if (!his(o, day)) continue;
-      const agentId = sup ? agentOf(o.agent_id) : null;
-      await takeBack(task, o, true, nameOf(agentId), agentId, day);
+      const was = Date.parse(iso(o.was));
+      const stopped = Date.parse(iso(o.stopped_at));
+      const day = planDay(o.confirmed_at ? Date.parse(iso(o.confirmed_at)) : null, was);
+      const p = termFor(terms, task, day, was);
+      if (p) await pay(o, was, day, stopped, false, (agent, agentId) => make(task, p.term, o, 'delivered', iso(o.was), p.term.config!.trigger === 'delivered' || p.first, true, agent, agentId));
+      // whoever held it when it stopped gives it back
+      const h = holder(o, stopped);
+      if (!his(h, day)) continue;
+      const agentId = sup ? agentOf(h.agent_id) : null;
+      await takeBack(task, h, true, nameOf(agentId), agentId, day);
     }
     if (!sup) continue;
     // and the saved alerts (« Relivrer » on its last alert, or a swap), once per order — one counted above, never twice
@@ -662,6 +717,17 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
   return rows.sort((a, b) => b.at.localeCompare(a.at));
 }
 
+/** A confirmed order given to another agent or agent manager: who held it before, for the pay above (`pay_moves`). Not
+ *  confirmed yet: nothing (nobody can have been paid for it). */
+export async function movePaid(db: Db, orderId: number, from: { agent: number | null; manager: number | null }, to: { agent: number | null; manager: number | null }, by: number | null) {
+  if (from.agent === to.agent && from.manager === to.manager) return;
+  await db.query(
+    `INSERT INTO pay_moves (order_id, from_id, from_manager, to_id, to_manager, moved_by)
+     SELECT o.id, $2::bigint, $3::bigint, $4::bigint, $5::bigint, $6::bigint FROM orders o WHERE o.id = $1 AND o.confirmed_at IS NOT NULL`,
+    [orderId, from.agent, from.manager, to.agent, to.manager, by],
+  );
+}
+
 /** An order stops being « Livrée » (orders.setFollow, undo): its delivery is written in pay_takebacks for the pay above
  *  (who was paid its suivi is said now, while its history still says it). Call it before the order changes. */
 export async function takeBackDelivery(db: Db, orderId: number, at?: string) {
@@ -738,7 +804,8 @@ const sumRows = (rows: PayRow[], from: number, to: number) => {
   });
   return {
     earned: r.reduce((s, x) => s + x.amount, 0),
-    orders: r.filter((x) => x.kind === 'order').length,
+    // (an order of two different products has two confirmation lines: still one order)
+    orders: new Set(r.filter((x) => x.kind === 'order').map((x) => `${x.task}:${x.store ?? ''}#${x.orderId}`)).size,
     upsells: r.reduce((s, x) => s + x.extra, 0),
     back: r.filter((x) => x.kind === 'correction').reduce((s, x) => s - x.amount, 0),
   };
@@ -831,9 +898,8 @@ async function coming(db: Db, personId: number, terms: PayTerm[], now: number) {
       const tm = p?.term;
       if (!tm || (tm.config!.trigger !== 'delivered' && !p!.first)) continue;
       const s = payOrderShape(o.items, o.orig_items, services);
-      const { fee } = planFee(tm.config!, s.price);
       out.count++;
-      out.amount += fee;
+      out.amount += (task === 'suivi' ? s.base.slice(0, 1) : s.base).reduce((n, b) => n + planFee(tm.config!, b.price).fee, 0);
     }
   }
   // an agency's Directeur and Client manager: the agency's orders on the road there

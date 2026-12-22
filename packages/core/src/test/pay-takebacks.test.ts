@@ -223,3 +223,62 @@ test('ZR corrects a « Livré » already paid (« Retourné »): the next pay ta
   assert.equal((await db.query('SELECT follow_status FROM orders WHERE id = $1', [f]))[0].follow_status, 'returning');
   assert.deepEqual(linesOf(await view(ines), f), [{ kind: 'correction', amount: -100 }]);
 });
+
+// The owner, 22 Dec 2026, of a paid order moved from agent A to agent B: « Take it back from A, pay B ».
+test('a paid order given to another agent: taken back from the first, paid to the second, once', async () => {
+  const give = (id: number, to: number) => call('orders.assignAgent', admin, { ids: [id], agentId: to });
+  const month = async (who: number) => {
+    const v = await view(who);
+    return { open: v.open.earned as number, ready: v.ready.total as number };
+  };
+  // everything one person ever earned, as Caisse › Paie › the month and the payslips read it: paid periods too
+  const all = async (who: number, id: number) =>
+    ((await call('pay.rows', admin, { personId: who, from: new Date(Date.now() - 50 * D).toISOString(), to: new Date(Date.now() + H).toISOString() })) as any[]).filter((r) => r.orderId === id).map((r) => r.amount as number);
+
+  // 1. nobody paid yet: it just goes to the new one
+  const [a, b, c] = [await person('confirmation'), await person('confirmation'), await person('confirmation')];
+  const free = await delivered(a, null, lastPeriod(3));
+  await give(free, b);
+  assert.deepEqual([await month(a), await month(b)], [{ open: 0, ready: 0 }, { open: 0, ready: 100 }]);
+
+  // 2. the first one paid, the second not: a minus line, and the second's next pay has it
+  const one = await delivered(a, null, lastPeriod(4));
+  await payAll(a);
+  await give(one, b);
+  assert.deepEqual([await month(a), await month(b)], [{ open: -100, ready: 0 }, { open: 0, ready: 200 }]);
+  assert.deepEqual([await all(a, one), await all(b, one)], [[-100, 100], [100]], 'what he was paid stays written, then its minus');
+
+  // 3. both already paid: the minus and the plus the day it moved
+  await payAll(b);
+  await give(one, a);
+  assert.deepEqual([await month(a), await month(b)], [{ open: 0, ready: 0 }, { open: -100, ready: 0 }]);
+  // 4. and back again, then to a third one never paid: only he keeps it
+  await give(one, b);
+  await give(one, c);
+  assert.deepEqual([await month(a), await month(b), await month(c)], [{ open: -100, ready: 0 }, { open: -100, ready: 0 }, { open: 0, ready: 100 }]);
+  const sum = async (who: number) => (await all(who, one)).reduce((n, x) => n + x, 0);
+  assert.deepEqual([await sum(a), await sum(b), await sum(c)], [0, 0, 100], 'one order, one confirmation paid');
+
+  // 5. then the parcel is no longer delivered: nobody keeps anything
+  await payAll(c);
+  await setFollow(admin, { ids: [one], status: 'failed', reason: 'Le livreur a appuyé « Livré » par erreur' });
+  const paid = { a: 100, b: 100, c: 100 };
+  assert.deepEqual([await month(a), await month(b), await month(c)].map((x) => x.open), [-paid.a, -paid.b, -paid.c]);
+});
+
+test('a paid order moved to another agent manager: the first Superviseur gives it back, the second gets it', async () => {
+  const [s1, s2] = [await person('superviseur'), await person('superviseur')];
+  const agent = await person('confirmation');
+  // (the end of the period: the agent manager's box pays since 11 Dec 2026)
+  const t = lastPeriod(12.5 * 24);
+  const o = await delivered(agent, null, t);
+  await db.query('UPDATE orders SET conf_manager_id = $2, confirmed_at = $3 WHERE id = $1', [o, s1, new Date(t - H).toISOString()]);
+  const { movePaid } = await import('../modules/pay');
+  await payAll(s1);
+  await db.query('UPDATE orders SET conf_manager_id = $2 WHERE id = $1', [o, s2]);
+  await movePaid(db, o, { agent, manager: s1 }, { agent, manager: s2 }, null);
+  assert.deepEqual(linesOf(await view(s1), o), [{ kind: 'correction', amount: -20 }]);
+  // (their last period, not paid yet)
+  assert.equal((await view(s2)).ready.total, 20);
+  assert.equal((await view(agent)).ready.total, 100, 'its agent did not change: paid once');
+});

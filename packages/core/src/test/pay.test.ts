@@ -6,7 +6,7 @@ import { before, test } from 'node:test';
 import { DEFAULT_MANAGEMENT_PLAN, payIsOn, payNextReady, payPeriodAt, payPeriods, payReadyAt, payTasksOf } from '@pilotix/shared';
 import { call, Ctx, Db } from '../index';
 import { PAY_CARRY_OVER } from '../migrations/098_pay';
-import { payOrderShape, planFee, upsellPay } from '../modules/pay';
+import { agentDiscount, payOrderShape, planFee, upsellPay } from '../modules/pay';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -134,10 +134,19 @@ test('the jobs that need a plan; a plan in 5 price steps; the real upsell (servi
   // 2 poussettes first ordered; one changed for a pot: no upsell, the poussette stays the main product
   const halfChanged = payOrderShape([pP, potL], [{ productId: 1, variantId: 10, qty: 2, unitPrice: 10500 }], new Set());
   assert.deepEqual([halfChanged.extras, halfChanged.price], [[], 10500]);
-  // the customer pays no more than he first ordered (a remise as big as the pot, the same price for more pieces):
-  // nothing; he pays more: the pot
-  assert.deepEqual(payOrderShape([pP, potL], ordered, new Set(), 0).extras, []);
-  assert.deepEqual(payOrderShape([pP, potL], ordered, new Set(), 1800).extras, [{ productId: 2, price: 1800, qty: 1 }]);
+  // the owner, 22 Dec 2026, « never with a discount »: a remise given by the agent, no upsell; the confirmation stays
+  assert.deepEqual([payOrderShape([pP, potL], ordered, new Set(), true).extras, payOrderShape([pP, potL], ordered, new Set(), true).price], [[], 10500]);
+  assert.deepEqual([agentDiscount({ discount: 500, promo_discount: 0, orig_discount: 0 }), agentDiscount({ discount: 500, promo_discount: 500, orig_discount: 0 }), agentDiscount({ discount: 500, promo_discount: 0, orig_discount: 500 })], [true, false, false]);
+  // the same price for more pieces: the customer pays no more, nothing
+  assert.deepEqual(payOrderShape([{ ...pP, q: 2, u: 5250 }], ordered, new Set()).extras, []);
+  // the owner, 22 Dec 2026: 2 pieces the customer ordered himself are 1 confirmation, 2 different products are 1 each
+  const names = (s: ReturnType<typeof payOrderShape>) => s.base.map((b) => [b.name, b.price]);
+  assert.deepEqual(names(payOrderShape([{ ...pP, q: 2 }], [{ productId: 1, variantId: 10, qty: 2, unitPrice: 10500 }], new Set())), [['Poussette', 10500]]);
+  assert.deepEqual(names(payOrderShape([potL, pP], two, new Set())), [['Poussette', 10500], ['Pot', 1800]]);
+  // whatever the order of the lines
+  assert.deepEqual(payOrderShape([potL, chair], ordered, new Set()), { ...payOrderShape([chair, potL], ordered, new Set()) });
+  // changed for a cheaper chair, and a pot added: the pot is still sold in addition
+  assert.deepEqual(payOrderShape([chair, potL], ordered, new Set()).extras, [{ productId: 2, price: 1800, qty: 1 }]);
 });
 
 test('only the owner sees Caisse › Paie; an agent sees only his own pay', async () => {

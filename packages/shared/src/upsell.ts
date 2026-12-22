@@ -25,37 +25,76 @@ const value = (L: Line[], pid?: number) => L.reduce((s, l) => (pid === undefined
  * - what is left is the upsell: more pieces of a product, or another product added, each at its own product's price;
  * - a gift (0 DA) and a service (« Montage ») never count.
  */
-export function extraPieces(orig: OrigLine[], lines: Line[], services: ReadonlySet<number> = NONE): { productId: number; price: number; qty: number }[] {
+export function extraPieces(orig: OrigLine[], lines: Line[], services: ReadonlySet<number> = NONE): PiecesAt[] {
+  return orderPieces(orig, lines, services).extras;
+}
+
+/** Pieces of one product at one unit price. */
+export interface PiecesAt {
+  productId: number;
+  price: number;
+  qty: number;
+}
+/**
+ * An order cut in two, piece by piece, whatever the order of its lines:
+ * - `base`: the products that stand for what the customer first ordered, each once, at its dearest piece's price, the
+ *   dearest product first (the owner, 22 Dec 2026: 2 pieces he ordered himself are 1 confirmation, 2 different products
+ *   he ordered himself are 1 each). A piece changed for another one is there as the new one;
+ * - `extras`: the pieces sold in addition, each at its own price;
+ * - `swapped`: a product was changed for another one.
+ */
+export function orderPieces(orig: OrigLine[], lines: Line[], services: ReadonlySet<number> = NONE): { base: PiecesAt[]; extras: PiecesAt[]; swapped: boolean } {
   const paid = (l: Line) => l.qty > 0 && l.unitPrice > 0 && !services.has(l.productId);
-  const first = new Map<number, number>();
-  for (const o of orig) if (paid(o)) first.set(o.productId, (first.get(o.productId) ?? 0) + o.qty);
-  const now = new Map<number, { q: number; value: number }>();
-  for (const l of lines) {
-    if (!paid(l)) continue;
-    const e = now.get(l.productId) ?? { q: 0, value: 0 };
-    e.q += l.qty;
-    e.value += l.qty * l.unitPrice;
-    now.set(l.productId, e);
+  const key = (l: Line) => `${l.productId}:${l.variantId ?? ''}`;
+  const sum = (m: Map<string | number, number>, k: string | number, n: number) => m.set(k, (m.get(k) ?? 0) + n);
+  // what he first ordered and is not found again yet, by variant and by product
+  const byVariant = new Map<string | number, number>();
+  const byProduct = new Map<string | number, number>();
+  for (const o of orig) if (paid(o)) (sum(byVariant, key(o), o.qty), sum(byProduct, o.productId, o.qty));
+  const first = new Set(byProduct.keys());
+  const kept: PiecesAt[] = [];
+  let rest: (PiecesAt & { at: number })[] = [];
+  const dear = (x: { price: number; productId: number }, y: { price: number; productId: number }) => y.price - x.price || x.productId - y.productId;
+  const take = (l: PiecesAt, n: number) => {
+    if (n > 0) kept.push({ productId: l.productId, price: l.price, qty: n });
+    return l.qty - n;
+  };
+  // 1. the very pieces he ordered
+  lines.forEach((l, at) => {
+    if (!paid(l)) return;
+    const n = Math.min(l.qty, byVariant.get(key(l)) ?? 0);
+    sum(byVariant, key(l), -n);
+    sum(byProduct, l.productId, -n);
+    const left = take({ productId: l.productId, price: l.unitPrice, qty: l.qty }, n);
+    if (left > 0) rest.push({ productId: l.productId, price: l.unitPrice, qty: left, at });
+  });
+  // 2. the same product in another colour or size; 3. a product changed for another one: a new product first, then more
+  // of one he ordered — the dearest first
+  const fill = (xs: typeof rest, room: (p: number) => number, used: (p: number, n: number) => void) => {
+    for (const x of xs) {
+      const n = Math.min(x.qty, room(x.productId));
+      used(x.productId, n);
+      x.qty = take(x, n);
+    }
+    rest = rest.filter((x) => x.qty > 0);
+  };
+  fill([...rest].sort(dear), (p) => byProduct.get(p) ?? 0, (p, n) => sum(byProduct, p, -n));
+  let gone = [...byProduct.values()].reduce((n, q) => n + q, 0);
+  const swapped = gone > 0 && rest.length > 0;
+  fill([...rest].sort((x, y) => Number(first.has(x.productId)) - Number(first.has(y.productId)) || dear(x, y)), () => gone, (_p, n) => (gone -= n));
+  const base = new Map<number, PiecesAt>();
+  for (const x of kept.sort(dear)) {
+    const e = base.get(x.productId);
+    if (e) e.qty += x.qty;
+    else base.set(x.productId, { ...x });
   }
-  // the pieces first ordered that are gone: changed for another product (or taken off)
-  let swap = 0;
-  for (const [p, q] of first) swap += Math.max(0, q - (now.get(p)?.q ?? 0));
-  // a product changed takes the new products' pieces first (in the order of the lines), then more of one first ordered
-  const left: { productId: number; price: number; qty: number; at: number }[] = [];
-  const grew = [...now]
-    .map(([productId, e], at) => ({ productId, price: Math.round(e.value / e.q), more: e.q - (first.get(productId) ?? 0), isNew: !first.has(productId), at }))
-    .filter((g) => g.more > 0);
-  for (const g of grew.sort((a, b) => Number(b.isNew) - Number(a.isNew) || a.at - b.at)) {
-    const taken = Math.min(swap, g.more);
-    swap -= taken;
-    if (g.more > taken) left.push({ productId: g.productId, price: g.price, qty: g.more - taken, at: g.at });
-  }
-  return left.sort((a, b) => a.at - b.at).map(({ productId, price, qty }) => ({ productId, price, qty }));
+  return { base: [...base.values()], extras: rest.sort((x, y) => x.at - y.at).map(({ productId, price, qty }) => ({ productId, price, qty })), swapped };
 }
 
 /**
  * The upsell of an order: the pieces sold in addition (extraPieces), at their price — never more than what the customer
- * now pays above his first order (a remise given since comes off; nothing when he pays no more than before).
+ * now pays above his first order (a remise given since comes off; nothing when he pays no more than before, a product
+ * changed for a cheaper one apart).
  * `flags`: for each line, whether it carries the upsell.
  */
 export function upsellOf(orig: OrigLine[], origDiscount: number, lines: Line[], discount: number, services: ReadonlySet<number> = NONE): { value: number; flags: boolean[] } {
@@ -69,8 +108,10 @@ export function upsellOf(orig: OrigLine[], origDiscount: number, lines: Line[], 
   const same = new Set([...new Set(lines.map((l) => l.productId))].filter((pid) => orig.some((o) => o.productId === pid) && shape(lines, pid) === shape(orig, pid)));
   const bumps = [...same].reduce((s, pid) => s + Math.max(0, value(lines, pid) - value(orig, pid)), 0);
   const gain = value(lines) - value(orig) - bumps - Math.max(0, discount - origDiscount);
-  const extras = extraPieces(orig, lines, services);
-  const v = Math.max(0, Math.round(Math.min(gain, extras.reduce((s, x) => s + x.price * x.qty, 0))));
+  const { extras, swapped } = orderPieces(orig, lines, services);
+  const sold = extras.reduce((s, x) => s + x.price * x.qty, 0);
+  // (a product changed for a cheaper one never hides what was sold in addition)
+  const v = Math.max(0, Math.round(swapped ? sold - Math.max(0, discount - origDiscount) : Math.min(gain, sold)));
   const flags = lines.map(() => false);
   if (v <= 0) return { value: 0, flags };
   // the lines that carry it: those that grew — a variant not first ordered first, then the last typed — up to the

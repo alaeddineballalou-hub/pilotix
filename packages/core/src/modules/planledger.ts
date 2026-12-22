@@ -7,7 +7,7 @@ import type { Link } from './agencies';
 import { teamCountsSql } from './carts';
 import { payBoss } from './paymanagers';
 import { serviceIds } from './orders';
-import { payOrderShape } from './pay';
+import { agentDiscount, payOrderShape } from './pay';
 
 export const json = (x: any): any => typeof x === 'string' ? JSON.parse(x) : x;
 /** The agency's seller prices (Paie et tarifs › Prix vendeurs): its admin, or a person he chose. */
@@ -37,10 +37,11 @@ function chosen(terms:Term[], target:number, at:string):Term|undefined {
 }
 const cutoff = (to:string, now:number) => new Date(Math.min(Date.parse(to)-1,now)).toISOString();
 function inRange(at:any, from:string, to:string) { return !!at && iso(at)>=from && iso(at)<to; }
-/** One order's part of a bill: its confirmation (`primary`: one per order), or a product sold in addition (its extra pieces). */
-export interface Operation { price:number; product:number; primary:boolean; upsell:number; originalQty:number; deliveredQty:number; confirmed:string|null; delivered:string|null; row:any; }
+/** One order's part of a bill: a confirmation (`main`: one per different product the customer ordered; `primary`: the
+ *  first one, what is counted once per order), or a product sold in addition (its extra pieces). */
+export interface Operation { price:number; product:number; main:boolean; primary:boolean; upsell:number; originalQty:number; deliveredQty:number; confirmed:string|null; delivered:string|null; row:any; }
 /**
- * An order is one confirmation, at its main product's price as it is now, and its real upsell: the same rule as Paie
+ * An order is one confirmation per different product ordered, at its price as it is now, and its real upsell: the same rule as Paie
  * (pay.ts › payOrderShape; the owner, 10 and 22 Dec 2026: « changing the product is not upsell », « we count confirmation
  * more for that product only », then his « YES » to the bill counting like Paie). Until then each product and colour of the
  * order, the ones changed for another included, was one confirmation, and each new one an upsell too: a colour changed
@@ -61,11 +62,11 @@ async function operations(db:Db, agency:number, from:string, to:string):Promise<
     // An older order without a snapshot has no reliable quantity-increase evidence: use the live quantity as baseline.
     const before=originals??live.filter(i=>!i.isUpsell);
     if(!live.length&&!before.length)continue;
-    const shape=payOrderShape(live.map(i=>({p:num(i.productId),v:i.variantId,q:num(i.qty),u:num(i.unitPrice),n:''})),before,services,num(r.upsell_value));
+    const shape=payOrderShape(live.map(i=>({p:num(i.productId),v:i.variantId,q:num(i.qty),u:num(i.unitPrice),n:''})),before,services,agentDiscount(r));
     const at={upsell:num(r.upsell_value),confirmed:r.confirmed_at?iso(r.confirmed_at):null,
       delivered:r.delivered_at&&(FOLLOW_DELIVERED as readonly string[]).includes(r.follow_status)?iso(r.delivered_at):null,row:r};
-    result.push({...at,price:shape.price,product:shape.productId??0,primary:true,originalQty:shape.ordered,deliveredQty:shape.ordered});
-    for(const x of shape.extras)result.push({...at,price:x.price,product:x.productId,primary:false,originalQty:0,deliveredQty:x.qty});
+    shape.base.forEach((b,k)=>result.push({...at,price:b.price,product:b.productId,main:true,primary:k===0,originalQty:b.qty,deliveredQty:b.qty}));
+    for(const x of shape.extras)result.push({...at,price:x.price,product:x.productId,main:false,primary:false,originalQty:0,deliveredQty:x.qty});
   }
   return result;
 }
@@ -73,9 +74,9 @@ interface Bucket { term:Term; main:number; upsell:number; count:number; upsells:
 function addEvent(buckets:Map<number,Bucket>, t:Term, o:Operation, event:'confirmed'|'delivered', upsellOwner=true, rec?:OrderPrice) {
   if(!t.config) return;
   const p=t.config;
-  // One confirmation per order; the products sold in addition only carry the upsell.
-  const main=p.trigger===event&&o.primary;
-  const up=p.agentTask!=='suivi'&&upsellOwner&&p.upsell.enabled&&(p.upsell.ruleVersion===2 ? (event==='delivered'&&!o.primary) : (o.primary&&o.upsell>0&&p.upsell.trigger===event));
+  // The suivi is one per order; old contracts too. The products sold in addition only carry the upsell.
+  const main=p.trigger===event&&(p.agentTask==='suivi'||p.upsell.ruleVersion!==2?o.primary:o.main);
+  const up=p.agentTask!=='suivi'&&upsellOwner&&p.upsell.enabled&&(p.upsell.ruleVersion===2 ? (event==='delivered'&&!o.main) : (o.primary&&o.upsell>0&&p.upsell.trigger===event));
   if(!main&&!up) return;
   const calc=simulateManagementPlan({...p,monthly:0,bonus:{...p.bonus,enabled:false}},
     {productPrice:o.price,operations:main?1:0,upsells:up?1:0,incrementalValue:o.upsell,originalQty:o.originalQty,deliveredQty:o.deliveredQty});

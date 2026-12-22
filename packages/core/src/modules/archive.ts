@@ -134,6 +134,11 @@ export const USER_REFS: readonly Ref[] = [
   ['pay_payments', 'paid_by', 'cash'],
   ['pay_payments', 'cancelled_by', 'cash'],
   ['pay_takebacks', 'suivi_by', 'cash'],
+  ['pay_moves', 'from_id', 'cash'],
+  ['pay_moves', 'from_manager', 'cash'],
+  ['pay_moves', 'to_id', 'cash'],
+  ['pay_moves', 'to_manager', 'cash'],
+  ['pay_moves', 'moved_by', 'cash'],
   ['pay_away', 'profile_id', 'cash'],
   // « Mauvaise quantité »: who asked the depot to recount a product, who counted it
   ['stock_recounts', 'created_by', 'stock'],

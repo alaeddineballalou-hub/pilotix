@@ -1,4 +1,4 @@
-// A seller's bill with a plan counts an order like Paie: one confirmation, at its main product's price, and the real upsell.
+// A seller's bill with a plan counts an order like Paie: one confirmation per different product ordered, at its price, and the real upsell.
 // Before (22 Dec 2026), a product or a colour changed was billed three times: the old one, the new one, and an upsell.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { call, Ctx, login, migrate, migrateAll, pgliteTenancy, seedBase, shopCtx
 const PW='Agency-Test-Password-123!';
 const ym=(ms:number)=>new Date(ms+3600000).toISOString().slice(0,7);
 
-test('a seller’s bill: one confirmation per order, a change is never an upsell, only what is sold in addition is',async()=>{
+test('a seller’s bill: one confirmation per product ordered, a change is never an upsell, only what is sold in addition is',async()=>{
  const {PGlite}=await import('@electric-sql/pglite');const pg=new PGlite();const t=pgliteTenancy(pg as any);
  try{
   await migrate(t.shop('public'),sql=>t.exec('public',sql));
@@ -38,7 +38,7 @@ test('a seller’s bill: one confirmation per order, a change is never an upsell
   const cfg=(trigger:'confirmed'|'delivered')=>({...structuredClone(DEFAULT_MANAGEMENT_PLAN),method:'tier' as const,trigger,ranges:[{from:0,to:2000,amount:40},{from:2001,to:5000,amount:60},{from:5001,to:10000,amount:80},{from:10001,to:15000,amount:100},{from:15001,to:null,amount:120}],upsell:{enabled:true,method:'qty' as const,rate:0,trigger:'delivered' as const,ruleVersion:2 as const}});
   type I={productId:number;variantId:number;qty:number};
   const I=(p:{id:number;v:number[]},k:number,qty:number):I=>({productId:p.id,variantId:p.v[k],qty});
-  const cases:[string,I[],I[],number][]=[
+  const cases:[string,I[],I[],number,number?][]=[
    ['nothing changed',[I(std,0,1)],[I(std,0,1)],80],
    ['a colour changed',[I(std,0,1)],[I(std,1,1)],80],
    ['a product changed for a dearer one: the new one\u2019s price only',[I(std,0,1)],[I(cuir,0,1)],120],
@@ -48,7 +48,10 @@ test('a seller’s bill: one confirmation per order, a change is never an upsell
    ['a hat added',[I(std,0,1)],[I(std,0,1),I(hat,0,1)],120],
    ['a product changed and a hat added',[I(std,0,1)],[I(cuir,0,1),I(hat,0,1)],160],
    ['a service added',[I(std,0,1)],[I(std,0,1),I(mount,0,1)],80],
-   ['two products ordered by the customer himself: one confirmation, as Paie',[I(std,0,1),I(hat,0,1)],[I(std,0,1),I(hat,0,1)],80],
+   ['two products ordered by the customer himself: one confirmation each, as Paie',[I(std,0,1),I(hat,0,1)],[I(std,0,1),I(hat,0,1)],120],
+   ['two of the same ordered by the customer himself: one confirmation',[I(std,0,2)],[I(std,0,2)],80],
+   ['two of the same ordered by himself, a third sold',[I(std,0,2)],[I(std,0,3)],160],
+   ['a second piece with a remise: never paid',[I(std,0,1)],[I(std,0,2)],80,500],
   ];
   let n=0;
   for(const trigger of ['delivered','confirmed'] as const){
@@ -58,11 +61,11 @@ test('a seller’s bill: one confirmation per order, a change is never an upsell
    await rpc(seller,'partners.decidePlan',{id:link.id,termId:pending.id,accept:true});
    clock+=2000;
    let last=(await rpc(seller,'partners.link',{id:link.id})).bill.total;
-   for(const [name,from,to,want] of cases){
+   for(const [name,from,to,want,remise] of cases){
     n++;
     const o=await rpc(seller,'orders.create',{customerName:'Client',phone:'06615566'+String(10+n),wilayaId:31,commune:'Oran',items:from});
     await seller.db.query('UPDATE orders SET agent_id=$2,conf_agency_id=$3 WHERE id=$1',[o.id,mapped,agency.id]);
-    await rpc(seller,'orders.update',{id:o.id,items:to});
+    await rpc(seller,'orders.update',{id:o.id,items:to,...(remise?{discount:remise}:{})});
     await seller.db.query("UPDATE orders SET conf_status='confirmed',confirmed_at=$2,follow_status='delivered',delivered_at=$3,follow_agent_id=$4,follow_agency_id=$5 WHERE id=$1",[o.id,new Date(clock+1000).toISOString(),new Date(clock+2000).toISOString(),mapped,agency.id]);
     clock+=3000;
     const bill=(await rpc(seller,'partners.link',{id:link.id})).bill;

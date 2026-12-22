@@ -3078,6 +3078,8 @@ export const ordersProcs = {
         // order with nobody in the box — brings his own chef there; taken off (null), the order waits in its manager's box
         const box = boxFor ? boxFor(numOrNull(cur.conf_manager_id)) : numOrNull(cur.conf_manager_id);
         await tx.query('UPDATE orders SET agent_id=$2, conf_manager_id = $3, assigned_at = CASE WHEN $2::bigint IS NULL THEN NULL ELSE now() END, updated_at=now() WHERE id=$1', [oid, agentId, box]);
+        // already paid: whoever was paid for it gives it back, the new one is paid (pay.ts › pay_moves)
+        await (await import('./pay')).movePaid(tx, oid, { agent: numOrNull(cur.agent_id), manager: numOrNull(cur.conf_manager_id) }, { agent: agentId, manager: box }, ctx.session.profile.id || null);
         await addEvent(tx, oid, ctx.session.profile.id, 'assign', cur.agent_id ? String(cur.agent_id) : null, agentId ? String(agentId) : null, asNew ? 'Envoyée comme nouvelle' : null, asNew ? { asNew: true } : undefined);
         if (asNew) {
           // status back to « Nouvelle » (« À vérifier » keeps its fake check), tries back to 0; the old lines stay in the
@@ -3149,6 +3151,7 @@ export const ordersProcs = {
              updated_at = now() WHERE id = $1`,
           [oid, managerId, next],
         );
+        await (await import('./pay')).movePaid(tx, oid, { agent, manager: was }, { agent: next, manager: managerId }, me || null);
         await addEvent(tx, oid, me, 'note', was === null ? null : String(was), managerId === null ? null : String(managerId), managerId === null ? 'Agent manager retiré' : `Agent manager : ${name}`);
         if (agent !== null && next === null) taken.set(agent, [...(taken.get(agent) ?? []), { id: oid, to: null }]);
         if (managerId !== null && next === null && (CONF_TODO as string[]).includes(cur.conf_status) && !cur.shipped_at) waits.push(oid);
