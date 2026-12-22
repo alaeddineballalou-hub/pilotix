@@ -301,7 +301,7 @@ Three kinds of secrets are not settings:
 
 ## 4. In each shop
 
-Kept sealed in the shop's settings and `delivery_companies`, except the webhook keys and `push_keys` (last two lines).
+Kept sealed in the shop's settings, `delivery_companies` and `push_keys`, except the webhook keys of the line that names them.
 
 The shop's administrator changes them, without a restart. What leaks is that shop's only.
 
@@ -314,7 +314,7 @@ The shop's administrator changes them, without a restart. What leaks is that sho
 | SMS: `secret_notify_sms`, `secret_notify_sms_sign` | Pilot Automations › Réglages |
 | AI Spy and Studio with the shop's own keys: `secret_spy_scrapecreators`, `secret_spy_searchapi`, `secret_studio_key` | the settings of each page |
 | The keys of the webhooks (`?key=`) | [webhook-keys.md](webhook-keys.md) |
-| The notifications' key pair (`push_keys`) | Made by Pilotix, no page. A new pair = every device turns its notifications on again. **Its private half is not sealed** in the database: gap R-11d |
+| The notifications' key pair (`push_keys`) | Made by Pilotix, no page. A new pair = every device turns its notifications on again. Its private half is kept sealed (R-11d) |
 
 ## 5. Accounts that open everything
 
@@ -330,7 +330,6 @@ Caddy's HTTPS certificates and their keys (volume `caddydata`) are made and rene
 | Row | Gap |
 |---|---|
 | R-11c | The lines that save today's phone app key on its own are written and rehearsed (§2.1). **Not done yet on GitHub**: only the owner can put the secret (decision D46) |
-| R-11d | `push_keys.private_key` is saved readable in the database |
 | R-11e | No way in Pilotix to replace a Turnstile widget's secret or the Meta app's `verifyToken`, nor to reset the second step of a control-room person who lost the phone |
 | R-11f | A new phone app key cannot be published: `mobile.yml` accepts only today's certificate and tests the install over the published app. After a leak of `DEPLOY_SSH_KEY` or of the keystore, the phones stay on the leaked key |
 

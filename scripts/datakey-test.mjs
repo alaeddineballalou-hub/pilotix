@@ -16,7 +16,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { Client } = createRequire(join(ROOT, 'apps/server/package.json'))('pg');
+const serverRequire = createRequire(join(ROOT, 'apps/server/package.json'));
+const { Client } = serverRequire('pg');
+const webpush = serverRequire('web-push');
 const PORT = Number(process.env.DATAKEY_PORT || 3080);
 const API = `http://127.0.0.1:${PORT}/api`;
 const DB = `pilotix_datakey_${randomBytes(4).toString('hex')}`;
@@ -88,6 +90,13 @@ const run = promisify(execFile);
 /** One look with the server's own files, in a process of its own (the Doctor's line, the backup's key file). */
 const inServer = async (keys, code) => JSON.parse((await run(process.execPath, ['-e', code], { cwd: join(ROOT, 'apps/server'), env: envOf(keys) })).stdout.trim().split('\n').pop());
 
+/** The saved pair as the server reads it, and a push service's header signed with it. */
+const SIGN = `const { startSecretBox } = require('./dist/secretbox.js'); const { Client } = require('pg'); const w = require('web-push');
+  (async () => { startSecretBox(process.env.DATA_KEY, process.env.DATA_KEY_OLD); const c = new Client({ connectionString: process.env.DATABASE_URL }); await c.connect();
+    const k = (await c.query('SELECT public_key, private_key FROM public.push_keys')).rows[0]; await c.end();
+    const h = w.getVapidHeaders('https://fcm.googleapis.com', 'mailto:test@pilotix.test', k.public_key, k.private_key, 'aes128gcm');
+    console.log(JSON.stringify({ publicKey: k.public_key, privateKey: k.private_key, signed: /^vapid t=/.test(h.Authorization) })); })()`;
+
 const [A, B, WRONG] = [newKey(), newKey(), newKey()];
 const DONE = /still with the old one: 0, opened by neither: 0, shops to look at again: 0/;
 try {
@@ -104,15 +113,24 @@ try {
   company = Number((await pg.query(`INSERT INTO public.delivery_companies (shop_id, name, kind, credentials) VALUES ($1, 'Test', 'yalidine', jsonb_build_object('webhook_key', $2::text, 'api_token', 'tok')) RETURNING id`, [shop, HOOK])).rows[0].id);
   await pg.query(`INSERT INTO platform.settings (key, value) VALUES ('whatsapp_otp', '{"on":false,"token":"wa-token"}') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
   await pg.query(`UPDATE platform.staff SET totp_secret = 'TOTPSECRET'`);
+  const pair = webpush.generateVAPIDKeys(); // the shop's notifications key pair, as an older version saved it (R-11d)
+  await pg.query(`INSERT INTO public.push_keys (shop_id, id, public_key, private_key) VALUES ($1, 1, $2, $3)`, [shop, pair.publicKey, pair.privateKey]);
 
   await start({ DATA_KEY: A }, /saved secrets sealed \(/);
   const first = await sealed();
   const plain = first.map((x) => opens(A, x.v)).sort();
   assert.ok(first.length >= 5 && !plain.includes(null), `sealed with the first key: ${first.map((x) => x.place)}`);
-  for (const v of ['meta-token', HOOK, 'tok', 'wa-token', 'TOTPSECRET']) assert.ok(plain.includes(v), v);
+  for (const v of ['meta-token', HOOK, 'tok', 'wa-token', 'TOTPSECRET', pair.privateKey]) assert.ok(plain.includes(v), v);
   assert.ok((await hook()) < 300 && (await hook('wrong')) === 400);
   assert.ok(!/DATA_KEY/.test(log), 'one key: nothing said about a change');
   ok(`one key: ${first.length} saved secrets sealed with it, the courier's webhook let in`);
+
+  // the notifications: the server reads the same pair, and the push library signs with it (nothing is sent)
+  const signs = async (keys) =>
+    assert.deepEqual(await inServer(keys, SIGN), { ...pair, signed: true }, 'the notifications key pair changed, or does not sign');
+  assert.equal((await pg.query('SELECT public_key AS k FROM public.push_keys')).rows[0].k, pair.publicKey, 'the public half stays readable');
+  await signs({ DATA_KEY: A });
+  ok('the notifications key: its private half sealed, the same pair still signs');
 
   const isAll = async (key) => {
     const now = await sealed();
@@ -130,7 +148,8 @@ try {
 
   await start({ DATA_KEY: B }, /Server ready/);
   assert.ok((await hook()) < 300);
-  ok('the old key taken away: the webhook still let in');
+  await signs({ DATA_KEY: B });
+  ok('the old key taken away: the webhook still let in, the notifications still signed');
 
   await start({ DATA_KEY: A, DATA_KEY_OLD: B }, DONE);
   await isAll(A);

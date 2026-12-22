@@ -17,6 +17,7 @@ import {
   sealString,
   seedBase,
   useSecretSealer,
+  type Db,
 } from '../index';
 
 const OWNER = { email: 'owner@pilotix.dz', password: 'Owner-Password-1', name: 'Amine' };
@@ -142,4 +143,56 @@ test('a change of the key: every place of the database, once; a value changed me
   ].join('\n');
   assert.doesNotMatch(all, /enc:v1:a/, 'nothing left with the old key');
   for (const v of ['meta', 'sms', 'land', 'typed', 'readable', '111', 'tok', 'WA', 'app', 'ts', 'totp', 'pending']) assert.ok(all.includes(newKey(v)), v);
+});
+
+// R-11d: the private half of a shop's notifications key pair.
+test('the notifications’ private key: sealed as it is made, the older ones at the start, moved by a change of the key; the pair stays the same and notifications still leave', async () => {
+  useSecretSealer(oldKey);
+  const { PGlite } = await import('@electric-sql/pglite');
+  const t = pgliteTenancy(new PGlite() as any);
+  const db = t.shop('public');
+  await migrate(db, (sql) => t.exec('public', sql));
+  await seedBase(db, OWNER);
+  await migrateAll(t);
+  // the server's database gives a sealed value back opened (apps/server/src/secretbox.ts): the same here
+  const open = (v: unknown) => (typeof v === 'string' && /^enc:v1:[ab]/.test(v) ? Buffer.from(v.slice(8), 'base64url').toString() : v);
+  const opened = { ...db, query: async (sql: string, p?: unknown[]) => (await db.query(sql, p)).map((r: any) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, open(v)]))) } as Db;
+  const sent: { publicKey: string; privateKey: string }[] = [];
+  const server = {
+    pushKeys: () => ({ publicKey: 'BPUBLIC', privateKey: 'PRIVATE' }),
+    push: async (k: { publicKey: string; privateKey: string }, subs: { endpoint: string }[]) => (sent.push(k), subs.map((s) => ({ endpoint: s.endpoint, ok: true, gone: false }))),
+  };
+  const me = { db: opened, session: await login(db, OWNER.email, OWNER.password), now: () => Date.now(), emit: () => {}, server } as any;
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/sealed-key-browser';
+  const saved = async () => (await db.query<{ a: string; b: string }>('SELECT public_key AS a, private_key AS b FROM push_keys'))[0];
+  const notified = async () => {
+    sent.length = 0;
+    assert.deepEqual(await call('push.test', me, { endpoint }), { sent: true });
+    assert.deepEqual(sent, [{ publicKey: 'BPUBLIC', privateKey: 'PRIVATE' }], 'signed with the same pair, opened');
+  };
+
+  // made now
+  assert.equal(((await call('push.key', me, {})) as any).key, 'BPUBLIC');
+  assert.deepEqual(await saved(), { a: 'BPUBLIC', b: oldKey('PRIVATE') }, 'sealed as it is written; the public half stays readable');
+  await call('push.subscribe', me, { endpoint, p256dh: 'BKEY'.repeat(5), auth: 'AUTH1234', ua: 'Chrome' });
+  await notified();
+
+  // made by an older version: readable
+  await db.query(`UPDATE push_keys SET private_key = 'PRIVATE'`);
+  await notified();
+  assert.equal((await sealStoredSecrets(t))!.sealed, 1);
+  assert.deepEqual(await saved(), { a: 'BPUBLIC', b: oldKey('PRIVATE') });
+  assert.equal((await sealStoredSecrets(t))!.sealed, 0, 'never sealed twice');
+  await notified();
+
+  // DATA_KEY being changed
+  useSecretSealer(newKey, toNew);
+  const moved = (await sealStoredSecrets(t))!;
+  assert.deepEqual([moved.renewed, moved.left, moved.lost, moved.failed], [1, 0, 0, 0]);
+  assert.deepEqual(await saved(), { a: 'BPUBLIC', b: newKey('PRIVATE') });
+  await notified();
+  await db.query(`UPDATE push_keys SET private_key = 'enc:v1:zzz'`);
+  const lost = (await sealStoredSecrets(t))!;
+  assert.equal(lost.lost, 1);
+  assert.match(lost.lostAt[0], /^public push_keys\.private_key 1$/, 'the Doctor names the place');
 });

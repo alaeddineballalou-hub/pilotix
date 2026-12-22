@@ -7,6 +7,7 @@ import type { Language } from '@pilotix/shared';
 import { Db, num } from '../db';
 import { membershipsOf } from '../platform/accounts';
 import { bad, Ctx, proc, publicApi, ServerHooks } from '../rpc';
+import { sealString } from '../secretbox';
 import { getSetting } from '../settings';
 import { kindOfTag, ringBell } from './bell';
 
@@ -15,13 +16,13 @@ function notificationBrand(slug: string | undefined, payload: Record<string, unk
   return { ...payload, workspace: slug };
 }
 
-/** A shop's key pair (made once, when the server can). */
+/** A shop's key pair (made once, when the server can). Its private half is kept sealed (secretbox.ts), opened as it is read. */
 async function keysOf(db: Db, server: ServerHooks | undefined) {
   const k = (await db.query('SELECT public_key, private_key FROM push_keys WHERE id = 1'))[0];
   if (k) return { publicKey: k.public_key as string, privateKey: k.private_key as string };
   if (!server?.pushKeys) return null;
   const made = server.pushKeys();
-  await db.query('INSERT INTO push_keys (id, public_key, private_key) VALUES (1, $1, $2) ON CONFLICT (id) DO NOTHING', [made.publicKey, made.privateKey]);
+  await db.query('INSERT INTO push_keys (id, public_key, private_key) VALUES (1, $1, $2) ON CONFLICT (id) DO NOTHING', [made.publicKey, sealString(made.privateKey)]);
   const again = (await db.query('SELECT public_key, private_key FROM push_keys WHERE id = 1'))[0];
   return { publicKey: again.public_key as string, privateKey: again.private_key as string };
 }
