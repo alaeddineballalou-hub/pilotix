@@ -85,5 +85,9 @@ test('the server: only the owner changes the secrets, written in the journal; ev
   assert.ok(rotate.indexOf("role !== 'owner'") > 0 && rotate.indexOf("role !== 'owner'") < rotate.indexOf('rotateTurnstile('));
   assert.match(rotate, /'turnstile\.rotate'/);
   assert.match(src('apps/server/src/turnstile.ts').split('async function doSync')[1].split('\n}\n')[0], /repairTurnstileSecrets\(/);
+  // the account replaced during a sync: the sync ends first, and never writes the old account back (review of R-11e)
+  const saveNew = src('apps/server/src/turnstile.ts').split('async function saveTurnstileConfig')[1];
+  assert.ok(saveNew.indexOf('while (running) await running') > 0 && saveNew.indexOf('while (running) await running') < saveNew.indexOf('writeConfig('));
+  assert.match(src('apps/server/src/turnstile.ts'), /if \(kept && kept\.accountId === c\.accountId && kept\.token === c\.token\) await writeConfig\(/);
   assert.match(src('packages/core/src/platform/turnstilekeys.ts'), /SET secret = \$2[^\n]*sealString\(secret\)/);
 });

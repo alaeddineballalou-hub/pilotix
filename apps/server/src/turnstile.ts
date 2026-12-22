@@ -96,6 +96,9 @@ async function wanted(core: CoreService): Promise<string[]> {
 }
 
 let running: Promise<TsStatus> | null = null;
+/** The widgets' secrets are compared with Cloudflare's every 20 minutes at most (a sync also runs at each domain check). */
+const REPAIR_MS = 20 * 60_000;
+let repairedAt = 0;
 
 /**
  * Brings the widgets in step with the domains: removes the domains no longer wanted, puts each new one in a widget with
@@ -171,13 +174,18 @@ async function doSync(core: CoreService): Promise<TsStatus> {
     }
   }
   // 4. a secret changed at Cloudflare that Pilotix does not have (the customers' checks would fail once the old one ends)
-  const fixed = await repairTurnstileSecrets(core.t, (method, path, body) => cf(c, method, path, body));
-  if (fixed.repaired.length) log.log(`Secret taken again from Cloudflare: ${fixed.repaired.join(', ')}`);
-  error ??= fixed.error;
+  if (Date.now() - repairedAt >= REPAIR_MS) {
+    const fixed = await repairTurnstileSecrets(core.t, (method, path, body) => cf(c, method, path, body));
+    if (fixed.repaired.length) log.log(`Secret taken again from Cloudflare: ${fixed.repaired.join(', ')}`);
+    if (!fixed.error) repairedAt = Date.now();
+    error ??= fixed.error;
+  }
   if (!error && waiting.length) error = `Limite gratuite atteinte (${TS_MAX_WIDGETS} widgets × ${TS_PER_WIDGET} domaines) : ${waiting.length} domaine(s) en attente`;
   if (error) log.warn(error);
   cache.clear();
-  await writeConfig(core, { ...c, lastSyncAt: new Date().toISOString(), lastError: error, waiting });
+  // the account or its token replaced while this ran: the new one stays (this sync spoke of the old one)
+  const kept = await readConfig(core);
+  if (kept && kept.accountId === c.accountId && kept.token === c.token) await writeConfig(core, { ...c, lastSyncAt: new Date().toISOString(), lastError: error, waiting });
   return turnstileStatus(core);
 }
 
@@ -190,6 +198,7 @@ export async function rotateTurnstile(core: CoreService): Promise<TsStatus & { r
   rotating = true;
   try {
     const rotated = await rotateTurnstileSecrets(core.t, (method, path, body) => cf(c, method, path, body));
+    if (rotated.failed.length) repairedAt = 0;
     for (const f of rotated.failed) log.warn(`New secret of ${f.name}: ${f.error}`);
     return { ...(await turnstileStatus(core)), rotated };
   } finally {
@@ -279,6 +288,8 @@ export async function saveTurnstileConfig(core: CoreService, input: { accountId:
   if (token.length < 20) throw new Error('Collez le nouveau jeton API Cloudflare (l’ancien reste tant que le nouveau n’est pas accepté)');
   // the token can read the account's widgets: it works
   await cf({ accountId, token }, 'GET', '/challenges/widgets?per_page=1');
+  // a sync under way works with the old account: it ends first, so that the one below starts with the new
+  while (running) await running.catch(() => null);
   // another Cloudflare account: the widgets of the old one are not usable with it (made again by the sync)
   if (old && old.accountId !== accountId) await core.t.platform.query(`DELETE FROM platform.turnstile_widgets`);
   await writeConfig(core, { ...(old ?? {}), accountId, token, ...(old && old.accountId !== accountId ? { waiting: [], lastError: null } : {}) });
